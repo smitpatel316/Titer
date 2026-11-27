@@ -640,8 +640,16 @@ export function exportFormatDpi(
     throw jobErr(job, `has no resolution “${dpiRaw}” — the resolutions are ${RESOLUTIONS.join(", ")} DPI.`);
   }
   const colorModeRaw = optStr(job, args, "color_mode") ?? "color";
-  if (colorModeRaw !== "color" && colorModeRaw !== "grayscale" && colorModeRaw !== "cmyk" && colorModeRaw !== "monochrome") {
-    throw jobErr(job, `has no colour mode “${colorModeRaw}” — the colour modes are color, grayscale, cmyk, monochrome.`);
+  if (
+    colorModeRaw !== "color" &&
+    colorModeRaw !== "grayscale" &&
+    colorModeRaw !== "cmyk" &&
+    colorModeRaw !== "monochrome"
+  ) {
+    throw jobErr(
+      job,
+      `has no colour mode “${colorModeRaw}” — the colour modes are color, grayscale, cmyk, monochrome.`,
+    );
   }
   try {
     validateExportColorMode(formatRaw, colorModeRaw as ColorMode);
@@ -1447,8 +1455,16 @@ export async function executeCopyGraphImage(job: McpJob, deps: ExportJobDeps): P
   }
   const dpi = dpiRaw as Resolution;
   const colorModeRaw = optStr(job, args, "color_mode") ?? "color";
-  if (colorModeRaw !== "color" && colorModeRaw !== "grayscale" && colorModeRaw !== "cmyk" && colorModeRaw !== "monochrome") {
-    throw jobErr(job, `has no colour mode “${colorModeRaw}” — the colour modes are color, grayscale, cmyk, monochrome.`);
+  if (
+    colorModeRaw !== "color" &&
+    colorModeRaw !== "grayscale" &&
+    colorModeRaw !== "cmyk" &&
+    colorModeRaw !== "monochrome"
+  ) {
+    throw jobErr(
+      job,
+      `has no colour mode “${colorModeRaw}” — the colour modes are color, grayscale, cmyk, monochrome.`,
+    );
   }
   // CMYK and monochrome fall back to colour, as the UI copy does (the clipboard has neither form).
   const colorMode = (colorModeRaw === "cmyk" || colorModeRaw === "monochrome" ? "color" : colorModeRaw) as ColorMode;
