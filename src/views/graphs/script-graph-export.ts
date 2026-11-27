@@ -114,7 +114,7 @@ async function renderGraph(
   format: ExportFormat,
   dpi: number,
   clear: boolean,
-  mode: "rgbhi" | "gray" | "mono" | undefined,
+  mode: "rgbhi" | "rgblow" | "gray" | "mono" | undefined,
 ): Promise<{ bytes: Uint8Array; vector: boolean }> {
   const size = {
     width: graph.graphOptions?.width ?? DEFAULT_GRAPH_OPTIONS.width,
@@ -124,7 +124,11 @@ async function renderGraph(
   // back to raster re-checks the cap there, before drawing the raster).
   const why = format === "svg" || format === "pdf" || format === "eps" ? null : tooLarge(size, dpi);
   if (why) throw new Error(why);
-  const layout = format === "jpeg" || format === "pdf" || format === "eps" ? "white" : clear ? "clear" : "plain";
+  // JPEG has no transparency, so it is drawn on white; PDF/EPS honour
+  // CLEAR (seq 216 remainder — Prism Mac offers a clear background for
+  // them), otherwise they keep the page's white background; the rest
+  // honour CLEAR or keep the graph's own background.
+  const layout = format === "jpeg" ? "white" : format === "pdf" || format === "eps" ? (clear ? "clear" : "white") : clear ? "clear" : "plain";
   return withDrawnGraph(graph, nodes, layout, async (Plotly, figure, size) => {
     if (format === "svg") {
       const url = await Plotly.toImage(figure, { format, ...size, scale: 1 });
@@ -179,7 +183,7 @@ async function renderFigure(
   format: ExportFormat,
   dpi: number,
   clear: boolean,
-  mode: "rgbhi" | "gray" | "mono" | undefined,
+  mode: "rgbhi" | "rgblow" | "gray" | "mono" | undefined,
 ): Promise<{ bytes: Uint8Array; vector: boolean }> {
   const resolution = String(dpi) as Resolution;
   if (format === "svg") {
@@ -230,7 +234,7 @@ export async function renderScriptGraph(
   format: ExportFormat,
   dpi: number,
   clear: boolean,
-  mode: "rgbhi" | "gray" | "mono" | undefined,
+  mode: "rgbhi" | "rgblow" | "gray" | "mono" | undefined,
 ): Promise<{ bytes: Uint8Array; vector: boolean }> {
   if (node.type === "figure") return renderFigure(node, nodes, format, dpi, clear, mode);
   return renderGraph(node, nodes, format, dpi, clear, mode);

@@ -59,6 +59,7 @@ import {
 import { DEFAULT_FIGURE_SIZE, validateFigureSize } from "../lib/figure";
 import {
   buildOfficeDocumentMulti,
+  officeDisplayToColorMode,
   officeExtension,
   officeLinkedNames,
   parseOfficeDisplay,
@@ -382,9 +383,10 @@ const WHITE = { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" };
 
 /** A graph drawn offscreen, handed to `fn` as the Plotly figure — the
  *  offscreen element lives only for the call. `whiteBg` draws the layout
- *  on white (PDF/EPS/TIFF/BMP/JPEG are drawn on white; SVG and PNG keep
- *  the graph's own background). `format` / `dpi` size the drawing, as
- *  the export does. */
+ *  on white (the single-export path sets it for JPEG/BMP only, keeping
+ *  the graph's own background otherwise — seq 216 remainder; the
+ *  combined-PDF page always draws on white). `format` / `dpi` size the
+ *  drawing, as the export does. */
 async function withDrawnGraphImage<T>(
   graph: ProjectNode,
   nodes: Record<string, ProjectNode>,
@@ -421,7 +423,7 @@ async function withDrawnGraphImage<T>(
     const figure =
       colorMode === "grayscale"
         ? grayscaleFigure({ data: vectorTraces(withoutSelection(drawn.data)), layout })
-        : colorMode === "bw"
+        : colorMode === "monochrome"
           ? blackWhiteFigure({ data: vectorTraces(withoutSelection(drawn.data)), layout })
           : { data: vectorTraces(withoutSelection(drawn.data)), layout };
     return { value: await fn(Plotly, figure, draw96, dims), overlays };
@@ -508,9 +510,9 @@ export async function renderGraphImage(
 }> {
   // EPS/PDF are drawn as SVG (Plotly has no EPS/PDF output); TIFF/BMP
   // are built from the PNG Plotly draws (it has no TIFF/BMP output).
-  // JPEG, PDF, TIFF, EPS and BMP are drawn on white; SVG and PNG keep
-  // the graph's own background.
-  const whiteBg = format !== "svg" && format !== "png";
+  // JPEG and BMP are drawn on white; every other format keeps the
+  // graph's own background (seq 216 remainder).
+  const whiteBg = format === "jpeg" || format === "bmp";
   const { value, overlays } = await withDrawnGraphImage(
     graph,
     nodes,
@@ -638,8 +640,8 @@ export function exportFormatDpi(
     throw jobErr(job, `has no resolution “${dpiRaw}” — the resolutions are ${RESOLUTIONS.join(", ")} DPI.`);
   }
   const colorModeRaw = optStr(job, args, "color_mode") ?? "color";
-  if (colorModeRaw !== "color" && colorModeRaw !== "grayscale" && colorModeRaw !== "cmyk") {
-    throw jobErr(job, `has no colour mode “${colorModeRaw}” — the colour modes are color, grayscale, cmyk.`);
+  if (colorModeRaw !== "color" && colorModeRaw !== "grayscale" && colorModeRaw !== "cmyk" && colorModeRaw !== "monochrome") {
+    throw jobErr(job, `has no colour mode “${colorModeRaw}” — the colour modes are color, grayscale, cmyk, monochrome.`);
   }
   try {
     validateExportColorMode(formatRaw, colorModeRaw as ColorMode);
@@ -1263,7 +1265,7 @@ export async function runOfficeSendBatch(
     if (!graph) throw new Error(`No graph with id “${graphId}” in this project.`);
     if (graph.type !== "graph") throw new Error(`“${graphId}” is not a graph (it is a ${graph.type}).`);
     const size96 = graphDrawSize(graph);
-    const out = await renderGraphImage(graph, state.nodes, "png", dpi, size96, deps.run, display, state.rootOrder);
+    const out = await renderGraphImage(graph, state.nodes, "png", dpi, size96, deps.run, officeDisplayToColorMode(display), state.rootOrder);
     images.push({
       png: out.bytes,
       title: graph.name,
@@ -1283,7 +1285,7 @@ export async function runOfficeSendBatch(
     if (!figure.panels?.length) {
       throw new Error(`Cannot send figure “${figure.name}” — add a panel first.`);
     }
-    const out = await renderFigureRaster(figure, state.nodes, "png", dpi, display, {
+    const out = await renderFigureRaster(figure, state.nodes, "png", dpi, officeDisplayToColorMode(display), {
       run: deps.run,
       rootOrder: state.rootOrder,
     });
@@ -1430,8 +1432,8 @@ async function defaultCopyRender(
  *  PNG at `dpi` and write it to the system clipboard. Exactly one of
  *  `graph_id` / `figure_id`; with neither, the active graph/figure is
  *  copied. `dpi` 100/150/300/600/900/1200 (default 300);
- *  `color_mode` color/grayscale (default color; cmyk falls back to
- *  colour, as the UI copy does — the clipboard has no CMYK). */
+ *  `color_mode` color/grayscale (default color; cmyk and monochrome fall
+ *  back to colour, as the UI copy does — the clipboard has neither form). */
 export async function executeCopyGraphImage(job: McpJob, deps: ExportJobDeps): Promise<ExportJobOutcome> {
   const args = argsOf(job);
   const graphId = optStr(job, args, "graph_id");
@@ -1445,11 +1447,11 @@ export async function executeCopyGraphImage(job: McpJob, deps: ExportJobDeps): P
   }
   const dpi = dpiRaw as Resolution;
   const colorModeRaw = optStr(job, args, "color_mode") ?? "color";
-  if (colorModeRaw !== "color" && colorModeRaw !== "grayscale" && colorModeRaw !== "cmyk") {
-    throw jobErr(job, `has no colour mode “${colorModeRaw}” — the colour modes are color, grayscale, cmyk.`);
+  if (colorModeRaw !== "color" && colorModeRaw !== "grayscale" && colorModeRaw !== "cmyk" && colorModeRaw !== "monochrome") {
+    throw jobErr(job, `has no colour mode “${colorModeRaw}” — the colour modes are color, grayscale, cmyk, monochrome.`);
   }
-  // CMYK falls back to colour, as the UI copy does (the clipboard has no CMYK).
-  const colorMode = (colorModeRaw === "cmyk" ? "color" : colorModeRaw) as ColorMode;
+  // CMYK and monochrome fall back to colour, as the UI copy does (the clipboard has neither form).
+  const colorMode = (colorModeRaw === "cmyk" || colorModeRaw === "monochrome" ? "color" : colorModeRaw) as ColorMode;
   const state = deps.getState();
   let target: { kind: "graph"; node: ProjectNode } | { kind: "figure"; node: ProjectNode };
   if (figureId !== undefined) {
