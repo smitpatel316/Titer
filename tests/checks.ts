@@ -60591,7 +60591,9 @@ check("seq 462 storage: no transcript reaches project storage or logs", async ()
 // retries and flips the state back to loading — and B must reject, not
 // resolve. This pin leaves `connectR` stubbed — the #89-closeout pin
 // below re-stubs it and runs last; nothing after it needs the live engine
-// (the runner only tallies and exits).
+// (the runner only tallies and exits). Keep both stub pins last: any check
+// added after them gets the stub instead of R (the seq-200 pins sit above
+// them for this reason).
 check("r2-90 webr: ensurePackages does not resolve until every package is ready (evicted joined batch)", async () => {
   const webr = readFileSync("src/stats/webr.ts", "utf8");
   const ensureFn = webr.slice(webr.indexOf("export async function ensurePackages"), webr.indexOf("/** B2 — evict every package"));
