@@ -1122,6 +1122,38 @@ mod tests {
     }
 
     #[test]
+    fn f1c_sample_id_override_is_honored() {
+        // BUG-REPORT #116 (Plane seq 593, 2.0.10): flow_import_fcs
+        // silently dropped the sample_id override — the TS client sent
+        // `sample_id`, Tauri expected `sampleId`, so the Option arrived as
+        // None and the id fell back to the derived default. Once the key
+        // arrives, the import itself must honor an explicit override (and
+        // a blank one must still fall back to the derived default).
+        let store = FlowStore::with_budget(1024 * 1024);
+        let summary = import_fcs_file(
+            &fixture("int-10_events_6_parameters.fcs"),
+            Some("my-custom-sample".to_string()),
+            Some("My Sample".to_string()),
+            &store,
+        )
+        .expect("the smoke fixture must import with an override");
+        assert_eq!(summary.sample_id, "my-custom-sample");
+        assert_eq!(summary.name, "My Sample");
+        assert_eq!(summary.store.sample_id, "my-custom-sample");
+        assert_eq!(summary.store.event_count, 10);
+
+        let blank = FlowStore::with_budget(1024 * 1024);
+        let fallback = import_fcs_file(
+            &fixture("int-10_events_6_parameters.fcs"),
+            Some("   ".to_string()),
+            None,
+            &blank,
+        )
+        .expect("the smoke fixture must import with a blank override");
+        assert_eq!(fallback.sample_id, "fcs-int-10_events_6_parameters");
+    }
+
+    #[test]
     fn f1c_offset_discrepancy_is_refused_not_misread() {
         // Condition 6: HEADER DATA start 5555 vs TEXT $BEGINDATA 6081.
         // The crate alone opens this file and returns garbage (first event

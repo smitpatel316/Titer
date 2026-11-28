@@ -48611,6 +48611,111 @@ check("flow-118: one persisted flow flag — enabling via src/flow/index.ts enab
   strictEqual(flowFlag.isFlowEnabled(), false, "the pin must leave the feature flag off");
 });
 
+// BUG-REPORT #116 (Plane seq 593, 2.0.10): every new Flow
+// #[tauri::command] omits rename_all = "snake_case", so Tauri 2 expects
+// camelCase invoke keys (sampleId, paramNames, sourcePath) while every TS
+// Flow client sent snake_case (sample_id, param_names, source_path).
+// Every Flow command failed at runtime with "missing required key
+// sampleId", and flow_import_fcs silently dropped sample_id overrides
+// (Option<String> arrived as None, so the id fell back to the derived
+// default). Direction chosen: camelCase on the wire — Tauri 2's default
+// and every other invoke call in the app (src/native.ts: pngPath,
+// displayName, sourcePath). This pin derives the expected keys from the
+// Rust command signatures and asserts the TS clients send exactly those
+// keys — a pin against InMemoryFlowStore alone cannot prove this fix,
+// the wire keys are the fix.
+check("flow-210-116: Flow Tauri invoke keys are camelCase, matching the Rust command parameters (#116)", () => {
+  const toCamel = (snake: string): string => snake.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+  // Split on top-level commas only (commas inside State<'_, FlowStore>
+  // and other generics do not separate parameters).
+  const splitTopLevel = (s: string): string[] => {
+    const out: string[] = [];
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] === "<") depth++;
+      else if (s[i] === ">") depth--;
+      else if (s[i] === "," && depth === 0) {
+        out.push(s.slice(start, i));
+        start = i + 1;
+      }
+    }
+    out.push(s.slice(start));
+    return out;
+  };
+  // 1. Expected wire keys, derived from the real Rust command signatures.
+  const rustFiles = ["src-tauri/src/flow.rs", "src-tauri/src/flow_store.rs", "src-tauri/src/flow_transform.rs"];
+  const expected = new Map<string, string[]>();
+  for (const file of rustFiles) {
+    const src = readFileSync(file, "utf8");
+    for (const m of src.matchAll(/#\[tauri::command\]\s*pub fn (\w+)\(([^)]*)\)/g)) {
+      const keys = splitTopLevel(m[2])
+        .map((p) => p.trim().split(":")[0]?.trim() ?? "")
+        .filter((p) => /^[a-z_][a-z0-9_]*$/.test(p) && p !== "state")
+        .map(toCamel);
+      expected.set(m[1], [...keys].sort());
+    }
+  }
+  strictEqual(expected.size, 12, `expected 12 Flow commands, found ${expected.size}: ${[...expected.keys()].join(", ")}`);
+  // 2. The keys each TS client actually sends, per command.
+  const topLevelKeys = (src: string, openIdx: number): string[] => {
+    let depth = 0;
+    let i = openIdx;
+    for (; i < src.length; i++) {
+      if (src[i] === "{") depth++;
+      else if (src[i] === "}") {
+        depth--;
+        if (depth === 0) break;
+      }
+    }
+    const body = src.slice(openIdx + 1, i);
+    const keys: string[] = [];
+    let d = 0;
+    let start = 0;
+    for (let j = 0; j <= body.length; j++) {
+      const c = body[j];
+      if (c === "{" || c === "[" || c === "(") d++;
+      else if (c === "}" || c === "]" || c === ")") d--;
+      else if ((c === "," || j === body.length) && d === 0) {
+        const key = body.slice(start, j).trim().split(":")[0]?.trim();
+        if (key) keys.push(key);
+        start = j + 1;
+      }
+    }
+    return keys.sort();
+  };
+  const found = new Map<string, string[][]>();
+  for (const file of ["src/flow/store.ts", "src/flow/fcs.ts", "src/flow/transforms.ts"]) {
+    const src = readFileSync(file, "utf8");
+    for (const m of src.matchAll(/invoke<[^<>]*>\(\s*"([a-z_][a-z0-9_]*)"\s*(,\s*\{)?/g)) {
+      const command = m[1];
+      const keys = m[2] ? topLevelKeys(src, m.index + m[0].lastIndexOf("{")) : [];
+      ok(!keys.some((k) => k.includes("_")), `${file}: ${command} still sends a snake_case key (${keys.join(", ")})`);
+      if (!found.has(command)) found.set(command, []);
+      found.get(command)!.push(keys);
+    }
+  }
+  // 3. Every command's call sites send exactly the keys Rust expects.
+  // flow_load_sample_file has no TS caller yet (registered in main.rs
+  // only); every other command must have at least one.
+  for (const [command, want] of expected) {
+    const sites = found.get(command);
+    if (command === "flow_load_sample_file") {
+      ok(!sites, "flow_load_sample_file must stay caller-free until a TS client lands");
+      continue;
+    }
+    ok(sites && sites.length > 0, `no TS client invokes ${command}`);
+    for (const keys of sites!) {
+      deepStrictEqual(keys, want, `${command} sends [${keys.join(", ")}] but Rust expects [${want.join(", ")}]`);
+    }
+  }
+  // The sample_id override is the sharp end: importFcs must send it as
+  // sampleId, or the Rust Option arrives as None and the derived default
+  // silently wins.
+  const fcs = readFileSync("src/flow/fcs.ts", "utf8");
+  ok(fcs.includes("sampleId: sampleId"), "importFcs must send the override as sampleId");
+});
+
 check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse applied over all events, sparse across measurement types", async () => {
   // Seq 447: compensation is the inverse of the $SPILLOVER/$SPILL/$COMP
   // matrix, multiplied per event (compensated = S^-1 x observed, column

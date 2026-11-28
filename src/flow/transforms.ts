@@ -374,7 +374,7 @@ export async function applyFlowTransform(
   const resolved = transformFromRef(transform);
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<FlowTransformResult>("flow_apply_transform", {
-    sample_id: sampleId,
+    sampleId: sampleId,
     parameter,
     kind: resolved.kind,
     params: { T: resolved.T, W: resolved.W, M: resolved.M, A: resolved.A, base: resolved.base, floor: resolved.floor },
