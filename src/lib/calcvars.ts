@@ -29,7 +29,7 @@
 // Calculated Variables panel. Formulas are stored WITHOUT the leading `=`
 // (`formula: "A + B"`); the grid and the panel display them with it.
 import { readTable } from "./dataset";
-import { parseCell } from "./numeric";
+import { formatCellNumber, parseCell } from "./numeric";
 import { maxOf, mean, median, minOf, sd, sem } from "./summary";
 import type { CalculatedVariable, TableData } from "../store/types";
 import type { CellBackgroundColor } from "./cell-colors";
@@ -39,9 +39,10 @@ import type { CellBackgroundColor } from "./cell-colors";
  *  run records why here, and its values stay blank. */
 export type { CalculatedVariable } from "../store/types";
 
-/** A value as a cell holds it: 10 significant digits, readable and far finer
- *  than any test needs (the transform's rule, lib/transform.ts). */
-const cell = (v: number | null) => (v == null || !Number.isFinite(v) ? null : String(Number(v.toPrecision(10))));
+/** A value as a cell holds it: the exact double (formatCellNumber) — the old
+ *  10-significant-digit snap erased everything below the thousands place at
+ *  1e13; see numeric.ts. */
+const cell = (v: number | null) => (v == null || !Number.isFinite(v) ? null : formatCellNumber(v));
 
 // ── Tokenizer ──────────────────────────────────────────────────────────
 

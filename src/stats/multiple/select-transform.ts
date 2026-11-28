@@ -28,10 +28,13 @@ import { SELECT_TRANSFORM_KINDS, SELECT_TRANSFORM_NEEDS_K, SELECT_TRANSFORM_OPER
 import type { Column } from "../../lib/dataset";
 import type { TableData } from "../../store/types";
 import { maxOf, mean, minOf, sd, sem } from "../../lib/summary";
+import { formatCellNumber } from "../../lib/numeric";
 import { recomputeCalculated, validateFormula } from "../../lib/calcvars";
 
-/** A value as a cell holds it: 10 significant digits, readable and far finer than any test needs. */
-const cell = (v: number | null) => (v == null || !Number.isFinite(v) ? null : String(Number(v.toPrecision(10))));
+/** A value as a cell holds it: the exact double (formatCellNumber) — the old
+ *  10-significant-digit snap erased everything below the thousands place at
+ *  1e13; see lib/numeric.ts. */
+const cell = (v: number | null) => (v == null || !Number.isFinite(v) ? null : formatCellNumber(v));
 
 /** A column the wizard named is gone (renamed away after the wizard ran). */
 const gone = (name: string) =>
