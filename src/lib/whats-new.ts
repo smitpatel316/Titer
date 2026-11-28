@@ -38,6 +38,15 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.8",
+    title: "Titer 2.0.8 — MCP precision and runner validation",
+    items: [
+      "Bug #34 remainder finished: analysis runners validate parameter choices against the shared list, so an invalid option is caught instead of silently accepted.",
+      "Computed values from MCP tools now keep their exact value at large scales — a number near 1e13 no longer loses its low digits to rounding.",
+      "MCP tool counts corrected: 23 read-only and 61 mutating tools (the docs said 22 and 62).",
+    ],
+  },
+  {
     version: "2.0.7",
     title: "Titer 2.0.7 — LabForge connection",
     items: [
