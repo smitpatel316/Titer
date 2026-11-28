@@ -15,6 +15,7 @@ import {
   MULTIPLE_T_TEST_CORRECTIONS,
   NONLINEAR_MODELS,
   NORMALITY_TESTS,
+  ODDS_RATIO_METHODS,
   PLOT_FUNCTION_DISTRIBUTIONS,
   POSTHOCS,
   P_VALUE_STACK_METHODS,
@@ -64,7 +65,7 @@ export const PARAM_CHOICES: Record<string, Record<string, readonly string[]>> = 
   // the contingency tests. A cross-family test silently ran the wrong test
   // (shapiro-wilk fell back; chi-square forced Yates' correction).
   "shapiro-wilk": { test: NORMALITY_TESTS },
-  "chi-square": { test: CONTINGENCY_TESTS },
+  "chi-square": { test: CONTINGENCY_TESTS, oddsRatio: ODDS_RATIO_METHODS },
   // The merged `method` list admits every family's methods: Monte Carlo
   // only correlates (pearson/spearman); the P-value stack only adjusts.
   "monte-carlo": { method: CORRELATION_METHODS },
