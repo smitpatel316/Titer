@@ -38,6 +38,13 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.9",
+    title: "Titer 2.0.9 — plugin file upload fixed",
+    items: [
+      "Plugin file uploads work again: plugin fetch now sends multipart/form-data properly, so LabForge submit-a-run (and any plugin upload) reaches the server instead of failing.",
+    ],
+  },
+  {
     version: "2.0.8",
     title: "Titer 2.0.8 — MCP precision and runner validation",
     items: [

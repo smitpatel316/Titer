@@ -27,16 +27,53 @@
 // message. Only a transport failure (DNS, refused, timeout) throws.
 // The body is capped (25 MB) so a malicious response cannot exhaust
 // the app's memory; the cap is a plain error, never a silent truncate.
+//
+// ── Body shapes ──────────────────────────────────────────────────────────
+//   string           → sent as-is, no Content-Type added.
+//   other JSON value → JSON-stringified, Content-Type application/json
+//                       (unless the plugin set one).
+//   { multipart }    → encoded as multipart/form-data (RFC 7578) with a
+//                       random boundary, Content-Type set by the host:
+//                         { multipart: {
+//                             fields?: { name: string, … },
+//                             files?: [{ field, filename,
+//                                        contentType?, dataBase64 }] } }
+//                       File bytes arrive base64 — the plugin reads its
+//                       file into base64 before the call, so the bridge
+//                       (postMessage JSON args) carries binary parts
+//                       with no host-side file read and no isolation.ts
+//                       change. A multipart body is NEVER JSON-stringified:
+//                       the server's `POST /uploads` parses a real form
+//                       and refuses a JSON body with a 400.
 
 import type { PluginHostHandler } from "./isolation";
 
-/** The fetch args a plugin passes to `titer.fetch`. */
+/** The fetch args a plugin passes to `titer.fetch`. `body` is a string
+ *  (sent as-is), any other JSON value (JSON-stringified), or
+ *  `{ multipart: … }` (encoded as multipart/form-data — see the module
+ *  header). */
 export interface HostFetchArgs {
   url: string;
   method?: string;
   headers?: Record<string, string>;
   body?: unknown;
   responseType?: string;
+}
+
+/** One file part of a multipart body: the file's bytes arrive base64
+ *  (`dataBase64`) because the bridge carries JSON args only. */
+export interface MultipartFilePart {
+  field: string;
+  filename: string;
+  contentType?: string;
+  dataBase64: string;
+}
+
+/** A multipart body: text fields plus file parts. At least one field
+ *  or one file is required. */
+export interface MultipartBody {
+  fields?: Record<string, string>;
+  files?: MultipartFilePart[];
 }
 
 /** The fetch result the plugin's `normalizeResponse` expects. */
@@ -113,6 +150,146 @@ function plainError(message: string): Error {
   return new Error(message);
 }
 
+/** A multipart part's name, filename or content type must not carry
+ *  characters that would break out of its header line (`"` starts a
+ *  quoted-string, CR/LF starts a new header). */
+function assertHeaderSafe(value: string, what: string): void {
+  if (value.includes('"') || value.includes("\r") || value.includes("\n")) {
+    throw plainError(`titer.fetch multipart ${what} must not contain quotes or line breaks.`);
+  }
+}
+
+/** Strict base64: `atob` alone is lenient about stray characters in
+ *  some engines, so the shape is checked first. The empty string is
+ *  valid base64 (zero bytes). */
+const BASE64_SHAPE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+function base64ToBytes(dataBase64: string, what: string): Uint8Array {
+  if (!BASE64_SHAPE.test(dataBase64)) {
+    throw plainError(`titer.fetch multipart ${what} is not valid base64.`);
+  }
+  const binary = atob(dataBase64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+/** A boundary that cannot collide with part content in practice:
+ *  128 random bits as hex, behind a fixed prefix. */
+function randomBoundary(): string {
+  const cryptoObj = (globalThis as { crypto?: { getRandomValues?: (a: Uint8Array) => Uint8Array } }).crypto;
+  if (cryptoObj?.getRandomValues) {
+    const bytes = new Uint8Array(16);
+    cryptoObj.getRandomValues(bytes);
+    return `----TiterFormBoundary${[...bytes].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  }
+  // Fallback for a context without WebCrypto — still unique per call.
+  return `----TiterFormBoundary${Date.now().toString(16)}${Math.floor(Math.random() * 0xffffffff).toString(16)}${Math.floor(Math.random() * 0xffffffff).toString(16)}`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Validate a `{ multipart: … }` body and encode it as multipart/form-data
+ * (RFC 7578). Throws a plain-language Error on anything malformed — the
+ * plugin shows the message, so it never carries a stack or internals.
+ * The body is returned as raw bytes: the caller sets the Content-Type
+ * with the boundary, and fetch sends the bytes untouched.
+ */
+function encodeMultipartBody(body: unknown): { bytes: ArrayBuffer; boundary: string } {
+  if (!isRecord(body) || Object.keys(body).length !== 1 || !("multipart" in body)) {
+    throw plainError("titer.fetch multipart body must be exactly { multipart: { fields?, files? } }.");
+  }
+  const multipart = body.multipart;
+  if (!isRecord(multipart)) {
+    throw plainError("titer.fetch multipart body must be { multipart: { fields?, files? } }.");
+  }
+  const fields: [string, string][] = [];
+  if (multipart.fields !== undefined) {
+    if (!isRecord(multipart.fields)) {
+      throw plainError("titer.fetch multipart fields must be an object of name → value strings.");
+    }
+    for (const [name, value] of Object.entries(multipart.fields)) {
+      if (name === "") throw plainError("titer.fetch multipart field names must not be empty.");
+      if (typeof value !== "string") {
+        throw plainError(`titer.fetch multipart field “${name}” must be a string.`);
+      }
+      assertHeaderSafe(name, `field name “${name}”`);
+      fields.push([name, value]);
+    }
+  }
+  const files: { field: string; filename: string; contentType: string; bytes: Uint8Array }[] = [];
+  if (multipart.files !== undefined) {
+    if (!Array.isArray(multipart.files)) {
+      throw plainError("titer.fetch multipart files must be an array.");
+    }
+    for (const part of multipart.files) {
+      if (!isRecord(part)) throw plainError("titer.fetch multipart files must be objects.");
+      if (typeof part.field !== "string" || part.field === "") {
+        throw plainError("titer.fetch multipart files need a non-empty field name.");
+      }
+      if (typeof part.filename !== "string" || part.filename === "") {
+        throw plainError("titer.fetch multipart files need a non-empty filename.");
+      }
+      const contentType =
+        part.contentType === undefined || part.contentType === ""
+          ? "application/octet-stream"
+          : part.contentType;
+      if (typeof contentType !== "string") {
+        throw plainError("titer.fetch multipart file contentType must be a string.");
+      }
+      if (typeof part.dataBase64 !== "string") {
+        throw plainError("titer.fetch multipart files need their bytes as a base64 string (dataBase64).");
+      }
+      assertHeaderSafe(part.field, `file field name “${part.field}”`);
+      assertHeaderSafe(part.filename, `filename “${part.filename}”`);
+      assertHeaderSafe(contentType, `content type “${contentType}”`);
+      files.push({
+        field: part.field,
+        filename: part.filename,
+        contentType,
+        bytes: base64ToBytes(part.dataBase64, `file “${part.filename}”`),
+      });
+    }
+  }
+  if (fields.length === 0 && files.length === 0) {
+    throw plainError("titer.fetch multipart body needs at least one field or file.");
+  }
+  const boundary = randomBoundary();
+  const encoder = new TextEncoder();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  const push = (bytes: Uint8Array) => {
+    chunks.push(bytes);
+    total += bytes.length;
+  };
+  for (const [name, value] of fields) {
+    push(encoder.encode(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`));
+  }
+  for (const file of files) {
+    push(
+      encoder.encode(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${file.field}"; filename="${file.filename}"\r\nContent-Type: ${file.contentType}\r\n\r\n`,
+      ),
+    );
+    push(file.bytes);
+    push(encoder.encode("\r\n"));
+  }
+  push(encoder.encode(`--${boundary}--\r\n`));
+  const bytes = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.length;
+  }
+  // The buffer is freshly allocated above, so it holds exactly these
+  // bytes — and ArrayBuffer (unlike Uint8Array) is a BodyInit fetch
+  // accepts in this project's TS lib.
+  return { bytes: bytes.buffer as ArrayBuffer, boundary };
+}
+
 /** Validate the plugin's fetch args into a normalised form. Throws a
  *  plain-language Error on anything malformed — the plugin shows the
  *  message to the scientist, so it never carries a stack or internals. */
@@ -120,7 +297,7 @@ export function validateHostFetchArgs(args: unknown): {
   url: string;
   method: string;
   headers: Record<string, string>;
-  body: string | undefined;
+  body: string | ArrayBuffer | undefined;
   responseType: "json" | "text" | "arraybuffer" | "auto";
 } {
   if (typeof args !== "object" || args === null || Array.isArray(args)) {
@@ -166,10 +343,23 @@ export function validateHostFetchArgs(args: unknown): {
       headers[name] = value;
     }
   }
-  let body: string | undefined;
+  let body: string | ArrayBuffer | undefined;
   if (a.body !== undefined) {
     if (typeof a.body === "string") {
       body = a.body;
+    } else if (isRecord(a.body) && "multipart" in a.body) {
+      // A multipart body is encoded as a real form, never JSON: the
+      // boundary lives in the Content-Type the host sets, so a
+      // caller-supplied Content-Type would disagree with the wire
+      // body and is rejected instead of silently overridden.
+      if (Object.keys(headers).some((h) => h.toLowerCase() === "content-type")) {
+        throw plainError(
+          "titer.fetch sets the multipart Content-Type itself — do not set one on a multipart upload.",
+        );
+      }
+      const encoded = encodeMultipartBody(a.body);
+      body = encoded.bytes;
+      headers["Content-Type"] = `multipart/form-data; boundary=${encoded.boundary}`;
     } else {
       try {
         body = JSON.stringify(a.body);
