@@ -48640,6 +48640,20 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   );
   throws(() => comp.parseSpilloverCsv(" ,FL1-A\nFL2-A,1.0\n"), /match/, "CSV row labels must match the header");
 
+  // #126: a FlowJo TSV matrix has a blank top-left corner cell — the
+  // leading tab must survive line splitting, and blank cells must be
+  // refused, never silently read as 0.
+  const tsv126 = comp.parseSpilloverCsv("\tFITC\tPE\nFITC\t1\t0.1\nPE\t0.05\t1");
+  deepStrictEqual(tsv126.fluorochromes, ["FITC", "PE"]);
+  deepStrictEqual(tsv126.matrix, [[1, 0.1], [0.05, 1]]);
+  const crlf126 = comp.parseSpilloverCsv("\tFITC\tPE\r\nFITC\t1\t0.1\r\nPE\t0.05\t1");
+  deepStrictEqual(crlf126.matrix, [[1, 0.1], [0.05, 1]]);
+  throws(() => comp.parseSpilloverCsv(",FITC,PE\nFITC,1,\nPE,0,1"), /blank/, "a blank CSV cell must be refused, not read as 0");
+  throws(() => comp.parseSpilloverCsv("\tFITC\tPE\nFITC\t1\t\nPE\t0.05\t1"), /blank/, "a blank TSV cell must be refused, not read as 0");
+  throws(() => comp.parseSpilloverKeyword("2,FITC,PE,1,,0,1"), /blank/, "a blank $SPILLOVER value must be refused, not read as 0");
+  throws(() => comp.parseSpilloverKeyword("2,FITC,,1,0,0,1"), /blank/, "a blank $SPILLOVER fluorochrome must be refused");
+  throws(() => comp.parseSpilloverKeyword("2.5,FITC,PE,1,0,0,1"), /size/, "a non-integer $SPILLOVER size must be refused");
+
   // 7. The Rust mirror: apply/clear/get + Tauri commands + tests.
   const flowStore = readFileSync("src-tauri/src/flow_store.rs", "utf8");
   ok(flowStore.includes("fn apply_compensation"), "flow_store.rs must expose apply_compensation");

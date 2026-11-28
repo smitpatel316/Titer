@@ -180,9 +180,13 @@ export function compensateColumns(
  *  (row-major, n rows of n). The same shape $SPILL/$COMP carry. */
 export function parseSpilloverKeyword(value: string): SpilloverMatrix {
   const parts = value.split(",").map((p) => p.trim());
-  const n = parseInt(parts[0] ?? "", 10);
+  const nRaw = parts[0] ?? "";
+  if (!/^\d+$/.test(nRaw)) {
+    throw new Error(`A $SPILLOVER value must start with its size: got “${nRaw}”.`);
+  }
+  const n = parseInt(nRaw, 10);
   if (!Number.isInteger(n) || n <= 0) {
-    throw new Error(`A $SPILLOVER value must start with its size: got “${parts[0] ?? ""}”.`);
+    throw new Error(`A $SPILLOVER value must start with its size: got “${nRaw}”.`);
   }
   if (parts.length !== 1 + n + n * n) {
     throw new Error(
@@ -190,10 +194,17 @@ export function parseSpilloverKeyword(value: string): SpilloverMatrix {
     );
   }
   const fluorochromes = parts.slice(1, 1 + n);
+  if (fluorochromes.some((f) => !f)) {
+    throw new Error("A $SPILLOVER value must not hold a blank fluorochrome name.");
+  }
   if (new Set(fluorochromes).size !== fluorochromes.length) {
     throw new Error("A $SPILLOVER value must not repeat a fluorochrome.");
   }
-  const values = parts.slice(1 + n).map((p) => Number(p));
+  const valueParts = parts.slice(1 + n);
+  if (valueParts.some((p) => p === "")) {
+    throw new Error("A $SPILLOVER value must not hold a blank value.");
+  }
+  const values = valueParts.map((p) => Number(p));
   if (values.some((v) => !Number.isFinite(v))) {
     throw new Error("A $SPILLOVER value must hold only finite numbers.");
   }
@@ -207,10 +218,14 @@ export function parseSpilloverKeyword(value: string): SpilloverMatrix {
  *  with its row label. Comma- or tab-separated; row labels must match
  *  the header, in order. */
 export function parseSpilloverCsv(text: string): SpilloverMatrix {
+  // Never trim whole lines: a FlowJo TSV matrix starts with a blank
+  // top-left corner cell, i.e. a leading tab. Only strip a trailing \r
+  // and skip lines that are blank once trimmed, then trim cells
+  // individually after splitting.
   const rows = text
     .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
+    .map((line) => line.replace(/\r$/, ""))
+    .filter((line) => line.trim().length > 0)
     .map((line) => line.split(line.includes("\t") ? "\t" : ",").map((cell) => cell.trim()));
   if (rows.length < 2) {
     throw new Error("A compensation matrix text needs a header row and at least one data row.");
@@ -235,7 +250,11 @@ export function parseSpilloverCsv(text: string): SpilloverMatrix {
         `A compensation matrix text's row labels must match the header: row ${i + 1} is “${row[0] ?? ""}”, expected “${fluorochromes[i]}”.`,
       );
     }
-    const values = row.slice(1).map((cell) => Number(cell));
+    const cells = row.slice(1);
+    if (cells.some((cell) => cell === "")) {
+      throw new Error(`A compensation matrix text's row “${fluorochromes[i]}” must not hold a blank value.`);
+    }
+    const values = cells.map((cell) => Number(cell));
     if (values.length !== fluorochromes.length) {
       throw new Error(
         `A compensation matrix text's row “${fluorochromes[i]}” must hold ${fluorochromes.length} values: got ${values.length}.`,
