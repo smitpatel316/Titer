@@ -49456,8 +49456,8 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   }
 
   // 5. Store application, at event scale, through the synchronous facade:
-  // load the golden x-grid as one column, transform it in place, and the
-  // stored f32 column must match the goldens at f32 tolerance (1e-6
+  // load the golden x-grid as one column, transform it, and the stored
+  // f32 column must match the goldens at f32 tolerance (1e-6
   // relative). Unknown sample / parameter throw, like the rest of the
   // facade — there is no silent no-op.
   const storeMod = await import("../src/flow/store");
