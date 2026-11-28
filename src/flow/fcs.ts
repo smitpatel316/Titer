@@ -66,7 +66,7 @@ export async function importFcs(
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<FcsImportSummary>("flow_import_fcs", {
     path,
-    sample_id: sampleId ?? null,
+    sampleId: sampleId ?? null,
     name: name ?? null,
   });
 }

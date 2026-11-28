@@ -496,17 +496,17 @@ export class TauriFlowStore implements FlowEventStore {
     meta?: FlowLoadMeta,
   ): Promise<FlowSampleInfo> {
     return this.invoke<FlowSampleInfo>("flow_load_sample", {
-      sample_id: sampleId,
+      sampleId: sampleId,
       columns: columns.map((c) => Array.from(c)),
-      param_names: [...paramNames],
+      paramNames: [...paramNames],
       name: meta?.name ?? null,
-      source_path: meta?.sourcePath ?? null,
+      sourcePath: meta?.sourcePath ?? null,
     });
   }
 
   async getColumn(sampleId: string, param: string): Promise<Float32Array | null> {
     const column = await this.invoke<number[] | null>("flow_get_column", {
-      sample_id: sampleId,
+      sampleId: sampleId,
       param,
     });
     return column === null ? null : Float32Array.from(column);
@@ -517,16 +517,16 @@ export class TauriFlowStore implements FlowEventStore {
   }
 
   async unloadSample(sampleId: string): Promise<boolean> {
-    return this.invoke<boolean>("flow_unload_sample", { sample_id: sampleId });
+    return this.invoke<boolean>("flow_unload_sample", { sampleId: sampleId });
   }
 
   async sampleStats(sampleId: string): Promise<FlowSampleStats | null> {
-    return this.invoke<FlowSampleStats | null>("flow_sample_stats", { sample_id: sampleId });
+    return this.invoke<FlowSampleStats | null>("flow_sample_stats", { sampleId: sampleId });
   }
 
   async applyCompensation(sampleId: string, input: ApplyCompensationInput): Promise<FlowCompensationState> {
     return this.invoke<FlowCompensationState>("flow_apply_compensation", {
-      sample_id: sampleId,
+      sampleId: sampleId,
       fluorochromes: [...input.fluorochromes],
       matrix: input.matrix.map((row) => [...row]),
       source: input.source,
@@ -534,11 +534,11 @@ export class TauriFlowStore implements FlowEventStore {
   }
 
   async getCompensation(sampleId: string): Promise<FlowCompensationState | null> {
-    return this.invoke<FlowCompensationState | null>("flow_get_compensation", { sample_id: sampleId });
+    return this.invoke<FlowCompensationState | null>("flow_get_compensation", { sampleId: sampleId });
   }
 
   async clearCompensation(sampleId: string): Promise<boolean> {
-    return this.invoke<boolean>("flow_clear_compensation", { sample_id: sampleId });
+    return this.invoke<boolean>("flow_clear_compensation", { sampleId: sampleId });
   }
 
   async storeStatus(): Promise<FlowStoreStatus> {
@@ -550,7 +550,7 @@ export class TauriFlowStore implements FlowEventStore {
     // raw record crosses here; `applyFlowTransform` (transforms.ts) is
     // the resolved-params entry point the MCP executor uses.
     return this.invoke<FlowTransformResult>("flow_apply_transform", {
-      sample_id: sampleId,
+      sampleId: sampleId,
       parameter: param,
       kind: transform.kind,
       params: transform.params ?? {},
