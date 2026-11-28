@@ -151,6 +151,22 @@ const familyPairs = (count: number, control?: number): [number, number][] =>
 // before interpolation — only their distinctness matters to the model, not their text.
 const rFactor = (labels: string[]) => `factor(c(${labels.map(rStr).join(",")}))`;
 
+// R for one Games–Howell pair (`a`, `b`: the two cells; `means`: the family
+// size): the difference of means, its Welch t and df on the two cells' own
+// variances, its studentized-range P and its 95% CI. Exported so the #120
+// pin can read the pair's own variances and Welch df out of its R.
+// BUG-REPORT #120: each cell is centered by its OWN origin (a[1], b[1]) —
+// the #112 common origin (a[1] for both) is exact for the difference of
+// means but not for the second cell's variance: when a sits near 1e13 and b
+// near 0, b - a[1] rounds every b value to -1e13, collapsing var(b) to 0.
+// a0 and b0 live at each cell's own scatter scale, so var() sees the real
+// scatter instead of rounding at the other cell's scale, and the difference
+// is rebuilt as the origins' gap plus the centered means' difference.
+export const gamesHowellPairR = (a: number[], b: number[], means: number) =>
+  `{a<-${rVec(a)};b<-${rVec(b)};a0<-a-a[1];b0<-b-b[1];d<-(a[1]-b[1])+(mean(a0)-mean(b0));va<-var(a0)/length(a);vb<-var(b0)/length(b);s<-sqrt(va+vb);` +
+  `w<-(va+vb)^2/(va^2/(length(a)-1)+vb^2/(length(b)-1));t<-d/s;h<-crit(function(x)ptk(x*sqrt(2),${means},w))*s;` +
+  `c(d,ptk(abs(t)*sqrt(2),${means},w),d-h,d+h)}`;
+
 async function runPosthoc(
   columns: Column[],
   method: OrdinaryMethod,
@@ -302,8 +318,12 @@ async function runPosthoc(
   // (~1e13) the uncentered `mean(a) - mean(b)` loses the differences (the
   // main ANOVA centers the same way, cf. commit 989f7c0b). a - m0 and b - m0
   // are exact by Sterbenz (values within a factor of 2 of their origin),
-  // and the shift cancels in every difference of means — and, for
-  // Games-Howell, in the cells' own variances too.
+  // and the shift cancels in every difference of means. That holds for the
+  // pooled methods' `d` — but NOT for Games–Howell's own variances
+  // (BUG-REPORT #120): when the cells live at different scales, b - a[1]
+  // rounds b to a constant and var(b) collapses to 0, so the Games–Howell
+  // pair is built by gamesHowellPairR with each cell centered by its own
+  // origin instead.
   const df = String(dfResid);
   const pooled = (c: (typeof cells)[number]) =>
     `{a<-${rVec(c.a)};b<-${rVec(c.b)};m0<-a[1];a<-a-m0;b<-b-m0;d<-mean(a)-mean(b);s<-sqrt(${mse}*(1/length(a)+1/length(b)));t<-d/s;`;
@@ -327,9 +347,7 @@ async function runPosthoc(
     method === "dunnett"
       ? `${pooled(c)}h<-cv${c.family}*s;c(d,dun(t,l${c.family},${df}),d-h,d+h)}`
       : method === "games-howell"
-        ? `{a<-${rVec(c.a)};b<-${rVec(c.b)};m0<-a[1];a<-a-m0;b<-b-m0;d<-mean(a)-mean(b);va<-var(a)/length(a);vb<-var(b)/length(b);s<-sqrt(va+vb);` +
-          `w<-(va+vb)^2/(va^2/(length(a)-1)+vb^2/(length(b)-1));t<-d/s;h<-crit(function(x)ptk(x*sqrt(2),${c.means},w))*s;` +
-          `c(d,ptk(abs(t)*sqrt(2),${c.means},w),d-h,d+h)}`
+        ? gamesHowellPairR(c.a, c.b, c.means)
         : `${pooled(c)}h<-crit(function(x)${ciP(rMethodOf(method) as Method, c.means, df)})*s;c(d,${pOf(rMethodOf(method) as Method, "t", c.means, df)},d-h,d+h)}`,
   );
   const v = await evalNamedVector(

@@ -101,6 +101,7 @@ import {
   significanceThreshold,
 } from "../src/stats/grouped/multiple-t-tests";
 import { analyzedOf } from "../src/stats/report/analyzed";
+import { gamesHowellPairR } from "../src/stats/grouped/two-way-anova";
 import { checksOf } from "../src/stats/report/checks";
 import { conclusionOf } from "../src/stats/report/conclusion";
 import { transformTable } from "../src/lib/transform";
@@ -285,7 +286,7 @@ import type { McpJob } from "../src/native";
 import { nestedMeans } from "../src/stats/nested/base";
 import { runNestedTTest } from "../src/stats/nested/nested-t-test";
 import { AMBIGUOUS_DEPENDENCY_THRESHOLD, applyFitOptions, applyUnstableFlags, derivedSources, ecAnything, fitModelSpec, fitSummaryStatements, identifyUnstableParameters, modelSpec, parameterDependencies, prepareFit, UNSTABLE_CONDITION_THRESHOLD, type DerivedRow, type ModelSpec } from "../src/stats/xy/nonlinear-fit";
-import { adjustComparisonRows, adjustFdrComparisonRows, adjustFdrPValues, adjustPValues, describe, describedBy, incompleteRows, missingColumn, R_EFFECT_CI, rVec } from "../src/stats/column/base";
+import { adjustComparisonRows, adjustFdrComparisonRows, adjustFdrPValues, adjustPValues, describe, describedBy, incompleteRows, missingColumn, R_CRIT, R_EFFECT_CI, R_PTUKEY, rVec } from "../src/stats/column/base";
 import { analysisTitle, titleAfterApply } from "../src/stats/index";
 import { droppedPredictorsNote, selectPredictors } from "../src/stats/multiple/predictors";
 import { hclustAvgSilhouette, hclustClusterWithinSs, hclustDistanceMatrix, hclustSuggestedK, hclustWithinSs } from "../src/stats/multiple/hierarchical-clustering";
@@ -12870,6 +12871,60 @@ check("two-way ANOVA post-hoc diff is exact at 1e13 scale (BUG-REPORT #112, seq 
   } as AnalysisParams);
   close(diffAt(rm, "Row 1"), -0.041015625, "RM sphericity-assumed tukey Row 1");
   close(diffAt(rm, "Row 2"), -0.0400390625, "RM sphericity-assumed tukey Row 2");
+});
+
+// BUG-REPORT #120 (seq 596): two-way ANOVA Games–Howell centered both cells
+// by a COMMON origin (a[1]) before taking their variances — the #112 fix's
+// shift. When cell a sits near 1e13 and cell b near 0, b - a[1] rounds every
+// b value to -1e13, so var(b) collapses to 0: vb is 0 instead of 1e-8/3 and
+// the Welch df is exactly 1 instead of 1.0000000267.
+// No ComparisonRow field shows this: the diff rounds to the same double
+// either way, the CI half-width moves ~1e-7 (below the 0.002 ULP at 1e13),
+// and R's ptukey underflows to P = 0 at |t| ~ 2e13 either way (verified:
+// the pre-fix end-to-end run returns p 0, diff 1e13+0.5, low/high
+// 9999999999994.146/10000000000006.854). So the pin reads va/vb/w straight
+// out of the pair's R: the Games–Howell fragment is exported as
+// gamesHowellPairR, and the check evaluates it on the bug's cells and
+// asserts the variances and Welch df — pre-fix vb is 0 and w is exactly 1.
+// The exact values are mpmath 50-digit (va = 0.25, vb = 1e-8/3,
+// w = 1.0000000266666667). Row 2 carries wide scatter (spread 5000): the
+// 1e13-vs-0 group gap makes the total SS ~2.4e26, so Row 1's own scatter
+// (~0.5) alone trips the main ANOVA's flat check (residual SS <= 1e-20 *
+// total SS); Row 2's residual SS (~2.5e7) clears it, and Games–Howell uses
+// only each pair's own cells, so Row 2 does not touch the Row 1 comparison.
+check("two-way ANOVA Games-Howell variances use each cell's own origin at 1e13 scale (BUG-REPORT #120, seq 596)", async () => {
+  const data: TableData = {
+    columns: ["Title", "A:Y1", "A:Y2", "A:Y3", "B:Y1", "B:Y2", "B:Y3"],
+    rows: [
+      ["Row 1", "10000000000000", "10000000000001", null, "0", "0.0001", "0.0002"],
+      ["Row 2", "10000000010000", "10000000015000", null, "0", "2500", "5000"],
+    ],
+    groups: 2,
+    replicates: 3,
+  };
+  const out = await runAnalysis("two-way-anova", data, {
+    design: "ordinary",
+    posthoc: "games-howell",
+    posthocTarget: "groups",
+  } as AnalysisParams);
+  if ("error" in out) throw new Error(`two-way ANOVA failed: ${out.error}`);
+  const c = out.comparisons!.find((c) => c.group1 === "A (Row 1)" && c.group2 === "B (Row 1)");
+  ok(c, `no A-vs-B Row 1 comparison in ${JSON.stringify(out.comparisons)}`);
+  // The diff rounds to the same double either way; pin it sane, not exact.
+  ok(c.diff != null && Math.abs(c.diff - 10000000000000.5) < 0.01, `diff: got ${c.diff}, want 1e13+0.5`);
+  // The pair's own variances and Welch df, out of its R: pre-fix vb is 0
+  // and w is exactly 1.
+  const v = await evalNamedVector(
+    `${R_PTUKEY};${R_CRIT};${gamesHowellPairR([1e13, 1e13 + 1], [0, 1e-4, 2e-4], 2)};c(va=va,vb=vb,w=w)`,
+  );
+  const close = (got: number | null | undefined, want: number, label: string) =>
+    ok(
+      got != null && Math.abs(got - want) <= Math.abs(want) * 1e-12 + 1e-18,
+      `${label}: got ${got}, want ${want}`,
+    );
+  close(v.va, 0.25, "va");
+  close(v.vb, 1e-8 / 3, "vb");
+  close(v.w, 1.0000000266666667, "Welch df");
 });
 
 // Seq 314 — Scheirer-Ray-Hare: the H statistics are the Type I sequential sums of
