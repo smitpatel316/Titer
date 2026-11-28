@@ -12916,7 +12916,7 @@ check("two-way ANOVA Games-Howell variances use each cell's own origin at 1e13 s
   const v = await evalNamedVector(
     `${R_PTUKEY};${R_CRIT};${gamesHowellPairR([1e13, 1e13 + 1], [0, 1e-4, 2e-4], 2)};c(va=va,vb=vb,w=w)`,
   );
-  const close = (got: number | undefined, want: number, label: string) =>
+  const close = (got: number | null | undefined, want: number, label: string) =>
     ok(
       got != null && Math.abs(got - want) <= Math.abs(want) * 1e-12 + 1e-18,
       `${label}: got ${got}, want ${want}`,
