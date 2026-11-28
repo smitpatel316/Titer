@@ -48874,37 +48874,38 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.0.8", "2.0.7", "2.0.6"],
+    ["2.0.9", "2.0.8", "2.0.7"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.0.8", "2.0.7", "2.0.6"],
+    ["2.0.9", "2.0.8", "2.0.7"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.0.8", "2.0.7", "2.0.6"],
+    ["2.0.9", "2.0.8", "2.0.7"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.0.8", "2.0.7", "2.0.6"],
+    ["2.0.9", "2.0.8", "2.0.7"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.0.8", "2.0.7", "2.0.6"],
+    ["2.0.9", "2.0.8", "2.0.7"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.8", "2.0.7"], "prev 2.0.6 sees the two newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.8"], "prev 2.0.7 sees the new entry");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), [], "prev 2.0.8 (current) sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), [], "downgrade sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.8"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.9", "2.0.8", "2.0.7"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.9", "2.0.8"], "prev 2.0.7 sees the two newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.9"], "prev 2.0.8 sees the new entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), [], "prev 2.0.9 (current) sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), [], "downgrade sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.9"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.0.8"],
+    ["2.0.9"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
