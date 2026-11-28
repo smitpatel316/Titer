@@ -49957,6 +49957,87 @@ check(
   },
 );
 
+check(
+  "labforge-r1 fetch: multipart body is encoded as multipart/form-data on the wire, not JSON",
+  async () => {
+    const { createHostFetchHandler } = await import("../src/plugins/host-fetch");
+    const seen: { url: string; init: RequestInit }[] = [];
+    const stubFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      seen.push({ url: String(url), init: init ?? {} });
+      return new Response(JSON.stringify({ run_id: "run-1" }), {
+        status: 202,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+    const fetchLabforge = createHostFetchHandler({
+      allowedOrigins: ["https://labforge.smitpatel.net"],
+      fetchImpl: stubFetch,
+      timeoutMs: 1000,
+    });
+    // The exact shape the LabForge plugin sends for POST /uploads.
+    const fileText = "well,od\nA1,0.42\n";
+    const fileBase64 = Buffer.from(fileText, "utf8").toString("base64");
+    deepStrictEqual(
+      await fetchLabforge("titer.fetch", {
+        url: "https://labforge.smitpatel.net/uploads",
+        method: "POST",
+        body: {
+          multipart: {
+            fields: { template_id: "tpl-7", experiment_name: "Exp 1", notes: "" },
+            files: [{ field: "file", filename: "run.csv", contentType: "text/csv", dataBase64: fileBase64 }],
+          },
+        },
+      }),
+      { status: 202, body: { run_id: "run-1" } },
+    );
+    strictEqual(seen.length, 1, "the upload must reach fetch exactly once");
+    const init = seen[0].init;
+    const contentType = (init.headers as Record<string, string>)["Content-Type"];
+    ok(
+      typeof contentType === "string" && contentType.startsWith("multipart/form-data; boundary="),
+      `Content-Type must be multipart/form-data with a boundary, got ${String(contentType)}`,
+    );
+    const boundary = contentType.slice("multipart/form-data; boundary=".length);
+    ok(boundary.length > 0, "the multipart boundary must not be empty");
+    ok(init.body instanceof ArrayBuffer, "a multipart body must go on the wire as bytes, not a JSON string");
+    const wire = new TextDecoder().decode(new Uint8Array(init.body as ArrayBuffer));
+    ok(!wire.startsWith("{"), "a multipart body must not be JSON-stringified");
+    ok(!wire.includes('"multipart"'), "the wire body must not contain the { multipart } wrapper");
+    ok(
+      wire.includes(`--${boundary}\r\nContent-Disposition: form-data; name="template_id"\r\n\r\ntpl-7\r\n`),
+      "the wire body must carry the template_id field part",
+    );
+    ok(
+      wire.includes(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="run.csv"\r\nContent-Type: text/csv\r\n\r\n${fileText}\r\n`),
+      "the wire body must carry the file part with its bytes, not base64",
+    );
+    ok(wire.endsWith(`--${boundary}--\r\n`), "the wire body must end with the closing boundary");
+    // Malformed multipart never reaches fetch — fail-closed, plain language.
+    const upload = (body: unknown) =>
+      fetchLabforge("titer.fetch", { url: "https://labforge.smitpatel.net/uploads", method: "POST", body });
+    await rejects(
+      upload({ multipart: { files: [{ field: "file", filename: "run.csv", dataBase64: "!!!not-base64!!!" }] } }),
+      /base64/,
+    );
+    await rejects(
+      upload({ multipart: { fields: { template_id: 7 } } }),
+      /must be a string/,
+    );
+    await rejects(upload({ multipart: {} }), /at least one field or file/);
+    await rejects(upload({ multipart: { fields: { a: "b" } }, extra: 1 }), /exactly \{ multipart/);
+    await rejects(
+      fetchLabforge("titer.fetch", {
+        url: "https://labforge.smitpatel.net/uploads",
+        method: "POST",
+        headers: { "Content-Type": "multipart/form-data; boundary=x" },
+        body: { multipart: { fields: { a: "b" } } },
+      }),
+      /sets the multipart Content-Type itself/,
+    );
+    strictEqual(seen.length, 1, "rejected multipart calls must never reach fetch");
+  },
+);
+
 check("labforge-r2 import: validates args and forwards import-data-file; bad files never reach dispatch", async () => {
   const { createImportDataHandler } = await import("../src/plugins/host-import");
   const jobs: { action: string; args: Record<string, unknown> }[] = [];
