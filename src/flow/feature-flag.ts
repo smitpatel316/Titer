@@ -3,13 +3,42 @@
 // lists a flow graph while this is off; the Settings toggle lane wires
 // `setFlowEnabled` to the switch. Flow code itself never reads this flag
 // to decide what to compute — it only gates visibility.
+//
+// Single source of truth (BUG-REPORT #118, Plane seq 595): this module
+// owns the flag's state — persisted in localStorage under
+// `titer.flow.enabled`, with a module-level override as the tests' (and
+// the lanes') handle on it. `src/flow/store.ts` re-exports these two
+// functions (and `src/flow/index.ts` re-exports them from the store), and
+// `src/store/mcp-flow.ts` imports them from here — so every reader and
+// writer shares the one flag. Never keep a second copy: the old split
+// (a persisted flag in the store, a separate unpersisted boolean here)
+// meant enabling Flow via the index left the four MCP flow executors
+// still refusing with "The FlowJo module is off".
 
-let flowEnabled = false;
+const FLOW_ENABLED_KEY = "titer.flow.enabled";
 
+let flowEnabledOverride: boolean | null = null;
+
+/** True when the flow module is turned on. Default off. */
 export function isFlowEnabled(): boolean {
-  return flowEnabled;
+  if (flowEnabledOverride !== null) return flowEnabledOverride;
+  try {
+    if (typeof localStorage !== "undefined") return localStorage.getItem(FLOW_ENABLED_KEY) === "1";
+  } catch {
+    // No storage (tests, SSR): off.
+  }
+  return false;
 }
 
+/** Turn the flow module on or off (tests; the Settings toggle later). */
 export function setFlowEnabled(enabled: boolean): void {
-  flowEnabled = enabled;
+  flowEnabledOverride = enabled;
+  try {
+    if (typeof localStorage !== "undefined") {
+      if (enabled) localStorage.setItem(FLOW_ENABLED_KEY, "1");
+      else localStorage.removeItem(FLOW_ENABLED_KEY);
+    }
+  } catch {
+    // No storage: the override still holds for this runtime.
+  }
 }

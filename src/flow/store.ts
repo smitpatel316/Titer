@@ -574,34 +574,13 @@ export function createFlowStore(): FlowEventStore {
 // until then the persisted key is the switch, and the module-level override
 // is the tests' (and the lanes') handle on it. The flag gates surfaces,
 // never the store itself.
+//
+// Single source of truth (BUG-REPORT #118): the implementation lives in
+// ./feature-flag.ts — this file only re-exports it, so `src/flow/index.ts`
+// (which re-exports from here) and `src/store/mcp-flow.ts` (which imports
+// from ./feature-flag.ts) share the one flag. Do not re-implement it here.
 
-const FLOW_ENABLED_KEY = "titer.flow.enabled";
-
-let flowEnabledOverride: boolean | null = null;
-
-/** True when the flow module is turned on. Default off. */
-export function isFlowEnabled(): boolean {
-  if (flowEnabledOverride !== null) return flowEnabledOverride;
-  try {
-    if (typeof localStorage !== "undefined") return localStorage.getItem(FLOW_ENABLED_KEY) === "1";
-  } catch {
-    // No storage (tests, SSR): off.
-  }
-  return false;
-}
-
-/** Turn the flow module on or off (tests; the Settings toggle later). */
-export function setFlowEnabled(enabled: boolean): void {
-  flowEnabledOverride = enabled;
-  try {
-    if (typeof localStorage !== "undefined") {
-      if (enabled) localStorage.setItem(FLOW_ENABLED_KEY, "1");
-      else localStorage.removeItem(FLOW_ENABLED_KEY);
-    }
-  } catch {
-    // No storage: the override still holds for this runtime.
-  }
-}
+export { isFlowEnabled, setFlowEnabled } from "./feature-flag";
 
 /** Parameter metadata for a sample, from its store info — the bridge's
  *  input shape is the `.hlx` reference, not the store, so this is only the
