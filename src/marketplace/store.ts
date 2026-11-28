@@ -18,7 +18,14 @@ import {
   type MarketplaceListing,
 } from "./index";
 import type { PluginLoaderPort, PluginPermission, PluginRecord } from "./loader-port";
-import { launchPluginWebview, onPluginDisabled, onPluginUninstalled } from "../plugins/isolation";
+import {
+  getPluginWebview,
+  launchPluginWebview,
+  onPluginDisabled,
+  onPluginUninstalled,
+  type PluginWebviewSession,
+} from "../plugins/isolation";
+import { persistedEntrySource } from "../plugins/loader";
 import { parseSemver } from "../plugins/manifest";
 import { clearPin as clearStoredPin, pinnedVersion as storedPin, savePin as saveStoredPin } from "./pins";
 import { availableUpdateFor } from "./updates";
@@ -63,16 +70,13 @@ export class MarketplaceStore {
   private index: MarketplaceIndex | null = null;
   private installed = new Map<string, PluginRecord>();
   private zipCache = new Map<string, Uint8Array>();
-  /**
-   * The entry file's source text, per plugin id — set at install from the
-   * parsed package, alongside the zip bytes. In-memory only, like the zip
-   * cache: after an app restart neither is there, so an enabled plugin's
-   * Isolation frame cannot be relaunched until the entry source is
-   * persisted on the record (a storage decision for the Titer side, not
-   * taken here — diff (5)). The analyses rehydrate on restart; the
-   * panel frame does not.
-   */
-  private entrySourceCache = new Map<string, string>();
+  // The entry source lives ON the installed record now (seq 598), not
+  // in a cache: before 2.0.10 it was held in an in-memory-only
+  // `entrySourceCache`, so after an app restart neither the cache nor
+  // the zip was there and an enabled plugin's Isolation frame could not
+  // be relaunched — the panel opened empty. The zip bytes are still
+  // cached in memory only (a re-download recovers them); the entry
+  // source is small enough to persist (see persistedEntrySource's cap).
 
   constructor(deps: MarketplaceStoreDeps) {
     this.loader = deps.loader;
@@ -109,7 +113,19 @@ export class MarketplaceStore {
       for (const record of this.installed.values()) {
         if (record.status !== "enabled" && record.status !== "incompatible") continue;
         try {
-          this.installed.set(record.manifest.id, this.loader.rehydrateEnabledPlugin(record, this.appVersion));
+          const rehydrated = this.loader.rehydrateEnabledPlugin(record, this.appVersion);
+          this.installed.set(record.manifest.id, rehydrated);
+          // Seq 598: an enabled plugin's Isolation frame relaunches
+          // from the entry source persisted on its record — the
+          // analyses rehydrate above, and the panel frame must too, or
+          // the plugin claims enabled while its panel opens empty.
+          // Best-effort: a frame that refuses to launch (no entry
+          // source on a pre-2.0.10 record, a launch refusal) leaves the
+          // plugin enabled — the panel dialog recovers the source on
+          // Open instead (relaunchPanelFrame).
+          if (rehydrated.status === "enabled" && rehydrated.entrySource !== undefined) {
+            launchPluginWebview(rehydrated, { source: rehydrated.entrySource });
+          }
         } catch {
           // An incompatible record stays incompatible — the failure says
           // nothing about whether the upgrade made it compatible again.
@@ -243,12 +259,10 @@ export class MarketplaceStore {
     // zip-controlled bytes (Round 2 Issue 7, seq 471).
     this.installed.set(listing.id, installed.record);
     this.zipCache.set(listing.id, bytes);
-    // The entry source is cached with the zip so the frame can launch on
-    // enable without re-reading the package (diff (5)). Analysis-only
+    // The entry source rides on the record (seq 598) — persisted with
+    // it by the loader — so the frame can launch on enable and relaunch
+    // after a restart without re-reading the package. Analysis-only
     // plugins have no entry and get no frame.
-    if (parsed.package.entrySource !== undefined) {
-      this.entrySourceCache.set(listing.id, parsed.package.entrySource);
-    }
     this.persistInstalled();
     return installed;
   }
@@ -273,11 +287,13 @@ export class MarketplaceStore {
    * granted a subset. Grants outside the manifest are rejected by the loader.
    *
    * Diff (5) mount: once the record is enabled, launch the plugin's
-   * Isolation frame from its cached entry source. Best-effort — the
-   * enable stands even if the launch refuses (a disabled, pending-review
-   * or incompatible record, or a missing entry source), and the frame
-   * is torn down on disable/uninstall by the loader and the store.
-   * The frame's host router is built by the plugin panel dialog
+   * Isolation frame from the entry source persisted on the record (seq
+   * 598 — before 2.0.10 it came from an in-memory cache that died on
+   * restart). Best-effort — the enable stands even if the launch
+   * refuses (a disabled, pending-review or incompatible record, or a
+   * missing entry source), and the frame is torn down on
+   * disable/uninstall by the loader and the store. The frame's host
+   * router is built by the plugin panel dialog
    * (`src/plugins/plugin-host-view.tsx`) and passed to
    * `interceptPluginCall` when the frame posts a call.
    */
@@ -285,11 +301,122 @@ export class MarketplaceStore {
     const record = this.loader.confirmEnable(this.requireInstalled(id), granted, this.appVersion);
     this.installed.set(id, record);
     this.persistInstalled();
-    const source = this.entrySourceCache.get(id);
-    if (source !== undefined) {
-      launchPluginWebview(record, { source });
+    if (record.entrySource !== undefined) {
+      launchPluginWebview(record, { source: record.entrySource });
     }
     return record;
+  }
+
+  /**
+   * Start (or recover) an enabled plugin's panel frame — the panel
+   * dialog's path (seq 598). Returns the running session when the
+   * frame is up, or an error when it cannot be started.
+   *
+   * A record installed under 2.0.10 carries its entry source, so this
+   * launches straight from it. A record installed before 2.0.10 has no
+   * persisted source: the installed version is re-downloaded from the
+   * marketplace index (hash-verified, id- and version-checked exactly
+   * like an install), the entry source is recovered from it and
+   * persisted on the record, and the frame launches. A plugin whose
+   * installed version is no longer listed, or that cannot be
+   * re-downloaded (offline), stays frameless — the dialog says so and
+   * the user reinstalls.
+   */
+  async relaunchPanelFrame(id: string): Promise<{ session: PluginWebviewSession } | { error: string }> {
+    const record = this.requireInstalled(id);
+    if (record.status !== "enabled") {
+      return { error: `“${record.manifest.name}” is not enabled, so its panel cannot start.` };
+    }
+    const existing = getPluginWebview(id);
+    if (existing) return { session: existing };
+    if (record.entrySource !== undefined) {
+      const launched = launchPluginWebview(record, { source: record.entrySource });
+      return launched;
+    }
+    if (record.manifest.entry === undefined) {
+      return { error: `“${record.manifest.name}” has no panel — it ships no entry file.` };
+    }
+    if (!this.index) {
+      const fetched = await this.fetchIndex();
+      if ("errors" in fetched) {
+        return {
+          error:
+            `Could not recover “${record.manifest.name}”’s panel: the marketplace index could not be loaded ` +
+            `(${fetched.errors.join(" ")}). Reinstall the plugin to restore its panel.`,
+        };
+      }
+    }
+    const listing = this.index?.listings.find((l) => l.id === id);
+    if (!listing) {
+      return {
+        error: `Could not recover “${record.manifest.name}”’s panel: it is not in the loaded marketplace index. Reinstall the plugin to restore its panel.`,
+      };
+    }
+    const entry = listingVersionEntry(listing, record.manifest.version);
+    if (!entry) {
+      return {
+        error: `Could not recover “${record.manifest.name}”’s panel: version ${record.manifest.version} is no longer listed. Reinstall the plugin to restore its panel.`,
+      };
+    }
+    let bytes: Uint8Array;
+    try {
+      bytes =
+        entry.bundledFile && this.loadBundledZip
+          ? await this.loadBundledZip(entry.bundledFile)
+          : await this.fetchBytes(entry.downloadUrl);
+    } catch (err) {
+      return {
+        error: `Could not recover “${record.manifest.name}”’s panel: the download failed (${err instanceof Error ? err.message : String(err)}). Reinstall the plugin to restore its panel.`,
+      };
+    }
+    let actual: string;
+    try {
+      actual = await sha256Hex(bytes);
+    } catch (err) {
+      return {
+        error: `Could not recover “${record.manifest.name}”’s panel: verification failed (${err instanceof Error ? err.message : String(err)}).`,
+      };
+    }
+    if (actual.toLowerCase() !== entry.sha256.trim().toLowerCase()) {
+      return {
+        error: `Refusing to recover “${record.manifest.name}”’s panel: hash mismatch — the download does not match the index. Reinstall the plugin to restore its panel.`,
+      };
+    }
+    const parsed = await this.loader.loadPluginFromZip(bytes, `${listing.id}-${record.manifest.version}.zip`);
+    if ("errors" in parsed) {
+      return {
+        error: `Could not recover “${record.manifest.name}”’s panel: the download does not parse (${parsed.errors.join(" ")}). Reinstall the plugin to restore its panel.`,
+      };
+    }
+    const manifest = parsed.package.manifest;
+    if (manifest.id !== listing.id) {
+      return {
+        error: `Refusing to recover “${record.manifest.name}”’s panel: the download identifies itself as plugin “${manifest.id}”, not “${listing.id}”.`,
+      };
+    }
+    const manifestVersion = parseSemver(manifest.version);
+    const target = parseSemver(record.manifest.version);
+    if (
+      !manifestVersion ||
+      !target ||
+      manifestVersion.major !== target.major ||
+      manifestVersion.minor !== target.minor ||
+      manifestVersion.patch !== target.patch
+    ) {
+      return {
+        error: `Refusing to recover “${record.manifest.name}”’s panel: the download is version ${manifest.version}, not ${record.manifest.version}.`,
+      };
+    }
+    const recovered = persistedEntrySource(parsed.package.entrySource);
+    if (recovered === undefined) {
+      return {
+        error: `Could not recover “${record.manifest.name}”’s panel: its entry file is missing or too large to persist. Reinstall the plugin to restore its panel.`,
+      };
+    }
+    const updated: PluginRecord = { ...record, entrySource: recovered };
+    this.installed.set(id, updated);
+    this.persistInstalled();
+    return launchPluginWebview(updated, { source: recovered });
   }
 
   /** Disable: analyses unregister at once, and the plugin's Isolation
@@ -338,7 +465,6 @@ export class MarketplaceStore {
     this.loader.disablePlugin(record);
     this.installed.delete(id);
     this.zipCache.delete(id);
-    this.entrySourceCache.delete(id);
     const installed = await this.installListing(listing, target);
     if ("errors" in installed) {
       // The old record is gone and the new one failed: restore the old
@@ -390,7 +516,6 @@ export class MarketplaceStore {
     onPluginUninstalled(id);
     this.installed.delete(id);
     this.zipCache.delete(id);
-    this.entrySourceCache.delete(id);
     clearStoredPin(this.storage, id);
     this.persistInstalled();
     return { removed: true };
