@@ -2,9 +2,9 @@
 //
 // The Rust core runs an MCP server on 127.0.0.1 (Streamable HTTP, rmcp +
 // axum), OFF by default: it starts only when the user opts in via
-// Settings → AI connections. 84 tools: 22 read-only (list/read/job/
-// activity/cloud reads + feedback + the three 1.7.4 discovery tools + the 1.8 backup list + refresh-linked-data + the plugin list + the 2.0 error-log read)
-// and 62 mutating (incl. the 1.8.2 graph-regenerate pair + the 1.8.3 sample-size-power tool + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool), via the L0 Rust→frontend dispatch + job queue —
+// Settings → AI connections. 84 tools: 23 read-only (list/read/job/
+// activity/error-log/cloud reads + feedback + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool)
+// and 61 mutating (incl. the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool), via the L0 Rust→frontend dispatch + job queue —
 // run-analysis, build-graph, export and cloud tools included (Phase 2).
 //
 // Why rmcp, not tauri-plugin-mcp-commands — see the lane log
@@ -2252,7 +2252,7 @@ fn allowed_tools(groups: &HashSet<String>) -> HashSet<String> {
 
 /// The enabled groups from the persisted record: the `groups` array, with
 /// unknown ids dropped. Missing, unreadable, or malformed reads as the
-/// default (only `read`) — a fresh install advertises just the six
+/// default (only `read`) — a fresh install advertises just the seven
 /// read-group tools. An explicit empty array is honoured (nothing
 /// advertised); only a missing `groups` key falls back to the default.
 fn read_allowlist_groups(dir: &std::path::Path) -> HashSet<String> {
@@ -10752,9 +10752,9 @@ impl ServerHandler for TiterMcpServer {
             .with_instructions(
                 "Titer is a local-only scientific data-analysis app (a GraphPad Prism alternative). \
                 It exposes up to 84 tools, gated by the allowlist in Settings → AI Connections \
-                (contract §12): by default only the 6 read tools below are enabled, and the user \
+                (contract §12): by default only the 7 read tools below are enabled, and the user \
                 can enable more groups there — a tool that is not listed cannot be called. \
-                22 of the 84 are read-only and 62 change the open project. \
+                23 of the 84 are read-only and 61 change the open project. \
                 Read-only: titer_list_projects (projects, tables, analyses, graphs, figures, info sheets), \
                 titer_project_summary (the same discovery, as counts plus ids and names), \
                 titer_search (find a node by name), \
@@ -10762,7 +10762,11 @@ impl ServerHandler for TiterMcpServer {
                 titer_list_tables, titer_read_table_summary (columns, row count, ranges, units; cell values \
                 only when include_values asks), titer_read_results (statistics, p-values, confidence \
                 intervals), titer_read_graph, titer_read_figure, titer_read_info_sheet, titer_read_activity, \
+                titer_read_error_log (captured exceptions, rejections and panics — scrubbed, local only), \
                 titer_list_backups (automatic backups left by a crash — project name, saved time, size), \
+                titer_list_plugin_analyses (installed plugin analyses, with the table types each applies to), \
+                titer_list_regenerable_graphs (graphs whose source changed and can be rebuilt), \
+                titer_sample_size_power (sample size & power math — pure computation, no data table), \
                 titer_send_feedback (report a missing feature or a bug — it saves the report on this \
                 Mac for the user to review, and sends it to the Titer team only if the user has turned on \
                 feedback sharing in Settings → AI Connections), \
