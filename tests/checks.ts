@@ -32436,6 +32436,60 @@ check("R2-60: .prism import refuses a malformed document.json with a plain error
   ok(/no data tables/.test((listErr as Error).message), "non-array sheets.data error is not the plain-language refusal");
 });
 
+check("TITER-588: .prism import restores the linked simple linear regression and recomputes Prism's fit", async () => {
+  // Prism 11.2.0 writes SIMPLE_LINEAR_REGRESSION. Before the fix the
+  // importer transferred the XY data but listed the analysis as
+  // unsupported — Titer can run linear regression, so the node must be
+  // restored with its source dataset and options, and the fit recomputed.
+  // Fixture: synthetic Prism 11 file, pairs (1,2),(2,4),(3,5),(4,8),(5,9),
+  // (6,13), unconstrained Simple Linear Regression. Prism's values at
+  // displayed precision: slope 2.086, intercept −0.4667, R² 0.9657,
+  // p 0.0004. The fitted graph is follow-up TITER-590, not this pin.
+  const path = new URL("./testdata/prism/prism11-linear-regression.prism", import.meta.url);
+  const bytes = new Uint8Array(readFileSync(path));
+  const beforeHash = await sha256Hex(bytes);
+  const { project, report } = await convertPrism(bytes, "prism11-linear-regression.prism");
+  strictEqual(
+    await sha256Hex(new Uint8Array(readFileSync(path))),
+    beforeHash,
+    "the fixture changed during the import",
+  );
+  strictEqual(report.analysesUnsupported.length, 0, `unsupported: ${report.analysesUnsupported.join("; ")}`);
+  const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis");
+  strictEqual(analyses.length, 1, `${analyses.length} analysis nodes`);
+  const node = analyses[0]!;
+  strictEqual(node.analysisType, "linear-regression");
+  strictEqual(node.name, "Simple linear regression of Data 1 (Y)");
+  strictEqual(project.nodes[node.parentId ?? ""]?.name, "Data 1");
+  deepStrictEqual(node.analysisParams, { y: "Y", forceOrigin: false });
+  // Prism's xCI/yCI (interpolated X-at-Y / Y-at-X with CIs) don't transfer:
+  // the fixture enables both, so the report must disclose them.
+  ok(
+    report.issues.some((i) => i.message.includes("not transferred") && i.message.includes("X value")),
+    `no disclosure for the untransferable options: ${report.issues.map((i) => i.message).join(" | ")}`,
+  );
+  // Round-trip through Titer's own parser: the node shape must survive
+  // with zero error issues (the stale-key class of bug, P6).
+  const parsed = parseProjectFile(JSON.parse(serializeProjectFile(project)));
+  if ("error" in parsed) throw new Error(parsed.error);
+  strictEqual(parsed.issues.filter((i) => i.severity === "error").length, 0);
+  // The recomputed fit must match Prism's at displayed precision.
+  const table = Object.values(project.nodes).find((n) => n.type === "table");
+  if (!table || table.type !== "table") throw new Error("no table node");
+  const out = await runAnalysis("linear-regression", table.data!, { y: "Y", forceOrigin: false });
+  if ("error" in out) throw new Error(out.error);
+  const value = (label: string) => out.stats.find((s) => s.label === label)?.value;
+  const approx = (label: string, want: number, digits: number) => {
+    const got = value(label);
+    ok(got !== undefined, `no ${label} row`);
+    strictEqual(Number(got!.toFixed(digits)), want, `${label}: got ${got}, want ${want} at ${digits} digits`);
+  };
+  approx("Slope", 2.086, 3);
+  approx("Y-intercept", -0.4667, 4);
+  approx("R squared", 0.9657, 4);
+  approx("P value (slope ≠ 0)", 0.0004, 4);
+});
+
 check(".pzfx import reads a HugeTable as a Grouped table with all 53 replicates (BUG-8)", () => {
   // pypzfx-column_hugetable.pzfx is the pypzfx fixture: one table, TwoWay,
   // YFormat replicates, 53 subcolumns — past Prism's 52-subcolumn line, so

@@ -92,6 +92,12 @@ export interface PrismTableIndexEntry {
   dataFormat: string;
   /** Dataset uids of the table, in file order. */
   datasetUids: string[];
+  /** Emitted Titer column names per dataset uid — the columns each
+   *  dataset became, in file order. An analysis names its input
+   *  dataset, not a column, so the importer resolves the dataset
+   *  through this map (the first column is the dataset's mean column
+   *  for summary formats). */
+  datasetColumns: Record<string, string[]>;
   replicatesCount?: number;
 }
 
@@ -344,7 +350,22 @@ interface PrismAnalysisSheet {
 interface PrismAnalysisParameters {
   analysisClass?: string;
   content?: {
-    model?: { equation?: { name?: string } };
+    model?: {
+      equation?: { name?: string };
+      /** Simple linear regression: force the line through a fixed point. */
+      constrainLineToFixedPoint?: boolean;
+      fixedPoint?: { x?: number; y?: number };
+    };
+    /** Simple linear regression: how replicates are handled ("AVERAGE", …). */
+    data?: { handleReplicatesAs?: string };
+    /** Simple linear regression: extra calculations. */
+    calc?: {
+      xCI?: { enabled?: boolean; y?: number };
+      yCI?: { enabled?: boolean; x?: number };
+      interpolation?: boolean;
+      modelComparisonTest?: boolean;
+      departureFromLinearityTest?: boolean;
+    };
   };
 }
 
@@ -1160,6 +1181,11 @@ export async function convertPrism(
     let groups: number | undefined;
     let replicates: number | undefined;
     let summaryFormat: SummaryFormat | undefined;
+    // Emitted Titer column names per dataset uid, for the analyses loop:
+    // an analysis names its input dataset, not a column, so the importer
+    // must know which columns each dataset became (the first is the
+    // dataset's mean column for summary formats).
+    const datasetColumns: Record<string, string[]> = {};
     if (format === "grouped") {
       groups = layoutSets.filter((e) => e.set !== null).length;
       replicates = table.replicatesCount ?? Math.max(...layoutSets.filter((e) => e.set !== null).map((e) => e.count));
@@ -1177,7 +1203,8 @@ export async function convertPrism(
         return undefined;
       };
       const formatsUsed: (SummaryFormat | undefined)[] = [];
-      for (const entry of layoutSets) {
+      for (let li = 0; li < layoutSets.length; li++) {
+        const entry = layoutSets[li];
         if (entry.set === null) {
           cursor += entry.count;
           continue;
@@ -1193,6 +1220,7 @@ export async function convertPrism(
           labels.length > 0
             ? labels.map((s) => `${group}:${s}`)
             : Array.from({ length: replicates as number }, (_, i) => `${group}:Y${i + 1}`);
+        datasetColumns[setUids[li]] = [...names];
         // A ragged group is padded with empty subcolumns to `replicates`,
         // so the grid stays rectangular and leadOf sees a full group.
         for (let i = 0; i < (replicates as number); i++) {
@@ -1213,7 +1241,8 @@ export async function convertPrism(
           ? formatsUsed[0]
           : undefined;
     } else {
-      for (const entry of layoutSets) {
+      for (let li = 0; li < layoutSets.length; li++) {
+        const entry = layoutSets[li];
         if (entry.set === null) {
           cursor += entry.count;
           continue;
@@ -1238,6 +1267,7 @@ export async function convertPrism(
               : dataFormat,
           entry.count,
         );
+        datasetColumns[setUids[li]] = [...names];
         for (let i = 0; i < entry.count; i++) {
           columns.push({ name: names[i], values: csvCol(cursor) });
           cursor++;
@@ -1369,6 +1399,7 @@ export async function convertPrism(
       format,
       dataFormat,
       datasetUids: setUids,
+      datasetColumns,
       ...(typeof table.replicatesCount === "number" ? { replicatesCount: table.replicatesCount } : {}),
     });
     report.tables.push(name);
@@ -1494,6 +1525,115 @@ export async function convertPrism(
       nodes[node.id] = node;
       childOrder[parentId].push(node.id);
       report.analyses.push(name);
+    } else if (analysisClass === "SIMPLE_LINEAR_REGRESSION") {
+      // Prism's Simple Linear Regression: an XY table's Y data set
+      // regressed on X. Titer runs the same fit (linear-regression), so
+      // the node is restored with the dataset it fitted — the values
+      // themselves are never copied (Titer recomputes every analysis
+      // from the table when the project opens). The fitted graph is
+      // follow-up work (TITER-590); only the analysis transfers here.
+      const inputs = sheet.inputDataSets ?? [];
+      if (inputs.length === 0) {
+        issues.push({
+          severity: "warning",
+          message: `Analysis “${name}” has no input datasets; it was left out.`,
+        });
+        continue;
+      }
+      // Prism only offers this analysis on XY data.
+      const parentEntry = prismIndex.tables.find((t) => t.nodeId === parentId);
+      if (parentEntry?.format !== "xy") {
+        report.analysesUnsupported.push(
+          `${name} (SIMPLE_LINEAR_REGRESSION — the source table isn't an XY table)`,
+        );
+        continue;
+      }
+      const content = params?.content ?? {};
+      // The line: unconstrained, or forced through the origin. A line
+      // constrained to any other fixed point has no Titer equivalent —
+      // dropping the constraint would silently change the fit, so the
+      // analysis is listed, not imported.
+      let forceOrigin = false;
+      if (content.model?.constrainLineToFixedPoint === true) {
+        const fx = typeof content.model.fixedPoint?.x === "number" ? content.model.fixedPoint.x : 0;
+        const fy = typeof content.model.fixedPoint?.y === "number" ? content.model.fixedPoint.y : 0;
+        if (fx === 0 && fy === 0) {
+          forceOrigin = true;
+        } else {
+          report.analysesUnsupported.push(
+            `${name} (SIMPLE_LINEAR_REGRESSION — the line is constrained to (${fx}, ${fy}); Titer can only force a line through the origin)`,
+          );
+          continue;
+        }
+      }
+      // Options Prism offers that Titer's linear regression doesn't:
+      // interpolated X-at-Y / Y-at-X values with CIs, interpolated
+      // values, the model-comparison test, and the departure-from-
+      // linearity (runs) test. The fit itself transfers; these don't,
+      // and the report says so instead of silently dropping them.
+      const calc = content.calc ?? {};
+      const notTransferred: string[] = [];
+      if (calc.xCI?.enabled === true) notTransferred.push("the X value (with CI) at a given Y");
+      if (calc.yCI?.enabled === true) notTransferred.push("the Y value (with CI) at a given X");
+      if (calc.interpolation === true) notTransferred.push("interpolated values");
+      if (calc.modelComparisonTest === true) notTransferred.push("the model-comparison test");
+      if (calc.departureFromLinearityTest === true) notTransferred.push("the departure-from-linearity test");
+      if (notTransferred.length > 0) {
+        issues.push({
+          severity: "warning",
+          message: `Analysis “${name}”: ${notTransferred.join("; ")} ${notTransferred.length === 1 ? "is" : "are"} not transferred — Titer reports the slope/intercept CIs only.`,
+        });
+      }
+      const handleReplicates = content.data?.handleReplicatesAs;
+      for (const ds of inputs) {
+        const dsUid = inputDatasetUid(ds);
+        const yTitle = typeof ds === "string" ? undefined : plainTitle(ds.title);
+        const cols = dsUid ? parentEntry.datasetColumns[dsUid] : undefined;
+        if (!cols || cols.length === 0) {
+          issues.push({
+            severity: "warning",
+            message: `Analysis “${name}” (dataset “${yTitle ?? dsUid ?? "?"}”) has no imported columns; it was left out.`,
+          });
+          continue;
+        }
+        // A summary dataset (mean/SD/N…) fits its means, as Prism does —
+        // the first subcolumn is the mean. A replicates dataset has no
+        // single column to fit: Titer's linear regression can't pool
+        // replicates (or average them, as Prism does with
+        // handleReplicatesAs=AVERAGE), so the analysis is listed, not
+        // imported with a wrong subset.
+        const isSummary = cols[0].endsWith("_MEAN");
+        if (cols.length > 1 && !isSummary) {
+          report.analysesUnsupported.push(
+            `${name} (SIMPLE_LINEAR_REGRESSION — dataset “${yTitle || cols[0]}” has ${cols.length} replicates` +
+              `${handleReplicates === "AVERAGE" ? " — Prism averages them before fitting" : ""}` +
+              ` — linear regression can't pool replicates yet)`,
+          );
+          continue;
+        }
+        const y = cols[0];
+        const displayY = yTitle || y;
+        if (isSummary) {
+          issues.push({
+            severity: "warning",
+            message: `Analysis “${name}”: dataset “${displayY}” is a mean/SD/N table — the fit uses the mean values only; the error columns are not part of the fit.`,
+          });
+        }
+        const node: ProjectNode = {
+          id: genId("analysis"),
+          type: "analysis",
+          name: `${name} (${displayY})`,
+          parentId,
+          analysisType: "linear-regression",
+          analysisParams: { y, forceOrigin },
+        };
+        nodes[node.id] = node;
+        childOrder[parentId].push(node.id);
+        report.analyses.push(node.name);
+        // The regen planner links a graph to this analysis by its input
+        // dataset's uid — the graph's `inputDataSets` entry.
+        if (dsUid) prismIndex.analysisNodeByDatasetUid[dsUid] = node.id;
+      }
     } else {
       report.analysesUnsupported.push(`${name} (${analysisClass} — not yet supported in Titer)`);
     }
