@@ -243,9 +243,20 @@ interface PrismGraphSheet {
 interface PrismDataSetJson {
   format?: string;
   title?: string | { string?: string };
+  /** Prism's dataset attributes — a fitted-line dataset carries DS_ATTR_LINE. */
+  attributes?: string[];
   replicates?: { cellAttributes?: { rows?: string; attributes?: string[] }[] }[];
   "replicate ranges"?: { range?: string; replicate?: { cellAttributes?: { rows?: string; attributes?: string[] }[] } }[];
 }
+
+/** A fitted-line dataset: Prism marks the derived regression-line dataset
+ *  with DS_ATTR_LINE (alongside DS_ATTR_Y). It lives in the analysis's
+ *  own "Line" result table, not in a data table — there is no source
+ *  table to resolve it to. It resolves to the imported analysis instead:
+ *  Titer draws the fit from the linked analysis (regAnalysisId), never
+ *  from Prism's derived values. */
+const isFittedLineDataset = (set: PrismDataSetJson): boolean =>
+  (set.attributes ?? []).includes("DS_ATTR_LINE");
 
 /** Read one JSON file from the ZIP, or null when it is missing or isn't valid JSON. */
 async function readZipJson<T>(zip: JSZip, path: string): Promise<T | null> {
@@ -330,20 +341,32 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
       continue;
     }
     // Resolve every input dataset before mapping anything: a graph that
-    // plots a dataset whose table didn't come across is not proposed.
+    // plots a dataset whose table didn't come across is not proposed —
+    // except a fitted-line dataset, which has no table: it lives in the
+    // analysis's own "Line" result table and resolves to the imported
+    // analysis (the fit is drawn from the linked analysis, never from
+    // Prism's derived values).
     let unresolvable = false;
     let mixedTables = false;
     const resolved: { uid: string; table: PrismTableIndexEntry; set: PrismDataSetJson }[] = [];
+    const lineUids: string[] = [];
     for (const input of inputs) {
       const uid = inputDatasetUid(input);
       const table = uid ? datasetToTable.get(uid) : undefined;
       const set = uid ? await readZipJson<PrismDataSetJson>(zip, `data/sets/${uid}.json`) : null;
-      if (!uid || !table || !set) {
+      if (!uid || !set) {
         unresolvable = true;
         break;
       }
-      if (resolved.length > 0 && resolved[0].table.tableUid !== table.tableUid) mixedTables = true;
-      resolved.push({ uid, table, set });
+      if (table) {
+        if (resolved.length > 0 && resolved[0].table.tableUid !== table.tableUid) mixedTables = true;
+        resolved.push({ uid, table, set });
+      } else if (isFittedLineDataset(set)) {
+        lineUids.push(uid);
+      } else {
+        unresolvable = true;
+        break;
+      }
     }
     const first = resolved[0];
     if (unresolvable || mixedTables) {
@@ -353,6 +376,26 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
           : "Source table not imported — the graph's table didn't come across.",
         first?.table.nodeId ?? null,
         first?.table.name ?? null,
+      );
+      continue;
+    }
+    if (!first) {
+      // The graph plots only fitted lines — no source data behind them.
+      pushUnreconstructible(
+        "No source table recorded — the graph plots only a fitted line, with no data behind it.",
+        null,
+        null,
+      );
+      continue;
+    }
+    if (lineUids.length > 0 && !index.analysisNodeByDatasetUid[first.uid]) {
+      // The fitted line belongs to an analysis Titer didn't import, so
+      // the fit Prism drew can't be drawn — the scatter alone would
+      // misrepresent the graph.
+      pushUnreconstructible(
+        "The graph's fitted line comes from an analysis that wasn't imported — Titer can't draw the fit.",
+        first.table.nodeId,
+        first.table.name,
       );
       continue;
     }

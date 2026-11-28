@@ -19,6 +19,12 @@
 //       "Source table not imported" reason stays only for genuinely
 //       missing tables; the converter tolerates a bare-string analysis
 //       input too (defensive — real analysis sheets use objects).
+//   R7  TITER-590: the fitted-line dataset (DS_ATTR_LINE) resolves to the
+//       imported analysis — the "Data 1" graph of the real Prism 11 SLR
+//       fixture becomes the scatter plus linked fit; a line with no
+//       imported analysis stays unreconstructible, as does a line-only
+//       graph; the created graph's link, the live recompute after a data
+//       edit, and the saved-project round-trip are pinned on the fixture.
 //
 // Fixtures are synthetic `.prism` ZIPs built here (following tests/prism.ts
 // P15) — never Mansi's files, never a real Prism install. The Y CV row
@@ -27,8 +33,13 @@
 // (design §3 open point) — the derivation is disclosed on the row, and if
 // Prism draws something else this row changes, it doesn't ship as fact.
 /// <reference types="node" />
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import JSZip from "jszip";
 import { convertPrism, formatReport } from "../src/lib/prism";
+import { parseProjectFile, serializeProjectFile } from "../src/lib/project-file";
+import { runAnalysis } from "../src/stats";
+import { startR } from "../src/stats/webr";
 import {
   applyRegenDecisions,
   clearRegenPlans,
@@ -107,7 +118,15 @@ const rep = () => ({
   firstRow: 0,
 });
 
-async function buildFxZip(tables: FxTable[], graphs: FxGraph[], analyses: FxAnalysis[] = []): Promise<Uint8Array> {
+async function buildFxZip(
+  tables: FxTable[],
+  graphs: FxGraph[],
+  analyses: FxAnalysis[] = [],
+  /** Datasets that belong to no table (a fitted-line dataset lives in the
+   *  analysis's own result table): written as set JSON only, so the
+   *  planner must resolve them by their attributes, never by a table. */
+  extraSets: { uid: string; format: string; attributes: string[] }[] = [],
+): Promise<Uint8Array> {
   const z = new JSZip();
   const titles: Record<string, { title: string }> = {};
   for (const t of tables) titles[t.sheet] = { title: t.name };
@@ -175,6 +194,19 @@ async function buildFxZip(tables: FxTable[], graphs: FxGraph[], analyses: FxAnal
         }),
       );
     }
+  }
+  for (const s of extraSets) {
+    z.file(
+      `data/sets/${s.uid}.json`,
+      JSON.stringify({
+        "@class": "DataSet",
+        uid: s.uid,
+        format: s.format,
+        title: "",
+        attributes: s.attributes,
+        replicates: [rep()],
+      }),
+    );
   }
   for (const g of graphs) {
     if (g.writeSheet === false) continue;
@@ -1050,6 +1082,182 @@ expectThrow(
   }),
   "no import-time graph plans",
 );
+
+// ── R7: TITER-590 — the fitted line resolves to the imported analysis ────
+
+// The real Prism 11 fixture's "Data 1" graph lists the Y dataset AND the
+// derived regression-line dataset. The line set carries DS_ATTR_LINE and
+// lives in the analysis's own "Line" result table — no data table holds
+// it — so before the fix the planner rejected the graph as "Source table
+// not imported". After the fix the line resolves to the imported SLR
+// analysis and the plan is the scatter plus linked fit; the graph is
+// built and drawn from Titer's recomputed analysis, never from Prism's
+// derived values.
+const fx590Bytes = new Uint8Array(
+  readFileSync(new URL("./testdata/prism/prism11-linear-regression.prism", import.meta.url)),
+);
+const fx590Converted = await convertPrism(fx590Bytes, "prism11-linear-regression.prism");
+const fx590Plans = await planGraphRegeneration(await JSZip.loadAsync(fx590Bytes), fx590Converted);
+const fx590ByTitle = (title: string) => fx590Plans.find((p) => p.prismTitle === title)!;
+const fx590Analysis = Object.values(fx590Converted.project.nodes).find((n) => n.type === "analysis");
+check("R7 one plan per graph in the fixture", fx590Plans.length === 2, `${fx590Plans.length} plans`);
+{
+  const p = fx590ByTitle("Data 1");
+  check(
+    "R7 TITER-590: fitted-line dataset resolves to the imported analysis",
+    p.reconstructible &&
+      p.graphType === "xy-scatter" &&
+      p.error === "none" &&
+      p.linkedAnalysisId === fx590Analysis?.id &&
+      p.sourceTableName === "Data 1",
+    `${p.graphType}/${p.error} link=${p.linkedAnalysisId ?? "none"} ${p.reason ?? ""}`,
+  );
+}
+{
+  const p = fx590ByTitle("Data 2");
+  check(
+    "R7 a graph with no inputs stays unreconstructible",
+    !p.reconstructible && (p.reason ?? "").includes("No source table recorded"),
+    p.reason ?? "reconstructible",
+  );
+}
+{
+  const c = regenPlanCounts(fx590Plans);
+  check("R7 counts", c.regenerable === 1 && c.notRegenerable === 1, `${c.regenerable}/${c.notRegenerable}`);
+}
+// Apply the plan the way the dialog / MCP tool does, against the converted
+// project's own nodes — then the graph's table linkage, the live fit after
+// a data edit, and the saved-project round-trip are all pinned on the
+// real fixture.
+{
+  const nodes = fx590Converted.project.nodes;
+  const table = Object.values(nodes).find((n) => n.type === "table");
+  if (!table || table.type !== "table" || !table.data) throw new Error("no Data 1 table");
+  const analysis = fx590Analysis;
+  if (!analysis) throw new Error("no SLR analysis node");
+  const created: { id: string; parentId: string; graphType: string; options: unknown }[] = [];
+  const deps = {
+    getState: () => ({ nodes }),
+    createGraph: (parentId: string, graphType: GraphType, options?: unknown) => {
+      const id = "graph_590_1";
+      created.push({ id, parentId, graphType, options });
+      nodes[id] = { id, type: "graph", name: "Mean and Error", parentId, graphType, graphOptions: options as never };
+      (fx590Converted.project.childOrder[parentId] ??= []).push(id);
+      return id;
+    },
+    renameNode: (id: string, name: string) => {
+      if (nodes[id]) nodes[id].name = name;
+    },
+  };
+  const report = applyRegenDecisions(
+    fx590Plans,
+    fx590Plans.map((p) => ({
+      proposalId: p.proposalId,
+      action: p.reconstructible ? ("confirm" as const) : ("skip" as const),
+    })),
+    deps,
+  );
+  check("R7 apply creates the fitted graph", report.created.length === 1, `${report.created.length} created`);
+  const g = created[0];
+  if (g) {
+    check("R7 graph hangs off the Data 1 table", g.parentId === table.id, g.parentId);
+    check(
+      "R7 graph links the imported analysis (regAnalysisId)",
+      (g.options as { regAnalysisId?: string }).regAnalysisId === analysis.id,
+      JSON.stringify(g.options),
+    );
+    check("R7 analysis belongs to the same table", analysis.parentId === table.id, analysis.parentId ?? "no parent");
+    check("R7 graph takes the Prism title", nodes[g.id]?.name === "Data 1", nodes[g.id]?.name ?? "no node");
+  }
+  // Recompute after a data edit: the fit must move — the line is Titer's
+  // live recomputation from the table, not Prism's baked derived values.
+  await startR(fileURLToPath(new URL("../node_modules/webr/dist/", import.meta.url)));
+  const edited = { ...table.data, rows: table.data.rows.map((r) => [...r]) };
+  edited.rows[5]![2] = "20"; // last pair (6,13) -> (6,20)
+  const out = await runAnalysis("linear-regression", edited, { y: "Y", forceOrigin: false });
+  if ("error" in out) throw new Error(out.error);
+  const slope = out.stats.find((s) => s.label === "Slope")?.value;
+  check(
+    "R7 editing the data moves the fit",
+    slope !== undefined && slope !== null && Math.abs(slope - 2.086) > 0.5,
+    `slope=${slope}`,
+  );
+  // Saved project reopening: the graph and its link survive a
+  // serialize/parse round-trip with no error issues.
+  const parsed = parseProjectFile(JSON.parse(serializeProjectFile(fx590Converted.project)));
+  if ("error" in parsed) throw new Error(parsed.error);
+  check(
+    "R7 round-trip has no error issues",
+    parsed.issues.filter((i) => i.severity === "error").length === 0,
+    parsed.issues.map((i) => i.message).join(" | "),
+  );
+  const reopened = Object.values(parsed.project.nodes).find((n) => n.type === "graph");
+  check(
+    "R7 graph survives reopening with its link",
+    (reopened as { graphOptions?: { regAnalysisId?: string } } | undefined)?.graphOptions?.regAnalysisId ===
+      analysis.id,
+    JSON.stringify((reopened as { graphOptions?: unknown } | undefined)?.graphOptions ?? "no graph"),
+  );
+}
+// The same rule, pinned synthetically: a fitted-line dataset only
+// resolves to an imported analysis. With no analysis for the Y dataset
+// the graph is not proposed (with the fitted-line reason, not the
+// misleading missing-source one); a line-only graph has no source data
+// at all; and a non-line dataset outside any table is still a missing
+// source.
+const neg590Tables: FxTable[] = [
+  {
+    sheet: uid(401),
+    table: uid(411),
+    name: "No analysis XY",
+    format: "xy",
+    dataFormat: "y_single",
+    datasets: [{ uid: uid(412), format: "y_single", title: "A", subs: 1 }],
+    x: { uid: uid(413), title: "X" },
+    rows: [
+      ["0", "1"],
+      ["1", "2"],
+    ],
+  },
+];
+const neg590LineUid = uid(414);
+const neg590OrphanUid = uid(415);
+const neg590Graphs: FxGraph[] = [
+  { uid: uid(420), title: "Line without analysis graph", inputs: [uid(412), neg590LineUid] },
+  { uid: uid(421), title: "Line only graph", inputs: [neg590LineUid] },
+  { uid: uid(422), title: "Orphan dataset graph", inputs: [neg590OrphanUid] },
+];
+const neg590Bytes = await buildFxZip(neg590Tables, neg590Graphs, [], [
+  { uid: neg590LineUid, format: "y_single", attributes: ["DS_ATTR_Y", "DS_ATTR_LINE", "DS_ATTR_NO_SYM"] },
+  { uid: neg590OrphanUid, format: "y_single", attributes: ["DS_ATTR_Y"] },
+]);
+const neg590Converted = await convertPrism(neg590Bytes, "regen-590-negative.prism");
+const neg590Plans = await planGraphRegeneration(await JSZip.loadAsync(neg590Bytes), neg590Converted);
+const neg590ByTitle = (title: string) => neg590Plans.find((p) => p.prismTitle === title)!;
+{
+  const p = neg590ByTitle("Line without analysis graph");
+  check(
+    "R7 a fitted line with no imported analysis is not proposed",
+    !p.reconstructible && (p.reason ?? "").includes("wasn't imported"),
+    p.reason ?? "reconstructible",
+  );
+}
+{
+  const p = neg590ByTitle("Line only graph");
+  check(
+    "R7 a line-only graph has no source data",
+    !p.reconstructible && (p.reason ?? "").includes("only a fitted line"),
+    p.reason ?? "reconstructible",
+  );
+}
+{
+  const p = neg590ByTitle("Orphan dataset graph");
+  check(
+    "R7 a non-line dataset outside any table is still a missing source",
+    !p.reconstructible && (p.reason ?? "").includes("Source table not imported"),
+    p.reason ?? "reconstructible",
+  );
+}
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 process.exit(failures ? 1 : 0);
