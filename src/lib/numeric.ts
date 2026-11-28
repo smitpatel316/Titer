@@ -17,3 +17,19 @@ export function parseCell(cell: string | null): number | null {
   const n = s && NUMERIC.test(s) ? Number(s) : NaN;
   return Number.isFinite(n) ? n : null;
 }
+
+/** A computed number as a cell holds it: the exact shortest decimal that
+ *  parses back to the same double (`String(number)`), never a rounded one.
+ *  The old rule here was 10 significant figures — readable, and far finer
+ *  than any analysis needs at ordinary magnitudes — but at 1e13 it erases
+ *  everything below the thousands place: 10000000000000.01 stored as
+ *  "10000000000000" (5 ULP lost), a value 1 ULP above 1e13 collapsed to 1e13,
+ *  and a simulated N(1e13, 0.01) column came out constant. Any lossy snap
+ *  destroys genuine detail at some magnitude, and no numeric rule can tell
+ *  float dust (0.30000000000000004, 1 ULP from 0.3) from a genuine 1-ULP
+ *  difference — so the cell stores the exact double and leaves rounding to
+ *  the display layer (decimals settings, format.ts). The dust costs nothing
+ *  analytically: it parses to a double 1 ULP from the intended decimal. */
+export function formatCellNumber(value: number): string {
+  return String(value);
+}

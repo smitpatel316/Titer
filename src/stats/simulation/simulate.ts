@@ -8,14 +8,16 @@ import type { SimulationDistribution, SimulationSpec } from "../types";
 import { SIMULATION_DISTRIBUTIONS } from "../types";
 import type { TableData } from "../../store/types";
 import { evalNumericVector } from "../webr";
+import { formatCellNumber } from "../../lib/numeric";
 import { newGroupedTable } from "../../views/tables/table-data";
 
-/** A simulated value as the table stores it: 10 significant digits — full
- *  double precision would print 17-digit grid cells, and 10 digits is far
- *  past what any analysis of the table can resolve (the reference file
- *  rounds to 10 digits too). Integers (binomial/Poisson) print as integers. */
+/** A simulated value as the table stores it: the exact double
+ *  (formatCellNumber) — the old 10-significant-digit snap erased everything
+ *  below the thousands place at 1e13, so a simulated N(1e13, 0.01) column
+ *  came out constant; see numeric.ts. Integers (binomial/Poisson) print as
+ *  integers. */
 export function formatSimulatedValue(value: number): string {
-  return String(Number(value.toPrecision(10)));
+  return formatCellNumber(value);
 }
 
 /** The R code for one simulated dataset set: `set.seed()` first, so the

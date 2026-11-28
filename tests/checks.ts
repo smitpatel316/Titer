@@ -548,7 +548,7 @@ import {
 import { EXPORT_FORMATS, RESOLUTIONS } from "../src/views/graphs/graph-export";
 import { formatFigureLabels, formatLabelForPlotly, labelRuns } from "../src/lib/label-format";
 import type { AnalysisOutcome, AnalysisParams, AnalysisResult, AnalysisType, AnovaParams, ChiSquareGofParams, ComparedCell, DoseResponseSpecialParams, GroupDescriptives, LinearRegressionParams, MonteCarloParams, NonlinearRegressionParams, PlotFunctionParams, RegressionCoefficient, RemoveBaselineParams, RmAnovaParams, SimulationSpec, ThreeWayAnovaParams } from "../src/stats/types";
-import { simulationRCode, validateSimulationSpec } from "../src/stats/simulation/simulate";
+import { formatSimulatedValue, simulationRCode, validateSimulationSpec } from "../src/stats/simulation/simulate";
 import { aicc, coefficientsForSet, invertMethod, invertModel, nestedPair } from "../src/stats/xy/nonlinear-regression";
 import { evaluate as evaluateCurve } from "../src/views/graphs/fitted-curve";
 import { parseInhibitorConcentration } from "../src/stats/xy/enzyme-inhibition";
@@ -10335,6 +10335,137 @@ check("Create Series is wired into the grid menu, the X panel and titer_edit_tab
   ok(/first/.test(mcp) && /step/.test(mcp), "titer_edit_table has no series first/step args");
 });
 
+// 2.0.8 item 4 — MCP number cells at 1e13 scale: the plain write/read
+// round-trip is exact (see the control below), but the three computed-value
+// formatters — generate-series, simulate-data and calculated variables —
+// rounded every cell to 10 significant figures. At 1e13 that erases
+// everything below the thousands place: 10000000000000.01 stored as
+// "10000000000000" (5 ULP lost), and a value 1 ULP above 1e13 collapsed to
+// 1e13 itself. A cell must hold the exact double; display rounding is the
+// display layer's job, not the cell's.
+check("MCP number cells at 1e13 scale survive the computed-value formatters bit-identically (2.0.8 item 4)", () => {
+  const bits = (v: number): bigint => {
+    const buf = new DataView(new ArrayBuffer(8));
+    buf.setFloat64(0, v);
+    return buf.getBigInt64(0);
+  };
+  // The 1e13 precision fixtures (tests/testdata/precision-1e13.json values),
+  // plus a value exactly 1 ULP above 1e13 and one 1 ULP below it.
+  const fixture = [
+    "10000000000000.01",
+    "10000000000000.02",
+    "10000000000000.03",
+    "10000000000000.05",
+    "10000000000000.07",
+    "10000000000000.11",
+    "10000000000000.13",
+    "10000000000000.17",
+    "10000000000000.001953125",
+    "9999999999999.998046875",
+  ];
+  for (const text of fixture) {
+    const v = Number(text);
+    for (const [name, fmt] of [
+      ["formatSeriesValue", formatSeriesValue],
+      ["formatSimulatedValue", formatSimulatedValue],
+    ] as const) {
+      const stored = fmt(v);
+      strictEqual(bits(parseFloat(stored)), bits(v), `${name}(${text}) stored ${JSON.stringify(stored)}`);
+    }
+  }
+  // The dust trade, made explicit: 0.1 + 0.1 + 0.1 is the double
+  // 0.30000000000000004 (1 ULP from 0.3), and the cell now holds exactly
+  // that — snapping it to "0.3" is what destroyed 1e13-scale detail, and no
+  // numeric rule can tell dust from a genuine 1-ULP difference.
+  deepStrictEqual(
+    generateSeries({ count: 4, first: 0, mode: "arithmetic", step: 0.1 }).map(formatSeriesValue),
+    ["0", "0.1", "0.2", "0.30000000000000004"],
+  );
+});
+
+check("titer_edit_table generate-series at 1e13 scale keeps every cell bit-identical (2.0.8 item 4)", async () => {
+  const harness = mcpLaggingHarness(true);
+  const created = await harness.run("job-208a", "create-table", {
+    table_type: "xy",
+    name: "Big",
+    columns: ["Title", "X", "Y1"],
+    rows: [
+      ["r1", 0, 1],
+      ["r2", 0, 2],
+      ["r3", 0, 3],
+    ],
+  });
+  const tid = (created.result as { table_id: string }).table_id;
+  const data = () => harness.state().nodes[tid]?.data!;
+  harness.sync();
+  await harness.run("job-208b", "edit-table", {
+    table_id: tid,
+    op: "generate-series",
+    column: 1,
+    at: 0,
+    count: 3,
+    first: 1e13,
+    mode: "arithmetic",
+    step: 0.01,
+  });
+  const want = generateSeries({ count: 3, first: 1e13, mode: "arithmetic", step: 0.01 });
+  deepStrictEqual(
+    data().rows.map((r) => r[1]),
+    ["10000000000000", "10000000000000.01", "10000000000000.02"],
+  );
+  deepStrictEqual(
+    data().rows.map((r) => parseFloat(r[1]!)),
+    want,
+  );
+});
+
+check("calculated variables at 1e13 scale keep their cells bit-identical (2.0.8 item 4)", () => {
+  const a = ["10000000000000.01", "10000000000000.02"];
+  const base = mvTable(
+    ["Title", "A"],
+    a.map((v) => [null, v]),
+  );
+  const added = addCalculatedVariable(base, "B", "A * 2");
+  if ("error" in added) throw new Error(added.error);
+  const want = a.map((v) => Number(v) * 2);
+  deepStrictEqual(
+    added.data.rows.map((r) => r[2]),
+    want.map(String),
+  );
+  deepStrictEqual(
+    added.data.rows.map((r) => parseFloat(r[2]!)),
+    want,
+  );
+});
+
+check("titer_write_table at 1e13 scale round-trips JSON numbers bit-identically (2.0.8 item 4 control)", async () => {
+  // Control: the plain MCP write path (toolCell's String(cell)) is exact —
+  // the loss was only in the computed-value formatters, not the round-trip.
+  const harness = mcpLaggingHarness(true);
+  const created = await harness.run("job-208c", "create-table", {
+    table_type: "column",
+    columns: ["", "A"],
+    rows: [["r1", 0]],
+  });
+  const tid = (created.result as { table_id: string }).table_id;
+  const values = [10000000000000.01, 10000000000000.02, 10000000000000.001953125];
+  harness.sync();
+  await harness.run("job-208d", "write-table", {
+    table_id: tid,
+    columns: ["", "A"],
+    rows: values.map((v, i) => [`r${i + 1}`, v]),
+  });
+  const data = () => harness.state().nodes[tid]?.data!;
+  deepStrictEqual(
+    data().rows.map((r) => r[1]),
+    ["10000000000000.01", "10000000000000.02", "10000000000000.002"],
+  );
+  deepStrictEqual(
+    data().rows.map((r) => parseFloat(r[1]!)),
+    values,
+  );
+});
+
 check("more groups and sub-columns add empty ones after the data", () => {
   const t = regroupTable(grouped(), 3, 4);
   deepStrictEqual(t.columns.slice(1, 5), ["A:Y1", "A:Y2", "A:Y3", "A:Y4"]);
@@ -13204,7 +13335,7 @@ check("a transformed table transforms each value, its X, titles and exclusions k
     ["1", "2"],
     [null, null],
     ["3", null],
-    ["2", "1.698970004"],
+    ["2", "1.6989700043360187"],
   ]);
   deepStrictEqual(
     t("log10").rows.map((r) => r[0]),
@@ -13216,14 +13347,14 @@ check("a transformed table transforms each value, its X, titles and exclusions k
     ["1", "100"],
     ["0", null],
     ["100", "0"],
-    ["10", "50.4950495"],
+    ["10", "50.495049504950494"],
   ]);
   // Of Ctrl's mean, (10 + 0 + 1000) / 3.
-  deepStrictEqual(cellsOf(t("percent-of-control", { control: "Ctrl" }))[0], ["2.97029703", "29.7029703"]);
+  deepStrictEqual(cellsOf(t("percent-of-control", { control: "Ctrl" }))[0], ["2.9702970297029703", "29.7029702970297"]);
   const z = cellsOf(t("z-score", { within: "set" }));
-  strictEqual(z[1][0], "-0.5860318449"); // (0 − 336.67) / 574.48
+  strictEqual(z[1][0], "-0.5860318448969677"); // (0 − 336.67) / 574.48
   // A row's z-scores are of its own values; one value has none.
-  deepStrictEqual(cellsOf(t("z-score", { within: "row" }))[0], ["-0.7071067812", "0.7071067812"]);
+  deepStrictEqual(cellsOf(t("z-score", { within: "row" }))[0], ["-0.7071067811865475", "0.7071067811865475"]);
   deepStrictEqual(cellsOf(t("z-score", { within: "row" }))[1], [null, null]);
 
   const xy: TableData = {
@@ -34892,7 +35023,8 @@ check("calcvars: functions, comparisons and IF run row by row; aggregates broadc
   ]);
   const log = addCalculatedVariable(base, "LogDose", "LOG10(Dose)");
   if ("error" in log) throw new Error(log.error);
-  deepStrictEqual(calcValues(log.data, "LogDose"), ["0", "0.6020599913", "0.9542425094"]);
+  // 2.0.8 item 4: calculated cells hold the exact double, not 10 significant figures.
+  deepStrictEqual(calcValues(log.data, "LogDose"), ["0", "0.6020599913279624", "0.9542425094393249"]);
   const root = addCalculatedVariable(base, "Root", "SQRT(Dose) + ABS(Response - 25)");
   if ("error" in root) throw new Error(root.error);
   deepStrictEqual(calcValues(root.data, "Root"), ["16", "7", "8"]);
@@ -34930,7 +35062,7 @@ check("calcvars: a missing source blanks its row, and domain errors blank theirs
   deepStrictEqual(calcValues(ratio.data, "Ratio"), ["0.5", null, null, "-0.25"]);
   const root = addCalculatedVariable(base, "Root", "SQRT(A)");
   if ("error" in root) throw new Error(root.error);
-  deepStrictEqual(calcValues(root.data, "Root"), ["1.414213562", null, "2.828427125", null]);
+  deepStrictEqual(calcValues(root.data, "Root"), ["1.4142135623730951", null, "2.8284271247461903", null]);
   const log = addCalculatedVariable(base, "Log", "LOG10(B - 4)");
   if ("error" in log) throw new Error(log.error);
   deepStrictEqual(calcValues(log.data, "Log"), [null, null, null, null]);
@@ -35159,8 +35291,8 @@ check("calcvars: conditional aggregation — the *IF family filters rows by a co
   deepStrictEqual(add("CountAIf", "COUNTAIF(F, C <= 14)"), all("4"));
   deepStrictEqual(add("MinIf", "MINIF(F, C <= 14)"), all("1"));
   deepStrictEqual(add("MaxIf", "MAXIF(F, C <= 14)"), all("5"));
-  deepStrictEqual(add("StdevIf", "STDEVIF(F, C <= 14)"), all("1.825741858"));
-  deepStrictEqual(add("StderrIf", "STDERRIF(F, C <= 14)"), all("0.9128709292"));
+  deepStrictEqual(add("StdevIf", "STDEVIF(F, C <= 14)"), all("1.8257418583505538"));
+  deepStrictEqual(add("StderrIf", "STDERRIF(F, C <= 14)"), all("0.9128709291752769"));
   // Nothing matches: SUM/COUNT/COUNTA return 0; the rest blank.
   deepStrictEqual(add("SumNone", "SUMIF(F, C > 100)"), all("0"));
   deepStrictEqual(add("CountNone", "COUNTIF(F, C > 100)"), all("0"));
@@ -35347,74 +35479,74 @@ check("calcvars: window functions — OVER partitions rows into groups (seq 372,
   // The partition can be any expression: day 0 rows against all later days.
   deepStrictEqual(add("MeanDay", "MEAN([E]) OVER C > 0"), [
     "100",
-    "232.8571429",
-    "232.8571429",
-    "232.8571429",
+    "232.85714285714286",
+    "232.85714285714286",
+    "232.85714285714286",
     "100",
-    "232.8571429",
-    "232.8571429",
-    "232.8571429",
-    "232.8571429",
+    "232.85714285714286",
+    "232.85714285714286",
+    "232.85714285714286",
+    "232.85714285714286",
   ]);
   // Row-wise functions within each treatment group (sample SD, n − 1).
   deepStrictEqual(add("CentreB", "CENTER([E]) OVER B"), ["-170", "-90", "30", "230", "-50", "-10", "10", "30", "20"]);
   deepStrictEqual(add("ZscoreB", "ZSCORE([E]) OVER B"), [
-    "-0.9771621232",
-    "-0.517321124",
-    "0.1724403747",
-    "1.322042873",
-    "-1.58113883",
-    "-0.316227766",
-    "0.316227766",
-    "0.9486832981",
-    "0.632455532",
+    "-0.9771621231801678",
+    "-0.5173211240365594",
+    "0.17244037467885315",
+    "1.3220428725378741",
+    "-1.5811388300841898",
+    "-0.31622776601683794",
+    "0.31622776601683794",
+    "0.9486832980505138",
+    "0.6324555320336759",
   ]);
   deepStrictEqual(add("StdB", "STANDARDIZE([E]) OVER B"), [
-    "-0.9771621232",
-    "-0.517321124",
-    "0.1724403747",
-    "1.322042873",
-    "-1.58113883",
-    "-0.316227766",
-    "0.316227766",
-    "0.9486832981",
-    "0.632455532",
+    "-0.9771621231801678",
+    "-0.5173211240365594",
+    "0.17244037467885315",
+    "1.3220428725378741",
+    "-1.5811388300841898",
+    "-0.31622776601683794",
+    "0.31622776601683794",
+    "0.9486832980505138",
+    "0.6324555320336759",
   ]);
   deepStrictEqual(add("RankB", "RANK([E]) OVER B"), ["1", "2", "3", "4", "1", "2", "3", "5", "4"]);
   // STDEV / STDERR are Prism's spellings of SD / SEM.
   deepStrictEqual(add("StdevB", "STDEV([E]) OVER B"), [
-    "173.973178",
-    "173.973178",
-    "173.973178",
-    "173.973178",
-    "31.6227766",
-    "31.6227766",
-    "31.6227766",
-    "31.6227766",
-    "31.6227766",
+    "173.97317800933186",
+    "173.97317800933186",
+    "173.97317800933186",
+    "173.97317800933186",
+    "31.622776601683793",
+    "31.622776601683793",
+    "31.622776601683793",
+    "31.622776601683793",
+    "31.622776601683793",
   ]);
   deepStrictEqual(add("StderrB", "STDERR([E]) OVER B"), [
-    "86.986589",
-    "86.986589",
-    "86.986589",
-    "86.986589",
-    "14.14213562",
-    "14.14213562",
-    "14.14213562",
-    "14.14213562",
-    "14.14213562",
+    "86.98658900466593",
+    "86.98658900466593",
+    "86.98658900466593",
+    "86.98658900466593",
+    "14.14213562373095",
+    "14.14213562373095",
+    "14.14213562373095",
+    "14.14213562373095",
+    "14.14213562373095",
   ]);
   // No clauses at all: the window is the whole variable.
   deepStrictEqual(add("ZAll", "ZSCORE([E])"), [
-    "-0.8207781865",
-    "-0.1853370099",
-    "0.7678247551",
-    "2.356427697",
-    "-0.8207781865",
-    "-0.5030575982",
-    "-0.344197304",
-    "-0.1853370099",
-    "-0.2647671569",
+    "-0.8207781864825223",
+    "-0.18533700985089221",
+    "0.767824755096553",
+    "2.3564276966756283",
+    "-0.8207781864825223",
+    "-0.5030575981667073",
+    "-0.3441973040087997",
+    "-0.18533700985089221",
+    "-0.264767156929846",
   ]);
   deepStrictEqual(add("RankAll", "RANK([E])"), ["1.5", "6.5", "8", "9", "1.5", "3", "4", "6.5", "5"]);
 });
@@ -35439,11 +35571,11 @@ check("calcvars: window functions — ORDER BY and ROWS make running and moving 
   ]);
   deepStrictEqual(add("Move", "MEAN([E]) OVER A ORDER BY C ROWS 1 PRECEDING 1 FOLLOWING"), [
     "140",
-    "193.3333333",
-    "326.6666667",
+    "193.33333333333334",
+    "326.6666666666667",
     "400",
     "120",
-    "133.3333333",
+    "133.33333333333334",
     "160",
     "170",
     "175",
@@ -35550,26 +35682,26 @@ check("calcvars: window functions — larger formulas, WHERE with ROWS, blanks a
     "70",
   ]);
   deepStrictEqual(add("Pct", "100 * [E] / (SUM([E]) OVER A)"), [
-    "9.259259259",
-    "16.66666667",
-    "27.77777778",
-    "46.2962963",
-    "13.33333333",
-    "18.66666667",
-    "21.33333333",
+    "9.25925925925926",
+    "16.666666666666668",
+    "27.77777777777778",
+    "46.2962962962963",
+    "13.333333333333334",
+    "18.666666666666668",
+    "21.333333333333332",
     "24",
-    "22.66666667",
+    "22.666666666666668",
   ]);
   deepStrictEqual(add("DivMean", "[E] / (MEAN([E]) OVER B)"), [
-    "0.3703703704",
-    "0.6666666667",
-    "1.111111111",
-    "1.851851852",
-    "0.6666666667",
-    "0.9333333333",
-    "1.066666667",
+    "0.37037037037037035",
+    "0.6666666666666666",
+    "1.1111111111111112",
+    "1.8518518518518519",
+    "0.6666666666666666",
+    "0.9333333333333333",
+    "1.0666666666666667",
     "1.2",
-    "1.133333333",
+    "1.1333333333333333",
   ]);
   // Without the parentheses the partition reads greedily: B * 100 is blank
   // for a text partition, so the whole formula blanks — the docs' warning.
@@ -35603,7 +35735,7 @@ check("calcvars: window functions — larger formulas, WHERE with ROWS, blanks a
   deepStrictEqual(edgeAdd("EMean", "MEAN(V) OVER G"), ["15", "15", "15", null, "40"]);
   deepStrictEqual(edgeAdd("ECount", "COUNT(V) OVER G"), ["2", "2", null, null, "1"]);
   deepStrictEqual(edgeAdd("ERank", "RANK(V) OVER G"), ["1", "2", null, null, "1"]);
-  deepStrictEqual(edgeAdd("EZ", "ZSCORE(V) OVER G"), ["-0.7071067812", "0.7071067812", null, null, null]);
+  deepStrictEqual(edgeAdd("EZ", "ZSCORE(V) OVER G"), ["-0.7071067811865475", "0.7071067811865475", null, null, null]);
   // Errors: clauses out of order, a window on MEDIAN, an unknown partition
   // variable, a bad ROWS boundary, and a self-reference.
   const badOrder = addCalculatedVariable(base, "G", "MEAN([E]) ORDER BY C OVER B");
@@ -39448,7 +39580,7 @@ check("select and transform transforms a column into a new column", async () => 
   deepStrictEqual(out.extracted?.table.columns, [...SELECT_TABLE.columns, "log10(Score)"]);
   deepStrictEqual(
     out.extracted?.table.rows.map((r) => r[7]),
-    ["0.6989700043", "0.84509804", "0.9542425094", "1.041392685", null],
+    ["0.6989700043360189", "0.8450980400142568", "0.9542425094393249", "1.041392685158225", null],
   );
   // The transformed variable need not itself be selected.
   const picked = await runAnalysis("select-transform", SELECT_TABLE, {
@@ -39483,7 +39615,7 @@ check("select and transform builds a new column from an equation", async () => {
   deepStrictEqual(out.extracted?.table.columns, [...SELECT_TABLE.columns, "BMI"]);
   deepStrictEqual(
     out.extracted?.table.rows.map((r) => r[7]),
-    ["22.85714286", "24.69135802", "31.14186851", "27.70083102", "23.4375"],
+    ["22.857142857142858", "24.691358024691358", "31.14186851211073", "27.70083102493075", "23.437499999999996"],
   );
 });
 
@@ -39498,9 +39630,9 @@ check("select and transform combines selection, filtering, transforms and equati
   if ("error" in out) throw new Error(out.error);
   deepStrictEqual(out.extracted?.table.columns, ["Title", "Age", "Score", "log10(Score)", "Double"]);
   deepStrictEqual(out.extracted?.table.rows, [
-    ["", "30", "7", "0.84509804", "14"],
-    ["", "35", "9", "0.9542425094", "18"],
-    ["", "40", "11", "1.041392685", "22"],
+    ["", "30", "7", "0.8450980400142568", "14"],
+    ["", "35", "9", "0.9542425094393249", "18"],
+    ["", "40", "11", "1.041392685158225", "22"],
   ]);
 });
 
