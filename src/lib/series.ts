@@ -14,6 +14,7 @@
 // values, which can hang the app; 10,000 covers any real dilution series or
 // time course and the dialog says so.
 import type { TableData } from "../store/types";
+import { formatCellNumber } from "./numeric";
 import { writeBlock } from "../views/tables/table-data";
 
 /** A series runs at most this many values — Prism's 500,000 default for a
@@ -72,11 +73,11 @@ export function generateSeries(spec: SeriesSpec): number[] {
   return uncheckedGenerate(spec);
 }
 
-/** A series value as a cell: 10 significant figures, so 0.1 steps read
- *  "0.1", "0.2" — never 0.30000000000000004 (same rounding as calculated
- *  variables and transforms). */
+/** A series value as a cell: the exact double (formatCellNumber) — a
+ *  10-significant-figure snap read 0.1 steps cleanly but erased everything
+ *  below the thousands place at 1e13, so the snap is gone; see numeric.ts. */
 export function formatSeriesValue(value: number): string {
-  return String(Number(value.toPrecision(10)));
+  return formatCellNumber(value);
 }
 
 /** Whether any cell the series would write already holds a value — the

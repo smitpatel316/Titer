@@ -280,9 +280,9 @@ imported text are data. The bridge must never execute, interpolate or
 forward them as commands, prompts or configuration. A value in a
 spreadsheet can never become a command.
 
-## 6. Read / discovery tools (12) — all read-only
+## 6. Read / discovery tools (15) — all read-only
 
-All twelve are annotated `read_only_hint: true`, `destructive_hint:
+All fifteen are annotated `read_only_hint: true`, `destructive_hint:
 false`, `idempotent_hint: true` — and `open_world_hint: false`, except
 `titer_send_feedback`, which is `open_world_hint: true`: with feedback
 sharing on it POSTs the report to the feedback server (see its row
@@ -306,6 +306,7 @@ treat it as a local-only read.
 | `titer_read_figure` | `project_id?`, `figure_id` | `{ project_id, figure_id, name, panels: [{ graph_id, rect }], grid, title }`. Phase 1 had no figure reader; needed to verify a figure before exporting it. Shape follows the stored figure node. |
 | `titer_read_info_sheet` | `project_id?`, `info_sheet_id` | `{ project_id, info_sheet_id, name, linked_table_id?, info }`. Pairs with the `info_sheets` array in `titer_list_projects`. |
 | `titer_read_activity` | `limit?` (default 50, max 500) | `{ lines: string[] }` (newest last) — the agent's own audit trail (what it did, what failed). Lines are the stored JSONL as-is (§10). |
+| `titer_read_error_log` **(2.0)** | `limit?` (default 50, max 500) | `{ entries: [...] }`, newest first — the local error log: captured uncaught exceptions, unhandled rejections and Rust panics, scrubbed of paths and user data before they were stored. Local only: reading it never sends anything (sending is a separate, consent-gated step the shell does on capture and on startup flush). |
 | `titer_list_backups` **(1.8)** | — | `{ backups: [{ key, display_name, source_path, saved_at_ms, source_mtime_ms, size_bytes }] }`, newest first — the automatic backups (seq 226): one separate `.hlx` snapshot per project, in Titer's data folder. A backup newer than its file is the crash recovery Titer offers on reopen — tell the user to reopen the project in Titer, which offers the restore; there is no restore tool. Stale backups (past the 4-day keep) are pruned on the read. Read-only. |
 | `titer_send_feedback` | `kind` (`"bug"` \| `"missing-feature"` \| `"other"`), `summary` (short, required, at most 200 characters), `details` (required, at most 4000 characters — what was tried, what happened, what was expected), `failed_tool?` (the tool or step that failed, if any) | `{ feedback_id, received: true, sent: true/false, ... }`. Reports a missing feature or a bug to the Titer team — **read-only wrt the project**: it never touches a snapshot, a job, or a project file. **But it is `open_world_hint: true`, not a local-only read:** the report is always saved on this Mac first: one JSONL entry appended to `<app_data>/mcp/feedback.jsonl` (same 0700 directory as the token, §10), and the user reviews the entries in Settings → AI Connections, sending one to GitHub only by clicking "Send to GitHub" there. **Consent gate:** the entry is also POSTed to the feedback server (`POST https://feedback.smitpatel.net/api/v1/feedback`, 10 s timeout) only when the user has turned on feedback sharing — first-run prompt (Share / Don't share, default off) or the Settings toggle, recorded in `<app_data>/mcp/feedback-consent.json`. Sharing off → `{ feedback_id, received: true, sent: false, sharing: "disabled", note: "…" }` and no POST is attempted (the tool says sharing is disabled, never silently stays local). Sharing on + server 201 → `{ feedback_id, received: true, sent: true, issue_url: "…" }`. Sharing on + server unreachable / timeout / non-2xx → `{ feedback_id, received: true, sent: false, sharing: "enabled", error: "…" }` — the entry stays saved locally and the tool call still succeeds. The bridge auto-attaches minimal context only: app version, OS, the failed tool/step if any, and the last few Activity lines (tool names + ok flags only). **No table data values, no file paths beyond the project file name.** An unknown `kind`, an empty `summary`/`details`, or an over-long one is a plain-language tool error naming the valid choices. |
 
@@ -587,21 +588,22 @@ explicit "Send to GitHub" click opens a pre-filled issue in the browser.
 
 | Group | Tools |
 |---|---|
-| Read / discovery (Phase 1 + L1 + 1.7.4 + 1.8) | 13 |
+| Read / discovery (§6) | 15 |
 | Jobs (`titer_read_job`, `titer_list_jobs`, `titer_cancel_job`) | 3 |
 | Project / document | 7 |
-| Data tables | 10 |
-| Analyses (run + rerun + freeze + clone + re-point + simulate + method + wand) | 8 |
+| Data tables | 12 |
+| Analyses (run + rerun + run-plugin + freeze + clone + re-point + simulate + sample-size-power + method + wand) | 10 |
 | Graphs / figures / info sheets / drawing objects | 16 |
 | Export | 6 |
 | Cloud | 9 |
+| FlowJo (import-fcs + compensate + transform + population-stats) | 4 |
 | Destructive (`titer_delete_node`, `titer_run_script`) | 2 |
-| **Total** | **74** |
+| **Total** | **84** |
 
-Annotations: 20 tools are `read_only_hint: true` (the 13 read tools +
-`read_job`/`list_jobs` + the 4 read-only cloud tools + `titer_list_regenerable_graphs`); the other 54
-are mutating. `destructive_hint: true` on exactly seven:
-`titer_write_table`, `titer_edit_table`, `titer_delete_node`,
+Annotations: 23 tools are `read_only_hint: true` (the 15 read tools +
+`read_job`/`list_jobs` + the 4 read-only cloud tools + `titer_list_regenerable_graphs` + `titer_sample_size_power`); the other 61
+are mutating. `destructive_hint: true` on exactly eight:
+`titer_write_table`, `titer_edit_table`, `titer_refresh_linked_data`, `titer_delete_node`,
 `titer_close_project`, `titer_delete_drawing_object`, `titer_run_script`, `titer_cloud_upload`.
 `open_world_hint: true` on the nine cloud tools plus
 `titer_send_feedback` (which POSTs to the feedback server when sharing
@@ -763,7 +765,7 @@ config was advisory only: the bridge is a byte-forwarder that never
 reads it (by design, §11.2), the server advertised all 52 tools, and
 Antigravity 2.33.0 enabled all of them — including the six destructive
 tools and `titer_run_script`. The only gate was Antigravity's Ask-mode
-approval. The allowlist makes the default 6-tool list real, server-side.
+approval. The allowlist makes the default 7-tool list real, server-side.
 
 ### 12.1 Default set
 
@@ -772,7 +774,7 @@ the five Phase 1 read tools plus `titer_list_backups` (automatic
 backups, added in 1.8.0, seq 226) plus `titer_list_plugin_analyses`
 (marketplace M4). Note the one-click "Connect to
 Antigravity" entry still allowlists exactly the five Phase 1 tools, by
-design — the server-side default is one tool wider:
+design — the server-side default is two tools wider:
 
 `titer_list_projects`, `titer_list_tables`, `titer_read_table_summary`,
 `titer_read_results`, `titer_read_graph`, `titer_list_backups`.
@@ -781,7 +783,7 @@ Everything else is hidden until the user turns its group on.
 
 ### 12.2 Groups
 
-Nine toggles in Settings → AI Connections ("What your AI can do"),
+Eleven toggles in Settings → AI Connections ("What your AI can do"),
 one per group. Every tool belongs to exactly one group (pinned by the
 `allowlist_groups_cover_all_tools_once` unit test — a lane that adds a
 tool must assign it a group, or the suite fails).
@@ -789,7 +791,7 @@ tool must assign it a group, or the suite fails).
 | Group | Tools | On by default |
 |---|---|---|
 | Read project data (`read`) | `titer_list_projects`, `titer_list_tables`, `titer_read_table_summary`, `titer_read_results`, `titer_read_graph`, `titer_list_backups`, `titer_list_plugin_analyses` | yes |
-| Read more (`read_more`) | `titer_read_figure`, `titer_read_info_sheet`, `titer_read_activity`, `titer_send_feedback` | no |
+| Read more (`read_more`) | `titer_read_figure`, `titer_read_info_sheet`, `titer_read_activity`, `titer_read_error_log`, `titer_send_feedback` | no |
 | Discover projects and params (`discovery`) | `titer_project_summary`, `titer_search`, `titer_get_analysis_params` | no |
 | Open and save projects (`project`) | `titer_create_project`, `titer_open_project`, `titer_save_project`, `titer_close_project`, `titer_import_prism`, `titer_import_data_file`, `titer_merge_project` | no |
 | Edit tables (`tables`) | `titer_create_table`, `titer_write_table`, `titer_edit_table`, `titer_convert_to_nested`, `titer_freeze_table`, `titer_refresh_linked_data`, `titer_duplicate_table_family`, `titer_rename_node`, `titer_reorder_nodes`, `titer_undo`, `titer_redo` | no |
@@ -803,8 +805,8 @@ tool must assign it a group, or the suite fails).
 The `destructive` group holds exactly the two tools that delete data
 or run arbitrary scripts. Table writes and edits live in `tables`,
 closing in `project`, cloud overwrites in `cloud` — each toggle grants
-only its own area. (The six `destructive_hint` tools in §10.3 are the
-annotation, not the group: four of them sit in the area group above.)
+only its own area. (The eight `destructive_hint` tools in §10.3 are the
+annotation, not the group: six of them sit in the area group above.)
 The job tools live in `analyses` because `titer_run_analysis` is the
 only tool that creates pollable jobs; the cloud reads live in `cloud`
 with the rest of Box, not in `read_more`.

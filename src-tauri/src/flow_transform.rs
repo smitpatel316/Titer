@@ -252,7 +252,7 @@ fn solve_monotonic(forward: &dyn Fn(f64) -> f64, derivative: &dyn Fn(f64) -> f64
     y
 }
 
-// ── Forward / inverse ─────────────────────────────────────────────────────
+// ── Forward ───────────────────────────────────────────────────────────────
 
 /// One data value → display units.
 pub fn transform_value(t: &ResolvedTransform, x: f64) -> f64 {
@@ -275,37 +275,6 @@ pub fn transform_value(t: &ResolvedTransform, x: f64) -> f64 {
         TransformKind::Hyperlog => {
             let p = hyperlog_coeffs(t.t, t.w, t.m, t.a);
             solve_monotonic(&|y| hyperlog_eh(y, &p), &|y| hyperlog_deh(y, &p), x)
-        }
-    }
-}
-
-/// One display value → data units (the exact inverse, except log at/below
-/// the floor: every non-positive data value piles there, and so does every
-/// positive value below the bottom decade (x ≤ T·base^{M·(floor−1)} —
-/// 8.29 on the defaults) — the inverse of the floor is 0, and the log
-/// transform is only invertible above the pile-up threshold. That is the
-/// log scale's nature, not a bug: FlowJo piles the same events at the
-/// axis bottom.
-pub fn invert_value(t: &ResolvedTransform, y: f64) -> f64 {
-    match t.kind {
-        TransformKind::Linear => y * t.t,
-        TransformKind::Log => {
-            if y <= t.floor {
-                0.0
-            } else {
-                t.t * t.base.powf(t.m * (y - 1.0))
-            }
-        }
-        TransformKind::Arcsinh => {
-            t.t * (((t.m + t.a) * LN10 * (y - t.a / (t.m + t.a))).sinh()) / (t.m * LN10).sinh()
-        }
-        TransformKind::Logicle => {
-            let p = logicle_coeffs(t.t, t.w, t.m, t.a);
-            logicle_b(y, &p)
-        }
-        TransformKind::Hyperlog => {
-            let p = hyperlog_coeffs(t.t, t.w, t.m, t.a);
-            hyperlog_eh(y, &p)
         }
     }
 }
@@ -416,39 +385,6 @@ mod tests {
         for kind in ["log", "logicle", "arcsinh", "hyperlog", "linear"] {
             let t = resolve_transform(kind, &serde_json::json!({ "T": 262144, "W": 0.5, "M": 4.5, "A": 0 })).unwrap();
             assert!((transform_value(&t, 262144.0) - 1.0).abs() < 1e-9, "{kind} must map T -> 1");
-        }
-    }
-
-    #[test]
-    fn inverse_round_trip() {
-        let g = golden();
-        let sets = g["param_sets"].as_object().expect("param_sets");
-        let mut xs: Vec<f64> = g["x_grid"].as_array().expect("x_grid").iter().map(|v| v.as_f64().unwrap()).collect();
-        xs.extend(g["x_sweep"].as_array().expect("x_sweep").iter().map(|v| v.as_f64().unwrap()));
-        for (kind, by_set) in g["values"].as_object().expect("values") {
-            for set_name in by_set.as_object().expect("by set").keys() {
-                let t = resolve(kind, &sets[set_name]);
-                for x in &xs {
-                    let y = transform_value(&t, *x);
-                    // Log is only invertible above the pile-up threshold
-                    // (forward(x) <= floor piles at the floor).
-                    if kind == "log" && y <= t.floor {
-                        continue;
-                    }
-                    let back = invert_value(&t, y);
-                    let d = (back - *x).abs();
-                    if d <= 1e-9 * x.abs().max(1.0) {
-                        continue;
-                    }
-                    // The only legitimate miss is the display clamp: y
-                    // pinned at ±2 for an x outside the forward range
-                    // (Hyperlog's linear negative tail).
-                    assert!(
-                        (y.abs() - 2.0).abs() < 1e-9,
-                        "{kind}/{set_name} round-trip at x={x}: got {back} (diff {d}) — y={y} is not the ±2 display clamp"
-                    );
-                }
-            }
         }
     }
 

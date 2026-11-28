@@ -4,7 +4,7 @@
 // Excluded values stay excluded, and count for nothing in a mean, an SD, a smallest or a
 // largest. A value that has no transform (a log of 0, a percent of a control of 0) is blank.
 import { readTable, type Column } from "./dataset";
-import { parseCell } from "./numeric";
+import { formatCellNumber, parseCell } from "./numeric";
 import { maxOf, mean, minOf, sd } from "./summary";
 import { hasXColumn, type TableData, type TableType, type Transform } from "../store/types";
 
@@ -17,8 +17,10 @@ interface Stats {
 }
 
 const stats = (v: number[]): Stats => ({ min: minOf(v), max: maxOf(v), mean: mean(v), sd: sd(v) });
-/** A value as a cell holds it: 10 significant digits, readable and far finer than any test needs. */
-const cell = (v: number | null) => (v == null || !Number.isFinite(v) ? null : String(Number(v.toPrecision(10))));
+/** A value as a cell holds it: the exact double (formatCellNumber) — the old
+ *  10-significant-digit snap erased everything below the thousands place at
+ *  1e13; see lib/numeric.ts. */
+const cell = (v: number | null) => (v == null || !Number.isFinite(v) ? null : formatCellNumber(v));
 
 /** Whether a table's data sets are matched by row (a row is an X, or a grouped table's
  *  row), so a percent is of the control's mean in the same row. */
