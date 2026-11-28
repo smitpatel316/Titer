@@ -49704,8 +49704,8 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   }
 
   // 5. Store application, at event scale, through the synchronous facade:
-  // load the golden x-grid as one column, transform it in place, and the
-  // stored f32 column must match the goldens at f32 tolerance (1e-6
+  // load the golden x-grid as one column, transform it, and the stored
+  // f32 column must match the goldens at f32 tolerance (1e-6
   // relative). Unknown sample / parameter throw, like the rest of the
   // facade — there is no silent no-op.
   const storeMod = await import("../src/flow/store");
@@ -49774,6 +49774,95 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
     readFileSync("src-tauri/src/flow_transform.rs", "utf8").includes("transform-goldens.json"),
     "the Rust tests must differential-test against the golden fixture",
   );
+});
+
+// ── BUG-REPORT #117 (2.0.10, seq 594): applyTransform must honour
+// compensation — raw → compensate → transform ──────────────────────────
+// Pre-fix this fails: applyTransform read/mutated the RAW column in
+// place, so after compensation getColumn kept returning the untransformed
+// compensated values, the before/after stats were uncompensated, and the
+// raw column was permanently overwritten (re-compensation then
+// compensated the already-transformed raw, and clear_compensation
+// returned transformed values instead of raw). The fix keeps raw columns
+// strictly immutable and stores transformed columns in a
+// post-compensation display layer, recomputed from the current base
+// (compensated, else raw) whenever compensation changes. The Rust mirror
+// is pinned by the unit tests in src-tauri/src/flow_store.rs.
+check("flow-117: applyTransform after compensation transforms the compensated column, never the raw column", async () => {
+  const store = new InMemoryFlowStore({ budgetBytes: 1024 * 1024 });
+  const fluor = ["FL1-A", "FL2-A", "FL3-A"];
+  const matrix = [
+    [1.0, 0.05, 0.01],
+    [0.02, 1.0, 0.03],
+    [0.0, 0.04, 1.0],
+  ];
+  await store.loadSample(
+    "spill117",
+    [
+      Float32Array.from([100, 200, 300, 400]),
+      Float32Array.from([200, 400, 600, 800]),
+      Float32Array.from([300, 600, 900, 1200]),
+    ],
+    fluor,
+    { name: "synth-spill", sourcePath: "synth-spill.fcs" },
+  );
+  await store.applyCompensation("spill117", { fluorochromes: fluor, matrix, source: "file" });
+  const comp0 = (await store.getColumn("spill117", "FL1-A"))!;
+  ok(Math.abs(comp0[0] - 87.60202) < 1e-3, `compensated FL1-A event 0 must be 87.60202 (got ${comp0[0]})`);
+
+  // 1. Transform AFTER compensation: the readable column must be the
+  // log of the COMPENSATED values, and the before stats must describe
+  // the compensated input (mean 219.00506), not the raw input (250).
+  const logRef = { parameter: "FL1-A", kind: "log" as const, params: { T: 262144, M: 4.5, base: 10 } };
+  const result = await store.applyTransform("spill117", "FL1-A", logRef);
+  ok(Math.abs((result.before.mean ?? 0) - 219.00506) < 1e-3, `before.mean must be the compensated mean 219.00506 (got ${result.before.mean})`);
+  ok(Math.abs((result.after.mean ?? 0) - 0.30423) < 1e-3, `after.mean must be the log mean 0.30423 (got ${result.after.mean})`);
+  const shown = await store.getColumn("spill117", "FL1-A");
+  for (const [i, want] of [0.22755, 0.29445, 0.33358, 0.36134].entries()) {
+    ok(Math.abs(shown![i] - want) < 1e-3, `transformed FL1-A event ${i} must be log(compensated) ~${want} (got ${shown![i]})`);
+  }
+  const stats = await store.sampleStats("spill117");
+  ok(Math.abs((stats!.params[0].mean ?? 0) - 0.30423) < 1e-3, `sampleStats must describe the transformed column (got ${stats!.params[0].mean})`);
+  // An untransformed fluorochrome still reads its compensated column.
+  ok(Math.abs((await store.getColumn("spill117", "FL2-A"))![0] - 189.47533) < 1e-3, "FL2-A must still read compensated while FL1-A is transformed");
+
+  // 2. Re-applying the same transform recomputes from the base — it
+  // must NOT compose (log(log(x)) would pile at the floor).
+  await store.applyTransform("spill117", "FL1-A", logRef);
+  const again = await store.getColumn("spill117", "FL1-A");
+  ok(Math.abs(again![0] - 0.22755) < 1e-3, `re-applying log must recompute from base, not compose (got ${again![0]})`);
+
+  // 3. Raw stays immutable: re-applying compensation with an edited
+  // matrix recomputes the transform from the NEW compensated base
+  // (M2: FL1-A = raw FL1-A − 0.1 × raw FL2-A = [80, 160, 240, 320]).
+  // Pre-fix the raw column already held log(compensated), so the
+  // re-compensation read 0.22755 − 0.1 × 200 < 0 and floored to 0.
+  await store.applyCompensation("spill117", {
+    fluorochromes: fluor,
+    matrix: [
+      [1.0, 0.1, 0.0],
+      [0.0, 1.0, 0.0],
+      [0.0, 0.0, 1.0],
+    ],
+    source: "manual",
+  });
+  const recomp = await store.getColumn("spill117", "FL1-A");
+  ok(Math.abs(recomp![0] - 0.21879) < 1e-3, `after re-compensation FL1-A event 0 must be log(80) ~0.21879 (got ${recomp![0]})`);
+  ok(Math.abs((await store.getColumn("spill117", "FL2-A"))![0] - 200) < 1e-3, "FL2-A must read the re-compensated column");
+
+  // 4. Clearing compensation recomputes the transform from RAW
+  // (log(100) ~ 0.24032) — pre-fix it returned the baked log(comp)
+  // value 0.22755, because the raw column had been overwritten.
+  await store.clearCompensation("spill117");
+  const cleared = await store.getColumn("spill117", "FL1-A");
+  ok(Math.abs(cleared![0] - 0.24032) < 1e-3, `after clear FL1-A event 0 must be log(raw 100) ~0.24032 (got ${cleared![0]})`);
+
+  // 5. The transformed copy is charged on top of raw + compensated
+  // while compensation is active (4 events × 3 params × 4 B each).
+  const store2 = new InMemoryFlowStore({ budgetBytes: 1024 * 1024 });
+  await store2.loadSample("spill117b", [Float32Array.from([100, 200, 300, 400])], ["FL1-A"]);
+  await store2.applyTransform("spill117b", "FL1-A", logRef);
+  strictEqual((await store2.storeStatus()).bytes, 4 * 1 * 4 + 4 * 1 * 4, "a transformed column is charged on top of the raw column");
 });
 
 // ── 2.0.8 item 2: MCP read-only/mutating split — the code annotations and
