@@ -49394,6 +49394,94 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   );
 });
 
+// ── 2.0.8 item 2: MCP read-only/mutating split — the code annotations and
+// every user-facing count must agree (23 read-only, 61 mutating, 84 tools).
+// The code is the authority: a lane that flips a hint, adds a tool, or
+// renames one must update the header comment, the server instructions,
+// the Settings dialog, the README and docs/mcp-server-contract.md, or
+// this pin fails. (History: the docs claimed 22 read-only / 62 mutating
+// while the code marked 23 — the header had counted refresh-linked-data
+// as read-only and sample-size-power as mutating, both backwards — and
+// the contract's §10 rollup still said 20 / 54 / 74 total.)
+check("mcp-readonly-split: 23 read-only / 61 mutating / 84 tools agree everywhere", () => {
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const trueCount = (mcp.match(/read_only_hint = true/g) ?? []).length;
+  const falseCount = (mcp.match(/read_only_hint = false/g) ?? []).length;
+  strictEqual(trueCount, 23, `mcp.rs must mark 23 tools read_only_hint = true, found ${trueCount}`);
+  strictEqual(falseCount, 61, `mcp.rs must mark 61 tools read_only_hint = false, found ${falseCount}`);
+  strictEqual(trueCount + falseCount, 84, "every tool must carry exactly one read_only_hint");
+  strictEqual(
+    (mcp.match(/destructive_hint = true/g) ?? []).length,
+    8,
+    "mcp.rs must mark 8 tools destructive_hint = true (incl. titer_refresh_linked_data)",
+  );
+  // The 23 read-only tools, in definition order — a flip or a new tool
+  // fails here until the docs below are updated to match.
+  const expectedReadOnly = [
+    "titer_list_projects", "titer_project_summary", "titer_search",
+    "titer_get_analysis_params", "titer_list_tables", "titer_read_table_summary",
+    "titer_read_results", "titer_read_graph", "titer_read_job", "titer_list_jobs",
+    "titer_read_figure", "titer_read_info_sheet", "titer_read_activity",
+    "titer_read_error_log", "titer_list_backups", "titer_send_feedback",
+    "titer_list_plugin_analyses", "titer_list_regenerable_graphs",
+    "titer_sample_size_power", "titer_cloud_status", "titer_cloud_list",
+    "titer_cloud_metadata", "titer_cloud_revisions",
+  ];
+  const found: string[] = [];
+  for (const m of mcp.matchAll(/read_only_hint = true/g)) {
+    const before = mcp.slice(Math.max(0, (m.index ?? 0) - 4000), m.index ?? 0);
+    const names = [...before.matchAll(/name = "(titer_[a-z0-9_]+)"/g)];
+    const name = names[names.length - 1]?.[1];
+    ok(name, "every read_only_hint = true must sit in a named tool attribute");
+    found.push(name!);
+  }
+  deepStrictEqual(found, expectedReadOnly, "the read-only tool set must be exactly the 23 pinned here");
+  // Header comment + server instructions (both in mcp.rs).
+  ok(mcp.includes("84 tools: 23 read-only"), "mcp.rs header must say 84 tools: 23 read-only");
+  ok(mcp.includes("61 mutating"), "mcp.rs header must say 61 mutating");
+  ok(
+    mcp.includes("by default only the 7 read tools below are enabled"),
+    "server instructions must say the default read group is 7 tools",
+  );
+  ok(
+    mcp.includes("23 of the 84 are read-only and 61 change the open project"),
+    "server instructions must say 23 of the 84 are read-only and 61 change the project",
+  );
+  const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
+  const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
+  const instructions = mcp.slice(readOnlyAt, mutatingAt);
+  for (const name of expectedReadOnly)
+    ok(instructions.includes(name), `server instructions must list read-only tool ${name}`);
+  // Settings dialog + README.
+  ok(
+    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("23 read-only and 61 that"),
+    "AI Connections dialog must say 23 read-only and 61 that change your project",
+  );
+  ok(
+    readFileSync("README.md", "utf8").includes("23 only read, 61 can change"),
+    "README must say 84 tools: 23 only read, 61 can change your project",
+  );
+  // Contract doc: §6 heading + row count, §10 rollup + annotations, §12 groups.
+  const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
+  ok(contract.includes("## 6. Read / discovery tools (15)"), "contract §6 must cover 15 read tools");
+  ok(contract.includes("All fifteen are annotated"), "contract §6 intro must say fifteen");
+  ok(contract.includes("| **Total** | **84** |"), "contract §10 rollup must total 84");
+  ok(contract.includes("23 tools are `read_only_hint: true`"), "contract §10 must say 23 read-only");
+  ok(contract.includes("the other 61"), "contract §10 must say the other 61 are mutating");
+  ok(contract.includes("exactly eight"), "contract §10 must say destructive_hint is on exactly eight");
+  const destructiveAt = contract.indexOf("destructive_hint: true` on exactly eight");
+  const destructive = contract.slice(
+    destructiveAt,
+    contract.indexOf("`open_world_hint: true`", destructiveAt),
+  );
+  ok(destructive.includes("titer_refresh_linked_data"), "contract §10 must list titer_refresh_linked_data as destructive");
+  ok(contract.includes("Eleven toggles"), "contract §12 must say eleven toggles");
+  ok(
+    contract.includes("`titer_read_figure`, `titer_read_info_sheet`, `titer_read_activity`, `titer_read_error_log`, `titer_send_feedback`"),
+    "contract §12 read_more row must include titer_read_error_log",
+  );
+});
+
 
 
 // ── FlowJo track, seq 449 (F2c) ────────────────────────────────────────────
