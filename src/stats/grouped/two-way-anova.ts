@@ -151,6 +151,15 @@ const familyPairs = (count: number, control?: number): [number, number][] =>
 // before interpolation — only their distinctness matters to the model, not their text.
 const rFactor = (labels: string[]) => `factor(c(${labels.map(rStr).join(",")}))`;
 
+// R for one Games–Howell pair (`a`, `b`: the two cells; `means`: the family
+// size): the difference of means, its Welch t and df on the two cells' own
+// variances, its studentized-range P and its 95% CI. Exported so the #120
+// pin can read the pair's own variances and Welch df out of its R.
+export const gamesHowellPairR = (a: number[], b: number[], means: number) =>
+  `{a<-${rVec(a)};b<-${rVec(b)};m0<-a[1];a<-a-m0;b<-b-m0;d<-mean(a)-mean(b);va<-var(a)/length(a);vb<-var(b)/length(b);s<-sqrt(va+vb);` +
+  `w<-(va+vb)^2/(va^2/(length(a)-1)+vb^2/(length(b)-1));t<-d/s;h<-crit(function(x)ptk(x*sqrt(2),${means},w))*s;` +
+  `c(d,ptk(abs(t)*sqrt(2),${means},w),d-h,d+h)}`;
+
 async function runPosthoc(
   columns: Column[],
   method: OrdinaryMethod,
@@ -327,9 +336,7 @@ async function runPosthoc(
     method === "dunnett"
       ? `${pooled(c)}h<-cv${c.family}*s;c(d,dun(t,l${c.family},${df}),d-h,d+h)}`
       : method === "games-howell"
-        ? `{a<-${rVec(c.a)};b<-${rVec(c.b)};m0<-a[1];a<-a-m0;b<-b-m0;d<-mean(a)-mean(b);va<-var(a)/length(a);vb<-var(b)/length(b);s<-sqrt(va+vb);` +
-          `w<-(va+vb)^2/(va^2/(length(a)-1)+vb^2/(length(b)-1));t<-d/s;h<-crit(function(x)ptk(x*sqrt(2),${c.means},w))*s;` +
-          `c(d,ptk(abs(t)*sqrt(2),${c.means},w),d-h,d+h)}`
+        ? gamesHowellPairR(c.a, c.b, c.means)
         : `${pooled(c)}h<-crit(function(x)${ciP(rMethodOf(method) as Method, c.means, df)})*s;c(d,${pOf(rMethodOf(method) as Method, "t", c.means, df)},d-h,d+h)}`,
   );
   const v = await evalNamedVector(
