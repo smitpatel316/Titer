@@ -331,6 +331,7 @@ import { addForestPlot } from "../src/views/graphs/forest-plot";
 import { addScreePlot } from "../src/views/graphs/scree-plot";
 import { addEstimationPlot, estimationDiffLabel } from "../src/views/graphs/estimation-plot";
 import { FLOW_FIXTURE_PARAMS, FLOW_FIXTURE_SAMPLE_ID, generateFixtureSample, loadFixtureSample } from "../src/flow/fixture";
+import type { FcsImportSummary } from "../src/flow/fcs";
 import { bin2D, downsampleIndices, FLOW_SCATTER_CAP, histogram1D, pointDensities, smoothGrid } from "../src/flow/density";
 import { getColumn, listSamples, sampleStats, unloadSample } from "../src/flow/store";
 import { buildFlowContourPlot, buildFlowDensityPlot, buildFlowDotPlot, buildFlowHistogram, buildFlowPseudocolorPlot } from "../src/flow/viewer";
@@ -48480,6 +48481,79 @@ check("flow-f1c: FCS 2.0–3.2 reader (flow-fcs 0.6.0) into the event store + ti
 
   // 8. Opt-in, off by default: the module stays off until the toggle.
   strictEqual(isFlowEnabled(), false);
+});
+
+// ── BUG-REPORT #118 (Plane seq 595) ──────────────────────────────────────
+// Split-brain isFlowEnabled / setFlowEnabled: src/flow/index.ts exported
+// the localStorage-persisted implementation from src/flow/store.ts, but
+// src/store/mcp-flow.ts imported a separate unpersisted boolean from
+// src/flow/feature-flag.ts. Enabling Flow via the index (or
+// localStorage.setItem("titer.flow.enabled", "1")) left the executors'
+// flag false, so all four MCP flow jobs still refused with "The FlowJo
+// module is off". Pre-fix this fails at the executeImportFcs call: the
+// toggle is on via the index, yet the job refuses. Post-fix the single
+// persisted flag is shared by all four files, so the import succeeds.
+check("flow-118: one persisted flow flag — enabling via src/flow/index.ts enables the MCP flow executors", async () => {
+  const flowIndex = await import("../src/flow/index");
+  const flowStore = await import("../src/flow/store");
+  const flowFlag = await import("../src/flow/feature-flag");
+  const flowMod = await import("../src/store/mcp-flow");
+  strictEqual(flowIndex.isFlowEnabled(), false, "the flow module must start off");
+  strictEqual(flowStore.isFlowEnabled(), false, "the store must agree the module starts off");
+  strictEqual(flowFlag.isFlowEnabled(), false, "the feature flag must agree the module starts off");
+  // Enable through the public index surface — the Settings toggle's path.
+  flowIndex.setFlowEnabled(true);
+  try {
+    strictEqual(flowStore.isFlowEnabled(), true, "the store must see the flag the index set");
+    strictEqual(flowFlag.isFlowEnabled(), true, "the feature flag must see the flag the index set");
+    // The import job must now run, not refuse with "The FlowJo module is off".
+    const nodes: Record<string, ProjectNode> = {};
+    let revision = 1;
+    const getState = () =>
+      ({
+        nodes,
+        rootOrder: [],
+        childOrder: {},
+        activeNodeId: null,
+        revision,
+        projectName: "flow-118 pin",
+      }) as unknown as DocumentState;
+    const summary: FcsImportSummary = {
+      sampleId: "flow-118-sample",
+      name: "Flow 118",
+      sourcePath: "tests/testdata/fcs/f1c-f32-3.2.fcs",
+      version: "3.2",
+      eventCount: 4,
+      parameters: [
+        { name: "FSC-A", bits: 32, range: 262144 },
+        { name: "FL1-A", bits: 32, range: 262144 },
+      ],
+      datasets: [{ index: 0, parameters: 2, events: 4 }],
+      spillover: null,
+      normalisations: [],
+      warnings: [],
+      store: { sampleId: "flow-118-sample", name: "Flow 118", eventCount: 4, parameterCount: 2, bytes: 32 },
+    };
+    const createFlowSample = (ref: FlowSampleRef) => {
+      const id = ref.sampleId;
+      nodes[id] = createSampleNode(id, ref.name, ref);
+      revision++;
+      return id;
+    };
+    const out = await flowMod.executeImportFcs(
+      { getState, createFlowSample, importFcs: async () => summary },
+      { path: "tests/testdata/fcs/f1c-f32-3.2.fcs" },
+      "project-1",
+    );
+    strictEqual((out.result as { sample_id: string }).sample_id, "flow-118-sample");
+    strictEqual(out.created?.sample_id, "flow-118-sample");
+    ok(nodes["flow-118-sample"]?.type === "sample", "the import must create the sample node");
+  } finally {
+    flowIndex.setFlowEnabled(false);
+  }
+  strictEqual(flowIndex.isFlowEnabled(), false, "the pin must leave the flow toggle off");
+  strictEqual(flowStore.isFlowEnabled(), false, "the pin must leave the store flag off");
+  strictEqual(flowFlag.isFlowEnabled(), false, "the pin must leave the feature flag off");
 });
 
 check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse applied over all events, sparse across measurement types", async () => {
