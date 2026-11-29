@@ -37,7 +37,7 @@ import { dependentAnalyses } from "../lib/dataset-manager";
 import { applyWand as planWand, type WandReport } from "../lib/wand";
 import type { CellBackgroundColor } from "../lib/cell-colors";
 import { cloneGraphPlan, type CloneOptions, type ClonePlan } from "../lib/clone-graph";
-import { createSampleNode, readFlowSample, type FlowCompensationRef, type FlowSampleRef, type FlowTransformRef } from "../flow/sample";
+import { createSampleNode, readFlowSample, type FlowCompensationRef, type FlowGatingRef, type FlowSampleRef, type FlowTransformRef } from "../flow/sample";
 import { createSummaryTableNode } from "../flow/summary";
 import { DEFAULT_FIGURE_DPI, DEFAULT_FIGURE_SIZE, DEFAULT_LABEL_STYLE, newFigurePanels } from "../lib/figure";
 import { clearRegenPlans } from "../lib/prism-graph-regen";
@@ -167,6 +167,10 @@ type Action =
    *  parameter (one per parameter — the store keeps no raw copy, so a
    *  second application would compose). One undo step. */
   | { type: "setFlowSampleTransform"; id: string; transform: FlowTransformRef }
+  /** Record a gating tree on a flow sample node (seq 450, F3): the whole
+   *  tree replaces the previous one (gates are created / edited /
+   *  deleted as a tree, never one field at a time). One undo step. */
+  | { type: "setFlowSampleGating"; id: string; gating: FlowGatingRef }
   | { type: "remove"; id: string }
   /** The view's last successful live run, kept on the node so a frozen or
    *  orphaned sheet can show it. Not an Undo step (a snapshot, not an edit),
@@ -496,6 +500,17 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       if (at >= 0) transforms[at] = action.transform;
       else transforms.push(action.transform);
       const nodes = { ...state.nodes, [action.id]: { ...node, flowSample: { ...ref, transforms } } };
+      return { ...state, nodes, isDirty: true };
+    }
+    case "setFlowSampleGating": {
+      // Seq 450 (F3): the MCP gate jobs record the validated gating tree
+      // on the sample node, so the `.hlx` file knows the gates. Refuses
+      // anything that isn't a readable sample node.
+      const node = state.nodes[action.id];
+      if (!node || node.type !== "sample" || !node.flowSample) return state;
+      const ref = readFlowSample(node.flowSample);
+      if (!ref) return state;
+      const nodes = { ...state.nodes, [action.id]: { ...node, flowSample: { ...ref, gating: action.gating } } };
       return { ...state, nodes, isDirty: true };
     }
     case "remove": {
@@ -1658,6 +1673,10 @@ interface ProjectActions {
    *  per parameter). The MCP transform job calls this after the store
    *  applies the transform, so the `.hlx` file records what ran. */
   updateFlowSampleTransforms: (sampleId: string, transform: FlowTransformRef) => void;
+  /** Record a gating tree on a flow sample node (seq 450): the whole
+   *  tree replaces the previous one. The MCP gate jobs call this after
+   *  validating the new tree, so the `.hlx` file records what ran. */
+  updateFlowSampleGating: (sampleId: string, gating: FlowGatingRef) => void;
   /** Create a population-stats table node from a computed stats table
    *  (seq 449): an ordinary Column table at the project root, naming the
    *  samples it summarizes. Returns the node id. */
@@ -1975,6 +1994,11 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       // step, replacing any earlier transform for that parameter.
       updateFlowSampleTransforms: (sampleId, transform) => {
         dispatch({ type: "setFlowSampleTransform", id: sampleId, transform });
+      },
+      // Record a gating tree on a flow sample node (seq 450): one undo
+      // step, replacing the previous tree wholesale.
+      updateFlowSampleGating: (sampleId, gating) => {
+        dispatch({ type: "setFlowSampleGating", id: sampleId, gating });
       },
       // A population-stats table from seq 449: an ordinary Column table
       // at the project root, naming the samples it summarizes — the same

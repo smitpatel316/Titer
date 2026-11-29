@@ -58,14 +58,19 @@ export interface FlowTransformRef {
 /** A 1-D range gate on one parameter (seq 449, F2c): half-open [min, max)
  *  — the lower bound is inclusive, the upper exclusive — so a pair of
  *  gates at the same cut partitions the events with no overlap and no gap.
- *  Phase 3 adds gate geometry as new `kind`s; the forgiving reader drops
- *  an unknown kind, never trusts it. */
-export interface FlowPopulationPredicate {
-  kind: "range";
-  param: string;
-  min?: number;
-  max?: number;
-}
+ *  Phase 3 (seq 450, F3) adds gate geometry as new `kind`s; the forgiving
+ *  reader drops an unknown kind, never trusts it. Bounds are INCLUSIVE on
+ *  both ends for the 2-D kinds (rect / polygon / ellipse / quadrant) —
+ *  the plot shows the boundary inside the gate, so the gate must select
+ *  it. Boolean gates combine sibling populations: `and` / `or` over two
+ *  or more ids, `not` over exactly one. */
+export type FlowPopulationPredicate =
+  | { kind: "range"; param: string; min?: number; max?: number }
+  | { kind: "rect"; xParam: string; yParam: string; xMin: number; xMax: number; yMin: number; yMax: number }
+  | { kind: "polygon"; xParam: string; yParam: string; vertices: [number, number][] }
+  | { kind: "ellipse"; xParam: string; yParam: string; cx: number; cy: number; rx: number; ry: number; rotation?: number }
+  | { kind: "quadrant"; xParam: string; yParam: string; xThreshold: number; yThreshold: number; quadrant: "Q1" | "Q2" | "Q3" | "Q4" }
+  | { kind: "boolean"; op: "and" | "or" | "not"; populationIds: string[] };
 
 /** One gated population. F1a only carries the tree shape: gate geometry
  *  (rect / polygon / ellipse / quadrant) is the gating lane's job (F3).
@@ -181,13 +186,75 @@ function readTransforms(raw: unknown): FlowTransformRef[] | undefined {
 
 function readPredicate(raw: unknown): FlowPopulationPredicate | undefined {
   if (!isObj(raw)) return undefined;
-  if (raw.kind !== "range") return undefined;
-  const param = nonEmptyString(raw.param);
-  if (!param) return undefined;
-  const min = isFiniteNumber(raw.min) ? (raw.min as number) : undefined;
-  const max = isFiniteNumber(raw.max) ? (raw.max as number) : undefined;
-  if (min !== undefined && max !== undefined && min > max) return undefined;
-  return defined({ kind: "range" as const, param, min, max });
+  switch (raw.kind) {
+    case "range": {
+      const param = nonEmptyString(raw.param);
+      if (!param) return undefined;
+      const min = isFiniteNumber(raw.min) ? (raw.min as number) : undefined;
+      const max = isFiniteNumber(raw.max) ? (raw.max as number) : undefined;
+      if (min !== undefined && max !== undefined && min > max) return undefined;
+      return defined({ kind: "range" as const, param, min, max });
+    }
+    case "rect": {
+      const xParam = nonEmptyString(raw.xParam);
+      const yParam = nonEmptyString(raw.yParam);
+      if (!xParam || !yParam) return undefined;
+      const xMin = isFiniteNumber(raw.xMin) ? (raw.xMin as number) : undefined;
+      const xMax = isFiniteNumber(raw.xMax) ? (raw.xMax as number) : undefined;
+      const yMin = isFiniteNumber(raw.yMin) ? (raw.yMin as number) : undefined;
+      const yMax = isFiniteNumber(raw.yMax) ? (raw.yMax as number) : undefined;
+      if (xMin === undefined || xMax === undefined || yMin === undefined || yMax === undefined) return undefined;
+      if (xMin > xMax || yMin > yMax) return undefined;
+      return { kind: "rect" as const, xParam, yParam, xMin, xMax, yMin, yMax };
+    }
+    case "polygon": {
+      const xParam = nonEmptyString(raw.xParam);
+      const yParam = nonEmptyString(raw.yParam);
+      if (!xParam || !yParam || !Array.isArray(raw.vertices) || raw.vertices.length < 3) return undefined;
+      const vertices: [number, number][] = [];
+      for (const v of raw.vertices as unknown[]) {
+        if (!Array.isArray(v) || v.length !== 2 || !isFiniteNumber(v[0]) || !isFiniteNumber(v[1])) return undefined;
+        vertices.push([v[0] as number, v[1] as number]);
+      }
+      return { kind: "polygon" as const, xParam, yParam, vertices };
+    }
+    case "ellipse": {
+      const xParam = nonEmptyString(raw.xParam);
+      const yParam = nonEmptyString(raw.yParam);
+      if (!xParam || !yParam) return undefined;
+      const cx = isFiniteNumber(raw.cx) ? (raw.cx as number) : undefined;
+      const cy = isFiniteNumber(raw.cy) ? (raw.cy as number) : undefined;
+      const rx = isFiniteNumber(raw.rx) ? (raw.rx as number) : undefined;
+      const ry = isFiniteNumber(raw.ry) ? (raw.ry as number) : undefined;
+      if (cx === undefined || cy === undefined || rx === undefined || ry === undefined || rx <= 0 || ry <= 0) return undefined;
+      const rotation = isFiniteNumber(raw.rotation) ? (raw.rotation as number) : undefined;
+      return defined({ kind: "ellipse" as const, xParam, yParam, cx, cy, rx, ry, rotation });
+    }
+    case "quadrant": {
+      const xParam = nonEmptyString(raw.xParam);
+      const yParam = nonEmptyString(raw.yParam);
+      if (!xParam || !yParam) return undefined;
+      const xThreshold = isFiniteNumber(raw.xThreshold) ? (raw.xThreshold as number) : undefined;
+      const yThreshold = isFiniteNumber(raw.yThreshold) ? (raw.yThreshold as number) : undefined;
+      const quadrant = oneOf(["Q1", "Q2", "Q3", "Q4"] as const, raw.quadrant);
+      if (xThreshold === undefined || yThreshold === undefined || !quadrant) return undefined;
+      return { kind: "quadrant" as const, xParam, yParam, xThreshold, yThreshold, quadrant };
+    }
+    case "boolean": {
+      const op = oneOf(["and", "or", "not"] as const, raw.op);
+      if (!op || !Array.isArray(raw.populationIds)) return undefined;
+      const populationIds = (raw.populationIds as unknown[]).filter(
+        (id): id is string => typeof id === "string" && id !== "",
+      );
+      if (populationIds.length !== (raw.populationIds as unknown[]).length) return undefined;
+      if (op === "not" && populationIds.length !== 1) return undefined;
+      if (op !== "not" && populationIds.length < 2) return undefined;
+      if (new Set(populationIds).size !== populationIds.length) return undefined;
+      return { kind: "boolean" as const, op, populationIds };
+    }
+    default:
+      return undefined;
+  }
 }
 
 function readGating(raw: unknown): FlowGatingRef | undefined {

@@ -527,6 +527,30 @@ impl FlowStore {
         Ok(inner.samples.get(sample_id).map(|s| s.compensation.clone()))
     }
 
+    /// The sample's READABLE columns (seq 450, F3): compensated +
+    /// transformed, the same values the plot shows — cloned out, with the
+    /// parameter names and the event count. The gating engine
+    /// (`flow_gating.rs`) evaluates on these, never on raw columns, so a
+    /// gate drawn on a logicle axis selects exactly the events the plot
+    /// shows inside it. `pub(crate)`: the engine is the only caller.
+    pub(crate) fn readable_columns(
+        &self,
+        sample_id: &str,
+    ) -> Result<(Vec<String>, Vec<Vec<f32>>, usize), String> {
+        let inner = self.samples.lock().map_err(|_| "Flow store lock is poisoned.".to_string())?;
+        let Some(sample) = inner.samples.get(sample_id) else {
+            return Err(format!("flow store: sample “{sample_id}” is not loaded"));
+        };
+        let event_count = sample.info.event_count;
+        let columns = sample
+            .param_names
+            .iter()
+            .enumerate()
+            .map(|(i, _)| sample.readable_column(i).to_vec())
+            .collect();
+        Ok((sample.param_names.clone(), columns, event_count))
+    }
+
     /// Drop a sample's compensated copy (readable columns revert to raw)
     /// and keep the last matrix in the state with `applied: false`.
     /// False when the sample isn't loaded.

@@ -15,7 +15,8 @@
 import { parseSpilloverCsv, type ApplyCompensationInput, type FlowCompensationState } from "../flow/compensation";
 import { isFlowEnabled } from "../flow/feature-flag";
 import { buildFlowSampleRef, importFcs, type FcsImportSummary } from "../flow/fcs";
-import { isSampleNode, readFlowSample, type FlowCompensationRef, type FlowPopulationPredicate, type FlowPopulationRef, type FlowSampleRef, type FlowTransformRef } from "../flow/sample";
+import { createPopulation, validateGatingTree } from "../flow/gating";
+import { isSampleNode, readFlowSample, type FlowCompensationRef, type FlowGatingRef, type FlowPopulationPredicate, type FlowPopulationRef, type FlowSampleRef, type FlowTransformRef } from "../flow/sample";
 import { buildPopulationStatsTable, computePopulationStats, resolvePopulationIndices } from "../flow/stats";
 import { createFlowStore, type FlowEventStore } from "../flow/store";
 import {
@@ -48,6 +49,10 @@ export interface FlowJobDeps {
   /** The store's `updateFlowSampleTransforms` action (default: the real
    *  one) — records the transform on the sample node after it applies. */
   updateFlowSampleTransforms?: (sampleId: string, transform: FlowTransformRef) => void;
+  /** The store's `updateFlowSampleGating` action (seq 450; default: the
+   *  real one) — records the gating tree on the sample node after a gate
+   *  is created / edited / deleted. */
+  updateFlowSampleGating?: (sampleId: string, gating: FlowGatingRef) => void;
   /** The transform applier (default: the real `flow_apply_transform`
    *  Tauri command). */
   applyFlowTransform?: (
@@ -259,26 +264,94 @@ export async function executeApplyFlowCompensation(
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** One ad-hoc population's predicate, parsed strictly: a job that names a
- *  bad gate is refused, not silently reinterpreted — unlike the forgiving
- *  file reader, which drops a bad predicate and keeps the population. */
+function reqNumber(value: unknown, name: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new Error(`Job argument "${name}" must be a finite number.`);
+  }
+  return value;
+}
+
+function optNumber(value: unknown, name: string): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  return reqNumber(value, name);
+}
+
+/** One population's predicate, parsed strictly (seq 450, F3): every
+ *  kind the forgiving file reader accepts, with the same bounds rules —
+ *  a job that names a bad gate is refused, not silently reinterpreted. */
 function readJobPredicate(raw: unknown, what: string): FlowPopulationPredicate {
   if (!isObj(raw)) throw new Error(`Job argument "${what}" must be an object.`);
-  if (raw.kind !== "range") throw new Error(`Job argument "${what}.kind" must be "range".`);
-  const param = reqString(raw.param, `${what}.param`);
-  const min = raw.min === undefined || raw.min === null ? undefined : raw.min;
-  const max = raw.max === undefined || raw.max === null ? undefined : raw.max;
-  if (min !== undefined && typeof min !== "number") throw new Error(`Job argument "${what}.min" must be a number.`);
-  if (max !== undefined && typeof max !== "number") throw new Error(`Job argument "${what}.max" must be a number.`);
-  if (min !== undefined && max !== undefined && (min as number) > (max as number)) {
-    throw new Error(`Job argument "${what}.min" must not exceed "${what}.max".`);
+  switch (raw.kind) {
+    case "range": {
+      const param = reqString(raw.param, `${what}.param`);
+      const min = optNumber(raw.min, `${what}.min`);
+      const max = optNumber(raw.max, `${what}.max`);
+      if (min !== undefined && max !== undefined && min > max) {
+        throw new Error(`Job argument "${what}.min" must not exceed "${what}.max".`);
+      }
+      return { kind: "range", param, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}) };
+    }
+    case "rect": {
+      const xParam = reqString(raw.xParam, `${what}.xParam`);
+      const yParam = reqString(raw.yParam, `${what}.yParam`);
+      const xMin = reqNumber(raw.xMin, `${what}.xMin`);
+      const xMax = reqNumber(raw.xMax, `${what}.xMax`);
+      const yMin = reqNumber(raw.yMin, `${what}.yMin`);
+      const yMax = reqNumber(raw.yMax, `${what}.yMax`);
+      if (xMin > xMax || yMin > yMax) throw new Error(`Job argument "${what}" has an inverted range.`);
+      return { kind: "rect", xParam, yParam, xMin, xMax, yMin, yMax };
+    }
+    case "polygon": {
+      const xParam = reqString(raw.xParam, `${what}.xParam`);
+      const yParam = reqString(raw.yParam, `${what}.yParam`);
+      if (!Array.isArray(raw.vertices) || raw.vertices.length < 3) {
+        throw new Error(`Job argument "${what}.vertices" needs at least 3 vertices.`);
+      }
+      const vertices: [number, number][] = (raw.vertices as unknown[]).map((v, i) => {
+        if (!Array.isArray(v) || v.length !== 2) throw new Error(`Job argument "${what}.vertices[${i}]" must be [x, y].`);
+        return [reqNumber(v[0], `${what}.vertices[${i}][0]`), reqNumber(v[1], `${what}.vertices[${i}][1]`)] as [number, number];
+      });
+      return { kind: "polygon", xParam, yParam, vertices };
+    }
+    case "ellipse": {
+      const xParam = reqString(raw.xParam, `${what}.xParam`);
+      const yParam = reqString(raw.yParam, `${what}.yParam`);
+      const cx = reqNumber(raw.cx, `${what}.cx`);
+      const cy = reqNumber(raw.cy, `${what}.cy`);
+      const rx = reqNumber(raw.rx, `${what}.rx`);
+      const ry = reqNumber(raw.ry, `${what}.ry`);
+      if (rx <= 0 || ry <= 0) throw new Error(`Job argument "${what}" needs positive radii.`);
+      const rotation = optNumber(raw.rotation, `${what}.rotation`);
+      return { kind: "ellipse", xParam, yParam, cx, cy, rx, ry, ...(rotation !== undefined ? { rotation } : {}) };
+    }
+    case "quadrant": {
+      const xParam = reqString(raw.xParam, `${what}.xParam`);
+      const yParam = reqString(raw.yParam, `${what}.yParam`);
+      const xThreshold = reqNumber(raw.xThreshold, `${what}.xThreshold`);
+      const yThreshold = reqNumber(raw.yThreshold, `${what}.yThreshold`);
+      const quadrant = raw.quadrant;
+      if (quadrant !== "Q1" && quadrant !== "Q2" && quadrant !== "Q3" && quadrant !== "Q4") {
+        throw new Error(`Job argument "${what}.quadrant" must be Q1, Q2, Q3 or Q4.`);
+      }
+      return { kind: "quadrant", xParam, yParam, xThreshold, yThreshold, quadrant };
+    }
+    case "boolean": {
+      const op = raw.op;
+      if (op !== "and" && op !== "or" && op !== "not") {
+        throw new Error(`Job argument "${what}.op" must be "and", "or" or "not".`);
+      }
+      const populationIds = reqStringArray(raw.populationIds, `${what}.populationIds`);
+      if (op === "not" && populationIds.length !== 1) {
+        throw new Error(`Job argument "${what}" uses NOT over ${populationIds.length} populations — NOT takes exactly one.`);
+      }
+      if (op !== "not" && populationIds.length < 2) {
+        throw new Error(`Job argument "${what}" uses ${op} over ${populationIds.length} populations — AND / OR need at least two.`);
+      }
+      return { kind: "boolean", op, populationIds };
+    }
+    default:
+      throw new Error(`Job argument "${what}.kind" must be "range", "rect", "polygon", "ellipse", "quadrant" or "boolean".`);
   }
-  return {
-    kind: "range",
-    param,
-    ...(min !== undefined ? { min: min as number } : {}),
-    ...(max !== undefined ? { max: max as number } : {}),
-  };
 }
 
 /** An ad-hoc populations tree, parsed strictly: every population needs an
@@ -481,6 +554,150 @@ export async function executeTransformFlowParameter(
       event_count: result.eventCount,
       before: result.before,
       after: result.after,
+    },
+  };
+}
+
+/** The `create-flow-gate` job's args, as Rust sends them (snake_case,
+ *  nulls for absent `Option`s). */
+export interface CreateFlowGateJobArgs {
+  sample_id?: unknown;
+  population?: unknown;
+}
+
+/** The `list-flow-gates` / `apply-flow-gates` jobs' args. */
+export interface ListFlowGatesJobArgs {
+  sample_id?: unknown;
+}
+
+/** Parse one population from a job's args, strictly: every population
+ *  needs an id and a name, parent ids must be strings, and the predicate
+ *  (when present) is parsed by `readJobPredicate`. */
+function parseJobPopulation(raw: unknown, what: string): FlowPopulationRef {
+  if (!isObj(raw)) throw new Error(`Job argument "${what}" must be an object.`);
+  const id = reqString(raw.id, `${what}.id`);
+  const name = reqString(raw.name, `${what}.name`);
+  const parentId =
+    raw.parent_id === undefined || raw.parent_id === null
+      ? null
+      : reqString(raw.parent_id, `${what}.parent_id`);
+  const population: FlowPopulationRef = { id, name, parentId };
+  if (raw.predicate !== undefined && raw.predicate !== null) {
+    population.predicate = readJobPredicate(raw.predicate, `${what}.predicate`);
+  }
+  return population;
+}
+
+/** Read a sample node's gating tree (or the root alone when it has
+ *  none), refusing a missing / unreadable sample. */
+function sampleGatingTree(deps: FlowJobDeps, sampleId: string): { node: { flowSample: FlowSampleRef }; populations: FlowPopulationRef[] } {
+  const state = deps.getState();
+  const node = state.nodes[sampleId];
+  if (!node || !isSampleNode(node)) {
+    throw new Error(`No flow sample "${sampleId}" in this project — import it first (titer_import_fcs).`);
+  }
+  const ref = node.flowSample;
+  return { node: node as { flowSample: FlowSampleRef }, populations: ref.gating?.populations ?? [{ id: "root", name: "All events", parentId: null }] };
+}
+
+/** Create one gate (population) on a sample's gating tree (seq 450, F3):
+ *  the population is validated against the existing tree (duplicate id,
+ *  unknown parent, unknown boolean reference all refuse) and the new
+ *  tree is recorded on the sample node. Returns the population id plus
+ *  the tree size — never event arrays. */
+export async function executeCreateFlowGate(
+  deps: FlowJobDeps,
+  args: CreateFlowGateJobArgs,
+  projectId: string,
+): Promise<{ result: unknown; created?: Record<string, unknown> }> {
+  if (!isFlowEnabled()) {
+    throw new Error("The FlowJo module is off — turn it on in Settings before creating a flow gate.");
+  }
+  const sampleId = reqString(args.sample_id, "sample_id");
+  const population = parseJobPopulation(args.population, "population");
+  const { populations } = sampleGatingTree(deps, sampleId);
+  const next = createPopulation(populations, population);
+  validateGatingTree(next);
+  const update =
+    deps.updateFlowSampleGating ??
+    (() => {
+      throw new Error("This window can't update a flow sample's gating tree (no updateFlowSampleGating).");
+    });
+  const beforeRevision = deps.getState().revision;
+  update(sampleId, { populations: next });
+  if (deps.flushUntilRevision) await deps.flushUntilRevision(beforeRevision);
+  else await deps.flush?.();
+  const after = deps.getState();
+  const node = after.nodes[sampleId];
+  if (!node || node.type !== "sample" || !node.flowSample?.gating?.populations.some((p) => p.id === population.id)) {
+    throw new Error("Created the gate but the sample node could not be read back — ask titer_list_projects for the sample.");
+  }
+  return {
+    result: { project_id: projectId, sample_id: sampleId, population_id: population.id, name: population.name, populations: next.length },
+    created: { population_id: population.id },
+  };
+}
+
+/** List a sample's gating tree (seq 450, F3): every population with its
+ *  parent and predicate, in tree order — never event arrays. */
+export async function executeListFlowGates(
+  deps: FlowJobDeps,
+  args: ListFlowGatesJobArgs,
+  projectId: string,
+): Promise<{ result: unknown; created?: Record<string, unknown> }> {
+  if (!isFlowEnabled()) {
+    throw new Error("The FlowJo module is off — turn it on in Settings before listing flow gates.");
+  }
+  const sampleId = reqString(args.sample_id, "sample_id");
+  const { populations } = sampleGatingTree(deps, sampleId);
+  return {
+    result: {
+      project_id: projectId,
+      sample_id: sampleId,
+      populations: populations.map((p) => ({ id: p.id, name: p.name, parent_id: p.parentId, predicate: p.predicate ?? null })),
+    },
+  };
+}
+
+/** Apply a sample's gating tree (seq 450, F3): evaluate every population
+ *  over the event store's readable columns (compensated + transformed —
+ *  the same values the plot shows) and return per-population counts and
+ *  frequencies. Summaries only — never event arrays. */
+export async function executeApplyFlowGates(
+  deps: FlowJobDeps,
+  args: ListFlowGatesJobArgs,
+  projectId: string,
+): Promise<{ result: unknown; created?: Record<string, unknown> }> {
+  if (!isFlowEnabled()) {
+    throw new Error("The FlowJo module is off — turn it on in Settings before applying flow gates.");
+  }
+  const sampleId = reqString(args.sample_id, "sample_id");
+  const { node, populations } = sampleGatingTree(deps, sampleId);
+  const ref = node.flowSample;
+  const store = deps.flowStore ?? createFlowStore();
+  const paramNames = ref.parameters.map((p) => p.name);
+  const columns: Float32Array[] = [];
+  for (const param of paramNames) {
+    const column = await store.getColumn(sampleId, param);
+    if (column === null) {
+      throw new Error(`Sample "${sampleId}" has no "${param}" column in the event store — re-import it.`);
+    }
+    columns.push(column);
+  }
+  const indices = resolvePopulationIndices(columns, paramNames, populations);
+  const stats = computePopulationStats(columns, paramNames, populations, indices);
+  return {
+    result: {
+      project_id: projectId,
+      sample_id: sampleId,
+      populations: stats.map((s) => ({
+        id: s.id,
+        name: s.name,
+        count: s.count,
+        pct_parent: s.pctParent,
+        pct_grandparent: s.pctGrandparent,
+        pct_total: s.pctTotal,
+      })),
     },
   };
 }

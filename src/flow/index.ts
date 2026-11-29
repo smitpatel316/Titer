@@ -3,6 +3,7 @@ export type {
   FlowCompensationRef,
   FlowGatingRef,
   FlowParameterMeta,
+  FlowPopulationPredicate,
   FlowPopulationRef,
   FlowSampleRef,
   FlowTransformRef,
@@ -31,7 +32,21 @@ export {
   createSummaryTableNode,
   formatFlowValue,
 } from "./summary";
-// FlowJo track, seq 443 (F1c): the FCS import surface.
+// FlowJo track, seq 450 (F3): the gating engine + Gating-ML 2.0.
+export type { FlowGateEvaluation } from "./gating";
+export {
+  createPopulation,
+  deletePopulation,
+  evaluateGatesInRust,
+  evaluatePredicate,
+  exportGatingMl,
+  importGatingMl,
+  renamePopulation,
+  reparentPopulation,
+  setPopulationPredicate,
+  validateGatingTree,
+} from "./gating";
+export { pointInPolygon } from "./stats";
 export type {
   FcsImportDataset,
   FcsImportParameter,

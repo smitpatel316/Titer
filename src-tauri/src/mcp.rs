@@ -2,9 +2,9 @@
 //
 // The Rust core runs an MCP server on 127.0.0.1 (Streamable HTTP, rmcp +
 // axum), OFF by default: it starts only when the user opts in via
-// Settings → AI connections. 84 tools: 23 read-only (list/read/job/
-// activity/error-log/cloud reads + feedback + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool)
-// and 61 mutating (incl. the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool), via the L0 Rust→frontend dispatch + job queue —
+// Settings → AI connections. 87 tools: 25 read-only (list/read/job/
+// activity/error-log/cloud reads + feedback + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool + the two FlowJo gate reads)
+// and 62 mutating (incl. the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool), via the L0 Rust→frontend dispatch + job queue —
 // run-analysis, build-graph, export and cloud tools included (Phase 2).
 //
 // Why rmcp, not tauri-plugin-mcp-commands — see the lane log
@@ -43,7 +43,7 @@
 //
 // BUILD VERIFICATION PENDING (v1 owns the box; no Rust toolchain here):
 // `cargo fmt --check`, `cargo test`, and a live smoke test against Claude
-// Code (initialize 2025-11-25, tools/list, tools/call on all 84 tools).
+// Code (initialize 2025-11-25, tools/list, tools/call on all 87 tools).
 // If rmcp 3.8.0 is not on the index at first build, fall back to 3.7 —
 // ServerConfig exists in both.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine as _};
@@ -2231,8 +2231,8 @@ const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "flow",
         label: "Flow cytometry (FlowJo)",
-        description: "Import FCS files as flow samples, apply spillover compensation, compute per-population statistics, and apply display transforms to their parameters (FlowJo module, seq 443 + 447 + 448 + 449). The module is opt-in — off by default — so these tools only run when the flow toggle is on, even when this group is enabled.",
-        tools: &["titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats"],
+        description: "Import FCS files as flow samples, apply spillover compensation, compute per-population statistics, apply display transforms, and create, list and apply gates on their parameters (FlowJo module, seq 443 + 447 + 448 + 449 + 450). The module is opt-in — off by default — so these tools only run when the flow toggle is on, even when this group is enabled.",
+        tools: &["titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates"],
     },
 ];
 
@@ -3098,7 +3098,7 @@ async fn auth_middleware(
 /// the corruption hits every tool that returns non-ASCII text, not just
 /// transform-concentrations. Appending `; charset=utf-8` here, the one
 /// shared path every MCP response flows through, fixes the echo for all
-/// 84 tools. Returns the new header value, or `None` when the type is
+/// 87 tools. Returns the new header value, or `None` when the type is
 /// already labelled or is not one of the textual MCP response types.
 fn utf8_charset(content_type: &str) -> Option<String> {
     let lower = content_type.to_ascii_lowercase();
@@ -3799,6 +3799,48 @@ pub struct PopulationStatsArgs {
     /// The new table's name. Omit to name it for the sample.
     #[serde(default)]
     pub name: Option<String>,
+}
+
+/// Create one gate (population) on a flow sample's gating tree (FlowJo
+/// module, seq 450). The frontend validates the population against the
+/// existing tree and records the new tree on the sample node; the result
+/// is the population id plus the tree size — never event arrays.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct CreateFlowGateArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The sample's id (== its sample node's id, by convention).
+    pub sample_id: String,
+    /// The population to create: { id, name, parent_id, predicate: {
+    /// kind: "range" | "rect" | "polygon" | "ellipse" | "quadrant" |
+    /// "boolean", ... } }.
+    pub population: serde_json::Value,
+}
+
+/// List a flow sample's gating tree (FlowJo module, seq 450): every
+/// population with its parent and predicate, in tree order — never event
+/// arrays.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ListFlowGatesArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The sample's id (== its sample node's id, by convention).
+    pub sample_id: String,
+}
+
+/// Apply a flow sample's gating tree (FlowJo module, seq 450): evaluate
+/// every population over the event store's readable columns (compensated
+/// + transformed — the same values the plot shows) and return
+/// per-population counts and frequencies — never event arrays.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ApplyFlowGatesArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The sample's id (== its sample node's id, by convention).
+    pub sample_id: String,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -7261,6 +7303,145 @@ impl TiterMcpServer {
             }
             Err(e) => {
                 self.state.log_call("titer_flow_population_stats", log_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Create one gate (population) on a flow sample's gating tree
+    /// (FlowJo module, seq 450) — rect / polygon / ellipse / quadrant /
+    /// range / boolean gates, in the sample's hierarchy. The result is
+    /// the population id plus the tree size — never event arrays. Opt-in:
+    /// the frontend refuses while the flow toggle is off, and this tool
+    /// is not in the default read set (it lives in the `flow` allowlist
+    /// group).
+    #[tool(
+        name = "titer_create_flow_gate",
+        description = "Create one gate (population) on a flow sample's gating tree (FlowJo module, opt-in — off by default): rect, polygon, ellipse, quadrant, range or boolean gate, under a parent population. The result is the population id plus the tree size — never event arrays.",
+        annotations(
+            title = "Create flow gate",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn create_flow_gate(
+        &self,
+        Parameters(args): Parameters<CreateFlowGateArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let snapshots = self.state.snapshots();
+        let last = self.state.lock().last_published.clone();
+        let log_args = serde_json::json!({ "project_id": args.project_id, "sample_id": args.sample_id, "population": args.population });
+        let outcome: Result<serde_json::Value, String> = async {
+            if args.sample_id.trim().is_empty() {
+                return Err("The sample id must not be empty.".into());
+            }
+            if !args.population.is_object() {
+                return Err("The population must be an object { id, name, parent_id, predicate }.".into());
+            }
+            let (id, _snap) = McpState::pick_snapshot(&snapshots, &last, args.project_id.as_deref())?;
+            self.run_table_job(
+                &id,
+                "create-flow-gate",
+                serde_json::json!({ "sample_id": args.sample_id, "population": args.population }),
+            )
+            .await
+        }
+        .await;
+        match outcome {
+            Ok(out) => {
+                self.state.log_call("titer_create_flow_gate", log_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_create_flow_gate", log_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// List a flow sample's gating tree (FlowJo module, seq 450) — every
+    /// population with its parent and predicate, in tree order. Opt-in:
+    /// the frontend refuses while the flow toggle is off, and this tool
+    /// is not in the default read set (it lives in the `flow` allowlist
+    /// group).
+    #[tool(
+        name = "titer_list_flow_gates",
+        description = "List a flow sample's gating tree (FlowJo module, opt-in — off by default): every population with its parent and predicate, in tree order — never event arrays.",
+        annotations(
+            title = "List flow gates",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn list_flow_gates(
+        &self,
+        Parameters(args): Parameters<ListFlowGatesArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let snapshots = self.state.snapshots();
+        let last = self.state.lock().last_published.clone();
+        let log_args = serde_json::json!({ "project_id": args.project_id, "sample_id": args.sample_id });
+        let outcome: Result<serde_json::Value, String> = async {
+            if args.sample_id.trim().is_empty() {
+                return Err("The sample id must not be empty.".into());
+            }
+            let (id, _snap) = McpState::pick_snapshot(&snapshots, &last, args.project_id.as_deref())?;
+            self.run_table_job(&id, "list-flow-gates", serde_json::json!({ "sample_id": args.sample_id })).await
+        }
+        .await;
+        match outcome {
+            Ok(out) => {
+                self.state.log_call("titer_list_flow_gates", log_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_list_flow_gates", log_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Apply a flow sample's gating tree (FlowJo module, seq 450) —
+    /// evaluate every population over the event store and return
+    /// per-population counts and frequencies. Opt-in: the frontend
+    /// refuses while the flow toggle is off, and this tool is not in the
+    /// default read set (it lives in the `flow` allowlist group).
+    #[tool(
+        name = "titer_apply_flow_gates",
+        description = "Apply a flow sample's gating tree (FlowJo module, opt-in — off by default): evaluate every population over the event store's readable columns and return per-population counts and frequencies — never event arrays.",
+        annotations(
+            title = "Apply flow gates",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn apply_flow_gates(
+        &self,
+        Parameters(args): Parameters<ApplyFlowGatesArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let snapshots = self.state.snapshots();
+        let last = self.state.lock().last_published.clone();
+        let log_args = serde_json::json!({ "project_id": args.project_id, "sample_id": args.sample_id });
+        let outcome: Result<serde_json::Value, String> = async {
+            if args.sample_id.trim().is_empty() {
+                return Err("The sample id must not be empty.".into());
+            }
+            let (id, _snap) = McpState::pick_snapshot(&snapshots, &last, args.project_id.as_deref())?;
+            self.run_table_job(&id, "apply-flow-gates", serde_json::json!({ "sample_id": args.sample_id })).await
+        }
+        .await;
+        match outcome {
+            Ok(out) => {
+                self.state.log_call("titer_apply_flow_gates", log_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_apply_flow_gates", log_args, false, Some(&e));
                 Err(e)
             }
         }
@@ -10751,10 +10932,10 @@ impl ServerHandler for TiterMcpServer {
             .with_server_info(Implementation::new("titer", env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "Titer is a local-only scientific data-analysis app (a GraphPad Prism alternative). \
-                It exposes up to 84 tools, gated by the allowlist in Settings → AI Connections \
+                It exposes up to 87 tools, gated by the allowlist in Settings → AI Connections \
                 (contract §12): by default only the 7 read tools below are enabled, and the user \
                 can enable more groups there — a tool that is not listed cannot be called. \
-                23 of the 84 are read-only and 61 change the open project. \
+                25 of the 87 are read-only and 62 change the open project. \
                 Read-only: titer_list_projects (projects, tables, analyses, graphs, figures, info sheets), \
                 titer_project_summary (the same discovery, as counts plus ids and names), \
                 titer_search (find a node by name), \
@@ -10770,7 +10951,7 @@ impl ServerHandler for TiterMcpServer {
                 titer_send_feedback (report a missing feature or a bug — it saves the report on this \
                 Mac for the user to review, and sends it to the Titer team only if the user has turned on \
                 feedback sharing in Settings → AI Connections), \
-                titer_read_job, titer_list_jobs, and the cloud reads titer_cloud_status, titer_cloud_list, \
+                titer_read_job, titer_list_jobs, titer_list_flow_gates, titer_apply_flow_gates, and the cloud reads titer_cloud_status, titer_cloud_list, \
                 titer_cloud_metadata, titer_cloud_revisions. \
                 Mutating tools change the project: create/open/save/import/close projects, create/write/edit/freeze/ \
                 duplicate/rename/delete/reorder tables, paste a file as a link, refresh linked data, undo/redo, run, re-run and freeze analyses, build/update/clone \
@@ -13346,7 +13527,7 @@ mod tests {
     async fn mcp_smoke_job_plumbing_over_http() {
         let state = job_state();
         // The allowlist gates tools/list and tools/call (contract §12):
-        // this test drives all 84 tools, so it enables every group first.
+        // this test drives all 87 tools, so it enables every group first.
         // The default-allowlist behaviour is covered by
         // `mcp_smoke_allowlist_default_over_http` below.
         let allowlist_dir = allowlist_scratch_dir(
@@ -13399,8 +13580,8 @@ mod tests {
             list["result"]["tools"].as_array().expect("tools").iter().filter_map(|t| t["name"].as_str()).collect();
         assert_eq!(
             names.len(),
-            84,
-            "seven read tools + five read-more tools + three discovery tools + seven project tools + eleven table tools + fourteen analysis tools (incl. three job tools) + sixteen graph/figure/info-sheet/drawing tools + six export tools + nine cloud tools + two destructive tools + four flow tools: {names:?}"
+            87,
+            "seven read tools + five read-more tools + three discovery tools + seven project tools + eleven table tools + fourteen analysis tools (incl. three job tools) + sixteen graph/figure/info-sheet/drawing tools + six export tools + nine cloud tools + two destructive tools + seven flow tools: {names:?}"
         );
         for name in ["titer_list_backups"] {
             assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
@@ -13424,6 +13605,9 @@ mod tests {
             "titer_apply_flow_compensation",
             "titer_transform_flow_parameter",
             "titer_flow_population_stats",
+            "titer_create_flow_gate",
+            "titer_list_flow_gates",
+            "titer_apply_flow_gates",
             "titer_merge_project",
             "titer_close_project",
         ] {
@@ -14929,7 +15113,7 @@ mod tests {
 
     #[test]
     fn allowlist_groups_cover_all_tools_once() {
-        // The inventory pin: every tool in exactly one group, 84 total.
+        // The inventory pin: every tool in exactly one group, 87 total.
         // A lane that adds a tool must assign it a group here, or this
         // fails — an ungrouped tool would otherwise be silently hidden.
         // The count alone did not catch that (four tools shipped ungrouped
@@ -14937,7 +15121,7 @@ mod tests {
         // the part that actually catches it.
         let mut all: Vec<&str> = ALLOWLIST_GROUPS.iter().flat_map(|g| g.tools.iter().copied()).collect();
         all.sort_unstable();
-        assert_eq!(all.len(), 84, "tool inventory changed — assign the new tool a group: {all:?}");
+        assert_eq!(all.len(), 87, "tool inventory changed — assign the new tool a group: {all:?}");
         let mut deduped = all.clone();
         deduped.dedup();
         assert_eq!(deduped, all, "a tool is in two groups: {all:?}");
@@ -15063,7 +15247,7 @@ mod tests {
         // that (and the tool count) at the choke point.
         let server = TiterMcpServer::new(job_state());
         let tools = server.tool_router.list_all();
-        assert_eq!(tools.len(), 84, "tool count changed — update this pin");
+        assert_eq!(tools.len(), 87, "tool count changed — update this pin");
         for t in &tools {
             let schema = t
                 .output_schema
@@ -15567,7 +15751,7 @@ mod tests {
         assert!(tools.contains(&"titer_send_feedback"), "feedback is in the entry: {tools:?}");
         assert_eq!(tools.len(), 12, "seven read + five read-more: {tools:?}");
         // All groups on: Antigravity gets everything the server offers —
-        // all 84 tools, including the destructive ones (seq 540: the
+        // all 87 tools, including the destructive ones (seq 540: the
         // allowlist is the only gate; the entry must not narrow it).
         let all_groups: Vec<&str> = ALLOWLIST_GROUPS.iter().map(|g| g.id).collect();
         let entry = expected_antigravity_entry(bridge, &allowed_for(&all_groups));
@@ -15577,7 +15761,7 @@ mod tests {
             .iter()
             .filter_map(|v| v.as_str())
             .collect();
-        assert_eq!(tools.len(), 84, "all tools on by default: {tools:?}");
+        assert_eq!(tools.len(), 87, "all tools on by default: {tools:?}");
         assert!(tools.contains(&"titer_delete_node"), "destructive tools included: {tools:?}");
         assert!(tools.contains(&"titer_run_script"), "destructive tools included: {tools:?}");
         assert!(tools.contains(&"titer_send_feedback"), "feedback included: {tools:?}");

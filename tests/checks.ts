@@ -20,7 +20,7 @@ import {
 } from "../src/stats/r-queue";
 import { PARAM_KEYS_BY_ANALYSIS, parseProjectFile, parseProjectText, readPalette, serializeProjectFile, validateAnalysisParams, type ProjectFilePayload } from "../src/lib/project-file";
 import { PARAM_CHOICES } from "../src/lib/param-choices";
-import { createSampleNode, isSampleNode, readFlowSample, type FlowPopulationRef, type FlowSampleRef } from "../src/flow/sample";
+import { createSampleNode, isSampleNode, readFlowSample, type FlowGatingRef, type FlowPopulationRef, type FlowSampleRef } from "../src/flow/sample";
 import { InMemoryFlowStore, createFlowStore, isFlowEnabled } from "../src/flow/store";
 import { buildExperimentSummaryTable, buildSampleSummaryTable, createSummaryTableNode } from "../src/flow/summary";
 import {
@@ -48922,7 +48922,7 @@ check("flow-210-116: Flow Tauri invoke keys are camelCase, matching the Rust com
     return out;
   };
   // 1. Expected wire keys, derived from the real Rust command signatures.
-  const rustFiles = ["src-tauri/src/flow.rs", "src-tauri/src/flow_store.rs", "src-tauri/src/flow_transform.rs"];
+  const rustFiles = ["src-tauri/src/flow.rs", "src-tauri/src/flow_store.rs", "src-tauri/src/flow_transform.rs", "src-tauri/src/flow_gating.rs"];
   const expected = new Map<string, string[]>();
   for (const file of rustFiles) {
     const src = readFileSync(file, "utf8");
@@ -48934,7 +48934,7 @@ check("flow-210-116: Flow Tauri invoke keys are camelCase, matching the Rust com
       expected.set(m[1], [...keys].sort());
     }
   }
-  strictEqual(expected.size, 12, `expected 12 Flow commands, found ${expected.size}: ${[...expected.keys()].join(", ")}`);
+  strictEqual(expected.size, 13, `expected 13 Flow commands, found ${expected.size}: ${[...expected.keys()].join(", ")}`);
   // 2. The keys each TS client actually sends, per command.
   const topLevelKeys = (src: string, openIdx: number): string[] => {
     let depth = 0;
@@ -48963,7 +48963,7 @@ check("flow-210-116: Flow Tauri invoke keys are camelCase, matching the Rust com
     return keys.sort();
   };
   const found = new Map<string, string[][]>();
-  for (const file of ["src/flow/store.ts", "src/flow/fcs.ts", "src/flow/transforms.ts"]) {
+  for (const file of ["src/flow/store.ts", "src/flow/fcs.ts", "src/flow/transforms.ts", "src/flow/gating.ts"]) {
     const src = readFileSync(file, "utf8");
     for (const m of src.matchAll(/invoke<[^<>]*>\(\s*"([a-z_][a-z0-9_]*)"\s*(,\s*\{)?/g)) {
       const command = m[1];
@@ -49179,12 +49179,12 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   ok(mainRs.includes("flow_store::flow_clear_compensation"), "main.rs must register flow_clear_compensation");
 
   // 8. The MCP slice: titer_apply_flow_compensation + the flow group,
-  //    the TS executor + dispatch branch + node update, 84 tools.
+  //    the TS executor + dispatch branch + node update, 87 tools.
   const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
   ok(mcp.includes("titer_apply_flow_compensation"), "mcp.rs must define the titer_apply_flow_compensation tool");
   ok(mcp.includes("ApplyFlowCompensationArgs"), "mcp.rs must define the ApplyFlowCompensationArgs schema");
   ok(mcp.includes("apply-flow-compensation"), "mcp.rs must dispatch the apply-flow-compensation job action");
-  ok(mcp.includes("84 tools"), "mcp.rs header must count 84 tools after F2a+F2b+F2c");
+  ok(mcp.includes("87 tools"), "mcp.rs header must count 87 tools after F2a+F2b+F2c+F3");
   const mcpFlow = readFileSync("src/store/mcp-flow.ts", "utf8");
   ok(mcpFlow.includes("executeApplyFlowCompensation"), "src/store/mcp-flow.ts must execute the apply-flow-compensation job");
   const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
@@ -49195,8 +49195,8 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
     "the store must provide an updateFlowSampleCompensation action",
   );
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 84"),
-    "mcp-coverage-180.ts must expect 84 tools after F2a+F2b+F2c",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 87"),
+    "mcp-coverage-180.ts must expect 87 tools after F2a+F2b+F2c+F3",
   );
 });
 
@@ -50041,13 +50041,13 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   ok(mcp.includes("TransformFlowParameterArgs"), "mcp.rs must define the TransformFlowParameterArgs schema");
   ok(mcp.includes('"transform-flow-parameter"'), "mcp.rs must dispatch the transform-flow-parameter job action");
   ok(
-    mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats"'),
-    "the flow allowlist group must hold all four flow tools",
+    mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates"'),
+    "the flow allowlist group must hold all seven flow tools",
   );
   ok(!/ALLOWLIST_DEFAULT_GROUPS: &\[[^]]*"flow"/.test(mcp), "the flow group must not be in the default allowlist");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 84;"),
-    "the MCP coverage pin must expect 84 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 87;"),
+    "the MCP coverage pin must expect 87 tools",
   );
   ok(
     readFileSync("src-tauri/src/flow_transform.rs", "utf8").includes("transform-goldens.json"),
@@ -50145,7 +50145,7 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 });
 
 // ── 2.0.8 item 2: MCP read-only/mutating split — the code annotations and
-// every user-facing count must agree (23 read-only, 61 mutating, 84 tools).
+// every user-facing count must agree (25 read-only, 62 mutating, 87 tools).
 // The code is the authority: a lane that flips a hint, adds a tool, or
 // renames one must update the header comment, the server instructions,
 // the Settings dialog, the README and docs/mcp-server-contract.md, or
@@ -50153,19 +50153,19 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 // while the code marked 23 — the header had counted refresh-linked-data
 // as read-only and sample-size-power as mutating, both backwards — and
 // the contract's §10 rollup still said 20 / 54 / 74 total.)
-check("mcp-readonly-split: 23 read-only / 61 mutating / 84 tools agree everywhere", () => {
+check("mcp-readonly-split: 25 read-only / 62 mutating / 87 tools agree everywhere", () => {
   const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
   const trueCount = (mcp.match(/read_only_hint = true/g) ?? []).length;
   const falseCount = (mcp.match(/read_only_hint = false/g) ?? []).length;
-  strictEqual(trueCount, 23, `mcp.rs must mark 23 tools read_only_hint = true, found ${trueCount}`);
-  strictEqual(falseCount, 61, `mcp.rs must mark 61 tools read_only_hint = false, found ${falseCount}`);
-  strictEqual(trueCount + falseCount, 84, "every tool must carry exactly one read_only_hint");
+  strictEqual(trueCount, 25, `mcp.rs must mark 25 tools read_only_hint = true, found ${trueCount}`);
+  strictEqual(falseCount, 62, `mcp.rs must mark 62 tools read_only_hint = false, found ${falseCount}`);
+  strictEqual(trueCount + falseCount, 87, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
     8,
     "mcp.rs must mark 8 tools destructive_hint = true (incl. titer_refresh_linked_data)",
   );
-  // The 23 read-only tools, in definition order — a flip or a new tool
+  // The 25 read-only tools, in definition order — a flip or a new tool
   // fails here until the docs below are updated to match.
   const expectedReadOnly = [
     "titer_list_projects", "titer_project_summary", "titer_search",
@@ -50173,6 +50173,7 @@ check("mcp-readonly-split: 23 read-only / 61 mutating / 84 tools agree everywher
     "titer_read_results", "titer_read_graph", "titer_read_job", "titer_list_jobs",
     "titer_read_figure", "titer_read_info_sheet", "titer_read_activity",
     "titer_read_error_log", "titer_list_backups", "titer_send_feedback",
+    "titer_list_flow_gates", "titer_apply_flow_gates",
     "titer_list_plugin_analyses", "titer_list_regenerable_graphs",
     "titer_sample_size_power", "titer_cloud_status", "titer_cloud_list",
     "titer_cloud_metadata", "titer_cloud_revisions",
@@ -50185,17 +50186,17 @@ check("mcp-readonly-split: 23 read-only / 61 mutating / 84 tools agree everywher
     ok(name, "every read_only_hint = true must sit in a named tool attribute");
     found.push(name!);
   }
-  deepStrictEqual(found, expectedReadOnly, "the read-only tool set must be exactly the 23 pinned here");
+  deepStrictEqual(found, expectedReadOnly, "the read-only tool set must be exactly the 25 pinned here");
   // Header comment + server instructions (both in mcp.rs).
-  ok(mcp.includes("84 tools: 23 read-only"), "mcp.rs header must say 84 tools: 23 read-only");
-  ok(mcp.includes("61 mutating"), "mcp.rs header must say 61 mutating");
+  ok(mcp.includes("87 tools: 25 read-only"), "mcp.rs header must say 87 tools: 25 read-only");
+  ok(mcp.includes("62 mutating"), "mcp.rs header must say 62 mutating");
   ok(
     mcp.includes("by default only the 7 read tools below are enabled"),
     "server instructions must say the default read group is 7 tools",
   );
   ok(
-    mcp.includes("23 of the 84 are read-only and 61 change the open project"),
-    "server instructions must say 23 of the 84 are read-only and 61 change the project",
+    mcp.includes("25 of the 87 are read-only and 62 change the open project"),
+    "server instructions must say 25 of the 87 are read-only and 62 change the project",
   );
   const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
   const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
@@ -50204,20 +50205,20 @@ check("mcp-readonly-split: 23 read-only / 61 mutating / 84 tools agree everywher
     ok(instructions.includes(name), `server instructions must list read-only tool ${name}`);
   // Settings dialog + README.
   ok(
-    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("23 read-only and 61 that"),
-    "AI Connections dialog must say 23 read-only and 61 that change your project",
+    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("25 read-only and 62 that"),
+    "AI Connections dialog must say 25 read-only and 62 that change your project",
   );
   ok(
-    readFileSync("README.md", "utf8").includes("23 only read, 61 can change"),
-    "README must say 84 tools: 23 only read, 61 can change your project",
+    readFileSync("README.md", "utf8").includes("25 only read, 62 can change"),
+    "README must say 87 tools: 25 only read, 62 can change your project",
   );
   // Contract doc: §6 heading + row count, §10 rollup + annotations, §12 groups.
   const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
   ok(contract.includes("## 6. Read / discovery tools (15)"), "contract §6 must cover 15 read tools");
   ok(contract.includes("All fifteen are annotated"), "contract §6 intro must say fifteen");
-  ok(contract.includes("| **Total** | **84** |"), "contract §10 rollup must total 84");
-  ok(contract.includes("23 tools are `read_only_hint: true`"), "contract §10 must say 23 read-only");
-  ok(contract.includes("the other 61"), "contract §10 must say the other 61 are mutating");
+  ok(contract.includes("| **Total** | **87** |"), "contract §10 rollup must total 87");
+  ok(contract.includes("25 tools are `read_only_hint: true`"), "contract §10 must say 25 read-only");
+  ok(contract.includes("the other 62"), "contract §10 must say the other 62 are mutating");
   ok(contract.includes("exactly eight"), "contract §10 must say destructive_hint is on exactly eight");
   const destructiveAt = contract.indexOf("destructive_hint: true` on exactly eight");
   const destructive = contract.slice(
@@ -50444,7 +50445,7 @@ check("flow-f2c: per-population stats match the independent Python reference on 
   ok(mcp.includes("PopulationStatsArgs"), "mcp.rs must define the PopulationStatsArgs schema");
   ok(mcp.includes("flow-population-stats"), "mcp.rs must dispatch the flow-population-stats job action");
   ok(mcp.includes('"titer_flow_population_stats"'), "mcp.rs must list the tool in the flow allowlist group");
-  ok(/four flow tools/.test(mcp), "the tools/list count comment must say four flow tools");
+  ok(/seven flow tools/.test(mcp), "the tools/list count comment must say seven flow tools");
 
   // 6. The lane doc records the FlowJo differential-testing decision.
   const docPath = "docs/flow-population-stats.md";
@@ -50452,6 +50453,234 @@ check("flow-f2c: per-population stats match the independent Python reference on 
   const doc = readFileSync(docPath, "utf8");
   ok(doc.includes("4096"), "the lane doc must record FlowJo's 4096-bin computation");
   ok(doc.toLowerCase().includes("binned"), "the lane doc must report the measured binned-vs-unbinned deltas");
+});
+
+// ── FlowJo F3 (gating engine + UI + Gating-ML, seq 450) ─────────────────
+// Pre-fix this fails: FlowPopulationPredicate is range-only, so a rect /
+// polygon / ellipse / quadrant / boolean predicate is dropped by the
+// forgiving reader, there is no gating engine (Rust or TS), no Gating-ML
+// round-trip, and no gating MCP tools. Post-fix a rect gate and a polygon
+// gate on the synthetic fixture select exactly the events an independent
+// JS oracle selects, per-population stats on the gated population match,
+// and Gating-ML export -> import round-trips the tree.
+check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the oracle events, stats match, Gating-ML round-trips", async () => {
+  // Independent JS oracle (written for this pin, not shared with the
+  // engine): ray-cast point-in-polygon, ellipse equation, quadrant cuts.
+  const oracleRect = (x: number, y: number) => x >= 1000 && x <= 262144 && y >= 0 && y < 1000;
+  const oraclePolygon = (x: number, y: number) => {
+    const v: [number, number][] = [[1000, 0], [20000, 0], [20000, 500], [1000, 500]];
+    let inside = false;
+    for (let i = 0, j = v.length - 1; i < v.length; j = i++) {
+      const [xi, yi] = v[i];
+      const [xj, yj] = v[j];
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  };
+  const oracleEllipse = (x: number, y: number) => {
+    const dx = (x - 8000) / 6000;
+    const dy = (y - 120) / 300;
+    return dx * dx + dy * dy <= 1;
+  };
+  const oracleQuadrant = (x: number, y: number, q: string) =>
+    q === "Q1" ? x >= 1000 && y >= 1000 : q === "Q2" ? x < 1000 && y >= 1000 : q === "Q3" ? x < 1000 && y < 1000 : x >= 1000 && y < 1000;
+
+  // 1. The wiring surface (file-content — fails pre-fix).
+  ok(existsSync("src/flow/gating.ts"), "src/flow/gating.ts must exist (gating engine + Gating-ML)");
+  const gatingSrc = readFileSync("src/flow/gating.ts", "utf8");
+  ok(gatingSrc.includes("exportGatingMl"), "gating.ts must export exportGatingMl");
+  ok(gatingSrc.includes("importGatingMl"), "gating.ts must import importGatingMl");
+  ok(gatingSrc.includes("evaluatePredicate"), "gating.ts must export evaluatePredicate");
+  ok(existsSync("src-tauri/src/flow_gating.rs"), "src-tauri/src/flow_gating.rs must exist (Rust gating engine)");
+  const rustSrc = readFileSync("src-tauri/src/flow_gating.rs", "utf8");
+  ok(rustSrc.includes("flow_evaluate_gates"), "flow_gating.rs must expose the flow_evaluate_gates Tauri command");
+  ok(readFileSync("src-tauri/src/main.rs", "utf8").includes("flow_gating::flow_evaluate_gates"), "main.rs must register flow_evaluate_gates");
+  const sampleSrc = readFileSync("src/flow/sample.ts", "utf8");
+  for (const kind of ["rect", "polygon", "ellipse", "quadrant", "boolean"]) {
+    ok(sampleSrc.includes(`"${kind}"`), `FlowPopulationPredicate must include the ${kind} kind`);
+  }
+
+  // 2. Predicates survive the .hlx round-trip through the forgiving reader.
+  const pops: FlowPopulationRef[] = [
+    { id: "root", name: "All events", parentId: null },
+    { id: "rect", name: "Rect CD4+ CD8-", parentId: "root", predicate: { kind: "rect", xParam: "CD4", yParam: "CD8", xMin: 1000, xMax: 262144, yMin: 0, yMax: 1000 } },
+    { id: "poly", name: "Polygon CD4+", parentId: "root", predicate: { kind: "polygon", xParam: "CD4", yParam: "CD8", vertices: [[1000, 0], [20000, 0], [20000, 500], [1000, 500]] } },
+    { id: "ell", name: "Ellipse CD4+", parentId: "root", predicate: { kind: "ellipse", xParam: "CD4", yParam: "CD8", cx: 8000, cy: 120, rx: 6000, ry: 300 } },
+    { id: "q1", name: "Q1", parentId: "root", predicate: { kind: "quadrant", xParam: "CD4", yParam: "CD8", xThreshold: 1000, yThreshold: 1000, quadrant: "Q1" } },
+    { id: "q2", name: "Q2", parentId: "root", predicate: { kind: "quadrant", xParam: "CD4", yParam: "CD8", xThreshold: 1000, yThreshold: 1000, quadrant: "Q2" } },
+    { id: "notq2", name: "Not Q2", parentId: "root", predicate: { kind: "boolean", op: "not", populationIds: ["q2"] } },
+    { id: "rectandpoly", name: "Rect AND Poly", parentId: "root", predicate: { kind: "boolean", op: "and", populationIds: ["rect", "poly"] } },
+    { id: "child", name: "Rect child, CD4>=4000", parentId: "rect", predicate: { kind: "range", param: "CD4", min: 4000 } },
+  ];
+  const ref: FlowSampleRef = {
+    sampleId: FLOW_FIXTURE_SAMPLE_ID,
+    sourcePath: "",
+    sourceKind: "fcs",
+    name: "Fixture",
+    eventCount: 20000,
+    parameters: FLOW_FIXTURE_PARAMS.map((name) => ({ name })),
+    gating: { populations: pops },
+  };
+  const node = createSampleNode(FLOW_FIXTURE_SAMPLE_ID, "Fixture", ref);
+  const payload: ProjectFilePayload = {
+    nodes: { [FLOW_FIXTURE_SAMPLE_ID]: node },
+    rootOrder: [FLOW_FIXTURE_SAMPLE_ID],
+    childOrder: {},
+    activeNodeId: FLOW_FIXTURE_SAMPLE_ID,
+  };
+  const back = parseProjectFile(JSON.parse(serializeProjectFile(payload)));
+  if ("error" in back) throw new Error(back.error);
+  const backRef = readFlowSample(back.project.nodes[FLOW_FIXTURE_SAMPLE_ID].flowSample);
+  ok(backRef?.gating, "the gating tree must survive the round-trip");
+  deepStrictEqual(
+    backRef!.gating!.populations.map((p) => p.predicate ?? null),
+    pops.map((p) => p.predicate ?? null),
+    "all five new predicate kinds must round-trip",
+  );
+  // An unknown kind is still dropped, never trusted.
+  const bad = readFlowSample({ ...ref, gating: { populations: [{ id: "x", name: "X", parentId: null, predicate: { kind: "spline", param: "CD4" } }] } });
+  strictEqual(bad?.gating?.populations[0].predicate, undefined, "an unknown predicate kind must be dropped");
+  const badPoly = readFlowSample({ ...ref, gating: { populations: [{ id: "x", name: "X", parentId: null, predicate: { kind: "polygon", xParam: "CD4", yParam: "CD8", vertices: [[0, 0], [1, 1]] } }] } });
+  strictEqual(badPoly?.gating?.populations[0].predicate, undefined, "a polygon with fewer than 3 vertices must be dropped");
+
+  // 3. Engine vs oracle on the fixture (ground truth measured 2026-11-28:
+  // rect 6000, polygon 5973, ellipse 5680, Q1 0, Q2 6000).
+  const gatingMod = await import("../src/flow/gating");
+  const statsMod = await import("../src/flow/stats");
+  const store = new InMemoryFlowStore({ budgetBytes: 1024 * 1024 * 1024 });
+  const { columns, paramNames } = generateFixtureSample();
+  await store.loadSample(FLOW_FIXTURE_SAMPLE_ID, columns, paramNames);
+  // The viewer reads the module-level backend, not this instance — point
+  // the facade at it for the overlay section below (restored after).
+  const storeMod = await import("../src/flow/store");
+  storeMod.setFlowStoreBackend(store);
+  const resolved = statsMod.resolvePopulationIndices(columns, paramNames, pops);
+  const cd4 = columns[paramNames.indexOf("CD4")];
+  const cd8 = columns[paramNames.indexOf("CD8")];
+  const oracleCounts: Record<string, number> = { rect: 0, poly: 0, ell: 0, q1: 0, q2: 0 };
+  for (let i = 0; i < cd4.length; i++) {
+    if (oracleRect(cd4[i], cd8[i])) oracleCounts.rect++;
+    if (oraclePolygon(cd4[i], cd8[i])) oracleCounts.poly++;
+    if (oracleEllipse(cd4[i], cd8[i])) oracleCounts.ell++;
+    if (oracleQuadrant(cd4[i], cd8[i], "Q1")) oracleCounts.q1++;
+    if (oracleQuadrant(cd4[i], cd8[i], "Q2")) oracleCounts.q2++;
+  }
+  deepStrictEqual(oracleCounts, { rect: 6000, poly: 5973, ell: 5680, q1: 0, q2: 6000 }, "the oracle must reproduce the measured fixture counts");
+  for (const id of ["rect", "poly", "ell", "q1", "q2"] as const) {
+    strictEqual(resolved.get(id)!.length, oracleCounts[id], `${id} must select exactly the oracle events`);
+  }
+  // Boolean gates: NOT Q2 = everything except the CD8+ cluster; AND =
+  // the intersection (the polygon lies inside the rect here).
+  strictEqual(resolved.get("notq2")!.length, 20000 - oracleCounts.q2, "NOT Q2 must be the complement of Q2");
+  strictEqual(resolved.get("rectandpoly")!.length, oracleCounts.poly, "rect AND polygon must be their intersection");
+  // A child is evaluated within its parent: the child's events are a
+  // subset of the rect's, and every child event passes the parent gate.
+  const child = resolved.get("child")!;
+  const rectSet = new Set(resolved.get("rect")!);
+  ok(child.length > 0 && child.length < 6000, `the rect child must be a proper subset (got ${child.length})`);
+  ok(child.every((i) => rectSet.has(i)), "every child event must be inside its parent");
+  ok(child.every((i) => cd4[i] >= 4000), "every child event must pass its own range gate");
+  // The per-event predicate entry point agrees with the resolver.
+  const gating = gatingMod as typeof import("../src/flow/gating");
+  strictEqual(gating.evaluatePredicate(pops[1].predicate!, columns, paramNames, 0), oracleRect(cd4[0], cd8[0]), "evaluatePredicate must agree with the oracle on event 0");
+
+  // 4. Per-population stats on the gated population match the F2c values.
+  const computed = statsMod.computePopulationStats(columns, paramNames, pops, resolved);
+  const rectStats = computed.find((p) => p.id === "rect")!;
+  strictEqual(rectStats.count, 6000);
+  strictEqual(rectStats.pctTotal, 30);
+  const cd4Stats = rectStats.params.find((p) => p.param === "CD4")!;
+  ok(cd4Stats.median !== null && Math.abs(cd4Stats.median - 7941.75) < 1e-6 * 7941.75, `rect CD4 median must be 7941.75 (got ${cd4Stats.median})`);
+
+  // 5. Gating-ML 2.0 export -> import round-trips the tree.
+  const xml = gatingMod.exportGatingMl(ref);
+  ok(xml.includes("RectangleGate"), "Gating-ML export must carry a RectangleGate");
+  ok(xml.includes("PolygonGate"), "Gating-ML export must carry a PolygonGate");
+  ok(xml.includes("EllipsoidGate"), "Gating-ML export must carry an EllipsoidGate");
+  ok(xml.includes("QuadrantGate"), "Gating-ML export must carry a QuadrantGate");
+  ok(xml.includes("BooleanGate"), "Gating-ML export must carry a BooleanGate");
+  const imported = gatingMod.importGatingMl(xml);
+  deepStrictEqual(imported.populations, pops, "Gating-ML import must restore the exact tree");
+  // A Gating-ML file with an unknown gate type is refused, not half-read.
+  throws(() => gatingMod.importGatingMl(xml.replaceAll("RectangleGate", "SplineGate")), /unknown|unsupported/i, "an unknown Gating-ML gate must be refused");
+
+  // 6. Gating-tree edits: create / rename / delete / reparent.
+  const tree = gatingMod.createPopulation(pops, { id: "extra", name: "Extra", parentId: "rect", predicate: { kind: "range", param: "CD8", max: 500 } });
+  strictEqual(tree.length, pops.length + 1, "createPopulation must append one population");
+  const renamed = gatingMod.renamePopulation(tree, "extra", "Extra renamed");
+  strictEqual(renamed.find((p) => p.id === "extra")!.name, "Extra renamed");
+  const reparented = gatingMod.reparentPopulation(renamed, "extra", "poly");
+  strictEqual(reparented.find((p) => p.id === "extra")!.parentId, "poly");
+  const deleted = gatingMod.deletePopulation(reparented, "extra");
+  strictEqual(deleted.length, pops.length, "deletePopulation must remove the population");
+  throws(() => gatingMod.reparentPopulation(pops, "rect", "child"), /cycle/i, "reparenting into a descendant must be refused as a cycle");
+  throws(() => gatingMod.createPopulation(pops, { id: "rect", name: "Dupe", parentId: null }), /duplicate/i, "a duplicate population id must be refused");
+
+  // 7. The viewer offers the additive gate overlay + backgating highlight.
+  const viewerSrc = readFileSync("src/flow/viewer.ts", "utf8");
+  ok(viewerSrc.includes("highlightPopulation"), "viewer.ts must offer a highlightPopulation (backgating) option");
+  ok(viewerSrc.includes("gateOverlay") || viewerSrc.includes("gateShapes"), "viewer.ts must offer a gate-shape overlay option");
+  const dot = buildFlowDotPlot({
+    sampleId: FLOW_FIXTURE_SAMPLE_ID,
+    xParam: "CD4",
+    yParam: "CD8",
+    highlightPopulation: { indices: resolved.get("rect")!, name: "Rect CD4+ CD8-" },
+    gateOverlay: [pops[1].predicate!],
+  });
+  strictEqual(dot.data.length, 2, "a highlighted dot plot must carry the base trace plus the highlight trace");
+  ok(JSON.stringify(dot.data).includes("Rect CD4+ CD8-"), "the highlight trace must name the population");
+  ok(Array.isArray((dot.layout as { shapes?: unknown[] }).shapes) && (dot.layout as { shapes: unknown[] }).shapes.length === 1, "the overlay must carry one gate shape");
+  storeMod.setFlowStoreBackend(new storeMod.InMemoryFlowStore());
+
+  // 8. The MCP slice: three gating tools in the flow allowlist group.
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  for (const tool of ["titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates"]) {
+    ok(mcp.includes(tool), `mcp.rs must define the ${tool} tool`);
+  }
+  ok(mcp.includes("seven flow tools"), "the tools/list count comment must say seven flow tools");
+  ok(
+    mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates"'),
+    "the flow allowlist group must hold all seven flow tools",
+  );
+  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 87;"), "the MCP coverage pin must expect 87 tools");
+  const flowMod = await import("../src/store/mcp-flow");
+  ok(typeof flowMod.executeCreateFlowGate === "function", "mcp-flow.ts must export executeCreateFlowGate");
+  ok(typeof flowMod.executeListFlowGates === "function", "mcp-flow.ts must export executeListFlowGates");
+  ok(typeof flowMod.executeApplyFlowGates === "function", "mcp-flow.ts must export executeApplyFlowGates");
+  // The create-gate executor, with injected deps: refusal while off, the
+  // gate recorded on the sample node while on.
+  const nodes: Record<string, ProjectNode> = { [FLOW_FIXTURE_SAMPLE_ID]: node };
+  let revision = 1;
+  const getState = () =>
+    ({ nodes, rootOrder: [FLOW_FIXTURE_SAMPLE_ID], childOrder: {}, activeNodeId: FLOW_FIXTURE_SAMPLE_ID, revision, projectName: "flow-f3 pin" }) as unknown as DocumentState;
+  const updateFlowSampleGating = (sampleId: string, gating: FlowGatingRef) => {
+    const n = nodes[sampleId];
+    if (!n || n.type !== "sample") throw new Error("no sample node");
+    nodes[sampleId] = { ...n, flowSample: { ...n.flowSample!, gating } };
+    revision++;
+  };
+  try {
+    await rejects(
+      flowMod.executeCreateFlowGate({ getState, updateFlowSampleGating }, { sample_id: FLOW_FIXTURE_SAMPLE_ID, population: { id: "g1", name: "G1", parent_id: "root", predicate: { kind: "rect", xParam: "CD4", yParam: "CD8", xMin: 1000, xMax: 262144, yMin: 0, yMax: 1000 } } }, "project-1"),
+      /off/,
+      "the create-gate job must refuse while the flow toggle is off",
+    );
+    setFlowEnabled(true);
+    const created = await flowMod.executeCreateFlowGate(
+      { getState, updateFlowSampleGating },
+      { sample_id: FLOW_FIXTURE_SAMPLE_ID, population: { id: "g1", name: "G1", parent_id: "root", predicate: { kind: "rect", xParam: "CD4", yParam: "CD8", xMin: 1000, xMax: 262144, yMin: 0, yMax: 1000 } } },
+      "project-1",
+    );
+    strictEqual((created.result as { population_id: string }).population_id, "g1");
+    const listed = await flowMod.executeListFlowGates({ getState }, { sample_id: FLOW_FIXTURE_SAMPLE_ID }, "project-1");
+    strictEqual(((listed.result as { populations: unknown[] }).populations).length, pops.length + 1, "list must show the created gate");
+    const applied = await flowMod.executeApplyFlowGates({ getState, flowStore: store }, { sample_id: FLOW_FIXTURE_SAMPLE_ID }, "project-1");
+    const appliedPops = (applied.result as { populations: { id: string; count: number }[] }).populations;
+    strictEqual(appliedPops.find((p) => p.id === "g1")!.count, 6000, "apply must count the new rect gate at 6000 events");
+  } finally {
+    setFlowEnabled(false);
+  }
+  strictEqual(isFlowEnabled(), false, "the pin must leave the flow toggle off");
 });
 
 

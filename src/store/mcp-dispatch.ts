@@ -90,7 +90,7 @@ import {
   type ExportIo,
   type ExportJobDeps,
 } from "./mcp-export";
-import { executeImportFcs, executeApplyFlowCompensation, executeTransformFlowParameter, executePopulationStats, type FlowJobDeps } from "./mcp-flow";
+import { executeImportFcs, executeApplyFlowCompensation, executeTransformFlowParameter, executePopulationStats, executeCreateFlowGate, executeListFlowGates, executeApplyFlowGates, type FlowJobDeps } from "./mcp-flow";
 import {
   cancelR,
   isNative,
@@ -107,7 +107,7 @@ import { useProjectActions, useProjectStore } from "./use-project-store";
 import type { ProjectNode, RowGroup, TableData, TableType } from "./types";
 import type { TableMove } from "./references";
 import { groupsOf, isGrouped, isNested, leadOf, readTable, setColumns } from "../lib/dataset";
-import type { FlowCompensationRef, FlowSampleRef, FlowTransformRef } from "../flow/sample";
+import type { FlowCompensationRef, FlowGatingRef, FlowSampleRef, FlowTransformRef } from "../flow/sample";
 import {
   addCalculatedVariable,
   isCalculatedColumn,
@@ -208,6 +208,9 @@ export interface JobDeps {
   /** Record a transform on a flow sample node (seq 448; default: the
    *  real store action). */
   updateFlowSampleTransforms?: (sampleId: string, transform: FlowTransformRef) => void;
+  /** Record a gating tree on a flow sample node (seq 450; default: the
+   *  real store action). */
+  updateFlowSampleGating?: (sampleId: string, gating: FlowGatingRef) => void;
   /** Create a plugin analysis node on a table (default: the real store action). */
   createPluginAnalysis?: (parentId: string, pluginId: string, params?: PluginParamValues) => string;
   /** Rename any node (default: the real store action). */
@@ -388,6 +391,7 @@ function toFlowDeps(deps: JobDeps): FlowJobDeps {
     updateFlowSampleCompensation: deps.updateFlowSampleCompensation,
     createFlowStatsTable: deps.createFlowStatsTable,
     updateFlowSampleTransforms: deps.updateFlowSampleTransforms,
+    updateFlowSampleGating: deps.updateFlowSampleGating,
     flushUntilRevision: deps.flushUntilRevision,
     flush: deps.flush,
   };
@@ -1619,6 +1623,26 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       // Opt-in: the executor refuses while the flow toggle is off.
       const args = (job.args ?? {}) as { sample_id?: unknown; populations?: unknown; name?: unknown };
       return executePopulationStats(toFlowDeps(deps), args, job.project_id);
+    }
+    case "create-flow-gate": {
+      // FlowJo (seq 450, F3): create one gate (population) on a sample's
+      // gating tree. Opt-in: the executor refuses while the flow toggle
+      // is off.
+      const args = (job.args ?? {}) as { sample_id?: unknown; population?: unknown };
+      return executeCreateFlowGate(toFlowDeps(deps), args, job.project_id);
+    }
+    case "list-flow-gates": {
+      // FlowJo (seq 450, F3): list a sample's gating tree. Opt-in: the
+      // executor refuses while the flow toggle is off.
+      const args = (job.args ?? {}) as { sample_id?: unknown };
+      return executeListFlowGates(toFlowDeps(deps), args, job.project_id);
+    }
+    case "apply-flow-gates": {
+      // FlowJo (seq 450, F3): evaluate a sample's gating tree over the
+      // event store and return per-population counts. Opt-in: the
+      // executor refuses while the flow toggle is off.
+      const args = (job.args ?? {}) as { sample_id?: unknown };
+      return executeApplyFlowGates(toFlowDeps(deps), args, job.project_id);
     }
     case "merge-project": {
       // Seq 180: read another project file and append its sheets to this
@@ -2968,6 +2992,7 @@ export function useMcpJobDispatcher() {
   const updateFlowSampleCompensation = actions.updateFlowSampleCompensation;
   const createFlowStatsTable = actions.createFlowStatsTable;
   const updateFlowSampleTransforms = actions.updateFlowSampleTransforms;
+  const updateFlowSampleGating = actions.updateFlowSampleGating;
   const createPluginAnalysis = actions.createPluginAnalysis;
   const renameNode = actions.renameNode;
   const setAnalysisFrozen = actions.setAnalysisFrozen;
@@ -3051,6 +3076,7 @@ export function useMcpJobDispatcher() {
                 updateFlowSampleCompensation,
                 createFlowStatsTable,
                 updateFlowSampleTransforms,
+                updateFlowSampleGating,
                 createPluginAnalysis,
                 renameNode,
                 setAnalysisFrozen,

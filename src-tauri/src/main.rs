@@ -18,6 +18,8 @@ mod backup;
 mod flow_store;
 // FlowJo track (seq 448, F2b): the display transforms — see flow_transform.rs.
 mod flow_transform;
+// FlowJo track (seq 450, F3): the gating engine — see flow_gating.rs.
+mod flow_gating;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 #[cfg(target_os = "macos")]
 use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
@@ -2349,7 +2351,8 @@ fn main() {
             flow_store::flow_get_compensation,
             flow_store::flow_clear_compensation,
             flow::flow_import_fcs,
-            flow_transform::flow_apply_transform
+            flow_transform::flow_apply_transform,
+            flow_gating::flow_evaluate_gates
         ])
         .build(tauri::generate_context!())
         .expect("failed to start Titer")

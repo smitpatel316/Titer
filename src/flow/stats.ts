@@ -17,7 +17,7 @@
 // never NaN.
 
 import type { TableData } from "../store/types";
-import type { FlowPopulationRef } from "./sample";
+import type { FlowPopulationPredicate, FlowPopulationRef } from "./sample";
 import { formatFlowValue } from "./summary";
 
 /** One parameter's statistics inside one population. Counts are the
@@ -140,10 +140,21 @@ function statsForParam(param: string, values: readonly number[]): PopulationPara
 /** Resolve every population to its event indices. Parents resolve before
  *  their children regardless of the tree's order; an unknown parent or a
  *  cycle is refused, never silently treated as a root. A predicate filters
- *  the parent's indices: half-open [min, max) — the lower bound inclusive,
- *  the upper exclusive — so a pair of gates at the same cut (CD4 ≥ 1000 /
- *  CD4 < 1000) partitions the events with no overlap and no gap.
- *  Non-finite values never pass a gate. */
+ *  the parent's indices: half-open [min, max) for a 1-D range — the lower
+ *  bound inclusive, the upper exclusive — so a pair of gates at the same
+ *  cut (CD4 ≥ 1000 / CD4 < 1000) partitions the events with no overlap and
+ *  no gap; INCLUSIVE on both ends for the 2-D kinds (rect / polygon /
+ *  ellipse / quadrant), matching what the plot shows inside the drawn
+ *  shape. A boolean predicate combines sibling populations (`and` / `or`
+ *  over two or more, `not` over exactly one) and the result is intersected
+ *  with the parent — a boolean child never escapes its parent. Non-finite
+ *  values never pass a gate.
+ *
+ *  Binding rule (seq 450, F3): the columns handed in here are the store's
+ *  READABLE columns — compensated + transformed, the same values the plot
+ *  shows — so a gate drawn on a logicle axis selects exactly the events
+ *  the plot shows inside it. The Rust engine (`flow_gating.rs`) evaluates
+ *  over the same readable columns; the two sides share the pipeline. */
 export function resolvePopulationIndices(
   columns: readonly Float32Array[],
   paramNames: readonly string[],
@@ -159,6 +170,79 @@ export function resolvePopulationIndices(
   }
   const out = new Map<string, number[]>();
   const all = Array.from({ length: total }, (_, i) => i);
+  /** One event against a non-boolean predicate, on the readable columns. */
+  const testPredicate = (predicate: FlowPopulationPredicate, i: number): boolean => {
+    switch (predicate.kind) {
+      case "range": {
+        const column = byParam.get(predicate.param);
+        if (!column) throw new Error(`Population gates on unknown parameter "${predicate.param}".`);
+        const v = column[i];
+        if (!Number.isFinite(v)) return false;
+        if (predicate.min !== undefined && v < predicate.min) return false;
+        if (predicate.max !== undefined && v >= predicate.max) return false;
+        return true;
+      }
+      case "rect": {
+        const x = byParam.get(predicate.xParam);
+        const y = byParam.get(predicate.yParam);
+        if (!x) throw new Error(`Population gates on unknown parameter "${predicate.xParam}".`);
+        if (!y) throw new Error(`Population gates on unknown parameter "${predicate.yParam}".`);
+        const xv = x[i];
+        const yv = y[i];
+        if (!Number.isFinite(xv) || !Number.isFinite(yv)) return false;
+        return xv >= predicate.xMin && xv <= predicate.xMax && yv >= predicate.yMin && yv <= predicate.yMax;
+      }
+      case "polygon": {
+        const x = byParam.get(predicate.xParam);
+        const y = byParam.get(predicate.yParam);
+        if (!x) throw new Error(`Population gates on unknown parameter "${predicate.xParam}".`);
+        if (!y) throw new Error(`Population gates on unknown parameter "${predicate.yParam}".`);
+        const xv = x[i];
+        const yv = y[i];
+        if (!Number.isFinite(xv) || !Number.isFinite(yv)) return false;
+        return pointInPolygon(xv, yv, predicate.vertices);
+      }
+      case "ellipse": {
+        const x = byParam.get(predicate.xParam);
+        const y = byParam.get(predicate.yParam);
+        if (!x) throw new Error(`Population gates on unknown parameter "${predicate.xParam}".`);
+        if (!y) throw new Error(`Population gates on unknown parameter "${predicate.yParam}".`);
+        const xv = x[i];
+        const yv = y[i];
+        if (!Number.isFinite(xv) || !Number.isFinite(yv)) return false;
+        const theta = ((predicate.rotation ?? 0) * Math.PI) / 180;
+        const cos = Math.cos(theta);
+        const sin = Math.sin(theta);
+        const dx = xv - predicate.cx;
+        const dy = yv - predicate.cy;
+        const u = (dx * cos + dy * sin) / predicate.rx;
+        const v = (-dx * sin + dy * cos) / predicate.ry;
+        return u * u + v * v <= 1;
+      }
+      case "quadrant": {
+        const x = byParam.get(predicate.xParam);
+        const y = byParam.get(predicate.yParam);
+        if (!x) throw new Error(`Population gates on unknown parameter "${predicate.xParam}".`);
+        if (!y) throw new Error(`Population gates on unknown parameter "${predicate.yParam}".`);
+        const xv = x[i];
+        const yv = y[i];
+        if (!Number.isFinite(xv) || !Number.isFinite(yv)) return false;
+        const right = xv >= predicate.xThreshold;
+        const top = yv >= predicate.yThreshold;
+        return predicate.quadrant === "Q1"
+          ? right && top
+          : predicate.quadrant === "Q2"
+            ? !right && top
+            : predicate.quadrant === "Q3"
+              ? !right && !top
+              : right && !top;
+      }
+      case "boolean":
+        // Boolean gates combine whole populations, not single events —
+        // handled in `resolve` below, never here.
+        throw new Error("A boolean predicate is evaluated over populations, not single events.");
+    }
+  };
   const resolve = (id: string, seen: readonly string[]): number[] => {
     const cached = out.get(id);
     if (cached) return cached;
@@ -166,24 +250,57 @@ export function resolvePopulationIndices(
     if (seen.includes(id)) throw new Error(`Gating cycle at population "${pop.name}".`);
     let indices = pop.parentId === null ? all : resolve(pop.parentId, [...seen, id]);
     if (pop.predicate) {
-      const column = byParam.get(pop.predicate.param);
-      if (!column) {
-        throw new Error(`Population "${pop.name}" gates on unknown parameter "${pop.predicate.param}".`);
+      if (pop.predicate.kind === "boolean") {
+        // Resolve every referenced sibling (each in its own right, so a
+        // referenced population's own parent still bounds it), combine
+        // the masks, then intersect with this population's parent.
+        const sets = pop.predicate.populationIds.map((refId) => {
+          const ref = byId.get(refId);
+          if (!ref) throw new Error(`Population "${pop.name}" references unknown population "${refId}".`);
+          return new Set(resolve(refId, [...seen, id]));
+        });
+        const parentSet = new Set(indices);
+        const inCombined = (i: number): boolean => {
+          if (pop.predicate!.kind !== "boolean") return false;
+          const pred = pop.predicate as Extract<FlowPopulationPredicate, { kind: "boolean" }>;
+          if (pred.op === "not") return !sets[0].has(i);
+          if (pred.op === "and") return sets.every((s) => s.has(i));
+          return sets.some((s) => s.has(i));
+        };
+        indices = indices.filter((i) => parentSet.has(i) && inCombined(i));
+      } else {
+        indices = indices.filter((i) => testPredicate(pop.predicate!, i));
       }
-      const { min, max } = pop.predicate;
-      indices = indices.filter((i) => {
-        const v = column[i];
-        if (!Number.isFinite(v)) return false;
-        if (min !== undefined && v < min) return false;
-        if (max !== undefined && v >= max) return false;
-        return true;
-      });
     }
     out.set(id, indices);
     return indices;
   };
   for (const pop of populations) resolve(pop.id, []);
   return out;
+}
+
+/** Ray-cast point-in-polygon (even-odd rule), boundary-inclusive: a point
+ *  on an edge or a vertex counts as inside — the plot shows the boundary
+ *  inside the gate. Shared with the gating engine so both sides agree. */
+export function pointInPolygon(x: number, y: number, vertices: readonly (readonly [number, number])[]): boolean {
+  // On a vertex or on an edge: inside, without relying on the ray cast.
+  for (let i = 0; i < vertices.length; i++) {
+    const [x1, y1] = vertices[i];
+    const [x2, y2] = vertices[(i + 1) % vertices.length];
+    if (x === x1 && y === y1) return true;
+    const cross = (x - x1) * (y2 - y1) - (y - y1) * (x2 - x1);
+    if (cross === 0) {
+      const dot = (x - x1) * (x - x2) + (y - y1) * (y - y2);
+      if (dot <= 0) return true;
+    }
+  }
+  let inside = false;
+  for (let i = 0, j = vertices.length - 1; i < vertices.length; j = i++) {
+    const [xi, yi] = vertices[i];
+    const [xj, yj] = vertices[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
 }
 
 /** Per-population statistics over the resolved indices. `indicesById` is
