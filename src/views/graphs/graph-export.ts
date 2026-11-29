@@ -8,6 +8,7 @@ import { vectorTraces } from "./plot-helpers";
 import { largestAt, PX_PER_INCH, withDpi } from "../../lib/image-dpi";
 import { bmpEncode, decodePng, pdfEncode, tiffEncode } from "../../lib/raster-export";
 import {
+  blackWhiteFigure,
   grayscaleFigure,
   svgToEps,
   svgToPdf,
@@ -133,7 +134,9 @@ async function toImage(el: HTMLElement, size: Size, format: ExportFormat, dpi: R
   const figure =
     colorMode === "grayscale"
       ? grayscaleFigure({ data: vectorTraces(withoutSelection(drawn.data)), layout })
-      : { data: vectorTraces(withoutSelection(drawn.data)), layout };
+      : colorMode === "bw"
+        ? blackWhiteFigure({ data: vectorTraces(withoutSelection(drawn.data)), layout })
+        : { data: vectorTraces(withoutSelection(drawn.data)), layout };
   const vector = format === "svg" || format === "eps" || format === "pdf";
   const scale = vector ? 1 : Number(dpi) / PX_PER_INCH;
   const Plotly = await loadPlotly();

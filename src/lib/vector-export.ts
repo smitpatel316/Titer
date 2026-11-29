@@ -34,14 +34,17 @@
 //   Width/height in `pt` (as composeFigureSvg emits) convert at 96 px/in
 //   first, so a 720 pt figure lands on a 720 pt page, not a 540 pt one.
 // - Colour: RGB is the native mode. Grayscale maps every colour to its
-//   luminance (0.299/0.587/0.114). CMYK is the naive print conversion
+//   luminance (0.299/0.587/0.114). Black-and-white ("bw", seq 217) maps
+//   every colour to black or white by the same luminance (at or above
+//   mid-grey → white) — Prism's "Black and white" display choice for
+//   Send to Office. CMYK is the naive print conversion
 //   (K = 1 − max, no ICC profile — documented in the tool text); it is
 //   only offered for EPS/PDF/TIFF, never PNG/JPEG/SVG/BMP (those formats
 //   have no CMYK form — `validateExportColorMode` refuses them).
 
 import { deflate } from "pako";
 
-export type ColorMode = "color" | "grayscale" | "cmyk";
+export type ColorMode = "color" | "grayscale" | "cmyk" | "bw";
 
 export const COLOR_MODES: { value: ColorMode; label: string }[] = [
   { value: "color", label: "Color" },
@@ -139,9 +142,22 @@ export function grayString(c: Rgb): string {
   return `#${h}${h}${h}`;
 }
 
+/** A colour's black-or-white (`#000000` / `#ffffff`); an alpha colour
+ *  keeps its alpha as rgba. The threshold is mid-grey: a colour at or
+ *  above it reads white, below it black — so black text stays black and
+ *  white paper stays white. */
+export function blackWhiteString(c: Rgb): string {
+  const bw = grayOf(c) >= 128 ? "#ffffff" : "#000000";
+  if (c.a < 1) {
+    const v = bw === "#ffffff" ? 255 : 0;
+    return `rgba(${v}, ${v}, ${v}, ${c.a})`;
+  }
+  return bw;
+}
+
 export function validateExportColorMode(format: string, colorMode: ColorMode): void {
-  if (colorMode !== "color" && colorMode !== "grayscale" && colorMode !== "cmyk")
-    throw new Error(`Unknown colour mode “${colorMode}” — the colour modes are color, grayscale, cmyk.`);
+  if (colorMode !== "color" && colorMode !== "grayscale" && colorMode !== "cmyk" && colorMode !== "bw")
+    throw new Error(`Unknown colour mode “${colorMode}” — the colour modes are color, grayscale, cmyk, bw.`);
   if (colorMode === "cmyk" && format !== "eps" && format !== "pdf" && format !== "tiff")
     throw new Error(`CMYK is supported for EPS, PDF and TIFF only — ${format} has no CMYK form. Choose color or grayscale.`);
 }
@@ -163,6 +179,35 @@ export function grayscaleFigure<T extends { data: unknown[]; layout: object }>(f
       if (t === "none" || t === "transparent") return v;
       const c = parseColor(v);
       return c ? grayString(c) : v;
+    }
+    if (Array.isArray(v)) return v.map((el) => map(el, colorContext));
+    if (v && typeof v === "object") {
+      const out: Record<string, unknown> = {};
+      for (const [k, val] of Object.entries(v as Record<string, unknown>)) out[k] = map(val, isColorKey(k));
+      return out;
+    }
+    return v;
+  };
+  return { ...figure, data: figure.data.map((d) => map(d, false)), layout: map(figure.layout, false) as object };
+}
+
+/** The figure in black and white (seq 217, Prism's "Black and white"
+ *  display choice): the same walk as `grayscaleFigure`, but every colour
+ *  becomes black or white by luminance instead of a shade of grey. Series
+ *  stay distinguishable by their markers and line styles, as in Prism —
+ *  only the colours go. */
+export function blackWhiteFigure<T extends { data: unknown[]; layout: object }>(figure: T): T {
+  const isColorKey = (key: string): boolean => {
+    const k = key.toLowerCase();
+    return k.includes("color") || k === "fill" || k === "stroke";
+  };
+  const map = (v: unknown, colorContext: boolean): unknown => {
+    if (typeof v === "string") {
+      if (!colorContext) return v;
+      const t = v.trim().toLowerCase();
+      if (t === "none" || t === "transparent") return v;
+      const c = parseColor(v);
+      return c ? blackWhiteString(c) : v;
     }
     if (Array.isArray(v)) return v.map((el) => map(el, colorContext));
     if (v && typeof v === "object") {

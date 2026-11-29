@@ -10,7 +10,7 @@ import { withoutSelection } from "../graphs/selection";
 import { vectorTraces } from "../graphs/plot-helpers";
 import { PX_PER_INCH, withDpi } from "../../lib/image-dpi";
 import { bmpEncode, decodePng, pdfEncode, tiffEncode } from "../../lib/raster-export";
-import { grayscaleFigure, svgToEps, svgToPdf, VectorExportError, type ColorMode } from "../../lib/vector-export";
+import { blackWhiteFigure, grayscaleFigure, svgToEps, svgToPdf, VectorExportError, type ColorMode } from "../../lib/vector-export";
 import {
   composeFigureSvg,
   figureExportSize,
@@ -62,8 +62,9 @@ export function mergePanelOverlays(panels: GraphOverlayStatus[][]): GraphOverlay
  *  draws no legend of its own — the figure's one shared legend (drawn
  *  below the grid by the caller) replaces it. The figure is the shared
  *  `buildGraphFigure`, so the panel draws the graph's overlays too.
- *  Grayscale walks the panel's figure before Plotly draws it (the one
- *  grayscale mechanism — it covers the raster path and the SVG path). */
+ *  Grayscale / black-and-white walk the panel's figure before Plotly
+ *  draws it (the one colour-mode mechanism — it covers the raster path
+ *  and the SVG path). */
 async function panelImage(
   graph: ProjectNode,
   nodes: Record<string, ProjectNode>,
@@ -81,7 +82,8 @@ async function panelImage(
     rootOrder: opts.rootOrder,
   });
   if (!rawFig) return { image: null, overlays };
-  const fig = colorMode === "grayscale" ? grayscaleFigure(rawFig) : rawFig;
+  const fig =
+    colorMode === "grayscale" ? grayscaleFigure(rawFig) : colorMode === "bw" ? blackWhiteFigure(rawFig) : rawFig;
   const el = document.createElement("div");
   el.style.cssText = "position:fixed;left:-10000px;top:0;visibility:hidden;";
   document.body.appendChild(el);
