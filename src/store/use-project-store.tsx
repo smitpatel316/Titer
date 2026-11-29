@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import {
+  DEFAULT_GRAPH_OPTIONS,
   NODE_NAMES,
   type ArrangeOp,
   type DrawingObject,
@@ -9,6 +10,7 @@ import {
   type NodeType,
   type ProjectNode,
   type ProjectScript,
+  type SavedLayout,
   type SheetHighlight,
   type TableData,
   type TableType,
@@ -41,6 +43,7 @@ import { createSampleNode, readFlowSample, type FlowCompensationRef, type FlowSa
 import { createSummaryTableNode } from "../flow/summary";
 import { DEFAULT_FIGURE_DPI, DEFAULT_FIGURE_SIZE, DEFAULT_LABEL_STYLE, newFigurePanels } from "../lib/figure";
 import { clearRegenPlans } from "../lib/prism-graph-regen";
+import { applyLayoutStyle, captureLayoutStyle, newLayoutId, uniqueLayoutName } from "../lib/saved-layouts";
 import type { FigureGrid, FigureLabelStyle, FigurePanel, FigureSize, Resolution, SharedLegend } from "./types";
 
 export type { ProjectNode } from "./types";
@@ -98,6 +101,11 @@ interface Content {
   projectName?: string;
   /** The project's saved Prism scripts (seq 228). */
   scripts?: ProjectScript[];
+  /** The project's saved layouts (seq 459): named style presets — colours,
+   *  fonts, axis labels, legend position, symbol/line styles — saved from a
+   *  graph and applied to any graph in this project. Per-project, never
+   *  global; they travel with the file. */
+  savedLayouts?: SavedLayout[];
 }
 
 interface ProjectState extends Content {
@@ -247,6 +255,16 @@ type Action =
   /** Replace the project's saved scripts (seq 228) — the Run Script
    *  dialog's Save/Delete and the hooks' checkboxes, one undo step. */
   | { type: "setScripts"; scripts: ProjectScript[] }
+  /** Saved layouts (seq 459): a named style preset captured from a graph
+   *  (`saveLayout`, `updateLayout`), applied to a graph (`applyLayout`),
+   *  renamed (`renameLayout`), or deleted (`deleteLayout`) — each one undo
+   *  step. Deleting never touches the graphs that used the layout (they hold
+   *  copies of its style, not a reference). */
+  | { type: "saveLayout"; id: string; name: string; graphId: string }
+  | { type: "applyLayout"; layoutId: string; graphId: string }
+  | { type: "renameLayout"; layoutId: string; name: string }
+  | { type: "updateLayout"; layoutId: string; graphId: string }
+  | { type: "deleteLayout"; layoutId: string }
   /** Batch Magic: several graphs at once, in one undo step. */
   | { type: "updateGraphs"; updates: { id: string; options: GraphOptions }[]; at: number }
   | { type: "updateInfoSheet"; id: string; info: InfoSheetData; at: number }
@@ -302,6 +320,7 @@ type Action =
       activeNodeId: string | null;
       projectName?: string;
       scripts?: ProjectScript[];
+      savedLayouts?: SavedLayout[];
       fileUnknowns?: Record<string, unknown>;
       projectUnknowns?: Record<string, unknown>;
       filePath: string | null;
@@ -1362,6 +1381,65 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       else delete next.scripts;
       return next;
     }
+    case "saveLayout": {
+      const node = state.nodes[action.graphId];
+      if (!node || node.type !== "graph" || !node.graphOptions) return state;
+      const layouts = state.savedLayouts ?? [];
+      if (layouts.some((l) => l.id === action.id)) return state;
+      const layout: SavedLayout = {
+        id: action.id,
+        name: uniqueLayoutName(action.name, layouts),
+        style: captureLayoutStyle(node.graphOptions),
+      };
+      return { ...state, savedLayouts: [...layouts, layout], isDirty: true };
+    }
+    case "applyLayout": {
+      const layout = (state.savedLayouts ?? []).find((l) => l.id === action.layoutId);
+      const node = state.nodes[action.graphId];
+      if (!layout || !node || node.type !== "graph") return state;
+      const options = applyLayoutStyle(node.graphOptions ?? DEFAULT_GRAPH_OPTIONS, layout.style);
+      if (JSON.stringify(options) === JSON.stringify(node.graphOptions ?? {})) return state;
+      return {
+        ...state,
+        nodes: { ...state.nodes, [action.graphId]: { ...node, graphOptions: options } },
+        isDirty: true,
+      };
+    }
+    case "renameLayout": {
+      const name = action.name.trim();
+      if (!name) return state;
+      const layouts = state.savedLayouts ?? [];
+      const layout = layouts.find((l) => l.id === action.layoutId);
+      if (!layout || layout.name === name) return state;
+      return {
+        ...state,
+        savedLayouts: layouts.map((l) => (l.id === action.layoutId ? { ...l, name } : l)),
+        isDirty: true,
+      };
+    }
+    case "updateLayout": {
+      const node = state.nodes[action.graphId];
+      if (!node || node.type !== "graph" || !node.graphOptions) return state;
+      const layouts = state.savedLayouts ?? [];
+      const layout = layouts.find((l) => l.id === action.layoutId);
+      if (!layout) return state;
+      const style = captureLayoutStyle(node.graphOptions);
+      if (JSON.stringify(style) === JSON.stringify(layout.style)) return state;
+      return {
+        ...state,
+        savedLayouts: layouts.map((l) => (l.id === action.layoutId ? { ...l, style } : l)),
+        isDirty: true,
+      };
+    }
+    case "deleteLayout": {
+      const layouts = state.savedLayouts ?? [];
+      if (!layouts.some((l) => l.id === action.layoutId)) return state;
+      const next = { ...state, isDirty: true };
+      const kept = layouts.filter((l) => l.id !== action.layoutId);
+      if (kept.length) next.savedLayouts = kept;
+      else delete next.savedLayouts;
+      return next;
+    }
     case "openSelector":
       return { ...state, selector: action.selector };
     case "closeSelector":
@@ -1397,6 +1475,7 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
           // Present even when unset: spreading a restored content without
           // the key would leave the scripts a change had added in place.
           scripts: state.scripts,
+          savedLayouts: state.savedLayouts,
         },
       };
       const rest = stack.slice(0, -1);
@@ -1419,6 +1498,7 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         recentNodeIds: action.activeNodeId ? [action.activeNodeId] : [],
         ...(action.projectName ? { projectName: action.projectName } : {}),
         ...(action.scripts?.length ? { scripts: action.scripts } : {}),
+        ...(action.savedLayouts?.length ? { savedLayouts: action.savedLayouts } : {}),
         ...(action.fileUnknowns ? { fileUnknowns: action.fileUnknowns } : {}),
         ...(action.projectUnknowns ? { projectUnknowns: action.projectUnknowns } : {}),
         selector: null,
@@ -1475,6 +1555,11 @@ const UNDOABLE = new Set<Action["type"]>([
   "setNotes",
   "setTags",
   "setScripts",
+  "saveLayout",
+  "applyLayout",
+  "renameLayout",
+  "updateLayout",
+  "deleteLayout",
   "setHighlight",
   "setResultCellBackground",
   "updateFlowSampleCompensation",
@@ -1561,6 +1646,16 @@ function changeName(action: Action): string {
       return "Tags";
     case "setScripts":
       return "Edit Scripts";
+    case "saveLayout":
+      return "Save Layout";
+    case "applyLayout":
+      return "Apply Layout";
+    case "renameLayout":
+      return "Rename Layout";
+    case "updateLayout":
+      return "Update Layout";
+    case "deleteLayout":
+      return "Delete Layout";
     case "updateGraphs":
       return "Match Graphs";
     case "updateInfoSheet":
@@ -1616,6 +1711,7 @@ export function reducer(state: ProjectState, action: Action): ProjectState {
       // Present even when unset, as in the undo snapshot above: a step
       // whose content lacks the key can't undo a change that added scripts.
       scripts: state.scripts,
+      savedLayouts: state.savedLayouts,
     },
   };
   return {
@@ -1788,6 +1884,16 @@ interface ProjectActions {
   setTags: (id: string, tags: TagColor[]) => void;
   /** Replace the project's saved scripts (seq 228). Undoable. */
   setScripts: (scripts: ProjectScript[]) => void;
+  /** Save a graph's style as a named layout in this project (seq 459). Undoable. */
+  saveLayout: (graphId: string, name: string) => void;
+  /** Apply a saved layout to a graph (seq 459). Undoable. */
+  applyLayout: (layoutId: string, graphId: string) => void;
+  /** Rename a saved layout (seq 459). Undoable. */
+  renameLayout: (layoutId: string, name: string) => void;
+  /** Re-capture a saved layout from a graph's current style (seq 459). Undoable. */
+  updateLayout: (layoutId: string, graphId: string) => void;
+  /** Delete a saved layout (seq 459): the graphs that used it keep their style. Undoable. */
+  deleteLayout: (layoutId: string) => void;
   /** Batch Magic: several graphs' options at once, in one undo step. */
   updateGraphs: (updates: { id: string; options: GraphOptions }[]) => void;
   /** Replaces a sheet's floating notes (an empty list clears them). */
@@ -2136,6 +2242,11 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       setNotes: (id, notes) => dispatch({ type: "setNotes", id, notes, at: Date.now() }),
       setTags: (id, tags) => dispatch({ type: "setTags", id, tags }),
       setScripts: (scripts) => dispatch({ type: "setScripts", scripts }),
+      saveLayout: (graphId, name) => dispatch({ type: "saveLayout", id: newLayoutId(), name, graphId }),
+      applyLayout: (layoutId, graphId) => dispatch({ type: "applyLayout", layoutId, graphId }),
+      renameLayout: (layoutId, name) => dispatch({ type: "renameLayout", layoutId, name }),
+      updateLayout: (layoutId, graphId) => dispatch({ type: "updateLayout", layoutId, graphId }),
+      deleteLayout: (layoutId) => dispatch({ type: "deleteLayout", layoutId }),
       updateGraphs: (updates) => dispatch({ type: "updateGraphs", updates, at: Date.now() }),
       updateFloatingNotes: (id, notes) => dispatch({ type: "updateFloatingNotes", id, notes, at: Date.now() }),
       setSheetHighlight: (id, highlight) => dispatch({ type: "setHighlight", id, highlight }),

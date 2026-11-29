@@ -19,6 +19,7 @@ import {
   type RQueueSnapshot,
 } from "../src/stats/r-queue";
 import { PARAM_KEYS_BY_ANALYSIS, parseProjectFile, parseProjectText, readPalette, serializeProjectFile, validateAnalysisParams, type ProjectFilePayload } from "../src/lib/project-file";
+import { captureLayoutStyle } from "../src/lib/saved-layouts";
 import { PARAM_CHOICES } from "../src/lib/param-choices";
 import { createSampleNode, isSampleNode, readFlowSample, type FlowPopulationRef, type FlowSampleRef } from "../src/flow/sample";
 import { InMemoryFlowStore, createFlowStore, isFlowEnabled } from "../src/flow/store";
@@ -977,6 +978,125 @@ check("editing the saved scripts is one undo step, and a script run keeps them",
     activeNodeId: payload.activeNodeId,
   });
   deepStrictEqual(s.scripts, [script]);
+});
+
+// ── Saved layouts per project (seq 459) ──────────────────────────────────
+
+check("saved layouts: save one from a graph, apply it to another, and the style matches; deleting it leaves the graphs alone", () => {
+  const g2: ProjectNode = {
+    id: "g2",
+    type: "graph",
+    name: "Second",
+    parentId: "t1",
+    graphType: "xy-scatter",
+    graphOptions: newGraphOptions("xy-scatter"),
+  };
+  let s = reducer(makeInitialState(), {
+    type: "load",
+    nodes: { ...payload.nodes, g2 },
+    rootOrder: payload.rootOrder,
+    childOrder: { t1: ["g1", "g2", "a1"] },
+    activeNodeId: "g1",
+    filePath: null,
+  });
+  // Give g1 a distinctive look, then save it as a layout.
+  const styled = {
+    ...newGraphOptions("xy-scatter"),
+    title: "My Title",
+    xLabel: "Time (h)",
+    yLabel: "Response",
+    fontSize: 16,
+    pointShape: "square" as const,
+    lineWidth: 3,
+    legend: { x: 0.8, y: 0.1 },
+    palette: { name: "Okabe-Ito", kind: "categorical" as const, colors: ["#E69F00", "#56B4E9"] },
+  };
+  s = reducer(s, { type: "updateGraph", id: "g1", options: styled, at: Date.now() });
+  s = reducer(s, { type: "saveLayout", id: "l1", name: "Journal", graphId: "g1" });
+  strictEqual(s.savedLayouts?.length, 1);
+  strictEqual(s.savedLayouts?.[0].name, "Journal");
+  strictEqual(s.savedLayouts?.[0].style.fontSize, 16);
+  strictEqual(s.savedLayouts?.[0].style.xLabel, "Time (h)");
+  strictEqual(s.past.at(-1)?.label, "Save Layout");
+  strictEqual(s.isDirty, true);
+  // Applying it to g2 copies the style but keeps g2's own title and type.
+  s = reducer(s, { type: "applyLayout", layoutId: "l1", graphId: "g2" });
+  const applied = s.nodes.g2.graphOptions!;
+  strictEqual(applied.fontSize, 16);
+  strictEqual(applied.pointShape, "square");
+  strictEqual(applied.lineWidth, 3);
+  strictEqual(applied.xLabel, "Time (h)");
+  deepStrictEqual(applied.legend, { x: 0.8, y: 0.1 });
+  deepStrictEqual(applied.palette, { name: "Okabe-Ito", kind: "categorical", colors: ["#E69F00", "#56B4E9"] });
+  strictEqual(applied.title, "");
+  strictEqual(s.past.at(-1)?.label, "Apply Layout");
+  // A second layout with the same name is numbered, not refused.
+  s = reducer(s, { type: "saveLayout", id: "l2", name: "Journal", graphId: "g1" });
+  strictEqual(s.savedLayouts?.[1].name, "Journal (2)");
+  // Rename + re-capture from the graph (the "edit" path).
+  s = reducer(s, { type: "renameLayout", layoutId: "l1", name: "Journal v2" });
+  strictEqual(s.savedLayouts?.[0].name, "Journal v2");
+  s = reducer(s, { type: "updateGraph", id: "g1", options: { ...styled, fontSize: 18 }, at: Date.now() });
+  s = reducer(s, { type: "updateLayout", layoutId: "l1", graphId: "g1" });
+  strictEqual(s.savedLayouts?.[0].style.fontSize, 18);
+  // Refusals change nothing: unknown layout, unknown graph, empty name.
+  const before = s;
+  s = reducer(s, { type: "applyLayout", layoutId: "nope", graphId: "g2" });
+  strictEqual(s, before);
+  s = reducer(s, { type: "saveLayout", id: "l3", name: "Nope", graphId: "t1" });
+  strictEqual(s, before);
+  s = reducer(s, { type: "renameLayout", layoutId: "l1", name: "   " });
+  strictEqual(s, before);
+  // Deleting a layout leaves the graphs that used it exactly as they were.
+  s = reducer(s, { type: "deleteLayout", layoutId: "l1" });
+  s = reducer(s, { type: "deleteLayout", layoutId: "l2" });
+  strictEqual(s.savedLayouts, undefined);
+  strictEqual(s.nodes.g2.graphOptions!.fontSize, 16);
+  strictEqual(s.nodes.g2.graphOptions!.xLabel, "Time (h)");
+  // The save is one undo step: undo brings the layouts back, redo deletes them.
+  s = reducer(s, { type: "undo" });
+  strictEqual(s.savedLayouts?.length, 1);
+  s = reducer(s, { type: "undo" });
+  strictEqual(s.savedLayouts?.length, 2);
+  s = reducer(s, { type: "redo" });
+  strictEqual(s.savedLayouts?.length, 1);
+});
+
+check("saved layouts round-trip through the file, and a broken entry is dropped with a warning", () => {
+  const style = captureLayoutStyle({
+    ...newGraphOptions("xy-scatter"),
+    xLabel: "Time (h)",
+    yLabel: "Response",
+    fontSize: 16,
+    lineDash: "dash",
+    palette: { name: "Okabe-Ito", kind: "categorical", colors: ["#E69F00", "#56B4E9"] },
+  });
+  const withLayouts = {
+    ...payload,
+    savedLayouts: [{ id: "l1", name: "Journal", style }],
+  };
+  const text = serializeProjectFile(withLayouts);
+  const reread = read(text);
+  deepStrictEqual(reread.project.savedLayouts, withLayouts.savedLayouts);
+  strictEqual(reread.updated, false);
+  // No layouts at all: the field is omitted, and an old file still opens identical.
+  strictEqual(JSON.parse(serializeProjectFile(payload)).project.savedLayouts, undefined);
+  strictEqual(read(serializeProjectFile(payload)).project.savedLayouts, undefined);
+  const broken = JSON.parse(text) as { project: Record<string, unknown> };
+  broken.project.savedLayouts = [
+    { id: "l1", name: "Journal", style: { ...style, fontSize: "big", lineDash: "zigzag", palette: { name: "Bad", kind: "categorical", colors: ["not-a-color"] } } },
+    { id: "l1", name: "Dupe", style },
+    { name: "No id", style },
+    "not an object",
+  ];
+  const repaired = read(JSON.stringify(broken));
+  strictEqual(repaired.project.savedLayouts?.length, 1);
+  strictEqual(repaired.project.savedLayouts?.[0].name, "Journal");
+  strictEqual(repaired.project.savedLayouts?.[0].style.fontSize, 13);
+  strictEqual(repaired.project.savedLayouts?.[0].style.lineDash, "solid");
+  strictEqual(repaired.project.savedLayouts?.[0].style.palette, undefined);
+  strictEqual(repaired.updated, true);
+  ok(repaired.issues.some((i) => i.message.includes("3 saved layouts")));
 });
 
 // ── .hlx files ───────────────────────────────────────────────────────────

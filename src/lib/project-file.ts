@@ -38,6 +38,7 @@ import {
   type ProjectScript,
   type RefLine,
   type RowGroup,
+  type SavedLayout,
   SAME_AS_FILL,
   type SeriesStyle,
   SHEET_HIGHLIGHTS,
@@ -50,6 +51,7 @@ import {
   Z_WITHIN,
 } from "../store/types";
 import { isCellBackgroundColor, parseResultCellBackgroundKey, type CellBackgroundColor } from "./cell-colors";
+import { parseSavedLayouts } from "./saved-layouts";
 import { readFlowSample } from "../flow/sample";
 import {
   type AnalysisParams,
@@ -149,6 +151,9 @@ export interface ProjectFilePayload {
   /** The project's saved Prism scripts (seq 228): a plain `.hlx` without
    *  any omits the field, as it omits an unset projectName. */
   scripts?: ProjectScript[];
+  /** The project's saved layouts (seq 459): named style presets. A plain
+   *  `.hlx` without any omits the field, like the scripts. */
+  savedLayouts?: SavedLayout[];
   /** Unknown keys from a newer or hand-edited file (FF-F12): the file envelope's
    *  and the project's, kept verbatim and written back on save, so opening a
    *  newer file in this Titer doesn't silently lose its forward-compat data.
@@ -159,7 +164,7 @@ export interface ProjectFilePayload {
 
 // ── Writing ──────────────────────────────────────────────────────────────
 
-export function serializeProjectFile({ nodes, rootOrder, childOrder, activeNodeId, template, projectName, scripts, fileUnknowns, projectUnknowns }: ProjectFilePayload): string {
+export function serializeProjectFile({ nodes, rootOrder, childOrder, activeNodeId, template, projectName, scripts, savedLayouts, fileUnknowns, projectUnknowns }: ProjectFilePayload): string {
   // A sheet only carries the flags that belong to its kind (seq 165): the
   // flags are written exactly as the reader would read them back — a flag
   // the reader drops, or one the reader derives, would mark every save/load
@@ -206,6 +211,7 @@ export function serializeProjectFile({ nodes, rootOrder, childOrder, activeNodeI
     activeNodeId,
     ...(projectName ? { projectName } : {}),
     ...(scripts?.length ? { scripts } : {}),
+    ...(savedLayouts?.length ? { savedLayouts } : {}),
   };
   // The `template` block lives at the file level, beside `project` (plan 38):
   // a plain `.hlx` never carries one — only the template saver passes it.
@@ -257,7 +263,7 @@ const unknownsOf = (obj: Obj, known: readonly string[]): Obj => {
 // Every field Titer knows, per level. The `satisfies` checks make TypeScript
 // flag any field added to a type but not listed here.
 const FILE_KEYS = ["app", "schemaVersion", "savedAt", "template", "project"];
-const PROJECT_KEYS = ["nodes", "rootOrder", "childOrder", "activeNodeId", "projectName", "scripts"] satisfies (keyof ProjectFilePayload)[];
+const PROJECT_KEYS = ["nodes", "rootOrder", "childOrder", "activeNodeId", "projectName", "scripts", "savedLayouts"] satisfies (keyof ProjectFilePayload)[];
 // prettier-ignore
 const NODE_KEYS = Object.keys({
   id: 1, type: 1, name: 1, parentId: 1, floatingNotes: 1, highlight: 1, tableType: 1, data: 1, transform: 1, notes: 1, tags: 1,
@@ -2559,6 +2565,14 @@ export function parseProjectFile(
       severity: "warning",
       message: `${droppedScripts === 1 ? "1 saved script" : `${droppedScripts} saved scripts`} couldn't be read and ${droppedScripts === 1 ? "was" : "were"} dropped.`,
     });
+  // The saved layouts (seq 459): a broken entry is dropped with a warning,
+  // never an error — the project still opens, and saving keeps the rest.
+  const { layouts: savedLayouts, dropped: droppedLayouts } = parseSavedLayouts(project.savedLayouts);
+  if (droppedLayouts > 0)
+    issues.push({
+      severity: "warning",
+      message: `${droppedLayouts === 1 ? "1 saved layout" : `${droppedLayouts} saved layouts`} couldn't be read and ${droppedLayouts === 1 ? "was" : "were"} dropped.`,
+    });
 
   for (const node of Object.values(nodes)) {
     if (node.type === "figure") {
@@ -2660,6 +2674,7 @@ export function parseProjectFile(
     ...(template ? { template } : {}),
     ...(projectName ? { projectName } : {}),
     ...(scripts.length ? { scripts } : {}),
+    ...(savedLayouts.length ? { savedLayouts } : {}),
     ...(Object.keys(fileUnknowns).length ? { fileUnknowns } : {}),
     ...(Object.keys(projectUnknowns).length ? { projectUnknowns } : {}),
   };
@@ -2687,6 +2702,7 @@ export function parseProjectFile(
     activeNodeId,
     projectName,
     ...(scripts.length ? { scripts } : {}),
+    ...(savedLayouts.length ? { savedLayouts } : {}),
   };
   const filed = Object.fromEntries(PROJECT_KEYS.map((k) => [k, project[k]]));
   filed.childOrder = stripEmptyChildLists(filed.childOrder);

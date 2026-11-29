@@ -610,6 +610,62 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
   height: 460,
 };
 
+/** The style subset of GraphOptions a saved layout carries (seq 459): the
+ *  graph's look — colours, fonts, axis labels, legend position, symbol and
+ *  line styles — without anything data-specific (data sets, scales, ranges,
+ *  fits, the graph's own title). Applying a layout copies these values onto
+ *  a graph; the graph keeps everything else it had. */
+export interface GraphLayoutStyle {
+  /** The axis labels, as the source graph had them: a layout carries them
+   *  (the issue names them), so applying one overwrites the target's. */
+  xLabel: string;
+  yLabel: string;
+  palette?: GraphPalette;
+  series?: Record<string, SeriesStyle>;
+  points?: Record<string, PointStyle>;
+  fill: number;
+  pointFill: number;
+  pointSize: number;
+  pointShape: PointShape;
+  pointOutline: number;
+  outline: number;
+  outlineColor?: string;
+  pointOutlineColor?: string;
+  barGap: number;
+  lineWidth: number;
+  lineDash: LineDash;
+  /** The legend's position, as a fraction of the plot area; none: in place. */
+  legend?: Place;
+  xTitleGap: number;
+  yTitleGap: number;
+  errorWidth: number;
+  errorCaps: number;
+  errorColor?: string;
+  errorDirection: Choice<"errorDirection">;
+  axisWidth: number;
+  fontSize: number;
+  lettersFont: Choice<"lettersFont">;
+  lettersSize: number;
+  lettersColor: string;
+  lettersFontAuto: boolean;
+  gridX: Choice<"gridX">;
+  gridY: Choice<"gridY">;
+  tickDirection: Choice<"tickDirection">;
+  tickLength: number;
+  background: Choice<"background">;
+  width: number;
+  height: number;
+}
+
+/** A named style preset saved to a project (seq 459): per-project, never
+ *  global — it travels with the project file, and deleting it never touches
+ *  the graphs that used it (they hold copies of the style, not a reference). */
+export interface SavedLayout {
+  id: string;
+  name: string;
+  style: GraphLayoutStyle;
+}
+
 export const PALETTE_KINDS = ["categorical", "sequential", "diverging"] as const;
 export type PaletteKind = (typeof PALETTE_KINDS)[number];
 
