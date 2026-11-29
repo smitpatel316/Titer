@@ -324,13 +324,11 @@ def parse_record_of_strings(src, name):
     assert m, f"{name} not found"
     body = m.group(1)
     out = {}
-    # NOTE: type keys must be double-quoted here — PARAM_DEFAULTS' unquoted
-    # keys (friedman, survival, anova, correlation, outliers) are silently
-    # skipped by this regex (same latent shape as the PARAM_CHOICES break).
-    # That is deliberate for this lane: widening it adds `"default": "rout"`
-    # to outliers.method, a real but separate schema-content change — see
-    # the lane report; it rides its own item, not this generator fix.
-    for tm in re.finditer(r'"([\w-]+)": \{([^}]*)\}', body):
+    # Type keys may be quoted or bare — PARAM_DEFAULTS has both
+    # ("compare-two-groups" vs friedman, survival, anova, correlation,
+    # outliers); requiring quotes silently skipped the bare ones, which
+    # dropped outliers.method's "rout" default from the schema.
+    for tm in re.finditer(r'"?([\w-]+)"?: \{([^}]*)\}', body):
         vals = {}
         for kv in re.finditer(r'(\w+): ("(?:[^"\\]|\\.)*"|true|false|[\d.]+)', tm.group(2)):
             v = kv.group(2)

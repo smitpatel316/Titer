@@ -2232,6 +2232,7 @@
           "rout",
           "grubbs"
         ],
+        "default": "rout",
         "required": false,
         "description": "Which method identifies the outliers: \"rout\" (default) or \"grubbs\"."
       },
