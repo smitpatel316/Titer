@@ -8,6 +8,7 @@ import type { AnalysisPickerValue, AnalysisType, LinearRegressionParams, Nonline
 import { analysisLabel } from "../analyses";
 import { toggled } from "../analyses/wizards";
 import {
+  clamp,
   GRAPH_LIMITS,
   SAME_AS_FILL,
   type GraphOptions,
@@ -63,6 +64,18 @@ export interface SectionContext {
   onRemoveSourceTable?: (id: string) => void;
   /** Volcano on a grouped table: the groups it can compare (Titer computes the DEGs). */
   volcanoGroups?: string[];
+  /** FlowJo (seq 450): the samples / parameters / populations the Data
+   *  section's flow pickers offer, for a flow graph. Absent otherwise. */
+  flow?: {
+    /** The project's samples, in outline order. */
+    samples: { id: string; name: string }[];
+    /** Parameters of the chosen sample. */
+    params: string[];
+    /** Populations of the chosen sample's gating tree. */
+    populations: { id: string; name: string }[];
+    /** Whether the chosen sample's events are loaded in the viewer store. */
+    loaded: boolean;
+  };
   /** Its rows holding values of the two groups compared that gave no gene. */
   volcanoLeftOut: number;
   /** A volcano's P values under 0, which it can't draw. */
@@ -1165,9 +1178,137 @@ function SetsRow({
   );
 }
 
+/** A flow graph's Data section (seq 450): the sample, the parameters and
+ *  the population it plots. Changing the sample clears the parameter and
+ *  population picks — they belong to the old sample. Bins and the dot cap
+ *  clamp to their limits; blank is the default. */
+function flowDataControls(c: SectionContext): React.ReactNode {
+  const { graphType, options, set } = c;
+  const flow = c.flow;
+  if (!flow) return null;
+  const isHistogram = graphType === "flow-histogram";
+  const isScatter = graphType === "flow-dot-plot" || graphType === "flow-pseudocolor-plot";
+  const sample = flow.samples.find((s) => s.id === options.flowSampleId) ?? flow.samples[0];
+  const overlayIds = options.flowPopulationIds ?? [];
+  return (
+    <>
+      {flow.samples.length === 0 ? (
+        <p className="text-small text-secondary">
+          No flow sample in this project yet — import an FCS file to plot it.
+        </p>
+      ) : (
+        <>
+          <Row label="Sample">
+            <Select
+              value={sample?.id ?? ""}
+              onChange={(id) => {
+                if (id) {
+                  set({
+                    flowSampleId: id,
+                    flowXParam: undefined,
+                    flowYParam: undefined,
+                    flowPopulationId: undefined,
+                    flowPopulationIds: undefined,
+                  });
+                }
+              }}
+              placeholder="Choose…"
+              options={flow.samples.map((s) => ({ value: s.id, label: s.name }))}
+            />
+          </Row>
+          {sample && !flow.loaded && (
+            <p className="text-small text-secondary">
+              This sample&rsquo;s events aren&rsquo;t loaded — import its FCS file again to draw it.
+            </p>
+          )}
+          <ColumnSelectRow
+            label={isHistogram ? "Parameter" : "X parameter"}
+            value={options.flowXParam}
+            names={flow.params}
+            onChange={(flowXParam) => set({ flowXParam })}
+          />
+          {!isHistogram && (
+            <ColumnSelectRow
+              label="Y parameter"
+              value={options.flowYParam}
+              names={flow.params}
+              onChange={(flowYParam) => set({ flowYParam })}
+            />
+          )}
+          <Row label="Population">
+            <Select
+              value={options.flowPopulationId ?? ""}
+              onChange={(id) => set({ flowPopulationId: id || undefined })}
+              placeholder="All events"
+              options={flow.populations.map((p) => ({ value: p.id, label: p.name }))}
+            />
+          </Row>
+          {isHistogram &&
+            (flow.populations.length ? (
+              <>
+                <Row label="Overlay populations">
+                  <div className="flex flex-col gap-1.5">
+                    {flow.populations.map((p) => {
+                      const on = overlayIds.includes(p.id);
+                      return (
+                        <label key={p.id} className="flex items-center gap-2">
+                          <Checkbox
+                            checked={on}
+                            onChange={(checked) => {
+                              const next = checked
+                                ? [...new Set([...overlayIds, p.id])]
+                                : overlayIds.filter((id) => id !== p.id);
+                              set({ flowPopulationIds: next.length ? next : undefined });
+                            }}
+                          />
+                          <span className="flex-1 truncate text-small">{p.name}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </Row>
+                {overlayIds.length > 0 && options.flowPopulationId && (
+                  <p className="text-small text-secondary">
+                    The overlays are on — the single population above is ignored.
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="text-small text-secondary">
+                No gated populations yet — gate the sample to overlay them.
+              </p>
+            ))}
+          <NumRow
+            label="Bins"
+            value={options.flowBins}
+            onChange={(v) =>
+              set({ flowBins: v === undefined ? undefined : clamp(Math.round(v), GRAPH_LIMITS.flowBins) })
+            }
+          />
+          {isScatter && (
+            <NumRow
+              label="Dot cap"
+              value={options.flowDownsampleCap}
+              onChange={(v) =>
+                set({
+                  flowDownsampleCap:
+                    v === undefined ? undefined : clamp(Math.round(v), GRAPH_LIMITS.flowDownsampleCap),
+                })
+              }
+            />
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
 /** What the graph summarizes of its data: center and error bars, values or percents… */
 function dataOptions(c: SectionContext): React.ReactNode {
   const { graphType, options, set } = c;
+  // A flow graph reads its events from the event store, not a table: its
+  // Data section picks the sample, the parameters and the population.
+  if (graphType.startsWith("flow-")) return flowDataControls(c);
   // Stacked bars and a histogram show values (counts) or percents.
   const showAs = (values: string) => (
     <Choice

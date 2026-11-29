@@ -7,7 +7,7 @@ import type { SummaryFormat } from "../lib/summary-format";
 import type { CellBackgroundColor } from "../lib/cell-colors";
 import type { PluginParamValues } from "../plugins/parameters";
 import type { PluginAnalysisResult } from "../plugins/registry";
-import type { FlowSampleRef } from "../flow/sample";
+import type { FlowPopulationRef, FlowSampleRef } from "../flow/sample";
 
 export type NodeType = "table" | "analysis" | "graph" | "figure" | "info" | "sample";
 /** What an item is, as menus name it ("Delete Graph…"). */
@@ -312,11 +312,20 @@ export interface GraphOptions {
   // the sample and the parameters it plots. Omitted: the graph draws its
   // axes only. `flowBins` is the density-grid / histogram bin count;
   // `flowDownsampleCap` caps the plotted dots (never 1:1 at 100k events).
+  // `flowPopulationId` (seq 450) restricts a plot to one gated population
+  // and `flowPopulationIds` overlays one histogram trace per named
+  // population; the predicates come from the sample's gating tree, which
+  // the view attaches live as `flowPopulations` at render time — that
+  // field is transient (never persisted, never set by hand), so a gate
+  // edit moves the plot without re-saving the graph.
   flowSampleId?: string;
   flowXParam?: string;
   flowYParam?: string;
   flowBins?: number;
   flowDownsampleCap?: number;
+  flowPopulationId?: string;
+  flowPopulationIds?: string[];
+  flowPopulations?: FlowPopulationRef[];
   // Significance annotations (Column and grouped graphs): read sibling analyses'
   // pairwise comparisons and draw brackets. `sigAnalysisId` is the (legacy) single
   // source analysis node; `sigAnalysisIds` names several — a grouped-scatter's

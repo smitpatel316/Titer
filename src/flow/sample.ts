@@ -72,10 +72,9 @@ export type FlowPopulationPredicate =
   | { kind: "quadrant"; xParam: string; yParam: string; xThreshold: number; yThreshold: number; quadrant: "Q1" | "Q2" | "Q3" | "Q4" }
   | { kind: "boolean"; op: "and" | "or" | "not"; populationIds: string[] };
 
-/** One gated population. F1a only carries the tree shape: gate geometry
- *  (rect / polygon / ellipse / quadrant) is the gating lane's job (F3).
- *  F2c adds the 1-D range predicate — enough to select a population for
- *  statistics before geometry exists. */
+/** One gated population. F1a only carries the tree shape; F2c adds the
+ *  1-D range predicate, and F3 the gate geometry (`rect` / `polygon` /
+ *  `ellipse` / `quadrant` / `boolean` — see `FlowPopulationPredicate`). */
 export interface FlowPopulationRef {
   id: string;
   name: string;

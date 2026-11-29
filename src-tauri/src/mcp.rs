@@ -8363,7 +8363,7 @@ impl TiterMcpServer {
     /// also plots (one graph from multiple tables).
     #[tool(
         name = "titer_build_graph",
-        description = "Build a graph on a table: graph_type must be offered for the table's type (otherwise the error names the valid types); options is a partial GraphOptions over the type's defaults (titles, axis limits, linked analyses, palette by built-in name or { name, kind, colors }); name overrides the display name; source_table_ids adds further tables of the same type whose data sets the graph also plots. Warnings says when a linked analysis is not computed yet.",
+        description = "Build a graph on a table: graph_type must be offered for the table's type (otherwise the error names the valid types); options is a partial GraphOptions over the type's defaults (titles, axis limits, linked analyses, palette by built-in name or { name, kind, colors }); name overrides the display name; source_table_ids adds further tables of the same type whose data sets the graph also plots. A flow graph (flow-dot, flow-density, flow-contour, flow-pseudocolor, flow-histogram) takes a flow sample's id as table_id instead — the graph is parented under the sample it plots (FlowJo must be on); options names its parameters (flowXParam, flowYParam) and populations (flowPopulationId, flowPopulationIds for histogram overlays), defaulting to the sample's first two parameters. Warnings says when a linked analysis is not computed yet.",
         annotations(
             title = "Build graph",
             read_only_hint = false,
@@ -8507,7 +8507,7 @@ impl TiterMcpServer {
     /// current options and apply to the new type.
     #[tool(
         name = "titer_update_graph",
-        description = "Change a graph's options: a partial GraphOptions merged over its current options (titles, axis limits, linked analyses, display choices). Same validation as titer_build_graph. source_table_ids replaces the graph's extra source tables outright (empty clears them); omit options when only changing sources. Pass graph_type (a type offered for the graph's table) to change the graph's type instead: the new type's defaults apply, keeping the title and size; options, when given with graph_type, merge over the current options and apply to the new type.",
+        description = "Change a graph's options: a partial GraphOptions merged over its current options (titles, axis limits, linked analyses, display choices). Same validation as titer_build_graph. source_table_ids replaces the graph's extra source tables outright (empty clears them); omit options when only changing sources. Pass graph_type (a type offered for the graph's table) to change the graph's type instead: the new type's defaults apply, keeping the title and size; options, when given with graph_type, merge over the current options and apply to the new type. A flow graph (under a sample) changes between flow types only, and its options name the sample's parameters (flowXParam, flowYParam) and populations (flowPopulationId, flowPopulationIds).",
         annotations(
             title = "Update graph",
             read_only_hint = false,

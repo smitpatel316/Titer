@@ -50,7 +50,8 @@ import { ScriptDialog } from "./script-dialog";
 import { PreferencesDialog } from "./preferences-dialog";
 import { PRINT_SETTINGS_CHANGED_EVENT, loadPrintSettings, printPageCss } from "../lib/print-settings";
 import { useStartAnalysis } from "../views/analyses/use-analysis-launcher";
-import { GRAPH_OPTIONS_BY_TABLE } from "../views/graphs";
+import { GRAPH_OPTIONS_BY_TABLE, FLOW_GRAPH_OPTIONS } from "../views/graphs";
+import { isFlowEnabled } from "../flow/feature-flag";
 import { goToSheetEntries } from "../lib/sheet-navigation";
 import { installPaneFocusCycling } from "../lib/pane-focus";
 
@@ -107,6 +108,16 @@ export function AppShell() {
   const startAnalysis = useStartAnalysis();
   // The New Analysis / New Graph pickers list what fits the target table's type.
   const tableType = selector && "tableId" in selector ? (nodes[selector.tableId]?.tableType ?? "column") : "column";
+  // The New Graph picker lists what fits its target: a table's graphs, or a
+  // sample's flow graphs while FlowJo is on (seq 450) — off, a sample offers
+  // no graph at all.
+  const selectorTarget = selector && "tableId" in selector ? nodes[selector.tableId] : undefined;
+  const graphOptions =
+    selectorTarget?.type === "sample"
+      ? isFlowEnabled()
+        ? FLOW_GRAPH_OPTIONS
+        : []
+      : GRAPH_OPTIONS_BY_TABLE[tableType];
   const tableData = selector && "tableId" in selector ? nodes[selector.tableId]?.data : undefined;
   // Recently-used analyses (seq 298): read fresh whenever the New Analysis
   // picker opens; the Clear link bumps the version to re-read after emptying.
@@ -531,7 +542,7 @@ export function AppShell() {
         open={selector?.kind === "new-graph"}
         title="New Graph"
         description="Choose a graph type."
-        options={GRAPH_OPTIONS_BY_TABLE[tableType]}
+        options={graphOptions}
         onSelect={(type) => {
           if (selector?.kind === "new-graph") createGraph(selector.tableId, type);
           closeSelector();

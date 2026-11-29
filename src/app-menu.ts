@@ -18,7 +18,8 @@ import { TABLE_TYPE_OPTIONS } from "./views/tables";
 import { TABLE_DATA_EXPORT_FORMATS, exportTableData } from "./views/tables/table-data-export";
 import { analysisOptionsForTable, analysisOptionsKey } from "./views/analyses";
 import { pluginHasQuestions } from "./views/analyses/plugin-wizard";
-import { GRAPH_OPTIONS_BY_TABLE } from "./views/graphs";
+import { GRAPH_OPTIONS_BY_TABLE, FLOW_GRAPH_OPTIONS } from "./views/graphs";
+import { isFlowEnabled, subscribeFlowEnabled } from "./flow/feature-flag";
 import { useStartAnalysis } from "./views/analyses/use-analysis-launcher";
 import { SECTIONS } from "./views/graphs/format-panel";
 import { linkedSheetIds, pingPongTarget } from "./lib/sheet-navigation";
@@ -138,6 +139,17 @@ export function useAppMenu(doc: DocumentActions) {
   }, []);
   const tableType = activeTableId ? nodes[activeTableId]?.tableType : undefined;
   const hasTable = activeTableId !== null;
+  // FlowJo (seq 450): the flow toggle, read live — the menu rebuilds when
+  // it flips (it subscribes, so a Preferences toggle reaches the bar).
+  const flowOn = React.useSyncExternalStore(subscribeFlowEnabled, isFlowEnabled, isFlowEnabled);
+  // The sample the Graph menu would plot: the active sample itself, or a
+  // flow graph's parent sample.
+  const activeSampleId =
+    activeNode?.type === "sample"
+      ? activeNode.id
+      : activeNode?.type === "graph" && activeNode.parentId && nodes[activeNode.parentId]?.type === "sample"
+        ? activeNode.parentId
+        : null;
   // A frozen table takes no data edits (seq 165): the Edit menu's mutating
   // items go quiet while it is frozen, and the Freeze item below flips it.
   const activeTableFrozen = activeTableId ? Boolean(nodes[activeTableId]?.frozen) : false;
@@ -645,14 +657,43 @@ export function useAppMenu(doc: DocumentActions) {
           {
             text: "New Graph…",
             accelerator: "CmdOrCtrl+Alt+G",
-            enabled: hasTable,
-            action: run((l, id) => l.store.openSelector({ kind: "new-graph", tableId: id })),
+            enabled: hasTable || activeSampleId !== null,
+            action: () => {
+              const s = latest.current.store;
+              const node = s.activeNode;
+              const sampleId =
+                node?.type === "sample"
+                  ? node.id
+                  : node?.type === "graph" && node.parentId && s.nodes[node.parentId]?.type === "sample"
+                    ? node.parentId
+                    : null;
+              const id = s.activeTableId ?? sampleId;
+              if (id) s.openSelector({ kind: "new-graph", tableId: id });
+            },
           },
           sep,
           ...(tableType ? GRAPH_OPTIONS_BY_TABLE[tableType] : []).map((o) => ({
             text: o.label,
             action: run((l, id) => l.store.createGraph(id, o.value as GraphType)),
           })),
+          // FlowJo (seq 450): the five flow graphs, on the active sample —
+          // offered only while the flow toggle is on.
+          ...(flowOn && activeSampleId
+            ? FLOW_GRAPH_OPTIONS.map((o) => ({
+                text: o.label,
+                action: () => {
+                  const s = latest.current.store;
+                  const node = s.activeNode;
+                  const sampleId =
+                    node?.type === "sample"
+                      ? node.id
+                      : node?.type === "graph" && node.parentId && s.nodes[node.parentId]?.type === "sample"
+                        ? node.parentId
+                        : null;
+                  if (sampleId) s.createGraph(sampleId, o.value as GraphType);
+                },
+              }))
+            : []),
           sep,
           freezeMenuItem("graph"),
           insertDrawingMenu("graph"),
@@ -665,10 +706,16 @@ export function useAppMenu(doc: DocumentActions) {
           },
           {
             // Change the active graph's type (seq 244): the current type is
-            // not offered — picking it would be a no-op.
+            // not offered — picking it would be a no-op. A flow graph changes
+            // between flow types (its sample is its parent, not a table).
             text: "Change Graph Type",
             enabled: activeNode?.type === "graph",
-            items: (tableType ? GRAPH_OPTIONS_BY_TABLE[tableType] : []).map((o) => ({
+            items: (activeSampleId && activeNode?.type === "graph" && activeNode.graphType?.startsWith("flow-")
+              ? FLOW_GRAPH_OPTIONS
+              : tableType
+                ? GRAPH_OPTIONS_BY_TABLE[tableType]
+                : []
+            ).map((o) => ({
               text: o.label,
               enabled: activeNode?.type === "graph" && activeNode.graphType !== o.value,
               action: () => {
@@ -894,6 +941,8 @@ export function useAppMenu(doc: DocumentActions) {
     focused,
     tableType,
     hasTable,
+    flowOn,
+    activeSampleId,
     activeTableFrozen,
     activeNode?.frozen,
     hasLink,

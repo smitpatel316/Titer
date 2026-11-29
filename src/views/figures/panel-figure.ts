@@ -16,6 +16,7 @@ import { DEFAULT_GRAPH_OPTIONS, type ProjectNode } from "../../store/types";
 import { infoSheetsOf, resolveGraphOptions } from "../../lib/info-sheets";
 import { mergedGraphData } from "../../lib/multi-table";
 import { GRAPHS, graphSeriesDataset, plotColumns, type GraphFigure } from "../graphs";
+import { isFlowGraphType, withFlowPopulations } from "../graphs/flow-plots";
 import { applyNumberFormats, paintOf } from "../graphs/plot-helpers";
 import { formatFigureLabels } from "../../lib/label-format";
 
@@ -53,6 +54,21 @@ export function buildPanelFigure(
   opts: { hideLegend?: boolean } = {},
 ): GraphFigure | null {
   if (graph.type !== "graph" || !graph.graphType || !Object.hasOwn(GRAPHS, graph.graphType)) return null;
+  // FlowJo (seq 450): a flow graph panels its sample, not a table — build
+  // directly through the flow module, as `buildBaseFigure` does.
+  if (isFlowGraphType(graph.graphType)) {
+    const sample = graph.parentId ? nodes[graph.parentId] : undefined;
+    if (sample?.type !== "sample") return null;
+    const sheets = infoSheetsOf(nodes, Object.keys(nodes));
+    const options = resolveGraphOptions(
+      withFlowPopulations({ ...DEFAULT_GRAPH_OPTIONS, ...graph.graphOptions }, nodes),
+      sheets,
+    );
+    const fig = GRAPHS[graph.graphType].build([], options, paintOf(options, 1));
+    applyNumberFormats(fig, options);
+    const formatted = formatFigureLabels(fig);
+    return opts.hideLegend ? { ...formatted, layout: { ...formatted.layout, showlegend: false } } : formatted;
+  }
   const parent = graph.parentId ? nodes[graph.parentId] : undefined;
   if (!parent?.data || !parent.tableType) return null;
   // A multi-table graph (#48) draws its merged dataset — the same one its

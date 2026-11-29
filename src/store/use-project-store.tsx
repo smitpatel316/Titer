@@ -406,7 +406,13 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
   switch (action.type) {
     case "create": {
       const pid = action.node.parentId;
-      if (pid !== null && state.nodes[pid]?.type !== "table") return state;
+      // A child hangs off a table — except a flow graph, which hangs off
+      // the sample it plots (seq 450). Anything else under a non-table
+      // parent is refused.
+      if (pid !== null) {
+        const parentType = state.nodes[pid]?.type;
+        if (parentType !== "table" && !(action.node.type === "graph" && parentType === "sample")) return state;
+      }
       // Prism caps a project at 500 info sheets.
       if (
         action.node.type === "info" &&
@@ -669,7 +675,55 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
     case "changeGraphType": {
       const node = state.nodes[action.id];
       if (!node || node.type !== "graph" || node.graphType === action.graphType) return state;
-      const table = node.parentId ? state.nodes[node.parentId] : undefined;
+      const parent = node.parentId ? state.nodes[node.parentId] : undefined;
+      // FlowJo (seq 450): a flow graph hangs off its sample, not a table —
+      // changing between flow types keeps the sample, the parameters and
+      // the population it plots (only the type's own defaults refresh).
+      if (parent?.type === "sample" && node.graphType?.startsWith("flow-") && action.graphType.startsWith("flow-")) {
+        const oldOptions = node.graphOptions;
+        const keptFlow = oldOptions
+          ? Object.fromEntries(
+              (
+                [
+                  "flowSampleId",
+                  "flowXParam",
+                  "flowYParam",
+                  "flowBins",
+                  "flowDownsampleCap",
+                  "flowPopulationId",
+                  "flowPopulationIds",
+                ] as const
+              )
+                .map((k) => [k, oldOptions[k]] as const)
+                .filter(([, v]) => v !== undefined),
+            )
+          : {};
+        // A histogram changing into a 2-D type gains its Y parameter from
+        // the sample (its second parameter, else its first) — a graph with
+        // no Y parameter draws axes only.
+        const sampleParams = parent.flowSample?.parameters.map((p) => p.name) ?? [];
+        const missingY =
+          action.graphType !== "flow-histogram" &&
+          keptFlow.flowXParam !== undefined &&
+          keptFlow.flowYParam === undefined
+            ? (sampleParams[1] ?? sampleParams[0])
+            : undefined;
+        const options = action.options ?? {
+          ...newGraphOptions(action.graphType),
+          ...keptFlow,
+          ...(missingY !== undefined ? { flowYParam: missingY } : {}),
+          ...(oldOptions ? { title: oldOptions.title, width: oldOptions.width, height: oldOptions.height } : {}),
+        };
+        return {
+          ...state,
+          nodes: {
+            ...state.nodes,
+            [action.id]: { ...node, graphType: action.graphType, name: GRAPHS[action.graphType].label, graphOptions: options },
+          },
+          isDirty: true,
+        };
+      }
+      const table = parent;
       if (!table || table.type !== "table") return state;
       const tableType = table.tableType;
       if (!tableType) return state;
@@ -2240,10 +2294,12 @@ interface ProjectContextValue extends ProjectActions {
 /** An item as the sidebar shows it. */
 export type OutlineNode = Pick<ProjectNode, "id" | "type" | "name" | "parentId" | "highlight" | "tags" | "frozen">;
 /** What the sidebar shows: the tables in order, each with its analyses and graphs,
- *  then the info sheets, then the figures (project-root items, since a figure may span tables), then the
+ *  then the flow samples in order, each with its flow graphs, then the info sheets,
+ *  then the figures (project-root items, since a figure may span tables), then the
  *  orphaned analyses (their tables deleted — they live at the project root too). */
 interface Outline {
   tables: (OutlineNode & { children: OutlineNode[] })[];
+  samples: (OutlineNode & { children: OutlineNode[] })[];
   infos: OutlineNode[];
   figures: OutlineNode[];
   orphaned: OutlineNode[];
@@ -2413,11 +2469,26 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         const parent = activeNow().nodes[parentId];
         // Autocomplete titles (seq 225 remainder L5): a new graph's title
         // is suggested from its source table, unless the caller set one.
-        const options =
+        let options =
           graphOptions ??
           (loadAutocompleteTitles() && parent
             ? { ...newGraphOptions(graphType, parent?.data?.errorFormat), title: parent.name }
             : newGraphOptions(graphType, parent?.data?.errorFormat));
+        // FlowJo (seq 450): a flow graph made from its sample starts
+        // plotted — the sample named, its first parameters picked — so the
+        // new graph draws at once instead of empty axes. Only the missing
+        // picks fill in; a caller that named them keeps theirs.
+        if (graphType.startsWith("flow-") && parent?.type === "sample") {
+          const params = readFlowSample(parent.flowSample)?.parameters.map((p) => p.name) ?? [];
+          options = {
+            ...options,
+            flowSampleId: options.flowSampleId ?? parent.id,
+            flowXParam: options.flowXParam ?? params[0],
+            ...(graphType === "flow-histogram"
+              ? {}
+              : { flowYParam: options.flowYParam ?? params[1] }),
+          };
+        }
         const id = genId("graph");
         dispatch({
           type: "create",
@@ -2590,7 +2661,16 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
 
   const value = React.useMemo<ProjectContextValue>(() => {
     const activeNode = state.activeNodeId ? (state.nodes[state.activeNodeId] ?? null) : null;
-    const activeTableId = !activeNode ? null : activeNode.type === "table" ? activeNode.id : activeNode.parentId;
+    // The active table: the active node itself when it is one, else its
+    // parent when that is a table — a flow graph's parent is its sample,
+    // not a table, so it reports none (seq 450).
+    const activeTableId = !activeNode
+      ? null
+      : activeNode.type === "table"
+        ? activeNode.id
+        : activeNode.parentId && state.nodes[activeNode.parentId]?.type === "table"
+          ? activeNode.parentId
+          : null;
 
     return {
       ...actions,
@@ -2622,6 +2702,12 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const outlineText = JSON.stringify({
     tables: state.rootOrder
       .filter((id) => state.nodes[id]?.type === "table")
+      .map((id) => ({ ...outlineNode(state.nodes[id]), children: childrenOf(state, id).map(outlineNode) })),
+    // FlowJo (seq 450): the flow samples, each with its flow graphs — a
+    // sample with no surface cannot be selected, and a flow graph cannot
+    // be created from it.
+    samples: state.rootOrder
+      .filter((id) => state.nodes[id]?.type === "sample")
       .map((id) => ({ ...outlineNode(state.nodes[id]), children: childrenOf(state, id).map(outlineNode) })),
     infos: state.rootOrder
       .filter((id) => state.nodes[id]?.type === "info")

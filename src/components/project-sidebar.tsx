@@ -1,6 +1,7 @@
 import * as React from "react";
 import {
   ChartLineIcon,
+  FlaskIcon,
   GridNineIcon,
   InfoIcon,
   LayoutIcon,
@@ -14,6 +15,8 @@ import { Button, IconButton } from "../ui/controls";
 import { SidePanel, SidebarItem } from "../ui/layout";
 import { popupMenu } from "../native";
 import { useOutline, useProjectActions, type OutlineNode } from "../store/use-project-store";
+import { FLOW_GRAPH_OPTIONS } from "../views/graphs";
+import { isFlowEnabled } from "../flow/feature-flag";
 import { removeWithConfirm } from "../store/use-document";
 import { canEditAnalysisParams } from "../views/analyses/wizards";
 import { NODE_NAMES, SHEET_HIGHLIGHTS, SHEET_HIGHLIGHT_STYLE, TAG_COLORS, type TagColor } from "../store/types";
@@ -83,8 +86,8 @@ export function SidebarToggle({ className }: { className?: string }) {
 
 export function ProjectSidebar() {
   // The outline, not the whole project: editing a table or a graph doesn't redraw the sidebar.
-  const { tables, infos, figures, orphaned, activeNodeId } = useOutline();
-  const { get, setActiveNode, renameNode, removeNode, duplicateFamily, openSelector, reorderTables, reorderChildren, createFigure, setSheetHighlight, createInfoSheet, setTags } =
+  const { tables, samples, infos, figures, orphaned, activeNodeId } = useOutline();
+  const { get, setActiveNode, renameNode, removeNode, duplicateFamily, openSelector, reorderTables, reorderChildren, createFigure, setSheetHighlight, createInfoSheet, setTags, createGraph } =
     useProjectActions();
   const { sidebar, sidebarWidth, setLayout } = useLayout();
 
@@ -217,7 +220,7 @@ export function ProjectSidebar() {
   const { foldedTables: collapsed, setFoldedTables: setCollapsed } = useLayout();
   const setOpen = (id: string, open: boolean, all = false) => {
     const next = new Set(collapsed);
-    for (const t of all ? tables.map((t) => t.id) : [id]) {
+    for (const t of all ? [...tables, ...samples].map((t) => t.id) : [id]) {
       if (open) next.delete(t);
       else next.add(t);
     }
@@ -226,8 +229,8 @@ export function ProjectSidebar() {
   // An analysis or graph that comes to show (a new one, one brought back by Undo) is
   // never hidden in its folded table.
   React.useEffect(() => {
-    const table = tables.find((t) => t.children.some((c) => c.id === activeNodeId));
-    if (table && collapsed.has(table.id)) setOpen(table.id, true);
+    const parent = [...tables, ...samples].find((t) => t.children.some((c) => c.id === activeNodeId));
+    if (parent && collapsed.has(parent.id)) setOpen(parent.id, true);
   }, [activeNodeId]);
 
   // The keyboard, as in the Finder: ↑↓ move, ←→ fold and unfold (← from an analysis
@@ -240,12 +243,17 @@ export function ProjectSidebar() {
     setTimeout(() => listRef.current?.focus()); // after the view shows
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
-    const node = [...tables.flatMap((t) => [t, ...t.children]), ...infos, ...figures, ...orphaned].find(
-      (n) => n.id === activeNodeId,
-    );
+    const node = [
+      ...tables.flatMap((t) => [t, ...t.children]),
+      ...samples.flatMap((s) => [s, ...s.children]),
+      ...infos,
+      ...figures,
+      ...orphaned,
+    ].find((n) => n.id === activeNodeId);
     if (!node || e.metaKey || e.altKey || e.ctrlKey) return;
     const rows = [
       ...tables.flatMap((t) => [t.id, ...(collapsed.has(t.id) ? [] : t.children.map((c) => c.id))]),
+      ...samples.flatMap((s) => [s.id, ...(collapsed.has(s.id) ? [] : s.children.map((c) => c.id))]),
       ...infos.map((f) => f.id),
       ...figures.map((f) => f.id),
       ...orphaned.map((o) => o.id),
@@ -318,6 +326,33 @@ export function ProjectSidebar() {
       { text: "None", action: () => setSheetHighlight(node.id, null) },
     ],
   });
+
+  // FlowJo (seq 450): a sample's menu — its flow graphs, straight from the
+  // sample. The toggle gates them: while FlowJo is off, the sample has no
+  // graph to make, and the items stay out of the way.
+  const sampleMenu = (sample: OutlineNode & { children: OutlineNode[] }) =>
+    void popupMenu([
+      { text: "New Graph…", enabled: isFlowEnabled(), action: () => openSelector({ kind: "new-graph", tableId: sample.id }) },
+      ...(isFlowEnabled()
+        ? FLOW_GRAPH_OPTIONS.map((o) => ({
+            text: o.label,
+            action: () => void createGraph(sample.id, o.value),
+          }))
+        : []),
+      { item: "Separator" },
+      { text: "Rename", action: () => setRenaming(sample.id) },
+      tagsMenu(sample),
+      highlightMenu(sample),
+      {
+        text: `Delete ${NODE_NAMES.sample}…`,
+        action: () =>
+          removeWithConfirm(
+            sample,
+            removeNode,
+            sample.children.length ? "Its flow graphs will be deleted. You can undo this." : undefined,
+          ),
+      },
+    ]);
 
   const childMenu = (child: OutlineNode) => {
     const state = get();
@@ -474,6 +509,52 @@ export function ProjectSidebar() {
                   "child",
                   child.id,
                   table.id,
+                  child.type === "graph" ? { graphId: child.id, graphName: child.name } : undefined,
+                )}
+              />
+            ))}
+          </SidebarItem>
+        ))}
+        {samples.map((sample) => (
+          <SidebarItem
+            key={sample.id}
+            icon={<FlaskIcon className="size-4" />}
+            tags={sample.tags?.map((c) => TAG_COLORS[c])}
+            title={sample.name}
+            selected={activeNodeId === sample.id}
+            highlight={highlightStyle(sample.highlight) ?? undefined}
+            renaming={renaming === sample.id}
+            onRename={(name) => rename(sample, name)}
+            open={!collapsed.has(sample.id)}
+            onToggle={(all) => setOpen(sample.id, collapsed.has(sample.id), all)}
+            onClick={() => select(sample.id)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              sampleMenu(sample);
+            }}
+            className={rowClass(sample.id)}
+            {...rowDnd("table", sample.id, null)}
+          >
+            {sample.children.map((child) => (
+              <SidebarItem
+                key={child.id}
+                icon={<ChartLineIcon className="size-4" />}
+                tags={child.tags?.map((c) => TAG_COLORS[c])}
+                title={child.name}
+                selected={activeNodeId === child.id}
+                highlight={highlightStyle(child.highlight) ?? undefined}
+                renaming={renaming === child.id}
+                onRename={(name) => rename(child, name)}
+                onClick={() => select(child.id)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  childMenu(child);
+                }}
+                className={[rowClass(child.id), frozenClass(child)].filter(Boolean).join(" ")}
+                {...rowDnd(
+                  "child",
+                  child.id,
+                  sample.id,
                   child.type === "graph" ? { graphId: child.id, graphName: child.name } : undefined,
                 )}
               />

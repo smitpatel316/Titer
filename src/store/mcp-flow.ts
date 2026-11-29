@@ -18,7 +18,7 @@ import { buildFlowSampleRef, importFcs, type FcsImportSummary } from "../flow/fc
 import { createPopulation, validateGatingTree } from "../flow/gating";
 import { isSampleNode, readFlowSample, type FlowCompensationRef, type FlowGatingRef, type FlowPopulationPredicate, type FlowPopulationRef, type FlowSampleRef, type FlowTransformRef } from "../flow/sample";
 import { buildPopulationStatsTable, computePopulationStats, resolvePopulationIndices } from "../flow/stats";
-import { createFlowStore, type FlowEventStore } from "../flow/store";
+import { createFlowStore, loadSample, type FlowEventStore } from "../flow/store";
 import {
   applyFlowTransform,
   resolveTransform,
@@ -112,6 +112,32 @@ function reqNumberMatrix(value: unknown, name: string): number[][] {
   });
 }
 
+/** Mirror one sample's readable columns into the synchronous viewer
+ *  store (seq 450): the plot builders read the sync facade
+ *  (`src/flow/store.ts`'s `loadSample` / `getColumn`), while imports,
+ *  compensation and transforms land in the async store (the Rust store
+ *  in the app, in-memory in a harness) — without the mirror the plots
+ *  never draw in the import session. Best-effort: a mirror failure
+ *  never fails the job it follows (the sample node + async store
+ *  already hold the truth, and the viewer stays empty rather than
+ *  breaking the import). A sample with no columns in the async store
+ *  yet (a node-test harness) is skipped silently. */
+async function mirrorSampleToViewer(deps: FlowJobDeps, ref: FlowSampleRef): Promise<void> {
+  try {
+    const store = deps.flowStore ?? createFlowStore();
+    const paramNames = ref.parameters.map((p) => p.name);
+    const columns: Float32Array[] = [];
+    for (const param of paramNames) {
+      const column = await store.getColumn(ref.sampleId, param);
+      if (column === null) return;
+      columns.push(column);
+    }
+    loadSample(ref.sampleId, columns, paramNames, { fileName: ref.name });
+  } catch {
+    // Mirror-only failure: the job's own result stands.
+  }
+}
+
 /** Import one FCS file as a sample node in this project. Returns the
  *  import summary (counts, parameter names, spillover presence,
  *  normalisations, warnings) — never event arrays. */
@@ -148,6 +174,9 @@ export async function executeImportFcs(
       "Imported the FCS file but its sample node could not be read back — ask titer_list_projects for the new sample.",
     );
   }
+  // The viewer reads the sync facade — mirror the imported columns into
+  // it, so the sample's plots draw in this session (seq 450).
+  await mirrorSampleToViewer(deps, ref);
   return {
     result: {
       project_id: projectId,
@@ -248,6 +277,9 @@ export async function executeApplyFlowCompensation(
       "Applied compensation but the sample node could not be read back — ask titer_list_projects for the sample.",
     );
   }
+  // The viewer reads the sync facade — re-mirror the compensated columns
+  // into it, so the plots show the compensated values (seq 450).
+  await mirrorSampleToViewer(deps, node.flowSample);
   return {
     result: {
       project_id: projectId,
@@ -544,6 +576,9 @@ export async function executeTransformFlowParameter(
   record(sampleId, ref);
   if (deps.flushUntilRevision) await deps.flushUntilRevision(beforeRevision);
   else await deps.flush?.();
+  // The viewer reads the sync facade — re-mirror the transformed column
+  // into it, so the plots show the transformed values (seq 450).
+  await mirrorSampleToViewer(deps, sample);
   return {
     result: {
       project_id: projectId,

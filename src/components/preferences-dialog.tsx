@@ -28,6 +28,7 @@ import {
   type DecimalSeparator,
 } from "../lib/decimal-format";
 import { loadCategoryAutocomplete, saveCategoryAutocomplete } from "../lib/category-autocomplete";
+import { isFlowEnabled, setFlowEnabled, subscribeFlowEnabled } from "../flow/feature-flag";
 import {
   loadAutoCreateInfo,
   loadAutocompleteTitles,
@@ -94,6 +95,9 @@ export function PreferencesDialog() {
   const [extendedLog, setExtendedLog] = React.useState(loadExtendedLog);
   const [feedbackSharing, setFeedbackSharing] = React.useState<boolean | null>(null);
   const [feedbackBusy, setFeedbackBusy] = React.useState(false);
+  // FlowJo (seq 450): the opt-in module toggle — read live, so a flip
+  // elsewhere (another window, the menu) is reflected here.
+  const flowOn = React.useSyncExternalStore(subscribeFlowEnabled, isFlowEnabled, isFlowEnabled);
 
   const bodyRef = React.useRef<HTMLDivElement>(null);
 
@@ -240,6 +244,14 @@ export function PreferencesDialog() {
           <p className="text-small text-secondary">
             On — error reports carry the browser and location with them, so the local log file says where an error
             happened, not just what it was.
+          </p>
+          <label className="flex items-center justify-between gap-4 text-regular">
+            FlowJo (flow cytometry)
+            <Checkbox checked={flowOn} onChange={(v) => setFlowEnabled(v)} />
+          </label>
+          <p className="text-small text-secondary">
+            On — flow samples appear in the sidebar, and their dot, density, contour, pseudocolor and histogram
+            graphs can be made. Off — the FlowJo module stays out of the way.
           </p>
         </Section>
 

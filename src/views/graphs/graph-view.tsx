@@ -30,6 +30,9 @@ import { computeGroupedDEG } from "../../lib/deg";
 import { useAnalysis, useAnalyses } from "../analyses/use-analysis";
 import { infoSheetsOf, resolveGraphOptions } from "../../lib/info-sheets";
 import { axisKind, choosableSets, GRAPHS, graphSeriesDataset, hasValueAxis, plotColumns } from ".";
+import { isFlowGraphType, withFlowPopulations } from "./flow-plots";
+import { listSamples } from "../../flow/store";
+import { readFlowSample, type FlowSampleRef } from "../../flow/sample";
 import { addFittedCurve } from "./fitted-curve";
 import { addBindingCurve, addDoseResponseSpecialCurve, addEnzymeInhibitionCurve } from "./binding-curve";
 import { addGeneratedCurves } from "./generated-curves";
@@ -87,6 +90,8 @@ export function GraphView({ node }: { node: ProjectNode }) {
   const { nodes, rootOrder, updateGraph, setGraphSources, openSelector } = useProjectStore();
   const type = node.graphType!;
   const family = GRAPHS[type].family;
+  // A flow graph reads its events from the event store, not a table.
+  const isFlowGraph = isFlowGraphType(type);
   const parent = node.parentId ? nodes[node.parentId] : undefined;
   // A frozen graph (seq 237) draws its snapshot, not the live table.
   const data = node.frozen && node.frozenData ? node.frozenData : parent?.data;
@@ -278,6 +283,31 @@ export function GraphView({ node }: { node: ProjectNode }) {
         : options,
     sheets,
   );
+  // A flow graph plots the live gating tree of its sample (seq 450): the
+  // tree is attached here, at render time, so a gate edit moves the plot
+  // without re-saving the graph.
+  const flowBuildOptions = isFlowGraph ? withFlowPopulations(buildOptions, nodes) : buildOptions;
+  // FlowJo (seq 450): the Data section's flow pickers — the project's
+  // samples, the chosen sample's parameters + populations, and whether
+  // its events are loaded in the viewer store.
+  const flowContext = React.useMemo(() => {
+    if (!isFlowGraph) return undefined;
+    const samples = rootOrder
+      .map((id) => nodes[id])
+      .filter((n): n is ProjectNode => !!n && n.type === "sample")
+      .map((n) => ({ id: n.id, name: n.name, ref: readFlowSample(n.flowSample) }))
+      .filter((s): s is { id: string; name: string; ref: FlowSampleRef } => s.ref !== null);
+    const chosenId =
+      options.flowSampleId ?? (parent?.type === "sample" ? parent.id : undefined) ?? samples[0]?.id;
+    const chosen = samples.find((s) => s.id === chosenId);
+    return {
+      samples: samples.map(({ id, name }) => ({ id, name })),
+      params: chosen?.ref.parameters.map((p) => p.name) ?? [],
+      populations: chosen?.ref.gating?.populations.map((p) => ({ id: p.id, name: p.name })) ?? [],
+      loaded: chosen ? listSamples().includes(chosen.id) : false,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isFlowGraph, nodes, rootOrder, options.flowSampleId, parent?.id]);
   // Its axes: connected lines' rows can stand at their titles' values when all are numbers.
   const rowsAt = GRAPHS[type].placesRows ? rowValues(columns, dataset?.titles) : undefined;
   const atValues = !!rowsAt;
@@ -343,7 +373,14 @@ export function GraphView({ node }: { node: ProjectNode }) {
       ? undefined
       : `The column “${gone}” is no longer in the table.`) ??
     (setsGone ? "None of the data sets this graph shows is left in the table: choose some in its Data section." : undefined);
-  const hasData = !lack && (drawColumns.some((c) => c.values.length > 0) || plotFunctionAnalysis !== undefined);
+  const hasData =
+    !lack &&
+    (drawColumns.some((c) => c.values.length > 0) ||
+      plotFunctionAnalysis !== undefined ||
+      // A flow graph's data is its sample's events, not table columns: it
+      // has something to draw whenever it is a flow graph — with no sample
+      // named yet the builder draws its axes only, never crashes.
+      isFlowGraph);
 
   // The figure's traces as last drawn, without the selection ring.
   const [drawn, setDrawn] = React.useState<unknown[]>([]);
@@ -746,7 +783,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
           : allSeries.length,
         allSeries,
       );
-      const fig = GRAPHS[type].build(coxSurvivalCols ?? volcanoColumns, buildOptions, paint, drawDataset?.titles, drawDataset?.summary, parent?.tableType);
+      const fig = GRAPHS[type].build(coxSurvivalCols ?? volcanoColumns, flowBuildOptions, paint, drawDataset?.titles, drawDataset?.summary, parent?.tableType);
       applyNumberFormats(fig, buildOptions);
       // A date/elapsed X column (seq 332 part D): the X axis draws date
       // labels (or elapsed labels) instead of plain numbers — on the graphs
@@ -1058,6 +1095,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
           }
           options={options}
           set={set}
+          flow={flowContext}
           analyses={analyses}
           allAnalyses={Object.values(nodes).filter((n) => n.type === "analysis")}
           analysisTables={Object.fromEntries(

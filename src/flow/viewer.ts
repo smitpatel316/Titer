@@ -11,17 +11,19 @@
 // are capped/downsampled to FLOW_SCATTER_CAP.
 
 import { getColumn, sampleStats } from "./store";
-import type { FlowPopulationPredicate, FlowTransformRef } from "./sample";
+import type { FlowPopulationPredicate, FlowPopulationRef, FlowTransformRef } from "./sample";
 import { applyTransformValue, flowAxisTicks, transformFromRef } from "./transforms";
 import {
   bin2D,
   binCenters,
   downsampleIndices,
+  finiteRange,
   FLOW_SCATTER_CAP,
   histogram1D,
   pointDensities,
   smoothGrid,
 } from "./density";
+import { resolvePopulationIndices } from "./stats";
 
 export interface FlowFigure {
   data: unknown[];
@@ -52,10 +54,22 @@ export interface FlowPlotOptions {
    *  parameter pair, as Plotly layout shapes. Range / boolean
    *  predicates have no 2-D geometry and contribute no shape. */
   gateOverlay?: FlowPopulationPredicate[];
+  /** Restrict the plot to one gated population (seq 450, F3): only that
+   *  population's events are binned / drawn. The population's predicate
+   *  comes from `gatingPopulations` (the sample's gating tree) and is
+   *  resolved by the stats engine (`resolvePopulationIndices`), so the
+   *  plot's membership is exactly the population stats' membership.
+   *  Omitted: the whole sample. */
+  populationId?: string;
+  /** The sample's gating tree — the population's predicate comes from
+   *  here. Required when `populationId` is set; the caller (graph view,
+   *  export) attaches the live tree, so a gate edit moves the plot. */
+  gatingPopulations?: FlowPopulationRef[];
 }
 
-/** A rectangular population gate on two parameters (the per-population
- *  histogram's populations; the gating engine proper is a later lane). */
+/** A rectangular population gate on two parameters (the legacy
+ *  per-population histogram overlay: a gate without a gating-tree
+ *  population behind it). New code names populations by id instead. */
 export interface FlowGateRect {
   xParam: string;
   yParam: string;
@@ -72,10 +86,20 @@ export interface FlowHistogramOptions {
   /** Populations to overlay, each a rect gate; omitted, the whole sample. */
   populations?: { name: string; gate: FlowGateRect }[];
   /** Display transform (seq 448, F2b): the histogram bins the transformed
-   *  copy and the x-axis gets the transform's ticks. Gates are still
-   *  evaluated on RAW values in this lane — transformed-space gating is
-   *  the gating lane's (F3) job. */
+   *  copy and the x-axis gets the transform's ticks. Gates evaluate on
+   *  the plotted (compensated + transformed) values — the same values the
+   *  plot shows — so a gate drawn on the axis selects exactly the events
+   *  the plot shows inside it. */
   transform?: FlowTransformRef;
+  /** Restrict the histogram to one gated population (its events only). */
+  populationId?: string;
+  /** Overlay one trace per named population, each binned on the whole
+   *  sample's range so the overlays compare directly. Wins over
+   *  `populationId` when non-empty. */
+  overlayPopulationIds?: string[];
+  /** The sample's gating tree — the populations' predicates come from
+   *  here. Required when `populationId` / `overlayPopulationIds` is set. */
+  gatingPopulations?: FlowPopulationRef[];
 }
 
 const layoutFor = (
@@ -123,9 +147,83 @@ function columnsFor(
   ];
 }
 
+/** Every population of a gating tree, resolved to its event indices by
+ *  the stats engine — the same membership the population stats report.
+ *  `plotted` overrides columns with the display-transformed copies the
+ *  plot shows, so a gate evaluates on the plotted values; every other
+ *  parameter reads the store's readable column (compensated when active,
+ *  else raw, plus any store-level transform). */
+function gatingIndices(
+  sampleId: string,
+  gatingPopulations: readonly FlowPopulationRef[],
+  plotted: ReadonlyMap<string, Float32Array>,
+): Map<string, number[]> {
+  const paramNames = sampleStats(sampleId).params.map((p) => p.name);
+  const columns = paramNames.map((name) => plotted.get(name) ?? getColumn(sampleId, name));
+  return resolvePopulationIndices(columns, paramNames, gatingPopulations);
+}
+
+/** One population's event indices, or null when no population is named.
+ *  Throws when the tree is missing or the id is not in it — a plot
+ *  restricted to a population that does not exist draws nothing silently
+ *  nowhere; the caller says so instead. */
+function populationIndices(
+  sampleId: string,
+  populationId: string | undefined,
+  gatingPopulations: FlowPopulationRef[] | undefined,
+  plotted: ReadonlyMap<string, Float32Array>,
+): number[] | null {
+  if (!populationId) return null;
+  if (!gatingPopulations?.length) {
+    throw new Error(`flow plot: population "${populationId}" needs the sample's gating tree`);
+  }
+  const indices = gatingIndices(sampleId, gatingPopulations, plotted).get(populationId);
+  if (!indices) throw new Error(`flow plot: unknown population "${populationId}"`);
+  return indices;
+}
+
+const populationName = (gatingPopulations: readonly FlowPopulationRef[] | undefined, id: string): string =>
+  gatingPopulations?.find((p) => p.id === id)?.name ?? id;
+
+/** The columns a 2-D builder plots: the full sample, or one gated
+ *  population's events when `populationId` is set. The density grid is
+ *  binned over the FULL population (never downsampled); only the scatter
+ *  overlays draw a capped subset of it. The grid keeps the whole
+ *  sample's ranges, so a gated plot sits on the same axes as its parent. */
+function plottedColumns(opts: FlowPlotOptions): {
+  fullX: Float32Array;
+  fullY: Float32Array;
+  x: Float32Array;
+  y: Float32Array;
+  count: number;
+  populationName?: string;
+} {
+  const [fullX, fullY] = columnsFor(opts.sampleId, opts.xParam, opts.yParam, opts.xTransform, opts.yTransform);
+  const indices = populationIndices(
+    opts.sampleId,
+    opts.populationId,
+    opts.gatingPopulations,
+    new Map([
+      [opts.xParam, fullX],
+      [opts.yParam, fullY],
+    ]),
+  );
+  if (!indices) {
+    return { fullX, fullY, x: fullX, y: fullY, count: sampleStats(opts.sampleId).eventCount };
+  }
+  return {
+    fullX,
+    fullY,
+    x: Float32Array.from(indices, (i) => fullX[i]),
+    y: Float32Array.from(indices, (i) => fullY[i]),
+    count: indices.length,
+    populationName: populationName(opts.gatingPopulations, opts.populationId!),
+  };
+}
+
 /** The capped, evenly spread event indices a scatter overlay draws. */
-function plottedIndices(sampleId: string, cap: number): Uint32Array {
-  return downsampleIndices(sampleStats(sampleId).eventCount, cap, 7);
+function plottedIndices(count: number, cap: number): Uint32Array {
+  return downsampleIndices(count, cap, 7);
 }
 
 const pick = <T>(values: Float32Array, idx: Uint32Array): T[] => {
@@ -203,10 +301,12 @@ export function gateShapesForPredicates(
 }
 
 /** Dot plot: WebGL scattergl, density-aware by construction — the capped
- *  overlay sits on the full-data computation underneath, never 1:1. */
+ *  overlay sits on the full-data computation underneath, never 1:1. When
+ *  restricted to a population, the cap applies to that population's
+ *  events, and every dot drawn is inside the gate. */
 export function buildFlowDotPlot(opts: FlowPlotOptions): FlowFigure {
-  const [x, y] = columnsFor(opts.sampleId, opts.xParam, opts.yParam, opts.xTransform, opts.yTransform);
-  const idx = plottedIndices(opts.sampleId, opts.downsampleCap ?? FLOW_SCATTER_CAP);
+  const { x, y, count, populationName: pop } = plottedColumns(opts);
+  const idx = plottedIndices(count, opts.downsampleCap ?? FLOW_SCATTER_CAP);
   const data: unknown[] = [
     {
       type: "scattergl",
@@ -238,7 +338,7 @@ export function buildFlowDotPlot(opts: FlowPlotOptions): FlowFigure {
   return {
     data,
     layout: layoutFor(
-      `Dot plot: ${opts.yParam} vs ${opts.xParam}`,
+      `Dot plot: ${opts.yParam} vs ${opts.xParam}${pop ? ` — ${pop}` : ""}`,
       opts.xParam,
       opts.yParam,
       shapes.length ? { shapes } : {},
@@ -249,17 +349,18 @@ export function buildFlowDotPlot(opts: FlowPlotOptions): FlowFigure {
 }
 
 /** The smoothed 2-D density grid the density/contour/pseudocolor plots
- *  share — binned + Gaussian-smoothed over the FULL sample. */
+ *  share — binned + Gaussian-smoothed over the FULL sample (or the FULL
+ *  gated population when restricted), on the whole sample's ranges. */
 function densityGrid(opts: FlowPlotOptions) {
   const bins = opts.bins ?? 64;
-  const [x, y] = columnsFor(opts.sampleId, opts.xParam, opts.yParam, opts.xTransform, opts.yTransform);
-  const grid = bin2D(x, y, bins, bins);
-  return { grid, smoothed: smoothGrid(grid.counts, 1.5), x, y };
+  const { fullX, fullY, x, y, populationName: pop } = plottedColumns(opts);
+  const grid = bin2D(x, y, bins, bins, finiteRange(fullX), finiteRange(fullY));
+  return { grid, smoothed: smoothGrid(grid.counts, 1.5), x, y, populationName: pop };
 }
 
 /** 2-D density plot: a heatmap over the smoothed binned grid. */
 export function buildFlowDensityPlot(opts: FlowPlotOptions): FlowFigure {
-  const { grid, smoothed } = densityGrid(opts);
+  const { grid, smoothed, populationName: pop } = densityGrid(opts);
   return {
     data: [
       {
@@ -273,7 +374,7 @@ export function buildFlowDensityPlot(opts: FlowPlotOptions): FlowFigure {
       },
     ],
     layout: layoutFor(
-      `Density: ${opts.yParam} vs ${opts.xParam}`,
+      `Density: ${opts.yParam} vs ${opts.xParam}${pop ? ` — ${pop}` : ""}`,
       opts.xParam,
       opts.yParam,
       {},
@@ -285,7 +386,7 @@ export function buildFlowDensityPlot(opts: FlowPlotOptions): FlowFigure {
 
 /** Contour plot: contour lines over the same smoothed grid. */
 export function buildFlowContourPlot(opts: FlowPlotOptions): FlowFigure {
-  const { grid, smoothed } = densityGrid(opts);
+  const { grid, smoothed, populationName: pop } = densityGrid(opts);
   return {
     data: [
       {
@@ -299,7 +400,7 @@ export function buildFlowContourPlot(opts: FlowPlotOptions): FlowFigure {
       },
     ],
     layout: layoutFor(
-      `Contour: ${opts.yParam} vs ${opts.xParam}`,
+      `Contour: ${opts.yParam} vs ${opts.xParam}${pop ? ` — ${pop}` : ""}`,
       opts.xParam,
       opts.yParam,
       {},
@@ -312,9 +413,9 @@ export function buildFlowContourPlot(opts: FlowPlotOptions): FlowFigure {
 /** Pseudocolor plot: capped scattergl dots, each coloured by its local
  *  density (the FlowJo pseudocolor look) on the Viridis scale. */
 export function buildFlowPseudocolorPlot(opts: FlowPlotOptions): FlowFigure {
-  const { grid, smoothed, x, y } = densityGrid(opts);
+  const { grid, smoothed, x, y, populationName: pop } = densityGrid(opts);
   const densities = pointDensities(x, y, smoothed, grid.xEdges, grid.yEdges);
-  const idx = plottedIndices(opts.sampleId, opts.downsampleCap ?? FLOW_SCATTER_CAP);
+  const idx = plottedIndices(x.length, opts.downsampleCap ?? FLOW_SCATTER_CAP);
   return {
     data: [
       {
@@ -334,7 +435,7 @@ export function buildFlowPseudocolorPlot(opts: FlowPlotOptions): FlowFigure {
       },
     ],
     layout: layoutFor(
-      `Pseudocolor: ${opts.yParam} vs ${opts.xParam}`,
+      `Pseudocolor: ${opts.yParam} vs ${opts.xParam}${pop ? ` — ${pop}` : ""}`,
       opts.xParam,
       opts.yParam,
       {},
@@ -344,22 +445,12 @@ export function buildFlowPseudocolorPlot(opts: FlowPlotOptions): FlowFigure {
   };
 }
 
-/** The events inside a rect gate, as a filtered copy of one parameter. */
-function gatedValues(sampleId: string, param: string, gate: FlowGateRect): Float32Array {
-  const values = getColumn(sampleId, param);
-  const [gx, gy] = columnsFor(sampleId, gate.xParam, gate.yParam);
-  const kept: number[] = [];
-  const n = Math.min(values.length, gx.length, gy.length);
-  for (let r = 0; r < n; r++) {
-    const xv = gx[r];
-    const yv = gy[r];
-    if (xv >= gate.xMin && xv <= gate.xMax && yv >= gate.yMin && yv <= gate.yMax) kept.push(values[r]);
-  }
-  return Float32Array.from(kept);
-}
-
 /** Per-population histogram: one overlaid bar trace per population, all
- *  binned on the whole sample's range so the overlays compare directly. */
+ *  binned on the whole sample's range so the overlays compare directly.
+ *  Populations come from the gating tree by id (`overlayPopulationIds` /
+ *  `populationId`, resolved by the stats engine — the same membership the
+ *  population stats report), or from legacy rect gates, which are run
+ *  through the same engine so their counts match too. */
 export function buildFlowHistogram(opts: FlowHistogramOptions): FlowFigure {
   const raw = getColumn(opts.sampleId, opts.param);
   const values = transformedCopy(raw, opts.transform);
@@ -374,11 +465,56 @@ export function buildFlowHistogram(opts: FlowHistogramOptions): FlowFigure {
     }
   }
   const range: [number, number] = lo === Infinity ? [0, 0] : [lo, hi];
-  const populations: { name: string; gate: FlowGateRect | null }[] = opts.populations ?? [
-    { name: opts.param, gate: null },
-  ];
-  const data = populations.map(({ name, gate }) => {
-    const subset = gate ? transformedCopy(gatedValues(opts.sampleId, opts.param, gate), opts.transform) : values;
+  const plotted = new Map([[opts.param, values]]);
+  // The overlaid populations, each as its name + its events' values.
+  let overlays: { name: string; values: Float32Array }[];
+  const overlayIds = opts.overlayPopulationIds?.length
+    ? opts.overlayPopulationIds
+    : opts.populationId
+      ? [opts.populationId]
+      : undefined;
+  if (overlayIds) {
+    if (!opts.gatingPopulations?.length) {
+      throw new Error(`flow histogram: population "${overlayIds[0]}" needs the sample's gating tree`);
+    }
+    const byId = gatingIndices(opts.sampleId, opts.gatingPopulations, plotted);
+    overlays = overlayIds.map((id) => {
+      const indices = byId.get(id);
+      if (!indices) throw new Error(`flow plot: unknown population "${id}"`);
+      return {
+        name: populationName(opts.gatingPopulations, id),
+        values: Float32Array.from(indices, (i) => values[i]),
+      };
+    });
+  } else if (opts.populations?.length) {
+    // Legacy rect gates as a one-level tree under a root, resolved by the
+    // same engine — their membership is the engine's, not a second copy.
+    const tree: FlowPopulationRef[] = [
+      { id: "__root__", name: "All events", parentId: null },
+      ...opts.populations.map(({ name, gate }, k) => ({
+        id: `__pop_${k}__`,
+        name,
+        parentId: "__root__" as string | null,
+        predicate: {
+          kind: "rect" as const,
+          xParam: gate.xParam,
+          yParam: gate.yParam,
+          xMin: gate.xMin,
+          xMax: gate.xMax,
+          yMin: gate.yMin,
+          yMax: gate.yMax,
+        },
+      })),
+    ];
+    const byId = gatingIndices(opts.sampleId, tree, plotted);
+    overlays = opts.populations.map(({ name }, k) => ({
+      name,
+      values: Float32Array.from(byId.get(`__pop_${k}__`) ?? [], (i) => values[i]),
+    }));
+  } else {
+    overlays = [{ name: opts.param, values }];
+  }
+  const data = overlays.map(({ name, values: subset }) => {
     const { edges, counts } = histogram1D(subset, bins, range);
     return {
       type: "bar",
