@@ -42226,6 +42226,55 @@ check("import-427: .dat and .prn files import as delimited text tables", async (
   const prn = await importTabularFile("assay.prn", "X\tResponse\n0\t1.1\n1\t2.2\n");
   strictEqual(prn.tableType, "xy");
   deepStrictEqual(prn.data.columns, ["Title", "X", "Response"]);
+  // A .dat file whose columns are separated by spaces, not tabs: the
+  // Import dialog's Source tab already offered spaces-as-separators, but
+  // the plain import (and the MCP path) read it as one column per line.
+  const spaced = await importTabularFile(
+    "space-separated.dat",
+    readFileSync("tests/testdata/space-separated.dat", "utf8"),
+  );
+  strictEqual(spaced.tableType, "xy");
+  deepStrictEqual(spaced.data.columns, ["Title", "X", "Response"]);
+  deepStrictEqual(spaced.data.rows, [
+    [null, "0", "1.1"],
+    [null, "1", "2.2"],
+    [null, "2", "3.3"],
+  ]);
+  ok(spaced.notes.some((n) => n.includes("whitespace")), "whitespace split not reported in notes");
+  // Headerless, and mixed spaces + tabs.
+  const noHeader = await importTabularFile("assay.dat", "0 1.1\n1  2.2\n2\t3.3\n");
+  strictEqual(noHeader.tableType, "column");
+  deepStrictEqual(noHeader.data.columns, ["Title", "A", "B"]);
+  deepStrictEqual(noHeader.data.rows, [
+    [null, "0", "1.1"],
+    [null, "1", "2.2"],
+    [null, "2", "3.3"],
+  ]);
+  // The whitespace fallback never shreds titles: a tab-delimited file
+  // whose titles hold spaces keeps its columns.
+  const titles = await importTabularFile("assay.dat", "Sample A\tValue\nS1 A\t1.5\nS2 B\t2.5\n");
+  deepStrictEqual(titles.data.columns, ["Title", "Value"]);
+  deepStrictEqual(titles.data.rows, [
+    ["S1 A", "1.5"],
+    ["S2 B", "2.5"],
+  ]);
+  // And it stays scoped to .dat/.prn: a space-separated .txt is still one column.
+  const txt = await importTabularFile("notes.txt", "0 1.1\n1 2.2\n");
+  deepStrictEqual(txt.data.columns, ["Title", "A"]);
+  // Quoted fields keep their spaces.
+  const quoted = await importTabularFile("assay.dat", '"Sample A" 1.5\n"Sample B" 2.5\n');
+  deepStrictEqual(quoted.data.columns, ["Title", "A"]);
+  deepStrictEqual(quoted.data.rows, [
+    ["Sample A", "1.5"],
+    ["Sample B", "2.5"],
+  ]);
+  // Paste-link reads the same file the same way (seq 168 extension rides
+  // the shared parser): a space-separated .dat pastes as two columns.
+  deepStrictEqual(await parseLinkedSource("assay.dat", "X Response\n0 1.1\n1 2.2\n"), [
+    ["X", "Response"],
+    ["0", "1.1"],
+    ["1", "2.2"],
+  ]);
   // The whole import path names the new types: web picker, native panel
   // + text reader, and the MCP import gate.
   const document = readFileSync("src/store/use-document.ts", "utf8");
