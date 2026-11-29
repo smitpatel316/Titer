@@ -50839,6 +50839,152 @@ check(
   },
 );
 
+// ── LabForge R2 (seq 464): titer.importData end-to-end ────────────────────
+// The labforge-r1 router check pins the routing with a stub dispatch; this
+// pin drives the real `import-data-file` job, so a plugin import-data call
+// lands data in a table — and proves malformed calls and ungranted plugins
+// never reach the dispatch seam.
+check(
+  "plugin-r2 import-data: a plugin import-data call lands data in a table through the host command; malformed calls and ungranted plugins are refused",
+  async () => {
+    const {
+      clearPluginRegistry,
+      confirmEnable,
+      installPlugin,
+      interceptPluginCall,
+      launchPluginWebview,
+      parsePluginPackage,
+      requestEnable,
+      teardownAllPluginWebviews,
+    } = await import("../src/plugins/index");
+    const { buildPluginHostRouterFor } = await import("../src/plugins/plugin-host");
+    clearPluginRegistry();
+    teardownAllPluginWebviews();
+
+    const harness = mcpImportDataHarness({
+      "/tmp/Dose.csv": "Sample,Control,Treated\nS1,1.5,2.5\nS2,1.7,2.9\n",
+    });
+    let jobN = 0;
+    const dispatched: { action: string; args: Record<string, unknown> }[] = [];
+    const dispatch = async (action: string, args: Record<string, unknown>) => {
+      dispatched.push({ action, args });
+      const done = await harness.run(`job-r2-${++jobN}`, action, args);
+      return done.result;
+    };
+    const unused = async (): Promise<never> => {
+      throw new Error("unused in this check");
+    };
+    const router = buildPluginHostRouterFor(
+      { id: "example.importer" },
+      { dispatch, readTable: unused, readColumns: unused, saveFile: unused, openLink: unused },
+    );
+
+    const importerJson = {
+      id: "example.importer",
+      name: "Importer",
+      version: "1.0.0",
+      apiVersion: "3.0",
+      author: "Titer example author",
+      license: "MIT",
+      permissions: ["import-data"],
+      analyses: [
+        {
+          id: "hello-mean",
+          label: "Hello mean",
+          tableTypes: ["column"],
+          minColumns: 1,
+          parameters: [],
+          questions: [],
+          compute: { kind: "r", code: "c(mean_value=mean(g0))" },
+        },
+      ],
+    };
+    const parsed = parsePluginPackage(new Map([["plugin.json", JSON.stringify(importerJson)]]));
+    ok("package" in parsed, `importer package rejected: ${JSON.stringify(parsed)}`);
+    if (!("package" in parsed)) return;
+    const installed = installPlugin(parsed.package, [], { kind: "folder", name: "importer" });
+    ok("record" in installed, `importer install failed: ${JSON.stringify(installed)}`);
+    if (!("record" in installed)) return;
+    const enabled = confirmEnable(requestEnable(installed.record), ["import-data"], "3.0.0");
+    strictEqual(enabled.status, "enabled", "the importer enables with import-data granted");
+    const launched = launchPluginWebview(enabled, { source: "// importer entry" });
+    ok("session" in launched, `importer launch failed: ${JSON.stringify(launched)}`);
+    if (!("session" in launched)) return;
+    const session = launched.session;
+
+    // Happy path: the call lands a real table through the host command.
+    const result = (await interceptPluginCall(session, "titer.importData", { path: "/tmp/Dose.csv" }, router)) as {
+      project_id: string;
+      table_id: string;
+      name: string;
+      table_type: string;
+      rows: number;
+      data_columns: number;
+    };
+    strictEqual(result.project_id, "project-1");
+    strictEqual(result.name, "Dose 1");
+    strictEqual(result.table_type, "Column");
+    strictEqual(result.rows, 2);
+    strictEqual(result.data_columns, 2);
+    const created = harness.state().nodes[result.table_id];
+    strictEqual(created?.type, "table");
+    deepStrictEqual(created?.data?.columns, ["Title", "Control", "Treated"]);
+    deepStrictEqual(created?.data?.rows, [
+      ["S1", "1.5", "2.5"],
+      ["S2", "1.7", "2.9"],
+    ]);
+    strictEqual(dispatched.length, 1, "the import reaches the dispatch seam exactly once");
+    deepStrictEqual(dispatched[0], { action: "import-data-file", args: { path: "/tmp/Dose.csv" } });
+
+    // A name overrides the file title (the store numbers it, as for a UI import).
+    const named = (await interceptPluginCall(
+      session,
+      "titer.importData",
+      { path: "/tmp/Dose.csv", name: "Assay 1" },
+      router,
+    )) as { name: string; table_id: string };
+    strictEqual(named.name, "Assay 1 1");
+    strictEqual(harness.state().nodes[named.table_id]?.type, "table");
+
+    // Malformed calls are refused with plain-language errors and never
+    // reach the dispatch seam.
+    const beforeBad = dispatched.length;
+    await rejects(interceptPluginCall(session, "titer.importData", { path: "/tmp/Dose.pdf" }, router), /not a data file/);
+    await rejects(interceptPluginCall(session, "titer.importData", {}, router), /needs a file path/);
+    await rejects(
+      interceptPluginCall(session, "titer.importData", { path: "/tmp/Dose.csv", name: "  " }, router),
+      /non-empty name/,
+    );
+    await rejects(interceptPluginCall(session, "titer.importData", "not-an-object", router), /needs \{ path, name\? \}/);
+    strictEqual(dispatched.length, beforeBad, "malformed import-data calls must never reach the dispatch seam");
+
+    // Ungranted: a plugin granted only read-table is denied by the guard
+    // upstream of the router.
+    const readerJson = { ...importerJson, id: "example.reader", name: "Reader", permissions: ["read-table"] };
+    const parsedReader = parsePluginPackage(new Map([["plugin.json", JSON.stringify(readerJson)]]));
+    ok("package" in parsedReader, `reader package rejected: ${JSON.stringify(parsedReader)}`);
+    if (!("package" in parsedReader)) return;
+    const installedReader = installPlugin(parsedReader.package, ["example.importer"], {
+      kind: "folder",
+      name: "reader",
+    });
+    ok("record" in installedReader, `reader install failed: ${JSON.stringify(installedReader)}`);
+    if (!("record" in installedReader)) return;
+    const enabledReader = confirmEnable(requestEnable(installedReader.record), ["read-table"], "3.0.0");
+    const launchedReader = launchPluginWebview(enabledReader, { source: "// reader entry" });
+    ok("session" in launchedReader, `reader launch failed: ${JSON.stringify(launchedReader)}`);
+    if (!("session" in launchedReader)) return;
+    await rejects(
+      interceptPluginCall(launchedReader.session, "titer.importData", { path: "/tmp/Dose.csv" }, router),
+      /needs the “import-data” permission, which was not granted/,
+    );
+    strictEqual(dispatched.length, beforeBad, "an ungranted import-data call must never reach the dispatch seam");
+
+    teardownAllPluginWebviews();
+    clearPluginRegistry();
+  },
+);
+
 // ── Run ──────────────────────────────────────────────────────────────────
 
 // Descriptives are computed by R since the v1.0.7 rebase, so checks that run

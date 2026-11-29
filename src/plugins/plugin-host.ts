@@ -33,9 +33,9 @@
 //   - `titer.importData` → host-import.ts (R2)
 //   - `titer.secureGet` / `titer.secureSet` / `titer.secureDelete` →
 //     secure-storage.ts (R3, keychain-backed, plugin-id-bound)
-// Until their capabilities.ts registration lands, the guard upstream
-// denies those four as unknown — fail-closed by design — and they go
-// live the moment it lands, with no further code change here.
+// All four are registered in capabilities.ts, so the guard upstream
+// admits each for a plugin granted its permission and denies it
+// otherwise, fail-closed by design.
 //
 // ── What is NOT wired here (the mount) ──────────────────────────────────
 // This module builds the router; it does not mount it. Mounting —
