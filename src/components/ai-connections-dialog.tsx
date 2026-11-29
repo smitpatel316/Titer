@@ -3,6 +3,7 @@
 // the Activity log. The server is off by default and only ever starts
 // from here — an agent cannot change any of this (roadmap §3).
 import * as React from "react";
+import { CaretRightIcon } from "@phosphor-icons/react";
 import { Dialog } from "../ui/dialog";
 import { Button, Input, Switch } from "../ui/controls";
 import {
@@ -25,6 +26,7 @@ import {
   mcpSetFeedbackConsent,
   mcpStatus,
   mcpToken,
+  openLink,
   type ErrorLogEntry,
   type FeedbackEntry,
   type McpAllowlistGroup,
@@ -51,8 +53,49 @@ function activityLine(line: string): string {
 function Section({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <p className="text-regular text-primary">{label}</p>
+      <h3 className="text-regular font-semibold">{label}</h3>
       {children}
+    </div>
+  );
+}
+
+function Disclosure({ label, summary, onClose, children }: {
+  label: string;
+  summary?: string;
+  onClose?: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <details
+      className="group/disclosure border-t border-separator"
+      onToggle={(event) => {
+        if (!event.currentTarget.open) onClose?.();
+      }}
+    >
+      <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-md px-1 text-regular focus-visible:ring-2 focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
+        <CaretRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-secondary group-open/disclosure:rotate-90" />
+        <span className="font-medium">{label}</span>
+        {summary && <span className="ml-auto text-right text-small text-secondary">{summary}</span>}
+      </summary>
+      <div className="flex flex-col gap-3 pb-3 pl-6 pr-1">{children}</div>
+    </details>
+  );
+}
+
+function ToggleRow({ label, description, checked, disabled, onChange }: {
+  label: string;
+  description?: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (enabled: boolean) => void;
+}) {
+  return (
+    <div>
+      <label className="flex min-h-7 cursor-pointer items-center justify-between gap-3 text-regular">
+        <span>{label}</span>
+        <Switch checked={checked} disabled={disabled} onChange={onChange} />
+      </label>
+      {description && <p className="text-small text-secondary">{description}</p>}
     </div>
   );
 }
@@ -84,9 +127,7 @@ export function AiConnectionsDialog() {
   const { selector, closeSelector } = useProjectStore();
   const open = selector?.kind === "ai-connections";
   const [status, setStatus] = React.useState<McpStatus | null>(null);
-  const [token, setToken] = React.useState<string | null>(null);
-  const [showToken, setShowToken] = React.useState(false);
-  const [command, setCommand] = React.useState<string | null>(null);
+  const [visibleToken, setVisibleToken] = React.useState<string | null>(null);
   const [activity, setActivity] = React.useState<string[]>([]);
   const [feedback, setFeedback] = React.useState<FeedbackEntry[]>([]);
   const [feedbackSharing, setFeedbackSharing] = React.useState<boolean | null>(null);
@@ -98,30 +139,24 @@ export function AiConnectionsDialog() {
   const [flushMessage, setFlushMessage] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
-  const [copied, setCopied] = React.useState<"token" | "command" | "antigravity" | "prompt" | null>(null);
+  const [copied, setCopied] = React.useState<"token" | "endpoint" | "command" | "antigravity" | "prompt" | null>(null);
   const [confirmRegen, setConfirmRegen] = React.useState(false);
   const [antigravityConsent, setAntigravityConsent] = React.useState(false);
   const [antigravityMessage, setAntigravityMessage] = React.useState("");
 
-  // Live Antigravity config (endpoint + token filled in, no placeholders);
-  // null unless the server is running with a known endpoint and token.
-  const antigravityConfig =
-    status?.running && status.endpoint && token ? buildAntigravityConfig(status.endpoint, token) : null;
-
   const refresh = React.useCallback(async () => {
     if (!isNative) return;
     try {
-      const next = await mcpStatus();
-      setStatus(next);
+      setStatus(await mcpStatus());
       setError("");
-      if (next.has_token) setToken(await mcpToken());
-      setCommand(next.running ? await mcpClaudeCodeCommand() : null);
-      setActivity(await mcpActivity(10));
-      setFeedback(await mcpFeedback());
-      setFeedbackSharing(await mcpFeedbackConsent());
-      setErrorLog(await mcpErrorLog());
-      setErrorLogSharing(await mcpErrorLogConsent());
-      setAllowlist(await mcpAllowlist());
+      await Promise.all([
+        mcpAllowlist().then(setAllowlist),
+        mcpActivity(10).then(setActivity),
+        mcpFeedback().then(setFeedback),
+        mcpFeedbackConsent().then(setFeedbackSharing),
+        mcpErrorLog().then(setErrorLog),
+        mcpErrorLogConsent().then(setErrorLogSharing),
+      ]);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -129,7 +164,7 @@ export function AiConnectionsDialog() {
 
   React.useEffect(() => {
     if (!open) return;
-    setShowToken(false);
+    setVisibleToken(null);
     setConfirmRegen(false);
     setCopied(null);
     setCopiedFeedback(null);
@@ -139,16 +174,42 @@ export function AiConnectionsDialog() {
     void refresh();
   }, [open, refresh]);
 
-  const copy = async (what: "token" | "command" | "antigravity" | "prompt", text: string) => {
-    await navigator.clipboard.writeText(text);
-    setCopied(what);
-    setTimeout(() => setCopied((c) => (c === what ? null : c)), 2000);
+  const copy = async (what: NonNullable<typeof copied>, getText: () => string | Promise<string>) => {
+    try {
+      // Start the clipboard write inside the click gesture. WebKit can
+      // reject a write started after the async native credential lookup.
+      const content = Promise.resolve().then(getText);
+      if (typeof ClipboardItem !== "undefined") {
+        await navigator.clipboard.write([
+          new ClipboardItem({ "text/plain": content.then((text) => new Blob([text], { type: "text/plain" })) }),
+        ]);
+      } else {
+        await navigator.clipboard.writeText(await content);
+      }
+      setError("");
+      setCopied(what);
+      setTimeout(() => setCopied((c) => (c === what ? null : c)), 2000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const toggleToken = async () => {
+    try {
+      setVisibleToken(visibleToken === null ? await mcpToken() : null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const copyFeedback = async (entry: FeedbackEntry) => {
-    await navigator.clipboard.writeText(feedbackText(entry));
-    setCopiedFeedback(entry.feedback_id);
-    setTimeout(() => setCopiedFeedback((c) => (c === entry.feedback_id ? null : c)), 2000);
+    try {
+      await navigator.clipboard.writeText(feedbackText(entry));
+      setCopiedFeedback(entry.feedback_id);
+      setTimeout(() => setCopiedFeedback((c) => (c === entry.feedback_id ? null : c)), 2000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   /** Sends one saved report straight to the team (seq 453): the direct
@@ -198,6 +259,7 @@ export function AiConnectionsDialog() {
     setBusy(true);
     try {
       await mcpSetEnabled(enabled);
+      setVisibleToken(null);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -234,9 +296,7 @@ export function AiConnectionsDialog() {
     }
   };
 
-  /** One allowlist group toggle: what the AI may do beyond reading.
-   *  The server reads the choice when an AI app connects, so a change
-   *  applies on reconnect — no restart needed. */
+  /** Save the permission groups and notify connected clients. */
   const toggleAllowlistGroup = async (id: string, enabled: boolean) => {
     if (!allowlist) return;
     setBusy(true);
@@ -261,7 +321,8 @@ export function AiConnectionsDialog() {
     setConfirmRegen(false);
     setBusy(true);
     try {
-      setToken(await mcpRegenerateToken());
+      await mcpRegenerateToken();
+      setVisibleToken(null);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -300,39 +361,47 @@ export function AiConnectionsDialog() {
     }
   };
 
+  const endpoint = status?.running ? status.endpoint : null;
+  const enabledTools = new Set(allowlist?.filter((group) => group.enabled).flatMap((group) => group.tools)).size;
+
   return (
     <Dialog
       open={open}
       onClose={closeSelector}
       dismissLabel="Done"
       title="AI Connections"
-      description="Let an AI app you already use (Claude Code, Claude Desktop, Antigravity / Gemini, …) work with what's open in Titer — through a local server only. By default it can only read your project; the groups below decide what else it may do."
+      description="Connect AI apps to projects open in Titer through a local server."
     >
       {!isNative ? (
-        <p className="text-regular text-secondary">
-          AI connections need the Titer app — this is the web preview, which has no local server.
-        </p>
+        <p className="text-regular text-secondary">Open the Titer desktop app to use AI connections.</p>
       ) : (
         <>
-          <Section label="Allow AI apps to connect">
-            <div className="flex items-center gap-3">
-              <Switch
+          <div className="flex max-h-[min(64vh,34rem)] flex-col gap-4 overflow-y-auto px-0.5">
+            <div className="rounded-lg bg-control px-3 py-2">
+              <ToggleRow
+                label="Allow AI apps to connect"
                 checked={status?.enabled ?? false}
                 disabled={busy || status === null}
-                onChange={(v) => void toggle(v)}
+                onChange={(enabled) => void toggle(enabled)}
               />
-              <span className="text-regular text-secondary">
-                {status === null
-                  ? "Checking…"
-                  : status.running
-                    ? `On — listening on ${status.endpoint}`
-                    : "Off — no AI app can reach Titer."}
-              </span>
+              <p role="status" className="text-small text-secondary">
+                {status === null ? "Checking server…"
+                  : status.running ? "Server running on this device"
+                  : status.enabled ? "Server enabled but unavailable"
+                  : "Server off"}
+              </p>
             </div>
-            <div className="mt-2 flex flex-col gap-2">
-              <div className="flex gap-2">
+
+            <Section label="Connect an app">
+              <div className="flex min-h-9 items-center justify-between gap-3">
+                <div>
+                  <p className="text-regular">Antigravity</p>
+                  <p className="text-small text-secondary">Set up the local connector.</p>
+                </div>
                 <Button
-                  disabled={busy}
+                  variant="accent"
+                  className="shrink-0"
+                  disabled={busy || antigravityConsent}
                   onClick={() => {
                     setAntigravityMessage("");
                     setAntigravityConsent(true);
@@ -341,243 +410,209 @@ export function AiConnectionsDialog() {
                   Connect to Antigravity
                 </Button>
               </div>
-              <p className="text-small text-secondary">
-                One-click setup for Antigravity (Gemini) — no token to copy: Titer adds itself to
-                Antigravity&apos;s MCP config, and turns “Allow AI apps to connect” on if it isn&apos;t
-                already.
-              </p>
               {antigravityConsent && (
                 <div className="flex flex-col gap-2 rounded-md bg-control p-3">
-                  <p className="text-regular text-primary">
-                    Titer will add itself to Antigravity&apos;s MCP config
-                    (~/.gemini/config/mcp_config.json). Nothing else in that file changes. You can remove it
-                    anytime from Antigravity&apos;s Installed MCP Servers.
-                  </p>
                   <p className="text-small text-secondary">
-                    This also turns on “Allow AI apps to connect” above, so the local server keeps running
-                    after restarts.
+                    Titer will add a connector to Antigravity’s global MCP settings
+                    and turn on the local server if needed.
                   </p>
-                  <div className="flex gap-2">
-                    <Button disabled={busy} onClick={() => void connectAntigravity()}>
+                  <div className="flex justify-end gap-2">
+                    <Button disabled={busy} onClick={() => setAntigravityConsent(false)}>Cancel</Button>
+                    <Button variant="accent" disabled={busy} onClick={() => void connectAntigravity()}>
                       Connect
-                    </Button>
-                    <Button disabled={busy} onClick={() => setAntigravityConsent(false)}>
-                      Cancel
                     </Button>
                   </div>
                 </div>
               )}
               {antigravityMessage && (
-                <div className="flex flex-col gap-2">
-                  <p className="text-regular text-primary">{antigravityMessage}</p>
-                  <div className="flex gap-2">
-                    <Button onClick={() => void openAntigravity()}>Open Antigravity</Button>
-                  </div>
+                <div className="flex items-center gap-2">
+                  <p role="status" className="text-small text-secondary">{antigravityMessage}</p>
+                  <Button className="shrink-0" onClick={() => void openAntigravity()}>Open Antigravity</Button>
                 </div>
               )}
-            </div>
-          </Section>
-
-          <Section label="What your AI can do">
-            <p className="text-small text-secondary">
-              By default your AI can only read your project. Each group below unlocks more tools —
-              the server advertises only what is on, and refuses the rest. A change applies the
-              next time your AI app connects.
-            </p>
-            {allowlist === null ? (
-              <p className="text-regular text-secondary">Checking…</p>
-            ) : (
-              <div className="flex flex-col gap-2">
-                {allowlist.map((group) => (
-                  <div key={group.id} className="flex items-start gap-3">
-                    <Switch
-                      checked={group.enabled}
-                      disabled={busy}
-                      onChange={(v) => void toggleAllowlistGroup(group.id, v)}
-                    />
-                    <span className="text-regular text-secondary">
-                      <span className="text-primary">{group.label}</span> — {group.description}{" "}
-                      <span className="text-small">({group.tools.length} tools)</span>
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Section>
-
-          {status?.enabled && token && (
-            <Section label="Local token (keep it private — it lets an app on this Mac read and change your open projects)">
-              <div className="flex gap-2">
-                <Input
-                  readOnly
-                  value={showToken ? token : "•".repeat(12)}
-                  onFocus={(e) => e.target.select()}
-                  className="min-w-0 flex-1 font-mono"
-                />
-                <Button onClick={() => setShowToken((s) => !s)}>{showToken ? "Hide" : "Show"}</Button>
-                <Button onClick={() => void copy("token", token)}>{copied === "token" ? "Copied" : "Copy"}</Button>
-              </div>
-              <div className="mt-2">
-                <Button disabled={busy || status.running} onClick={() => void regenerate()}>
-                  {confirmRegen ? "Click again to confirm" : "Regenerate token"}
-                </Button>
-                {status.running && (
-                  <p className="mt-1 text-small text-secondary">
-                    Stop the server first, then regenerate — clients must re-pair after a rotation.
+              <div className="flex min-h-9 items-center justify-between gap-3 border-t border-separator pt-2">
+                <div>
+                  <p className="text-regular">Claude Code</p>
+                  <p className="text-small text-secondary">
+                    {endpoint ? "Run the connection command in Terminal." : "Start the server to get a connection command."}
                   </p>
+                </div>
+                <Button
+                  className="shrink-0"
+                  disabled={busy || !endpoint}
+                  onClick={() => void copy("command", mcpClaudeCodeCommand)}
+                >
+                  {copied === "command" ? "Copied" : "Copy command"}
+                </Button>
+              </div>
+              <div className="flex min-h-9 items-center justify-between gap-3 border-t border-separator pt-2">
+                <div>
+                  <p className="text-regular">ChatGPT</p>
+                  <p className="text-small text-secondary">Connect through a Secure MCP Tunnel.</p>
+                </div>
+                <Button className="shrink-0" onClick={() => openLink("chatgpt-mcp-guide")}>
+                  Setup guide
+                </Button>
+              </div>
+            </Section>
+
+            <div>
+              <Disclosure label="Permissions" summary={allowlist ? `${enabledTools} tools enabled` : undefined}>
+                <p className="text-small text-secondary">
+                  The default group reads project data. Enable additional groups for apps you trust.
+                </p>
+                {allowlist === null ? (
+                  <p className="text-small text-secondary">Loading permissions…</p>
+                ) : (
+                  <div className="flex flex-col gap-1 divide-y divide-separator">
+                    {allowlist.map((group) => (
+                      <div key={group.id} className="py-1">
+                        <ToggleRow
+                          label={group.label}
+                          description={group.description}
+                          checked={group.enabled}
+                          disabled={busy}
+                          onChange={(enabled) => void toggleAllowlistGroup(group.id, enabled)}
+                        />
+                      </div>
+                    ))}
+                  </div>
                 )}
-              </div>
-            </Section>
-          )}
+              </Disclosure>
 
-          {status?.running && command && (
-            <Section label="Claude Code — run once in a terminal">
-              <div className="flex gap-2">
-                <Input
-                  readOnly
-                  value={command}
-                  onFocus={(e) => e.target.select()}
-                  className="min-w-0 flex-1 font-mono"
-                />
-                <Button onClick={() => void copy("command", command)}>
-                  {copied === "command" ? "Copied" : "Copy"}
-                </Button>
-              </div>
-              <p className="mt-1 text-small text-secondary">
-                New Claude Code sessions will see the Titer tools — check with /mcp. Claude Desktop connects through the
-                stdio bridge, which ships with Titer.
-              </p>
-            </Section>
-          )}
-
-          {antigravityConfig && (
-            <Section label="Antigravity (Gemini) — paste into `~/.gemini/config/mcp_config.json`">
-              <pre className="max-h-64 overflow-auto rounded-md bg-control p-3 text-small whitespace-pre-wrap">
-                {antigravityConfig}
-              </pre>
-              <div className="flex gap-2">
-                <Button onClick={() => void copy("antigravity", antigravityConfig)}>
-                  {copied === "antigravity" ? "Copied" : "Copy"}
-                </Button>
-              </div>
-              <p className="mt-1 text-small text-secondary">
-                Use the global file, never a repo&apos;s `.agents/mcp_config.json` — the token is a live secret and must
-                never be committed to a repo. Restart Antigravity (or open the MCP manager with `/mcp`) after editing.
-              </p>
-            </Section>
-          )}
-
-          <Section label="What to tell your AI — paste into Gemini (or any AI app)">
-            <pre className="max-h-64 overflow-auto rounded-md bg-control p-3 text-small whitespace-pre-wrap">
-              {AI_STARTER_PROMPT}
-            </pre>
-            <div className="flex gap-2">
-              <Button onClick={() => void copy("prompt", AI_STARTER_PROMPT)}>
-                {copied === "prompt" ? "Copied" : "Copy"}
-              </Button>
-            </div>
-          </Section>
-
-          <Section label="Recent agent activity">
-            {activity.length === 0 ? (
-              <p className="text-regular text-secondary">No agent activity yet.</p>
-            ) : (
-              <div className="flex flex-col gap-1 font-mono text-small">
-                {activity.map((line, i) => (
-                  <p key={i}>{activityLine(line)}</p>
-                ))}
-              </div>
-            )}
-          </Section>
-
-          <Section label="Feedback from your AI">
-            <div className="flex items-center gap-3">
-              <Switch checked={feedbackSharing ?? false} disabled={busy} onChange={(v) => void toggleSharing(v)} />
-              <span className="text-regular text-secondary">
-                {feedbackSharing === null
-                  ? "Not asked yet — reports stay on this Mac until you choose."
-                  : feedbackSharing
-                    ? "On — reports your AI sends are also sent to the Titer team."
-                    : "Off — reports stay on this Mac only."}
-              </span>
-            </div>
-            <p className="text-small text-secondary">
-              Only the feedback text is ever shared — no project data, no file contents, no personal information.
-            </p>
-            {feedback.length === 0 ? (
-              <p className="text-regular text-secondary">
-                No feedback yet — your AI can report a missing feature or a bug with titer_send_feedback, or you can
-                send one yourself from Help ▸ Send Feedback, and it will show up here for you to review.
-              </p>
-            ) : (
-              <div className="flex flex-col gap-3">
-                {feedback.map((entry) => (
-                  <div key={entry.feedback_id} className="flex flex-col gap-1">
-                    <p className="text-regular text-primary">
-                      [{entry.kind}] {entry.summary} — {new Date(entry.ts * 1000).toLocaleString()}
-                    </p>
-                    <p className="text-small text-secondary">{entry.details}</p>
-                    <div className="flex gap-2">
-                      <Button onClick={() => void copyFeedback(entry)}>
-                        {copiedFeedback === entry.feedback_id ? "Copied" : "Copy"}
+              <Disclosure label="Manual setup" onClose={() => setVisibleToken(null)}>
+                <p className="text-small text-secondary">
+                  Use the local address and token for an HTTP client. Claude Desktop connects through the bundled stdio bridge.
+                </p>
+                {endpoint && (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <code className="break-all text-small">{endpoint}</code>
+                    <Button onClick={() => void copy("endpoint", () => endpoint)}>
+                      {copied === "endpoint" ? "Copied" : "Copy address"}
+                    </Button>
+                  </div>
+                )}
+                {status?.has_token && (
+                  <Section label="Local token">
+                    {visibleToken !== null && (
+                      <Input aria-label="Local token" readOnly value={visibleToken} className="font-mono" />
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      <Button onClick={() => void toggleToken()}>
+                        {visibleToken === null ? "Show token" : "Hide token"}
                       </Button>
-                      <Button
-                        disabled={sentFeedback.includes(entry.feedback_id)}
-                        onClick={() => void sendSavedFeedback(entry)}
-                      >
-                        {sentFeedback.includes(entry.feedback_id) ? "Sent" : "Send to the Titer team"}
+                      <Button onClick={() => void copy("token", mcpToken)}>
+                        {copied === "token" ? "Copied" : "Copy token"}
+                      </Button>
+                      <Button disabled={busy || status.running} onClick={() => void regenerate()}>
+                        {confirmRegen ? "Confirm regeneration" : "Regenerate token"}
                       </Button>
                     </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            <p className="mt-1 text-small text-secondary">
-              Reports are always saved on this Mac first. With sharing on, a report is also sent to the Titer team
-              when your AI sends one; with sharing off, nothing leaves this Mac — turn sharing on above, then use
-              “Send to the Titer team” to share one yourself.
-            </p>
-          </Section>
-
-          <Section label="Anonymous error reports">
-            <div className="flex items-center gap-3">
-              <Switch checked={errorLogSharing ?? false} disabled={busy} onChange={(v) => void toggleErrorLogSharing(v)} />
-              <span className="text-regular text-secondary">
-                {errorLogSharing === null
-                  ? "Not asked yet — errors are logged on this Mac only until you choose."
-                  : errorLogSharing
-                    ? "On — captured errors are also sent to the Titer team through the feedback channel."
-                    : "Off — errors are logged on this Mac only."}
-              </span>
-            </div>
-            <p className="text-small text-secondary">
-              Only the error type, a scrubbed message and stack, the app version, and what was open are ever
-              shared — no file paths, no file contents, no personal information. The log itself is always kept on
-              this Mac (newest 200 entries) whether sharing is on or off.
-            </p>
-            {errorLog.length === 0 ? (
-              <p className="text-regular text-secondary">No errors logged yet.</p>
-            ) : (
-              <div className="flex flex-col gap-1 font-mono text-small">
-                {errorLog.slice(0, 5).map((entry) => (
-                  <p key={entry.error_id}>
-                    {new Date(entry.ts * 1000).toLocaleString()} [{entry.kind}] {entry.error_type}:{" "}
-                    {entry.message}
-                    {entry.sent ? " — sent" : ""}
-                  </p>
-                ))}
-              </div>
-            )}
-            {errorLog.some((e) => !e.sent) && (
-              <div className="flex gap-2">
-                <Button disabled={busy} onClick={() => void sendUnsentErrorReports()}>
-                  Send unsent reports
+                    <p className="text-small text-secondary">
+                      Keep the token private. Stop the server before rotating it. Clients must reconnect with the new token.
+                    </p>
+                  </Section>
+                )}
+                {endpoint && status?.has_token && (
+                  <Section label="Antigravity configuration">
+                    <p className="text-small text-secondary">
+                      Use the global MCP settings file. The configuration contains your local token.
+                    </p>
+                    <Button
+                      className="self-start"
+                      onClick={() => void copy("antigravity", async () => buildAntigravityConfig(endpoint, await mcpToken()))}
+                    >
+                      {copied === "antigravity" ? "Copied" : "Copy configuration"}
+                    </Button>
+                  </Section>
+                )}
+                <Button className="self-start" onClick={() => void copy("prompt", () => AI_STARTER_PROMPT)}>
+                  {copied === "prompt" ? "Copied" : "Copy starter prompt"}
                 </Button>
-              </div>
-            )}
-            {flushMessage && <p className="text-small text-secondary">{flushMessage}</p>}
-          </Section>
+              </Disclosure>
 
+              <Disclosure label="Activity and reports">
+                <Section label="Recent agent activity">
+                  {activity.length === 0 ? (
+                    <p className="text-small text-secondary">No agent activity yet.</p>
+                  ) : (
+                    <ul className="space-y-1 break-words font-mono text-small">
+                      {activity.map((line, i) => <li key={i}>{activityLine(line)}</li>)}
+                    </ul>
+                  )}
+                </Section>
+
+
+                <Section label="Feedback from your AI">
+                  <ToggleRow
+                    label="Share feedback with the Titer team"
+                    description="Feedback is saved on this device. Sharing sends the report text and limited diagnostic context."
+                    checked={feedbackSharing ?? false}
+                    disabled={busy}
+                    onChange={(sharing) => void toggleSharing(sharing)}
+                  />
+                  {feedback.length === 0 ? (
+                    <p className="text-small text-secondary">No feedback yet.</p>
+                  ) : (
+                    <ul className="flex flex-col gap-3">
+                      {!feedbackSharing && (
+                        <li className="text-small text-secondary">
+                          To send a saved report, turn sharing on above, then use its Send button.
+                        </li>
+                      )}
+                      {feedback.map((entry) => (
+                        <li key={entry.feedback_id} className="flex flex-col gap-1 break-words">
+                          <p className="text-regular">
+                            [{entry.kind}] {entry.summary} — {new Date(entry.ts * 1000).toLocaleString()}
+                          </p>
+                          <p className="text-small text-secondary">{entry.details}</p>
+                          <div className="flex flex-wrap gap-2">
+                            <Button onClick={() => void copyFeedback(entry)}>
+                              {copiedFeedback === entry.feedback_id ? "Copied" : "Copy report"}
+                            </Button>
+                            <Button
+                              disabled={sentFeedback.includes(entry.feedback_id)}
+                              onClick={() => void sendSavedFeedback(entry)}
+                            >
+                              {sentFeedback.includes(entry.feedback_id) ? "Sent" : "Send to the Titer team"}
+                            </Button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Section>
+
+                <Section label="Anonymous error reports">
+                  <ToggleRow
+                    label="Share error reports with the Titer team"
+                    description="Shares the error type, scrubbed message and stack, app version, and what was open."
+                    checked={errorLogSharing ?? false}
+                    disabled={busy}
+                    onChange={(sharing) => void toggleErrorLogSharing(sharing)}
+                  />
+                  {errorLog.length === 0 ? (
+                    <p className="text-small text-secondary">No errors logged yet.</p>
+                  ) : (
+                    <ul className="space-y-1 break-words font-mono text-small">
+                      {errorLog.slice(0, 5).map((entry) => (
+                        <li key={entry.error_id}>
+                          {new Date(entry.ts * 1000).toLocaleString()} [{entry.kind}] {entry.error_type}:{" "}
+                          {entry.message}{entry.sent ? " — sent" : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {errorLog.some((e) => !e.sent) && (
+                    <Button className="self-start" disabled={busy} onClick={() => void sendUnsentErrorReports()}>
+                      Send unsent reports
+                    </Button>
+                  )}
+                  {flushMessage && <p role="status" className="text-small text-secondary">{flushMessage}</p>}
+                </Section>
+              </Disclosure>
+            </div>
+          </div>
           <p className="text-small text-secondary">
             Local only: the server binds 127.0.0.1, needs the token above, and never sends data anywhere — except
             feedback reports, and only when you turn sharing on above. By default your AI can only read your
@@ -585,8 +620,7 @@ export function AiConnectionsDialog() {
             change your project: run an analysis, build a graph, export, save or delete. Only switch groups on
             for an app you trust. It cannot change these settings.
           </p>
-
-          {error && <p className="text-regular text-red-600">{error}</p>}
+          {error && <p role="alert" className="break-words text-regular text-red-600">{error}</p>}
         </>
       )}
     </Dialog>

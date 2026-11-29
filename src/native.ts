@@ -846,7 +846,8 @@ export const openLink = (
     | "support"
     | "support-policies"
     | "discussions"
-    | "site",
+    | "site"
+    | "chatgpt-mcp-guide",
 ) => void invoke("open_link", { link });
 
 /** The support mailbox (seq 453): opens the user's mail app addressed

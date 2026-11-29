@@ -1,9 +1,8 @@
 // The density-plot viewer: dot / 2-D density / contour / pseudocolor
 // plots plus per-population histograms, as Plotly figures.
 //
-// Reads data ONLY through src/flow/store.ts — this file imports nothing
-// outside src/flow, never touches the table grid, and holds no second copy
-// of any events. Unload a sample and every builder here throws: there is
+// Reads events only through src/flow/store.ts and holds no second copy
+// of them. Unload a sample and every builder here throws: there is
 // nothing else to fall back on.
 //
 // Scale rule (scope §4): never plot 100k points 1:1. The density grid is
@@ -16,8 +15,11 @@ import { applyTransformValue, flowAxisTicks, transformFromRef } from "./transfor
 import {
   bin2D,
   binCenters,
+  boundedFlowCount,
   downsampleIndices,
   finiteRange,
+  FLOW_BIN_LIMITS,
+  FLOW_DOWNSAMPLE_LIMITS,
   FLOW_SCATTER_CAP,
   histogram1D,
   pointDensities,
@@ -223,7 +225,9 @@ function plottedColumns(opts: FlowPlotOptions): {
 
 /** The capped, evenly spread event indices a scatter overlay draws. */
 function plottedIndices(count: number, cap: number): Uint32Array {
-  return downsampleIndices(count, cap, 7);
+  // Audit bound: clamp the cap to the downsample limits (9999 -> cap).
+  return downsampleIndices(count, boundedFlowCount(cap, FLOW_DOWNSAMPLE_LIMITS) ?? FLOW_SCATTER_CAP, 7);
+}
 }
 
 const pick = <T>(values: Float32Array, idx: Uint32Array): T[] => {
@@ -335,6 +339,7 @@ export function buildFlowDotPlot(opts: FlowPlotOptions): FlowFigure {
     });
   }
   const shapes = opts.gateOverlay ? gateShapesForPredicates(opts.gateOverlay, opts.xParam, opts.yParam) : [];
+
   return {
     data,
     layout: layoutFor(
@@ -352,7 +357,8 @@ export function buildFlowDotPlot(opts: FlowPlotOptions): FlowFigure {
  *  share — binned + Gaussian-smoothed over the FULL sample (or the FULL
  *  gated population when restricted), on the whole sample's ranges. */
 function densityGrid(opts: FlowPlotOptions) {
-  const bins = opts.bins ?? 64;
+  // Audit bound: non-integer / out-of-range bins clamp to [8, 256] (8.6 -> 9).
+  const bins = boundedFlowCount(opts.bins, FLOW_BIN_LIMITS) ?? 64;
   const { fullX, fullY, x, y, populationName: pop } = plottedColumns(opts);
   const grid = bin2D(x, y, bins, bins, finiteRange(fullX), finiteRange(fullY));
   return { grid, smoothed: smoothGrid(grid.counts, 1.5), x, y, populationName: pop };
@@ -454,7 +460,7 @@ export function buildFlowPseudocolorPlot(opts: FlowPlotOptions): FlowFigure {
 export function buildFlowHistogram(opts: FlowHistogramOptions): FlowFigure {
   const raw = getColumn(opts.sampleId, opts.param);
   const values = transformedCopy(raw, opts.transform);
-  const bins = opts.bins ?? 32;
+  const bins = boundedFlowCount(opts.bins, FLOW_BIN_LIMITS) ?? 32;
   let lo = Infinity;
   let hi = -Infinity;
   for (let r = 0; r < values.length; r++) {

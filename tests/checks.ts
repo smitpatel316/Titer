@@ -381,6 +381,7 @@ import {
   type SigComparison,
 } from "../src/views/graphs/significance-overlay";
 import { createElement } from "react";
+import { Dialog } from "../src/ui/dialog";
 import { renderToStaticMarkup } from "react-dom/server";
 import { LettersFormatControls } from "../src/views/graphs/format-sections";
 import { AnalysisResultsView, headline } from "../src/views/analyses/analysis-results-view";
@@ -1006,6 +1007,43 @@ check("the gallery lists every graph in sidebar order, with its chart and table"
 });
 
 // ── Preferences (seq 225) + Print / Page Setup (seq 227) ─────────────────
+
+check("audit: shared dialogs reference their visible title and description", () => {
+  const html = renderToStaticMarkup(createElement(Dialog, {
+    open: true,
+    title: "Print preferences",
+    description: "Settings for this device",
+  }));
+  const titleId = html.match(/aria-labelledby="([^"]+)"/)?.[1];
+  const descriptionId = html.match(/aria-describedby="([^"]+)"/)?.[1];
+  ok(titleId && html.includes(`id="${titleId}"`) && html.includes("Print preferences"));
+  ok(descriptionId && html.includes(`id="${descriptionId}"`) && html.includes("Settings for this device"));
+});
+
+check("ai-connections-layout: secondary settings use native disclosures and credentials stay out of the default view", () => {
+  const source = readFileSync("src/components/ai-connections-dialog.tsx", "utf8");
+  ok(source.includes("<details") && source.includes("<summary"), "secondary panels should use keyboard-accessible disclosures");
+  for (const label of ["Permissions", "Manual setup", "Activity and reports"]) {
+    ok(source.includes(`<Disclosure label="${label}"`), `${label} should be a disclosure`);
+  }
+  ok(!source.includes("value={command}") && !source.includes("{antigravityConfig}"), "copy actions should keep bearer credentials out of the default view");
+  ok(!source.includes("23 read-only and 61 that"), "the modal should use the live permission groups");
+});
+
+check("audit: print scale allows a draft before committing", () => {
+  const dialog = readFileSync("src/components/preferences-dialog.tsx", "utf8");
+  const scaleField = dialog.match(/<Field label="Scale \(\%\)">([\s\S]*?)<\/Field>/)?.[1] ?? "";
+  ok(scaleField.includes("onBlur"), "the scale should commit when the field loses focus");
+  ok(!/onChange=.*changePrint/.test(scaleField), "typing should preserve partial values");
+});
+
+check("audit: a saved multi-line print header renders as one line", () => {
+  const css = printPageCss({
+    ...loadPrintSettings(),
+    headerText: 'First\r\nSecond\rThird\nFourth\fFifth',
+  });
+  ok(css.includes('content: "First Second Third Fourth Fifth"'));
+});
 
 check("print settings default to Letter portrait, and the @page rule carries them", () => {
   deepStrictEqual(loadPrintSettings(), { paperSize: "letter", orientation: "portrait", marginMm: 12, scale: 1, gridLines: false, columnTitles: true, headerText: "" });
@@ -42698,6 +42736,17 @@ check("script: SetYReplicates regroups a grouped table, replicates an XY table, 
   deepStrictEqual(c.doc.nodes.t1.data!.columns, ["Title", "A", "B"]);
 });
 
+check("audit-flow: Prism scripts choose the first data table when a sample is active", () => {
+  const doc = scriptDoc();
+  doc.nodes.sample = { id: "sample", name: "Sample", type: "sample", parentId: null };
+  doc.rootOrder = ["sample", "t1"];
+  for (const activeNodeId of ["sample", null]) {
+    const result = runScript({ ...doc, activeNodeId }, "SetYReplicates 2");
+    strictEqual(result.stopped, false, scriptLog(result));
+    deepStrictEqual(result.doc.nodes.t1.data?.columns, ["Title", "X", "A:Y1", "A:Y2", "B:Y1", "B:Y2"]);
+  }
+});
+
 check("script: ClearTable with no args erases the whole table but keeps its links", () => {
   const result = runScript(scriptDoc(), "ClearTable");
   strictEqual(result.stopped, false);
@@ -49480,6 +49529,17 @@ check("m3 review: permission choices carry plain-language lines", () => {
   strictEqual(choices[0]?.granted, false, "nothing is granted by default");
 });
 
+check("audit: reordered plugin permissions retain the correct descriptions and grants", () => {
+  const manifest = m3Manifest({ permissions: ["save-file", "read-table"] });
+  const choices = permissionChoices(manifest as never, ["save-file"]);
+  deepStrictEqual(choices.map(({ permission, granted }) => [permission, granted]), [
+    ["read-table", false],
+    ["save-file", true],
+  ]);
+  ok(choices[0]?.description.startsWith("Read the open table"));
+  ok(choices[1]?.description.startsWith("Save files"));
+});
+
 check("m3 guard: a granted permission allows, an undeclared command denies, an ungranted declared permission denies", async () => {
   const ctx = { pluginId: "example.hello-analysis", grantedPermissions: ["read-table"] as const };
   strictEqual(checkPluginCommand(ctx, "titer.readTable").allowed, true);
@@ -51560,6 +51620,76 @@ check("plugin-m5 seam: the interceptor never calls executeJob or Tauri invoke di
 // the viewer reads data ONLY through src/flow/store.ts — never raw arrays
 // from elsewhere. Opt-in, off by default: no picker surface lists a flow
 // graph while the flow toggle is off.
+check("audit-flow: saved plot limits survive reading optional fields", () => {
+  const doc = scriptDoc();
+  for (const [flowBins, flowDownsampleCap, bins, cap] of [
+    [-1, 6000, 8, 5000],
+    [300, 75, 256, 100],
+    [64.6, 1000.4, 65, 1000],
+    [undefined, undefined, undefined, undefined],
+  ]) {
+    doc.nodes.g1.graphOptions = { ...doc.nodes.g1.graphOptions!, flowBins, flowDownsampleCap };
+    const parsed = parseProjectFile(JSON.parse(serializeProjectFile(doc)));
+    if ("error" in parsed) throw new Error(parsed.error);
+    strictEqual(parsed.project.nodes.g1.graphOptions?.flowBins, bins);
+    strictEqual(parsed.project.nodes.g1.graphOptions?.flowDownsampleCap, cap);
+  }
+});
+
+check("audit-flow: live plots handle invalid bin and point counts", () => {
+  const sampleId = loadFixtureSample(6000, 42);
+  try {
+    const axes = { sampleId, xParam: "CD4", yParam: "CD8" };
+    const density = buildFlowDensityPlot({ ...axes, bins: 8.6 });
+    strictEqual((density.data[0] as { z: number[][] }).z.length, 9);
+    const histogram = buildFlowHistogram({ sampleId, param: "CD4", bins: -1 });
+    strictEqual((histogram.data[0] as { y: number[] }).y.length, 8);
+    const dot = buildFlowDotPlot({ ...axes, downsampleCap: 9999 });
+    strictEqual((dot.data[0] as { x: number[] }).x.length, 5000);
+  } finally {
+    unloadSample(sampleId);
+  }
+});
+
+check("audit-flow: sample and stats names are literal and root order survives reload", () => {
+  const ref: FlowSampleRef = {
+    sampleId: "sample-a", name: "CD4++ (unstim", sourcePath: "sample.fcs", sourceKind: "fcs",
+    eventCount: 4, parameters: [{ name: "CD4" }],
+  };
+  let state = makeInitialState();
+  state = reducer(state, { type: "create", node: createSampleNode(ref.sampleId, ref.name, ref) });
+  strictEqual(state.nodes["sample-a"].name, ref.name);
+  const data = { columns: ["Title", "Events"], rows: [["All events", "4"]] };
+  const summary = createSummaryTableNode("flow-stats-a", `${ref.name} stats`, data, [ref.sampleId]);
+  state = reducer(state, { type: "create", node: summary });
+  strictEqual(state.nodes[summary.id].name, summary.name);
+  state = reducer(state, { type: "create", node: createSummaryTableNode("flow-stats-b", summary.name, data, [ref.sampleId]) });
+  strictEqual(state.nodes["flow-stats-b"].name, `${summary.name} 2`);
+  const parsed = parseProjectFile(JSON.parse(serializeProjectFile(state)));
+  if ("error" in parsed) throw new Error(parsed.error);
+  deepStrictEqual(parsed.project.rootOrder, state.rootOrder);
+});
+
+check("audit-flow: an existing node survives a Flow sample ID collision", () => {
+  const before = makeInitialState();
+  const id = before.rootOrder[0];
+  const sample = createSampleNode(id, "Sample", {
+    sampleId: id, name: "Sample", sourcePath: "sample.fcs", sourceKind: "fcs", eventCount: 0,
+    parameters: [{ name: "CD4" }],
+  });
+  strictEqual(reducer(before, { type: "create", node: sample }), before);
+});
+
+check("audit: flow smoothing preserves counts on narrow grids and with zero bandwidth", () => {
+  const counts = [[4, 0], [0, 0]];
+  deepStrictEqual(smoothGrid(counts, 0), counts);
+  deepStrictEqual(smoothGrid(counts, -1), counts);
+  deepStrictEqual(smoothGrid(counts, Number.MIN_VALUE), counts);
+  const smoothed = smoothGrid(counts, 2);
+  ok(smoothed.flat().every((value) => Number.isFinite(value) && value > 0));
+  ok(Math.abs(smoothed.flat().reduce((sum, value) => sum + value, 0) - 4) < 1e-12);
+});
+
 check("flow-f1b: density-plot viewer (dot / density / contour / pseudocolor / histogram) on the synthetic fixture", () => {
   // The fixture is deterministic: the same seed regenerates the same events.
   const a = generateFixtureSample(20000, 42);
@@ -52525,6 +52655,41 @@ check("flow-118: one persisted flow flag — enabling via src/flow/index.ts enab
   strictEqual(flowIndex.isFlowEnabled(), false, "the pin must leave the flow toggle off");
   strictEqual(flowStore.isFlowEnabled(), false, "the pin must leave the store flag off");
   strictEqual(flowFlag.isFlowEnabled(), false, "the pin must leave the feature flag off");
+});
+
+check("audit-flow: MCP imports use unique default IDs and reject IDs already in the project", async () => {
+  const { executeImportFcs } = await import("../src/store/mcp-flow");
+  const flow = await import("../src/flow/index");
+  const wasEnabled = flow.isFlowEnabled();
+  flow.setFlowEnabled(true);
+  try {
+    let state = makeInitialState();
+    const requestedIds: string[] = [];
+    const deps = {
+      getState: () => ({ ...state, projectName: "Flow" }) as unknown as DocumentState,
+      createFlowSample: (ref: FlowSampleRef) => {
+        state = reducer(state, { type: "create", node: createSampleNode(ref.sampleId, ref.name, ref) });
+        return ref.sampleId;
+      },
+      importFcs: async (path: string, sampleId = "fcs-tube"): Promise<FcsImportSummary> => {
+        requestedIds.push(sampleId);
+        return {
+          sampleId, name: "Tube", sourcePath: path, version: "3.2", eventCount: 1,
+          parameters: [{ name: "CD4", range: 1024, bits: 16 }], datasets: [],
+          warnings: [], normalisations: [],
+          store: { sampleId, name: "Tube", eventCount: 1, parameterCount: 1, bytes: 4 },
+        };
+      },
+    };
+    await executeImportFcs(deps, { path: "/a/tube.fcs" }, "project");
+    const second = await executeImportFcs(deps, { path: "/b/tube.fcs" }, "project");
+    strictEqual(new Set(requestedIds).size, 2);
+    strictEqual((second.result as { name: string }).name, "Tube 2");
+    await rejects(executeImportFcs(deps, { path: "/c/tube.fcs", sample_id: requestedIds[0] }, "project"), /already exists/);
+    strictEqual(requestedIds.length, 2, "a rejected ID must never reach the event store");
+  } finally {
+    flow.setFlowEnabled(wasEnabled);
+  }
 });
 
 // BUG-REPORT #116 (Plane seq 593, 2.0.10): every new Flow
@@ -53883,6 +54048,8 @@ check("mcp-readonly-split: 25 read-only / 64 mutating / 89 tools agree everywher
     readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("25 read-only and 64 that"),
     "AI Connections dialog must say 25 read-only and 64 that change your project",
   );
+  // The README and protocol advertise the tool inventory. The dialog reads
+  // the live permission groups so its counts follow the native server.
   ok(
     readFileSync("README.md", "utf8").includes("25 only read, 64 can change"),
     "README must say 89 tools: 25 only read, 64 can change your project",
@@ -53944,6 +54111,27 @@ const F2C_EXPECTED: Record<string, { count: number; pctParent: number; pctGrandp
   cd4pos_cd8neg: { count: 6000, pctParent: 100.0, pctGrandparent: 30.0, pctTotal: 30.0, cd4: { count: 6000, median: 7941.746826171875, mean: 8422.083399515788, geoMean: 7926.0205692449845, sd: 3016.3473914283136, cv: 35.8147414166159, rSd: 2768.317082519531, rCv: 34.857785612059494, min: 1581.6090087890625, max: 27220.119140625, p10: 5099.6115234375, p25: 6300.981689453125, p75: 10016.081787109375, p90: 12400.6546875 } },
   cd4pos_cd8pos: { count: 0, pctParent: 0.0, pctGrandparent: 0.0, pctTotal: 0.0, cd4: { count: 0, median: null, mean: null, geoMean: null, sd: null, cv: null, rSd: null, rCv: null, min: null, max: null, p10: null, p25: null, p75: null, p90: null } },
 };
+
+check("audit-flow: top-level gated populations use all sample events as the denominator", async () => {
+  const { computePopulationStats, resolvePopulationIndices } = await import("../src/flow/stats");
+  const columns = [Float32Array.of(1, 2, 3, 4)];
+  const params = ["CD4"];
+  const pops: FlowPopulationRef[] = [
+    { id: "low", name: "Low", parentId: null, predicate: { kind: "range", param: "CD4", max: 2 } },
+    { id: "high", name: "High", parentId: null, predicate: { kind: "range", param: "CD4", min: 2 } },
+    { id: "child", name: "Child", parentId: "high", predicate: { kind: "range", param: "CD4", min: 4 } },
+    { id: "grandchild", name: "Grandchild", parentId: "child" },
+    { id: "all", name: "All events", parentId: null },
+  ];
+  const stats = computePopulationStats(columns, params, pops, resolvePopulationIndices(columns, params, pops));
+  deepStrictEqual(stats.map((row) => [row.count, row.pctParent, row.pctGrandparent, row.pctTotal]), [
+    [1, 25, 25, 25],
+    [3, 75, 75, 75],
+    [1, 100 / 3, 25, 25],
+    [1, 100, 100 / 3, 25],
+    [4, 100, 100, 100],
+  ]);
+});
 
 check("flow-f2c: per-population stats match the independent Python reference on the fixture, predicates round-trip, and titer_flow_population_stats is wired", async () => {
   // Seq 449: per-population statistics (counts, frequencies, medians/MFIs,

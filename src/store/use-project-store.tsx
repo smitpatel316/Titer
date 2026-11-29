@@ -345,12 +345,15 @@ type Action =
    *  and the dirty flag stays exactly as it was. */
   | { type: "relocate"; filePath: string };
 
+const ROOT_NODE_ORDER: readonly NodeType[] = ["table", "info", "figure", "sample", "analysis"];
+
 function nextName(prefix: string, taken: string[]): string {
   const used = new Set<number>();
-  const re = new RegExp(`^${prefix} (\\d+)$`);
-  for (const n of taken) {
-    const m = n.match(re);
-    if (m) used.add(parseInt(m[1], 10));
+  const stem = `${prefix} `;
+  for (const name of taken) {
+    if (!name.startsWith(stem)) continue;
+    const suffix = name.slice(stem.length);
+    if (/^\d+$/.test(suffix)) used.add(Number(suffix));
   }
   let i = 1;
   while (used.has(i)) i++;
@@ -406,6 +409,7 @@ function arraysEqual(a: string[], b: string[]): boolean {
 function applyAction(state: ProjectState, action: Action): ProjectState {
   switch (action.type) {
     case "create": {
+      if (Object.hasOwn(state.nodes, action.node.id)) return state;
       const pid = action.node.parentId;
       // A child hangs off a table — except a flow graph, which hangs off
       // the sample it plots (seq 450). Anything else under a non-table
@@ -428,30 +432,19 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       // A table computed from another keeps its "<source>, <Transform>" name:
       // numbering it ("…, Log10 1") would hide what it is.
       const from = action.node.transform?.from;
-      const name = pid === null && !from ? nextName(action.node.name, taken) : uniqueName(action.node.name, taken);
+      const suppliedName = action.node.type === "sample" || !!action.node.flowSourceSampleIds?.length;
+      const name =
+        pid === null && !from && !suppliedName ? nextName(action.node.name, taken) : uniqueName(action.node.name, taken);
       const node = { ...action.node, name };
       const nodes = { ...state.nodes, [node.id]: node };
-      // A new table goes before the first info sheet or figure at the
-      // project root: parseProjectFile reorders rootOrder
-      // tables-then-infos-then-figures, so a table after an info sheet or
-      // figure would mark every save/load round-trip as updated (#22).
-      // An info sheet goes before the first figure (after the tables).
-      // Figures still append at the end.
-      // A table computed from another goes right after its source instead.
-      const firstInfo =
-        node.type === "table" ? state.rootOrder.findIndex((id) => state.nodes[id]?.type === "info") : -1;
-      const firstFigure =
-        node.type === "table" || node.type === "info"
-          ? state.rootOrder.findIndex((id) => state.nodes[id]?.type === "figure")
-          : -1;
-      const insertAt =
-        node.type === "table"
-          ? firstInfo === -1
-            ? firstFigure
-            : firstFigure === -1 || firstInfo < firstFigure
-              ? firstInfo
-              : firstFigure
-          : firstFigure;
+      // Keep root groups in file-reader order. Transformed tables follow their source.
+      const group = ROOT_NODE_ORDER.indexOf(node.type);
+      const insertAt = pid === null
+        ? state.rootOrder.findIndex((id) => {
+            const existing = state.nodes[id];
+            return existing && ROOT_NODE_ORDER.indexOf(existing.type) > group;
+          })
+        : -1;
       const afterSource = from ? state.rootOrder.indexOf(from) : -1;
       const rootOrder =
         pid === null

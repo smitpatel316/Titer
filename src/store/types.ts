@@ -8,6 +8,7 @@ import type { CellBackgroundColor } from "../lib/cell-colors";
 import type { PluginParamValues } from "../plugins/parameters";
 import type { PluginAnalysisResult } from "../plugins/registry";
 import type { FlowPopulationRef, FlowSampleRef } from "../flow/sample";
+import { FLOW_BIN_LIMITS, FLOW_DOWNSAMPLE_LIMITS } from "../flow/density";
 
 export type NodeType = "table" | "analysis" | "graph" | "figure" | "info" | "sample";
 /** What an item is, as menus name it ("Delete Graph…"). */
@@ -200,9 +201,9 @@ export const GRAPH_LIMITS = {
   pcaX: { min: 1, max: 20 },
   pcaY: { min: 1, max: 20 },
   /** A flow plot's density-grid / histogram bins per axis (seq 442). */
-  flowBins: { min: 8, max: 256 },
+  flowBins: FLOW_BIN_LIMITS,
   /** A flow scatter overlay's dot cap — never above the scatter cap. */
-  flowDownsampleCap: { min: 100, max: 5000 },
+  flowDownsampleCap: FLOW_DOWNSAMPLE_LIMITS,
 } as const;
 
 /** An axis's number format (Prism's Format Axes "Number format"): automatic

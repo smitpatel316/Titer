@@ -8,6 +8,14 @@
  *  a plot never draws points 1:1: the density grid carries the full data
  *  and the scatter overlay is capped/downsampled. */
 export const FLOW_SCATTER_CAP = 5000;
+export const FLOW_BIN_LIMITS = { min: 8, max: 256 } as const;
+export const FLOW_DOWNSAMPLE_LIMITS = { min: 100, max: FLOW_SCATTER_CAP } as const;
+
+export function boundedFlowCount(value: unknown, { min, max }: { min: number; max: number }): number | undefined {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.round(Math.min(max, Math.max(min, value)))
+    : undefined;
+}
 
 /** Finite min/max of a column; [0, 0] when it holds no finite value. */
 export function finiteRange(values: Float32Array): [number, number] {
@@ -101,14 +109,22 @@ export function smoothGrid(counts: number[][], sigma: number): number[][] {
   const rows = counts.length;
   const cols = counts[0]?.length ?? 0;
   if (rows === 0 || cols === 0) return [];
-  const radius = Math.max(1, Math.ceil(3 * sigma));
+  if (!Number.isFinite(sigma) || sigma <= 0) return counts.map((row) => [...row]);
+  const radius = Math.ceil(3 * sigma);
   const kernel: number[] = [];
-  for (let d = -radius; d <= radius; d++) kernel.push(Math.exp((-d * d) / (2 * sigma * sigma)));
+  for (let d = -radius; d <= radius; d++) {
+    const offset = d / sigma;
+    kernel.push(Math.exp(-0.5 * offset * offset));
+  }
   const kernelSum = kernel.reduce((s, w) => s + w, 0);
   const blur1D = (line: number[]): number[] => {
     if (line.length <= 1) return [...line];
-    // Mirror across the domain boundary: -1 maps to 0, len maps to len-1.
-    const sym = (k: number): number => (k < 0 ? -1 - k : k >= line.length ? 2 * line.length - 1 - k : k);
+    // Fold offsets across both edges even when the kernel spans the line more than once.
+    const period = 2 * line.length;
+    const sym = (k: number): number => {
+      const folded = ((k % period) + period) % period;
+      return folded < line.length ? folded : period - 1 - folded;
+    };
     return line.map((_, i) => {
       let sum = 0;
       for (let d = -radius; d <= radius; d++) sum += kernel[d + radius] * line[sym(i + d)];

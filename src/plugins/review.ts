@@ -13,7 +13,7 @@
 // to the loader is documented on that component —
 // `requestEnable` → review → `confirmEnable(record, granted, appVersion)`.
 
-import { describePermissions, manifestReviewLines, type PluginManifest, type PluginPermission } from "./manifest";
+import { KNOWN_PERMISSIONS, manifestReviewLines, PERMISSION_DESCRIPTIONS, type PluginManifest, type PluginPermission } from "./manifest";
 
 export { manifestReviewLines };
 
@@ -31,10 +31,9 @@ export function permissionChoices(
   manifest: PluginManifest,
   granted: readonly PluginPermission[] = [],
 ): PermissionChoice[] {
-  const descriptions = describePermissions(manifest.permissions);
-  return manifest.permissions.map((permission, i) => ({
+  return KNOWN_PERMISSIONS.filter((permission) => manifest.permissions.includes(permission)).map((permission) => ({
     permission,
-    description: descriptions[i] ?? permission,
+    description: PERMISSION_DESCRIPTIONS[permission],
     granted: granted.includes(permission),
   }));
 }

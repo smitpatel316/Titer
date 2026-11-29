@@ -161,7 +161,16 @@ export async function executeImportFcs(
   }
   const path = reqString(args.path, "path");
   if (!path.trim()) throw new Error('Job argument "path" must not be empty.');
-  const sampleId = optString(args.sample_id, "sample_id");
+  // TITER-607 (audit): default IDs are unique per import, and an ID already
+  // in the project is refused instead of colliding.
+  const requestedId = optString(args.sample_id, "sample_id");
+  const sampleId = requestedId?.trim() ? requestedId : `fcs-${crypto.randomUUID()}`;
+  const ensureAvailable = (id: string) => {
+    if (Object.hasOwn(deps.getState().nodes, id)) {
+      throw new Error(`A project node with ID “${id}” already exists. Choose a different sample ID.`);
+    }
+  };
+  ensureAvailable(sampleId);
   const name = optString(args.name, "name");
   if (name !== undefined && !name.trim()) throw new Error("The sample name must not be empty.");
   const create =
@@ -172,6 +181,7 @@ export async function executeImportFcs(
   const importer = deps.importFcs ?? importFcs;
   const summary = await importer(path, sampleId, name);
   const ref = buildFlowSampleRef(summary);
+  ensureAvailable(ref.sampleId);
   const beforeRevision = deps.getState().revision;
   const sampleNodeId = create(ref);
   if (deps.flushUntilRevision) await deps.flushUntilRevision(beforeRevision);
@@ -190,7 +200,7 @@ export async function executeImportFcs(
     result: {
       project_id: projectId,
       sample_id: summary.sampleId,
-      name: summary.name,
+      name: created.name,
       source_path: summary.sourcePath,
       version: summary.version,
       event_count: summary.eventCount,
@@ -486,7 +496,7 @@ export async function executePopulationStats(
       project_id: projectId,
       sample_id: sampleId,
       table_id: tableId,
-      name: tableName,
+      name: createdNode.name,
       populations: stats.map((s) => ({
         id: s.id,
         name: s.name,

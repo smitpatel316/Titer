@@ -8,6 +8,7 @@
 //      fields this version doesn't know are kept, so saving doesn't lose them.
 // `schemaVersion` is informative; nothing branches on it.
 
+import { boundedFlowCount } from "../flow/density";
 import {
   DEFAULT_GRAPH_OPTIONS,
   DRAWING_OBJECT_KINDS,
@@ -960,7 +961,6 @@ function readOptions(raw: unknown, label: string, issues: ProjectIssue[]): Graph
     if (typeof v !== typeof fallback || (typeof v === "number" && !Number.isFinite(v))) continue;
     if (!choices || choices.includes(v)) out[key] = v;
   }
-  for (const [key, limits] of Object.entries(GRAPH_LIMITS)) out[key] = within(out[key], limits);
   for (const [key, kind] of Object.entries(OPTIONAL_OPTIONS)) {
     const raw = o[key];
     out[key] = READ_OPTION[kind](raw);
@@ -973,6 +973,11 @@ function readOptions(raw: unknown, label: string, issues: ProjectIssue[]): Graph
         });
       }
     }
+  }
+  for (const [key, limits] of Object.entries(GRAPH_LIMITS)) {
+    out[key] = key === "flowBins" || key === "flowDownsampleCap"
+      ? boundedFlowCount(out[key], limits)
+      : within(out[key], limits);
   }
   return defined(out) as unknown as GraphOptions;
 }

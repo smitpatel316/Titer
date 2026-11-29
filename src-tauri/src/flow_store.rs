@@ -63,7 +63,7 @@
 // top of raw (+ compensated, when active).
 
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::sync::Mutex;
 use std::time::Instant;
@@ -288,6 +288,9 @@ pub struct FlowStore {
 #[derive(Debug)]
 struct FlowStoreInner {
     samples: HashMap<String, LoadedSample>,
+    // Eviction removes event data while project sheets may still refer to
+    // the ID. Keep IDs assigned to imports for the life of the store.
+    imported_ids: HashSet<String>,
     bytes: u64,
     budget_bytes: u64,
 }
@@ -303,6 +306,7 @@ impl FlowStore {
         Self {
             samples: Mutex::new(FlowStoreInner {
                 samples: HashMap::new(),
+                imported_ids: HashSet::new(),
                 bytes: 0,
                 budget_bytes: if budget_bytes > 0 { budget_bytes } else { FLOW_STORE_DEFAULT_BUDGET_BYTES },
             }),
@@ -311,8 +315,6 @@ impl FlowStore {
 
     /// Insert (or replace) a sample's columns, evicting least-recently-used
     /// samples until the store fits its budget — never the sample just loaded.
-    /// `pub(crate)`: the FCS reader lane (`flow.rs`) loads parsed columns
-    /// through this, the same call the `flow_load_sample` command makes.
     pub(crate) fn insert(
         &self,
         sample_id: &str,
@@ -320,6 +322,30 @@ impl FlowStore {
         source_path: Option<String>,
         param_names: Vec<String>,
         columns: Vec<Vec<f32>>,
+    ) -> Result<FlowSampleInfo, String> {
+        self.insert_sample(sample_id, name, source_path, param_names, columns, false)
+    }
+
+    /// An FCS import creates a new sample shared by all project windows.
+    pub(crate) fn insert_import(
+        &self,
+        sample_id: &str,
+        name: String,
+        source_path: String,
+        param_names: Vec<String>,
+        columns: Vec<Vec<f32>>,
+    ) -> Result<FlowSampleInfo, String> {
+        self.insert_sample(sample_id, Some(name), Some(source_path), param_names, columns, true)
+    }
+
+    fn insert_sample(
+        &self,
+        sample_id: &str,
+        name: Option<String>,
+        source_path: Option<String>,
+        param_names: Vec<String>,
+        columns: Vec<Vec<f32>>,
+        importing: bool,
     ) -> Result<FlowSampleInfo, String> {
         if sample_id.is_empty() {
             return Err("A flow sample needs an id.".to_string());
@@ -343,6 +369,14 @@ impl FlowStore {
         }
         let bytes = event_count as u64 * param_names.len() as u64 * BYTES_PER_VALUE;
         let mut inner = self.samples.lock().map_err(|_| "Flow store lock is poisoned.".to_string())?;
+        if importing {
+            if inner.samples.contains_key(sample_id) {
+                return Err(format!("Sample “{sample_id}” is already loaded. Choose a different sample ID."));
+            }
+            if !inner.imported_ids.insert(sample_id.to_string()) {
+                return Err(format!("Sample “{sample_id}” was already imported in this session. Choose a different sample ID."));
+            }
+        }
         if let Some(old) = inner.samples.remove(sample_id) {
             inner.bytes -= old.info.bytes;
         }
