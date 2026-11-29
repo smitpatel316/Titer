@@ -352,7 +352,7 @@ import {
 } from "../src/views/graphs/binding-curve";
 import { addPcaBiplot } from "../src/views/graphs/pca-biplot";
 import { addObservedFitted } from "../src/views/graphs/observed-fitted";
-import { asMatched, batchMatched, examplesFor, matched, type Matched } from "../src/views/graphs/match-graph";
+import { asMatched, batchMatched, examplesFor, matched, type Matched } from "../src/lib/graph-match";
 import { previewFigure } from "../src/views/graphs/match-preview";
 import type { OutlineNode } from "../src/store/use-project-store";
 import {
@@ -1608,6 +1608,100 @@ check("duplicating a family re-points a cloned graph at the cloned analyses", ()
   strictEqual(s.nodes.g1.graphOptions?.regAnalysisId, "a1");
   strictEqual(s.nodes.g1.graphOptions?.coxAnalysisId, "ax");
   deepStrictEqual(s.nodes.g1.graphOptions?.sigAnalysisIds, ["a1", "a2"]);
+});
+
+// TITER-458: unifying graphs applies the source's style and later edits
+// propagate backwards. A new graph takes an older graph's style; unified
+// graphs share a group; editing one member re-applies the changed style
+// fields to the rest — while the data, the titles and the ranges stay
+// each graph's own.
+check("TITER-458: unify applies the source style, survives save/reload, and propagates edits back", () => {
+  let s = makeInitialState();
+  const t1 = s.rootOrder[0];
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "t2",
+      type: "table",
+      name: "Table 2",
+      parentId: null,
+      tableType: "column",
+      data: JSON.parse(JSON.stringify(s.nodes[t1].data)),
+    },
+  });
+  // A: the older graph, styled distinctly. B: a fresh graph on another
+  // table, defaults.
+  const styledA: GraphOptions = {
+    ...newGraphOptions("individual"),
+    palette: { name: "unify-test", kind: "categorical", colors: ["#c0392b", "#2980b9"] },
+    fontSize: 20,
+    pointShape: "diamond",
+    pointSize: 12,
+    lineWidth: 4,
+    xLabel: "Dose (mg)",
+    yLabel: "Response",
+    legend: { x: 0.8, y: 0.9 },
+  };
+  s = reducer(s, {
+    type: "create",
+    node: { id: "gA", type: "graph", name: "Graph A", parentId: t1, graphType: "individual", graphOptions: styledA },
+  });
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "gB",
+      type: "graph",
+      name: "Graph B",
+      parentId: "t2",
+      graphType: "individual",
+      graphOptions: newGraphOptions("individual"),
+    },
+  });
+  const before = s.nodes.gB.graphOptions!;
+  // Unifying B to A applies A's style to B — and only the style.
+  s = reducer(s, { type: "unifyGraphs", sourceId: "gA", targetIds: ["gB"], at: Date.now() });
+  const b = s.nodes.gB.graphOptions!;
+  strictEqual(b.palette?.name, "unify-test");
+  strictEqual(b.fontSize, 20);
+  strictEqual(b.pointShape, "diamond");
+  strictEqual(b.pointSize, 12);
+  strictEqual(b.lineWidth, 4);
+  strictEqual(b.xLabel, "Dose (mg)");
+  strictEqual(b.yLabel, "Response");
+  deepStrictEqual(b.legend, { x: 0.8, y: 0.9 });
+  // The data and the title stay B's own.
+  strictEqual(b.title, before.title);
+  deepStrictEqual(b.sets, before.sets);
+  // Both graphs share one unify group.
+  const group = s.nodes.gA.unifyGroup;
+  ok(group, "the source joins the group");
+  strictEqual(s.nodes.gB.unifyGroup, group);
+  // The group survives a save/reload round-trip.
+  const roundTripped = read(
+    serializeProjectFile({
+      nodes: s.nodes,
+      rootOrder: s.rootOrder,
+      childOrder: s.childOrder,
+      activeNodeId: s.activeNodeId,
+    }),
+  );
+  strictEqual(roundTripped.project.nodes.gA.unifyGroup, group);
+  strictEqual(roundTripped.project.nodes.gB.unifyGroup, group);
+  // Editing A propagates back to B — and only the changed style fields.
+  s = reducer(s, {
+    type: "updateGraph",
+    id: "gA",
+    options: { ...s.nodes.gA.graphOptions!, fontSize: 16, pointShape: "square" },
+    at: Date.now(),
+  });
+  strictEqual(s.nodes.gB.graphOptions?.fontSize, 16, "the font change propagates to B");
+  strictEqual(s.nodes.gB.graphOptions?.pointShape, "square", "the shape change propagates to B");
+  strictEqual(s.nodes.gB.graphOptions?.xLabel, "Dose (mg)", "an unchanged field stays as unified");
+  strictEqual(s.nodes.gB.graphOptions?.title, before.title, "the title still stays B's own");
+  // Unifying again is a no-op: already identical, same state object.
+  const beforeSecond = s;
+  s = reducer(s, { type: "unifyGraphs", sourceId: "gA", targetIds: ["gB"], at: Date.now() });
+  strictEqual(s, beforeSecond, "re-unifying an identical graph changes nothing");
 });
 
 // BUG-REPORT #19: `latest.current` only updates when React commits, so
