@@ -42266,6 +42266,58 @@ check(
   },
 );
 
+// BUG-REPORT #23 (remainder): the 8c877d8 fix stripped [Red] and quoted
+// literals, but real Excel writes formatCode with XML entities
+// (formatCode="0.0 &quot;nM&quot;") — the classifier never decoded them,
+// so the numbers still imported as 1900-era dates. Elapsed-time
+// [hh]/[mm]/[ss] were stripped outright, and a serial too large for a
+// Date became "NaN-NaN-NaN". All three are fixed here.
+check(
+  "BUG-REPORT #23: entity-encoded formatCodes classify as numbers, [hh]/[mm]/[ss] stay dates, huge serials stay numbers",
+  async () => {
+    // Like the import-481 helper, but the formatCode sits in a
+    // double-quoted attribute with XML entities, as real Excel writes it.
+    const xlsxWithRealFormat = async (formatCode: string, values: string[]): Promise<Uint8Array> => {
+      const escaped = formatCode.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+      const zip = new JSZip();
+      zip.file(
+        "xl/workbook.xml",
+        `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+      );
+      zip.file(
+        "xl/_rels/workbook.xml.rels",
+        `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+      );
+      zip.file(
+        "xl/styles.xml",
+        `<?xml version="1.0"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts><numFmt numFmtId="164" formatCode="${escaped}"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="164"/></cellXfs></styleSheet>`,
+      );
+      const cells = values
+        .map((v, i) => `<c r="${"ABC"[i]}1" s="1"><v>${v}</v></c>`)
+        .join("");
+      zip.file(
+        "xl/worksheets/sheet1.xml",
+        `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1">${cells}</row></sheetData></worksheet>`,
+      );
+      return zip.generateAsync({ type: "uint8array" });
+    };
+    for (const code of ['0.0 "nM"', '"USD" #,##0.00', '0.0 "mg/mL"', "[$CHF] #,##0.00", "0.00;[Red]-0.00"]) {
+      const parsed = await parseXlsx(await xlsxWithRealFormat(code, ["12.5", "100", "-3.4"]));
+      deepStrictEqual(parsed.sheet.rows[0], ["12.5", "100", "-3.4"], `format ${code} read its numbers as dates`);
+    }
+    // Elapsed-time brackets alone are date formats; [hh]:mm:ss stays one.
+    for (const code of ["[mm]", "[ss]", "[hh]", "[hh]:mm:ss"]) {
+      const parsed = await parseXlsx(await xlsxWithRealFormat(code, ["12.5"]));
+      deepStrictEqual(parsed.sheet.rows[0], ["1900-01-11 12:00"], `format ${code} was not treated as a date`);
+    }
+    // A serial too large for a Date keeps its number, not a NaN date.
+    const huge = await parseXlsx(await xlsxWithRealFormat("yyyy-mm-dd", ["1000000000000000"]));
+    deepStrictEqual(huge.sheet.rows[0], ["1000000000000000"]);
+    strictEqual(excelSerialToIso(1e15), "1000000000000000");
+    strictEqual(excelSerialToIso(45658), "2025-01-01");
+  },
+);
+
 // Seq 482 (Round 2 Issue 24): the .xlsx reader must survive the XML
 // real files contain — a self-closing <row .../> still occupies its row
 // (the next row's cells don't shift up), a self-closing <t/> is an empty
