@@ -3563,7 +3563,8 @@ const ANALYSIS_PARAMS_SCHEMA_JSON: &str = include_str!("analysis-params-schema.j
 /// The whole generated params schema, parsed once.
 fn analysis_params_schema_map() -> &'static serde_json::Value {
     static SCHEMA: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    SCHEMA.get_or_init(|| serde_json::from_str(ANALYSIS_PARAMS_SCHEMA_JSON).expect("analysis-params-schema.json parses"))
+    SCHEMA
+        .get_or_init(|| serde_json::from_str(ANALYSIS_PARAMS_SCHEMA_JSON).expect("analysis-params-schema.json parses"))
 }
 
 /// The schema entry for one analysis type, or `None` for an unknown type
@@ -3583,9 +3584,9 @@ fn analysis_types_offered_on(table_type: &str) -> Vec<String> {
         .map(|obj| {
             obj.iter()
                 .filter(|(_, v)| {
-                    v.get("offered_on").and_then(|o| o.as_array()).is_some_and(|arr| {
-                        arr.iter().any(|t| t.as_str() == Some(table_type))
-                    })
+                    v.get("offered_on")
+                        .and_then(|o| o.as_array())
+                        .is_some_and(|arr| arr.iter().any(|t| t.as_str() == Some(table_type)))
                 })
                 .map(|(k, _)| k.clone())
                 .collect()
@@ -7081,8 +7082,12 @@ impl TiterMcpServer {
                 return Err(format!("No file at “{}” — check the path and ask again.", args.path));
             }
             let (id, _snap) = McpState::pick_snapshot(&snapshots, &last, args.project_id.as_deref())?;
-            self.run_table_job(&id, "import-data-file", serde_json::json!({ "path": args.path, "name": args.name, "table_type": args.table_type }))
-                .await
+            self.run_table_job(
+                &id,
+                "import-data-file",
+                serde_json::json!({ "path": args.path, "name": args.name, "table_type": args.table_type }),
+            )
+            .await
         }
         .await;
         match outcome {
@@ -14849,10 +14854,7 @@ mod tests {
         // on, and the import takes an explicit table_type. job_state's
         // fixture has t1 (xy) and t2 (column).
         let state = job_state();
-        let allowlist_dir = allowlist_scratch_dir(
-            "606",
-            &ALLOWLIST_GROUPS.iter().map(|g| g.id).collect::<Vec<_>>(),
-        );
+        let allowlist_dir = allowlist_scratch_dir("606", &ALLOWLIST_GROUPS.iter().map(|g| g.id).collect::<Vec<_>>());
         state.lock().dir = Some(allowlist_dir.clone());
         state.lock().last_published = Some("project-1".to_string());
         state.lock().token = Some(SMOKE_TOKEN.to_string());
@@ -14962,11 +14964,7 @@ mod tests {
         )
         .await;
         assert_eq!(bad_type["result"]["isError"], true);
-        assert!(
-            call_raw_text(&bad_type).contains("No table type"),
-            "import bogus type: {}",
-            call_raw_text(&bad_type)
-        );
+        assert!(call_raw_text(&bad_type).contains("No table type"), "import bogus type: {}", call_raw_text(&bad_type));
 
         // An explicit table_type reaches the job's args.
         let importer = state.clone();
@@ -14989,11 +14987,7 @@ mod tests {
             &client,
             &url,
             Some(&session),
-            tools_call(
-                16,
-                "titer_import_data_file",
-                json!({ "path": "/tmp/titer-mcp-606.csv", "table_type": "xy" }),
-            ),
+            tools_call(16, "titer_import_data_file", json!({ "path": "/tmp/titer-mcp-606.csv", "table_type": "xy" })),
         )
         .await;
         assert_eq!(call_text(&imported)["table_id"], "table_606");
