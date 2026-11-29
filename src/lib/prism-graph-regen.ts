@@ -400,6 +400,10 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
     let lineOwner: string | undefined;
     let multiOwner = false;
     let ambiguousLine = false;
+    // A line with no proved owner (TITER-590 round 2): it must not be
+    // silently dropped when a sibling line's owner IS proved — the
+    // graph would be drawn with only part of its fitted lines.
+    let hasUnresolvedLine = false;
     for (const lineUid of lineUids) {
       if (index.ambiguousLineDatasetUids?.includes(lineUid)) {
         ambiguousLine = true;
@@ -412,6 +416,8 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
           multiOwner = true;
           break;
         }
+      } else {
+        hasUnresolvedLine = true;
       }
     }
     if (ambiguousLine) {
@@ -425,6 +431,19 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
     if (multiOwner) {
       pushUnreconstructible(
         "The graph plots fitted lines from more than one analysis — Titer can't draw them from a single fit.",
+        first.table.nodeId,
+        first.table.name,
+      );
+      continue;
+    }
+    // A proved owner plus an unproved line: the unproved line might
+    // belong to a different analysis, and drawing only the proved one
+    // would silently lose a fitted line. Decline the mixed graph
+    // instead. (No proved owner at all keeps the raw-dataset fallback
+    // below — a single fit on the dataset is the only candidate.)
+    if (lineOwner !== undefined && hasUnresolvedLine) {
+      pushUnreconstructible(
+        "The graph plots a fitted line from one analysis and another fitted line whose owning analysis can't be proved — Titer can't tell whether they share one fit.",
         first.table.nodeId,
         first.table.name,
       );

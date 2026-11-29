@@ -1326,6 +1326,11 @@ const twoFitY = uid(501);
 const twoFitX = uid(502);
 const twoFitLineA = uid(503);
 const twoFitLineB = uid(504);
+// Round 2: a fitted-line dataset with NO owner metadata — no "Line"
+// result sheet names it, so the importer records no proved owner for
+// it. A graph mixing it with a resolved line must be declined, not
+// drawn with only the resolved line.
+const twoFitLineC = uid(505);
 const twoFitTables: FxTable[] = [
   {
     sheet: uid(511), table: uid(512), name: "Two fits XY", format: "xy", dataFormat: "y_single",
@@ -1338,6 +1343,7 @@ const twoFitGraphs: FxGraph[] = [
   { uid: uid(520), title: "Unconstrained fit graph", inputs: [twoFitY, twoFitLineA] },
   { uid: uid(521), title: "Forced-origin fit graph", inputs: [twoFitY, twoFitLineB] },
   { uid: uid(522), title: "Both fits graph", inputs: [twoFitY, twoFitLineA, twoFitLineB] },
+  { uid: uid(523), title: "Mixed known/unresolved lines graph", inputs: [twoFitY, twoFitLineA, twoFitLineC] },
 ];
 const twoFitAnalyses: FxAnalysis[] = [
   {
@@ -1356,6 +1362,9 @@ const twoFitAnalyses: FxAnalysis[] = [
 const twoFitBytes = await buildFxZip(twoFitTables, twoFitGraphs, twoFitAnalyses, [
   { uid: twoFitLineA, format: "y_single", attributes: ["DS_ATTR_Y", "DS_ATTR_LINE", "DS_ATTR_NO_SYM"] },
   { uid: twoFitLineB, format: "y_single", attributes: ["DS_ATTR_Y", "DS_ATTR_LINE", "DS_ATTR_NO_SYM"] },
+  // No lineResults entry names twoFitLineC in either analysis, so the
+  // importer records no proved owner for it.
+  { uid: twoFitLineC, format: "y_single", attributes: ["DS_ATTR_Y", "DS_ATTR_LINE", "DS_ATTR_NO_SYM"] },
 ]);
 const twoFitConverted = await convertPrism(twoFitBytes, "regen-590-two-fits.prism");
 const twoFitPlans = await planGraphRegeneration(await JSZip.loadAsync(twoFitBytes), twoFitConverted);
@@ -1389,6 +1398,14 @@ check("R7 two fits import as two analyses", twoFitNodes.length === 2, `${twoFitN
   check(
     "R7 two fits: a graph plotting both lines is not proposed",
     !p.reconstructible && (p.reason ?? "").includes("more than one analysis"),
+    p.reason ?? "reconstructible",
+  );
+}
+{
+  const p = twoFitByTitle("Mixed known/unresolved lines graph");
+  check(
+    "R7 two fits: a graph mixing a resolved line with an unresolved line is not proposed",
+    !p.reconstructible && (p.reason ?? "").includes("can't be proved"),
     p.reason ?? "reconstructible",
   );
 }
