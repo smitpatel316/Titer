@@ -46009,6 +46009,152 @@ check("r2-7 zip: traversal, absolute and backslash entries are refused, and over
   ok("package" in good, `a clean zip must still load: ${JSON.stringify(good)}`);
 });
 
+// Bug #7 remainder (wave 2 tranche 2a lane 3): loadPluginFromZip used to
+// `await entry.async("string")` — full decompression into one string —
+// and only then compare against MAX_PLUGIN_ZIP_ENTRY_BYTES, so a zip bomb
+// (kilobytes compressed, tens of megabytes uncompressed) OOM'd the app
+// before the check ever ran, and a corrupt entry threw out of the loader
+// with no try/catch. The loader now refuses an oversized entry while
+// streaming it, so memory stays bounded by the cap no matter how big the
+// entry is — even when the zip header lies about its size.
+check("bug7 zip-bomb: an oversized entry is rejected without full decompression", async () => {
+  const { loadPluginFromZip } = await import("../src/plugins/index");
+  const { MAX_PLUGIN_ZIP_ENTRY_BYTES } = await import("../src/plugins/loader");
+  const JSZip = (await import("jszip")).default;
+  const goodJson = JSON.stringify({
+    id: "example.hello-analysis",
+    name: "Hello Analysis",
+    version: "1.0.0",
+    apiVersion: "3.0",
+    author: "Titer example author",
+    license: "MIT",
+    permissions: [],
+    analyses: [
+      {
+        id: "hello-mean",
+        label: "Hello mean",
+        tableTypes: ["column"],
+        minColumns: 1,
+        parameters: [],
+        questions: [],
+        compute: { kind: "r", code: "c(mean_value=mean(g0))" },
+      },
+    ],
+  });
+  // 64 MB of zeroes DEFLATEs to ~64 KB — a classic zip bomb. Pre-fix the
+  // loader materialised the whole 64 MB string (plus the chunk array)
+  // before rejecting it, so heap growth tracked the entry size; post-fix
+  // it aborts at the 5 MB cap.
+  const bombBytes = 64 * 1024 * 1024;
+  const zip = new JSZip();
+  zip.file("plugin.json", goodJson);
+  zip.file("README.md", "0".repeat(bombBytes));
+  const bytes = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+  ok(bytes.length < 1024 * 1024, `bomb fixture must stay small compressed (got ${bytes.length} bytes)`);
+  (globalThis as { gc?: () => void }).gc?.();
+  const before = process.memoryUsage().heapUsed;
+  const result = await loadPluginFromZip(bytes, "bomb.zip");
+  const growthMB = (process.memoryUsage().heapUsed - before) / (1024 * 1024);
+  ok("errors" in result, "the zip bomb must be rejected");
+  if ("errors" in result) {
+    ok(result.errors.some((e) => /too large/i.test(e)), `the bomb must fail on size: ${result.errors.join(" ")}`);
+  }
+  ok(
+    growthMB < 32,
+    `loading the bomb must stay bounded by the cap (heap grew ${growthMB.toFixed(1)} MB for a ${
+      bombBytes / 1024 / 1024
+    } MB entry; cap is ${MAX_PLUGIN_ZIP_ENTRY_BYTES / 1024 / 1024} MB)`,
+  );
+  // A header that lies about its size must not bypass the cap: patch the
+  // entry's declared uncompressed size down to 100 bytes in both the
+  // local header (+18) and the central directory (+24) and confirm the
+  // loader still refuses it on the streamed bytes, not the declared size.
+  const patchDeclaredSize = (zipBytes: Uint8Array, name: string, size: number): Uint8Array => {
+    const out = new Uint8Array(zipBytes);
+    const view = new DataView(out.buffer);
+    const needle = new TextEncoder().encode(name);
+    let local = 0;
+    let central = 0;
+    for (let i = 0; i + needle.length <= out.length; i++) {
+      let match = true;
+      for (let j = 0; j < needle.length; j++) {
+        if (out[i + j] !== needle[j]) {
+          match = false;
+          break;
+        }
+      }
+      if (!match) continue;
+      // Local file header: signature PK\x03\x04, filename at +30.
+      if (i >= 30 && view.getUint32(i - 30, true) === 0x04034b50) {
+        view.setUint32(i - 30 + 18, size, true);
+        local++;
+      }
+      // Central directory record: signature PK\x01\x02, filename at +46.
+      if (i >= 46 && view.getUint32(i - 46, true) === 0x02014b50) {
+        view.setUint32(i - 46 + 24, size, true);
+        central++;
+      }
+    }
+    ok(
+      local === 1 && central === 1,
+      `lying-header fixture must patch exactly one local + one central record (got ${local}/${central})`,
+    );
+    return out;
+  };
+  const lying = await loadPluginFromZip(patchDeclaredSize(bytes, "README.md", 100), "lying.zip");
+  ok("errors" in lying, "a zip whose header lies about its entry size must still be rejected");
+  if ("errors" in lying) {
+    ok(
+      lying.errors.some((e) => /too large/i.test(e)),
+      `the lying header must fail on size, not on the declared size: ${lying.errors.join(" ")}`,
+    );
+  }
+  // A corrupt entry is a readable error, not a throw out of the loader.
+  // Note the fixture must corrupt the DEFLATE payload, not a stored byte:
+  // JSZip does not verify CRC32 on read by default, so a flipped byte in
+  // stored data just yields different content — but a corrupted deflate
+  // stream errors out of the inflate worker.
+  const small = new JSZip();
+  small.file("plugin.json", goodJson);
+  small.file("README.md", "hello world, this is a small readme\n".repeat(20));
+  const smallBytes = await small.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+  const corrupt = new Uint8Array(smallBytes);
+  const corruptView = new DataView(corrupt.buffer);
+  const nameNeedle = new TextEncoder().encode("README.md");
+  let dataStart = -1;
+  for (let i = 0; i + nameNeedle.length <= corrupt.length && dataStart < 0; i++) {
+    let match = true;
+    for (let j = 0; j < nameNeedle.length; j++) {
+      if (corrupt[i + j] !== nameNeedle[j]) {
+        match = false;
+        break;
+      }
+    }
+    if (match && i >= 30 && corruptView.getUint32(i - 30, true) === 0x04034b50) {
+      const headerStart = i - 30;
+      dataStart =
+        headerStart + 30 + corruptView.getUint16(headerStart + 26, true) + corruptView.getUint16(headerStart + 28, true);
+    }
+  }
+  ok(dataStart > 0, "corrupt fixture must locate the README data");
+  // Flip several bytes at the start of the deflate payload so the inflate
+  // worker errors (a single flipped byte can occasionally survive as a
+  // different-but-valid stream).
+  for (let k = 0; k < 4; k++) corrupt[dataStart + k] ^= 0xff;
+  let corruptResult: unknown;
+  let corruptThrew: unknown = null;
+  try {
+    corruptResult = await loadPluginFromZip(corrupt, "corrupt.zip");
+  } catch (err) {
+    corruptThrew = err;
+  }
+  ok(corruptThrew === null, `a corrupt entry must not throw out of the loader (threw: ${String(corruptThrew)})`);
+  ok(
+    corruptResult !== undefined && typeof corruptResult === "object" && "errors" in (corruptResult as object),
+    `a corrupt entry must come back as errors: ${JSON.stringify(corruptResult)}`,
+  );
+});
+
 check("plugin-sdk hello: verifyHelloPlugin numbers", async () => {
   const { clearPluginRegistry, verifyHelloPlugin } = await import("../src/plugins/index");
   clearPluginRegistry();
