@@ -44,17 +44,22 @@ import {
 } from "./linked-data";
 import {
   clearDecimalsForRange,
+  clearSavedPasteSpecialOptions,
   columnsBeyond,
   dataEdge,
+  defaultPasteSpecialOptions,
   fillRange,
   findCells,
   freshColumnNames,
+  loadSavedPasteSpecialOptions,
   parseTSV,
   pasteSpecialBlock,
   pasteNames,
+  plainPasteBlock,
   renameColumn,
   renameGroup,
   renameSubgroup,
+  savePasteSpecialOptions,
   setColumnWidth,
   toHTMLTable,
   toTSV,
@@ -570,32 +575,28 @@ export function Grid({
     if (data.linkedPaste) update({ ...data, linkedPaste: undefined }, "Break Link");
   };
 
+  // Plain Ctrl+V honours the remembered Paste Special options (seq 428
+  // remainder): Prism's Import and Paste Special Choices are one dialog
+  // for Import AND Paste Special, so its Source-tab choices govern pasting
+  // generally — with many-digits remembered on, a plain paste takes the
+  // HTML clipboard's full-precision values, as Paste Special does. With
+  // both options off (Prism's defaults) this is exactly the text paste it
+  // always was.
   const onPaste = (e: React.ClipboardEvent) => {
     if (editing) return;
     e.preventDefault();
-    const block = parseTSV(e.clipboardData.getData("text/plain"));
+    const opts = loadSavedPasteSpecialOptions() ?? defaultPasteSpecialOptions();
+    const block = plainPasteBlock(e.clipboardData.getData("text/html") || null, e.clipboardData.getData("text/plain"), opts);
     const single = block.length === 1 && block[0].length === 1;
     // One value pasted over a selection fills it, as in Excel.
     if (single && (range.r0 !== range.r1 || range.c0 !== range.c1)) {
       const g = fillable(range);
-      write(
-        g.r0,
-        g.c0,
-        Array.from({ length: g.r1 - g.r0 + 1 }, () => Array(g.c1 - g.c0 + 1).fill(block[0][0])),
-        "Paste",
-      );
+      const filled = Array.from({ length: g.r1 - g.r0 + 1 }, () => Array(g.c1 - g.c0 + 1).fill(block[0][0]));
+      let next = writeBlock(data, g.r0, g.c0, filled, type, separator);
+      if (opts.manyDigits) next = clearDecimalsForRange(next, g.c0, filled[0].length);
+      update(next, "Paste");
     } else {
-      write(range.r0, range.c0, block, "Paste");
-      const beyond = columnsBeyond(data, range.c0, block);
-      if (beyond)
-        void alert(
-          "Some Values Weren't Pasted",
-          `${beyond === 1 ? "1 column" : `${beyond} columns`} didn't fit in the table. Add groups or sub-columns in the Groups panel, then paste again.`,
-        );
-      setSel({
-        anchor: { r: range.r0, c: range.c0 },
-        focus: clampPoint({ r: range.r0 + block.length - 1, c: range.c0 + block[0].length - 1 }),
-      });
+      pasteBlock(block, "Paste", { manyDigits: opts.manyDigits });
     }
   };
 
@@ -683,6 +684,9 @@ export function Grid({
     transpose: boolean;
     olderTextFormat: boolean;
     manyDigits: boolean;
+    /** Prism's "Use these settings as the default for Import and Paste
+     *  Special." (walk2/07 item 33) — checked here, saved on Paste. */
+    saveAsDefault: boolean;
   } | null>(null);
 
   /** The clipboard's text, or null when it can't be read (no permission, or
@@ -771,19 +775,23 @@ export function Grid({
   };
 
   /** Edit ▸ Paste Special…: offers the clipboard with Values / Transpose,
-   *  plus the two Prism Source-tab options (seq 428). */
+   *  plus the two Prism Source-tab options (seq 428) — seeded from the
+   *  remembered defaults (seq 428 remainder), not reset to off each time. */
   const openPasteSpecial = async () => {
     const clip = await readClipboardFormats();
     if (clip === null) {
       void alert("Nothing to Paste", "The clipboard is empty or couldn't be read. Copy some cells first, then try again.");
       return;
     }
-    setPasteOffer({ text: clip.text, html: clip.html, transpose: false, olderTextFormat: false, manyDigits: false });
+    const saved = loadSavedPasteSpecialOptions() ?? defaultPasteSpecialOptions();
+    setPasteOffer({ text: clip.text, html: clip.html, transpose: false, ...saved, saveAsDefault: false });
     focusGrid();
   };
 
   const confirmPasteSpecial = () => {
     if (!pasteOffer) return;
+    if (pasteOffer.saveAsDefault)
+      savePasteSpecialOptions({ olderTextFormat: pasteOffer.olderTextFormat, manyDigits: pasteOffer.manyDigits });
     const block = pasteSpecialBlock(pasteOffer.html, pasteOffer.text, {
       olderTextFormat: pasteOffer.olderTextFormat,
       manyDigits: pasteOffer.manyDigits,
@@ -1310,6 +1318,23 @@ export function Grid({
             />
             Paste older text-based clipboard format. Not recommended.
           </label>
+          <label className="flex items-center gap-1 text-regular">
+            <input
+              type="checkbox"
+              checked={pasteOffer.saveAsDefault}
+              onChange={(e) => setPasteOffer({ ...pasteOffer, saveAsDefault: e.target.checked })}
+            />
+            Use these settings as the default for Import and Paste Special.
+          </label>
+          <Button
+            size="small"
+            onClick={() => {
+              clearSavedPasteSpecialOptions();
+              setPasteOffer({ ...pasteOffer, olderTextFormat: false, manyDigits: false, saveAsDefault: false });
+            }}
+          >
+            Restore original defaults
+          </Button>
         </div>
       )}
       <CreateSeriesDialog open={series !== null} target={seriesTarget} onClose={() => setSeries(null)} onGenerate={runSeries} />
