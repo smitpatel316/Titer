@@ -34340,7 +34340,7 @@
     "n": 16
    }
   ],
-  "notes": "Cox proportional-hazards regression of survival in “Time” (status “Status”: 1 = event, 0 = censored) on 2 covariate(s): Trt, Age. Ties handled by the Efron method. Covariates were entered as recorded (no centring — centring does not change a Cox slope, and the model has no intercept). Log partial likelihood -22.18 (vs -23.54 at β = 0). Proportional-hazards assumption not tested in this version — see sub-task 3 (diagnostics). Only 12 events for 2 covariate(s) (6 per covariate) — fewer than 10 per covariate, so hazard ratios are imprecise.",
+  "notes": "Cox proportional-hazards regression of survival in “Time” (status “Status”: 1 = event, 0 = censored) on 2 covariate(s): Trt, Age. Ties handled by the Efron method. Hazard ratios show 95% Wald confidence intervals. Covariates were entered as recorded (no centring — centring does not change a Cox slope, and the model has no intercept). Log partial likelihood -22.18 (vs -23.54 at β = 0). Proportional-hazards assumption not tested in this version — see sub-task 3 (diagnostics). Only 12 events for 2 covariate(s) (6 per covariate) — fewer than 10 per covariate, so hazard ratios are imprecise.",
   "coefficients": [
    {
     "term": "Trt",
@@ -34349,8 +34349,8 @@
     "t": -1.501279103,
     "p": 0.1332833877,
     "hazardRatio": 0.3730863256,
-    "low": 0.102989709,
-    "high": 1.351527329
+    "low": 0.102989708,
+    "high": 1.351527343
    },
    {
     "term": "Age",
@@ -34359,8 +34359,8 @@
     "t": -0.5861401581,
     "p": 0.5577813317,
     "hazardRatio": 0.965530815,
-    "low": 0.858670243,
-    "high": 1.085690068
+    "low": 0.8586702422,
+    "high": 1.085690069
    }
   ]
  },
@@ -34463,7 +34463,7 @@
     "n": 16
    }
   ],
-  "notes": "Cox proportional-hazards regression of survival in “Time” (status “Status”: 1 = event, 0 = censored) on 2 covariate(s): Trt, Age. Ties handled by the Efron method. Covariates were entered as recorded (no centring — centring does not change a Cox slope, and the model has no intercept). Log partial likelihood -22.18 (vs -23.54 at β = 0). Proportional-hazards assumption not tested in this version — see sub-task 3 (diagnostics). Only 12 events for 2 covariate(s) (6 per covariate) — fewer than 10 per covariate, so hazard ratios are imprecise.",
+  "notes": "Cox proportional-hazards regression of survival in “Time” (status “Status”: 1 = event, 0 = censored) on 2 covariate(s): Trt, Age. Ties handled by the Efron method. Hazard ratios show 95% Wald confidence intervals. Covariates were entered as recorded (no centring — centring does not change a Cox slope, and the model has no intercept). Log partial likelihood -22.18 (vs -23.54 at β = 0). Proportional-hazards assumption not tested in this version — see sub-task 3 (diagnostics). Only 12 events for 2 covariate(s) (6 per covariate) — fewer than 10 per covariate, so hazard ratios are imprecise.",
   "coefficients": [
    {
     "term": "Trt",
@@ -34472,8 +34472,8 @@
     "t": -1.501279103,
     "p": 0.1332833877,
     "hazardRatio": 0.3730863256,
-    "low": 0.102989709,
-    "high": 1.351527329
+    "low": 0.102989708,
+    "high": 1.351527343
    },
    {
     "term": "Age",
@@ -34482,8 +34482,8 @@
     "t": -0.5861401581,
     "p": 0.5577813317,
     "hazardRatio": 0.965530815,
-    "low": 0.858670243,
-    "high": 1.085690068
+    "low": 0.8586702422,
+    "high": 1.085690069
    }
   ]
  },
@@ -34578,7 +34578,7 @@
     "n": 16
    }
   ],
-  "notes": "Cox proportional-hazards regression of survival in “Time” (status “Status”: 1 = event, 0 = censored) on 1 covariate(s): Trt. Ties handled by the Efron method. Covariates were entered as recorded (no centring — centring does not change a Cox slope, and the model has no intercept). Log partial likelihood -22.36 (vs -23.54 at β = 0). Proportional-hazards assumption not tested in this version — see sub-task 3 (diagnostics).",
+  "notes": "Cox proportional-hazards regression of survival in “Time” (status “Status”: 1 = event, 0 = censored) on 1 covariate(s): Trt. Ties handled by the Efron method. Hazard ratios show 95% Wald confidence intervals. Covariates were entered as recorded (no centring — centring does not change a Cox slope, and the model has no intercept). Log partial likelihood -22.36 (vs -23.54 at β = 0). Proportional-hazards assumption not tested in this version — see sub-task 3 (diagnostics).",
   "coefficients": [
    {
     "term": "Trt",
@@ -34587,8 +34587,8 @@
     "t": -1.519623478,
     "p": 0.1286056338,
     "hazardRatio": 0.3672084104,
-    "low": 0.1008672533,
-    "high": 1.336826496
+    "low": 0.1008672522,
+    "high": 1.336826509
    }
   ]
  },
@@ -34691,7 +34691,7 @@
     "n": 16
    }
   ],
-  "notes": "Cox proportional-hazards regression of survival in “Time” (status “Status”: 1 = event, 0 = censored) on 2 covariate(s): Trt, Age. Ties handled by the Breslow method. Covariates were entered as recorded (no centring — centring does not change a Cox slope, and the model has no intercept). Log partial likelihood -22.18 (vs -23.54 at β = 0). Proportional-hazards assumption not tested in this version — see sub-task 3 (diagnostics). Only 12 events for 2 covariate(s) (6 per covariate) — fewer than 10 per covariate, so hazard ratios are imprecise.",
+  "notes": "Cox proportional-hazards regression of survival in “Time” (status “Status”: 1 = event, 0 = censored) on 2 covariate(s): Trt, Age. Ties handled by the Breslow method. Hazard ratios show 95% Wald confidence intervals. Covariates were entered as recorded (no centring — centring does not change a Cox slope, and the model has no intercept). Log partial likelihood -22.18 (vs -23.54 at β = 0). Proportional-hazards assumption not tested in this version — see sub-task 3 (diagnostics). Only 12 events for 2 covariate(s) (6 per covariate) — fewer than 10 per covariate, so hazard ratios are imprecise.",
   "coefficients": [
    {
     "term": "Trt",
@@ -34700,8 +34700,8 @@
     "t": -1.501279103,
     "p": 0.1332833877,
     "hazardRatio": 0.3730863256,
-    "low": 0.102989709,
-    "high": 1.351527329
+    "low": 0.102989708,
+    "high": 1.351527343
    },
    {
     "term": "Age",
@@ -34710,8 +34710,8 @@
     "t": -0.5861401581,
     "p": 0.5577813317,
     "hazardRatio": 0.965530815,
-    "low": 0.858670243,
-    "high": 1.085690068
+    "low": 0.8586702422,
+    "high": 1.085690069
    }
   ]
  },

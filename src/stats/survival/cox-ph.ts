@@ -167,8 +167,6 @@ export async function runCoxPH(
   }
   const censored = n - events;
 
-  const censored = n - events;
-
   const ties = params?.ties ?? "efron";
   const interval = params?.interval ?? "wald";
   if (ties !== "efron" && ties !== "breslow" && ties !== "exact") {
@@ -266,7 +264,11 @@ cox_prof_ci<-function(bhat,se,i,method){
   // monotone likelihood) are collected, not muffled away: the fit reports
   // them in notes. The Exact path fits from the Efron coxph coefficients
   // (a good start, and the fallback when the exact calculation is
-  // infeasible — a tied group above the DP cap of 12 events).
+  // infeasible — a tied group above the DP cap of 12 events). Note the
+  // Hessian sign: optim's hessian is the Hessian of the log-likelihood as
+  // supplied (negative at the maximum), so the covariance is solve(-hess),
+  // not solve(hess) — the latter inverts to a negative variance and trips
+  // the positive-diagonal guard below.
   const coxphTies = ties === "exact" ? "efron" : ties;
   const coefAssigns = Array.from(
     { length: p },
@@ -285,7 +287,7 @@ cox_prof_ci<-function(bhat,se,i,method){
     `if(useExact){` +
     `b0<-as.numeric(coef(m));` +
     `opt<-optim(b0,function(b) cox_ll(b,"exact"),control=list(fnscale=-1,maxit=500,reltol=1e-10),method="BFGS",hessian=TRUE);` +
-    `bh<-opt$par;V<-tryCatch(solve(opt$hessian),error=function(e) NULL);` +
+    `bh<-opt$par;V<-tryCatch(solve(-opt$hessian),error=function(e) NULL);` +
     `if(is.null(V) || any(!is.finite(V)) || any(diag(V)<=0)) stop("the Exact fit could not estimate standard errors — the likelihood is flat (the data may separate the outcome)");` +
     `seh<-sqrt(diag(V));` +
     `ll1<-cox_ll(bh,"exact");ll0<-cox_ll(rep(0,length(bh)),"exact");` +

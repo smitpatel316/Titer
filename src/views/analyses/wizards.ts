@@ -6096,7 +6096,13 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           status: a.status as string,
           covariates: a.covariates as string[],
           ties: (a.ties as CoxPHParams["ties"] | undefined) ?? "efron",
-          ...(a.interval !== undefined ? { interval: a.interval as CoxPHParams["interval"] } : {}),
+          // Wald is the saved default (the stored-answers reader injects
+          // it for analyses saved without an interval, so reopening one
+          // shows Wald selected): only a non-default interval is stored,
+          // so stored params round-trip exactly (seq 373).
+          ...(a.interval !== undefined && a.interval !== "wald"
+            ? { interval: a.interval as CoxPHParams["interval"] }
+            : {}),
           ...(stratifyBy !== "none" && covariates.includes(stratifyBy)
             ? { stratifyBy }
             : {}),

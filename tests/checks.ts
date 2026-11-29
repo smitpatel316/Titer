@@ -24625,6 +24625,125 @@ check("a missing stratify column does not error the Cox analysis (FF-F17)", asyn
   );
 });
 
+// TITER-591 (Prism 11 parity): Exact ties and profile-likelihood intervals
+// for Cox regression. The live Prism 11.2 fixture from the issue — 12 rows,
+// one tied pair at time 2 — with Prism's displayed-precision expectations.
+// Exact is the Kalbfleisch–Prentice marginal likelihood, NOT R's
+// ties="exact" (exact conditional likelihood: beta 0.9605, HR 2.613 on this
+// fixture). R's confint(coxph) is NOT the profile interval either (it gives
+// Wald-like values: Efron 0.966–6.836 where the profile is 1.045–7.913), so
+// the profile assertions below also pin that the runner no longer uses it.
+check("TITER-591: Cox Exact ties + profile-likelihood intervals match Prism 11.2", async () => {
+  const data: TableData = {
+    columns: ["Title", "Time", "Status", "X"],
+    rows: [
+      ["", "1", "1", "1.1"],
+      ["", "2", "1", "0.1"],
+      ["", "2", "1", "1.6"],
+      ["", "3", "0", "0.5"],
+      ["", "4", "1", "-0.4"],
+      ["", "5", "0", "0.8"],
+      ["", "6", "1", "1.4"],
+      ["", "7", "1", "-0.8"],
+      ["", "8", "0", "-1.7"],
+      ["", "9", "1", "0.3"],
+      ["", "10", "0", "-0.2"],
+      ["", "11", "1", "-1.1"],
+    ],
+  };
+  const params = { time: "Time", status: "Status", covariates: ["X"] };
+  const coefOf = (out: Exclude<Awaited<ReturnType<typeof runAnalysis>>, { error: string }>) =>
+    (out.coefficients ?? [])[0]!;
+  // Exact + profile: Prism's Exact 0.9542 / HR 2.597 / HR CI 1.048–8.134.
+  const exact = await runAnalysis("cox-proportional-hazards", data, { ...params, ties: "exact", interval: "profile" });
+  if ("error" in exact) throw new Error(exact.error);
+  const ec = coefOf(exact);
+  close(ec.estimate, 0.9542, 5e-5, "exact beta");
+  close(ec.hazardRatio, 2.597, 5e-4, "exact HR");
+  close(ec.low, 1.048, 5e-4, "exact profile HR low");
+  close(ec.high, 8.134, 5e-4, "exact profile HR high");
+  ok(exact.notes?.includes("Exact (Kalbfleisch–Prentice marginal likelihood"), exact.notes);
+  ok(exact.notes?.includes("profile-likelihood"), exact.notes);
+  // Efron + profile: 0.9440 / 2.570 / 1.045–7.913.
+  const efron = await runAnalysis("cox-proportional-hazards", data, { ...params, ties: "efron", interval: "profile" });
+  if ("error" in efron) throw new Error(efron.error);
+  const fc = coefOf(efron);
+  close(fc.estimate, 0.944, 5e-5, "efron beta");
+  close(fc.hazardRatio, 2.57, 5e-4, "efron HR");
+  close(fc.low, 1.045, 5e-4, "efron profile HR low");
+  close(fc.high, 7.913, 5e-4, "efron profile HR high");
+  // Breslow + profile: 0.9202 / 2.510 / 1.026–7.646.
+  const breslow = await runAnalysis("cox-proportional-hazards", data, { ...params, ties: "breslow", interval: "profile" });
+  if ("error" in breslow) throw new Error(breslow.error);
+  const bc = coefOf(breslow);
+  close(bc.estimate, 0.9202, 5e-5, "breslow beta");
+  close(bc.hazardRatio, 2.51, 5e-4, "breslow HR");
+  close(bc.low, 1.026, 5e-4, "breslow profile HR low");
+  close(bc.high, 7.646, 5e-4, "breslow profile HR high");
+  // No interval keeps Wald (the saved default): the CIs are exp(beta ±
+  // 1.96·SE), not the profile values above.
+  const wald = await runAnalysis("cox-proportional-hazards", data, { ...params, ties: "efron" });
+  if ("error" in wald) throw new Error(wald.error);
+  const wc = coefOf(wald);
+  close(wc.low, Math.exp(wc.estimate! - 1.959964 * wc.stdError!), 1e-9, "wald HR low");
+  close(wc.high, Math.exp(wc.estimate! + 1.959964 * wc.stdError!), 1e-9, "wald HR high");
+  ok(Math.abs((wc.low ?? 0) - 1.045) > 0.05, "wald low is not the profile low");
+  ok(wald.notes?.includes("Wald confidence intervals"), wald.notes);
+  // Wizard: offers Exact and the interval choice (profile first — the
+  // pre-selected default), finish carries both, and an omitted interval
+  // stays omitted (F12: saved Wald defaults survive).
+  const qs = WIZARDS["cox-proportional-hazards"]!
+    .questions({}, readTable(data))
+    .filter((q): q is Question => q !== false);
+  const tiesQ = qs.find((q) => q.id === "ties");
+  ok(tiesQ?.kind === "choice" && tiesQ.options.some((o) => o.value === "exact"), "wizard offers Exact ties");
+  const intQ = qs.find((q) => q.id === "interval");
+  ok(intQ?.kind === "choice", "wizard offers the interval choice");
+  if (intQ?.kind === "choice") deepStrictEqual(intQ.options.map((o) => o.value), ["profile", "wald"]);
+  deepStrictEqual(
+    WIZARDS["cox-proportional-hazards"]!.finish({ ...params, ties: "exact", interval: "profile" }, readTable(data)),
+    { type: "cox-proportional-hazards", params: { ...params, ties: "exact", interval: "profile" } },
+  );
+  deepStrictEqual(WIZARDS["cox-proportional-hazards"]!.finish({ ...params, ties: "efron" }, readTable(data)), {
+    type: "cox-proportional-hazards",
+    params: { ...params, ties: "efron" },
+  });
+  // Wald is the saved default: even an explicitly answered "wald" is not
+  // stored, so stored params round-trip exactly (seq 373) and reopening a
+  // saved analysis shows Wald selected again.
+  deepStrictEqual(
+    WIZARDS["cox-proportional-hazards"]!.finish({ ...params, ties: "efron", interval: "wald" }, readTable(data)),
+    { type: "cox-proportional-hazards", params: { ...params, ties: "efron" } },
+  );
+  // A separating covariate makes the profile interval unbounded on the side
+  // the likelihood never closes: the bound is null and named, never a
+  // fabricated number. All events have X = 0, all censored rows X = 1, so
+  // the likelihood rises without bound as beta -> -infinity.
+  const sep: TableData = {
+    columns: ["Title", "Time", "Status", "X"],
+    rows: [
+      ["", "1", "1", "0"],
+      ["", "2", "1", "0"],
+      ["", "3", "1", "0"],
+      ["", "4", "0", "1"],
+      ["", "5", "0", "1"],
+      ["", "6", "0", "1"],
+    ],
+  };
+  const sepOut = await runAnalysis("cox-proportional-hazards", sep, {
+    time: "Time",
+    status: "Status",
+    covariates: ["X"],
+    interval: "profile",
+  });
+  if ("error" in sepOut) throw new Error(sepOut.error);
+  const sc = coefOf(sepOut);
+  strictEqual(sc.low, null);
+  ok(sc.high !== null && Number.isFinite(sc.high), "unbounded profile keeps a finite upper bound");
+  ok(sepOut.notes?.includes("profile-likelihood interval for “X” is unbounded on the lower side"), sepOut.notes);
+});
+
+
 // R3-23: a constant or collinear predictor was aliased by R —
 // summary(m)$coefficients drops the aliased row, so co[t + 1, ] crashed
 // with "subscript out of bounds". The runners now check is.na(coef(m))
@@ -26880,7 +26999,7 @@ check("the McNemar wizard confirms paired data and defaults the correction on", 
   );
 });
 
-check("the Cox wizard asks time, status, covariates, stratifier and ties, with binary-only stratification", () => {
+check("the Cox wizard asks time, status, covariates, stratifier, ties and interval, with binary-only stratification", () => {
   const data: TableData = {
     columns: ["Title", "Time", "Status", "Trt", "Age"],
     rows: [
@@ -26891,7 +27010,7 @@ check("the Cox wizard asks time, status, covariates, stratifier and ties, with b
   };
   const asked = (a: Record<string, string>) =>
     WIZARDS["cox-proportional-hazards"]!.questions(a, readTable(data)).flatMap((q) => (q ? [q.id] : []));
-  deepStrictEqual(asked({}), ["time", "status", "covariates", "stratifyBy", "ties"]);
+  deepStrictEqual(asked({}), ["time", "status", "covariates", "stratifyBy", "ties", "interval"]);
   const qs = WIZARDS["cox-proportional-hazards"]!.questions({}, readTable(data)).filter(
     (q): q is Question => q !== false,
   );
