@@ -453,6 +453,17 @@ function followChildren(doc: ScriptDoc, tableId: string) {
   for (const child of Object.values(doc.nodes)) {
     if (child.parentId === tableId) doc.nodes[child.id] = followTable(child, {}, table.data.columns);
   }
+  // Issue 33 remainder: a scripted table edit (ClearTable, Paste, Import,
+  // SetYReplicates, …) stales the numbers a non-frozen child analysis ran
+  // on — drop its saved result with them, as the store's updateTable does
+  // for a hand edit, so `titer_read_results` re-runs instead of serving
+  // pre-edit numbers. Frozen analyses keep theirs by design.
+  for (const child of Object.values(doc.nodes)) {
+    if (child.type === "analysis" && child.parentId === tableId && !child.frozen && child.cachedResult) {
+      const { cachedResult: _, ...rest } = child;
+      doc.nodes[child.id] = rest;
+    }
+  }
   // The tables computed from this one follow its new values, recursively.
   for (const t of Object.values(doc.nodes)) {
     if (t.transform?.from === tableId && t.data) {

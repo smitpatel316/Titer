@@ -1009,7 +1009,28 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         // Its values changed, not only a column's width: the tables computed from it follow.
         const old = before.data;
         const same = (k: "rows" | "columns" | "excluded" | "cellBackgrounds" | "groups" | "replicates") => old?.[k] === data[k];
-        if (same("rows") && same("columns") && same("excluded") && same("cellBackgrounds") && same("groups") && same("replicates")) return;
+        // Issue 33 remainder: a metadata-only edit stales the old numbers
+        // too — the X conversion is what an XY analysis reads, a hand-set
+        // variable type decides how a column is analysed, a level order
+        // feeds the analysis — but none of them moves `rows` or `columns`,
+        // so the value check above passes them by. Compare by value: the
+        // refreshes above return the same object when nothing moved, so a
+        // changed value here is a real edit.
+        const sameMeta = (k: "xFormat" | "xConversion" | "variableTypes" | "levelOrder") =>
+          JSON.stringify(old?.[k] ?? null) === JSON.stringify(data[k] ?? null);
+        if (
+          same("rows") &&
+          same("columns") &&
+          same("excluded") &&
+          same("cellBackgrounds") &&
+          same("groups") &&
+          same("replicates") &&
+          sameMeta("xFormat") &&
+          sameMeta("xConversion") &&
+          sameMeta("variableTypes") &&
+          sameMeta("levelOrder")
+        )
+          return;
         // Issue 33: the values a non-frozen child analysis ran on are
         // gone — drop its saved result with them, so the sheet (and
         // `titer_read_results`) re-run instead of serving pre-edit
@@ -1142,6 +1163,18 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       // One dispatch, one undo step: the table update (which follows the
       // table's other children) plus the orphaning below — then the type
       // flip, so the update funnel still sees the Column table it edits.
+      // The updateTable below drops cachedResult from non-frozen child
+      // analyses (Issue 33) — but an analysis orphaned by the conversion
+      // keeps its result, frozen or not (seq 309's removeDataSet rule:
+      // the column test it ran does not run on a nested table, so its
+      // saved numbers are the record of what ran). Snapshot the
+      // orphans' results first, restore them when orphaning.
+      const orphanedResults = new Map(
+        (detached.childOrder[action.id] ?? [])
+          .map((id) => detached.nodes[id])
+          .filter((n): n is ProjectNode => !!n && n.type === "analysis" && n.cachedResult != null)
+          .map((n) => [n.id, n.cachedResult] as const),
+      );
       const after = applyAction(detached, {
         type: "updateTable",
         id: action.id,
@@ -1160,7 +1193,18 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       );
       for (const id of orphanIds) {
         const n = nodes[id];
-        if (n) nodes[id] = { ...n, parentId: null, orphaned: true, sourceTableName: node.name };
+        if (!n) continue;
+        // The orphaned analysis keeps the result it ran on — frozen or
+        // not — which the updateTable invalidation above dropped from
+        // the live ones (Issue 33 remainder; same rule as removeDataSet).
+        const kept = orphanedResults.get(id);
+        nodes[id] = {
+          ...n,
+          parentId: null,
+          orphaned: true,
+          sourceTableName: node.name,
+          ...(kept != null ? { cachedResult: kept } : {}),
+        };
       }
       // A graph keeps drawing the converted table, but its sets named the
       // old datasets, which are gone — drop those names, as removeDataSet

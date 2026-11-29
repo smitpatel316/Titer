@@ -30524,6 +30524,163 @@ check("seq 309 MCP: edit-table add-data-set / reorder-data-set / remove-data-set
   strictEqual(harness.state().nodes.a1?.orphaned, true);
 });
 
+// ── Bug 33 remainder: stale results ──────────────────────────────────────
+
+check("bug33: converting a Column table to Nested orphans its analyses with their saved results", () => {
+  // The cached result must match its test, or the loader drops it on reload.
+  const anovaResult: AnalysisResult = { testType: "anova", stats: [{ label: "F", value: 2 }], groups: [], notes: "" };
+  const column: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "Assay",
+    parentId: null,
+    tableType: "column",
+    data: {
+      columns: ["Title", "A", "B"],
+      rows: [
+        ["r1", "1", "2"],
+        ["r2", "3", "4"],
+        ["r3", "5", "6"],
+        ["r4", "7", "8"],
+        ["r5", "9", "10"],
+        ["r6", "11", "12"],
+      ],
+    },
+  };
+  const live: ProjectNode = {
+    id: "a1",
+    type: "analysis",
+    name: "A test",
+    parentId: "t1",
+    analysisType: "anova",
+    cachedResult: anovaResult,
+  };
+  const frozen: ProjectNode = {
+    id: "a2",
+    type: "analysis",
+    name: "Frozen test",
+    parentId: "t1",
+    analysisType: "anova",
+    frozen: true,
+    cachedResult: anovaResult,
+  };
+  let s = reducer(makeInitialState(), {
+    type: "load",
+    nodes: { t1: column, a1: live, a2: frozen },
+    rootOrder: ["t1"],
+    childOrder: { t1: ["a1", "a2"] },
+    activeNodeId: "t1",
+    filePath: null,
+  });
+  s = reducer(s, {
+    type: "convertTableToNested",
+    id: "t1",
+    data: convertColumnToNested(column.data!, { subgroups: 2, replicates: 3, subgroupLabels: ["S1", "S2"] }),
+    label: "Convert to Nested",
+  });
+  strictEqual(s.nodes.t1.tableType, "nested");
+  // Both analyses are orphaned — a column test does not run on a nested
+  // table — and both keep the result they ran on, frozen or not.
+  for (const id of ["a1", "a2"]) {
+    const orphan = s.nodes[id];
+    strictEqual(orphan.orphaned, true);
+    strictEqual(orphan.parentId, null);
+    deepStrictEqual(orphan.cachedResult, anovaResult);
+    strictEqual(s.rootOrder.includes(id), true);
+  }
+  deepStrictEqual(s.childOrder.t1, []);
+});
+
+check("bug33: metadata-only table edits clear non-frozen child results (x-format, variable type, level order)", () => {
+  // X format on an XY table: the cells keep their text, but the conversion
+  // is what the analyses see, so the pre-edit numbers are stale.
+  const xy: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "Dose",
+    parentId: null,
+    tableType: "xy",
+    data: { columns: ["Title", "X", "A:Y1"], rows: [["r1", "0", "1"], ["r2", "1", "2"]] },
+  };
+  const xyLive: ProjectNode = {
+    id: "a1",
+    type: "analysis",
+    name: "Fit",
+    parentId: "t1",
+    analysisType: "linear-regression",
+    cachedResult: frozenResult,
+  };
+  const xyFrozen: ProjectNode = { ...xyLive, id: "a2", name: "Frozen fit", frozen: true };
+  let s = reducer(makeInitialState(), {
+    type: "load",
+    nodes: { t1: xy, a1: xyLive, a2: xyFrozen },
+    rootOrder: ["t1"],
+    childOrder: { t1: ["a1", "a2"] },
+    activeNodeId: "t1",
+    filePath: null,
+  });
+  s = reducer(s, {
+    type: "updateTable",
+    id: "t1",
+    data: changeXFormat(xy.data!, "date", { units: "days" }),
+    label: "Change X Format",
+  });
+  strictEqual(s.nodes.a1.cachedResult, undefined);
+  deepStrictEqual(s.nodes.a2.cachedResult, frozenResult);
+
+  // Variable type on a Multiple Variables table: the type decides how the
+  // column is analysed, so a hand-set type stales the old result.
+  const mv: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "Vars",
+    parentId: null,
+    tableType: "multiple",
+    data: { columns: ["Title", "Sex", "Age"], rows: [["r1", "M", "30"], ["r2", "F", "28"]] },
+  };
+  const mvLive: ProjectNode = {
+    id: "a1",
+    type: "analysis",
+    name: "Stats",
+    parentId: "t1",
+    analysisType: "anova",
+    cachedResult: { testType: "anova", stats: [{ label: "F", value: 2 }], groups: [], notes: "" },
+  };
+  let m = reducer(makeInitialState(), {
+    type: "load",
+    nodes: { t1: mv, a1: mvLive },
+    rootOrder: ["t1"],
+    childOrder: { t1: ["a1"] },
+    activeNodeId: "t1",
+    filePath: null,
+  });
+  m = reducer(m, {
+    type: "updateTable",
+    id: "t1",
+    data: setVariableType(mv.data!, "Sex", "categorical"),
+    label: "Set Variable Type",
+  });
+  strictEqual(m.nodes.a1.cachedResult, undefined);
+
+  // Level order on the same table: the order feeds the analysis, so
+  // re-ordering the levels stales the old result too.
+  let l = reducer(makeInitialState(), {
+    type: "load",
+    nodes: { t1: mv, a1: mvLive },
+    rootOrder: ["t1"],
+    childOrder: { t1: ["a1"] },
+    activeNodeId: "t1",
+    filePath: null,
+  });
+  l = reducer(l, {
+    type: "updateTable",
+    id: "t1",
+    data: setLevelOrder(mv.data!, "Sex", ["F", "M"]),
+    label: "Set Level Order",
+  });
+  strictEqual(l.nodes.a1.cachedResult, undefined);
+});
+
 // ── Clone a graph ────────────────────────────────────────────────────────
 
 // Deterministic ids for the clone plan: `table-c1`, `analysis-c2`, … in creation order.
@@ -40475,6 +40632,40 @@ check("script: DeleteAllDataSets clears every table and drops its analyses and g
     [null, null, null, null],
   ]);
   deepStrictEqual(result.doc.childOrder, { t1: [] });
+});
+
+check("bug33: a scripted table edit clears non-frozen child results, and frozen ones keep theirs", () => {
+  const doc = scriptDoc();
+  const fit: AnalysisResult = {
+    testType: "linear-regression",
+    stats: [{ label: "Slope", value: 2 }],
+    groups: [],
+    notes: "",
+  };
+  doc.nodes.a1 = {
+    id: "a1",
+    type: "analysis",
+    name: "Fit",
+    parentId: "t1",
+    analysisType: "linear-regression",
+    cachedResult: fit,
+  };
+  doc.nodes.a2 = {
+    id: "a2",
+    type: "analysis",
+    name: "Frozen fit",
+    parentId: "t1",
+    analysisType: "linear-regression",
+    frozen: true,
+    cachedResult: fit,
+  };
+  doc.childOrder.t1 = ["g1", "a1", "a2"];
+  const result = runScript(doc, "ClearTable");
+  strictEqual(result.stopped, false);
+  // ClearTable rewrites the table's values — the live fit ran on the old
+  // ones, so its saved result goes; the frozen fit keeps its result.
+  strictEqual(result.doc.nodes.a1.cachedResult, undefined);
+  deepStrictEqual(result.doc.nodes.a2.cachedResult, fit);
 });
 
 check("script: SetInfo sets values, names and appends notes; SetValueToInfo copies a cell", () => {

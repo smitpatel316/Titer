@@ -2911,7 +2911,7 @@ pub fn mcp_publish_snapshot(window: tauri::WebviewWindow, state: State<McpState>
     // `titer_read_results` would keep serving the pre-edit numbers while
     // the analysis sheet is closed.
     let dropped: Vec<String> = match inner.snapshots.get(&label) {
-        Some(old) => dropped_cached_results(old, &snapshot),
+        Some(old) => results_dropped_by_publish(old, &snapshot),
         None => Vec::new(),
     };
     for id in dropped {
@@ -10975,6 +10975,15 @@ fn dropped_cached_results(old: &serde_json::Value, new: &serde_json::Value) -> V
         .collect()
 }
 
+/// The session results a publish drops (Issue 33): every result whose
+/// saved `cachedResult` the new snapshot no longer carries — the frontend
+/// cleared it when the analysis's table changed — plus, once the
+/// remainder lands, the results staled by a table-data change between the
+/// two snapshots (see `stale_results_from_table_edits`).
+fn results_dropped_by_publish(old: &serde_json::Value, new: &serde_json::Value) -> Vec<String> {
+    dropped_cached_results(old, new)
+}
+
 /// The snapshot's saved order for `key` (`rootOrder`), as ids — the
 /// project's own order, which the list tools must report (BUG-13: both
 /// list tools sorted by name instead, so a reorder read back as a no-op).
@@ -12401,6 +12410,33 @@ mod tests {
             "a1": { "id": "a1", "type": "analysis", "cachedResult": { "notes": "fresh" } },
         }});
         assert!(dropped_cached_results(&before, &ran).is_empty());
+    }
+
+    #[test]
+    fn publish_drops_stale_error_result_after_table_edit() {
+        // Issue 33: an analysis that errored never gains a `cachedResult`
+        // (errors are published to the session map only, never cached — see
+        // `mcp-dispatch.ts`, which skips `cacheAnalysisResult` for error
+        // outcomes), so a later table edit leaves its `{ error }` outcome
+        // in the session map while `titer_read_results` keeps serving it.
+        // The publish carrying the edited table data must drop it.
+        let old = json!({ "nodes": {
+            "t1": { "id": "t1", "type": "table", "name": "Dose", "data": { "rows": [["1"]] } },
+            "a1": { "id": "a1", "type": "analysis", "name": "Fit", "parentId": "t1", "analysisType": "anova" },
+            "a2": { "id": "a2", "type": "analysis", "name": "Frozen fit", "parentId": "t1", "analysisType": "anova", "frozen": true },
+            "a3": { "id": "a3", "type": "analysis", "name": "Orphan", "parentId": null, "orphaned": true, "analysisType": "anova" },
+        }});
+        let edited = json!({ "nodes": {
+            "t1": { "id": "t1", "type": "table", "name": "Dose", "data": { "rows": [["2"]] } },
+            "a1": { "id": "a1", "type": "analysis", "name": "Fit", "parentId": "t1", "analysisType": "anova" },
+            "a2": { "id": "a2", "type": "analysis", "name": "Frozen fit", "parentId": "t1", "analysisType": "anova", "frozen": true },
+            "a3": { "id": "a3", "type": "analysis", "name": "Orphan", "parentId": null, "orphaned": true, "analysisType": "anova" },
+        }});
+        // Only the live child of the edited table goes: not the frozen
+        // child, not the orphan.
+        assert_eq!(results_dropped_by_publish(&old, &edited), vec!["a1".to_string()]);
+        // Unchanged data stales nothing — a publish after a run keeps its outcome.
+        assert!(results_dropped_by_publish(&old, &old).is_empty());
     }
 
     #[test]
