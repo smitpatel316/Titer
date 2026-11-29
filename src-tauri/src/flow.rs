@@ -457,6 +457,17 @@ fn inspect_chain(bytes: &[u8]) -> Result<Vec<DatasetInfo>, String> {
                 datasets.len()
             ));
         }
+        // BUG-REPORT #123: TEXT must start at or after the 58-byte
+        // HEADER — a smaller text_start makes rebuild_dataset splice
+        // into the HEADER and then panic copying 58 header bytes back
+        // into a shortened span.
+        if header.text_start < 58 {
+            return Err(format!(
+                "Dataset {} has a TEXT start of {} — inside the 58-byte HEADER, refusing a malformed file",
+                datasets.len(),
+                header.text_start
+            ));
+        }
         let (delimiter, pairs) = parse_text(bytes, base, header.text_start, header.text_end)?;
         check_offsets(&header, &pairs, datasets.len())?;
         check_datatype(&pairs, datasets.len())?;
@@ -474,6 +485,16 @@ fn inspect_chain(bytes: &[u8]) -> Result<Vec<DatasetInfo>, String> {
             }
             next_base
         };
+        // BUG-REPORT #123: the next dataset must start strictly after
+        // this dataset's TEXT ends — otherwise rebuild_dataset splices
+        // TEXT into a span that ends before TEXT does and panics.
+        if base.checked_add(header.text_end).map_or(true, |end| end >= span_end) {
+            return Err(format!(
+                "$NEXTDATA {nextdata} from the dataset at byte {base} points to byte {span_end}, \
+                 at or before its TEXT end {} — refusing a malformed file",
+                base + header.text_end
+            ));
+        }
         datasets.push(DatasetInfo { base, header, delimiter, pairs, nextdata, span_end });
         if nextdata == 0 {
             break;
@@ -521,13 +542,19 @@ fn normalise_pairs(pairs: &[(String, String)]) -> (Vec<(String, String)>, Vec<St
 /// offset at or before TEXT's end, or 0, does not move. (`$NEXTDATA` is
 /// relative to the dataset start and its target is always past TEXT, so
 /// it always moves when non-zero.)
-fn shifted(value: usize, text_end: usize, delta: isize) -> usize {
+///
+/// BUG-REPORT #123: the positive shift is checked — an offset near
+/// `usize::MAX` used to panic in debug (and wrap in release). Refuse
+/// staging instead of producing a wrapped offset.
+fn shifted(value: usize, text_end: usize, delta: isize) -> Result<usize, String> {
     if value == 0 || value <= text_end {
-        value
+        Ok(value)
     } else if delta >= 0 {
-        value + delta as usize
+        value.checked_add(delta as usize).ok_or_else(|| {
+            format!("Offset {value} overflows when shifted by {delta} — refusing to stage")
+        })
     } else {
-        value.saturating_sub((-delta) as usize)
+        Ok(value.saturating_sub((-delta) as usize))
     }
 }
 
@@ -539,17 +566,39 @@ fn shifted(value: usize, text_end: usize, delta: isize) -> usize {
 /// second dataset does).
 fn rebuild_dataset(bytes: &[u8], info: &DatasetInfo) -> Result<(Vec<u8>, Vec<String>), String> {
     let header = &info.header;
+    // BUG-REPORT #123 (defence in depth — inspect_chain already refuses
+    // these, but rebuild_dataset must never panic even if called directly):
+    // TEXT inside the 58-byte HEADER, or a TEXT range that runs past the
+    // dataset span, cannot be spliced.
+    if header.text_start < 58 {
+        return Err(format!(
+            "Dataset TEXT start {} is inside the 58-byte HEADER — refusing to stage",
+            header.text_start
+        ));
+    }
+    if header.text_start > header.text_end
+        || header
+            .text_end
+            .checked_add(1)
+            .zip(info.span_end.checked_sub(info.base))
+            .map_or(true, |(text_to, span_len)| text_to > span_len)
+    {
+        return Err(
+            "Dataset TEXT range runs past the end of its dataset span — refusing to stage"
+                .to_string(),
+        );
+    }
     let (pairs, mut notes) = normalise_pairs(&info.pairs);
     let old_text_len = header.text_end - header.text_start + 1;
     // Fixpoint: offset values depend on the TEXT length delta, which
     // depends on the offset values' digit counts.
     let mut text = {
-        let shifted_pairs = shift_pairs(&pairs, header.text_end, 0, info.nextdata);
+        let shifted_pairs = shift_pairs(&pairs, header.text_end, 0, info.nextdata)?;
         serialise_text(info.delimiter, &shifted_pairs)
     };
     for _ in 0..10 {
         let delta = text.len() as isize - old_text_len as isize;
-        let shifted_pairs = shift_pairs(&pairs, header.text_end, delta, info.nextdata);
+        let shifted_pairs = shift_pairs(&pairs, header.text_end, delta, info.nextdata)?;
         let next = serialise_text(info.delimiter, &shifted_pairs);
         if next == text {
             break;
@@ -566,10 +615,22 @@ fn rebuild_dataset(bytes: &[u8], info: &DatasetInfo) -> Result<(Vec<u8>, Vec<Str
     // stays, everything after TEXT shifts by the delta.
     let span_start = info.base;
     let span_end = info.span_end;
-    let mut span = bytes[span_start..span_end].to_vec();
+    let mut span = bytes
+        .get(span_start..span_end)
+        .ok_or("Dataset span runs past the end of the file — refusing to stage")?
+        .to_vec();
     let text_at = header.text_start;
     let text_to = header.text_end + 1;
     span.splice(text_at..text_to, text.iter().copied());
+    // BUG-REPORT #123: the splice above must leave at least the 58-byte
+    // HEADER intact (guaranteed by the guards above, re-checked here so a
+    // future caller can never turn this copy into a panic).
+    if span.len() < 58 {
+        return Err(
+            "Staged dataset is shorter than the 58-byte HEADER after TEXT splice — refusing to stage"
+                .to_string(),
+        );
+    }
     // HEADER: version + 4 spaces + six 8-wide offset fields. Offsets
     // past 99,999,999 cannot be written in 8 characters — the spec's
     // answer is 0, with TEXT carrying the real value.
@@ -580,7 +641,11 @@ fn rebuild_dataset(bytes: &[u8], info: &DatasetInfo) -> Result<(Vec<u8>, Vec<Str
             Ok(format!("{value:8}"))
         }
     };
-    let text_end = (header.text_end as isize + delta) as usize;
+    let text_end = header
+        .text_start
+        .checked_add(text.len())
+        .and_then(|v| v.checked_sub(1))
+        .ok_or("TEXT segment end overflows — refusing to stage")?;
     if text_end >= 100_000_000 {
         return Err("TEXT segment end does not fit the 8-character HEADER field".to_string());
     }
@@ -593,10 +658,10 @@ fn rebuild_dataset(bytes: &[u8], info: &DatasetInfo) -> Result<(Vec<u8>, Vec<Str
     for value in [
         header.text_start,
         text_end,
-        shifted(header.data_start, header.text_end, delta),
-        shifted(header.data_end, header.text_end, delta),
-        shifted(header.analysis_start, header.text_end, delta),
-        shifted(header.analysis_end, header.text_end, delta),
+        shifted(header.data_start, header.text_end, delta)?,
+        shifted(header.data_end, header.text_end, delta)?,
+        shifted(header.analysis_start, header.text_end, delta)?,
+        shifted(header.analysis_end, header.text_end, delta)?,
     ] {
         header_bytes.extend_from_slice(field(value)?.as_bytes());
     }
@@ -617,35 +682,38 @@ fn rebuild_dataset(bytes: &[u8], info: &DatasetInfo) -> Result<(Vec<u8>, Vec<Str
 }
 
 /// Apply the TEXT length delta to the offset keywords of a dataset's
-/// TEXT (and to its `$NEXTDATA`, which is dataset-relative).
+/// TEXT (and to its `$NEXTDATA`, which is dataset-relative). Refuses
+/// staging (BUG-REPORT #123) instead of wrapping an offset that sits near
+/// `usize::MAX`.
 fn shift_pairs(
     pairs: &[(String, String)],
     text_end: usize,
     delta: isize,
     nextdata: usize,
-) -> Vec<(String, String)> {
-    pairs
-        .iter()
-        .map(|(k, v)| {
-            let new_v = match k.as_str() {
-                "$BEGINDATA" | "$ENDDATA" | "$BEGINANALYSIS" | "$ENDANALYSIS" | "$BEGINSTEXT"
-                | "$ENDSTEXT" => v
-                    .trim()
-                    .parse::<usize>()
-                    .map(|n| shifted(n, text_end, delta).to_string())
-                    .unwrap_or_else(|_| v.clone()),
-                "$NEXTDATA" => {
-                    if nextdata == 0 {
-                        v.clone()
-                    } else {
-                        (nextdata as isize + delta).max(0).to_string()
-                    }
+) -> Result<Vec<(String, String)>, String> {
+    let mut out = Vec::with_capacity(pairs.len());
+    for (k, v) in pairs {
+        let new_v = match k.as_str() {
+            "$BEGINDATA" | "$ENDDATA" | "$BEGINANALYSIS" | "$ENDANALYSIS" | "$BEGINSTEXT"
+            | "$ENDSTEXT" => match v.trim().parse::<usize>() {
+                // Unparseable values keep the pre-existing fallback (left
+                // alone); a parseable value that overflows when shifted
+                // refuses staging instead of wrapping.
+                Ok(n) => shifted(n, text_end, delta)?.to_string(),
+                Err(_) => v.clone(),
+            },
+            "$NEXTDATA" => {
+                if nextdata == 0 {
+                    v.clone()
+                } else {
+                    (nextdata as isize + delta).max(0).to_string()
                 }
-                _ => v.clone(),
-            };
-            (k.clone(), new_v)
-        })
-        .collect()
+            }
+            _ => v.clone(),
+        };
+        out.push((k.clone(), new_v));
+    }
+    Ok(out)
 }
 
 /// Shift the 8-byte numeric fields in a header's OTHER region that point
@@ -668,8 +736,16 @@ fn shift_other_offsets(region: &mut [u8], text_end: usize, delta: isize) -> Resu
             let value: usize = trimmed
                 .parse()
                 .map_err(|_| "HEADER OTHER offset is not a number — refusing to stage".to_string())?;
-            let new_value = shifted(value, text_end, delta);
+            let new_value = shifted(value, text_end, delta)?;
             if new_value != value {
+                // BUG-REPORT #123: the field is exactly 8 bytes — a
+                // shifted value of 100_000_000 or more formats to 9+
+                // characters and used to panic in copy_from_slice.
+                if new_value >= 100_000_000 {
+                    return Err(format!(
+                        "HEADER OTHER offset {value} shifts to {new_value}, which does not fit the 8-character field — refusing to stage"
+                    ));
+                }
                 let formatted = format!("{new_value:8}");
                 region[i..i + 8].copy_from_slice(formatted.as_bytes());
             }
@@ -1288,6 +1364,186 @@ mod tests {
         let err = read_fcs_sample("/tmp/titer-f1c-no-such-file.fcs")
             .expect_err("a missing file must fail");
         assert!(err.contains("No file at"), "missing file must say so: {err}");
+    }
+
+    // ── BUG-REPORT #123: staging panics on crafted offsets ──────────────
+    //
+    // Synthetic malformed fixtures built in memory (never a real user's
+    // FCS file). Each case panicked on the old code and must now fail
+    // with a clear refusal error instead.
+
+    /// Build a minimal synthetic FCS file: 58-byte HEADER, an optional
+    /// gap (the OTHER region) between HEADER and TEXT, TEXT serialised
+    /// from `pairs`, then `data` bytes. `$BEGINDATA`/`$ENDDATA` are
+    /// filled in from the computed layout unless already present in
+    /// `pairs` (an explicit value wins, so crafted offsets can be
+    /// injected). `header_data` overrides the HEADER DATA fields
+    /// (`None` = the computed, consistent values).
+    fn synth_fcs(
+        pairs: Vec<(String, String)>,
+        gap: &[u8],
+        data: &[u8],
+        header_data: Option<(usize, usize)>,
+    ) -> Vec<u8> {
+        let text_start = 58 + gap.len();
+        let mut data_start = text_start + 2;
+        let mut data_end = data_start;
+        let mut text = Vec::new();
+        for _ in 0..10 {
+            let mut full: Vec<(String, String)> = pairs.clone();
+            if !full.iter().any(|(k, _)| k == "$BEGINDATA") {
+                full.push(("$BEGINDATA".to_string(), data_start.to_string()));
+            }
+            if !full.iter().any(|(k, _)| k == "$ENDDATA") {
+                full.push(("$ENDDATA".to_string(), data_end.to_string()));
+            }
+            text = serialise_text(b'/', &full);
+            let new_start = text_start + text.len();
+            let new_end = new_start + data.len().saturating_sub(1);
+            if new_start == data_start && new_end == data_end {
+                break;
+            }
+            data_start = new_start;
+            data_end = new_end;
+        }
+        let text_end = text_start + text.len() - 1;
+        let (hds, hde) = header_data.unwrap_or((data_start, data_end));
+        let mut out = Vec::new();
+        out.extend_from_slice(b"FCS3.0    ");
+        for v in [text_start, text_end, hds, hde, 0, 0] {
+            out.extend_from_slice(format!("{v:8}").as_bytes());
+        }
+        out.extend_from_slice(gap);
+        out.extend_from_slice(&text);
+        out.extend_from_slice(data);
+        out
+    }
+
+    fn bug123_pairs() -> Vec<(String, String)> {
+        vec![
+            ("$DATATYPE".to_string(), "I".to_string()),
+            ("$PAR".to_string(), "1".to_string()),
+            ("$P1B".to_string(), "16".to_string()),
+            ("$TOT".to_string(), "1".to_string()),
+        ]
+    }
+
+    fn bug123_stage(bytes: &[u8]) -> Result<StagedFcs, String> {
+        stage_fcs_bytes(bytes, Path::new("sample.lmd"))
+    }
+
+    #[test]
+    fn bug123_nextdata_before_text_end_is_refused_not_panic() {
+        // (1) $NEXTDATA points inside TEXT: the old splice panicked
+        // out of bounds (text_to past the end of the span).
+        let mut pairs = bug123_pairs();
+        pairs.push(("$COMMENT".to_string(), "x".repeat(64)));
+        pairs.push(("$NEXTDATA".to_string(), "100".to_string()));
+        let bytes = synth_fcs(pairs, &[], &[0, 0], None);
+        let err = inspect_chain(&bytes)
+            .expect_err("$NEXTDATA before TEXT end must be refused in inspect_chain");
+        assert!(err.contains("$NEXTDATA"), "refusal must name $NEXTDATA: {err}");
+        let err = bug123_stage(&bytes)
+            .expect_err("staging must refuse, not panic, on $NEXTDATA before TEXT end");
+        assert!(err.contains("$NEXTDATA"), "staging refusal must name $NEXTDATA: {err}");
+    }
+
+    #[test]
+    fn bug123_text_start_inside_header_is_refused_not_panic() {
+        // (2) header.text_start = 10 (< 58): the old span[..58] copy
+        // panicked once the splice had shortened the span below 58.
+        // The TEXT segment here is space-delimited by construction (the
+        // HEADER offset fields are space-padded numbers), so the old
+        // inspect_chain parsed it and reached the panic in staging.
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"FCS3.0    ");
+        for v in [10usize, 58, 0, 0, 0, 0] {
+            bytes.extend_from_slice(format!("{v:8}").as_bytes());
+        }
+        bytes.push(b' ');
+        assert_eq!(bytes.len(), 59);
+        let err = inspect_chain(&bytes)
+            .expect_err("text_start inside the HEADER must be refused in inspect_chain");
+        assert!(
+            err.contains("TEXT start") && err.contains("58"),
+            "refusal must name the TEXT start and the 58-byte HEADER: {err}"
+        );
+        let err = bug123_stage(&bytes)
+            .expect_err("staging must refuse, not panic, on text_start inside the HEADER");
+        assert!(err.contains("TEXT start"), "staging refusal must name the TEXT start: {err}");
+
+        // The same panic site, hit directly: a forged DatasetInfo with
+        // text_start < 58 must be refused by rebuild_dataset itself.
+        let info = DatasetInfo {
+            base: 0,
+            header: HeaderView {
+                version: "FCS3.0".to_string(),
+                text_start: 10,
+                text_end: 58,
+                data_start: 0,
+                data_end: 0,
+                analysis_start: 0,
+                analysis_end: 0,
+                blank_fields: Vec::new(),
+            },
+            delimiter: b'/',
+            pairs: vec![("$DATATYPE".to_string(), "I".to_string())],
+            nextdata: 0,
+            span_end: 59,
+        };
+        let err = rebuild_dataset(&bytes, &info)
+            .expect_err("rebuild_dataset must refuse text_start inside the HEADER");
+        assert!(err.contains("TEXT start"), "rebuild refusal must name the TEXT start: {err}");
+    }
+
+    #[test]
+    fn bug123_other_offset_past_8_chars_is_refused_not_panic() {
+        // (3) An OTHER offset of 99_999_999 shifted by the +2 bytes of
+        // the short-$BYTEORD normalisation becomes 100_000_001, which
+        // formats to 9 characters — the old copy_from_slice panicked.
+        let mut gap = b"99999999".to_vec();
+        gap.extend(std::iter::repeat(b' ').take(34));
+        let mut pairs = bug123_pairs();
+        pairs.push(("$BYTEORD".to_string(), "1,2".to_string()));
+        let bytes = synth_fcs(pairs, &gap, &[0, 0], None);
+        let err = bug123_stage(&bytes)
+            .expect_err("staging must refuse, not panic, on an OTHER offset past 8 chars");
+        assert!(
+            err.contains("OTHER") && err.contains("100000001"),
+            "refusal must name the OTHER offset and its shifted value: {err}"
+        );
+
+        // The same site, hit directly.
+        let mut region = *b"99999999";
+        let err = shift_other_offsets(&mut region, 0, 1)
+            .expect_err("shift_other_offsets must refuse a value past 8 chars");
+        assert!(err.contains("100000000"), "refusal must name the shifted value: {err}");
+        let mut region = *b"99999998";
+        shift_other_offsets(&mut region, 0, 1).expect("99_999_998 + 1 still fits 8 chars");
+        assert_eq!(&region, b"99999999");
+    }
+
+    #[test]
+    fn bug123_shifted_overflow_is_refused_not_panic() {
+        // (4) $BEGINDATA/$ENDDATA near usize::MAX, shifted by the +2
+        // bytes of the short-$BYTEORD normalisation: the old unchecked
+        // `value + delta` panicked in debug (wrapped in release).
+        let mut pairs = bug123_pairs();
+        pairs.push(("$BYTEORD".to_string(), "1,2".to_string()));
+        pairs.push(("$BEGINDATA".to_string(), usize::MAX.to_string()));
+        pairs.push(("$ENDDATA".to_string(), usize::MAX.to_string()));
+        let bytes = synth_fcs(pairs, &[], &[0, 0], Some((0, 0)));
+        let err = bug123_stage(&bytes)
+            .expect_err("staging must refuse, not panic, on an overflowing offset shift");
+        assert!(err.contains("overflows"), "refusal must name the overflow: {err}");
+
+        // The helper itself: checked_add, no wrap, no panic.
+        assert_eq!(shifted(0, 100, 5).unwrap(), 0);
+        assert_eq!(shifted(50, 100, 5).unwrap(), 50);
+        assert_eq!(shifted(200, 100, 5).unwrap(), 205);
+        assert_eq!(shifted(200, 100, -50).unwrap(), 150);
+        assert!(shifted(usize::MAX, 0, 1).is_err());
+        assert!(shifted(usize::MAX - 1, 0, 2).is_err());
     }
 
     /// Spot-check against the shared public corpus (not committed): runs
