@@ -220,16 +220,27 @@ cox_ll<-function(b,method){
       }
       tot<-tot+sum(xbD)
     } else {
-      if(d==1){ tot<-tot+xbD-log(sum(eR)) } else {
+      # Stable risk-set log denominators throughout: the log of the
+      # risk-set total excluding the placed events is a log-sum-exp over
+      # the members still at risk — never a subtraction of exponentials.
+      # exp(xb) overflows past xb ~ 709 (a covariate shifted by 1,000
+      # puts xb near 950), and Inf minus Inf is NaN, which crashes the
+      # if(den<=0) test with "missing value where TRUE/FALSE needed".
+      # A covariate shift is a pure location change: the fit must be
+      # invariant to it.
+      lse<-function(v){ m<-max(v); m+log(sum(exp(v-m))) }
+      if(d==1){ tot<-tot+xbD-lse(xbR) } else {
         nst<-2^d; cache<-rep(NA_real_,nst)
-        lse<-function(v){ m<-max(v); m+log(sum(exp(v-m))) }
+        posD<-match(D,R)
         rec<-function(mask){
           if(mask==nst-1) return(0)
           if(!is.na(cache[mask+1])) return(cache[mask+1])
           placed<-as.logical(intToBits(mask)[1:d])
-          den<-sum(eR)-sum(eD[placed])
-          if(den<=0) return(-1e10)
-          vals<-sapply(which(!placed),function(i) log(eD[i])-log(den)+rec(bitwOr(mask,bitwShiftL(1L,i-1))))
+          keep<-rep(TRUE,length(R))
+          if(any(placed)) keep[posD[placed]]<-FALSE
+          if(!any(keep)) return(-1e10)
+          logden<-lse(xbR[keep])
+          vals<-sapply(which(!placed),function(i) xbD[i]-logden+rec(bitwOr(mask,bitwShiftL(1L,i-1))))
           v<-lse(vals); cache[mask+1]<<-v; v
         }
         tot<-tot+rec(0)-lfactorial(d)
@@ -245,8 +256,12 @@ cox_prof_ci<-function(bhat,se,i,method){
     if(p==1) return(cox_ll(b0,method))
     f<-function(others){ bv<-numeric(p); bv[i]<-b0; bv[-i]<-others; cox_ll(bv,method) }
     opt<-tryCatch(optim(bhat[-i],f,control=list(fnscale=-1,maxit=200),method="BFGS"),error=function(e) NULL)
-    if(is.null(opt)) return(-1e10)
-    -opt$value
+    if(is.null(opt) || !is.finite(opt$value)) return(-1e10)
+    # optim returns $value on the original scale even with fnscale=-1
+    # (verified in webR: a maximum of -5 comes back as -5), so the
+    # profile log-likelihood IS opt$value — negating it flips the sign,
+    # and the bounds blow up or go missing with two or more covariates.
+    opt$value
   }
   bound<-function(dir){
     f<-function(b0) 2*(ll0-prof_ll(b0))-3.841459
@@ -297,7 +312,12 @@ cox_prof_ci<-function(bhat,se,i,method){
     `H0<-matrix(0,length(bh),length(bh));` +
     `for(i in seq_along(bh)) for(j in seq_along(bh)){ei<-numeric(length(bh));ei[i]<-hh;ej<-numeric(length(bh));ej[j]<-hh;H0[i,j]<-(cox_ll(ei+ej,"exact")-cox_ll(ei-ej,"exact")-cox_ll(-ei+ej,"exact")+cox_ll(-ei-ej,"exact"))/(4*hh*hh)};` +
     `sc<-tryCatch(as.numeric(t(U)%*%solve(-H0,U)),error=function(e) NA_real_);scdf<-length(bh);scp<-pchisq(sc,scdf,lower.tail=FALSE);` +
-    `lp<-as.numeric(X%*%bh);cc<-survival::concordance(survival::Surv(time,status)~lp);` +
+    // Higher Cox scores predict shorter survival, so concordance must
+    // count a higher score with a shorter time as concordant
+    // (reverse=TRUE). Without it the value comes back as 1 minus the
+    // true concordance (0.2553 where Efron reports 0.7447 on the seq
+    // 591 fixture, same ordering).
+    `lp<-as.numeric(X%*%bh);cc<-survival::concordance(survival::Surv(time,status)~lp,reverse=TRUE);` +
     `conc<-unname(cc$concordance);concse<-sqrt(unname(cc$var));` +
     `warned<-as.numeric(length(warns)>0 || opt$convergence!=0);exactFallback<-0` +
     `} else {` +
