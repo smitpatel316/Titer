@@ -25040,8 +25040,9 @@ check("TITER-591 round 3 P1: Efron and Breslow profile intervals are invariant t
 // as unknown (never a crossing), and the notes say the interval could
 // not be computed instead of calling it unbounded. The fixtures below
 // separate the two cases: a nuisance at 1e6 scale makes the inner BFGS
-// fail to converge (failure), the same shape at 1e-3 scale makes the
-// likelihood genuinely never fall to the 95% level (unbounded), and at
+// fail to converge (failure), the same shape at 1e-3 scale has finite
+// log-scale bounds so wide the HR interval is [0, ∞) (unbounded on
+// the upper side; the low underflows to 0 — see (g)), and at
 // 1e3 scale the optimizer still converges (finite bounds).
 check("TITER-591 round 3 P2: a failed profile evaluation cannot create a finite endpoint", async () => {
   const rows12: [string, string, string, string][] = [
@@ -25084,19 +25085,28 @@ check("TITER-591 round 3 P2: a failed profile evaluation cannot create a finite 
   // to the covariate whose profile could not be evaluated.
   const hx = hf.coefficients!.find((c) => c.term === "X")!;
   ok(hx.low !== null && hx.high !== null, "X interval stays finite on the huge-scale fit");
-  // (g) The same Z shape at 1e-3 scale: the optimizer converges and the
-  // likelihood genuinely never falls to the 95% level, so the bounds
-  // are missing AND the notes call them unbounded — the two kinds of
-  // missing bound are told apart.
+  // (g) The same Z shape at 1e-3 scale: the interval is effectively
+  // [0, ∞) on the HR scale, and it is told apart from the failure in
+  // (f) — the high side is reported unbounded, never "could not be
+  // computed". Corrected in round 4: the old null/null expectation was
+  // an artifact of the truncated search (the initial two-SE step is
+  // 1155 > 64, so the search never ran and both bounds came back
+  // "unbounded" by default). R's own cox_prof_ci returns finite
+  // log-bounds (-1344.76, +1042.28, flags 0/0): the likelihood DOES
+  // fall to the 95% level, at bZ ≈ -1400 (fb -0.57 at -1233, +6.62
+  // at -2388) and +1042 (fb +0.227 at +1076, confirmed by a
+  // brute-force grid over the nuisance coefficient). On the HR scale
+  // the low underflows to 0 and the high overflows to null in transit,
+  // so the reported interval is [0, ∞): low is 0, not missing.
   const tiny: TableData = {
     columns: ["Title", "Time", "Status", "X", "Z"],
     rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(patA[i]! * 0.001)]),
   };
   const tf = await runCox(tiny, ["X", "Z"]);
   const tz = tf.coefficients!.find((c) => c.term === "Z")!;
-  strictEqual(tz.low, null, "tiny-scale Z profile low is unbounded");
-  strictEqual(tz.high, null, "tiny-scale Z profile high is unbounded");
-  ok(tf.notes.includes("The profile-likelihood interval for “Z” is unbounded on the lower and upper side"), "tiny-scale Z must be reported as unbounded");
+  strictEqual(tz.low, 0, "tiny-scale Z profile low underflows to 0 (log-bound finite at -1344.76)");
+  strictEqual(tz.high, null, "tiny-scale Z profile high is unbounded (log-bound +1042.28 overflows the HR)");
+  ok(tf.notes.includes("The profile-likelihood interval for “Z” is unbounded on the upper side"), "tiny-scale Z must be reported as unbounded on the upper side");
   ok(!tf.notes.includes("could not be computed"), "tiny-scale Z must not be reported as a failure");
   // (f2) The same Z shape at 1e3 scale: the optimizer still converges,
   // so the Z interval is finite — the failure is a convergence limit,
@@ -25110,9 +25120,11 @@ check("TITER-591 round 3 P2: a failed profile evaluation cannot create a finite 
   close(f2z.low, 0.9919, 1e-3, "1e3-scale Z profile low");
   close(f2z.high, 1.0123, 1e-3, "1e3-scale Z profile high");
   // (d) Two nuisances at wildly different scales in one fit: Z2's
-  // interval could not be computed while Z1's bounds are also missing
+  // interval could not be computed while Z1's HR interval is [0, ∞)
   // — the failure verdict is attached to its covariate, not smeared
-  // across the fit.
+  // across the fit. Z1 is the same 1e-3 shape as (g): its log-bounds
+  // are finite, the low underflows to 0 and the high overflows to
+  // null, so the low is 0, not missing (corrected in round 4; see (g)).
   const scaled: TableData = {
     columns: ["Title", "Time", "Status", "X", "Z1", "Z2"],
     rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(patA[i]! * 0.001), String(patB[i]! * 1000)]),
@@ -25120,7 +25132,7 @@ check("TITER-591 round 3 P2: a failed profile evaluation cannot create a finite 
   const sf = await runCox(scaled, ["X", "Z1", "Z2"]);
   const sz1 = sf.coefficients!.find((c) => c.term === "Z1")!;
   const sz2 = sf.coefficients!.find((c) => c.term === "Z2")!;
-  strictEqual(sz1.low, null, "scaled Z1 profile low is missing");
+  strictEqual(sz1.low, 0, "scaled Z1 profile low underflows to 0 (log-bound finite, same shape as (g))");
   strictEqual(sz1.high, null, "scaled Z1 profile high is missing");
   strictEqual(sz2.low, null, "scaled Z2 profile low is missing");
   strictEqual(sz2.high, null, "scaled Z2 profile high is missing");
