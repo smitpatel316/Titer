@@ -54,6 +54,7 @@ import { GRAPH_OPTIONS_BY_TABLE, FLOW_GRAPH_OPTIONS } from "../views/graphs";
 import { isFlowEnabled } from "../flow/feature-flag";
 import { goToSheetEntries } from "../lib/sheet-navigation";
 import { installPaneFocusCycling } from "../lib/pane-focus";
+import { StatusBar } from "./status-bar";
 
 // The traffic lights sit at x 20–80, centered in the 52 px toolbars (`trafficLightPosition`
 // in tauri.conf.json). With the sidebar hidden, its button follows them (or starts the
@@ -145,7 +146,8 @@ export function AppShell() {
   const goToEntries = selector?.kind === "go-to-sheet" ? goToSheetEntries(nodes, rootOrder, childOrder) : [];
 
   return (
-    <div className="flex h-full">
+    <div className="flex h-full flex-col">
+      <div className="flex min-h-0 flex-1">
       {!sidebar && <SidebarToggle className={`fixed top-3 z-10 print:hidden ${hidden.button}`} />}
       <ProjectSidebar />
       <main
@@ -195,6 +197,11 @@ export function AppShell() {
           }}
         />
       </main>
+      </div>
+
+      {/* The status bar (seq 240 remainder O4): the bottom toolbar with the
+          Link button that drops down the sheets linked to the current sheet. */}
+      <StatusBar />
 
       <UniversalModal
         open={selector?.kind === "new-table"}

@@ -817,6 +817,16 @@ export function useAppMenu(doc: DocumentActions) {
             accelerator: "CmdOrCtrl+Shift+I",
             action: () => latest.current.store.createInfoSheet(),
           },
+          {
+            // Note Font (seq 225 remainder F16, Prism's Change ▸ Note Font):
+            // the font the notes on this sheet are set in. Titer's note
+            // font lives in Preferences (Appearance), so the menu opens
+            // the dialog on that section. No accelerator: Cmd+T is Change
+            // Parameters, Cmd+Alt+T is New Table.
+            text: "Note Font…",
+            enabled: activeNode?.type === "info",
+            action: () => latest.current.store.openSelector({ kind: "preferences", section: "appearance" }),
+          },
           sep,
           deleteItem("info"),
         ],

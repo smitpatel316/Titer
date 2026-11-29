@@ -8,7 +8,8 @@ import { ArrowDownIcon, ArrowUpIcon, PlusIcon, TrashIcon } from "@phosphor-icons
 import type { InfoConstant, InfoSheetData, ProjectNode } from "../../store/types";
 import { useProjectActions, useProjectStore } from "../../store/use-project-store";
 import { MAX_INFO_CONSTANTS, newConstantId, newInfoSheetData } from "../../lib/info-sheets";
-import { useNoteFont } from "../../lib/note-font";
+import { useNoteFont, useNoteFontValue } from "../../lib/note-font";
+import { saveNoteFont, type NoteFont } from "../../lib/preferences";
 import { Button, Input, Select } from "../../ui/controls";
 import { Toolbar } from "../../ui/layout";
 import { AddFloatingNoteButton, FloatingNotesLayer } from "../../components/floating-notes";
@@ -17,6 +18,10 @@ export function InfoSheetView({ node }: { node: ProjectNode }) {
   const info = node.info ?? newInfoSheetData();
   // The preferred note font (seq 225 remainder F16).
   const noteFont = useNoteFont();
+  // The same font as its setting value, for the picker beside the notes
+  // (app-chrome F16: Change ▸ Note Font from the sheet itself).
+  const noteFontValue = useNoteFontValue();
+  const setNoteFont = (font: NoteFont) => saveNoteFont(font);
   const { updateInfoSheet } = useProjectActions();
   const { nodes, rootOrder } = useProjectStore();
   const tables = rootOrder.map((id) => nodes[id]).filter((n) => n?.type === "table");
@@ -137,7 +142,24 @@ export function InfoSheetView({ node }: { node: ProjectNode }) {
             </div>
           </section>
           <section aria-label="Notes">
-            <h2 className="mb-2 text-base font-semibold">Notes</h2>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h2 className="text-base font-semibold">Notes</h2>
+              <label className="flex items-center gap-1.5 text-small text-secondary">
+                Font
+                <span className="w-36">
+                  <Select<NoteFont>
+                    value={noteFontValue}
+                    onChange={setNoteFont}
+                    options={[
+                      { value: "system", label: "System font" },
+                      { value: "arial", label: "Arial" },
+                      { value: "times", label: "Times New Roman" },
+                      { value: "courier", label: "Courier New" },
+                    ]}
+                  />
+                </span>
+              </label>
+            </div>
             <textarea
               className="min-h-64 w-full rounded-md border border-edge bg-surface p-2 text-base outline-none focus:border-accent"
               style={{ fontFamily: noteFont }}

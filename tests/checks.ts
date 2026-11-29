@@ -571,7 +571,7 @@ import {
 import { evaluateUserEquation, parseCustomParameters, parseUserEquation } from "../src/stats/xy/user-defined";
 import { monteCarloRCode, percentile } from "../src/stats/simulation/monte-carlo";
 import { applyResimulation } from "../src/stats/simulation/simulate";
-import { goToSheetEntries, linkedSheetIds, pingPongTarget, pushHistory } from "../src/lib/sheet-navigation";
+import { familyEntries, goToSheetEntries, linkedSheetIds, pingPongTarget, pushHistory } from "../src/lib/sheet-navigation";
 import { repointCandidates } from "../src/lib/repoint-analysis";
 import { addMonteCarloHistogram } from "../src/views/graphs/monte-carlo-histogram";
 import { addGeneratedCurves } from "../src/views/graphs/generated-curves";
@@ -3208,6 +3208,79 @@ check("seq 240: setActive tracks recent sheets; the View menu offers Go to Sheet
   ok(/Previous Sheet/.test(menu) && /CmdOrCtrl\+Alt\+Z/.test(menu), "View menu lacks Previous Sheet (CmdOrCtrl+Alt+Z)");
   const shell = readFileSync("src/components/app-shell.tsx", "utf8");
   ok(/go-to-sheet/.test(shell), "app-shell doesn't render the Go to Sheet dialog");
+});
+
+// seq 240 remainder (G5): the Family panel lists every sheet linked to the
+// current sheet, with the analysis chains indented under their table — a
+// table's family is the table, its children, then its linked info sheets;
+// a graph shows its parent table's family; an info sheet its linked
+// table's; a figure has no family. This pin fails until familyEntries
+// exists and returns the rows with their depths.
+check("seq 240 G5: family entries root the family at its table, children indented", () => {
+  const nodes = {
+    t1: { id: "t1", type: "table", name: "Doses", parentId: null },
+    a1: { id: "a1", type: "analysis", name: "Fit", parentId: "t1" },
+    g1: { id: "g1", type: "graph", name: "Plot", parentId: "t1" },
+    i1: { id: "i1", type: "info", name: "Notes", parentId: null, info: { linkedTableId: "t1" } },
+    f1: { id: "f1", type: "figure", name: "Figure", parentId: null },
+  } as unknown as Record<string, ProjectNode>;
+  const childOrder = { t1: ["a1", "g1"] };
+  deepStrictEqual(
+    familyEntries(nodes.t1, nodes, childOrder).map((e) => `${e.depth}:${e.section}:${e.label}`),
+    ["0:Data:Doses", "1:Results:Fit", "1:Graphs:Plot", "1:Info:Notes"],
+  );
+  deepStrictEqual(
+    familyEntries(nodes.g1, nodes, childOrder).map((e) => `${e.depth}:${e.label}`),
+    ["0:Doses", "1:Fit", "1:Plot", "1:Notes"],
+  );
+  deepStrictEqual(
+    familyEntries(nodes.i1, nodes, childOrder).map((e) => `${e.depth}:${e.label}`),
+    ["0:Doses", "1:Fit", "1:Plot", "1:Notes"],
+  );
+  deepStrictEqual(familyEntries(nodes.f1, nodes, childOrder), []);
+  // A linked info sheet whose table is gone has no family to show.
+  const orphan = {
+    i2: { id: "i2", type: "info", name: "Lost", parentId: null, info: { linkedTableId: "gone" } },
+  } as unknown as Record<string, ProjectNode>;
+  deepStrictEqual(familyEntries(orphan.i2, orphan, {}), []);
+});
+
+// seq 240 remainder (G5): the Navigator carries the Family panel at its
+// bottom — it renders the family entries and a click jumps to the sheet.
+check("seq 240 G5: the Navigator's Family panel lists the family and jumps on click", () => {
+  const sidebar = readFileSync("src/components/project-sidebar.tsx", "utf8");
+  ok(/Family/.test(sidebar), "sidebar has no Family panel");
+  ok(/familyEntries/.test(sidebar), "sidebar doesn't render familyEntries");
+  ok(/select\(entry\.id\)/.test(sidebar), "Family rows don't jump to the sheet on click");
+  ok(/No linked sheets/.test(sidebar), "Family panel doesn't say when a sheet has no links");
+});
+
+// seq 240 remainder (O4): the status bar carries the Link button — a
+// dropdown of the sheets linked to the current sheet, one click to jump.
+check("seq 240 O4: the status bar has a linked-sheets dropdown that jumps", () => {
+  const shell = readFileSync("src/components/app-shell.tsx", "utf8");
+  ok(/StatusBar/.test(shell), "app-shell doesn't render a status bar");
+  const bar = readFileSync("src/components/status-bar.tsx", "utf8");
+  ok(/Linked sheets/.test(bar), "status bar has no Linked sheets button");
+  ok(/linkedSheetIds/.test(bar), "status bar doesn't list the linked sheets");
+  ok(/popupMenu/.test(bar), "status bar doesn't open the linked-sheets dropdown");
+  ok(/setActiveNode\(id\)/.test(bar), "linked-sheets dropdown doesn't jump to the sheet");
+});
+
+// seq 225 remainder (F16): Prism's Change ▸ Note Font opens the font
+// choice for the notes on the current info sheet. Titer's note font lives
+// in Preferences (Appearance) — the Info Sheet menu offers Note Font…,
+// and the info sheet itself carries a Font picker beside its Notes.
+check("seq 225 F16: Note Font is reachable from the Info Sheet menu and the sheet", () => {
+  const menu = readFileSync("src/app-menu.ts", "utf8");
+  ok(/Note Font…/.test(menu), "Info Sheet menu has no Note Font… entry");
+  ok(
+    /text: "Info Sheet"/.test(menu) && /section: "appearance"/.test(menu),
+    "Note Font… doesn't open Preferences on the Appearance section",
+  );
+  const view = readFileSync("src/views/info/info-sheet-view.tsx", "utf8");
+  ok(/saveNoteFont/.test(view), "info sheet has no note-font control");
+  ok(/NoteFont/.test(view), "info sheet doesn't offer the note-font choices");
 });
 
 // ── seq 300 (F6 / Shift+F6 pane cycling) ───────────────────────────────
