@@ -44,6 +44,7 @@ import {
   fitSummaryStatements,
   formulaExpr,
   formulaVariables,
+  globalParamBounds,
   isPolynomialModel,
   MODEL_LABEL,
   modelSpec,
@@ -1811,6 +1812,12 @@ async function runGlobalNonlinear(
   const formula = expr.replace(new RegExp(`\\b(${alt})\\b`, "g"), (m) => replacement.get(m)!);
   const estOf = (seriesIdx: number, term: string) =>
     singles[seriesIdx].coefficients.find((c) => c.term === termLabel(term))?.estimate ?? null;
+  // The stacked fit inherits the model's built-in bounds, intersected
+  // with the caller's (Round 2 Issue 37): without this a global two-site
+  // fit let FractionHi leave [0, 1] even though every single-curve fit
+  // kept it bounded. runGlobalFit always emits lower=/upper=, so a bound
+  // here is enforced, not merely suggested.
+  const effBounds = globalParamBounds(spec, bounds);
   const defs: GlobalParamDef[] = spec.terms
     .filter((t) => !Object.hasOwn(fixed, t))
     .map((term) => {
@@ -1826,7 +1833,7 @@ async function runGlobalNonlinear(
           const nums = ests as number[];
           return isShared ? nums.reduce((s, e) => s + e, 0) / nums.length : nums;
         },
-        ...(Object.hasOwn(bounds, term) ? { lower: bounds[term]![0], upper: bounds[term]![1] } : {}),
+        ...(Object.hasOwn(effBounds, term) ? { lower: effBounds[term]![0], upper: effBounds[term]![1] } : {}),
       } satisfies GlobalParamDef;
     });
   const def: GlobalModelDef = {

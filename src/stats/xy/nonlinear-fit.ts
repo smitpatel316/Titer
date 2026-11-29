@@ -2165,6 +2165,34 @@ function substituteNames(expr: string, fixedByVar: Record<string, number>): stri
   return out;
 }
 
+/** Drop fixed parameters from deriv()'s theta list (Round 2 Issue 37):
+ *  the analytic-gradient retry names its parameters as strings in
+ *  `c("LogEC50","HillSlope")`; substituteFormula leaves string literals
+ *  alone, so a fixed parameter would stay in the list while leaving the
+ *  start list — nls would then differentiate w.r.t. a parameter it is not
+ *  fitting. A call without deriv( passes through unchanged, as does one
+ *  whose theta list would empty out (every parameter fixed). */
+function filterDerivTheta(expr: string, fixedByVar: Record<string, number>): string {
+  if (!Object.keys(fixedByVar).length || !expr.includes("deriv(")) return expr;
+  const open = expr.indexOf("deriv(") + 5;
+  const close = matchParen(expr, open);
+  if (close < 0) return expr;
+  const args = splitTopLevel(expr.slice(open + 1, close));
+  if (args.length < 2) return expr;
+  const theta = args[1]!.trim();
+  if (!theta.startsWith("c(")) return expr;
+  const tClose = matchParen(theta, 1);
+  if (tClose < 0) return expr;
+  const names = splitTopLevel(theta.slice(2, tClose)).map((e) => e.trim());
+  const kept = names.filter((n) => {
+    const m = n.match(/^"([^"]+)"$/);
+    return !m || !Object.hasOwn(fixedByVar, m[1]);
+  });
+  if (kept.length === names.length || kept.length === 0) return expr;
+  const rebuilt = `c(${kept.join(",")})${theta.slice(tClose + 1)}`;
+  return `${expr.slice(0, open + 1)}${[args[0], rebuilt, ...args.slice(2)].join(",")}${expr.slice(close)}`;
+}
+
 /** Substitute fixed parameters in a curve function (`p[["Name"]]`). */
 function substituteCurveFn(fn: string, fixedByVar: Record<string, number>): string {
   let out = fn;
@@ -2266,7 +2294,7 @@ function transformNlsCall(
   const startAt = call.indexOf(",start=", yAt);
   if (yAt < 0 || startAt < 0) throw new Error("Cannot parse the fit's formula.");
   const head = call.slice(0, yAt + 2);
-  const expr = substituteFormula(call.slice(yAt + 2, startAt), fixedByVar);
+  const expr = filterDerivTheta(substituteFormula(call.slice(yAt + 2, startAt), fixedByVar), fixedByVar);
   const rest = call.slice(startAt + 7);
   // The start expression (`list(...)` / `c(...)` / the growth models'
   // `local({...})`) ends at its matching paren; everything after it is
@@ -2392,6 +2420,72 @@ export function applyFitOptions(spec: ModelSpec, opts: FitOptions): AppliedFitOp
   if (opts.weights && out.retryFits)
     out.retryFits = out.retryFits.map((r) => ({ ...r, fit: `${r.fit.slice(0, -1)},weights=w)` }));
   return { spec: out, extraAssignments };
+}
+
+/** A model's built-in (intrinsic) parameter bounds, read off its own
+ *  `lower=`/`upper=` vectors (Round 2 Issue 37): e.g. the two-site
+ *  competition models bound FractionHi to [0, 1], the classic curves bound
+ *  widths/SDs at 0. Positioned by the start list's variables, keyed by
+ *  term; a side with no vector defaults to ∓Inf, so an unbounded term reads
+ *  [-Infinity, Infinity]. Models with no bounds at all read {} — the
+ *  growth models' `local({...})` starts included. A bound vector whose
+ *  length disagrees with the start list, or with a non-numeric entry,
+ *  reads {} rather than guessing an alignment. */
+export function builtinBounds(spec: ModelSpec): Record<string, [number, number]> {
+  const vars = formulaVariables(spec);
+  if (!vars || vars.length !== spec.terms.length) return {};
+  const yAt = spec.fit.indexOf("y~");
+  const startAt = yAt < 0 ? -1 : spec.fit.indexOf(",start=", yAt);
+  if (startAt < 0) return {};
+  const rest = spec.fit.slice(startAt + 7);
+  const openAt = rest.indexOf("(");
+  if (openAt < 0) return {};
+  const startClose = matchParen(rest, openAt);
+  if (startClose < 0) return {};
+  const trailing = rest.slice(startClose + 1);
+  if (!trailing.endsWith(")")) return {};
+  const trailingArgs = splitTopLevel(trailing.slice(0, -1).replace(/^,/, ""));
+  const boundVec = (name: "lower" | "upper"): string[] | undefined => {
+    const arg = trailingArgs.find((a) => a.trim().startsWith(`${name}=c(`));
+    if (!arg) return undefined;
+    return splitTopLevel(arg.trim().slice(name.length + 3, -1)).map((e) => e.trim());
+  };
+  const lower = boundVec("lower");
+  const upper = boundVec("upper");
+  if (!lower && !upper) return {};
+  if ((lower && lower.length !== vars.length) || (upper && upper.length !== vars.length)) return {};
+  const num = (s: string | undefined): number | undefined => {
+    if (s === undefined) return undefined;
+    if (s === "Inf") return Infinity;
+    if (s === "-Inf") return -Infinity;
+    const v = Number(s);
+    return Number.isFinite(v) ? v : undefined;
+  };
+  const out: Record<string, [number, number]> = {};
+  for (let i = 0; i < spec.terms.length; i++) {
+    const lo = num(lower?.[i]);
+    const hi = num(upper?.[i]);
+    if ((lower?.[i] !== undefined && lo === undefined) || (upper?.[i] !== undefined && hi === undefined)) return {};
+    out[spec.terms[i]!] = [lo ?? -Infinity, hi ?? Infinity];
+  }
+  return out;
+}
+
+/** The effective bounds for a fit: the model's built-in bounds
+ *  intersected with the caller's, tighter winning per side — so a global
+ *  fit that never passes bounds still keeps FractionHi in [0, 1], and a
+ *  caller bound can only narrow, never widen, a built-in one. Terms with
+ *  neither read absent (unbounded). */
+export function globalParamBounds(
+  spec: ModelSpec,
+  caller: Record<string, [number, number]>,
+): Record<string, [number, number]> {
+  const out: Record<string, [number, number]> = { ...builtinBounds(spec) };
+  for (const [term, [lo, hi]] of Object.entries(caller)) {
+    const b = out[term];
+    out[term] = [Math.max(b?.[0] ?? -Infinity, lo), Math.min(b?.[1] ?? Infinity, hi)];
+  }
+  return out;
 }
 
 /** The X/Y columns and the points to fit: the `positiveX` X > 0 drop rule
@@ -2991,11 +3085,20 @@ export interface NonlinearFit {
  *  the same order — so bounds (positional lower/upper vectors) stay
  *  aligned. Without this, the Poisson refit re-runs nls from its cold
  *  starts under the 1/fitted weights and stalls ("false convergence"). */
-function warmStartFit(call: string): string {
+export function warmStartFit(call: string): string {
   const yAt = call.indexOf("y~");
   const startAt = yAt < 0 ? -1 : call.indexOf(",start=", yAt);
   if (startAt < 0) return call;
   const rest = call.slice(startAt + 7);
+  if (rest.startsWith("local(")) {
+    // The growth models start from a local block (Round 2 Issue 37): the
+    // whole block — setup statements and all — is replaced by the previous
+    // fit's coefficients, exactly as for a list(...) start. Without this
+    // the IRLS refit cold-starts under the weights and stalls.
+    const closeAt = matchParen(rest, 5);
+    if (closeAt < 0) return call;
+    return `${call.slice(0, startAt + 7)}as.list(coef(m))${rest.slice(closeAt + 1)}`;
+  }
   if (!rest.startsWith("list(") && !rest.startsWith("c(")) return call;
   const closeAt = matchParen(rest, rest.indexOf("("));
   if (closeAt < 0) return call;
