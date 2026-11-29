@@ -84,6 +84,7 @@ for needed in ["TAILS", "ANOVA_POSTHOCS", "RANK_POSTHOCS", "NONLINEAR_MODELS",
                "CORRELATION_METHODS", "CORRELATION_MODES", "TWO_WAY_DESIGNS",
                "POSTHOC_TARGETS", "THREE_WAY_TERMS", "CORRECTIONS",
                "CURVE_TESTS", "CONTINGENCY_TESTS", "BIN_MODES",
+               "ODDS_RATIO_METHODS",
                "REMOVE_BASELINE_METHODS", "FRACTION_OF_TOTAL_TOTALS",
                "FRACTION_OF_TOTAL_FORMATS", "TRANSFORM_FUNCTIONS",
                "CONCENTRATION_UNITS", "NORMALIZE_METHODS",
@@ -113,6 +114,7 @@ ENUM_OVERRIDES = {
     ("p-value-stack", "method"): ARRAYS["P_VALUE_STACK_METHODS"],
     ("shapiro-wilk", "test"): ARRAYS["NORMALITY_TESTS"],
     ("chi-square", "test"): ARRAYS["CONTINGENCY_TESTS"],
+    ("chi-square", "oddsRatio"): ARRAYS["ODDS_RATIO_METHODS"],
     ("anova", "posthoc"): ARRAYS["ANOVA_POSTHOCS"],
     ("kruskal-wallis", "posthoc"): ARRAYS["RANK_POSTHOCS"],
     ("friedman", "posthoc"): ARRAYS["RANK_POSTHOCS"],
@@ -336,7 +338,12 @@ def parse_record_of_strings(src, name):
 
 
 PARAM_DEFAULTS = parse_record_of_strings(PF, "PARAM_DEFAULTS")
-PARAM_CHOICES = parse_record_of_strings(PF, "PARAM_CHOICES")
+# PARAM_CHOICES moved to the leaf module src/lib/param-choices.ts (rem34,
+# 2.0.8) — the generator kept reading project-file.ts and broke. The
+# parser only matches flat scalars, so the per-type entries (bare const
+# names like CONTINGENCY_TESTS) parse to empty dicts, exactly as before
+# the move; the schema's enums come from PARAMS + ENUM_OVERRIDES.
+PARAM_CHOICES = parse_record_of_strings(read("src/lib/param-choices.ts"), "PARAM_CHOICES")
 
 
 def parse_keys_by_analysis(src):
@@ -453,6 +460,7 @@ RUNNER_FALLBACKS = {
     ("two-way-anova", "effectSizes"): True,
     ("three-way-anova", "effectSizes"): True,
     ("chi-square", "effectSizes"): True,
+    ("chi-square", "oddsRatio"): "fisher",
     ("correlation-matrix", "effectSizes"): True,
     ("correlation", "effectSizes"): True,
     ("area-under-curve", "baseline"): 0,

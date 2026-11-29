@@ -272,6 +272,17 @@
         "description": "Include the effect-size CIs — Cramér's V and (2 × 2) Phi with their 95% CIs; false reports the values without them."
       },
       {
+        "name": "oddsRatio",
+        "type": "string",
+        "enum": [
+          "fisher",
+          "baptista-pike"
+        ],
+        "default": "fisher",
+        "required": false,
+        "description": "The odds-ratio 95% CI method on a 2 × 2 table (absent: Fisher's conditional estimate/interval — the saved-analysis default). \"baptista-pike\" reports the sample odds ratio a·d / b·c with the Baptista–Pike interval and its reciprocal, as Prism does."
+      },
+      {
         "name": "sets",
         "type": "string[]",
         "required": false,

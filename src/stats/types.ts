@@ -430,6 +430,13 @@ export const CURVE_TESTS = ["logrank", "trend", "gehan"] as const;
 /** A contingency table's test: Fisher's exact test or the chi-square (Yates' or not) on a
  *  2 × 2, the chi-square or its test for trend (rows in order) on 2 columns. */
 export const CONTINGENCY_TESTS = ["fisher", "yates", "chi-square", "trend"] as const;
+
+/** How the 2 × 2 odds-ratio 95% CI is computed: "fisher" is R's
+ *  `fisher.test` conditional estimate/interval (the saved-analysis
+ *  default); "baptista-pike" is the Baptista–Pike interval — the
+ *  sample odds ratio a·d / b·c with the mid-p inversion of Fisher's
+ *  exact test (Fagerland et al.), which is what Prism 11 reports. */
+export const ODDS_RATIO_METHODS = ["fisher", "baptista-pike"] as const;
 export const BIN_MODES = ["auto", "width", "count"] as const;
 /** ROUT's Q, in percent. */
 export const ROUT_Q = { min: 0.01, max: 50 };
@@ -1394,6 +1401,11 @@ export interface SmoothDifferentiateIntegrateParams {
 export interface ChiSquareParams {
   /** The test to run (absent: Fisher's on a 2 × 2, else the chi-square). */
   test?: (typeof CONTINGENCY_TESTS)[number];
+  /** The odds-ratio 95% CI method on a 2 × 2 table (absent: Fisher's
+   *  conditional estimate/interval — the saved-analysis default).
+   *  "baptista-pike" reports the sample odds ratio a·d / b·c with the
+   *  Baptista–Pike interval and its reciprocal, as Prism does. */
+  oddsRatio?: (typeof ODDS_RATIO_METHODS)[number];
   trendOrdered?: boolean;
   /** Include the effect-size CIs — Cramér's V and (2 × 2) Phi with their 95% CIs; false
    *  reports the values without them. */

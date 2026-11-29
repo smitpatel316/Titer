@@ -6113,6 +6113,15 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
             ["yates", "Chi-square test with Yates' continuity correction"],
             ["chi-square", "Chi-square test, uncorrected"],
           ]),
+        // On a 2×2, how the odds-ratio 95% CI is computed: Fisher's
+        // conditional interval (the saved-analysis default) or the
+        // Baptista–Pike interval Prism reports.
+        shapeCols === 2 &&
+          shapeRows === 2 &&
+          choice("oddsRatio", "How should the odds-ratio 95% confidence interval be computed?", [
+            ["fisher", "Fisher's conditional interval (default)"],
+            ["baptista-pike", "Baptista–Pike interval (Prism's recommended method)"],
+          ]),
         qualifies &&
           choice("trendOrdered", "Are the rows (or columns) in a natural order (age, dose, time) and equally spaced?", [
             ["no", "No — do not run the test for trend"],
@@ -6124,6 +6133,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       type: "chi-square",
       params: {
         ...(a.test !== undefined ? { test: a.test as ChiSquareParams["test"] } : {}),
+        ...(a.oddsRatio !== undefined ? { oddsRatio: a.oddsRatio as ChiSquareParams["oddsRatio"] } : {}),
         trendOrdered: a.trendOrdered === "yes",
       },
     }),

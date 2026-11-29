@@ -413,6 +413,7 @@ import {
   binomialPmf,
   chiSquarePdf,
   fPdf,
+  lgamma,
   noncentralTCdf,
   normalPdf,
   poissonPmf,
@@ -26351,7 +26352,7 @@ check("the chi-square wizard asks about ordering only on a 2×k / k×2 table, de
   };
   deepStrictEqual(asked(trend2x4), ["trendOrdered"]);
   deepStrictEqual(asked(trend4x2), ["trendOrdered"]);
-  deepStrictEqual(asked(twoByTwo), ["test"]);
+  deepStrictEqual(asked(twoByTwo), ["test", "oddsRatio"]);
   deepStrictEqual(asked(threeByThree), []);
   // The 2×2 chooser precedes the trend question and is `false` on a 2×4
   // table, so the trend question is found by id, not by index.
@@ -26362,6 +26363,21 @@ check("the chi-square wizard asks about ordering only on a 2×k / k×2 table, de
   deepStrictEqual(
     q.kind === "choice" ? q.options.map((o) => o.value) : [],
     ["no", "yes"],
+  );
+  // The odds-ratio question is 2×2-only and defaults to Fisher's
+  // conditional interval (first option, the saved-analysis default).
+  const qOr = WIZARDS["chi-square"]!.questions({}, readTable(twoByTwo)).find((x) => x && x.id === "oddsRatio");
+  ok(qOr && qOr.kind === "choice");
+  deepStrictEqual(
+    qOr.kind === "choice" ? qOr.options.map((o) => o.value) : [],
+    ["fisher", "baptista-pike"],
+  );
+  deepStrictEqual(
+    WIZARDS["chi-square"]!.finish({ oddsRatio: "baptista-pike" }, readTable(twoByTwo)),
+    {
+      type: "chi-square",
+      params: { oddsRatio: "baptista-pike", trendOrdered: false },
+    },
   );
   deepStrictEqual(WIZARDS["chi-square"]!.finish({ trendOrdered: "yes" }, readTable(trend2x4)), {
     type: "chi-square",
@@ -26379,6 +26395,224 @@ check("the chi-square wizard asks about ordering only on a 2×k / k×2 table, de
     ["chi-square", "fraction-of-total", "plot-function", "mcnemar"],
   );
   deepStrictEqual(analysisOptionsForTable("contingency")[3]?.label, "McNemar's test (paired proportions)");
+});
+
+// TITER-589 (Codex): Baptista–Pike odds-ratio confidence intervals.
+// Prism 11 reports the sample odds ratio with the Baptista–Pike interval;
+// Titer 2.0.9 only had Fisher's conditional estimate/interval. The
+// expected values below are Prism's displayed values for the large-count
+// fixture (qa/prism-11/contingency-large-counts.tsv, four significant
+// digits). The helper underneath inverts the same mid-p Fisher test in
+// TypeScript — log-gamma weights, bisection on the mid-p function — NOT
+// the app's R code path, so the two implementations must agree.
+const baptistaPikeCI = (a: number, b: number, c: number, d: number): [number, number] => {
+  const n1 = a + b;
+  const n2 = c + d;
+  const m1 = a + c;
+  const m2 = b + d;
+  const xlo = Math.max(0, m1 - n2);
+  const xhi = Math.min(n1, m1);
+  const xs: number[] = [];
+  const lw0: number[] = [];
+  for (let x = xlo; x <= xhi; x++) {
+    xs.push(x);
+    // log C(m1, x) + log C(m2, n1 - x)
+    lw0.push(
+      lgamma(m1 + 1) - lgamma(x + 1) - lgamma(m1 - x + 1) +
+        (lgamma(m2 + 1) - lgamma(n1 - x + 1) - lgamma(m2 - (n1 - x) + 1)),
+    );
+  }
+  // Mid-p value at odds ratio theta: tables no more likely than the
+  // observed one, less half the observed table's probability.
+  const midP = (theta: number): number => {
+    const lw = xs.map((x, i) => lw0[i] + x * Math.log(theta));
+    const mx = Math.max(...lw);
+    const p = lw.map((w) => Math.exp(w - mx));
+    const s = p.reduce((t, v) => t + v, 0);
+    const pn = p.map((v) => v / s);
+    const pobs = pn[a - xlo];
+    let f = 0;
+    for (let i = 0; i < pn.length; i++) if (pn[i] <= pobs) f += pn[i];
+    return f - 0.5 * pobs - 0.05;
+  };
+  // Bisection on the (step) mid-p function: 200 rounds pin the jump point
+  // the limits sit on.
+  const bisect = (lo: number, hi: number, wantBelow: boolean): number => {
+    let l = lo;
+    let h = hi;
+    for (let i = 0; i < 200; i++) {
+      const mid = (l + h) / 2;
+      if ((midP(mid) < 0) === wantBelow) l = mid;
+      else h = mid;
+    }
+    return (l + h) / 2;
+  };
+  const or = (a * d) / (b * c);
+  if (or === 0) return [0, bisect(1e-9, 1e9, false)];
+  if (!Number.isFinite(or)) return [bisect(1e-9, 1e9, true), Infinity];
+  return [bisect(1e-9, or, true), bisect(or, 1e9, false)];
+};
+
+check("Baptista–Pike odds-ratio intervals match Prism 11 (TITER-589)", async () => {
+  const stat = (out: AnalysisResult, label: string) => out.stats.find((s) => s.label === label)?.value;
+  const close = (got: number | null | undefined, want: number, tol: number, label: string) => {
+    if (got == null || Math.abs(got - want) > tol) throw new Error(`${label}: got ${got}, expected ${want}`);
+  };
+  const table: TableData = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["", "4321", "5679"],
+      ["", "4010", "5990"],
+    ],
+  };
+  const out = await runAnalysis("chi-square", table, { test: "fisher", oddsRatio: "baptista-pike" } as AnalysisParams);
+  if ("error" in out) throw new Error(`chi-square should run, got ${out.error}`);
+  // Prism's displayed values (four significant digits).
+  close(stat(out, "Odds ratio (Baptista–Pike)"), 1.137, 5e-4, "BP odds ratio");
+  close(stat(out, "Odds ratio 95% CI lower"), 1.074, 5e-4, "BP CI lower");
+  close(stat(out, "Odds ratio 95% CI upper"), 1.202, 5e-4, "BP CI upper");
+  close(stat(out, "Reciprocal odds ratio (Baptista–Pike)"), 0.8798, 5e-5, "BP reciprocal");
+  close(stat(out, "Reciprocal odds ratio 95% CI lower"), 0.8319, 5e-5, "BP reciprocal CI lower");
+  close(stat(out, "Reciprocal odds ratio 95% CI upper"), 0.9309, 5e-5, "BP reciprocal CI upper");
+  // Fisher's p is independent of the interval choice.
+  const p = stat(out, "P value (Fisher's exact test)");
+  ok(p != null && p < 0.0001, `Fisher p < 0.0001 (got ${p})`);
+  ok(out.notes?.includes("Baptista–Pike"), "the note attributes the Baptista–Pike method");
+  // Independent TypeScript inversion agrees with the R runner.
+  const [lo, hi] = baptistaPikeCI(4321, 5679, 4010, 5990);
+  close(stat(out, "Odds ratio 95% CI lower"), lo, 1e-6, "BP CI lower vs independent");
+  close(stat(out, "Odds ratio 95% CI upper"), hi, 1e-6, "BP CI upper vs independent");
+  // Row swap inverts the interval.
+  const swapped: TableData = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["", "4010", "5990"],
+      ["", "4321", "5679"],
+    ],
+  };
+  const outSw = await runAnalysis("chi-square", swapped, {
+    test: "fisher",
+    oddsRatio: "baptista-pike",
+  } as AnalysisParams);
+  if ("error" in outSw) throw new Error(`swapped chi-square should run, got ${outSw.error}`);
+  close(stat(outSw, "Odds ratio (Baptista–Pike)"), 1 / 1.1365664900962948, 1e-6, "swapped OR is the reciprocal");
+  close(stat(outSw, "Odds ratio 95% CI lower"), 1 / hi, 1e-6, "swapped CI lower is 1/upper");
+  close(stat(outSw, "Odds ratio 95% CI upper"), 1 / lo, 1e-6, "swapped CI upper is 1/lower");
+  // Sparse counts against the independent implementation (expected values
+  // cross-checked in Python/scipy: [[3,9],[11,3]] (0.01916756993,
+  // 0.5575357326), [[1,9],[9,1]] (0.001062485844, 0.1992047682)).
+  for (const [a, b, c, d] of [
+    [3, 9, 11, 3],
+    [1, 9, 9, 1],
+  ] as const) {
+    const sparse: TableData = {
+      columns: ["Title", "A", "B"],
+      rows: [
+        ["", String(a), String(b)],
+        ["", String(c), String(d)],
+      ],
+    };
+    const sOut = await runAnalysis("chi-square", sparse, {
+      test: "fisher",
+      oddsRatio: "baptista-pike",
+    } as AnalysisParams);
+    if ("error" in sOut) throw new Error(`sparse chi-square should run, got ${sOut.error}`);
+    const [sLo, sHi] = baptistaPikeCI(a, b, c, d);
+    close(stat(sOut, "Odds ratio 95% CI lower"), sLo, 1e-6, `sparse [${a},${b}],[${c},${d}] CI lower`);
+    close(stat(sOut, "Odds ratio 95% CI upper"), sHi, 1e-6, `sparse [${a},${b}],[${c},${d}] CI upper`);
+    close(stat(sOut, "Odds ratio (Baptista–Pike)"), (a * d) / (b * c), 1e-9, `sparse [${a},${b}],[${c},${d}] OR`);
+  }
+  // Zero cells: the interval runs to 0 / Inf on the right side. (The
+  // harness normalizes non-finite R values to null, so an infinite bound
+  // shows as a null stat — the same as Fisher's conditional odds on a
+  // zero-cell table.)
+  const zeroCell: TableData = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["", "5", "0"],
+      ["", "2", "8"],
+    ],
+  };
+  const zOut = await runAnalysis("chi-square", zeroCell, {
+    test: "fisher",
+    oddsRatio: "baptista-pike",
+  } as AnalysisParams);
+  if ("error" in zOut) throw new Error(`zero-cell chi-square should run, got ${zOut.error}`);
+  strictEqual(stat(zOut, "Odds ratio (Baptista–Pike)"), null, "zero-cell OR is infinite (shown as null)");
+  close(stat(zOut, "Odds ratio 95% CI lower"), baptistaPikeCI(5, 0, 2, 8)[0], 1e-6, "zero-cell CI lower");
+  strictEqual(stat(zOut, "Odds ratio 95% CI upper"), null, "zero-cell CI upper is infinite (shown as null)");
+  const zeroOr: TableData = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["", "0", "10"],
+      ["", "10", "0"],
+    ],
+  };
+  const zoOut = await runAnalysis("chi-square", zeroOr, {
+    test: "fisher",
+    oddsRatio: "baptista-pike",
+  } as AnalysisParams);
+  if ("error" in zoOut) throw new Error(`zero-OR chi-square should run, got ${zoOut.error}`);
+  strictEqual(stat(zoOut, "Odds ratio (Baptista–Pike)"), 0, "zero-OR table has OR 0");
+  strictEqual(stat(zoOut, "Odds ratio 95% CI lower"), 0, "zero-OR CI lower is 0");
+  close(stat(zoOut, "Odds ratio 95% CI upper"), baptistaPikeCI(0, 10, 10, 0)[1], 1e-6, "zero-OR CI upper");
+  // TITER-589 follow-up (Codex): extreme odds ratios — the brackets must
+  // adapt on log odds, not hard-code [1e-5, estimate] / [estimate, 1e5].
+  // Valid counts [1000,1] / [1,1000] give an estimate of 1e6, which
+  // reverses the old upper bracket and aborted the whole analysis; the
+  // reciprocal reverses the old lower bracket. Both orientations must run
+  // and the intervals must be reciprocals of each other. Expected values
+  // cross-checked in Python (independent mid-p bisection); the
+  // TypeScript inversion agrees with the R runner in both orientations.
+  const closeRel = (got: number | null | undefined, want: number, rel: number, label: string) => {
+    if (got == null || Math.abs(got - want) > rel * Math.abs(want))
+      throw new Error(`${label}: got ${got}, expected ${want}`);
+  };
+  for (const [a, b, c, d, or, lo, hi] of [
+    [1000, 1, 1, 1000, 1e6, 58033.80197984948, 9523623.898894832],
+    [1, 1000, 1000, 1, 1e-6, 1.0500204655450036e-7, 1.7231337011953187e-5],
+  ] as const) {
+    const extreme: TableData = {
+      columns: ["Title", "A", "B"],
+      rows: [
+        ["", String(a), String(b)],
+        ["", String(c), String(d)],
+      ],
+    };
+    const eOut = await runAnalysis("chi-square", extreme, {
+      test: "fisher",
+      oddsRatio: "baptista-pike",
+    } as AnalysisParams);
+    if ("error" in eOut) throw new Error(`extreme-OR chi-square should run, got ${eOut.error}`);
+    closeRel(stat(eOut, "Odds ratio (Baptista–Pike)"), or, 1e-9, `extreme [${a},${b}],[${c},${d}] OR`);
+    closeRel(stat(eOut, "Odds ratio 95% CI lower"), lo, 1e-6, `extreme [${a},${b}],[${c},${d}] CI lower`);
+    closeRel(stat(eOut, "Odds ratio 95% CI upper"), hi, 1e-6, `extreme [${a},${b}],[${c},${d}] CI upper`);
+    closeRel(stat(eOut, "Reciprocal odds ratio (Baptista–Pike)"), 1 / or, 1e-9, `extreme [${a},${b}],[${c},${d}] reciprocal OR`);
+    closeRel(stat(eOut, "Reciprocal odds ratio 95% CI lower"), 1 / hi, 1e-6, `extreme [${a},${b}],[${c},${d}] reciprocal CI lower`);
+    closeRel(stat(eOut, "Reciprocal odds ratio 95% CI upper"), 1 / lo, 1e-6, `extreme [${a},${b}],[${c},${d}] reciprocal CI upper`);
+    const [tLo, tHi] = baptistaPikeCI(a, b, c, d);
+    closeRel(stat(eOut, "Odds ratio 95% CI lower"), tLo, 1e-6, `extreme [${a},${b}],[${c},${d}] CI lower vs independent`);
+    closeRel(stat(eOut, "Odds ratio 95% CI upper"), tHi, 1e-6, `extreme [${a},${b}],[${c},${d}] CI upper vs independent`);
+  }
+  // Saved-analysis default preserved: no oddsRatio param → Fisher's
+  // conditional rows, no Baptista–Pike rows.
+  const def = await runAnalysis("chi-square", table, { test: "fisher" } as AnalysisParams);
+  if ("error" in def) throw new Error(`default chi-square should run, got ${def.error}`);
+  strictEqual(stat(def, "Odds ratio (Baptista–Pike)"), undefined, "default run has no Baptista–Pike row");
+  ok(stat(def, "Odds ratio (conditional estimate)") != null, "default run keeps Fisher's conditional estimate");
+  // Refusals: an unknown method, and the choice on a larger table.
+  const bad = await runAnalysis("chi-square", table, { test: "fisher", oddsRatio: "woolf" } as AnalysisParams);
+  ok("error" in bad, "unknown odds-ratio method is refused");
+  const threeByTwo: TableData = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["", "12", "8"],
+      ["", "7", "13"],
+      ["", "9", "6"],
+    ],
+  };
+  const big = await runAnalysis("chi-square", threeByTwo, { oddsRatio: "baptista-pike" } as AnalysisParams);
+  ok("error" in big, "odds-ratio method on a larger table is refused");
 });
 
 // QAB-4: the 2×2 chi-square shown for reference is the UNCORRECTED Pearson
