@@ -1770,6 +1770,7 @@ fn open_link(link: String) {
         "support-policies" => c"https://github.com/smitpatel316/Titer/blob/main/SUPPORT.md",
         "discussions" => c"https://github.com/smitpatel316/Titer/discussions",
         "site" => c"https://titer.smitpatel.net/",
+        "chatgpt-mcp-guide" => c"https://developers.openai.com/plugins/deploy/connect-chatgpt",
         _ => return,
     };
     unsafe {
@@ -1994,6 +1995,7 @@ fn open_link(link: String) {
         "support-policies" => "https://github.com/smitpatel316/Titer/blob/main/SUPPORT.md",
         "discussions" => "https://github.com/smitpatel316/Titer/discussions",
         "site" => "https://titer.smitpatel.net/",
+        "chatgpt-mcp-guide" => "https://developers.openai.com/plugins/deploy/connect-chatgpt",
         _ => return,
     };
     let _ = std::process::Command::new("xdg-open").arg(url).spawn();

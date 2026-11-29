@@ -901,6 +901,16 @@ check("audit: shared dialogs reference their visible title and description", () 
   ok(descriptionId && html.includes(`id="${descriptionId}"`) && html.includes("Settings for this device"));
 });
 
+check("ai-connections-layout: secondary settings use native disclosures and credentials stay out of the default view", () => {
+  const source = readFileSync("src/components/ai-connections-dialog.tsx", "utf8");
+  ok(source.includes("<details") && source.includes("<summary"), "secondary panels should use keyboard-accessible disclosures");
+  for (const label of ["Permissions", "Manual setup", "Activity and reports"]) {
+    ok(source.includes(`<Disclosure label="${label}"`), `${label} should be a disclosure`);
+  }
+  ok(!source.includes("value={command}") && !source.includes("{antigravityConfig}"), "copy actions should keep bearer credentials out of the default view");
+  ok(!source.includes("23 read-only and 61 that"), "the modal should use the live permission groups");
+});
+
 check("audit: print scale allows a draft before committing", () => {
   const dialog = readFileSync("src/components/preferences-dialog.tsx", "utf8");
   const scaleField = dialog.match(/<Field label="Scale \(\%\)">([\s\S]*?)<\/Field>/)?.[1] ?? "";
@@ -51095,11 +51105,8 @@ check("mcp-readonly-split: 23 read-only / 61 mutating / 84 tools agree everywher
   const instructions = mcp.slice(readOnlyAt, mutatingAt);
   for (const name of expectedReadOnly)
     ok(instructions.includes(name), `server instructions must list read-only tool ${name}`);
-  // Settings dialog + README.
-  ok(
-    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("23 read-only and 61 that"),
-    "AI Connections dialog must say 23 read-only and 61 that change your project",
-  );
+  // The README and protocol advertise the tool inventory. The dialog reads
+  // the live permission groups so its counts follow the native server.
   ok(
     readFileSync("README.md", "utf8").includes("23 only read, 61 can change"),
     "README must say 84 tools: 23 only read, 61 can change your project",
