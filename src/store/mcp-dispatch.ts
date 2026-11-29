@@ -90,7 +90,7 @@ import {
   type ExportIo,
   type ExportJobDeps,
 } from "./mcp-export";
-import { executeImportFcs, executeApplyFlowCompensation, executeTransformFlowParameter, executePopulationStats, executeCreateFlowGate, executeListFlowGates, executeApplyFlowGates, type FlowJobDeps } from "./mcp-flow";
+import { executeImportFcs, executeApplyFlowCompensation, executeTransformFlowParameter, executePopulationStats, executeCreateFlowGate, executeListFlowGates, executeApplyFlowGates, executeExportFlowWorkspace, type FlowJobDeps } from "./mcp-flow";
 import {
   cancelR,
   isNative,
@@ -395,6 +395,7 @@ function toFlowDeps(deps: JobDeps): FlowJobDeps {
     createFlowStatsTable: deps.createFlowStatsTable,
     updateFlowSampleTransforms: deps.updateFlowSampleTransforms,
     updateFlowSampleGating: deps.updateFlowSampleGating,
+    exportIo: deps.exportIo,
     flushUntilRevision: deps.flushUntilRevision,
     flush: deps.flush,
   };
@@ -1646,6 +1647,16 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       // executor refuses while the flow toggle is off.
       const args = (job.args ?? {}) as { sample_id?: unknown };
       return executeApplyFlowGates(toFlowDeps(deps), args, job.project_id);
+    }
+    case "export-flow-workspace": {
+      // FlowJo (F3-wsp): export flow samples as a FlowJo v10 `.wsp`
+      // workspace — one group, the gating tree per sample, compensation
+      // + transforms, per-population statistics when computable. The
+      // path is resolved by Rust (beside the project file, or <Documents>
+      // / Titer Exports); the executor writes through the export IO.
+      // Opt-in: the executor refuses while the flow toggle is off.
+      const args = (job.args ?? {}) as { sample_ids?: unknown; path?: unknown; group_name?: unknown };
+      return executeExportFlowWorkspace(toFlowDeps(deps), args, job.project_id);
     }
     case "merge-project": {
       // Seq 180: read another project file and append its sheets to this

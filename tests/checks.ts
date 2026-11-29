@@ -51288,12 +51288,12 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   ok(mainRs.includes("flow_store::flow_clear_compensation"), "main.rs must register flow_clear_compensation");
 
   // 8. The MCP slice: titer_apply_flow_compensation + the flow group,
-  //    the TS executor + dispatch branch + node update, 87 tools.
+  //    the TS executor + dispatch branch + node update, 88 tools.
   const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
   ok(mcp.includes("titer_apply_flow_compensation"), "mcp.rs must define the titer_apply_flow_compensation tool");
   ok(mcp.includes("ApplyFlowCompensationArgs"), "mcp.rs must define the ApplyFlowCompensationArgs schema");
   ok(mcp.includes("apply-flow-compensation"), "mcp.rs must dispatch the apply-flow-compensation job action");
-  ok(mcp.includes("87 tools"), "mcp.rs header must count 87 tools after F2a+F2b+F2c+F3");
+  ok(mcp.includes("88 tools"), "mcp.rs header must count 88 tools after F2a+F2b+F2c+F3+F3-wsp");
   const mcpFlow = readFileSync("src/store/mcp-flow.ts", "utf8");
   ok(mcpFlow.includes("executeApplyFlowCompensation"), "src/store/mcp-flow.ts must execute the apply-flow-compensation job");
   const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
@@ -51304,8 +51304,8 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
     "the store must provide an updateFlowSampleCompensation action",
   );
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 87"),
-    "mcp-coverage-180.ts must expect 87 tools after F2a+F2b+F2c+F3",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 88"),
+    "mcp-coverage-180.ts must expect 88 tools after F2a+F2b+F2c+F3+F3-wsp",
   );
 });
 
@@ -52151,13 +52151,13 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   ok(mcp.includes("TransformFlowParameterArgs"), "mcp.rs must define the TransformFlowParameterArgs schema");
   ok(mcp.includes('"transform-flow-parameter"'), "mcp.rs must dispatch the transform-flow-parameter job action");
   ok(
-    mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates"'),
-    "the flow allowlist group must hold all seven flow tools",
+    mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace"'),
+    "the flow allowlist group must hold all eight flow tools",
   );
   ok(!/ALLOWLIST_DEFAULT_GROUPS: &\[[^]]*"flow"/.test(mcp), "the flow group must not be in the default allowlist");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 87;"),
-    "the MCP coverage pin must expect 87 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 88;"),
+    "the MCP coverage pin must expect 88 tools",
   );
   ok(
     readFileSync("src-tauri/src/flow_transform.rs", "utf8").includes("transform-goldens.json"),
@@ -52292,7 +52292,7 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 });
 
 // ── 2.0.8 item 2: MCP read-only/mutating split — the code annotations and
-// every user-facing count must agree (25 read-only, 62 mutating, 87 tools).
+// every user-facing count must agree (25 read-only, 63 mutating, 88 tools).
 // The code is the authority: a lane that flips a hint, adds a tool, or
 // renames one must update the header comment, the server instructions,
 // the Settings dialog, the README and docs/mcp-server-contract.md, or
@@ -52300,13 +52300,13 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 // while the code marked 23 — the header had counted refresh-linked-data
 // as read-only and sample-size-power as mutating, both backwards — and
 // the contract's §10 rollup still said 20 / 54 / 74 total.)
-check("mcp-readonly-split: 25 read-only / 62 mutating / 87 tools agree everywhere", () => {
+check("mcp-readonly-split: 25 read-only / 63 mutating / 88 tools agree everywhere", () => {
   const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
   const trueCount = (mcp.match(/read_only_hint = true/g) ?? []).length;
   const falseCount = (mcp.match(/read_only_hint = false/g) ?? []).length;
   strictEqual(trueCount, 25, `mcp.rs must mark 25 tools read_only_hint = true, found ${trueCount}`);
-  strictEqual(falseCount, 62, `mcp.rs must mark 62 tools read_only_hint = false, found ${falseCount}`);
-  strictEqual(trueCount + falseCount, 87, "every tool must carry exactly one read_only_hint");
+  strictEqual(falseCount, 63, `mcp.rs must mark 63 tools read_only_hint = false, found ${falseCount}`);
+  strictEqual(trueCount + falseCount, 88, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
     8,
@@ -52335,15 +52335,15 @@ check("mcp-readonly-split: 25 read-only / 62 mutating / 87 tools agree everywher
   }
   deepStrictEqual(found, expectedReadOnly, "the read-only tool set must be exactly the 25 pinned here");
   // Header comment + server instructions (both in mcp.rs).
-  ok(mcp.includes("87 tools: 25 read-only"), "mcp.rs header must say 87 tools: 25 read-only");
-  ok(mcp.includes("62 mutating"), "mcp.rs header must say 62 mutating");
+  ok(mcp.includes("88 tools: 25 read-only"), "mcp.rs header must say 88 tools: 25 read-only");
+  ok(mcp.includes("63 mutating"), "mcp.rs header must say 63 mutating");
   ok(
     mcp.includes("by default only the 7 read tools below are enabled"),
     "server instructions must say the default read group is 7 tools",
   );
   ok(
-    mcp.includes("25 of the 87 are read-only and 62 change the open project"),
-    "server instructions must say 25 of the 87 are read-only and 62 change the project",
+    mcp.includes("25 of the 88 are read-only and 63 change the open project"),
+    "server instructions must say 25 of the 88 are read-only and 63 change the project",
   );
   const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
   const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
@@ -52352,20 +52352,20 @@ check("mcp-readonly-split: 25 read-only / 62 mutating / 87 tools agree everywher
     ok(instructions.includes(name), `server instructions must list read-only tool ${name}`);
   // Settings dialog + README.
   ok(
-    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("25 read-only and 62 that"),
-    "AI Connections dialog must say 25 read-only and 62 that change your project",
+    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("25 read-only and 63 that"),
+    "AI Connections dialog must say 25 read-only and 63 that change your project",
   );
   ok(
-    readFileSync("README.md", "utf8").includes("25 only read, 62 can change"),
-    "README must say 87 tools: 25 only read, 62 can change your project",
+    readFileSync("README.md", "utf8").includes("25 only read, 63 can change"),
+    "README must say 88 tools: 25 only read, 63 can change your project",
   );
   // Contract doc: §6 heading + row count, §10 rollup + annotations, §12 groups.
   const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
   ok(contract.includes("## 6. Read / discovery tools (15)"), "contract §6 must cover 15 read tools");
   ok(contract.includes("All fifteen are annotated"), "contract §6 intro must say fifteen");
-  ok(contract.includes("| **Total** | **87** |"), "contract §10 rollup must total 87");
+  ok(contract.includes("| **Total** | **88** |"), "contract §10 rollup must total 88");
   ok(contract.includes("25 tools are `read_only_hint: true`"), "contract §10 must say 25 read-only");
-  ok(contract.includes("the other 62"), "contract §10 must say the other 62 are mutating");
+  ok(contract.includes("the other 63"), "contract §10 must say the other 63 are mutating");
   ok(contract.includes("exactly eight"), "contract §10 must say destructive_hint is on exactly eight");
   const destructiveAt = contract.indexOf("destructive_hint: true` on exactly eight");
   const destructive = contract.slice(
@@ -52592,7 +52592,7 @@ check("flow-f2c: per-population stats match the independent Python reference on 
   ok(mcp.includes("PopulationStatsArgs"), "mcp.rs must define the PopulationStatsArgs schema");
   ok(mcp.includes("flow-population-stats"), "mcp.rs must dispatch the flow-population-stats job action");
   ok(mcp.includes('"titer_flow_population_stats"'), "mcp.rs must list the tool in the flow allowlist group");
-  ok(/seven flow tools/.test(mcp), "the tools/list count comment must say seven flow tools");
+  ok(/eight flow tools/.test(mcp), "the tools/list count comment must say eight flow tools");
 
   // 6. The lane doc records the FlowJo differential-testing decision.
   const docPath = "docs/flow-population-stats.md";
@@ -52784,12 +52784,12 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
   for (const tool of ["titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates"]) {
     ok(mcp.includes(tool), `mcp.rs must define the ${tool} tool`);
   }
-  ok(mcp.includes("seven flow tools"), "the tools/list count comment must say seven flow tools");
+  ok(mcp.includes("eight flow tools"), "the tools/list count comment must say eight flow tools");
   ok(
-    mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates"'),
-    "the flow allowlist group must hold all seven flow tools",
+    mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace"'),
+    "the flow allowlist group must hold all eight flow tools",
   );
-  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 87;"), "the MCP coverage pin must expect 87 tools");
+  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 88;"), "the MCP coverage pin must expect 88 tools");
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeCreateFlowGate === "function", "mcp-flow.ts must export executeCreateFlowGate");
   ok(typeof flowMod.executeListFlowGates === "function", "mcp-flow.ts must export executeListFlowGates");
@@ -52828,6 +52828,536 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
     setFlowEnabled(false);
   }
   strictEqual(isFlowEnabled(), false, "the pin must leave the flow toggle off");
+});
+
+// ── FlowJo track, F3 (wsp) ──────────────────────────────────────────────
+
+/** TEST-ONLY verification parser for the .wsp writer: a minimal XML tree
+ *  (no DOM in node, no XML dependency in the app). Tags are stored with
+ *  their namespace prefix stripped (`gating:RectangleGate` → `RectangleGate`);
+ *  attribute names keep their prefix so `gating:min` and `data-type:name`
+ *  stay distinct. This parser lives in the test, never in product code —
+ *  there is no product .wsp reader in scope. */
+interface WspXmlNode {
+  tag: string;
+  attrs: Record<string, string>;
+  children: WspXmlNode[];
+  text: string;
+}
+
+const WSP_XML_ENTITIES: Record<string, string> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&apos;": "'",
+};
+
+function wspXmlUnescape(s: string): string {
+  return s.replace(/&(amp|lt|gt|quot|apos);/g, (m) => WSP_XML_ENTITIES[m] ?? m);
+}
+
+function parseWspXml(xml: string): WspXmlNode {
+  const root: WspXmlNode = { tag: "#root", attrs: {}, children: [], text: "" };
+  const stack: WspXmlNode[] = [root];
+  const tagRe = /<(\/?)([A-Za-z_][\w:.-]*)((?:\s+[A-Za-z_][\w:.-]*\s*=\s*"[^"]*")*)\s*(\/?)>/g;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = tagRe.exec(xml)) !== null) {
+    const [whole, slash, rawTag, attrText, selfClose] = m;
+    if (rawTag.startsWith("?xml") || rawTag.startsWith("!")) {
+      last = tagRe.lastIndex;
+      continue;
+    }
+    const textBetween = xml.slice(last, m.index);
+    if (textBetween.trim()) {
+      stack[stack.length - 1].text += wspXmlUnescape(textBetween.trim());
+    }
+    last = tagRe.lastIndex;
+    const tag = rawTag.includes(":") ? rawTag.slice(rawTag.indexOf(":") + 1) : rawTag;
+    if (slash === "/") {
+      const popped = stack.pop();
+      if (!popped || popped.tag !== tag) throw new Error(`Mismatched close tag </${tag}> in .wsp XML.`);
+      continue;
+    }
+    const attrs: Record<string, string> = {};
+    const attrRe = /([A-Za-z_][\w:.-]*)\s*=\s*"([^"]*)"/g;
+    let am: RegExpExecArray | null;
+    while ((am = attrRe.exec(attrText)) !== null) attrs[am[1]] = wspXmlUnescape(am[2]);
+    const node: WspXmlNode = { tag, attrs, children: [], text: "" };
+    stack[stack.length - 1].children.push(node);
+    if (selfClose !== "/") stack.push(node);
+    void whole;
+  }
+  if (stack.length !== 1) throw new Error("Unclosed tags in .wsp XML.");
+  if (root.children.length !== 1) throw new Error("The .wsp XML must have exactly one root element.");
+  return root.children[0];
+}
+
+function wspChildren(node: WspXmlNode, tag: string): WspXmlNode[] {
+  return node.children.filter((c) => c.tag === tag);
+}
+
+function wspChild(node: WspXmlNode, tag: string): WspXmlNode | undefined {
+  return node.children.find((c) => c.tag === tag);
+}
+
+function wspDescendants(node: WspXmlNode, tag: string, out: WspXmlNode[] = []): WspXmlNode[] {
+  for (const c of node.children) {
+    if (c.tag === tag) out.push(c);
+    wspDescendants(c, tag, out);
+  }
+  return out;
+}
+
+/** The F3 pin fixture: two synthetic samples sharing the F2c fixture
+ *  columns (seed 42, 20,000 events). Sample A carries 1-D range gates
+ *  (stats computable); sample B carries one gate of every other kind —
+ *  rect, polygon, ellipse, quadrant ×4, boolean and/or/not — plus a
+ *  compensation matrix and a hyperlog transform (both pinned behaviours:
+ *  stats are skipped for non-range gates, hyperlog has no .wsp form). */
+function flowWspPinSamples(): { sampleA: FlowSampleRef; sampleB: FlowSampleRef } {
+  const params = FLOW_FIXTURE_PARAMS.map((name) => ({ name }));
+  const sampleA: FlowSampleRef = {
+    sampleId: "flow-wsp-a",
+    sourcePath: "fixture-a.fcs",
+    sourceKind: "fcs",
+    name: "Fixture A",
+    eventCount: 20000,
+    parameters: params,
+    transforms: [{ parameter: "CD4", kind: "logicle", params: { T: 262144, W: 0.5, M: 4.5, A: 0 } }],
+    gating: {
+      populations: [
+        { id: "root", name: "All events", parentId: null },
+        { id: "cd4pos", name: "CD4+", parentId: "root", predicate: { kind: "range", param: "CD4", min: 1000 } },
+        {
+          id: "cd4pos_cd8neg",
+          name: "CD4+ CD8-",
+          parentId: "cd4pos",
+          predicate: { kind: "range", param: "CD8", max: 1000 },
+        },
+      ],
+    },
+  };
+  const sampleB: FlowSampleRef = {
+    sampleId: "flow-wsp-b",
+    sourcePath: "fixture-b.fcs",
+    sourceKind: "fcs",
+    name: "Fixture B",
+    eventCount: 20000,
+    parameters: params,
+    compensation: {
+      fluorochromes: ["CD4", "CD8"],
+      spillover: [
+        [1, 0.05],
+        [0.02, 1],
+      ],
+      source: "manual",
+      applied: true,
+    },
+    transforms: [
+      { parameter: "FSC-A", kind: "linear", params: { T: 262144 } },
+      { parameter: "SSC-A", kind: "log", params: { M: 4.5 } },
+      { parameter: "CD8", kind: "hyperlog", params: { T: 262144, W: 0.5, M: 4.5, A: 0 } },
+    ],
+    gating: {
+      populations: [
+        { id: "root", name: "All events", parentId: null },
+        {
+          id: "lymph",
+          name: "Lymph",
+          parentId: "root",
+          predicate: { kind: "rect", xParam: "FSC-A", yParam: "SSC-A", xMin: 30000, xMax: 80000, yMin: 10000, yMax: 40000 },
+        },
+        {
+          id: "cd4poly",
+          name: "CD4 poly",
+          parentId: "lymph",
+          predicate: {
+            kind: "polygon",
+            xParam: "CD4",
+            yParam: "CD8",
+            vertices: [
+              [1000, 100],
+              [8000, 120],
+              [8000, 9000],
+              [1000, 9000],
+            ],
+          },
+        },
+        {
+          id: "ell",
+          name: "Ellipse",
+          parentId: "lymph",
+          predicate: { kind: "ellipse", xParam: "CD4", yParam: "CD8", cx: 5000, cy: 5000, rx: 2000, ry: 1000, rotation: 30 },
+        },
+        { id: "q1", name: "Q1", parentId: "root", predicate: { kind: "quadrant", xParam: "CD4", yParam: "CD8", xThreshold: 1000, yThreshold: 1000, quadrant: "Q1" } },
+        { id: "q2", name: "Q2", parentId: "root", predicate: { kind: "quadrant", xParam: "CD4", yParam: "CD8", xThreshold: 1000, yThreshold: 1000, quadrant: "Q2" } },
+        { id: "q3", name: "Q3", parentId: "root", predicate: { kind: "quadrant", xParam: "CD4", yParam: "CD8", xThreshold: 1000, yThreshold: 1000, quadrant: "Q3" } },
+        { id: "q4", name: "Q4", parentId: "root", predicate: { kind: "quadrant", xParam: "CD4", yParam: "CD8", xThreshold: 1000, yThreshold: 1000, quadrant: "Q4" } },
+        { id: "both", name: "Both", parentId: "root", predicate: { kind: "boolean", op: "and", populationIds: ["lymph", "q1"] } },
+        { id: "either", name: "Either", parentId: "root", predicate: { kind: "boolean", op: "or", populationIds: ["lymph", "q2"] } },
+        { id: "notlymph", name: "Not Lymph", parentId: "root", predicate: { kind: "boolean", op: "not", populationIds: ["lymph"] } },
+      ],
+    },
+  };
+  return { sampleA, sampleB };
+}
+
+check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every predicate kind, compensation + transforms, stats round-trip + golden XML + titer_export_flow_workspace", async () => {
+  // F3 (wsp): the writer serializes FlowSampleRef + FlowGatingRef +
+  // per-population stats to a FlowJo v10 .wsp (single group, experimental).
+  // Pre-fix this fails: no writer module, no golden file, no MCP tool.
+  const wsMod = await import("../src/flow/workspace");
+  const statsMod = await import("../src/flow/stats");
+  ok(typeof wsMod.buildFlowWorkspace === "function", "src/flow/workspace.ts must export buildFlowWorkspace");
+  strictEqual(wsMod.FLOW_WORKSPACE_VERSION, "20.0", "the workspace version must be FlowJo v10's 20.0");
+
+  const { sampleA, sampleB } = flowWspPinSamples();
+  const paramNames = [...FLOW_FIXTURE_PARAMS];
+  const { columns } = generateFixtureSample();
+  const statsA = statsMod.computePopulationStats(
+    columns,
+    paramNames,
+    sampleA.gating!.populations,
+    statsMod.resolvePopulationIndices(columns, paramNames, sampleA.gating!.populations),
+  );
+  strictEqual(statsA.find((s) => s.id === "cd4pos")!.count, 6000, "sample A CD4+ must count 6000 fixture events");
+
+  // 1. Build with a fixed modDate so the golden comparison is deterministic.
+  const modDate = "Mon Jan 05 12:00:00 PST 2026";
+  const built = wsMod.buildFlowWorkspace({ samples: [{ sample: sampleA, stats: statsA }, { sample: sampleB }], modDate });
+  const xml = built.xml;
+  ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'), "the .wsp must start with an XML declaration");
+  ok(built.warnings.some((w) => w.includes("flow-wsp-b") && /statistics/i.test(w)), "sample B must warn that its stats were skipped (non-range gates)");
+  ok(built.warnings.some((w) => /hyperlog/i.test(w)), "the hyperlog transform must warn that it has no .wsp form");
+  strictEqual(built.sampleIds.length, 2, "two samples must be written");
+  if (process.env.REGEN_GOLDEN === "1") {
+    writeFileSync("tests/testdata/flow-workspace-golden.wsp", xml);
+  }
+
+  // 2. Re-parse with the test-only parser and assert the whole structure.
+  const root = parseWspXml(xml);
+  strictEqual(root.tag, "Workspace", "the root element must be Workspace");
+  strictEqual(root.attrs.version, "20.0", "Workspace version must be 20.0");
+  strictEqual(root.attrs.flowJoVersion, "10.6.2", "flowJoVersion must be 10.6.2");
+  strictEqual(root.attrs.curGroup, "All Samples", "curGroup must be All Samples");
+  strictEqual(root.attrs.modDate, modDate, "modDate must be the fixed value");
+
+  const groupNode = wspChild(wspChild(root, "Groups")!, "GroupNode")!;
+  strictEqual(groupNode.attrs.name, "All Samples", "the single group must be All Samples");
+  deepStrictEqual(
+    wspChildren(wspChild(wspChild(groupNode, "Group")!, "SampleRefs")!, "SampleRef").map((r) => r.attrs.sampleID),
+    ["1", "2"],
+    "the group must reference both samples",
+  );
+
+  // Compensation: the one spillover matrix, FlowKit's shape.
+  const matrices = wspChildren(wspChild(root, "Matrices")!, "spilloverMatrix");
+  strictEqual(matrices.length, 1, "exactly one spillover matrix must be written");
+  strictEqual(matrices[0].attrs.name, "Comp-2", "the matrix name must be Comp-<sample index>");
+  strictEqual(matrices[0].attrs.prefix, "Comp-", "the matrix prefix must be Comp-");
+  deepStrictEqual(
+    wspChildren(wspChild(matrices[0], "parameters")!, "parameter").map((p) => p.attrs["data-type:name"]),
+    ["CD4", "CD8"],
+    "the matrix detectors must be CD4/CD8",
+  );
+  deepStrictEqual(
+    wspChildren(matrices[0], "spillover").map((row) => wspChildren(row, "coefficient").map((c) => Number(c.attrs["transforms:value"]))),
+    [
+      [1, 0.05],
+      [0.02, 1],
+    ],
+    "the spillover coefficients must round-trip exactly",
+  );
+
+  const samples = wspChildren(wspChild(root, "SampleList")!, "Sample");
+  strictEqual(samples.length, 2, "SampleList must hold two samples");
+  const sampleNodeOf = (sampleEl: WspXmlNode) => wspChild(sampleEl, "SampleNode")!;
+  strictEqual(wspChild(samples[0], "DataSet")!.attrs.uri, "file:fixture-a.fcs", "sample A DataSet uri must name its FCS file");
+  strictEqual(wspChild(samples[0], "DataSet")!.attrs.sampleID, "1", "sample A DataSet sampleID must be 1");
+  strictEqual(sampleNodeOf(samples[0]).attrs.name, "Fixture A", "sample A SampleNode name must round-trip");
+  strictEqual(sampleNodeOf(samples[0]).attrs.count, "20000", "the root population count must ride on the SampleNode");
+  strictEqual(sampleNodeOf(samples[1]).attrs.name, "Fixture B", "sample B SampleNode name must round-trip");
+  ok(!("count" in sampleNodeOf(samples[1]).attrs), "sample B has no stats, so its SampleNode carries no count");
+
+  // Transforms: logicle round-trips exactly; linear/log ride as GatingML
+  // forms; hyperlog is omitted (warned above, not silently rewritten).
+  const xformsA = wspChildren(wspChild(samples[0], "Transformations")!, "logicle");
+  strictEqual(xformsA.length, 1, "sample A must carry one logicle transform");
+  strictEqual(wspChild(xformsA[0], "parameter")!.attrs["data-type:name"], "CD4", "the logicle transform must be on CD4");
+  strictEqual(Number(xformsA[0].attrs["transforms:T"]), 262144, "logicle T must round-trip");
+  strictEqual(Number(xformsA[0].attrs["transforms:W"]), 0.5, "logicle W must round-trip");
+  strictEqual(Number(xformsA[0].attrs["transforms:M"]), 4.5, "logicle M must round-trip");
+  strictEqual(Number(xformsA[0].attrs["transforms:A"]), 0, "logicle A must round-trip");
+  const xformsB = wspChild(samples[1], "Transformations")!;
+  const linearB = wspChildren(xformsB, "linear")[0];
+  strictEqual(wspChild(linearB, "parameter")!.attrs["data-type:name"], "FSC-A", "the linear transform must be on FSC-A");
+  strictEqual(Number(linearB.attrs["transforms:maxRange"]), 262144, "linear maxRange must be T");
+  strictEqual(Number(linearB.attrs["transforms:minRange"]), 0, "linear minRange must be 0");
+  strictEqual(wspChildren(xformsB, "log").length, 1, "sample B must carry the log transform");
+  strictEqual(Number(wspChildren(xformsB, "log")[0].attrs["transforms:decades"]), 4.5, "log decades must be M");
+  strictEqual(wspDescendants(xformsB, "fasinh").length, 0, "no fasinh may be written for the hyperlog parameter");
+  ok(!xml.includes("hyperlog"), "hyperlog must not appear anywhere in the XML");
+
+  // Keywords: the FCS counters ride along.
+  const keywordsA = wspChildren(wspChild(samples[0], "Keywords")!, "Keyword");
+  strictEqual(keywordsA.find((k) => k.attrs.name === "$TOT")?.attrs.value, "20000", "$TOT must round-trip");
+  strictEqual(keywordsA.find((k) => k.attrs.name === "$PAR")?.attrs.value, "4", "$PAR must round-trip");
+  strictEqual(keywordsA.find((k) => k.attrs.name === "$P3N")?.attrs.value, "CD4", "$P3N must round-trip");
+
+  // 3. Sample A gating tree: range gates as 1-D RectangleGates, stats on
+  //    the populations (count attribute + Statistics block).
+  const popsA = (el: WspXmlNode): WspXmlNode[] => wspChildren(wspChild(el, "Subpopulations")!, "Population");
+  const cd4pos = popsA(sampleNodeOf(samples[0]))[0];
+  strictEqual(cd4pos.attrs.name, "CD4+", "sample A must gate CD4+ at the root");
+  strictEqual(cd4pos.attrs.count, "6000", "CD4+ must carry its count attribute");
+  const cd4Gate = wspChild(wspChild(cd4pos, "Gate")!, "RectangleGate")!;
+  strictEqual(wspChildren(cd4Gate, "dimension").length, 1, "a range gate must be a 1-D RectangleGate");
+  strictEqual(wspChild(wspChildren(cd4Gate, "dimension")[0], "fcs-dimension")!.attrs["data-type:name"], "CD4", "the range gate dimension must be CD4");
+  strictEqual(Number(wspChildren(cd4Gate, "dimension")[0].attrs["gating:min"]), 1000, "the range gate min must round-trip");
+  ok(!("gating:max" in wspChildren(cd4Gate, "dimension")[0].attrs), "an open-ended range gate must carry no max");
+  const cd4Stats = new Map(wspChildren(wspChild(cd4pos, "Statistics")!, "Statistic").map((s) => [s.attrs.name, s.attrs.value]));
+  strictEqual(cd4Stats.get("Count"), "6000", "CD4+ Count statistic must round-trip");
+  strictEqual(cd4Stats.get("% Parent"), "30", "CD4+ % Parent must round-trip");
+  strictEqual(cd4Stats.get("CD4 median"), "7941.746826171875", "CD4+ CD4 median must round-trip exactly");
+  strictEqual(cd4Stats.get("FSC-A median"), "50218.357421875", "CD4+ FSC-A median must round-trip exactly");
+  const cd4neg = popsA(cd4pos)[0];
+  strictEqual(cd4neg.attrs.name, "CD4+ CD8-", "the child population must nest under CD4+");
+  const cd4negGate = wspChild(wspChild(cd4neg, "Gate")!, "RectangleGate")!;
+  strictEqual(Number(wspChildren(cd4negGate, "dimension")[0].attrs["gating:max"]), 1000, "the child range gate max must round-trip");
+  ok(!("gating:min" in wspChildren(cd4negGate, "dimension")[0].attrs), "an open-ended-below range gate must carry no min");
+
+  // 4. Sample B gating tree: every geometry kind, with exact numbers.
+  const topB = popsA(sampleNodeOf(samples[1]));
+  const byNameB = new Map(topB.map((p) => [p.attrs.name, p]));
+  const lymph = byNameB.get("Lymph")!;
+  const rectGate = wspChild(wspChild(lymph, "Gate")!, "RectangleGate")!;
+  const rectDims = new Map(
+    wspChildren(rectGate, "dimension").map((d) => [
+      wspChild(d, "fcs-dimension")!.attrs["data-type:name"],
+      [Number(d.attrs["gating:min"]), Number(d.attrs["gating:max"])],
+    ]),
+  );
+  deepStrictEqual(rectDims.get("FSC-A"), [30000, 80000], "the rect gate FSC-A bounds must round-trip");
+  deepStrictEqual(rectDims.get("SSC-A"), [10000, 40000], "the rect gate SSC-A bounds must round-trip");
+  ok(!wspChild(lymph, "Statistics"), "sample B populations must carry no Statistics block");
+
+  const cd4poly = popsA(lymph).find((p) => p.attrs.name === "CD4 poly")!;
+  const polyGate = wspChild(wspChild(cd4poly, "Gate")!, "PolygonGate")!;
+  deepStrictEqual(
+    wspChildren(polyGate, "vertex").map((v) => wspChildren(v, "coordinate").map((c) => Number(c.attrs["data-type:value"]))),
+    [
+      [1000, 100],
+      [8000, 120],
+      [8000, 9000],
+      [1000, 9000],
+    ],
+    "the polygon vertices must round-trip exactly, in order",
+  );
+  deepStrictEqual(
+    wspChildren(polyGate, "dimension").map((d) => wspChild(d, "fcs-dimension")!.attrs["data-type:name"]),
+    ["Comp-CD4", "Comp-CD8"],
+    "compensated polygon dimensions must carry the Comp- prefix",
+  );
+
+  const ell = popsA(lymph).find((p) => p.attrs.name === "Ellipse")!;
+  const ellGate = wspChild(wspChild(ell, "Gate")!, "EllipsoidGate")!;
+  deepStrictEqual(
+    wspChildren(wspChild(ellGate, "mean")!, "coordinate").map((c) => Number(c.attrs["data-type:value"])),
+    [5000, 5000],
+    "the ellipse centre must round-trip as the EllipsoidGate mean",
+  );
+  const covRows = wspChildren(wspChild(ellGate, "covarianceMatrix")!, "row").map((r) =>
+    wspChildren(r, "entry").map((e) => Number(e.attrs["data-type:value"])),
+  );
+  const close = (got: number, want: number, what: string) =>
+    ok(Math.abs(got - want) <= 1e-9 * Math.max(1, Math.abs(want)), `${what}: got ${got}, want ${want}`);
+  close(covRows[0][0], 3250000, "ellipse covariance [0][0]");
+  close(covRows[0][1], 1299038.105676658, "ellipse covariance [0][1]");
+  close(covRows[1][0], 1299038.105676658, "ellipse covariance [1][0]");
+  close(covRows[1][1], 1750000, "ellipse covariance [1][1]");
+  strictEqual(wspChild(ellGate, "distanceSquare")!.attrs["data-type:value"], "1", "ellipse distanceSquare must be 1");
+  const ellInfo = wspChild(ellGate, "custom_info")!;
+  strictEqual(ellInfo.attrs.a, "2000", "ellipse custom_info a must be rx");
+  strictEqual(ellInfo.attrs.b, "1000", "ellipse custom_info b must be ry");
+  strictEqual(ellInfo.attrs.rotation, "30dg", "ellipse custom_info rotation must round-trip");
+
+  for (const [q, xAbove, yAbove] of [
+    ["Q1", true, true],
+    ["Q2", false, true],
+    ["Q3", false, false],
+    ["Q4", true, false],
+  ] as const) {
+    const pop = byNameB.get(q)!;
+    const qGate = wspChild(wspChild(pop, "Gate")!, "QuadrantGate")!;
+    const dividers = new Map(
+      wspChildren(qGate, "divider").map((d) => [
+        wspChild(d, "fcs-dimension")!.attrs["data-type:name"],
+        Number(wspChild(d, "value")!.text),
+      ]),
+    );
+    strictEqual(dividers.get("Comp-CD4"), 1000, `${q} x divider must be 1000`);
+    strictEqual(dividers.get("Comp-CD8"), 1000, `${q} y divider must be 1000`);
+    const quadrant = wspChildren(qGate, "Quadrant");
+    strictEqual(quadrant.length, 1, `${q} must carry exactly one Quadrant child`);
+    strictEqual(quadrant[0].attrs["gating:id"], q, `${q} Quadrant id must be the quadrant label`);
+    const positions = new Map(
+      wspChildren(quadrant[0], "position").map((p) => [p.attrs["gating:divider_ref"], Number(p.attrs["gating:location"])]),
+    );
+    const xLoc = positions.get("Comp-CD4")!;
+    const yLoc = positions.get("Comp-CD8")!;
+    ok(xAbove ? xLoc > 1000 : xLoc < 1000, `${q} x position ${xLoc} must sit on the ${xAbove ? "above" : "below"} side of 1000`);
+    ok(yAbove ? yLoc > 1000 : yLoc < 1000, `${q} y position ${yLoc} must sit on the ${yAbove ? "above" : "below"} side of 1000`);
+  }
+
+  const boolNodes = (el: WspXmlNode) => wspChild(el, "Subpopulations")!.children.filter((c) => ["AndNode", "OrNode", "NotNode"].includes(c.tag));
+  const boolByName = new Map(boolNodes(sampleNodeOf(samples[1])).map((n) => [n.attrs.name, n]));
+  strictEqual(boolByName.size, 3, "sample B must carry three boolean nodes");
+  const dependentsOf = (n: WspXmlNode) =>
+    wspChildren(wspChild(n, "Dependents")!, "Dependent").map((d) => d.attrs.name);
+  deepStrictEqual(dependentsOf(boolByName.get("Both")!), ["Lymph", "Q1"], "the AND node must reference Lymph and Q1 by path");
+  strictEqual(boolByName.get("Both")!.tag, "AndNode", "the AND node must be an AndNode");
+  deepStrictEqual(dependentsOf(boolByName.get("Either")!), ["Lymph", "Q2"], "the OR node must reference Lymph and Q2 by path");
+  strictEqual(boolByName.get("Either")!.tag, "OrNode", "the OR node must be an OrNode");
+  deepStrictEqual(dependentsOf(boolByName.get("Not Lymph")!), ["Lymph"], "the NOT node must reference exactly Lymph");
+  strictEqual(boolByName.get("Not Lymph")!.tag, "NotNode", "the NOT node must be a NotNode");
+
+  // Gate ids are deterministic and parent-linked (FlowKit's ID<sample><n> shape).
+  const gateIds = new Set(wspDescendants(root, "Gate").map((g) => g.attrs["gating:id"]));
+  ok(gateIds.size === wspDescendants(root, "Gate").length, "gate ids must be unique");
+  ok([...gateIds].every((id) => /^ID\d+$/.test(id)), "gate ids must be ID<digits>");
+  const parentIds = wspDescendants(root, "Gate").map((g) => g.attrs["gating:parent_id"]).filter(Boolean);
+  ok(parentIds.every((p) => gateIds.has(p!)), "every gate parent_id must reference a gate in the file");
+
+  // 5. Golden-XML comparison: the writer's bytes are pinned, not just its
+  //    parse. Regenerate with CHECK=flow-f3-wsp REGEN_GOLDEN=1 after an
+  //    intentional format change — never hand-edit the golden file.
+  const goldenPath = "tests/testdata/flow-workspace-golden.wsp";
+  ok(existsSync(goldenPath), "tests/testdata/flow-workspace-golden.wsp must be committed");
+  strictEqual(xml, readFileSync(goldenPath, "utf8"), "the generated .wsp must match the golden file byte for byte");
+
+  // 6. Predicates of every kind survive the .hlx round-trip through the
+  //    forgiving reader (the writer consumes exactly these shapes).
+  const nodeB = createSampleNode(sampleB.sampleId, "Fixture B", sampleB);
+  const payload: ProjectFilePayload = {
+    nodes: { [sampleB.sampleId]: nodeB },
+    rootOrder: [sampleB.sampleId],
+    childOrder: {},
+    activeNodeId: sampleB.sampleId,
+  };
+  const back = parseProjectFile(JSON.parse(serializeProjectFile(payload)));
+  if ("error" in back) throw new Error(back.error);
+  const backRef = readFlowSample(back.project.nodes[sampleB.sampleId].flowSample);
+  deepStrictEqual(
+    backRef!.gating!.populations.map((p) => p.predicate ?? null),
+    sampleB.gating!.populations.map((p) => p.predicate ?? null),
+    "all six predicate kinds must round-trip through the .hlx reader",
+  );
+  // A malformed predicate of a known kind is still dropped, never trusted.
+  const bad = readFlowSample({
+    ...sampleB,
+    gating: { populations: [{ id: "x", name: "X", parentId: null, predicate: { kind: "polygon", xParam: "CD4" } }] },
+  });
+  strictEqual(bad?.gating?.populations[0].predicate, undefined, "a polygon without vertices must be dropped");
+  const badBool = readFlowSample({
+    ...sampleB,
+    gating: { populations: [{ id: "x", name: "X", parentId: null, predicate: { kind: "boolean", op: "not", populationIds: ["a", "b"] } }] },
+  });
+  strictEqual(badBool?.gating?.populations[0].predicate, undefined, "a NOT with two operands must be dropped");
+
+  // 7. The MCP slice: titer_export_flow_workspace + the flow allowlist
+  //    group (now five tools), the executor, and the dispatch branch.
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  ok(mcp.includes("titer_export_flow_workspace"), "mcp.rs must define the titer_export_flow_workspace tool");
+  ok(mcp.includes("ExportFlowWorkspaceArgs"), "mcp.rs must define the ExportFlowWorkspaceArgs schema");
+  ok(mcp.includes('"export-flow-workspace"'), "mcp.rs must dispatch the export-flow-workspace job action");
+  ok(
+    mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace"'),
+    "the flow allowlist group must hold all eight flow tools",
+  );
+  ok(/eight flow tools/.test(mcp), "the tools/list count comment must say eight flow tools");
+  ok(readFileSync("src-tauri/src/main.rs", "utf8").includes('"wsp"'), "the write_file allowlist must include .wsp");
+  const flowMod = await import("../src/store/mcp-flow");
+  ok(typeof flowMod.executeExportFlowWorkspace === "function", "src/store/mcp-flow.ts must export executeExportFlowWorkspace");
+  ok(readFileSync("src/store/mcp-dispatch.ts", "utf8").includes('case "export-flow-workspace"'), "mcp-dispatch.ts must have the export-flow-workspace branch");
+
+  // 8. The executor, with injected deps: refusal while off, the file
+  //    written through the injected IO while on, stats for the range-gated
+  //    sample only, and refusal on an unknown sample.
+  const store = new InMemoryFlowStore({ budgetBytes: 1024 * 1024 * 1024 });
+  await store.loadSample(sampleA.sampleId, columns, paramNames);
+  await store.loadSample(sampleB.sampleId, columns, paramNames);
+  const nodes: Record<string, ProjectNode> = {
+    [sampleA.sampleId]: createSampleNode(sampleA.sampleId, "Fixture A", sampleA),
+    [sampleB.sampleId]: createSampleNode(sampleB.sampleId, "Fixture B", sampleB),
+  };
+  let revision = 1;
+  const getState = () =>
+    ({ nodes, rootOrder: [sampleA.sampleId, sampleB.sampleId], childOrder: {}, activeNodeId: sampleA.sampleId, revision, projectName: "flow-f3 pin" }) as unknown as DocumentState;
+  const written: { path: string; data: string }[] = [];
+  const deps = {
+    getState,
+    flowStore: store,
+    exportIo: {
+      writeFile: async (path: string, data: string | Uint8Array) => {
+        written.push({ path, data: typeof data === "string" ? data : Buffer.from(data).toString("utf8") });
+      },
+    },
+  };
+  try {
+    await rejects(
+      flowMod.executeExportFlowWorkspace(deps, { sample_ids: [sampleA.sampleId], path: "out.wsp" }, "project-1"),
+      /off/,
+      "the job must refuse while the flow toggle is off",
+    );
+    setFlowEnabled(true);
+    const out = await flowMod.executeExportFlowWorkspace(
+      deps,
+      { sample_ids: [sampleA.sampleId, sampleB.sampleId], path: "flow-pin.wsp", group_name: "All Samples" },
+      "project-1",
+    );
+    const result = out.result as { path: string; samples: { sample_id: string; stats_included: boolean }[]; warnings: string[] };
+    strictEqual(result.path, "flow-pin.wsp", "the executor must report the written path");
+    strictEqual(written.length, 1, "the executor must write exactly one file");
+    strictEqual(written[0].path, "flow-pin.wsp", "the injected IO must receive the requested path");
+    deepStrictEqual(
+      result.samples.map((s) => [s.sample_id, s.stats_included]),
+      [
+        ["flow-wsp-a", true],
+        ["flow-wsp-b", false],
+      ],
+      "stats must be included for the range-gated sample only",
+    );
+    ok(result.warnings.some((w) => /hyperlog/i.test(w)), "the executor must surface the hyperlog warning");
+    const execRoot = parseWspXml(written[0].data);
+    deepStrictEqual(
+      wspChildren(wspChild(execRoot, "SampleList")!, "Sample").map((s) => sampleNodeOf(s).attrs.name),
+      ["Fixture A", "Fixture B"],
+      "the written file must carry both samples",
+    );
+    await rejects(
+      flowMod.executeExportFlowWorkspace(deps, { sample_ids: ["no-such-sample"], path: "out.wsp" }, "project-1"),
+      /No flow sample/,
+      "an unknown sample id must be refused",
+    );
+    await rejects(
+      flowMod.executeExportFlowWorkspace(deps, { sample_ids: [sampleA.sampleId], path: "  " }, "project-1"),
+      /must not be empty/,
+      "a blank path must be refused",
+    );
+  } finally {
+    setFlowEnabled(false);
+  }
+  strictEqual(isFlowEnabled(), false, "the pin must leave the flow toggle off");
+
+  // 9. The lane doc records the format decisions and the limits.
+  const docPath = "docs/flowjo-workspace.md";
+  ok(existsSync(docPath), "docs/flowjo-workspace.md must record the .wsp format decisions");
+  const doc = readFileSync(docPath, "utf8");
+  ok(doc.includes("CytoML") && doc.includes("FlowKit"), "the lane doc must name the community sources");
+  ok(doc.toLowerCase().includes("gating-ml 2.0") || doc.toLowerCase().includes("gatingml 2.0"), "the lane doc must name Gating-ML 2.0");
+  ok(doc.toLowerCase().includes("hyperlog"), "the lane doc must record the hyperlog limit");
 });
 
 

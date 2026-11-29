@@ -183,6 +183,11 @@ function readTransforms(raw: unknown): FlowTransformRef[] | undefined {
   return out.length ? out : undefined;
 }
 
+/** A gate predicate, forgivingly: every kind validates its own numbers
+ *  (bounds ordered, polygon ≥ 3 vertices, ellipse radii positive, NOT
+ *  exactly one operand) and anything malformed is dropped, never trusted.
+ *  The shapes are the v1 remainder contract's (§Gate predicate kinds):
+ *  the gating lane defines them, the .wsp writer serializes them. */
 function readPredicate(raw: unknown): FlowPopulationPredicate | undefined {
   if (!isObj(raw)) return undefined;
   switch (raw.kind) {
