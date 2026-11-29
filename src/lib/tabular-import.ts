@@ -447,12 +447,62 @@ export const MAX_IMPORT_COLUMNS = 2_048;
  *  split it into a group), no line breaks. */
 const cleanColumnName = (name: string): string => name.trim().replace(/:/g, "-").replace(/\s+/g, " ").slice(0, 100);
 
+/** First-column headers that name a time axis (a kinetic read's time
+ *  values, optionally with a unit: "Time (s)", "Seconds", "Min"). The
+ *  importer reads such a column as the X values of an XY table (seq 606)
+ *  — the unit in parens/brackets is stripped before matching. */
+const TIME_COLUMN_HEADERS = new Set([
+  "time",
+  "times",
+  "elapsed",
+  "elapsed time",
+  "timepoint",
+  "timepoints",
+  "time point",
+  "time points",
+  "second",
+  "seconds",
+  "sec",
+  "secs",
+  "minute",
+  "minutes",
+  "min",
+  "mins",
+  "hour",
+  "hours",
+  "hr",
+  "hrs",
+  "day",
+  "days",
+  "week",
+  "weeks",
+  "month",
+  "months",
+  "year",
+  "years",
+]);
+
+/** Display labels for the table types, for the importer's notes. */
+const TABLE_TYPE_LABELS: Record<TableType, string> = {
+  column: "Column",
+  xy: "XY",
+  grouped: "Grouped",
+  nested: "Nested",
+  multiple: "Multiple variables",
+  contingency: "Contingency",
+  survival: "Survival",
+  "parts-of-whole": "Parts of whole",
+};
+
 /** Rows of cell strings as a Titer table. Throws when there is nothing to
  *  import. `source` names the file in the error and the notes. `header`
  *  overrides the header-row reading: true reads the first row as column
  *  names, false reads it as data, undefined auto-detects (the Import
- *  dialog's "Column titles" choice, seq 429). */
-export function rowsToTable(rows: string[][], source: string, header?: boolean): TabularTable {
+ *  dialog's "Column titles" choice, seq 429). `forcedTableType` overrides the
+ *  table-type reading: the caller names the type (the MCP import's
+ *  `table_type`), undefined auto-detects (a first column headed "X", or a
+ *  time column, makes an XY table — seq 606). */
+export function rowsToTable(rows: string[][], source: string, header?: boolean, forcedTableType?: TableType): TabularTable {
   // Trailing empty rows and columns are the file's padding, not data.
   let grid = rows.filter((row) => row.some((c) => c !== ""));
   while (grid.length && grid[grid.length - 1].every((c) => c === "")) grid.pop();
@@ -538,15 +588,32 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean):
     taken.add(candidate);
   }
 
-  // An XY table: the first data column is headed "X" and holds numbers.
+  // An XY table: the first data column is the X values — headed "X" (the
+  // Prism shape), or a time column (a kinetic read's time axis), and
+  // holding numbers. `tableType` (the MCP import's explicit choice) wins
+  // over the reading.
   const firstData = body.map((r) => r[titlesColumn ? 1 : 0] ?? "");
-  const isXY =
-    headerRow &&
-    headerNames[0] !== undefined &&
-    headerNames[0].trim().toLowerCase() === "x" &&
-    firstData.some((c) => parseCell(c) !== null);
-  const tableType: TableType = isXY ? "xy" : "column";
-  if (isXY) notes.push("The “X” column was read as the X values, so this is an XY table.");
+  const firstDataNumeric = firstData.some((c) => parseCell(c) !== null);
+  const firstHeader = headerRow && headerNames[0] !== undefined ? headerNames[0].trim() : "";
+  // A trailing unit in parens/brackets is not part of the name ("Time (s)"
+  // is a time column; "Time" on its own is too).
+  const firstHeaderBase = firstHeader
+    .replace(/\s*[\(\[].*?[\)\]]\s*$/, "")
+    .trim()
+    .toLowerCase();
+  const isXHeader = firstHeader.toLowerCase() === "x";
+  const isTimeHeader = TIME_COLUMN_HEADERS.has(firstHeaderBase);
+  const isXY = headerRow && firstDataNumeric && (isXHeader || isTimeHeader);
+  const tableType: TableType = forcedTableType ?? (isXY ? "xy" : "column");
+  if (forcedTableType !== undefined) {
+    notes.push(`Imported as a ${TABLE_TYPE_LABELS[forcedTableType]} table, as requested.`);
+  } else if (isXY) {
+    notes.push(
+      isTimeHeader
+        ? `The “${firstHeader}” column was read as the X values, so this is an XY table.`
+        : "The “X” column was read as the X values, so this is an XY table.",
+    );
+  }
 
   const data: TableData = {
     columns: ["Title", ...names],
@@ -577,13 +644,19 @@ export function mergeIntoTable(existing: TableData, existingType: TableType, imp
 
 /** A file's contents as a table. `name` is the file's name (its extension
  *  picks the parser); `content` is its text (CSV/TXT/DAT/PRN) or bytes (.xlsx).
- *  Throws a user-facing message when the file can't be read or holds no data. */
-export async function importTabularFile(name: string, content: string | Uint8Array): Promise<TabularTable> {
+ *  `tableType` names the table type outright (the MCP import's `table_type`);
+ *  undefined lets the importer read it from the file (seq 606). Throws a
+ *  user-facing message when the file can't be read or holds no data. */
+export async function importTabularFile(
+  name: string,
+  content: string | Uint8Array,
+  tableType?: TableType,
+): Promise<TabularTable> {
   const ext = name.toLowerCase().split(".").pop() ?? "";
   if (ext === "xlsx") {
     if (typeof content === "string") throw new Error(`“${name}” couldn't be read as an .xlsx file.`);
     const parsed = await parseXlsx(content);
-    const table = rowsToTable(parsed.sheet.rows, name);
+    const table = rowsToTable(parsed.sheet.rows, name, undefined, tableType);
     const notes = [
       ...(parsed.otherSheets.length
         ? [
@@ -617,10 +690,10 @@ export async function importTabularFile(name: string, content: string | Uint8Arr
   // the notes (the dialog path lands it in an info sheet instead).
   const fj = applyFlowJoToRows(parsedRows, { enabled: true, layout: "wide", columns: [] });
   if (fj.detection.isFlowJo) {
-    const table = rowsToTable(fj.rows, name);
+    const table = rowsToTable(fj.rows, name, undefined, tableType);
     return { ...table, notes: [...fj.notes, ...table.notes] };
   }
-  const table = rowsToTable(parsedRows, name);
+  const table = rowsToTable(parsedRows, name, undefined, tableType);
   return {
     ...table,
     notes:

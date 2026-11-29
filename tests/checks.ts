@@ -42877,7 +42877,9 @@ check("import-155: a single-column file imports as one data column, and a semico
   ]);
 });
 
-check("import-155: a first column headed X makes an XY table; anything else is a Column table", () => {
+// Seq 606: a Time first column now makes an XY table (time-course read) —
+// the "anything else" case moved to Dose.
+check("import-155: a first column headed X or Time makes an XY table; anything else is a Column table", () => {
   const xy = rowsToTable(
     [
       ["X", "Response"],
@@ -42888,9 +42890,18 @@ check("import-155: a first column headed X makes an XY table; anything else is a
   );
   strictEqual(xy.tableType, "xy");
   deepStrictEqual(xy.data.columns, ["Title", "X", "Response"]);
-  const col = rowsToTable(
+  const time = rowsToTable(
     [
       ["Time", "Response"],
+      ["0", "1.1"],
+      ["1", "2.2"],
+    ],
+    "dose.csv",
+  );
+  strictEqual(time.tableType, "xy");
+  const col = rowsToTable(
+    [
+      ["Dose", "Response"],
       ["0", "1.1"],
       ["1", "2.2"],
     ],
@@ -44493,6 +44504,95 @@ check("mcp import-data-file: a non-data file, a missing path and an empty file a
   await rejects(
     harness.run("job-mcp-missing", "import-data-file", { path: "/tmp/no-such.csv" }),
     /couldn't be read/,
+  );
+});
+
+// ── seq 606 (LabForge defect 3) ─────────────────────────────────────────
+// A kinetic read's time column used to import as a Column table, and no
+// regression is offered on one — so the params lookup blessed
+// linear-regression and the run refused it. The importer now reads a
+// time column as the X values of an XY table, the import takes an
+// explicit table_type, and the params lookup refuses for a table the
+// analysis is not offered on (the Rust side; tested in mcp.rs). This pin
+// drives the whole flow over the lagging harness: import → create → run.
+const KINETIC_CSV_606 =
+  "Time (s),A1,A2\n0,0.10,0.12\n60,0.22,0.23\n120,0.34,0.35\n180,0.46,0.47\n240,0.58,0.59\n300,0.70,0.71\n";
+
+check("TITER-606: a time-course import makes an XY table and linear-regression runs end to end on it", async () => {
+  const harness = mcpImportDataHarness({ "/tmp/kinetic.csv": KINETIC_CSV_606 });
+  const done = await harness.run("job-606-import", "import-data-file", { path: "/tmp/kinetic.csv" });
+  const result = done.result as {
+    table_id: string;
+    name: string;
+    table_type: string;
+    rows: number;
+    notes: string[];
+  };
+  strictEqual(result.table_type, "XY");
+  ok(
+    result.notes.some((n) => n.includes("X values")),
+    `XY note missing — notes are: ${result.notes.join(" | ")}`,
+  );
+  const tableId = result.table_id;
+  harness.sync();
+  harness.deps.createAnalysis = (parentId, analysisType, analysisParams) => {
+    harness.dispatch({
+      type: "create",
+      node: { id: "a606", type: "analysis", name: "Rate", parentId, analysisType, analysisParams },
+    });
+    return "a606";
+  };
+  harness.deps.publishResult = () => {};
+  // create-analysis is the run's gate: on a Column table it refuses
+  // linear-regression outright, so acceptance here already proves the
+  // import's type and the run agree.
+  const created = await harness.run("job-606-create", "create-analysis", {
+    table_id: tableId,
+    analysis_type: "linear-regression",
+    params: { y: "A1", forceOrigin: false },
+  });
+  strictEqual((created.result as { analysis_id: string }).analysis_id, "a606");
+  harness.sync();
+  const ran = await harness.run("job-606-run", "run-analysis", { analysis_id: "a606" });
+  const outcome = ran.result as AnalysisOutcome;
+  ok(!("error" in outcome), `MCP linear-regression run failed: ${"error" in outcome ? outcome.error : ""}`);
+  const slope = ("stats" in outcome ? outcome.stats.find((r) => r.label === "Slope")?.value : undefined) ?? null;
+  ok(slope != null && Math.abs(slope - 0.002) < 1e-9, `MCP slope should be 0.002, got ${slope}`);
+});
+
+check("TITER-606: a plain import stays Column and refuses linear-regression; table_type overrides the reading", async () => {
+  const harness = mcpImportDataHarness({
+    "/tmp/kinetic.csv": KINETIC_CSV_606,
+    "/tmp/Dose.csv": "Sample,Control,Treated\nS1,1.5,2.5\nS2,1.7,2.9\n",
+  });
+  // A first column that is not X and not time: still a Column table, and
+  // the run's gate refuses linear-regression on it — params and run agree
+  // in the negative direction too.
+  const columned = await harness.run("job-606-column", "import-data-file", { path: "/tmp/Dose.csv" });
+  const columnResult = columned.result as { table_id: string; table_type: string };
+  strictEqual(columnResult.table_type, "Column");
+  await rejects(
+    harness.run("job-606-refuse", "create-analysis", {
+      table_id: columnResult.table_id,
+      analysis_type: "linear-regression",
+      params: { y: "Control", forceOrigin: false },
+    }),
+    /not offered for column tables/,
+  );
+  // An explicit table_type wins over the reading, both ways.
+  const forcedColumn = await harness.run("job-606-force-column", "import-data-file", {
+    path: "/tmp/kinetic.csv",
+    table_type: "column",
+  });
+  strictEqual((forcedColumn.result as { table_type: string }).table_type, "Column");
+  const forcedXy = await harness.run("job-606-force-xy", "import-data-file", {
+    path: "/tmp/Dose.csv",
+    table_type: "xy",
+  });
+  strictEqual((forcedXy.result as { table_type: string }).table_type, "XY");
+  await rejects(
+    harness.run("job-606-bad-type", "import-data-file", { path: "/tmp/Dose.csv", table_type: "bogus" }),
+    /has no table type/,
   );
 });
 
