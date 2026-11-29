@@ -5,7 +5,7 @@
 // and equally spaced. Each data column holding counts is a group; each row is a
 // category. The count matrix is built from complete rows (every group column
 // filled) and the whole test is one WebR round-trip returning a flat named vector.
-import { CONTINGENCY_TESTS, type AnalysisOutcome, type ChiSquareParams, type Column, type StatRow } from "../types";
+import { CONTINGENCY_TESTS, ODDS_RATIO_METHODS, type AnalysisOutcome, type ChiSquareParams, type Column, type StatRow } from "../types";
 import { buildContingencyMatrix } from "./common";
 import { pairedGroups, R_EFFECT_CI } from "../column/base";
 import { evalNamedVector } from "../webr";
@@ -44,6 +44,17 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
   const test = params?.test ?? (is2x2 ? "fisher" : "chi-square");
   if ((test === "fisher" || test === "yates") && !is2x2)
     return { error: `${subtitleOf(test)} is for a 2 × 2 table; this one is ${rows} × ${cols}.` };
+  // The odds-ratio interval method: Fisher's conditional interval (the
+  // saved-analysis default) or the Baptista–Pike interval Prism reports.
+  // An unknown method is refused, never silently run as Fisher's — and the
+  // choice only exists on a 2 × 2, the only table with an odds ratio.
+  if (params?.oddsRatio !== undefined && !(ODDS_RATIO_METHODS as readonly string[]).includes(params.oddsRatio))
+    return {
+      error: `“${params.oddsRatio}” is not an odds-ratio interval method — choose Fisher's conditional interval or Baptista–Pike.`,
+    };
+  const oddsRatio = params?.oddsRatio ?? "fisher";
+  if (params?.oddsRatio !== undefined && !is2x2)
+    return { error: `The odds-ratio interval method is for a 2 × 2 table; this one is ${rows} × ${cols}.` };
   // Fisher's exact test sums the probability of every table with these margins: beyond
   // ten million subjects, more than R can hold. (fisher.test runs for the odds ratio
   // even when the chi-square is the chosen P source, so the cap applies either way.)
@@ -113,6 +124,40 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
     };
   }
 
+  // Baptista–Pike odds-ratio interval (mid-p inversion of Fisher's exact
+  // test, Fagerland et al. — the interval Prism 11 reports): the limits
+  // solve f(θ) = 0, where f sums the noncentral-hypergeometric
+  // probabilities of tables no more likely than the observed one, less
+  // half the observed table's probability, less α. Log-scale weights:
+  // choose() overflows past ~1e308 on large tables (choose(10000, 5000)
+  // is ~10^3009), so lchoose() carries them. Bracketing is adaptive on
+  // log odds, in the log-odds argument itself (no exp/log round-trip):
+  // the reference's fixed [1e-5, estimate] / [estimate, 1e5] reverses
+  // when the estimate leaves [1e-5, 1e5] — valid counts [1000,1] /
+  // [1,1000] give 1e6 and aborted the whole analysis. From a log-odds
+  // anchor where f is positive — the log estimate when finite, the tail
+  // the observed count sits against when a zero cell puts the estimate
+  // on a boundary (a zero cell puts the count at the support's edge, so
+  // f stays positive toward that tail) — step outward, doubling, until
+  // f changes sign, then uniroot on the log bracket. A side that never
+  // changes sign before the log-odds bound is unbounded: 0 below, Inf
+  // above. A zero estimate has lower limit 0, an infinite estimate has
+  // upper limit Inf — both fall out of the same rule, since f stays
+  // positive toward that tail; a 0/0 estimate is probed on both tails.
+  const BP_R =
+    `bpf<-function(lth,a,n1p,n2p,np1,alpha){xlo<-max(0,np1-n2p);xhi<-min(np1,n1p);xs<-xlo:xhi;` +
+    `lw0<-lchoose(n1p,xs)+lchoose(n2p,np1-xs);lw<-lw0+xs*lth;lw<-lw-max(lw);p<-exp(lw);p<-p/sum(p);` +
+    `pobs<-p[a-xlo+1];sum(p[p<=pobs])-0.5*pobs-alpha};` +
+    `bpe<-function(l0,dir,a,n1p,n2p,np1,alpha){f0<-bpf(l0,a,n1p,n2p,np1,alpha);if(is.na(f0)||f0<=0)return(NA_real_);` +
+    `lp<-l0;step<-1;repeat{ln<-lp+dir*step;if(ln>700||ln< -700)return(NA_real_);` +
+    `fn<-bpf(ln,a,n1p,n2p,np1,alpha);if(is.na(fn))return(NA_real_);` +
+    `if(fn<=0){if(fn==0)return(ln);return(uniroot(function(u)bpf(u,a,n1p,n2p,np1,alpha),if(dir<0)c(ln,lp) else c(lp,ln),tol=1e-9)$root)};` +
+    `lp<-ln;step<-step*2;if(step>8192)return(NA_real_)}};` +
+    `bpEst<-m[1,1]*m[2,2]/(m[1,2]*m[2,1]);` +
+    `bpAnc<-NA_real_;for(u in c(if(is.finite(bpEst)&&bpEst>0)log(bpEst) else if(is.infinite(bpEst))30 else -30,-30,30)){f<-bpf(u,m[1,1],sum(m[1,]),sum(m[2,]),sum(m[,1]),0.05);if(!is.na(f)&&f>0){bpAnc<-u;break}};` +
+    `bpLo<-if(is.na(bpAnc))0 else {e<-bpe(bpAnc,-1,m[1,1],sum(m[1,]),sum(m[2,]),sum(m[,1]),0.05);if(is.na(e))0 else exp(e)};` +
+    `bpHi<-if(is.na(bpAnc))Inf else {e<-bpe(bpAnc,1,m[1,1],sum(m[1,]),sum(m[2,]),sum(m[,1]),0.05);if(is.na(e))Inf else exp(e)};`;
+
   // as.numeric() drops R's own names ("X-squared", "df"…): the keys are only ours.
   const rCode = is2x2
     ? `${R_WILSON};${R_EFFECT_CI};m<-matrix(c(${flat.join(",")}),nrow=2,byrow=TRUE);ft<-fisher.test(m);ct<-suppressWarnings(chisq.test(m,correct=${test !== "chi-square" ? "TRUE" : "FALSE"}));cu<-suppressWarnings(chisq.test(m,correct=FALSE));` +
@@ -127,7 +172,11 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
       `ph<-(m[1,1]*m[2,2]-m[1,2]*m[2,1])/sqrt(prod(rowSums(m),colSums(m)));` +
       `vc<-xci(as.numeric(cu$statistic),1);phiLo<-if(ph<0)-sqrt(vc[2]/sum(m)) else sqrt(vc[1]/sum(m));phiHi<-if(ph<0)-sqrt(vc[1]/sum(m)) else sqrt(vc[2]/sum(m));` +
       `se<-wil(m[1,1],sum(m[,1]));sp<-wil(m[2,2],sum(m[,2]));pp<-wil(m[1,1],n1);np<-wil(m[2,2],n2);` +
+      (oddsRatio === "baptista-pike" ? BP_R : "") +
       `c(p=${test === "fisher" ? "ft$p.value" : "ct$p.value"},odds=as.numeric(ft$estimate),oddsLo=ft$conf.int[1],oddsHi=ft$conf.int[2],` +
+      (oddsRatio === "baptista-pike"
+        ? `bpOdds=bpEst,bpOddsLo=bpLo,bpOddsHi=bpHi,bpRecip=1/bpEst,bpRecipLo=1/bpHi,bpRecipHi=1/bpLo,`
+        : "") +
       `chisq=as.numeric(ct$statistic),df=as.numeric(ct$parameter),minexp=min(ct$expected),n=sum(m),` +
       `chisqU=as.numeric(cu$statistic),` +
       `rr=rr,rrLo=rr*exp(-z),rrHi=rr*exp(z),phi=ph,phiLo=phiLo,phiHi=phiHi,` +
@@ -163,7 +212,11 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
       ...(test === "fisher"
         ? []
         : [row(`Chi-square${test === "yates" ? " (Yates' correction)" : ""}`, "chisq"), row("df", "df")]),
-      ...withCi("Odds ratio (conditional estimate)", "odds"),
+      ...withCi(
+        oddsRatio === "baptista-pike" ? "Odds ratio (Baptista–Pike)" : "Odds ratio (conditional estimate)",
+        oddsRatio === "baptista-pike" ? "bpOdds" : "odds",
+      ),
+      ...(oddsRatio === "baptista-pike" ? withCi("Reciprocal odds ratio (Baptista–Pike)", "bpRecip") : []),
       ...withCi(`Relative risk (${groups[0].name})`, "rr"),
       ...withCi(`Difference of risks (${groups[0].name})`, "d"),
       ...withCi("Number needed to treat", "nnt"),
@@ -197,8 +250,12 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
   const notes =
     `Contingency table ${rows}×${cols}, N = ${num(v.n ?? null)}. ${is2x2 ? subtitleOf(test) : "Pearson's chi-square test"}. ` +
     (is2x2
-      ? `The odds ratio is for the table as entered (rows × columns): Fisher's conditional estimate, close to ` +
-        `but not a·d / b·c. The relative risk and the difference of risks compare the first row's share of ` +
+      ? (oddsRatio === "baptista-pike"
+          ? `The odds ratio is for the table as entered (rows × columns): a·d / b·c, with its 95% CI by the ` +
+            `Baptista–Pike method and its reciprocal with the inverted interval. `
+          : `The odds ratio is for the table as entered (rows × columns): Fisher's conditional estimate, close to ` +
+            `but not a·d / b·c. `) +
+        `The relative risk and the difference of risks compare the first row's share of ` +
         `“${first}” with the second row's; the number needed to treat is one over that difference` +
         (v.nntLo == null ? ", its CI running through infinity as the difference's runs through 0" : "") +
         `. Sensitivity, specificity and predictive values read the rows as a test's results (positive first) ` +

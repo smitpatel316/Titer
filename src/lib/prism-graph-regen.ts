@@ -243,9 +243,20 @@ interface PrismGraphSheet {
 interface PrismDataSetJson {
   format?: string;
   title?: string | { string?: string };
+  /** Prism's dataset attributes — a fitted-line dataset carries DS_ATTR_LINE. */
+  attributes?: string[];
   replicates?: { cellAttributes?: { rows?: string; attributes?: string[] }[] }[];
   "replicate ranges"?: { range?: string; replicate?: { cellAttributes?: { rows?: string; attributes?: string[] }[] } }[];
 }
+
+/** A fitted-line dataset: Prism marks the derived regression-line dataset
+ *  with DS_ATTR_LINE (alongside DS_ATTR_Y). It lives in the analysis's
+ *  own "Line" result table, not in a data table — there is no source
+ *  table to resolve it to. It resolves to the imported analysis instead:
+ *  Titer draws the fit from the linked analysis (regAnalysisId), never
+ *  from Prism's derived values. */
+const isFittedLineDataset = (set: PrismDataSetJson): boolean =>
+  (set.attributes ?? []).includes("DS_ATTR_LINE");
 
 /** Read one JSON file from the ZIP, or null when it is missing or isn't valid JSON. */
 async function readZipJson<T>(zip: JSZip, path: string): Promise<T | null> {
@@ -330,20 +341,32 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
       continue;
     }
     // Resolve every input dataset before mapping anything: a graph that
-    // plots a dataset whose table didn't come across is not proposed.
+    // plots a dataset whose table didn't come across is not proposed —
+    // except a fitted-line dataset, which has no table: it lives in the
+    // analysis's own "Line" result table and resolves to the imported
+    // analysis (the fit is drawn from the linked analysis, never from
+    // Prism's derived values).
     let unresolvable = false;
     let mixedTables = false;
     const resolved: { uid: string; table: PrismTableIndexEntry; set: PrismDataSetJson }[] = [];
+    const lineUids: string[] = [];
     for (const input of inputs) {
       const uid = inputDatasetUid(input);
       const table = uid ? datasetToTable.get(uid) : undefined;
       const set = uid ? await readZipJson<PrismDataSetJson>(zip, `data/sets/${uid}.json`) : null;
-      if (!uid || !table || !set) {
+      if (!uid || !set) {
         unresolvable = true;
         break;
       }
-      if (resolved.length > 0 && resolved[0].table.tableUid !== table.tableUid) mixedTables = true;
-      resolved.push({ uid, table, set });
+      if (table) {
+        if (resolved.length > 0 && resolved[0].table.tableUid !== table.tableUid) mixedTables = true;
+        resolved.push({ uid, table, set });
+      } else if (isFittedLineDataset(set)) {
+        lineUids.push(uid);
+      } else {
+        unresolvable = true;
+        break;
+      }
     }
     const first = resolved[0];
     if (unresolvable || mixedTables) {
@@ -356,6 +379,120 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
       );
       continue;
     }
+    if (!first) {
+      // The graph plots only fitted lines — no source data behind them.
+      pushUnreconstructible(
+        "No source table recorded — the graph plots only a fitted line, with no data behind it.",
+        null,
+        null,
+      );
+      continue;
+    }
+    // Resolve the fitted line(s) to their owning analysis through the
+    // result sheet/table metadata (TITER-590 follow-up): each line UID
+    // maps to the analysis whose "Line" result sheet holds it. The old
+    // code used only the lines' count and linked via the first raw Y
+    // dataset — two fits on the same Y overwrote the shared
+    // dataset-to-analysis map, so a graph could receive a different fit
+    // from the derived line it actually references (e.g. unconstrained
+    // vs forced-origin). The line's owner wins over the raw-dataset
+    // link whenever it is known.
+    let lineOwner: string | undefined;
+    let multiOwner = false;
+    let ambiguousLine = false;
+    // A line with no proved owner (TITER-590 round 2): it must not be
+    // silently dropped when a sibling line's owner IS proved — the
+    // graph would be drawn with only part of its fitted lines.
+    let hasUnresolvedLine = false;
+    for (const lineUid of lineUids) {
+      if (index.ambiguousLineDatasetUids?.includes(lineUid)) {
+        ambiguousLine = true;
+        break;
+      }
+      const owner = index.analysisNodeByLineDatasetUid?.[lineUid];
+      if (owner) {
+        if (lineOwner === undefined) lineOwner = owner;
+        else if (lineOwner !== owner) {
+          multiOwner = true;
+          break;
+        }
+      } else {
+        hasUnresolvedLine = true;
+      }
+    }
+    if (ambiguousLine) {
+      pushUnreconstructible(
+        "The graph's fitted line is linked to more than one analysis — Titer can't tell which fit it belongs to.",
+        first.table.nodeId,
+        first.table.name,
+      );
+      continue;
+    }
+    if (multiOwner) {
+      pushUnreconstructible(
+        "The graph plots fitted lines from more than one analysis — Titer can't draw them from a single fit.",
+        first.table.nodeId,
+        first.table.name,
+      );
+      continue;
+    }
+    // A proved owner plus an unproved line: the unproved line might
+    // belong to a different analysis, and drawing only the proved one
+    // would silently lose a fitted line. Decline the mixed graph
+    // instead. (No proved owner at all keeps the raw-dataset fallback
+    // below — a single fit on the dataset is the only candidate.)
+    if (lineOwner !== undefined && hasUnresolvedLine) {
+      pushUnreconstructible(
+        "The graph plots a fitted line from one analysis and another fitted line whose owning analysis can't be proved — Titer can't tell whether they share one fit.",
+        first.table.nodeId,
+        first.table.name,
+      );
+      continue;
+    }
+    // Exactly one owner: the derived line names its fit. No owner: the
+    // lines belong to an analysis whose line-to-node order is unverified
+    // (several fits from one analysis sheet) — fall back to the
+    // raw-dataset link, unless that dataset was fitted more than once,
+    // in which case the last writer is not evidence of anything. The
+    // fallback is only a guess for a SINGLE line: several unresolved
+    // lines could belong to different fits (or to analyses that weren't
+    // imported at all), so the single fit on the dataset must not be
+    // substituted for all of them (TITER-590 round 3).
+    let linkedNodeId: string | undefined;
+    if (lineOwner !== undefined) {
+      linkedNodeId = lineOwner;
+    } else if (lineUids.length > 0) {
+      if (lineUids.length > 1) {
+        pushUnreconstructible(
+          "The graph plots more than one fitted line whose owning analysis can't be proved — Titer can't tell which fit each line belongs to.",
+          first.table.nodeId,
+          first.table.name,
+        );
+        continue;
+      }
+      if (index.multiFitDatasetUids?.includes(first.uid)) {
+        pushUnreconstructible(
+          "The graph's fitted line comes from a dataset fitted more than once, and the file doesn't say which fit the line belongs to.",
+          first.table.nodeId,
+          first.table.name,
+        );
+        continue;
+      }
+      linkedNodeId = index.analysisNodeByDatasetUid[first.uid];
+      if (!linkedNodeId) {
+        // The fitted line belongs to an analysis Titer didn't import, so
+        // the fit Prism drew can't be drawn — the scatter alone would
+        // misrepresent the graph.
+        pushUnreconstructible(
+          "The graph's fitted line comes from an analysis that wasn't imported — Titer can't draw the fit.",
+          first.table.nodeId,
+          first.table.name,
+        );
+        continue;
+      }
+    } else {
+      linkedNodeId = index.analysisNodeByDatasetUid[first.uid];
+    }
     const mapping = mapSidecarGraph({
       tableFormat: first.table.format,
       tableDataFormat: first.table.dataFormat,
@@ -367,11 +504,10 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
       isAutoCreated: true,
       hasInputDatasets: true,
       sourceResolvable: true,
-      linkedAnalysisId:
-        first.table.format === "xy" ? index.analysisNodeByDatasetUid[first.uid] : undefined,
+      linkedAnalysisId: first.table.format === "xy" ? linkedNodeId : undefined,
       linkedAnalysisIsSigmoidal:
-        first.table.format === "xy"
-          ? (converted.project.nodes[index.analysisNodeByDatasetUid[first.uid]]?.analysisParams as { model?: string } | undefined)?.model?.startsWith("sigmoidal") ?? false
+        first.table.format === "xy" && linkedNodeId !== undefined
+          ? (converted.project.nodes[linkedNodeId]?.analysisParams as { model?: string } | undefined)?.model?.startsWith("sigmoidal") ?? false
           : false,
       tableErrorIsSd: converted.project.nodes[first.table.nodeId]?.data?.errorFormat === "sd",
     });

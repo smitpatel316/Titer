@@ -92,6 +92,20 @@ export interface PrismTableIndexEntry {
   dataFormat: string;
   /** Dataset uids of the table, in file order. */
   datasetUids: string[];
+  /** Emitted Titer column names per dataset uid — the columns each
+   *  dataset became, in file order. An analysis names its input
+   *  dataset, not a column, so the importer resolves the dataset
+   *  through this map (the first column is the dataset's mean column
+   *  for summary formats). */
+  datasetColumns: Record<string, string[]>;
+  /** Emitted data-column index per dataset uid (0-based among the
+   *  table's data columns, X first) — the position each dataset's
+   *  columns occupy in the imported table. Titer tables may hold two
+   *  columns with one title (a real Prism file can too), so a name
+   *  alone can't say which same-titled dataset an analysis belongs
+   *  to; the importer records the position, and the regression runner
+   *  uses it (TITER-588 follow-up). */
+  datasetColumnIndexes?: Record<string, number[]>;
   replicatesCount?: number;
 }
 
@@ -102,6 +116,24 @@ export interface PrismIndex {
   tables: PrismTableIndexEntry[];
   /** Imported nonlinear-regression analysis node id, by input dataset uid. */
   analysisNodeByDatasetUid: Record<string, string>;
+  /** Imported analysis node id, by fitted-line dataset uid — linked
+   *  through the owning analysis's result sheet/table metadata (the
+   *  "Line" result sheet's data sheet holds the line dataset), never
+   *  through the raw Y dataset. Only unambiguous links live here: an
+   *  analysis that yielded exactly one imported node. A line dataset
+   *  claimed by more than one analysis lands in
+   *  `ambiguousLineDatasetUids` instead (TITER-590 follow-up). */
+  analysisNodeByLineDatasetUid: Record<string, string>;
+  /** Fitted-line dataset uids claimed by more than one analysis — no
+   *  single owning analysis can be named, so the regen planner reports
+   *  a graph using one as unsupported instead of linking a wrong fit. */
+  ambiguousLineDatasetUids: string[];
+  /** Input dataset uids fitted by more than one imported analysis (the
+   *  shared dataset-to-analysis map holds only the last writer). A
+   *  graph whose fitted line can't be resolved through the line map
+   *  and whose raw dataset is listed here is ambiguous — the planner
+   *  reports it instead of trusting the last writer. */
+  multiFitDatasetUids: string[];
 }
 
 export interface ConvertResult {
@@ -339,12 +371,38 @@ interface PrismAnalysisSheet {
   analysisClass?: string;
   inputSheets?: { uid?: string; title?: string }[];
   inputDataSets?: PrismInputDataSet[];
+  /** The analysis's result sheets (e.g. "Tabular results", "Line") —
+   *  the "Line" sheet's data sheet holds the derived line dataset(s). */
+  resultSheets?: { uid?: string; title?: string }[];
+}
+
+/** One analysis result sheet (`analyses/<uid>/result_sheets/<uid>.json`):
+ *  an AnalysisView whose `dataSheet` is the data sheet holding that
+ *  result's datasets — the "Line" sheet's data sheet holds the fitted
+ *  line dataset(s) for the analysis. */
+interface PrismAnalysisView {
+  dataSheet?: string;
 }
 
 interface PrismAnalysisParameters {
   analysisClass?: string;
   content?: {
-    model?: { equation?: { name?: string } };
+    model?: {
+      equation?: { name?: string };
+      /** Simple linear regression: force the line through a fixed point. */
+      constrainLineToFixedPoint?: boolean;
+      fixedPoint?: { x?: number; y?: number };
+    };
+    /** Simple linear regression: how replicates are handled ("AVERAGE", …). */
+    data?: { handleReplicatesAs?: string };
+    /** Simple linear regression: extra calculations. */
+    calc?: {
+      xCI?: { enabled?: boolean; y?: number };
+      yCI?: { enabled?: boolean; x?: number };
+      interpolation?: boolean;
+      modelComparisonTest?: boolean;
+      departureFromLinearityTest?: boolean;
+    };
   };
 }
 
@@ -836,7 +894,61 @@ export async function convertPrism(
   const childOrder: Record<string, string[]> = {};
   const tableNodeBySheet = new Map<string, string>();
   // The regen planner's index (see PrismIndex): filled alongside the nodes.
-  const prismIndex: PrismIndex = { tables: [], analysisNodeByDatasetUid: {} };
+  const prismIndex: PrismIndex = {
+    tables: [],
+    analysisNodeByDatasetUid: {},
+    analysisNodeByLineDatasetUid: {},
+    ambiguousLineDatasetUids: [],
+    multiFitDatasetUids: [],
+  };
+  // Input dataset uids fitted by more than one imported analysis (the
+  // shared dataset-to-analysis map keeps only the last writer); folded
+  // into prismIndex.multiFitDatasetUids at the end of the import.
+  const multiFitDatasetUids = new Set<string>();
+  // Fitted-line dataset uids claimed by more than one analysis; folded
+  // into prismIndex.ambiguousLineDatasetUids at the end of the import.
+  const ambiguousLineDatasetUids = new Set<string>();
+  // Link an analysis's derived line datasets to its imported node(s)
+  // through the result sheet/table metadata (TITER-590 follow-up): each
+  // result sheet names the data sheet holding that result's datasets,
+  // and the "Line" sheet's data sheet holds the fitted line dataset(s).
+  // Only an analysis that yielded exactly one imported node gets its
+  // line datasets mapped — with several nodes the line-to-node order
+  // inside one result table is unverified, so those lines stay
+  // unmapped and the planner falls back to the raw-dataset link (or
+  // reports ambiguous when that dataset was fitted more than once).
+  // A line dataset claimed by a second analysis is ambiguous: it is
+  // removed from the map and recorded, never silently re-pointed.
+  const linkAnalysisResultDatasets = async (
+    sheet: PrismAnalysisSheet,
+    analysisUid: string,
+    nodeIds: string[],
+  ): Promise<void> => {
+    if (nodeIds.length === 0) return;
+    const resultSheets = sheet?.resultSheets ?? [];
+    for (const result of resultSheets) {
+      if (!result.uid) continue;
+      const view = await readJson<PrismAnalysisView>(
+        `analyses/${analysisUid}/result_sheets/${result.uid}.json`,
+      );
+      if (!view?.dataSheet) continue;
+      const dataSheet = await readJson<PrismDataSheet>(`data/sheets/${view.dataSheet}/sheet.json`);
+      const lineUids = Array.isArray(dataSheet?.table?.dataSets)
+        ? dataSheet.table.dataSets.filter((u): u is string => typeof u === "string")
+        : [];
+      if (nodeIds.length !== 1) continue;
+      const owner = nodeIds[0];
+      for (const lineUid of lineUids) {
+        const existing = prismIndex.analysisNodeByLineDatasetUid[lineUid];
+        if (existing !== undefined && existing !== owner) {
+          delete prismIndex.analysisNodeByLineDatasetUid[lineUid];
+          ambiguousLineDatasetUids.add(lineUid);
+          continue;
+        }
+        prismIndex.analysisNodeByLineDatasetUid[lineUid] = owner;
+      }
+    }
+  };
   const report: ConvertReport = {
     source: sourceName,
     prismVersion: doc.createdBy?.version ?? "unknown",
@@ -1160,6 +1272,17 @@ export async function convertPrism(
     let groups: number | undefined;
     let replicates: number | undefined;
     let summaryFormat: SummaryFormat | undefined;
+    // Emitted Titer column names per dataset uid, for the analyses loop:
+    // an analysis names its input dataset, not a column, so the importer
+    // must know which columns each dataset became (the first is the
+    // dataset's mean column for summary formats).
+    const datasetColumns: Record<string, string[]> = {};
+    // The data-column index of each dataset's columns (0-based, X
+    // first) — recorded as the columns are emitted, so a same-titled
+    // dataset's position is known without a name lookup (TITER-588
+    // follow-up). `columns.length` at push time IS the index: the
+    // runner's Column[] is the emitted data columns in order.
+    const datasetColumnIndexes: Record<string, number[]> = {};
     if (format === "grouped") {
       groups = layoutSets.filter((e) => e.set !== null).length;
       replicates = table.replicatesCount ?? Math.max(...layoutSets.filter((e) => e.set !== null).map((e) => e.count));
@@ -1177,7 +1300,8 @@ export async function convertPrism(
         return undefined;
       };
       const formatsUsed: (SummaryFormat | undefined)[] = [];
-      for (const entry of layoutSets) {
+      for (let li = 0; li < layoutSets.length; li++) {
+        const entry = layoutSets[li];
         if (entry.set === null) {
           cursor += entry.count;
           continue;
@@ -1193,9 +1317,12 @@ export async function convertPrism(
           labels.length > 0
             ? labels.map((s) => `${group}:${s}`)
             : Array.from({ length: replicates as number }, (_, i) => `${group}:Y${i + 1}`);
+        datasetColumns[setUids[li]] = [...names];
+        datasetColumnIndexes[setUids[li]] = [];
         // A ragged group is padded with empty subcolumns to `replicates`,
         // so the grid stays rectangular and leadOf sees a full group.
         for (let i = 0; i < (replicates as number); i++) {
+          datasetColumnIndexes[setUids[li]].push(columns.length);
           if (i < entry.count) {
             columns.push({ name: names[i], values: csvCol(cursor) });
             cursor++;
@@ -1213,7 +1340,8 @@ export async function convertPrism(
           ? formatsUsed[0]
           : undefined;
     } else {
-      for (const entry of layoutSets) {
+      for (let li = 0; li < layoutSets.length; li++) {
+        const entry = layoutSets[li];
         if (entry.set === null) {
           cursor += entry.count;
           continue;
@@ -1238,7 +1366,10 @@ export async function convertPrism(
               : dataFormat,
           entry.count,
         );
+        datasetColumns[setUids[li]] = [...names];
+        datasetColumnIndexes[setUids[li]] = [];
         for (let i = 0; i < entry.count; i++) {
+          datasetColumnIndexes[setUids[li]].push(columns.length);
           columns.push({ name: names[i], values: csvCol(cursor) });
           cursor++;
         }
@@ -1369,6 +1500,8 @@ export async function convertPrism(
       format,
       dataFormat,
       datasetUids: setUids,
+      datasetColumns,
+      datasetColumnIndexes,
       ...(typeof table.replicatesCount === "number" ? { replicatesCount: table.replicatesCount } : {}),
     });
     report.tables.push(name);
@@ -1458,6 +1591,7 @@ export async function convertPrism(
         });
         continue;
       }
+      const createdNodeIds: string[] = [];
       for (const ds of inputs) {
         const dsUid = inputDatasetUid(ds);
         // A bare-string entry carries no dataset title (real Prism writes
@@ -1475,10 +1609,23 @@ export async function convertPrism(
         nodes[node.id] = node;
         childOrder[parentId].push(node.id);
         report.analyses.push(node.name);
+        createdNodeIds.push(node.id);
         // The regen planner links a graph to this analysis by its input
-        // dataset's uid — the graph's `inputDataSets` entry.
-        if (dsUid) prismIndex.analysisNodeByDatasetUid[dsUid] = node.id;
+        // dataset's uid — the graph's `inputDataSets` entry. When a
+        // second analysis fits the same dataset the map keeps only the
+        // last writer: record the dataset as multi-fit so the planner
+        // never trusts that entry for a fitted line (TITER-590).
+        if (dsUid) {
+          if (
+            prismIndex.analysisNodeByDatasetUid[dsUid] !== undefined &&
+            prismIndex.analysisNodeByDatasetUid[dsUid] !== node.id
+          ) {
+            multiFitDatasetUids.add(dsUid);
+          }
+          prismIndex.analysisNodeByDatasetUid[dsUid] = node.id;
+        }
       }
+      await linkAnalysisResultDatasets(sheet, analysisUid, createdNodeIds);
     } else if (analysisClass === "SURVIVAL") {
       const node: ProjectNode = {
         id: genId("analysis"),
@@ -1494,6 +1641,139 @@ export async function convertPrism(
       nodes[node.id] = node;
       childOrder[parentId].push(node.id);
       report.analyses.push(name);
+    } else if (analysisClass === "SIMPLE_LINEAR_REGRESSION") {
+      // Prism's Simple Linear Regression: an XY table's Y data set
+      // regressed on X. Titer runs the same fit (linear-regression), so
+      // the node is restored with the dataset it fitted — the values
+      // themselves are never copied (Titer recomputes every analysis
+      // from the table when the project opens). The fitted graph is
+      // follow-up work (TITER-590); only the analysis transfers here.
+      const inputs = sheet.inputDataSets ?? [];
+      if (inputs.length === 0) {
+        issues.push({
+          severity: "warning",
+          message: `Analysis “${name}” has no input datasets; it was left out.`,
+        });
+        continue;
+      }
+      // Prism only offers this analysis on XY data.
+      const parentEntry = prismIndex.tables.find((t) => t.nodeId === parentId);
+      if (parentEntry?.format !== "xy") {
+        report.analysesUnsupported.push(
+          `${name} (SIMPLE_LINEAR_REGRESSION — the source table isn't an XY table)`,
+        );
+        continue;
+      }
+      const content = params?.content ?? {};
+      // The line: unconstrained, or forced through the origin. A line
+      // constrained to any other fixed point has no Titer equivalent —
+      // dropping the constraint would silently change the fit, so the
+      // analysis is listed, not imported.
+      let forceOrigin = false;
+      if (content.model?.constrainLineToFixedPoint === true) {
+        const fx = typeof content.model.fixedPoint?.x === "number" ? content.model.fixedPoint.x : 0;
+        const fy = typeof content.model.fixedPoint?.y === "number" ? content.model.fixedPoint.y : 0;
+        if (fx === 0 && fy === 0) {
+          forceOrigin = true;
+        } else {
+          report.analysesUnsupported.push(
+            `${name} (SIMPLE_LINEAR_REGRESSION — the line is constrained to (${fx}, ${fy}); Titer can only force a line through the origin)`,
+          );
+          continue;
+        }
+      }
+      // Options Prism offers that Titer's linear regression doesn't:
+      // interpolated X-at-Y / Y-at-X values with CIs, interpolated
+      // values, the model-comparison test, and the departure-from-
+      // linearity (runs) test. The fit itself transfers; these don't,
+      // and the report says so instead of silently dropping them.
+      const calc = content.calc ?? {};
+      const notTransferred: string[] = [];
+      if (calc.xCI?.enabled === true) notTransferred.push("the X value (with CI) at a given Y");
+      if (calc.yCI?.enabled === true) notTransferred.push("the Y value (with CI) at a given X");
+      if (calc.interpolation === true) notTransferred.push("interpolated values");
+      if (calc.modelComparisonTest === true) notTransferred.push("the model-comparison test");
+      if (calc.departureFromLinearityTest === true) notTransferred.push("the departure-from-linearity test");
+      if (notTransferred.length > 0) {
+        issues.push({
+          severity: "warning",
+          message: `Analysis “${name}”: ${notTransferred.join("; ")} ${notTransferred.length === 1 ? "is" : "are"} not transferred — Titer reports the slope/intercept CIs only.`,
+        });
+      }
+      const handleReplicates = content.data?.handleReplicatesAs;
+      const createdNodeIds: string[] = [];
+      for (const ds of inputs) {
+        const dsUid = inputDatasetUid(ds);
+        const yTitle = typeof ds === "string" ? undefined : plainTitle(ds.title);
+        const cols = dsUid ? parentEntry.datasetColumns[dsUid] : undefined;
+        if (!cols || cols.length === 0) {
+          issues.push({
+            severity: "warning",
+            message: `Analysis “${name}” (dataset “${yTitle ?? dsUid ?? "?"}”) has no imported columns; it was left out.`,
+          });
+          continue;
+        }
+        // A summary dataset (mean/SD/N…) fits its means, as Prism does —
+        // the first subcolumn is the mean. A replicates dataset has no
+        // single column to fit: Titer's linear regression can't pool
+        // replicates (or average them, as Prism does with
+        // handleReplicatesAs=AVERAGE), so the analysis is listed, not
+        // imported with a wrong subset.
+        const isSummary = cols[0].endsWith("_MEAN");
+        if (cols.length > 1 && !isSummary) {
+          report.analysesUnsupported.push(
+            `${name} (SIMPLE_LINEAR_REGRESSION — dataset “${yTitle || cols[0]}” has ${cols.length} replicates` +
+              `${handleReplicates === "AVERAGE" ? " — Prism averages them before fitting" : ""}` +
+              ` — linear regression can't pool replicates yet)`,
+          );
+          continue;
+        }
+        const y = cols[0];
+        // Two datasets may share a title, and the runner resolves `y`
+        // by name — the first match — so a fit linked to the second
+        // same-titled dataset would silently recompute on the first.
+        // The dataset's emitted column index pins the identity
+        // (TITER-588 follow-up): the runner uses the column at this
+        // index, and a moved or missing column is an error, never a
+        // silent re-fit on another same-named column. The node name
+        // keeps the shared title — the identity lives in the params,
+        // not the label.
+        const yColumn = dsUid ? parentEntry.datasetColumnIndexes?.[dsUid]?.[0] : undefined;
+        const displayY = yTitle || y;
+        if (isSummary) {
+          issues.push({
+            severity: "warning",
+            message: `Analysis “${name}”: dataset “${displayY}” is a mean/SD/N table — the fit uses the mean values only; the error columns are not part of the fit.`,
+          });
+        }
+        const node: ProjectNode = {
+          id: genId("analysis"),
+          type: "analysis",
+          name: `${name} (${displayY})`,
+          parentId,
+          analysisType: "linear-regression",
+          analysisParams: { y, ...(yColumn !== undefined ? { yColumn } : {}), forceOrigin },
+        };
+        nodes[node.id] = node;
+        childOrder[parentId].push(node.id);
+        report.analyses.push(node.name);
+        createdNodeIds.push(node.id);
+        // The regen planner links a graph to this analysis by its input
+        // dataset's uid — the graph's `inputDataSets` entry. When a
+        // second analysis fits the same dataset the map keeps only the
+        // last writer: record the dataset as multi-fit so the planner
+        // never trusts that entry for a fitted line (TITER-590).
+        if (dsUid) {
+          if (
+            prismIndex.analysisNodeByDatasetUid[dsUid] !== undefined &&
+            prismIndex.analysisNodeByDatasetUid[dsUid] !== node.id
+          ) {
+            multiFitDatasetUids.add(dsUid);
+          }
+          prismIndex.analysisNodeByDatasetUid[dsUid] = node.id;
+        }
+      }
+      await linkAnalysisResultDatasets(sheet, analysisUid, createdNodeIds);
     } else {
       report.analysesUnsupported.push(`${name} (${analysisClass} — not yet supported in Titer)`);
     }
@@ -1536,6 +1816,9 @@ export async function convertPrism(
         `and graphs/layouts are not transferred. Nothing was written.`,
     );
   }
+
+  prismIndex.multiFitDatasetUids = [...multiFitDatasetUids];
+  prismIndex.ambiguousLineDatasetUids = [...ambiguousLineDatasetUids];
 
   return {
     project: { nodes, rootOrder, childOrder, activeNodeId: rootOrder[0] ?? null },

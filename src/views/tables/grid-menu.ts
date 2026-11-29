@@ -14,6 +14,8 @@ import {
 } from "../../lib/cell-colors";
 import {
   convertCommaDecimals,
+  columnsDeleted,
+  columnsInserted,
   deleteColumns,
   deleteRows,
   hasCommaDecimals,
@@ -174,12 +176,26 @@ export function gridMenu({ data, type, zone, range, update, rename, renameGroup,
       {
         text: `Insert ${plural(cols, "Column")} Left`,
         enabled: !tableFrozen,
-        action: () => update(insertColumns(data, firstData, cols, type), `Insert ${plural(cols, "Column")}`),
+        action: () =>
+          update(
+            insertColumns(data, firstData, cols, type),
+            `Insert ${plural(cols, "Column")}`,
+            // TITER-588 follow-up 4: the insertion carries its column-move,
+            // so a fit pinned at or after the insertion point shifts with
+            // its column — without it the fit keeps the old slot, which the
+            // column that moved into it silently rebinds it to.
+            columnsInserted(data, firstData, cols),
+          ),
       },
       {
         text: `Insert ${plural(cols, "Column")} Right`,
         enabled: !tableFrozen,
-        action: () => update(insertColumns(data, range.c1 + 1, cols, type), `Insert ${plural(cols, "Column")}`),
+        action: () =>
+          update(
+            insertColumns(data, range.c1 + 1, cols, type),
+            `Insert ${plural(cols, "Column")}`,
+            columnsInserted(data, range.c1 + 1, cols),
+          ),
       },
     );
   }
@@ -279,7 +295,16 @@ export function gridMenu({ data, type, zone, range, update, rename, renameGroup,
     items.push(SEPARATOR, {
       text: `Delete ${plural(count, "Column")}`,
       enabled: !tableFrozen,
-      action: () => update(deleteColumns(data, firstData, count), `Delete ${plural(count, "Column")}`),
+      action: () =>
+        update(
+          deleteColumns(data, firstData, count),
+          `Delete ${plural(count, "Column")}`,
+          // TITER-588 follow-up 3: the deletion carries its column-move, so
+          // a fit pinned to a deleted column is orphaned and survivors
+          // remap — without it the fit keeps the old slot, which a
+          // same-titled surviving column silently rebinds it to.
+          columnsDeleted(data, firstData, count),
+        ),
     });
   }
   if (hasCommaDecimals(data)) {

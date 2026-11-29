@@ -38,6 +38,15 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.11",
+    title: "Titer 2.0.11 — linked fits and fitted-graph fixes",
+    items: [
+      "Simple linear regression: linked fits now follow their data when columns move, and same-titled datasets no longer get mixed up.",
+      "Graphs no longer propose a fitted line when several fits can't be told apart.",
+      "Odds-ratio 95% CIs now offer the Baptista–Pike method, as Prism does.",
+    ],
+  },
+  {
     version: "2.0.10",
     title: "Titer 2.0.10 — FlowJo repairs and plugin panel fix",
     items: [
