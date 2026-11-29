@@ -487,6 +487,7 @@ import {
   type OfficeTarget,
 } from "../src/lib/office-export";
 import {
+  MAX_IMPORT_COLUMNS,
   MAX_IMPORT_ROWS,
   detectDelimiter,
   excelSerialToIso,
@@ -41338,9 +41339,10 @@ check(
 // (the next row's cells don't shift up), a self-closing <t/> is an empty
 // shared-string run (not an opening tag swallowing the next string),
 // out-of-range numeric entities don't crash the import, and a 200k-row
-// file truncates to MAX_IMPORT_ROWS instead of overflowing the stack.
+// file imports in full instead of overflowing the stack (the guard is
+// MAX_IMPORT_ROWS — see import-602).
 check(
-  "import-482: self-closing <row/> and <t/> don't corrupt rows, huge imports truncate, malformed entities don't crash",
+  "import-482: self-closing <row/> and <t/> don't corrupt rows, huge imports stay under the guard, malformed entities don't crash",
   async () => {
     const xlsx = async (sheetXml: string, sharedStrings?: string): Promise<Uint8Array> => {
       const zip = new JSZip();
@@ -41382,15 +41384,16 @@ check(
       ),
     );
     deepStrictEqual(entities.sheet.rows, [["A&#x110000;B", "C&#xD800;D", "EAF"]]);
-    // 200k rows truncate to MAX_IMPORT_ROWS instead of throwing RangeError.
+    // 200k rows import in full now (below the MAX_IMPORT_ROWS guard)
+    // instead of throwing RangeError.
     const big = rowsToTable(
       Array.from({ length: 200_000 }, () => ["1", "2"]),
       "big.csv",
     );
-    strictEqual(big.data.rows.length, MAX_IMPORT_ROWS);
+    strictEqual(big.data.rows.length, 200_000);
     ok(
-      big.notes.some((n) => n.includes("Only the first")),
-      "truncation note missing",
+      !big.notes.some((n) => n.includes("Only the first")),
+      "200k rows must not truncate",
     );
     // attrOf anchors the attribute name: `spans="1:3"` must not match `s`.
     const tabular = readFileSync("src/lib/tabular-import.ts", "utf8");
@@ -41484,6 +41487,54 @@ check("import-427: .dat and .prn files import as delimited text tables", async (
   ok(shell.includes('"dat"') && shell.includes('"prn"'), "native panel / text reader misses .dat/.prn");
   const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
   ok(dispatch.includes('ext !== "dat"') && dispatch.includes('ext !== "prn"'), "MCP import gate misses .dat/.prn");
+});
+
+// Seq 602 (Prism 11 parity audit): the tabular import conversion path
+// truncated at 50,000 rows / 500 columns. Prism documents up to 2,048
+// dataset columns and a memory/disk-based row limit — Titer matches the
+// column limit exactly and guards rows at one million, with the note
+// carried to the UI notice and the MCP result, never silently.
+check("import-602: tabular import takes 2,048 columns and a million rows, and the guard still reports plainly", async () => {
+  strictEqual(MAX_IMPORT_COLUMNS, 2_048, "column cap is not Prism's 2,048");
+  strictEqual(MAX_IMPORT_ROWS, 1_000_000, "row guard is not one million");
+  // 501 columns (old cap + 1) import in full now, with no truncation note.
+  const wide501 = await importTabularFile(
+    "wide.csv",
+    `${Array.from({ length: 501 }, (_, i) => `C${i + 1}`).join(",")}\n${Array.from({ length: 501 }, () => "1").join(",")}\n`,
+  );
+  strictEqual(wide501.data.columns.length, 1 + 501);
+  ok(!wide501.notes.some((n) => n.includes("Only the first")), "501 columns must not truncate");
+  // 2,049 columns (new cap + 1) truncate at 2,048 and the note says so.
+  const wide2049 = await importTabularFile(
+    "wider.csv",
+    `${Array.from({ length: 2049 }, (_, i) => `C${i + 1}`).join(",")}\n${Array.from({ length: 2049 }, () => "1").join(",")}\n`,
+  );
+  strictEqual(wide2049.data.columns.length, 1 + 2_048);
+  ok(
+    wide2049.notes.some((n) => n.includes("Only the first 2,048 columns")),
+    "column truncation note missing",
+  );
+  // 50,001 rows (old cap + 1) import in full now, with no truncation note.
+  const tall50001 = rowsToTable(
+    Array.from({ length: 50_001 }, () => ["1", "2"]),
+    "tall.csv",
+  );
+  strictEqual(tall50001.data.rows.length, 50_001);
+  ok(!tall50001.notes.some((n) => n.includes("Only the first")), "50,001 rows must not truncate");
+  // The guard itself: a million-plus-one rows still truncate at a million
+  // and the note says so (one shared row reference — rowsToTable only reads).
+  const huge = rowsToTable(new Array(1_000_001).fill(["1", "2"]), "huge.csv");
+  strictEqual(huge.data.rows.length, MAX_IMPORT_ROWS);
+  ok(
+    huge.notes.some((n) => n.includes("Only the first 1,000,000 rows")),
+    "row truncation note missing",
+  );
+  // No silent loss: the truncation note reaches the UI notice and the MCP
+  // import result — both carry the importer's notes.
+  const document = readFileSync("src/store/use-document.ts", "utf8");
+  ok(document.includes("computed.notes"), "UI import notice drops the importer notes");
+  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  ok(dispatch.includes("notes: table.notes"), "MCP import-data-file drops the importer notes");
 });
 
 // Seq 429 — Prism's Import and Paste Special Choices dialog, 5 tabs

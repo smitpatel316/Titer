@@ -387,11 +387,15 @@ export interface TabularTable {
   notes: string[];
 }
 
-/** At most this many rows / columns come across; beyond it the file is
- *  truncated and the note says so, rather than the grid choking on a
- *  million-row export. */
-export const MAX_IMPORT_ROWS = 50_000;
-export const MAX_IMPORT_COLUMNS = 500;
+/** At most this many rows / columns come across. Prism documents up to
+ *  2,048 dataset columns and a memory/disk-based row limit (Prism user
+ *  guide, "Data table limits"); Titer matches the column limit exactly
+ *  and guards rows at one million — large enough for any lab export,
+ *  small enough that the grid never chokes on an unbounded file. Beyond
+ *  either cap the file is truncated and the note says so (the UI notice
+ *  and the MCP result both carry the notes), never silently. */
+export const MAX_IMPORT_ROWS = 1_000_000;
+export const MAX_IMPORT_COLUMNS = 2_048;
 
 /** A column name as the grid can hold it: trimmed, no ":" (which would
  *  split it into a group), no line breaks. */
@@ -425,7 +429,7 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean):
     grid = grid.slice(0, MAX_IMPORT_ROWS);
   }
   if (width > MAX_IMPORT_COLUMNS) {
-    notes.push(`Only the first ${MAX_IMPORT_COLUMNS} columns were imported — the file has ${width}.`);
+    notes.push(`Only the first ${MAX_IMPORT_COLUMNS.toLocaleString()} columns were imported — the file has ${width}.`);
     grid = grid.map((r) => r.slice(0, MAX_IMPORT_COLUMNS));
     width = MAX_IMPORT_COLUMNS;
   }
