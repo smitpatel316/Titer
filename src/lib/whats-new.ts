@@ -38,6 +38,17 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.12",
+    title: "Titer 2.0.12 — FlowJo gating, tabs, and copy-table",
+    items: [
+      "FlowJo: gates are here — rect, polygon, ellipse, quadrant, range and boolean gates, with per-population statistics, and export to FlowJo .wsp workspaces.",
+      "Tabs: the project now opens in tabs, with saved layouts and a welcome tab you can clone.",
+      "Copy a table to the clipboard as a real table — Word and Excel paste a table instead of plain text.",
+      "Multipage PDF: export several graphs as one PDF, one graph per page.",
+      "QQ plots, paste-special placement, and the Import dialog's Placement tab.",
+    ],
+  },
+  {
     version: "2.0.11",
     title: "Titer 2.0.11 — linked fits and fitted-graph fixes",
     items: [
