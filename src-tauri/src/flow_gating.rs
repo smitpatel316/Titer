@@ -229,32 +229,35 @@ impl<'a> Engine<'a> {
         if let Some(mask) = self.masks.get(id) {
             return Ok(mask.clone());
         }
-        let Some(pop) = self.by_id.get(id) else {
-            return Err(format!("Unknown population \"{id}\"."));
+        // Clone the population's data out of the map first: resolving
+        // the parent / referenced populations re-borrows `self`
+        // mutably, so no borrow of `by_id` may be held across it.
+        let (parent_id, predicate, pop_name) = {
+            let Some(pop) = self.by_id.get(id) else {
+                return Err(format!("Unknown population \"{id}\"."));
+            };
+            (pop.parent_id.clone(), pop.predicate.clone(), pop.name.clone())
         };
         if seen.iter().any(|s| s == id) {
-            return Err(format!("Gating cycle at population \"{}\".", pop.name));
+            return Err(format!("Gating cycle at population \"{pop_name}\"."));
         }
         seen.push(id.to_string());
-        let mut mask = match &pop.parent_id {
+        let mut mask = match &parent_id {
             None => vec![true; self.event_count],
             Some(parent) => self.resolve(parent, seen)?,
         };
-        if let Some(predicate) = &pop.predicate {
+        if let Some(predicate) = &predicate {
             match predicate {
                 GatePredicate::Boolean { op, population_ids } => {
-                    let refs: Vec<Vec<bool>> = population_ids
-                        .iter()
-                        .map(|ref_id| {
-                            if !self.by_id.contains_key(ref_id.as_str()) {
-                                return Err(format!(
-                                    "Population \"{}\" references unknown population \"{ref_id}\".",
-                                    pop.name
-                                ));
-                            }
-                            self.resolve(ref_id, seen)
-                        })
-                        .collect::<Result<_, _>>()?;
+                    let mut refs: Vec<Vec<bool>> = Vec::with_capacity(population_ids.len());
+                    for ref_id in population_ids {
+                        if !self.by_id.contains_key(ref_id.as_str()) {
+                            return Err(format!(
+                                "Population \"{pop_name}\" references unknown population \"{ref_id}\"."
+                            ));
+                        }
+                        refs.push(self.resolve(ref_id, seen)?);
+                    }
                     for event in 0..self.event_count {
                         if !mask[event] {
                             continue;
