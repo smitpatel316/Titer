@@ -11701,6 +11701,10 @@
     "value": 2.012280702
    },
    {
+    "label": "Slope SE",
+    "value": 0.03224944911
+   },
+   {
     "label": "Slope 95% CI lower",
     "value": 1.933369143
    },
@@ -11713,12 +11717,28 @@
     "value": 0.9929824561
    },
    {
+    "label": "Y-intercept SE",
+    "value": 0.1419525361
+   },
+   {
     "label": "Intercept 95% CI lower",
     "value": 0.6456371133
    },
    {
     "label": "Intercept 95% CI upper",
     "value": 1.340327799
+   },
+   {
+    "label": "X-intercept",
+    "value": -0.4934612031
+   },
+   {
+    "label": "X-intercept 95% CI lower",
+    "value": -0.6889246847
+   },
+   {
+    "label": "X-intercept 95% CI upper",
+    "value": -0.3106840946
    },
    {
     "label": "Pearson r",
@@ -11729,7 +11749,24 @@
     "value": 0.9984613141
    },
    {
+    "label": "Sy.x",
+    "value": 0.2277528156
+   },
+   {
+    "label": "Degrees of freedom",
+    "value": 6
+   },
+   {
+    "label": "F statistic",
+    "value": 3893.43137
+   },
+   {
     "label": "P value (slope ≠ 0)",
+    "value": 1.139070697e-9,
+    "p": true
+   },
+   {
+    "label": "F test P value",
     "value": 1.139070697e-9,
     "p": true
    }
@@ -11785,6 +11822,10 @@
     "value": 2.015178571
    },
    {
+    "label": "Slope SE",
+    "value": 0.04170464893
+   },
+   {
     "label": "Slope 95% CI lower",
     "value": 1.899387903
    },
@@ -11797,12 +11838,28 @@
     "value": 2.027678571
    },
    {
+    "label": "Y-intercept SE",
+    "value": 0.1849480889
+   },
+   {
     "label": "Intercept 95% CI lower",
     "value": 1.514180355
    },
    {
     "label": "Intercept 95% CI upper",
     "value": 2.541176788
+   },
+   {
+    "label": "X-intercept",
+    "value": -1.006202924
+   },
+   {
+    "label": "X-intercept 95% CI lower",
+    "value": -1.326938399
+   },
+   {
+    "label": "X-intercept 95% CI upper",
+    "value": -0.7164252379
    },
    {
     "label": "Pearson r",
@@ -11813,7 +11870,24 @@
     "value": 0.9982897544
    },
    {
+    "label": "Sy.x",
+    "value": 0.2548196141
+   },
+   {
+    "label": "Degrees of freedom",
+    "value": 4
+   },
+   {
+    "label": "F statistic",
+    "value": 2334.845422
+   },
+   {
     "label": "P value (slope ≠ 0)",
+    "value": 0.000001097478352,
+    "p": true
+   },
+   {
+    "label": "F test P value",
     "value": 0.000001097478352,
     "p": true
    }
@@ -11869,6 +11943,10 @@
     "value": 0.1342465753
    },
    {
+    "label": "Slope SE",
+    "value": 0.2506584186
+   },
+   {
     "label": "Slope 95% CI lower",
     "value": -0.4790924798
    },
@@ -11881,11 +11959,32 @@
     "value": 0
    },
    {
+    "label": "X-intercept",
+    "value": 0
+   },
+   {
     "label": "R squared",
     "value": 0.04562567846
    },
    {
+    "label": "Sy.x",
+    "value": 3.028717196
+   },
+   {
+    "label": "Degrees of freedom",
+    "value": 6
+   },
+   {
+    "label": "F statistic",
+    "value": 0.2868414044
+   },
+   {
     "label": "P value (slope ≠ 0)",
+    "value": 0.611512253,
+    "p": true
+   },
+   {
+    "label": "F test P value",
     "value": 0.611512253,
     "p": true
    }
@@ -11941,6 +12040,10 @@
     "value": 2.001231061
    },
    {
+    "label": "Slope SE",
+    "value": 0.02900230941
+   },
+   {
     "label": "Slope 95% CI lower",
     "value": 1.934351615
    },
@@ -11953,12 +12056,28 @@
     "value": -12310605060
    },
    {
+    "label": "Y-intercept SE",
+    "value": 290023094100
+   },
+   {
     "label": "Intercept 95% CI lower",
     "value": -681105059500
    },
    {
     "label": "Intercept 95% CI upper",
     "value": 656483849300
+   },
+   {
+    "label": "X-intercept",
+    "value": 6151516086
+   },
+   {
+    "label": "X-intercept 95% CI lower",
+    "value": -339381860200
+   },
+   {
+    "label": "X-intercept 95% CI upper",
+    "value": 329336879000
    },
    {
     "label": "Pearson r",
@@ -11969,7 +12088,24 @@
     "value": 0.9983226195
    },
    {
+    "label": "Sy.x",
+    "value": 0.1317132786
+   },
+   {
+    "label": "Degrees of freedom",
+    "value": 8
+   },
+   {
+    "label": "F statistic",
+    "value": 4761.341224
+   },
+   {
     "label": "P value (slope ≠ 0)",
+    "value": 2.16608772e-12,
+    "p": true
+   },
+   {
+    "label": "F test P value",
     "value": 2.16608772e-12,
     "p": true
    }
@@ -12022,6 +12158,10 @@
     "value": 2.001231061
    },
    {
+    "label": "Slope SE",
+    "value": 0.02900230941
+   },
+   {
     "label": "Slope 95% CI lower",
     "value": 1.934351615
    },
@@ -12034,6 +12174,10 @@
     "value": -12310605060
    },
    {
+    "label": "Y-intercept SE",
+    "value": 290023094100
+   },
+   {
     "label": "Intercept 95% CI lower",
     "value": -681105059500
    },
@@ -12042,11 +12186,40 @@
     "value": 656483849300
    },
    {
+    "label": "X-intercept",
+    "value": 6151516086
+   },
+   {
+    "label": "X-intercept 95% CI lower",
+    "value": -339381860200
+   },
+   {
+    "label": "X-intercept 95% CI upper",
+    "value": 329336879000
+   },
+   {
     "label": "R squared",
     "value": 0.9983226195
    },
    {
+    "label": "Sy.x",
+    "value": 2.945198444e-8
+   },
+   {
+    "label": "Degrees of freedom",
+    "value": 8
+   },
+   {
+    "label": "F statistic",
+    "value": 4761.341224
+   },
+   {
     "label": "P value (slope ≠ 0)",
+    "value": 2.16608772e-12,
+    "p": true
+   },
+   {
+    "label": "F test P value",
     "value": 2.16608772e-12,
     "p": true
    }
@@ -13208,6 +13381,10 @@
     "value": 1.987407407
    },
    {
+    "label": "Slope SE",
+    "value": 0.0860014568
+   },
+   {
     "label": "Slope 95% CI lower",
     "value": 1.80002633
    },
@@ -13220,12 +13397,28 @@
     "value": 1.09037037
    },
    {
+    "label": "Y-intercept SE",
+    "value": 0.2168386992
+   },
+   {
     "label": "Intercept 95% CI lower",
     "value": 0.6179194305
    },
    {
     "label": "Intercept 95% CI upper",
     "value": 1.56282131
+   },
+   {
+    "label": "X-intercept",
+    "value": -0.5486395826
+   },
+   {
+    "label": "X-intercept 95% CI lower",
+    "value": -0.8561418382
+   },
+   {
+    "label": "X-intercept 95% CI upper",
+    "value": -0.2881373601
    },
    {
     "label": "Pearson r",
@@ -13236,7 +13429,24 @@
     "value": 0.9780230142
    },
    {
+    "label": "Sy.x",
+    "value": 0.4625613072
+   },
+   {
+    "label": "Degrees of freedom",
+    "value": 12
+   },
+   {
+    "label": "F statistic",
+    "value": 534.0257425
+   },
+   {
     "label": "P value (slope ≠ 0)",
+    "value": 2.565969849e-11,
+    "p": true
+   },
+   {
+    "label": "F test P value",
     "value": 2.565969849e-11,
     "p": true
    }
@@ -13881,6 +14091,10 @@
     "value": 0.806779661
    },
    {
+    "label": "Slope SE",
+    "value": 0.4503243429
+   },
+   {
     "label": "Slope 95% CI lower",
     "value": -0.1966055033
    },
@@ -13893,11 +14107,32 @@
     "value": 0
    },
    {
+    "label": "X-intercept",
+    "value": 0
+   },
+   {
     "label": "R squared",
     "value": 0.2429782465
    },
    {
+    "label": "Sy.x",
+    "value": 3.459006911
+   },
+   {
+    "label": "Degrees of freedom",
+    "value": 10
+   },
+   {
+    "label": "F statistic",
+    "value": 3.209660032
+   },
+   {
     "label": "P value (slope ≠ 0)",
+    "value": 0.1034654102,
+    "p": true
+   },
+   {
+    "label": "F test P value",
     "value": 0.1034654102,
     "p": true
    }
@@ -18550,6 +18785,10 @@
     "value": 1.973010478
    },
    {
+    "label": "Slope SE",
+    "value": 0.03150222919
+   },
+   {
     "label": "Slope 95% CI lower",
     "value": 1.8959273
    },
@@ -18562,6 +18801,10 @@
     "value": 1.084012396
    },
    {
+    "label": "Y-intercept SE",
+    "value": 0.03520810282
+   },
+   {
     "label": "Intercept 95% CI lower",
     "value": 0.9978612718
    },
@@ -18570,11 +18813,40 @@
     "value": 1.17016352
    },
    {
+    "label": "X-intercept",
+    "value": -0.5494204963
+   },
+   {
+    "label": "X-intercept 95% CI lower",
+    "value": -0.6059954213
+   },
+   {
+    "label": "X-intercept 95% CI upper",
+    "value": -0.4957377573
+   },
+   {
     "label": "R squared",
     "value": 0.9984727461
    },
    {
+    "label": "Sy.x",
+    "value": 0.03346517052
+   },
+   {
+    "label": "Degrees of freedom",
+    "value": 6
+   },
+   {
+    "label": "F statistic",
+    "value": 3922.61974
+   },
+   {
     "label": "P value (slope ≠ 0)",
+    "value": 1.113865302e-9,
+    "p": true
+   },
+   {
+    "label": "F test P value",
     "value": 1.113865302e-9,
     "p": true
    }
@@ -52921,6 +53193,10 @@
     "value": 1.333333333
    },
    {
+    "label": "Slope SE",
+    "value": 0.1546306109
+   },
+   {
     "label": "Slope 95% CI lower",
     "value": 0.9676900408
    },
@@ -52933,12 +53209,28 @@
     "value": -156.5555556
    },
    {
+    "label": "Y-intercept SE",
+    "value": 27.14265234
+   },
+   {
     "label": "Intercept 95% CI lower",
     "value": -220.7377295
    },
    {
     "label": "Intercept 95% CI upper",
     "value": -92.37338159
+   },
+   {
+    "label": "X-intercept",
+    "value": 117.4166667
+   },
+   {
+    "label": "X-intercept 95% CI lower",
+    "value": 95.36834761
+   },
+   {
+    "label": "X-intercept 95% CI upper",
+    "value": 130.0455454
    },
    {
     "label": "Pearson r",
@@ -52949,7 +53241,24 @@
     "value": 0.9139530653
    },
    {
+    "label": "Sy.x",
+    "value": 3.875032002
+   },
+   {
+    "label": "Degrees of freedom",
+    "value": 7
+   },
+   {
+    "label": "F statistic",
+    "value": 74.35095137
+   },
+   {
     "label": "P value (slope ≠ 0)",
+    "value": 0.0000563106795,
+    "p": true
+   },
+   {
+    "label": "F test P value",
     "value": 0.0000563106795,
     "p": true
    }
@@ -53005,6 +53314,10 @@
     "value": 4.129410266
    },
    {
+    "label": "Slope SE",
+    "value": 0.2757708009
+   },
+   {
     "label": "Slope 95% CI lower",
     "value": 3.493481659
    },
@@ -53017,11 +53330,32 @@
     "value": 0
    },
    {
+    "label": "X-intercept",
+    "value": 0
+   },
+   {
     "label": "R squared",
     "value": 0.9655503046
    },
    {
+    "label": "Sy.x",
+    "value": 34.55618313
+   },
+   {
+    "label": "Degrees of freedom",
+    "value": 8
+   },
+   {
+    "label": "F statistic",
+    "value": 224.2226627
+   },
+   {
     "label": "P value (slope ≠ 0)",
+    "value": 3.905472485e-7,
+    "p": true
+   },
+   {
+    "label": "F test P value",
     "value": 3.905472485e-7,
     "p": true
    }

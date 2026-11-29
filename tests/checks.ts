@@ -11466,6 +11466,49 @@ check("the linear-regression wizard weights every Y set it is asked to fit", asy
   ok(plain.stats.some((s) => s.label === "Pearson r"));
 });
 
+// TITER-601 (Prism 11.2 audit): native simple linear regression omits the
+// slope/intercept SEs, the X-intercept and its CI, the residual SD and the
+// F test from its default result. On the audit fixture (1,2), (2,4), (3,5),
+// (4,8), (5,9), (6,13), Prism reports slope 2.086, intercept −0.4667,
+// slope SE 0.1966, intercept SE 0.7655, X-intercept 0.2237 with CI −1.047
+// to 1.013, residual SD 0.8223 and F(1,4) = 112.6 — the X-intercept CI is
+// Fieller's (a Wald interval on −b/a gives −0.743 to 1.191, not Prism's).
+check("TITER-601: linear regression reports SEs, X-intercept + Fieller CI, residual SD and the F test (Prism 11.2 audit)", async () => {
+  const data: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: [
+      ["", "1", "2"],
+      ["", "2", "4"],
+      ["", "3", "5"],
+      ["", "4", "8"],
+      ["", "5", "9"],
+      ["", "6", "13"],
+    ],
+  };
+  const out = await runAnalysis("linear-regression", data, { forceOrigin: false });
+  if ("error" in out) throw new Error(out.error);
+  const stat = (label: string) => out.stats.find((s) => s.label === label)?.value;
+  const close = (label: string, want: number, tol = 1e-9) => {
+    const got = stat(label);
+    ok(got != null && Math.abs(got - want) < tol, `${label}: got ${got}, want ${want}`);
+  };
+  close("Slope", 2.085714285714286);
+  close("Y-intercept", -0.4666666666666677);
+  close("Slope SE", 0.19656921371952665);
+  close("Y-intercept SE", 0.7655271033946129);
+  close("X-intercept", 0.22374429223744338);
+  close("X-intercept 95% CI lower", -1.0472823135462, 1e-6);
+  close("X-intercept 95% CI upper", 1.01314433100125, 1e-6);
+  close("Sy.x", 0.8223080178318077);
+  close("F statistic", 112.58450704225346, 1e-6);
+  strictEqual(stat("Degrees of freedom"), 4);
+  // F = t², so the F-test P equals the slope P exactly.
+  const p = stat("P value (slope ≠ 0)");
+  const fp = stat("F test P value");
+  ok(p != null && fp != null && Math.abs(fp - p) < 1e-12, `F test P ${fp} vs slope P ${p}`);
+  ok((fp ?? 1) < 0.001);
+});
+
 // Report conclusions and analyzed sets (Round 2 #61): an FDR run's
 // "Significant rows (adjusted P < Q%)" must conclude a difference, a
 // compareModel run must compare two models (never "Y" and "undefined"),
