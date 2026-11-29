@@ -312,6 +312,25 @@ export async function copyPdfToClipboard(pdf: Uint8Array, png: Uint8Array): Prom
   await invoke<void>("copy_pdf_to_clipboard", { pdfPath, pngPath });
 }
 
+/** Hands a table to the system clipboard as a real table (seq 430, Prism
+ *  E3.5): the TSV text plus the HTML-table form, on ONE pasteboard item
+ *  via JavaScript for Automation (`copy_table_to_clipboard` in main.rs) —
+ *  the webview's `navigator.clipboard.write` refuses without a user
+ *  gesture, and the MCP copy path has none, so the shell write is the
+ *  only path that works there (same temp-file pattern as the PNG/PDF
+ *  copies). Word and Excel paste the HTML form as a table; plain-text
+ *  consumers take the TSV. Throws on non-macOS. */
+export async function copyTableToClipboard(tsv: string, html: string): Promise<void> {
+  if (!isMacOs()) throw new Error("Copying a table to the clipboard needs macOS.");
+  const tmp = await tempDir();
+  const stamp = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const tsvPath = await join(tmp, `titer-clipboard-${stamp}.tsv`);
+  const htmlPath = await join(tmp, `titer-clipboard-${stamp}.html`);
+  await writeFile(tsvPath, tsv);
+  await writeFile(htmlPath, html);
+  await invoke<void>("copy_table_to_clipboard", { tsvPath, htmlPath });
+}
+
 /** Reads the clipboard's text and HTML forms natively on macOS (seq 439):
  *  `pbpaste` for the plain text, `pbpaste -Prefer html` for the HTML table
  *  (`read_clipboard_formats` in main.rs). Paste Special's menu-bar entry

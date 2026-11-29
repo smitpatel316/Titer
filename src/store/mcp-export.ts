@@ -84,6 +84,7 @@ import {
 } from "./types";
 import {
   copyPngToClipboard,
+  copyTableToClipboard,
   ensureSaveExtension,
   handoffPngsToKeynote,
   writeFile as nativeWriteFile,
@@ -91,6 +92,7 @@ import {
 } from "../native";
 import { loadDecimalSeparator, type DecimalSeparator } from "../lib/decimal-format";
 import { parseCell } from "../lib/numeric";
+import { toHTMLTable, toTSV } from "../views/tables/table-data";
 
 /** The project as an export job sees it: the store state, nothing more. */
 export interface ExportJobState {
@@ -116,13 +118,21 @@ export const defaultExportIo: ExportIo = { writeFile: nativeWriteFile };
  *  that refuses without a user gesture (NotAllowedError), and the MCP
  *  path has no gesture — the first implementation used it and the copy
  *  failed headless. Injectable so the node harness can drive the copy
- *  job without a webview. Clipboard images must be raster: always PNG. */
+ *  job without a webview. Clipboard images must be raster: always PNG.
+ *
+ *  `writeTable` is the table form (seq 430, Prism E3.5): the TSV text
+ *  plus the HTML-table form, on one pasteboard item
+ *  (`copyTableToClipboard` in src/native.ts — temp TSV + HTML files +
+ *  osascript, macOS only). Word and Excel paste the HTML form as a
+ *  real table; plain-text consumers take the TSV. */
 export interface ClipboardIo {
   writePng: (bytes: Uint8Array) => Promise<void>;
+  writeTable: (tsv: string, html: string) => Promise<void>;
 }
 
 export const defaultClipboardIo: ClipboardIo = {
   writePng: (bytes) => copyPngToClipboard(bytes),
+  writeTable: (tsv, html) => copyTableToClipboard(tsv, html),
 };
 
 /** What an export job needs from the app. */
@@ -1490,6 +1500,69 @@ export async function executeCopyGraphImage(job: McpJob, deps: ExportJobDeps): P
   }
   if (out.reason) result.reason = out.reason;
   return { result };
+}
+
+// ── Copy table to clipboard as a real table (seq 430, Prism E3.5) ─────
+// The grid's Cmd+C already writes TSV + an HTML table (seq 430, Nov 24),
+// so a UI copy pastes into Word as a real table — but an MCP caller had
+// no path at all: no tool could put a table on the system clipboard.
+// This job is that path — the same two forms the grid writes, from the
+// same serializers (`toTSV` / `toHTMLTable`, same decimal separator,
+// same clipboard options), written to the clipboard natively (seq 296
+// fix: the webview's `navigator.clipboard.write` refuses without a
+// user gesture, and the MCP path has none — so `defaultClipboardIo`
+// goes through the `copy_table_to_clipboard` Tauri command: temp TSV +
+// HTML files + osascript, one pasteboard item carrying both flavours).
+// The serializations are injectable-free (pure functions), and the
+// clipboard write is injectable (see `ClipboardIo`), so the node
+// harness can drive the job without a webview.
+//
+// Ordering is the guarantee: the table resolution and both serializations
+// run BEFORE the clipboard write, so an error (unknown id, active node
+// not a table) returns an MCP error and leaves the clipboard untouched.
+// Whole table only for v1, as the UI's one-click copy of a table is the
+// whole selection — a sub-range is a later addition, not a silent
+// default.
+/** `copy-table`: write one table to the system clipboard as TSV text
+ *  plus a real HTML table. `table_id` omitted = the active table. */
+export async function executeCopyTable(job: McpJob, deps: ExportJobDeps): Promise<ExportJobOutcome> {
+  const args = argsOf(job);
+  const tableId = optStr(job, args, "table_id");
+  const state = deps.getState();
+  let table: ProjectNode;
+  if (tableId !== undefined) {
+    table = tableNode(job, state, tableId);
+  } else {
+    const active = state.activeNodeId ? state.nodes[state.activeNodeId] : undefined;
+    if (!active) {
+      throw jobErr(job, "needs table_id — no table is active in this project.");
+    }
+    if (active.type !== "table") {
+      throw jobErr(
+        job,
+        `needs table_id — the active node “${active.name}” is a ${active.type}, not a table.`,
+      );
+    }
+    table = active;
+  }
+  const data = table.data ?? { columns: ["Title"], rows: [] };
+  // The same forms the grid copy writes: TSV primary, HTML table
+  // alongside, same separator and clipboard options.
+  const separator = loadDecimalSeparator();
+  const range = { r0: 0, r1: data.rows.length - 1, c0: 0, c1: data.columns.length - 1 };
+  const tsv = toTSV(data, range, separator);
+  const html = toHTMLTable(data, range, separator);
+  const clipboard = deps.clipboard ?? defaultClipboardIo;
+  await clipboard.writeTable(tsv, html);
+  return {
+    result: {
+      project_id: job.project_id,
+      table_id: table.id,
+      format: "tsv+html",
+      rows: data.rows.length,
+      columns: data.columns.length,
+    },
+  };
 }
 
 // ── Table data (CSV / XLSX / TXT / Prism XML) ─────────────────────────

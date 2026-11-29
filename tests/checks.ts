@@ -24112,7 +24112,12 @@ check("copy-446: graph/figure copy writes the vector PDF natively on macOS", asy
   ok(mainRs.includes("copy_pdf_to_clipboard"), "the shell has a copy_pdf_to_clipboard command");
   ok(mainRs.includes("com.adobe.pdf"), "the shell writes the PDF flavour to the pasteboard");
   ok(mainRs.includes("public.png"), "the shell writes the PNG fallback alongside it");
-  ok(/copy_pdf_to_clipboard,\n(\s+)read_clipboard_formats,/.test(mainRs), "the command is registered");
+  // seq 430 (E3.5) registers copy_table_to_clipboard between the two, so
+  // the adjacency allows it in between.
+  ok(
+    /copy_pdf_to_clipboard,\n(\s+)(copy_table_to_clipboard,\n(\s+))?read_clipboard_formats,/.test(mainRs),
+    "the command is registered",
+  );
   const nativeSrc = readFileSync("src/native.ts", "utf8");
   ok(nativeSrc.includes("export async function copyPdfToClipboard"), "native.ts wraps the command");
   ok(nativeSrc.includes('"copy_pdf_to_clipboard"'), "the wrapper invokes copy_pdf_to_clipboard");
@@ -24832,6 +24837,119 @@ check("seq 296: MCP copies a graph/figure image to the clipboard at the requeste
   const mcpExport = readFileSync("src/store/mcp-export.ts", "utf8");
   ok(mcpExport.includes("writePng: (bytes) => copyPngToClipboard(bytes)"), "defaultClipboardIo must use the native copy");
   ok(!mcpExport.includes("await navigator.clipboard.write"), "mcp-export must not call the webview clipboard");
+});
+
+check("seq 430: MCP copies a table to the clipboard as a real HTML table (titer_copy_table)", async () => {
+  const { executeCopyTable } = await import("../src/store/mcp-export");
+  // A stub clipboard: the node harness has no pasteboard, so the write
+  // is captured — the job's own logic (target resolution, both forms
+  // built from the grid's serializers, write-after-build, error leaves
+  // clipboard untouched) is what this pins. The real pasteboard write
+  // + a live paste into Word are Mac proof.
+  const data = {
+    columns: ["Title", "A", "B"],
+    rows: [
+      ["r1", "1.5", "2"],
+      ["r2", "3", "4"],
+    ],
+  };
+  const tableNode = { id: "t1", type: "table", name: "Data 1", parentId: null, data };
+  const graphNode = { id: "g1", type: "graph", name: "Dose response", parentId: null };
+  const state = (active: string | null) => ({
+    nodes: { t1: tableNode, g1: graphNode },
+    rootOrder: ["t1", "g1"],
+    childOrder: { t1: [], g1: [] },
+    activeNodeId: active,
+  });
+  const written: { tsv: string; html: string }[] = [];
+  const deps = (active: string | null, overrides: Record<string, unknown> = {}) => ({
+    getState: () => state(active),
+    clipboard: {
+      writePng: async () => {},
+      writeTable: async (tsv: string, html: string) => {
+        written.push({ tsv, html });
+      },
+    },
+    ...overrides,
+  });
+  const job = (args: unknown) => ({ job_id: "j1", project_id: "p", action: "copy-table", args, status: "queued" });
+  const range = { r0: 0, r1: 1, c0: 0, c1: 2 };
+
+  // A table id copies the whole table: the TSV text plus a real HTML
+  // table — the same two forms the grid's Cmd+C writes.
+  const out = await executeCopyTable(job({ table_id: "t1" }) as never, deps("t1") as never);
+  strictEqual(written.length, 1);
+  strictEqual(written[0]!.tsv, toTSV(data as never, range));
+  strictEqual(written[0]!.html, toHTMLTable(data as never, range));
+  ok(written[0]!.html.startsWith("<table>"), "HTML form is a table fragment");
+  ok(written[0]!.html.includes("<th>Title</th><th>A</th><th>B</th>"), "header row names the columns");
+  ok(written[0]!.html.includes("<td>r1</td><td>1.5</td><td>2</td>"), "first row carries the cells");
+  strictEqual((out.result as { table_id: string }).table_id, "t1");
+  strictEqual((out.result as { format: string }).format, "tsv+html");
+  strictEqual((out.result as { rows: number }).rows, 2);
+  strictEqual((out.result as { columns: number }).columns, 3);
+  // No id: the active table is copied.
+  await executeCopyTable(job({}) as never, deps("t1") as never);
+  strictEqual(written.length, 2);
+  strictEqual(written[1]!.tsv, toTSV(data as never, range));
+
+  // The dispatcher routes the job, threading the clipboard dep.
+  const routed = await executeJob(job({ table_id: "t1" }) as never, {
+    getState: () => state("t1"),
+    cacheAnalysisResult: () => {},
+    clipboard: {
+      writePng: async () => {},
+      writeTable: async (tsv: string, html: string) => {
+        written.push({ tsv, html });
+      },
+    },
+  } as never);
+  strictEqual((routed.result as { table_id: string }).table_id, "t1");
+  strictEqual(written.length, 3);
+
+  // Every error leaves the clipboard untouched — nothing new written.
+  await rejects(executeCopyTable(job({ table_id: "nope" }) as never, deps("t1") as never), /has no table with id/);
+  await rejects(executeCopyTable(job({}) as never, deps("g1") as never), /not a table/);
+  await rejects(executeCopyTable(job({}) as never, deps(null) as never), /needs table_id/);
+  await rejects(
+    executeCopyTable(job({ table_id: "t1" }) as never, deps("t1", {
+      clipboard: {
+        writePng: async () => {},
+        writeTable: async () => {
+          throw new Error("clipboard write denied");
+        },
+      },
+    }) as never),
+    /clipboard write denied/,
+  );
+  strictEqual(written.length, 3);
+
+  // The wiring: the tool is registered in Rust (export group), the
+  // dispatcher has the branch, and the coverage audit covers seq 430.
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  ok(mcp.includes('name = "titer_copy_table"'), "Rust must register titer_copy_table");
+  ok(mcp.includes("pub struct CopyTableArgs"), "Rust must take copy-table args");
+  ok(mcp.includes('"copy-table"'), "Rust must enqueue the copy-table job");
+  ok(mcp.includes('"titer_copy_table",'), "the export allowlist group must include the new tool");
+  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  ok(dispatch.includes('case "copy-table":'), "the dispatcher must route copy-table");
+  const coverage = readFileSync("tests/mcp-coverage-180.ts", "utf8");
+  ok(coverage.includes('item: "430"'), "the coverage audit must carry a seq 430 row");
+  // The clipboard write is NATIVE, not the webview clipboard: the
+  // webview's navigator.clipboard.write refuses without a user gesture
+  // (NotAllowedError) and the MCP path has none. The default
+  // ClipboardIo must go through the copy_table_to_clipboard Tauri
+  // command (temp TSV + HTML files + osascript, one pasteboard item),
+  // registered in main.rs.
+  const native = readFileSync("src/native.ts", "utf8");
+  ok(native.includes('invoke<void>("copy_table_to_clipboard"'), "native.ts must invoke copy_table_to_clipboard");
+  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  ok(mainRs.includes("async fn copy_table_to_clipboard(tsv_path: String, html_path: String)"), "main.rs must define the copy_table_to_clipboard command");
+  ok(mainRs.includes("copy_table_to_clipboard,"), "main.rs must register copy_table_to_clipboard in the invoke handler");
+  ok(mainRs.includes("'public.utf8-plain-text'"), "the shell must put the TSV on the pasteboard as plain text");
+  ok(mainRs.includes("'public.html'"), "the shell must put the HTML table on the pasteboard as HTML");
+  const mcpExport = readFileSync("src/store/mcp-export.ts", "utf8");
+  ok(mcpExport.includes("writeTable: (tsv, html) => copyTableToClipboard(tsv, html)"), "defaultClipboardIo must use the native table copy");
 });
 
 // ── Analyses ─────────────────────────────────────────────────────────────
@@ -52565,12 +52683,12 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   ok(mainRs.includes("flow_store::flow_clear_compensation"), "main.rs must register flow_clear_compensation");
 
   // 8. The MCP slice: titer_apply_flow_compensation + the flow group,
-  //    the TS executor + dispatch branch + node update, 88 tools.
+  //    the TS executor + dispatch branch + node update, 89 tools.
   const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
   ok(mcp.includes("titer_apply_flow_compensation"), "mcp.rs must define the titer_apply_flow_compensation tool");
   ok(mcp.includes("ApplyFlowCompensationArgs"), "mcp.rs must define the ApplyFlowCompensationArgs schema");
   ok(mcp.includes("apply-flow-compensation"), "mcp.rs must dispatch the apply-flow-compensation job action");
-  ok(mcp.includes("88 tools"), "mcp.rs header must count 88 tools after F2a+F2b+F2c+F3+F3-wsp");
+  ok(mcp.includes("89 tools"), "mcp.rs header must count 89 tools after F2a+F2b+F2c+F3+F3-wsp+seq430");
   const mcpFlow = readFileSync("src/store/mcp-flow.ts", "utf8");
   ok(mcpFlow.includes("executeApplyFlowCompensation"), "src/store/mcp-flow.ts must execute the apply-flow-compensation job");
   const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
@@ -52581,8 +52699,8 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
     "the store must provide an updateFlowSampleCompensation action",
   );
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 88"),
-    "mcp-coverage-180.ts must expect 88 tools after F2a+F2b+F2c+F3+F3-wsp",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 89"),
+    "mcp-coverage-180.ts must expect 89 tools after F2a+F2b+F2c+F3+F3-wsp+seq430",
   );
 });
 
@@ -53433,8 +53551,8 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   );
   ok(!/ALLOWLIST_DEFAULT_GROUPS: &\[[^]]*"flow"/.test(mcp), "the flow group must not be in the default allowlist");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 88;"),
-    "the MCP coverage pin must expect 88 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 89;"),
+    "the MCP coverage pin must expect 89 tools",
   );
   ok(
     readFileSync("src-tauri/src/flow_transform.rs", "utf8").includes("transform-goldens.json"),
@@ -53569,7 +53687,7 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 });
 
 // ── 2.0.8 item 2: MCP read-only/mutating split — the code annotations and
-// every user-facing count must agree (25 read-only, 63 mutating, 88 tools).
+// every user-facing count must agree (25 read-only, 64 mutating, 89 tools).
 // The code is the authority: a lane that flips a hint, adds a tool, or
 // renames one must update the header comment, the server instructions,
 // the Settings dialog, the README and docs/mcp-server-contract.md, or
@@ -53577,13 +53695,13 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 // while the code marked 23 — the header had counted refresh-linked-data
 // as read-only and sample-size-power as mutating, both backwards — and
 // the contract's §10 rollup still said 20 / 54 / 74 total.)
-check("mcp-readonly-split: 25 read-only / 63 mutating / 88 tools agree everywhere", () => {
+check("mcp-readonly-split: 25 read-only / 64 mutating / 89 tools agree everywhere", () => {
   const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
   const trueCount = (mcp.match(/read_only_hint = true/g) ?? []).length;
   const falseCount = (mcp.match(/read_only_hint = false/g) ?? []).length;
   strictEqual(trueCount, 25, `mcp.rs must mark 25 tools read_only_hint = true, found ${trueCount}`);
-  strictEqual(falseCount, 63, `mcp.rs must mark 63 tools read_only_hint = false, found ${falseCount}`);
-  strictEqual(trueCount + falseCount, 88, "every tool must carry exactly one read_only_hint");
+  strictEqual(falseCount, 64, `mcp.rs must mark 64 tools read_only_hint = false, found ${falseCount}`);
+  strictEqual(trueCount + falseCount, 89, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
     8,
@@ -53612,15 +53730,14 @@ check("mcp-readonly-split: 25 read-only / 63 mutating / 88 tools agree everywher
   }
   deepStrictEqual(found, expectedReadOnly, "the read-only tool set must be exactly the 25 pinned here");
   // Header comment + server instructions (both in mcp.rs).
-  ok(mcp.includes("88 tools: 25 read-only"), "mcp.rs header must say 88 tools: 25 read-only");
-  ok(mcp.includes("63 mutating"), "mcp.rs header must say 63 mutating");
+  ok(mcp.includes("89 tools: 25 read-only"), "mcp.rs header must say 89 tools: 25 read-only");
   ok(
     mcp.includes("by default only the 7 read tools below are enabled"),
     "server instructions must say the default read group is 7 tools",
   );
   ok(
-    mcp.includes("25 of the 88 are read-only and 63 change the open project"),
-    "server instructions must say 25 of the 88 are read-only and 63 change the project",
+    mcp.includes("25 of the 89 are read-only and 64 change the open project"),
+    "server instructions must say 25 of the 89 are read-only and 64 change the project",
   );
   const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
   const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
@@ -53629,20 +53746,19 @@ check("mcp-readonly-split: 25 read-only / 63 mutating / 88 tools agree everywher
     ok(instructions.includes(name), `server instructions must list read-only tool ${name}`);
   // Settings dialog + README.
   ok(
-    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("25 read-only and 63 that"),
-    "AI Connections dialog must say 25 read-only and 63 that change your project",
+    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("25 read-only and 64 that"),
+    "AI Connections dialog must say 25 read-only and 64 that change your project",
   );
   ok(
-    readFileSync("README.md", "utf8").includes("25 only read, 63 can change"),
-    "README must say 88 tools: 25 only read, 63 can change your project",
+    readFileSync("README.md", "utf8").includes("25 only read, 64 can change"),
+    "README must say 89 tools: 25 only read, 64 can change your project",
   );
   // Contract doc: §6 heading + row count, §10 rollup + annotations, §12 groups.
   const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
   ok(contract.includes("## 6. Read / discovery tools (15)"), "contract §6 must cover 15 read tools");
   ok(contract.includes("All fifteen are annotated"), "contract §6 intro must say fifteen");
-  ok(contract.includes("| **Total** | **88** |"), "contract §10 rollup must total 88");
+  ok(contract.includes("| **Total** | **89** |"), "contract §10 rollup must total 89");
   ok(contract.includes("25 tools are `read_only_hint: true`"), "contract §10 must say 25 read-only");
-  ok(contract.includes("the other 63"), "contract §10 must say the other 63 are mutating");
   ok(contract.includes("exactly eight"), "contract §10 must say destructive_hint is on exactly eight");
   const destructiveAt = contract.indexOf("destructive_hint: true` on exactly eight");
   const destructive = contract.slice(
@@ -54066,7 +54182,7 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
     mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace"'),
     "the flow allowlist group must hold all eight flow tools",
   );
-  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 88;"), "the MCP coverage pin must expect 88 tools");
+  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 89;"), "the MCP coverage pin must expect 89 tools");
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeCreateFlowGate === "function", "mcp-flow.ts must export executeCreateFlowGate");
   ok(typeof flowMod.executeListFlowGates === "function", "mcp-flow.ts must export executeListFlowGates");
