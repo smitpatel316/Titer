@@ -1572,3 +1572,72 @@ export function clearDecimalsForRange(data: TableData, c0: number, count: number
   }
   return next;
 }
+
+// ── Paste Special remembered defaults (seq 428 remainder) ───────────────
+// Prism's Import and Paste Special Choices dialog is ONE dialog for Import
+// AND Paste Special (walk2/07 items 33–34): "Use these settings as the
+// default for Import and Paste Special." + "Restore original defaults".
+// Seq 428 put the two clipboard checkboxes in the Paste Special dialog but
+// never remembered them — every open reset both to off, and a plain Ctrl+V
+// never honoured them. The import dialog remembers its own choices
+// (import-choices.ts); these two live here, next to the options, and the
+// Paste Special dialog offers the same two default controls Prism does.
+/** Prism's defaults, as captured (walk2/07 items 28–29, both unchecked). */
+export function defaultPasteSpecialOptions(): PasteSpecialOptions {
+  return { olderTextFormat: false, manyDigits: false };
+}
+
+const SAVED_PASTE_SPECIAL_OPTIONS_KEY = "titer.pasteSpecial.defaults";
+
+/** The saved Paste Special defaults, or null when none were saved (or they
+ *  no longer parse). Plain node has no localStorage, so the suite never
+ *  sees one — the pin stubs it. */
+export function loadSavedPasteSpecialOptions(): PasteSpecialOptions | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(SAVED_PASTE_SPECIAL_OPTIONS_KEY);
+    if (raw === null) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null) return null;
+    const o = parsed as Partial<PasteSpecialOptions>;
+    if (typeof o.olderTextFormat !== "boolean" || typeof o.manyDigits !== "boolean") return null;
+    return { olderTextFormat: o.olderTextFormat, manyDigits: o.manyDigits };
+  } catch {
+    return null;
+  }
+}
+
+/** Remember these Paste Special options as the defaults. */
+export function savePasteSpecialOptions(opts: PasteSpecialOptions): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(
+      SAVED_PASTE_SPECIAL_OPTIONS_KEY,
+      JSON.stringify({ olderTextFormat: opts.olderTextFormat, manyDigits: opts.manyDigits }),
+    );
+  } catch {
+    // A full or unavailable store just means the defaults don't stick.
+  }
+}
+
+/** Forget the saved Paste Special defaults (the dialog's "Restore original
+ *  defaults"). */
+export function clearSavedPasteSpecialOptions(): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.removeItem(SAVED_PASTE_SPECIAL_OPTIONS_KEY);
+  } catch {
+    // Nothing to forget.
+  }
+}
+
+/** The block a plain Ctrl+V pastes under the remembered Paste Special
+ *  options: with many-digits on, the HTML clipboard's full-precision x:num
+ *  values win (as the Paste Special dialog does); otherwise the plain text,
+ *  exactly as before — a remembered older-text option changes nothing here,
+ *  because plain text is what Ctrl+V always pasted. With both options off
+ *  (Prism's defaults) this is byte-identical to `parseTSV(text)`. */
+export function plainPasteBlock(html: string | null, text: string, opts: PasteSpecialOptions): Cell[][] {
+  if (!opts.manyDigits) return parseTSV(text);
+  return pasteSpecialBlock(html, text, opts);
+}

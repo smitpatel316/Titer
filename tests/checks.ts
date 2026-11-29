@@ -186,9 +186,11 @@ import {
   changeXConversion,
   changeXFormat,
   clearDecimalsForRange,
+  clearSavedPasteSpecialOptions,
   columnsBeyond,
   convertColumnToNested,
   convertCommaDecimals,
+  defaultPasteSpecialOptions,
   defaultRowGroups,
   deleteColumns,
   deleteRows,
@@ -197,12 +199,14 @@ import {
   freshColumnNames,
   insertColumns,
   insertRows,
+  loadSavedPasteSpecialOptions,
   newGroupedTable,
   newNestedTable,
   newTable,
   parseClipboardHTML,
   pasteNames,
   pasteSpecialBlock,
+  plainPasteBlock,
   permuteColumns,
   regroupLoses,
   regroupTable,
@@ -215,6 +219,7 @@ import {
   replicateXY,
   rowsDeleted,
   rowsInserted,
+  savePasteSpecialOptions,
   setCellBackground,
   setRowGroupCount,
   setRowGroupName,
@@ -774,6 +779,85 @@ check("paste-428: Paste Special offers Prism's digit + legacy-format options", (
     grid428.includes("olderTextFormat") && grid428.includes("manyDigits"),
     "Paste Special must carry both options in its offer state",
   );
+});
+
+// ── Paste Special remembered defaults (seq 428 remainder, D12) ───────────
+// Prism's Import and Paste Special Choices is ONE dialog for Import AND
+// Paste Special (walk2/07 items 33–34): "Use these settings as the default
+// for Import and Paste Special." + "Restore original defaults". Seq 428 put
+// the two clipboard checkboxes in the Paste Special dialog but never
+// remembered them — every open reset both to off, and a plain Ctrl+V never
+// honoured them. These pins cover the remainder: the defaults round-trip,
+// a plain paste under the remembered options, and the dialog wiring.
+check("paste-d12: Paste Special options are remembered defaults and govern plain paste", () => {
+  // Prism's defaults: both checkboxes off, as captured (walk2/07 items
+  // 28–29, checkbox = 0).
+  deepStrictEqual(defaultPasteSpecialOptions(), { olderTextFormat: false, manyDigits: false });
+
+  // The defaults round-trip through storage, and anything unusable reads
+  // back as no saved defaults — never throws without localStorage.
+  strictEqual(loadSavedPasteSpecialOptions(), null);
+  savePasteSpecialOptions({ olderTextFormat: false, manyDigits: true });
+  strictEqual(loadSavedPasteSpecialOptions(), null);
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  };
+  try {
+    savePasteSpecialOptions({ olderTextFormat: false, manyDigits: true });
+    deepStrictEqual(loadSavedPasteSpecialOptions(), { olderTextFormat: false, manyDigits: true });
+    savePasteSpecialOptions({ olderTextFormat: true, manyDigits: false });
+    deepStrictEqual(loadSavedPasteSpecialOptions(), { olderTextFormat: true, manyDigits: false });
+    clearSavedPasteSpecialOptions();
+    strictEqual(loadSavedPasteSpecialOptions(), null);
+    store.set("titer.pasteSpecial.defaults", "not json");
+    strictEqual(loadSavedPasteSpecialOptions(), null);
+    store.set("titer.pasteSpecial.defaults", JSON.stringify({ manyDigits: "yes" }));
+    strictEqual(loadSavedPasteSpecialOptions(), null);
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+
+  // A plain paste under the remembered options: many-digits on takes the
+  // HTML clipboard's full-precision values; both off pastes the text,
+  // exactly as Ctrl+V always did; older-text on pastes the text even when
+  // HTML is on the clipboard; no HTML falls back to the text either way.
+  const textD12 = "9.99\t8.88\n7.77\t";
+  deepStrictEqual(plainPasteBlock(EXCEL_HTML_428, textD12, { olderTextFormat: false, manyDigits: true }), [
+    ["1.23456", "2.5", "label"],
+    ["10", null, "bold text"],
+  ]);
+  deepStrictEqual(plainPasteBlock(EXCEL_HTML_428, textD12, { olderTextFormat: false, manyDigits: false }), [
+    ["9.99", "8.88"],
+    ["7.77", null],
+  ]);
+  deepStrictEqual(plainPasteBlock(EXCEL_HTML_428, textD12, { olderTextFormat: true, manyDigits: true }), [
+    ["9.99", "8.88"],
+    ["7.77", null],
+  ]);
+  deepStrictEqual(plainPasteBlock(null, textD12, { olderTextFormat: false, manyDigits: true }), [
+    ["9.99", "8.88"],
+    ["7.77", null],
+  ]);
+
+  // The wiring: plain paste reads the remembered options, the Paste Special
+  // dialog opens from them, and it offers Prism's two default controls,
+  // worded as Prism words them.
+  const gridD12 = readFileSync("src/views/tables/grid.tsx", "utf8");
+  ok(gridD12.includes("plainPasteBlock("), "plain paste must go through the remembered Paste Special options");
+  ok(
+    gridD12.includes("loadSavedPasteSpecialOptions() ?? defaultPasteSpecialOptions()"),
+    "paste must fall back to Prism's defaults when nothing was saved",
+  );
+  ok(
+    gridD12.includes("Use these settings as the default for Import and Paste Special."),
+    "Paste Special must offer Prism's save-as-default control",
+  );
+  ok(gridD12.includes("Restore original defaults"), "Paste Special must offer Prism's restore-defaults control");
+  ok(gridD12.includes("savePasteSpecialOptions("), "Paste Special must save the options when asked");
+  ok(gridD12.includes("clearSavedPasteSpecialOptions()"), "Paste Special must clear the saved options on restore");
 });
 
 check("paste-439: Paste Special reads the clipboard natively, not via the webview", () => {
