@@ -36,6 +36,7 @@
 //     the preview shows them (after <Info>/<Notes> sections are taken
 //     out), 1-based, as Prism numbers them.
 import { detectDelimiter, parseDelimited } from "./tabular-import";
+import { applyFlowJoToRows, type FlowJoColumnRole, type FlowJoLayout } from "./flowjo-table";
 import { fileTitle } from "./paths";
 import { newConstantId } from "./info-sheets";
 import type { InfoSheetData } from "../store/types";
@@ -135,6 +136,19 @@ export interface ImportChoices {
      *  linked to the table, or the id of an existing info sheet. */
     importInto: string;
   };
+  /** FlowJo stats-table mapping (TITER-460): the file is a FlowJo Table
+   *  Editor export, mapped by layout (wide: one row per sample; long:
+   *  one row per sample, population and statistic, pivoted to wide).
+   *  `columns` is one role per file column; an empty list (or a length
+   *  that no longer fits the file) means auto-detect. The mapping is
+   *  per-file — it is never saved as a default (see saveImportChoices)
+   *  and a choices object loaded from before this feature simply has
+   *  it missing, which reads as disabled. */
+  flowJo: {
+    enabled: boolean;
+    layout: FlowJoLayout;
+    columns: FlowJoColumnRole[];
+  };
 }
 
 /** Prism's defaults, as captured (walk2/07–11): insert data only, commas
@@ -182,6 +196,7 @@ export function defaultImportChoices(): ImportChoices {
       notesEndRow: "last",
       importInto: "new",
     },
+    flowJo: { enabled: false, layout: "wide", columns: [] },
   };
 }
 
@@ -576,22 +591,43 @@ export function computeImport(offer: ImportOffer, choices: ImportChoices): Compu
   const ext = offer.name.toLowerCase().split(".").pop() ?? "";
   const parsed = offer.xlsxRows ?? (offer.text === null ? [] : parseImportText(offer.text, ext, choices));
   const { dataRows, infoRows, notesRows } = extractInfoSections(parsed, choices);
-  const filtered = applyImportFilter(dataRows, choices);
+  // A FlowJo stats table (TITER-460): the mapping runs on the data rows
+  // (after the <Info>/<Notes> sections are out), and the metadata header
+  // joins the info constants — so it lands in the info sheet the
+  // "Import into:" popup names, like the <Info> section does. The
+  // Filter tab counts the mapped rows, as the View tab previews them.
+  let rows = dataRows;
+  let flowJoMetadata: { name: string; value: string }[] = [];
+  const flowJoNotes: string[] = [];
+  if (choices.flowJo?.enabled) {
+    const fj = applyFlowJoToRows(dataRows, choices.flowJo);
+    rows = fj.rows;
+    flowJoMetadata = fj.metadata;
+    flowJoNotes.push(...fj.notes);
+  }
+  const filtered = applyImportFilter(rows, choices);
   const placed = applyImportPlacement(filtered.rows, choices);
   if (placed.rows.length === 0)
     throw new Error(`“${offer.name}” has no rows left to import with these choices — loosen the filter.`);
-  const infoConstants = infoRows
+  const sectionConstants = infoRows
     .map((r) => ({ name: (r[0] ?? "").trim(), value: r.slice(1).filter((c) => c !== "").join(" ") }))
     .filter((c) => c.name !== "");
+  const infoConstants = [...sectionConstants, ...flowJoMetadata];
   const notesText = notesRows
     .map((r) => r.filter((c) => c !== "").join(" "))
     .filter((s) => s !== "")
     .join("\n");
   const notes: string[] = [];
-  if (infoConstants.length > 0)
-    notes.push(`${infoConstants.length} info constant${infoConstants.length === 1 ? "" : "s"} taken from the <Info> section.`);
+  if (sectionConstants.length > 0)
+    notes.push(
+      `${sectionConstants.length} info constant${sectionConstants.length === 1 ? "" : "s"} taken from the <Info> section.`,
+    );
   if (notesText !== "") notes.push("Notes taken from the <Notes> section.");
-  notes.push(...filtered.notes, ...placed.notes);
+  if (flowJoMetadata.length > 0)
+    notes.push(
+      `${flowJoMetadata.length} experiment info constant${flowJoMetadata.length === 1 ? "" : "s"} taken from the FlowJo header.`,
+    );
+  notes.push(...flowJoNotes, ...filtered.notes, ...placed.notes);
   return { rows: placed.rows, infoConstants, notesText, notes };
 }
 
@@ -629,11 +665,16 @@ export function loadSavedImportChoices(): ImportChoices | null {
   }
 }
 
-/** Remember these choices as the dialog's defaults. */
+/** Remember these choices as the dialog's defaults. The FlowJo column
+ *  mapping is per-file, so it is reset to the default (off) before
+ *  saving — a saved mapping would mis-map the next file opened. */
 export function saveImportChoices(choices: ImportChoices): void {
   try {
     if (typeof localStorage === "undefined") return;
-    localStorage.setItem(SAVED_IMPORT_CHOICES_KEY, JSON.stringify(choices));
+    localStorage.setItem(
+      SAVED_IMPORT_CHOICES_KEY,
+      JSON.stringify({ ...choices, flowJo: defaultImportChoices().flowJo }),
+    );
   } catch {
     // A full or unavailable store just means the defaults don't stick.
   }

@@ -26,6 +26,7 @@
 // judgement call is reported in `notes`, so the user can see what the
 // importer assumed instead of discovering it in an analysis.
 import JSZip from "jszip";
+import { applyFlowJoToRows } from "./flowjo-table";
 import { parseCell } from "./numeric";
 import type { TableData, TableType } from "../store/types";
 
@@ -598,7 +599,17 @@ export async function importTabularFile(name: string, content: string | Uint8Arr
     ext === "tsv" || ext === "txt" || isDatPrn ? "\t" : ",",
     isDatPrn,
   );
-  const table = rowsToTable(parseDelimited(content, delimiter), name);
+  const parsedRows = parseDelimited(content, delimiter);
+  // A FlowJo stats table (TITER-460) is detected and mapped here too —
+  // the one-shot path (MCP import-data-file, which never prompts) takes
+  // the auto-detected mapping, and the metadata header is reported in
+  // the notes (the dialog path lands it in an info sheet instead).
+  const fj = applyFlowJoToRows(parsedRows, { enabled: true, layout: "wide", columns: [] });
+  if (fj.detection.isFlowJo) {
+    const table = rowsToTable(fj.rows, name);
+    return { ...table, notes: [...fj.notes, ...table.notes] };
+  }
+  const table = rowsToTable(parsedRows, name);
   return {
     ...table,
     notes:

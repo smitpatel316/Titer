@@ -36,10 +36,33 @@ import {
   type ImportOffer,
   type ImportSkipCondition,
 } from "../../lib/import-choices";
+import {
+  applyFlowJoToRows,
+  autoDetectFlowJoMapping,
+  detectFlowJoTable,
+  type FlowJoColumnRole,
+} from "../../lib/flowjo-table";
 
 const TABS: ImportChoiceTab[] = ["Source", "View", "Filter", "Placement", "Info & Notes"];
 
 const OPERATORS = [">", "<", "=", ">=", "<="] as const;
+
+/** The column roles the FlowJo mapping editor offers (TITER-460): wide
+ *  files map Sample / Data / Ignore; long files also map Gate /
+ *  Statistic / Value. */
+const FLOWJO_ROLES_WIDE: { value: FlowJoColumnRole; label: string }[] = [
+  { value: "sample", label: "Sample" },
+  { value: "data", label: "Data column" },
+  { value: "ignore", label: "Ignore" },
+];
+const FLOWJO_ROLES_LONG: { value: FlowJoColumnRole; label: string }[] = [
+  { value: "sample", label: "Sample" },
+  { value: "population", label: "Gate (population)" },
+  { value: "statistic", label: "Statistic" },
+  { value: "value", label: "Value" },
+  { value: "data", label: "Data column" },
+  { value: "ignore", label: "Ignore" },
+];
 
 /** A small number field: 1-based counts, clamped to ≥ 1; an empty or
  *  non-numeric edit keeps the last good value. */
@@ -184,14 +207,27 @@ export function ImportDialog({
   onChooseFile: () => void;
 }) {
   const [tab, setTab] = React.useState<ImportChoiceTab>("Source");
+  const ext = offer.name.toLowerCase().split(".").pop() ?? "";
+  const isXlsx = ext === "xlsx";
+  const fileLabel = offer.path ?? offer.name;
   const [choices, setChoices] = React.useState<ImportChoices>(() => {
     const loaded = loadSavedImportChoices() ?? defaultImportChoices();
     // A fromRow range saved before the end row was initialized on switch
     // (endRow "last") would still show the from row while consuming every
     // row as Info/Notes — pin the end row to the from row, as the switch
     // does below.
-    return {
+    const base: ImportChoices = {
       ...loaded,
+      // A choices object saved before TITER-460 has no flowJo section —
+      // it reads as off, and a malformed one is replaced, never trusted.
+      flowJo:
+        loaded.flowJo && typeof loaded.flowJo.enabled === "boolean" && Array.isArray(loaded.flowJo.columns)
+          ? {
+              enabled: loaded.flowJo.enabled,
+              layout: loaded.flowJo.layout === "long" ? "long" : "wide",
+              columns: loaded.flowJo.columns,
+            }
+          : defaultImportChoices().flowJo,
       info: {
         ...loaded.info,
         infoEndRow:
@@ -204,13 +240,20 @@ export function ImportDialog({
             : loaded.info.notesEndRow,
       },
     };
+    // A FlowJo stats table (TITER-460) is detected from the offered file
+    // and its mapping proposed up front — the user accepts or edits it
+    // in the View tab. The mapping is per-file, never a saved default.
+    if (!isXlsx && offer.text !== null) {
+      const { dataRows } = extractInfoSections(parseImportText(offer.text, ext, base), base);
+      const detected = detectFlowJoTable(dataRows);
+      if (detected.isFlowJo) {
+        base.flowJo = { enabled: true, layout: detected.layout, columns: detected.mapping.columns };
+      }
+    }
+    return base;
   });
   const [saveAsDefault, setSaveAsDefault] = React.useState(false);
   const panelRef = React.useRef<HTMLDivElement>(null);
-
-  const ext = offer.name.toLowerCase().split(".").pop() ?? "";
-  const isXlsx = ext === "xlsx";
-  const fileLabel = offer.path ?? offer.name;
 
   // The project's info sheets, for the Info & Notes tab's "Import into:"
   // popup (seq 451): a saved default naming a sheet that no longer exists
@@ -222,15 +265,26 @@ export function ImportDialog({
       ? choices.info.importInto
       : "new";
 
-  // The preview: the file as the Source tab reads it, with the <Info> /
-  // <Notes> sections taken out — the View tab shows what will be filtered
+  // The file as the Source tab reads it, with the <Info> / <Notes>
+  // sections taken out — the View tab shows what will be filtered
   // and placed, not the raw bytes.
-  const preview = React.useMemo(() => {
+  const rawRows = React.useMemo(() => {
     if (offer.xlsxRows) return offer.xlsxRows;
     if (offer.text === null) return [];
     const { dataRows } = extractInfoSections(parseImportText(offer.text, ext, choices), choices);
     return dataRows;
   }, [offer, ext, choices]);
+  // A FlowJo stats table (TITER-460), detected from the file itself —
+  // the panel in the View tab edits this, and the preview below shows
+  // the mapped rows the import will place.
+  const flowJoDetection = React.useMemo(
+    () => (isXlsx || offer.text === null ? null : detectFlowJoTable(rawRows)),
+    [rawRows, isXlsx, offer],
+  );
+  const preview = React.useMemo(() => {
+    if (choices.flowJo?.enabled) return applyFlowJoToRows(rawRows, choices.flowJo).rows;
+    return rawRows;
+  }, [rawRows, choices]);
   const previewRows = preview.slice(0, 10);
   const previewCols = Math.max(0, ...previewRows.map((r) => r.length));
 
@@ -242,6 +296,11 @@ export function ImportDialog({
     setChoices((c) => ({ ...c, placement: { ...c.placement, ...patch } }));
   const setInfo = (patch: Partial<ImportChoices["info"]>) =>
     setChoices((c) => ({ ...c, info: { ...c.info, ...patch } }));
+  const setFlowJo = (patch: Partial<ImportChoices["flowJo"]>) =>
+    setChoices((c) => ({
+      ...c,
+      flowJo: { ...(c.flowJo ?? defaultImportChoices().flowJo), ...patch },
+    }));
 
   const confirm = () => {
     if (saveAsDefault) saveImportChoices(choices);
@@ -441,6 +500,92 @@ export function ImportDialog({
 
           {tab === "View" && (
             <div className="flex flex-col gap-3">
+              {flowJoDetection?.isFlowJo && (
+                <Section title="FlowJo stats table">
+                  <Check
+                    checked={choices.flowJo?.enabled ?? false}
+                    onChange={(enabled) => {
+                      const columns = choices.flowJo?.columns ?? [];
+                      const fits = columns.length === flowJoDetection.headerCells.length;
+                      setFlowJo({
+                        enabled,
+                        ...(enabled && !fits
+                          ? { layout: flowJoDetection.layout, columns: flowJoDetection.mapping.columns }
+                          : {}),
+                      });
+                    }}
+                  >
+                    Import as a FlowJo stats table (sample names, gates, frequencies/MFIs).
+                  </Check>
+                  {choices.flowJo?.enabled && (
+                    <>
+                      <div className="flex flex-wrap items-center gap-1 text-regular">
+                        <span>Layout:</span>
+                        <Radio
+                          name="flowjo-layout"
+                          checked={choices.flowJo.layout === "wide"}
+                          onChange={() =>
+                            setFlowJo({
+                              layout: "wide",
+                              columns: autoDetectFlowJoMapping(
+                                flowJoDetection.headerCells,
+                                "wide",
+                                rawRows.slice(flowJoDetection.headerRow + 1),
+                              ).columns,
+                            })
+                          }
+                        >
+                          Wide — one row per sample
+                        </Radio>
+                        <Radio
+                          name="flowjo-layout"
+                          checked={choices.flowJo.layout === "long"}
+                          onChange={() =>
+                            setFlowJo({
+                              layout: "long",
+                              columns: autoDetectFlowJoMapping(flowJoDetection.headerCells, "long").columns,
+                            })
+                          }
+                        >
+                          Long — one row per sample, gate and statistic
+                        </Radio>
+                      </div>
+                      {flowJoDetection.headerCells.map((name, i) => (
+                        <div key={i} className="flex flex-wrap items-center gap-1 text-regular">
+                          <label htmlFor={`flowjo-col-${i}`}>
+                            Column {i + 1} ({name === "" ? "blank" : name}):
+                          </label>
+                          <select
+                            id={`flowjo-col-${i}`}
+                            aria-label={`Column ${i + 1} role`}
+                            value={choices.flowJo?.columns[i] ?? "ignore"}
+                            onChange={(e) => {
+                              const columns = [...(choices.flowJo?.columns ?? flowJoDetection.mapping.columns)];
+                              columns[i] = e.target.value as FlowJoColumnRole;
+                              setFlowJo({ columns });
+                            }}
+                            className="h-6 rounded-md bg-control px-1 text-regular outline-none"
+                          >
+                            {(choices.flowJo?.layout === "long" ? FLOWJO_ROLES_LONG : FLOWJO_ROLES_WIDE).map(
+                              (r) => (
+                                <option key={r.value} value={r.value}>
+                                  {r.label}
+                                </option>
+                              ),
+                            )}
+                          </select>
+                        </div>
+                      ))}
+                      {flowJoDetection.metadata.length > 0 && (
+                        <p className="text-regular text-secondary">
+                          Experiment info from the file header goes to a new info sheet linked to the table:{" "}
+                          {flowJoDetection.metadata.map((m) => `${m.name} ${m.value}`).join("; ")}.
+                        </p>
+                      )}
+                    </>
+                  )}
+                </Section>
+              )}
               {previewRows.length === 0 ? (
                 <p className="text-regular text-secondary">Nothing to preview — the file has no data rows.</p>
               ) : (
