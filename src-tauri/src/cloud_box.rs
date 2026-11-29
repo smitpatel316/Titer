@@ -775,6 +775,70 @@ impl BoxClient {
         }
     }
 
+    /// Testable core of `revoke` (same shape as the free
+    /// `resolve_credentials_with`): the BYO credential loader and the
+    /// local token delete are injected so tests can fail the loader
+    /// without touching the keychain. `delete_local` runs whatever the
+    /// revocation attempt returns — including a credential-load failure —
+    /// so a broken credential store can never skip the local delete and
+    /// leave a zombie token behind. NOTE: this must live in the inherent
+    /// `impl BoxClient`, not the `impl CloudProvider` block — a trait
+    /// impl cannot hold non-trait methods (E0407). The `Send` bounds are
+    /// required by `async_trait`: `revoke`'s future must be `Send`.
+    async fn revoke_with<F, G>(&self, load_byo: F, delete_local: G) -> Result<(), CloudError>
+    where
+        F: FnOnce() -> Result<Option<ByoCredentials>, CloudError> + Send,
+        G: FnOnce() -> Result<(), CloudError> + Send,
+    {
+        let (access, refresh, issued_via_broker) = {
+            let tokens = self.tokens.lock().expect("box token lock");
+            (tokens.access_token.clone(), tokens.refresh_token.clone(), tokens.issued_via_broker)
+        };
+        // Broker-issued tokens: revoked at Box through the broker
+        // (`POST /revoke`), then deleted locally. If the broker can't be
+        // reached or refuses, the local tokens are STILL deleted and the
+        // error says the Box-side token may still be valid — the caller
+        // (cloud_disconnect) drops the account from the registry either
+        // way and surfaces that warning, never "revoked and removed".
+        // BYO-issued tokens keep the old path: revoke at Box with the saved
+        // credentials, then delete locally whatever happens.
+        // If the BYO credentials are gone (user deleted them first), there
+        // is nothing to revoke with: the local entry is still deleted, and
+        // the server-side token simply expires on its own.
+        // If the BYO credentials can't even be LOADED (keychain failure,
+        // damaged entry), there is likewise nothing to revoke with — but
+        // the local entry is STILL deleted below: the old early `?` here
+        // returned before `delete_tokens` and left the token behind.
+        let revoke_result = if issued_via_broker {
+            self.revoke_broker_issued(broker_base_url()).await
+        } else {
+            match load_byo() {
+                Ok(Some(creds)) => {
+                    let token = refresh.as_deref().unwrap_or(&access);
+                    match self
+                        .http
+                        .post(BOX_REVOKE_URL)
+                        .form(&[
+                            ("client_id", creds.client_id.as_str()),
+                            ("client_secret", creds.client_secret.as_str()),
+                            ("token", token),
+                        ])
+                        .send()
+                        .await
+                    {
+                        Ok(r) if r.status().is_success() => Ok(()),
+                        Ok(r) => Err(CloudError::from_status(r.status())),
+                        Err(e) => Err(CloudError::from_http(e)),
+                    }
+                }
+                Ok(None) => Ok(()),
+                Err(e) => Err(e),
+            }
+        };
+        let _ = delete_local();
+        revoke_result
+    }
+
     /// A JSON response, or the sorted error for its status. Bodies are never
     /// surfaced (they can echo request details).
     async fn json_or_error<T: for<'de> Deserialize<'de>>(&self, response: reqwest::Response) -> Result<T, CloudError> {
@@ -1004,67 +1068,6 @@ impl CloudProvider for BoxClient {
             || crate::cloud::delete_tokens("box", &self.account.id),
         )
         .await
-    }
-
-    /// Testable core of `revoke` (same shape as
-    /// `resolve_credentials_with`): the BYO credential loader and the
-    /// local token delete are injected so tests can fail the loader
-    /// without touching the keychain. `delete_local` runs whatever the
-    /// revocation attempt returns — including a credential-load failure —
-    /// so a broken credential store can never skip the local delete and
-    /// leave a zombie token behind.
-    async fn revoke_with<F, G>(&self, load_byo: F, delete_local: G) -> Result<(), CloudError>
-    where
-        F: FnOnce() -> Result<Option<ByoCredentials>, CloudError>,
-        G: FnOnce() -> Result<(), CloudError>,
-    {
-        let (access, refresh, issued_via_broker) = {
-            let tokens = self.tokens.lock().expect("box token lock");
-            (tokens.access_token.clone(), tokens.refresh_token.clone(), tokens.issued_via_broker)
-        };
-        // Broker-issued tokens: revoked at Box through the broker
-        // (`POST /revoke`), then deleted locally. If the broker can't be
-        // reached or refuses, the local tokens are STILL deleted and the
-        // error says the Box-side token may still be valid — the caller
-        // (cloud_disconnect) drops the account from the registry either
-        // way and surfaces that warning, never "revoked and removed".
-        // BYO-issued tokens keep the old path: revoke at Box with the saved
-        // credentials, then delete locally whatever happens.
-        // If the BYO credentials are gone (user deleted them first), there
-        // is nothing to revoke with: the local entry is still deleted, and
-        // the server-side token simply expires on its own.
-        // If the BYO credentials can't even be LOADED (keychain failure,
-        // damaged entry), there is likewise nothing to revoke with — but
-        // the local entry is STILL deleted below: the old early `?` here
-        // returned before `delete_tokens` and left the token behind.
-        let revoke_result = if issued_via_broker {
-            self.revoke_broker_issued(broker_base_url()).await
-        } else {
-            match load_byo() {
-                Ok(Some(creds)) => {
-                    let token = refresh.as_deref().unwrap_or(&access);
-                    match self
-                        .http
-                        .post(BOX_REVOKE_URL)
-                        .form(&[
-                            ("client_id", creds.client_id.as_str()),
-                            ("client_secret", creds.client_secret.as_str()),
-                            ("token", token),
-                        ])
-                        .send()
-                        .await
-                    {
-                        Ok(r) if r.status().is_success() => Ok(()),
-                        Ok(r) => Err(CloudError::from_status(r.status())),
-                        Err(e) => Err(CloudError::from_http(e)),
-                    }
-                }
-                Ok(None) => Ok(()),
-                Err(e) => Err(e),
-            }
-        };
-        let _ = delete_local();
-        revoke_result
     }
 }
 
