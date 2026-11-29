@@ -26,6 +26,7 @@ import { TemplateDialog } from "./template-dialog";
 import { RenameDialog } from "./rename-dialog";
 import { fileName } from "../lib/paths";
 import { WelcomeDialog } from "./welcome-dialog";
+import { listClonableGraphs } from "../lib/clone-graph";
 import { openProjectsOrSay } from "../menus";
 import { ConflictDialog } from "./conflict-dialog";
 import { BackupRecoveryDialog } from "./backup-recovery-dialog";
@@ -486,6 +487,9 @@ export function AppShell() {
               )
             : documentActions.openRemoteEntry(entry)
         }
+        openGraphs={listClonableGraphs({ nodes, rootOrder, childOrder })}
+        onCloneGraph={(source, options) => void documentActions.cloneGraphFrom(source, options)}
+        onListRecentGraphs={(path) => documentActions.listRecentGraphs(path)}
       />
 
       {/* A template's instructions on open (plan 38): Prism's popup, in-app

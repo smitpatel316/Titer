@@ -6,16 +6,26 @@
 // in src/lib/templates.ts decides); the dialog itself never touches the
 // project — it reports the choice and the owner applies it.
 //
-// The "Show this dialog when Titer starts" checkbox writes the same
-// localStorage key the auto-show reads (WELCOME_KEY); unchecking it is the
-// only way the dialog stops appearing, and File ▸ Welcome… brings it back.
+// The Clone a Graph section (seq 167 M4) is Prism's Clone tab in this
+// dialog's section shape: pick a graph from this project, a recent file,
+// or an example, and it becomes a whole new project — the graph with its
+// data table and the analyses shown on it, Y values cleared by default
+// (Prism's defaults). The owner resolves the source and loads the clone;
+// the dialog only reports the choice.
 import * as React from "react";
 import { Dialog } from "../ui/dialog";
-import { Button } from "../ui/controls";
-import { TEMPLATES, WELCOME_KEY, graphPortfolio, parseWelcomeSetting } from "../lib/templates";
+import { Button, Checkbox } from "../ui/controls";
+import { TEMPLATES, WELCOME_KEY, graphPortfolio, parseWelcomeSetting, templateById } from "../lib/templates";
+import { GRAPHS } from "../views/graphs";
 import { TABLE_TYPE_OPTIONS } from "../views/tables";
 import { chooseProject } from "../native";
 import { recentKey, recentLabel, type RecentEntry } from "../store/recents";
+import {
+  DEFAULT_CLONE_OPTIONS,
+  type ClonableGraph,
+  type CloneOptions,
+  type CloneSource,
+} from "../lib/clone-graph";
 
 /** One gallery row: a label, a one-line description, and what picking it does. */
 function Row({ label, description, onPick }: { label: string; description: string; onPick: () => void }) {
@@ -42,6 +52,36 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
+/** A pickable row (Clone section): like Row, but stays marked while it is
+ *  the selection — `bg-separator`, the layout's selected-row style. */
+function PickRow({
+  label,
+  description,
+  selected,
+  onPick,
+}: {
+  label: string;
+  description: string;
+  selected: boolean;
+  onPick: () => void;
+}) {
+  return (
+    <li>
+      <button
+        type="button"
+        aria-pressed={selected}
+        className={`w-full rounded-md px-2 py-1.5 text-left outline-none focus:bg-accent focus:text-white ${
+          selected ? "bg-separator" : ""
+        }`}
+        onClick={onPick}
+      >
+        <span className="block text-regular">{label}</span>
+        <span className="block text-small text-secondary">{description}</span>
+      </button>
+    </li>
+  );
+}
+
 /** The stored "show on startup" setting, or show when nothing is stored. Never throws. */
 function readShowOnStartup(): boolean {
   try {
@@ -58,6 +98,9 @@ export function WelcomeDialog({
   onApplyTemplate,
   recents,
   onOpenRecent,
+  openGraphs,
+  onCloneGraph,
+  onListRecentGraphs,
 }: {
   open: boolean;
   onClose: () => void;
@@ -65,15 +108,99 @@ export function WelcomeDialog({
   onApplyTemplate: (templateId: string) => void;
   recents: RecentEntry[];
   onOpenRecent: (entry: RecentEntry) => void;
+  /** The graphs in the project open in this window (the Clone tab's "This project" source). */
+  openGraphs: ClonableGraph[];
+  /** Clone the chosen graph into a new project; the owner resolves the source and applies it. */
+  onCloneGraph: (source: CloneSource, options: CloneOptions) => void;
+  /** The graphs a recent file holds, for the Clone tab (a file that can't be read reports why). */
+  onListRecentGraphs: (path: string) => Promise<ClonableGraph[] | { error: string }>;
 }) {
   const [showOnStartup, setShowOnStartup] = React.useState(readShowOnStartup);
+  // Clone state: which source is open, what it offers, and the selection.
+  const [cloneKind, setCloneKind] = React.useState<"current" | "recent" | "example" | null>(null);
+  const [cloneRecentPath, setCloneRecentPath] = React.useState<string | null>(null);
+  const [cloneExampleId, setCloneExampleId] = React.useState<string | null>(null);
+  const [cloneRecentGraphs, setCloneRecentGraphs] = React.useState<ClonableGraph[] | null>(null);
+  const [cloneLoading, setCloneLoading] = React.useState(false);
+  const [cloneError, setCloneError] = React.useState<string | null>(null);
+  const [cloneSelection, setCloneSelection] = React.useState<CloneSource | null>(null);
+  const [clearY, setClearY] = React.useState(DEFAULT_CLONE_OPTIONS.clearY);
+  const [clearX, setClearX] = React.useState(DEFAULT_CLONE_OPTIONS.clearX);
+  const [clearTitles, setClearTitles] = React.useState(DEFAULT_CLONE_OPTIONS.clearTitles);
+  // Guards a slow recent-file read against the user moving on meanwhile.
+  const cloneRequest = React.useRef(0);
   // Re-read when the dialog opens: another window may have changed the setting.
   React.useEffect(() => {
-    if (open) setShowOnStartup(readShowOnStartup());
+    if (open) {
+      setShowOnStartup(readShowOnStartup());
+      // A fresh opening starts the Clone section over.
+      cloneRequest.current += 1;
+      setCloneKind(null);
+      setCloneRecentPath(null);
+      setCloneExampleId(null);
+      setCloneRecentGraphs(null);
+      setCloneLoading(false);
+      setCloneError(null);
+      setCloneSelection(null);
+      setClearY(DEFAULT_CLONE_OPTIONS.clearY);
+      setClearX(DEFAULT_CLONE_OPTIONS.clearX);
+      setClearTitles(DEFAULT_CLONE_OPTIONS.clearTitles);
+    }
   }, [open ]);
 
   const pick = (templateId: string) => {
     onApplyTemplate(templateId);
+    onClose();
+  };
+
+  /** Open a Clone source: the graphs it offers, and a cleared selection. */
+  const openCloneKind = (kind: "current" | "recent" | "example") => {
+    cloneRequest.current += 1;
+    setCloneKind(kind);
+    setCloneRecentPath(null);
+    setCloneExampleId(null);
+    setCloneRecentGraphs(null);
+    setCloneLoading(false);
+    setCloneError(null);
+    setCloneSelection(null);
+  };
+
+  /** Read a recent file's graphs for the Clone tab; a file that is gone or
+   *  unreadable says so instead of offering nothing. */
+  const pickCloneRecent = async (path: string) => {
+    const request = ++cloneRequest.current;
+    setCloneRecentPath(path);
+    setCloneLoading(true);
+    setCloneError(null);
+    setCloneRecentGraphs(null);
+    setCloneSelection(null);
+    const result = await onListRecentGraphs(path);
+    if (cloneRequest.current !== request) return; // the user moved on meanwhile
+    setCloneLoading(false);
+    if ("error" in result) setCloneError(result.error);
+    else setCloneRecentGraphs(result);
+  };
+
+  const localRecents = recents.filter((entry) => entry.kind === "local");
+  // The graphs the open Clone source offers (examples list their graphs
+  // from the template itself; the owner materializes the chosen one).
+  const cloneGraphs: ClonableGraph[] | null =
+    cloneKind === "current" ? openGraphs : cloneKind === "recent" ? cloneRecentGraphs : null;
+  // The selected graph's table: decides whether "Delete X values" applies.
+  const selection = cloneSelection;
+  const selectedGraph =
+    selection && selection.kind !== "example"
+      ? cloneGraphs?.find((g) => g.id === selection.graphId) ?? null
+      : null;
+  const selectedTableType =
+    selection?.kind === "example"
+      ? templateById(selection.templateId)?.tableType
+      : selectedGraph?.tableType;
+  const hasX = selectedTableType === "xy" || selectedTableType === "survival";
+
+  const runClone = () => {
+    if (!cloneSelection) return;
+    onCloneGraph(cloneSelection, { clearY, clearX, clearTitles });
     onClose();
   };
 
@@ -161,6 +288,149 @@ export function WelcomeDialog({
             ))}
           </Section>
         )}
+
+        <Section title="Clone a Graph">
+          <li>
+            <p className="px-2 py-1 text-small text-secondary">
+              Start a new project from a graph in this project, a recent file, or an example — its table and
+              formatting come along, with Y values cleared by default.
+            </p>
+          </li>
+          <PickRow
+            label="This project"
+            description={openGraphs.length === 0 ? "This project has no graphs yet." : "Clone a graph from the project open in this window."}
+            selected={cloneKind === "current"}
+            onPick={() => openCloneKind("current")}
+          />
+          <PickRow
+            label="Recent file"
+            description="Clone a graph from a file you opened before."
+            selected={cloneKind === "recent"}
+            onPick={() => openCloneKind("recent")}
+          />
+          <PickRow
+            label="Example"
+            description="Clone a graph from a worked example."
+            selected={cloneKind === "example"}
+            onPick={() => openCloneKind("example")}
+          />
+          {cloneKind === "current" &&
+            cloneGraphs?.map((g) => (
+              <PickRow
+                key={g.id}
+                label={g.name}
+                description={`From “${g.tableName}”.`}
+                selected={cloneSelection?.kind === "current" && cloneSelection.graphId === g.id}
+                onPick={() => setCloneSelection({ kind: "current", graphId: g.id })}
+              />
+            ))}
+          {cloneKind === "recent" &&
+            (localRecents.length === 0 ? (
+              <li>
+                <p className="px-2 py-1 text-small text-secondary">No recent local files yet.</p>
+              </li>
+            ) : (
+              localRecents.slice(0, 5).map((entry) => (
+                <PickRow
+                  key={recentKey(entry)}
+                  label={recentLabel(entry)}
+                  description="List the graphs in this file."
+                  selected={cloneRecentPath === entry.path}
+                  onPick={() => void pickCloneRecent(entry.path)}
+                />
+              ))
+            ))}
+          {cloneKind === "recent" && cloneLoading && (
+            <li>
+              <p className="px-2 py-1 text-small text-secondary">Reading the file…</p>
+            </li>
+          )}
+          {cloneKind === "recent" && cloneError && (
+            <li>
+              <p className="px-2 py-1 text-small text-secondary">{cloneError}</p>
+            </li>
+          )}
+          {cloneKind === "recent" &&
+            cloneRecentGraphs?.length === 0 && (
+              <li>
+                <p className="px-2 py-1 text-small text-secondary">That file has no graphs to clone.</p>
+              </li>
+            )}
+          {cloneKind === "recent" &&
+            cloneRecentGraphs?.map((g) => (
+              <PickRow
+                key={g.id}
+                label={g.name}
+                description={`From “${g.tableName}”.`}
+                selected={
+                  cloneSelection?.kind === "recent" &&
+                  cloneSelection.path === cloneRecentPath &&
+                  cloneSelection.graphId === g.id
+                }
+                onPick={() =>
+                  cloneRecentPath && setCloneSelection({ kind: "recent", path: cloneRecentPath, graphId: g.id })
+                }
+              />
+            ))}
+          {cloneKind === "example" &&
+            examples.map((template) => (
+              <PickRow
+                key={template.id}
+                label={template.name}
+                description={template.description}
+                selected={cloneExampleId === template.id}
+                onPick={() => {
+                  setCloneExampleId(template.id);
+                  setCloneSelection(null);
+                }}
+              />
+            ))}
+          {cloneKind === "example" &&
+            cloneExampleId &&
+            (templateById(cloneExampleId)?.graphs ?? []).map((g) => (
+              <PickRow
+                key={g.graphType}
+                label={GRAPHS[g.graphType].label}
+                description={`From the “${templateById(cloneExampleId)?.name}” example.`}
+                selected={
+                  cloneSelection?.kind === "example" &&
+                  cloneSelection.templateId === cloneExampleId &&
+                  cloneSelection.graphType === g.graphType
+                }
+                onPick={() =>
+                  setCloneSelection({ kind: "example", templateId: cloneExampleId, graphType: g.graphType })
+                }
+              />
+            ))}
+          {cloneSelection && (
+            <li className="flex flex-col gap-2 px-2 py-1">
+              <label className="flex items-center gap-2">
+                <Checkbox checked={clearY} onChange={setClearY} />
+                Delete Y values
+              </label>
+              {hasX && (
+                <label className="flex items-center gap-2">
+                  <Checkbox checked={clearX} onChange={setClearX} />
+                  Delete X values
+                </label>
+              )}
+              <label className="flex items-center gap-2">
+                <Checkbox checked={clearTitles} onChange={setClearTitles} />
+                Delete row titles
+              </label>
+              <p className="text-small text-secondary">
+                {clearY || clearX || clearTitles
+                  ? "Enter new data in the cloned table and it is graphed the same way."
+                  : "The cloned table keeps all its values — edit the copy to start the new project."}
+              </p>
+              <div>
+                <Button variant="accent" onClick={runClone}>
+                  Clone Graph
+                </Button>
+              </div>
+            </li>
+          )}
+        </Section>
       </div>
     </Dialog>
   );

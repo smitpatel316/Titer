@@ -16,7 +16,8 @@
 // delete. By default the Y values go, and the X values and titles stay —
 // so the clone is a formatted, empty frame waiting for new numbers.
 
-import { hasXColumn, type GraphOptions, type NodeType, type ProjectNode, type TableData, type TableType } from "../store/types";
+import { hasXColumn, type GraphOptions, type GraphType, type NodeType, type ProjectNode, type TableData, type TableType } from "../store/types";
+import type { ProjectFilePayload } from "./project-file";
 
 /** Which data and titles the clone keeps: Prism's defaults delete the Y
  *  values and keep the X values and titles. */
@@ -27,6 +28,28 @@ export interface CloneOptions {
 }
 
 export const DEFAULT_CLONE_OPTIONS: CloneOptions = { clearY: true, clearX: false, clearTitles: false };
+
+/** A graph the Welcome dialog's Clone tab can offer: the graph, its table,
+ *  and the table's type (which decides whether the clone offers "Delete X
+ *  values" — only XY and Survival tables have X values to keep). */
+export interface ClonableGraph {
+  id: string;
+  name: string;
+  tableId: string;
+  tableName: string;
+  tableType: TableType;
+  graphType?: GraphType;
+}
+
+/** Where a Welcome clone takes its graph from (seq 167 M4): the project
+ *  open in this window, a recent file, or a built-in example template.
+ *  The selection rides with the source: a graph id for the two file-backed
+ *  sources, the graph type for an example — an example's graphs are
+ *  materialized fresh by the owner, so no id survives the handoff. */
+export type CloneSource =
+  | { kind: "current"; graphId: string }
+  | { kind: "recent"; path: string; graphId: string }
+  | { kind: "example"; templateId: string; graphType: GraphType };
 
 /** The graph options that hold an embedded analysis: the analyses a graph
  *  draws from. A clone copies the ones these name (when they belong to the
@@ -91,13 +114,30 @@ function clearedData(data: TableData, tableType: TableType, options: CloneOption
   return copy;
 }
 
+/** The cloned family on its own: the new nodes, the new table and graph,
+ *  and the new table's children in the original's order. Both clone
+ *  shapes share it — the in-project clone slots it after the original,
+ *  the Welcome clone (seq 167 M4) makes it a whole new project. */
+interface ClonedFamily {
+  nodes: Record<string, ProjectNode>;
+  tableId: string;
+  graphId: string;
+  childIds: string[];
+  /** The source table's id (where the in-project clone slots the family after). */
+  sourceTableId: string;
+}
+
+type ClonedFamilyResult = { family: ClonedFamily } | { error: string };
+
 /**
- * Plans cloning a graph: the new nodes, the orders with them in place, and
- * the node to show. Pure — the store dispatches the plan as one undoable
- * "Clone Graph" step, and the tests drive this directly. Returns an error
- * when the graph (or its table) isn't there to clone.
+ * Builds the cloned family: the table (values cleared per the options), the
+ * graph (links re-pointed at the cloned analyses), and the analyses
+ * embedded on the graph. Pure — the callers decide where the family lands.
+ * `siblingNames` are the names the table must not collide with: the
+ * source project's root names for the in-project clone, empty for a fresh
+ * project (the clone keeps its table's name exactly).
  */
-export function cloneGraphPlan(
+function buildClonedFamily(
   content: {
     nodes: Record<string, ProjectNode>;
     rootOrder: string[];
@@ -105,9 +145,10 @@ export function cloneGraphPlan(
   },
   graphId: string,
   options: CloneOptions,
+  siblingNames: string[],
   nextId: (type: NodeType | "note") => string = defaultNextId,
-): ClonePlanResult {
-  const { nodes, rootOrder, childOrder } = content;
+): ClonedFamilyResult {
+  const { nodes, childOrder } = content;
   const graph = nodes[graphId];
   if (!graph) return { error: `No graph “${graphId}” to clone.` };
   if (graph.type !== "graph") return { error: `“${graph.name}” is a ${graph.type}, not a graph.` };
@@ -118,10 +159,7 @@ export function cloneGraphPlan(
   const newTable: ProjectNode = {
     ...deepCopy(table),
     id: newTableId,
-    name: uniqueName(
-      table.name,
-      rootOrder.map((id) => nodes[id]?.name ?? ""),
-    ),
+    name: uniqueName(table.name, siblingNames),
     floatingNotes: table.floatingNotes?.map((note) => ({ ...note, id: nextId("note") })),
     data: table.data ? clearedData(table.data, table.tableType ?? "column", options) : undefined,
   };
@@ -185,11 +223,105 @@ export function cloneGraphPlan(
   if (!newGraph.floatingNotes?.length) delete newGraph.floatingNotes;
   clonedNodes[newGraphId] = newGraph;
 
-  const at = rootOrder.indexOf(table.id);
-  const newRootOrder = [...rootOrder.slice(0, at + 1), newTableId, ...rootOrder.slice(at + 1)];
+  // The new table's children in the original's order: the graph and the
+  // cloned analyses, each under its new id.
+  const childIds = (childOrder[table.id] ?? []).flatMap((id) => (idMap.has(id) ? [idMap.get(id)!] : []));
+  return { family: { nodes: clonedNodes, tableId: newTableId, graphId: newGraphId, childIds, sourceTableId: table.id } };
+}
+
+/**
+ * Plans cloning a graph: the new nodes, the orders with them in place, and
+ * the node to show. Pure — the store dispatches the plan as one undoable
+ * "Clone Graph" step, and the tests drive this directly. Returns an error
+ * when the graph (or its table) isn't there to clone.
+ */
+export function cloneGraphPlan(
+  content: {
+    nodes: Record<string, ProjectNode>;
+    rootOrder: string[];
+    childOrder: Record<string, string[]>;
+  },
+  graphId: string,
+  options: CloneOptions,
+  nextId: (type: NodeType | "note") => string = defaultNextId,
+): ClonePlanResult {
+  const { nodes, rootOrder, childOrder } = content;
+  const built = buildClonedFamily(
+    content,
+    graphId,
+    options,
+    rootOrder.map((id) => nodes[id]?.name ?? ""),
+    nextId,
+  );
+  if ("error" in built) return built;
+  const { family } = built;
+
+  const at = rootOrder.indexOf(family.sourceTableId);
+  const newRootOrder = [...rootOrder.slice(0, at + 1), family.tableId, ...rootOrder.slice(at + 1)];
   const newChildOrder = {
     ...childOrder,
-    [newTableId]: (childOrder[table.id] ?? []).flatMap((id) => (idMap.has(id) ? [idMap.get(id)!] : [])),
+    [family.tableId]: family.childIds,
   };
-  return { plan: { nodes: clonedNodes, rootOrder: newRootOrder, childOrder: newChildOrder, activeNodeId: newGraphId } };
+  return { plan: { nodes: family.nodes, rootOrder: newRootOrder, childOrder: newChildOrder, activeNodeId: family.graphId } };
+}
+
+/**
+ * Plans cloning a graph into a whole new project (seq 167 M4 — the Welcome
+ * dialog's Clone tab): the family on its own as a standalone project — one
+ * table, its cloned graph and embedded analyses, the graph active — ready
+ * to `loadProject` untitled. The table keeps its name exactly (a fresh
+ * project has no siblings to collide with). Returns an error when the graph
+ * (or its table) isn't there to clone.
+ */
+export function cloneGraphToNewProject(
+  content: {
+    nodes: Record<string, ProjectNode>;
+    rootOrder: string[];
+    childOrder: Record<string, string[]>;
+  },
+  graphId: string,
+  options: CloneOptions,
+  nextId: (type: NodeType | "note") => string = defaultNextId,
+): { project: ProjectFilePayload } | { error: string } {
+  const built = buildClonedFamily(content, graphId, options, [], nextId);
+  if ("error" in built) return built;
+  const { family } = built;
+  return {
+    project: {
+      nodes: family.nodes,
+      rootOrder: [family.tableId],
+      childOrder: { [family.tableId]: family.childIds },
+      activeNodeId: family.graphId,
+    },
+  };
+}
+
+/**
+ * Every graph in a project that the Welcome Clone tab can offer, in sidebar
+ * order: each graph with its table. A graph whose table is gone isn't
+ * offered — there is nothing to clone it with.
+ */
+export function listClonableGraphs(content: {
+  nodes: Record<string, ProjectNode>;
+  rootOrder: string[];
+  childOrder: Record<string, string[]>;
+}): ClonableGraph[] {
+  const out: ClonableGraph[] = [];
+  for (const rootId of content.rootOrder) {
+    const table = content.nodes[rootId];
+    if (!table || table.type !== "table") continue;
+    for (const childId of content.childOrder[rootId] ?? []) {
+      const child = content.nodes[childId];
+      if (!child || child.type !== "graph") continue;
+      out.push({
+        id: child.id,
+        name: child.name,
+        tableId: table.id,
+        tableName: table.name,
+        tableType: table.tableType ?? "column",
+        ...(child.graphType ? { graphType: child.graphType } : {}),
+      });
+    }
+  }
+  return out;
 }
