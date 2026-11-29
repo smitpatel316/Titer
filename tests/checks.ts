@@ -41538,6 +41538,7 @@ check("import-429: the 5-tab Import dialog's choices parse, filter and place as 
       notesEndRow: "last",
       importInto: "new",
     },
+    flowJo: { enabled: false, layout: "wide", columns: [] },
   });
   deepStrictEqual(IMPORT_CHOICE_TABS, ["Source", "View", "Filter", "Placement", "Info & Notes"]);
 
@@ -41846,6 +41847,157 @@ check("import-429: the 5-tab Import dialog's choices parse, filter and place as 
   ok(grid.includes("ImportDialog"), "the grid never shows the Import dialog");
   const shell = readFileSync("src/components/app-shell.tsx", "utf8");
   ok(shell.includes("ImportDialog"), "the shell never shows the Import dialog when no table is active");
+});
+
+// ── TITER-460 — FlowJo tables import with experiment metadata + column
+// mapping (Mansi, post-2.0) ────────────────────────────────────────────
+// A FlowJo Table Editor export — one row per sample, columns such as
+// `CD4+/Foxp3+ | Freq. of Parent`, `Count` or `Median : FITC-A` (wide),
+// or the long form with Sample / Population / Statistic / Value columns
+// — imports with sample/gate/frequency/MFI columns intact, the metadata
+// header (`Date Run`, `Operator`, `Genotype`, `Sex`, `Animal`) lands as
+// info constants on the project, auto-detect proposes a mapping the
+// dialog previews, and manual mapping covers a layout auto-detect gets
+// wrong. Fixtures are written here, never Mansi's files.
+check("flowjo-460: FlowJo stats tables import with metadata header, auto-detect + manual column mapping", async () => {
+  const wide = [
+    "Experiment: CD4 T cell panel",
+    "Date Run: 2026-11-20",
+    "Operator: Mansi",
+    "Genotype: WT",
+    "Sex: Female",
+    "Animal: Mouse",
+    "Sample,Count,Lymphocytes | Freq. of Parent,CD3+ | Freq. of Parent,CD3+ | Median : FITC-A",
+    "Specimen_001.fcs,100000,45.2,12.8,1240.5",
+    "Specimen_002.fcs,98500,47.1,13.2,1310.0",
+    "Specimen_003.fcs,101200,44.0,12.1,1198.3",
+    "",
+  ].join("\n");
+  const long = [
+    "Experiment: CD4 T cell panel",
+    "Date Run: 2026-11-20",
+    "Sample,Population,Statistic,Value",
+    "Specimen_001.fcs,Lymphocytes,Freq. of Parent,45.2",
+    "Specimen_001.fcs,CD3+,Freq. of Parent,12.8",
+    "Specimen_001.fcs,CD3+,Median : FITC-A,1240.5",
+    "Specimen_002.fcs,Lymphocytes,Freq. of Parent,47.1",
+    "Specimen_002.fcs,CD3+,Freq. of Parent,13.2",
+    "Specimen_002.fcs,CD3+,Median : FITC-A,1310.0",
+    "",
+  ].join("\n");
+
+  // Auto-detect, one-shot path: the metadata header is out of the table
+  // and the samples land with their statistics.
+  const table = await importTabularFile("flowjo-export.csv", wide);
+  strictEqual(table.tableType, "column");
+  deepStrictEqual(table.data.columns, [
+    "Title",
+    "Count",
+    "Lymphocytes | Freq. of Parent",
+    "CD3+ | Freq. of Parent",
+    "CD3+ | Median - FITC-A",
+  ]);
+  deepStrictEqual(table.data.rows, [
+    ["Specimen_001.fcs", "100000", "45.2", "12.8", "1240.5"],
+    ["Specimen_002.fcs", "98500", "47.1", "13.2", "1310.0"],
+    ["Specimen_003.fcs", "101200", "44.0", "12.1", "1198.3"],
+  ]);
+  ok(
+    table.notes.some((n) => n.includes("Date Run 2026-11-20") && n.includes("Operator Mansi")),
+    "the metadata header must be reported in the notes",
+  );
+
+  // Dialog path: the mapping is auto-detected, the metadata lands as
+  // info constants (the store puts them on a new info sheet linked to
+  // the table), and the rows are the mapped table.
+  const offer: ImportOffer = {
+    name: "flowjo-export.csv",
+    path: null,
+    text: wide,
+    xlsxRows: null,
+    sheetName: null,
+    otherSheets: [],
+  };
+  const autoChoices: ImportChoices = {
+    ...defaultImportChoices(),
+    flowJo: { enabled: true, layout: "wide", columns: [] },
+  };
+  const computed = computeImport(offer, autoChoices);
+  deepStrictEqual(computed.rows[0], [
+    "Sample",
+    "Count",
+    "Lymphocytes | Freq. of Parent",
+    "CD3+ | Freq. of Parent",
+    "CD3+ | Median : FITC-A",
+  ]);
+  strictEqual(computed.rows.length, 4);
+  deepStrictEqual(
+    computed.infoConstants.map((c) => `${c.name}=${c.value}`),
+    [
+      "Experiment=CD4 T cell panel",
+      "Date Run=2026-11-20",
+      "Operator=Mansi",
+      "Genotype=WT",
+      "Sex=Female",
+      "Animal=Mouse",
+    ],
+  );
+
+  // Long layout: auto-detect pivots it to the same wide shape.
+  const longOffer: ImportOffer = {
+    name: "flowjo-long.csv",
+    path: null,
+    text: long,
+    xlsxRows: null,
+    sheetName: null,
+    otherSheets: [],
+  };
+  const longComputed = computeImport(longOffer, {
+    ...defaultImportChoices(),
+    flowJo: { enabled: true, layout: "long", columns: [] },
+  });
+  deepStrictEqual(longComputed.rows[0], [
+    "Sample",
+    "Lymphocytes | Freq. of Parent",
+    "CD3+ | Freq. of Parent",
+    "CD3+ | Median : FITC-A",
+  ]);
+  deepStrictEqual(longComputed.rows[1], ["Specimen_001.fcs", "45.2", "12.8", "1240.5"]);
+  deepStrictEqual(longComputed.rows[2], ["Specimen_002.fcs", "47.1", "13.2", "1310.0"]);
+  ok(
+    longComputed.infoConstants.some((c) => c.name === "Date Run" && c.value === "2026-11-20"),
+    "long layout must keep the metadata header",
+  );
+
+  // Manual mapping: the user ignores the Count column — auto-detect
+  // would have kept it, the manual mapping drops it.
+  const manualChoices: ImportChoices = {
+    ...defaultImportChoices(),
+    flowJo: { enabled: true, layout: "wide", columns: ["sample", "ignore", "data", "data", "data"] },
+  };
+  const manual = computeImport(offer, manualChoices);
+  deepStrictEqual(manual.rows[0], [
+    "Sample",
+    "Lymphocytes | Freq. of Parent",
+    "CD3+ | Freq. of Parent",
+    "CD3+ | Median : FITC-A",
+  ]);
+  strictEqual(manual.rows.length, 4);
+  ok(!manual.rows[0].includes("Count"), "the manually ignored Count column must be gone");
+
+  // The dialog offers the mapping: the View tab carries the FlowJo
+  // panel (layout switch + per-column roles + the metadata it will
+  // land), and the mapping is per-file — never a saved default.
+  const dialog = readFileSync("src/views/tables/import-dialog.tsx", "utf8");
+  ok(dialog.includes("FlowJo stats table"), "the Import dialog never offers the FlowJo mapping");
+  ok(dialog.includes("flowjo-col-"), "the Import dialog never edits a column's FlowJo role");
+  ok(dialog.includes("autoDetectFlowJoMapping"), "the Import dialog never re-detects the mapping on a layout switch");
+  const choicesSrc = readFileSync("src/lib/import-choices.ts", "utf8");
+  ok(
+    choicesSrc.includes("flowJo: defaultImportChoices().flowJo"),
+    "saveImportChoices must reset the per-file FlowJo mapping",
+  );
+  deepStrictEqual(defaultImportChoices().flowJo, { enabled: false, layout: "wide", columns: [] });
 });
 
 // Seq 451a — .dat/.prn paste-link (follow-up to seq 427: import worked,
