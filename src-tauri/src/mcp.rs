@@ -4911,7 +4911,13 @@ pub struct CopyGraphImageArgs {
 /// `dpi`, embedded at its physical size in a real .docx / .pptx, or handed
 /// to Keynote on macOS for a real .key (seq 217: no file-side .key exists
 /// — Keynote itself makes the presentation, so `keynote` refuses off
-/// macOS). Exactly one of `graph_id` / `figure_id`.
+/// macOS). Exactly one of `graph_id` / `figure_id` / `graph_ids` /
+/// `figure_ids`; several ids send one document with one page/slide per
+/// graph. `insert` picks how the picture goes in — "picture" (the
+/// default), "embed" (picture plus the source tables as embedded files),
+/// or "link" (the PNG written next to the document and referenced);
+/// `display` picks "color" (default), "grayscale" or "bw" (black and
+/// white). Keynote takes picture only — link and embed refuse there.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ExportOfficeArgs {
     /// Window label of the project ("project-1"); omit for the front project.
@@ -4923,11 +4929,23 @@ pub struct ExportOfficeArgs {
     /// The figure node's id, as shown by titer_list_projects.
     #[serde(default)]
     pub figure_id: Option<String>,
+    /// Graph node ids to send as one document, one page/slide each.
+    #[serde(default)]
+    pub graph_ids: Option<Vec<String>>,
+    /// Figure node ids to send as one document, one page/slide each.
+    #[serde(default)]
+    pub figure_ids: Option<Vec<String>>,
     /// "word" | "powerpoint" | "keynote" (macOS only).
     pub target: String,
     /// "150" | "300" | "600" | "900" | "1200". Omit for "300".
     #[serde(default)]
     pub dpi: Option<String>,
+    /// How the picture goes in: "picture" | "embed" | "link". Omit for "picture".
+    #[serde(default)]
+    pub insert: Option<String>,
+    /// How the picture looks: "color" | "grayscale" | "bw". Omit for "color".
+    #[serde(default)]
+    pub display: Option<String>,
     /// Where to write the file. Omit for the default path (see above).
     #[serde(default)]
     pub path: Option<String>,
@@ -10164,12 +10182,17 @@ impl TiterMcpServer {
         }
     }
 
-    /// Export one graph or figure to Word / PowerPoint / Keynote — the GUI's
+    /// Export graphs or figures to Word / PowerPoint / Keynote — the GUI's
     /// one-click Send to Office, driven headlessly. Exactly one of
-    /// `graph_id` / `figure_id`.
+    /// `graph_id` / `figure_id` / `graph_ids` / `figure_ids`; several ids
+    /// send one document with one page/slide per graph. `insert` picks
+    /// picture (default), embed (picture plus the source tables as
+    /// embedded files) or link (PNG written next to the document and
+    /// referenced); `display` picks color (default), grayscale or bw.
+    /// Keynote takes picture only.
     #[tool(
         name = "titer_export_office",
-        description = "Export one graph or figure to Word (.docx), PowerPoint (.pptx) or Keynote (.key, macOS only — the presentation is created in Keynote itself): the same PNG render at dpi 150/300/600/900/1200 (default 300), embedded at its physical size — the GUI's one-click Send to Office, driven headlessly. Exactly one of graph_id / figure_id. path omitted = beside the project file, else <Documents>/Titer Exports.",
+        description = "Export graphs or figures to Word (.docx), PowerPoint (.pptx) or Keynote (.key, macOS only — the presentation is created in Keynote itself): the same PNG render at dpi 150/300/600/900/1200 (default 300), embedded at its physical size — the GUI's one-click Send to Office, driven headlessly. Exactly one of graph_id / figure_id / graph_ids / figure_ids; several ids send one document with one page/slide per graph. insert (picture|embed|link, default picture): embed adds the source tables as embedded files, link writes the PNG next to the document and references it. display (color|grayscale|bw, default color). Keynote takes picture only. path omitted = beside the project file, else <Documents>/Titer Exports.",
         annotations(
             title = "Export to Office",
             read_only_hint = false,
@@ -10182,7 +10205,7 @@ impl TiterMcpServer {
         &self,
         Parameters(args): Parameters<ExportOfficeArgs>,
     ) -> Result<Json<serde_json::Value>, String> {
-        let call_args = serde_json::json!({ "project_id": args.project_id, "graph_id": args.graph_id, "figure_id": args.figure_id, "target": args.target, "dpi": args.dpi, "path": args.path });
+        let call_args = serde_json::json!({ "project_id": args.project_id, "graph_id": args.graph_id, "figure_id": args.figure_id, "graph_ids": args.graph_ids, "figure_ids": args.figure_ids, "target": args.target, "dpi": args.dpi, "insert": args.insert, "display": args.display, "path": args.path });
         let result: Result<serde_json::Value, String> = async {
             let target = args.target.as_str();
             if target != "word" && target != "powerpoint" && target != "keynote" {
@@ -10190,12 +10213,48 @@ impl TiterMcpServer {
                     "Unknown office target “{target}” — the targets are word, powerpoint and keynote."
                 ));
             }
-            let (node_id, fallback) = match (&args.graph_id, &args.figure_id) {
-                (Some(g), None) if !g.trim().is_empty() => (g.as_str(), "graph"),
-                (None, Some(f)) if !f.trim().is_empty() => (f.as_str(), "figure"),
+            let insert = args.insert.as_deref().unwrap_or("picture");
+            if insert != "picture" && insert != "embed" && insert != "link" {
+                return Err(format!(
+                    "Unknown office insert “{insert}” — the inserts are picture, embed and link."
+                ));
+            }
+            let display = args.display.as_deref().unwrap_or("color");
+            if display != "color" && display != "grayscale" && display != "bw" {
+                return Err(format!(
+                    "Unknown office display “{display}” — the displays are color, grayscale and bw."
+                ));
+            }
+            if target == "keynote" && insert != "picture" {
+                return Err(
+                    "Keynote places the picture and always embeds it — linked and embedded objects are for Word and PowerPoint. Send it as a picture, or pick word or powerpoint."
+                        .to_string(),
+                );
+            }
+            // Exactly one of the four id fields: one image per document, or
+            // several ids for one document with one page/slide each.
+            let graph_ids: Vec<String> = args
+                .graph_ids
+                .clone()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|id| !id.trim().is_empty())
+                .collect();
+            let figure_ids: Vec<String> = args
+                .figure_ids
+                .clone()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|id| !id.trim().is_empty())
+                .collect();
+            let (node_id, fallback) = match (&args.graph_id, &args.figure_id, graph_ids.first(), figure_ids.first()) {
+                (Some(g), None, None, None) if !g.trim().is_empty() => (g.as_str(), "graph"),
+                (None, Some(f), None, None) if !f.trim().is_empty() => (f.as_str(), "figure"),
+                (None, None, Some(g), None) => (g.as_str(), "graph"),
+                (None, None, None, Some(f)) => (f.as_str(), "figure"),
                 _ => {
                     return Err(
-                        "Pass exactly one of graph_id and figure_id — one image per document, as the UI's one-click export."
+                        "Pass exactly one of graph_id, figure_id, graph_ids and figure_ids — one graph or figure per send, or several ids for one document with one page or slide each."
                             .to_string(),
                     );
                 }
@@ -10221,12 +10280,18 @@ impl TiterMcpServer {
                     .to_string_lossy()
                     .into_owned(),
             };
-            let mut job_args = serde_json::json!({ "target": target, "dpi": dpi, "path": path });
+            let mut job_args = serde_json::json!({ "target": target, "dpi": dpi, "insert": insert, "display": display, "path": path });
             if let Some(g) = &args.graph_id {
                 job_args["graph_id"] = serde_json::Value::String(g.clone());
             }
             if let Some(f) = &args.figure_id {
                 job_args["figure_id"] = serde_json::Value::String(f.clone());
+            }
+            if !graph_ids.is_empty() {
+                job_args["graph_ids"] = serde_json::Value::Array(graph_ids.into_iter().map(serde_json::Value::String).collect());
+            }
+            if !figure_ids.is_empty() {
+                job_args["figure_ids"] = serde_json::Value::Array(figure_ids.into_iter().map(serde_json::Value::String).collect());
             }
             self.run_export_job(&project_id, "export-office", job_args).await
         }

@@ -1,7 +1,7 @@
 // Saving a graph as an image file, or copying it to the clipboard.
 import { alert, copyPdfToClipboard, handoffPngToKeynote, isNative, pickSavePath, writeFile } from "../../native";
 import { isMacOs } from "../../lib/channel";
-import { buildOfficeDocument, officeDialogTitle, officeExtension, pngSize, type OfficeTarget } from "../../lib/office-export";
+import { buildOfficeDocument, officeDialogTitle, officeExtension, officeLinkName, pngSize, type OfficeSendOptions, type OfficeTarget } from "../../lib/office-export";
 import { loadPlotly } from "./plotly";
 import { withoutSelection } from "./selection";
 import { vectorTraces } from "./plot-helpers";
@@ -296,13 +296,34 @@ export async function writeVectorToClipboard(pdf: Promise<Blob>, png: Promise<Bl
  *  one-click export; the user opens it in Word/PowerPoint. Keynote is
  *  the exception: no file-side .key exists (see office-export.ts), so
  *  Keynote takes Prism's own route — the PNG is handed to Keynote on
- *  macOS, which makes the presentation and saves the real .key. */
-export async function sendGraphToOffice(el: HTMLElement, size: Size, target: OfficeTarget, dpi: Resolution, name: string) {
+ *  macOS, which makes the presentation and saves the real .key.
+ *  `sendOpts` is the seq 217 remainder: the insert choice (picture /
+ *  embed / link) and the display choice (color / grayscale / black and
+ *  white). Linked and embedded objects are for Word and PowerPoint —
+ *  Keynote places the picture from the file and always embeds it, so
+ *  those choices refuse there with a plain message, while the display
+ *  choice still applies to the PNG Keynote receives. */
+export async function sendGraphToOffice(
+  el: HTMLElement,
+  size: Size,
+  target: OfficeTarget,
+  dpi: Resolution,
+  name: string,
+  sendOpts: OfficeSendOptions = {},
+) {
   const title = officeDialogTitle(target);
+  const insert = sendOpts.insert ?? "picture";
+  const display = sendOpts.display ?? "color";
+  if (target === "keynote" && insert !== "picture")
+    return alert(
+      title,
+      `Send to Keynote places the picture in Keynote — linked and embedded objects are for Word and PowerPoint. Send it as a picture, or pick Word or PowerPoint for a ${insert === "link" ? "linked picture" : "embedded object"}.`,
+      "error",
+    );
   const why = tooLarge(size, dpi);
   if (why) return alert(title, why, "error");
   try {
-    const { blob: image } = await toImage(el, size, "png", dpi);
+    const { blob: image } = await toImage(el, size, "png", dpi, display);
     const bytes = new Uint8Array(await image.arrayBuffer());
     const dims = pngSize(bytes);
     if (!dims) throw new Error("Couldn't draw the graph as a PNG image.");
@@ -318,13 +339,16 @@ export async function sendGraphToOffice(el: HTMLElement, size: Size, target: Off
       await handoffPngToKeynote(bytes, name, path, dims.widthPx, dims.heightPx, Number(dpi));
       return;
     }
-    const doc = await buildOfficeDocument(target, {
+    const officeImage = {
       png: bytes,
       title: name,
       widthPx: dims.widthPx,
       heightPx: dims.heightPx,
       dpi: Number(dpi),
-    });
+      insert,
+      embeddedData: sendOpts.embeddedData,
+    };
+    const doc = await buildOfficeDocument(target, officeImage);
     const ext = officeExtension(target);
     const fileName = `${name}.${ext}`;
     const path = await pickSavePath(
@@ -336,6 +360,12 @@ export async function sendGraphToOffice(el: HTMLElement, size: Size, target: Off
     if (!path) return;
     lastFolder = path.slice(0, path.lastIndexOf("/"));
     await writeFile(path, doc);
+    if (insert === "link") {
+      // The document references the picture by file name — write the PNG
+      // next to it, under the name the document expects.
+      const folder = path.slice(0, path.lastIndexOf("/"));
+      await writeFile(`${folder}/${officeLinkName(officeImage)}`, bytes);
+    }
   } catch (err) {
     alert(title, reason(err), "error");
   }

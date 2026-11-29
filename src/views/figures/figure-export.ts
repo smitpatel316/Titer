@@ -24,7 +24,7 @@ import {
 import { buildGraphFigure, type AnalysisRunner, type GraphOverlayStatus } from "../graphs/graph-figure";
 import type { ExportFormat, Resolution } from "../graphs/graph-export";
 import { clipboardSupportsPdf, vectorClipboardItem, writeVectorToClipboard } from "../graphs/graph-export";
-import { buildOfficeDocument, officeDialogTitle, officeExtension, type OfficeTarget } from "../../lib/office-export";
+import { buildOfficeDocument, officeDialogTitle, officeExtension, officeLinkName, type OfficeSendOptions, type OfficeTarget } from "../../lib/office-export";
 import type { FigurePanel, ProjectNode } from "../../store/types";
 
 const EXTENSION: Record<ExportFormat, string> = { png: "png", jpeg: "jpg", svg: "svg", pdf: "pdf", tiff: "tiff", eps: "eps", bmp: "bmp" };
@@ -467,7 +467,9 @@ export async function copyFigureImage(
  *  user opens the file in Word/PowerPoint). Keynote takes Prism's own
  *  route instead: the PNG is handed to Keynote on macOS, which makes the
  *  presentation and saves the real .key (see office-export.ts — no
- *  file-side .key exists). */
+ *  file-side .key exists). `sendOpts` is the seq 217 remainder (insert
+ *  / display choice); linked and embedded objects are for Word and
+ *  PowerPoint — Keynote places the picture and always embeds it. */
 export async function sendFigureToOffice(
   figure: ProjectNode,
   nodes: Record<string, ProjectNode>,
@@ -475,14 +477,23 @@ export async function sendFigureToOffice(
   dpi: Resolution,
   name: string,
   opts: FigureRenderOptions = {},
+  sendOpts: OfficeSendOptions = {},
 ) {
   const title = officeDialogTitle(target);
+  const insert = sendOpts.insert ?? "picture";
+  const display = sendOpts.display ?? "color";
+  if (target === "keynote" && insert !== "picture")
+    return alert(
+      title,
+      `Send to Keynote places the picture in Keynote — linked and embedded objects are for Word and PowerPoint. Send it as a picture, or pick Word or PowerPoint for a ${insert === "link" ? "linked picture" : "embedded object"}.`,
+      "error",
+    );
   if (!figure.panels?.length) return alert(title, "Add a panel first.", "error");
   const g = geometry(figure, dpi);
   if (hasEmptyCell(g.panels, g.grid))
     await alert("Empty Cell", "The figure has an empty cell — it exports blank.", "warning");
   try {
-    const out = await renderFigureRaster(figure, nodes, "png", dpi, "color", opts);
+    const out = await renderFigureRaster(figure, nodes, "png", dpi, display, opts);
     if (out.capped && out.reason) await alert("Figure Too Large", `${out.reason} Exporting at the largest fitting size.`, "warning");
     const png = new Uint8Array(await out.blob.arrayBuffer());
     if (target === "keynote") {
@@ -497,13 +508,16 @@ export async function sendFigureToOffice(
       lastFolder = path.slice(0, path.lastIndexOf("/"));
       await handoffPngToKeynote(png, name, path, out.width, out.height, Number(dpi));
     } else {
-      const doc = await buildOfficeDocument(target, {
+      const officeImage = {
         png,
         title: name,
         widthPx: out.width,
         heightPx: out.height,
         dpi: Number(dpi),
-      });
+        insert,
+        embeddedData: sendOpts.embeddedData,
+      };
+      const doc = await buildOfficeDocument(target, officeImage);
       const ext = officeExtension(target);
       const fileName = `${name}.${ext}`;
       const path = await pickSavePath(
@@ -516,6 +530,10 @@ export async function sendFigureToOffice(
       if (!path) return;
       lastFolder = path.slice(0, path.lastIndexOf("/"));
       await writeFile(path, doc);
+      if (insert === "link") {
+        const folder = path.slice(0, path.lastIndexOf("/"));
+        await writeFile(`${folder}/${officeLinkName(officeImage)}`, png);
+      }
     }
     if (out.missing)
       await alert(

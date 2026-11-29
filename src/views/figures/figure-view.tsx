@@ -55,7 +55,14 @@ import { PanelPlot } from "./panel-plot";
 import { frozenFigureNodes } from "./panel-figure";
 import { DrawingObjectsLayer } from "../../components/drawing-objects";
 import { copyFigureImage, saveFigureImage, sendFigureToOffice } from "./figure-export";
-import type { OfficeTarget } from "../../lib/office-export";
+import {
+  OFFICE_DISPLAYS,
+  OFFICE_INSERTS,
+  type OfficeDisplay,
+  type OfficeInsert,
+  type OfficeTarget,
+} from "../../lib/office-export";
+import { officeEmbedData } from "../../store/mcp-export";
 import { isMacOs } from "../../lib/channel";
 import { EXPORT_FORMATS, EXPORT_PRESETS, exportPreset, saveGraphImage, type ExportFormat, type ExportPreset } from "../graphs/graph-export";
 import { COLOR_MODES, type ColorMode } from "../../lib/vector-export";
@@ -79,7 +86,7 @@ const readAsDataUrl = (file: File): Promise<string> =>
   });
 
 export function FigureView({ node }: { node: ProjectNode }) {
-  const { nodes, rootOrder, updateFigure, setActiveNode } = useProjectStore();
+  const { nodes, rootOrder, childOrder, updateFigure, setActiveNode } = useProjectStore();
   const panels = node.panels ?? [];
   const grid = node.grid ?? { rows: 1, cols: 1 };
   const figureSize = node.figureSize ?? { ...DEFAULT_FIGURE_SIZE };
@@ -188,6 +195,12 @@ export function FigureView({ node }: { node: ProjectNode }) {
   const [exportFormat, setExportFormat] = React.useState<ExportFormat>("png");
   const [exportPresetChoice, setExportPresetChoice] = React.useState<"custom" | ExportPreset>("custom");
   const [colorMode, setColorMode] = React.useState<ColorMode>("color");
+  // How a Send to Office goes in, and how it looks (seq 217): the
+  // picture itself, a linked picture, or an embedded object with the
+  // source data inside — in color, grayscale, or black and white.
+  // Keynote takes the picture only; link and embed refuse there.
+  const [officeInsert, setOfficeInsert] = React.useState<OfficeInsert>("picture");
+  const [officeDisplay, setOfficeDisplay] = React.useState<OfficeDisplay>("color");
   const [exporting, setExporting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [sizeError, setSizeError] = React.useState<string | null>(null);
@@ -403,7 +416,16 @@ export function FigureView({ node }: { node: ProjectNode }) {
   const onSendToOffice = async (target: OfficeTarget) => {
     setExporting(true);
     try {
-      await sendFigureToOffice(node, nodes, target, dpi, node.name, { rootOrder });
+      await sendFigureToOffice(node, nodes, target, dpi, node.name, { rootOrder }, {
+        insert: officeInsert,
+        display: officeDisplay,
+        // An embedded object carries the panels' source tables with it
+        // (seq 217) — the helper reads them off the project state.
+        embeddedData:
+          officeInsert === "embed"
+            ? officeEmbedData({ nodes, rootOrder, childOrder, activeNodeId: node.id }, [], [node.id])
+            : undefined,
+      });
     } finally {
       setExporting(false);
     }
@@ -718,6 +740,12 @@ export function FigureView({ node }: { node: ProjectNode }) {
           >
             Copy Figure (PNG)
           </Button>
+          <Field label="Insert as">
+            <Segmented value={officeInsert} onChange={(v) => setOfficeInsert(v)} options={OFFICE_INSERTS} />
+          </Field>
+          <Field label="Display">
+            <Segmented value={officeDisplay} onChange={(v) => setOfficeDisplay(v)} options={OFFICE_DISPLAYS} />
+          </Field>
           <div className="flex gap-2">
             <Button
               variant="ghost"
@@ -747,7 +775,10 @@ export function FigureView({ node }: { node: ProjectNode }) {
             )}
           </div>
           <p className="text-small text-secondary">
-            Send to Word / PowerPoint saves a Word or PowerPoint file with the whole figure in it.
+            Send to Word / PowerPoint saves a Word or PowerPoint file with the whole figure in it. As a picture it
+            goes in as an image; as a link the picture is saved next to the document and referenced; as an embedded
+            object the panels&apos; data travels inside the file. Keynote places the picture and always embeds it,
+            so linked and embedded objects are for Word and PowerPoint only.
             {isMacOs() &&
               " Send to Keynote creates the presentation in Keynote instead (macOS only) — Keynote saves the .key file."}
           </p>

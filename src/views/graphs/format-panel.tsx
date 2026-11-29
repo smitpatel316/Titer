@@ -47,7 +47,14 @@ import {
   type Resolution,
 } from "./graph-export";
 import { COLOR_MODES, type ColorMode } from "../../lib/vector-export";
-import type { OfficeTarget } from "../../lib/office-export";
+import {
+  OFFICE_DISPLAYS,
+  OFFICE_INSERTS,
+  type OfficeDisplay,
+  type OfficeInsert,
+  type OfficeSendOptions,
+  type OfficeTarget,
+} from "../../lib/office-export";
 import { isMacOs } from "../../lib/channel";
 import {
   Choice,
@@ -102,8 +109,9 @@ interface Props extends SectionContext {
   allSeries: string[];
   /** Where a new reference line goes: the middle of the value axis as drawn. */
   newLineAt: number;
-  /** One-click Send to Word / PowerPoint (v2 item 19). */
-  onSendToOffice?: (target: OfficeTarget, dpi: Resolution) => void;
+  /** One-click Send to Word / PowerPoint (v2 item 19). The options ride
+   *  along: how the picture goes in, and how it looks (seq 217). */
+  onSendToOffice?: (target: OfficeTarget, dpi: Resolution, options: OfficeSendOptions) => void;
 }
 
 // What the Style section sets, put back by its Reset.
@@ -214,6 +222,12 @@ export function FormatPanel(props: Props) {
   // renamed name silently falls back to the left axis — see rightYDataset).
   const right = family === "xy" ? rightYDataset(options, seriesNames) : undefined;
   const [exported, setExported] = React.useState(readExport);
+  // How a Send to Office goes in, and how it looks (seq 217): the
+  // picture itself, a linked picture, or an embedded object with the
+  // source data inside — in color, grayscale, or black and white.
+  // Keynote takes the picture only; link and embed refuse there.
+  const [officeInsert, setOfficeInsert] = React.useState<OfficeInsert>("picture");
+  const [officeDisplay, setOfficeDisplay] = React.useState<OfficeDisplay>("color");
   const chooseExport = (choice: Partial<ExportChoice>) => {
     // Picking a format or resolution by hand leaves the preset behind.
     const next = {
@@ -774,35 +788,57 @@ export function FormatPanel(props: Props) {
           </Button>
         </div>
         {props.onSendToOffice && (
-          <div className="flex gap-2">
-            <Button
-              className="flex-1"
-              disabled={!props.canExport}
-              onClick={() => props.onSendToOffice!("word", exported.dpi)}
-            >
-              Send to Word…
-            </Button>
-            <Button
-              className="flex-1"
-              disabled={!props.canExport}
-              onClick={() => props.onSendToOffice!("powerpoint", exported.dpi)}
-            >
-              Send to PowerPoint…
-            </Button>
-            {isMacOs() && (
+          <>
+            <Choice
+              label="Insert as"
+              value={officeInsert}
+              onChange={setOfficeInsert}
+              items={OFFICE_INSERTS}
+            />
+            <Choice
+              label="Display"
+              value={officeDisplay}
+              onChange={setOfficeDisplay}
+              items={OFFICE_DISPLAYS}
+            />
+            <div className="flex gap-2">
               <Button
                 className="flex-1"
                 disabled={!props.canExport}
-                onClick={() => props.onSendToOffice!("keynote", exported.dpi)}
+                onClick={() =>
+                  props.onSendToOffice!("word", exported.dpi, { insert: officeInsert, display: officeDisplay })
+                }
               >
-                Send to Keynote…
+                Send to Word…
               </Button>
-            )}
-          </div>
+              <Button
+                className="flex-1"
+                disabled={!props.canExport}
+                onClick={() =>
+                  props.onSendToOffice!("powerpoint", exported.dpi, { insert: officeInsert, display: officeDisplay })
+                }
+              >
+                Send to PowerPoint…
+              </Button>
+              {isMacOs() && (
+                <Button
+                  className="flex-1"
+                  disabled={!props.canExport}
+                  onClick={() =>
+                    props.onSendToOffice!("keynote", exported.dpi, { insert: officeInsert, display: officeDisplay })
+                  }
+                >
+                  Send to Keynote…
+                </Button>
+              )}
+            </div>
+          </>
         )}
         <p className="text-small text-secondary">
           Send to Word / PowerPoint saves a Word or PowerPoint file with the graph in it — open it in Word or
-          PowerPoint.
+          PowerPoint. As a picture it goes in as an image; as a link the picture is saved next to the document and
+          referenced; as an embedded object the graph&apos;s data travels inside the file. Keynote places the
+          picture and always embeds it, so linked and embedded objects are for Word and PowerPoint only.
           {isMacOs() &&
             " Send to Keynote creates the presentation in Keynote instead (macOS only) — Keynote saves the .key file."}
         </p>

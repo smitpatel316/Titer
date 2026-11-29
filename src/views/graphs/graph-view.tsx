@@ -41,6 +41,7 @@ import { addEstimationPlot } from "./estimation-plot";
 import { coxSurvivalColumns } from "./survival";
 import { FormatPanel } from "./format-panel";
 import { copyGraphImage, drawSizeAtWidth, saveGraphImage, sendGraphToOffice } from "./graph-export";
+import { officeEmbedData } from "../../store/mcp-export";
 import { addNote, applyDateAxis, applyNumberFormats, fitLabels, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, refLineParts, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps } from "./plot-helpers";
 import { addLogisticCurve as addAnalysisLogisticCurve } from "./fitted-curve";
 import { useStartAnalysis } from "../analyses/use-analysis-launcher";
@@ -84,7 +85,7 @@ type Size = { width: number; height: number };
 type Margins = { l: number; r: number; t: number; b: number };
 
 export function GraphView({ node }: { node: ProjectNode }) {
-  const { nodes, rootOrder, updateGraph, setGraphSources, openSelector } = useProjectStore();
+  const { nodes, rootOrder, childOrder, updateGraph, setGraphSources, openSelector } = useProjectStore();
   const type = node.graphType!;
   const family = GRAPHS[type].family;
   const parent = node.parentId ? nodes[node.parentId] : undefined;
@@ -1109,8 +1110,17 @@ export function GraphView({ node }: { node: ProjectNode }) {
             const draw = widthIn === undefined ? size : drawSizeAtWidth(size, widthIn);
             plottedRef.current && copyGraphImage(plottedRef.current, draw, dpi, colorMode);
           }}
-          onSendToOffice={(target, dpi) =>
-            plottedRef.current && sendGraphToOffice(plottedRef.current, size, target, dpi, node.name)
+          onSendToOffice={(target, dpi, options) =>
+            plottedRef.current &&
+            sendGraphToOffice(plottedRef.current, size, target, dpi, node.name, {
+              ...options,
+              // An embedded object carries the graph's source table with
+              // it (seq 217) — the helper reads it off the project state.
+              embeddedData:
+                options.insert === "embed"
+                  ? officeEmbedData({ nodes, rootOrder, childOrder, activeNodeId: node.id }, [node.id], [])
+                  : undefined,
+            })
           }
         />
       }

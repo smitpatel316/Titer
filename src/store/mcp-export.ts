@@ -55,16 +55,23 @@ import {
 } from "../lib/vector-export";
 import { DEFAULT_FIGURE_SIZE, validateFigureSize } from "../lib/figure";
 import {
-  buildOfficeDocument,
+  buildOfficeDocumentMulti,
   officeExtension,
+  officeLinkedNames,
+  parseOfficeDisplay,
+  parseOfficeInsert,
   pngSize,
+  type OfficeDisplay,
+  type OfficeEmbeddedFile,
+  type OfficeImage,
+  type OfficeInsert,
   type OfficeTarget,
 } from "../lib/office-export";
 import { isMacOs } from "../lib/channel";
 import JSZip from "jszip";
 import { writePzfx } from "../lib/pzfx-write";
 import { version as appVersion } from "../../package.json";
-import { planExportAll, type ExportAllItem, type ExportAllKind } from "../lib/export-all";
+import { planExportAll, sanitizeExportAllStem, type ExportAllItem, type ExportAllKind } from "../lib/export-all";
 import {
   DEFAULT_GRAPH_OPTIONS,
   GRAPH_LIMITS,
@@ -75,7 +82,7 @@ import {
 import {
   copyPngToClipboard,
   ensureSaveExtension,
-  handoffPngToKeynote,
+  handoffPngsToKeynote,
   writeFile as nativeWriteFile,
   type McpJob,
 } from "../native";
@@ -835,109 +842,292 @@ export async function executeExportAllGraphs(job: McpJob, deps: ExportJobDeps): 
   return { result: { project_id: job.project_id, ...out } };
 }
 
+/** The source data behind the graphs, as embedded files for an
+ *  `insert` `"embed"` send (seq 217): each graph's table — and each
+ *  figure panel's graph's table — as CSV, one file per table, named
+ *  after the table. A table shared by several graphs is embedded once;
+ *  two tables with the same name get `-2`, `-3`, … so no table's data
+ *  is silently dropped. */
+export function officeEmbedData(
+  state: ExportJobState,
+  graphIds: string[],
+  figureIds: string[],
+): OfficeEmbeddedFile[] {
+  const files: OfficeEmbeddedFile[] = [];
+  const seenTables = new Set<string>();
+  const usedNames = new Set<string>();
+  const takeTable = (tableId: string | null | undefined) => {
+    if (!tableId || seenTables.has(tableId)) return;
+    const table = state.nodes[tableId];
+    if (!table || table.type !== "table" || !table.data) return;
+    seenTables.add(tableId);
+    const base = sanitizeExportAllStem(table.name, "Table");
+    let name = `${base}.csv`;
+    let n = 2;
+    while (usedNames.has(name)) name = `${base}-${n++}.csv`;
+    usedNames.add(name);
+    files.push({
+      name,
+      bytes: new TextEncoder().encode(tableToCsv(table.data, loadDecimalSeparator())),
+    });
+  };
+  for (const id of graphIds) takeTable(state.nodes[id]?.parentId);
+  for (const id of figureIds) {
+    const figure = state.nodes[id];
+    for (const panel of figure?.panels ?? []) if (panel.graphId) takeTable(state.nodes[panel.graphId]?.parentId);
+  }
+  return files;
+}
+
 /** `export-office`: the GUI's one-click Send to Word / PowerPoint /
- *  Keynote (`sendGraphToOffice` / `sendFigureToOffice`), driven
- *  headlessly — the same PNG render at `dpi`, embedded at its physical
- *  size in a real .docx / .pptx by the pure `buildOfficeDocument`, or
- *  handed to Keynote on macOS for a real .key (seq 217: no file-side
- *  .key exists — Keynote itself makes the presentation, so the target
- *  refuses on any machine that cannot drive Keynote). Exactly one
- *  of `graph_id` / `figure_id`. */
+ *  Keynote (`sendGraphToOffice` / `sendFigureToOffice`) and the
+ *  Gallery's multi-select send, driven headlessly — the same PNG render
+ *  at `dpi`, embedded at its physical size in a real .docx / .pptx by
+ *  the pure `buildOfficeDocumentMulti`, or handed to Keynote on macOS
+ *  for a real .key (seq 217: no file-side .key exists — Keynote itself
+ *  makes the presentation, so the target refuses on any machine that
+ *  cannot drive Keynote). Exactly one of `graph_id` / `figure_id` /
+ *  `graph_ids` / `figure_ids`; several ids send one document with one
+ *  page/slide per graph. `insert` picks picture / embed / link
+ *  (default picture); `display` picks color / grayscale / bw (default
+ *  color). A linked picture's PNG is written next to the document; an
+ *  embedded object's source data rides inside it (see
+ *  `officeEmbedData`). */
 export async function executeExportOffice(job: McpJob, deps: ExportJobDeps): Promise<ExportJobOutcome> {
   const args = argsOf(job);
   const graphId = optStr(job, args, "graph_id");
   const figureId = optStr(job, args, "figure_id");
-  if ((graphId === undefined) === (figureId === undefined)) {
-    throw jobErr(job, "needs exactly one of graph_id and figure_id — one image per document, as the UI's one-click export.");
+  const graphIds = (optStrArray(job, args, "graph_ids") ?? []).filter((id) => id.trim() !== "");
+  const figureIds = (optStrArray(job, args, "figure_ids") ?? []).filter((id) => id.trim() !== "");
+  const given = [graphId !== undefined, figureId !== undefined, graphIds.length > 0, figureIds.length > 0].filter(Boolean)
+    .length;
+  if (given !== 1) {
+    throw jobErr(
+      job,
+      "needs exactly one of graph_id, figure_id, graph_ids and figure_ids — one graph or figure per send, or several ids for one document with one page or slide each.",
+    );
   }
   const targetRaw = reqStr(job, args, "target");
   if (targetRaw !== "word" && targetRaw !== "powerpoint" && targetRaw !== "keynote") {
     throw jobErr(job, `has no office target “${targetRaw}” — the targets are word, powerpoint and keynote.`);
   }
   const target = targetRaw as OfficeTarget;
+  let insert: OfficeInsert;
+  try {
+    insert = parseOfficeInsert(optStr(job, args, "insert") ?? "picture");
+  } catch (err) {
+    throw jobErr(job, err instanceof Error ? err.message : String(err));
+  }
+  let display: OfficeDisplay;
+  try {
+    display = parseOfficeDisplay(optStr(job, args, "display") ?? "color");
+  } catch (err) {
+    throw jobErr(job, err instanceof Error ? err.message : String(err));
+  }
+  if (target === "keynote" && insert !== "picture") {
+    throw jobErr(
+      job,
+      `cannot send to Keynote as a ${insert === "link" ? "linked picture" : "embedded object"} — Keynote places the picture and always embeds it. Send it as a picture, or pick word or powerpoint.`,
+    );
+  }
   const dpiRaw = optStr(job, args, "dpi") ?? "300";
   if (!(RESOLUTIONS as readonly string[]).includes(dpiRaw)) {
     throw jobErr(job, `has no resolution “${dpiRaw}” — the resolutions are ${RESOLUTIONS.join(", ")} DPI.`);
   }
   const dpi = dpiRaw as Resolution;
   const path = reqStr(job, args, "path");
-  const state = deps.getState();
-  let png: Uint8Array;
-  let title: string;
-  let widthPx: number;
-  let heightPx: number;
-  let missing = 0;
-  let capped = false;
-  let reason: string | undefined;
-  let overlays: GraphOverlayStatus[] = [];
-  if (graphId !== undefined) {
-    const graph = graphNode(job, state, graphId);
-    const size96 = graphDrawSize(graph);
-    const out = await renderGraphImage(graph, state.nodes, "png", dpi, size96, deps.run, undefined, state.rootOrder);
-    png = out.bytes;
-    title = graph.name;
-    widthPx = out.widthPx;
-    heightPx = out.heightPx;
-    capped = out.capped;
-    reason = out.reason;
-    overlays = out.overlays;
-  } else {
-    const figure = figureNode(job, state, figureId!);
-    if (!figure.panels?.length) {
-      throw jobErr(job, `cannot export figure “${figure.name}” — add a panel first.`);
-    }
-    const out = await renderFigureRaster(figure, state.nodes, "png", dpi, "color", {
-      run: deps.run,
-      rootOrder: state.rootOrder,
-    });
-    png = new Uint8Array(await out.blob.arrayBuffer());
-    title = figure.name;
-    widthPx = out.width;
-    heightPx = out.height;
-    missing = out.missing;
-    capped = out.capped;
-    reason = out.reason;
-    overlays = out.overlays;
-  }
-  const dims = pngSize(png);
-  if (!dims) throw jobErr(job, "could not draw the image as a PNG image.");
-  // Keynote is not a file build: the PNG is handed to Keynote, which
-  // saves the .key itself (seq 217). The path reported is the .key
-  // Keynote saved, not the raw request — the shell ensures the extension
-  // before dispatching, so in practice they are the same.
-  let savedPath = path;
-  if (target === "keynote") {
-    if (!isMacOs())
-      throw jobErr(job, "needs macOS with Keynote installed — this machine cannot drive Keynote.");
-    const outPath = ensureSaveExtension(path, "key");
-    savedPath = await handoffPngToKeynote(png, title, outPath, dims.widthPx, dims.heightPx, Number(dpi));
-  } else {
-    const doc = await buildOfficeDocument(target, {
-      png,
-      title,
-      widthPx: dims.widthPx,
-      heightPx: dims.heightPx,
-      dpi: Number(dpi),
-    });
-    const io = deps.io ?? defaultExportIo;
-    await io.writeFile(ensureSaveExtension(path, officeExtension(target)), doc);
-  }
-  const ext = officeExtension(target);
+  const out = await runOfficeSendBatch(
+    deps.getState(),
+    {
+      target,
+      dpi,
+      insert,
+      display,
+      graphIds: graphId !== undefined ? [graphId] : graphIds,
+      figureIds: figureId !== undefined ? [figureId] : figureIds,
+      path,
+    },
+    deps,
+  );
   const result: Record<string, unknown> = {
     project_id: job.project_id,
     target,
-    path: savedPath,
-    extension: ext,
-    width_px: widthPx,
-    height_px: heightPx,
-    capped,
-    ...overlayReport(overlays),
+    insert,
+    display,
+    path: out.path,
+    extension: out.extension,
+    images: out.images,
+    capped: out.capped,
+    ...overlayReport(out.overlays),
   };
   if (graphId !== undefined) result.graph_id = graphId;
-  else result.figure_id = figureId;
-  if (missing) result.missing = missing;
-  if (reason) result.reason = reason;
+  else if (figureId !== undefined) result.figure_id = figureId;
+  else {
+    if (graphIds.length > 0) result.graph_ids = graphIds;
+    if (figureIds.length > 0) result.figure_ids = figureIds;
+  }
+  if (out.images.length === 1) {
+    result.width_px = out.images[0]!.widthPx;
+    result.height_px = out.images[0]!.heightPx;
+  }
+  if (out.missing) result.missing = out.missing;
+  if (out.reason) result.reason = out.reason;
+  if (out.linkedFiles.length > 0) result.linked_files = out.linkedFiles;
+  if (out.embeddedFiles.length > 0) result.embedded_files = out.embeddedFiles;
   return { result };
+}
+
+/** One image a send carries, as the result reports it. */
+export interface OfficeSendImage {
+  title: string;
+  widthPx: number;
+  heightPx: number;
+}
+
+/** What a send wrote, as the MCP job and the GUI share it. */
+export interface OfficeSendOutcome {
+  path: string;
+  extension: string;
+  images: OfficeSendImage[];
+  linkedFiles: string[];
+  embeddedFiles: string[];
+  missing: number;
+  capped: boolean;
+  reason?: string;
+  overlays: GraphOverlayStatus[];
+}
+
+/** The options a send takes: the target, the render, the insert and
+ *  display choices, the graphs/figures to send, and where the document
+ *  goes. Exactly one of `graphIds` / `figureIds` must be non-empty. */
+export interface RunOfficeSendOptions {
+  target: OfficeTarget;
+  dpi: Resolution;
+  insert?: OfficeInsert;
+  display?: OfficeDisplay;
+  graphIds?: string[];
+  figureIds?: string[];
+  path: string;
+}
+
+/** Send graphs/figures to Word / PowerPoint / Keynote (seq 217) — the
+ *  shared core behind `executeExportOffice` (MCP) and the Gallery's
+ *  multi-select send (GUI): render every graph/figure at `dpi` in the
+ *  `display` mode, build one document (one page/slide per image), and
+ *  write it — or hand the PNGs to Keynote on macOS. A linked
+ *  picture's PNG is written next to the document; an embedded object's
+ *  source data rides inside it. */
+export async function runOfficeSendBatch(
+  state: ExportJobState,
+  options: RunOfficeSendOptions,
+  deps: Pick<ExportJobDeps, "io" | "run">,
+): Promise<OfficeSendOutcome> {
+  const target = options.target;
+  const dpi = options.dpi;
+  const insert = options.insert ?? "picture";
+  const display = options.display ?? "color";
+  const graphIds = (options.graphIds ?? []).filter((id) => id.trim() !== "");
+  const figureIds = (options.figureIds ?? []).filter((id) => id.trim() !== "");
+  if ((graphIds.length > 0) === (figureIds.length > 0)) {
+    throw new Error("Office send needs graphs or figures — pass graphIds or figureIds, not both and not neither.");
+  }
+  if (target === "keynote" && insert !== "picture") {
+    throw new Error(
+      `Send to Keynote cannot send a ${insert === "link" ? "linked picture" : "embedded object"} — Keynote places the picture and always embeds it.`,
+    );
+  }
+  const images: OfficeImage[] = [];
+  let missing = 0;
+  let capped = false;
+  let reason: string | undefined;
+  const overlays: GraphOverlayStatus[] = [];
+  for (const graphId of graphIds) {
+    const graph = state.nodes[graphId];
+    if (!graph) throw new Error(`No graph with id “${graphId}” in this project.`);
+    if (graph.type !== "graph") throw new Error(`“${graphId}” is not a graph (it is a ${graph.type}).`);
+    const size96 = graphDrawSize(graph);
+    const out = await renderGraphImage(graph, state.nodes, "png", dpi, size96, deps.run, display, state.rootOrder);
+    images.push({
+      png: out.bytes,
+      title: graph.name,
+      widthPx: out.widthPx,
+      heightPx: out.heightPx,
+      dpi: Number(dpi),
+      insert,
+    });
+    capped = capped || out.capped;
+    reason = reason ?? out.reason;
+    overlays.push(...out.overlays);
+  }
+  for (const figureId of figureIds) {
+    const figure = state.nodes[figureId];
+    if (!figure) throw new Error(`No figure with id “${figureId}” in this project.`);
+    if (figure.type !== "figure") throw new Error(`“${figureId}” is not a figure (it is a ${figure.type}).`);
+    if (!figure.panels?.length) {
+      throw new Error(`Cannot send figure “${figure.name}” — add a panel first.`);
+    }
+    const out = await renderFigureRaster(figure, state.nodes, "png", dpi, display, {
+      run: deps.run,
+      rootOrder: state.rootOrder,
+    });
+    images.push({
+      png: new Uint8Array(await out.blob.arrayBuffer()),
+      title: figure.name,
+      widthPx: out.width,
+      heightPx: out.height,
+      dpi: Number(dpi),
+      insert,
+    });
+    missing += out.missing;
+    capped = capped || out.capped;
+    reason = reason ?? out.reason;
+    overlays.push(...out.overlays);
+  }
+  for (const image of images) {
+    const dims = pngSize(image.png);
+    if (!dims) throw new Error("Could not draw the image as a PNG image.");
+  }
+  const embeddedData = insert === "embed" ? officeEmbedData(state, graphIds, figureIds) : undefined;
+  for (const image of images) image.embeddedData = embeddedData;
+  const ext = officeExtension(target);
+  let savedPath = options.path;
+  const linkedFiles: string[] = [];
+  if (target === "keynote") {
+    if (!isMacOs()) throw new Error("Send to Keynote needs macOS with Keynote installed — this machine cannot drive Keynote.");
+    const outPath = ensureSaveExtension(options.path, "key");
+    savedPath = await handoffPngsToKeynote(
+      images.map((image) => ({ png: image.png, title: image.title, widthPx: image.widthPx, heightPx: image.heightPx, dpi: image.dpi })),
+      outPath,
+    );
+  } else {
+    const doc = await buildOfficeDocumentMulti(target, images);
+    const io = deps.io ?? defaultExportIo;
+    const docPath = ensureSaveExtension(options.path, ext);
+    await io.writeFile(docPath, doc);
+    savedPath = docPath;
+    if (insert === "link") {
+      const folder = docPath.slice(0, docPath.lastIndexOf("/"));
+      const names = officeLinkedNames(images);
+      for (let i = 0; i < images.length; i++) {
+        const name = names[i];
+        if (!name) continue;
+        const filePath = folder ? `${folder}/${name}` : name;
+        await io.writeFile(filePath, images[i]!.png);
+        linkedFiles.push(filePath);
+      }
+    }
+  }
+  return {
+    path: savedPath,
+    extension: ext,
+    images: images.map((image) => ({ title: image.title, widthPx: image.widthPx, heightPx: image.heightPx })),
+    linkedFiles,
+    embeddedFiles: embeddedData ? embeddedData.map((f) => f.name) : [],
+    missing,
+    capped,
+    reason,
+    overlays,
+  };
 }
 
 // ── Copy graph/figure image to clipboard (seq 296) ────────────────────
