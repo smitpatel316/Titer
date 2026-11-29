@@ -1091,6 +1091,11 @@ export interface ProjectNode {
   /** Graph nodes only: which chart this node draws + its display options. */
   graphType?: GraphType;
   graphOptions?: GraphOptions;
+  /** Graph nodes only (seq 458): the unify group this graph belongs to —
+   *  graphs unified together share one group id, so editing one member's
+   *  style re-applies the changed style fields to the rest. Omitted when
+   *  the graph was never unified. */
+  unifyGroup?: string;
   /** Graph nodes only (#48): the extra tables this graph also plots, by
    *  id, beyond its primary table (`parentId`). Same table type as the
    *  primary; their series are qualified with the table's name

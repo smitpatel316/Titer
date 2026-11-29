@@ -37,6 +37,7 @@ import { dependentAnalyses } from "../lib/dataset-manager";
 import { applyWand as planWand, type WandReport } from "../lib/wand";
 import type { CellBackgroundColor } from "../lib/cell-colors";
 import { cloneGraphPlan, type CloneOptions, type ClonePlan } from "../lib/clone-graph";
+import { propagateUnifyStyle, unifyGraphsPlan } from "../lib/graph-unify";
 import { createSampleNode, readFlowSample, type FlowCompensationRef, type FlowSampleRef, type FlowTransformRef } from "../flow/sample";
 import { createSummaryTableNode } from "../flow/summary";
 import { DEFAULT_FIGURE_DPI, DEFAULT_FIGURE_SIZE, DEFAULT_LABEL_STYLE, newFigurePanels } from "../lib/figure";
@@ -249,6 +250,11 @@ type Action =
   | { type: "setScripts"; scripts: ProjectScript[] }
   /** Batch Magic: several graphs at once, in one undo step. */
   | { type: "updateGraphs"; updates: { id: string; options: GraphOptions }[]; at: number }
+  /** Unify (seq 458): `targetIds` take `sourceId`'s style and join its
+   *  unify group, in one undo step. The plan comes from `unifyGraphsPlan`
+   *  (src/lib/graph-unify.ts); a target nothing maps to is left alone
+   *  with its reason, never forced. */
+  | { type: "unifyGraphs"; sourceId: string; targetIds: string[]; at: number }
   | { type: "updateInfoSheet"; id: string; info: InfoSheetData; at: number }
   | { type: "updateFloatingNotes"; id: string; notes: FloatingNote[]; at: number }
   /** `highlight`: the sheet's Navigator color, or null to clear it. */
@@ -1195,11 +1201,15 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
     case "updateGraph": {
       const node = state.nodes[action.id];
       if (!node || node.type !== "graph") return state;
-      return {
-        ...state,
-        nodes: { ...state.nodes, [action.id]: { ...node, graphOptions: action.options } },
-        isDirty: true,
-      };
+      // A member of a unify group edited: its changed style fields
+      // propagate back to the rest of the group, in the same undo step.
+      const nodes = propagateUnifyStyle(
+        { ...state.nodes, [action.id]: { ...node, graphOptions: action.options } },
+        action.id,
+        node.graphOptions ?? action.options,
+        action.options,
+      );
+      return { ...state, nodes, isDirty: true };
     }
     case "setGraphSources": {
       const node = state.nodes[action.id];
@@ -1236,14 +1246,48 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
     case "updateGraphs": {
       // A graph deleted since the dialog opened is skipped, not fatal.
       const nodes = { ...state.nodes };
+      const before: Record<string, GraphOptions> = {};
       let changed = false;
       for (const { id, options } of action.updates) {
         const node = nodes[id];
         if (!node || node.type !== "graph") continue;
+        before[id] = node.graphOptions ?? options;
         nodes[id] = { ...node, graphOptions: options };
         changed = true;
       }
       if (!changed) return state; // nothing applied: no dirty flag, no undo step
+      // A batch edit to a member of a unify group propagates that member's
+      // changed style fields to the rest of its group — but never onto a
+      // graph this same batch edited (its batch value wins).
+      let out = nodes;
+      const edited = new Set(action.updates.map((u) => u.id));
+      for (const { id, options } of action.updates) {
+        if (!before[id]) continue;
+        out = propagateUnifyStyle(out, id, before[id], options, edited);
+      }
+      return { ...state, nodes: out, isDirty: true };
+    }
+    case "unifyGraphs": {
+      const result = unifyGraphsPlan(state.nodes, action.sourceId, action.targetIds);
+      if ("error" in result) return state; // nothing unified: no dirty flag, no undo step
+      const { updates, groupId, joined } = result.plan;
+      const nodes = { ...state.nodes };
+      let changed = false;
+      for (const { id, options } of updates) {
+        const node = nodes[id];
+        if (!node || node.type !== "graph") continue;
+        nodes[id] = { ...node, graphOptions: options, unifyGroup: groupId };
+        changed = true;
+      }
+      // The source joins the group too, and so does a target that already
+      // matched (it takes no options update but is linked from here on).
+      for (const id of [action.sourceId, ...joined]) {
+        const node = nodes[id];
+        if (!node || node.type !== "graph" || node.unifyGroup === groupId) continue;
+        nodes[id] = { ...node, unifyGroup: groupId };
+        changed = true;
+      }
+      if (!changed) return state; // already unified: no dirty flag, no undo step
       return { ...state, nodes, isDirty: true };
     }
     case "updateInfoSheet": {
@@ -1470,6 +1514,7 @@ const UNDOABLE = new Set<Action["type"]>([
   "updateGraph",
   "setGraphSources",
   "updateGraphs",
+  "unifyGraphs",
   "updateInfoSheet",
   "updateFloatingNotes",
   "setNotes",
@@ -1563,6 +1608,8 @@ function changeName(action: Action): string {
       return "Edit Scripts";
     case "updateGraphs":
       return "Match Graphs";
+    case "unifyGraphs":
+      return "Unify Graphs";
     case "updateInfoSheet":
       return "Info Sheet Change";
     case "updateFloatingNotes":
@@ -1790,6 +1837,10 @@ interface ProjectActions {
   setScripts: (scripts: ProjectScript[]) => void;
   /** Batch Magic: several graphs' options at once, in one undo step. */
   updateGraphs: (updates: { id: string; options: GraphOptions }[]) => void;
+  /** Unify (seq 458): `targetIds` take `sourceId`'s style and join its
+   *  unify group, in one undo step. A target nothing maps to is left
+   *  alone with its reason. */
+  unifyGraphs: (sourceId: string, targetIds: string[]) => void;
   /** Replaces a sheet's floating notes (an empty list clears them). */
   updateFloatingNotes: (id: string, notes: FloatingNote[]) => void;
   /** Highlights a sheet in the Navigator (null clears it). Undoable. */
@@ -2137,6 +2188,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       setTags: (id, tags) => dispatch({ type: "setTags", id, tags }),
       setScripts: (scripts) => dispatch({ type: "setScripts", scripts }),
       updateGraphs: (updates) => dispatch({ type: "updateGraphs", updates, at: Date.now() }),
+      unifyGraphs: (sourceId, targetIds) => dispatch({ type: "unifyGraphs", sourceId, targetIds, at: Date.now() }),
       updateFloatingNotes: (id, notes) => dispatch({ type: "updateFloatingNotes", id, notes, at: Date.now() }),
       setSheetHighlight: (id, highlight) => dispatch({ type: "setHighlight", id, highlight }),
       setResultCellBackground: (id, key, color) => dispatch({ type: "setResultCellBackground", id, key, color }),
