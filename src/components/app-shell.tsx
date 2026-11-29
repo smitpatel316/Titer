@@ -40,6 +40,7 @@ import { TableDetail } from "../views/tables/table-detail";
 import { analysisOptionsForTable, isAnalysisOffered } from "../views/analyses";
 import { clearRecentAnalyses, loadRecentAnalyses, type RecentAnalysisEntry } from "../store/recent-analyses";
 import { AnalysisWizard } from "../views/analyses/analysis-wizard";
+import { ReanalysisDialog } from "../views/analyses/re-analysis-dialog";
 import { WandDialog } from "./wand-dialog";
 import { SimulateDataDialog } from "./simulate-data-dialog";
 import { ConvertToNestedDialog } from "./convert-to-nested-dialog";
@@ -263,6 +264,8 @@ export function AppShell() {
       />
 
       <AnalysisWizard />
+
+      <ReanalysisDialog />
 
       <WandDialog />
 

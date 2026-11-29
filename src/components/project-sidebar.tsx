@@ -20,6 +20,7 @@ import { FLOW_GRAPH_OPTIONS } from "../views/graphs";
 import { isFlowEnabled } from "../flow/feature-flag";
 import { removeWithConfirm } from "../store/use-document";
 import { canEditAnalysisParams } from "../views/analyses/wizards";
+import { changeParamsTargets } from "../views/analyses/change-params";
 import { NODE_NAMES, SHEET_HIGHLIGHTS, SHEET_HIGHLIGHT_STYLE, TAG_COLORS, type TagColor } from "../store/types";
 import { colorDot } from "../views/graphs/style-menus";
 import { titleCase } from "../lib/format";
@@ -363,6 +364,8 @@ export function ProjectSidebar() {
     const state = get();
     const childNode = state.nodes[child.id];
     const parent = childNode?.parentId ? state.nodes[childNode.parentId] : undefined;
+    // F12: the analyses plotted on this graph whose parameters can change.
+    const graphTargets = child.type === "graph" ? changeParamsTargets(state.nodes, childNode) : [];
     return void popupMenu([
       // Change Parameters (seq 373): re-opens the analysis in its wizard,
       // pre-filled from the stored params. The outline row carries no
@@ -382,6 +385,26 @@ export function ProjectSidebar() {
         : []),
       ...(child.type === "graph"
         ? [
+            // F12: Change Parameters for the analyses plotted on this graph
+            // (one entry, or one per analysis when several are plotted).
+            ...(graphTargets.length === 1
+              ? [
+                  {
+                    text: "Change Parameters…",
+                    action: () => openSelector({ kind: "edit-analysis-params", nodeId: graphTargets[0].nodeId }),
+                  },
+                ]
+              : graphTargets.length > 1
+                ? [
+                    {
+                      text: "Change Parameters…",
+                      items: graphTargets.map((t) => ({
+                        text: t.label,
+                        action: () => openSelector({ kind: "edit-analysis-params", nodeId: t.nodeId }),
+                      })),
+                    },
+                  ]
+                : []),
             { text: "New Figure from this Graph…", action: () => createFigure([child.id]) },
             { text: "Clone Graph…", action: () => openSelector({ kind: "clone-graph", graphId: child.id }) },
           ]

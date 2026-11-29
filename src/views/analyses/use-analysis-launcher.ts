@@ -11,6 +11,7 @@ import type { AnalysisParams, AnalysisPickerValue, AnalysisType } from "../../st
 import { countDataColumns, countDataGroups, hasRowGroups } from ".";
 import { recordRecentAnalysis } from "../../store/recent-analyses";
 import { WIZARDS } from "./wizards";
+import { existingAnalysesFor, typesForPickerValue } from "./change-params";
 import { pluginWizardFinish, pluginWizardQuestions } from "./plugin-wizard";
 import { levelsOf, readTable } from "../../lib/dataset";
 import { REPLICATE_TESTS, summaryTableProblem } from "../../lib/summary-format";
@@ -157,14 +158,16 @@ export function usePluginAnalysisLauncher() {
 }
 
 /** Starts a test picked from the picker or the Analysis menu: opens its wizard,
- *  or runs it directly when it has nothing to ask. Returns true if a wizard opened. */
+ *  or runs it directly when it has nothing to ask. Returns true if a wizard opened.
+ *  `skipReanalysisGuard` is for the re-analysis dialog's own "analyze again"
+ *  choice — every other caller goes through the guard. */
 export function useStartAnalysis() {
   const { get, openSelector } = useProjectActions();
   const launch = useAnalysisLauncher();
   const pluginLaunch = usePluginAnalysisLauncher();
   const columnsPrecheck = useColumnsPrecheck();
   const precheck = useAnalysisPrecheck();
-  return (tableId: string, picked: AnalysisPickerValue, forGraph?: ForGraph): boolean => {
+  return (tableId: string, picked: AnalysisPickerValue, forGraph?: ForGraph, opts?: { skipReanalysisGuard?: boolean }): boolean => {
     // A plugin analysis prechecks on its own floor (its `minColumns`) and
     // label — the first-party precheck reads `ANALYSES[picked]`, which has
     // no entry for a plugin id. An unregistered pick (a stale recent, its
@@ -196,6 +199,19 @@ export function useStartAnalysis() {
     if (picked === "transform") {
       openSelector({ kind: "analysis-params", tableId, testType: picked });
       return true;
+    }
+    // E7 — the re-analysis dialog (Prism: "You have already performed this
+    // kind of analysis"): re-running a kind already performed on this table
+    // asks first — analyze again, or change the existing analysis's
+    // parameters. Plugin picks never reach here (they return above) and
+    // Transform returns above; the MCP path doesn't call this at all
+    // (titer_run_analysis always creates a new node, contract §11.3).
+    if (!opts?.skipReanalysisGuard) {
+      const types = typesForPickerValue(picked);
+      if (existingAnalysesFor(get().nodes, get().childOrder, tableId, types).length > 0) {
+        openSelector({ kind: "re-analysis", tableId, testType: picked, forGraph });
+        return true;
+      }
     }
     // A wizard with nothing to ask of this table (one data set, say) runs at once.
     const wizard = WIZARDS[picked];

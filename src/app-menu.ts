@@ -2,7 +2,8 @@
 // the app's, not a window's) and set again when what it shows changes (active table
 // type, selection, unsaved state, recent files, theme) or another window comes to
 // the front. Its project-free parts are in menus.ts.
-import { canEditAnalysisParams, WIZARDS } from "./views/analyses/wizards";
+import { WIZARDS } from "./views/analyses/wizards";
+import { changeParamsTargets } from "./views/analyses/change-params";
 import * as React from "react";
 import { closeAll, isMac, isNative, newProject, onFocusChange, setTheme, type Theme } from "./native";
 import { THEME_CHANGED_EVENT, THEME_KEY, loadTheme } from "./lib/theme";
@@ -13,7 +14,7 @@ import { useDrawingSelection } from "./store/drawing-selection";
 import { zoomActualSize, zoomFitNode, zoomInNode, zoomOutNode } from "./store/use-zoom";
 import { insertPictureObject, newDrawingObject } from "./components/drawing-objects";
 import { removeWithConfirm, type DocumentActions } from "./store/use-document";
-import { NODE_NAMES, type DrawingObjectKind, type GraphType, type NodeType, type ProjectNode } from "./store/types";
+import { NODE_NAMES, type DrawingObjectKind, type GraphType, type NodeType } from "./store/types";
 import { TABLE_TYPE_OPTIONS } from "./views/tables";
 import { TABLE_DATA_EXPORT_FORMATS, exportTableData } from "./views/tables/table-data-export";
 import { analysisOptionsForTable, analysisOptionsKey } from "./views/analyses";
@@ -60,18 +61,6 @@ function edit(command: EditCommand) {
     window.dispatchEvent(new CustomEvent<EditCommand>("titer:edit", { detail: command }));
   }
 }
-
-/** Whether the Change Parameters menu entry is live for this node (seq 373):
- *  an analysis whose wizard can re-open it, unfrozen and not orphaned — and
- *  asking at least one question on its parent table (Issue 14). */
-const isEditableAnalysis = (
-  node: ProjectNode | undefined | null,
-  nodes: Record<string, ProjectNode>,
-): boolean => {
-  if (node?.type !== "analysis") return false;
-  const parent = node.parentId ? nodes[node.parentId] : undefined;
-  return canEditAnalysisParams(node, parent?.data, parent?.tableType).editable;
-};
 
 export function useAppMenu(doc: DocumentActions) {
   const store = useProjectStore();
@@ -241,6 +230,14 @@ export function useAppMenu(doc: DocumentActions) {
   // and the sheet Previous Sheet walks back to.
   const linkedIds = activeNode ? linkedSheetIds(activeNode, nodes, childOrder) : [];
   const previousId = activeNodeId ? pingPongTarget(recentNodeIds, activeNodeId) : null;
+  // Change Parameters targets (seq 373 + F12): the active analysis itself,
+  // or the analyses plotted on the active graph. The dep key below tracks
+  // their identities and frozen states, so the menu rebuilds when a plotted
+  // analysis freezes (Round 2 Issue 65's lesson: a stale enabled state).
+  const changeTargets = changeParamsTargets(nodes, activeNode);
+  const changeTargetsKey = changeTargets
+    .map((t) => `${t.nodeId}:${nodes[t.nodeId]?.frozen ? 1 : 0}`)
+    .join(",");
   // Re-run simulation (seq 243): the simulated table behind the active
   // graph — or the active table itself, when it is the simulated one.
   const simTableId =
@@ -594,20 +591,39 @@ export function useAppMenu(doc: DocumentActions) {
             enabled: hasTable,
             action: run((l, id) => l.store.openSelector({ kind: "new-analysis", tableId: id })),
           },
-          {
-            // Change Parameters (seq 373): re-opens the active analysis in
-            // its wizard, pre-filled from the stored params.
-            text: "Change Parameters…",
-            accelerator: "CmdOrCtrl+T",
-            enabled: isEditableAnalysis(activeNode, nodes),
-            action: () => {
-              // Re-check at click time — the node may have frozen since the menu opened.
-              const node = latest.current.store.activeNode;
-              if (isEditableAnalysis(node, latest.current.store.nodes)) {
-                latest.current.store.openSelector({ kind: "edit-analysis-params", nodeId: node!.id });
-              }
-            },
-          },
+          ...(changeTargets.length > 1
+            ? [
+                {
+                  // F12, several plotted analyses: one entry per analysis,
+                  // by name — a submenu parent takes no accelerator.
+                  text: "Change Parameters…",
+                  items: changeTargets.map((t) => ({
+                    text: t.label,
+                    action: () => {
+                      // Re-check at click time — the analysis may have frozen since the menu opened.
+                      const s = latest.current.store;
+                      if (changeParamsTargets(s.nodes, s.activeNode).some((x) => x.nodeId === t.nodeId))
+                        s.openSelector({ kind: "edit-analysis-params", nodeId: t.nodeId });
+                    },
+                  })),
+                },
+              ]
+            : [
+                {
+                  // Change Parameters (seq 373, F12): re-opens the active
+                  // analysis in its wizard, pre-filled from the stored
+                  // params — or, on a graph, the analysis plotted on it.
+                  text: "Change Parameters…",
+                  accelerator: "CmdOrCtrl+T",
+                  enabled: changeTargets.length === 1,
+                  action: () => {
+                    // Re-check at click time — the node may have frozen since the menu opened.
+                    const s = latest.current.store;
+                    const live = changeParamsTargets(s.nodes, s.activeNode);
+                    if (live.length === 1) s.openSelector({ kind: "edit-analysis-params", nodeId: live[0].nodeId });
+                  },
+                },
+              ]),
           {
             // Creates data, not a result — so it sits next to New Analysis…,
             // not inside the picker (see plan 22).
@@ -962,10 +978,10 @@ export function useAppMenu(doc: DocumentActions) {
     // active node id), so switching between two analysis nodes never
     // re-ran this effect and Change Parameters… kept the previous node's
     // enabled state. Track the node identity, its analysis type, and the
-    // editability gate itself.
+    // Change Parameters targets (identities + frozen states).
     activeNodeId,
     activeNode?.analysisType,
-    isEditableAnalysis(activeNode, nodes),
+    changeTargetsKey,
     activeNode?.type,
     activeNode?.frozen,
     drawingSelection,

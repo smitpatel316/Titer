@@ -320,6 +320,13 @@ import {
   type Question,
 } from "../src/views/analyses/wizards";
 import { initialAnswer, namesShortfall } from "../src/views/analyses/analysis-wizard";
+import {
+  changeParamsTargets,
+  editableTarget,
+  existingAnalysesFor,
+  typesForPickerValue,
+  uneditableReason,
+} from "../src/views/analyses/change-params";
 import { coxSurvivalColumns } from "../src/views/graphs/survival";
 import { checkNormality } from "../src/views/analyses/normality-check";
 import { addNote, applyDateAxis, applyNumberFormats, axesRangeInputs, baseLayout, centers, curveXs, errorOf, errors, fitLabels, groupedBarLayout, groupedScatterLayout, hasTableXAxis, heatmapLayout, jitter, labelOnAxes, legendRightMargin, legendWidthPx, logScaleOffered, movedText, numberTickformat, paintOf, perRowStats, perRowSummaryStats, rowValues, scatterOffsets, summaryErrorAt, summaryMeanColumn, textWidth, unlinkedAnalysisNote, vectorTraces, visibleOutline, whiskerBounds, withCaps, xErrorColumn, xyDrawn, xyLayout } from "../src/views/graphs/plot-helpers";
@@ -6268,6 +6275,114 @@ check("seq 373: wizardForAnalysis maps types to wizards, and canEditAnalysisPara
       /setAnalysisParams/.test(wizard),
     "wizard host lacks the edit branch (Apply + validate + setAnalysisParams)",
   );
+});
+
+// E7/E8/F6/F12 (wave 2): E8 + F6 shipped in seq 373 (the edit wizard and its
+// entry points); what was still missing is E7 (no dialog when re-running a
+// kind already performed on the table) and F12 (no Change Parameters from a
+// graph plotting analysis results). The table below has two one-sample-t
+// analyses (a1 live, a2 frozen), a descriptive-statistics analysis (a3),
+// a graph plotting a1 + a3 (g1), and a graph plotting only the frozen a2 (g2).
+check("E7/F12: re-analysis dialog + Change Parameters from a graph", () => {
+  const t1: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "Doses",
+    parentId: null,
+    tableType: "column",
+    data: seq373Column(),
+  };
+  const a1: ProjectNode = {
+    id: "a1",
+    type: "analysis",
+    name: "One-sample t",
+    parentId: "t1",
+    analysisType: "one-sample-t",
+    analysisParams: { sets: ["A"], hypotheticalValue: 5, gaussian: true, tails: "two-sided" },
+  };
+  const a2: ProjectNode = {
+    ...a1,
+    id: "a2",
+    name: "One-sample t (frozen)",
+    frozen: true,
+  };
+  const a3: ProjectNode = {
+    id: "a3",
+    type: "analysis",
+    name: "Descriptive statistics",
+    parentId: "t1",
+    analysisType: "descriptive-statistics",
+    analysisParams: { sets: ["A", "B", "C"] },
+  };
+  const g1: ProjectNode = {
+    id: "g1",
+    type: "graph",
+    name: "Plot",
+    parentId: "t1",
+    graphOptions: { ...newGraphOptions("xy-scatter"), sigAnalysisIds: ["a1", "a3"] },
+  };
+  const g2: ProjectNode = {
+    id: "g2",
+    type: "graph",
+    name: "Frozen plot",
+    parentId: "t1",
+    graphOptions: { ...newGraphOptions("xy-scatter"), sigAnalysisIds: ["a2"] },
+  };
+  const nodes = { t1, a1, a2, a3, g1, g2 };
+  const childOrder = { t1: ["a1", "a2", "a3", "g1", "g2"] };
+  const ids = (ns: ProjectNode[]) => ns.map((n) => n.id);
+
+  // The picker value resolves to the concrete tests its wizard can produce.
+  deepStrictEqual(typesForPickerValue("one-sample-t"), ["one-sample-t"]);
+  deepStrictEqual(typesForPickerValue("compare-many-groups"), ["anova", "kruskal-wallis", "rm-anova", "friedman"]);
+  deepStrictEqual(typesForPickerValue("interpolate"), ["nonlinear-regression"]);
+
+  // E7: same-kind analyses on this table, in outline order — frozen ones
+  // included (the dialog lists the kind, editability is decided separately).
+  deepStrictEqual(ids(existingAnalysesFor(nodes, childOrder, "t1", ["one-sample-t"])), ["a1", "a2"]);
+  deepStrictEqual(ids(existingAnalysesFor(nodes, childOrder, "t1", ["descriptive-statistics"])), ["a3"]);
+  deepStrictEqual(existingAnalysesFor(nodes, childOrder, "t1", ["anova"]), []);
+  deepStrictEqual(existingAnalysesFor(nodes, childOrder, "t9", ["one-sample-t"]), []);
+  // The dialog offers the most recent editable one; a frozen-only set has
+  // none, and the reason names why.
+  strictEqual(editableTarget(nodes, [a1, a2])?.id, "a1");
+  strictEqual(editableTarget(nodes, [a2]), undefined);
+  ok(/frozen/i.test(uneditableReason(nodes, [a2]) ?? ""), "frozen-only reason doesn't name the freeze");
+
+  // F6: a results sheet (an analysis node) offers itself; a frozen one none.
+  deepStrictEqual(changeParamsTargets(nodes, a1), [{ nodeId: "a1", label: "One-sample t" }]);
+  deepStrictEqual(changeParamsTargets(nodes, a2), []);
+  // F12: a graph offers the analyses plotted on it that are editable, in
+  // plotted order; a graph plotting only a frozen analysis offers none.
+  deepStrictEqual(changeParamsTargets(nodes, g1), [
+    { nodeId: "a1", label: "One-sample t" },
+    { nodeId: "a3", label: "Descriptive statistics" },
+  ]);
+  deepStrictEqual(changeParamsTargets(nodes, g2), []);
+  deepStrictEqual(changeParamsTargets(nodes, t1), []);
+
+  // The entry points exist: the guard in the shared launcher, the dialog
+  // with Prism's two options verbatim, the menu (submenu when several are
+  // plotted), the sidebar graph context, and the mounted dialog.
+  const launcher = readFileSync("src/views/analyses/use-analysis-launcher.ts", "utf8");
+  ok(/kind: "re-analysis"/.test(launcher), "launcher never opens the re-analysis dialog");
+  ok(/skipReanalysisGuard/.test(launcher), "launcher has no skip for the dialog's Analyze-again choice");
+  ok(/existingAnalysesFor/.test(launcher), "launcher doesn't check for existing analyses");
+  const dialog = readFileSync("src/views/analyses/re-analysis-dialog.tsx", "utf8");
+  ok(
+    /Analyze this table again, creating a new results sheet\./.test(dialog) &&
+      /Change the parameters of the existing analysis, modifying the existing results\./.test(dialog),
+    "dialog lacks Prism's two re-analysis options verbatim",
+  );
+  ok(/edit-analysis-params/.test(dialog), "dialog never opens the edit wizard");
+  ok(/skipReanalysisGuard: true/.test(dialog), "dialog's Analyze-again doesn't skip the guard");
+  const menu = readFileSync("src/app-menu.ts", "utf8");
+  ok(/changeParamsTargets/.test(menu), "Analysis menu doesn't read the Change Parameters targets");
+  ok(/items: changeTargets\.map/.test(menu), "menu has no per-analysis submenu for several plotted analyses");
+  const sidebar = readFileSync("src/components/project-sidebar.tsx", "utf8");
+  ok(/graphTargets/.test(sidebar), "navigator graph context has no Change Parameters targets");
+  const shell = readFileSync("src/components/app-shell.tsx", "utf8");
+  ok(/<ReanalysisDialog \/>/.test(shell), "app shell doesn't mount the re-analysis dialog");
 });
 
 // Issue 14 (cycle 42): a wizard that asks nothing on its table must not be
@@ -23872,7 +23987,9 @@ check("r2-65: UI/menu minor defects — single Grubbs' table, single Fill Down, 
   ok(/text: "New Info Sheet…",\s*accelerator: "CmdOrCtrl\+Shift\+I"/.test(menu), "New Info Sheet… takes CmdOrCtrl+Shift+I");
   // 4. useAppMenu's dep array held only `activeNodeId !== null` (a boolean),
   // so switching between two analysis nodes never re-ran the menu effect and
-  // Change Parameters… kept the previous node's enabled state.
+  // Change Parameters… kept the previous node's enabled state. The gate is
+  // now `changeTargetsKey` (E7/F12: the targets' identities + frozen states,
+  // covering a graph's plotted analyses too) — the dep array must track it.
   const menuEffect = menu.slice(menu.indexOf("export function useAppMenu"));
   const depStart = menuEffect.lastIndexOf("}, [");
   ok(depStart >= 0, "useAppMenu dep array exists");
@@ -23880,7 +23997,7 @@ check("r2-65: UI/menu minor defects — single Grubbs' table, single Fill Down, 
   ok(!depArray.includes("activeNodeId !== null"), "dep array must not reduce the active node to a boolean");
   ok(depArray.includes("activeNodeId,"), "dep array must track the active node identity");
   ok(depArray.includes("activeNode?.analysisType"), "dep array must track the active analysis type");
-  ok(depArray.includes("isEditableAnalysis(activeNode, nodes)"), "dep array must track the Change Parameters… editability gate");
+  ok(depArray.includes("changeTargetsKey"), "dep array must track the Change Parameters… editability gate");
 });
 
 check("seq 216: BMP is 24-bit bottom-up BGR with DPI in the header", () => {
