@@ -24958,53 +24958,61 @@ check("TITER-591 round 2 P2: Exact fit is invariant to shifting a covariate by 1
   close(b.high, a.high!, 1e-3, "shifted profile high");
 });
 
-// SCRATCH-591-r3 — TEMPORARY exploration, delete before finishing.
-// Reproduces the round-3 defects and hunts for a deterministic P2 trigger.
-check("SCRATCH-591-r3 exploration", async () => {
-  const rows12: [string, string, string, string][] = [
-    ["", "1", "1", "1.1"],
-    ["", "2", "1", "0.1"],
-    ["", "2", "1", "1.6"],
-    ["", "3", "0", "0.5"],
-    ["", "4", "1", "-0.4"],
-    ["", "5", "0", "0.8"],
-    ["", "6", "1", "1.4"],
-    ["", "7", "1", "-0.8"],
-    ["", "8", "0", "-1.7"],
-    ["", "9", "1", "0.3"],
-    ["", "10", "0", "-0.2"],
-    ["", "11", "1", "-1.1"],
-  ];
-  const show = (label: string, out: unknown) => {
-    if (out && typeof out === "object" && "error" in (out as Record<string, unknown>)) {
-      console.log(`${label}: ERROR: ${(out as { error: string }).error}`);
-    } else {
-      const o = out as { coefficients?: { term: string; estimate: number | null; low: number | null; high: number | null }[]; notes?: string };
-      console.log(
-        `${label}: ${JSON.stringify(o.coefficients?.map((c) => [c.term, c.estimate, c.low, c.high]))} notes-tail=${JSON.stringify((o.notes ?? "").slice(-160))}`,
-      );
-    }
-  };
-  const shifted12 = (extra: (r: string[]) => string[]) =>
-    ({
-      columns: ["Title", "Time", "Status", "X", "Z"],
-      rows: rows12.map((r) => ["", r[1], r[2], String(Number(r[3]) + 1000), ...extra(r)]),
-    }) as TableData;
-  const params = { time: "Time", status: "Status", covariates: ["X"] };
-  // P1: shifted Efron / Breslow, single covariate.
-  const shifted1: TableData = {
+// TITER-591 round 3 (Codex CHANGES REQUESTED on fca79b95): two defects
+// in the Efron/Breslow profile path. P1 — the Breslow/Efron denominators
+// are sums of exponentials, and exp(xb) overflows past xb ~ 709, so a
+// covariate shifted by 1,000 made Efron crash ("missing value where
+// TRUE/FALSE needed") and Breslow return both bounds null. The
+// denominators are log-sum-exp now, so the fit is invariant to a
+// location shift in every tie mode, including the Efron profile path
+// used by the Exact fallback (a tied group over 12 events).
+check("TITER-591 round 3 P1: Efron and Breslow profile intervals are invariant to shifting a covariate by 1,000", async () => {
+  const base: TableData = {
     columns: ["Title", "Time", "Status", "X"],
-    rows: rows12.map((r) => ["", r[1], r[2], String(Number(r[3]) + 1000)]),
+    rows: [
+      ["", "1", "1", "1.1"],
+      ["", "2", "1", "0.1"],
+      ["", "2", "1", "1.6"],
+      ["", "3", "0", "0.5"],
+      ["", "4", "1", "-0.4"],
+      ["", "5", "0", "0.8"],
+      ["", "6", "1", "1.4"],
+      ["", "7", "1", "-0.8"],
+      ["", "8", "0", "-1.7"],
+      ["", "9", "1", "0.3"],
+      ["", "10", "0", "-0.2"],
+      ["", "11", "1", "-1.1"],
+    ],
   };
-  show(
-    "P1 shifted efron",
-    await runAnalysis("cox-proportional-hazards", shifted1, { ...params, ties: "efron", interval: "profile" }),
-  );
-  show(
-    "P1 shifted breslow",
-    await runAnalysis("cox-proportional-hazards", shifted1, { ...params, ties: "breslow", interval: "profile" }),
-  );
-  // P1 fallback: 13 tied events at time 2, ties=exact (falls back to Efron).
+  const shifted: TableData = {
+    columns: base.columns,
+    rows: base.rows.map((r) => ["", r[1], r[2], String(Number(r[3] ?? 0) + 1000)]),
+  };
+  const params = { time: "Time", status: "Status", covariates: ["X"] };
+  const runCox = async (data: TableData, ties: "efron" | "breslow" | "exact") => {
+    const out = await runAnalysis("cox-proportional-hazards", data, { ...params, ties, interval: "profile" });
+    if ("error" in out) throw new Error(out.error);
+    return out;
+  };
+  for (const [ties, beta, low, high] of [
+    ["efron", 0.94395, 1.0446, 7.9135],
+    ["breslow", 0.92016, 1.0258, 7.6461],
+  ] as const) {
+    const a = (await runCox(base, ties)).coefficients![0]!;
+    const b = (await runCox(shifted, ties)).coefficients![0]!;
+    // The old code errored the shifted Efron fit and returned null
+    // bounds for shifted Breslow; the shifted fit must equal the
+    // unshifted one, and both must equal the values Codex specified.
+    close(b.estimate, a.estimate!, 1e-4, `${ties} shifted beta`);
+    close(b.low, a.low!, 1e-3, `${ties} shifted profile low`);
+    close(b.high, a.high!, 1e-3, `${ties} shifted profile high`);
+    close(a.estimate, beta, 1e-4, `${ties} beta`);
+    close(a.low, low, 1e-3, `${ties} profile low`);
+    close(a.high, high, 1e-3, `${ties} profile high`);
+  }
+  // Exact fallback: 13 tied events at time 2 fall back to Efron for the
+  // coefficients and the profile intervals — the shifted fallback must
+  // match the unshifted one.
   const fb13: TableData = {
     columns: ["Title", "Time", "Status", "X"],
     rows: [
@@ -25018,42 +25026,24 @@ check("SCRATCH-591-r3 exploration", async () => {
     columns: fb13.columns,
     rows: fb13.rows.map((r) => ["", r[1], r[2], String(Number(r[3] ?? 0) + 1000)]),
   };
-  show("P1 fallback unshifted exact", await runAnalysis("cox-proportional-hazards", fb13, { ...params, ties: "exact", interval: "profile" }));
-  show("P1 fallback shifted exact", await runAnalysis("cox-proportional-hazards", fb13s, { ...params, ties: "exact", interval: "profile" }));
-  // P2 candidate (a): separating nuisance Z (events 0, censored 1).
-  const sepZ: TableData = {
-    columns: ["Title", "Time", "Status", "X", "Z"],
-    rows: rows12.map((r) => ["", r[1], r[2], r[3], r[2] === "1" ? "0" : "1"]),
-  };
-  show(
-    "P2 sep-Z efron",
-    await runAnalysis("cox-proportional-hazards", sepZ, { time: "Time", status: "Status", covariates: ["X", "Z"], ties: "efron", interval: "profile" }),
-  );
-  // P2 candidate (b): nearly-collinear Z = X + 1e-6 * (row index).
-  const ncoll: TableData = {
-    columns: ["Title", "Time", "Status", "X", "Z"],
-    rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(Number(r[3]) + (i + 1) * 1e-6)]),
-  };
-  show(
-    "P2 near-collinear efron",
-    await runAnalysis("cox-proportional-hazards", ncoll, { time: "Time", status: "Status", covariates: ["X", "Z"], ties: "efron", interval: "profile" }),
-  );
-  // P2 candidate (c): huge-scale nuisance Z (~1e6).
-  const huge: TableData = {
-    columns: ["Title", "Time", "Status", "X", "Z"],
-    rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(1e6 + (i + 1) * 1e5)]),
-  };
-  show(
-    "P2 huge-scale-Z efron",
-    await runAnalysis("cox-proportional-hazards", huge, { time: "Time", status: "Status", covariates: ["X", "Z"], ties: "efron", interval: "profile" }),
-  );
-  void shifted12;
+  const fa = (await runCox(fb13, "exact")).coefficients![0]!;
+  const fb = (await runCox(fb13s, "exact")).coefficients![0]!;
+  close(fb.estimate, fa.estimate!, 1e-4, "exact-fallback shifted beta");
+  close(fb.low, fa.low!, 1e-3, "exact-fallback shifted profile low");
+  close(fb.high, fa.high!, 1e-3, "exact-fallback shifted profile high");
 });
 
-// SCRATCH-591-r3b — TEMPORARY exploration for the P2 trigger: poorly
-// scaled nuisance covariates (the inner BFGS has no parscale, so a
-// nuisance spanning wildly different scales can fail to converge).
-check("SCRATCH-591-r3b P2 trigger hunt", async () => {
+// P2 — a thrown or non-finite nuisance fit used to become -1e10, which
+// the LR inversion read as a valid crossing and turned into a finite
+// endpoint; a finite result with nonzero convergence went through the
+// same way. A failed evaluation is NA now, the bound search treats it
+// as unknown (never a crossing), and the notes say the interval could
+// not be computed instead of calling it unbounded. The fixtures below
+// separate the two cases: a nuisance at 1e6 scale makes the inner BFGS
+// fail to converge (failure), the same shape at 1e-3 scale makes the
+// likelihood genuinely never fall to the 95% level (unbounded), and at
+// 1e3 scale the optimizer still converges (finite bounds).
+check("TITER-591 round 3 P2: a failed profile evaluation cannot create a finite endpoint", async () => {
   const rows12: [string, string, string, string][] = [
     ["", "1", "1", "1.1"],
     ["", "2", "1", "0.1"],
@@ -25068,89 +25058,73 @@ check("SCRATCH-591-r3b P2 trigger hunt", async () => {
     ["", "10", "0", "-0.2"],
     ["", "11", "1", "-1.1"],
   ];
-  const show = (label: string, out: unknown) => {
-    if (out && typeof out === "object" && "error" in (out as Record<string, unknown>)) {
-      console.log(`${label}: ERROR: ${(out as { error: string }).error}`);
-    } else {
-      const o = out as { coefficients?: { term: string; estimate: number | null; low: number | null; high: number | null }[]; notes?: string };
-      console.log(
-        `${label}: ${JSON.stringify(o.coefficients?.map((c) => [c.term, c.estimate, c.low, c.high]))} notes-tail=${JSON.stringify((o.notes ?? "").slice(-200))}`,
-      );
-    }
+  const runCox = async (data: TableData, covariates: string[]) => {
+    const out = await runAnalysis("cox-proportional-hazards", data, { time: "Time", status: "Status", covariates, ties: "efron", interval: "profile" });
+    if ("error" in out) throw new Error(out.error);
+    return out;
   };
   const patA = [0.5, -1.2, 0.8, -0.3, 1.5, -0.7, 0.2, -1.0, 0.9, -0.1, 1.1, -0.6];
   const patB = [1.3, -0.8, 0.4, -1.5, 0.7, -0.2, 1.0, -0.9, 0.3, -1.1, 0.6, -0.4];
-  // (d) two nuisance covariates at wildly different scales.
-  const scaled: TableData = {
-    columns: ["Title", "Time", "Status", "X", "Z1", "Z2"],
-    rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(patA[i]! * 0.001), String(patB[i]! * 1000)]),
-  };
-  show(
-    "P2 scaled-nuisance efron",
-    await runAnalysis("cox-proportional-hazards", scaled, { time: "Time", status: "Status", covariates: ["X", "Z1", "Z2"], ties: "efron", interval: "profile" }),
-  );
-  // (f) single huge-scale nuisance, uncorrelated with time.
-  const huge2: TableData = {
+  // (f) A nuisance at 1e6 scale: the inner BFGS cannot converge, so the
+  // profile likelihood cannot be evaluated there. On the old code the
+  // -1e10 penalty read as a crossing and the Z interval came back with
+  // finite endpoints; now both bounds are missing and the notes say the
+  // interval could not be computed.
+  const huge: TableData = {
     columns: ["Title", "Time", "Status", "X", "Z"],
     rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(1e6 + patB[i]! * 1e5)]),
   };
-  show(
-    "P2 huge-scale-Z2 efron",
-    await runAnalysis("cox-proportional-hazards", huge2, { time: "Time", status: "Status", covariates: ["X", "Z"], ties: "efron", interval: "profile" }),
-  );
-  // (g) single tiny-scale nuisance.
+  const hf = await runCox(huge, ["X", "Z"]);
+  const hz = hf.coefficients!.find((c) => c.term === "Z")!;
+  strictEqual(hz.low, null, "huge-scale Z profile low must be missing, not fabricated");
+  strictEqual(hz.high, null, "huge-scale Z profile high must be missing, not fabricated");
+  ok(hf.notes.includes("The profile-likelihood interval for “Z” could not be computed on the lower and upper side"), "huge-scale Z must be reported as could-not-be-computed");
+  ok(!hf.notes.includes("unbounded"), "huge-scale Z must not be called unbounded");
+  // The X interval on the same fit is finite — the failure is confined
+  // to the covariate whose profile could not be evaluated.
+  const hx = hf.coefficients!.find((c) => c.term === "X")!;
+  ok(hx.low !== null && hx.high !== null, "X interval stays finite on the huge-scale fit");
+  // (g) The same Z shape at 1e-3 scale: the optimizer converges and the
+  // likelihood genuinely never falls to the 95% level, so the bounds
+  // are missing AND the notes call them unbounded — the two kinds of
+  // missing bound are told apart.
   const tiny: TableData = {
     columns: ["Title", "Time", "Status", "X", "Z"],
     rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(patA[i]! * 0.001)]),
   };
-  show(
-    "P2 tiny-scale-Z efron",
-    await runAnalysis("cox-proportional-hazards", tiny, { time: "Time", status: "Status", covariates: ["X", "Z"], ties: "efron", interval: "profile" }),
-  );
-  // (f2/f3) same Z shape as (f) at 1000x / 1e6x smaller scale, plus the
-  // Wald SEs for the original (f) — discriminates a step-size /
-  // tolerance artifact from a failed-evaluation artifact.
-  const showSe = (label: string, out: unknown) => {
-    if (out && typeof out === "object" && "error" in (out as Record<string, unknown>)) {
-      console.log(`${label}: ERROR: ${(out as { error: string }).error}`);
-    } else {
-      const o = out as { coefficients?: { term: string; estimate: number | null; stdError: number | null; low: number | null; high: number | null }[] };
-      console.log(`${label}: ${JSON.stringify(o.coefficients?.map((c) => [c.term, c.estimate, c.stdError, c.low, c.high]))}`);
-    }
-  };
-  const huge2f: TableData = {
-    columns: ["Title", "Time", "Status", "X", "Z"],
-    rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(1e6 + patB[i]! * 1e5)]),
-  };
-  showSe(
-    "P2 (f) wald SEs",
-    await runAnalysis("cox-proportional-hazards", huge2f, { time: "Time", status: "Status", covariates: ["X", "Z"], ties: "efron" }),
-  );
+  const tf = await runCox(tiny, ["X", "Z"]);
+  const tz = tf.coefficients!.find((c) => c.term === "Z")!;
+  strictEqual(tz.low, null, "tiny-scale Z profile low is unbounded");
+  strictEqual(tz.high, null, "tiny-scale Z profile high is unbounded");
+  ok(tf.notes.includes("The profile-likelihood interval for “Z” is unbounded on the lower and upper side"), "tiny-scale Z must be reported as unbounded");
+  ok(!tf.notes.includes("could not be computed"), "tiny-scale Z must not be reported as a failure");
+  // (f2) The same Z shape at 1e3 scale: the optimizer still converges,
+  // so the Z interval is finite — the failure is a convergence limit,
+  // not the new code giving up on scaled nuisances generally.
   const f2: TableData = {
     columns: ["Title", "Time", "Status", "X", "Z"],
     rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(1e3 + patB[i]! * 1e2)]),
   };
-  show(
-    "P2 (f2) Z=1e3-scale efron",
-    await runAnalysis("cox-proportional-hazards", f2, { time: "Time", status: "Status", covariates: ["X", "Z"], ties: "efron", interval: "profile" }),
-  );
-  const f3: TableData = {
-    columns: ["Title", "Time", "Status", "X", "Z"],
-    rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(1 + patB[i]! * 0.1)]),
+  const f2z = (await runCox(f2, ["X", "Z"])).coefficients!.find((c) => c.term === "Z")!;
+  ok(f2z.low !== null && f2z.high !== null, "1e3-scale Z interval is finite");
+  close(f2z.low, 0.9919, 1e-3, "1e3-scale Z profile low");
+  close(f2z.high, 1.0123, 1e-3, "1e3-scale Z profile high");
+  // (d) Two nuisances at wildly different scales in one fit: Z2's
+  // interval could not be computed while Z1's bounds are also missing
+  // — the failure verdict is attached to its covariate, not smeared
+  // across the fit.
+  const scaled: TableData = {
+    columns: ["Title", "Time", "Status", "X", "Z1", "Z2"],
+    rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(patA[i]! * 0.001), String(patB[i]! * 1000)]),
   };
-  show(
-    "P2 (f3) Z=1-scale efron",
-    await runAnalysis("cox-proportional-hazards", f3, { time: "Time", status: "Status", covariates: ["X", "Z"], ties: "efron", interval: "profile" }),
-  );
-
-  // MICRO-EXPERIMENT: does R's uniroot error on NA, or swallow it and
-  // return a root? Decides whether the P2 NA must throw instead.
-  const uni = await evalNamedVector(
-    "c(step=tryCatch(uniroot(function(x) ifelse(x<0.5,-1,NA_real_),c(0,1))$root,error=function(e) NA_real_), " +
-      "lin=tryCatch(uniroot(function(x) x-0.3,c(0,1))$root,error=function(e) NA_real_), " +
-      "mix=tryCatch(uniroot(function(x) ifelse(x<0.3,-1,ifelse(x<0.6,NA_real_,1)),c(0,1))$root,error=function(e) NA_real_))",
-  );
-  console.log(`uniroot-NA micro: ${JSON.stringify(uni)}`);
+  const sf = await runCox(scaled, ["X", "Z1", "Z2"]);
+  const sz1 = sf.coefficients!.find((c) => c.term === "Z1")!;
+  const sz2 = sf.coefficients!.find((c) => c.term === "Z2")!;
+  strictEqual(sz1.low, null, "scaled Z1 profile low is missing");
+  strictEqual(sz1.high, null, "scaled Z1 profile high is missing");
+  strictEqual(sz2.low, null, "scaled Z2 profile low is missing");
+  strictEqual(sz2.high, null, "scaled Z2 profile high is missing");
+  ok(sf.notes.includes("The profile-likelihood interval for “Z2” could not be computed on the lower and upper side"), "scaled Z2 must be reported as could-not-be-computed");
 });
 
 
