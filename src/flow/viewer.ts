@@ -11,7 +11,7 @@
 // are capped/downsampled to FLOW_SCATTER_CAP.
 
 import { getColumn, sampleStats } from "./store";
-import type { FlowTransformRef } from "./sample";
+import type { FlowPopulationPredicate, FlowTransformRef } from "./sample";
 import { applyTransformValue, flowAxisTicks, transformFromRef } from "./transforms";
 import {
   bin2D,
@@ -42,6 +42,16 @@ export interface FlowPlotOptions {
    *  store's `applyTransform`, not this). */
   xTransform?: FlowTransformRef;
   yTransform?: FlowTransformRef;
+  /** Backgating (seq 450, F3): a population's events, highlighted on
+   *  this parameter pair as a second scatter trace — additive only, the
+   *  base plot is unchanged. `indices` are the population's event
+   *  indices (from `resolvePopulationIndices`); the trace is capped the
+   *  same way the base scatter is. */
+  highlightPopulation?: { indices: readonly number[]; name: string };
+  /** Gate overlay (seq 450, F3): the drawn gate shapes for this
+   *  parameter pair, as Plotly layout shapes. Range / boolean
+   *  predicates have no 2-D geometry and contribute no shape. */
+  gateOverlay?: FlowPopulationPredicate[];
 }
 
 /** A rectangular population gate on two parameters (the per-population
@@ -124,27 +134,114 @@ const pick = <T>(values: Float32Array, idx: Uint32Array): T[] => {
   return out as T[];
 };
 
+/** One gate predicate as a Plotly layout shape (seq 450, F3), or null
+ *  when the predicate has no 2-D geometry on this plot (range / boolean
+ *  gates, or a gate on other parameters). Rects are native rects;
+ *  polygons and ellipses are SVG paths (ellipses sampled at 64 points,
+ *  rotation applied); quadrants are full-height / full-width divider
+ *  lines at the thresholds. */
+export function gateShapeForPredicate(
+  predicate: FlowPopulationPredicate,
+  xParam: string,
+  yParam: string,
+): Record<string, unknown> | null {
+  const line = { color: "#ef4444", width: 2 };
+  const fill = "rgba(239,68,68,0.05)";
+  switch (predicate.kind) {
+    case "rect": {
+      if (predicate.xParam !== xParam || predicate.yParam !== yParam) return null;
+      return { type: "rect", x0: predicate.xMin, y0: predicate.yMin, x1: predicate.xMax, y1: predicate.yMax, xref: "x", yref: "y", line, fillcolor: fill };
+    }
+    case "polygon": {
+      if (predicate.xParam !== xParam || predicate.yParam !== yParam) return null;
+      const path = predicate.vertices.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x},${y}`).join(" ") + " Z";
+      return { type: "path", path, xref: "x", yref: "y", line, fillcolor: fill };
+    }
+    case "ellipse": {
+      if (predicate.xParam !== xParam || predicate.yParam !== yParam) return null;
+      const theta = ((predicate.rotation ?? 0) * Math.PI) / 180;
+      const cos = Math.cos(theta);
+      const sin = Math.sin(theta);
+      const points: string[] = [];
+      for (let k = 0; k <= 64; k++) {
+        const a = (2 * Math.PI * k) / 64;
+        const px = predicate.rx * Math.cos(a);
+        const py = predicate.ry * Math.sin(a);
+        const x = predicate.cx + px * cos - py * sin;
+        const y = predicate.cy + px * sin + py * cos;
+        points.push(`${k === 0 ? "M" : "L"}${x},${y}`);
+      }
+      return { type: "path", path: points.join(" ") + " Z", xref: "x", yref: "y", line, fillcolor: fill };
+    }
+    case "quadrant": {
+      if (predicate.xParam !== xParam || predicate.yParam !== yParam) return null;
+      return {
+        type: "line",
+        x0: predicate.xThreshold,
+        x1: predicate.xThreshold,
+        y0: 0,
+        y1: 1,
+        xref: "x",
+        yref: "paper",
+        line,
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+/** The gate shapes for a list of predicates on this plot. */
+export function gateShapesForPredicates(
+  predicates: readonly FlowPopulationPredicate[],
+  xParam: string,
+  yParam: string,
+): Record<string, unknown>[] {
+  return predicates
+    .map((p) => gateShapeForPredicate(p, xParam, yParam))
+    .filter((s): s is Record<string, unknown> => s !== null);
+}
+
 /** Dot plot: WebGL scattergl, density-aware by construction — the capped
  *  overlay sits on the full-data computation underneath, never 1:1. */
 export function buildFlowDotPlot(opts: FlowPlotOptions): FlowFigure {
   const [x, y] = columnsFor(opts.sampleId, opts.xParam, opts.yParam, opts.xTransform, opts.yTransform);
   const idx = plottedIndices(opts.sampleId, opts.downsampleCap ?? FLOW_SCATTER_CAP);
+  const data: unknown[] = [
+    {
+      type: "scattergl",
+      mode: "markers",
+      x: pick<number>(x, idx),
+      y: pick<number>(y, idx),
+      marker: { color: "#3b82f6", size: 4, opacity: 0.6 },
+      showlegend: false,
+    },
+  ];
+  // Backgating (F3): the highlighted population's events as a second,
+  // capped scatter trace on the same axes.
+  if (opts.highlightPopulation) {
+    const { indices, name } = opts.highlightPopulation;
+    const cap = opts.downsampleCap ?? FLOW_SCATTER_CAP;
+    const kept = indices.length > cap ? downsampleIndices(indices.length, cap, 7).map((k) => indices[k]) : [...indices];
+    const hi = Uint32Array.from(kept);
+    data.push({
+      type: "scattergl",
+      mode: "markers",
+      name,
+      x: pick<number>(x, hi),
+      y: pick<number>(y, hi),
+      marker: { color: "#ef4444", size: 5, opacity: 0.9 },
+      showlegend: true,
+    });
+  }
+  const shapes = opts.gateOverlay ? gateShapesForPredicates(opts.gateOverlay, opts.xParam, opts.yParam) : [];
   return {
-    data: [
-      {
-        type: "scattergl",
-        mode: "markers",
-        x: pick<number>(x, idx),
-        y: pick<number>(y, idx),
-        marker: { color: "#3b82f6", size: 4, opacity: 0.6 },
-        showlegend: false,
-      },
-    ],
+    data,
     layout: layoutFor(
       `Dot plot: ${opts.yParam} vs ${opts.xParam}`,
       opts.xParam,
       opts.yParam,
-      {},
+      shapes.length ? { shapes } : {},
       axisTicks(opts.xTransform),
       axisTicks(opts.yTransform),
     ),

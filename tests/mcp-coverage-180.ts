@@ -46,7 +46,7 @@
 // 2.0, which adds titer_read_error_log; 81 since seq 443, FlowJo F1c,
 // which adds titer_import_fcs; 82 since seq 447, FlowJo F2a, which adds
 // titer_apply_flow_compensation; 83 since seq 448, FlowJo F2b, which adds
-// titer_transform_flow_parameter; 84 since seq 449, FlowJo F2c, which adds titer_flow_population_stats),
+// titer_transform_flow_parameter; 84 since seq 449, FlowJo F2c, which adds titer_flow_population_stats; 87 since seq 450, FlowJo F3, which adds titer_create_flow_gate + titer_list_flow_gates + titer_apply_flow_gates),
 // 61 AnalysisType variants / schema keys / runner keys (was 54; 60 since
 // seq 177 select-transform; 61 since #46 compare-slopes).
 // ONE correction vs the audit stands: row 178 said GAP, but Compact
@@ -263,7 +263,7 @@ const scopeText = (scope: string): string => {
   }
 };
 
-const EXPECTED_TOOL_COUNT = 84;
+const EXPECTED_TOOL_COUNT = 87;
 const EXPECTED_ANALYSIS_TYPES = 61;
 const META_OFFERINGS = new Set(["compare-many-groups", "interpolate", "transform"]);
 
@@ -782,7 +782,7 @@ const ROWS: Row[] = [
     item: "1.7.4 allowlist",
     title: "1.7.4 allowlist groups",
     status: "covered",
-    note: "11 groups covering all 84 tools exactly once; default = read group only.",
+    note: "11 groups covering all 87 tools exactly once; default = read group only.",
     checks: [{ kind: "invariant", name: "allowlist" }],
   },
   {
@@ -799,6 +799,30 @@ const ROWS: Row[] = [
       { kind: "sourceContains", file: "mcp.rs", text: "apply-flow-compensation" },
       { kind: "sourceContains", file: "mcpDispatch", text: "apply-flow-compensation" },
       { kind: "sourceContains", file: "mcpDispatch", text: "executeApplyFlowCompensation" },
+    ],
+  },
+  {
+    item: "FlowJo F3",
+    title: "FlowJo F3 gating (seq 450): titer_create_flow_gate + titer_list_flow_gates + titer_apply_flow_gates",
+    status: "covered",
+    note: "Rect/polygon/ellipse/quadrant/range/boolean gates on a sample's gating tree, evaluated on compensated + transformed values in the Rust engine; lives in the flow allowlist group, off by default with the flow toggle.",
+    checks: [
+      {
+        kind: "tools",
+        tools: ["titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates"],
+      },
+      { kind: "toolGroup", group: "flow", tool: "titer_create_flow_gate" },
+      { kind: "toolGroup", group: "flow", tool: "titer_list_flow_gates" },
+      { kind: "toolGroup", group: "flow", tool: "titer_apply_flow_gates" },
+      { kind: "sourceContains", file: "mcp.rs", text: "create-flow-gate" },
+      { kind: "sourceContains", file: "mcp.rs", text: "list-flow-gates" },
+      { kind: "sourceContains", file: "mcp.rs", text: "apply-flow-gates" },
+      { kind: "sourceContains", file: "mcpDispatch", text: "create-flow-gate" },
+      { kind: "sourceContains", file: "mcpDispatch", text: "list-flow-gates" },
+      { kind: "sourceContains", file: "mcpDispatch", text: "apply-flow-gates" },
+      { kind: "sourceContains", file: "mcpDispatch", text: "executeCreateFlowGate" },
+      { kind: "sourceContains", file: "mcpDispatch", text: "executeListFlowGates" },
+      { kind: "sourceContains", file: "mcpDispatch", text: "executeApplyFlowGates" },
     ],
   },
   {
