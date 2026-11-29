@@ -154,6 +154,7 @@ import {
   applySummaryFormatNested,
   applySummaryFormatXY,
   changeXFormat,
+  columnsDeleted,
   convertCommaDecimals,
   deleteColumns,
   deleteRows,
@@ -1809,6 +1810,11 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
           }
           next = deleteColumns(data, at, count);
           if (next === data) throw jobErr(job, "cannot delete the table's last data column — a table keeps at least one.");
+          // TITER-588 follow-up 3: the deletion carries its column-move, so
+          // a fit pinned to a deleted column is orphaned and survivors
+          // remap — without it the fit keeps the old slot, which a
+          // same-titled surviving column silently rebinds it to.
+          move = columnsDeleted(data, at, count);
           label = `Delete ${plural(data.columns.length - next.columns.length, "Column")}`;
           break;
         }

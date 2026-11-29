@@ -10,6 +10,7 @@
 // them so they stay attached to their values. (Graphs follow on their own: see
 // store/references.ts.)
 import type { LinkedPaste, RowGroup, TableData, TableErrorFormat, TableType } from "../../store/types";
+import type { TableMove } from "../../store/references";
 import type { CellBackgroundColor } from "../../lib/cell-colors";
 import { tableErrorFormat } from "../../store/types";
 import { isXColumnFormat, sameConversion, type XColumnFormat, type XConversion } from "../../lib/date-time";
@@ -306,6 +307,20 @@ export const rowsInserted = (at: number, count: number) => (r: number) => (r >= 
 /** Where each row goes when `count` rows are deleted from row `at` (null: deleted). */
 export const rowsDeleted = (at: number, count: number) => (r: number) =>
   r < at ? r : r >= at + count ? r - count : null;
+
+/** The column-move a column deletion carries (TITER-588 follow-up 3): the
+ *  surviving columns' old indices in order (permuteColumns-style), plus the
+ *  deleted columns with their titles — a fit pinned by column index to a
+ *  deleted column is orphaned by the store funnel, and survivors remap
+ *  through the permutation. The clamp matches deleteColumns, so the move
+ *  always agrees with the edit; a no-op deletion carries an empty move. */
+export function columnsDeleted(data: TableData, at: number, count: number): TableMove {
+  const n = Math.min(count, data.columns.length - 2);
+  if (n <= 0) return {};
+  const deleted = Array.from({ length: n }, (_, i) => ({ index: at + i, name: data.columns[at + i]! }));
+  const permuted = data.columns.map((_, c) => c).filter((c) => c < at || c >= at + n);
+  return { permuted, deleted };
+}
 
 export function insertRows(data: TableData, at: number, count: number): TableData {
   if (at >= data.rows.length) return data; // the grid already shows empty rows there

@@ -186,6 +186,7 @@ import {
   changeXFormat,
   clearDecimalsForRange,
   columnsBeyond,
+  columnsDeleted,
   convertColumnToNested,
   convertCommaDecimals,
   defaultRowGroups,
@@ -32650,6 +32651,131 @@ check("TITER-588 follow-up 2: a Dataset Manager reorder keeps each linked fit on
     Number((await slopeOf(reloadedAnalyses[1]!, reloadedTable.data!)).toFixed(3)),
     5,
     "reloaded second fit slope after reorder",
+  );
+});
+
+check("TITER-588 follow-up 3: a Grid Delete Column orphans the fit on the deleted column and remaps the survivor, including reload", async () => {
+  // Codex re-review of PR #3's round-2 tip: the reorder now preserves the
+  // binding, but Grid Delete Column and the delete-columns MCP path carried
+  // no column-move metadata — on the committed duplicate-Y fixture,
+  // deleting the first Response column left its fit at yColumn=1, where the
+  // second Response now sits, and xyProblem accepts it (both titles match),
+  // so the source values silently changed from [2,4,5,8,9,13] to
+  // [4,9,14,19,24,29]. The fix carries the deletion through the store
+  // funnel (columnsDeleted: the survivors' permutation plus the deleted
+  // columns): followTable remaps the survivor, and updateTable orphans the
+  // fit on the deleted column — frozen results, re-pointable — instead of
+  // re-running it on the wrong series. Titles stay verbatim (no renames).
+  const path = new URL("./testdata/prism/prism11-linear-regression-duplicate-y.prism", import.meta.url);
+  const bytes = new Uint8Array(readFileSync(path));
+  const { project, report } = await convertPrism(bytes, "prism11-linear-regression-duplicate-y.prism");
+  strictEqual(report.analysesUnsupported.length, 0, `unsupported: ${report.analysesUnsupported.join("; ")}`);
+  const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis");
+  strictEqual(analyses.length, 2, `${analyses.length} analysis nodes`);
+  const table = Object.values(project.nodes).find((n) => n.type === "table");
+  if (!table || table.type !== "table") throw new Error("no table node");
+  const slopeOf = async (node: (typeof analyses)[number], data: NonNullable<typeof table.data>) => {
+    const out = await runAnalysis("linear-regression", data, node.analysisParams);
+    if ("error" in out) throw new Error(out.error);
+    const slope = out.stats.find((s) => s.label === "Slope")?.value;
+    if (slope === undefined || slope === null) throw new Error("no Slope row");
+    return slope;
+  };
+  // Sanity: before the deletion each fit is on its own series.
+  strictEqual(Number((await slopeOf(analyses[0]!, table.data!)).toFixed(3)), 2.086, "first fit slope before deletion");
+  strictEqual(Number((await slopeOf(analyses[1]!, table.data!)).toFixed(3)), 5, "second fit slope before deletion");
+  // The deletion: Grid Delete Column on the first Response (table column 2).
+  // The move both call sites share: survivors [0,1,3], deleted column 2.
+  const move = columnsDeleted(table.data!, 2, 1);
+  deepStrictEqual(move, { permuted: [0, 1, 3], deleted: [{ index: 2, name: "Response" }] });
+  const deleted = deleteColumns(table.data!, 2, 1);
+  deepStrictEqual(deleted.columns, ["Title", "X", "Response"]);
+  // The bug, demonstrated: without the move the old binding silently
+  // recomputes the first fit on the second series.
+  const load = () =>
+    reducer(makeInitialState(), {
+      type: "load",
+      nodes: project.nodes,
+      rootOrder: project.rootOrder,
+      childOrder: project.childOrder,
+      activeNodeId: project.activeNodeId ?? null,
+      filePath: null,
+    });
+  const unfollowed = reducer(load(), { type: "updateTable", id: table.id, data: deleted, label: "Delete Column" });
+  const unfollowedFirst = unfollowed.nodes[analyses[0]!.id];
+  strictEqual(unfollowedFirst?.orphaned, undefined, "unfollowed first fit is not orphaned");
+  strictEqual(unfollowedFirst?.parentId, table.id, "unfollowed first fit stays under the table");
+  deepStrictEqual(unfollowedFirst?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  strictEqual(
+    Number((await slopeOf(unfollowedFirst!, deleted)).toFixed(3)),
+    5,
+    "unfollowed first fit flips to the second series after deletion",
+  );
+  // The fix: with the move, the first fit is orphaned (its source is gone)
+  // and the second fit remaps to its surviving column — both slopes hold.
+  // Each fit carries a cached result into the deletion, so the frozen-result
+  // restore is pinned too: the orphan keeps its old result, the survivor's
+  // is dropped (Issue 33) and re-runs.
+  const firstResult = await runAnalysis("linear-regression", table.data!, analyses[0]!.analysisParams);
+  if ("error" in firstResult) throw new Error(firstResult.error);
+  const secondResult = await runAnalysis("linear-regression", table.data!, analyses[1]!.analysisParams);
+  if ("error" in secondResult) throw new Error(secondResult.error);
+  const withResults = {
+    ...project.nodes,
+    [analyses[0]!.id]: { ...analyses[0]!, cachedResult: firstResult },
+    [analyses[1]!.id]: { ...analyses[1]!, cachedResult: secondResult },
+  };
+  const loaded = reducer(makeInitialState(), {
+    type: "load",
+    nodes: withResults,
+    rootOrder: project.rootOrder,
+    childOrder: project.childOrder,
+    activeNodeId: project.activeNodeId ?? null,
+    filePath: null,
+  });
+  const after = reducer(loaded, { type: "updateTable", id: table.id, data: deleted, label: "Delete Column", move });
+  const orphaned = after.nodes[analyses[0]!.id];
+  strictEqual(orphaned?.orphaned, true, "deleted first fit is orphaned");
+  strictEqual(orphaned?.parentId, null, "deleted first fit moves to the project root");
+  strictEqual(orphaned?.orphanedDataSet, "Response", "orphaned first fit names the deleted set");
+  strictEqual(orphaned?.sourceTableName, table.name, "orphaned first fit names its table");
+  deepStrictEqual(orphaned?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  deepStrictEqual(orphaned?.cachedResult, firstResult, "orphaned first fit keeps its frozen result");
+  ok(!(after.childOrder[table.id] ?? []).includes(analyses[0]!.id), "orphaned fit leaves the table's child list");
+  ok(after.rootOrder.includes(analyses[0]!.id), "orphaned fit joins the root order");
+  const survivor = after.nodes[analyses[1]!.id];
+  strictEqual(survivor?.orphaned, undefined, "surviving second fit is not orphaned");
+  strictEqual(survivor?.parentId, table.id, "surviving second fit stays under the table");
+  deepStrictEqual(survivor?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  strictEqual(survivor?.cachedResult, undefined, "surviving second fit's result is dropped for re-run");
+  strictEqual(Number((await slopeOf(survivor!, deleted)).toFixed(3)), 5, "surviving second fit slope");
+  // Reload: the orphaned binding and the remapped survivor both survive
+  // the saved project, so the fits still hold after reopening.
+  const reloaded = parseProjectFile(
+    JSON.parse(
+      serializeProjectFile({
+        ...project,
+        nodes: after.nodes,
+        rootOrder: after.rootOrder,
+        childOrder: after.childOrder,
+        activeNodeId: after.activeNodeId,
+      }),
+    ),
+  );
+  if ("error" in reloaded) throw new Error(reloaded.error);
+  const reloadedTable = Object.values(reloaded.project.nodes).find((n) => n.type === "table");
+  if (!reloadedTable || reloadedTable.type !== "table") throw new Error("no reloaded table node");
+  const reloadedAnalyses = Object.values(reloaded.project.nodes).filter((n) => n.type === "analysis");
+  strictEqual(reloadedAnalyses.length, 2, `${reloadedAnalyses.length} reloaded analysis nodes`);
+  const reloadedOrphaned = reloadedAnalyses.find((n) => n.orphaned);
+  strictEqual(reloadedOrphaned?.orphanedDataSet, "Response", "reloaded orphaned fit names the deleted set");
+  strictEqual(reloadedOrphaned?.parentId, null, "reloaded orphaned fit stays at the project root");
+  const reloadedSurvivor = reloadedAnalyses.find((n) => !n.orphaned);
+  deepStrictEqual(reloadedSurvivor?.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  strictEqual(
+    Number((await slopeOf(reloadedSurvivor!, reloadedTable.data!)).toFixed(3)),
+    5,
+    "reloaded surviving second fit slope after deletion",
   );
 });
 

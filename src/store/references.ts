@@ -15,11 +15,21 @@ import { pairKey, pairOf, parsePointKey, pointKeyOf, seriesKeyOf } from "../lib/
  *  `permuted[i]`). A reorder MUST pass its permutation here: without it, an
  *  analysis pinned by column index follows the slot, not the series
  *  (TITER-588 follow-up 2). The Title column never moves, so permuted[0]
- *  is 0. */
+ *  is 0. A column deletion passes the same permutation over the SURVIVING
+ *  columns (the deleted ones are absent from it) plus `deleted`, so the
+ *  store funnel can orphan a fit pinned to a deleted column instead of
+ *  leaving it pointing at the slot a same-titled column moved into
+ *  (TITER-588 follow-up 3). */
 export interface TableMove {
   renamed?: Record<string, string>;
   rows?: (row: number) => number | null;
   permuted?: number[];
+  /** Columns the edit deleted, as old table-column indices with their
+   *  titles — a fit pinned by column index (`yColumn`) to one is orphaned
+   *  by the store funnel, not left pointing at the slot. The indices are
+   *  into the table BEFORE the edit; `permuted` (when present) lists the
+   *  survivors in order, so a deleted index is one absent from it. */
+  deleted?: { index: number; name: string }[];
 }
 
 // The params and options holding names (a name, or a list of names); the pairs chosen
@@ -98,8 +108,9 @@ export function followTable(node: ProjectNode, { renamed = {}, rows, permuted }:
     // slot, and a same-titled column moved into it silently rebinds the fit
     // to the wrong series. When the permutation doesn't contain the column
     // (it was deleted — a reorder never does this), the index is left alone
-    // and the runner's check refuses on a name mismatch instead of silently
-    // fitting another same-named column.
+    // HERE: the store funnel orphans the binding instead (follow-up 3 —
+    // `updateTable` in use-project-store.tsx, from `move.deleted`), so the
+    // fit never re-runs on the column that moved into its slot.
     const yColumn = (params as { yColumn?: number }).yColumn;
     if (yColumn !== undefined && permuted) {
       const at = permuted.indexOf(yColumn + 1);
