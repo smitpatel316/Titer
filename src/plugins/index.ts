@@ -123,6 +123,7 @@ export {
   onPluginDisabled,
   onPluginUninstalled,
   pluginListingSafetyLine,
+  pluginWebviewFrameKey,
   setLiveGrantedPermissions,
   clearLiveGrantedPermissions,
   teardownAllPluginWebviews,

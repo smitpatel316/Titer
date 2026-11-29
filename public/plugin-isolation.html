@@ -8,13 +8,25 @@
   -- inline scripts in an iframe document, so the old srcDoc document with
   -- its two inline script blocks never ran in production. The bridge +
   -- executor live in the external plugin-isolation.js, allowed by
-  -- script-src 'self'; the plugin's entry source arrives afterwards by
-  -- postMessage (titer-plugin-init, built by buildPluginWebviewInit in
-  -- src/plugins/isolation.ts) and runs via new Function, allowed by
-  -- 'unsafe-eval'. The frame is sandboxed (allow-scripts, no
-  -- allow-same-origin) by its host element, so it has an opaque origin and
-  -- no DOM access to the app — its only host access is the postMessage
-  -- bridge to interceptPluginCall. -->
+  -- script-src 'self' — plus the explicit asset origins listed there
+  -- (https://tauri.localhost, tauri://localhost, http://localhost:1420):
+  -- the frame is sandboxed (allow-scripts, no allow-same-origin) so it
+  -- has an opaque origin, and 'self' matches only when the script URL's
+  -- origin equals the DOCUMENT's origin, which an opaque origin never
+  -- does — 'self' alone refused this script in release builds
+  -- (BUG-REPORT #11 remainder). The explicit host-sources allow exactly
+  -- the origins 'self' already allowed for the app document, no third
+  -- party; allow-same-origin would also "fix" it but would let plugin
+  -- JS reach the app's DOM directly, bypassing the bridge. The plugin's
+  -- entry source arrives afterwards by postMessage (titer-plugin-init,
+  -- built by buildPluginWebviewInit in src/plugins/isolation.ts) and
+  -- runs via new Function, allowed by 'unsafe-eval'. A changed init
+  -- re-executes the new source (the frame ignores only an identical
+  -- re-delivery); the host also remounts the frame when the session is
+  -- replaced (pluginWebviewFrameKey). The frame is sandboxed
+  -- (allow-scripts, no allow-same-origin) by its host element, so it has
+  -- an opaque origin and no DOM access to the app — its only host access
+  -- is the postMessage bridge to interceptPluginCall. -->
 <html>
   <head>
     <meta charset="utf-8" />

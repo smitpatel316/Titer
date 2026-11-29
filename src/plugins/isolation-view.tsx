@@ -20,10 +20,18 @@
 // finishes loading. Unmounting this view removes the iframe (ending
 // that frame's execution) but leaves the session alive for its owner
 // to tear down; re-mounting the same session re-attaches to it. The
-// iframe is keyed on `session.pluginId`, so a session change remounts
-// the frame instead of letting in-flight replies stamp the new id —
-// and every reply is stamped with the plugin id captured when its call
-// arrived, never with whatever session is current when the reply lands.
+// iframe is keyed on the whole session identity
+// (`pluginWebviewFrameKey`: plugin id + launch time + a hash of the
+// entry source), so a replaced session remounts the frame instead of
+// letting in-flight replies stamp the new id — and a replaced source
+// for the same pluginId actually executes, instead of the frame
+// keeping the old source (BUG-REPORT #11 remainder). Every reply is
+// stamped with the plugin id captured when its call arrived, never
+// with whatever session is current when the reply lands. If a source
+// change ever arrives without a remount, the frame itself re-executes
+// a changed init (public/plugin-isolation.js) and the effect below
+// re-posts init when `session.source` changes, so the new source
+// still runs in place.
 //
 // The honest line, in the only place it is written
 // (PLUGIN_SAFETY_NOTICE, isolation.ts): a capability boundary, not a
@@ -37,6 +45,7 @@ import {
   PLUGIN_WEBVIEW_SANDBOX,
   buildPluginWebviewInit,
   interceptPluginCall,
+  pluginWebviewFrameKey,
   type PluginHostHandler,
   type PluginWebviewSession,
 } from "./isolation";
@@ -88,13 +97,23 @@ export function PluginIsolationWebview({
   hostRef.current = host;
 
   // Deliver the plugin id, entry source, and command catalogue to the
-  // frame. The frame ignores a duplicate init, so posting on load AND
-  // in answer to its ready message is safe — whichever lands first wins.
+  // frame. The frame ignores an identical duplicate init, so posting on
+  // load AND in answer to its ready message is safe — whichever lands
+  // first wins — and it re-executes a changed init, so re-posting after
+  // a session replacement delivers the new source.
   const postInit = React.useCallback(() => {
     const frame = frameRef.current;
     const current = sessionRef.current;
     frame?.contentWindow?.postMessage(buildPluginWebviewInit(current.source, current.pluginId), "*");
   }, []);
+
+  // A replaced session for the same pluginId must re-deliver its
+  // source even if the frame is not remounted: the frame re-executes
+  // a changed init and ignores an identical one, so posting here is
+  // safe on mount too (a pre-load post is dropped; load / ready re-post).
+  React.useEffect(() => {
+    postInit();
+  }, [session.source, postInit]);
 
   React.useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -139,7 +158,7 @@ export function PluginIsolationWebview({
       <PluginIsolationNotice pluginName={session.pluginName} />
       <iframe
         ref={frameRef}
-        key={session.pluginId}
+        key={pluginWebviewFrameKey(session)}
         title={`Plugin ${session.pluginName}`}
         sandbox={PLUGIN_WEBVIEW_SANDBOX}
         src={PLUGIN_WEBVIEW_FRAME_URL}

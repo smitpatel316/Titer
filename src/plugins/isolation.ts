@@ -108,6 +108,18 @@ export function pluginListingSafetyLine(name: string): string {
  * the frame gets an opaque origin and cannot reach the app's DOM, its
  * storage, or its Tauri bridge — its only host access is the
  * `postMessage` bridge to `interceptPluginCall`.
+ *
+ * That opaque origin is also why the release CSP lists the app's asset
+ * origins explicitly in `script-src` (tauri.conf.json) instead of
+ * relying on `'self'` alone: `'self'` matches only when the script
+ * URL's origin equals the DOCUMENT's origin, and an opaque origin
+ * equals nothing, so `'self'` alone refuses the frame's own bundled
+ * script (`./plugin-isolation.js`). The explicit host-sources allow
+ * exactly the origins `'self'` already allowed for the app document —
+ * the Tauri asset origin in release, the Vite dev server in dev — and
+ * no third party. `allow-same-origin` would "fix" the same block by
+ * giving the frame the app's origin, but it would also let plugin JS
+ * reach the app's DOM directly, bypassing the bridge — never do that.
  */
 export const PLUGIN_WEBVIEW_SANDBOX = "allow-scripts";
 
@@ -116,7 +128,8 @@ export const PLUGIN_WEBVIEW_SANDBOX = "allow-scripts";
  * `public/plugin-isolation.html`. Vite copies `public/` into `dist`, so
  * this is same-origin in dev (the Vite server) and in release (the Tauri
  * asset protocol), and its external script is allowed by the release CSP
- * (`script-src 'self'`). The frame is NOT a `srcDoc` document: `srcDoc`
+ * (`script-src 'self'` plus the explicit asset origins — see
+ * `PLUGIN_WEBVIEW_SANDBOX`). The frame is NOT a `srcDoc` document: `srcDoc`
  * inline `<script>`s are blocked by that CSP (no `'unsafe-inline'`).
  */
 export const PLUGIN_WEBVIEW_FRAME_URL = "/plugin-isolation.html";
@@ -156,6 +169,37 @@ export function buildPluginWebviewInit(source: string, pluginId: string): Plugin
     source,
     commands: [...KNOWN_COMMANDS],
   };
+}
+
+/** FNV-1a 32-bit hash, hex — a short stable digest for a frame key, not
+ *  a security hash. The source is hashed, never embedded in the key. */
+function frameKeyHash(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+/**
+ * The iframe's React key for a session (BUG-REPORT #11 remainder).
+ * `key={session.pluginId}` never remounted the frame when the session
+ * was replaced for the same plugin — e.g. the marketplace store
+ * re-launching a plugin with a recovered entry source
+ * (`launchPluginWebview` tears the old session down and launches a
+ * fresh one) — so the frame kept running the old source and the new
+ * source was never executed (the frame also ignored re-init; see
+ * `public/plugin-isolation.js`). The key therefore covers the whole
+ * session identity: plugin id, launch time, and a hash of the entry
+ * source. A replaced session remounts the frame, which loads fresh
+ * and executes the new source; an unchanged session keeps its key
+ * across re-renders (and StrictMode's remount), so the frame is not
+ * needlessly reloaded. The frame's re-init handling is the backstop
+ * for a source change that arrives without a remount.
+ */
+export function pluginWebviewFrameKey(session: PluginWebviewSession): string {
+  return `${session.pluginId}@${session.launchedAt}#${frameKeyHash(session.source)}`;
 }
 
 /** One running plugin frame: the plugin, what it was granted, and whether
