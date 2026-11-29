@@ -1,6 +1,7 @@
 import * as React from "react";
 import { ProjectSidebar, SidebarToggle } from "./project-sidebar";
 import { Workspace } from "./workspace";
+import { TabBar } from "./tab-bar";
 import { useAppMenu } from "../app-menu";
 import { useDocument } from "../store/use-document";
 import { useProjectStore } from "../store/use-project-store";
@@ -101,7 +102,7 @@ export function AppShell() {
     return () => window.removeEventListener(PRINT_SETTINGS_CHANGED_EVENT, apply);
   }, []);
   const hidden = HIDDEN_SIDEBAR[fullscreen ? "fullscreen" : "window"];
-  const { nodes, rootOrder, childOrder, selector, closeSelector, createTable, createGraph, setActiveNode, isDirty } =
+  const { nodes, rootOrder, childOrder, selector, closeSelector, createTable, createGraph, setActiveNode, isDirty, openTab } =
     useProjectStore();
   const startAnalysis = useStartAnalysis();
   // The New Analysis / New Graph pickers list what fits the target table's type.
@@ -141,6 +142,13 @@ export function AppShell() {
         className="flex min-w-0 flex-1 flex-col"
         style={{ "--toolbar-inset": sidebar ? "16px" : hidden.inset } as React.CSSProperties}
       >
+        {/* TITER-468: the tab bar — one tab per open project, VS Code-style.
+            It sits above the save strip, at the very top of the main pane,
+            while the sidebar stays full-height beside it. */}
+        <TabBar
+          onRequestCloseTab={(tabId) => void documentActions.closeTab(tabId)}
+          onRequestNewTab={() => openTab()}
+        />
         {/* Save button (1.7.3): AppShell owns no toolbar of its own — every view
             renders its own Toolbar — so the button lives in a slim strip above
             the workspace, at the same left inset as the toolbars (room for the

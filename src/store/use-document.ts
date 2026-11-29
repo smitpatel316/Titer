@@ -253,6 +253,15 @@ export function useDocument() {
     remoteRef.current = handle;
     setRemoteState(handle);
   };
+  // TITER-468: the cloud handle belongs to a TAB, not the window — a
+  // remote tab opened beside a local one must keep its handle when the
+  // user switches away and back. The map holds each tab's handle; the
+  // effect below (on the active tab) records the outgoing tab's handle
+  // and restores the incoming tab's. `setRemote` itself is unchanged —
+  // it always acts on the active tab — except `load`, which can aim at
+  // a tab that isn't active yet.
+  const remoteByTab = React.useRef<Record<string, RemoteHandle | null>>({});
+  const prevTabIdRef = React.useRef(store.activeTabId);
   // A save that hit a conflict: the dialog's three choices resolve it. The
   // bytes are the save attempt's, and the remote version is the one the
   // provider reported — both shown in the dialog.
@@ -293,6 +302,29 @@ export function useDocument() {
   // never claims a change. Set by `load` and by the `.hlx` save below, and
   // by `revertToSaved` itself after a revert lands.
   const lastSavedTextRef = React.useRef<string | null>(null);
+  // TITER-468: the same baseline, per tab — the ref above is the ACTIVE
+  // tab's, and the effect below swaps it in whenever the active tab
+  // changes. A load or a save writes the map entry for the tab it
+  // touched, so the baseline follows the tab, not the window.
+  const lastSavedTextByTab = React.useRef<Record<string, string | null>>({});
+  React.useEffect(() => {
+    lastSavedTextRef.current = lastSavedTextByTab.current[store.activeTabId] ?? null;
+    // TITER-468: record the outgoing tab's cloud handle, then restore
+    // the incoming tab's — a local tab must not steal or drop a remote
+    // tab's handle, and switching back must save to the cloud again.
+    remoteByTab.current[prevTabIdRef.current] = remoteRef.current;
+    prevTabIdRef.current = store.activeTabId;
+    const handle = remoteByTab.current[store.activeTabId] ?? null;
+    if (handle !== remoteRef.current) setRemote(handle);
+  }, [store.activeTabId]);
+  /** Set the revert baseline for one tab (the active tab by default) —
+   *  the ref and the map stay in step, so switching tabs restores the
+   *  right baseline. */
+  const setSavedBaseline = (text: string | null, tabId?: string) => {
+    const id = tabId ?? latest.current.activeTabId;
+    lastSavedTextByTab.current[id] = text;
+    if (id === latest.current.activeTabId) lastSavedTextRef.current = text;
+  };
 
   /** The save prompt's answer: remember it if asked, close the dialog, and
    *  let the save waiting on it continue. */
@@ -343,7 +375,7 @@ export function useDocument() {
       addRecent({ kind: "local", path: target });
       // A `.prism` save has no comparable baseline: the file holds Prism
       // bytes, not the `.hlx` text — and Revert is disabled for it anyway.
-      lastSavedTextRef.current = null;
+      setSavedBaseline(null);
       // The write report, shown — never silently dropped (Mansi P0 #3).
       setPrismSavedReport(prismSaveReportLines(report, fileName(target)));
       return true;
@@ -393,7 +425,7 @@ export function useDocument() {
       setRemote(null);
       addRecent({ kind: "local", path: target });
       // A `.pzfx` save has no comparable baseline, like `.prism` above.
-      lastSavedTextRef.current = null;
+      setSavedBaseline(null);
       return true;
     } catch (err) {
       const name = fileName(target);
@@ -621,7 +653,7 @@ export function useDocument() {
         addRecent(recent);
         // A remote file has no local disk text to compare (seq 306): the
         // revert baseline is cleared, so the check never claims a change.
-        lastSavedTextRef.current = null;
+        setSavedBaseline(null);
       },
     );
   };
@@ -772,7 +804,7 @@ export function useDocument() {
         // Prism: the backup is rewritten on every save.
         void writeBackupSnapshot();
         // No comparable baseline: the file holds Prism bytes now (seq 306).
-        lastSavedTextRef.current = null;
+        setSavedBaseline(null);
         // The write report, shown — never silently dropped (Mansi P0 #3).
         if (!options?.silent) setPrismSavedReport(prismSaveReportLines(report, fileName(filePath)));
         return true;
@@ -801,7 +833,7 @@ export function useDocument() {
         // Prism: the backup is rewritten on every save.
         void writeBackupSnapshot();
         // No comparable baseline: the file holds .pzfx bytes now (seq 306).
-        lastSavedTextRef.current = null;
+        setSavedBaseline(null);
         return true;
       } catch (err) {
         await native.alert(
@@ -858,7 +890,7 @@ export function useDocument() {
     try {
       await native.writeFile(target, text);
       latest.current.markProjectSaved(target, revision);
-      lastSavedTextRef.current = text;
+      setSavedBaseline(text);
       // A remote file saved to a local path now lives on local disk.
       setRemote(null);
       addRecent({ kind: "local", path: target });
@@ -880,6 +912,37 @@ export function useDocument() {
       );
       return false;
     }
+  };
+
+  /** TITER-468: silently save one tab — the autosave / quit-save of a tab
+   *  that isn't active. Only a dirty tab with a local `.hlx` path: a
+   *  `.prism` / `.pzfx` tab needs its own save branch (and its report),
+   *  a remote tab has no local file, and an untitled tab has nowhere to
+   *  go. No prompts, no alerts — a failure just leaves the tab dirty for
+   *  the quit prompt. The backup snapshot is rewritten from the tab's own
+   *  text, like a save does. */
+  const saveTabSilent = async (tabId: string): Promise<boolean> => {
+    const tab = latest.current.getTabState(tabId);
+    if (!tab || !tab.isDirty) return false;
+    const path = tab.filePath;
+    if (!path || path.toLowerCase().endsWith(".prism") || path.toLowerCase().endsWith(".pzfx")) return false;
+    const text = serializeProjectFile(tab);
+    try {
+      await native.writeFile(path, text);
+    } catch {
+      return false;
+    }
+    latest.current.markTabSaved(tabId, path, tab.revision);
+    setSavedBaseline(text, tabId);
+    void writeBackupSnapshot(
+      {
+        identity: backupIdentity({ filePath: path }),
+        displayName: backupDisplayName({ filePath: path }),
+        sourcePath: path,
+      },
+      text,
+    );
+    return true;
   };
 
   // ── Save a Copy / Save Family As (seq 233/234) ───────────────────────
@@ -1109,6 +1172,31 @@ export function useDocument() {
     armAutosaveTimer();
     return clearAutosaveTimer;
   }, [isDirty, revision, filePath, remote, conflict]);
+
+  // TITER-468: the inactive tabs autosave too — silently, on the same
+  // 10 s debounce as the active tab. The timer restarts on any edit
+  // anywhere (the tab list is a fresh identity on every dispatch), and
+  // fires only for dirty tabs with a local `.hlx` path; a failed silent
+  // save leaves the tab dirty for the next edit or the quit prompt.
+  React.useEffect(() => {
+    if (!isAutosaveEnabled()) return;
+    if (conflict) return;
+    const dirty = store.tabs.filter(
+      (t) =>
+        t.id !== store.activeTabId &&
+        t.isDirty &&
+        t.filePath &&
+        !t.filePath.toLowerCase().endsWith(".prism") &&
+        !t.filePath.toLowerCase().endsWith(".pzfx"),
+    );
+    if (dirty.length === 0) return;
+    const timer = setTimeout(() => {
+      void (async () => {
+        for (const t of dirty) await saveTabSilent(t.id);
+      })();
+    }, 10000);
+    return () => clearTimeout(timer);
+  }, [store.tabs, store.activeTabId, conflict]);
 
   // Save on sheet switch: the switch already happened in the store (a pure
   // activeNodeId change — no isDirty, no revision bump), so the save below
@@ -1511,6 +1599,27 @@ export function useDocument() {
     }
   };
 
+  /** TITER-468: close one tab (the tab bar's ×, File ▸ Close Tab, a
+   *  middle-click). A dirty tab asks first, through the same save sheet a
+   *  window close uses — and the sheet reads the ACTIVE tab, so the tab is
+   *  activated first and the poll below lets the store follow (the
+   *  `latest` ref only refreshes on a commit). Cancel leaves the tab open. */
+  const closeTab = async (tabId: string): Promise<void> => {
+    const tab = store.getTabState(tabId);
+    if (!tab) return;
+    if (tab.isDirty) {
+      store.activateTab(tabId);
+      const startedAt = Date.now();
+      while (latest.current.activeTabId !== tabId && Date.now() - startedAt < 1000) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      }
+      if (!(await confirmDiscard())) return;
+    }
+    store.closeTab(tabId);
+    delete lastSavedTextByTab.current[tabId];
+    delete remoteByTab.current[tabId];
+  };
+
   // Quit-save settle (Plane seq 281): the transpose race. An analysis whose
   // results are still computing when the quit-save snapshots the project
   // lands through `cacheAnalysisResult`, which bumps `revision` and sets
@@ -1673,7 +1782,39 @@ export function useDocument() {
           }
         }
       }
-      const allowed = await confirmDiscard();
+      // TITER-468: the other tabs settle the same way — silent-save every
+      // dirty tab with a local `.hlx` path, then ask about each tab still
+      // dirty (activate it first, so the sheet reads the right project).
+      // A Cancel anywhere aborts the quit, and the tab that was active
+      // when quitting started is restored, so the close path below deletes
+      // the right backup. A tab already asked here is not asked again by
+      // the final confirmDiscard below.
+      const quitTabId = latest.current.activeTabId;
+      const askedTabs = new Set<string>();
+      for (const entry of latest.current.getTabEntries()) {
+        const s = latest.current.getTabState(entry.id);
+        if (!s?.isDirty) continue;
+        if (
+          s.filePath &&
+          !s.filePath.toLowerCase().endsWith(".prism") &&
+          !s.filePath.toLowerCase().endsWith(".pzfx") &&
+          (await saveTabSilent(entry.id))
+        ) {
+          continue;
+        }
+        latest.current.activateTab(entry.id);
+        const startedAt = Date.now();
+        while (latest.current.activeTabId !== entry.id && Date.now() - startedAt < 1000) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 50));
+        }
+        askedTabs.add(entry.id);
+        if (!(await confirmDiscard())) {
+          latest.current.activateTab(quitTabId);
+          return false;
+        }
+      }
+      latest.current.activateTab(quitTabId);
+      const allowed = askedTabs.has(quitTabId) ? true : await confirmDiscard();
       if (allowed) {
         // A clean close: Prism deletes the backup when the original is
         // saved and closed. Stop the timer first, so no snapshot can land
@@ -1696,10 +1837,12 @@ export function useDocument() {
    *  the local path (null for remote/untitled); `afterLoad` runs once the
    *  project is in the store (recents, the remote handle). Returns false
    *  when the text isn't a readable project. Shared by local `load` and
-   *  remote `loadRemote`, so both report the same issues the same way. */
+   *  remote `loadRemote`, so both report the same issues the same way.
+   *  TITER-468: `tabId` aims the load at one tab instead of the active
+   *  one (a file opened while another tab is active). */
   const applyProjectText = async (
     text: string,
-    target: { filePath: string | null; untitled: boolean; displayName: string; forceEdited?: boolean },
+    target: { filePath: string | null; untitled: boolean; displayName: string; forceEdited?: boolean; tabId?: string },
     afterLoad: () => void,
   ): Promise<boolean> => {
     try {
@@ -1734,7 +1877,13 @@ export function useDocument() {
       const edited = (parsed.updated && !target.untitled) || target.forceEdited === true;
       prismOrigin.current = false;
       prompted.current = false;
-      latest.current.loadProject({ ...parsed.project, filePath: target.filePath, edited });
+      // TITER-468: a load aimed at a tab lands in that tab even if the
+      // user switched tabs while the file was being read.
+      if (target.tabId) {
+        latest.current.loadProjectIntoTab(target.tabId, { ...parsed.project, filePath: target.filePath, edited });
+      } else {
+        latest.current.loadProject({ ...parsed.project, filePath: target.filePath, edited });
+      }
       // The window knows its project now: the recovery check may run for
       // it. Set here, not in `load` — the check must wait until the file
       // is actually in the store, or it would offer a stale untitled
@@ -1799,7 +1948,33 @@ export function useDocument() {
    *  on the loaded project (Revert to Saved, Issue 19) can tell a landed
    *  load from a failed open — without reading the store, which still holds
    *  the pre-load project until React commits. */
-  const load = async (path: string, untitled: boolean): Promise<boolean> => {
+  /** TITER-468: open a local file in a new tab (File ▸ Open…, Open
+   *  Recent, drag-drop, a Finder double-click, the shell's `open-in-tab`
+   *  event). A file already open in a tab just comes forward — one tab
+   *  per file. A template (`untitled`) always opens a fresh tab: it has
+   *  no file identity to dedupe on, and saving it must ask where. The
+   *  tab is opened first and the load aimed at it, so a tab switch while
+   *  the file reads can't send the project to the wrong tab. */
+  const openInNewTab = async (opening: native.Opening): Promise<void> => {
+    if (!opening.untitled) {
+      const existing = latest.current.getTabEntries().find((t) => t.filePath === opening.path);
+      if (existing) {
+        latest.current.activateTab(existing.id);
+        return;
+      }
+    }
+    const tabId = latest.current.openTab();
+    const ok = await load(opening.path, opening.untitled, tabId);
+    // TITER-468: a failed open leaves a blank tab behind — and the
+    // snapshot publisher would publish that blank tab as this window's
+    // project (the Issue 47 hijack, at tab granularity). Close the tab
+    // instead: the tab that was active before comes back, and the MCP
+    // server's abandon step has nothing to do (it only ever abandons a
+    // window this open created).
+    if (!ok) latest.current.closeTab(tabId);
+  };
+
+  const load = async (path: string, untitled: boolean, tabId?: string): Promise<boolean> => {
     // A file is coming into this window — the Welcome dialog never auto-shows here.
     openedFile.current = true;
     let text: string;
@@ -1847,11 +2022,23 @@ export function useDocument() {
     // on disk as this window read it. Untitled (the sample) has no file to
     // compare against. Set even when the parse below fails — the file on
     // disk is still this text, and a failed open leaves the project as is.
-    if (!untitled) lastSavedTextRef.current = text;
-    setRemote(null);
+    // TITER-468: a load aimed at a tab sets that tab's baseline, not the
+    // active tab's.
+    if (!untitled) setSavedBaseline(text, tabId);
+    // TITER-468: a local file loads into its own tab — the window's
+    // remote handle belongs to the tab that was active, not this one.
+    // Record the target tab as local; clear the window handle only when
+    // the load lands in the active tab.
+    if (tabId) {
+      remoteByTab.current[tabId] = null;
+      if (tabId === latest.current.activeTabId) setRemote(null);
+    } else {
+      remoteByTab.current[latest.current.activeTabId] = null;
+      setRemote(null);
+    }
     return applyProjectText(
       text,
-      { filePath: untitled ? null : path, untitled, displayName: path },
+      { filePath: untitled ? null : path, untitled, displayName: path, tabId },
       () => {
         if (!untitled) addRecent({ kind: "local", path });
       },
@@ -2794,13 +2981,16 @@ export function useDocument() {
   };
 
   // Subscribed once; the handlers reach the current versions through this ref.
-  const handlers = React.useRef({ confirmDiscard, confirmDiscardWithAutosave, load, openPaths });
+  const handlers = React.useRef({ confirmDiscard, confirmDiscardWithAutosave, load, openPaths, openInNewTab });
   React.useEffect(() => {
-    handlers.current = { confirmDiscard, confirmDiscardWithAutosave, load, openPaths };
+    handlers.current = { confirmDiscard, confirmDiscardWithAutosave, load, openPaths, openInNewTab };
   });
   React.useEffect(() => native.onCloseRequested(() => handlers.current.confirmDiscardWithAutosave()), []);
   React.useEffect(() => native.onDrop((paths) => handlers.current.openPaths(paths)), []);
   React.useEffect(() => native.onOpening(({ path, untitled }) => void handlers.current.load(path, untitled)), []);
+  // TITER-468: the shell routes a file for a non-blank window here instead
+  // of opening a new window — it lands in a new tab (or comes forward).
+  React.useEffect(() => native.onOpenInTab((path) => void handlers.current.openInNewTab(path)), []);
 
   // ── Welcome dialog auto-show (seq 167) ─────────────────────────────────
   // Decided once, shortly after mount: only the first project window (a
@@ -2881,6 +3071,8 @@ export function useDocument() {
     moveProject,
     saveTemplate,
     revertToSaved,
+    // TITER-468: close one tab (the tab bar, File ▸ Close Tab).
+    closeTab,
     applyMethod,
     applyTemplate,
     welcomeOpen,

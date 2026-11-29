@@ -66,10 +66,12 @@ struct Document {
     blank: bool,
 }
 
-/// The project windows ("project-1", "project-2"…), one project each. Opening a
-/// project brings its window forward if it is open already, fills the front
-/// window if that one is blank, or opens a new window. Titer stays open without
-/// any, as Pages does: only quitting closes them all and then ends (`quitting`).
+/// The project windows ("project-1", "project-2"…), one tab per project
+/// (TITER-468). Opening a project brings its window forward if it is open
+/// already, fills the front window if that one is blank, opens a new tab in
+/// the front window if that one holds a project, or opens a new window.
+/// Titer stays open without any, as Pages does: only quitting closes them
+/// all and then ends (`quitting`).
 #[derive(Default)]
 struct Projects(Mutex<ProjectWindows>);
 
@@ -181,7 +183,8 @@ fn opening_for(path: &str) -> Opening {
     Opening { path: path.into(), untitled }
 }
 
-/// Opens `opening` in the window `into` if that one is blank, else as described on `Projects`.
+/// Opens `opening` in the window `into` if that one is blank, in a new tab of
+/// that window if it already holds a project (TITER-468), else as described on `Projects`.
 /// Returns the window's label — the MCP server's `titer_open_project` needs it
 /// (v1.6.0 L2); the UI callers ignore it.
 fn open(app: &AppHandle, into: Option<String>, opening: Opening) -> tauri::Result<String> {
@@ -196,6 +199,21 @@ fn open(app: &AppHandle, into: Option<String>, opening: Opening) -> tauri::Resul
             .map_or(Ok(label.clone()), |window| window.set_focus().map(|()| label.clone()));
     }
     let blank = |label: &String| is_project(label) && projects.documents.get(label).is_none_or(|d| d.blank);
+    // TITER-468: a file aimed at a window that already holds a project opens
+    // as a new tab in that window — the frontend's `open-in-tab` listener
+    // loads it (or brings its tab forward when already open there). Only a
+    // blank window still takes the file as its own opening. A window still
+    // being made isn't in `documents` yet, so it keeps the opening path.
+    if let Some(label) = into.clone().filter(|label| is_project(label) && projects.documents.contains_key(label)) {
+        if !blank(&label) {
+            drop(projects);
+            app.emit_to(&label, "open-in-tab", &opening)?;
+            if let Some(window) = app.get_webview_window(&label) {
+                window.set_focus()?;
+            }
+            return Ok(label);
+        }
+    }
     let Some(label) = into.filter(blank) else {
         let label = projects.reserve(Some(opening));
         drop(projects);

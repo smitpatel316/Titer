@@ -88,12 +88,16 @@ export function openProjectsOrSay(paths: string[], forget: (path: string) => voi
 /** File ▸ New Project, Open…, Open Recent: how every File menu starts. `forgetRecent`
  *  drops a recent project that is gone. Remote entries open from the cloud
  *  (via `openRemoteEntry`); without a project window to load into, a caller
- *  passes none and remote entries are left out by filtering first. */
+ *  passes none and remote entries are left out by filtering first.
+ *  TITER-468: in a project window, `tabActions` is passed — New Project
+ *  opens a blank tab in this window instead of a new window, and the menu
+ *  gains New Tab / Close Tab. The windowless engine menu passes none. */
 export function projectItems(
   recents: RecentEntry[],
   forgetRecent: (entry: RecentEntry) => void,
   clearRecents: () => void,
   openRemoteEntry?: (entry: RecentEntry) => void,
+  tabActions?: { openTab: () => void; closeActiveTab: () => void },
 ): MenuItems {
   const recentItems = recents.length
     ? [
@@ -109,7 +113,19 @@ export function projectItems(
       ]
     : [{ text: "No Recent Projects", enabled: false }];
   return [
-    { text: "New Project", accelerator: "CmdOrCtrl+N", action: () => void newProject() },
+    {
+      text: "New Project",
+      accelerator: "CmdOrCtrl+N",
+      action: () => (tabActions ? tabActions.openTab() : void newProject()),
+    },
+    // TITER-468: a project window's File menu opens tabs; a new window
+    // comes from the Window menu instead.
+    ...(tabActions
+      ? [
+          { text: "New Tab", action: () => tabActions.openTab() },
+          { text: "Close Tab", action: () => void tabActions.closeActiveTab() },
+        ]
+      : []),
     { text: "Open…", accelerator: "CmdOrCtrl+O", action: () => void chooseProject() },
     { text: "Open Recent", items: recentItems },
   ];
