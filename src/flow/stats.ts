@@ -189,20 +189,19 @@ export function resolvePopulationIndices(
 /** Per-population statistics over the resolved indices. `indicesById` is
  *  `resolvePopulationIndices`'s result; populations keep their input
  *  order. Percentages are against the parent, the grandparent and the
- *  root (see the module header); a root population reads 100% everywhere. */
+ *  whole sample. A missing ancestor uses the whole sample as its baseline. */
 export function computePopulationStats(
   columns: readonly Float32Array[],
   paramNames: readonly string[],
   populations: readonly FlowPopulationRef[],
   indicesById: ReadonlyMap<string, readonly number[]>,
 ): PopulationStats[] {
-  const root = populations.find((p) => p.parentId === null);
-  const total = root ? (indicesById.get(root.id)?.length ?? 0) : (columns[0]?.length ?? 0);
+  const total = columns[0]?.length ?? 0;
   const byId = new Map(populations.map((p) => [p.id, p]));
   return populations.map((pop) => {
     const indices = indicesById.get(pop.id) ?? [];
     const parent = pop.parentId !== null ? byId.get(pop.parentId) : undefined;
-    const parentCount = parent ? (indicesById.get(parent.id)?.length ?? 0) : indices.length;
+    const parentCount = parent ? (indicesById.get(parent.id)?.length ?? 0) : total;
     const grandparent =
       parent?.parentId !== null && parent?.parentId !== undefined ? byId.get(parent.parentId) : undefined;
     const grandparentCount = grandparent ? (indicesById.get(grandparent.id)?.length ?? 0) : total;

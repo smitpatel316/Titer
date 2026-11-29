@@ -8,6 +8,14 @@
  *  a plot never draws points 1:1: the density grid carries the full data
  *  and the scatter overlay is capped/downsampled. */
 export const FLOW_SCATTER_CAP = 5000;
+export const FLOW_BIN_LIMITS = { min: 8, max: 256 } as const;
+export const FLOW_DOWNSAMPLE_LIMITS = { min: 100, max: FLOW_SCATTER_CAP } as const;
+
+export function boundedFlowCount(value: unknown, { min, max }: { min: number; max: number }): number | undefined {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.round(Math.min(max, Math.max(min, value)))
+    : undefined;
+}
 
 /** Finite min/max of a column; [0, 0] when it holds no finite value. */
 export function finiteRange(values: Float32Array): [number, number] {

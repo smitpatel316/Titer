@@ -1,9 +1,8 @@
 // The density-plot viewer: dot / 2-D density / contour / pseudocolor
 // plots plus per-population histograms, as Plotly figures.
 //
-// Reads data ONLY through src/flow/store.ts — this file imports nothing
-// outside src/flow, never touches the table grid, and holds no second copy
-// of any events. Unload a sample and every builder here throws: there is
+// Reads events only through src/flow/store.ts and holds no second copy
+// of them. Unload a sample and every builder here throws: there is
 // nothing else to fall back on.
 //
 // Scale rule (scope §4): never plot 100k points 1:1. The density grid is
@@ -16,7 +15,10 @@ import { applyTransformValue, flowAxisTicks, transformFromRef } from "./transfor
 import {
   bin2D,
   binCenters,
+  boundedFlowCount,
   downsampleIndices,
+  FLOW_BIN_LIMITS,
+  FLOW_DOWNSAMPLE_LIMITS,
   FLOW_SCATTER_CAP,
   histogram1D,
   pointDensities,
@@ -114,8 +116,9 @@ function columnsFor(
 }
 
 /** The capped, evenly spread event indices a scatter overlay draws. */
-function plottedIndices(sampleId: string, cap: number): Uint32Array {
-  return downsampleIndices(sampleStats(sampleId).eventCount, cap, 7);
+function plottedIndices(sampleId: string, cap: number | undefined): Uint32Array {
+  const count = boundedFlowCount(cap, FLOW_DOWNSAMPLE_LIMITS) ?? FLOW_SCATTER_CAP;
+  return downsampleIndices(sampleStats(sampleId).eventCount, count, 7);
 }
 
 const pick = <T>(values: Float32Array, idx: Uint32Array): T[] => {
@@ -128,7 +131,7 @@ const pick = <T>(values: Float32Array, idx: Uint32Array): T[] => {
  *  overlay sits on the full-data computation underneath, never 1:1. */
 export function buildFlowDotPlot(opts: FlowPlotOptions): FlowFigure {
   const [x, y] = columnsFor(opts.sampleId, opts.xParam, opts.yParam, opts.xTransform, opts.yTransform);
-  const idx = plottedIndices(opts.sampleId, opts.downsampleCap ?? FLOW_SCATTER_CAP);
+  const idx = plottedIndices(opts.sampleId, opts.downsampleCap);
   return {
     data: [
       {
@@ -154,7 +157,7 @@ export function buildFlowDotPlot(opts: FlowPlotOptions): FlowFigure {
 /** The smoothed 2-D density grid the density/contour/pseudocolor plots
  *  share — binned + Gaussian-smoothed over the FULL sample. */
 function densityGrid(opts: FlowPlotOptions) {
-  const bins = opts.bins ?? 64;
+  const bins = boundedFlowCount(opts.bins, FLOW_BIN_LIMITS) ?? 64;
   const [x, y] = columnsFor(opts.sampleId, opts.xParam, opts.yParam, opts.xTransform, opts.yTransform);
   const grid = bin2D(x, y, bins, bins);
   return { grid, smoothed: smoothGrid(grid.counts, 1.5), x, y };
@@ -217,7 +220,7 @@ export function buildFlowContourPlot(opts: FlowPlotOptions): FlowFigure {
 export function buildFlowPseudocolorPlot(opts: FlowPlotOptions): FlowFigure {
   const { grid, smoothed, x, y } = densityGrid(opts);
   const densities = pointDensities(x, y, smoothed, grid.xEdges, grid.yEdges);
-  const idx = plottedIndices(opts.sampleId, opts.downsampleCap ?? FLOW_SCATTER_CAP);
+  const idx = plottedIndices(opts.sampleId, opts.downsampleCap);
   return {
     data: [
       {
@@ -266,7 +269,7 @@ function gatedValues(sampleId: string, param: string, gate: FlowGateRect): Float
 export function buildFlowHistogram(opts: FlowHistogramOptions): FlowFigure {
   const raw = getColumn(opts.sampleId, opts.param);
   const values = transformedCopy(raw, opts.transform);
-  const bins = opts.bins ?? 32;
+  const bins = boundedFlowCount(opts.bins, FLOW_BIN_LIMITS) ?? 32;
   let lo = Infinity;
   let hi = -Infinity;
   for (let r = 0; r < values.length; r++) {

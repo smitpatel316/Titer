@@ -1307,11 +1307,11 @@ export function runScript(input: ScriptDoc, text: string, files: Record<string, 
     effects: [],
     path: "",
     // Scripts address sheets, and a flow sample is not a script-addressable
-    // sheet (seq 441): an active sample falls back to the first root item.
+    // sheet (seq 441): an active sample falls back to the first data table.
     current:
       active && active.type !== "sample"
         ? { kind: active.type, id: active.id }
-        : { kind: "table", id: doc.rootOrder[0] ?? null },
+        : { kind: "table", id: doc.rootOrder.find((id) => doc.nodes[id]?.type === "table") ?? null },
     output: null,
     outputPath: null,
     outputDelimiter: "\t",
