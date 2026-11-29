@@ -5,6 +5,7 @@ import * as React from "react";
 import { CaretRightIcon } from "@phosphor-icons/react";
 import { cn } from "./controls";
 import type { PaneId } from "../lib/pane-focus";
+import { loadAutocompleteTitles, suggestSheetTitle } from "../lib/preferences";
 
 /** Top bar of a pane: a title, a tag saying what it is (a gray pill), and buttons on the
  *  right. Dragging it moves the window. Its left inset is `--toolbar-inset`: room for the
@@ -120,6 +121,9 @@ type SidebarItemProps = Omit<React.ComponentProps<"div">, "title" | "onToggle"> 
    *  Escape). */
   renaming?: boolean;
   onRename?: (name: string) => void;
+  /** The other sheets' titles, to complete the typed name from (seq 225
+   *  remainder L5): offered while renaming, when title autocomplete is on. */
+  suggestions?: string[];
   /** Muted text after the name, never part of it — an orphaned analysis shows
    *  "(orphaned)" here, so renaming still edits the bare name. */
   suffix?: string;
@@ -138,6 +142,7 @@ export function SidebarItem({
   onToggle,
   renaming,
   onRename,
+  suggestions,
   suffix,
   children,
   className,
@@ -178,7 +183,7 @@ export function SidebarItem({
         </button>
         <span className={cn("text-secondary", selected && "group-focus:text-white")}>{icon}</span>
         {renaming ? (
-          <NameField name={title} onDone={onRename!} />
+          <NameField name={title} onDone={onRename!} suggestions={suggestions} />
         ) : (
           <>
             <span className="truncate" title={title}>
@@ -208,24 +213,49 @@ export function SidebarItem({
 }
 
 /** A name edited in place, as in the Finder: Return or a click away keeps it, Escape
- *  puts it back. The keys and clicks stay in the field. */
-function NameField({ name, onDone }: { name: string; onDone: (name: string) => void }) {
+ *  puts it back. The keys and clicks stay in the field. While typing, the
+ *  other sheets' titles complete the name (seq 225 remainder L5): a few
+ *  characters in, the field offers the first title that starts with them —
+ *  off while title autocomplete is off in Preferences. */
+function NameField({
+  name,
+  onDone,
+  suggestions,
+}: {
+  name: string;
+  onDone: (name: string) => void;
+  suggestions?: string[];
+}) {
+  const [typed, setTyped] = React.useState(name);
+  const complete =
+    loadAutocompleteTitles() && suggestions?.length
+      ? suggestSheetTitle(typed, suggestions.filter((s) => s.trim() && s.trim().toLowerCase() !== name.trim().toLowerCase()))
+      : null;
   return (
-    <input
-      autoFocus
-      aria-label="Name"
-      defaultValue={name}
-      onFocus={(e) => e.currentTarget.select()}
-      onBlur={(e) => onDone(e.currentTarget.value)}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === "Escape") e.currentTarget.value = name;
-        if (e.key === "Escape" || (e.key === "Enter" && !e.nativeEvent.isComposing)) e.currentTarget.blur();
-      }}
-      onClick={(e) => e.stopPropagation()}
-      onPointerDown={(e) => e.stopPropagation()}
-      className="h-5 min-w-0 flex-1 rounded-sm bg-surface px-1 text-primary outline-none ring-2 ring-accent"
-    />
+    <>
+      <input
+        autoFocus
+        aria-label="Name"
+        defaultValue={name}
+        list="titer-sheet-titles"
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => setTyped(e.currentTarget.value)}
+        onBlur={(e) => onDone(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Escape") e.currentTarget.value = name;
+          if (e.key === "Escape" || (e.key === "Enter" && !e.nativeEvent.isComposing)) e.currentTarget.blur();
+        }}
+        onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
+        className="h-5 min-w-0 flex-1 rounded-sm bg-surface px-1 text-primary outline-none ring-2 ring-accent"
+      />
+      {complete !== null && (
+        <datalist id="titer-sheet-titles">
+          <option value={complete} />
+        </datalist>
+      )}
+    </>
   );
 }
 

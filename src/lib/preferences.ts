@@ -11,6 +11,37 @@
 // React): the note-font hook lives in note-font.ts so figure.ts and
 // format.ts can import this module and stay pure.
 
+// ── Zoom Reset on Switch (L1) ────────────────────────────────────────────
+
+/** Whether switching graphs/layouts resets the zoom to the fit, or keeps
+ *  each sheet's zoom as the user left it. */
+export const ZOOM_RESET_ON_SWITCH_KEY = "titer.zoom-reset-on-switch";
+
+/** The event the Preferences dialog dispatches after changing the
+ *  preference, so sheet views re-read it at once. */
+export const ZOOM_RESET_ON_SWITCH_CHANGED_EVENT = "titer:zoom-reset-on-switch-changed";
+
+/** Whether the zoom resets on a sheet switch — false (keep) when nothing
+ *  (or nothing usable) is stored, so today's behaviour is unchanged until
+ *  the user asks for the reset. Never throws. */
+export function loadZoomResetOnSwitch(): boolean {
+  try {
+    return localStorage.getItem(ZOOM_RESET_ON_SWITCH_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Persist the preference and tell the sheet views to re-read it. */
+export function saveZoomResetOnSwitch(on: boolean): void {
+  try {
+    localStorage.setItem(ZOOM_RESET_ON_SWITCH_KEY, on ? "1" : "0");
+  } catch {
+    // Not kept: the next launch keeps the zoom on a switch.
+  }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(ZOOM_RESET_ON_SWITCH_CHANGED_EVENT));
+}
+
 // ── Note Font (F16) ──────────────────────────────────────────────────────
 
 /** The font an Info sheet and a floating note is set in. */
@@ -142,6 +173,18 @@ export function formatLength(inches: number, unit: MeasurementUnit = loadMeasure
   return `${inches.toFixed(2).replace(/\.?0+$/, "")} in`;
 }
 
+/** An inches length as the number the size fields show in the preferred
+ *  unit: 8.5 in shows as 8.5, or as 21.6 in cm. Pure. */
+export function lengthInUnit(inches: number, unit: MeasurementUnit): number {
+  return unit === "cm" ? Math.round(inches * 2.54 * 10) / 10 : inches;
+}
+
+/** A size-field number back to inches: the cm value divided by 2.54, or
+ *  the inches value unchanged. Pure. */
+export function lengthToInches(value: number, unit: MeasurementUnit): number {
+  return unit === "cm" ? value / 2.54 : value;
+}
+
 // ── Autocomplete Titles (L5) ─────────────────────────────────────────────
 
 /** Whether a new graph's title is suggested from its source table. */
@@ -169,6 +212,21 @@ export function saveAutocompleteTitles(on: boolean): void {
     // Not kept: the next launch autocompletes titles.
   }
   if (typeof window !== "undefined") window.dispatchEvent(new Event(AUTOCOMPLETE_TITLES_CHANGED_EVENT));
+}
+
+/** The sheet title a typed prefix completes to: the first existing title
+ *  that starts with the prefix (case-insensitive), once the user has typed
+ *  a few characters — Prism's sheet-title autocomplete. Null when the
+ *  prefix is too short, matches nothing, or already is a title. Pure. */
+export function suggestSheetTitle(prefix: string, titles: readonly string[]): string | null {
+  const typed = prefix.trim();
+  if (typed.length < 2) return null;
+  const lower = typed.toLowerCase();
+  for (const title of titles) {
+    const t = title.trim();
+    if (t && t.toLowerCase().startsWith(lower) && t.toLowerCase() !== lower) return t;
+  }
+  return null;
 }
 
 // ── Graph Alerts (L6) ────────────────────────────────────────────────────
@@ -202,14 +260,19 @@ export function saveGraphAlerts(on: boolean): void {
 
 // ── New Graph Defaults (L11) ─────────────────────────────────────────────
 
-/** What a new graph starts with: points shown, and the error-bar style. */
+/** What a new graph starts with: points shown, the error-bar style, and
+ *  the color scheme — the palette name, or "" for the graph kind's own
+ *  palette (a kind that names one keeps it; the scheme applies where the
+ *  kind names none). */
 export interface NewGraphDefaults {
   showPoints: boolean;
   /** "sem" (the usual default) or "none" (no error bars). */
   error: "sem" | "none";
+  /** The preferred color scheme (a palette name), or "" for the kind's. */
+  colorScheme: string;
 }
 
-export const DEFAULT_NEW_GRAPH_DEFAULTS: NewGraphDefaults = { showPoints: false, error: "sem" };
+export const DEFAULT_NEW_GRAPH_DEFAULTS: NewGraphDefaults = { showPoints: false, error: "sem", colorScheme: "" };
 
 export const NEW_GRAPH_DEFAULTS_KEY = "titer.new-graph-defaults";
 
@@ -226,6 +289,7 @@ export function loadNewGraphDefaults(): NewGraphDefaults {
     return {
       showPoints: saved.showPoints === true,
       error: saved.error === "none" ? "none" : "sem",
+      colorScheme: typeof saved.colorScheme === "string" ? saved.colorScheme : "",
     };
   } catch {
     return DEFAULT_NEW_GRAPH_DEFAULTS;
@@ -279,15 +343,50 @@ export function pValueThreshold(format: PValueFormat = loadPValueFormat()): numb
   return format === "exact" ? 0 : format === "p<0.001" ? 0.001 : 0.0001;
 }
 
+// ── P-value Decimal Places (L12) ─────────────────────────────────────────
+
+/** How many decimal places an exact P value is written with. */
+export const P_VALUE_DIGITS_KEY = "titer.p-value-digits";
+
+/** The event the Preferences dialog dispatches after changing the digits,
+ *  so results re-read them at once. */
+export const P_VALUE_DIGITS_CHANGED_EVENT = "titer:p-value-digits-changed";
+
+/** The stored digits, or 4 when nothing (or nothing usable) is stored.
+ *  Clamped to 0–6; never throws. */
+export function loadPValueDigits(): number {
+  try {
+    const raw = localStorage.getItem(P_VALUE_DIGITS_KEY);
+    // No stored value is the default 4 — Number(null) is 0, which would
+    // read as "0 places" instead.
+    const digits = raw === null || raw.trim() === "" ? NaN : Number(raw);
+    return Number.isInteger(digits) && digits >= 0 && digits <= 6 ? digits : 4;
+  } catch {
+    return 4;
+  }
+}
+
+/** Persist the digits and tell the results to re-read them. */
+export function savePValueDigits(digits: number): void {
+  try {
+    localStorage.setItem(P_VALUE_DIGITS_KEY, String(Math.min(6, Math.max(0, Math.round(digits)))));
+  } catch {
+    // Not kept: the next launch uses 4 places.
+  }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(P_VALUE_DIGITS_CHANGED_EVENT));
+}
+
 // ── File Locations (L14) ─────────────────────────────────────────────────
 
-/** The default folders new projects are saved in and exports go to. */
+/** The default folders new projects are saved in, data is imported from,
+ *  and exports go to. */
 export interface DefaultLocations {
   projectsFolder: string;
+  importsFolder: string;
   exportsFolder: string;
 }
 
-export const DEFAULT_LOCATIONS: DefaultLocations = { projectsFolder: "", exportsFolder: "" };
+export const DEFAULT_LOCATIONS: DefaultLocations = { projectsFolder: "", importsFolder: "", exportsFolder: "" };
 
 export const DEFAULT_LOCATIONS_KEY = "titer.default-locations";
 
@@ -303,6 +402,7 @@ export function loadDefaultLocations(): DefaultLocations {
     if (!saved || typeof saved !== "object") return DEFAULT_LOCATIONS;
     return {
       projectsFolder: typeof saved.projectsFolder === "string" ? saved.projectsFolder : "",
+      importsFolder: typeof saved.importsFolder === "string" ? saved.importsFolder : "",
       exportsFolder: typeof saved.exportsFolder === "string" ? saved.exportsFolder : "",
     };
   } catch {
@@ -322,9 +422,10 @@ export function saveDefaultLocations(locations: DefaultLocations): void {
 
 /** A save dialog's starting folder: the preferred folder when one is set,
  *  else the caller's fallback. */
-export function defaultSaveFolder(kind: "projects" | "exports", fallback: string): string {
+export function defaultSaveFolder(kind: "projects" | "imports" | "exports", fallback: string): string {
   const locations = loadDefaultLocations();
-  const folder = kind === "projects" ? locations.projectsFolder : locations.exportsFolder;
+  const folder =
+    kind === "projects" ? locations.projectsFolder : kind === "imports" ? locations.importsFolder : locations.exportsFolder;
   return folder.trim() ? folder.trim() : fallback;
 }
 

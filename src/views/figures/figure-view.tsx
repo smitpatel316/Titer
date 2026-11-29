@@ -35,6 +35,13 @@ import {
   validateFigureSize,
 } from "../../lib/figure";
 import {
+  lengthInUnit,
+  lengthToInches,
+  loadMeasurementUnit,
+  MEASUREMENT_UNIT_CHANGED_EVENT,
+  type MeasurementUnit,
+} from "../../lib/preferences";
+import {
   beginFigureDrag,
   endFigureDrag,
   figureDropTargetFromPoint,
@@ -98,6 +105,15 @@ export function FigureView({ node }: { node: ProjectNode }) {
 
   const set = (patch: Parameters<typeof updateFigure>[1]) => updateFigure(node.id, patch);
   const setPanels = (next: FigurePanel[]) => set({ panels: next });
+
+  // The measurement unit (Preferences ▸ Appearance, seq 225 remainder
+  // L4): the size fields show the figure's size in it — re-read at once.
+  const [measurementUnit, setMeasurementUnit] = React.useState<MeasurementUnit>(loadMeasurementUnit);
+  React.useEffect(() => {
+    const onUnit = () => setMeasurementUnit(loadMeasurementUnit());
+    window.addEventListener(MEASUREMENT_UNIT_CHANGED_EVENT, onUnit);
+    return () => window.removeEventListener(MEASUREMENT_UNIT_CHANGED_EVENT, onUnit);
+  }, []);
 
   // Drag-and-drop onto this figure (seq 307): a graph dragged from the
   // Navigator/sidebar, or one of this figure's own panels dragged onto
@@ -589,18 +605,18 @@ export function FigureView({ node }: { node: ProjectNode }) {
             A preset only changes the grid — it never deletes a graph. A graph that no longer fits is listed above,
             ready to add back.
           </p>
-          <Field label="Width (in)">
+          <Field label={`Width (${measurementUnit === "cm" ? "cm" : "in"})`}>
             <NumberInput
-              value={figureSize.widthIn}
-              aria-label="Figure width in inches"
-              onChange={(v) => changeSize(v, null)}
+              value={lengthInUnit(figureSize.widthIn, measurementUnit)}
+              aria-label={`Figure width in ${measurementUnit === "cm" ? "centimeters" : "inches"}`}
+              onChange={(v) => changeSize(v === null ? null : lengthToInches(v, measurementUnit), null)}
             />
           </Field>
-          <Field label="Height (in)">
+          <Field label={`Height (${measurementUnit === "cm" ? "cm" : "in"})`}>
             <NumberInput
-              value={figureSize.heightIn}
-              aria-label="Figure height in inches"
-              onChange={(v) => changeSize(null, v)}
+              value={lengthInUnit(figureSize.heightIn, measurementUnit)}
+              aria-label={`Figure height in ${measurementUnit === "cm" ? "centimeters" : "inches"}`}
+              onChange={(v) => changeSize(null, v === null ? null : lengthToInches(v, measurementUnit))}
             />
           </Field>
           {sizeError && <p className="text-small text-red-600">{sizeError}</p>}

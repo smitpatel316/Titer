@@ -379,12 +379,16 @@ export function newGraphOptions(type: GraphType, error?: TableErrorFormat): Grap
   // definition) keeps them. The table's own error format still wins — it
   // describes the data, not a preference.
   const preferred = loadNewGraphDefaults();
+  // The preferred color scheme (seq 225 remainder L11): the palette a new
+  // graph takes when its kind names none — a kind that names one (a
+  // heatmap's viridis, a volcano's coolwarm) keeps it, as with error bars.
+  const scheme = preferred.colorScheme.trim() ? paletteNamed(preferred.colorScheme.trim()) : undefined;
   return {
     ...DEFAULT_GRAPH_OPTIONS,
     showPoints: preferred.showPoints,
     error: preferred.error,
     ...defaults,
-    palette: savedPalette(paletteNamed(palette ?? "okabe-ito")!),
+    palette: savedPalette(paletteNamed(palette ?? scheme?.name ?? "okabe-ito")!),
     ...(error ? { error } : {}),
   };
 }

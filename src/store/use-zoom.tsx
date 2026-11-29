@@ -6,6 +6,7 @@
 // native menu can zoom the active sheet without a render in between.
 import * as React from "react";
 import { clamp } from "./types";
+import { loadZoomResetOnSwitch } from "../lib/preferences";
 
 /** The manual zoom range, as a fraction (25–400%). */
 export const ZOOM_LIMITS = { min: 0.25, max: 4 };
@@ -82,9 +83,27 @@ export function resetAllZooms(): void {
   emit();
 }
 
+/** The zoom a sheet shows when it becomes the active one (seq 225
+ *  remainder L1): the "Reset zoom when switching graphs" preference —
+ *  reset to the fit when it is on, keep the sheet's zoom when it is off.
+ *  Pure in effect (reads the stored preference); a no-op while the
+ *  preference is off or the sheet already follows its fit. */
+export function applyZoomOnSwitch(id: string): void {
+  if (!loadZoomResetOnSwitch()) return;
+  const state = read(id);
+  if (state.explicit === null) return;
+  zooms.set(id, { ...state, explicit: null });
+  emit();
+}
+
 /** A sheet's zoom, for its view: the zoom shown, the user's zoom (null
- *  while following the fit), the fit, and the setters. */
+ *  while following the fit), the fit, and the setters. Mounting is the
+ *  sheet becoming active, so the switch preference applies here (seq 225
+ *  remainder L1): a reset-on-switch sheet comes back at its fit. */
 export function useZoom(id: string) {
+  React.useEffect(() => {
+    applyZoomOnSwitch(id);
+  }, [id]);
   const state = React.useSyncExternalStore(
     (onChange) => {
       listeners.add(onChange);

@@ -216,6 +216,13 @@ export function ProjectSidebar() {
   // The table, analysis or graph whose name is edited in place; the sidebar keeps the
   // keyboard after.
   const [renaming, setRenaming] = React.useState<string | null>(null);
+  // Every sheet's title, for the rename field's autocomplete (seq 225
+  // remainder L5): the field completes the typed name from these.
+  const sheetTitles = React.useMemo(
+    () =>
+      [...tables.flatMap((t) => [t, ...t.children]), ...infos, ...figures, ...orphaned].map((n) => n.name),
+    [tables, infos, figures, orphaned],
+  );
   const rename = (node: OutlineNode, name: string) => {
     if (name.trim() && name.trim() !== node.name) renameNode(node.id, name.trim());
     setRenaming(null);
@@ -532,6 +539,7 @@ export function ProjectSidebar() {
             selected={activeNodeId === table.id}
             highlight={highlightStyle(table.highlight) ?? undefined}
             renaming={renaming === table.id}
+            suggestions={sheetTitles}
             onRename={(name) => rename(table, name)}
             open={!collapsed.has(table.id)}
             onToggle={(all) => setOpen(table.id, collapsed.has(table.id), all)}
@@ -554,6 +562,7 @@ export function ProjectSidebar() {
                 selected={activeNodeId === child.id}
                 highlight={highlightStyle(child.highlight) ?? undefined}
                 renaming={renaming === child.id}
+                suggestions={sheetTitles}
                 onRename={(name) => rename(child, name)}
                 onClick={() => select(child.id)}
                 onContextMenu={(e) => {
@@ -625,6 +634,7 @@ export function ProjectSidebar() {
             title={info.name}
             selected={activeNodeId === info.id}
             renaming={renaming === info.id}
+            suggestions={sheetTitles}
             onRename={(name) => rename(info, name)}
             onClick={() => select(info.id)}
             onContextMenu={(e) => {
@@ -642,6 +652,7 @@ export function ProjectSidebar() {
             selected={activeNodeId === figure.id}
             highlight={highlightStyle(figure.highlight) ?? undefined}
             renaming={renaming === figure.id}
+            suggestions={sheetTitles}
             onRename={(name) => rename(figure, name)}
             onClick={() => select(figure.id)}
             onContextMenu={(e) => {
@@ -660,6 +671,7 @@ export function ProjectSidebar() {
             suffix="(orphaned)"
             selected={activeNodeId === orphan.id}
             renaming={renaming === orphan.id}
+            suggestions={sheetTitles}
             onRename={(name) => rename(orphan, name)}
             onClick={() => select(orphan.id)}
             onContextMenu={(e) => {

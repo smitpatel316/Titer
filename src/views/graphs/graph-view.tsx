@@ -51,6 +51,7 @@ import { useStartAnalysis } from "../analyses/use-analysis-launcher";
 import { loadPlotly } from "./plotly";
 import { fitZoom } from "../../store/use-layout";
 import { GRAPH_ALERTS_CHANGED_EVENT, loadGraphAlerts } from "../../lib/preferences";
+import { graphAlertsFor } from "../../lib/graph-alerts";
 import { AddFloatingNoteButton, FloatingNotesLayer } from "../../components/floating-notes";
 import { DrawingObjectsLayer } from "../../components/drawing-objects";
 import { addRegression } from "./regression-overlay";
@@ -799,6 +800,12 @@ export function GraphView({ node }: { node: ProjectNode }) {
         });
       }
       fig.data = withCaps(fig.data, options);
+      // The graph alerts (seq 225 remainder L6): error bars asked for with
+      // no error values to draw, and points outside the axes the user set —
+      // as notes on the canvas, unless alerts are off in Preferences.
+      if (graphAlerts) {
+        for (const alert of graphAlertsFor(fig.data, options, type)) addNote(fig, alert, options);
+      }
       // A graph whose sibling analysis isn't linked draws only its axes or
       // points: say so on the canvas (G-F7), instead of leaving bare axes —
       // unless graph alerts are off in Preferences (seq 225 remainder L6).

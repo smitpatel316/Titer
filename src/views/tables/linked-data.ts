@@ -4,6 +4,7 @@
 // src/lib/linked-paste.ts; this is the file-picking and file-reading half
 // (native shell on desktop, a file input on the web build).
 import { chooseDataFile, isNative, onDataFilePicked, readLinkedSource } from "../../native";
+import { defaultSaveFolder } from "../../lib/preferences";
 import { fileName } from "../../lib/paths";
 import {
   applyLinkedBlock,
@@ -132,7 +133,7 @@ export async function pickLinkedSource(): Promise<
           off();
           resolve(path);
         });
-        await chooseDataFile();
+        await chooseDataFile(defaultSaveFolder("imports", ""));
       })();
     });
     if (!picked || !isLinkedSourcePath(picked)) return null;

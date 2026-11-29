@@ -40,7 +40,9 @@ import {
   loadMeasurementUnit,
   loadNewGraphDefaults,
   loadNoteFont,
+  loadPValueDigits,
   loadPValueFormat,
+  loadZoomResetOnSwitch,
   saveAutoCreateInfo,
   saveAutocompleteTitles,
   saveClipboardOptions,
@@ -51,7 +53,9 @@ import {
   saveMeasurementUnit,
   saveNewGraphDefaults,
   saveNoteFont,
+  savePValueDigits,
   savePValueFormat,
+  saveZoomResetOnSwitch,
   type ClipboardOptions,
   type DefaultFont,
   type DefaultLocations,
@@ -60,6 +64,7 @@ import {
   type NoteFont,
   type PValueFormat,
 } from "../lib/preferences";
+import { PALETTES } from "../lib/palettes";
 import { resetAllZooms } from "../store/use-zoom";
 import { isNative, mcpFeedbackConsent, mcpSetFeedbackConsent, pickFolder } from "../native";
 
@@ -78,6 +83,7 @@ export function PreferencesDialog() {
   const section = open ? (selector.section ?? "general") : "general";
 
   const [autosave, setAutosave] = React.useState(isAutosaveEnabled);
+  const [zoomResetOnSwitch, setZoomResetOnSwitch] = React.useState(loadZoomResetOnSwitch);
   const [theme, setThemeState] = React.useState<Theme>(loadTheme);
   const [print, setPrint] = React.useState<PrintSettings>(loadPrintSettings);
   const [decimalSeparator, setDecimalSeparator] = React.useState<DecimalSeparator>(loadDecimalSeparator);
@@ -89,6 +95,7 @@ export function PreferencesDialog() {
   const [graphAlerts, setGraphAlerts] = React.useState(loadGraphAlerts);
   const [newGraphDefaults, setNewGraphDefaults] = React.useState<NewGraphDefaults>(loadNewGraphDefaults);
   const [pValueFormat, setPValueFormat] = React.useState<PValueFormat>(loadPValueFormat);
+  const [pValueDigits, setPValueDigits] = React.useState(loadPValueDigits);
   const [defaultLocations, setDefaultLocations] = React.useState<DefaultLocations>(loadDefaultLocations);
   const [clipboardOptions, setClipboardOptions] = React.useState<ClipboardOptions>(loadClipboardOptions);
   const [autoCreateInfo, setAutoCreateInfo] = React.useState(loadAutoCreateInfo);
@@ -105,6 +112,7 @@ export function PreferencesDialog() {
   React.useEffect(() => {
     if (!open) return;
     setAutosave(isAutosaveEnabled());
+    setZoomResetOnSwitch(loadZoomResetOnSwitch());
     setThemeState(loadTheme());
     setPrint(loadPrintSettings());
     setDecimalSeparator(loadDecimalSeparator());
@@ -116,6 +124,7 @@ export function PreferencesDialog() {
     setGraphAlerts(loadGraphAlerts());
     setNewGraphDefaults(loadNewGraphDefaults());
     setPValueFormat(loadPValueFormat());
+    setPValueDigits(loadPValueDigits());
     setDefaultLocations(loadDefaultLocations());
     setClipboardOptions(loadClipboardOptions());
     setAutoCreateInfo(loadAutoCreateInfo());
@@ -167,12 +176,19 @@ export function PreferencesDialog() {
     saveDefaultLocations(next);
   };
 
-  const chooseFolder = async (kind: "projects" | "exports") => {
+  const chooseFolder = async (kind: "projects" | "imports" | "exports") => {
     const folder = await pickFolder(
-      kind === "projects" ? "Choose the projects folder" : "Choose the exports folder",
-      kind === "projects" ? defaultLocations.projectsFolder : defaultLocations.exportsFolder,
+      kind === "projects" ? "Choose the projects folder" : kind === "imports" ? "Choose the imports folder" : "Choose the exports folder",
+      kind === "projects"
+        ? defaultLocations.projectsFolder
+        : kind === "imports"
+          ? defaultLocations.importsFolder
+          : defaultLocations.exportsFolder,
     );
-    if (folder !== null) changeDefaultLocations({ [kind === "projects" ? "projectsFolder" : "exportsFolder"]: folder });
+    if (folder !== null)
+      changeDefaultLocations({
+        [kind === "projects" ? "projectsFolder" : kind === "imports" ? "importsFolder" : "exportsFolder"]: folder,
+      });
   };
 
   const toggleFeedback = async (sharing: boolean) => {
@@ -231,6 +247,19 @@ export function PreferencesDialog() {
             <Button onClick={() => resetAllZooms()}>Reset zoom</Button>
           </div>
           <p className="text-small text-secondary">Every graph and figure sheet back to its fit, at once.</p>
+          <label className="flex items-center justify-between gap-4 text-regular">
+            Reset zoom when switching graphs
+            <Checkbox
+              checked={zoomResetOnSwitch}
+              onChange={(v) => {
+                setZoomResetOnSwitch(v);
+                saveZoomResetOnSwitch(v);
+              }}
+            />
+          </label>
+          <p className="text-small text-secondary">
+            On — opening another graph or figure starts it at its fit. Off — each sheet keeps the zoom you left it at.
+          </p>
           <label className="flex items-center justify-between gap-4 text-regular">
             Extended log file
             <Checkbox
@@ -414,6 +443,20 @@ export function PreferencesDialog() {
               ]}
             />
           </Field>
+          <Field label="Color scheme for new graphs">
+            <Select<string>
+              value={newGraphDefaults.colorScheme}
+              onChange={(v) => changeNewGraphDefaults({ colorScheme: v })}
+              options={[
+                { value: "", label: "Each graph kind's own" },
+                ...PALETTES.map((p) => ({ value: p.name, label: p.label })),
+              ]}
+            />
+          </Field>
+          <p className="text-small text-secondary">
+            The palette a new graph takes when its kind names none — a heatmap keeps its viridis, a volcano its
+            coolwarm.
+          </p>
           <Field label="P-value format">
             <Select<PValueFormat>
               value={pValueFormat}
@@ -430,6 +473,21 @@ export function PreferencesDialog() {
           </Field>
           <p className="text-small text-secondary">
             How a small P value is written everywhere — below the threshold it shows as “&lt;”, or exactly as computed.
+          </p>
+          <Field label="P-value decimal places">
+            <NumberInput
+              value={pValueDigits}
+              onChange={(v) => {
+                if (v === null) return;
+                const digits = Math.min(6, Math.max(0, Math.round(v)));
+                setPValueDigits(digits);
+                savePValueDigits(digits);
+              }}
+            />
+          </Field>
+          <p className="text-small text-secondary">
+            How many decimal places an exact P value is written with. A value too small for those places goes
+            scientific instead of reading as a flat zero.
           </p>
         </Section>
 
@@ -458,8 +516,21 @@ export function PreferencesDialog() {
               </Button>
             </div>
           </Field>
+          <Field label="Imports folder">
+            <div className="flex gap-2">
+              <Input
+                value={defaultLocations.importsFolder}
+                placeholder="Default — wherever the system puts it"
+                onChange={(e) => changeDefaultLocations({ importsFolder: e.target.value })}
+              />
+              <Button disabled={!isNative} onClick={() => void chooseFolder("imports")}>
+                Choose…
+              </Button>
+            </div>
+          </Field>
           <p className="text-small text-secondary">
-            Where new projects are saved and exports go, when a folder is set — otherwise the system picks.
+            Where new projects are saved, data files are imported from, and exports go, when a folder is set —
+            otherwise the system picks.
           </p>
         </Section>
 

@@ -33,6 +33,7 @@ import {
   type GraphPlan,
 } from "../lib/prism-graph-regen";
 import { yieldToPaint } from "../lib/yield-to-paint";
+import { defaultSaveFolder } from "../lib/preferences";
 import { formatWriteReport, writePrism, type PrismWriteResult } from "../lib/prism-write";
 import { formatPzfxWriteReport, writePzfx } from "../lib/pzfx-write";
 import { serializeProjectFile } from "../lib/project-file";
@@ -127,7 +128,7 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
           setError(`“${path}” couldn't be read.`);
         }
       });
-      await native.choosePrismFile();
+      await native.choosePrismFile(defaultSaveFolder("projects", ""));
       return;
     }
     const input = document.createElement("input");
