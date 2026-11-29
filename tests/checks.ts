@@ -1321,7 +1321,7 @@ check("20 remainder: deleting an extra source table — or removing it via setGr
   );
   // Removing the source via setGraphSources prunes the snapshot the same way.
   s = frozenPair();
-  s = reducer(s, { type: "setGraphSources", id: "g1", sourceTableIds: [] });
+  s = reducer(s, { type: "setGraphSources", id: "g1", sourceTableIds: [], at: Date.now() });
   strictEqual(s.nodes.g1.sourceTableIds, undefined);
   strictEqual(s.nodes.g1.frozenDataByTable, undefined);
   strictEqual(
