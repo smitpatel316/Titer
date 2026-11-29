@@ -6,8 +6,11 @@ Source of truth is the TypeScript, never this script's own opinions:
   - src/stats/types.ts — the *Params interfaces (fields, required vs
     optional, doc comments) and the choice lists (TAILS, POSTHOCS, ...).
   - src/lib/project-file.ts — PARAMS (each key's kind / enum / limits),
-    PARAM_KEYS_BY_ANALYSIS (which keys each type takes), PARAM_DEFAULTS
-    and PARAM_CHOICES (per-type choice narrowing).
+    PARAM_KEYS_BY_ANALYSIS (which keys each type takes) and PARAM_DEFAULTS
+    (per-type default fallbacks).
+  - src/lib/param-choices.ts — PARAM_CHOICES (per-type choice narrowing;
+    moved here by rem34 so the stats runners can read it without
+    importing lib/project-file).
   - src/stats/index.ts — the ANALYSES registry (label, minColumns,
     requiredPackages).
   - src/stats/**/​*.ts — each runner's `const DEFAULTS: XParams = {...}`
@@ -18,7 +21,7 @@ Source of truth is the TypeScript, never this script's own opinions:
 Per-type choice narrowing the merged PARAMS lists cannot express is in
 ENUM_OVERRIDES below, each with the code comment that justifies it
 (runners refuse cross-family values rather than silently reinterpreting
-them; see project-file.ts PARAM_CHOICES and the per-runner comments).
+them; see param-choices.ts PARAM_CHOICES and the per-runner comments).
 
 Usage: python3 scripts/generate-analysis-params-schema.py
 Writes src-tauri/src/analysis-params-schema.json in place. Re-run after
@@ -128,8 +131,8 @@ ENUM_OVERRIDES = {
     # The merged `correction` PARAMS list admits every family's values (seq
     # 193 widened it for multiple-t-tests), so each family's enum is narrowed
     # here: survival only offers holm/fdr/none, multiple-t-tests the full
-    # Prism set. (PARAM_CHOICES says the same, but the script's reader only
-    # parses flat scalar values there.)
+    # Prism set. (PARAM_CHOICES in param-choices.ts says the same; the
+    # script parses it below and falls back to it where no override applies.)
     ("survival", "correction"): ARRAYS["CORRECTIONS"],
     ("multiple-t-tests", "correction"): ARRAYS["MULTIPLE_T_TEST_CORRECTIONS"],
     # Linear regression never sees replicate columns, so 1/sd2 is not
@@ -321,6 +324,12 @@ def parse_record_of_strings(src, name):
     assert m, f"{name} not found"
     body = m.group(1)
     out = {}
+    # NOTE: type keys must be double-quoted here — PARAM_DEFAULTS' unquoted
+    # keys (friedman, survival, anova, correlation, outliers) are silently
+    # skipped by this regex (same latent shape as the PARAM_CHOICES break).
+    # That is deliberate for this lane: widening it adds `"default": "rout"`
+    # to outliers.method, a real but separate schema-content change — see
+    # the lane report; it rides its own item, not this generator fix.
     for tm in re.finditer(r'"([\w-]+)": \{([^}]*)\}', body):
         vals = {}
         for kv in re.finditer(r'(\w+): ("(?:[^"\\]|\\.)*"|true|false|[\d.]+)', tm.group(2)):
@@ -335,8 +344,116 @@ def parse_record_of_strings(src, name):
     return out
 
 
+def eval_choice_expr(expr):
+    """One PARAM_CHOICES value: a choice-list const (ANOVA_POSTHOCS), a
+    const with a `.filter((v) => v !== "lit")` exclusion, or an inline
+    array literal (possibly with `...CONST` / `...CONST.filter(...)`
+    spreads). Const names resolve against ARRAYS (src/stats/types.ts)."""
+    expr = expr.strip()
+    fm = re.match(r"(\w+)\.filter\(\(\s*\w+\s*\)\s*=>\s*\w+\s*!==\s*\"([^\"]+)\"\s*\)$", expr)
+    if fm:
+        assert fm.group(1) in ARRAYS, f"unresolved PARAM_CHOICES const {fm.group(1)}"
+        return [v for v in ARRAYS[fm.group(1)] if v != fm.group(2)]
+    if expr.startswith("["):
+        return eval_choice_array(expr)
+    assert expr in ARRAYS, f"unresolved PARAM_CHOICES const {expr}"
+    return list(ARRAYS[expr])
+
+
+def eval_choice_array(literal):
+    """An array literal of string literals and `...EXPR` spreads."""
+    assert literal.startswith("[") and literal.endswith("]")
+    inner = literal[1:-1]
+    items = []
+    i = 0
+    while i < len(inner):
+        if inner[i] == '"':
+            em = re.match(r'"([^"]*)"', inner[i:])
+            items.append(em.group(1))
+            i += em.end()
+        elif inner.startswith("...", i):
+            j = i + 3
+            depth = 0
+            while j < len(inner):
+                c = inner[j]
+                if c == "(":
+                    depth += 1
+                elif c == ")":
+                    depth -= 1
+                elif c == "," and depth == 0:
+                    break
+                j += 1
+            items.extend(eval_choice_expr(inner[i + 3:j].strip()))
+            i = j
+        else:
+            i += 1
+    return items
+
+
+def parse_param_choices(src):
+    """`export const PARAM_CHOICES: Record<string, Record<string, readonly
+    string[]>>` in src/lib/param-choices.ts: per-type choice narrowing where
+    each value is a choice-list const, an inline string array, or an array
+    literal with spreads (see eval_choice_expr). Returns
+    {type: {key: [values...]}}."""
+    m = re.search(r"export const PARAM_CHOICES[^=]*= \{(.*?)\n\};", src, re.S)
+    assert m, "PARAM_CHOICES not found in param-choices.ts"
+    body = re.sub(r"//[^\n]*", "", m.group(1))
+    out = {}
+    for tm in re.finditer(r'"?([\w-]+)"?: \{([^}]*)\}', body):
+        vals = {}
+        inner = tm.group(2)
+        i = 0
+        while i < len(inner):
+            km = re.match(r'\s*"?(\w+)"?\s*:\s*', inner[i:])
+            if not km:
+                i += 1
+                continue
+            key = km.group(1)
+            i += km.end()
+            if i < len(inner) and inner[i] == "[":
+                depth = 0
+                j = i
+                in_str = False
+                esc = False
+                while j < len(inner):
+                    ch = inner[j]
+                    if in_str:
+                        if esc:
+                            esc = False
+                        elif ch == "\\":
+                            esc = True
+                        elif ch == '"':
+                            in_str = False
+                    else:
+                        if ch == '"':
+                            in_str = True
+                        elif ch == "[":
+                            depth += 1
+                        elif ch == "]":
+                            depth -= 1
+                            if depth == 0:
+                                break
+                    j += 1
+                vals[key] = eval_choice_array(inner[i:j + 1])
+                i = j + 1
+            else:
+                em = re.match(r"([^\n,]+)", inner[i:])
+                assert em, f"empty PARAM_CHOICES value for {tm.group(1)}.{key}"
+                vals[key] = eval_choice_expr(em.group(1).strip())
+                i += em.end()
+            cm = re.match(r"\s*,\s*", inner[i:])
+            if cm:
+                i += cm.end()
+        out[tm.group(1)] = vals
+    return out
+
+
 PARAM_DEFAULTS = parse_record_of_strings(PF, "PARAM_DEFAULTS")
-PARAM_CHOICES = parse_record_of_strings(PF, "PARAM_CHOICES")
+# PARAM_CHOICES moved to the leaf module src/lib/param-choices.ts (rem34):
+# its values are choice-list consts / inline arrays / spreads, not flat
+# scalars, so it needs its own parser (parse_param_choices above).
+PARAM_CHOICES = parse_param_choices(read("src/lib/param-choices.ts"))
 
 
 def parse_keys_by_analysis(src):
