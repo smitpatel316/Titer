@@ -1345,4 +1345,57 @@ mod tests {
         let err = read_fcs_sample(&stop).expect_err("stop-offset discrepancy must be refused");
         assert!(err.contains("disagrees"), "stop refusal must name the disagreement: {err}");
     }
+
+    // ── Issue 122: unbounded `1..=$PAR` loop is a main-thread CPU DoS ──
+
+    #[test]
+    fn bug122_huge_par_returns_promptly() {
+        // A ~97-byte valid-header FCS file declaring
+        // `/$DATATYPE/I/$PAR/18446744073709551615/` used to freeze the
+        // Tauri app at 100% CPU forever: `check_datatype` looped
+        // `1..=par` (a `String` alloc + linear scan per iteration) before
+        // `flow-fcs` was ever invoked. The guard must return promptly.
+        // The check runs on a thread with a bounded wait so that a
+        // regression FAILS this test instead of hanging the suite.
+        let bytes = std::fs::read(fixture("huge-par-dos.fcs")).expect("fixture must exist");
+        assert_eq!(bytes.len(), 97, "the DoS fixture is a ~90-byte file");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(inspect_chain(&bytes));
+        });
+        let result = rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("inspect_chain must return within 10s on a $PAR=usize::MAX file (Issue 122 DoS)");
+        let datasets = result.expect("the huge-$PAR file passes the guard: no $PnB keys to reject");
+        assert_eq!(datasets.len(), 1, "one dataset in the chain");
+    }
+
+    #[test]
+    fn bug122_par_width_checks_still_apply() {
+        // The per-parameter validation survives the fix: widths are still
+        // checked for every `$P<n>B` key actually present, and a `$PAR`
+        // larger than the keys present is tolerated.
+        let ok_pairs = vec![
+            ("$DATATYPE".to_string(), "I".to_string()),
+            ("$PAR".to_string(), "18446744073709551615".to_string()),
+            ("$P1B".to_string(), "16".to_string()),
+        ];
+        assert!(check_datatype(&ok_pairs, 0).is_ok(), "huge $PAR with a valid $P1B passes");
+        let bad_pairs = vec![
+            ("$DATATYPE".to_string(), "I".to_string()),
+            ("$PAR".to_string(), "18446744073709551615".to_string()),
+            ("$P1B".to_string(), "8".to_string()),
+        ];
+        let err = check_datatype(&bad_pairs, 0).expect_err("8-bit int data must still be refused");
+        assert!(err.contains("$P1B"), "refusal must name $P1B: {err}");
+        // A `$P<n>B` beyond `$PAR` was never checked by the old loop and
+        // still is not.
+        let beyond_pairs = vec![
+            ("$DATATYPE".to_string(), "I".to_string()),
+            ("$PAR".to_string(), "1".to_string()),
+            ("$P1B".to_string(), "16".to_string()),
+            ("$P2B".to_string(), "8".to_string()),
+        ];
+        assert!(check_datatype(&beyond_pairs, 0).is_ok(), "$P2B beyond $PAR=1 is ignored");
+    }
 }
