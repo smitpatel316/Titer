@@ -2,7 +2,9 @@
 // `fitLinear`, R's lm). Prism plots residuals four ways (Curve Fitting Guide, "Plotting
 // residuals from multiple regression"): against the predicted Y value, against the predicted
 // Y as absolute values (homoscedasticity), as a QQ plot of the actual residuals against
-// the predicted ones, and against the row number. A pattern (a curve, a funnel) says the
+// the predicted ones, and against the row number. The pre-2.0.11 "Against X"
+// mode is kept as a legacy value ("x") so files saved with it draw as before.
+// A pattern (a curve, a funnel) says the
 // line or its constant scatter doesn't fit. With unequal weighting Prism shows the
 // weighted residual; this graph fits unweighted — the weights live in the analysis, not
 // the table — so a weighted regression's plots here are its raw residuals.
@@ -104,6 +106,16 @@ function build(columns: Column[], given: GraphOptions, paint: Paint): GraphFigur
     );
     layout = xyLayout(options, "Row number", sets.length, { yName: "Residual" });
     layout.shapes = [zeroLine];
+  } else if (mode === "x") {
+    // Legacy (pre-2.0.11) "Against X": the table's X on X, the residual on Y.
+    // Kept so files saved with it draw exactly as before; not offered in the UI.
+    const xName = splitXY(columns).x?.name ?? "X";
+    data = markers(
+      (s) => s.x,
+      (s) => s.residuals,
+    );
+    layout = xyLayout(options, xName, sets.length, { yName: "Residual" });
+    layout.shapes = [zeroLine];
   } else {
     // "predicted": Prism's residual plot — the predicted Y on X, the residual on Y.
     data = markers(
@@ -124,9 +136,10 @@ export const residuals: GraphModule = {
   family: "xy",
   // Residuals lie either side of 0: no log scale on Y. The QQ plot's X is
   // the actual residuals and the row plot's X is a row number: linear too.
-  // The predicted-Y X of the residual and homoscedasticity plots keeps a scale.
+  // The predicted-Y X of the residual and homoscedasticity plots keeps a
+  // scale, as does the legacy "x" mode's table X.
   axes: (options) => ({
-    x: options.residualsAs === "predicted" || options.residualsAs === "homoscedasticity" ? "scale" : "range",
+    x: options.residualsAs === "qq" || options.residualsAs === "row" ? "range" : "scale",
     y: "range",
   }),
   points: () => true,

@@ -12123,7 +12123,7 @@ check("residual plots follow Prism's four plots (TITER-45)", () => {
     strictEqual(got.length, want.length, `${what}: length ${got.length}, want ${want.length}`);
     got.forEach((v, i) => ok(Math.abs(v - want[i]) < 1e-9, `${what}[${i}]: got ${v}, want ${want[i]}`));
   };
-  const build = (residualsAs: "predicted" | "homoscedasticity" | "qq" | "row") => {
+  const build = (residualsAs: "predicted" | "homoscedasticity" | "qq" | "row" | "x") => {
     const options = { ...newGraphOptions("residuals"), residualsAs };
     return GRAPHS["residuals"].build(plotColumns(data, "residuals", options, "xy"), options, paintOf(options, 1));
   };
@@ -12152,6 +12152,12 @@ check("residual plots follow Prism's four plots (TITER-45)", () => {
     "QQ Y (predicted residual)",
   );
   deepStrictEqual(qqLine.y, qqLine.x);
+  // The legacy "x" mode still draws the table's X against the residual,
+  // exactly as before 2.0.11 — files saved with it round-trip unedited.
+  const legacyFig = build("x");
+  const [legacyTrace] = legacyFig.data as { x: number[]; y: number[] }[];
+  close(legacyTrace.x, [1, 2, 3, 4], "legacy-x X (table X)");
+  close(legacyTrace.y, residuals, "legacy-x Y (residual)");
 });
 
 // v1.5.0 m15 (plan 05): the runner's ROC points are one row per threshold
@@ -44822,12 +44828,13 @@ check("seq 332: only a graph whose X is the table's X column gets a date axis", 
   ok(hasTableXAxis("xy-bar", base));
   ok(hasTableXAxis("xy-area", base));
   ok(hasTableXAxis("smooth-curve", base));
-  // No residual plot's X is the table's X any more (TITER-45): Prism's
-  // residual plots put the predicted Y, the actual residual, or the row
-  // number on X.
+  // No Prism residual plot's X is the table's X (TITER-45): Prism's residual
+  // plots put the predicted Y, the actual residual, or the row number on X.
   for (const residualsAs of ["predicted", "homoscedasticity", "qq", "row"] as const) {
     ok(!hasTableXAxis("residuals", { ...base, residualsAs }));
   }
+  // The legacy "x" mode still plots the table's X, so it still gets a date axis.
+  ok(hasTableXAxis("residuals", { ...base, residualsAs: "x" }));
   // A volcano's X is an effect size, a survival curve's X is analysis time.
   ok(!hasTableXAxis("volcano", base));
   ok(!hasTableXAxis("survival", base));

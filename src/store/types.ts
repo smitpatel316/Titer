@@ -146,9 +146,10 @@ export const GRAPH_CHOICES = {
   regBand: ["confidence", "prediction"],
   // Prism's four residual plots (Curve Fitting Guide): against the predicted
   // Y, against the predicted Y as absolute values, as a QQ plot, and against
-  // the row number. The old "x" (against the table's X) is gone — a file
-  // carrying it falls back to the "predicted" default on load.
-  residualsAs: ["predicted", "homoscedasticity", "qq", "row"],
+  // the row number. "x" is the pre-2.0.11 "Against X" mode, kept as a legacy
+  // value so files saved with it still open unedited and draw as before;
+  // the Format panel offers only the four Prism modes.
+  residualsAs: ["predicted", "homoscedasticity", "qq", "row", "x"],
   survivalMode: ["codes", "counts"],
   volcanoEffect: ["log2ratio", "difference"],
   volcanoSignificance: ["pvalue", "fdr"],
