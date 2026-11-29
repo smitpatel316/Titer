@@ -34,15 +34,20 @@ use crate::flow_store::FlowStore;
 
 /// One population predicate, as the frontend sends it (camelCase JSON,
 /// `kind`-tagged — the same shape as `FlowPopulationPredicate` in
-/// `src/flow/sample.ts`).
+/// `src/flow/sample.ts`). Note: the enum-level `rename_all` renames the
+/// variants only; each struct variant carries its own `rename_all` so
+/// its fields arrive camelCase too (`x_param` would otherwise be
+/// expected on the wire and the TS client's `xParam` silently dropped).
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum GatePredicate {
+    #[serde(rename_all = "camelCase")]
     Range {
         param: String,
         min: Option<f64>,
         max: Option<f64>,
     },
+    #[serde(rename_all = "camelCase")]
     Rect {
         x_param: String,
         y_param: String,
@@ -51,11 +56,13 @@ pub enum GatePredicate {
         y_min: f64,
         y_max: f64,
     },
+    #[serde(rename_all = "camelCase")]
     Polygon {
         x_param: String,
         y_param: String,
         vertices: Vec<(f64, f64)>,
     },
+    #[serde(rename_all = "camelCase")]
     Ellipse {
         x_param: String,
         y_param: String,
@@ -65,6 +72,7 @@ pub enum GatePredicate {
         ry: f64,
         rotation: Option<f64>,
     },
+    #[serde(rename_all = "camelCase")]
     Quadrant {
         x_param: String,
         y_param: String,
@@ -72,6 +80,7 @@ pub enum GatePredicate {
         y_threshold: f64,
         quadrant: String,
     },
+    #[serde(rename_all = "camelCase")]
     Boolean {
         op: String,
         population_ids: Vec<String>,
