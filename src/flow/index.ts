@@ -3,6 +3,7 @@ export type {
   FlowCompensationRef,
   FlowGatingRef,
   FlowParameterMeta,
+  FlowPopulationPredicate,
   FlowPopulationRef,
   FlowSampleRef,
   FlowTransformRef,
@@ -57,3 +58,15 @@ export {
   resolveTransform,
   transformFromRef,
 } from "./transforms";
+// FlowJo track, F3 (wsp): the FlowJo v10 .wsp workspace writer.
+export type {
+  BuildFlowWorkspaceOptions,
+  BuildFlowWorkspaceResult,
+  WorkspaceSampleInput,
+} from "./workspace";
+export {
+  FLOW_WORKSPACE_FLOWJO_VERSION,
+  FLOW_WORKSPACE_GROUP_NAME,
+  FLOW_WORKSPACE_VERSION,
+  buildFlowWorkspace,
+} from "./workspace";

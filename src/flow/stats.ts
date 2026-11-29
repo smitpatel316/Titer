@@ -166,6 +166,15 @@ export function resolvePopulationIndices(
     if (seen.includes(id)) throw new Error(`Gating cycle at population "${pop.name}".`);
     let indices = pop.parentId === null ? all : resolve(pop.parentId, [...seen, id]);
     if (pop.predicate) {
+      // The stats engine evaluates 1-D range gates only (F2c). Geometry
+      // gates (rect / polygon / ellipse / quadrant / boolean) belong to
+      // the gating lane's Rust evaluator — refusing here beats silently
+      // mis-counting a population the engine cannot see.
+      if (pop.predicate.kind !== "range") {
+        throw new Error(
+          `Population "${pop.name}" uses a ${pop.predicate.kind} gate — the stats engine only evaluates 1-D range gates.`,
+        );
+      }
       const column = byParam.get(pop.predicate.param);
       if (!column) {
         throw new Error(`Population "${pop.name}" gates on unknown parameter "${pop.predicate.param}".`);

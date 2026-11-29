@@ -1,0 +1,372 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Workspace version="20.0" modDate="Mon Jan 05 12:00:00 PST 2026" flowJoVersion="10.6.2" curGroup="All Samples" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:gating="http://www.isac-net.org/std/Gating-ML/v2.0/gating" xmlns:transforms="http://www.isac-net.org/std/Gating-ML/v2.0/transformations" xmlns:data-type="http://www.isac-net.org/std/Gating-ML/v2.0/datatypes" xsi:schemaLocation="http://www.isac-net.org/std/Gating-ML/v2.0/gating http://www.isac-net.org/std/Gating-ML/v2.0/gating/Gating-ML.v2.0.xsd http://www.isac-net.org/std/Gating-ML/v2.0/transformations http://www.isac-net.org/std/Gating-ML/v2.0/gating/Transformations.v2.0.xsd http://www.isac-net.org/std/Gating-ML/v2.0/datatypes http://www.isac-net.org/std/Gating-ML/v2.0/gating/DataTypes.v2.0.xsd">
+  <Matrices>
+    <transforms:spilloverMatrix spectral="0" prefix="Comp-" name="Comp-2" version="FlowJo-10.6.2" suffix="">
+      <data-type:parameters>
+        <data-type:parameter data-type:name="CD4" userProvidedCompInfix="Comp-CD4"/>
+        <data-type:parameter data-type:name="CD8" userProvidedCompInfix="Comp-CD8"/>
+      </data-type:parameters>
+      <transforms:spillover data-type:parameter="CD4" userProvidedCompInfix="Comp-CD4">
+        <transforms:coefficient data-type:parameter="CD4" transforms:value="1"/>
+        <transforms:coefficient data-type:parameter="CD8" transforms:value="0.05"/>
+      </transforms:spillover>
+      <transforms:spillover data-type:parameter="CD8" userProvidedCompInfix="Comp-CD8">
+        <transforms:coefficient data-type:parameter="CD4" transforms:value="0.02"/>
+        <transforms:coefficient data-type:parameter="CD8" transforms:value="1"/>
+      </transforms:spillover>
+    </transforms:spilloverMatrix>
+  </Matrices>
+  <Groups>
+    <GroupNode name="All Samples" annotation="" owningGroup="All Samples">
+      <Group name="All Samples">
+        <SampleRefs>
+          <SampleRef sampleID="1"/>
+          <SampleRef sampleID="2"/>
+        </SampleRefs>
+        <Keywords/>
+      </Group>
+    </GroupNode>
+  </Groups>
+  <SampleList>
+    <Sample>
+      <DataSet uri="file:fixture-a.fcs" sampleID="1"/>
+      <Transformations>
+        <transforms:logicle transforms:length="256" transforms:T="262144" transforms:W="0.5" transforms:M="4.5" transforms:A="0">
+          <data-type:parameter data-type:name="CD4"/>
+        </transforms:logicle>
+      </Transformations>
+      <Keywords>
+        <Keyword name="$TOT" value="20000"/>
+        <Keyword name="$PAR" value="4"/>
+        <Keyword name="$P1N" value="FSC-A"/>
+        <Keyword name="$P2N" value="SSC-A"/>
+        <Keyword name="$P3N" value="CD4"/>
+        <Keyword name="$P4N" value="CD8"/>
+        <Keyword name="$FIL" value="fixture-a.fcs"/>
+      </Keywords>
+      <SampleNode name="Fixture A" annotation="" owningGroup="" sampleID="1" count="20000">
+        <Subpopulations>
+          <Population name="CD4+" annotation="" owningGroup="All Samples" expanded="1" count="6000">
+            <Gate gating:id="ID11">
+              <gating:RectangleGate eventsInside="1" gating:id="ID11">
+                <gating:dimension gating:min="1000">
+                  <data-type:fcs-dimension data-type:name="CD4"/>
+                </gating:dimension>
+              </gating:RectangleGate>
+            </Gate>
+            <Subpopulations>
+              <Population name="CD4+ CD8-" annotation="" owningGroup="All Samples" expanded="1" count="6000">
+                <Gate gating:id="ID12" gating:parent_id="ID11">
+                  <gating:RectangleGate eventsInside="1" gating:id="ID12" gating:parent_id="ID11">
+                    <gating:dimension gating:max="1000">
+                      <data-type:fcs-dimension data-type:name="CD8"/>
+                    </gating:dimension>
+                  </gating:RectangleGate>
+                </Gate>
+                <Statistics>
+                  <Statistic name="Count" value="6000"/>
+                  <Statistic name="% Parent" value="100"/>
+                  <Statistic name="% Grandparent" value="30"/>
+                  <Statistic name="% Total" value="30"/>
+                  <Statistic name="FSC-A median" value="50218.357421875"/>
+                  <Statistic name="FSC-A mean" value="51723.36415820313"/>
+                  <Statistic name="FSC-A geo mean" value="50142.33853387197"/>
+                  <Statistic name="FSC-A SD" value="13024.856805971185"/>
+                  <Statistic name="FSC-A CV %" value="25.18176653423556"/>
+                  <Statistic name="FSC-A robust SD" value="12731.312789062504"/>
+                  <Statistic name="FSC-A robust CV %" value="25.351910023876595"/>
+                  <Statistic name="FSC-A min" value="17305.34765625"/>
+                  <Statistic name="FSC-A max" value="122599.6484375"/>
+                  <Statistic name="FSC-A p10" value="36395.575000000004"/>
+                  <Statistic name="FSC-A p25" value="42242.7939453125"/>
+                  <Statistic name="FSC-A p75" value="59476.10546875"/>
+                  <Statistic name="FSC-A p90" value="69016.1546875"/>
+                  <Statistic name="SSC-A median" value="19932.1875"/>
+                  <Statistic name="SSC-A mean" value="20892.95215600586"/>
+                  <Statistic name="SSC-A geo mean" value="19988.241892748676"/>
+                  <Statistic name="SSC-A SD" value="6406.84643563816"/>
+                  <Statistic name="SSC-A CV %" value="30.665108443262557"/>
+                  <Statistic name="SSC-A robust SD" value="6046.788265039064"/>
+                  <Statistic name="SSC-A robust CV %" value="30.336802044627888"/>
+                  <Statistic name="SSC-A min" value="6684.14697265625"/>
+                  <Statistic name="SSC-A max" value="91309.9609375"/>
+                  <Statistic name="SSC-A p10" value="13706.74072265625"/>
+                  <Statistic name="SSC-A p25" value="16290.246826171875"/>
+                  <Statistic name="SSC-A p75" value="24389.67138671875"/>
+                  <Statistic name="SSC-A p90" value="29484.1466796875"/>
+                  <Statistic name="CD4 median" value="7941.746826171875"/>
+                  <Statistic name="CD4 mean" value="8422.083399515788"/>
+                  <Statistic name="CD4 geo mean" value="7926.020569244886"/>
+                  <Statistic name="CD4 SD" value="3016.3473914283127"/>
+                  <Statistic name="CD4 CV %" value="35.81474141661589"/>
+                  <Statistic name="CD4 robust SD" value="2768.317082519531"/>
+                  <Statistic name="CD4 robust CV %" value="34.857785612059494"/>
+                  <Statistic name="CD4 min" value="1581.6090087890625"/>
+                  <Statistic name="CD4 max" value="27220.119140625"/>
+                  <Statistic name="CD4 p10" value="5099.6115234375"/>
+                  <Statistic name="CD4 p25" value="6300.981689453125"/>
+                  <Statistic name="CD4 p75" value="10016.081787109375"/>
+                  <Statistic name="CD4 p90" value="12400.6546875"/>
+                  <Statistic name="CD8 median" value="119.1729507446289"/>
+                  <Statistic name="CD8 mean" value="125.98974161084493"/>
+                  <Statistic name="CD8 geo mean" value="118.62583302955886"/>
+                  <Statistic name="CD8 SD" value="45.06880188952637"/>
+                  <Statistic name="CD8 CV %" value="35.7718027779866"/>
+                  <Statistic name="CD8 robust SD" value="41.570980820846565"/>
+                  <Statistic name="CD8 robust CV %" value="34.88289965222679"/>
+                  <Statistic name="CD8 min" value="32.989105224609375"/>
+                  <Statistic name="CD8 max" value="550.01904296875"/>
+                  <Statistic name="CD8 p10" value="76.23707504272461"/>
+                  <Statistic name="CD8 p25" value="94.24067687988281"/>
+                  <Statistic name="CD8 p75" value="150.46389770507812"/>
+                  <Statistic name="CD8 p90" value="185.8140274047852"/>
+                </Statistics>
+              </Population>
+            </Subpopulations>
+            <Statistics>
+              <Statistic name="Count" value="6000"/>
+              <Statistic name="% Parent" value="30"/>
+              <Statistic name="% Grandparent" value="30"/>
+              <Statistic name="% Total" value="30"/>
+              <Statistic name="FSC-A median" value="50218.357421875"/>
+              <Statistic name="FSC-A mean" value="51723.36415820313"/>
+              <Statistic name="FSC-A geo mean" value="50142.33853387197"/>
+              <Statistic name="FSC-A SD" value="13024.856805971185"/>
+              <Statistic name="FSC-A CV %" value="25.18176653423556"/>
+              <Statistic name="FSC-A robust SD" value="12731.312789062504"/>
+              <Statistic name="FSC-A robust CV %" value="25.351910023876595"/>
+              <Statistic name="FSC-A min" value="17305.34765625"/>
+              <Statistic name="FSC-A max" value="122599.6484375"/>
+              <Statistic name="FSC-A p10" value="36395.575000000004"/>
+              <Statistic name="FSC-A p25" value="42242.7939453125"/>
+              <Statistic name="FSC-A p75" value="59476.10546875"/>
+              <Statistic name="FSC-A p90" value="69016.1546875"/>
+              <Statistic name="SSC-A median" value="19932.1875"/>
+              <Statistic name="SSC-A mean" value="20892.95215600586"/>
+              <Statistic name="SSC-A geo mean" value="19988.241892748676"/>
+              <Statistic name="SSC-A SD" value="6406.84643563816"/>
+              <Statistic name="SSC-A CV %" value="30.665108443262557"/>
+              <Statistic name="SSC-A robust SD" value="6046.788265039064"/>
+              <Statistic name="SSC-A robust CV %" value="30.336802044627888"/>
+              <Statistic name="SSC-A min" value="6684.14697265625"/>
+              <Statistic name="SSC-A max" value="91309.9609375"/>
+              <Statistic name="SSC-A p10" value="13706.74072265625"/>
+              <Statistic name="SSC-A p25" value="16290.246826171875"/>
+              <Statistic name="SSC-A p75" value="24389.67138671875"/>
+              <Statistic name="SSC-A p90" value="29484.1466796875"/>
+              <Statistic name="CD4 median" value="7941.746826171875"/>
+              <Statistic name="CD4 mean" value="8422.083399515788"/>
+              <Statistic name="CD4 geo mean" value="7926.020569244886"/>
+              <Statistic name="CD4 SD" value="3016.3473914283127"/>
+              <Statistic name="CD4 CV %" value="35.81474141661589"/>
+              <Statistic name="CD4 robust SD" value="2768.317082519531"/>
+              <Statistic name="CD4 robust CV %" value="34.857785612059494"/>
+              <Statistic name="CD4 min" value="1581.6090087890625"/>
+              <Statistic name="CD4 max" value="27220.119140625"/>
+              <Statistic name="CD4 p10" value="5099.6115234375"/>
+              <Statistic name="CD4 p25" value="6300.981689453125"/>
+              <Statistic name="CD4 p75" value="10016.081787109375"/>
+              <Statistic name="CD4 p90" value="12400.6546875"/>
+              <Statistic name="CD8 median" value="119.1729507446289"/>
+              <Statistic name="CD8 mean" value="125.98974161084493"/>
+              <Statistic name="CD8 geo mean" value="118.62583302955886"/>
+              <Statistic name="CD8 SD" value="45.06880188952637"/>
+              <Statistic name="CD8 CV %" value="35.7718027779866"/>
+              <Statistic name="CD8 robust SD" value="41.570980820846565"/>
+              <Statistic name="CD8 robust CV %" value="34.88289965222679"/>
+              <Statistic name="CD8 min" value="32.989105224609375"/>
+              <Statistic name="CD8 max" value="550.01904296875"/>
+              <Statistic name="CD8 p10" value="76.23707504272461"/>
+              <Statistic name="CD8 p25" value="94.24067687988281"/>
+              <Statistic name="CD8 p75" value="150.46389770507812"/>
+              <Statistic name="CD8 p90" value="185.8140274047852"/>
+            </Statistics>
+          </Population>
+        </Subpopulations>
+      </SampleNode>
+    </Sample>
+    <Sample>
+      <DataSet uri="file:fixture-b.fcs" sampleID="2"/>
+      <Transformations>
+        <transforms:linear transforms:minRange="0" transforms:maxRange="262144">
+          <data-type:parameter data-type:name="FSC-A"/>
+        </transforms:linear>
+        <transforms:log transforms:offset="0" transforms:decades="4.5">
+          <data-type:parameter data-type:name="SSC-A"/>
+        </transforms:log>
+      </Transformations>
+      <Keywords>
+        <Keyword name="$TOT" value="20000"/>
+        <Keyword name="$PAR" value="4"/>
+        <Keyword name="$P1N" value="FSC-A"/>
+        <Keyword name="$P2N" value="SSC-A"/>
+        <Keyword name="$P3N" value="CD4"/>
+        <Keyword name="$P4N" value="CD8"/>
+        <Keyword name="$FIL" value="fixture-b.fcs"/>
+      </Keywords>
+      <SampleNode name="Fixture B" annotation="" owningGroup="" sampleID="2">
+        <Subpopulations>
+          <Population name="Lymph" annotation="" owningGroup="All Samples" expanded="1">
+            <Gate gating:id="ID21">
+              <gating:RectangleGate eventsInside="1" percentX="0" percentY="0" gating:id="ID21">
+                <gating:dimension gating:min="30000" gating:max="80000">
+                  <data-type:fcs-dimension data-type:name="FSC-A"/>
+                </gating:dimension>
+                <gating:dimension gating:min="10000" gating:max="40000">
+                  <data-type:fcs-dimension data-type:name="SSC-A"/>
+                </gating:dimension>
+              </gating:RectangleGate>
+            </Gate>
+            <Subpopulations>
+              <Population name="CD4 poly" annotation="" owningGroup="All Samples" expanded="1">
+                <Gate gating:id="ID22" gating:parent_id="ID21">
+                  <gating:PolygonGate eventsInside="1" quadID="-1" gateResolution="256" gating:id="ID22" gating:parent_id="ID21">
+                    <gating:dimension>
+                      <data-type:fcs-dimension data-type:name="Comp-CD4"/>
+                    </gating:dimension>
+                    <gating:dimension>
+                      <data-type:fcs-dimension data-type:name="Comp-CD8"/>
+                    </gating:dimension>
+                    <gating:vertex>
+                      <gating:coordinate data-type:value="1000"/>
+                      <gating:coordinate data-type:value="100"/>
+                    </gating:vertex>
+                    <gating:vertex>
+                      <gating:coordinate data-type:value="8000"/>
+                      <gating:coordinate data-type:value="120"/>
+                    </gating:vertex>
+                    <gating:vertex>
+                      <gating:coordinate data-type:value="8000"/>
+                      <gating:coordinate data-type:value="9000"/>
+                    </gating:vertex>
+                    <gating:vertex>
+                      <gating:coordinate data-type:value="1000"/>
+                      <gating:coordinate data-type:value="9000"/>
+                    </gating:vertex>
+                  </gating:PolygonGate>
+                </Gate>
+              </Population>
+              <Population name="Ellipse" annotation="" owningGroup="All Samples" expanded="1">
+                <Gate gating:id="ID23" gating:parent_id="ID21">
+                  <gating:EllipsoidGate eventsInside="1" gating:id="ID23" gating:parent_id="ID21">
+                    <data-type:custom_info a="2000" b="1000" rotation="30dg"/>
+                    <gating:dimension>
+                      <data-type:fcs-dimension data-type:name="Comp-CD4"/>
+                    </gating:dimension>
+                    <gating:dimension>
+                      <data-type:fcs-dimension data-type:name="Comp-CD8"/>
+                    </gating:dimension>
+                    <gating:mean>
+                      <gating:coordinate data-type:value="5000"/>
+                      <gating:coordinate data-type:value="5000"/>
+                    </gating:mean>
+                    <gating:covarianceMatrix>
+                      <gating:row>
+                        <gating:entry data-type:value="3250000.0000000005"/>
+                        <gating:entry data-type:value="1299038.1056766578"/>
+                      </gating:row>
+                      <gating:row>
+                        <gating:entry data-type:value="1299038.1056766578"/>
+                        <gating:entry data-type:value="1750000"/>
+                      </gating:row>
+                    </gating:covarianceMatrix>
+                    <gating:distanceSquare data-type:value="1"/>
+                  </gating:EllipsoidGate>
+                </Gate>
+              </Population>
+            </Subpopulations>
+          </Population>
+          <Population name="Q1" annotation="" owningGroup="All Samples" expanded="1">
+            <Gate gating:id="ID24">
+              <gating:QuadrantGate eventsInside="1" gating:id="ID24">
+                <gating:divider gating:id="Comp-CD4" gating:compensation-ref="uncompensated">
+                  <data-type:fcs-dimension data-type:name="Comp-CD4"/>
+                  <gating:value>1000</gating:value>
+                </gating:divider>
+                <gating:divider gating:id="Comp-CD8" gating:compensation-ref="uncompensated">
+                  <data-type:fcs-dimension data-type:name="Comp-CD8"/>
+                  <gating:value>1000</gating:value>
+                </gating:divider>
+                <gating:Quadrant gating:id="Q1">
+                  <gating:position gating:divider_ref="Comp-CD4" gating:location="1010"/>
+                  <gating:position gating:divider_ref="Comp-CD8" gating:location="1010"/>
+                </gating:Quadrant>
+              </gating:QuadrantGate>
+            </Gate>
+          </Population>
+          <Population name="Q2" annotation="" owningGroup="All Samples" expanded="1">
+            <Gate gating:id="ID25">
+              <gating:QuadrantGate eventsInside="1" gating:id="ID25">
+                <gating:divider gating:id="Comp-CD4" gating:compensation-ref="uncompensated">
+                  <data-type:fcs-dimension data-type:name="Comp-CD4"/>
+                  <gating:value>1000</gating:value>
+                </gating:divider>
+                <gating:divider gating:id="Comp-CD8" gating:compensation-ref="uncompensated">
+                  <data-type:fcs-dimension data-type:name="Comp-CD8"/>
+                  <gating:value>1000</gating:value>
+                </gating:divider>
+                <gating:Quadrant gating:id="Q2">
+                  <gating:position gating:divider_ref="Comp-CD4" gating:location="990"/>
+                  <gating:position gating:divider_ref="Comp-CD8" gating:location="1010"/>
+                </gating:Quadrant>
+              </gating:QuadrantGate>
+            </Gate>
+          </Population>
+          <Population name="Q3" annotation="" owningGroup="All Samples" expanded="1">
+            <Gate gating:id="ID26">
+              <gating:QuadrantGate eventsInside="1" gating:id="ID26">
+                <gating:divider gating:id="Comp-CD4" gating:compensation-ref="uncompensated">
+                  <data-type:fcs-dimension data-type:name="Comp-CD4"/>
+                  <gating:value>1000</gating:value>
+                </gating:divider>
+                <gating:divider gating:id="Comp-CD8" gating:compensation-ref="uncompensated">
+                  <data-type:fcs-dimension data-type:name="Comp-CD8"/>
+                  <gating:value>1000</gating:value>
+                </gating:divider>
+                <gating:Quadrant gating:id="Q3">
+                  <gating:position gating:divider_ref="Comp-CD4" gating:location="990"/>
+                  <gating:position gating:divider_ref="Comp-CD8" gating:location="990"/>
+                </gating:Quadrant>
+              </gating:QuadrantGate>
+            </Gate>
+          </Population>
+          <Population name="Q4" annotation="" owningGroup="All Samples" expanded="1">
+            <Gate gating:id="ID27">
+              <gating:QuadrantGate eventsInside="1" gating:id="ID27">
+                <gating:divider gating:id="Comp-CD4" gating:compensation-ref="uncompensated">
+                  <data-type:fcs-dimension data-type:name="Comp-CD4"/>
+                  <gating:value>1000</gating:value>
+                </gating:divider>
+                <gating:divider gating:id="Comp-CD8" gating:compensation-ref="uncompensated">
+                  <data-type:fcs-dimension data-type:name="Comp-CD8"/>
+                  <gating:value>1000</gating:value>
+                </gating:divider>
+                <gating:Quadrant gating:id="Q4">
+                  <gating:position gating:divider_ref="Comp-CD4" gating:location="1010"/>
+                  <gating:position gating:divider_ref="Comp-CD8" gating:location="990"/>
+                </gating:Quadrant>
+              </gating:QuadrantGate>
+            </Gate>
+          </Population>
+          <AndNode name="Both" annotation="" owningGroup="All Samples" gating:id="ID28">
+            <Dependents>
+              <Dependent name="Lymph"/>
+              <Dependent name="Q1"/>
+            </Dependents>
+          </AndNode>
+          <OrNode name="Either" annotation="" owningGroup="All Samples" gating:id="ID29">
+            <Dependents>
+              <Dependent name="Lymph"/>
+              <Dependent name="Q2"/>
+            </Dependents>
+          </OrNode>
+          <NotNode name="Not Lymph" annotation="" owningGroup="All Samples" gating:id="ID210">
+            <Dependents>
+              <Dependent name="Lymph"/>
+            </Dependents>
+          </NotNode>
+        </Subpopulations>
+      </SampleNode>
+    </Sample>
+  </SampleList>
+</Workspace>

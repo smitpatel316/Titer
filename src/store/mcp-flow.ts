@@ -1,5 +1,6 @@
-// Headless flow work for the MCP dispatcher (seq 443, F1c; seq 447, F2a; seq 448, F2b; seq 449, F2c):
-// the `import-fcs` job, the `apply-flow-compensation` job, the `transform-flow-parameter` job and the `flow-population-stats` job — the same
+// Headless flow work for the MCP dispatcher (seq 443, F1c; seq 447, F2a; seq 448, F2b; seq 449, F2c; F3-wsp):
+// the `import-fcs` job, the `apply-flow-compensation` job, the `transform-flow-parameter` job, the `flow-population-stats` job and the
+// `export-flow-workspace` job — the same
 // shape as `mcp-document.ts`'s import jobs, minus everything a human
 // does: no path picker, no prompts, no dialog. The Rust reader
 // (`flow_import_fcs`) parses the FCS file into the event store; the
@@ -12,11 +13,12 @@
 // even if the `flow` allowlist group is enabled — the toggle is the
 // module's switch, the group is the AI's permission.
 
+import { buildFlowWorkspace, type WorkspaceSampleInput } from "../flow/workspace";
 import { parseSpilloverCsv, type ApplyCompensationInput, type FlowCompensationState } from "../flow/compensation";
 import { isFlowEnabled } from "../flow/feature-flag";
 import { buildFlowSampleRef, importFcs, type FcsImportSummary } from "../flow/fcs";
 import { isSampleNode, readFlowSample, type FlowCompensationRef, type FlowPopulationPredicate, type FlowPopulationRef, type FlowSampleRef, type FlowTransformRef } from "../flow/sample";
-import { buildPopulationStatsTable, computePopulationStats, resolvePopulationIndices } from "../flow/stats";
+import { buildPopulationStatsTable, computePopulationStats, resolvePopulationIndices, type PopulationStats } from "../flow/stats";
 import { createFlowStore, type FlowEventStore } from "../flow/store";
 import {
   applyFlowTransform,
@@ -26,6 +28,7 @@ import {
 } from "../flow/transforms";
 import type { TableData } from "../store/types";
 import type { DocumentState } from "./mcp-document";
+import { writeFile as nativeWriteFile } from "../native";
 
 /** What the flow jobs need, injectable so a harness can drive them
  *  without a webview (defaults: the real store actions + Tauri commands). */
@@ -55,6 +58,11 @@ export interface FlowJobDeps {
     parameter: string,
     transform: FlowTransformRef,
   ) => Promise<FlowTransformResult>;
+  /** The file IO the workspace export writes through (seq F3-wsp;
+   *  default: the real `write_file` call). */
+  exportIo?: {
+    writeFile: (path: string, data: string | Uint8Array) => Promise<unknown>;
+  };
   /** Wait for the store to settle after a dispatch (see mcp-dispatch.ts). */
   flushUntilRevision?: (before: number) => Promise<void>;
   flush?: () => Promise<void>;
@@ -121,6 +129,7 @@ export async function executeImportFcs(
     );
   }
   const path = reqString(args.path, "path");
+  if (!path.trim()) throw new Error('Job argument "path" must not be empty.');
   const sampleId = optString(args.sample_id, "sample_id");
   const name = optString(args.name, "name");
   if (name !== undefined && !name.trim()) throw new Error("The sample name must not be empty.");
@@ -481,6 +490,115 @@ export async function executeTransformFlowParameter(
       event_count: result.eventCount,
       before: result.before,
       after: result.after,
+    },
+  };
+}
+
+/** The `export-flow-workspace` job's args, as Rust sends them
+ *  (snake_case, nulls for absent `Option`s). */
+export interface ExportFlowWorkspaceJobArgs {
+  sample_ids?: unknown;
+  path?: unknown;
+  group_name?: unknown;
+}
+
+/** Export flow samples as a FlowJo v10 `.wsp` workspace (F3-wsp): one
+ *  group ("All Samples" unless `group_name` says otherwise), the gating
+ *  tree of every named sample (all sample nodes when `sample_ids` is
+ *  omitted), compensation + transforms references, and per-population
+ *  statistics when they can be computed. Stats are computed here, in
+ *  pure TS over the event store, exactly as the population-stats job
+ *  computes them — so a sample whose tree holds any non-range gate, or
+ *  whose columns are not loaded, exports without statistics and says so
+ *  in `warnings` instead of failing the whole export. The file is
+ *  written through the injected IO (default: the real `write_file`
+ *  call); the result is a summary — never event arrays, never the XML. */
+export async function executeExportFlowWorkspace(
+  deps: FlowJobDeps,
+  args: ExportFlowWorkspaceJobArgs,
+  projectId: string,
+): Promise<{ result: unknown; created?: Record<string, unknown> }> {
+  if (!isFlowEnabled()) {
+    throw new Error(
+      "The FlowJo module is off — turn it on in Settings before exporting a FlowJo workspace.",
+    );
+  }
+  const path = reqString(args.path, "path");
+  if (!path.trim()) throw new Error('Job argument "path" must not be empty.');
+  const groupName = optString(args.group_name, "group_name");
+  if (groupName !== undefined && !groupName.trim()) {
+    throw new Error("The workspace group name must not be empty.");
+  }
+  const state = deps.getState();
+  let sampleIds: string[];
+  if (args.sample_ids !== undefined && args.sample_ids !== null) {
+    sampleIds = reqStringArray(args.sample_ids, "sample_ids");
+  } else {
+    sampleIds = state.rootOrder.filter((id) => state.nodes[id]?.type === "sample");
+    if (!sampleIds.length) {
+      throw new Error("This project has no flow samples — import one first (titer_import_fcs).");
+    }
+  }
+  const inputs: WorkspaceSampleInput[] = [];
+  const warnings: string[] = [];
+  const store = deps.flowStore ?? createFlowStore();
+  for (const sampleId of sampleIds) {
+    const node = state.nodes[sampleId];
+    if (!node || !isSampleNode(node)) {
+      throw new Error(`No flow sample "${sampleId}" in this project — import it first (titer_import_fcs).`);
+    }
+    const ref = readFlowSample(node.flowSample);
+    if (!ref) {
+      throw new Error(`Sample "${sampleId}" in this project is not a readable flow sample.`);
+    }
+    let stats: PopulationStats[] | undefined;
+    const pops = ref.gating?.populations ?? [{ id: "root", name: "All events", parentId: null }];
+    const paramNames = ref.parameters.map((p) => p.name);
+    try {
+      const columns: Float32Array[] = [];
+      let loaded = true;
+      for (const param of paramNames) {
+        const column = await store.getColumn(sampleId, param);
+        if (column === null) {
+          loaded = false;
+          break;
+        }
+        columns.push(column);
+      }
+      if (!loaded) {
+        warnings.push(
+          `Sample "${ref.sampleId}" ("${ref.name}"): statistics omitted — the event store has no loaded columns for this sample (re-import it to include statistics).`,
+        );
+      } else {
+        const indices = resolvePopulationIndices(columns, paramNames, pops);
+        stats = computePopulationStats(columns, paramNames, pops, indices);
+      }
+    } catch (e) {
+      // A tree the range-only stats engine cannot evaluate (geometry
+      // gates, until the gating lane's evaluator lands) skips statistics,
+      // never fails the export — the gates themselves still serialize.
+      warnings.push(
+        `Sample "${ref.sampleId}" ("${ref.name}"): statistics omitted — ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+    inputs.push({ sample: ref, stats });
+  }
+  const built = buildFlowWorkspace({ samples: inputs, ...(groupName ? { groupName } : {}) });
+  const write = deps.exportIo?.writeFile ?? nativeWriteFile;
+  await write(path, built.xml);
+  return {
+    result: {
+      project_id: projectId,
+      path,
+      group_name: groupName ?? "All Samples",
+      samples: inputs.map((input) => ({
+        sample_id: input.sample.sampleId,
+        name: input.sample.name,
+        populations: (input.sample.gating?.populations ?? []).length,
+        stats_included: input.stats !== undefined,
+      })),
+      warnings: [...warnings, ...built.warnings],
+      bytes: built.xml.length,
     },
   };
 }

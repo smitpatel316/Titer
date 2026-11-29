@@ -46,7 +46,7 @@
 // 2.0, which adds titer_read_error_log; 81 since seq 443, FlowJo F1c,
 // which adds titer_import_fcs; 82 since seq 447, FlowJo F2a, which adds
 // titer_apply_flow_compensation; 83 since seq 448, FlowJo F2b, which adds
-// titer_transform_flow_parameter; 84 since seq 449, FlowJo F2c, which adds titer_flow_population_stats),
+// titer_transform_flow_parameter; 84 since seq 449, FlowJo F2c, which adds titer_flow_population_stats; 85 since F3-wsp, FlowJo .wsp export, which adds titer_export_flow_workspace),
 // 61 AnalysisType variants / schema keys / runner keys (was 54; 60 since
 // seq 177 select-transform; 61 since #46 compare-slopes).
 // ONE correction vs the audit stands: row 178 said GAP, but Compact
@@ -263,7 +263,7 @@ const scopeText = (scope: string): string => {
   }
 };
 
-const EXPECTED_TOOL_COUNT = 84;
+const EXPECTED_TOOL_COUNT = 85;
 const EXPECTED_ANALYSIS_TYPES = 61;
 const META_OFFERINGS = new Set(["compare-many-groups", "interpolate", "transform"]);
 
@@ -782,7 +782,7 @@ const ROWS: Row[] = [
     item: "1.7.4 allowlist",
     title: "1.7.4 allowlist groups",
     status: "covered",
-    note: "11 groups covering all 84 tools exactly once; default = read group only.",
+    note: "11 groups covering all 85 tools exactly once; default = read group only.",
     checks: [{ kind: "invariant", name: "allowlist" }],
   },
   {

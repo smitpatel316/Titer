@@ -60,12 +60,37 @@ export interface FlowTransformRef {
  *  gates at the same cut partitions the events with no overlap and no gap.
  *  Phase 3 adds gate geometry as new `kind`s; the forgiving reader drops
  *  an unknown kind, never trusts it. */
-export interface FlowPopulationPredicate {
-  kind: "range";
-  param: string;
-  min?: number;
-  max?: number;
-}
+export type FlowPopulationPredicate =
+  | { kind: "range"; param: string; min?: number; max?: number }
+  | {
+      kind: "rect";
+      xParam: string;
+      yParam: string;
+      xMin: number;
+      xMax: number;
+      yMin: number;
+      yMax: number;
+    }
+  | { kind: "polygon"; xParam: string; yParam: string; vertices: [number, number][] }
+  | {
+      kind: "ellipse";
+      xParam: string;
+      yParam: string;
+      cx: number;
+      cy: number;
+      rx: number;
+      ry: number;
+      rotation?: number;
+    }
+  | {
+      kind: "quadrant";
+      xParam: string;
+      yParam: string;
+      xThreshold: number;
+      yThreshold: number;
+      quadrant: "Q1" | "Q2" | "Q3" | "Q4";
+    }
+  | { kind: "boolean"; op: "and" | "or" | "not"; populationIds: string[] };
 
 /** One gated population. F1a only carries the tree shape: gate geometry
  *  (rect / polygon / ellipse / quadrant) is the gating lane's job (F3).
@@ -179,15 +204,82 @@ function readTransforms(raw: unknown): FlowTransformRef[] | undefined {
   return out.length ? out : undefined;
 }
 
+/** A gate predicate, forgivingly: every kind validates its own numbers
+ *  (bounds ordered, polygon ≥ 3 vertices, ellipse radii positive, NOT
+ *  exactly one operand) and anything malformed is dropped, never trusted.
+ *  The shapes are the v1 remainder contract's (§Gate predicate kinds):
+ *  the gating lane defines them, the .wsp writer serializes them. */
 function readPredicate(raw: unknown): FlowPopulationPredicate | undefined {
   if (!isObj(raw)) return undefined;
-  if (raw.kind !== "range") return undefined;
-  const param = nonEmptyString(raw.param);
-  if (!param) return undefined;
-  const min = isFiniteNumber(raw.min) ? (raw.min as number) : undefined;
-  const max = isFiniteNumber(raw.max) ? (raw.max as number) : undefined;
-  if (min !== undefined && max !== undefined && min > max) return undefined;
-  return defined({ kind: "range" as const, param, min, max });
+  const finite = (v: unknown): number | undefined => (isFiniteNumber(v) ? (v as number) : undefined);
+  switch (raw.kind) {
+    case "range": {
+      const param = nonEmptyString(raw.param);
+      if (!param) return undefined;
+      const min = finite(raw.min);
+      const max = finite(raw.max);
+      if (min !== undefined && max !== undefined && min > max) return undefined;
+      return defined({ kind: "range" as const, param, min, max });
+    }
+    case "rect": {
+      const xParam = nonEmptyString(raw.xParam);
+      const yParam = nonEmptyString(raw.yParam);
+      const xMin = finite(raw.xMin);
+      const xMax = finite(raw.xMax);
+      const yMin = finite(raw.yMin);
+      const yMax = finite(raw.yMax);
+      if (!xParam || !yParam || xMin === undefined || xMax === undefined || yMin === undefined || yMax === undefined) return undefined;
+      if (xMin >= xMax || yMin >= yMax) return undefined;
+      return { kind: "rect", xParam, yParam, xMin, xMax, yMin, yMax };
+    }
+    case "polygon": {
+      const xParam = nonEmptyString(raw.xParam);
+      const yParam = nonEmptyString(raw.yParam);
+      if (!xParam || !yParam || !Array.isArray(raw.vertices) || raw.vertices.length < 3) return undefined;
+      const vertices: [number, number][] = [];
+      for (const v of raw.vertices as unknown[]) {
+        if (!Array.isArray(v) || v.length !== 2 || !isFiniteNumber(v[0]) || !isFiniteNumber(v[1])) return undefined;
+        vertices.push([v[0] as number, v[1] as number]);
+      }
+      return { kind: "polygon", xParam, yParam, vertices };
+    }
+    case "ellipse": {
+      const xParam = nonEmptyString(raw.xParam);
+      const yParam = nonEmptyString(raw.yParam);
+      const cx = finite(raw.cx);
+      const cy = finite(raw.cy);
+      const rx = finite(raw.rx);
+      const ry = finite(raw.ry);
+      const rotation = finite(raw.rotation);
+      if (!xParam || !yParam || cx === undefined || cy === undefined || rx === undefined || ry === undefined) return undefined;
+      if (rx <= 0 || ry <= 0) return undefined;
+      return defined({ kind: "ellipse" as const, xParam, yParam, cx, cy, rx, ry, rotation });
+    }
+    case "quadrant": {
+      const xParam = nonEmptyString(raw.xParam);
+      const yParam = nonEmptyString(raw.yParam);
+      const xThreshold = finite(raw.xThreshold);
+      const yThreshold = finite(raw.yThreshold);
+      const quadrant = oneOf(["Q1", "Q2", "Q3", "Q4"] as const, raw.quadrant);
+      if (!xParam || !yParam || xThreshold === undefined || yThreshold === undefined || !quadrant) return undefined;
+      return { kind: "quadrant", xParam, yParam, xThreshold, yThreshold, quadrant: quadrant as "Q1" | "Q2" | "Q3" | "Q4" };
+    }
+    case "boolean": {
+      const op = oneOf(["and", "or", "not"] as const, raw.op);
+      if (!op) return undefined;
+      if (!Array.isArray(raw.populationIds) || raw.populationIds.length === 0) return undefined;
+      const populationIds = (raw.populationIds as unknown[]).filter(
+        (id): id is string => typeof id === "string" && id !== "",
+      );
+      if (populationIds.length !== (raw.populationIds as unknown[]).length) return undefined;
+      if (new Set(populationIds).size !== populationIds.length) return undefined;
+      if (op === "not" && populationIds.length !== 1) return undefined;
+      if (op !== "not" && populationIds.length < 2) return undefined;
+      return { kind: "boolean", op: op as "and" | "or" | "not", populationIds };
+    }
+    default:
+      return undefined;
+  }
 }
 
 function readGating(raw: unknown): FlowGatingRef | undefined {

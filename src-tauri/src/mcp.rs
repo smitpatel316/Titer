@@ -2,9 +2,9 @@
 //
 // The Rust core runs an MCP server on 127.0.0.1 (Streamable HTTP, rmcp +
 // axum), OFF by default: it starts only when the user opts in via
-// Settings → AI connections. 84 tools: 23 read-only (list/read/job/
+// Settings → AI connections. 85 tools: 23 read-only (list/read/job/
 // activity/error-log/cloud reads + feedback + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool)
-// and 61 mutating (incl. the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool), via the L0 Rust→frontend dispatch + job queue —
+// and 62 mutating (incl. the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo export-flow-workspace tool), via the L0 Rust→frontend dispatch + job queue —
 // run-analysis, build-graph, export and cloud tools included (Phase 2).
 //
 // Why rmcp, not tauri-plugin-mcp-commands — see the lane log
@@ -43,7 +43,7 @@
 //
 // BUILD VERIFICATION PENDING (v1 owns the box; no Rust toolchain here):
 // `cargo fmt --check`, `cargo test`, and a live smoke test against Claude
-// Code (initialize 2025-11-25, tools/list, tools/call on all 84 tools).
+// Code (initialize 2025-11-25, tools/list, tools/call on all 85 tools).
 // If rmcp 3.8.0 is not on the index at first build, fall back to 3.7 —
 // ServerConfig exists in both.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine as _};
@@ -2231,8 +2231,8 @@ const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "flow",
         label: "Flow cytometry (FlowJo)",
-        description: "Import FCS files as flow samples, apply spillover compensation, compute per-population statistics, and apply display transforms to their parameters (FlowJo module, seq 443 + 447 + 448 + 449). The module is opt-in — off by default — so these tools only run when the flow toggle is on, even when this group is enabled.",
-        tools: &["titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats"],
+        description: "Import FCS files as flow samples, apply spillover compensation, compute per-population statistics, apply display transforms to their parameters, and export samples as a FlowJo v10 workspace (FlowJo module, seq 443 + 447 + 448 + 449 + F3-wsp). The module is opt-in — off by default — so these tools only run when the flow toggle is on, even when this group is enabled.",
+        tools: &["titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_export_flow_workspace"],
     },
 ];
 
@@ -3098,7 +3098,7 @@ async fn auth_middleware(
 /// the corruption hits every tool that returns non-ASCII text, not just
 /// transform-concentrations. Appending `; charset=utf-8` here, the one
 /// shared path every MCP response flows through, fixes the echo for all
-/// 84 tools. Returns the new header value, or `None` when the type is
+/// 85 tools. Returns the new header value, or `None` when the type is
 /// already labelled or is not one of the textual MCP response types.
 fn utf8_charset(content_type: &str) -> Option<String> {
     let lower = content_type.to_ascii_lowercase();
@@ -3799,6 +3799,29 @@ pub struct PopulationStatsArgs {
     /// The new table's name. Omit to name it for the sample.
     #[serde(default)]
     pub name: Option<String>,
+}
+
+/// Export flow samples as a FlowJo v10 `.wsp` workspace (FlowJo module,
+/// F3-wsp). The frontend serializes the samples' gating trees (every
+/// predicate kind), compensation + transforms, and per-population
+/// statistics when computable, into one single-group workspace file.
+/// `sample_ids` is the samples to export (omit for every flow sample in
+/// the project); `path` is a local file path (omit for beside the project
+/// file, else <Documents>/Titer Exports).
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ExportFlowWorkspaceArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// Sample ids to export. Omit for every flow sample in the project.
+    #[serde(default)]
+    pub sample_ids: Option<Vec<String>>,
+    /// Local file path for the .wsp file. Never a URL.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// The workspace group name. Omit for "All Samples".
+    #[serde(default)]
+    pub group_name: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -7261,6 +7284,72 @@ impl TiterMcpServer {
             }
             Err(e) => {
                 self.state.log_call("titer_flow_population_stats", log_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Export flow samples as a FlowJo v10 `.wsp` workspace (FlowJo
+    /// module, F3-wsp) — one group, the gating tree of every exported
+    /// sample (all predicate kinds), compensation + transforms
+    /// references, and per-population statistics when computable. The
+    /// result is the written path plus per-sample stats flags and
+    /// warnings (skipped statistics, omitted transforms) — never event
+    /// arrays, never the XML. `path` omitted = beside the project file,
+    /// else <Documents>/Titer Exports. Opt-in: the frontend refuses
+    /// while the flow toggle is off, and this tool is not in the default
+    /// read set (it lives in the `flow` allowlist group).
+    #[tool(
+        name = "titer_export_flow_workspace",
+        description = "Export flow samples as a FlowJo v10 .wsp workspace (FlowJo module, opt-in — off by default): one group (\"All Samples\" unless group_name says otherwise), the gating tree of every exported sample (range, rect, polygon, ellipse, quadrant and boolean gates), compensation + transforms, and per-population statistics when computable. Samples with geometry gates or unloaded events export without statistics and say so in warnings instead of failing. sample_ids omitted = every flow sample in the project. path omitted = beside the project file, else <Documents>/Titer Exports. Returns the written path, per-sample stats flags, and warnings — never event arrays or the XML.",
+        annotations(
+            title = "Export FlowJo workspace",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn export_flow_workspace(
+        &self,
+        Parameters(args): Parameters<ExportFlowWorkspaceArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "sample_ids": args.sample_ids, "path": args.path, "group_name": args.group_name });
+        let result: Result<serde_json::Value, String> = async {
+            if let Some(p) = &args.path {
+                if p.trim().is_empty() {
+                    return Err("The export path must not be empty.".into());
+                }
+            }
+            if let Some(ids) = &args.sample_ids {
+                if ids.iter().any(|id| id.trim().is_empty()) {
+                    return Err("The sample ids must not be empty.".into());
+                }
+            }
+            if let Some(name) = &args.group_name {
+                if name.trim().is_empty() {
+                    return Err("The workspace group name must not be empty.".into());
+                }
+            }
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let path = match &args.path {
+                Some(p) if !p.trim().is_empty() => ensure_export_extension(p, "wsp"),
+                _ => self
+                    .default_export_path(&project_id, "", "flow-workspace", "wsp")?
+                    .to_string_lossy()
+                    .into_owned(),
+            };
+            let job_args = serde_json::json!({ "sample_ids": args.sample_ids, "path": path, "group_name": args.group_name });
+            self.run_export_job(&project_id, "export-flow-workspace", job_args).await
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_export_flow_workspace", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_export_flow_workspace", call_args, false, Some(&e));
                 Err(e)
             }
         }
@@ -10751,10 +10840,10 @@ impl ServerHandler for TiterMcpServer {
             .with_server_info(Implementation::new("titer", env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "Titer is a local-only scientific data-analysis app (a GraphPad Prism alternative). \
-                It exposes up to 84 tools, gated by the allowlist in Settings → AI Connections \
+                It exposes up to 85 tools, gated by the allowlist in Settings → AI Connections \
                 (contract §12): by default only the 7 read tools below are enabled, and the user \
                 can enable more groups there — a tool that is not listed cannot be called. \
-                23 of the 84 are read-only and 61 change the open project. \
+                23 of the 85 are read-only and 62 change the open project. \
                 Read-only: titer_list_projects (projects, tables, analyses, graphs, figures, info sheets), \
                 titer_project_summary (the same discovery, as counts plus ids and names), \
                 titer_search (find a node by name), \
@@ -13346,7 +13435,7 @@ mod tests {
     async fn mcp_smoke_job_plumbing_over_http() {
         let state = job_state();
         // The allowlist gates tools/list and tools/call (contract §12):
-        // this test drives all 84 tools, so it enables every group first.
+        // this test drives all 85 tools, so it enables every group first.
         // The default-allowlist behaviour is covered by
         // `mcp_smoke_allowlist_default_over_http` below.
         let allowlist_dir = allowlist_scratch_dir(
@@ -13399,8 +13488,8 @@ mod tests {
             list["result"]["tools"].as_array().expect("tools").iter().filter_map(|t| t["name"].as_str()).collect();
         assert_eq!(
             names.len(),
-            84,
-            "seven read tools + five read-more tools + three discovery tools + seven project tools + eleven table tools + fourteen analysis tools (incl. three job tools) + sixteen graph/figure/info-sheet/drawing tools + six export tools + nine cloud tools + two destructive tools + four flow tools: {names:?}"
+            85,
+            "seven read tools + five read-more tools + three discovery tools + seven project tools + eleven table tools + fourteen analysis tools (incl. three job tools) + sixteen graph/figure/info-sheet/drawing tools + six export tools + nine cloud tools + two destructive tools + five flow tools: {names:?}"
         );
         for name in ["titer_list_backups"] {
             assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
@@ -13424,6 +13513,7 @@ mod tests {
             "titer_apply_flow_compensation",
             "titer_transform_flow_parameter",
             "titer_flow_population_stats",
+            "titer_export_flow_workspace",
             "titer_merge_project",
             "titer_close_project",
         ] {
@@ -13959,6 +14049,51 @@ mod tests {
         assert_eq!(call_text(&pop_stats)["table_id"], "stats-table-1");
         assert_eq!(call_text(&pop_stats)["rows"], 2);
         assert_eq!(call_text(&pop_stats)["populations"].as_array().map(|a| a.len()), Some(2));
+        // export-flow-workspace (F3-wsp): a blank path is refused; the
+        // round trip, with the frontend simulated in-test, returns the
+        // written path and per-sample stats flags.
+        let (wsp_bad_path, _) = mcp_post(
+            &client,
+            &url,
+            Some(&session),
+            tools_call(117, "titer_export_flow_workspace", json!({ "path": "  " })),
+        )
+        .await;
+        assert_eq!(wsp_bad_path["result"]["isError"], true);
+        assert!(
+            call_raw_text(&wsp_bad_path).contains("must not be empty"),
+            "export-flow-workspace blank path: {}",
+            call_raw_text(&wsp_bad_path)
+        );
+        let wsp_runner = state.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            for job in wsp_runner.take_jobs("project-1") {
+                assert_eq!(job.action, "export-flow-workspace");
+                let _ = wsp_runner.complete_job(
+                    "project-1",
+                    &job.job_id,
+                    JobStatus::Done,
+                    Some(json!({ "project_id": "project-1", "path": "/tmp/flow-pin.wsp", "group_name": "All Samples", "samples": [{ "sample_id": "flow-fixture-1", "name": "Fixture", "populations": 5, "stats_included": true }], "warnings": [], "bytes": 1234 })),
+                    None,
+                    None,
+                );
+            }
+        });
+        let (wsp, _) = mcp_post(
+            &client,
+            &url,
+            Some(&session),
+            tools_call(
+                118,
+                "titer_export_flow_workspace",
+                json!({ "sample_ids": ["flow-fixture-1"], "path": "/tmp/flow-pin.wsp" }),
+            ),
+        )
+        .await;
+        assert_eq!(call_text(&wsp)["path"], "/tmp/flow-pin.wsp");
+        assert_eq!(call_text(&wsp)["samples"].as_array().map(|a| a.len()), Some(1));
+        assert_eq!(call_text(&wsp)["samples"][0]["stats_included"], true);
         let (save_bad_format, _) = mcp_post(
             &client,
             &url,
@@ -14929,7 +15064,7 @@ mod tests {
 
     #[test]
     fn allowlist_groups_cover_all_tools_once() {
-        // The inventory pin: every tool in exactly one group, 84 total.
+        // The inventory pin: every tool in exactly one group, 85 total.
         // A lane that adds a tool must assign it a group here, or this
         // fails — an ungrouped tool would otherwise be silently hidden.
         // The count alone did not catch that (four tools shipped ungrouped
@@ -14937,7 +15072,7 @@ mod tests {
         // the part that actually catches it.
         let mut all: Vec<&str> = ALLOWLIST_GROUPS.iter().flat_map(|g| g.tools.iter().copied()).collect();
         all.sort_unstable();
-        assert_eq!(all.len(), 84, "tool inventory changed — assign the new tool a group: {all:?}");
+        assert_eq!(all.len(), 85, "tool inventory changed — assign the new tool a group: {all:?}");
         let mut deduped = all.clone();
         deduped.dedup();
         assert_eq!(deduped, all, "a tool is in two groups: {all:?}");
@@ -15063,7 +15198,7 @@ mod tests {
         // that (and the tool count) at the choke point.
         let server = TiterMcpServer::new(job_state());
         let tools = server.tool_router.list_all();
-        assert_eq!(tools.len(), 84, "tool count changed — update this pin");
+        assert_eq!(tools.len(), 85, "tool count changed — update this pin");
         for t in &tools {
             let schema = t
                 .output_schema
@@ -15567,7 +15702,7 @@ mod tests {
         assert!(tools.contains(&"titer_send_feedback"), "feedback is in the entry: {tools:?}");
         assert_eq!(tools.len(), 12, "seven read + five read-more: {tools:?}");
         // All groups on: Antigravity gets everything the server offers —
-        // all 84 tools, including the destructive ones (seq 540: the
+        // all 85 tools, including the destructive ones (seq 540: the
         // allowlist is the only gate; the entry must not narrow it).
         let all_groups: Vec<&str> = ALLOWLIST_GROUPS.iter().map(|g| g.id).collect();
         let entry = expected_antigravity_entry(bridge, &allowed_for(&all_groups));
@@ -15577,7 +15712,7 @@ mod tests {
             .iter()
             .filter_map(|v| v.as_str())
             .collect();
-        assert_eq!(tools.len(), 84, "all tools on by default: {tools:?}");
+        assert_eq!(tools.len(), 85, "all tools on by default: {tools:?}");
         assert!(tools.contains(&"titer_delete_node"), "destructive tools included: {tools:?}");
         assert!(tools.contains(&"titer_run_script"), "destructive tools included: {tools:?}");
         assert!(tools.contains(&"titer_send_feedback"), "feedback included: {tools:?}");
