@@ -599,25 +599,69 @@ fn check_keynote_image_size(width_pt: f64, height_pt: f64) -> Result<(), String>
     Ok(())
 }
 
+/// The app's own temp dir, named for the bundle id: the only temp dir
+/// the shell ever hands to osascript or deletes from (BUG-REPORT #1).
+const APP_TEMP_DIR_NAME: &str = "net.smitpatel.helix";
+
+/// The app's own temp dir: `$TMPDIR/net.smitpatel.helix/` — the only
+/// temp dir the shell ever hands to osascript or deletes from. The
+/// shared `$TMPDIR` holds every app's temp files, so confining the
+/// clipboard/Keynote gate to it (as the old code did) let a compromised
+/// page point those commands at — and delete — another app's `.png` or
+/// `.pdf`. This dir is created on demand; it must be a real directory,
+/// never a symlink — a planted symlink here would redirect every temp
+/// file the app writes. Returns the canonical path.
+fn app_temp_dir() -> Result<PathBuf, String> {
+    let dir = std::env::temp_dir().join(APP_TEMP_DIR_NAME);
+    if !dir.exists() {
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    }
+    let meta = fs::symlink_metadata(&dir).map_err(|e| e.to_string())?;
+    if !meta.is_dir() || meta.file_type().is_symlink() {
+        return Err("Titer's temp dir is not a real directory".into());
+    }
+    dir.canonicalize().map_err(|e| e.to_string())
+}
+
+/// The app's temp dir path, for the page (`appTempDir` in
+/// `src/native.ts`): the clipboard and Keynote helpers stage their
+/// PNGs/PDFs here before handing them to the shell, so the shell's
+/// gate (`canonicalize_in_temp_dir`) accepts them. Takes no arguments
+/// and reveals nothing but a path under the OS temp dir.
+#[tauri::command]
+fn get_app_temp_dir() -> Result<String, String> {
+    Ok(app_temp_dir()?.to_string_lossy().into_owned())
+}
+
 /// A path the shell may hand to osascript or delete: it must be a file
-/// this app wrote to its own temp dir — canonicalized (symlinks
-/// resolved) and confined under `temp_dir()`, with one of the given
-/// extensions. Anything else is refused, so a compromised page can't
-/// point a clipboard or Keynote command at — or delete — an arbitrary
-/// file on disk. The extension is checked twice: once on the given
-/// path, and again on the canonical path — a `*.png` symlink to a
-/// `.toml` (or extensionless) file in the shared temp dir must not
-/// pass on the link's name alone.
+/// this app wrote to its own temp dir — a real file (never a symlink),
+/// canonicalized and confined under `app_temp_dir()`, with one of the
+/// given extensions. Anything else is refused, so a compromised page
+/// can't point a clipboard or Keynote command at — or delete — an
+/// arbitrary file on disk. The shared `$TMPDIR` holds every app's temp
+/// files, so confining to it (as the old code did) let those commands
+/// reach another app's `.png` or `.pdf`; and resolving symlinks let a
+/// `.png` link to a file the app never wrote pass the extension check.
+/// The extension is checked twice: once on the given path, and again
+/// on the canonical path.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn canonicalize_in_temp_dir(path: &str, allowed: &[&str]) -> Result<PathBuf, String> {
     check_extension(path, allowed)?;
-    let temp_dir = std::env::temp_dir().canonicalize().map_err(|e| e.to_string())?;
+    // Refuse symlinks outright — never follow one to its target, even
+    // when the target looks fine. A missing file surfaces as its I/O
+    // error here (not a refusal): the caller tells "gone" apart from
+    // "not allowed".
+    let meta = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err(format!("Titer can't access {path}"));
+    }
+    let app_dir = app_temp_dir()?;
     let canonical = Path::new(path).canonicalize().map_err(|e| e.to_string())?;
-    if !canonical.starts_with(&temp_dir) {
+    if !canonical.starts_with(&app_dir) {
         return Err(format!("Titer can't access {path}"));
     }
     // Re-check the extension on the canonical path: the check above saw
-    // the link's name, not its target.
+    // the given name, not the resolved file.
     check_extension(&canonical.to_string_lossy(), allowed)?;
     Ok(canonical)
 }
@@ -2271,6 +2315,7 @@ fn main() {
             read_data_bytes,
             write_file,
             move_file,
+            get_app_temp_dir,
             send_to_keynote,
             copy_png_to_clipboard,
             copy_pdf_to_clipboard,
@@ -2756,10 +2801,45 @@ mod tests {
         assert_eq!(escaped, "\"He said \\\"hi\\\" \\\\ bye Second line\"", "{escaped}");
     }
 
+    // A scratch dir inside the app's own temp dir (BUG-REPORT #1): the
+    // gate only accepts files under app_temp_dir(), so gate fixtures
+    // live there, not in the shared temp dir.
+    fn app_temp_scratch(tag: &str) -> PathBuf {
+        let dir = app_temp_dir()
+            .expect("app temp dir")
+            .join(format!("titer-gate-test-{}-{tag}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("scratch dir");
+        dir
+    }
+
     #[test]
-    fn canonicalize_in_temp_dir_confines_to_the_temp_dir() {
-        // A real temp file with a gated extension is accepted, canonicalized.
-        let dir = move_scratch_dir("temp-gate");
+    fn app_temp_dir_is_a_real_directory_under_the_temp_dir() {
+        // BUG-REPORT #1 remainder: the gate's confinement target must be
+        // the app's own subdir, named for the bundle id, and a real
+        // directory — never a symlink a planted link could redirect.
+        let dir = app_temp_dir().expect("app temp dir");
+        assert!(
+            dir.starts_with(std::env::temp_dir().canonicalize().unwrap()),
+            "the app temp dir lives under temp_dir(): {dir:?}"
+        );
+        assert_eq!(
+            dir.file_name().and_then(|n| n.to_str()),
+            Some("net.smitpatel.helix"),
+            "the app temp dir is named for the bundle id: {dir:?}"
+        );
+        let meta = fs::symlink_metadata(&dir).expect("metadata");
+        assert!(
+            meta.is_dir() && !meta.file_type().is_symlink(),
+            "the app temp dir is a real directory, not a symlink"
+        );
+    }
+
+    #[test]
+    fn canonicalize_in_temp_dir_confines_to_the_app_temp_dir() {
+        // A real temp file with a gated extension, inside the app's own
+        // temp dir, is accepted and canonicalized.
+        let dir = app_temp_scratch("temp-gate");
         let png = dir.join("clipboard.png");
         fs::write(&png, b"fake png").expect("fixture");
         let got = canonicalize_in_temp_dir(&png.to_string_lossy(), &["png"]).expect("own temp file should pass");
@@ -2774,32 +2854,52 @@ mod tests {
         let outside = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
         let err = canonicalize_in_temp_dir(&outside.to_string_lossy(), &["toml"]).expect_err("a file outside temp_dir must fail");
         assert!(err.contains("can't access"), "{err}");
+        // BUG-REPORT #1 remainder: a real file in the SHARED temp dir —
+        // any other app's .png — is refused too. Only the app's own
+        // subdir counts.
+        let shared = std::env::temp_dir().join(format!("titer-other-app-{}.png", std::process::id()));
+        fs::write(&shared, b"not ours").expect("fixture");
+        let err = canonicalize_in_temp_dir(&shared.to_string_lossy(), &["png"])
+            .expect_err("another app's .png in the shared temp dir must fail");
+        assert!(err.contains("can't access"), "{err}");
+        let _ = fs::remove_file(&shared);
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn canonicalize_in_temp_dir_rechecks_the_extension_after_resolving_symlinks() {
-        // Bug-report #1 remainder: the pre-fix gate checked the extension
-        // on the link's name and never re-checked the canonical target,
-        // so a `*.png` symlink to a non-image file in the shared temp
-        // dir passed, was read, and was deleted.
-        let dir = move_scratch_dir("temp-gate-symlink");
-        let secret = dir.join("secret.toml");
-        fs::write(&secret, b"[x]").expect("fixture");
-        let link = dir.join("clipboard.png");
-        std::os::unix::fs::symlink(&secret, &link).expect("symlink fixture");
-        let err = canonicalize_in_temp_dir(&link.to_string_lossy(), &["png"])
-            .expect_err("a .png link to a .toml must fail");
-        assert!(err.contains("can't access"), "{err}");
-        // A `.png` symlink to a real `.png` still passes — the re-check
-        // looks at the target's extension, not the link's.
+    fn canonicalize_in_temp_dir_rejects_symlinks() {
+        // BUG-REPORT #1 remainder: the pre-fix gate resolved symlinks
+        // and re-checked the target's extension, so a `.png` symlink to
+        // a real `.png` passed — and was read, then deleted — even
+        // though the app never wrote it. Symlinks are refused outright
+        // now, whatever the target is.
+        let dir = app_temp_scratch("temp-gate-symlink");
         let real = dir.join("real.png");
         fs::write(&real, b"fake png").expect("fixture");
-        let good_link = dir.join("alias.png");
-        std::os::unix::fs::symlink(&real, &good_link).expect("symlink fixture");
-        let got = canonicalize_in_temp_dir(&good_link.to_string_lossy(), &["png"])
-            .expect("a .png link to a .png should pass");
-        assert_eq!(got, fs::canonicalize(&real).unwrap(), "the gate returns the canonical path");
+        let link = dir.join("alias.png");
+        std::os::unix::fs::symlink(&real, &link).expect("symlink fixture");
+        let err = canonicalize_in_temp_dir(&link.to_string_lossy(), &["png"])
+            .expect_err("a symlink must fail even when its target is a .png");
+        assert!(err.contains("can't access"), "{err}");
+        assert!(real.exists(), "a refused link leaves the target alone");
+        // A `.png` symlink to a non-image file fails too.
+        let secret = dir.join("secret.toml");
+        fs::write(&secret, b"[x]").expect("fixture");
+        let bad_link = dir.join("clipboard.png");
+        std::os::unix::fs::symlink(&secret, &bad_link).expect("symlink fixture");
+        let err = canonicalize_in_temp_dir(&bad_link.to_string_lossy(), &["png"])
+            .expect_err("a .png link to a .toml must fail");
+        assert!(err.contains("can't access"), "{err}");
+        // A symlink inside the app temp dir pointing OUT to a shared-temp
+        // .png fails as well — the target is not the app's file.
+        let shared = std::env::temp_dir().join(format!("titer-other-app-{}.png", std::process::id()));
+        fs::write(&shared, b"not ours").expect("fixture");
+        let escape = dir.join("escape.png");
+        std::os::unix::fs::symlink(&shared, &escape).expect("symlink fixture");
+        let err = canonicalize_in_temp_dir(&escape.to_string_lossy(), &["png"])
+            .expect_err("a link escaping the app temp dir must fail");
+        assert!(err.contains("can't access"), "{err}");
+        let _ = fs::remove_file(&shared);
         let _ = fs::remove_dir_all(&dir);
     }
 
