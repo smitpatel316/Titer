@@ -409,10 +409,34 @@ fn check_datatype(pairs: &[(String, String)], index: usize) -> Result<(), String
     let Some(par) = lookup_usize(pairs, "$PAR")? else {
         return Ok(());
     };
-    for n in 1..=par {
-        let Some(bits) = lookup_usize(pairs, &format!("$P{n}B"))? else {
+    // Issue 122: NEVER loop `1..=par` here — a hostile file can declare
+    // $PAR = usize::MAX and freeze the app at 100% CPU before the reader
+    // is ever invoked (a ~90-byte file suffices). Instead, scan the TEXT
+    // pairs once and validate only the `$P<n>B` keys actually present
+    // with `1 <= n <= par` — keys beyond $PAR were never checked by the
+    // old loop either, and the pair count is bounded by the file size.
+    // First occurrence wins (as `lookup` did); only the canonical
+    // `$P<n>B` spelling was ever matched.
+    let mut seen: HashSet<usize> = HashSet::new();
+    for (key, value) in pairs {
+        let Some(rest) = key.strip_prefix("$P") else {
             continue;
         };
+        let Some(n_str) = rest.strip_suffix('B') else {
+            continue;
+        };
+        let Ok(n) = n_str.parse::<usize>() else {
+            continue;
+        };
+        if key.as_str() != format!("$P{n}B") {
+            continue;
+        }
+        if n == 0 || n > par || !seen.insert(n) {
+            continue;
+        }
+        let bits = value.trim().parse::<usize>().map_err(|_| {
+            format!("TEXT keyword $P{n}B has a non-numeric value {value:?}")
+        })?;
         if bits % 8 != 0 {
             continue; // Bit-packed widths take the crate's MSB-first path.
         }
