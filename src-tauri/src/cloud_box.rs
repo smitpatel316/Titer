@@ -749,13 +749,30 @@ impl BoxClient {
             return Ok(response);
         }
         // One retry after a forced refresh: the token may have been revoked
-        // between the proactive check and the call.
-        {
-            let mut tokens = self.tokens.lock().expect("box token lock");
-            tokens.expires_at_unix = 0;
-        }
+        // between the proactive check and the call. Expire the stored
+        // token ONLY if it is still the one that got the 401: a
+        // concurrent request may already have refreshed it, and
+        // unconditionally zeroing the expiry would clobber the fresh
+        // pair's expiry — forcing a spurious refresh (and, with
+        // single-use refresh tokens, a needless rotation).
+        self.expire_token_if_current(&token);
         let token = self.access_token().await?;
         build(&self.http, &token).send().await.map_err(CloudError::from_http)
+    }
+
+    /// On a 401, expire the stored access token ONLY if it is still the
+    /// token that failed. Returns `true` when the stored token was the
+    /// failing one (and is now expired); `false` when another request
+    /// already refreshed — the stored pair is fresh and untouched, so the
+    /// caller's next `access_token()` returns it without refreshing.
+    fn expire_token_if_current(&self, failing_token: &str) -> bool {
+        let mut tokens = self.tokens.lock().expect("box token lock");
+        if tokens.access_token == failing_token {
+            tokens.expires_at_unix = 0;
+            true
+        } else {
+            false
+        }
     }
 
     /// A JSON response, or the sorted error for its status. Bodies are never
@@ -982,6 +999,25 @@ impl CloudProvider for BoxClient {
     }
 
     async fn revoke(&self) -> Result<(), CloudError> {
+        self.revoke_with(
+            || load_byo_credentials("box"),
+            || crate::cloud::delete_tokens("box", &self.account.id),
+        )
+        .await
+    }
+
+    /// Testable core of `revoke` (same shape as
+    /// `resolve_credentials_with`): the BYO credential loader and the
+    /// local token delete are injected so tests can fail the loader
+    /// without touching the keychain. `delete_local` runs whatever the
+    /// revocation attempt returns — including a credential-load failure —
+    /// so a broken credential store can never skip the local delete and
+    /// leave a zombie token behind.
+    async fn revoke_with<F, G>(&self, load_byo: F, delete_local: G) -> Result<(), CloudError>
+    where
+        F: FnOnce() -> Result<Option<ByoCredentials>, CloudError>,
+        G: FnOnce() -> Result<(), CloudError>,
+    {
         let (access, refresh, issued_via_broker) = {
             let tokens = self.tokens.lock().expect("box token lock");
             (tokens.access_token.clone(), tokens.refresh_token.clone(), tokens.issued_via_broker)
@@ -997,11 +1033,15 @@ impl CloudProvider for BoxClient {
         // If the BYO credentials are gone (user deleted them first), there
         // is nothing to revoke with: the local entry is still deleted, and
         // the server-side token simply expires on its own.
+        // If the BYO credentials can't even be LOADED (keychain failure,
+        // damaged entry), there is likewise nothing to revoke with — but
+        // the local entry is STILL deleted below: the old early `?` here
+        // returned before `delete_tokens` and left the token behind.
         let revoke_result = if issued_via_broker {
             self.revoke_broker_issued(broker_base_url()).await
         } else {
-            match load_byo_credentials("box")? {
-                Some(creds) => {
+            match load_byo() {
+                Ok(Some(creds)) => {
                     let token = refresh.as_deref().unwrap_or(&access);
                     match self
                         .http
@@ -1019,10 +1059,11 @@ impl CloudProvider for BoxClient {
                         Err(e) => Err(CloudError::from_http(e)),
                     }
                 }
-                None => Ok(()),
+                Ok(None) => Ok(()),
+                Err(e) => Err(e),
             }
         };
-        let _ = crate::cloud::delete_tokens("box", &self.account.id);
+        let _ = delete_local();
         revoke_result
     }
 }
@@ -1399,7 +1440,99 @@ mod broker_tests {
         }
     }
 
-    /// Live plumbing probe (ignored by default): the REAL client exchange
+    /// A BYO-issued client, built directly (no keychain): the revoke path
+    /// reads the saved credentials, never the keychain, for the token.
+    fn byo_issued_client() -> BoxClient {
+        BoxClient {
+            http: http_client().expect("http client"),
+            account: CloudAccount { provider: "box".into(), id: "u1".into(), login: "u1@example.com".into(), name: "Test User".into() },
+            tokens: Mutex::new(TokenSet {
+                access_token: "ACCESS-1".into(),
+                refresh_token: Some("REFRESH-1".into()),
+                expires_at_unix: now_unix() + 3600,
+                scope: BOX_SCOPE_READWRITE.into(),
+                issued_via_broker: false,
+            }),
+            refresh_lock: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    /// BUG #10 remainder (1): a 401 retry must not clobber a freshly
+    /// refreshed token's expiry. The stored pair is the FRESH one (another
+    /// concurrent request already refreshed); expiring the STALE token
+    /// that failed must leave it alone.
+    #[test]
+    fn expire_token_if_current_leaves_fresh_token_alone() {
+        let client = byo_issued_client();
+        let fresh_expiry = now_unix() + 3600;
+        {
+            let mut tokens = client.tokens.lock().expect("box token lock");
+            tokens.access_token = "FRESH-ACCESS".into();
+            tokens.expires_at_unix = fresh_expiry;
+        }
+        assert!(!client.expire_token_if_current("STALE-ACCESS"));
+        let tokens = client.tokens.lock().expect("box token lock");
+        assert_eq!(tokens.access_token, "FRESH-ACCESS");
+        assert_eq!(tokens.expires_at_unix, fresh_expiry);
+    }
+
+    /// BUG #10 remainder (1), other half: when the stored token IS the one
+    /// that got the 401, it is expired so the retry refreshes.
+    #[test]
+    fn expire_token_if_current_expires_the_failing_token() {
+        let client = byo_issued_client();
+        assert!(client.expire_token_if_current("ACCESS-1"));
+        let tokens = client.tokens.lock().expect("box token lock");
+        assert_eq!(tokens.expires_at_unix, 0);
+    }
+
+    /// BUG #10 remainder (2): when the BYO credentials can't even be
+    /// loaded (keychain failure / damaged entry), `revoke` must STILL
+    /// delete the local tokens — the old early `?` returned before
+    /// `delete_tokens` and left a zombie token behind. The load error
+    /// still surfaces; only the delete is no longer skipped.
+    #[tokio::test]
+    async fn byo_revoke_still_deletes_tokens_when_credential_load_fails() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let client = byo_issued_client();
+        let deleted = Arc::new(AtomicBool::new(false));
+        let deleted_for_closure = Arc::clone(&deleted);
+        let err = client
+            .revoke_with(
+                || {
+                    Err(CloudError::Keychain { message: "keychain refused".into() })
+                },
+                move || {
+                    deleted_for_closure.store(true, Ordering::SeqCst);
+                    Ok(())
+                },
+            )
+            .await
+            .expect_err("credential-load failure must still surface");
+        assert!(matches!(err, CloudError::Keychain { .. }), "{err:?}");
+        assert!(deleted.load(Ordering::SeqCst), "delete_tokens must run even when credential load fails");
+    }
+
+    /// BUG #10 remainder (2), happy side: no saved BYO credentials means
+    /// nothing to revoke at Box, and the local delete still runs.
+    #[tokio::test]
+    async fn byo_revoke_with_no_credentials_still_deletes_tokens() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let client = byo_issued_client();
+        let deleted = Arc::new(AtomicBool::new(false));
+        let deleted_for_closure = Arc::clone(&deleted);
+        client
+            .revoke_with(
+                || Ok(None),
+                move || {
+                    deleted_for_closure.store(true, Ordering::SeqCst);
+                    Ok(())
+                },
+            )
+            .await
+            .expect("no credentials means nothing to revoke");
+        assert!(deleted.load(Ordering::SeqCst), "delete_tokens must run when there are no credentials");
+    }
     /// path against the deployed broker with a fake code. Expects a clean
     /// provider error (invalid_client from Box via the broker — the broker
     /// still runs the placeholder secret), no hang, no token stored (this
