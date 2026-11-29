@@ -265,7 +265,7 @@ export interface KeynoteHandoffImage {
 export async function handoffPngsToKeynote(images: KeynoteHandoffImage[], outPath: string): Promise<string> {
   if (!isMacOs()) throw new Error("Send to Keynote needs macOS with Keynote installed.");
   if (images.length === 0) throw new Error("Send to Keynote needs at least one graph.");
-  const tmp = await tempDir();
+  const tmp = await appTempDir();
   const staged = await Promise.all(
     images.map(async (image) => {
       const pngPath = await join(tmp, `titer-keynote-${Date.now()}-${Math.random().toString(36).slice(2)}.png`);
@@ -322,7 +322,7 @@ export async function copyPdfToClipboard(pdf: Uint8Array, png: Uint8Array): Prom
  *  consumers take the TSV. Throws on non-macOS. */
 export async function copyTableToClipboard(tsv: string, html: string): Promise<void> {
   if (!isMacOs()) throw new Error("Copying a table to the clipboard needs macOS.");
-  const tmp = await tempDir();
+  const tmp = await appTempDir();
   const stamp = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const tsvPath = await join(tmp, `titer-clipboard-${stamp}.tsv`);
   const htmlPath = await join(tmp, `titer-clipboard-${stamp}.html`);
