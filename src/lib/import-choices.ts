@@ -21,7 +21,9 @@
 //     skip-until/after/where, decimate, unstack, skip columns.
 //   Placement — rename (file name / text in a row), insertion point
 //     (the live one, or a row + column), arrangement (maintain /
-//     transpose / by rows / by columns), blank-row handling, column titles.
+//     transpose / by rows / by columns, with the "After" wrap that
+//     starts a new column after N values on a row), blank-row handling,
+//     column titles.
 //   Info & Notes — <Info> / <Notes> sections, or rows by number, into
 //     the sheet the "Import into:" popup names (a new info sheet, or an
 //     existing one — seq 451).
@@ -35,6 +37,15 @@
 //   * Row/column numbers in the Filter tab count the file's data rows as
 //     the preview shows them (after <Info>/<Notes> sections are taken
 //     out), 1-based, as Prism numbers them.
+//   * By rows / by columns snake-fill: Prism's guide ("Placement tab")
+//     reads the values row-by-row and ignores line breaks — one flat
+//     stream — then places them side-by-side on each row ("placing three
+//     values on each row and starting a new column after five rows").
+//     The 429 engine chunked the stream into columns instead, which
+//     transposes by-rows and reads by-columns column-major; both are
+//     corrected here to W×H blocks (row-major for by-rows, column-major
+//     for by-columns). With "After" off there is no per-row wrap: by
+//     rows runs across a single row, by columns fills a single block.
 import { detectDelimiter, parseDelimited } from "./tabular-import";
 import { applyFlowJoToRows, type FlowJoColumnRole, type FlowJoLayout } from "./flowjo-table";
 import { fileTitle } from "./paths";
@@ -108,10 +119,14 @@ export interface ImportChoices {
     insertCol: number;
     /** Maintain / transpose / by rows / by columns. */
     arrangement: "maintain" | "transpose" | "byRows" | "byColumns";
-    /** By rows: this many values fill a column before a new one starts. */
+    /** By rows: this many rows fill a dataset before a new column starts. */
     byRowsRows: number;
     /** By columns: this many values stack in a column. */
     byColumnsValues: number;
+    /** The Placement tab's "After" wrap: after this many values on a row
+     *  a new column (dataset) starts; null = the checkbox is off, no
+     *  per-row wrap. Shared by by-rows and by-columns. */
+    afterValues: number | null;
     /** An all-blank row is left in place, or skipped over. */
     blankRows: "leave" | "skip";
     /** How the new table gets its column titles: Prism's choice, the
@@ -184,6 +199,7 @@ export function defaultImportChoices(): ImportChoices {
       arrangement: "maintain",
       byRowsRows: 1,
       byColumnsValues: 1,
+      afterValues: null,
       blankRows: "leave",
       columnTitles: "auto",
     },
@@ -510,11 +526,9 @@ export function applyImportFilter(
 
 // ── Placement ────────────────────────────────────────────────────────────
 
-/** The Placement tab's rearrangement: transpose, by-rows (read across
- *  rows, N values fill a column before a new one starts), by-columns
- *  (read down columns, N values stack in a column), then blank-row
- *  handling. A ragged input is padded blank first, so a transpose never
- *  loses a short row's tail. */
+/** The Placement tab's rearrangement: transpose, by-rows / by-columns
+ *  snake fill, then blank-row handling. A ragged input is padded blank
+ *  first, so a transpose never loses a short row's tail. */
 export function applyImportPlacement(
   rows: string[][],
   choices: ImportChoices,
@@ -530,21 +544,45 @@ export function applyImportPlacement(
       out = Array.from({ length: width }, (_, c) => padded.map((r) => r[c]));
       notes.push("Transposed: each row became a column.");
     } else {
-      // Flatten, then re-chunk into columns: row-major for by-rows,
-      // column-major for by-columns.
-      const flat: string[] =
-        p.arrangement === "byRows" ? out.flat() : out[0]?.map((_, c) => out.map((r) => r[c] ?? "")).flat() ?? [];
-      const perColumn = p.arrangement === "byRows" ? Math.max(1, p.byRowsRows) : Math.max(1, p.byColumnsValues);
-      const chunks: string[][] = [];
-      for (let i = 0; i < flat.length; i += perColumn) chunks.push(flat.slice(i, i + perColumn));
-      out = Array.from({ length: perColumn }, (_, i) => chunks.map((chunk) => chunk[i] ?? ""));
-      // A trailing chunk shorter than the rest leaves blank cells in the
-      // last rows — the grid shows them as empty, not as shifted values.
-      notes.push(
-        p.arrangement === "byRows"
-          ? `Placed by rows: ${perColumn} row${perColumn === 1 ? "" : "s"} per column.`
-          : `Stacked by columns: ${perColumn} value${perColumn === 1 ? "" : "s"} per column.`,
-      );
+      // Snake fill (Prism guide, "Placement tab"): the values are read
+      // row-by-row from the source, line breaks ignored — one flat
+      // stream — and placed into W×H blocks: by rows fills a block
+      // side-by-side (row-major), by columns stacks it down
+      // (column-major). "Place" / "Stack" is the block height: by rows
+      // places that many rows before a new column starts, by columns
+      // stacks that many values in a column. "After" is the block width
+      // in values on each row: after that many, the next block starts
+      // in a new column. With "After" off there is no per-row wrap —
+      // by rows runs across a single row, by columns fills a single
+      // block of columns.
+      const stream = out.flat();
+      const height = Math.max(1, p.arrangement === "byRows" ? p.byRowsRows : p.byColumnsValues);
+      const after = p.afterValues ?? null;
+      if (stream.length === 0) {
+        out = Array.from({ length: height }, () => []);
+      } else if (p.arrangement === "byRows" && after === null) {
+        out = [stream];
+        notes.push(`Placed by rows in a single row (no "After" limit).`);
+      } else {
+        const width = Math.max(1, after ?? Math.ceil(stream.length / height));
+        const perBlock = width * height;
+        const blocks = Math.ceil(stream.length / perBlock);
+        const grid: string[][] = Array.from({ length: height }, () => Array<string>(blocks * width).fill(""));
+        stream.forEach((value, i) => {
+          const block = Math.floor(i / perBlock);
+          const k = i % perBlock;
+          if (p.arrangement === "byRows") grid[Math.floor(k / width)][block * width + (k % width)] = value;
+          else grid[k % height][block * width + Math.floor(k / height)] = value;
+        });
+        out = grid;
+        // A short final block leaves blank cells in the last rows — the
+        // grid shows them as empty, not as shifted values.
+        notes.push(
+          p.arrangement === "byRows"
+            ? `Placed by rows: ${width} value${width === 1 ? "" : "s"} on each row, starting a new column after ${height} row${height === 1 ? "" : "s"}.`
+            : `Stacked by columns: ${height} value${height === 1 ? "" : "s"} in each column, starting a new column after ${width} value${width === 1 ? "" : "s"} on each row.`,
+        );
+      }
     }
   }
 

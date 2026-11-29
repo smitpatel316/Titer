@@ -43413,6 +43413,7 @@ check("import-429: the 5-tab Import dialog's choices parse, filter and place as 
       arrangement: "maintain",
       byRowsRows: 1,
       byColumnsValues: 1,
+      afterValues: null,
       blankRows: "leave",
       columnTitles: "auto",
     },
@@ -43581,9 +43582,15 @@ check("import-429: the 5-tab Import dialog's choices parse, filter and place as 
     ["a", "c", "e"],
   ]);
 
-  // Placement — transpose swaps rows and columns; by-rows fills N values
-  // per new column reading across rows; by-columns stacks N values per
-  // column reading down them; blank rows are left or skipped.
+  // Placement — transpose swaps rows and columns; by-rows fills values
+  // side-by-side on each row and starts a new column after N rows, by-
+  // columns stacks N values down each column (Prism guide, "Placement
+  // tab": "placing three values on each row and starting a new column
+  // after five rows"; the stream is read row-by-row, line breaks
+  // ignored). The 429 engine chunked the stream into columns instead,
+  // which transposed by-rows and read by-columns column-major — both
+  // corrected under seq 155 (see import-d13 below). Blank rows are left
+  // or skipped.
   const withPlacement = (placement: Partial<ImportChoices["placement"]>): ImportChoices => ({
     ...defaults,
     placement: { ...defaults.placement, ...placement },
@@ -43603,10 +43610,7 @@ check("import-429: the 5-tab Import dialog's choices parse, filter and place as 
   );
   deepStrictEqual(
     applyImportPlacement([["a"], ["b"], ["c"], ["d"]], withPlacement({ arrangement: "byRows", byRowsRows: 2 })).rows,
-    [
-      ["a", "c"],
-      ["b", "d"],
-    ],
+    [["a", "b", "c", "d"]],
   );
   deepStrictEqual(
     applyImportPlacement(
@@ -43618,8 +43622,8 @@ check("import-429: the 5-tab Import dialog's choices parse, filter and place as 
       withPlacement({ arrangement: "byColumns", byColumnsValues: 2 }),
     ).rows,
     [
-      ["a", "e", "d"],
-      ["c", "b", "f"],
+      ["a", "c", "e"],
+      ["b", "d", "f"],
     ],
   );
   deepStrictEqual(
@@ -43713,6 +43717,8 @@ check("import-429: the 5-tab Import dialog's choices parse, filter and place as 
     "Transpose. Each row becomes a column.",
     "By rows. Place",
     "By columns. Stack",
+    "After",
+    "values on each row.",
     "Leave a blank row in Prism",
     "Skip over that row",
     "Don't import info constants.",
@@ -43885,6 +43891,116 @@ check("flowjo-460: FlowJo stats tables import with metadata header, auto-detect 
     "saveImportChoices must reset the per-file FlowJo mapping",
   );
   deepStrictEqual(defaultImportChoices().flowJo, { enabled: false, layout: "wide", columns: [] });
+});
+
+// Seq 155 (D13 remainder) — the Placement tab's snake fill. Prism's guide
+// ("Placement tab", using_paste_special_placement.htm): thirty values in a
+// single column, triplicate Y values — "the next three values in the source
+// are the next set of replicates, so they belong in row 2 of data set A.
+// After filling five rows, you want to start inserting data into data set
+// B. Choose to import by rows, placing three values on each row and
+// starting a new column after five rows." So "Place" is rows per dataset
+// and "After" is values on each row; the 429 engine had them backwards
+// (it chunked the stream into columns, transposing by-rows, and offered
+// no After wrap at all). D14's remainder — import into the active table
+// at the insertion point — is the same Placement tab: the dialog's
+// confirmed insertion point is where the computed rows land.
+check("import-d13: by-rows/by-columns snake-fill with the After wrap, and insertion at the chosen point", () => {
+  const withPlacement = (placement: Partial<ImportChoices["placement"]>): ImportChoices => ({
+    ...defaultImportChoices(),
+    placement: { ...defaultImportChoices().placement, ...placement },
+  });
+  // The guide's example: 1..30, by rows, 3 values on each row, a new
+  // column after 5 rows — two datasets of 5 rows × 3 replicates.
+  const thirty = Array.from({ length: 30 }, (_, i) => [String(i + 1)]);
+  deepStrictEqual(
+    applyImportPlacement(thirty, withPlacement({ arrangement: "byRows", byRowsRows: 5, afterValues: 3 })).rows,
+    [
+      ["1", "2", "3", "16", "17", "18"],
+      ["4", "5", "6", "19", "20", "21"],
+      ["7", "8", "9", "22", "23", "24"],
+      ["10", "11", "12", "25", "26", "27"],
+      ["13", "14", "15", "28", "29", "30"],
+    ],
+  );
+  // By columns is the mirror: 5 stacked in each column, a new column
+  // after 3 values on each row.
+  deepStrictEqual(
+    applyImportPlacement(thirty, withPlacement({ arrangement: "byColumns", byColumnsValues: 5, afterValues: 3 })).rows,
+    [
+      ["1", "6", "11", "16", "21", "26"],
+      ["2", "7", "12", "17", "22", "27"],
+      ["3", "8", "13", "18", "23", "28"],
+      ["4", "9", "14", "19", "24", "29"],
+      ["5", "10", "15", "20", "25", "30"],
+    ],
+  );
+  // With "After" off there is no per-row wrap: by rows runs across a
+  // single row; by columns fills one block, reading the stream row-by-row.
+  deepStrictEqual(
+    applyImportPlacement([["a"], ["b"], ["c"], ["d"]], withPlacement({ arrangement: "byRows", byRowsRows: 2 })).rows,
+    [["a", "b", "c", "d"]],
+  );
+  deepStrictEqual(
+    applyImportPlacement(
+      [
+        ["a", "b"],
+        ["c", "d"],
+        ["e", "f"],
+      ],
+      withPlacement({ arrangement: "byColumns", byColumnsValues: 2 }),
+    ).rows,
+    [
+      ["a", "c", "e"],
+      ["b", "d", "f"],
+    ],
+  );
+  // The stream is row-major even for a multi-column source: by rows with
+  // 2 on each row and 2 rows per dataset puts the third row's values in
+  // the second dataset's first row.
+  deepStrictEqual(
+    applyImportPlacement(
+      [
+        ["a", "b"],
+        ["c", "d"],
+        ["e", "f"],
+      ],
+      withPlacement({ arrangement: "byRows", byRowsRows: 2, afterValues: 2 }),
+    ).rows,
+    [
+      ["a", "b", "e", "f"],
+      ["c", "d", "", ""],
+    ],
+  );
+  // D14: the computed rows land at the dialog's confirmed insertion point
+  // (row 3, data column A), and the table's existing values are untouched.
+  const offer: ImportOffer = {
+    name: "import-test.csv",
+    path: null,
+    text: "Group,Value\nA,1.5\nB,2.5\n",
+    xlsxRows: null,
+    sheetName: null,
+    otherSheets: [],
+  };
+  const computed = computeImport(offer, defaultImportChoices());
+  deepStrictEqual(computed.rows, [
+    ["Group", "Value"],
+    ["A", "1.5"],
+    ["B", "2.5"],
+  ]);
+  const seeded = writeBlock(newTable("column", 2), 0, 0, [["X", "9", "9"], ["Y", "8", "8"]], "column");
+  const placed = writeBlock(
+    seeded,
+    2,
+    1,
+    computed.rows.map((row) => row.map((c) => (c === "" ? null : c))),
+    "column",
+  );
+  deepStrictEqual(placed.rows[0], ["X", "9", "9"]);
+  deepStrictEqual(placed.rows[1], ["Y", "8", "8"]);
+  deepStrictEqual(placed.rows[2], [null, "Group", "Value"]);
+  deepStrictEqual(placed.rows[3], [null, "A", "1.5"]);
+  deepStrictEqual(placed.rows[4], [null, "B", "2.5"]);
 });
 
 // Seq 451a — .dat/.prn paste-link (follow-up to seq 427: import worked,
