@@ -388,16 +388,79 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
       );
       continue;
     }
-    if (lineUids.length > 0 && !index.analysisNodeByDatasetUid[first.uid]) {
-      // The fitted line belongs to an analysis Titer didn't import, so
-      // the fit Prism drew can't be drawn — the scatter alone would
-      // misrepresent the graph.
+    // Resolve the fitted line(s) to their owning analysis through the
+    // result sheet/table metadata (TITER-590 follow-up): each line UID
+    // maps to the analysis whose "Line" result sheet holds it. The old
+    // code used only the lines' count and linked via the first raw Y
+    // dataset — two fits on the same Y overwrote the shared
+    // dataset-to-analysis map, so a graph could receive a different fit
+    // from the derived line it actually references (e.g. unconstrained
+    // vs forced-origin). The line's owner wins over the raw-dataset
+    // link whenever it is known.
+    let lineOwner: string | undefined;
+    let multiOwner = false;
+    let ambiguousLine = false;
+    for (const lineUid of lineUids) {
+      if (index.ambiguousLineDatasetUids?.includes(lineUid)) {
+        ambiguousLine = true;
+        break;
+      }
+      const owner = index.analysisNodeByLineDatasetUid?.[lineUid];
+      if (owner) {
+        if (lineOwner === undefined) lineOwner = owner;
+        else if (lineOwner !== owner) {
+          multiOwner = true;
+          break;
+        }
+      }
+    }
+    if (ambiguousLine) {
       pushUnreconstructible(
-        "The graph's fitted line comes from an analysis that wasn't imported — Titer can't draw the fit.",
+        "The graph's fitted line is linked to more than one analysis — Titer can't tell which fit it belongs to.",
         first.table.nodeId,
         first.table.name,
       );
       continue;
+    }
+    if (multiOwner) {
+      pushUnreconstructible(
+        "The graph plots fitted lines from more than one analysis — Titer can't draw them from a single fit.",
+        first.table.nodeId,
+        first.table.name,
+      );
+      continue;
+    }
+    // Exactly one owner: the derived line names its fit. No owner: the
+    // lines belong to an analysis whose line-to-node order is unverified
+    // (several fits from one analysis sheet) — fall back to the
+    // raw-dataset link, unless that dataset was fitted more than once,
+    // in which case the last writer is not evidence of anything.
+    let linkedNodeId: string | undefined;
+    if (lineOwner !== undefined) {
+      linkedNodeId = lineOwner;
+    } else if (lineUids.length > 0) {
+      if (index.multiFitDatasetUids?.includes(first.uid)) {
+        pushUnreconstructible(
+          "The graph's fitted line comes from a dataset fitted more than once, and the file doesn't say which fit the line belongs to.",
+          first.table.nodeId,
+          first.table.name,
+        );
+        continue;
+      }
+      linkedNodeId = index.analysisNodeByDatasetUid[first.uid];
+      if (!linkedNodeId) {
+        // The fitted line belongs to an analysis Titer didn't import, so
+        // the fit Prism drew can't be drawn — the scatter alone would
+        // misrepresent the graph.
+        pushUnreconstructible(
+          "The graph's fitted line comes from an analysis that wasn't imported — Titer can't draw the fit.",
+          first.table.nodeId,
+          first.table.name,
+        );
+        continue;
+      }
+    } else {
+      linkedNodeId = index.analysisNodeByDatasetUid[first.uid];
     }
     const mapping = mapSidecarGraph({
       tableFormat: first.table.format,
@@ -410,11 +473,10 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
       isAutoCreated: true,
       hasInputDatasets: true,
       sourceResolvable: true,
-      linkedAnalysisId:
-        first.table.format === "xy" ? index.analysisNodeByDatasetUid[first.uid] : undefined,
+      linkedAnalysisId: first.table.format === "xy" ? linkedNodeId : undefined,
       linkedAnalysisIsSigmoidal:
-        first.table.format === "xy"
-          ? (converted.project.nodes[index.analysisNodeByDatasetUid[first.uid]]?.analysisParams as { model?: string } | undefined)?.model?.startsWith("sigmoidal") ?? false
+        first.table.format === "xy" && linkedNodeId !== undefined
+          ? (converted.project.nodes[linkedNodeId]?.analysisParams as { model?: string } | undefined)?.model?.startsWith("sigmoidal") ?? false
           : false,
       tableErrorIsSd: converted.project.nodes[first.table.nodeId]?.data?.errorFormat === "sd",
     });

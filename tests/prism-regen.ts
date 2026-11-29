@@ -106,6 +106,14 @@ interface FxAnalysis {
    *  {uid, title, idx} objects (verified across the public corpus) — a
    *  bare-string entry must still import, never silently drop the link. */
   inputsBare?: boolean;
+  /** SIMPLE_LINEAR_REGRESSION support (default NONLINEAR_REGRESSION):
+   *  forceOrigin constrains the line through (0, 0). */
+  analysisClass?: "SIMPLE_LINEAR_REGRESSION" | "NONLINEAR_REGRESSION";
+  forceOrigin?: boolean;
+  /** Derived line datasets, each with the result sheet + data sheet
+   *  that own it (the real Prism layout: the analysis's "Line" result
+   *  sheet points at a data sheet whose table holds the line dataset). */
+  lineResults?: { resultUid: string; dataSheetUid: string; lineUid: string }[];
 }
 
 const rep = () => ({
@@ -221,25 +229,70 @@ async function buildFxZip(
     );
   }
   for (const a of analyses) {
+    const analysisClass = a.analysisClass ?? "NONLINEAR_REGRESSION";
     z.file(
       `analyses/${a.uid}/sheet.json`,
       JSON.stringify({
         "@class": "AnalysisSheet",
         title: a.title,
-        analysisClass: "NONLINEAR_REGRESSION",
+        analysisClass,
         inputSheets: [{ uid: a.sheetUid }],
         inputDataSets: a.inputsBare
           ? a.datasets.map((d) => d.uid)
           : a.datasets.map((d) => ({ uid: d.uid, title: d.title })),
+        ...(a.lineResults
+          ? { resultSheets: a.lineResults.map((r) => ({ uid: r.resultUid, title: "Line" })) }
+          : {}),
       }),
     );
     z.file(
       `analyses/${a.uid}/parameters.json`,
-      JSON.stringify({
-        analysisClass: "NONLINEAR_REGRESSION",
-        content: { model: { equation: { name: a.equation } } },
-      }),
+      JSON.stringify(
+        analysisClass === "SIMPLE_LINEAR_REGRESSION"
+          ? {
+              analysisClass,
+              content: {
+                model: {
+                  ...(a.forceOrigin === true
+                    ? { constrainLineToFixedPoint: true, fixedPoint: { x: 0, y: 0 } }
+                    : {}),
+                },
+              },
+            }
+          : {
+              analysisClass,
+              content: { model: { equation: { name: a.equation } } },
+            },
+      ),
     );
+    for (const r of a.lineResults ?? []) {
+      z.file(
+        `analyses/${a.uid}/result_sheets/${r.resultUid}.json`,
+        JSON.stringify({
+          "@class": "AnalysisView",
+          uid: r.resultUid,
+          dataSheet: r.dataSheetUid,
+          name: "Line",
+        }),
+      );
+      // The "Line" result sheet's data sheet: a real Prism file lists
+      // it only through the result sheet, never in document.json's data
+      // list — so it is written here, not as an FxTable, and nothing
+      // imports it as a data table.
+      z.file(
+        `data/sheets/${r.dataSheetUid}/sheet.json`,
+        JSON.stringify({
+          "@class": "DataSheet",
+          title: `${a.title}:Line`,
+          table: {
+            uid: r.dataSheetUid,
+            format: "xy",
+            dataFormat: "y_single",
+            dataSets: [r.lineUid],
+          },
+        }),
+      );
+    }
   }
   return new Uint8Array(await z.generateAsync({ type: "uint8array" }));
 }
@@ -1255,6 +1308,87 @@ const neg590ByTitle = (title: string) => neg590Plans.find((p) => p.prismTitle ==
   check(
     "R7 a non-line dataset outside any table is still a missing source",
     !p.reconstructible && (p.reason ?? "").includes("Source table not imported"),
+    p.reason ?? "reconstructible",
+  );
+}
+
+// ── R7 follow-up (TITER-590): two fits on the same source Y ────────────
+// Two Simple Linear Regression analyses fit the SAME Y dataset — one
+// unconstrained, one forced through the origin. Each analysis owns its
+// derived line dataset through its "Line" result sheet, so the graph
+// that plots a line must receive the fit its line actually references,
+// not whichever fit the shared dataset-to-analysis map happens to hold
+// (the last writer). Before the fix both graphs linked the forced-origin
+// fit; after it each graph links its own line's analysis, and a graph
+// plotting both lines is reported as unsupported instead of silently
+// drawing one of them.
+const twoFitY = uid(501);
+const twoFitX = uid(502);
+const twoFitLineA = uid(503);
+const twoFitLineB = uid(504);
+const twoFitTables: FxTable[] = [
+  {
+    sheet: uid(511), table: uid(512), name: "Two fits XY", format: "xy", dataFormat: "y_single",
+    datasets: [{ uid: twoFitY, format: "y_single", title: "Y", subs: 1 }],
+    x: { uid: twoFitX, title: "X" },
+    rows: [["0", "1"], ["1", "3"], ["2", "5"], ["3", "7"]],
+  },
+];
+const twoFitGraphs: FxGraph[] = [
+  { uid: uid(520), title: "Unconstrained fit graph", inputs: [twoFitY, twoFitLineA] },
+  { uid: uid(521), title: "Forced-origin fit graph", inputs: [twoFitY, twoFitLineB] },
+  { uid: uid(522), title: "Both fits graph", inputs: [twoFitY, twoFitLineA, twoFitLineB] },
+];
+const twoFitAnalyses: FxAnalysis[] = [
+  {
+    uid: uid(530), title: "SLR unconstrained", sheetUid: uid(511),
+    datasets: [{ uid: twoFitY, title: "Y" }], equation: "",
+    analysisClass: "SIMPLE_LINEAR_REGRESSION",
+    lineResults: [{ resultUid: uid(531), dataSheetUid: uid(532), lineUid: twoFitLineA }],
+  },
+  {
+    uid: uid(533), title: "SLR forced origin", sheetUid: uid(511),
+    datasets: [{ uid: twoFitY, title: "Y" }], equation: "",
+    analysisClass: "SIMPLE_LINEAR_REGRESSION", forceOrigin: true,
+    lineResults: [{ resultUid: uid(534), dataSheetUid: uid(535), lineUid: twoFitLineB }],
+  },
+];
+const twoFitBytes = await buildFxZip(twoFitTables, twoFitGraphs, twoFitAnalyses, [
+  { uid: twoFitLineA, format: "y_single", attributes: ["DS_ATTR_Y", "DS_ATTR_LINE", "DS_ATTR_NO_SYM"] },
+  { uid: twoFitLineB, format: "y_single", attributes: ["DS_ATTR_Y", "DS_ATTR_LINE", "DS_ATTR_NO_SYM"] },
+]);
+const twoFitConverted = await convertPrism(twoFitBytes, "regen-590-two-fits.prism");
+const twoFitPlans = await planGraphRegeneration(await JSZip.loadAsync(twoFitBytes), twoFitConverted);
+const twoFitByTitle = (title: string) => twoFitPlans.find((p) => p.prismTitle === title)!;
+const twoFitNodes = Object.values(twoFitConverted.project.nodes).filter((n) => n.type === "analysis");
+const twoFitUnconstrained = twoFitNodes.find(
+  (n) => (n as { analysisParams?: { forceOrigin?: boolean } }).analysisParams?.forceOrigin !== true,
+);
+const twoFitForced = twoFitNodes.find(
+  (n) => (n as { analysisParams?: { forceOrigin?: boolean } }).analysisParams?.forceOrigin === true,
+);
+check("R7 two fits import as two analyses", twoFitNodes.length === 2, `${twoFitNodes.length} analyses`);
+{
+  const p = twoFitByTitle("Unconstrained fit graph");
+  check(
+    "R7 two fits: the unconstrained line links the unconstrained fit",
+    p.reconstructible && p.linkedAnalysisId === twoFitUnconstrained?.id,
+    `${p.graphType} link=${p.linkedAnalysisId ?? "none"} ${p.reason ?? ""}`,
+  );
+}
+{
+  const p = twoFitByTitle("Forced-origin fit graph");
+  check(
+    "R7 two fits: the forced-origin line links the forced-origin fit",
+    p.reconstructible && p.linkedAnalysisId === twoFitForced?.id,
+    `${p.graphType} link=${p.linkedAnalysisId ?? "none"} ${p.reason ?? ""}`,
+  );
+}
+{
+  const p = twoFitByTitle("Both fits graph");
+  check(
+    "R7 two fits: a graph plotting both lines is not proposed",
+    !p.reconstructible && (p.reason ?? "").includes("more than one analysis"),
     p.reason ?? "reconstructible",
   );
 }

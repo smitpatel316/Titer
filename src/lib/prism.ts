@@ -116,6 +116,24 @@ export interface PrismIndex {
   tables: PrismTableIndexEntry[];
   /** Imported nonlinear-regression analysis node id, by input dataset uid. */
   analysisNodeByDatasetUid: Record<string, string>;
+  /** Imported analysis node id, by fitted-line dataset uid — linked
+   *  through the owning analysis's result sheet/table metadata (the
+   *  "Line" result sheet's data sheet holds the line dataset), never
+   *  through the raw Y dataset. Only unambiguous links live here: an
+   *  analysis that yielded exactly one imported node. A line dataset
+   *  claimed by more than one analysis lands in
+   *  `ambiguousLineDatasetUids` instead (TITER-590 follow-up). */
+  analysisNodeByLineDatasetUid: Record<string, string>;
+  /** Fitted-line dataset uids claimed by more than one analysis — no
+   *  single owning analysis can be named, so the regen planner reports
+   *  a graph using one as unsupported instead of linking a wrong fit. */
+  ambiguousLineDatasetUids: string[];
+  /** Input dataset uids fitted by more than one imported analysis (the
+   *  shared dataset-to-analysis map holds only the last writer). A
+   *  graph whose fitted line can't be resolved through the line map
+   *  and whose raw dataset is listed here is ambiguous — the planner
+   *  reports it instead of trusting the last writer. */
+  multiFitDatasetUids: string[];
 }
 
 export interface ConvertResult {
@@ -353,6 +371,17 @@ interface PrismAnalysisSheet {
   analysisClass?: string;
   inputSheets?: { uid?: string; title?: string }[];
   inputDataSets?: PrismInputDataSet[];
+  /** The analysis's result sheets (e.g. "Tabular results", "Line") —
+   *  the "Line" sheet's data sheet holds the derived line dataset(s). */
+  resultSheets?: { uid?: string; title?: string }[];
+}
+
+/** One analysis result sheet (`analyses/<uid>/result_sheets/<uid>.json`):
+ *  an AnalysisView whose `dataSheet` is the data sheet holding that
+ *  result's datasets — the "Line" sheet's data sheet holds the fitted
+ *  line dataset(s) for the analysis. */
+interface PrismAnalysisView {
+  dataSheet?: string;
 }
 
 interface PrismAnalysisParameters {
@@ -865,7 +894,61 @@ export async function convertPrism(
   const childOrder: Record<string, string[]> = {};
   const tableNodeBySheet = new Map<string, string>();
   // The regen planner's index (see PrismIndex): filled alongside the nodes.
-  const prismIndex: PrismIndex = { tables: [], analysisNodeByDatasetUid: {} };
+  const prismIndex: PrismIndex = {
+    tables: [],
+    analysisNodeByDatasetUid: {},
+    analysisNodeByLineDatasetUid: {},
+    ambiguousLineDatasetUids: [],
+    multiFitDatasetUids: [],
+  };
+  // Input dataset uids fitted by more than one imported analysis (the
+  // shared dataset-to-analysis map keeps only the last writer); folded
+  // into prismIndex.multiFitDatasetUids at the end of the import.
+  const multiFitDatasetUids = new Set<string>();
+  // Fitted-line dataset uids claimed by more than one analysis; folded
+  // into prismIndex.ambiguousLineDatasetUids at the end of the import.
+  const ambiguousLineDatasetUids = new Set<string>();
+  // Link an analysis's derived line datasets to its imported node(s)
+  // through the result sheet/table metadata (TITER-590 follow-up): each
+  // result sheet names the data sheet holding that result's datasets,
+  // and the "Line" sheet's data sheet holds the fitted line dataset(s).
+  // Only an analysis that yielded exactly one imported node gets its
+  // line datasets mapped — with several nodes the line-to-node order
+  // inside one result table is unverified, so those lines stay
+  // unmapped and the planner falls back to the raw-dataset link (or
+  // reports ambiguous when that dataset was fitted more than once).
+  // A line dataset claimed by a second analysis is ambiguous: it is
+  // removed from the map and recorded, never silently re-pointed.
+  const linkAnalysisResultDatasets = async (
+    sheet: PrismAnalysisSheet,
+    analysisUid: string,
+    nodeIds: string[],
+  ): Promise<void> => {
+    if (nodeIds.length === 0) return;
+    const resultSheets = sheet?.resultSheets ?? [];
+    for (const result of resultSheets) {
+      if (!result.uid) continue;
+      const view = await readJson<PrismAnalysisView>(
+        `analyses/${analysisUid}/result_sheets/${result.uid}.json`,
+      );
+      if (!view?.dataSheet) continue;
+      const dataSheet = await readJson<PrismDataSheet>(`data/sheets/${view.dataSheet}/sheet.json`);
+      const lineUids = Array.isArray(dataSheet?.table?.dataSets)
+        ? dataSheet.table.dataSets.filter((u): u is string => typeof u === "string")
+        : [];
+      if (nodeIds.length !== 1) continue;
+      const owner = nodeIds[0];
+      for (const lineUid of lineUids) {
+        const existing = prismIndex.analysisNodeByLineDatasetUid[lineUid];
+        if (existing !== undefined && existing !== owner) {
+          delete prismIndex.analysisNodeByLineDatasetUid[lineUid];
+          ambiguousLineDatasetUids.add(lineUid);
+          continue;
+        }
+        prismIndex.analysisNodeByLineDatasetUid[lineUid] = owner;
+      }
+    }
+  };
   const report: ConvertReport = {
     source: sourceName,
     prismVersion: doc.createdBy?.version ?? "unknown",
@@ -1508,6 +1591,7 @@ export async function convertPrism(
         });
         continue;
       }
+      const createdNodeIds: string[] = [];
       for (const ds of inputs) {
         const dsUid = inputDatasetUid(ds);
         // A bare-string entry carries no dataset title (real Prism writes
@@ -1525,10 +1609,23 @@ export async function convertPrism(
         nodes[node.id] = node;
         childOrder[parentId].push(node.id);
         report.analyses.push(node.name);
+        createdNodeIds.push(node.id);
         // The regen planner links a graph to this analysis by its input
-        // dataset's uid — the graph's `inputDataSets` entry.
-        if (dsUid) prismIndex.analysisNodeByDatasetUid[dsUid] = node.id;
+        // dataset's uid — the graph's `inputDataSets` entry. When a
+        // second analysis fits the same dataset the map keeps only the
+        // last writer: record the dataset as multi-fit so the planner
+        // never trusts that entry for a fitted line (TITER-590).
+        if (dsUid) {
+          if (
+            prismIndex.analysisNodeByDatasetUid[dsUid] !== undefined &&
+            prismIndex.analysisNodeByDatasetUid[dsUid] !== node.id
+          ) {
+            multiFitDatasetUids.add(dsUid);
+          }
+          prismIndex.analysisNodeByDatasetUid[dsUid] = node.id;
+        }
       }
+      await linkAnalysisResultDatasets(sheet, analysisUid, createdNodeIds);
     } else if (analysisClass === "SURVIVAL") {
       const node: ProjectNode = {
         id: genId("analysis"),
@@ -1604,6 +1701,7 @@ export async function convertPrism(
         });
       }
       const handleReplicates = content.data?.handleReplicatesAs;
+      const createdNodeIds: string[] = [];
       for (const ds of inputs) {
         const dsUid = inputDatasetUid(ds);
         const yTitle = typeof ds === "string" ? undefined : plainTitle(ds.title);
@@ -1659,10 +1757,23 @@ export async function convertPrism(
         nodes[node.id] = node;
         childOrder[parentId].push(node.id);
         report.analyses.push(node.name);
+        createdNodeIds.push(node.id);
         // The regen planner links a graph to this analysis by its input
-        // dataset's uid — the graph's `inputDataSets` entry.
-        if (dsUid) prismIndex.analysisNodeByDatasetUid[dsUid] = node.id;
+        // dataset's uid — the graph's `inputDataSets` entry. When a
+        // second analysis fits the same dataset the map keeps only the
+        // last writer: record the dataset as multi-fit so the planner
+        // never trusts that entry for a fitted line (TITER-590).
+        if (dsUid) {
+          if (
+            prismIndex.analysisNodeByDatasetUid[dsUid] !== undefined &&
+            prismIndex.analysisNodeByDatasetUid[dsUid] !== node.id
+          ) {
+            multiFitDatasetUids.add(dsUid);
+          }
+          prismIndex.analysisNodeByDatasetUid[dsUid] = node.id;
+        }
       }
+      await linkAnalysisResultDatasets(sheet, analysisUid, createdNodeIds);
     } else {
       report.analysesUnsupported.push(`${name} (${analysisClass} — not yet supported in Titer)`);
     }
@@ -1705,6 +1816,9 @@ export async function convertPrism(
         `and graphs/layouts are not transferred. Nothing was written.`,
     );
   }
+
+  prismIndex.multiFitDatasetUids = [...multiFitDatasetUids];
+  prismIndex.ambiguousLineDatasetUids = [...ambiguousLineDatasetUids];
 
   return {
     project: { nodes, rootOrder, childOrder, activeNodeId: rootOrder[0] ?? null },
