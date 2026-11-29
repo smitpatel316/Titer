@@ -41401,6 +41401,71 @@ check(
   },
 );
 
+// Bug 24 remainder (Wave 2 tranche 2a, lane 10): a malformed `rowRef`
+// (`r="0"`, `r="abc"`, `r=""`) must not throw `TypeError` — the row falls
+// back to the next sequential position — and huge row/col refs must be
+// capped before allocation (a row past MAX_IMPORT_ROWS is skipped, a cell
+// past MAX_IMPORT_COLUMNS is skipped) instead of allocating unbounded
+// arrays that only get truncated afterwards.
+check(
+  "import-482b: malformed row refs don't throw and huge row/col refs are capped before allocation",
+  async () => {
+    const xlsx = async (sheetXml: string, sharedStrings?: string): Promise<Uint8Array> => {
+      const zip = new JSZip();
+      zip.file(
+        "xl/workbook.xml",
+        `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+      );
+      zip.file(
+        "xl/_rels/workbook.xml.rels",
+        `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+      );
+      zip.file(
+        "xl/styles.xml",
+        `<?xml version="1.0"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cellXfs><xf numFmtId="0"/></cellXfs></styleSheet>`,
+      );
+      zip.file("xl/worksheets/sheet1.xml", sheetXml);
+      if (sharedStrings !== undefined) zip.file("xl/sharedStrings.xml", sharedStrings);
+      return zip.generateAsync({ type: "uint8array" });
+    };
+    const sheet = (inner: string): string =>
+      `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${inner}</sheetData></worksheet>`;
+    // Malformed row refs: r="0", r="abc" and r="" each hold a real cell —
+    // the value must survive at the next sequential row, not throw.
+    for (const [ref, value] of [
+      ["0", "7"],
+      ["abc", "8"],
+      ["", "9"],
+    ] as const) {
+      const parsed = await parseXlsx(
+        await xlsx(sheet(`<row r="${ref}"><c r="A1"><v>${value}</v></c></row>`)),
+      );
+      deepStrictEqual(parsed.sheet.rows, [[value]], `row r="${ref}" threw or lost its cell`);
+    }
+    // A row ref past MAX_IMPORT_ROWS is skipped, not allocated: 60,001
+    // rows must never materialise (pre-fix this built a 60,001-row array).
+    const hugeRow = await parseXlsx(
+      await xlsx(
+        sheet(
+          `<row r="1"><c r="A1"><v>1</v></c></row><row r="60001"><c r="A60001"><v>2</v></c></row><row r="2"><c r="A2"><v>3</v></c></row>`,
+        ),
+      ),
+    );
+    ok(hugeRow.sheet.rows.length <= MAX_IMPORT_ROWS, `huge row ref allocated ${hugeRow.sheet.rows.length} rows`);
+    deepStrictEqual(hugeRow.sheet.rows, [["1"], ["3"]]);
+    ok(hugeRow.notes.some((n) => n.includes("not imported")), "skipped-row note missing");
+    // A cell ref past MAX_IMPORT_COLUMNS is skipped, not allocated: XFD
+    // is column 16384, so pre-fix this padded the row to 16,384 cells.
+    const hugeCol = await parseXlsx(
+      await xlsx(
+        sheet(`<row r="1"><c r="A1"><v>1</v></c><c r="XFD1048576"><v>2</v></c></row>`),
+      ),
+    );
+    deepStrictEqual(hugeCol.sheet.rows, [["1"]]);
+    ok(hugeCol.notes.some((n) => n.includes("not imported")), "skipped-cell note missing");
+  },
+);
+
 // Seq 567 (Round 2 Issue 95): the shared-strings parser must count every
 // <si> — a self-closing <si/> is an empty string at its own index (not a
 // skipped entry shifting every later string off by one), an <si> carrying
