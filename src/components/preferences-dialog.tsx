@@ -60,6 +60,7 @@ import {
   type PValueFormat,
 } from "../lib/preferences";
 import { resetAllZooms } from "../store/use-zoom";
+import { isFlowEnabled, setFlowEnabled } from "../flow/feature-flag";
 import { isNative, mcpFeedbackConsent, mcpSetFeedbackConsent, pickFolder } from "../native";
 
 function Section({ id, title, children }: { id: PreferenceSection; title: string; children: React.ReactNode }) {
@@ -92,6 +93,7 @@ export function PreferencesDialog() {
   const [clipboardOptions, setClipboardOptions] = React.useState<ClipboardOptions>(loadClipboardOptions);
   const [autoCreateInfo, setAutoCreateInfo] = React.useState(loadAutoCreateInfo);
   const [extendedLog, setExtendedLog] = React.useState(loadExtendedLog);
+  const [flowEnabled, setFlowEnabledState] = React.useState(isFlowEnabled);
   const [feedbackSharing, setFeedbackSharing] = React.useState<boolean | null>(null);
   const [feedbackBusy, setFeedbackBusy] = React.useState(false);
 
@@ -116,6 +118,7 @@ export function PreferencesDialog() {
     setClipboardOptions(loadClipboardOptions());
     setAutoCreateInfo(loadAutoCreateInfo());
     setExtendedLog(loadExtendedLog());
+    setFlowEnabledState(isFlowEnabled());
     if (!isNative) return;
     let cancelled = false;
     void (async () => {
@@ -465,6 +468,24 @@ export function PreferencesDialog() {
               Open AI Connections…
             </Button>
           </div>
+        </Section>
+
+        <Section id="flow" title="FlowJo">
+          <label className="flex items-center justify-between gap-4 text-regular">
+            Enable the FlowJo module
+            <Switch
+              checked={flowEnabled}
+              onChange={(v) => {
+                setFlowEnabledState(v);
+                setFlowEnabled(v);
+              }}
+            />
+          </label>
+          <p className="text-small text-secondary">
+            {flowEnabled
+              ? "On — FCS import, compensation, gating and population statistics are available, in the app and to AI assistants through MCP."
+              : "Off — FlowJo stays hidden and its jobs refuse. Turn it on to import FCS files."}
+          </p>
         </Section>
 
         <Section id="feedback" title="Feedback">

@@ -51788,6 +51788,90 @@ check("prefs-225-print-options: Preferences offers Print options (grid lines, co
   ok(print.includes("columnTitles") && print.includes("headerText"), "print settings have no columnTitles/headerText");
 });
 
+// TITER-608 — the FlowJo module is opt-in, off by default, but the app has
+// no Settings control to turn it on: MCP advertises FCS import when the
+// Flow permission is enabled, yet the import job refuses with "The FlowJo
+// module is off — turn it on in Settings", and there is nowhere in Settings
+// to turn it on. This pin fails until the Preferences dialog offers a
+// FlowJo switch wired to setFlowEnabled, and the switch's exact effect
+// (the same setFlowEnabled the dialog calls) unblocks the import.
+check("flow-608: Preferences offers a FlowJo switch that turns the module on and unblocks FCS import", async () => {
+  const dialog = readFileSync("src/components/preferences-dialog.tsx", "utf8");
+  ok(dialog.includes("FlowJo"), "Preferences dialog has no FlowJo control");
+  ok(
+    dialog.includes("setFlowEnabled") && dialog.includes("isFlowEnabled"),
+    "Preferences dialog is not wired to the flow flag",
+  );
+  ok(dialog.includes('id="flow"'), "Preferences dialog has no FlowJo section");
+  const store = readFileSync("src/store/use-project-store.tsx", "utf8");
+  ok(store.includes('"flow"'), "PreferenceSection has no \"flow\" section");
+  // The switch's exact effect, through the same setFlowEnabled it calls.
+  const flowMod = await import("../src/store/mcp-flow");
+  const flowFlag = await import("../src/flow/feature-flag");
+  strictEqual(flowFlag.isFlowEnabled(), false, "the flow module must start off");
+  const nodes: Record<string, ProjectNode> = {};
+  let revision = 1;
+  const getState = () =>
+    ({
+      nodes,
+      rootOrder: [],
+      childOrder: {},
+      activeNodeId: null,
+      revision,
+      projectName: "flow-608 pin",
+    }) as unknown as DocumentState;
+  const summary: FcsImportSummary = {
+    sampleId: "flow-608-sample",
+    name: "Flow 608",
+    sourcePath: "tests/testdata/fcs/f1c-f32-3.2.fcs",
+    version: "3.2",
+    eventCount: 4,
+    parameters: [
+      { name: "FSC-A", bits: 32, range: 262144 },
+      { name: "FL1-A", bits: 32, range: 262144 },
+    ],
+    datasets: [{ index: 0, parameters: 2, events: 4 }],
+    spillover: null,
+    normalisations: [],
+    warnings: [],
+    store: { sampleId: "flow-608-sample", name: "Flow 608", eventCount: 4, parameterCount: 2, bytes: 32 },
+  };
+  const createFlowSample = (ref: FlowSampleRef) => {
+    const id = ref.sampleId;
+    nodes[id] = createSampleNode(id, ref.name, ref);
+    revision++;
+    return id;
+  };
+  await rejects(
+    flowMod.executeImportFcs(
+      {
+        getState,
+        createFlowSample,
+        importFcs: async () => {
+          throw new Error("must not be called while off");
+        },
+      },
+      { path: "tests/testdata/fcs/f1c-f32-3.2.fcs" },
+      "project-1",
+    ),
+    /The FlowJo module is off/,
+    "the import must refuse while the toggle is off",
+  );
+  flowFlag.setFlowEnabled(true);
+  try {
+    const out = await flowMod.executeImportFcs(
+      { getState, createFlowSample, importFcs: async () => summary },
+      { path: "tests/testdata/fcs/f1c-f32-3.2.fcs" },
+      "project-1",
+    );
+    strictEqual((out.result as { sample_id: string }).sample_id, "flow-608-sample");
+    ok(nodes["flow-608-sample"]?.type === "sample", "the import must create the sample node");
+  } finally {
+    flowFlag.setFlowEnabled(false);
+  }
+  strictEqual(flowFlag.isFlowEnabled(), false, "the pin must leave the flow toggle off");
+});
+
 let failed = 0;
 // CHECK=<substring> runs only the matching checks (e.g. CHECK=FL-rebrand
 // for the rebrand regression check alone, without the full suite).
