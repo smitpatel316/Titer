@@ -1697,8 +1697,8 @@ export function assemblePdf(pages: PdfPageFragment[]): Uint8Array {
 }
 
 /** Several SVGs as one multipage vector PDF — one page per SVG, in order. */
-export function svgsToPdf(svgs: { svg: string; colorMode?: ColorMode }[]): Uint8Array {
-  return assemblePdf(svgs.map((p) => renderVectorPdfPage(p.svg, { colorMode: p.colorMode })));
+export function svgsToPdf(svgs: string[], opts?: { colorMode?: ColorMode }): Uint8Array {
+  return assemblePdf(svgs.map((svg) => renderVectorPdfPage(svg, opts)));
 }
 
 export function svgToPdf(svg: string, opts?: { colorMode?: ColorMode }): Uint8Array {
