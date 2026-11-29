@@ -66,7 +66,6 @@ import {
 } from "../lib/preferences";
 import { PALETTES } from "../lib/palettes";
 import { resetAllZooms } from "../store/use-zoom";
-import { isFlowEnabled, setFlowEnabled } from "../flow/feature-flag";
 import { isNative, mcpFeedbackConsent, mcpSetFeedbackConsent, pickFolder } from "../native";
 
 function Section({ id, title, children }: { id: PreferenceSection; title: string; children: React.ReactNode }) {
