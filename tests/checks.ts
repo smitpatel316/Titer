@@ -32461,7 +32461,7 @@ check("TITER-588: .prism import restores the linked simple linear regression and
   strictEqual(node.analysisType, "linear-regression");
   strictEqual(node.name, "Simple linear regression of Data 1 (Y)");
   strictEqual(project.nodes[node.parentId ?? ""]?.name, "Data 1");
-  deepStrictEqual(node.analysisParams, { y: "Y", forceOrigin: false });
+  deepStrictEqual(node.analysisParams, { y: "Y", yColumn: 1, forceOrigin: false });
   // Prism's xCI/yCI (interpolated X-at-Y / Y-at-X with CIs) don't transfer:
   // the fixture enables both, so the report must disclose them.
   ok(
@@ -32488,6 +32488,82 @@ check("TITER-588: .prism import restores the linked simple linear regression and
   approx("Y-intercept", -0.4667, 4);
   approx("R squared", 0.9657, 4);
   approx("P value (slope ≠ 0)", 0.0004, 4);
+});
+
+check("TITER-588 follow-up: two same-titled Y datasets keep distinct fits through import and reload", async () => {
+  // Codex re-review of PR #3: the importer could emit two columns with one
+  // title ("Response" twice), and the regression runner takes the first
+  // match — so the fit linked to the SECOND dataset silently recomputed on
+  // the first. The fix does NOT rename the columns: duplicate titles are
+  // legitimate and must survive verbatim (the corpus pin P4 expects
+  // [Title, conc, Negative, Negative, Negative, Y, Y, Y], and W10 pins
+  // duplicate groups round-tripping verbatim). Instead the identity is
+  // positional: each fit's params carry the data-column index of the
+  // dataset it belongs to (`yColumn`), the runner fits the set holding
+  // that column, and a moved or missing column is an error, never a
+  // silent re-fit on another same-named column. Fixture: the 588 file
+  // with a second Y dataset titled "Response", data 4,9,14,19,24,29 on
+  // X 1..6 (slope 5, intercept -1), and its own
+  // SIMPLE_LINEAR_REGRESSION analysis.
+  const path = new URL("./testdata/prism/prism11-linear-regression-duplicate-y.prism", import.meta.url);
+  const bytes = new Uint8Array(readFileSync(path));
+  const beforeHash = await sha256Hex(bytes);
+  const { project, report } = await convertPrism(bytes, "prism11-linear-regression-duplicate-y.prism");
+  strictEqual(
+    await sha256Hex(new Uint8Array(readFileSync(path))),
+    beforeHash,
+    "the fixture changed during the import",
+  );
+  strictEqual(report.analysesUnsupported.length, 0, `unsupported: ${report.analysesUnsupported.join("; ")}`);
+  const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis");
+  strictEqual(analyses.length, 2, `${analyses.length} analysis nodes`);
+  const table = Object.values(project.nodes).find((n) => n.type === "table");
+  if (!table || table.type !== "table") throw new Error("no table node");
+  const slopeOf = async (node: (typeof analyses)[number], data: NonNullable<typeof table.data>) => {
+    const out = await runAnalysis("linear-regression", data, node.analysisParams);
+    if ("error" in out) throw new Error(out.error);
+    const slope = out.stats.find((s) => s.label === "Slope")?.value;
+    if (slope === undefined || slope === null) throw new Error("no Slope row");
+    return slope;
+  };
+  // The core: each fit recomputes on ITS dataset — the second must not
+  // silently return the first's slope. (Analyses come back in document
+  // order: the first dataset's fit, then the second's.)
+  strictEqual(Number((await slopeOf(analyses[0]!, table.data!)).toFixed(3)), 2.086, "first fit slope");
+  strictEqual(Number((await slopeOf(analyses[1]!, table.data!)).toFixed(3)), 5, "second fit slope");
+  // The titles stay verbatim — duplicates and all — and the identity
+  // that makes the fits distinct lives in the params: same `y`, different
+  // `yColumn` (X is data column 0). The node names share the title too;
+  // the label is not the identity.
+  deepStrictEqual(table.data!.columns, ["Title", "X", "Response", "Response"]);
+  deepStrictEqual(analyses[0]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  deepStrictEqual(analyses[1]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
+  strictEqual(analyses[0]!.name, "Simple linear regression of Data 1 (Response)");
+  strictEqual(analyses[1]!.name, "Simple linear regression of Data 1 (Response)");
+  ok(
+    !report.issues.some((i) => i.message.includes("renamed to")),
+    `titles were renamed: ${report.issues.map((i) => i.message).join(" | ")}`,
+  );
+  // Reload: the identity must survive the saved project, so both fits
+  // still hold their own slopes after reopening.
+  const parsed = parseProjectFile(JSON.parse(serializeProjectFile(project)));
+  if ("error" in parsed) throw new Error(parsed.error);
+  const reloadedTable = Object.values(parsed.project.nodes).find((n) => n.type === "table");
+  if (!reloadedTable || reloadedTable.type !== "table") throw new Error("no reloaded table node");
+  const reloadedAnalyses = Object.values(parsed.project.nodes).filter((n) => n.type === "analysis");
+  strictEqual(reloadedAnalyses.length, 2, `${reloadedAnalyses.length} reloaded analysis nodes`);
+  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
+  strictEqual(
+    Number((await slopeOf(reloadedAnalyses[0]!, reloadedTable.data!)).toFixed(3)),
+    2.086,
+    "reloaded first fit slope",
+  );
+  strictEqual(
+    Number((await slopeOf(reloadedAnalyses[1]!, reloadedTable.data!)).toFixed(3)),
+    5,
+    "reloaded second fit slope",
+  );
 });
 
 check(".pzfx import reads a HugeTable as a Grouped table with all 53 replicates (BUG-8)", () => {

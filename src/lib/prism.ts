@@ -98,6 +98,14 @@ export interface PrismTableIndexEntry {
    *  through this map (the first column is the dataset's mean column
    *  for summary formats). */
   datasetColumns: Record<string, string[]>;
+  /** Emitted data-column index per dataset uid (0-based among the
+   *  table's data columns, X first) — the position each dataset's
+   *  columns occupy in the imported table. Titer tables may hold two
+   *  columns with one title (a real Prism file can too), so a name
+   *  alone can't say which same-titled dataset an analysis belongs
+   *  to; the importer records the position, and the regression runner
+   *  uses it (TITER-588 follow-up). */
+  datasetColumnIndexes?: Record<string, number[]>;
   replicatesCount?: number;
 }
 
@@ -1186,6 +1194,12 @@ export async function convertPrism(
     // must know which columns each dataset became (the first is the
     // dataset's mean column for summary formats).
     const datasetColumns: Record<string, string[]> = {};
+    // The data-column index of each dataset's columns (0-based, X
+    // first) — recorded as the columns are emitted, so a same-titled
+    // dataset's position is known without a name lookup (TITER-588
+    // follow-up). `columns.length` at push time IS the index: the
+    // runner's Column[] is the emitted data columns in order.
+    const datasetColumnIndexes: Record<string, number[]> = {};
     if (format === "grouped") {
       groups = layoutSets.filter((e) => e.set !== null).length;
       replicates = table.replicatesCount ?? Math.max(...layoutSets.filter((e) => e.set !== null).map((e) => e.count));
@@ -1221,9 +1235,11 @@ export async function convertPrism(
             ? labels.map((s) => `${group}:${s}`)
             : Array.from({ length: replicates as number }, (_, i) => `${group}:Y${i + 1}`);
         datasetColumns[setUids[li]] = [...names];
+        datasetColumnIndexes[setUids[li]] = [];
         // A ragged group is padded with empty subcolumns to `replicates`,
         // so the grid stays rectangular and leadOf sees a full group.
         for (let i = 0; i < (replicates as number); i++) {
+          datasetColumnIndexes[setUids[li]].push(columns.length);
           if (i < entry.count) {
             columns.push({ name: names[i], values: csvCol(cursor) });
             cursor++;
@@ -1268,7 +1284,9 @@ export async function convertPrism(
           entry.count,
         );
         datasetColumns[setUids[li]] = [...names];
+        datasetColumnIndexes[setUids[li]] = [];
         for (let i = 0; i < entry.count; i++) {
+          datasetColumnIndexes[setUids[li]].push(columns.length);
           columns.push({ name: names[i], values: csvCol(cursor) });
           cursor++;
         }
@@ -1400,6 +1418,7 @@ export async function convertPrism(
       dataFormat,
       datasetUids: setUids,
       datasetColumns,
+      datasetColumnIndexes,
       ...(typeof table.replicatesCount === "number" ? { replicatesCount: table.replicatesCount } : {}),
     });
     report.tables.push(name);
@@ -1612,6 +1631,16 @@ export async function convertPrism(
           continue;
         }
         const y = cols[0];
+        // Two datasets may share a title, and the runner resolves `y`
+        // by name — the first match — so a fit linked to the second
+        // same-titled dataset would silently recompute on the first.
+        // The dataset's emitted column index pins the identity
+        // (TITER-588 follow-up): the runner uses the column at this
+        // index, and a moved or missing column is an error, never a
+        // silent re-fit on another same-named column. The node name
+        // keeps the shared title — the identity lives in the params,
+        // not the label.
+        const yColumn = dsUid ? parentEntry.datasetColumnIndexes?.[dsUid]?.[0] : undefined;
         const displayY = yTitle || y;
         if (isSummary) {
           issues.push({
@@ -1625,7 +1654,7 @@ export async function convertPrism(
           name: `${name} (${displayY})`,
           parentId,
           analysisType: "linear-regression",
-          analysisParams: { y, forceOrigin },
+          analysisParams: { y, ...(yColumn !== undefined ? { yColumn } : {}), forceOrigin },
         };
         nodes[node.id] = node;
         childOrder[parentId].push(node.id);

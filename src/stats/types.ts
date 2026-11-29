@@ -614,6 +614,15 @@ export interface LinearRegressionParams {
   x?: string;
   /** Omitted defaults to the first Y data column. */
   y?: string;
+  /** The data column the fit's Y series is (0-based among the table's
+   *  data columns, X first): TITER-588 follow-up — two Y data sets may
+   *  share a title, and a name alone can't say which one a fit belongs
+   *  to, so the .prism importer records the column the fit's data set
+   *  was emitted as. The runner uses the column at this index when it
+   *  is set (and its name still matches `y`); a moved or missing
+   *  column is an error, never a silent re-fit on another same-named
+   *  column. Omitted, `y` resolves by name, first match. */
+  yColumn?: number;
   /** An XY table's Y data sets, each regressed on its own (`y` then unused). */
   ys?: string[];
   forceOrigin: boolean;
