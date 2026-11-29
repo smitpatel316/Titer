@@ -20692,7 +20692,7 @@ check("the Keynote image size is the PNG's physical size in points (Keynote)", (
 check("titer_export_office accepts the keynote target through MCP (Keynote)", () => {
   const exporter = readFileSync("src/store/mcp-export.ts", "utf8");
   ok(exporter.includes('targetRaw !== "keynote"'), "executeExportOffice must accept the keynote target");
-  ok(exporter.includes("handoffPngToKeynote"), "executeExportOffice must hand the PNG to Keynote");
+  ok(exporter.includes("handoffPngsToKeynote"), "executeExportOffice must hand the PNGs to Keynote");
   ok(
     exporter.includes("needs macOS with Keynote installed"),
     "executeExportOffice must refuse keynote off macOS",
@@ -20736,8 +20736,8 @@ check("the office insert and display choices parse and refuse the rest (Office)"
   strictEqual(parseOfficeInsert("picture"), "picture");
   strictEqual(parseOfficeInsert("embed"), "embed");
   strictEqual(parseOfficeInsert("link"), "link");
-  throws(() => parseOfficeInsert("ole"), /insert/);
-  throws(() => parseOfficeInsert(""), /insert/);
+  throws(() => parseOfficeInsert("ole"), /send choice/);
+  throws(() => parseOfficeInsert(""), /send choice/);
   strictEqual(parseOfficeDisplay("color"), "color");
   strictEqual(parseOfficeDisplay("grayscale"), "grayscale");
   strictEqual(parseOfficeDisplay("bw"), "bw");
@@ -20753,7 +20753,7 @@ check("a linked picture is named after its graph, deduplicated across the send (
   strictEqual(officeLinkName(img), "Dose response.png");
   strictEqual(
     officeLinkName({ ...img, title: "Dose/response: A*B?" }),
-    "Dose_response_ A_B_.png",
+    "Dose-response- A-B-.png",
   );
   deepStrictEqual(officeLinkedNames([img, { ...img }, { ...img, title: "Growth" }]), [
     "Dose response.png",
@@ -20995,8 +20995,15 @@ check("the graph and figure views offer the insert and display choices (Office)"
     ok(src.includes("OFFICE_DISPLAYS"), `${file} must offer the display choice`);
     ok(src.includes("officeInsert"), `${file} must keep the insert choice in state`);
     ok(src.includes("officeDisplay"), `${file} must keep the display choice in state`);
-    ok(src.includes("embeddedData"), `${file} must carry the source data for an embed`);
     ok(src.includes("linked and embedded objects are for Word and PowerPoint"), `${file} must explain the Keynote limit`);
+  }
+  // The embedded data is computed where the project state lives — the
+  // graph view and the figure view — and rides in through the send
+  // options the format panel passes along.
+  for (const file of ["src/views/graphs/graph-view.tsx", "src/views/figures/figure-view.tsx"]) {
+    const src = readFileSync(file, "utf8");
+    ok(src.includes("officeEmbedData"), `${file} must read the source tables for an embed`);
+    ok(src.includes("embeddedData"), `${file} must carry the source data for an embed`);
   }
   const panel = readFileSync("src/views/graphs/format-panel.tsx", "utf8");
   ok(
@@ -21972,7 +21979,7 @@ check("Round 2 Issue 50: the export-all batch and the figure export forward run 
     "export-figure must forward run + rootOrder to the figure renderers",
   );
   ok(
-    exporter.includes('renderGraphImage(graph, state.nodes, "png", dpi, size96, deps.run, undefined, state.rootOrder)'),
+    exporter.includes('renderGraphImage(graph, state.nodes, "png", dpi, size96, deps.run, display, state.rootOrder)'),
     "export-office must forward rootOrder to the graph render",
   );
   const figureExporter = readFileSync("src/views/figures/figure-export.ts", "utf8");
