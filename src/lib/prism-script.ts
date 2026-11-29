@@ -70,6 +70,16 @@ export type ScriptEffect =
        *  named in the log while the batch continues with the rest. */
       sheetName?: string;
     }
+  | {
+      type: "export-all-pdf";
+      /** The one multipage file (seq 600 — Prism's "All to one file"). */
+      path: string;
+      dpi: number;
+      clear: boolean;
+      mode?: "rgbhi" | "gray" | "mono";
+      /** The sheets that become its pages, in sidebar order. */
+      sheets: { graphId: string; sheetName: string }[];
+    }
   | { type: "write-text-file"; path: string; text: string }
   | { type: "save-project" }
   | { type: "print" }
@@ -1145,25 +1155,38 @@ function execCommand(st: Extract<Statement, { kind: "command" }>, ctx: Ctx) {
       return;
     }
     case "exportallpdf": {
-      // Every graph and layout in the project, one vector PDF each, named
-      // after the sheet — a folder argument, or SetPath, is where they
-      // land. Each sheet is its own effect, so a sheet that fails to
-      // render warns in the log and the batch continues with the rest.
+      // Every graph and layout in the project, as vector PDFs — one file
+      // each in a folder, or ONE multipage file when the argument ends in
+      // ".pdf" (seq 600, Prism's "All to one file"). A folder argument,
+      // or SetPath, is where the files land; each sheet is its own
+      // effect in folder mode, so a sheet that fails to render warns in
+      // the log and the batch continues with the rest.
       const folderArg = args[0];
       if (args.length > 1) err(line, `unexpected argument "${args[1]}" for ${name}`);
-      let folder = folderArg ?? ctx.path;
-      if (folderArg !== undefined && !folder.startsWith("/")) {
+      let target = folderArg ?? ctx.path;
+      if (folderArg !== undefined && !target.startsWith("/")) {
         if (!ctx.path)
           err(
             line,
-            `ExportAllPDF's folder "${folder}" is relative and no SetPath is set — give an absolute folder, or set one with SetPath`,
+            `ExportAllPDF's folder "${target}" is relative and no SetPath is set — give an absolute folder, or set one with SetPath`,
           );
-        folder = `${ctx.path.replace(/\/$/, "")}/${folder}`;
+        target = `${ctx.path.replace(/\/$/, "")}/${target}`;
       }
-      if (!folder)
+      if (!target)
         err(line, `ExportAllPDF needs a folder, or a SetPath — e.g. ExportAllPDF "/Users/you/Desktop"`);
       const sheets = sheetList(ctx.doc).filter((s) => s.kind === "graph" || s.kind === "figure");
       if (!sheets.length) err(line, "ExportAllPDF found no graphs or layouts to export");
+      if (/\.pdf$/i.test(target)) {
+        ctx.effects.push({
+          type: "export-all-pdf",
+          path: target,
+          dpi: 300,
+          clear: false,
+          sheets: sheets.map((s) => ({ graphId: s.id, sheetName: s.name })),
+        });
+        return;
+      }
+      const folder = target;
       const used = new Set<string>();
       for (const sheet of sheets) {
         const sheetNode = ctx.doc.nodes[sheet.id]!;

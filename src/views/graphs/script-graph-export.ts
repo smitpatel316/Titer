@@ -13,8 +13,8 @@
 import { DEFAULT_GRAPH_OPTIONS, type ProjectNode, type Resolution } from "../../store/types";
 import { largestAt, PX_PER_INCH, withDpi } from "../../lib/image-dpi";
 import { encodeBmp, encodeTiff } from "../../lib/tiff";
-import { decodePng, pdfEncode } from "../../lib/raster-export";
-import { svgToEps, svgToPdf, VectorExportError } from "../../lib/vector-export";
+import { decodePng, pdfEncode, renderRasterPdfPage } from "../../lib/raster-export";
+import { renderVectorPdfPage, svgToEps, svgToPdf, VectorExportError, type PdfPageFragment } from "../../lib/vector-export";
 import { buildGraphFigure } from "./graph-figure";
 import { renderFigureRaster, renderFigureSvg } from "../figures/figure-export";
 import { loadPlotly } from "./plotly";
@@ -57,6 +57,53 @@ async function pngToRgba(bytes: Uint8Array): Promise<{ rgba: Uint8Array; width: 
   return { rgba, width, height };
 }
 
+/** A graph drawn offscreen, handed to `fn` as the Plotly figure — the
+ *  offscreen element lives only for the call. `layout` picks the
+ *  background the drawing is made on: PDFs and EPS are drawn on white
+ *  (no transparency in either), a CLEAR export keeps transparency, and
+ *  anything else keeps the graph's own background. */
+async function withDrawnGraph<T>(
+  graph: ProjectNode,
+  nodes: Record<string, ProjectNode>,
+  layout: "white" | "clear" | "plain",
+  fn: (
+    Plotly: Awaited<ReturnType<typeof loadPlotly>>,
+    figure: { data: unknown[]; layout: object },
+    size: { width: number; height: number },
+  ) => Promise<T>,
+): Promise<T> {
+  const size = {
+    width: graph.graphOptions?.width ?? DEFAULT_GRAPH_OPTIONS.width,
+    height: graph.graphOptions?.height ?? DEFAULT_GRAPH_OPTIONS.height,
+  };
+  const { figure: fig } = await buildGraphFigure(graph, nodes);
+  if (!fig) throw new Error(`Graph “${graph.name}” has nothing to draw.`);
+  const el = document.createElement("div");
+  el.style.cssText = "position:fixed;left:-10000px;top:0;visibility:hidden;";
+  document.body.appendChild(el);
+  try {
+    const Plotly = await loadPlotly();
+    await Plotly.react(
+      el,
+      fig.data,
+      { ...fig.layout, ...size },
+      { displayModeBar: false, scrollZoom: false, doubleClick: false },
+    );
+    const drawn = el as unknown as { data: unknown[]; layout: object };
+    const drawnLayout =
+      layout === "white"
+        ? { ...drawn.layout, ...WHITE }
+        : layout === "clear"
+          ? { ...drawn.layout, ...CLEAR_BG }
+          : drawn.layout;
+    const figure = { data: vectorTraces(withoutSelection(drawn.data)), layout: drawnLayout };
+    return await fn(Plotly, figure, size);
+  } finally {
+    void loadPlotly().then((Plotly) => Plotly.purge(el));
+    el.remove();
+  }
+}
+
 /** One graph, drawn offscreen, as an image of `format` at `dpi`.
  *  `vector` says whether the bytes are vector output — true for SVG/EPS
  *  and a vector PDF, false for raster formats and a PDF that fell back to
@@ -77,27 +124,8 @@ async function renderGraph(
   // back to raster re-checks the cap there, before drawing the raster).
   const why = format === "svg" || format === "pdf" || format === "eps" ? null : tooLarge(size, dpi);
   if (why) throw new Error(why);
-  const { figure: fig } = await buildGraphFigure(graph, nodes);
-  if (!fig) throw new Error(`Graph “${graph.name}” has nothing to draw.`);
-  const el = document.createElement("div");
-  el.style.cssText = "position:fixed;left:-10000px;top:0;visibility:hidden;";
-  document.body.appendChild(el);
-  try {
-    const Plotly = await loadPlotly();
-    await Plotly.react(
-      el,
-      fig.data,
-      { ...fig.layout, ...size },
-      { displayModeBar: false, scrollZoom: false, doubleClick: false },
-    );
-    const drawn = el as unknown as { data: unknown[]; layout: object };
-    const layout =
-      format === "jpeg" || format === "pdf" || format === "eps"
-        ? { ...drawn.layout, ...WHITE }
-        : clear
-          ? { ...drawn.layout, ...CLEAR_BG }
-          : drawn.layout;
-    const figure = { data: vectorTraces(withoutSelection(drawn.data)), layout };
+  const layout = format === "jpeg" || format === "pdf" || format === "eps" ? "white" : clear ? "clear" : "plain";
+  return withDrawnGraph(graph, nodes, layout, async (Plotly, figure, size) => {
     if (format === "svg") {
       const url = await Plotly.toImage(figure, { format, ...size, scale: 1 });
       return { bytes: new Uint8Array(await (await fetch(url)).arrayBuffer()), vector: true };
@@ -137,10 +165,7 @@ async function renderGraph(
           : encodeBmp(rgba, width, height, { dpi, clear }),
       vector: false,
     };
-  } finally {
-    void loadPlotly().then((Plotly) => Plotly.purge(el));
-    el.remove();
-  }
+  });
 }
 
 /** One figure, as an image of `format` at `dpi`. A figure's own export
@@ -209,4 +234,47 @@ export async function renderScriptGraph(
 ): Promise<{ bytes: Uint8Array; vector: boolean }> {
   if (node.type === "figure") return renderFigure(node, nodes, format, dpi, clear, mode);
   return renderGraph(node, nodes, format, dpi, clear, mode);
+}
+
+/** One graph or figure node as one page of a combined PDF (seq 600):
+ *  its page fragment, plus whether it drew as vectors. The page is the
+ *  same drawing the single-PDF path writes — drawn on white, vector when
+ *  the converter can draw it, a raster page when it cannot (an image or
+ *  gradient fill), never a silently dropped drawing. */
+export async function renderScriptGraphPage(
+  node: ProjectNode,
+  nodes: Record<string, ProjectNode>,
+  dpi: number,
+  clear: boolean,
+  mode: "rgbhi" | "gray" | "mono" | undefined,
+): Promise<{ fragment: PdfPageFragment; vector: boolean }> {
+  if (node.type === "figure") {
+    const resolution = String(dpi) as Resolution;
+    const svgOut = await renderFigureSvg(node, nodes, resolution);
+    try {
+      return { fragment: renderVectorPdfPage(svgOut.svg), vector: true };
+    } catch (err) {
+      if (!(err instanceof VectorExportError)) throw err;
+      const out = await renderFigureRaster(node, nodes, "png", resolution);
+      if (out.capped) throw new Error(out.reason ?? "This figure is too large to export at this resolution.");
+      const png = new Uint8Array(await out.blob.arrayBuffer());
+      return { fragment: renderRasterPdfPage(decodePng(png), dpi), vector: false };
+    }
+  }
+  return withDrawnGraph(node, nodes, "white", async (Plotly, figure, size) => {
+    const url = await Plotly.toImage(figure, { format: "svg", ...size, scale: 1 });
+    const svg = new TextDecoder().decode(new Uint8Array(await (await fetch(url)).arrayBuffer()));
+    try {
+      return { fragment: renderVectorPdfPage(svg), vector: true };
+    } catch (err) {
+      if (!(err instanceof VectorExportError)) throw err;
+      // Same raster fallback as the single-PDF path: draw it again as
+      // PNG and make a raster page of it.
+      const capWhy = tooLarge(size, dpi);
+      if (capWhy) throw new Error(capWhy);
+      const pngUrl = await Plotly.toImage(figure, { format: "png", ...size, scale: dpi / PX_PER_INCH });
+      const png = new Uint8Array(await (await fetch(pngUrl)).arrayBuffer());
+      return { fragment: renderRasterPdfPage(decodePng(png), dpi), vector: false };
+    }
+  });
 }

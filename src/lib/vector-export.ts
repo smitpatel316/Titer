@@ -1589,7 +1589,36 @@ function rootViewBoxMatrix(root: SvgNode, width: number, height: number): Matrix
   return IDENTITY;
 }
 
-export function svgToPdf(svg: string, opts?: { colorMode?: ColorMode }): Uint8Array {
+// ── Multipage PDF ──────────────────────────────────────────────────────
+//
+// One page of a PDF file, as objects in emission order — index 0 MUST be
+// the page dict. A head/stream built with `resolve(local)` → the global
+// object number of that page-local object, so a page can reference its own
+// content stream and extras (a Symbol /ToUnicode CMap, an image XObject)
+// without knowing where in the file it lands. The assembler (below) puts
+// object 1 = catalog, 2 = page tree, then each page's objects in order.
+//
+// A vector page's objects are [page dict, content stream, CMap?]; a raster
+// page's are [page dict, image XObject, content stream] — the same order
+// `svgToPdf` / `pdfEncode` always emitted, so a one-page assembly is
+// byte-identical to those functions' old output.
+export interface PdfPageObject {
+  head: (resolve: (local: number) => number) => string;
+  stream?: Uint8Array | ((resolve: (local: number) => number) => Uint8Array);
+}
+
+/** One page of a PDF file: its physical size in points, and its objects. */
+export interface PdfPageFragment {
+  widthPt: number;
+  heightPt: number;
+  objects: PdfPageObject[];
+}
+
+/** One SVG as a PDF page: the vector drawing, sized from the SVG itself
+ *  (a figure SVG sized in points lands on a page of that size — see
+ *  `svgSize`). Throws VectorExportError when the drawing has content the
+ *  converter cannot draw (an image, a gradient), like `svgToPdf` does. */
+export function renderVectorPdfPage(svg: string, opts?: { colorMode?: ColorMode }): PdfPageFragment {
   const colorMode = opts?.colorMode ?? "color";
   validateExportColorMode("pdf", colorMode);
   const { root, state, width, height } = prepare(svg);
@@ -1602,17 +1631,47 @@ export function svgToPdf(svg: string, opts?: { colorMode?: ColorMode }): Uint8Ar
   const content = new TextEncoder().encode(backend.content());
   const compressed = deflate(content);
   // The Symbol /ToUnicode CMap rides as the last object, only when a
-  // Greek run used /Symbol (seq 546); its number is therefore 5.
+  // Greek run used /Symbol (seq 546); its number is therefore 5 in a
+  // one-page file.
   const cmap = backend.usesSymbol ? new TextEncoder().encode(symbolToUnicodeCmap()) : null;
+  const objects: PdfPageObject[] = [
+    {
+      head: (resolve) =>
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${fmt(wPt)} ${fmt(hPt)}] /Resources ${backend.resources(cmap ? resolve(2) : 0)} /Contents ${resolve(1)} 0 R >>`,
+    },
+    { head: () => `<< /Length ${compressed.length} /Filter /FlateDecode >>`, stream: compressed },
+  ];
+  if (cmap) objects.push({ head: () => `<< /Length ${cmap.length} >>`, stream: cmap });
+  return { widthPt: wPt, heightPt: hPt, objects };
+}
+
+/** N pages into one PDF file (seq 600): page order is the argument order,
+ *  each page keeps its own MediaBox — a graph and a figure of different
+ *  sizes land on differently-sized pages, as Prism's "All to one file"
+ *  does. A page that drew as vectors stays vector; a raster page (an
+ *  image XObject) stays raster. */
+export function assemblePdf(pages: PdfPageFragment[]): Uint8Array {
+  if (!pages.length) throw new Error("A PDF needs at least one page.");
+  const pageStarts: number[] = [];
+  let next = 3;
+  for (const page of pages) {
+    pageStarts.push(next);
+    next += page.objects.length;
+  }
   const objects: { head: string; stream?: Uint8Array }[] = [
     { head: "<< /Type /Catalog /Pages 2 0 R >>" },
-    { head: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>" },
     {
-      head: `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${fmt(wPt)} ${fmt(hPt)}] /Resources ${backend.resources(cmap ? 5 : 0)} /Contents 4 0 R >>`,
+      head: `<< /Type /Pages /Kids [${pageStarts.map((n) => `${n} 0 R`).join(" ")}] /Count ${pages.length} >>`,
     },
-    { head: `<< /Length ${compressed.length} /Filter /FlateDecode >>`, stream: compressed },
   ];
-  if (cmap) objects.push({ head: `<< /Length ${cmap.length} >>`, stream: cmap });
+  pages.forEach((page, i) => {
+    const start = pageStarts[i]!;
+    const resolve = (local: number) => start + local;
+    for (const obj of page.objects) {
+      const stream = typeof obj.stream === "function" ? obj.stream(resolve) : obj.stream;
+      objects.push({ head: obj.head(resolve), stream });
+    }
+  });
   const parts: Uint8Array[] = [new TextEncoder().encode("%PDF-1.4\n")];
   const offsets = [0];
   objects.forEach((obj, i) => {
@@ -1635,6 +1694,15 @@ export function svgToPdf(svg: string, opts?: { colorMode?: ColorMode }): Uint8Ar
     at += p.length;
   }
   return out;
+}
+
+/** Several SVGs as one multipage vector PDF — one page per SVG, in order. */
+export function svgsToPdf(svgs: { svg: string; colorMode?: ColorMode }[]): Uint8Array {
+  return assemblePdf(svgs.map((p) => renderVectorPdfPage(p.svg, { colorMode: p.colorMode })));
+}
+
+export function svgToPdf(svg: string, opts?: { colorMode?: ColorMode }): Uint8Array {
+  return assemblePdf([renderVectorPdfPage(svg, opts)]);
 }
 
 // ── EPS backend ──────────────────────────────────────────────────────────

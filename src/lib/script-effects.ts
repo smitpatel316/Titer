@@ -7,7 +7,8 @@
 // bad line never leaves half a script applied.
 import { readText, writeFile } from "../native";
 import { runScript, scriptImportFiles, type ScriptDoc, type ScriptEffect } from "./prism-script";
-import { renderScriptGraph } from "../views/graphs/script-graph-export";
+import { renderScriptGraph, renderScriptGraphPage } from "../views/graphs/script-graph-export";
+import { assemblePdf, type PdfPageFragment } from "../lib/vector-export";
 import type { ProjectNode } from "../store/types";
 
 /** One effect, against the run's project. Returns a warning line for the
@@ -29,6 +30,46 @@ export async function executeEffect(
       if (effect.format === "pdf" && !out.vector)
         return `“${node.name}” has content that can't be drawn as vectors (an image or gradient fill), so it was exported as a raster PDF instead of a vector one.`;
       return;
+    }
+    case "export-all-pdf": {
+      // One multipage file (seq 600): every sheet becomes one page, in
+      // order. A sheet that fails to render is named and skipped — the
+      // batch continues with the rest, like the folder mode. A sheet
+      // whose drawing can't be vector is a raster page of the same file,
+      // warned about by name.
+      const fragments: PdfPageFragment[] = [];
+      const warnings: string[] = [];
+      let failures = 0;
+      let firstReason = "";
+      for (const sheet of effect.sheets) {
+        const node = nodes[sheet.graphId];
+        if (!node) {
+          failures++;
+          firstReason = firstReason || "the graph is gone";
+          warnings.push(`Couldn't export “${sheet.sheetName}”: the graph is gone — the batch continues with the other sheets.`);
+          continue;
+        }
+        try {
+          const page = await renderScriptGraphPage(node, nodes, effect.dpi, effect.clear, effect.mode);
+          fragments.push(page.fragment);
+          if (!page.vector)
+            warnings.push(
+              `“${sheet.sheetName}” has content that can't be drawn as vectors (an image or gradient fill), so it is a raster page in the combined PDF instead of a vector one.`,
+            );
+        } catch (err) {
+          failures++;
+          const reason = err instanceof Error ? err.message : String(err);
+          if (!firstReason) firstReason = reason;
+          warnings.push(`Couldn't export “${sheet.sheetName}”: ${reason} — the batch continues with the other sheets.`);
+        }
+      }
+      if (!fragments.length)
+        throw new Error(
+          `None of the ${effect.sheets.length} sheets could be exported${firstReason ? `: ${firstReason}` : ""}.`,
+        );
+      await writeFile(effect.path, assemblePdf(fragments));
+      if (failures) warnings.push(`${failures} of the ${effect.sheets.length} sheets could not be exported.`);
+      return warnings.length ? warnings.join("\n") : undefined;
     }
     case "write-text-file":
       await writeFile(effect.path, effect.text);

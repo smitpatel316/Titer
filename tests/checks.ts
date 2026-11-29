@@ -40755,6 +40755,224 @@ check("script: ExportPDF / ExportEPS / ExportAllPDF write vector PDF/EPS through
   ok(effects.includes("batch continues"), "a failed batch sheet must not abort the batch");
 });
 
+// Seq 600: Prism Mac's PDF "All to one file" — one multipage PDF for the
+// selected graphs and layouts, in sidebar order, each page at its own
+// physical size, vector where the drawing allows it. The script side:
+// ExportAllPDF "combined.pdf" is one file now, not a folder; the folder
+// mode is untouched. The assembler side: the pages keep their order,
+// sizes and vectors, and a raster sheet becomes a raster page.
+check("TITER-600: ExportAllPDF \"combined.pdf\" writes one multipage PDF file (script engine + assembler)", async () => {
+  // --- engine: a ".pdf" argument is one file, not a folder. ---
+  const doc = scriptDoc();
+  doc.nodes.g2 = {
+    id: "g2",
+    type: "graph",
+    name: "Dose/Response: A*B",
+    parentId: "t1",
+    graphType: "xy-scatter",
+    graphOptions: newGraphOptions("xy-scatter"),
+  };
+  doc.nodes.f1 = { id: "f1", type: "figure", name: "Layout 1", parentId: null } as ProjectNode;
+  doc.childOrder.t1 = ["g1", "g2"];
+  doc.rootOrder = ["t1", "f1"];
+  const one = runScript(doc, 'SetPath "/tmp/out"\nExportAllPDF "combined.pdf"');
+  strictEqual(one.stopped, false, scriptLog(one));
+  deepStrictEqual(one.effects, [
+    {
+      type: "export-all-pdf",
+      path: "/tmp/out/combined.pdf",
+      dpi: 300,
+      clear: false,
+      sheets: [
+        { graphId: "g1", sheetName: "Graph 1" },
+        { graphId: "g2", sheetName: "Dose/Response: A*B" },
+        { graphId: "f1", sheetName: "Layout 1" },
+      ],
+    },
+  ]);
+  // Uppercase .PDF is a file too; a plain folder name still means a folder.
+  const upper = runScript(doc, 'SetPath "/tmp/out"\nExportAllPDF "Combined.PDF"');
+  strictEqual(upper.stopped, false, scriptLog(upper));
+  strictEqual(upper.effects[0]?.type, "export-all-pdf");
+  if (upper.effects[0]?.type === "export-all-pdf") {
+    strictEqual(upper.effects[0].path, "/tmp/out/Combined.PDF");
+  }
+  const folder = runScript(doc, 'SetPath "/tmp/out"\nExportAllPDF "batch"');
+  strictEqual(folder.stopped, false, scriptLog(folder));
+  ok(folder.effects.every((e) => e.type === "export-graph" && e.path.startsWith("/tmp/out/batch/")));
+  // A relative .pdf with no SetPath names SetPath, like the folder mode.
+  const noPath = runScript(doc, 'ExportAllPDF "combined.pdf"');
+  strictEqual(noPath.stopped, true);
+  ok(scriptLog(noPath).includes("SetPath"), scriptLog(noPath));
+
+  // --- assembler: two SVGs of different sizes → two pages, in order. ---
+  // The new entry points are imported dynamically, so the pre-fix check
+  // fails here with one clear failure instead of the whole leg failing
+  // to load (the static import would break every check).
+  const ve = await import("../src/lib/vector-export");
+  strictEqual(typeof ve.svgsToPdf, "function", "svgsToPdf must exist (seq 600)");
+  strictEqual(typeof ve.assemblePdf, "function", "assemblePdf must exist (seq 600)");
+  const re = await import("../src/lib/raster-export");
+  strictEqual(typeof re.renderRasterPdfPage, "function", "renderRasterPdfPage must exist (seq 600)");
+  // A multipage PDF's pages, in order: each page dict's MediaBox and its
+  // content stream (inflated when FlateDecode, raw otherwise). Byte-level,
+  // like pdfContentBytes — the deflated streams are binary, so string
+  // indices would not line up.
+  const pdfPages = (pdf: Uint8Array): { mediaBox: string; content: string }[] => {
+    const find = (needle: string, from = 0) => {
+      const nb = new TextEncoder().encode(needle);
+      outer: for (let i = from; i + nb.length <= pdf.length; i++) {
+        for (let j = 0; j < nb.length; j++) if (pdf[i + j] !== nb[j]) continue outer;
+        return i;
+      }
+      return -1;
+    };
+    const ascii = (from: number, len: number) => new TextDecoder().decode(pdf.subarray(from, from + len));
+    const treeAt = find("/Type /Pages");
+    ok(treeAt >= 0, "the PDF has a page tree");
+    const treeDict = ascii(treeAt, 200);
+    const count = Number(/\/Count (\d+)/.exec(treeDict)?.[1]);
+    ok(Number.isInteger(count) && count > 0, `the page tree counts its pages: ${treeDict}`);
+    const pages: { mediaBox: string; content: string }[] = [];
+    let from = 0;
+    for (;;) {
+      const at = find("/Type /Page ", from);
+      if (at < 0) break;
+      from = at + 1;
+      const dict = ascii(at, 1200);
+      const mediaBox = /\/MediaBox \[([^\]]+)\]/.exec(dict)?.[1] ?? "";
+      const contentsObj = Number(/\/Contents (\d+) 0 R/.exec(dict)?.[1]);
+      ok(mediaBox, `page ${pages.length + 1} has a MediaBox: ${dict.slice(0, 120)}`);
+      ok(Number.isInteger(contentsObj) && contentsObj > 0, `page ${pages.length + 1} names its content stream`);
+      const objAt = find(`${contentsObj} 0 obj`, 0);
+      ok(objAt >= 0, `content object ${contentsObj} exists`);
+      const head = ascii(objAt, 200);
+      const streamHead = find("stream\n", objAt);
+      ok(streamHead >= 0, "the content stream starts");
+      const streamAt = streamHead + "stream\n".length;
+      const streamEnd = find("\nendstream", streamAt);
+      ok(streamEnd > streamAt, "the content stream is delimited");
+      const raw = pdf.subarray(streamAt, streamEnd);
+      const content = head.includes("/FlateDecode")
+        ? new TextDecoder().decode(inflateSync(raw))
+        : new TextDecoder().decode(raw);
+      pages.push({ mediaBox, content });
+    }
+    strictEqual(pages.length, count, "one parsed page per counted page");
+    return pages;
+  };
+  const svgA = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><rect x="0" y="0" width="640" height="480" fill="#ffffff"/><rect x="10" y="10" width="100" height="50" fill="#1f77b4"/><text x="320" y="470" text-anchor="middle" font-family="Arial" font-size="12" fill="#000000">PAGE-A</text></svg>`;
+  const svgB = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400" viewBox="0 0 800 400"><rect x="0" y="0" width="800" height="400" fill="#ffffff"/><rect x="10" y="10" width="100" height="50" fill="#d62728"/><text x="400" y="390" text-anchor="middle" font-family="Arial" font-size="12" fill="#000000">PAGE-B</text></svg>`;
+  const pdf = ve.svgsToPdf([svgA, svgB]);
+  const raw = new TextDecoder().decode(pdf);
+  ok(raw.startsWith("%PDF-1.4"), raw.slice(0, 20));
+  ok(!raw.includes("/Subtype /Image"), "a vector multipage PDF embeds no raster image");
+  const pages = pdfPages(pdf);
+  strictEqual(pages.length, 2, "two SVGs → two pages");
+  strictEqual(pages[0].mediaBox, "0 0 480 360", "640×480 px at 72/96 = 480×360 pt");
+  strictEqual(pages[1].mediaBox, "0 0 600 300", "800×400 px at 72/96 = 600×300 pt");
+  ok(pages[0].content.includes("(PAGE-A)"), "page 1 draws the first sheet");
+  ok(!pages[0].content.includes("(PAGE-B)"), "page 1 does not draw the second sheet");
+  ok(pages[1].content.includes("(PAGE-B)"), "page 2 draws the second sheet");
+  ok(!pages[1].content.includes("(PAGE-A)"), "page 2 does not draw the first sheet");
+  ok(pages[0].content.includes(" m\n") && pages[0].content.includes(" l\n"), "page 1 keeps the drawing vector");
+  // A mixed batch: a vector page and a raster page, in order.
+  const red = new Uint8Array(96 * 48 * 4);
+  for (let i = 0; i < 96 * 48; i++) {
+    red[i * 4] = 255;
+    red[i * 4 + 3] = 255;
+  }
+  const mixed = ve.assemblePdf([
+    ve.renderVectorPdfPage(svgA),
+    re.renderRasterPdfPage({ width: 96, height: 48, rgba: red }, 96),
+  ]);
+  const mixedPages = pdfPages(mixed);
+  strictEqual(mixedPages.length, 2, "vector + raster → two pages");
+  strictEqual(mixedPages[0].mediaBox, "0 0 480 360");
+  strictEqual(mixedPages[1].mediaBox, "0 0 72 36", "96×48 px at 96 DPI = 72×36 pt");
+  ok(mixedPages[0].content.includes("(PAGE-A)"), "the vector page still draws first");
+  ok(mixedPages[1].content.includes("/Im0 Do"), "the raster page draws its image");
+  ok(new TextDecoder().decode(mixed).includes("/Subtype /Image"), "the raster page embeds its image");
+});
+
+// Seq 600, the other surfaces: the plan names the one file (PDF only),
+// the dialog offers it, the MCP tool takes it — and the batch writes
+// exactly one file.
+check("TITER-600: Export All offers one multipage PDF (plan + dialog + MCP)", async () => {
+  const payload = figurePayload();
+  const plan = planExportAll(payload, { format: "pdf", dpi: "300", singleFile: true });
+  strictEqual(plan.singleFile, true);
+  strictEqual(plan.combinedFileName, "combined.pdf");
+  deepStrictEqual(plan.items.map((i) => i.id), ["g1", "g2", "f1"], "the pages keep sidebar order");
+  const named = planExportAll(payload, { format: "pdf", dpi: "300", singleFile: true, combinedFileName: "Tumor growth" });
+  strictEqual(named.combinedFileName, "Tumor growth.pdf");
+  const separate = planExportAll(payload, { format: "pdf", dpi: "300" });
+  strictEqual(separate.singleFile, false);
+  strictEqual(separate.combinedFileName, null);
+  throws(() => planExportAll(payload, { format: "png", dpi: "300", singleFile: true }), /PDF/);
+  // The dialog offers it for PDF.
+  const dialog = readFileSync("src/components/export-all-dialog.tsx", "utf8");
+  ok(dialog.includes("All to one file"), "the dialog must offer All to one file");
+  ok(dialog.includes("combinedFileName"), "the dialog must name the combined file");
+  // The MCP tool takes it.
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  ok(mcp.includes("single_file"), "titer_export_all_graphs must take single_file");
+  // And the batch writes exactly one file.
+  const { renderVectorPdfPage } = await import("../src/lib/vector-export");
+  strictEqual(typeof renderVectorPdfPage, "function", "renderVectorPdfPage must exist (seq 600)");
+  const written: Record<string, Uint8Array> = {};
+  const deps: ExportJobDeps = {
+    getState: () => ({
+      nodes: payload.nodes,
+      rootOrder: payload.rootOrder,
+      childOrder: payload.childOrder,
+      activeNodeId: payload.activeNodeId,
+    }),
+    io: {
+      writeFile: async (path, data) => {
+        written[path] = typeof data === "string" ? new TextEncoder().encode(data) : data;
+      },
+    },
+    pageRender: async () => ({
+      fragment: renderVectorPdfPage(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><rect x="0" y="0" width="640" height="480" fill="#ffffff"/></svg>`,
+      ),
+      vector: true,
+      widthPx: 100,
+      heightPx: 80,
+    }),
+  };
+  const job: McpJob = {
+    job_id: "job-600",
+    project_id: "project-1",
+    action: "export-all-graphs",
+    args: { folder: "/tmp/exports", format: "pdf", dpi: "300", single_file: true },
+    status: "queued",
+  };
+  const out = await executeExportAllGraphs(job, deps);
+  const result = out.result as {
+    exported: { id: string; path: string }[];
+    failed: { id: string; error: string }[];
+    exported_count: number;
+    failed_count: number;
+    folder: string;
+    combined_path?: string;
+  };
+  strictEqual(result.combined_path, "/tmp/exports/combined.pdf");
+  strictEqual(result.exported_count, 3);
+  strictEqual(result.failed_count, 0);
+  ok(result.exported.every((e) => e.path === "/tmp/exports/combined.pdf"), "every sheet points at the one file");
+  deepStrictEqual(Object.keys(written), ["/tmp/exports/combined.pdf"], "the batch writes exactly one file");
+  ok(new TextDecoder().decode(written["/tmp/exports/combined.pdf"]!).includes("/Count 3"), "the one file has three pages");
+  // And a PNG batch refuses it.
+  const pngJob: McpJob = {
+    ...job,
+    job_id: "job-600-png",
+    args: { folder: "/tmp/exports", format: "png", dpi: "300", single_file: true },
+  };
+  await rejects(executeExportAllGraphs(pngJob, deps), /PDF/);
+});
+
 // Mac GUI proof #1 (S1 PARTIAL): ExportTIF/BMP/Table failed live — the
 // Tauri write_file allowlist covered only hlx/prism/png/jpg/jpeg/svg, so
 // .tif/.bmp/.csv/.txt were refused ("Titer can't access …"). ExportPNG

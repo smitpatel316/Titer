@@ -33,12 +33,16 @@ export interface ExportAllSkipped {
   reason: string;
 }
 
-/** The batch plan: the files to write, in sidebar order, and the skips. */
+/** The batch plan: the files to write, in sidebar order, and the skips.
+ *  With `singleFile` the items are the sheets that become the pages of
+ *  the one file, in order — `combinedFileName` is that file's name. */
 export interface ExportAllPlan {
   items: ExportAllItem[];
   skipped: ExportAllSkipped[];
   format: ExportFormat;
   dpi: Resolution;
+  singleFile: boolean;
+  combinedFileName: string | null;
 }
 
 /** The project as the plan sees it: the store state, nothing more. */
@@ -60,6 +64,12 @@ export interface PlanExportAllOptions {
   graphIds?: string[];
   /** Export exactly these figures (default: all of them). */
   figureIds?: string[];
+  /** Seq 600 — Prism's PDF "All to one file": the batch writes ONE
+   *  multipage PDF instead of one file per sheet. PDF only. */
+  singleFile?: boolean;
+  /** The single file's name (default "combined.pdf"); the ".pdf" is
+   *  added when missing. Only used with `singleFile`. */
+  combinedFileName?: string;
 }
 
 /** The file extension for an export format ("jpeg" writes ".jpg", as the
@@ -132,6 +142,12 @@ export function planExportAll(state: ExportAllState, options: PlanExportAllOptio
       `Unknown export format “${options.format}” — the formats are ${EXPORT_FORMATS.map((f) => f.value).join(", ")}.`,
     );
   }
+  const singleFile = options.singleFile ?? false;
+  if (singleFile && options.format !== "pdf") {
+    throw new Error(
+      `“All to one file” writes one multipage PDF — pick PDF first (not ${options.format}).`,
+    );
+  }
   const dpi = options.dpi ?? "300";
   if (!(RESOLUTIONS as readonly string[]).includes(dpi)) {
     throw new Error(`Unknown resolution “${dpi}” — the resolutions are ${RESOLUTIONS.join(", ")} DPI.`);
@@ -186,5 +202,8 @@ export function planExportAll(state: ExportAllState, options: PlanExportAllOptio
       "Nothing to export — this project has no graphs or figures yet. Make a graph first (Graph > New Graph…).",
     );
   }
-  return { items, skipped, format: options.format, dpi: dpi as Resolution };
+  const combinedFileName = singleFile
+    ? `${sanitizeExportAllStem((options.combinedFileName ?? "combined").replace(/\.pdf$/i, ""), "combined")}.pdf`
+    : null;
+  return { items, skipped, format: options.format, dpi: dpi as Resolution, singleFile, combinedFileName };
 }
