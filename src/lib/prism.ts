@@ -92,6 +92,14 @@ export interface PrismTableIndexEntry {
   dataFormat: string;
   /** Dataset uids of the table, in file order. */
   datasetUids: string[];
+  /** Emitted data-column index per dataset uid (0-based among the
+   *  table's data columns, X first) — the position each dataset's
+   *  columns occupy in the imported table. Titer tables may hold two
+   *  columns with one title (a real Prism file can too), so a name
+   *  alone can't say which same-titled dataset an analysis belongs
+   *  to; the importer records the position, and the regression runner
+   *  uses it (TITER-588 follow-up). */
+  datasetColumnIndexes?: Record<string, number[]>;
   replicatesCount?: number;
 }
 
@@ -1160,6 +1168,12 @@ export async function convertPrism(
     let groups: number | undefined;
     let replicates: number | undefined;
     let summaryFormat: SummaryFormat | undefined;
+    // The data-column index of each dataset's columns (0-based, X
+    // first) — recorded as the columns are emitted, so a same-titled
+    // dataset's position is known without a name lookup (TITER-588
+    // follow-up). `columns.length` at push time IS the index: the
+    // runner's Column[] is the emitted data columns in order.
+    const datasetColumnIndexes: Record<string, number[]> = {};
     if (format === "grouped") {
       groups = layoutSets.filter((e) => e.set !== null).length;
       replicates = table.replicatesCount ?? Math.max(...layoutSets.filter((e) => e.set !== null).map((e) => e.count));
@@ -1177,7 +1191,8 @@ export async function convertPrism(
         return undefined;
       };
       const formatsUsed: (SummaryFormat | undefined)[] = [];
-      for (const entry of layoutSets) {
+      for (let li = 0; li < layoutSets.length; li++) {
+        const entry = layoutSets[li];
         if (entry.set === null) {
           cursor += entry.count;
           continue;
@@ -1193,9 +1208,11 @@ export async function convertPrism(
           labels.length > 0
             ? labels.map((s) => `${group}:${s}`)
             : Array.from({ length: replicates as number }, (_, i) => `${group}:Y${i + 1}`);
+        datasetColumnIndexes[setUids[li]] = [];
         // A ragged group is padded with empty subcolumns to `replicates`,
         // so the grid stays rectangular and leadOf sees a full group.
         for (let i = 0; i < (replicates as number); i++) {
+          datasetColumnIndexes[setUids[li]].push(columns.length);
           if (i < entry.count) {
             columns.push({ name: names[i], values: csvCol(cursor) });
             cursor++;
@@ -1213,7 +1230,8 @@ export async function convertPrism(
           ? formatsUsed[0]
           : undefined;
     } else {
-      for (const entry of layoutSets) {
+      for (let li = 0; li < layoutSets.length; li++) {
+        const entry = layoutSets[li];
         if (entry.set === null) {
           cursor += entry.count;
           continue;
@@ -1238,7 +1256,9 @@ export async function convertPrism(
               : dataFormat,
           entry.count,
         );
+        datasetColumnIndexes[setUids[li]] = [];
         for (let i = 0; i < entry.count; i++) {
+          datasetColumnIndexes[setUids[li]].push(columns.length);
           columns.push({ name: names[i], values: csvCol(cursor) });
           cursor++;
         }
@@ -1369,6 +1389,7 @@ export async function convertPrism(
       format,
       dataFormat,
       datasetUids: setUids,
+      datasetColumnIndexes,
       ...(typeof table.replicatesCount === "number" ? { replicatesCount: table.replicatesCount } : {}),
     });
     report.tables.push(name);
@@ -1464,13 +1485,25 @@ export async function convertPrism(
         // analysis inputs as objects — the string form is tolerated, not
         // expected); the node is still named, just without the (dataset).
         const y = typeof ds === "string" ? undefined : plainTitle(ds.title);
+        // Two datasets may share a title, and the runner resolves `y`
+        // by name — the first match — so a fit linked to the second
+        // same-titled dataset would silently recompute on the first.
+        // The dataset's emitted column index pins the identity (the
+        // TITER-588 positional fix, applied here to the
+        // nonlinear-regression branch): the runner uses the column at
+        // this index, and a moved or missing column is an error, never
+        // a silent re-fit on another same-named column. The node name
+        // keeps the shared title — the identity lives in the params,
+        // not the label.
+        const parentEntry = prismIndex.tables.find((t) => t.nodeId === parentId);
+        const yColumn = dsUid ? parentEntry?.datasetColumnIndexes?.[dsUid]?.[0] : undefined;
         const node: ProjectNode = {
           id: genId("analysis"),
           type: "analysis",
           name: y ? `${name} (${y})` : name,
           parentId,
           analysisType: "nonlinear-regression",
-          analysisParams: { model, ...(y ? { y } : {}) },
+          analysisParams: { model, ...(y ? { y } : {}), ...(yColumn !== undefined ? { yColumn } : {}) },
         };
         nodes[node.id] = node;
         childOrder[parentId].push(node.id);

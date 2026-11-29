@@ -12,7 +12,7 @@ import { Dialog } from "../ui/dialog";
 import type { ProjectNode } from "../store/types";
 import { useProjectActions, useProjectStore } from "../store/use-project-store";
 import { confirmDelete } from "../native";
-import { addDataSet, dataSetsOf, dependentAnalyses, removeDataSet, reorderDataSet, setValueCount } from "../lib/dataset-manager";
+import { addDataSet, dataSetsOf, dependentAnalyses, removeDataSet, reorderColumnOrder, reorderDataSet, setValueCount } from "../lib/dataset-manager";
 
 export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: ProjectNode; onClose: () => void }) {
   const data = node.data!;
@@ -30,9 +30,12 @@ export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: P
   const frozen = node.frozen;
   const move = (from: number, to: number) => {
     if (frozen) return;
-    const next = reorderDataSet(data, type, from, to);
-    if (next === data) return;
-    updateTable(node.id, next, "Reorder Data Sets");
+    // TITER-588 follow-up 2: the permutation travels with the edit, so the
+    // analyses pinned by column index follow the moved columns (followTable
+    // remaps their yColumn) instead of keeping the old slot.
+    const order = reorderColumnOrder(data, type, from, to);
+    if (!order) return;
+    updateTable(node.id, reorderDataSet(data, type, from, to), "Reorder Data Sets", { permuted: order });
     setSelected(to);
   };
   const add = () => {

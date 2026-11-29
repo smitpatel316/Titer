@@ -14,6 +14,7 @@ import {
 } from "../../lib/cell-colors";
 import {
   convertCommaDecimals,
+  columnsDeleted,
   deleteColumns,
   deleteRows,
   hasCommaDecimals,
@@ -279,7 +280,16 @@ export function gridMenu({ data, type, zone, range, update, rename, renameGroup,
     items.push(SEPARATOR, {
       text: `Delete ${plural(count, "Column")}`,
       enabled: !tableFrozen,
-      action: () => update(deleteColumns(data, firstData, count), `Delete ${plural(count, "Column")}`),
+      action: () =>
+        update(
+          deleteColumns(data, firstData, count),
+          `Delete ${plural(count, "Column")}`,
+          // TITER-588 follow-up 3: the deletion carries its column-move, so
+          // a fit pinned to a deleted column is orphaned and survivors
+          // remap — without it the fit keeps the old slot, which a
+          // same-titled surviving column silently rebinds it to.
+          columnsDeleted(data, firstData, count),
+        ),
     });
   }
   if (hasCommaDecimals(data)) {

@@ -797,6 +797,16 @@ export interface NonlinearRegressionParams {
   x?: string;
   /** Omitted defaults to the first Y data column. */
   y?: string;
+  /** The data column the fit's Y series is (0-based among the table's
+   *  data columns, X first): the TITER-588 positional fix, applied to
+   *  the nonlinear-regression branch — two Y data sets may share a
+   *  title, and a name alone can't say which one a fit belongs to, so
+   *  the .prism importer records the column the fit's data set was
+   *  emitted as. The runner uses the column at this index when it is
+   *  set (and its name still matches `y`); a moved or missing column
+   *  is an error, never a silent re-fit on another same-named column.
+   *  Omitted, `y` resolves by name, first match. */
+  yColumn?: number;
   /** The Y data sets fitted, each on its own (`y` then unused; no comparison). */
   ys?: string[];
   model: NonlinearModel;

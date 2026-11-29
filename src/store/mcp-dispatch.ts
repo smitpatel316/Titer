@@ -129,6 +129,7 @@ import {
   dataSetsOf,
   dependentAnalyses,
   removeDataSet,
+  reorderColumnOrder,
   reorderDataSet,
 } from "../lib/dataset-manager";
 import { entryLevelKeys, isVariableType, refreshLevelOrder, setLevelOrder, setVariableType, variableTypesOf } from "../lib/variable-types";
@@ -153,6 +154,7 @@ import {
   applySummaryFormatNested,
   applySummaryFormatXY,
   changeXFormat,
+  columnsDeleted,
   convertCommaDecimals,
   deleteColumns,
   deleteRows,
@@ -1808,6 +1810,11 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
           }
           next = deleteColumns(data, at, count);
           if (next === data) throw jobErr(job, "cannot delete the table's last data column — a table keeps at least one.");
+          // TITER-588 follow-up 3: the deletion carries its column-move, so
+          // a fit pinned to a deleted column is orphaned and survivors
+          // remap — without it the fit keeps the old slot, which a
+          // same-titled surviving column silently rebinds it to.
+          move = columnsDeleted(data, at, count);
           label = `Delete ${plural(data.columns.length - next.columns.length, "Column")}`;
           break;
         }
@@ -2283,6 +2290,11 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
           if (from === to) break; // already there: no-op success
           label = "Reorder Data Sets";
           next = reorderDataSet(data, type, from, to);
+          // TITER-588 follow-up 2: the permutation travels with the edit, so
+          // the analyses pinned by column index follow the moved columns
+          // (followTable remaps their yColumn) instead of keeping the old slot.
+          const order = reorderColumnOrder(data, type, from, to);
+          if (order) move = { permuted: order };
           break;
         }
         case "remove-data-set": {

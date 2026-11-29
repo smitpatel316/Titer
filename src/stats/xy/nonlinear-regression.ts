@@ -1495,7 +1495,7 @@ async function compareModels(
   // points (positive X, enough of them) — otherwise R fails cryptically
   // ("subscript out of bounds", "NA/NaN/Inf in 'x'"). And both models
   // must fit the SAME points, or the F test / AICc compare different data.
-  const preparedB = prepareFit(columns, params.y, otherModel, 0, undefined, fitRange(params));
+  const preparedB = prepareFit(columns, params.y, otherModel, 0, undefined, fitRange(params), params?.yColumn);
   if ("error" in preparedB) return preparedB;
   if (
     preparedB.xs.length !== first.xs.length ||
@@ -2172,11 +2172,18 @@ export async function runNonlinearRegression(
   const { x: xCol, ys: yCols } = splitXY(columns);
   // A Y data set's replicates pool (see datasetColumns): "Control" fits
   // "Control_1..3" together, as Prism does — an imported Prism analysis
-  // names its data set, not a column.
+  // names its data set, not a column. When the fit pins its Y by column
+  // index (`yColumn`, the TITER-588 positional fix applied to the
+  // nonlinear-regression branch), the set holding that column is the
+  // fit's — a name alone can't tell two same-titled data sets apart.
   const yCol =
-    params?.y === undefined ? yCols[0]?.columns[0] : datasetColumns(yCols.flatMap((s) => s.columns), params.y)[0];
+    params?.yColumn !== undefined
+      ? yCols.find((s) => s.columns.some((c) => columns.indexOf(c) === params.yColumn))?.columns[0]
+      : params?.y === undefined
+        ? yCols[0]?.columns[0]
+        : datasetColumns(yCols.flatMap((s) => s.columns), params.y)[0];
   if (!xCol || !yCol)
-    return { error: xyProblem(columns, params?.y) ?? missingColumn(params?.y ?? "Y") };
+    return { error: xyProblem(columns, params?.y, params?.yColumn) ?? missingColumn(params?.y ?? "Y") };
   // Binding competition (plan 28): Fit Ki needs [L] and Kd (the
   // Cheng–Prusoff divisor 1 + [L]/Kd); the homologous model needs [L] (a
   // constant of its equation). Refuse before calling R — a missing constant
@@ -2498,7 +2505,7 @@ export async function runNonlinearRegression(
   if (comparingSets && !other) return { error: xyProblem(columns, params.compareWith)! };
   if (other && !spec.dose) return { error: "Only dose-response curves can be compared." };
 
-  let first = prepareFit(columns, params?.y, model, fixedNames.length, spec, fitRange(params));
+  let first = prepareFit(columns, params?.y, model, fixedNames.length, spec, fitRange(params), params?.yColumn);
   if ("error" in first) return first;
   // Weighting needs the fitted points (and, for 1/SD², their rows).
   const weightResult = computeWeights(weightsScheme, first, yCols.flatMap((s) => s.columns));

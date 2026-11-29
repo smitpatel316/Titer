@@ -2412,6 +2412,11 @@ export function prepareFit(
    *  ignored entirely — before the model-specific X filtering below and
    *  before the minimum-points rule — and counted in `rangeExcluded`. */
   range?: { min?: number; max?: number },
+  /** The data column the fit's Y series is (0-based among the table's
+   *  data columns, X first) — the TITER-588 positional fix, applied to
+   *  the nonlinear-regression branch. When set, the Y set holding that
+   *  column is the fit's, not the first set named `yName`. */
+  yColumn?: number,
 ): {
   xCol: Column;
   yCol: Column;
@@ -2427,14 +2432,19 @@ export function prepareFit(
   // every replicate point, as Prism does. A plain column name fits that
   // column alone. The pooled yCol keeps the first replicate's cells (so
   // interpolation still reads a Y per row) under the data set's name.
+  // When the fit pins its Y by column index (`yColumn`), the set holding
+  // that column is the fit's — a name alone can't tell two same-titled
+  // data sets apart (TITER-588 positional fix, nonlinear branch).
   const cols =
-    yName === undefined
-      ? (yCols[0] ? yCols[0].columns : [])
-      : (yCols.find((s) => s.name === yName)?.columns ?? datasetColumns(yCols.flatMap((s) => s.columns), yName));
+    yColumn !== undefined
+      ? (yCols.find((s) => s.columns.some((c) => columns.indexOf(c) === yColumn))?.columns ?? [])
+      : yName === undefined
+        ? (yCols[0] ? yCols[0].columns : [])
+        : (yCols.find((s) => s.name === yName)?.columns ?? datasetColumns(yCols.flatMap((s) => s.columns), yName));
   // The pooled column keeps the data set's name (its first replicate's own
   // name would misname it — a set fitted with no `y` names its set, not a column).
   const yCol = cols.length === 1 ? cols[0] : cols.length > 1 ? { ...cols[0], name: yName ?? cols[0].set ?? cols[0].name } : undefined;
-  if (!xCol || !yCol) return { error: xyProblem(columns, yName)! };
+  if (!xCol || !yCol) return { error: xyProblem(columns, yName, yColumn)! };
 
   const complete =
     cols.length <= 1

@@ -45,19 +45,30 @@ export function dataSetsOf(data: TableData, type: TableType): TableDataSet[] {
   return names.slice(1).map((name, i) => ({ name, columns: [i + 1] }));
 }
 
-/** Moves the data set at `from` to `to` (0-based, in the dialog's list):
- *  its columns move as a block, values and exclusions with them. The X
- *  column of an XY table stays first. Out of range, or no move, the table
- *  comes back unchanged. */
-export function reorderDataSet(data: TableData, type: TableType, from: number, to: number): TableData {
+/** The column order a reorder would produce (permuteColumns-style: the
+ *  column at new position i is the old column `order[i]`), or null when it
+ *  is a no-op. Factored out of reorderDataSet so the store funnel can carry
+ *  the permutation to the analyses pinned by column index (TITER-588
+ *  follow-up 2): a fit's `yColumn` must follow the moved column, not the
+ *  slot it vacated. */
+export function reorderColumnOrder(data: TableData, type: TableType, from: number, to: number): number[] | null {
   const sets = dataSetsOf(data, type);
-  if (from < 0 || from >= sets.length || to < 0 || to >= sets.length || from === to) return data;
+  if (from < 0 || from >= sets.length || to < 0 || to >= sets.length || from === to) return null;
   const order = [...sets];
   const [moved] = order.splice(from, 1);
   order.splice(to, 0, moved);
   const first = Math.min(...sets.flatMap((s) => s.columns));
   const lead = Array.from({ length: first }, (_, c) => c);
-  return permuteColumns(data, [...lead, ...order.flatMap((s) => s.columns)]);
+  return [...lead, ...order.flatMap((s) => s.columns)];
+}
+
+/** Moves the data set at `from` to `to` (0-based, in the dialog's list):
+ *  its columns move as a block, values and exclusions with them. The X
+ *  column of an XY table stays first. Out of range, or no move, the table
+ *  comes back unchanged. */
+export function reorderDataSet(data: TableData, type: TableType, from: number, to: number): TableData {
+  const order = reorderColumnOrder(data, type, from, to);
+  return order === null ? data : permuteColumns(data, order);
 }
 
 /** Appends a new empty data set at the end: a column for a plain table, a
