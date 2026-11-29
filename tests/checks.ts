@@ -30,6 +30,7 @@ import {
   REVERT_CONFIRM_TITLE,
   revertExternalChangeTitle,
 } from "../src/lib/revert";
+import { isQuitSaveAllowed, type QuitSaveState } from "../src/lib/quit-save";
 import { moveTargetPath, renameTargetPath } from "../src/lib/paths";
 import { extractFamily } from "../src/lib/family";
 import { invokeErrorMessage } from "../src/lib/invoke-error";
@@ -1445,10 +1446,25 @@ check("run-on-close scripts and Revert to Saved must not read the pre-dispatch s
     "runSavedScripts must wait for the applyScript dispatch to commit",
   );
   // The close path treats a script change as dirty even if the commit is
-  // still in flight after the bounded wait.
+  // still in flight after the bounded wait — the decision lives in
+  // src/lib/quit-save.ts, fed by the hook's state.
+  const quitSave = readFileSync("src/lib/quit-save.ts", "utf8");
   ok(
-    doc.includes("(run.changed || latest.current.isDirty)"),
-    "confirmDiscardWithAutosave must count a script change as dirty",
+    quitSave.includes("(state.scriptChanged || state.isDirty)"),
+    "quit-save decision must count a script change as dirty on the first check",
+  );
+  ok(
+    doc.includes("scriptChanged: run.changed,"),
+    "confirmDiscardWithAutosave must feed the script change into the quit-save decision",
+  );
+  // Issue 19 remainder: the post-settle re-check must NOT count the script
+  // change again — the first save already covered it, and a commit landing
+  // in between re-dirties the store, so re-OR-ing it unconditionally
+  // triggers a redundant second disk write / Box upload on close after
+  // any runOnClose script edit.
+  ok(
+    doc.includes("if (isQuitSaveAllowed(quitSaveState(), false)) {"),
+    "post-settle re-check must drop the script change (includeScriptChange: false)",
   );
   // load / loadRemote report whether the project landed, and Revert to
   // Saved trusts that instead of the stale dirty flag.
@@ -1474,6 +1490,70 @@ check("run-on-close scripts and Revert to Saved must not read the pre-dispatch s
     doc.includes("await writeBackupSnapshot(undefined, savedText);"),
     "revertToSaved must refresh the backup from the loaded disk text",
   );
+});
+
+// BUG-REPORT #19 remainder: closing after a run-on-close script edit must
+// perform exactly one save. The script change counts as dirty for the
+// first quit-save check (its commit may still be in flight), but the
+// post-settle re-check must not count it again — the first save already
+// covered it, and only a change landing during the settle (which
+// re-dirties the store) earns a second save. Pre-fix the re-check OR'd
+// `run.changed` again, so every close after a script edit wrote the file
+// (and uploaded to Box) twice.
+check("quit-save after a run-on-close script edit saves exactly once (BUG-REPORT #19 remainder)", () => {
+  // The hook wiring: the post-settle re-check in `confirmDiscardWithAutosave`
+  // must drop the script change — pre-fix it re-ran the same `quitSaveAllowed()`
+  // closure, which OR'd `run.changed` again and unconditionally triggered
+  // the redundant second write.
+  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  ok(
+    doc.includes("if (isQuitSaveAllowed(quitSaveState(), false)) {"),
+    "post-settle re-check must call the quit-save decision with includeScriptChange: false",
+  );
+  ok(
+    !doc.includes("if (quitSaveAllowed()) {"),
+    "the old quitSaveAllowed closure (which OR'd run.changed on the re-check) must be gone",
+  );
+  // The close sequence: script edited the project, the store is clean
+  // after the first save, nothing landed during the settle.
+  const afterFirstSave: QuitSaveState = {
+    autosaveEnabled: true,
+    scriptChanged: true,
+    isDirty: false,
+    hasTarget: true,
+    hasConflict: false,
+    wouldPrompt: false,
+  };
+  // First check: the script change counts — the quit-save runs.
+  ok(isQuitSaveAllowed(afterFirstSave), "first quit-save check must allow the save for a script change");
+  // Post-settle re-check: the script change alone must NOT trigger a
+  // second disk write / Box upload.
+  ok(
+    !isQuitSaveAllowed(afterFirstSave, false),
+    "post-settle re-check must not re-save on the script change alone (no redundant second write)",
+  );
+  // ...but a result or commit landing during the settle re-dirties the
+  // store, and the re-save still runs for that.
+  ok(
+    isQuitSaveAllowed({ ...afterFirstSave, isDirty: true }, false),
+    "post-settle re-check must re-save when a change landed during the settle",
+  );
+  // The pre-existing guards still hold on both checks: autosave off,
+  // no target, a conflict, or a save that would prompt all block it.
+  ok(!isQuitSaveAllowed({ ...afterFirstSave, autosaveEnabled: false }), "autosave off must block the quit-save");
+  ok(!isQuitSaveAllowed({ ...afterFirstSave, hasTarget: false }), "no save target must block the quit-save");
+  ok(!isQuitSaveAllowed({ ...afterFirstSave, hasConflict: true }), "a conflict must block the quit-save");
+  ok(!isQuitSaveAllowed({ ...afterFirstSave, wouldPrompt: true }), "a save that would prompt must block the quit-save");
+  ok(!isQuitSaveAllowed({ ...afterFirstSave, hasConflict: true }, false), "a conflict must block the re-save too");
+  // A plain dirty project with no script change still saves on both
+  // checks (the settle path for landing analysis results is unchanged).
+  const dirtyNoScript: QuitSaveState = { ...afterFirstSave, scriptChanged: false, isDirty: true };
+  ok(isQuitSaveAllowed(dirtyNoScript), "a dirty project with no script change must save");
+  ok(isQuitSaveAllowed(dirtyNoScript, false), "a still-dirty project must re-save after the settle");
+  // A clean project with no script change saves on neither check.
+  const cleanNoScript: QuitSaveState = { ...afterFirstSave, scriptChanged: false, isDirty: false };
+  ok(!isQuitSaveAllowed(cleanNoScript), "a clean project with no script change must not save");
+  ok(!isQuitSaveAllowed(cleanNoScript, false), "a clean project must not re-save either");
 });
 
 // ── File ▸ Merge (seq 180) ───────────────────────────────────────────────

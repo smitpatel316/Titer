@@ -76,6 +76,7 @@ import {
   revertExternalChangeDetail,
   revertExternalChangeTitle,
 } from "../lib/revert";
+import { isQuitSaveAllowed, type QuitSaveState } from "../lib/quit-save";
 import {
   base64ToBytes,
   bytesToBase64,
@@ -1651,24 +1652,30 @@ export function useDocument() {
         projectName: state.projectName,
       });
       if (!run.ok) return false;
-      const quitSaveAllowed = () =>
-        isAutosaveEnabled() &&
-        // `run.changed` covers a script change whose commit is still in
-        // flight after the bounded wait: the project IS dirty, even if
-        // `latest.current` has not caught up yet. The save below then
-        // reads the store, and the settle + second save after it covers
-        // a commit that lands in between.
-        (run.changed || latest.current.isDirty) &&
-        (latest.current.filePath || remoteRef.current) &&
-        !conflictRef.current &&
-        !autosaveWouldPrompt();
-      if (quitSaveAllowed()) {
+      // The quit-save decision, read fresh at each check: `scriptChanged`
+      // is `run.changed` — a script change whose commit is still in flight
+      // after the bounded wait counts as dirty for the first check, but
+      // the post-settle re-check below passes `includeScriptChange: false`
+      // (Issue 19 remainder): the first save already covered the script
+      // change, and a commit landing in between re-dirties the store, so
+      // counting the script change again would unconditionally trigger a
+      // redundant second disk write / Box upload on close after any
+      // runOnClose script edit.
+      const quitSaveState = (): QuitSaveState => ({
+        autosaveEnabled: isAutosaveEnabled(),
+        scriptChanged: run.changed,
+        isDirty: latest.current.isDirty,
+        hasTarget: Boolean(latest.current.filePath || remoteRef.current),
+        hasConflict: Boolean(conflictRef.current),
+        wouldPrompt: autosaveWouldPrompt(),
+      });
+      if (isQuitSaveAllowed(quitSaveState())) {
         // Silent, like autosave: the quit-save writes the file, and the
         // report dialog must not hold the window open.
         const saved = await saveRef.current(false, { silent: true });
         if (saved) {
           await waitForQuitSettle();
-          if (quitSaveAllowed()) {
+          if (isQuitSaveAllowed(quitSaveState(), false)) {
             await saveRef.current(false, { silent: true });
           }
         }
