@@ -395,7 +395,7 @@ import { convertPrism } from "../src/lib/prism";
 import { parseCell } from "../src/lib/numeric";
 import { yieldToPaint } from "../src/lib/yield-to-paint";
 import { fitWidths, fitZoom } from "../src/store/use-layout";
-import { clampZoom, zoomInStep, zoomOutStep, ZOOM_LIMITS } from "../src/store/use-zoom";
+import { clampZoom, applyZoomOnSwitch, setZoomExplicit, setZoomFit, zoomInStep, zoomOutStep, zoomValue, ZOOM_LIMITS } from "../src/store/use-zoom";
 import { isGoneReadError, prismDropSkippedMessage, prismFileOpenMessage, prismSaveReportLines } from "../src/store/use-document";
 import { cloneGraphPlan, DEFAULT_CLONE_OPTIONS, type CloneOptions } from "../src/lib/clone-graph";
 import { computeGroupedDEG } from "../src/lib/deg";
@@ -429,7 +429,24 @@ import { TABLES } from "../src/views/tables/index";
 import { UPDATE_CHECK_TIMEOUT_MS, fetchWithTimeout, isNewer, latestVersion } from "../src/lib/version";
 import { decideUpdate, type ChannelManifest } from "../src/lib/channel";
 import { checkForUpdates, checkForUpdatesDaily, type UpdateDeps } from "../src/updates";
-import { num, titleCase } from "../src/lib/format";
+import { graphAlertsFor, offScaleCount, tracesHaveErrorBars } from "../src/lib/graph-alerts";
+import {
+  defaultSaveFolder,
+  lengthInUnit,
+  lengthToInches,
+  loadDefaultLocations,
+  loadNewGraphDefaults,
+  loadPValueDigits,
+  loadPValueFormat,
+  loadZoomResetOnSwitch,
+  saveDefaultLocations,
+  saveNewGraphDefaults,
+  savePValueDigits,
+  savePValueFormat,
+  saveZoomResetOnSwitch,
+  suggestSheetTitle,
+} from "../src/lib/preferences";
+import { formatExactP, num, pEquals, pText, pValue, titleCase } from "../src/lib/format";
 import { loadRecents } from "../src/store/recents";
 import {
   MAX_RECENT_ANALYSES,
@@ -51048,6 +51065,222 @@ check("prefs-225-print-options: Preferences offers Print options (grid lines, co
   const print = readFileSync("src/lib/print-settings.ts", "utf8");
   ok(print.includes("gridLines"), "print settings have no gridLines");
   ok(print.includes("columnTitles") && print.includes("headerText"), "print settings have no columnTitles/headerText");
+});
+
+// Seq 225 remainder (L1, behavioral) — Prism's Preferences offers "Reset
+// zoom when switching graphs": a sheet that was zoomed by hand comes back
+// at its fit when the preference is on, and keeps its zoom when it is off.
+// This pin fails while the preference has no load/save pair and no effect
+// on a sheet switch.
+check("prefs-225-zoom-reset-on-switch: switching graphs resets the zoom only when the preference is on", () => {
+  const dialog = readFileSync("src/components/preferences-dialog.tsx", "utf8");
+  ok(dialog.includes("Reset zoom when switching graphs"), "Preferences dialog has no reset-on-switch control");
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+  };
+  try {
+    strictEqual(loadZoomResetOnSwitch(), false);
+    saveZoomResetOnSwitch(true);
+    strictEqual(loadZoomResetOnSwitch(), true);
+    saveZoomResetOnSwitch(false);
+    strictEqual(loadZoomResetOnSwitch(), false);
+    // A sheet zoomed to 200% over a fit of 100%.
+    setZoomFit("prefs-225-g1", 1);
+    setZoomExplicit("prefs-225-g1", 2);
+    strictEqual(zoomValue("prefs-225-g1"), 2);
+    applyZoomOnSwitch("prefs-225-g1");
+    strictEqual(zoomValue("prefs-225-g1"), 2);
+    saveZoomResetOnSwitch(true);
+    applyZoomOnSwitch("prefs-225-g1");
+    strictEqual(zoomValue("prefs-225-g1"), 1);
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+});
+
+// Seq 225 remainder (L3, behavioral) — Prism's Default Font applies to
+// data tables too. Titer's figure renderer takes it; the data-table grid
+// measured and drew in the app font. This pin fails while the grid never
+// reads the default font.
+check("prefs-225-default-font-grid: the data-table grid measures and draws in the default font", () => {
+  const grid = readFileSync("src/views/tables/grid.tsx", "utf8");
+  ok(grid.includes("loadDefaultFont"), "data-table grid never reads the default font");
+  ok(grid.includes("defaultFontFamily"), "data-table grid never applies the default font family");
+});
+
+// Seq 225 remainder (L4, behavioral) — Prism's Preferences offers Inches /
+// Centimeters and the figure size follows it. Titer's size fields were
+// inches-only. This pin fails while there is no inches↔cm conversion and
+// the figure view never shows the preferred unit.
+check("prefs-225-units-cm: figure sizes convert between inches and centimeters and show in the preferred unit", () => {
+  strictEqual(lengthInUnit(1, "in"), 1);
+  strictEqual(lengthInUnit(1, "cm"), 2.5);
+  strictEqual(lengthInUnit(8.5, "cm"), 21.6);
+  strictEqual(lengthToInches(2.54, "cm"), 1);
+  strictEqual(lengthToInches(21.59, "cm"), 8.5);
+  strictEqual(lengthToInches(8.5, "in"), 8.5);
+  const figureView = readFileSync("src/views/figures/figure-view.tsx", "utf8");
+  ok(figureView.includes("lengthInUnit"), "figure view never shows the size in the preferred unit");
+  ok(figureView.includes("loadMeasurementUnit"), "figure view never reads the measurement unit");
+  ok(figureView.includes("lengthToInches"), "figure view never converts the typed size back to inches");
+});
+
+// Seq 225 remainder (L5, behavioral) — Prism's Autocomplete Titles
+// completes a sheet's title while it is typed. Titer's rename field took
+// the typed name with no completion. This pin fails while there is no
+// title suggestion and the rename field offers none.
+check("prefs-225-autocomplete-titles-behavior: renaming a sheet completes its title from the other sheets' titles", () => {
+  strictEqual(suggestSheetTitle("", ["Dose response", "Dose curve"]), null);
+  strictEqual(suggestSheetTitle("D", ["Dose response", "Dose curve"]), null);
+  strictEqual(suggestSheetTitle("Do", ["Dose response", "Dose curve"]), "Dose response");
+  strictEqual(suggestSheetTitle("do", ["Dose response", "Dose curve"]), "Dose response");
+  strictEqual(suggestSheetTitle("Dose response", ["Dose response", "Dose curve"]), null);
+  strictEqual(suggestSheetTitle("Xy", ["Dose response"]), null);
+  const layout = readFileSync("src/ui/layout.tsx", "utf8");
+  ok(layout.includes("datalist"), "rename field offers no completion list");
+  ok(layout.includes("suggestSheetTitle"), "rename field never completes the typed title");
+  const sidebar = readFileSync("src/components/project-sidebar.tsx", "utf8");
+  ok(sidebar.includes("suggestions={sheetTitles}"), "sidebar never passes the sheet titles to the rename field");
+});
+
+// Seq 225 remainder (L6, behavioral) — Prism's "Show alerts on graphs"
+// warns when error bars are on with no error values to draw, and when
+// points fall outside the axes. Titer drew the graph silently in both
+// cases. This pin fails while the alerts are never computed or added.
+check("prefs-225-graph-alerts-behavior: a graph warns about missing error values and points outside the axes", () => {
+  strictEqual(tracesHaveErrorBars([{ y: [1, 2] }]), false);
+  strictEqual(tracesHaveErrorBars([{ y: [1, 2], error_y: { array: [null, null] } }]), false);
+  strictEqual(tracesHaveErrorBars([{ y: [1, 2], error_y: { array: [0.1, null] } }]), true);
+  strictEqual(offScaleCount([{ x: [1, 2, 3], y: [1, 2, 3] }], 0, 10, 0, 10), 0);
+  strictEqual(offScaleCount([{ x: [1, 2, 3], y: [1, 2, 3] }]), 0);
+  strictEqual(offScaleCount([{ x: [1, 20], y: [1, 2] }], 0, 10), 1);
+  strictEqual(offScaleCount([{ x: [1, 20, 30], y: [1, 2, 3] }], 0, 10), 2);
+  // A point outside on both axes still counts once.
+  strictEqual(offScaleCount([{ x: [20], y: [200] }], 0, 10, 0, 10), 1);
+  deepStrictEqual(graphAlertsFor([{ y: [1, 2] }], { error: "sem" }, "xy-scatter"), [
+    "Error bars are on, but this graph has no error values to show.",
+  ]);
+  // Error bars off, or a kind that never draws them: no error-bars alert.
+  deepStrictEqual(graphAlertsFor([{ y: [1, 2] }], { error: "none" }, "xy-scatter"), []);
+  deepStrictEqual(graphAlertsFor([{ y: [1, 2] }], { error: "sem" }, "pie"), []);
+  // Both alerts together, missing error bars first.
+  deepStrictEqual(
+    graphAlertsFor([{ x: [1, 20], y: [1, 2] }], { error: "sem", xMin: 0, xMax: 10 }, "xy-scatter"),
+    ["Error bars are on, but this graph has no error values to show.", "1 point falls outside the axes."],
+  );
+  const graphView = readFileSync("src/views/graphs/graph-view.tsx", "utf8");
+  ok(graphView.includes("graphAlertsFor"), "graph view never computes the graph alerts");
+});
+
+// Seq 225 remainder (L11, behavioral) — Prism's New Graphs defaults
+// include a color scheme: the palette a new graph takes when its kind
+// names none. Titer's new graphs always took the kind's palette or
+// Okabe-Ito, whatever the preference. This pin fails while the preferred
+// scheme never reaches a new graph.
+check("prefs-225-new-graph-color-scheme: a new graph takes the preferred color scheme when its kind names no palette", () => {
+  const dialog = readFileSync("src/components/preferences-dialog.tsx", "utf8");
+  ok(dialog.includes("Color scheme"), "Preferences dialog has no color-scheme control");
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+  };
+  try {
+    deepStrictEqual(loadNewGraphDefaults(), { showPoints: false, error: "sem", colorScheme: "" });
+    saveNewGraphDefaults({ showPoints: false, error: "sem", colorScheme: "viridis" });
+    deepStrictEqual(loadNewGraphDefaults(), { showPoints: false, error: "sem", colorScheme: "viridis" });
+    // A kind with no palette of its own takes the preferred scheme.
+    strictEqual(newGraphOptions("xy-scatter").palette?.name, "viridis");
+    // A kind that names one keeps it, as with error bars.
+    strictEqual(newGraphOptions("volcano").palette?.name, "coolwarm");
+    strictEqual(newGraphOptions("heatmap").palette?.name, "viridis");
+    // An unknown scheme name falls back to Okabe-Ito, never a crash.
+    saveNewGraphDefaults({ showPoints: false, error: "sem", colorScheme: "not-a-palette" });
+    strictEqual(newGraphOptions("xy-scatter").palette?.name, "okabe-ito");
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+});
+
+// Seq 225 remainder (L12, behavioral) — Prism's P-value format default
+// covers how many decimal places an exact P value is written with, and a
+// value too small for those places goes scientific instead of reading as
+// a flat zero. Titer's exact format was 4 significant figures with no
+// such setting. This pin fails while exact P values ignore the preferred
+// places and the threshold formats change.
+check("prefs-225-pvalue-digits: exact P values use the preferred decimal places, too small goes scientific", () => {
+  strictEqual(formatExactP(0, 4), "0");
+  strictEqual(formatExactP(0.01234, 4), "0.0123");
+  strictEqual(formatExactP(0.00001234, 4), "1.234e-5");
+  strictEqual(formatExactP(0.01234, 2), "0.01");
+  strictEqual(formatExactP(0.6, 0), "1");
+  strictEqual(formatExactP(0.01234, 0), "1e-2");
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+  };
+  try {
+    strictEqual(loadPValueDigits(), 4);
+    savePValueDigits(2);
+    strictEqual(loadPValueDigits(), 2);
+    savePValueDigits(99);
+    strictEqual(loadPValueDigits(), 6);
+    savePValueFormat("exact");
+    savePValueDigits(2);
+    strictEqual(pValue(0.01234), "0.01");
+    strictEqual(pText(0.01234), "P = 0.01");
+    strictEqual(pEquals(0.01234), "p=0.01");
+    // The threshold formats are unchanged by the digits setting.
+    savePValueFormat("p<0.0001");
+    strictEqual(pValue(0.00005), "<0.0001");
+    strictEqual(pText(0.00005), "P < 0.0001");
+    strictEqual(pEquals(0.00005), "p<0.0001");
+    strictEqual(pValue(null), "—");
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+  const dialog = readFileSync("src/components/preferences-dialog.tsx", "utf8");
+  ok(dialog.includes("P-value decimal places"), "Preferences dialog has no P-value decimal places control");
+});
+
+// Seq 225 remainder (L14, behavioral) — Prism's File Locations cover the
+// folders data is imported from and projects are opened from, not just
+// where projects and exports are saved. Titer's import panels started
+// wherever the OS put them. This pin fails while the imports folder is
+// never stored and the pickers never start in the preferred folder.
+check("prefs-225-file-locations-imports: the imports folder is stored and the import panels start there", () => {
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+  };
+  try {
+    deepStrictEqual(loadDefaultLocations(), { projectsFolder: "", importsFolder: "", exportsFolder: "" });
+    saveDefaultLocations({ projectsFolder: "/p", importsFolder: "/i", exportsFolder: "/e" });
+    deepStrictEqual(loadDefaultLocations(), { projectsFolder: "/p", importsFolder: "/i", exportsFolder: "/e" });
+    strictEqual(defaultSaveFolder("imports", ""), "/i");
+    strictEqual(defaultSaveFolder("projects", ""), "/p");
+    strictEqual(defaultSaveFolder("exports", "/fallback"), "/e");
+    saveDefaultLocations({ projectsFolder: "", importsFolder: "", exportsFolder: "" });
+    strictEqual(defaultSaveFolder("imports", "/fallback"), "/fallback");
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+  const native = readFileSync("src/native.ts", "utf8");
+  ok(native.includes("chooseDataFile = (folder"), "data-file picker takes no starting folder");
+  ok(native.includes("choosePrismFile = (folder"), "Prism-file picker takes no starting folder");
+  const document = readFileSync("src/store/use-document.ts", "utf8");
+  ok(document.includes('chooseDataFile(defaultSaveFolder("imports"'), "data import never starts in the imports folder");
+  ok(document.includes('choosePrismFile(defaultSaveFolder("projects"'), "Prism import never starts in the projects folder");
+  const shell = readFileSync("src-tauri/src/main.rs", "utf8");
+  ok(shell.includes("choose_data_file(app: AppHandle, window: WebviewWindow, folder: Option<String>)"), "shell data-file picker takes no folder");
+  ok(shell.includes("choose_prism_file(app: AppHandle, window: WebviewWindow, folder: Option<String>)"), "shell Prism-file picker takes no folder");
+  ok(shell.includes("set_directory(folder)"), "shell pickers never start in the preferred folder");
+  const dialog = readFileSync("src/components/preferences-dialog.tsx", "utf8");
+  ok(dialog.includes("Imports folder"), "Preferences dialog has no Imports folder control");
 });
 
 let failed = 0;

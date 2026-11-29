@@ -356,7 +356,10 @@ export const P_VALUE_DIGITS_CHANGED_EVENT = "titer:p-value-digits-changed";
  *  Clamped to 0–6; never throws. */
 export function loadPValueDigits(): number {
   try {
-    const digits = Number(localStorage.getItem(P_VALUE_DIGITS_KEY));
+    const raw = localStorage.getItem(P_VALUE_DIGITS_KEY);
+    // No stored value is the default 4 — Number(null) is 0, which would
+    // read as "0 places" instead.
+    const digits = raw === null || raw.trim() === "" ? NaN : Number(raw);
     return Number.isInteger(digits) && digits >= 0 && digits <= 6 ? digits : 4;
   } catch {
     return 4;
