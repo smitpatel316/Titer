@@ -247,7 +247,7 @@ export function datasetColumns(columns: Column[], name: string): Column[] {
 
 /** Why an XY table can't be analyzed or drawn yet, if it can't: X (its first data column)
  *  needs numbers, and so does a Y column — `y`, when one is chosen. */
-export function xyProblem(columns: Column[], y?: string): string | undefined {
+export function xyProblem(columns: Column[], y?: string, yColumn?: number): string | undefined {
   const [x, ...ys] = columns;
   if (!x?.values.length) {
     const name = x?.name ?? "X";
@@ -255,6 +255,19 @@ export function xyProblem(columns: Column[], y?: string): string | undefined {
     return text
       ? `“${name}”, the X column, holds text (“${text}”). X values must be numbers.`
       : `“${name}”, the X column, is empty. Type the X values (times, doses…) in it.`;
+  }
+  // TITER-588 follow-up: when the fit pins its Y by column index, the
+  // indexed column IS the source — a moved or missing column is an
+  // error, never a silent re-fit on another same-named column.
+  if (yColumn !== undefined) {
+    const col = columns[yColumn];
+    if (!col)
+      return `The source column for this fit is gone — the table no longer has a column ${yColumn + 1}. Re-point the analysis.`;
+    if (col === x) return `“${col.name}” is the X column, not a Y column — re-point the analysis.`;
+    if (y !== undefined && col.name !== y)
+      return `The source column for this fit moved — column ${yColumn + 1} is now “${col.name}”, not “${y}”. Re-point the analysis.`;
+    if (!col.values.length) return `“${col.name}” holds no numbers yet.`;
+    return undefined;
   }
   const chosen = y === undefined ? ys : ys.filter((c) => (c.set ?? c.name) === y);
   if (!chosen.some((c) => c.values.length))

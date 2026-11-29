@@ -53,7 +53,17 @@ export function pickXY(columns: Column[], params: LinearRegressionParams | undef
     if (x && y) [points, names] = [pairUp(x, y), [x.name, y.name]];
   } else {
     const { x, ys } = splitXY(columns);
-    const y = params?.y === undefined ? ys[0] : ys.find((s) => s.name === params.y);
+    // TITER-588 follow-up: when the fit pins its Y by column index,
+    // the set holding that column is the fit's — a name alone can't
+    // tell two same-titled Y data sets apart. The index is validated
+    // by the spec's check (xyProblem); an unresolvable index fits
+    // nothing rather than the wrong same-named column.
+    const y =
+      params?.yColumn !== undefined
+        ? ys.find((s) => s.columns.some((c) => columns.indexOf(c) === params.yColumn))
+        : params?.y === undefined
+          ? ys[0]
+          : ys.find((s) => s.name === params.y);
     if (x && y) [points, names] = [xyPoints(x, y), [x.name, y.name]];
   }
   return points
@@ -72,7 +82,7 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
       const empty = [params.x, params.y].map((n) => columns.find((c) => c.name === n)).find((c) => c && !c.values.length);
       return empty && `“${empty.name}” holds no numbers yet.`;
     }
-    const problem = xyProblem(columns, params?.y);
+    const problem = xyProblem(columns, params?.y, params?.yColumn);
     if (problem) return problem;
     // Plan 26: weighting, the same schemes as nonlinear regression except
     // 1/SD², which needs the replicate columns this runner never sees.

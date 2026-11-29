@@ -974,6 +974,29 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       const node = state.nodes[action.id];
       if (!node || node.type !== "table" || node.frozen) return state;
       const nodes = { ...state.nodes };
+      // TITER-588 follow-up 3: a fit pinned by column index to a column
+      // this edit deletes is orphaned — frozen results, re-pointable (seq
+      // 242) — instead of keeping the old slot, which a same-titled
+      // surviving column would silently rebind it to. Survivors remap
+      // through `permuted` in followTable above. The update below drops
+      // cachedResult from child analyses (Issue 33) — but an orphaned
+      // analysis keeps its frozen result (seq 309), so snapshot the doomed
+      // fits' results first and restore them when orphaning.
+      const doomedIds = new Set<string>();
+      if (action.move?.deleted?.length) {
+        const gone = new Set(action.move.deleted.map((d) => d.index));
+        for (const child of Object.values(nodes)) {
+          if (child.type !== "analysis" || child.parentId !== action.id) continue;
+          const yColumn = (child.analysisParams as { yColumn?: number } | undefined)?.yColumn;
+          if (yColumn !== undefined && gone.has(yColumn + 1)) doomedIds.add(child.id);
+        }
+      }
+      const frozenResults = new Map(
+        [...doomedIds]
+          .map((id) => nodes[id]!)
+          .filter((d) => d.cachedResult != null)
+          .map((d) => [d.id, d.cachedResult] as const),
+      );
       // The table, then the tables computed from it (and from those) take their new values.
       const update = (id: string, data: TableData) => {
         const before = nodes[id];
@@ -1039,7 +1062,37 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         }
       };
       update(action.id, action.data);
-      return { ...state, nodes, isDirty: true };
+      // Orphan the fits whose pinned column this edit deleted (follow-up 3):
+      // their source is gone, so they keep their frozen results at the
+      // project root instead of re-running on the column that moved into
+      // their slot. The Issue-33 loop above skipped them — their parentId is
+      // null now, so the frozen result the update dropped is restored from
+      // the snapshot.
+      if (doomedIds.size) {
+        const deleted = action.move?.deleted ?? [];
+        for (const id of doomedIds) {
+          const n = nodes[id];
+          if (!n) continue;
+          const yColumn = (n.analysisParams as { yColumn?: number } | undefined)?.yColumn;
+          const name = deleted.find((d) => d.index === (yColumn ?? -1) + 1)?.name ?? "";
+          const frozen = frozenResults.get(id);
+          nodes[id] = {
+            ...n,
+            parentId: null,
+            orphaned: true,
+            sourceTableName: node.name,
+            orphanedDataSet: name,
+            ...(frozen != null ? { cachedResult: frozen } : {}),
+          };
+        }
+      }
+      const childOrder = doomedIds.size
+        ? { ...state.childOrder, [action.id]: (state.childOrder[action.id] ?? []).filter((id) => !doomedIds.has(id)) }
+        : state.childOrder;
+      const rootOrder = doomedIds.size
+        ? [...state.rootOrder.filter((id) => !doomedIds.has(id)), ...doomedIds]
+        : state.rootOrder;
+      return { ...state, nodes, childOrder, rootOrder, isDirty: true };
     }
     case "removeDataSet": {
       const node = state.nodes[action.id];
