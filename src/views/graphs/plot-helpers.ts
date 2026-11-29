@@ -958,23 +958,25 @@ export function applyNumberFormats(fig: GraphFigure, options: GraphOptions): voi
 }
 
 /** The graph types whose X axis is the table's X column (seq 332 part D):
- *  the core XY plots, a residual plot against X (not its QQ form, whose X
- *  is a z-score), and the curves plotted against X. Every other xy-family
+ *  the core XY plots and the curves plotted against X. Every other xy-family
  *  type plots something else on X — a survival curve's time, a volcano's
- *  effect size, a ROC curve's 1 − specificity — so no date axis applies. */
+ *  effect size, a ROC curve's 1 − specificity, a residual plot's predicted Y
+ *  (or actual residual, or row number) — so no date axis applies. The one
+ *  exception is a residuals graph in the legacy "x" mode (see hasTableXAxis). */
 export const TABLE_X_GRAPH_TYPES = [
   "xy-scatter",
   "xy-bar",
   "xy-area",
   "xy-spikes",
   "xy-bar-scatter",
-  "residuals",
   "smooth-curve",
   "logistic-curve",
 ] as const;
 
 /** Whether this graph's X axis is the table's X column, so a date/elapsed
- *  X deserves date/elapsed tick labels on it. */
+ *  X deserves date/elapsed tick labels on it. A residuals graph plots the
+ *  table's X only in the legacy "x" mode; the four Prism modes plot the
+ *  predicted Y, a residual, or a row number. */
 export function hasTableXAxis(type: GraphType, options: GraphOptions): boolean {
   if (type === "residuals") return options.residualsAs === "x";
   return (TABLE_X_GRAPH_TYPES as readonly string[]).includes(type);

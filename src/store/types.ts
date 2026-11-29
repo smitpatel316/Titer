@@ -144,7 +144,12 @@ export const GRAPH_CHOICES = {
   // unusable one (see LETTERS_FONT_FAMILIES in significance-overlay).
   lettersFont: ["default", "arial", "helvetica", "times", "georgia", "courier", "verdana"],
   regBand: ["confidence", "prediction"],
-  residualsAs: ["x", "qq"],
+  // Prism's four residual plots (Curve Fitting Guide): against the predicted
+  // Y, against the predicted Y as absolute values, as a QQ plot, and against
+  // the row number. "x" is the pre-2.0.11 "Against X" mode, kept as a legacy
+  // value so files saved with it still open unedited and draw as before;
+  // the Format panel offers only the four Prism modes.
+  residualsAs: ["predicted", "homoscedasticity", "qq", "row", "x"],
   survivalMode: ["codes", "counts"],
   volcanoEffect: ["log2ratio", "difference"],
   volcanoSignificance: ["pvalue", "fdr"],
@@ -562,7 +567,7 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
   regShowLine: true,
   regShowBand: true,
   regBand: "confidence",
-  residualsAs: "x",
+  residualsAs: "predicted",
   regShowEquation: true,
   demingShowLine: true,
   demingShowOls: true,
