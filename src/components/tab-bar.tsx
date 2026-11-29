@@ -27,7 +27,7 @@ export function TabBar({
 
   return (
     <div
-      className="flex h-9 shrink-0 select-none items-stretch overflow-x-auto border-b border-[var(--border-color)] bg-[var(--titlebar-bg)]"
+      className="flex h-9 shrink-0 select-none items-stretch overflow-x-auto border-b border-separator bg-control"
       role="tablist"
       aria-label="Open projects"
     >
@@ -64,8 +64,8 @@ export function TabBar({
               if (!active) actions.activateTab(tab.id);
             }}
             title={tab.filePath ?? tab.title}
-            className={`group flex min-w-0 max-w-56 flex-1 cursor-default items-center gap-1.5 border-r border-[var(--border-color)] px-2.5 text-[13px] ${
-              active ? "bg-[var(--app-bg)] text-[var(--text-color)]" : "text-[var(--muted-text-color)] hover:bg-[var(--hover-bg)]"
+            className={`group flex min-w-0 max-w-56 flex-1 cursor-default items-center gap-1.5 border-r border-separator px-2.5 text-regular ${
+              active ? "bg-surface text-primary" : "text-secondary hover:text-primary"
             }`}
           >
             <span className="min-w-0 flex-1 truncate">{tab.title}</span>
@@ -80,8 +80,8 @@ export function TabBar({
                 }}
                 className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-[10px] leading-none"
               >
-                <span className="inline-block h-2 w-2 rounded-full bg-[var(--text-color)] opacity-70 group-hover:hidden" />
-                <span className="hidden text-[13px] leading-none group-hover:inline">×</span>
+                <span className="inline-block h-2 w-2 rounded-full bg-primary opacity-70 group-hover:hidden" />
+                <span className="hidden text-regular leading-none group-hover:inline">×</span>
               </span>
             ) : (
               <span
@@ -91,7 +91,7 @@ export function TabBar({
                   e.stopPropagation();
                   onRequestCloseTab(tab.id);
                 }}
-                className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded text-[13px] leading-none opacity-0 hover:bg-[var(--hover-bg)] group-hover:opacity-100"
+                className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded text-regular leading-none opacity-0 hover:bg-separator group-hover:opacity-100"
               >
                 ×
               </span>
@@ -104,7 +104,7 @@ export function TabBar({
         aria-label="New tab"
         title="New tab"
         onClick={onRequestNewTab}
-        className="flex h-full w-9 shrink-0 items-center justify-center text-[15px] text-[var(--muted-text-color)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-color)]"
+        className="flex h-full w-9 shrink-0 items-center justify-center text-regular text-secondary hover:text-primary"
       >
         +
       </button>
