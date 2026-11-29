@@ -12072,6 +12072,88 @@ check("a residual plot names a data set whose line cannot be fitted (18-45)", ()
   );
 });
 
+// TITER-45 (QQ plots to Prism parity): Prism plots the actual values on X
+// and the predicted values — a Gaussian of the data's own mean and SD, at
+// (i−0.5)/n — on Y, with the line of identity. The old build had the axes
+// transposed (the normal quantile on X, the values on Y) and used R's
+// ppoints positions.
+check("a QQ plot follows Prism: actual on X, predicted on Y, identity line (TITER-45)", () => {
+  const data = readTable({
+    columns: ["Title", "A"],
+    rows: [["", "1"], ["", "2"], ["", "3"], ["", "4"], ["", "5"]],
+  });
+  const options = newGraphOptions("qq-plot");
+  const fig = GRAPHS["qq-plot"].build(plotColumns(data, "qq-plot", options, "column"), options, paintOf(options, 1));
+  strictEqual(fig.data.length, 2);
+  const [points, line] = fig.data as { x: number[]; y: number[] }[];
+  // Mean 3, sample SD √2.5; z at (i−0.5)/5.
+  deepStrictEqual(points.x, [1, 2, 3, 4, 5]);
+  const sd = Math.sqrt(2.5);
+  const zs = [-1.2815515655446004, -0.5244005127080407, 0, 0.5244005127080407, 1.2815515655446004];
+  const expected = zs.map((z) => 3 + sd * z);
+  points.y.forEach((v, i) => ok(Math.abs(v - expected[i]) < 1e-9, `predicted[${i}]: got ${v}, want ${expected[i]}`));
+  // The line is the identity across the plotted extent.
+  const lo = Math.min(points.x[0], expected[0]);
+  const hi = Math.max(points.x[4], expected[4]);
+  ok(Math.abs(line.x[0] - lo) < 1e-9 && Math.abs(line.x[1] - hi) < 1e-9, `identity line X: got ${line.x}, want [${lo}, ${hi}]`);
+  deepStrictEqual(line.y, line.x);
+  strictEqual((fig.layout.xaxis as { title?: { text?: string } }).title?.text, "Actual value");
+  strictEqual((fig.layout.yaxis as { title?: { text?: string } }).title?.text, "Predicted value");
+});
+
+// TITER-45: Prism's four residual plots — predicted Y vs residual,
+// predicted Y vs |residual| (homoscedasticity), actual vs predicted residual
+// (QQ), and row number vs residual. The old build plotted the table's X
+// against the residual and had no homoscedasticity or row-number plot.
+check("residual plots follow Prism's four plots (TITER-45)", () => {
+  const data = readTable({
+    columns: ["Title", "X", "Y"],
+    rows: [
+      ["", "1", "2.1"],
+      ["", "2", "3.9"],
+      ["", "3", "6.2"],
+      ["", "4", "7.8"],
+    ],
+  });
+  // OLS on these four points: slope 1.94, intercept 0.15; predicted
+  // [2.09, 4.03, 5.97, 7.91]; residuals [0.01, −0.13, 0.23, −0.11].
+  const predicted = [2.09, 4.03, 5.97, 7.91];
+  const residuals = [0.01, -0.13, 0.23, -0.11];
+  const close = (got: number[], want: number[], what: string) => {
+    strictEqual(got.length, want.length, `${what}: length ${got.length}, want ${want.length}`);
+    got.forEach((v, i) => ok(Math.abs(v - want[i]) < 1e-9, `${what}[${i}]: got ${v}, want ${want[i]}`));
+  };
+  const build = (residualsAs: "predicted" | "homoscedasticity" | "qq" | "row") => {
+    const options = { ...newGraphOptions("residuals"), residualsAs };
+    return GRAPHS["residuals"].build(plotColumns(data, "residuals", options, "xy"), options, paintOf(options, 1));
+  };
+  const predFig = build("predicted");
+  const [predTrace] = predFig.data as { x: number[]; y: number[] }[];
+  close(predTrace.x, predicted, "residual-plot X (predicted Y)");
+  close(predTrace.y, residuals, "residual-plot Y (residual)");
+  const homoFig = build("homoscedasticity");
+  const [homoTrace] = homoFig.data as { x: number[]; y: number[] }[];
+  close(homoTrace.x, predicted, "homoscedasticity X (predicted Y)");
+  close(homoTrace.y, residuals.map(Math.abs), "homoscedasticity Y (|residual|)");
+  const rowFig = build("row");
+  const [rowTrace] = rowFig.data as { x: number[]; y: number[] }[];
+  close(rowTrace.x, [1, 2, 3, 4], "row-number X");
+  close(rowTrace.y, residuals, "row-number Y (residual)");
+  const qqFig = build("qq");
+  const [qqPointsTrace, qqLine] = qqFig.data as { x: number[]; y: number[] }[];
+  // Actual residuals on X, in rank order; predicted residuals on Y: the
+  // residuals' mean is 0 and their sample SD is √(0.082/3), at (i−0.5)/4.
+  close(qqPointsTrace.x, [-0.13, -0.11, 0.01, 0.23], "QQ X (actual residual)");
+  const rsd = Math.sqrt(0.082 / 3);
+  const qzs = [-1.1503493803760083, -0.31863936396437514, 0.31863936396437514, 1.1503493803760083];
+  close(
+    qqPointsTrace.y,
+    qzs.map((z) => rsd * z),
+    "QQ Y (predicted residual)",
+  );
+  deepStrictEqual(qqLine.y, qqLine.x);
+});
+
 // v1.5.0 m15 (plan 05): the runner's ROC points are one row per threshold
 // PLUS the (0,0)/(1,1) endpoints for the graph — the graph used to add them
 // itself while the runner's table stopped at the extreme thresholds. The
@@ -44740,9 +44822,12 @@ check("seq 332: only a graph whose X is the table's X column gets a date axis", 
   ok(hasTableXAxis("xy-bar", base));
   ok(hasTableXAxis("xy-area", base));
   ok(hasTableXAxis("smooth-curve", base));
-  ok(hasTableXAxis("residuals", { ...base, residualsAs: "x" }));
-  // A residual QQ plot's X is a z-score, not the table's X.
-  ok(!hasTableXAxis("residuals", { ...base, residualsAs: "qq" }));
+  // No residual plot's X is the table's X any more (TITER-45): Prism's
+  // residual plots put the predicted Y, the actual residual, or the row
+  // number on X.
+  for (const residualsAs of ["predicted", "homoscedasticity", "qq", "row"] as const) {
+    ok(!hasTableXAxis("residuals", { ...base, residualsAs }));
+  }
   // A volcano's X is an effect size, a survival curve's X is analysis time.
   ok(!hasTableXAxis("volcano", base));
   ok(!hasTableXAxis("survival", base));

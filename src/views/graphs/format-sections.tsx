@@ -1968,8 +1968,10 @@ function ownStyle(context: SectionContext): React.ReactNode {
             value={options.residualsAs}
             onChange={(residualsAs) => set({ residualsAs })}
             items={[
-              { value: "x", label: "Against X" },
+              { value: "predicted", label: "Residual plot" },
+              { value: "homoscedasticity", label: "Homoscedasticity plot" },
               { value: "qq", label: "QQ plot" },
+              { value: "row", label: "Residual vs. row number" },
             ]}
           />
           {points}

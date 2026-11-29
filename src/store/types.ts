@@ -144,7 +144,11 @@ export const GRAPH_CHOICES = {
   // unusable one (see LETTERS_FONT_FAMILIES in significance-overlay).
   lettersFont: ["default", "arial", "helvetica", "times", "georgia", "courier", "verdana"],
   regBand: ["confidence", "prediction"],
-  residualsAs: ["x", "qq"],
+  // Prism's four residual plots (Curve Fitting Guide): against the predicted
+  // Y, against the predicted Y as absolute values, as a QQ plot, and against
+  // the row number. The old "x" (against the table's X) is gone — a file
+  // carrying it falls back to the "predicted" default on load.
+  residualsAs: ["predicted", "homoscedasticity", "qq", "row"],
   survivalMode: ["codes", "counts"],
   volcanoEffect: ["log2ratio", "difference"],
   volcanoSignificance: ["pvalue", "fdr"],
@@ -553,7 +557,7 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
   regShowLine: true,
   regShowBand: true,
   regBand: "confidence",
-  residualsAs: "x",
+  residualsAs: "predicted",
   regShowEquation: true,
   demingShowLine: true,
   demingShowOls: true,
