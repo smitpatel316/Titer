@@ -2598,6 +2598,160 @@ check("17: a frozen graph's significance overlays read its snapshot (Issue #17)"
   );
 });
 
+// Issue #17 remainder: `buildGraphFigure` ran its significance analyses
+// against the live table even for a frozen graph — the headless figure's
+// brackets moved when the table was edited after freezing, while the
+// on-screen view (overlayAnalysisData, pinned above) held the snapshot.
+// The builder now resolves significance data through the same lookup as
+// the view, so a figure's stars match its view's.
+check("17: a frozen graph's headless figure runs its significance analysis on the snapshot (Issue #17)", async () => {
+  const frozenData = colTable("Assay 1", { Control: [10, 11, 10], Treated: [14, 15, 14] }).data!;
+  const liveData = colTable("Assay 1", { Control: [100, 110, 100], Treated: [140, 150, 140] }).data!;
+  const table: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "Assay 1",
+    parentId: null,
+    tableType: "column",
+    // Edited after the freeze: the live table no longer matches the snapshot.
+    data: liveData,
+  };
+  const anova: ProjectNode = {
+    id: "a1",
+    type: "analysis",
+    name: "ANOVA",
+    parentId: "t1",
+    analysisType: "anova",
+    analysisParams: {},
+  };
+  const graph: ProjectNode = {
+    id: "g1",
+    type: "graph",
+    name: "Means",
+    parentId: "t1",
+    graphType: "mean-error",
+    graphOptions: {
+      ...newGraphOptions("mean-error"),
+      sigAnalysisId: "a1",
+      sigPairs: [pairKey("Control", "Treated")],
+    },
+    frozen: true,
+    frozenData,
+  };
+  const nodes = overlayFixture(table, graph, [anova]);
+  const outcome = resultOf("anova", {
+    comparisons: [{ group1: "Control", group2: "Treated", p: 0.01, diff: 4, low: 1, high: 7 }],
+  });
+  const seenData: TableData[] = [];
+  const run: AnalysisRunner = async (_type, data) => {
+    seenData.push(data);
+    return outcome;
+  };
+  const { figure, overlays } = await buildGraphFigure(graph, nodes, { run });
+  ok(figure, "the graph builds");
+  deepStrictEqual(
+    overlays.map((o) => [o.overlay, o.status]),
+    [["significance", "applied"]],
+    "the significance overlay still draws",
+  );
+  strictEqual(seenData.length, 1, "the significance analysis runs once");
+  deepStrictEqual(seenData[0], frozenData, "the frozen graph's analysis runs on the snapshot, not the live table");
+  ok(
+    JSON.stringify(seenData[0]).includes("10") && !JSON.stringify(seenData[0]).includes("100"),
+    "no edited live value reaches the frozen analysis",
+  );
+});
+
+// Issue #17 remainder: removing an extra source table from a frozen graph
+// prunes its frozen snapshot — via setGraphSources and via deleting the
+// table — so no stale snapshot rides through save/load.
+check("17: removing an extra source table prunes its frozen snapshot (Issue #17)", () => {
+  let s = makeInitialState();
+  const t1 = s.rootOrder[0];
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "t2",
+      type: "table",
+      name: "Assay 2",
+      parentId: null,
+      tableType: "column",
+      data: colTable("Assay 2", { Control: [4, 5, 6] }).data,
+    },
+  });
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "t3",
+      type: "table",
+      name: "Assay 3",
+      parentId: null,
+      tableType: "column",
+      data: colTable("Assay 3", { Control: [7, 8, 9] }).data,
+    },
+  });
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "g1",
+      type: "graph",
+      name: "Plot",
+      parentId: t1,
+      graphType: "mean-error",
+      graphOptions: newGraphOptions("mean-error"),
+      sourceTableIds: ["t2", "t3"],
+    },
+  });
+  s = reducer(s, { type: "setGraphFrozen", id: "g1", kind: "graph", frozen: true });
+  deepStrictEqual(Object.keys(s.nodes.g1.frozenDataByTable ?? {}).sort(), ["t2", "t3"]);
+  // Dropping one source via setGraphSources prunes only its snapshot.
+  s = reducer(s, { type: "setGraphSources", id: "g1", sourceTableIds: ["t3"], at: Date.now() });
+  deepStrictEqual(s.nodes.g1.sourceTableIds, ["t3"]);
+  deepStrictEqual(Object.keys(s.nodes.g1.frozenDataByTable ?? {}), ["t3"]);
+  // Deleting the last source table prunes the map entirely; the graph
+  // stays frozen on its primary snapshot.
+  s = reducer(s, { type: "remove", id: "t3" });
+  strictEqual(s.nodes.g1.sourceTableIds, undefined);
+  strictEqual(s.nodes.g1.frozenDataByTable, undefined);
+  strictEqual(s.nodes.g1.frozen, true);
+});
+
+// Issue #17 remainder: a file whose graph lost an extra source table (the
+// table is gone or the wrong type) drops that table's frozen snapshot on
+// load, instead of carrying stale data.
+check("17: loading a file drops a dead source table's frozen snapshot (Issue #17)", () => {
+  const table: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "Assay 1",
+    parentId: null,
+    tableType: "column",
+    data: colTable("Assay 1", { Control: [1, 2, 3] }).data,
+  };
+  const graph: ProjectNode = {
+    id: "g1",
+    type: "graph",
+    name: "Plot",
+    parentId: "t1",
+    graphType: "mean-error",
+    graphOptions: newGraphOptions("mean-error"),
+    sourceTableIds: ["t2"],
+    frozen: true,
+    frozenData: colTable("Assay 1", { Control: [1, 2, 3] }).data,
+    frozenDataByTable: { t2: colTable("Assay 2", { Control: [4, 5, 6] }).data! },
+  };
+  const payload = {
+    nodes: { t1: table, g1: graph },
+    rootOrder: ["t1", "g1"],
+    childOrder: { t1: ["g1"] },
+    activeNodeId: "t1",
+  };
+  const { project, updated } = read(serializeProjectFile(payload));
+  strictEqual(project.nodes.g1.sourceTableIds, undefined, "the dead source is dropped");
+  strictEqual(project.nodes.g1.frozenDataByTable, undefined, "its frozen snapshot goes with it");
+  strictEqual(updated, true, "the repair marks the file");
+});
+
 // Issue #73: a frozen figure's snapshot wins over a graph re-frozen
 // afterwards — the panel draws the figure's v1, not the graph's v2.
 check("73: a frozen figure keeps its snapshot when its graph is re-frozen (Issue #73)", () => {
