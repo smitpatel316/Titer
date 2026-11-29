@@ -331,7 +331,14 @@ fn serialise_text(delim: u8, pairs: &[(String, String)]) -> Vec<u8> {
 }
 
 fn lookup<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a str> {
-    pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+    // FCS keywords are case-insensitive and vendor values are often
+    // space-padded (Bug #124): match keys case-insensitively, ignoring
+    // surrounding whitespace on both sides.
+    let key = key.trim();
+    pairs
+        .iter()
+        .find(|(k, _)| k.trim().eq_ignore_ascii_case(key))
+        .map(|(_, v)| v.as_str())
 }
 
 fn lookup_usize(pairs: &[(String, String)], key: &str) -> Result<Option<usize>, String> {
@@ -388,20 +395,22 @@ fn check_offsets(header: &HeaderView, pairs: &[(String, String)], index: usize) 
 /// with a clear error naming the keyword — never a crash, never a
 /// silent misread.
 fn check_datatype(pairs: &[(String, String)], index: usize) -> Result<(), String> {
-    if lookup(pairs, "$MODE") == Some("C") {
+    if lookup(pairs, "$MODE").map(|v| v.trim().eq_ignore_ascii_case("C")).unwrap_or(false) {
         return Err(format!(
             "Dataset {index} is histogram-mode ($MODE C), which is unsupported — list-mode ($MODE L) only"
         ));
     }
-    let Some(datatype) = lookup(pairs, "$DATATYPE") else {
+    let Some(datatype_raw) = lookup(pairs, "$DATATYPE") else {
         return Ok(()); // The crate reports a missing $DATATYPE itself.
     };
+    // $DATATYPE values are case-insensitive and often space-padded (Bug #124).
+    let datatype = datatype_raw.trim().to_ascii_uppercase();
     if datatype == "A" {
         return Err(format!(
             "Dataset {index} uses ASCII data ($DATATYPE A), which is unsupported — integer, float and double data only"
         ));
     }
-    if !matches!(datatype, "I" | "F" | "D") {
+    if !matches!(datatype.as_str(), "I" | "F" | "D") {
         return Err(format!(
             "Dataset {index} has unsupported $DATATYPE {datatype:?} — expected I, F or D"
         ));
@@ -416,7 +425,7 @@ fn check_datatype(pairs: &[(String, String)], index: usize) -> Result<(), String
         if bits % 8 != 0 {
             continue; // Bit-packed widths take the crate's MSB-first path.
         }
-        let ok = match datatype {
+        let ok = match datatype.as_str() {
             "I" => matches!(bits, 16 | 32),
             "F" => matches!(bits, 32 | 64),
             "D" => bits == 64,
@@ -496,16 +505,19 @@ fn normalise_pairs(pairs: &[(String, String)]) -> (Vec<(String, String)>, Vec<St
     let mut out: Vec<(String, String)> = pairs.to_vec();
     let mut notes = Vec::new();
     for (k, v) in out.iter_mut() {
-        if k == "$BYTEORD" && v == "1,2" {
+        // $BYTEORD keyword and value are case-insensitive / space-padded (Bug #124).
+        if k.trim().eq_ignore_ascii_case("$BYTEORD") && v.trim() == "1,2" {
             *v = "1,2,3,4".to_string();
             notes.push("Normalised short $BYTEORD \"1,2\" to \"1,2,3,4\" (little-endian)".to_string());
-        } else if k == "$BYTEORD" && v == "2,1" {
+        } else if k.trim().eq_ignore_ascii_case("$BYTEORD") && v.trim() == "2,1" {
             *v = "4,3,2,1".to_string();
             notes.push("Normalised short $BYTEORD \"2,1\" to \"4,3,2,1\" (big-endian)".to_string());
         }
     }
-    let has_spill = out.iter().any(|(k, _)| k == "$SPILL" || k == "$SPILLOVER");
-    if let Some(pos) = out.iter().position(|(k, _)| k == "SPILL") {
+    let has_spill = out.iter().any(|(k, _)| {
+        k.trim().eq_ignore_ascii_case("$SPILL") || k.trim().eq_ignore_ascii_case("$SPILLOVER")
+    });
+    if let Some(pos) = out.iter().position(|(k, _)| k.trim().eq_ignore_ascii_case("SPILL")) {
         if has_spill {
             out.remove(pos);
             notes.push("Dropped bare SPILL keyword (a $SPILL/$SPILLOVER is already present)".to_string());
@@ -627,7 +639,9 @@ fn shift_pairs(
     pairs
         .iter()
         .map(|(k, v)| {
-            let new_v = match k.as_str() {
+            // Offset keywords are case-insensitive (Bug #124).
+            let key = k.trim().to_ascii_uppercase();
+            let new_v = match key.as_str() {
                 "$BEGINDATA" | "$ENDDATA" | "$BEGINANALYSIS" | "$ENDANALYSIS" | "$BEGINSTEXT"
                 | "$ENDSTEXT" => v
                     .trim()
@@ -1344,5 +1358,188 @@ mod tests {
         let stop = corpus("data_stop_offset_discrepancy_example.fcs").expect("stop file in corpus");
         let err = read_fcs_sample(&stop).expect_err("stop-offset discrepancy must be refused");
         assert!(err.contains("disagrees"), "stop refusal must name the disagreement: {err}");
+    }
+
+    // ── Bug #124: case-insensitive FCS keyword matching ──────────────────
+    // FCS 2.0–3.2 keywords are case-insensitive and vendor values are
+    // often space-padded, but lookup / check_datatype / normalise_pairs /
+    // shift_pairs compared exact case-sensitive untrimmed strings, so
+    // lowercase keywords bypassed the offset/datatype guards and staged
+    // files came out with HEADER offsets shifted and TEXT offsets stale.
+
+    fn bug124_pairs(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn bug124_lookup_is_case_insensitive_and_trims_keys() {
+        let pairs = bug124_pairs(&[("$begindata", "6081"), (" $enddata ", "7000")]);
+        assert_eq!(lookup(&pairs, "$BEGINDATA"), Some("6081"));
+        assert_eq!(lookup(&pairs, "$ENDDATA"), Some("7000"));
+        assert_eq!(lookup_usize(&pairs, "$begindata").unwrap(), Some(6081));
+    }
+
+    #[test]
+    fn bug124_lowercase_offset_keywords_do_not_bypass_check_offsets() {
+        // Lowercase $begindata disagreeing with the HEADER DATA start
+        // must be refused, exactly like the uppercase form.
+        let header = HeaderView {
+            version: "FCS3.0".to_string(),
+            text_start: 58,
+            text_end: 296,
+            data_start: 5555,
+            data_end: 312,
+            analysis_start: 0,
+            analysis_end: 0,
+            blank_fields: vec![],
+        };
+        let pairs = bug124_pairs(&[("$begindata", "297"), ("$enddata", "312")]);
+        let err = check_offsets(&header, &pairs, 0)
+            .expect_err("lowercase $begindata disagreeing with HEADER must be refused");
+        assert!(err.contains("disagrees"), "refusal must name the disagreement: {err}");
+        assert!(
+            err.contains("5555") && err.contains("297"),
+            "refusal must name both offsets: {err}"
+        );
+    }
+
+    #[test]
+    fn bug124_lowercase_offset_discrepancy_file_is_refused() {
+        let err = read_fcs_sample(&fixture("bug124-lowercase-offset-discrepancy.fcs"))
+            .expect_err("lowercase offset-discrepancy fixture must be refused");
+        assert!(err.contains("disagrees"), "refusal must name the disagreement: {err}");
+        assert!(
+            err.contains("5555") && err.contains("297"),
+            "refusal must name both offsets: {err}"
+        );
+    }
+
+    #[test]
+    fn bug124_check_datatype_folds_case_and_trims_values() {
+        // Lowercase histogram $MODE bypassed the guard pre-fix (Ok).
+        let mode_c = bug124_pairs(&[
+            ("$mode", "c"),
+            ("$datatype", "I"),
+            ("$par", "1"),
+            ("$p1b", "16"),
+        ]);
+        let err =
+            check_datatype(&mode_c, 0).expect_err("lowercase $mode c must be refused");
+        assert!(err.contains("histogram"), "histogram refusal: {err}");
+        // Padded uppercase $MODE " C " likewise.
+        let mode_padded = bug124_pairs(&[("$MODE", " C "), ("$DATATYPE", "I")]);
+        assert!(
+            check_datatype(&mode_padded, 0).is_err(),
+            "padded $MODE C must be refused"
+        );
+        // Lowercase ASCII $DATATYPE bypassed the guard pre-fix (Ok).
+        let ascii_lower = bug124_pairs(&[("$datatype", "a")]);
+        let err = check_datatype(&ascii_lower, 0)
+            .expect_err("lowercase $datatype a must be refused");
+        assert!(err.contains("ASCII"), "ASCII refusal must name ASCII: {err}");
+        // Padded ASCII $DATATYPE: pre-fix this errored as "unsupported
+        // $DATATYPE \" A \"" without naming ASCII.
+        let ascii_padded = bug124_pairs(&[("$DATATYPE", " A ")]);
+        let err = check_datatype(&ascii_padded, 0)
+            .expect_err("padded $DATATYPE A must be refused");
+        assert!(err.contains("ASCII"), "ASCII refusal must name ASCII: {err}");
+        // Lowercase $datatype "i" + lowercase 24-bit $p1b: pre-fix the
+        // $p1b lookup missed, so the 24-bit data passed the guard (Ok).
+        let i24_lower =
+            bug124_pairs(&[("$datatype", "i"), ("$par", "1"), ("$p1b", "24")]);
+        let err = check_datatype(&i24_lower, 0)
+            .expect_err("lowercase 24-bit $p1b must be refused");
+        assert!(err.contains("$P1B"), "24-bit refusal must name $P1B: {err}");
+        // And valid lowercase data passes: $datatype "i", $p1b 16.
+        let ok_pairs =
+            bug124_pairs(&[("$datatype", "i"), ("$par", "1"), ("$p1b", "16")]);
+        assert!(
+            check_datatype(&ok_pairs, 0).is_ok(),
+            "lowercase valid $DATATYPE I must pass"
+        );
+    }
+
+    #[test]
+    fn bug124_normalise_pairs_folds_case_and_trims_values() {
+        // Lowercase $byteord "1,2" must normalise like the uppercase form.
+        let (out, notes) = normalise_pairs(&bug124_pairs(&[("$byteord", "1,2")]));
+        assert_eq!(lookup(&out, "$BYTEORD"), Some("1,2,3,4"));
+        assert!(notes.iter().any(|n| n.contains("$BYTEORD")), "notes: {notes:?}");
+        // Padded $BYTEORD " 2,1 " must normalise too.
+        let (out, _) = normalise_pairs(&bug124_pairs(&[("$BYTEORD", " 2,1 ")]));
+        assert_eq!(lookup(&out, "$BYTEORD"), Some("4,3,2,1"));
+        // Lowercase bare "spill" with a lowercase $spillover present:
+        // the bare keyword must be dropped, not kept.
+        let (out, notes) = normalise_pairs(&bug124_pairs(&[
+            ("spill", "FL1,FL2"),
+            ("$spillover", "2,FL1,FL2,1,0,0,1"),
+        ]));
+        assert!(
+            !out.iter()
+                .any(|(k, _)| k.eq_ignore_ascii_case("SPILL") && !k.starts_with('$')),
+            "bare spill must be dropped: {out:?}"
+        );
+        assert!(notes.iter().any(|n| n.contains("SPILL")), "notes: {notes:?}");
+        // Lowercase bare "spill" alone must be renamed to $SPILL.
+        let (out, _) = normalise_pairs(&bug124_pairs(&[("spill", "FL1,FL2")]));
+        assert!(
+            out.iter().any(|(k, _)| k == "$SPILL"),
+            "bare spill must become $SPILL: {out:?}"
+        );
+    }
+
+    #[test]
+    fn bug124_shift_pairs_shifts_lowercase_offset_keywords() {
+        let pairs = bug124_pairs(&[
+            ("$begindata", "1000"),
+            ("$enddata", "2000"),
+            ("$beginanalysis", "0"),
+            ("$nextdata", "3000"),
+        ]);
+        let shifted = shift_pairs(&pairs, 500, 10, 3000);
+        assert_eq!(lookup(&shifted, "$BEGINDATA"), Some("1010"));
+        assert_eq!(lookup(&shifted, "$ENDDATA"), Some("2010"));
+        assert_eq!(lookup(&shifted, "$BEGINANALYSIS"), Some("0"));
+        assert_eq!(lookup(&shifted, "$NEXTDATA"), Some("3010"));
+        // Padded values shift too.
+        let pairs = bug124_pairs(&[("$BEGINDATA", " 1000 ")]);
+        let shifted = shift_pairs(&pairs, 500, 10, 0);
+        assert_eq!(lookup(&shifted, "$BEGINDATA"), Some("1010"));
+    }
+
+    #[test]
+    fn bug124_lowercase_offsets_stay_aligned_when_staged() {
+        // Short $BYTEORD "1,2" forces a rebuild (+4 TEXT bytes); the
+        // staged file's TEXT $begindata/$enddata must move with the
+        // HEADER offsets. Pre-fix, HEADER moved and TEXT stayed, so the
+        // staged file was corrupt.
+        let original = std::fs::read(fixture("bug124-lowercase-staging.fcs"))
+            .expect("staging fixture must read");
+        let staged = stage_fcs_bytes(&original, Path::new("sample.fcs"))
+            .expect("staging fixture must stage");
+        assert!(staged.staged, "the short $BYTEORD must trigger a rebuild");
+        let header = parse_header(&staged.bytes, 0).expect("staged HEADER must parse");
+        let (_delim, pairs) =
+            parse_text(&staged.bytes, 0, header.text_start, header.text_end)
+                .expect("staged TEXT must parse");
+        let text_begin = lookup_usize(&pairs, "$BEGINDATA")
+            .expect("staged TEXT $begindata must parse")
+            .expect("staged TEXT must carry $begindata");
+        let text_end = lookup_usize(&pairs, "$ENDDATA")
+            .expect("staged TEXT $enddata must parse")
+            .expect("staged TEXT must carry $enddata");
+        assert_eq!(
+            text_begin, header.data_start,
+            "staged TEXT $begindata {text_begin} must equal HEADER DATA start {}",
+            header.data_start
+        );
+        assert_eq!(
+            text_end, header.data_end,
+            "staged TEXT $enddata {text_end} must equal HEADER DATA end {}",
+            header.data_end
+        );
     }
 }
