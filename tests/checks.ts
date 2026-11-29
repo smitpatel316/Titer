@@ -437,7 +437,6 @@ import {
   loadDefaultLocations,
   loadNewGraphDefaults,
   loadPValueDigits,
-  loadPValueFormat,
   loadZoomResetOnSwitch,
   saveDefaultLocations,
   saveNewGraphDefaults,
