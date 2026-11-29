@@ -314,9 +314,26 @@ cox_prof_ci<-function(bhat,se,i,method){
     step<-max(1,2*abs(se[i]))
     a<-bhat[i]; b<-bhat[i]+dir*step
     fb<-feval(b)
-    while(is.finite(fb) && fb<0 && step<64){ step<-step*2; b<-bhat[i]+dir*step; fb<-feval(b) }
+    # Scale-relative expansion (round 4): a bounded NUMBER of doublings,
+    # independent of coefficient units. The old absolute cutoff (step<64)
+    # skipped expansion entirely when the initial two-SE step exceeded
+    # 64 — e.g. after multiplying X by 0.01, beta and se grow ~100x, so
+    # the search stopped at the first probe and a finite upper bound was
+    # reported missing as "unbounded" in all three tie modes. The count
+    # is in doublings, so the search range is the same in SEs whatever
+    # the units (12 doublings reach ~8000 SEs out).
+    nExpand<-0; prevFb<-NA_real_
+    while(is.finite(fb) && fb<0 && nExpand<12){ prevFb<-fb; step<-step*2; b<-bhat[i]+dir*step; fb<-feval(b); nExpand<-nExpand+1 }
     if(!is.finite(fb)) return(c(NA_real_,1))
-    if(fb<0) return(c(NA_real_,0))
+    if(fb<0){
+      # Search exhausted without a crossing: that is unresolved, not
+      # evidence of an unbounded interval — unless the likelihood has
+      # flattened onto an asymptote, so no finite bound exists however
+      # far the search goes (the LR statistic barely moved over the
+      # last doubling). Only then is the bound genuinely unbounded.
+      if(is.finite(prevFb) && abs(fb-prevFb)<0.01) return(c(NA_real_,0))
+      return(c(NA_real_,1))
+    }
     r<-tryCatch(uniroot(f,c(a,b))$root,error=function(e) NA_real_)
     if(!is.finite(r)) c(NA_real_,1) else c(r,0)
   }

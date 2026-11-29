@@ -25127,6 +25127,63 @@ check("TITER-591 round 3 P2: a failed profile evaluation cannot create a finite 
   ok(sf.notes.includes("The profile-likelihood interval for “Z2” could not be computed on the lower and upper side"), "scaled Z2 must be reported as could-not-be-computed");
 });
 
+// TITER-591 round 4 (Codex CHANGES REQUESTED on 6331a7ce): one defect.
+// Multiplying X by 0.01 in the 12-row Prism fixture made the finite
+// upper bound disappear in all three tie modes — Exact, Efron, and
+// Breslow all reported upper=null. Root cause: the bound search's
+// expansion cutoff was absolute (step<64 in log-coefficient units), so
+// when the initial two-SE step exceeded 64 — beta and se grow ~100x
+// after the unit change — expansion was skipped entirely and the
+// missing bound was reported as unbounded. The search is a bounded
+// number of doublings now, independent of coefficient units, and
+// exhaustion without a crossing is unresolved unless the likelihood
+// has flattened onto an asymptote.
+check("TITER-591 round 4: profile intervals survive multiplying a covariate by 0.01", async () => {
+  const base: TableData = {
+    columns: ["Title", "Time", "Status", "X"],
+    rows: [
+      ["", "1", "1", "1.1"],
+      ["", "2", "1", "0.1"],
+      ["", "2", "1", "1.6"],
+      ["", "3", "0", "0.5"],
+      ["", "4", "1", "-0.4"],
+      ["", "5", "0", "0.8"],
+      ["", "6", "1", "1.4"],
+      ["", "7", "1", "-0.8"],
+      ["", "8", "0", "-1.7"],
+      ["", "9", "1", "0.3"],
+      ["", "10", "0", "-0.2"],
+      ["", "11", "1", "-1.1"],
+    ],
+  };
+  const scaled: TableData = {
+    columns: base.columns,
+    rows: base.rows.map((r) => ["", r[1], r[2], String(Number(r[3] ?? 0) * 0.01)]),
+  };
+  const params = { time: "Time", status: "Status", covariates: ["X"] };
+  const runCox = async (data: TableData, ties: "exact" | "efron" | "breslow") => {
+    const out = await runAnalysis("cox-proportional-hazards", data, { ...params, ties, interval: "profile" });
+    if ("error" in out) throw new Error(out.error);
+    return out;
+  };
+  // The old code returned upper=null in every mode; the scaled fit's
+  // upper HR, raised back to the original units (scaled HR ^ 0.01),
+  // must equal the unscaled upper HR Codex specified.
+  for (const [ties, low, high] of [
+    ["exact", 1.048, 8.1335],
+    ["efron", 1.045, 7.9135],
+    ["breslow", 1.026, 7.6461],
+  ] as const) {
+    const a = (await runCox(base, ties)).coefficients![0]!;
+    const b = (await runCox(scaled, ties)).coefficients![0]!;
+    ok(b.high !== null, `${ties} scaled profile upper must be finite, not null`);
+    close(Math.pow(b.high!, 0.01), high, 1e-3, `${ties} scaled profile upper transformed back`);
+    ok(b.low !== null, `${ties} scaled profile lower must be finite, not null`);
+    close(Math.pow(b.low!, 0.01), low, 1e-3, `${ties} scaled profile lower transformed back`);
+    close(a.high, high, 1e-3, `${ties} unscaled profile upper`);
+  }
+});
+
 
 
 // R3-23: a constant or collinear predictor was aliased by R —
