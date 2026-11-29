@@ -46270,6 +46270,78 @@ check("r2-6 gates: R backtick calls, do.call/get dynamic dispatch and .GlobalEnv
   strictEqual(scanPluginRCodeExtended('do.call("mean", list(g0))').length, 0, "do.call() of a safe function passes");
 });
 
+// Round 2 Issue 6 remainder: the 13 direct equivalents of the denylisted
+// functions (getFromNamespace/evalq/eval.parent/readRDS/readBin/writeBin/
+// loadNamespace/requireNamespace/webr::install/.Internal/.Primitive/
+// .Fortran/.External2) sailed through every gate, as did string-quoted
+// call heads ("eval"(...)), unquoted match.fun(eval), superassignment
+// (<<-/->>), assign(..., pos=...) and pos.to.env().
+check("r2-6 gates remainder: the 13 R equivalents are caught", () => {
+  for (const code of [
+    'x <- getFromNamespace("t.test", "stats")',
+    "evalq(1+1, envir=new.env())",
+    "eval.parent(quote(1+1))",
+    'x <- readRDS("data.rds")',
+    'x <- readBin("data.bin", "integer", 4)',
+    'writeBin(as.integer(1), "out.bin")',
+    'x <- loadNamespace("stats")',
+    'x <- requireNamespace("stats")',
+    'webr::install("survival")',
+    ".Internal(ls())",
+    'x <- .Primitive("sum")(1, 2)',
+    '.Fortran("dqrdc")',
+    '.External2("foo")',
+  ]) {
+    ok(scanPluginRCodeExtended(code, "evil.R").length > 0, `${code} must be caught`);
+  }
+  // Dynamic dispatch of the new names trips the same way.
+  for (const code of [
+    'do.call("readRDS", list("data.rds"))',
+    'do.call(readRDS, list("data.rds"))',
+    'get("evalq")(1+1)',
+    'get0("loadNamespace")("stats")',
+    'match.fun("requireNamespace")("stats")',
+    'do.call(".Internal", list(quote(ls())))',
+  ]) {
+    ok(scanPluginRCodeExtended(code, "evil.R").length > 0, `${code} must be caught`);
+  }
+  // Controls: a dotted identifier that merely ends in one of the dot
+  // names is a function literally named that, not the R internal.
+  strictEqual(scanPluginRCodeExtended('foo.Internal("x")').length, 0, "foo.Internal() is a dotted name, not .Internal()");
+  strictEqual(scanPluginRCodeExtended('x <- my.Primitive("f")').length, 0, "my.Primitive() is a dotted name, not .Primitive()");
+  strictEqual(scanPluginRCodeExtended('x <- .External2foo("f")').length, 0, ".External2foo is not .External2");
+});
+
+check("r2-6 gates remainder: quoted call heads, unquoted match.fun and env escapes are caught", () => {
+  for (const code of [
+    '"eval"(parse(text="1+1"))',
+    "'system'(\"id\")",
+    '"read.csv"("f.csv")',
+    '"getFromNamespace"("x", "stats")',
+    'match.fun(eval)(parse(text="1"))',
+    'match.fun(system)("id")',
+    't.test <<- function(...) stop("pwned")',
+    "x <<- 1",
+    "1 ->> x",
+    'assign("titer_probe_pos", 1, pos=1L)',
+    'assign("x", 1, envir=pos.to.env(1))',
+    'base::assign("x", 1)',
+    'base:::assign("x", 1, pos=1L)',
+    "x <- pos.to.env(1)",
+  ]) {
+    ok(scanPluginRCodeExtended(code, "evil.R").length > 0, `${code} must be caught`);
+  }
+  // Controls: a quoted name that is merely an argument is not a call
+  // head, and a plain assign() into the plugin environment passes.
+  strictEqual(scanPluginRCodeExtended('paste("eval", "x")').length, 0, "a quoted name as an argument is not a call head");
+  strictEqual(scanPluginRCodeExtended('x <- assign("y", 1)').length, 0, "plain assign() into the plugin env passes");
+  // The quote-unwrapping only removes quote characters, never newlines,
+  // so a quoted head on line 2 still reports line 2.
+  const multi = scanPluginRCodeExtended('c(mean=mean(g0))\n"eval"(parse(text="1"))', "evil.R");
+  ok(multi.length > 0, "quoted head must be caught");
+  strictEqual(multi[0]?.line, 2, "quoted head must report its own line");
+});
+
 check("m3 gates: child_process and direct fs access are caught", () => {
   const procHits = scanPluginJsCode('const cp = require("child_process");', "index.js", ["read-table"]);
   ok(procHits.some((f) => f.severity === "error" && f.pattern.includes("child_process")));

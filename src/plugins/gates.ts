@@ -145,6 +145,20 @@ const DYNAMIC_R_NAMES = [
   ".Call",
   ".External",
   ".C",
+  // Round 2 Issue 6 remainder: the direct equivalents below are denylisted
+  // as call heads too, so resolving them by name must trip the same way.
+  "getFromNamespace",
+  "evalq",
+  "eval.parent",
+  "readRDS",
+  "readBin",
+  "writeBin",
+  "loadNamespace",
+  "requireNamespace",
+  ".Internal",
+  ".Primitive",
+  ".Fortran",
+  ".External2",
 ];
 const dynamicNameAlt = DYNAMIC_R_NAMES.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
 
@@ -180,6 +194,30 @@ const EXTENDED_R_PATTERNS: RPattern[] = [
     message: "must not call native code (.Call()/.External()/.C()) — plugins are R + JS/TS only",
   },
   { pattern: /\bload\s*\(/, message: "must not load saved workspaces (load())" },
+  // Round 2 Issue 6 remainder: the direct equivalents of the denylisted
+  // functions. Each is another spelling of something already forbidden:
+  // getFromNamespace() resolves by name across namespaces, evalq() /
+  // eval.parent() evaluate generated code in another frame, readRDS() /
+  // readBin() read files, writeBin() writes them, loadNamespace() /
+  // requireNamespace() load packages inline, webr::install() installs
+  // them, and .Internal() / .Primitive() / .Fortran() / .External2()
+  // call straight into R internals and native code.
+  {
+    pattern: /\b(getFromNamespace|evalq|eval\.parent|readRDS|readBin|writeBin|loadNamespace|requireNamespace)\s*\(/,
+    message:
+      "must not reach around the sandbox (getFromNamespace()/evalq()/eval.parent()/readRDS()/readBin()/writeBin()/loadNamespace()/requireNamespace())",
+  },
+  {
+    pattern: /\bwebr\s*::\s*install\s*\(/,
+    message: "must not install packages (webr::install()) — declare them in requiredPackages",
+  },
+  {
+    // `.Internal`/`.Primitive`/`.Fortran`/`.External2` start with a dot,
+    // so `\b` can never match where R puts them — the same dot-aware
+    // prefix as the .Call pattern above (market-gates-dotcall40).
+    pattern: /(^|[^A-Za-z0-9_.])(\.Internal|\.Primitive|\.Fortran|\.External2)\s*\(/,
+    message: "must not call R internals (.Internal()/.Primitive()/.Fortran()/.External2()) — plugins are R + JS/TS only",
+  },
   {
     pattern: new RegExp(`\\bdo\\.call\\s*\\(\\s*["'](${dynamicNameAlt})["']`),
     message: "must not call a forbidden function through do.call() — resolving it by name does not exempt it",
@@ -194,6 +232,13 @@ const EXTENDED_R_PATTERNS: RPattern[] = [
   },
   {
     pattern: new RegExp(`\\bmatch\\.fun\\s*\\(\\s*["'](${dynamicNameAlt})["']`),
+    message: "must not resolve a forbidden function by name (match.fun())",
+  },
+  {
+    // Unquoted match.fun: match.fun() accepts a function OBJECT, so
+    // `match.fun(eval)` resolves eval with no quotes at all (Round 2
+    // Issue 6 remainder) — the quoted pattern above can never see it.
+    pattern: new RegExp(`\\bmatch\\.fun\\s*\\(\\s*(${dynamicNameAlt})\\b`),
     message: "must not resolve a forbidden function by name (match.fun())",
   },
   // The shared-engine escape routes (Round 2 Issue 6, seq 470): plugin R
@@ -233,6 +278,35 @@ const EXTENDED_R_PATTERNS: RPattern[] = [
     pattern: /\bas\.environment\s*\(/,
     message: "must not reach an environment by position or name (as.environment())",
   },
+  {
+    // Superassignment walks the enclosing environments and lands in the
+    // shared global environment — the plugin-env escape (Round 2 Issue 6
+    // remainder): `t.test <<- ...` would overwrite a base function, and a
+    // new variable superassigned from plugin code lands in .GlobalEnv.
+    pattern: /<<-|->>/,
+    message: "must not superassign (<<-/->>) — plugin code runs in its own environment and cannot write to the shared global environment",
+  },
+  {
+    // `assign()` with `pos` writes into the search path (pos 1 is the
+    // shared global environment), not the plugin environment — the same
+    // escape as `envir=.GlobalEnv`, which the .GlobalEnv pattern catches.
+    pattern: /\bassign\s*\([^)]*?\bpos\s*=/,
+    message: "must not assign by search-path position (assign(..., pos=...)) — plugin code runs in its own environment",
+  },
+  {
+    // A namespace-qualified `pkg::assign()` bypasses the runtime assign
+    // wrapper (webr.ts shadows `assign` in the plugin environment, but
+    // `::` resolves straight into the namespace), and plain `assign()`
+    // defaults to pos 1 — the shared global environment. Any
+    // namespace-qualified assign is therefore unsafe, whatever its args.
+    pattern: /::+\s*assign\s*\(/,
+    message: "must not call assign() through a namespace (pkg::assign()) — plugin code assigns through the plugin environment only",
+  },
+  {
+    // `pos.to.env(1)` IS the shared global environment as a value.
+    pattern: /\bpos\.to\.env\s*\(/,
+    message: "must not reach an environment by search-path position (pos.to.env()) — plugin code runs in its own environment",
+  },
 ];
 
 /** The full R denylist: the groundwork base plus the M3 extensions. */
@@ -244,12 +318,19 @@ const lineOf = (code: string, index: number): number => code.slice(0, index).spl
  *  names the pattern that tripped and the line it is on. Backtick-quoted
  *  names are unwrapped first: R lets any function be called through
  *  backticks (`` `eval`(…) ``), which the `name\s*\(` patterns can never
- *  see (Round 2 Issue 6, seq 470). Unwrapping only removes backticks
- *  around identifiers, never newlines, so reported line numbers are
- *  unaffected. */
+ *  see (Round 2 Issue 6, seq 470). String-quoted call heads are unwrapped
+ *  the same way: R lets any function be called through a string
+ *  (`"eval"(…)`, `'system'(…)`), which the patterns can never see either
+ *  (Round 2 Issue 6 remainder). A quoted name is only unwrapped when it
+ *  is immediately followed by `(` — that is exactly the call-head
+ *  position, so a string that is merely an argument (`system("ls")`) is
+ *  untouched. Unwrapping only removes quote characters, never newlines,
+ *  so reported line numbers are unaffected. */
 export function scanPluginRCodeExtended(code: string, file?: string): GateFinding[] {
   const findings: GateFinding[] = [];
-  const normalized = code.replace(/`([A-Za-z_.][A-Za-z0-9_.]*)`/g, "$1");
+  const normalized = code
+    .replace(/`([A-Za-z_.][A-Za-z0-9_.]*)`/g, "$1")
+    .replace(/["']([A-Za-z_.][A-Za-z0-9_.]*)["'](?=\s*\()/g, "$1");
   for (const { pattern, message } of R_DENYLIST) {
     const match = pattern.exec(normalized);
     if (match) {
