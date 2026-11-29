@@ -388,8 +388,12 @@ function fontSizeOf(value: string | undefined, parent: number): number {
     const n = Number(v.slice(0, -2));
     return Number.isFinite(n) && n > 0 ? parent * n : parent;
   }
-  const n = Number(v.replace(/px$/, ""));
-  return Number.isFinite(n) && n > 0 ? n : parent;
+  // Absolute lengths convert through parseLength (px/pt/in/cm/mm/pc) —
+  // the old `Number(v.replace(/px$/, ""))` read "12pt" as NaN and fell
+  // back to the inherited size, so pt/in/cm/mm/pc font sizes silently
+  // rendered at the parent size (regression from aaaebf4).
+  const n = parseLength(v);
+  return n !== null && Number.isFinite(n) && n > 0 ? n : parent;
 }
 
 /** A CSS length in SVG user units (96 CSS px per inch): unitless and `px`
@@ -838,8 +842,10 @@ function svgLength(value: string | undefined, base: number): number | undefined 
     const n = Number(v.slice(0, -2));
     return Number.isFinite(n) ? base * n : undefined;
   }
-  const n = Number(v.replace(/px$/, ""));
-  return Number.isFinite(n) ? n : undefined;
+  // Absolute lengths convert through parseLength (px/pt/in/cm/mm/pc) —
+  // the old px-only strip read "12pt" as NaN and dropped the shift
+  // entirely (regression from aaaebf4).
+  return parseLength(v) ?? undefined;
 }
 
 const isBold = (pres: Presentation): boolean => pres.fontWeight === "bold" || Number(pres.fontWeight) >= 600;

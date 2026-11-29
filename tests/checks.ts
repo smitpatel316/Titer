@@ -23015,6 +23015,30 @@ check("seq 487 (r2-29): vector export honours CSS px units, multiplies opacity, 
   ok(((fig.data[0] as { marker: { color: string } }).marker.color) !== "red", "the actual marker colour is still grayscaled");
 });
 
+check("seq 487b (r2-29 remainder): vector export converts pt/in/cm/mm/pc font sizes and lengths", () => {
+  // 24pt = 32, 0.5in = 48, 2.54cm = 96, 25.4mm = 96, 2pc = 32 user units.
+  // Pre-fix fontSizeOf only stripped px, so every one of these fell back
+  // to the 16px default and rendered at the wrong size.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><text x="10" y="20" font-size="24pt" fill="#000000">A</text><text x="10" y="40" font-size="0.5in" fill="#000000">B</text><text x="10" y="60" font-size="2.54cm" fill="#000000">C</text><text x="10" y="80" font-size="25.4mm" fill="#000000">D</text><text x="10" y="95" font-size="2pc" fill="#000000">E</text></svg>`;
+  const eps = new TextDecoder().decode(svgToEps(svg));
+  ok(eps.includes("32 scalefont"), "font-size 24pt renders at 32 user units (12pt × 96/72)");
+  ok(eps.includes("48 scalefont"), "font-size 0.5in renders at 48 user units");
+  ok(eps.includes("96 scalefont"), "font-size 2.54cm / 25.4mm renders at 96 user units (1in)");
+  ok(!eps.includes("16 scalefont"), "no text falls back to the 16px default");
+  const pdfStream = pdfContentStream(svgToPdf(svg));
+  ok(pdfStream.includes(" 32 Tf") && pdfStream.includes(" 48 Tf") && pdfStream.includes(" 96 Tf"), "PDF sets the same converted sizes");
+  ok(!pdfStream.includes(" 16 Tf"), "PDF has no 16pt fallback size");
+  // 12pt under a 20px parent is 16 user units, not the 20px fallback.
+  const ptText = seq556Text(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><text x="10" y="20" font-size="20" fill="#000000">Big<tspan style="font-size:12pt">Small</tspan></text></svg>`);
+  const ptRuns = textRuns(ptText, { ...seq556Parent("start"), fontSize: 20 });
+  strictEqual(ptRuns[1]?.size, 16, "font-size 12pt under a 20px parent is 16 user units");
+  // svgLength: tspan dy/x in pt/in convert instead of being dropped.
+  const dyText = seq556Text(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><text x="10" y="20" font-size="12" fill="#000000">Up<tspan dy="12pt">Down</tspan></text></svg>`);
+  strictEqual(textRuns(dyText, seq556Parent("start"))[1]?.dy, 16, "tspan dy 12pt shifts the baseline by 16 user units");
+  const xText = seq556Text(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><text x="10" y="20" font-size="12" fill="#000000">A<tspan x="1in">Far</tspan></text></svg>`);
+  strictEqual(textRuns(xText, seq556Parent("start"))[1]?.x, 96, "tspan x 1in moves the cursor to 96 user units");
+});
+
 check("seq 488 (r2-30): multi-panel figure vector exports keep their configured physical size", () => {
   const ptSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="720pt" height="540pt" viewBox="0 0 720 540"><rect x="0" y="0" width="720" height="540" fill="#ffffff"/></svg>`;
   const pdf = new TextDecoder().decode(svgToPdf(ptSvg));
