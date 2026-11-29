@@ -3217,11 +3217,22 @@ async fn create_blank_window_bounded(app: &AppHandle) -> Result<String, String> 
     run_window_create(move || create_blank_window(&app), WINDOW_CREATE_TIMEOUT).await
 }
 
-/// `crate::open` on the blocking pool, bounded (seq 312).
-async fn open_bounded(app: &AppHandle, opening: crate::Opening) -> Result<String, String> {
+/// `crate::open` on the blocking pool, bounded (seq 312). TITER-468: the
+/// front window is passed as `into`, so an MCP open lands as a new tab
+/// there (or fills it if blank) instead of a new window; with no project
+/// window, `open` makes one. Returns the window label and whether the open
+/// created that window — a failed open abandons only a window it created
+/// (Issue 47), never the user's front window with its other tabs.
+async fn open_bounded(app: &AppHandle, opening: crate::Opening) -> Result<(String, bool), String> {
     let app = app.clone();
+    let into = crate::front_window(&app).map(|w| w.label().to_string());
+    let before: Vec<String> = app.webview_windows().keys().cloned().collect();
     run_window_create(
-        move || crate::open(&app, None, opening).map_err(|e| e.to_string()),
+        move || {
+            crate::open(&app, into, opening)
+                .map(|label| (label.clone(), !before.contains(&label)))
+                .map_err(|e| e.to_string())
+        },
         WINDOW_CREATE_TIMEOUT,
     )
     .await
@@ -6807,7 +6818,7 @@ impl TiterMcpServer {
                     Ok(serde_json::json!({ "project_id": label, "file_path": args.path, "format": format }))
                 }
                 _ => {
-                    let label = open_bounded(&app, crate::opening_for(&args.path)).await?;
+                    let (label, created) = open_bounded(&app, crate::opening_for(&args.path)).await?;
                     let path = args.path.clone();
                     // 60 s, not 15 s: a 10 MB .hlx (capsanoicids, 12 tables)
                     // takes ~17.6 s to report loaded on a fresh open, so 15 s
@@ -6827,15 +6838,23 @@ impl TiterMcpServer {
                         // instead of opening as a silently-truncated project.
                         // Issue 47: the failed open abandons the blank
                         // window — it stays open and hijacks
-                        // `last_published` otherwise.
+                        // `last_published` otherwise. TITER-468: only a
+                        // window this open created is abandoned — a failed
+                        // tab open already closed its own blank tab, and
+                        // the front window (with its other tabs) stays.
                         OpenOutcome::Failed(err) => {
-                            abandon_window(&self.state, &label).await;
+                            if created {
+                                abandon_window(&self.state, &label).await;
+                            }
                             Err(format!("Couldn’t open “{}”: {}", args.path, err))
                         }
                         OpenOutcome::Timeout => {
-                            abandon_window(&self.state, &label).await;
+                            if created {
+                                abandon_window(&self.state, &label).await;
+                            }
                             Err(format!(
-                                "Project {label} did not report the opened file within 60s, so its window was closed — it may still have been loading. Ask titer_list_projects for the open projects."
+                                "Project {label} did not report the opened file within 60s{} — it may still have been loading. Ask titer_list_projects for the open projects.",
+                                if created { ", so its window was closed" } else { "" }
                             ))
                         }
                     }
@@ -9448,7 +9467,7 @@ impl TiterMcpServer {
                     label
                 }
                 _ => {
-                    let label = open_bounded(&app, crate::opening_for(&cache_path)).await?;
+                    let (label, created) = open_bounded(&app, crate::opening_for(&cache_path)).await?;
                     let path = cache_path.clone();
                     // 60 s, not 15 s: same as titer_open_project — a large
                     // .hlx can take ~17.6 s to report loaded, so 15 s flakes
@@ -9461,15 +9480,22 @@ impl TiterMcpServer {
                         OpenOutcome::Loaded => label,
                         // Issue 47: the failed open abandons the blank
                         // window — it stays open and hijacks
-                        // `last_published` otherwise.
+                        // `last_published` otherwise. TITER-468: only a
+                        // window this open created is abandoned — a failed
+                        // tab open already closed its own blank tab.
                         OpenOutcome::Failed(err) => {
-                            abandon_window(&self.state, &label).await;
+                            if created {
+                                abandon_window(&self.state, &label).await;
+                            }
                             return Err(format!("Couldn’t open “{cache_path}”: {err}"));
                         }
                         OpenOutcome::Timeout => {
-                            abandon_window(&self.state, &label).await;
+                            if created {
+                                abandon_window(&self.state, &label).await;
+                            }
                             return Err(format!(
-                                "Project {label} did not report the opened file within 60s, so its window was closed — it may still have been loading. Ask titer_list_projects for the open projects."
+                                "Project {label} did not report the opened file within 60s{} — it may still have been loading. Ask titer_list_projects for the open projects.",
+                                if created { ", so its window was closed" } else { "" }
                             ));
                         }
                     }

@@ -426,7 +426,7 @@ import {
   concentrationFactor,
   convertConcentration,
 } from "../src/stats/column/transform-concentrations";
-import { makeInitialState, reducer } from "../src/store/use-project-store";
+import { makeInitialState, makeInitialTabsState, reducer, tabsReducer } from "../src/store/use-project-store";
 import { executeJob, waitForRevision, type JobDeps } from "../src/store/mcp-dispatch";
 import { executeSaveProject, toSaveWriteReport, type DocumentDeps, type DocumentState } from "../src/store/mcp-document";
 import { TABLES } from "../src/views/tables/index";
@@ -983,6 +983,69 @@ check("editing the saved scripts is one undo step, and a script run keeps them",
   deepStrictEqual(s.scripts, [script]);
 });
 
+// TITER-468: tabs within one window — each tab owns its project, so
+// switching never loses a tab's state, an edit in one tab never touches
+// another (undo is per tab too), and closing one tab leaves the other
+// intact and active. Pre-fix this fails at the import: the tab state and
+// its reducer do not exist.
+check("tabs keep each workspace's state across switches, and closing one leaves the other intact", () => {
+  let tabs = makeInitialTabsState();
+  const alpha = tabs.activeId;
+  tabs = tabsReducer(tabs, {
+    type: "load",
+    nodes: {},
+    rootOrder: [],
+    childOrder: {},
+    activeNodeId: null,
+    projectName: "Alpha",
+    filePath: "/tmp/alpha.hlx",
+  });
+  strictEqual(tabs.tabs[alpha].projectName, "Alpha");
+  // A second tab starts blank, and loading into it leaves the first alone.
+  tabs = tabsReducer(tabs, { type: "openTab", id: "tab-beta" });
+  const beta = tabs.activeId;
+  strictEqual(beta, "tab-beta");
+  strictEqual(tabs.tabs[beta].projectName, undefined);
+  tabs = tabsReducer(tabs, {
+    type: "load",
+    nodes: {},
+    rootOrder: [],
+    childOrder: {},
+    activeNodeId: null,
+    projectName: "Beta",
+    filePath: "/tmp/beta.hlx",
+  });
+  // Switching back shows the first tab exactly as it was.
+  tabs = tabsReducer(tabs, { type: "activateTab", id: alpha });
+  strictEqual(tabs.tabs[tabs.activeId].projectName, "Alpha");
+  strictEqual(tabs.tabs[tabs.activeId].filePath, "/tmp/alpha.hlx");
+  tabs = tabsReducer(tabs, { type: "activateTab", id: beta });
+  strictEqual(tabs.tabs[tabs.activeId].projectName, "Beta");
+  // An edit in one tab never touches the other — and undo is per tab.
+  tabs = tabsReducer(tabs, {
+    type: "create",
+    node: {
+      id: "t1",
+      type: "table",
+      name: "Beta table",
+      parentId: null,
+      tableType: "column",
+      data: TABLES.column.defaultData(),
+    },
+  });
+  strictEqual(tabs.tabs[beta].nodes.t1?.type, "table");
+  strictEqual(tabs.tabs[alpha].nodes.t1, undefined);
+  tabs = tabsReducer(tabs, { type: "undo" });
+  strictEqual(tabs.tabs[beta].nodes.t1, undefined);
+  strictEqual(tabs.tabs[alpha].projectName, "Alpha");
+  // Closing the first tab leaves the second intact and active.
+  tabs = tabsReducer(tabs, { type: "closeTab", id: alpha });
+  strictEqual(tabs.tabs[alpha], undefined);
+  strictEqual(tabs.activeId, beta);
+  strictEqual(tabs.tabs[beta].projectName, "Beta");
+  strictEqual(tabs.tabs[beta].filePath, "/tmp/beta.hlx");
+});
+
 // ── .hlx files ───────────────────────────────────────────────────────────
 
 check("a file Helix had to repair or bring up to date opens to be saved; a sound one doesn't", () => {
@@ -1457,7 +1520,7 @@ check("run-on-close scripts and Revert to Saved must not read the pre-dispatch s
   // load / loadRemote report whether the project landed, and Revert to
   // Saved trusts that instead of the stale dirty flag.
   ok(
-    doc.includes("const load = async (path: string, untitled: boolean): Promise<boolean>"),
+    doc.includes("const load = async (path: string, untitled: boolean, tabId?: string): Promise<boolean>"),
     "load must return Promise<boolean>",
   );
   ok(

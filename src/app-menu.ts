@@ -4,7 +4,7 @@
 // the front. Its project-free parts are in menus.ts.
 import { canEditAnalysisParams, WIZARDS } from "./views/analyses/wizards";
 import * as React from "react";
-import { closeAll, isMac, isNative, onFocusChange, setTheme, type Theme } from "./native";
+import { closeAll, isMac, isNative, newProject, onFocusChange, setTheme, type Theme } from "./native";
 import { THEME_CHANGED_EVENT, THEME_KEY, loadTheme } from "./lib/theme";
 import { projectItems, separator as sep, setMenuBar } from "./menus";
 import { useProjectStore } from "./store/use-project-store";
@@ -302,7 +302,16 @@ export function useAppMenu(doc: DocumentActions) {
             (entry) => latest.current.doc.forgetRecent(entry),
             () => latest.current.doc.clearRecents(),
             (entry) => latest.current.doc.openRemoteEntry(entry),
+            // TITER-468: New Project opens a tab in this window; Close Tab
+            // asks about the active tab's unsaved changes first.
+            {
+              openTab: () => latest.current.store.openTab(),
+              closeActiveTab: () => void latest.current.doc.closeTab(latest.current.store.activeTabId),
+            },
           ),
+          // TITER-468: Cmd+N opens a tab now — a second window comes
+          // from here instead.
+          { text: "New Window", action: () => void newProject() },
           // The Welcome dialog (seq 167): the template gallery + Graph
           // Portfolio + recents. It auto-shows on a fresh first window; this
           // opens it on demand (also the only way back after "don't show").

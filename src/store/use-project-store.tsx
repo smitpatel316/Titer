@@ -17,6 +17,7 @@ import {
   type TagColor,
   type Transform,
 } from "./types";
+import { fileTitle } from "../lib/paths";
 import { TRANSFORM_NAMES, transformTable } from "../lib/transform";
 import { recomputeCalculated } from "../lib/calcvars";
 import { refreshLevelOrder, refreshVariableTypes } from "../lib/variable-types";
@@ -1683,6 +1684,134 @@ export function reducer(state: ProjectState, action: Action): ProjectState {
   };
 }
 
+/** TITER-468: tabs within one window — VS Code-style workspaces.
+ *
+ * One window holds several projects, one per tab. Each tab owns a whole
+ * `ProjectState` (its own nodes, undo history, selection, dirty flag and
+ * file path), so switching tabs never loses a tab's state: the tab's state
+ * sits untouched in the map while another tab is active. The project
+ * reducer above is unchanged — it still takes one ProjectState and returns
+ * one — and `tabsReducer` only decides WHICH tab's state an action lands
+ * on (the active tab, unless the action names one). Everything that
+ * consumes the project (the sidebar, the workspace, the dialogs, the
+ * document actions, the MCP snapshot) keeps reading the active tab through
+ * the same context, so no consumer changes. */
+export interface ProjectTabInfo {
+  id: string;
+  title: string;
+  filePath: string | null;
+  isDirty: boolean;
+}
+
+export interface TabsState {
+  tabs: Record<string, ProjectState>;
+  /** Tab order, as the tab bar shows it. */
+  order: string[];
+  activeId: string;
+}
+
+export type TabsAction =
+  /** A new blank tab, made active. `id` is minted by the caller (openTab),
+   *  so the caller knows the tab before the load that fills it lands. */
+  | { type: "openTab"; id: string }
+  /** Close a tab. Closing the active tab activates its right neighbour,
+   *  else its left one. Closing the last tab leaves a fresh blank tab —
+   *  a window never has zero tabs. Unconditional: the caller (the tab
+   *  bar) asks about unsaved changes first. */
+  | { type: "closeTab"; id: string }
+  | { type: "activateTab"; id: string }
+  /** Move a tab to `toIndex` in the order (clamped). */
+  | { type: "moveTab"; id: string; toIndex: number }
+  /** Apply a project action to one named tab instead of the active one
+   *  (a load landing in a tab the user has since left, a background save
+   *  of an inactive tab). */
+  | { type: "applyToTab"; tabId: string; action: Action };
+
+function newTabId(): string {
+  return `tab_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function makeInitialTabsState(): TabsState {
+  const id = newTabId();
+  return { tabs: { [id]: makeInitialState() }, order: [id], activeId: id };
+}
+
+/** A tab's title: the script-set project name, else the file's name,
+ *  else "Untitled". */
+export function tabTitle(state: ProjectState): string {
+  return state.projectName ?? (state.filePath ? fileTitle(state.filePath) : null) ?? "Untitled";
+}
+
+/** The tab bar's rows, in order. Tabs that would read the same get
+ *  " (2)", " (3)"… — two files with one name stay distinguishable. */
+export function tabInfos(state: TabsState): ProjectTabInfo[] {
+  const seen = new Map<string, number>();
+  return state.order.map((id) => {
+    const tab = state.tabs[id];
+    const base = tabTitle(tab);
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    return { id, title: n > 1 ? `${base} (${n})` : base, filePath: tab.filePath, isDirty: tab.isDirty };
+  });
+}
+
+export function tabsReducer(state: TabsState, action: Action | TabsAction): TabsState {
+  switch (action.type) {
+    case "openTab": {
+      if (state.tabs[action.id]) return state;
+      return {
+        tabs: { ...state.tabs, [action.id]: makeInitialState() },
+        order: [...state.order, action.id],
+        activeId: action.id,
+      };
+    }
+    case "closeTab": {
+      if (!state.tabs[action.id] || state.order.length === 0) return state;
+      if (state.order.length === 1) {
+        // The last tab goes, a fresh blank one takes its place.
+        const id = newTabId();
+        return { tabs: { [id]: makeInitialState() }, order: [id], activeId: id };
+      }
+      const order = state.order.filter((id) => id !== action.id);
+      const tabs = { ...state.tabs };
+      delete tabs[action.id];
+      let activeId = state.activeId;
+      if (activeId === action.id) {
+        const at = state.order.indexOf(action.id);
+        activeId = order[Math.min(at, order.length - 1)];
+      }
+      return { tabs, order, activeId };
+    }
+    case "activateTab": {
+      if (!state.tabs[action.id] || state.activeId === action.id) return state;
+      return { ...state, activeId: action.id };
+    }
+    case "moveTab": {
+      const from = state.order.indexOf(action.id);
+      if (from < 0) return state;
+      const to = Math.max(0, Math.min(action.toIndex, state.order.length - 1));
+      if (from === to) return state;
+      const order = [...state.order];
+      order.splice(from, 1);
+      order.splice(to, 0, action.id);
+      return { ...state, order };
+    }
+    case "applyToTab": {
+      const tab = state.tabs[action.tabId];
+      if (!tab) return state;
+      const next = reducer(tab, action.action);
+      if (next === tab) return state;
+      return { ...state, tabs: { ...state.tabs, [action.tabId]: next } };
+    }
+    default: {
+      const active = state.tabs[state.activeId];
+      const next = reducer(active, action);
+      if (next === active) return state;
+      return { ...state, tabs: { ...state.tabs, [state.activeId]: next } };
+    }
+  }
+}
+
 /** What changes the project. These functions never change, so what only acts on the
  *  project (`useProjectActions`) doesn't redraw with it. */
 interface ProjectActions {
@@ -1878,6 +2007,27 @@ interface ProjectActions {
   /** The file moved on disk (seq 297): point the project at its new path,
    *  keeping the dirty flag and the revision as they are. */
   relocateProject: (filePath: string) => void;
+  // --- TITER-468: tabs within one window ----------------------------------
+  /** The active tab's project, by id (for a background save of an inactive
+   *  tab, and for the tab bar's close handling). */
+  getTabState: (tabId: string) => ProjectState | undefined;
+  /** Every tab's id + title + path + dirty flag, in tab-bar order. */
+  getTabEntries: () => ProjectTabInfo[];
+  /** Open a blank tab and make it active. Returns the new tab's id, so a
+   *  load can be aimed at it before the next render. */
+  openTab: () => string;
+  /** Close a tab unconditionally (the caller asks about unsaved changes
+   *  first). Closing the last tab leaves a fresh blank tab. */
+  closeTab: (tabId: string) => void;
+  /** Make a tab active. */
+  activateTab: (tabId: string) => void;
+  /** Move a tab to `toIndex` in the tab order (clamped). */
+  moveTab: (tabId: string, toIndex: number) => void;
+  /** Load a project into one named tab (a file opened while another tab is
+   *  active) instead of the active tab. Same payload as loadProject. */
+  loadProjectIntoTab: (tabId: string, payload: Parameters<ProjectActions["loadProject"]>[0]) => void;
+  /** Mark one named tab saved (a background save of an inactive tab). */
+  markTabSaved: (tabId: string, filePath: string | null, savedRevision: number) => void;
 }
 
 interface ProjectContextValue extends ProjectActions {
@@ -1905,6 +2055,10 @@ interface ProjectContextValue extends ProjectActions {
   /** What Undo and Redo would take back or replay ("Paste"), if anything. */
   undoName?: string;
   redoName?: string;
+  /** TITER-468: the window's tabs, in tab-bar order (title, path, dirty). */
+  tabs: ProjectTabInfo[];
+  /** TITER-468: the active tab's id. */
+  activeTabId: string;
 }
 
 /** An item as the sidebar shows it. */
@@ -1939,11 +2093,22 @@ const ActionsContext = React.createContext<ProjectActions | null>(null);
 const OutlineContext = React.createContext<Outline | null>(null);
 
 export function ProjectProvider({ children }: { children: React.ReactNode }) {
-  const [state, dispatch] = React.useReducer(reducer, undefined, makeInitialState);
-  const latest = React.useRef(state);
+  // TITER-468: the window holds a tab per project. `tabs` is the whole
+  // tab state; `state` below is the ACTIVE tab's project, so everything
+  // downstream (the outline, the context value, the document actions)
+  // keeps reading one project exactly as before.
+  const [tabs, dispatch] = React.useReducer(tabsReducer, undefined, makeInitialTabsState);
+  const state = tabs.tabs[tabs.activeId];
+  const latest = React.useRef(tabs);
   React.useLayoutEffect(() => {
-    latest.current = state;
+    latest.current = tabs;
   });
+  /** The active tab's project right now (for actions that read the store
+   *  without waiting for the next render). */
+  const activeNow = () => {
+    const t = latest.current;
+    return t.tabs[t.activeId];
+  };
 
   const actions = React.useMemo<ProjectActions>(() => {
     const createTableWithData = (tableType: TableType, data: TableData, name: string) => {
@@ -1962,7 +2127,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       return id;
     };
     return {
-      get: () => latest.current,
+      get: () => activeNow(),
       createTable: (tableType) =>
         dispatch({
           type: "create",
@@ -1978,7 +2143,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       createTableWithData,
       createSimulatedTable: (tableType, data) => createTableWithData(tableType, data, "Simulated data"),
       createTransformed: (from, how) => {
-        const source = latest.current.nodes[from];
+        const source = activeNow().nodes[from];
         if (!source?.data || !source.tableType) return;
         const transform = { from, ...how };
         dispatch({
@@ -2064,7 +2229,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         // A new graph inherits its table's error format: an SD-formatted
         // table's graphs default to SD error bars (a table with no format
         // recorded reads as SEM, the default, as before).
-        const parent = latest.current.nodes[parentId];
+        const parent = activeNow().nodes[parentId];
         // Autocomplete titles (seq 225 remainder L5): a new graph's title
         // is suggested from its source table, unless the caller set one.
         const options =
@@ -2090,7 +2255,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       setGraphSources: (id, sourceTableIds) =>
         dispatch({ type: "setGraphSources", id, sourceTableIds, at: Date.now() }),
       applyWand: (exampleId, targetIds, prefix) => {
-        const s = latest.current;
+        const s = activeNow();
         const result = planWand({ nodes: s.nodes, childOrder: s.childOrder }, exampleId, targetIds, prefix);
         dispatch({
           type: "applyWand",
@@ -2101,7 +2266,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         return result.report;
       },
       cloneGraph: (graphId, options) => {
-        const planned = cloneGraphPlan(latest.current, graphId, options);
+        const planned = cloneGraphPlan(activeNow(), graphId, options);
         if (!("plan" in planned)) throw new Error(planned.error);
         dispatch({ type: "cloneGraph", plan: planned.plan });
         return planned.plan.activeNodeId;
@@ -2110,7 +2275,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       createFigure: (graphIds = []) => {
         const names: Record<string, string> = {};
         for (const id of graphIds) {
-          const graph = latest.current.nodes[id];
+          const graph = activeNow().nodes[id];
           if (graph) names[id] = graph.name;
         }
         const { panels, grid } = newFigurePanels(graphIds, names);
@@ -2174,7 +2339,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       updateTable: (id, data, label, move) => dispatch({ type: "updateTable", id, data, label, move }),
       removeDataSet: (id, data, setName, label) => dispatch({ type: "removeDataSet", id, data, setName, label }),
       convertTableToNested: (id, spec) => {
-        const node = latest.current.nodes[id];
+        const node = activeNow().nodes[id];
         if (!node || node.type !== "table") throw new Error(`no table with id “${id}” in this project.`);
         if (node.tableType !== "column")
           throw new Error(
@@ -2213,6 +2378,26 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       },
       markProjectSaved: (filePath, savedRevision) => dispatch({ type: "markSaved", filePath, savedRevision }),
       relocateProject: (filePath) => dispatch({ type: "relocate", filePath }),
+      // TITER-468: tabs. `get` and the project actions above always land
+      // on the active tab; these reach a named tab instead.
+      getTabState: (tabId) => latest.current.tabs[tabId],
+      getTabEntries: () => tabInfos(latest.current),
+      openTab: () => {
+        const id = newTabId();
+        dispatch({ type: "openTab", id });
+        return id;
+      },
+      closeTab: (tabId) => dispatch({ type: "closeTab", id: tabId }),
+      activateTab: (tabId) => dispatch({ type: "activateTab", id: tabId }),
+      moveTab: (tabId, toIndex) => dispatch({ type: "moveTab", id: tabId, toIndex }),
+      loadProjectIntoTab: (tabId, payload) => {
+        // Same regen-offer reasoning as loadProject: loading a project
+        // into a tab kills the previous import's offer.
+        clearRegenPlans();
+        dispatch({ type: "applyToTab", tabId, action: { type: "load", ...payload } });
+      },
+      markTabSaved: (tabId, filePath, savedRevision) =>
+        dispatch({ type: "applyToTab", tabId, action: { type: "markSaved", filePath, savedRevision } }),
     };
   }, []);
 
@@ -2237,8 +2422,13 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       revision: state.revision,
       undoName: state.past.at(-1)?.label,
       redoName: state.future.at(-1)?.label,
+      // TITER-468: the window's tabs (the active tab's project is the
+      // `state` above). The tab list is recomputed from `tabs` on every
+      // dispatch — a tab change is a re-render anyway.
+      tabs: tabInfos(tabs),
+      activeTabId: tabs.activeId,
     };
-  }, [state, actions]);
+  }, [state, actions, tabs]);
 
   // The outline as text: editing what a table or a graph holds leaves it the same, so
   // the outline stays the same object and the sidebar doesn't redraw.

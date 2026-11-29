@@ -972,7 +972,7 @@ export function setTheme(theme: Theme) {
 // file, so it decides where a project opens (see main.rs, `Projects`).
 
 /** A project file for a window to open; `untitled`: as a new document, like the sample. */
-type Opening = { path: string; untitled: boolean };
+export type Opening = { path: string; untitled: boolean };
 
 /** Opens projects: in their window if they're open, in this one if it's blank, else in new
  *  ones. Rejects with the path of a file that is gone, and opens nothing. */
@@ -1135,6 +1135,18 @@ export function onDrop(handler: (paths: string[]) => void) {
   const off = getCurrentWebviewWindow().onDragDropEvent(({ payload }) => {
     if (payload.type === "drop") handler(payload.paths);
   });
+  return () => void off.then((f) => f());
+}
+
+/** TITER-468: calls `handler` with a project the shell routes to this
+ *  window as a new tab (File ▸ Open…, Open Recent, drag-drop, a Finder
+ *  double-click) instead of a new window. The event carries the whole
+ *  opening — `untitled` matters, so a template still opens as a new
+ *  document instead of saving over itself — unlike `opening`, there is
+ *  nothing to take. */
+export function onOpenInTab(handler: (opening: Opening) => void) {
+  if (!isNative) return () => {};
+  const off = getCurrentWebviewWindow().listen<Opening>("open-in-tab", ({ payload }) => handler(payload));
   return () => void off.then((f) => f());
 }
 
