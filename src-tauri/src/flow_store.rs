@@ -52,6 +52,15 @@
 // Gauss-Jordan with partial pivoting — the same algorithm as
 // `src/flow/compensation.ts`, so the two sides agree to f32 rounding.
 // `FlowSampleInfo.bytes` counts the compensated copy on top of the raw.
+//
+// ── Transforms (F2b, seq 448; #117, seq 594) ─────────────────────────
+// A transform runs over the BASE column (compensated when active, else
+// raw) into a separate display-layer copy — raw → compensate →
+// transform — so the raw columns stay strictly immutable, re-applying
+// a transform recomputes from the base (never composes), and
+// compensation apply/clear recomputes every transformed column from
+// the new base. `FlowSampleInfo.bytes` counts the transformed copy on
+// top of raw (+ compensated, when active).
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -147,6 +156,44 @@ struct Compensated {
     columns: Vec<Vec<f32>>,
 }
 
+/// A transform applied to one parameter, stored replayably (#117, seq
+/// 594): the kind + resolved numbers, so the display column can be
+/// recomputed from the current base (compensated, else raw) whenever
+/// compensation changes — the raw columns are never mutated.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct StoredTransform {
+    pub param: String,
+    pub kind: String,
+    pub t: f64,
+    pub w: f64,
+    pub m: f64,
+    pub a: f64,
+    pub base: f64,
+    pub floor: f64,
+}
+
+/// Resolve a stored transform back into the math (`flow_transform.rs`
+/// owns the validation; a spec that passed `apply_transform` resolves).
+fn resolve_stored(spec: &StoredTransform) -> Result<crate::flow_transform::ResolvedTransform, String> {
+    crate::flow_transform::resolve_transform(
+        &spec.kind,
+        &serde_json::json!({
+            "T": spec.t, "W": spec.w, "M": spec.m, "A": spec.a,
+            "base": spec.base, "floor": spec.floor,
+        }),
+    )
+}
+
+/// The transformed columns: one `Vec<f32>` per transformed parameter,
+/// in `params` order (parallel to `LoadedSample::transforms`),
+/// materialised from the BASE column (compensated when active, else
+/// raw) on apply and recomputed on compensation apply/clear.
+#[derive(Debug)]
+struct Transformed {
+    params: Vec<String>,
+    columns: Vec<Vec<f32>>,
+}
+
 /// One loaded sample: its columns, in `param_names` order.
 #[derive(Debug)]
 struct LoadedSample {
@@ -155,19 +202,78 @@ struct LoadedSample {
     columns: Vec<Vec<f32>>,
     compensated: Option<Compensated>,
     compensation: FlowCompensationState,
+    /// The transforms applied per parameter, as replayable specs (#117).
+    transforms: Vec<StoredTransform>,
+    /// The transformed display-layer columns, or None when no parameter
+    /// carries a transform.
+    transformed: Option<Transformed>,
     last_used: Instant,
 }
 
 impl LoadedSample {
-    /// The column a reader sees: the compensated copy for a compensated
-    /// fluorochrome, the raw column for everything else.
-    fn readable_column(&self, index: usize) -> &[f32] {
+    /// The column a transform reads: the compensated copy for a
+    /// compensated fluorochrome, the raw column for everything else.
+    /// Never a transformed column — a transform always recomputes from
+    /// this base, so it can never compose on its own output.
+    fn base_column(&self, index: usize) -> &[f32] {
         if let Some(compensated) = &self.compensated {
             if let Some(at) = compensated.fluorochromes.iter().position(|f| f == &self.param_names[index]) {
                 return &compensated.columns[at];
             }
         }
         &self.columns[index]
+    }
+
+    /// The column a reader sees: the transformed copy for a transformed
+    /// parameter, the compensated copy for a compensated fluorochrome,
+    /// the raw column for everything else (raw → compensate → transform).
+    fn readable_column(&self, index: usize) -> &[f32] {
+        if let Some(transformed) = &self.transformed {
+            if let Some(at) = transformed.params.iter().position(|p| p == &self.param_names[index]) {
+                return &transformed.columns[at];
+            }
+        }
+        self.base_column(index)
+    }
+
+    /// Recompute every transformed column from its current base column
+    /// (#117): called whenever compensation is applied or cleared, so a
+    /// transform survives a matrix edit instead of going stale — and the
+    /// raw columns are never the transform's input.
+    fn recompute_transformed(&mut self) -> Result<(), String> {
+        if self.transformed.is_none() {
+            return Ok(());
+        }
+        // Compute the fresh columns first (immutable borrows only), then
+        // swap them in — the base and the display layer are separate
+        // borrows of `self` and cannot be held at once.
+        let mut fresh: Vec<Vec<f32>> = Vec::with_capacity(self.transforms.len());
+        for (i, spec) in self.transforms.iter().enumerate() {
+            let Some(index) = self.param_names.iter().position(|n| n == &spec.param) else {
+                // Parameter names are fixed at load, so this cannot
+                // happen — keep the old column (and the lengths aligned)
+                // rather than shifting every later parameter's column.
+                fresh.push(self.transformed.as_ref().map(|t| t.columns[i].clone()).unwrap_or_default());
+                continue;
+            };
+            let resolved = resolve_stored(spec)?;
+            let base = self.base_column(index);
+            fresh.push(
+                base.iter()
+                    .map(|v| {
+                        if v.is_finite() {
+                            crate::flow_transform::transform_value(&resolved, *v as f64) as f32
+                        } else {
+                            *v
+                        }
+                    })
+                    .collect(),
+            );
+        }
+        if let Some(transformed) = &mut self.transformed {
+            transformed.columns = fresh;
+        }
+        Ok(())
     }
 }
 
@@ -256,6 +362,8 @@ impl FlowStore {
                 columns,
                 compensated: None,
                 compensation: unapplied_compensation_state(),
+                transforms: vec![],
+                transformed: None,
                 last_used: Instant::now(),
             },
         );
@@ -281,20 +389,31 @@ impl FlowStore {
         Ok(info)
     }
 
-    /// Rewrite one parameter's column in place through `f` (seq 448,
-    /// F2b): the data transform. `pub(crate)`: the transform lane
-    /// (`flow_transform.rs`) resolves the transform into `f` and calls
-    /// this. Non-finite values are left alone (the transform is undefined
-    /// there, and a NaN must not become a display value). Returns the
-    /// event count plus the before/after stats of the parameter.
+    /// Transform one parameter's column (seq 448, F2b; #117, seq 594):
+    /// the transform runs over the BASE column (compensated when
+    /// active, else raw) into a fresh display-layer copy — the raw
+    /// columns are never mutated. `spec` is the replayable record of
+    /// the transform, so compensation apply/clear recomputes the display
+    /// column from the new base; re-applying the same parameter
+    /// recomputes from the base instead of composing. Non-finite values
+    /// are left alone (the transform is undefined there, and a NaN must
+    /// not become a display value). Returns the event count plus the
+    /// before/after stats of the parameter (`before` describes the base
+    /// column, `after` the transformed one). `pub(crate)`: the transform
+    /// lane (`flow_transform.rs`) resolves the transform into `spec`
+    /// and calls this.
     pub(crate) fn apply_transform(
         &self,
         sample_id: &str,
         param: &str,
-        f: &dyn Fn(f64) -> f64,
+        spec: &StoredTransform,
     ) -> Result<(usize, FlowParamStats, FlowParamStats), String> {
+        let resolved = resolve_stored(spec)?;
         let mut inner = self.samples.lock().map_err(|_| "Flow store lock is poisoned.".to_string())?;
-        let Some(sample) = inner.samples.get_mut(sample_id) else {
+        // Split borrows (see apply_compensation): `sample` borrows
+        // `samples` while `bytes` is a separate borrow (E0499).
+        let FlowStoreInner { samples, bytes, .. } = &mut *inner;
+        let Some(sample) = samples.get_mut(sample_id) else {
             return Err(format!("flow store: sample “{sample_id}” is not loaded"));
         };
         let Some(index) = sample.param_names.iter().position(|n| n == param) else {
@@ -302,13 +421,46 @@ impl FlowStore {
                 "flow store: sample “{sample_id}” has no parameter “{param}” (unknown parameter)"
             ));
         };
-        let before = param_stats(param, &sample.columns[index]);
-        for v in sample.columns[index].iter_mut() {
-            if v.is_finite() {
-                *v = f(*v as f64) as f32;
+        let before = param_stats(param, sample.base_column(index));
+        let column: Vec<f32> = sample
+            .base_column(index)
+            .iter()
+            .map(|v| {
+                if v.is_finite() {
+                    crate::flow_transform::transform_value(&resolved, *v as f64) as f32
+                } else {
+                    *v
+                }
+            })
+            .collect();
+        let after = param_stats(param, &column);
+        // The stored spec names the parameter it was applied to, whatever
+        // the caller put in `spec.param` — the record is the store's.
+        let mut stored = spec.clone();
+        stored.param = param.to_string();
+        match sample.transforms.iter().position(|t| t.param == param) {
+            Some(at) => {
+                sample.transforms[at] = stored;
+                if let Some(transformed) = &mut sample.transformed {
+                    transformed.columns[at] = column;
+                }
+            }
+            None => {
+                sample.transforms.push(stored);
+                match &mut sample.transformed {
+                    Some(transformed) => {
+                        transformed.params.push(param.to_string());
+                        transformed.columns.push(column);
+                    }
+                    None => {
+                        sample.transformed = Some(Transformed { params: vec![param.to_string()], columns: vec![column] });
+                    }
+                }
+                let new_bytes = sample.info.event_count as u64 * BYTES_PER_VALUE;
+                sample.info.bytes += new_bytes;
+                *bytes += new_bytes;
             }
         }
-        let after = param_stats(param, &sample.columns[index]);
         let event_count = sample.info.event_count;
         sample.last_used = Instant::now();
         Ok((event_count, before, after))
@@ -359,6 +511,10 @@ impl FlowStore {
             source,
             applied: true,
         };
+        // The base changed: every transformed column recomputes from the
+        // new compensated columns (#117) — the byte count is unchanged
+        // (same parameters transformed, same lengths).
+        sample.recompute_transformed()?;
         sample.info.bytes += new_bytes;
         *bytes += new_bytes;
         sample.last_used = Instant::now();
@@ -388,6 +544,9 @@ impl FlowStore {
             sample.info.bytes -= old_bytes;
         }
         sample.compensation.applied = false;
+        // The base reverted to raw: every transformed column recomputes
+        // from the raw columns (#117).
+        sample.recompute_transformed()?;
         sample.last_used = Instant::now();
         Ok(true)
     }
@@ -768,28 +927,51 @@ mod tests {
     }
 
     #[test]
-    fn apply_transform_rewrites_one_column_in_place() {
-        // Seq 448 (F2b): the store-level transform — only the named
-        // column changes, non-finite values are left alone, and the
-        // before/after stats describe the rewrite.
+    fn apply_transform_reads_base_and_keeps_raw_immutable() {
+        // Seq 448 (F2b), #117: the store-level transform — only the named
+        // column's READABLE values change, non-finite values are left
+        // alone, and the before/after stats describe the transform; the
+        // raw columns are never mutated, and re-applying recomputes from
+        // the base instead of composing.
         let store = FlowStore::with_budget(1024 * 1024);
         load_test_sample(&store);
-        let (events, before, after) = store
-            .apply_transform("s1", "CD4", &|x| x * 2.0)
-            .expect("transform applies");
+        let spec = StoredTransform {
+            param: "CD4".to_string(),
+            kind: "linear".to_string(),
+            t: 0.5,
+            w: 0.5,
+            m: 4.5,
+            a: 0.0,
+            base: 10.0,
+            floor: 0.0,
+        };
+        let (events, before, after) = store.apply_transform("s1", "CD4", &spec).expect("transform applies");
         assert_eq!(events, 5);
         assert_eq!(before.mean, Some(2.5));
         assert_eq!(after.mean, Some(5.0));
         let inner = store.samples.lock().unwrap();
         let sample = inner.samples.get("s1").unwrap();
-        assert_eq!(sample.columns[2], vec![1.0, 3.0, 5.0, 7.0, 9.0]);
+        assert_eq!(sample.readable_column(2), &[1.0, 3.0, 5.0, 7.0, 9.0]);
+        // The raw columns are untouched — the transform lives in the
+        // display layer, charged on top of the raw bytes.
+        assert_eq!(sample.columns[2], vec![0.5, 1.5, 2.5, 3.5, 4.5]);
         assert_eq!(sample.columns[0], vec![100.0, 200.0, 300.0, 400.0, 500.0]);
+        assert_eq!(sample.info.bytes, 5 * 3 * 4 + 5 * 4);
+        // Re-applying the same transform recomputes from the base (2x of
+        // raw), it does not compose (4x of raw).
+        drop(inner);
+        store.apply_transform("s1", "CD4", &spec).expect("re-apply applies");
+        let inner = store.samples.lock().unwrap();
+        let sample = inner.samples.get("s1").unwrap();
+        assert_eq!(sample.readable_column(2), &[1.0, 3.0, 5.0, 7.0, 9.0]);
+        assert_eq!(sample.info.bytes, 5 * 3 * 4 + 5 * 4, "re-apply charges no new bytes");
         // The guard stays alive past the last `sample` use (no early drop),
         // and apply_transform re-locks this same non-reentrant Mutex — drop
         // it explicitly first, or the error-path calls deadlock (gate hang).
         drop(inner);
-        assert!(store.apply_transform("no-such", "CD4", &|x| x).is_err());
-        assert!(store.apply_transform("s1", "no-such", &|x| x).is_err());
+        let bad = StoredTransform { param: "CD4".to_string(), ..spec.clone() };
+        assert!(store.apply_transform("no-such", "CD4", &bad).is_err());
+        assert!(store.apply_transform("s1", "no-such", &bad).is_err());
     }
 
     #[test]
@@ -1011,5 +1193,87 @@ mod tests {
         let state = store.get_compensation("spill").expect("get succeeds").expect("sample loaded");
         assert!(!state.applied);
         assert!(store.get_compensation("missing").expect("get succeeds").is_none());
+    }
+
+    // ── #117 (2.0.10, seq 594): transform honours compensation ────────
+
+    fn log_spec(param: &str) -> StoredTransform {
+        StoredTransform {
+            param: param.to_string(),
+            kind: "log".to_string(),
+            t: 262144.0,
+            w: 0.5,
+            m: 4.5,
+            a: 0.0,
+            base: 10.0,
+            floor: 0.0,
+        }
+    }
+
+    #[test]
+    fn transform_honours_compensation_and_keeps_raw_immutable() {
+        // The #117 repro, on the Rust store: compensate with the
+        // non-identity spill matrix, then transform FL1-A with log —
+        // the readable column must be log(COMPENSATED), the before stats
+        // must describe the compensated input (mean 219.00506, not raw
+        // 250), and the raw columns must be untouched. Pre-fix the
+        // transform rewrote the raw column in place: getColumn kept
+        // returning the untransformed compensated values and the raw
+        // data was permanently overwritten.
+        let store = FlowStore::with_budget(1024 * 1024);
+        load_spill_sample(&store);
+        store
+            .apply_compensation("spill", spill_fluorochromes(), spill_matrix(), "file".to_string())
+            .expect("apply succeeds");
+        let (events, before, after) = store
+            .apply_transform("spill", "FL1-A", &log_spec("FL1-A"))
+            .expect("transform applies");
+        assert_eq!(events, 4);
+        assert!((before.mean.unwrap() - 219.00506).abs() < 1e-3, "before must be the compensated mean: {:?}", before.mean);
+        assert!((after.mean.unwrap() - 0.30423).abs() < 1e-3, "after must be the log mean: {:?}", after.mean);
+        let inner = store.samples.lock().unwrap();
+        let sample = inner.samples.get("spill").unwrap();
+        close(sample.readable_column(0)[0], 0.22755, "transformed FL1-A event 0");
+        close(sample.readable_column(0)[3], 0.36134, "transformed FL1-A event 3");
+        // The raw columns are untouched, and the transformed copy is
+        // charged on top of raw + compensated (4 × 3 × 4 B each).
+        assert_eq!(sample.columns[0], vec![100.0, 200.0, 300.0, 400.0]);
+        assert_eq!(sample.info.bytes, 4 * 3 * 4 + 4 * 3 * 4 + 4 * 4);
+        // An untransformed fluorochrome still reads its compensated column.
+        close(sample.readable_column(1)[0], 189.47533, "FL2-A still compensated");
+        drop(inner);
+        // Re-applying the same transform recomputes from the base — it
+        // does not compose (log(log(x)) would pile at the floor).
+        store.apply_transform("spill", "FL1-A", &log_spec("FL1-A")).expect("re-apply applies");
+        let inner = store.samples.lock().unwrap();
+        let sample = inner.samples.get("spill").unwrap();
+        close(sample.readable_column(0)[0], 0.22755, "re-applied FL1-A event 0");
+        drop(inner);
+        // Re-applying compensation with an edited matrix recomputes the
+        // transform from the NEW compensated base (M2: FL1-A = raw FL1-A
+        // − 0.1 × raw FL2-A = [80, 160, 240, 320]). Pre-fix the raw
+        // column already held log(compensated), so the re-compensation
+        // read 0.22755 − 0.1 × 200 < 0 and floored to 0.
+        store
+            .apply_compensation(
+                "spill",
+                spill_fluorochromes(),
+                vec![vec![1.0, 0.1, 0.0], vec![0.0, 1.0, 0.0], vec![0.0, 0.0, 1.0]],
+                "manual".to_string(),
+            )
+            .expect("re-apply succeeds");
+        let inner = store.samples.lock().unwrap();
+        let sample = inner.samples.get("spill").unwrap();
+        close(sample.readable_column(0)[0], 0.21879, "re-compensated FL1-A event 0");
+        close(sample.readable_column(1)[0], 200.0, "re-compensated FL2-A event 0");
+        drop(inner);
+        // Clearing compensation recomputes the transform from RAW
+        // (log(100) ~ 0.24032) — pre-fix it returned the baked
+        // log(compensated) value 0.22755.
+        assert!(store.clear_compensation("spill").expect("clear succeeds"));
+        let inner = store.samples.lock().unwrap();
+        let sample = inner.samples.get("spill").unwrap();
+        close(sample.readable_column(0)[0], 0.24032, "cleared FL1-A event 0");
+        assert_eq!(sample.columns[0], vec![100.0, 200.0, 300.0, 400.0]);
     }
 }

@@ -397,11 +397,11 @@ export interface TransformFlowParameterJobArgs {
 }
 
 /** Apply one display transform to one parameter of a loaded sample (seq
- *  448, F2b): the Rust store rewrites the column in place (the data
- *  transform) and the sample node records it, so the `.hlx` file knows
+ *  448, F2b): the store transforms the base column (compensated when
+ *  active, else raw) into a display-layer copy — raw is never mutated
+ *  (#117) — and the sample node records it, so the `.hlx` file knows
  *  what was applied. A parameter that already carries a transform is
- *  refused — the store keeps no raw copy, so a second application would
- *  compose silently; reload the sample to start from raw values. Returns
+ *  refused — reload the sample to start from raw values. Returns
  *  the before/after stats of the parameter — never event arrays. */
 export async function executeTransformFlowParameter(
   deps: FlowJobDeps,

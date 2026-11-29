@@ -101,6 +101,7 @@ import {
   significanceThreshold,
 } from "../src/stats/grouped/multiple-t-tests";
 import { analyzedOf } from "../src/stats/report/analyzed";
+import { gamesHowellPairR } from "../src/stats/grouped/two-way-anova";
 import { checksOf } from "../src/stats/report/checks";
 import { conclusionOf } from "../src/stats/report/conclusion";
 import { transformTable } from "../src/lib/transform";
@@ -285,7 +286,7 @@ import type { McpJob } from "../src/native";
 import { nestedMeans } from "../src/stats/nested/base";
 import { runNestedTTest } from "../src/stats/nested/nested-t-test";
 import { AMBIGUOUS_DEPENDENCY_THRESHOLD, applyFitOptions, applyUnstableFlags, derivedSources, ecAnything, fitModelSpec, fitSummaryStatements, identifyUnstableParameters, modelSpec, parameterDependencies, prepareFit, UNSTABLE_CONDITION_THRESHOLD, type DerivedRow, type ModelSpec } from "../src/stats/xy/nonlinear-fit";
-import { adjustComparisonRows, adjustFdrComparisonRows, adjustFdrPValues, adjustPValues, describe, describedBy, incompleteRows, missingColumn, R_EFFECT_CI, rVec } from "../src/stats/column/base";
+import { adjustComparisonRows, adjustFdrComparisonRows, adjustFdrPValues, adjustPValues, describe, describedBy, incompleteRows, missingColumn, R_CRIT, R_EFFECT_CI, R_PTUKEY, rVec } from "../src/stats/column/base";
 import { analysisTitle, titleAfterApply } from "../src/stats/index";
 import { droppedPredictorsNote, selectPredictors } from "../src/stats/multiple/predictors";
 import { hclustAvgSilhouette, hclustClusterWithinSs, hclustDistanceMatrix, hclustSuggestedK, hclustWithinSs } from "../src/stats/multiple/hierarchical-clustering";
@@ -331,6 +332,7 @@ import { addForestPlot } from "../src/views/graphs/forest-plot";
 import { addScreePlot } from "../src/views/graphs/scree-plot";
 import { addEstimationPlot, estimationDiffLabel } from "../src/views/graphs/estimation-plot";
 import { FLOW_FIXTURE_PARAMS, FLOW_FIXTURE_SAMPLE_ID, generateFixtureSample, loadFixtureSample } from "../src/flow/fixture";
+import type { FcsImportSummary } from "../src/flow/fcs";
 import { bin2D, downsampleIndices, FLOW_SCATTER_CAP, histogram1D, pointDensities, smoothGrid } from "../src/flow/density";
 import { getColumn, listSamples, sampleStats, unloadSample } from "../src/flow/store";
 import { buildFlowContourPlot, buildFlowDensityPlot, buildFlowDotPlot, buildFlowHistogram, buildFlowPseudocolorPlot } from "../src/flow/viewer";
@@ -12869,6 +12871,60 @@ check("two-way ANOVA post-hoc diff is exact at 1e13 scale (BUG-REPORT #112, seq 
   } as AnalysisParams);
   close(diffAt(rm, "Row 1"), -0.041015625, "RM sphericity-assumed tukey Row 1");
   close(diffAt(rm, "Row 2"), -0.0400390625, "RM sphericity-assumed tukey Row 2");
+});
+
+// BUG-REPORT #120 (seq 596): two-way ANOVA Games–Howell centered both cells
+// by a COMMON origin (a[1]) before taking their variances — the #112 fix's
+// shift. When cell a sits near 1e13 and cell b near 0, b - a[1] rounds every
+// b value to -1e13, so var(b) collapses to 0: vb is 0 instead of 1e-8/3 and
+// the Welch df is exactly 1 instead of 1.0000000267.
+// No ComparisonRow field shows this: the diff rounds to the same double
+// either way, the CI half-width moves ~1e-7 (below the 0.002 ULP at 1e13),
+// and R's ptukey underflows to P = 0 at |t| ~ 2e13 either way (verified:
+// the pre-fix end-to-end run returns p 0, diff 1e13+0.5, low/high
+// 9999999999994.146/10000000000006.854). So the pin reads va/vb/w straight
+// out of the pair's R: the Games–Howell fragment is exported as
+// gamesHowellPairR, and the check evaluates it on the bug's cells and
+// asserts the variances and Welch df — pre-fix vb is 0 and w is exactly 1.
+// The exact values are mpmath 50-digit (va = 0.25, vb = 1e-8/3,
+// w = 1.0000000266666667). Row 2 carries wide scatter (spread 5000): the
+// 1e13-vs-0 group gap makes the total SS ~2.4e26, so Row 1's own scatter
+// (~0.5) alone trips the main ANOVA's flat check (residual SS <= 1e-20 *
+// total SS); Row 2's residual SS (~2.5e7) clears it, and Games–Howell uses
+// only each pair's own cells, so Row 2 does not touch the Row 1 comparison.
+check("two-way ANOVA Games-Howell variances use each cell's own origin at 1e13 scale (BUG-REPORT #120, seq 596)", async () => {
+  const data: TableData = {
+    columns: ["Title", "A:Y1", "A:Y2", "A:Y3", "B:Y1", "B:Y2", "B:Y3"],
+    rows: [
+      ["Row 1", "10000000000000", "10000000000001", null, "0", "0.0001", "0.0002"],
+      ["Row 2", "10000000010000", "10000000015000", null, "0", "2500", "5000"],
+    ],
+    groups: 2,
+    replicates: 3,
+  };
+  const out = await runAnalysis("two-way-anova", data, {
+    design: "ordinary",
+    posthoc: "games-howell",
+    posthocTarget: "groups",
+  } as AnalysisParams);
+  if ("error" in out) throw new Error(`two-way ANOVA failed: ${out.error}`);
+  const c = out.comparisons!.find((c) => c.group1 === "A (Row 1)" && c.group2 === "B (Row 1)");
+  ok(c, `no A-vs-B Row 1 comparison in ${JSON.stringify(out.comparisons)}`);
+  // The diff rounds to the same double either way; pin it sane, not exact.
+  ok(c.diff != null && Math.abs(c.diff - 10000000000000.5) < 0.01, `diff: got ${c.diff}, want 1e13+0.5`);
+  // The pair's own variances and Welch df, out of its R: pre-fix vb is 0
+  // and w is exactly 1.
+  const v = await evalNamedVector(
+    `${R_PTUKEY};${R_CRIT};${gamesHowellPairR([1e13, 1e13 + 1], [0, 1e-4, 2e-4], 2)};c(va=va,vb=vb,w=w)`,
+  );
+  const close = (got: number | null | undefined, want: number, label: string) =>
+    ok(
+      got != null && Math.abs(got - want) <= Math.abs(want) * 1e-12 + 1e-18,
+      `${label}: got ${got}, want ${want}`,
+    );
+  close(v.va, 0.25, "va");
+  close(v.vb, 1e-8 / 3, "vb");
+  close(v.w, 1.0000000266666667, "Welch df");
 });
 
 // Seq 314 — Scheirer-Ray-Hare: the H statistics are the Type I sequential sums of
@@ -46391,6 +46447,7 @@ import { availableUpdateFor, isUpdateOfferable, UPDATE_OFFER_DELAY_MS } from "..
 import { clearPin, loadPins, pinnedVersion, savePin } from "../src/marketplace/pins";
 import { createMemoryStorage } from "../src/marketplace/storage";
 import { checkPluginDependency, pluginDependencyNotice } from "../src/plugins/workflow-dependency";
+import { persistedEntrySource } from "../src/plugins/loader";
 import { MARKETPLACE_INSTALLED_KEY, MarketplaceStore, type MarketplaceStoreDeps } from "../src/marketplace/store";
 import type {
   PluginAnalysisSpecJson,
@@ -46434,6 +46491,10 @@ function fakeLoaderPort(): PluginLoaderPort & { enabledIds: Set<string> } {
         errors.push("plugin.json must list at least one analysis under “analyses”.");
       }
       if (errors.length) return { errors };
+      // Mirror the real loader: the entry file's source rides the parsed
+      // package (seq 598) so the store can launch the frame on enable.
+      const entryFile = typeof v.entry === "string" ? zip.file(v.entry) : null;
+      const entrySource = entryFile ? await entryFile.async("string") : undefined;
       return {
         package: {
           manifest: {
@@ -46444,9 +46505,11 @@ function fakeLoaderPort(): PluginLoaderPort & { enabledIds: Set<string> } {
             author: (v.author as string).trim(),
             license: (v.license as string).trim(),
             permissions: [...(v.permissions as PluginPermission[])],
+            ...(typeof v.entry === "string" ? { entry: v.entry } : {}),
           },
           analyses: v.analyses as PluginAnalysisSpecJson[],
           warnings: [],
+          ...(entrySource !== undefined ? { entrySource } : {}),
         },
       };
     },
@@ -46454,6 +46517,9 @@ function fakeLoaderPort(): PluginLoaderPort & { enabledIds: Set<string> } {
       if (existingIds.includes(parsed.manifest.id)) {
         return { errors: [`Plugin “${parsed.manifest.id}” is already installed.`] };
       }
+      // Mirror the real loader: the entry source is persisted on the
+      // record (seq 598), subject to the same persistence cap.
+      const entrySource = persistedEntrySource(parsed.entrySource);
       return {
         record: {
           manifest: parsed.manifest,
@@ -46462,6 +46528,7 @@ function fakeLoaderPort(): PluginLoaderPort & { enabledIds: Set<string> } {
           installedAt: new Date().toISOString(),
           grantedPermissions: [],
           source,
+          ...(entrySource !== undefined ? { entrySource } : {}),
         },
       };
     },
@@ -46543,6 +46610,94 @@ async function m2Install(store: MarketplaceStore, listing: MarketplaceListing, v
   const installed = await store.installListing(listing, version);
   if ("errors" in installed) throw new Error(`install failed: ${installed.errors.join(" ")}`);
   return installed.record;
+}
+
+/**
+ * Build an entry-bearing plugin zip in memory (seq 598): the hello
+ * analysis plus a panel entry file — the shape the LabForge plugin has
+ * (a UI-only panel is the product). Returns the zip bytes, their sha256
+ * for the listing, and the entry source itself.
+ */
+async function m2EntryPluginZip(
+  entrySource = "window.titer && window.titer.call(\"titer.readTable\", {});",
+): Promise<{ bytes: Uint8Array; sha256: string; source: string }> {
+  const zip = new JSZip();
+  zip.file(
+    "plugin.json",
+    JSON.stringify({
+      id: "example.hello-panel",
+      name: "Hello Panel",
+      version: "1.0.0",
+      apiVersion: "3.0",
+      author: "Titer example author",
+      license: "MIT",
+      description: "The smallest panel plugin: one analysis plus an entry file.",
+      permissions: ["read-table"],
+      entry: "entry.js",
+      analyses: [
+        {
+          compute: { code: "c(mean_value=mean(g0))", kind: "r" },
+          description: "The mean of the first data column.",
+          id: "hello-mean",
+          label: "Hello mean",
+          minColumns: 1,
+          notes: "The mean of the first column.",
+          parameters: [],
+          questions: [],
+          tableTypes: ["column"],
+        },
+      ],
+    }),
+  );
+  zip.file("entry.js", entrySource);
+  zip.file("README.md", "# Hello Panel\n");
+  const bytes = new Uint8Array(await zip.generateAsync({ type: "uint8array" }));
+  return { bytes, sha256: await sha256Hex(bytes), source: entrySource };
+}
+
+/** The marketplace listing for the entry-bearing fixture zip above. */
+function m2EntryListing(sha256: string): MarketplaceListing {
+  const downloadUrl =
+    "https://raw.githubusercontent.com/smitpatel316/titer-marketplace/main/plugins/example.hello-panel/1.0.0/hello-panel-1.0.0.zip";
+  return {
+    id: "example.hello-panel",
+    name: "Hello Panel",
+    version: "1.0.0",
+    apiVersion: "3.0",
+    author: "Titer example author",
+    license: "MIT",
+    description: "The smallest panel plugin: one analysis plus an entry file.",
+    downloadUrl,
+    sha256,
+    readme:
+      "https://raw.githubusercontent.com/smitpatel316/titer-marketplace/main/plugins/example.hello-panel/1.0.0/README.md",
+    screenshots: [],
+    bundled: true,
+    versions: [
+      {
+        version: "1.0.0",
+        publishedAt: "2026-11-10T10:00:00Z",
+        changelog: "First release.",
+        downloadUrl,
+        sha256,
+        bundledFile: "hello-panel-1.0.0.zip",
+      },
+    ],
+  };
+}
+
+/** The real loader bound to the store's loader port (as wiring.ts does). */
+async function m2RealLoaderPort(): Promise<PluginLoaderPort> {
+  const loaderModule = await import("../src/plugins/loader");
+  return {
+    loadPluginFromZip: loaderModule.loadPluginFromZip,
+    installPlugin: loaderModule.installPlugin,
+    requestEnable: loaderModule.requestEnable,
+    confirmEnable: loaderModule.confirmEnable,
+    disablePlugin: loaderModule.disablePlugin,
+    rehydrateEnabledPlugin: loaderModule.rehydrateEnabledPlugin,
+    pluginReviewLines: loaderModule.pluginReviewLines,
+  };
 }
 
 /** One valid listing as plain JSON, for the invalid-index cases. */
@@ -47306,6 +47461,185 @@ check("r2-5 store: disable/uninstall through the marketplace store tear the fram
   ok(!("errors" in removed), `uninstall failed: ${"errors" in removed ? removed.errors.join(" ") : ""}`);
   strictEqual(isPluginWebviewRunning("example.hello-analysis"), false, "uninstall must tear the frame down");
   strictEqual(store.getInstalled("example.hello-analysis"), undefined, "uninstall must remove the record");
+  teardownAllPluginWebviews();
+  clearPluginRegistry();
+});
+
+// Seq 598 (LabForge E2E on shipped 2.0.9): the LabForge plugin installed
+// and enabled fine, but its panel frame never rendered — the entry source
+// lived only in the store's in-memory cache, so after the app restart
+// there was nothing to launch the frame from. The fix persists the entry
+// source on the installed record and relaunches the frame when a fresh
+// store loads it. Pre-fix this pin fails at the restart assertions: the
+// reloaded store leaves no frame running.
+check("plugin-panel-598: install → enable → restart: the panel frame relaunches from the persisted entry source", async () => {
+  const { clearPluginRegistry, getPluginWebview, isPluginWebviewRunning, teardownAllPluginWebviews } =
+    await import("../src/plugins/index");
+  const port = await m2RealLoaderPort();
+  clearPluginRegistry();
+  teardownAllPluginWebviews();
+  const storage = createMemoryStorage();
+  const built = await m2EntryPluginZip();
+  const store = new MarketplaceStore(
+    m2StoreDeps({ loader: port, storage, loadBundledZip: async () => built.bytes }),
+  );
+  const installed = await store.installListing(m2EntryListing(built.sha256));
+  if ("errors" in installed) throw new Error(`install failed: ${installed.errors.join(" ")}`);
+  strictEqual(
+    installed.record.entrySource,
+    built.source,
+    "install must persist the entry source on the record (seq 598)",
+  );
+  // The record in storage carries the source — that is what survives the restart.
+  const persisted = JSON.parse(storage.getItem(MARKETPLACE_INSTALLED_KEY) ?? "[]") as { entrySource?: string }[];
+  strictEqual(persisted[0]?.entrySource, built.source, "the stored record must carry the entry source");
+  store.requestEnable("example.hello-panel");
+  store.confirmEnable("example.hello-panel", ["read-table"]);
+  strictEqual(
+    isPluginWebviewRunning("example.hello-panel"),
+    true,
+    "enable must launch the frame from the record's entry source",
+  );
+  strictEqual(
+    getPluginWebview("example.hello-panel")?.source,
+    built.source,
+    "the frame must run the persisted entry source",
+  );
+  // Simulate the restart: the process dies, so the frames — and the
+  // registry — die with it. A fresh store over the same storage is the
+  // new process.
+  teardownAllPluginWebviews();
+  clearPluginRegistry();
+  strictEqual(isPluginWebviewRunning("example.hello-panel"), false, "the restart simulation must start with no frame");
+  const reloaded = new MarketplaceStore(m2StoreDeps({ loader: port, storage }));
+  strictEqual(reloaded.getInstalled("example.hello-panel")?.status, "enabled");
+  strictEqual(
+    isPluginWebviewRunning("example.hello-panel"),
+    true,
+    "restart must relaunch the frame from the persisted entry source (seq 598) — the panel must render after a restart",
+  );
+  strictEqual(
+    getPluginWebview("example.hello-panel")?.source,
+    built.source,
+    "the relaunched frame must run the same entry source",
+  );
+  teardownAllPluginWebviews();
+  clearPluginRegistry();
+});
+
+// Seq 598, legacy records: a plugin installed under 2.0.9 has an enabled
+// record with NO persisted entry source — the restart relaunch above has
+// nothing to launch from. Opening its panel recovers the source instead:
+// the installed version is re-downloaded from the index (hash-verified,
+// id- and version-checked like an install), persisted on the record, and
+// the frame launches. No reinstall needed.
+check("plugin-panel-598-heal: a pre-2.0.10 record without a persisted entry source recovers its panel on Open", async () => {
+  const { clearPluginRegistry, getPluginWebview, isPluginWebviewRunning, teardownAllPluginWebviews } =
+    await import("../src/plugins/index");
+  const port = await m2RealLoaderPort();
+  clearPluginRegistry();
+  teardownAllPluginWebviews();
+  const built = await m2EntryPluginZip();
+  const storage = createMemoryStorage();
+  // Seed the record exactly as 2.0.9 stored it: enabled, entry named,
+  // no entrySource persisted.
+  const parsed = await port.loadPluginFromZip(built.bytes, "hello-panel-1.0.0.zip");
+  if ("errors" in parsed) throw new Error(`hello-panel fixture failed to parse: ${parsed.errors.join(" ")}`);
+  storage.setItem(
+    MARKETPLACE_INSTALLED_KEY,
+    JSON.stringify([
+      {
+        manifest: parsed.package.manifest,
+        analyses: parsed.package.analyses,
+        status: "enabled",
+        installedAt: new Date(M2_NOW).toISOString(),
+        grantedPermissions: ["read-table"],
+        source: { kind: "zip", name: "hello-panel-1.0.0.zip" },
+      },
+    ]),
+  );
+  const store = new MarketplaceStore(
+    m2StoreDeps({ loader: port, storage, loadBundledZip: async () => built.bytes }),
+  );
+  strictEqual(store.getInstalled("example.hello-panel")?.status, "enabled");
+  strictEqual(
+    store.getInstalled("example.hello-panel")?.entrySource,
+    undefined,
+    "the seeded legacy record must carry no entry source",
+  );
+  strictEqual(
+    isPluginWebviewRunning("example.hello-panel"),
+    false,
+    "a legacy record has no source to relaunch from on restart",
+  );
+  // The panel dialog's recovery path: re-download from the index.
+  store.loadIndexFromText(JSON.stringify({ formatVersion: 1, listings: [m2EntryListing(built.sha256)] }));
+  const recovered = await store.relaunchPanelFrame("example.hello-panel");
+  ok("session" in recovered, `recovery failed: ${JSON.stringify(recovered)}`);
+  if ("session" in recovered) {
+    strictEqual(recovered.session.source, built.source, "the recovered frame must run the entry source");
+  }
+  strictEqual(isPluginWebviewRunning("example.hello-panel"), true, "recovery must start the frame");
+  strictEqual(
+    getPluginWebview("example.hello-panel")?.source,
+    built.source,
+    "the recovered frame must run the entry source",
+  );
+  strictEqual(
+    store.getInstalled("example.hello-panel")?.entrySource,
+    built.source,
+    "recovery must persist the entry source on the record",
+  );
+  const persisted = JSON.parse(storage.getItem(MARKETPLACE_INSTALLED_KEY) ?? "[]") as { entrySource?: string }[];
+  strictEqual(persisted[0]?.entrySource, built.source, "the recovered source must be in storage");
+  // Idempotent: a second recovery returns the running session.
+  const again = await store.relaunchPanelFrame("example.hello-panel");
+  ok("session" in again, `second recovery failed: ${JSON.stringify(again)}`);
+  if ("session" in again && "session" in recovered) {
+    strictEqual(again.session, recovered.session, "a second recovery must return the running session");
+  }
+  teardownAllPluginWebviews();
+  clearPluginRegistry();
+});
+
+// Seq 598, persistence cap: the record lives in localStorage, whose
+// quota is a few MB — an unbounded entry source would make persisting
+// throw and break the install. Over the cap the plugin still installs
+// and enables (its analyses run); it just has no persisted source, so
+// no frame can launch.
+check("plugin-panel-598-cap: an entry source over the persistence cap still installs, but is not persisted", async () => {
+  const { clearPluginRegistry, isPluginWebviewRunning, teardownAllPluginWebviews } =
+    await import("../src/plugins/index");
+  const { MAX_PERSISTED_ENTRY_SOURCE_BYTES } = await import("../src/plugins/loader");
+  const port = await m2RealLoaderPort();
+  clearPluginRegistry();
+  teardownAllPluginWebviews();
+  const big = `// ${"x".repeat(MAX_PERSISTED_ENTRY_SOURCE_BYTES + 1024)}`;
+  const built = await m2EntryPluginZip(big);
+  const storage = createMemoryStorage();
+  const store = new MarketplaceStore(
+    m2StoreDeps({ loader: port, storage, loadBundledZip: async () => built.bytes }),
+  );
+  const installed = await store.installListing(m2EntryListing(built.sha256));
+  if ("errors" in installed) throw new Error(`install failed: ${installed.errors.join(" ")}`);
+  strictEqual(installed.record.status, "disabled");
+  strictEqual(
+    installed.record.entrySource,
+    undefined,
+    "an over-cap entry source must not be persisted on the record",
+  );
+  store.requestEnable("example.hello-panel");
+  store.confirmEnable("example.hello-panel", ["read-table"]);
+  strictEqual(
+    store.getInstalled("example.hello-panel")?.status,
+    "enabled",
+    "the plugin must still enable — its analyses run",
+  );
+  strictEqual(
+    isPluginWebviewRunning("example.hello-panel"),
+    false,
+    "no frame can launch without a persisted entry source",
+  );
   teardownAllPluginWebviews();
   clearPluginRegistry();
 });
@@ -48482,6 +48816,184 @@ check("flow-f1c: FCS 2.0–3.2 reader (flow-fcs 0.6.0) into the event store + ti
   strictEqual(isFlowEnabled(), false);
 });
 
+// ── BUG-REPORT #118 (Plane seq 595) ──────────────────────────────────────
+// Split-brain isFlowEnabled / setFlowEnabled: src/flow/index.ts exported
+// the localStorage-persisted implementation from src/flow/store.ts, but
+// src/store/mcp-flow.ts imported a separate unpersisted boolean from
+// src/flow/feature-flag.ts. Enabling Flow via the index (or
+// localStorage.setItem("titer.flow.enabled", "1")) left the executors'
+// flag false, so all four MCP flow jobs still refused with "The FlowJo
+// module is off". Pre-fix this fails at the executeImportFcs call: the
+// toggle is on via the index, yet the job refuses. Post-fix the single
+// persisted flag is shared by all four files, so the import succeeds.
+check("flow-118: one persisted flow flag — enabling via src/flow/index.ts enables the MCP flow executors", async () => {
+  const flowIndex = await import("../src/flow/index");
+  const flowStore = await import("../src/flow/store");
+  const flowFlag = await import("../src/flow/feature-flag");
+  const flowMod = await import("../src/store/mcp-flow");
+  strictEqual(flowIndex.isFlowEnabled(), false, "the flow module must start off");
+  strictEqual(flowStore.isFlowEnabled(), false, "the store must agree the module starts off");
+  strictEqual(flowFlag.isFlowEnabled(), false, "the feature flag must agree the module starts off");
+  // Enable through the public index surface — the Settings toggle's path.
+  flowIndex.setFlowEnabled(true);
+  try {
+    strictEqual(flowStore.isFlowEnabled(), true, "the store must see the flag the index set");
+    strictEqual(flowFlag.isFlowEnabled(), true, "the feature flag must see the flag the index set");
+    // The import job must now run, not refuse with "The FlowJo module is off".
+    const nodes: Record<string, ProjectNode> = {};
+    let revision = 1;
+    const getState = () =>
+      ({
+        nodes,
+        rootOrder: [],
+        childOrder: {},
+        activeNodeId: null,
+        revision,
+        projectName: "flow-118 pin",
+      }) as unknown as DocumentState;
+    const summary: FcsImportSummary = {
+      sampleId: "flow-118-sample",
+      name: "Flow 118",
+      sourcePath: "tests/testdata/fcs/f1c-f32-3.2.fcs",
+      version: "3.2",
+      eventCount: 4,
+      parameters: [
+        { name: "FSC-A", bits: 32, range: 262144 },
+        { name: "FL1-A", bits: 32, range: 262144 },
+      ],
+      datasets: [{ index: 0, parameters: 2, events: 4 }],
+      spillover: null,
+      normalisations: [],
+      warnings: [],
+      store: { sampleId: "flow-118-sample", name: "Flow 118", eventCount: 4, parameterCount: 2, bytes: 32 },
+    };
+    const createFlowSample = (ref: FlowSampleRef) => {
+      const id = ref.sampleId;
+      nodes[id] = createSampleNode(id, ref.name, ref);
+      revision++;
+      return id;
+    };
+    const out = await flowMod.executeImportFcs(
+      { getState, createFlowSample, importFcs: async () => summary },
+      { path: "tests/testdata/fcs/f1c-f32-3.2.fcs" },
+      "project-1",
+    );
+    strictEqual((out.result as { sample_id: string }).sample_id, "flow-118-sample");
+    strictEqual(out.created?.sample_id, "flow-118-sample");
+    ok(nodes["flow-118-sample"]?.type === "sample", "the import must create the sample node");
+  } finally {
+    flowIndex.setFlowEnabled(false);
+  }
+  strictEqual(flowIndex.isFlowEnabled(), false, "the pin must leave the flow toggle off");
+  strictEqual(flowStore.isFlowEnabled(), false, "the pin must leave the store flag off");
+  strictEqual(flowFlag.isFlowEnabled(), false, "the pin must leave the feature flag off");
+});
+
+// BUG-REPORT #116 (Plane seq 593, 2.0.10): every new Flow
+// #[tauri::command] omits rename_all = "snake_case", so Tauri 2 expects
+// camelCase invoke keys (sampleId, paramNames, sourcePath) while every TS
+// Flow client sent snake_case (sample_id, param_names, source_path).
+// Every Flow command failed at runtime with "missing required key
+// sampleId", and flow_import_fcs silently dropped sample_id overrides
+// (Option<String> arrived as None, so the id fell back to the derived
+// default). Direction chosen: camelCase on the wire — Tauri 2's default
+// and every other invoke call in the app (src/native.ts: pngPath,
+// displayName, sourcePath). This pin derives the expected keys from the
+// Rust command signatures and asserts the TS clients send exactly those
+// keys — a pin against InMemoryFlowStore alone cannot prove this fix,
+// the wire keys are the fix.
+check("flow-210-116: Flow Tauri invoke keys are camelCase, matching the Rust command parameters (#116)", () => {
+  const toCamel = (snake: string): string => snake.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+  // Split on top-level commas only (commas inside State<'_, FlowStore>
+  // and other generics do not separate parameters).
+  const splitTopLevel = (s: string): string[] => {
+    const out: string[] = [];
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] === "<") depth++;
+      else if (s[i] === ">") depth--;
+      else if (s[i] === "," && depth === 0) {
+        out.push(s.slice(start, i));
+        start = i + 1;
+      }
+    }
+    out.push(s.slice(start));
+    return out;
+  };
+  // 1. Expected wire keys, derived from the real Rust command signatures.
+  const rustFiles = ["src-tauri/src/flow.rs", "src-tauri/src/flow_store.rs", "src-tauri/src/flow_transform.rs"];
+  const expected = new Map<string, string[]>();
+  for (const file of rustFiles) {
+    const src = readFileSync(file, "utf8");
+    for (const m of src.matchAll(/#\[tauri::command\]\s*pub fn (\w+)\(([^)]*)\)/g)) {
+      const keys = splitTopLevel(m[2])
+        .map((p) => p.trim().split(":")[0]?.trim() ?? "")
+        .filter((p) => /^[a-z_][a-z0-9_]*$/.test(p) && p !== "state")
+        .map(toCamel);
+      expected.set(m[1], [...keys].sort());
+    }
+  }
+  strictEqual(expected.size, 12, `expected 12 Flow commands, found ${expected.size}: ${[...expected.keys()].join(", ")}`);
+  // 2. The keys each TS client actually sends, per command.
+  const topLevelKeys = (src: string, openIdx: number): string[] => {
+    let depth = 0;
+    let i = openIdx;
+    for (; i < src.length; i++) {
+      if (src[i] === "{") depth++;
+      else if (src[i] === "}") {
+        depth--;
+        if (depth === 0) break;
+      }
+    }
+    const body = src.slice(openIdx + 1, i);
+    const keys: string[] = [];
+    let d = 0;
+    let start = 0;
+    for (let j = 0; j <= body.length; j++) {
+      const c = body[j];
+      if (c === "{" || c === "[" || c === "(") d++;
+      else if (c === "}" || c === "]" || c === ")") d--;
+      else if ((c === "," || j === body.length) && d === 0) {
+        const key = body.slice(start, j).trim().split(":")[0]?.trim();
+        if (key) keys.push(key);
+        start = j + 1;
+      }
+    }
+    return keys.sort();
+  };
+  const found = new Map<string, string[][]>();
+  for (const file of ["src/flow/store.ts", "src/flow/fcs.ts", "src/flow/transforms.ts"]) {
+    const src = readFileSync(file, "utf8");
+    for (const m of src.matchAll(/invoke<[^<>]*>\(\s*"([a-z_][a-z0-9_]*)"\s*(,\s*\{)?/g)) {
+      const command = m[1];
+      const keys = m[2] ? topLevelKeys(src, m.index + m[0].lastIndexOf("{")) : [];
+      ok(!keys.some((k) => k.includes("_")), `${file}: ${command} still sends a snake_case key (${keys.join(", ")})`);
+      if (!found.has(command)) found.set(command, []);
+      found.get(command)!.push(keys);
+    }
+  }
+  // 3. Every command's call sites send exactly the keys Rust expects.
+  // flow_load_sample_file has no TS caller yet (registered in main.rs
+  // only); every other command must have at least one.
+  for (const [command, want] of expected) {
+    const sites = found.get(command);
+    if (command === "flow_load_sample_file") {
+      ok(!sites, "flow_load_sample_file must stay caller-free until a TS client lands");
+      continue;
+    }
+    ok(sites && sites.length > 0, `no TS client invokes ${command}`);
+    for (const keys of sites!) {
+      deepStrictEqual(keys, want, `${command} sends [${keys.join(", ")}] but Rust expects [${want.join(", ")}]`);
+    }
+  }
+  // The sample_id override is the sharp end: importFcs must send it as
+  // sampleId, or the Rust Option arrives as None and the derived default
+  // silently wins.
+  const fcs = readFileSync("src/flow/fcs.ts", "utf8");
+  ok(fcs.includes("sampleId: sampleId"), "importFcs must send the override as sampleId");
+});
+
 check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse applied over all events, sparse across measurement types", async () => {
   // Seq 447: compensation is the inverse of the $SPILLOVER/$SPILL/$COMP
   // matrix, multiplied per event (compensated = S^-1 x observed, column
@@ -48639,6 +49151,20 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
     "an unknown fluorochrome must be refused",
   );
   throws(() => comp.parseSpilloverCsv(" ,FL1-A\nFL2-A,1.0\n"), /match/, "CSV row labels must match the header");
+
+  // #126: a FlowJo TSV matrix has a blank top-left corner cell — the
+  // leading tab must survive line splitting, and blank cells must be
+  // refused, never silently read as 0.
+  const tsv126 = comp.parseSpilloverCsv("\tFITC\tPE\nFITC\t1\t0.1\nPE\t0.05\t1");
+  deepStrictEqual(tsv126.fluorochromes, ["FITC", "PE"]);
+  deepStrictEqual(tsv126.matrix, [[1, 0.1], [0.05, 1]]);
+  const crlf126 = comp.parseSpilloverCsv("\tFITC\tPE\r\nFITC\t1\t0.1\r\nPE\t0.05\t1");
+  deepStrictEqual(crlf126.matrix, [[1, 0.1], [0.05, 1]]);
+  throws(() => comp.parseSpilloverCsv(",FITC,PE\nFITC,1,\nPE,0,1"), /blank/, "a blank CSV cell must be refused, not read as 0");
+  throws(() => comp.parseSpilloverCsv("\tFITC\tPE\nFITC\t1\t\nPE\t0.05\t1"), /blank/, "a blank TSV cell must be refused, not read as 0");
+  throws(() => comp.parseSpilloverKeyword("2,FITC,PE,1,,0,1"), /blank/, "a blank $SPILLOVER value must be refused, not read as 0");
+  throws(() => comp.parseSpilloverKeyword("2,FITC,,1,0,0,1"), /blank/, "a blank $SPILLOVER fluorochrome must be refused");
+  throws(() => comp.parseSpilloverKeyword("2.5,FITC,PE,1,0,0,1"), /size/, "a non-integer $SPILLOVER size must be refused");
 
   // 7. The Rust mirror: apply/clear/get + Tauri commands + tests.
   const flowStore = readFileSync("src-tauri/src/flow_store.rs", "utf8");
@@ -48874,38 +49400,39 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.0.9", "2.0.8", "2.0.7"],
+    ["2.0.10", "2.0.9", "2.0.8"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.0.9", "2.0.8", "2.0.7"],
+    ["2.0.10", "2.0.9", "2.0.8"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.0.9", "2.0.8", "2.0.7"],
+    ["2.0.10", "2.0.9", "2.0.8"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.0.9", "2.0.8", "2.0.7"],
+    ["2.0.10", "2.0.9", "2.0.8"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.0.9", "2.0.8", "2.0.7"],
+    ["2.0.10", "2.0.9", "2.0.8"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.9", "2.0.8", "2.0.7"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.9", "2.0.8"], "prev 2.0.7 sees the two newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.9"], "prev 2.0.8 sees the new entry");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), [], "prev 2.0.9 (current) sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), [], "downgrade sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.9"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.10", "2.0.9", "2.0.8"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.10", "2.0.9", "2.0.8"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.10", "2.0.9"], "prev 2.0.8 sees the two newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.10"], "prev 2.0.9 sees the new entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), [], "prev 2.0.10 (current) sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), [], "downgrade sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.10"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.0.9"],
+    ["2.0.10"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -49456,8 +49983,8 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   }
 
   // 5. Store application, at event scale, through the synchronous facade:
-  // load the golden x-grid as one column, transform it in place, and the
-  // stored f32 column must match the goldens at f32 tolerance (1e-6
+  // load the golden x-grid as one column, transform it, and the stored
+  // f32 column must match the goldens at f32 tolerance (1e-6
   // relative). Unknown sample / parameter throw, like the rest of the
   // facade — there is no silent no-op.
   const storeMod = await import("../src/flow/store");
@@ -49526,6 +50053,95 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
     readFileSync("src-tauri/src/flow_transform.rs", "utf8").includes("transform-goldens.json"),
     "the Rust tests must differential-test against the golden fixture",
   );
+});
+
+// ── BUG-REPORT #117 (2.0.10, seq 594): applyTransform must honour
+// compensation — raw → compensate → transform ──────────────────────────
+// Pre-fix this fails: applyTransform read/mutated the RAW column in
+// place, so after compensation getColumn kept returning the untransformed
+// compensated values, the before/after stats were uncompensated, and the
+// raw column was permanently overwritten (re-compensation then
+// compensated the already-transformed raw, and clear_compensation
+// returned transformed values instead of raw). The fix keeps raw columns
+// strictly immutable and stores transformed columns in a
+// post-compensation display layer, recomputed from the current base
+// (compensated, else raw) whenever compensation changes. The Rust mirror
+// is pinned by the unit tests in src-tauri/src/flow_store.rs.
+check("flow-117: applyTransform after compensation transforms the compensated column, never the raw column", async () => {
+  const store = new InMemoryFlowStore({ budgetBytes: 1024 * 1024 });
+  const fluor = ["FL1-A", "FL2-A", "FL3-A"];
+  const matrix = [
+    [1.0, 0.05, 0.01],
+    [0.02, 1.0, 0.03],
+    [0.0, 0.04, 1.0],
+  ];
+  await store.loadSample(
+    "spill117",
+    [
+      Float32Array.from([100, 200, 300, 400]),
+      Float32Array.from([200, 400, 600, 800]),
+      Float32Array.from([300, 600, 900, 1200]),
+    ],
+    fluor,
+    { name: "synth-spill", sourcePath: "synth-spill.fcs" },
+  );
+  await store.applyCompensation("spill117", { fluorochromes: fluor, matrix, source: "file" });
+  const comp0 = (await store.getColumn("spill117", "FL1-A"))!;
+  ok(Math.abs(comp0[0] - 87.60202) < 1e-3, `compensated FL1-A event 0 must be 87.60202 (got ${comp0[0]})`);
+
+  // 1. Transform AFTER compensation: the readable column must be the
+  // log of the COMPENSATED values, and the before stats must describe
+  // the compensated input (mean 219.00506), not the raw input (250).
+  const logRef = { parameter: "FL1-A", kind: "log" as const, params: { T: 262144, M: 4.5, base: 10 } };
+  const result = await store.applyTransform("spill117", "FL1-A", logRef);
+  ok(Math.abs((result.before.mean ?? 0) - 219.00506) < 1e-3, `before.mean must be the compensated mean 219.00506 (got ${result.before.mean})`);
+  ok(Math.abs((result.after.mean ?? 0) - 0.30423) < 1e-3, `after.mean must be the log mean 0.30423 (got ${result.after.mean})`);
+  const shown = await store.getColumn("spill117", "FL1-A");
+  for (const [i, want] of [0.22755, 0.29445, 0.33358, 0.36134].entries()) {
+    ok(Math.abs(shown![i] - want) < 1e-3, `transformed FL1-A event ${i} must be log(compensated) ~${want} (got ${shown![i]})`);
+  }
+  const stats = await store.sampleStats("spill117");
+  ok(Math.abs((stats!.params[0].mean ?? 0) - 0.30423) < 1e-3, `sampleStats must describe the transformed column (got ${stats!.params[0].mean})`);
+  // An untransformed fluorochrome still reads its compensated column.
+  ok(Math.abs((await store.getColumn("spill117", "FL2-A"))![0] - 189.47533) < 1e-3, "FL2-A must still read compensated while FL1-A is transformed");
+
+  // 2. Re-applying the same transform recomputes from the base — it
+  // must NOT compose (log(log(x)) would pile at the floor).
+  await store.applyTransform("spill117", "FL1-A", logRef);
+  const again = await store.getColumn("spill117", "FL1-A");
+  ok(Math.abs(again![0] - 0.22755) < 1e-3, `re-applying log must recompute from base, not compose (got ${again![0]})`);
+
+  // 3. Raw stays immutable: re-applying compensation with an edited
+  // matrix recomputes the transform from the NEW compensated base
+  // (M2: FL1-A = raw FL1-A − 0.1 × raw FL2-A = [80, 160, 240, 320]).
+  // Pre-fix the raw column already held log(compensated), so the
+  // re-compensation read 0.22755 − 0.1 × 200 < 0 and floored to 0.
+  await store.applyCompensation("spill117", {
+    fluorochromes: fluor,
+    matrix: [
+      [1.0, 0.1, 0.0],
+      [0.0, 1.0, 0.0],
+      [0.0, 0.0, 1.0],
+    ],
+    source: "manual",
+  });
+  const recomp = await store.getColumn("spill117", "FL1-A");
+  ok(Math.abs(recomp![0] - 0.21879) < 1e-3, `after re-compensation FL1-A event 0 must be log(80) ~0.21879 (got ${recomp![0]})`);
+  ok(Math.abs((await store.getColumn("spill117", "FL2-A"))![0] - 200) < 1e-3, "FL2-A must read the re-compensated column");
+
+  // 4. Clearing compensation recomputes the transform from RAW
+  // (log(100) ~ 0.24032) — pre-fix it returned the baked log(comp)
+  // value 0.22755, because the raw column had been overwritten.
+  await store.clearCompensation("spill117");
+  const cleared = await store.getColumn("spill117", "FL1-A");
+  ok(Math.abs(cleared![0] - 0.24032) < 1e-3, `after clear FL1-A event 0 must be log(raw 100) ~0.24032 (got ${cleared![0]})`);
+
+  // 5. The transformed copy is charged on top of raw + compensated
+  // while compensation is active (4 events × 3 params × 4 B each).
+  const store2 = new InMemoryFlowStore({ budgetBytes: 1024 * 1024 });
+  await store2.loadSample("spill117b", [Float32Array.from([100, 200, 300, 400])], ["FL1-A"]);
+  await store2.applyTransform("spill117b", "FL1-A", logRef);
+  strictEqual((await store2.storeStatus()).bytes, 4 * 1 * 4 + 4 * 1 * 4, "a transformed column is charged on top of the raw column");
 });
 
 // ── 2.0.8 item 2: MCP read-only/mutating split — the code annotations and

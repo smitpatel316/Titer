@@ -30,12 +30,14 @@
 // * linear: y = x/T.
 //
 // ── Data transform vs display transform ─────────────────────────────────
-// The DATA transform rewrites a stored column in place (the store's
+// The DATA transform runs over a stored column's base (compensated when
+// active, else raw) into a display-layer copy (the store's
 // `applyTransform`, the `flow_apply_transform` Rust command, the MCP
 // tool) and the sample node records it in `flowSample.transforms` —
 // re-transforming an already-transformed parameter is refused by the MCP
-// executor (reload the sample to start from raw values), because the
-// store keeps no raw copy. The DISPLAY transform is separate: the viewer
+// executor (reload the sample to start from raw values); the store
+// itself recomputes from the base, so a second application could never
+// compose silently (#117). The DISPLAY transform is separate: the viewer
 // (`src/flow/viewer.ts`) plots transformed copies and sets Plotly
 // tickvals/ticktext from `flowAxisTicks` — it never rewrites the store.
 //
@@ -295,9 +297,10 @@ export function invertTransformValue(t: ResolvedFlowTransform, y: number): numbe
   }
 }
 
-/** Apply a resolved transform to a whole column, in place (the store's
- *  `applyTransform` calls this; the Rust side mirrors it). Returns the
- *  before/after stats of the parameter for the caller's summary. */
+/** Apply a resolved transform to a whole column, writing the results
+ *  into `column` (the store calls this on a fresh copy of the base
+ *  column; the Rust side mirrors it). Returns the before/after stats
+ *  of the parameter for the caller's summary. */
 export function applyTransformToColumn(
   t: ResolvedFlowTransform,
   column: Float32Array,
@@ -374,7 +377,7 @@ export async function applyFlowTransform(
   const resolved = transformFromRef(transform);
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<FlowTransformResult>("flow_apply_transform", {
-    sample_id: sampleId,
+    sampleId: sampleId,
     parameter,
     kind: resolved.kind,
     params: { T: resolved.T, W: resolved.W, M: resolved.M, A: resolved.A, base: resolved.base, floor: resolved.floor },

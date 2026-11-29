@@ -38,6 +38,16 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.10",
+    title: "Titer 2.0.10 — FlowJo repairs and plugin panel fix",
+    items: [
+      "FlowJo: Flow commands, compensation-aware transforms, and the module toggle all work again.",
+      "FlowJo spillover (compensation) files now import correctly, including TSV matrices.",
+      "Two-way ANOVA Games–Howell results are now correct at very large scales.",
+      "LabForge plugin: the panel renders again after restarting the app.",
+    ],
+  },
+  {
     version: "2.0.9",
     title: "Titer 2.0.9 — plugin file upload fixed",
     items: [

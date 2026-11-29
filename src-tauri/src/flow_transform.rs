@@ -11,11 +11,12 @@
 // FlowJo code, and never the flow-fcs crate's biexponential (F0 proved
 // it is arcsinh with the width ignored).
 //
-// The `flow_apply_transform` command rewrites one parameter's column in
-// the Rust event store in place (the data transform; f64 math, stored
-// as f32). The sample node records the transform (the MCP executor),
-// and the viewer plots transformed copies with axis ticks (display) —
-// neither rewrites the store.
+// The `flow_apply_transform` command transforms one parameter's column in
+// the Rust event store: over the base column (compensated when active,
+// else raw) into a display-layer copy — the raw columns are never
+// mutated (#117). The sample node records the transform (the MCP
+// executor), and the viewer plots transformed copies with axis ticks
+// (display) — neither rewrites the store's raw columns.
 
 use crate::flow_store::{FlowParamStats, FlowStore};
 use serde::Serialize;
@@ -297,7 +298,9 @@ pub struct FlowTransformResult {
 /// Apply a transform to one parameter of a loaded sample, in the Rust
 /// event store. Resolves + validates the parameters first (nothing is
 /// applied when they are wrong); the store refuses an unknown sample /
-/// parameter. The caller records the transform on the sample node.
+/// parameter. The transform runs over the base column (compensated when
+/// active, else raw) into a display-layer copy — raw is never mutated
+/// (#117) — and the caller records the transform on the sample node.
 #[tauri::command]
 pub fn flow_apply_transform(
     state: tauri::State<'_, FlowStore>,
@@ -308,8 +311,17 @@ pub fn flow_apply_transform(
 ) -> Result<FlowTransformResult, String> {
     let resolved = resolve_transform(&kind, &params)?;
     let spec = resolved;
-    let (event_count, before, after) =
-        state.apply_transform(&sample_id, &parameter, &|x| transform_value(&spec, x))?;
+    let stored = crate::flow_store::StoredTransform {
+        param: parameter.clone(),
+        kind: spec.kind.as_str().to_string(),
+        t: spec.t,
+        w: spec.w,
+        m: spec.m,
+        a: spec.a,
+        base: spec.base,
+        floor: spec.floor,
+    };
+    let (event_count, before, after) = state.apply_transform(&sample_id, &parameter, &stored)?;
     Ok(FlowTransformResult {
         sample_id,
         parameter,
@@ -403,8 +415,8 @@ mod tests {
 
     #[test]
     fn store_apply_end_to_end() {
-        // Resolve → store rewrite → before/after stats, through the same
-        // closure the command passes the store.
+        // Resolve → store transform → before/after stats, through the
+        // same spec the command passes the store.
         let store = FlowStore::with_budget(1024 * 1024);
         store
             .insert(
@@ -416,9 +428,17 @@ mod tests {
             )
             .expect("test sample loads");
         let spec = resolve_transform("logicle", &serde_json::json!({ "T": 262144, "W": 0.5, "M": 4.5, "A": 0 })).unwrap();
-        let (events, before, after) = store
-            .apply_transform("s1", "FL1-A", &|x| transform_value(&spec, x))
-            .expect("transform applies");
+        let stored = crate::flow_store::StoredTransform {
+            param: "FL1-A".to_string(),
+            kind: spec.kind.as_str().to_string(),
+            t: spec.t,
+            w: spec.w,
+            m: spec.m,
+            a: spec.a,
+            base: spec.base,
+            floor: spec.floor,
+        };
+        let (events, before, after) = store.apply_transform("s1", "FL1-A", &stored).expect("transform applies");
         assert_eq!(events, 3);
         assert_eq!(before.max, Some(262144.0));
         assert!((after.max.unwrap() - 1.0).abs() < 1e-6, "T must map to display 1: {:?}", after.max);

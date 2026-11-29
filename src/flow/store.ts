@@ -55,13 +55,19 @@
 //    storeStatus() — extra, beyond the contract minimum: how many samples
 //      are loaded and how many bytes they hold against the budget
 //      (raw + compensated copies both count).
-//    applyTransform(sampleId, param, transform) — seq 448 (F2b): rewrite
-//      one parameter's column in place through the transform (the data
-//      transform; the sample node records it in `flowSample.transforms`).
-//      Throws on an unknown sample / parameter. The caller — the MCP
-//      executor — refuses to transform an already-transformed parameter
-//      (reload the sample to start from raw values): the store keeps no
-//      raw copy, so a second application would compose silently.
+//    applyTransform(sampleId, param, transform) — seq 448 (F2b), fixed
+//      #117 (2.0.10, seq 594): transform one parameter's column through
+//      the transform, as a post-compensation DISPLAY layer over the
+//      base column (compensated when active, else raw) — raw →
+//      compensate → transform. The raw columns are never mutated and
+//      the transformed column is materialised separately, so
+//      re-applying the same transform recomputes from the base (never
+//      composes) and re-applying / clearing compensation recomputes
+//      every transformed column from the new base. The caller — the MCP
+//      executor — still refuses a second transform on the same
+//      parameter (reload the sample to start over): the store-level
+//      recompute is the safety net, not the workflow.
+//      Returns the before/after stats of the parameter.
 //    Rust adds flow_load_sample_file(): the same load from a `.tfcs` sidecar
 //    file (see the format note in `flow_store.rs`).
 //
@@ -98,7 +104,7 @@ import {
   type ApplyCompensationInput,
   type FlowCompensationState,
 } from "./compensation";
-import { applyTransformToColumn, transformFromRef, type FlowTransformResult } from "./transforms";
+import { applyTransformToColumn, transformFromRef, type FlowTransformResult, type ResolvedFlowTransform } from "./transforms";
 
 /** One parameter's stats: min/max/mean over its finite values. `count` is
  *  the finite count (events with a non-finite value in this parameter don't
@@ -163,11 +169,12 @@ export interface FlowEventStore {
   getCompensation(sampleId: string): Promise<FlowCompensationState | null>;
   clearCompensation(sampleId: string): Promise<boolean>;
   storeStatus(): Promise<FlowStoreStatus>;
-  /** Rewrite one parameter's column in place through the transform (seq
-   *  448, F2b): the data transform. Throws on an unknown sample /
-   *  parameter; the caller refuses a second application to the same
-   *  parameter (the store keeps no raw copy). Returns the before/after
-   *  stats of the parameter. */
+  /** Rewrite one parameter's column through the transform (seq 448,
+   *  F2b; #117, seq 594): the transform runs over the BASE column
+   *  (compensated when active, else raw) into a separate display-layer
+   *  copy — the raw columns are never mutated. Re-applying recomputes
+   *  from the base, never composes. Throws on an unknown sample /
+   *  parameter. Returns the before/after stats of the parameter. */
   applyTransform(sampleId: string, param: string, transform: FlowTransformRef): Promise<FlowTransformResult>;
 }
 
@@ -181,6 +188,15 @@ interface LoadedSample {
    *  with an edited matrix recomputes from raw. */
   compensated: { fluorochromes: string[]; columns: Float32Array[] } | null;
   compensation: FlowCompensationState;
+  /** The transforms applied per parameter, as resolved specs (#117,
+   *  seq 594) — replayable, so the display layer below recomputes
+   *  from the current base whenever compensation changes. */
+  transforms: { param: string; transform: ResolvedFlowTransform }[];
+  /** The transformed columns, in `transformed.params` order (parallel
+   *  to `transforms`) — materialised from the BASE column (compensated
+   *  when active, else raw) on apply, recomputed on compensation
+   *  apply/clear. The raw `columns` above are never mutated. */
+  transformed: { params: string[]; columns: Float32Array[] } | null;
 }
 
 const BYTES_PER_VALUE = 4;
@@ -271,6 +287,8 @@ export class InMemoryFlowStore implements FlowEventStore {
       paramNames: [...paramNames],
       compensated: null,
       compensation: unappliedCompensationState(),
+      transforms: [],
+      transformed: null,
     });
     this.bytes += info.bytes;
     // Evict least-recently-used samples until the store fits its budget —
@@ -308,15 +326,47 @@ export class InMemoryFlowStore implements FlowEventStore {
     return this.getColumnSync(sampleId, param);
   }
 
-  /** The column a reader sees: the compensated copy for a compensated
-   *  fluorochrome, the raw column for everything else. */
+  /** The column a reader sees: the transformed copy for a transformed
+   *  parameter, the compensated copy for a compensated fluorochrome,
+   *  the raw column for everything else (raw → compensate → transform). */
   private readableColumn(sample: LoadedSample, index: number): Float32Array {
+    const transformed = sample.transformed;
+    if (transformed) {
+      const at = transformed.params.indexOf(sample.paramNames[index]);
+      if (at >= 0) return transformed.columns[at];
+    }
+    return this.baseColumn(sample, index);
+  }
+
+  /** The column a transform reads: the compensated copy for a
+   *  compensated fluorochrome, the raw column for everything else.
+   *  Never a transformed column — a transform always recomputes from
+   *  this base, so it can never compose on its own output. */
+  private baseColumn(sample: LoadedSample, index: number): Float32Array {
     const compensated = sample.compensated;
     if (compensated) {
       const at = compensated.fluorochromes.indexOf(sample.paramNames[index]);
       if (at >= 0) return compensated.columns[at];
     }
     return sample.columns[index];
+  }
+
+  /** Recompute every transformed column from its current base column
+   *  (#117, seq 594): called whenever compensation is applied or
+   *  cleared, so a transform survives a matrix edit instead of going
+   *  stale — and the raw columns are never the transform's input. */
+  private recomputeTransformed(sample: LoadedSample): void {
+    const transformed = sample.transformed;
+    if (!transformed) return;
+    for (const { param, transform } of sample.transforms) {
+      const index = sample.paramNames.indexOf(param);
+      if (index < 0) continue;
+      const at = transformed.params.indexOf(param);
+      if (at < 0) continue;
+      const column = Float32Array.from(this.baseColumn(sample, index));
+      applyTransformToColumn(transform, column, param);
+      transformed.columns[at] = column;
+    }
   }
 
   /** Synchronous compensation apply — see loadSampleSync. Materialises
@@ -346,6 +396,10 @@ export class InMemoryFlowStore implements FlowEventStore {
       source: input.source,
       applied: true,
     };
+    // The base changed: every transformed column recomputes from the new
+    // compensated columns (#117) — the byte count is unchanged (same
+    // parameters transformed, same lengths).
+    this.recomputeTransformed(sample);
     sample.info.bytes += newBytes;
     this.bytes += newBytes;
     this.touch(sampleId);
@@ -380,6 +434,9 @@ export class InMemoryFlowStore implements FlowEventStore {
       sample.compensated = null;
     }
     sample.compensation = { ...this.copyCompensationState(sample.compensation), applied: false };
+    // The base reverted to raw: every transformed column recomputes from
+    // the raw columns (#117).
+    this.recomputeTransformed(sample);
     this.touch(sampleId);
     return true;
   }
@@ -448,9 +505,13 @@ export class InMemoryFlowStore implements FlowEventStore {
     return this.storeStatusSync();
   }
 
-  /** Synchronous transform — see loadSampleSync. Rewrites the column in
-   *  place (f64 math, stored as f32); the resolved transform is
-   *  canonical, so the caller's record of it matches what ran. */
+  /** Synchronous transform — see loadSampleSync. Transforms the BASE
+   *  column (compensated when active, else raw) into a fresh display-
+   *  layer copy (f64 math, stored as f32); the resolved transform is
+   *  canonical, so the caller's record of it matches what ran. The raw
+   *  columns are never mutated, and re-applying recomputes from the
+   *  base instead of composing on the previous display column (#117).
+   *  The transformed copy is charged on top of the raw columns. */
   applyTransformSync(sampleId: string, param: string, transform: FlowTransformRef): FlowTransformResult {
     const resolved = transformFromRef(transform);
     const sample = this.samples.get(sampleId);
@@ -459,7 +520,21 @@ export class InMemoryFlowStore implements FlowEventStore {
     if (index < 0) {
       throw new Error(`flow store: sample "${sampleId}" has no parameter "${param}" (unknown parameter)`);
     }
-    const { before, after } = applyTransformToColumn(resolved, sample.columns[index], param);
+    const column = Float32Array.from(this.baseColumn(sample, index));
+    const { before, after } = applyTransformToColumn(resolved, column, param);
+    const at = sample.transforms.findIndex((t) => t.param === param);
+    if (at >= 0) {
+      sample.transforms[at] = { param, transform: resolved };
+      sample.transformed!.columns[sample.transformed!.params.indexOf(param)] = column;
+    } else {
+      sample.transforms.push({ param, transform: resolved });
+      if (!sample.transformed) sample.transformed = { params: [], columns: [] };
+      sample.transformed.params.push(param);
+      sample.transformed.columns.push(column);
+      const newBytes = sampleBytes(sample.info.eventCount, 1);
+      sample.info.bytes += newBytes;
+      this.bytes += newBytes;
+    }
     this.touch(sampleId);
     return { sampleId, parameter: param, kind: resolved.kind, eventCount: sample.info.eventCount, before, after };
   }
@@ -496,17 +571,17 @@ export class TauriFlowStore implements FlowEventStore {
     meta?: FlowLoadMeta,
   ): Promise<FlowSampleInfo> {
     return this.invoke<FlowSampleInfo>("flow_load_sample", {
-      sample_id: sampleId,
+      sampleId: sampleId,
       columns: columns.map((c) => Array.from(c)),
-      param_names: [...paramNames],
+      paramNames: [...paramNames],
       name: meta?.name ?? null,
-      source_path: meta?.sourcePath ?? null,
+      sourcePath: meta?.sourcePath ?? null,
     });
   }
 
   async getColumn(sampleId: string, param: string): Promise<Float32Array | null> {
     const column = await this.invoke<number[] | null>("flow_get_column", {
-      sample_id: sampleId,
+      sampleId: sampleId,
       param,
     });
     return column === null ? null : Float32Array.from(column);
@@ -517,16 +592,16 @@ export class TauriFlowStore implements FlowEventStore {
   }
 
   async unloadSample(sampleId: string): Promise<boolean> {
-    return this.invoke<boolean>("flow_unload_sample", { sample_id: sampleId });
+    return this.invoke<boolean>("flow_unload_sample", { sampleId: sampleId });
   }
 
   async sampleStats(sampleId: string): Promise<FlowSampleStats | null> {
-    return this.invoke<FlowSampleStats | null>("flow_sample_stats", { sample_id: sampleId });
+    return this.invoke<FlowSampleStats | null>("flow_sample_stats", { sampleId: sampleId });
   }
 
   async applyCompensation(sampleId: string, input: ApplyCompensationInput): Promise<FlowCompensationState> {
     return this.invoke<FlowCompensationState>("flow_apply_compensation", {
-      sample_id: sampleId,
+      sampleId: sampleId,
       fluorochromes: [...input.fluorochromes],
       matrix: input.matrix.map((row) => [...row]),
       source: input.source,
@@ -534,11 +609,11 @@ export class TauriFlowStore implements FlowEventStore {
   }
 
   async getCompensation(sampleId: string): Promise<FlowCompensationState | null> {
-    return this.invoke<FlowCompensationState | null>("flow_get_compensation", { sample_id: sampleId });
+    return this.invoke<FlowCompensationState | null>("flow_get_compensation", { sampleId: sampleId });
   }
 
   async clearCompensation(sampleId: string): Promise<boolean> {
-    return this.invoke<boolean>("flow_clear_compensation", { sample_id: sampleId });
+    return this.invoke<boolean>("flow_clear_compensation", { sampleId: sampleId });
   }
 
   async storeStatus(): Promise<FlowStoreStatus> {
@@ -550,7 +625,7 @@ export class TauriFlowStore implements FlowEventStore {
     // raw record crosses here; `applyFlowTransform` (transforms.ts) is
     // the resolved-params entry point the MCP executor uses.
     return this.invoke<FlowTransformResult>("flow_apply_transform", {
-      sample_id: sampleId,
+      sampleId: sampleId,
       parameter: param,
       kind: transform.kind,
       params: transform.params ?? {},
@@ -574,34 +649,13 @@ export function createFlowStore(): FlowEventStore {
 // until then the persisted key is the switch, and the module-level override
 // is the tests' (and the lanes') handle on it. The flag gates surfaces,
 // never the store itself.
+//
+// Single source of truth (BUG-REPORT #118): the implementation lives in
+// ./feature-flag.ts — this file only re-exports it, so `src/flow/index.ts`
+// (which re-exports from here) and `src/store/mcp-flow.ts` (which imports
+// from ./feature-flag.ts) share the one flag. Do not re-implement it here.
 
-const FLOW_ENABLED_KEY = "titer.flow.enabled";
-
-let flowEnabledOverride: boolean | null = null;
-
-/** True when the flow module is turned on. Default off. */
-export function isFlowEnabled(): boolean {
-  if (flowEnabledOverride !== null) return flowEnabledOverride;
-  try {
-    if (typeof localStorage !== "undefined") return localStorage.getItem(FLOW_ENABLED_KEY) === "1";
-  } catch {
-    // No storage (tests, SSR): off.
-  }
-  return false;
-}
-
-/** Turn the flow module on or off (tests; the Settings toggle later). */
-export function setFlowEnabled(enabled: boolean): void {
-  flowEnabledOverride = enabled;
-  try {
-    if (typeof localStorage !== "undefined") {
-      if (enabled) localStorage.setItem(FLOW_ENABLED_KEY, "1");
-      else localStorage.removeItem(FLOW_ENABLED_KEY);
-    }
-  } catch {
-    // No storage: the override still holds for this runtime.
-  }
-}
+export { isFlowEnabled, setFlowEnabled } from "./feature-flag";
 
 /** Parameter metadata for a sample, from its store info — the bridge's
  *  input shape is the `.hlx` reference, not the store, so this is only the
@@ -715,10 +769,12 @@ export function clearCompensation(sampleId: string): boolean {
   return viewerBackend.clearCompensationSync(sampleId);
 }
 
-/** Rewrite one parameter's column in place through the transform (seq
- *  448, F2b) — the synchronous facade's sixth operation, same throw
+/** Transform one parameter's column through the transform (seq 448,
+ *  F2b; #117) — the synchronous facade's sixth operation, same throw
  *  behaviour as the rest of the facade (unknown sample / parameter
- *  throws). Returns the before/after stats of the parameter. */
+ *  throws). The transform runs over the base column (compensated when
+ *  active, else raw) into a display-layer copy; raw is never mutated.
+ *  Returns the before/after stats of the parameter. */
 export function applyTransform(sampleId: string, param: string, transform: FlowTransformRef): FlowTransformResult {
   return viewerBackend.applyTransformSync(sampleId, param, transform);
 }

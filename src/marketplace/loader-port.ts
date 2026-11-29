@@ -68,6 +68,12 @@ export interface PluginRecord {
   incompatibility?: string;
   grantedPermissions: PluginPermission[];
   source: { kind: "zip" | "folder"; name: string };
+  /**
+   * The plugin's entry file source, when the manifest names one (seq
+   * 598): persisted on the record at install so the Isolation frame can
+   * relaunch after an app restart. Analysis-only plugins carry none.
+   */
+  entrySource?: string;
 }
 
 /**
