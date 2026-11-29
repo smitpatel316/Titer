@@ -40,6 +40,15 @@ export interface MarketplaceListing {
   versions: MarketplaceVersionEntry[];
   /** Safety scorecard (M3). Absent = pending. */
   scorecard?: ScorecardSummary;
+  /**
+   * Verified publisher (seq 466): identity metadata, set by maintainers
+   * in the canonical index only. It is never a score, gate, consent, or
+   * flagging input — the pre-existing 15-point scorecard publisher input
+   * stays disconnected from it (neither feeds the other). A listing from
+   * any other source never carries this field: the parser drops it unless
+   * the index came from DEFAULT_INDEX_URL.
+   */
+  publisherVerified?: boolean;
   /** True when the zip ships inside the app (offline sample). */
   bundled?: boolean;
   bundledFile?: string;
@@ -75,8 +84,17 @@ export function listingVersionEntry(
  * Parse a marketplace index — a JSON string or an already-parsed value.
  * Unknown keys are ignored (forward compatibility, like manifest
  * validation); anything malformed is rejected with plain-language errors.
+ *
+ * `opts.sourceUrl` is the trust boundary for `publisherVerified`: the
+ * field is preserved only when the index came from DEFAULT_INDEX_URL
+ * (the canonical, maintainer-controlled index). An alternate index, the
+ * bundled offline sample (no source), or a plugin manifest can never
+ * confer verification — the field is dropped before the listing exists.
  */
-export function parseMarketplaceIndex(value: string | unknown): { index: MarketplaceIndex } | { errors: string[] } {
+export function parseMarketplaceIndex(
+  value: string | unknown,
+  opts?: { sourceUrl?: string },
+): { index: MarketplaceIndex } | { errors: string[] } {
   let raw: unknown = value;
   if (typeof value === "string") {
     try {
@@ -122,6 +140,12 @@ export function parseMarketplaceIndex(value: string | unknown): { index: Marketp
     }
     if (l.bundled !== undefined && typeof l.bundled !== "boolean") bad("bundled", "must be true or false");
     if (l.bundledFile !== undefined && typeof l.bundledFile !== "string") bad("bundledFile", "must be a string");
+    // publisherVerified (seq 466): a non-boolean is malformed and rejects
+    // the listing, like every other mistyped field. A well-formed value is
+    // preserved only from the canonical index (see the doc comment above).
+    if (l.publisherVerified !== undefined && typeof l.publisherVerified !== "boolean") {
+      bad("publisherVerified", "must be true or false");
+    }
     if (l.scorecard !== undefined) {
       const s = l.scorecard as Record<string, unknown>;
       if (
@@ -180,6 +204,9 @@ export function parseMarketplaceIndex(value: string | unknown): { index: Marketp
       ...(Array.isArray(l.screenshots) ? { screenshots: [...(l.screenshots as string[])] } : {}),
       versions,
       ...(l.scorecard !== undefined ? { scorecard: l.scorecard as ScorecardSummary } : {}),
+      ...(opts?.sourceUrl === DEFAULT_INDEX_URL && typeof l.publisherVerified === "boolean"
+        ? { publisherVerified: l.publisherVerified }
+        : {}),
       ...(l.bundled === true ? { bundled: true } : {}),
       ...(typeof l.bundledFile === "string" ? { bundledFile: l.bundledFile } : {}),
     });

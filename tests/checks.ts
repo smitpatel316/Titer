@@ -49862,6 +49862,140 @@ check("M2-index: invalid indexes are rejected", () => {
   }
 });
 
+// 466 verified-publisher badge (seq 466, Codex brief): the canonical index
+// alone confers verification. The badge is identity metadata — it never
+// feeds the scorecard, the gate verdict, consent, or flagging, and the
+// pre-existing 15-point scorecard publisher input stays disconnected from
+// it (neither feeds the other).
+check("466 verified-publisher: the canonical index preserves publisherVerified", () => {
+  const parsed = parseMarketplaceIndex(
+    { formatVersion: 1, listings: [{ ...m2ValidListingJson(), publisherVerified: true }] },
+    { sourceUrl: DEFAULT_INDEX_URL },
+  );
+  ok(!("errors" in parsed), `canonical verified listing must parse: ${"errors" in parsed ? parsed.errors.join(" ") : ""}`);
+  if ("errors" in parsed) return;
+  strictEqual(parsed.index.listings[0]?.publisherVerified, true);
+});
+
+check("466 verified-publisher: only the canonical index confers verification", () => {
+  const withField = { formatVersion: 1, listings: [{ ...m2ValidListingJson(), publisherVerified: true }] };
+  const alt = parseMarketplaceIndex(withField, { sourceUrl: "https://example.com/other-index.json" });
+  ok(!("errors" in alt), "an alternate index must still parse");
+  if (!("errors" in alt)) {
+    strictEqual(alt.index.listings[0]?.publisherVerified, undefined, "an alternate index must not confer verification");
+  }
+  const bundled = parseMarketplaceIndex(withField);
+  ok(!("errors" in bundled), "a sourceless index (bundled sample path) must still parse");
+  if (!("errors" in bundled)) {
+    strictEqual(bundled.index.listings[0]?.publisherVerified, undefined, "the bundled sample must not confer verification");
+  }
+  const legacy = parseMarketplaceIndex(
+    { formatVersion: 1, listings: [m2ValidListingJson()] },
+    { sourceUrl: DEFAULT_INDEX_URL },
+  );
+  ok(!("errors" in legacy), "a legacy index must still parse");
+  if (!("errors" in legacy)) {
+    strictEqual(legacy.index.listings[0]?.publisherVerified, undefined, "a legacy listing carries no badge");
+  }
+});
+
+check("466 verified-publisher: a malformed publisherVerified is rejected by shape validation", () => {
+  for (const badValue of ["yes", 1, {}, ["true"]]) {
+    const parsed = parseMarketplaceIndex(
+      { formatVersion: 1, listings: [{ ...m2ValidListingJson(), publisherVerified: badValue }] },
+      { sourceUrl: DEFAULT_INDEX_URL },
+    );
+    ok("errors" in parsed, `publisherVerified ${JSON.stringify(badValue)} must be rejected`);
+    if ("errors" in parsed) {
+      ok(
+        parsed.errors.some((e) => /publisherVerified/.test(e)),
+        `the error must name publisherVerified (got: ${parsed.errors.join(" | ")})`,
+      );
+    }
+  }
+  const explicit = parseMarketplaceIndex(
+    { formatVersion: 1, listings: [{ ...m2ValidListingJson(), publisherVerified: false }] },
+    { sourceUrl: DEFAULT_INDEX_URL },
+  );
+  ok(!("errors" in explicit), "publisherVerified: false must parse");
+  if (!("errors" in explicit)) strictEqual(explicit.index.listings[0]?.publisherVerified, false);
+});
+
+check("466 verified-publisher: a plugin manifest cannot confer verification", async () => {
+  const { validatePluginManifest } = await import("../src/plugins/index");
+  const parsed = validatePluginManifest({
+    id: "example.hello-analysis",
+    name: "Hello Analysis",
+    version: "1.0.0",
+    apiVersion: "3.0",
+    author: "Titer example author",
+    license: "MIT",
+    permissions: ["read-table"],
+    publisherVerified: true,
+  });
+  ok("manifest" in parsed, `a manifest carrying publisherVerified must still validate: ${JSON.stringify(parsed)}`);
+  if ("manifest" in parsed) {
+    ok(!("publisherVerified" in parsed.manifest), "the manifest must not carry verification through");
+  }
+});
+
+check("466 verified-publisher: a verified listing that is flagged keeps both signals", () => {
+  const parsed = parseMarketplaceIndex(
+    {
+      formatVersion: 1,
+      listings: [
+        {
+          ...m2ValidListingJson(),
+          publisherVerified: true,
+          scorecard: { status: "flagged", lines: ["Static scan: 1 finding — eval() in plugin code."] },
+        },
+      ],
+    },
+    { sourceUrl: DEFAULT_INDEX_URL },
+  );
+  ok(!("errors" in parsed), "a verified+flagged listing must parse");
+  if ("errors" in parsed) return;
+  const listing = parsed.index.listings[0];
+  strictEqual(listing?.publisherVerified, true, "the verified label survives flagging");
+  strictEqual(listing?.scorecard?.status, "flagged", "the flagged status survives verification");
+  ok(listing?.scorecard?.lines[0]?.includes("eval()"), "the flagged reason is preserved");
+});
+
+check("466 verified-publisher: a failed gate verdict stands for a verified listing", async () => {
+  const gates = await runPluginGates({ manifestJson: m3Manifest(), files: m3GoodFiles() });
+  strictEqual(gates.passed, false, "the fixture gates must fail without an own suite");
+  const card = computeSafetyScorecard(gates, {
+    readmePresent: true,
+    screenshotsPresent: true,
+    versionHistoryPresent: true,
+    publisherVerified: true,
+  });
+  strictEqual(card.verdict, "fail", "verification must not rescue a failed gate verdict");
+});
+
+check("466 verified-publisher: the store confers verification only from the canonical index", async () => {
+  const indexJson = JSON.stringify({
+    formatVersion: 1,
+    listings: [{ ...m2ValidListingJson(), publisherVerified: true }],
+  });
+  const altStore = new MarketplaceStore(m2StoreDeps({ fetchText: async () => indexJson }));
+  const alt = await altStore.fetchIndex("https://example.com/other-index.json");
+  ok(!("errors" in alt), "an alternate fetch must parse");
+  strictEqual(
+    altStore.search("")[0]?.publisherVerified,
+    undefined,
+    "an alternate index fetched by the store must not confer verification",
+  );
+  const canonStore = new MarketplaceStore(m2StoreDeps({ fetchText: async () => indexJson }));
+  const canon = await canonStore.fetchIndex(DEFAULT_INDEX_URL);
+  ok(!("errors" in canon), "a canonical fetch must parse");
+  strictEqual(
+    canonStore.search("")[0]?.publisherVerified,
+    true,
+    "the canonical index fetched by the store confers verification",
+  );
+});
+
 check("names pasted onto the columns, from a row or a column, rename them in one edit", () => {
   const data: TableData = {
     columns: ["Title", "A", "B", "C"],

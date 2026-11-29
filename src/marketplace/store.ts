@@ -153,8 +153,14 @@ export class MarketplaceStore {
 
   // ── Index ──────────────────────────────────────────────────────────────
 
-  loadIndexFromText(text: string): { index: MarketplaceIndex } | { errors: string[] } {
-    const parsed = parseMarketplaceIndex(text);
+  /**
+   * Load an index from text. `sourceUrl` is the trust boundary for
+   * `publisherVerified` (seq 466): only the canonical index confers
+   * verification — pass the URL the text was fetched from, or nothing
+   * for the bundled offline sample (which never confers it).
+   */
+  loadIndexFromText(text: string, sourceUrl?: string): { index: MarketplaceIndex } | { errors: string[] } {
+    const parsed = parseMarketplaceIndex(text, sourceUrl === undefined ? undefined : { sourceUrl });
     if ("errors" in parsed) return parsed;
     this.index = parsed.index;
     return parsed;
@@ -167,7 +173,7 @@ export class MarketplaceStore {
     } catch (err) {
       return { errors: [`Could not fetch the marketplace index: ${err instanceof Error ? err.message : String(err)}`] };
     }
-    return this.loadIndexFromText(text);
+    return this.loadIndexFromText(text, url);
   }
 
   getIndex(): MarketplaceIndex | null {
