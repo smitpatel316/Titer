@@ -191,15 +191,19 @@ const DATE_BUILTIN_FMT_IDS = new Set([
  *  backslash escapes (`\m`), `_x` spacing and `*x` fill (each consumes
  *  the next character), and bracketed colour / currency / locale tokens
  *  (`[Red]`, `[$USD-409]`, `[DBNum1]`). Elapsed-time brackets (`[h]`,
- *  `[m]`, `[s]`) ARE date/time tokens, so they stay, as the letter. */
+ *  `[hh]`, `[m]`, `[mm]`, `[s]`, `[ss]`) ARE date/time tokens, so they
+ *  stay, as the letters. The code arrives as written in styles.xml, so
+ *  XML entities are decoded first: real Excel writes the quotes as
+ *  `&quot;` (`formatCode="0.0 &quot;nM&quot;"`), and without decoding
+ *  the quote-strip below sees nothing to strip. */
 const isDateFormatCode = (code: string): boolean => {
-  const stripped = code
+  const stripped = decodeEntities(code)
     .replace(/"[^"]*"/g, "")
     .replace(/"[^"]*$/g, "")
     .replace(/\\./g, "")
     .replace(/_./g, "")
     .replace(/\*./g, "")
-    .replace(/\[([hms])\]/gi, "$1")
+    .replace(/\[([hms]{1,2})\]/gi, "$1")
     .replace(/\[[^\]]*\]/g, "");
   return /y{1,4}|m{1,2}|d{1,2}|h{1,2}|s{1,2}/i.test(stripped);
 };
@@ -207,10 +211,13 @@ const isDateFormatCode = (code: string): boolean => {
 /** An Excel date serial as an ISO date ("2026-01-09", or "2026-01-09 14:30"
  *  when it carries a time). Serial 1 is 1900-01-01 in Excel's (leap-bug)
  *  calendar, i.e. days since 1899-12-30 — the conversion every reader uses,
- *  so the value matches what Excel shows. */
+ *  so the value matches what Excel shows. A serial too large for a Date
+ *  (or otherwise non-finite once converted) comes back as its raw number
+ *  instead of a "NaN-NaN-NaN" string — the value stays intact. */
 export function excelSerialToIso(serial: number): string {
   const totalMinutes = Math.round(serial * 24 * 60);
   const d = new Date(Date.UTC(1899, 11, 30) + totalMinutes * 60_000);
+  if (!Number.isFinite(d.getTime())) return String(serial);
   const pad = (n: number) => String(n).padStart(2, "0");
   const date = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
   if (totalMinutes % (24 * 60) === 0) return date;
