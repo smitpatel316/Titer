@@ -1,6 +1,8 @@
 // File ▸ Export All Graphs… (seq 179, Prism parity): every graph and
 // figure (Titer's name for a Prism layout) in the project, one file each,
 // in one folder, at one format and DPI — Prism's File > Export All Graphs.
+// Seq 600: with PDF, "All to one file" writes the batch as ONE multipage
+// PDF instead of one file per sheet, in sidebar order.
 //
 // The batch itself is `runExportAllBatch` in `src/store/mcp-export.ts`,
 // shared with the `titer_export_all_graphs` MCP tool, so a batch file
@@ -15,6 +17,7 @@ import { Dialog } from "../ui/dialog";
 import { useProjectStore } from "../store/use-project-store";
 import { runExportAllBatch, type ExportAllBatchOutcome } from "../store/mcp-export";
 import { defaultExportAllFolder, planExportAll } from "../lib/export-all";
+import { fileTitle } from "../lib/paths";
 import { EXPORT_FORMATS, RESOLUTIONS, type ExportFormat, type Resolution } from "../views/graphs/graph-export";
 import { yieldToPaint } from "../lib/yield-to-paint";
 
@@ -28,6 +31,8 @@ export function ExportAllDialog() {
   const [folder, setFolder] = React.useState("");
   const [includeGraphs, setIncludeGraphs] = React.useState(true);
   const [includeFigures, setIncludeFigures] = React.useState(true);
+  /** Seq 600 — PDF only: one multipage file instead of one per sheet. */
+  const [singleFile, setSingleFile] = React.useState(false);
   const [progress, setProgress] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [done, setDone] = React.useState<ExportAllBatchOutcome | null>(null);
@@ -41,6 +46,7 @@ export function ExportAllDialog() {
     setFolder(defaultExportAllFolder(get().filePath) ?? "");
     setIncludeGraphs(true);
     setIncludeFigures(true);
+    setSingleFile(false);
     setProgress(null);
     setError(null);
     setDone(null);
@@ -49,12 +55,15 @@ export function ExportAllDialog() {
   if (!open) return null;
 
   const project = get();
+  // The combined file is named after the project (an unsaved project
+  // gets "combined.pdf").
+  const combinedFileName = fileTitle(project.filePath ?? "") || "combined";
   // The plan is the preview: which files the batch will write, and which
   // empty figures it will skip. It throws when there is nothing to export.
   let plan: ReturnType<typeof planExportAll> | null = null;
   let planError: string | null = null;
   try {
-    plan = planExportAll(project, { format, dpi, includeGraphs, includeFigures });
+    plan = planExportAll(project, { format, dpi, includeGraphs, includeFigures, singleFile, combinedFileName });
   } catch (err) {
     planError = err instanceof Error ? err.message : String(err);
   }
@@ -68,12 +77,16 @@ export function ExportAllDialog() {
     }
     setError(null);
     setDone(null);
-    setProgress(`Exporting ${plan.items.length} ${plan.items.length === 1 ? "file" : "files"}…`);
+    setProgress(
+      plan.singleFile
+        ? `Exporting one PDF with ${plan.items.length} ${plan.items.length === 1 ? "page" : "pages"}…`
+        : `Exporting ${plan.items.length} ${plan.items.length === 1 ? "file" : "files"}…`,
+    );
     await paint();
     try {
       const outcome = await runExportAllBatch(
         project,
-        { folder: target, format, dpi, includeGraphs, includeFigures },
+        { folder: target, format, dpi, includeGraphs, includeFigures, singleFile, combinedFileName },
         {},
       );
       setDone(outcome);
@@ -89,7 +102,7 @@ export function ExportAllDialog() {
       open={open}
       onClose={closeSelector}
       title="Export All Graphs"
-      description="Export every graph and figure in this project, one file each, into one folder — at one format and resolution."
+      description="Export every graph and figure in this project into one folder — at one format and resolution. With PDF, “All to one file” writes them as one multipage PDF instead of one file each."
     >
       <div className="flex flex-col gap-3">
         <Field label="Format">
@@ -147,8 +160,28 @@ export function ExportAllDialog() {
             />
             Figures (layouts)
           </label>
+          {format === "pdf" && (
+            <label className="flex items-center gap-2 text-regular">
+              <Checkbox
+                checked={singleFile}
+                onChange={(v) => {
+                  setSingleFile(v);
+                  setDone(null);
+                }}
+              />
+              All to one file
+            </label>
+          )}
         </div>
-        {plan && (
+        {plan && plan.singleFile && (
+          <p className="text-regular text-secondary">
+            One file: {plan.combinedFileName} — {plan.items.length}{" "}
+            {plan.items.length === 1 ? "page" : "pages"}: {plan.items.map((i) => i.name).join(", ")}
+            {plan.skipped.length > 0 &&
+              ` — ${plan.skipped.length} skipped: ${plan.skipped.map((s) => s.name).join(", ")} (no panels yet).`}
+          </p>
+        )}
+        {plan && !plan.singleFile && (
           <p className="text-regular text-secondary">
             {plan.items.length} {plan.items.length === 1 ? "file" : "files"}: {plan.items.map((i) => i.fileName).join(", ")}
             {plan.skipped.length > 0 &&
@@ -161,7 +194,9 @@ export function ExportAllDialog() {
         {done && (
           <div className="flex flex-col gap-2">
             <p className="text-regular">
-              Exported {done.exported_count} {done.exported_count === 1 ? "file" : "files"} to “{done.folder}”
+              {done.combined_path
+                ? `Exported ${done.exported_count} ${done.exported_count === 1 ? "page" : "pages"} to one file: “${done.combined_path}”`
+                : `Exported ${done.exported_count} ${done.exported_count === 1 ? "file" : "files"} to “${done.folder}”`}
               {done.skipped_count > 0 && `, skipped ${done.skipped_count}`}
               {done.failed_count > 0 && `, ${done.failed_count} failed`}.
             </p>

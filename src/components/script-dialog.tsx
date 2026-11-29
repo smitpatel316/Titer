@@ -43,7 +43,7 @@ ExportTable ["file" | ALL] — the current table, or every table, as CSV
 ExportPNG / ExportJPG / ExportSVG / ExportTIF / ExportBMP ["file"] [resolution] [mode] [CLEAR] — the current graph or layout (TIF modes: RGBhi, GRAY, MONO; CLEAR is transparent — graphs only, figures stay on white)
 ExportPDF ["file"] [resolution] — the current graph or layout as a vector PDF (the resolution only matters if the graph falls back to a raster PDF)
 ExportEPS ["file"] — the current graph or layout as vector PostScript
-ExportAllPDF ["folder"] — every graph and layout in the project, one vector PDF each, named after the sheet (the folder defaults to SetPath; a sheet that fails warns and the batch continues)
+ExportAllPDF ["folder" | "file.pdf"] — every graph and layout in the project as vector PDFs: one file each in the folder, or one multipage file when the argument ends in .pdf (the folder defaults to SetPath; a sheet that fails warns and the batch continues)
 SetGraphTitle "title" — SetXTitle / SetYTitle / SetAxisTitle X|Y, "title"
 SetAxisLimits X|Y, min, max [, step] — ApplyColorScheme "name"
 OpenOutput ["file"] — WTitle, WVersion, WText, WDate, WCell row, col, WRow row, WCol col, WSheet — CloseOutput

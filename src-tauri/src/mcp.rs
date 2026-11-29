@@ -5123,6 +5123,10 @@ pub struct ExportAllGraphsArgs {
     /// Export exactly these figure ids (default: all).
     #[serde(default)]
     pub figure_ids: Option<Vec<String>>,
+    /// Seq 600 — Prism's "All to one file": one multipage PDF instead of
+    /// one file per sheet (PDF only).
+    #[serde(default)]
+    pub single_file: Option<bool>,
 }
 
 /// A built-in template id (seq 167). The list lives in
@@ -10746,7 +10750,7 @@ impl TiterMcpServer {
     /// error then names the job id to check with titer_read_job.
     #[tool(
         name = "titer_export_all_graphs",
-        description = "Export every graph and figure (layout) in the project, one image file each, into one folder: format png/jpeg/svg/pdf/tiff, dpi 150/300/600/900/1200 (default 300, ignored for SVG); preset publication = TIFF at 300 DPI (an explicit format/dpi wins over the preset). Rendered offscreen — nothing need be open on screen. folder omitted = a '<project-stem> Exports' folder beside the project file, else <Documents>/Titer Exports. include_graphs/include_figures default true; graph_ids/figure_ids export exactly those (when either list is given, only the listed items export). Returns the folder, per-item paths, and skipped/failed lists — a figure with no panels is skipped, a failed render is reported per item and never stops the batch.",
+        description = "Export every graph and figure (layout) in the project, one image file each, into one folder: format png/jpeg/svg/pdf/tiff, dpi 150/300/600/900/1200 (default 300, ignored for SVG); preset publication = TIFF at 300 DPI (an explicit format/dpi wins over the preset). Rendered offscreen — nothing need be open on screen. folder omitted = a '<project-stem> Exports' folder beside the project file, else <Documents>/Titer Exports. include_graphs/include_figures default true; graph_ids/figure_ids export exactly those (when either list is given, only the listed items export). single_file = true with format pdf writes the batch as ONE multipage PDF (combined.pdf) instead of one file per sheet. Returns the folder, per-item paths, and skipped/failed lists — a figure with no panels is skipped, a failed render is reported per item and never stops the batch.",
         annotations(
             title = "Export all graphs",
             read_only_hint = false,
@@ -10759,7 +10763,7 @@ impl TiterMcpServer {
         &self,
         Parameters(args): Parameters<ExportAllGraphsArgs>,
     ) -> Result<Json<serde_json::Value>, String> {
-        let call_args = serde_json::json!({ "project_id": args.project_id, "format": args.format, "preset": args.preset, "dpi": args.dpi, "folder": args.folder, "include_graphs": args.include_graphs, "include_figures": args.include_figures, "graph_ids": args.graph_ids, "figure_ids": args.figure_ids });
+        let call_args = serde_json::json!({ "project_id": args.project_id, "format": args.format, "preset": args.preset, "dpi": args.dpi, "folder": args.folder, "include_graphs": args.include_graphs, "include_figures": args.include_figures, "graph_ids": args.graph_ids, "figure_ids": args.figure_ids, "single_file": args.single_file });
         let result: Result<serde_json::Value, String> = async {
             let (format, dpi) = resolve_export_preset(args.format.as_deref(), args.dpi.as_deref(), args.preset.as_deref())?;
             if !EXPORT_FORMATS.contains(&format.as_str()) {
@@ -10792,6 +10796,9 @@ impl TiterMcpServer {
             }
             if let Some(v) = &args.figure_ids {
                 job_args["figure_ids"] = serde_json::json!(v);
+            }
+            if let Some(v) = args.single_file {
+                job_args["single_file"] = serde_json::json!(v);
             }
             self.run_export_job(&project_id, "export-all-graphs", job_args).await
         }

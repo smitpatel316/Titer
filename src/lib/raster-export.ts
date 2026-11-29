@@ -5,7 +5,7 @@
 // size; a TIFF is the same raster with its DPI written in. Alpha is
 // composited onto white (the same rule as JPEG); no transparency, no CMYK.
 import { deflate, inflate } from "pako";
-import { rgbToCmyk, type ColorMode } from "./vector-export";
+import { assemblePdf, rgbToCmyk, type ColorMode, type PdfPageFragment } from "./vector-export";
 
 export type RgbaImage = { width: number; height: number; rgba: Uint8Array };
 
@@ -290,10 +290,12 @@ export function bmpEncode(image: RgbaImage, dpi: number): Uint8Array {
 
 const fmtPt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(4).replace(/0+$/, "").replace(/\.$/, ""));
 
-/** A PDF 1.4 with one page at the graph's printed size (points = px × 72/dpi)
- *  and one FlateDecode image XObject — DeviceRGB by default, DeviceCMYK
- *  for "cmyk", DeviceGray for "grayscale". */
-export function pdfEncode(image: RgbaImage, dpi: number, colorMode: ColorMode = "color"): Uint8Array {
+/** One raster image as a PDF page (seq 600): the image drawn full-bleed
+ *  at the printed size (points = px × 72/dpi) — a sheet whose drawing the
+ *  vector converter cannot draw becomes a raster page of a combined PDF
+ *  instead of failing the whole file. Objects are [page dict, image
+ *  XObject, content stream], the order `pdfEncode` always emitted. */
+export function renderRasterPdfPage(image: RgbaImage, dpi: number, colorMode: ColorMode = "color"): PdfPageFragment {
   const { width, height } = image;
   const rgb = compositeOnWhite(image);
   const data =
@@ -304,39 +306,27 @@ export function pdfEncode(image: RgbaImage, dpi: number, colorMode: ColorMode = 
   const pageWidth = fmtPt((width * 72) / dpi);
   const pageHeight = fmtPt((height * 72) / dpi);
   const content = `q ${pageWidth} 0 0 ${pageHeight} 0 0 cm /Im0 Do Q`;
-  const objects: { head: string; stream?: Uint8Array }[] = [
-    { head: "<< /Type /Catalog /Pages 2 0 R >>" },
-    { head: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>" },
-    {
-      head: `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`,
-    },
-    {
-      head: `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /BitsPerComponent 8 /ColorSpace /${colorSpace} /Filter /FlateDecode /Length ${compressed.length} >>`,
-      stream: compressed,
-    },
-    { head: `<< /Length ${content.length} >>`, stream: new TextEncoder().encode(content) },
-  ];
-  const parts: Uint8Array[] = [new TextEncoder().encode("%PDF-1.4\n")];
-  const offsets = [0];
-  objects.forEach((obj, i) => {
-    offsets.push(parts.reduce((n, p) => n + p.length, 0));
-    const head = new TextEncoder().encode(`${i + 1} 0 obj\n${obj.head}\n`);
-    parts.push(head);
-    if (obj.stream) {
-      parts.push(new TextEncoder().encode("stream\n"), obj.stream, new TextEncoder().encode("\nendstream\n"));
-    }
-    parts.push(new TextEncoder().encode("endobj\n"));
-  });
-  const xrefAt = parts.reduce((n, p) => n + p.length, 0);
-  let xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  for (let i = 1; i <= objects.length; i++) xref += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
-  xref += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`;
-  parts.push(new TextEncoder().encode(xref));
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-  let at = 0;
-  for (const p of parts) {
-    out.set(p, at);
-    at += p.length;
-  }
-  return out;
+  return {
+    widthPt: (width * 72) / dpi,
+    heightPt: (height * 72) / dpi,
+    objects: [
+      {
+        head: (resolve) =>
+          `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /XObject << /Im0 ${resolve(1)} 0 R >> >> /Contents ${resolve(2)} 0 R >>`,
+      },
+      {
+        head: () =>
+          `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /BitsPerComponent 8 /ColorSpace /${colorSpace} /Filter /FlateDecode /Length ${compressed.length} >>`,
+        stream: compressed,
+      },
+      { head: () => `<< /Length ${content.length} >>`, stream: new TextEncoder().encode(content) },
+    ],
+  };
+}
+
+/** A PDF 1.4 with one page at the graph's printed size (points = px × 72/dpi)
+ *  and one FlateDecode image XObject — DeviceRGB by default, DeviceCMYK
+ *  for "cmyk", DeviceGray for "grayscale". */
+export function pdfEncode(image: RgbaImage, dpi: number, colorMode: ColorMode = "color"): Uint8Array {
+  return assemblePdf([renderRasterPdfPage(image, dpi, colorMode)]);
 }

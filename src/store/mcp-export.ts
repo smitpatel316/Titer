@@ -43,15 +43,18 @@ import {
   type ExportFormat,
 } from "../views/graphs/graph-export";
 import { largestAt, PX_PER_INCH, withDpi } from "../lib/image-dpi";
-import { bmpEncode, decodePng, pdfEncode, tiffEncode } from "../lib/raster-export";
+import { bmpEncode, decodePng, pdfEncode, renderRasterPdfPage, tiffEncode } from "../lib/raster-export";
 import {
+  assemblePdf,
   blackWhiteFigure,
   grayscaleFigure,
+  renderVectorPdfPage,
   svgToEps,
   svgToPdf,
   validateExportColorMode,
   VectorExportError,
   type ColorMode,
+  type PdfPageFragment,
 } from "../lib/vector-export";
 import { DEFAULT_FIGURE_SIZE, validateFigureSize } from "../lib/figure";
 import {
@@ -134,6 +137,10 @@ export interface ExportJobDeps {
    *  renderers below. Injectable so the node test harness can drive the
    *  batch without a webview, exactly like `io` for the table jobs. */
   render?: ExportAllRenderer;
+  /** How one batch item renders as one page of a combined PDF (seq 600).
+   *  Omitted: the real page renderers below. Injectable for the same
+   *  harness reason as `render`. */
+  pageRender?: ExportAllPageRenderer;
   /** Write a PNG to the system clipboard (seq 296; default: the real
    *  `navigator.clipboard` write). A harness driving the copy job in
    *  node injects a stub here. */
@@ -181,6 +188,29 @@ export type ExportAllRenderer = (
   run?: AnalysisRunner,
   rootOrder?: string[],
 ) => Promise<ExportAllRenderOut>;
+
+/** One batch item as one page of a combined PDF (seq 600): its page
+ *  fragment, plus whether it drew as vectors. */
+export interface ExportAllPageOut {
+  fragment: PdfPageFragment;
+  vector: boolean;
+  widthPx: number;
+  heightPx: number;
+  capped?: boolean;
+  reason?: string;
+  missing?: number;
+}
+
+/** Draw one batch item as one PDF page. Same `run` / `rootOrder` meaning
+ *  as `ExportAllRenderer`. There is no format: a combined batch is PDF
+ *  only (the plan enforces it), so every page is a PDF page. */
+export type ExportAllPageRenderer = (
+  item: ExportAllItem,
+  dpi: Resolution,
+  nodes: Record<string, ProjectNode>,
+  run?: AnalysisRunner,
+  rootOrder?: string[],
+) => Promise<ExportAllPageOut>;
 
 /** What one export job reports: the tool's output. */
 export interface ExportJobOutcome {
@@ -340,6 +370,101 @@ export function exportPixelSize(
 
 const WHITE = { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" };
 
+/** A graph drawn offscreen, handed to `fn` as the Plotly figure — the
+ *  offscreen element lives only for the call. `whiteBg` draws the layout
+ *  on white (PDF/EPS/TIFF/BMP/JPEG are drawn on white; SVG and PNG keep
+ *  the graph's own background). `format` / `dpi` size the drawing, as
+ *  the export does. */
+async function withDrawnGraphImage<T>(
+  graph: ProjectNode,
+  nodes: Record<string, ProjectNode>,
+  format: ExportFormat,
+  dpi: Resolution,
+  size96: { width: number; height: number },
+  run: AnalysisRunner | undefined,
+  colorMode: ColorMode,
+  rootOrder: string[] | undefined,
+  whiteBg: boolean,
+  fn: (
+    Plotly: Awaited<ReturnType<typeof loadPlotly>>,
+    figure: { data: unknown[]; layout: object },
+    draw96: { width: number; height: number },
+    dims: { widthPx: number; heightPx: number; capped: boolean; reason?: string },
+  ) => Promise<T>,
+): Promise<{ value: T; overlays: GraphOverlayStatus[] }> {
+  const { figure: fig, overlays } = await buildGraphFigure(graph, nodes, { run, rootOrder });
+  if (!fig) {
+    throw new Error(
+      `Graph “${graph.name}” has nothing to draw — its table has no numeric columns, or its graph type is unknown.`,
+    );
+  }
+  const px = exportPixelSize(size96, format, Number(dpi));
+  const { draw96, ...dims } = px;
+  const el = document.createElement("div");
+  el.style.cssText = "position:fixed;left:-10000px;top:0;visibility:hidden;";
+  document.body.appendChild(el);
+  try {
+    const Plotly = await loadPlotly();
+    await Plotly.react(el, fig.data, { ...fig.layout, ...draw96 }, { displayModeBar: false, scrollZoom: false, doubleClick: false });
+    const drawn = el as unknown as { data: unknown[]; layout: object };
+    const layout = whiteBg ? { ...drawn.layout, ...WHITE } : drawn.layout;
+    const figure =
+      colorMode === "grayscale"
+        ? grayscaleFigure({ data: vectorTraces(withoutSelection(drawn.data)), layout })
+        : colorMode === "bw"
+          ? blackWhiteFigure({ data: vectorTraces(withoutSelection(drawn.data)), layout })
+          : { data: vectorTraces(withoutSelection(drawn.data)), layout };
+    return { value: await fn(Plotly, figure, draw96, dims), overlays };
+  } finally {
+    void loadPlotly().then((Plotly) => Plotly.purge(el));
+    el.remove();
+  }
+}
+
+/** One graph as one page of a combined PDF (seq 600): the same drawing
+ *  the single-PDF path writes — drawn on white, vector when the converter
+ *  can draw it, a raster page when it cannot. */
+async function renderGraphPage(
+  graph: ProjectNode,
+  nodes: Record<string, ProjectNode>,
+  dpi: Resolution,
+  size96: { width: number; height: number },
+  run: AnalysisRunner | undefined,
+  colorMode: ColorMode,
+  rootOrder: string[] | undefined,
+): Promise<ExportAllPageOut> {
+  const { value } = await withDrawnGraphImage(
+    graph,
+    nodes,
+    "pdf",
+    dpi,
+    size96,
+    run,
+    colorMode,
+    rootOrder,
+    true,
+    async (Plotly, figure, draw96, dims) => {
+      const url = await Plotly.toImage(figure, { format: "svg", ...draw96, scale: 1 });
+      const svg = new TextDecoder().decode(new Uint8Array(await (await fetch(url)).arrayBuffer()));
+      try {
+        return { fragment: renderVectorPdfPage(svg, { colorMode }), vector: true, ...dims };
+      } catch (err) {
+        if (!(err instanceof VectorExportError)) throw err;
+        // Same raster fallback as the single-PDF path: draw it again as
+        // PNG and make a raster page of it.
+        const pngUrl = await Plotly.toImage(figure, { format: "png", ...draw96, scale: Number(dpi) / PX_PER_INCH });
+        const pngBytes = new Uint8Array(await (await (await fetch(pngUrl)).blob()).arrayBuffer());
+        return {
+          fragment: renderRasterPdfPage(decodePng(pngBytes), Number(dpi), colorMode),
+          vector: false,
+          ...dims,
+        };
+      }
+    },
+  );
+  return value;
+}
+
 /** One graph as image bytes, drawn offscreen — the GUI's `toImage` path
  *  (`graph-export.ts`) with the mounted element replaced by a detached
  *  div, exactly as the figure export's `panelImage` does. PDF is true
@@ -371,68 +496,56 @@ export async function renderGraphImage(
   overlays: GraphOverlayStatus[];
   vector: boolean;
 }> {
-  const { figure: fig, overlays } = await buildGraphFigure(graph, nodes, { run, rootOrder });
-  if (!fig) {
-    throw new Error(
-      `Graph “${graph.name}” has nothing to draw — its table has no numeric columns, or its graph type is unknown.`,
-    );
-  }
-  const px = exportPixelSize(size96, format, Number(dpi));
-  const { draw96, ...dims } = px;
-  const el = document.createElement("div");
-  el.style.cssText = "position:fixed;left:-10000px;top:0;visibility:hidden;";
-  document.body.appendChild(el);
-  try {
-    const Plotly = await loadPlotly();
-    await Plotly.react(el, fig.data, { ...fig.layout, ...draw96 }, { displayModeBar: false, scrollZoom: false, doubleClick: false });
-    const drawn = el as unknown as { data: unknown[]; layout: object };
-    // EPS/PDF are drawn as SVG (Plotly has no EPS/PDF output); TIFF/BMP
-    // are built from the PNG Plotly draws (it has no TIFF/BMP output).
-    const drawnFormat = format === "eps" || format === "pdf" ? "svg" : format === "tiff" || format === "bmp" ? "png" : format;
-    const layout =
-      drawnFormat === "jpeg" || format === "pdf" || format === "tiff" || format === "eps" || format === "bmp"
-        ? { ...drawn.layout, ...WHITE }
-        : drawn.layout;
-    const figure =
-      colorMode === "grayscale"
-        ? grayscaleFigure({ data: vectorTraces(withoutSelection(drawn.data)), layout })
-        : colorMode === "bw"
-          ? blackWhiteFigure({ data: vectorTraces(withoutSelection(drawn.data)), layout })
-          : { data: vectorTraces(withoutSelection(drawn.data)), layout };
-    const vector = format === "svg" || format === "eps" || format === "pdf";
-    const scale = vector ? 1 : Number(dpi) / PX_PER_INCH;
-    const url = await Plotly.toImage(figure, { format: drawnFormat, ...draw96, scale });
-    const image = await (await fetch(url)).blob();
-    if (format === "svg") {
-      return { bytes: new TextEncoder().encode(await image.text()), ...dims, overlays, vector: true };
-    }
-    // The blob's body reads once: take the bytes, derive the SVG text
-    // (vector formats) and the PNG (raster formats) from them.
-    const bytes = new Uint8Array(await image.arrayBuffer());
-    if (format === "eps") {
-      return { bytes: svgToEps(new TextDecoder().decode(bytes), { colorMode }), ...dims, overlays, vector: true };
-    }
-    if (format === "pdf") {
-      try {
-        return { bytes: svgToPdf(new TextDecoder().decode(bytes), { colorMode }), ...dims, overlays, vector: true };
-      } catch (err) {
-        if (!(err instanceof VectorExportError)) throw err;
-        // The drawing has raster/gradient content: draw it again as PNG
-        // and encode the raster PDF, not a vector file that silently
-        // dropped it.
-        const pngUrl = await Plotly.toImage(figure, { format: "png", ...draw96, scale: Number(dpi) / PX_PER_INCH });
-        const pngBytes = new Uint8Array(await (await (await fetch(pngUrl)).blob()).arrayBuffer());
-        return { bytes: pdfEncode(decodePng(pngBytes), Number(dpi), colorMode), ...dims, overlays, vector: false };
+  // EPS/PDF are drawn as SVG (Plotly has no EPS/PDF output); TIFF/BMP
+  // are built from the PNG Plotly draws (it has no TIFF/BMP output).
+  // JPEG, PDF, TIFF, EPS and BMP are drawn on white; SVG and PNG keep
+  // the graph's own background.
+  const whiteBg = format !== "svg" && format !== "png";
+  const { value, overlays } = await withDrawnGraphImage(
+    graph,
+    nodes,
+    format,
+    dpi,
+    size96,
+    run,
+    colorMode,
+    rootOrder,
+    whiteBg,
+    async (Plotly, figure, draw96, dims) => {
+      const drawnFormat = format === "eps" || format === "pdf" ? "svg" : format === "tiff" || format === "bmp" ? "png" : format;
+      const vector = format === "svg" || format === "eps" || format === "pdf";
+      const scale = vector ? 1 : Number(dpi) / PX_PER_INCH;
+      const url = await Plotly.toImage(figure, { format: drawnFormat, ...draw96, scale });
+      const image = await (await fetch(url)).blob();
+      if (format === "svg") {
+        return { bytes: new TextEncoder().encode(await image.text()), ...dims, vector: true };
       }
-    }
-    if (format === "bmp") return { bytes: bmpEncode(decodePng(bytes), Number(dpi)), ...dims, overlays, vector: false };
-    if (format === "tiff") return { bytes: tiffEncode(decodePng(bytes), Number(dpi), colorMode), ...dims, overlays, vector: false };
-    const stamped = await withDpi(bytes, format as "png" | "jpeg", Number(dpi)).arrayBuffer();
-    return { bytes: new Uint8Array(stamped), ...dims, overlays, vector: false };
-  } finally {
-    void loadPlotly().then((Plotly) => Plotly.purge(el));
-    el.remove();
-  }
+      // The blob's body reads once: take the bytes, derive the SVG text
+      // (vector formats) and the PNG (raster formats) from them.
+      const bytes = new Uint8Array(await image.arrayBuffer());
+      if (format === "eps") {
+        return { bytes: svgToEps(new TextDecoder().decode(bytes), { colorMode }), ...dims, vector: true };
+      }
+      if (format === "pdf") {
+        try {
+          return { bytes: svgToPdf(new TextDecoder().decode(bytes), { colorMode }), ...dims, vector: true };
+        } catch (err) {
+          if (!(err instanceof VectorExportError)) throw err;
+          // The drawing has raster/gradient content: draw it again as PNG
+          // and encode the raster PDF, not a vector file that silently
+          // dropped it.
+          const pngUrl = await Plotly.toImage(figure, { format: "png", ...draw96, scale: Number(dpi) / PX_PER_INCH });
+          const pngBytes = new Uint8Array(await (await (await fetch(pngUrl)).blob()).arrayBuffer());
+          return { bytes: pdfEncode(decodePng(pngBytes), Number(dpi), colorMode), ...dims, vector: false };
+        }
+      }
+      if (format === "bmp") return { bytes: bmpEncode(decodePng(bytes), Number(dpi)), ...dims, vector: false };
+      if (format === "tiff") return { bytes: tiffEncode(decodePng(bytes), Number(dpi), colorMode), ...dims, vector: false };
+      const stamped = await withDpi(bytes, format as "png" | "jpeg", Number(dpi)).arrayBuffer();
+      return { bytes: new Uint8Array(stamped), ...dims, vector: false };
+    },
+  );
+  return { ...value, overlays };
 }
 
 /** `export-graph`: render one graph offscreen and write the file. The
@@ -668,6 +781,9 @@ export interface ExportAllBatchOutcome {
   exported_count: number;
   skipped_count: number;
   failed_count: number;
+  /** Seq 600 — the one multipage file, when the batch wrote one file
+   *  instead of one per sheet. */
+  combined_path?: string;
 }
 
 export interface RunExportAllOptions {
@@ -678,6 +794,11 @@ export interface RunExportAllOptions {
   includeFigures?: boolean;
   graphIds?: string[];
   figureIds?: string[];
+  /** Seq 600 — one multipage PDF instead of one file per sheet (PDF
+   *  only; `planExportAll` enforces that). */
+  singleFile?: boolean;
+  /** The single file's name (default "combined.pdf"). */
+  combinedFileName?: string;
 }
 
 /** The real batch renderer: a graph through the headless graph render,
@@ -757,6 +878,49 @@ async function defaultExportAllRender(
   };
 }
 
+/** One batch item as one page of a combined PDF (seq 600): a graph
+ *  through the headless graph render, a figure through its SVG render —
+ *  the same paths the single-item tools use, so a combined page matches
+ *  its one-at-a-time file. A sheet whose drawing the converter cannot
+ *  draw becomes a raster page, never a dropped drawing. */
+async function defaultExportAllPage(
+  item: ExportAllItem,
+  dpi: Resolution,
+  nodes: Record<string, ProjectNode>,
+  run?: AnalysisRunner,
+  rootOrder?: string[],
+): Promise<ExportAllPageOut> {
+  if (item.kind === "graph") {
+    const graph = nodes[item.id]!;
+    const size96 = graphDrawSize(graph);
+    return renderGraphPage(graph, nodes, dpi, size96, run, "color", rootOrder);
+  }
+  const figure = nodes[item.id]!;
+  const figureOpts = { run, rootOrder };
+  const svgOut = await renderFigureSvg(figure, nodes, dpi, "color", figureOpts);
+  try {
+    return {
+      fragment: renderVectorPdfPage(svgOut.svg, { colorMode: "color" }),
+      vector: true,
+      widthPx: svgOut.width,
+      heightPx: svgOut.height,
+      missing: svgOut.missing,
+    };
+  } catch (err) {
+    if (!(err instanceof VectorExportError)) throw err;
+    const out = await renderFigureRaster(figure, nodes, "png", dpi, "color", figureOpts);
+    return {
+      fragment: renderRasterPdfPage(decodePng(new Uint8Array(await out.blob.arrayBuffer())), Number(dpi), "color"),
+      vector: false,
+      widthPx: out.width,
+      heightPx: out.height,
+      capped: out.capped,
+      reason: out.reason,
+      missing: out.missing,
+    };
+  }
+}
+
 /** Run an export-all batch: plan the files, render and write each one
  *  into `folder`, and report per item. One bad render is recorded in
  *  `failed` and the batch goes on — the point of the batch is that the
@@ -764,7 +928,7 @@ async function defaultExportAllRender(
 export async function runExportAllBatch(
   state: ExportJobState,
   options: RunExportAllOptions,
-  deps: Pick<ExportJobDeps, "io" | "render" | "run">,
+  deps: Pick<ExportJobDeps, "io" | "render" | "pageRender" | "run">,
 ): Promise<ExportAllBatchOutcome> {
   // An empty folder would land files in "/" after the trailing-slash
   // trim below — refuse it here, so no caller (MCP, GUI, future) can
@@ -773,7 +937,6 @@ export async function runExportAllBatch(
   const folder = options.folder.trim().replace(/\/+$/, "");
   if (!folder) throw new Error("Export-all needs a folder to write into.");
   const plan = planExportAll(state, options);
-  const render = deps.render ?? defaultExportAllRender;
   const io = deps.io ?? defaultExportIo;
   const outcome: ExportAllBatchOutcome = {
     folder,
@@ -786,6 +949,48 @@ export async function runExportAllBatch(
     skipped_count: plan.skipped.length,
     failed_count: 0,
   };
+  if (plan.singleFile) {
+    // One multipage PDF (seq 600): every sheet becomes one page, in
+    // order, of a single file. A failed render is recorded per item
+    // and the batch goes on — the file just has fewer pages. When
+    // nothing rendered at all there is no file to write.
+    const pageRender = deps.pageRender ?? defaultExportAllPage;
+    const combinedPath = `${folder}/${plan.combinedFileName!}`;
+    const fragments: PdfPageFragment[] = [];
+    for (const item of plan.items) {
+      try {
+        const page = await pageRender(item, plan.dpi, state.nodes, deps.run, state.rootOrder);
+        fragments.push(page.fragment);
+        const entry: ExportAllBatchOutcome["exported"][number] = {
+          id: item.id,
+          kind: item.kind,
+          name: item.name,
+          path: combinedPath,
+          width_px: page.widthPx,
+          height_px: page.heightPx,
+        };
+        if (page.capped) entry.capped = true;
+        if (page.reason) entry.reason = page.reason;
+        if (page.missing) entry.missing = page.missing;
+        outcome.exported.push(entry);
+      } catch (err) {
+        outcome.failed.push({
+          id: item.id,
+          kind: item.kind,
+          name: item.name,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+    if (fragments.length) {
+      await io.writeFile(combinedPath, assemblePdf(fragments));
+      outcome.combined_path = combinedPath;
+    }
+    outcome.exported_count = outcome.exported.length;
+    outcome.failed_count = outcome.failed.length;
+    return outcome;
+  }
+  const render = deps.render ?? defaultExportAllRender;
   for (const item of plan.items) {
     try {
       const out = await render(item, plan.format, plan.dpi, state.nodes, deps.run, state.rootOrder);
@@ -818,9 +1023,10 @@ export async function runExportAllBatch(
 }
 
 /** `export-all-graphs`: every graph and figure in the project, one file
- *  each, into `folder` (resolved by Rust when omitted). The plan throws
- *  when there is nothing to export; a render failure is reported per
- *  item in `failed`, never thrown, so the batch finishes. */
+ *  each, into `folder` (resolved by Rust when omitted) — or one multipage
+ *  PDF there when `single_file` is set (seq 600). The plan throws when
+ *  there is nothing to export; a render failure is reported per item in
+ *  `failed`, never thrown, so the batch finishes. */
 export async function executeExportAllGraphs(job: McpJob, deps: ExportJobDeps): Promise<ExportJobOutcome> {
   const args = argsOf(job);
   const folder = reqStr(job, args, "folder");
@@ -836,6 +1042,7 @@ export async function executeExportAllGraphs(job: McpJob, deps: ExportJobDeps): 
       includeFigures: optBool(job, args, "include_figures"),
       graphIds: optStrArray(job, args, "graph_ids"),
       figureIds: optStrArray(job, args, "figure_ids"),
+      singleFile: optBool(job, args, "single_file"),
     },
     deps,
   );
