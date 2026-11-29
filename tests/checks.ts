@@ -22585,6 +22585,55 @@ check("seq 546: vector PDF keeps Greek glyphs (γ, α) in axis labels", () => {
   throws(() => svgToPdf(cyrillic), VectorExportError);
 });
 
+check("seq 546 remainder (bug 28): EPS re-encodes WinAnsi and splits Greek to Symbol", () => {
+  // Pre-fix the EPS path wrote WinAnsi bytes into un-reencoded base-14
+  // fonts (Adobe StandardEncoding, which leaves the 0x80–0x9F slots —
+  // – — • “ ” … — undefined, so they drew as .notdef) and threw
+  // VectorExportError on any Greek with no fallback. The fix re-encodes
+  // the fonts to the WinAnsi layout in the EPS prolog (/TiterWinAnsi,
+  // `-WA` fonts) and splits Greek runs to /Symbol, mirroring the PDF
+  // backend. Synthetic labels only; no user project file.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><rect x="0" y="0" width="640" height="480" fill="#ffffff"/><text x="10" y="20" font-family="Arial" font-size="12" fill="#000000">R² = 0.98, ±5 °C, µM × 2 – 3 — 4</text><text x="320" y="40" text-anchor="middle" font-family="Arial" font-size="14" font-weight="bold" fill="#111111">TNFα response</text><text x="10" y="60" font-family="Arial" font-size="12" fill="#000000">IFNγ (% CD4 T cells)</text></svg>`;
+  const eps = new TextDecoder().decode(svgToEps(svg));
+  // The prolog re-encodes the base-14 fonts to the WinAnsi byte layout.
+  ok(eps.includes("/TiterWinAnsi ISOLatin1Encoding 256 array copy def"), "EPS declares the WinAnsi encoding vector");
+  ok(eps.includes("TiterWinAnsi 150 /endash put"), "the encoding vector owns the en-dash slot (0x96)");
+  ok(eps.includes("TiterWinAnsi 151 /emdash put"), "the encoding vector owns the em-dash slot (0x97)");
+  ok(eps.includes("/Helvetica-WA /Helvetica TiterReEncode"), "Helvetica is re-encoded under a -WA name");
+  ok(eps.includes("/Times-Roman-WA /Times-Roman TiterReEncode"), "Times is re-encoded under a -WA name");
+  // Text draws in the re-encoded font, never the raw StandardEncoding one.
+  ok(eps.includes("/Helvetica-WA findfont"), "text uses the re-encoded Helvetica");
+  ok(!eps.includes("/Helvetica findfont"), "no text draws in un-reencoded Helvetica");
+  ok(!eps.includes("/Helvetica-Bold findfont"), "no text draws in un-reencoded Helvetica-Bold");
+  // Every remainder character draws as its single WinAnsi byte.
+  for (const [ch, oct] of [["²", "\\262"], ["±", "\\261"], ["°", "\\260"], ["µ", "\\265"], ["×", "\\327"], ["–", "\\226"], ["—", "\\227"]] as const) {
+    ok(eps.includes(oct), `${ch} is drawn as its WinAnsi byte ${oct}`);
+  }
+  ok(!eps.includes("R²") && !eps.includes("–") && !eps.includes("—"), "no raw UTF-8 bytes in the PostScript strings");
+  // Greek no longer throws: it draws in /Symbol, between its Latin runs.
+  ok(eps.includes("/Symbol findfont"), "the Greek runs use Symbol");
+  ok(eps.includes("(g) show"), "γ is drawn as Symbol's byte for 'g'");
+  ok(eps.includes("(a) show"), "α is drawn as Symbol's byte for 'a'");
+  ok(eps.includes("(IFN"), "the Latin run before γ is drawn");
+  ok(eps.includes("(TNF"), "the Latin run before α is drawn");
+  // A middle-anchored mixed label centres on the combined width: the
+  // walk shifts x by half the measured line width before drawing, and
+  // the runs are then shown in order from that start point. (The EPS
+  // backend's own anchor branches are unreachable through svgToEps —
+  // walk always passes "start" — so the centring is asserted here, at
+  // the x the label is translated to: 320 − (13 chars × 0.6 em × 14 pt)/2.)
+  const tnf = eps.indexOf("(TNF) show");
+  const alpha = eps.indexOf("(a) show");
+  const response = eps.indexOf("( response) show");
+  ok(tnf !== -1 && alpha !== -1 && response !== -1, "the middle-anchored mixed label draws all three runs");
+  ok(tnf < alpha && alpha < response, "the mixed label's runs draw in order");
+  ok(eps.includes("265.4 40 translate"), "the mixed label is centred on the combined width");
+  // A glyph no base-14 font owns still refuses vector output instead of
+  // dropping it — the callers fall back to raster, which keeps it.
+  const cyrillic = seq216Svg.replace("Dose (nM)", "Доза (nM)");
+  throws(() => svgToEps(cyrillic), VectorExportError);
+});
+
 check("seq 216: vector PDF in grayscale has no RGB operators; CMYK has CMYK operators", () => {
   // Operators start their line, so the patterns anchor at a line start.
   const gray = pdfContentStream(svgToPdf(seq216Svg, { colorMode: "grayscale" }));
