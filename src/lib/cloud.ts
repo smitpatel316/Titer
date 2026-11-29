@@ -262,3 +262,26 @@ export async function readCachedFile(handle: Extract<FileHandle, { kind: "remote
 export async function readCachedDownload(handle: Extract<FileHandle, { kind: "remote" }>): Promise<RemoteDownload> {
   return native.cloudReadCache(handle.provider, handle.fileId, handle.path.split("/").pop() ?? handle.path);
 }
+
+/** The version metadata an offline-opened handle carries, from a cache
+ *  read. The handle's own version is deliberately NOT an input — see below.
+ *
+ *  The cache copy carries the version its bytes were written at (the
+ *  `.meta.json` sidecar). A legacy cache has no sidecar, so its version is
+ *  unknown — and the version on `handle` is NOT a substitute: the picker
+ *  filled it from the online folder listing, i.e. the remote file's latest
+ *  version at browse time, which can be NEWER than the cached bytes.
+ *  Adopting it would stamp the latest version onto older bytes, and the
+ *  next save would sail past the version check and silently overwrite
+ *  remote edits made since the cache was written. Unknown stays unknown
+ *  (all `null`): the next save conflicts instead of clobbering, and the
+ *  user chooses (reload / save a copy / overwrite). A cache WITH a
+ *  sidecar keeps exactly the metadata its bytes were written at — the
+ *  listing values are never mixed in, since they describe the remote file
+ *  at a different point in time. */
+export const offlineHandleMeta = (
+  cached: { version?: string | null; sha1?: string | null; modifiedAt?: string | null },
+): { version: string | null; sha1: string | null; modifiedAt: string | null } => {
+  if (cached.version == null) return { version: null, sha1: null, modifiedAt: null };
+  return { version: cached.version, sha1: cached.sha1 ?? null, modifiedAt: cached.modifiedAt ?? null };
+};

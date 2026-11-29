@@ -49815,11 +49815,27 @@ check(
         !upload.includes("if let Some(expected) = expected_version"),
       "upload_version must refuse (or require force) when expected_version is None on a versioned file",
     );
-    // The offline-open path keeps the cached version on the handle, so a
-    // later save stays conditional instead of uploading blind.
+    // The offline-open path keeps the cached version on the handle ONLY
+    // when the cache has a sidecar (Issue 9 remainder): a legacy cache
+    // has an unknown version, and the picker's listing version must NOT
+    // stand in for it — it is the remote file's latest version at browse
+    // time, newer than the cached bytes, and stamping it on would let the
+    // next save silently overwrite remote edits. Unknown stays unknown,
+    // so that save conflicts and the user chooses.
     ok(
-      doc.includes("readCachedDownload(handle)") && doc.includes("cachedVersion ?? handle.version"),
-      "openOfflineCopy must read the cached version metadata onto the handle",
+      doc.includes("readCachedDownload(handle)") && doc.includes("offlineHandleMeta"),
+      "openOfflineCopy must derive the handle's version metadata from the cache read alone",
+    );
+    ok(
+      !doc.includes("cachedVersion ?? handle.version") &&
+        !doc.includes("cachedSha1 ?? handle.sha1") &&
+        !doc.includes("cachedModifiedAt ?? handle.modifiedAt"),
+      "openOfflineCopy must never fall back to the picker's listing version/sha/modifiedAt for a legacy cache",
+    );
+    ok(
+      cloud.includes("offlineHandleMeta") &&
+        cloud.includes("if (cached.version == null) return { version: null, sha1: null, modifiedAt: null }"),
+      "offlineHandleMeta must yield an unknown version for a legacy cache with no sidecar",
     );
   },
 );

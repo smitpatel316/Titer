@@ -85,6 +85,7 @@ import {
   isConflictError,
   isNotAuthenticatedError,
   isOfflineError,
+  offlineHandleMeta,
   readCachedDownload,
   remoteHandle as makeRemoteHandle,
   writeFile as writeCloudFile,
@@ -267,7 +268,7 @@ export function useDocument() {
   // Offline: the document stays editable from its cache copy. "open" means
   // the file was opened from the cache while offline; "save" means a save
   // failed for lack of network. Either way the document is never discarded.
-  const [offlineNotice, setOfflineNotice] = React.useState<{ mode: "open" | "save" } | null>(null);
+  const [offlineNotice, setOfflineNotice] = React.useState<{ mode: "open" | "save"; legacyCache?: boolean } | null>(null);
 
   const { filePath, isDirty, revision } = store;
   const title = filePath ? fileTitle(filePath) : remote ? fileTitle(remote.path) : untitled;
@@ -550,15 +551,25 @@ export function useDocument() {
         if (!ok) return false;
       }
       prismOrigin.current = false;
+      // The version the handle carries comes from the cache copy alone
+      // (Issue 9 remainder): a legacy cache with no sidecar has an
+      // unknown version, and the listing version on `handle` must NOT
+      // stand in for it — it is the remote file's latest version at
+      // browse time, newer than these bytes, and stamping it on would let
+      // the next save silently overwrite remote edits. Unknown stays
+      // unknown, so that save conflicts and the user chooses.
+      const meta = offlineHandleMeta({ version: cachedVersion, sha1: cachedSha1, modifiedAt: cachedModifiedAt });
       setRemote({
         ...handle,
-        version: cachedVersion ?? handle.version,
-        sha1: cachedSha1 ?? handle.sha1,
-        modifiedAt: cachedModifiedAt ?? handle.modifiedAt,
+        ...meta,
       });
       setUntitled(fileTitle(handle.path));
       addRecent(recent);
-      setOfflineNotice({ mode: "open" });
+      // A legacy cache is flagged, not silently trusted: the next save
+      // will ask before overwriting the cloud copy. (Migration is
+      // automatic — the next successful download or save rewrites the
+      // cache with a `.meta.json` sidecar.)
+      setOfflineNotice({ mode: "open", legacyCache: cachedVersion == null });
       return true;
     };
     let downloaded: RemoteDownload;
