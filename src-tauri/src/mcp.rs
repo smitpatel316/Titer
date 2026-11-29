@@ -3716,7 +3716,7 @@ pub struct ImportFcsArgs {
     pub project_id: Option<String>,
     /// A local FCS file path (.fcs). Never a URL.
     pub path: String,
-    /// The new sample's id. Omit to derive it from the file name.
+    /// The new sample's unique id. Omit to generate one.
     #[serde(default)]
     pub sample_id: Option<String>,
     /// The new sample's name. Omit to name it for the file.
@@ -7028,11 +7028,10 @@ impl TiterMcpServer {
     /// warnings) — never event arrays. Opt-in: the frontend refuses while
     /// the flow toggle is off, and this tool is not in the default read
     /// set (it lives in the `flow` allowlist group). The sample is named
-    /// for the file (or `name`); the sample id comes from `sample_id` or
-    /// the file name.
+    /// for the file (or `name`); omit `sample_id` to generate a unique ID.
     #[tool(
         name = "titer_import_fcs",
-        description = "Import an FCS file (2.0-3.2) as a new flow sample in the open project (FlowJo module, opt-in — off by default). The reader parses it into the event store and the frontend adds the sample node. The result is a summary only (event count, parameter names, spillover presence, normalisations, warnings) — never event arrays. The sample is named for the file (or name); the sample id comes from sample_id or the file name.",
+        description = "Import an FCS file (2.0-3.2) as a new flow sample in the open project (FlowJo module, opt-in — off by default). The reader parses it into the event store and the frontend adds the sample node. The result is a summary only (event count, parameter names, spillover presence, normalisations, warnings) — never event arrays. The sample is named for the file (or name); omit sample_id to generate a unique ID.",
         annotations(
             title = "Import FCS file",
             read_only_hint = false,

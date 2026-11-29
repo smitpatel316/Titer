@@ -952,10 +952,10 @@ pub fn import_fcs_file(
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| default_sample_id(Path::new(path)));
     let display_name = name.filter(|s| !s.trim().is_empty()).unwrap_or(sample.name.clone());
-    let info = store.insert(
+    let info = store.insert_import(
         &sample_id,
-        Some(display_name.clone()),
-        Some(path.to_string()),
+        display_name.clone(),
+        path.to_string(),
         sample.parameters.iter().map(|p| p.name.clone()).collect(),
         sample.columns,
     )?;
@@ -1119,6 +1119,29 @@ mod tests {
             vec![10.0, 70.0, 130.0, 190.0, 250.0, 310.0, 370.0, 430.0, 490.0, 550.0]
         );
         assert_eq!(sample.columns[5][0], 60.0);
+    }
+
+    #[test]
+    fn fcs_import_refuses_an_id_already_loaded_in_the_shared_store() {
+        let store = FlowStore::with_budget(1024 * 1024);
+        let id = "same-sample";
+        let path = fixture("int-10_events_6_parameters.fcs");
+        import_fcs_file(&path, Some(id.into()), Some("First".into()), &store)
+            .expect("first import succeeds");
+        let duplicate = import_fcs_file(&path, Some(id.into()), Some("Second".into()), &store);
+        assert!(duplicate.unwrap_err().contains("already loaded"));
+    }
+
+    #[test]
+    fn fcs_import_id_remains_reserved_after_event_cache_eviction() {
+        let store = FlowStore::with_budget(240);
+        let path = fixture("int-10_events_6_parameters.fcs");
+        for id in ["first", "second"] {
+            import_fcs_file(&path, Some(id.into()), None, &store)
+                .expect("distinct IDs can be imported");
+        }
+        let duplicate = import_fcs_file(&path, Some("first".into()), None, &store);
+        assert!(duplicate.unwrap_err().contains("already imported"));
     }
 
     #[test]
