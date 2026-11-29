@@ -23090,7 +23090,12 @@ check("copy-446: graph/figure copy writes the vector PDF natively on macOS", asy
   ok(mainRs.includes("copy_pdf_to_clipboard"), "the shell has a copy_pdf_to_clipboard command");
   ok(mainRs.includes("com.adobe.pdf"), "the shell writes the PDF flavour to the pasteboard");
   ok(mainRs.includes("public.png"), "the shell writes the PNG fallback alongside it");
-  ok(/copy_pdf_to_clipboard,\n(\s+)read_clipboard_formats,/.test(mainRs), "the command is registered");
+  // seq 430 (E3.5) registers copy_table_to_clipboard between the two, so
+  // the adjacency allows it in between.
+  ok(
+    /copy_pdf_to_clipboard,\n(\s+)(copy_table_to_clipboard,\n(\s+))?read_clipboard_formats,/.test(mainRs),
+    "the command is registered",
+  );
   const nativeSrc = readFileSync("src/native.ts", "utf8");
   ok(nativeSrc.includes("export async function copyPdfToClipboard"), "native.ts wraps the command");
   ok(nativeSrc.includes('"copy_pdf_to_clipboard"'), "the wrapper invokes copy_pdf_to_clipboard");
