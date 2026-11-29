@@ -256,11 +256,22 @@ export function MarketplaceDialog() {
                       </p>
                       <p className="text-small text-secondary">
                         by {listing.author}
+                        {listing.publisherVerified === true && (
+                          <span className="text-primary"> — Verified publisher</span>
+                        )}
                         {installed ? ` — installed ${installed.manifest.version} (${installed.status})` : ""}
                         {offered ? ` — update ${offered} available` : ""}
                         {pinned ? ` — pinned to ${pinned}` : ""}
                       </p>
-                      <p className="text-small text-secondary">
+                      {/* A flagged listing keeps its flagged status and reason
+                          visible next to the verified label (seq 466): the
+                          two signals never hide each other. role="alert"
+                          makes the flagged status prominent for assistive
+                          tech as well as sighted users. */}
+                      <p
+                        className="text-small text-secondary"
+                        {...(scorecard.status === "flagged" ? { role: "alert" } : {})}
+                      >
                         Safety scorecard: {scorecard.status}
                         {scorecard.lines[0] ? ` — ${scorecard.lines[0]}` : ""}
                       </p>
