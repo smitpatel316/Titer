@@ -2,7 +2,7 @@
 // the window, the project windows and what they open, and the menus. Everything else in
 // the app is plain web code.
 import { invoke } from "@tauri-apps/api/core";
-import { join, tempDir } from "@tauri-apps/api/path";
+import { join } from "@tauri-apps/api/path";
 import { getCurrentWindow, LogicalPosition } from "@tauri-apps/api/window";
 import { WebviewWindow, getCurrentWebviewWindow, getAllWebviewWindows } from "@tauri-apps/api/webviewWindow";
 import { getVersion, setTheme as setAppTheme } from "@tauri-apps/api/app";
@@ -200,6 +200,13 @@ export async function pickFolder(title: string, defaultPath: string) {
  *  collision and a missing source — see `move_file` in main.rs. */
 export const moveFile = (from: string, to: string) => invoke<void>("move_file", { from, to });
 
+/** The app's own temp dir (`get_app_temp_dir` in main.rs): the shell
+ *  only hands osascript — or deletes — files under this dir, so a
+ *  compromised page can't point a clipboard or Keynote command at
+ *  another app's temp file (BUG-REPORT #1). The shell creates the dir;
+ *  the page only ever asks for its path. */
+export const appTempDir = () => invoke<string>("get_app_temp_dir");
+
 // ── Files ──────────────────────────────────────────────────────────────
 
 export const readText = (path: string) => invoke<string>("read_text", { path });
@@ -220,11 +227,11 @@ export const sendToKeynote = (pngPath: string, path: string, title: string, widt
   invoke<string>("send_to_keynote", { pngPath, path, title, widthPt, heightPt });
 
 /** Hands a PNG to Keynote on macOS (seq 217): the PNG goes to a temp
- *  file, and the shell builds the AppleScript for it and runs it in
- *  Keynote, which saves the real .key at `outPath` and stays open on it,
- *  as Prism leaves it. Returns the .key path. Throws on non-macOS — the
- *  menu hides the item there, and the MCP tool refuses the target there
- *  first. */
+ *  file in the app's own temp dir, and the shell builds the AppleScript
+ *  for it and runs it in Keynote, which saves the real .key at `outPath`
+ *  and stays open on it, as Prism leaves it. Returns the .key path.
+ *  Throws on non-macOS — the menu hides the item there, and the MCP
+ *  tool refuses the target there first. */
 export async function handoffPngToKeynote(
   png: Uint8Array,
   title: string,
@@ -234,7 +241,7 @@ export async function handoffPngToKeynote(
   dpi: number,
 ): Promise<string> {
   if (!isMacOs()) throw new Error("Send to Keynote needs macOS with Keynote installed.");
-  const tmp = await tempDir();
+  const tmp = await appTempDir();
   const pngPath = await join(tmp, `titer-keynote-${Date.now()}-${Math.random().toString(36).slice(2)}.png`);
   await writeFile(pngPath, png);
   const { widthPt, heightPt } = keynoteSizePoints(widthPx, heightPx, dpi);
@@ -242,30 +249,32 @@ export async function handoffPngToKeynote(
 }
 
 /** Hands a PNG to the system clipboard on macOS (seq 296): the PNG goes
- *  to a temp file, and the shell puts it on the pasteboard via osascript
- *  (`copy_png_to_clipboard` in main.rs) — the webview's
- *  `navigator.clipboard.write` refuses without a user gesture, and the
- *  MCP copy path has no gesture. The shell deletes the temp PNG and its
- *  script file once osascript finishes. Throws on non-macOS. */
+ *  to a temp file in the app's own temp dir, and the shell puts it on
+ *  the pasteboard via osascript (`copy_png_to_clipboard` in main.rs) —
+ *  the webview's `navigator.clipboard.write` refuses without a user
+ *  gesture, and the MCP copy path has no gesture. The shell deletes the
+ *  temp PNG and its script file once osascript finishes. Throws on
+ *  non-macOS. */
 export async function copyPngToClipboard(png: Uint8Array): Promise<void> {
   if (!isMacOs()) throw new Error("Copying a graph image to the clipboard needs macOS.");
-  const tmp = await tempDir();
+  const tmp = await appTempDir();
   const pngPath = await join(tmp, `titer-clipboard-${Date.now()}-${Math.random().toString(36).slice(2)}.png`);
   await writeFile(pngPath, png);
   await invoke<void>("copy_png_to_clipboard", { pngPath });
 }
 
 /** Hands a vector PDF plus its PNG fallback to the system clipboard on
- *  macOS (seq 446, seq 457; BUG-REPORT #68/#75): both go to temp files,
- *  and the shell puts them on the pasteboard as ONE multi-flavour item
- *  via JavaScript for Automation (`copy_pdf_to_clipboard` in main.rs) — the webview's
+ *  macOS (seq 446, seq 457; BUG-REPORT #68/#75): both go to temp files
+ *  in the app's own temp dir, and the shell puts them on the pasteboard
+ *  as ONE multi-flavour item via JavaScript for Automation
+ *  (`copy_pdf_to_clipboard` in main.rs) — the webview's
  *  `ClipboardItem.supports("application/pdf")` is false on Mac WebKit,
  *  so the web path can never write the PDF item. The shell deletes both
  *  temp files and its script file once osascript finishes. Throws on
  *  non-macOS. */
 export async function copyPdfToClipboard(pdf: Uint8Array, png: Uint8Array): Promise<void> {
   if (!isMacOs()) throw new Error("Copying a vector PDF to the clipboard needs macOS.");
-  const tmp = await tempDir();
+  const tmp = await appTempDir();
   const stamp = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const pdfPath = await join(tmp, `titer-clipboard-${stamp}.pdf`);
   const pngPath = await join(tmp, `titer-clipboard-${stamp}.png`);
