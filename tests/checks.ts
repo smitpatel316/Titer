@@ -42,6 +42,7 @@ import {
   parseWelcomeSetting,
   planTemplateApply,
   pristineBlankTableId,
+  projectFromTemplate,
   shouldShowWelcome,
   templateById,
   templateForGraph,
@@ -397,7 +398,7 @@ import { yieldToPaint } from "../src/lib/yield-to-paint";
 import { fitWidths, fitZoom } from "../src/store/use-layout";
 import { clampZoom, zoomInStep, zoomOutStep, ZOOM_LIMITS } from "../src/store/use-zoom";
 import { isGoneReadError, prismDropSkippedMessage, prismFileOpenMessage, prismSaveReportLines } from "../src/store/use-document";
-import { cloneGraphPlan, DEFAULT_CLONE_OPTIONS, type CloneOptions } from "../src/lib/clone-graph";
+import { cloneGraphPlan, cloneGraphToNewProject, DEFAULT_CLONE_OPTIONS, listClonableGraphs, type CloneOptions } from "../src/lib/clone-graph";
 import { computeGroupedDEG } from "../src/lib/deg";
 import { binCounts, binEdges } from "../src/lib/histogram";
 import { logisticCurveNote } from "../src/views/graphs/logistic-curve";
@@ -30652,6 +30653,108 @@ check("a cloned graph keeps a link to an analysis outside its family", () => {
   strictEqual(Object.keys(planned.plan.nodes).length, 2); // the table and the graph only
   strictEqual(planned.plan.nodes.c2.graphOptions!.regAnalysisId, "a9");
   strictEqual(Object.values(planned.plan.nodes).filter((n) => n.name === "Far fit").length, 0);
+});
+
+// ── Welcome Clone tab (seq 167 M4) ───────────────────────────────────────
+// Prism's Welcome dialog clones a graph from any open/recent/example file
+// into a new project. The tab's engine is `cloneGraphToNewProject`: the
+// cloned family on its own as a standalone project.
+
+check("cloning a graph into a new project keeps only its family, with Y cleared (seq 167 M4)", () => {
+  const s = reducer(makeInitialState(), { type: "load", ...payload, filePath: null });
+  const cloned = cloneGraphToNewProject(s, "g1", DEFAULT_CLONE_OPTIONS, cloneIds());
+  ok("project" in cloned, "the clone should plan");
+  const p = cloned.project;
+  // Only the family: the table, the graph, and the embedded fit. The
+  // source project is untouched — the clone stands on its own.
+  deepStrictEqual(Object.keys(p.nodes).sort(), ["c1", "c2", "c3"]);
+  deepStrictEqual(p.rootOrder, ["c1"]);
+  deepStrictEqual(p.childOrder, { c1: ["c3", "c2"] }); // the original's order: graph, then analysis
+  strictEqual(p.activeNodeId, "c3");
+  // The table keeps its name exactly — a fresh project has no siblings.
+  strictEqual(p.nodes.c1.name, "Doses");
+  deepStrictEqual(p.nodes.c1.data, {
+    columns: ["Title", "X", "Y1"],
+    rows: [
+      ["a", "1", null],
+      [null, "2", null],
+    ],
+  });
+  // The graph keeps its formatting, its fit re-pointed at the copy.
+  strictEqual(p.nodes.c3.graphOptions!.title, "My Title");
+  strictEqual(p.nodes.c3.graphOptions!.regAnalysisId, "c2");
+  strictEqual(p.nodes.c2.analysisType, "linear-regression");
+  // The source is untouched.
+  strictEqual(Object.keys(s.nodes).length, 3);
+  strictEqual(s.nodes.t1.name, "Doses");
+});
+
+check("cloning a graph into a new project keeps all values when nothing is cleared (seq 167 M4)", () => {
+  const s = reducer(makeInitialState(), { type: "load", ...payload, filePath: null });
+  const cloned = cloneGraphToNewProject(s, "g1", KEEP_ALL, cloneIds());
+  ok("project" in cloned);
+  deepStrictEqual(cloned.project.nodes.c1.data, table.data);
+});
+
+check("cloning a graph into a new project refuses a missing graph (seq 167 M4)", () => {
+  const s = reducer(makeInitialState(), { type: "load", ...payload, filePath: null });
+  const missing = cloneGraphToNewProject(s, "nope", DEFAULT_CLONE_OPTIONS, cloneIds());
+  ok("error" in missing);
+});
+
+check("listClonableGraphs lists every graph with its table, in sidebar order (seq 167 M4)", () => {
+  const other: ProjectNode = { ...table, id: "t2", name: "Other" };
+  const otherGraph: ProjectNode = { ...graph, id: "g2", name: "Second plot", parentId: "t2" };
+  const s = reducer(makeInitialState(), {
+    type: "load",
+    nodes: { t1: table, a1: analysis, g1: graph, t2: other, g2: otherGraph },
+    rootOrder: ["t1", "t2"],
+    childOrder: { t1: ["g1", "a1"], t2: ["g2"] },
+    activeNodeId: "g1",
+    filePath: null,
+  });
+  deepStrictEqual(listClonableGraphs(s), [
+    { id: "g1", name: "Plot", tableId: "t1", tableName: "Doses", tableType: "xy", graphType: "xy-scatter" },
+    { id: "g2", name: "Second plot", tableId: "t2", tableName: "Other", tableType: "xy", graphType: "xy-scatter" },
+  ]);
+  // A project with no graphs offers nothing.
+  deepStrictEqual(listClonableGraphs({ nodes: { t1: table }, rootOrder: ["t1"], childOrder: { t1: [] } }), []);
+});
+
+check("an example template materializes into a project whose graphs can be cloned (seq 167 M4)", () => {
+  const template = templateById("example-dose-response")!;
+  const materialized = projectFromTemplate(template, (() => {
+    let n = 0;
+    return () => `m${++n}`;
+  })());
+  deepStrictEqual(materialized.rootOrder, ["m1"]);
+  strictEqual(materialized.nodes.m1.name, "Dose–response");
+  deepStrictEqual(materialized.childOrder, { m1: ["m2"] });
+  strictEqual(materialized.nodes.m2.type, "graph");
+  strictEqual(materialized.nodes.m2.graphType, "xy-scatter");
+  const cloned = cloneGraphToNewProject(materialized, "m2", DEFAULT_CLONE_OPTIONS, cloneIds());
+  ok("project" in cloned);
+  const p = cloned.project;
+  deepStrictEqual(p.rootOrder, ["c1"]);
+  strictEqual(p.nodes.c1.name, "Dose–response");
+  // The clone is an empty frame: the Y values are gone, X and titles stay.
+  strictEqual(p.nodes.c1.data!.rows.length, 8);
+  ok(p.nodes.c1.data!.rows.every((row) => row[2] === null));
+  strictEqual(p.nodes.c1.data!.rows[0][1], "-9");
+  strictEqual(p.activeNodeId, "c2");
+});
+
+check("loading a cloned project replaces the current project (seq 167 M4)", () => {
+  const s = reducer(makeInitialState(), { type: "load", ...payload, filePath: null });
+  const cloned = cloneGraphToNewProject(s, "g1", DEFAULT_CLONE_OPTIONS, cloneIds());
+  ok("project" in cloned);
+  const loaded = reducer(s, { type: "load", ...cloned.project, filePath: null, edited: true });
+  deepStrictEqual(Object.keys(loaded.nodes).sort(), ["c1", "c2", "c3"]);
+  deepStrictEqual(loaded.rootOrder, ["c1"]);
+  strictEqual(loaded.activeNodeId, "c3");
+  strictEqual(loaded.filePath, null);
+  strictEqual(loaded.isDirty, true);
+  deepStrictEqual(loaded.past, []); // a new project starts with no undo history
 });
 
 check("quick edits to one graph undo together; a pause starts a new step", () => {

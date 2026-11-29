@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useProjectStore, type ProjectNode } from "./use-project-store";
-import { parseProjectText, serializeProjectFile, PROJECT_FILE_EXTENSION } from "../lib/project-file";
+import { parseProjectFile, parseProjectText, serializeProjectFile, PROJECT_FILE_EXTENSION, type ProjectFilePayload } from "../lib/project-file";
 import { extractFamily } from "../lib/family";
 import {
   extractMethod,
@@ -14,7 +14,8 @@ import {
   type TemplateInfo,
   type TemplateKind,
 } from "../lib/template";
-import { WELCOME_KEY, planTemplateApply, shouldShowWelcome, templateById } from "../lib/templates";
+import { WELCOME_KEY, planTemplateApply, projectFromTemplate, shouldShowWelcome, templateById } from "../lib/templates";
+import { cloneGraphToNewProject, listClonableGraphs, type ClonableGraph, type CloneOptions, type CloneSource } from "../lib/clone-graph";
 import { markGuideSeen, readGuideSeen, shouldShowGuide } from "../lib/startup-guide";
 import { parsePzfx, type PzfxImport } from "../lib/pzfx";
 import { parsePzf } from "../lib/pzf";
@@ -2742,6 +2743,83 @@ export function useDocument() {
     for (const g of plan.graphs) latest.current.createGraph(tableId, g.graphType, g.options);
   };
 
+  /** Reads a project file's text and parses it, for the Welcome Clone tab:
+   *  the graphs it holds, without opening it. A file that is gone,
+   *  unreadable or not a Titer project says so in plain language. */
+  const readCloneSource = async (path: string): Promise<{ project: ProjectFilePayload } | { error: string }> => {
+    let text: string;
+    try {
+      text = await native.readText(path);
+    } catch {
+      return { error: `“${fileName(path)}” couldn't be read. It may have been moved or deleted.` };
+    }
+    let raw: unknown;
+    try {
+      raw = JSON.parse(text);
+    } catch {
+      return { error: `“${fileName(path)}” isn't a Titer project file.` };
+    }
+    const parsed = parseProjectFile(raw);
+    if ("error" in parsed) return { error: parsed.error };
+    return { project: parsed.project };
+  };
+
+  /** The graphs a recent file holds, for the Welcome dialog's Clone tab. */
+  const listRecentGraphs = async (path: string): Promise<ClonableGraph[] | { error: string }> => {
+    const read = await readCloneSource(path);
+    if ("error" in read) return read;
+    return listClonableGraphs(read.project);
+  };
+
+  /** Clone a graph into a whole new project (seq 167 M4 — the Welcome
+   *  dialog's Clone tab): resolve the source, build the cloned family, and
+   *  load it untitled. Replacing the project asks first when the current
+   *  one has unsaved changes, exactly as opening a file does. */
+  const cloneGraphFrom = async (source: CloneSource, options: CloneOptions): Promise<void> => {
+    let content: {
+      nodes: Record<string, ProjectNode>;
+      rootOrder: string[];
+      childOrder: Record<string, string[]>;
+    };
+    let graphId: string;
+    if (source.kind === "current") {
+      content = latest.current.get();
+      graphId = source.graphId;
+    } else if (source.kind === "recent") {
+      const read = await readCloneSource(source.path);
+      if ("error" in read) {
+        void native.alert("Couldn't Clone Graph", read.error, "error");
+        return;
+      }
+      content = read.project;
+      graphId = source.graphId;
+    } else {
+      const template = templateById(source.templateId);
+      if (!template) {
+        void native.alert("Couldn't Clone Graph", `There's no built-in template “${source.templateId}”.`, "error");
+        return;
+      }
+      content = projectFromTemplate(template);
+      const found = listClonableGraphs(content).find((g) => g.graphType === source.graphType);
+      if (!found) {
+        void native.alert(
+          "Couldn't Clone Graph",
+          `The “${template.name}” example has no graph of that type to clone.`,
+          "error",
+        );
+        return;
+      }
+      graphId = found.id;
+    }
+    const cloned = cloneGraphToNewProject(content, graphId, options);
+    if ("error" in cloned) {
+      void native.alert("Couldn't Clone Graph", cloned.error, "error");
+      return;
+    }
+    if (!(await confirmDiscard())) return;
+    latest.current.loadProject({ ...cloned.project, filePath: null, edited: true });
+  };
+
   const openPaths = (paths: string[]) => {
     // A `.pzt` opens as a project (the shell forgets its name — see
     // `opening_for` in main.rs); a `.pzm` applies to the active table.
@@ -2883,6 +2961,8 @@ export function useDocument() {
     revertToSaved,
     applyMethod,
     applyTemplate,
+    cloneGraphFrom,
+    listRecentGraphs,
     welcomeOpen,
     openWelcome,
     closeWelcome,

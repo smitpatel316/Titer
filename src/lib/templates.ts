@@ -9,6 +9,7 @@
 // `template` param rides the same list, not a second one.
 
 import { TABLES } from "../views/tables";
+import { GRAPHS, newGraphOptions } from "../views/graphs";
 import type {
   GraphOptions,
   GraphType,
@@ -16,6 +17,7 @@ import type {
   TableData,
   TableType,
 } from "../store/types";
+import type { ProjectFilePayload } from "./project-file";
 
 /** One gallery entry: a blank table of a type, or a worked example. */
 export interface BuiltInTemplate {
@@ -167,6 +169,49 @@ export const graphPortfolio: GraphPortfolioEntry[] = [
 export function templateForGraph(graphType: GraphType): BuiltInTemplate | undefined {
   const entry = graphPortfolio.find((e) => e.graphType === graphType);
   return entry ? templateById(entry.templateId) : undefined;
+}
+
+const defaultTemplateNextId = (type: "table" | "graph") => `${type}_${Math.random().toString(36).slice(2, 10)}`;
+
+/** Materializes a built-in template as a standalone project (seq 167 M4):
+ *  one table with the template's data, and the template's graphs under it,
+ *  named as the store names new graphs. The Welcome Clone tab lists the
+ *  graphs of this project and clones from it — the template itself never
+ *  becomes the open project. Pure, so checks.ts pins it without a window. */
+export function projectFromTemplate(
+  template: BuiltInTemplate,
+  nextId: (type: "table" | "graph") => string = defaultTemplateNextId,
+): ProjectFilePayload {
+  const tableId = nextId("table");
+  const table: ProjectNode = {
+    id: tableId,
+    type: "table",
+    // An example keeps its name in the sidebar, as `planTemplateApply` does.
+    name: template.kind === "example" ? template.name : "Table",
+    parentId: null,
+    tableType: template.tableType,
+    data: template.data ?? TABLES[template.tableType].defaultData(),
+  };
+  const nodes: Record<string, ProjectNode> = { [tableId]: table };
+  const childIds: string[] = [];
+  for (const g of template.graphs ?? []) {
+    const graphId = nextId("graph");
+    nodes[graphId] = {
+      id: graphId,
+      type: "graph",
+      name: GRAPHS[g.graphType].label,
+      parentId: tableId,
+      graphType: g.graphType,
+      graphOptions: { ...newGraphOptions(g.graphType), ...g.options },
+    };
+    childIds.push(graphId);
+  }
+  return {
+    nodes,
+    rootOrder: [tableId],
+    childOrder: { [tableId]: childIds },
+    activeNodeId: childIds[0] ?? null,
+  };
 }
 
 // ── Welcome dialog setting ───────────────────────────────────────────────
