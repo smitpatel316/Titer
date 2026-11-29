@@ -500,7 +500,7 @@ export function buildKeynoteScript(input: KeynoteScriptInput): string {
  *  (src-tauri/src/main.rs) builds the same text. Like the single
  *  script, the multi-slide form is unverified on a real Mac in this
  *  lane; the Mac proof batch owns the end-to-end check. */
-export function buildKeynoteScriptMulti(images: KeynoteScriptInput[], outPath: string): string {
+export function buildKeynoteScriptMulti(images: Omit<KeynoteScriptInput, "outPath">[], outPath: string): string {
   if (images.length === 0) throw new Error("Send to Keynote needs at least one graph.");
   for (const image of images)
     if (!(image.widthPt > 0 && image.heightPt > 0)) throw new Error("Send to Keynote needs a positive image size.");

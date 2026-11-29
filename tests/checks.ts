@@ -474,16 +474,24 @@ import {
   registerFigureDropHandler,
   setFigureDragTarget,
 } from "../src/lib/figure-drag";
-import { overlayReport } from "../src/store/mcp-export";
+import { overlayReport, officeEmbedData } from "../src/store/mcp-export";
 import { createEvalDedupe, ensureSaveExtension, includeAppWindowList, windowMenuItems, type OpenProjectWindow } from "../src/native";
 import { defaultExportAllFolder, planExportAll } from "../src/lib/export-all";
 import { engineStatusText, getEngineStatus, onEngineStatus, setEngineStatus } from "../src/stats/engine-status";
 import {
+  OFFICE_DISPLAYS,
+  OFFICE_INSERTS,
   buildKeynoteScript,
+  buildKeynoteScriptMulti,
   buildOfficeDocument,
+  buildOfficeDocumentMulti,
   keynoteSizePoints,
   officeDialogTitle,
   officeExtension,
+  officeLinkName,
+  officeLinkedNames,
+  parseOfficeDisplay,
+  parseOfficeInsert,
   type OfficeTarget,
 } from "../src/lib/office-export";
 import {
@@ -535,6 +543,7 @@ import { decodePng, bmpEncode, packBits, pdfEncode, tiffEncode } from "../src/li
 import {
   COLOR_MODES,
   VectorExportError,
+  blackWhiteFigure,
   grayOf,
   grayscaleFigure,
   parseColor,
@@ -20715,6 +20724,294 @@ check("Send to Keynote is offered in the graph and figure export menus on macOS 
     ok(src.includes('"keynote"'), `${file} must send the keynote target`);
     ok(src.includes("isMacOs()"), `${file} must gate Send to Keynote on macOS`);
   }
+});
+
+// ── Office insert / display options (seq 217) ───────────────────────────
+// Pre-fix these fail: there was no insert or display choice anywhere —
+// every send embedded one picture in color, the builders took exactly
+// one image, and `buildOfficeDocumentMulti` / `buildKeynoteScriptMulti`
+// / `parseOfficeInsert` / `parseOfficeDisplay` did not exist.
+
+check("the office insert and display choices parse and refuse the rest (Office)", () => {
+  strictEqual(parseOfficeInsert("picture"), "picture");
+  strictEqual(parseOfficeInsert("embed"), "embed");
+  strictEqual(parseOfficeInsert("link"), "link");
+  throws(() => parseOfficeInsert("ole"), /insert/);
+  throws(() => parseOfficeInsert(""), /insert/);
+  strictEqual(parseOfficeDisplay("color"), "color");
+  strictEqual(parseOfficeDisplay("grayscale"), "grayscale");
+  strictEqual(parseOfficeDisplay("bw"), "bw");
+  throws(() => parseOfficeDisplay("sepia"), /display/);
+  // The GUI offers exactly these — no stale choice the parsers refuse.
+  deepStrictEqual(OFFICE_INSERTS.map((o) => o.value), ["picture", "embed", "link"]);
+  deepStrictEqual(OFFICE_DISPLAYS.map((o) => o.value), ["color", "grayscale", "bw"]);
+});
+
+check("a linked picture is named after its graph, deduplicated across the send (Office)", () => {
+  const png = testPng(10, 10);
+  const img = { png, title: "Dose response", widthPx: 10, heightPx: 10, dpi: 150 };
+  strictEqual(officeLinkName(img), "Dose response.png");
+  strictEqual(
+    officeLinkName({ ...img, title: "Dose/response: A*B?" }),
+    "Dose_response_ A_B_.png",
+  );
+  deepStrictEqual(officeLinkedNames([img, { ...img }, { ...img, title: "Growth" }]), [
+    "Dose response.png",
+    "Dose response-2.png",
+    "Growth.png",
+  ]);
+});
+
+check("a multi-image Word export puts one image per page, in order (Office)", async () => {
+  const png = testPng(600, 300);
+  const bytes = await buildOfficeDocumentMulti("word", [
+    { png, title: "Dose response", widthPx: 600, heightPx: 300, dpi: 150 },
+    { png, title: "Growth curve", widthPx: 600, heightPx: 300, dpi: 150 },
+  ]);
+  const zip = await JSZip.loadAsync(bytes);
+  const names = Object.keys(zip.files);
+  ok(names.includes("word/media/image1.png"), names.join(", "));
+  ok(names.includes("word/media/image2.png"), names.join(", "));
+  const doc = await zip.file("word/document.xml")!.async("text");
+  ok(doc.includes("Dose response") && doc.includes("Growth curve"), doc);
+  ok(doc.indexOf("Dose response") < doc.indexOf("Growth curve"), doc);
+  // One page break between the two images, never after the last.
+  strictEqual(doc.split('<w:br w:type="page"/>').length - 1, 1);
+  deepStrictEqual(new Uint8Array(await zip.file("word/media/image2.png")!.async("uint8array")), png);
+});
+
+check("a multi-image PowerPoint export puts one graph per slide, in order (Office)", async () => {
+  const png = testPng(600, 300);
+  const bytes = await buildOfficeDocumentMulti("powerpoint", [
+    { png, title: "Dose response", widthPx: 600, heightPx: 300, dpi: 150 },
+    { png, title: "Growth curve", widthPx: 600, heightPx: 300, dpi: 150 },
+  ]);
+  const zip = await JSZip.loadAsync(bytes);
+  const names = Object.keys(zip.files);
+  ok(names.includes("ppt/slides/slide1.xml") && names.includes("ppt/slides/slide2.xml"), names.join(", "));
+  ok(names.includes("ppt/media/image1.png") && names.includes("ppt/media/image2.png"), names.join(", "));
+  const pres = await zip.file("ppt/presentation.xml")!.async("text");
+  strictEqual((pres.match(/<p:sldId /g) ?? []).length, 2);
+  const slide1 = await zip.file("ppt/slides/slide1.xml")!.async("text");
+  const slide2 = await zip.file("ppt/slides/slide2.xml")!.async("text");
+  ok(slide1.includes("Dose response") && !slide1.includes("Growth curve"), slide1);
+  ok(slide2.includes("Growth curve") && !slide2.includes("Dose response"), slide2);
+});
+
+check("a linked Word export references the PNG by file name, with no media part (Office)", async () => {
+  const png = testPng(600, 300);
+  const bytes = await buildOfficeDocumentMulti("word", [
+    { png, title: "Dose response", widthPx: 600, heightPx: 300, dpi: 150, insert: "link" },
+  ]);
+  const zip = await JSZip.loadAsync(bytes);
+  const names = Object.keys(zip.files);
+  ok(!names.some((n) => n.startsWith("word/media/")), `a link must embed no picture: ${names.join(", ")}`);
+  const rels = await zip.file("word/_rels/document.xml.rels")!.async("text");
+  ok(rels.includes('TargetMode="External"'), rels);
+  ok(rels.includes('Target="Dose response.png"'), rels);
+  const doc = await zip.file("word/document.xml")!.async("text");
+  ok(doc.includes('r:link="rId1"') || doc.includes('r:link'), doc);
+});
+
+check("a linked PowerPoint export references the PNG by file name, with no media part (Office)", async () => {
+  const png = testPng(600, 300);
+  const bytes = await buildOfficeDocumentMulti("powerpoint", [
+    { png, title: "Dose response", widthPx: 600, heightPx: 300, dpi: 150, insert: "link" },
+  ]);
+  const zip = await JSZip.loadAsync(bytes);
+  const names = Object.keys(zip.files);
+  ok(!names.some((n) => n.startsWith("ppt/media/")), `a link must embed no picture: ${names.join(", ")}`);
+  const rels = await zip.file("ppt/slides/_rels/slide1.xml.rels")!.async("text");
+  ok(rels.includes('TargetMode="External"'), rels);
+  ok(rels.includes('Target="Dose response.png"'), rels);
+});
+
+check("an embedded Word export carries the source data as package parts, byte-exact (Office)", async () => {
+  const png = testPng(600, 300);
+  const csv = new TextEncoder().encode("Dose,Response\n1,2\n");
+  const bytes = await buildOfficeDocumentMulti("word", [
+    {
+      png,
+      title: "Dose response",
+      widthPx: 600,
+      heightPx: 300,
+      dpi: 150,
+      insert: "embed",
+      embeddedData: [{ name: "Dose.csv", bytes: csv }],
+    },
+  ]);
+  const zip = await JSZip.loadAsync(bytes);
+  ok(Object.keys(zip.files).includes("word/embeddings/Dose.csv"), Object.keys(zip.files).join(", "));
+  deepStrictEqual(new Uint8Array(await zip.file("word/embeddings/Dose.csv")!.async("uint8array")), csv);
+  const rels = await zip.file("word/_rels/document.xml.rels")!.async("text");
+  ok(rels.includes('Target="embeddings/Dose.csv"'), rels);
+  ok(rels.includes("/package"), rels);
+  // The picture itself is still embedded, alongside the data.
+  ok(Object.keys(zip.files).includes("word/media/image1.png"), Object.keys(zip.files).join(", "));
+});
+
+check("an embedded PowerPoint export carries the source data as package parts (Office)", async () => {
+  const png = testPng(600, 300);
+  const csv = new TextEncoder().encode("Dose,Response\n1,2\n");
+  const bytes = await buildOfficeDocumentMulti("powerpoint", [
+    {
+      png,
+      title: "Dose response",
+      widthPx: 600,
+      heightPx: 300,
+      dpi: 150,
+      insert: "embed",
+      embeddedData: [{ name: "Dose.csv", bytes: csv }],
+    },
+  ]);
+  const zip = await JSZip.loadAsync(bytes);
+  ok(Object.keys(zip.files).includes("ppt/embeddings/Dose.csv"), Object.keys(zip.files).join(", "));
+  deepStrictEqual(new Uint8Array(await zip.file("ppt/embeddings/Dose.csv")!.async("uint8array")), csv);
+  const rels = await zip.file("ppt/_rels/presentation.xml.rels")!.async("text");
+  ok(rels.includes('Target="embeddings/Dose.csv"'), rels);
+});
+
+check("the multi-image Keynote script makes one slide per graph, in order (Keynote)", () => {
+  const script = buildKeynoteScriptMulti(
+    [
+      { pngPath: "/tmp/titer-keynote-1.png", title: "Dose response", widthPt: 576, heightPt: 288 },
+      { pngPath: "/tmp/titer-keynote-2.png", title: "Growth curve", widthPt: 288, heightPt: 288 },
+    ],
+    "/Users/smit/Desktop/Gallery.key",
+  );
+  ok(script.includes('tell application "Keynote"'), script);
+  ok(script.includes('POSIX file "/tmp/titer-keynote-1.png"'), script);
+  ok(script.includes('POSIX file "/tmp/titer-keynote-2.png"'), script);
+  ok(script.includes('POSIX file "/Users/smit/Desktop/Gallery.key"'), script);
+  ok(script.includes("set mySlide to slide 1 of doc"), script);
+  ok(script.includes("set mySlide to make new slide"), script);
+  ok(script.indexOf("Dose response") < script.indexOf("Growth curve"), script);
+  ok(script.includes("make new image with properties {file: pngFile1}"), script);
+  ok(script.includes("make new image with properties {file: pngFile2}"), script);
+  ok(script.includes("save doc in outFile"), script);
+  ok(!script.includes("pptx") && !script.includes("docx"), script);
+  ok(!script.includes("set size of"), script);
+});
+
+check("black-and-white display turns every drawn colour black or white, nothing else (Office)", () => {
+  const figure = {
+    data: [{ marker: { color: "#ff0000" }, line: { color: "#808080" } }],
+    layout: { paper_bgcolor: "#00ff00", title: { text: "Red" } },
+  };
+  const bw = blackWhiteFigure(figure);
+  const colors: string[] = [];
+  const walk = (v: unknown): void => {
+    if (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v)) colors.push(v.toLowerCase());
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object") Object.values(v).forEach(walk);
+  };
+  walk(bw);
+  ok(colors.length > 0, "the walk must find colours to judge");
+  for (const c of colors) ok(c === "#000000" || c === "#ffffff", `black-and-white left a colour behind: ${c}`);
+  // The title text is text, not a colour — it survives untouched.
+  strictEqual((bw.layout.title as { text: string }).text, "Red");
+  // And the contrast check: grayscale keeps a grey, not the red it came from.
+  const grey = grayscaleFigure(figure);
+  const marker = (grey.data[0] as { marker: { color: string } }).marker.color;
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(marker);
+  ok(m && m[1] === m[2] && m[2] === m[3], `grayscale must return a grey, got ${marker}`);
+  ok(marker.toLowerCase() !== "#ff0000", marker);
+});
+
+check("the embedded source data is each graph's table as CSV, once per table (Office)", () => {
+  const state = {
+    nodes: {
+      t1: {
+        id: "t1",
+        type: "table",
+        name: "Dose",
+        parentId: null,
+        data: { columns: ["Dose", "Response"], rows: [["1", "2"]] },
+      },
+      t2: {
+        id: "t2",
+        type: "table",
+        name: "Dose",
+        parentId: null,
+        data: { columns: ["Dose"], rows: [["3"]] },
+      },
+      g1: { id: "g1", type: "graph", name: "G1", parentId: "t1" },
+      g2: { id: "g2", type: "graph", name: "G2", parentId: "t1" },
+      g3: { id: "g3", type: "graph", name: "G3", parentId: "t2" },
+    } as unknown as Record<string, ProjectNode>,
+    rootOrder: ["t1", "t2"],
+    childOrder: { t1: ["g1", "g2"], t2: ["g3"] },
+    activeNodeId: null,
+  };
+  // Two graphs on one table share its CSV — embedded once.
+  const one = officeEmbedData(state, ["g1", "g2"], []);
+  strictEqual(one.length, 1);
+  strictEqual(one[0]!.name, "Dose.csv");
+  strictEqual(new TextDecoder().decode(one[0]!.bytes), "Dose,Response\n1,2");
+  // Two tables with the same name get distinct files — no data dropped.
+  const two = officeEmbedData(state, ["g1", "g3"], []);
+  deepStrictEqual(two.map((f) => f.name), ["Dose.csv", "Dose-2.csv"]);
+  strictEqual(new TextDecoder().decode(two[1]!.bytes), "Dose\n3");
+});
+
+// The MCP + shell legs can't run in this TS harness (they need a webview
+// and a Mac), so — same static-read shape as the Keynote pins above —
+// these read the sources they cover.
+check("titer_export_office takes insert, display and several ids through MCP (Office)", () => {
+  const exporter = readFileSync("src/store/mcp-export.ts", "utf8");
+  ok(exporter.includes("parseOfficeInsert"), "executeExportOffice must parse the insert choice");
+  ok(exporter.includes("parseOfficeDisplay"), "executeExportOffice must parse the display choice");
+  ok(exporter.includes('optStrArray(job, args, "graph_ids")'), "executeExportOffice must take graph_ids");
+  ok(exporter.includes('optStrArray(job, args, "figure_ids")'), "executeExportOffice must take figure_ids");
+  ok(exporter.includes("buildOfficeDocumentMulti"), "executeExportOffice must build a multi-image document");
+  ok(exporter.includes("officeEmbedData"), "executeExportOffice must embed the source data");
+  ok(exporter.includes("runOfficeSendBatch"), "the GUI's gallery send must share the MCP core");
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  ok(mcp.includes("pub graph_ids: Option<Vec<String>>"), "the Rust tool must take graph_ids");
+  ok(mcp.includes("pub figure_ids: Option<Vec<String>>"), "the Rust tool must take figure_ids");
+  ok(mcp.includes('pub insert: Option<String>'), "the Rust tool must take insert");
+  ok(mcp.includes('pub display: Option<String>'), "the Rust tool must take display");
+  ok(mcp.includes("Keynote takes picture only"), "the Rust tool must refuse link/embed for Keynote");
+});
+
+check("the shell has a send_images_to_keynote command for multi-graph sends (Keynote)", () => {
+  const main = readFileSync("src-tauri/src/main.rs", "utf8");
+  ok(main.includes("fn send_images_to_keynote"), "main.rs must define send_images_to_keynote");
+  ok(main.includes("fn build_keynote_script_multi"), "main.rs must build the multi-slide script itself");
+  ok(main.includes("send_images_to_keynote,"), "send_images_to_keynote must be registered in invoke_handler");
+  ok(
+    main.includes("build_keynote_script_multi_matches_the_pinned_shape"),
+    "main.rs must test the multi-slide script shape",
+  );
+  const native = readFileSync("src/native.ts", "utf8");
+  ok(native.includes("handoffPngsToKeynote"), "native.ts must expose the multi-image Keynote handoff");
+  ok(native.includes("send_images_to_keynote"), "the handoff must invoke the shell command");
+});
+
+check("the graph and figure views offer the insert and display choices (Office)", () => {
+  for (const file of ["src/views/graphs/format-panel.tsx", "src/views/figures/figure-view.tsx"]) {
+    const src = readFileSync(file, "utf8");
+    ok(src.includes("OFFICE_INSERTS"), `${file} must offer the insert choice`);
+    ok(src.includes("OFFICE_DISPLAYS"), `${file} must offer the display choice`);
+    ok(src.includes("officeInsert"), `${file} must keep the insert choice in state`);
+    ok(src.includes("officeDisplay"), `${file} must keep the display choice in state`);
+    ok(src.includes("embeddedData"), `${file} must carry the source data for an embed`);
+    ok(src.includes("linked and embedded objects are for Word and PowerPoint"), `${file} must explain the Keynote limit`);
+  }
+  const panel = readFileSync("src/views/graphs/format-panel.tsx", "utf8");
+  ok(
+    panel.includes("onSendToOffice?: (target: OfficeTarget, dpi: Resolution, options: OfficeSendOptions) => void;"),
+    "the format panel must pass the options through to the send",
+  );
+});
+
+check("the gallery offers a multi-select send to Office (Office)", () => {
+  const src = readFileSync("src/components/gallery-view.tsx", "utf8");
+  ok(src.includes("Select ${item.name} to send"), "each gallery card must have a select checkbox");
+  ok(src.includes("selected.size"), "the gallery must show the send bar only when something is selected");
+  ok(src.includes("runOfficeSendBatch"), "the gallery send must use the shared MCP core");
+  ok(src.includes("Send to Word…") && src.includes("Send to PowerPoint…"), "the gallery must offer Word and PowerPoint");
+  ok(src.includes("isMacOs()"), "the gallery must gate Send to Keynote on macOS");
 });
 
 // The Tauri write_file allowlist, read through either source shape: the
