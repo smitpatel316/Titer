@@ -194,10 +194,10 @@ export interface ExportAllPageOut {
 }
 
 /** Draw one batch item as one PDF page. Same `run` / `rootOrder` meaning
- *  as `ExportAllRenderer`. */
+ *  as `ExportAllRenderer`. There is no format: a combined batch is PDF
+ *  only (the plan enforces it), so every page is a PDF page. */
 export type ExportAllPageRenderer = (
   item: ExportAllItem,
-  format: ExportFormat,
   dpi: Resolution,
   nodes: Record<string, ProjectNode>,
   run?: AnalysisRunner,
@@ -875,7 +875,6 @@ async function defaultExportAllRender(
  *  draw becomes a raster page, never a dropped drawing. */
 async function defaultExportAllPage(
   item: ExportAllItem,
-  format: ExportFormat,
   dpi: Resolution,
   nodes: Record<string, ProjectNode>,
   run?: AnalysisRunner,
@@ -950,7 +949,7 @@ export async function runExportAllBatch(
     const fragments: PdfPageFragment[] = [];
     for (const item of plan.items) {
       try {
-        const page = await pageRender(item, plan.format, plan.dpi, state.nodes, deps.run, state.rootOrder);
+        const page = await pageRender(item, plan.dpi, state.nodes, deps.run, state.rootOrder);
         fragments.push(page.fragment);
         const entry: ExportAllBatchOutcome["exported"][number] = {
           id: item.id,
