@@ -3,8 +3,8 @@
 // The plugin downloads approved results to disk (via `titer.saveFile`),
 // then hands the file to Titer to import as a NEW table in the open
 // project — the same parsers as File ▸ Import Data File…, minus the
-// dialog. Until this command exists the P0 fallback stands: the
-// scientist imports the downloaded file by hand.
+// dialog. (The P0 fallback — download-to-disk + "Open in Titer" —
+// stood until this command landed.)
 //
 // The host implementation is the existing `import-data-file` dispatch
 // job (src/store/mcp-dispatch.ts), which never appends to the active
@@ -13,17 +13,16 @@
 // errors) and forwards the job through the app-supplied dispatch
 // function; it never touches the store or the filesystem itself.
 //
-// ── Registration (PENDING) ─────────────────────────────────────────────
+// ── Registration ───────────────────────────────────────────────────────
 // The command name is `titer.importData` and its permission is
-// `import-data`. Both are pending registration — the permission in
-// manifest.ts (`KNOWN_PERMISSIONS` + `PERMISSION_DESCRIPTIONS`) and the
-// command in capabilities.ts (`KNOWN_COMMANDS`, `COMMAND_PERMISSIONS`,
-// `COMMAND_DESCRIPTIONS`) — held until the `bugfix/r2-plugin-security`
-// lane (which owns manifest.ts) lands. Until then the capability guard
-// upstream denies the command as unknown, fail-closed; the handler here
-// is complete and goes live the moment the registration lands, with no
-// further code change. The permission name is defined here as a plain
-// string (not the `PluginPermission` union) for exactly that reason.
+// `import-data`. Both are registered — the permission in manifest.ts
+// (`KNOWN_PERMISSIONS` + `PERMISSION_DESCRIPTIONS`) and the command in
+// capabilities.ts (`KNOWN_COMMANDS`, `COMMAND_PERMISSIONS`,
+// `COMMAND_DESCRIPTIONS`) — so the capability guard upstream admits the
+// command for a plugin granted `import-data` and denies it otherwise,
+// fail-closed. The permission name is defined here as a plain string
+// (not the `PluginPermission` union) so this module never depends on
+// the manifest type.
 
 import type { PluginHostHandler } from "./isolation";
 
