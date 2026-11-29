@@ -33,6 +33,8 @@ export function Dialog({
   children,
 }: DialogProps) {
   const ref = React.useRef<HTMLDialogElement>(null);
+  const titleId = React.useId();
+  const descriptionId = React.useId();
 
   React.useLayoutEffect(() => {
     const dialog = ref.current!;
@@ -43,6 +45,8 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
+      aria-labelledby={titleId}
+      aria-describedby={description ? descriptionId : undefined}
       onCancel={(e) => {
         e.preventDefault(); // `open` stays the single source of truth
         onClose?.();
@@ -59,8 +63,8 @@ export function Dialog({
       {open && (
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
-            <h2 className="text-large-strong">{title}</h2>
-            {description && <p className="text-regular text-secondary">{description}</p>}
+            <h2 id={titleId} className="text-large-strong">{title}</h2>
+            {description && <p id={descriptionId} className="text-regular text-secondary">{description}</p>}
           </div>
           {children}
           {(onClose || footer) && (

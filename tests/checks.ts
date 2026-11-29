@@ -367,6 +367,7 @@ import {
   type SigComparison,
 } from "../src/views/graphs/significance-overlay";
 import { createElement } from "react";
+import { Dialog } from "../src/ui/dialog";
 import { renderToStaticMarkup } from "react-dom/server";
 import { LettersFormatControls } from "../src/views/graphs/format-sections";
 import { AnalysisResultsView, headline } from "../src/views/analyses/analysis-results-view";
@@ -887,6 +888,33 @@ check("the gallery lists every graph in sidebar order, with its chart and table"
 });
 
 // ── Preferences (seq 225) + Print / Page Setup (seq 227) ─────────────────
+
+check("audit: shared dialogs reference their visible title and description", () => {
+  const html = renderToStaticMarkup(createElement(Dialog, {
+    open: true,
+    title: "Print preferences",
+    description: "Settings for this device",
+  }));
+  const titleId = html.match(/aria-labelledby="([^"]+)"/)?.[1];
+  const descriptionId = html.match(/aria-describedby="([^"]+)"/)?.[1];
+  ok(titleId && html.includes(`id="${titleId}"`) && html.includes("Print preferences"));
+  ok(descriptionId && html.includes(`id="${descriptionId}"`) && html.includes("Settings for this device"));
+});
+
+check("audit: print scale allows a draft before committing", () => {
+  const dialog = readFileSync("src/components/preferences-dialog.tsx", "utf8");
+  const scaleField = dialog.match(/<Field label="Scale \(\%\)">([\s\S]*?)<\/Field>/)?.[1] ?? "";
+  ok(scaleField.includes("onBlur"), "the scale should commit when the field loses focus");
+  ok(!/onChange=.*changePrint/.test(scaleField), "typing should preserve partial values");
+});
+
+check("audit: a saved multi-line print header renders as one line", () => {
+  const css = printPageCss({
+    ...loadPrintSettings(),
+    headerText: 'First\r\nSecond\rThird\nFourth\fFifth',
+  });
+  ok(css.includes('content: "First Second Third Fourth Fifth"'));
+});
 
 check("print settings default to Letter portrait, and the @page rule carries them", () => {
   deepStrictEqual(loadPrintSettings(), { paperSize: "letter", orientation: "portrait", marginMm: 12, scale: 1, gridLines: false, columnTitles: true, headerText: "" });
@@ -47140,6 +47168,17 @@ check("m3 review: permission choices carry plain-language lines", () => {
   strictEqual(choices[0]?.granted, false, "nothing is granted by default");
 });
 
+check("audit: reordered plugin permissions retain the correct descriptions and grants", () => {
+  const manifest = m3Manifest({ permissions: ["save-file", "read-table"] });
+  const choices = permissionChoices(manifest as never, ["save-file"]);
+  deepStrictEqual(choices.map(({ permission, granted }) => [permission, granted]), [
+    ["read-table", false],
+    ["save-file", true],
+  ]);
+  ok(choices[0]?.description.startsWith("Read the open table"));
+  ok(choices[1]?.description.startsWith("Save files"));
+});
+
 check("m3 guard: a granted permission allows, an undeclared command denies, an ungranted declared permission denies", async () => {
   const ctx = { pluginId: "example.hello-analysis", grantedPermissions: ["read-table"] as const };
   strictEqual(checkPluginCommand(ctx, "titer.readTable").allowed, true);
@@ -49086,6 +49125,16 @@ check("plugin-m5 seam: the interceptor never calls executeJob or Tauri invoke di
 // the viewer reads data ONLY through src/flow/store.ts — never raw arrays
 // from elsewhere. Opt-in, off by default: no picker surface lists a flow
 // graph while the flow toggle is off.
+check("audit: flow smoothing preserves counts on narrow grids and with zero bandwidth", () => {
+  const counts = [[4, 0], [0, 0]];
+  deepStrictEqual(smoothGrid(counts, 0), counts);
+  deepStrictEqual(smoothGrid(counts, -1), counts);
+  deepStrictEqual(smoothGrid(counts, Number.MIN_VALUE), counts);
+  const smoothed = smoothGrid(counts, 2);
+  ok(smoothed.flat().every((value) => Number.isFinite(value) && value > 0));
+  ok(Math.abs(smoothed.flat().reduce((sum, value) => sum + value, 0) - 4) < 1e-12);
+});
+
 check("flow-f1b: density-plot viewer (dot / density / contour / pseudocolor / histogram) on the synthetic fixture", () => {
   // The fixture is deterministic: the same seed regenerates the same events.
   const a = generateFixtureSample(20000, 42);

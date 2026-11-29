@@ -80,8 +80,9 @@ export function printPageCss({ paperSize, orientation, marginMm, scale, gridLine
   const extra: string[] = [];
   if (gridLines) extra.push(".titer-grid-cell { border: 1px solid #999 !important; }");
   if (!columnTitles) extra.push(".titer-grid-header { display: none !important; }");
-  if (headerText.trim()) {
-    const text = headerText.trim().replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  const headerLine = headerText.trim().replace(/[\r\n\f]+/g, " ");
+  if (headerLine) {
+    const text = headerLine.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
     extra.push(`body::before { content: "${text}"; display: block; font-size: 10pt; margin-bottom: 6pt; }`);
   }
   return `@page { size: ${paperSize} ${orientation}; margin: ${marginMm}mm; }\n@media print { body { zoom: ${scale}; }${extra.length ? ` ${extra.join(" ")}` : ""} }`;

@@ -79,6 +79,7 @@ export function PreferencesDialog() {
   const [autosave, setAutosave] = React.useState(isAutosaveEnabled);
   const [theme, setThemeState] = React.useState<Theme>(loadTheme);
   const [print, setPrint] = React.useState<PrintSettings>(loadPrintSettings);
+  const [printScaleDraft, setPrintScaleDraft] = React.useState<string | null>(null);
   const [decimalSeparator, setDecimalSeparator] = React.useState<DecimalSeparator>(loadDecimalSeparator);
   const [categoryAutocomplete, setCategoryAutocomplete] = React.useState(loadCategoryAutocomplete);
   const [noteFont, setNoteFont] = React.useState<NoteFont>(loadNoteFont);
@@ -103,6 +104,7 @@ export function PreferencesDialog() {
     setAutosave(isAutosaveEnabled());
     setThemeState(loadTheme());
     setPrint(loadPrintSettings());
+    setPrintScaleDraft(null);
     setDecimalSeparator(loadDecimalSeparator());
     setCategoryAutocomplete(loadCategoryAutocomplete());
     setNoteFont(loadNoteFont());
@@ -143,6 +145,15 @@ export function PreferencesDialog() {
     const next = { ...print, ...patch };
     setPrint(next);
     savePrintSettings(next);
+  };
+
+  const commitPrintScale = () => {
+    if (printScaleDraft === null) return;
+    setPrintScaleDraft(null);
+    const percent = Number(printScaleDraft);
+    if (printScaleDraft !== "" && Number.isFinite(percent)) {
+      changePrint({ scale: Math.min(2, Math.max(0.5, percent / 100)) });
+    }
   };
 
   const changeNewGraphDefaults = (patch: Partial<NewGraphDefaults>) => {
@@ -186,7 +197,10 @@ export function PreferencesDialog() {
   return (
     <Dialog
       open={open}
-      onClose={closeSelector}
+      onClose={() => {
+        commitPrintScale();
+        closeSelector();
+      }}
       dismissLabel="Done"
       title="Preferences"
       description="Settings for this Mac — they travel with neither the project nor its file."
@@ -510,9 +524,16 @@ export function PreferencesDialog() {
             />
           </Field>
           <Field label="Scale (%)">
-            <NumberInput
-              value={Math.round(print.scale * 100)}
-              onChange={(v) => v !== null && changePrint({ scale: Math.min(2, Math.max(0.5, v / 100)) })}
+            <Input
+              type="number"
+              min={50}
+              max={200}
+              value={printScaleDraft ?? Math.round(print.scale * 100)}
+              onChange={(e) => setPrintScaleDraft(e.currentTarget.value)}
+              onBlur={commitPrintScale}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
+              }}
             />
           </Field>
           <label className="flex items-center justify-between gap-4 text-regular">
