@@ -11,10 +11,10 @@ This file now lists **active items only**. On Nov 27, 2026 the **76 entries mark
 - **Recheck 1 (`b8a2528`, #68–#81)**: **2 Partially Fixed** (`#72`, `#73`), **0 Open**.
 - **Recheck 2 (`8c877d8`, #82–#97)**: **4 Partially Fixed** (`#82`, `#89`, `#90`, `#95`), **0 Open**.
 - **Recheck 3 (`d4b45130`, #98–#111)**: **9 Partially Fixed** (`#98`, `#99`, `#100`, `#101`, `#103`, `#105`, `#107`, `#108`, `#110`), **0 Open** (`#100` moved Open → Partial at `ad3fe0d0`; `#111` residual NaN-safe guard cleaned up in `b4f6bc07`).
-- **Recheck 4 (`c54f5954`, #112–#115)**: **0 active** — all 4 fixed and removed Nov 27, 2026 (note `#112`'s fix `f511dd4e` introduced cross-scale Games–Howell regression `#120`, which remains listed below as active).
-- **New in `2aab5466..ad3fe0d0` (#116–#145)**: **30 New** (**15 High**, **14 Medium**, **1 Low**).
-- **Active Total**: **69 Active** (**40 High**, **26 Medium**, **3 Low**).
-  - *Note*: Several Partial and New entries below carry high-priority regressions or broken runtime integration paths (`#45` macOS OAuth `O_NONBLOCK`, `#98` Linux `xdg-open --`, `#47` `abandon_window` closing already-open windows, `#33` `convertTableToNested` wiping `cachedResult`, `#107` `noncentralTChiSquareLimit` 0.17 CDF error, `#103` `fitLinear` all-`NaN` on identical X, `#25` ragged grouped excluded-cell cursor drift, `#11` release CSP / same-`pluginId` remount, `#116` Flow Tauri `camelCase` IPC mismatch, `#117` `applyTransform` ignoring compensation, `#120` two-way Games–Howell cross-scale regression, and `#121` Linux updater downloading macOS zip).
+- **Recheck 4 (`c54f5954`, #112–#115)**: **0 active** — all 4 fixed and removed Nov 27, 2026 (note `#112`'s fix `f511dd4e` introduced cross-scale Games–Howell regression `#120`, fixed in 2.0.10 and removed Nov 28, 2026).
+- **New in `2aab5466..ad3fe0d0` (#116–#145)**: **25 New** (**10 High**, **14 Medium**, **1 Low**).
+- **Active Total**: **64 Active** (**35 High**, **26 Medium**, **3 Low**).
+  - *Note*: Several Partial and New entries below carry high-priority regressions or broken runtime integration paths (`#45` macOS OAuth `O_NONBLOCK`, `#98` Linux `xdg-open --`, `#47` `abandon_window` closing already-open windows, `#33` `convertTableToNested` wiping `cachedResult`, `#107` `noncentralTChiSquareLimit` 0.17 CDF error, `#103` `fitLinear` all-`NaN` on identical X, `#25` ragged grouped excluded-cell cursor drift, `#11` release CSP / same-`pluginId` remount, and `#121` Linux updater downloading macOS zip).
 
 ---
 
@@ -61,17 +61,12 @@ This file now lists **active items only**. On Nov 27, 2026 the **76 entries mark
 | 107 | **Medium** | Partial | Math / Distributions | `noncentralTCdf` overflows `tt * tt` for `|t| ≥ 1.34e154` (returning `normalCdf(-delta)` instead of `1`/`0`) and `noncentralTTwinSeriesModeCentered` breaks at `|δ| ≥ 1e6` / large `df + δ` |
 | 108 | **Low** | Partial | UI / What's New | `WhatsNewDialog` `close()` unconditionally overwrites `titer.whats-new-seen` with the running version, regressing the seen marker after a downgrade |
 | 110 | **Low** | Partial | Graphs / Ticks | `fitLabels` produces `dtick: NaN` on coincident adjacent ticks (`at[1] === at[0]`), and `graph-view.tsx` checks `!current` after `Plotly.relayout` instead of immediately after `Plotly.react` |
-| 116 | **High** | New | Flow / Native IPC | Tauri 2 `camelCase` vs `snake_case` IPC argument mismatch breaks every Flow Tauri command at runtime (and drops `sample_id` in `flow_import_fcs`) |
-| 117 | **High** | New | Flow / Store | `applyTransform` (Rust + TS) mutates raw `sample.columns` instead of compensated columns, silently ignoring transforms after compensation and corrupting raw data |
-| 118 | **High** | New | Flow / MCP | Split-brain `isFlowEnabled`/`setFlowEnabled` (`feature-flag.ts` vs `store.ts`) keeps all 4 MCP flow executors locked off when enabled via `src/flow/index.ts` or `localStorage` |
 | 119 | **High** | New | Flow / Store | `setFlowSampleTransform` omitted from `UNDOABLE`/`MUTATING` in `use-project-store.tsx` — stalls `titer_transform_flow_parameter` for 3 seconds and breaks Undo / dirty tracking |
-| 120 | **High** | New | Grouped Stats (2-Way ANOVA) | Two-way ANOVA Games–Howell regression (`f511dd4e`): shifting cell `b` by `a[1]` before `var(b)` destroys `var(b)` across differing cell scales |
 | 121 | **High** | New | Auto-Updater | Linux `installUpdate` downloads the ~137 MB macOS `.app.zip`, promises restart-to-install, and crashes into macOS-only `apply_update` (and `!asset && forced` fails to quit) |
 | 122 | **High** | New | Flow / Rust DoS | Unbounded `1..=$PAR` loop in `flow.rs::check_datatype` enables permanent main-thread CPU DoS from a ~90-byte FCS file |
 | 123 | **High** | New | Flow / Rust FCS | Unchecked slice bounds and arithmetic overflow panics in `flow.rs` staging (`rebuild_dataset`, `shift_other_offsets`, `shifted`) crash the backend on malformed FCS files |
 | 124 | **High** | New | Flow / Rust FCS | Case-sensitive and untrimmed FCS keyword matching in `flow.rs` bypasses offset/datatype safety guards and corrupts staged files |
 | 125 | **High** | New | Flow / Rust Security | Synchronous file I/O on the macOS main thread (TCC deadlock) + missing `.tfcs` extension/URL/size guards & raw-byte leak in `flow_import_fcs` / `flow_load_sample_file` / `titer_import_fcs` |
-| 126 | **High** | New | Flow / Compensation | `parseSpilloverCsv` strips leading `\t` via `.trim()`, breaking every FlowJo TSV matrix, and `Number("")` silently accepts blank cells as `0` |
 | 127 | **High** | New | Flow / Transforms | Flow transform math defects (Rust + TS): `solveMonotonic` maps `NaN` → `-2` and `±Infinity` → `0` (unguarded in `viewer.ts`), `arcsinh` allows `A = -M` division by zero, and `log` is non-monotonic below `T·base^{-M}` |
 | 128 | **High** | New | Vector Export (PDF/EPS) | PDF and EPS vector exports silently render Arial, Helvetica, and default sans-serif text in `Times-Roman` because `"sans-serif".includes("serif")` is `true` |
 | 129 | **High** | New | Data Grid / Clipboard | `Preferences ▸ Data Entry ▸ Clipboard` title options corrupt in-app `⌘C`→`⌘V` / Paste Transposed / Paste Special and disagree on decimal formatting between `toTSV` and `toHTMLTable` |
@@ -824,55 +819,6 @@ This file now lists **active items only**. On Nov 27, 2026 the **76 entries mark
 
 ## New Issues Found in Recheck 5 at `ad3fe0d0` (#116–#145)
 
-### Issue 116: Tauri 2 `camelCase` vs `snake_case` IPC argument mismatch breaks every Flow Tauri command at runtime (and drops `sample_id` in `flow_import_fcs`)
-- **Severity**: High
-- **Status**: New
-- **Files**:
-  - `src-tauri/src/flow.rs:981-989` (`flow_import_fcs`)
-  - `src-tauri/src/flow_store.rs:560-733` (`flow_load_sample`, `flow_load_sample_file`, `flow_get_column`, `flow_unload_sample`, `flow_sample_stats`, `flow_apply_compensation`, `flow_get_compensation`, `flow_clear_compensation`)
-  - `src-tauri/src/flow_transform.rs:332-352` (`flow_apply_transform`)
-  - `src/flow/store.ts:498-558` (`TauriFlowStore`), `src/flow/fcs.ts:67-71` (`importFcs`), `src/flow/transforms.ts:376-381` (`applyFlowTransform`)
-- **Explanation**:
-  Every new Flow `#[tauri::command]` omits `rename_all = "snake_case"`, so Tauri 2 expects **camelCase** JS invoke keys (`sampleId`, `paramNames`, `sourcePath`) matching existing commands in `src/native.ts:475,510-516` (`analysisId`, `jobId`). However, every TypeScript Flow client passes **snake_case** keys (`sample_id`, `param_names`, `source_path`). Calling `flow_load_sample`, `flow_get_column`, `flow_unload_sample`, `flow_sample_stats`, `flow_apply_compensation`, `flow_get_compensation`, `flow_clear_compensation`, or `flow_apply_transform` in the live desktop app fails immediately with `invalid args 'sampleId' for command ...: missing required key sampleId`. In `flow_import_fcs`, `sample_id` is `Option<String>`, so `{ sample_id }` is silently ignored (`sampleId` deserializes as `None`) and custom `sample_id` overrides are dropped. Tests missed this because Rust unit tests call internal methods directly and TS tests run against `InMemoryFlowStore`.
-- **Minimal Reproduction**:
-  In the desktop Tauri app, invoke `titer_import_fcs` with `sample_id: "s1"` (silently receives a filename-derived ID instead), or invoke `titer_apply_flow_compensation`, `titer_transform_flow_parameter`, or `titer_flow_population_stats` → fails at the Tauri IPC layer with `missing required key sampleId`.
-- **Suggested Fix**:
-  Pass `camelCase` keys (`sampleId`, `paramNames`, `sourcePath`) in `src/flow/store.ts:498-558`, `src/flow/fcs.ts:67-71`, and `src/flow/transforms.ts:376-381` (or annotate the Rust commands with `#[tauri::command(rename_all = "snake_case")]`).
-
----
-
-### Issue 117: `applyTransform` (Rust + TS) mutates raw `sample.columns` instead of compensated columns, silently ignoring transforms after compensation and corrupting raw data
-- **Severity**: High
-- **Status**: New
-- **Files**:
-  - `src-tauri/src/flow_store.rs:164-171, 290-315, 330-366` (`readable_column`, `FlowStore::apply_transform`, `FlowStore::apply_compensation`)
-  - `src/flow/store.ts:313-320, 454-465` (`readableColumn`, `InMemoryFlowStore.applyTransformSync`)
-- **Explanation**:
-  `applyCompensation` preserves raw intensities in `sample.columns` and materializes compensated fluorochrome columns in `sample.compensated`. Every read path (`getColumn`, `sampleStats`, `titer_flow_population_stats`) calls `readableColumn`, which returns `sample.compensated.columns` when compensation is active. However, `applyTransform` (in both Rust and TS) unconditionally reads and mutates raw `sample.columns[index]` in place without checking or updating `sample.compensated`. In the standard workflow (`import_fcs` → `apply_compensation` → `apply_transform` → read/stats), `applyTransform` transforms the hidden raw column and returns uncompensated before/after stats, while plots, gates, and population stats keep reading the untransformed compensated column — and raw data is permanently overwritten (breaking subsequent `apply_compensation` and `clear_compensation`).
-- **Minimal Reproduction**:
-  Import a 2-fluorochrome sample (`FL1-A`, `FL2-A`), call `applyCompensation` with a non-identity matrix, then call `applyTransform(id, "FL1-A", logicle)`: `getColumn(id, "FL1-A")` still returns raw-scale compensated fluorescence instead of logicle display values.
-- **Suggested Fix**:
-  Keep raw columns strictly immutable (like compensation does) and store transformed columns in a post-compensation display layer (`raw → compensate → transform`), recomputing cleanly whenever compensation changes.
-
----
-
-### Issue 118: Split-brain `isFlowEnabled` / `setFlowEnabled` (`feature-flag.ts` vs `store.ts`) keeps all 4 MCP flow executors locked off when enabled via `src/flow/index.ts` or `localStorage`
-- **Severity**: High
-- **Status**: New
-- **Files**:
-  - `src/flow/feature-flag.ts:7-15` (unpersisted module-local `let flowEnabled = false`)
-  - `src/flow/store.ts:578-604` (`localStorage["titer.flow.enabled"]` + `flowEnabledOverride`)
-  - `src/flow/index.ts:24-26` (re-exports `isFlowEnabled`, `setFlowEnabled` from `./store`)
-  - `src/store/mcp-flow.ts:16, 118, 187, 322, 411` (imports `isFlowEnabled` from `../flow/feature-flag`)
-- **Explanation**:
-  Two independent implementations of `isFlowEnabled` / `setFlowEnabled` exist: `src/flow/index.ts` exports the `localStorage`-persisted implementation from `src/flow/store.ts`, whereas `src/store/mcp-flow.ts` imports a separate unpersisted boolean from `src/flow/feature-flag.ts`. Enabling the Flow module through `src/flow/index.ts` (or `localStorage.setItem("titer.flow.enabled", "1")`) leaves `feature-flag.ts`'s `flowEnabled` at `false`, so all four MCP flow executors (`executeImportFcs`, `executeApplyFlowCompensation`, `executeTransformFlowParameter`, `executePopulationStats`) still reject with `"The FlowJo module is off"`.
-- **Minimal Reproduction**:
-  Call `setFlowEnabled(true)` imported from `src/flow/index.ts` (so `isFlowEnabled()` returns `true`), then run `executeImportFcs(...)`: throws `"The FlowJo module is off — turn it on in Settings..."`.
-- **Suggested Fix**:
-  Consolidate onto a single persisted source of truth and have `src/flow/feature-flag.ts`, `src/flow/store.ts`, `src/flow/index.ts`, and `src/store/mcp-flow.ts` share it.
-
----
-
 ### Issue 119: `setFlowSampleTransform` omitted from `UNDOABLE` / `MUTATING` in `use-project-store.tsx` — stalls `titer_transform_flow_parameter` for 3 seconds and breaks Undo / dirty tracking
 - **Severity**: High
 - **Status**: New
@@ -886,20 +832,6 @@ This file now lists **active items only**. On Nov 27, 2026 the **76 entries mark
   Dispatch `{ type: "setFlowSampleTransform", id: sampleId, transform }` through `reducer(state, action)` → `next.revision === state.revision` and `next.past.length === state.past.length`.
 - **Suggested Fix**:
   Add `"setFlowSampleTransform"` to `UNDOABLE` in `src/store/use-project-store.tsx:1477` and add `case "setFlowSampleTransform": return "Transform Flow Parameter";` to `changeName`.
-
----
-
-### Issue 120: Two-way ANOVA Games–Howell regression (`f511dd4e`): shifting cell `b` by `a[1]` before `var(b)` destroys `var(b)` across differing cell scales
-- **Severity**: High
-- **Status**: New
-- **Files**:
-  - `src/stats/grouped/two-way-anova.ts:330-332` (`runPosthoc` Games–Howell branch)
-- **Explanation**:
-  Commit `f511dd4e` (`#112`) changed Games–Howell in `runPosthoc` to shift both `a` and `b` by `m0 <- a[1]` before calling `var(a)` and `var(b)`: `m0<-a[1]; a<-a-m0; b<-b-m0; ... va<-var(a)/length(a); vb<-var(b)/length(b)`. Shifting `b` by `a[1]` preserves `var(b)` only when `a` and `b` share the same magnitude. When cell `a` is near `1e13` (ULP ≈ `0.00195`) and cell `b` is near `0` (e.g. control `[0, 1e-4, 2e-4]`), `b - a[1]` rounds all elements of `b` to `-1e13`, collapsing `var(b)` to **`0`** and corrupting `vb`, `s`, Welch `df` (`w`), `t`, `p`, and CIs. Even for `b = [0, 0.01, 0.02]`, `var(b - 1e13)` drops by `4.6%`.
-- **Minimal Reproduction**:
-  Run ordinary Two-way ANOVA with `posthoc: "games-howell"` on cell A `= [1e13, 1e13 + 1]` and cell B `= [0, 1e-4, 2e-4]`: `b - a[1]` collapses `vb` to `0` and Welch `df` to `1`.
-- **Suggested Fix**:
-  Center each cell by its own origin for `var()`, and combine origins in `d`: `a0<-a-a[1]; b0<-b-b[1]; d<-(a[1]-b[1])+(mean(a0)-mean(b0)); va<-var(a0)/length(a); vb<-var(b0)/length(b);`.
 
 ---
 
@@ -978,20 +910,6 @@ This file now lists **active items only**. On Nov 27, 2026 the **76 entries mark
   Invoke `flow_load_sample_file` from the webview with an arbitrary non-`.tfcs` path (e.g. a protected or binary file in `~/Documents`): executes `fs::read` synchronously on the main thread without an extension check.
 - **Suggested Fix**:
   Make `flow_import_fcs` and `flow_load_sample_file` `async` with `tokio::task::spawn_blocking`, enforce `.tfcs` extension gating on `flow_load_sample_file`, reject URLs in `titer_import_fcs`, cap FCS/sidecar file reads, avoid cloning `original` when `staged == false`, and redact raw file bytes from `parse_header` errors.
-
----
-
-### Issue 126: `parseSpilloverCsv` strips leading `\t` via `.trim()`, breaking every FlowJo TSV matrix, and `Number("")` silently accepts blank cells as `0`
-- **Severity**: High
-- **Status**: New
-- **Files**:
-  - `src/flow/compensation.ts:196, 209-248` (`parseSpilloverKeyword`, `parseSpilloverCsv`)
-- **Explanation**:
-  FlowJo TSV compensation matrices open the header row with a blank top-left corner cell (`"\tFITC\tPE\nFITC\t1\t0.1\nPE\t0.05\t1"`). `parseSpilloverCsv` (`line 212`) calls `.map((line) => line.trim())` **before** splitting on `\t`, deleting the leading tab (`"FITC\tPE"`) so `rows[0].slice(1)` drops `"FITC"` and every valid FlowJo TSV matrix fails with `"needs 1 data rows: got 2"` (or `"needs fluorochrome names"` on 1×1). Additionally, both `parseSpilloverCsv` (`line 238`) and `parseSpilloverKeyword` (`line 196`) evaluate `Number(cell)`, where `Number("") === 0` silently converts missing/blank entries (e.g. `"FITC,1,\nPE,0,1"` or `"2,FITC,PE,1,,0,1"`) into valid `0` coefficients instead of rejecting them.
-- **Minimal Reproduction**:
-  Call `parseSpilloverCsv("\tFITC\tPE\nFITC\t1\t0.1\nPE\t0.05\t1")` → throws `Error`; call `parseSpilloverCsv(",FITC,PE\nFITC,1,\nPE,0,1")` → silently returns `[[1, 0], [0, 1]]`.
-- **Suggested Fix**:
-  Only strip `\r` / skip blank lines (`line.trim().length > 0`) before splitting on `\t` or `,`, trim cells individually afterward, and reject empty cell strings (`cell === ""`), empty fluorochrome names, and non-integer `n` strings before `Number(...)`.
 
 ---
 
