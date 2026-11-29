@@ -248,6 +248,35 @@ export async function handoffPngToKeynote(
   return sendToKeynote(pngPath, outPath, title, widthPt, heightPt);
 }
 
+/** Hands several PNGs to Keynote on macOS (seq 217, Gallery
+ *  multi-select send): each PNG goes to a temp file, and the shell
+ *  builds one AppleScript for all of them (`send_images_to_keynote` in
+ *  main.rs) — one slide per image — and runs it in Keynote, which
+ *  saves the real .key at `outPath` and stays open on it. Returns the
+ *  .key path. Throws on non-macOS. */
+export interface KeynoteHandoffImage {
+  png: Uint8Array;
+  title: string;
+  widthPx: number;
+  heightPx: number;
+  dpi: number;
+}
+
+export async function handoffPngsToKeynote(images: KeynoteHandoffImage[], outPath: string): Promise<string> {
+  if (!isMacOs()) throw new Error("Send to Keynote needs macOS with Keynote installed.");
+  if (images.length === 0) throw new Error("Send to Keynote needs at least one graph.");
+  const tmp = await tempDir();
+  const staged = await Promise.all(
+    images.map(async (image) => {
+      const pngPath = await join(tmp, `titer-keynote-${Date.now()}-${Math.random().toString(36).slice(2)}.png`);
+      await writeFile(pngPath, image.png);
+      const { widthPt, heightPt } = keynoteSizePoints(image.widthPx, image.heightPx, image.dpi);
+      return { pngPath, title: image.title, widthPt, heightPt };
+    }),
+  );
+  return invoke<string>("send_images_to_keynote", { images: staged, path: outPath });
+}
+
 /** Hands a PNG to the system clipboard on macOS (seq 296): the PNG goes
  *  to a temp file in the app's own temp dir, and the shell puts it on
  *  the pasteboard via osascript (`copy_png_to_clipboard` in main.rs) —

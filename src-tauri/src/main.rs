@@ -919,6 +919,148 @@ fn build_keynote_script(png_path: &str, out_path: &str, title: &str, width_pt: f
     .join("\n")
 }
 
+/// The multi-image form of `build_keynote_script` (seq 217, Gallery
+/// multi-select send): one slide per image, each with its title and its
+/// PNG at its physical size, in order — and the TS
+/// `buildKeynoteScriptMulti` (office-export.ts) builds the same text.
+/// Like the single script, the multi-slide form is unverified on a real
+/// Mac in this lane; the Mac proof batch owns the end-to-end check.
+fn build_keynote_script_multi(images: &[(String, String, f64, f64)], out_path: &str) -> String {
+    let out = escape_applescript_string(out_path);
+    let mut lines: Vec<String> = vec![
+        "tell application \"Keynote\"".to_string(),
+        "\tactivate".to_string(),
+        format!("\tset outFile to POSIX file {out}"),
+        "\tset doc to make new document".to_string(),
+        "\tset slideW to width of doc".to_string(),
+        "\tset slideH to height of doc".to_string(),
+        "\tset maxW to slideW - 72".to_string(),
+        "\tset maxH to slideH - 108".to_string(),
+    ];
+    for (i, (png_path, title, width_pt, height_pt)) in images.iter().enumerate() {
+        let n = i + 1;
+        let png = escape_applescript_string(png_path);
+        let title = escape_applescript_string(title);
+        let img_w = applescript_number(*width_pt);
+        let img_h = applescript_number(*height_pt);
+        lines.push(format!("\tset pngFile{n} to POSIX file {png}"));
+        lines.push(format!("\tset imgW to {img_w}"));
+        lines.push(format!("\tset imgH to {img_h}"));
+        lines.push("\tif imgW > maxW then".to_string());
+        lines.push("\t\tset imgH to imgH * maxW / imgW".to_string());
+        lines.push("\t\tset imgW to maxW".to_string());
+        lines.push("\tend if".to_string());
+        lines.push("\tif imgH > maxH then".to_string());
+        lines.push("\t\tset imgW to imgW * maxH / imgH".to_string());
+        lines.push("\t\tset imgH to maxH".to_string());
+        lines.push("\tend if".to_string());
+        if i == 0 {
+            lines.push("\tset mySlide to slide 1 of doc".to_string());
+        } else {
+            lines.push("\tset mySlide to make new slide".to_string());
+        }
+        lines.push("\ttell mySlide".to_string());
+        lines.push(format!(
+            "\t\tset titleBox to make new text item with properties {{object text: {title}}}"
+        ));
+        lines.push("\t\tset position of titleBox to {36, 18}".to_string());
+        lines.push("\t\tset width of titleBox to slideW - 72".to_string());
+        lines.push("\t\tset height of titleBox to 36".to_string());
+        lines.push(format!(
+            "\t\tset newImage to make new image with properties {{file: pngFile{n}}}"
+        ));
+        lines.push("\t\tset position of newImage to {(slideW - imgW) / 2, 72 + (maxH - imgH) / 2}".to_string());
+        lines.push("\t\tset width of newImage to imgW".to_string());
+        lines.push("\t\tset height of newImage to imgH".to_string());
+        lines.push("\tend tell".to_string());
+    }
+    lines.push("\tsave doc in outFile".to_string());
+    lines.push("end tell".to_string());
+    lines.join("\n")
+}
+
+/// One image for `send_images_to_keynote`: the temp PNG the page wrote,
+/// the slide title, and the image's physical size in points.
+#[derive(Debug, serde::Deserialize)]
+struct KeynoteImage {
+    #[serde(rename = "pngPath")]
+    png_path: String,
+    title: String,
+    #[serde(rename = "widthPt")]
+    width_pt: f64,
+    #[serde(rename = "heightPt")]
+    height_pt: f64,
+}
+
+/// Send several graphs to Keynote (seq 217, Gallery multi-select send):
+/// the same shell-built AppleScript as `send_to_keynote`, but one slide
+/// per image. Same guards: the page passes values, never a script
+/// string; every PNG must be one this app wrote to its own temp dir;
+/// macOS only.
+#[tauri::command]
+async fn send_images_to_keynote(images: Vec<KeynoteImage>, path: String) -> Result<String, String> {
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (&images, &path);
+        return Err("Send to Keynote needs macOS with Keynote installed — this build cannot drive Keynote.".to_string());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        tokio::task::spawn_blocking(move || send_images_to_keynote_blocking(images, &path))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn send_images_to_keynote_blocking(images: Vec<KeynoteImage>, path: &str) -> Result<String, String> {
+    use std::io::Write;
+    if images.is_empty() {
+        return Err("Send to Keynote needs at least one graph.".to_string());
+    }
+    check_extension(path, &["key"])?;
+    let mut staged: Vec<(String, String, f64, f64)> = Vec::with_capacity(images.len());
+    let mut png_paths: Vec<std::path::PathBuf> = Vec::with_capacity(images.len());
+    for image in &images {
+        check_keynote_image_size(image.width_pt, image.height_pt)?;
+        let png_path = canonicalize_in_temp_dir(&image.png_path, &["png"])?;
+        png_paths.push(png_path.clone());
+        staged.push((
+            png_path.to_string_lossy().into_owned(),
+            image.title.clone(),
+            image.width_pt,
+            image.height_pt,
+        ));
+    }
+    let applescript = build_keynote_script_multi(&staged, path);
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let applescript_path = std::env::temp_dir().join(format!("titer-keynote-{stamp}.applescript"));
+    let out = (|| -> Result<std::process::Output, String> {
+        let mut file = std::fs::File::create(&applescript_path)
+            .map_err(|e| format!("Couldn't write the Keynote script: {e}"))?;
+        file.write_all(applescript.as_bytes())
+            .and_then(|()| file.sync_all())
+            .map_err(|e| format!("Couldn't write the Keynote script: {e}"))?;
+        drop(file);
+        std::process::Command::new("osascript")
+            .arg(&applescript_path)
+            .output()
+            .map_err(|e| format!("Couldn't run osascript (is Keynote installed?): {e}"))
+    })();
+    let _ = std::fs::remove_file(&applescript_path);
+    for png_path in &png_paths {
+        let _ = std::fs::remove_file(png_path);
+    }
+    let out = out?;
+    if !out.status.success() {
+        let detail = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("Keynote couldn't make the presentation: {}", detail.trim()));
+    }
+    Ok(path.to_string())
+}
 /// Send to Keynote (seq 217): the shell builds the AppleScript itself
 /// from the values the page passes — the PNG's temp path, the .key
 /// destination, the title, the image size in points — and runs it in
@@ -2337,6 +2479,7 @@ fn main() {
             move_file,
             get_app_temp_dir,
             send_to_keynote,
+            send_images_to_keynote,
             copy_png_to_clipboard,
             copy_pdf_to_clipboard,
             read_clipboard_formats,
@@ -2813,6 +2956,32 @@ mod tests {
         let hostile = build_keynote_script("/tmp/a.png", "/tmp/b.key", "x\" \n tell application \"Finder\" to delete", 100.0, 50.0);
         assert!(!hostile.contains("tell application \"Finder\""), "{hostile}");
         assert!(hostile.contains("\\\""), "{hostile}");
+    }
+
+    #[test]
+    fn build_keynote_script_multi_matches_the_pinned_shape() {
+        // Mirrors the suite pin for `buildKeynoteScriptMulti`: one slide
+        // per image, in order, each with its title and its PNG at its
+        // size. The live builder, not the TS copy.
+        let script = build_keynote_script_multi(
+            &[
+                ("/tmp/titer-keynote-1.png".to_string(), "Dose response".to_string(), 576.0, 288.0),
+                ("/tmp/titer-keynote-2.png".to_string(), "Growth curve".to_string(), 288.0, 288.0),
+            ],
+            "/Users/smit/Desktop/Gallery.key",
+        );
+        assert!(script.contains("tell application \"Keynote\""), "{script}");
+        assert!(script.contains("POSIX file \"/tmp/titer-keynote-1.png\""), "{script}");
+        assert!(script.contains("POSIX file \"/tmp/titer-keynote-2.png\""), "{script}");
+        assert!(script.contains("POSIX file \"/Users/smit/Desktop/Gallery.key\""), "{script}");
+        assert!(script.contains("set mySlide to slide 1 of doc"), "{script}");
+        assert!(script.contains("set mySlide to make new slide"), "{script}");
+        assert!(script.contains("set imgW to 576") && script.contains("set imgH to 288"), "{script}");
+        assert!(script.contains("make new image with properties {file: pngFile1}"), "{script}");
+        assert!(script.contains("make new image with properties {file: pngFile2}"), "{script}");
+        assert!(script.contains("save doc in outFile"), "{script}");
+        assert!(!script.contains("pptx") && !script.contains("docx"), "{script}");
+        assert!(!script.contains("set size of"), "{script}");
     }
 
     #[test]
