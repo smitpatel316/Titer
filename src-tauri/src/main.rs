@@ -1137,6 +1137,10 @@ fn copy_pdf_to_clipboard_blocking(pdf_path: &str, png_path: &str) -> Result<(), 
 /// zero-argument ObjC methods are bare properties (`pb.clearContents`,
 /// `$.NSPasteboardItem.alloc.init` — never called with parens), methods
 /// with arguments keep their parens (`setStringForType`, `writeObjects`).
+// Only called from the macOS-only blocking writer below, so a Linux
+// check would flag it dead — but the unit tests pin it on every
+// platform, so it stays ungated with the lint silenced here.
+#[allow(dead_code)]
 fn table_clipboard_script(tsv: &str, html: &str) -> Result<String, String> {
     let tsv_json = serde_json::to_string(tsv).map_err(|e| format!("Couldn't encode the TSV text: {e}"))?;
     let html_json = serde_json::to_string(html).map_err(|e| format!("Couldn't encode the HTML table: {e}"))?;
