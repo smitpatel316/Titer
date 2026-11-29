@@ -372,6 +372,21 @@ function arraysEqual(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
+/** Drop a frozen graph's extra-table snapshots whose source is gone (#20
+ *  remainder): a snapshot rides with its source table, never on its own —
+ *  keeping it would carry a deleted table's data in the file forever. */
+function pruneFrozenSnapshots(node: ProjectNode, kept: string[]): ProjectNode {
+  if (!node.frozenDataByTable) return node;
+  const pruned = Object.fromEntries(
+    Object.entries(node.frozenDataByTable).filter(([id]) => kept.includes(id)),
+  );
+  if (Object.keys(pruned).length === Object.keys(node.frozenDataByTable).length) return node;
+  const next = { ...node };
+  if (Object.keys(pruned).length) next.frozenDataByTable = pruned;
+  else delete next.frozenDataByTable;
+  return next;
+}
+
 function applyAction(state: ProjectState, action: Action): ProjectState {
   switch (action.type) {
     case "create": {
@@ -394,27 +409,27 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       const name = pid === null && !from ? nextName(action.node.name, taken) : uniqueName(action.node.name, taken);
       const node = { ...action.node, name };
       const nodes = { ...state.nodes, [node.id]: node };
-      // A new table goes before the first info sheet or figure at the
-      // project root: parseProjectFile reorders rootOrder
-      // tables-then-infos-then-figures, so a table after an info sheet or
-      // figure would mark every save/load round-trip as updated (#22).
-      // An info sheet goes before the first figure (after the tables).
-      // Figures still append at the end.
-      // A table computed from another goes right after its source instead.
-      const firstInfo =
-        node.type === "table" ? state.rootOrder.findIndex((id) => state.nodes[id]?.type === "info") : -1;
-      const firstFigure =
-        node.type === "table" || node.type === "info"
-          ? state.rootOrder.findIndex((id) => state.nodes[id]?.type === "figure")
-          : -1;
+      // A new table goes before the first info sheet, figure, sample or
+      // orphaned analysis at the project root: parseProjectFile reorders
+      // rootOrder tables-then-infos-then-figures-then-samples-then-orphans,
+      // so a table after any of those would mark every save/load round-trip
+      // as updated (#22, #20 remainder). An info sheet goes before the
+      // first figure, sample or orphan (after the tables). A figure goes
+      // before the first sample or orphan. A table computed from another
+      // goes right after its source instead.
+      const sortsAfter = (id: string): boolean => {
+        const n = state.nodes[id];
+        if (!n) return false;
+        if (n.type === "sample") return true;
+        if (n.type === "analysis" && n.orphaned) return true;
+        if (node.type === "table") return n.type === "info" || n.type === "figure";
+        if (node.type === "info") return n.type === "figure";
+        return false;
+      };
       const insertAt =
-        node.type === "table"
-          ? firstInfo === -1
-            ? firstFigure
-            : firstFigure === -1 || firstInfo < firstFigure
-              ? firstInfo
-              : firstFigure
-          : firstFigure;
+        node.type === "table" || node.type === "info" || node.type === "figure"
+          ? state.rootOrder.findIndex(sortsAfter)
+          : -1;
       const afterSource = from ? state.rootOrder.indexOf(from) : -1;
       const rootOrder =
         pid === null
@@ -526,7 +541,8 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
             : unlinked;
         // A graph that plotted the removed table as an extra source (#48)
         // drops that source and keeps plotting the rest; a graph whose
-        // primary table was removed is itself removed above.
+        // primary table was removed is itself removed above. The dropped
+        // source's frozen snapshot goes with it (#20 remainder).
         const unsourced =
           detached.type === "graph" && detached.sourceTableIds?.some((id) => remove.has(id))
             ? (() => {
@@ -534,7 +550,7 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
                 const next = { ...detached };
                 if (kept.length) next.sourceTableIds = kept;
                 else delete next.sourceTableIds;
-                return next;
+                return pruneFrozenSnapshots(next, kept);
               })()
             : detached;
         nodes[id] = orphan
@@ -772,12 +788,20 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
           info: { ...newInfoSheetData(), linkedTableId: tableId },
         };
       }
-      // The new table goes before the first info sheet or figure, like
-      // `create`: parseProjectFile orders tables-then-infos-then-figures,
-      // so a table after an info sheet would reopen as updated (#22).
-      const firstInfoOrFigure = state.rootOrder.findIndex(
-        (id) => state.nodes[id]?.type === "info" || state.nodes[id]?.type === "figure",
-      );
+      // The new table goes before the first info sheet, figure, sample or
+      // orphaned analysis, like `create`: parseProjectFile orders
+      // tables-then-infos-then-figures-then-samples-then-orphans, so a table
+      // after any of those would reopen as updated (#22, #20 remainder).
+      // The auto-created info sheet, if any, sits right after its table.
+      const firstInfoOrFigure = state.rootOrder.findIndex((id) => {
+        const n = state.nodes[id];
+        return (
+          n?.type === "info" ||
+          n?.type === "figure" ||
+          n?.type === "sample" ||
+          (n?.type === "analysis" && n.orphaned)
+        );
+      });
       const rootOrder =
         firstInfoOrFigure === -1
           ? [...state.rootOrder, tableId, ...(infoId ? [infoId] : [])]
@@ -1210,9 +1234,10 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       const next = { ...node };
       if (action.sourceTableIds.length) next.sourceTableIds = [...action.sourceTableIds];
       else delete next.sourceTableIds;
+      // A removed source's frozen snapshot goes with it (#20 remainder).
       return {
         ...state,
-        nodes: { ...state.nodes, [action.id]: next },
+        nodes: { ...state.nodes, [action.id]: pruneFrozenSnapshots(next, action.sourceTableIds) },
         isDirty: true,
       };
     }

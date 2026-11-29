@@ -2642,6 +2642,24 @@ export function parseProjectFile(
         else delete node.sourceTableIds;
       }
     }
+    // (#20 remainder) A frozen graph's extra-table snapshots ride with
+    // their sources: a snapshot naming a table that is no longer a source
+    // (deleted, or dropped by the repair above) is pruned with it, so the
+    // file stops carrying dead data and the next save opens clean.
+    if (node.frozenDataByTable) {
+      const sources = node.sourceTableIds ?? [];
+      const kept = Object.fromEntries(
+        Object.entries(node.frozenDataByTable).filter(([id]) => sources.includes(id)),
+      );
+      if (Object.keys(kept).length !== Object.keys(node.frozenDataByTable).length) {
+        issues.push({
+          severity: "warning",
+          message: `Graph “${node.name}” kept a frozen snapshot of a table that is no longer one of its sources; the snapshot was removed.`,
+        });
+        if (Object.keys(kept).length) node.frozenDataByTable = kept;
+        else delete node.frozenDataByTable;
+      }
+    }
   }
 
   // The `template` block (plan 38) is metadata, not project data: a missing

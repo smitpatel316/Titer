@@ -1210,6 +1210,142 @@ check("a table created after an info sheet goes before it, and a re-pointed anal
 // with its analyses and graphs, so the copy can take new data and its analyses
 // update (Prism 10 User Guide, "Repeating an analysis"). Before the fix the
 // reducer had no such action: the duplicate was a no-op and the copy never appeared.
+
+// Issue #20 remainder (1): `create` and `createTableWithGraph` only searched
+// for the first info sheet / figure when placing a new root node, ignoring
+// orphaned analyses — a table, info sheet or figure created after orphans
+// appended after them, and parseProjectFile (tables, infos, figures, samples,
+// then orphans) reordered it on reopen, marking the file updated. Before the
+// fix the new nodes land after the orphan and the round-trip reopens updated.
+check("20 remainder: tables, infos and figures created after orphaned analyses land before them and reopen clean (Issue #20)", () => {
+  let s = makeInitialState();
+  const t1 = s.rootOrder[0];
+  // An orphaned analysis at the root end, as deleting its table leaves it.
+  const orphan: ProjectNode = {
+    id: "a1",
+    type: "analysis",
+    name: "Fit",
+    parentId: null,
+    analysisType: "linear-regression",
+    analysisParams: { y: "Y1", forceOrigin: true },
+    orphaned: true,
+    sourceTableName: "Table 1",
+    orphanedDataSet: "Y1",
+  };
+  s = { ...s, nodes: { ...s.nodes, a1: orphan }, rootOrder: [...s.rootOrder, "a1"] };
+  // A table-and-graph created after the orphan lands before it, not after.
+  s = reducer(s, { type: "createTableWithGraph", tableType: "xy" });
+  const t2 = s.rootOrder.find((id) => id !== t1 && id !== "a1");
+  ok(t2, "createTableWithGraph adds a table");
+  deepStrictEqual(s.rootOrder, [t1, t2, "a1"]);
+  // A plain table, an info sheet and a figure likewise land before the orphan.
+  s = reducer(s, {
+    type: "create",
+    node: { id: "t3", type: "table", name: "More", parentId: null, tableType: "xy", data: { columns: ["Title", "X", "Y1"], rows: [["a", "1", "2.5"]] } },
+  });
+  deepStrictEqual(s.rootOrder, [t1, t2, "t3", "a1"]);
+  s = reducer(s, { type: "create", node: { id: "i1", type: "info", name: "Info", parentId: null, info: newInfoSheetData() } });
+  deepStrictEqual(s.rootOrder, [t1, t2, "t3", "i1", "a1"]);
+  const figure: ProjectNode = {
+    id: "f1",
+    type: "figure",
+    name: "Figure",
+    parentId: null,
+    panels: [],
+    grid: { rows: 1, cols: 1 },
+    figureSize: { widthIn: 10, heightIn: 7.5 },
+    labelStyle: { position: "top-left", fontSizePt: 12, bold: true },
+    figureTitle: "",
+    sharedLegend: "none",
+    dpi: "600",
+  } as ProjectNode;
+  s = reducer(s, { type: "create", node: figure });
+  deepStrictEqual(s.rootOrder, [t1, t2, "t3", "i1", "f1", "a1"]);
+  const { updated } = read(
+    serializeProjectFile({
+      nodes: s.nodes,
+      rootOrder: s.rootOrder,
+      childOrder: s.childOrder,
+      activeNodeId: s.activeNodeId,
+    }),
+  );
+  strictEqual(updated, false);
+});
+
+// Issue #20 remainder (2): `frozenDataByTable` was never pruned when an extra
+// source table was deleted or removed via `setGraphSources` — the dead
+// snapshot rode in the file forever. The reader likewise kept entries naming
+// tables that aren't sources any more. Before the fix the stale entry survives
+// both the delete and the source removal, and the reader keeps a hand-built
+// stale entry instead of repairing it.
+check("20 remainder: deleting an extra source table — or removing it via setGraphSources — prunes its frozen snapshot (Issue #20)", () => {
+  const frozenPair = () => {
+    let s = makeInitialState();
+    const t1 = s.rootOrder[0];
+    s = reducer(s, {
+      type: "create",
+      node: {
+        id: "t2",
+        type: "table",
+        name: "Assay 2",
+        parentId: null,
+        tableType: "column",
+        data: colTable("Assay 2", { Control: [4, 5, 6] }).data,
+      },
+    });
+    s = reducer(s, {
+      type: "create",
+      node: {
+        id: "g1",
+        type: "graph",
+        name: "Plot",
+        parentId: t1,
+        graphType: "mean-error",
+        graphOptions: newGraphOptions("mean-error"),
+        sourceTableIds: ["t2"],
+      },
+    });
+    s = reducer(s, { type: "setGraphFrozen", id: "g1", kind: "graph", frozen: true });
+    ok(s.nodes.g1.frozenDataByTable?.t2, "the extra snapshot exists before the removal");
+    return s;
+  };
+  // Deleting the extra table drops the source and its snapshot, and the
+  // round-trip reopens clean.
+  let s = frozenPair();
+  s = reducer(s, { type: "remove", id: "t2" });
+  strictEqual(s.nodes.g1.sourceTableIds, undefined);
+  strictEqual(s.nodes.g1.frozenDataByTable, undefined);
+  strictEqual(
+    read(serializeProjectFile({ nodes: s.nodes, rootOrder: s.rootOrder, childOrder: s.childOrder, activeNodeId: s.activeNodeId })).updated,
+    false,
+  );
+  // Removing the source via setGraphSources prunes the snapshot the same way.
+  s = frozenPair();
+  s = reducer(s, { type: "setGraphSources", id: "g1", sourceTableIds: [] });
+  strictEqual(s.nodes.g1.sourceTableIds, undefined);
+  strictEqual(s.nodes.g1.frozenDataByTable, undefined);
+  strictEqual(
+    read(serializeProjectFile({ nodes: s.nodes, rootOrder: s.rootOrder, childOrder: s.childOrder, activeNodeId: s.activeNodeId })).updated,
+    false,
+  );
+  // A file whose frozen snapshot names a table that is no longer a source is
+  // repaired on load (once), and the repair sticks.
+  const filed = JSON.parse(
+    serializeProjectFile({ nodes: s.nodes, rootOrder: s.rootOrder, childOrder: s.childOrder, activeNodeId: s.activeNodeId }),
+  ) as { project: ProjectFilePayload };
+  // Re-attach the dead source id and its snapshot by hand, as an older file would carry them.
+  filed.project.nodes.g1.sourceTableIds = ["tX"];
+  filed.project.nodes.g1.frozenDataByTable = { tX: s.nodes[s.rootOrder[0]].data! };
+  const repaired = read(JSON.stringify(filed));
+  strictEqual(repaired.updated, true);
+  strictEqual(repaired.project.nodes.g1.sourceTableIds, undefined);
+  strictEqual(repaired.project.nodes.g1.frozenDataByTable, undefined);
+  strictEqual(
+    read(serializeProjectFile(repaired.project)).updated,
+    false,
+    "the repair sticks on the next round-trip",
+  );
+});
 check("duplicating a family copies the table with its analyses and graphs", () => {
   let s = makeInitialState();
   const t1 = s.rootOrder[0];
