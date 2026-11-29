@@ -323,7 +323,19 @@ cox_prof_ci<-function(bhat,se,i,method){
     # is in doublings, so the search range is the same in SEs whatever
     # the units (12 doublings reach ~8000 SEs out).
     nExpand<-0; prevFb<-NA_real_
-    while(is.finite(fb) && fb<0 && nExpand<12){ prevFb<-fb; step<-step*2; b<-bhat[i]+dir*step; fb<-feval(b); nExpand<-nExpand+1 }
+    while(is.finite(fb) && fb<0 && nExpand<12){
+      prevFb<-fb; step<-step*2; b<-bhat[i]+dir*step; fb<-feval(b); nExpand<-nExpand+1
+      # A flat step means the likelihood has settled onto an asymptote:
+      # no finite bound exists however far the search goes, so stop
+      # here as unbounded instead of expanding into numerically
+      # unreliable territory — at extreme coefficients a nuisance fit
+      # can understate the profile maximum and read as a crossing,
+      # fabricating a bound (the tiny-scale nuisance came back with a
+      # finite endpoint of 0 after the search ran to ~8000 SEs out).
+      # fb<0 is required: a step that barely crosses the threshold is
+      # a real crossing for uniroot, not a flat asymptote.
+      if(is.finite(fb) && fb<0 && abs(fb-prevFb)<0.01) return(c(NA_real_,0))
+    }
     if(!is.finite(fb)) return(c(NA_real_,1))
     if(fb<0){
       # Search exhausted without a crossing: that is unresolved, not
