@@ -63,6 +63,15 @@ export interface PluginRecord {
   incompatibility?: string;
   grantedPermissions: PluginPermission[];
   source: { kind: "zip" | "folder"; name: string };
+  /**
+   * The plugin's entry file source, when the manifest names one (seq
+   * 598): persisted on the record at install so the Isolation frame can
+   * relaunch after an app restart. Before 2.0.10 the source lived only
+   * in the marketplace store's in-memory cache, so a restart left an
+   * enabled plugin's panel unable to start (the frame had nothing to
+   * run). Analysis-only plugins have no entry and carry none.
+   */
+  entrySource?: string;
 }
 
 /** A parsed plugin package, before install. */
@@ -164,6 +173,23 @@ export function parsePluginPackage(
 export const MAX_PLUGIN_ZIP_ENTRY_BYTES = 5 * 1024 * 1024;
 export const MAX_PLUGIN_ZIP_TOTAL_BYTES = 10 * 1024 * 1024;
 
+/**
+ * Largest entry source persisted on an installed record (512 KB, seq
+ * 598): the record lives in localStorage, whose quota is a few MB, and
+ * an unbounded entry source would make `persistInstalled` throw and
+ * break the install. A plugin over the cap still installs and enables
+ * — its analyses run — but its panel cannot relaunch after a restart
+ * until the author ships a smaller entry file.
+ */
+export const MAX_PERSISTED_ENTRY_SOURCE_BYTES = 512 * 1024;
+
+/** The entry source to persist on the record: the parsed source, unless
+ *  it is absent or over the persistence cap (see above). */
+export function persistedEntrySource(source: string | undefined): string | undefined {
+  if (source === undefined) return undefined;
+  return source.length <= MAX_PERSISTED_ENTRY_SOURCE_BYTES ? source : undefined;
+}
+
 /** Load a plugin from a zip's bytes (in-app install, marketplace download).
  *  Zip entry paths are attacker-controlled: a `..` segment, an absolute
  *  path, a backslash, or an empty segment (zip-slip) refuses the whole
@@ -250,6 +276,10 @@ export function installPlugin(
   if (existingIds.includes(parsed.manifest.id)) {
     return { errors: [`Plugin “${parsed.manifest.id}” is already installed.`] };
   }
+  // The entry source is persisted on the record (seq 598) so the
+  // Isolation frame can relaunch after a restart; over the cap it is
+  // dropped (the plugin still installs — see persistedEntrySource).
+  const entrySource = persistedEntrySource(parsed.entrySource);
   return {
     record: {
       manifest: parsed.manifest,
@@ -258,6 +288,7 @@ export function installPlugin(
       installedAt: new Date().toISOString(),
       grantedPermissions: [],
       source,
+      ...(entrySource !== undefined ? { entrySource } : {}),
     },
   };
 }

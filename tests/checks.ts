@@ -46447,6 +46447,7 @@ import { availableUpdateFor, isUpdateOfferable, UPDATE_OFFER_DELAY_MS } from "..
 import { clearPin, loadPins, pinnedVersion, savePin } from "../src/marketplace/pins";
 import { createMemoryStorage } from "../src/marketplace/storage";
 import { checkPluginDependency, pluginDependencyNotice } from "../src/plugins/workflow-dependency";
+import { persistedEntrySource } from "../src/plugins/loader";
 import { MARKETPLACE_INSTALLED_KEY, MarketplaceStore, type MarketplaceStoreDeps } from "../src/marketplace/store";
 import type {
   PluginAnalysisSpecJson,
@@ -46490,6 +46491,10 @@ function fakeLoaderPort(): PluginLoaderPort & { enabledIds: Set<string> } {
         errors.push("plugin.json must list at least one analysis under “analyses”.");
       }
       if (errors.length) return { errors };
+      // Mirror the real loader: the entry file's source rides the parsed
+      // package (seq 598) so the store can launch the frame on enable.
+      const entryFile = typeof v.entry === "string" ? zip.file(v.entry) : null;
+      const entrySource = entryFile ? await entryFile.async("string") : undefined;
       return {
         package: {
           manifest: {
@@ -46500,9 +46505,11 @@ function fakeLoaderPort(): PluginLoaderPort & { enabledIds: Set<string> } {
             author: (v.author as string).trim(),
             license: (v.license as string).trim(),
             permissions: [...(v.permissions as PluginPermission[])],
+            ...(typeof v.entry === "string" ? { entry: v.entry } : {}),
           },
           analyses: v.analyses as PluginAnalysisSpecJson[],
           warnings: [],
+          ...(entrySource !== undefined ? { entrySource } : {}),
         },
       };
     },
@@ -46510,6 +46517,9 @@ function fakeLoaderPort(): PluginLoaderPort & { enabledIds: Set<string> } {
       if (existingIds.includes(parsed.manifest.id)) {
         return { errors: [`Plugin “${parsed.manifest.id}” is already installed.`] };
       }
+      // Mirror the real loader: the entry source is persisted on the
+      // record (seq 598), subject to the same persistence cap.
+      const entrySource = persistedEntrySource(parsed.entrySource);
       return {
         record: {
           manifest: parsed.manifest,
@@ -46518,6 +46528,7 @@ function fakeLoaderPort(): PluginLoaderPort & { enabledIds: Set<string> } {
           installedAt: new Date().toISOString(),
           grantedPermissions: [],
           source,
+          ...(entrySource !== undefined ? { entrySource } : {}),
         },
       };
     },
@@ -46599,6 +46610,94 @@ async function m2Install(store: MarketplaceStore, listing: MarketplaceListing, v
   const installed = await store.installListing(listing, version);
   if ("errors" in installed) throw new Error(`install failed: ${installed.errors.join(" ")}`);
   return installed.record;
+}
+
+/**
+ * Build an entry-bearing plugin zip in memory (seq 598): the hello
+ * analysis plus a panel entry file — the shape the LabForge plugin has
+ * (a UI-only panel is the product). Returns the zip bytes, their sha256
+ * for the listing, and the entry source itself.
+ */
+async function m2EntryPluginZip(
+  entrySource = "window.titer && window.titer.call(\"titer.readTable\", {});",
+): Promise<{ bytes: Uint8Array; sha256: string; source: string }> {
+  const zip = new JSZip();
+  zip.file(
+    "plugin.json",
+    JSON.stringify({
+      id: "example.hello-panel",
+      name: "Hello Panel",
+      version: "1.0.0",
+      apiVersion: "3.0",
+      author: "Titer example author",
+      license: "MIT",
+      description: "The smallest panel plugin: one analysis plus an entry file.",
+      permissions: ["read-table"],
+      entry: "entry.js",
+      analyses: [
+        {
+          compute: { code: "c(mean_value=mean(g0))", kind: "r" },
+          description: "The mean of the first data column.",
+          id: "hello-mean",
+          label: "Hello mean",
+          minColumns: 1,
+          notes: "The mean of the first column.",
+          parameters: [],
+          questions: [],
+          tableTypes: ["column"],
+        },
+      ],
+    }),
+  );
+  zip.file("entry.js", entrySource);
+  zip.file("README.md", "# Hello Panel\n");
+  const bytes = new Uint8Array(await zip.generateAsync({ type: "uint8array" }));
+  return { bytes, sha256: await sha256Hex(bytes), source: entrySource };
+}
+
+/** The marketplace listing for the entry-bearing fixture zip above. */
+function m2EntryListing(sha256: string): MarketplaceListing {
+  const downloadUrl =
+    "https://raw.githubusercontent.com/smitpatel316/titer-marketplace/main/plugins/example.hello-panel/1.0.0/hello-panel-1.0.0.zip";
+  return {
+    id: "example.hello-panel",
+    name: "Hello Panel",
+    version: "1.0.0",
+    apiVersion: "3.0",
+    author: "Titer example author",
+    license: "MIT",
+    description: "The smallest panel plugin: one analysis plus an entry file.",
+    downloadUrl,
+    sha256,
+    readme:
+      "https://raw.githubusercontent.com/smitpatel316/titer-marketplace/main/plugins/example.hello-panel/1.0.0/README.md",
+    screenshots: [],
+    bundled: true,
+    versions: [
+      {
+        version: "1.0.0",
+        publishedAt: "2026-11-10T10:00:00Z",
+        changelog: "First release.",
+        downloadUrl,
+        sha256,
+        bundledFile: "hello-panel-1.0.0.zip",
+      },
+    ],
+  };
+}
+
+/** The real loader bound to the store's loader port (as wiring.ts does). */
+async function m2RealLoaderPort(): Promise<PluginLoaderPort> {
+  const loaderModule = await import("../src/plugins/loader");
+  return {
+    loadPluginFromZip: loaderModule.loadPluginFromZip,
+    installPlugin: loaderModule.installPlugin,
+    requestEnable: loaderModule.requestEnable,
+    confirmEnable: loaderModule.confirmEnable,
+    disablePlugin: loaderModule.disablePlugin,
+    rehydrateEnabledPlugin: loaderModule.rehydrateEnabledPlugin,
+    pluginReviewLines: loaderModule.pluginReviewLines,
+  };
 }
 
 /** One valid listing as plain JSON, for the invalid-index cases. */
@@ -47362,6 +47461,185 @@ check("r2-5 store: disable/uninstall through the marketplace store tear the fram
   ok(!("errors" in removed), `uninstall failed: ${"errors" in removed ? removed.errors.join(" ") : ""}`);
   strictEqual(isPluginWebviewRunning("example.hello-analysis"), false, "uninstall must tear the frame down");
   strictEqual(store.getInstalled("example.hello-analysis"), undefined, "uninstall must remove the record");
+  teardownAllPluginWebviews();
+  clearPluginRegistry();
+});
+
+// Seq 598 (LabForge E2E on shipped 2.0.9): the LabForge plugin installed
+// and enabled fine, but its panel frame never rendered — the entry source
+// lived only in the store's in-memory cache, so after the app restart
+// there was nothing to launch the frame from. The fix persists the entry
+// source on the installed record and relaunches the frame when a fresh
+// store loads it. Pre-fix this pin fails at the restart assertions: the
+// reloaded store leaves no frame running.
+check("plugin-panel-598: install → enable → restart: the panel frame relaunches from the persisted entry source", async () => {
+  const { clearPluginRegistry, getPluginWebview, isPluginWebviewRunning, teardownAllPluginWebviews } =
+    await import("../src/plugins/index");
+  const port = await m2RealLoaderPort();
+  clearPluginRegistry();
+  teardownAllPluginWebviews();
+  const storage = createMemoryStorage();
+  const built = await m2EntryPluginZip();
+  const store = new MarketplaceStore(
+    m2StoreDeps({ loader: port, storage, loadBundledZip: async () => built.bytes }),
+  );
+  const installed = await store.installListing(m2EntryListing(built.sha256));
+  if ("errors" in installed) throw new Error(`install failed: ${installed.errors.join(" ")}`);
+  strictEqual(
+    installed.record.entrySource,
+    built.source,
+    "install must persist the entry source on the record (seq 598)",
+  );
+  // The record in storage carries the source — that is what survives the restart.
+  const persisted = JSON.parse(storage.getItem(MARKETPLACE_INSTALLED_KEY) ?? "[]") as { entrySource?: string }[];
+  strictEqual(persisted[0]?.entrySource, built.source, "the stored record must carry the entry source");
+  store.requestEnable("example.hello-panel");
+  store.confirmEnable("example.hello-panel", ["read-table"]);
+  strictEqual(
+    isPluginWebviewRunning("example.hello-panel"),
+    true,
+    "enable must launch the frame from the record's entry source",
+  );
+  strictEqual(
+    getPluginWebview("example.hello-panel")?.source,
+    built.source,
+    "the frame must run the persisted entry source",
+  );
+  // Simulate the restart: the process dies, so the frames — and the
+  // registry — die with it. A fresh store over the same storage is the
+  // new process.
+  teardownAllPluginWebviews();
+  clearPluginRegistry();
+  strictEqual(isPluginWebviewRunning("example.hello-panel"), false, "the restart simulation must start with no frame");
+  const reloaded = new MarketplaceStore(m2StoreDeps({ loader: port, storage }));
+  strictEqual(reloaded.getInstalled("example.hello-panel")?.status, "enabled");
+  strictEqual(
+    isPluginWebviewRunning("example.hello-panel"),
+    true,
+    "restart must relaunch the frame from the persisted entry source (seq 598) — the panel must render after a restart",
+  );
+  strictEqual(
+    getPluginWebview("example.hello-panel")?.source,
+    built.source,
+    "the relaunched frame must run the same entry source",
+  );
+  teardownAllPluginWebviews();
+  clearPluginRegistry();
+});
+
+// Seq 598, legacy records: a plugin installed under 2.0.9 has an enabled
+// record with NO persisted entry source — the restart relaunch above has
+// nothing to launch from. Opening its panel recovers the source instead:
+// the installed version is re-downloaded from the index (hash-verified,
+// id- and version-checked like an install), persisted on the record, and
+// the frame launches. No reinstall needed.
+check("plugin-panel-598-heal: a pre-2.0.10 record without a persisted entry source recovers its panel on Open", async () => {
+  const { clearPluginRegistry, getPluginWebview, isPluginWebviewRunning, teardownAllPluginWebviews } =
+    await import("../src/plugins/index");
+  const port = await m2RealLoaderPort();
+  clearPluginRegistry();
+  teardownAllPluginWebviews();
+  const built = await m2EntryPluginZip();
+  const storage = createMemoryStorage();
+  // Seed the record exactly as 2.0.9 stored it: enabled, entry named,
+  // no entrySource persisted.
+  const parsed = await port.loadPluginFromZip(built.bytes, "hello-panel-1.0.0.zip");
+  if ("errors" in parsed) throw new Error(`hello-panel fixture failed to parse: ${parsed.errors.join(" ")}`);
+  storage.setItem(
+    MARKETPLACE_INSTALLED_KEY,
+    JSON.stringify([
+      {
+        manifest: parsed.package.manifest,
+        analyses: parsed.package.analyses,
+        status: "enabled",
+        installedAt: new Date(M2_NOW).toISOString(),
+        grantedPermissions: ["read-table"],
+        source: { kind: "zip", name: "hello-panel-1.0.0.zip" },
+      },
+    ]),
+  );
+  const store = new MarketplaceStore(
+    m2StoreDeps({ loader: port, storage, loadBundledZip: async () => built.bytes }),
+  );
+  strictEqual(store.getInstalled("example.hello-panel")?.status, "enabled");
+  strictEqual(
+    store.getInstalled("example.hello-panel")?.entrySource,
+    undefined,
+    "the seeded legacy record must carry no entry source",
+  );
+  strictEqual(
+    isPluginWebviewRunning("example.hello-panel"),
+    false,
+    "a legacy record has no source to relaunch from on restart",
+  );
+  // The panel dialog's recovery path: re-download from the index.
+  store.loadIndexFromText(JSON.stringify({ formatVersion: 1, listings: [m2EntryListing(built.sha256)] }));
+  const recovered = await store.relaunchPanelFrame("example.hello-panel");
+  ok("session" in recovered, `recovery failed: ${JSON.stringify(recovered)}`);
+  if ("session" in recovered) {
+    strictEqual(recovered.session.source, built.source, "the recovered frame must run the entry source");
+  }
+  strictEqual(isPluginWebviewRunning("example.hello-panel"), true, "recovery must start the frame");
+  strictEqual(
+    getPluginWebview("example.hello-panel")?.source,
+    built.source,
+    "the recovered frame must run the entry source",
+  );
+  strictEqual(
+    store.getInstalled("example.hello-panel")?.entrySource,
+    built.source,
+    "recovery must persist the entry source on the record",
+  );
+  const persisted = JSON.parse(storage.getItem(MARKETPLACE_INSTALLED_KEY) ?? "[]") as { entrySource?: string }[];
+  strictEqual(persisted[0]?.entrySource, built.source, "the recovered source must be in storage");
+  // Idempotent: a second recovery returns the running session.
+  const again = await store.relaunchPanelFrame("example.hello-panel");
+  ok("session" in again, `second recovery failed: ${JSON.stringify(again)}`);
+  if ("session" in again && "session" in recovered) {
+    strictEqual(again.session, recovered.session, "a second recovery must return the running session");
+  }
+  teardownAllPluginWebviews();
+  clearPluginRegistry();
+});
+
+// Seq 598, persistence cap: the record lives in localStorage, whose
+// quota is a few MB — an unbounded entry source would make persisting
+// throw and break the install. Over the cap the plugin still installs
+// and enables (its analyses run); it just has no persisted source, so
+// no frame can launch.
+check("plugin-panel-598-cap: an entry source over the persistence cap still installs, but is not persisted", async () => {
+  const { clearPluginRegistry, isPluginWebviewRunning, teardownAllPluginWebviews } =
+    await import("../src/plugins/index");
+  const { MAX_PERSISTED_ENTRY_SOURCE_BYTES } = await import("../src/plugins/loader");
+  const port = await m2RealLoaderPort();
+  clearPluginRegistry();
+  teardownAllPluginWebviews();
+  const big = `// ${"x".repeat(MAX_PERSISTED_ENTRY_SOURCE_BYTES + 1024)}`;
+  const built = await m2EntryPluginZip(big);
+  const storage = createMemoryStorage();
+  const store = new MarketplaceStore(
+    m2StoreDeps({ loader: port, storage, loadBundledZip: async () => built.bytes }),
+  );
+  const installed = await store.installListing(m2EntryListing(built.sha256));
+  if ("errors" in installed) throw new Error(`install failed: ${installed.errors.join(" ")}`);
+  strictEqual(installed.record.status, "disabled");
+  strictEqual(
+    installed.record.entrySource,
+    undefined,
+    "an over-cap entry source must not be persisted on the record",
+  );
+  store.requestEnable("example.hello-panel");
+  store.confirmEnable("example.hello-panel", ["read-table"]);
+  strictEqual(
+    store.getInstalled("example.hello-panel")?.status,
+    "enabled",
+    "the plugin must still enable — its analyses run",
+  );
+  strictEqual(
+    isPluginWebviewRunning("example.hello-panel"),
+    false,
+    "no frame can launch without a persisted entry source",
+  );
   teardownAllPluginWebviews();
   clearPluginRegistry();
 });

@@ -3,8 +3,9 @@
 //
 // The frame itself is launched by the marketplace store when the plugin
 // is enabled (`MarketplaceStore.confirmEnable` launches it from the
-// entry source cached at install). This file is the other half of the
-// mount: the panel dialog renders the live session through
+// entry source persisted on the installed record, seq 598) and
+// relaunched on startup from the same record. This file is the other
+// half of the mount: the panel dialog renders the live session through
 // `PluginIsolationWebview`, and the router built here — the app's real
 // seams (live store, job dispatch, save dialog, link opener) — is
 // passed as `host`, so the frame's calls reach the app through
@@ -159,10 +160,14 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
 /**
  * The plugin panel dialog: an enabled plugin's Isolation frame, with
  * its host router. Opened from the marketplace's "Open" button via the
- * `plugin-panel` selector kind. When the frame isn't running — the
- * plugin was enabled before this session's entry source was cached
- * (see the store's `entrySourceCache` note), or it has no entry file —
- * it says so plainly instead of rendering an empty frame.
+ * `plugin-panel` selector kind. When the frame isn't running — a
+ * pre-2.0.10 record whose entry source was never persisted, or a
+ * launch that failed — opening the panel recovers it
+ * (`relaunchPanelFrame`: launch from the record, or re-download the
+ * entry source from the index), so the user never has to reinstall to
+ * get the panel back. A plugin with no entry file has no panel to
+ * start, and the dialog says so plainly instead of rendering an empty
+ * frame.
  */
 export function PluginPanelDialog(): React.JSX.Element {
   const { selector, closeSelector } = useProjectStore();
@@ -170,6 +175,8 @@ export function PluginPanelDialog(): React.JSX.Element {
   const pluginId = open ? selector.pluginId : null;
   const [store, setStore] = React.useState<MarketplaceStore | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [startingPanel, setStartingPanel] = React.useState(false);
+  const healAttempted = React.useRef<string | null>(null);
 
   React.useEffect(() => {
     if (!open) return;
@@ -188,6 +195,32 @@ export function PluginPanelDialog(): React.JSX.Element {
 
   const record = pluginId !== null ? store?.getInstalled(pluginId) : undefined;
   const session = pluginId !== null ? getPluginWebview(pluginId) : undefined;
+
+  // Seq 598: the frame should already be running (launched on enable,
+  // relaunched on startup), but a pre-2.0.10 record has no persisted
+  // entry source to relaunch from — recover it once, on Open, rather
+  // than showing an empty panel. Idempotent: a running frame is left
+  // alone, and a failed recovery falls through to the plain message.
+  React.useEffect(() => {
+    if (!open) {
+      healAttempted.current = null;
+      return;
+    }
+    if (pluginId === null || store === null) return;
+    const rec = store.getInstalled(pluginId);
+    if (rec === undefined || rec.status !== "enabled" || rec.manifest.entry === undefined) return;
+    if (getPluginWebview(pluginId) !== undefined) return;
+    if (healAttempted.current === pluginId) return;
+    healAttempted.current = pluginId;
+    let cancelled = false;
+    setStartingPanel(true);
+    store.relaunchPanelFrame(pluginId).finally(() => {
+      if (!cancelled) setStartingPanel(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, pluginId, store]);
   const identity: PluginHostIdentity | null =
     pluginId !== null && record !== undefined
       ? { id: pluginId, networkHosts: record.manifest.networkHosts }
@@ -207,6 +240,8 @@ export function PluginPanelDialog(): React.JSX.Element {
         <p className="text-regular text-secondary">Loading…</p>
       ) : record === undefined ? (
         <p className="text-regular text-secondary">This plugin is not installed.</p>
+      ) : startingPanel ? (
+        <p className="text-regular text-secondary">Starting the panel…</p>
       ) : session === undefined || router === null ? (
         <p className="text-regular text-secondary">
           “{record.manifest.name}” isn’t running right now — its panel starts when the plugin is enabled. Disable
