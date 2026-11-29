@@ -33599,6 +33599,294 @@ check(".pzfx import reads a HugeTable as a Grouped table with all 53 replicates 
   strictEqual(reloaded.data!.replicates, 53);
 });
 
+check("nonlinear-regression raw-title fix: two same-titled Y datasets keep distinct fits through import and reload", async () => {
+  // The latent issue flagged in TITER-588's comments, same duplicate-title
+  // first-match class as the linear-regression branch: the .prism importer
+  // could emit two columns with one title ("Response" twice), and the
+  // nonlinear-regression runner resolved `y` by name — the first match —
+  // so the fit linked to the SECOND dataset silently recomputed on the
+  // first. The fix does NOT rename the columns: duplicate titles are
+  // legitimate and must survive verbatim. Instead the identity is
+  // positional: each fit's params carry the data-column index of the
+  // dataset it belongs to (`yColumn`), the runner fits the set holding
+  // that column, and a moved or missing column is an error, never a
+  // silent re-fit on another same-named column. Fixture: the 588 file
+  // with both analyses rewritten as NONLINEAR_REGRESSION on the "Line"
+  // equation (an `lm y~x` model, so the slopes match the linear pins:
+  // 2.086 and 5 on X 1..6).
+  const path = new URL("./testdata/prism/prism11-nonlinear-duplicate-y.prism", import.meta.url);
+  const bytes = new Uint8Array(readFileSync(path));
+  const beforeHash = await sha256Hex(bytes);
+  const { project, report } = await convertPrism(bytes, "prism11-nonlinear-duplicate-y.prism");
+  strictEqual(
+    await sha256Hex(new Uint8Array(readFileSync(path))),
+    beforeHash,
+    "the fixture changed during the import",
+  );
+  strictEqual(report.analysesUnsupported.length, 0, `unsupported: ${report.analysesUnsupported.join("; ")}`);
+  const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis");
+  strictEqual(analyses.length, 2, `${analyses.length} analysis nodes`);
+  const table = Object.values(project.nodes).find((n) => n.type === "table");
+  if (!table || table.type !== "table") throw new Error("no table node");
+  const slopeOf = async (node: (typeof analyses)[number], data: NonNullable<typeof table.data>) => {
+    const out = await runAnalysis("nonlinear-regression", data, node.analysisParams);
+    if ("error" in out) throw new Error(out.error);
+    const slope = out.coefficients?.find((c) => c.term === "Slope")?.estimate;
+    if (slope === undefined || slope === null) throw new Error("no Slope coefficient");
+    return slope;
+  };
+  // The core: each fit recomputes on ITS dataset — the second must not
+  // silently return the first's slope. (Analyses come back in document
+  // order: the first dataset's fit, then the second's.)
+  strictEqual(Number((await slopeOf(analyses[0]!, table.data!)).toFixed(3)), 2.086, "first fit slope");
+  strictEqual(Number((await slopeOf(analyses[1]!, table.data!)).toFixed(3)), 5, "second fit slope");
+  // The titles stay verbatim — duplicates and all — and the identity
+  // that makes the fits distinct lives in the params: same `y`, different
+  // `yColumn` (X is data column 0). The node names share the title too;
+  // the label is not the identity.
+  deepStrictEqual(table.data!.columns, ["Title", "X", "Response", "Response"]);
+  deepStrictEqual(analyses[0]!.analysisParams, { model: "line", y: "Response", yColumn: 1 });
+  deepStrictEqual(analyses[1]!.analysisParams, { model: "line", y: "Response", yColumn: 2 });
+  strictEqual(analyses[0]!.name, "Nonlinear regression of Data 1 (Response)");
+  strictEqual(analyses[1]!.name, "Nonlinear regression of Data 1 (Response)");
+  ok(
+    !report.issues.some((i) => i.message.includes("renamed to")),
+    `titles were renamed: ${report.issues.map((i) => i.message).join(" | ")}`,
+  );
+  // Reload: the identity must survive the saved project, so both fits
+  // still hold their own slopes after reopening.
+  const parsed = parseProjectFile(JSON.parse(serializeProjectFile(project)));
+  if ("error" in parsed) throw new Error(parsed.error);
+  const reloadedTable = Object.values(parsed.project.nodes).find((n) => n.type === "table");
+  if (!reloadedTable || reloadedTable.type !== "table") throw new Error("no reloaded table node");
+  const reloadedAnalyses = Object.values(parsed.project.nodes).filter((n) => n.type === "analysis");
+  strictEqual(reloadedAnalyses.length, 2, `${reloadedAnalyses.length} reloaded analysis nodes`);
+  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { model: "line", y: "Response", yColumn: 1 });
+  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { model: "line", y: "Response", yColumn: 2 });
+  strictEqual(
+    Number((await slopeOf(reloadedAnalyses[0]!, reloadedTable.data!)).toFixed(3)),
+    2.086,
+    "reloaded first fit slope",
+  );
+  strictEqual(
+    Number((await slopeOf(reloadedAnalyses[1]!, reloadedTable.data!)).toFixed(3)),
+    5,
+    "reloaded second fit slope",
+  );
+});
+
+check("nonlinear-regression raw-title fix 2: a Dataset Manager reorder keeps each linked fit on its own series, including reload", async () => {
+  // The positional identity (yColumn) distinguished duplicate titles on
+  // import and reload, but a Dataset Manager reorder permutes the columns —
+  // the second analysis kept yColumn=2 while that slot changed from its own
+  // series [4,9,14,19,24,29] to the first's [2,4,5,8,9,13] — and xyProblem
+  // accepts it because both titles match, so the linked slope flipped 5 →
+  // 2.086 solely from reordering. The fix carries the permutation through
+  // the store funnel: reorderColumnOrder exposes it, the dialog and the MCP
+  // reorder op pass it as the TableMove, and followTable remaps yColumn to
+  // the moved column — so the binding follows the series, not the slot
+  // (the TITER-588 follow mechanism, generic over any node with yColumn).
+  // Fixture: the duplicate-Y nonlinear file (two "Response" datasets,
+  // slopes 2.086 and 5).
+  const path = new URL("./testdata/prism/prism11-nonlinear-duplicate-y.prism", import.meta.url);
+  const bytes = new Uint8Array(readFileSync(path));
+  const { project, report } = await convertPrism(bytes, "prism11-nonlinear-duplicate-y.prism");
+  strictEqual(report.analysesUnsupported.length, 0, `unsupported: ${report.analysesUnsupported.join("; ")}`);
+  const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis");
+  strictEqual(analyses.length, 2, `${analyses.length} analysis nodes`);
+  const table = Object.values(project.nodes).find((n) => n.type === "table");
+  if (!table || table.type !== "table") throw new Error("no table node");
+  const slopeOf = async (node: (typeof analyses)[number], data: NonNullable<typeof table.data>) => {
+    const out = await runAnalysis("nonlinear-regression", data, node.analysisParams);
+    if ("error" in out) throw new Error(out.error);
+    const slope = out.coefficients?.find((c) => c.term === "Slope")?.estimate;
+    if (slope === undefined || slope === null) throw new Error("no Slope coefficient");
+    return slope;
+  };
+  // Sanity: before the reorder each fit is on its own series.
+  strictEqual(Number((await slopeOf(analyses[0]!, table.data!)).toFixed(3)), 2.086, "first fit slope before reorder");
+  strictEqual(Number((await slopeOf(analyses[1]!, table.data!)).toFixed(3)), 5, "second fit slope before reorder");
+  // The reorder: move the second Response set before the first (Dataset
+  // Manager positions 1 → 0) — table columns [0,1,3,2] in Codex's terms.
+  const order = reorderColumnOrder(table.data!, table.tableType!, 1, 0);
+  deepStrictEqual(order, [0, 1, 3, 2]);
+  const reordered = reorderDataSet(table.data!, table.tableType!, 1, 0);
+  deepStrictEqual(reordered.columns, ["Title", "X", "Response", "Response"]);
+  // The bug, demonstrated: the old binding on the reordered table silently
+  // recomputes the second fit on the first series.
+  strictEqual(
+    Number((await slopeOf(analyses[1]!, reordered)).toFixed(3)),
+    2.086,
+    "unfollowed second fit flips to the first series after reorder",
+  );
+  // The fix: follow the permutation, and both fits stay on their own series
+  // — the params swap slots (the first fit's column moved 1 → 2, the
+  // second's 2 → 1) while the slopes don't move.
+  const followed = analyses.map((n) => followTable(n, { permuted: order! }, reordered.columns));
+  deepStrictEqual(followed[0]!.analysisParams, { model: "line", y: "Response", yColumn: 2 });
+  deepStrictEqual(followed[1]!.analysisParams, { model: "line", y: "Response", yColumn: 1 });
+  strictEqual(Number((await slopeOf(followed[0]!, reordered)).toFixed(3)), 2.086, "followed first fit slope");
+  strictEqual(Number((await slopeOf(followed[1]!, reordered)).toFixed(3)), 5, "followed second fit slope");
+  // Reload: the followed binding survives the saved project, so both fits
+  // still hold their own slopes after reopening.
+  const reloaded = parseProjectFile(
+    JSON.parse(
+      serializeProjectFile({
+        ...project,
+        nodes: {
+          ...project.nodes,
+          [table.id]: { ...table, data: reordered },
+          [followed[0]!.id]: followed[0]!,
+          [followed[1]!.id]: followed[1]!,
+        },
+      }),
+    ),
+  );
+  if ("error" in reloaded) throw new Error(reloaded.error);
+  const reloadedTable = Object.values(reloaded.project.nodes).find((n) => n.type === "table");
+  if (!reloadedTable || reloadedTable.type !== "table") throw new Error("no reloaded table node");
+  const reloadedAnalyses = Object.values(reloaded.project.nodes).filter((n) => n.type === "analysis");
+  strictEqual(reloadedAnalyses.length, 2, `${reloadedAnalyses.length} reloaded analysis nodes`);
+  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { model: "line", y: "Response", yColumn: 2 });
+  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { model: "line", y: "Response", yColumn: 1 });
+  strictEqual(
+    Number((await slopeOf(reloadedAnalyses[0]!, reloadedTable.data!)).toFixed(3)),
+    2.086,
+    "reloaded first fit slope after reorder",
+  );
+  strictEqual(
+    Number((await slopeOf(reloadedAnalyses[1]!, reloadedTable.data!)).toFixed(3)),
+    5,
+    "reloaded second fit slope after reorder",
+  );
+});
+
+check("nonlinear-regression raw-title fix 3: a Grid Delete Column orphans the fit on the deleted column and remaps the survivor, including reload", async () => {
+  // The reorder now preserves the binding, but Grid Delete Column and the
+  // delete-columns MCP path carried no column-move metadata — on the
+  // committed duplicate-Y fixture, deleting the first Response column left
+  // its fit at yColumn=1, where the second Response now sits, and xyProblem
+  // accepts it (both titles match), so the source silently changed. The fix
+  // carries the deletion through the store funnel (columnsDeleted: the
+  // survivors' permutation plus the deleted columns): followTable remaps the
+  // survivor, and updateTable orphans the fit on the deleted column —
+  // frozen results, re-pointable — instead of re-running it on the wrong
+  // series (the TITER-588 follow mechanism, generic over any node with
+  // yColumn). Titles stay verbatim (no renames).
+  const path = new URL("./testdata/prism/prism11-nonlinear-duplicate-y.prism", import.meta.url);
+  const bytes = new Uint8Array(readFileSync(path));
+  const { project, report } = await convertPrism(bytes, "prism11-nonlinear-duplicate-y.prism");
+  strictEqual(report.analysesUnsupported.length, 0, `unsupported: ${report.analysesUnsupported.join("; ")}`);
+  const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis");
+  strictEqual(analyses.length, 2, `${analyses.length} analysis nodes`);
+  const table = Object.values(project.nodes).find((n) => n.type === "table");
+  if (!table || table.type !== "table") throw new Error("no table node");
+  const slopeOf = async (node: (typeof analyses)[number], data: NonNullable<typeof table.data>) => {
+    const out = await runAnalysis("nonlinear-regression", data, node.analysisParams);
+    if ("error" in out) throw new Error(out.error);
+    const slope = out.coefficients?.find((c) => c.term === "Slope")?.estimate;
+    if (slope === undefined || slope === null) throw new Error("no Slope coefficient");
+    return slope;
+  };
+  // Sanity: before the deletion each fit is on its own series.
+  strictEqual(Number((await slopeOf(analyses[0]!, table.data!)).toFixed(3)), 2.086, "first fit slope before deletion");
+  strictEqual(Number((await slopeOf(analyses[1]!, table.data!)).toFixed(3)), 5, "second fit slope before deletion");
+  // The deletion: Grid Delete Column on the first Response (table column 2).
+  // The move both call sites share: survivors [0,1,3], deleted column 2.
+  const move = columnsDeleted(table.data!, 2, 1);
+  deepStrictEqual(move, { permuted: [0, 1, 3], deleted: [{ index: 2, name: "Response" }] });
+  const deleted = deleteColumns(table.data!, 2, 1);
+  deepStrictEqual(deleted.columns, ["Title", "X", "Response"]);
+  // The bug, demonstrated: without the move the old binding silently
+  // recomputes the first fit on the second series.
+  const load = () =>
+    reducer(makeInitialState(), {
+      type: "load",
+      nodes: project.nodes,
+      rootOrder: project.rootOrder,
+      childOrder: project.childOrder,
+      activeNodeId: project.activeNodeId ?? null,
+      filePath: null,
+    });
+  const unfollowed = reducer(load(), { type: "updateTable", id: table.id, data: deleted, label: "Delete Column" });
+  const unfollowedFirst = unfollowed.nodes[analyses[0]!.id];
+  strictEqual(unfollowedFirst?.orphaned, undefined, "unfollowed first fit is not orphaned");
+  strictEqual(unfollowedFirst?.parentId, table.id, "unfollowed first fit stays under the table");
+  deepStrictEqual(unfollowedFirst?.analysisParams, { model: "line", y: "Response", yColumn: 1 });
+  strictEqual(
+    Number((await slopeOf(unfollowedFirst!, deleted)).toFixed(3)),
+    5,
+    "unfollowed first fit flips to the second series after deletion",
+  );
+  // The fix: with the move, the first fit is orphaned (its source is gone)
+  // and the second fit remaps to its surviving column — both slopes hold.
+  // Each fit carries a cached result into the deletion, so the frozen-result
+  // restore is pinned too: the orphan keeps its old result, the survivor's
+  // is dropped (Issue 33) and re-runs.
+  const firstResult = await runAnalysis("nonlinear-regression", table.data!, analyses[0]!.analysisParams);
+  if ("error" in firstResult) throw new Error(firstResult.error);
+  const secondResult = await runAnalysis("nonlinear-regression", table.data!, analyses[1]!.analysisParams);
+  if ("error" in secondResult) throw new Error(secondResult.error);
+  const withResults = {
+    ...project.nodes,
+    [analyses[0]!.id]: { ...analyses[0]!, cachedResult: firstResult },
+    [analyses[1]!.id]: { ...analyses[1]!, cachedResult: secondResult },
+  };
+  const loaded = reducer(makeInitialState(), {
+    type: "load",
+    nodes: withResults,
+    rootOrder: project.rootOrder,
+    childOrder: project.childOrder,
+    activeNodeId: project.activeNodeId ?? null,
+    filePath: null,
+  });
+  const after = reducer(loaded, { type: "updateTable", id: table.id, data: deleted, label: "Delete Column", move });
+  const orphaned = after.nodes[analyses[0]!.id];
+  strictEqual(orphaned?.orphaned, true, "deleted first fit is orphaned");
+  strictEqual(orphaned?.parentId, null, "deleted first fit moves to the project root");
+  strictEqual(orphaned?.orphanedDataSet, "Response", "orphaned first fit names the deleted set");
+  strictEqual(orphaned?.sourceTableName, table.name, "orphaned first fit names its table");
+  deepStrictEqual(orphaned?.analysisParams, { model: "line", y: "Response", yColumn: 1 });
+  deepStrictEqual(orphaned?.cachedResult, firstResult, "orphaned first fit keeps its frozen result");
+  ok(!(after.childOrder[table.id] ?? []).includes(analyses[0]!.id), "orphaned fit leaves the table's child list");
+  ok(after.rootOrder.includes(analyses[0]!.id), "orphaned fit joins the root order");
+  const survivor = after.nodes[analyses[1]!.id];
+  strictEqual(survivor?.orphaned, undefined, "surviving second fit is not orphaned");
+  strictEqual(survivor?.parentId, table.id, "surviving second fit stays under the table");
+  deepStrictEqual(survivor?.analysisParams, { model: "line", y: "Response", yColumn: 1 });
+  strictEqual(survivor?.cachedResult, undefined, "surviving second fit's result is dropped for re-run");
+  strictEqual(Number((await slopeOf(survivor!, deleted)).toFixed(3)), 5, "surviving second fit slope");
+  // Reload: the orphaned binding and the remapped survivor both survive
+  // the saved project, so the fits still hold after reopening.
+  const reloaded = parseProjectFile(
+    JSON.parse(
+      serializeProjectFile({
+        ...project,
+        nodes: after.nodes,
+        rootOrder: after.rootOrder,
+        childOrder: after.childOrder,
+        activeNodeId: after.activeNodeId,
+      }),
+    ),
+  );
+  if ("error" in reloaded) throw new Error(reloaded.error);
+  const reloadedTable = Object.values(reloaded.project.nodes).find((n) => n.type === "table");
+  if (!reloadedTable || reloadedTable.type !== "table") throw new Error("no reloaded table node");
+  const reloadedAnalyses = Object.values(reloaded.project.nodes).filter((n) => n.type === "analysis");
+  strictEqual(reloadedAnalyses.length, 2, `${reloadedAnalyses.length} reloaded analysis nodes`);
+  const reloadedOrphaned = reloadedAnalyses.find((n) => n.orphaned);
+  strictEqual(reloadedOrphaned?.orphanedDataSet, "Response", "reloaded orphaned fit names the deleted set");
+  strictEqual(reloadedOrphaned?.parentId, null, "reloaded orphaned fit stays at the project root");
+  const reloadedSurvivor = reloadedAnalyses.find((n) => !n.orphaned);
+  deepStrictEqual(reloadedSurvivor?.analysisParams, { model: "line", y: "Response", yColumn: 1 });
+  strictEqual(
+    Number((await slopeOf(reloadedSurvivor!, reloadedTable.data!)).toFixed(3)),
+    5,
+    "reloaded surviving second fit slope after deletion",
+  );
+});
+
+
 check(".pzfx import reads an XY HugeTable through the same path (BUG-8)", () => {
   // The tag is the only difference — an XY HugeTable (60 replicates in the
   // real zenodo-15477782 files) must not need a TwoWay-shaped fixture to

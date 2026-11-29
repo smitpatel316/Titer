@@ -1598,13 +1598,25 @@ export async function convertPrism(
         // analysis inputs as objects — the string form is tolerated, not
         // expected); the node is still named, just without the (dataset).
         const y = typeof ds === "string" ? undefined : plainTitle(ds.title);
+        // Two datasets may share a title, and the runner resolves `y`
+        // by name — the first match — so a fit linked to the second
+        // same-titled dataset would silently recompute on the first.
+        // The dataset's emitted column index pins the identity (the
+        // TITER-588 positional fix, applied here to the
+        // nonlinear-regression branch): the runner uses the column at
+        // this index, and a moved or missing column is an error, never
+        // a silent re-fit on another same-named column. The node name
+        // keeps the shared title — the identity lives in the params,
+        // not the label.
+        const parentEntry = prismIndex.tables.find((t) => t.nodeId === parentId);
+        const yColumn = dsUid ? parentEntry?.datasetColumnIndexes?.[dsUid]?.[0] : undefined;
         const node: ProjectNode = {
           id: genId("analysis"),
           type: "analysis",
           name: y ? `${name} (${y})` : name,
           parentId,
           analysisType: "nonlinear-regression",
-          analysisParams: { model, ...(y ? { y } : {}) },
+          analysisParams: { model, ...(y ? { y } : {}), ...(yColumn !== undefined ? { yColumn } : {}) },
         };
         nodes[node.id] = node;
         childOrder[parentId].push(node.id);
