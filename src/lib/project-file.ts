@@ -436,7 +436,7 @@ const PARAMS = {
   // `posthocScope` splits a three-way interaction term into simple effects.
   fdrMethod: FDR_METHODS, fdrQ: FDR_Q, posthocScope: THREE_WAY_POSTHOC_SCOPES,
   truth: "name", score: "name", positive: "name-or-number",
-  time: "name", status: "name", covariates: "names", stratifyBy: "name", ties: ["efron", "breslow"],
+  time: "name", status: "name", covariates: "names", stratifyBy: "name", ties: ["efron", "breslow", "exact"], interval: ["wald", "profile"],
   // A Multiple Variables t test's response split, and a survival analysis's groups.
   groupBy: "name",
   // Normality tests (plan 23): which of the four tests, and whether to
@@ -1238,7 +1238,7 @@ export const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey[]> = {
   "principal-component-analysis": ["scale", "components", "sets"],
   "k-means": ["clusters", "standardise", "sets"],
   "hierarchical-clustering": ["clusters", "linkage", "distance", "standardise", "sets"],
-  "cox-proportional-hazards": ["time", "status", "covariates", "ties", "stratifyBy", "sets"],
+  "cox-proportional-hazards": ["time", "status", "covariates", "ties", "interval", "stratifyBy", "sets"],
   "extract-rearrange": [
     "target", "x", "response", "grouping", "subject", "rowTitles", "rowFactor", "columnFactor", "rowVariable",
     "outcome", "count", "prefixNames", "completeRows", "sets",

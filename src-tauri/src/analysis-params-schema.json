@@ -544,9 +544,21 @@
         "type": "string",
         "enum": [
           "efron",
-          "breslow"
+          "breslow",
+          "exact"
         ],
-        "required": false
+        "required": false,
+        "description": "The tie method: \"efron\" (default), \"breslow\", or \"exact\". \"exact\" is Prism's Exact method — the Kalbfleisch–Prentice exact marginal likelihood (averaging over every ordering of the tied events), NOT R's ties=\"exact\" (the exact conditional likelihood, which gives a different coefficient). See the runner."
+      },
+      {
+        "name": "interval",
+        "type": "string",
+        "enum": [
+          "wald",
+          "profile"
+        ],
+        "required": false,
+        "description": "How the hazard-ratio 95% intervals are computed. Absent keeps \"wald\" (the saved default, seq 591); the wizard offers \"profile\" first."
       },
       {
         "name": "stratifyBy",

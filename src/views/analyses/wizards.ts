@@ -1190,6 +1190,8 @@ export function answersFromParams(
         covariates: storedStrings(p, "covariates") ?? [],
         stratifyBy: storedString(p, "stratifyBy") ?? "none",
         ties: storedString(p, "ties") ?? "efron",
+        // Saved analyses predate the interval choice: they keep Wald.
+        interval: storedString(p, "interval") ?? "wald",
       };
     case "chi-square": {
       const out: Answers = { trendOrdered: storedBool(p, "trendOrdered") ? "yes" : "no" };
@@ -6067,6 +6069,15 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         choice("ties", "How should tied event times be handled?", [
           ["efron", "Efron (recommended)"],
           ["breslow", "Breslow"],
+          ["exact", "Exact (Kalbfleisch–Prentice)"],
+        ]),
+        // Profile first: the wizard pre-selects the first option, so a new
+        // analysis gets profile-likelihood intervals unless the user picks
+        // Wald. Saved analyses without an interval keep Wald (the runner
+        // defaults an absent interval to "wald").
+        choice("interval", "Which confidence interval for the hazard ratios?", [
+          ["profile", "Profile-likelihood (recommended)"],
+          ["wald", "Wald"],
         ]),
       ];
     },
@@ -6085,6 +6096,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           status: a.status as string,
           covariates: a.covariates as string[],
           ties: (a.ties as CoxPHParams["ties"] | undefined) ?? "efron",
+          ...(a.interval !== undefined ? { interval: a.interval as CoxPHParams["interval"] } : {}),
           ...(stratifyBy !== "none" && covariates.includes(stratifyBy)
             ? { stratifyBy }
             : {}),

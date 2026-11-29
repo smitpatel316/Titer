@@ -1,9 +1,13 @@
 // Cox proportional-hazards regression on a Multiple Variables table: survival
 // times + censoring codes + covariates, fit with survival::coxph() (plan 00
-// provisions the package). Bespoke async runner (not ColumnTestSpec) — needs
-// named time/status/covariate columns and a coefficients table, like
-// src/stats/multiple/multiple-regression.ts. Reports hazard ratios with 95%
-// CIs per covariate, the likelihood-ratio / Wald / score tests, and
+// provisions the package) for Efron/Breslow ties, and with a bespoke
+// Kalbfleisch–Prentice exact marginal likelihood (seq 591) for Exact ties —
+// NOT R's ties="exact", which is the exact conditional likelihood and gives
+// a different coefficient (0.9605 vs Prism's 0.9542 on the seq 591 fixture).
+// Reports hazard ratios with 95% CIs per covariate (Wald by default — the
+// saved default — or true profile-likelihood intervals by likelihood-ratio
+// inversion; R's confint(coxph) is NOT the profile interval, it returns
+// Wald-like values), the likelihood-ratio / Wald / score tests, and
 // concordance. No centring: centring does not change a Cox slope, and the
 // model has no intercept (stated in notes).
 import type {
@@ -163,35 +167,158 @@ export async function runCoxPH(
   }
   const censored = n - events;
 
+  const censored = n - events;
+
   const ties = params?.ties ?? "efron";
+  const interval = params?.interval ?? "wald";
+  if (ties !== "efron" && ties !== "breslow" && ties !== "exact") {
+    return {
+      error: `“${ties}” is not a tied-event method — choose Efron, Breslow or Exact.`,
+    };
+  }
+  if (interval !== "wald" && interval !== "profile") {
+    return {
+      error: `“${interval}” is not a confidence-interval method — choose Wald or profile-likelihood.`,
+    };
+  }
   const decls = [
     `time<-${rVec(times)}`,
     `status<-${rVec(status)}`,
     ...design.map((d, i) => `x${i}<-${rVec(d.values)}`),
   ];
   const formula = `survival::Surv(time,status)~${design.map((_, i) => `x${i}`).join("+")}`;
-  // Each coefficient row pulled from summary()'s coefficient matrix by explicit
-  // index → keyed names, so extraction never depends on order. coxph warnings
-  // (e.g. separation / monotone likelihood) are collected, not muffled away:
-  // the fit reports them in notes.
+  // Partial-likelihood helpers (seq 591) — the fit's own likelihoods, in R.
+  // Breslow and Efron as coxph computes them; Exact is the
+  // Kalbfleisch–Prentice marginal likelihood (the average over every
+  // ordering of the tied events), computed by a subset DP over the events
+  // already placed — NOT R's ties="exact" (exact conditional likelihood).
+  // cox_prof_ci inverts the likelihood-ratio test on the same likelihood,
+  // which is what a profile-likelihood interval is: R's confint(coxph)
+  // returns Wald-like values instead (0.966–6.836 on the seq 591 fixture,
+  // where the profile interval is 1.045–7.913). A bound the likelihood
+  // never closes comes back NA — the TS side reports it unbounded, never
+  // a fabricated number. A likelihood that cannot be evaluated at some
+  // beta (a zero denominator) is -1e10, a large finite penalty that keeps
+  // optim/uniroot on finite values.
+  const rHelpers = `
+X<-cbind(${design.map((_, i) => `x${i}`).join(",")})
+et<-sort(unique(time[status==1]))
+grpD<-lapply(et,function(tt) which(time==tt & status==1))
+grpR<-lapply(et,function(tt) which(time>=tt))
+cox_ll<-function(b,method){
+  tot<-0
+  for(g in seq_along(et)){
+    D<-grpD[[g]]; R<-grpR[[g]]; d<-length(D)
+    xbR<-as.numeric(X[R,,drop=FALSE]%*%b); xbD<-as.numeric(X[D,,drop=FALSE]%*%b)
+    eR<-exp(xbR); eD<-exp(xbD)
+    if(method=="breslow"){
+      tot<-tot+sum(xbD)-d*log(sum(eR))
+    } else if(method=="efron"){
+      sR<-sum(eR); sD<-sum(eD)
+      for(k in 0:(d-1)){
+        den<-sR-(k/d)*sD
+        if(den<=0) return(-1e10)
+        tot<-tot-log(den)
+      }
+      tot<-tot+sum(xbD)
+    } else {
+      if(d==1){ tot<-tot+xbD-log(sum(eR)) } else {
+        nst<-2^d; cache<-rep(NA_real_,nst)
+        lse<-function(v){ m<-max(v); m+log(sum(exp(v-m))) }
+        rec<-function(mask){
+          if(mask==nst-1) return(0)
+          if(!is.na(cache[mask+1])) return(cache[mask+1])
+          placed<-as.logical(intToBits(mask)[1:d])
+          den<-sum(eR)-sum(eD[placed])
+          if(den<=0) return(-1e10)
+          vals<-sapply(which(!placed),function(i) log(eD[i])-log(den)+rec(bitwOr(mask,bitwShiftL(1L,i-1))))
+          v<-lse(vals); cache[mask+1]<<-v; v
+        }
+        tot<-tot+rec(0)-lfactorial(d)
+      }
+    }
+  }
+  if(!is.finite(tot)) -1e10 else tot
+}
+cox_prof_ci<-function(bhat,se,i,method){
+  p<-length(bhat)
+  ll0<-cox_ll(bhat,method)
+  prof_ll<-function(b0){
+    if(p==1) return(cox_ll(b0,method))
+    f<-function(others){ bv<-numeric(p); bv[i]<-b0; bv[-i]<-others; cox_ll(bv,method) }
+    opt<-tryCatch(optim(bhat[-i],f,control=list(fnscale=-1,maxit=200),method="BFGS"),error=function(e) NULL)
+    if(is.null(opt)) return(-1e10)
+    -opt$value
+  }
+  bound<-function(dir){
+    f<-function(b0) 2*(ll0-prof_ll(b0))-3.841459
+    step<-max(1,2*abs(se[i]))
+    a<-bhat[i]; b<-bhat[i]+dir*step
+    while(is.finite(f(b)) && f(b)<0 && step<64){ step<-step*2; b<-bhat[i]+dir*step }
+    if(!is.finite(f(b)) || f(b)<0) return(NA_real_)
+    tryCatch(uniroot(f,c(a,b))$root,error=function(e) NA_real_)
+  }
+  c(bound(-1),bound(1))
+}
+`;
+  // Each coefficient row pulled by explicit index → keyed names, so
+  // extraction never depends on order. coxph warnings (e.g. separation /
+  // monotone likelihood) are collected, not muffled away: the fit reports
+  // them in notes. The Exact path fits from the Efron coxph coefficients
+  // (a good start, and the fallback when the exact calculation is
+  // infeasible — a tied group above the DP cap of 12 events).
+  const coxphTies = ties === "exact" ? "efron" : ties;
   const coefAssigns = Array.from(
     { length: p },
     (_, i) =>
-      `b${i}=co[${i + 1},1],hr${i}=co[${i + 1},2],se${i}=co[${i + 1},3],z${i}=co[${i + 1},4],pv${i}=co[${i + 1},5],` +
-      `lo${i}=ci[${i + 1},1],hi${i}=ci[${i + 1},2]`,
+      `b${i}=bh[${i + 1}],hr${i}=exp(bh[${i + 1}]),se${i}=seh[${i + 1}],` +
+      `z${i}=bh[${i + 1}]/seh[${i + 1}],pv${i}=2*pnorm(-abs(bh[${i + 1}]/seh[${i + 1}])),` +
+      `lo${i}=lo[${i + 1}],hi${i}=hi[${i + 1}]`,
   );
   const code =
     `${decls.join(";")};warns<-c();` +
-    `m<-withCallingHandlers(survival::coxph(${formula},ties=${JSON.stringify(ties)}),` +
+    rHelpers +
+    `m<-withCallingHandlers(survival::coxph(${formula},ties=${JSON.stringify(coxphTies)}),` +
     `warning=function(w){warns<<-c(warns,conditionMessage(w));invokeRestart("muffleWarning")});` +
-    `s<-summary(m);co<-s$coefficients;ci<-exp(confint(m));` +
+    `s<-summary(m);co<-s$coefficients;` +
+    `maxD<-max(lengths(grpD));useExact<-${JSON.stringify(ties)}=="exact" && maxD<=12 && !any(is.na(coef(m)));` +
+    `if(useExact){` +
+    `b0<-as.numeric(coef(m));` +
+    `opt<-optim(b0,function(b) cox_ll(b,"exact"),control=list(fnscale=-1,maxit=500,reltol=1e-10),method="BFGS",hessian=TRUE);` +
+    `bh<-opt$par;V<-tryCatch(solve(opt$hessian),error=function(e) NULL);` +
+    `if(is.null(V) || any(!is.finite(V)) || any(diag(V)<=0)) stop("the Exact fit could not estimate standard errors — the likelihood is flat (the data may separate the outcome)");` +
+    `seh<-sqrt(diag(V));` +
+    `ll1<-cox_ll(bh,"exact");ll0<-cox_ll(rep(0,length(bh)),"exact");` +
+    `lr<-2*(ll1-ll0);lrdf<-length(bh);lrp<-pchisq(lr,lrdf,lower.tail=FALSE);` +
+    `wald<-as.numeric(t(bh)%*%solve(V,bh));walddf<-length(bh);waldp<-pchisq(wald,walddf,lower.tail=FALSE);` +
+    `hh<-1e-4;U<-sapply(seq_along(bh),function(i){e<-numeric(length(bh));e[i]<-hh;(cox_ll(e,"exact")-cox_ll(-e,"exact"))/(2*hh)});` +
+    `H0<-matrix(0,length(bh),length(bh));` +
+    `for(i in seq_along(bh)) for(j in seq_along(bh)){ei<-numeric(length(bh));ei[i]<-hh;ej<-numeric(length(bh));ej[j]<-hh;H0[i,j]<-(cox_ll(ei+ej,"exact")-cox_ll(ei-ej,"exact")-cox_ll(-ei+ej,"exact")+cox_ll(-ei-ej,"exact"))/(4*hh*hh)};` +
+    `sc<-tryCatch(as.numeric(t(U)%*%solve(-H0,U)),error=function(e) NA_real_);scdf<-length(bh);scp<-pchisq(sc,scdf,lower.tail=FALSE);` +
+    `lp<-as.numeric(X%*%bh);cc<-survival::concordance(survival::Surv(time,status)~lp);` +
+    `conc<-unname(cc$concordance);concse<-sqrt(unname(cc$var));` +
+    `warned<-as.numeric(length(warns)>0 || opt$convergence!=0);exactFallback<-0` +
+    `} else {` +
+    `bh<-as.numeric(co[,1]);seh<-as.numeric(co[,3]);` +
     `lt<-s$logtest;wt<-s$waldtest;st<-s$sctest;cc<-s$concordance;` +
+    `lr<-unname(lt[1]);lrdf<-unname(lt[2]);lrp<-unname(lt[3]);` +
+    `wald<-unname(wt[1]);walddf<-unname(wt[2]);waldp<-unname(wt[3]);` +
+    `sc<-unname(st[1]);scdf<-unname(st[2]);scp<-unname(st[3]);` +
+    `conc<-unname(cc[1]);concse<-unname(cc[2]);` +
+    `ll1<-m$loglik[2];ll0<-m$loglik[1];` +
+    `warned<-as.numeric(length(warns)>0);exactFallback<-as.numeric(${JSON.stringify(ties)}=="exact")` +
+    `};` +
+    `if(all(is.finite(bh)) && any(!is.finite(seh))) stop("Cox regression could not estimate a standard error — the likelihood is flat (the data may separate the outcome)");` +
+    `if(${JSON.stringify(interval)}=="wald"){lo<-exp(bh-1.959964*seh);hi<-exp(bh+1.959964*seh)} else {` +
+    `pm<-if(useExact) "exact" else ${JSON.stringify(coxphTies)};` +
+    `ci<-sapply(seq_along(bh),function(i) exp(cox_prof_ci(bh,seh,i,pm)));` +
+    `if(is.null(dim(ci))){lo<-ci[1];hi<-ci[2]} else {lo<-ci[1,];hi<-ci[2,]}};` +
     `c(${coefAssigns.join(",")},` +
-    `lr=unname(lt[1]),lrdf=unname(lt[2]),lrp=unname(lt[3]),` +
-    `wald=unname(wt[1]),walddf=unname(wt[2]),waldp=unname(wt[3]),` +
-    `score=unname(st[1]),scoredf=unname(st[2]),scorep=unname(st[3]),` +
-    `conc=unname(cc[1]),concse=unname(cc[2]),ll1=m$loglik[2],ll0=m$loglik[1],` +
-    `warned=as.numeric(length(warns)>0))`;
+    `lr=lr,lrdf=lrdf,lrp=lrp,` +
+    `wald=wald,walddf=walddf,waldp=waldp,` +
+    `score=sc,scoredf=scdf,scorep=scp,` +
+    `conc=conc,concse=concse,ll1=ll1,ll0=ll0,` +
+    `warned=warned,exactFallback=exactFallback)`;
 
   let v: Awaited<ReturnType<typeof evalNamedVector>>;
   try {
@@ -256,10 +383,26 @@ export async function runCoxPH(
   ];
   const dropped = total - n;
   const eventsPerCovariate = events / p;
+  const tieNote =
+    ties === "exact"
+      ? "Exact (Kalbfleisch–Prentice marginal likelihood — the average over every ordering of the tied events)"
+      : ties === "efron"
+        ? "Efron"
+        : "Breslow";
+  // A profile bound the likelihood never closes is null, never a
+  // fabricated number — name the covariate and the side.
+  const unbounded = interval === "profile" ? coefficients.filter((c) => c.low == null || c.high == null) : [];
+  const unboundedNote = unbounded
+    .map((c) => {
+      const sides = [c.low == null ? "lower" : "", c.high == null ? "upper" : ""].filter(Boolean).join(" and ");
+      return `The profile-likelihood interval for “${c.term}” is unbounded on the ${sides} side — the likelihood never falls to the 95% level, so no bound is reported.`;
+    })
+    .join(" ");
   const notes =
     `Cox proportional-hazards regression of survival in “${timeCol.name}” (status “${statusCol.name}”: ` +
     `1 = event, 0 = censored) on ${p} covariate(s): ${covariateCols.map((c) => c.name).join(", ")}. ` +
-    `Ties handled by the ${ties === "efron" ? "Efron" : "Breslow"} method. ` +
+    `Ties handled by the ${tieNote} method. ` +
+    `Hazard ratios show 95% ${interval === "profile" ? "profile-likelihood" : "Wald"} confidence intervals. ` +
     `Covariates were entered as recorded (no centring — centring does not change a Cox slope, and the model has no intercept). ` +
     `Log partial likelihood ${num(v.ll1)} (vs ${num(v.ll0)} at β = 0). ` +
     `Proportional-hazards assumption not tested in this version — see sub-task 3 (diagnostics).` +
@@ -269,8 +412,14 @@ export async function runCoxPH(
     (eventsPerCovariate < 10
       ? ` Only ${events} event${events === 1 ? "" : "s"} for ${p} covariate(s) (${num(eventsPerCovariate)} per covariate) — fewer than 10 per covariate, so hazard ratios are imprecise.`
       : "") +
+    (v.exactFallback === 1
+      ? " Exact was requested, but a tied group has more than 12 events, so the exact marginal likelihood (2^d orderings) is infeasible — the fit fell back to Efron for the coefficients and the profile intervals."
+      : "") +
+    (unboundedNote ? ` ${unboundedNote}` : "") +
     (v.warned === 1
-      ? " coxph() issued a warning while fitting (often separation / monotone likelihood) — hazard ratios and standard errors may be unreliable."
+      ? ties === "exact"
+        ? " The exact fit issued a warning while fitting (often separation / monotone likelihood) — hazard ratios and standard errors may be unreliable."
+        : " coxph() issued a warning while fitting (often separation / monotone likelihood) — hazard ratios and standard errors may be unreliable."
       : "");
   return {
     testType: "cox-proportional-hazards",

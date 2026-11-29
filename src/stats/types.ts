@@ -1648,9 +1648,13 @@ export interface MixedEffectsParams {
 /** Params for "cox-proportional-hazards" (Multiple Variables table): which
  *  column holds survival times, which holds the 1 = event / 0 = censored
  *  codes, and which columns are the covariates. `ties` is the coxph tie
- *  method (Efron default); `stratifyBy` names the binary covariate the
- *  survival-curves graph stratifies by (the first binary covariate, or
- *  "None" — omitted when there is none). */
+ *  method (Efron default); `interval` is how the hazard-ratio 95%
+ *  intervals are computed — "profile" inverts the likelihood-ratio test on
+ *  the fit's own partial likelihood (Prism's method), "wald" is
+ *  exp(β ± 1.96·SE). Absent `interval` keeps "wald": the intervals saved
+ *  analyses already report (seq 591). `stratifyBy` names the binary
+ *  covariate the survival-curves graph stratifies by (the first binary
+ *  covariate, or "None" — omitted when there is none). */
 export interface CoxPHParams {
   /** Omitted defaults to the first data column. */
   time?: string;
@@ -1661,7 +1665,15 @@ export interface CoxPHParams {
    *  as the reference (coefficients named Variable[Level]); a text column with a
    *  single level is left out (explicitly choosing one errors). */
   covariates?: string[];
-  ties?: "efron" | "breslow";
+  /** The tie method: "efron" (default), "breslow", or "exact". "exact" is
+   *  Prism's Exact method — the Kalbfleisch–Prentice exact marginal
+   *  likelihood (averaging over every ordering of the tied events), NOT
+   *  R's ties="exact" (the exact conditional likelihood, which gives a
+   *  different coefficient). See the runner. */
+  ties?: "efron" | "breslow" | "exact";
+  /** How the hazard-ratio 95% intervals are computed. Absent keeps "wald"
+   *  (the saved default, seq 591); the wizard offers "profile" first. */
+  interval?: "wald" | "profile";
   stratifyBy?: string;
 }
 
