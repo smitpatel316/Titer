@@ -1,6 +1,8 @@
 // Ordinary least-squares simple linear regression of a chosen Y data series on X: an XY
 // table's X, or two variables of a Multiple Variables table (`x`, `y`). Optionally forces the line through the origin (intercept = 0);
-// reports 95% confidence intervals for the slope and intercept alongside the fit.
+// reports 95% confidence intervals for the slope and intercept alongside the fit, plus
+// their standard errors, the X-intercept with its Fieller 95% CI, the residual SD (Sy.x),
+// and the F test for slope ≠ 0 (TITER-601).
 import type { AnalysisOutcome, Column, FitRow, LinearRegressionParams, NonlinearWeightScheme, StatRow } from "../types";
 import { describe, identical, pRow, rVec, type ColumnTestSpec, type Group } from "../column/base";
 import { evalNamedVector } from "../webr";
@@ -122,39 +124,74 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
     if (origin) {
       return (
         `${head}sc<-max(abs(x),abs(y));if(sc==0)sc<-1;m<-lm(I(y/sc)~I(x/sc)+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
-        `c(slope=unname(co[1,1]),intercept=0,r=cor(x-mean(x),y-mean(y)),r2=s$r.squared,p=unname(co[1,4]),` +
-        `slopeCiLo=unname(co[1,1]-q*co[1,2]),slopeCiHi=unname(co[1,1]+q*co[1,2]))`
+        // Uniform scaling leaves the slope, its SE, R², P and F unchanged;
+        // the scaled residual SD comes back to Y units by ×sc.
+        `fs<-s$fstatistic;fp<-pf(fs[1],fs[2],fs[3],lower.tail=FALSE);` +
+        `c(slope=unname(co[1,1]),slopeSe=unname(co[1,2]),intercept=0,r=cor(x-mean(x),y-mean(y)),r2=s$r.squared,p=unname(co[1,4]),` +
+        `slopeCiLo=unname(co[1,1]-q*co[1,2]),slopeCiHi=unname(co[1,1]+q*co[1,2]),` +
+        `xIntercept=0,residSd=unname(s$sigma*sc),fStat=unname(fs[1]),fDf=unname(fs[3]),fP=unname(fp))`
       );
     }
     return (
       `${head}mx<-${meanOf("x")};my<-${meanOf("y")};m<-lm(I(y-my)~I(x-mx)${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
       `b<-co[1,1]+my-co[2,1]*mx;sb<-sqrt(co[1,2]^2+(mx*co[2,2])^2);` +
-      `c(slope=unname(co[2,1]),intercept=unname(b),r=cor(x-mean(x),y-mean(y)),r2=s$r.squared,p=unname(co[2,4]),` +
+      // F test (slope ≠ 0) and the X-intercept with its Fieller interval:
+      // b and the slope are correlated (Cov = −mx·Var(slope), the centered
+      // intercept and slope being uncorrelated), so a Wald interval on −b/a
+      // is wrong — Fieller's quadratic gives Prism's −1.047 to 1.013 on the
+      // audit fixture. A ≤ 0 (slope not significant) or a negative
+      // discriminant leaves the interval unbounded: NA.
+      `fs<-s$fstatistic;fp<-pf(fs[1],fs[2],fs[3],lower.tail=FALSE);` +
+      `xi<-if(co[2,1]==0)NA else -b/co[2,1];` +
+      `va<-co[2,2]^2;vb<-sb^2;cv<--mx*va;` +
+      `fA<-co[2,1]^2-q^2*va;fB<-2*(co[2,1]*b-q^2*cv);fC<-b^2-q^2*vb;fD<-fB^2-4*fA*fC;` +
+      `xilo<-if(fA>0&&fD>=0)(-fB-sqrt(fD))/(2*fA) else NA;` +
+      `xihi<-if(fA>0&&fD>=0)(-fB+sqrt(fD))/(2*fA) else NA;` +
+      `c(slope=unname(co[2,1]),slopeSe=unname(co[2,2]),intercept=unname(b),interceptSe=unname(sb),` +
+      `r=cor(x-mean(x),y-mean(y)),r2=s$r.squared,p=unname(co[2,4]),` +
       `slopeCiLo=unname(co[2,1]-q*co[2,2]),slopeCiHi=unname(co[2,1]+q*co[2,2]),` +
-      `interceptCiLo=unname(b-q*sb),interceptCiHi=unname(b+q*sb))`
+      `interceptCiLo=unname(b-q*sb),interceptCiHi=unname(b+q*sb),` +
+      `xIntercept=unname(xi),xInterceptCiLo=unname(xilo),xInterceptCiHi=unname(xihi),` +
+      `residSd=unname(s$sigma),fStat=unname(fs[1]),fDf=unname(fs[3]),fP=unname(fp))`
     );
   },
   rows: (v, _groups, params) => {
     const origin = (params ?? DEFAULTS).forceOrigin;
+    // R's NA crosses into JS as NaN: the Fieller interval and the F
+    // statistic are null when they are unbounded (slope not significant,
+    // perfect fit), never NaN.
+    const nn = (x: number | null | undefined): number | null => (x == null || Number.isNaN(x) ? null : x);
     const rows: StatRow[] = [
       { label: "Slope", value: v.slope },
+      { label: "Slope SE", value: v.slopeSe },
       { label: "Slope 95% CI lower", value: v.slopeCiLo },
       { label: "Slope 95% CI upper", value: v.slopeCiHi },
     ];
     if (origin) {
-      rows.push({ label: "Y-intercept", value: 0 });
+      rows.push({ label: "Y-intercept", value: 0 }, { label: "X-intercept", value: 0 });
     } else {
       rows.push(
         { label: "Y-intercept", value: v.intercept },
+        { label: "Y-intercept SE", value: v.interceptSe },
         { label: "Intercept 95% CI lower", value: v.interceptCiLo },
         { label: "Intercept 95% CI upper", value: v.interceptCiHi },
+        { label: "X-intercept", value: nn(v.xIntercept) },
+        { label: "X-intercept 95% CI lower", value: nn(v.xInterceptCiLo) },
+        { label: "X-intercept 95% CI upper", value: nn(v.xInterceptCiHi) },
       );
       // r is the unweighted cor(x,y): on a weighted fit r² ≠ the weighted R²,
       // so no r is shown (Prism shows none either) — same rule as the
       // multi-Y table below.
       if (((params ?? DEFAULTS).weights ?? "none") === "none") rows.push({ label: "Pearson r", value: v.r });
     }
-    rows.push({ label: "R squared", value: v.r2 }, pRow("P value (slope ≠ 0)", v.p));
+    rows.push(
+      { label: "R squared", value: v.r2 },
+      { label: "Sy.x", value: v.residSd },
+      { label: "Degrees of freedom", value: v.fDf },
+      { label: "F statistic", value: nn(v.fStat) },
+      pRow("P value (slope ≠ 0)", v.p),
+      pRow("F test P value", v.fP),
+    );
     return rows;
   },
   notes: (params, groups) => {
