@@ -54,6 +54,7 @@ type Selector =
   | { kind: "new-analysis"; tableId: string; forGraph?: ForGraph }
   | { kind: "analysis-params"; tableId: string; testType: AnalysisPickerValue; forGraph?: ForGraph }
   | { kind: "edit-analysis-params"; nodeId: string }
+  | { kind: "re-analysis"; tableId: string; testType: AnalysisPickerValue; forGraph?: ForGraph }
   | { kind: "new-graph"; tableId: string }
   | { kind: "wand"; tableId: string }
   | { kind: "clone-graph"; graphId: string }
