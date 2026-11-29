@@ -20749,12 +20749,15 @@ check("the office insert and display choices parse and refuse the rest (Office)"
 
 check("a linked picture is named after its graph, deduplicated across the send (Office)", () => {
   const png = testPng(10, 10);
-  const img = { png, title: "Dose response", widthPx: 10, heightPx: 10, dpi: 150 };
+  const img = { png, title: "Dose response", widthPx: 10, heightPx: 10, dpi: 150, insert: "link" as const };
   strictEqual(officeLinkName(img), "Dose response.png");
   strictEqual(
     officeLinkName({ ...img, title: "Dose/response: A*B?" }),
     "Dose-response- A-B-.png",
   );
+  // A picture (not a link) has no linked file — the name list says so
+  // with null, so a mixed send never writes a stray PNG.
+  deepStrictEqual(officeLinkedNames([{ ...img, insert: "picture" as const }]), [null]);
   deepStrictEqual(officeLinkedNames([img, { ...img }, { ...img, title: "Growth" }]), [
     "Dose response.png",
     "Dose response-2.png",
