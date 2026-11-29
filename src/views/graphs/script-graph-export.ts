@@ -245,8 +245,6 @@ export async function renderScriptGraphPage(
   node: ProjectNode,
   nodes: Record<string, ProjectNode>,
   dpi: number,
-  clear: boolean,
-  mode: "rgbhi" | "gray" | "mono" | undefined,
 ): Promise<{ fragment: PdfPageFragment; vector: boolean }> {
   if (node.type === "figure") {
     const resolution = String(dpi) as Resolution;

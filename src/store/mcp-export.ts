@@ -919,7 +919,7 @@ async function defaultExportAllPage(
 export async function runExportAllBatch(
   state: ExportJobState,
   options: RunExportAllOptions,
-  deps: Pick<ExportJobDeps, "io" | "render" | "run">,
+  deps: Pick<ExportJobDeps, "io" | "render" | "pageRender" | "run">,
 ): Promise<ExportAllBatchOutcome> {
   // An empty folder would land files in "/" after the trailing-slash
   // trim below — refuse it here, so no caller (MCP, GUI, future) can

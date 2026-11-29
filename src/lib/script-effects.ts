@@ -50,7 +50,7 @@ export async function executeEffect(
           continue;
         }
         try {
-          const page = await renderScriptGraphPage(node, nodes, effect.dpi, effect.clear, effect.mode);
+          const page = await renderScriptGraphPage(node, nodes, effect.dpi);
           fragments.push(page.fragment);
           if (!page.vector)
             warnings.push(
