@@ -196,39 +196,52 @@ export async function runCoxPH(
   // where the profile interval is 1.045–7.913). A bound the likelihood
   // never closes comes back NA — the TS side reports it unbounded, never
   // a fabricated number. A likelihood that cannot be evaluated at some
-  // beta (a zero denominator) is -1e10, a large finite penalty that keeps
-  // optim/uniroot on finite values.
+  // beta (a zero denominator) is -1e10 inside cox_ll, a large finite
+  // penalty that keeps optim on finite values — but cox_prof_ci never
+  // lets the penalty escape as a likelihood: a failed evaluation is NA
+  // there, and a bound that is missing because the evaluation failed is
+  // reported as "could not be computed", not as unbounded.
   const rHelpers = `
 X<-cbind(${design.map((_, i) => `x${i}`).join(",")})
 et<-sort(unique(time[status==1]))
 grpD<-lapply(et,function(tt) which(time==tt & status==1))
 grpR<-lapply(et,function(tt) which(time>=tt))
 cox_ll<-function(b,method){
+  # Log-sum-exp denominators (round 3 P1): the Breslow/Efron
+  # denominators are sums of exponentials, and exp(xb) overflows past
+  # xb ~ 709 — a covariate shifted by 1,000 puts xb near 950, so
+  # sum(exp(xbR)) is Inf and the Efron subtraction sR-(k/d)*sD is
+  # Inf-Inf = NaN, which crashes the if(den<=0) test with "missing
+  # value where TRUE/FALSE needed"; the Breslow total goes -Inf and
+  # both bounds come back null. A log-sum-exp never forms the
+  # exponentials, so the denominators stay finite for any location
+  # shift and the fit is invariant to it. The Efron denominator at
+  # step k is a weighted sum over the risk set — tied events weigh
+  # (1-k/d), everyone else 1 — evaluated as m + log(sOut + (1-k/d)*sIn)
+  # with sOut/sIn the shifted exponential sums outside/inside the tied
+  # group, never as a subtraction of exponentials.
+  lse<-function(v){ m<-max(v); m+log(sum(exp(v-m))) }
   tot<-0
   for(g in seq_along(et)){
     D<-grpD[[g]]; R<-grpR[[g]]; d<-length(D)
     xbR<-as.numeric(X[R,,drop=FALSE]%*%b); xbD<-as.numeric(X[D,,drop=FALSE]%*%b)
-    eR<-exp(xbR); eD<-exp(xbD)
     if(method=="breslow"){
-      tot<-tot+sum(xbD)-d*log(sum(eR))
+      tot<-tot+sum(xbD)-d*lse(xbR)
     } else if(method=="efron"){
-      sR<-sum(eR); sD<-sum(eD)
+      posD<-match(D,R)
+      isD<-rep(FALSE,length(R)); isD[posD]<-TRUE
+      m<-max(xbR)
+      sOut<-sum(exp(xbR[!isD]-m)); sIn<-sum(exp(xbR[isD]-m))
       for(k in 0:(d-1)){
-        den<-sR-(k/d)*sD
-        if(den<=0) return(-1e10)
-        tot<-tot-log(den)
+        tot<-tot-(m+log(sOut+(1-k/d)*sIn))
       }
       tot<-tot+sum(xbD)
     } else {
       # Stable risk-set log denominators throughout: the log of the
       # risk-set total excluding the placed events is a log-sum-exp over
       # the members still at risk — never a subtraction of exponentials.
-      # exp(xb) overflows past xb ~ 709 (a covariate shifted by 1,000
-      # puts xb near 950), and Inf minus Inf is NaN, which crashes the
-      # if(den<=0) test with "missing value where TRUE/FALSE needed".
       # A covariate shift is a pure location change: the fit must be
       # invariant to it.
-      lse<-function(v){ m<-max(v); m+log(sum(exp(v-m))) }
       if(d==1){ tot<-tot+xbD-lse(xbR) } else {
         nst<-2^d; cache<-rep(NA_real_,nst)
         posD<-match(D,R)
@@ -252,26 +265,63 @@ cox_ll<-function(b,method){
 cox_prof_ci<-function(bhat,se,i,method){
   p<-length(bhat)
   ll0<-cox_ll(bhat,method)
+  # A profile log-likelihood is a real number or unknown (NA) — never
+  # the -1e10 penalty cox_ll returns when a likelihood cannot be
+  # evaluated, and never the value of a nuisance fit that did not
+  # converge. Either failure used to read as a likelihood, which made
+  # 2*(ll0-prof_ll) huge and the inversion below reported a finite
+  # endpoint where the likelihood never crossed the 95% level (or never
+  # got evaluated at all). A failed evaluation is NA here, and the
+  # bound search treats NA as "unknown", never as a crossing — so a
+  # failure can only leave a bound missing, never fabricate one. The
+  # caller records which missing bounds are failures, so the note can
+  # say the interval could not be computed instead of calling it
+  # unbounded.
   prof_ll<-function(b0){
-    if(p==1) return(cox_ll(b0,method))
-    f<-function(others){ bv<-numeric(p); bv[i]<-b0; bv[-i]<-others; cox_ll(bv,method) }
-    opt<-tryCatch(optim(bhat[-i],f,control=list(fnscale=-1,maxit=200),method="BFGS"),error=function(e) NULL)
-    if(is.null(opt) || !is.finite(opt$value)) return(-1e10)
-    # optim returns $value on the original scale even with fnscale=-1
-    # (verified in webR: a maximum of -5 comes back as -5), so the
-    # profile log-likelihood IS opt$value — negating it flips the sign,
-    # and the bounds blow up or go missing with two or more covariates.
-    opt$value
+    v<-if(p==1) cox_ll(b0,method) else {
+      f<-function(others){ bv<-numeric(p); bv[i]<-b0; bv[-i]<-others; cox_ll(bv,method) }
+      opt<-tryCatch(optim(bhat[-i],f,control=list(fnscale=-1,maxit=200),method="BFGS"),error=function(e) NULL)
+      # A thrown or non-finite nuisance fit is a failure, not a
+      # likelihood — and so is a finite result the optimizer reports as
+      # not converged (convergence != 0): its value understates the
+      # profile maximum and inflates the LR statistic the same way.
+      if(is.null(opt) || !is.finite(opt$value) || opt$convergence!=0) return(NA_real_)
+      # optim returns $value on the original scale even with fnscale=-1
+      # (verified in webR: a maximum of -5 comes back as -5), so the
+      # profile log-likelihood IS opt$value — negating it flips the sign,
+      # and the bounds blow up or go missing with two or more covariates.
+      opt$value
+    }
+    if(!is.finite(v) || v<=-1e10) NA_real_ else v
   }
+  # Returns c(value, failed): a missing bound is failed=1 when the
+  # search hit an evaluation failure, failed=0 when the likelihood
+  # genuinely never fell to the 95% level (unbounded). A failed
+  # evaluation is not a crossing and not evidence the interval is
+  # unbounded — it is unknown, so the bound stays missing either way,
+  # but the two cases are reported differently.
   bound<-function(dir){
-    f<-function(b0) 2*(ll0-prof_ll(b0))-3.841459
+    # A failed evaluation THROWS here: R's uniroot swallows NA at
+    # interior points and can still return a finite root (verified in
+    # webR: a function that is -1, then NA, then +1 returns 0.29999
+    # instead of erroring), so NA cannot be the failure signal inside
+    # uniroot — a throw propagates out of it into the tryCatch below
+    # and the bound comes back failed, never fabricated. The expansion
+    # search uses feval, which converts the throw to NA so a failure
+    # there fails the bound instead of crashing the fit.
+    f<-function(b0){ v<-prof_ll(b0); if(!is.finite(v)) stop("profile likelihood could not be evaluated") else 2*(ll0-v)-3.841459 }
+    feval<-function(b0) tryCatch(f(b0),error=function(e) NA_real_)
     step<-max(1,2*abs(se[i]))
     a<-bhat[i]; b<-bhat[i]+dir*step
-    while(is.finite(f(b)) && f(b)<0 && step<64){ step<-step*2; b<-bhat[i]+dir*step }
-    if(!is.finite(f(b)) || f(b)<0) return(NA_real_)
-    tryCatch(uniroot(f,c(a,b))$root,error=function(e) NA_real_)
+    fb<-feval(b)
+    while(is.finite(fb) && fb<0 && step<64){ step<-step*2; b<-bhat[i]+dir*step; fb<-feval(b) }
+    if(!is.finite(fb)) return(c(NA_real_,1))
+    if(fb<0) return(c(NA_real_,0))
+    r<-tryCatch(uniroot(f,c(a,b))$root,error=function(e) NA_real_)
+    if(!is.finite(r)) c(NA_real_,1) else c(r,0)
   }
-  c(bound(-1),bound(1))
+  lo<-bound(-1); hi<-bound(1)
+  c(lo[1],hi[1],lo[2],hi[2])
 }
 `;
   // Each coefficient row pulled by explicit index → keyed names, so
@@ -290,7 +340,7 @@ cox_prof_ci<-function(bhat,se,i,method){
     (_, i) =>
       `b${i}=bh[${i + 1}],hr${i}=exp(bh[${i + 1}]),se${i}=seh[${i + 1}],` +
       `z${i}=bh[${i + 1}]/seh[${i + 1}],pv${i}=2*pnorm(-abs(bh[${i + 1}]/seh[${i + 1}])),` +
-      `lo${i}=lo[${i + 1}],hi${i}=hi[${i + 1}]`,
+      `lo${i}=lo[${i + 1}],hi${i}=hi[${i + 1}],pfl${i}=pfl[${i + 1}],pfh${i}=pfh[${i + 1}]`,
   );
   const code =
     `${decls.join(";")};warns<-c();` +
@@ -331,10 +381,13 @@ cox_prof_ci<-function(bhat,se,i,method){
     `warned<-as.numeric(length(warns)>0);exactFallback<-as.numeric(${JSON.stringify(ties)}=="exact")` +
     `};` +
     `if(all(is.finite(bh)) && any(!is.finite(seh))) stop("Cox regression could not estimate a standard error — the likelihood is flat (the data may separate the outcome)");` +
-    `if(${JSON.stringify(interval)}=="wald"){lo<-exp(bh-1.959964*seh);hi<-exp(bh+1.959964*seh)} else {` +
+    `if(${JSON.stringify(interval)}=="wald"){lo<-exp(bh-1.959964*seh);hi<-exp(bh+1.959964*seh);pfl<-rep(0,length(bh));pfh<-rep(0,length(bh))} else {` +
     `pm<-if(useExact) "exact" else ${JSON.stringify(coxphTies)};` +
-    `ci<-sapply(seq_along(bh),function(i) exp(cox_prof_ci(bh,seh,i,pm)));` +
-    `if(is.null(dim(ci))){lo<-ci[1];hi<-ci[2]} else {lo<-ci[1,];hi<-ci[2,]}};` +
+    // cox_prof_ci returns c(log-lo, log-hi, fail-lo, fail-hi) per
+    // coefficient: the bounds are exponentiated here, the failure flags
+    // are not (exp(0)=1 would mark every bound failed).
+    `ci<-sapply(seq_along(bh),function(i) cox_prof_ci(bh,seh,i,pm));` +
+    `if(is.null(dim(ci))){lo<-exp(ci[1]);hi<-exp(ci[2]);pfl<-ci[3];pfh<-ci[4]} else {lo<-exp(ci[1,]);hi<-exp(ci[2,]);pfl<-ci[3,];pfh<-ci[4,]}};` +
     `c(${coefAssigns.join(",")},` +
     `lr=lr,lrdf=lrdf,lrp=lrp,` +
     `wald=wald,walddf=walddf,waldp=waldp,` +
@@ -412,13 +465,37 @@ cox_prof_ci<-function(bhat,se,i,method){
         ? "Efron"
         : "Breslow";
   // A profile bound the likelihood never closes is null, never a
-  // fabricated number — name the covariate and the side.
-  const unbounded = interval === "profile" ? coefficients.filter((c) => c.low == null || c.high == null) : [];
-  const unboundedNote = unbounded
-    .map((c) => {
-      const sides = [c.low == null ? "lower" : "", c.high == null ? "upper" : ""].filter(Boolean).join(" and ");
-      return `The profile-likelihood interval for “${c.term}” is unbounded on the ${sides} side — the likelihood never falls to the 95% level, so no bound is reported.`;
-    })
+  // fabricated number — name the covariate and the side. A bound that
+  // is null because the profile likelihood could not be evaluated
+  // there (the R side flags it pfl/pfh = 1) is NOT unbounded: it is
+  // unknown, and the note says so instead of claiming the likelihood
+  // never fell to the 95% level.
+  const profileSides = (failed: boolean) =>
+    interval === "profile"
+      ? coefficients
+          .map((c, i) => {
+            const isFailed = (flag: number | null | undefined) => flag === 1;
+            const sides = [
+              c.low == null && isFailed(v[`pfl${i}`]) === failed ? "lower" : "",
+              c.high == null && isFailed(v[`pfh${i}`]) === failed ? "upper" : "",
+            ]
+              .filter(Boolean)
+              .join(" and ");
+            return sides ? { term: c.term, sides } : null;
+          })
+          .filter((x): x is { term: string; sides: string } => x !== null)
+      : [];
+  const unboundedNote = profileSides(false)
+    .map(
+      ({ term, sides }) =>
+        `The profile-likelihood interval for “${term}” is unbounded on the ${sides} side — the likelihood never falls to the 95% level, so no bound is reported.`,
+    )
+    .join(" ");
+  const failedNote = profileSides(true)
+    .map(
+      ({ term, sides }) =>
+        `The profile-likelihood interval for “${term}” could not be computed on the ${sides} side — the profile likelihood could not be evaluated there, so no bound is reported.`,
+    )
     .join(" ");
   const notes =
     `Cox proportional-hazards regression of survival in “${timeCol.name}” (status “${statusCol.name}”: ` +
@@ -438,6 +515,7 @@ cox_prof_ci<-function(bhat,se,i,method){
       ? " Exact was requested, but a tied group has more than 12 events, so the exact marginal likelihood (2^d orderings) is infeasible — the fit fell back to Efron for the coefficients and the profile intervals."
       : "") +
     (unboundedNote ? ` ${unboundedNote}` : "") +
+    (failedNote ? ` ${failedNote}` : "") +
     (v.warned === 1
       ? ties === "exact"
         ? " The exact fit issued a warning while fitting (often separation / monotone likelihood) — hazard ratios and standard errors may be unreliable."

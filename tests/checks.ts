@@ -24958,6 +24958,201 @@ check("TITER-591 round 2 P2: Exact fit is invariant to shifting a covariate by 1
   close(b.high, a.high!, 1e-3, "shifted profile high");
 });
 
+// SCRATCH-591-r3 — TEMPORARY exploration, delete before finishing.
+// Reproduces the round-3 defects and hunts for a deterministic P2 trigger.
+check("SCRATCH-591-r3 exploration", async () => {
+  const rows12: [string, string, string, string][] = [
+    ["", "1", "1", "1.1"],
+    ["", "2", "1", "0.1"],
+    ["", "2", "1", "1.6"],
+    ["", "3", "0", "0.5"],
+    ["", "4", "1", "-0.4"],
+    ["", "5", "0", "0.8"],
+    ["", "6", "1", "1.4"],
+    ["", "7", "1", "-0.8"],
+    ["", "8", "0", "-1.7"],
+    ["", "9", "1", "0.3"],
+    ["", "10", "0", "-0.2"],
+    ["", "11", "1", "-1.1"],
+  ];
+  const show = (label: string, out: unknown) => {
+    if (out && typeof out === "object" && "error" in (out as Record<string, unknown>)) {
+      console.log(`${label}: ERROR: ${(out as { error: string }).error}`);
+    } else {
+      const o = out as { coefficients?: { term: string; estimate: number | null; low: number | null; high: number | null }[]; notes?: string };
+      console.log(
+        `${label}: ${JSON.stringify(o.coefficients?.map((c) => [c.term, c.estimate, c.low, c.high]))} notes-tail=${JSON.stringify((o.notes ?? "").slice(-160))}`,
+      );
+    }
+  };
+  const shifted12 = (extra: (r: string[]) => string[]) =>
+    ({
+      columns: ["Title", "Time", "Status", "X", "Z"],
+      rows: rows12.map((r) => ["", r[1], r[2], String(Number(r[3]) + 1000), ...extra(r)]),
+    }) as TableData;
+  const params = { time: "Time", status: "Status", covariates: ["X"] };
+  // P1: shifted Efron / Breslow, single covariate.
+  const shifted1: TableData = {
+    columns: ["Title", "Time", "Status", "X"],
+    rows: rows12.map((r) => ["", r[1], r[2], String(Number(r[3]) + 1000)]),
+  };
+  show(
+    "P1 shifted efron",
+    await runAnalysis("cox-proportional-hazards", shifted1, { ...params, ties: "efron", interval: "profile" }),
+  );
+  show(
+    "P1 shifted breslow",
+    await runAnalysis("cox-proportional-hazards", shifted1, { ...params, ties: "breslow", interval: "profile" }),
+  );
+  // P1 fallback: 13 tied events at time 2, ties=exact (falls back to Efron).
+  const fb13: TableData = {
+    columns: ["Title", "Time", "Status", "X"],
+    rows: [
+      ...[1.1, 0.1, 1.6, 0.5, -0.4, 0.8, 1.4, -0.8, -1.7, 0.3, -0.2, -1.1, 0.7].map((x) => ["", "2", "1", String(x)]),
+      ["", "5", "0", "0.2"],
+      ["", "5", "0", "-0.5"],
+      ["", "5", "0", "1.0"],
+    ],
+  };
+  const fb13s: TableData = {
+    columns: fb13.columns,
+    rows: fb13.rows.map((r) => ["", r[1], r[2], String(Number(r[3] ?? 0) + 1000)]),
+  };
+  show("P1 fallback unshifted exact", await runAnalysis("cox-proportional-hazards", fb13, { ...params, ties: "exact", interval: "profile" }));
+  show("P1 fallback shifted exact", await runAnalysis("cox-proportional-hazards", fb13s, { ...params, ties: "exact", interval: "profile" }));
+  // P2 candidate (a): separating nuisance Z (events 0, censored 1).
+  const sepZ: TableData = {
+    columns: ["Title", "Time", "Status", "X", "Z"],
+    rows: rows12.map((r) => ["", r[1], r[2], r[3], r[2] === "1" ? "0" : "1"]),
+  };
+  show(
+    "P2 sep-Z efron",
+    await runAnalysis("cox-proportional-hazards", sepZ, { time: "Time", status: "Status", covariates: ["X", "Z"], ties: "efron", interval: "profile" }),
+  );
+  // P2 candidate (b): nearly-collinear Z = X + 1e-6 * (row index).
+  const ncoll: TableData = {
+    columns: ["Title", "Time", "Status", "X", "Z"],
+    rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(Number(r[3]) + (i + 1) * 1e-6)]),
+  };
+  show(
+    "P2 near-collinear efron",
+    await runAnalysis("cox-proportional-hazards", ncoll, { time: "Time", status: "Status", covariates: ["X", "Z"], ties: "efron", interval: "profile" }),
+  );
+  // P2 candidate (c): huge-scale nuisance Z (~1e6).
+  const huge: TableData = {
+    columns: ["Title", "Time", "Status", "X", "Z"],
+    rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(1e6 + (i + 1) * 1e5)]),
+  };
+  show(
+    "P2 huge-scale-Z efron",
+    await runAnalysis("cox-proportional-hazards", huge, { time: "Time", status: "Status", covariates: ["X", "Z"], ties: "efron", interval: "profile" }),
+  );
+  void shifted12;
+});
+
+// SCRATCH-591-r3b — TEMPORARY exploration for the P2 trigger: poorly
+// scaled nuisance covariates (the inner BFGS has no parscale, so a
+// nuisance spanning wildly different scales can fail to converge).
+check("SCRATCH-591-r3b P2 trigger hunt", async () => {
+  const rows12: [string, string, string, string][] = [
+    ["", "1", "1", "1.1"],
+    ["", "2", "1", "0.1"],
+    ["", "2", "1", "1.6"],
+    ["", "3", "0", "0.5"],
+    ["", "4", "1", "-0.4"],
+    ["", "5", "0", "0.8"],
+    ["", "6", "1", "1.4"],
+    ["", "7", "1", "-0.8"],
+    ["", "8", "0", "-1.7"],
+    ["", "9", "1", "0.3"],
+    ["", "10", "0", "-0.2"],
+    ["", "11", "1", "-1.1"],
+  ];
+  const show = (label: string, out: unknown) => {
+    if (out && typeof out === "object" && "error" in (out as Record<string, unknown>)) {
+      console.log(`${label}: ERROR: ${(out as { error: string }).error}`);
+    } else {
+      const o = out as { coefficients?: { term: string; estimate: number | null; low: number | null; high: number | null }[]; notes?: string };
+      console.log(
+        `${label}: ${JSON.stringify(o.coefficients?.map((c) => [c.term, c.estimate, c.low, c.high]))} notes-tail=${JSON.stringify((o.notes ?? "").slice(-200))}`,
+      );
+    }
+  };
+  const patA = [0.5, -1.2, 0.8, -0.3, 1.5, -0.7, 0.2, -1.0, 0.9, -0.1, 1.1, -0.6];
+  const patB = [1.3, -0.8, 0.4, -1.5, 0.7, -0.2, 1.0, -0.9, 0.3, -1.1, 0.6, -0.4];
+  // (d) two nuisance covariates at wildly different scales.
+  const scaled: TableData = {
+    columns: ["Title", "Time", "Status", "X", "Z1", "Z2"],
+    rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(patA[i]! * 0.001), String(patB[i]! * 1000)]),
+  };
+  show(
+    "P2 scaled-nuisance efron",
+    await runAnalysis("cox-proportional-hazards", scaled, { time: "Time", status: "Status", covariates: ["X", "Z1", "Z2"], ties: "efron", interval: "profile" }),
+  );
+  // (f) single huge-scale nuisance, uncorrelated with time.
+  const huge2: TableData = {
+    columns: ["Title", "Time", "Status", "X", "Z"],
+    rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(1e6 + patB[i]! * 1e5)]),
+  };
+  show(
+    "P2 huge-scale-Z2 efron",
+    await runAnalysis("cox-proportional-hazards", huge2, { time: "Time", status: "Status", covariates: ["X", "Z"], ties: "efron", interval: "profile" }),
+  );
+  // (g) single tiny-scale nuisance.
+  const tiny: TableData = {
+    columns: ["Title", "Time", "Status", "X", "Z"],
+    rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(patA[i]! * 0.001)]),
+  };
+  show(
+    "P2 tiny-scale-Z efron",
+    await runAnalysis("cox-proportional-hazards", tiny, { time: "Time", status: "Status", covariates: ["X", "Z"], ties: "efron", interval: "profile" }),
+  );
+  // (f2/f3) same Z shape as (f) at 1000x / 1e6x smaller scale, plus the
+  // Wald SEs for the original (f) — discriminates a step-size /
+  // tolerance artifact from a failed-evaluation artifact.
+  const showSe = (label: string, out: unknown) => {
+    if (out && typeof out === "object" && "error" in (out as Record<string, unknown>)) {
+      console.log(`${label}: ERROR: ${(out as { error: string }).error}`);
+    } else {
+      const o = out as { coefficients?: { term: string; estimate: number | null; stdError: number | null; low: number | null; high: number | null }[] };
+      console.log(`${label}: ${JSON.stringify(o.coefficients?.map((c) => [c.term, c.estimate, c.stdError, c.low, c.high]))}`);
+    }
+  };
+  const huge2f: TableData = {
+    columns: ["Title", "Time", "Status", "X", "Z"],
+    rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(1e6 + patB[i]! * 1e5)]),
+  };
+  showSe(
+    "P2 (f) wald SEs",
+    await runAnalysis("cox-proportional-hazards", huge2f, { time: "Time", status: "Status", covariates: ["X", "Z"], ties: "efron" }),
+  );
+  const f2: TableData = {
+    columns: ["Title", "Time", "Status", "X", "Z"],
+    rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(1e3 + patB[i]! * 1e2)]),
+  };
+  show(
+    "P2 (f2) Z=1e3-scale efron",
+    await runAnalysis("cox-proportional-hazards", f2, { time: "Time", status: "Status", covariates: ["X", "Z"], ties: "efron", interval: "profile" }),
+  );
+  const f3: TableData = {
+    columns: ["Title", "Time", "Status", "X", "Z"],
+    rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(1 + patB[i]! * 0.1)]),
+  };
+  show(
+    "P2 (f3) Z=1-scale efron",
+    await runAnalysis("cox-proportional-hazards", f3, { time: "Time", status: "Status", covariates: ["X", "Z"], ties: "efron", interval: "profile" }),
+  );
+
+  // MICRO-EXPERIMENT: does R's uniroot error on NA, or swallow it and
+  // return a root? Decides whether the P2 NA must throw instead.
+  const uni = await evalNamedVector(
+    "c(step=tryCatch(uniroot(function(x) ifelse(x<0.5,-1,NA_real_),c(0,1))$root,error=function(e) NA_real_), " +
+      "lin=tryCatch(uniroot(function(x) x-0.3,c(0,1))$root,error=function(e) NA_real_), " +
+      "mix=tryCatch(uniroot(function(x) ifelse(x<0.3,-1,ifelse(x<0.6,NA_real_,1)),c(0,1))$root,error=function(e) NA_real_))",
+  );
+  console.log(`uniroot-NA micro: ${JSON.stringify(uni)}`);
+});
+
 
 
 // R3-23: a constant or collinear predictor was aliased by R —
