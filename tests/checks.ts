@@ -238,6 +238,7 @@ import {
   dataSetsOf,
   dependentAnalyses,
   removeDataSet,
+  reorderColumnOrder,
   reorderDataSet,
 } from "../src/lib/dataset-manager";
 import {
@@ -32563,6 +32564,92 @@ check("TITER-588 follow-up: two same-titled Y datasets keep distinct fits throug
     Number((await slopeOf(reloadedAnalyses[1]!, reloadedTable.data!)).toFixed(3)),
     5,
     "reloaded second fit slope",
+  );
+});
+
+check("TITER-588 follow-up 2: a Dataset Manager reorder keeps each linked fit on its own series, including reload", async () => {
+  // Codex re-review of PR #3's revised tip: the positional identity
+  // (yColumn) distinguished duplicate titles on import and reload, but a
+  // Dataset Manager reorder permutes the columns — the second analysis kept
+  // yColumn=2 while that slot changed from its own series [4,9,14,19,24,29]
+  // to the first's [2,4,5,8,9,13] — and xyProblem accepts it because both
+  // titles match, so the linked slope flipped 5 → 2.086 solely from
+  // reordering. The fix carries the permutation through the store funnel:
+  // reorderColumnOrder exposes it, the dialog and the MCP reorder op pass it
+  // as the TableMove, and followTable remaps yColumn to the moved column —
+  // so the binding follows the series, not the slot. Titles stay verbatim
+  // (round-1 lesson: no renames — corpus P4, W10). Fixture: the duplicate-Y
+  // file (two "Response" datasets, slopes 2.086 and 5).
+  const path = new URL("./testdata/prism/prism11-linear-regression-duplicate-y.prism", import.meta.url);
+  const bytes = new Uint8Array(readFileSync(path));
+  const { project, report } = await convertPrism(bytes, "prism11-linear-regression-duplicate-y.prism");
+  strictEqual(report.analysesUnsupported.length, 0, `unsupported: ${report.analysesUnsupported.join("; ")}`);
+  const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis");
+  strictEqual(analyses.length, 2, `${analyses.length} analysis nodes`);
+  const table = Object.values(project.nodes).find((n) => n.type === "table");
+  if (!table || table.type !== "table") throw new Error("no table node");
+  const slopeOf = async (node: (typeof analyses)[number], data: NonNullable<typeof table.data>) => {
+    const out = await runAnalysis("linear-regression", data, node.analysisParams);
+    if ("error" in out) throw new Error(out.error);
+    const slope = out.stats.find((s) => s.label === "Slope")?.value;
+    if (slope === undefined || slope === null) throw new Error("no Slope row");
+    return slope;
+  };
+  // Sanity: before the reorder each fit is on its own series.
+  strictEqual(Number((await slopeOf(analyses[0]!, table.data!)).toFixed(3)), 2.086, "first fit slope before reorder");
+  strictEqual(Number((await slopeOf(analyses[1]!, table.data!)).toFixed(3)), 5, "second fit slope before reorder");
+  // The reorder: move the second Response set before the first (Dataset
+  // Manager positions 1 → 0) — table columns [0,1,3,2] in Codex's terms.
+  const order = reorderColumnOrder(table.data!, table.tableType!, 1, 0);
+  deepStrictEqual(order, [0, 1, 3, 2]);
+  const reordered = reorderDataSet(table.data!, table.tableType!, 1, 0);
+  deepStrictEqual(reordered.columns, ["Title", "X", "Response", "Response"]);
+  // The bug, demonstrated: the old binding on the reordered table silently
+  // recomputes the second fit on the first series.
+  strictEqual(
+    Number((await slopeOf(analyses[1]!, reordered)).toFixed(3)),
+    2.086,
+    "unfollowed second fit flips to the first series after reorder",
+  );
+  // The fix: follow the permutation, and both fits stay on their own series
+  // — the params swap slots (the first fit's column moved 1 → 2, the
+  // second's 2 → 1) while the slopes don't move.
+  const followed = analyses.map((n) => followTable(n, { permuted: order! }, reordered.columns));
+  deepStrictEqual(followed[0]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
+  deepStrictEqual(followed[1]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  strictEqual(Number((await slopeOf(followed[0]!, reordered)).toFixed(3)), 2.086, "followed first fit slope");
+  strictEqual(Number((await slopeOf(followed[1]!, reordered)).toFixed(3)), 5, "followed second fit slope");
+  // Reload: the followed binding survives the saved project, so both fits
+  // still hold their own slopes after reopening.
+  const reloaded = parseProjectFile(
+    JSON.parse(
+      serializeProjectFile({
+        ...project,
+        nodes: {
+          ...project.nodes,
+          [table.id]: { ...table, data: reordered },
+          [followed[0]!.id]: followed[0]!,
+          [followed[1]!.id]: followed[1]!,
+        },
+      }),
+    ),
+  );
+  if ("error" in reloaded) throw new Error(reloaded.error);
+  const reloadedTable = Object.values(reloaded.project.nodes).find((n) => n.type === "table");
+  if (!reloadedTable || reloadedTable.type !== "table") throw new Error("no reloaded table node");
+  const reloadedAnalyses = Object.values(reloaded.project.nodes).filter((n) => n.type === "analysis");
+  strictEqual(reloadedAnalyses.length, 2, `${reloadedAnalyses.length} reloaded analysis nodes`);
+  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
+  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { y: "Response", yColumn: 1, forceOrigin: false });
+  strictEqual(
+    Number((await slopeOf(reloadedAnalyses[0]!, reloadedTable.data!)).toFixed(3)),
+    2.086,
+    "reloaded first fit slope after reorder",
+  );
+  strictEqual(
+    Number((await slopeOf(reloadedAnalyses[1]!, reloadedTable.data!)).toFixed(3)),
+    5,
+    "reloaded second fit slope after reorder",
   );
 });
 

@@ -8,11 +8,18 @@ import type { AnalysisParams } from "../stats/types";
 import type { GraphOptions, ProjectNode } from "./types";
 import { pairKey, pairOf, parsePointKey, pointKeyOf, seriesKeyOf } from "../lib/columns";
 
-/** What a table edit moved: the columns or groups it renamed (old → new), and where
- *  each row went (`rows(r)`; null when it was deleted). */
+/** What a table edit moved: the columns or groups it renamed (old → new), where
+ *  each row went (`rows(r)`; null when it was deleted), and — for a Dataset
+ *  Manager reorder — the column permutation, permuteColumns-style over the
+ *  table's columns (the column at new position i is the old column
+ *  `permuted[i]`). A reorder MUST pass its permutation here: without it, an
+ *  analysis pinned by column index follows the slot, not the series
+ *  (TITER-588 follow-up 2). The Title column never moves, so permuted[0]
+ *  is 0. */
 export interface TableMove {
   renamed?: Record<string, string>;
   rows?: (row: number) => number | null;
+  permuted?: number[];
 }
 
 // The params and options holding names (a name, or a list of names); the pairs chosen
@@ -63,7 +70,7 @@ const OPTION_NAMES = ["xVariable", "yVariable", "volcanoX", "volcanoY", "volcano
 
 /** `node` following a table edit's `move`; `columns`: the table's columns after it (a
  *  point in a column that is gone loses its style). */
-export function followTable(node: ProjectNode, { renamed = {}, rows }: TableMove, columns: string[]): ProjectNode {
+export function followTable(node: ProjectNode, { renamed = {}, rows, permuted }: TableMove, columns: string[]): ProjectNode {
   const to = (name: string) => renamed[name] ?? name;
   const rename = (v: unknown) => (typeof v === "string" ? to(v) : Array.isArray(v) ? v.map(to) : v);
   const withNames = <T extends object>(obj: T, keys: readonly string[]) => {
@@ -84,6 +91,20 @@ export function followTable(node: ProjectNode, { renamed = {}, rows }: TableMove
       compared?: string[];
     };
     if (params.compared) params.compared = params.compared.map(renamePair);
+    // TITER-588 follow-up 2: a fit pinned by column index (`yColumn`, over
+    // readTable's columns — the table's columns minus the Title column, so a
+    // runner index is the table index minus one) follows a reorder through
+    // the permutation. Without this, the index keeps pointing at the old
+    // slot, and a same-titled column moved into it silently rebinds the fit
+    // to the wrong series. When the permutation doesn't contain the column
+    // (it was deleted — a reorder never does this), the index is left alone
+    // and the runner's check refuses on a name mismatch instead of silently
+    // fitting another same-named column.
+    const yColumn = (params as { yColumn?: number }).yColumn;
+    if (yColumn !== undefined && permuted) {
+      const at = permuted.indexOf(yColumn + 1);
+      if (at > 0) (params as { yColumn?: number }).yColumn = at - 1;
+    }
     // Monte Carlo's per-column simulated means/SDs are keyed BY column name,
     // so a rename must rename the keys (not the values, which are numbers).
     // Enzyme inhibition's inhibitor concentrations and dose-response-special's

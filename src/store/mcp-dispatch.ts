@@ -129,6 +129,7 @@ import {
   dataSetsOf,
   dependentAnalyses,
   removeDataSet,
+  reorderColumnOrder,
   reorderDataSet,
 } from "../lib/dataset-manager";
 import { entryLevelKeys, isVariableType, refreshLevelOrder, setLevelOrder, setVariableType, variableTypesOf } from "../lib/variable-types";
@@ -2283,6 +2284,11 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
           if (from === to) break; // already there: no-op success
           label = "Reorder Data Sets";
           next = reorderDataSet(data, type, from, to);
+          // TITER-588 follow-up 2: the permutation travels with the edit, so
+          // the analyses pinned by column index follow the moved columns
+          // (followTable remaps their yColumn) instead of keeping the old slot.
+          const order = reorderColumnOrder(data, type, from, to);
+          if (order) move = { permuted: order };
           break;
         }
         case "remove-data-set": {
