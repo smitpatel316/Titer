@@ -51978,6 +51978,94 @@ check(
 );
 
 check(
+  "labforge-r3 secure storage: a second plugin cannot read another plugin's secrets; values survive a host reload",
+  async () => {
+    const { createSecureStorageHandlers } = await import("../src/plugins/secure-storage");
+    const { buildPluginHostRouterFor } = await import("../src/plugins/plugin-host");
+    // One backing store shared by every handler, standing in for the OS
+    // keychain — it outlives any single handler instance, exactly as the
+    // keychain outlives a Titer restart.
+    const store = new Map<string, string>();
+    const invokeImpl = async (command: string, args: Record<string, unknown>) => {
+      const account = `${args.pluginId as string}:${args.key as string}`;
+      if (command === "plugin_secure_set") {
+        store.set(account, args.value as string);
+        return undefined;
+      }
+      if (command === "plugin_secure_get") return store.get(account) ?? null;
+      if (command === "plugin_secure_delete") return store.delete(account);
+      throw new Error(`unknown command ${command}`);
+    };
+    const labforge = createSecureStorageHandlers("titer.labforge", invokeImpl);
+    const other = createSecureStorageHandlers("example.other", invokeImpl);
+
+    // The pairing token + server URL from the issue: LabForge's secrets.
+    deepStrictEqual(await labforge.secureSet("titer.secureSet", { key: "labforge-token", value: "lfpt_secret" }), {
+      stored: true,
+    });
+    deepStrictEqual(
+      await labforge.secureSet("titer.secureSet", {
+        key: "labforge-server-url",
+        value: "https://labforge.smitpatel.net",
+      }),
+      { stored: true },
+    );
+
+    // A second plugin, over the same store, reads nothing of LabForge's.
+    deepStrictEqual(await other.secureGet("titer.secureGet", { key: "labforge-token" }), { value: null });
+    deepStrictEqual(await other.secureGet("titer.secureGet", { key: "labforge-server-url" }), { value: null });
+    // And it cannot delete LabForge's entries either: the delete lands in
+    // its own namespace and reports nothing deleted.
+    deepStrictEqual(await other.secureDelete("titer.secureDelete", { key: "labforge-token" }), { deleted: false });
+    deepStrictEqual(await labforge.secureGet("titer.secureGet", { key: "labforge-token" }), { value: "lfpt_secret" });
+    // The other plugin's own writes stay in its own namespace.
+    deepStrictEqual(await other.secureSet("titer.secureSet", { key: "other-token", value: "other-secret" }), {
+      stored: true,
+    });
+    deepStrictEqual(await labforge.secureGet("titer.secureGet", { key: "other-token" }), { value: null });
+    deepStrictEqual(await other.secureGet("titer.secureGet", { key: "other-token" }), { value: "other-secret" });
+
+    // Survive reload: drop every handler, build fresh ones for the same
+    // plugin ids over the same store — the values are still there.
+    const labforgeReloaded = createSecureStorageHandlers("titer.labforge", invokeImpl);
+    deepStrictEqual(await labforgeReloaded.secureGet("titer.secureGet", { key: "labforge-token" }), {
+      value: "lfpt_secret",
+    });
+    deepStrictEqual(await labforgeReloaded.secureGet("titer.secureGet", { key: "labforge-server-url" }), {
+      value: "https://labforge.smitpatel.net",
+    });
+    const otherReloaded = createSecureStorageHandlers("example.other", invokeImpl);
+    deepStrictEqual(await otherReloaded.secureGet("titer.secureGet", { key: "labforge-token" }), { value: null });
+
+    // The same reload through the full host router, as the app builds it.
+    const router = buildPluginHostRouterFor(
+      { id: "titer.labforge", networkHosts: [] },
+      {
+        dispatch: async () => {
+          throw new Error("no dispatch in this check");
+        },
+        readTable: async () => {
+          throw new Error("no readTable in this check");
+        },
+        readColumns: async () => {
+          throw new Error("no readColumns in this check");
+        },
+        saveFile: async () => {
+          throw new Error("no saveFile in this check");
+        },
+        openLink: async () => {
+          throw new Error("no openLink in this check");
+        },
+        invokeImpl,
+      },
+    );
+    deepStrictEqual(await router("titer.secureGet", { key: "labforge-token" }), { value: "lfpt_secret" });
+    deepStrictEqual(await router("titer.secureDelete", { key: "labforge-token" }), { deleted: true });
+    deepStrictEqual(await router("titer.secureGet", { key: "labforge-token" }), { value: null });
+  },
+);
+
+check(
   "labforge-r1 router: one handler serves the LabForge plugin — fetch/import/secure route to their handlers, catalogue commands to the app deps, unknown and unwired commands deny",
   async () => {
     const { buildPluginHostRouterFor, PLUGIN_HOST_COMMANDS } = await import("../src/plugins/plugin-host");

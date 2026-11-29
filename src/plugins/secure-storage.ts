@@ -17,22 +17,22 @@
 // the value is an opaque string the host never inspects, logs, or
 // echoes back in an error.
 //
-// ── Registration (PENDING) ─────────────────────────────────────────────
+// ── Registration (LIVE) ────────────────────────────────────────────────
 // The command names are `titer.secureGet` / `titer.secureSet` /
-// `titer.secureDelete` and their permission is `secure-storage`. Both
-// are pending registration — the permission in manifest.ts
-// (`KNOWN_PERMISSIONS` + `PERMISSION_DESCRIPTIONS`) and the commands in
+// `titer.secureDelete` and their permission is `secure-storage`.
+// All three registrations have landed: the permission in manifest.ts
+// (`KNOWN_PERMISSIONS` + `PERMISSION_DESCRIPTIONS`), the commands in
 // capabilities.ts (`KNOWN_COMMANDS`, `COMMAND_PERMISSIONS`,
-// `COMMAND_DESCRIPTIONS`) — held until the `bugfix/r2-plugin-security`
-// lane (which owns manifest.ts) lands. Until then the capability guard
-// upstream denies the commands as unknown, fail-closed; the handlers
-// here are complete and go live the moment the registration lands.
-// The Tauri commands themselves (`plugin_secure_get` /
-// `plugin_secure_set` / `plugin_secure_delete`) are implemented in
-// src-tauri/src/cloud.rs; their `generate_handler!` registration in
-// src-tauri/src/main.rs is pending (that file is owned by the
-// `bugfix/br-1-81-main-rs` lane). Until it lands, invoking them fails
-// with Tauri's unknown-command error, surfaced plainly below.
+// `COMMAND_DESCRIPTIONS`), and the Tauri commands (`plugin_secure_get` /
+// `plugin_secure_set` / `plugin_secure_delete`, implemented in
+// src-tauri/src/cloud.rs) in `generate_handler!` in src-tauri/src/main.rs
+// (commit 26510bc3, "Titer: LabForge integration diff (4)"). The guard
+// upstream (isolation.ts `dispatchPluginCommand` + `checkCapability`)
+// enforces the permission before the router is reached, so a plugin
+// without the grant never reaches these handlers. The
+// "not available in this Titer yet" branch in `invokeError` below is
+// kept as a fail-closed fallback for a plugin running against an older
+// Titer whose commands are not registered.
 
 import { invoke } from "@tauri-apps/api/core";
 import type { PluginHostHandler } from "./isolation";
