@@ -1126,6 +1126,100 @@ fn copy_pdf_to_clipboard_blocking(pdf_path: &str, png_path: &str) -> Result<(), 
     Ok(())
 }
 
+/// The JXA script that puts a table on the pasteboard (seq 430, Prism
+/// E3.5): one NSPasteboardItem carrying the TSV text under
+/// `public.utf8-plain-text` and the HTML table under `public.html`, so
+/// Word and Excel paste a real table and plain-text consumers take the
+/// TSV. Pure function (no pasteboard, no files) so the node-side tests
+/// can pin it: both contents are JSON-escaped into the script, so a
+/// quote, backslash or `<` in a cell value can never break out of the
+/// string literal. The JXA quirks are the PDF copy's (Nov 2026):
+/// zero-argument ObjC methods are bare properties (`pb.clearContents`,
+/// `$.NSPasteboardItem.alloc.init` — never called with parens), methods
+/// with arguments keep their parens (`setStringForType`, `writeObjects`).
+fn table_clipboard_script(tsv: &str, html: &str) -> Result<String, String> {
+    let tsv_json = serde_json::to_string(tsv).map_err(|e| format!("Couldn't encode the TSV text: {e}"))?;
+    let html_json = serde_json::to_string(html).map_err(|e| format!("Couldn't encode the HTML table: {e}"))?;
+    Ok(format!(
+        "ObjC.import('AppKit');\n\
+        var pb = $.NSPasteboard.generalPasteboard;\n\
+        pb.clearContents;\n\
+        var item = $.NSPasteboardItem.alloc.init;\n\
+        item.setStringForType({tsv_json}, 'public.utf8-plain-text');\n\
+        item.setStringForType({html_json}, 'public.html');\n\
+        if (!pb.writeObjects($([item]))) throw new Error('Could not write the table to the clipboard');\n"
+    ))
+}
+
+/// Copy a table to the system clipboard as a real table (seq 430, Prism
+/// E3.5): the MCP copy-table tool's write. The webview's
+/// `navigator.clipboard.write` refuses without a user gesture, and the
+/// MCP path has none, so the shell writes both flavours directly —
+/// the same temp-file pattern as `copy_pdf_to_clipboard`: the page
+/// writes the TSV text and the HTML table to temp files, the shell
+/// reads them into one JXA pasteboard item and deletes both temp files
+/// and the script file once osascript finishes, whatever it reports.
+/// macOS only — anywhere else this refuses outright, before touching
+/// anything (the MCP copy is a Mac-side behaviour). Async, on the
+/// blocking pool: osascript can block on a macOS TCC consent prompt.
+#[tauri::command]
+async fn copy_table_to_clipboard(tsv_path: String, html_path: String) -> Result<(), String> {
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (tsv_path, html_path);
+        return Err("Copying a table to the clipboard needs macOS — this build cannot write the system clipboard.".to_string());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        tokio::task::spawn_blocking(move || copy_table_to_clipboard_blocking(&tsv_path, &html_path))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn copy_table_to_clipboard_blocking(tsv_path: &str, html_path: &str) -> Result<(), String> {
+    use std::io::Write;
+    // Both files are ones this app wrote to its own temp dir
+    // (canonicalize_in_temp_dir resolves symlinks and confines them
+    // under temp_dir) — a compromised page can't point the clipboard at,
+    // or delete, arbitrary files.
+    let tsv_path = canonicalize_in_temp_dir(tsv_path, &["tsv"])?;
+    let html_path = canonicalize_in_temp_dir(html_path, &["html"])?;
+    let tsv = std::fs::read_to_string(&tsv_path).map_err(|e| format!("Couldn't read the TSV text for the clipboard: {e}"))?;
+    let html = std::fs::read_to_string(&html_path).map_err(|e| format!("Couldn't read the HTML table for the clipboard: {e}"))?;
+    let script = table_clipboard_script(&tsv, &html)?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let script_path = std::env::temp_dir().join(format!("titer-clipboard-table-{stamp}.js"));
+    let out = (|| -> Result<std::process::Output, String> {
+        let mut script_file = std::fs::File::create(&script_path)
+            .map_err(|e| format!("Couldn't write the clipboard script: {e}"))?;
+        script_file
+            .write_all(script.as_bytes())
+            .and_then(|()| script_file.sync_all())
+            .map_err(|e| format!("Couldn't write the clipboard script: {e}"))?;
+        drop(script_file);
+        std::process::Command::new("osascript")
+            .arg("-l")
+            .arg("JavaScript")
+            .arg(&script_path)
+            .output()
+            .map_err(|e| format!("Couldn't run osascript: {e}"))
+    })();
+    let _ = std::fs::remove_file(&script_path);
+    let _ = std::fs::remove_file(&tsv_path);
+    let _ = std::fs::remove_file(&html_path);
+    let out = out?;
+    if !out.status.success() {
+        let detail = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("Couldn't put the table on the clipboard: {}", detail.trim()));
+    }
+    Ok(())
+}
+
 /// The clipboard's text and HTML forms, for Paste Special (seq 439).
 /// `html` is the HTML-table flavour Excel writes (its `x:num` attributes
 /// carry the full-precision values); `None` when the clipboard holds no
@@ -2274,6 +2368,7 @@ fn main() {
             send_to_keynote,
             copy_png_to_clipboard,
             copy_pdf_to_clipboard,
+            copy_table_to_clipboard,
             read_clipboard_formats,
             read_my_palettes,
             write_my_palettes,
@@ -2747,6 +2842,35 @@ mod tests {
         let hostile = build_keynote_script("/tmp/a.png", "/tmp/b.key", "x\" \n tell application \"Finder\" to delete", 100.0, 50.0);
         assert!(!hostile.contains("tell application \"Finder\""), "{hostile}");
         assert!(hostile.contains("\\\""), "{hostile}");
+    }
+
+    #[test]
+    fn table_clipboard_script_carries_both_flavours_on_one_item() {
+        // Seq 430 (Prism E3.5): the TSV text and the HTML table ride one
+        // pasteboard item — Word pastes the HTML as a real table, a
+        // plain-text consumer takes the TSV. The script is pure (no
+        // pasteboard here), so this pins its shape exactly.
+        let script = table_clipboard_script(
+            "r1\t1.5\nr2\t3",
+            "<table><thead><tr><th>A</th></tr></thead><tbody><tr><td>1.5</td></tr></tbody></table>",
+        )
+        .expect("script builds");
+        assert!(script.contains("setStringForType(\"r1\\t1.5\\nr2\\t3\", 'public.utf8-plain-text')"), "{script}");
+        assert!(
+            script.contains("setStringForType(\"<table><thead><tr><th>A</th></tr></thead><tbody><tr><td>1.5</td></tr></tbody></table>\", 'public.html')"),
+            "{script}"
+        );
+        assert!(script.contains("writeObjects($([item]))"), "one item, both flavours: {script}");
+        assert_eq!(script.matches("NSPasteboardItem").count(), 1, "exactly one pasteboard item: {script}");
+    }
+
+    #[test]
+    fn table_clipboard_script_escapes_cell_values() {
+        // A quote, backslash or `<` in a cell value must stay inside the
+        // string literal — it must never break out of the script.
+        let script = table_clipboard_script("a\"b\\c<d", "<td>a\"b\\c<d</td>").expect("script builds");
+        assert!(script.contains("a\\\"b\\\\c<d"), "quotes and backslashes are JSON-escaped: {script}");
+        assert!(!script.contains("\"a\"b"), "no unescaped quote breaks the literal: {script}");
     }
 
     #[test]

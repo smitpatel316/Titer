@@ -80,6 +80,7 @@ import {
 import {
   defaultExportIo,
   executeCopyGraphImage,
+  executeCopyTable,
   executeExportAllGraphs,
   executeExportFigure,
   executeExportGraph,
@@ -245,9 +246,9 @@ export interface JobDeps {
   /** Headless export IO; defaults to the real `write_file` call. A
    *  harness driving the table-data jobs in node injects a stub here. */
   exportIo?: ExportIo;
-  /** Write a PNG to the system clipboard for the copy job (seq 296;
-   *  default: the real `navigator.clipboard` write). A harness
-   *  driving the copy job in node injects a stub here. */
+  /** Write to the system clipboard for the copy jobs (seq 296 PNG,
+   *  seq 430 table; default: the real native pasteboard writes). A
+   *  harness driving a copy job in node injects a stub here. */
   clipboard?: ClipboardIo;
   /** Render a graph/figure to PNG bytes for the copy job (seq 296;
    *  default: the real offscreen renderers). A harness injects a stub. */
@@ -2899,6 +2900,8 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       return executeExportTableData(job, toExportDeps(deps));
     case "copy-graph-image":
       return executeCopyGraphImage(job, toExportDeps(deps));
+    case "copy-table":
+      return executeCopyTable(job, toExportDeps(deps));
     case "sample-size-power": {
       // Seq 207: the sample-size/power calculator is pure math — no table,
       // no project content — so the job needs no store deps at all: it

@@ -2,9 +2,9 @@
 //
 // The Rust core runs an MCP server on 127.0.0.1 (Streamable HTTP, rmcp +
 // axum), OFF by default: it starts only when the user opts in via
-// Settings → AI connections. 84 tools: 23 read-only (list/read/job/
+// Settings → AI connections. 85 tools: 23 read-only (list/read/job/
 // activity/error-log/cloud reads + feedback + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool)
-// and 61 mutating (incl. the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool), via the L0 Rust→frontend dispatch + job queue —
+// and 62 mutating (incl. the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the seq 430 copy-table tool), via the L0 Rust→frontend dispatch + job queue —
 // run-analysis, build-graph, export and cloud tools included (Phase 2).
 //
 // Why rmcp, not tauri-plugin-mcp-commands — see the lane log
@@ -43,7 +43,7 @@
 //
 // BUILD VERIFICATION PENDING (v1 owns the box; no Rust toolchain here):
 // `cargo fmt --check`, `cargo test`, and a live smoke test against Claude
-// Code (initialize 2025-11-25, tools/list, tools/call on all 84 tools).
+// Code (initialize 2025-11-25, tools/list, tools/call on all 85 tools).
 // If rmcp 3.8.0 is not on the index at first build, fall back to 3.7 —
 // ServerConfig exists in both.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine as _};
@@ -2201,6 +2201,7 @@ const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
             "titer_export_table_data",
             "titer_export_all_graphs",
             "titer_copy_graph_image",
+            "titer_copy_table",
         ],
     },
     AllowlistGroup {
@@ -3098,7 +3099,7 @@ async fn auth_middleware(
 /// the corruption hits every tool that returns non-ASCII text, not just
 /// transform-concentrations. Appending `; charset=utf-8` here, the one
 /// shared path every MCP response flows through, fixes the echo for all
-/// 84 tools. Returns the new header value, or `None` when the type is
+/// 85 tools. Returns the new header value, or `None` when the type is
 /// already labelled or is not one of the textual MCP response types.
 fn utf8_charset(content_type: &str) -> Option<String> {
     let lower = content_type.to_ascii_lowercase();
@@ -4904,6 +4905,24 @@ pub struct CopyGraphImageArgs {
     /// to colour (the clipboard has no CMYK form, as the UI copy does).
     #[serde(default)]
     pub color_mode: Option<String>,
+}
+
+/// Copy one table to the system clipboard as a real table (seq 430,
+/// Prism E3.5): the grid's TSV text plus the HTML-table form, on one
+/// pasteboard item (the `copy_table_to_clipboard` Tauri command: temp
+/// TSV + HTML files + osascript on macOS — the webview clipboard
+/// refuses without a user gesture, and the MCP path has none). Whole
+/// table only for v1, as the UI's one-click copy of a table is the
+/// whole selection. `table_id` omitted = the active table.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct CopyTableArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The table node's id, as shown by titer_list_tables. Omit for the
+    /// active table.
+    #[serde(default)]
+    pub table_id: Option<String>,
 }
 
 /// Export one graph or figure to Word / PowerPoint / Keynote — the GUI's
@@ -10164,6 +10183,55 @@ impl TiterMcpServer {
         }
     }
 
+    /// Copy one table to the system clipboard as a real table (seq 430,
+    /// Prism E3.5) — the grid's TSV text plus the HTML-table form, on
+    /// one pasteboard item, so Word and Excel paste a table instead of
+    /// unformatted text. The GUI's Cmd+C on a data table, driven
+    /// headlessly: the same serializers, written to the clipboard
+    /// natively (temp TSV + HTML files + osascript on macOS — the
+    /// webview clipboard refuses without a user gesture, and the MCP
+    /// path has none). `table_id` omitted = the active table. Whole
+    /// table only for v1. An error (unknown id, active node not a
+    /// table) leaves the clipboard untouched. Returns the copied id,
+    /// row and column counts.
+    #[tool(
+        name = "titer_copy_table",
+        description = "Copy one table to the system clipboard as a real table: the TSV text plus the HTML-table form, on one pasteboard item, so Word and Excel paste a table instead of unformatted text. The GUI's Cmd+C on a data table, driven headlessly (native pasteboard write: temp TSV + HTML files + osascript on macOS). table_id omitted = the active table. Whole table only for v1. An error (unknown id, active node not a table) leaves the clipboard untouched. Returns the copied id, row and column counts.",
+        annotations(
+            title = "Copy table",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn copy_table(
+        &self,
+        Parameters(args): Parameters<CopyTableArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "table_id": args.table_id });
+        let result: Result<serde_json::Value, String> = async {
+            let table_id = args.table_id.as_deref().filter(|s| !s.trim().is_empty());
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let mut job_args = serde_json::json!({});
+            if let Some(t) = table_id {
+                job_args["table_id"] = serde_json::json!(t);
+            }
+            self.run_export_job(&project_id, "copy-table", job_args).await
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_copy_table", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_copy_table", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
     /// Export one graph or figure to Word / PowerPoint / Keynote — the GUI's
     /// one-click Send to Office, driven headlessly. Exactly one of
     /// `graph_id` / `figure_id`.
@@ -10751,10 +10819,10 @@ impl ServerHandler for TiterMcpServer {
             .with_server_info(Implementation::new("titer", env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "Titer is a local-only scientific data-analysis app (a GraphPad Prism alternative). \
-                It exposes up to 84 tools, gated by the allowlist in Settings → AI Connections \
+                It exposes up to 85 tools, gated by the allowlist in Settings → AI Connections \
                 (contract §12): by default only the 7 read tools below are enabled, and the user \
                 can enable more groups there — a tool that is not listed cannot be called. \
-                23 of the 84 are read-only and 61 change the open project. \
+                23 of the 85 are read-only and 62 change the open project. \
                 Read-only: titer_list_projects (projects, tables, analyses, graphs, figures, info sheets), \
                 titer_project_summary (the same discovery, as counts plus ids and names), \
                 titer_search (find a node by name), \
@@ -13346,7 +13414,7 @@ mod tests {
     async fn mcp_smoke_job_plumbing_over_http() {
         let state = job_state();
         // The allowlist gates tools/list and tools/call (contract §12):
-        // this test drives all 84 tools, so it enables every group first.
+        // this test drives all 85 tools, so it enables every group first.
         // The default-allowlist behaviour is covered by
         // `mcp_smoke_allowlist_default_over_http` below.
         let allowlist_dir = allowlist_scratch_dir(
@@ -13399,8 +13467,8 @@ mod tests {
             list["result"]["tools"].as_array().expect("tools").iter().filter_map(|t| t["name"].as_str()).collect();
         assert_eq!(
             names.len(),
-            84,
-            "seven read tools + five read-more tools + three discovery tools + seven project tools + eleven table tools + fourteen analysis tools (incl. three job tools) + sixteen graph/figure/info-sheet/drawing tools + six export tools + nine cloud tools + two destructive tools + four flow tools: {names:?}"
+            85,
+            "seven read tools + five read-more tools + three discovery tools + seven project tools + eleven table tools + fourteen analysis tools (incl. three job tools) + sixteen graph/figure/info-sheet/drawing tools + seven export tools + nine cloud tools + two destructive tools + four flow tools: {names:?}"
         );
         for name in ["titer_list_backups"] {
             assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
@@ -13508,6 +13576,7 @@ mod tests {
             "titer_export_table_data",
             "titer_export_all_graphs",
             "titer_copy_graph_image",
+            "titer_copy_table",
         ] {
             assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
         }
@@ -14929,7 +14998,7 @@ mod tests {
 
     #[test]
     fn allowlist_groups_cover_all_tools_once() {
-        // The inventory pin: every tool in exactly one group, 84 total.
+        // The inventory pin: every tool in exactly one group, 85 total.
         // A lane that adds a tool must assign it a group here, or this
         // fails — an ungrouped tool would otherwise be silently hidden.
         // The count alone did not catch that (four tools shipped ungrouped
@@ -14937,7 +15006,7 @@ mod tests {
         // the part that actually catches it.
         let mut all: Vec<&str> = ALLOWLIST_GROUPS.iter().flat_map(|g| g.tools.iter().copied()).collect();
         all.sort_unstable();
-        assert_eq!(all.len(), 84, "tool inventory changed — assign the new tool a group: {all:?}");
+        assert_eq!(all.len(), 85, "tool inventory changed — assign the new tool a group: {all:?}");
         let mut deduped = all.clone();
         deduped.dedup();
         assert_eq!(deduped, all, "a tool is in two groups: {all:?}");
@@ -15063,7 +15132,7 @@ mod tests {
         // that (and the tool count) at the choke point.
         let server = TiterMcpServer::new(job_state());
         let tools = server.tool_router.list_all();
-        assert_eq!(tools.len(), 84, "tool count changed — update this pin");
+        assert_eq!(tools.len(), 85, "tool count changed — update this pin");
         for t in &tools {
             let schema = t
                 .output_schema
@@ -15567,7 +15636,7 @@ mod tests {
         assert!(tools.contains(&"titer_send_feedback"), "feedback is in the entry: {tools:?}");
         assert_eq!(tools.len(), 12, "seven read + five read-more: {tools:?}");
         // All groups on: Antigravity gets everything the server offers —
-        // all 84 tools, including the destructive ones (seq 540: the
+        // all 85 tools, including the destructive ones (seq 540: the
         // allowlist is the only gate; the entry must not narrow it).
         let all_groups: Vec<&str> = ALLOWLIST_GROUPS.iter().map(|g| g.id).collect();
         let entry = expected_antigravity_entry(bridge, &allowed_for(&all_groups));
@@ -15577,7 +15646,7 @@ mod tests {
             .iter()
             .filter_map(|v| v.as_str())
             .collect();
-        assert_eq!(tools.len(), 84, "all tools on by default: {tools:?}");
+        assert_eq!(tools.len(), 85, "all tools on by default: {tools:?}");
         assert!(tools.contains(&"titer_delete_node"), "destructive tools included: {tools:?}");
         assert!(tools.contains(&"titer_run_script"), "destructive tools included: {tools:?}");
         assert!(tools.contains(&"titer_send_feedback"), "feedback included: {tools:?}");
