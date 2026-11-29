@@ -1409,6 +1409,33 @@ check("R7 two fits import as two analyses", twoFitNodes.length === 2, `${twoFitN
     p.reason ?? "reconstructible",
   );
 }
+// ── R7 follow-up round 3 (TITER-590): several unresolved lines ─────────
+// Only ONE fit (the unconstrained SLR) is imported on the raw Y dataset,
+// and the graph plots raw Y plus line B and line C — neither line has a
+// proved owner (line B's forced-origin analysis isn't in the file; line C
+// is owned by no analysis at all). The raw-dataset fallback must not
+// substitute the single imported fit for both lines: neither line refers
+// to it, and the two lines could belong to two different fits. Before
+// the fix the plan was reconstructible, linked to the unconstrained fit;
+// after it the graph is declined as unsupported.
+const oneFitGraphs: FxGraph[] = [
+  { uid: uid(524), title: "Two unresolved lines graph", inputs: [twoFitY, twoFitLineB, twoFitLineC] },
+];
+const oneFitBytes = await buildFxZip(twoFitTables, oneFitGraphs, [twoFitAnalyses[0]], [
+  { uid: twoFitLineA, format: "y_single", attributes: ["DS_ATTR_Y", "DS_ATTR_LINE", "DS_ATTR_NO_SYM"] },
+  { uid: twoFitLineB, format: "y_single", attributes: ["DS_ATTR_Y", "DS_ATTR_LINE", "DS_ATTR_NO_SYM"] },
+  { uid: twoFitLineC, format: "y_single", attributes: ["DS_ATTR_Y", "DS_ATTR_LINE", "DS_ATTR_NO_SYM"] },
+]);
+const oneFitConverted = await convertPrism(oneFitBytes, "regen-590-one-fit.prism");
+const oneFitPlans = await planGraphRegeneration(await JSZip.loadAsync(oneFitBytes), oneFitConverted);
+{
+  const p = oneFitPlans.find((x) => x.prismTitle === "Two unresolved lines graph")!;
+  check(
+    "R7 two fits: a graph plotting several unresolved lines is not proposed",
+    !p.reconstructible && (p.reason ?? "").includes("more than one fitted line"),
+    p.reason ?? "reconstructible",
+  );
+}
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 process.exit(failures ? 1 : 0);

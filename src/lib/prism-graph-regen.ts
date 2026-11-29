@@ -453,11 +453,23 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
     // lines belong to an analysis whose line-to-node order is unverified
     // (several fits from one analysis sheet) — fall back to the
     // raw-dataset link, unless that dataset was fitted more than once,
-    // in which case the last writer is not evidence of anything.
+    // in which case the last writer is not evidence of anything. The
+    // fallback is only a guess for a SINGLE line: several unresolved
+    // lines could belong to different fits (or to analyses that weren't
+    // imported at all), so the single fit on the dataset must not be
+    // substituted for all of them (TITER-590 round 3).
     let linkedNodeId: string | undefined;
     if (lineOwner !== undefined) {
       linkedNodeId = lineOwner;
     } else if (lineUids.length > 0) {
+      if (lineUids.length > 1) {
+        pushUnreconstructible(
+          "The graph plots more than one fitted line whose owning analysis can't be proved — Titer can't tell which fit each line belongs to.",
+          first.table.nodeId,
+          first.table.name,
+        );
+        continue;
+      }
       if (index.multiFitDatasetUids?.includes(first.uid)) {
         pushUnreconstructible(
           "The graph's fitted line comes from a dataset fitted more than once, and the file doesn't say which fit the line belongs to.",
