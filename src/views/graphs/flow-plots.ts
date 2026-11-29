@@ -1,4 +1,4 @@
-// FlowJo graph modules (seq 442): the density-plot viewer's Plotly
+// FlowJo graph modules (seq 442 + seq 450): the density-plot viewer's Plotly
 // figures as GraphModules, so they ride the existing registry + export
 // pipeline (PNG/TIFF/SVG; scattergl traces convert to plain scatter on
 // export via `vectorTraces`, as the volcano does).
@@ -8,9 +8,17 @@
 // columns and plots the sample + parameters named by the graph options
 // (`flowSampleId` / `flowXParam` / `flowYParam` / `flowBins` /
 // `flowDownsampleCap`). With no sample named it draws its axes only, never
-// crashes. These types are NOT in GRAPH_OPTIONS_BY_TABLE: no picker offers
-// them while the flow toggle is off (opt-in, off by default).
-import type { GraphOptions } from "../../store/types";
+// crashes. A graph restricted to a population (`flowPopulationId`, or the
+// histogram's `flowPopulationIds`) plots exactly that population's events,
+// resolved by the stats engine over the same compensated + transformed
+// values the plot shows; the gating tree behind the ids is attached live
+// at render time (`withFlowPopulations`), so a gate edit moves the plot.
+// A graph whose sample is not loaded (or whose population is gone) also
+// draws its axes only — the Format panel's pickers are where the user
+// fixes it. These types are NOT in GRAPH_OPTIONS_BY_TABLE: no picker offers
+// them while the flow toggle is off (opt-in, off by default); the sample
+// picker lists them as FLOW_GRAPH_OPTIONS (see src/views/graphs/index.ts).
+import type { GraphOptions, ProjectNode } from "../../store/types";
 import type { Column } from "../../lib/dataset";
 import type { GraphFigure, GraphModule } from ".";
 import {
@@ -23,8 +31,28 @@ import {
 } from "../../flow/viewer";
 import { XY_AXES, xAxisRange, yAxisRange } from "./plot-helpers";
 
-/** A flow figure with the Format panel's axis scale/range/step applied to
- *  its layout: the flow builders draw values on both axes (XY_AXES), so a
+/** The live gating tree for a flow graph's options: the sample node's
+ *  gating populations, attached at render time (never persisted) so a
+ *  gate edit moves the plot without re-saving the graph. The options
+ *  come back unchanged when there is no sample or no tree — the builders
+ *  then throw a clear error only if a population is actually named. */
+export function withFlowPopulations(
+  options: GraphOptions,
+  nodes: Record<string, ProjectNode>,
+): GraphOptions {
+  if (!options.flowSampleId) return options;
+  const sample = nodes[options.flowSampleId];
+  const populations =
+    sample?.type === "sample" ? sample.flowSample?.gating?.populations : undefined;
+  if (!populations?.length) return options;
+  return { ...options, flowPopulations: populations };
+}
+
+/** A flow graph is one of the five flow modules. */
+export const isFlowGraphType = (type: string): boolean => type.startsWith("flow-");
+
+/** A graph's Format panel's axis scale/range/step applied to its layout:
+ *  the flow builders draw values on both axes (XY_AXES), so a
  *  log scale or a typed bound must reach the layout — the viewer itself
  *  knows nothing of GraphOptions (it never imports outside src/flow).
  *  The axes-only figure gets it too, so the settings move the axes even
@@ -57,6 +85,24 @@ const axesOnly = (xName: string, yName: string, options: GraphOptions): GraphFig
 const asFigure = (fig: FlowFigure, options: GraphOptions): GraphFigure =>
   withAxes({ data: fig.data, layout: fig.layout }, options);
 
+/** Build a flow figure, or its axes only when the sample behind it is
+ *  not there to draw from (unloaded sample, unknown parameter, a
+ *  population that no longer exists): a flow graph never crashes its
+ *  view. The builders themselves still throw (the checks pin that), so
+ *  a builder regression is caught by the suite, not masked here. */
+const safeBuild = (
+  options: GraphOptions,
+  build: () => FlowFigure,
+  xName: string,
+  yName: string,
+): GraphFigure => {
+  try {
+    return asFigure(build(), options);
+  } catch {
+    return axesOnly(xName, yName, options);
+  }
+};
+
 const dotPlot: GraphModule = {
   label: "Flow dot plot",
   family: "xy",
@@ -67,15 +113,20 @@ const dotPlot: GraphModule = {
     if (!options.flowSampleId || !options.flowXParam || !options.flowYParam) {
       return axesOnly(options.flowXParam ?? "", options.flowYParam ?? "", options);
     }
-    return asFigure(
-      buildFlowDotPlot({
-        sampleId: options.flowSampleId,
-        xParam: options.flowXParam,
-        yParam: options.flowYParam,
-        bins: options.flowBins,
-        downsampleCap: options.flowDownsampleCap,
-      }),
+    return safeBuild(
       options,
+      () =>
+        buildFlowDotPlot({
+          sampleId: options.flowSampleId!,
+          xParam: options.flowXParam!,
+          yParam: options.flowYParam!,
+          bins: options.flowBins,
+          downsampleCap: options.flowDownsampleCap,
+          populationId: options.flowPopulationId,
+          gatingPopulations: options.flowPopulations,
+        }),
+      options.flowXParam,
+      options.flowYParam,
     );
   },
 };
@@ -89,14 +140,19 @@ const densityPlot: GraphModule = {
     if (!options.flowSampleId || !options.flowXParam || !options.flowYParam) {
       return axesOnly(options.flowXParam ?? "", options.flowYParam ?? "", options);
     }
-    return asFigure(
-      buildFlowDensityPlot({
-        sampleId: options.flowSampleId,
-        xParam: options.flowXParam,
-        yParam: options.flowYParam,
-        bins: options.flowBins,
-      }),
+    return safeBuild(
       options,
+      () =>
+        buildFlowDensityPlot({
+          sampleId: options.flowSampleId!,
+          xParam: options.flowXParam!,
+          yParam: options.flowYParam!,
+          bins: options.flowBins,
+          populationId: options.flowPopulationId,
+          gatingPopulations: options.flowPopulations,
+        }),
+      options.flowXParam,
+      options.flowYParam,
     );
   },
 };
@@ -110,14 +166,19 @@ const contourPlot: GraphModule = {
     if (!options.flowSampleId || !options.flowXParam || !options.flowYParam) {
       return axesOnly(options.flowXParam ?? "", options.flowYParam ?? "", options);
     }
-    return asFigure(
-      buildFlowContourPlot({
-        sampleId: options.flowSampleId,
-        xParam: options.flowXParam,
-        yParam: options.flowYParam,
-        bins: options.flowBins,
-      }),
+    return safeBuild(
       options,
+      () =>
+        buildFlowContourPlot({
+          sampleId: options.flowSampleId!,
+          xParam: options.flowXParam!,
+          yParam: options.flowYParam!,
+          bins: options.flowBins,
+          populationId: options.flowPopulationId,
+          gatingPopulations: options.flowPopulations,
+        }),
+      options.flowXParam,
+      options.flowYParam,
     );
   },
 };
@@ -132,15 +193,20 @@ const pseudocolorPlot: GraphModule = {
     if (!options.flowSampleId || !options.flowXParam || !options.flowYParam) {
       return axesOnly(options.flowXParam ?? "", options.flowYParam ?? "", options);
     }
-    return asFigure(
-      buildFlowPseudocolorPlot({
-        sampleId: options.flowSampleId,
-        xParam: options.flowXParam,
-        yParam: options.flowYParam,
-        bins: options.flowBins,
-        downsampleCap: options.flowDownsampleCap,
-      }),
+    return safeBuild(
       options,
+      () =>
+        buildFlowPseudocolorPlot({
+          sampleId: options.flowSampleId!,
+          xParam: options.flowXParam!,
+          yParam: options.flowYParam!,
+          bins: options.flowBins,
+          downsampleCap: options.flowDownsampleCap,
+          populationId: options.flowPopulationId,
+          gatingPopulations: options.flowPopulations,
+        }),
+      options.flowXParam,
+      options.flowYParam,
     );
   },
 };
@@ -155,13 +221,19 @@ const flowHistogram: GraphModule = {
     if (!options.flowSampleId || !options.flowXParam) {
       return axesOnly(options.flowXParam ?? "", "Count", options);
     }
-    return asFigure(
-      buildFlowHistogram({
-        sampleId: options.flowSampleId,
-        param: options.flowXParam,
-        bins: options.flowBins,
-      }),
+    return safeBuild(
       options,
+      () =>
+        buildFlowHistogram({
+          sampleId: options.flowSampleId!,
+          param: options.flowXParam!,
+          bins: options.flowBins,
+          populationId: options.flowPopulationId,
+          overlayPopulationIds: options.flowPopulationIds,
+          gatingPopulations: options.flowPopulations,
+        }),
+      options.flowXParam,
+      "Count",
     );
   },
 };

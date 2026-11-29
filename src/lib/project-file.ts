@@ -274,9 +274,14 @@ const DATA_KEYS = Object.keys({
 } satisfies Record<keyof TableData, 1>);
 
 // Graph options without a default, by the kind of value they hold.
-type OptionalOption = {
-  [K in keyof GraphOptions]-?: undefined extends GraphOptions[K] ? K : never;
-}[keyof GraphOptions];
+// Every optional GraphOptions key, except the render-time-only
+// `flowPopulations` (seq 450): the live gating tree is attached at
+// render time and never persisted — a saved copy would go stale the
+// moment a gate is edited.
+type OptionalOption = Exclude<
+  { [K in keyof GraphOptions]-?: undefined extends GraphOptions[K] ? K : never }[keyof GraphOptions],
+  "flowPopulations"
+>;
 // prettier-ignore
 const OPTIONAL_OPTIONS = {
   yMin: "number", yMax: "number", yStep: "number", xMin: "number", xMax: "number", xStep: "number", y2Min: "number", y2Max: "number", y2Step: "number", binWidth: "number",
@@ -284,6 +289,7 @@ const OPTIONAL_OPTIONS = {
   sigAnalysisId: "text", sigAnalysisIds: "texts", sigPairs: "texts", regAnalysisId: "text", demingAnalysisId: "text", coxAnalysisId: "text", ttestAnalysisId: "text", poissonAnalysisId: "text", smoothAnalysisId: "text", pcaAnalysisId: "text", kmeansAnalysisId: "text", hclustAnalysisId: "text", monteCarloAnalysisId: "text", xVariable: "text", yVariable: "text", bubbleSizeVariable: "text", bubbleColorVariable: "text",
   volcanoX: "text", volcanoY: "text", volcanoLabel: "text", volcanoGroupA: "text", volcanoGroupB: "text", rightYDataset: "text", y2Label: "text",
   flowSampleId: "text", flowXParam: "text", flowYParam: "text", flowBins: "number", flowDownsampleCap: "number",
+  flowPopulationId: "text", flowPopulationIds: "texts",
   palette: "palette", series: "styles", points: "pointStyles", outlineColor: "color", pointOutlineColor: "color", errorColor: "color",
   legend: "place", note: "place", refLines: "refLines", sets: "texts",
   xNumberFormat: "numberFormat", yNumberFormat: "numberFormat", y2NumberFormat: "numberFormat",
@@ -2536,8 +2542,9 @@ export function parseProjectFile(
   const childOrder = Object.fromEntries(
     rootOrder
       // Orphaned analyses live at the root but hold no children, so they get no
-      // order list (a file that never had one still opens unedited).
-      .filter((id) => nodeOf(id)?.type === "table" || nodeOf(id)?.type === "figure")
+      // order list (a file that never had one still opens unedited). Samples
+      // hold their flow graphs (seq 450), like tables hold theirs.
+      .filter((id) => nodeOf(id)?.type === "table" || nodeOf(id)?.type === "figure" || nodeOf(id)?.type === "sample")
       .map((tableId) => {
       const children = Object.values(nodes)
         .filter((n) => n.parentId === tableId)

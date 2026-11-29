@@ -21,7 +21,10 @@
 // `source_table_ids` (same table type as the primary — see
 // `src/lib/multi-table.ts`), and `titer_update_graph` takes them to
 // change a graph's sources.
-import { GRAPH_OPTIONS_BY_TABLE, newGraphOptions } from "../views/graphs";
+import { GRAPH_OPTIONS_BY_TABLE, FLOW_GRAPH_OPTIONS, newGraphOptions } from "../views/graphs";
+import { isFlowGraphType } from "../views/graphs/flow-plots";
+import { isFlowEnabled } from "../flow/feature-flag";
+import { readFlowSample, type FlowSampleRef } from "../flow/sample";
 import { validateGraphSources } from "../lib/multi-table";
 import { PALETTES, paletteNamed, savedPalette } from "../lib/palettes";
 import {
@@ -292,6 +295,13 @@ const STRING_FIELDS = [
   "pointOutlineColor",
   "errorColor",
   "lettersColor",
+  // FlowJo (seq 450): the sample + parameters + single-population pick of
+  // a flow graph. `flowPopulationIds` (the histogram overlays) is a list,
+  // validated beside `sigAnalysisIds` below.
+  "flowSampleId",
+  "flowXParam",
+  "flowYParam",
+  "flowPopulationId",
 ];
 
 /** The options that name a sibling analysis (see `GraphOptions`): the
@@ -330,6 +340,9 @@ const GRAPH_OPTION_KEYS = [
   ...LINK_FIELDS,
   ...CONSTANT_HOOK_FIELDS,
   "sigAnalysisIds",
+  // FlowJo (seq 450): the histogram's overlaid populations — a list,
+  // validated beside `sigAnalysisIds`.
+  "flowPopulationIds",
   "sigPairs",
   "sets",
   "refLines",
@@ -582,6 +595,13 @@ function validateGraphOptions(
       if (!Array.isArray(value) || !value.every((v) => typeof v === "string" && v))
         throw jobErr(job, `option “sigAnalysisIds” must be a list of analysis ids (strings).`);
       for (const id of value) checkLink(job, key, id, state, tableId, warnings);
+      options[key] = [...new Set(value)];
+    } else if (key === "flowPopulationIds") {
+      // FlowJo (seq 450): the histogram's overlaid populations — a list of
+      // population ids; whether they exist in the sample's gating tree is
+      // the caller's check (build/update validate against the sample).
+      if (!Array.isArray(value) || !value.every((v) => typeof v === "string" && v))
+        throw jobErr(job, `option “flowPopulationIds” must be a list of population ids (strings).`);
       options[key] = [...new Set(value)];
     } else if (CONSTANT_HOOK_FIELDS.includes(key)) {
       if (typeof value !== "string" || !value) throw jobErr(job, `option “${key}” must be an info constant's name.`);
@@ -882,11 +902,49 @@ const publicPanel = (p: FigurePanel) => ({
 
 // ── The nine jobs ────────────────────────────────────────────────────
 
+// ── FlowJo (seq 450) ────────────────────────────────────────────────
+
+/** A flow graph's options against its sample: the named parameters must
+ *  be the sample's, the named populations must be in its gating tree, and
+ *  the sample is always the graph's parent — a flow graph never plots
+ *  another sample. Missing picks default to the sample's first two
+ *  parameters (histogram: the first only), as the UI's create-graph path
+ *  does. Returns the effective flow picks (defaults filled in). */
+function validateFlowGraphOptions(
+  job: McpJob,
+  graphType: GraphType,
+  parentId: string,
+  ref: FlowSampleRef,
+  options: Partial<GraphOptions>,
+): { flowSampleId: string; flowXParam: string; flowYParam?: string } {
+  const paramNames = ref.parameters.map((p) => p.name);
+  if (!paramNames.length) throw jobErr(job, `sample “${ref.name}” has no parameters to plot.`);
+  const xParam = options.flowXParam ?? paramNames[0];
+  if (!paramNames.includes(xParam))
+    throw jobErr(job, `“${xParam}” is not a parameter of sample “${ref.name}” — the parameters are: ${paramNames.join(", ")}.`);
+  const isHistogram = graphType === "flow-histogram";
+  const yParam = isHistogram ? undefined : (options.flowYParam ?? paramNames[1] ?? paramNames[0]);
+  if (yParam !== undefined && !paramNames.includes(yParam))
+    throw jobErr(job, `“${yParam}” is not a parameter of sample “${ref.name}” — the parameters are: ${paramNames.join(", ")}.`);
+  const popIds = new Set((ref.gating?.populations ?? []).map((p) => p.id));
+  const popId = options.flowPopulationId;
+  if (popId !== undefined && !popIds.has(popId))
+    throw jobErr(job, `no population “${popId}” in sample “${ref.name}” — run titer_flow_population_stats to see its populations.`);
+  for (const id of options.flowPopulationIds ?? []) {
+    if (!popIds.has(id))
+      throw jobErr(job, `no population “${id}” in sample “${ref.name}” — run titer_flow_population_stats to see its populations.`);
+  }
+  return { flowSampleId: parentId, flowXParam: xParam, ...(yParam !== undefined ? { flowYParam: yParam } : {}) };
+}
+
 /** `titer_build_graph`: a graph of `graph_type` on `table_id`, with a
  *  partial `GraphOptions` over the type's defaults (incl. its palette
  *  and the table's error format, exactly as the UI's create-graph path).
  *  `source_table_ids` (#48) adds further tables of the same type, whose
  *  data sets the graph also plots — see `src/lib/multi-table.ts`.
+ *  A flow graph (`flow-*`) takes a sample node as `table_id` instead:
+ *  the graph is parented under the sample and plots it (FlowJo on, and
+ *  the parameters / populations named in `options` must be the sample's).
  *  Synchronous — the builders are pure TS over table data + cached
  *  results. */
 export function executeBuildGraph(job: McpJob, deps: GraphJobDeps): GraphJobOutcome {
@@ -898,6 +956,29 @@ export function executeBuildGraph(job: McpJob, deps: GraphJobDeps): GraphJobOutc
   const state = deps.getState();
   const table = state.nodes[tableId];
   if (!table) throw jobErr(job, `no table with id “${tableId}” — run titer_list_tables to see the tables.`);
+  // FlowJo (seq 450): a sample parent takes a flow graph, not a table
+  // graph — the graph is parented under the sample it plots.
+  if (table.type === "sample") {
+    if (!isFlowGraphType(graphType as GraphType))
+      throw jobErr(
+        job,
+        `“${graphType}” is not a flow graph — a sample takes: ${FLOW_GRAPH_OPTIONS.map((o) => o.value).join(", ")}.`,
+      );
+    if (!isFlowEnabled()) throw jobErr(job, `FlowJo is off — turn it on in Preferences to make flow graphs.`);
+    const ref = readFlowSample(table.flowSample);
+    if (!ref) throw jobErr(job, `sample “${table.name}” has no flow data recorded.`);
+    if (args.source_table_ids !== undefined && args.source_table_ids !== null)
+      throw jobErr(job, `a flow graph plots one sample — “source_table_ids” does not apply.`);
+    const { options, warnings } = validateGraphOptions(job, args.options, state, undefined);
+    const flow = validateFlowGraphOptions(job, graphType as GraphType, tableId, ref, options);
+    const merged: GraphOptions = { ...newGraphOptions(graphType as GraphType), ...options, ...flow };
+    const createGraph = need(job, deps.createGraph, "create a graph");
+    const graphId = createGraph(tableId, graphType as GraphType, merged);
+    if (name !== undefined) need(job, deps.renameNode, "rename a graph")(graphId, name);
+    const result: Record<string, unknown> = { project_id: job.project_id, graph_id: graphId, graph_type: graphType };
+    if (warnings.length) result.warnings = warnings;
+    return { result, created: { graph_id: graphId } };
+  }
   if (table.type !== "table") throw jobErr(job, `“${table.name}” is a ${table.type}, not a table.`);
   const tableType = table.tableType;
   if (!tableType) throw jobErr(job, `table “${table.name}” has no table type recorded.`);
@@ -955,6 +1036,20 @@ export function executeUpdateGraph(job: McpJob, deps: GraphJobDeps): GraphJobOut
   if (node.type !== "graph") throw jobErr(job, `“${node.name}” is a ${node.type}, not a graph.`);
   const tableId = node.parentId && state.nodes[node.parentId]?.type === "table" ? node.parentId : undefined;
   const { options, warnings } = validateGraphOptions(job, args.options, state, tableId);
+  // FlowJo (seq 450): a flow graph's options name its sample's parameters
+  // and populations — validate the merged picks (current + this patch,
+  // for the target type) before anything lands, and keep the effective
+  // picks (defaults filled in) to carry into the dispatch below, so a
+  // histogram changing into a 2-D type gains its Y parameter.
+  const sampleId = node.parentId && state.nodes[node.parentId]?.type === "sample" ? node.parentId : undefined;
+  let flowPicks: { flowSampleId: string; flowXParam: string; flowYParam?: string } | undefined;
+  if (sampleId && args.options !== undefined) {
+    const ref = readFlowSample(state.nodes[sampleId].flowSample);
+    if (ref) {
+      const merged: GraphOptions = { ...DEFAULT_GRAPH_OPTIONS, ...(node.graphOptions ?? {}), ...options };
+      flowPicks = validateFlowGraphOptions(job, (graphType ?? node.graphType) as GraphType, sampleId, ref, merged);
+    }
+  }
   // A source change is validated before anything is dispatched, so a bad
   // source list aborts before a type change (or an options change) lands —
   // the three parts of one call (graph_type, source_table_ids, options)
@@ -983,22 +1078,34 @@ export function executeUpdateGraph(job: McpJob, deps: GraphJobDeps): GraphJobOut
   }
   const result: Record<string, unknown> = { project_id: job.project_id, graph_id: graphId };
   if (typeChange) {
-    const table = tableId ? state.nodes[tableId] : undefined;
-    const tableType = table?.type === "table" ? table.tableType : undefined;
-    if (!tableType) throw jobErr(job, `graph “${node.name}” has no data table, so its type can't change.`);
-    const offered = GRAPH_OPTIONS_BY_TABLE[tableType];
-    if (!offered.some((o) => o.value === graphType))
-      throw jobErr(
-        job,
-        `“${graphType}” is not a graph type for a ${TABLE_TYPE_LABELS[tableType]} table — the types are: ${offered
-          .map((o) => o.value)
-          .join(", ")}.`,
-      );
+    if (sampleId) {
+      // A flow graph changes between flow types only.
+      if (!isFlowGraphType(graphType as GraphType))
+        throw jobErr(
+          job,
+          `“${graphType}” is not a flow graph — a graph under a sample takes: ${FLOW_GRAPH_OPTIONS.map((o) => o.value).join(", ")}.`,
+        );
+      if (!isFlowEnabled()) throw jobErr(job, `FlowJo is off — turn it on in Preferences to change a flow graph's type.`);
+    } else if (isFlowGraphType(graphType as GraphType)) {
+      throw jobErr(job, `“${graphType}” is a flow graph — it needs a sample parent, and graph “${node.name}” hangs off a table.`);
+    } else {
+      const table = tableId ? state.nodes[tableId] : undefined;
+      const tableType = table?.type === "table" ? table.tableType : undefined;
+      if (!tableType) throw jobErr(job, `graph “${node.name}” has no data table, so its type can't change.`);
+      const offered = GRAPH_OPTIONS_BY_TABLE[tableType];
+      if (!offered.some((o) => o.value === graphType))
+        throw jobErr(
+          job,
+          `“${graphType}” is not a graph type for a ${TABLE_TYPE_LABELS[tableType]} table — the types are: ${offered
+            .map((o) => o.value)
+            .join(", ")}.`,
+        );
+    }
     const change = need(job, deps.changeGraphType, "change a graph's type");
     if (args.options === undefined) {
       change(graphId, graphType as GraphType);
     } else {
-      const merged: GraphOptions = { ...DEFAULT_GRAPH_OPTIONS, ...(node.graphOptions ?? {}), ...options };
+      const merged: GraphOptions = { ...DEFAULT_GRAPH_OPTIONS, ...(node.graphOptions ?? {}), ...options, ...(flowPicks ?? {}) };
       change(graphId, graphType as GraphType, merged);
     }
     result.graph_type = graphType;
@@ -1008,7 +1115,7 @@ export function executeUpdateGraph(job: McpJob, deps: GraphJobDeps): GraphJobOut
     result.source_table_ids = [...sourceTableIds];
   }
   if (args.options !== undefined && !typeChange) {
-    const merged: GraphOptions = { ...DEFAULT_GRAPH_OPTIONS, ...(node.graphOptions ?? {}), ...options };
+    const merged: GraphOptions = { ...DEFAULT_GRAPH_OPTIONS, ...(node.graphOptions ?? {}), ...options, ...(flowPicks ?? {}) };
     need(job, deps.updateGraph, "update a graph")(graphId, merged);
   }
   if (warnings.length) result.warnings = warnings;

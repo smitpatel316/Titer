@@ -55,22 +55,27 @@ export interface FlowTransformRef {
   params: Record<string, number>;
 }
 
-/** A 1-D range gate on one parameter (seq 449, F2c): half-open [min, max)
- *  — the lower bound is inclusive, the upper exclusive — so a pair of
- *  gates at the same cut partitions the events with no overlap and no gap.
- *  Phase 3 adds gate geometry as new `kind`s; the forgiving reader drops
- *  an unknown kind, never trusts it. */
-export interface FlowPopulationPredicate {
-  kind: "range";
-  param: string;
-  min?: number;
-  max?: number;
-}
+/** A gate selecting a population from its parent (seq 449, F2c + F3):
+ *  half-open [min, max) for `range` — the lower bound inclusive, the
+ *  upper exclusive — so a pair of gates at the same cut partitions the
+ *  events with no overlap and no gap; inclusive bounds for `rect`;
+ *  point-in-polygon (boundary inside) for `polygon`; the rotated
+ *  ellipse interior for `ellipse`; one quadrant for `quadrant`; a
+ *  combination of sibling populations for `boolean` (NOT takes exactly
+ *  one id). Gates evaluate on compensated + transformed values — the
+ *  same values the plot shows. The forgiving reader drops an unknown
+ *  kind, never trusts it. */
+export type FlowPopulationPredicate =
+  | { kind: "range"; param: string; min?: number; max?: number }
+  | { kind: "rect"; xParam: string; yParam: string; xMin: number; xMax: number; yMin: number; yMax: number }
+  | { kind: "polygon"; xParam: string; yParam: string; vertices: [number, number][] }
+  | { kind: "ellipse"; xParam: string; yParam: string; cx: number; cy: number; rx: number; ry: number; rotation?: number }
+  | { kind: "quadrant"; xParam: string; yParam: string; xThreshold: number; yThreshold: number; quadrant: "Q1" | "Q2" | "Q3" | "Q4" }
+  | { kind: "boolean"; op: "and" | "or" | "not"; populationIds: string[] };
 
-/** One gated population. F1a only carries the tree shape: gate geometry
- *  (rect / polygon / ellipse / quadrant) is the gating lane's job (F3).
- *  F2c adds the 1-D range predicate — enough to select a population for
- *  statistics before geometry exists. */
+/** One gated population. F1a only carries the tree shape; F2c adds the
+ *  1-D range predicate, and F3 the gate geometry (`rect` / `polygon` /
+ *  `ellipse` / `quadrant` / `boolean` — see `FlowPopulationPredicate`). */
 export interface FlowPopulationRef {
   id: string;
   name: string;
@@ -181,13 +186,92 @@ function readTransforms(raw: unknown): FlowTransformRef[] | undefined {
 
 function readPredicate(raw: unknown): FlowPopulationPredicate | undefined {
   if (!isObj(raw)) return undefined;
-  if (raw.kind !== "range") return undefined;
-  const param = nonEmptyString(raw.param);
-  if (!param) return undefined;
-  const min = isFiniteNumber(raw.min) ? (raw.min as number) : undefined;
-  const max = isFiniteNumber(raw.max) ? (raw.max as number) : undefined;
-  if (min !== undefined && max !== undefined && min > max) return undefined;
-  return defined({ kind: "range" as const, param, min, max });
+  // A 1-D range gate: half-open [min, max).
+  if (raw.kind === "range") {
+    const param = nonEmptyString(raw.param);
+    if (!param) return undefined;
+    const min = isFiniteNumber(raw.min) ? (raw.min as number) : undefined;
+    const max = isFiniteNumber(raw.max) ? (raw.max as number) : undefined;
+    if (min !== undefined && max !== undefined && min > max) return undefined;
+    return defined({ kind: "range" as const, param, min, max });
+  }
+  // A rectangular gate on two parameters: inclusive bounds.
+  if (raw.kind === "rect") {
+    const xParam = nonEmptyString(raw.xParam);
+    const yParam = nonEmptyString(raw.yParam);
+    if (!xParam || !yParam) return undefined;
+    const xMin = raw.xMin;
+    const xMax = raw.xMax;
+    const yMin = raw.yMin;
+    const yMax = raw.yMax;
+    if (!isFiniteNumber(xMin) || !isFiniteNumber(xMax) || !isFiniteNumber(yMin) || !isFiniteNumber(yMax)) {
+      return undefined;
+    }
+    if ((xMin as number) > (xMax as number) || (yMin as number) > (yMax as number)) return undefined;
+    return { kind: "rect", xParam, yParam, xMin: xMin as number, xMax: xMax as number, yMin: yMin as number, yMax: yMax as number };
+  }
+  // A polygon gate: >= 3 vertices, closed implicitly, boundary inside.
+  if (raw.kind === "polygon") {
+    const xParam = nonEmptyString(raw.xParam);
+    const yParam = nonEmptyString(raw.yParam);
+    if (!xParam || !yParam || !Array.isArray(raw.vertices) || raw.vertices.length < 3) return undefined;
+    const vertices: [number, number][] = [];
+    for (const v of raw.vertices as unknown[]) {
+      if (!Array.isArray(v) || v.length !== 2 || !isFiniteNumber(v[0]) || !isFiniteNumber(v[1])) return undefined;
+      vertices.push([v[0] as number, v[1] as number]);
+    }
+    return { kind: "polygon", xParam, yParam, vertices };
+  }
+  // An ellipse gate: rotation in degrees, default 0.
+  if (raw.kind === "ellipse") {
+    const xParam = nonEmptyString(raw.xParam);
+    const yParam = nonEmptyString(raw.yParam);
+    if (!xParam || !yParam) return undefined;
+    const cx = raw.cx;
+    const cy = raw.cy;
+    const rx = raw.rx;
+    const ry = raw.ry;
+    if (!isFiniteNumber(cx) || !isFiniteNumber(cy) || !isFiniteNumber(rx) || !isFiniteNumber(ry)) return undefined;
+    if ((rx as number) <= 0 || (ry as number) <= 0) return undefined;
+    const rotation = isFiniteNumber(raw.rotation) ? (raw.rotation as number) : undefined;
+    return defined({
+      kind: "ellipse" as const,
+      xParam,
+      yParam,
+      cx: cx as number,
+      cy: cy as number,
+      rx: rx as number,
+      ry: ry as number,
+      rotation,
+    });
+  }
+  // A quadrant gate: one predicate selects one quadrant (Q1 upper right,
+  // Q2 upper left, Q3 lower left, Q4 lower right; the thresholds are
+  // inclusive on the upper/right sides).
+  if (raw.kind === "quadrant") {
+    const xParam = nonEmptyString(raw.xParam);
+    const yParam = nonEmptyString(raw.yParam);
+    if (!xParam || !yParam) return undefined;
+    const xThreshold = raw.xThreshold;
+    const yThreshold = raw.yThreshold;
+    if (!isFiniteNumber(xThreshold) || !isFiniteNumber(yThreshold)) return undefined;
+    const quadrant = oneOf(["Q1", "Q2", "Q3", "Q4"] as const, raw.quadrant);
+    if (!quadrant) return undefined;
+    return { kind: "quadrant", xParam, yParam, xThreshold: xThreshold as number, yThreshold: yThreshold as number, quadrant };
+  }
+  // A boolean gate over sibling populations: NOT takes exactly one id.
+  if (raw.kind === "boolean") {
+    const op = oneOf(["and", "or", "not"] as const, raw.op);
+    if (!op) return undefined;
+    if (!Array.isArray(raw.populationIds) || raw.populationIds.length === 0) return undefined;
+    const populationIds = (raw.populationIds as unknown[]).filter(
+      (id): id is string => typeof id === "string" && id !== "",
+    );
+    if (populationIds.length !== (raw.populationIds as unknown[]).length) return undefined;
+    if (op === "not" && populationIds.length !== 1) return undefined;
+    return { kind: "boolean", op, populationIds };
+  }
+  return undefined;
 }
 
 function readGating(raw: unknown): FlowGatingRef | undefined {

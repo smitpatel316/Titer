@@ -48477,6 +48477,433 @@ check("flow-f1b: density-plot viewer (dot / density / contour / pseudocolor / hi
   loadFixtureSample(20000, 42);
 });
 
+// flow-f3-plots (seq 450): the plot surface end to end — a gated density /
+// contour / dot / pseudocolor plot plus overlaid per-population histograms,
+// created through the UI path (the registry modules + the export builder,
+// with the live gating tree attached) and through MCP
+// (`titer_build_graph` on a sample parent). The plot's membership is
+// exactly the stats engine's (`resolvePopulationIndices`); the histogram
+// bins are the population's events. Pre-fix this fails: the builders take
+// no population, no picker offers a flow graph, MCP refuses a sample
+// parent, the export builder needs a table, and the viewer store is empty
+// in the import session.
+check("flow-f3-plots: gated density/contour/dot/pseudocolor + overlaid per-population histograms, via the UI path and MCP", async () => {
+  // The gating tree: one population per predicate kind in the contract —
+  // range, rect, quadrant, boolean, polygon, ellipse — over the fixture's
+  // CD4+ cluster (6000 events) and its CD8- rest (14000).
+  const pops: FlowPopulationRef[] = [
+    { id: "root", name: "All events", parentId: null },
+    { id: "cd4pos", name: "CD4+", parentId: "root", predicate: { kind: "range", param: "CD4", min: 1000 } },
+    { id: "cd4neg", name: "CD4-", parentId: "root", predicate: { kind: "range", param: "CD4", max: 1000 } },
+    { id: "cd8neg", name: "CD8-", parentId: "root", predicate: { kind: "range", param: "CD8", max: 1000 } },
+    { id: "cd4pos_cd8neg", name: "CD4+ CD8-", parentId: "cd4pos", predicate: { kind: "range", param: "CD8", max: 1000 } },
+    {
+      id: "cd4pos_cd8neg_rect",
+      name: "CD4+ CD8- (rect)",
+      parentId: "cd4pos",
+      predicate: { kind: "rect", xParam: "CD4", yParam: "CD8", xMin: 1000, xMax: 100000, yMin: 0, yMax: 1000 },
+    },
+    {
+      id: "q4",
+      name: "Q4",
+      parentId: "root",
+      predicate: { kind: "quadrant", xParam: "CD4", yParam: "CD8", xThreshold: 1000, yThreshold: 1000, quadrant: "Q4" },
+    },
+    {
+      id: "cd4pos_and_cd8neg",
+      name: "CD4+ and CD8-",
+      parentId: "root",
+      predicate: { kind: "boolean", op: "and", populationIds: ["cd4pos", "cd8neg"] },
+    },
+    {
+      id: "cd4pos_poly",
+      name: "CD4+ (polygon)",
+      parentId: "root",
+      predicate: {
+        kind: "polygon",
+        xParam: "CD4",
+        yParam: "CD8",
+        vertices: [
+          [1000, 0],
+          [30000, 0],
+          [1000, 1000],
+        ],
+      },
+    },
+    {
+      id: "cd4pos_ellipse",
+      name: "CD4+ (ellipse)",
+      parentId: "root",
+      predicate: { kind: "ellipse", xParam: "CD4", yParam: "CD8", cx: 8000, cy: 100, rx: 8000, ry: 500 },
+    },
+  ];
+  loadFixtureSample(20000, 42);
+
+  // 1. The engine oracle: every population's membership, on the fixture.
+  const statsMod = await import("../src/flow/stats");
+  const { columns, paramNames } = generateFixtureSample();
+  const engine = statsMod.resolvePopulationIndices(columns, paramNames, pops);
+  const engineCount = (id: string) => engine.get(id)?.length ?? -1;
+  strictEqual(engineCount("root"), 20000);
+  strictEqual(engineCount("cd4pos"), 6000);
+  strictEqual(engineCount("cd4neg"), 14000);
+  strictEqual(engineCount("cd4pos_cd8neg"), 6000);
+  strictEqual(engineCount("cd4pos_cd8neg_rect"), engineCount("cd4pos_cd8neg"), "the rect gate selects the same set as the range gates");
+  strictEqual(engineCount("q4"), 6000, "Q4 (CD4 >= 1000, CD8 < 1000) is the CD4+ cluster");
+  strictEqual(engineCount("cd4pos_and_cd8neg"), 6000, "the boolean AND selects the same set");
+  ok(engineCount("cd4pos_poly") > 100, "the polygon gate is not vacuous");
+  ok(engineCount("cd4pos_ellipse") > 100, "the ellipse gate is not vacuous");
+
+  // 2. The viewers, restricted to one population: the plotted membership
+  //    is the engine's — the dot plot draws exactly the population's
+  //    events (capped), the density / contour grids hold the population's
+  //    mass, and every plotted point lies inside the gate.
+  const zSum = (fig: unknown) => ((fig as { data: { z: number[][] }[] }).data[0]!.z).flat().reduce((s, v) => s + v, 0);
+  const near = (got: number, want: number, what: string) =>
+    ok(Math.abs(got - want) / want < 0.1, `${what}: got ${got}, want ~${want}`);
+  const inside = (xs: number[], ys: number[], test: (x: number, y: number) => boolean, what: string) =>
+    ok(xs.every((x, i) => test(x, ys[i]!), what), `every plotted point of ${what} lies inside the gate`);
+  for (const id of ["cd4pos", "cd4pos_cd8neg_rect", "q4", "cd4pos_and_cd8neg", "cd4pos_poly", "cd4pos_ellipse"]) {
+    const count = engineCount(id);
+    const dot = buildFlowDotPlot({ sampleId: FLOW_FIXTURE_SAMPLE_ID, xParam: "CD4", yParam: "CD8", populationId: id, gatingPopulations: pops });
+    const xs = (dot.data[0] as { x: number[] }).x;
+    const ys = (dot.data[0] as { y: number[] }).y;
+    strictEqual(xs.length, Math.min(count, FLOW_SCATTER_CAP), `the ${id} dot plot draws the population, capped`);
+    strictEqual(ys.length, xs.length);
+    const density = buildFlowDensityPlot({ sampleId: FLOW_FIXTURE_SAMPLE_ID, xParam: "CD4", yParam: "CD8", bins: 64, populationId: id, gatingPopulations: pops });
+    near(zSum(density), count, `the ${id} density grid holds the population's mass`);
+    const contour = buildFlowContourPlot({ sampleId: FLOW_FIXTURE_SAMPLE_ID, xParam: "CD4", yParam: "CD8", bins: 64, populationId: id, gatingPopulations: pops });
+    near(zSum(contour), count, `the ${id} contour grid holds the population's mass`);
+    const pseudo = buildFlowPseudocolorPlot({ sampleId: FLOW_FIXTURE_SAMPLE_ID, xParam: "CD4", yParam: "CD8", populationId: id, gatingPopulations: pops });
+    strictEqual(((pseudo.data[0] as { x: number[] }).x).length, Math.min(count, FLOW_SCATTER_CAP), `the ${id} pseudocolor plot draws the population, capped`);
+  }
+  const cd4Dot = buildFlowDotPlot({ sampleId: FLOW_FIXTURE_SAMPLE_ID, xParam: "CD4", yParam: "CD8", populationId: "cd4pos", gatingPopulations: pops });
+  inside((cd4Dot.data[0] as { x: number[] }).x, (cd4Dot.data[0] as { y: number[] }).y, (x) => x >= 1000, "CD4+ dot");
+  const rectDot = buildFlowDotPlot({ sampleId: FLOW_FIXTURE_SAMPLE_ID, xParam: "CD4", yParam: "CD8", populationId: "cd4pos_cd8neg_rect", gatingPopulations: pops });
+  inside((rectDot.data[0] as { x: number[] }).x, (rectDot.data[0] as { y: number[] }).y, (x, y) => x >= 1000 && x <= 100000 && y >= 0 && y <= 1000, "rect dot");
+  const q4Dot = buildFlowDotPlot({ sampleId: FLOW_FIXTURE_SAMPLE_ID, xParam: "CD4", yParam: "CD8", populationId: "q4", gatingPopulations: pops });
+  inside((q4Dot.data[0] as { x: number[] }).x, (q4Dot.data[0] as { y: number[] }).y, (x, y) => x >= 1000 && y < 1000, "Q4 dot");
+  // Unrestricted, the same builders still draw the whole sample.
+  near(zSum(buildFlowDensityPlot({ sampleId: FLOW_FIXTURE_SAMPLE_ID, xParam: "CD4", yParam: "CD8", bins: 64 })), 20000, "the unrestricted density grid");
+  throws(
+    () => buildFlowDotPlot({ sampleId: FLOW_FIXTURE_SAMPLE_ID, xParam: "CD4", yParam: "CD8", populationId: "no-such-pop", gatingPopulations: pops }),
+    /unknown population/,
+  );
+
+  // 3. Histogram overlays from the gating tree: one trace per population,
+  //    each trace's bins summing to that population's events.
+  const histFig = buildFlowHistogram({
+    sampleId: FLOW_FIXTURE_SAMPLE_ID,
+    param: "CD4",
+    bins: 32,
+    overlayPopulationIds: ["cd4pos", "cd4neg"],
+    gatingPopulations: pops,
+  });
+  strictEqual(histFig.data.length, 2, "one bar trace per overlaid population");
+  const overlayCounts = histFig.data.map((t) => ((t as { y: number[] }).y).reduce((s, v) => s + v, 0));
+  deepStrictEqual(overlayCounts, [6000, 14000], "each overlay trace sums to its population's events");
+  const singleHist = buildFlowHistogram({
+    sampleId: FLOW_FIXTURE_SAMPLE_ID,
+    param: "CD4",
+    bins: 32,
+    populationId: "cd4pos",
+    gatingPopulations: pops,
+  });
+  strictEqual(singleHist.data.length, 1);
+  strictEqual(((singleHist.data[0] as { y: number[] }).y).reduce((s, v) => s + v, 0), 6000);
+
+  // 4. The UI path: the registry modules build the same restricted plots
+  //    from graph options (the graph view's call), and the export builder
+  //    draws them too — a flow graph needs no table parent anywhere.
+  const regDensity = GRAPHS["flow-density-plot"].build(
+    [],
+    { ...DEFAULT_GRAPH_OPTIONS, flowSampleId: FLOW_FIXTURE_SAMPLE_ID, flowXParam: "CD4", flowYParam: "CD8", flowPopulationId: "cd4pos", flowPopulations: pops } as never,
+    paintOf(DEFAULT_GRAPH_OPTIONS, 1),
+  );
+  near(zSum(regDensity), 6000, "the registry density module, restricted");
+  const regHist = GRAPHS["flow-histogram"].build(
+    [],
+    { ...DEFAULT_GRAPH_OPTIONS, flowSampleId: FLOW_FIXTURE_SAMPLE_ID, flowXParam: "CD4", flowPopulationIds: ["cd4pos", "cd4neg"], flowPopulations: pops } as never,
+    paintOf(DEFAULT_GRAPH_OPTIONS, 1),
+  );
+  strictEqual(regHist.data.length, 2, "the registry histogram module overlays two populations");
+  const ref: FlowSampleRef = {
+    sampleId: FLOW_FIXTURE_SAMPLE_ID,
+    sourcePath: "",
+    sourceKind: "fcs",
+    name: "Fixture",
+    eventCount: 20000,
+    parameters: paramNames.map((name) => ({ name })),
+    gating: { populations: pops },
+  };
+  const sampleNode = createSampleNode(FLOW_FIXTURE_SAMPLE_ID, "Fixture", ref);
+  const graphNode: ProjectNode = {
+    id: "graph_1",
+    type: "graph",
+    name: "Density",
+    parentId: FLOW_FIXTURE_SAMPLE_ID,
+    graphType: "flow-density-plot",
+    graphOptions: { ...DEFAULT_GRAPH_OPTIONS, flowSampleId: FLOW_FIXTURE_SAMPLE_ID, flowXParam: "CD4", flowYParam: "CD8", flowPopulationId: "cd4pos" },
+  };
+  const nodes = { [FLOW_FIXTURE_SAMPLE_ID]: sampleNode, graph_1: graphNode };
+  const exported = buildBaseFigure(graphNode, nodes);
+  ok(exported, "the export builder draws a flow graph");
+  near(zSum(exported!), 6000, "the exported density grid holds the population's mass");
+  const full = await buildGraphFigure(graphNode, nodes);
+  ok(full.figure, "the full-figure builder draws a flow graph");
+  deepStrictEqual(full.overlays, [], "a flow graph takes no analysis overlays");
+  const panel = buildPanelFigure(graphNode, nodes);
+  ok(panel, "a figure panel draws a flow graph");
+  near(zSum(panel!), 6000, "the panel density grid holds the population's mass");
+
+  // 5. The picker surface: the sample's graph picker offers the five flow
+  //    graphs (while the toggle is on), and the flow helpers exist.
+  const graphsIndex = (await import("../src/views/graphs")) as unknown as {
+    FLOW_GRAPH_OPTIONS?: { value: string; label: string }[];
+  };
+  ok(graphsIndex.FLOW_GRAPH_OPTIONS, "src/views/graphs must export FLOW_GRAPH_OPTIONS (the sample's graph picker)");
+  deepStrictEqual(
+    graphsIndex.FLOW_GRAPH_OPTIONS!.map((o) => o.value),
+    ["flow-dot-plot", "flow-density-plot", "flow-contour-plot", "flow-pseudocolor-plot", "flow-histogram"],
+  );
+  const flowPlots = (await import("../src/views/graphs/flow-plots")) as unknown as {
+    isFlowGraphType?: (t: string) => boolean;
+    withFlowPopulations?: (o: GraphOptions, n: Record<string, ProjectNode>) => GraphOptions;
+  };
+  ok(typeof flowPlots.isFlowGraphType === "function", "flow-plots.ts must export isFlowGraphType");
+  strictEqual(flowPlots.isFlowGraphType!("flow-density-plot"), true);
+  strictEqual(flowPlots.isFlowGraphType!("xy-scatter"), false);
+  ok(typeof flowPlots.withFlowPopulations === "function", "flow-plots.ts must export withFlowPopulations");
+  strictEqual(
+    flowPlots.withFlowPopulations!({ flowSampleId: FLOW_FIXTURE_SAMPLE_ID } as never, nodes).flowPopulations?.length,
+    pops.length,
+    "withFlowPopulations attaches the sample's live gating tree",
+  );
+
+  // 6. The new predicate kinds survive the .hlx round-trip.
+  const payload: ProjectFilePayload = {
+    nodes: { [FLOW_FIXTURE_SAMPLE_ID]: sampleNode },
+    rootOrder: [FLOW_FIXTURE_SAMPLE_ID],
+    childOrder: {},
+    activeNodeId: FLOW_FIXTURE_SAMPLE_ID,
+  };
+  const back = parseProjectFile(JSON.parse(serializeProjectFile(payload)));
+  if ("error" in back) throw new Error(back.error);
+  const backRef = readFlowSample(back.project.nodes[FLOW_FIXTURE_SAMPLE_ID].flowSample);
+  deepStrictEqual(
+    backRef!.gating!.populations.map((p) => p.predicate ?? null),
+    pops.map((p) => p.predicate ?? null),
+    "the rect / quadrant / boolean / polygon / ellipse predicates must round-trip",
+  );
+
+  // 7. MCP: titer_build_graph on a sample parent, and titer_update_graph
+  //    on the flow graph — refused while the toggle is off.
+  try {
+    const mcpNodes: Record<string, ProjectNode> = { [FLOW_FIXTURE_SAMPLE_ID]: sampleNode };
+    const mcpState = {
+      nodes: mcpNodes,
+      rootOrder: [FLOW_FIXTURE_SAMPLE_ID],
+      childOrder: { [FLOW_FIXTURE_SAMPLE_ID]: [] },
+      activeNodeId: FLOW_FIXTURE_SAMPLE_ID,
+    };
+    const created: { parentId: string; graphType: string; options?: GraphOptions }[] = [];
+    const updated: { id: string; options: GraphOptions }[] = [];
+    const changed: { id: string; graphType: string; options?: GraphOptions }[] = [];
+    const deps: GraphJobDeps = {
+      getState: () => mcpState,
+      createGraph: (parentId, graphType, options) => {
+        created.push({ parentId, graphType, options });
+        const id = "graph_1";
+        mcpNodes[id] = { id, type: "graph", name: "G", parentId, graphType, graphOptions: options };
+        return id;
+      },
+      updateGraph: (id, options) => {
+        updated.push({ id, options });
+        mcpNodes[id] = { ...mcpNodes[id], graphOptions: options };
+      },
+      changeGraphType: (id, graphType, options) => {
+        changed.push({ id, graphType, options });
+        mcpNodes[id] = { ...mcpNodes[id], graphType, graphOptions: options ?? mcpNodes[id].graphOptions };
+      },
+    };
+    const job = (jobId: string, action: string, args: unknown) => ({
+      job_id: jobId,
+      project_id: "project-1",
+      action,
+      args,
+      status: "queued" as const,
+    });
+    throws(
+      () =>
+        executeBuildGraph(
+          job("job-f3-off", "build-graph", {
+            table_id: FLOW_FIXTURE_SAMPLE_ID,
+            graph_type: "flow-density-plot",
+            options: { flowXParam: "CD4", flowYParam: "CD8" },
+          }),
+          deps,
+        ),
+      /off/,
+      "the build must refuse while the flow toggle is off",
+    );
+    setFlowEnabled(true);
+    const out = executeBuildGraph(
+      job("job-f3-build", "build-graph", {
+        table_id: FLOW_FIXTURE_SAMPLE_ID,
+        graph_type: "flow-density-plot",
+        options: { flowXParam: "CD4", flowYParam: "CD8", flowPopulationId: "cd4pos" },
+      }),
+      deps,
+    );
+    strictEqual((out.result as { graph_id: string }).graph_id, "graph_1");
+    strictEqual(created.length, 1);
+    strictEqual(created[0]!.parentId, FLOW_FIXTURE_SAMPLE_ID);
+    strictEqual(created[0]!.graphType, "flow-density-plot");
+    strictEqual(created[0]!.options?.flowSampleId, FLOW_FIXTURE_SAMPLE_ID, "the graph plots its parent sample");
+    strictEqual(created[0]!.options?.flowXParam, "CD4");
+    strictEqual(created[0]!.options?.flowYParam, "CD8");
+    strictEqual(created[0]!.options?.flowPopulationId, "cd4pos");
+    // Missing picks default to the sample's first two parameters.
+    executeBuildGraph(
+      job("job-f3-defaults", "build-graph", { table_id: FLOW_FIXTURE_SAMPLE_ID, graph_type: "flow-dot-plot" }),
+      deps,
+    );
+    strictEqual(created[1]!.options?.flowXParam, "FSC-A");
+    strictEqual(created[1]!.options?.flowYParam, "SSC-A");
+    // Bad names are refused, not silently plotted.
+    throws(
+      () =>
+        executeBuildGraph(
+          job("job-f3-bad-pop", "build-graph", {
+            table_id: FLOW_FIXTURE_SAMPLE_ID,
+            graph_type: "flow-density-plot",
+            options: { flowPopulationId: "no-such-pop" },
+          }),
+          deps,
+        ),
+      /no population/,
+    );
+    throws(
+      () =>
+        executeBuildGraph(
+          job("job-f3-bad-param", "build-graph", {
+            table_id: FLOW_FIXTURE_SAMPLE_ID,
+            graph_type: "flow-density-plot",
+            options: { flowXParam: "Nope" },
+          }),
+          deps,
+        ),
+      /not a parameter/,
+    );
+    throws(
+      () =>
+        executeBuildGraph(
+          job("job-f3-not-flow", "build-graph", { table_id: FLOW_FIXTURE_SAMPLE_ID, graph_type: "xy-scatter" }),
+          deps,
+        ),
+      /not a flow graph/,
+    );
+    // A histogram build takes overlay populations.
+    executeBuildGraph(
+      job("job-f3-hist", "build-graph", {
+        table_id: FLOW_FIXTURE_SAMPLE_ID,
+        graph_type: "flow-histogram",
+        options: { flowXParam: "CD4", flowPopulationIds: ["cd4pos", "cd4neg"] },
+      }),
+      deps,
+    );
+    deepStrictEqual(created[2]!.options?.flowPopulationIds, ["cd4pos", "cd4neg"]);
+    strictEqual(created[2]!.options?.flowYParam, undefined, "a histogram takes no Y parameter");
+    // Update: change the population, then change the type between flow types.
+    executeUpdateGraph(
+      job("job-f3-update", "update-graph", { graph_id: "graph_1", options: { flowPopulationId: "cd4neg" } }),
+      deps,
+    );
+    strictEqual(updated.length, 1);
+    strictEqual(updated[0]!.options.flowPopulationId, "cd4neg");
+    strictEqual(updated[0]!.options.flowXParam, "CD4", "the update keeps the graph's parameters");
+    executeUpdateGraph(
+      job("job-f3-retype", "update-graph", { graph_id: "graph_1", graph_type: "flow-contour-plot" }),
+      deps,
+    );
+    strictEqual(changed.length, 1);
+    strictEqual(changed[0]!.graphType, "flow-contour-plot");
+    throws(
+      () => executeUpdateGraph(job("job-f3-retype-bad", "update-graph", { graph_id: "graph_1", graph_type: "xy-scatter" }), deps),
+      /not a flow graph/,
+      "a flow graph cannot change into a table graph",
+    );
+  } finally {
+    setFlowEnabled(false);
+  }
+  strictEqual(isFlowEnabled(), false, "the pin must leave the flow toggle off");
+
+  // 8. The viewer-store mirror: an import lands the sample's columns in
+  //    the synchronous viewer store, so its plots draw in the session —
+  //    and an import whose async store holds nothing still succeeds, with
+  //    the viewer left empty rather than broken.
+  const flowMod = await import("../src/store/mcp-flow");
+  ok(typeof flowMod.executeImportFcs === "function", "mcp-flow.ts must export executeImportFcs");
+  const mirrorStore = new InMemoryFlowStore({ budgetBytes: 1024 * 1024 * 1024 });
+  await mirrorStore.loadSample("flow-f3-mirror", columns, paramNames);
+  const summary: FcsImportSummary = {
+    sampleId: "flow-f3-mirror",
+    name: "Mirror",
+    sourcePath: "mirror.fcs",
+    version: "3.0",
+    eventCount: 20000,
+    parameters: FLOW_FIXTURE_PARAMS.map((name) => ({ name, bits: 32, range: 262144 })),
+    datasets: [{ index: 0, parameters: 4, events: 20000 }],
+    normalisations: [],
+    warnings: [],
+    store: { sampleId: "flow-f3-mirror", name: "Mirror", eventCount: 20000, parameterCount: 4, bytes: 20000 * 4 * 4 },
+  };
+  const importNodes: Record<string, ProjectNode> = {};
+  let importRevision = 1;
+  const importDeps = {
+    getState: () =>
+      ({ nodes: importNodes, rootOrder: [], childOrder: {}, activeNodeId: null, revision: importRevision, projectName: "flow-f3 pin" }) as unknown as DocumentState,
+    flowStore: mirrorStore,
+    importFcs: async (_path: string, sampleId?: string, name?: string) => ({
+      ...summary,
+      sampleId: sampleId ?? summary.sampleId,
+      name: name ?? summary.name,
+    }),
+    createFlowSample: (sampleRef: FlowSampleRef) => {
+      const id = sampleRef.sampleId;
+      importNodes[id] = createSampleNode(id, sampleRef.name, sampleRef);
+      importRevision++;
+      return id;
+    },
+  };
+  setFlowEnabled(true);
+  try {
+    const out = await flowMod.executeImportFcs(importDeps, { path: "mirror.fcs" }, "project-1");
+    strictEqual((out.result as { sample_id: string }).sample_id, "flow-f3-mirror");
+    ok(listSamples().includes("flow-f3-mirror"), "the import must mirror the sample into the viewer store");
+    strictEqual(getColumn("flow-f3-mirror", "CD4").length, 20000, "the mirrored columns hold the sample's events");
+    const emptyStore = new InMemoryFlowStore({ budgetBytes: 1024 * 1024 * 1024 });
+    await flowMod.executeImportFcs(
+      { ...importDeps, flowStore: emptyStore },
+      { path: "skip.fcs", sample_id: "flow-f3-mirror-skip" },
+      "project-1",
+    );
+    ok(!listSamples().includes("flow-f3-mirror-skip"), "an import with no columns in the async store leaves the viewer empty, and still succeeds");
+  } finally {
+    setFlowEnabled(false);
+    unloadSample("flow-f3-mirror");
+  }
+
+  // 9. The wiring surface (file-content — fails pre-fix).
+  ok(readFileSync("src/store/mcp-graphs.ts", "utf8").includes("flowSampleId"), "mcp-graphs.ts must accept the flow graph options");
+  ok(readFileSync("src/app-menu.ts", "utf8").includes("FLOW_GRAPH_OPTIONS"), "the Graph menu must offer flow graphs on a sample");
+  ok(readFileSync("src/components/preferences-dialog.tsx", "utf8").includes("FlowJo (flow cytometry)"), "Preferences must carry the FlowJo toggle");
+  ok(readFileSync("src/components/app-shell.tsx", "utf8").includes("FLOW_GRAPH_OPTIONS"), "the New Graph picker must offer flow graphs on a sample");
+  ok(readFileSync("src/views/graphs/graph-figure.ts", "utf8").includes("isFlowGraphType"), "the export builder must branch for flow graphs");
+  const mcpRs = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  ok(mcpRs.includes("A flow graph (flow-dot, flow-density, flow-contour, flow-pseudocolor, flow-histogram)"), "mcp.rs must describe flow graphs on titer_build_graph");
+});
+
 
 check("flow-f1a: columnar event store loads synthetic FCS-like data, stats + summary bridge round-trip, and events never reach the .hlx JSON", async () => {
   // Synthetic FCS-like dataset: 3 parameters, 5 events. One column carries

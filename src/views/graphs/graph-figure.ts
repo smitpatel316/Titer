@@ -111,6 +111,7 @@ import { coxSurvivalColumns } from "./survival";
 import { volcanoPair } from "./volcano";
 import { labelPlotGeometry, pointLabels } from "./selection";
 import { formatFigureLabels } from "../../lib/label-format";
+import { isFlowGraphType, withFlowPopulations } from "./flow-plots";
 import {
   addNote,
   applyDateAxis,
@@ -286,6 +287,21 @@ export function buildBaseFigure(
   nodes: Record<string, ProjectNode>,
   opts: BuildBaseFigureOptions & { rootOrder?: string[] } = {},
 ): GraphFigure | null {
+  // FlowJo (seq 450): a flow graph plots its sample, not a table —
+  // `figureInputs` below needs a table parent, so the flow branch builds
+  // directly through the flow module (the same call the graph view
+  // makes), with the live gating tree attached. No analysis overlays:
+  // flow graphs take none.
+  if (graph.type === "graph" && graph.graphType && isFlowGraphType(graph.graphType)) {
+    const parent = graph.parentId ? nodes[graph.parentId] : undefined;
+    if (parent?.type !== "sample") return null;
+    const type = graph.graphType as GraphType;
+    const options = withFlowPopulations({ ...DEFAULT_GRAPH_OPTIONS, ...graph.graphOptions }, nodes);
+    const fig = GRAPHS[type].build([], options, opts.paint ?? paintOf(options, 1));
+    applyNumberFormats(fig, options);
+    const formatted = formatFigureLabels(fig);
+    return opts.hideLegend ? { ...formatted, layout: { ...formatted.layout, showlegend: false } } : formatted;
+  }
   const inputs = figureInputs(graph, nodes, opts.rootOrder ?? Object.keys(nodes), opts.columns);
   if (!inputs) return null;
   const { dataset, drawDataset, drawColumns, primaryData, buildColumns, buildOptions, allSeries, plotFunctionAnalysis } =
@@ -399,6 +415,14 @@ export async function buildGraphFigure(
   opts: BuildGraphFigureOptions = {},
 ): Promise<BuiltGraphFigure> {
   const rootOrder = opts.rootOrder ?? Object.keys(nodes);
+  // FlowJo (seq 450): a flow graph takes no analysis overlays — its full
+  // figure is its base chart.
+  if (graph.type === "graph" && graph.graphType && isFlowGraphType(graph.graphType)) {
+    return {
+      figure: buildBaseFigure(graph, nodes, { rootOrder, hideLegend: opts.hideLegend }),
+      overlays: [],
+    };
+  }
   const run = opts.run ?? runAnalysis;
   const sheets = infoSheetsOf(nodes, rootOrder);
   const inputs = figureInputs(graph, nodes, rootOrder);

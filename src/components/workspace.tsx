@@ -8,6 +8,7 @@ import { AnalysisView } from "../views/analyses/analysis-view";
 import { GraphView } from "../views/graphs/graph-view";
 import { FigureView } from "../views/figures/figure-view";
 import { InfoSheetView } from "../views/info/info-sheet-view";
+import { SampleView } from "../views/flow/sample-view";
 import { GRAPHS } from "../views/graphs";
 import { ANALYSES } from "../stats";
 import type { ImportChoices, ImportOffer } from "../lib/import-choices";
@@ -68,6 +69,13 @@ export function Workspace({
     return (
       <Shown key={node.id}>
         <FigureView node={node} />
+      </Shown>
+    );
+  }
+  if (node?.type === "sample") {
+    return (
+      <Shown key={node.id}>
+        <SampleView node={node} />
       </Shown>
     );
   }

@@ -392,6 +392,21 @@ export function newGraphOptions(type: GraphType, error?: TableErrorFormat): Grap
 const optionsFor = (types: GraphType[]): SelectorOption<GraphType>[] =>
   types.map((value) => ({ value, label: titleCase(GRAPHS[value].label) }));
 
+/** The flow graphs, offered for a SAMPLE node (not a table) while the
+ *  flow toggle is on (seq 450): a flow graph reads its events from the
+ *  event store, so it hangs off the sample it plots, not a table — which
+ *  is why the five types are in `GRAPHS` but in no
+ *  `GRAPH_OPTIONS_BY_TABLE` list. The pickers (Graph menu, New Graph
+ *  selector, `titer_build_graph`) offer this list only while
+ *  `isFlowEnabled()`; while off, no surface lists a flow graph. */
+export const FLOW_GRAPH_OPTIONS: SelectorOption<GraphType>[] = optionsFor([
+  "flow-dot-plot",
+  "flow-density-plot",
+  "flow-contour-plot",
+  "flow-pseudocolor-plot",
+  "flow-histogram",
+]);
+
 /** Graph types scoped per table type — a Column table's columns are independent
  *  groups (bars/box/points), an XY table's are X + Y data series (scatter/line/
  *  bar/area against a shared X) — so the graphs that make sense differ too.
