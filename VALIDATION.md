@@ -1,5 +1,7 @@
 # VALIDATION.md — Phase 4 parity record
 
+The [Prism 11 Mac parity audit](docs/prism-11-mac-parity.md) records the 11.2.0 comparison, reproducible gaps, and verification limits.
+
 ## Plan 00 — R-package provisioning (2026-11-10)
 
 Engine: **webR 0.6.0** (pinned exactly in package.json), **R 4.6.0**
