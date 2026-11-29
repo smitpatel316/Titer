@@ -187,6 +187,7 @@ import {
   clearDecimalsForRange,
   columnsBeyond,
   columnsDeleted,
+  columnsInserted,
   convertColumnToNested,
   convertCommaDecimals,
   defaultRowGroups,
@@ -229,7 +230,7 @@ import { resultCellBackgroundKey } from "../src/lib/cell-colors";
 import { flattenThreeWay, rowGroupBands } from "../src/stats/grouped/base";
 import { gridMenu } from "../src/views/tables/grid-menu";
 import { analysisOptionsForTable, analysisOptionsKey, analysisTypesOfferedForTable } from "../src/views/analyses";
-import { followTable } from "../src/store/references";
+import { followTable, type TableMove } from "../src/store/references";
 import { isSummaryFormatValue, summaryFormatOf, summaryTableProblem } from "../src/lib/summary-format";
 import { tCrit95 } from "../src/lib/student-t";
 import { clopperPearsonCI, proportionCI, wilsonCI } from "../src/stats/proportion-ci";
@@ -32776,6 +32777,165 @@ check("TITER-588 follow-up 3: a Grid Delete Column orphans the fit on the delete
     Number((await slopeOf(reloadedSurvivor!, reloadedTable.data!)).toFixed(3)),
     5,
     "reloaded surviving second fit slope after deletion",
+  );
+});
+
+check("TITER-588 follow-up 4: a Grid Insert Column or an MCP insert-columns remaps each linked fit to its own series, including reload", async () => {
+  // Codex re-review of PR #3's round-3 tip: deletion and reload pass, but
+  // Grid Insert Column and the MCP insert-columns path carried no
+  // column-move metadata — on the committed duplicate-Y fixture, inserting
+  // one column at table index 2 (before the duplicate Response columns)
+  // left the second fit at yColumn=2, where the first Response now sits,
+  // and xyProblem accepts it (both titles match), so the selected data
+  // silently changed from [4,9,14,19,24,29] to [2,4,5,8,9,13]. The fix
+  // carries the insertion through the store funnel (columnsInserted: the
+  // permutation over the new columns, -1 for the inserted one): followTable
+  // remaps both fits to their shifted columns. Titles stay verbatim.
+  const path = new URL("./testdata/prism/prism11-linear-regression-duplicate-y.prism", import.meta.url);
+  const bytes = new Uint8Array(readFileSync(path));
+  const { project, report } = await convertPrism(bytes, "prism11-linear-regression-duplicate-y.prism");
+  strictEqual(report.analysesUnsupported.length, 0, `unsupported: ${report.analysesUnsupported.join("; ")}`);
+  const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis");
+  strictEqual(analyses.length, 2, `${analyses.length} analysis nodes`);
+  const table = Object.values(project.nodes).find((n) => n.type === "table");
+  if (!table || table.type !== "table") throw new Error("no table node");
+  const slopeOf = async (node: (typeof analyses)[number], data: NonNullable<typeof table.data>) => {
+    const out = await runAnalysis("linear-regression", data, node.analysisParams);
+    if ("error" in out) throw new Error(out.error);
+    const slope = out.stats.find((s) => s.label === "Slope")?.value;
+    if (slope === undefined || slope === null) throw new Error("no Slope row");
+    return slope;
+  };
+  // Sanity: before the insertion each fit is on its own series.
+  strictEqual(Number((await slopeOf(analyses[0]!, table.data!)).toFixed(3)), 2.086, "first fit slope before insertion");
+  strictEqual(Number((await slopeOf(analyses[1]!, table.data!)).toFixed(3)), 5, "second fit slope before insertion");
+  // The insertion: one column at table index 2, before the duplicate
+  // Response columns. The move is the permutation over the new columns,
+  // with -1 for the inserted one.
+  const move = columnsInserted(table.data!, 2, 1);
+  deepStrictEqual(move, { permuted: [0, 1, -1, 2, 3] });
+  const inserted = insertColumns(table.data!, 2, 1, table.tableType!);
+  strictEqual(inserted.columns.length, 5, "one column inserted");
+  deepStrictEqual(inserted.columns.slice(0, 2), ["Title", "X"]);
+  deepStrictEqual(inserted.columns.slice(3), ["Response", "Response"]);
+  // The bug, demonstrated: without the move the old binding silently
+  // recomputes the second fit on the first series.
+  const load = () =>
+    reducer(makeInitialState(), {
+      type: "load",
+      nodes: project.nodes,
+      rootOrder: project.rootOrder,
+      childOrder: project.childOrder,
+      activeNodeId: project.activeNodeId ?? null,
+      filePath: null,
+    });
+  const unfollowed = reducer(load(), { type: "updateTable", id: table.id, data: inserted, label: "Insert Column" });
+  const unfollowedSecond = unfollowed.nodes[analyses[1]!.id];
+  deepStrictEqual(unfollowedSecond?.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
+  strictEqual(
+    Number((await slopeOf(unfollowedSecond!, inserted)).toFixed(3)),
+    2.086,
+    "unfollowed second fit flips to the first series after insertion",
+  );
+  // The fix, through the store funnel: both fits remap to their shifted
+  // columns and both slopes hold.
+  const after = reducer(load(), { type: "updateTable", id: table.id, data: inserted, label: "Insert Column", move });
+  const first = after.nodes[analyses[0]!.id];
+  deepStrictEqual(first?.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
+  strictEqual(Number((await slopeOf(first!, inserted)).toFixed(3)), 2.086, "first fit slope after insertion");
+  const second = after.nodes[analyses[1]!.id];
+  deepStrictEqual(second?.analysisParams, { y: "Response", yColumn: 3, forceOrigin: false });
+  strictEqual(Number((await slopeOf(second!, inserted)).toFixed(3)), 5, "second fit slope after insertion");
+  // The Grid entry point: Insert Column Left on the first Response column
+  // passes the same move to the store — the action's update carries it.
+  let gridNext: TableData | undefined;
+  let gridMove: TableMove | undefined;
+  const items = gridMenu({
+    data: table.data!,
+    type: table.tableType!,
+    zone: "column",
+    range: { r0: 0, r1: 0, c0: 2, c1: 2 },
+    update: (next, _label, mv) => {
+      gridNext = next;
+      gridMove = mv;
+    },
+    rename: () => {},
+    renameGroup: () => {},
+    createSeries: () => {},
+    pasteNames: () => {},
+    showGroups: () => {},
+    showDataSets: () => {},
+    pasteLink: () => {},
+    refreshLink: () => {},
+    breakLink: () => {},
+  });
+  const insertLeft = items.find((i) => "text" in i && i.text === "Insert Column Left");
+  const insertAction = insertLeft && "action" in insertLeft ? insertLeft.action : undefined;
+  ok(insertAction, "the grid menu offers Insert Column Left");
+  insertAction?.("Insert Column Left");
+  deepStrictEqual(gridMove, { permuted: [0, 1, -1, 2, 3] }, "the Grid Insert Column passes the column-move");
+  deepStrictEqual(gridNext?.columns, inserted.columns, "the Grid insert builds the same table");
+  // The MCP entry point: edit-table insert-columns on the same fixture
+  // remaps both fits in the harness store.
+  const harness = mcpLaggingHarness(true);
+  harness.dispatch({
+    type: "load",
+    nodes: project.nodes,
+    rootOrder: project.rootOrder,
+    childOrder: project.childOrder,
+    activeNodeId: project.activeNodeId ?? null,
+    filePath: null,
+  });
+  harness.sync();
+  await harness.run("job-588-4-mcp", "edit-table", { table_id: table.id, op: "insert-columns", at: 2, count: 1 });
+  harness.sync();
+  const mcpState = harness.state();
+  const mcpTable = mcpState.nodes[table.id];
+  if (!mcpTable || mcpTable.type !== "table") throw new Error("no MCP table node");
+  strictEqual(mcpTable.data!.columns.length, 5, "MCP insert adds one column");
+  const mcpFirst = mcpState.nodes[analyses[0]!.id];
+  const mcpSecond = mcpState.nodes[analyses[1]!.id];
+  deepStrictEqual(mcpFirst?.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
+  deepStrictEqual(mcpSecond?.analysisParams, { y: "Response", yColumn: 3, forceOrigin: false });
+  strictEqual(
+    Number((await slopeOf(mcpFirst!, mcpTable.data!)).toFixed(3)),
+    2.086,
+    "MCP first fit slope after insertion",
+  );
+  strictEqual(
+    Number((await slopeOf(mcpSecond!, mcpTable.data!)).toFixed(3)),
+    5,
+    "MCP second fit slope after insertion",
+  );
+  // Reload: the remapped bindings survive the saved project, so both fits
+  // still hold their own slopes after reopening.
+  const reloaded = parseProjectFile(
+    JSON.parse(
+      serializeProjectFile({
+        ...project,
+        nodes: after.nodes,
+        rootOrder: after.rootOrder,
+        childOrder: after.childOrder,
+        activeNodeId: after.activeNodeId,
+      }),
+    ),
+  );
+  if ("error" in reloaded) throw new Error(reloaded.error);
+  const reloadedTable = Object.values(reloaded.project.nodes).find((n) => n.type === "table");
+  if (!reloadedTable || reloadedTable.type !== "table") throw new Error("no reloaded table node");
+  const reloadedAnalyses = Object.values(reloaded.project.nodes).filter((n) => n.type === "analysis");
+  strictEqual(reloadedAnalyses.length, 2, `${reloadedAnalyses.length} reloaded analysis nodes`);
+  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { y: "Response", yColumn: 2, forceOrigin: false });
+  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { y: "Response", yColumn: 3, forceOrigin: false });
+  strictEqual(
+    Number((await slopeOf(reloadedAnalyses[0]!, reloadedTable.data!)).toFixed(3)),
+    2.086,
+    "reloaded first fit slope after insertion",
+  );
+  strictEqual(
+    Number((await slopeOf(reloadedAnalyses[1]!, reloadedTable.data!)).toFixed(3)),
+    5,
+    "reloaded second fit slope after insertion",
   );
 });
 

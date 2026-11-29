@@ -322,6 +322,22 @@ export function columnsDeleted(data: TableData, at: number, count: number): Tabl
   return { permuted, deleted };
 }
 
+/** The column-move a column insertion carries (TITER-588 follow-up 4): the
+ *  permutation over the NEW columns (permuteColumns-style: the column at
+ *  new position i is the old column `permuted[i]`), with -1 for the
+ *  inserted columns, which have no old column — `followTable` only looks
+ *  an old index up, so the -1s never match. A fit pinned by column index
+ *  at or after the insertion point shifts with its column — without the
+ *  move it keeps the old slot, which the column that moved into it
+ *  silently rebinds it to. The range matches insertColumns, so the move
+ *  always agrees with the edit; a no-op insertion carries an empty move. */
+export function columnsInserted(data: TableData, at: number, count: number): TableMove {
+  if (count <= 0 || at < 1 || at > data.columns.length) return {};
+  const before = data.columns.map((_, c) => c).filter((c) => c < at);
+  const after = data.columns.map((_, c) => c).filter((c) => c >= at);
+  return { permuted: [...before, ...Array<number>(count).fill(-1), ...after] };
+}
+
 export function insertRows(data: TableData, at: number, count: number): TableData {
   if (at >= data.rows.length) return data; // the grid already shows empty rows there
   const rows = [...data.rows.slice(0, at), ...emptyRows(count, data.columns.length), ...data.rows.slice(at)];

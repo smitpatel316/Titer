@@ -155,6 +155,7 @@ import {
   applySummaryFormatXY,
   changeXFormat,
   columnsDeleted,
+  columnsInserted,
   convertCommaDecimals,
   deleteColumns,
   deleteRows,
@@ -1796,6 +1797,11 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
           }
           label = `Insert ${plural(count, "Column")}`;
           next = insertColumns(data, at, count, type);
+          // TITER-588 follow-up 4: the insertion carries its column-move,
+          // so a fit pinned at or after the insertion point shifts with its
+          // column — without it the fit keeps the old slot, which the column
+          // that moved into it silently rebinds it to.
+          move = columnsInserted(data, at, count);
           break;
         }
         case "delete-columns": {

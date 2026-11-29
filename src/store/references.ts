@@ -19,7 +19,11 @@ import { pairKey, pairOf, parsePointKey, pointKeyOf, seriesKeyOf } from "../lib/
  *  columns (the deleted ones are absent from it) plus `deleted`, so the
  *  store funnel can orphan a fit pinned to a deleted column instead of
  *  leaving it pointing at the slot a same-titled column moved into
- *  (TITER-588 follow-up 3). */
+ *  (TITER-588 follow-up 3). A column insertion passes the permutation
+ *  over the NEW columns, with -1 for the inserted columns (they have no
+ *  old column — `followTable` only looks an old index up, so the -1s
+ *  never match), so a fit pinned at or after the insertion point shifts
+ *  with its column (TITER-588 follow-up 4). */
 export interface TableMove {
   renamed?: Record<string, string>;
   rows?: (row: number) => number | null;
