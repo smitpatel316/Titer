@@ -189,9 +189,11 @@ export function ImportDialog({
     // A fromRow range saved before the end row was initialized on switch
     // (endRow "last") would still show the from row while consuming every
     // row as Info/Notes — pin the end row to the from row, as the switch
-    // does below.
+    // does below. A save from before the "After" wrap (seq 155) has no
+    // afterValues at all — it reads as off, not as checked-with-undefined.
     return {
       ...loaded,
+      placement: { ...loaded.placement, afterValues: loaded.placement.afterValues ?? null },
       info: {
         ...loaded.info,
         infoEndRow:
@@ -769,7 +771,7 @@ export function ImportDialog({
                   </Radio>
                   <NumInput
                     value={choices.placement.byRowsRows}
-                    label="Rows per new column"
+                    label="Rows before starting a new column"
                     disabled={choices.placement.arrangement !== "byRows"}
                     onChange={(byRowsRows) => setPlacement({ byRowsRows })}
                   />
@@ -790,6 +792,27 @@ export function ImportDialog({
                     onChange={(byColumnsValues) => setPlacement({ byColumnsValues })}
                   />
                   <span>values in each column.</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1 text-regular">
+                  <Check
+                    checked={(choices.placement.afterValues ?? null) !== null}
+                    disabled={
+                      choices.placement.arrangement !== "byRows" && choices.placement.arrangement !== "byColumns"
+                    }
+                    onChange={(on) => setPlacement({ afterValues: on ? 1 : null })}
+                  >
+                    After
+                  </Check>
+                  <NumInput
+                    value={choices.placement.afterValues ?? 1}
+                    label="Values on each row before starting a new column"
+                    disabled={
+                      (choices.placement.afterValues ?? null) === null ||
+                      (choices.placement.arrangement !== "byRows" && choices.placement.arrangement !== "byColumns")
+                    }
+                    onChange={(afterValues) => setPlacement({ afterValues })}
+                  />
+                  <span>values on each row.</span>
                 </div>
               </Section>
               <Section title="Empty rows">
