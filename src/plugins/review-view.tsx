@@ -30,7 +30,7 @@ import * as React from "react";
 import { Dialog } from "../ui/dialog";
 import { Button } from "../ui/controls";
 import type { PluginManifest, PluginPermission } from "./manifest";
-import { grantSubsetIsValid, permissionChoices } from "./review";
+import { grantSubsetIsValid, networkScopeLine, permissionChoices } from "./review";
 import type { SafetyScorecard } from "./scorecard";
 import { SafetyScorecardView } from "./scorecard-view";
 import { PluginIsolationNotice } from "./isolation-view";
@@ -51,6 +51,12 @@ export function PluginEnableReview({
   const [granted, setGranted] = React.useState<readonly PluginPermission[]>(initialGranted);
   const [error, setError] = React.useState<string | null>(null);
   const choices = permissionChoices(manifest, granted);
+  // LabForge R1: the network grant's scope, as its own line — the
+  // checkbox labels come from `permissionChoices`, which pairs
+  // descriptions to permissions by index (allowlist order vs manifest
+  // order, the #4 misalignment, held), so the scope must not ride on a
+  // description. Rendered from the manifest directly.
+  const scopeLine = networkScopeLine(manifest);
 
   const toggle = (permission: PluginPermission) => {
     setError(null);
@@ -98,6 +104,7 @@ export function PluginEnableReview({
             </p>
           </fieldset>
         )}
+        {scopeLine !== null && <p className="text-xs text-secondary">{scopeLine}</p>}
         <PluginIsolationNotice />
         {error && <p className="text-sm text-primary">{error}</p>}
       </div>

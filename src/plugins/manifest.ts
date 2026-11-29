@@ -62,9 +62,27 @@ export const PERMISSION_DESCRIPTIONS: Record<PluginPermission, string> = {
   "secure-storage": "Save its sign-in securely on this computer",
 };
 
-/** The plain-language lines for these permissions, in allowlist order. */
-export function describePermissions(permissions: readonly PluginPermission[]): string[] {
-  return KNOWN_PERMISSIONS.filter((p) => permissions.includes(p)).map((p) => PERMISSION_DESCRIPTIONS[p]);
+/** The plain-language lines for these permissions, in allowlist order.
+ *  When `networkHosts` are given, the `network` line names the hosts the
+ *  grant covers (LabForge R1) — a user approving "network" must see the
+ *  scope, and a plugin with the permission but no declared hosts must say
+ *  plainly that nothing is fetchable (the host fetch handler denies
+ *  everything on an empty allowlist). When `networkHosts` are omitted the
+ *  caller does not know the scope, so the legacy unscoped line is kept. */
+export function describePermissions(
+  permissions: readonly PluginPermission[],
+  networkHosts?: readonly string[],
+): string[] {
+  return KNOWN_PERMISSIONS.filter((p) => permissions.includes(p)).map((p) => {
+    if (p !== "network") return PERMISSION_DESCRIPTIONS[p];
+    if (networkHosts !== undefined && networkHosts.length > 0) {
+      return `Access the network — only ${networkHosts.join(", ")} (off unless you approve it)`;
+    }
+    if (networkHosts !== undefined) {
+      return "Access the network — no hosts declared, so nothing is fetchable (off unless you approve it)";
+    }
+    return PERMISSION_DESCRIPTIONS[p];
+  });
 }
 
 /** A parsed semantic version: `1.2.3`, `1.2`, or `v1.2.3`. No prerelease or
@@ -283,11 +301,14 @@ export function pluginIncompatibility(manifest: PluginManifest, appVersion: stri
 }
 
 /** The install/review lines for a manifest: name, version, author, license,
- *  then one plain-language line per permission (or "asks for no permissions"). */
+ *  then one plain-language line per permission (or "asks for no permissions").
+ *  The `network` line names the declared fetch hosts (LabForge R1) — an
+ *  absent `networkHosts` list renders as "no hosts declared", because the
+ *  host fetch handler denies everything on an empty allowlist. */
 export function manifestReviewLines(manifest: PluginManifest): string[] {
   const lines = [`${manifest.name} ${manifest.version} by ${manifest.author}`, `License: ${manifest.license}`];
   if (manifest.description) lines.push(manifest.description);
-  const perms = describePermissions(manifest.permissions);
+  const perms = describePermissions(manifest.permissions, manifest.networkHosts ?? []);
   lines.push(perms.length ? `This plugin can: ${perms.join("; ")}.` : "This plugin asks for no permissions.");
   return lines;
 }

@@ -39,6 +39,19 @@ export function permissionChoices(
   }));
 }
 
+/** The network-scope line for the enable review dialog (LabForge R1):
+ *  what the `network` grant actually covers, in plain language. `null`
+ *  when the plugin does not declare `network` — no scope line at all.
+ *  A declared permission with no hosts is an inert grant (the host fetch
+ *  handler denies everything on an empty allowlist), and the line says
+ *  so instead of letting the user approve something that does nothing. */
+export function networkScopeLine(manifest: PluginManifest): string | null {
+  if (!manifest.permissions.includes("network")) return null;
+  const hosts = manifest.networkHosts ?? [];
+  if (hosts.length === 0) return "Network scope: no hosts declared — this plugin cannot fetch anything.";
+  return `Network scope: only ${hosts.join(", ")}.`;
+}
+
 /** Split a proposed grant against the manifest: what is granted, what
  *  stays denied (declared but not granted), and what is invalid
  *  (never declared — a grant cannot smuggle it in). */
