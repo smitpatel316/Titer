@@ -4116,6 +4116,19 @@ check("analysis-params-schema.json matches PARAM_KEYS_BY_ANALYSIS (1.7.4)", () =
   }
 });
 
+// The schema generator silently skipped PARAM_DEFAULTS' unquoted type keys
+// (parse_record_of_strings required double quotes), so outliers.method lost
+// its "rout" default from the schema even though the file reader falls
+// back to it — the MCP layer then reported the param as default-less.
+// Widening the parser restores it; this pin fails on the old schema.
+check("analysis-params-schema.json carries the outliers.method default (rout)", () => {
+  const schema = JSON.parse(
+    readFileSync(new URL("../src-tauri/src/analysis-params-schema.json", import.meta.url), "utf8"),
+  ) as Record<string, { params: { name: string; default?: unknown }[] }>;
+  const method = schema["outliers"].params.find((p) => p.name === "method");
+  deepStrictEqual(method?.default, "rout");
+});
+
 check("create-table accepts an empty row-title column, and refuses an empty later column (v1.6 F2)", async () => {
   const harness = mcpLaggingHarness(true);
   const done = await harness.run("job-f2a", "create-table", {
