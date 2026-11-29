@@ -56,9 +56,14 @@ export async function parseLinkedSource(name: string, content: string | Uint8Arr
     if (typeof content !== "string") throw new Error(`“${name}” couldn't be read as a text file.`);
     // Tab is preferred for .txt/.tsv — and for .dat/.prn, which are the
     // same text-table shape (a Prism .prn export is tab-delimited; seq 451).
+    // A .dat/.prn file with no other delimiter falls back to whitespace
+    // separation (detectDelimiter's third argument) — the same fallback
+    // the plain import uses, so a linked source reads exactly as an
+    // imported one does.
     const lower = name.toLowerCase();
-    const preferred = lower.endsWith(".tsv") || lower.endsWith(".txt") || lower.endsWith(".dat") || lower.endsWith(".prn") ? "\t" : ",";
-    rows = parseDelimited(content, detectDelimiter(content, preferred));
+    const isDatPrn = lower.endsWith(".dat") || lower.endsWith(".prn");
+    const preferred = lower.endsWith(".tsv") || lower.endsWith(".txt") || isDatPrn ? "\t" : ",";
+    rows = parseDelimited(content, detectDelimiter(content, preferred, isDatPrn));
   }
   // Trailing empty rows are the file's padding, not data (parseDelimited
   // already drops the final newline's); a file of nothing but padding has

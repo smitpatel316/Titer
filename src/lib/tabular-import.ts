@@ -5,10 +5,11 @@
 // What maps where:
 //   CSV / TXT / DAT / PRN (delimited) → parsed with the same quoting rules Prism's
 //     data.csv reader uses (quoted fields, embedded commas, CRLF/LF), with
-//     the delimiter detected from the file (comma, tab, semicolon, pipe).
-//     A .prn export from Prism is tab-delimited; a .dat file is a text
-//     table the same shape. Neither carries a delimiter in its name, so
-//     tab is preferred for both and detection still finds the rest.
+//     the delimiter detected from the file (comma, tab, semicolon, pipe —
+//     or, for a .dat/.prn file with no other delimiter, runs of
+//     whitespace). A .prn export from Prism is tab-delimited; a .dat file
+//     is a text table the same shape. Neither carries a delimiter in its
+//     name, so tab is preferred for both and detection still finds the rest.
 //   XLSX → read with JSZip + a small targeted scan of the sheet XML (no
 //     dependency, so it runs in the app and in the tests alike): the first
 //     sheet only, shared strings, inline strings, booleans, numbers, and
@@ -43,7 +44,10 @@ export const isDataFilePath = (path: string): boolean => {
  *  the delimiter, quotes (doubled) and line breaks; CRLF, LF and lone CR
  *  all end a row. A leading byte-order mark is file encoding, not data.
  *  A trailing empty line is dropped; an empty field is "" (the caller
- *  turns "" into null). */
+ *  turns "" into null). When the delimiter is " " (whitespace separation,
+ *  a .dat/.prn table), a run of spaces/tabs is ONE separator and a run at
+ *  the start of a row is spacing, not an empty first field — a quoted
+ *  field still keeps its spaces. */
 export function parseDelimited(text: string, delimiter: string): string[][] {
   if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
   const rows: string[][] = [];
@@ -79,6 +83,12 @@ export function parseDelimited(text: string, delimiter: string): string[][] {
     } else if (c === '"') {
       quoted = true;
       i++;
+    } else if (delimiter === " " && (c === " " || c === "\t")) {
+      // Whitespace separation (a .dat/.prn table): a run of spaces/tabs
+      // is one separator, and a run at the start of a row is spacing, not
+      // an empty first field. A quoted field keeps its spaces (above).
+      while (i < n && (text[i] === " " || text[i] === "\t")) i++;
+      if (field !== "" || row.length > 0) endField();
     } else if (c === delimiter) {
       endField();
       i++;
@@ -104,11 +114,28 @@ export function parseDelimited(text: string, delimiter: string): string[][] {
 
 const DELIMITER_CANDIDATES = [",", "\t", ";", "|"] as const;
 
+/** Whether whitespace-split rows look like a data table: every body row
+ *  (after a possible all-text header row) has ≥ 2 fields, and every field
+ *  past the first is a number (the first may be a text row title). A file
+ *  of two-word lines ("Sample A") fails this — its "columns" are words,
+ *  not data — so it stays a single column instead of being shredded. */
+const looksLikeNumericTable = (rows: string[][]): boolean => {
+  if (rows.length === 0) return false;
+  const body = rows[0].every((c) => parseCell(c) === null) ? rows.slice(1) : rows;
+  if (body.length === 0) return false;
+  return body.every((r) => r.length >= 2 && r.slice(1).every((c) => parseCell(c) !== null));
+};
+
 /** The delimiter a delimited file uses, read from its first lines: the one
  *  giving the most lines the same field count (≥ 2 fields). `preferred`
  *  breaks ties — tab for a .txt/.tsv file, comma for a .csv one. A file
- *  with no delimiter at all is a single column (comma, by convention). */
-export function detectDelimiter(text: string, preferred: "," | "\t" = ","): string {
+ *  with no delimiter at all is a single column (comma, by convention) —
+ *  unless `allowWhitespace` and the lines read as a whitespace-separated
+ *  numeric table (a .dat/.prn file), in which case runs of spaces/tabs
+ *  separate the columns (" ", see parseDelimited). Whitespace is only a
+ *  fallback: any consistent comma/tab/semicolon/pipe structure wins, so
+ *  a tab-delimited file whose titles hold spaces never splits on them. */
+export function detectDelimiter(text: string, preferred: "," | "\t" = ",", allowWhitespace = false): string {
   const lines = text
     .split(/\r\n|\r|\n/)
     .filter((l) => l.trim() !== "")
@@ -129,6 +156,17 @@ export function detectDelimiter(text: string, preferred: "," | "\t" = ","): stri
       bestScore = score;
       best = d;
     }
+  }
+  if (allowWhitespace && bestScore <= 0) {
+    // parseDelimited returns rows; each sampled line is one row ([0]).
+    const wsRows = lines.map((l) => parseDelimited(l, " ")[0]?.filter((c) => c !== "") ?? []);
+    const counts = wsRows.map((r) => r.length);
+    const modal = counts.reduce(
+      (top, c) => (counts.filter((x) => x === c).length > counts.filter((x) => x === top).length ? c : top),
+      counts[0],
+    );
+    const consistent = counts.filter((c) => c === modal).length;
+    if (modal >= 2 && consistent === lines.length && looksLikeNumericTable(wsRows)) return " ";
   }
   return best;
 }
@@ -550,9 +588,22 @@ export async function importTabularFile(name: string, content: string | Uint8Arr
   // comma-decimal locale) still ends in .csv, and a comma file detects as
   // comma anyway. Tab is preferred for .txt/.tsv — and for .dat/.prn, which
   // are the same text-table shape (a Prism .prn export is tab-delimited).
+  // A .dat/.prn file with no other delimiter falls back to whitespace
+  // separation (detectDelimiter's third argument) — the common Prism .dat
+  // shape — and the fallback is reported in the notes, like every other
+  // judgement call in this file.
+  const isDatPrn = ext === "dat" || ext === "prn";
   const delimiter = detectDelimiter(
     content,
-    ext === "tsv" || ext === "txt" || ext === "dat" || ext === "prn" ? "\t" : ",",
+    ext === "tsv" || ext === "txt" || isDatPrn ? "\t" : ",",
+    isDatPrn,
   );
-  return rowsToTable(parseDelimited(content, delimiter), name);
+  const table = rowsToTable(parseDelimited(content, delimiter), name);
+  return {
+    ...table,
+    notes:
+      delimiter === " "
+        ? [...table.notes, "Values were separated by whitespace (spaces or tabs)."]
+        : table.notes,
+  };
 }

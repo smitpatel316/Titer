@@ -226,7 +226,11 @@ export function parseImportText(text: string, ext: string, choices: ImportChoice
     return parseDelimited(text, " ").map((row) => row.filter((c) => c !== ""));
   }
   const preferred = ext === "tsv" || ext === "txt" || ext === "dat" || ext === "prn" ? "\t" : ",";
-  const delimiter = detectDelimiter(text, preferred);
+  // A .dat/.prn file with no other delimiter falls back to whitespace
+  // separation (detectDelimiter's third argument) — so the dialog's
+  // preview reads a space-separated .dat right without the user having
+  // to switch the Source tab to spaces-as-separators first.
+  const delimiter = detectDelimiter(text, preferred, ext === "dat" || ext === "prn");
   let rows = parseDelimited(text, delimiter);
   // Thousands/decimal commas only rewrite a comma inside a field of a file
   // whose delimiter isn't a comma (see the module note): a tab-delimited
