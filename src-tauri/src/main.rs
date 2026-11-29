@@ -279,14 +279,22 @@ fn choose_project(app: AppHandle, window: WebviewWindow) {
 /// the file (read_prism_text) and imports it. The event carries the path,
 /// or null on Cancel, so the page can unsubscribe either way.
 #[tauri::command]
-fn choose_prism_file(app: AppHandle, window: WebviewWindow) {
+fn choose_prism_file(app: AppHandle, window: WebviewWindow, folder: Option<String>) {
     let label = window.label().to_string();
-    app.dialog().file().set_title("Import Prism File").add_filter("GraphPad Prism File", &["pzfx", "prism", "pzf"]).pick_file(
-        move |file| {
-            let picked = file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
-            let _ = app.emit_to(label.as_str(), "prism-file-picked", picked);
-        },
-    );
+    let mut builder = app
+        .dialog()
+        .file()
+        .set_title("Import Prism File")
+        .add_filter("GraphPad Prism File", &["pzfx", "prism", "pzf"]);
+    // The projects folder from Preferences (seq 225 remainder L14): the
+    // panel starts there when one is set and still exists.
+    if let Some(folder) = folder.filter(|f| !f.trim().is_empty() && std::path::Path::new(f).is_dir()) {
+        builder = builder.set_directory(folder);
+    }
+    builder.pick_file(move |file| {
+        let picked = file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
+        let _ = app.emit_to(label.as_str(), "prism-file-picked", picked);
+    });
 }
 
 /// File ▸ Import Data File…: the Open panel for a data file (`.csv`,
@@ -295,16 +303,22 @@ fn choose_prism_file(app: AppHandle, window: WebviewWindow) {
 /// app Nov 9): the event carries the path, or null on Cancel, so the page
 /// can unsubscribe either way.
 #[tauri::command]
-fn choose_data_file(app: AppHandle, window: WebviewWindow) {
+fn choose_data_file(app: AppHandle, window: WebviewWindow, folder: Option<String>) {
     let label = window.label().to_string();
-    app.dialog()
+    let mut builder = app
+        .dialog()
         .file()
         .set_title("Import Data File")
-        .add_filter("Data File", &["csv", "tsv", "txt", "dat", "prn", "xlsx"])
-        .pick_file(move |file| {
-            let picked = file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
-            let _ = app.emit_to(label.as_str(), "data-file-picked", picked);
-        });
+        .add_filter("Data File", &["csv", "tsv", "txt", "dat", "prn", "xlsx"]);
+    // The imports folder from Preferences (seq 225 remainder L14): the
+    // panel starts there when one is set and still exists.
+    if let Some(folder) = folder.filter(|f| !f.trim().is_empty() && std::path::Path::new(f).is_dir()) {
+        builder = builder.set_directory(folder);
+    }
+    builder.pick_file(move |file| {
+        let picked = file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
+        let _ = app.emit_to(label.as_str(), "data-file-picked", picked);
+    });
 }
 
 /// The project windows, lowest label first ("project-2" before "project-10"),

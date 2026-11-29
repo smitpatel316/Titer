@@ -2086,7 +2086,7 @@ export function useDocument() {
         off();
         if (path) void importPrismFile(path);
       });
-      await native.choosePrismFile();
+      await native.choosePrismFile(defaultSaveFolder("projects", ""));
       return;
     }
     const picked = await new Promise<{ name: string; data: ArrayBuffer | string } | null>((resolve) => {
@@ -2568,7 +2568,7 @@ export function useDocument() {
         off();
         if (path) void importDataFile(path);
       });
-      await native.chooseDataFile();
+      await native.chooseDataFile(defaultSaveFolder("imports", ""));
       return;
     }
     const picked = await new Promise<{ name: string; data: ArrayBuffer | string } | null>((resolve) => {

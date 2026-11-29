@@ -25,6 +25,12 @@ import { CELL_BACKGROUND_HEX, type CellBackgroundColor } from "../../lib/cell-co
 import { displayXCell } from "../../lib/date-time";
 import { levelSuggestions } from "../../lib/variable-types";
 import { fileName } from "../../lib/paths";
+import {
+  DEFAULT_FONT_CHANGED_EVENT,
+  defaultFontFamily,
+  loadDefaultFont,
+  type DefaultFont,
+} from "../../lib/preferences";
 import { seriesKeyOf } from "../../lib/columns";
 import { formatLabelNodes } from "../../lib/label-format";
 import { isGrouped, isNested, leadOf } from "../../lib/dataset";
@@ -86,10 +92,19 @@ const FIT_WIDTH = { min: 64, max: 360 };
 const SAMPLE_ROWS = 300;
 const DRAG_MIN_W = 32;
 const ctx = document.createElement("canvas").getContext("2d")!;
-ctx.font = "13px -apple-system, BlinkMacSystemFont, sans-serif";
 const textWidths = new Map<string, number>();
+let measuredFont = "";
 
+/** The width of `text` in the grid's font: the canvas measures in the
+ *  preferred default font (seq 225 remainder L3), so a column fitted to
+ *  its text fits what the grid actually draws. */
 function textWidth(text: string): number {
+  const font = `13px ${defaultFontFamily(loadDefaultFont())}`;
+  if (font !== measuredFont) {
+    ctx.font = font;
+    measuredFont = font;
+    textWidths.clear();
+  }
   let w = textWidths.get(text);
   if (w === undefined) {
     if (textWidths.size > 20_000) textWidths.clear();
@@ -251,6 +266,14 @@ export function Grid({
     const onAc = () => setAutocomplete(loadCategoryAutocomplete());
     window.addEventListener(CATEGORY_AUTOCOMPLETE_CHANGED_EVENT, onAc);
     return () => window.removeEventListener(CATEGORY_AUTOCOMPLETE_CHANGED_EVENT, onAc);
+  }, []);
+  // The default font (Preferences ▸ Appearance, seq 225 remainder L3):
+  // the grid's text is set in it, like a new graph's — re-read at once.
+  const [defaultFont, setDefaultFont] = React.useState<DefaultFont>(loadDefaultFont);
+  React.useEffect(() => {
+    const onFont = () => setDefaultFont(loadDefaultFont());
+    window.addEventListener(DEFAULT_FONT_CHANGED_EVENT, onFont);
+    return () => window.removeEventListener(DEFAULT_FONT_CHANGED_EVENT, onFont);
   }, []);
   // The highlighted autocomplete suggestion (-1: none) — reset on every
   // keystroke and every new edit, so a stale highlight never fills a value.
@@ -1123,6 +1146,7 @@ export function Grid({
   return (
     <div
       className="titer-data-grid relative min-h-0 flex-1 overflow-hidden border-t border-separator text-regular"
+      style={{ fontFamily: defaultFontFamily(defaultFont) }}
       // Clicks must not take the focus away from the grid's input.
       onMouseDown={(e) => e.target instanceof HTMLInputElement || e.preventDefault()}
     >

@@ -992,8 +992,9 @@ export const chooseProject = () => invoke("choose_project");
  *  "prism-file-picked" with the path, or null on Cancel, once the user
  *  picks. A blocking picker here deadlocked the app (Nov 9, macOS +
  *  Linux): it parked the main thread while the panel needed that thread
- *  to process clicks. */
-export const choosePrismFile = () => invoke("choose_prism_file");
+ *  to process clicks. `folder` is the panel's starting folder (seq 225
+ *  remainder L14): the projects folder when one is set, else the system's. */
+export const choosePrismFile = (folder?: string) => invoke("choose_prism_file", { folder: folder ?? null });
 
 /** Calls `handler` once with the path picked in the Import Prism File
  *  panel, or null if the user cancelled. Await it before opening the
@@ -1008,8 +1009,9 @@ export async function onPrismFilePicked(handler: (path: string | null) => void) 
  *  and the shell emits "data-file-picked" with the path, or null on Cancel,
  *  once the user picks. A blocking picker here deadlocked the app (Nov 9,
  *  macOS + Linux): it parked the main thread while the panel needed that
- *  thread to process clicks. */
-export const chooseDataFile = () => invoke("choose_data_file");
+ *  thread to process clicks. `folder` is the panel's starting folder (seq
+ *  225 remainder L14): the imports folder when one is set, else the system's. */
+export const chooseDataFile = (folder?: string) => invoke("choose_data_file", { folder: folder ?? null });
 
 /** Calls `handler` once with the path picked in the Import Data File
  *  panel, or null if the user cancelled. Await it before opening the
