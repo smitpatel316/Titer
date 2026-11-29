@@ -20,7 +20,7 @@ import {
 } from "../src/stats/r-queue";
 import { PARAM_KEYS_BY_ANALYSIS, parseProjectFile, parseProjectText, readPalette, serializeProjectFile, validateAnalysisParams, type ProjectFilePayload } from "../src/lib/project-file";
 import { PARAM_CHOICES } from "../src/lib/param-choices";
-import { createSampleNode, isSampleNode, readFlowSample, type FlowPopulationRef, type FlowSampleRef } from "../src/flow/sample";
+import { createSampleNode, isSampleNode, readFlowSample, type FlowPopulationRef, type FlowSampleRef, type FlowTransformRef } from "../src/flow/sample";
 import { InMemoryFlowStore, createFlowStore, isFlowEnabled } from "../src/flow/store";
 import { buildExperimentSummaryTable, buildSampleSummaryTable, createSummaryTableNode } from "../src/flow/summary";
 import {
@@ -50804,6 +50804,43 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
     readFileSync("src-tauri/src/flow_transform.rs", "utf8").includes("transform-goldens.json"),
     "the Rust tests must differential-test against the golden fixture",
   );
+});
+
+// ── BUG-REPORT #119: setFlowSampleTransform is undoable ────────────────
+// Pre-fix this fails: the transform action was omitted from UNDOABLE, so
+// dispatching it never bumped revision or pushed an undo snapshot —
+// Edit ▸ Undo could not revert it, markSaved could clear isDirty over
+// unsaved transform changes, and the MCP job stalled 3 s waiting for a
+// revision that never came (flushUntilRevision timeout).
+check("BUG-REPORT #119: setting a flow sample transform is one undo step (revision bumps, Undo reverts, Redo restores)", () => {
+  const ref: FlowSampleRef = {
+    sampleId: "s1",
+    sourcePath: "sample1.fcs",
+    sourceKind: "fcs",
+    name: "Sample 1",
+    eventCount: 5,
+    parameters: [{ name: "FSC-A" }, { name: "CD4" }],
+  };
+  let s = reducer(makeInitialState(), {
+    type: "load",
+    nodes: { s1: createSampleNode("s1", "Sample 1", ref) },
+    rootOrder: ["s1"],
+    childOrder: {},
+    activeNodeId: "s1",
+    filePath: null,
+  });
+  const transform: FlowTransformRef = { parameter: "CD4", kind: "arcsinh", params: { cofactor: 150 } };
+  const revBefore = s.revision;
+  s = reducer(s, { type: "setFlowSampleTransform", id: "s1", transform });
+  strictEqual(s.revision, revBefore + 1, "the transform must bump revision");
+  strictEqual(s.past.length, 1, "the transform must push one undo snapshot");
+  strictEqual(s.past.at(-1)?.label, "Transform Flow Parameter", "the Edit menu names the undo step");
+  deepStrictEqual(readFlowSample(s.nodes.s1?.flowSample)?.transforms, [transform], "the transform lands on the sample");
+  strictEqual(s.isDirty, true, "the transform dirties the project");
+  s = reducer(s, { type: "undo" });
+  deepStrictEqual(readFlowSample(s.nodes.s1?.flowSample)?.transforms ?? [], [], "Undo reverts the transform");
+  s = reducer(s, { type: "redo" });
+  deepStrictEqual(readFlowSample(s.nodes.s1?.flowSample)?.transforms, [transform], "Redo restores the transform");
 });
 
 // ── BUG-REPORT #117 (2.0.10, seq 594): applyTransform must honour

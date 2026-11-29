@@ -1531,6 +1531,7 @@ const UNDOABLE = new Set<Action["type"]>([
   "setHighlight",
   "setResultCellBackground",
   "updateFlowSampleCompensation",
+  "setFlowSampleTransform",
   "updateFigure",
   "applyScript",
   "reorderRoot",
@@ -1626,6 +1627,8 @@ function changeName(action: Action): string {
       return "Cell Background Color";
     case "updateFlowSampleCompensation":
       return "Apply Compensation";
+    case "setFlowSampleTransform":
+      return "Transform Flow Parameter";
     case "updateFigure":
       return "Figure Change";
     case "applyScript":
