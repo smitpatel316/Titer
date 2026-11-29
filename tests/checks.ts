@@ -46831,6 +46831,77 @@ check("labforge B1: titer.labforge is accepted, other titer. ids still rejected"
   );
 });
 
+// LabForge R1 (seq 463): the network grant must name the hosts it covers.
+// The runtime scoping (host-fetch allowlist, router binding) is pinned
+// elsewhere; this is the grant side — a user approving "network" must see
+// the scope, and a plugin with the permission but no declared hosts must
+// say plainly that nothing is fetchable.
+check("labforge-r1 review: the network grant names the declared hosts", async () => {
+  const { manifestReviewLines, validatePluginManifest } = await import("../src/plugins/index");
+  // Read through a loose binding so the pin typechecks on the old code
+  // (no networkScopeLine yet) and fails at runtime pre-fix instead.
+  const reviewMod = (await import("../src/plugins/review")) as unknown as {
+    networkScopeLine?: (manifest: unknown) => string | null;
+  };
+  const networkScopeLine = reviewMod.networkScopeLine;
+  ok(
+    typeof networkScopeLine === "function",
+    "networkScopeLine must exist — the review step must name the network scope (R1)",
+  );
+  if (typeof networkScopeLine !== "function") return;
+  const labforge = {
+    id: "titer.labforge",
+    name: "LabForge",
+    version: "0.1.1",
+    apiVersion: "3.0",
+    author: "LabForge",
+    license: "Proprietary — LabForge commercial licence",
+    permissions: ["network", "read-table", "save-file", "open-link", "import-data", "secure-storage"],
+    entry: "index.js",
+    minAppVersion: "2.0.0",
+    networkHosts: ["https://labforge.smitpatel.net"],
+  };
+  const good = validatePluginManifest(labforge);
+  ok("manifest" in good, `the LabForge manifest must validate: ${JSON.stringify(good)}`);
+  if ("manifest" in good) {
+    const lines = manifestReviewLines(good.manifest);
+    ok(
+      lines.some((l) => l.includes("https://labforge.smitpatel.net")),
+      `review lines must name the fetch host, got: ${lines.join(" | ")}`,
+    );
+    strictEqual(networkScopeLine(good.manifest), "Network scope: only https://labforge.smitpatel.net.");
+  }
+  // The permission with no declared hosts is an inert grant — say so.
+  const noHosts = validatePluginManifest({ ...labforge, networkHosts: undefined });
+  ok("manifest" in noHosts, "a manifest with no networkHosts must still validate");
+  if ("manifest" in noHosts) {
+    const lines = manifestReviewLines(noHosts.manifest);
+    ok(
+      lines.some((l) => /no hosts declared/i.test(l)),
+      `review lines must say nothing is fetchable when no hosts are declared, got: ${lines.join(" | ")}`,
+    );
+    strictEqual(
+      networkScopeLine(noHosts.manifest),
+      "Network scope: no hosts declared — this plugin cannot fetch anything.",
+    );
+  }
+  // No network permission, no network line at all.
+  const noNetwork = validatePluginManifest({
+    ...labforge,
+    permissions: ["read-table"],
+    networkHosts: ["https://labforge.smitpatel.net"],
+  });
+  ok("manifest" in noNetwork, "a manifest without network must still validate");
+  if ("manifest" in noNetwork) {
+    const lines = manifestReviewLines(noNetwork.manifest);
+    ok(
+      !lines.some((l) => /network/i.test(l)),
+      `no network line without the permission, got: ${lines.join(" | ")}`,
+    );
+    strictEqual(networkScopeLine(noNetwork.manifest), null);
+  }
+});
+
 // Round 2 Issue 7 (seq 471): the entry charset check admitted `..`
 // segments and leading `/`, so a crafted manifest could point the
 // loader outside the plugin folder. An entry is a relative path inside
