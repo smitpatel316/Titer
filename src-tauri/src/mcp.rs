@@ -3560,14 +3560,39 @@ fn snapshot_sheet<'a>(snapshot: &'a serde_json::Value, id: &str) -> Result<&'a s
 /// params (name, type, enum/min/max, required, default).
 const ANALYSIS_PARAMS_SCHEMA_JSON: &str = include_str!("analysis-params-schema.json");
 
+/// The whole generated params schema, parsed once.
+fn analysis_params_schema_map() -> &'static serde_json::Value {
+    static SCHEMA: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    SCHEMA.get_or_init(|| serde_json::from_str(ANALYSIS_PARAMS_SCHEMA_JSON).expect("analysis-params-schema.json parses"))
+}
+
 /// The schema entry for one analysis type, or `None` for an unknown type
 /// (callers validate the type first with `validate_analysis_type`, so
 /// this is a lookup, not a check).
 fn analysis_params_schema(analysis_type: &str) -> Option<serde_json::Value> {
-    static SCHEMA: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    let schema = SCHEMA
-        .get_or_init(|| serde_json::from_str(ANALYSIS_PARAMS_SCHEMA_JSON).expect("analysis-params-schema.json parses"));
-    schema.get(analysis_type).cloned()
+    analysis_params_schema_map().get(analysis_type).cloned()
+}
+
+/// The concrete analysis types the schema offers on one table type, sorted
+/// — the list a table-aware params refusal names (seq 606). The picker's
+/// meta entries (compare-many-groups / interpolate) resolve to these, so
+/// only concrete types are listed.
+fn analysis_types_offered_on(table_type: &str) -> Vec<String> {
+    let mut out: Vec<String> = analysis_params_schema_map()
+        .as_object()
+        .map(|obj| {
+            obj.iter()
+                .filter(|(_, v)| {
+                    v.get("offered_on").and_then(|o| o.as_array()).is_some_and(|arr| {
+                        arr.iter().any(|t| t.as_str() == Some(table_type))
+                    })
+                })
+                .map(|(k, _)| k.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    out.sort();
+    out
 }
 
 // ── The MCP server: tools ───────────────────────────────────────────────
@@ -3704,6 +3729,13 @@ pub struct ImportDataFileArgs {
     /// The new table's name. Omit to name it for the file.
     #[serde(default)]
     pub name: Option<String>,
+    /// The new table's type (column, xy, grouped, nested, multiple,
+    /// contingency, survival or parts-of-whole). Omit and the importer
+    /// decides: a first column headed "X", or a time column ("Time",
+    /// "Time (s)", "Seconds", …), makes an XY table; anything else is a
+    /// Column table (seq 606).
+    #[serde(default)]
+    pub table_type: Option<String>,
 }
 
 /// A local FCS file to import as a flow sample (FlowJo module, seq 443).
@@ -4211,6 +4243,15 @@ pub struct GetAnalysisParamsArgs {
     /// One of the 56 analysis types — never "compare-many-groups" or
     /// "interpolate" (pass a concrete type instead; see the tool text).
     pub analysis_type: String,
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The table to check the analysis against: when given, the tool
+    /// refuses when the analysis is not offered for that table's type —
+    /// so a params lookup never blesses what a run would refuse (seq
+    /// 606). Omit it and the params are returned for the type alone.
+    #[serde(default)]
+    pub table_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -5119,10 +5160,14 @@ impl TiterMcpServer {
 
     /// The valid `params` for one analysis type: fields, types, ranges,
     /// defaults and the table types that offer it — so a caller can ask
-    /// before it runs instead of guessing params and failing.
+    /// before it runs instead of guessing params and failing. Pass
+    /// `table_id` (with `project_id` for a non-front project) to check
+    /// the analysis is offered for that table: without it the params are
+    /// returned for the type alone, and a run on an unsuitable table
+    /// still refuses — with it, the lookup refuses instead (seq 606).
     #[tool(
         name = "titer_get_analysis_params",
-        description = "Get the valid params for one analysis type: each field's type, allowed values, numeric range and default, which table types offer the analysis, and its data gates (e.g. three-way ANOVA needs at least 2 row bands). Required means the run errors without the param; omit any other param and its default applies. Ask this before titer_run_analysis instead of guessing params.",
+        description = "Get the valid params for one analysis type: each field's type, allowed values, numeric range and default, which table types offer the analysis, and its data gates (e.g. three-way ANOVA needs at least 2 row bands). Required means the run errors without the param; omit any other param and its default applies. Ask this before titer_run_analysis instead of guessing params. Pass table_id (with project_id for a non-front project) to check the analysis is offered for that table — without it the params are returned for the type alone, and a run on an unsuitable table still refuses.",
         annotations(
             title = "Get analysis params",
             read_only_hint = true,
@@ -5135,11 +5180,34 @@ impl TiterMcpServer {
         &self,
         Parameters(args): Parameters<GetAnalysisParamsArgs>,
     ) -> Result<Json<serde_json::Value>, String> {
-        let params_args = serde_json::json!({ "analysis_type": args.analysis_type });
+        let params_args = serde_json::json!({ "analysis_type": args.analysis_type, "table_id": args.table_id });
         let result = (|| {
             validate_analysis_type(&args.analysis_type)?;
             let mut entry = analysis_params_schema(&args.analysis_type)
                 .ok_or_else(|| format!("No parameter schema for “{}”.", args.analysis_type))?;
+            // Table-aware: a lookup for a table the analysis is not
+            // offered on refuses here, with the table's offered list —
+            // the same gate `titer_run_analysis` enforces — so the
+            // blessing and the run can never disagree (seq 606).
+            if let Some(table_id) = &args.table_id {
+                let snapshots = self.state.snapshots();
+                let last = self.state.lock().last_published.clone();
+                let (_id, snap) = McpState::pick_snapshot(&snapshots, &last, args.project_id.as_deref())?;
+                let node = snapshot_node(&snap, table_id, "table")?;
+                let table_type = node.get("tableType").and_then(|v| v.as_str()).unwrap_or("column");
+                let offered_on = entry
+                    .get("offered_on")
+                    .and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>())
+                    .unwrap_or_default();
+                if !offered_on.contains(&table_type) {
+                    return Err(format!(
+                        "“{}” is not offered for {table_type} tables. {table_type} tables offer: {}.",
+                        args.analysis_type,
+                        analysis_types_offered_on(table_type).join(", ")
+                    ));
+                }
+            }
             if let Some(obj) = entry.as_object_mut() {
                 obj.insert("analysis_type".to_string(), serde_json::Value::String(args.analysis_type.clone()));
             }
@@ -6975,10 +7043,13 @@ impl TiterMcpServer {
     /// to the active table (MCP never prompts, so the append choice can't
     /// be asked). The table is named for the file (or `name`), numbered
     /// when a table already has it. `notes` carries the importer's
-    /// assumptions (header row, row titles, skipped sheets).
+    /// assumptions (header row, row titles, skipped sheets). Pass
+    /// `table_type` to choose the table type outright; omit it and the
+    /// importer decides — a first column headed "X", or a time column,
+    /// makes an XY table (seq 606).
     #[tool(
         name = "titer_import_data_file",
-        description = "Import a data file (.csv, .tsv, .txt, .dat, .prn or .xlsx) as a new table in the open project — the same parsers as File ▸ Import Data File…, minus the dialog. Always makes a new table, never appends to the active table (MCP never prompts, so the append choice can't be asked). The table is named for the file (or name), numbered when a table already has it. notes carries the importer's assumptions (header row, row titles, skipped sheets).",
+        description = "Import a data file (.csv, .tsv, .txt, .dat, .prn or .xlsx) as a new table in the open project — the same parsers as File ▸ Import Data File…, minus the dialog. Always makes a new table, never appends to the active table (MCP never prompts, so the append choice can't be asked). The table is named for the file (or name), numbered when a table already has it. notes carries the importer's assumptions (header row, row titles, skipped sheets). Pass table_type (column, xy, grouped, nested, multiple, contingency, survival or parts-of-whole) to choose the table type outright; omit it and the importer decides — a first column headed X, or a time column, makes an XY table.",
         annotations(
             title = "Import data file",
             read_only_hint = false,
@@ -6993,7 +7064,7 @@ impl TiterMcpServer {
     ) -> Result<Json<serde_json::Value>, String> {
         let snapshots = self.state.snapshots();
         let last = self.state.lock().last_published.clone();
-        let log_args = serde_json::json!({ "project_id": args.project_id, "path": args.path, "name": args.name });
+        let log_args = serde_json::json!({ "project_id": args.project_id, "path": args.path, "name": args.name, "table_type": args.table_type });
         let outcome: Result<serde_json::Value, String> = async {
             data_file_format(&args.path)?;
             if let Some(name) = &args.name {
@@ -7001,11 +7072,16 @@ impl TiterMcpServer {
                     return Err("The table name must not be empty.".into());
                 }
             }
+            if let Some(table_type) = &args.table_type {
+                if !TABLE_TYPES.contains(&table_type.as_str()) {
+                    return Err(format!("No table type “{table_type}” — the types are {}.", TABLE_TYPES.join(", ")));
+                }
+            }
             if !std::path::Path::new(&args.path).is_file() {
                 return Err(format!("No file at “{}” — check the path and ask again.", args.path));
             }
             let (id, _snap) = McpState::pick_snapshot(&snapshots, &last, args.project_id.as_deref())?;
-            self.run_table_job(&id, "import-data-file", serde_json::json!({ "path": args.path, "name": args.name }))
+            self.run_table_job(&id, "import-data-file", serde_json::json!({ "path": args.path, "name": args.name, "table_type": args.table_type }))
                 .await
         }
         .await;
@@ -14763,6 +14839,170 @@ mod tests {
             let _ = axum::serve(listener, router).await;
         });
         (format!("http://127.0.0.1:{port}{MCP_PATH}"), reqwest::Client::new(), cancel, server)
+    }
+
+    #[tokio::test]
+    async fn mcp_606_params_table_aware_and_import_table_type() {
+        // seq 606 (LabForge defect 3): the params lookup blessed
+        // linear-regression and the run refused it on a Column table.
+        // The lookup now refuses for a table the analysis is not offered
+        // on, and the import takes an explicit table_type. job_state's
+        // fixture has t1 (xy) and t2 (column).
+        let state = job_state();
+        let allowlist_dir = allowlist_scratch_dir(
+            "606",
+            &ALLOWLIST_GROUPS.iter().map(|g| g.id).collect::<Vec<_>>(),
+        );
+        state.lock().dir = Some(allowlist_dir.clone());
+        state.lock().last_published = Some("project-1".to_string());
+        state.lock().token = Some(SMOKE_TOKEN.to_string());
+        let (url, client, cancel, server) = mcp_allowlist_harness(state.clone()).await;
+        let session = mcp_initialize(&client, &url).await;
+
+        // No table: the params come back for the type alone, as before.
+        let (bare, _) = mcp_post(
+            &client,
+            &url,
+            Some(&session),
+            tools_call(10, "titer_get_analysis_params", json!({ "analysis_type": "linear-regression" })),
+        )
+        .await;
+        assert_ne!(bare["result"]["isError"], true);
+        assert!(
+            call_text(&bare)["offered_on"].as_array().unwrap().iter().any(|t| t == "xy"),
+            "bare params: {}",
+            call_raw_text(&bare)
+        );
+
+        // The xy table: blessed, as before.
+        let (on_xy, _) = mcp_post(
+            &client,
+            &url,
+            Some(&session),
+            tools_call(
+                11,
+                "titer_get_analysis_params",
+                json!({ "analysis_type": "linear-regression", "table_id": "t1" }),
+            ),
+        )
+        .await;
+        assert_ne!(on_xy["result"]["isError"], true);
+
+        // The column table: refused, naming what column tables offer.
+        let (on_column, _) = mcp_post(
+            &client,
+            &url,
+            Some(&session),
+            tools_call(
+                12,
+                "titer_get_analysis_params",
+                json!({ "analysis_type": "linear-regression", "table_id": "t2" }),
+            ),
+        )
+        .await;
+        assert_eq!(on_column["result"]["isError"], true);
+        assert!(
+            call_raw_text(&on_column).contains("not offered for column tables"),
+            "params on column: {}",
+            call_raw_text(&on_column)
+        );
+        assert!(
+            call_raw_text(&on_column).contains("descriptive-statistics"),
+            "params refusal names the offered list: {}",
+            call_raw_text(&on_column)
+        );
+
+        // A missing table, and a node that is not a table, are plain errors.
+        let (missing, _) = mcp_post(
+            &client,
+            &url,
+            Some(&session),
+            tools_call(
+                13,
+                "titer_get_analysis_params",
+                json!({ "analysis_type": "linear-regression", "table_id": "nope" }),
+            ),
+        )
+        .await;
+        assert_eq!(missing["result"]["isError"], true);
+        assert!(
+            call_raw_text(&missing).contains("No node with id"),
+            "params on missing table: {}",
+            call_raw_text(&missing)
+        );
+        let (not_table, _) = mcp_post(
+            &client,
+            &url,
+            Some(&session),
+            tools_call(
+                14,
+                "titer_get_analysis_params",
+                json!({ "analysis_type": "linear-regression", "table_id": "a1" }),
+            ),
+        )
+        .await;
+        assert_eq!(not_table["result"]["isError"], true);
+        assert!(
+            call_raw_text(&not_table).contains("is not a table"),
+            "params on analysis node: {}",
+            call_raw_text(&not_table)
+        );
+
+        // The import refuses an unknown table type before anything is enqueued.
+        std::fs::write("/tmp/titer-mcp-606.csv", "Time (s),A1\n0,0.1\n60,0.2\n").expect("csv fixture");
+        let (bad_type, _) = mcp_post(
+            &client,
+            &url,
+            Some(&session),
+            tools_call(
+                15,
+                "titer_import_data_file",
+                json!({ "path": "/tmp/titer-mcp-606.csv", "table_type": "bogus" }),
+            ),
+        )
+        .await;
+        assert_eq!(bad_type["result"]["isError"], true);
+        assert!(
+            call_raw_text(&bad_type).contains("No table type"),
+            "import bogus type: {}",
+            call_raw_text(&bad_type)
+        );
+
+        // An explicit table_type reaches the job's args.
+        let importer = state.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            for job in importer.take_jobs("project-1") {
+                assert_eq!(job.action, "import-data-file");
+                assert_eq!(job.args.get("table_type"), Some(&json!("xy")));
+                let _ = importer.complete_job(
+                    "project-1",
+                    &job.job_id,
+                    JobStatus::Done,
+                    Some(json!({ "project_id": "project-1", "table_id": "table_606", "name": "Kinetic 1", "table_type": "XY", "rows": 2, "data_columns": 1, "notes": [] })),
+                    None,
+                    None,
+                );
+            }
+        });
+        let (imported, _) = mcp_post(
+            &client,
+            &url,
+            Some(&session),
+            tools_call(
+                16,
+                "titer_import_data_file",
+                json!({ "path": "/tmp/titer-mcp-606.csv", "table_type": "xy" }),
+            ),
+        )
+        .await;
+        assert_eq!(call_text(&imported)["table_id"], "table_606");
+        assert_eq!(call_text(&imported)["table_type"], "XY");
+        let _ = std::fs::remove_file("/tmp/titer-mcp-606.csv");
+
+        cancel.cancel();
+        server.abort();
+        let _ = std::fs::remove_dir_all(&allowlist_dir);
     }
 
     #[tokio::test]

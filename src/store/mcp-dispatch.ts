@@ -524,6 +524,17 @@ function argTableType(job: McpJob, args: unknown): TableType {
   return value as TableType;
 }
 
+/** The optional table type of an import-data-file job — omitted, the
+ *  importer reads the type from the file (seq 606). */
+function argOptTableType(job: McpJob, args: unknown): TableType | undefined {
+  const value = argOptString(job, args, "table_type");
+  if (value === undefined) return undefined;
+  if (!(TABLE_TYPES as string[]).includes(value)) {
+    throw jobErr(job, `has no table type “${value}” — the types are ${TABLE_TYPES.join(", ")}.`);
+  }
+  return value as TableType;
+}
+
 /** A table node, by id — a missing node, or a node of another kind, is a plain error. */
 function tableNode(job: McpJob, state: ReturnType<JobDeps["getState"]>, tableId: string): ProjectNode {
   const node = state.nodes[tableId];
@@ -1528,6 +1539,10 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       const path = argString(job, job.args, "path");
       const name = argOptString(job, job.args, "name");
       if (name !== undefined && !name.trim()) throw jobErr(job, "needs a non-empty name.");
+      // seq 606: the caller may name the table type outright (a kinetic
+      // read is an XY table); omitted, the importer reads it from the
+      // file — a first column headed "X", or a time column, makes XY.
+      const forcedTableType = argOptTableType(job, job.args);
       const ext = path.split(/[\\/]/).pop()?.split(".").pop()?.toLowerCase() ?? "";
       if (ext !== "csv" && ext !== "tsv" && ext !== "txt" && ext !== "dat" && ext !== "prn" && ext !== "xlsx") {
         throw jobErr(
@@ -1542,7 +1557,7 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
           ext === "xlsx"
             ? await readFileWithTimeout(() => io.readDataBytes(path), path)
             : await readFileWithTimeout(() => io.readDataText(path), path);
-        table = await importTabularFile(path, content);
+        table = await importTabularFile(path, content, forcedTableType);
       } catch (err) {
         if (err instanceof Error && err.message.includes("couldn't be read in time")) throw err;
         throw new Error(err instanceof Error ? err.message : String(err));
