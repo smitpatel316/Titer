@@ -10975,13 +10975,51 @@ fn dropped_cached_results(old: &serde_json::Value, new: &serde_json::Value) -> V
         .collect()
 }
 
+/// The session results a table-data change between two snapshots stales
+/// (Issue 33): an analysis that errored never gains a `cachedResult`
+/// (errors are published to the session map only, never cached — see
+/// `mcp-dispatch.ts`, which skips `cacheAnalysisResult` for error
+/// outcomes), so a later table edit leaves its `{ error }` outcome in
+/// the session map while `titer_read_results` keeps serving it. A table
+/// whose `data` changed — or vanished — stales the non-frozen child
+/// analyses named by the pre-edit snapshot (a data edit never changes a
+/// child's parent or frozen flag), including the children of tables
+/// computed from it. Metadata-only edits count: `xFormat`,
+/// `xConversion`, `variableTypes` and `levelOrder` all live inside
+/// `data`, so a changed conversion stales the old numbers too. An
+/// unchanged table stales nothing — a publish after a run keeps its
+/// outcome.
+fn stale_results_from_table_edits(old: &serde_json::Value, new: &serde_json::Value) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (id, node) in nodes_of(old) {
+        if node.get("type").and_then(|v| v.as_str()) != Some("table") {
+            continue;
+        }
+        let changed = match find_node(new, id) {
+            None => true,
+            Some(n) => n.get("data") != node.get("data"),
+        };
+        if changed {
+            out.extend(analyses_staled_by_table(old, id));
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// The session results a publish drops (Issue 33): every result whose
 /// saved `cachedResult` the new snapshot no longer carries — the frontend
-/// cleared it when the analysis's table changed — plus, once the
-/// remainder lands, the results staled by a table-data change between the
-/// two snapshots (see `stale_results_from_table_edits`).
+/// cleared it when the analysis's table changed — plus every result a
+/// table-data change between the two snapshots staled (see
+/// `stale_results_from_table_edits`): an errored analysis never gains a
+/// `cachedResult`, so only the data diff catches its stale `{ error }`.
 fn results_dropped_by_publish(old: &serde_json::Value, new: &serde_json::Value) -> Vec<String> {
-    dropped_cached_results(old, new)
+    let mut out = dropped_cached_results(old, new);
+    out.extend(stale_results_from_table_edits(old, new));
+    out.sort();
+    out.dedup();
+    out
 }
 
 /// The snapshot's saved order for `key` (`rootOrder`), as ids — the
