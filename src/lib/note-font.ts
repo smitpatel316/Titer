@@ -5,13 +5,19 @@
 import * as React from "react";
 import { loadNoteFont, NOTE_FONT_CHANGED_EVENT, noteFontFamily, type NoteFont } from "./preferences";
 
-/** The note font for a component: re-reads when the dialog changes it. */
-export function useNoteFont(): string {
+/** The stored note font as its setting value, re-read when Preferences
+ *  changes it — for a control that picks the font, not just renders in it. */
+export function useNoteFontValue(): NoteFont {
   const [font, setFont] = React.useState<NoteFont>(loadNoteFont);
   React.useEffect(() => {
     const onChange = () => setFont(loadNoteFont());
     window.addEventListener(NOTE_FONT_CHANGED_EVENT, onChange);
     return () => window.removeEventListener(NOTE_FONT_CHANGED_EVENT, onChange);
   }, []);
-  return noteFontFamily(font);
+  return font;
+}
+
+/** The note font for a component: re-reads when the dialog changes it. */
+export function useNoteFont(): string {
+  return noteFontFamily(useNoteFontValue());
 }

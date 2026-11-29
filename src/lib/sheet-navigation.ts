@@ -53,6 +53,50 @@ export function linkedSheetIds(
   return [];
 }
 
+/** One row of the Family panel (seq 240, G5): the sheet's id, its
+ *  section, its name, and how far it indents under the family root. */
+export interface FamilyEntry {
+  id: string;
+  section: GoToSheetEntry["section"];
+  label: string;
+  depth: number;
+}
+
+/** The family of `node` as the Navigator's Family panel shows it (seq 240
+ *  remainder G5): the family root — its table — first, then the table's
+ *  children and linked info sheets indented one level under it, so the
+ *  analysis chains read as a tree. A graph or analysis shows its parent
+ *  table's family; an info sheet its linked table's; a figure or sample
+ *  has no family, and neither does a sheet whose table is gone. */
+export function familyEntries(
+  node: ProjectNode,
+  nodes: Record<string, ProjectNode>,
+  childOrder: Record<string, string[]>,
+): FamilyEntry[] {
+  const tableId =
+    node.type === "table"
+      ? node.id
+      : node.type === "analysis" || node.type === "graph"
+        ? node.parentId
+        : node.type === "info"
+          ? node.info?.linkedTableId ?? null
+          : null;
+  if (!tableId) return [];
+  const table = nodes[tableId];
+  if (!table) return [];
+  const rows: FamilyEntry[] = [{ id: table.id, section: "Data", label: table.name, depth: 0 }];
+  for (const id of childOrder[tableId] ?? []) {
+    const child = nodes[id];
+    if (child) rows.push({ id: child.id, section: SECTION_OF[child.type], label: child.name, depth: 1 });
+  }
+  for (const n of Object.values(nodes)) {
+    if (n.type === "info" && n.info?.linkedTableId === tableId) {
+      rows.push({ id: n.id, section: "Info", label: n.name, depth: 1 });
+    }
+  }
+  return rows;
+}
+
 /** One row of Go to Sheet: the sheet's id, its section, and its name. */
 export interface GoToSheetEntry {
   id: string;

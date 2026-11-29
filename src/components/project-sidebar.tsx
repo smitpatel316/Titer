@@ -13,7 +13,8 @@ import {
 import { Button, IconButton } from "../ui/controls";
 import { SidePanel, SidebarItem } from "../ui/layout";
 import { popupMenu } from "../native";
-import { useOutline, useProjectActions, type OutlineNode } from "../store/use-project-store";
+import { useOutline, useProjectActions, useProjectStore, type OutlineNode } from "../store/use-project-store";
+import { familyEntries } from "../lib/sheet-navigation";
 import { removeWithConfirm } from "../store/use-document";
 import { canEditAnalysisParams } from "../views/analyses/wizards";
 import { NODE_NAMES, SHEET_HIGHLIGHTS, SHEET_HIGHLIGHT_STYLE, TAG_COLORS, type TagColor } from "../store/types";
@@ -84,6 +85,10 @@ export function SidebarToggle({ className }: { className?: string }) {
 export function ProjectSidebar() {
   // The outline, not the whole project: editing a table or a graph doesn't redraw the sidebar.
   const { tables, infos, figures, orphaned, activeNodeId } = useOutline();
+  // The Family panel (seq 240 remainder G5) reads the whole project: the
+  // family of the active sheet, with its analysis chains indented.
+  const { nodes, childOrder, activeNode } = useProjectStore();
+  const family = activeNode ? familyEntries(activeNode, nodes, childOrder) : [];
   const { get, setActiveNode, renameNode, removeNode, duplicateFamily, openSelector, reorderTables, reorderChildren, createFigure, setSheetHighlight, createInfoSheet, setTags } =
     useProjectActions();
   const { sidebar, sidebarWidth, setLayout } = useLayout();
@@ -364,6 +369,34 @@ export function ProjectSidebar() {
       header={<SidebarToggle />}
       footer={
         <div className="flex flex-col">
+          {/* The Family panel (seq 240 remainder G5): the sheets linked to
+              the current sheet, with the analysis chains indented under
+              their table — Prism's family folder, at the bottom of the
+              Navigator. A click jumps to the sheet. */}
+          <div className="border-t border-separator pt-2">
+            <p className="px-2 text-small font-semibold text-secondary">Family</p>
+            {family.length === 0 ? (
+              <p className="px-2 py-1 text-small text-secondary">No linked sheets</p>
+            ) : (
+              <div className="max-h-40 overflow-y-auto">
+                {family.map((entry) => (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    onClick={() => select(entry.id)}
+                    title={`${entry.section} — ${entry.label}`}
+                    className={`flex w-full flex-col items-start rounded-md px-2 py-1 text-left hover:bg-control ${
+                      entry.id === activeNodeId ? "bg-control font-medium" : ""
+                    }`}
+                    style={entry.depth === 0 ? undefined : { paddingLeft: 24 }}
+                  >
+                    <span className="w-full truncate text-regular">{entry.label}</span>
+                    <span className="text-small text-secondary">{entry.section}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <Button variant="ghost" className="text-secondary" onClick={() => openSelector({ kind: "new-table" })}>
             <PlusCircleIcon className="size-4" />
             New Table…
