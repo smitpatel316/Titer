@@ -86,6 +86,24 @@ type GraphFamily = "column" | "xy" | "grouped" | "pie" | "heatmap" | "volcano" |
  *  cutoffs; a pie and a heatmap have none). */
 export const hasValueAxis = (family: GraphFamily) => family !== "pie" && family !== "heatmap" && family !== "volcano";
 
+/** Whether a graph shows (Format panel) and draws (graph view / figure
+ *  builder) reference lines: the legacy family rule, plus any graph
+ *  whose Y axis draws values. A flow density / contour plot is family
+ *  "heatmap" yet draws values on both axes (BUG-REPORT #131, seq 616),
+ *  so the family rule alone would hide lines it can draw; a volcano
+ *  still takes none (its own cutoffs), and a pie / genuine heatmap has
+ *  no value axis at all. For every other graph this agrees with
+ *  `hasValueAxis(family)` — the Y kind of each is a scale or a range —
+ *  except a forest plot, whose Y is labels but which keeps its lines
+ *  under the family rule. */
+export function graphHasValueAxis(type: GraphType, options: GraphOptions, rowValues = true): boolean {
+  const { family } = GRAPHS[type];
+  if (family === "volcano") return false;
+  if (hasValueAxis(family)) return true;
+  const yKind = axisKind(type, options, "y", rowValues);
+  return yKind === "scale" || yKind === "range";
+}
+
 /** What an axis is, and so what the Format panel's Axes section offers for it: values with
  *  a scale (linear, Log10, Log2), range and step; values with a range and step alone
  *  (linear); or categories (columns' or rows' names), which offer nothing. */

@@ -32,7 +32,7 @@ import {
   type RefLine,
   type SeriesStyle,
 } from "../../store/types";
-import { axisKind, GRAPHS, hasValueAxis, newGraphOptions } from ".";
+import { axisKind, GRAPHS, graphHasValueAxis, newGraphOptions } from ".";
 import {
   EXPORT_FORMATS,
   EXPORT_PRESETS,
@@ -472,7 +472,13 @@ export function FormatPanel(props: Props) {
             "tickLength",
           ])}
         >
-          {family !== "heatmap" && family !== "volcano" && yKind === "scale" && logScaleOffered(graphType).y && (
+          {/* BUG-REPORT #131 (seq 616): the Y rows follow yKind, as the X
+              rows follow xKind — a flow density / contour plot is family
+              "heatmap" yet draws values on Y, so the legacy heatmap-family
+              gate hid controls its builder honours. The volcano exclusion
+              stays: its Y is already -log10(p), so a Log Y row would be
+              meaningless there. */}
+          {family !== "volcano" && yKind === "scale" && logScaleOffered(graphType).y && (
             <Scale
               axis="Y"
               value={options.yScale}
@@ -480,7 +486,7 @@ export function FormatPanel(props: Props) {
               onChange={(yScale) => set({ yScale })}
             />
           )}
-          {family !== "heatmap" && axesRangeInputs(graphType).y && (
+          {(yKind === "scale" || yKind === "range") && axesRangeInputs(graphType).y && (
             <AxisRange
               axis="Y"
               min={options.yMin}
@@ -494,7 +500,7 @@ export function FormatPanel(props: Props) {
               onHookChange={(yMinConstant, yMaxConstant) => set({ yMinConstant, yMaxConstant })}
             />
           )}
-          {family !== "heatmap" && axesRangeInputs(graphType).y && (
+          {(yKind === "scale" || yKind === "range") && axesRangeInputs(graphType).y && (
             <NumberFormat
               axis="Y"
               value={options.yNumberFormat}
@@ -618,7 +624,7 @@ export function FormatPanel(props: Props) {
             limits={GRAPH_LIMITS.axisWidth}
             onChange={(axisWidth) => set({ axisWidth })}
           />
-          {hasValueAxis(family) && (
+          {graphHasValueAxis(graphType, options, props.atValues) && (
             <RefLines
               lines={options.refLines ?? []}
               axis={horizontal ? "X" : "Y"}
