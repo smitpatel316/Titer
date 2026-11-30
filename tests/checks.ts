@@ -10329,20 +10329,21 @@ check("copy-430: grid copy writes a real HTML table alongside the TSV text", () 
   // The grid wires both forms onto the clipboard on copy.
   const gridSrc = readFileSync("src/views/tables/grid.tsx", "utf8");
   ok(
-    gridSrc.includes('setData("text/html", toHTMLTable(data, range, separator))'),
+    gridSrc.includes("toHTMLTable(data, range, separator)") && gridSrc.includes('setData("text/html", html)'),
     "grid sets the HTML form on copy",
   );
   ok(
-    gridSrc.includes('setData("text/plain", toTSV(data, range, separator))'),
+    gridSrc.includes("toTSV(data, range, separator)") && gridSrc.includes('setData("text/plain", tsv)'),
     "grid still sets the TSV form",
   );
 });
 
 // ── Paste Special spurious header row (bug-report 54) ───────────────────
-// toHTMLTable writes the column names in a <thead> header row; Paste
-// Special prefers the HTML clipboard, so parseClipboardHTML must treat
-// that thead as a header, not data — a round-trip otherwise pastes the
-// column names as row 0. A foreign Excel-style thead is likewise a header.
+// With the column-titles option on, toHTMLTable writes the column names in
+// a <thead> header row; Paste Special prefers the HTML clipboard, so
+// parseClipboardHTML must treat that thead as a header, not data — a
+// round-trip otherwise pastes the column names as row 0. A foreign
+// Excel-style thead is likewise a header.
 check("paste-54: a thead header row is not pasted as data", () => {
   const t: TableData = {
     columns: ["Title", "A", "B"],
@@ -25028,115 +25029,129 @@ check("seq 296: MCP copies a graph/figure image to the clipboard at the requeste
 
 check("seq 430: MCP copies a table to the clipboard as a real HTML table (titer_copy_table)", async () => {
   const { executeCopyTable } = await import("../src/store/mcp-export");
-  // A stub clipboard: the node harness has no pasteboard, so the write
-  // is captured — the job's own logic (target resolution, both forms
-  // built from the grid's serializers, write-after-build, error leaves
-  // clipboard untouched) is what this pins. The real pasteboard write
-  // + a live paste into Word are Mac proof.
-  const data = {
-    columns: ["Title", "A", "B"],
-    rows: [
-      ["r1", "1.5", "2"],
-      ["r2", "3", "4"],
-    ],
+  // The MCP copy follows the Clipboard preferences like the grid's Cmd+C
+  // (bug 129): the harness has no saved preferences, so install titles-on
+  // for this check — the header row below is the titles-on form. Restored
+  // in `finally` so no later check inherits it.
+  const clipStore = new Map<string, string>();
+  clipStore.set("titer.clipboard-options", JSON.stringify({ includeColumnTitles: true, includeRowTitles: false }));
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => clipStore.get(k) ?? null,
+    setItem: (k: string, v: string) => void clipStore.set(k, v),
   };
-  const tableNode = { id: "t1", type: "table", name: "Data 1", parentId: null, data };
-  const graphNode = { id: "g1", type: "graph", name: "Dose response", parentId: null };
-  const state = (active: string | null) => ({
-    nodes: { t1: tableNode, g1: graphNode },
-    rootOrder: ["t1", "g1"],
-    childOrder: { t1: [], g1: [] },
-    activeNodeId: active,
-  });
-  const written: { tsv: string; html: string }[] = [];
-  const deps = (active: string | null, overrides: Record<string, unknown> = {}) => ({
-    getState: () => state(active),
-    clipboard: {
-      writePng: async () => {},
-      writeTable: async (tsv: string, html: string) => {
-        written.push({ tsv, html });
-      },
-    },
-    ...overrides,
-  });
-  const job = (args: unknown) => ({ job_id: "j1", project_id: "p", action: "copy-table", args, status: "queued" });
-  const range = { r0: 0, r1: 1, c0: 0, c1: 2 };
-
-  // A table id copies the whole table: the TSV text plus a real HTML
-  // table — the same two forms the grid's Cmd+C writes.
-  const out = await executeCopyTable(job({ table_id: "t1" }) as never, deps("t1") as never);
-  strictEqual(written.length, 1);
-  strictEqual(written[0]!.tsv, toTSV(data as never, range));
-  strictEqual(written[0]!.html, toHTMLTable(data as never, range));
-  ok(written[0]!.html.startsWith("<table>"), "HTML form is a table fragment");
-  ok(written[0]!.html.includes("<th>Title</th><th>A</th><th>B</th>"), "header row names the columns");
-  ok(written[0]!.html.includes("<td>r1</td><td>1.5</td><td>2</td>"), "first row carries the cells");
-  strictEqual((out.result as { table_id: string }).table_id, "t1");
-  strictEqual((out.result as { format: string }).format, "tsv+html");
-  strictEqual((out.result as { rows: number }).rows, 2);
-  strictEqual((out.result as { columns: number }).columns, 3);
-  // No id: the active table is copied.
-  await executeCopyTable(job({}) as never, deps("t1") as never);
-  strictEqual(written.length, 2);
-  strictEqual(written[1]!.tsv, toTSV(data as never, range));
-
-  // The dispatcher routes the job, threading the clipboard dep.
-  const routed = await executeJob(job({ table_id: "t1" }) as never, {
-    getState: () => state("t1"),
-    cacheAnalysisResult: () => {},
-    clipboard: {
-      writePng: async () => {},
-      writeTable: async (tsv: string, html: string) => {
-        written.push({ tsv, html });
-      },
-    },
-  } as never);
-  strictEqual((routed.result as { table_id: string }).table_id, "t1");
-  strictEqual(written.length, 3);
-
-  // Every error leaves the clipboard untouched — nothing new written.
-  await rejects(executeCopyTable(job({ table_id: "nope" }) as never, deps("t1") as never), /has no table with id/);
-  await rejects(executeCopyTable(job({}) as never, deps("g1") as never), /not a table/);
-  await rejects(executeCopyTable(job({}) as never, deps(null) as never), /needs table_id/);
-  await rejects(
-    executeCopyTable(job({ table_id: "t1" }) as never, deps("t1", {
+  try {
+    // A stub clipboard: the node harness has no pasteboard, so the write
+    // is captured — the job's own logic (target resolution, both forms
+    // built from the grid's serializers, write-after-build, error leaves
+    // clipboard untouched) is what this pins. The real pasteboard write
+    // + a live paste into Word are Mac proof.
+    const data = {
+      columns: ["Title", "A", "B"],
+      rows: [
+        ["r1", "1.5", "2"],
+        ["r2", "3", "4"],
+      ],
+    };
+    const tableNode = { id: "t1", type: "table", name: "Data 1", parentId: null, data };
+    const graphNode = { id: "g1", type: "graph", name: "Dose response", parentId: null };
+    const state = (active: string | null) => ({
+      nodes: { t1: tableNode, g1: graphNode },
+      rootOrder: ["t1", "g1"],
+      childOrder: { t1: [], g1: [] },
+      activeNodeId: active,
+    });
+    const written: { tsv: string; html: string }[] = [];
+    const deps = (active: string | null, overrides: Record<string, unknown> = {}) => ({
+      getState: () => state(active),
       clipboard: {
         writePng: async () => {},
-        writeTable: async () => {
-          throw new Error("clipboard write denied");
+        writeTable: async (tsv: string, html: string) => {
+          written.push({ tsv, html });
         },
       },
-    }) as never),
-    /clipboard write denied/,
-  );
-  strictEqual(written.length, 3);
+      ...overrides,
+    });
+    const job = (args: unknown) => ({ job_id: "j1", project_id: "p", action: "copy-table", args, status: "queued" });
+    const range = { r0: 0, r1: 1, c0: 0, c1: 2 };
 
-  // The wiring: the tool is registered in Rust (export group), the
-  // dispatcher has the branch, and the coverage audit covers seq 430.
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
-  ok(mcp.includes('name = "titer_copy_table"'), "Rust must register titer_copy_table");
-  ok(mcp.includes("pub struct CopyTableArgs"), "Rust must take copy-table args");
-  ok(mcp.includes('"copy-table"'), "Rust must enqueue the copy-table job");
-  ok(mcp.includes('"titer_copy_table",'), "the export allowlist group must include the new tool");
-  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
-  ok(dispatch.includes('case "copy-table":'), "the dispatcher must route copy-table");
-  const coverage = readFileSync("tests/mcp-coverage-180.ts", "utf8");
-  ok(coverage.includes('item: "430"'), "the coverage audit must carry a seq 430 row");
-  // The clipboard write is NATIVE, not the webview clipboard: the
-  // webview's navigator.clipboard.write refuses without a user gesture
-  // (NotAllowedError) and the MCP path has none. The default
-  // ClipboardIo must go through the copy_table_to_clipboard Tauri
-  // command (temp TSV + HTML files + osascript, one pasteboard item),
-  // registered in main.rs.
-  const native = readFileSync("src/native.ts", "utf8");
-  ok(native.includes('invoke<void>("copy_table_to_clipboard"'), "native.ts must invoke copy_table_to_clipboard");
-  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
-  ok(mainRs.includes("async fn copy_table_to_clipboard(tsv_path: String, html_path: String)"), "main.rs must define the copy_table_to_clipboard command");
-  ok(mainRs.includes("copy_table_to_clipboard,"), "main.rs must register copy_table_to_clipboard in the invoke handler");
-  ok(mainRs.includes("'public.utf8-plain-text'"), "the shell must put the TSV on the pasteboard as plain text");
-  ok(mainRs.includes("'public.html'"), "the shell must put the HTML table on the pasteboard as HTML");
-  const mcpExport = readFileSync("src/store/mcp-export.ts", "utf8");
-  ok(mcpExport.includes("writeTable: (tsv, html) => copyTableToClipboard(tsv, html)"), "defaultClipboardIo must use the native table copy");
+    // A table id copies the whole table: the TSV text plus a real HTML
+    // table — the same two forms the grid's Cmd+C writes.
+    const out = await executeCopyTable(job({ table_id: "t1" }) as never, deps("t1") as never);
+    strictEqual(written.length, 1);
+    strictEqual(written[0]!.tsv, toTSV(data as never, range));
+    strictEqual(written[0]!.html, toHTMLTable(data as never, range));
+    ok(written[0]!.html.startsWith("<table>"), "HTML form is a table fragment");
+    ok(written[0]!.html.includes("<th>Title</th><th>A</th><th>B</th>"), "header row names the columns");
+    ok(written[0]!.html.includes("<td>r1</td><td>1.5</td><td>2</td>"), "first row carries the cells");
+    strictEqual((out.result as { table_id: string }).table_id, "t1");
+    strictEqual((out.result as { format: string }).format, "tsv+html");
+    strictEqual((out.result as { rows: number }).rows, 2);
+    strictEqual((out.result as { columns: number }).columns, 3);
+    // No id: the active table is copied.
+    await executeCopyTable(job({}) as never, deps("t1") as never);
+    strictEqual(written.length, 2);
+    strictEqual(written[1]!.tsv, toTSV(data as never, range));
+
+    // The dispatcher routes the job, threading the clipboard dep.
+    const routed = await executeJob(job({ table_id: "t1" }) as never, {
+      getState: () => state("t1"),
+      cacheAnalysisResult: () => {},
+      clipboard: {
+        writePng: async () => {},
+        writeTable: async (tsv: string, html: string) => {
+          written.push({ tsv, html });
+        },
+      },
+    } as never);
+    strictEqual((routed.result as { table_id: string }).table_id, "t1");
+    strictEqual(written.length, 3);
+
+    // Every error leaves the clipboard untouched — nothing new written.
+    await rejects(executeCopyTable(job({ table_id: "nope" }) as never, deps("t1") as never), /has no table with id/);
+    await rejects(executeCopyTable(job({}) as never, deps("g1") as never), /not a table/);
+    await rejects(executeCopyTable(job({}) as never, deps(null) as never), /needs table_id/);
+    await rejects(
+      executeCopyTable(job({ table_id: "t1" }) as never, deps("t1", {
+        clipboard: {
+          writePng: async () => {},
+          writeTable: async () => {
+            throw new Error("clipboard write denied");
+          },
+        },
+      }) as never),
+      /clipboard write denied/,
+    );
+    strictEqual(written.length, 3);
+
+    // The wiring: the tool is registered in Rust (export group), the
+    // dispatcher has the branch, and the coverage audit covers seq 430.
+    const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+    ok(mcp.includes('name = "titer_copy_table"'), "Rust must register titer_copy_table");
+    ok(mcp.includes("pub struct CopyTableArgs"), "Rust must take copy-table args");
+    ok(mcp.includes('"copy-table"'), "Rust must enqueue the copy-table job");
+    ok(mcp.includes('"titer_copy_table",'), "the export allowlist group must include the new tool");
+    const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+    ok(dispatch.includes('case "copy-table":'), "the dispatcher must route copy-table");
+    const coverage = readFileSync("tests/mcp-coverage-180.ts", "utf8");
+    ok(coverage.includes('item: "430"'), "the coverage audit must carry a seq 430 row");
+    // The clipboard write is NATIVE, not the webview clipboard: the
+    // webview's navigator.clipboard.write refuses without a user gesture
+    // (NotAllowedError) and the MCP path has none. The default
+    // ClipboardIo must go through the copy_table_to_clipboard Tauri
+    // command (temp TSV + HTML files + osascript, one pasteboard item),
+    // registered in main.rs.
+    const native = readFileSync("src/native.ts", "utf8");
+    ok(native.includes('invoke<void>("copy_table_to_clipboard"'), "native.ts must invoke copy_table_to_clipboard");
+    const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+    ok(mainRs.includes("async fn copy_table_to_clipboard(tsv_path: String, html_path: String)"), "main.rs must define the copy_table_to_clipboard command");
+    ok(mainRs.includes("copy_table_to_clipboard,"), "main.rs must register copy_table_to_clipboard in the invoke handler");
+    ok(mainRs.includes("'public.utf8-plain-text'"), "the shell must put the TSV on the pasteboard as plain text");
+    ok(mainRs.includes("'public.html'"), "the shell must put the HTML table on the pasteboard as HTML");
+    const mcpExport = readFileSync("src/store/mcp-export.ts", "utf8");
+    ok(mcpExport.includes("writeTable: (tsv, html) => copyTableToClipboard(tsv, html)"), "defaultClipboardIo must use the native table copy");
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
 });
 
 // ── Analyses ─────────────────────────────────────────────────────────────
