@@ -228,7 +228,6 @@ function plottedIndices(count: number, cap: number): Uint32Array {
   // Audit bound: clamp the cap to the downsample limits (9999 -> cap).
   return downsampleIndices(count, boundedFlowCount(cap, FLOW_DOWNSAMPLE_LIMITS) ?? FLOW_SCATTER_CAP, 7);
 }
-}
 
 const pick = <T>(values: Float32Array, idx: Uint32Array): T[] => {
   const out: unknown[] = new Array(idx.length);
