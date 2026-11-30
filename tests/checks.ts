@@ -52713,7 +52713,7 @@ check("bug139: create never crashes on regex metacharacters, never collides samp
     id,
     type: "table" as const,
     name,
-    parentId: null as const,
+    parentId: null,
     tableType: "column" as const,
     data: { columns: ["Title", "A"], rows: [[null, "1"]] },
   });
@@ -52725,19 +52725,19 @@ check("bug139: create never crashes on regex metacharacters, never collides samp
     eventCount: 1,
     parameters: [{ name: "CD4", bits: 16, range: 1024 }],
   });
-  const figure = {
+  const figure: ProjectNode = {
     id: "f1",
-    type: "figure" as const,
+    type: "figure",
     name: "Figure",
-    parentId: null as const,
+    parentId: null,
     panels: [],
     grid: { rows: 1, cols: 1 },
     figureSize: { widthIn: 10, heightIn: 7.5 },
     labelStyle: { position: "top-left", fontSizePt: 12, bold: true },
     figureTitle: "",
-    sharedLegend: "none" as const,
-    dpi: "600" as const,
-  };
+    sharedLegend: "none",
+    dpi: "600",
+  } as ProjectNode;
   // (1) Metacharacters: no throw, and the store's numbering is kept
   // ("Groups" -> "Groups 1", as the seq-242 pin expects).
   let s = makeInitialState();
