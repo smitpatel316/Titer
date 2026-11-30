@@ -12,7 +12,7 @@
 // the analysis. The live figure preview (`panel-plot.tsx`) starts from this
 // builder and upgrades to the full figure when the overlays resolve.
 
-import { DEFAULT_GRAPH_OPTIONS, type ProjectNode } from "../../store/types";
+import { DEFAULT_GRAPH_OPTIONS, type ProjectNode, type TableData } from "../../store/types";
 import { infoSheetsOf, resolveGraphOptions } from "../../lib/info-sheets";
 import { mergedGraphData } from "../../lib/multi-table";
 import { GRAPHS, graphSeriesDataset, plotColumns, type GraphFigure } from "../graphs";
@@ -25,8 +25,11 @@ import { formatFigureLabels } from "../../lib/label-format";
  *  that snapshot — `mergedGraphData` / `buildGraphFigure` prefer
  *  `graph.frozen && graph.frozenData` over the parent table, so handing
  *  them the live graph would let a later re-freeze of the graph override
- *  the figure's snapshot (Issue #73). Unfrozen figures pass `nodes`
- *  through unchanged. */
+ *  the figure's snapshot (Issue #73). A multi-table graph's extra tables
+ *  ride the same way: the figure's extra snapshots replace the graph's
+ *  own, so a graph re-frozen after the figure can't move its panel's
+ *  secondary series either. Unfrozen figures pass `nodes` through
+ *  unchanged. */
 export function frozenFigureNodes(
   figure: ProjectNode,
   nodes: Record<string, ProjectNode>,
@@ -37,7 +40,21 @@ export function frozenFigureNodes(
     const graph = nodes[graphId];
     const parent = graph?.parentId ? nodes[graph.parentId] : undefined;
     if (parent) next[parent.id] = { ...parent, data };
-    if (graph) next[graph.id] = { ...graph, frozen: true, frozenData: data };
+    if (graph) {
+      const override: ProjectNode = { ...graph, frozen: true, frozenData: data };
+      // A figure frozen before the extra snapshots existed carries no
+      // map, and the graph's own snapshots stand.
+      if (figure.frozenDataByTable) {
+        const extras: Record<string, TableData> = {};
+        for (const id of graph.sourceTableIds ?? []) {
+          const snapshot = figure.frozenDataByTable[id];
+          if (snapshot) extras[id] = snapshot;
+        }
+        if (Object.keys(extras).length) override.frozenDataByTable = extras;
+        else delete override.frozenDataByTable;
+      }
+      next[graph.id] = override;
+    }
   }
   return next;
 }

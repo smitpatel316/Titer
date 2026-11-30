@@ -1070,14 +1070,34 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
           delete next.frozenDataByGraph;
         } else {
           const byGraph: Record<string, TableData> = {};
+          const byTable: Record<string, TableData> = {};
           for (const panel of node.panels ?? []) {
             const graph = state.nodes[panel.graphId];
-            const parent = graph?.parentId ? state.nodes[graph.parentId] : undefined;
-            if (parent?.data) byGraph[panel.graphId] = JSON.parse(JSON.stringify(parent.data));
+            if (!graph || graph.type !== "graph") continue;
+            // An already-frozen graph keeps its own snapshot: freezing
+            // the figure must not overwrite the panel with the live
+            // table (Issue #73).
+            const parent = graph.parentId ? state.nodes[graph.parentId] : undefined;
+            const primary = graph.frozen && graph.frozenData ? graph.frozenData : parent?.data;
+            if (primary) byGraph[panel.graphId] = JSON.parse(JSON.stringify(primary));
+            // A multi-table graph's extra tables snapshot with the
+            // figure too — otherwise the frozen figure's secondary
+            // series follow live edits (Issue #73). An already-frozen
+            // graph contributes its own extra snapshots, as with the
+            // primary table.
+            for (const id of graph.sourceTableIds ?? []) {
+              const extra =
+                graph.frozen && graph.frozenDataByTable?.[id]
+                  ? graph.frozenDataByTable[id]
+                  : state.nodes[id]?.data;
+              if (extra) byTable[id] = JSON.parse(JSON.stringify(extra));
+            }
           }
           if (!Object.keys(byGraph).length) return state; // nothing to freeze from
           next.frozen = true;
           next.frozenDataByGraph = byGraph;
+          if (Object.keys(byTable).length) next.frozenDataByTable = byTable;
+          else delete next.frozenDataByTable;
           delete next.frozenData;
         }
       } else {

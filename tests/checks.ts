@@ -3617,6 +3617,128 @@ check("73: a frozen figure keeps its snapshot when its graph is re-frozen (Issue
   );
 });
 
+// Issue #73 remainder: freezing a figure containing an already-frozen
+// graph must keep the graph's snapshot — not live `parent.data` — and a
+// multi-table graph's extra tables must snapshot with the figure, so the
+// panel draws the figure's snapshots even after the tables are edited.
+check("73: freezing a figure keeps an already-frozen graph's snapshot and snapshots its extra tables (Issue #73)", () => {
+  let s = makeInitialState();
+  const t1 = s.rootOrder[0];
+  const originalData = s.nodes[t1].data!;
+  // Give the table real v1 values first (the default table ships empty):
+  // one row per replicate set, values counting up from `start`.
+  const width = originalData.columns.length;
+  const row = (title: string, start: number) => [
+    title,
+    ...Array.from({ length: width - 1 }, (_, i) => String(start + i)),
+  ];
+  const v1 = { columns: originalData.columns, rows: [row("r1", 1), row("r2", 11), row("r3", 21)] };
+  s = reducer(s, { type: "updateTable", id: t1, data: v1, label: "Typing" });
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "t2",
+      type: "table",
+      name: "Assay 2",
+      parentId: null,
+      tableType: "column",
+      data: colTable("Assay 2", { Control: [4, 5, 6] }).data,
+    },
+  });
+  // `create` numbers a root table from its name, so the graph's qualified
+  // set is built from the name the table really has (see the #48 rename check).
+  const t2Name = s.nodes.t2?.name ?? "Assay 2";
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "g1",
+      type: "graph",
+      name: "Plot",
+      parentId: t1,
+      graphType: "mean-error",
+      graphOptions: newGraphOptions("mean-error"),
+      sourceTableIds: ["t2"],
+    },
+  });
+  // Freeze the graph at v1 — primary and extra.
+  s = reducer(s, { type: "setGraphFrozen", id: "g1", kind: "graph", frozen: true });
+  strictEqual(s.nodes.g1.frozen, true);
+  const graphV1 = s.nodes.g1.frozenData!;
+  const extraV1 = s.nodes.g1.frozenDataByTable?.t2;
+  ok(extraV1, "the graph freeze snapshots its extra table");
+  // Edit both tables after the freeze.
+  const replacement = { columns: originalData.columns, rows: [row("x", 91), row("y", 81)] };
+  s = reducer(s, { type: "updateTable", id: t1, data: replacement, label: "Typing" });
+  s = reducer(s, {
+    type: "updateTable",
+    id: "t2",
+    data: { columns: ["Title", "Control"], rows: [["r1", "40"], ["r2", "50"], ["r3", "60"]] },
+    label: "Typing",
+  });
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "f1",
+      type: "figure",
+      name: "Figure",
+      parentId: null,
+      panels: [{ graphId: "g1", row: 0, col: 0 }],
+      grid: { rows: 1, cols: 1 },
+      figureSize: { widthIn: 10, heightIn: 7.5 },
+      labelStyle: { position: "top-left", fontSizePt: 12, bold: true },
+      figureTitle: "",
+      sharedLegend: "none",
+      dpi: "600",
+    } as ProjectNode,
+  });
+  s = reducer(s, { type: "setGraphFrozen", id: "f1", kind: "figure", frozen: true });
+  strictEqual(s.nodes.f1.frozen, true);
+  deepStrictEqual(
+    s.nodes.f1.frozenDataByGraph?.g1,
+    graphV1,
+    "the figure keeps the graph's snapshot, not the live table (pre-fix: the edited table)",
+  );
+  deepStrictEqual(
+    s.nodes.f1.frozenDataByTable?.t2,
+    extraV1,
+    "the figure snapshots the graph's extra table too (pre-fix: no extra snapshot)",
+  );
+  // The panel draws the figure's snapshots, not the edits.
+  const drawn = frozenFigureNodes(s.nodes.f1, s.nodes);
+  deepStrictEqual(drawn.g1.frozenData, graphV1, "the panel graph carries the figure's snapshot");
+  deepStrictEqual(
+    drawn.g1.frozenDataByTable?.t2,
+    extraV1,
+    "the panel graph carries the figure's extra snapshot, not the graph's own re-freeze",
+  );
+  const merged = mergedGraphData(drawn.g1, drawn);
+  ok(merged, "the frozen figure's panel still merges");
+  const extraColumn = merged!.dataset.columns.find((c) => c.name === `${t2Name} — Control`);
+  deepStrictEqual(extraColumn?.values, [4, 5, 6], "the panel draws the extra snapshot, not the edit");
+  ok(
+    !merged!.dataset.columns.some((c) => c.values.includes(40)),
+    "no edited extra value leaks into the frozen figure",
+  );
+  ok(
+    merged!.dataset.columns.some((c) => c.values.includes(1)),
+    "the panel draws the figure's v1 primary values",
+  );
+  ok(
+    !merged!.dataset.columns.some((c) => c.values.includes(91)),
+    "no edited primary value leaks into the frozen figure",
+  );
+  // The snapshots survive save/load.
+  const kept = read(
+    serializeProjectFile({ nodes: s.nodes, rootOrder: s.rootOrder, childOrder: s.childOrder, activeNodeId: s.activeNodeId }),
+  );
+  deepStrictEqual(kept.project.nodes.f1.frozenDataByGraph?.g1, graphV1, "the figure's snapshot survives save/load");
+  deepStrictEqual(
+    kept.project.nodes.f1.frozenDataByTable?.t2,
+    extraV1,
+    "the figure's extra snapshots survive save/load",
+  );
+});
+
 // seq 238: drawing objects — add, move, edit, group, reorder, duplicate,
 // delete; unknown ids are no-ops.
 check("drawing objects: add, move, group, reorder and delete (seq 238)", () => {
@@ -23462,6 +23584,109 @@ check("Round 2 Issue 50: the export-all batch and the figure export forward run 
   ok(
     view.includes("saveFigureImage(node, nodes, exportFormat, dpi, node.name, colorMode, { rootOrder })"),
     "the figure view must pass rootOrder to its save export",
+  );
+});
+
+// Round 2 Issue 50 (export half): a frozen figure's export must run its
+// significance analysis on the figure's snapshot, not the live table.
+// `figure-export.ts` never called `frozenFigureNodes`, so a frozen figure
+// exported live/re-frozen data — its brackets moved when the table was
+// edited after freezing.
+check("50: a frozen figure's export runs significance on its snapshot (Issue #50)", async () => {
+  const v1 = {
+    columns: ["Title", "A", "B", "C"],
+    rows: [
+      ["r1", "10", "14", "20"],
+      ["r2", "11", "15", "21"],
+      ["r3", "10", "14", "20"],
+    ],
+  };
+  // Edited after the freeze: the live table no longer matches the snapshot.
+  const v2 = {
+    columns: ["Title", "A", "B", "C"],
+    rows: [
+      ["r1", "90", "94", "100"],
+      ["r2", "91", "95", "101"],
+      ["r3", "90", "94", "100"],
+    ],
+  };
+  const table: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "Column",
+    parentId: null,
+    tableType: "column",
+    data: v2,
+  };
+  const anova: ProjectNode = {
+    id: "a1",
+    type: "analysis",
+    name: "ANOVA",
+    parentId: "t1",
+    analysisType: "anova",
+    analysisParams: {},
+  };
+  const graph: ProjectNode = {
+    id: "g1",
+    type: "graph",
+    name: "Means",
+    parentId: "t1",
+    graphType: "mean-error",
+    graphOptions: {
+      ...newGraphOptions("mean-error"),
+      sigAnalysisId: "a1",
+      sigPairs: [pairKey("A", "B")],
+    },
+  };
+  const figure = {
+    id: "f1",
+    type: "figure",
+    name: "Figure",
+    parentId: null,
+    panels: [{ graphId: "g1", label: "A", title: "", row: 0, col: 0, rowSpan: 1, colSpan: 1 }],
+    grid: { rows: 1, cols: 1 },
+    figureSize: { widthIn: 10, heightIn: 7.5 },
+    labelStyle: { position: "top-left", fontSizePt: 12, bold: true },
+    figureTitle: "",
+    sharedLegend: "none",
+    dpi: "600",
+    frozen: true,
+    frozenDataByGraph: { g1: v1 },
+  } as ProjectNode;
+  const nodes = { t1: table, a1: anova, g1: graph, f1: figure };
+  // The stub returns brackets only for the snapshot data: the live table's
+  // pair is not significant, so a live export draws no brackets at all.
+  const seen: TableData[] = [];
+  const run: AnalysisRunner = async (_type, data) => {
+    seen.push(data!);
+    const snapshot = data!.rows[0][1] === "10";
+    return resultOf("anova", {
+      comparisons: snapshot ? [{ group1: "A", group2: "B", p: 0.01, diff: 4, low: 1, high: 7 }] : [],
+    });
+  };
+  // The bug, at the builder level: live nodes run the analysis on the live
+  // table, so an export of the frozen figure draws no brackets.
+  const live = await buildGraphFigure(graph, nodes, { run });
+  ok(live.figure, "the graph builds");
+  deepStrictEqual(seen, [v2], "live nodes run the analysis on the live table");
+  strictEqual(((live.figure!.layout.shapes as unknown[]) ?? []).length, 0, "live data draws no brackets");
+  // The export path hands the builder the figure's frozen nodes, so the
+  // same analysis runs on the snapshot and the brackets draw.
+  const frozen = frozenFigureNodes(figure, nodes);
+  const out = await buildGraphFigure(frozen.g1, frozen, { run });
+  ok(out.figure, "the frozen figure's panel builds");
+  deepStrictEqual(seen, [v2, v1], "frozen nodes run the analysis on the figure's snapshot");
+  ok(((out.figure!.layout.shapes as unknown[]) ?? []).length > 0, "the snapshot draws its brackets");
+  deepStrictEqual(
+    out.overlays.map((o) => [o.overlay, o.status]),
+    [["significance", "applied"]],
+  );
+  // The wiring: the figure exporters must render from the frozen nodes.
+  const figureExporter = readFileSync("src/views/figures/figure-export.ts", "utf8");
+  ok(figureExporter.includes("frozenFigureNodes"), "figure-export must use frozenFigureNodes");
+  ok(
+    figureExporter.includes("frozenFigureNodes(figure, nodes)"),
+    "figure-export must freeze the nodes it renders from (pre-fix: no call at all)",
   );
 });
 
