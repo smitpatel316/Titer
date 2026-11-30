@@ -78,9 +78,9 @@ export function useAppMenu(doc: DocumentActions) {
   const drawingSelection = useDrawingSelection();
   const { sidebar, inspector, panel, inspectorHere, settingsHere, gallery, setLayout, setOpenSections, setFoldedTables } =
     useLayout();
-  // What the right panel shows, if shown: the note, or the settings where there are some.
-  const shown = !inspector ? null : panel === "settings" && settingsHere ? "settings" : "notes";
-  const panelItem = (view: "notes" | "settings", label: string, accelerator: string, enabled: boolean) => ({
+  // What the right panel shows, if shown: the note, the settings where there are some, or the AI Chat panel (seq 462).
+  const shown = !inspector ? null : panel === "ai-chat" ? "ai-chat" : panel === "settings" && settingsHere ? "settings" : "notes";
+  const panelItem = (view: "notes" | "settings" | "ai-chat", label: string, accelerator: string, enabled: boolean) => ({
     text: `${shown === view ? "Hide" : "Show"} ${label}`,
     accelerator,
     enabled,
@@ -802,6 +802,8 @@ export function useAppMenu(doc: DocumentActions) {
           },
           panelItem("notes", "Notes", "CmdOrCtrl+Alt+N", inspectorHere),
           panelItem("settings", "Inspector", "CmdOrCtrl+Alt+I", settingsHere),
+          // Seq 462: the read-only AI Chat panel — always available, like Notes (it does not depend on the active sheet).
+          panelItem("ai-chat", "AI Chat", "", inspectorHere),
           sep,
           // Every table, or every section of a graph's Format panel, at once (⌥ on a triangle too).
           { text: "Expand All Tables", enabled: tableCount > 0, action: () => setFoldedTables(new Set()) },

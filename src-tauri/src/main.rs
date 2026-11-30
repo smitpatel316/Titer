@@ -49,6 +49,10 @@ mod updater;
 // v3 Phase 1: the in-process MCP server (off by default; see mcp.rs).
 mod mcp;
 
+// Local-only Ollama adapter (Plane seq 462): the native half of the
+// read-only AI Chat panel — see ollama.rs.
+mod ollama;
+
 // ── Project windows ──────────────────────────────────────────────────────
 
 /// A project file for a window to open once its page is ready. `untitled`: shown as a
@@ -1771,6 +1775,7 @@ fn open_link(link: String) {
         "discussions" => c"https://github.com/smitpatel316/Titer/discussions",
         "site" => c"https://titer.smitpatel.net/",
         "chatgpt-mcp-guide" => c"https://developers.openai.com/plugins/deploy/connect-chatgpt",
+        "ollama-setup" => c"https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features",
         _ => return,
     };
     unsafe {
@@ -1996,6 +2001,7 @@ fn open_link(link: String) {
         "discussions" => "https://github.com/smitpatel316/Titer/discussions",
         "site" => "https://titer.smitpatel.net/",
         "chatgpt-mcp-guide" => "https://developers.openai.com/plugins/deploy/connect-chatgpt",
+        "ollama-setup" => "https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features",
         _ => return,
     };
     let _ = std::process::Command::new("xdg-open").arg(url).spawn();
@@ -2340,6 +2346,11 @@ fn main() {
             mcp::mcp_publish_result,
             mcp::mcp_take_jobs,
             mcp::mcp_complete_job,
+            ollama::ollama_status,
+            ollama::ollama_tags,
+            ollama::ollama_show,
+            ollama::ollama_chat_start,
+            ollama::ollama_chat_stop,
             flow_store::flow_load_sample,
             flow_store::flow_load_sample_file,
             flow_store::flow_get_column,
