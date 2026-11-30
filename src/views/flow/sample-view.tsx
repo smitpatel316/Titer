@@ -8,7 +8,9 @@ import { useProjectActions } from "../../store/use-project-store";
 import type { ProjectNode } from "../../store/types";
 import { FLOW_GRAPH_OPTIONS } from "../graphs";
 import { isFlowEnabled, subscribeFlowEnabled } from "../../flow/feature-flag";
+import { exportFcs, fcsExportFileName } from "../../flow/fcs-export";
 import { listSamples } from "../../flow/store";
+import { pickSavePath } from "../../native";
 import { readFlowSample, type FlowPopulationPredicate } from "../../flow/sample";
 
 /** One gate, in words. */
@@ -45,6 +47,33 @@ export function SampleView({ node }: { node: ProjectNode }) {
   }
   const loaded = listSamples().includes(ref.sampleId);
   const populations = ref.gating?.populations ?? [];
+  // FCS export (seq 635): the gated population to write, or the whole
+  // sample — the file name follows the choice.
+  const [exportPopulationId, setExportPopulationId] = React.useState("");
+  const [exportNote, setExportNote] = React.useState<string | null>(null);
+  const doExportFcs = async () => {
+    const population = populations.find((p) => p.id === exportPopulationId) ?? null;
+    const suggested = fcsExportFileName(ref.name, population?.name ?? null);
+    const picked = await pickSavePath("Export as FCS", suggested, "FCS file", "fcs");
+    if (!picked) return;
+    try {
+      const out = await exportFcs({
+        sampleId: ref.sampleId,
+        populationId: population?.id ?? null,
+        populations,
+        path: picked,
+        name: suggested,
+        parameters: ref.parameters,
+        sourceFluorochromes: ref.compensation?.fluorochromes ?? null,
+        sourceSpillover: ref.compensation?.spillover ?? null,
+      });
+      setExportNote(
+        `Exported ${out.eventCount.toLocaleString()} of ${out.totalEvents.toLocaleString()} events to ${out.path}.`,
+      );
+    } catch (e) {
+      setExportNote(`Export failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
   return (
     <div className="flex flex-col gap-5 overflow-auto p-6">
       <div className="flex flex-col gap-1">
@@ -84,6 +113,36 @@ export function SampleView({ node }: { node: ProjectNode }) {
               </p>
             ))}
           </div>
+        )}
+      </div>
+      <div className="flex flex-col gap-2">
+        <h2 className="text-regular font-semibold">Export</h2>
+        {flowOn ? (
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                className="text-regular"
+                value={exportPopulationId}
+                onChange={(e) => setExportPopulationId(e.target.value)}
+                aria-label="Population to export"
+              >
+                <option value="">Whole sample</option>
+                {populations.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+              <Button variant="ghost" onClick={() => void doExportFcs()}>
+                Export as FCS
+              </Button>
+            </div>
+            {exportNote ? <p className="text-regular text-secondary">{exportNote}</p> : null}
+          </div>
+        ) : (
+          <p className="text-regular text-secondary">
+            FlowJo is off — turn it on in Preferences to export this sample.
+          </p>
         )}
       </div>
       <div className="flex flex-col gap-2">

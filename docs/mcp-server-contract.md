@@ -1,6 +1,6 @@
 # MCP server contract — Titer (v1.6.0, Phase 2) ↔ stdio bridge
 
-**Status:** Phase 2 + v1.7.4 P0 + 1.8 backup list + 1.8.0 data-file import + 1.8.0 linked paste + 1.8.0 merge project + 1.8.0 menus batch B + 1.8.0 menus batch C + 1.8.2 graph regenerate + 1.8.3 copy-graph-image + 1.8.3 sample-size-power + 1.9 cell background color + marketplace M4 plugin analyses + seq 450 convert-to-nested + FlowJo F1c import-fcs + FlowJo F2a apply-flow-compensation + FlowJo F2b transform-flow-parameter + FlowJo F2c population-stats + FlowJo F3 gating + FlowJo F3-wsp export-flow-workspace + 2.0.12 copy-table + 2.0.15 unify-graphs (90 tools: read, write, run, graph, export, cloud, flow)
+**Status:** Phase 2 + v1.7.4 P0 + 1.8 backup list + 1.8.0 data-file import + 1.8.0 linked paste + 1.8.0 merge project + 1.8.0 menus batch B + 1.8.0 menus batch C + 1.8.2 graph regenerate + 1.8.3 copy-graph-image + 1.8.3 sample-size-power + 1.9 cell background color + marketplace M4 plugin analyses + seq 450 convert-to-nested + FlowJo F1c import-fcs + FlowJo F2a apply-flow-compensation + FlowJo F2b transform-flow-parameter + FlowJo F2c population-stats + FlowJo F3 gating + FlowJo F3-wsp export-flow-workspace + 2.0.12 copy-table + 2.0.15 export-flow-fcs + 2.0.15 unify-graphs (91 tools: read, write, run, graph, export, cloud, flow)
 **Server branch:** `check/v16-mcp-phase2` (v1.6.0); the v1.7.4 P0 tools
 (`titer_project_summary`, `titer_search`, `titer_get_analysis_params`,
 `titer_rerun_analysis`, `await_result` on `titer_run_analysis`) were
@@ -123,11 +123,11 @@ SSE stream (`text/event-stream`). Lifecycle:
    `2025-06-18`), `capabilities`, `clientInfo`. Server answers with its
    own `protocolVersion` (the negotiated one — the highest both support),
    `capabilities: { "tools": {} }`, `serverInfo: { "name": "titer",
-    "version": "<app version>" }`, and `instructions` (the 90 tools:
+    "version": "<app version>" }`, and `instructions` (the 91 tools:
     read-only vs mutating, the job model, cloud/export notes — the full
     text lives in `get_info` in `src-tauri/src/mcp.rs`).
  2. `notifications/initialized` — client sends after `initialize`.
- 3. `tools/list` — returns all 90 tools in one page (`nextCursor`
+ 3. `tools/list` — returns all 91 tools in one page (`nextCursor`
    absent). No pagination.
 4. `tools/call` — `{ "name": "<tool>", "arguments": { … } }`.
 5. Sessions: 2025-11-25 clients use protocol-level sessions; the server
@@ -385,6 +385,7 @@ plainly ("couldn't read …") instead of silently skipping.
 | `titer_apply_flow_gates` **(FlowJo F3, seq 450)** | `project_id?`, `sample_id` | `{ project_id, sample_id, populations: [{ id, name, count, pct_parent, pct_grandparent, pct_total }] }`. Applies a flow sample's gating tree — evaluates every population over the event store's readable columns (compensated + transformed) and returns per-population counts and frequencies. Read-only — never event arrays. Opt-in: the FlowJo module is off by default, so the job refuses while the toggle is off, and the tool lives in the `flow` allowlist group, not the default read set. |
 | `titer_flow_population_stats` **(FlowJo F2c, seq 449)** | `project_id?`, `sample_id`, `populations?`, `name?` | `{ project_id, sample_id, table_id, name, populations: [{ id, name, count, pct_parent, pct_grandparent, pct_total }], rows }`. Per-population statistics for one flow sample — counts, frequencies, medians/MFIs, geo-mean, CV, robust CV/SD and percentiles per gated population — as an ordinary Column table node. With no `populations`, the sample's own gating tree is used (or the root alone when it has none). Result is the new table's id plus per-population counts — never event arrays. Opt-in: the FlowJo module is off by default, so the job refuses while the toggle is off, and the tool lives in the `flow` allowlist group, not the default read set. |
 | `titer_export_flow_workspace` **(FlowJo F3-wsp)** | `project_id?`, `sample_ids?`, `path?`, `group_name?` | `{ project_id, path, group_name, samples: [{ sample_id, name, populations, stats_included }], warnings, bytes }`. Export flow samples as a FlowJo v10 `.wsp` workspace — one group, the gating tree of every exported sample (range, rect, polygon, ellipse, quadrant and boolean gates), compensation + transforms, and per-population statistics when computable. Samples with geometry gates or unloaded events export without statistics and say so in `warnings` instead of failing. `path` omitted = beside the project file, else <Documents>/Titer Exports. Result is the written path plus per-sample stats flags — never event arrays or the XML. Opt-in: the FlowJo module is off by default, so the job refuses while the toggle is off, and the tool lives in the `flow` allowlist group, not the default read set. |
+| `titer_export_flow_fcs` **(FlowJo seq 635, 2.0.15)** | `project_id?`, `sample_id`, `population_id?`, `path?` | `{ project_id, sample_id, population_id, population_name, event_count, total_events, parameters, spillover, path, bytes }`. Export one gated population (or the whole sample) of a flow sample as a new FCS 3.1 file — the Rust writer writes the event store's base columns for the population's events (compensated when a spillover matrix is applied, else raw — never display-transformed values), with the source spillover preserved as $SPILLOVER. `population_id` omitted = the whole sample. `path` omitted = beside the project file, else <Documents>/Titer Exports. Result is the written path plus the gated / total event counts — never event arrays. Opt-in: the FlowJo module is off by default, so the job refuses while the toggle is off, and the tool lives in the `flow` allowlist group, not the default read set. |
 | `titer_merge_project` | `project_id?`, `{ path }` | `{ project_id, source, merged_tables, merged_analyses, merged_graphs, merged_figures, merged_info_sheets, merged, renamed, skipped, dropped, warnings, report }`. Same as File ▸ Merge: appends the file's sheets to this project, each renamed with an asterisk in front (Prism-style); `.prism` / `.pzfx` is converted first, then merged. Links inside the merged sheets are remapped to the new copies; links to sheets missing from the file are dropped and named in `dropped`. The current project's sheets are untouched; one undo step. Path must be local — no URLs. The file already open in this window is refused, as is a file with no sheets to merge. |
 | `titer_close_project` | `project_id?`, `save?: "save" \| "discard"` | `{ project_id, closed: true }`. `save` omitted = refuse to close a dirty project (`{ needs_confirm: true, warning: "unsaved changes" }`); pass `save: "save"` or `save: "discard"` explicitly. Never prompts. Closes the window; the snapshot is dropped. |
 
@@ -602,12 +603,12 @@ explicit "Send to GitHub" click opens a pre-filled issue in the browser.
 | Graphs / figures / info sheets / drawing objects | 17 |
 | Export | 7 |
 | Cloud | 9 |
-| FlowJo (import-fcs + compensate + transform + population-stats + create/list/apply gates + export-workspace) | 8 |
+| FlowJo (import-fcs + compensate + transform + population-stats + create/list/apply gates + export-workspace + export-fcs) | 9 |
 | Destructive (`titer_delete_node`, `titer_run_script`) | 2 |
-| **Total** | **90** |
+| **Total** | **91** |
 
 Annotations: 25 tools are `read_only_hint: true` (the 15 read tools +
-`read_job`/`list_jobs` + the 4 read-only cloud tools + `titer_list_regenerable_graphs` + `titer_sample_size_power` + the 2 FlowJo gate reads); the other 65
+`read_job`/`list_jobs` + the 4 read-only cloud tools + `titer_list_regenerable_graphs` + `titer_sample_size_power` + the 2 FlowJo gate reads); the other 66
 are mutating. `destructive_hint: true` on exactly eight:
 `titer_write_table`, `titer_edit_table`, `titer_refresh_linked_data`, `titer_delete_node`,
 `titer_close_project`, `titer_delete_drawing_object`, `titer_run_script`, `titer_cloud_upload`.
@@ -617,7 +618,7 @@ is on, §6); everything else is `false`. `idempotent_hint` is per-tool (e.g. `ti
 `titer_rename_node`, `titer_reorder_nodes` are idempotent; create/undo/
 redo/run tools are not).
 
-The allowlist (§12) groups the 90 tools differently — by what the user
+The allowlist (§12) groups the 91 tools differently — by what the user
 turns on, not by what they do. The two groupings overlap (e.g. the
 `destructive` group holds the two tools that delete data or run
 scripts); §12 is the
@@ -631,7 +632,7 @@ The Phase 2 smoke runs against the **real server in a running Titer
 app** via a terminal CLI client (no Claude Desktop sign-in needed).
 It reads endpoint + token from `<app_data>/mcp/discovery.json`, speaks
 Streamable HTTP directly (initialize → tools/list → tools/call across
-all 90 tools), and prints a PASS/FAIL line per check; exit 0 only if
+all 91 tools), and prints a PASS/FAIL line per check; exit 0 only if
 every check passes. **Prerequisite:** in Titer, Settings → AI
 Connections, turn on every group under "What your AI can do" first —
 by default the server advertises only the 7 read tools (§12), and this
@@ -645,7 +646,7 @@ fixture for the Prism-import step:
    (default out dir: a fresh temp dir; exports/saves land there).
 3. `initialize` (`protocolVersion 2025-11-25`), then
    `notifications/initialized`, then `tools/list` — with every group on,
-   expect all 90 tools, nothing else (with only the default groups, §12
+   expect all 91 tools, nothing else (with only the default groups, §12
    says 7).
 4. Create a project → create an XY table → write data → summary with
    values → edit/rename/reorder/undo/redo/duplicate → simulate a
@@ -707,7 +708,7 @@ are expected to differ until the `buildGraphFigure` follow-up (§10.1).
 The in-process Rust smoke (`mcp_smoke_job_plumbing_over_http` in
 `src-tauri/src/mcp.rs`) is the other half: with every group enabled via
 its fixture allowlist record, it asserts `tools/list` returns exactly
- 90 tools and drives the job plumbing + project/table/
+ 91 tools and drives the job plumbing + project/table/
 analysis/cloud/graph/composite/export tools over real HTTP with a
 completer task standing in for the frontend dispatcher. A second
 in-process smoke (`mcp_smoke_allowlist_default_over_http`) covers §12:
@@ -806,7 +807,7 @@ tool must assign it a group, or the suite fails).
 | Export (`export`) | `titer_export_graph`, `titer_export_figure`, `titer_export_office`, `titer_export_table_data`, `titer_export_all_graphs`, `titer_copy_graph_image`, `titer_copy_table` | no |
 | Cloud (Box) (`cloud`) | `titer_cloud_status`, `titer_cloud_list`, `titer_cloud_metadata`, `titer_cloud_revisions`, `titer_cloud_download`, `titer_cloud_upload`, `titer_cloud_upload_new`, `titer_cloud_create_folder`, `titer_cloud_move` | no |
 | Destructive actions (`destructive`) | `titer_delete_node`, `titer_run_script` | no |
-| Flow cytometry (FlowJo) (`flow`) | `titer_import_fcs`, `titer_apply_flow_compensation`, `titer_transform_flow_parameter`, `titer_flow_population_stats`, `titer_create_flow_gate`, `titer_list_flow_gates`, `titer_apply_flow_gates`, `titer_export_flow_workspace` | no |
+| Flow cytometry (FlowJo) (`flow`) | `titer_import_fcs`, `titer_apply_flow_compensation`, `titer_transform_flow_parameter`, `titer_flow_population_stats`, `titer_create_flow_gate`, `titer_list_flow_gates`, `titer_apply_flow_gates`, `titer_export_flow_workspace`, `titer_export_flow_fcs` | no |
 
 The `destructive` group holds exactly the two tools that delete data
 or run arbitrary scripts. Table writes and edits live in `tables`,
@@ -863,5 +864,5 @@ the same human-only boundary as enable/token (D4).
   The server-side default is now seven read tools — the six plus
   `titer_list_plugin_analyses` — and Antigravity follows what the server
   advertises, so it shows seven. The config file format does not change.
-- The server still *has* 90 tools. The allowlist decides which subset
+- The server still *has* 91 tools. The allowlist decides which subset
   a given client sees — it does not remove tools from the server.

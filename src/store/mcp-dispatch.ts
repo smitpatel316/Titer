@@ -92,7 +92,7 @@ import {
   type ExportIo,
   type ExportJobDeps,
 } from "./mcp-export";
-import { executeImportFcs, executeApplyFlowCompensation, executeTransformFlowParameter, executePopulationStats, executeCreateFlowGate, executeListFlowGates, executeApplyFlowGates, executeExportFlowWorkspace, type FlowJobDeps } from "./mcp-flow";
+import { executeImportFcs, executeApplyFlowCompensation, executeTransformFlowParameter, executePopulationStats, executeCreateFlowGate, executeListFlowGates, executeApplyFlowGates, executeExportFlowWorkspace, executeExportFlowFcs, type FlowJobDeps } from "./mcp-flow";
 import {
   cancelR,
   isNative,
@@ -1681,6 +1681,16 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       // Opt-in: the executor refuses while the flow toggle is off.
       const args = (job.args ?? {}) as { sample_ids?: unknown; path?: unknown; group_name?: unknown };
       return executeExportFlowWorkspace(toFlowDeps(deps), args, job.project_id);
+    }
+    case "export-flow-fcs": {
+      // FlowJo (seq 635): export one gated population (or the whole
+      // sample) as a new FCS 3.1 file — base columns (compensated when
+      // applied, else raw), source spillover preserved. The path is
+      // resolved by Rust (beside the project file, or <Documents>
+      // / Titer Exports). Opt-in: the executor refuses while the flow
+      // toggle is off.
+      const args = (job.args ?? {}) as { sample_id?: unknown; population_id?: unknown; path?: unknown };
+      return executeExportFlowFcs(toFlowDeps(deps), args, job.project_id);
     }
     case "merge-project": {
       // Seq 180: read another project file and append its sheets to this

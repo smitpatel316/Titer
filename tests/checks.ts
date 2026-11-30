@@ -56939,12 +56939,12 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   ok(mainRs.includes("flow_store::flow_clear_compensation"), "main.rs must register flow_clear_compensation");
 
   // 8. The MCP slice: titer_apply_flow_compensation + the flow group,
-  //    the TS executor + dispatch branch + node update, 90 tools.
+  //    the TS executor + dispatch branch + node update, 91 tools.
   const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
   ok(mcp.includes("titer_apply_flow_compensation"), "mcp.rs must define the titer_apply_flow_compensation tool");
   ok(mcp.includes("ApplyFlowCompensationArgs"), "mcp.rs must define the ApplyFlowCompensationArgs schema");
   ok(mcp.includes("apply-flow-compensation"), "mcp.rs must dispatch the apply-flow-compensation job action");
-  ok(mcp.includes("90 tools"), "mcp.rs header must count 90 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+seq633");
+  ok(mcp.includes("91 tools"), "mcp.rs header must count 91 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq633");
   const mcpFlow = readFileSync("src/store/mcp-flow.ts", "utf8");
   ok(mcpFlow.includes("executeApplyFlowCompensation"), "src/store/mcp-flow.ts must execute the apply-flow-compensation job");
   const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
@@ -56955,8 +56955,8 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
     "the store must provide an updateFlowSampleCompensation action",
   );
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 90"),
-    "mcp-coverage-180.ts must expect 90 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+seq633",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 91"),
+    "mcp-coverage-180.ts must expect 91 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq633",
   );
 });
 
@@ -58177,13 +58177,13 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   ok(mcp.includes("TransformFlowParameterArgs"), "mcp.rs must define the TransformFlowParameterArgs schema");
   ok(mcp.includes('"transform-flow-parameter"'), "mcp.rs must dispatch the transform-flow-parameter job action");
   ok(
-    mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace"'),
-    "the flow allowlist group must hold all eight flow tools",
+    mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace", "titer_export_flow_fcs"'),
+    "the flow allowlist group must hold all nine flow tools",
   );
   ok(!/ALLOWLIST_DEFAULT_GROUPS: &\[[^]]*"flow"/.test(mcp), "the flow group must not be in the default allowlist");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 90;"),
-    "the MCP coverage pin must expect 90 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 91;"),
+    "the MCP coverage pin must expect 91 tools",
   );
   ok(
     readFileSync("src-tauri/src/flow_transform.rs", "utf8").includes("transform-goldens.json"),
@@ -58397,7 +58397,7 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 });
 
 // ── 2.0.8 item 2: MCP read-only/mutating split — the code annotations and
-// every user-facing count must agree (25 read-only, 65 mutating, 90 tools).
+// every user-facing count must agree (25 read-only, 66 mutating, 91 tools).
 // The code is the authority: a lane that flips a hint, adds a tool, or
 // renames one must update the header comment, the server instructions,
 // the Settings dialog, the README and docs/mcp-server-contract.md, or
@@ -58405,13 +58405,13 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 // while the code marked 23 — the header had counted refresh-linked-data
 // as read-only and sample-size-power as mutating, both backwards — and
 // the contract's §10 rollup still said 20 / 54 / 74 total.)
-check("mcp-readonly-split: 25 read-only / 65 mutating / 90 tools agree everywhere", () => {
+check("mcp-readonly-split: 25 read-only / 66 mutating / 91 tools agree everywhere", () => {
   const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
   const trueCount = (mcp.match(/read_only_hint = true/g) ?? []).length;
   const falseCount = (mcp.match(/read_only_hint = false/g) ?? []).length;
   strictEqual(trueCount, 25, `mcp.rs must mark 25 tools read_only_hint = true, found ${trueCount}`);
-  strictEqual(falseCount, 65, `mcp.rs must mark 65 tools read_only_hint = false, found ${falseCount}`);
-  strictEqual(trueCount + falseCount, 90, "every tool must carry exactly one read_only_hint");
+  strictEqual(falseCount, 66, `mcp.rs must mark 65 tools read_only_hint = false, found ${falseCount}`);
+  strictEqual(trueCount + falseCount, 91, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
     8,
@@ -58440,14 +58440,14 @@ check("mcp-readonly-split: 25 read-only / 65 mutating / 90 tools agree everywher
   }
   deepStrictEqual(found, expectedReadOnly, "the read-only tool set must be exactly the 25 pinned here");
   // Header comment + server instructions (both in mcp.rs).
-  ok(mcp.includes("90 tools: 25 read-only"), "mcp.rs header must say 90 tools: 25 read-only");
+  ok(mcp.includes("91 tools: 25 read-only"), "mcp.rs header must say 91 tools: 25 read-only");
   ok(
     mcp.includes("by default only the 7 read tools below are enabled"),
     "server instructions must say the default read group is 7 tools",
   );
   ok(
-    mcp.includes("25 of the 90 are read-only and 65 change the open project"),
-    "server instructions must say 25 of the 90 are read-only and 65 change the project",
+    mcp.includes("25 of the 91 are read-only and 66 change the open project"),
+    "server instructions must say 25 of the 91 are read-only and 66 change the project",
   );
   const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
   const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
@@ -58456,20 +58456,20 @@ check("mcp-readonly-split: 25 read-only / 65 mutating / 90 tools agree everywher
     ok(instructions.includes(name), `server instructions must list read-only tool ${name}`);
   // Settings dialog + README.
   ok(
-    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("25 read-only and 65 that"),
-    "AI Connections dialog must say 25 read-only and 65 that change your project",
+    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("25 read-only and 66 that"),
+    "AI Connections dialog must say 25 read-only and 66 that change your project",
   );
   // The README and protocol advertise the tool inventory. The dialog reads
   // the live permission groups so its counts follow the native server.
   ok(
-    readFileSync("README.md", "utf8").includes("25 only read, 65 can change"),
-    "README must say 90 tools: 25 only read, 65 can change your project",
+    readFileSync("README.md", "utf8").includes("25 only read, 66 can change"),
+    "README must say 91 tools: 25 only read, 66 can change your project",
   );
   // Contract doc: §6 heading + row count, §10 rollup + annotations, §12 groups.
   const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
   ok(contract.includes("## 6. Read / discovery tools (15)"), "contract §6 must cover 15 read tools");
   ok(contract.includes("All fifteen are annotated"), "contract §6 intro must say fifteen");
-  ok(contract.includes("| **Total** | **90** |"), "contract §10 rollup must total 90");
+  ok(contract.includes("| **Total** | **91** |"), "contract §10 rollup must total 91");
   ok(contract.includes("25 tools are `read_only_hint: true`"), "contract §10 must say 25 read-only");
   ok(contract.includes("exactly eight"), "contract §10 must say destructive_hint is on exactly eight");
   const destructiveAt = contract.indexOf("destructive_hint: true` on exactly eight");
@@ -58718,7 +58718,7 @@ check("flow-f2c: per-population stats match the independent Python reference on 
   ok(mcp.includes("PopulationStatsArgs"), "mcp.rs must define the PopulationStatsArgs schema");
   ok(mcp.includes("flow-population-stats"), "mcp.rs must dispatch the flow-population-stats job action");
   ok(mcp.includes('"titer_flow_population_stats"'), "mcp.rs must list the tool in the flow allowlist group");
-  ok(/eight flow tools/.test(mcp), "the tools/list count comment must say eight flow tools");
+  ok(/nine flow tools/.test(mcp), "the tools/list count comment must say nine flow tools");
 
   // 6. The lane doc records the FlowJo differential-testing decision.
   const docPath = "docs/flow-population-stats.md";
@@ -58910,12 +58910,12 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
   for (const tool of ["titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates"]) {
     ok(mcp.includes(tool), `mcp.rs must define the ${tool} tool`);
   }
-  ok(mcp.includes("eight flow tools"), "the tools/list count comment must say eight flow tools");
+  ok(mcp.includes("nine flow tools"), "the tools/list count comment must say nine flow tools");
   ok(
-    mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace"'),
-    "the flow allowlist group must hold all eight flow tools",
+    mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace", "titer_export_flow_fcs"'),
+    "the flow allowlist group must hold all nine flow tools",
   );
-  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 90;"), "the MCP coverage pin must expect 90 tools");
+  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 91;"), "the MCP coverage pin must expect 91 tools");
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeCreateFlowGate === "function", "mcp-flow.ts must export executeCreateFlowGate");
   ok(typeof flowMod.executeListFlowGates === "function", "mcp-flow.ts must export executeListFlowGates");
@@ -59399,10 +59399,10 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   ok(mcp.includes("ExportFlowWorkspaceArgs"), "mcp.rs must define the ExportFlowWorkspaceArgs schema");
   ok(mcp.includes('"export-flow-workspace"'), "mcp.rs must dispatch the export-flow-workspace job action");
   ok(
-    mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace"'),
-    "the flow allowlist group must hold all eight flow tools",
+    mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace", "titer_export_flow_fcs"'),
+    "the flow allowlist group must hold all nine flow tools",
   );
-  ok(/eight flow tools/.test(mcp), "the tools/list count comment must say eight flow tools");
+  ok(/nine flow tools/.test(mcp), "the tools/list count comment must say nine flow tools");
   ok(readFileSync("src-tauri/src/main.rs", "utf8").includes('"wsp"'), "the write_file allowlist must include .wsp");
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeExportFlowWorkspace === "function", "src/store/mcp-flow.ts must export executeExportFlowWorkspace");
@@ -59489,6 +59489,284 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   ok(doc.includes("CytoML") && doc.includes("FlowKit"), "the lane doc must name the community sources");
   ok(doc.toLowerCase().includes("gating-ml 2.0") || doc.toLowerCase().includes("gatingml 2.0"), "the lane doc must name Gating-ML 2.0");
   ok(doc.toLowerCase().includes("hyperlog"), "the lane doc must record the hyperlog limit");
+});
+
+
+// ── FlowJo track, FCS export (2.0.15) ────────────────────────────────────
+// Gated population → new FCS (the v1 scope's Export row): the Rust writer
+// (`src-tauri/src/flow_export.rs`) writes FCS 3.1 float32-LE from the
+// event store's BASE columns — compensated when a matrix is applied, else
+// raw, never display-transformed values — and `titer_export_flow_fcs`
+// exposes it. Pre-fix this fails: no writer, no tool, no executor, no
+// UI entry, and the golden file does not exist.
+
+/** Minimal FCS reader for the golden parse-back below: HEADER + TEXT +
+ *  float32-LE DATA, event-major. Independent of the writer (and of the
+ *  Rust reader) — it re-derives the file's own offsets and keywords. */
+function parseFcsGolden(bytes: Buffer): { keywords: Map<string, string>; dataStart: number; dataEnd: number; values: number[] } {
+  const version = bytes.subarray(0, 6).toString("ascii").trim();
+  strictEqual(version, "FCS3.1", "the golden must be an FCS 3.1 file");
+  const field = (lo: number, hi: number) => Number.parseInt(bytes.subarray(lo, hi).toString("ascii").trim(), 10);
+  const textStart = field(10, 18);
+  const textEnd = field(18, 26);
+  const dataStart = field(26, 34);
+  const dataEnd = field(34, 42);
+  strictEqual(textStart, 58, "TEXT must start right after the 58-byte HEADER");
+  const text = bytes.subarray(textStart, textEnd + 1);
+  const delim = text[0];
+  const tokens: Buffer[] = [];
+  let cur: number[] = [];
+  for (let i = 1; i < text.length; i++) {
+    if (text[i] === delim) {
+      if (i + 1 < text.length && text[i + 1] === delim) {
+        cur.push(delim);
+        i++;
+      } else {
+        tokens.push(Buffer.from(cur));
+        cur = [];
+      }
+    } else {
+      cur.push(text[i]);
+    }
+  }
+  tokens.push(Buffer.from(cur));
+  strictEqual(tokens[tokens.length - 1].length, 0, "TEXT must end with its delimiter");
+  const body = tokens.slice(0, -1);
+  strictEqual(body.length % 2, 0, "TEXT must hold keyword/value pairs");
+  const keywords = new Map<string, string>();
+  for (let i = 0; i < body.length; i += 2) {
+    keywords.set(body[i].toString("utf8"), body[i + 1].toString("utf8"));
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset + dataStart, dataEnd - dataStart + 1);
+  const values: number[] = [];
+  for (let i = 0; i + 4 <= view.byteLength; i += 4) values.push(view.getFloat32(i, true));
+  return { keywords, dataStart, dataEnd, values };
+}
+
+check("flow-fcs-export: gated population → new FCS — writer bytes round-trip via the golden, titer_export_flow_fcs wired, executor refuses bad input", async () => {
+  // 1. The Rust writer exists and pins the export decision: BASE columns
+  //    (compensated when applied, else raw) — never display-transformed
+  //    values — with the spillover keyword written.
+  const writer = readFileSync("src-tauri/src/flow_export.rs", "utf8");
+  ok(writer.includes("build_fcs_bytes"), "flow_export.rs must define the pure FCS writer build_fcs_bytes");
+  ok(writer.includes("compensated"), "flow_export.rs must pin that exports are compensated-when-applied");
+  ok(writer.includes("display-transformed"), "flow_export.rs must pin that display transforms are never baked in");
+  ok(writer.includes("$SPILLOVER"), "flow_export.rs must write the $SPILLOVER keyword");
+  ok(writer.includes("flow_export_fcs"), "flow_export.rs must define the flow_export_fcs command");
+  ok(
+    readFileSync("src-tauri/src/main.rs", "utf8").includes("flow_export::flow_export_fcs"),
+    "main.rs must register flow_export_fcs",
+  );
+  ok(
+    readFileSync("src-tauri/src/flow_store.rs", "utf8").includes("export_snapshot"),
+    "flow_store.rs must expose the export snapshot (base columns + compensation state)",
+  );
+  ok(
+    readFileSync("src-tauri/src/flow_gating.rs", "utf8").includes("population_mask"),
+    "flow_gating.rs must expose a population mask for the export",
+  );
+
+  // 2. The MCP slice: titer_export_flow_fcs + the flow allowlist group
+  //    (now nine tools), the executor, and the dispatch branch.
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  ok(mcp.includes("titer_export_flow_fcs"), "mcp.rs must define the titer_export_flow_fcs tool");
+  ok(mcp.includes("ExportFlowFcsArgs"), "mcp.rs must define the ExportFlowFcsArgs schema");
+  ok(mcp.includes('"export-flow-fcs"'), "mcp.rs must dispatch the export-flow-fcs job action");
+  ok(
+    mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace", "titer_export_flow_fcs"'),
+    "the flow allowlist group must hold all nine flow tools",
+  );
+  ok(/nine flow tools/.test(mcp), "the tools/list count comment must say nine flow tools");
+  ok(
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 91;"),
+    "the MCP coverage pin must expect 91 tools",
+  );
+  const flowMod = await import("../src/store/mcp-flow");
+  ok(typeof flowMod.executeExportFlowFcs === "function", "src/store/mcp-flow.ts must export executeExportFlowFcs");
+  ok(
+    readFileSync("src/store/mcp-dispatch.ts", "utf8").includes('case "export-flow-fcs"'),
+    "mcp-dispatch.ts must have the export-flow-fcs branch",
+  );
+
+  // 3. The golden file: a gated export (events 0 and 2 of a 4-event
+  //    sample) parsed back independently — counts, values and keywords.
+  //    Generated by the Rust writer (see flow_export.rs `write_golden`):
+  //    FSC-A [100,200,300,400], SSC-A [10,20,30,40], CD4 [0.5,1.5,2.5,3.5],
+  //    mask [true,false,true,false] → 2 events. Values are exactly
+  //    representable in f32, so the parse-back is exact, not approximate.
+  const goldenPath = "tests/testdata/flow/export-golden.fcs";
+  ok(existsSync(goldenPath), "tests/testdata/flow/export-golden.fcs must exist (generated by the Rust writer)");
+  const golden = parseFcsGolden(readFileSync(goldenPath));
+  const kw = golden.keywords;
+  strictEqual(kw.get("$BYTEORD"), "4,3,2,1", "$BYTEORD must say little-endian (the writer emits f32 LE)");
+  strictEqual(kw.get("$DATATYPE"), "F", "$DATATYPE must be F (float)");
+  strictEqual(kw.get("$MODE"), "L", "$MODE must be L (list-mode)");
+  strictEqual(kw.get("$PAR"), "3", "$PAR must be 3");
+  strictEqual(kw.get("$TOT"), "2", "$TOT must match the 2 written events");
+  strictEqual(kw.get("$P1N"), "FSC-A", "$P1N must be FSC-A");
+  strictEqual(kw.get("$P2N"), "SSC-A", "$P2N must be SSC-A");
+  strictEqual(kw.get("$P3N"), "CD4", "$P3N must be CD4");
+  for (const n of [1, 2, 3]) strictEqual(kw.get(`$P${n}B`), "32", `$P${n}B must be 32`);
+  strictEqual(kw.get("$P1R"), "262144", "$P1R must carry the source range");
+  strictEqual(kw.get("$P3S"), "CD4", "$P3S must carry the stain");
+  strictEqual(kw.get("$FIL"), "flow-fcs-export-golden.fcs", "$FIL must name the file");
+  strictEqual(Number(kw.get("$BEGINDATA")), golden.dataStart, "HEADER DATA start must agree with $BEGINDATA");
+  strictEqual(Number(kw.get("$ENDDATA")), golden.dataEnd, "HEADER DATA end must agree with $ENDDATA");
+  strictEqual(golden.dataEnd - golden.dataStart + 1, 2 * 3 * 4, "DATA must hold exactly 2 events × 3 params × f32");
+  deepStrictEqual(golden.values, [100, 10, 0.5, 300, 30, 2.5], "the DATA must be the two gated events, event-major, exact in f32");
+
+  // 4. The filename helper: sample + population names, sanitised.
+  ok(existsSync("src/flow/fcs-export.ts"), "src/flow/fcs-export.ts must exist");
+  const { fcsExportFileName } = await import("../src/flow/fcs-export");
+  strictEqual(fcsExportFileName("Fixture A"), "Fixture A.fcs", "the whole-sample file is named for the sample");
+  strictEqual(fcsExportFileName("Fixture A", "CD4 hi"), "Fixture A - CD4 hi.fcs", "the gated file names the population");
+  strictEqual(fcsExportFileName("A/B"), "A-B.fcs", "a slash in a name must not become a path");
+
+  // 5. The executor, with injected deps: refusal while off; the gated
+  //    export while on (population id, tree, parameters with ranges and
+  //    stains, and the node's spillover all passed to the exporter);
+  //    whole-sample when no population is named; refusal on an unknown
+  //    population, a missing sample, and a blank path.
+  const sampleRef: FlowSampleRef = {
+    sampleId: "flow-fcs-export-1",
+    sourcePath: "/tmp/fixture.fcs",
+    sourceKind: "fcs",
+    name: "Fixture A",
+    eventCount: 4,
+    parameters: [
+      { name: "FSC-A", range: 262144, bits: 32 },
+      { name: "SSC-A", range: 262144, bits: 32 },
+      { name: "CD4", stain: "CD4", range: 262144, bits: 32 },
+    ],
+    compensation: { fluorochromes: ["CD4"], spillover: [[1]], source: "file", applied: false },
+    gating: {
+      populations: [
+        { id: "root", name: "All events", parentId: null },
+        { id: "cd4-hi", name: "CD4 hi", parentId: "root", predicate: { kind: "range", param: "CD4", min: 1000 } },
+      ],
+    },
+  };
+  const nodes: Record<string, ProjectNode> = {
+    [sampleRef.sampleId]: createSampleNode(sampleRef.sampleId, "Fixture A", sampleRef),
+  };
+  const getState = () =>
+    ({ nodes, rootOrder: [sampleRef.sampleId], childOrder: {}, activeNodeId: sampleRef.sampleId, revision: 1, projectName: "flow-fcs-export pin" }) as unknown as DocumentState;
+  const calls: unknown[] = [];
+  const deps = {
+    getState,
+    exportFcs: (args: {
+      sampleId: string;
+      populationId?: string | null;
+      populations?: unknown;
+      path: string;
+      name?: string | null;
+      parameters?: unknown;
+      sourceFluorochromes?: string[] | null;
+      sourceSpillover?: number[][] | null;
+    }) => {
+      calls.push(args);
+      return Promise.resolve({
+        path: args.path,
+        sampleId: args.sampleId,
+        populationId: args.populationId ?? null,
+        populationName: args.populationId === "cd4-hi" ? "CD4 hi" : null,
+        eventCount: args.populationId ? 2 : 4,
+        totalEvents: 4,
+        parameters: ["FSC-A", "SSC-A", "CD4"],
+        spillover: "preserved",
+        bytes: 1234,
+      });
+    },
+  };
+  await rejects(
+    flowMod.executeExportFlowFcs(deps, { sample_id: sampleRef.sampleId, path: "out.fcs" }, "project-1"),
+    /FlowJo module is off/,
+    "the executor must refuse while the flow toggle is off",
+  );
+  setFlowEnabled(true);
+  try {
+    const out = (await flowMod.executeExportFlowFcs(
+      deps,
+      { sample_id: sampleRef.sampleId, population_id: "cd4-hi", path: "/tmp/fixture-cd4-hi.fcs" },
+      "project-1",
+    )) as { result: Record<string, unknown> };
+    strictEqual(out.result.sample_id, sampleRef.sampleId, "the result names the sample");
+    strictEqual(out.result.population_id, "cd4-hi", "the result names the gated population");
+    strictEqual(out.result.event_count, 2, "the result carries the gated event count");
+    strictEqual(out.result.total_events, 4, "the result carries the sample total");
+    strictEqual(out.result.spillover, "preserved", "the result says the source spillover was preserved");
+    strictEqual(out.result.path, "/tmp/fixture-cd4-hi.fcs", "the result carries the written path");
+    const gated = calls[0] as Record<string, unknown>;
+    strictEqual(gated.sampleId, sampleRef.sampleId, "the exporter gets the sample id");
+    strictEqual(gated.populationId, "cd4-hi", "the exporter gets the population id");
+    deepStrictEqual(
+      (gated.populations as { id: string }[]).map((p) => p.id),
+      ["root", "cd4-hi"],
+      "the exporter gets the sample's gating tree",
+    );
+    deepStrictEqual(
+      (gated.parameters as { name: string }[]).map((p) => p.name),
+      ["FSC-A", "SSC-A", "CD4"],
+      "the exporter gets the sample's parameters in file order",
+    );
+    strictEqual(
+      (gated.parameters as { stain?: string }[])[2].stain,
+      "CD4",
+      "the exporter gets the stain for $PnS",
+    );
+    strictEqual(
+      (gated.parameters as { range?: number }[])[0].range,
+      262144,
+      "the exporter gets the range for $PnR",
+    );
+    deepStrictEqual(gated.sourceFluorochromes, ["CD4"], "the exporter gets the node's spillover fluorochromes");
+    deepStrictEqual(gated.sourceSpillover, [[1]], "the exporter gets the node's spillover matrix");
+    const whole = (await flowMod.executeExportFlowFcs(
+      deps,
+      { sample_id: sampleRef.sampleId, path: "/tmp/fixture.fcs" },
+      "project-1",
+    )) as { result: Record<string, unknown> };
+    strictEqual(whole.result.population_id, null, "no population id means the whole sample");
+    strictEqual(whole.result.event_count, 4, "the whole sample exports all events");
+    await rejects(
+      flowMod.executeExportFlowFcs(
+        deps,
+        { sample_id: sampleRef.sampleId, population_id: "no-such-pop", path: "/tmp/x.fcs" },
+        "project-1",
+      ),
+      /unknown population/,
+      "an unknown population id must be refused",
+    );
+    await rejects(
+      flowMod.executeExportFlowFcs(deps, { sample_id: "no-such-sample", path: "/tmp/x.fcs" }, "project-1"),
+      /No flow sample/,
+      "an unknown sample id must be refused",
+    );
+    await rejects(
+      flowMod.executeExportFlowFcs(deps, { sample_id: sampleRef.sampleId, path: "  " }, "project-1"),
+      /must not be empty/,
+      "a blank path must be refused",
+    );
+  } finally {
+    setFlowEnabled(false);
+  }
+  strictEqual(isFlowEnabled(), false, "the pin must leave the flow toggle off");
+
+  // 6. The UI entry: the sample view offers an FCS export, gated by the
+  //    flow toggle (the view already shows the off-note otherwise).
+  const sampleView = readFileSync("src/views/flow/sample-view.tsx", "utf8");
+  ok(sampleView.includes("Export as FCS"), "sample-view.tsx must offer an FCS export");
+  ok(sampleView.includes("exportFcs"), "sample-view.tsx must call the exportFcs invoke client");
+
+  // 7. The lane doc records the export decision and the round-trip
+  //    tolerance (exact in f32 — the writer emits f32 LE and the reader
+  //    decodes f32, so no epsilon is needed).
+  const docPath = "docs/flow-fcs-export.md";
+  ok(existsSync(docPath), "docs/flow-fcs-export.md must record the FCS export decisions");
+  const doc = readFileSync(docPath, "utf8");
+  ok(doc.includes("compensated"), "the lane doc must pin that exports are compensated-when-applied");
+  ok(doc.includes("display-transformed"), "the lane doc must pin that display transforms are never baked in");
+  ok(doc.includes("exact"), "the lane doc must pin the round-trip tolerance");
 });
 
 
