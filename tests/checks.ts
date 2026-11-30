@@ -15795,8 +15795,11 @@ check("fitting a curve asks its kind, then its model, then what to compare", () 
     "model",
     "weights",
     "fitMethod",
+    "convergence",
+    "maxIterations",
     "difficultFitHandling",
     "reportDependency",
+    "dontFit",
     "fitRange",
     "compareWith",
     "compareModel",
@@ -15812,8 +15815,11 @@ check("fitting a curve asks its kind, then its model, then what to compare", () 
       "model",
       "weights",
       "fitMethod",
+      "convergence",
+      "maxIterations",
       "difficultFitHandling",
       "reportDependency",
+      "dontFit",
       "fitRange",
       "compareWith",
       "compareModel",
@@ -15826,7 +15832,7 @@ check("fitting a curve asks its kind, then its model, then what to compare", () 
   );
   deepStrictEqual(
     asked({ y: "A", kind: "dose", model: "homologous-competition-logx" }).map((q) => q.id),
-    ["ys", "kind", "model", "weights", "fitMethod", "difficultFitHandling", "reportDependency", "fitRange", "compareWith", "compareModel", "global", "constrain", "ligandConcentration"],
+    ["ys", "kind", "model", "weights", "fitMethod", "convergence", "maxIterations", "difficultFitHandling", "reportDependency", "dontFit", "fitRange", "compareWith", "compareModel", "global", "constrain", "ligandConcentration"],
   );
   ok(!asked({ y: "A", kind: "dose", model: "sigmoidal-4pl-logx" }).some((q) => q.id === "fitKi"));
   deepStrictEqual(
@@ -15863,6 +15869,7 @@ check("the curve wizard asks about weighting, comparing models and global fits",
     "none",
     "1/y",
     "1/y2",
+    "1/yk",
     "1/x",
     "1/x2",
     "1/sd2",
@@ -19067,6 +19074,8 @@ check("a nonlinear regression on a Multiple Variables table names its X and Y", 
     "model",
     "weights",
     "fitMethod",
+    "convergence",
+    "maxIterations",
     "difficultFitHandling",
     "reportDependency",
     "fitRange",
@@ -57518,61 +57527,6 @@ check("r2-96 webr: the claim-timeout release is ownership-checked — a foreign 
   strictEqual(freed["deming"], 1, "the owner's own release must free the claim");
 });
 
-// BUG-REPORT Round 2 #90: `ensurePackages` checked only `status ===
-// "failed"` after awaiting a joined in-flight batch, so an evicted joined
-// batch settling while a retry had flipped the packages back to "loading"
-// resolved as success while packages were still loading — and the
-// downstream `library(...)` failed. It now loops until every wanted
-// package is `ready` (joining the retry's batch), throwing only on a
-// terminal `failed` or a spent deadline. Runtime half: a stub engine
-// (claim evals always win, install evals reject after 600 ms) runs the
-// exact interleaving — A times out and evicts, B joins A's batch, C
-// retries and flips the state back to loading — and B must reject, not
-// resolve. This pin leaves `connectR` stubbed — the #89-closeout pin
-// below re-stubs it and runs last; nothing after it needs the live engine
-// (the runner only tallies and exits).
-check("r2-90 webr: ensurePackages does not resolve until every package is ready (evicted joined batch)", async () => {
-  const webr = readFileSync("src/stats/webr.ts", "utf8");
-  const ensureFn = webr.slice(webr.indexOf("export async function ensurePackages"), webr.indexOf("/** B2 — evict every package"));
-  ok(
-    /while \(!wanted\.every\(\(n\) => stateOf\(n\)\.status === "ready"\)\)/.test(ensureFn),
-    "ensurePackages must loop until every wanted package is ready",
-  );
-
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  connectR(async (code: string): Promise<RVector> => {
-    if (code.includes("webr::install")) {
-      await sleep(600);
-      throw new Error("stub install failure");
-    }
-    if (code.includes("c(released=1)")) return { released: 1 };
-    if (code.includes(".helix_install_claims")) return { survival: 1 };
-    return {};
-  });
-  const outcome: Record<string, string> = {};
-  const a = ensurePackages(["survival"], { timeoutMs: 300 }).then(
-    () => { outcome.A = "resolved"; },
-    (e: unknown) => { outcome.A = `rejected:${e instanceof Error ? e.name : e}`; },
-  );
-  await sleep(50);
-  const b = ensurePackages(["survival"], { timeoutMs: 5000 }).then(
-    () => { outcome.B = "resolved"; },
-    (e: unknown) => { outcome.B = `rejected:${e instanceof Error ? e.name : e}`; },
-  );
-  await sleep(300); // t=350: A has timed out + evicted; C retries.
-  const c = ensurePackages(["survival"], { timeoutMs: 5000 }).then(
-    () => { outcome.C = "resolved"; },
-    (e: unknown) => { outcome.C = `rejected:${e instanceof Error ? e.name : e}`; },
-  );
-  await Promise.allSettled([a, b, c]);
-  ok(outcome.A?.startsWith("rejected:"), `A must time out and reject, got ${outcome.A}`);
-  ok(outcome.C?.startsWith("rejected:"), `the retry C must reject on its failed install, got ${outcome.C}`);
-  ok(
-    outcome.B?.startsWith("rejected:"),
-    `the joined caller B must not resolve while the retry is still loading, got ${outcome.B} (status ${packageStatus("survival").status})`,
-  );
-});
-
 // BUG-REPORT #89 closeout: the R-side claim/release codegen was already
 // ownership-checked (r2-89/r2-96 above), but the WINDOW-side `claimTokens`
 // map was not — `claimTokens.delete(n)` ran unconditionally in four
@@ -57727,77 +57681,6 @@ check("r2-89-closeout webr: claim-token deletes are ownership-checked; installBa
   ok(!installFn.includes("claimTokens.delete"), "installBatch must not touch claimTokens except through dropClaimToken");
   ok(installFn.includes("dropClaimToken(n, ownedTokens.get(n))"), "installBatch must drop only its own won token on completion");
 });
-// BUG-REPORT Round 2 #90 (closeout): the post-batch loop above handles
-// `failed` and `loading` but has no branch for a package that went back to
-// `not-loaded` — `resetR()` clears `states`, and a second `resetR()` (a
-// second stuck-eval grace expiry, a repeated engine-restart broadcast)
-// wipes even the `failed` marking the first one left. A caller resuming
-// into the loop with its package idle — not `ready`, not `failed`, not
-// `loading`, no batch in flight — polled 100 ms until its deadline instead
-// of reinstalling. Runtime half: a stub engine (claim evals win, install
-// evals succeed after 300 ms) runs the exact interleaving — the install
-// starts, two back-to-back `resetR()` calls idle the package, and the
-// caller must resolve promptly by reinstalling, not spin to its timeout.
-// This pin runs after the r2-90 pin and leaves `connectR` stubbed like it.
-check("r2-90 closeout webr: ensurePackages reinstalls after resetR idles its batch (no idle spin)", async () => {
-  const webr = readFileSync("src/stats/webr.ts", "utf8");
-  const ensureFn = webr.slice(webr.indexOf("export async function ensurePackages"), webr.indexOf("/** B2 — evict every package"));
-  ok(
-    /stateOf\(n\)\.status === "not-loaded"/.test(ensureFn),
-    "ensurePackages must handle a package back at not-loaded (idled by resetR) instead of polling to the deadline",
-  );
-
-  // Hermetic start: earlier checks in the full suite leave "survival"
-  // `ready` (a real install runs earlier in the suite, and the r2-89
-  // checks just above install it too), and ensurePackages correctly
-  // short-circuits an already-ready package — so without this reset the
-  // install below never enters "loading" and the poll below can never
-  // pass. resetR() wipes the package states to not-loaded (as the two
-  // resetR() calls below already rely on); the mock engine is connected
-  // after it, so the reset cannot disturb the mock.
-  resetR();
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  connectR(async (code: string): Promise<RVector> => {
-    if (code.includes("webr::install")) {
-      await sleep(300);
-      return { survival: 1 };
-    }
-    if (code.includes("c(released=1)")) return { released: 1 };
-    if (code.includes(".helix_install_claims")) return { survival: 1 };
-    return {};
-  });
-  const started = Date.now();
-  let outcome = "pending";
-  const p = ensurePackages(["survival"], { timeoutMs: 5000 }).then(
-    () => { outcome = "resolved"; },
-    (e: unknown) => { outcome = `rejected:${e instanceof Error ? e.name : e}`; },
-  );
-  // The install must be running before the resets idle it (poll, don't
-  // assume a fixed startup latency on a loaded box).
-  for (let i = 0; i < 200 && packageStatus("survival").status !== "loading"; i++) {
-    await sleep(10);
-  }
-  strictEqual(packageStatus("survival").status, "loading", "the install must be running before the resets");
-  resetR();
-  strictEqual(packageStatus("survival").status, "failed", "the first resetR marks the in-flight package failed");
-  resetR();
-  strictEqual(
-    packageStatus("survival").status,
-    "not-loaded",
-    "the second resetR wipes the failed marking: the package is idle",
-  );
-  // Prompt means the reinstall (~300 ms after the first install's
-  // remainder), far inside the 5000 ms deadline the old loop spun to.
-  await sleep(2500);
-  ok(
-    outcome === "resolved",
-    `the idled caller must resolve promptly by reinstalling, got ${outcome} after 2500 ms (status ${packageStatus("survival").status})`,
-  );
-  strictEqual(packageStatus("survival").status, "ready", "the reinstall must leave survival ready");
-  ok(Date.now() - started < 3000, `the idled caller must resume promptly, took ${Date.now() - started} ms`);
-  await p;
-});
-
 
 // ── Cloud / Box (BUG-REPORT.md Round 2 Issues 9, 10, 45) ────────────────
 // Pins for the cycle-44 fix lane (Plane seq 473, 474, 500). Each check
@@ -60034,6 +59917,384 @@ check(
   },
 );
 
+// ── Seq 200 remainder: nonlinear fitting completion ────────────────────
+// Pre-fix-fail pins (Nov 26): one per sub-item — convergence criteria +
+// max iterations, general 1/Y^K weighting, fit-means vs fit-replicates,
+// cleaned-data table, "don't fit" initial-values curve. Each fails on the
+// pre-fix code (the param is ignored or the option does not exist) and
+// passes once the feature lands.
+
+// Seq 200 (a): convergence criteria + max iterations — the fit's
+// nls.control is hardcoded (maxiter=200, tol=1e-5); Prism's Method tab
+// offers Quick / Medium / Strict convergence and a max-iterations cap
+// (Prism default 1000). A tiny cap must stop the fit, a bogus value must
+// be refused, and a non-default setting must be named in the notes.
+check("seq 200: nonlinear convergence criteria and max iterations are honoured", async () => {
+  const doseLog: TableData = {
+    columns: ["Title", "X", "Response"],
+    rows: [
+      ["", "-3", "2.1"],
+      ["", "-2.5", "3.4"],
+      ["", "-2", "8.2"],
+      ["", "-1.5", "19.5"],
+      ["", "-1", "41.2"],
+      ["", "-0.5", "68.9"],
+      ["", "0", "86.1"],
+      ["", "0.5", "94.2"],
+      ["", "1", "97.8"],
+      ["", "1.5", "99.1"],
+    ],
+  };
+  const base = await runAnalysis("nonlinear-regression", doseLog, { model: "sigmoidal-4pl-logx" });
+  ok(!("error" in base) && base.coefficients, `baseline 4PL failed: ${"error" in base ? base.error : ""}`);
+  const baseBottom = base.coefficients?.find((c) => c.term === "Bottom")?.estimate;
+  // A one-iteration cap cannot converge the fit.
+  const capped = await runAnalysis("nonlinear-regression", doseLog, { model: "sigmoidal-4pl-logx", maxIterations: 1 });
+  ok("error" in capped && /iteration/i.test(capped.error), `maxIterations 1 should stop the fit, got ${JSON.stringify(capped)}`);
+  // A non-positive or non-integer cap is refused before R runs.
+  deepStrictEqual(await runAnalysis("nonlinear-regression", doseLog, { model: "sigmoidal-4pl-logx", maxIterations: 0 }), {
+    error: "Maximum iterations must be a whole number of at least 1.",
+  });
+  deepStrictEqual(await runAnalysis("nonlinear-regression", doseLog, { model: "sigmoidal-4pl-logx", maxIterations: 2.5 }), {
+    error: "Maximum iterations must be a whole number of at least 1.",
+  });
+  // An unknown convergence level is refused, not defaulted.
+  deepStrictEqual(
+    await runAnalysis("nonlinear-regression", doseLog, { model: "sigmoidal-4pl-logx", convergence: "bogus" as never }),
+    { error: "Choose a convergence criteria: quick, medium, or strict." },
+  );
+  // A loose-but-sufficient cap + quick convergence still converges — close
+  // to the same values (not exactly: quick stops early by design, so the
+  // 5-iteration fit lands ~1e-4 off the baseline — the cap bites, and the
+  // fit stays close) — and the notes name the non-default settings.
+  const quick = await runAnalysis("nonlinear-regression", doseLog, {
+    model: "sigmoidal-4pl-logx",
+    maxIterations: 5,
+    convergence: "quick",
+  });
+  ok(!("error" in quick) && quick.coefficients, `quick 5-iteration fit failed: ${"error" in quick ? quick.error : ""}`);
+  const quickBottom = quick.coefficients?.find((c) => c.term === "Bottom")?.estimate;
+  ok(
+    quickBottom != null && baseBottom != null && Math.abs(quickBottom - baseBottom) < 1e-3,
+    `quick fit moved Bottom: ${quickBottom} vs ${baseBottom}`,
+  );
+  ok(quick.notes.includes("Maximum iterations: 5"), `notes should name the cap: ${quick.notes}`);
+  ok(quick.notes.includes("quick"), `notes should name quick convergence: ${quick.notes}`);
+});
+
+// Seq 200 (b): general 1/Y^K weighting — Prism's seventh weighting choice
+// ("Weight by 1/Y^K", general weighting). K=2 must equal 1/Y² and K=1 must
+// equal 1/Y on the same data; a missing or non-positive K is refused.
+check("seq 200: general 1/Y^K weighting (K=2 equals 1/Y², K=1 equals 1/Y)", async () => {
+  const xs = [-3, -2.5, -2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5];
+  // Heteroscedastic noise (scatter grows with Y), so the weighting moves the fit.
+  const eps = [0.02, -0.03, 0.01, 0.04, -0.02, 0.03, -0.01, 0.02, -0.04, 0.01];
+  const curve = (x: number) => 2 + 98 / (1 + 10 ** (-1 - x));
+  const table: TableData = {
+    columns: ["Title", "X", "Response"],
+    rows: xs.map((x, i) => ["", String(x), String(curve(x) * (1 + eps[i]))]),
+  };
+  const coefs = (r: AnalysisOutcome) => {
+    if ("error" in r) throw new Error(`fit failed: ${r.error}`);
+    return r.coefficients!.map((c) => c.estimate);
+  };
+  const close = (a: (number | null)[], b: (number | null)[], label: string) => {
+    ok(a.length === b.length, `${label}: different coefficient counts`);
+    a.forEach((v, i) => {
+      ok(v != null && b[i] != null && Math.abs(v - b[i]!) < 1e-9, `${label}: coefficient ${i} differs: ${v} vs ${b[i]}`);
+    });
+  };
+  const y2 = await runAnalysis("nonlinear-regression", table, { model: "sigmoidal-4pl-logx", weights: "1/y2" });
+  const yk2 = await runAnalysis("nonlinear-regression", table, {
+    model: "sigmoidal-4pl-logx",
+    weights: "1/yk",
+    weightExponent: 2,
+  });
+  close(coefs(yk2), coefs(y2), "1/Y^2 vs 1/Y²");
+  const y1 = await runAnalysis("nonlinear-regression", table, { model: "sigmoidal-4pl-logx", weights: "1/y" });
+  const yk1 = await runAnalysis("nonlinear-regression", table, {
+    model: "sigmoidal-4pl-logx",
+    weights: "1/yk",
+    weightExponent: 1,
+  });
+  close(coefs(yk1), coefs(y1), "1/Y^1 vs 1/Y");
+  // A fractional K is a genuinely different weighting — it must move the fit
+  // away from the unweighted one.
+  const unweighted = await runAnalysis("nonlinear-regression", table, { model: "sigmoidal-4pl-logx" });
+  const yk15 = await runAnalysis("nonlinear-regression", table, {
+    model: "sigmoidal-4pl-logx",
+    weights: "1/yk",
+    weightExponent: 1.5,
+  });
+  const moved = coefs(yk15).some((v, i) => v != null && coefs(unweighted)[i] != null && Math.abs(v - coefs(unweighted)[i]!) > 1e-6);
+  ok(moved, "1/Y^1.5 should move the fit away from the unweighted one");
+  ok(!("error" in yk15) && yk15.notes.includes("1/Y^1.5"), `notes should name the scheme: ${"error" in yk15 ? yk15.error : yk15.notes}`);
+  // A missing or non-positive K is refused before R runs.
+  deepStrictEqual(await runAnalysis("nonlinear-regression", table, { model: "sigmoidal-4pl-logx", weights: "1/yk" }), {
+    error: "Weighting by 1/Y^K needs the exponent K (greater than 0).",
+  });
+  deepStrictEqual(
+    await runAnalysis("nonlinear-regression", table, { model: "sigmoidal-4pl-logx", weights: "1/yk", weightExponent: 0 }),
+    { error: "Weighting by 1/Y^K needs the exponent K (greater than 0)." },
+  );
+  // An unknown weighting scheme is refused, never silently unweighted.
+  deepStrictEqual(
+    await runAnalysis("nonlinear-regression", table, { model: "sigmoidal-4pl-logx", weights: "1/y3" as never }),
+    { error: "Choose a weighting scheme: none, 1/Y, 1/Y², 1/X, 1/X², 1/SD², or 1/Y^K." },
+  );
+  // 1/Y^K is nonlinear-only: linear regression refuses it cleanly instead
+  // of emitting R code for an exponent it never fits.
+  deepStrictEqual(await runAnalysis("linear-regression", table, { forceOrigin: false, weights: "1/yk" as never }), {
+    error:
+      "Weighting by 1/Y^K needs the exponent K, which linear regression doesn't fit — use nonlinear regression with the same weighting.",
+  });
+});
+
+// Seq 200 (c): fit the means vs fit the replicates — Prism's Method-tab
+// choice for replicate data. Fitting the means must equal fitting a table
+// holding the row means, with N = rows (not replicate points).
+check("seq 200: fitting the means of replicates equals fitting the row means", async () => {
+  const repTable: TableData = {
+    columns: ["Title", "X", "A:Y1", "A:Y2", "A:Y3"],
+    groups: 1,
+    replicates: 3,
+    rows: [
+      ["", "-2", "10", "11", "9"],
+      ["", "-1", "40", "42", "38"],
+      ["", "0", "70", "71", "69"],
+      ["", "1", "90", "91", "89"],
+      ["", "2", "98", "99", "97"],
+    ],
+  };
+  const meansTable: TableData = {
+    columns: ["Title", "X", "Mean"],
+    rows: [
+      ["", "-2", "10"],
+      ["", "-1", "40"],
+      ["", "0", "70"],
+      ["", "1", "90"],
+      ["", "2", "98"],
+    ],
+  };
+  const each = await runAnalysis("nonlinear-regression", repTable, { y: "A", model: "sigmoidal-4pl-logx" });
+  ok(!("error" in each) && each.coefficients, `replicates fit failed: ${"error" in each ? each.error : ""}`);
+  strictEqual(each.fit?.rows.find((r) => r.label === "N")?.values?.[0], 15);
+  const means = await runAnalysis("nonlinear-regression", repTable, {
+    y: "A",
+    model: "sigmoidal-4pl-logx",
+    replicates: "means",
+  });
+  ok(!("error" in means) && means.coefficients, `means fit failed: ${"error" in means ? means.error : ""}`);
+  strictEqual(means.fit?.rows.find((r) => r.label === "N")?.values?.[0], 5);
+  const direct = await runAnalysis("nonlinear-regression", meansTable, { y: "Mean", model: "sigmoidal-4pl-logx" });
+  ok(!("error" in direct) && direct.coefficients, `direct means fit failed: ${"error" in direct ? direct.error : ""}`);
+  for (const term of ["Bottom", "Top", "LogEC50", "Hill slope"]) {
+    const a = means.coefficients?.find((c) => c.term === term)?.estimate;
+    const b = direct.coefficients?.find((c) => c.term === term)?.estimate;
+    ok(a != null && b != null && Math.abs(a - b) < 1e-9, `means ${term} differs from the direct means fit: ${a} vs ${b}`);
+  }
+  // With a single Y column, fitting the means is the same fit.
+  const single = await runAnalysis("nonlinear-regression", meansTable, {
+    y: "Mean",
+    model: "sigmoidal-4pl-logx",
+    replicates: "means",
+  });
+  ok(!("error" in single) && single.coefficients, `single-column means fit failed: ${"error" in single ? single.error : ""}`);
+  for (const term of ["Bottom", "Top", "LogEC50", "Hill slope"]) {
+    const a = single.coefficients?.find((c) => c.term === term)?.estimate;
+    const b = direct.coefficients?.find((c) => c.term === term)?.estimate;
+    ok(a != null && b != null && Math.abs(a - b) < 1e-9, `single-column means ${term} differs: ${a} vs ${b}`);
+  }
+  // An unknown replicates choice is refused, not defaulted.
+  deepStrictEqual(
+    await runAnalysis("nonlinear-regression", repTable, { y: "A", model: "sigmoidal-4pl-logx", replicates: "pooled" as never }),
+    { error: "Choose how replicates are fitted: each replicate as its own point, or the mean of the replicates." },
+  );
+});
+
+// Seq 200 (d): cleaned-data table — Prism 8+ Method-tab option: with ROUT
+// on, create a table of the cleaned data (outliers removed). The outlier's
+// cell is blank; every other fitted value is intact.
+check("seq 200: ROUT with the cleaned-data option creates a table without the outliers", async () => {
+  const doseLog: TableData = {
+    columns: ["Title", "X", "Response"],
+    rows: [
+      ["", "-3", "2.1"],
+      ["", "-2.5", "3.4"],
+      ["", "-2", "8.2"],
+      ["", "-1.5", "19.5"],
+      ["", "-1", "41.2"],
+      ["", "-0.5", "68.9"],
+      ["", "0", "86.1"],
+      ["", "0.5", "94.2"],
+      ["", "1", "97.8"],
+      ["", "1.5", "99.1"],
+    ],
+  };
+  const corrupted: TableData = {
+    ...doseLog,
+    rows: doseLog.rows.map((r) => (r[1] === "0" ? ["", "0", "20"] : r)),
+  };
+  const on = await runAnalysis("nonlinear-regression", corrupted, {
+    model: "sigmoidal-4pl-logx",
+    rout: true,
+    cleanedData: true,
+  });
+  ok(!("error" in on) && on.coefficients, `ROUT fit failed: ${"error" in on ? on.error : ""}`);
+  deepStrictEqual(on.curveOutliers, [{ set: "Response", label: "Row 7", x: 0, y: 20, key: "Response#6" }]);
+  ok(on.cleanedData, "the cleaned-data table is missing from the result");
+  deepStrictEqual(on.cleanedData?.table.columns, ["Title", "X", "Response"]);
+  strictEqual(on.cleanedData?.table.rows.length, 10);
+  // The outlier's cell (row 7, X = 0) is blank; the rest are the source values.
+  const cleaned = on.cleanedData!.table.rows;
+  strictEqual(cleaned[6]?.[2], null);
+  deepStrictEqual(
+    cleaned.map((r) => r[2]),
+    ["2.1", "3.4", "8.2", "19.5", "41.2", "68.9", null, "94.2", "97.8", "99.1"],
+  );
+  deepStrictEqual(
+    cleaned.map((r) => r[1]),
+    ["-3", "-2.5", "-2", "-1.5", "-1", "-0.5", "0", "0.5", "1", "1.5"],
+  );
+  // Without the option, no cleaned-data table is attached.
+  const plain = await runAnalysis("nonlinear-regression", corrupted, { model: "sigmoidal-4pl-logx", rout: true });
+  ok(!("error" in plain) && plain.cleanedData === undefined, "no cleaned-data table should attach without the option");
+  // The option needs ROUT — without it there are no outliers to remove.
+  deepStrictEqual(
+    await runAnalysis("nonlinear-regression", corrupted, { model: "sigmoidal-4pl-logx", cleanedData: true }),
+    { error: "The cleaned-data table needs ROUT — it is the fitted data with ROUT's outliers removed." },
+  );
+});
+
+// Seq 200 (e): "don't fit" — Prism's Diagnostics-tab option: plot the curve
+// defined by the initial values instead of fitting. The coefficients are
+// the data-derived starts (Bottom = min Y, Top = max Y, LogEC50 = median X,
+// Hill slope from the curve's sign), with no standard errors, and the notes
+// say the curve was not fitted.
+check("seq 200: don't fit plots the curve from the initial values", async () => {
+  const xs = [-3, -2.5, -2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5];
+  const curve = (x: number) => 100 / (1 + 10 ** (0 - x));
+  const ys = xs.map(curve);
+  const table: TableData = {
+    columns: ["Title", "X", "Response"],
+    rows: xs.map((x, i) => ["", String(x), String(ys[i])]),
+  };
+  const fitted = await runAnalysis("nonlinear-regression", table, { model: "sigmoidal-4pl-logx" });
+  ok(!("error" in fitted) && fitted.coefficients, `baseline fit failed: ${"error" in fitted ? fitted.error : ""}`);
+  const fittedBottom = fitted.coefficients?.find((c) => c.term === "Bottom")?.estimate;
+  ok(fittedBottom != null && Math.abs(fittedBottom) < 1e-6, `baseline Bottom should be ~0, got ${fittedBottom}`);
+  const out = await runAnalysis("nonlinear-regression", table, { model: "sigmoidal-4pl-logx", dontFit: true });
+  ok(!("error" in out) && out.coefficients, `don't-fit run failed: ${"error" in out ? out.error : ""}`);
+  const median = (v: number[]) => {
+    const s = [...v].sort((a, b) => a - b);
+    return s.length % 2 === 1 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+  };
+  const expected: Record<string, number> = {
+    Bottom: Math.min(...ys),
+    Top: Math.max(...ys),
+    LogEC50: median(xs),
+    "Hill slope": 1,
+  };
+  for (const [term, value] of Object.entries(expected)) {
+    const found: RegressionCoefficient | undefined = out.coefficients?.find((c) => c.term === term);
+    ok(found != null && found.estimate != null && Math.abs(found.estimate - value) < 1e-9, `don't-fit ${term} should be its start ${value}, got ${found?.estimate}`);
+    strictEqual(found?.stdError, null, `don't-fit ${term} has no standard error (it was not fitted)`);
+  }
+  // The initial-values curve's R² is below the fitted 1 — it is the starts'
+  // curve, not the fit — and the notes say so. It is 0.7484 here, not near
+  // 1: LogEC50's start is median(x) = -0.75, so the starts' curve sits
+  // right of the data and the midpoint residual dominates — still far
+  // above a garbage fit, and below the fitted 1.
+  const r2 = out.fit?.rows.find((r) => r.label === "R squared")?.values?.[0];
+  ok(r2 != null && r2 > 0.7 && r2 < 0.8, `don't-fit R² should be the initial curve's (~0.75), got ${r2}`);
+  ok(out.notes.includes("not fitted"), `notes should say the curve was not fitted: ${out.notes}`);
+  ok(out.notes.includes("initial values"), `notes should name the initial values: ${out.notes}`);
+  // A line has no initial values to plot — refused plainly, as are the
+  // combinations that need a fit.
+  deepStrictEqual(await runAnalysis("nonlinear-regression", table, { model: "line", dontFit: true }), {
+    error: "“Line” has no initial values to plot — it is fitted directly, so there is no initial-values curve.",
+  });
+  deepStrictEqual(
+    await runAnalysis("nonlinear-regression", table, { model: "sigmoidal-4pl-logx", dontFit: true, weights: "1/y" }),
+    { error: "“Don't fit” plots the plain initial-values curve — it can't be combined with weighting." },
+  );
+});
+
+// Seq 200: the wizard asks the new questions — 1/Y^K + its exponent,
+// convergence + max iterations, replicates, the cleaned-data option, and
+// "don't fit" — and finish maps them to params.
+check("seq 200: the curve wizard asks about 1/Y^K, convergence, replicates, cleaned data and don't-fit", () => {
+  const wizard = WIZARDS["nonlinear-regression"]!;
+  const twoY = readTable({ columns: ["Title", "X", "A", "B"], rows: [["", "1", "2", "3"]] });
+  const rep = readTable({
+    columns: ["Title", "X", "A:Y1", "A:Y2", "A:Y3"],
+    groups: 1,
+    replicates: 3,
+    rows: [["", "1", "2", "3", "4"]],
+  });
+  const asked = (a: Record<string, string | string[]>, table: Dataset) =>
+    wizard.questions(a, table).flatMap((q) => (q ? [q] : []));
+  const options = (a: Record<string, string | string[]>, table: Dataset, id: string) => {
+    const q = asked(a, table).find((q) => q.id === id);
+    return q?.kind === "choice" ? q.options.map((o) => o.value) : [];
+  };
+  const ids = (a: Record<string, string | string[]>, table: Dataset) => asked(a, table).map((q) => q.id);
+  const base = { y: "A", kind: "dose", model: "sigmoidal-4pl-logx" };
+  ok(options(base, twoY, "weights").includes("1/yk"), "weights should offer 1/Y^K");
+  ok(ids({ ...base, weights: "1/yk" }, twoY).includes("weightExponent"), "1/Y^K should ask for K");
+  ok(!ids(base, twoY).includes("weightExponent"), "weightExponent hides without 1/Y^K");
+  deepStrictEqual(options(base, twoY, "convergence"), ["quick", "medium", "strict"]);
+  ok(ids(base, twoY).includes("maxIterations"), "the wizard should ask for max iterations");
+  ok(!ids(base, twoY).includes("replicates"), "replicates hides without replicate columns");
+  ok(ids({ y: "A", kind: "dose", model: "sigmoidal-4pl-logx" }, rep).includes("replicates"), "replicates shows on replicate data");
+  deepStrictEqual(options({ y: "A", kind: "dose", model: "sigmoidal-4pl-logx" }, rep, "replicates"), ["each", "means"]);
+  ok(ids(base, twoY).includes("dontFit"), "the wizard should ask fit vs don't-fit");
+  ok(!ids({ ...base, rout: "no" }, twoY).includes("cleanedData"), "cleanedData hides without ROUT");
+  ok(ids({ ...base, rout: "yes" }, twoY).includes("cleanedData"), "cleanedData shows with ROUT");
+  deepStrictEqual(
+    wizard.finish(
+      {
+        ys: ["A"],
+        kind: "dose",
+        model: "sigmoidal-4pl-logx",
+        weights: "1/yk",
+        weightExponent: "1.5",
+        convergence: "quick",
+        maxIterations: "500",
+        replicates: "means",
+        rout: "yes",
+        cleanedData: "yes",
+        dontFit: "no",
+      },
+      twoY,
+    ),
+    {
+      type: "nonlinear-regression",
+      params: {
+        y: "A",
+        model: "sigmoidal-4pl-logx",
+        weights: "1/yk",
+        weightExponent: 1.5,
+        convergence: "quick",
+        maxIterations: 500,
+        replicates: "means",
+        rout: true,
+        cleanedData: true,
+      },
+    },
+  );
+  deepStrictEqual(
+    wizard.finish({ ys: ["A"], kind: "dose", model: "sigmoidal-4pl-logx", dontFit: "yes" }, twoY).params,
+    { y: "A", model: "sigmoidal-4pl-logx", dontFit: true },
+  );
+  // Defaults leave the new params out entirely.
+  deepStrictEqual(wizard.finish({ ys: ["A"], kind: "dose", model: "sigmoidal-4pl-logx" }, twoY).params, {
+    y: "A",
+    model: "sigmoidal-4pl-logx",
+  });
+});
+
+
 // ── Run ──────────────────────────────────────────────────────────────────
 
 // Descriptives are computed by R since the v1.0.7 rebase, so checks that run
@@ -60963,6 +61224,135 @@ check("seq 462 storage: no transcript reaches project storage or logs", async ()
     ok(!source.includes("serializeProjectFile"), `${file} serializes a project`);
   }
 });
+
+// BUG-REPORT Round 2 #90: `ensurePackages` checked only `status ===
+// "failed"` after awaiting a joined in-flight batch, so an evicted joined
+// batch settling while a retry had flipped the packages back to "loading"
+// resolved as success while packages were still loading — and the
+// downstream `library(...)` failed. It now loops until every wanted
+// package is `ready` (joining the retry's batch), throwing only on a
+// terminal `failed` or a spent deadline. Runtime half: a stub engine
+// (claim evals always win, install evals reject after 600 ms) runs the
+// exact interleaving — A times out and evicts, B joins A's batch, C
+// retries and flips the state back to loading — and B must reject, not
+// resolve. This pin leaves `connectR` stubbed — the #89-closeout pin
+// below re-stubs it and runs last; nothing after it needs the live engine
+// (the runner only tallies and exits). Keep both stub pins last: any check
+// added after them gets the stub instead of R (the seq-200 pins sit above
+// them for this reason).
+check("r2-90 webr: ensurePackages does not resolve until every package is ready (evicted joined batch)", async () => {
+  const webr = readFileSync("src/stats/webr.ts", "utf8");
+  const ensureFn = webr.slice(webr.indexOf("export async function ensurePackages"), webr.indexOf("/** B2 — evict every package"));
+  ok(
+    /while \(!wanted\.every\(\(n\) => stateOf\(n\)\.status === "ready"\)\)/.test(ensureFn),
+    "ensurePackages must loop until every wanted package is ready",
+  );
+
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  connectR(async (code: string): Promise<RVector> => {
+    if (code.includes("webr::install")) {
+      await sleep(600);
+      throw new Error("stub install failure");
+    }
+    if (code.includes("c(released=1)")) return { released: 1 };
+    if (code.includes(".helix_install_claims")) return { survival: 1 };
+    return {};
+  });
+  const outcome: Record<string, string> = {};
+  const a = ensurePackages(["survival"], { timeoutMs: 300 }).then(
+    () => { outcome.A = "resolved"; },
+    (e: unknown) => { outcome.A = `rejected:${e instanceof Error ? e.name : e}`; },
+  );
+  await sleep(50);
+  const b = ensurePackages(["survival"], { timeoutMs: 5000 }).then(
+    () => { outcome.B = "resolved"; },
+    (e: unknown) => { outcome.B = `rejected:${e instanceof Error ? e.name : e}`; },
+  );
+  await sleep(300); // t=350: A has timed out + evicted; C retries.
+  const c = ensurePackages(["survival"], { timeoutMs: 5000 }).then(
+    () => { outcome.C = "resolved"; },
+    (e: unknown) => { outcome.C = `rejected:${e instanceof Error ? e.name : e}`; },
+  );
+  await Promise.allSettled([a, b, c]);
+  ok(outcome.A?.startsWith("rejected:"), `A must time out and reject, got ${outcome.A}`);
+  ok(outcome.C?.startsWith("rejected:"), `the retry C must reject on its failed install, got ${outcome.C}`);
+  ok(
+    outcome.B?.startsWith("rejected:"),
+    `the joined caller B must not resolve while the retry is still loading, got ${outcome.B} (status ${packageStatus("survival").status})`,
+  );
+});
+
+// BUG-REPORT Round 2 #90 (closeout): the post-batch loop above handles
+// `failed` and `loading` but has no branch for a package that went back to
+// `not-loaded` — `resetR()` clears `states`, and a second `resetR()` (a
+// second stuck-eval grace expiry, a repeated engine-restart broadcast)
+// wipes even the `failed` marking the first one left. A caller resuming
+// into the loop with its package idle — not `ready`, not `failed`, not
+// `loading`, no batch in flight — polled 100 ms until its deadline instead
+// of reinstalling. Runtime half: a stub engine (claim evals win, install
+// evals succeed after 300 ms) runs the exact interleaving — the install
+// starts, two back-to-back `resetR()` calls idle the package, and the
+// caller must resolve promptly by reinstalling, not spin to its timeout.
+// This pin runs after the r2-90 pin and leaves `connectR` stubbed like it.
+check("r2-90 closeout webr: ensurePackages reinstalls after resetR idles its batch (no idle spin)", async () => {
+  const webr = readFileSync("src/stats/webr.ts", "utf8");
+  const ensureFn = webr.slice(webr.indexOf("export async function ensurePackages"), webr.indexOf("/** B2 — evict every package"));
+  ok(
+    /stateOf\(n\)\.status === "not-loaded"/.test(ensureFn),
+    "ensurePackages must handle a package back at not-loaded (idled by resetR) instead of polling to the deadline",
+  );
+
+  // Hermetic start: earlier checks in the full suite leave "survival"
+  // `ready` (a real install runs earlier in the suite, and the r2-89
+  // checks just above install it too), and ensurePackages correctly
+  // short-circuits an already-ready package — so without this reset the
+  // install below never enters "loading" and the poll below can never
+  // pass. resetR() wipes the package states to not-loaded (as the two
+  // resetR() calls below already rely on); the mock engine is connected
+  // after it, so the reset cannot disturb the mock.
+  resetR();
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  connectR(async (code: string): Promise<RVector> => {
+    if (code.includes("webr::install")) {
+      await sleep(300);
+      return { survival: 1 };
+    }
+    if (code.includes("c(released=1)")) return { released: 1 };
+    if (code.includes(".helix_install_claims")) return { survival: 1 };
+    return {};
+  });
+  const started = Date.now();
+  let outcome = "pending";
+  const p = ensurePackages(["survival"], { timeoutMs: 5000 }).then(
+    () => { outcome = "resolved"; },
+    (e: unknown) => { outcome = `rejected:${e instanceof Error ? e.name : e}`; },
+  );
+  // The install must be running before the resets idle it (poll, don't
+  // assume a fixed startup latency on a loaded box).
+  for (let i = 0; i < 200 && packageStatus("survival").status !== "loading"; i++) {
+    await sleep(10);
+  }
+  strictEqual(packageStatus("survival").status, "loading", "the install must be running before the resets");
+  resetR();
+  strictEqual(packageStatus("survival").status, "failed", "the first resetR marks the in-flight package failed");
+  resetR();
+  strictEqual(
+    packageStatus("survival").status,
+    "not-loaded",
+    "the second resetR wipes the failed marking: the package is idle",
+  );
+  // Prompt means the reinstall (~300 ms after the first install's
+  // remainder), far inside the 5000 ms deadline the old loop spun to.
+  await sleep(2500);
+  ok(
+    outcome === "resolved",
+    `the idled caller must resolve promptly by reinstalling, got ${outcome} after 2500 ms (status ${packageStatus("survival").status})`,
+  );
+  strictEqual(packageStatus("survival").status, "ready", "the reinstall must leave survival ready");
+  ok(Date.now() - started < 3000, `the idled caller must resume promptly, took ${Date.now() - started} ms`);
+  await p;
+});
+
 
 let failed = 0;
 // CHECK=<substring> runs only the matching checks (e.g. CHECK=FL-rebrand
