@@ -45027,6 +45027,55 @@ check("script: Round 2 Issue 57 — DuplicateDataTable Clear drops exclusions, I
   strictEqual(edited.doc.nodes.t2.data!.rows[0]?.[2], "1");
 });
 
+check("script: Round 2 Issue 57 (remainder) — scripted edits keep frozen transform tables and drop stale results on non-frozen child analyses", () => {
+  const doc = scriptDoc();
+  // A frozen transform table computed from t1: its values must survive a
+  // scripted edit to t1 (a frozen table keeps its values, whatever its
+  // source does — the store's updateTable skips frozen transforms too).
+  const frozenLog = transformTable(doc.nodes.t1.data!, "xy", { from: "t1", kind: "log10" });
+  doc.nodes.t2 = {
+    id: "t2",
+    type: "table",
+    name: "Log (frozen)",
+    parentId: null,
+    tableType: "xy",
+    data: frozenLog,
+    transform: { from: "t1", kind: "log10" },
+    frozen: true,
+  };
+  // A non-frozen child analysis with a saved result, and a frozen one
+  // whose saved result must survive (frozen analyses keep theirs by design).
+  doc.nodes.a1 = {
+    id: "a1",
+    type: "analysis",
+    name: "Stats",
+    parentId: "t1",
+    analysisType: "descriptive-statistics",
+    cachedResult: { kind: "descriptive-statistics" } as unknown as AnalysisResult,
+  };
+  doc.nodes.a2 = {
+    id: "a2",
+    type: "analysis",
+    name: "Frozen stats",
+    parentId: "t1",
+    analysisType: "descriptive-statistics",
+    frozen: true,
+    cachedResult: { kind: "descriptive-statistics" } as unknown as AnalysisResult,
+  };
+  doc.rootOrder = ["t1", "t2"];
+  doc.childOrder = { t1: ["g1", "a1", "a2"], t2: [] };
+  const edited = runScript(doc, "InsertData 1, 1, 1, <Data>, 10, </Data>");
+  strictEqual(edited.stopped, false, scriptLog(edited));
+  // The source changed (Y1 row 0: 2 -> 10)...
+  strictEqual(edited.doc.nodes.t1.data!.rows[0]?.[2], "10");
+  // ...but the frozen transform table keeps the values it had.
+  deepStrictEqual(edited.doc.nodes.t2.data, frozenLog);
+  // The non-frozen analysis must re-run: its pre-edit result is stale.
+  strictEqual(edited.doc.nodes.a1.cachedResult, undefined);
+  // The frozen analysis keeps its saved result.
+  ok(edited.doc.nodes.a2.cachedResult);
+});
+
 check("script: ExportTIF validates resolution and mode, and resolves paths through SetPath", () => {
   const badRes = runScript(scriptDoc(), 'SetPath "/tmp/out"\nGoTo G, 1\nExportTIF "g.tif", 200');
   strictEqual(badRes.stopped, true);
