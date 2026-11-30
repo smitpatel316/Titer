@@ -109,6 +109,7 @@ export function PreferencesDialog() {
   const [theme, setThemeState] = React.useState<Theme>(loadTheme);
   const [print, setPrint] = React.useState<PrintSettings>(loadPrintSettings);
   const [printScaleDraft, setPrintScaleDraft] = React.useState<string | null>(null);
+  const [printMarginDraft, setPrintMarginDraft] = React.useState<string | null>(null);
   const [decimalSeparator, setDecimalSeparator] = React.useState<DecimalSeparator>(loadDecimalSeparator);
   const [categoryAutocomplete, setCategoryAutocomplete] = React.useState(loadCategoryAutocomplete);
   const [noteFont, setNoteFont] = React.useState<NoteFont>(loadNoteFont);
@@ -141,6 +142,7 @@ export function PreferencesDialog() {
     setThemeState(loadTheme());
     setPrint(loadPrintSettings());
     setPrintScaleDraft(null);
+    setPrintMarginDraft(null);
     setDecimalSeparator(loadDecimalSeparator());
     setCategoryAutocomplete(loadCategoryAutocomplete());
     setNoteFont(loadNoteFont());
@@ -195,6 +197,18 @@ export function PreferencesDialog() {
     }
   };
 
+  // BUG-REPORT #141: same draft-buffer as Scale — the old controlled
+  // NumberInput discarded null and clamped every keystroke to [0, 25], so
+  // the field could not be cleared past its last digit.
+  const commitPrintMargin = () => {
+    if (printMarginDraft === null) return;
+    setPrintMarginDraft(null);
+    const mm = Number(printMarginDraft);
+    if (printMarginDraft !== "" && Number.isFinite(mm)) {
+      changePrint({ marginMm: Math.min(25, Math.max(0, mm)) });
+    }
+  };
+
   const changeNewGraphDefaults = (patch: Partial<NewGraphDefaults>) => {
     const next = { ...newGraphDefaults, ...patch };
     setNewGraphDefaults(next);
@@ -245,6 +259,7 @@ export function PreferencesDialog() {
       open={open}
       onClose={() => {
         commitPrintScale();
+        commitPrintMargin();
         closeSelector();
       }}
       dismissLabel="Done"
@@ -663,9 +678,16 @@ export function PreferencesDialog() {
               />
             </Field>
             <Field label="Margins (mm)">
-              <NumberInput
-                value={print.marginMm}
-                onChange={(v) => v !== null && changePrint({ marginMm: Math.min(25, Math.max(0, v)) })}
+              <Input
+                type="number"
+                min={0}
+                max={25}
+                value={printMarginDraft ?? print.marginMm}
+                onChange={(e) => setPrintMarginDraft(e.currentTarget.value)}
+                onBlur={commitPrintMargin}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
+                }}
               />
             </Field>
             <Field label="Scale (%)">
