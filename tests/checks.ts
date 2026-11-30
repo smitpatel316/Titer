@@ -1299,6 +1299,111 @@ check("tabs keep each workspace's state across switches, and closing one leaves 
   strictEqual(tabs.tabs[beta].filePath, "/tmp/beta.hlx");
 });
 
+// UI polish (2.0.16): the tab bar, plugin surfaces, marketplace dialog and
+// drive-bys are built from the shared system (§0 of the UI polish audit:
+// shared primitives + tokens only, token type scale, Phosphor icons, the
+// reference error pattern). Pre-fix each pin fails on the old surface;
+// post-fix it passes on the new one.
+check("ui polish: tab bar uses Phosphor icons, a 20px close target, the accent inset, a pinned new-tab button and drag feedback", () => {
+  const tabBar = readFileSync("src/components/tab-bar.tsx", "utf8");
+  // No raw × / + as control text (the header comment's prose × / + is fine).
+  ok(!tabBar.includes(">×<"), "close must be a Phosphor XIcon, not a × glyph");
+  ok(!tabBar.includes(">\n        +\n      </button>"), "new tab must be a Phosphor PlusIcon, not a + glyph");
+  ok(tabBar.includes('from "@phosphor-icons/react"'), "tab bar imports Phosphor icons");
+  ok(tabBar.includes("<XIcon"), "close is a Phosphor XIcon");
+  ok(tabBar.includes("<PlusIcon"), "new tab is a Phosphor PlusIcon");
+  // The close control is a real 20×20px button (size-5), not a 16px span.
+  ok(!tabBar.includes('role="button"'), "close must be a real <button>, not a span with role=button");
+  ok(tabBar.includes("size-5"), "close target is 20px");
+  ok(tabBar.includes("focus-visible:ring-2"), "close and tabs show a visible focus ring");
+  // The dirty dot is the accent token, not a text color.
+  ok(tabBar.includes("bg-accent"), "dirty dot uses the accent token");
+  ok(!tabBar.includes("bg-primary"), "no bg-primary (a text color) as a status mark");
+  // The active tab carries the 2px top accent line.
+  ok(tabBar.includes("shadow-[inset_0_2px_0_0_var(--color-accent)]"), "active tab has the top accent line");
+  // Inactive tabs gain a hover background.
+  ok(tabBar.includes("hover:bg-control"), "inactive tabs highlight on hover");
+  // The scroll region is the flex-1 inner div; the new-tab button is a
+  // sibling after it closes, so it never scrolls away.
+  ok(
+    tabBar.includes('<div className="flex min-w-0 flex-1 items-stretch overflow-x-auto">'),
+    "tab list is its own scroll region",
+  );
+  ok(!tabBar.includes("items-stretch overflow-x-auto border-b"), "the bar container itself does not scroll");
+  ok(tabBar.includes("</div>\n      <button"), "new-tab button sits outside the scroll region");
+  // Drag feedback: the dragged tab fades, the drop side shows the
+  // sidebar's Finder-style insertion line (vertical, for a horizontal bar).
+  ok(tabBar.includes("opacity-50"), "dragged tab fades");
+  ok(tabBar.includes("shadow-[inset_2px_0_0_0_var(--color-accent)]"), "drop-before shows the insertion line");
+  ok(tabBar.includes("shadow-[inset_-2px_0_0_0_var(--color-accent)]"), "drop-after shows the insertion line");
+  // Keyboard: tabs are reachable rows, Enter/Space activates.
+  ok(tabBar.includes("tabIndex={0}"), "tabs are keyboard-reachable");
+  ok(tabBar.includes('e.key === "Enter"'), "Enter activates a tab");
+  // The same handlers and the same moveTab call — no behavior change.
+  ok(tabBar.includes("actions.moveTab(dragId, index)"), "drop still calls moveTab with the same index");
+  ok(tabBar.includes("onRequestCloseTab(tab.id)"), "close still asks AppShell first");
+});
+
+check("ui polish: plugin surfaces use the token type scale, the shared Checkbox and the reference error pattern", () => {
+  const review = readFileSync("src/plugins/review-view.tsx", "utf8");
+  const scorecard = readFileSync("src/plugins/scorecard-view.tsx", "utf8");
+  const isolation = readFileSync("src/plugins/isolation-view.tsx", "utf8");
+  // Type scale only — no non-token sizes (text-small must not match text-sm).
+  for (const [name, src] of [
+    ["review-view", review],
+    ["scorecard-view", scorecard],
+    ["isolation-view", isolation],
+  ] as const) {
+    ok(!/\btext-xs\b/.test(src), `${name} has no text-xs`);
+    ok(!/\btext-sm\b/.test(src), `${name} has no text-sm`);
+  }
+  // Shared Checkbox, not a raw input — permission logic untouched.
+  ok(review.includes("<Checkbox"), "review uses the shared Checkbox");
+  ok(!review.includes('<input type="checkbox"'), "review has no raw checkbox");
+  ok(review.includes('<p role="alert" className="text-regular text-red-600">'), "review error is the reference error pattern");
+  // Scorecard: Phosphor icons, not raw glyphs.
+  ok(!scorecard.includes("✓"), "scorecard has no raw ✓");
+  ok(!scorecard.includes("✗"), "scorecard has no raw ✗");
+  ok(scorecard.includes("CheckIcon"), "scorecard earned mark is a Phosphor check");
+  ok(scorecard.includes("XIcon"), "scorecard missed mark is a Phosphor x");
+  // Isolation error: shared Button, reference error pattern, no red tint box.
+  ok(!isolation.includes("red-500"), "isolation error has no red-500 opacity classes");
+  ok(!isolation.includes("<button"), "isolation Retry is a shared Button, not a raw button");
+  ok(isolation.includes("text-red-600"), "isolation error uses the reference error color");
+  ok(isolation.includes("rounded-md bg-control p-3"), "isolation error keeps a card for layout");
+});
+
+check("ui polish: marketplace dialog uses the reference Section, wide size, selected/hover card states and the reference error pattern", () => {
+  const dialog = readFileSync("src/components/marketplace-dialog.tsx", "utf8");
+  ok(
+    dialog.includes('<h3 className="text-regular font-semibold">{label}</h3>'),
+    "Section heading is the reference h3",
+  );
+  ok(!dialog.includes('<p className="text-regular text-primary">{label}</p>'), "Section is not a plain <p>");
+  ok(dialog.includes('size="wide"'), "store browses at the wide size");
+  ok(dialog.includes("ring-1 ring-accent"), "expanded card shows the selection ring");
+  ok(dialog.includes("hover:bg-separator"), "card headers highlight on hover");
+  ok(dialog.includes("statusParts.join("), "card metadata is split into scannable lines");
+  ok(dialog.includes("Checkbox"), "review step uses the shared Checkbox");
+  ok(!dialog.includes("<input"), "no raw inputs in the dialog");
+  ok(dialog.includes('<p role="alert" className="text-regular text-red-600">'), "error is the reference error pattern");
+});
+
+check("ui polish: drive-bys use shared primitives (What's New, feedback consent, status bar)", () => {
+  const whatsNew = readFileSync("src/components/whats-new-dialog.tsx", "utf8");
+  const consent = readFileSync("src/components/feedback-consent-dialog.tsx", "utf8");
+  const statusBar = readFileSync("src/components/status-bar.tsx", "utf8");
+  ok(!whatsNew.includes("cursor-pointer underline"), "Older release notes is not a raw underline button");
+  ok(whatsNew.includes('variant="ghost"'), "Older release notes is a ghost Button");
+  ok(whatsNew.includes('size="small"'), "Older release notes is small");
+  ok(consent.includes("Checkbox"), "error-reports opt-in uses the shared Checkbox");
+  ok(!consent.includes("<input"), "no raw checkbox in the consent dialog");
+  ok(!statusBar.includes("<button"), "status bar has no raw button");
+  ok(statusBar.includes("<Button"), "linked sheets is a shared Button");
+  ok(statusBar.includes('size="small"'), "linked sheets is small");
+  ok(statusBar.includes('variant="ghost"'), "linked sheets is ghost");
+});
+
 // ── Saved layouts per project (seq 459) ──────────────────────────────────
 
 check("saved layouts: save one from a graph, apply it to another, and the style matches; deleting it leaves the graphs alone", () => {
