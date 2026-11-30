@@ -214,6 +214,13 @@ type Action =
    *  the copy takes new data and its analyses follow the copy (Prism 10,
    *  "Repeating an analysis"). Figures are not part of a family and stay put. */
   | { type: "duplicateFamily"; id: string }
+  /** A new data table, as one change (bug 142): when `Create an Info sheet
+   *  with each new data table` is on, the table gets a linked Info sheet
+   *  with it — the path ⌘N, Sidebar + Table, Insert ▸ New Data Table…
+   *  and createTableWithData all share. `data`/`name` are the caller's
+   *  (createTableWithData's filled data / base name); absent, the type's
+   *  defaults and "Table". */
+  | { type: "createTable"; id: string; tableType: TableType; data?: TableData; name?: string }
   /** A new data table with its first graph, as one change (seq 232): the
    *  graph is the first type the table offers, with its defaults. */
   | { type: "createTableWithGraph"; tableType: TableType }
@@ -381,6 +388,38 @@ export function uniqueNodeId(base: string, nodes: Record<string, ProjectNode>): 
 
 function genId(type: NodeType): string {
   return `${type}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** Where a new root table and its auto-created Info sheet land (bug 142):
+ *  the table goes before the first info sheet, figure, sample or orphaned
+ *  analysis, like `create` (a table after any of those would reopen as
+ *  updated, #22 and #20 remainder); the sheet goes after the LAST existing
+ *  info sheet, so a new sheet never jumps ahead of older ones. With no
+ *  existing info sheet it sits right after its table. Both stay before any
+ *  figure. */
+function insertTableAndInfo(
+  rootOrder: string[],
+  nodes: Record<string, ProjectNode>,
+  tableId: string,
+  infoId: string | null,
+): string[] {
+  const firstNonTable = rootOrder.findIndex((id) => {
+    const n = nodes[id];
+    return (
+      n?.type === "info" ||
+      n?.type === "figure" ||
+      n?.type === "sample" ||
+      (n?.type === "analysis" && n.orphaned)
+    );
+  });
+  const tableAt = firstNonTable === -1 ? rootOrder.length : firstNonTable;
+  let order = [...rootOrder.slice(0, tableAt), tableId, ...rootOrder.slice(tableAt)];
+  if (infoId) {
+    const lastInfo = order.findLastIndex((id) => nodes[id]?.type === "info");
+    const infoAt = lastInfo === -1 ? tableAt + 1 : lastInfo + 1;
+    order = [...order.slice(0, infoAt), infoId, ...order.slice(infoAt)];
+  }
+  return order;
 }
 
 /** A drawing object's id, like the store's `genId` (seq 238). */
@@ -872,6 +911,46 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       };
       return { ...state, nodes, rootOrder, childOrder, activeNodeId: newTableId, isDirty: true };
     }
+    case "createTable": {
+      // One change (bug 142): a new data table, as ⌘N, Sidebar + Table,
+      // Insert ▸ New Data Table… and createTableWithData all make it — with
+      // a linked Info sheet when `Create an Info sheet with each new data
+      // table` is on. One undo takes the table + its sheet back together.
+      if (Object.hasOwn(state.nodes, action.id)) return state;
+      const taken = state.rootOrder.map((id) => state.nodes[id]?.name ?? "");
+      const table: ProjectNode = {
+        id: action.id,
+        type: "table",
+        name: nextName(action.name ?? "Table", taken),
+        parentId: null,
+        tableType: action.tableType,
+        data: action.data ?? TABLES[action.tableType].defaultData(),
+      };
+      const nodes = { ...state.nodes, [action.id]: table };
+      let infoId: string | null = null;
+      if (
+        loadAutoCreateInfo() &&
+        Object.values(state.nodes).filter((n) => n.type === "info").length < MAX_INFO_SHEETS
+      ) {
+        infoId = genId("info");
+        nodes[infoId] = {
+          id: infoId,
+          type: "info",
+          name: nextName("Info Sheet", [...taken, table.name]),
+          parentId: null,
+          info: { ...newInfoSheetData(), linkedTableId: action.id },
+        };
+      }
+      return {
+        ...state,
+        nodes,
+        rootOrder: insertTableAndInfo(state.rootOrder, state.nodes, action.id, infoId),
+        childOrder: { ...state.childOrder, [action.id]: [] },
+        activeNodeId: action.id,
+        recentNodeIds: pushHistory(state.recentNodeIds, action.id),
+        isDirty: true,
+      };
+    }
     case "createTableWithGraph": {
       // The graph is the first type the table offers (Prism's New Data Table
       // and Graph makes the table's default graph); both land in one undo step.
@@ -895,42 +974,31 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         name: GRAPHS[graphType].label,
         parentId: tableId,
         graphType,
-        graphOptions: newGraphOptions(graphType, table.data?.errorFormat),
+        graphOptions: loadAutocompleteTitles()
+          ? { ...newGraphOptions(graphType, table.data?.errorFormat), title: table.name }
+          : newGraphOptions(graphType, table.data?.errorFormat),
       };
       const nodes = { ...state.nodes, [tableId]: table, [graphId]: graph };
       // Info auto-create (seq 225 remainder L13): when the preference is
       // on, the new table gets a linked Info sheet with it, as Prism does.
-      // Off by default — a fresh table starts bare, as before. The sheet is
-      // a root node, like one made from the sidebar, sitting after its table.
+      // Off by default — a fresh table starts bare, as before. The sheet
+      // is uniquely named, capped at MAX_INFO_SHEETS, and lands after any
+      // older info sheets (bug 142) instead of ahead of them.
       let infoId: string | null = null;
-      if (loadAutoCreateInfo()) {
+      if (
+        loadAutoCreateInfo() &&
+        Object.values(state.nodes).filter((n) => n.type === "info").length < MAX_INFO_SHEETS
+      ) {
         infoId = genId("info");
         nodes[infoId] = {
           id: infoId,
           type: "info",
-          name: "Info Sheet",
+          name: nextName("Info Sheet", taken),
           parentId: null,
           info: { ...newInfoSheetData(), linkedTableId: tableId },
         };
       }
-      // The new table goes before the first info sheet, figure, sample or
-      // orphaned analysis, like `create`: parseProjectFile orders
-      // tables-then-infos-then-figures-then-samples-then-orphans, so a table
-      // after any of those would reopen as updated (#22, #20 remainder).
-      // The auto-created info sheet, if any, sits right after its table.
-      const firstInfoOrFigure = state.rootOrder.findIndex((id) => {
-        const n = state.nodes[id];
-        return (
-          n?.type === "info" ||
-          n?.type === "figure" ||
-          n?.type === "sample" ||
-          (n?.type === "analysis" && n.orphaned)
-        );
-      });
-      const rootOrder =
-        firstInfoOrFigure === -1
-          ? [...state.rootOrder, tableId, ...(infoId ? [infoId] : [])]
-          : [...state.rootOrder.slice(0, firstInfoOrFigure), tableId, ...(infoId ? [infoId] : []), ...state.rootOrder.slice(firstInfoOrFigure)];
+const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, infoId);
       const childOrder = { ...state.childOrder, [tableId]: [graphId] };
       return { ...state, nodes, rootOrder, childOrder, activeNodeId: graphId, isDirty: true };
     }
@@ -1804,6 +1872,7 @@ const UNDOABLE = new Set<Action["type"]>([
   "rename",
   "remove",
   "duplicateFamily",
+  "createTable",
   "createTableWithGraph",
   "duplicateNode",
   "setGraphFrozen",
@@ -1871,6 +1940,8 @@ function changeName(action: Action): string {
       return "Change Graph Type";
     case "duplicateFamily":
       return "Duplicate Family";
+    case "createTable":
+      return "New Data Table";
     case "createTableWithGraph":
       return "New Data Table and Graph";
     case "duplicateNode":
@@ -2445,33 +2516,13 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const actions = React.useMemo<ProjectActions>(() => {
     const createTableWithData = (tableType: TableType, data: TableData, name: string) => {
       const id = genId("table");
-      dispatch({
-        type: "create",
-        node: {
-          id,
-          type: "table",
-          name,
-          parentId: null,
-          tableType,
-          data,
-        },
-      });
+      dispatch({ type: "createTable", id, tableType, data, name });
       return id;
     };
     return {
       get: () => activeNow(),
       createTable: (tableType) =>
-        dispatch({
-          type: "create",
-          node: {
-            id: genId("table"),
-            type: "table",
-            name: "Table",
-            parentId: null,
-            tableType,
-            data: TABLES[tableType].defaultData(),
-          },
-        }),
+        dispatch({ type: "createTable", id: genId("table"), tableType }),
       createTableWithData,
       createSimulatedTable: (tableType, data) => createTableWithData(tableType, data, "Simulated data"),
       createTransformed: (from, how) => {
