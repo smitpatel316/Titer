@@ -367,6 +367,18 @@ function uniqueName(base: string, taken: string[]): string {
   return name;
 }
 
+/** A node id that does not collide with any node in `nodes`: `base`, or
+ *  `base-2`, `base-3`… (#139). Two FCS stems with the same basename must
+ *  never share an id — the reducer refuses a duplicate id outright, so
+ *  reusing one would silently create nothing while the caller believed
+ *  the sample existed. */
+export function uniqueNodeId(base: string, nodes: Record<string, ProjectNode>): string {
+  if (!Object.hasOwn(nodes, base)) return base;
+  let i = 2;
+  while (Object.hasOwn(nodes, `${base}-${i}`)) i++;
+  return `${base}-${i}`;
+}
+
 function genId(type: NodeType): string {
   return `${type}_${Math.random().toString(36).slice(2, 10)}`;
 }
@@ -2499,8 +2511,15 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       // id and the sample id are the same by convention (seq 441), so the
       // reference's sampleId is the node's id. The events live in the
       // Rust store, never on this node.
+      // #139: never reuse a taken id — two stems with the same basename
+      // (or an explicit sample_id already in the project) must get a
+      // fresh id before anything mutates `nodes`/`rootOrder`, so the
+      // second sample is a real second node instead of a silent no-op
+      // that still returned the colliding id. The MCP layer rejects an
+      // explicit duplicate first (TITER-607); this is the store's own
+      // backstop for direct callers and races.
       createFlowSample: (ref) => {
-        const id = ref.sampleId;
+        const id = uniqueNodeId(ref.sampleId, activeNow().nodes);
         dispatch({
           type: "create",
           node: createSampleNode(id, ref.name, ref),

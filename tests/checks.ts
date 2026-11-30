@@ -463,7 +463,7 @@ import {
   concentrationFactor,
   convertConcentration,
 } from "../src/stats/column/transform-concentrations";
-import { makeInitialState, makeInitialTabsState, reducer, tabsReducer } from "../src/store/use-project-store";
+import { makeInitialState, makeInitialTabsState, reducer, tabsReducer, uniqueNodeId } from "../src/store/use-project-store";
 import { executeJob, waitForRevision, type JobDeps } from "../src/store/mcp-dispatch";
 import { executeSaveProject, toSaveWriteReport, type DocumentDeps, type DocumentState } from "../src/store/mcp-document";
 import { TABLES } from "../src/views/tables/index";
@@ -54985,6 +54985,109 @@ check("audit-flow: MCP imports use unique default IDs and reject IDs already in 
   } finally {
     flow.setFlowEnabled(wasEnabled);
   }
+});
+
+// BUG-REPORT #139 (2.0.14): `case "create"` crashed on regex metacharacters
+// in root node names (`nextName` built `new RegExp(`^${prefix} (\d+)$`)`
+// unescaped — "CD4++ (unstim" threw `SyntaxError` out of `titer_import_fcs`
+// and `titer_flow_population_stats`), overwrote nodes and duplicated
+// `rootOrder` when two FCS stems shared a basename (both `fcs-tube`), and
+// drifted `rootOrder` vs `parseProjectFile` (tables created after a sample
+// landed past it). (1) and (3) were fixed on the way to 2.0.12 by the
+// startsWith `nextName` rewrite and the ROOT_NODE_ORDER `insertAt` in
+// 6f0d0812; this pin locks them in. (2) still lived in the store action:
+// `createFlowSample` reused `ref.sampleId` blindly, so a colliding id made
+// the reducer refuse the create while the action still returned the taken
+// id as if the sample existed. Pre-fix this fails: the `SyntaxError`, the
+// drifted order, and the `uniqueNodeId` import (no such export).
+check("bug139: create never crashes on regex metacharacters, never collides sample ids, and keeps rootOrder in parseProjectFile order", () => {
+  const metaTable = (id: string, name: string) => ({
+    id,
+    type: "table" as const,
+    name,
+    parentId: null,
+    tableType: "column" as const,
+    data: { columns: ["Title", "A"], rows: [[null, "1"]] },
+  });
+  const metaRef = (sampleId: string, name: string): FlowSampleRef => ({
+    sampleId,
+    sourcePath: `${name}.fcs`,
+    sourceKind: "fcs",
+    name,
+    eventCount: 1,
+    parameters: [{ name: "CD4", bits: 16, range: 1024 }],
+  });
+  const figure: ProjectNode = {
+    id: "f1",
+    type: "figure",
+    name: "Figure",
+    parentId: null,
+    panels: [],
+    grid: { rows: 1, cols: 1 },
+    figureSize: { widthIn: 10, heightIn: 7.5 },
+    labelStyle: { position: "top-left", fontSizePt: 12, bold: true },
+    figureTitle: "",
+    sharedLegend: "none",
+    dpi: "600",
+  } as ProjectNode;
+  // (1) Metacharacters: no throw, and the store's numbering is kept
+  // ("Groups" -> "Groups 1", as the seq-242 pin expects).
+  let s = makeInitialState();
+  s = reducer(s, { type: "create", node: metaTable("t-meta", "CD4++ (unstim") });
+  strictEqual(s.nodes["t-meta"].name, "CD4++ (unstim 1");
+  s = reducer(s, { type: "create", node: metaTable("t-meta2", "CD4++ (unstim") });
+  strictEqual(s.nodes["t-meta2"].name, "CD4++ (unstim 2");
+  // A sample keeps its supplied name bare when free, numbered when taken
+  // (a different metachar name than the tables above, so the tables'
+  // " 1"/" 2" do not already occupy this name's numbers).
+  s = reducer(s, { type: "create", node: createSampleNode("fcs-a", "CD8+ (stim", metaRef("fcs-a", "CD8+ (stim")) });
+  strictEqual(s.nodes["fcs-a"].name, "CD8+ (stim");
+  s = reducer(s, { type: "create", node: createSampleNode("fcs-b", "CD8+ (stim", metaRef("fcs-b", "CD8+ (stim")) });
+  strictEqual(s.nodes["fcs-b"].name, "CD8+ (stim 2");
+  // (2) Colliding sample ids: the dedupe helper hands out a fresh id
+  // instead of reusing a taken one, and the reducer itself never
+  // overwrites a node or duplicates rootOrder on a duplicate id.
+  const taken = { "fcs-tube": s.nodes["fcs-a"]! };
+  strictEqual(uniqueNodeId("fcs-tube", {}), "fcs-tube");
+  strictEqual(uniqueNodeId("fcs-tube", taken), "fcs-tube-2");
+  strictEqual(uniqueNodeId("fcs-tube", { ...taken, "fcs-tube-2": s.nodes["fcs-a"]! }), "fcs-tube-3");
+  strictEqual(
+    reducer(s, { type: "create", node: createSampleNode("fcs-a", "CD4++ (unstim", metaRef("fcs-a", "CD4++ (unstim")) }),
+    s,
+    "a duplicate node id must not mutate the project",
+  );
+  strictEqual(new Set(s.rootOrder).size, s.rootOrder.length, "rootOrder must never hold a duplicate id");
+  // (3) rootOrder matches parseProjectFile's tables -> infos -> figures ->
+  // samples order, even when nodes are created after a sample exists.
+  let o = makeInitialState();
+  o = reducer(o, { type: "create", node: createSampleNode("s1", "Tube", metaRef("s1", "Tube")) });
+  o = reducer(o, { type: "create", node: metaTable("t-new", "Groups") });
+  deepStrictEqual(
+    o.rootOrder.map((id) => o.nodes[id]!.type),
+    ["table", "table", "sample"],
+  );
+  o = reducer(o, { type: "create", node: figure });
+  deepStrictEqual(
+    o.rootOrder.map((id) => o.nodes[id]!.type),
+    ["table", "table", "figure", "sample"],
+  );
+  o = reducer(o, { type: "create", node: createSampleNode("s2", "Tube 2", metaRef("s2", "Tube 2")) });
+  deepStrictEqual(
+    o.rootOrder.map((id) => o.nodes[id]!.type),
+    ["table", "table", "figure", "sample", "sample"],
+  );
+  // …and the save/load round-trip agrees: the file reopens unedited with
+  // the same rootOrder (the R3 #22 shape).
+  const roundTripped = read(
+    serializeProjectFile({
+      nodes: o.nodes,
+      rootOrder: o.rootOrder,
+      childOrder: o.childOrder,
+      activeNodeId: o.activeNodeId,
+    }),
+  );
+  strictEqual(roundTripped.updated, false);
+  deepStrictEqual(roundTripped.project.rootOrder, o.rootOrder);
 });
 
 // BUG-REPORT #116 (Plane seq 593, 2.0.10): every new Flow
