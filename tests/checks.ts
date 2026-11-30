@@ -25805,6 +25805,579 @@ check("a missing stratify column does not error the Cox analysis (FF-F17)", asyn
   );
 });
 
+// TITER-591 (Prism 11 parity): Exact ties and profile-likelihood intervals
+// for Cox regression. The live Prism 11.2 fixture from the issue — 12 rows,
+// one tied pair at time 2 — with Prism's displayed-precision expectations.
+// Exact is the Kalbfleisch–Prentice marginal likelihood, NOT R's
+// ties="exact" (exact conditional likelihood: beta 0.9605, HR 2.613 on this
+// fixture). R's confint(coxph) is NOT the profile interval either (it gives
+// Wald-like values: Efron 0.966–6.836 where the profile is 1.045–7.913), so
+// the profile assertions below also pin that the runner no longer uses it.
+check("TITER-591: Cox Exact ties + profile-likelihood intervals match Prism 11.2", async () => {
+  const data: TableData = {
+    columns: ["Title", "Time", "Status", "X"],
+    rows: [
+      ["", "1", "1", "1.1"],
+      ["", "2", "1", "0.1"],
+      ["", "2", "1", "1.6"],
+      ["", "3", "0", "0.5"],
+      ["", "4", "1", "-0.4"],
+      ["", "5", "0", "0.8"],
+      ["", "6", "1", "1.4"],
+      ["", "7", "1", "-0.8"],
+      ["", "8", "0", "-1.7"],
+      ["", "9", "1", "0.3"],
+      ["", "10", "0", "-0.2"],
+      ["", "11", "1", "-1.1"],
+    ],
+  };
+  const params = { time: "Time", status: "Status", covariates: ["X"] };
+  const coefOf = (out: Exclude<Awaited<ReturnType<typeof runAnalysis>>, { error: string }>) =>
+    (out.coefficients ?? [])[0]!;
+  // Exact + profile: Prism's Exact 0.9542 / HR 2.597 / HR CI 1.048–8.134.
+  const exact = await runAnalysis("cox-proportional-hazards", data, { ...params, ties: "exact", interval: "profile" });
+  if ("error" in exact) throw new Error(exact.error);
+  const ec = coefOf(exact);
+  close(ec.estimate, 0.9542, 5e-5, "exact beta");
+  close(ec.hazardRatio, 2.597, 5e-4, "exact HR");
+  close(ec.low, 1.048, 5e-4, "exact profile HR low");
+  close(ec.high, 8.134, 5e-4, "exact profile HR high");
+  ok(exact.notes?.includes("Exact (Kalbfleisch–Prentice marginal likelihood"), exact.notes);
+  ok(exact.notes?.includes("profile-likelihood"), exact.notes);
+  // Efron + profile: 0.9440 / 2.570 / 1.045–7.913.
+  const efron = await runAnalysis("cox-proportional-hazards", data, { ...params, ties: "efron", interval: "profile" });
+  if ("error" in efron) throw new Error(efron.error);
+  const fc = coefOf(efron);
+  close(fc.estimate, 0.944, 5e-5, "efron beta");
+  close(fc.hazardRatio, 2.57, 5e-4, "efron HR");
+  close(fc.low, 1.045, 5e-4, "efron profile HR low");
+  close(fc.high, 7.913, 5e-4, "efron profile HR high");
+  // Breslow + profile: 0.9202 / 2.510 / 1.026–7.646.
+  const breslow = await runAnalysis("cox-proportional-hazards", data, { ...params, ties: "breslow", interval: "profile" });
+  if ("error" in breslow) throw new Error(breslow.error);
+  const bc = coefOf(breslow);
+  close(bc.estimate, 0.9202, 5e-5, "breslow beta");
+  close(bc.hazardRatio, 2.51, 5e-4, "breslow HR");
+  close(bc.low, 1.026, 5e-4, "breslow profile HR low");
+  close(bc.high, 7.646, 5e-4, "breslow profile HR high");
+  // No interval keeps Wald (the saved default): the CIs are exp(beta ±
+  // 1.96·SE), not the profile values above.
+  const wald = await runAnalysis("cox-proportional-hazards", data, { ...params, ties: "efron" });
+  if ("error" in wald) throw new Error(wald.error);
+  const wc = coefOf(wald);
+  close(wc.low, Math.exp(wc.estimate! - 1.959964 * wc.stdError!), 1e-9, "wald HR low");
+  close(wc.high, Math.exp(wc.estimate! + 1.959964 * wc.stdError!), 1e-9, "wald HR high");
+  ok(Math.abs((wc.low ?? 0) - 1.045) > 0.05, "wald low is not the profile low");
+  ok(wald.notes?.includes("Wald confidence intervals"), wald.notes);
+  // Wizard: offers Exact and the interval choice (profile first — the
+  // pre-selected default), finish carries both, and an omitted interval
+  // stays omitted (F12: saved Wald defaults survive).
+  const qs = WIZARDS["cox-proportional-hazards"]!
+    .questions({}, readTable(data))
+    .filter((q): q is Question => q !== false);
+  const tiesQ = qs.find((q) => q.id === "ties");
+  ok(tiesQ?.kind === "choice" && tiesQ.options.some((o) => o.value === "exact"), "wizard offers Exact ties");
+  const intQ = qs.find((q) => q.id === "interval");
+  ok(intQ?.kind === "choice", "wizard offers the interval choice");
+  if (intQ?.kind === "choice") deepStrictEqual(intQ.options.map((o) => o.value), ["profile", "wald"]);
+  deepStrictEqual(
+    WIZARDS["cox-proportional-hazards"]!.finish({ ...params, ties: "exact", interval: "profile" }, readTable(data)),
+    { type: "cox-proportional-hazards", params: { ...params, ties: "exact", interval: "profile" } },
+  );
+  deepStrictEqual(WIZARDS["cox-proportional-hazards"]!.finish({ ...params, ties: "efron" }, readTable(data)), {
+    type: "cox-proportional-hazards",
+    params: { ...params, ties: "efron" },
+  });
+  // Wald is the saved default: even an explicitly answered "wald" is not
+  // stored, so stored params round-trip exactly (seq 373) and reopening a
+  // saved analysis shows Wald selected again.
+  deepStrictEqual(
+    WIZARDS["cox-proportional-hazards"]!.finish({ ...params, ties: "efron", interval: "wald" }, readTable(data)),
+    { type: "cox-proportional-hazards", params: { ...params, ties: "efron" } },
+  );
+  // A separating covariate makes the profile interval unbounded on the side
+  // the likelihood never closes: the bound is null and named, never a
+  // fabricated number. All events have X = 0, all censored rows X = 1, so
+  // the likelihood rises without bound as beta -> -infinity.
+  const sep: TableData = {
+    columns: ["Title", "Time", "Status", "X"],
+    rows: [
+      ["", "1", "1", "0"],
+      ["", "2", "1", "0"],
+      ["", "3", "1", "0"],
+      ["", "4", "0", "1"],
+      ["", "5", "0", "1"],
+      ["", "6", "0", "1"],
+    ],
+  };
+  const sepOut = await runAnalysis("cox-proportional-hazards", sep, {
+    time: "Time",
+    status: "Status",
+    covariates: ["X"],
+    interval: "profile",
+  });
+  if ("error" in sepOut) throw new Error(sepOut.error);
+  const sc = coefOf(sepOut);
+  strictEqual(sc.low, null);
+  ok(sc.high !== null && Number.isFinite(sc.high), "unbounded profile keeps a finite upper bound");
+  ok(sepOut.notes?.includes("profile-likelihood interval for “X” is unbounded on the lower side"), sepOut.notes);
+});
+
+// TITER-591 round 2 (Codex CHANGES REQUESTED on 2e729af9): three defects
+// in the Exact/profile path. Each pin below FAILS on the old code and
+// PASSES on the fix. The P1 pin verifies the bounds against an independent
+// brute-force Kalbfleisch–Prentice likelihood (every ordering of the tied
+// events enumerated, log-sum-exp throughout — no shared code with the
+// runner's subset DP), so a bound only counts when it is a true 95%
+// likelihood-ratio bound under that likelihood.
+const kp591Lse = (v: number[]): number => {
+  const m = Math.max(...v);
+  if (!Number.isFinite(m)) return -Infinity;
+  return m + Math.log(v.reduce((s, x) => s + Math.exp(x - m), 0));
+};
+const kp591Perms = (arr: number[]): number[][] => {
+  if (arr.length <= 1) return [arr];
+  const out: number[][] = [];
+  for (let i = 0; i < arr.length; i++) {
+    for (const rest of kp591Perms([...arr.slice(0, i), ...arr.slice(i + 1)])) out.push([arr[i], ...rest]);
+  }
+  return out;
+};
+const kp591Fact = (n: number): number => (n <= 1 ? 1 : n * kp591Fact(n - 1));
+// Brute-force Kalbfleisch–Prentice log partial likelihood for a
+// two-covariate Cox fit, by explicit enumeration of the tied-event
+// orderings.
+const kp591LogLik = (beta: [number, number], times: number[], status: number[], xs: [number, number][]): number => {
+  const xb = xs.map(([x, z]) => beta[0] * x + beta[1] * z);
+  let tot = 0;
+  const eventTimes = [...new Set(times.filter((_, i) => status[i] === 1))].sort((a, b) => a - b);
+  for (const tt of eventTimes) {
+    const D = times.map((t, i) => (t === tt && status[i] === 1 ? i : -1)).filter((i) => i >= 0);
+    const R = times.map((t, i) => (t >= tt ? i : -1)).filter((i) => i >= 0);
+    if (D.length === 1) {
+      tot += xb[D[0]] - kp591Lse(R.map((j) => xb[j]));
+    } else {
+      const terms = kp591Perms(D).map((order) => {
+        let s = 0;
+        const placed = new Set<number>();
+        for (const i of order) {
+          s += xb[i] - kp591Lse(R.filter((j) => !placed.has(j)).map((j) => xb[j]));
+          placed.add(i);
+        }
+        return s;
+      });
+      tot += kp591Lse(terms) - Math.log(kp591Fact(D.length));
+    }
+  }
+  return tot;
+};
+// Profile log-likelihood at beta[fixedIdx] = fixed, maximised over the
+// other coefficient by golden-section search (the profile is unimodal).
+const kp591Profile = (
+  fixed: number,
+  fixedIdx: 0 | 1,
+  bhatOther: number,
+  times: number[],
+  status: number[],
+  xs: [number, number][],
+): number => {
+  const f = (other: number) => {
+    const b: [number, number] = fixedIdx === 0 ? [fixed, other] : [other, fixed];
+    return kp591LogLik(b, times, status, xs);
+  };
+  let a = bhatOther - 5;
+  let b = bhatOther + 5;
+  const gr = (Math.sqrt(5) - 1) / 2;
+  let c = b - gr * (b - a);
+  let d = a + gr * (b - a);
+  let fc = f(c);
+  let fd = f(d);
+  for (let i = 0; i < 300 && b - a > 1e-10; i++) {
+    if (fc < fd) {
+      a = c;
+      c = d;
+      fc = fd;
+      d = a + gr * (b - a);
+      fd = f(d);
+    } else {
+      b = d;
+      d = c;
+      fd = fc;
+      c = b - gr * (b - a);
+      fc = f(c);
+    }
+  }
+  return f((a + b) / 2);
+};
+
+check("TITER-591 round 2 P1: two-covariate Exact profile intervals are true LR bounds", async () => {
+  // The 12-row fixture plus a second covariate Z = 0,1,0,1,… — the repro
+  // from Codex: on the old code the Exact X interval came back 5.84e-7
+  // to 2.50e6 with both Z bounds missing.
+  const data: TableData = {
+    columns: ["Title", "Time", "Status", "X", "Z"],
+    rows: [
+      ["", "1", "1", "1.1", "0"],
+      ["", "2", "1", "0.1", "1"],
+      ["", "2", "1", "1.6", "0"],
+      ["", "3", "0", "0.5", "1"],
+      ["", "4", "1", "-0.4", "0"],
+      ["", "5", "0", "0.8", "1"],
+      ["", "6", "1", "1.4", "0"],
+      ["", "7", "1", "-0.8", "1"],
+      ["", "8", "0", "-1.7", "0"],
+      ["", "9", "1", "0.3", "1"],
+      ["", "10", "0", "-0.2", "0"],
+      ["", "11", "1", "-1.1", "1"],
+    ],
+  };
+  const out = await runAnalysis("cox-proportional-hazards", data, {
+    time: "Time",
+    status: "Status",
+    covariates: ["X", "Z"],
+    ties: "exact",
+    interval: "profile",
+  });
+  if ("error" in out) throw new Error(out.error);
+  const coefs = out.coefficients ?? [];
+  strictEqual(coefs.length, 2, "two coefficients");
+  const times = [1, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+  const status = [1, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1];
+  const xs: [number, number][] = [
+    [1.1, 0], [0.1, 1], [1.6, 0], [0.5, 1], [-0.4, 0], [0.8, 1],
+    [1.4, 0], [-0.8, 1], [-1.7, 0], [0.3, 1], [-0.2, 0], [-1.1, 1],
+  ];
+  const bhat: [number, number] = [coefs[0]!.estimate!, coefs[1]!.estimate!];
+  const ll0 = kp591LogLik(bhat, times, status, xs);
+  for (let i = 0; i < 2; i++) {
+    const c = coefs[i]!;
+    ok(c.low !== null && Number.isFinite(c.low), `${c.term} profile low is missing`);
+    ok(c.high !== null && Number.isFinite(c.high), `${c.term} profile high is missing`);
+    ok(c.low! < c.hazardRatio! && c.hazardRatio! < c.high!, `${c.term} interval contains its HR`);
+    // Each reported bound is a 95% LR bound under the independent
+    // brute-force likelihood: 2·(ll(bhat) − prof_ll(bound)) = 3.841459.
+    for (const [side, bound] of [
+      ["low", c.low!],
+      ["high", c.high!],
+    ] as const) {
+      const lr = 2 * (ll0 - kp591Profile(Math.log(bound), i as 0 | 1, bhat[1 - i]!, times, status, xs));
+      close(lr, 3.841459, 0.1, `${c.term} ${side} LR statistic`);
+    }
+  }
+});
+
+check("TITER-591 round 2 P2: Exact concordance is not reversed", async () => {
+  const data: TableData = {
+    columns: ["Title", "Time", "Status", "X"],
+    rows: [
+      ["", "1", "1", "1.1"],
+      ["", "2", "1", "0.1"],
+      ["", "2", "1", "1.6"],
+      ["", "3", "0", "0.5"],
+      ["", "4", "1", "-0.4"],
+      ["", "5", "0", "0.8"],
+      ["", "6", "1", "1.4"],
+      ["", "7", "1", "-0.8"],
+      ["", "8", "0", "-1.7"],
+      ["", "9", "1", "0.3"],
+      ["", "10", "0", "-0.2"],
+      ["", "11", "1", "-1.1"],
+    ],
+  };
+  const params = { time: "Time", status: "Status", covariates: ["X"] };
+  const exact = await runAnalysis("cox-proportional-hazards", data, { ...params, ties: "exact", interval: "profile" });
+  if ("error" in exact) throw new Error(exact.error);
+  const efron = await runAnalysis("cox-proportional-hazards", data, { ...params, ties: "efron", interval: "profile" });
+  if ("error" in efron) throw new Error(efron.error);
+  const conc = (out: AnalysisResult) => out.stats.find((s) => s.label === "Concordance")?.value;
+  const ec = conc(exact);
+  const fc = conc(efron);
+  ok(ec != null && fc != null, "concordance present on both fits");
+  // Higher Cox scores predict shorter survival, so a higher score with a
+  // shorter time is concordant — the old code passed the score straight
+  // to survival::concordance and reported 0.2553 where Efron reports
+  // 0.7447 on the same ordering.
+  close(ec, 0.7447, 1e-3, "exact concordance");
+  close(ec, fc, 1e-9, "exact concordance equals efron concordance");
+});
+
+check("TITER-591 round 2 P2: Exact fit is invariant to shifting a covariate by 1,000", async () => {
+  const base: TableData = {
+    columns: ["Title", "Time", "Status", "X"],
+    rows: [
+      ["", "1", "1", "1.1"],
+      ["", "2", "1", "0.1"],
+      ["", "2", "1", "1.6"],
+      ["", "3", "0", "0.5"],
+      ["", "4", "1", "-0.4"],
+      ["", "5", "0", "0.8"],
+      ["", "6", "1", "1.4"],
+      ["", "7", "1", "-0.8"],
+      ["", "8", "0", "-1.7"],
+      ["", "9", "1", "0.3"],
+      ["", "10", "0", "-0.2"],
+      ["", "11", "1", "-1.1"],
+    ],
+  };
+  const shifted: TableData = {
+    columns: base.columns,
+    rows: base.rows.map((r) => ["", r[1], r[2], String(Number(r[3] ?? 0) + 1000)]),
+  };
+  const params = { time: "Time", status: "Status", covariates: ["X"] };
+  const plain = await runAnalysis("cox-proportional-hazards", base, { ...params, ties: "exact", interval: "profile" });
+  if ("error" in plain) throw new Error(plain.error);
+  const moved = await runAnalysis("cox-proportional-hazards", shifted, { ...params, ties: "exact", interval: "profile" });
+  // The old code crashed the shifted fit ("missing value where TRUE/FALSE
+  // needed") — a Cox slope must not depend on where a covariate is centred.
+  if ("error" in moved) throw new Error(`shifted fit failed: ${moved.error}`);
+  const a = plain.coefficients![0]!;
+  const b = moved.coefficients![0]!;
+  close(b.estimate, a.estimate!, 1e-4, "shifted beta");
+  close(b.hazardRatio, a.hazardRatio!, 1e-3, "shifted HR");
+  close(b.low, a.low!, 1e-3, "shifted profile low");
+  close(b.high, a.high!, 1e-3, "shifted profile high");
+});
+
+// TITER-591 round 3 (Codex CHANGES REQUESTED on fca79b95): two defects
+// in the Efron/Breslow profile path. P1 — the Breslow/Efron denominators
+// are sums of exponentials, and exp(xb) overflows past xb ~ 709, so a
+// covariate shifted by 1,000 made Efron crash ("missing value where
+// TRUE/FALSE needed") and Breslow return both bounds null. The
+// denominators are log-sum-exp now, so the fit is invariant to a
+// location shift in every tie mode, including the Efron profile path
+// used by the Exact fallback (a tied group over 12 events).
+check("TITER-591 round 3 P1: Efron and Breslow profile intervals are invariant to shifting a covariate by 1,000", async () => {
+  const base: TableData = {
+    columns: ["Title", "Time", "Status", "X"],
+    rows: [
+      ["", "1", "1", "1.1"],
+      ["", "2", "1", "0.1"],
+      ["", "2", "1", "1.6"],
+      ["", "3", "0", "0.5"],
+      ["", "4", "1", "-0.4"],
+      ["", "5", "0", "0.8"],
+      ["", "6", "1", "1.4"],
+      ["", "7", "1", "-0.8"],
+      ["", "8", "0", "-1.7"],
+      ["", "9", "1", "0.3"],
+      ["", "10", "0", "-0.2"],
+      ["", "11", "1", "-1.1"],
+    ],
+  };
+  const shifted: TableData = {
+    columns: base.columns,
+    rows: base.rows.map((r) => ["", r[1], r[2], String(Number(r[3] ?? 0) + 1000)]),
+  };
+  const params = { time: "Time", status: "Status", covariates: ["X"] };
+  const runCox = async (data: TableData, ties: "efron" | "breslow" | "exact") => {
+    const out = await runAnalysis("cox-proportional-hazards", data, { ...params, ties, interval: "profile" });
+    if ("error" in out) throw new Error(out.error);
+    return out;
+  };
+  for (const [ties, beta, low, high] of [
+    ["efron", 0.94395, 1.0446, 7.9135],
+    ["breslow", 0.92016, 1.0258, 7.6461],
+  ] as const) {
+    const a = (await runCox(base, ties)).coefficients![0]!;
+    const b = (await runCox(shifted, ties)).coefficients![0]!;
+    // The old code errored the shifted Efron fit and returned null
+    // bounds for shifted Breslow; the shifted fit must equal the
+    // unshifted one, and both must equal the values Codex specified.
+    close(b.estimate, a.estimate!, 1e-4, `${ties} shifted beta`);
+    close(b.low, a.low!, 1e-3, `${ties} shifted profile low`);
+    close(b.high, a.high!, 1e-3, `${ties} shifted profile high`);
+    close(a.estimate, beta, 1e-4, `${ties} beta`);
+    close(a.low, low, 1e-3, `${ties} profile low`);
+    close(a.high, high, 1e-3, `${ties} profile high`);
+  }
+  // Exact fallback: 13 tied events at time 2 fall back to Efron for the
+  // coefficients and the profile intervals — the shifted fallback must
+  // match the unshifted one.
+  const fb13: TableData = {
+    columns: ["Title", "Time", "Status", "X"],
+    rows: [
+      ...[1.1, 0.1, 1.6, 0.5, -0.4, 0.8, 1.4, -0.8, -1.7, 0.3, -0.2, -1.1, 0.7].map((x) => ["", "2", "1", String(x)]),
+      ["", "5", "0", "0.2"],
+      ["", "5", "0", "-0.5"],
+      ["", "5", "0", "1.0"],
+    ],
+  };
+  const fb13s: TableData = {
+    columns: fb13.columns,
+    rows: fb13.rows.map((r) => ["", r[1], r[2], String(Number(r[3] ?? 0) + 1000)]),
+  };
+  const fa = (await runCox(fb13, "exact")).coefficients![0]!;
+  const fb = (await runCox(fb13s, "exact")).coefficients![0]!;
+  close(fb.estimate, fa.estimate!, 1e-4, "exact-fallback shifted beta");
+  close(fb.low, fa.low!, 1e-3, "exact-fallback shifted profile low");
+  close(fb.high, fa.high!, 1e-3, "exact-fallback shifted profile high");
+});
+
+// P2 — a thrown or non-finite nuisance fit used to become -1e10, which
+// the LR inversion read as a valid crossing and turned into a finite
+// endpoint; a finite result with nonzero convergence went through the
+// same way. A failed evaluation is NA now, the bound search treats it
+// as unknown (never a crossing), and the notes say the interval could
+// not be computed instead of calling it unbounded. The fixtures below
+// separate the two cases: a nuisance at 1e6 scale makes the inner BFGS
+// fail to converge (failure), the same shape at 1e-3 scale has finite
+// log-scale bounds so wide the HR interval is [0, ∞) (unbounded on
+// the upper side; the low underflows to 0 — see (g)), and at
+// 1e3 scale the optimizer still converges (finite bounds).
+check("TITER-591 round 3 P2: a failed profile evaluation cannot create a finite endpoint", async () => {
+  const rows12: [string, string, string, string][] = [
+    ["", "1", "1", "1.1"],
+    ["", "2", "1", "0.1"],
+    ["", "2", "1", "1.6"],
+    ["", "3", "0", "0.5"],
+    ["", "4", "1", "-0.4"],
+    ["", "5", "0", "0.8"],
+    ["", "6", "1", "1.4"],
+    ["", "7", "1", "-0.8"],
+    ["", "8", "0", "-1.7"],
+    ["", "9", "1", "0.3"],
+    ["", "10", "0", "-0.2"],
+    ["", "11", "1", "-1.1"],
+  ];
+  const runCox = async (data: TableData, covariates: string[]) => {
+    const out = await runAnalysis("cox-proportional-hazards", data, { time: "Time", status: "Status", covariates, ties: "efron", interval: "profile" });
+    if ("error" in out) throw new Error(out.error);
+    return out;
+  };
+  const patA = [0.5, -1.2, 0.8, -0.3, 1.5, -0.7, 0.2, -1.0, 0.9, -0.1, 1.1, -0.6];
+  const patB = [1.3, -0.8, 0.4, -1.5, 0.7, -0.2, 1.0, -0.9, 0.3, -1.1, 0.6, -0.4];
+  // (f) A nuisance at 1e6 scale: the inner BFGS cannot converge, so the
+  // profile likelihood cannot be evaluated there. On the old code the
+  // -1e10 penalty read as a crossing and the Z interval came back with
+  // finite endpoints; now both bounds are missing and the notes say the
+  // interval could not be computed.
+  const huge: TableData = {
+    columns: ["Title", "Time", "Status", "X", "Z"],
+    rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(1e6 + patB[i]! * 1e5)]),
+  };
+  const hf = await runCox(huge, ["X", "Z"]);
+  const hz = hf.coefficients!.find((c) => c.term === "Z")!;
+  strictEqual(hz.low, null, "huge-scale Z profile low must be missing, not fabricated");
+  strictEqual(hz.high, null, "huge-scale Z profile high must be missing, not fabricated");
+  ok(hf.notes.includes("The profile-likelihood interval for “Z” could not be computed on the lower and upper side"), "huge-scale Z must be reported as could-not-be-computed");
+  ok(!hf.notes.includes("unbounded"), "huge-scale Z must not be called unbounded");
+  // The X interval on the same fit is finite — the failure is confined
+  // to the covariate whose profile could not be evaluated.
+  const hx = hf.coefficients!.find((c) => c.term === "X")!;
+  ok(hx.low !== null && hx.high !== null, "X interval stays finite on the huge-scale fit");
+  // (g) The same Z shape at 1e-3 scale: the interval is effectively
+  // [0, ∞) on the HR scale, and it is told apart from the failure in
+  // (f) — the high side is reported unbounded, never "could not be
+  // computed". Corrected in round 4: the old null/null expectation was
+  // an artifact of the truncated search (the initial two-SE step is
+  // 1155 > 64, so the search never ran and both bounds came back
+  // "unbounded" by default). R's own cox_prof_ci returns finite
+  // log-bounds (-1344.76, +1042.28, flags 0/0): the likelihood DOES
+  // fall to the 95% level, at bZ ≈ -1400 (fb -0.57 at -1233, +6.62
+  // at -2388) and +1042 (fb +0.227 at +1076, confirmed by a
+  // brute-force grid over the nuisance coefficient). On the HR scale
+  // the low underflows to 0 and the high overflows to null in transit,
+  // so the reported interval is [0, ∞): low is 0, not missing.
+  const tiny: TableData = {
+    columns: ["Title", "Time", "Status", "X", "Z"],
+    rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(patA[i]! * 0.001)]),
+  };
+  const tf = await runCox(tiny, ["X", "Z"]);
+  const tz = tf.coefficients!.find((c) => c.term === "Z")!;
+  strictEqual(tz.low, 0, "tiny-scale Z profile low underflows to 0 (log-bound finite at -1344.76)");
+  strictEqual(tz.high, null, "tiny-scale Z profile high is unbounded (log-bound +1042.28 overflows the HR)");
+  ok(tf.notes.includes("The profile-likelihood interval for “Z” is unbounded on the upper side"), "tiny-scale Z must be reported as unbounded on the upper side");
+  ok(!tf.notes.includes("could not be computed"), "tiny-scale Z must not be reported as a failure");
+  // (f2) The same Z shape at 1e3 scale: the optimizer still converges,
+  // so the Z interval is finite — the failure is a convergence limit,
+  // not the new code giving up on scaled nuisances generally.
+  const f2: TableData = {
+    columns: ["Title", "Time", "Status", "X", "Z"],
+    rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(1e3 + patB[i]! * 1e2)]),
+  };
+  const f2z = (await runCox(f2, ["X", "Z"])).coefficients!.find((c) => c.term === "Z")!;
+  ok(f2z.low !== null && f2z.high !== null, "1e3-scale Z interval is finite");
+  close(f2z.low, 0.9919, 1e-3, "1e3-scale Z profile low");
+  close(f2z.high, 1.0123, 1e-3, "1e3-scale Z profile high");
+  // (d) Two nuisances at wildly different scales in one fit: Z2's
+  // interval could not be computed while Z1's HR interval is [0, ∞)
+  // — the failure verdict is attached to its covariate, not smeared
+  // across the fit. Z1 is the same 1e-3 shape as (g): its log-bounds
+  // are finite, the low underflows to 0 and the high overflows to
+  // null, so the low is 0, not missing (corrected in round 4; see (g)).
+  const scaled: TableData = {
+    columns: ["Title", "Time", "Status", "X", "Z1", "Z2"],
+    rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(patA[i]! * 0.001), String(patB[i]! * 1000)]),
+  };
+  const sf = await runCox(scaled, ["X", "Z1", "Z2"]);
+  const sz1 = sf.coefficients!.find((c) => c.term === "Z1")!;
+  const sz2 = sf.coefficients!.find((c) => c.term === "Z2")!;
+  strictEqual(sz1.low, 0, "scaled Z1 profile low underflows to 0 (log-bound finite, same shape as (g))");
+  strictEqual(sz1.high, null, "scaled Z1 profile high is missing");
+  strictEqual(sz2.low, null, "scaled Z2 profile low is missing");
+  strictEqual(sz2.high, null, "scaled Z2 profile high is missing");
+  ok(sf.notes.includes("The profile-likelihood interval for “Z2” could not be computed on the lower and upper side"), "scaled Z2 must be reported as could-not-be-computed");
+});
+
+// TITER-591 round 4 (Codex CHANGES REQUESTED on 6331a7ce): one defect.
+// Multiplying X by 0.01 in the 12-row Prism fixture made the finite
+// upper bound disappear in all three tie modes — Exact, Efron, and
+// Breslow all reported upper=null. Root cause: the bound search's
+// expansion cutoff was absolute (step<64 in log-coefficient units), so
+// when the initial two-SE step exceeded 64 — beta and se grow ~100x
+// after the unit change — expansion was skipped entirely and the
+// missing bound was reported as unbounded. The search is a bounded
+// number of doublings now, independent of coefficient units, and
+// exhaustion without a crossing is unresolved unless the likelihood
+// has flattened onto an asymptote.
+check("TITER-591 round 4: profile intervals survive multiplying a covariate by 0.01", async () => {
+  const base: TableData = {
+    columns: ["Title", "Time", "Status", "X"],
+    rows: [
+      ["", "1", "1", "1.1"],
+      ["", "2", "1", "0.1"],
+      ["", "2", "1", "1.6"],
+      ["", "3", "0", "0.5"],
+      ["", "4", "1", "-0.4"],
+      ["", "5", "0", "0.8"],
+      ["", "6", "1", "1.4"],
+      ["", "7", "1", "-0.8"],
+      ["", "8", "0", "-1.7"],
+      ["", "9", "1", "0.3"],
+      ["", "10", "0", "-0.2"],
+      ["", "11", "1", "-1.1"],
+    ],
+  };
+  const scaled: TableData = {
+    columns: base.columns,
+    rows: base.rows.map((r) => ["", r[1], r[2], String(Number(r[3] ?? 0) * 0.01)]),
+  };
+  const params = { time: "Time", status: "Status", covariates: ["X"] };
+  const runCox = async (data: TableData, ties: "exact" | "efron" | "breslow") => {
+    const out = await runAnalysis("cox-proportional-hazards", data, { ...params, ties, interval: "profile" });
+    if ("error" in out) throw new Error(out.error);
+    return out;
+  };
+  // The old code returned upper=null in every mode; the scaled fit's
+  // upper HR, raised back to the original units (scaled HR ^ 0.01),
+  // must equal the unscaled upper HR Codex specified.
+  for (const [ties, low, high] of [
+    ["exact", 1.048, 8.1335],
+    ["efron", 1.045, 7.9135],
+    ["breslow", 1.026, 7.6461],
+  ] as const) {
+    const a = (await runCox(base, ties)).coefficients![0]!;
+    const b = (await runCox(scaled, ties)).coefficients![0]!;
+    ok(b.high !== null, `${ties} scaled profile upper must be finite, not null`);
+    close(Math.pow(b.high!, 0.01), high, 1e-3, `${ties} scaled profile upper transformed back`);
+    ok(b.low !== null, `${ties} scaled profile lower must be finite, not null`);
+    close(Math.pow(b.low!, 0.01), low, 1e-3, `${ties} scaled profile lower transformed back`);
+    close(a.high, high, 1e-3, `${ties} unscaled profile upper`);
+  }
+});
+
+
+
 // R3-23: a constant or collinear predictor was aliased by R —
 // summary(m)$coefficients drops the aliased row, so co[t + 1, ] crashed
 // with "subscript out of bounds". The runners now check is.na(coef(m))
@@ -28293,7 +28866,7 @@ check("the McNemar wizard confirms paired data and defaults the correction on", 
   );
 });
 
-check("the Cox wizard asks time, status, covariates, stratifier and ties, with binary-only stratification", () => {
+check("the Cox wizard asks time, status, covariates, stratifier, ties and interval, with binary-only stratification", () => {
   const data: TableData = {
     columns: ["Title", "Time", "Status", "Trt", "Age"],
     rows: [
@@ -28304,7 +28877,7 @@ check("the Cox wizard asks time, status, covariates, stratifier and ties, with b
   };
   const asked = (a: Record<string, string>) =>
     WIZARDS["cox-proportional-hazards"]!.questions(a, readTable(data)).flatMap((q) => (q ? [q.id] : []));
-  deepStrictEqual(asked({}), ["time", "status", "covariates", "stratifyBy", "ties"]);
+  deepStrictEqual(asked({}), ["time", "status", "covariates", "stratifyBy", "ties", "interval"]);
   const qs = WIZARDS["cox-proportional-hazards"]!.questions({}, readTable(data)).filter(
     (q): q is Question => q !== false,
   );
