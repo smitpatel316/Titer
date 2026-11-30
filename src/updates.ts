@@ -172,16 +172,22 @@ async function checkAgainstManifest(current: string, manifest: ChannelManifest, 
  *  there is no usable app state without the update, so it offers another
  *  try, or quits. */
 async function installUpdate(version: string, manifest: ChannelManifest, forced: boolean, deps: UpdateDeps): Promise<void> {
+  // In-place install is macOS-only, and the channel's asset is a macOS
+  // .app.zip: redirect to the manual download before looking at the
+  // asset at all. Checking `!asset` first downloaded the ~137 MB macOS
+  // zip on Linux and crashed into the macOS-only apply_update
+  // (BUG-REPORT #121). A forced update has no usable app state without
+  // the update, so it quits after opening the releases page.
+  if (!deps.isMacOs()) {
+    deps.openLink("releases");
+    if (forced) await deps.quitApp();
+    return;
+  }
   const asset = manifest.update;
   if (!asset) {
-    // No installable asset published: on Linux that is the manual
-    // download the prompt already promised (Update Now was the consent).
-    // On macOS it is unexpected with a healthy channel — say so, and
-    // let the user choose the manual download instead of opening it.
-    if (!deps.isMacOs()) {
-      deps.openLink("releases");
-      return;
-    }
+    // No installable asset published. On macOS this is unexpected with
+    // a healthy channel — say so, and let the user choose the manual
+    // download instead of opening it.
     await deps.alert(
       "No In-Place Update Available",
       `Titer ${version} is out, but the update channel names no installable app for macOS yet.`,
@@ -190,6 +196,8 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
     if (await deps.askToDownloadManually(version, "the channel names no installable update for this version")) {
       deps.openLink("releases");
     }
+    // A forced update has no usable app state without the update.
+    if (forced) await deps.quitApp();
     return;
   }
   try {

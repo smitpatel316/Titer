@@ -34579,6 +34579,76 @@ check("a failed in-place install never opens GitHub on its own; the manual downl
   );
 });
 
+// BUG-REPORT #121: on Linux, installUpdate checked `if (!asset)` before
+// `if (!deps.isMacOs())`, so with a macOS manifest asset present it
+// downloaded the ~137 MB macOS .app.zip, announced restart-to-install,
+// then crashed into the macOS-only apply_update — and the `!asset` path
+// returned without quitApp() even when forced. The prompt already
+// promised the Linux user a manual download (installable is false off
+// macOS); the install path must keep that promise.
+check("bugfix-121: on Linux, checkForUpdates with a macOS manifest asset never downloads or applies — it opens the releases page, and quits when forced", async () => {
+  const macAsset = {
+    url: "https://titer.smitpatel.net/downloads/Titer-2.0.10.zip",
+    sha256: "0".repeat(64),
+    size: 137190059,
+  };
+  const makeDeps = (manifest: ChannelManifest): { deps: UpdateDeps; calls: string[] } => {
+    const calls: string[] = [];
+    const deps: UpdateDeps = {
+      isNative: true,
+      isMacOs: () => false,
+      appVersion: async () => "2.0.9",
+      fetchChannelManifest: async () => manifest,
+      lastChannelFetchError: () => null,
+      latestVersion: async () => "2.0.10",
+      askToUpdate: async () => (calls.push("askToUpdate"), true),
+      askToDownloadManually: async () => false,
+      askToRetryUpdate: async () => false,
+      downloadUpdate: async () => (calls.push("downloadUpdate"), "/tmp/Titer-update.zip"),
+      applyUpdate: async () => (calls.push("applyUpdate"), "/tmp/Titer-update.zip"),
+      openLink: () => void calls.push("openLink"),
+      alert: async () => void calls.push("alert"),
+      quitApp: async () => void calls.push("quitApp"),
+    };
+    return { deps, calls };
+  };
+  // Optional update, macOS asset present: releases page, no download.
+  {
+    const { deps, calls } = makeDeps({ version: "2.0.10", update: macAsset });
+    strictEqual(await checkForUpdates(false, deps), true);
+    ok(!calls.includes("downloadUpdate"), "Linux never downloads the macOS asset");
+    ok(!calls.includes("applyUpdate"), "Linux never applies the macOS asset");
+    ok(calls.includes("openLink"), "Linux opens the releases page instead");
+    ok(!calls.includes("quitApp"), "an optional Linux update does not quit");
+  }
+  // Forced update, macOS asset present: still no download; releases, then quit.
+  {
+    const forced: ChannelManifest = {
+      version: "2.0.10",
+      startup: { platforms: { linux: { latestVersion: "2.0.10", minVersion: "2.0.10" } } },
+      update: macAsset,
+    };
+    const { deps, calls } = makeDeps(forced);
+    strictEqual(await checkForUpdates(false, deps), true);
+    ok(!calls.includes("downloadUpdate"), "a forced Linux update never downloads the macOS asset");
+    ok(!calls.includes("applyUpdate"), "a forced Linux update never applies the macOS asset");
+    ok(calls.includes("openLink"), "a forced Linux update opens the releases page");
+    ok(calls.includes("quitApp"), "a forced Linux update quits after opening the releases page");
+  }
+  // Forced update, no asset at all: releases, then quit (the !asset path).
+  {
+    const forcedNoAsset: ChannelManifest = {
+      version: "2.0.10",
+      startup: { platforms: { linux: { latestVersion: "2.0.10", minVersion: "2.0.10" } } },
+    };
+    const { deps, calls } = makeDeps(forcedNoAsset);
+    strictEqual(await checkForUpdates(false, deps), true);
+    ok(!calls.includes("downloadUpdate"), "a forced Linux update with no asset downloads nothing");
+    ok(calls.includes("openLink"), "a forced Linux update with no asset opens the releases page");
+    ok(calls.includes("quitApp"), "a forced Linux update with no asset quits");
+  }
+});
+
 check("when the channel itself is unreachable, the GitHub fallback says so", async () => {
   const calls: string[] = [];
   let manualReason: string | undefined;

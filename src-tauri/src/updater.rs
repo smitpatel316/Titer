@@ -10,6 +10,8 @@
 //! `Titer.app` (`Titer-<version>.zip`, published next to the DMG), and the
 //! bundle swap is a rename the running app cannot do to itself. Linux has
 //! no shipped artifact yet, so its updater stops at the manual download.
+//! The download refuses off macOS as well (BUG-REPORT #121): an asset the
+//! platform cannot install must never be fetched in the first place.
 //!
 //! The 1.0.4 guard (UPDATE-LOOP-105.md): the staged bundle's own version
 //! stamp must say the version the manifest promised, or nothing is swapped.
@@ -248,6 +250,14 @@ pub async fn download_update() -> Result<String, String> {
 /// a sync command runs on macOS's main thread, and curl's `--max-time
 /// 900` would park the UI for up to 15 minutes.
 fn download_update_sync() -> Result<String, String> {
+    // In-place updates are macOS-only: the channel's asset is a macOS
+    // .app.zip and apply_update is a stub off macOS, so there is nothing
+    // a download could install. Refuse before touching the network, so
+    // a caller that skips the frontend's platform check can never start
+    // a ~137 MB macOS download on Linux (BUG-REPORT #121).
+    if !cfg!(target_os = "macos") {
+        return Err("in-place updates are macOS-only; download the release instead".to_string());
+    }
     let (_version, url, sha256, size) = channel_update_asset()?;
     let dir = staging_dir("download");
     std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't make {dir:?}: {e}"))?;
@@ -565,5 +575,16 @@ mod tests {
         assert!(!path_is_within(&inside_dir, &escape));
         assert!(!path_is_within(&inside_dir, &inside_dir.join("missing.zip")));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // BUG-REPORT #121: the download command was not platform-gated the
+    // way apply_update is, so Linux could download the macOS .app.zip
+    // it can never install. Off macOS it refuses before any network is
+    // touched — the manifest is never even fetched.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn download_update_refuses_off_macos() {
+        let err = download_update_sync().unwrap_err();
+        assert!(err.contains("macOS-only"), "{err}");
     }
 }
