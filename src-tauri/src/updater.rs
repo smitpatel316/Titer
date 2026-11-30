@@ -542,9 +542,7 @@ mod tests {
         assert!(!is_download_staging_dir(&tmp.join("titer-update-download")));
         assert!(!is_download_staging_dir(&tmp.join("titer-update-download-abc")));
         assert!(!is_download_staging_dir(&tmp.join("titer-update-other-abcdefghijklmnop")));
-        assert!(!is_download_staging_dir(
-            &tmp.join("elsewhere").join("titer-update-download-abcdefghijklmnop")
-        ));
+        assert!(!is_download_staging_dir(&tmp.join("elsewhere").join("titer-update-download-abcdefghijklmnop")));
     }
 
     // The apply-path confinement: only a file inside the download
