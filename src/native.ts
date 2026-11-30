@@ -497,6 +497,9 @@ export interface ErrorLogEntry {
   app_version?: string;
   os?: string;
   sent: boolean;
+  /** Local-only extended detail (user agent + location URL, #144) —
+   *  stored in the local log, never sent to the feedback server. */
+  extended?: string;
 }
 
 /** The saved error-log entries (newest first). */
@@ -523,6 +526,8 @@ export const mcpLogError = (entry: {
   message: string;
   stack: string;
   action: string;
+  /** Local-only extended detail (#144) — stored in the local log, never sent. */
+  extended?: string;
 }) =>
   invoke<{ error_id: string; received: boolean; sent: boolean; sharing: string }>("mcp_log_error", entry);
 

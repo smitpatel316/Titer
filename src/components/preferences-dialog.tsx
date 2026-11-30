@@ -344,8 +344,8 @@ export function PreferencesDialog() {
               />
             </label>
             <p className="text-small text-secondary">
-              On — error reports carry the browser and location with them, so the local log file says where an error
-              happened, not just what it was.
+              On — the local log file also records the browser and location where an error happened. That detail is
+              local-only and never sent with error reports.
             </p>
             <label className="flex items-center justify-between gap-4 text-regular">
               FlowJo (flow cytometry)

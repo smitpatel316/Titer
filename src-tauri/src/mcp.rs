@@ -1532,6 +1532,11 @@ pub struct ErrorLogEntry {
     pub app_version: String,
     pub os: String,
     pub sent: bool,
+    /// Extended log detail (user agent + location URL, #144): local-only,
+    /// never read into a remote payload. `#[serde(default)]` so log
+    /// lines written before this field existed still parse.
+    #[serde(default)]
+    pub extended: Option<String>,
 }
 
 /// An error entry's id: "err-" + unix time + 4 random bytes as hex.
@@ -1649,13 +1654,31 @@ pub fn mcp_error_log(app: AppHandle, state: State<McpState>) -> Result<Vec<Error
     Ok(entries)
 }
 
+/// Strip any inline `[extended] ...` line from an error message (#144).
+/// The frontend sends the extended detail (user agent + location URL)
+/// in its own local-only field now, but an older frontend — or a
+/// hand-edited caller — can still inline it in the message, so the
+/// remote payload and the dedup key must strip it either way. A varying
+/// URL must neither leak to the feedback server nor defeat dedup.
+fn message_without_extended(message: &str) -> String {
+    message
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("[extended]"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// One error entry as a feedback-server entry (seq 452). The feedback
 /// endpoint needs no new shape: kind "bug", a one-line summary, scrubbed
 /// details, and scalar-only context — the server's validation admits all
 /// of it, so the report lands as a `[feedback]` Plane issue like any
 /// other. The summary carries the error type so triage can group by it.
+/// The local-only extended detail (#144) is never included: the payload
+/// is built from the message with any inline `[extended]` line stripped,
+/// and the separate extended field is never read here.
 fn error_feedback_entry(entry: &ErrorLogEntry) -> serde_json::Value {
-    let first_line = entry.message.lines().next().unwrap_or("error");
+    let clean_message = message_without_extended(&entry.message);
+    let first_line = clean_message.lines().next().unwrap_or("error");
     let summary = truncate_chars(
         &format!("[error] {}: {}", entry.error_type, first_line),
         MAX_FEEDBACK_SUMMARY_CHARS,
@@ -1663,7 +1686,7 @@ fn error_feedback_entry(entry: &ErrorLogEntry) -> serde_json::Value {
     let details = truncate_chars(
         &format!(
             "{}\n\nStack (paths scrubbed):\n{}\n\nAction: {}",
-            entry.message, entry.stack, entry.action
+            clean_message, entry.stack, entry.action
         ),
         MAX_FEEDBACK_DETAILS_CHARS,
     );
@@ -1717,7 +1740,7 @@ async fn try_send_error_entry(
     let already_sent = error_log_entries(dir).iter().any(|e| {
         e.sent
             && e.error_type == entry.error_type
-            && e.message == entry.message
+            && message_without_extended(&e.message) == message_without_extended(&entry.message)
             && entry.ts.saturating_sub(e.ts) < ERROR_LOG_DEDUP_WINDOW_SECS
     });
     if already_sent {
@@ -1744,6 +1767,7 @@ pub async fn mcp_log_error(
     message: String,
     stack: String,
     action: String,
+    extended: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let dir = state.ensure_dir(&app)?;
     let entry = ErrorLogEntry {
@@ -1757,6 +1781,9 @@ pub async fn mcp_log_error(
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         os: std::env::consts::OS.to_string(),
         sent: false,
+        // Local-only (#144): scrubbed like everything else, stored in
+        // the local log, and never read into a remote payload.
+        extended: extended.map(|e| truncate_chars(&scrub_error_text(e.trim()), MAX_ERROR_MESSAGE_CHARS)),
     };
     let mut entry = entry;
     entry.sent = matches!(
@@ -1800,7 +1827,7 @@ async fn flush_error_log_entries(dir: &std::path::Path, url: &str) -> Result<ser
     let mut flushed_count = 0;
     for entry in entries.iter_mut().filter(|e| !e.sent).take(ERROR_LOG_FLUSH_BATCH) {
         flushed_count += 1;
-        if sent_this_flush.iter().any(|(t, m)| *t == entry.error_type && *m == entry.message) {
+        if sent_this_flush.iter().any(|(t, m)| *t == entry.error_type && *m == message_without_extended(&entry.message)) {
             entry.sent = true;
             duplicate_count += 1;
             continue;
@@ -1809,7 +1836,7 @@ async fn flush_error_log_entries(dir: &std::path::Path, url: &str) -> Result<ser
             ErrorSendOutcome::Sent => {
                 entry.sent = true;
                 sent_count += 1;
-                sent_this_flush.push((entry.error_type.clone(), entry.message.clone()));
+                sent_this_flush.push((entry.error_type.clone(), message_without_extended(&entry.message)));
             }
             ErrorSendOutcome::Duplicate => {
                 entry.sent = true;
@@ -1870,6 +1897,7 @@ pub(crate) fn record_rust_panic(dir: &std::path::Path, info: &std::panic::PanicH
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             os: std::env::consts::OS.to_string(),
             sent: false,
+            extended: None,
         };
         append_error_log_entry(dir, &entry).map_err(|_| ())?;
         Ok(())
@@ -16172,6 +16200,7 @@ mod tests {
             app_version: "1.0.0".to_string(),
             os: "linux".to_string(),
             sent: false,
+            extended: None,
         }
     }
 
@@ -16213,6 +16242,49 @@ mod tests {
         let outcome = try_send_error_entry(&dir, &url, &entry).await;
         assert_eq!(outcome, ErrorSendOutcome::Unsent);
         assert!(seen.lock().expect("seen lock").is_empty(), "no POST when error sharing is off");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn error_feedback_entry_excludes_extended_context() {
+        // #144: the extended detail (user agent + location URL) is
+        // local-only. The frontend sends it in the separate `extended`
+        // field now, but an older frontend — or a hand-edited caller —
+        // can still inline it in the message, so the remote payload must
+        // strip it either way. Pre-fix, error_feedback_entry forwarded
+        // the message verbatim and this payload carried the UA and URL.
+        let mut entry = error_entry("err-ext-1", "TypeError", "boom", now_ts());
+        entry.message =
+            "boom\n[extended] Mozilla/5.0 TestAgent | https://example.com/private-doc".to_string();
+        let payload = error_feedback_entry(&entry);
+        let text = serde_json::to_string(&payload).expect("feedback entry json");
+        assert!(!text.contains("Mozilla"), "no user agent in the remote payload: {text}");
+        assert!(!text.contains("example.com"), "no location URL in the remote payload: {text}");
+        assert!(text.contains("boom"), "the error itself still reaches the team");
+    }
+
+    #[tokio::test]
+    async fn error_report_dedup_ignores_extended_context() {
+        // #144: two reports of the same error from different locations
+        // must dedup — the varying URL used to defeat it. Pre-fix the
+        // inline [extended] line made the messages differ, so both
+        // POSTed; post-fix the dedup key ignores the extended line.
+        let (url, seen) = start_mock_feedback_server(
+            201,
+            r#"{"feedback_id":"err-test-1","issue_id":"iss-1","issue_url":"https://plane.example/issues/1"}"#,
+        );
+        let dir = feedback_test_dir("error-extended-dedup");
+        write_error_consent_record(&dir, true);
+        let ts = now_ts();
+        let mut e1 = error_entry("err-dedup-ext-1", "TypeError", "boom", ts);
+        e1.message = "boom\n[extended] Mozilla/5.0 A | https://example.com/doc-a".to_string();
+        let mut e2 = error_entry("err-dedup-ext-2", "TypeError", "boom", ts);
+        e2.message = "boom\n[extended] Mozilla/5.0 B | https://example.com/doc-b".to_string();
+        write_error_log_entries(&dir, &[e1, e2]).expect("write error log");
+        let out = flush_error_log_entries(&dir, &url).await.expect("flush");
+        assert_eq!(out["sent"], 1, "one POST for the same error at two locations");
+        assert_eq!(out["duplicates"], 1, "the second location is a duplicate");
+        assert_eq!(seen.lock().expect("seen lock").len(), 1, "exactly one POST");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
