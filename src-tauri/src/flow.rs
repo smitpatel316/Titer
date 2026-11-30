@@ -157,6 +157,9 @@ struct HeaderView {
 }
 
 /// One dataset, parsed but not yet opened: its HEADER + TEXT keywords.
+/// (`Debug` so tests can `expect_err` on `inspect_chain` results —
+/// BUG-REPORT #123 pins.)
+#[derive(Debug)]
 struct DatasetInfo {
     /// Absolute file offset of this dataset's HEADER.
     base: usize,
@@ -759,6 +762,9 @@ fn shift_other_offsets(region: &mut [u8], text_end: usize, delta: isize) -> Resu
 }
 
 /// The staged file: what to open, and what changed to get there.
+/// (`Debug` so tests can `expect_err` on `stage_fcs_bytes` results —
+/// BUG-REPORT #123 pins.)
+#[derive(Debug)]
 struct StagedFcs {
     bytes: Vec<u8>,
     /// True when `bytes` differ from the original file.
