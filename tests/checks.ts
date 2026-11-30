@@ -51692,6 +51692,7 @@ check("audit: flow smoothing preserves counts on narrow grids and with zero band
   // (radius 5 > grid) used to read out of bounds and return all-NaN.
   const counts4 = [[4, 1, 0, 2], [0, 3, 1, 0], [1, 0, 2, 1], [0, 1, 0, 3]];
   deepStrictEqual(smoothGrid(counts4, 0), counts4);
+  deepStrictEqual(smoothGrid(counts4, -1), counts4);
   deepStrictEqual(smoothGrid(counts4, NaN), counts4);
   deepStrictEqual(smoothGrid(counts4, Infinity), counts4);
   const smoothed4 = smoothGrid(counts4, 1.5);
