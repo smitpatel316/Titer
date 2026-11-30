@@ -1,24 +1,54 @@
-# Titer
+<p align="center">
+  <img src="src-tauri/icons/icon.png" width="128" alt="Titer">
+</p>
 
-[![Release](https://img.shields.io/github/v/release/smitpatel316/Titer)](https://github.com/smitpatel316/Titer/releases)
-[![DOI](https://zenodo.org/badge/doi/10.5281/zenodo.24569160.svg)](https://doi.org/10.5281/zenodo.24569160)
-[![License: GPL v3](https://img.shields.io/github/license/smitpatel316/Titer)](LICENSE)
-[![CodeQL](https://github.com/smitpatel316/Titer/actions/workflows/codeql.yml/badge.svg)](https://github.com/smitpatel316/Titer/actions/workflows/codeql.yml)
-[![Release](https://github.com/smitpatel316/Titer/actions/workflows/release.yml/badge.svg)](https://github.com/smitpatel316/Titer/actions/workflows/release.yml)
-[![GitHub stars](https://img.shields.io/github/stars/smitpatel316/Titer)](https://github.com/smitpatel316/Titer/stargazers)
-[![Downloads](https://img.shields.io/github/downloads/smitpatel316/Titer/total)](https://github.com/smitpatel316/Titer/releases)
+<h1 align="center">Titer</h1>
 
-**Scientific data analysis, simplified.**
+<p align="center">
+  <b>Scientific data analysis, simplified.</b><br>
+  Organize, analyze and visualize scientific data, from raw numbers to publication-ready graphs.<br>
+  A free, open-source and private alternative to GraphPad Prism for Mac, Linux, and Windows.
+</p>
 
-Organize, analyze and visualize scientific data, from raw numbers to publication-ready
-graphs. Titer is a free, open-source and private alternative to GraphPad Prism for Mac,
-Linux, and Windows.
+<p align="center">
+  <a href="https://github.com/smitpatel316/Titer/releases/latest"><img src="https://img.shields.io/github/v/release/smitpatel316/Titer?label=version&color=2f6fde" alt="Latest version"></a>
+  <img src="https://img.shields.io/badge/macOS-13.3%2B-555?logo=apple" alt="macOS 13.3 or later">
+  <img src="https://img.shields.io/badge/Ubuntu-22.04%2B-555?logo=ubuntu" alt="Ubuntu 22.04 or later">
+  <img src="https://img.shields.io/badge/Windows-10%2B-555?logo=windows" alt="Windows 10 or later">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-555" alt="License: GPL-3.0"></a>
+  <a href="https://doi.org/10.5281/zenodo.24569160"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.24569160.svg" alt="DOI"></a>
+</p>
 
-Three engines do the work: a fast data grid built for Titer, **R**, the reference for
-statistics (through [webR](https://github.com/r-wasm/webr), R compiled to WebAssembly), and
-**[Plotly](https://plotly.com/javascript/)** for the graphs. Everything runs on your machine.
+<p align="center">
+  <a href="https://github.com/smitpatel316/Titer/releases/latest"><img src="https://img.shields.io/badge/Download-for%20Mac-2ea44f?style=for-the-badge&logo=apple&logoColor=white" alt="Download for Mac" height="36"></a>
+  &nbsp;
+  <a href="https://github.com/smitpatel316/Titer/releases/latest"><img src="https://img.shields.io/badge/Download-for%20Linux-2ea44f?style=for-the-badge&logo=linux&logoColor=white" alt="Download for Linux" height="36"></a>
+  &nbsp;
+  <a href="https://github.com/smitpatel316/Titer/releases/latest"><img src="https://img.shields.io/badge/Download-for%20Windows-2ea44f?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows" height="36"></a>
+</p>
 
-![Dose-response curves with fitted 4PL sigmoids in Titer](docs/hero-dose-response.png)
+<p align="center">
+  <sub><a href="METHODS.md">Methods</a> &nbsp;·&nbsp; <a href="FILE-FORMAT.md">File format</a> &nbsp;·&nbsp; <a href="VALIDATION.md">Validation</a> &nbsp;·&nbsp; <a href="#how-to-cite-titer">Cite Titer</a></sub>
+</p>
+
+<p align="center">
+  <img src="docs/hero-dose-response.png" alt="Dose-response curves with fitted 4PL sigmoids in Titer" width="900">
+</p>
+
+## Highlights
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><b>🧪 Every number from R</b><br>The reference for statistics, running on your machine through webR. Checked against NIST, published results and R itself.</td>
+    <td width="33%" valign="top"><b>💡 Guided analyses</b><br>An assistant asks the right questions (paired? normal?) and runs the test that fits, then says in plain words what it means.</td>
+    <td width="33%" valign="top"><b>📄 Ready for a paper</b><br>Graphs styled for publication by default: stars, fits, error bars, colorblind-friendly palettes, export at 600 DPI.</td>
+  </tr>
+  <tr>
+    <td valign="top"><b>✍️ Hands on</b><br>Draw on your graphs, move legends, brackets and titles by hand, style each series or each point.</td>
+    <td valign="top"><b>⚡ Live</b><br>Each table holds its analyses and graphs: change a value, and every result and figure updates at once.</td>
+    <td valign="top"><b>🔐 Private and open</b><br>Your data never leave your machine. No account, no telemetry. Open file format, open methods, open source.</td>
+  </tr>
+</table>
 
 ## About this fork
 
@@ -66,35 +96,34 @@ release — there is no auto-updater on those platforms yet.
 
 ## What Titer does
 
-Each **table** holds its own **analyses** and **graphs**. Change a value, and every result
-and figure that uses it updates at once.
+Three engines do the work: a fast data grid built for Titer, **R**, the reference for
+statistics (through [webR](https://github.com/r-wasm/webr), R compiled to WebAssembly), and
+**[Plotly](https://plotly.com/javascript/)** for the graphs. Everything runs on your machine.
 
 ### Tables
 
 Eight table types. Each guides how data are entered, and offers every analysis and graph
 its data allow:
 
-- **Column:** groups side by side (control, doses, treatments)
-- **XY:** a response against a dose, a time or a concentration
-- **Grouped:** groups across rows (time points, genes), with replicates
-- **Nested:** clustered data, for nested t tests and nested ANOVA
-- **Multiple Variables:** one row per subject, one column per variable
-- **Contingency:** counts of outcomes
-- **Survival:** one subject per row, its time, and whether the event happened
-- **Parts of Whole:** rows are the categories, one column per data set
+| Table | For |
+| --- | --- |
+| **Column** | Groups side by side (control, doses, treatments) |
+| **XY** | A response against a dose, a time or a concentration |
+| **Grouped** | Groups across rows (time points, genes), with replicates |
+| **Nested** | Clustered data, for nested t tests and nested ANOVA |
+| **Multiple Variables** | One row per subject, one column per variable |
+| **Contingency** | Counts of outcomes |
+| **Survival** | One subject per row, its time, and whether the event happened |
+| **Parts of Whole** | Rows are the categories, one column per data set |
 
 And a spreadsheet that feels like one:
 
-- Copy and paste with Excel or Numbers, fill down, find, resize columns, keep the titles
-  visible as you scroll
-- Name many columns at once: copy a row or a column of names, then right-click a column
-  header ▸ Paste Column Names
+- Copy and paste with Excel or Numbers, fill down, find, resize columns, keep the titles visible as you scroll
+- Name many columns at once: copy a row or a column of names, then right-click a column header ▸ Paste Column Names
 - Name each row (a mouse, a patient, a gene): the names follow into results and graphs
 - Exclude a value from the analyses without deleting it
-- Enter pre-calculated values as summary subcolumns (mean with SD, SEM or N), and change a
-  table's error format between SD and SEM
-- Extract and rearrange Multiple Variables tables; row means and totals with SD, SEM, %CV
-  or confidence intervals
+- Enter pre-calculated values as summary subcolumns (mean with SD, SEM or N), and change a table's error format between SD and SEM
+- Extract and rearrange Multiple Variables tables; row means and totals with SD, SEM, %CV or confidence intervals
 
 ### Analyses
 
@@ -105,15 +134,24 @@ Prism's own saved results and against reference values: the test suite runs 701 
 (157 checks, 26 Prism-format, 5 Prism-write, 363 reference results — all matching —
 6 parity, 144 package), and is green (see [VALIDATION.md](VALIDATION.md)).
 
-- **Guided:** an assistant asks which data sets to analyze, whether they are
-  paired and whether they follow a normal distribution (or checks it for you), then
-  runs the right test
+- **Guided:** an assistant asks which data sets to analyze, whether they are paired and whether they follow a
+  normal distribution (or checks it for you), then runs the right test
 - **Every number comes from R**, the reference for statistics (webR, R 4.6.0)
 - **Before you test:** normality and lognormality tests (Shapiro-Wilk, D'Agostino–Pearson,
   Anderson–Darling, Kolmogorov–Smirnov) that say in plain words which tests suit your
   data; outliers found by ROUT or Grubbs; descriptive statistics (including sum, skewness
   and kurtosis); frequency distributions; QQ plots of your data sets and residual plots
   of a regression to check the assumptions
+- **Clear results:** the exact test that ran, whether it is significant, every statistic,
+  multiple comparisons and descriptive statistics, ready to copy
+- Analyses follow the data: rename a column and they follow it, edit a value and they run again
+
+![A 4PL dose-response fit: EC50s, 95% confidence intervals and R² for two cell lines](docs/analysis-4pl-fit.png)
+
+<details>
+<summary><b>Every analysis</b></summary>
+<br>
+
 - **Two groups:** one group against a value (one-sample t test, including lognormal),
   unpaired, Welch, paired, ratio and lognormal t tests, with Cohen's d and
   Hedges' g; Mann-Whitney, Wilcoxon matched-pairs, two-sample Kolmogorov–Smirnov
@@ -149,11 +187,10 @@ Prism's own saved results and against reference values: the test suite runs 701 
   be analyzed and graphed — transpose, prune rows, fraction of total
 - **Beyond Prism:** plot-a-function, and row means/totals have no Prism
   equivalent
-- **Clear results:** the exact test that ran, whether it is significant, every statistic,
-  multiple comparisons and descriptive statistics, ready to copy
-- Analyses follow the data: rename a column and they follow it, edit a value and they run again
 
-![A 4PL dose-response fit: EC50s, 95% confidence intervals and R² for two cell lines](docs/analysis-4pl-fit.png)
+How each analysis is computed and checked: **[METHODS.md](METHODS.md)**.
+
+</details>
 
 ### Graphs
 
@@ -169,17 +206,27 @@ Prism's own saved results and against reference values: the test suite runs 701 
   plots, dendrograms, Elbow, Silhouette and Gap plots, Monte Carlo histograms
 
 - **Ready for a paper by default**
-- **Statistics on the graph:** significance stars, P values or group letters from your
-  analyses, regression lines with their confidence or prediction band and equation, any
-  fitted curve with its best-fit values, Kaplan-Meier curves with their confidence band
-  and the number at risk
-- **Notes and tags on everything:** a note on each table, analysis and graph, and the
-  Finder's color tags to find them in a busy project, saved in the project
-- **One table, many figures:** a graph shows all of a table's data sets or only those you
-  tick, each in the same color everywhere; its stars come from an analysis of them
 - **Every kind of figure:** dot plots, bars, box (whiskers min to max or Tukey's, outliers
   apart) and violin, histograms, lines, heatmaps, volcano plots (from your own results, or
   computed by Titer from replicates), survival curves
+- **Statistics on the graph:** significance stars, P values or group letters from your
+  analyses, between groups or, on grouped bars, points and boxes, between a two-way ANOVA's cells (brackets
+  with or without their ends); regression lines with their confidence or prediction band and equation, any
+  fitted curve with its best-fit values, Kaplan-Meier curves with their confidence band
+  and the number at risk
+- **Draw on it:** lines, arrows, rectangles, ellipses and texts, placed at the axes' values
+  so they stay put when the graph is resized; move, resize and style them by hand
+
+![Volcano plot of RNA-seq results: log2 fold change against −log10(FDR)](docs/gallery-volcano.png)
+
+![Kaplan-Meier survival curves with 95% confidence bands and Number at Risk](docs/gallery-kaplan-meier.png)
+
+<details>
+<summary><b>Style, layout and export</b></summary>
+<br>
+
+- **One table, many figures:** a graph shows all of a table's data sets or only those you
+  tick, each in the same color everywhere; its stars come from an analysis of them
 - **Colors that work:** 15 palettes from the scientific literature (Okabe-Ito, Paul Tol,
   Viridis, Batlow…), colorblind-friendly ones first, each reversible; or make your own,
   kept on your machine
@@ -190,8 +237,9 @@ Prism's own saved results and against reference values: the test suite runs 701 
 - **A second Y axis:** plot a second data set on the right axis, linear, log10 or log2
 - **Match:** give a graph the look of another one, choosing what it takes; **Batch Magic**
   applies that Match formatting to many graphs at once; **Clone** copies a graph
-- **Lay it out:** move the legend and notes, resize by dragging an axis or typing a size, set
-  each axis's range and step (labels never overlap; a time course's rows on a true time
+- **Lay it out:** move the legend, notes and significance brackets, click a title to type it
+  in place, drag an axis title closer or further, resize by dragging an axis or typing a size,
+  set each axis's range and step (labels never overlap; a time course's rows on a true time
   axis), draw reference lines (a control's level, a threshold) with
   their text, gridlines (none, major, or major + minor, per axis) and tick
   direction, length and interval, white or transparent background
@@ -199,9 +247,7 @@ Prism's own saved results and against reference values: the test suite runs 701 
   printed size; or copy and paste into Keynote, PowerPoint or Word; or send a graph
   straight to Word or PowerPoint in one click
 
-![Volcano plot of RNA-seq results: log2 fold change against −log10(FDR)](docs/gallery-volcano.png)
-
-![Kaplan-Meier survival curves with 95% confidence bands and Number at Risk](docs/gallery-kaplan-meier.png)
+</details>
 
 ### Figures
 
@@ -250,8 +296,6 @@ without retyping data.
 - **Magic Wand:** describe the analysis or graph you want and it plans the steps
 - **Project search** with highlighting, **floating notes** pinned to sheets,
   **frozen results** (keep a result as it was), **duplicate a family**
-- **Try it:** Help › Sample Project opens a made-up study told as a paper's figures, from cells
-  to mice to patients, with every kind of table ([also here](samples/Titer%20Sample.hlx)).
 
 ### Projects
 
@@ -260,9 +304,15 @@ without retyping data.
 - Undo and redo everything, across the whole project
 - Several projects at once, each in its own window; the ones still open when you quit come
   back at the next launch
-- Open projects: a Titer file (`.hlx`) is plain JSON, described in
+- **Notes and tags on everything:** a note on each table, analysis and graph, and the
+  Finder's color tags to find them in a busy project, saved in the project
+- **Open projects:** a Titer file (`.hlx`) is plain JSON, described in
   [FILE-FORMAT.md](FILE-FORMAT.md), so your data are never locked in
-- Open methods: how each analysis is computed and checked is in [METHODS.md](METHODS.md)
+- **Open methods:** how each analysis is computed and checked is in [METHODS.md](METHODS.md)
+
+> [!TIP]
+> **Try it:** Help › Sample Project opens a made-up study told as a paper's figures, from cells
+> to mice to patients, with every kind of table ([also here](samples/Titer%20Sample.hlx)).
 
 ### Cloud storage — Box
 
@@ -430,5 +480,5 @@ Titer stands on the shoulders of [R](https://www.r-project.org) and
 for its icons, and [Tauri](https://tauri.app) and [React](https://react.dev) for the app itself. See
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for all of them and their licenses.
 
-GraphPad Prism is a trademark of GraphPad Software, LLC. Titer is an independent project,
-not affiliated with or endorsed by GraphPad Software.
+<sub>GraphPad Prism is a trademark of GraphPad Software, LLC. Titer is an independent project,
+not affiliated with or endorsed by GraphPad Software.</sub>

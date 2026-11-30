@@ -183,6 +183,7 @@ import {
   GRAPH_CHOICES,
   GRAPH_LIMITS,
   SAME_AS_FILL,
+  type Drawing,
   type DrawingObject,
   type FigurePanel,
   type GraphOptions,
@@ -285,6 +286,19 @@ import {
 } from "../src/lib/palettes";
 import { deletePalette, keepPalette, loadMyPalettes } from "../src/store/my-palettes";
 import { axisKind, GRAPHS, GRAPH_OPTIONS_BY_TABLE, graphSeriesDataset, newGraphOptions, plotColumns, type GraphFigure } from "../src/views/graphs";
+import {
+  drawingAt,
+  drawingIndex,
+  drawingOf,
+  drawingParts,
+  drawMode,
+  drawingsShown,
+  handlesOf,
+  moved,
+  newText,
+  previewUpdate,
+  resized,
+} from "../src/views/graphs/drawings/drawings";
 import { datasetColumns, isGrouped, isNested, levelsOf, nestedGroupsOf, readTable, seriesOf, setColumns, splitXY, xyPoints, type Column, type Dataset } from "../src/lib/dataset";
 import {
   convertXCell,
@@ -387,7 +401,7 @@ import {
 } from "../src/views/graphs/binding-curve";
 import { addPcaBiplot } from "../src/views/graphs/pca-biplot";
 import { addObservedFitted } from "../src/views/graphs/observed-fitted";
-import { asMatched, batchMatched, examplesFor, matched, type Matched } from "../src/lib/graph-match";
+import { asMatched, batchMatched, examplesFor, matched, PROPERTIES, type Matched } from "../src/lib/graph-match";
 import { previewFigure } from "../src/views/graphs/match-preview";
 import type { OutlineNode } from "../src/store/use-project-store";
 import {
@@ -7871,6 +7885,257 @@ check("a graph without a palette keeps the options it saved", () => {
   deepStrictEqual([o2.fill, o2.pointSize, o2.outline, o2.barGap], [0.9, 5, 2, 0]);
 });
 
+// Upstream 1.1.2: drawings are read safely, each on its own, and saved as they are.
+check("drawings are read safely, each on its own, and saved as they are", () => {
+  const file = {
+    app: "titer",
+    project: {
+      nodes: {
+        t1: {
+          id: "t1",
+          type: "table",
+          name: "T",
+          parentId: null,
+          tableType: "xy",
+          data: { columns: ["Title", "X", "Y1"], rows: [] },
+        },
+        g1: {
+          id: "g1",
+          type: "graph",
+          name: "Plot",
+          parentId: "t1",
+          graphType: "xy-scatter",
+          graphOptions: {
+            drawings: [
+              { kind: "line", x0: 1, y0: 2, x1: 3, y1: 4, width: 2, dash: "dash", color: "#D55E00", text: "Drug" },
+              {
+                kind: "rect",
+                x0: 30,
+                y0: 0,
+                x1: 60,
+                y1: 15,
+                width: 1,
+                dash: "solid",
+                fill: "#B5D4F4",
+                opacity: 0.3,
+                text: "Drug",
+              },
+              { kind: "ellipse", x0: 0, y0: 0, x1: 1, y1: 1, width: 1, dash: "solid", note: "a field a newer Titer wrote" },
+              { kind: "arrow", X0: 5, Y0: 6, X1: 7, Y1: 8, Width: 1.5, Dash: "solid" }, // names in another case
+              { kind: "text", x0: 2, y0: 3, text: "Peak", fontSize: 99, textColor: "#000000", width: 1, dash: "solid" },
+              // Left out, each alone: an unknown kind (as a freehand path, never released), a line with
+              // one end, a text without words, a place that isn't a number, not an object.
+              {
+                kind: "path",
+                x0: 0,
+                y0: 0,
+                points: [
+                  [0, 0],
+                  [1, 1],
+                ],
+              },
+              { kind: "line", x0: 0, y0: 0 },
+              { kind: "text", x0: 0, y0: 0, text: "" },
+              { kind: "rect", x0: "0", y0: 0, x1: 1, y1: 1 },
+              7,
+              // Put straight: thickness, dashes, colors and opacity within their limits or lists.
+              { kind: "line", x0: 0, y0: 0, x1: 1, y1: 1, width: 99, dash: "zigzag", color: "red", opacity: 3 },
+            ],
+          },
+        },
+      },
+    },
+  };
+  const line = { kind: "line", x0: 1, y0: 2, x1: 3, y1: 4, width: 2, dash: "dash", color: "#D55E00", text: "Drug" };
+  const { project, updated } = read(JSON.stringify(file));
+  const got = project.nodes.g1.graphOptions!.drawings!;
+  deepStrictEqual(
+    got.map((d) => d.kind),
+    ["line", "rect", "ellipse", "arrow", "text", "line"],
+  );
+  deepStrictEqual(got[0], line);
+  strictEqual(got[1].text, "Drug");
+  strictEqual((got[2] as { note?: string }).note, "a field a newer Titer wrote");
+  deepStrictEqual([got[3].x0, got[3].y1, got[3].width], [5, 8, 1.5]);
+  strictEqual(got[4].fontSize, GRAPH_LIMITS.fontSize.max);
+  deepStrictEqual(got[5], {
+    kind: "line",
+    x0: 0,
+    y0: 0,
+    x1: 1,
+    y1: 1,
+    width: GRAPH_LIMITS.lineWidth.max,
+    dash: "solid",
+    opacity: 1,
+  });
+  strictEqual(updated, true); // repaired as it was read: it opens to be saved
+  // Saved and read again: the same drawings, the file sound.
+  const again = read(serializeProjectFile(project));
+  deepStrictEqual(again.project.nodes.g1.graphOptions!.drawings, got);
+  strictEqual(again.updated, false);
+});
+
+check(
+  "drawings are drawn by Plotly at their values: shapes as they are, texts and arrows at their log10 on a log axis",
+  () => {
+    const style = { width: 2, dash: "dash", color: "#378ADD" } as const;
+    const drawings: Drawing[] = [
+      { kind: "line", x0: 1, y0: 10, x1: 2, y1: 100, ...style, text: "Along" },
+      { kind: "rect", x0: 1, y0: 10, x1: 2, y1: 100, ...style, fill: "#B5D4F4", opacity: 0.5, text: "Drug" },
+      { kind: "ellipse", x0: 1, y0: 10, x1: 2, y1: 100, ...style },
+      { kind: "arrow", x0: 1, y0: 10, x1: 2, y1: 100, ...style },
+      { kind: "text", x0: 1, y0: 10, text: "Note", ...style, fontSize: 14 },
+    ];
+    type Part = Record<string, unknown> & { line?: unknown; label?: { text: string } };
+    const parts = (log: { x: boolean; y: boolean }) =>
+      drawingParts(drawings, log, 12) as { shapes: Part[]; annotations: Part[] };
+    const flat = parts({ x: false, y: false });
+    // An arrow is Plotly's own, from its tail to its end, its line drawing only its words;
+    // a line's or a shape's words its label.
+    deepStrictEqual(
+      flat.shapes.map((s) => [s.type, s.label?.text]),
+      [
+        ["line", "Along"],
+        ["rect", "Drug"],
+        ["circle", undefined],
+        ["line", undefined],
+      ],
+    );
+    deepStrictEqual(flat.shapes[0].line, { color: "#378ADD", width: 2, dash: "dash" });
+    strictEqual(flat.shapes[1].fillcolor, withOpacity("#B5D4F4", 0.5));
+    const [arrow, text] = flat.annotations;
+    deepStrictEqual([arrow.x, arrow.y, arrow.ax, arrow.ay, arrow.showarrow], [2, 100, 1, 10, true]);
+    deepStrictEqual(flat.shapes[3].line, { width: 0 });
+    deepStrictEqual([text.x, text.y, text.text, text.showarrow], [1, 10, "Note", false]);
+    // Each named by its place in the list (an arrow's line and head alike).
+    deepStrictEqual(
+      [...flat.shapes, ...flat.annotations].map((p) => p.name),
+      ["drawing:0", "drawing:1", "drawing:2", "drawing:3", "drawing:3", "drawing:4"],
+    );
+    deepStrictEqual(
+      [drawingIndex("drawing:12"), drawingIndex("note"), drawingIndex(undefined)],
+      [12, undefined, undefined],
+    );
+    // On log axes: shapes at their values still, texts and arrows at their log10.
+    const log = parts({ x: true, y: true });
+    deepStrictEqual([log.shapes[0].x1, log.shapes[0].y1], [2, 100]);
+    deepStrictEqual([log.annotations[0].x, log.annotations[0].y], [Math.log10(2), 2]);
+    deepStrictEqual([log.annotations[1].x, log.annotations[1].y], [0, 1]);
+    // A drag's preview moves one drawing alone on the plot, its shape and its head: their places.
+    const drawn = {
+      shapes: [{ name: "a reference line" }, { name: "drawing:3" }],
+      annotations: [{ name: "drawing:3" }],
+    };
+    deepStrictEqual(Object.keys(previewUpdate(drawn, 3, drawings[3], { x: false, y: false }, 12)), [
+      ...["shapes[1].x0", "shapes[1].y0", "shapes[1].x1", "shapes[1].y1"],
+      ...["annotations[0].x", "annotations[0].y", "annotations[0].ax", "annotations[0].ay"],
+    ]);
+    // Drawn hidden, so that they never widen an axis, then shown with the axes kept as drawn.
+    deepStrictEqual(drawingsShown(drawn, { x: [0, 5], y: [1, 2] }), {
+      "shapes[1].visible": true,
+      "annotations[0].visible": true,
+      "xaxis.range": [0, 5],
+      "xaxis.autorange": false,
+      "yaxis.range": [1, 2],
+      "yaxis.autorange": false,
+    });
+    deepStrictEqual(drawingsShown({ shapes: [{ name: "a reference line" }] }, { x: [0, 5] }), {});
+  },
+);
+
+check("a shape drawn by hand with a tool becomes a drawing of its kind, at the values Plotly gives", () => {
+  // Each tool's way of drawing in Plotly: an arrow as a line, a text by a click.
+  deepStrictEqual((["select", "line", "arrow", "rect", "ellipse", "text"] as const).map(drawMode), [
+    undefined,
+    "drawline",
+    "drawrect",
+    "drawcircle",
+    false,
+  ]);
+  const box = { type: "rect", x0: 1, y0: 2, x1: 3, y1: 4 };
+  deepStrictEqual(drawingOf("rect", box), { kind: "rect", x0: 1, y0: 2, x1: 3, y1: 4, width: 1.5, dash: "solid" });
+  strictEqual(drawingOf("arrow", { ...box, type: "line" })?.kind, "arrow");
+  strictEqual(drawingOf("ellipse", { ...box, type: "circle" })?.kind, "ellipse");
+  // Nothing to place: no drawing.
+  strictEqual(drawingOf("line", { type: "line", x0: 1, y0: 2 }), undefined);
+  strictEqual(drawingOf("select", box), undefined);
+  deepStrictEqual(newText(5, 100), { kind: "text", x0: 5, y0: 100, text: "Text", width: 1.5, dash: "solid" });
+});
+
+check("a drawing is picked where it lies, dragged by as much as the pointer, resized by its handles", () => {
+  const base = { width: 1, dash: "solid" } as const;
+  const drawings: Drawing[] = [
+    { kind: "rect", x0: 0, y0: 0, x1: 10, y1: 10, ...base },
+    { kind: "line", x0: 0, y0: 20, x1: 10, y1: 20, ...base },
+    { kind: "ellipse", x0: 20, y0: 0, x1: 30, y1: 10, ...base },
+    { kind: "text", x0: 5, y0: 40, text: "Note", ...base },
+    { kind: "rect", x0: 8, y0: 8, x1: 12, y1: 12, ...base }, // over the first: drawn last, picked first
+  ];
+  // 10 px a unit, and a text's box as Plotly drew it.
+  const toPx = (x: number, y: number) => ({ x: x * 10, y: y * 10 });
+  const fromPx = (p: { x: number; y: number }) => ({ x: p.x / 10, y: p.y / 10 });
+  const textBox = (k: number) => (k === 3 ? ([40, 390, 60, 410] as [number, number, number, number]) : undefined);
+  const at = (x: number, y: number) => drawingAt(drawings, { x, y }, toPx, textBox);
+  deepStrictEqual(
+    [at(50, 50), at(100, 100), at(50, 203), at(250, 50), at(201, 1), at(50, 400), at(50, 300)],
+    [0, 4, 1, 2, undefined, 3, undefined],
+  );
+  // Dragged: every place moved as much on screen (on a log axis too, the view's conversions).
+  deepStrictEqual(moved(drawings[1], 20, -50, toPx, fromPx), { ...drawings[1], x0: 2, y0: 15, x1: 12, y1: 15 });
+  deepStrictEqual(moved(drawings[3], 10, 0, toPx, fromPx), { ...drawings[3], x0: 6 });
+  // A line's two ends, a shape's four corners, a text none; a handle sets its two places.
+  deepStrictEqual(
+    drawings.map((d) => handlesOf(d).length),
+    [4, 2, 4, 0, 4],
+  );
+  deepStrictEqual(resized(drawings[0], ["x1", "y0"], { x: 15, y: -2 }), { ...drawings[0], x1: 15, y0: -2 });
+});
+
+// Upstream 1.1.2: very small numbers in one notation, and hand-placed items kept short.
+check("very small numbers are written in e notation, hand-placed ones to 6 figures", () => {
+  strictEqual(num(1.559e-7), "1.559e-7");
+  strictEqual(num(0.00012), "0.00012");
+  strictEqual(num(5.5e-5), "5.5e-5");
+  strictEqual(placed(0.13642857142857143), 0.136429);
+  strictEqual(placed(12), 12);
+});
+
+// Upstream 1.1.2: a bracket without its ends, and one moved up by hand.
+check("a significance bracket draws without its ends, and keeps its hand-set shift", () => {
+  const file = {
+    app: "titer",
+    project: {
+      nodes: {
+        t1: {
+          id: "t1",
+          type: "table",
+          name: "T",
+          parentId: null,
+          tableType: "column",
+          data: { columns: ["Title", "A", "B"], rows: [] },
+        },
+        g1: {
+          id: "g1",
+          type: "graph",
+          name: "Plot",
+          parentId: "t1",
+          graphType: "box-violin",
+          graphOptions: {
+            sigEnds: false,
+            sigShifts: { "A\u0000B": 2 },
+          },
+        },
+      },
+    },
+  };
+  const { project } = read(JSON.stringify(file));
+  const options = project.nodes.g1.graphOptions!;
+  strictEqual(options.sigEnds, false);
+  deepStrictEqual(options.sigShifts, { "A\u0000B": 2 });
+  const again = read(serializeProjectFile(project));
+  deepStrictEqual(again.project.nodes.g1.graphOptions!.sigShifts, { "A\u0000B": 2 });
+});
+
 check("cell colors from older files become their graphs' point colors", () => {
   const file = JSON.parse(serializeProjectFile(payload));
   file.project.nodes.t1.data.pointColors = { "Y1#1": "Green" };
@@ -14820,6 +15085,25 @@ check("a column whose name holds ':' keeps its points' styles when renamed", () 
   deepStrictEqual(o.points, { "Low#0": { color: "#ff0000" } });
   const kept = followTable(node, { renamed: { Dose: "X" } }, ["Title", "Dose: 5", "X"]).graphOptions!;
   deepStrictEqual(kept.points, { "Dose: 5#0": { color: "#ff0000" } });
+});
+
+// Upstream 1.1.2: a bracket's hand-set shift follows its comparison's rename.
+check("a significance bracket's shift follows a table rename", () => {
+  const node: ProjectNode = {
+    id: "g",
+    type: "graph",
+    name: "G",
+    parentId: "t",
+    graphType: "box-violin",
+    graphOptions: {
+      ...DEFAULT_GRAPH_OPTIONS,
+      sigPairs: ["A\u0000B"],
+      sigShifts: { "A\u0000B": 2 },
+    },
+  };
+  const o = followTable(node, { renamed: { A: "A2" } }, ["Title", "A2", "B"]).graphOptions!;
+  deepStrictEqual(o.sigPairs, ["A2\u0000B"]);
+  deepStrictEqual(o.sigShifts, { "A2\u0000B": 2 });
 });
 
 check("comparing groups asks equal SDs, then offers the comparisons that fit and a control", () => {
@@ -34341,6 +34625,44 @@ check("the Match popup menu anchors on the button's live rect, clamped to the vi
   const native = readFileSync(fileURLToPath(new URL("../src/native.ts", import.meta.url)), "utf8");
   ok(native.includes("Math.min(Math.max(event.clientX, 0), window.innerWidth - 1)"));
   ok(native.includes("Math.min(Math.max(event.clientY, 0), window.innerHeight - 1)"));
+});
+
+// Upstream 1.1.2: Match copies a graph's significance brackets, and the small ports
+// around it — an export name that can't hold "/" or ":", a pick-list that closes on
+// a press outside it, one update check per launch, a project that can't open saying
+// why, and format-panel numbers with their units on shared stepper columns.
+check("Match copies significance brackets; export, dialog, updates and panel carry the 1.1.2 ports", () => {
+  const significance = PROPERTIES.find((p) => p.id === "significance");
+  deepStrictEqual(significance?.keys, ["sigDisplay", "sigEnds"]);
+  const readSource = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
+  const graphExport = readSource("../src/views/graphs/graph-export.ts");
+  strictEqual((graphExport.match(/name\.replace\(\/\[\/:]\/g, "-"/g) ?? []).length, 2);
+  const dialog = readSource("../src/ui/dialog.tsx");
+  ok(dialog.includes("closesOutside?: boolean;"));
+  ok(dialog.includes("if (!closesOutside || e.target !== e.currentTarget) return;"));
+  const modal = readSource("../src/components/universal-modal.tsx");
+  ok(modal.includes("closesOutside>"));
+  const updates = readSource("../src/updates.ts");
+  ok(updates.includes("if (isNative && !(await firstLaunchCheck())) return;"));
+  ok(updates.includes("readStored(CHECKED_KEY"));
+  const native = readSource("../src/native.ts");
+  ok(native.includes('export const firstLaunchCheck = () => (isNative ? invoke<boolean>("first_launch_check")'));
+  ok(native.includes('export type OpenFailure = { kind: "gone"; path: string } | { kind: "failed"; message: string };'));
+  const mainRs = readSource("../src-tauri/src/main.rs");
+  ok(mainRs.includes("pub enum OpenFailure {"));
+  ok(mainRs.includes("pub fn first_launch_check() -> bool {"));
+  ok(mainRs.includes("first_launch_check,"));
+  const inspector = readSource("../src/components/inspector.tsx");
+  ok(inspector.includes('export const SETTING_LINE = "flex min-h-6 items-center justify-between gap-2";'));
+  ok(inspector.includes('export const STEPPER_COLUMNS = "grid shrink-0 grid-cols-[1.5rem_2.25rem_1.5rem] items-center gap-1";'));
+  ok(inspector.includes('label.replace(/ \\(.*\\)$/, "")'));
+  const panel = readSource("../src/views/graphs/format-panel.tsx");
+  ok(panel.includes('label="Size (px)"'));
+  ok(panel.includes('label="Font size (px)"'));
+  ok(panel.includes('label={`${shown} title spacing (px)`}'));
+  const sections = readSource("../src/views/graphs/format-sections.tsx");
+  ok(sections.includes('label="Bracket ends"'));
+  ok(sections.includes('label="Caps (px)"'));
 });
 
 check("Open Recent loads FileHandle entries, migrating legacy plain paths", () => {
