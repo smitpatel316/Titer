@@ -50,6 +50,7 @@ import {
   type OllamaStatus,
 } from "../src/lib/ollama";
 import { AiChatSession } from "../src/lib/ai-chat-session";
+import { AI_CHAT_PROVIDERS, type AiProviderId, type HostedAiProviderId } from "../src/lib/ai-providers";
 import { applyWand, wandExamples, wandReportMessage } from "../src/lib/wand";
 import {
   TEMPLATES,
@@ -60063,18 +60064,21 @@ check("flow-608: Preferences offers a FlowJo switch that turns the module on and
 /** A scripted stand-in for the Rust `ai_*` commands. Every call is
  *  recorded, so a pin can assert that no traffic happened. */
 class MockAiTransport implements AiChatTransport {
-  async connectHosted(provider: "openai" | "anthropic" | "gemini", apiKey: string): Promise<string[]> {
+  async connectHosted(provider: HostedAiProviderId, apiKey: string, endpoint?: string): Promise<string[]> {
     this.calls.push(`connect:${provider}`);
+    this.lastConnectEndpoint = endpoint;
     if (apiKey !== "test-key") throw new Error("credential must never reach the UI");
     return [`${provider}-mock`];
   }
 
-  async disconnectHosted(provider: "openai" | "anthropic" | "gemini"): Promise<void> {
+  async disconnectHosted(provider: HostedAiProviderId): Promise<void> {
     this.calls.push(`disconnect:${provider}`);
   }
 
   lastProvider: string | null = null;
   lastAllowHosted: boolean | undefined;
+  lastConnectEndpoint: string | undefined;
+  lastChatEndpoint: string | null = null;
 
   calls: string[] = [];
   statusResult: OllamaStatus = { version: "0.40.14", cloudDisabled: true, cloudSource: "none" };
@@ -60107,15 +60111,17 @@ class MockAiTransport implements AiChatTransport {
   }
 
   async chat(
-    provider: "ollama-local" | "openai" | "anthropic" | "gemini",
+    provider: AiProviderId,
     model: string,
     messages: ChatMessage[],
     events: ChatEvents,
     allowHosted?: boolean,
+    endpoint?: string,
   ): Promise<ChatHandle> {
     this.calls.push("chat");
     this.lastProvider = provider;
     this.lastAllowHosted = allowHosted;
+    this.lastChatEndpoint = endpoint ?? null;
     this.lastChatModel = model;
     this.lastChatMessages = messages;
     this.capturedEvents = events;
@@ -60393,6 +60399,74 @@ check("seq 462 storage: no transcript reaches project storage or logs", async ()
     ok(!source.includes("project-file"), `${file} imports the project file`);
     ok(!source.includes("serializeProjectFile"), `${file} serializes a project`);
   }
+});
+
+check("seq 462 open providers: the provider list covers the named providers and the generic endpoint", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const ids = Object.keys(AI_CHAT_PROVIDERS);
+  strictEqual(ids[0], "ollama-local", "Ollama stays the default provider");
+  for (const [id, label, destination] of [
+    ["openrouter", "OpenRouter", "OpenRouter API"],
+    ["deepseek", "DeepSeek", "DeepSeek API"],
+    ["qwen", "Qwen (Alibaba)", "Qwen API (Alibaba Cloud Model Studio)"],
+    ["kimi", "Kimi (Moonshot)", "Moonshot API"],
+    ["glm", "GLM (Zhipu)", "GLM API (Zhipu Z.ai)"],
+    ["muse", "Muse (Meta)", "Meta Model API"],
+    ["custom-openai", "Custom (OpenAI-compatible)", "Custom endpoint"],
+  ] as const) {
+    ok(ids.includes(id), `provider list is missing ${id}`);
+    strictEqual(AI_CHAT_PROVIDERS[id].label, label, `${id} label`);
+    strictEqual(AI_CHAT_PROVIDERS[id].destination, destination, `${id} destination`);
+  }
+  // The panel offers the endpoint input only for the generic provider,
+  // and the consent names the actual destination.
+  const panel = readFileSync(join(root, "src/components/ai-chat-panel.tsx"), "utf8");
+  ok(panel.includes('aria-label="Custom endpoint URL"'), "panel has no custom endpoint input");
+  ok(panel.includes("chat.endpoint"), "panel never shows the connected custom endpoint");
+  // The native transport passes the endpoint through, and the shell
+  // opens each named provider's key page — and no other address.
+  const native = readFileSync(join(root, "src/native.ts"), "utf8");
+  const main = readFileSync(join(root, "src-tauri/src/main.rs"), "utf8");
+  for (const [link, url] of [
+    ["openrouter-api-key", "https://openrouter.ai/keys"],
+    ["deepseek-api-key", "https://platform.deepseek.com/api_keys"],
+    ["qwen-api-key", "https://bailian.console.aliyun.com/?tab=model#/api-key"],
+    ["kimi-api-key", "https://platform.moonshot.ai/console/api-keys"],
+    ["glm-api-key", "https://z.ai/manage-apikey/apikey-list"],
+    ["muse-api-key", "https://dev.meta.ai/"],
+  ] as const) {
+    ok(native.includes(`"${link}"`), `openLink has no ${link} target`);
+    ok(main.includes(`"${link}" =>`), `shell has no ${link} target`);
+    ok(main.includes(url), `shell key page for ${link} is not ${url}`);
+  }
+});
+
+check("seq 462 open providers: a custom endpoint connects, sends only with consent, and stays scoped to its URL", async () => {
+  const transport = new MockAiTransport();
+  const session = mockAiSession(transport);
+  session.selectProvider("custom-openai");
+  await session.connect("test-key", "https://api.example.com/v1/");
+  strictEqual(session.getSnapshot().connection, "hosted");
+  strictEqual(session.getSnapshot().endpoint, "https://api.example.com/v1/");
+  strictEqual(transport.lastConnectEndpoint, "https://api.example.com/v1/");
+  session.selectModel("custom-openai-mock");
+  await session.send("This must not go out");
+  strictEqual(transport.lastChatEndpoint, null, "Send reached the transport without consent");
+  strictEqual(transport.lastProvider, null);
+  session.setAllowHosted(true);
+  await session.send("Explain this");
+  strictEqual(transport.lastProvider, "custom-openai");
+  strictEqual(transport.lastAllowHosted, true);
+  strictEqual(transport.lastChatEndpoint, "https://api.example.com/v1/");
+  // A named provider connects without an endpoint, and switching away
+  // drops the custom URL with the connection.
+  session.selectProvider("openrouter");
+  strictEqual(session.getSnapshot().endpoint, null);
+  ok(transport.calls.includes("disconnect:custom-openai"));
+  await session.connect("test-key");
+  strictEqual(transport.lastConnectEndpoint, undefined);
+  strictEqual(session.getSnapshot().connection, "hosted");
+  strictEqual(session.getSnapshot().endpoint, null);
 });
 
 let failed = 0;

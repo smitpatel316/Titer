@@ -61,7 +61,9 @@ export interface AiChatTransport {
   status(provider: "ollama-local"): Promise<OllamaStatus>;
   tags(provider: "ollama-local"): Promise<string[]>;
   show(provider: "ollama-local", model: string): Promise<string[]>;
-  connectHosted(provider: HostedAiProviderId, apiKey: string): Promise<string[]>;
+  /** `endpoint` is the generic provider's base URL only; named
+   *  providers always use their baked-in address. */
+  connectHosted(provider: HostedAiProviderId, apiKey: string, endpoint?: string): Promise<string[]>;
   disconnectHosted(provider: HostedAiProviderId): Promise<void>;
   chat(
     provider: AiProviderId,
@@ -69,6 +71,7 @@ export interface AiChatTransport {
     messages: ChatMessage[],
     events: ChatEvents,
     allowHosted?: boolean,
+    endpoint?: string,
   ): Promise<ChatHandle>;
 }
 

@@ -1,12 +1,12 @@
 // Native IPC and session ownership for the project-window AI sidebar.
 use crate::ai_provider::{
-    ai_client, chat_request, http_client, list_hosted_models, service_target, supported_ollama_version, validate_chat,
-    AiProvider, ChatMessage, OLLAMA_BASE,
+    ai_client, chat_request, http_client, list_hosted_models, service_target, supported_ollama_version,
+    validate_chat, validate_custom_endpoint, AiProvider, ChatMessage, OLLAMA_BASE,
 };
 use futures_util::StreamExt;
 use genai::{
     chat::{ChatOptions, ChatStreamEvent, StreamChunk},
-    resolver::AuthData,
+    resolver::{AuthData, Endpoint},
     Client,
 };
 use serde::{Deserialize, Serialize};
@@ -20,6 +20,11 @@ use tokio_util::sync::CancellationToken;
 #[derive(Clone)]
 struct HostedConnection {
     provider: AiProvider,
+    /// The base URL the key was verified against. For named providers
+    /// the baked-in address; for the generic provider the validated
+    /// user URL. The connection is keyed by (provider, endpoint): a
+    /// chat must present the same endpoint it connected with.
+    endpoint: Endpoint,
     auth: AuthData,
     models: Vec<String>,
 }
@@ -42,13 +47,18 @@ impl WindowChats {
         provider: AiProvider,
         model: &str,
         allow_hosted: bool,
+        endpoint: &Endpoint,
     ) -> Result<AuthData, String> {
         if !allow_hosted {
             return Err("Allow this chat to send messages to the selected provider first.".into());
         }
         self.hosted
             .get(label)
-            .filter(|connection| connection.provider == provider && connection.models.iter().any(|name| name == model))
+            .filter(|connection| {
+                connection.provider == provider
+                    && connection.endpoint.base_url() == endpoint.base_url()
+                    && connection.models.iter().any(|name| name == model)
+            })
             .map(|connection| connection.auth.clone())
             .ok_or_else(|| "Reconnect and choose a model for this provider.".into())
     }
@@ -73,18 +83,29 @@ pub async fn ai_connect_hosted(
     window: WebviewWindow,
     provider: AiProvider,
     api_key: String,
+    endpoint: Option<String>,
 ) -> Result<Vec<String>, String> {
     let key = api_key.trim();
     if provider == AiProvider::Ollama || key.is_empty() || key.len() > 4096 || key.chars().any(char::is_whitespace) {
         return Err("Enter a valid provider API key.".into());
     }
+    // The generic provider's URL is validated here, before any request
+    // goes to it; named providers always use their baked-in address.
+    let custom_endpoint = match endpoint {
+        Some(raw) => Some(validate_custom_endpoint(&raw)?),
+        None => None,
+    };
+    let resolved = provider.resolve_endpoint(custom_endpoint)?;
     let auth = AuthData::from_single(key);
-    let models = list_hosted_models(&ai_client(false)?, provider, provider.endpoint(), auth.clone()).await?;
+    let models = list_hosted_models(&ai_client(false)?, provider, resolved.clone(), auth.clone()).await?;
     let mut windows = window_chats().lock().map_err(|_| "Could not save the connection.".to_string())?;
     if window.app_handle().get_webview_window(window.label()).is_none() {
         return Err("The project window closed.".into());
     }
-    windows.hosted.insert(window.label().to_string(), HostedConnection { provider, auth, models: models.clone() });
+    windows.hosted.insert(
+        window.label().to_string(),
+        HostedConnection { provider, endpoint: resolved, auth, models: models.clone() },
+    );
     Ok(models)
 }
 
@@ -236,9 +257,15 @@ pub async fn ai_chat_start(
     model: String,
     messages: Vec<ChatMessage>,
     allow_hosted: bool,
+    endpoint: Option<String>,
     on_event: Channel<AiChatChunk>,
 ) -> Result<(), String> {
     validate_chat(provider, &model, &messages)?;
+    let custom_endpoint = match endpoint {
+        Some(raw) => Some(validate_custom_endpoint(&raw)?),
+        None => None,
+    };
+    let resolved = provider.resolve_endpoint(custom_endpoint)?;
     let label = window.label().to_string();
     let cancel = CancellationToken::new();
     let auth = {
@@ -252,7 +279,7 @@ pub async fn ai_chat_start(
         let auth = if provider == AiProvider::Ollama {
             AuthData::None
         } else {
-            windows.hosted_auth(&label, provider, &model, allow_hosted)?
+            windows.hosted_auth(&label, provider, &model, allow_hosted, &resolved)?
         };
         windows.active.insert(label.clone(), ActiveChat { request_id: request_id.clone(), cancel: cancel.clone() });
         auth
@@ -262,7 +289,7 @@ pub async fn ai_chat_start(
         let outcome = tokio::select! {
             biased;
             _ = cancel.cancelled() => None,
-            result = stream_chat(client, provider, model, auth, messages, &on_event) => Some(result),
+            result = stream_chat(client, provider, model, auth, resolved, messages, &on_event) => Some(result),
         };
         if let Ok(mut windows) = window_chats().lock() {
             if windows.active.get(&label).is_some_and(|active| active.request_id == request_id) {
@@ -281,6 +308,7 @@ async fn stream_chat(
     provider: AiProvider,
     model: String,
     auth: AuthData,
+    endpoint: Endpoint,
     messages: Vec<ChatMessage>,
     channel: &Channel<AiChatChunk>,
 ) -> Result<(), String> {
@@ -303,7 +331,7 @@ async fn stream_chat(
     let options = ChatOptions::default().with_max_tokens(4096);
     let mut stream = client
         .exec_chat_stream(
-            service_target(provider, model, auth),
+            service_target(provider, model, auth, endpoint),
             request,
             (provider != AiProvider::Ollama).then_some(&options),
         )
@@ -345,21 +373,41 @@ mod tests {
 
     #[test]
     fn hosted_credentials_are_window_and_provider_scoped_and_require_consent() {
+        let openai_endpoint = Endpoint::from_static("https://api.openai.com/v1/");
+        let other_endpoint = Endpoint::from_static("https://api.example.com/v1/");
         let mut windows = WindowChats::default();
         windows.hosted.insert(
             "project-1".into(),
             HostedConnection {
                 provider: AiProvider::OpenAi,
+                endpoint: openai_endpoint.clone(),
                 auth: AuthData::from_single("test-only"),
                 models: vec!["gpt-test".into()],
             },
         );
-        assert!(windows.hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", true).is_ok());
-        assert!(windows.hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", false).is_err());
-        assert!(windows.hosted_auth("project-2", AiProvider::OpenAi, "gpt-test", true).is_err());
-        assert!(windows.hosted_auth("project-1", AiProvider::OpenAi, "gpt-other", true).is_err());
-        assert!(windows.hosted_auth("project-1", AiProvider::Anthropic, "gpt-test", true).is_err());
+        assert!(windows
+            .hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", true, &openai_endpoint)
+            .is_ok());
+        assert!(windows
+            .hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", false, &openai_endpoint)
+            .is_err());
+        assert!(windows
+            .hosted_auth("project-2", AiProvider::OpenAi, "gpt-test", true, &openai_endpoint)
+            .is_err());
+        assert!(windows
+            .hosted_auth("project-1", AiProvider::OpenAi, "gpt-other", true, &openai_endpoint)
+            .is_err());
+        assert!(windows
+            .hosted_auth("project-1", AiProvider::Anthropic, "gpt-test", true, &openai_endpoint)
+            .is_err());
+        // Same provider and model, different endpoint: not the same
+        // connection — a chat must present the endpoint it connected with.
+        assert!(windows
+            .hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", true, &other_endpoint)
+            .is_err());
         windows.hosted.remove("project-1");
-        assert!(windows.hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", true).is_err());
+        assert!(windows
+            .hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", true, &openai_endpoint)
+            .is_err());
     }
 }

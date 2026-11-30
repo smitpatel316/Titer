@@ -2110,6 +2110,12 @@ fn open_link(link: String) {
         "openai-api-key" => c"https://platform.openai.com/api-keys",
         "anthropic-api-key" => c"https://platform.claude.com/settings/keys",
         "gemini-api-key" => c"https://aistudio.google.com/api-keys",
+        "muse-api-key" => c"https://dev.meta.ai/",
+        "openrouter-api-key" => c"https://openrouter.ai/keys",
+        "deepseek-api-key" => c"https://platform.deepseek.com/api_keys",
+        "qwen-api-key" => c"https://bailian.console.aliyun.com/?tab=model#/api-key",
+        "kimi-api-key" => c"https://platform.moonshot.ai/console/api-keys",
+        "glm-api-key" => c"https://z.ai/manage-apikey/apikey-list",
         _ => return,
     };
     unsafe {
@@ -2339,6 +2345,12 @@ fn open_link(link: String) {
         "openai-api-key" => "https://platform.openai.com/api-keys",
         "anthropic-api-key" => "https://platform.claude.com/settings/keys",
         "gemini-api-key" => "https://aistudio.google.com/api-keys",
+        "muse-api-key" => "https://dev.meta.ai/",
+        "openrouter-api-key" => "https://openrouter.ai/keys",
+        "deepseek-api-key" => "https://platform.deepseek.com/api_keys",
+        "qwen-api-key" => "https://bailian.console.aliyun.com/?tab=model#/api-key",
+        "kimi-api-key" => "https://platform.moonshot.ai/console/api-keys",
+        "glm-api-key" => "https://z.ai/manage-apikey/apikey-list",
         _ => return,
     };
     let _ = std::process::Command::new("xdg-open").arg(url).spawn();

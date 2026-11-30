@@ -34,6 +34,9 @@ export interface AiChatAttachment {
 export interface AiChatSnapshot {
   provider: AiProviderId;
   allowHosted: boolean;
+  /** The generic provider's connected base URL, if any — the
+   *  destination the consent names. Null for every other provider. */
+  endpoint: string | null;
   conversationEpoch: number;
   connection: AiChatConnection;
   version: string | null;
@@ -57,6 +60,10 @@ export class AiChatSession {
   private readonly transport: AiChatTransport;
   private provider: AiProviderId = "ollama-local";
   private allowHosted = false;
+  /** The base URL the generic provider connected with. Part of the
+   *  connection identity: a chat must present the same endpoint it
+   *  connected with, and switching providers drops it. */
+  private connectedEndpoint: string | null = null;
   private conversationEpoch = 0;
   private readonly readPersistedModel: () => string | null;
   private readonly persistModel: (model: string | null) => void;
@@ -97,6 +104,7 @@ export class AiChatSession {
     return {
       provider: this.provider,
       allowHosted: this.allowHosted,
+      endpoint: this.connectedEndpoint,
       conversationEpoch: this.conversationEpoch,
       connection: this.connection,
       version: this.version,
@@ -141,6 +149,7 @@ export class AiChatSession {
         this.onChange();
       });
     }
+    this.connectedEndpoint = null;
     this.discardConversation();
     this.connection = "idle";
     this.version = null;
@@ -156,17 +165,19 @@ export class AiChatSession {
     this.onChange();
   }
 
-  async connect(apiKey?: string): Promise<void> {
+  async connect(apiKey?: string, endpoint?: string): Promise<void> {
     if (this.connection === "checking" || this.pending) return;
     this.connection = "checking";
     this.error = null;
     this.onChange();
     if (this.provider !== "ollama-local") {
       try {
-        this.models = await this.transport.connectHosted(this.provider, apiKey ?? "");
+        this.models = await this.transport.connectHosted(this.provider, apiKey ?? "", endpoint);
+        this.connectedEndpoint = this.provider === "custom-openai" ? (endpoint ?? null) : null;
         this.connection = "hosted";
       } catch {
         this.models = [];
+        this.connectedEndpoint = null;
         this.connection = "idle";
         this.error = "Could not connect. Check the provider API key, API access, and connection.";
       }
@@ -226,7 +237,7 @@ export class AiChatSession {
       : verification !== null && canSend(verification, model, text, this.pending);
     if (!ready || model === null) {
       this.error = hosted
-        ? `Connect and allow sending to ${AI_CHAT_PROVIDERS[this.provider].destination} first.`
+        ? `Connect and allow sending to ${this.connectedEndpoint ?? AI_CHAT_PROVIDERS[this.provider].destination} first.`
         : "Connect to local Ollama and choose a model first.";
       this.onChange();
       return;
@@ -283,6 +294,7 @@ export class AiChatSession {
           },
         },
         hosted && this.allowHosted,
+        this.connectedEndpoint ?? undefined,
       );
     } catch {
       // The transport failed before the stream started: drop the empty

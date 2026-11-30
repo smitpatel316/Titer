@@ -13,7 +13,7 @@ import {
 } from "@assistant-ui/react";
 import { ChatCircleIcon, PaperPlaneTiltIcon, StopIcon, TrashIcon } from "@phosphor-icons/react";
 import { Button, Input } from "../ui/controls";
-import { AI_CHAT_PROVIDERS, type AiProviderId, type HostedAiProviderId } from "../lib/ai-providers";
+import { AI_CHAT_PROVIDERS, type AiProviderId, type KeyPageAiProviderId } from "../lib/ai-providers";
 import { buildResultSnapshot, type ResultSnapshot } from "../lib/ai-chat-snapshot";
 import { OLLAMA_MIN_VERSION } from "../lib/ollama";
 import type { AiChatMessage } from "../lib/ai-chat-session";
@@ -38,6 +38,10 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
 
   const snapshot = activeNode ? buildResultSnapshot(activeNode) : null;
   const provider = AI_CHAT_PROVIDERS[chat.provider];
+  // For the generic provider the destination is the connected base
+  // URL, not a brand name — the consent names the actual address.
+  const destination =
+    chat.provider === "custom-openai" ? (chat.endpoint ?? provider.destination) : provider.destination;
   const connected = chat.connection === "local" || chat.connection === "hosted";
   const canSend = connected && chat.selectedModel !== null && (chat.connection !== "hosted" || chat.allowHosted);
 
@@ -142,7 +146,7 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
               )
             )}
             <p className="text-small text-secondary">
-              To: {provider.destination} · Model: {chat.selectedModel ?? "—"} · Attachment:{" "}
+              To: {destination} · Model: {chat.selectedModel ?? "—"} · Attachment:{" "}
               {chat.attachment ? "included" : "none"}
             </p>
             <ComposerPrimitive.Root className="flex items-end gap-2">
@@ -237,15 +241,27 @@ const providerKeyLink = {
   openai: "openai-api-key",
   anthropic: "anthropic-api-key",
   gemini: "gemini-api-key",
-} as const satisfies Record<HostedAiProviderId, Parameters<typeof openLink>[0]>;
+  muse: "muse-api-key",
+  openrouter: "openrouter-api-key",
+  deepseek: "deepseek-api-key",
+  qwen: "qwen-api-key",
+  kimi: "kimi-api-key",
+  glm: "glm-api-key",
+} as const satisfies Record<KeyPageAiProviderId, Parameters<typeof openLink>[0]>;
 
 function ProviderConnection({ chat }: { chat: AiChatContextValue }) {
   const [apiKey, setApiKey] = React.useState("");
+  const [endpoint, setEndpoint] = React.useState("");
   const provider = AI_CHAT_PROVIDERS[chat.provider];
   const local = chat.provider === "ollama-local";
+  const custom = chat.provider === "custom-openai";
+  const destination = custom ? (chat.endpoint ?? provider.destination) : provider.destination;
   const connected = chat.connection === "local" || chat.connection === "hosted";
   const checking = chat.connection === "checking";
-  const keyLink = chat.provider === "ollama-local" ? null : providerKeyLink[chat.provider];
+  const keyLink =
+    chat.provider === "ollama-local" || chat.provider === "custom-openai"
+      ? null
+      : providerKeyLink[chat.provider];
   const localFailure: Record<string, string> = {
     unavailable: "Ollama isn’t running on this computer.",
     "cloud-enabled": "Turn off Ollama’s cloud features and restart Ollama.",
@@ -276,6 +292,7 @@ function ProviderConnection({ chat }: { chat: AiChatContextValue }) {
           disabled={checking || chat.pending}
           onChange={(event) => {
             setApiKey("");
+            setEndpoint("");
             chat.selectProvider(event.target.value as AiProviderId);
           }}
         >
@@ -322,7 +339,7 @@ function ProviderConnection({ chat }: { chat: AiChatContextValue }) {
                 disabled={chat.pending}
                 onChange={(event) => chat.setAllowHosted(event.target.checked)}
               />
-              Allow sending messages and conversation history to {provider.destination}. API charges and provider
+              Allow sending messages and conversation history to {destination}. API charges and provider
               privacy policies apply.
             </label>
           )}
@@ -346,14 +363,37 @@ function ProviderConnection({ chat }: { chat: AiChatContextValue }) {
             event.preventDefault();
             const key = apiKey.trim();
             if (!key || checking) return;
+            const url = endpoint.trim();
+            if (custom && !url) return;
             setApiKey("");
-            void chat.connect(key);
+            void chat.connect(key, custom ? url : undefined);
           }}
         >
           <p className="text-small text-secondary">
-            Use a {provider.label} developer API key. This connection lasts until you close the project window or
-            disconnect. API billing is handled separately by the provider.
+            {custom ? (
+              <>
+                Use any OpenAI-compatible API: enter its base URL and an API key for it. Messages go to that
+                address only. This connection lasts until you close the project window or disconnect.
+              </>
+            ) : (
+              <>
+                Use a {provider.label} developer API key. This connection lasts until you close the project window
+                or disconnect. API billing is handled separately by the provider.
+              </>
+            )}
           </p>
+          {custom && (
+            <Input
+              aria-label="Custom endpoint URL"
+              type="url"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="https://api.example.com/v1/"
+              value={endpoint}
+              disabled={checking}
+              onChange={(event) => setEndpoint(event.target.value)}
+            />
+          )}
           <div className="flex gap-2">
             <Input
               aria-label={`${provider.label} API key`}
@@ -365,7 +405,7 @@ function ProviderConnection({ chat }: { chat: AiChatContextValue }) {
               disabled={checking}
               onChange={(event) => setApiKey(event.target.value)}
             />
-            <Button type="submit" disabled={checking || !apiKey.trim()}>
+            <Button type="submit" disabled={checking || !apiKey.trim() || (custom && !endpoint.trim())}>
               Connect
             </Button>
           </div>
@@ -377,6 +417,12 @@ function ProviderConnection({ chat }: { chat: AiChatContextValue }) {
             >
               Get an API key
             </button>
+          )}
+          {custom && (
+            <p className="text-small text-secondary">
+              Get an API key from the provider at that address — there is no single key page for a custom
+              endpoint.
+            </p>
           )}
         </form>
       )}

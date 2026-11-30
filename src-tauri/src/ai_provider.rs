@@ -23,31 +23,103 @@ pub enum AiProvider {
     Anthropic,
     #[serde(rename = "gemini")]
     Gemini,
+    /// Meta Model API (dev.meta.ai): the HTTP API behind Muse Code.
+    /// OpenAI-compatible Chat Completions at https://api.meta.ai/v1/
+    /// with a Bearer MODEL_API_KEY — no genai adapter exists for it,
+    /// so it rides the OpenAI adapter like the other named providers.
+    /// This is the API, not the `muse` CLI agent: driving that agent
+    /// (ACP/CLI subprocess, executes code) stays out of this lane.
+    #[serde(rename = "muse")]
+    Muse,
+    #[serde(rename = "openrouter")]
+    OpenRouter,
+    #[serde(rename = "deepseek")]
+    DeepSeek,
+    #[serde(rename = "qwen")]
+    Qwen,
+    #[serde(rename = "kimi")]
+    Kimi,
+    #[serde(rename = "glm")]
+    Glm,
+    /// Any OpenAI-compatible API: the endpoint comes from the user, not
+    /// a constant. The adapter is OpenAI's — genai documents it for
+    /// OpenAI-compatible APIs — and the URL is validated before any
+    /// request (see `validate_custom_endpoint`).
+    #[serde(rename = "custom-openai")]
+    Custom,
 }
 
 impl AiProvider {
-    pub(crate) fn route(self) -> (AdapterKind, &'static str) {
+    pub(crate) fn adapter_kind(self) -> AdapterKind {
         match self {
-            Self::Ollama => (AdapterKind::Ollama, "http://127.0.0.1:11434/"),
-            Self::OpenAi => (AdapterKind::OpenAI, "https://api.openai.com/v1/"),
-            Self::Anthropic => (AdapterKind::Anthropic, "https://api.anthropic.com/v1/"),
-            Self::Gemini => (AdapterKind::Gemini, "https://generativelanguage.googleapis.com/v1beta/"),
+            Self::Ollama => AdapterKind::Ollama,
+            Self::OpenAi => AdapterKind::OpenAI,
+            Self::Anthropic => AdapterKind::Anthropic,
+            Self::Gemini => AdapterKind::Gemini,
+            Self::Muse => AdapterKind::OpenAI,
+            Self::OpenRouter => AdapterKind::OpenRouter,
+            Self::DeepSeek => AdapterKind::DeepSeek,
+            Self::Qwen => AdapterKind::Aliyun,
+            Self::Kimi => AdapterKind::Kimi,
+            Self::Glm => AdapterKind::Zai,
+            Self::Custom => AdapterKind::OpenAI,
         }
     }
 
-    pub(crate) fn endpoint(self) -> Endpoint {
-        Endpoint::from_static(self.route().1)
+    /// The baked-in base URL, with its trailing slash. `None` for
+    /// Custom: the user supplies the endpoint, and it is validated by
+    /// `validate_custom_endpoint`. These are genai's own defaults for
+    /// the named adapters (see `genai::adapter::Adapter::default_endpoint`).
+    pub(crate) fn default_endpoint(self) -> Option<&'static str> {
+        match self {
+            Self::Ollama => Some("http://127.0.0.1:11434/"),
+            Self::OpenAi => Some("https://api.openai.com/v1/"),
+            Self::Anthropic => Some("https://api.anthropic.com/v1/"),
+            Self::Gemini => Some("https://generativelanguage.googleapis.com/v1beta/"),
+            Self::Muse => Some("https://api.meta.ai/v1/"),
+            Self::OpenRouter => Some("https://openrouter.ai/api/v1/"),
+            Self::DeepSeek => Some("https://api.deepseek.com/v1/"),
+            Self::Qwen => Some("https://dashscope.aliyuncs.com/compatible-mode/v1/"),
+            Self::Kimi => Some("https://api.moonshot.ai/v1/"),
+            Self::Glm => Some("https://api.z.ai/api/paas/v4/"),
+            Self::Custom => None,
+        }
+    }
+
+    /// The endpoint a request goes to. Named providers always use
+    /// their baked-in address — a caller-supplied URL for one is a
+    /// caller error, rejected rather than silently ignored. Custom
+    /// requires the validated user URL.
+    pub(crate) fn resolve_endpoint(self, custom: Option<Endpoint>) -> Result<Endpoint, String> {
+        match self {
+            Self::Custom => custom.ok_or_else(|| "Enter the provider's base URL.".to_string()),
+            _ => {
+                if custom.is_some() {
+                    return Err("This provider uses its own address.".into());
+                }
+                Ok(Endpoint::from_static(self.default_endpoint().expect("named provider has an endpoint")))
+            }
+        }
     }
 
     pub(crate) fn is_text_model(self, name: &str) -> bool {
+        // Slash names (`vendor/model`) exist for Ollama, OpenRouter,
+        // and the generic endpoint; every other provider's model ids
+        // are slash-free.
+        let slash_ok = matches!(self, Self::Ollama | Self::OpenRouter | Self::Custom);
         if name.is_empty()
             || name.len() > 160
             || !name
                 .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b".-_:".contains(&c) || (self == Self::Ollama && c == b'/'))
+                .all(|c| c.is_ascii_alphanumeric() || b".-_:".contains(&c) || (slash_ok && c == b'/'))
         {
             return false;
         }
+        // Non-text model kinds, by name fragment. The named providers
+        // below share this blocklist; OpenAI and Gemini keep their own
+        // (unchanged) lists.
+        const NON_TEXT: [&str; 5] = ["embedding", "image", "audio", "tts", "realtime"];
+        let blocked = NON_TEXT.iter().any(|part| name.contains(part));
         match self {
             Self::Ollama => !matches!(name.rsplit(':').next(), Some(tag) if tag == "cloud" || tag.ends_with("-cloud")),
             Self::Anthropic => name.starts_with("claude-"),
@@ -65,8 +137,72 @@ impl AiProvider {
                         .iter()
                         .any(|part| name.contains(part))
             }
+            Self::OpenRouter => {
+                // OpenRouter ids are `vendor/model` — one slash, both
+                // sides non-empty.
+                let Some((vendor, model)) = name.split_once('/') else { return false };
+                !vendor.is_empty() && !model.is_empty() && !model.contains('/') && !blocked
+            }
+            Self::DeepSeek => name.starts_with("deepseek-") && !blocked,
+            Self::Qwen => name.starts_with("qwen-") && !blocked,
+            Self::Kimi => (name.starts_with("moonshot-") || name.starts_with("kimi-")) && !blocked,
+            Self::Glm => name.starts_with("glm-") && !blocked,
+            // Muse serves chat models (Wonder, Spark, Ember) plus
+            // image / voice-transcribe lines on the same API; the
+            // prefix admits the chat lines, the blocklist keeps the
+            // non-text ones out.
+            Self::Muse => {
+                name.starts_with("muse-") && !blocked && !name.contains("transcribe")
+            }
+            // The generic endpoint serves unknown catalogs: accept any
+            // well-formed id that is not a non-text kind.
+            Self::Custom => !blocked,
         }
     }
+}
+
+/// Longest base URL accepted for the generic provider: a typed URL is
+/// short; anything longer is a paste error, not an endpoint.
+const MAX_CUSTOM_ENDPOINT_LEN: usize = 2048;
+
+/// Validate a user-supplied base URL for the generic provider, before
+/// any request goes to it. `https` only — plain `http` only for
+/// loopback — no userinfo, no query, no fragment. Normalized to a
+/// trailing slash: genai appends `models` to the base by string
+/// concatenation and joins `chat/completions` onto it, so a missing
+/// slash would send `/v1models` / drop the last path segment. The
+/// path itself is the user's — a bare host stays a bare host; no
+/// `/v1/` is forced, since providers differ (`/v1/`, `/api/paas/v4/`,
+/// `/compatible-mode/v1/`, …).
+pub(crate) fn validate_custom_endpoint(raw: &str) -> Result<Endpoint, String> {
+    let url = raw.trim();
+    if url.is_empty() {
+        return Err("Enter the provider's base URL.".into());
+    }
+    if url.len() > MAX_CUSTOM_ENDPOINT_LEN {
+        return Err("That base URL is too long.".into());
+    }
+    let mut parsed = reqwest_ai::Url::parse(url)
+        .map_err(|_| "Enter a valid base URL, starting with https://.".to_string())?;
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("A base URL must not contain a username or password.".into());
+    }
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err("A base URL must not contain a query or fragment.".into());
+    }
+    let host = parsed.host_str().ok_or_else(|| "Enter a base URL with a host name.".to_string())?;
+    let is_loopback = host == "localhost"
+        || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback());
+    match parsed.scheme() {
+        "https" => {}
+        "http" if is_loopback => {}
+        _ => return Err("A base URL must use https (plain http only on this computer).".into()),
+    }
+    if !parsed.path().ends_with('/') {
+        let path = format!("{}/", parsed.path());
+        parsed.set_path(&path);
+    }
+    Ok(Endpoint::from_owned(parsed.to_string()))
 }
 
 /// One chat message, as the frontend sends it.
@@ -95,8 +231,13 @@ pub(crate) fn ai_client(streaming: bool) -> Result<Client, String> {
         .map_err(|_| "Could not start the AI connection.".to_string())
 }
 
-pub(crate) fn service_target(provider: AiProvider, model: String, auth: AuthData) -> ServiceTarget {
-    ServiceTarget { endpoint: provider.endpoint(), auth, model: ModelIden::new(provider.route().0, model) }
+pub(crate) fn service_target(
+    provider: AiProvider,
+    model: String,
+    auth: AuthData,
+    endpoint: Endpoint,
+) -> ServiceTarget {
+    ServiceTarget { endpoint, auth, model: ModelIden::new(provider.adapter_kind(), model) }
 }
 
 pub(crate) async fn list_hosted_models(
@@ -106,7 +247,7 @@ pub(crate) async fn list_hosted_models(
     auth: AuthData,
 ) -> Result<Vec<String>, String> {
     let mut models = client
-        .all_model_names(provider.route().0, (endpoint, auth))
+        .all_model_names(provider.adapter_kind(), (endpoint, auth))
         .await
         .map_err(|_| "Could not list models. Check your API key, API access, and connection.".to_string())?;
     models.retain(|name| provider.is_text_model(name));
@@ -190,19 +331,110 @@ mod tests {
                 "https://generativelanguage.googleapis.com/v1beta/",
                 "gemini-test",
             ),
+            (AiProvider::Muse, AdapterKind::OpenAI, "https://api.meta.ai/v1/", "muse-spark-1.3"),
+            (AiProvider::OpenRouter, AdapterKind::OpenRouter, "https://openrouter.ai/api/v1/", "openai/gpt-test"),
+            (AiProvider::DeepSeek, AdapterKind::DeepSeek, "https://api.deepseek.com/v1/", "deepseek-test"),
+            (
+                AiProvider::Qwen,
+                AdapterKind::Aliyun,
+                "https://dashscope.aliyuncs.com/compatible-mode/v1/",
+                "qwen-test",
+            ),
+            (AiProvider::Kimi, AdapterKind::Kimi, "https://api.moonshot.ai/v1/", "moonshot-test"),
+            (AiProvider::Glm, AdapterKind::Zai, "https://api.z.ai/api/paas/v4/", "glm-test"),
         ] {
-            let target = service_target(provider, model.into(), AuthData::from_single("test-only"));
+            let resolved = provider.resolve_endpoint(None).unwrap();
+            assert_eq!(resolved.base_url(), endpoint);
+            let target =
+                service_target(provider, model.into(), AuthData::from_single("test-only"), resolved);
             assert_eq!(target.model.adapter_kind, adapter);
             assert_eq!(target.endpoint.base_url(), endpoint);
             assert!(validate_chat(provider, model, &[user("Synthetic question")]).is_ok());
             assert!(validate_chat(provider, "https://example.invalid/", &[user("Test")]).is_err());
             assert!(validate_chat(provider, model, &[user("")]).is_err());
             assert!(validate_chat(provider, model, &[user(&"x".repeat(MAX_CHAT_BYTES + 1))]).is_err());
+            // A caller-supplied URL never overrides a named provider's address.
+            assert!(provider.resolve_endpoint(Some(Endpoint::from_static("https://example.invalid/v1/"))).is_err());
         }
+        // The generic provider has no baked-in address: it needs the
+        // validated user URL, and takes no other.
+        assert!(AiProvider::Custom.default_endpoint().is_none());
+        assert!(AiProvider::Custom.resolve_endpoint(None).is_err());
+        assert!(AiProvider::Custom
+            .resolve_endpoint(Some(validate_custom_endpoint("https://api.example.com/v1/").unwrap()))
+            .is_ok());
         assert!(AiProvider::Ollama.is_text_model("org/model:latest"));
         assert!(!AiProvider::Ollama.is_text_model("gemma:cloud"));
         assert!(!AiProvider::OpenAi.is_text_model("gpt-realtime"));
         assert!(!AiProvider::Gemini.is_text_model("gemini-embedding-001"));
+    }
+
+    #[test]
+    fn named_and_custom_model_filters_cover_each_provider() {
+        assert!(AiProvider::OpenRouter.is_text_model("openai/gpt-test"));
+        assert!(AiProvider::OpenRouter.is_text_model("deepseek/deepseek-test"));
+        assert!(!AiProvider::OpenRouter.is_text_model("gpt-test"));
+        assert!(!AiProvider::OpenRouter.is_text_model("openai/"));
+        assert!(!AiProvider::OpenRouter.is_text_model("/gpt-test"));
+        assert!(!AiProvider::OpenRouter.is_text_model("a/b/c"));
+        assert!(!AiProvider::OpenRouter.is_text_model("openai/gpt-realtime"));
+        assert!(AiProvider::DeepSeek.is_text_model("deepseek-test"));
+        assert!(!AiProvider::DeepSeek.is_text_model("gpt-test"));
+        assert!(!AiProvider::DeepSeek.is_text_model("deepseek-embedding"));
+        assert!(AiProvider::Qwen.is_text_model("qwen-test"));
+        assert!(!AiProvider::Qwen.is_text_model("deepseek-test"));
+        assert!(!AiProvider::Qwen.is_text_model("qwen-audio"));
+        assert!(AiProvider::Kimi.is_text_model("moonshot-test"));
+        assert!(AiProvider::Kimi.is_text_model("kimi-test"));
+        assert!(!AiProvider::Kimi.is_text_model("gpt-test"));
+        assert!(!AiProvider::Kimi.is_text_model("kimi-image"));
+        assert!(AiProvider::Glm.is_text_model("glm-test"));
+        assert!(!AiProvider::Glm.is_text_model("qwen-test"));
+        assert!(!AiProvider::Glm.is_text_model("glm-tts"));
+        assert!(AiProvider::Muse.is_text_model("muse-spark-1.3"));
+        assert!(AiProvider::Muse.is_text_model("muse-wonder-1.0"));
+        assert!(AiProvider::Muse.is_text_model("muse-spark-1.2-contributor"));
+        assert!(!AiProvider::Muse.is_text_model("gpt-test"));
+        assert!(!AiProvider::Muse.is_text_model("muse-image-1.0"));
+        assert!(!AiProvider::Muse.is_text_model("muse-voice-transcribe"));
+        assert!(AiProvider::Custom.is_text_model("acme-chat"));
+        assert!(AiProvider::Custom.is_text_model("vendor/acme-chat"));
+        assert!(!AiProvider::Custom.is_text_model("acme-embedding"));
+        assert!(!AiProvider::Custom.is_text_model("acme-realtime"));
+        assert!(!AiProvider::Custom.is_text_model(""));
+        assert!(!AiProvider::Custom.is_text_model("has space"));
+        assert!(!AiProvider::Custom.is_text_model(&"x".repeat(161)));
+    }
+
+    #[test]
+    fn custom_endpoint_validation_rejects_unsafe_urls_and_normalizes() {
+        // Accepted, normalized to a trailing slash.
+        assert_eq!(
+            validate_custom_endpoint("https://api.example.com/v1").unwrap().base_url(),
+            "https://api.example.com/v1/"
+        );
+        assert_eq!(
+            validate_custom_endpoint("https://api.example.com").unwrap().base_url(),
+            "https://api.example.com/"
+        );
+        assert_eq!(
+            validate_custom_endpoint("  https://api.example.com/v1/  ").unwrap().base_url(),
+            "https://api.example.com/v1/"
+        );
+        // Plain http only on loopback.
+        assert!(validate_custom_endpoint("http://127.0.0.1:8080/v1/").is_ok());
+        assert!(validate_custom_endpoint("http://localhost:8080/v1/").is_ok());
+        assert!(validate_custom_endpoint("http://[::1]:8080/v1/").is_ok());
+        assert!(validate_custom_endpoint("http://api.example.com/v1/").is_err());
+        // Nothing else gets through.
+        assert!(validate_custom_endpoint("").is_err());
+        assert!(validate_custom_endpoint("ftp://api.example.com/v1/").is_err());
+        assert!(validate_custom_endpoint("https://user:pass@api.example.com/v1/").is_err());
+        assert!(validate_custom_endpoint("https://user@api.example.com/v1/").is_err());
+        assert!(validate_custom_endpoint("https://api.example.com/v1/?key=x").is_err());
+        assert!(validate_custom_endpoint("https://api.example.com/v1/#frag").is_err());
+        assert!(validate_custom_endpoint("https:///v1/").is_err());
+        assert!(validate_custom_endpoint(&format!("https://api.example.com/{}", "x".repeat(2048))).is_err());
     }
 
     #[test]
@@ -250,6 +482,96 @@ mod tests {
                 r#"{"models":[{"name":"models/gemini-test"},{"name":"models/gemini-embedding-001"}]}"#,
                 "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hello\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n",
             ),
+            // Every named provider below delegates to the OpenAI
+            // adapter in genai, so the wire shape is the same
+            // (`GET /models`, `POST /chat/completions`, Bearer key) —
+            // only the adapter kind and the baked-in endpoint differ.
+            // Each case proves its adapter lists and streams from a
+            // non-default base URL, with its own model filter applied.
+            (
+                AiProvider::OpenRouter,
+                "openai/gpt-test",
+                "/chat/completions",
+                "authorization",
+                "Bearer test-only",
+                r#"{"data":[{"id":"openai/gpt-test"},{"id":"openai/gpt-realtime"}]}"#,
+                concat!(
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":null}]}\n\n",
+                    "data: [DONE]\n\n"
+                ),
+            ),
+            (
+                AiProvider::DeepSeek,
+                "deepseek-test",
+                "/chat/completions",
+                "authorization",
+                "Bearer test-only",
+                r#"{"data":[{"id":"deepseek-test"},{"id":"deepseek-embedding"}]}"#,
+                concat!(
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":null}]}\n\n",
+                    "data: [DONE]\n\n"
+                ),
+            ),
+            (
+                AiProvider::Qwen,
+                "qwen-test",
+                "/chat/completions",
+                "authorization",
+                "Bearer test-only",
+                r#"{"data":[{"id":"qwen-test"},{"id":"qwen-audio"}]}"#,
+                concat!(
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":null}]}\n\n",
+                    "data: [DONE]\n\n"
+                ),
+            ),
+            (
+                AiProvider::Kimi,
+                "moonshot-test",
+                "/chat/completions",
+                "authorization",
+                "Bearer test-only",
+                r#"{"data":[{"id":"moonshot-test"},{"id":"moonshot-embedding"}]}"#,
+                concat!(
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":null}]}\n\n",
+                    "data: [DONE]\n\n"
+                ),
+            ),
+            (
+                AiProvider::Glm,
+                "glm-test",
+                "/chat/completions",
+                "authorization",
+                "Bearer test-only",
+                r#"{"data":[{"id":"glm-test"},{"id":"glm-tts"}]}"#,
+                concat!(
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":null}]}\n\n",
+                    "data: [DONE]\n\n"
+                ),
+            ),
+            (
+                AiProvider::Muse,
+                "muse-spark-1.3",
+                "/chat/completions",
+                "authorization",
+                "Bearer test-only",
+                r#"{"data":[{"id":"muse-spark-1.3"},{"id":"muse-image-1.0"}]}"#,
+                concat!(
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":null}]}\n\n",
+                    "data: [DONE]\n\n"
+                ),
+            ),
+            (
+                AiProvider::Custom,
+                "acme-chat",
+                "/chat/completions",
+                "authorization",
+                "Bearer test-only",
+                r#"{"data":[{"id":"acme-chat"},{"id":"acme-embedding"}]}"#,
+                concat!(
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":null}]}\n\n",
+                    "data: [DONE]\n\n"
+                ),
+            ),
         ] {
             let router = Router::new()
               .route("/models", get(move |request: Request| async move {
@@ -264,8 +586,12 @@ mod tests {
                 ([(header::CONTENT_TYPE, "text/event-stream")], events)
             }));
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let mut target = service_target(provider, model.into(), AuthData::from_single("test-only"));
-            target.endpoint = Endpoint::from_owned(format!("http://{}/", listener.local_addr().unwrap()));
+            let target = service_target(
+                provider,
+                model.into(),
+                AuthData::from_single("test-only"),
+                Endpoint::from_owned(format!("http://{}/", listener.local_addr().unwrap())),
+            );
             let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
             let client = ai_client(false).unwrap();
             let models = list_hosted_models(&client, provider, target.endpoint.clone(), target.auth.clone())

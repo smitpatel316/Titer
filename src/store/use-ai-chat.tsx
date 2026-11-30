@@ -12,7 +12,7 @@ import { TauriAiTransport } from "../native";
 import { useProjectStore } from "./use-project-store";
 
 export interface AiChatContextValue extends AiChatSnapshot {
-  connect: (apiKey?: string) => Promise<void>;
+  connect: (apiKey?: string, endpoint?: string) => Promise<void>;
   disconnect: () => void;
   selectProvider: (provider: AiProviderId) => void;
   setAllowHosted: (allowed: boolean) => void;
@@ -60,7 +60,7 @@ export function AiChatProvider({ children, transport }: { children: React.ReactN
 
   const value: AiChatContextValue = {
     ...session.getSnapshot(),
-    connect: (apiKey) => session.connect(apiKey),
+    connect: (apiKey, endpoint) => session.connect(apiKey, endpoint),
     disconnect: () => session.disconnect(),
     selectProvider: (provider) => session.selectProvider(provider),
     setAllowHosted: (allowed) => session.setAllowHosted(allowed),
