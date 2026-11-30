@@ -351,7 +351,14 @@ pub fn evaluate_gates(
         let mask = engine.resolve(&pop.id, &mut Vec::new())?;
         let count = mask.iter().filter(|m| **m).count();
         let parent_count = match &pop.parent_id {
-            None => count as f64,
+            // A parentless population reads against the whole sample, not
+            // its own count: ad-hoc gated top-level populations (each
+            // `parent_id: None` with a filter predicate, no "All events"
+            // root) must report % Parent against the true event total
+            // (BUG-REPORT #137). A parentless population's own count as
+            // its baseline made every gated top-level population read
+            // pct_parent = 100%.
+            None => root_count,
             Some(parent) => engine.masks.get(parent).map(|m| m.iter().filter(|b| **b).count() as f64).unwrap_or(0.0),
         };
         out.push(GateEvaluation {
