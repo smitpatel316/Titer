@@ -368,6 +368,7 @@ import { cutoffAsP, cutoffOfP, genesNamed, VOLCANO_MAX_LOG10 } from "../src/view
 import { XY_SCATTER_MAX_POINTS } from "../src/views/graphs/xy-scatter";
 import { addForestPlot } from "../src/views/graphs/forest-plot";
 import { addScreePlot } from "../src/views/graphs/scree-plot";
+import { addSilhouettePlot } from "../src/views/graphs/choosing-k";
 import { addEstimationPlot, estimationDiffLabel } from "../src/views/graphs/estimation-plot";
 import { FLOW_FIXTURE_PARAMS, FLOW_FIXTURE_SAMPLE_ID, generateFixtureSample, loadFixtureSample } from "../src/flow/fixture";
 import type { FcsImportSummary } from "../src/flow/fcs";
@@ -31005,6 +31006,108 @@ check("an ROC curve stays linear even when a log scale is set (#151)", () => {
   ok(panel.includes("logScaleOffered(graphType).x"), "the panel must gate the X scale row on logScaleOffered");
 });
 
+// BUG-REPORT #132: `scree-plot` / `silhouette-plot` declare `y: "scale"`
+// (offering Log10/Log2 Y), yet their builders overwrite `layout.yaxis.range`
+// with linear-unit defaults ([0, 100] / [-1, 1]) — on a log axis Plotly reads
+// `range` as log10 exponents, collapsing the bars into [1, 1e100] /
+// [0.1, 10]. And `forest-plot` declares `x: "scale"` yet hardcodes
+// `xaxis.type = "log"` in `build()` and `addForestPlot()`, ignoring a
+// Linear/Log2 selection. The fix declares the two Y axes `range` (linear by
+// definition — percentages and silhouette widths cross zero) and makes the
+// forest plot honour its selected X scale.
+check("BUG-REPORT #132: log-scale axes no longer contradict their builders (scree/silhouette/forest)", () => {
+  // --- Declarations + panel offer: no Log Y where the builder forces linear.
+  deepStrictEqual(GRAPHS["scree-plot"].axes(newGraphOptions("scree-plot"), true), { x: "labels", y: "range" });
+  deepStrictEqual(GRAPHS["silhouette-plot"].axes(newGraphOptions("silhouette-plot"), true), {
+    x: "scale",
+    y: "range",
+  });
+  deepStrictEqual(logScaleOffered("scree-plot"), { x: false, y: false });
+  deepStrictEqual(logScaleOffered("silhouette-plot"), { x: true, y: false });
+  deepStrictEqual(logScaleOffered("forest-plot"), { x: true, y: false });
+  // A new forest plot defaults to Log10 — the scale it always rendered on
+  // (G-F8 + reference both assert the default draws log).
+  const forestDefaultOpts = newGraphOptions("forest-plot");
+  strictEqual(forestDefaultOpts.xScale, "log10");
+  const forestDefaultFig = GRAPHS["forest-plot"].build([], forestDefaultOpts, paintOf(forestDefaultOpts, 1));
+  strictEqual((forestDefaultFig.layout.xaxis as { type?: string }).type, "log");
+
+  // --- Scree: a saved log Y must not turn the percentage axis logarithmic.
+  const screeOpts = { ...newGraphOptions("scree-plot"), yScale: "log10" as const };
+  const screeFig = GRAPHS["scree-plot"].build([], screeOpts, paintOf(screeOpts, 1));
+  ok((screeFig.layout.yaxis as { type?: string }).type !== "log", "the scree build must not emit a log Y axis");
+  const pca = resultOf("principal-component-analysis", {
+    pcaVariance: [
+      { component: "PC1", eigenvalue: 2, sd: 1.4, proportion: 0.6, cumulative: 0.6 },
+      { component: "PC2", eigenvalue: 1, sd: 1, proportion: 0.3, cumulative: 0.9 },
+      { component: "PC3", eigenvalue: 0.3, sd: 0.55, proportion: 0.1, cumulative: 1 },
+    ],
+  });
+  addScreePlot(screeFig, pca, paintOf(screeOpts, 1), screeOpts);
+  strictEqual((screeFig.layout.yaxis as { type?: string }).type, "linear");
+  deepStrictEqual((screeFig.layout.yaxis as { range?: number[] }).range, [0, 100]);
+  strictEqual((screeFig.layout.yaxis2 as { type?: string }).type, "linear");
+  deepStrictEqual((screeFig.layout.yaxis2 as { range?: number[] }).range, [0, 100]);
+  // User-typed bounds still replace the fixed range, in linear units.
+  const screeBounded = { ...newGraphOptions("scree-plot"), yScale: "log10" as const, yMin: 10, yMax: 90 };
+  const screeFig2 = GRAPHS["scree-plot"].build([], screeBounded, paintOf(screeBounded, 1));
+  addScreePlot(screeFig2, pca, paintOf(screeBounded, 1), screeBounded);
+  deepStrictEqual((screeFig2.layout.yaxis as { range?: number[] }).range, [10, 90]);
+  ok((screeFig2.layout.yaxis as { type?: string }).type !== "log", "typed scree bounds stay linear");
+
+  // --- Silhouette: same contradiction on [-1, 1].
+  const silOpts = { ...newGraphOptions("silhouette-plot"), yScale: "log10" as const };
+  const silFig = GRAPHS["silhouette-plot"].build([], silOpts, paintOf(silOpts, 1));
+  ok((silFig.layout.yaxis as { type?: string }).type !== "log", "the silhouette build must not emit a log Y axis");
+  const hclust = resultOf("hierarchical-clustering", {
+    choosingK: [
+      { k: 2, withinSs: 90, avgSilhouette: 0.4, gap: 0.1, gapSe: 0.05 },
+      { k: 3, withinSs: 60, avgSilhouette: 0.55, gap: 0.3, gapSe: 0.05 },
+      { k: 4, withinSs: 45, avgSilhouette: 0.45, gap: 0.25, gapSe: 0.05 },
+    ],
+  });
+  addSilhouettePlot(silFig, hclust, paintOf(silOpts, 1), silOpts);
+  strictEqual((silFig.layout.yaxis as { type?: string }).type, "linear");
+  deepStrictEqual((silFig.layout.yaxis as { range?: number[] }).range, [-1, 1]);
+
+  // --- Forest: the X scale selection is honoured (linear / log10 / log2).
+  const cox = resultOf("cox-proportional-hazards", {
+    coefficients: [
+      { term: "Trt", estimate: null, stdError: null, t: null, p: null, hazardRatio: 0.5, low: 0.25, high: 1 },
+      { term: "Age", estimate: null, stdError: null, t: null, p: null, hazardRatio: 2, low: 1.5, high: 3 },
+    ],
+  });
+  // Data-driven ends: lo = min(1, 0.25) * 0.7 = 0.175, hi = max(1, 3) * 1.4 = 4.2.
+  const forestLinear = { ...newGraphOptions("forest-plot"), xScale: "linear" as const };
+  const forestFigLinear = GRAPHS["forest-plot"].build([], forestLinear, paintOf(forestLinear, 1));
+  strictEqual((forestFigLinear.layout.xaxis as { type?: string }).type, "linear");
+  addForestPlot(forestFigLinear, cox, paintOf(forestLinear, 1), forestLinear);
+  strictEqual((forestFigLinear.layout.xaxis as { type?: string }).type, "linear");
+  const linearRange = (forestFigLinear.layout.xaxis as { range?: number[] }).range!;
+  ok(Math.abs(linearRange[0] - 0.175) < 1e-9, JSON.stringify(linearRange));
+  ok(Math.abs(linearRange[1] - 4.2) < 1e-9, JSON.stringify(linearRange));
+  const forestLog = { ...newGraphOptions("forest-plot"), xScale: "log10" as const };
+  const forestFigLog = GRAPHS["forest-plot"].build([], forestLog, paintOf(forestLog, 1));
+  strictEqual((forestFigLog.layout.xaxis as { type?: string }).type, "log");
+  addForestPlot(forestFigLog, cox, paintOf(forestLog, 1), forestLog);
+  strictEqual((forestFigLog.layout.xaxis as { type?: string }).type, "log");
+  const logRange = (forestFigLog.layout.xaxis as { range?: number[] }).range!;
+  ok(Math.abs(logRange[0] - Math.log10(0.175)) < 1e-9, JSON.stringify(logRange));
+  ok(Math.abs(logRange[1] - Math.log10(4.2)) < 1e-9, JSON.stringify(logRange));
+  const forestLog2 = { ...newGraphOptions("forest-plot"), xScale: "log2" as const };
+  const forestFigLog2 = GRAPHS["forest-plot"].build([], forestLog2, paintOf(forestLog2, 1));
+  addForestPlot(forestFigLog2, cox, paintOf(forestLog2, 1), forestLog2);
+  strictEqual((forestFigLog2.layout.xaxis as { type?: string }).type, "log");
+  const log2Range = (forestFigLog2.layout.xaxis as { range?: number[] }).range!;
+  ok(Math.abs(log2Range[0] - Math.log10(0.175)) < 1e-9, JSON.stringify(log2Range));
+  ok(Math.abs(log2Range[1] - Math.log10(4.2)) < 1e-9, JSON.stringify(log2Range));
+  // Typed bounds on a linear X stay in data units.
+  const forestBounded = { ...newGraphOptions("forest-plot"), xScale: "linear" as const, xMin: 0.5, xMax: 5 };
+  const forestFigBounded = GRAPHS["forest-plot"].build([], forestBounded, paintOf(forestBounded, 1));
+  addForestPlot(forestFigBounded, cox, paintOf(forestBounded, 1), forestBounded);
+  deepStrictEqual((forestFigBounded.layout.xaxis as { range?: number[] }).range, [0.5, 5]);
+});
+
 // BUG-REPORT #100 (seq 572): the Format panel never called axisKind — it
 // gated its axis controls on the graph's family, so grouped lines at
 // rowsAt "values" got no X scale (their X is a scale axis) while
@@ -52197,13 +52300,25 @@ check("every axis setting the Format panel offers changes the graph, and no othe
         const k = (shown === "x") === !horizontal ? "x" : "y";
         const changes = (patch: Partial<GraphOptions>) => axesDrawn(type, { ...options, ...patch }) !== drawn;
         const what = `${type} (${rowsAt}) ${shown.toUpperCase()}`;
-        strictEqual(changes({ [`${k}Scale`]: "log10" }), kind === "scale", `${what}: its scale`);
+        // The scale probe must use a scale that differs from the graph's
+        // default (a forest plot defaults to Log10, BUG-REPORT #132 —
+        // patching it to Log10 changes nothing, which says nothing about
+        // the control). The step input is offered only while the axis is
+        // linear: AxisRange hides it on a log axis, so a log-default axis
+        // owes no step change.
+        const scaleKey = `${k}Scale` as "xScale" | "yScale";
+        const otherScale = options[scaleKey] === "log10" ? "linear" : "log10";
+        strictEqual(changes({ [scaleKey]: otherScale }), kind === "scale", `${what}: its scale`);
         strictEqual(
           changes({ [`${k}Min`]: 0.5, [`${k}Max`]: 40 }),
           kind === "scale" || kind === "range",
           `${what}: its range`,
         );
-        strictEqual(changes({ [`${k}Step`]: 2 }), kind === "scale" || kind === "range", `${what}: its step`);
+        strictEqual(
+          changes({ [`${k}Step`]: 2 }),
+          (kind === "scale" || kind === "range") && options[scaleKey] === "linear",
+          `${what}: its step`,
+        );
       }
     }
   }

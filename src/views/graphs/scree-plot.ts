@@ -33,16 +33,22 @@ export function addScreePlot(fig: GraphFigure, outcome: AnalysisResult, paint: P
   // bounds, which replace the fixed range on both (G-F8: the inputs were
   // silently ignored). They must match: both axes are %. A bound typed on
   // one side only leaves that side to xyLayout's clamp, and the second axis
-  // follows with the same bound.
+  // follows with the same bound. The axes are always linear (BUG-REPORT
+  // #132): percentages cross zero, so a log Y is meaningless — and on a log
+  // axis Plotly reads this linear-unit range as log10 exponents, collapsing
+  // the bars into [1, 1e100]. Force linear here (the Format panel offers no
+  // Scale rows for this Y either), so a saved log scale still draws.
   const userY = options.yMin != null || options.yMax != null;
   layout.yaxis = {
     ...(layout.yaxis as Record<string, unknown>),
+    type: "linear",
     ...(userY ? {} : { range: [0, 100], autorange: false }),
   };
   layout.yaxis2 = {
     title: { text: "Cumulative %", standoff: 2 },
     overlaying: "y",
     side: "right",
+    type: "linear",
     range: [options.yMin ?? 0, options.yMax ?? 100],
     autorange: false,
     tickfont: { color: INK },
@@ -77,11 +83,13 @@ function build(_columns: Column[], options: GraphOptions, _paint: Paint): GraphF
   // saved log X must not turn the category axis logarithmic, and a stale
   // saved range/step must not move it either (seq 572, #100) — the panel
   // offers none of them for a labels axis, so the builder must not apply
-  // them; xyLayout would otherwise apply xScale/xMin/xMax/xStep.
+  // them; xyLayout would otherwise apply xScale/xMin/xMax/xStep. Y is
+  // likewise always linear (BUG-REPORT #132): percentages cross zero, so a
+  // stale saved log Y must not turn the value axis logarithmic either.
   return {
     data: [],
     layout: xyLayout(
-      { ...options, xScale: "linear", xMin: undefined, xMax: undefined, xStep: undefined },
+      { ...options, xScale: "linear", xMin: undefined, xMax: undefined, xStep: undefined, yScale: "linear" },
       "Component",
       1,
       { yName: "Variance explained (%)" },
@@ -93,8 +101,10 @@ export const screePlot: GraphModule = {
   label: "Scree plot",
   family: "multiple",
   // X is the component labels (a category axis, cf. pow-stacked); Y is the
-  // percentages, a value axis whose scale/range/step the builder honours.
-  axes: () => ({ x: "labels", y: "scale" }),
+  // percentages, a value axis whose range/step the builder honours — but
+  // never a log scale (BUG-REPORT #132): percentages cross zero, so Y is
+  // "range", not "scale".
+  axes: () => ({ x: "labels", y: "range" }),
   points: () => false,
   build,
 };

@@ -1,7 +1,9 @@
 // "Forest plot" of a Cox proportional-hazards regression's hazard ratios:
-// one row per covariate, the hazard ratio on a LOG-scale x-axis, a vertical
-// reference line at HR = 1, whiskers = the 95% CI. Family `xy`: the x-axis
-// is numeric (log HR), the y-axis is the covariate names. The rows come from
+// one row per covariate, the hazard ratio on the X axis (log scale by
+// default; Linear/Log10/Log2 selectable — the builder honours the selected
+// scale, BUG-REPORT #132), a vertical reference line at HR = 1,
+// whiskers = the 95% CI. Family `xy`: the x-axis is numeric (log HR), the
+// y-axis is the covariate names. The rows come from
 // a sibling Cox analysis's cached runAnalysis result (see graph-view.tsx) —
 // the graph draws only its axes until one is chosen, exactly like the
 // dose-response curve's fitted overlay (see dose-response-curve.ts).
@@ -34,6 +36,9 @@ function build(_columns: Column[], options: GraphOptions, _paint: Paint): GraphF
   // Y is the covariate names, so no scale, range or step applies there (the
   // panel offers none of them). Scrub them so a stale option cannot move
   // the labels axis; xyLayout would otherwise apply yScale/yMin/yMax/yStep.
+  // X keeps its scale: xyLayout already types the axis from options.xScale
+  // (linear, or log with a log10-unit range) — the old hardcoded
+  // `type: "log"` here ignored a Linear/Log2 selection (BUG-REPORT #132).
   const layout = xyLayout(
     { ...options, yScale: "linear", yMin: undefined, yMax: undefined, yStep: undefined },
     "Hazard ratio",
@@ -45,7 +50,6 @@ function build(_columns: Column[], options: GraphOptions, _paint: Paint): GraphF
     layout: {
       ...layout,
       showlegend: false,
-      xaxis: { ...(layout.xaxis as Record<string, unknown>), type: "log" },
       yaxis: { ...(layout.yaxis as Record<string, unknown>), autorange: "reversed" },
       shapes: [referenceLine()],
     },
@@ -99,22 +103,23 @@ export function addForestPlot(
   const his = kept.map((c) => c.high!);
   const layout = fig.layout as Record<string, unknown>;
   // The range covers every whisker plus the reference line at 1, with room
-  // for the labels: a log axis takes data units, not log units.
-  // A typed X bound replaces the data-driven end of the range (G-F8: the
-  // Axes inputs were silently ignored); a bound at or below 0 has no place
-  // on a log axis, so it falls back to the data-driven end.
+  // for the labels. A typed X bound replaces the data-driven end of the
+  // range (G-F8: the Axes inputs were silently ignored); a bound at or below
+  // 0 has no place on a log axis, so it falls back to the data-driven end.
   const lo = options.xMin != null && options.xMin > 0 ? options.xMin : Math.min(1, ...los) * 0.7;
   const hi = options.xMax != null && options.xMax > 0 ? options.xMax : Math.max(1, ...his) * 1.4;
-  // A log axis takes its range in log10 units (Plotly reference: "If the axis
-  // `type` is `log`, then you must take the log of your desired range"). The
-  // first version passed data units [0.072, 1.89] and rendered [1.18, 78] —
-  // caught by Linux GUI QA, Plan 10. `autorange: false` is the codebase's
-  // usual pairing for an explicit range (Plotly sets it anyway when `range`
-  // is provided).
+  // The axis honours the selected X scale (BUG-REPORT #132): Linear draws
+  // the data-unit range as-is; a log axis takes its range in log10 units
+  // (Plotly reference: "If the axis `type` is `log`, then you must take the
+  // log of your desired range"). The first version passed data units
+  // [0.072, 1.89] and rendered [1.18, 78] — caught by Linux GUI QA, Plan 10.
+  // `autorange: false` is the codebase's usual pairing for an explicit range
+  // (Plotly sets it anyway when `range` is provided).
+  const logX = options.xScale !== "linear";
   layout.xaxis = {
     ...(layout.xaxis as Record<string, unknown>),
-    type: "log",
-    range: [Math.log10(lo), Math.log10(hi)],
+    type: logX ? "log" : "linear",
+    range: logX ? [Math.log10(lo), Math.log10(hi)] : [lo, hi],
     autorange: false,
   };
   layout.yaxis = {
@@ -147,4 +152,15 @@ export function addForestPlot(
   ];
 }
 
-export const forestPlot: GraphModule = { label: "Forest plot", family: "xy", axes: () => ({ x: "scale", y: "labels" }), points: () => true, build };
+export const forestPlot: GraphModule = {
+  label: "Forest plot",
+  family: "xy",
+  axes: () => ({ x: "scale", y: "labels" }),
+  // A forest plot is a log-HR plot by design (BUG-REPORT #132): new ones
+  // default to Log10, the scale they always rendered on while the builder
+  // hardcoded it. The toggle now works, so a Linear/Log2 selection is
+  // honoured instead of silently ignored.
+  defaults: { xScale: "log10" },
+  points: () => true,
+  build,
+};
