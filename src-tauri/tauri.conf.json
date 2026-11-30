@@ -22,9 +22,16 @@
         "minHeight": 560,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": { "x": 20, "y": 28 },
+        "trafficLightPosition": {
+          "x": 20,
+          "y": 28
+        },
         "transparent": true,
-        "windowEffects": { "effects": ["sidebar"] }
+        "windowEffects": {
+          "effects": [
+            "sidebar"
+          ]
+        }
       },
       {
         "label": "engine",
@@ -50,11 +57,21 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg", "nsis"],
-    "externalBin": ["binaries/titer-stdio-bridge"],
+    "targets": [
+      "app",
+      "dmg",
+      "nsis"
+    ],
+    "externalBin": [
+      "binaries/titer-stdio-bridge"
+    ],
     "category": "Education",
-    "copyright": "© 2026 mickaphd",
-    "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"],
+    "copyright": "\u00a9 2026 mickaphd",
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
     "resources": {
       "../samples/Titer Sample.hlx": "Titer Sample.hlx",
       "../LICENSE": "LICENSE",
@@ -62,17 +79,38 @@
       "Credits.rtf": "Credits.rtf"
     },
     "fileAssociations": [
-      { "ext": ["hlx"], "name": "Titer Project", "role": "Editor" },
-      { "ext": ["pzt"], "name": "Titer Template", "role": "Editor" }
+      {
+        "ext": [
+          "hlx"
+        ],
+        "name": "Titer Project",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "pzt"
+        ],
+        "name": "Titer Template",
+        "role": "Editor"
+      }
     ],
     "macOS": {
       "minimumSystemVersion": "13.3",
       "signingIdentity": "-",
       "dmg": {
         "background": "icons/dmg-background.png",
-        "windowSize": { "width": 660, "height": 400 },
-        "appPosition": { "x": 180, "y": 185 },
-        "applicationFolderPosition": { "x": 480, "y": 185 }
+        "windowSize": {
+          "width": 660,
+          "height": 400
+        },
+        "appPosition": {
+          "x": 180,
+          "y": 185
+        },
+        "applicationFolderPosition": {
+          "x": 480,
+          "y": 185
+        }
       }
     }
   }

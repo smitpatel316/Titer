@@ -210,6 +210,99 @@ export function isUnsafeZipEntryPath(path: string): boolean {
   );
 }
 
+/** Thrown by {@link readZipEntryTextBounded} when an entry decompresses
+ *  past its byte budget — carries how many bytes were seen so the caller
+ *  can report the size. */
+class ZipEntryTooLargeError extends Error {
+  readonly bytesSeen: number;
+  constructor(bytesSeen: number) {
+    super(`zip entry exceeds its byte budget (${bytesSeen} bytes)`);
+    this.name = "ZipEntryTooLargeError";
+    this.bytesSeen = bytesSeen;
+  }
+}
+
+/** Minimal shape of JSZip's streaming helper — `entry.internalStream(type)`
+ *  — which its bundled typings do not declare. It is the only streaming
+ *  read that works in both Node and the browser webview (`nodeStream` is
+ *  Node-only), and `pause()` propagates upstream so the inflate worker
+ *  stops producing chunks (Bug #7 remainder). */
+interface ZipEntryStreamHelper {
+  on(event: "data" | "error" | "end", fn: (chunk: Uint8Array | Error) => void): ZipEntryStreamHelper;
+  pause(): ZipEntryStreamHelper;
+  resume(): ZipEntryStreamHelper;
+}
+
+/** The entry's streaming helper (`internalStream`), reached through a
+ *  narrow structural cast — JSZip 3.10.1 ships it at runtime but not in
+ *  its bundled typings. */
+function zipEntryStream(entry: JSZip.JSZipObject): ZipEntryStreamHelper {
+  const internalStream = (
+    entry as unknown as { internalStream?: (type: "uint8array") => ZipEntryStreamHelper }
+  ).internalStream;
+  if (typeof internalStream !== "function") {
+    throw new Error("this JSZip build does not expose entry streaming (internalStream)");
+  }
+  return internalStream.call(entry, "uint8array");
+}
+
+/** Declared uncompressed size of a zip entry from its central-directory
+ *  record, when JSZip carries one — `entry._data.uncompressedSize`
+ *  (CompressedObject). A header can lie low, so this is only a fast
+ *  path; the streaming cap in {@link readZipEntryTextBounded} is the
+ *  real bound. */
+function declaredUncompressedSize(entry: JSZip.JSZipObject): number | undefined {
+  const size = (entry as unknown as { _data?: { uncompressedSize?: unknown } })._data?.uncompressedSize;
+  return typeof size === "number" && Number.isFinite(size) && size >= 0 ? size : undefined;
+}
+
+/** Read one zip entry as text, never holding more than `maxBytes` of
+ *  decompressed data in memory: chunks are decoded incrementally (a
+ *  streaming TextDecoder, so a multi-byte character split across chunks
+ *  still decodes) and only up to the budget, and the stream is paused
+ *  and abandoned the moment the budget is passed — so a zip bomb cannot
+ *  grow the heap past the cap. Throws {@link ZipEntryTooLargeError} past
+ *  the budget; corrupt entries (bad CRC / bad deflate) surface as
+ *  ordinary errors for the caller. Returns the text and its UTF-8 byte
+ *  length (the honest unit for the byte caps). */
+async function readZipEntryTextBounded(
+  entry: JSZip.JSZipObject,
+  maxBytes: number,
+): Promise<{ text: string; byteLength: number }> {
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  const parts: string[] = [];
+  let seen = 0;
+  let settled = false;
+  await new Promise<void>((resolve, reject) => {
+    const stream = zipEntryStream(entry);
+    stream
+      .on("data", (chunk) => {
+        if (settled || !(chunk instanceof Uint8Array)) return;
+        seen += chunk.byteLength;
+        if (seen > maxBytes) {
+          settled = true;
+          stream.pause();
+          reject(new ZipEntryTooLargeError(seen));
+          return;
+        }
+        parts.push(decoder.decode(chunk, { stream: true }));
+      })
+      .on("error", (err) => {
+        if (settled) return;
+        settled = true;
+        reject(err instanceof Error ? err : new Error(String(err)));
+      })
+      .on("end", () => {
+        if (settled) return;
+        settled = true;
+        parts.push(decoder.decode());
+        resolve();
+      })
+      .resume();
+  });
+  return { text: parts.join(""), byteLength: seen };
+}
+
 export async function loadPluginFromZip(
   bytes: Uint8Array | ArrayBuffer,
   name: string,
@@ -234,15 +327,58 @@ export async function loadPluginFromZip(
     // Text files only: the manifest, code and docs. Binaries (screenshots)
     // travel in the zip but are not read by this groundwork.
     if (!/\.(json|js|mjs|ts|md|txt)$/i.test(path)) continue;
-    const text = await entry.async("string");
-    if (text.length > MAX_PLUGIN_ZIP_ENTRY_BYTES) {
+    // Bounded read (Bug #7 remainder): the old code awaited
+    // `entry.async("string")` — full decompression into one string — and
+    // only then compared against the cap, so a zip bomb (kilobytes
+    // compressed, tens of megabytes uncompressed) OOM'd the app before
+    // the check ever ran, and a corrupt entry threw out of the loader
+    // with no try/catch. Two layers now: the declared uncompressed size
+    // from the central directory refuses a classic bomb before any
+    // inflate work, and the entry is then streamed with a hard byte cap,
+    // so a header that lies about its size still cannot grow memory
+    // past the cap.
+    const budget = Math.min(MAX_PLUGIN_ZIP_ENTRY_BYTES, MAX_PLUGIN_ZIP_TOTAL_BYTES - totalBytes);
+    const declaredSize = declaredUncompressedSize(entry);
+    if (declaredSize !== undefined && declaredSize > budget) {
+      if (declaredSize > MAX_PLUGIN_ZIP_ENTRY_BYTES) {
+        return {
+          errors: [
+            `“${name}” entry “${path}” is too large (${declaredSize} bytes — the limit is ${MAX_PLUGIN_ZIP_ENTRY_BYTES} bytes per entry).`,
+          ],
+        };
+      }
       return {
         errors: [
-          `“${name}” entry “${path}” is too large (${text.length} bytes — the limit is ${MAX_PLUGIN_ZIP_ENTRY_BYTES} bytes per entry).`,
+          `“${name}” is too large in total (${totalBytes + declaredSize} bytes of text — the limit is ${MAX_PLUGIN_ZIP_TOTAL_BYTES} bytes).`,
         ],
       };
     }
-    totalBytes += text.length;
+    let text: string;
+    let byteLength: number;
+    try {
+      ({ text, byteLength } = await readZipEntryTextBounded(entry, budget));
+    } catch (err) {
+      if (err instanceof ZipEntryTooLargeError) {
+        if (budget === MAX_PLUGIN_ZIP_ENTRY_BYTES) {
+          return {
+            errors: [
+              `“${name}” entry “${path}” is too large (${err.bytesSeen} bytes — the limit is ${MAX_PLUGIN_ZIP_ENTRY_BYTES} bytes per entry).`,
+            ],
+          };
+        }
+        return {
+          errors: [
+            `“${name}” is too large in total (${totalBytes + err.bytesSeen} bytes of text — the limit is ${MAX_PLUGIN_ZIP_TOTAL_BYTES} bytes).`,
+          ],
+        };
+      }
+      return {
+        errors: [
+          `“${name}” entry “${path}” could not be read: ${err instanceof Error ? err.message : String(err)}`,
+        ],
+      };
+    }
+    totalBytes += byteLength;
     if (totalBytes > MAX_PLUGIN_ZIP_TOTAL_BYTES) {
       return {
         errors: [

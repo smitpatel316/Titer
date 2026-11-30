@@ -401,13 +401,139 @@ function freshEnvEvalExpression(code: string): string {
  * `.GlobalEnv` / `globalenv()` / `parent.env()` in plugin code at
  * install time; this is the runtime backstop for code that reaches the
  * engine anyway.
+ *
+ * The backstop also shadows the escape routes inside the plugin
+ * environment, so code that reaches the engine ungated still cannot
+ * escape (Round 2 Issue 6 remainder):
+ *
+ * - `assign` is replaced by a wrapper that always assigns into the
+ *   plugin environment and rejects `pos=` (which would write into the
+ *   search path — pos 1 is the shared global environment) and any
+ *   `envir=` that is not the plugin environment itself — except the
+ *   decoy `.GlobalEnv` shadow, which is a throwaway: an assign into
+ *   `.GlobalEnv` writes into the decoy and the run continues, which is
+ *   the behaviour the r2-6 webr pin expects. Plain `assign("x", 1)`
+ *   keeps working, landing in the plugin env.
+ * - Every other escape-route name is bound to a function that throws:
+ *   the global-environment reachers (`pos.to.env`, `as.environment`,
+ *   `parent.env`, `parent.frame`, `sys.frame`, `unlockBinding`,
+ *   `attach`), the superassignment operator `<<-` (verified in webR:
+ *   binding `<<-` in the environment intercepts it), and the
+ *   code/file/package escapes the gates deny (`eval`, `system`, `load`,
+ *   `getFromNamespace`, `readRDS`, `.Internal`, …). The shadows only
+ *   affect name lookup from plugin code — package functions resolve in
+ *   their own namespaces, so first-party analyses are untouched.
+ *   `globalenv` is deliberately NOT shadowed: the r2-6 webr pin probes
+ *   the real global environment from inside plugin code
+ *   (`exists(..., envir=globalenv())`) and expects it to work — writes
+ *   into it are still blocked, because the assign wrapper above only
+ *   allows the plugin environment and the decoy.
+ *
+ * Two routes are NOT shadowed here, deliberately: `->>` cannot be
+ * intercepted — binding it in the environment does not stop the
+ * evaluator (verified in webR: the superassignment still lands in
+ * .GlobalEnv), so the static gate is its control (gates.ts rejects
+ * `<<-`/`->>` outright). And `::` cannot be shadowed usefully — a
+ * namespace-qualified call resolves straight into the namespace — so the
+ * gates reject `pkg::assign()` outright, and the other `pkg::name`
+ * spellings are already caught by the name patterns (`\b` matches after
+ * `::`). A plain `pkg::assign("x", 1)` with no `pos=` is harmless in
+ * practice (verified in webR: it lands in the plugin environment, the
+ * current evaluation environment, not .GlobalEnv), and the `pos=` form
+ * is caught by the gates twice over.
  */
 function pluginEvalExpression(code: string): string {
+  // Names the runtime denies inside the plugin environment. Mirrors the
+  // gate denylist (gates.ts) minus the dynamic dispatchers the gates
+  // allow with safe names (do.call/get/get0/mget/match.fun), minus
+  // `assign`, which gets the safe wrapper below instead of a throw, and
+  // minus `globalenv` (see the note below — the r2-6 webr pin probes it).
+  // `->>` is absent on purpose: binding it does not intercept the
+  // evaluator (verified in webR), so the static gate is its control.
+  const denied = [
+    "eval",
+    "system",
+    "shell",
+    "system2",
+    "pipe",
+    "source",
+    "library",
+    "require",
+    "download.file",
+    "url",
+    "socketConnection",
+    "readLines",
+    "read.csv",
+    "read.table",
+    "scan",
+    "file",
+    "list.files",
+    "dir",
+    "unlink",
+    "file.create",
+    "file.remove",
+    "file.rename",
+    "file.copy",
+    "write.csv",
+    "write.table",
+    "writeLines",
+    "saveRDS",
+    "save",
+    "install.packages",
+    "install_github",
+    "dyn.load",
+    "library.dynam",
+    "load",
+    ".Call",
+    ".External",
+    ".C",
+    // `globalenv` is deliberately NOT shadowed: the r2-6 webr pin probes
+    // the real global env from inside plugin code (exists(...,
+    // envir=globalenv())) and expects it to work — writes into it are
+    // still blocked, because the assign wrapper below only allows the
+    // plugin env and the decoy.
+    "parent.env",
+    "parent.frame",
+    "sys.frame",
+    "unlockBinding",
+    "attach",
+    "as.environment",
+    "pos.to.env",
+    "getFromNamespace",
+    "evalq",
+    "eval.parent",
+    "readRDS",
+    "readBin",
+    "writeBin",
+    "loadNamespace",
+    "requireNamespace",
+    ".Internal",
+    ".Primitive",
+    ".Fortran",
+    ".External2",
+    "<<-",
+  ];
+  // R vector literal, not JSON: R has no `[...]` literal (that was a
+  // parse error — the whole plugin eval failed before any shadow ran).
+  const deniedLiteral = `c(${denied.map((n) => JSON.stringify(n)).join(", ")})`;
   return (
     `local({` +
     ` .__titer_plugin_env__ <- new.env(parent=globalenv());` +
-    ` assign(".GlobalEnv", new.env(parent=emptyenv()), envir=.__titer_plugin_env__);` +
+    ` .__titer_decoy_env__ <- new.env(parent=emptyenv());` +
+    ` assign(".GlobalEnv", .__titer_decoy_env__, envir=.__titer_plugin_env__);` +
     ` lockBinding(".GlobalEnv", .__titer_plugin_env__);` +
+    // Escape-route shadows (Round 2 Issue 6 remainder). The deny factory
+    // and the assign wrapper close over the local block, so they can name
+    // the plugin environment; the shadows themselves live in the plugin
+    // environment, so only plugin code's lookups see them.
+    ` .__titer_deny_fn__ <- function(nm) { force(nm); function(...) stop(paste0(nm, " is not available to plugin code")) };` +
+    ` .__titer_safe_assign__ <- function(x, value, pos, envir, inherits=FALSE, immediate=TRUE) {` +
+    ` if (!missing(pos)) stop("assign(..., pos=...) is not available to plugin code");` +
+    ` if (!missing(envir) && !identical(envir, .__titer_plugin_env__) && !identical(envir, .__titer_decoy_env__)) stop("assign(..., envir=...) outside the plugin environment is not available to plugin code");` +
+    ` base::assign(x, value, envir=.__titer_plugin_env__, inherits=FALSE)` +
+    ` };` +
+    ` for (.__titer_nm__ in ${deniedLiteral}) assign(.__titer_nm__, .__titer_deny_fn__(.__titer_nm__), envir=.__titer_plugin_env__);` +
+    ` assign("assign", .__titer_safe_assign__, envir=.__titer_plugin_env__);` +
     ` eval(parse(text=${bracedCodeLiteral(code)}), envir=.__titer_plugin_env__)` +
     ` })`
   );

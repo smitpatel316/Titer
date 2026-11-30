@@ -1549,8 +1549,11 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       const name = argOptString(job, job.args, "name");
       if (name !== undefined && !name.trim()) throw jobErr(job, "needs a non-empty name.");
       // seq 606: the caller may name the table type outright (a kinetic
-      // read is an XY table); omitted, the importer reads it from the
-      // file — a first column headed "X", or a time column, makes XY.
+      // read is an XY table); omitted, only a first column headed "X"
+      // makes XY — the importer does NOT sniff a time column here (seq
+      // 612: a time-course file needs a Column table for ANOVA as well as
+      // an XY table for regression, and the one-shot MCP import must not
+      // force the XY shape). The Import dialog still sniffs time.
       const forcedTableType = argOptTableType(job, job.args);
       const ext = path.split(/[\\/]/).pop()?.split(".").pop()?.toLowerCase() ?? "";
       if (ext !== "csv" && ext !== "tsv" && ext !== "txt" && ext !== "dat" && ext !== "prn" && ext !== "xlsx") {
@@ -1566,7 +1569,7 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
           ext === "xlsx"
             ? await readFileWithTimeout(() => io.readDataBytes(path), path)
             : await readFileWithTimeout(() => io.readDataText(path), path);
-        table = await importTabularFile(path, content, forcedTableType);
+        table = await importTabularFile(path, content, forcedTableType, false);
       } catch (err) {
         if (err instanceof Error && err.message.includes("couldn't be read in time")) throw err;
         throw new Error(err instanceof Error ? err.message : String(err));

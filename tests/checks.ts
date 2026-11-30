@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as vm from "node:vm";
 import { cancelActiveEvals, connectR, EvalCancelledError, ensurePackages, evalNamedVector, getEngineBootStatus, onEngineBootStatus, packageDiagnostics, packageStatus, resetR, setPackageRepo, startR, type EngineBootStatus, type RVector } from "../src/stats/webr";
 import {
   createEvalQueue,
@@ -34,6 +35,20 @@ import {
 import { moveTargetPath, renameTargetPath } from "../src/lib/paths";
 import { extractFamily } from "../src/lib/family";
 import { invokeErrorMessage } from "../src/lib/invoke-error";
+// Seq 462: the local-only AI Chat panel — policy, session, snapshot.
+import {
+  buildChatPayload,
+  isChatCapable,
+  isCloudBackedModel,
+  isSupportedOllamaVersion,
+  verifyLocalOllama,
+  type AiChatTransport,
+  type ChatEvents,
+  type ChatHandle,
+  type ChatMessage,
+  type OllamaStatus,
+} from "../src/lib/ollama";
+import { AiChatSession } from "../src/lib/ai-chat-session";
 import { applyWand, wandExamples, wandReportMessage } from "../src/lib/wand";
 import {
   TEMPLATES,
@@ -23645,6 +23660,55 @@ check("seq 546: vector PDF keeps Greek glyphs (γ, α) in axis labels", () => {
   throws(() => svgToPdf(cyrillic), VectorExportError);
 });
 
+check("seq 546 remainder (bug 28): EPS re-encodes WinAnsi and splits Greek to Symbol", () => {
+  // Pre-fix the EPS path wrote WinAnsi bytes into un-reencoded base-14
+  // fonts (Adobe StandardEncoding, which leaves the 0x80–0x9F slots —
+  // – — • “ ” … — undefined, so they drew as .notdef) and threw
+  // VectorExportError on any Greek with no fallback. The fix re-encodes
+  // the fonts to the WinAnsi layout in the EPS prolog (/TiterWinAnsi,
+  // `-WA` fonts) and splits Greek runs to /Symbol, mirroring the PDF
+  // backend. Synthetic labels only; no user project file.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><rect x="0" y="0" width="640" height="480" fill="#ffffff"/><text x="10" y="20" font-family="Arial" font-size="12" fill="#000000">R² = 0.98, ±5 °C, µM × 2 – 3 — 4</text><text x="320" y="40" text-anchor="middle" font-family="Arial" font-size="14" font-weight="bold" fill="#111111">TNFα response</text><text x="10" y="60" font-family="Arial" font-size="12" fill="#000000">IFNγ (% CD4 T cells)</text></svg>`;
+  const eps = new TextDecoder().decode(svgToEps(svg));
+  // The prolog re-encodes the base-14 fonts to the WinAnsi byte layout.
+  ok(eps.includes("/TiterWinAnsi ISOLatin1Encoding 256 array copy def"), "EPS declares the WinAnsi encoding vector");
+  ok(eps.includes("TiterWinAnsi 150 /endash put"), "the encoding vector owns the en-dash slot (0x96)");
+  ok(eps.includes("TiterWinAnsi 151 /emdash put"), "the encoding vector owns the em-dash slot (0x97)");
+  ok(eps.includes("/Helvetica-WA /Helvetica TiterReEncode"), "Helvetica is re-encoded under a -WA name");
+  ok(eps.includes("/Times-Roman-WA /Times-Roman TiterReEncode"), "Times is re-encoded under a -WA name");
+  // Text draws in the re-encoded font, never the raw StandardEncoding one.
+  ok(eps.includes("/Helvetica-WA findfont"), "text uses the re-encoded Helvetica");
+  ok(!eps.includes("/Helvetica findfont"), "no text draws in un-reencoded Helvetica");
+  ok(!eps.includes("/Helvetica-Bold findfont"), "no text draws in un-reencoded Helvetica-Bold");
+  // Every remainder character draws as its single WinAnsi byte.
+  for (const [ch, oct] of [["²", "\\262"], ["±", "\\261"], ["°", "\\260"], ["µ", "\\265"], ["×", "\\327"], ["–", "\\226"], ["—", "\\227"]] as const) {
+    ok(eps.includes(oct), `${ch} is drawn as its WinAnsi byte ${oct}`);
+  }
+  ok(!eps.includes("R²") && !eps.includes("–") && !eps.includes("—"), "no raw UTF-8 bytes in the PostScript strings");
+  // Greek no longer throws: it draws in /Symbol, between its Latin runs.
+  ok(eps.includes("/Symbol findfont"), "the Greek runs use Symbol");
+  ok(eps.includes("(g) show"), "γ is drawn as Symbol's byte for 'g'");
+  ok(eps.includes("(a) show"), "α is drawn as Symbol's byte for 'a'");
+  ok(eps.includes("(IFN"), "the Latin run before γ is drawn");
+  ok(eps.includes("(TNF"), "the Latin run before α is drawn");
+  // A middle-anchored mixed label centres on the combined width: the
+  // walk shifts x by half the measured line width before drawing, and
+  // the runs are then shown in order from that start point. (The EPS
+  // backend's own anchor branches are unreachable through svgToEps —
+  // walk always passes "start" — so the centring is asserted here, at
+  // the x the label is translated to: 320 − (13 chars × 0.6 em × 14 pt)/2.)
+  const tnf = eps.indexOf("(TNF) show");
+  const alpha = eps.indexOf("(a) show");
+  const response = eps.indexOf("( response) show");
+  ok(tnf !== -1 && alpha !== -1 && response !== -1, "the middle-anchored mixed label draws all three runs");
+  ok(tnf < alpha && alpha < response, "the mixed label's runs draw in order");
+  ok(eps.includes("265.4 40 translate"), "the mixed label is centred on the combined width");
+  // A glyph no base-14 font owns still refuses vector output instead of
+  // dropping it — the callers fall back to raster, which keeps it.
+  const cyrillic = seq216Svg.replace("Dose (nM)", "Доза (nM)");
+  throws(() => svgToEps(cyrillic), VectorExportError);
+});
+
 check("seq 216: vector PDF in grayscale has no RGB operators; CMYK has CMYK operators", () => {
   // Operators start their line, so the patterns anchor at a line start.
   const gray = pdfContentStream(svgToPdf(seq216Svg, { colorMode: "grayscale" }));
@@ -24073,6 +24137,30 @@ check("seq 487 (r2-29): vector export honours CSS px units, multiplies opacity, 
   strictEqual((fig.data[0] as { name: string }).name, "Blue", "a series named 'Blue' is a label, not a colour");
   strictEqual(((fig.layout as { title: { text: string } }).title.text), "Red", "a title reading 'Red' is text, not a colour");
   ok(((fig.data[0] as { marker: { color: string } }).marker.color) !== "red", "the actual marker colour is still grayscaled");
+});
+
+check("seq 487b (r2-29 remainder): vector export converts pt/in/cm/mm/pc font sizes and lengths", () => {
+  // 24pt = 32, 0.5in = 48, 2.54cm = 96, 25.4mm = 96, 2pc = 32 user units.
+  // Pre-fix fontSizeOf only stripped px, so every one of these fell back
+  // to the 16px default and rendered at the wrong size.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><text x="10" y="20" font-size="24pt" fill="#000000">A</text><text x="10" y="40" font-size="0.5in" fill="#000000">B</text><text x="10" y="60" font-size="2.54cm" fill="#000000">C</text><text x="10" y="80" font-size="25.4mm" fill="#000000">D</text><text x="10" y="95" font-size="2pc" fill="#000000">E</text></svg>`;
+  const eps = new TextDecoder().decode(svgToEps(svg));
+  ok(eps.includes("32 scalefont"), "font-size 24pt renders at 32 user units (12pt × 96/72)");
+  ok(eps.includes("48 scalefont"), "font-size 0.5in renders at 48 user units");
+  ok(eps.includes("96 scalefont"), "font-size 2.54cm / 25.4mm renders at 96 user units (1in)");
+  ok(!eps.includes("16 scalefont"), "no text falls back to the 16px default");
+  const pdfStream = pdfContentStream(svgToPdf(svg));
+  ok(pdfStream.includes(" 32 Tf") && pdfStream.includes(" 48 Tf") && pdfStream.includes(" 96 Tf"), "PDF sets the same converted sizes");
+  ok(!pdfStream.includes(" 16 Tf"), "PDF has no 16pt fallback size");
+  // 12pt under a 20px parent is 16 user units, not the 20px fallback.
+  const ptText = seq556Text(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><text x="10" y="20" font-size="20" fill="#000000">Big<tspan style="font-size:12pt">Small</tspan></text></svg>`);
+  const ptRuns = textRuns(ptText, { ...seq556Parent("start"), fontSize: 20 });
+  strictEqual(ptRuns[1]?.size, 16, "font-size 12pt under a 20px parent is 16 user units");
+  // svgLength: tspan dy/x in pt/in convert instead of being dropped.
+  const dyText = seq556Text(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><text x="10" y="20" font-size="12" fill="#000000">Up<tspan dy="12pt">Down</tspan></text></svg>`);
+  strictEqual(textRuns(dyText, seq556Parent("start"))[1]?.dy, 16, "tspan dy 12pt shifts the baseline by 16 user units");
+  const xText = seq556Text(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><text x="10" y="20" font-size="12" fill="#000000">A<tspan x="1in">Far</tspan></text></svg>`);
+  strictEqual(textRuns(xText, seq556Parent("start"))[1]?.x, 96, "tspan x 1in moves the cursor to 96 user units");
 });
 
 check("seq 488 (r2-30): multi-panel figure vector exports keep their configured physical size", () => {
@@ -25804,6 +25892,579 @@ check("a missing stratify column does not error the Cox analysis (FF-F17)", asyn
     { error: "Covariate “Age” has no variation." },
   );
 });
+
+// TITER-591 (Prism 11 parity): Exact ties and profile-likelihood intervals
+// for Cox regression. The live Prism 11.2 fixture from the issue — 12 rows,
+// one tied pair at time 2 — with Prism's displayed-precision expectations.
+// Exact is the Kalbfleisch–Prentice marginal likelihood, NOT R's
+// ties="exact" (exact conditional likelihood: beta 0.9605, HR 2.613 on this
+// fixture). R's confint(coxph) is NOT the profile interval either (it gives
+// Wald-like values: Efron 0.966–6.836 where the profile is 1.045–7.913), so
+// the profile assertions below also pin that the runner no longer uses it.
+check("TITER-591: Cox Exact ties + profile-likelihood intervals match Prism 11.2", async () => {
+  const data: TableData = {
+    columns: ["Title", "Time", "Status", "X"],
+    rows: [
+      ["", "1", "1", "1.1"],
+      ["", "2", "1", "0.1"],
+      ["", "2", "1", "1.6"],
+      ["", "3", "0", "0.5"],
+      ["", "4", "1", "-0.4"],
+      ["", "5", "0", "0.8"],
+      ["", "6", "1", "1.4"],
+      ["", "7", "1", "-0.8"],
+      ["", "8", "0", "-1.7"],
+      ["", "9", "1", "0.3"],
+      ["", "10", "0", "-0.2"],
+      ["", "11", "1", "-1.1"],
+    ],
+  };
+  const params = { time: "Time", status: "Status", covariates: ["X"] };
+  const coefOf = (out: Exclude<Awaited<ReturnType<typeof runAnalysis>>, { error: string }>) =>
+    (out.coefficients ?? [])[0]!;
+  // Exact + profile: Prism's Exact 0.9542 / HR 2.597 / HR CI 1.048–8.134.
+  const exact = await runAnalysis("cox-proportional-hazards", data, { ...params, ties: "exact", interval: "profile" });
+  if ("error" in exact) throw new Error(exact.error);
+  const ec = coefOf(exact);
+  close(ec.estimate, 0.9542, 5e-5, "exact beta");
+  close(ec.hazardRatio, 2.597, 5e-4, "exact HR");
+  close(ec.low, 1.048, 5e-4, "exact profile HR low");
+  close(ec.high, 8.134, 5e-4, "exact profile HR high");
+  ok(exact.notes?.includes("Exact (Kalbfleisch–Prentice marginal likelihood"), exact.notes);
+  ok(exact.notes?.includes("profile-likelihood"), exact.notes);
+  // Efron + profile: 0.9440 / 2.570 / 1.045–7.913.
+  const efron = await runAnalysis("cox-proportional-hazards", data, { ...params, ties: "efron", interval: "profile" });
+  if ("error" in efron) throw new Error(efron.error);
+  const fc = coefOf(efron);
+  close(fc.estimate, 0.944, 5e-5, "efron beta");
+  close(fc.hazardRatio, 2.57, 5e-4, "efron HR");
+  close(fc.low, 1.045, 5e-4, "efron profile HR low");
+  close(fc.high, 7.913, 5e-4, "efron profile HR high");
+  // Breslow + profile: 0.9202 / 2.510 / 1.026–7.646.
+  const breslow = await runAnalysis("cox-proportional-hazards", data, { ...params, ties: "breslow", interval: "profile" });
+  if ("error" in breslow) throw new Error(breslow.error);
+  const bc = coefOf(breslow);
+  close(bc.estimate, 0.9202, 5e-5, "breslow beta");
+  close(bc.hazardRatio, 2.51, 5e-4, "breslow HR");
+  close(bc.low, 1.026, 5e-4, "breslow profile HR low");
+  close(bc.high, 7.646, 5e-4, "breslow profile HR high");
+  // No interval keeps Wald (the saved default): the CIs are exp(beta ±
+  // 1.96·SE), not the profile values above.
+  const wald = await runAnalysis("cox-proportional-hazards", data, { ...params, ties: "efron" });
+  if ("error" in wald) throw new Error(wald.error);
+  const wc = coefOf(wald);
+  close(wc.low, Math.exp(wc.estimate! - 1.959964 * wc.stdError!), 1e-9, "wald HR low");
+  close(wc.high, Math.exp(wc.estimate! + 1.959964 * wc.stdError!), 1e-9, "wald HR high");
+  ok(Math.abs((wc.low ?? 0) - 1.045) > 0.05, "wald low is not the profile low");
+  ok(wald.notes?.includes("Wald confidence intervals"), wald.notes);
+  // Wizard: offers Exact and the interval choice (profile first — the
+  // pre-selected default), finish carries both, and an omitted interval
+  // stays omitted (F12: saved Wald defaults survive).
+  const qs = WIZARDS["cox-proportional-hazards"]!
+    .questions({}, readTable(data))
+    .filter((q): q is Question => q !== false);
+  const tiesQ = qs.find((q) => q.id === "ties");
+  ok(tiesQ?.kind === "choice" && tiesQ.options.some((o) => o.value === "exact"), "wizard offers Exact ties");
+  const intQ = qs.find((q) => q.id === "interval");
+  ok(intQ?.kind === "choice", "wizard offers the interval choice");
+  if (intQ?.kind === "choice") deepStrictEqual(intQ.options.map((o) => o.value), ["profile", "wald"]);
+  deepStrictEqual(
+    WIZARDS["cox-proportional-hazards"]!.finish({ ...params, ties: "exact", interval: "profile" }, readTable(data)),
+    { type: "cox-proportional-hazards", params: { ...params, ties: "exact", interval: "profile" } },
+  );
+  deepStrictEqual(WIZARDS["cox-proportional-hazards"]!.finish({ ...params, ties: "efron" }, readTable(data)), {
+    type: "cox-proportional-hazards",
+    params: { ...params, ties: "efron" },
+  });
+  // Wald is the saved default: even an explicitly answered "wald" is not
+  // stored, so stored params round-trip exactly (seq 373) and reopening a
+  // saved analysis shows Wald selected again.
+  deepStrictEqual(
+    WIZARDS["cox-proportional-hazards"]!.finish({ ...params, ties: "efron", interval: "wald" }, readTable(data)),
+    { type: "cox-proportional-hazards", params: { ...params, ties: "efron" } },
+  );
+  // A separating covariate makes the profile interval unbounded on the side
+  // the likelihood never closes: the bound is null and named, never a
+  // fabricated number. All events have X = 0, all censored rows X = 1, so
+  // the likelihood rises without bound as beta -> -infinity.
+  const sep: TableData = {
+    columns: ["Title", "Time", "Status", "X"],
+    rows: [
+      ["", "1", "1", "0"],
+      ["", "2", "1", "0"],
+      ["", "3", "1", "0"],
+      ["", "4", "0", "1"],
+      ["", "5", "0", "1"],
+      ["", "6", "0", "1"],
+    ],
+  };
+  const sepOut = await runAnalysis("cox-proportional-hazards", sep, {
+    time: "Time",
+    status: "Status",
+    covariates: ["X"],
+    interval: "profile",
+  });
+  if ("error" in sepOut) throw new Error(sepOut.error);
+  const sc = coefOf(sepOut);
+  strictEqual(sc.low, null);
+  ok(sc.high !== null && Number.isFinite(sc.high), "unbounded profile keeps a finite upper bound");
+  ok(sepOut.notes?.includes("profile-likelihood interval for “X” is unbounded on the lower side"), sepOut.notes);
+});
+
+// TITER-591 round 2 (Codex CHANGES REQUESTED on 2e729af9): three defects
+// in the Exact/profile path. Each pin below FAILS on the old code and
+// PASSES on the fix. The P1 pin verifies the bounds against an independent
+// brute-force Kalbfleisch–Prentice likelihood (every ordering of the tied
+// events enumerated, log-sum-exp throughout — no shared code with the
+// runner's subset DP), so a bound only counts when it is a true 95%
+// likelihood-ratio bound under that likelihood.
+const kp591Lse = (v: number[]): number => {
+  const m = Math.max(...v);
+  if (!Number.isFinite(m)) return -Infinity;
+  return m + Math.log(v.reduce((s, x) => s + Math.exp(x - m), 0));
+};
+const kp591Perms = (arr: number[]): number[][] => {
+  if (arr.length <= 1) return [arr];
+  const out: number[][] = [];
+  for (let i = 0; i < arr.length; i++) {
+    for (const rest of kp591Perms([...arr.slice(0, i), ...arr.slice(i + 1)])) out.push([arr[i], ...rest]);
+  }
+  return out;
+};
+const kp591Fact = (n: number): number => (n <= 1 ? 1 : n * kp591Fact(n - 1));
+// Brute-force Kalbfleisch–Prentice log partial likelihood for a
+// two-covariate Cox fit, by explicit enumeration of the tied-event
+// orderings.
+const kp591LogLik = (beta: [number, number], times: number[], status: number[], xs: [number, number][]): number => {
+  const xb = xs.map(([x, z]) => beta[0] * x + beta[1] * z);
+  let tot = 0;
+  const eventTimes = [...new Set(times.filter((_, i) => status[i] === 1))].sort((a, b) => a - b);
+  for (const tt of eventTimes) {
+    const D = times.map((t, i) => (t === tt && status[i] === 1 ? i : -1)).filter((i) => i >= 0);
+    const R = times.map((t, i) => (t >= tt ? i : -1)).filter((i) => i >= 0);
+    if (D.length === 1) {
+      tot += xb[D[0]] - kp591Lse(R.map((j) => xb[j]));
+    } else {
+      const terms = kp591Perms(D).map((order) => {
+        let s = 0;
+        const placed = new Set<number>();
+        for (const i of order) {
+          s += xb[i] - kp591Lse(R.filter((j) => !placed.has(j)).map((j) => xb[j]));
+          placed.add(i);
+        }
+        return s;
+      });
+      tot += kp591Lse(terms) - Math.log(kp591Fact(D.length));
+    }
+  }
+  return tot;
+};
+// Profile log-likelihood at beta[fixedIdx] = fixed, maximised over the
+// other coefficient by golden-section search (the profile is unimodal).
+const kp591Profile = (
+  fixed: number,
+  fixedIdx: 0 | 1,
+  bhatOther: number,
+  times: number[],
+  status: number[],
+  xs: [number, number][],
+): number => {
+  const f = (other: number) => {
+    const b: [number, number] = fixedIdx === 0 ? [fixed, other] : [other, fixed];
+    return kp591LogLik(b, times, status, xs);
+  };
+  let a = bhatOther - 5;
+  let b = bhatOther + 5;
+  const gr = (Math.sqrt(5) - 1) / 2;
+  let c = b - gr * (b - a);
+  let d = a + gr * (b - a);
+  let fc = f(c);
+  let fd = f(d);
+  for (let i = 0; i < 300 && b - a > 1e-10; i++) {
+    if (fc < fd) {
+      a = c;
+      c = d;
+      fc = fd;
+      d = a + gr * (b - a);
+      fd = f(d);
+    } else {
+      b = d;
+      d = c;
+      fd = fc;
+      c = b - gr * (b - a);
+      fc = f(c);
+    }
+  }
+  return f((a + b) / 2);
+};
+
+check("TITER-591 round 2 P1: two-covariate Exact profile intervals are true LR bounds", async () => {
+  // The 12-row fixture plus a second covariate Z = 0,1,0,1,… — the repro
+  // from Codex: on the old code the Exact X interval came back 5.84e-7
+  // to 2.50e6 with both Z bounds missing.
+  const data: TableData = {
+    columns: ["Title", "Time", "Status", "X", "Z"],
+    rows: [
+      ["", "1", "1", "1.1", "0"],
+      ["", "2", "1", "0.1", "1"],
+      ["", "2", "1", "1.6", "0"],
+      ["", "3", "0", "0.5", "1"],
+      ["", "4", "1", "-0.4", "0"],
+      ["", "5", "0", "0.8", "1"],
+      ["", "6", "1", "1.4", "0"],
+      ["", "7", "1", "-0.8", "1"],
+      ["", "8", "0", "-1.7", "0"],
+      ["", "9", "1", "0.3", "1"],
+      ["", "10", "0", "-0.2", "0"],
+      ["", "11", "1", "-1.1", "1"],
+    ],
+  };
+  const out = await runAnalysis("cox-proportional-hazards", data, {
+    time: "Time",
+    status: "Status",
+    covariates: ["X", "Z"],
+    ties: "exact",
+    interval: "profile",
+  });
+  if ("error" in out) throw new Error(out.error);
+  const coefs = out.coefficients ?? [];
+  strictEqual(coefs.length, 2, "two coefficients");
+  const times = [1, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+  const status = [1, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1];
+  const xs: [number, number][] = [
+    [1.1, 0], [0.1, 1], [1.6, 0], [0.5, 1], [-0.4, 0], [0.8, 1],
+    [1.4, 0], [-0.8, 1], [-1.7, 0], [0.3, 1], [-0.2, 0], [-1.1, 1],
+  ];
+  const bhat: [number, number] = [coefs[0]!.estimate!, coefs[1]!.estimate!];
+  const ll0 = kp591LogLik(bhat, times, status, xs);
+  for (let i = 0; i < 2; i++) {
+    const c = coefs[i]!;
+    ok(c.low !== null && Number.isFinite(c.low), `${c.term} profile low is missing`);
+    ok(c.high !== null && Number.isFinite(c.high), `${c.term} profile high is missing`);
+    ok(c.low! < c.hazardRatio! && c.hazardRatio! < c.high!, `${c.term} interval contains its HR`);
+    // Each reported bound is a 95% LR bound under the independent
+    // brute-force likelihood: 2·(ll(bhat) − prof_ll(bound)) = 3.841459.
+    for (const [side, bound] of [
+      ["low", c.low!],
+      ["high", c.high!],
+    ] as const) {
+      const lr = 2 * (ll0 - kp591Profile(Math.log(bound), i as 0 | 1, bhat[1 - i]!, times, status, xs));
+      close(lr, 3.841459, 0.1, `${c.term} ${side} LR statistic`);
+    }
+  }
+});
+
+check("TITER-591 round 2 P2: Exact concordance is not reversed", async () => {
+  const data: TableData = {
+    columns: ["Title", "Time", "Status", "X"],
+    rows: [
+      ["", "1", "1", "1.1"],
+      ["", "2", "1", "0.1"],
+      ["", "2", "1", "1.6"],
+      ["", "3", "0", "0.5"],
+      ["", "4", "1", "-0.4"],
+      ["", "5", "0", "0.8"],
+      ["", "6", "1", "1.4"],
+      ["", "7", "1", "-0.8"],
+      ["", "8", "0", "-1.7"],
+      ["", "9", "1", "0.3"],
+      ["", "10", "0", "-0.2"],
+      ["", "11", "1", "-1.1"],
+    ],
+  };
+  const params = { time: "Time", status: "Status", covariates: ["X"] };
+  const exact = await runAnalysis("cox-proportional-hazards", data, { ...params, ties: "exact", interval: "profile" });
+  if ("error" in exact) throw new Error(exact.error);
+  const efron = await runAnalysis("cox-proportional-hazards", data, { ...params, ties: "efron", interval: "profile" });
+  if ("error" in efron) throw new Error(efron.error);
+  const conc = (out: AnalysisResult) => out.stats.find((s) => s.label === "Concordance")?.value;
+  const ec = conc(exact);
+  const fc = conc(efron);
+  ok(ec != null && fc != null, "concordance present on both fits");
+  // Higher Cox scores predict shorter survival, so a higher score with a
+  // shorter time is concordant — the old code passed the score straight
+  // to survival::concordance and reported 0.2553 where Efron reports
+  // 0.7447 on the same ordering.
+  close(ec, 0.7447, 1e-3, "exact concordance");
+  close(ec, fc, 1e-9, "exact concordance equals efron concordance");
+});
+
+check("TITER-591 round 2 P2: Exact fit is invariant to shifting a covariate by 1,000", async () => {
+  const base: TableData = {
+    columns: ["Title", "Time", "Status", "X"],
+    rows: [
+      ["", "1", "1", "1.1"],
+      ["", "2", "1", "0.1"],
+      ["", "2", "1", "1.6"],
+      ["", "3", "0", "0.5"],
+      ["", "4", "1", "-0.4"],
+      ["", "5", "0", "0.8"],
+      ["", "6", "1", "1.4"],
+      ["", "7", "1", "-0.8"],
+      ["", "8", "0", "-1.7"],
+      ["", "9", "1", "0.3"],
+      ["", "10", "0", "-0.2"],
+      ["", "11", "1", "-1.1"],
+    ],
+  };
+  const shifted: TableData = {
+    columns: base.columns,
+    rows: base.rows.map((r) => ["", r[1], r[2], String(Number(r[3] ?? 0) + 1000)]),
+  };
+  const params = { time: "Time", status: "Status", covariates: ["X"] };
+  const plain = await runAnalysis("cox-proportional-hazards", base, { ...params, ties: "exact", interval: "profile" });
+  if ("error" in plain) throw new Error(plain.error);
+  const moved = await runAnalysis("cox-proportional-hazards", shifted, { ...params, ties: "exact", interval: "profile" });
+  // The old code crashed the shifted fit ("missing value where TRUE/FALSE
+  // needed") — a Cox slope must not depend on where a covariate is centred.
+  if ("error" in moved) throw new Error(`shifted fit failed: ${moved.error}`);
+  const a = plain.coefficients![0]!;
+  const b = moved.coefficients![0]!;
+  close(b.estimate, a.estimate!, 1e-4, "shifted beta");
+  close(b.hazardRatio, a.hazardRatio!, 1e-3, "shifted HR");
+  close(b.low, a.low!, 1e-3, "shifted profile low");
+  close(b.high, a.high!, 1e-3, "shifted profile high");
+});
+
+// TITER-591 round 3 (Codex CHANGES REQUESTED on fca79b95): two defects
+// in the Efron/Breslow profile path. P1 — the Breslow/Efron denominators
+// are sums of exponentials, and exp(xb) overflows past xb ~ 709, so a
+// covariate shifted by 1,000 made Efron crash ("missing value where
+// TRUE/FALSE needed") and Breslow return both bounds null. The
+// denominators are log-sum-exp now, so the fit is invariant to a
+// location shift in every tie mode, including the Efron profile path
+// used by the Exact fallback (a tied group over 12 events).
+check("TITER-591 round 3 P1: Efron and Breslow profile intervals are invariant to shifting a covariate by 1,000", async () => {
+  const base: TableData = {
+    columns: ["Title", "Time", "Status", "X"],
+    rows: [
+      ["", "1", "1", "1.1"],
+      ["", "2", "1", "0.1"],
+      ["", "2", "1", "1.6"],
+      ["", "3", "0", "0.5"],
+      ["", "4", "1", "-0.4"],
+      ["", "5", "0", "0.8"],
+      ["", "6", "1", "1.4"],
+      ["", "7", "1", "-0.8"],
+      ["", "8", "0", "-1.7"],
+      ["", "9", "1", "0.3"],
+      ["", "10", "0", "-0.2"],
+      ["", "11", "1", "-1.1"],
+    ],
+  };
+  const shifted: TableData = {
+    columns: base.columns,
+    rows: base.rows.map((r) => ["", r[1], r[2], String(Number(r[3] ?? 0) + 1000)]),
+  };
+  const params = { time: "Time", status: "Status", covariates: ["X"] };
+  const runCox = async (data: TableData, ties: "efron" | "breslow" | "exact") => {
+    const out = await runAnalysis("cox-proportional-hazards", data, { ...params, ties, interval: "profile" });
+    if ("error" in out) throw new Error(out.error);
+    return out;
+  };
+  for (const [ties, beta, low, high] of [
+    ["efron", 0.94395, 1.0446, 7.9135],
+    ["breslow", 0.92016, 1.0258, 7.6461],
+  ] as const) {
+    const a = (await runCox(base, ties)).coefficients![0]!;
+    const b = (await runCox(shifted, ties)).coefficients![0]!;
+    // The old code errored the shifted Efron fit and returned null
+    // bounds for shifted Breslow; the shifted fit must equal the
+    // unshifted one, and both must equal the values Codex specified.
+    close(b.estimate, a.estimate!, 1e-4, `${ties} shifted beta`);
+    close(b.low, a.low!, 1e-3, `${ties} shifted profile low`);
+    close(b.high, a.high!, 1e-3, `${ties} shifted profile high`);
+    close(a.estimate, beta, 1e-4, `${ties} beta`);
+    close(a.low, low, 1e-3, `${ties} profile low`);
+    close(a.high, high, 1e-3, `${ties} profile high`);
+  }
+  // Exact fallback: 13 tied events at time 2 fall back to Efron for the
+  // coefficients and the profile intervals — the shifted fallback must
+  // match the unshifted one.
+  const fb13: TableData = {
+    columns: ["Title", "Time", "Status", "X"],
+    rows: [
+      ...[1.1, 0.1, 1.6, 0.5, -0.4, 0.8, 1.4, -0.8, -1.7, 0.3, -0.2, -1.1, 0.7].map((x) => ["", "2", "1", String(x)]),
+      ["", "5", "0", "0.2"],
+      ["", "5", "0", "-0.5"],
+      ["", "5", "0", "1.0"],
+    ],
+  };
+  const fb13s: TableData = {
+    columns: fb13.columns,
+    rows: fb13.rows.map((r) => ["", r[1], r[2], String(Number(r[3] ?? 0) + 1000)]),
+  };
+  const fa = (await runCox(fb13, "exact")).coefficients![0]!;
+  const fb = (await runCox(fb13s, "exact")).coefficients![0]!;
+  close(fb.estimate, fa.estimate!, 1e-4, "exact-fallback shifted beta");
+  close(fb.low, fa.low!, 1e-3, "exact-fallback shifted profile low");
+  close(fb.high, fa.high!, 1e-3, "exact-fallback shifted profile high");
+});
+
+// P2 — a thrown or non-finite nuisance fit used to become -1e10, which
+// the LR inversion read as a valid crossing and turned into a finite
+// endpoint; a finite result with nonzero convergence went through the
+// same way. A failed evaluation is NA now, the bound search treats it
+// as unknown (never a crossing), and the notes say the interval could
+// not be computed instead of calling it unbounded. The fixtures below
+// separate the two cases: a nuisance at 1e6 scale makes the inner BFGS
+// fail to converge (failure), the same shape at 1e-3 scale has finite
+// log-scale bounds so wide the HR interval is [0, ∞) (unbounded on
+// the upper side; the low underflows to 0 — see (g)), and at
+// 1e3 scale the optimizer still converges (finite bounds).
+check("TITER-591 round 3 P2: a failed profile evaluation cannot create a finite endpoint", async () => {
+  const rows12: [string, string, string, string][] = [
+    ["", "1", "1", "1.1"],
+    ["", "2", "1", "0.1"],
+    ["", "2", "1", "1.6"],
+    ["", "3", "0", "0.5"],
+    ["", "4", "1", "-0.4"],
+    ["", "5", "0", "0.8"],
+    ["", "6", "1", "1.4"],
+    ["", "7", "1", "-0.8"],
+    ["", "8", "0", "-1.7"],
+    ["", "9", "1", "0.3"],
+    ["", "10", "0", "-0.2"],
+    ["", "11", "1", "-1.1"],
+  ];
+  const runCox = async (data: TableData, covariates: string[]) => {
+    const out = await runAnalysis("cox-proportional-hazards", data, { time: "Time", status: "Status", covariates, ties: "efron", interval: "profile" });
+    if ("error" in out) throw new Error(out.error);
+    return out;
+  };
+  const patA = [0.5, -1.2, 0.8, -0.3, 1.5, -0.7, 0.2, -1.0, 0.9, -0.1, 1.1, -0.6];
+  const patB = [1.3, -0.8, 0.4, -1.5, 0.7, -0.2, 1.0, -0.9, 0.3, -1.1, 0.6, -0.4];
+  // (f) A nuisance at 1e6 scale: the inner BFGS cannot converge, so the
+  // profile likelihood cannot be evaluated there. On the old code the
+  // -1e10 penalty read as a crossing and the Z interval came back with
+  // finite endpoints; now both bounds are missing and the notes say the
+  // interval could not be computed.
+  const huge: TableData = {
+    columns: ["Title", "Time", "Status", "X", "Z"],
+    rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(1e6 + patB[i]! * 1e5)]),
+  };
+  const hf = await runCox(huge, ["X", "Z"]);
+  const hz = hf.coefficients!.find((c) => c.term === "Z")!;
+  strictEqual(hz.low, null, "huge-scale Z profile low must be missing, not fabricated");
+  strictEqual(hz.high, null, "huge-scale Z profile high must be missing, not fabricated");
+  ok(hf.notes.includes("The profile-likelihood interval for “Z” could not be computed on the lower and upper side"), "huge-scale Z must be reported as could-not-be-computed");
+  ok(!hf.notes.includes("unbounded"), "huge-scale Z must not be called unbounded");
+  // The X interval on the same fit is finite — the failure is confined
+  // to the covariate whose profile could not be evaluated.
+  const hx = hf.coefficients!.find((c) => c.term === "X")!;
+  ok(hx.low !== null && hx.high !== null, "X interval stays finite on the huge-scale fit");
+  // (g) The same Z shape at 1e-3 scale: the interval is effectively
+  // [0, ∞) on the HR scale, and it is told apart from the failure in
+  // (f) — the high side is reported unbounded, never "could not be
+  // computed". Corrected in round 4: the old null/null expectation was
+  // an artifact of the truncated search (the initial two-SE step is
+  // 1155 > 64, so the search never ran and both bounds came back
+  // "unbounded" by default). R's own cox_prof_ci returns finite
+  // log-bounds (-1344.76, +1042.28, flags 0/0): the likelihood DOES
+  // fall to the 95% level, at bZ ≈ -1400 (fb -0.57 at -1233, +6.62
+  // at -2388) and +1042 (fb +0.227 at +1076, confirmed by a
+  // brute-force grid over the nuisance coefficient). On the HR scale
+  // the low underflows to 0 and the high overflows to null in transit,
+  // so the reported interval is [0, ∞): low is 0, not missing.
+  const tiny: TableData = {
+    columns: ["Title", "Time", "Status", "X", "Z"],
+    rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(patA[i]! * 0.001)]),
+  };
+  const tf = await runCox(tiny, ["X", "Z"]);
+  const tz = tf.coefficients!.find((c) => c.term === "Z")!;
+  strictEqual(tz.low, 0, "tiny-scale Z profile low underflows to 0 (log-bound finite at -1344.76)");
+  strictEqual(tz.high, null, "tiny-scale Z profile high is unbounded (log-bound +1042.28 overflows the HR)");
+  ok(tf.notes.includes("The profile-likelihood interval for “Z” is unbounded on the upper side"), "tiny-scale Z must be reported as unbounded on the upper side");
+  ok(!tf.notes.includes("could not be computed"), "tiny-scale Z must not be reported as a failure");
+  // (f2) The same Z shape at 1e3 scale: the optimizer still converges,
+  // so the Z interval is finite — the failure is a convergence limit,
+  // not the new code giving up on scaled nuisances generally.
+  const f2: TableData = {
+    columns: ["Title", "Time", "Status", "X", "Z"],
+    rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(1e3 + patB[i]! * 1e2)]),
+  };
+  const f2z = (await runCox(f2, ["X", "Z"])).coefficients!.find((c) => c.term === "Z")!;
+  ok(f2z.low !== null && f2z.high !== null, "1e3-scale Z interval is finite");
+  close(f2z.low, 0.9919, 1e-3, "1e3-scale Z profile low");
+  close(f2z.high, 1.0123, 1e-3, "1e3-scale Z profile high");
+  // (d) Two nuisances at wildly different scales in one fit: Z2's
+  // interval could not be computed while Z1's HR interval is [0, ∞)
+  // — the failure verdict is attached to its covariate, not smeared
+  // across the fit. Z1 is the same 1e-3 shape as (g): its log-bounds
+  // are finite, the low underflows to 0 and the high overflows to
+  // null, so the low is 0, not missing (corrected in round 4; see (g)).
+  const scaled: TableData = {
+    columns: ["Title", "Time", "Status", "X", "Z1", "Z2"],
+    rows: rows12.map((r, i) => ["", r[1], r[2], r[3], String(patA[i]! * 0.001), String(patB[i]! * 1000)]),
+  };
+  const sf = await runCox(scaled, ["X", "Z1", "Z2"]);
+  const sz1 = sf.coefficients!.find((c) => c.term === "Z1")!;
+  const sz2 = sf.coefficients!.find((c) => c.term === "Z2")!;
+  strictEqual(sz1.low, 0, "scaled Z1 profile low underflows to 0 (log-bound finite, same shape as (g))");
+  strictEqual(sz1.high, null, "scaled Z1 profile high is missing");
+  strictEqual(sz2.low, null, "scaled Z2 profile low is missing");
+  strictEqual(sz2.high, null, "scaled Z2 profile high is missing");
+  ok(sf.notes.includes("The profile-likelihood interval for “Z2” could not be computed on the lower and upper side"), "scaled Z2 must be reported as could-not-be-computed");
+});
+
+// TITER-591 round 4 (Codex CHANGES REQUESTED on 6331a7ce): one defect.
+// Multiplying X by 0.01 in the 12-row Prism fixture made the finite
+// upper bound disappear in all three tie modes — Exact, Efron, and
+// Breslow all reported upper=null. Root cause: the bound search's
+// expansion cutoff was absolute (step<64 in log-coefficient units), so
+// when the initial two-SE step exceeded 64 — beta and se grow ~100x
+// after the unit change — expansion was skipped entirely and the
+// missing bound was reported as unbounded. The search is a bounded
+// number of doublings now, independent of coefficient units, and
+// exhaustion without a crossing is unresolved unless the likelihood
+// has flattened onto an asymptote.
+check("TITER-591 round 4: profile intervals survive multiplying a covariate by 0.01", async () => {
+  const base: TableData = {
+    columns: ["Title", "Time", "Status", "X"],
+    rows: [
+      ["", "1", "1", "1.1"],
+      ["", "2", "1", "0.1"],
+      ["", "2", "1", "1.6"],
+      ["", "3", "0", "0.5"],
+      ["", "4", "1", "-0.4"],
+      ["", "5", "0", "0.8"],
+      ["", "6", "1", "1.4"],
+      ["", "7", "1", "-0.8"],
+      ["", "8", "0", "-1.7"],
+      ["", "9", "1", "0.3"],
+      ["", "10", "0", "-0.2"],
+      ["", "11", "1", "-1.1"],
+    ],
+  };
+  const scaled: TableData = {
+    columns: base.columns,
+    rows: base.rows.map((r) => ["", r[1], r[2], String(Number(r[3] ?? 0) * 0.01)]),
+  };
+  const params = { time: "Time", status: "Status", covariates: ["X"] };
+  const runCox = async (data: TableData, ties: "exact" | "efron" | "breslow") => {
+    const out = await runAnalysis("cox-proportional-hazards", data, { ...params, ties, interval: "profile" });
+    if ("error" in out) throw new Error(out.error);
+    return out;
+  };
+  // The old code returned upper=null in every mode; the scaled fit's
+  // upper HR, raised back to the original units (scaled HR ^ 0.01),
+  // must equal the unscaled upper HR Codex specified.
+  for (const [ties, low, high] of [
+    ["exact", 1.048, 8.1335],
+    ["efron", 1.045, 7.9135],
+    ["breslow", 1.026, 7.6461],
+  ] as const) {
+    const a = (await runCox(base, ties)).coefficients![0]!;
+    const b = (await runCox(scaled, ties)).coefficients![0]!;
+    ok(b.high !== null, `${ties} scaled profile upper must be finite, not null`);
+    close(Math.pow(b.high!, 0.01), high, 1e-3, `${ties} scaled profile upper transformed back`);
+    ok(b.low !== null, `${ties} scaled profile lower must be finite, not null`);
+    close(Math.pow(b.low!, 0.01), low, 1e-3, `${ties} scaled profile lower transformed back`);
+    close(a.high, high, 1e-3, `${ties} unscaled profile upper`);
+  }
+});
+
+
 
 // R3-23: a constant or collinear predictor was aliased by R —
 // summary(m)$coefficients drops the aliased row, so co[t + 1, ] crashed
@@ -28293,7 +28954,7 @@ check("the McNemar wizard confirms paired data and defaults the correction on", 
   );
 });
 
-check("the Cox wizard asks time, status, covariates, stratifier and ties, with binary-only stratification", () => {
+check("the Cox wizard asks time, status, covariates, stratifier, ties and interval, with binary-only stratification", () => {
   const data: TableData = {
     columns: ["Title", "Time", "Status", "Trt", "Age"],
     rows: [
@@ -28304,7 +28965,7 @@ check("the Cox wizard asks time, status, covariates, stratifier and ties, with b
   };
   const asked = (a: Record<string, string>) =>
     WIZARDS["cox-proportional-hazards"]!.questions(a, readTable(data)).flatMap((q) => (q ? [q.id] : []));
-  deepStrictEqual(asked({}), ["time", "status", "covariates", "stratifyBy", "ties"]);
+  deepStrictEqual(asked({}), ["time", "status", "covariates", "stratifyBy", "ties", "interval"]);
   const qs = WIZARDS["cox-proportional-hazards"]!.questions({}, readTable(data)).filter(
     (q): q is Question => q !== false,
   );
@@ -43706,6 +44367,55 @@ check("import-155: a first column headed X or Time makes an XY table; anything e
   strictEqual(col.tableType, "column");
 });
 
+// Seq 612 (defect 6, LabForge live-proof run-6): the MCP import must NOT
+// sniff a time column as X. Run-6 imported the kinetic fixture (first
+// column "time") and got an XY table, so step 5 one-way ANOVA failed with
+// "anova is not offered for xy tables"; run-4's identical import returned
+// a Column table and ANOVA passed. The time sniff stays a dialog
+// affordance (rowsToTable's default); the MCP entry point
+// (importTabularFile) does not sniff time unless table_type says "xy".
+const KINETIC_612 = "time,A1,A2\n0,0.051,0.049\n60,0.052,0.050\n300,0.061,0.059\n";
+
+check("import-612: MCP import of a time file makes a Column table, so one-way ANOVA is offered", async () => {
+  const table = await importTabularFile("kinetic.csv", KINETIC_612);
+  strictEqual(table.tableType, "column");
+  ok(table.notes.some((n) => n.includes("first row was read as column names")), "header note missing");
+  ok(!table.notes.some((n) => n.includes("X values")), "time-sniff note must not appear on the MCP path");
+  // The run-6 failure mode, pinned at the gate: ANOVA is offered on the
+  // Column table the MCP import now returns.
+  ok(analysisTypesOfferedForTable("column").includes("anova"), "one-way ANOVA must be offered on Column");
+  // ...and an "X" first column still makes XY on the MCP path too.
+  const xy = await importTabularFile("dose.csv", "X,Response\n0,1.1\n1,2.2\n");
+  strictEqual(xy.tableType, "xy");
+});
+
+check("import-612: MCP import with table_type xy still makes an XY table, and ANOVA stays refused there", async () => {
+  const table = await importTabularFile("kinetic.csv", KINETIC_612, "xy");
+  strictEqual(table.tableType, "xy");
+  ok(table.notes.some((n) => n.includes("Imported as a XY table, as requested")), "forced-type note missing");
+  ok(!analysisTypesOfferedForTable("xy").includes("anova"), "one-way ANOVA must stay refused on XY");
+  ok(
+    analysisTypesOfferedForTable("xy").includes("linear-regression"),
+    "linear regression must stay offered on XY",
+  );
+});
+
+check("import-612: the dialog reading still sniffs a time column — only the MCP path stops", () => {
+  const rows = [
+    ["time", "A1", "A2"],
+    ["0", "0.051", "0.049"],
+    ["60", "0.052", "0.050"],
+  ];
+  // Default (dialog): Time → XY, with the 606 note.
+  const dialog = rowsToTable(rows, "kinetic.csv");
+  strictEqual(dialog.tableType, "xy");
+  ok(dialog.notes.some((n) => n.includes("time") && n.includes("X values")), "time-sniff note missing on dialog path");
+  // MCP path (flag off): the same rows stay a Column table.
+  const mcp = rowsToTable(rows, "kinetic.csv", undefined, undefined, false);
+  strictEqual(mcp.tableType, "column");
+  ok(!mcp.notes.some((n) => n.includes("X values")), "time-sniff note must not appear with the flag off");
+});
+
 check("import-155: ragged rows are padded and named; an empty file errors", () => {
   const table = rowsToTable(
     [
@@ -43995,6 +44705,71 @@ check(
       tabular.includes(`(?:^|\\\\s)`) || tabular.includes(`(^|\\\\s)`),
       "attrOf builds its attribute regex without anchoring the name",
     );
+  },
+);
+
+// Bug 24 remainder (Wave 2 tranche 2a, lane 10): a malformed `rowRef`
+// (`r="0"`, `r="abc"`, `r=""`) must not throw `TypeError` — the row falls
+// back to the next sequential position — and huge row/col refs must be
+// capped before allocation (a row past MAX_IMPORT_ROWS is skipped, a cell
+// past MAX_IMPORT_COLUMNS is skipped) instead of allocating unbounded
+// arrays that only get truncated afterwards.
+check(
+  "import-482b: malformed row refs don't throw and huge row/col refs are capped before allocation",
+  async () => {
+    const xlsx = async (sheetXml: string, sharedStrings?: string): Promise<Uint8Array> => {
+      const zip = new JSZip();
+      zip.file(
+        "xl/workbook.xml",
+        `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+      );
+      zip.file(
+        "xl/_rels/workbook.xml.rels",
+        `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+      );
+      zip.file(
+        "xl/styles.xml",
+        `<?xml version="1.0"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cellXfs><xf numFmtId="0"/></cellXfs></styleSheet>`,
+      );
+      zip.file("xl/worksheets/sheet1.xml", sheetXml);
+      if (sharedStrings !== undefined) zip.file("xl/sharedStrings.xml", sharedStrings);
+      return zip.generateAsync({ type: "uint8array" });
+    };
+    const sheet = (inner: string): string =>
+      `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${inner}</sheetData></worksheet>`;
+    // Malformed row refs: r="0", r="abc" and r="" each hold a real cell —
+    // the value must survive at the next sequential row, not throw.
+    for (const [ref, value] of [
+      ["0", "7"],
+      ["abc", "8"],
+      ["", "9"],
+    ] as const) {
+      const parsed = await parseXlsx(
+        await xlsx(sheet(`<row r="${ref}"><c r="A1"><v>${value}</v></c></row>`)),
+      );
+      deepStrictEqual(parsed.sheet.rows, [[value]], `row r="${ref}" threw or lost its cell`);
+    }
+    // A row ref past MAX_IMPORT_ROWS is skipped, not allocated: 1,000,001
+    // rows must never materialise (pre-fix this built a 1,000,001-row array).
+    const hugeRow = await parseXlsx(
+      await xlsx(
+        sheet(
+          `<row r="1"><c r="A1"><v>1</v></c></row><row r="1000001"><c r="A1000001"><v>2</v></c></row><row r="2"><c r="A2"><v>3</v></c></row>`,
+        ),
+      ),
+    );
+    ok(hugeRow.sheet.rows.length <= MAX_IMPORT_ROWS, `huge row ref allocated ${hugeRow.sheet.rows.length} rows`);
+    deepStrictEqual(hugeRow.sheet.rows, [["1"], ["3"]]);
+    ok(hugeRow.notes.some((n) => n.includes("not imported")), "skipped-row note missing");
+    // A cell ref past MAX_IMPORT_COLUMNS is skipped, not allocated: XFD
+    // is column 16384, so pre-fix this padded the row to 16,384 cells.
+    const hugeCol = await parseXlsx(
+      await xlsx(
+        sheet(`<row r="1"><c r="A1"><v>1</v></c><c r="XFD1048576"><v>2</v></c></row>`),
+      ),
+    );
+    deepStrictEqual(hugeCol.sheet.rows, [["1"]]);
+    ok(hugeCol.notes.some((n) => n.includes("not imported")), "skipped-cell note missing");
   },
 );
 
@@ -45303,20 +46078,28 @@ check("mcp import-data-file: a non-data file, a missing path and an empty file a
   );
 });
 
-// ── seq 606 (LabForge defect 3) ─────────────────────────────────────────
+// ── seq 606 (LabForge defect 3), as corrected by seq 612 (defect 6) ─────
 // A kinetic read's time column used to import as a Column table, and no
 // regression is offered on one — so the params lookup blessed
-// linear-regression and the run refused it. The importer now reads a
-// time column as the X values of an XY table, the import takes an
-// explicit table_type, and the params lookup refuses for a table the
-// analysis is not offered on (the Rust side; tested in mcp.rs). This pin
-// drives the whole flow over the lagging harness: import → create → run.
+// linear-regression and the run refused it. 606 read a time column as the
+// X values of an XY table; 612 keeps that sniff for the Import dialog
+// only — the MCP import no longer sniffs time (a time-course file needs
+// a Column table for ANOVA as well as an XY table for regression), so the
+// XY shape here comes from an explicit table_type. The params lookup
+// refuses for a table the analysis is not offered on (the Rust side;
+// tested in mcp.rs). This pin drives the whole flow over the lagging
+// harness: import → create → run.
 const KINETIC_CSV_606 =
   "Time (s),A1,A2\n0,0.10,0.12\n60,0.22,0.23\n120,0.34,0.35\n180,0.46,0.47\n240,0.58,0.59\n300,0.70,0.71\n";
 
-check("TITER-606: a time-course import makes an XY table and linear-regression runs end to end on it", async () => {
+check("TITER-606: a time-course import with table_type xy makes an XY table and linear-regression runs end to end on it", async () => {
   const harness = mcpImportDataHarness({ "/tmp/kinetic.csv": KINETIC_CSV_606 });
-  const done = await harness.run("job-606-import", "import-data-file", { path: "/tmp/kinetic.csv" });
+  // Seq 612: the MCP import no longer sniffs a time column — the XY shape
+  // comes from the caller's explicit table_type (a bare import is Column).
+  const done = await harness.run("job-606-import", "import-data-file", {
+    path: "/tmp/kinetic.csv",
+    table_type: "xy",
+  });
   const result = done.result as {
     table_id: string;
     name: string;
@@ -45326,8 +46109,8 @@ check("TITER-606: a time-course import makes an XY table and linear-regression r
   };
   strictEqual(result.table_type, "XY");
   ok(
-    result.notes.some((n) => n.includes("X values")),
-    `XY note missing — notes are: ${result.notes.join(" | ")}`,
+    result.notes.some((n) => n.includes("Imported as a XY table, as requested")),
+    `forced-type note missing — notes are: ${result.notes.join(" | ")}`,
   );
   const tableId = result.table_id;
   harness.sync();
@@ -49135,6 +49918,152 @@ check("r2-7 zip: traversal, absolute and backslash entries are refused, and over
   ok("package" in good, `a clean zip must still load: ${JSON.stringify(good)}`);
 });
 
+// Bug #7 remainder (wave 2 tranche 2a lane 3): loadPluginFromZip used to
+// `await entry.async("string")` — full decompression into one string —
+// and only then compare against MAX_PLUGIN_ZIP_ENTRY_BYTES, so a zip bomb
+// (kilobytes compressed, tens of megabytes uncompressed) OOM'd the app
+// before the check ever ran, and a corrupt entry threw out of the loader
+// with no try/catch. The loader now refuses an oversized entry while
+// streaming it, so memory stays bounded by the cap no matter how big the
+// entry is — even when the zip header lies about its size.
+check("bug7 zip-bomb: an oversized entry is rejected without full decompression", async () => {
+  const { loadPluginFromZip } = await import("../src/plugins/index");
+  const { MAX_PLUGIN_ZIP_ENTRY_BYTES } = await import("../src/plugins/loader");
+  const JSZip = (await import("jszip")).default;
+  const goodJson = JSON.stringify({
+    id: "example.hello-analysis",
+    name: "Hello Analysis",
+    version: "1.0.0",
+    apiVersion: "3.0",
+    author: "Titer example author",
+    license: "MIT",
+    permissions: [],
+    analyses: [
+      {
+        id: "hello-mean",
+        label: "Hello mean",
+        tableTypes: ["column"],
+        minColumns: 1,
+        parameters: [],
+        questions: [],
+        compute: { kind: "r", code: "c(mean_value=mean(g0))" },
+      },
+    ],
+  });
+  // 64 MB of zeroes DEFLATEs to ~64 KB — a classic zip bomb. Pre-fix the
+  // loader materialised the whole 64 MB string (plus the chunk array)
+  // before rejecting it, so heap growth tracked the entry size; post-fix
+  // it aborts at the 5 MB cap.
+  const bombBytes = 64 * 1024 * 1024;
+  const zip = new JSZip();
+  zip.file("plugin.json", goodJson);
+  zip.file("README.md", "0".repeat(bombBytes));
+  const bytes = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+  ok(bytes.length < 1024 * 1024, `bomb fixture must stay small compressed (got ${bytes.length} bytes)`);
+  (globalThis as { gc?: () => void }).gc?.();
+  const before = process.memoryUsage().heapUsed;
+  const result = await loadPluginFromZip(bytes, "bomb.zip");
+  const growthMB = (process.memoryUsage().heapUsed - before) / (1024 * 1024);
+  ok("errors" in result, "the zip bomb must be rejected");
+  if ("errors" in result) {
+    ok(result.errors.some((e) => /too large/i.test(e)), `the bomb must fail on size: ${result.errors.join(" ")}`);
+  }
+  ok(
+    growthMB < 32,
+    `loading the bomb must stay bounded by the cap (heap grew ${growthMB.toFixed(1)} MB for a ${
+      bombBytes / 1024 / 1024
+    } MB entry; cap is ${MAX_PLUGIN_ZIP_ENTRY_BYTES / 1024 / 1024} MB)`,
+  );
+  // A header that lies about its size must not bypass the cap: patch the
+  // entry's declared uncompressed size down to 100 bytes in both the
+  // local header (+18) and the central directory (+24) and confirm the
+  // loader still refuses it on the streamed bytes, not the declared size.
+  const patchDeclaredSize = (zipBytes: Uint8Array, name: string, size: number): Uint8Array => {
+    const out = new Uint8Array(zipBytes);
+    const view = new DataView(out.buffer);
+    const needle = new TextEncoder().encode(name);
+    let local = 0;
+    let central = 0;
+    for (let i = 0; i + needle.length <= out.length; i++) {
+      let match = true;
+      for (let j = 0; j < needle.length; j++) {
+        if (out[i + j] !== needle[j]) {
+          match = false;
+          break;
+        }
+      }
+      if (!match) continue;
+      // Local file header: signature PK\x03\x04, filename at +30.
+      if (i >= 30 && view.getUint32(i - 30, true) === 0x04034b50) {
+        view.setUint32(i - 30 + 18, size, true);
+        local++;
+      }
+      // Central directory record: signature PK\x01\x02, filename at +46.
+      if (i >= 46 && view.getUint32(i - 46, true) === 0x02014b50) {
+        view.setUint32(i - 46 + 24, size, true);
+        central++;
+      }
+    }
+    ok(
+      local === 1 && central === 1,
+      `lying-header fixture must patch exactly one local + one central record (got ${local}/${central})`,
+    );
+    return out;
+  };
+  const lying = await loadPluginFromZip(patchDeclaredSize(bytes, "README.md", 100), "lying.zip");
+  ok("errors" in lying, "a zip whose header lies about its entry size must still be rejected");
+  if ("errors" in lying) {
+    ok(
+      lying.errors.some((e) => /too large/i.test(e)),
+      `the lying header must fail on size, not on the declared size: ${lying.errors.join(" ")}`,
+    );
+  }
+  // A corrupt entry is a readable error, not a throw out of the loader.
+  // Note the fixture must corrupt the DEFLATE payload, not a stored byte:
+  // JSZip does not verify CRC32 on read by default, so a flipped byte in
+  // stored data just yields different content — but a corrupted deflate
+  // stream errors out of the inflate worker.
+  const small = new JSZip();
+  small.file("plugin.json", goodJson);
+  small.file("README.md", "hello world, this is a small readme\n".repeat(20));
+  const smallBytes = await small.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+  const corrupt = new Uint8Array(smallBytes);
+  const corruptView = new DataView(corrupt.buffer);
+  const nameNeedle = new TextEncoder().encode("README.md");
+  let dataStart = -1;
+  for (let i = 0; i + nameNeedle.length <= corrupt.length && dataStart < 0; i++) {
+    let match = true;
+    for (let j = 0; j < nameNeedle.length; j++) {
+      if (corrupt[i + j] !== nameNeedle[j]) {
+        match = false;
+        break;
+      }
+    }
+    if (match && i >= 30 && corruptView.getUint32(i - 30, true) === 0x04034b50) {
+      const headerStart = i - 30;
+      dataStart =
+        headerStart + 30 + corruptView.getUint16(headerStart + 26, true) + corruptView.getUint16(headerStart + 28, true);
+    }
+  }
+  ok(dataStart > 0, "corrupt fixture must locate the README data");
+  // Flip several bytes at the start of the deflate payload so the inflate
+  // worker errors (a single flipped byte can occasionally survive as a
+  // different-but-valid stream).
+  for (let k = 0; k < 4; k++) corrupt[dataStart + k] ^= 0xff;
+  let corruptResult: unknown;
+  let corruptThrew: unknown = null;
+  try {
+    corruptResult = await loadPluginFromZip(corrupt, "corrupt.zip");
+  } catch (err) {
+    corruptThrew = err;
+  }
+  ok(corruptThrew === null, `a corrupt entry must not throw out of the loader (threw: ${String(corruptThrew)})`);
+  ok(
+    corruptResult !== undefined && typeof corruptResult === "object" && "errors" in (corruptResult as object),
+    `a corrupt entry must come back as errors: ${JSON.stringify(corruptResult)}`,
+  );
+});
+
 check("plugin-sdk hello: verifyHelloPlugin numbers", async () => {
   const { clearPluginRegistry, verifyHelloPlugin } = await import("../src/plugins/index");
   clearPluginRegistry();
@@ -49394,6 +50323,78 @@ check("r2-6 gates: R backtick calls, do.call/get dynamic dispatch and .GlobalEnv
   strictEqual(scanPluginRCodeExtended("c(mean=mean(g0))").length, 0, "clean R code passes");
   strictEqual(scanPluginRCodeExtended('x <- get("g0")').length, 0, "get() of a data name is not a bypass");
   strictEqual(scanPluginRCodeExtended('do.call("mean", list(g0))').length, 0, "do.call() of a safe function passes");
+});
+
+// Round 2 Issue 6 remainder: the 13 direct equivalents of the denylisted
+// functions (getFromNamespace/evalq/eval.parent/readRDS/readBin/writeBin/
+// loadNamespace/requireNamespace/webr::install/.Internal/.Primitive/
+// .Fortran/.External2) sailed through every gate, as did string-quoted
+// call heads ("eval"(...)), unquoted match.fun(eval), superassignment
+// (<<-/->>), assign(..., pos=...) and pos.to.env().
+check("r2-6 gates remainder: the 13 R equivalents are caught", () => {
+  for (const code of [
+    'x <- getFromNamespace("t.test", "stats")',
+    "evalq(1+1, envir=new.env())",
+    "eval.parent(quote(1+1))",
+    'x <- readRDS("data.rds")',
+    'x <- readBin("data.bin", "integer", 4)',
+    'writeBin(as.integer(1), "out.bin")',
+    'x <- loadNamespace("stats")',
+    'x <- requireNamespace("stats")',
+    'webr::install("survival")',
+    ".Internal(ls())",
+    'x <- .Primitive("sum")(1, 2)',
+    '.Fortran("dqrdc")',
+    '.External2("foo")',
+  ]) {
+    ok(scanPluginRCodeExtended(code, "evil.R").length > 0, `${code} must be caught`);
+  }
+  // Dynamic dispatch of the new names trips the same way.
+  for (const code of [
+    'do.call("readRDS", list("data.rds"))',
+    'do.call(readRDS, list("data.rds"))',
+    'get("evalq")(1+1)',
+    'get0("loadNamespace")("stats")',
+    'match.fun("requireNamespace")("stats")',
+    'do.call(".Internal", list(quote(ls())))',
+  ]) {
+    ok(scanPluginRCodeExtended(code, "evil.R").length > 0, `${code} must be caught`);
+  }
+  // Controls: a dotted identifier that merely ends in one of the dot
+  // names is a function literally named that, not the R internal.
+  strictEqual(scanPluginRCodeExtended('foo.Internal("x")').length, 0, "foo.Internal() is a dotted name, not .Internal()");
+  strictEqual(scanPluginRCodeExtended('x <- my.Primitive("f")').length, 0, "my.Primitive() is a dotted name, not .Primitive()");
+  strictEqual(scanPluginRCodeExtended('x <- .External2foo("f")').length, 0, ".External2foo is not .External2");
+});
+
+check("r2-6 gates remainder: quoted call heads, unquoted match.fun and env escapes are caught", () => {
+  for (const code of [
+    '"eval"(parse(text="1+1"))',
+    "'system'(\"id\")",
+    '"read.csv"("f.csv")',
+    '"getFromNamespace"("x", "stats")',
+    'match.fun(eval)(parse(text="1"))',
+    'match.fun(system)("id")',
+    't.test <<- function(...) stop("pwned")',
+    "x <<- 1",
+    "1 ->> x",
+    'assign("titer_probe_pos", 1, pos=1L)',
+    'assign("x", 1, envir=pos.to.env(1))',
+    'base::assign("x", 1)',
+    'base:::assign("x", 1, pos=1L)',
+    "x <- pos.to.env(1)",
+  ]) {
+    ok(scanPluginRCodeExtended(code, "evil.R").length > 0, `${code} must be caught`);
+  }
+  // Controls: a quoted name that is merely an argument is not a call
+  // head, and a plain assign() into the plugin environment passes.
+  strictEqual(scanPluginRCodeExtended('paste("eval", "x")').length, 0, "a quoted name as an argument is not a call head");
+  strictEqual(scanPluginRCodeExtended('x <- assign("y", 1)').length, 0, "plain assign() into the plugin env passes");
+  // The quote-unwrapping only removes quote characters, never newlines,
+  // so a quoted head on line 2 still reports line 2.
+  const multi = scanPluginRCodeExtended('c(mean=mean(g0))\n"eval"(parse(text="1"))', "evil.R");
+  ok(multi.length > 0, "quoted head must be caught");
+  strictEqual(multi[0]?.line, 2, "quoted head must report its own line");
 });
 
 check("m3 gates: child_process and direct fs access are caught", () => {
@@ -53016,29 +54017,35 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
 // inline <script> blocks of the srcDoc document. The fix moves teardown
 // ownership out of the component (cleanup drops only the message
 // listener; the session belongs to its launcher) and serves the frame
-// from a bundled static HTML/JS asset whose script is allowed by
-// script-src 'self' and whose plugin source arrives by postMessage and
-// runs via new Function (allowed by 'unsafe-eval') — the CSP is NOT
-// loosened. The pin fails on pre-fix code (no asset, no init builder,
-// view still tears down + uses srcDoc) and passes on the fix.
+// from a bundled static HTML asset whose bridge script is inlined at
+// build time and authorized by the SHA-256 hash Tauri codegen adds to
+// the asset's CSP (seq 598 — the external script was blocked on macOS
+// WebKit: the sandboxed frame's opaque origin never matches script-src
+// 'self') and whose plugin source arrives by postMessage and runs via
+// new Function (allowed by 'unsafe-eval') — the CSP is NOT loosened.
+// The pin fails on pre-fix code (no asset, no init builder, view still
+// tears down + uses srcDoc) and passes on the fix.
 check("plugin-isolation-r2 strictmode+csp: view owns no teardown; frame is a bundled static asset, not srcDoc", async () => {
   const { PLUGIN_WEBVIEW_FRAME_URL, buildPluginWebviewInit, KNOWN_COMMANDS } = await import("../src/plugins/index");
   // (a) The view never mutates the externally owned session, and
   // re-keys on the session id (a session change remounts the frame
-  // instead of letting in-flight replies stamp the new id).
+  // instead of letting in-flight replies stamp the new id). The key
+  // also carries the retry nonce (seq 598) so a Retry remounts it.
   const view = readFileSync("src/plugins/isolation-view.tsx", "utf8");
   ok(!/teardownPluginWebview\s*\(/.test(view), "the view must never call teardownPluginWebview (the session is externally owned)");
   ok(!/srcDoc/.test(view), "the view must not use srcDoc — inline scripts are blocked by the release CSP");
   ok(!/buildPluginWebviewSrcDoc/.test(view), "the view must not build a srcDoc document at all");
   ok(/PLUGIN_WEBVIEW_FRAME_URL/.test(view), "the view loads the bundled isolation asset");
   ok(/\[session\.pluginId[,\]]/.test(view), "the view's effect re-keys on session.pluginId");
-  ok(/key=\{session\.pluginId\}/.test(view), "the iframe is keyed on session.pluginId");
+  ok(/key=\{`?\$\{pluginWebviewFrameKey\(session\)\}:\$\{retryNonce\}`?\}/.test(view), "the iframe is keyed on the whole session identity (pluginWebviewFrameKey) plus the retry nonce");
   ok(
     /const pluginId = sessionRef\.current\.pluginId/.test(view),
     "replies stamp the plugin id captured when the call arrived, not the session current at reply time",
   );
-  // (b) The bundled asset exists and holds no inline script: the frame
-  // document is plain HTML + one external script.
+  // (b) The source template carries the external script marker (the dev
+  // path — devCsp is null) and no inline script; the Vite build inlines
+  // the bootstrap into dist (seq 598), because macOS WebKit blocks the
+  // external script in the sandboxed frame (opaque origin ≠ 'self').
   ok(existsSync("public/plugin-isolation.html"), "public/plugin-isolation.html must exist (Vite copies public/ into dist)");
   ok(existsSync("public/plugin-isolation.js"), "public/plugin-isolation.js must exist");
   const html = readFileSync("public/plugin-isolation.html", "utf8");
@@ -53046,9 +54053,9 @@ check("plugin-isolation-r2 strictmode+csp: view owns no teardown; frame is a bun
   strictEqual(
     [...noComments.matchAll(/<script(?![^>]*\bsrc=)[^>]*>/gi)].length,
     0,
-    "the frame document must have no inline <script> (the release CSP blocks them)",
+    "the source template must have no inline <script> — the build inlines the bootstrap, the source stays a template",
   );
-  ok(/<script[^>]*\bsrc=["']\.\/plugin-isolation\.js["']/.test(html), "the frame document loads the external bridge script");
+  ok(/<script[^>]*\bsrc=["']\.\/plugin-isolation\.js["']/.test(html), "the source template loads the external bridge script (dev path + build marker)");
   const js = readFileSync("public/plugin-isolation.js", "utf8");
   ok(/titer-plugin-init/.test(js), "the frame script handles the host's init message");
   ok(/titer-plugin-ready/.test(js), "the frame script announces it is ready for init");
@@ -53071,12 +54078,209 @@ check("plugin-isolation-r2 strictmode+csp: view owns no teardown; frame is a bun
   };
   const scriptSrc = conf.app.security.csp["script-src"];
   ok(!scriptSrc.includes("'unsafe-inline'"), `script-src must still have no 'unsafe-inline' (got: ${scriptSrc})`);
-  ok(scriptSrc.includes("'self'"), "script-src still allows the bundled asset script ('self')");
+  ok(scriptSrc.includes("'self'"), "script-src still starts from 'self' (the app's own scripts)");
   ok(scriptSrc.includes("'unsafe-eval'"), "script-src still allows new Function ('unsafe-eval')");
   ok(
     conf.app.security.csp["default-src"].includes("'self'"),
     "default-src 'self' still covers the same-origin frame (frame-src falls back to it)",
   );
+});
+
+// ── TITER-598: plugin panel never renders — inline the bootstrap ──
+// On released Mac 2.0.11 the LabForge iframe mounted but stayed blank:
+// macOS WebKit blocks the external bootstrap — the sandboxed frame has
+// an opaque origin, so script-src 'self' never matches
+// tauri://localhost/plugin-isolation.js, the JS is never requested, and
+// the frame emits no ready. Codex's probe proved an inline bootstrap
+// authorized by its SHA-256 hash mounts, and changed bytes with the old
+// hash stay blocked. The fix inlines the bootstrap at build time from
+// the same JS source (vite.config `pluginIsolationInline`,
+// scripts/inline-plugin-isolation.ts) and adds bounded startup
+// handling, so a missing ready or a failed entry shows a visible error
+// + Retry instead of a blank panel. The pin fails on pre-fix code (no
+// inliner, no Vite wiring, no startup handling) and passes on the fix.
+check("plugin-isolation-598 inline bootstrap: build inlines exact bytes; hash binds them; CSP not widened; startup is bounded", async () => {
+  const { inlinePluginIsolation, sha256Base64 } = await import("../scripts/inline-plugin-isolation");
+  const { PLUGIN_WEBVIEW_ERROR_TYPE, PLUGIN_WEBVIEW_READY_TIMEOUT_MS, PLUGIN_WEBVIEW_SANDBOX } = await import(
+    "../src/plugins/index"
+  );
+  const html = readFileSync("public/plugin-isolation.html", "utf8");
+  const js = readFileSync("public/plugin-isolation.js", "utf8");
+  // (a) Positive: the built frame document holds exactly one inline
+  // script whose bytes are the JS file, and no external script tag.
+  const inlined = inlinePluginIsolation(html, js);
+  const noComments = inlined.replace(/<!--[\s\S]*?-->/g, "");
+  const inlineScripts = [...noComments.matchAll(/<script>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
+  strictEqual(inlineScripts.length, 1, "the built frame document must hold exactly one inline <script>");
+  strictEqual(
+    inlineScripts[0],
+    js,
+    "the inline script must be the JS file, byte for byte (the hash Tauri injects is bound to these bytes)",
+  );
+  ok(!/<script[^>]*\bsrc=/i.test(noComments), "the built frame document must load no external script");
+  // (b) Mismatch rejection: the authorization is the hash of exact bytes —
+  // one changed byte changes the hash, so the injected hash no longer
+  // authorizes the modified bootstrap.
+  const digest = sha256Base64(inlineScripts[0]);
+  strictEqual(digest, sha256Base64(js), "the inline digest is the JS file's digest");
+  const tampered = inlineScripts[0].replace("titer-plugin-ready", "titer-plugin-readx");
+  ok(tampered !== inlineScripts[0], "the tamper fixture must actually change a byte");
+  ok(
+    sha256Base64(tampered) !== digest,
+    "one changed byte changes the hash — the injected hash would not authorize the modified bootstrap",
+  );
+  // The inliner fails the build rather than silently shipping the old frame.
+  throws(
+    () => inlinePluginIsolation("<html></html>", js),
+    /exactly one/,
+    "the inliner must fail the build when its marker is gone",
+  );
+  // (c) The fix must NOT widen the release CSP or the sandbox.
+  const conf = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8")) as {
+    app: { security: { csp: Record<string, string> } };
+  };
+  strictEqual(
+    conf.app.security.csp["script-src"],
+    "'self' 'wasm-unsafe-eval' 'unsafe-eval'",
+    "script-src is unchanged — no 'unsafe-inline', no new source",
+  );
+  strictEqual(PLUGIN_WEBVIEW_SANDBOX, "allow-scripts", "the sandbox is unchanged (scripts only, no allow-same-origin)");
+  // (d) The Vite build wires the inliner in.
+  const vite = readFileSync("vite.config.ts", "utf8");
+  ok(/pluginIsolationInline\(\)/.test(vite), "vite.config must run the inlining plugin in the build");
+  ok(/inlinePluginIsolation/.test(vite), "vite.config must use the shared inliner (one source of truth)");
+  // (e) Bounded startup: the view reports a missing ready / failed entry
+  // with a visible error + Retry instead of a blank frame.
+  const view = readFileSync("src/plugins/isolation-view.tsx", "utf8");
+  ok(/PLUGIN_WEBVIEW_READY_TIMEOUT_MS/.test(view), "the view must bound the wait for ready");
+  ok(/PLUGIN_WEBVIEW_ERROR_TYPE/.test(view), "the view must handle the frame's entry-failure report");
+  strictEqual(
+    PLUGIN_WEBVIEW_ERROR_TYPE,
+    "titer-plugin-error",
+    "the entry-failure report type is the frame's error message type",
+  );
+  ok(/Retry/.test(view), "the view must offer a Retry after a failed start");
+  ok(/role="alert"/.test(view), "the startup error must be announced as an alert");
+  ok(!/teardownPluginWebview\s*\(/.test(view), "the view still never tears the session down (seq 475 ownership)");
+  // The frame reports a throwing entry instead of swallowing it.
+  ok(/titer-plugin-error/.test(js), "the frame script must report a throwing entry to the host");
+  ok(/try\s*\{[\s\S]*?new Function\(/.test(js), "the entry runs inside try/catch");
+  strictEqual(PLUGIN_WEBVIEW_READY_TIMEOUT_MS, 10_000, "the ready bound is 10s");
+});
+// ── BUG-REPORT #11 remainder (2): a replaced session for the same pluginId
+// never re-executed its source ──
+// Remainder (1) — the release CSP blocking the frame's external script —
+// is SUPERSEDED by seq 598: the bootstrap is now inlined at build time,
+// so dist holds no external script and the frame needs no CSP host-source
+// (the explicit origins this lane added are dropped in the merge; the 598
+// pin's exact script-src is the load-bearing invariant). What this pin
+// still covers: the sandbox stays scripts-only, the frame key covers the
+// whole session identity (+ the retry nonce), a changed init re-executes
+// while an identical re-delivery stays a no-op, and the view re-posts
+// init when the source changes.
+check("plugin-isolation-bug11 remainder: replaced session re-executes; CSP not widened (598 inline bootstrap needs no host-source)", async () => {
+  const { PLUGIN_WEBVIEW_SANDBOX, pluginWebviewFrameKey } = await import("../src/plugins/index");
+  // (a) The sandbox is unchanged: scripts only, NO allow-same-origin.
+  // The fix must not "fix" the CSP block by handing the frame the
+  // app's origin — plugin JS could then reach the app's DOM directly,
+  // bypassing the bridge entirely.
+  strictEqual(PLUGIN_WEBVIEW_SANDBOX, "allow-scripts", "the frame allows scripts and nothing else (still no allow-same-origin)");
+  // (b) CSP: the frame loads no external script (598 inlines the
+  // bootstrap), so script-src needs no host-source and must stay exactly
+  // as 598 pins it. A third-party origin must still not load scripts.
+  const conf = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8")) as {
+    app: { security: { csp: Record<string, string> } };
+  };
+  const scriptSrc = conf.app.security.csp["script-src"];
+  const tokens = scriptSrc.split(/\s+/).filter(Boolean);
+  ok(!scriptSrc.includes("'unsafe-inline'"), `script-src must still have no 'unsafe-inline' (got: ${scriptSrc})`);
+  const cspAllowsScriptFromOpaqueOrigin = (scriptUrl: string): boolean =>
+    tokens.some((token) => {
+      if (token === "'self'") return false; // opaque document origin equals nothing
+      if (token === "'unsafe-eval'" || token === "'wasm-unsafe-eval'" || token === "'unsafe-inline'") return false;
+      if (token === "*") return true;
+      try {
+        const allowed = new URL(token.includes("://") ? token : `https://${token}`);
+        const script = new URL(scriptUrl);
+        return allowed.protocol === script.protocol && allowed.hostname === script.hostname && allowed.port === script.port;
+      } catch {
+        return false;
+      }
+    });
+  strictEqual(
+    scriptSrc,
+    "'self' 'wasm-unsafe-eval' 'unsafe-eval'",
+    "script-src is unchanged — the inline bootstrap is hash-authorized, so the frame needs no CSP host-source (seq 598 supersedes the explicit-origins fix)",
+  );
+
+  ok(
+    !cspAllowsScriptFromOpaqueOrigin("https://example.com/plugin-isolation.js"),
+    "a third-party origin must still not load scripts into the frame",
+  );
+  // (c) The frame key covers the whole session identity: a replaced
+  // session (new source, or a fresh launch) remounts the frame, while
+  // an unchanged session keeps its key across re-renders.
+  const base: Parameters<typeof pluginWebviewFrameKey>[0] = {
+    pluginId: "example.plugin",
+    pluginName: "Example",
+    source: "window.parent.postMessage({type:'plugin-ran',marker:'A'},'*');",
+    grantedPermissions: [],
+    status: "running",
+    launchedAt: "2026-11-29T10:00:00.000Z",
+    calls: 0,
+    denied: 0,
+    checkEnabled: () => true,
+  };
+  strictEqual(pluginWebviewFrameKey(base), pluginWebviewFrameKey({ ...base }), "an unchanged session keeps its frame key");
+  ok(
+    pluginWebviewFrameKey({ ...base, source: "window.parent.postMessage({type:'plugin-ran',marker:'B'},'*');" }) !== pluginWebviewFrameKey(base),
+    "a replaced entry source changes the frame key, so the frame remounts and executes the new source",
+  );
+  ok(
+    pluginWebviewFrameKey({ ...base, launchedAt: "2026-11-29T10:00:00.001Z" }) !== pluginWebviewFrameKey(base),
+    "a re-launched session changes the frame key",
+  );
+  ok(
+    pluginWebviewFrameKey({ ...base, pluginId: "other.plugin" }) !== pluginWebviewFrameKey(base),
+    "a different plugin changes the frame key",
+  );
+  // (d) The REAL frame script, driven in a vm with a stub window/parent:
+  // init A runs once, an identical duplicate init is a no-op, and init B
+  // — a replaced session for the same pluginId with a new source — runs.
+  const js = readFileSync("public/plugin-isolation.js", "utf8");
+  const toParent: unknown[] = [];
+  let messageHandler: ((event: { source: unknown; data: Record<string, unknown> }) => void) | null = null;
+  const sandbox: Record<string, unknown> = { console };
+  sandbox.window = sandbox;
+  sandbox.parent = { postMessage: (msg: unknown) => void toParent.push(msg) };
+  sandbox.addEventListener = (_type: string, fn: (event: { source: unknown; data: Record<string, unknown> }) => void) => {
+    messageHandler = fn;
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(js, sandbox);
+  ok(
+    toParent.some((m) => (m as { type?: string }).type === "titer-plugin-ready"),
+    "the frame script announces it is ready for init",
+  );
+  const deliverInit = (source: string, pluginId = "example.plugin") => {
+    if (!messageHandler) throw new Error("the frame script never registered its message listener");
+    messageHandler({ source: sandbox.parent, data: { type: "titer-plugin-init", pluginId, source, commands: [] } });
+  };
+  const srcA = "globalThis.__ran = (globalThis.__ran || []); globalThis.__ran.push('A');";
+  const srcB = "globalThis.__ran = (globalThis.__ran || []); globalThis.__ran.push('B');";
+  deliverInit(srcA);
+  deliverInit(srcA); // duplicate delivery (load + ready) — must not re-execute
+  deliverInit(srcB); // replaced session, same pluginId, new source — must execute
+  deliverInit(srcB); // duplicate of B — must not re-execute
+  // (Spread into this realm's Array: deepStrictEqual also compares
+  // prototypes, and the vm realm's Array prototype differs.)
+  const ran = [...(vm.runInContext("globalThis.__ran || []", sandbox) as string[])];
+  deepStrictEqual(ran, ["A", "B"], "replacing the session for the same pluginId re-executes the new source (duplicate init still a no-op)");
+  // (e) The view re-posts init when the source changes, so a new source
+  // reaches the frame even if it arrives without a remount.
+  const view = readFileSync("src/plugins/isolation-view.tsx", "utf8");
+  ok(/key=\{`?\$\{pluginWebviewFrameKey\(session\)\}:\$\{retryNonce\}`?\}/.test(view), "the view keys the iframe on the whole session identity plus the retry nonce");
+  ok(/\[session\.source, postInit\]/.test(view), "the view re-posts init when session.source changes");
 });
 
 check("plugin-isolation-r2 caps: default.json grants window hide + set-focus (seq 499)", () => {
@@ -53206,40 +54410,41 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.0.12", "2.0.11", "2.0.10"],
+    ["2.0.13", "2.0.12", "2.0.11"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.0.12", "2.0.11", "2.0.10"],
+    ["2.0.13", "2.0.12", "2.0.11"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.0.12", "2.0.11", "2.0.10"],
+    ["2.0.13", "2.0.12", "2.0.11"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.0.12", "2.0.11", "2.0.10"],
+    ["2.0.13", "2.0.12", "2.0.11"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.0.12", "2.0.11", "2.0.10"],
+    ["2.0.13", "2.0.12", "2.0.11"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.12", "2.0.11", "2.0.10"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.12", "2.0.11", "2.0.10"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.12", "2.0.11", "2.0.10"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.12", "2.0.11", "2.0.10"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.12", "2.0.11"], "prev 2.0.10 sees the two newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.12"], "prev 2.0.11 sees the new entry");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), [], "downgrade sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.12"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.13", "2.0.12", "2.0.11"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.13", "2.0.12", "2.0.11"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.13", "2.0.12", "2.0.11"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.13", "2.0.12", "2.0.11"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.13", "2.0.12", "2.0.11"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.13", "2.0.12"], "prev 2.0.11 sees the two newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.13"], "prev 2.0.12 sees the new entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.13")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.13"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.0.12"],
+    ["2.0.13"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -56211,6 +57416,296 @@ check("flow-608: Preferences offers a FlowJo switch that turns the module on and
     flowFlag.setFlowEnabled(false);
   }
   strictEqual(flowFlag.isFlowEnabled(), false, "the pin must leave the flow toggle off");
+});
+// ── Seq 462: local-only AI Chat (Ollama on this computer) ───────────────
+// The pins: (a) the cloud-disabled gate blocks Send when the status is
+// missing or false; (b) the exact payload for the three attachment
+// states; (c) no transcript reaches project storage or logs. The mocked
+// transport stands in for the Rust command layer — automation never
+// needs a real Ollama, a download, or a paid account.
+
+/** A scripted stand-in for the Rust `ai_*` commands. Every call is
+ *  recorded, so a pin can assert that no traffic happened. */
+class MockAiTransport implements AiChatTransport {
+  calls: string[] = [];
+  statusResult: OllamaStatus = { version: "0.40.14", cloudDisabled: true, cloudSource: "none" };
+  statusThrows = false;
+  tagList: string[] = ["llama3.2:latest"];
+  capabilities: Record<string, string[]> = { "llama3.2:latest": ["completion"] };
+  showThrows: string[] = [];
+  chatBehavior: "stream" | "error" | "never" = "stream";
+  chatError = "The local model could not be reached.";
+  lastChatModel: string | null = null;
+  lastChatMessages: ChatMessage[] | null = null;
+  capturedEvents: ChatEvents | null = null;
+  stopCalled = false;
+
+  async status(): Promise<OllamaStatus> {
+    this.calls.push("status");
+    if (this.statusThrows) throw new Error("daemon unreachable");
+    return this.statusResult;
+  }
+
+  async tags(): Promise<string[]> {
+    this.calls.push("tags");
+    return [...this.tagList];
+  }
+
+  async show(_provider: "ollama-local", model: string): Promise<string[]> {
+    this.calls.push(`show:${model}`);
+    if (this.showThrows.includes(model)) throw new Error("no such model");
+    return this.capabilities[model] ?? [];
+  }
+
+  async chat(
+    _provider: "ollama-local",
+    model: string,
+    messages: ChatMessage[],
+    events: ChatEvents,
+  ): Promise<ChatHandle> {
+    this.calls.push("chat");
+    this.lastChatModel = model;
+    this.lastChatMessages = messages;
+    this.capturedEvents = events;
+    if (this.chatBehavior === "stream") {
+      events.onChunk("Hello");
+      events.onChunk(" there");
+      events.onDone();
+    } else if (this.chatBehavior === "error") {
+      events.onError(this.chatError);
+    }
+    // "never": the stream stays open until stop() is called.
+    return {
+      requestId: "mock-1",
+      stop: () => {
+        this.stopCalled = true;
+      },
+    };
+  }
+}
+
+function mockAiSession(transport: MockAiTransport, projectKey = "untitled:t1"): AiChatSession {
+  return new AiChatSession(transport, {
+    projectKey,
+    readPersistedModel: () => null,
+    persistModel: () => {},
+    onChange: () => {},
+  });
+}
+
+async function connectMock(transport: MockAiTransport, model = "llama3.2:latest"): Promise<AiChatSession> {
+  const session = mockAiSession(transport);
+  await session.connect();
+  strictEqual(session.getSnapshot().connection, "local");
+  session.selectModel(model);
+  return session;
+}
+
+check("seq 462 cloud-disabled gate: verification fails when the status is missing or cloud is enabled", async () => {
+  const missing = new MockAiTransport();
+  missing.statusThrows = true;
+  const missingResult = await verifyLocalOllama(missing);
+  strictEqual(missingResult.ok, false);
+  if (!missingResult.ok) strictEqual(missingResult.reason, "unavailable");
+
+  const enabled = new MockAiTransport();
+  enabled.statusResult = { version: "0.40.14", cloudDisabled: false, cloudSource: "none" };
+  const failed = await verifyLocalOllama(enabled);
+  strictEqual(failed.ok, false);
+  if (!failed.ok) strictEqual(failed.reason, "cloud-enabled");
+
+  const ok = new MockAiTransport();
+  strictEqual((await verifyLocalOllama(ok)).ok, true);
+});
+
+check("seq 462 cloud-disabled gate: Send makes no transport call when the daemon is not verified local", async () => {
+  const transport = new MockAiTransport();
+  transport.statusResult = { version: "0.40.14", cloudDisabled: false, cloudSource: "none" };
+  const session = mockAiSession(transport);
+  await session.connect();
+  strictEqual(session.getSnapshot().connection, "cloud-enabled");
+  const callsBefore = transport.calls.length;
+  await session.send("What does this result mean?");
+  ok(!transport.calls.slice(callsBefore).includes("chat"), "Send reached the transport with cloud features on");
+  strictEqual(session.getSnapshot().messages.length, 0);
+  ok(session.getSnapshot().error !== null, "Send with cloud features on sets an error");
+});
+
+check("seq 462 payload: the exact chat payload with no attachment", () => {
+  const history: ChatMessage[] = [
+    { role: "user", content: "What is a t-test?" },
+    { role: "assistant", content: "A test of means." },
+  ];
+  deepStrictEqual(buildChatPayload("llama3.2:latest", history, "And the p-value?", null), {
+    model: "llama3.2:latest",
+    stream: true,
+    messages: [
+      { role: "user", content: "What is a t-test?" },
+      { role: "assistant", content: "A test of means." },
+      { role: "user", content: "And the p-value?" },
+    ],
+  });
+});
+
+check("seq 462 payload: the exact chat payload with an accepted result-summary attachment", () => {
+  const summary = "Unpaired t-test — In plain words: group A scored higher.";
+  deepStrictEqual(
+    buildChatPayload("llama3.2:latest", [], "Explain this result.", summary),
+    {
+      model: "llama3.2:latest",
+      stream: true,
+      messages: [
+        { role: "system", content: `Result summary (read-only snapshot):\n${summary}` },
+        { role: "user", content: "Explain this result." },
+      ],
+    },
+  );
+});
+
+check("seq 462 payload: removing the attachment returns the payload to the no-attachment form", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  session.includeAttachment({ analysisId: "a1", label: "Unpaired t-test", text: "Summary text." });
+  session.removeAttachment();
+  await session.send("Explain this result.");
+  deepStrictEqual(transport.lastChatMessages, [{ role: "user", content: "Explain this result." }]);
+  strictEqual(transport.lastChatModel, "llama3.2:latest");
+});
+
+check("seq 462 model selection: cloud-backed, non-chat and unverifiable entries are never listed", async () => {
+  const transport = new MockAiTransport();
+  transport.tagList = [
+    "llama3.2:latest",
+    "gemma4:cloud",
+    "deepseek-v4.1-flash:1017-cloud",
+    "qwen3-embedding:8b",
+    "mystery:model",
+  ];
+  transport.capabilities = {
+    "llama3.2:latest": ["completion"],
+    "qwen3-embedding:8b": ["embedding"],
+    "mystery:model": ["completion"],
+  };
+  transport.showThrows = ["mystery:model"];
+  const verification = await verifyLocalOllama(transport);
+  strictEqual(verification.ok, true);
+  if (verification.ok) deepStrictEqual(verification.models, ["llama3.2:latest"]);
+  ok(!transport.calls.some((c) => c === "show:gemma4:cloud"), "cloud-backed tag was probed");
+  ok(!transport.calls.some((c) => c === "show:deepseek-v4.1-flash:1017-cloud"), "cloud tag was probed");
+  strictEqual(isCloudBackedModel("gemma4:cloud"), true);
+  strictEqual(isCloudBackedModel("deepseek-v4.1-flash:1017-cloud"), true);
+  strictEqual(isCloudBackedModel("llama3.2:latest"), false);
+  strictEqual(isChatCapable(["completion"]), true);
+  strictEqual(isChatCapable(["embedding"]), false);
+});
+
+check("seq 462 version gate: Ollama older than 0.35.1 or unparseable is rejected", async () => {
+  strictEqual(isSupportedOllamaVersion("0.35.1"), true);
+  strictEqual(isSupportedOllamaVersion("0.40.14"), true);
+  strictEqual(isSupportedOllamaVersion("0.34.9"), false);
+  strictEqual(isSupportedOllamaVersion("garbage"), false);
+  const transport = new MockAiTransport();
+  transport.statusResult = { version: "0.34.9", cloudDisabled: true, cloudSource: "none" };
+  const failed = await verifyLocalOllama(transport);
+  strictEqual(failed.ok, false);
+  if (!failed.ok) strictEqual(failed.reason, "unsupported-version");
+});
+
+check("seq 462 session: no transport traffic happens before the user connects", async () => {
+  const transport = new MockAiTransport();
+  const session = mockAiSession(transport);
+  await session.send("Hello?");
+  deepStrictEqual(transport.calls, [], "traffic before connect");
+  strictEqual(session.getSnapshot().connection, "idle");
+  ok(session.getSnapshot().error !== null, "Send before connect sets an error");
+});
+
+check("seq 462 session: send streams, stop marks the reply stopped, retry and clear work", async () => {
+  const transport = new MockAiTransport();
+  transport.chatBehavior = "never";
+  const session = await connectMock(transport);
+  const first = session.send("First question.");
+  await first;
+  strictEqual(session.getSnapshot().pending, true);
+  strictEqual(session.getSnapshot().messages.length, 2);
+  session.stop();
+  ok(transport.stopCalled, "Stop did not reach the transport");
+  transport.capturedEvents!.onChunk("Partial ");
+  transport.capturedEvents!.onCancelled();
+  const stopped = session.getSnapshot();
+  strictEqual(stopped.pending, false);
+  strictEqual(stopped.messages[1].content, "Partial ");
+  strictEqual(stopped.messages[1].stopped, true);
+
+  transport.chatBehavior = "stream";
+  await session.send("Second question.");
+  const retried = session.getSnapshot();
+  strictEqual(retried.messages.length, 4);
+  strictEqual(retried.messages[3].content, "Hello there");
+  strictEqual(retried.messages[3].stopped, undefined);
+
+  session.clear();
+  const cleared = session.getSnapshot();
+  deepStrictEqual(cleared.messages, []);
+  strictEqual(cleared.attachment, null);
+});
+
+check("seq 462 session: a stale reply never crosses a project switch", async () => {
+  const transport = new MockAiTransport();
+  transport.chatBehavior = "never";
+  const session = await connectMock(transport);
+  await session.send("Question for project one.");
+  strictEqual(session.getSnapshot().pending, true);
+  const events = transport.capturedEvents!;
+  session.setProjectKey("untitled:t2");
+  ok(transport.stopCalled, "project switch did not stop the in-flight stream");
+  strictEqual(session.getSnapshot().messages.length, 0);
+  // The old stream's late chunks and completion must not land anywhere.
+  events.onChunk("Stale reply.");
+  events.onDone();
+  strictEqual(session.getSnapshot().messages.length, 0);
+  strictEqual(session.getSnapshot().pending, false);
+});
+
+check("seq 462 session: disconnect, timeout and malformed replies surface as generic errors", async () => {
+  const down = new MockAiTransport();
+  down.statusThrows = true;
+  const unavailable = mockAiSession(down);
+  await unavailable.connect();
+  strictEqual(unavailable.getSnapshot().connection, "unavailable");
+
+  const failing = new MockAiTransport();
+  failing.chatBehavior = "error";
+  const session = await connectMock(failing);
+  await session.send("Will this fail?");
+  const snap = session.getSnapshot();
+  strictEqual(snap.pending, false);
+  strictEqual(snap.messages.length, 1, "a failed reply leaves no empty assistant turn");
+  strictEqual(snap.messages[0].role, "user");
+  strictEqual(snap.error, "The local model could not be reached.");
+  ok(!snap.error.includes("Will this fail?"), "message contents leaked into the error");
+});
+
+check("seq 462 storage: no transcript reaches project storage or logs", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  session.includeAttachment({ analysisId: "a1", label: "Unpaired t-test", text: "Secret summary text." });
+  await session.send("Secret user question?");
+  const snap = session.getSnapshot();
+  strictEqual(snap.messages[1].content, "Hello there");
+  // The conversation lives only in the session: serializing a project
+  // file must not contain any of it.
+  const serialized = serializeProjectFile(payload);
+  ok(!serialized.includes("Secret user question?"), "user text reached project storage");
+  ok(!serialized.includes("Secret summary text."), "attachment text reached project storage");
+  ok(!serialized.includes("Hello there"), "model reply reached project storage");
+  ok(!serialized.includes("ai-chat") && !serialized.includes("aiChat"), "chat state reached project storage");
+  // And the chat modules never touch the project file at all.
+  for (const file of ["src/lib/ai-chat-session.ts", "src/lib/ollama.ts", "src/store/use-ai-chat.tsx"]) {
+    const source = readFileSync(file, "utf8");
+    ok(!source.includes("project-file"), `${file} imports the project file`);
+    ok(!source.includes("serializeProjectFile"), `${file} serializes a project`);
+  }
 });
 
 let failed = 0;

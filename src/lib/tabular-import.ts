@@ -374,11 +374,26 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   // position, so the next row's cells don't shift up into it.
   const rows: string[][] = [];
   let errorCells = 0;
+  let skippedRows = 0;
+  let skippedCells = 0;
   for (const rowMatch of sheetXml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
     const rowAttrs = rowMatch[1];
     const rowInner = rowMatch[2] ?? "";
     const rowRef = attrOf(rowAttrs, "r");
-    const rowIndex = rowRef !== undefined ? parseInt(rowRef, 10) - 1 : rows.length;
+    // A row ref must be a positive integer (Excel rows start at 1). A
+    // malformed one ("0", "abc", "") used to make `rows[rowIndex]`
+    // undefined and throw TypeError on the first cell — fall back to the
+    // next sequential row instead, so the cells survive in file order.
+    // A ref at or past MAX_IMPORT_ROWS is skipped outright: expanding
+    // `rows` out to it first would allocate unbounded arrays that
+    // rowsToTable only truncates afterwards.
+    const parsedRef =
+      rowRef !== undefined && /^\d+$/.test(rowRef.trim()) ? parseInt(rowRef.trim(), 10) : NaN;
+    const rowIndex = Number.isFinite(parsedRef) && parsedRef >= 1 ? parsedRef - 1 : rows.length;
+    if (rowIndex >= MAX_IMPORT_ROWS) {
+      skippedRows++;
+      continue;
+    }
     while (rows.length <= rowIndex) rows.push([]);
     const row = rows[rowIndex];
     let nextCol = 0;
@@ -389,6 +404,13 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
       const at = ref !== undefined ? cellRef(ref) : null;
       const col = at !== null ? at.col : nextCol;
       nextCol = col + 1;
+      // A cell ref at or past MAX_IMPORT_COLUMNS is skipped before the
+      // row is padded out to it — the same unbounded-allocation hazard
+      // as rows (e.g. XFD1048576 would pad the row to 16,384 cells).
+      if (col >= MAX_IMPORT_COLUMNS) {
+        skippedCells++;
+        continue;
+      }
       while (row.length <= col) row.push("");
       const type = attrOf(cellAttrs, "t");
       const value = /<v>([\s\S]*?)<\/v>/.exec(inner)?.[1] ?? "";
@@ -417,6 +439,14 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
     }
   }
   const notes: string[] = [];
+  if (skippedRows > 0)
+    notes.push(
+      `${skippedRows} row${skippedRows === 1 ? "" : "s"} past row ${MAX_IMPORT_ROWS.toLocaleString()} ${skippedRows === 1 ? "was" : "were"} not imported.`,
+    );
+  if (skippedCells > 0)
+    notes.push(
+      `${skippedCells} cell${skippedCells === 1 ? "" : "s"} past column ${MAX_IMPORT_COLUMNS} ${skippedCells === 1 ? "was" : "were"} not imported.`,
+    );
   if (errorCells > 0)
     notes.push(
       `${errorCells} cell${errorCells === 1 ? "" : "s"} held a formula error and ${errorCells === 1 ? "was" : "were"} left blank.`,
@@ -500,9 +530,14 @@ const TABLE_TYPE_LABELS: Record<TableType, string> = {
  *  names, false reads it as data, undefined auto-detects (the Import
  *  dialog's "Column titles" choice, seq 429). `forcedTableType` overrides the
  *  table-type reading: the caller names the type (the MCP import's
- *  `table_type`), undefined auto-detects (a first column headed "X", or a
- *  time column, makes an XY table — seq 606). */
-export function rowsToTable(rows: string[][], source: string, header?: boolean, forcedTableType?: TableType): TabularTable {
+ *  `table_type`), undefined auto-detects (a first column headed "X" makes
+ *  an XY table — seq 606). `sniffTimeColumn` gates the time-column reading
+ *  only: true (the Import dialog's default, seq 606) reads a first column
+ *  headed "Time", "Seconds", … as the X values of an XY table; false (the
+ *  MCP import, seq 612) leaves such a file a Column table — a time-course
+ *  file needs a Column table for ANOVA as well as an XY table for
+ *  regression, and the one-shot MCP import must not force the XY shape. */
+export function rowsToTable(rows: string[][], source: string, header?: boolean, forcedTableType?: TableType, sniffTimeColumn = true): TabularTable {
   // Trailing empty rows and columns are the file's padding, not data.
   let grid = rows.filter((row) => row.some((c) => c !== ""));
   while (grid.length && grid[grid.length - 1].every((c) => c === "")) grid.pop();
@@ -589,9 +624,10 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
   }
 
   // An XY table: the first data column is the X values — headed "X" (the
-  // Prism shape), or a time column (a kinetic read's time axis), and
-  // holding numbers. `tableType` (the MCP import's explicit choice) wins
-  // over the reading.
+  // Prism shape), or a time column (a kinetic read's time axis, when the
+  // caller sniffs time — the Import dialog does, seq 606; the MCP import
+  // does not, seq 612), and holding numbers. `tableType` (the MCP import's
+  // explicit choice) wins over the reading.
   const firstData = body.map((r) => r[titlesColumn ? 1 : 0] ?? "");
   const firstDataNumeric = firstData.some((c) => parseCell(c) !== null);
   const firstHeader = headerRow && headerNames[0] !== undefined ? headerNames[0].trim() : "";
@@ -602,7 +638,7 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
     .trim()
     .toLowerCase();
   const isXHeader = firstHeader.toLowerCase() === "x";
-  const isTimeHeader = TIME_COLUMN_HEADERS.has(firstHeaderBase);
+  const isTimeHeader = sniffTimeColumn && TIME_COLUMN_HEADERS.has(firstHeaderBase);
   const isXY = headerRow && firstDataNumeric && (isXHeader || isTimeHeader);
   const tableType: TableType = forcedTableType ?? (isXY ? "xy" : "column");
   if (forcedTableType !== undefined) {
@@ -645,18 +681,22 @@ export function mergeIntoTable(existing: TableData, existingType: TableType, imp
 /** A file's contents as a table. `name` is the file's name (its extension
  *  picks the parser); `content` is its text (CSV/TXT/DAT/PRN) or bytes (.xlsx).
  *  `tableType` names the table type outright (the MCP import's `table_type`);
- *  undefined lets the importer read it from the file (seq 606). Throws a
- *  user-facing message when the file can't be read or holds no data. */
+ *  undefined lets the importer read it from the file (seq 606). `sniffTimeColumn`
+ *  defaults to false here — this is the MCP entry point (seq 612), so a time
+ *  first column stays a Column table unless the caller names "xy"; the Import
+ *  dialog goes through `rowsToTable` directly, where the sniff defaults on.
+ *  Throws a user-facing message when the file can't be read or holds no data. */
 export async function importTabularFile(
   name: string,
   content: string | Uint8Array,
   tableType?: TableType,
+  sniffTimeColumn = false,
 ): Promise<TabularTable> {
   const ext = name.toLowerCase().split(".").pop() ?? "";
   if (ext === "xlsx") {
     if (typeof content === "string") throw new Error(`“${name}” couldn't be read as an .xlsx file.`);
     const parsed = await parseXlsx(content);
-    const table = rowsToTable(parsed.sheet.rows, name, undefined, tableType);
+    const table = rowsToTable(parsed.sheet.rows, name, undefined, tableType, sniffTimeColumn);
     const notes = [
       ...(parsed.otherSheets.length
         ? [
@@ -690,10 +730,10 @@ export async function importTabularFile(
   // the notes (the dialog path lands it in an info sheet instead).
   const fj = applyFlowJoToRows(parsedRows, { enabled: true, layout: "wide", columns: [] });
   if (fj.detection.isFlowJo) {
-    const table = rowsToTable(fj.rows, name, undefined, tableType);
+    const table = rowsToTable(fj.rows, name, undefined, tableType, sniffTimeColumn);
     return { ...table, notes: [...fj.notes, ...table.notes] };
   }
-  const table = rowsToTable(parsedRows, name, undefined, tableType);
+  const table = rowsToTable(parsedRows, name, undefined, tableType, sniffTimeColumn);
   return {
     ...table,
     notes:

@@ -20,10 +20,18 @@
 // finishes loading. Unmounting this view removes the iframe (ending
 // that frame's execution) but leaves the session alive for its owner
 // to tear down; re-mounting the same session re-attaches to it. The
-// iframe is keyed on `session.pluginId`, so a session change remounts
-// the frame instead of letting in-flight replies stamp the new id —
-// and every reply is stamped with the plugin id captured when its call
-// arrived, never with whatever session is current when the reply lands.
+// iframe is keyed on the whole session identity
+// (`pluginWebviewFrameKey`: plugin id + launch time + a hash of the
+// entry source), so a replaced session remounts the frame instead of
+// letting in-flight replies stamp the new id — and a replaced source
+// for the same pluginId actually executes, instead of the frame
+// keeping the old source (BUG-REPORT #11 remainder). Every reply is
+// stamped with the plugin id captured when its call arrived, never
+// with whatever session is current when the reply lands. If a source
+// change ever arrives without a remount, the frame itself re-executes
+// a changed init (public/plugin-isolation.js) and the effect below
+// re-posts init when `session.source` changes, so the new source
+// still runs in place.
 //
 // The honest line, in the only place it is written
 // (PLUGIN_SAFETY_NOTICE, isolation.ts): a capability boundary, not a
@@ -32,11 +40,14 @@
 import * as React from "react";
 import {
   PLUGIN_SAFETY_NOTICE,
+  PLUGIN_WEBVIEW_ERROR_TYPE,
   PLUGIN_WEBVIEW_FRAME_URL,
+  PLUGIN_WEBVIEW_READY_TIMEOUT_MS,
   PLUGIN_WEBVIEW_READY_TYPE,
   PLUGIN_WEBVIEW_SANDBOX,
   buildPluginWebviewInit,
   interceptPluginCall,
+  pluginWebviewFrameKey,
   type PluginHostHandler,
   type PluginWebviewSession,
 } from "./isolation";
@@ -67,6 +78,8 @@ type PluginFrameMessage = {
   command?: string;
   args?: unknown;
   id?: number;
+  /** Frame-reported entry failure (see PLUGIN_WEBVIEW_ERROR_TYPE). */
+  error?: string;
 };
 
 /** The Isolation frame for one launched plugin session. `host` is the
@@ -86,15 +99,36 @@ export function PluginIsolationWebview({
   sessionRef.current = session;
   const hostRef = React.useRef(host);
   hostRef.current = host;
+  // Bounded startup (seq 598): the frame used to sit blank forever when
+  // its bootstrap never ran (a blocked script emits no ready and no
+  // error). While loading, a timer reports the panel as not started;
+  // a frame-reported entry failure does the same at once. Both show a
+  // visible error + Retry, which remounts the frame. The error text is
+  // rendered as text only (React escapes it) and truncated — never
+  // HTML, never the entry source.
+  const [frameState, setFrameState] = React.useState<"loading" | "ready" | "error">("loading");
+  const [frameError, setFrameError] = React.useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = React.useState(0);
+  const readyRef = React.useRef(false);
 
   // Deliver the plugin id, entry source, and command catalogue to the
-  // frame. The frame ignores a duplicate init, so posting on load AND
-  // in answer to its ready message is safe — whichever lands first wins.
+  // frame. The frame ignores an identical duplicate init, so posting on
+  // load AND in answer to its ready message is safe — whichever lands
+  // first wins — and it re-executes a changed init, so re-posting after
+  // a session replacement delivers the new source.
   const postInit = React.useCallback(() => {
     const frame = frameRef.current;
     const current = sessionRef.current;
     frame?.contentWindow?.postMessage(buildPluginWebviewInit(current.source, current.pluginId), "*");
   }, []);
+
+  // A replaced session for the same pluginId must re-deliver its
+  // source even if the frame is not remounted: the frame re-executes
+  // a changed init and ignores an identical one, so posting here is
+  // safe on mount too (a pre-load post is dropped; load / ready re-post).
+  React.useEffect(() => {
+    postInit();
+  }, [session.source, postInit]);
 
   React.useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -106,7 +140,16 @@ export function PluginIsolationWebview({
       if (!data || typeof data.type !== "string") return;
       // The frame's script has loaded and is waiting for its init.
       if (data.type === PLUGIN_WEBVIEW_READY_TYPE) {
+        readyRef.current = true;
+        setFrameState("ready");
+        setFrameError(null);
         postInit();
+        return;
+      }
+      // The delivered entry threw while running — show it, don't sit blank.
+      if (data.type === PLUGIN_WEBVIEW_ERROR_TYPE && data.pluginId === sessionRef.current.pluginId) {
+        setFrameState("error");
+        setFrameError(`The plugin failed to start${data.error ? `: ${String(data.error).slice(0, 300)}` : "."}`);
         return;
       }
       if (data.type !== "titer-plugin-call" || data.pluginId !== sessionRef.current.pluginId) return;
@@ -134,18 +177,55 @@ export function PluginIsolationWebview({
     };
   }, [session.pluginId, postInit]);
 
+  // Bounded startup: if the frame never announces ready (its bootstrap
+  // never ran), report the panel as not started instead of leaving a
+  // blank frame. Cleanup clears only the timer — never the session
+  // (externally owned, see the header note).
+  React.useEffect(() => {
+    readyRef.current = false;
+    setFrameState("loading");
+    setFrameError(null);
+    const timer = window.setTimeout(() => {
+      if (readyRef.current) return;
+      setFrameState("error");
+      setFrameError(
+        "The plugin panel did not start in time. The plugin may need to be re-enabled, or Titer restarted.",
+      );
+    }, PLUGIN_WEBVIEW_READY_TIMEOUT_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [session.pluginId, retryNonce]);
+
+  // Retry remounts the frame (the key below includes the nonce) and
+  // restarts the ready timer via the effect above.
+  const retry = React.useCallback(() => {
+    setRetryNonce((n) => n + 1);
+  }, []);
+
   return (
     <div className="flex flex-col gap-2">
       <PluginIsolationNotice pluginName={session.pluginName} />
-      <iframe
-        ref={frameRef}
-        key={session.pluginId}
-        title={`Plugin ${session.pluginName}`}
-        sandbox={PLUGIN_WEBVIEW_SANDBOX}
-        src={PLUGIN_WEBVIEW_FRAME_URL}
-        onLoad={postInit}
-        className="h-full w-full border-0"
-      />
+      {frameState === "error" ? (
+        <div role="alert" className="flex flex-col gap-2 border border-red-500/50 bg-red-500/10 p-3 text-sm">
+          <p>{frameError ?? "The plugin panel did not start."}</p>
+          <div>
+            <button type="button" onClick={retry} className="rounded border px-3 py-1">
+              Retry
+            </button>
+          </div>
+        </div>
+      ) : (
+        <iframe
+          ref={frameRef}
+          key={`${pluginWebviewFrameKey(session)}:${retryNonce}`}
+          title={`Plugin ${session.pluginName}`}
+          sandbox={PLUGIN_WEBVIEW_SANDBOX}
+          src={PLUGIN_WEBVIEW_FRAME_URL}
+          onLoad={postInit}
+          className="h-full w-full border-0"
+        />
+      )}
     </div>
   );
 }

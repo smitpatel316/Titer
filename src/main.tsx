@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ProjectProvider } from "./store/use-project-store";
 import { LayoutProvider } from "./store/use-layout";
+import { AiChatProvider } from "./store/use-ai-chat";
 import { AppShell } from "./components/app-shell";
 import { connectR } from "./stats/webr";
 import { accentColor, cancelR, evalR, isNative, onEngineReset, onFocusChange, setSpinner } from "./native";
@@ -61,7 +62,9 @@ async function mount(): Promise<void> {
     <StrictMode>
       <ProjectProvider>
         <LayoutProvider>
-          <AppShell />
+          <AiChatProvider>
+            <AppShell />
+          </AiChatProvider>
         </LayoutProvider>
       </ProjectProvider>
     </StrictMode>,

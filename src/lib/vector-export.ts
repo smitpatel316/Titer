@@ -33,6 +33,10 @@
 //   PDF — a vector file that silently dropped glyphs would be worse.
 //   Width/height in `pt` (as composeFigureSvg emits) convert at 96 px/in
 //   first, so a 720 pt figure lands on a 720 pt page, not a 540 pt one.
+//   EPS re-encodes the same base-14 fonts to that WinAnsi layout in its
+//   prolog (`/TiterWinAnsi`, `-WA` fonts — bug 28 remainder), since an
+//   un-reencoded PostScript font reads Adobe StandardEncoding, which
+//   leaves the WinAnsi punctuation bytes undefined.
 // - Colour: RGB is the native mode. Grayscale maps every colour to its
 //   luminance (0.299/0.587/0.114). Black-and-white ("bw", seq 217) maps
 //   every colour to black or white by the same luminance (at or above
@@ -433,8 +437,12 @@ function fontSizeOf(value: string | undefined, parent: number): number {
     const n = Number(v.slice(0, -2));
     return Number.isFinite(n) && n > 0 ? parent * n : parent;
   }
-  const n = Number(v.replace(/px$/, ""));
-  return Number.isFinite(n) && n > 0 ? n : parent;
+  // Absolute lengths convert through parseLength (px/pt/in/cm/mm/pc) —
+  // the old `Number(v.replace(/px$/, ""))` read "12pt" as NaN and fell
+  // back to the inherited size, so pt/in/cm/mm/pc font sizes silently
+  // rendered at the parent size (regression from aaaebf4).
+  const n = parseLength(v);
+  return n !== null && Number.isFinite(n) && n > 0 ? n : parent;
 }
 
 /** A CSS length in SVG user units (96 CSS px per inch): unitless and `px`
@@ -883,8 +891,10 @@ function svgLength(value: string | undefined, base: number): number | undefined 
     const n = Number(v.slice(0, -2));
     return Number.isFinite(n) ? base * n : undefined;
   }
-  const n = Number(v.replace(/px$/, ""));
-  return Number.isFinite(n) ? n : undefined;
+  // Absolute lengths convert through parseLength (px/pt/in/cm/mm/pc) —
+  // the old px-only strip read "12pt" as NaN and dropped the shift
+  // entirely (regression from aaaebf4).
+  return parseLength(v) ?? undefined;
 }
 
 const isBold = (pres: Presentation): boolean => pres.fontWeight === "bold" || Number(pres.fontWeight) >= 600;
@@ -1293,32 +1303,13 @@ function textContent(node: SvgNode): string {
 
 type PdfFontKey = "F1" | "F2" | "F3" | "F4" | "F5" | "F6" | "F7";
 
-/** A string as a single-byte literal `(…)` with WinAnsi bytes: `\`, `(`, `)`
- *  backslash-escaped, every byte outside printable ASCII as an octal
- *  escape, so the stream stays pure ASCII. Shared by the PDF and EPS
- *  backends (both use base-14 Type1 fonts). A character no base-14 font
- *  owns throws VectorExportError — Greek reaches the PDF through
- *  pdfTextRuns/Symbol instead, and the callers fall back to raster or
- *  error naming the cause, never a silent "?". U+2212 draws as an ASCII
+/** Both backends draw text through the shared run machinery below
+ *  (`pdfTextRuns` + `pdfLiteral`): a string is split into WinAnsi runs
+ *  and Greek (/Symbol) runs, each a single-byte literal, so the stream
+ *  stays pure ASCII. A character no base-14 font owns throws
+ *  VectorExportError, and the callers fall back to raster or error
+ *  naming the cause, never a silent "?". U+2212 draws as an ASCII
  *  hyphen, as in pdfTextRuns (seq 546). */
-function winAnsiLiteral(text: string): string {
-  let out = "(";
-  for (const ch of text) {
-    const code = ch.codePointAt(0)!;
-    const b = code === 0x2212 ? 0x2d : winAnsiByte(code);
-    if (b === null) {
-      throw new VectorExportError(
-        `The label contains “${ch}” (U+${code.toString(16).toUpperCase().padStart(4, "0")}), which the vector export's fonts cannot draw — export it as a raster PDF instead.`,
-      );
-    }
-    if (b === 0x5c) out += "\\\\";
-    else if (b === 0x28) out += "\\(";
-    else if (b === 0x29) out += "\\)";
-    else if (b < 0x20 || b >= 0x7f) out += `\\${b.toString(8).padStart(3, "0")}`;
-    else out += String.fromCharCode(b);
-  }
-  return `${out})`;
-}
 const PDF_FONTS: Record<PdfFontKey, string> = {
   F1: "Helvetica",
   F2: "Helvetica-Bold",
@@ -1402,7 +1393,7 @@ function symbolByte(code: number): number | null {
 
 type PdfTextRun = { symbol: boolean; text: string; bytes: number[] };
 
-function pdfTextRuns(text: string): PdfTextRun[] {
+function pdfTextRuns(text: string, format: "PDF" | "EPS" = "PDF"): PdfTextRun[] {
   const runs: PdfTextRun[] = [];
   for (const ch of text) {
     const code = ch.codePointAt(0)!;
@@ -1419,7 +1410,7 @@ function pdfTextRuns(text: string): PdfTextRun[] {
       const w = winAnsiByte(code);
       if (w === null) {
         throw new VectorExportError(
-          `The label contains “${ch}” (U+${code.toString(16).toUpperCase().padStart(4, "0")}), which the vector PDF's fonts cannot draw — export it as a raster PDF instead.`,
+          `The label contains “${ch}” (U+${code.toString(16).toUpperCase().padStart(4, "0")}), which the vector ${format}'s fonts cannot draw — export it as a raster image instead.`,
         );
       }
       byte = w;
@@ -1752,8 +1743,51 @@ export function svgToPdf(svg: string, opts?: { colorMode?: ColorMode }): Uint8Ar
 
 // ── EPS backend ──────────────────────────────────────────────────────────
 
-function psEscape(text: string): string {
-  return winAnsiLiteral(text);
+/** Adobe glyph names for the WinAnsi punctuation bytes (0x80–0x9F):
+ *  the slots ISOLatin1Encoding leaves undefined. Keyed by byte; the
+ *  values come from the same WINANSI_PUNCT table as `winAnsiByte`,
+ *  so the prolog below cannot drift from the bytes the strings carry. */
+const WINANSI_PUNCT_GLYPHS: Record<number, string> = {
+  0x80: "Euro", 0x82: "quotesinglbase", 0x83: "florin", 0x84: "quotedblbase",
+  0x85: "ellipsis", 0x86: "dagger", 0x87: "daggerdbl", 0x88: "circumflex",
+  0x89: "perthousand", 0x8a: "Scaron", 0x8b: "guilsinglleft", 0x8c: "OE",
+  0x8e: "Zcaron", 0x91: "quoteleft", 0x92: "quoteright", 0x93: "quotedblleft",
+  0x94: "quotedblright", 0x95: "bullet", 0x96: "endash", 0x97: "emdash",
+  0x98: "tilde", 0x99: "trademark", 0x9a: "scaron", 0x9b: "guilsinglright",
+  0x9c: "oe", 0x9e: "zcaron", 0x9f: "Ydieresis",
+};
+
+/** The EPS font prolog (bug 28 remainder): a base-14 Type1 font's
+ *  default encoding is Adobe StandardEncoding, which leaves the
+ *  WinAnsi punctuation bytes (0x80–0x9F — – — • “ ” …) undefined, so
+ *  the strings' WinAnsi bytes drew as .notdef even though the bytes
+ *  themselves were right. The prolog re-encodes every base-14 font
+ *  the export uses to the WinAnsi byte layout under a `-WA` suffixed
+ *  name, so the byte a string carries is the glyph the interpreter
+ *  draws. /Symbol is NOT re-encoded: its built-in encoding is what
+ *  maps Latin letters to Greek.
+ *
+ *  /TiterWinAnsi is ISOLatin1Encoding (identical to WinAnsi over
+ *  0xA0–0xFF — ² ± ° µ × live there) with the WinAnsi punctuation
+ *  slots patched in. The re-encode idiom copies the font dict minus
+ *  /FID and swaps /Encoding — the standard PostScript recipe. */
+function epsFontProlog(): string[] {
+  return [
+    "% TiterWinAnsi: the WinAnsi byte layout the text strings use -",
+    "% ISOLatin1Encoding plus the WinAnsi punctuation slots (0x80-0x9F),",
+    "% which Adobe StandardEncoding leaves undefined (bug 28).",
+    "/TiterWinAnsi ISOLatin1Encoding 256 array copy def",
+    ...Object.entries(WINANSI_PUNCT_GLYPHS)
+      .sort((a, b) => Number(a[0]) - Number(b[0]))
+      .map(([byte, name]) => `TiterWinAnsi ${byte} /${name} put`),
+    "/TiterReEncode { exch findfont dup length dict begin { 1 index /FID ne { def } { pop pop } ifelse } forall /Encoding TiterWinAnsi def currentdict end definefont } bind def",
+    "/Helvetica-WA /Helvetica TiterReEncode",
+    "/Helvetica-Bold-WA /Helvetica-Bold TiterReEncode",
+    "/Times-Roman-WA /Times-Roman TiterReEncode",
+    "/Times-Bold-WA /Times-Bold TiterReEncode",
+    "/Courier-WA /Courier TiterReEncode",
+    "/Courier-Bold-WA /Courier-Bold TiterReEncode",
+  ];
 }
 
 /** Opacity has no PostScript form: blend the paint toward white by it
@@ -1839,17 +1873,41 @@ class EpsBackend implements Backend {
   ): void {
     const f = fill.kind === "none" ? fill : blendTowardWhite(fill, opacity);
     if (f.kind === "none") return;
+    // Same run split as the PDF backend (bug 28 remainder): WinAnsi
+    // runs draw in the re-encoded `-WA` font (see epsFontProlog),
+    // Greek runs draw in /Symbol, and a glyph no base-14 font owns
+    // throws VectorExportError — the callers fall back to raster
+    // instead of a vector file that dropped it.
+    const runs = pdfTextRuns(text, "EPS");
     const font = psFontName(family, bold);
+    const fontOf = (run: PdfTextRun): string => (run.symbol ? "Symbol" : `${font}-WA`);
     this.ops.push("gsave");
     this.ops.push(this.colorOp(f));
-    this.ops.push(`/${font} findfont ${fmt(size)} scalefont setfont`);
     this.ops.push(`${fmt(x)} ${fmt(y)} translate 1 -1 scale`);
     // `show`/`rmoveto` need a current point: translate alone leaves none,
     // and PostScript aborts with /nocurrentpoint.
     this.ops.push("0 0 moveto");
-    if (anchor === "middle") this.ops.push(`${psEscape(text)} dup stringwidth pop 2 div neg 0 rmoveto show`);
-    else if (anchor === "end") this.ops.push(`${psEscape(text)} dup stringwidth pop neg 0 rmoveto show`);
-    else this.ops.push(`${psEscape(text)} show`);
+    if (runs.length === 1) {
+      const run = runs[0]!;
+      this.ops.push(`/${fontOf(run)} findfont ${fmt(size)} scalefont setfont`);
+      if (anchor === "middle") this.ops.push(`${pdfLiteral(run.bytes)} dup stringwidth pop 2 div neg 0 rmoveto show`);
+      else if (anchor === "end") this.ops.push(`${pdfLiteral(run.bytes)} dup stringwidth pop neg 0 rmoveto show`);
+      else this.ops.push(`${pdfLiteral(run.bytes)} show`);
+    } else {
+      // Multi-run (a Greek run beside WinAnsi text): the anchor offset
+      // is the sum of every run's stringwidth, each measured in its own
+      // font, then each run is shown in its own font.
+      if (anchor !== "start") {
+        for (const run of runs) {
+          this.ops.push(`/${fontOf(run)} findfont ${fmt(size)} scalefont setfont ${pdfLiteral(run.bytes)} stringwidth pop`);
+        }
+        for (let i = 1; i < runs.length; i++) this.ops.push("add");
+        this.ops.push(anchor === "middle" ? "2 div neg 0 rmoveto" : "neg 0 rmoveto");
+      }
+      for (const run of runs) {
+        this.ops.push(`/${fontOf(run)} findfont ${fmt(size)} scalefont setfont ${pdfLiteral(run.bytes)} show`);
+      }
+    }
     this.ops.push("grestore");
   }
 }
@@ -1876,6 +1934,7 @@ export function svgToEps(svg: string, opts?: { colorMode?: ColorMode }): Uint8Ar
     "%%Title: Titer graph export",
     `%%BoundingBox: 0 0 ${fmt(wPt)} ${fmt(hPt)}`,
     "%%EndComments",
+    ...epsFontProlog(),
     ...backend.ops,
     "%%EOF",
     "",

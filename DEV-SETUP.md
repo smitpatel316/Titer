@@ -35,7 +35,8 @@ Titer components. Failures retain a screenshot and a Playwright trace under
 and main.
 
 The tests cover Preferences navigation, keyboard dismissal and focus return,
-and Print settings persistence through reload. Use the same runner for
+Print settings persistence through reload, and the AI Chat panel (connect,
+send, stream, stop, clear, and the result-summary attachment). Use the same runner for
 small, repeatable renderer journeys. Use the existing native E2E work
 (TITER-182, TITER-183, and TITER-185) for OS menus, native dialogs,
 built-in MCP, and file round trips. Start by porting one native journey to

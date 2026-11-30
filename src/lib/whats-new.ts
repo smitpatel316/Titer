@@ -38,6 +38,17 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.13",
+    title: "Titer 2.0.13 — AI Chat, plugin panel fix, and Cox bounds",
+    items: [
+      "AI Chat: ask about your analysis in a panel that runs entirely on this computer — local Ollama models only, nothing sent to the cloud, and your conversation never leaves the session.",
+      "LabForge plugin: the panel renders again after restarting the app, and a denied connection stays denied.",
+      "Cox regression: exact, Efron and Breslow confidence bounds are now correct when the covariate's units make the numbers tiny.",
+      "Plugin security: the static gate now blocks the remaining R and JavaScript escape routes, and oversized plugin zips are rejected before they can exhaust memory.",
+      "Exports: EPS files now render R², ±, °, µ and Greek letters correctly, and vector font sizes honor pt, in, cm, mm and pc units.",
+    ],
+  },
+  {
     version: "2.0.12",
     title: "Titer 2.0.12 — FlowJo gating, tabs, and copy-table",
     items: [

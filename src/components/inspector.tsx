@@ -5,12 +5,14 @@ import * as React from "react";
 import { Button, cn, IconButton, NumberInput, Switch } from "../ui/controls";
 import {
   CaretRightIcon,
+  ChatCircleIcon,
   MinusIcon,
   NoteBlankIcon,
   NoteIcon,
   PlusIcon,
   SlidersHorizontalIcon,
 } from "@phosphor-icons/react";
+import { AiChatPanel } from "./ai-chat-panel";
 import { SidePanel, Toolbar } from "../ui/layout";
 import { clampWidth, INSPECTOR_WIDTH, useLayout } from "../store/use-layout";
 import { clamp, type ProjectNode } from "../store/types";
@@ -29,12 +31,12 @@ import {
   setBackupOnSheetSwitch,
 } from "../lib/backup";
 
-type View = "notes" | "settings";
+type View = "notes" | "settings" | "ai-chat";
 
 /** A view with the right panel: its toolbar and content on the left, the panel on the right,
- *  showing the item's note or its `settings` (where it has some) plus the app-wide
- *  Auto-save setting. The panel's two buttons, Notes then Settings, stay at the window's
- *  top right: in the panel when it's shown, in the toolbar when it's hidden. */
+ *  showing the item's note, its `settings` (where it has some), or the AI Chat panel (seq 462),
+ *  plus the app-wide Auto-save setting. The panel's buttons, Notes then Settings then AI Chat,
+ *  stay at the window's top right: in the panel when it's shown, in the toolbar when it's hidden. */
 export function WithInspector({
   title,
   tag,
@@ -71,7 +73,7 @@ export function WithInspector({
       setSettingsHere(false);
     };
   }, [setInspectorHere, setSettingsHere, hasSettings]);
-  const shown: View = panel === "settings" && hasSettings ? "settings" : "notes";
+  const shown: View = panel === "ai-chat" ? "ai-chat" : panel === "settings" && hasSettings ? "settings" : "notes";
   const buttons = <PanelButtons shown={open ? shown : null} hasNote={Boolean(node.notes)} hasSettings={hasSettings} />;
   return (
     <div className="flex h-full">
@@ -103,6 +105,8 @@ export function WithInspector({
             <AutosaveSection />
             <BackupSection />
           </>
+        ) : shown === "ai-chat" ? (
+          <AiChatPanel />
         ) : (
           <Notes node={node} />
         )}
@@ -111,8 +115,8 @@ export function WithInspector({
   );
 }
 
-/** Notes, then Settings (also View ▸ Show Notes ⌥⌘N, Show Inspector ⌥⌘I): each shows the
- *  panel with its view, or hides it when shown (gray, as the sidebar's button). The note's icon has
+/** Notes, then Settings (also View ▸ Show Notes ⌥⌘N, Show Inspector ⌥⌘I), then AI Chat (View ▸ AI Chat…):
+ *  each shows the panel with its view, or hides it when shown (gray, as the sidebar's button). The note's icon has
  *  lines once the item has a note. */
 function PanelButtons({ shown, hasNote, hasSettings }: { shown: View | null; hasNote: boolean; hasSettings: boolean }) {
   const { setLayout } = useLayout();
@@ -130,6 +134,7 @@ function PanelButtons({ shown, hasNote, hasSettings }: { shown: View | null; has
     <div className="flex gap-1">
       {button("notes", "Notes", hasNote ? <NoteIcon /> : <NoteBlankIcon />)}
       {button("settings", "Inspector", <SlidersHorizontalIcon />, hasSettings)}
+      {button("ai-chat", "AI Chat", <ChatCircleIcon />)}
     </div>
   );
 }

@@ -26,6 +26,13 @@ import type {
   RemoteEntry,
   RemoteVersion,
 } from "./lib/cloud";
+import type {
+  AiChatTransport,
+  ChatEvents,
+  ChatHandle,
+  ChatMessage,
+  OllamaStatus,
+} from "./lib/ollama";
 
 /** False when the UI runs in a plain browser (`npm run web`, for development) or in the tests. */
 export const isNative = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -832,8 +839,9 @@ export function setSpinner(at: [number, number] | null) {
 }
 
 /** Titer's GitHub page, its releases, the full releases list, the user
- *  guide, the Prism guides, the support pages, the Titer web site, or
- *  Buy Me a Coffee, in the default browser. */
+ *  guide, the Prism guides, the support pages, the Titer web site,
+ *  Buy Me a Coffee, or Ollama's local-setup guide, in the default
+ *  browser. */
 export const openLink = (
   link:
     | "github"
@@ -847,13 +855,92 @@ export const openLink = (
     | "support-policies"
     | "discussions"
     | "site"
-    | "chatgpt-mcp-guide",
+    | "chatgpt-mcp-guide"
+    | "ollama-setup",
 ) => void invoke("open_link", { link });
 
 /** The support mailbox (seq 453): opens the user's mail app addressed
  *  to smit@muse.ai, with the app version in the subject. The shell only
  *  ever opens that one fixed `mailto:` address. */
 export const openSupportEmail = () => invoke<void>("open_support_email");
+
+// ── Local AI chat (seq 462) ────────────────────────────────────────────
+
+/** The native AI transport: the `ai_*` commands in src-tauri/src/ai.rs,
+ *  plus the `ai-chat-chunk` event stream. The Rust layer is the provider
+ *  layer (genai behind a local-only gate); this class is its frontend
+ *  face, scoped to one provider id — `"ollama-local"` in v1, the only
+ *  provider wired. `chat` re-checks the cloud gate before starting, so
+ *  a daemon reconfigured mid-session cannot slip a payload past the
+ *  gate. The listener is registered before the stream starts, so the
+ *  first chunk cannot arrive before anyone is listening. */
+export class TauriAiTransport implements AiChatTransport {
+  async status(provider: "ollama-local"): Promise<OllamaStatus> {
+    const raw = await invoke<{
+      version: string;
+      cloud_disabled: boolean;
+      cloud_source: string;
+    }>("ai_status", { provider });
+    return { version: raw.version, cloudDisabled: raw.cloud_disabled, cloudSource: raw.cloud_source };
+  }
+
+  async tags(provider: "ollama-local"): Promise<string[]> {
+    return invoke<string[]>("ai_list_models", { provider });
+  }
+
+  async show(provider: "ollama-local", model: string): Promise<string[]> {
+    return invoke<string[]>("ai_model_capabilities", { provider, model });
+  }
+
+  async chat(
+    provider: "ollama-local",
+    model: string,
+    messages: ChatMessage[],
+    events: ChatEvents,
+  ): Promise<ChatHandle> {
+    const status = await this.status(provider);
+    if (status.cloudDisabled !== true) {
+      throw new Error("Ollama cloud features are not disabled.");
+    }
+    const requestId = `ai-chat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const unlisten = await getCurrentWebviewWindow().listen<{
+      request_id: string;
+      content?: string;
+      done: boolean;
+      error?: string;
+      cancelled: boolean;
+    }>("ai-chat-chunk", ({ payload: chunk }) => {
+      if (chunk.request_id !== requestId) return;
+      if (chunk.error) {
+        void unlisten();
+        events.onError(chunk.error);
+        return;
+      }
+      if (chunk.content) events.onChunk(chunk.content);
+      if (chunk.done) {
+        void unlisten();
+        if (chunk.cancelled) events.onCancelled();
+        else events.onDone();
+      }
+    });
+    try {
+      await invoke("ai_chat_start", { provider, requestId, model, messages });
+    } catch (err) {
+      void unlisten();
+      throw err;
+    }
+    let stopped = false;
+    return {
+      requestId,
+      stop() {
+        if (stopped) return;
+        stopped = true;
+        void unlisten();
+        void invoke("ai_chat_stop", { requestId });
+      },
+    };
+  }
+}
 
 /** Sends one feedback report straight from the UI (seq 453) — the Help ▸
  *  Send Feedback dialog, no AI needed. Same local-first save and

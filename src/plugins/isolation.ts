@@ -19,12 +19,15 @@
 // `allow-same-origin`, so the frame has an opaque origin and no DOM
 // access to the app) whose document is the bundled static asset
 // `public/plugin-isolation.html` (PLUGIN_WEBVIEW_FRAME_URL). The asset
-// holds the bridge — NO inline `<script>`: the release CSP
-// (tauri.conf.json `script-src 'self' ...`, no `'unsafe-inline'`) blocks
-// inline scripts in an iframe document, so the old `srcDoc` document
-// never ran in production (seq 475). The plugin's entry source arrives
-// afterwards by `postMessage` (`buildPluginWebviewInit`) and runs via
-// `new Function`, allowed by the CSP's `'unsafe-eval'`. The bridge
+// holds the bridge as ONE inline `<script>`: the Vite build inlines
+// `public/plugin-isolation.js` into the HTML byte for byte (seq 598),
+// and Tauri codegen hashes that inline script into the frame asset's
+// CSP — an external script is NOT allowed there, because the frame's
+// opaque origin never matches `script-src 'self'` on macOS WebKit
+// (the old external bootstrap was never requested and the frame never
+// emitted ready). The plugin's entry source arrives afterwards by
+// `postMessage` (`buildPluginWebviewInit`) and runs via `new Function`,
+// allowed by the CSP's `'unsafe-eval'`. The bridge
 // exposes `window.titer` — `call` plus one method per command in the
 // closed catalogue — and each method only `postMessage`s the call to the
 // host. The host side — the IPC interceptor `interceptPluginCall` — is
@@ -108,6 +111,18 @@ export function pluginListingSafetyLine(name: string): string {
  * the frame gets an opaque origin and cannot reach the app's DOM, its
  * storage, or its Tauri bridge — its only host access is the
  * `postMessage` bridge to `interceptPluginCall`.
+ *
+ * That opaque origin is also why the release CSP lists the app's asset
+ * origins explicitly in `script-src` (tauri.conf.json) instead of
+ * relying on `'self'` alone: `'self'` matches only when the script
+ * URL's origin equals the DOCUMENT's origin, and an opaque origin
+ * equals nothing, so `'self'` alone refuses the frame's own bundled
+ * script (`./plugin-isolation.js`). The explicit host-sources allow
+ * exactly the origins `'self'` already allowed for the app document —
+ * the Tauri asset origin in release, the Vite dev server in dev — and
+ * no third party. `allow-same-origin` would "fix" the same block by
+ * giving the frame the app's origin, but it would also let plugin JS
+ * reach the app's DOM directly, bypassing the bridge — never do that.
  */
 export const PLUGIN_WEBVIEW_SANDBOX = "allow-scripts";
 
@@ -115,8 +130,9 @@ export const PLUGIN_WEBVIEW_SANDBOX = "allow-scripts";
  * The Isolation frame's URL: the bundled static asset
  * `public/plugin-isolation.html`. Vite copies `public/` into `dist`, so
  * this is same-origin in dev (the Vite server) and in release (the Tauri
- * asset protocol), and its external script is allowed by the release CSP
- * (`script-src 'self'`). The frame is NOT a `srcDoc` document: `srcDoc`
+ * asset protocol); the Vite build inlines the bridge script into the
+ * HTML (seq 598) and Tauri codegen hashes that inline script into the
+ * frame asset's CSP. The frame is NOT a `srcDoc` document: `srcDoc`
  * inline `<script>`s are blocked by that CSP (no `'unsafe-inline'`).
  */
 export const PLUGIN_WEBVIEW_FRAME_URL = "/plugin-isolation.html";
@@ -131,6 +147,26 @@ export const PLUGIN_WEBVIEW_INIT_TYPE = "titer-plugin-init";
  *  posts init on the iframe's load event — whichever lands first wins;
  *  the frame ignores a duplicate init). */
 export const PLUGIN_WEBVIEW_READY_TYPE = "titer-plugin-ready";
+
+/** Frame → host: the delivered entry source threw while running. The
+ *  host shows a visible, sanitized error + Retry (see isolation-view).
+ *  The frame posts only the (truncated) error message — never the entry
+ *  source. */
+export const PLUGIN_WEBVIEW_ERROR_TYPE = "titer-plugin-error";
+
+/** How long the host waits for `titer-plugin-ready` after the frame
+ *  mounts before it reports the panel as not started (seq 598). The
+ *  frame loads a local asset, so ready normally arrives in well under
+ *  a second; the bound is generous, not a poll. */
+export const PLUGIN_WEBVIEW_READY_TIMEOUT_MS = 10_000;
+
+/** The frame's error report (see `PLUGIN_WEBVIEW_ERROR_TYPE`). */
+export interface PluginWebviewError {
+  type: typeof PLUGIN_WEBVIEW_ERROR_TYPE;
+  pluginId: string;
+  /** Truncated error message from the entry — rendered as text only. */
+  error: string;
+}
 
 /** The host → frame init payload (see `PLUGIN_WEBVIEW_INIT_TYPE`). */
 export interface PluginWebviewInit {
@@ -156,6 +192,37 @@ export function buildPluginWebviewInit(source: string, pluginId: string): Plugin
     source,
     commands: [...KNOWN_COMMANDS],
   };
+}
+
+/** FNV-1a 32-bit hash, hex — a short stable digest for a frame key, not
+ *  a security hash. The source is hashed, never embedded in the key. */
+function frameKeyHash(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+/**
+ * The iframe's React key for a session (BUG-REPORT #11 remainder).
+ * `key={session.pluginId}` never remounted the frame when the session
+ * was replaced for the same plugin — e.g. the marketplace store
+ * re-launching a plugin with a recovered entry source
+ * (`launchPluginWebview` tears the old session down and launches a
+ * fresh one) — so the frame kept running the old source and the new
+ * source was never executed (the frame also ignored re-init; see
+ * `public/plugin-isolation.js`). The key therefore covers the whole
+ * session identity: plugin id, launch time, and a hash of the entry
+ * source. A replaced session remounts the frame, which loads fresh
+ * and executes the new source; an unchanged session keeps its key
+ * across re-renders (and StrictMode's remount), so the frame is not
+ * needlessly reloaded. The frame's re-init handling is the backstop
+ * for a source change that arrives without a remount.
+ */
+export function pluginWebviewFrameKey(session: PluginWebviewSession): string {
+  return `${session.pluginId}@${session.launchedAt}#${frameKeyHash(session.source)}`;
 }
 
 /** One running plugin frame: the plugin, what it was granted, and whether

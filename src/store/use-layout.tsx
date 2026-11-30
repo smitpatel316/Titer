@@ -15,8 +15,8 @@ interface Layout {
   sidebarWidth: number;
   inspector: boolean;
   inspectorWidth: number;
-  /** What the right panel shows: the item's note, or its settings (where it has some). */
-  panel: "notes" | "settings";
+  /** What the right panel shows: the item's note, its settings (where it has some), or the AI Chat panel (seq 462). */
+  panel: "notes" | "settings" | "ai-chat";
   /** The Gallery view (seq 229): every graph on one sheet, instead of the active item. */
   gallery: boolean;
 }
@@ -45,7 +45,7 @@ function load(): Layout {
         typeof saved.inspectorWidth === "number"
           ? clampWidth(saved.inspectorWidth, INSPECTOR_WIDTH)
           : INITIAL.inspectorWidth,
-      panel: saved.panel === "notes" ? "notes" : "settings",
+      panel: saved.panel === "notes" ? "notes" : saved.panel === "ai-chat" ? "ai-chat" : "settings",
       gallery: saved.gallery === true,
     };
   } catch {

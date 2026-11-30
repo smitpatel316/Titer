@@ -3744,9 +3744,11 @@ pub struct ImportDataFileArgs {
     pub name: Option<String>,
     /// The new table's type (column, xy, grouped, nested, multiple,
     /// contingency, survival or parts-of-whole). Omit and the importer
-    /// decides: a first column headed "X", or a time column ("Time",
-    /// "Time (s)", "Seconds", …), makes an XY table; anything else is a
-    /// Column table (seq 606).
+    /// decides: only a first column headed "X" makes an XY table; anything
+    /// else — including a time column ("Time", "Time (s)", "Seconds", …),
+    /// which the Import dialog reads as X (seq 606) — is a Column table
+    /// here (seq 612: a time-course file needs a Column table for ANOVA
+    /// as well as an XY table for regression).
     #[serde(default)]
     pub table_type: Option<String>,
 }
@@ -7171,11 +7173,12 @@ impl TiterMcpServer {
     /// when a table already has it. `notes` carries the importer's
     /// assumptions (header row, row titles, skipped sheets). Pass
     /// `table_type` to choose the table type outright; omit it and the
-    /// importer decides — a first column headed "X", or a time column,
-    /// makes an XY table (seq 606).
+    /// importer decides — only a first column headed "X" makes an XY
+    /// table; a time column stays a Column table here (seq 612 — the
+    /// Import dialog reads it as X, this tool does not).
     #[tool(
         name = "titer_import_data_file",
-        description = "Import a data file (.csv, .tsv, .txt, .dat, .prn or .xlsx) as a new table in the open project — the same parsers as File ▸ Import Data File…, minus the dialog. Always makes a new table, never appends to the active table (MCP never prompts, so the append choice can't be asked). The table is named for the file (or name), numbered when a table already has it. notes carries the importer's assumptions (header row, row titles, skipped sheets). Pass table_type (column, xy, grouped, nested, multiple, contingency, survival or parts-of-whole) to choose the table type outright; omit it and the importer decides — a first column headed X, or a time column, makes an XY table.",
+        description = "Import a data file (.csv, .tsv, .txt, .dat, .prn or .xlsx) as a new table in the open project — the same parsers as File ▸ Import Data File…, minus the dialog. Always makes a new table, never appends to the active table (MCP never prompts, so the append choice can't be asked). The table is named for the file (or name), numbered when a table already has it. notes carries the importer's assumptions (header row, row titles, skipped sheets). Pass table_type (column, xy, grouped, nested, multiple, contingency, survival or parts-of-whole) to choose the table type outright; omit it and the importer decides — only a first column headed X makes an XY table; a time column stays a Column table here (the Import dialog reads it as X, this tool does not).",
         annotations(
             title = "Import data file",
             read_only_hint = false,
