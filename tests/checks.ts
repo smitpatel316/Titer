@@ -52219,7 +52219,10 @@ check("flow-f3-plots: gated density/contour/dot/pseudocolor + overlaid per-popul
   };
   setFlowEnabled(true);
   try {
-    const out = await flowMod.executeImportFcs(importDeps, { path: "mirror.fcs" }, "project-1");
+    // TITER-607 (audit): an import without sample_id gets a generated
+    // fcs-<uuid> id, so the mirror pin passes its id explicitly — the
+    // generated-id path is covered by the audit-flow MCP-imports pin.
+    const out = await flowMod.executeImportFcs(importDeps, { path: "mirror.fcs", sample_id: "flow-f3-mirror" }, "project-1");
     strictEqual((out.result as { sample_id: string }).sample_id, "flow-f3-mirror");
     ok(listSamples().includes("flow-f3-mirror"), "the import must mirror the sample into the viewer store");
     strictEqual(getColumn("flow-f3-mirror", "CD4").length, 20000, "the mirrored columns hold the sample's events");
@@ -53203,40 +53206,40 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.0.11", "2.0.10", "2.0.9"],
+    ["2.0.12", "2.0.11", "2.0.10"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.0.11", "2.0.10", "2.0.9"],
+    ["2.0.12", "2.0.11", "2.0.10"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.0.11", "2.0.10", "2.0.9"],
+    ["2.0.12", "2.0.11", "2.0.10"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.0.11", "2.0.10", "2.0.9"],
+    ["2.0.12", "2.0.11", "2.0.10"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.0.11", "2.0.10", "2.0.9"],
+    ["2.0.12", "2.0.11", "2.0.10"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.11", "2.0.10", "2.0.9"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.11", "2.0.10", "2.0.9"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.11", "2.0.10", "2.0.9"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.11", "2.0.10"], "prev 2.0.9 sees the two newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.11"], "prev 2.0.10 sees the new entry");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), [], "prev 2.0.11 (current) sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), [], "downgrade sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.11"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.12", "2.0.11", "2.0.10"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.12", "2.0.11", "2.0.10"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.12", "2.0.11", "2.0.10"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.12", "2.0.11", "2.0.10"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.12", "2.0.11"], "prev 2.0.10 sees the two newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.12"], "prev 2.0.11 sees the new entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), [], "downgrade sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.12"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.0.11"],
+    ["2.0.12"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -55036,13 +55039,18 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
     strictEqual(result.path, "flow-pin.wsp", "the executor must report the written path");
     strictEqual(written.length, 1, "the executor must write exactly one file");
     strictEqual(written[0].path, "flow-pin.wsp", "the injected IO must receive the requested path");
+    // The gating lane's full predicate evaluator computes stats for
+    // geometry + boolean trees too, so the executor includes stats for
+    // every sample it can evaluate — the range-only limitation this pin
+    // encoded (B excluded) is superseded; the writer-level skip warning
+    // for a stats-less sample is still pinned in §4 above.
     deepStrictEqual(
       result.samples.map((s) => [s.sample_id, s.stats_included]),
       [
         ["flow-wsp-a", true],
-        ["flow-wsp-b", false],
+        ["flow-wsp-b", true],
       ],
-      "stats must be included for the range-gated sample only",
+      "stats must be included for every sample the evaluator can compute",
     );
     ok(result.warnings.some((w) => /hyperlog/i.test(w)), "the executor must surface the hyperlog warning");
     const execRoot = parseWspXml(written[0].data);
