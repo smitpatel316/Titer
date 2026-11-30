@@ -32490,7 +32490,7 @@ check("row means and totals summarises each row across its data sets", async () 
   );
 });
 
-check("row means and totals runs on a grouped table, across every replicate", async () => {
+check("row means and totals runs on a grouped table, from the data-set means", async () => {
   const grouped: TableData = {
     columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
     rows: [
@@ -32502,30 +32502,99 @@ check("row means and totals runs on a grouped table, across every replicate", as
   };
   const out = await runAnalysis("row-means-totals", grouped, { ys: ["A", "B"] });
   if ("error" in out) throw new Error(out.error);
+  // Mean of means: Day 1 summarises the data-set means [1.5, 3.5], Day 2
+  // [15, 35] — so N is 2 (the data-set count), the total is the sum of the
+  // means, and the SD/SEM/CI/CV, geometric mean and quartiles are over the
+  // means. (Balanced replicates, so the mean itself is unchanged at 2.5/25.)
   deepStrictEqual(
     out.rowMeans?.map((r) => [r.row, r.x, r.n, r.total, r.mean, r.median]),
     [
-      ["Day 1", undefined, 4, 10, 2.5, 2.5],
-      ["Day 2", undefined, 4, 100, 25, 25],
+      ["Day 1", undefined, 2, 5, 2.5, 2.5],
+      ["Day 2", undefined, 2, 50, 25, 25],
     ],
   );
   const close = (got: number | null, want: number) => got != null && Math.abs(got - want) < 1e-9;
   const [first, second] = out.rowMeans ?? [];
-  ok(first && close(first.sd, 1.2909944487358056) && close(first.sem, 0.6454972243679028));
-  ok(first && close(first.ciLow, 0.445739743239121) && close(first.ciHigh, 4.5542602567608785));
-  ok(first && close(first.cv, 51.63977794943222) && close(first.geoMean, 2.213363839400643));
-  // Min/max, quartiles and percentiles (R type 6) of [1, 2, 3, 4], and the
-  // geometric SD with the 95% CI of the geometric mean (t, df 3).
-  ok(first && close(first.min, 1) && close(first.max, 4) && close(first.q1, 1.25) && close(first.q3, 3.75));
-  ok(first && close(first.p10, 1) && close(first.p90, 4));
-  ok(first && close(first.geoSd, 1.8242475707663655) && close(first.geoCiLow, 0.8503745620786809) && close(first.geoCiHigh, 5.760966642265432));
-  ok(second && close(second.sd, 12.909944487358056) && close(second.sem, 6.454972243679028));
-  ok(second && close(second.ciLow, 4.457397432391211) && close(second.ciHigh, 45.54260256760879));
-  ok(second && close(second.cv, 51.639777949432215) && close(second.geoMean, 22.133638394006436));
-  ok(second && close(second.min, 10) && close(second.max, 40) && close(second.q1, 12.5) && close(second.q3, 37.5));
-  ok(second && close(second.p10, 10) && close(second.p90, 40));
-  ok(second && close(second.geoSd, 1.8242475707663655) && close(second.geoCiLow, 8.50374562078681) && close(second.geoCiHigh, 57.609666422654364));
+  ok(first && close(first.sd, 1.4142135623730951) && close(first.sem, 1));
+  // CI and geometric-CI values are webR's, not the textbook's: webR's
+  // qt(0.975, 1) is 12.706204736174693 (see the pooled XY pin's note) —
+  // the textbook 12.706204736432095 is 2.6e-9 off at Day 2's SEM, and the
+  // geometric CI magnifies it further at Day 2's scale.
+  ok(first && close(first.ciLow, -10.206204736174692) && close(first.ciHigh, 15.206204736174692));
+  ok(first && close(first.cv, 56.568542494923804) && close(first.geoMean, 2.29128784747792));
+  // Min/max, quartiles and percentiles (R type 6) of [1.5, 3.5], and the
+  // geometric SD with the 95% CI of the geometric mean (t, df 1).
+  ok(first && close(first.min, 1.5) && close(first.max, 3.5) && close(first.q1, 1.5) && close(first.q3, 3.5));
+  ok(first && close(first.p10, 1.5) && close(first.p90, 3.5));
+  ok(first && close(first.geoSd, 1.8205343606802824) && close(first.geoCiLow, 0.010526535650727881) && close(first.geoCiHigh, 498.739582916529));
+  ok(second && close(second.sd, 14.142135623730951) && close(second.sem, 10));
+  ok(second && close(second.ciLow, -102.06204736174692) && close(second.ciHigh, 152.06204736174692));
+  ok(second && close(second.cv, 56.568542494923804) && close(second.geoMean, 22.9128784747792));
+  ok(second && close(second.min, 15) && close(second.max, 35) && close(second.q1, 15) && close(second.q3, 35));
+  ok(second && close(second.p10, 15) && close(second.p90, 35));
+  ok(second && close(second.geoSd, 1.8205343606802822) && close(second.geoCiLow, 0.10526535650727901) && close(second.geoCiHigh, 4987.395829165287));
   ok(out.notes.includes("“A”, “B”"));
+});
+
+// Row means / totals, pooled mean-of-means (seq 194 remainder): Prism's
+// whole-row rule for multi-subcolumn data sets — first average each data
+// set, then summarise the data-set means. Pinned on Prism's own worked
+// example (Statistics Guide, "Row means and totals"): A {2, 3, 4},
+// B {4, 6}, C {7, 8, 9} give data-set means 3, 5, 8, so the row summary
+// is Mean = 5.333, SD = 2.517, N = 3 — not the pooled eight values
+// (Mean 5.375, SD 2.504, N = 8). Two more rows pin the rule per row: an
+// unbalanced second row, and a third row where one data set holds no
+// value, so it contributes no mean.
+check("row means and totals pooled mode summarises the data-set means, not the pooled values", async () => {
+  const grouped: TableData = {
+    columns: ["Title", "A:Y1", "A:Y2", "A:Y3", "B:Y1", "B:Y2", "B:Y3", "C:Y1", "C:Y2", "C:Y3"],
+    rows: [
+      ["Row 1", "2", "3", "4", "4", "6", "", "7", "8", "9"],
+      ["Row 2", "10", "10", "10", "0", "100", "", "20", "20", "20"],
+      ["Row 3", "6", "6", "6", "", "", "", "12", "12", "12"],
+    ],
+    groups: 3,
+    replicates: 3,
+  };
+  const out = await runAnalysis("row-means-totals", grouped, { ys: ["A", "B", "C"] });
+  if ("error" in out) throw new Error(out.error);
+  // Exact: N is the number of data sets, the total is the sum of the
+  // data-set means, and the mean/median are over those means.
+  deepStrictEqual(
+    out.rowMeans?.map((r) => [r.row, r.x, r.n, r.total, r.mean, r.median]),
+    [
+      ["Row 1", undefined, 3, 16, 5.333333333333333, 5],
+      ["Row 2", undefined, 3, 80, 26.666666666666668, 20],
+      ["Row 3", undefined, 2, 18, 9, 9],
+    ],
+  );
+  // The rest to 1e-9 — except the t-based CIs, to 1e-6: webR's qt differs
+  // from the textbook value in the 10th decimal (see the pooled XY pin's
+  // note), which is ~3e-9 of CI at Row 2's SEM.
+  const close = (got: number | null, want: number | null) =>
+    (got == null && want == null) || (got != null && want != null && Math.abs(got - want) < 1e-9);
+  const closeCI = (got: number | null, want: number | null) =>
+    (got == null && want == null) || (got != null && want != null && Math.abs(got - want) < 1e-6);
+  const expected: [number | null, number | null, number | null, number | null, number | null, number | null, number | null, number | null, number | null, number | null, number | null, number | null, number | null, number | null, number | null][] = [
+    // Row 1, data-set means [3, 5, 8]: SD, SEM, CI low, CI high, %CV,
+    // geometric mean, min, max, q1, q3, p10, p90, geometric SD, geo CI.
+    [2.516611478423583, 1.4529663145135578, -0.9182761462775506, 11.584942812944217, 47.18646522044219, 4.93242414866094, 3, 8, 3, 8, 3, 8, 1.6332243503480317, 1.4582271976010548, 16.683825416448943],
+    // Row 2, data-set means [10, 50, 20].
+    [20.81665999466133, 12.018504251546632, -25.04478346070071, 78.37811679403404, 78.06247497997997, 21.544346900318835, 10, 50, 10, 50, 10, 50, 2.2418311715664743, 2.8999294925730887, 160.0586788575444],
+    // Row 3, data-set means [6, 12] (B holds nothing, so no third mean).
+    [4.242640687119285, 3, -29.118614209296283, 47.11861420929628, 47.14045207910316, 8.48528137423857, 6, 12, 6, 12, 6, 12, 1.6325269194381529, 0.10379868936934417, 693.6503768732979],
+  ];
+  ok(out.rowMeans?.length === expected.length);
+  out.rowMeans?.forEach((r, i) => {
+    const [sd, sem, lo, hi, cv, gm, min, max, q1, q3, p10, p90, gsd, glo, ghi] = expected[i];
+    ok(
+      close(r.sd, sd) && close(r.sem, sem) && closeCI(r.ciLow, lo) && closeCI(r.ciHigh, hi) && close(r.cv, cv) && close(r.geoMean, gm) &&
+        close(r.min, min) && close(r.max, max) && close(r.q1, q1) && close(r.q3, q3) && close(r.p10, p10) && close(r.p90, p90) &&
+        close(r.geoSd, gsd) && closeCI(r.geoCiLow, glo) && closeCI(r.geoCiHigh, ghi),
+      `row ${i + 1}: got sd ${r.sd} sem ${r.sem} CI ${r.ciLow}–${r.ciHigh} CV ${r.cv} gm ${r.geoMean} min ${r.min} max ${r.max} q1 ${r.q1} q3 ${r.q3} p10 ${r.p10} p90 ${r.p90} gsd ${r.geoSd} geoCI ${r.geoCiLow}–${r.geoCiHigh}`,
+    );
+  });
+  ok(out.notes.includes("mean of means"));
 });
 
 // Row means / totals, per-column mode (seq 194): each row summarised
@@ -43385,6 +43454,26 @@ check("the release pipeline builds webr-repo/, and the CSP allows the CDN fallba
   ok(
     conf.app.security.csp["connect-src"]?.includes(cdn!),
     `tauri.conf.json connect-src must allow the CDN fallback ${cdn}`,
+  );
+});
+
+// ── CSP: the LabForge plugin fetch must reach labforge.smitpatel.net ──────
+// titer.fetch runs in the app window, so the webview CSP applies: R1's host
+// fetch (src/plugins/host-fetch.ts) and the allowlist wiring were fine, but
+// connect-src did not list labforge.smitpatel.net, so WebKit blocked the
+// fetch before any network happened and the plugin took its status-0 branch
+// ("Could not reach your LabForge server") — three Pair attempts failed
+// identically on 2.0.14 while curl from the Mac reached the Pi and the Pi
+// audit showed no pair request ever arrived. Same failure mode as the webR
+// CDN fallback pinned above. This pins the LabForge origin in connect-src.
+check("the CSP allows the LabForge origin, so the plugin fetch reaches the server (CSP-labforge)", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const conf = JSON.parse(readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8")) as {
+    app: { security: { csp: Record<string, string> } };
+  };
+  ok(
+    conf.app.security.csp["connect-src"]?.includes("https://labforge.smitpatel.net"),
+    "tauri.conf.json connect-src must include https://labforge.smitpatel.net",
   );
 });
 
