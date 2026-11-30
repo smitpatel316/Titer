@@ -26,7 +26,9 @@
 //   ((M+A)·ln10) + A/(M+A) — exactly logicle at W=0 (F0: 5.6e-17).
 // * log: the normalized GatingML logarithmic form on the same (T, M)
 //   axis family: y = 1 + (log_base(x) − log_base(T))/M for x > 0; x ≤ 0
-//   piles on the axis floor (as FlowJo's log display does).
+//   piles on the axis floor (as FlowJo's log display does) — and so
+//   does every positive x below T·base^{M·(floor−1)} (bug 127: without
+//   the clamp the map is non-monotonic and contradicts the inverse).
 // * linear: y = x/T.
 //
 // ── Data transform vs display transform ─────────────────────────────────
@@ -132,6 +134,18 @@ export function resolveTransform(
   if (kind === "log" && base <= 1) {
     throw new Error(`Transform parameter “base” must be above 1 (got ${base}).`);
   }
+  if (kind === "arcsinh") {
+    // Bug 127: the Stanford identity divides by (M + A)·ln10 and takes
+    // sinh(M·ln10). A = −M divides by zero (NaN/±Infinity for every
+    // event), A < −M flips the axis backward, and M·ln10 / (M+A)·ln10
+    // past ~700 overflows sinh/exp to Infinity.
+    if (M + A <= 0) {
+      throw new Error(`Transform parameters “M + A” must be positive for arcsinh (got M=${M}, A=${A}).`);
+    }
+    if (M * LN10 > 700 || (M + A) * LN10 > 700) {
+      throw new Error(`Transform parameters “M” and “M + A” must keep M·ln10 and (M+A)·ln10 at or below 700 for arcsinh (sinh/exp overflow; got M=${M}, A=${A}).`);
+    }
+  }
   // arcsinh carries no linear-region width (W is ignored); log and linear
   // carry no W/A — the resolved record keeps the defaults so the wire
   // format is one shape for every kind.
@@ -232,6 +246,11 @@ function solveMonotonic(
   derivative: (y: number) => number,
   x: number,
 ): number {
+  // Bug 127: a non-finite x must come back NaN. Without this, NaN fails
+  // both |f| <= tol and f < 0, collapsing hi down to -2, and ±Infinity
+  // makes tol infinite so iteration 0 returns 0 — bogus finite plot
+  // coordinates for events that carry no value.
+  if (!Number.isFinite(x)) return NaN;
   let lo = -2;
   let hi = 2;
   const tol = 1e-12 * Math.max(1, Math.abs(x));
@@ -257,7 +276,11 @@ export function applyTransformValue(t: ResolvedFlowTransform, x: number): number
     case "linear":
       return x / t.T;
     case "log":
-      return x <= 0 ? t.floor : 1 + (Math.log(x) / Math.log(t.base) - Math.log(t.T) / Math.log(t.base)) / t.M;
+      // Bug 127: positive values below the pile-up threshold
+      // T·base^{M·(floor−1)} pile at the floor too — otherwise f(0) =
+      // floor > f(small positive), the map is non-monotonic and
+      // contradicts invertTransformValue (y <= floor -> 0).
+      return x <= 0 ? t.floor : Math.max(t.floor, 1 + (Math.log(x) / Math.log(t.base) - Math.log(t.T) / Math.log(t.base)) / t.M);
     case "arcsinh":
       return Math.asinh((x * Math.sinh(t.M * LN10)) / t.T) / ((t.M + t.A) * LN10) + t.A / (t.M + t.A);
     case "logicle": {
