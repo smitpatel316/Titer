@@ -123,14 +123,38 @@ export function followTable(node: ProjectNode, { renamed = {}, rows, permuted }:
     // Monte Carlo's per-column simulated means/SDs are keyed BY column name,
     // so a rename must rename the keys (not the values, which are numbers).
     // Enzyme inhibition's inhibitor concentrations and dose-response-special's
-    // antagonist concentrations are keyed the same way (by inhibitor/antagonist).
-    for (const key of ["groupMeans", "groupSds", "inhibitorConcentrations", "antagonistConcentrations"] as const) {
+    // antagonist concentrations are keyed the same way (by inhibitor/antagonist),
+    // as are transform-data's per-data-set constants (by data-set name).
+    for (const key of ["groupMeans", "groupSds", "inhibitorConcentrations", "antagonistConcentrations", "constants"] as const) {
       const map = (params as Record<string, unknown>)[key];
       if (map && typeof map === "object" && !Array.isArray(map)) {
         (params as Record<string, unknown>)[key] = Object.fromEntries(
           Object.entries(map as Record<string, number>).map(([name, v]) => [to(name), v]),
         );
       }
+    }
+    // Select-transform names its variables inside nested objects — each
+    // transform's source column, the row filter's variable, and both sides
+    // of the column filter — so a rename must reach inside them (a rename
+    // that only touches the top level leaves the analysis pointing at the
+    // old column, which no longer exists).
+    const transforms = (params as { transforms?: { variable?: string }[] }).transforms;
+    if (transforms) {
+      (params as { transforms?: { variable?: string }[] }).transforms = transforms.map((t) =>
+        t.variable !== undefined ? { ...t, variable: to(t.variable) } : t,
+      );
+    }
+    const rowFilter = (params as { rowFilter?: { variable?: string } }).rowFilter;
+    if (rowFilter?.variable !== undefined) {
+      (params as { rowFilter?: { variable?: string } }).rowFilter = { ...rowFilter, variable: to(rowFilter.variable) };
+    }
+    const columnFilter = (params as { columnFilter?: { variable?: string; otherVariable?: string } }).columnFilter;
+    if (columnFilter) {
+      (params as { columnFilter?: { variable?: string; otherVariable?: string } }).columnFilter = {
+        ...columnFilter,
+        ...(columnFilter.variable !== undefined ? { variable: to(columnFilter.variable) } : {}),
+        ...(columnFilter.otherVariable !== undefined ? { otherVariable: to(columnFilter.otherVariable) } : {}),
+      };
     }
     return { ...node, analysisParams: params };
   }
