@@ -459,6 +459,17 @@ pub fn url_encode(value: &str) -> String {
 /// speculative preconnect, a stray probe), which the accept loop answers
 /// briefly and then keeps waiting past.
 fn handle_loopback_connection(stream: &mut TcpStream, expected_state: &str) -> Option<Result<String, CloudError>> {
+    // BUG-REPORT.md #45 (remainder): the listener is nonblocking (see
+    // `wait_for_code`), and on macOS/BSD accept() inherits O_NONBLOCK,
+    // so the accepted stream arrives nonblocking and `read_line` fails
+    // with WouldBlock — the OAuth callback is dropped and sign-in hangs
+    // until the 5-minute timeout. This handler does blocking reads
+    // (bounded by the 10 s read timeout below), so clear nonblocking
+    // first. The try_clone'd reader below shares the socket, so the
+    // clear covers it too, as well as the response write.
+    if stream.set_nonblocking(false).is_err() {
+        return None;
+    }
     if stream.set_read_timeout(Some(Duration::from_secs(10))).is_err() {
         return None;
     }
