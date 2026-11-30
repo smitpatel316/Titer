@@ -461,11 +461,27 @@ function followChildren(doc: ScriptDoc, tableId: string) {
   // A Transform's values come from its source table, not from formulas.
   if (!table.transform) table.data = recomputeCalculated(table.data);
   for (const child of Object.values(doc.nodes)) {
-    if (child.parentId === tableId) doc.nodes[child.id] = followTable(child, {}, table.data.columns);
+    if (child.parentId === tableId) {
+      const followed = followTable(child, {}, table.data.columns);
+      doc.nodes[child.id] = followed;
+      // Issue 57 remainder (same rule as the store's updateTable, Issue 33):
+      // the values a non-frozen child analysis ran on are gone — drop its
+      // saved result with them, so it re-runs instead of serving pre-edit
+      // numbers. Frozen analyses keep theirs by design.
+      if (followed.type === "analysis" && !followed.frozen && followed.cachedResult) {
+        const next = { ...followed };
+        delete next.cachedResult;
+        doc.nodes[child.id] = next;
+      }
+    }
   }
   // The tables computed from this one follow its new values, recursively.
   for (const t of Object.values(doc.nodes)) {
     if (t.transform?.from === tableId && t.data) {
+      // Issue 57 remainder: a frozen table keeps its values, whatever its
+      // source does — skip the recompute (and the recursion: nothing below
+      // it changed either).
+      if (t.frozen) continue;
       t.data = transformTable(table.data, t.tableType!, t.transform, t.data);
       followChildren(doc, t.id);
     }
