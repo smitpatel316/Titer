@@ -1621,6 +1621,12 @@ mod tests {
             },
             delimiter: b'/',
             pairs: vec![("$DATATYPE".to_string(), "I".to_string())],
+            // One less than header.text_end (58): the inclusive end of the
+            // TEXT segment per the field's documented semantics (#134).
+            // rebuild_dataset refuses this forged info on text_start < 58
+            // before ever reading this field; the value only has to be
+            // coherent, not load-bearing.
+            text_end_inclusive: 57,
             nextdata: 0,
             span_end: 59,
         };
@@ -1981,7 +1987,7 @@ mod tests {
             .expect("staging fixture must stage");
         assert!(staged.staged, "the short $BYTEORD must trigger a rebuild");
         let header = parse_header(&staged.bytes, 0).expect("staged HEADER must parse");
-        let (_delim, pairs) =
+        let (_delim, pairs, _text_end_inclusive) =
             parse_text(&staged.bytes, 0, header.text_start, header.text_end)
                 .expect("staged TEXT must parse");
         let text_begin = lookup_usize(&pairs, "$BEGINDATA")
