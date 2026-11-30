@@ -14,7 +14,8 @@
     "check": "tsc --noEmit",
     "sample": "node --import tsx tests/sample-project.ts",
     "test": "node --import tsx tests/checks.ts && node --import tsx tests/cloud.ts && node --import tsx tests/prism.ts && node --import tsx tests/prism-regen.ts && node --import tsx tests/prism-write.ts && node --import tsx tests/pzfx-write.ts && node --import tsx tests/reference.ts && node --import tsx tests/parity.ts && node --import tsx tests/packages.ts && node --import tsx tests/mcp-coverage-180.ts && node --import tsx tests/sample-size-power.ts",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "test:ui": "playwright test"
   },
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",
@@ -28,6 +29,7 @@
     "webr": "0.6.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "@rolldown/plugin-babel": "^0.2.4",
     "@tailwindcss/vite": "^4.3.3",
     "@tauri-apps/cli": "^2.12.4",

@@ -14,6 +14,7 @@ interface DialogProps {
   /** Its default button's action, which Return presses too, as on macOS. */
   onReturn?: () => void;
   title: string;
+  size?: "default" | "wide";
   description?: React.ReactNode;
   footer?: React.ReactNode;
   /** A button on the left, away from the others, as macOS puts Delete. */
@@ -27,6 +28,7 @@ export function Dialog({
   dismissLabel,
   onReturn,
   title,
+  size = "default",
   description,
   footer,
   start,
@@ -58,7 +60,7 @@ export function Dialog({
         e.preventDefault();
         onReturn();
       }}
-      className="m-auto w-[460px] rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator"
+      className={`m-auto rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator ${size === "wide" ? "w-[680px] max-w-[calc(100%_-_2rem)]" : "w-[460px]"}`}
     >
       {open && (
         <div className="flex flex-col gap-4">

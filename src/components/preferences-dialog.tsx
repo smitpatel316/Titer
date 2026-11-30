@@ -68,10 +68,32 @@ import { PALETTES } from "../lib/palettes";
 import { resetAllZooms } from "../store/use-zoom";
 import { isNative, mcpFeedbackConsent, mcpSetFeedbackConsent, pickFolder } from "../native";
 
-function Section({ id, title, children }: { id: PreferenceSection; title: string; children: React.ReactNode }) {
+const preferenceSections = {
+  general: "General",
+  "data-entry": "Data entry",
+  appearance: "Appearance",
+  graphs: "Graphs",
+  files: "File locations",
+  ai: "AI Connections",
+  flow: "FlowJo",
+  feedback: "Feedback",
+  print: "Print",
+} satisfies Record<PreferenceSection, string>;
+
+function Section({
+  id,
+  activeSection,
+  children,
+}: {
+  id: PreferenceSection;
+  activeSection: PreferenceSection;
+  children: React.ReactNode;
+}) {
+  if (id !== activeSection) return null;
+
   return (
-    <section data-section={id} className="flex flex-col gap-2">
-      <h3 className="text-regular font-semibold">{title}</h3>
+    <section aria-labelledby={`preferences-${id}`} className="flex flex-col gap-3">
+      <h3 id={`preferences-${id}`} className="text-regular font-semibold">{preferenceSections[id]}</h3>
       {children}
     </section>
   );
@@ -108,6 +130,7 @@ export function PreferencesDialog() {
   // elsewhere (another window, the menu) is reflected here.
   const flowOn = React.useSyncExternalStore(subscribeFlowEnabled, isFlowEnabled, isFlowEnabled);
 
+  const navigationRef = React.useRef<HTMLElement>(null);
   const bodyRef = React.useRef<HTMLDivElement>(null);
 
   // Re-read every setting on open: another window may have changed one.
@@ -148,12 +171,13 @@ export function PreferencesDialog() {
     };
   }, [open ]);
 
-  // Page Setup… opens the dialog on the Print section.
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     if (!open) return;
-    bodyRef.current
-      ?.querySelector(`[data-section="${section}"]`)
-      ?.scrollIntoView({ block: "start" });
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+    navigationRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+    });
   }, [open, section]);
 
   const changePrint = (patch: Partial<PrintSettings>) => {
@@ -225,440 +249,459 @@ export function PreferencesDialog() {
       }}
       dismissLabel="Done"
       title="Preferences"
-      description="Settings for this Mac — they travel with neither the project nor its file."
+      size="wide"
     >
-      <div ref={bodyRef} className="flex max-h-[60vh] flex-col gap-5 overflow-auto pr-1">
-        <Section id="general" title="General">
-          <label className="flex items-center gap-2 text-regular">
-            <Checkbox
-              checked={autosave}
-              onChange={(v) => {
-                setAutosave(v);
-                setAutosaveEnabled(v);
-              }}
-            />
-            Autosave
-          </label>
-          <p className="text-small text-secondary">
-            {autosave
-              ? `Saves ${AUTOSAVE_DEBOUNCE_MS / 1000} seconds after you stop editing.`
-              : "Off — remember to save (⌘S) or your changes are lost when the window closes."}
-          </p>
-          <label className="flex items-center justify-between gap-4 text-regular">
-            Create an Info sheet with each new data table
-            <Checkbox
-              checked={autoCreateInfo}
-              onChange={(v) => {
-                setAutoCreateInfo(v);
-                saveAutoCreateInfo(v);
-              }}
-            />
-          </label>
-          <p className="text-small text-secondary">
-            Off — a new table starts bare, as before. On — it gets a linked Info sheet for its constants and notes,
-            as in Prism.
-          </p>
-          <div className="flex items-center justify-between gap-4">
-            <span className="text-regular">Zoom</span>
-            <Button onClick={() => resetAllZooms()}>Reset zoom</Button>
-          </div>
-          <p className="text-small text-secondary">Every graph and figure sheet back to its fit, at once.</p>
-          <label className="flex items-center justify-between gap-4 text-regular">
-            Reset zoom when switching graphs
-            <Checkbox
-              checked={zoomResetOnSwitch}
-              onChange={(v) => {
-                setZoomResetOnSwitch(v);
-                saveZoomResetOnSwitch(v);
-              }}
-            />
-          </label>
-          <p className="text-small text-secondary">
-            On — opening another graph or figure starts it at its fit. Off — each sheet keeps the zoom you left it at.
-          </p>
-          <label className="flex items-center justify-between gap-4 text-regular">
-            Extended log file
-            <Checkbox
-              checked={extendedLog}
-              onChange={(v) => {
-                setExtendedLog(v);
-                saveExtendedLog(v);
-              }}
-            />
-          </label>
-          <p className="text-small text-secondary">
-            On — error reports carry the browser and location with them, so the local log file says where an error
-            happened, not just what it was.
-          </p>
-          <label className="flex items-center justify-between gap-4 text-regular">
-            FlowJo (flow cytometry)
-            <Checkbox checked={flowOn} onChange={(v) => setFlowEnabled(v)} />
-          </label>
-          <p className="text-small text-secondary">
-            On — flow samples appear in the sidebar, and their dot, density, contour, pseudocolor and histogram
-            graphs can be made. Off — the FlowJo module stays out of the way.
-          </p>
-        </Section>
-
-        <Section id="data-entry" title="Data Entry">
-          <Field label="Decimal separator">
-            <Segmented<DecimalSeparator>
-              value={decimalSeparator}
-              onChange={(v) => {
-                setDecimalSeparator(v);
-                saveDecimalSeparator(v);
-              }}
-              options={[
-                { value: ".", label: "Period (1.5)" },
-                { value: ",", label: "Comma (1,5)" },
-              ]}
-            />
-          </Field>
-          <p className="text-small text-secondary">
-            How numbers are entered, pasted, shown, copied and exported as text. Stored values always keep full
-            precision with a period.
-          </p>
-          <label className="flex items-center justify-between gap-4 text-regular">
-            Suggest categories while typing
-            <Checkbox
-              checked={categoryAutocomplete}
-              onChange={(v) => {
-                setCategoryAutocomplete(v);
-                saveCategoryAutocomplete(v);
-              }}
-            />
-          </label>
-          <p className="text-small text-secondary">
-            In a categorical column, typing offers the column's existing levels, so a typo can't silently make a
-            second level.
-          </p>
-          <p className="text-regular font-medium">Clipboard</p>
-          <label className="flex items-center justify-between gap-4 text-regular">
-            Include column titles when copying
-            <Checkbox
-              checked={clipboardOptions.includeColumnTitles}
-              onChange={(v) => changeClipboardOptions({ includeColumnTitles: v })}
-            />
-          </label>
-          <label className="flex items-center justify-between gap-4 text-regular">
-            Include row titles when copying
-            <Checkbox
-              checked={clipboardOptions.includeRowTitles}
-              onChange={(v) => changeClipboardOptions({ includeRowTitles: v })}
-            />
-          </label>
-          <p className="text-small text-secondary">
-            A table copy pastes as plain text; with titles on, the column names head the copied cells and the row
-            titles ride beside them.
-          </p>
-        </Section>
-
-        <Section id="appearance" title="Appearance">
-          <RadioList<Theme>
-            value={theme}
-            onChange={(v) => {
-              setThemeState(v);
-              saveTheme(v);
-            }}
-            options={[
-              { value: "system", label: "Automatic (follow the system)" },
-              { value: "light", label: "Light" },
-              { value: "dark", label: "Dark" },
-            ]}
-          />
-          <Field label="Default font">
-            <Select<DefaultFont>
-              value={defaultFont}
-              onChange={(v) => {
-                setDefaultFont(v);
-                saveDefaultFont(v);
-              }}
-              options={[
-                { value: "arial", label: "Arial" },
-                { value: "helvetica", label: "Helvetica" },
-                { value: "times", label: "Times New Roman" },
-                { value: "courier", label: "Courier New" },
-              ]}
-            />
-          </Field>
-          <p className="text-small text-secondary">The font new graphs and figures are set in.</p>
-          <Field label="Note Font">
-            <Select<NoteFont>
-              value={noteFont}
-              onChange={(v) => {
-                setNoteFont(v);
-                saveNoteFont(v);
-              }}
-              options={[
-                { value: "system", label: "System font" },
-                { value: "arial", label: "Arial" },
-                { value: "times", label: "Times New Roman" },
-                { value: "courier", label: "Courier New" },
-              ]}
-            />
-          </Field>
-          <p className="text-small text-secondary">The font Info sheets and floating notes are set in.</p>
-          <Field label="Measurement units">
-            <Segmented<MeasurementUnit>
-              value={measurementUnit}
-              onChange={(v) => {
-                setMeasurementUnit(v);
-                saveMeasurementUnit(v);
-              }}
-              options={[
-                { value: "in", label: "Inches" },
-                { value: "cm", label: "Centimeters" },
-              ]}
-            />
-          </Field>
-          <p className="text-small text-secondary">The unit figure sizes are shown in.</p>
-        </Section>
-
-        <Section id="graphs" title="Graphs">
-          <label className="flex items-center justify-between gap-4 text-regular">
-            Autocomplete titles
-            <Checkbox
-              checked={autocompleteTitles}
-              onChange={(v) => {
-                setAutocompleteTitles(v);
-                saveAutocompleteTitles(v);
-              }}
-            />
-          </label>
-          <p className="text-small text-secondary">
-            On — a new graph's title is suggested from its source table. Off — new graphs start with a blank title.
-          </p>
-          <label className="flex items-center justify-between gap-4 text-regular">
-            Graph alerts
-            <Checkbox
-              checked={graphAlerts}
-              onChange={(v) => {
-                setGraphAlerts(v);
-                saveGraphAlerts(v);
-              }}
-            />
-          </label>
-          <p className="text-small text-secondary">
-            On — a graph with nothing to draw says so on its canvas, instead of leaving bare axes.
-          </p>
-          <p className="text-regular font-medium">New graphs</p>
-          <label className="flex items-center justify-between gap-4 text-regular">
-            Show data points on new graphs
-            <Checkbox
-              checked={newGraphDefaults.showPoints}
-              onChange={(v) => changeNewGraphDefaults({ showPoints: v })}
-            />
-          </label>
-          <Field label="Error bars on new graphs">
-            <Segmented<"sem" | "none">
-              value={newGraphDefaults.error}
-              onChange={(v) => changeNewGraphDefaults({ error: v })}
-              options={[
-                { value: "sem", label: "SEM" },
-                { value: "none", label: "None" },
-              ]}
-            />
-          </Field>
-          <Field label="Color scheme for new graphs">
-            <Select<string>
-              value={newGraphDefaults.colorScheme}
-              onChange={(v) => changeNewGraphDefaults({ colorScheme: v })}
-              options={[
-                { value: "", label: "Each graph kind's own" },
-                ...PALETTES.map((p) => ({ value: p.name, label: p.label })),
-              ]}
-            />
-          </Field>
-          <p className="text-small text-secondary">
-            The palette a new graph takes when its kind names none — a heatmap keeps its viridis, a volcano its
-            coolwarm.
-          </p>
-          <Field label="P-value format">
-            <Select<PValueFormat>
-              value={pValueFormat}
-              onChange={(v) => {
-                setPValueFormat(v);
-                savePValueFormat(v);
-              }}
-              options={[
-                { value: "p<0.0001", label: "P < 0.0001" },
-                { value: "p<0.001", label: "P < 0.001" },
-                { value: "exact", label: "Exact P values" },
-              ]}
-            />
-          </Field>
-          <p className="text-small text-secondary">
-            How a small P value is written everywhere — below the threshold it shows as “&lt;”, or exactly as computed.
-          </p>
-          <Field label="P-value decimal places">
-            <NumberInput
-              value={pValueDigits}
-              onChange={(v) => {
-                if (v === null) return;
-                const digits = Math.min(6, Math.max(0, Math.round(v)));
-                setPValueDigits(digits);
-                savePValueDigits(digits);
-              }}
-            />
-          </Field>
-          <p className="text-small text-secondary">
-            How many decimal places an exact P value is written with. A value too small for those places goes
-            scientific instead of reading as a flat zero.
-          </p>
-        </Section>
-
-        <Section id="files" title="File locations">
-          <Field label="Projects folder">
-            <div className="flex gap-2">
-              <Input
-                value={defaultLocations.projectsFolder}
-                placeholder="Default — wherever the system puts it"
-                onChange={(e) => changeDefaultLocations({ projectsFolder: e.target.value })}
-              />
-              <Button disabled={!isNative} onClick={() => void chooseFolder("projects")}>
-                Choose…
-              </Button>
-            </div>
-          </Field>
-          <Field label="Exports folder">
-            <div className="flex gap-2">
-              <Input
-                value={defaultLocations.exportsFolder}
-                placeholder="Default — wherever the system puts it"
-                onChange={(e) => changeDefaultLocations({ exportsFolder: e.target.value })}
-              />
-              <Button disabled={!isNative} onClick={() => void chooseFolder("exports")}>
-                Choose…
-              </Button>
-            </div>
-          </Field>
-          <Field label="Imports folder">
-            <div className="flex gap-2">
-              <Input
-                value={defaultLocations.importsFolder}
-                placeholder="Default — wherever the system puts it"
-                onChange={(e) => changeDefaultLocations({ importsFolder: e.target.value })}
-              />
-              <Button disabled={!isNative} onClick={() => void chooseFolder("imports")}>
-                Choose…
-              </Button>
-            </div>
-          </Field>
-          <p className="text-small text-secondary">
-            Where new projects are saved, data files are imported from, and exports go, when a folder is set —
-            otherwise the system picks.
-          </p>
-        </Section>
-
-        <Section id="ai" title="AI Connections">
-          <p className="text-regular text-secondary">
-            The MCP server, its token, and which tools an AI assistant may use.
-          </p>
-          <div>
-            <Button
-              onClick={() => {
-                closeSelector();
-                openSelector({ kind: "ai-connections" });
-              }}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-[9rem_minmax(0,1fr)]">
+        <nav
+          ref={navigationRef}
+          aria-label="Preferences sections"
+          className="flex gap-1 overflow-auto sm:flex-col sm:border-r sm:border-separator sm:pr-3"
+        >
+          {(Object.keys(preferenceSections) as PreferenceSection[]).map((id) => (
+            <button
+              key={id}
+              type="button"
+              aria-current={id === section ? "true" : undefined}
+              onClick={() => openSelector({ kind: "preferences", section: id })}
+              className={`shrink-0 rounded-md px-3 py-2 text-left text-regular focus-visible:outline-2 focus-visible:outline-offset-[-2px] ${id === section ? "bg-control font-semibold text-primary" : "text-secondary hover:bg-control"}`}
             >
-              Open AI Connections…
-            </Button>
-          </div>
-        </Section>
+              {preferenceSections[id]}
+            </button>
+          ))}
+        </nav>
+        <div ref={bodyRef} className="max-h-[60vh] min-h-[min(18rem,48vh)] min-w-0 overflow-auto pr-1">
+          <Section id="general" activeSection={section}>
+            <label className="flex items-center gap-2 text-regular">
+              <Checkbox
+                checked={autosave}
+                onChange={(v) => {
+                  setAutosave(v);
+                  setAutosaveEnabled(v);
+                }}
+              />
+              Autosave
+            </label>
+            <p className="text-small text-secondary">
+              {autosave
+                ? `Saves ${AUTOSAVE_DEBOUNCE_MS / 1000} seconds after you stop editing.`
+                : "Off — remember to save (⌘S) or your changes are lost when the window closes."}
+            </p>
+            <label className="flex items-center justify-between gap-4 text-regular">
+              Create an Info sheet with each new data table
+              <Checkbox
+                checked={autoCreateInfo}
+                onChange={(v) => {
+                  setAutoCreateInfo(v);
+                  saveAutoCreateInfo(v);
+                }}
+              />
+            </label>
+            <p className="text-small text-secondary">
+              Off — a new table starts bare, as before. On — it gets a linked Info sheet for its constants and notes,
+              as in Prism.
+            </p>
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-regular">Zoom</span>
+              <Button onClick={() => resetAllZooms()}>Reset zoom</Button>
+            </div>
+            <p className="text-small text-secondary">Every graph and figure sheet back to its fit, at once.</p>
+            <label className="flex items-center justify-between gap-4 text-regular">
+              Reset zoom when switching graphs
+              <Checkbox
+                checked={zoomResetOnSwitch}
+                onChange={(v) => {
+                  setZoomResetOnSwitch(v);
+                  saveZoomResetOnSwitch(v);
+                }}
+              />
+            </label>
+            <p className="text-small text-secondary">
+              On — opening another graph or figure starts it at its fit. Off — each sheet keeps the zoom you left it at.
+            </p>
+            <label className="flex items-center justify-between gap-4 text-regular">
+              Extended log file
+              <Checkbox
+                checked={extendedLog}
+                onChange={(v) => {
+                  setExtendedLog(v);
+                  saveExtendedLog(v);
+                }}
+              />
+            </label>
+            <p className="text-small text-secondary">
+              On — error reports carry the browser and location with them, so the local log file says where an error
+              happened, not just what it was.
+            </p>
+            <label className="flex items-center justify-between gap-4 text-regular">
+              FlowJo (flow cytometry)
+              <Checkbox checked={flowOn} onChange={(v) => setFlowEnabled(v)} />
+            </label>
+            <p className="text-small text-secondary">
+              On — flow samples appear in the sidebar, and their dot, density, contour, pseudocolor and histogram
+              graphs can be made. Off — the FlowJo module stays out of the way.
+            </p>
+          </Section>
 
-        <Section id="flow" title="FlowJo">
-          <label className="flex items-center justify-between gap-4 text-regular">
-            Enable the FlowJo module
-            <Switch
-              checked={flowEnabled}
+          <Section id="data-entry" activeSection={section}>
+            <Field label="Decimal separator">
+              <Segmented<DecimalSeparator>
+                value={decimalSeparator}
+                onChange={(v) => {
+                  setDecimalSeparator(v);
+                  saveDecimalSeparator(v);
+                }}
+                options={[
+                  { value: ".", label: "Period (1.5)" },
+                  { value: ",", label: "Comma (1,5)" },
+                ]}
+              />
+            </Field>
+            <p className="text-small text-secondary">
+              How numbers are entered, pasted, shown, copied and exported as text. Stored values always keep full
+              precision with a period.
+            </p>
+            <label className="flex items-center justify-between gap-4 text-regular">
+              Suggest categories while typing
+              <Checkbox
+                checked={categoryAutocomplete}
+                onChange={(v) => {
+                  setCategoryAutocomplete(v);
+                  saveCategoryAutocomplete(v);
+                }}
+              />
+            </label>
+            <p className="text-small text-secondary">
+              In a categorical column, typing offers the column's existing levels, so a typo can't silently make a
+              second level.
+            </p>
+            <p className="text-regular font-medium">Clipboard</p>
+            <label className="flex items-center justify-between gap-4 text-regular">
+              Include column titles when copying
+              <Checkbox
+                checked={clipboardOptions.includeColumnTitles}
+                onChange={(v) => changeClipboardOptions({ includeColumnTitles: v })}
+              />
+            </label>
+            <label className="flex items-center justify-between gap-4 text-regular">
+              Include row titles when copying
+              <Checkbox
+                checked={clipboardOptions.includeRowTitles}
+                onChange={(v) => changeClipboardOptions({ includeRowTitles: v })}
+              />
+            </label>
+            <p className="text-small text-secondary">
+              A table copy pastes as plain text; with titles on, the column names head the copied cells and the row
+              titles ride beside them.
+            </p>
+          </Section>
+
+          <Section id="appearance" activeSection={section}>
+            <RadioList<Theme>
+              value={theme}
               onChange={(v) => {
-                setFlowEnabledState(v);
-                setFlowEnabled(v);
+                setThemeState(v);
+                saveTheme(v);
               }}
-            />
-          </label>
-          <p className="text-small text-secondary">
-            {flowEnabled
-              ? "On — FCS import, compensation, gating and population statistics are available, in the app and to AI assistants through MCP."
-              : "Off — FlowJo stays hidden and its jobs refuse. Turn it on to import FCS files."}
-          </p>
-        </Section>
-
-        <Section id="feedback" title="Feedback">
-          <label className="flex items-center justify-between gap-4 text-regular">
-            Share anonymous feedback with the Titer team
-            <Switch checked={feedbackSharing ?? false} disabled={feedbackBusy || !isNative} onChange={(v) => void toggleFeedback(v)} />
-          </label>
-          <p className="text-small text-secondary">
-            {feedbackSharing === null
-              ? "Not set yet — feedback stays on this Mac until you choose."
-              : feedbackSharing
-                ? "On — feedback you send also goes to the Titer team."
-                : "Off — feedback is saved on this Mac for you to review."}
-          </p>
-        </Section>
-
-        <Section id="print" title="Print">
-          <p className="text-small text-secondary">File ▸ Print prints the sheet as shown, on this paper.</p>
-          <Field label="Paper size">
-            <Select<PaperSize>
-              value={print.paperSize}
-              onChange={(v) => changePrint({ paperSize: v })}
               options={[
-                { value: "letter", label: "US Letter" },
-                { value: "a4", label: "A4" },
+                { value: "system", label: "Automatic (follow the system)" },
+                { value: "light", label: "Light" },
+                { value: "dark", label: "Dark" },
               ]}
             />
-          </Field>
-          <Field label="Orientation">
-            <Segmented<PrintOrientation>
-              value={print.orientation}
-              onChange={(v) => changePrint({ orientation: v })}
-              options={[
-                { value: "portrait", label: "Portrait" },
-                { value: "landscape", label: "Landscape" },
-              ]}
-            />
-          </Field>
-          <Field label="Margins (mm)">
-            <NumberInput
-              value={print.marginMm}
-              onChange={(v) => v !== null && changePrint({ marginMm: Math.min(25, Math.max(0, v)) })}
-            />
-          </Field>
-          <Field label="Scale (%)">
-            <Input
-              type="number"
-              min={50}
-              max={200}
-              value={printScaleDraft ?? Math.round(print.scale * 100)}
-              onChange={(e) => setPrintScaleDraft(e.currentTarget.value)}
-              onBlur={commitPrintScale}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
-              }}
-            />
-          </Field>
-          <label className="flex items-center justify-between gap-4 text-regular">
-            Grid lines
-            <Checkbox checked={print.gridLines} onChange={(v) => changePrint({ gridLines: v })} />
-          </label>
-          <label className="flex items-center justify-between gap-4 text-regular">
-            Column titles
-            <Checkbox checked={print.columnTitles} onChange={(v) => changePrint({ columnTitles: v })} />
-          </label>
-          <p className="text-small text-secondary">
-            Grid lines draw the data grid's cell borders on the printed page; column titles off hides the grid's
-            header row.
-          </p>
-          <Field label="Header text">
-            <Input
-              value={print.headerText}
-              placeholder="Printed at the top of every page"
-              onChange={(e) => changePrint({ headerText: e.target.value })}
-            />
-          </Field>
-        </Section>
+            <Field label="Default font">
+              <Select<DefaultFont>
+                value={defaultFont}
+                onChange={(v) => {
+                  setDefaultFont(v);
+                  saveDefaultFont(v);
+                }}
+                options={[
+                  { value: "arial", label: "Arial" },
+                  { value: "helvetica", label: "Helvetica" },
+                  { value: "times", label: "Times New Roman" },
+                  { value: "courier", label: "Courier New" },
+                ]}
+              />
+            </Field>
+            <p className="text-small text-secondary">The font new graphs and figures are set in.</p>
+            <Field label="Note Font">
+              <Select<NoteFont>
+                value={noteFont}
+                onChange={(v) => {
+                  setNoteFont(v);
+                  saveNoteFont(v);
+                }}
+                options={[
+                  { value: "system", label: "System font" },
+                  { value: "arial", label: "Arial" },
+                  { value: "times", label: "Times New Roman" },
+                  { value: "courier", label: "Courier New" },
+                ]}
+              />
+            </Field>
+            <p className="text-small text-secondary">The font Info sheets and floating notes are set in.</p>
+            <Field label="Measurement units">
+              <Segmented<MeasurementUnit>
+                value={measurementUnit}
+                onChange={(v) => {
+                  setMeasurementUnit(v);
+                  saveMeasurementUnit(v);
+                }}
+                options={[
+                  { value: "in", label: "Inches" },
+                  { value: "cm", label: "Centimeters" },
+                ]}
+              />
+            </Field>
+            <p className="text-small text-secondary">The unit figure sizes are shown in.</p>
+          </Section>
+
+          <Section id="graphs" activeSection={section}>
+            <label className="flex items-center justify-between gap-4 text-regular">
+              Autocomplete titles
+              <Checkbox
+                checked={autocompleteTitles}
+                onChange={(v) => {
+                  setAutocompleteTitles(v);
+                  saveAutocompleteTitles(v);
+                }}
+              />
+            </label>
+            <p className="text-small text-secondary">
+              On — a new graph's title is suggested from its source table. Off — new graphs start with a blank title.
+            </p>
+            <label className="flex items-center justify-between gap-4 text-regular">
+              Graph alerts
+              <Checkbox
+                checked={graphAlerts}
+                onChange={(v) => {
+                  setGraphAlerts(v);
+                  saveGraphAlerts(v);
+                }}
+              />
+            </label>
+            <p className="text-small text-secondary">
+              On — a graph with nothing to draw says so on its canvas, instead of leaving bare axes.
+            </p>
+            <p className="text-regular font-medium">New graphs</p>
+            <label className="flex items-center justify-between gap-4 text-regular">
+              Show data points on new graphs
+              <Checkbox
+                checked={newGraphDefaults.showPoints}
+                onChange={(v) => changeNewGraphDefaults({ showPoints: v })}
+              />
+            </label>
+            <Field label="Error bars on new graphs">
+              <Segmented<"sem" | "none">
+                value={newGraphDefaults.error}
+                onChange={(v) => changeNewGraphDefaults({ error: v })}
+                options={[
+                  { value: "sem", label: "SEM" },
+                  { value: "none", label: "None" },
+                ]}
+              />
+            </Field>
+            <Field label="Color scheme for new graphs">
+              <Select<string>
+                value={newGraphDefaults.colorScheme}
+                onChange={(v) => changeNewGraphDefaults({ colorScheme: v })}
+                options={[
+                  { value: "", label: "Each graph kind's own" },
+                  ...PALETTES.map((p) => ({ value: p.name, label: p.label })),
+                ]}
+              />
+            </Field>
+            <p className="text-small text-secondary">
+              The palette a new graph takes when its kind names none — a heatmap keeps its viridis, a volcano its
+              coolwarm.
+            </p>
+            <Field label="P-value format">
+              <Select<PValueFormat>
+                value={pValueFormat}
+                onChange={(v) => {
+                  setPValueFormat(v);
+                  savePValueFormat(v);
+                }}
+                options={[
+                  { value: "p<0.0001", label: "P < 0.0001" },
+                  { value: "p<0.001", label: "P < 0.001" },
+                  { value: "exact", label: "Exact P values" },
+                ]}
+              />
+            </Field>
+            <p className="text-small text-secondary">
+              How a small P value is written everywhere — below the threshold it shows as “&lt;”, or exactly as computed.
+            </p>
+            <Field label="P-value decimal places">
+              <NumberInput
+                value={pValueDigits}
+                onChange={(v) => {
+                  if (v === null) return;
+                  const digits = Math.min(6, Math.max(0, Math.round(v)));
+                  setPValueDigits(digits);
+                  savePValueDigits(digits);
+                }}
+              />
+            </Field>
+            <p className="text-small text-secondary">
+              How many decimal places an exact P value is written with. A value too small for those places goes
+              scientific instead of reading as a flat zero.
+            </p>
+          </Section>
+
+          <Section id="files" activeSection={section}>
+            <Field label="Projects folder">
+              <div className="flex gap-2">
+                <Input
+                  value={defaultLocations.projectsFolder}
+                  placeholder="Default — wherever the system puts it"
+                  onChange={(e) => changeDefaultLocations({ projectsFolder: e.target.value })}
+                />
+                <Button disabled={!isNative} onClick={() => void chooseFolder("projects")}>
+                  Choose…
+                </Button>
+              </div>
+            </Field>
+            <Field label="Imports folder">
+              <div className="flex gap-2">
+                <Input
+                  value={defaultLocations.importsFolder}
+                  placeholder="Default — wherever the system puts it"
+                  onChange={(e) => changeDefaultLocations({ importsFolder: e.target.value })}
+                />
+                <Button disabled={!isNative} onClick={() => void chooseFolder("imports")}>
+                  Choose…
+                </Button>
+              </div>
+            </Field>
+            <Field label="Exports folder">
+              <div className="flex gap-2">
+                <Input
+                  value={defaultLocations.exportsFolder}
+                  placeholder="Default — wherever the system puts it"
+                  onChange={(e) => changeDefaultLocations({ exportsFolder: e.target.value })}
+                />
+                <Button disabled={!isNative} onClick={() => void chooseFolder("exports")}>
+                  Choose…
+                </Button>
+              </div>
+            </Field>
+            <p className="text-small text-secondary">
+              Where new projects are saved, data files are imported from, and exports go, when a folder is set —
+              otherwise the system picks.
+            </p>
+          </Section>
+
+          <Section id="ai" activeSection={section}>
+            <p className="text-regular text-secondary">
+              The MCP server, its token, and which tools an AI assistant may use.
+            </p>
+            <div>
+              <Button
+                onClick={() => {
+                  closeSelector();
+                  openSelector({ kind: "ai-connections" });
+                }}
+              >
+                Open AI Connections…
+              </Button>
+            </div>
+          </Section>
+
+          <Section id="flow" activeSection={section}>
+            <label className="flex items-center justify-between gap-4 text-regular">
+              Enable the FlowJo module
+              <Switch
+                checked={flowEnabled}
+                onChange={(v) => {
+                  setFlowEnabledState(v);
+                  setFlowEnabled(v);
+                }}
+              />
+            </label>
+            <p className="text-small text-secondary">
+              {flowEnabled
+                ? "On — FCS import, compensation, gating and population statistics are available, in the app and to AI assistants through MCP."
+                : "Off — FlowJo stays hidden and its jobs refuse. Turn it on to import FCS files."}
+            </p>
+          </Section>
+
+          <Section id="feedback" activeSection={section}>
+            <label className="flex items-center justify-between gap-4 text-regular">
+              Share anonymous feedback with the Titer team
+              <Switch checked={feedbackSharing ?? false} disabled={feedbackBusy || !isNative} onChange={(v) => void toggleFeedback(v)} />
+            </label>
+            <p className="text-small text-secondary">
+              {feedbackSharing === null
+                ? "Not set yet — feedback stays on this Mac until you choose."
+                : feedbackSharing
+                  ? "On — feedback you send also goes to the Titer team."
+                  : "Off — feedback is saved on this Mac for you to review."}
+            </p>
+          </Section>
+
+          <Section id="print" activeSection={section}>
+            <p className="text-small text-secondary">File ▸ Print prints the sheet as shown, on this paper.</p>
+            <Field label="Paper size">
+              <Select<PaperSize>
+                value={print.paperSize}
+                onChange={(v) => changePrint({ paperSize: v })}
+                options={[
+                  { value: "letter", label: "US Letter" },
+                  { value: "a4", label: "A4" },
+                ]}
+              />
+            </Field>
+            <Field label="Orientation">
+              <Segmented<PrintOrientation>
+                value={print.orientation}
+                onChange={(v) => changePrint({ orientation: v })}
+                options={[
+                  { value: "portrait", label: "Portrait" },
+                  { value: "landscape", label: "Landscape" },
+                ]}
+              />
+            </Field>
+            <Field label="Margins (mm)">
+              <NumberInput
+                value={print.marginMm}
+                onChange={(v) => v !== null && changePrint({ marginMm: Math.min(25, Math.max(0, v)) })}
+              />
+            </Field>
+            <Field label="Scale (%)">
+              <Input
+                type="number"
+                min={50}
+                max={200}
+                value={printScaleDraft ?? Math.round(print.scale * 100)}
+                onChange={(e) => setPrintScaleDraft(e.currentTarget.value)}
+                onBlur={commitPrintScale}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
+                }}
+              />
+            </Field>
+            <label className="flex items-center justify-between gap-4 text-regular">
+              Grid lines
+              <Checkbox checked={print.gridLines} onChange={(v) => changePrint({ gridLines: v })} />
+            </label>
+            <label className="flex items-center justify-between gap-4 text-regular">
+              Column titles
+              <Checkbox checked={print.columnTitles} onChange={(v) => changePrint({ columnTitles: v })} />
+            </label>
+            <p className="text-small text-secondary">
+              Grid lines draw the data grid's cell borders on the printed page; column titles off hides the grid's
+              header row.
+            </p>
+            <Field label="Header text">
+              <Input
+                value={print.headerText}
+                placeholder="Printed at the top of every page"
+                onChange={(e) => changePrint({ headerText: e.target.value })}
+              />
+            </Field>
+          </Section>
+        </div>
       </div>
     </Dialog>
   );
