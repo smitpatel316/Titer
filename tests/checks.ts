@@ -56587,6 +56587,67 @@ check("r2-89-closeout webr: claim-token deletes are ownership-checked; installBa
   ok(!installFn.includes("claimTokens.delete"), "installBatch must not touch claimTokens except through dropClaimToken");
   ok(installFn.includes("dropClaimToken(n, ownedTokens.get(n))"), "installBatch must drop only its own won token on completion");
 });
+// BUG-REPORT Round 2 #90 (closeout): the post-batch loop above handles
+// `failed` and `loading` but has no branch for a package that went back to
+// `not-loaded` — `resetR()` clears `states`, and a second `resetR()` (a
+// second stuck-eval grace expiry, a repeated engine-restart broadcast)
+// wipes even the `failed` marking the first one left. A caller resuming
+// into the loop with its package idle — not `ready`, not `failed`, not
+// `loading`, no batch in flight — polled 100 ms until its deadline instead
+// of reinstalling. Runtime half: a stub engine (claim evals win, install
+// evals succeed after 300 ms) runs the exact interleaving — the install
+// starts, two back-to-back `resetR()` calls idle the package, and the
+// caller must resolve promptly by reinstalling, not spin to its timeout.
+// This pin runs after the r2-90 pin and leaves `connectR` stubbed like it.
+check("r2-90 closeout webr: ensurePackages reinstalls after resetR idles its batch (no idle spin)", async () => {
+  const webr = readFileSync("src/stats/webr.ts", "utf8");
+  const ensureFn = webr.slice(webr.indexOf("export async function ensurePackages"), webr.indexOf("/** B2 — evict every package"));
+  ok(
+    /stateOf\(n\)\.status === "not-loaded"/.test(ensureFn),
+    "ensurePackages must handle a package back at not-loaded (idled by resetR) instead of polling to the deadline",
+  );
+
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  connectR(async (code: string): Promise<RVector> => {
+    if (code.includes("webr::install")) {
+      await sleep(300);
+      return { survival: 1 };
+    }
+    if (code.includes("c(released=1)")) return { released: 1 };
+    if (code.includes(".helix_install_claims")) return { survival: 1 };
+    return {};
+  });
+  const started = Date.now();
+  let outcome = "pending";
+  const p = ensurePackages(["survival"], { timeoutMs: 5000 }).then(
+    () => { outcome = "resolved"; },
+    (e: unknown) => { outcome = `rejected:${e instanceof Error ? e.name : e}`; },
+  );
+  // The install must be running before the resets idle it (poll, don't
+  // assume a fixed startup latency on a loaded box).
+  for (let i = 0; i < 200 && packageStatus("survival").status !== "loading"; i++) {
+    await sleep(10);
+  }
+  strictEqual(packageStatus("survival").status, "loading", "the install must be running before the resets");
+  resetR();
+  strictEqual(packageStatus("survival").status, "failed", "the first resetR marks the in-flight package failed");
+  resetR();
+  strictEqual(
+    packageStatus("survival").status,
+    "not-loaded",
+    "the second resetR wipes the failed marking: the package is idle",
+  );
+  // Prompt means the reinstall (~300 ms after the first install's
+  // remainder), far inside the 5000 ms deadline the old loop spun to.
+  await sleep(2500);
+  ok(
+    outcome === "resolved",
+    `the idled caller must resolve promptly by reinstalling, got ${outcome} after 2500 ms (status ${packageStatus("survival").status})`,
+  );
+  strictEqual(packageStatus("survival").status, "ready", "the reinstall must leave survival ready");
+  ok(Date.now() - started < 3000, `the idled caller must resume promptly, took ${Date.now() - started} ms`);
+  await p;
+});
 
 
 // ── Cloud / Box (BUG-REPORT.md Round 2 Issues 9, 10, 45) ────────────────
