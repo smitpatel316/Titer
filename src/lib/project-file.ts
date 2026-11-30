@@ -294,7 +294,7 @@ type OptionalOption = Exclude<
 const OPTIONAL_OPTIONS = {
   yMin: "number", yMax: "number", yStep: "number", xMin: "number", xMax: "number", xStep: "number", y2Min: "number", y2Max: "number", y2Step: "number", binWidth: "number",
   yMinConstant: "text", yMaxConstant: "text", xMinConstant: "text", xMaxConstant: "text",
-  sigAnalysisId: "text", sigAnalysisIds: "texts", sigPairs: "texts", regAnalysisId: "text", demingAnalysisId: "text", coxAnalysisId: "text", ttestAnalysisId: "text", poissonAnalysisId: "text", smoothAnalysisId: "text", pcaAnalysisId: "text", kmeansAnalysisId: "text", hclustAnalysisId: "text", monteCarloAnalysisId: "text", xVariable: "text", yVariable: "text", bubbleSizeVariable: "text", bubbleColorVariable: "text",
+  sigAnalysisId: "text", sigAnalysisIds: "texts", sigPairs: "texts", regAnalysisId: "text", demingAnalysisId: "text", coxAnalysisId: "text", ttestAnalysisId: "text", poissonAnalysisId: "text", mlrAnalysisId: "text", smoothAnalysisId: "text", pcaAnalysisId: "text", kmeansAnalysisId: "text", hclustAnalysisId: "text", monteCarloAnalysisId: "text", xVariable: "text", yVariable: "text", bubbleSizeVariable: "text", bubbleColorVariable: "text",
   volcanoX: "text", volcanoY: "text", volcanoLabel: "text", volcanoGroupA: "text", volcanoGroupB: "text", rightYDataset: "text", y2Label: "text",
   flowSampleId: "text", flowXParam: "text", flowYParam: "text", flowBins: "number", flowDownsampleCap: "number",
   flowPopulationId: "text", flowPopulationIds: "texts",
@@ -314,6 +314,7 @@ const GRAPH_ANALYSIS_LINKS = [
   "coxAnalysisId",
   "ttestAnalysisId",
   "poissonAnalysisId",
+  "mlrAnalysisId",
   "pcaAnalysisId",
   "smoothAnalysisId",
   "kmeansAnalysisId",
@@ -378,11 +379,19 @@ const PARAMS = {
   mode: CORRELATION_MODES, design: TWO_WAY_DESIGNS, posthocTarget: POSTHOC_TARGETS, correction: [...CORRECTIONS, ...MULTIPLE_T_TEST_CORRECTIONS], curveTest: CURVE_TESTS, compare: CURVE_COMPARISONS,
   // Nonlinear regression framework (plan 26): weighting, model comparison,
   // global fitting, fixed parameters and bounds.
-  weights: ["none", "1/y", "1/y2", "1/x", "1/x2", "1/sd2"],
+  weights: ["none", "1/y", "1/y2", "1/x", "1/x2", "1/sd2", "1/yk"],
   // Seq 201: centered polynomials (fit powers of X − mean X).
   centered: "yes/no",
   // Seq 200: the nonlinear fitting method (least squares / robust / Poisson).
   fitMethod: ["least-squares", "robust", "poisson"],
+  // Seq 200: general 1/Y^K weighting, convergence criteria, max iterations,
+  // fitting replicate means, the cleaned-data table, and don't-fit.
+  weightExponent: "number",
+  maxIterations: { min: 1, max: 100000 },
+  convergence: ["quick", "medium", "strict"],
+  replicates: ["each", "means"],
+  cleanedData: "yes/no",
+  dontFit: "yes/no",
   // Seq 323: difficult-fit handling (identify unstable parameters / neither).
   // Seq 387: a third mode, identify ambiguous fits — and the Diagnostics
   // option that reports each parameter's dependency.
@@ -1231,7 +1240,7 @@ export const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey[]> = {
   "area-under-curve": ["baseline", "ignorePeaksBelow", "peaksAboveBaselineOnly", "sets"],
   "row-means-totals": ["ys", "x", "rowScope", "sets"],
   "nonlinear-regression": [
-    "x", "y", "yColumn", "ys", "model", "centered", "fitMethod", "difficultFitHandling", "reportDependency", "compareWith", "compare", "interpolate", "weights", "fitXMin", "fitXMax", "fixed", "bounds", "fixedConstants",
+    "x", "y", "yColumn", "ys", "model", "centered", "fitMethod", "difficultFitHandling", "reportDependency", "compareWith", "compare", "interpolate", "weights", "weightExponent", "maxIterations", "convergence", "replicates", "cleanedData", "dontFit", "fitXMin", "fitXMax", "fixed", "bounds", "fixedConstants",
     "boundsConstants", "compareModel", "globalY", "sharedParams", "ligandConcentration", "ligandKd",
     "ligandConcentrationConstant", "ligandKdConstant", "fitKi", "rout", "q", "ecx", "customEquation", "customParameters",
     "sets",

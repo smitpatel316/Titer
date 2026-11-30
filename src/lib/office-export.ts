@@ -18,6 +18,7 @@
 // execution); `buildKeynoteScript` below remains as the suite-pinned
 // shape reference for the exact script the shell builds.
 import JSZip from "jszip";
+import type { ColorMode } from "./vector-export";
 
 export type OfficeTarget = "word" | "powerpoint" | "keynote";
 
@@ -75,6 +76,13 @@ export const OFFICE_DISPLAYS: { value: OfficeDisplay; label: string }[] = [
 export function parseOfficeDisplay(value: string): OfficeDisplay {
   if (value === "color" || value === "grayscale" || value === "bw") return value;
   throw new Error(`Unknown display choice “${value}” — the choices are color, grayscale and bw (black and white).`);
+}
+
+/** The export colour mode a display choice draws as: "bw" is the
+ *  `monochrome` colour mode (seq 216 remainder named the mode; the
+ *  office `display` contract keeps "bw"). */
+export function officeDisplayToColorMode(display: OfficeDisplay): ColorMode {
+  return display === "bw" ? "monochrome" : display;
 }
 
 /** One file embedded in the document alongside the picture (`insert`

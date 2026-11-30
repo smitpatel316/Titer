@@ -15,7 +15,9 @@ test("AI Chat connects, sends, streams a reply, and clears", async ({ page }) =>
   const model = panel.getByLabel("Model");
   await expect(model).toBeVisible();
   await model.selectOption("llama3.2:latest");
-  await expect(panel.getByText("To: Ollama on this computer · Model: llama3.2:latest · Attachment: none")).toBeVisible();
+  await expect(
+    panel.getByText("To: Ollama on this computer · Model: llama3.2:latest · Attachment: none"),
+  ).toBeVisible();
 
   await panel.getByLabel("Message").fill("What does this result mean?");
   await panel.getByRole("button", { name: "Send" }).click();
@@ -55,3 +57,35 @@ test("AI Chat previews the exact snapshot text and includes it explicitly", asyn
   await panel.getByRole("button", { name: "Remove" }).click();
   await expect(panel.getByText(/Attachment: none/)).toBeVisible();
 });
+
+for (const [id, label, destination] of [
+  ["openai", "OpenAI", "OpenAI API"],
+  ["anthropic", "Anthropic", "Anthropic API"],
+  ["gemini", "Google Gemini", "Gemini API"],
+] as const) {
+  test(`AI Chat connects to ${label}, requires consent, and streams the selected model`, async ({ page }) => {
+    const panel = page.getByLabel("AI Chat");
+    await panel.getByRole("combobox", { name: "Provider", exact: true }).selectOption(id);
+    const key = panel.getByLabel(`${label} API key`, { exact: true });
+    await key.fill("test-only-key");
+    await panel.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(key).toBeHidden();
+    expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("test-only-key");
+    await panel.getByLabel("Model").selectOption(`${id}-text`);
+    await expect(panel.getByText(`To: ${destination} · Model: ${id}-text · Attachment: none`)).toBeVisible();
+    const send = panel.getByRole("button", { name: "Send" });
+    await panel.getByRole("textbox", { name: "Message", exact: true }).fill("Summarize this.");
+    await expect(send).toBeDisabled();
+
+    await panel.getByRole("checkbox", { name: /Allow sending messages/ }).check();
+    await expect(send).toBeEnabled();
+    await send.click();
+    await expect(panel.getByText("Partial more")).toBeVisible();
+    await expect(panel.getByText(`${id}-text`, { exact: true }).last()).toBeVisible();
+
+    await panel.getByRole("combobox", { name: "Provider", exact: true }).selectOption("ollama-local");
+    await expect(panel.getByText("Summarize this.")).toBeHidden();
+    await expect(panel.getByRole("checkbox", { name: /Allow sending messages/ })).toBeHidden();
+    await expect(panel.getByRole("button", { name: "Connect to local Ollama" })).toBeVisible();
+  });
+}

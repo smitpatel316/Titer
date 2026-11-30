@@ -515,6 +515,33 @@ export function AnalysisResultsView({
         </>
       )}
 
+      {result.cleanedData && (
+        <>
+          <Table
+            title="Cleaned data"
+            columns={result.cleanedData.table.columns.map((label, i) => ({ label, numeric: i > 0 }))}
+            rows={result.cleanedData.table.rows.map((row) =>
+              row.map((cell, j) =>
+                j === 0 ? (
+                  (cell ?? "")
+                ) : cell == null ? (
+                  <span className="text-secondary">—</span>
+                ) : (
+                  cell
+                ),
+              ),
+            )}
+          />
+          {onCreateTable && (
+            <div>
+              <Button variant="accent" onClick={() => onCreateTable("xy", result.cleanedData!.table)}>
+                Create table
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+
       {result.comparisons && result.comparisons.length > 0 && (
         <Table
           title={result.comparisonsLabel ?? "Multiple comparisons"}
@@ -933,6 +960,69 @@ export function AnalysisResultsView({
           rows={(result.covariance?.variables ?? []).map((name, i) => [
             name,
             ...(result.covariance?.values[i]?.map((value) => num(value)) ?? []),
+          ])}
+        />
+      )}
+
+      {result.residualDiagnostics && (
+        <Table
+          title="Residual diagnostics"
+          columns={[
+            { label: "Test" },
+            { label: "Statistic", numeric: true },
+            { label: "P value", numeric: true },
+          ]}
+          rows={[
+            ["Durbin–Watson", num(result.residualDiagnostics.durbinWatson), "—"],
+            [
+              "Shapiro–Wilk",
+              num(result.residualDiagnostics.shapiroWilk.statistic),
+              <P p={result.residualDiagnostics.shapiroWilk.p} />,
+            ],
+            [
+              "D'Agostino–Pearson",
+              num(result.residualDiagnostics.dagostinoPearson.statistic),
+              <P p={result.residualDiagnostics.dagostinoPearson.p} />,
+            ],
+            [
+              "Anderson–Darling",
+              num(result.residualDiagnostics.andersonDarling.statistic),
+              <P p={result.residualDiagnostics.andersonDarling.p} />,
+            ],
+            [
+              "Kolmogorov–Smirnov",
+              num(result.residualDiagnostics.kolmogorovSmirnov.statistic),
+              <P p={result.residualDiagnostics.kolmogorovSmirnov.p} />,
+            ],
+            [
+              "Spearman (|residual| vs fitted)",
+              num(result.residualDiagnostics.heteroscedasticity.rho),
+              <P p={result.residualDiagnostics.heteroscedasticity.p} />,
+            ],
+          ]}
+        />
+      )}
+
+      {result.residuals && result.residuals.length > 0 && (
+        <Table
+          title="Residuals"
+          columns={[
+            { label: "Row", numeric: true },
+            { label: "Observed", numeric: true },
+            { label: "Fitted", numeric: true },
+            { label: "Residual", numeric: true },
+            { label: "Standardized residual", numeric: true },
+            { label: "Leverage", numeric: true },
+            { label: "Cook's distance", numeric: true },
+          ]}
+          rows={result.residuals.map((r) => [
+            r.row,
+            num(r.observed),
+            num(r.fitted),
+            num(r.residual),
+            num(r.standardized),
+            num(r.leverage),
+            num(r.cooks),
           ])}
         />
       )}

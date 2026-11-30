@@ -5,13 +5,17 @@
 // localStorage — the conversation itself never leaves memory.
 
 import React from "react";
+import type { AiProviderId } from "../lib/ai-providers";
 import { AiChatSession, type AiChatAttachment, type AiChatSnapshot } from "../lib/ai-chat-session";
 import { AI_CHAT_MODEL_PREF_KEY, projectKeyFor, type AiChatTransport } from "../lib/ollama";
 import { TauriAiTransport } from "../native";
 import { useProjectStore } from "./use-project-store";
 
 export interface AiChatContextValue extends AiChatSnapshot {
-  connect: () => Promise<void>;
+  connect: (apiKey?: string) => Promise<void>;
+  disconnect: () => void;
+  selectProvider: (provider: AiProviderId) => void;
+  setAllowHosted: (allowed: boolean) => void;
   selectModel: (name: string | null) => void;
   send: (text: string) => Promise<void>;
   stop: () => void;
@@ -24,13 +28,7 @@ const AiChatContext = React.createContext<AiChatContextValue | null>(null);
 
 /** Wraps a project window's content. `transport` is injectable for the
  *  browser UI smoke, which runs against a mock Ollama. */
-export function AiChatProvider({
-  children,
-  transport,
-}: {
-  children: React.ReactNode;
-  transport?: AiChatTransport;
-}) {
+export function AiChatProvider({ children, transport }: { children: React.ReactNode; transport?: AiChatTransport }) {
   const { filePath, rootOrder } = useProjectStore();
   const [, bump] = React.useReducer((count: number) => count + 1, 0);
   const sessionRef = React.useRef<AiChatSession | null>(null);
@@ -62,7 +60,10 @@ export function AiChatProvider({
 
   const value: AiChatContextValue = {
     ...session.getSnapshot(),
-    connect: () => session.connect(),
+    connect: (apiKey) => session.connect(apiKey),
+    disconnect: () => session.disconnect(),
+    selectProvider: (provider) => session.selectProvider(provider),
+    setAllowHosted: (allowed) => session.setAllowHosted(allowed),
     selectModel: (name) => session.selectModel(name),
     send: (text) => session.send(text),
     stop: () => session.stop(),
