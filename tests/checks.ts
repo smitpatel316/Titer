@@ -52745,11 +52745,13 @@ check("bug139: create never crashes on regex metacharacters, never collides samp
   strictEqual(s.nodes["t-meta"].name, "CD4++ (unstim 1");
   s = reducer(s, { type: "create", node: metaTable("t-meta2", "CD4++ (unstim") });
   strictEqual(s.nodes["t-meta2"].name, "CD4++ (unstim 2");
-  // A sample keeps its supplied name bare when free, numbered when taken.
-  s = reducer(s, { type: "create", node: createSampleNode("fcs-a", "CD4++ (unstim", metaRef("fcs-a", "CD4++ (unstim")) });
-  strictEqual(s.nodes["fcs-a"].name, "CD4++ (unstim");
-  s = reducer(s, { type: "create", node: createSampleNode("fcs-b", "CD4++ (unstim", metaRef("fcs-b", "CD4++ (unstim")) });
-  strictEqual(s.nodes["fcs-b"].name, "CD4++ (unstim 2");
+  // A sample keeps its supplied name bare when free, numbered when taken
+  // (a different metachar name than the tables above, so the tables'
+  // " 1"/" 2" do not already occupy this name's numbers).
+  s = reducer(s, { type: "create", node: createSampleNode("fcs-a", "CD8+ (stim", metaRef("fcs-a", "CD8+ (stim")) });
+  strictEqual(s.nodes["fcs-a"].name, "CD8+ (stim");
+  s = reducer(s, { type: "create", node: createSampleNode("fcs-b", "CD8+ (stim", metaRef("fcs-b", "CD8+ (stim")) });
+  strictEqual(s.nodes["fcs-b"].name, "CD8+ (stim 2");
   // (2) Colliding sample ids: the dedupe helper hands out a fresh id
   // instead of reusing a taken one, and the reducer itself never
   // overwrites a node or duplicates rootOrder on a duplicate id.
