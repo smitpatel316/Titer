@@ -504,7 +504,7 @@ import {
   saveZoomResetOnSwitch,
   suggestSheetTitle,
 } from "../src/lib/preferences";
-import { formatExactP, num, pEquals, pText, pValue, titleCase } from "../src/lib/format";
+import { formatExactP, num, pEquals, pText, pValue, placed, titleCase } from "../src/lib/format";
 import { loadRecents } from "../src/store/recents";
 import {
   MAX_RECENT_ANALYSES,
