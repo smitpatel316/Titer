@@ -24246,6 +24246,44 @@ check("error-log-452: opt-in anonymous error logging via the feedback channel", 
   ok(!/set_hook[\s\S]{0,800}post_feedback_entry/.test(mainRs), "the panic hook never posts — it only writes locally");
 });
 
+// BUG-REPORT #144: the Extended log file preference promises local-only
+// detail, but reportError appended `[extended] UA | URL` to the message
+// the shell forwards verbatim to the remote feedback server. The pin
+// fails on pre-fix code (buildErrorReport does not exist there, and the
+// shell forwards the message verbatim) and passes on the fix: the
+// remote-bound message carries no UA/URL, the local-only extended field
+// keeps the detail, and the shell strips any inline [extended] line (old
+// frontend / hand-edited caller) from the remote payload and the dedup
+// key. The Rust unit tests beside it (error_feedback_entry_excludes_
+// extended_context, error_report_dedup_ignores_extended_context) exercise
+// the shell side end to end.
+check("error-log-144: extended log detail stays local — never in the remote error payload", async () => {
+  const { buildErrorReport } = await import("../src/lib/error-log");
+  const report = buildErrorReport("boom", "Mozilla/5.0 TestAgent | https://example.com/private-doc");
+  ok(!report.message.includes("Mozilla"), "the remote-bound message carries no user agent");
+  ok(!report.message.includes("example.com"), "the remote-bound message carries no location URL");
+  ok(report.extended !== undefined && report.extended.includes("Mozilla"), "the local-only field keeps the user agent");
+  ok(
+    report.extended !== undefined && report.extended.includes("example.com"),
+    "the local-only field keeps the location URL",
+  );
+  strictEqual(buildErrorReport("boom").extended, undefined, "extended off means no extended field");
+  // The frontend never inlines the detail into the message any more.
+  const logSrc = readFileSync("src/lib/error-log.ts", "utf8");
+  ok(!logSrc.includes("message + extended"), "reportError no longer appends the extended detail to the message");
+  ok(logSrc.includes("extended,"), "reportError passes the extended detail as its own field");
+  // The shell: a separate local-only field, stripped from the remote
+  // payload and the dedup key, never read by error_feedback_entry.
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  ok(mcp.includes("pub extended: Option<String>"), "ErrorLogEntry carries the extended detail as its own field");
+  ok(mcp.includes("fn message_without_extended"), "the shell strips inline [extended] lines before sending");
+  ok(!mcp.includes("entry.extended"), "the shell never reads the extended field into a remote payload");
+  // The preference now says what it does: local-only.
+  const prefsSrc = readFileSync("src/components/preferences-dialog.tsx", "utf8");
+  ok(!prefsSrc.includes("error reports carry the browser"), "Preferences no longer claims error reports carry the detail");
+  ok(prefsSrc.includes("never sent"), "Preferences says the extended detail is never sent");
+});
+
 // Bug-report sweep (Nov 25 2026): error-report sharing is independent
 // of feedback sharing (#70), the startup flush no longer races the
 // crash dialog and duplicates stop looping forever (#72), and failed
