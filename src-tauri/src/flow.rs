@@ -210,8 +210,10 @@ fn parse_header(bytes: &[u8], base: usize) -> Result<HeaderView, String> {
     let version_raw = std::str::from_utf8(&bytes[base..base + 6])
         .map_err(|_| "FCS HEADER version is not ASCII".to_string())?;
     if !version_raw.starts_with("FCS") {
+        // BUG-REPORT #125: the raw bytes are file content — never quote
+        // them into an error that travels over IPC/MCP.
         return Err(format!(
-            "Not an FCS file: expected a version like \"FCS3.0\" at byte {base}, found {version_raw:?}"
+            "Not an FCS file: expected a version like \"FCS3.0\" at byte {base}"
         ));
     }
     let mut blank_fields = Vec::new();
@@ -804,6 +806,9 @@ fn shift_other_offsets(region: &mut [u8], text_end: usize, delta: isize) -> Resu
 /// BUG-REPORT #123 pins.)
 #[derive(Debug)]
 struct StagedFcs {
+    /// The staged bytes — empty when `staged` is false (BUG-REPORT #125):
+    /// a clean file is opened in place from its original path, so holding
+    /// a full clone of it here doubles the file's memory for nothing.
     bytes: Vec<u8>,
     /// True when `bytes` differ from the original file.
     staged: bool,
@@ -854,7 +859,7 @@ fn stage_fcs_bytes(original: &[u8], original_path: &Path) -> Result<StagedFcs, S
     }
     if !needs_rebuild {
         return Ok(StagedFcs {
-            bytes: original.to_vec(),
+            bytes: Vec::new(),
             staged: false,
             normalisations,
             version,
@@ -923,8 +928,11 @@ fn read_fcs_sample(path: &str) -> Result<ReadFcsSample, String> {
     if !original_path.is_file() {
         return Err(format!("No file at “{path}” — check the path and ask again."));
     }
-    let original = std::fs::read(original_path)
-        .map_err(|e| format!("Cannot read FCS file “{path}”: {e}"))?;
+    let original = crate::flow_store::read_file_capped(
+        original_path,
+        crate::flow_store::MAX_FLOW_FILE_BYTES,
+        "FCS",
+    )?;
     let staged = stage_fcs_bytes(&original, original_path)?;
     let open_path: PathBuf;
     let mut staged_file: Option<PathBuf> = None;
@@ -1068,6 +1076,20 @@ pub fn import_fcs_file(
     store: &FlowStore,
 ) -> Result<FcsImportSummary, String> {
     let sample = read_fcs_sample(path)?;
+    import_fcs_sample(sample, path, sample_id, name, store)
+}
+
+/// Insert an already-parsed sample into the event store and return the
+/// import summary. Split out of `import_fcs_file` so the async command
+/// can parse on the blocking pool and insert afterwards — the insert
+/// itself does no I/O, just a lock + memcpys.
+pub(crate) fn import_fcs_sample(
+    sample: ReadFcsSample,
+    path: &str,
+    sample_id: Option<String>,
+    name: Option<String>,
+    store: &FlowStore,
+) -> Result<FcsImportSummary, String> {
     let sample_id = sample_id
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| default_sample_id(Path::new(path)));
@@ -1098,14 +1120,25 @@ pub fn import_fcs_file(
 /// Tauri command: import an FCS file into the flow event store. The
 /// reader is opt-in (the flow toggle gates the MCP tool and any UI entry);
 /// the command itself only runs when something calls it.
+///
+/// Async with `spawn_blocking` (BUG-REPORT #125): the `fs::read` +
+/// staging + Polars parse run on the blocking pool, never the main
+/// thread — a sync read of a file under a TCC-protected folder can block
+/// in `open()` on the consent prompt and wedge the whole app (see
+/// `read_text` in `main.rs`, seq 248). The store insert afterwards does
+/// no I/O.
 #[tauri::command]
-pub fn flow_import_fcs(
+pub async fn flow_import_fcs(
     state: tauri::State<'_, FlowStore>,
     path: String,
     sample_id: Option<String>,
     name: Option<String>,
 ) -> Result<FcsImportSummary, String> {
-    import_fcs_file(&path, sample_id, name, &state)
+    let read_path = path.clone();
+    let sample = tokio::task::spawn_blocking(move || read_fcs_sample(&read_path))
+        .await
+        .map_err(|e| e.to_string())??;
+    import_fcs_sample(sample, &path, sample_id, name, &state)
 }
 
 #[cfg(test)]
@@ -1612,6 +1645,37 @@ mod tests {
         assert_eq!(shifted(200, 100, -50).unwrap(), 150);
         assert!(shifted(usize::MAX, 0, 1).is_err());
         assert!(shifted(usize::MAX - 1, 0, 2).is_err());
+    }
+    /// BUG-REPORT #125 (NEW, High): `parse_header` must not leak the first
+    /// 6 bytes of a non-FCS file into its error — those bytes are file
+    /// content (potentially a protected or binary file's head) and the
+    /// error travels over IPC/MCP. Pre-fix FAIL: the error quotes the raw
+    /// bytes (`found "SECR3T"`).
+    #[test]
+    fn bug125_parse_header_redacts_raw_bytes() {
+        let mut bytes = vec![b' '; 64];
+        bytes[..6].copy_from_slice(b"SECR3T");
+        let err = parse_header(&bytes, 0).expect_err("non-FCS bytes must fail");
+        assert!(err.contains("Not an FCS file"), "must name the refusal: {err}");
+        assert!(!err.contains("SECR3T"), "raw file bytes must not leak into the error: {err}");
+    }
+
+    /// BUG-REPORT #125: staging a clean `.fcs` file must not clone the
+    /// whole buffer — `StagedFcs.bytes` stays empty and the reader opens
+    /// the original file in place. Pre-fix FAIL: `bytes` holds the full
+    /// clone of the file.
+    #[test]
+    fn bug125_stage_fcs_bytes_does_not_clone_clean_file() {
+        let path = fixture("int-10_events_6_parameters.fcs");
+        let original = std::fs::read(&path).expect("smoke fixture reads");
+        let staged =
+            stage_fcs_bytes(&original, Path::new(&path)).expect("clean .fcs stages");
+        assert!(!staged.staged, "a clean .fcs file needs no staging");
+        assert!(
+            staged.bytes.is_empty(),
+            "an unstaged file must not be cloned into `bytes` ({} bytes held)",
+            staged.bytes.len()
+        );
     }
 
     /// Spot-check against the shared public corpus (not committed): runs

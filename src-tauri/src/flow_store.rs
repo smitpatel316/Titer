@@ -65,6 +65,7 @@
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -85,6 +86,50 @@ const BYTES_PER_VALUE: u64 = 4;
 /// run, so a future memmap2 load maps the file and slices per column.
 const SIDECAR_MAGIC: &[u8; 4] = b"TFCS";
 const SIDECAR_HEADER_LEN: usize = 12;
+
+/// Largest single file the flow reader / sidecar loader will read into
+/// RAM (BUG-REPORT #125): FCS files are legitimately large, but an
+/// unbounded `fs::read` lets a crafted path OOM the app — the size is
+/// checked from metadata first, so the bytes are never read.
+pub(crate) const MAX_FLOW_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+/// Refuse a file whose metadata length is over `max_bytes` — the caller
+/// never reads a byte of it. `what` names the file kind in the error.
+pub(crate) fn check_file_size(len: u64, max_bytes: u64, what: &str) -> Result<(), String> {
+    if len > max_bytes {
+        return Err(format!(
+            "The {what} file is {len} bytes, over the {max_bytes} byte limit — refusing to read it into memory."
+        ));
+    }
+    Ok(())
+}
+
+/// Read a whole file, capped: the metadata length is checked first, so
+/// an over-limit file is refused without reading it.
+pub(crate) fn read_file_capped(path: &Path, max_bytes: u64, what: &str) -> Result<Vec<u8>, String> {
+    let display = path.display();
+    let len = std::fs::metadata(path).map_err(|e| format!("Cannot read {what} file “{display}”: {e}"))?.len();
+    check_file_size(len, max_bytes, what)?;
+    std::fs::read(path).map_err(|e| format!("Cannot read {what} file “{display}”: {e}"))
+}
+
+/// Refuse any sidecar path that is not a `.tfcs` file (BUG-REPORT #125):
+/// `flow_load_sample_file` reads the file straight into RAM and parses
+/// it as columns — without this gate it would read an arbitrary file.
+pub(crate) fn check_tfcs_extension(path: &str) -> Result<(), String> {
+    let is_tfcs = Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("tfcs"))
+        .unwrap_or(false);
+    if is_tfcs {
+        Ok(())
+    } else {
+        Err(format!(
+            "“{path}” is not a .tfcs sidecar file — flow_load_sample_file only reads .tfcs files."
+        ))
+    }
+}
 
 /// One parameter's stats: min/max/mean over its finite values. `count` is
 /// the finite count; min/max/mean are null when the parameter has no finite
@@ -790,8 +835,15 @@ pub fn flow_load_sample(
 /// the file's parameter count must match `param_names`, and its length must
 /// be exactly the header + the columns — a truncated or padded file is
 /// refused, not read halfway.
+///
+/// Async with `spawn_blocking` (BUG-REPORT #125): the `fs::read` + parse
+/// run on the blocking pool, never the main thread — a sync read of a file
+/// under ~/Documents (or ~/Desktop, ~/Downloads) can block in `open()` on
+/// a macOS TCC consent prompt and wedge the whole app (see `read_text` in
+/// `main.rs`, seq 248). Only `.tfcs` files are read, and the read is
+/// capped at `MAX_FLOW_FILE_BYTES`.
 #[tauri::command]
-pub fn flow_load_sample_file(
+pub async fn flow_load_sample_file(
     state: tauri::State<'_, FlowStore>,
     sample_id: String,
     path: String,
@@ -799,9 +851,16 @@ pub fn flow_load_sample_file(
     name: Option<String>,
     source_path: Option<String>,
 ) -> Result<FlowSampleInfo, String> {
-    let bytes = fs::read(&path).map_err(|e| format!("Cannot read sidecar file “{path}”: {e}"))?;
-    let columns = parse_sidecar(&bytes, param_names.len())
-        .map_err(|e| format!("Sidecar file “{path}” is not a valid .tfcs file: {e}"))?;
+    check_tfcs_extension(&path)?;
+    let param_count = param_names.len();
+    let read_path = path.clone();
+    let columns = tokio::task::spawn_blocking(move || {
+        let bytes = read_file_capped(Path::new(&read_path), MAX_FLOW_FILE_BYTES, "sidecar")?;
+        parse_sidecar(&bytes, param_count)
+            .map_err(|e| format!("Sidecar file “{read_path}” is not a valid .tfcs file: {e}"))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     state.insert(&sample_id, name, source_path.or(Some(path)), param_names, columns)
 }
 
@@ -1073,6 +1132,41 @@ mod tests {
         truncated.truncate(truncated.len() - 4);
         assert!(parse_sidecar(&truncated, 3).is_err());
         assert!(parse_sidecar(include_bytes!("../../tests/testdata/flow-sample-1.tfcs"), 2).is_err());
+    }
+
+    /// BUG-REPORT #125 (NEW, High): `flow_load_sample_file` only reads
+    /// `.tfcs` sidecars — any other extension is refused before a single
+    /// byte is read. Pre-fix FAIL: the gate does not exist, so a
+    /// non-`.tfcs` path is accepted.
+    #[test]
+    fn bug125_load_sample_file_rejects_non_tfcs() {
+        assert!(check_tfcs_extension("sample.tfcs").is_ok());
+        assert!(check_tfcs_extension("SAMPLE.TFCS").is_ok());
+        for bad in ["sample.txt", "sample.fcs", "sample", "sample.tfcs.bak"] {
+            let err = check_tfcs_extension(bad).unwrap_err();
+            assert!(err.contains(".tfcs"), "{bad} refusal must name .tfcs: {err}");
+        }
+    }
+
+    /// BUG-REPORT #125: the sidecar/FCS read is capped — a file over the
+    /// limit is refused from its metadata length, never read into RAM.
+    /// Pre-fix FAIL: the capped reader does not exist (reads are unbounded
+    /// `fs::read`s).
+    #[test]
+    fn bug125_file_read_is_capped() {
+        assert!(check_file_size(1024, 1024, "test").is_ok());
+        let err = check_file_size(1025, 1024, "test").expect_err("one byte over the cap must fail");
+        assert!(err.contains("1025"), "cap refusal must name the size: {err}");
+        // The reader enforces the same cap end to end on a real file.
+        let dir = std::env::temp_dir().join(format!("titer-bug125-cap-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("cap scratch dir");
+        let path = dir.join("probe.bin");
+        std::fs::write(&path, vec![0u8; 100]).expect("probe file");
+        let err = read_file_capped(&path, 64, "test").expect_err("100 bytes over a 64-byte cap must fail");
+        assert!(err.contains("100"), "cap refusal must name the size: {err}");
+        let bytes = read_file_capped(&path, 100, "test").expect("exactly at the cap must read");
+        assert_eq!(bytes.len(), 100);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
