@@ -34784,6 +34784,76 @@ check("R2-25: .prism import keeps summaryFormat on grouped summary tables, sanit
   ]);
 });
 
+check("R2-25b: ragged grouped .prism import keeps EXCLUDED cells on the right columns; table dataFormat wins over dataset format; replicates honours entry.count > replicatesCount", async () => {
+  // (2) BUG-9 precedence in grouped import: a y_cv_n table whose datasets
+  // say y_sd_n means Mean/CV/N, not Mean/SD/N — pre-fix the dataset format
+  // was checked first and the table came back "mean-sd-n".
+  const cv = await minimalPrismZip({ table: { dataFormat: "y_cv_n" } });
+  const cvOut = await convertPrism(cv, "r2-25b-cv.prism");
+  const cvNode = Object.values(cvOut.project.nodes).find((n) => n.type === "table");
+  if (!cvNode || cvNode.type !== "table") throw new Error("no cv table node");
+  strictEqual(cvNode.data!.summaryFormat, "mean-cv-n");
+  deepStrictEqual(cvNode.data!.columns, [
+    "Title", "1-10:Mean", "1-10:CV", "1-10:N", "1-100:Mean", "1-100:CV", "1-100:N",
+  ]);
+
+  // (3) replicatesCount smaller than a dataset: a table declaring
+  // replicatesCount 2 whose first dataset has 3 subcolumns still spans 3 —
+  // pre-fix replicates stayed 2, the third subcolumn was dropped and the
+  // next group's CSV columns shifted.
+  const wide = await minimalPrismZip({ table: { replicatesCount: 2 } });
+  const wideOut = await convertPrism(wide, "r2-25b-wide.prism");
+  const wideNode = Object.values(wideOut.project.nodes).find((n) => n.type === "table");
+  if (!wideNode || wideNode.type !== "table") throw new Error("no wide table node");
+  strictEqual(wideNode.data!.replicates, 3);
+  deepStrictEqual(wideNode.data!.columns, [
+    "Title", "1-10:Mean", "1-10:SD", "1-10:N", "1-100:Mean", "1-100:SD", "1-100:N",
+  ]);
+  deepStrictEqual(wideNode.data!.rows, [
+    [null, "1", "2", "3", "4", "5", null],
+    [null, "6", "7", "8", "9", "10", null],
+  ]);  // (1) Ragged-group EXCLUDED shift: groups A (3 subs), B (ragged: 2 of 3),
+  // C (3 subs, row 0 of its first subcolumn EXCLUDED). The padded B:N column
+  // is Titer column 6, so C's subcolumns start at 7 — pre-fix the excluded
+  // collector advanced by entry.count (2) past B and filed C's exclusion
+  // as "0,6" (B's padded N column) instead of "0,7".
+  const g1 = "66666666-6666-6666-6666-666666666666";
+  const g2 = "77777777-7777-7777-7777-777777777777";
+  const g3 = "88888888-8888-8888-8888-888888888888";
+  const ragged = await minimalPrismZip({
+    table: { dataSets: [g1, g2, g3] },
+    content: { numberOfColumns: 8, numberOfRows: 2, version: 1 },
+    csv: "1,2,3,4,5,6,7,8\n9,10,11,12,13,14,15,16\n",
+    sets: {
+      [g1]: { "@class": "DataSet", uid: g1, format: "y_sd_n", title: "A", attributes: ["DS_ATTR_Y"], replicates: [{}, {}, {}] },
+      [g2]: { "@class": "DataSet", uid: g2, format: "y_sd_n", title: "B", attributes: ["DS_ATTR_Y"], replicates: [{}, {}] },
+      [g3]: {
+        "@class": "DataSet",
+        uid: g3,
+        format: "y_sd_n",
+        title: "C",
+        attributes: ["DS_ATTR_Y"],
+        replicates: [{ cellAttributes: [{ attributes: ["EXCLUDED"], rows: "0" }] }, {}, {}],
+      },
+    },
+  });
+  const raggedOut = await convertPrism(ragged, "r2-25b-ragged.prism");
+  const raggedNode = Object.values(raggedOut.project.nodes).find((n) => n.type === "table");
+  if (!raggedNode || raggedNode.type !== "table") throw new Error("no ragged table node");
+  strictEqual(raggedNode.data!.groups, 3);
+  strictEqual(raggedNode.data!.replicates, 3);
+  deepStrictEqual(raggedNode.data!.columns, [
+    "Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N", "C:Mean", "C:SD", "C:N",
+  ]);
+  deepStrictEqual(raggedNode.data!.rows, [
+    [null, "1", "2", "3", "4", "5", null, "6", "7", "8"],
+    [null, "9", "10", "11", "12", "13", null, "14", "15", "16"],
+  ]);
+  deepStrictEqual(raggedNode.data!.excluded, ["0,7"]);
+
+
+});
+
 check("R2-26: .prism export groups native XY colon subcolumns (replicates + summaries) instead of emitting y_single datasets", async () => {
   const xyTable = (id: string, name: string, columns: string[], rows: (string | null)[][], extra: Record<string, unknown>): ProjectNode => ({
     id,
