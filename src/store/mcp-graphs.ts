@@ -7,8 +7,10 @@
 // — plus the 1.8.0 menus-batch tools `titer_freeze_graph`, `titer_freeze_figure`,
 // `titer_add_drawing_object`, `titer_update_drawing_object`,
 // `titer_delete_drawing_object` and `titer_arrange_drawing_objects`
-// (seq 237/238). `titer_clone_analysis` / `titer_clone_figure` (seq 236)
-// live in mcp-dispatch.ts, on the generic `duplicateNode` store action.
+// (seq 237/238), and `titer_unify_graphs` (seq 633, 2.0.15 — the seq 458
+// graph-unify operation as an MCP tool). `titer_clone_analysis` /
+// `titer_clone_figure` (seq 236) live in mcp-dispatch.ts, on the generic
+// `duplicateNode` store action.
 //
 // The dispatcher is the authority here, not Rust: it has the live store
 // and `GRAPH_OPTIONS_BY_TABLE`, so it validates the graph type against
@@ -45,6 +47,7 @@ import {
   validateFigureSize,
 } from "../lib/figure";
 import { DEFAULT_CLONE_OPTIONS, type CloneOptions } from "../lib/clone-graph";
+import { unifyGraphsPlan } from "../lib/graph-unify";
 import {
   applyRegenDecisions,
   clearRegenPlans,
@@ -121,6 +124,11 @@ export interface GraphJobDeps {
    *  merges the caller's options over the current ones already. */
   changeGraphType?: (id: string, graphType: GraphType, options?: GraphOptions) => void;
   cloneGraph?: (graphId: string, options: CloneOptions) => string;
+  /** Unify graphs to one graph's style, as one undo step (seq 458's
+   *  `unifyGraphs` store action; seq 633 exposes it as
+   *  `titer_unify_graphs`). `groupId` pins the new group's id when the
+   *  caller already planned it (the executor does — see below). */
+  unifyGraphs?: (sourceId: string, targetIds: string[], groupId?: string) => void;
   createFigure?: (graphIds?: string[]) => string;
   updateFigure?: (id: string, patch: FigurePatch) => void;
   createInfoSheet?: (linkedTableId?: string | null) => string;
@@ -1149,6 +1157,59 @@ export function executeCloneGraph(job: McpJob, deps: GraphJobDeps): GraphJobOutc
   return {
     result: { project_id: job.project_id, graph_id: newGraphId },
     created: { graph_id: newGraphId },
+  };
+}
+
+/** `titer_unify_graphs` (seq 633): unify `target_graph_ids` to the
+ *  source graph's style — the seq 458 operation, as an MCP tool. The
+ *  plan is computed from live state first (so a bad source, a bad
+ *  target, or nothing mappable is a plain error before anything is
+ *  dispatched), then the store action applies the same plan as one
+ *  undoable step. The plan's group id is passed through the dispatch,
+ *  so the id the result reports is the id the store assigns — the
+ *  reducer must not roll a second one. The result names the shared
+ *  group and, per target, what applied, what did not map and why, and
+ *  what was a no-op — never the full options (a target's new options
+ *  are a whole graph's style). */
+export function executeUnifyGraphs(job: McpJob, deps: GraphJobDeps): GraphJobOutcome {
+  const args = argsOf(job);
+  const sourceId = reqStr(job, args, "source_graph_id");
+  const rawTargets = args.target_graph_ids;
+  if (!Array.isArray(rawTargets) || rawTargets.some((v) => typeof v !== "string" || v === "")) {
+    throw jobErr(job, `“target_graph_ids” must be a list of graph ids.`);
+  }
+  const targetIds = [...(rawTargets as string[])];
+  if (!targetIds.length) throw jobErr(job, "needs at least one target graph id.");
+  const seen = new Set<string>();
+  for (const id of targetIds) {
+    if (seen.has(id)) throw jobErr(job, `graph “${id}” is listed twice — unify each target once.`);
+    seen.add(id);
+  }
+  const state = deps.getState();
+  const source = state.nodes[sourceId];
+  if (!source) throw jobErr(job, `no graph with id “${sourceId}” — run titer_list_projects to see the graphs.`);
+  if (source.type !== "graph") throw jobErr(job, `“${source.name}” is a ${source.type}, not a graph.`);
+  for (const id of targetIds) {
+    const target = state.nodes[id];
+    if (!target) throw jobErr(job, `no graph with id “${id}” — run titer_list_projects to see the graphs.`);
+    if (target.type !== "graph") throw jobErr(job, `“${target.name}” is a ${target.type}, not a graph.`);
+  }
+  const planned = unifyGraphsPlan(state.nodes, sourceId, targetIds);
+  if ("error" in planned) throw jobErr(job, planned.error);
+  need(job, deps.unifyGraphs, "unify graphs")(sourceId, targetIds, planned.plan.groupId);
+  return {
+    result: {
+      project_id: job.project_id,
+      source_graph_id: sourceId,
+      unify_group_id: planned.plan.groupId,
+      joined: planned.plan.joined,
+      targets: planned.plan.results.map((r) => ({
+        id: r.id,
+        applied: r.applied,
+        skipped: r.skipped,
+        ...(r.noop ? { noop: r.noop } : {}),
+      })),
+    },
   };
 }
 

@@ -71,6 +71,7 @@ import {
   executeFreezeGraph,
   executeListRegenerableGraphs,
   executeRegenerateGraphs,
+  executeUnifyGraphs,
   executeUpdateDrawingObject,
   executeUpdateFigure,
   executeUpdateGraph,
@@ -297,6 +298,9 @@ export interface JobDeps {
     /** Change a graph's type, keeping its title and size (seq 244). */
     changeGraphType: NonNullable<GraphJobDeps["changeGraphType"]>;
     cloneGraph: NonNullable<GraphJobDeps["cloneGraph"]>;
+    /** Unify graphs to one graph's style, as one undo step (seq 458;
+     *  `titer_unify_graphs`, seq 633). */
+    unifyGraphs: NonNullable<GraphJobDeps["unifyGraphs"]>;
     createFigure: NonNullable<GraphJobDeps["createFigure"]>;
     updateFigure: NonNullable<GraphJobDeps["updateFigure"]>;
     createInfoSheet: NonNullable<GraphJobDeps["createInfoSheet"]>;
@@ -356,6 +360,7 @@ function toGraphDeps(deps: JobDeps): GraphJobDeps {
     setGraphSources: a?.setGraphSources,
     changeGraphType: a?.changeGraphType,
     cloneGraph: a?.cloneGraph,
+    unifyGraphs: a?.unifyGraphs,
     createFigure: a?.createFigure,
     updateFigure: a?.updateFigure,
     createInfoSheet: a?.createInfoSheet,
@@ -2669,6 +2674,8 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       return executeUpdateGraph(job, toGraphDeps(deps));
     case "clone-graph":
       return executeCloneGraph(job, toGraphDeps(deps));
+    case "unify-graphs":
+      return executeUnifyGraphs(job, toGraphDeps(deps));
     case "freeze-graph":
       return executeFreezeGraph(job, toGraphDeps(deps));
     case "freeze-figure":

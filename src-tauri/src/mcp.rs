@@ -2,9 +2,9 @@
 //
 // The Rust core runs an MCP server on 127.0.0.1 (Streamable HTTP, rmcp +
 // axum), OFF by default: it starts only when the user opts in via
-// Settings → AI connections. 89 tools: 25 read-only (list/read/job/
+// Settings → AI connections. 90 tools: 25 read-only (list/read/job/
 // activity/error-log/cloud reads + feedback + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool + the two FlowJo gate reads)
-// and 64 mutating (incl. the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool + the FlowJo export-flow-workspace tool + the seq 430 copy-table tool), via the L0 Rust→frontend dispatch + job queue —
+// and 65 mutating (incl. the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool + the FlowJo export-flow-workspace tool + the seq 430 copy-table tool + the seq 633 unify-graphs tool), via the L0 Rust→frontend dispatch + job queue —
 // run-analysis, build-graph, export and cloud tools included (Phase 2).
 //
 // Why rmcp, not tauri-plugin-mcp-commands — see the lane log
@@ -43,7 +43,7 @@
 //
 // BUILD VERIFICATION PENDING (v1 owns the box; no Rust toolchain here):
 // `cargo fmt --check`, `cargo test`, and a live smoke test against Claude
-// Code (initialize 2025-11-25, tools/list, tools/call on all 89 tools).
+// Code (initialize 2025-11-25, tools/list, tools/call on all 90 tools).
 // If rmcp 3.8.0 is not on the index at first build, fall back to 3.7 —
 // ServerConfig exists in both.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine as _};
@@ -2266,6 +2266,7 @@ const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
             "titer_build_graph",
             "titer_update_graph",
             "titer_clone_graph",
+            "titer_unify_graphs",
             "titer_clone_figure",
             "titer_freeze_graph",
             "titer_freeze_figure",
@@ -3190,7 +3191,7 @@ async fn auth_middleware(
 /// the corruption hits every tool that returns non-ASCII text, not just
 /// transform-concentrations. Appending `; charset=utf-8` here, the one
 /// shared path every MCP response flows through, fixes the echo for all
-/// 89 tools. Returns the new header value, or `None` when the type is
+/// 90 tools. Returns the new header value, or `None` when the type is
 /// already labelled or is not one of the textual MCP response types.
 fn utf8_charset(content_type: &str) -> Option<String> {
     let lower = content_type.to_ascii_lowercase();
@@ -4697,6 +4698,21 @@ pub struct CloneGraphArgs {
     /// clone defaults). Omit to clear the Y values only.
     #[serde(default)]
     pub options: Option<serde_json::Value>,
+}
+
+/// seq 633: the seq 458 graph-unify operation as an MCP tool — apply one
+/// graph's style to other graphs and link them, so later style edits
+/// propagate across the group.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct UnifyGraphsArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The graph whose style the targets take, as shown by titer_list_projects.
+    pub source_graph_id: String,
+    /// The graphs to unify to the source's style, as shown by
+    /// titer_list_projects. At least one; each listed once.
+    pub target_graph_ids: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -8913,6 +8929,70 @@ impl TiterMcpServer {
         }
     }
 
+    /// Unify graphs to one graph's style (seq 633, the seq 458 operation
+    /// as an MCP tool): the targets take the source graph's appearance —
+    /// colours, fonts, axis labels, legend position, symbol/line styles,
+    /// size and axis scales — and join its unify group, so a later style
+    /// edit to any member propagates to the rest. Data, titles, axis
+    /// ranges, reference lines and per-point styles never copy. A target
+    /// nothing maps to is a no-op with its reasons, never fatal.
+    #[tool(
+        name = "titer_unify_graphs",
+        description = "Unify graphs to one graph's style: the target graphs take the source graph's appearance (colours, fonts, axis labels, legend position, symbol/line styles, size, axis scales) and join its unify group, so later style edits to any member propagate to the rest. Data sets, titles, axis ranges, reference lines and per-point styles never copy. Returns the shared unify_group_id, the graphs that joined, and per target what applied, what did not map and why, and what was a no-op.",
+        annotations(
+            title = "Unify graphs",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn unify_graphs(
+        &self,
+        Parameters(args): Parameters<UnifyGraphsArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "source_graph_id": args.source_graph_id, "target_graph_ids": args.target_graph_ids });
+        let result: Result<serde_json::Value, String> = async {
+            if args.target_graph_ids.is_empty() {
+                return Err("Pass at least one target graph id in target_graph_ids.".to_string());
+            }
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            {
+                let snapshots = self.state.snapshots();
+                let snap = snapshots.get(&project_id).ok_or_else(|| {
+                    format!("No open project with id “{project_id}”. Ask titer_list_projects for the open projects.")
+                })?;
+                snapshot_node(snap, &args.source_graph_id, "graph")?;
+                for target_id in &args.target_graph_ids {
+                    snapshot_node(snap, target_id, "graph")?;
+                }
+            }
+            let job = self.state.enqueue_job(
+                &project_id,
+                "unify-graphs",
+                serde_json::json!({ "source_graph_id": args.source_graph_id, "target_graph_ids": args.target_graph_ids }),
+                serde_json::json!({}),
+            )?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The graph unify finished without reporting its group.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "Unifying the graphs failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_unify_graphs", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_unify_graphs", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
     /// Freeze (or unfreeze) a graph (seq 237): a frozen graph draws its
     /// snapshot while the data change; unfreezing draws live again.
     #[tool(
@@ -11370,10 +11450,10 @@ impl ServerHandler for TiterMcpServer {
             .with_server_info(Implementation::new("titer", env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "Titer is a local-only scientific data-analysis app (a GraphPad Prism alternative). \
-                It exposes up to 89 tools, gated by the allowlist in Settings → AI Connections \
+                It exposes up to 90 tools, gated by the allowlist in Settings → AI Connections \
                 (contract §12): by default only the 7 read tools below are enabled, and the user \
                 can enable more groups there — a tool that is not listed cannot be called. \
-                25 of the 89 are read-only and 64 change the open project. \
+                25 of the 90 are read-only and 65 change the open project. \
                 Read-only: titer_list_projects (projects, tables, analyses, graphs, figures, info sheets), \
                 titer_project_summary (the same discovery, as counts plus ids and names), \
                 titer_search (find a node by name), \
@@ -11392,7 +11472,7 @@ impl ServerHandler for TiterMcpServer {
                 titer_read_job, titer_list_jobs, titer_list_flow_gates, titer_apply_flow_gates, and the cloud reads titer_cloud_status, titer_cloud_list, \
                 titer_cloud_metadata, titer_cloud_revisions. \
                 Mutating tools change the project: create/open/save/import/close projects, create/write/edit/freeze/ \
-                duplicate/rename/delete/reorder tables, paste a file as a link, refresh linked data, undo/redo, run, re-run and freeze analyses, build/update/clone \
+                duplicate/rename/delete/reorder tables, paste a file as a link, refresh linked data, undo/redo, run, re-run and freeze analyses, build/update/clone/unify \
                 graphs, make figures and info sheets, simulate data, apply methods and the wand, run scripts, \
                 export graphs/figures/tables, and use Box cloud storage. \
                 Most mutating tools answer directly (they wait up to 30 seconds, exports 120); \
@@ -14039,7 +14119,7 @@ mod tests {
     async fn mcp_smoke_job_plumbing_over_http() {
         let state = job_state();
         // The allowlist gates tools/list and tools/call (contract §12):
-        // this test drives all 89 tools, so it enables every group first.
+        // this test drives all 90 tools, so it enables every group first.
         // The default-allowlist behaviour is covered by
         // `mcp_smoke_allowlist_default_over_http` below.
         let allowlist_dir = allowlist_scratch_dir(
@@ -14092,8 +14172,8 @@ mod tests {
             list["result"]["tools"].as_array().expect("tools").iter().filter_map(|t| t["name"].as_str()).collect();
         assert_eq!(
             names.len(),
-            89,
-            "seven read tools + five read-more tools + three discovery tools + seven project tools + eleven table tools + fourteen analysis tools (incl. three job tools) + sixteen graph/figure/info-sheet/drawing tools + six export tools + nine cloud tools + two destructive tools + eight flow tools: {names:?}"
+            90,
+            "seven read tools + five read-more tools + three discovery tools + seven project tools + eleven table tools + fourteen analysis tools (incl. three job tools) + seventeen graph/figure/info-sheet/drawing tools + seven export tools + nine cloud tools + two destructive tools + eight flow tools: {names:?}"
         );
         for name in ["titer_list_backups"] {
             assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
@@ -14178,6 +14258,7 @@ mod tests {
             "titer_build_graph",
             "titer_update_graph",
             "titer_clone_graph",
+            "titer_unify_graphs",
             "titer_create_figure",
             "titer_update_figure",
             "titer_create_info_sheet",
@@ -15841,7 +15922,7 @@ mod tests {
 
     #[test]
     fn allowlist_groups_cover_all_tools_once() {
-        // The inventory pin: every tool in exactly one group, 89 total.
+        // The inventory pin: every tool in exactly one group, 90 total.
         // A lane that adds a tool must assign it a group here, or this
         // fails — an ungrouped tool would otherwise be silently hidden.
         // The count alone did not catch that (four tools shipped ungrouped
@@ -15849,7 +15930,7 @@ mod tests {
         // the part that actually catches it.
         let mut all: Vec<&str> = ALLOWLIST_GROUPS.iter().flat_map(|g| g.tools.iter().copied()).collect();
         all.sort_unstable();
-        assert_eq!(all.len(), 89, "tool inventory changed — assign the new tool a group: {all:?}");
+        assert_eq!(all.len(), 90, "tool inventory changed — assign the new tool a group: {all:?}");
         let mut deduped = all.clone();
         deduped.dedup();
         assert_eq!(deduped, all, "a tool is in two groups: {all:?}");
@@ -15975,7 +16056,7 @@ mod tests {
         // that (and the tool count) at the choke point.
         let server = TiterMcpServer::new(job_state());
         let tools = server.tool_router.list_all();
-        assert_eq!(tools.len(), 89, "tool count changed — update this pin");
+        assert_eq!(tools.len(), 90, "tool count changed — update this pin");
         for t in &tools {
             let schema = t
                 .output_schema
@@ -16722,7 +16803,7 @@ mod tests {
         assert!(tools.contains(&"titer_send_feedback"), "feedback is in the entry: {tools:?}");
         assert_eq!(tools.len(), 12, "seven read + five read-more: {tools:?}");
         // All groups on: Antigravity gets everything the server offers —
-        // all 89 tools, including the destructive ones (seq 540: the
+        // all 90 tools, including the destructive ones (seq 540: the
         // allowlist is the only gate; the entry must not narrow it).
         let all_groups: Vec<&str> = ALLOWLIST_GROUPS.iter().map(|g| g.id).collect();
         let entry = expected_antigravity_entry(bridge, &allowed_for(&all_groups));
@@ -16732,7 +16813,7 @@ mod tests {
             .iter()
             .filter_map(|v| v.as_str())
             .collect();
-        assert_eq!(tools.len(), 89, "all tools on by default: {tools:?}");
+        assert_eq!(tools.len(), 90, "all tools on by default: {tools:?}");
         assert!(tools.contains(&"titer_delete_node"), "destructive tools included: {tools:?}");
         assert!(tools.contains(&"titer_run_script"), "destructive tools included: {tools:?}");
         assert!(tools.contains(&"titer_send_feedback"), "feedback included: {tools:?}");

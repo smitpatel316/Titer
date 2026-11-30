@@ -284,8 +284,11 @@ type Action =
   /** Unify (seq 458): `targetIds` take `sourceId`'s style and join its
    *  unify group, in one undo step. The plan comes from `unifyGraphsPlan`
    *  (src/lib/graph-unify.ts); a target nothing maps to is left alone
-   *  with its reason, never forced. */
-  | { type: "unifyGraphs"; sourceId: string; targetIds: string[]; at: number }
+   *  with its reason, never forced. `groupId` (seq 633) pins the new
+   *  group's id when the caller already planned it — so the plan the
+   *  caller reports is the plan the reducer applies, not a second roll
+   *  of the dice; omitted, the reducer generates one as before. */
+  | { type: "unifyGraphs"; sourceId: string; targetIds: string[]; groupId?: string; at: number }
   | { type: "updateInfoSheet"; id: string; info: InfoSheetData; at: number }
   | { type: "updateFloatingNotes"; id: string; notes: FloatingNote[]; at: number }
   /** `highlight`: the sheet's Navigator color, or null to clear it. */
@@ -1598,7 +1601,12 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
       return { ...state, nodes: out, isDirty: true };
     }
     case "unifyGraphs": {
-      const result = unifyGraphsPlan(state.nodes, action.sourceId, action.targetIds);
+      const result = unifyGraphsPlan(
+        state.nodes,
+        action.sourceId,
+        action.targetIds,
+        action.groupId ? () => action.groupId! : undefined,
+      );
       if ("error" in result) return state; // nothing unified: no dirty flag, no undo step
       const { updates, groupId, joined } = result.plan;
       const nodes = { ...state.nodes };
@@ -2394,8 +2402,9 @@ interface ProjectActions {
   updateGraphs: (updates: { id: string; options: GraphOptions }[]) => void;
   /** Unify (seq 458): `targetIds` take `sourceId`'s style and join its
    *  unify group, in one undo step. A target nothing maps to is left
-   *  alone with its reason. */
-  unifyGraphs: (sourceId: string, targetIds: string[]) => void;
+   *  alone with its reason. `groupId` (seq 633) pins the new group's id
+   *  when the caller already planned it. */
+  unifyGraphs: (sourceId: string, targetIds: string[], groupId?: string) => void;
   /** Replaces a sheet's floating notes (an empty list clears them). */
   updateFloatingNotes: (id: string, notes: FloatingNote[]) => void;
   /** Highlights a sheet in the Navigator (null clears it). Undoable. */
@@ -2793,7 +2802,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       updateLayout: (layoutId, graphId) => dispatch({ type: "updateLayout", layoutId, graphId }),
       deleteLayout: (layoutId) => dispatch({ type: "deleteLayout", layoutId }),
       updateGraphs: (updates) => dispatch({ type: "updateGraphs", updates, at: Date.now() }),
-      unifyGraphs: (sourceId, targetIds) => dispatch({ type: "unifyGraphs", sourceId, targetIds, at: Date.now() }),
+      unifyGraphs: (sourceId, targetIds, groupId) =>
+        dispatch({ type: "unifyGraphs", sourceId, targetIds, groupId, at: Date.now() }),
       updateFloatingNotes: (id, notes) => dispatch({ type: "updateFloatingNotes", id, notes, at: Date.now() }),
       setSheetHighlight: (id, highlight) => dispatch({ type: "setHighlight", id, highlight }),
       setResultCellBackground: (id, key, color) => dispatch({ type: "setResultCellBackground", id, key, color }),

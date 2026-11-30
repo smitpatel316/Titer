@@ -2151,6 +2151,172 @@ check("TITER-458: unify applies the source style, survives save/reload, and prop
   strictEqual(s, beforeSecond, "re-unifying an identical graph changes nothing");
 });
 
+// seq 633 (2.0.15): the seq 458 graph-unify operation as an MCP tool —
+// `titer_unify_graphs` unifies target graphs to a source graph's style
+// through the job queue, reporting the group + per-target applied /
+// skipped / noop, never the full options.
+check("seq 633: MCP unifies graphs to a source graph's style (titer_unify_graphs)", async () => {
+  const { executeUnifyGraphs } = await import("../src/store/mcp-graphs");
+  // Same two-graph fixture as the TITER-458 pin: A styled, B default —
+  // plus X, a graph with no data table (the plan can only no-op it).
+  let s = makeInitialState();
+  const t1 = s.rootOrder[0];
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "t2",
+      type: "table",
+      name: "Table 2",
+      parentId: null,
+      tableType: "column",
+      data: JSON.parse(JSON.stringify(s.nodes[t1].data)),
+    },
+  });
+  const styledA: GraphOptions = {
+    ...newGraphOptions("individual"),
+    palette: { name: "unify-test", kind: "categorical", colors: ["#c0392b", "#2980b9"] },
+    fontSize: 20,
+    pointShape: "diamond",
+    pointSize: 12,
+    lineWidth: 4,
+    xLabel: "Dose (mg)",
+    yLabel: "Response",
+    legend: { x: 0.8, y: 0.9 },
+  };
+  s = reducer(s, {
+    type: "create",
+    node: { id: "gA", type: "graph", name: "Graph A", parentId: t1, graphType: "individual", graphOptions: styledA },
+  });
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "gB",
+      type: "graph",
+      name: "Graph B",
+      parentId: "t2",
+      graphType: "individual",
+      graphOptions: newGraphOptions("individual"),
+    },
+  });
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "gX",
+      type: "graph",
+      name: "Graph X",
+      parentId: null,
+      graphType: "individual",
+      graphOptions: newGraphOptions("individual"),
+    },
+  });
+  const job = (args: unknown) => ({ job_id: "j1", project_id: "p", action: "unify-graphs", args, status: "queued" });
+  const deps = {
+    getState: () => s,
+    unifyGraphs: (sourceId: string, targetIds: string[], groupId?: string) => {
+      s = reducer(s, { type: "unifyGraphs", sourceId, targetIds, groupId, at: Date.now() });
+    },
+  };
+  type UnifyResult = {
+    source_graph_id: string;
+    unify_group_id: string;
+    joined: string[];
+    targets: { id: string; applied: string[]; skipped: string[]; noop?: string }[];
+  };
+  const asResult = (out: { result: unknown }) => out.result as UnifyResult;
+
+  // Unifying B to A applies A's style — and the result reports the
+  // group, the join, and per-target what applied, not the full options.
+  const out = executeUnifyGraphs(job({ source_graph_id: "gA", target_graph_ids: ["gB"] }) as never, deps as never);
+  const result = asResult(out);
+  strictEqual(result.source_graph_id, "gA");
+  ok(result.unify_group_id.startsWith("unify_"), "the result names the shared group");
+  deepStrictEqual(result.joined, ["gB"]);
+  strictEqual(result.targets.length, 1);
+  ok(result.targets[0]!.applied.includes("fontSize"), "the result lists the applied style keys");
+  ok(result.targets[0]!.applied.includes("xLabel"), "axis labels count as applied style");
+  deepStrictEqual(result.targets[0]!.skipped, [], "no key was held back — the refused keys already agreed");
+  ok(!("options" in result.targets[0]!), "the result never echoes a target's full options");
+  ok(!("noop" in result.targets[0]!), "a target that took the style is not a no-op");
+  // Read-back through the real store action: B took A's style and both
+  // share the group.
+  strictEqual(s.nodes.gB.graphOptions?.fontSize, 20);
+  strictEqual(s.nodes.gB.graphOptions?.pointShape, "diamond");
+  strictEqual(s.nodes.gB.graphOptions?.xLabel, "Dose (mg)");
+  strictEqual(s.nodes.gB.unifyGroup, result.unify_group_id);
+  strictEqual(s.nodes.gA.unifyGroup, result.unify_group_id);
+
+  // Re-unifying is a no-op with its reason, not an error — and the
+  // dispatcher routes the job the same way, threading the store action.
+  const again = asResult(executeUnifyGraphs(job({ source_graph_id: "gA", target_graph_ids: ["gB"] }) as never, deps as never));
+  deepStrictEqual(again.joined, ["gB"]);
+  strictEqual(again.targets[0]!.noop, "already identical");
+  strictEqual(again.unify_group_id, result.unify_group_id, "re-unifying reports the same group id the store holds");
+  const routed = await executeJob(job({ source_graph_id: "gA", target_graph_ids: ["gB"] }) as never, {
+    getState: () => s,
+    cacheAnalysisResult: () => {},
+    actions: {
+      unifyGraphs: (sourceId: string, targetIds: string[], groupId?: string) => {
+        s = reducer(s, { type: "unifyGraphs", sourceId, targetIds, groupId, at: Date.now() });
+      },
+    },
+  } as never);
+  deepStrictEqual(asResult(routed).joined, ["gB"]);
+
+  // A refused key that would have changed the target IS reported: give
+  // the source a right-axis label the fresh target has no right axis for.
+  // (The label edit does not leak to B — the group propagation refuses
+  // it on B for the same reason — so B stays identical and the re-unify
+  // above still reads as already identical.)
+  s = reducer(s, {
+    type: "updateGraph",
+    id: "gA",
+    options: { ...s.nodes.gA.graphOptions!, y2Label: "Right" },
+    at: Date.now(),
+  });
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "gC",
+      type: "graph",
+      name: "Graph C",
+      parentId: "t2",
+      graphType: "individual",
+      graphOptions: newGraphOptions("individual"),
+    },
+  });
+  const cOut = asResult(executeUnifyGraphs(job({ source_graph_id: "gA", target_graph_ids: ["gC"] }) as never, deps as never));
+  deepStrictEqual(cOut.targets[0]!.skipped, ["y2Label: no right Y axis"]);
+  strictEqual(s.nodes.gC.graphOptions?.fontSize, 20, "the fresh graph still takes the mappable style");
+  strictEqual(s.nodes.gC.graphOptions?.y2Label, undefined, "the refused label never lands on the target");
+  strictEqual(s.nodes.gB.graphOptions?.y2Label, undefined, "the refused label never propagates to B either");
+
+  // Every error is plain-language, before anything is dispatched.
+  throws(() => executeUnifyGraphs(job({ source_graph_id: "nope", target_graph_ids: ["gB"] }) as never, deps as never), /no graph with id “nope”/);
+  throws(() => executeUnifyGraphs(job({ source_graph_id: "gA", target_graph_ids: ["nope"] }) as never, deps as never), /no graph with id “nope”/);
+  throws(() => executeUnifyGraphs(job({ source_graph_id: t1, target_graph_ids: ["gB"] }) as never, deps as never), /is a table, not a graph/);
+  throws(() => executeUnifyGraphs(job({ source_graph_id: "gA", target_graph_ids: [t1] }) as never, deps as never), /is a table, not a graph/);
+  throws(() => executeUnifyGraphs(job({ source_graph_id: "gA", target_graph_ids: [] }) as never, deps as never), /at least one target graph id/);
+  throws(() => executeUnifyGraphs(job({ source_graph_id: "gA", target_graph_ids: ["gB", "gB"] }) as never, deps as never), /listed twice/);
+  throws(() => executeUnifyGraphs(job({ source_graph_id: "gA", target_graph_ids: "gB" }) as never, deps as never), /must be a list of graph ids/);
+  // A target nothing maps to (no data table) is a no-op with its reason —
+  // and when it is the only target, the plan errors instead of dispatching.
+  throws(() => executeUnifyGraphs(job({ source_graph_id: "gA", target_graph_ids: ["gX"] }) as never, deps as never), /Nothing to unify/);
+
+  // The wiring: the tool is registered in Rust (graphs group), the
+  // dispatcher has the branch, and the coverage audit covers seq 633.
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  ok(mcp.includes('name = "titer_unify_graphs"'), "Rust must register titer_unify_graphs");
+  ok(mcp.includes("pub struct UnifyGraphsArgs"), "Rust must take unify-graphs args");
+  ok(mcp.includes('"unify-graphs"'), "Rust must enqueue the unify-graphs job");
+  ok(mcp.includes('"titer_unify_graphs",'), "the graphs allowlist group must include the new tool");
+  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  ok(dispatch.includes('case "unify-graphs":'), "the dispatcher must route unify-graphs");
+  const coverage = readFileSync("tests/mcp-coverage-180.ts", "utf8");
+  ok(coverage.includes('item: "633"'), "the coverage audit must carry a seq 633 row");
+  const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
+  ok(contract.includes("titer_unify_graphs"), "the MCP contract must document the tool");
+});
+
 // BUG-REPORT #19: `latest.current` only updates when React commits, so
 // code that reads the store straight after a dispatch sees the project
 // from before the dispatch — dropping run-on-close script changes on
@@ -4912,6 +5078,7 @@ const mcpLaggingHarness = (withRevisionWait: boolean) => {
     changeGraphType: (id, graphType, options) =>
       dispatch({ type: "changeGraphType", id, graphType, ...(options ? { options } : {}) }),
     cloneGraph: neverUnused,
+    unifyGraphs: (sourceId: string, targetIds: string[], groupId?: string) => dispatch({ type: "unifyGraphs", sourceId, targetIds, groupId, at: Date.now() }),
     createFigure: neverUnused,
     updateFigure: neverUnused,
     createInfoSheet: neverUnused,
@@ -56091,12 +56258,12 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   ok(mainRs.includes("flow_store::flow_clear_compensation"), "main.rs must register flow_clear_compensation");
 
   // 8. The MCP slice: titer_apply_flow_compensation + the flow group,
-  //    the TS executor + dispatch branch + node update, 89 tools.
+  //    the TS executor + dispatch branch + node update, 90 tools.
   const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
   ok(mcp.includes("titer_apply_flow_compensation"), "mcp.rs must define the titer_apply_flow_compensation tool");
   ok(mcp.includes("ApplyFlowCompensationArgs"), "mcp.rs must define the ApplyFlowCompensationArgs schema");
   ok(mcp.includes("apply-flow-compensation"), "mcp.rs must dispatch the apply-flow-compensation job action");
-  ok(mcp.includes("89 tools"), "mcp.rs header must count 89 tools after F2a+F2b+F2c+F3+F3-wsp+seq430");
+  ok(mcp.includes("90 tools"), "mcp.rs header must count 90 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+seq633");
   const mcpFlow = readFileSync("src/store/mcp-flow.ts", "utf8");
   ok(mcpFlow.includes("executeApplyFlowCompensation"), "src/store/mcp-flow.ts must execute the apply-flow-compensation job");
   const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
@@ -56107,8 +56274,8 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
     "the store must provide an updateFlowSampleCompensation action",
   );
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 89"),
-    "mcp-coverage-180.ts must expect 89 tools after F2a+F2b+F2c+F3+F3-wsp+seq430",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 90"),
+    "mcp-coverage-180.ts must expect 90 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+seq633",
   );
 });
 
@@ -57460,8 +57627,8 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   );
   ok(!/ALLOWLIST_DEFAULT_GROUPS: &\[[^]]*"flow"/.test(mcp), "the flow group must not be in the default allowlist");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 89;"),
-    "the MCP coverage pin must expect 89 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 90;"),
+    "the MCP coverage pin must expect 90 tools",
   );
   ok(
     readFileSync("src-tauri/src/flow_transform.rs", "utf8").includes("transform-goldens.json"),
@@ -57675,7 +57842,7 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 });
 
 // ── 2.0.8 item 2: MCP read-only/mutating split — the code annotations and
-// every user-facing count must agree (25 read-only, 64 mutating, 89 tools).
+// every user-facing count must agree (25 read-only, 65 mutating, 90 tools).
 // The code is the authority: a lane that flips a hint, adds a tool, or
 // renames one must update the header comment, the server instructions,
 // the Settings dialog, the README and docs/mcp-server-contract.md, or
@@ -57683,13 +57850,13 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 // while the code marked 23 — the header had counted refresh-linked-data
 // as read-only and sample-size-power as mutating, both backwards — and
 // the contract's §10 rollup still said 20 / 54 / 74 total.)
-check("mcp-readonly-split: 25 read-only / 64 mutating / 89 tools agree everywhere", () => {
+check("mcp-readonly-split: 25 read-only / 65 mutating / 90 tools agree everywhere", () => {
   const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
   const trueCount = (mcp.match(/read_only_hint = true/g) ?? []).length;
   const falseCount = (mcp.match(/read_only_hint = false/g) ?? []).length;
   strictEqual(trueCount, 25, `mcp.rs must mark 25 tools read_only_hint = true, found ${trueCount}`);
-  strictEqual(falseCount, 64, `mcp.rs must mark 64 tools read_only_hint = false, found ${falseCount}`);
-  strictEqual(trueCount + falseCount, 89, "every tool must carry exactly one read_only_hint");
+  strictEqual(falseCount, 65, `mcp.rs must mark 65 tools read_only_hint = false, found ${falseCount}`);
+  strictEqual(trueCount + falseCount, 90, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
     8,
@@ -57718,14 +57885,14 @@ check("mcp-readonly-split: 25 read-only / 64 mutating / 89 tools agree everywher
   }
   deepStrictEqual(found, expectedReadOnly, "the read-only tool set must be exactly the 25 pinned here");
   // Header comment + server instructions (both in mcp.rs).
-  ok(mcp.includes("89 tools: 25 read-only"), "mcp.rs header must say 89 tools: 25 read-only");
+  ok(mcp.includes("90 tools: 25 read-only"), "mcp.rs header must say 90 tools: 25 read-only");
   ok(
     mcp.includes("by default only the 7 read tools below are enabled"),
     "server instructions must say the default read group is 7 tools",
   );
   ok(
-    mcp.includes("25 of the 89 are read-only and 64 change the open project"),
-    "server instructions must say 25 of the 89 are read-only and 64 change the project",
+    mcp.includes("25 of the 90 are read-only and 65 change the open project"),
+    "server instructions must say 25 of the 90 are read-only and 65 change the project",
   );
   const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
   const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
@@ -57734,20 +57901,20 @@ check("mcp-readonly-split: 25 read-only / 64 mutating / 89 tools agree everywher
     ok(instructions.includes(name), `server instructions must list read-only tool ${name}`);
   // Settings dialog + README.
   ok(
-    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("25 read-only and 64 that"),
-    "AI Connections dialog must say 25 read-only and 64 that change your project",
+    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("25 read-only and 65 that"),
+    "AI Connections dialog must say 25 read-only and 65 that change your project",
   );
   // The README and protocol advertise the tool inventory. The dialog reads
   // the live permission groups so its counts follow the native server.
   ok(
-    readFileSync("README.md", "utf8").includes("25 only read, 64 can change"),
-    "README must say 89 tools: 25 only read, 64 can change your project",
+    readFileSync("README.md", "utf8").includes("25 only read, 65 can change"),
+    "README must say 90 tools: 25 only read, 65 can change your project",
   );
   // Contract doc: §6 heading + row count, §10 rollup + annotations, §12 groups.
   const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
   ok(contract.includes("## 6. Read / discovery tools (15)"), "contract §6 must cover 15 read tools");
   ok(contract.includes("All fifteen are annotated"), "contract §6 intro must say fifteen");
-  ok(contract.includes("| **Total** | **89** |"), "contract §10 rollup must total 89");
+  ok(contract.includes("| **Total** | **90** |"), "contract §10 rollup must total 90");
   ok(contract.includes("25 tools are `read_only_hint: true`"), "contract §10 must say 25 read-only");
   ok(contract.includes("exactly eight"), "contract §10 must say destructive_hint is on exactly eight");
   const destructiveAt = contract.indexOf("destructive_hint: true` on exactly eight");
@@ -58193,7 +58360,7 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
     mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace"'),
     "the flow allowlist group must hold all eight flow tools",
   );
-  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 89;"), "the MCP coverage pin must expect 89 tools");
+  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 90;"), "the MCP coverage pin must expect 90 tools");
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeCreateFlowGate === "function", "mcp-flow.ts must export executeCreateFlowGate");
   ok(typeof flowMod.executeListFlowGates === "function", "mcp-flow.ts must export executeListFlowGates");
