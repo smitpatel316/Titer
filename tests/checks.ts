@@ -56262,6 +56262,50 @@ check("plugin-isolation-598 inline bootstrap: build inlines exact bytes; hash bi
   ok(/try\s*\{[\s\S]*?new Function\(/.test(js), "the entry runs inside try/catch");
   strictEqual(PLUGIN_WEBVIEW_READY_TIMEOUT_MS, 10_000, "the ready bound is 10s");
 });
+// ── Windows CRLF (2.0.13 closeout): GitHub Windows runners check out
+// with CRLF and there was no .gitattributes, so public/plugin-isolation.js
+// arrived CRLF and inlinePluginIsolation threw at the LF-only guard during
+// `vite build` (CI run 46380296712: windows FAILURE, check + aarch64 green).
+// The inliner must normalize CRLF→LF before the LF check, so the build is
+// robust even when the file arrives CRLF — and .gitattributes must force LF
+// for the file so a Windows checkout never produces CRLF in the first place.
+// The pin fails on pre-fix code (the guard throws on CRLF input, and there
+// is no .gitattributes) and passes on the fix.
+check("plugin-isolation-crlf: CRLF bootstrap is normalized to LF (Windows checkout) instead of failing the build", async () => {
+  const { inlinePluginIsolation } = await import("../scripts/inline-plugin-isolation");
+  const html = readFileSync("public/plugin-isolation.html", "utf8");
+  const js = readFileSync("public/plugin-isolation.js", "utf8");
+  ok(!/\r/.test(js), "the fixture JS must start LF-only so the CRLF variant is a real conversion");
+  // A Windows checkout hands the inliner CRLF bytes: it must tolerate
+  // them and inline the LF-normalized bytes, not throw.
+  const crlfJs = js.replace(/\n/g, "\r\n");
+  ok(/\r\n/.test(crlfJs), "the CRLF fixture must actually contain CRLF line endings");
+  const inlined = inlinePluginIsolation(html, crlfJs);
+  const noComments = inlined.replace(/<!--[\s\S]*?-->/g, "");
+  const inlineScripts = [...noComments.matchAll(/<script>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
+  strictEqual(inlineScripts.length, 1, "the built frame document must hold exactly one inline <script>");
+  strictEqual(
+    inlineScripts[0],
+    js,
+    "the inline script must be the LF-normalized JS (CRLF input inlines to the same bytes as LF input)",
+  );
+  ok(!/\r/.test(inlined), "the inlined frame document must contain no CR byte");
+  // The LF-only guard still fires for a lone CR that is not part of a
+  // CRLF pair — normalization must not silently swallow stray CRs.
+  throws(
+    () => inlinePluginIsolation(html, js.replace("\n", "\r")),
+    /LF-only/,
+    "a lone CR (not CRLF) must still fail the build",
+  );
+  // And the checkout itself must be pinned: .gitattributes forces LF for
+  // the bootstrap so a Windows checkout never produces CRLF at all.
+  ok(existsSync(".gitattributes"), ".gitattributes must exist (it pins the bootstrap to LF)");
+  const attrs = readFileSync(".gitattributes", "utf8");
+  ok(
+    /^public\/plugin-isolation\.js\s+eol=lf\s*$/m.test(attrs),
+    ".gitattributes must force LF for public/plugin-isolation.js",
+  );
+});
 // ── BUG-REPORT #11 remainder (2): a replaced session for the same pluginId
 // never re-executed its source ──
 // Remainder (1) — the release CSP blocking the frame's external script —
