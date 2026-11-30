@@ -454,9 +454,11 @@ import {
   lengthInUnit,
   lengthToInches,
   loadDefaultLocations,
+  loadMeasurementUnit,
   loadNewGraphDefaults,
   loadPValueDigits,
   loadZoomResetOnSwitch,
+  MEASUREMENT_UNIT_KEY,
   saveDefaultLocations,
   saveNewGraphDefaults,
   savePValueDigits,
@@ -55971,6 +55973,42 @@ check("prefs-225-units-cm: figure sizes convert between inches and centimeters a
   ok(figureView.includes("lengthInUnit"), "figure view never shows the size in the preferred unit");
   ok(figureView.includes("loadMeasurementUnit"), "figure view never reads the measurement unit");
   ok(figureView.includes("lengthToInches"), "figure view never converts the typed size back to inches");
+});
+
+// Bug #130 — Preferences ▸ Appearance ▸ Measurement units (cm) made the
+// FigureView size fields impossible to satisfy: the fields showed inches
+// while validateFigureSize's rejection message quoted centimeters, so a
+// valid cm value (e.g. 25) was rejected against the 20-inch cap. The
+// seq-225 L4 fix converts display and input through lengthInUnit /
+// lengthToInches and labels the fields with the unit. This pin fails while
+// the typed cm value is passed raw to validateFigureSize (25 rejected) or
+// the fields are still labelled inches.
+check("bug130-cm-units: entering 25 cm in FigureView Width is accepted and the fields are labelled cm", () => {
+  // The exact repro from the entry: 25 cm ≈ 9.84 in, inside 1..20 in —
+  // accepted only after the cm→inches conversion; raw 25 is rejected.
+  const converted = validateFigureSize({ widthIn: lengthToInches(25, "cm"), heightIn: 7.5 });
+  ok(converted.size !== undefined, "25 cm was rejected (typed value reached validateFigureSize unconverted)");
+  strictEqual(Math.round(converted.size!.widthIn * 100) / 100, 9.84);
+  ok(validateFigureSize({ widthIn: 25, heightIn: 7.5 }).reason !== undefined, "raw 25 in was accepted");
+  // With cm preferred, the rejection message quotes the cm bounds.
+  const store = new Map<string, string>([[MEASUREMENT_UNIT_KEY, "cm"]]);
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+  };
+  try {
+    strictEqual(loadMeasurementUnit(), "cm");
+    const reason = validateFigureSize({ widthIn: lengthToInches(51, "cm"), heightIn: 7.5 }).reason ?? "";
+    ok(reason.includes("2.5 and 50.8 cm"), `cm rejection message wrong: ${reason}`);
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+  // The fields themselves are labelled and converted in the preferred unit.
+  const figureView = readFileSync("src/views/figures/figure-view.tsx", "utf8");
+  ok(figureView.includes('Width (${measurementUnit === "cm" ? "cm" : "in"})'), "Width field is not labelled with the preferred unit");
+  ok(figureView.includes('Height (${measurementUnit === "cm" ? "cm" : "in"})'), "Height field is not labelled with the preferred unit");
+  ok(figureView.includes("lengthToInches(v, measurementUnit)"), "Width/Height input never converts the typed value back to inches");
+  ok(figureView.includes("MEASUREMENT_UNIT_CHANGED_EVENT"), "figure view never re-reads the unit when Preferences changes it");
 });
 
 // Seq 225 remainder (L5, behavioral) — Prism's Autocomplete Titles
