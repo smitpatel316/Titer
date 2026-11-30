@@ -63,6 +63,11 @@ type Selector =
   | { kind: "new-graph"; tableId: string }
   | { kind: "wand"; tableId: string }
   | { kind: "clone-graph"; graphId: string }
+  // Saved layouts (seq 634): the layout manager for one graph — list the
+  // project's saved layouts, apply one, save this graph's style as one,
+  // rename / re-capture / delete. Opened from the graph's menu and from
+  // the graph view's Layouts button.
+  | { kind: "saved-layouts"; graphId: string }
   | { kind: "simulate-data"; tableId: string }
   | { kind: "convert-to-nested"; tableId: string }
   // Sample size & power (seq 207): a guided calculator with no table and
@@ -2380,8 +2385,9 @@ interface ProjectActions {
   setTags: (id: string, tags: TagColor[]) => void;
   /** Replace the project's saved scripts (seq 228). Undoable. */
   setScripts: (scripts: ProjectScript[]) => void;
-  /** Save a graph's style as a named layout in this project (seq 459). Undoable. */
-  saveLayout: (graphId: string, name: string) => void;
+  /** Save a graph's style as a named layout in this project (seq 459). Undoable.
+   *  Returns the new layout's id (seq 634: the MCP tool reports it). */
+  saveLayout: (graphId: string, name: string) => string;
   /** Apply a saved layout to a graph (seq 459). Undoable. */
   applyLayout: (layoutId: string, graphId: string) => void;
   /** Rename a saved layout (seq 459). Undoable. */
@@ -2466,6 +2472,8 @@ interface ProjectContextValue extends ProjectActions {
   projectName?: string;
   /** The project's saved Prism scripts (seq 228). */
   scripts?: ProjectScript[];
+  /** The project's saved graph layouts (seq 459, surfaced seq 634). */
+  savedLayouts?: SavedLayout[];
   selector: ProjectState["selector"];
   filePath: string | null;
   isDirty: boolean;
@@ -2787,7 +2795,11 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       setNotes: (id, notes) => dispatch({ type: "setNotes", id, notes, at: Date.now() }),
       setTags: (id, tags) => dispatch({ type: "setTags", id, tags }),
       setScripts: (scripts) => dispatch({ type: "setScripts", scripts }),
-      saveLayout: (graphId, name) => dispatch({ type: "saveLayout", id: newLayoutId(), name, graphId }),
+      saveLayout: (graphId, name) => {
+        const id = newLayoutId();
+        dispatch({ type: "saveLayout", id, name, graphId });
+        return id;
+      },
       applyLayout: (layoutId, graphId) => dispatch({ type: "applyLayout", layoutId, graphId }),
       renameLayout: (layoutId, name) => dispatch({ type: "renameLayout", layoutId, name }),
       updateLayout: (layoutId, graphId) => dispatch({ type: "updateLayout", layoutId, graphId }),
@@ -2861,6 +2873,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       activeTableId,
       projectName: state.projectName,
       scripts: state.scripts,
+      savedLayouts: state.savedLayouts,
       selector: state.selector,
       filePath: state.filePath,
       isDirty: state.isDirty,

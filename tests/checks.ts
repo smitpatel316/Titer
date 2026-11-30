@@ -311,7 +311,7 @@ import {
   validateGraphSources,
   type MergeInput,
 } from "../src/lib/multi-table";
-import { executeBuildGraph, executeUpdateFigure, executeUpdateGraph, type FigurePatch, type GraphJobDeps } from "../src/store/mcp-graphs";
+import { executeApplyLayout, executeBuildGraph, executeDeleteLayout, executeListLayouts, executeRenameLayout, executeSaveLayout, executeUpdateFigure, executeUpdateGraph, executeUpdateLayout, type FigurePatch, type GraphJobDeps } from "../src/store/mcp-graphs";
 import { buildPanelFigure, frozenFigureNodes } from "../src/views/figures/panel-figure";
 import type { McpJob } from "../src/native";
 import { nestedMeans } from "../src/stats/nested/base";
@@ -1400,6 +1400,169 @@ check("saved layouts round-trip through the file, and a broken entry is dropped 
   strictEqual(repaired.project.savedLayouts?.[0].style.palette, undefined);
   strictEqual(repaired.updated, true);
   ok(repaired.issues.some((i) => i.message.includes("3 saved layouts")));
+});
+
+// ── Saved layouts, surfaced (seq 634) ────────────────────────────────────
+// The seq 459 store actions gain their UI surface (graph menu + graph-view
+// Layouts button + manager dialog) and six MCP tools on the same actions.
+
+check("seq 634: graph menu, graph view and dialog surface the saved layouts; the six MCP tools run the same store actions", () => {
+  // 1. The UI surface exists and is wired to the store actions.
+  const store = readFileSync("src/store/use-project-store.tsx", "utf8");
+  ok(store.includes('{ kind: "saved-layouts"; graphId: string }'), "the store must add the saved-layouts selector");
+  ok(store.includes("savedLayouts?: SavedLayout[];"), "the store must expose the saved layouts to components");
+  ok(
+    store.includes("saveLayout: (graphId: string, name: string) => string;"),
+    "saveLayout must return the new layout's id, so the MCP tool can report it",
+  );
+  const dialog = readFileSync("src/components/saved-layouts-dialog.tsx", "utf8");
+  ok(dialog.includes('selector?.kind === "saved-layouts"'), "the dialog must open on the saved-layouts selector");
+  for (const action of ["saveLayout", "applyLayout", "renameLayout", "updateLayout", "deleteLayout"])
+    ok(dialog.includes(action), `the dialog must wire ${action}`);
+  ok(dialog.includes("Re-capture"), "the dialog must offer re-capture from the graph");
+  ok(dialog.includes("Confirm delete?"), "the dialog must confirm a delete before it lands");
+  ok(
+    readFileSync("src/components/app-shell.tsx", "utf8").includes("<SavedLayoutsDialog />"),
+    "app-shell must render the saved-layouts dialog",
+  );
+  const sidebar = readFileSync("src/components/project-sidebar.tsx", "utf8");
+  ok(sidebar.includes('"Saved Layouts"'), "a graph's sidebar menu must offer Saved Layouts");
+  ok(sidebar.includes('openSelector({ kind: "saved-layouts"'), "the sidebar menu must open the layout manager");
+  ok(sidebar.includes("Apply “"), "the sidebar menu must apply a layout straight from the menu");
+  ok(sidebar.includes("applyLayout(layout.id, child.id)"), "the sidebar menu must apply the layout to that graph");
+  const graphView = readFileSync("src/views/graphs/graph-view.tsx", "utf8");
+  ok(graphView.includes("Layouts"), "the graph view must offer a Layouts button");
+  ok(graphView.includes('openSelector({ kind: "saved-layouts", graphId: node.id })'), "the graph view button must open the layout manager for its graph");
+
+  // 2. The MCP slice: six tools, six Args structs, six job actions, one
+  //    allowlist group (graphs — the list stays out of the default read
+  //    set, like titer_list_regenerable_graphs), six executors, six
+  //    dispatch branches, and the contract's §8.3 table.
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  for (const tool of ["titer_list_layouts", "titer_save_layout", "titer_apply_layout", "titer_rename_layout", "titer_update_layout", "titer_delete_layout"]) {
+    ok(mcp.includes(`name = "${tool}"`), `mcp.rs must define ${tool}`);
+    ok(mcp.includes(`"${tool}",`), `the graphs allowlist group must hold ${tool}`);
+  }
+  for (const args of ["ListLayoutsArgs", "SaveLayoutArgs", "ApplyLayoutArgs", "RenameLayoutArgs", "UpdateLayoutArgs", "DeleteLayoutArgs"])
+    ok(mcp.includes(`pub struct ${args}`), `mcp.rs must define the ${args} schema`);
+  for (const action of ["list-layouts", "save-layout", "apply-layout", "rename-layout", "update-layout", "delete-layout"])
+    ok(mcp.includes(`"${action}"`), `mcp.rs must dispatch the ${action} job action`);
+  ok(mcp.includes("read_only_hint = true"), "mcp.rs must mark titer_list_layouts read-only");
+  const graphs = readFileSync("src/store/mcp-graphs.ts", "utf8");
+  for (const fn of ["executeListLayouts", "executeSaveLayout", "executeApplyLayout", "executeRenameLayout", "executeUpdateLayout", "executeDeleteLayout"])
+    ok(graphs.includes(`export function ${fn}`), `mcp-graphs.ts must execute ${fn}`);
+  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  for (const action of ["list-layouts", "save-layout", "apply-layout", "rename-layout", "update-layout", "delete-layout"])
+    ok(dispatch.includes(`case "${action}":`), `mcp-dispatch.ts must route ${action}`);
+  const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
+  ok(contract.includes("### 8.3 Graphs, figures, info sheets — 22 tools"), "contract §8.3 must count 22 graph tools");
+  for (const tool of ["titer_list_layouts", "titer_save_layout", "titer_apply_layout", "titer_rename_layout", "titer_update_layout", "titer_delete_layout"])
+    ok(contract.includes(`\`${tool}\``), `contract §8.3 must document ${tool}`);
+
+  // 3. The executors, driven against the real reducer: list → save →
+  //    apply → rename → re-capture → delete, with the refusals.
+  const g2: ProjectNode = {
+    id: "g2",
+    type: "graph",
+    name: "Second",
+    parentId: "t1",
+    graphType: "xy-scatter",
+    graphOptions: newGraphOptions("xy-scatter"),
+  };
+  let s = reducer(makeInitialState(), {
+    type: "load",
+    nodes: { ...payload.nodes, g2 },
+    rootOrder: payload.rootOrder,
+    childOrder: { t1: ["g1", "g2", "a1"] },
+    activeNodeId: "g1",
+    filePath: null,
+  });
+  const styled = {
+    ...newGraphOptions("xy-scatter"),
+    title: "My Title",
+    xLabel: "Time (h)",
+    yLabel: "Response",
+    fontSize: 16,
+    pointShape: "square" as const,
+    lineWidth: 3,
+  };
+  s = reducer(s, { type: "updateGraph", id: "g1", options: styled, at: Date.now() });
+  let n = 0;
+  const deps: GraphJobDeps = {
+    getState: () => ({
+      nodes: s.nodes,
+      rootOrder: s.rootOrder,
+      childOrder: s.childOrder,
+      activeNodeId: s.activeNodeId,
+      savedLayouts: s.savedLayouts,
+    }),
+    saveLayout: (graphId, name) => {
+      const id = `layout_${++n}`;
+      s = reducer(s, { type: "saveLayout", id, name, graphId });
+      return id;
+    },
+    applyLayout: (layoutId, graphId) => {
+      s = reducer(s, { type: "applyLayout", layoutId, graphId });
+    },
+    renameLayout: (layoutId, name) => {
+      s = reducer(s, { type: "renameLayout", layoutId, name });
+    },
+    updateLayout: (layoutId, graphId) => {
+      s = reducer(s, { type: "updateLayout", layoutId, graphId });
+    },
+    deleteLayout: (layoutId) => {
+      s = reducer(s, { type: "deleteLayout", layoutId });
+    },
+  };
+  const job = (action: string, args: Record<string, unknown>) => ({
+    job_id: `job-634-${action}`,
+    project_id: "project-1",
+    action,
+    args,
+    status: "queued" as const,
+  });
+  // Nothing saved yet: the list is empty, not an error.
+  deepStrictEqual(executeListLayouts(job("list-layouts", {}), deps).result, { project_id: "project-1", layouts: [] });
+  const saved = executeSaveLayout(job("save-layout", { graph_id: "g1", name: "Journal" }), deps).result as Record<string, unknown>;
+  strictEqual(saved.layout_id, "layout_1");
+  strictEqual(saved.name, "Journal");
+  strictEqual(s.savedLayouts?.length, 1);
+  strictEqual(s.savedLayouts?.[0].style.fontSize, 16);
+  strictEqual(s.savedLayouts?.[0].style.xLabel, "Time (h)");
+  // A second layout with the same name is numbered, and the list carries it.
+  const saved2 = executeSaveLayout(job("save-layout", { graph_id: "g1", name: "Journal" }), deps).result as Record<string, unknown>;
+  strictEqual(saved2.name, "Journal (2)");
+  const listed = executeListLayouts(job("list-layouts", {}), deps).result as { layouts: { id: string; name: string; style: { fontSize: number } }[] };
+  strictEqual(listed.layouts.length, 2);
+  strictEqual(listed.layouts[1].style.fontSize, 16);
+  // Applying it to g2 copies the style but keeps g2's own title and type.
+  const applied = executeApplyLayout(job("apply-layout", { layout_id: "layout_1", graph_id: "g2" }), deps).result as Record<string, unknown>;
+  strictEqual(applied.layout_name, "Journal");
+  strictEqual(s.nodes.g2.graphOptions!.fontSize, 16);
+  strictEqual(s.nodes.g2.graphOptions!.xLabel, "Time (h)");
+  strictEqual(s.nodes.g2.graphOptions!.title, "");
+  // Rename + re-capture from the graph (the "edit" path); a blank rename refuses.
+  const renamed = executeRenameLayout(job("rename-layout", { layout_id: "layout_1", name: "Journal v2" }), deps).result as Record<string, unknown>;
+  strictEqual(renamed.name, "Journal v2");
+  strictEqual(renamed.previous_name, "Journal");
+  throws(() => executeRenameLayout(job("rename-layout", { layout_id: "layout_1", name: "   " }), deps), /must not be blank/);
+  s = reducer(s, { type: "updateGraph", id: "g1", options: { ...styled, fontSize: 18 }, at: Date.now() });
+  executeUpdateLayout(job("update-layout", { layout_id: "layout_1", graph_id: "g1" }), deps);
+  strictEqual(s.savedLayouts?.[0].style.fontSize, 18);
+  strictEqual(s.nodes.g2.graphOptions!.fontSize, 16);
+  // Refusals change nothing: unknown layout, unknown graph, a table as the graph.
+  throws(() => executeApplyLayout(job("apply-layout", { layout_id: "nope", graph_id: "g2" }), deps), /no saved layout with id “nope”/);
+  throws(() => executeApplyLayout(job("apply-layout", { layout_id: "layout_1", graph_id: "nope" }), deps), /no graph with id “nope”/);
+  throws(() => executeSaveLayout(job("save-layout", { graph_id: "t1", name: "Nope" }), deps), /is a table, not a graph/);
+  throws(() => executeDeleteLayout(job("delete-layout", { layout_id: "nope" }), deps), /no saved layout with id “nope”/);
+  // Deleting a layout leaves the graphs that used it exactly as they were.
+  const deleted = executeDeleteLayout(job("delete-layout", { layout_id: "layout_1" }), deps).result as Record<string, unknown>;
+  strictEqual(deleted.deleted, true);
+  strictEqual(deleted.name, "Journal v2");
+  executeDeleteLayout(job("delete-layout", { layout_id: "layout_2" }), deps);
+  strictEqual(s.savedLayouts, undefined);
+  strictEqual(s.nodes.g2.graphOptions!.fontSize, 16);
+  strictEqual(s.nodes.g2.graphOptions!.xLabel, "Time (h)");
 });
 
 // ── .hlx files ───────────────────────────────────────────────────────────
@@ -4923,6 +5086,15 @@ const mcpLaggingHarness = (withRevisionWait: boolean) => {
     updateDrawingObject: (nodeId, objectId, patch) => dispatch({ type: "updateDrawingObject", nodeId, objectId, patch }),
     deleteDrawingObject: (nodeId, objectId) => dispatch({ type: "deleteDrawingObject", nodeId, objectId }),
     arrangeDrawingObjects: (nodeId, op, objectIds) => dispatch({ type: "arrangeDrawingObjects", nodeId, op, objectIds }),
+    saveLayout: (graphId, name) => {
+      const id = genId("layout");
+      dispatch({ type: "saveLayout", id, name, graphId });
+      return id;
+    },
+    applyLayout: (layoutId, graphId) => dispatch({ type: "applyLayout", layoutId, graphId }),
+    renameLayout: (layoutId, name) => dispatch({ type: "renameLayout", layoutId, name }),
+    updateLayout: (layoutId, graphId) => dispatch({ type: "updateLayout", layoutId, graphId }),
+    deleteLayout: (layoutId) => dispatch({ type: "deleteLayout", layoutId }),
   };
   const deps: JobDeps = {
     getState: () => ({
@@ -56091,12 +56263,12 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   ok(mainRs.includes("flow_store::flow_clear_compensation"), "main.rs must register flow_clear_compensation");
 
   // 8. The MCP slice: titer_apply_flow_compensation + the flow group,
-  //    the TS executor + dispatch branch + node update, 89 tools.
+  //    the TS executor + dispatch branch + node update, 95 tools.
   const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
   ok(mcp.includes("titer_apply_flow_compensation"), "mcp.rs must define the titer_apply_flow_compensation tool");
   ok(mcp.includes("ApplyFlowCompensationArgs"), "mcp.rs must define the ApplyFlowCompensationArgs schema");
   ok(mcp.includes("apply-flow-compensation"), "mcp.rs must dispatch the apply-flow-compensation job action");
-  ok(mcp.includes("89 tools"), "mcp.rs header must count 89 tools after F2a+F2b+F2c+F3+F3-wsp+seq430");
+  ok(mcp.includes("95 tools"), "mcp.rs header must count 95 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+seq634");
   const mcpFlow = readFileSync("src/store/mcp-flow.ts", "utf8");
   ok(mcpFlow.includes("executeApplyFlowCompensation"), "src/store/mcp-flow.ts must execute the apply-flow-compensation job");
   const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
@@ -56107,8 +56279,8 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
     "the store must provide an updateFlowSampleCompensation action",
   );
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 89"),
-    "mcp-coverage-180.ts must expect 89 tools after F2a+F2b+F2c+F3+F3-wsp+seq430",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 95"),
+    "mcp-coverage-180.ts must expect 95 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+seq634",
   );
 });
 
@@ -57460,8 +57632,8 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   );
   ok(!/ALLOWLIST_DEFAULT_GROUPS: &\[[^]]*"flow"/.test(mcp), "the flow group must not be in the default allowlist");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 89;"),
-    "the MCP coverage pin must expect 89 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 95;"),
+    "the MCP coverage pin must expect 95 tools",
   );
   ok(
     readFileSync("src-tauri/src/flow_transform.rs", "utf8").includes("transform-goldens.json"),
@@ -57675,7 +57847,7 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 });
 
 // ── 2.0.8 item 2: MCP read-only/mutating split — the code annotations and
-// every user-facing count must agree (25 read-only, 64 mutating, 89 tools).
+// every user-facing count must agree (26 read-only, 69 mutating, 95 tools).
 // The code is the authority: a lane that flips a hint, adds a tool, or
 // renames one must update the header comment, the server instructions,
 // the Settings dialog, the README and docs/mcp-server-contract.md, or
@@ -57683,19 +57855,19 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 // while the code marked 23 — the header had counted refresh-linked-data
 // as read-only and sample-size-power as mutating, both backwards — and
 // the contract's §10 rollup still said 20 / 54 / 74 total.)
-check("mcp-readonly-split: 25 read-only / 64 mutating / 89 tools agree everywhere", () => {
+check("mcp-readonly-split: 26 read-only / 69 mutating / 95 tools agree everywhere", () => {
   const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
   const trueCount = (mcp.match(/read_only_hint = true/g) ?? []).length;
   const falseCount = (mcp.match(/read_only_hint = false/g) ?? []).length;
-  strictEqual(trueCount, 25, `mcp.rs must mark 25 tools read_only_hint = true, found ${trueCount}`);
-  strictEqual(falseCount, 64, `mcp.rs must mark 64 tools read_only_hint = false, found ${falseCount}`);
-  strictEqual(trueCount + falseCount, 89, "every tool must carry exactly one read_only_hint");
+  strictEqual(trueCount, 26, `mcp.rs must mark 26 tools read_only_hint = true, found ${trueCount}`);
+  strictEqual(falseCount, 69, `mcp.rs must mark 69 tools read_only_hint = false, found ${falseCount}`);
+  strictEqual(trueCount + falseCount, 95, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
     8,
     "mcp.rs must mark 8 tools destructive_hint = true (incl. titer_refresh_linked_data)",
   );
-  // The 25 read-only tools, in definition order — a flip or a new tool
+  // The 26 read-only tools, in definition order — a flip or a new tool
   // fails here until the docs below are updated to match.
   const expectedReadOnly = [
     "titer_list_projects", "titer_project_summary", "titer_search",
@@ -57705,6 +57877,7 @@ check("mcp-readonly-split: 25 read-only / 64 mutating / 89 tools agree everywher
     "titer_read_error_log", "titer_list_backups", "titer_send_feedback",
     "titer_list_flow_gates", "titer_apply_flow_gates",
     "titer_list_plugin_analyses", "titer_list_regenerable_graphs",
+    "titer_list_layouts",
     "titer_sample_size_power", "titer_cloud_status", "titer_cloud_list",
     "titer_cloud_metadata", "titer_cloud_revisions",
   ];
@@ -57716,16 +57889,16 @@ check("mcp-readonly-split: 25 read-only / 64 mutating / 89 tools agree everywher
     ok(name, "every read_only_hint = true must sit in a named tool attribute");
     found.push(name!);
   }
-  deepStrictEqual(found, expectedReadOnly, "the read-only tool set must be exactly the 25 pinned here");
+  deepStrictEqual(found, expectedReadOnly, "the read-only tool set must be exactly the 26 pinned here");
   // Header comment + server instructions (both in mcp.rs).
-  ok(mcp.includes("89 tools: 25 read-only"), "mcp.rs header must say 89 tools: 25 read-only");
+  ok(mcp.includes("95 tools: 26 read-only"), "mcp.rs header must say 95 tools: 26 read-only");
   ok(
     mcp.includes("by default only the 7 read tools below are enabled"),
     "server instructions must say the default read group is 7 tools",
   );
   ok(
-    mcp.includes("25 of the 89 are read-only and 64 change the open project"),
-    "server instructions must say 25 of the 89 are read-only and 64 change the project",
+    mcp.includes("26 of the 95 are read-only and 69 change the open project"),
+    "server instructions must say 26 of the 95 are read-only and 69 change the project",
   );
   const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
   const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
@@ -57734,21 +57907,21 @@ check("mcp-readonly-split: 25 read-only / 64 mutating / 89 tools agree everywher
     ok(instructions.includes(name), `server instructions must list read-only tool ${name}`);
   // Settings dialog + README.
   ok(
-    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("25 read-only and 64 that"),
-    "AI Connections dialog must say 25 read-only and 64 that change your project",
+    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("26 read-only and 69 that"),
+    "AI Connections dialog must say 26 read-only and 69 that change your project",
   );
   // The README and protocol advertise the tool inventory. The dialog reads
   // the live permission groups so its counts follow the native server.
   ok(
-    readFileSync("README.md", "utf8").includes("25 only read, 64 can change"),
-    "README must say 89 tools: 25 only read, 64 can change your project",
+    readFileSync("README.md", "utf8").includes("26 only read, 69 can change"),
+    "README must say 95 tools: 26 only read, 69 can change your project",
   );
   // Contract doc: §6 heading + row count, §10 rollup + annotations, §12 groups.
   const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
   ok(contract.includes("## 6. Read / discovery tools (15)"), "contract §6 must cover 15 read tools");
   ok(contract.includes("All fifteen are annotated"), "contract §6 intro must say fifteen");
-  ok(contract.includes("| **Total** | **89** |"), "contract §10 rollup must total 89");
-  ok(contract.includes("25 tools are `read_only_hint: true`"), "contract §10 must say 25 read-only");
+  ok(contract.includes("| **Total** | **95** |"), "contract §10 rollup must total 95");
+  ok(contract.includes("26 tools are `read_only_hint: true`"), "contract §10 must say 26 read-only");
   ok(contract.includes("exactly eight"), "contract §10 must say destructive_hint is on exactly eight");
   const destructiveAt = contract.indexOf("destructive_hint: true` on exactly eight");
   const destructive = contract.slice(
@@ -58193,7 +58366,7 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
     mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace"'),
     "the flow allowlist group must hold all eight flow tools",
   );
-  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 89;"), "the MCP coverage pin must expect 89 tools");
+  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 95;"), "the MCP coverage pin must expect 95 tools");
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeCreateFlowGate === "function", "mcp-flow.ts must export executeCreateFlowGate");
   ok(typeof flowMod.executeListFlowGates === "function", "mcp-flow.ts must export executeListFlowGates");

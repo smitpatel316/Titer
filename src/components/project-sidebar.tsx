@@ -91,9 +91,9 @@ export function ProjectSidebar() {
   const { tables, samples, infos, figures, orphaned, activeNodeId } = useOutline();
   // The Family panel (seq 240 remainder G5) reads the whole project: the
   // family of the active sheet, with its analysis chains indented.
-  const { nodes, childOrder, activeNode } = useProjectStore();
+  const { nodes, childOrder, activeNode, savedLayouts } = useProjectStore();
   const family = activeNode ? familyEntries(activeNode, nodes, childOrder) : [];
-  const { get, setActiveNode, renameNode, removeNode, duplicateFamily, openSelector, reorderTables, reorderChildren, createFigure, setSheetHighlight, createInfoSheet, setTags, createGraph } =
+  const { get, setActiveNode, renameNode, removeNode, duplicateFamily, openSelector, reorderTables, reorderChildren, createFigure, setSheetHighlight, createInfoSheet, setTags, createGraph, applyLayout } =
     useProjectActions();
   const { sidebar, sidebarWidth, setLayout } = useLayout();
 
@@ -414,6 +414,34 @@ export function ProjectSidebar() {
                 : []),
             { text: "New Figure from this Graph…", action: () => createFigure([child.id]) },
             { text: "Clone Graph…", action: () => openSelector({ kind: "clone-graph", graphId: child.id }) },
+            // Saved layouts (seq 634): the project's named style presets
+            // (seq 459) — apply one straight from the menu, or open the
+            // manager to save this graph's style, rename, re-capture or
+            // delete. Rename / delete need the dialog's text fields, so
+            // they live there, not in this menu.
+            {
+              text: "Saved Layouts",
+              items: [
+                {
+                  text: "Save Current Graph as Layout…",
+                  action: () => openSelector({ kind: "saved-layouts", graphId: child.id }),
+                },
+                ...((savedLayouts?.length ?? 0) > 0
+                  ? [
+                      { item: "Separator" },
+                      ...(savedLayouts ?? []).map((layout) => ({
+                        text: `Apply “${layout.name}”`,
+                        action: () => applyLayout(layout.id, child.id),
+                      })),
+                      { item: "Separator" },
+                    ]
+                  : []),
+                {
+                  text: "Manage Saved Layouts…",
+                  action: () => openSelector({ kind: "saved-layouts", graphId: child.id }),
+                },
+              ],
+            },
           ]
         : []),
       { text: "Rename", action: () => setRenaming(child.id) },
