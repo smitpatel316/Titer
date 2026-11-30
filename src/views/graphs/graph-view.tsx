@@ -29,7 +29,7 @@ import { paletteOf } from "../../lib/palettes";
 import { computeGroupedDEG } from "../../lib/deg";
 import { useAnalysis, useAnalyses } from "../analyses/use-analysis";
 import { infoSheetsOf, resolveGraphOptions } from "../../lib/info-sheets";
-import { axisKind, choosableSets, GRAPHS, graphSeriesDataset, hasValueAxis, plotColumns } from ".";
+import { axisKind, choosableSets, GRAPHS, graphHasValueAxis, graphSeriesDataset, plotColumns } from ".";
 import { isFlowGraphType, withFlowPopulations } from "./flow-plots";
 import { listSamples } from "../../flow/store";
 import { readFlowSample, type FlowSampleRef } from "../../flow/sample";
@@ -925,7 +925,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
               labelPlotGeometry(fig.data, fig.layout, options),
             ).map((label) => labelOnAxes(label, scaled, options, !!horizontal));
       if (labels.length) fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...labels];
-      if (hasValueAxis(family) && options.refLines?.length) {
+      if (graphHasValueAxis(type, options, atValues) && options.refLines?.length) {
         const { shapes, annotations } = refLineParts(options, !!horizontal);
         fig.layout.shapes = [...((fig.layout.shapes as unknown[]) ?? []), ...shapes];
         fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...annotations];

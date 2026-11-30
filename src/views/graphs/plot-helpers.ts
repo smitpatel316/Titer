@@ -454,8 +454,10 @@ export function axesRangeInputs(graphType: GraphType): { x: boolean; y: boolean 
  *  height no longer says its value (nor its percent); a residuals plot's Y
  *  stays linear too (residuals cross zero). Both builders force yScale
  *  linear, so the panel offers no Log Y row for them. Every other graph
- *  offers both rows (the Y row is further gated by family in the panel:
- *  heatmap and volcano have no Y scale). */
+ *  offers both rows (the Y row is further gated in the panel: a volcano has no Y scale,
+ *  and a graph whose Y draws no values — a genuine heatmap, a pie — offers none either,
+ *  via `graphHasValueAxis`; BUG-REPORT #131: a flow density / contour plot is family
+ *  "heatmap" yet draws values on Y, so the heatmap family alone no longer gates it). */
 export function logScaleOffered(graphType: GraphType): { x: boolean; y: boolean } {
   if (graphType === "roc-curve") return { x: false, y: false };
   // A forest plot's Y is its covariate names, not values: no log scale there.

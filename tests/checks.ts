@@ -284,7 +284,7 @@ import {
   withoutColors,
 } from "../src/lib/palettes";
 import { deletePalette, keepPalette, loadMyPalettes } from "../src/store/my-palettes";
-import { GRAPHS, GRAPH_OPTIONS_BY_TABLE, graphSeriesDataset, newGraphOptions, plotColumns, type GraphFigure } from "../src/views/graphs";
+import { axisKind, GRAPHS, GRAPH_OPTIONS_BY_TABLE, graphSeriesDataset, newGraphOptions, plotColumns, type GraphFigure } from "../src/views/graphs";
 import { datasetColumns, isGrouped, isNested, levelsOf, nestedGroupsOf, readTable, seriesOf, setColumns, splitXY, xyPoints, type Column, type Dataset } from "../src/lib/dataset";
 import {
   convertXCell,
@@ -31053,6 +31053,67 @@ check("BUG-REPORT #100: the Format panel drives its axis controls from axisKind"
   strictEqual((build({}).layout.xaxis as { type?: string }).type, "linear");
   strictEqual((build({ xScale: "log10" }).layout.xaxis as { type?: string }).type, "log");
   deepStrictEqual((build({ xMin: 2, xMax: 20 }).layout.xaxis as { range?: number[] }).range, [2, 20]);
+});
+
+// BUG-REPORT #131 (seq 616): `flow-density-plot` and `flow-contour-plot`
+// declare `axes: XY_AXES` and their builders apply both axis ranges, yet
+// the Format panel gated every Y-axis control on legacy
+// `family !== "heatmap"` and `hasValueAxis("heatmap") === false`, hiding
+// Y Scale, Y Range, Y NumberFormat and Y Reference Lines while showing
+// the X controls. The panel now drives its Y rows from the module's
+// `axisKind` (as #100 did for X), and the reference-line predicate is
+// the shared `graphHasValueAxis` helper — the legacy family rule plus
+// any graph whose Y draws values — so the lines the panel offers also
+// draw in the view and the figure. A genuine heatmap (labels on both
+// axes), a pie and a volcano still take no Y controls.
+check("BUG-REPORT #131: flow density/contour plots offer Y-axis controls in the Format panel", async () => {
+  // The panel no longer gates any Y row on the heatmap family, and the
+  // Y rows follow yKind exactly as the X rows follow xKind.
+  const panel = readFileSync("src/views/graphs/format-panel.tsx", "utf8");
+  ok(!panel.includes('family !== "heatmap"'), "no Y-axis row may be gated on family heatmap");
+  ok(
+    panel.includes('family !== "volcano" && yKind === "scale" && logScaleOffered(graphType).y'),
+    "the Y scale row keeps its volcano exclusion and is otherwise yKind-driven",
+  );
+  ok(
+    panel.includes('(yKind === "scale" || yKind === "range") && axesRangeInputs(graphType).y'),
+    "the Y range / number-format rows must follow yKind like the X rows",
+  );
+  ok(
+    panel.includes("graphHasValueAxis(graphType, options, props.atValues)"),
+    "the RefLines row must use the shared value-axis helper",
+  );
+  // The lines the panel offers also draw: both draw sites use the helper.
+  const view = readFileSync("src/views/graphs/graph-view.tsx", "utf8");
+  ok(view.includes("graphHasValueAxis(type, options, atValues)"), "the graph view must draw ref lines via the helper");
+  const figure = readFileSync("src/views/graphs/graph-figure.ts", "utf8");
+  ok(figure.includes("graphHasValueAxis(type, buildOptions)"), "the figure builder must draw ref lines via the helper");
+  // The modules declare value axes on Y, and the helpers agree.
+  const { graphHasValueAxis } = (await import("../src/views/graphs")) as unknown as {
+    graphHasValueAxis: (type: GraphType, options: GraphOptions, rowValues?: boolean) => boolean;
+  };
+  for (const type of ["flow-density-plot", "flow-contour-plot"] as const) {
+    strictEqual(axisKind(type, newGraphOptions(type), "y"), "scale", `${type} must declare a scale Y axis`);
+    deepStrictEqual(axesRangeInputs(type), { x: true, y: true });
+    deepStrictEqual(logScaleOffered(type), { x: true, y: true });
+    ok(graphHasValueAxis(type, newGraphOptions(type)), `${type} must take reference lines`);
+  }
+  // The neighbours keep their old behaviour: no value axis, no Y rows.
+  ok(!graphHasValueAxis("heatmap", newGraphOptions("heatmap")), "a genuine heatmap has no value axis");
+  ok(!graphHasValueAxis("pie", newGraphOptions("pie")), "a pie has no value axis");
+  ok(!graphHasValueAxis("volcano", newGraphOptions("volcano")), "a volcano keeps its own cutoffs, not ref lines");
+  ok(graphHasValueAxis("forest-plot", newGraphOptions("forest-plot")), "a forest plot keeps its ref lines");
+  // And the settings the panel now offers actually move the plot: a
+  // density plot with no sample yet draws its axes only, and a set Y
+  // range / log Y scale reaches them.
+  const opts: GraphOptions = { ...newGraphOptions("flow-density-plot"), yMin: 0, yMax: 100 };
+  const fig = GRAPHS["flow-density-plot"].build([], opts, paintOf(opts, 1));
+  deepStrictEqual((fig.layout.yaxis as { range?: number[] }).range, [0, 100]);
+  const logOpts: GraphOptions = { ...newGraphOptions("flow-density-plot"), yScale: "log10" };
+  strictEqual(
+    (GRAPHS["flow-density-plot"].build([], logOpts, paintOf(logOpts, 1)).layout.yaxis as { type?: string }).type,
+    "log",
+  );
 });
 
 check("a logistic curve honours a set Y range, defaulting to the fixed 0–1 axis (G-F8)", () => {

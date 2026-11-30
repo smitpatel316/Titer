@@ -74,8 +74,8 @@ import type {
 import {
   choosableSets,
   GRAPHS,
+  graphHasValueAxis,
   graphSeriesDataset,
-  hasValueAxis,
   plotColumns,
   type GraphFigure,
 } from ".";
@@ -883,7 +883,7 @@ export async function buildGraphFigure(
           y: horizontal ? onAxis(label.y, options.xScale) : onAxis(label.y, options.yScale),
         }));
   if (labels.length) fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...labels];
-  if (hasValueAxis(family) && options.refLines?.length) {
+  if (graphHasValueAxis(type, buildOptions) && options.refLines?.length) {
     const { shapes, annotations } = refLineParts(buildOptions, type === "grouped-hbars");
     fig.layout.shapes = [...((fig.layout.shapes as unknown[]) ?? []), ...shapes];
     fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...annotations];
