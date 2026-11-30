@@ -1444,17 +1444,22 @@ fn copy_table_to_clipboard_blocking(tsv_path: &str, html_path: &str) -> Result<(
     Ok(())
 }
 
-/// The clipboard's text and HTML forms, for Paste Special (seq 439).
-/// `html` is the HTML-table flavour Excel writes (its `x:num` attributes
-/// carry the full-precision values); `None` when the clipboard holds no
-/// HTML. Both `None` means the clipboard holds neither — nothing to paste.
+/// The clipboard's text, HTML and internal-payload forms, for Paste Special
+/// (seq 439, bug 129). `html` is the HTML-table flavour Excel writes (its
+/// `x:num` attributes carry the full-precision values); `None` when the
+/// clipboard holds no HTML. `cells` is Titer's own internal payload
+/// (`application/x-titer-cells`, the copied cells exactly as stored, no
+/// titles); `None` when the clipboard holds no Titer copy. All three `None`
+/// means the clipboard holds none of them — nothing to paste.
 #[derive(Serialize)]
 struct ClipboardFormats {
     text: Option<String>,
     html: Option<String>,
+    cells: Option<String>,
 }
 
-/// Read the clipboard's text and HTML forms (seq 439): the menu-bar entry
+/// Read the clipboard's text, HTML and internal-payload forms (seq 439,
+/// bug 129): the menu-bar entry
 /// to Paste Special carries no page activation, so the webview's
 /// `navigator.clipboard.read()` can never succeed from it — for real
 /// users as well as synthetic input. The shell reads the pasteboard
@@ -1463,8 +1468,11 @@ struct ClipboardFormats {
 /// `pbpaste -Prefer public.html` the HTML flavour. Seq 444: the flavour
 /// must be asked for by its full UTI — `pbpaste -Prefer html` returns
 /// PLAIN TEXT on macOS, so the old bare name left the html field holding
-/// TSV and the many-digits option could never fire. A flavour that isn't there is
-/// `None`, not an error — only a clipboard with neither form is
+/// TSV and the many-digits option could never fire. Bug 129 adds the
+/// third flavour: `pbpaste -Prefer application/x-titer-cells` fetches
+/// Titer's own internal payload when the clipboard holds a Titer copy.
+/// A flavour that isn't there is
+/// `None`, not an error — only a clipboard with none of the three forms is
 /// "nothing to paste", which the page reports as such. Async, on the
 /// blocking pool: process spawn can block. macOS only — anywhere else
 /// this refuses outright, before touching anything, and the page falls
@@ -1502,6 +1510,11 @@ fn read_clipboard_formats_blocking() -> Result<ClipboardFormats, String> {
     Ok(ClipboardFormats {
         text: flavour(&[]),
         html: flavour(&["-Prefer", "public.html"]),
+        // Bug 129: Titer's own internal payload, written by the grid's
+        // onCopy alongside the text and HTML forms — the copied cells
+        // exactly, so an in-app paste never mistakes a title header or
+        // row-title column for data.
+        cells: flavour(&["-Prefer", "application/x-titer-cells"]),
     })
 }
 

@@ -52,6 +52,7 @@ import {
   clearDecimalsForRange,
   clearSavedPasteSpecialOptions,
   columnsBeyond,
+  copiedCellsFor,
   dataEdge,
   defaultPasteSpecialOptions,
   fillRange,
@@ -59,15 +60,19 @@ import {
   freshColumnNames,
   loadSavedPasteSpecialOptions,
   parseTSV,
+  parseTiterCells,
   pasteSpecialBlock,
   pasteNames,
   plainPasteBlock,
+  rememberCopiedCells,
   renameColumn,
   renameGroup,
   renameSubgroup,
   savePasteSpecialOptions,
   setColumnWidth,
+  TITER_CELLS_MIME,
   toHTMLTable,
+  toTiterCells,
   toTSV,
   toggleExcluded,
   transposeBlock,
@@ -536,11 +541,20 @@ export function Grid({
   const onCopy = (e: React.ClipboardEvent, cut = false) => {
     if (editing) return;
     e.preventDefault();
-    e.clipboardData.setData("text/plain", toTSV(data, range, separator));
+    const tsv = toTSV(data, range, separator);
     // A real table alongside the text (seq 430): Word and Excel paste the
     // HTML form as a table instead of unformatted text. The TSV stays — other
     // consumers depend on it.
-    e.clipboardData.setData("text/html", toHTMLTable(data, range, separator));
+    const html = toHTMLTable(data, range, separator);
+    // The internal payload (bug 129): the copied cells exactly as stored,
+    // so an in-app paste never mistakes a title header or row-title column
+    // for data. External apps keep getting the TSV/HTML forms, formatted
+    // per the Clipboard preferences.
+    const cells = toTiterCells(data, range);
+    e.clipboardData.setData("text/plain", tsv);
+    e.clipboardData.setData("text/html", html);
+    e.clipboardData.setData(TITER_CELLS_MIME, cells);
+    rememberCopiedCells(tsv, html, cells);
     if (cut) clear(range, "Cut");
   };
 
@@ -609,7 +623,12 @@ export function Grid({
     if (editing) return;
     e.preventDefault();
     const opts = loadSavedPasteSpecialOptions() ?? defaultPasteSpecialOptions();
-    const block = plainPasteBlock(e.clipboardData.getData("text/html") || null, e.clipboardData.getData("text/plain"), opts);
+    const block = plainPasteBlock(
+      e.clipboardData.getData("text/html") || null,
+      e.clipboardData.getData("text/plain"),
+      opts,
+      e.clipboardData.getData(TITER_CELLS_MIME) || null,
+    );
     const single = block.length === 1 && block[0].length === 1;
     // One value pasted over a selection fills it, as in Excel.
     if (single && (range.r0 !== range.r1 || range.c0 !== range.c1)) {
@@ -704,6 +723,8 @@ export function Grid({
   const [pasteOffer, setPasteOffer] = React.useState<{
     text: string;
     html: string | null;
+    /** The internal payload (bug 129), when the clipboard still holds it. */
+    cells: string | null;
     transpose: boolean;
     olderTextFormat: boolean;
     manyDigits: boolean;
@@ -734,16 +755,21 @@ export function Grid({
     }
   };
 
-  /** Both clipboard formats (seq 428): Excel copies plain text and an HTML
-   *  table; `navigator.clipboard.read()` gives both, readText() only the
-   *  text. Falls back to text-only when read() is unavailable. */
-  const readClipboardFormats = async (): Promise<{ text: string; html: string | null } | null> => {
+  /** All clipboard formats (seq 428, bug 129): Excel copies plain text and
+   *  an HTML table; `navigator.clipboard.read()` gives both, readText() only
+   *  the text. The internal payload rides alongside when the clipboard holds
+   *  a Titer copy — natively via `pbpaste -Prefer`, from the webview read
+   *  when the item carries it, or from the remembered copy when the
+   *  clipboard still holds exactly what this window wrote. Falls back to
+   *  text-only when read() is unavailable. */
+  const readClipboardFormats = async (): Promise<{ text: string; html: string | null; cells: string | null } | null> => {
     // Native first (seq 439): a menu-bar entry carries no page activation,
     // so the webview read can never succeed from it. A null native result
     // means the clipboard is genuinely empty — no fallback needed.
     try {
       const clip = await readClipboardFormatsNative();
-      if (clip !== null) return clip;
+      if (clip !== null)
+        return { text: clip.text, html: clip.html, cells: clip.cells ?? copiedCellsFor(clip.text, clip.html) };
       return null;
     } catch {
       // Not macOS, or the native read is unavailable — fall through to the
@@ -753,16 +779,19 @@ export function Grid({
       const items = await navigator.clipboard.read();
       let text: string | null = null;
       let html: string | null = null;
+      let cells: string | null = null;
       for (const item of items) {
         if (text === null && item.types.includes("text/plain"))
           text = await (await item.getType("text/plain")).text();
         if (html === null && item.types.includes("text/html")) html = await (await item.getType("text/html")).text();
+        if (cells === null && item.types.includes(TITER_CELLS_MIME))
+          cells = await (await item.getType(TITER_CELLS_MIME)).text();
       }
-      if (text === null && html === null) return null;
-      return { text: text ?? "", html };
+      if (text === null && html === null && cells === null) return null;
+      return { text: text ?? "", html, cells: cells ?? copiedCellsFor(text ?? "", html) };
     } catch {
       const text = await readClipboardText();
-      return text === null ? null : { text, html: null };
+      return text === null ? null : { text, html: null, cells: copiedCellsFor(text, null) };
     }
   };
 
@@ -789,12 +818,15 @@ export function Grid({
 
   /** Edit ▸ Paste Transposed: the clipboard's block, rows and columns swapped. */
   const pasteTransposed = async () => {
-    const text = await readClipboardText();
-    if (text === null) {
+    const clip = await readClipboardFormats();
+    if (clip === null) {
       void alert("Nothing to Paste", "The clipboard is empty or couldn't be read. Copy some cells first, then try again.");
       return;
     }
-    pasteBlock(transposeBlock(parseTSV(text)), "Paste Transposed");
+    // The internal payload wins when it is there (bug 129): the titled text
+    // would transpose the header into the block.
+    const block = parseTiterCells(clip.cells) ?? parseTSV(clip.text);
+    pasteBlock(transposeBlock(block), "Paste Transposed");
   };
 
   /** Edit ▸ Paste Special…: offers the clipboard with Values / Transpose,
@@ -807,7 +839,7 @@ export function Grid({
       return;
     }
     const saved = loadSavedPasteSpecialOptions() ?? defaultPasteSpecialOptions();
-    setPasteOffer({ text: clip.text, html: clip.html, transpose: false, ...saved, saveAsDefault: false });
+    setPasteOffer({ text: clip.text, html: clip.html, cells: clip.cells, transpose: false, ...saved, saveAsDefault: false });
     focusGrid();
   };
 
@@ -815,10 +847,15 @@ export function Grid({
     if (!pasteOffer) return;
     if (pasteOffer.saveAsDefault)
       savePasteSpecialOptions({ olderTextFormat: pasteOffer.olderTextFormat, manyDigits: pasteOffer.manyDigits });
-    const block = pasteSpecialBlock(pasteOffer.html, pasteOffer.text, {
-      olderTextFormat: pasteOffer.olderTextFormat,
-      manyDigits: pasteOffer.manyDigits,
-    });
+    const block = pasteSpecialBlock(
+      pasteOffer.html,
+      pasteOffer.text,
+      {
+        olderTextFormat: pasteOffer.olderTextFormat,
+        manyDigits: pasteOffer.manyDigits,
+      },
+      pasteOffer.cells,
+    );
     pasteBlock(
       pasteOffer.transpose ? transposeBlock(block) : block,
       pasteOffer.transpose ? "Paste Transposed" : "Paste",
