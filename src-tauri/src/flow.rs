@@ -1216,8 +1216,8 @@ mod tests {
     fn bug134_exclusive_text_end_equal_data_start_preserves_data() {
         // BUG-REPORT #134 (Plane seq 620, 2.0.14): synthetic FCS 3.1
         // fixture whose HEADER TEXT end is EXCLUSIVE and equals DATA
-        // start (text 58..255 inclusive, exclusive end 256, DATA
-        // 256..271). The short $BYTEORD "1,2" forces staging, i.e. the
+        // start (text 58..257 inclusive, exclusive end 258, DATA
+        // 258..273). The short $BYTEORD "1,2" forces staging, i.e. the
         // rebuild path. Pre-fix, rebuild_dataset splices
         // text_at..text_end + 1 and deletes DATA byte 0 while shifted()
         // leaves data_start unshifted, so every event misdecodes.
