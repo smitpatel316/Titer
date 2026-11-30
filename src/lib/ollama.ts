@@ -12,6 +12,8 @@
 // any unverifiable model all block Send. There is deliberately no
 // consent-checkbox fallback — the brief forbids it.
 
+import type { AiProviderId, HostedAiProviderId } from "./ai-providers";
+
 /** Earliest Ollama release verified to expose `GET /api/status` with the
  *  `cloud.disabled` field: 0.35.1, measured against a real server (Oct
  *  2026). The endpoint is undocumented in Ollama's API docs, so the pin
@@ -39,9 +41,7 @@ export interface ChatMessage {
  *  ever shows or logs. Never a message body. */
 export type VerifyFailure = "unavailable" | "unsupported-version" | "cloud-enabled";
 
-export type OllamaVerification =
-  | { ok: true; version: string; models: string[] }
-  | { ok: false; reason: VerifyFailure };
+export type OllamaVerification = { ok: true; version: string; models: string[] } | { ok: false; reason: VerifyFailure };
 
 /** A streaming chat, cancellable via Stop. */
 export interface ChatHandle {
@@ -56,20 +56,20 @@ export interface ChatEvents {
   onCancelled(): void;
 }
 
-/** The providers the Rust layer wires. `"ollama-local"` is the only one
- *  in v1 — a user-installed Ollama on this computer. Hosted providers
- *  stay unwired until a separate brief, behind explicit egress consent. */
-export type AiProviderId = "ollama-local";
-
-/** The transport the session talks to. The native one lives in
- *  src/native.ts (`TauriAiTransport`); tests use a mock. `chat`
- *  must re-check the cloud gate before starting the stream, so a daemon
- *  reconfigured mid-session cannot slip a payload past the gate. */
+/** The native adapter implements this interface. Tests can inject a transport. */
 export interface AiChatTransport {
-  status(provider: AiProviderId): Promise<OllamaStatus>;
-  tags(provider: AiProviderId): Promise<string[]>;
-  show(provider: AiProviderId, model: string): Promise<string[]>;
-  chat(provider: AiProviderId, model: string, messages: ChatMessage[], events: ChatEvents): Promise<ChatHandle>;
+  status(provider: "ollama-local"): Promise<OllamaStatus>;
+  tags(provider: "ollama-local"): Promise<string[]>;
+  show(provider: "ollama-local", model: string): Promise<string[]>;
+  connectHosted(provider: HostedAiProviderId, apiKey: string): Promise<string[]>;
+  disconnectHosted(provider: HostedAiProviderId): Promise<void>;
+  chat(
+    provider: AiProviderId,
+    model: string,
+    messages: ChatMessage[],
+    events: ChatEvents,
+    allowHosted?: boolean,
+  ): Promise<ChatHandle>;
 }
 
 /** `x.y.z` from the front of a version string (`0.40.14-rc.1` parses as
@@ -144,10 +144,9 @@ export async function verifyLocalOllama(transport: AiChatTransport): Promise<Oll
   return { ok: true, version: status.version, models };
 }
 
-/** The exact chat payload. The conversation history is user/assistant
- *  turns only; an included result snapshot rides as a `system` message
- *  in front of the new user turn, so it is scoped to that turn and never
- *  stored as conversation. */
+/** Turn payload. Only the current request includes the previewed snapshot.
+ *  Hosted adapters receive snapshot data in the user message. Ollama keeps
+ *  its existing separate snapshot message. */
 export interface ChatPayload {
   model: string;
   stream: true;
@@ -159,15 +158,17 @@ export function buildChatPayload(
   history: ChatMessage[],
   text: string,
   attachmentText: string | null,
+  provider: AiProviderId = "ollama-local",
 ): ChatPayload {
   const messages: ChatMessage[] = [...history];
-  if (attachmentText !== null) {
-    messages.push({
-      role: "system",
-      content: `Result summary (read-only snapshot):\n${attachmentText}`,
-    });
+  const snapshot = attachmentText === null ? null : `Result summary (read-only snapshot):\n${attachmentText}`;
+  if (snapshot !== null && provider === "ollama-local") {
+    messages.push({ role: "system", content: snapshot });
   }
-  messages.push({ role: "user", content: text });
+  messages.push({
+    role: "user",
+    content: snapshot !== null && provider !== "ollama-local" ? `${text}\n\n${snapshot}` : text,
+  });
   return { model, stream: true, messages };
 }
 

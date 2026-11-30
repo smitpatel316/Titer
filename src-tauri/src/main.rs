@@ -51,9 +51,9 @@ mod updater;
 // v3 Phase 1: the in-process MCP server (off by default; see mcp.rs).
 mod mcp;
 
-// Local-only Ollama adapter (Plane seq 462): the native half of the
-// read-only AI Chat panel — see ollama.rs.
+// Native transport for the read-only AI Chat panel.
 mod ai;
+mod ai_provider;
 
 // ── Project windows ──────────────────────────────────────────────────────
 
@@ -2107,6 +2107,9 @@ fn open_link(link: String) {
         "site" => c"https://titer.smitpatel.net/",
         "chatgpt-mcp-guide" => c"https://developers.openai.com/plugins/deploy/connect-chatgpt",
         "ollama-setup" => c"https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features",
+        "openai-api-key" => c"https://platform.openai.com/api-keys",
+        "anthropic-api-key" => c"https://platform.claude.com/settings/keys",
+        "gemini-api-key" => c"https://aistudio.google.com/api-keys",
         _ => return,
     };
     unsafe {
@@ -2333,6 +2336,9 @@ fn open_link(link: String) {
         "site" => "https://titer.smitpatel.net/",
         "chatgpt-mcp-guide" => "https://developers.openai.com/plugins/deploy/connect-chatgpt",
         "ollama-setup" => "https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features",
+        "openai-api-key" => "https://platform.openai.com/api-keys",
+        "anthropic-api-key" => "https://platform.claude.com/settings/keys",
+        "gemini-api-key" => "https://aistudio.google.com/api-keys",
         _ => return,
     };
     let _ = std::process::Command::new("xdg-open").arg(url).spawn();
@@ -2683,6 +2689,8 @@ fn main() {
             ai::ai_status,
             ai::ai_list_models,
             ai::ai_model_capabilities,
+            ai::ai_connect_hosted,
+            ai::ai_disconnect_hosted,
             ai::ai_chat_start,
             ai::ai_chat_stop,
             flow_store::flow_load_sample,
@@ -2717,6 +2725,7 @@ fn main() {
                 });
             }
             RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if is_project(&label) => {
+                ai::forget_window(&label);
                 let state = app.state::<Projects>();
                 let mut projects = state.0.lock().unwrap();
                 projects.documents.remove(&label);

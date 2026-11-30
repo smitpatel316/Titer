@@ -5198,8 +5198,10 @@ pub struct ExportOfficeArgs {
 }
 
 /// Export one table's data as a file: CSV (default), XLSX or TXT
-/// (tab-separated). Excluded cells are written empty, matching what
-/// analyses see. No render is involved.
+/// (tab-separated). Excluded cells are written empty by default, matching
+/// what analyses see; `excluded_values` can write the value instead, or
+/// the value with an asterisk (Prism's Export dialog choices). No render
+/// is involved.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ExportTableDataArgs {
     /// Window label of the project ("project-1"); omit for the front project.
@@ -5213,6 +5215,18 @@ pub struct ExportTableDataArgs {
     /// Where to write the file. Omit for the default path (see above).
     #[serde(default)]
     pub path: Option<String>,
+    /// How excluded values are written to CSV/TXT/XLSX: "blank" (default,
+    /// as if missing), "value", or "asterisk" (value followed by "*").
+    /// Prism XML always keeps the marker and ignores this.
+    #[serde(default)]
+    pub excluded_values: Option<String>,
+    /// Decimal separator for CSV/TXT/XLSX: "." (default) or ",".
+    #[serde(default)]
+    pub decimal_separator: Option<String>,
+    /// Whether the first row holds the column titles (default true).
+    /// CSV/TXT/XLSX only; Prism XML always includes the titles.
+    #[serde(default)]
+    pub include_column_titles: Option<bool>,
 }
 
 /// Export every graph and figure (layout) in the project, one image file
@@ -10534,13 +10548,13 @@ impl TiterMcpServer {
     /// the graph need not be open on screen. SVG/EPS/PDF ignore dpi
     /// (they are vector). PDF is true vector, falling back to raster
     /// when the drawing has content that can't be vectorised; EPS is
-    /// true vector. `color_mode` color/grayscale/cmyk (default color;
-    /// CMYK only for EPS/PDF/TIFF). `width_in` / `height_in` override
+    /// true vector. `color_mode` color/grayscale/cmyk/monochrome (default color;
+    /// CMYK only for EPS/PDF/TIFF, monochrome only for TIFF). `width_in` / `height_in` override
     /// the graph's saved size in inches. `preset` publication picks
     /// TIFF at 300 DPI (an explicit format/dpi wins over the preset).
     #[tool(
         name = "titer_export_graph",
-        description = "Export one graph as an image file: format png/jpeg/svg/pdf/tiff/eps/bmp, dpi 100/150/300/600/900/1200 (default 300, ignored for SVG/EPS/PDF); preset publication = TIFF at 300 DPI (an explicit format/dpi wins over the preset). PDF is true vector (falls back to raster when the drawing has content that can't be vectorised); EPS is true vector. color_mode color/grayscale/cmyk (default color; CMYK only for EPS/PDF/TIFF, naive conversion, no ICC profile). Rendered offscreen — the graph need not be open on screen. path omitted = beside the project file, else <Documents>/Titer Exports. width_in/height_in override the graph's saved size in inches (one alone derives the other from the aspect ratio). Returns the written path, pixel size, vector flag, and capped/reason when the export was shrunk to the largest image Titer draws.",
+        description = "Export one graph as an image file: format png/jpeg/svg/pdf/tiff/eps/bmp, dpi 100/150/300/600/900/1200 (default 300, ignored for SVG/EPS/PDF); preset publication = TIFF at 300 DPI (an explicit format/dpi wins over the preset). PDF is true vector (falls back to raster when the drawing has content that can't be vectorised); EPS is true vector. color_mode color/grayscale/cmyk/monochrome (default color; CMYK only for EPS/PDF/TIFF, monochrome only for TIFF, naive conversion, no ICC profile). Rendered offscreen — the graph need not be open on screen. path omitted = beside the project file, else <Documents>/Titer Exports. width_in/height_in override the graph's saved size in inches (one alone derives the other from the aspect ratio). Returns the written path, pixel size, vector flag, and capped/reason when the export was shrunk to the largest image Titer draws.",
         annotations(
             title = "Export graph",
             read_only_hint = false,
@@ -10614,14 +10628,14 @@ impl TiterMcpServer {
     /// the figure need not be open on screen. SVG/EPS/PDF ignore dpi
     /// (they are vector). PDF is true vector, falling back to raster
     /// when a panel has content that can't be vectorised; EPS is true
-    /// vector. `color_mode` color/grayscale/cmyk (default color; CMYK
-    /// only for EPS/PDF/TIFF). `width_in` / `height_in` override the
+    /// vector. `color_mode` color/grayscale/cmyk/monochrome (default color;
+    /// CMYK only for EPS/PDF/TIFF, monochrome only for TIFF). `width_in` / `height_in` override the
     /// figure's saved size in inches. `missing` counts panels whose
     /// graph could not be drawn. `preset` publication picks TIFF at
     /// 300 DPI (an explicit format/dpi wins over the preset).
     #[tool(
         name = "titer_export_figure",
-        description = "Export one figure as an image file: format png/jpeg/svg/pdf/tiff/eps/bmp, dpi 100/150/300/600/900/1200 (default 300, ignored for SVG/EPS/PDF); preset publication = TIFF at 300 DPI (an explicit format/dpi wins over the preset). PDF is true vector (falls back to raster when a panel has content that can't be vectorised); EPS is true vector. color_mode color/grayscale/cmyk (default color; CMYK only for EPS/PDF/TIFF, naive conversion, no ICC profile). Rendered offscreen — the figure need not be open on screen. width_in/height_in override the figure's saved size in inches (one alone derives the other from the aspect ratio). path omitted = beside the project file, else <Documents>/Titer Exports. Returns the written path, pixel size, vector flag, missing-panel count, and capped/reason when the export was shrunk.",
+        description = "Export one figure as an image file: format png/jpeg/svg/pdf/tiff/eps/bmp, dpi 100/150/300/600/900/1200 (default 300, ignored for SVG/EPS/PDF); preset publication = TIFF at 300 DPI (an explicit format/dpi wins over the preset). PDF is true vector (falls back to raster when a panel has content that can't be vectorised); EPS is true vector. color_mode color/grayscale/cmyk/monochrome (default color; CMYK only for EPS/PDF/TIFF, monochrome only for TIFF, naive conversion, no ICC profile). Rendered offscreen — the figure need not be open on screen. width_in/height_in override the figure's saved size in inches (one alone derives the other from the aspect ratio). path omitted = beside the project file, else <Documents>/Titer Exports. Returns the written path, pixel size, vector flag, missing-panel count, and capped/reason when the export was shrunk.",
         annotations(
             title = "Export figure",
             read_only_hint = false,
@@ -10737,7 +10751,7 @@ impl TiterMcpServer {
             let color_mode = args.color_mode.as_deref().unwrap_or("color");
             if !EXPORT_COLOR_MODES.contains(&color_mode) {
                 return Err(format!(
-                    "Unknown colour mode “{color_mode}” — the colour modes are color, grayscale, cmyk."
+                    "Unknown colour mode “{color_mode}” — the colour modes are color, grayscale, cmyk, monochrome."
                 ));
             }
             let project_id = self.state.resolve_project(args.project_id.as_deref())?;
@@ -10940,12 +10954,16 @@ impl TiterMcpServer {
     }
 
     /// Export one table's data as CSV (default), XLSX, TXT or Prism XML. Excluded
-    /// cells are written empty, matching what analyses see. Prism XML keeps
-    /// subcolumns, excluded values and row titles; a Nested or Multiple-variables
+    /// cells are written empty by default, matching what analyses see; the
+    /// `excluded_values` option can write the value instead, or the value
+    /// with an asterisk (Prism's Export dialog choices), `decimal_separator`
+    /// picks "." or ",", and `include_column_titles` drops the header row
+    /// — all three for CSV/TXT/XLSX only. Prism XML keeps subcolumns,
+    /// excluded values and row titles; a Nested or Multiple-variables
     /// table has no Prism counterpart and the export fails naming the table.
     #[tool(
         name = "titer_export_table_data",
-        description = "Export one table's data as a file: format csv (default), xlsx, txt (tab-separated), or xml (Prism XML — keeps subcolumns, excluded values and row titles). Excluded cells are written empty, matching what analyses see. path omitted = beside the project file, else <Documents>/Titer Exports. Returns the written path and row count.",
+        description = "Export one table's data as a file: format csv (default), xlsx, txt (tab-separated), or xml (Prism XML — keeps subcolumns, excluded values and row titles). Excluded cells are written empty by default, matching what analyses see; excluded_values \"blank\" (default), \"value\" or \"asterisk\", decimal_separator \".\" (default) or \",\", and include_column_titles (default true) apply to csv/xlsx/txt. path omitted = beside the project file, else <Documents>/Titer Exports. Returns the written path and row count.",
         annotations(
             title = "Export table data",
             read_only_hint = false,
@@ -10958,13 +10976,27 @@ impl TiterMcpServer {
         &self,
         Parameters(args): Parameters<ExportTableDataArgs>,
     ) -> Result<Json<serde_json::Value>, String> {
-        let call_args = serde_json::json!({ "project_id": args.project_id, "table_id": args.table_id, "format": args.format, "path": args.path });
+        let call_args = serde_json::json!({ "project_id": args.project_id, "table_id": args.table_id, "format": args.format, "path": args.path, "excluded_values": args.excluded_values, "decimal_separator": args.decimal_separator, "include_column_titles": args.include_column_titles });
         let result: Result<serde_json::Value, String> = async {
             let format = args.format.as_deref().unwrap_or("csv");
             if !TABLE_DATA_FORMATS.contains(&format) {
                 return Err(format!(
                     "Unknown table format “{format}” — the formats are csv, xlsx, txt, xml."
                 ));
+            }
+            if let Some(excluded_values) = args.excluded_values.as_deref() {
+                if !["blank", "value", "asterisk"].contains(&excluded_values) {
+                    return Err(format!(
+                        "Unknown excluded_values “{excluded_values}” — the choices are blank, value, asterisk."
+                    ));
+                }
+            }
+            if let Some(decimal_separator) = args.decimal_separator.as_deref() {
+                if decimal_separator != "." && decimal_separator != "," {
+                    return Err(format!(
+                        "Unknown decimal_separator “{decimal_separator}” — the choices are \".\" and \",\"."
+                    ));
+                }
             }
             let project_id = self.state.resolve_project(args.project_id.as_deref())?;
             let path = match &args.path {
@@ -10974,7 +11006,7 @@ impl TiterMcpServer {
                     .to_string_lossy()
                     .into_owned(),
             };
-            let job_args = serde_json::json!({ "table_id": args.table_id, "format": format, "path": path });
+            let job_args = serde_json::json!({ "table_id": args.table_id, "format": format, "path": path, "excluded_values": args.excluded_values, "decimal_separator": args.decimal_separator, "include_column_titles": args.include_column_titles });
             self.run_export_job(&project_id, "export-table-data", job_args).await
         }
         .await;
@@ -11328,22 +11360,25 @@ fn resolve_export_preset(
 }
 /// The export colour modes. CMYK exists only for EPS, PDF and TIFF
 /// (PNG/JPEG/SVG/BMP have no CMYK form — the naive print conversion,
-/// K = 1 − max, no ICC profile).
-const EXPORT_COLOR_MODES: &[&str] = &["color", "grayscale", "cmyk"];
+/// K = 1 − max, no ICC profile). Monochrome (1-bit black and white)
+/// exists only for TIFF.
+const EXPORT_COLOR_MODES: &[&str] = &["color", "grayscale", "cmyk", "monochrome"];
 
 /// A colour mode for a format: CMYK is refused for the formats that
 /// have no CMYK form, naming the ones that do.
 fn validate_color_mode(format: &str, color_mode: &str) -> Result<(), String> {
     if !EXPORT_COLOR_MODES.contains(&color_mode) {
         return Err(format!(
-            "Unknown colour mode “{color_mode}” — the colour modes are color, grayscale, cmyk."
+            "Unknown colour mode “{color_mode}” — the colour modes are color, grayscale, cmyk, monochrome."
         ));
     }
     if color_mode == "cmyk" && !matches!(format, "eps" | "pdf" | "tiff") {
         return Err(
-            "CMYK is only available for EPS, PDF and TIFF — PNG, JPEG, SVG and BMP have no CMYK form."
-                .to_string(),
+            "CMYK is only available for EPS, PDF and TIFF — PNG, JPEG, SVG and BMP have no CMYK form.".to_string()
         );
+    }
+    if color_mode == "monochrome" && format != "tiff" {
+        return Err("Monochrome is only available for TIFF — the other formats have no monochrome form.".to_string());
     }
     Ok(())
 }

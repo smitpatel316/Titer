@@ -11,6 +11,13 @@ import { ProjectProvider, useProjectStore } from "../../src/store/use-project-st
 import "../../src/styles.css";
 
 class MockAiTransport implements AiChatTransport {
+  async connectHosted(provider: "openai" | "anthropic" | "gemini", apiKey: string): Promise<string[]> {
+    if (apiKey !== "test-only-key") throw new Error("Invalid test key");
+    return [`${provider}-text`];
+  }
+
+  async disconnectHosted(): Promise<void> {}
+
   async status(): Promise<OllamaStatus> {
     return { version: "0.40.14", cloudDisabled: true, cloudSource: "none" };
   }
@@ -24,7 +31,7 @@ class MockAiTransport implements AiChatTransport {
   }
 
   async chat(
-    _provider: "ollama-local",
+    _provider: "ollama-local" | "openai" | "anthropic" | "gemini",
     _model: string,
     _messages: ChatMessage[],
     events: ChatEvents,

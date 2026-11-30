@@ -38,23 +38,37 @@
 //   un-reencoded PostScript font reads Adobe StandardEncoding, which
 //   leaves the WinAnsi punctuation bytes undefined.
 // - Colour: RGB is the native mode. Grayscale maps every colour to its
-//   luminance (0.299/0.587/0.114). Black-and-white ("bw", seq 217) maps
-//   every colour to black or white by the same luminance (at or above
-//   mid-grey → white) — Prism's "Black and white" display choice for
-//   Send to Office. CMYK is the naive print conversion
+//   luminance (0.299/0.587/0.114). Monochrome maps every colour to black
+//   or white by the same luminance (at or above mid-grey → white) —
+//   Prism's "Black and white" display choice for Send to Office (seq 217,
+//   whose `display` "bw" maps to this mode); as an export colour mode it
+//   is TIFF-only (seq 216 remainder): the raster TIFF encoder thresholds
+//   the luminance to 1 bit, the vector writers refuse it — a vector
+//   EPS/PDF has no 1-bit form. CMYK is the naive print conversion
 //   (K = 1 − max, no ICC profile — documented in the tool text); it is
 //   only offered for EPS/PDF/TIFF, never PNG/JPEG/SVG/BMP (those formats
 //   have no CMYK form — `validateExportColorMode` refuses them).
 
 import { deflate } from "pako";
 
-export type ColorMode = "color" | "grayscale" | "cmyk" | "bw";
+export type ColorMode = "color" | "grayscale" | "cmyk" | "monochrome";
 
 export const COLOR_MODES: { value: ColorMode; label: string }[] = [
   { value: "color", label: "Color" },
   { value: "grayscale", label: "Grayscale" },
   { value: "cmyk", label: "CMYK" },
+  { value: "monochrome", label: "Monochrome" },
 ];
+
+/** The colour modes the export dialog offers for `format` (seq 216):
+ *  TIFF takes all four (Prism also offers monochrome there, and only
+ *  there); EPS/PDF take colour, grayscale and CMYK; the rest take colour
+ *  and grayscale — CMYK has no form for them, monochrome neither. */
+export function colorModesFor(format: string): { value: ColorMode; label: string }[] {
+  if (format === "tiff") return COLOR_MODES;
+  if (format === "eps" || format === "pdf") return COLOR_MODES.filter((m) => m.value !== "monochrome");
+  return COLOR_MODES.filter((m) => m.value !== "cmyk" && m.value !== "monochrome");
+}
 
 export class VectorExportError extends Error {}
 
@@ -160,10 +174,16 @@ export function blackWhiteString(c: Rgb): string {
 }
 
 export function validateExportColorMode(format: string, colorMode: ColorMode): void {
-  if (colorMode !== "color" && colorMode !== "grayscale" && colorMode !== "cmyk" && colorMode !== "bw")
-    throw new Error(`Unknown colour mode “${colorMode}” — the colour modes are color, grayscale, cmyk, bw.`);
+  if (colorMode !== "color" && colorMode !== "grayscale" && colorMode !== "cmyk" && colorMode !== "monochrome")
+    throw new Error(`Unknown colour mode “${colorMode}” — the colour modes are color, grayscale, cmyk, monochrome.`);
   if (colorMode === "cmyk" && format !== "eps" && format !== "pdf" && format !== "tiff")
-    throw new Error(`CMYK is supported for EPS, PDF and TIFF only — ${format} has no CMYK form. Choose color or grayscale.`);
+    throw new Error(
+      `CMYK is supported for EPS, PDF and TIFF only — ${format} has no CMYK form. Choose color or grayscale.`,
+    );
+  if (colorMode === "monochrome" && format !== "tiff")
+    throw new Error(
+      `Monochrome is supported for TIFF only — ${format} has no monochrome form. Choose color or grayscale.`,
+    );
 }
 
 export function grayscaleFigure<T extends { data: unknown[]; layout: object }>(figure: T): T {

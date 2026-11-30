@@ -322,6 +322,7 @@ import { analysisTitle, titleAfterApply } from "../src/stats/index";
 import { droppedPredictorsNote, selectPredictors } from "../src/stats/multiple/predictors";
 import { hclustAvgSilhouette, hclustClusterWithinSs, hclustDistanceMatrix, hclustSuggestedK, hclustWithinSs } from "../src/stats/multiple/hierarchical-clustering";
 import { dendrogramSegments } from "../src/views/graphs/dendrogram";
+import { covarianceHeatmapFigure } from "../src/views/graphs/covariance-heatmap";
 import { compareTwoGroupsSpec } from "../src/stats/column/compare-two-groups";
 import { kruskalWallisSpec } from "../src/stats/column/kruskal-wallis";
 import { anovaSpec } from "../src/stats/column/anova";
@@ -583,7 +584,7 @@ import {
   type ImportChoices,
   type ImportOffer,
 } from "../src/lib/import-choices";
-import { executeExportTableData, tableTextRows, tableToCsv, tableToTxt, tableToXml, tableToXlsx } from "../src/store/mcp-export";
+import { executeExportTableData, resolveTableDataExportOptions, tableTextRows, tableToCsv, tableToTxt, tableToXml, tableToXlsx } from "../src/store/mcp-export";
 import {
   exportTableData,
   serializeTableData,
@@ -601,11 +602,12 @@ import {
 import { executeExportAllGraphs, runExportAllBatch, type ExportJobDeps } from "../src/store/mcp-export";
 import { sampleProject } from "./sample-project";
 import { crc32, deflateSync, inflateSync } from "node:zlib";
-import { decodePng, bmpEncode, packBits, pdfEncode, tiffEncode } from "../src/lib/raster-export";
+import { decodePng, bmpEncode, packBits, pdfEncode, quantizeRgbToPalette, tiffEncode } from "../src/lib/raster-export";
 import {
   COLOR_MODES,
   VectorExportError,
   blackWhiteFigure,
+  colorModesFor,
   grayOf,
   grayscaleFigure,
   parseColor,
@@ -618,7 +620,7 @@ import {
   type ColorMode,
   type Presentation,
 } from "../src/lib/vector-export";
-import { EXPORT_FORMATS, RESOLUTIONS } from "../src/views/graphs/graph-export";
+import { EXPORT_FORMATS, RESOLUTIONS, exportLayout } from "../src/views/graphs/graph-export";
 import { formatFigureLabels, formatLabelForPlotly, labelRuns } from "../src/lib/label-format";
 import type { AnalysisOutcome, AnalysisParams, AnalysisResult, AnalysisType, AnovaParams, ChiSquareGofParams, ComparedCell, DoseResponseSpecialParams, GroupDescriptives, LinearRegressionParams, MonteCarloParams, NonlinearRegressionParams, PlotFunctionParams, RegressionCoefficient, RemoveBaselineParams, RmAnovaParams, SimulationSpec, ThreeWayAnovaParams } from "../src/stats/types";
 import { formatSimulatedValue, simulationRCode, validateSimulationSpec } from "../src/stats/simulation/simulate";
@@ -15960,8 +15962,11 @@ check("fitting a curve asks its kind, then its model, then what to compare", () 
     "model",
     "weights",
     "fitMethod",
+    "convergence",
+    "maxIterations",
     "difficultFitHandling",
     "reportDependency",
+    "dontFit",
     "fitRange",
     "compareWith",
     "compareModel",
@@ -15977,8 +15982,11 @@ check("fitting a curve asks its kind, then its model, then what to compare", () 
       "model",
       "weights",
       "fitMethod",
+      "convergence",
+      "maxIterations",
       "difficultFitHandling",
       "reportDependency",
+      "dontFit",
       "fitRange",
       "compareWith",
       "compareModel",
@@ -15991,7 +15999,7 @@ check("fitting a curve asks its kind, then its model, then what to compare", () 
   );
   deepStrictEqual(
     asked({ y: "A", kind: "dose", model: "homologous-competition-logx" }).map((q) => q.id),
-    ["ys", "kind", "model", "weights", "fitMethod", "difficultFitHandling", "reportDependency", "fitRange", "compareWith", "compareModel", "global", "constrain", "ligandConcentration"],
+    ["ys", "kind", "model", "weights", "fitMethod", "convergence", "maxIterations", "difficultFitHandling", "reportDependency", "dontFit", "fitRange", "compareWith", "compareModel", "global", "constrain", "ligandConcentration"],
   );
   ok(!asked({ y: "A", kind: "dose", model: "sigmoidal-4pl-logx" }).some((q) => q.id === "fitKi"));
   deepStrictEqual(
@@ -16028,6 +16036,7 @@ check("the curve wizard asks about weighting, comparing models and global fits",
     "none",
     "1/y",
     "1/y2",
+    "1/yk",
     "1/x",
     "1/x2",
     "1/sd2",
@@ -19232,6 +19241,8 @@ check("a nonlinear regression on a Multiple Variables table names its X and Y", 
     "model",
     "weights",
     "fitMethod",
+    "convergence",
+    "maxIterations",
     "difficultFitHandling",
     "reportDependency",
     "fitRange",
@@ -24617,7 +24628,7 @@ check("seq 216: the export dialogs offer EPS/BMP and 100 DPI (formats + resoluti
   strictEqual(figureDpi("999"), "600");
   deepStrictEqual(
     COLOR_MODES.map((m) => m.value),
-    ["color", "grayscale", "cmyk"],
+    ["color", "grayscale", "cmyk", "monochrome"],
   );
 });
 
@@ -25878,10 +25889,223 @@ check("seq 216: raster PDF in CMYK/Grayscale uses the matching colour space", ()
   const gray = pdfEncode({ width: 4, height: 3, rgba: fixtureRgba }, 1200, "grayscale");
   const gText = new TextDecoder().decode(gray);
   ok(gText.includes("/ColorSpace /DeviceGray"), "grayscale raster PDF");
-  deepStrictEqual(
-    new Uint8Array(pdfContentBytes(gray).slice(0, 4)),
-    new Uint8Array([76, 150, 29, 255]),
+  deepStrictEqual(new Uint8Array(pdfContentBytes(gray).slice(0, 4)), new Uint8Array([76, 150, 29, 255]));
+});
+
+// ── Seq 216 remainder: 8/24-bit, TIFF monochrome, transparent EPS ───────
+// Pre-fix pins: each failed on the d4b45130 base and passes with the lane.
+// The fixture is 4×3 — red, green, blue, white / white, blue, green, red /
+// black, red, green, blue — five distinct colours, so the 8-bit palette
+// keeps them exactly. The live-Plotly end-to-end proof (a transparent
+// graph exported to EPS/PDF/TIFF from the dialog, and an 8-bit TIFF
+// opened in Preview) is owed on the Mac, as for the seq 216 pins.
+const unpackPackBits = (strip: Uint8Array): number[] => {
+  const out: number[] = [];
+  for (let i = 0; i < strip.length;) {
+    const n = strip[i]!;
+    if (n <= 127) {
+      for (let j = 0; j <= n; j++) out.push(strip[i + 1 + j]!);
+      i += n + 2;
+    } else if (n >= 129) {
+      for (let j = 0; j < 257 - n; j++) out.push(strip[i + 1]!);
+      i += 2;
+    } else i += 1; // 128: no-op
+  }
+  return out;
+};
+
+/** A TIFF's IFD tags by id, with each tag's type, count and value field
+ *  (an offset for values that don't fit inline, e.g. the ColorMap). */
+const readTiffTags = (tiff: Uint8Array) => {
+  const view = new DataView(tiff.buffer);
+  const count = view.getUint16(8, true);
+  const tags = new Map<number, { type: number; count: number; value: number }>();
+  for (let i = 0; i < count; i++) {
+    const at = 10 + i * 12;
+    tags.set(view.getUint16(at, true), {
+      type: view.getUint16(at + 2, true),
+      count: view.getUint32(at + 4, true),
+      value: view.getUint32(at + 8, true),
+    });
+  }
+  return { tags, view };
+};
+
+check("seq 216 remainder: the 8-bit palette keeps ≤256 colours exactly, median-cuts more", () => {
+  const { palette, indices } = quantizeRgbToPalette(fixtureRgb);
+  strictEqual(palette.length, 256 * 3, "the palette is always 256 entries");
+  // First-seen order: red, green, blue, white, black — the rest is padding.
+  deepStrictEqual([...palette.subarray(0, 15)], [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0]);
+  deepStrictEqual([...palette.subarray(15, 18)], [0, 0, 0], "unused entries pad black");
+  deepStrictEqual([...indices], [0, 1, 2, 3, 3, 2, 1, 0, 4, 0, 1, 2]);
+  const expanded = new Uint8Array(fixtureRgb.length);
+  for (let p = 0; p < indices.length; p++) {
+    expanded[p * 3] = palette[indices[p]! * 3]!;
+    expanded[p * 3 + 1] = palette[indices[p]! * 3 + 1]!;
+    expanded[p * 3 + 2] = palette[indices[p]! * 3 + 2]!;
+  }
+  deepStrictEqual(expanded, fixtureRgb, "re-expanding the indices gives the exact pixels");
+  // More than 256 colours: 1024 distinct colours median-cut to 256.
+  const many = new Uint8Array(1024 * 3);
+  for (let i = 0; i < 1024; i++) {
+    many[i * 3] = i % 256;
+    many[i * 3 + 1] = Math.floor(i / 256);
+    many[i * 3 + 2] = 0;
+  }
+  const cut = quantizeRgbToPalette(many);
+  strictEqual(cut.palette.length, 256 * 3);
+  strictEqual(cut.indices.length, 1024);
+  ok(
+    cut.indices.every((v) => v < 256),
+    "every index points at the palette",
   );
+  const used = new Set(cut.indices);
+  ok(used.size > 200, `median-cut uses most of the palette, not a handful (${used.size})`);
+  deepStrictEqual(quantizeRgbToPalette(many), cut, "quantization is deterministic");
+});
+
+check("seq 216 remainder: 8-bit TIFF is a paletted TIFF that re-expands exactly", () => {
+  const tiff = tiffEncode({ width: 4, height: 3, rgba: fixtureRgba }, 300, "color", "8bit");
+  const { tags, view } = readTiffTags(tiff);
+  strictEqual(tags.get(262)?.value, 3, "Photometric: palette");
+  strictEqual(tags.get(277)?.value, 1, "1 sample per pixel");
+  strictEqual(tags.get(258)?.count, 1);
+  strictEqual(tags.get(258)?.value, 8, "8 bits per sample, inline");
+  strictEqual(tags.get(259)?.value, 32773, "still PackBits");
+  strictEqual(tags.get(320)?.type, 3, "ColorMap is SHORT");
+  strictEqual(tags.get(320)?.count, 768, "256 RGB entries");
+  const cmapAt = tags.get(320)!.value;
+  deepStrictEqual(
+    [...Array.from({ length: 15 }, (_, i) => view.getUint16(cmapAt + i * 2, true))],
+    [65535, 0, 0, 0, 65535, 0, 0, 0, 65535, 65535, 65535, 65535, 0, 0, 0],
+    "ColorMap entries are the palette ×257",
+  );
+  const strip = tiff.subarray(tags.get(273)!.value, tags.get(273)!.value + tags.get(279)!.value);
+  deepStrictEqual(unpackPackBits(strip), [0, 1, 2, 3, 3, 2, 1, 0, 4, 0, 1, 2], "the strip is the indices");
+  // Depth is ignored where it has no meaning: grayscale is 8-bit already.
+  deepStrictEqual(
+    tiffEncode({ width: 4, height: 3, rgba: fixtureRgba }, 300, "grayscale", "8bit"),
+    tiffEncode({ width: 4, height: 3, rgba: fixtureRgba }, 300, "grayscale"),
+  );
+});
+
+check("seq 216 remainder: monochrome TIFF is 1-bit packed, thresholded at luma 128", () => {
+  const tiff = tiffEncode({ width: 4, height: 3, rgba: fixtureRgba }, 300, "monochrome");
+  const { tags } = readTiffTags(tiff);
+  strictEqual(tags.get(262)?.value, 1, "Photometric: BlackIsZero");
+  strictEqual(tags.get(277)?.value, 1, "1 sample per pixel");
+  strictEqual(tags.get(258)?.count, 1);
+  strictEqual(tags.get(258)?.value, 1, "1 bit per sample, inline");
+  strictEqual(tags.get(259)?.value, 32773, "still PackBits");
+  ok(!tags.has(320), "no ColorMap for monochrome");
+  const strip = tiff.subarray(tags.get(273)!.value, tags.get(273)!.value + tags.get(279)!.value);
+  // Row 1 red/green/blue/white → 0,1,0,1 = 0x50; row 2 → 1,0,1,0 = 0xA0;
+  // row 3 black/red/green/blue → 0,0,1,0 = 0x20 (luma 76/150/29/255/0).
+  deepStrictEqual(unpackPackBits(strip), [0x50, 0xa0, 0x20]);
+  deepStrictEqual(
+    tiffEncode({ width: 4, height: 3, rgba: fixtureRgba }, 300, "monochrome", "8bit"),
+    tiff,
+    "depth is ignored for monochrome",
+  );
+});
+
+check("seq 216 remainder: monochrome is TIFF-only, and the dialogs offer it per format", () => {
+  validateExportColorMode("tiff", "monochrome");
+  for (const format of ["eps", "pdf", "png", "jpeg", "svg", "bmp"]) {
+    throws(() => validateExportColorMode(format, "monochrome"), /Monochrome is supported for TIFF only/);
+  }
+  throws(() => validateExportColorMode("tiff", "sepia" as ColorMode), /Unknown colour mode/);
+  deepStrictEqual(
+    colorModesFor("tiff").map((m) => m.value),
+    ["color", "grayscale", "cmyk", "monochrome"],
+  );
+  deepStrictEqual(
+    colorModesFor("pdf").map((m) => m.value),
+    ["color", "grayscale", "cmyk"],
+  );
+  deepStrictEqual(
+    colorModesFor("png").map((m) => m.value),
+    ["color", "grayscale"],
+  );
+  // The dialogs offer the per-format modes and the TIFF depth choice.
+  const panel = readFileSync("src/views/graphs/format-panel.tsx", "utf8");
+  ok(panel.includes("colorModesFor(exported.format)"), "graph dialog offers the per-format modes");
+  ok(panel.includes("Colour depth"), "graph dialog offers a colour-depth choice");
+  ok(panel.includes("exported.depth"), "graph dialog carries the depth to Save");
+  const figure = readFileSync("src/views/figures/figure-view.tsx", "utf8");
+  ok(figure.includes("colorModesFor(exportFormat)"), "figure dialog offers the per-format modes");
+  ok(figure.includes("Colour depth"), "figure dialog offers a colour-depth choice");
+  ok(figure.includes("exportDepth"), "figure dialog carries the depth to Export");
+});
+
+check("seq 216 remainder: script RGBlow writes a paletted TIFF instead of upgrading to RGBhi", () => {
+  const low = runScript(scriptDoc(), 'SetPath "/tmp/out"\nGoTo G, 1\nExportTIF "g.tif", 600, RGBlow');
+  strictEqual(low.stopped, false, scriptLog(low));
+  deepStrictEqual(low.effects, [
+    {
+      type: "export-graph",
+      graphId: "g1",
+      format: "tif",
+      dpi: 600,
+      clear: false,
+      mode: "rgblow",
+      path: "/tmp/out/g.tif",
+    },
+  ]);
+  ok(!scriptLog(low).includes("exports as RGBhi"), scriptLog(low));
+  const tiff = encodeTiff(fixtureRgba, 4, 3, { mode: "rgblow", dpi: 300 });
+  const { tags, view } = readTiffTags(tiff);
+  strictEqual(tags.get(262)?.value, 3, "Photometric: palette");
+  strictEqual(tags.get(277)?.value, 1, "1 sample per pixel");
+  strictEqual(tags.get(259)?.value, 1, "script TIFF is uncompressed");
+  strictEqual(tags.get(320)?.count, 768, "256-entry ColorMap");
+  const cmapAt = tags.get(320)!.value;
+  strictEqual(view.getUint16(cmapAt, true), 65535, "first palette entry is red");
+  const strip = tiff.subarray(tags.get(273)!.value, tags.get(273)!.value + tags.get(279)!.value);
+  deepStrictEqual([...strip], [0, 1, 2, 3, 3, 2, 1, 0, 4, 0, 1, 2], "the strip is the raw indices");
+});
+
+check("seq 216 remainder: script CLEAR survives for EPS/PDF instead of being stripped", () => {
+  const eps = runScript(scriptDoc(), 'SetPath "/tmp/out"\nGoTo G, 1\nExportEPS "g.eps", 300, CLEAR');
+  strictEqual(eps.stopped, false, scriptLog(eps));
+  deepStrictEqual(eps.effects, [
+    { type: "export-graph", graphId: "g1", format: "eps", dpi: 300, clear: true, path: "/tmp/out/g.eps" },
+  ]);
+  ok(!scriptLog(eps).includes("has no transparency"), scriptLog(eps));
+  const pdf = runScript(scriptDoc(), 'SetPath "/tmp/out"\nGoTo G, 1\nExportPDF "g.pdf", 300, CLEAR');
+  strictEqual(pdf.stopped, false, scriptLog(pdf));
+  deepStrictEqual(pdf.effects, [
+    { type: "export-graph", graphId: "g1", format: "pdf", dpi: 300, clear: true, path: "/tmp/out/g.pdf" },
+  ]);
+});
+
+check("seq 216 remainder: a transparent graph exports transparent for EPS/PDF, on white for JPEG/BMP", () => {
+  const clear = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)" };
+  const white = { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" };
+  for (const format of ["eps", "pdf", "tiff", "png", "svg"] as const) {
+    strictEqual(exportLayout(clear, format), clear, `${format} keeps a transparent background`);
+    strictEqual(exportLayout(white, format), white, `${format} keeps a white background`);
+  }
+  for (const format of ["jpeg", "bmp"] as const) {
+    deepStrictEqual(
+      exportLayout(clear, format),
+      { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" },
+      `${format} is drawn on white`,
+    );
+  }
+  // The vector writers themselves skip a transparent background paint:
+  // a full-page rect at zero alpha leaves no white fill behind.
+  const transparentSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><rect x="0" y="0" width="640" height="480" fill="rgba(0,0,0,0)"/><path d="M80,420 L580,420" fill="none" stroke="#000000" stroke-width="1"/></svg>`;
+  const whiteSvg = transparentSvg.replace('fill="rgba(0,0,0,0)"', 'fill="#ffffff"');
+  const eps = new TextDecoder().decode(svgToEps(transparentSvg));
+  ok(!eps.includes("1 1 1 setrgbcolor"), "transparent EPS paints no white background");
+  ok(eps.includes("0 0 0 setrgbcolor"), "transparent EPS still draws the black line");
+  const epsWhite = new TextDecoder().decode(svgToEps(whiteSvg));
+  ok(epsWhite.includes("1 1 1 setrgbcolor"), "control: a white background does paint white");
+  const pdf = pdfContentStream(svgToPdf(transparentSvg));
+  ok(!/(^|\n)1 1 1 rg(\n|$)/.test(pdf), "transparent PDF sets no white fill");
+  const pdfWhite = pdfContentStream(svgToPdf(whiteSvg));
+  ok(/(^|\n)1 1 1 rg(\n|$)/.test(pdfWhite), "control: a white background does fill white");
 });
 
 // ── TIFF discoverability (seq 290) ───────────────────────────────────────
@@ -28304,6 +28528,187 @@ check("seq 198 multiple-regression diagnostics: VIF, ANOVA table, AICc, covarian
   );
 });
 
+check("seq 198 multiple-regression diagnostics remainder: residuals, normality, Durbin-Watson, heteroscedasticity, covariance heatmap", async () => {
+  // Same 10-row table as the seq 198 check above (Y = 3 + 2·X1 − X2 +
+  // 0.5·X3 + fixed noise). Every expected value below was computed in
+  // Python (numpy/scipy) before the check was written, not read off the
+  // runner: residuals/standardized residuals/leverage/Cook's distance from
+  // the OLS hat matrix, Durbin–Watson from the residual differences,
+  // Shapiro–Wilk and D'Agostino–Pearson from scipy, Anderson–Darling's
+  // statistic from Stephens' formula with nortest's piecewise P-value
+  // approximation, Kolmogorov–Smirnov's D with the exact P (scipy
+  // method="exact" — R's ks.test uses the exact distribution for n < 100,
+  // not the asymptotic one), and Spearman's rho between |residual| and
+  // fitted with its exact permutation P (n = 10, 10! permutations).
+  // Tolerances: the statistics agree to 1e-9 except Shapiro–Wilk's W and
+  // P (R's Royston implementation and scipy's differ at ~1e-7 at n = 10
+  // and ~5e-6 at n = 24, so 1e-6 for W and 1e-5 for P) and Spearman's P
+  // (R uses the AS 89 approximation to the exact permutation distribution,
+  // so 5e-3 around the exact value).
+  // Prism plots these residuals four ways (vs predicted, |residual| vs
+  // predicted, QQ, vs row) and tests them for normality in four ways; the
+  // per-row table + the four tests + Durbin–Watson + the Spearman
+  // heteroscedasticity test are the numeric half of that, and the
+  // covariance heatmap is the visual half of the covariance matrix.
+  const table: TableData = {
+    columns: ["Title", "Y", "X1", "X2", "X3"],
+    rows: [
+      ["", "5.8", "1", "2", "5"],
+      ["", "7.3", "2", "1", "3"],
+      ["", "8.5", "3", "4", "6"],
+      ["", "8.6", "4", "3", "2"],
+      ["", "10.6", "5", "6", "7"],
+      ["", "12.6", "6", "5", "4"],
+      ["", "13.2", "7", "8", "9"],
+      ["", "12.7", "8", "7", "1"],
+      ["", "14.5", "9", "10", "8"],
+      ["", "19.4", "10", "9", "10"],
+    ],
+  };
+  const params = { dependent: "Y", predictors: ["X1", "X2", "X3"] };
+  const out = await runAnalysis("multiple-regression", table, params);
+  if ("error" in out) throw new Error(out.error);
+  const close = (got: number | null | undefined, want: number, tol: number, what: string) => {
+    if (got == null || Math.abs(got - want) > tol)
+      throw new Error(`${what}: got ${got}, expected ${want} (±${tol})`);
+  };
+  // Per-row residuals: table row number, observed, fitted, residual,
+  // standardized residual (rstandard), leverage (hat diagonal), Cook's D.
+  const fitted = [5.587039106145253, 7.722234636871511, 8.053519553072627, 9.118324022346373, 10.52, 12.120000000000005, 13.521675977653633, 12.445698324022352, 14.917765363128494, 19.193743016759775];
+  const resid = [0.21296089385474648, -0.4222346368715115, 0.44648044692737265, -0.5183240223463734, 0.08000000000000007, 0.4799999999999951, -0.32167597765363354, 0.2543016759776471, -0.41776536312849366, 0.20625698324022324];
+  const rstd = [0.5881175964383063, -1.206095511367696, 1.102015978825143, -1.2988456686698011, 0.1911525884760859, 1.1469155308565024, -0.8060738693900295, 1.0262639397306577, -1.1933292185773512, 0.9940289547010039];
+  const lev = [0.40111731843575404, 0.44022346368715093, 0.2502793296089387, 0.27262569832402284, 0.20000000000000076, 0.2000000000000004, 0.2726256983240219, 0.7195530726256986, 0.44022346368715226, 0.8033519553072641];
+  const cooks = [0.05791592737840155, 0.285997282795047, 0.10135409267483246, 0.1580752754721363, 0.0022837070050692513, 0.082213452182491, 0.06088334878297723, 0.6755699024407579, 0.2799748711680206, 1.0091466926728434];
+  strictEqual(out.residuals?.length, 10);
+  out.residuals?.forEach((r, i) => {
+    strictEqual(r.row, i + 1);
+    close(r.observed, [5.8, 7.3, 8.5, 8.6, 10.6, 12.6, 13.2, 12.7, 14.5, 19.4][i], 1e-9, `resid[${i}].observed`);
+    close(r.fitted, fitted[i], 1e-9, `resid[${i}].fitted`);
+    close(r.residual, resid[i], 1e-9, `resid[${i}].residual`);
+    close(r.standardized, rstd[i], 1e-9, `resid[${i}].standardized`);
+    close(r.leverage, lev[i], 1e-9, `resid[${i}].leverage`);
+    close(r.cooks, cooks[i], 1e-9, `resid[${i}].cooks`);
+  });
+  // Diagnostics on these residuals: DW 3.37 (negative autocorrelation in
+  // row order), SW/AD/KS all non-significant, Spearman non-significant —
+  // and D'Agostino–Pearson untestable: Prism/Titer need n ≥ 20 for it.
+  const d = out.residualDiagnostics;
+  if (!d) throw new Error("residualDiagnostics missing");
+  close(d.durbinWatson, 3.3665580316219383, 1e-9, "Durbin-Watson");
+  close(d.shapiroWilk.statistic, 0.8769248723983765, 1e-6, "Shapiro-Wilk W");
+  close(d.shapiroWilk.p, 0.1202777698636055, 1e-5, "Shapiro-Wilk P");
+  strictEqual(d.dagostinoPearson.statistic, null);
+  strictEqual(d.dagostinoPearson.p, null);
+  close(d.andersonDarling.statistic, 0.5534841033470936, 1e-9, "Anderson-Darling A2");
+  close(d.andersonDarling.p, 0.1144792231753412, 1e-6, "Anderson-Darling P");
+  close(d.kolmogorovSmirnov.statistic, 0.20535677842857203, 1e-9, "Kolmogorov-Smirnov D");
+  close(d.kolmogorovSmirnov.p, 0.7208806502888627, 1e-9, "Kolmogorov-Smirnov P");
+  close(d.heteroscedasticity.rho, -0.24848484848484845, 1e-9, "Spearman rho");
+  close(d.heteroscedasticity.p, 0.49176752645502647, 5e-3, "Spearman P");
+  // R² and adjusted R² are pinned here (not in the seq 198 check above):
+  // they come from the same summary() the diagnostics read, so a
+  // diagnostics change that clobbers it shows up here.
+  const stat = (label: string) => out.stats.find((s) => s.label === label)?.value;
+  close(stat("R squared"), 0.9909388200027252, 1e-9, "R squared");
+  close(stat("Adjusted R squared"), 0.9864082300040877, 1e-9, "Adjusted R squared");
+  // The notes name what the numbers flag: row 10's Cook's distance above
+  // 1 and its leverage above 2p/n, and the high Durbin–Watson.
+  ok(out.notes.includes("Row 10"), `notes should flag row 10, got: ${out.notes}`);
+  ok(out.notes.includes("Cook"), `notes should flag Cook's distance, got: ${out.notes}`);
+  ok(out.notes.includes("leverage"), `notes should flag leverage, got: ${out.notes}`);
+  ok(out.notes.includes("Durbin"), `notes should flag Durbin-Watson, got: ${out.notes}`);
+  // Covariance heatmap: the figure is the covariance matrix itself, on a
+  // diverging scale centred at 0 (zmin/zmax = ∓ the largest |covariance|,
+  // the intercept's variance here).
+  if (!out.covariance) throw new Error("covariance missing");
+  const fig = covarianceHeatmapFigure(out.covariance);
+  deepStrictEqual(fig.x, ["Intercept", "X1", "X2", "X3"]);
+  deepStrictEqual(fig.y, ["Intercept", "X1", "X2", "X3"]);
+  // The cells are the covariance matrix itself (same literals as the
+  // seq 198 check above — the figure pins them independently of the
+  // runner's covariance output).
+  const covWant: number[][] = [
+    [0.142144294809775, -0.026068196477429972, 0.019340919967125503, -0.015136372148185164],
+    [-0.026068196477429965, 0.031755802981596505, -0.0345078706449029, 0.007491739750111839],
+    [0.019340919967125458, -0.0345078706449029, 0.041846717747053265, -0.01085537800526409],
+    [-0.01513637214818514, 0.007491739750111842, -0.010855378005264097, 0.006115705918458643],
+  ];
+  covWant.forEach((row, i) =>
+    row.forEach((value, j) => close(fig.z[i]?.[j], value, 1e-9, `heatmap z[${i}][${j}]`)),
+  );
+  close(fig.zmax, 0.142144294809775, 1e-9, "heatmap zmax");
+  close(fig.zmin, -0.142144294809775, 1e-9, "heatmap zmin");
+
+  // A second, 24-row fit (seeded noise, Y rounded to 4 dp): n ≥ 20, so
+  // D'Agostino–Pearson runs — pin its K2/P from scipy's normaltest, plus
+  // the other diagnostics and the first/last residual rows.
+  const big: TableData = {
+    columns: ["Title", "Y", "X1", "X2", "X3"],
+    rows: [
+      ["", "-0.9216", "1", "10", "8"],
+      ["", "1.4065", "2", "7", "3"],
+      ["", "5.7416", "3", "7", "10"],
+      ["", "4.2307", "4", "9", "5"],
+      ["", "9.4757", "5", "6", "5"],
+      ["", "10.0567", "6", "8", "6"],
+      ["", "10.2349", "7", "9", "6"],
+      ["", "18.7611", "8", "3", "6"],
+      ["", "22.5107", "9", "1", "6"],
+      ["", "23.5956", "10", "4", "10"],
+      ["", "27.0304", "11", "3", "9"],
+      ["", "21.5962", "12", "9", "8"],
+      ["", "22.9837", "13", "10", "8"],
+      ["", "33.9422", "14", "1", "7"],
+      ["", "29.7082", "15", "5", "4"],
+      ["", "30.9441", "16", "9", "10"],
+      ["", "37.5552", "17", "2", "5"],
+      ["", "32.5319", "18", "8", "3"],
+      ["", "42.8875", "19", "2", "9"],
+      ["", "39.0381", "20", "5", "2"],
+      ["", "41.1794", "21", "9", "9"],
+      ["", "45.7264", "22", "4", "7"],
+      ["", "46.4297", "23", "4", "2"],
+      ["", "48.5597", "24", "3", "1"],
+    ],
+  };
+  const bigOut = await runAnalysis("multiple-regression", big, params);
+  if ("error" in bigOut) throw new Error(bigOut.error);
+  const bd = bigOut.residualDiagnostics;
+  if (!bd) throw new Error("big residualDiagnostics missing");
+  close(bd.durbinWatson, 2.5899965954016895, 1e-9, "big Durbin-Watson");
+  close(bd.shapiroWilk.statistic, 0.9759615659713745, 1e-6, "big Shapiro-Wilk W");
+  close(bd.shapiroWilk.p, 0.8114697337150574, 1e-5, "big Shapiro-Wilk P");
+  close(bd.dagostinoPearson.statistic, 0.13883463536186194, 1e-9, "big D'Agostino-Pearson K2");
+  close(bd.dagostinoPearson.p, 0.9329372676125257, 1e-6, "big D'Agostino-Pearson P");
+  close(bd.andersonDarling.statistic, 0.2576863226494446, 1e-9, "big Anderson-Darling A2");
+  close(bd.andersonDarling.p, 0.6887430897469904, 1e-6, "big Anderson-Darling P");
+  close(bd.kolmogorovSmirnov.statistic, 0.10613170562368993, 1e-9, "big Kolmogorov-Smirnov D");
+  close(bd.kolmogorovSmirnov.p, 0.9235821625671725, 1e-9, "big Kolmogorov-Smirnov P");
+  close(bd.heteroscedasticity.rho, 0.11304347826086956, 1e-9, "big Spearman rho");
+  close(bd.heteroscedasticity.p, 0.5989404349055967, 5e-3, "big Spearman P");
+  const bigStat = (label: string) => bigOut.stats.find((s) => s.label === label)?.value;
+  close(bigStat("R squared"), 0.999242239486959, 1e-9, "big R squared");
+  close(bigStat("Adjusted R squared"), 0.9991285754100029, 1e-9, "big Adjusted R squared");
+  strictEqual(bigOut.residuals?.length, 24);
+  const first = bigOut.residuals?.[0];
+  const last = bigOut.residuals?.[23];
+  if (!first || !last) throw new Error("big residuals missing rows");
+  close(first.fitted, -1.33626381624096, 1e-9, "big resid[0].fitted");
+  close(first.residual, 0.41466381624095994, 1e-9, "big resid[0].residual");
+  close(first.standardized, 1.0252481219275704, 1e-9, "big resid[0].standardized");
+  close(first.leverage, 0.1935015029166414, 1e-9, "big resid[0].leverage");
+  close(first.cooks, 0.06304907996737177, 1e-9, "big resid[0].cooks");
+  close(last.fitted, 48.683810701227024, 1e-9, "big resid[23].fitted");
+  close(last.residual, -0.12411070122702483, 1e-9, "big resid[23].residual");
+  close(last.standardized, -0.32108969574243984, 1e-9, "big resid[23].standardized");
+  close(last.leverage, 0.26339448141900756, 1e-9, "big resid[23].leverage");
+  close(last.cooks, 0.009216466506629096, 1e-9, "big resid[23].cooks");
+  // Nothing flags on the big fit (no |standardized| above 3, no leverage
+  // above 2p/n, no Cook's distance above 1), so the notes stay quiet
+  // about individual rows.
+  ok(!bigOut.notes.includes("Row "), `big notes should flag no row, got: ${bigOut.notes}`);
+});
+
 check("a constant or collinear predictor is named, not a crash, in multiple logistic regression (R3-23)", async () => {
   const table = (x2: string[]): TableData => ({
     columns: ["Title", "Y", "X1", "X2"],
@@ -30297,12 +30702,13 @@ check("the Cox wizard asks time, status, covariates, stratifier, ties and interv
     ],
   );
   // Multiple Variables tables offer the scatter plot, the histogram, the
-  // QQ plot, the forest plot, the observed-vs-fitted graph, the scree plot, the scores
+  // QQ plot, the forest plot, the observed-vs-fitted graph, the covariance
+  // heatmap (seq 198 remainder), the scree plot, the scores
   // biplot, the cluster scatter, the dendrogram, the Elbow, Silhouette and Gap plots,
   // the bubble plot, and survival curves.
   deepStrictEqual(
     GRAPH_OPTIONS_BY_TABLE["multiple"].map((o) => o.value),
-    ["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival"],
+    ["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival"],
   );
   // Renaming a column follows the Cox analysis's params.
   const renamed = followTable(
@@ -32648,7 +33054,7 @@ check("row means and totals summarises each row across its data sets", async () 
   );
 });
 
-check("row means and totals runs on a grouped table, across every replicate", async () => {
+check("row means and totals runs on a grouped table, from the data-set means", async () => {
   const grouped: TableData = {
     columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
     rows: [
@@ -32660,30 +33066,99 @@ check("row means and totals runs on a grouped table, across every replicate", as
   };
   const out = await runAnalysis("row-means-totals", grouped, { ys: ["A", "B"] });
   if ("error" in out) throw new Error(out.error);
+  // Mean of means: Day 1 summarises the data-set means [1.5, 3.5], Day 2
+  // [15, 35] — so N is 2 (the data-set count), the total is the sum of the
+  // means, and the SD/SEM/CI/CV, geometric mean and quartiles are over the
+  // means. (Balanced replicates, so the mean itself is unchanged at 2.5/25.)
   deepStrictEqual(
     out.rowMeans?.map((r) => [r.row, r.x, r.n, r.total, r.mean, r.median]),
     [
-      ["Day 1", undefined, 4, 10, 2.5, 2.5],
-      ["Day 2", undefined, 4, 100, 25, 25],
+      ["Day 1", undefined, 2, 5, 2.5, 2.5],
+      ["Day 2", undefined, 2, 50, 25, 25],
     ],
   );
   const close = (got: number | null, want: number) => got != null && Math.abs(got - want) < 1e-9;
   const [first, second] = out.rowMeans ?? [];
-  ok(first && close(first.sd, 1.2909944487358056) && close(first.sem, 0.6454972243679028));
-  ok(first && close(first.ciLow, 0.445739743239121) && close(first.ciHigh, 4.5542602567608785));
-  ok(first && close(first.cv, 51.63977794943222) && close(first.geoMean, 2.213363839400643));
-  // Min/max, quartiles and percentiles (R type 6) of [1, 2, 3, 4], and the
-  // geometric SD with the 95% CI of the geometric mean (t, df 3).
-  ok(first && close(first.min, 1) && close(first.max, 4) && close(first.q1, 1.25) && close(first.q3, 3.75));
-  ok(first && close(first.p10, 1) && close(first.p90, 4));
-  ok(first && close(first.geoSd, 1.8242475707663655) && close(first.geoCiLow, 0.8503745620786809) && close(first.geoCiHigh, 5.760966642265432));
-  ok(second && close(second.sd, 12.909944487358056) && close(second.sem, 6.454972243679028));
-  ok(second && close(second.ciLow, 4.457397432391211) && close(second.ciHigh, 45.54260256760879));
-  ok(second && close(second.cv, 51.639777949432215) && close(second.geoMean, 22.133638394006436));
-  ok(second && close(second.min, 10) && close(second.max, 40) && close(second.q1, 12.5) && close(second.q3, 37.5));
-  ok(second && close(second.p10, 10) && close(second.p90, 40));
-  ok(second && close(second.geoSd, 1.8242475707663655) && close(second.geoCiLow, 8.50374562078681) && close(second.geoCiHigh, 57.609666422654364));
+  ok(first && close(first.sd, 1.4142135623730951) && close(first.sem, 1));
+  // CI and geometric-CI values are webR's, not the textbook's: webR's
+  // qt(0.975, 1) is 12.706204736174693 (see the pooled XY pin's note) —
+  // the textbook 12.706204736432095 is 2.6e-9 off at Day 2's SEM, and the
+  // geometric CI magnifies it further at Day 2's scale.
+  ok(first && close(first.ciLow, -10.206204736174692) && close(first.ciHigh, 15.206204736174692));
+  ok(first && close(first.cv, 56.568542494923804) && close(first.geoMean, 2.29128784747792));
+  // Min/max, quartiles and percentiles (R type 6) of [1.5, 3.5], and the
+  // geometric SD with the 95% CI of the geometric mean (t, df 1).
+  ok(first && close(first.min, 1.5) && close(first.max, 3.5) && close(first.q1, 1.5) && close(first.q3, 3.5));
+  ok(first && close(first.p10, 1.5) && close(first.p90, 3.5));
+  ok(first && close(first.geoSd, 1.8205343606802824) && close(first.geoCiLow, 0.010526535650727881) && close(first.geoCiHigh, 498.739582916529));
+  ok(second && close(second.sd, 14.142135623730951) && close(second.sem, 10));
+  ok(second && close(second.ciLow, -102.06204736174692) && close(second.ciHigh, 152.06204736174692));
+  ok(second && close(second.cv, 56.568542494923804) && close(second.geoMean, 22.9128784747792));
+  ok(second && close(second.min, 15) && close(second.max, 35) && close(second.q1, 15) && close(second.q3, 35));
+  ok(second && close(second.p10, 15) && close(second.p90, 35));
+  ok(second && close(second.geoSd, 1.8205343606802822) && close(second.geoCiLow, 0.10526535650727901) && close(second.geoCiHigh, 4987.395829165287));
   ok(out.notes.includes("“A”, “B”"));
+});
+
+// Row means / totals, pooled mean-of-means (seq 194 remainder): Prism's
+// whole-row rule for multi-subcolumn data sets — first average each data
+// set, then summarise the data-set means. Pinned on Prism's own worked
+// example (Statistics Guide, "Row means and totals"): A {2, 3, 4},
+// B {4, 6}, C {7, 8, 9} give data-set means 3, 5, 8, so the row summary
+// is Mean = 5.333, SD = 2.517, N = 3 — not the pooled eight values
+// (Mean 5.375, SD 2.504, N = 8). Two more rows pin the rule per row: an
+// unbalanced second row, and a third row where one data set holds no
+// value, so it contributes no mean.
+check("row means and totals pooled mode summarises the data-set means, not the pooled values", async () => {
+  const grouped: TableData = {
+    columns: ["Title", "A:Y1", "A:Y2", "A:Y3", "B:Y1", "B:Y2", "B:Y3", "C:Y1", "C:Y2", "C:Y3"],
+    rows: [
+      ["Row 1", "2", "3", "4", "4", "6", "", "7", "8", "9"],
+      ["Row 2", "10", "10", "10", "0", "100", "", "20", "20", "20"],
+      ["Row 3", "6", "6", "6", "", "", "", "12", "12", "12"],
+    ],
+    groups: 3,
+    replicates: 3,
+  };
+  const out = await runAnalysis("row-means-totals", grouped, { ys: ["A", "B", "C"] });
+  if ("error" in out) throw new Error(out.error);
+  // Exact: N is the number of data sets, the total is the sum of the
+  // data-set means, and the mean/median are over those means.
+  deepStrictEqual(
+    out.rowMeans?.map((r) => [r.row, r.x, r.n, r.total, r.mean, r.median]),
+    [
+      ["Row 1", undefined, 3, 16, 5.333333333333333, 5],
+      ["Row 2", undefined, 3, 80, 26.666666666666668, 20],
+      ["Row 3", undefined, 2, 18, 9, 9],
+    ],
+  );
+  // The rest to 1e-9 — except the t-based CIs, to 1e-6: webR's qt differs
+  // from the textbook value in the 10th decimal (see the pooled XY pin's
+  // note), which is ~3e-9 of CI at Row 2's SEM.
+  const close = (got: number | null, want: number | null) =>
+    (got == null && want == null) || (got != null && want != null && Math.abs(got - want) < 1e-9);
+  const closeCI = (got: number | null, want: number | null) =>
+    (got == null && want == null) || (got != null && want != null && Math.abs(got - want) < 1e-6);
+  const expected: [number | null, number | null, number | null, number | null, number | null, number | null, number | null, number | null, number | null, number | null, number | null, number | null, number | null, number | null, number | null][] = [
+    // Row 1, data-set means [3, 5, 8]: SD, SEM, CI low, CI high, %CV,
+    // geometric mean, min, max, q1, q3, p10, p90, geometric SD, geo CI.
+    [2.516611478423583, 1.4529663145135578, -0.9182761462775506, 11.584942812944217, 47.18646522044219, 4.93242414866094, 3, 8, 3, 8, 3, 8, 1.6332243503480317, 1.4582271976010548, 16.683825416448943],
+    // Row 2, data-set means [10, 50, 20].
+    [20.81665999466133, 12.018504251546632, -25.04478346070071, 78.37811679403404, 78.06247497997997, 21.544346900318835, 10, 50, 10, 50, 10, 50, 2.2418311715664743, 2.8999294925730887, 160.0586788575444],
+    // Row 3, data-set means [6, 12] (B holds nothing, so no third mean).
+    [4.242640687119285, 3, -29.118614209296283, 47.11861420929628, 47.14045207910316, 8.48528137423857, 6, 12, 6, 12, 6, 12, 1.6325269194381529, 0.10379868936934417, 693.6503768732979],
+  ];
+  ok(out.rowMeans?.length === expected.length);
+  out.rowMeans?.forEach((r, i) => {
+    const [sd, sem, lo, hi, cv, gm, min, max, q1, q3, p10, p90, gsd, glo, ghi] = expected[i];
+    ok(
+      close(r.sd, sd) && close(r.sem, sem) && closeCI(r.ciLow, lo) && closeCI(r.ciHigh, hi) && close(r.cv, cv) && close(r.geoMean, gm) &&
+        close(r.min, min) && close(r.max, max) && close(r.q1, q1) && close(r.q3, q3) && close(r.p10, p10) && close(r.p90, p90) &&
+        close(r.geoSd, gsd) && closeCI(r.geoCiLow, glo) && closeCI(r.geoCiHigh, ghi),
+      `row ${i + 1}: got sd ${r.sd} sem ${r.sem} CI ${r.ciLow}–${r.ciHigh} CV ${r.cv} gm ${r.geoMean} min ${r.min} max ${r.max} q1 ${r.q1} q3 ${r.q3} p10 ${r.p10} p90 ${r.p90} gsd ${r.geoSd} geoCI ${r.geoCiLow}–${r.geoCiHigh}`,
+    );
+  });
+  ok(out.notes.includes("mean of means"));
 });
 
 // Row means / totals, per-column mode (seq 194): each row summarised
@@ -43546,6 +44021,26 @@ check("the release pipeline builds webr-repo/, and the CSP allows the CDN fallba
   );
 });
 
+// ── CSP: the LabForge plugin fetch must reach labforge.smitpatel.net ──────
+// titer.fetch runs in the app window, so the webview CSP applies: R1's host
+// fetch (src/plugins/host-fetch.ts) and the allowlist wiring were fine, but
+// connect-src did not list labforge.smitpatel.net, so WebKit blocked the
+// fetch before any network happened and the plugin took its status-0 branch
+// ("Could not reach your LabForge server") — three Pair attempts failed
+// identically on 2.0.14 while curl from the Mac reached the Pi and the Pi
+// audit showed no pair request ever arrived. Same failure mode as the webR
+// CDN fallback pinned above. This pins the LabForge origin in connect-src.
+check("the CSP allows the LabForge origin, so the plugin fetch reaches the server (CSP-labforge)", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const conf = JSON.parse(readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8")) as {
+    app: { security: { csp: Record<string, string> } };
+  };
+  ok(
+    conf.app.security.csp["connect-src"]?.includes("https://labforge.smitpatel.net"),
+    "tauri.conf.json connect-src must include https://labforge.smitpatel.net",
+  );
+});
+
 // ── R3-17: the engine window can show dialogs ─────────────────────────────
 // With no project window open, the hidden engine window sets the menu bar
 // (engine.ts), so "Check for Updates…" and the missing-file alert
@@ -49000,7 +49495,9 @@ check("export-164: the export goes through the save dialog and honours cancel", 
 check("export-164: the File menu offers Export Table Data in CSV, XLSX, TXT and Prism XML", () => {
   const menu = readFileSync("src/app-menu.ts", "utf8");
   ok(menu.includes("Export Table Data"), "File menu has no Export Table Data item");
-  ok(menu.includes("exportTableData"), "File menu never calls the table-data export");
+  // The menu opens the export dialog (seq 164 remainder); the dialog
+  // itself calls exportTableData once the options are chosen.
+  ok(menu.includes('kind: "export-table-data"'), "File menu never opens the export dialog");
   ok(menu.includes("hasTable"), "Export Table Data is not gated on having a table");
   const exporter = readFileSync("src/views/tables/table-data-export.ts", "utf8");
   ok(exporter.includes("TABLE_DATA_EXPORT_FORMATS"), "exporter has no format list");
@@ -49012,6 +49509,164 @@ check("export-164: the File menu offers Export Table Data in CSV, XLSX, TXT and 
     ["csv", "xlsx", "txt", "xml"],
     "UI formats differ from the MCP export's csv/xlsx/txt/xml",
   );
+});
+
+// Seq 164 remainder — the Export dialog's options (Prism parity): how
+// excluded values are written, which decimal separator, and whether the
+// column titles are written at all. Prism's Export dialog offers the
+// same three excluded-values choices as its copy preference — blank (as
+// if missing), the value, or the value followed by an asterisk — for the
+// plain-text formats, and the separator you choose in the Export dialog
+// is the one the export uses (GraphPad Prism 8 user guide, "Excluding
+// or highlighting values"; Prism 7 guide, "Specifying decimal places").
+// Prism XML is a machine format: it always keeps the excluded marker
+// and the titles, whatever the text-format options say.
+check("export-164-dialog-opts: excluded values, decimal separator and column titles are export options", async () => {
+  const data = EXPORT_164_DATA;
+  // Defaults: blank excluded cells, titles on, the stored separator —
+  // the existing export-164 pins cover the default bytes.
+  deepStrictEqual(resolveTableDataExportOptions(), {
+    excludedValues: "blank",
+    decimalSeparator: ".",
+    includeColumnTitles: true,
+  });
+  // Excluded values as the value, and as the value with an asterisk.
+  strictEqual(
+    await serializeTableData(data, "My: Table", "csv", "column", { excludedValues: "value" }),
+    'Title,ID,Value\ns1,0123,1.5\n"a, b","x""y",9.9',
+  );
+  strictEqual(
+    await serializeTableData(data, "My: Table", "csv", "column", { excludedValues: "asterisk" }),
+    'Title,ID,Value\ns1,0123,1.5\n"a, b","x""y",9.9*',
+  );
+  strictEqual(
+    await serializeTableData(data, "My: Table", "txt", "column", { excludedValues: "asterisk" }),
+    'Title\tID\tValue\ns1\t0123\t1.5\na, b\t"x""y"\t9.9*',
+  );
+  const starred = await parseXlsx(
+    (await serializeTableData(data, "My: Table", "xlsx", "column", { excludedValues: "asterisk" })) as Uint8Array,
+  );
+  deepStrictEqual(starred.sheet.rows, [
+    ["Title", "ID", "Value"],
+    ["s1", "0123", "1.5"],
+    ["a, b", 'x"y', "9.9*"],
+  ]);
+  // The dialog's decimal separator beats the stored preference. The
+  // excluded cell stays blank here (the default) — only the 1.5 takes
+  // the comma; the 9.9 is excluded, so it is empty, not "9,9".
+  strictEqual(
+    await serializeTableData(data, "My: Table", "csv", "column", { decimalSeparator: "," }),
+    'Title,ID,Value\ns1,0123,"1,5"\n"a, b","x""y",',
+  );
+  strictEqual(
+    await serializeTableData(data, "My: Table", "txt", "column", { decimalSeparator: "," }),
+    'Title\tID\tValue\ns1\t0123\t1,5\na, b\t"x""y"\t',
+  );
+  // No column titles: the header row is gone from every plain-text format.
+  strictEqual(
+    await serializeTableData(data, "My: Table", "csv", "column", { includeColumnTitles: false }),
+    's1,0123,1.5\n"a, b","x""y",',
+  );
+  strictEqual(
+    await serializeTableData(data, "My: Table", "txt", "column", { includeColumnTitles: false }),
+    's1\t0123\t1.5\na, b\t"x""y"\t',
+  );
+  const noTitles = await parseXlsx(
+    (await serializeTableData(data, "My: Table", "xlsx", "column", { includeColumnTitles: false })) as Uint8Array,
+  );
+  deepStrictEqual(noTitles.sheet.rows, [
+    ["s1", "0123", "1.5"],
+    ["a, b", 'x"y'],
+  ]);
+  // The options combine: comma separator, asterisked excluded value, no titles.
+  strictEqual(
+    await serializeTableData(data, "My: Table", "csv", "column", {
+      excludedValues: "asterisk",
+      decimalSeparator: ",",
+      includeColumnTitles: false,
+    }),
+    's1,0123,"1,5"\n"a, b","x""y","9,9*"',
+  );
+  // Prism XML ignores the text-format options: the excluded marker stays.
+  const xml = new TextDecoder().decode(
+    (await serializeTableData(data, "My: Table", "xml", "column", {
+      excludedValues: "value",
+      includeColumnTitles: false,
+    })) as Uint8Array,
+  );
+  ok(xml.includes('<d Excluded="1">9.9</d>'), "xml dropped the excluded marker for a text-format option");
+  ok(xml.includes("<Title>My: Table</Title>"), "xml dropped the table title for a text-format option");
+  // exportTableData honours the options through the save dialog.
+  const written: { path: string; bytes: string | Uint8Array }[] = [];
+  const io = {
+    pickSavePath: async () => "/exports/opts.csv",
+    writeFile: async (path: string, bytes: string | Uint8Array) => {
+      written.push({ path, bytes });
+    },
+    alert: async () => {},
+  };
+  await exportTableData(EXPORT_164_NODE as never, "csv", io, { includeColumnTitles: false });
+  strictEqual(written.length, 1);
+  strictEqual(written[0].bytes, 's1,0123,1.5\n"a, b","x""y",');
+  // The MCP job carries the same three options, and rejects bad values plainly.
+  const jobDeps = {
+    getState: () => ({
+      nodes: { table_1: EXPORT_164_NODE },
+      rootOrder: ["table_1"],
+      childOrder: { table_1: [] as string[] },
+      activeNodeId: "table_1",
+    }),
+    io: {
+      writeFile: async (path: string, bytes: string | Uint8Array) => {
+        written.push({ path, bytes });
+      },
+    },
+  };
+  const job = {
+    job_id: "job-164-opts",
+    action: "export-table-data",
+    project_id: "project-1",
+    status: "queued",
+    args: {
+      table_id: "table_1",
+      format: "csv",
+      path: "/exports/opts.csv",
+      excluded_values: "asterisk",
+      decimal_separator: ",",
+      include_column_titles: false,
+    },
+  };
+  const out = await executeExportTableData(job as never, jobDeps as never);
+  strictEqual((out.result as { excluded_values: string }).excluded_values, "asterisk");
+  strictEqual((out.result as { decimal_separator: string }).decimal_separator, ",");
+  strictEqual((out.result as { include_column_titles: boolean }).include_column_titles, false);
+  strictEqual(written[written.length - 1].bytes, 's1,0123,"1,5"\n"a, b","x""y","9,9*"');
+  await rejects(
+    executeExportTableData(
+      { ...job, args: { table_id: "table_1", format: "csv", path: "/x", excluded_values: "drop" } } as never,
+      jobDeps as never,
+    ),
+    /excluded_values/,
+  );
+  await rejects(
+    executeExportTableData(
+      { ...job, args: { table_id: "table_1", format: "csv", path: "/x", decimal_separator: ";" } } as never,
+      jobDeps as never,
+    ),
+    /decimal_separator/,
+  );
+  // The dialog itself: the File menu opens it (one per format), it offers
+  // all three options, and the shell renders it.
+  const menu = readFileSync("src/app-menu.ts", "utf8");
+  ok(menu.includes('kind: "export-table-data"'), "File menu never opens the export dialog");
+  const dialog = readFileSync("src/components/table-data-export-dialog.tsx", "utf8");
+  ok(dialog.includes("TableDataExportDialog"), "export dialog has no TableDataExportDialog component");
+  ok(dialog.includes("Excluded values"), "export dialog has no excluded-values control");
+  ok(dialog.includes("Decimal separator"), "export dialog has no decimal-separator control");
+  ok(dialog.includes("Include column titles"), "export dialog has no column-titles control");
+  ok(dialog.includes("exportTableData"), "export dialog never calls the table-data export");
+  const shell = readFileSync("src/components/app-shell.tsx", "utf8");
+  ok(shell.includes("TableDataExportDialog"), "app shell never renders the export dialog");
 });
 
 // ── Linked paste (seq 168) ─────────────────────────────────────────────
@@ -52641,6 +53296,32 @@ check("audit: reordered plugin permissions retain the correct descriptions and g
   ]);
   ok(choices[0]?.description.startsWith("Read the open table"));
   ok(choices[1]?.description.startsWith("Save files"));
+});
+
+check("TITER-521: reordered network and table permissions keep their descriptions and grants", async () => {
+  const { validatePluginManifest } = await import("../src/plugins/manifest");
+  const parsed = validatePluginManifest(
+    m3Manifest({ permissions: ["network", "read-table"], networkHosts: ["https://example.com"] }),
+  );
+  if ("errors" in parsed) throw new Error(parsed.errors.join(", "));
+
+  const { manifest } = parsed;
+  deepStrictEqual(manifest.permissions, ["network", "read-table"]);
+  const rows = permissionChoices(manifest);
+  strictEqual(rows.length, 2);
+  ok(rows.every((row) => !row.granted), "no permissions are granted by default");
+  const readChoice = rows.find((row) => row.description.startsWith("Read the open table"));
+  const networkChoice = rows.find((row) => row.description.startsWith("Access the network"));
+  ok(readChoice);
+  strictEqual(readChoice.permission, "read-table");
+  strictEqual(networkChoice?.permission, "network");
+
+  const reviewed = permissionChoices(manifest, [readChoice.permission]);
+  deepStrictEqual(
+    reviewed.filter((row) => row.granted).map((row) => row.permission),
+    ["read-table"],
+  );
+  deepStrictEqual(grantSubsetIsValid(manifest, [readChoice.permission]), { ok: true, granted: ["read-table"] });
 });
 
 check("m3 guard: a granted permission allows, an undeclared command denies, an ungranted declared permission denies", async () => {
@@ -57039,61 +57720,6 @@ check("r2-96 webr: the claim-timeout release is ownership-checked — a foreign 
   strictEqual(freed["deming"], 1, "the owner's own release must free the claim");
 });
 
-// BUG-REPORT Round 2 #90: `ensurePackages` checked only `status ===
-// "failed"` after awaiting a joined in-flight batch, so an evicted joined
-// batch settling while a retry had flipped the packages back to "loading"
-// resolved as success while packages were still loading — and the
-// downstream `library(...)` failed. It now loops until every wanted
-// package is `ready` (joining the retry's batch), throwing only on a
-// terminal `failed` or a spent deadline. Runtime half: a stub engine
-// (claim evals always win, install evals reject after 600 ms) runs the
-// exact interleaving — A times out and evicts, B joins A's batch, C
-// retries and flips the state back to loading — and B must reject, not
-// resolve. This pin leaves `connectR` stubbed — the #89-closeout pin
-// below re-stubs it and runs last; nothing after it needs the live engine
-// (the runner only tallies and exits).
-check("r2-90 webr: ensurePackages does not resolve until every package is ready (evicted joined batch)", async () => {
-  const webr = readFileSync("src/stats/webr.ts", "utf8");
-  const ensureFn = webr.slice(webr.indexOf("export async function ensurePackages"), webr.indexOf("/** B2 — evict every package"));
-  ok(
-    /while \(!wanted\.every\(\(n\) => stateOf\(n\)\.status === "ready"\)\)/.test(ensureFn),
-    "ensurePackages must loop until every wanted package is ready",
-  );
-
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  connectR(async (code: string): Promise<RVector> => {
-    if (code.includes("webr::install")) {
-      await sleep(600);
-      throw new Error("stub install failure");
-    }
-    if (code.includes("c(released=1)")) return { released: 1 };
-    if (code.includes(".helix_install_claims")) return { survival: 1 };
-    return {};
-  });
-  const outcome: Record<string, string> = {};
-  const a = ensurePackages(["survival"], { timeoutMs: 300 }).then(
-    () => { outcome.A = "resolved"; },
-    (e: unknown) => { outcome.A = `rejected:${e instanceof Error ? e.name : e}`; },
-  );
-  await sleep(50);
-  const b = ensurePackages(["survival"], { timeoutMs: 5000 }).then(
-    () => { outcome.B = "resolved"; },
-    (e: unknown) => { outcome.B = `rejected:${e instanceof Error ? e.name : e}`; },
-  );
-  await sleep(300); // t=350: A has timed out + evicted; C retries.
-  const c = ensurePackages(["survival"], { timeoutMs: 5000 }).then(
-    () => { outcome.C = "resolved"; },
-    (e: unknown) => { outcome.C = `rejected:${e instanceof Error ? e.name : e}`; },
-  );
-  await Promise.allSettled([a, b, c]);
-  ok(outcome.A?.startsWith("rejected:"), `A must time out and reject, got ${outcome.A}`);
-  ok(outcome.C?.startsWith("rejected:"), `the retry C must reject on its failed install, got ${outcome.C}`);
-  ok(
-    outcome.B?.startsWith("rejected:"),
-    `the joined caller B must not resolve while the retry is still loading, got ${outcome.B} (status ${packageStatus("survival").status})`,
-  );
-});
-
 // BUG-REPORT #89 closeout: the R-side claim/release codegen was already
 // ownership-checked (r2-89/r2-96 above), but the WINDOW-side `claimTokens`
 // map was not — `claimTokens.delete(n)` ran unconditionally in four
@@ -57248,77 +57874,6 @@ check("r2-89-closeout webr: claim-token deletes are ownership-checked; installBa
   ok(!installFn.includes("claimTokens.delete"), "installBatch must not touch claimTokens except through dropClaimToken");
   ok(installFn.includes("dropClaimToken(n, ownedTokens.get(n))"), "installBatch must drop only its own won token on completion");
 });
-// BUG-REPORT Round 2 #90 (closeout): the post-batch loop above handles
-// `failed` and `loading` but has no branch for a package that went back to
-// `not-loaded` — `resetR()` clears `states`, and a second `resetR()` (a
-// second stuck-eval grace expiry, a repeated engine-restart broadcast)
-// wipes even the `failed` marking the first one left. A caller resuming
-// into the loop with its package idle — not `ready`, not `failed`, not
-// `loading`, no batch in flight — polled 100 ms until its deadline instead
-// of reinstalling. Runtime half: a stub engine (claim evals win, install
-// evals succeed after 300 ms) runs the exact interleaving — the install
-// starts, two back-to-back `resetR()` calls idle the package, and the
-// caller must resolve promptly by reinstalling, not spin to its timeout.
-// This pin runs after the r2-90 pin and leaves `connectR` stubbed like it.
-check("r2-90 closeout webr: ensurePackages reinstalls after resetR idles its batch (no idle spin)", async () => {
-  const webr = readFileSync("src/stats/webr.ts", "utf8");
-  const ensureFn = webr.slice(webr.indexOf("export async function ensurePackages"), webr.indexOf("/** B2 — evict every package"));
-  ok(
-    /stateOf\(n\)\.status === "not-loaded"/.test(ensureFn),
-    "ensurePackages must handle a package back at not-loaded (idled by resetR) instead of polling to the deadline",
-  );
-
-  // Hermetic start: earlier checks in the full suite leave "survival"
-  // `ready` (a real install runs earlier in the suite, and the r2-89
-  // checks just above install it too), and ensurePackages correctly
-  // short-circuits an already-ready package — so without this reset the
-  // install below never enters "loading" and the poll below can never
-  // pass. resetR() wipes the package states to not-loaded (as the two
-  // resetR() calls below already rely on); the mock engine is connected
-  // after it, so the reset cannot disturb the mock.
-  resetR();
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  connectR(async (code: string): Promise<RVector> => {
-    if (code.includes("webr::install")) {
-      await sleep(300);
-      return { survival: 1 };
-    }
-    if (code.includes("c(released=1)")) return { released: 1 };
-    if (code.includes(".helix_install_claims")) return { survival: 1 };
-    return {};
-  });
-  const started = Date.now();
-  let outcome = "pending";
-  const p = ensurePackages(["survival"], { timeoutMs: 5000 }).then(
-    () => { outcome = "resolved"; },
-    (e: unknown) => { outcome = `rejected:${e instanceof Error ? e.name : e}`; },
-  );
-  // The install must be running before the resets idle it (poll, don't
-  // assume a fixed startup latency on a loaded box).
-  for (let i = 0; i < 200 && packageStatus("survival").status !== "loading"; i++) {
-    await sleep(10);
-  }
-  strictEqual(packageStatus("survival").status, "loading", "the install must be running before the resets");
-  resetR();
-  strictEqual(packageStatus("survival").status, "failed", "the first resetR marks the in-flight package failed");
-  resetR();
-  strictEqual(
-    packageStatus("survival").status,
-    "not-loaded",
-    "the second resetR wipes the failed marking: the package is idle",
-  );
-  // Prompt means the reinstall (~300 ms after the first install's
-  // remainder), far inside the 5000 ms deadline the old loop spun to.
-  await sleep(2500);
-  ok(
-    outcome === "resolved",
-    `the idled caller must resolve promptly by reinstalling, got ${outcome} after 2500 ms (status ${packageStatus("survival").status})`,
-  );
-  strictEqual(packageStatus("survival").status, "ready", "the reinstall must leave survival ready");
-  ok(Date.now() - started < 3000, `the idled caller must resume promptly, took ${Date.now() - started} ms`);
-  await p;
-});
-
 
 // ── Cloud / Box (BUG-REPORT.md Round 2 Issues 9, 10, 45) ────────────────
 // Pins for the cycle-44 fix lane (Plane seq 473, 474, 500). Each check
@@ -59555,6 +60110,384 @@ check(
   },
 );
 
+// ── Seq 200 remainder: nonlinear fitting completion ────────────────────
+// Pre-fix-fail pins (Nov 26): one per sub-item — convergence criteria +
+// max iterations, general 1/Y^K weighting, fit-means vs fit-replicates,
+// cleaned-data table, "don't fit" initial-values curve. Each fails on the
+// pre-fix code (the param is ignored or the option does not exist) and
+// passes once the feature lands.
+
+// Seq 200 (a): convergence criteria + max iterations — the fit's
+// nls.control is hardcoded (maxiter=200, tol=1e-5); Prism's Method tab
+// offers Quick / Medium / Strict convergence and a max-iterations cap
+// (Prism default 1000). A tiny cap must stop the fit, a bogus value must
+// be refused, and a non-default setting must be named in the notes.
+check("seq 200: nonlinear convergence criteria and max iterations are honoured", async () => {
+  const doseLog: TableData = {
+    columns: ["Title", "X", "Response"],
+    rows: [
+      ["", "-3", "2.1"],
+      ["", "-2.5", "3.4"],
+      ["", "-2", "8.2"],
+      ["", "-1.5", "19.5"],
+      ["", "-1", "41.2"],
+      ["", "-0.5", "68.9"],
+      ["", "0", "86.1"],
+      ["", "0.5", "94.2"],
+      ["", "1", "97.8"],
+      ["", "1.5", "99.1"],
+    ],
+  };
+  const base = await runAnalysis("nonlinear-regression", doseLog, { model: "sigmoidal-4pl-logx" });
+  ok(!("error" in base) && base.coefficients, `baseline 4PL failed: ${"error" in base ? base.error : ""}`);
+  const baseBottom = base.coefficients?.find((c) => c.term === "Bottom")?.estimate;
+  // A one-iteration cap cannot converge the fit.
+  const capped = await runAnalysis("nonlinear-regression", doseLog, { model: "sigmoidal-4pl-logx", maxIterations: 1 });
+  ok("error" in capped && /iteration/i.test(capped.error), `maxIterations 1 should stop the fit, got ${JSON.stringify(capped)}`);
+  // A non-positive or non-integer cap is refused before R runs.
+  deepStrictEqual(await runAnalysis("nonlinear-regression", doseLog, { model: "sigmoidal-4pl-logx", maxIterations: 0 }), {
+    error: "Maximum iterations must be a whole number of at least 1.",
+  });
+  deepStrictEqual(await runAnalysis("nonlinear-regression", doseLog, { model: "sigmoidal-4pl-logx", maxIterations: 2.5 }), {
+    error: "Maximum iterations must be a whole number of at least 1.",
+  });
+  // An unknown convergence level is refused, not defaulted.
+  deepStrictEqual(
+    await runAnalysis("nonlinear-regression", doseLog, { model: "sigmoidal-4pl-logx", convergence: "bogus" as never }),
+    { error: "Choose a convergence criteria: quick, medium, or strict." },
+  );
+  // A loose-but-sufficient cap + quick convergence still converges — close
+  // to the same values (not exactly: quick stops early by design, so the
+  // 5-iteration fit lands ~1e-4 off the baseline — the cap bites, and the
+  // fit stays close) — and the notes name the non-default settings.
+  const quick = await runAnalysis("nonlinear-regression", doseLog, {
+    model: "sigmoidal-4pl-logx",
+    maxIterations: 5,
+    convergence: "quick",
+  });
+  ok(!("error" in quick) && quick.coefficients, `quick 5-iteration fit failed: ${"error" in quick ? quick.error : ""}`);
+  const quickBottom = quick.coefficients?.find((c) => c.term === "Bottom")?.estimate;
+  ok(
+    quickBottom != null && baseBottom != null && Math.abs(quickBottom - baseBottom) < 1e-3,
+    `quick fit moved Bottom: ${quickBottom} vs ${baseBottom}`,
+  );
+  ok(quick.notes.includes("Maximum iterations: 5"), `notes should name the cap: ${quick.notes}`);
+  ok(quick.notes.includes("quick"), `notes should name quick convergence: ${quick.notes}`);
+});
+
+// Seq 200 (b): general 1/Y^K weighting — Prism's seventh weighting choice
+// ("Weight by 1/Y^K", general weighting). K=2 must equal 1/Y² and K=1 must
+// equal 1/Y on the same data; a missing or non-positive K is refused.
+check("seq 200: general 1/Y^K weighting (K=2 equals 1/Y², K=1 equals 1/Y)", async () => {
+  const xs = [-3, -2.5, -2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5];
+  // Heteroscedastic noise (scatter grows with Y), so the weighting moves the fit.
+  const eps = [0.02, -0.03, 0.01, 0.04, -0.02, 0.03, -0.01, 0.02, -0.04, 0.01];
+  const curve = (x: number) => 2 + 98 / (1 + 10 ** (-1 - x));
+  const table: TableData = {
+    columns: ["Title", "X", "Response"],
+    rows: xs.map((x, i) => ["", String(x), String(curve(x) * (1 + eps[i]))]),
+  };
+  const coefs = (r: AnalysisOutcome) => {
+    if ("error" in r) throw new Error(`fit failed: ${r.error}`);
+    return r.coefficients!.map((c) => c.estimate);
+  };
+  const close = (a: (number | null)[], b: (number | null)[], label: string) => {
+    ok(a.length === b.length, `${label}: different coefficient counts`);
+    a.forEach((v, i) => {
+      ok(v != null && b[i] != null && Math.abs(v - b[i]!) < 1e-9, `${label}: coefficient ${i} differs: ${v} vs ${b[i]}`);
+    });
+  };
+  const y2 = await runAnalysis("nonlinear-regression", table, { model: "sigmoidal-4pl-logx", weights: "1/y2" });
+  const yk2 = await runAnalysis("nonlinear-regression", table, {
+    model: "sigmoidal-4pl-logx",
+    weights: "1/yk",
+    weightExponent: 2,
+  });
+  close(coefs(yk2), coefs(y2), "1/Y^2 vs 1/Y²");
+  const y1 = await runAnalysis("nonlinear-regression", table, { model: "sigmoidal-4pl-logx", weights: "1/y" });
+  const yk1 = await runAnalysis("nonlinear-regression", table, {
+    model: "sigmoidal-4pl-logx",
+    weights: "1/yk",
+    weightExponent: 1,
+  });
+  close(coefs(yk1), coefs(y1), "1/Y^1 vs 1/Y");
+  // A fractional K is a genuinely different weighting — it must move the fit
+  // away from the unweighted one.
+  const unweighted = await runAnalysis("nonlinear-regression", table, { model: "sigmoidal-4pl-logx" });
+  const yk15 = await runAnalysis("nonlinear-regression", table, {
+    model: "sigmoidal-4pl-logx",
+    weights: "1/yk",
+    weightExponent: 1.5,
+  });
+  const moved = coefs(yk15).some((v, i) => v != null && coefs(unweighted)[i] != null && Math.abs(v - coefs(unweighted)[i]!) > 1e-6);
+  ok(moved, "1/Y^1.5 should move the fit away from the unweighted one");
+  ok(!("error" in yk15) && yk15.notes.includes("1/Y^1.5"), `notes should name the scheme: ${"error" in yk15 ? yk15.error : yk15.notes}`);
+  // A missing or non-positive K is refused before R runs.
+  deepStrictEqual(await runAnalysis("nonlinear-regression", table, { model: "sigmoidal-4pl-logx", weights: "1/yk" }), {
+    error: "Weighting by 1/Y^K needs the exponent K (greater than 0).",
+  });
+  deepStrictEqual(
+    await runAnalysis("nonlinear-regression", table, { model: "sigmoidal-4pl-logx", weights: "1/yk", weightExponent: 0 }),
+    { error: "Weighting by 1/Y^K needs the exponent K (greater than 0)." },
+  );
+  // An unknown weighting scheme is refused, never silently unweighted.
+  deepStrictEqual(
+    await runAnalysis("nonlinear-regression", table, { model: "sigmoidal-4pl-logx", weights: "1/y3" as never }),
+    { error: "Choose a weighting scheme: none, 1/Y, 1/Y², 1/X, 1/X², 1/SD², or 1/Y^K." },
+  );
+  // 1/Y^K is nonlinear-only: linear regression refuses it cleanly instead
+  // of emitting R code for an exponent it never fits.
+  deepStrictEqual(await runAnalysis("linear-regression", table, { forceOrigin: false, weights: "1/yk" as never }), {
+    error:
+      "Weighting by 1/Y^K needs the exponent K, which linear regression doesn't fit — use nonlinear regression with the same weighting.",
+  });
+});
+
+// Seq 200 (c): fit the means vs fit the replicates — Prism's Method-tab
+// choice for replicate data. Fitting the means must equal fitting a table
+// holding the row means, with N = rows (not replicate points).
+check("seq 200: fitting the means of replicates equals fitting the row means", async () => {
+  const repTable: TableData = {
+    columns: ["Title", "X", "A:Y1", "A:Y2", "A:Y3"],
+    groups: 1,
+    replicates: 3,
+    rows: [
+      ["", "-2", "10", "11", "9"],
+      ["", "-1", "40", "42", "38"],
+      ["", "0", "70", "71", "69"],
+      ["", "1", "90", "91", "89"],
+      ["", "2", "98", "99", "97"],
+    ],
+  };
+  const meansTable: TableData = {
+    columns: ["Title", "X", "Mean"],
+    rows: [
+      ["", "-2", "10"],
+      ["", "-1", "40"],
+      ["", "0", "70"],
+      ["", "1", "90"],
+      ["", "2", "98"],
+    ],
+  };
+  const each = await runAnalysis("nonlinear-regression", repTable, { y: "A", model: "sigmoidal-4pl-logx" });
+  ok(!("error" in each) && each.coefficients, `replicates fit failed: ${"error" in each ? each.error : ""}`);
+  strictEqual(each.fit?.rows.find((r) => r.label === "N")?.values?.[0], 15);
+  const means = await runAnalysis("nonlinear-regression", repTable, {
+    y: "A",
+    model: "sigmoidal-4pl-logx",
+    replicates: "means",
+  });
+  ok(!("error" in means) && means.coefficients, `means fit failed: ${"error" in means ? means.error : ""}`);
+  strictEqual(means.fit?.rows.find((r) => r.label === "N")?.values?.[0], 5);
+  const direct = await runAnalysis("nonlinear-regression", meansTable, { y: "Mean", model: "sigmoidal-4pl-logx" });
+  ok(!("error" in direct) && direct.coefficients, `direct means fit failed: ${"error" in direct ? direct.error : ""}`);
+  for (const term of ["Bottom", "Top", "LogEC50", "Hill slope"]) {
+    const a = means.coefficients?.find((c) => c.term === term)?.estimate;
+    const b = direct.coefficients?.find((c) => c.term === term)?.estimate;
+    ok(a != null && b != null && Math.abs(a - b) < 1e-9, `means ${term} differs from the direct means fit: ${a} vs ${b}`);
+  }
+  // With a single Y column, fitting the means is the same fit.
+  const single = await runAnalysis("nonlinear-regression", meansTable, {
+    y: "Mean",
+    model: "sigmoidal-4pl-logx",
+    replicates: "means",
+  });
+  ok(!("error" in single) && single.coefficients, `single-column means fit failed: ${"error" in single ? single.error : ""}`);
+  for (const term of ["Bottom", "Top", "LogEC50", "Hill slope"]) {
+    const a = single.coefficients?.find((c) => c.term === term)?.estimate;
+    const b = direct.coefficients?.find((c) => c.term === term)?.estimate;
+    ok(a != null && b != null && Math.abs(a - b) < 1e-9, `single-column means ${term} differs: ${a} vs ${b}`);
+  }
+  // An unknown replicates choice is refused, not defaulted.
+  deepStrictEqual(
+    await runAnalysis("nonlinear-regression", repTable, { y: "A", model: "sigmoidal-4pl-logx", replicates: "pooled" as never }),
+    { error: "Choose how replicates are fitted: each replicate as its own point, or the mean of the replicates." },
+  );
+});
+
+// Seq 200 (d): cleaned-data table — Prism 8+ Method-tab option: with ROUT
+// on, create a table of the cleaned data (outliers removed). The outlier's
+// cell is blank; every other fitted value is intact.
+check("seq 200: ROUT with the cleaned-data option creates a table without the outliers", async () => {
+  const doseLog: TableData = {
+    columns: ["Title", "X", "Response"],
+    rows: [
+      ["", "-3", "2.1"],
+      ["", "-2.5", "3.4"],
+      ["", "-2", "8.2"],
+      ["", "-1.5", "19.5"],
+      ["", "-1", "41.2"],
+      ["", "-0.5", "68.9"],
+      ["", "0", "86.1"],
+      ["", "0.5", "94.2"],
+      ["", "1", "97.8"],
+      ["", "1.5", "99.1"],
+    ],
+  };
+  const corrupted: TableData = {
+    ...doseLog,
+    rows: doseLog.rows.map((r) => (r[1] === "0" ? ["", "0", "20"] : r)),
+  };
+  const on = await runAnalysis("nonlinear-regression", corrupted, {
+    model: "sigmoidal-4pl-logx",
+    rout: true,
+    cleanedData: true,
+  });
+  ok(!("error" in on) && on.coefficients, `ROUT fit failed: ${"error" in on ? on.error : ""}`);
+  deepStrictEqual(on.curveOutliers, [{ set: "Response", label: "Row 7", x: 0, y: 20, key: "Response#6" }]);
+  ok(on.cleanedData, "the cleaned-data table is missing from the result");
+  deepStrictEqual(on.cleanedData?.table.columns, ["Title", "X", "Response"]);
+  strictEqual(on.cleanedData?.table.rows.length, 10);
+  // The outlier's cell (row 7, X = 0) is blank; the rest are the source values.
+  const cleaned = on.cleanedData!.table.rows;
+  strictEqual(cleaned[6]?.[2], null);
+  deepStrictEqual(
+    cleaned.map((r) => r[2]),
+    ["2.1", "3.4", "8.2", "19.5", "41.2", "68.9", null, "94.2", "97.8", "99.1"],
+  );
+  deepStrictEqual(
+    cleaned.map((r) => r[1]),
+    ["-3", "-2.5", "-2", "-1.5", "-1", "-0.5", "0", "0.5", "1", "1.5"],
+  );
+  // Without the option, no cleaned-data table is attached.
+  const plain = await runAnalysis("nonlinear-regression", corrupted, { model: "sigmoidal-4pl-logx", rout: true });
+  ok(!("error" in plain) && plain.cleanedData === undefined, "no cleaned-data table should attach without the option");
+  // The option needs ROUT — without it there are no outliers to remove.
+  deepStrictEqual(
+    await runAnalysis("nonlinear-regression", corrupted, { model: "sigmoidal-4pl-logx", cleanedData: true }),
+    { error: "The cleaned-data table needs ROUT — it is the fitted data with ROUT's outliers removed." },
+  );
+});
+
+// Seq 200 (e): "don't fit" — Prism's Diagnostics-tab option: plot the curve
+// defined by the initial values instead of fitting. The coefficients are
+// the data-derived starts (Bottom = min Y, Top = max Y, LogEC50 = median X,
+// Hill slope from the curve's sign), with no standard errors, and the notes
+// say the curve was not fitted.
+check("seq 200: don't fit plots the curve from the initial values", async () => {
+  const xs = [-3, -2.5, -2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5];
+  const curve = (x: number) => 100 / (1 + 10 ** (0 - x));
+  const ys = xs.map(curve);
+  const table: TableData = {
+    columns: ["Title", "X", "Response"],
+    rows: xs.map((x, i) => ["", String(x), String(ys[i])]),
+  };
+  const fitted = await runAnalysis("nonlinear-regression", table, { model: "sigmoidal-4pl-logx" });
+  ok(!("error" in fitted) && fitted.coefficients, `baseline fit failed: ${"error" in fitted ? fitted.error : ""}`);
+  const fittedBottom = fitted.coefficients?.find((c) => c.term === "Bottom")?.estimate;
+  ok(fittedBottom != null && Math.abs(fittedBottom) < 1e-6, `baseline Bottom should be ~0, got ${fittedBottom}`);
+  const out = await runAnalysis("nonlinear-regression", table, { model: "sigmoidal-4pl-logx", dontFit: true });
+  ok(!("error" in out) && out.coefficients, `don't-fit run failed: ${"error" in out ? out.error : ""}`);
+  const median = (v: number[]) => {
+    const s = [...v].sort((a, b) => a - b);
+    return s.length % 2 === 1 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+  };
+  const expected: Record<string, number> = {
+    Bottom: Math.min(...ys),
+    Top: Math.max(...ys),
+    LogEC50: median(xs),
+    "Hill slope": 1,
+  };
+  for (const [term, value] of Object.entries(expected)) {
+    const found: RegressionCoefficient | undefined = out.coefficients?.find((c) => c.term === term);
+    ok(found != null && found.estimate != null && Math.abs(found.estimate - value) < 1e-9, `don't-fit ${term} should be its start ${value}, got ${found?.estimate}`);
+    strictEqual(found?.stdError, null, `don't-fit ${term} has no standard error (it was not fitted)`);
+  }
+  // The initial-values curve's R² is below the fitted 1 — it is the starts'
+  // curve, not the fit — and the notes say so. It is 0.7484 here, not near
+  // 1: LogEC50's start is median(x) = -0.75, so the starts' curve sits
+  // right of the data and the midpoint residual dominates — still far
+  // above a garbage fit, and below the fitted 1.
+  const r2 = out.fit?.rows.find((r) => r.label === "R squared")?.values?.[0];
+  ok(r2 != null && r2 > 0.7 && r2 < 0.8, `don't-fit R² should be the initial curve's (~0.75), got ${r2}`);
+  ok(out.notes.includes("not fitted"), `notes should say the curve was not fitted: ${out.notes}`);
+  ok(out.notes.includes("initial values"), `notes should name the initial values: ${out.notes}`);
+  // A line has no initial values to plot — refused plainly, as are the
+  // combinations that need a fit.
+  deepStrictEqual(await runAnalysis("nonlinear-regression", table, { model: "line", dontFit: true }), {
+    error: "“Line” has no initial values to plot — it is fitted directly, so there is no initial-values curve.",
+  });
+  deepStrictEqual(
+    await runAnalysis("nonlinear-regression", table, { model: "sigmoidal-4pl-logx", dontFit: true, weights: "1/y" }),
+    { error: "“Don't fit” plots the plain initial-values curve — it can't be combined with weighting." },
+  );
+});
+
+// Seq 200: the wizard asks the new questions — 1/Y^K + its exponent,
+// convergence + max iterations, replicates, the cleaned-data option, and
+// "don't fit" — and finish maps them to params.
+check("seq 200: the curve wizard asks about 1/Y^K, convergence, replicates, cleaned data and don't-fit", () => {
+  const wizard = WIZARDS["nonlinear-regression"]!;
+  const twoY = readTable({ columns: ["Title", "X", "A", "B"], rows: [["", "1", "2", "3"]] });
+  const rep = readTable({
+    columns: ["Title", "X", "A:Y1", "A:Y2", "A:Y3"],
+    groups: 1,
+    replicates: 3,
+    rows: [["", "1", "2", "3", "4"]],
+  });
+  const asked = (a: Record<string, string | string[]>, table: Dataset) =>
+    wizard.questions(a, table).flatMap((q) => (q ? [q] : []));
+  const options = (a: Record<string, string | string[]>, table: Dataset, id: string) => {
+    const q = asked(a, table).find((q) => q.id === id);
+    return q?.kind === "choice" ? q.options.map((o) => o.value) : [];
+  };
+  const ids = (a: Record<string, string | string[]>, table: Dataset) => asked(a, table).map((q) => q.id);
+  const base = { y: "A", kind: "dose", model: "sigmoidal-4pl-logx" };
+  ok(options(base, twoY, "weights").includes("1/yk"), "weights should offer 1/Y^K");
+  ok(ids({ ...base, weights: "1/yk" }, twoY).includes("weightExponent"), "1/Y^K should ask for K");
+  ok(!ids(base, twoY).includes("weightExponent"), "weightExponent hides without 1/Y^K");
+  deepStrictEqual(options(base, twoY, "convergence"), ["quick", "medium", "strict"]);
+  ok(ids(base, twoY).includes("maxIterations"), "the wizard should ask for max iterations");
+  ok(!ids(base, twoY).includes("replicates"), "replicates hides without replicate columns");
+  ok(ids({ y: "A", kind: "dose", model: "sigmoidal-4pl-logx" }, rep).includes("replicates"), "replicates shows on replicate data");
+  deepStrictEqual(options({ y: "A", kind: "dose", model: "sigmoidal-4pl-logx" }, rep, "replicates"), ["each", "means"]);
+  ok(ids(base, twoY).includes("dontFit"), "the wizard should ask fit vs don't-fit");
+  ok(!ids({ ...base, rout: "no" }, twoY).includes("cleanedData"), "cleanedData hides without ROUT");
+  ok(ids({ ...base, rout: "yes" }, twoY).includes("cleanedData"), "cleanedData shows with ROUT");
+  deepStrictEqual(
+    wizard.finish(
+      {
+        ys: ["A"],
+        kind: "dose",
+        model: "sigmoidal-4pl-logx",
+        weights: "1/yk",
+        weightExponent: "1.5",
+        convergence: "quick",
+        maxIterations: "500",
+        replicates: "means",
+        rout: "yes",
+        cleanedData: "yes",
+        dontFit: "no",
+      },
+      twoY,
+    ),
+    {
+      type: "nonlinear-regression",
+      params: {
+        y: "A",
+        model: "sigmoidal-4pl-logx",
+        weights: "1/yk",
+        weightExponent: 1.5,
+        convergence: "quick",
+        maxIterations: 500,
+        replicates: "means",
+        rout: true,
+        cleanedData: true,
+      },
+    },
+  );
+  deepStrictEqual(
+    wizard.finish({ ys: ["A"], kind: "dose", model: "sigmoidal-4pl-logx", dontFit: "yes" }, twoY).params,
+    { y: "A", model: "sigmoidal-4pl-logx", dontFit: true },
+  );
+  // Defaults leave the new params out entirely.
+  deepStrictEqual(wizard.finish({ ys: ["A"], kind: "dose", model: "sigmoidal-4pl-logx" }, twoY).params, {
+    y: "A",
+    model: "sigmoidal-4pl-logx",
+  });
+});
+
+
 // ── Run ──────────────────────────────────────────────────────────────────
 
 // Descriptives are computed by R since the v1.0.7 rebase, so checks that run
@@ -60204,6 +61137,19 @@ check("flow-608: Preferences offers a FlowJo switch that turns the module on and
 /** A scripted stand-in for the Rust `ai_*` commands. Every call is
  *  recorded, so a pin can assert that no traffic happened. */
 class MockAiTransport implements AiChatTransport {
+  async connectHosted(provider: "openai" | "anthropic" | "gemini", apiKey: string): Promise<string[]> {
+    this.calls.push(`connect:${provider}`);
+    if (apiKey !== "test-key") throw new Error("credential must never reach the UI");
+    return [`${provider}-mock`];
+  }
+
+  async disconnectHosted(provider: "openai" | "anthropic" | "gemini"): Promise<void> {
+    this.calls.push(`disconnect:${provider}`);
+  }
+
+  lastProvider: string | null = null;
+  lastAllowHosted: boolean | undefined;
+
   calls: string[] = [];
   statusResult: OllamaStatus = { version: "0.40.14", cloudDisabled: true, cloudSource: "none" };
   statusThrows = false;
@@ -60235,12 +61181,15 @@ class MockAiTransport implements AiChatTransport {
   }
 
   async chat(
-    _provider: "ollama-local",
+    provider: "ollama-local" | "openai" | "anthropic" | "gemini",
     model: string,
     messages: ChatMessage[],
     events: ChatEvents,
+    allowHosted?: boolean,
   ): Promise<ChatHandle> {
     this.calls.push("chat");
+    this.lastProvider = provider;
+    this.lastAllowHosted = allowHosted;
     this.lastChatModel = model;
     this.lastChatMessages = messages;
     this.capturedEvents = events;
@@ -60463,6 +61412,41 @@ check("seq 462 session: disconnect, timeout and malformed replies surface as gen
   ok(!snap.error.includes("Will this fail?"), "message contents leaked into the error");
 });
 
+check("seq 462 hosted chat requires consent and never forwards another provider or project’s conversation", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  await session.send("Local-only note");
+  session.includeAttachment({ analysisId: "a1", label: "Old", text: "Earlier result" });
+  session.selectProvider("openai");
+  deepStrictEqual(session.getSnapshot().messages, []);
+  strictEqual(session.getSnapshot().attachment, null);
+  await session.connect("test-key");
+  strictEqual(session.getSnapshot().selectedModel, null);
+  session.selectModel("openai-mock");
+  await session.send("This must not go out");
+  strictEqual(transport.lastProvider, "ollama-local");
+  session.setAllowHosted(true);
+  session.includeAttachment({ analysisId: "a2", label: "Test", text: "Approved values" });
+  await session.send("Explain this");
+  strictEqual(transport.lastProvider, "openai");
+  strictEqual(transport.lastAllowHosted, true);
+  deepStrictEqual(transport.lastChatMessages, [{
+    role: "user",
+    content: "Explain this\n\nResult summary (read-only snapshot):\nApproved values",
+  }]);
+  strictEqual(session.getSnapshot().attachment, null);
+  await session.send("Follow up");
+  ok(!JSON.stringify(transport.lastChatMessages).includes("Approved values"));
+  session.setProjectKey("untitled:another");
+  deepStrictEqual(session.getSnapshot().messages, []);
+  strictEqual(session.getSnapshot().allowHosted, false);
+  session.selectProvider("anthropic");
+  ok(transport.calls.includes("disconnect:openai"));
+  strictEqual(session.getSnapshot().connection, "idle");
+  await session.connect("invalid");
+  ok(!session.getSnapshot().error?.includes("credential must never reach"));
+});
+
 check("seq 462 storage: no transcript reaches project storage or logs", async () => {
   const transport = new MockAiTransport();
   const session = await connectMock(transport);
@@ -60484,6 +61468,135 @@ check("seq 462 storage: no transcript reaches project storage or logs", async ()
     ok(!source.includes("serializeProjectFile"), `${file} serializes a project`);
   }
 });
+
+// BUG-REPORT Round 2 #90: `ensurePackages` checked only `status ===
+// "failed"` after awaiting a joined in-flight batch, so an evicted joined
+// batch settling while a retry had flipped the packages back to "loading"
+// resolved as success while packages were still loading — and the
+// downstream `library(...)` failed. It now loops until every wanted
+// package is `ready` (joining the retry's batch), throwing only on a
+// terminal `failed` or a spent deadline. Runtime half: a stub engine
+// (claim evals always win, install evals reject after 600 ms) runs the
+// exact interleaving — A times out and evicts, B joins A's batch, C
+// retries and flips the state back to loading — and B must reject, not
+// resolve. This pin leaves `connectR` stubbed — the #89-closeout pin
+// below re-stubs it and runs last; nothing after it needs the live engine
+// (the runner only tallies and exits). Keep both stub pins last: any check
+// added after them gets the stub instead of R (the seq-200 pins sit above
+// them for this reason).
+check("r2-90 webr: ensurePackages does not resolve until every package is ready (evicted joined batch)", async () => {
+  const webr = readFileSync("src/stats/webr.ts", "utf8");
+  const ensureFn = webr.slice(webr.indexOf("export async function ensurePackages"), webr.indexOf("/** B2 — evict every package"));
+  ok(
+    /while \(!wanted\.every\(\(n\) => stateOf\(n\)\.status === "ready"\)\)/.test(ensureFn),
+    "ensurePackages must loop until every wanted package is ready",
+  );
+
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  connectR(async (code: string): Promise<RVector> => {
+    if (code.includes("webr::install")) {
+      await sleep(600);
+      throw new Error("stub install failure");
+    }
+    if (code.includes("c(released=1)")) return { released: 1 };
+    if (code.includes(".helix_install_claims")) return { survival: 1 };
+    return {};
+  });
+  const outcome: Record<string, string> = {};
+  const a = ensurePackages(["survival"], { timeoutMs: 300 }).then(
+    () => { outcome.A = "resolved"; },
+    (e: unknown) => { outcome.A = `rejected:${e instanceof Error ? e.name : e}`; },
+  );
+  await sleep(50);
+  const b = ensurePackages(["survival"], { timeoutMs: 5000 }).then(
+    () => { outcome.B = "resolved"; },
+    (e: unknown) => { outcome.B = `rejected:${e instanceof Error ? e.name : e}`; },
+  );
+  await sleep(300); // t=350: A has timed out + evicted; C retries.
+  const c = ensurePackages(["survival"], { timeoutMs: 5000 }).then(
+    () => { outcome.C = "resolved"; },
+    (e: unknown) => { outcome.C = `rejected:${e instanceof Error ? e.name : e}`; },
+  );
+  await Promise.allSettled([a, b, c]);
+  ok(outcome.A?.startsWith("rejected:"), `A must time out and reject, got ${outcome.A}`);
+  ok(outcome.C?.startsWith("rejected:"), `the retry C must reject on its failed install, got ${outcome.C}`);
+  ok(
+    outcome.B?.startsWith("rejected:"),
+    `the joined caller B must not resolve while the retry is still loading, got ${outcome.B} (status ${packageStatus("survival").status})`,
+  );
+});
+
+// BUG-REPORT Round 2 #90 (closeout): the post-batch loop above handles
+// `failed` and `loading` but has no branch for a package that went back to
+// `not-loaded` — `resetR()` clears `states`, and a second `resetR()` (a
+// second stuck-eval grace expiry, a repeated engine-restart broadcast)
+// wipes even the `failed` marking the first one left. A caller resuming
+// into the loop with its package idle — not `ready`, not `failed`, not
+// `loading`, no batch in flight — polled 100 ms until its deadline instead
+// of reinstalling. Runtime half: a stub engine (claim evals win, install
+// evals succeed after 300 ms) runs the exact interleaving — the install
+// starts, two back-to-back `resetR()` calls idle the package, and the
+// caller must resolve promptly by reinstalling, not spin to its timeout.
+// This pin runs after the r2-90 pin and leaves `connectR` stubbed like it.
+check("r2-90 closeout webr: ensurePackages reinstalls after resetR idles its batch (no idle spin)", async () => {
+  const webr = readFileSync("src/stats/webr.ts", "utf8");
+  const ensureFn = webr.slice(webr.indexOf("export async function ensurePackages"), webr.indexOf("/** B2 — evict every package"));
+  ok(
+    /stateOf\(n\)\.status === "not-loaded"/.test(ensureFn),
+    "ensurePackages must handle a package back at not-loaded (idled by resetR) instead of polling to the deadline",
+  );
+
+  // Hermetic start: earlier checks in the full suite leave "survival"
+  // `ready` (a real install runs earlier in the suite, and the r2-89
+  // checks just above install it too), and ensurePackages correctly
+  // short-circuits an already-ready package — so without this reset the
+  // install below never enters "loading" and the poll below can never
+  // pass. resetR() wipes the package states to not-loaded (as the two
+  // resetR() calls below already rely on); the mock engine is connected
+  // after it, so the reset cannot disturb the mock.
+  resetR();
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  connectR(async (code: string): Promise<RVector> => {
+    if (code.includes("webr::install")) {
+      await sleep(300);
+      return { survival: 1 };
+    }
+    if (code.includes("c(released=1)")) return { released: 1 };
+    if (code.includes(".helix_install_claims")) return { survival: 1 };
+    return {};
+  });
+  const started = Date.now();
+  let outcome = "pending";
+  const p = ensurePackages(["survival"], { timeoutMs: 5000 }).then(
+    () => { outcome = "resolved"; },
+    (e: unknown) => { outcome = `rejected:${e instanceof Error ? e.name : e}`; },
+  );
+  // The install must be running before the resets idle it (poll, don't
+  // assume a fixed startup latency on a loaded box).
+  for (let i = 0; i < 200 && packageStatus("survival").status !== "loading"; i++) {
+    await sleep(10);
+  }
+  strictEqual(packageStatus("survival").status, "loading", "the install must be running before the resets");
+  resetR();
+  strictEqual(packageStatus("survival").status, "failed", "the first resetR marks the in-flight package failed");
+  resetR();
+  strictEqual(
+    packageStatus("survival").status,
+    "not-loaded",
+    "the second resetR wipes the failed marking: the package is idle",
+  );
+  // Prompt means the reinstall (~300 ms after the first install's
+  // remainder), far inside the 5000 ms deadline the old loop spun to.
+  await sleep(2500);
+  ok(
+    outcome === "resolved",
+    `the idled caller must resolve promptly by reinstalling, got ${outcome} after 2500 ms (status ${packageStatus("survival").status})`,
+  );
+  strictEqual(packageStatus("survival").status, "ready", "the reinstall must leave survival ready");
+  ok(Date.now() - started < 3000, `the idled caller must resume promptly, took ${Date.now() - started} ms`);
+  await p;
+});
+
 
 let failed = 0;
 // CHECK=<substring> runs only the matching checks (e.g. CHECK=FL-rebrand

@@ -14,7 +14,7 @@ import { loadPlotly } from "../graphs/plotly";
 import { withoutSelection } from "../graphs/selection";
 import { vectorTraces } from "../graphs/plot-helpers";
 import { PX_PER_INCH, withDpi } from "../../lib/image-dpi";
-import { bmpEncode, decodePng, pdfEncode, tiffEncode } from "../../lib/raster-export";
+import { bmpEncode, decodePng, pdfEncode, tiffEncode, type ColorDepth } from "../../lib/raster-export";
 import { blackWhiteFigure, grayscaleFigure, svgToEps, svgToPdf, VectorExportError, type ColorMode } from "../../lib/vector-export";
 import {
   composeFigureSvg,
@@ -30,7 +30,7 @@ import { buildGraphFigure, type AnalysisRunner, type GraphOverlayStatus } from "
 import { frozenFigureNodes } from "./panel-figure";
 import type { ExportFormat, Resolution } from "../graphs/graph-export";
 import { clipboardSupportsPdf, vectorClipboardItem, writeVectorToClipboard } from "../graphs/graph-export";
-import { buildOfficeDocument, officeDialogTitle, officeExtension, officeLinkName, type OfficeSendOptions, type OfficeTarget } from "../../lib/office-export";
+import { buildOfficeDocument, officeDialogTitle, officeDisplayToColorMode, officeExtension, officeLinkName, type OfficeSendOptions, type OfficeTarget } from "../../lib/office-export";
 import type { FigurePanel, ProjectNode } from "../../store/types";
 
 const EXTENSION: Record<ExportFormat, string> = { png: "png", jpeg: "jpg", svg: "svg", pdf: "pdf", tiff: "tiff", eps: "eps", bmp: "bmp" };
@@ -95,7 +95,7 @@ async function panelImage(
   });
   if (!rawFig) return { image: null, overlays };
   const fig =
-    colorMode === "grayscale" ? grayscaleFigure(rawFig) : colorMode === "bw" ? blackWhiteFigure(rawFig) : rawFig;
+    colorMode === "grayscale" ? grayscaleFigure(rawFig) : colorMode === "monochrome" ? blackWhiteFigure(rawFig) : rawFig;
   const el = document.createElement("div");
   el.style.cssText = "position:fixed;left:-10000px;top:0;visibility:hidden;";
   document.body.appendChild(el);
@@ -176,6 +176,7 @@ export async function renderFigureRaster(
   dpi: Resolution,
   colorMode: ColorMode = "color",
   opts: FigureRenderOptions = {},
+  depth: ColorDepth = "24bit",
 ): Promise<{
   blob: Blob;
   missing: number;
@@ -294,7 +295,7 @@ export async function renderFigureRaster(
     format === "pdf"
       ? new Blob([pdfEncode(decodePng(png), Number(dpi), colorMode) as BlobPart], { type: "application/pdf" })
       : format === "tiff"
-        ? new Blob([tiffEncode(decodePng(png), Number(dpi), colorMode) as BlobPart], { type: "image/tiff" })
+        ? new Blob([tiffEncode(decodePng(png), Number(dpi), colorMode, depth) as BlobPart], { type: "image/tiff" })
         : format === "bmp"
           ? new Blob([bmpEncode(decodePng(png), Number(dpi)) as BlobPart], { type: "image/bmp" })
           : withDpi(png, rasterFormat, Number(dpi));
@@ -382,6 +383,7 @@ export async function saveFigureImage(
   name: string,
   colorMode: ColorMode = "color",
   opts: FigureRenderOptions = {},
+  depth: ColorDepth = "24bit",
 ) {
   if (!figure.panels?.length) return alert("Couldn't Export the Figure", "Add a panel first.", "error");
   const g = geometry(figure, dpi);
@@ -411,7 +413,7 @@ export async function saveFigureImage(
       capped = out.capped;
       capReason = out.reason;
     } else {
-      const out = await renderFigureRaster(figure, nodes, format, dpi, colorMode, opts);
+      const out = await renderFigureRaster(figure, nodes, format, dpi, colorMode, opts, depth);
       bytes = new Uint8Array(await out.blob.arrayBuffer());
       missing = out.missing;
       capped = out.capped;
@@ -458,7 +460,7 @@ export async function saveFigureImage(
  *  PNG-only, the old behaviour); a rejected vector write falls back to a
  *  PNG-only write, so a platform that takes the PDF type but refuses the
  *  write still leaves the PNG on the clipboard. Grayscale applies; CMYK
- *  falls back to colour (the clipboard has no CMYK). */
+ *  and monochrome fall back to colour (the clipboard has neither form). */
 export async function copyFigureImage(
   figure: ProjectNode,
   nodes: Record<string, ProjectNode>,
@@ -467,7 +469,7 @@ export async function copyFigureImage(
   opts: FigureRenderOptions = {},
 ) {
   if (!figure.panels?.length) return void alert("Couldn't Copy the Figure", "Add a panel first.", "error");
-  const mode = colorMode === "cmyk" ? "color" : colorMode;
+  const mode = colorMode === "cmyk" || colorMode === "monochrome" ? "color" : colorMode;
   // The PDF render always runs (seq 446): the native write takes it on
   // macOS, the webview write where supports() says so.
   const pdf = renderFigurePdf(figure, nodes, dpi, mode, opts).then((out) => out.blob);
@@ -515,7 +517,7 @@ export async function sendFigureToOffice(
   if (hasEmptyCell(g.panels, g.grid))
     await alert("Empty Cell", "The figure has an empty cell — it exports blank.", "warning");
   try {
-    const out = await renderFigureRaster(figure, nodes, "png", dpi, display, opts);
+    const out = await renderFigureRaster(figure, nodes, "png", dpi, officeDisplayToColorMode(display), opts);
     if (out.capped && out.reason) await alert("Figure Too Large", `${out.reason} Exporting at the largest fitting size.`, "warning");
     const png = new Uint8Array(await out.blob.arrayBuffer());
     if (target === "keynote") {
