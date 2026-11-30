@@ -1,8 +1,19 @@
-// Plugin Isolation frame script — marketplace M5 (seq 437), R2 rework (seq 475).
+// Plugin Isolation frame script — marketplace M5 (seq 437), R2 rework (seq 475),
+// inline bootstrap (seq 598).
 //
-// The external script for public/plugin-isolation.html. It holds the whole
-// frame side of the isolation bridge, so the frame document needs no inline
-// <script> (blocked by the release CSP — see the HTML file's comment).
+// The bootstrap source for public/plugin-isolation.html. The Vite plugin
+// `pluginIsolationInline` (vite.config.ts) inlines this file into the
+// frame HTML at build time, byte for byte — the released frame holds no
+// external script, and the inline bytes are authorized by the SHA-256
+// hash Tauri codegen adds to the frame asset's CSP (see the HTML file's
+// comment). In dev the file is served as-is (devCsp is null).
+//
+// A failed entry is reported, not swallowed: if the delivered source
+// throws, the frame posts `titer-plugin-error` with the (truncated)
+// error message so the host can show a visible error + Retry instead
+// of a blank panel. A missing ready is the host's timeout (see
+// isolation-view.tsx) — this script posts `titer-plugin-ready` on load
+// and never otherwise stays silent about its own failure.
 //
 // Protocol with the host (src/plugins/isolation-view.tsx):
 //   frame -> host  { type: "titer-plugin-ready" }            on script load
@@ -56,7 +67,18 @@
     window.titer = titer;
     // Runs in global scope: the entry sees window.titer and nothing of
     // this closure. 'unsafe-eval' in the release CSP allows new Function.
-    new Function(data.source || "")();
+    // A throwing entry is reported to the host (truncated message only —
+    // never the entry source) so the panel shows an error + Retry
+    // instead of sitting blank; the host remounts the frame to retry.
+    try {
+      new Function(data.source || "")();
+    } catch (err) {
+      var message = err && err.message ? String(err.message) : String(err);
+      window.parent.postMessage(
+        { type: "titer-plugin-error", pluginId: pluginId, error: message.slice(0, 200) },
+        "*",
+      );
+    }
   }
 
   window.addEventListener("message", function (event) {

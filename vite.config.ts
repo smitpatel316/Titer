@@ -1,9 +1,10 @@
-import { cpSync, createReadStream, existsSync, statSync } from "node:fs";
+import { cpSync, createReadStream, existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { extname, resolve, sep } from "node:path";
 import { defineConfig, type Plugin } from "vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
+import { inlinePluginIsolation } from "./scripts/inline-plugin-isolation";
 
 // WebR loads its R runtime (WASM + worker + virtual filesystem) at run time
 // from a base URL. Serve those files at /webr/ in dev and copy them into the
@@ -63,8 +64,31 @@ function webrRuntime(): Plugin {
   };
 }
 
+// The Plugin Isolation frame (seq 598): macOS WebKit blocks the frame's
+// external bootstrap — the iframe is sandboxed (allow-scripts, no
+// allow-same-origin), so it has an opaque origin and script-src 'self'
+// never matches tauri://localhost/plugin-isolation.js — while an inline
+// bootstrap is authorized by the SHA-256 hash Tauri codegen adds to the
+// frame asset's CSP. Inline the bootstrap into dist/plugin-isolation.html
+// at build time, from the same public/plugin-isolation.js source the dev
+// server serves: one source of truth, no hand-copied duplicate. Dev is
+// unaffected (devCsp is null, the external script loads fine). The
+// external file is deleted from dist so no stale copy can load instead.
+function pluginIsolationInline(): Plugin {
+  return {
+    name: "plugin-isolation-inline",
+    writeBundle({ dir }) {
+      const htmlPath = resolve(dir!, "plugin-isolation.html");
+      const jsPath = resolve(dir!, "plugin-isolation.js");
+      const inlined = inlinePluginIsolation(readFileSync(htmlPath, "utf8"), readFileSync(jsPath, "utf8"));
+      writeFileSync(htmlPath, inlined);
+      rmSync(jsPath);
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), babel({ presets: [reactCompilerPreset()] }), tailwindcss(), webrRuntime()],
+  plugins: [react(), babel({ presets: [reactCompilerPreset()] }), tailwindcss(), webrRuntime(), pluginIsolationInline()],
   clearScreen: false,
   // The native side is rebuilt by Tauri; its build output must not reload the page.
   server: { port: 1420, strictPort: true, watch: { ignored: ["**/src-tauri/**"] } },
