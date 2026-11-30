@@ -46,14 +46,45 @@ fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// A fresh temp dir per purpose. The version is sanitised: it comes from
+/// A fresh temp dir per purpose, with a random suffix: the path must
+/// not be guessable in advance (Round 2 Issue 46 remainder), or a
+/// local attacker could plant a payload at the predictable
+/// `titer-update-{purpose}` path before the update runs. `rand` is
+/// already a direct dependency, so no new crates and `Cargo.lock` is
+/// untouched by this change. The purpose is sanitised: it comes from
 /// the channel manifest, and a `..` in it must never escape the temp dir.
 fn staging_dir(purpose: &str) -> PathBuf {
+    use rand::distributions::{Alphanumeric, DistString};
     let safe: String = purpose
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' })
         .collect();
-    std::env::temp_dir().join(format!("titer-update-{safe}"))
+    let random = Alphanumeric.sample_string(&mut rand::thread_rng(), 16);
+    std::env::temp_dir().join(format!("titer-update-{safe}-{random}"))
+}
+
+/// True when `dir` is a download staging dir this updater created: a
+/// direct child of the temp dir named `titer-update-download-` plus
+/// the 16-character random suffix `staging_dir` appends. The dir can
+/// no longer be recomputed (each call mints a fresh suffix), so apply
+/// verifies the shape of the path the download returned instead of
+/// re-deriving it — the old predictable `titer-update-download` path
+/// no longer counts.
+fn is_download_staging_dir(dir: &Path) -> bool {
+    const PREFIX: &str = "titer-update-download-";
+    let Some(name) = dir.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let Some(suffix) = name.strip_prefix(PREFIX) else {
+        return false;
+    };
+    if suffix.len() != 16 || !suffix.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return false;
+    }
+    match (dir.parent().map(|p| p.canonicalize()), std::env::temp_dir().canonicalize()) {
+        (Some(Ok(parent)), Ok(tmp)) => parent == tmp,
+        _ => false,
+    }
 }
 
 /// A path, quoted for a double-quoted shell string. macOS only: the
@@ -299,12 +330,16 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     if !asset.is_file() {
         return Err("downloaded update is missing".to_string());
     }
-    // The file must be the one download_update wrote: inside its staging
-    // dir, under the name it uses. Anything else is refused before the
-    // manifest is even fetched.
-    let download_dir = staging_dir("download");
+    // The file must be the one download_update wrote: inside the
+    // download staging dir it created, under the name it uses. The
+    // dir's random suffix means it cannot be recomputed here, so the
+    // path's shape is verified instead — and `path_is_within` still
+    // proves the file itself (not a symlink to elsewhere) sits inside
+    // it. Anything else is refused before the manifest is even fetched.
+    let download_dir = asset.parent().ok_or("update asset has no parent dir")?;
     if asset.file_name().map(|n| n != "Titer-update.zip").unwrap_or(true)
-        || !path_is_within(&download_dir, asset)
+        || !is_download_staging_dir(download_dir)
+        || !path_is_within(download_dir, asset)
     {
         return Err("update asset isn't the file download_update wrote".to_string());
     }
@@ -480,6 +515,36 @@ mod tests {
         ));
         assert!(parse_channel_manifest(&text).is_err());
         assert!(parse_channel_manifest("not json").is_err());
+    }
+
+    // Round 2 Issue 46 (remainder): the Linux staging dir must not be
+    // predictable — two updates must land in different dirs, and neither
+    // may be the guessable `titer-update-download` path an attacker
+    // could plant a zip at in advance.
+    #[test]
+    fn staging_dir_is_unpredictable_per_update() {
+        let first = staging_dir("download");
+        let second = staging_dir("download");
+        let predictable = std::env::temp_dir().join("titer-update-download");
+        assert_ne!(first, predictable, "staging dir is the predictable path");
+        assert_ne!(second, predictable, "staging dir is the predictable path");
+        assert_ne!(first, second, "two updates must not share a staging dir");
+    }
+
+    // The apply-path check recognises only dirs the updater itself
+    // minted: the old predictable path, a short suffix, a wrong
+    // prefix, or a right-shaped name under a different parent do not
+    // count. No filesystem writes, no network.
+    #[test]
+    fn download_staging_dir_recognises_only_updater_dirs() {
+        let tmp = std::env::temp_dir();
+        assert!(is_download_staging_dir(&staging_dir("download")));
+        assert!(!is_download_staging_dir(&tmp.join("titer-update-download")));
+        assert!(!is_download_staging_dir(&tmp.join("titer-update-download-abc")));
+        assert!(!is_download_staging_dir(&tmp.join("titer-update-other-abcdefghijklmnop")));
+        assert!(!is_download_staging_dir(
+            &tmp.join("elsewhere").join("titer-update-download-abcdefghijklmnop")
+        ));
     }
 
     // The apply-path confinement: only a file inside the download
