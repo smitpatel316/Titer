@@ -10279,7 +10279,7 @@ check("copy-430: grid copy writes a real HTML table alongside the TSV text", () 
   };
   // The TSV form is unchanged — other consumers depend on it.
   strictEqual(toTSV(t, { r0: 0, r1: 1, c0: 0, c1: 2 }), "r1\t1.23456\t2.5\nr2\t3.14159\t4");
-  const html = toHTMLTable(t, { r0: 0, r1: 1, c0: 0, c1: 2 }, ".", { includeColumnTitles: true });
+  const html = toHTMLTable(t, { r0: 0, r1: 1, c0: 0, c1: 2 }, ".", { includeColumnTitles: true, includeRowTitles: false });
   // A real table: a header row names the copied columns, body rows carry the cells.
   ok(html.startsWith("<table>") && html.endsWith("</table>"), "HTML form is a table fragment");
   ok(html.includes("<th>Title</th><th>A</th><th>B</th>"), "header row names the copied columns");
@@ -10303,7 +10303,7 @@ check("copy-430: grid copy writes a real HTML table alongside the TSV text", () 
     "HTML renders the separator",
   );
   const tricky: TableData = { columns: ["Title", "A&B"], rows: [["a<b", "1<2"]] };
-  const th = toHTMLTable(tricky, { r0: 0, r1: 0, c0: 0, c1: 1 }, ".", { includeColumnTitles: true });
+  const th = toHTMLTable(tricky, { r0: 0, r1: 0, c0: 0, c1: 1 }, ".", { includeColumnTitles: true, includeRowTitles: false });
   ok(
     th.includes("<th>A&amp;B</th>") && th.includes("<td>a&lt;b</td>") && th.includes("<td>1&lt;2</td>"),
     "names and values are escaped",
@@ -10311,7 +10311,7 @@ check("copy-430: grid copy writes a real HTML table alongside the TSV text", () 
   // A sub-range copies only its columns, and a grouped table's header shows
   // the sub-column part the grid shows, not the "Group: R1" storage name.
   ok(
-    toHTMLTable(t, { r0: 0, r1: 0, c0: 1, c1: 2 }, ".", { includeColumnTitles: true }).includes("<th>A</th><th>B</th>"),
+    toHTMLTable(t, { r0: 0, r1: 0, c0: 1, c1: 2 }, ".", { includeColumnTitles: true, includeRowTitles: false }).includes("<th>A</th><th>B</th>"),
     "sub-range header names only its columns",
   );
   const grouped: TableData = {
@@ -10321,7 +10321,7 @@ check("copy-430: grid copy writes a real HTML table alongside the TSV text", () 
     replicates: 2,
   };
   ok(
-    toHTMLTable(grouped, { r0: 0, r1: 0, c0: 0, c1: 2 }, ".", { includeColumnTitles: true }).includes(
+    toHTMLTable(grouped, { r0: 0, r1: 0, c0: 0, c1: 2 }, ".", { includeColumnTitles: true, includeRowTitles: false }).includes(
       "<th>Title</th><th>R1</th><th>R2</th>",
     ),
     "grouped header shows the sub-column part",
@@ -10352,7 +10352,7 @@ check("paste-54: a thead header row is not pasted as data", () => {
     ],
   };
   deepStrictEqual(
-    parseClipboardHTML(toHTMLTable(t, { r0: 0, r1: 1, c0: 0, c1: 2 }, ".", { includeColumnTitles: true }), false),
+    parseClipboardHTML(toHTMLTable(t, { r0: 0, r1: 1, c0: 0, c1: 2 }, ".", { includeColumnTitles: true, includeRowTitles: false }), false),
     [
       ["r1", "10", "20"],
       ["r2", "30", "40"],
