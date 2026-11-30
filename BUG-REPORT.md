@@ -7,13 +7,13 @@ Review of `smitpatel316/Helix` (Titer) originally at `HEAD` `d44c1da` (67 findin
 This file now lists **active items only**. On Nov 27, 2026 the **76 entries marked Fixed** at Recheck 5 were removed from both the summary table and the detail sections; the full removal audit (entry number, title, and fix evidence for each) is in `BUG-REPORT-cleanup-2026-11-27.md` (committed alongside this file; canonical copy at `~/workspace/.helix-bugsweep/bugreport/BUG-REPORT-cleanup-2026-11-27.md`). Nothing marked Partial, Open, or New was touched.
 
 - **Round 1 (`85f6c91`, 28 issues)**: **28 of 28** fixed — no active items, none listed here.
-- **Round 2 (`d44c1da`, #1–#67)**: **23 Partially Fixed** (`#1`, `#6`, `#7`, `#9`, `#10`, `#11`, `#17`, `#19`, `#20`, `#23`, `#24`, `#25`, `#28`, `#29`, `#33`, `#37`, `#45`, `#46`, `#47`, `#50`, `#52`, `#57`, `#60`), **1 Open** (`#4`).
+- **Round 2 (`d44c1da`, #1–#67)**: **21 Partially Fixed** (`#6`, `#7`, `#9`, `#10`, `#11`, `#17`, `#19`, `#20`, `#24`, `#25`, `#28`, `#29`, `#33`, `#37`, `#45`, `#46`, `#47`, `#50`, `#52`, `#57`, `#60`), **1 Open** (`#4`).
 - **Recheck 1 (`b8a2528`, #68–#81)**: **2 Partially Fixed** (`#72`, `#73`), **0 Open**.
 - **Recheck 2 (`8c877d8`, #82–#97)**: **4 Partially Fixed** (`#82`, `#89`, `#90`, `#95`), **0 Open**.
 - **Recheck 3 (`d4b45130`, #98–#111)**: **9 Partially Fixed** (`#98`, `#99`, `#100`, `#101`, `#103`, `#105`, `#107`, `#108`, `#110`), **0 Open** (`#100` moved Open → Partial at `ad3fe0d0`; `#111` residual NaN-safe guard cleaned up in `b4f6bc07`).
 - **Recheck 4 (`c54f5954`, #112–#115)**: **0 active** — all 4 fixed and removed Nov 27, 2026 (note `#112`'s fix `f511dd4e` introduced cross-scale Games–Howell regression `#120`, fixed in 2.0.10 and removed Nov 28, 2026).
-- **New in `2aab5466..ad3fe0d0` (#116–#145)**: **25 New** (**10 High**, **14 Medium**, **1 Low**).
-- **Active Total**: **64 Active** (**35 High**, **26 Medium**, **3 Low**).
+- **New in `2aab5466..ad3fe0d0` (#116–#145)**: **24 New** (**9 High**, **14 Medium**, **1 Low**).
+- **Active Total**: **61 Active** (**32 High**, **26 Medium**, **3 Low**).
   - *Note*: Several Partial and New entries below carry high-priority regressions or broken runtime integration paths (`#45` macOS OAuth `O_NONBLOCK`, `#98` Linux `xdg-open --`, `#47` `abandon_window` closing already-open windows, `#33` `convertTableToNested` wiping `cachedResult`, `#107` `noncentralTChiSquareLimit` 0.17 CDF error, `#103` `fitLinear` all-`NaN` on identical X, `#25` ragged grouped excluded-cell cursor drift, `#11` release CSP / same-`pluginId` remount, and `#121` Linux updater downloading macOS zip).
 
 ---
@@ -22,7 +22,6 @@ This file now lists **active items only**. On Nov 27, 2026 the **76 entries mark
 
 | # | Severity | Status | Area | Issue Title |
 | :- | :--- | :--- | :--- | :--- |
-| 1 | **High** | Partial | Native IPC / Security | Unrestricted AppleScript execution (RCE), arbitrary file deletion, and ungated file moves in new shell IPC commands |
 | 4 | **High** | Open | Plugins / Security | Plugin permission UI spoofing in `permissionChoices`: non-canonical permission order swaps checkbox labels and grants the wrong capability |
 | 6 | **High** | Partial | Plugins / Security | Plugin static-gate bypasses (`__TAURI_INTERNALS__` regex typo, `Function()`, R backtick/dynamic dispatch) and `.GlobalEnv` escape in shared WebR |
 | 7 | **High** | Partial | Plugins / Security | Path traversal in `manifest.entry` / zip-slip entries in `loadPluginFromZip`, plus unverified manifest ID/version on marketplace install & update |
@@ -32,7 +31,6 @@ This file now lists **active items only**. On Nov 27, 2026 the **76 entries mark
 | 17 | **High** | Partial | Graphs / Store | Freezing a graph does not freeze it — `mergedGraphData` always reads live `parent.data` and overrides `frozenData` |
 | 19 | **High** | Partial | Store / Document | `use-document.ts` reads stale `latest.current` immediately after `dispatch`, dropping `runOnClose` script changes on close and skipping crash-recovery backup refresh in `revertToSaved` |
 | 20 | **High** | Partial | Project File | Save/load round-trip regressions in `project-file.ts`: frozen graphs/figures always reopen `updated: true`, blank/image figure panels trigger false "missing graph" warnings, and `rootOrder`/`orphanedDataSet` mismatches |
-| 23 | **High** | Partial | Tabular Import | `.xlsx` import misclassifies custom number formats containing `[Red]`, currency codes, or unit suffixes (`"nM"`, `"mg/mL"`) as dates — silently corrupting numeric data into 1900-era date strings |
 | 24 | **High** | Partial | Tabular Import | `.xlsx` / CSV importer corrupts rows on self-closing `<row .../>` and `<t/>` tags, crashes on malformed attributes/entities, and overflows the call stack before `MAX_IMPORT_ROWS` truncation |
 | 25 | **High** | Partial | Prism `.prism` Import | `.prism` import drops `summaryFormat` on grouped summary tables (treating Mean/SD/N as raw replicates) and fails to sanitize `:` or pad ragged subcolumns |
 | 28 | **High** | Partial | Vector Export (PDF) | PDF vector export corrupts all non-ASCII text (`−`, `R²`, `±`, `µM`, `°C`, `×`) by writing UTF-16BE bytes into single-byte Type1 `Tj` streams |
@@ -61,7 +59,6 @@ This file now lists **active items only**. On Nov 27, 2026 the **76 entries mark
 | 107 | **Medium** | Partial | Math / Distributions | `noncentralTCdf` overflows `tt * tt` for `|t| ≥ 1.34e154` (returning `normalCdf(-delta)` instead of `1`/`0`) and `noncentralTTwinSeriesModeCentered` breaks at `|δ| ≥ 1e6` / large `df + δ` |
 | 108 | **Low** | Partial | UI / What's New | `WhatsNewDialog` `close()` unconditionally overwrites `titer.whats-new-seen` with the running version, regressing the seen marker after a downgrade |
 | 110 | **Low** | Partial | Graphs / Ticks | `fitLabels` produces `dtick: NaN` on coincident adjacent ticks (`at[1] === at[0]`), and `graph-view.tsx` checks `!current` after `Plotly.relayout` instead of immediately after `Plotly.react` |
-| 119 | **High** | New | Flow / Store | `setFlowSampleTransform` omitted from `UNDOABLE`/`MUTATING` in `use-project-store.tsx` — stalls `titer_transform_flow_parameter` for 3 seconds and breaks Undo / dirty tracking |
 | 121 | **High** | New | Auto-Updater | Linux `installUpdate` downloads the ~137 MB macOS `.app.zip`, promises restart-to-install, and crashes into macOS-only `apply_update` (and `!asset && forced` fails to quit) |
 | 122 | **High** | New | Flow / Rust DoS | Unbounded `1..=$PAR` loop in `flow.rs::check_datatype` enables permanent main-thread CPU DoS from a ~90-byte FCS file |
 | 123 | **High** | New | Flow / Rust FCS | Unchecked slice bounds and arithmetic overflow panics in `flow.rs` staging (`rebuild_dataset`, `shift_other_offsets`, `shifted`) crash the backend on malformed FCS files |
@@ -90,31 +87,6 @@ This file now lists **active items only**. On Nov 27, 2026 the **76 entries mark
 ---
 
 ## High-Severity Issues
-
-### Issue 1 [PARTIALLY FIXED]: Unrestricted AppleScript execution (RCE), arbitrary file deletion, and ungated file moves in new shell IPC commands
-- **Severity**: High
-- **Status**: Partially Fixed at `d4b45130` (`canonicalize_in_temp_dir` at `src-tauri/src/main.rs:613` now re-checks `check_extension(canonical, allowed)`)
-- **Remaining at `d4b45130`**: `canonicalize_in_temp_dir` (`src-tauri/src/main.rs:604-615`) still confines `canonical` only to shared `std::env::temp_dir()` and follows symlinks instead of rejecting them, letting webview IPC read and delete arbitrary other-app `.png`/`.pdf` files (or symlink targets) in `$TMPDIR`.
-- **Files**:
-  - `src-tauri/src/main.rs:671-700` (`move_file`, `move_file_blocking`)
-  - `src-tauri/src/main.rs:714-759` (`send_to_keynote`, `send_to_keynote_blocking`)
-  - `src-tauri/src/main.rs:775-823` (`copy_png_to_clipboard`, `copy_png_to_clipboard_blocking`)
-  - `src-tauri/src/main.rs:841-892` (`copy_pdf_to_clipboard`, `copy_pdf_to_clipboard_blocking`)
-- **Explanation**:
-  `main.rs` treats the webview as a restricted trust boundary (extension-gating all `read_*`/`write_file` commands via `check_extension`, host-allowlisting `open_url`/`open_github_issue`, pinning `fetch_channel_manifest`, and setting a strict CSP). Four newly added IPC commands break that boundary:
-  1. `send_to_keynote(script, png_path, path)` writes an arbitrary webview-supplied `script: String` to a temp file and executes `osascript` on it (allowing full shell command execution via AppleScript `do shell script`), and unconditionally calls `fs::remove_file(png_path)` on an unvalidated path.
-  2. `copy_png_to_clipboard(png_path)` (line 801) and `copy_pdf_to_clipboard(pdf_path, png_path)` (line 868) interpolate raw IPC paths directly into AppleScript string literals (`"read POSIX file \"{png_path}\"..."`) with no escaping, no `temp_dir()` containment check, and no extension check — enabling AppleScript injection into `osascript` as well as arbitrary file deletion via `fs::remove_file` (lines 816, 884–885).
-  3. `move_file(from, to)` checks only `from_path.extension() == to_path.extension()` and never calls `check_extension`, allowing any file on disk (including extensionless or sensitive config files) to be moved or renamed.
-- **Minimal Reproduction**:
-  - `invoke("send_to_keynote", { script: 'do shell script "id"', pngPath: "/path/to/any/file", path: "" })`
-  - `invoke("copy_png_to_clipboard", { pngPath: '" & (do shell script "id") & "' })`
-  - `invoke("move_file", { from: "/Users/me/.zshrc", to: "/Users/me/.zshrc_moved" })` (both have `extension() == None`).
-- **Suggested Fix**:
-  - Build the Keynote AppleScript strictly inside Rust from typed parameters (`png_path`, `out_path`, `title`, `width_pt`, `height_pt`) with proper AppleScript string escaping rather than accepting a raw `script` string from IPC.
-  - For clipboard and Keynote temp-file commands, verify that `png_path`/`pdf_path` canonicalize inside `std::env::temp_dir()` with `.png`/`.pdf` extension (or pass raw bytes directly from the webview and let Rust manage temp files itself).
-  - Gate `move_file_blocking` with `check_extension(from, &["hlx", "prism", "pzt", "pzm", "pzfx"])`.
-
----
 
 ### Issue 4: Plugin permission UI spoofing in `permissionChoices`: non-canonical permission order swaps checkbox labels and grants the wrong capability
 - **Severity**: High
@@ -299,21 +271,6 @@ This file now lists **active items only**. On Nov 27, 2026 the **76 entries mark
   - Create an Info Sheet, then create Table 2, save, and reopen → `updated === true`.
 - **Suggested Fix**:
   Keep `frozen: true` in `serializeProjectFile` for graphs/figures with `frozenData`/`frozenDataByGraph` (and preserve `variableTypes`/`labelVariable`/`levelOrder` in `readFrozenData`); exclude `p.kind === "blank" || p.kind === "image"` in `parseProjectFile:2489`; insert new root nodes in `create`/`createTableWithGraph` respecting `table < info < figure < orphaned analysis`; and delete `orphanedDataSet` in `repointAnalysis` and `serializeProjectFile` when `orphaned !== true`.
-
----
-
-### Issue 23 [PARTIALLY FIXED]: `.xlsx` import misclassifies custom number formats containing `[Red]`, currency codes, or unit suffixes (`"nM"`, `"mg/mL"`) as dates — silently corrupting numeric data into 1900-era date strings
-- **Severity**: High
-- **Status**: Partially Fixed at `8c877d8` (`isDateFormatCode` at `src/lib/tabular-import.ts:195-205` now strips `[Red]` and `"..."` literals)
-- **Remaining at `8c877d8`**: `parseXlsx` (`src/lib/tabular-import.ts:304`) never calls `decodeEntities(code)`, so real Excel XML `formatCode="0.0 &quot;nM&quot;"` still strips nothing and corrupts numeric columns to 1900 dates; `excelSerialToIso` (`211-218`) still lacks a non-finite `Date` guard; and `[hh]`/`[mm]`/`[ss]` elapsed-time tokens are stripped (`202-203`).
-- **Files**:
-  - `src/lib/tabular-import.ts:178, 267-288, 326-333`
-- **Explanation**:
-  `isDateFormatCode` (`src/lib/tabular-import.ts:178`) tests custom Excel `formatCode` strings with `/y{1,4}|m{1,2}|d{1,2}|h{1,2}|s{1,2}/i.test(code)` without stripping bracketed color/condition/locale tokens (`[Red]`, `[Yellow]`, `[$USD]`, `[$CHF]`), quoted literal text (`"nM"`, `"mg/mL"`, `"cells"`), or backslash-escaped characters (`\m`). Standard Excel custom numeric formats like `#,##0.00;[Red](#,##0.00)`, `0.00;[Red]-0.00`, or `0.0 "nM"` match `d` (in `[Red]`) or `m`/`s`/`y`/`h`, get added to `dateStyles` (line 283), and pass every number in that column through `excelSerialToIso(serial)` — silently converting numeric data into 1900-era ISO date strings (or `"NaN-NaN-NaN NaN:NaN"` for large values).
-- **Minimal Reproduction**:
-  Import any `.xlsx` file with a numeric column formatted as `0.00;[Red]-0.00` or `0.0 "nM"` containing `[12.5, 100, -3.4]`: they import as `["1900-01-11 12:00", "1900-04-09", "1899-12-26 14:24"]`.
-- **Suggested Fix**:
-  Decode XML entities in `formatCode` first, strip quoted strings (`"[^"]*"`), bracket tokens (`\[[^\]]*\]` except elapsed-time `[h]`/`[m]`/`[s]`), and escaped chars (`\\.`), and only treat the code as a date format if date/time tokens remain (also guarding `excelSerialToIso` against non-finite `Date` results).
 
 ---
 
@@ -818,22 +775,6 @@ This file now lists **active items only**. On Nov 27, 2026 the **76 entries mark
 ---
 
 ## New Issues Found in Recheck 5 at `ad3fe0d0` (#116–#145)
-
-### Issue 119: `setFlowSampleTransform` omitted from `UNDOABLE` / `MUTATING` in `use-project-store.tsx` — stalls `titer_transform_flow_parameter` for 3 seconds and breaks Undo / dirty tracking
-- **Severity**: High
-- **Status**: New
-- **Files**:
-  - `src/store/use-project-store.tsx:165-166, 483-497, 1449-1488, 1491-1587, 1971-1975`
-  - `src/store/mcp-flow.ts:470-473`
-  - `src/store/mcp-dispatch.ts:3002-3005, 3044, 3074`
-- **Explanation**:
-  Although comments at `use-project-store.tsx:165` and `1971-1972` describe `setFlowSampleTransform` as an undo step, `"setFlowSampleTransform"` was omitted from `UNDOABLE` (`1449-1487`), which excludes it from `MUTATING` (`1488`) and `changeName` (`1491-1580`). Consequently, `reducer()` (`1583-1587`) never increments `state.revision` and never pushes an undo snapshot: (1) every `titer_transform_flow_parameter` call stalls until `flushUntilRevision` times out in `mcp-flow.ts:472` (2000 ms) and again in `mcp-dispatch.ts:3074` (1000 ms) — 3 seconds per call; (2) Edit ▸ Undo cannot revert the transform; and (3) `markSaved` can clear `isDirty` despite unsaved transform changes.
-- **Minimal Reproduction**:
-  Dispatch `{ type: "setFlowSampleTransform", id: sampleId, transform }` through `reducer(state, action)` → `next.revision === state.revision` and `next.past.length === state.past.length`.
-- **Suggested Fix**:
-  Add `"setFlowSampleTransform"` to `UNDOABLE` in `src/store/use-project-store.tsx:1477` and add `case "setFlowSampleTransform": return "Transform Flow Parameter";` to `changeName`.
-
----
 
 ### Issue 121: Linux `installUpdate` downloads the ~137 MB macOS `.app.zip`, promises restart-to-install, and crashes into macOS-only `apply_update` (and `!asset && forced` fails to quit)
 - **Severity**: High
