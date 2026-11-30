@@ -1549,7 +1549,82 @@ check("a table created after an info sheet goes before it, and a re-pointed anal
   strictEqual(updated, false);
 });
 
-// v2 item 4 (Duplicate a family): duplicating a data table copies it together
+// Bug 142: `Create an Info sheet with each new data table` (L13) is skipped
+// by `createTable`, while `createTableWithGraph` bypasses MAX_INFO_SHEETS,
+// duplicates "Info Sheet" names, puts the new sheet before older ones in
+// rootOrder, and ignores Autocomplete titles. Before the fix `createTable`
+// makes no info sheet at all, and `createTableWithGraph` names every sheet
+// "Info Sheet" with the newest first and no cap.
+check("bug142: createTable auto-creates a linked Info sheet; names unique; order stable; cap enforced", () => {
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  };
+  try {
+    const infosOf = (s: ReturnType<typeof makeInitialState>) =>
+      s.rootOrder.map((id) => s.nodes[id]).filter((n) => n?.type === "info");
+    // Preference off: a plain table stays bare, as before.
+    let s = makeInitialState();
+    s = reducer(s, { type: "createTable", id: "t2", tableType: "column" });
+    ok(s.nodes.t2, "createTable makes the table");
+    strictEqual(infosOf(s).length, 0);
+    // Preference on: the table gets a linked Info sheet, uniquely named.
+    store.set("titer.auto-create-info", "1");
+    s = reducer(s, { type: "createTable", id: "t3", tableType: "xy" });
+    strictEqual(infosOf(s).length, 1);
+    strictEqual(infosOf(s)[0].name, "Info Sheet 1");
+    strictEqual(infosOf(s)[0].info?.linkedTableId, "t3");
+    // A second table's sheet takes the next name and lands AFTER the first.
+    s = reducer(s, { type: "createTable", id: "t4", tableType: "column" });
+    deepStrictEqual(
+      infosOf(s).map((n) => n.name),
+      ["Info Sheet 1", "Info Sheet 2"],
+    );
+    // One Undo takes the table + its sheet back together.
+    s = reducer(s, { type: "undo" });
+    deepStrictEqual(
+      infosOf(s).map((n) => n.name),
+      ["Info Sheet 1"],
+    );
+    strictEqual(s.nodes.t4, undefined);
+    // createTableWithGraph: a second sheet, uniquely named, after the older
+    // one — and the graph's title is autocompleted from its table.
+    const beforeIds = new Set(s.rootOrder);
+    s = reducer(s, { type: "createTableWithGraph", tableType: "column" });
+    deepStrictEqual(
+      infosOf(s).map((n) => n.name),
+      ["Info Sheet 1", "Info Sheet 2"],
+    );
+    strictEqual(infosOf(s)[1].info?.linkedTableId !== undefined, true);
+    const newTableId = s.rootOrder.find((id) => !beforeIds.has(id) && s.nodes[id]?.type === "table");
+    ok(newTableId, "createTableWithGraph adds a table");
+    const graphId = s.childOrder[newTableId!][0];
+    strictEqual(
+      s.nodes[graphId].graphOptions?.title,
+      s.nodes[newTableId!].name,
+      "graph title autocompletes from its table",
+    );
+    // At the cap (500 info sheets) no 501st sheet appears — but the table
+    // still lands, for both creation paths.
+    let capped = makeInitialState();
+    for (let i = 0; i < 500; i++) {
+      capped = reducer(capped, {
+        type: "create",
+        node: { id: `cap${i}`, type: "info", name: "Info Sheet", parentId: null, info: newInfoSheetData() },
+      });
+    }
+    strictEqual(infosOf(capped).length, 500);
+    capped = reducer(capped, { type: "createTable", id: "capT", tableType: "column" });
+    ok(capped.nodes.capT, "table still lands at the cap");
+    strictEqual(infosOf(capped).length, 500);
+    capped = reducer(capped, { type: "createTableWithGraph", tableType: "column" });
+    strictEqual(infosOf(capped).length, 500);
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+});
 // with its analyses and graphs, so the copy can take new data and its analyses
 // update (Prism 10 User Guide, "Repeating an analysis"). Before the fix the
 // reducer had no such action: the duplicate was a no-op and the copy never appeared.
