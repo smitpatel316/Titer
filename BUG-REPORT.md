@@ -997,7 +997,7 @@ This file now lists **active items only**. On Nov 27, 2026 the **76 entries mark
 
 ### Issue 136: `smoothGrid` returns all-`NaN` grids when `sigma <= 0` or `gridDim < Math.ceil(3 * sigma)`
 - **Severity**: Medium
-- **Status**: New
+- **Status**: Fixed (fix landed in main as 07ec28c2, Nov 28, 2026 — sigma guard + modular periodic reflection in `smoothGrid`; BUG-REPORT entry predates it. Lane `fix/bug136-smooth-grid` pins the exact reported repro: 4x4 grid, sigma = 1.5, plus sigma = 0/NaN/Infinity. Plane seq 617.)
 - **Files**:
   - `src/flow/density.ts:100-117` (`smoothGrid`)
   - `src/flow/viewer.ts:156-161`
