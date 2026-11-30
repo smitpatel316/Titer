@@ -53971,6 +53971,7 @@ check("plugin-isolation-598 inline bootstrap: build inlines exact bytes; hash bi
   ok(/titer-plugin-error/.test(js), "the frame script must report a throwing entry to the host");
   ok(/try\s*\{[\s\S]*?new Function\(/.test(js), "the entry runs inside try/catch");
   strictEqual(PLUGIN_WEBVIEW_READY_TIMEOUT_MS, 10_000, "the ready bound is 10s");
+});
 // ── BUG-REPORT #11 remainder (2): a replaced session for the same pluginId
 // never re-executed its source ──
 // Remainder (1) — the release CSP blocking the frame's external script —
