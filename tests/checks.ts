@@ -43706,6 +43706,55 @@ check("import-155: a first column headed X or Time makes an XY table; anything e
   strictEqual(col.tableType, "column");
 });
 
+// Seq 612 (defect 6, LabForge live-proof run-6): the MCP import must NOT
+// sniff a time column as X. Run-6 imported the kinetic fixture (first
+// column "time") and got an XY table, so step 5 one-way ANOVA failed with
+// "anova is not offered for xy tables"; run-4's identical import returned
+// a Column table and ANOVA passed. The time sniff stays a dialog
+// affordance (rowsToTable's default); the MCP entry point
+// (importTabularFile) does not sniff time unless table_type says "xy".
+const KINETIC_612 = "time,A1,A2\n0,0.051,0.049\n60,0.052,0.050\n300,0.061,0.059\n";
+
+check("import-612: MCP import of a time file makes a Column table, so one-way ANOVA is offered", async () => {
+  const table = await importTabularFile("kinetic.csv", KINETIC_612);
+  strictEqual(table.tableType, "column");
+  ok(table.notes.some((n) => n.includes("first row was read as column names")), "header note missing");
+  ok(!table.notes.some((n) => n.includes("X values")), "time-sniff note must not appear on the MCP path");
+  // The run-6 failure mode, pinned at the gate: ANOVA is offered on the
+  // Column table the MCP import now returns.
+  ok(analysisTypesOfferedForTable("column").includes("anova"), "one-way ANOVA must be offered on Column");
+  // ...and an "X" first column still makes XY on the MCP path too.
+  const xy = await importTabularFile("dose.csv", "X,Response\n0,1.1\n1,2.2\n");
+  strictEqual(xy.tableType, "xy");
+});
+
+check("import-612: MCP import with table_type xy still makes an XY table, and ANOVA stays refused there", async () => {
+  const table = await importTabularFile("kinetic.csv", KINETIC_612, "xy");
+  strictEqual(table.tableType, "xy");
+  ok(table.notes.some((n) => n.includes("Imported as a XY table, as requested")), "forced-type note missing");
+  ok(!analysisTypesOfferedForTable("xy").includes("anova"), "one-way ANOVA must stay refused on XY");
+  ok(
+    analysisTypesOfferedForTable("xy").includes("linear-regression"),
+    "linear regression must stay offered on XY",
+  );
+});
+
+check("import-612: the dialog reading still sniffs a time column — only the MCP path stops", () => {
+  const rows = [
+    ["time", "A1", "A2"],
+    ["0", "0.051", "0.049"],
+    ["60", "0.052", "0.050"],
+  ];
+  // Default (dialog): Time → XY, with the 606 note.
+  const dialog = rowsToTable(rows, "kinetic.csv");
+  strictEqual(dialog.tableType, "xy");
+  ok(dialog.notes.some((n) => n.includes("time") && n.includes("X values")), "time-sniff note missing on dialog path");
+  // MCP path (flag off): the same rows stay a Column table.
+  const mcp = rowsToTable(rows, "kinetic.csv", undefined, undefined, false);
+  strictEqual(mcp.tableType, "column");
+  ok(!mcp.notes.some((n) => n.includes("X values")), "time-sniff note must not appear with the flag off");
+});
+
 check("import-155: ragged rows are padded and named; an empty file errors", () => {
   const table = rowsToTable(
     [
@@ -45303,20 +45352,28 @@ check("mcp import-data-file: a non-data file, a missing path and an empty file a
   );
 });
 
-// ── seq 606 (LabForge defect 3) ─────────────────────────────────────────
+// ── seq 606 (LabForge defect 3), as corrected by seq 612 (defect 6) ─────
 // A kinetic read's time column used to import as a Column table, and no
 // regression is offered on one — so the params lookup blessed
-// linear-regression and the run refused it. The importer now reads a
-// time column as the X values of an XY table, the import takes an
-// explicit table_type, and the params lookup refuses for a table the
-// analysis is not offered on (the Rust side; tested in mcp.rs). This pin
-// drives the whole flow over the lagging harness: import → create → run.
+// linear-regression and the run refused it. 606 read a time column as the
+// X values of an XY table; 612 keeps that sniff for the Import dialog
+// only — the MCP import no longer sniffs time (a time-course file needs
+// a Column table for ANOVA as well as an XY table for regression), so the
+// XY shape here comes from an explicit table_type. The params lookup
+// refuses for a table the analysis is not offered on (the Rust side;
+// tested in mcp.rs). This pin drives the whole flow over the lagging
+// harness: import → create → run.
 const KINETIC_CSV_606 =
   "Time (s),A1,A2\n0,0.10,0.12\n60,0.22,0.23\n120,0.34,0.35\n180,0.46,0.47\n240,0.58,0.59\n300,0.70,0.71\n";
 
-check("TITER-606: a time-course import makes an XY table and linear-regression runs end to end on it", async () => {
+check("TITER-606: a time-course import with table_type xy makes an XY table and linear-regression runs end to end on it", async () => {
   const harness = mcpImportDataHarness({ "/tmp/kinetic.csv": KINETIC_CSV_606 });
-  const done = await harness.run("job-606-import", "import-data-file", { path: "/tmp/kinetic.csv" });
+  // Seq 612: the MCP import no longer sniffs a time column — the XY shape
+  // comes from the caller's explicit table_type (a bare import is Column).
+  const done = await harness.run("job-606-import", "import-data-file", {
+    path: "/tmp/kinetic.csv",
+    table_type: "xy",
+  });
   const result = done.result as {
     table_id: string;
     name: string;
@@ -45326,8 +45383,8 @@ check("TITER-606: a time-course import makes an XY table and linear-regression r
   };
   strictEqual(result.table_type, "XY");
   ok(
-    result.notes.some((n) => n.includes("X values")),
-    `XY note missing — notes are: ${result.notes.join(" | ")}`,
+    result.notes.some((n) => n.includes("Imported as a XY table, as requested")),
+    `forced-type note missing — notes are: ${result.notes.join(" | ")}`,
   );
   const tableId = result.table_id;
   harness.sync();
