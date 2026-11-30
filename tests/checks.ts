@@ -51688,6 +51688,15 @@ check("audit: flow smoothing preserves counts on narrow grids and with zero band
   const smoothed = smoothGrid(counts, 2);
   ok(smoothed.flat().every((value) => Number.isFinite(value) && value > 0));
   ok(Math.abs(smoothed.flat().reduce((sum, value) => sum + value, 0) - 4) < 1e-12);
+  // BUG-REPORT #136: the reported repro — bins = 4 with default sigma = 1.5
+  // (radius 5 > grid) used to read out of bounds and return all-NaN.
+  const counts4 = [[4, 1, 0, 2], [0, 3, 1, 0], [1, 0, 2, 1], [0, 1, 0, 3]];
+  deepStrictEqual(smoothGrid(counts4, 0), counts4);
+  deepStrictEqual(smoothGrid(counts4, NaN), counts4);
+  deepStrictEqual(smoothGrid(counts4, Infinity), counts4);
+  const smoothed4 = smoothGrid(counts4, 1.5);
+  ok(smoothed4.flat().every((value) => Number.isFinite(value) && value >= 0));
+  ok(Math.abs(smoothed4.flat().reduce((sum, value) => sum + value, 0) - 16) < 1e-9);
 });
 
 check("flow-f1b: density-plot viewer (dot / density / contour / pseudocolor / histogram) on the synthetic fixture", () => {
