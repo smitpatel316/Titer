@@ -281,7 +281,7 @@ async fn open_projects(app: AppHandle, window: WebviewWindow, paths: Vec<String>
 /// True the first time a window asks in this launch: only it checks for updates at launch,
 /// as each window restored would otherwise ask the same at once.
 #[tauri::command]
-pub fn first_launch_check() -> bool {
+fn first_launch_check() -> bool {
     use std::sync::atomic::{AtomicBool, Ordering};
     static ASKED: AtomicBool = AtomicBool::new(false);
     !ASKED.swap(true, Ordering::Relaxed)
