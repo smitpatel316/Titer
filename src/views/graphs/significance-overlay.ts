@@ -13,6 +13,7 @@ import {
   centers,
   errors,
   FONT,
+  graphFontFamily,
   groupOffset,
   groupedBarGeometry,
   INK,
@@ -346,6 +347,14 @@ export const LETTERS_FONT_FAMILIES: Record<GraphOptions["lettersFont"], string> 
   verdana: "Verdana, sans-serif",
 };
 
+/** The font family a `lettersFont` choice draws with (bug 140): "default"
+ *  is the Default font preference, re-read on every call, so a changed
+ *  preference moves open graphs once their view redraws; the named faces
+ *  are fixed. */
+export function lettersFontFamily(choice: GraphOptions["lettersFont"] | undefined): string {
+  return choice === "default" || choice === undefined ? graphFontFamily() : LETTERS_FONT_FAMILIES[choice];
+}
+
 /** A Compact Letter Display string ("ab", "a1") as identifiers: upper or
  *  lower case, or numbers — each letter's 1-based index, comma-separated
  *  ("1, 2"). The inverse of the letter scheme in `compactLetters`: a lone
@@ -408,7 +417,7 @@ function lettersOverlay(
     const families = [...familiesOf(comparisons).values()];
     const memberCount = new Set(families.flatMap((f) => [...new Set(f.flatMap(endsOf))])).size;
     const size = options.lettersFontAuto ? lettersAutoSize(memberCount) : (options.lettersSize ?? 14);
-    const font = { family: LETTERS_FONT_FAMILIES[options.lettersFont ?? "default"], color: options.lettersColor ?? INK, size };
+    const font = { family: lettersFontFamily(options.lettersFont), color: options.lettersColor ?? INK, size };
     const outside = location === "outside";
     // Outside, the rows stack in paper coordinates above the plot (the
     // first row closest to it); the row gap is one letter height plus

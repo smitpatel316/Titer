@@ -187,7 +187,13 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
     const format = doneFormat(done.direction);
     const fallback = `${baseName(done.sourceName)}.${format.ext}`;
     if (native.isNative) {
-      const target = await native.pickSavePath(format.title, fallback, format.label, format.ext);
+      const target = await native.pickSavePath(
+        format.title,
+        fallback,
+        format.label,
+        format.ext,
+        defaultSaveFolder("exports", ""),
+      );
       if (!target) return;
       try {
         await native.writeFile(

@@ -6,6 +6,7 @@
 // menu is byte-identical to one written by the tool: excluded cells empty,
 // cell values kept as stored strings (an ID like "0123" never becomes 123).
 import { alert, pickSavePath, writeFile } from "../../native";
+import { DEFAULT_LOCATIONS_CHANGED_EVENT, defaultSaveFolder } from "../../lib/preferences";
 import { loadDecimalSeparator } from "../../lib/decimal-format";
 import {
   sanitizeFileStem,
@@ -37,6 +38,12 @@ const FORMAT_OF: Record<TableDataFormat, (typeof TABLE_DATA_EXPORT_FORMATS)[numb
 
 // The folder of the last export, offered again for the next one this session.
 let lastFolder: string | null = null;
+// A changed Exports folder (bug 140) is honoured by the next export: the
+// folder of the previous export stops overriding it.
+if (typeof window !== "undefined")
+  window.addEventListener(DEFAULT_LOCATIONS_CHANGED_EVENT, () => {
+    lastFolder = null;
+  });
 
 const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -44,7 +51,13 @@ const reason = (err: unknown) => (err instanceof Error ? err.message : String(er
  *  can drive it without a webview (defaults: the real save dialog and
  *  `write_file` call). */
 export interface TableDataExportIo {
-  pickSavePath: (title: string, defaultPath: string, name: string, ext: string) => Promise<string | null>;
+  pickSavePath: (
+    title: string,
+    defaultPath: string,
+    name: string,
+    ext: string,
+    defaultFolder?: string,
+  ) => Promise<string | null>;
   writeFile: (path: string, data: string | Uint8Array) => Promise<unknown>;
   alert: (title: string, detail?: string, kind?: "info" | "warning" | "error") => Promise<unknown>;
 }
@@ -88,6 +101,7 @@ export async function exportTableData(
       lastFolder ? `${lastFolder}/${fileName}` : fileName,
       spec.filter,
       spec.ext,
+      defaultSaveFolder("exports", ""),
     );
     if (!path) return;
     lastFolder = path.slice(0, path.lastIndexOf("/"));
