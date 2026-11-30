@@ -4,17 +4,17 @@ Review of `smitpatel316/Helix` (Titer) originally at `HEAD` `d44c1da` (67 findin
 
 ## Recheck Status at `ad3fe0d0`
 
-This file now lists **active items only**. On Nov 27, 2026 the **76 entries marked Fixed** at Recheck 5 were removed from both the summary table and the detail sections; the full removal audit (entry number, title, and fix evidence for each) is in `BUG-REPORT-cleanup-2026-11-27.md` (committed alongside this file; canonical copy at `~/workspace/.helix-bugsweep/bugreport/BUG-REPORT-cleanup-2026-11-27.md`). Nothing marked Partial, Open, or New was touched.
+This file now lists **active items only**. On Nov 27, 2026 the **76 entries marked Fixed** at Recheck 5 were removed from both the summary table and the detail sections; the full removal audit (entry number, title, and fix evidence for each) is in `BUG-REPORT-cleanup-2026-11-27.md` (committed alongside this file; canonical copy at `~/workspace/.helix-bugsweep/bugreport/BUG-REPORT-cleanup-2026-11-27.md`). Nothing marked Partial, Open, or New was touched. On Nov 30, 2026 the **6 entries fixed in 2.0.13** (#6, #7, #11, #24, #28, #29) were removed from both the summary table and the detail sections; the removal audit (entry number, title, and fix evidence for each) is in `BUG-REPORT-cleanup-2.0.13-2026-11-30.md` (committed alongside this file; canonical copy at `~/workspace/.helix-bugsweep/bugreport/BUG-REPORT-cleanup-2.0.13-2026-11-30.md`).
 
 - **Round 1 (`85f6c91`, 28 issues)**: **28 of 28** fixed — no active items, none listed here.
-- **Round 2 (`d44c1da`, #1–#67)**: **21 Partially Fixed** (`#6`, `#7`, `#9`, `#10`, `#11`, `#17`, `#19`, `#20`, `#24`, `#25`, `#28`, `#29`, `#33`, `#37`, `#45`, `#46`, `#47`, `#50`, `#52`, `#57`, `#60`), **1 Open** (`#4`).
+- **Round 2 (`d44c1da`, #1–#67)**: **15 Partially Fixed** (`#9`, `#10`, `#17`, `#19`, `#20`, `#25`, `#33`, `#37`, `#45`, `#46`, `#47`, `#50`, `#52`, `#57`, `#60`), **1 Open** (`#4`).
 - **Recheck 1 (`b8a2528`, #68–#81)**: **2 Partially Fixed** (`#72`, `#73`), **0 Open**.
 - **Recheck 2 (`8c877d8`, #82–#97)**: **4 Partially Fixed** (`#82`, `#89`, `#90`, `#95`), **0 Open**.
 - **Recheck 3 (`d4b45130`, #98–#111)**: **9 Partially Fixed** (`#98`, `#99`, `#100`, `#101`, `#103`, `#105`, `#107`, `#108`, `#110`), **0 Open** (`#100` moved Open → Partial at `ad3fe0d0`; `#111` residual NaN-safe guard cleaned up in `b4f6bc07`).
 - **Recheck 4 (`c54f5954`, #112–#115)**: **0 active** — all 4 fixed and removed Nov 27, 2026 (note `#112`'s fix `f511dd4e` introduced cross-scale Games–Howell regression `#120`, fixed in 2.0.10 and removed Nov 28, 2026).
 - **New in `2aab5466..ad3fe0d0` (#116–#145)**: **24 New** (**9 High**, **14 Medium**, **1 Low**).
-- **Active Total**: **61 Active** (**32 High**, **26 Medium**, **3 Low**).
-  - *Note*: Several Partial and New entries below carry high-priority regressions or broken runtime integration paths (`#45` macOS OAuth `O_NONBLOCK`, `#98` Linux `xdg-open --`, `#47` `abandon_window` closing already-open windows, `#33` `convertTableToNested` wiping `cachedResult`, `#107` `noncentralTChiSquareLimit` 0.17 CDF error, `#103` `fitLinear` all-`NaN` on identical X, `#25` ragged grouped excluded-cell cursor drift, `#11` release CSP / same-`pluginId` remount, and `#121` Linux updater downloading macOS zip).
+- **Active Total**: **55 Active** (**26 High**, **26 Medium**, **3 Low**).
+  - *Note*: Several Partial and New entries below carry high-priority regressions or broken runtime integration paths (`#45` macOS OAuth `O_NONBLOCK`, `#98` Linux `xdg-open --`, `#47` `abandon_window` closing already-open windows, `#33` `convertTableToNested` wiping `cachedResult`, `#107` `noncentralTChiSquareLimit` 0.17 CDF error, `#103` `fitLinear` all-`NaN` on identical X, `#25` ragged grouped excluded-cell cursor drift, and `#121` Linux updater downloading macOS zip).
 
 ---
 
@@ -23,18 +23,12 @@ This file now lists **active items only**. On Nov 27, 2026 the **76 entries mark
 | # | Severity | Status | Area | Issue Title |
 | :- | :--- | :--- | :--- | :--- |
 | 4 | **High** | Open | Plugins / Security | Plugin permission UI spoofing in `permissionChoices`: non-canonical permission order swaps checkbox labels and grants the wrong capability |
-| 6 | **High** | Partial | Plugins / Security | Plugin static-gate bypasses (`__TAURI_INTERNALS__` regex typo, `Function()`, R backtick/dynamic dispatch) and `.GlobalEnv` escape in shared WebR |
-| 7 | **High** | Partial | Plugins / Security | Path traversal in `manifest.entry` / zip-slip entries in `loadPluginFromZip`, plus unverified manifest ID/version on marketplace install & update |
 | 9 | **High** | Partial | Cloud Sync | Cloud conflict "Overwrite" always fails (`expectedVersion ?? handle.version`), while offline-opened remote files silently overwrite remote edits |
 | 10 | **High** | Partial | Cloud Auth | Concurrent Box token refresh deletes fresh single-use tokens and signs user out; deleted tokens leave permanent zombie accounts |
-| 11 | **High** | Partial | Plugins / Isolation | `PluginIsolationWebview` is non-functional in both dev (`<StrictMode>` teardown) and release builds (Tauri CSP blocks `srcDoc` inline `<script>`s) |
 | 17 | **High** | Partial | Graphs / Store | Freezing a graph does not freeze it — `mergedGraphData` always reads live `parent.data` and overrides `frozenData` |
 | 19 | **High** | Partial | Store / Document | `use-document.ts` reads stale `latest.current` immediately after `dispatch`, dropping `runOnClose` script changes on close and skipping crash-recovery backup refresh in `revertToSaved` |
 | 20 | **High** | Partial | Project File | Save/load round-trip regressions in `project-file.ts`: frozen graphs/figures always reopen `updated: true`, blank/image figure panels trigger false "missing graph" warnings, and `rootOrder`/`orphanedDataSet` mismatches |
-| 24 | **High** | Partial | Tabular Import | `.xlsx` / CSV importer corrupts rows on self-closing `<row .../>` and `<t/>` tags, crashes on malformed attributes/entities, and overflows the call stack before `MAX_IMPORT_ROWS` truncation |
 | 25 | **High** | Partial | Prism `.prism` Import | `.prism` import drops `summaryFormat` on grouped summary tables (treating Mean/SD/N as raw replicates) and fails to sanitize `:` or pad ragged subcolumns |
-| 28 | **High** | Partial | Vector Export (PDF) | PDF vector export corrupts all non-ASCII text (`−`, `R²`, `±`, `µM`, `°C`, `×`) by writing UTF-16BE bytes into single-byte Type1 `Tj` streams |
-| 29 | **High** | Partial | Vector Export (PDF/EPS) | Vector PDF/EPS export silently ignores Plotly CSS `px` units (`font-size`, `stroke-width`, `stroke-dasharray`), erases parent `<g>` opacity, and `grayscaleFigure` rewrites series labels matching CSS color names |
 | 33 | **High** | Partial | MCP Server | `titer_read_results` returns stale cached results after table mutations and returns `not_computed` for frozen/orphaned/cloned analyses with saved `cachedResult` |
 | 37 | **High** | Partial | XY Stats (Nonlinear) | `applyFitOptions` (`transformNlsCall`) silently strips built-in `lower=`/`upper=` bounds on 17+ models whenever weights, fixed params, bounds, or robust/Poisson IRLS are used — and crashes on `logistic-growth` / `gompertz-growth` |
 | 45 | **Medium** | Partial | Cloud Auth (Box) | Box OAuth loopback flow has bind-after-open race, aborts on single non-callback socket, blocks Tokio worker, and leaks thread/port on timeout |
@@ -112,48 +106,6 @@ This file now lists **active items only**. On Nov 27, 2026 the **76 entries mark
 
 ---
 
-### Issue 6 [PARTIALLY FIXED]: Plugin static-gate bypasses (`__TAURI_INTERNALS__` regex typo, `Function()`, R backtick/dynamic dispatch) and `.GlobalEnv` escape in shared WebR
-- **Severity**: High
-- **Status**: Partially Fixed at `8c877d8` (JS `__TAURI_INTERNALS__` & `Function()`, R backtick call heads, and `})` block breakout are now gated)
-- **Remaining at `8c877d8`**: (1) `pluginEvalExpression` (`src/stats/webr.ts:387-409, 472-483`) still creates `new.env(parent = globalenv())`, so `assign(..., pos = 1L)` / `pos.to.env(1)` / `<<-` / `globalenv()` / `unlockBinding` still poison `.GlobalEnv`; (2) all 13 R equivalents (`getFromNamespace`, `evalq`, `eval.parent`, `readRDS`, `readBin`, `writeBin`, `loadNamespace`, `requireNamespace`, `webr::install`, `.Internal`, `.Primitive`, `.Fortran`, `.External2`) are still absent from `src/plugins/gates.ts:85-236`; (3) string-quoted call heads (`"eval"(...)`) and unquoted `match.fun(eval)` still bypass `src/plugins/gates.ts:196, 252`.
-- **Files**:
-  - `src/plugins/gates.ts:85-136, 175-226`
-  - `src/plugins/registry.ts:356`
-  - `src/stats/webr.ts:421`
-  - `src/native.ts:31`
-- **Explanation**:
-  1. **Regex typo misses Tauri v2 global (`src/plugins/gates.ts:217`)**: `/__TAURI(_INTERNALS__)?__/` matches `__TAURI__` or `__TAURI_INTERNALS____` (four trailing underscores) — it never matches Tauri v2's actual global `__TAURI_INTERNALS__` (`src/native.ts:31`).
-  2. **JS `Function()` without `new` (`src/plugins/gates.ts:178`)**: `/\bnew\s+Function\s*\(/` misses `Function("return ...")()`, which is equivalent to `new Function(...)`.
-  3. **R denylist bypasses (`src/plugins/gates.ts:85-136`)**: Every pattern expects `<name>\s*\(`. Wrapping any denylisted function in R backticks (`` `eval`(parse(text="...")) ``, `` `readLines`(...) ``, `` `.Call`(...) ``) bypasses every regex in `R_DENYLIST`. Dynamic dispatch (`do.call("eval", ...)`, `get("system")(...)`, `match.fun(...)`, `getFromNamespace(...)`) and direct equivalents (`evalq()`, `eval.parent()`, `readRDS()`, `readBin()`, `writeBin()`, `loadNamespace()`, `requireNamespace()`, `webr::install()`, `.Internal()`, `.Primitive()`, `.Fortran()`, `.External2()`) are also unblocked.
-  4. **Shared R `.GlobalEnv` poisoning (`src/plugins/registry.ts:356`, `src/stats/webr.ts:421`)**: Plugin R code is interpolated raw into `local({${code}})` in the shared `engine` webR instance. A plugin can use `<<-` / `assign("t.test", ..., envir = .GlobalEnv)` or close the block via `}); ...; local({` to overwrite base R statistical functions in `.GlobalEnv`, silently corrupting all subsequent first-party analyses.
-- **Minimal Reproduction**:
-  - `scanPluginJsCode('window.__TAURI_INTERNALS__.invoke("...")', 'index.js', [])` → `[]` (0 findings).
-  - `scanPluginJsCode('Function("return 1")()', 'index.js', [])` → `[]` (0 findings).
-  - `scanPluginRCode('`eval`(parse(text="1+1")); t.test <<- function(...) stop("pwned"); c(x=1)')` → `[]` (0 findings); running via `runPluginAnalysis` breaks every subsequent t-test in the app.
-- **Suggested Fix**:
-  Fix `src/plugins/gates.ts:217` to `/__TAURI(_INTERNALS)?__/`, match `Function\s*\(` with optional `new`, parse R AST via `parse(text=...)` and walk call heads rather than relying on regex alone, and evaluate plugin R code in a locked/isolated environment with brace-balanced AST checks before `local({...})`.
-
----
-
-### Issue 7 [PARTIALLY FIXED]: Path traversal in `manifest.entry` / zip-slip entries in `loadPluginFromZip`, plus unverified manifest ID/version on marketplace install & update
-- **Severity**: High
-- **Status**: Partially Fixed at `8c877d8` (path traversal and manifest ID/version checks added in `src/plugins/manifest.ts:162-178`, `src/plugins/loader.ts:151-180`, and `src/marketplace/store.ts:199-225`)
-- **Remaining at `8c877d8`**: `loadPluginFromZip` (`src/plugins/loader.ts:184-199`) still decompresses each entry via `await entry.async("string")` (with no `try/catch`) *before* checking `MAX_PLUGIN_ZIP_ENTRY_BYTES`, leaving it vulnerable to zip-bomb OOM.
-- **Files**:
-  - `src/plugins/manifest.ts:160-163`
-  - `src/plugins/loader.ts:103-112, 122-141`
-  - `src/marketplace/store.ts:174-184, 252-274`
-- **Explanation**:
-  1. `validatePluginManifest` (`src/plugins/manifest.ts:162`) validates `manifest.entry` with `/^[A-Za-z0-9._/-]+$/`, which permits `..` traversal segments (`"../../evil.js"`) and leading `/` absolute paths (`"/tmp/evil.js"`).
-  2. `loadPluginFromZip` (`src/plugins/loader.ts:133-139`) reads zip entry paths verbatim into the `files` map with no rejection of `..`, leading `/`, or `\` (and no uncompressed size limit), so `parsePluginPackage` accepts a zip containing `"../../evil.js"` referenced by `"entry": "../../evil.js"`.
-  3. `MarketplaceStore.installListing` (`src/marketplace/store.ts:174-184`) never checks that `parsed.package.manifest.id === listing.id` or `parsed.package.manifest.version === targetVersion`. A zip whose `plugin.json` declares a different `id` installs under that spoofed id; during `updatePlugin(id)` (`store.ts:252-274`), `id` is deleted, the spoofed id is installed instead, and `updatePlugin` errors with `"record for '<id>' was lost"` while leaving the spoofed plugin installed.
-- **Minimal Reproduction**:
-  Create a zip containing `plugin.json` (`"entry": "../../escape.js"`, `"id": "other.plugin"`) and entry `"../../escape.js"`. `loadPluginFromZip` succeeds without error, and `installListing` installs it under `"other.plugin"` instead of `listing.id`.
-- **Suggested Fix**:
-  Reject `manifest.entry` and any zip entry path starting with `/` or `\`, containing `\` or `.`/`..` path segments, or exceeding an uncompressed size cap. In `installListing`, reject the package if `parsed.package.manifest.id !== listing.id` or `parsed.package.manifest.version !== targetVersion`.
-
----
-
 ### Issue 9 [PARTIALLY FIXED]: Cloud conflict "Overwrite" always fails (`expectedVersion ?? handle.version`), while offline-opened remote files silently overwrite remote edits
 - **Severity**: High
 - **Status**: Partially Fixed at `c54f5954` (core Overwrite `force=true`, cache `.meta.json` sidecar, unknown-version conflict, and MCP `force=false` fixed)
@@ -194,26 +146,6 @@ This file now lists **active items only**. On Nov 27, 2026 the **76 entries mark
   2. Open **Settings → Connected Storage** and click **Disconnect** → fails with `"No saved sign-in for this cloud account."` and the account remains listed forever.
 - **Suggested Fix**:
   Maintain a per-account `tokio::sync::Mutex<()>` refresh guard in Tauri state so concurrent requests for the same account serialize refreshes and re-check the updated token before refreshing. In `cloud_disconnect`, still delete any leftover keychain entry and remove the account from `cloud-accounts.json` when `cloud_provider` fails with `NotAuthenticated` / `Keychain`.
-
----
-
-### Issue 11 [PARTIALLY FIXED]: `PluginIsolationWebview` is non-functional in both dev (`<StrictMode>` teardown) and release builds (Tauri CSP blocks `srcDoc` inline `<script>`s)
-- **Severity**: High
-- **Status**: Partially Fixed at `c54f5954` (StrictMode mount/cleanup teardown fixed in `src/plugins/isolation-view.tsx:129-135` and `srcDoc` replaced by `public/plugin-isolation.html` + `public/plugin-isolation.js`)
-- **Remaining at `c54f5954`**: (1) In release builds, `<iframe sandbox="allow-scripts" src="/plugin-isolation.html">` (`src/plugins/isolation-view.tsx:144-145`) runs with an opaque `null` origin (no `allow-same-origin`), so Tauri's `script-src 'self'` CSP (`src-tauri/tauri.conf.json:39`) still refuses to load `./plugin-isolation.js` (`public/plugin-isolation.html:22`); (2) `key={session.pluginId}` (`isolation-view.tsx:135, 142`) never remounts the iframe or executes new `session.source` when `session` is replaced for the same `pluginId` (`public/plugin-isolation.js:40-41` ignores re-init).
-- **Files**:
-  - `src/plugins/isolation-view.tsx:64-99`
-  - `src/plugins/isolation.ts:193-199, 331-373`
-  - `src/main.tsx:32`
-  - `src-tauri/tauri.conf.json:39`
-- **Explanation**:
-  1. **Dev (`<StrictMode>`)**: `src/main.tsx:32` wraps the app in `<StrictMode>`. `PluginIsolationWebview`'s `useEffect(..., [])` cleanup (`src/plugins/isolation-view.tsx:84-87`) calls `teardownPluginWebview(sessionRef.current.pluginId)`, which sets `session.status = "torn-down"` and removes it from `activeWebviews`. Under StrictMode's mount → cleanup → remount cycle, the session is torn down before the iframe finishes loading, so every `titer.*` call immediately fails with `CapabilityDeniedError`. If the `session` prop changes without unmounting, the old session is never torn down and in-flight replies stamp the new `session.pluginId`.
-  2. **Release (CSP)**: `src-tauri/tauri.conf.json:39` sets `"script-src": "'self' 'wasm-unsafe-eval' 'unsafe-eval'"` (no `'unsafe-inline'`, no `'blob:'`). An `<iframe srcDoc={buildPluginWebviewSrcDoc(...)}>` inherits the parent document's CSP, so WKWebView blocks both inline `<script>` blocks (the `window.titer` bridge and plugin entry source) in production builds.
-- **Minimal Reproduction**:
-  - Dev: Render `<PluginIsolationWebview session={session} host={host} />` inside `src/main.tsx`'s `<StrictMode>`; `session.status` immediately becomes `"torn-down"`.
-  - Release: Load `PluginIsolationWebview` under the production CSP from `tauri.conf.json`; WebKit blocks both inline `<script>` tags in `srcDoc`.
-- **Suggested Fix**:
-  Move session lifecycle/teardown ownership out of the component's `useEffect` (or re-key on `session.pluginId` without mutating an externally owned session in StrictMode cleanup), and serve the isolation frame from a bundled static HTML/JS asset that loads/executes plugin code without inline `<script>` in `srcDoc`.
 
 ---
 
@@ -274,25 +206,6 @@ This file now lists **active items only**. On Nov 27, 2026 the **76 entries mark
 
 ---
 
-### Issue 24 [PARTIALLY FIXED]: `.xlsx` / CSV importer corrupts rows on self-closing `<row .../>` and `<t/>` tags, crashes on malformed attributes/entities, and overflows the call stack before `MAX_IMPORT_ROWS` truncation
-- **Severity**: High
-- **Status**: Partially Fixed at `8c877d8` (self-closing `<row/>` and `<t/>`, `Math.max` stack overflow, `decodeEntities` range checks, and `attrOf` boundaries fixed in `src/lib/tabular-import.ts`)
-- **Remaining at `8c877d8`**: Malformed `rowRef` values (`"0"`, `"abc"`) still throw `TypeError` (`src/lib/tabular-import.ts:329-341`), and huge row/col refs allocate unbounded arrays before `MAX_IMPORT_ROWS` / `MAX_IMPORT_COLUMNS` truncation.
-- **Files**:
-  - `src/lib/tabular-import.ts:148, 152-153, 262, 295-317, 373-380`
-- **Explanation**:
-  1. **Self-closing `<row .../>` shifts rows (`tabular-import.ts:295`)**: `/<row\b([^>]*?)>([\s\S]*?)<\/row>/g` misses self-closing `<row r="2" ht="15"/>` tags, matching through the next row's `</row>` and shifting row 3's cells into row 2.
-  2. **Self-closing `<t/>` injects raw XML (`tabular-import.ts:262, 317`)**: `/<t\b[^>]*>([\s\S]*?)<\/t>/g` matches `<t/>` as an opening tag and swallows XML through the next `</t>`.
-  3. **Stack overflow before `MAX_IMPORT_ROWS` (`tabular-import.ts:373`)**: `Math.max(...grid.map((r) => r.length))` spreads all rows onto the call stack before line 380 truncates `grid` to `MAX_IMPORT_ROWS` (`50_000`), crashing with `RangeError: Maximum call stack size exceeded` on ~130k+ row imports.
-  4. **Malformed `.xlsx` crashes & attribute collision (`tabular-import.ts:148, 152-153, 298-309`)**: `rowRef = "0"` or `"abc"` makes `rows[rowIndex]` `undefined` → uncaught `TypeError`; huge cell refs cause OOM; `decodeEntities` throws `RangeError` for `code > 0x10ffff`; `attrOf(' spans="1:3"', "s")` matches `s="1:3"` inside `spans=` due to missing boundary anchor.
-- **Minimal Reproduction**:
-  - `.xlsx` worksheet containing `<row r="2" ht="15"/><row r="3"><c r="A3"><v>42</v></c></row>` places `42` in row 2 instead of row 3.
-  - `rowsToTable(Array.from({ length: 200_000 }, () => ["1", "2"]), "big.csv")` throws `RangeError: Maximum call stack size exceeded`.
-- **Suggested Fix**:
-  Match self-closing `<row>` and `<t>` tags, anchor `attrOf` with `(?:^|\s)`, validate `rowIndex >= 0` and cap row/column expansion, bound `code <= 0x10ffff` in `decodeEntities`, and truncate `grid` before computing `width` via a loop.
-
----
-
 ### Issue 25 [PARTIALLY FIXED]: `.prism` import drops `summaryFormat` on grouped summary tables (treating Mean/SD/N as raw replicates) and fails to sanitize `:` or pad ragged subcolumns
 - **Severity**: High
 - **Status**: Partially Fixed at `c54f5954` (re-applied grouped summary format, `:` sanitization, and ragged padding in `4860fc4d` at `src/lib/prism.ts:1163-1215`)
@@ -312,41 +225,6 @@ This file now lists **active items only**. On Nov 27, 2026 the **76 entries mark
   - Import a `.prism` grouped table with dataset titles `"1:10"` and `"1:100"`, save as `.hlx`, and reopen: all values in both groups become `null`.
 - **Suggested Fix**:
   In `src/lib/prism.ts:1054-1067`, map Prism summary `dataFormat`s (`y_sd_n` → `"mean-sd-n"`, etc.) to `data.summaryFormat` and `summarySubcolumns` labels, replace `:` with `-` in `group`, and pad ragged replicate groups to `replicates`.
-
----
-
-### Issue 28 [PARTIALLY FIXED]: PDF vector export corrupts all non-ASCII text (`−`, `R²`, `±`, `µM`, `°C`, `×`) by writing UTF-16BE bytes into single-byte Type1 `Tj` streams
-- **Severity**: High
-- **Status**: Partially Fixed at `8c877d8` (PDF `/WinAnsiEncoding` + `/Symbol` Greek routing fixed in `src/lib/vector-export.ts:1297-1418, 1490-1588`)
-- **Remaining at `8c877d8`**: EPS `psEscape` (`src/lib/vector-export.ts:1615-1617, 1696-1714`) still emits WinAnsi bytes into un-reencoded Adobe `StandardEncoding` fonts (corrupting `R²`, `±`, `°`, `µ`, `×`, `–`, `—`) and never splits Greek to `/Symbol` (throwing `VectorExportError` with no fallback).
-- **Files**:
-  - `src/lib/vector-export.ts:996-1005` (`pdfEscape`)
-  - `src/lib/vector-export.ts:1085, 1091-1092` (`PdfBackend.drawText`, `PdfBackend.resources`)
-  - `src/lib/vector-export.ts:1172-1174` (`psEscape` — raw UTF-8 in PostScript Type1)
-- **Explanation**:
-  `PdfBackend.resources()` declares Base-14 Type1 fonts (`/Type /Font /Subtype /Type1 /BaseFont /Helvetica`) with default single-byte encoding, yet `pdfEscape` emits a UTF-16BE hex string with BOM (`<feff00...>`) whenever `text` contains any character outside `0x20–0x7e`. In PDF content streams, single-byte Type1 `Tj` operators interpret every byte (`0xfe`, `0xff`, `0x00`, `'R'`, `0x00`, `0xb2`) as separate 1-byte character codes, corrupting the entire string (even ASCII characters) whenever any label contains `−`, `R²`, `±`, `µM`, `°C`, `×`, or smart quotes.
-- **Minimal Reproduction**:
-  Export any graph whose title, axis title, regression equation (`R² = 0.98`, `Y = 2*X − 1`), or negative tick label contains a non-ASCII character to **PDF** and view in Preview / Chrome / PDF.js.
-- **Suggested Fix**:
-  Declare `/Encoding /WinAnsiEncoding` on the Type1 Base-14 fonts and encode `Tj` strings to single-byte WinAnsi bytes (mapping math/Greek symbols via `/Symbol` or an embedded/CID font), and similarly re-encode `psEscape` for `ISOLatin1Encoding` / `Symbol`.
-
----
-
-### Issue 29 [PARTIALLY FIXED]: Vector PDF/EPS export silently ignores Plotly CSS `px` units (`font-size`, `stroke-width`, `stroke-dasharray`), erases parent `<g>` opacity, and `grayscaleFigure` rewrites series labels matching CSS color names
-- **Severity**: High
-- **Status**: Partially Fixed at `8c877d8` (`stroke-width`, `stroke-dasharray`, opacity multiplication, and `grayscaleFigure` key scoping fixed in `src/lib/vector-export.ts`)
-- **Remaining at `8c877d8`**: Regression from `aaaebf4`: `fontSizeOf` (`src/lib/vector-export.ts:380-393`) and `svgLength` (`840`) only strip `px`, breaking `pt`/`in`/`cm`/`mm`/`pc` font sizes.
-- **Files**:
-  - `src/lib/vector-export.ts:135-152` (`grayscaleFigure`)
-  - `src/lib/vector-export.ts:333-367` (`presentationOf`)
-- **Explanation**:
-  1. `presentationOf` parses `font-size`, `stroke-width`, and `stroke-dasharray` via raw `Number(v)` without stripping CSS `px`/`pt` units (`font-size: 12px`, `stroke-width: 2px`, `stroke-dasharray: 9px, 3px` all parse as `NaN`), forcing all text to `16px`, all strokes (including `0px` hidden borders and `3px` axes) to `1px`, and all dashed/dotted lines to solid.
-  2. Line 348 sets `opacity: num(merged.opacity, parent.opacity)`, replacing rather than multiplying `parent.opacity` (so child `opacity: 1` overwrites `<g style="opacity: 0.4">`, turning translucent bars/fills opaque).
-  3. `grayscaleFigure` (lines 135–152) transforms every string matching a CSS color name in `figure.data` and `figure.layout`, turning series/category names like `"Red"`, `"Blue"`, or `"Green"` into hex strings like `"#4c4c4c"`.
-- **Minimal Reproduction**:
-  Export any Plotly graph with dashed lines, `axisWidth = 2`, custom font size, or semi-transparent bars to **PDF** or **EPS**, or export a graph with a group named `"Blue"` / `"Red"` in **Grayscale** mode.
-- **Suggested Fix**:
-  Strip `px`/`pt` units in `num()` and `strokeDasharray`, multiply `parent.opacity * num(merged.opacity, 1)`, and restrict `grayscaleFigure` to color-bearing keys (skipping `name`, `text`, `x`, `y`, `ticktext`, `customdata`).
 
 ---
 
