@@ -226,14 +226,6 @@ export async function runMultipleRegression(
     heteroscedasticity: { rho: v.sp0 ?? null, p: v.sp1 ?? null },
   };
   const highVif = vif.filter((row) => (row.vif ?? 0) > 10).map((row) => `“${row.term}”`);
-<<<<<<< HEAD
-  // Descriptives on the aligned complete-case values (the dependent plus
-  // the numeric design columns), not the raw columns: a raw column still
-  // holds rows the fit dropped, so its n/mean would describe rows the
-  // regression never saw (R2-41). Same shape as the logistic/Poisson
-  // runners (alignedGroups in ./predictors).
-  const { groups: described } = await describe(alignedGroups(dep, sel.depValues, design));
-=======
   // What the diagnostics flag, in the notes: rows with a large
   // standardized residual (|r| > 3), high leverage (above 2p/n, p =
   // parameters including the intercept), or a Cook's distance above 1;
@@ -277,8 +269,12 @@ export async function runMultipleRegression(
       : "";
   const diagnosticsNote =
     (rowFlags.length ? ` ${rowFlags.join(" ")}` : "") + dwNote + normalityNote + heteroNote;
-  const { groups: described } = await describe([dep, ...predictors]);
->>>>>>> 19e75406 (seq 198 remainder (WIP): residual diagnostics + covariance heatmap implementation)
+  // Descriptives on the aligned complete-case values (the dependent plus
+  // the numeric design columns), not the raw columns: a raw column still
+  // holds rows the fit dropped, so its n/mean would describe rows the
+  // regression never saw (R2-41). Same shape as the logistic/Poisson
+  // runners (alignedGroups in ./predictors).
+  const { groups: described } = await describe(alignedGroups(dep, sel.depValues, design));
   return {
     testType: "multiple-regression",
     subtitle: "Multiple linear regression",
