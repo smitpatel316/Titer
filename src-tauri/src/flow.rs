@@ -1204,6 +1204,30 @@ mod tests {
     }
 
     #[test]
+    fn bug134_exclusive_text_end_equal_data_start_preserves_data() {
+        // BUG-REPORT #134 (Plane seq 620, 2.0.14): synthetic FCS 3.1
+        // fixture whose HEADER TEXT end is EXCLUSIVE and equals DATA
+        // start (text 58..197 inclusive, exclusive end 198, DATA
+        // 198..213). The short $BYTEORD "1,2" forces staging, i.e. the
+        // rebuild path. Pre-fix, rebuild_dataset splices
+        // text_at..text_end + 1 and deletes DATA byte 0 while shifted()
+        // leaves data_start unshifted, so every event misdecodes.
+        // FS = [100, 200, 300, 400], SS = [1000, 2000, 3000, 4000],
+        // int16 LE, interleaved per event.
+        let sample = read_fcs_sample(&fixture("bug134-exclusive-text-end.fcs"))
+            .expect("exclusive text_end == data_start must stage and open");
+        assert_eq!(sample.version, "FCS3.1");
+        assert_eq!(sample.event_count, 4);
+        assert_eq!(sample.columns[0], vec![100.0, 200.0, 300.0, 400.0]);
+        assert_eq!(sample.columns[1], vec![1000.0, 2000.0, 3000.0, 4000.0]);
+        assert!(
+            sample.normalisations.iter().any(|n| n.contains("$BYTEORD")),
+            "the file must have been staged (short $BYTEORD): {:?}",
+            sample.normalisations
+        );
+    }
+
+    #[test]
     fn f1c_blank_analysis_offsets_are_normalised() {
         // Blank (space-filled) HEADER ANALYSIS offsets: FCS §3.8 allows
         // them; the crate's header parser fails on them.
