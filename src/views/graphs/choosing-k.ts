@@ -104,10 +104,15 @@ export function addSilhouettePlot(
   const layout = fig.layout as Record<string, unknown>;
   // A silhouette width lives on [−1, 1] by definition — unless the user
   // typed bounds, which replace the fixed range (the scree plot's G-F8
-  // precedent: a typed bound is honoured, never silently ignored).
+  // precedent: a typed bound is honoured, never silently ignored). The axis
+  // is always linear (BUG-REPORT #132): silhouette widths cross zero, so a
+  // log Y is meaningless — and on a log axis Plotly reads this linear-unit
+  // range as log10 exponents, collapsing the plot into [0.1, 10]. Force
+  // linear here (the Format panel offers no Scale rows for this Y either),
+  // so a saved log scale still draws.
   const userY = options.yMin != null || options.yMax != null;
   if (!userY) {
-    layout.yaxis = { ...(layout.yaxis as Record<string, unknown>), range: [-1, 1], autorange: false };
+    layout.yaxis = { ...(layout.yaxis as Record<string, unknown>), type: "linear", range: [-1, 1], autorange: false };
   }
   fig.data = [
     kTrace(SILHOUETTE_SERIES, setup.rows.map((r) => r.k), setup.rows.map((r) => r.avgSilhouette), paint),
@@ -142,9 +147,15 @@ function elbowBuild(_columns: Column[], options: GraphOptions, _paint: Paint): G
 }
 
 function silhouetteBuild(_columns: Column[], options: GraphOptions, _paint: Paint): GraphFigure {
+  // Y is always linear (BUG-REPORT #132): silhouette widths cross zero, so
+  // a stale saved log Y must not turn the value axis logarithmic — xyLayout
+  // would otherwise apply it, and addSilhouettePlot's fixed [-1, 1] range
+  // would then read as log10 exponents.
   return {
     data: [],
-    layout: xyLayout(options, "k (number of clusters)", 1, { yName: "Average silhouette width" }),
+    layout: xyLayout({ ...options, yScale: "linear" }, "k (number of clusters)", 1, {
+      yName: "Average silhouette width",
+    }),
   };
 }
 
@@ -166,7 +177,11 @@ export const elbowPlot: GraphModule = {
 export const silhouettePlot: GraphModule = {
   label: "Silhouette plot",
   family: "multiple",
-  axes: XY_AXES,
+  // X is k (a value axis whose scale the builder honours); Y is the average
+  // silhouette width, a value axis whose range the builder honours — but
+  // never a log scale (BUG-REPORT #132): silhouette widths cross zero, so
+  // Y is "range", not "scale".
+  axes: () => ({ x: "scale", y: "range" }),
   points: () => false,
   build: silhouetteBuild,
 };

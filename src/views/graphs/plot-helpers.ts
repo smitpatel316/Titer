@@ -453,15 +453,22 @@ export function axesRangeInputs(graphType: GraphType): { x: boolean; y: boolean 
  *  Y stays linear (BUG-REPORT #100, seq 572): on a log scale a slice's
  *  height no longer says its value (nor its percent); a residuals plot's Y
  *  stays linear too (residuals cross zero). Both builders force yScale
- *  linear, so the panel offers no Log Y row for them. Every other graph
- *  offers both rows (the Y row is further gated by family in the panel:
- *  heatmap and volcano have no Y scale). */
+ *  linear, so the panel offers no Log Y row for them. A scree plot's Y
+ *  (percentages, 0–100) and a silhouette plot's Y (widths on [−1, 1]) stay
+ *  linear for the same reason (BUG-REPORT #132): both cross zero, and the
+ *  builders' fixed linear-unit ranges would read as log10 exponents on a
+ *  log axis. Every other graph offers both rows (the Y row is further gated
+ *  by family in the panel: heatmap and volcano have no Y scale). */
 export function logScaleOffered(graphType: GraphType): { x: boolean; y: boolean } {
   if (graphType === "roc-curve") return { x: false, y: false };
+  // A scree plot's Y is percentages on a labels X: no log scale on either axis.
+  if (graphType === "scree-plot") return { x: false, y: false };
   // A forest plot's Y is its covariate names, not values: no log scale there.
   if (graphType === "forest-plot") return { x: true, y: false };
-  // A stacked bar's Y and a residuals plot's Y stay linear (see above).
-  if (graphType === "grouped-stacked" || graphType === "residuals") return { x: true, y: false };
+  // A stacked bar's Y, a residuals plot's Y, and a silhouette plot's Y stay
+  // linear (see above).
+  if (graphType === "grouped-stacked" || graphType === "residuals" || graphType === "silhouette-plot")
+    return { x: true, y: false };
   return { x: true, y: true };
 }
 
