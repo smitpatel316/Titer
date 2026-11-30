@@ -1334,4 +1334,63 @@ mod tests {
         close(sample.readable_column(0)[0], 0.24032, "cleared FL1-A event 0");
         assert_eq!(sample.columns[0], vec![100.0, 200.0, 300.0, 400.0]);
     }
+
+    // ── #135 (2.0.14, seq 615): compensation LRU / invert / sidecar ──
+
+    #[test]
+    fn apply_compensation_evicts_lru_samples_to_fit_budget() {
+        // #135 (1): apply_compensation charges new_bytes on top of the
+        // raw columns without the LRU eviction loop insert() runs, so
+        // the store could reach ~2x budget_bytes. Budget 40 B fits two
+        // 20 B samples; compensating one (+20 B) must evict the LRU
+        // sample ("a") and leave the store at budget with "b" intact.
+        let store = FlowStore::with_budget(40);
+        for id in ["a", "b"] {
+            store
+                .insert(id, None, None, vec!["FSC-A".to_string()], vec![vec![1.0, 2.0, 3.0, 4.0, 5.0]])
+                .unwrap();
+        }
+        let state = store
+            .apply_compensation("b", vec!["FSC-A".to_string()], vec![vec![1.0]], "manual".to_string())
+            .expect("apply succeeds");
+        assert!(state.applied);
+        let inner = store.samples.lock().unwrap();
+        assert!(!inner.samples.contains_key("a"), "LRU sample must be evicted: bytes={} budget=40", inner.bytes);
+        assert!(inner.samples.contains_key("b"), "compensated sample must survive its own eviction");
+        assert_eq!(inner.bytes, 40, "store must fit its budget after compensation");
+        assert_eq!(inner.samples.get("b").unwrap().info.bytes, 40);
+    }
+
+    #[test]
+    fn invert_matrix_rejects_overflow_to_non_finite() {
+        // #135 (2): finite but ill-scaled [[1e-11, 1e300], [0, 1e-11]]
+        // passes the abs() < 1e-12 pivot check, then 1e300 / 1e-11
+        // overflows to Inf in the elimination — the inverse must be
+        // refused, not returned with Inf/NaN entries that would poison
+        // every compensated event.
+        let err = invert_matrix(&[vec![1e-11, 1e300], vec![0.0, 1e-11]])
+            .expect_err("ill-scaled matrix must be refused, not inverted to Inf/NaN");
+        assert!(err.contains("finite"), "refusal must name non-finiteness: {err}");
+        // A well-conditioned matrix still inverts (no over-refusal).
+        let inv = invert_matrix(&spill_matrix()).expect("spill matrix still inverts");
+        assert!(inv.iter().flatten().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn parse_sidecar_rejects_dimensions_whose_size_overflows() {
+        // #135 (3): file_params = event_count = 2^31 makes
+        // SIDECAR_HEADER_LEN + file_params * event_count * 4 wrap to 12
+        // on a 64-bit usize (2^31 * 2^31 * 4 = 2^64), so the unchecked
+        // length check passes a 12-byte header and the column loop
+        // then indexes out of bounds (or allocates absurdly). The
+        // checked computation must refuse the header outright.
+        let mut header = Vec::new();
+        header.extend_from_slice(b"TFCS");
+        header.extend_from_slice(&(1u32 << 31).to_le_bytes());
+        header.extend_from_slice(&(1u32 << 31).to_le_bytes());
+        assert_eq!(header.len(), 12);
+        let err = parse_sidecar(&header, 1usize << 31)
+            .expect_err("overflowing sidecar dimensions must be refused");
+        assert!(err.contains("overflow"), "refusal must name the overflow: {err}");
+    }
 }
