@@ -49947,11 +49947,14 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
 // inline <script> blocks of the srcDoc document. The fix moves teardown
 // ownership out of the component (cleanup drops only the message
 // listener; the session belongs to its launcher) and serves the frame
-// from a bundled static HTML/JS asset whose script is allowed by
-// script-src 'self' and whose plugin source arrives by postMessage and
-// runs via new Function (allowed by 'unsafe-eval') — the CSP is NOT
-// loosened. The pin fails on pre-fix code (no asset, no init builder,
-// view still tears down + uses srcDoc) and passes on the fix.
+// from a bundled static HTML asset whose bridge script is inlined at
+// build time and authorized by the SHA-256 hash Tauri codegen adds to
+// the asset's CSP (seq 598 — the external script was blocked on macOS
+// WebKit: the sandboxed frame's opaque origin never matches script-src
+// 'self') and whose plugin source arrives by postMessage and runs via
+// new Function (allowed by 'unsafe-eval') — the CSP is NOT loosened.
+// The pin fails on pre-fix code (no asset, no init builder, view still
+// tears down + uses srcDoc) and passes on the fix.
 check("plugin-isolation-r2 strictmode+csp: view owns no teardown; frame is a bundled static asset, not srcDoc", async () => {
   const { PLUGIN_WEBVIEW_FRAME_URL, buildPluginWebviewInit, KNOWN_COMMANDS } = await import("../src/plugins/index");
   // (a) The view never mutates the externally owned session, and
@@ -49968,8 +49971,10 @@ check("plugin-isolation-r2 strictmode+csp: view owns no teardown; frame is a bun
     /const pluginId = sessionRef\.current\.pluginId/.test(view),
     "replies stamp the plugin id captured when the call arrived, not the session current at reply time",
   );
-  // (b) The bundled asset exists and holds no inline script: the frame
-  // document is plain HTML + one external script.
+  // (b) The source template carries the external script marker (the dev
+  // path — devCsp is null) and no inline script; the Vite build inlines
+  // the bootstrap into dist (seq 598), because macOS WebKit blocks the
+  // external script in the sandboxed frame (opaque origin ≠ 'self').
   ok(existsSync("public/plugin-isolation.html"), "public/plugin-isolation.html must exist (Vite copies public/ into dist)");
   ok(existsSync("public/plugin-isolation.js"), "public/plugin-isolation.js must exist");
   const html = readFileSync("public/plugin-isolation.html", "utf8");
@@ -49977,9 +49982,9 @@ check("plugin-isolation-r2 strictmode+csp: view owns no teardown; frame is a bun
   strictEqual(
     [...noComments.matchAll(/<script(?![^>]*\bsrc=)[^>]*>/gi)].length,
     0,
-    "the frame document must have no inline <script> (the release CSP blocks them)",
+    "the source template must have no inline <script> — the build inlines the bootstrap, the source stays a template",
   );
-  ok(/<script[^>]*\bsrc=["']\.\/plugin-isolation\.js["']/.test(html), "the frame document loads the external bridge script");
+  ok(/<script[^>]*\bsrc=["']\.\/plugin-isolation\.js["']/.test(html), "the source template loads the external bridge script (dev path + build marker)");
   const js = readFileSync("public/plugin-isolation.js", "utf8");
   ok(/titer-plugin-init/.test(js), "the frame script handles the host's init message");
   ok(/titer-plugin-ready/.test(js), "the frame script announces it is ready for init");
@@ -50002,12 +50007,89 @@ check("plugin-isolation-r2 strictmode+csp: view owns no teardown; frame is a bun
   };
   const scriptSrc = conf.app.security.csp["script-src"];
   ok(!scriptSrc.includes("'unsafe-inline'"), `script-src must still have no 'unsafe-inline' (got: ${scriptSrc})`);
-  ok(scriptSrc.includes("'self'"), "script-src still allows the bundled asset script ('self')");
+  ok(scriptSrc.includes("'self'"), "script-src still starts from 'self' (the app's own scripts)");
   ok(scriptSrc.includes("'unsafe-eval'"), "script-src still allows new Function ('unsafe-eval')");
   ok(
     conf.app.security.csp["default-src"].includes("'self'"),
     "default-src 'self' still covers the same-origin frame (frame-src falls back to it)",
   );
+});
+
+// ── TITER-598: plugin panel never renders — inline the bootstrap ──
+// On released Mac 2.0.11 the LabForge iframe mounted but stayed blank:
+// macOS WebKit blocks the external bootstrap — the sandboxed frame has
+// an opaque origin, so script-src 'self' never matches
+// tauri://localhost/plugin-isolation.js, the JS is never requested, and
+// the frame emits no ready. Codex's probe proved an inline bootstrap
+// authorized by its SHA-256 hash mounts, and changed bytes with the old
+// hash stay blocked. The fix inlines the bootstrap at build time from
+// the same JS source (vite.config `pluginIsolationInline`,
+// scripts/inline-plugin-isolation.ts) and adds bounded startup
+// handling, so a missing ready or a failed entry shows a visible error
+// + Retry instead of a blank panel. The pin fails on pre-fix code (no
+// inliner, no Vite wiring, no startup handling) and passes on the fix.
+check("plugin-isolation-598 inline bootstrap: build inlines exact bytes; hash binds them; CSP not widened; startup is bounded", async () => {
+  const { inlinePluginIsolation, sha256Base64 } = await import("../scripts/inline-plugin-isolation");
+  const { PLUGIN_WEBVIEW_ERROR_TYPE, PLUGIN_WEBVIEW_READY_TIMEOUT_MS, PLUGIN_WEBVIEW_SANDBOX } = await import(
+    "../src/plugins/index"
+  );
+  const html = readFileSync("public/plugin-isolation.html", "utf8");
+  const js = readFileSync("public/plugin-isolation.js", "utf8");
+  // (a) Positive: the built frame document holds exactly one inline
+  // script whose bytes are the JS file, and no external script tag.
+  const inlined = inlinePluginIsolation(html, js);
+  const noComments = inlined.replace(/<!--[\s\S]*?-->/g, "");
+  const inlineScripts = [...noComments.matchAll(/<script>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
+  strictEqual(inlineScripts.length, 1, "the built frame document must hold exactly one inline <script>");
+  strictEqual(
+    inlineScripts[0],
+    js,
+    "the inline script must be the JS file, byte for byte (the hash Tauri injects is bound to these bytes)",
+  );
+  ok(!/<script[^>]*\bsrc=/i.test(noComments), "the built frame document must load no external script");
+  // (b) Mismatch rejection: the authorization is the hash of exact bytes —
+  // one changed byte changes the hash, so the injected hash no longer
+  // authorizes the modified bootstrap.
+  const digest = sha256Base64(inlineScripts[0]);
+  strictEqual(digest, sha256Base64(js), "the inline digest is the JS file's digest");
+  const tampered = inlineScripts[0].replace("titer-plugin-ready", "titer-plugin-readx");
+  ok(tampered !== inlineScripts[0], "the tamper fixture must actually change a byte");
+  ok(
+    sha256Base64(tampered) !== digest,
+    "one changed byte changes the hash — the injected hash would not authorize the modified bootstrap",
+  );
+  // The inliner fails the build rather than silently shipping the old frame.
+  throws(
+    () => inlinePluginIsolation("<html></html>", js),
+    /exactly one/,
+    "the inliner must fail the build when its marker is gone",
+  );
+  // (c) The fix must NOT widen the release CSP or the sandbox.
+  const conf = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8")) as {
+    app: { security: { csp: Record<string, string> } };
+  };
+  strictEqual(
+    conf.app.security.csp["script-src"],
+    "'self' 'wasm-unsafe-eval' 'unsafe-eval'",
+    "script-src is unchanged — no 'unsafe-inline', no new source",
+  );
+  strictEqual(PLUGIN_WEBVIEW_SANDBOX, "allow-scripts", "the sandbox is unchanged (scripts only, no allow-same-origin)");
+  // (d) The Vite build wires the inliner in.
+  const vite = readFileSync("vite.config.ts", "utf8");
+  ok(/pluginIsolationInline\(\)/.test(vite), "vite.config must run the inlining plugin in the build");
+  ok(/inlinePluginIsolation/.test(vite), "vite.config must use the shared inliner (one source of truth)");
+  // (e) Bounded startup: the view reports a missing ready / failed entry
+  // with a visible error + Retry instead of a blank frame.
+  const view = readFileSync("src/plugins/isolation-view.tsx", "utf8");
+  ok(/PLUGIN_WEBVIEW_READY_TIMEOUT_MS/.test(view), "the view must bound the wait for ready");
+  ok(new RegExp(PLUGIN_WEBVIEW_ERROR_TYPE).test(view), "the view must handle the frame's entry-failure report");
+  ok(/Retry/.test(view), "the view must offer a Retry after a failed start");
+  ok(/role="alert"/.test(view), "the startup error must be announced as an alert");
+  ok(!/teardownPluginWebview\s*\(/.test(view), "the view still never tears the session down (seq 475 ownership)");
+  // The frame reports a throwing entry instead of swallowing it.
+  ok(/titer-plugin-error/.test(js), "the frame script must report a throwing entry to the host");
+  ok(/try\s*\{[\s\S]*?new Function\(/.test(js), "the entry runs inside try/catch");
+  strictEqual(PLUGIN_WEBVIEW_READY_TIMEOUT_MS, 10_000, "the ready bound is 10s");
 });
 
 check("plugin-isolation-r2 caps: default.json grants window hide + set-focus (seq 499)", () => {

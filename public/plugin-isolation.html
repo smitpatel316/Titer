@@ -1,20 +1,27 @@
 <!doctype html>
-<!-- Plugin Isolation frame — marketplace M5 (seq 437), R2 rework (seq 475).
+<!-- Plugin Isolation frame — marketplace M5 (seq 437), R2 rework (seq 475),
+  -- inline bootstrap (seq 598).
   --
-  -- This is a bundled static asset (Vite copies public/ into dist, so it is
-  -- served same-origin in dev and in release builds). It holds NO inline
-  -- script element: the release CSP (src-tauri/tauri.conf.json, script-src
-  -- 'self' 'wasm-unsafe-eval' 'unsafe-eval' — no 'unsafe-inline') blocks
-  -- inline scripts in an iframe document, so the old srcDoc document with
-  -- its two inline script blocks never ran in production. The bridge +
-  -- executor live in the external plugin-isolation.js, allowed by
-  -- script-src 'self'; the plugin's entry source arrives afterwards by
-  -- postMessage (titer-plugin-init, built by buildPluginWebviewInit in
-  -- src/plugins/isolation.ts) and runs via new Function, allowed by
-  -- 'unsafe-eval'. The frame is sandboxed (allow-scripts, no
-  -- allow-same-origin) by its host element, so it has an opaque origin and
-  -- no DOM access to the app — its only host access is the postMessage
-  -- bridge to interceptPluginCall. -->
+  -- This is a bundled static asset (Vite copies public/ into dist). The
+  -- `<script src>` below is the DEV path and the build-time marker: the
+  -- Vite plugin `pluginIsolationInline` (vite.config.ts) replaces it in
+  -- dist with the contents of plugin-isolation.js, byte for byte, and
+  -- deletes the external file — the released frame holds ONE inline
+  -- `<script>`, no external script.
+  --
+  -- Why inline: macOS WebKit blocks the external bootstrap. The frame is
+  -- sandboxed (allow-scripts, no allow-same-origin) by its host element,
+  -- so it has an opaque origin, and `script-src 'self'` never matches
+  -- `tauri://localhost/plugin-isolation.js` — the JS is never requested
+  -- and the frame emits no ready. An inline bootstrap IS authorized:
+  -- Tauri codegen hashes every non-empty inline `<script>` of each HTML
+  -- asset and the runtime adds that `'sha256-…'` to the asset's CSP, so
+  -- the exact bytes are allowed without widening the CSP (no
+  -- 'unsafe-inline', no new source). The plugin's entry source still
+  -- arrives afterwards by postMessage (titer-plugin-init, built by
+  -- buildPluginWebviewInit in src/plugins/isolation.ts) and runs via
+  -- new Function, allowed by 'unsafe-eval'. The frame's only host
+  -- access is the postMessage bridge to interceptPluginCall. -->
 <html>
   <head>
     <meta charset="utf-8" />
