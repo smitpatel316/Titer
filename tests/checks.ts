@@ -43631,6 +43631,26 @@ check("the release pipeline builds webr-repo/, and the CSP allows the CDN fallba
   );
 });
 
+// ── CSP: the LabForge plugin fetch must reach labforge.smitpatel.net ──────
+// titer.fetch runs in the app window, so the webview CSP applies: R1's host
+// fetch (src/plugins/host-fetch.ts) and the allowlist wiring were fine, but
+// connect-src did not list labforge.smitpatel.net, so WebKit blocked the
+// fetch before any network happened and the plugin took its status-0 branch
+// ("Could not reach your LabForge server") — three Pair attempts failed
+// identically on 2.0.14 while curl from the Mac reached the Pi and the Pi
+// audit showed no pair request ever arrived. Same failure mode as the webR
+// CDN fallback pinned above. This pins the LabForge origin in connect-src.
+check("the CSP allows the LabForge origin, so the plugin fetch reaches the server (CSP-labforge)", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const conf = JSON.parse(readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8")) as {
+    app: { security: { csp: Record<string, string> } };
+  };
+  ok(
+    conf.app.security.csp["connect-src"]?.includes("https://labforge.smitpatel.net"),
+    "tauri.conf.json connect-src must include https://labforge.smitpatel.net",
+  );
+});
+
 // ── R3-17: the engine window can show dialogs ─────────────────────────────
 // With no project window open, the hidden engine window sets the menu bar
 // (engine.ts), so "Check for Updates…" and the missing-file alert
