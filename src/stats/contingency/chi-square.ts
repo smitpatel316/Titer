@@ -266,7 +266,7 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
       : trendShape
         ? ` The table has ordered-looking dimensions (${rows} × ${cols}); the chi-square test for trend was not run — ` +
           `confirm the categories are in a natural order and equally spaced to include it.`
-        : "") +
+        : "");
 
   return {
     testType: "chi-square",
