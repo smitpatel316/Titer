@@ -40378,7 +40378,7 @@ check("ensurePackages spends one timeout budget, and survival explains disjoint 
   const webr = readFileSync("src/stats/webr.ts", "utf8");
   const ensure = webr.slice(webr.indexOf("export async function ensurePackages"));
   ok(
-    /installBatch\(missing, cancel, remaining\)/.test(ensure),
+    /installBatch\(missing, cancel, remaining, wonTokens\)/.test(ensure),
     "installBatch must get the remaining budget, not a fresh full timeoutMs",
   );
   ok(
@@ -54630,12 +54630,23 @@ check("r2-89 webr: claim ownership is an exact unique token, never a fuzzy times
   const resetFn = webr.slice(webr.indexOf("export function resetR"), webr.indexOf("/** Called when an evaluation stays stuck"));
   ok(resetFn.includes("claimTokens.clear()"), "resetR must clear the claim tokens with the dead engine");
   const installFn = webr.slice(webr.indexOf("async function installBatch"), webr.indexOf("/** An R/eval error while installing"));
+  // BUG-REPORT #89 closeout: the two unconditional deletes these lines
+  // used to pin wiped a racing retry's fresh token and the timeout-reclaim
+  // token. installBatch now drops only its own won token on completion
+  // (via `dropClaimToken`) and drops nothing on terminal failure — the
+  // failed path in `ensurePackages` reads the token first (see the
+  // r2-89-closeout pins below).
+  ok(!installFn.includes("claimTokens.delete"), "installBatch must never delete a claim token unconditionally");
   ok(
-    (installFn.match(/claimTokens\.delete\(n\)/g) ?? []).length >= 2,
-    "installBatch must drop the token on install completion and on terminal failure",
+    installFn.includes("dropClaimToken(n, ownedTokens.get(n))"),
+    "installBatch must drop only its own won token on completion",
   );
   const ensureFn = webr.slice(webr.indexOf("export async function ensurePackages"), webr.indexOf("/** B2 — evict every package"));
-  ok(ensureFn.includes("claimTokens.delete(n)"), "the failed path must drop the token once the claim is released");
+  ok(!ensureFn.includes("claimTokens.delete"), "ensurePackages must never delete a claim token unconditionally");
+  ok(
+    ensureFn.includes("dropClaimToken(n, releaseTokens.get(n))"),
+    "the failed path must drop only the token it just released",
+  );
   ok(/const claimTokens = new Map<string, string>\(\)/.test(webr), "claim tokens must be strings, not numeric timestamps");
 
   // Runtime: window A wins; window B, retrying with its own earlier token,

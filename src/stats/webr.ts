@@ -899,9 +899,14 @@ export const CLAIM_STALE_MS = 400_000;
  *
  *  Tokens are cleared when the claim they prove is provably moot — the
  *  package reports installed (install completion), the install fails
- *  terminally (failure — the failed path releases the claim first), a
- *  release is issued for the package, or the engine is reset (the claims
- *  die with the engine). One deliberate exception: a TIMEOUT eviction
+ *  terminally (the failed path in `ensurePackages` releases the claim
+ *  first, then clears — `installBatch` never clears on failure, so the
+ *  token is still there for the failed path to read), a release is issued
+ *  for the package, or the engine is reset (the claims die with the
+ *  engine). Every clear is compare-before-delete on a token the clearing
+ *  attempt owns (see `dropClaimToken`, BUG-REPORT #89 closeout): an
+ *  unconditional delete would wipe a racing retry's fresh token, or the
+ *  timeout-reclaim token below. One deliberate exception: a TIMEOUT eviction
  *  keeps the token. The timeout release is best-effort and usually never
  *  lands (see `releaseClaimCode`), so the retry reclaims with this token
  *  instead — that is the P-12 recovery, and clearing here would strand
@@ -920,6 +925,19 @@ let claimTokenCounter = 0;
 function newClaimToken(): string {
   claimTokenCounter += 1;
   return `c${Date.now().toString(36)}-${claimTokenCounter.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** Drop the window-level claim token for `name` only if it is still the
+ *  token this attempt owns (BUG-REPORT #89 closeout): `claimTokens` is
+ *  shared by every concurrent call in this window, so an unconditional
+ *  delete wipes whatever a racing retry stored since this attempt last
+ *  looked — the retry's fresh token, or the timeout-reclaim token a
+ *  timed-out win kept for P-12 recovery. The engine-side claim is
+ *  unaffected (releases are already exact-token conditional); only this
+ *  window's record of who owns it is at stake. Every token drop in this
+ *  file goes through here — there is no other `claimTokens.delete` call. */
+function dropClaimToken(name: string, owned: string | undefined): void {
+  if (owned !== undefined && claimTokens.get(name) === owned) claimTokens.delete(name);
 }
 
 /** R code: for each wanted package, 2 = installed at the pinned version,
@@ -1066,11 +1084,14 @@ async function resolveInEngine(
     // abandoned-eval release below is keyed to it, so it can only ever
     // clear this attempt's own late win (R2-96).
     const attemptTokens = new Map<string, string>();
+    // Hoisted out of the try: the code-2 branch below drops only the
+    // reclaim token this attempt read, so it must stay in scope after the
+    // eval returns (BUG-REPORT #89 closeout).
+    const reclaim = new Map<string, string>();
     try {
       // Reclaim only what this window previously won AND already failed
       // here: a package `loading` in this window has a live batch, and a
       // concurrent same-window caller must wait for it, never steal it.
-      const reclaim = new Map<string, string>();
       for (const n of pending) {
         if (stateOf(n).status === "failed" && claimTokens.has(n)) reclaim.set(n, claimTokens.get(n)!);
         attemptTokens.set(n, newClaimToken());
@@ -1099,7 +1120,10 @@ async function resolveInEngine(
     for (const n of pending) {
       if (codes[n] === 2) {
         states.set(n, { status: "ready" });
-        claimTokens.delete(n);
+        // Installed: the claim is moot — but drop only the reclaim token
+        // THIS attempt read (BUG-REPORT #89 closeout): a racing retry may
+        // have stored a fresh token since, and that token is not ours.
+        dropClaimToken(n, reclaim.get(n));
       } else if (codes[n] === 1) {
         won.push(n);
         const token = attemptTokens.get(n)!;
@@ -1208,7 +1232,7 @@ export async function ensurePackages(names: string[], opts?: { timeoutMs?: numbe
       // batch after eviction, and a joiner arriving after eviction).
       const remaining = deadline - Date.now();
       if (remaining <= 0) throw timeoutError(missing, timeoutMs);
-      return installBatch(missing, cancel, remaining);
+      return installBatch(missing, cancel, remaining, wonTokens);
     });
     batch.then(
       () => releaseGate(),
@@ -1325,7 +1349,7 @@ export async function ensurePackages(names: string[], opts?: { timeoutMs?: numbe
           evalNamedVector(releaseClaimCode([...releaseTokens.keys()], releaseTokens), { timeoutMs: PACKAGE_INSTALL_TIMEOUT_MS }).catch(() => {}),
           new Promise((r) => setTimeout(r, 2000)),
         ]);
-        for (const n of releaseTokens.keys()) claimTokens.delete(n);
+        for (const n of releaseTokens.keys()) dropClaimToken(n, releaseTokens.get(n));
       }
       const first = failed[0];
       const state = stateOf(first);
@@ -1395,11 +1419,16 @@ function evictTimedOut(names: string[], error: PackageError): void {
 /** One install batch: `webr::install` from a repo, then prove each package
  *  loads (`requireNamespace`). Never throws — failures land in `states`.
  *  A batch evicted by a timeout (`cancel.current`) writes no states at all:
- *  the retry owns the packages now. */
+ *  the retry owns the packages now. `ownedTokens` is the caller's won
+ *  tokens: the batch drops a token only on completion, and only its own
+ *  (BUG-REPORT #89 closeout) — on terminal failure it drops nothing, so
+ *  `ensurePackages`' failed path can still read the token and release the
+ *  claim with it. */
 async function installBatch(
   names: string[],
   cancel: { current: boolean },
   timeoutMs: number,
+  ownedTokens: Map<string, string>,
 ): Promise<void> {
   installsStarted++;
   const attempts: { repos: string | null; source: "bundled" | "cdn" }[] =
@@ -1428,8 +1457,11 @@ async function installBatch(
         if (!cancel.current) {
           for (const n of names) {
             states.set(n, { status: "ready", source });
-            // Install completed: the claim is moot, drop the token.
-            claimTokens.delete(n);
+            // Install completed: the claim is moot — drop only this
+            // attempt's own won token (BUG-REPORT #89 closeout): a racing
+            // retry may have stored a fresh token since, and that token
+            // is not ours to drop.
+            dropClaimToken(n, ownedTokens.get(n));
           }
         }
         return;
@@ -1451,10 +1483,14 @@ async function installBatch(
   if (!cancel.current) {
     for (const n of names) {
       states.set(n, { status: "failed", error: message, kind: lastError?.kind ?? "install-failed" });
-      // Terminal failure: the install is done (failed), so the claim is
-      // moot — drop the token. (An evicted batch keeps it: the retry
-      // reclaims with it. See `claimTokens`.)
-      claimTokens.delete(n);
+      // Terminal failure: the token is deliberately NOT dropped here
+      // (BUG-REPORT #89 closeout) — `ensurePackages`' failed path still
+      // has to read it (the fallback for a package this call never won,
+      // holding an earlier timed-out win's token) to release the claim
+      // with it, and a racing retry may have stored a fresh token since.
+      // The failed path releases, then drops only the token it released.
+      // (An evicted batch keeps it as before: the retry reclaims with it.
+      // See `claimTokens`.)
     }
   }
 }
