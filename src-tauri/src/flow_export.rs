@@ -479,9 +479,16 @@ mod tests {
     #[test]
     fn build_fcs_bytes_whole_sample_and_empty_mask() {
         let whole = build_fcs_bytes(&golden_params(), &golden_columns(), None, "whole.fcs", None).unwrap();
-        assert!(std::str::from_utf8(&whole).unwrap().contains("$TOT/4/"));
+        assert!(text_of(&whole).contains("$TOT/4/"));
         let none = build_fcs_bytes(&golden_params(), &golden_columns(), Some(&[false; 4]), "none.fcs", None).unwrap();
-        assert!(std::str::from_utf8(&none).unwrap().contains("$TOT/0/"));
+        assert!(text_of(&none).contains("$TOT/0/"));
+    }
+
+    /// The TEXT segment of one built file, as UTF-8 (the DATA segment
+    /// is binary f32 — never parsed as text).
+    fn text_of(bytes: &[u8]) -> &str {
+        let text_end = std::str::from_utf8(&bytes[18..26]).unwrap().trim().parse::<usize>().unwrap();
+        std::str::from_utf8(&bytes[58..=text_end]).unwrap()
     }
 
     #[test]
@@ -499,7 +506,7 @@ mod tests {
             Some((&["CD4".to_string()], &[vec![1.0]])),
         )
         .unwrap();
-        let text = std::str::from_utf8(&bytes[58..]).unwrap();
+        let text = text_of(&bytes);
         assert!(text.contains("$SPILLOVER/1,CD4,1/"), "spillover must be written verbatim: {text}");
         assert!(text.contains("$P1N/FL1//A/"), "a / in a name must be doubled: {text}");
     }
