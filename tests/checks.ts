@@ -23915,6 +23915,33 @@ check("seq 554: safe <br>/<b>/<i> formatting survives label formatting", () => {
   );
 });
 
+// BUG-REPORT #82: a `<br>`/`<b>`/`<i>`-bearing label still formats its
+// `^`/`_` markers. Pre-fix pin: `isAlreadyFormatted` returned true for
+// any label carrying one of those tags, and `formatLabelForPlotly`
+// returned it unchanged — `"H_2O<br>CO_2"` drew with literal
+// underscores in tooltips/notes. Failed on the c9988ea0 base; passes
+// with the fix.
+check("bug 82: <br>/<b>/<i>-bearing labels still format their ^/_ markers", () => {
+  strictEqual(formatLabelForPlotly("H_2O<br>CO_2"), "H<sub>2</sub>O<br>CO<sub>2</sub>");
+  strictEqual(formatLabelForPlotly("GFP^hi<br>control"), "GFP<sup>hi</sup><br>control");
+  strictEqual(formatLabelForPlotly("Ca^{2+}<br>H_2O"), "Ca<sup>2+</sup><br>H<sub>2</sub>O");
+  strictEqual(formatLabelForPlotly("<b>H_2O</b> note"), "<b>H<sub>2</sub>O</b> note");
+  strictEqual(formatLabelForPlotly("A & B<br>H_2O"), "A &amp; B<br>H<sub>2</sub>O");
+  // Already-formatted output is still a no-op, and a formatted tag with
+  // no raw markers still passes through unchanged.
+  strictEqual(formatLabelForPlotly("H<sub>2</sub>O<br>CO<sub>2</sub>"), "H<sub>2</sub>O<br>CO<sub>2</sub>");
+  strictEqual(formatLabelForPlotly("GeneX<br>log2FC: 1.5"), "GeneX<br>log2FC: 1.5");
+  // Idempotent: formatting the fixed output changes nothing.
+  const once = formatLabelForPlotly("H_2O<br>CO_2");
+  strictEqual(formatLabelForPlotly(once), once);
+  // Through the whole-figure walk, on a tooltip/notes-style trace name.
+  const fig = formatFigureLabels({
+    data: [{ name: "H_2O<br>CO_2", x: ["Control"], y: [1] }],
+    layout: {},
+  });
+  strictEqual((fig.data[0] as { name: string }).name, "H<sub>2</sub>O<br>CO<sub>2</sub>");
+});
+
 check("seq 555: label formatting is idempotent — no double-escaping", () => {
   const amp = formatLabelForPlotly("A & B");
   strictEqual(amp, "A &amp; B");
