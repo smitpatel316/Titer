@@ -2670,16 +2670,24 @@ export function parseProjectFile(
         else delete node.sourceTableIds;
       }
     }
-    // (Issue #17 remainder) A frozen graph's extra-table snapshots ride
-    // with their sources: a dropped source's snapshot goes with it, as
-    // does any snapshot whose source is no longer listed.
+    // (#17 remainder, #20 remainder) A frozen graph's extra-table
+    // snapshots ride with their sources: a snapshot naming a table that
+    // is no longer a source (deleted, or dropped by the repair above) is
+    // pruned with it, so the file stops carrying dead data and the next
+    // save opens clean.
     if (node.frozenDataByTable) {
-      const live = new Set(node.sourceTableIds ?? []);
-      const keptSnap = Object.fromEntries(
-        Object.entries(node.frozenDataByTable).filter(([id]) => live.has(id)),
+      const sources = node.sourceTableIds ?? [];
+      const kept = Object.fromEntries(
+        Object.entries(node.frozenDataByTable).filter(([id]) => sources.includes(id)),
       );
-      if (Object.keys(keptSnap).length) node.frozenDataByTable = keptSnap;
-      else delete node.frozenDataByTable;
+      if (Object.keys(kept).length !== Object.keys(node.frozenDataByTable).length) {
+        issues.push({
+          severity: "warning",
+          message: `Graph “${node.name}” kept a frozen snapshot of a table that is no longer one of its sources; the snapshot was removed.`,
+        });
+        if (Object.keys(kept).length) node.frozenDataByTable = kept;
+        else delete node.frozenDataByTable;
+      }
     }
   }
 
