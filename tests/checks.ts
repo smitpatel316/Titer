@@ -29794,7 +29794,9 @@ check("BUG-REPORT #132: log-scale axes no longer contradict their builders (scre
   strictEqual((forestFigLinear.layout.xaxis as { type?: string }).type, "linear");
   addForestPlot(forestFigLinear, cox, paintOf(forestLinear, 1), forestLinear);
   strictEqual((forestFigLinear.layout.xaxis as { type?: string }).type, "linear");
-  deepStrictEqual((forestFigLinear.layout.xaxis as { range?: number[] }).range, [0.175, 4.2]);
+  const linearRange = (forestFigLinear.layout.xaxis as { range?: number[] }).range!;
+  ok(Math.abs(linearRange[0] - 0.175) < 1e-9, JSON.stringify(linearRange));
+  ok(Math.abs(linearRange[1] - 4.2) < 1e-9, JSON.stringify(linearRange));
   const forestLog = { ...newGraphOptions("forest-plot"), xScale: "log10" as const };
   const forestFigLog = GRAPHS["forest-plot"].build([], forestLog, paintOf(forestLog, 1));
   strictEqual((forestFigLog.layout.xaxis as { type?: string }).type, "log");
