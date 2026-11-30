@@ -30,3 +30,6 @@ qa/**
 !qa/**/
 !qa/**/*.md
 test-corpus/
+
+# Browser UI smoke-test artifacts
+/test-results/

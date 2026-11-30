@@ -14,11 +14,13 @@
     "check": "tsc --noEmit",
     "sample": "node --import tsx tests/sample-project.ts",
     "test": "node --import tsx tests/checks.ts && node --import tsx tests/cloud.ts && node --import tsx tests/prism.ts && node --import tsx tests/prism-regen.ts && node --import tsx tests/prism-write.ts && node --import tsx tests/pzfx-write.ts && node --import tsx tests/reference.ts && node --import tsx tests/parity.ts && node --import tsx tests/packages.ts && node --import tsx tests/mcp-coverage-180.ts && node --import tsx tests/sample-size-power.ts",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "test:ui": "playwright test"
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.38",
     "@phosphor-icons/react": "^2.1.10",
+    "@playwright/test": "1.65.1",
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/plugin-dialog": "^2.8.4",
     "jszip": "^3.10.1",

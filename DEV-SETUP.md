@@ -18,6 +18,34 @@ Linux release build verified 2026-11-08 23:05, then **re-verified 23:37
 after the ~23:20 container replacement** (apt reinstall via
 `scripts/setup-linux.sh` + full rebuild).
 
+## Fast UI checks
+
+Run these from the repository root after installing the Node dependencies:
+
+```sh
+npx playwright install --only-shell chromium
+npm run test:ui
+```
+
+On Linux, add `--with-deps` to the browser installation if the browser's
+system libraries are missing. The test runner starts and stops its own
+local Vite server. Each test gets fresh browser storage and uses real
+Titer components. Failures retain a screenshot and a Playwright trace under
+`test-results/`. The UI smoke workflow runs these checks on pull requests
+and main.
+
+The tests cover Preferences navigation, keyboard dismissal and focus return,
+Print settings persistence through reload, and the AI Chat panel (connect,
+send, stream, stop, clear, and the result-summary attachment). Use the same runner for
+small, repeatable renderer journeys. Use the existing native E2E work
+(TITER-182, TITER-183, and TITER-185) for OS menus, native dialogs,
+built-in MCP, and file round trips. Start by porting one native journey to
+current main: open a public fixture, run an analysis, save, reopen, and
+compare cells and numeric results. Require a fresh profile per run, a
+bounded readiness check, and failure artifacts that identify the exact
+binary and step. Keep the initial native smoke small enough to repeat
+before expanding the suite.
+
 ## What is installed (exact versions)
 
 | Tool | Version | Source |

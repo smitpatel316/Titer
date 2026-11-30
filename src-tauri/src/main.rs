@@ -51,7 +51,7 @@ mod mcp;
 
 // Local-only Ollama adapter (Plane seq 462): the native half of the
 // read-only AI Chat panel — see ollama.rs.
-mod ollama;
+mod ai;
 
 // ── Project windows ──────────────────────────────────────────────────────
 
@@ -2346,11 +2346,11 @@ fn main() {
             mcp::mcp_publish_result,
             mcp::mcp_take_jobs,
             mcp::mcp_complete_job,
-            ollama::ollama_status,
-            ollama::ollama_tags,
-            ollama::ollama_show,
-            ollama::ollama_chat_start,
-            ollama::ollama_chat_stop,
+            ai::ai_status,
+            ai::ai_list_models,
+            ai::ai_model_capabilities,
+            ai::ai_chat_start,
+            ai::ai_chat_stop,
             flow_store::flow_load_sample,
             flow_store::flow_load_sample_file,
             flow_store::flow_get_column,

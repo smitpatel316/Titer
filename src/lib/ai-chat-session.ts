@@ -109,10 +109,12 @@ export class AiChatSession {
       version: this.version,
       models: [...this.models],
       selectedModel: this.selectedModel,
-      // Live references, not copies: assistant-ui's external-store
-      // converter caches by message identity, so a copy per snapshot
-      // would read as a new message on every render. The session is
-      // the only writer; readers treat the messages as read-only.
+      // The current array, not copies: the session replaces message
+      // objects (never mutates them) on every chunk, so the runtime's
+      // identity-based converter cache sees each new object and
+      // re-converts it — a copy per snapshot would break that too.
+      // The session is the only writer; readers treat messages as
+      // read-only.
       messages: this.messages,
       attachment: this.attachment ? { ...this.attachment } : null,
       pending: this.pending,
@@ -211,7 +213,11 @@ export class AiChatSession {
           if (!this.isCurrent(seq, key)) return;
           const last = this.messages[this.messages.length - 1];
           if (last?.role === "assistant") {
-            last.content += chunk;
+            // A NEW object, not a mutation: assistant-ui's external-store
+            // converter caches by message identity, so a mutated object
+            // would keep rendering its first-converted content and the
+            // reply would only appear when the stream ends.
+            this.messages = [...this.messages.slice(0, -1), { ...last, content: last.content + chunk }];
             this.onChange();
           }
         },
@@ -226,7 +232,9 @@ export class AiChatSession {
         onCancelled: () => {
           if (!this.isCurrent(seq, key)) return;
           const last = this.messages[this.messages.length - 1];
-          if (last?.role === "assistant") last.stopped = true;
+          if (last?.role === "assistant") {
+            this.messages = [...this.messages.slice(0, -1), { ...last, stopped: true }];
+          }
           this.finishRequest(seq, null);
         },
       });
