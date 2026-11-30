@@ -52476,6 +52476,32 @@ check("audit: reordered plugin permissions retain the correct descriptions and g
   ok(choices[1]?.description.startsWith("Save files"));
 });
 
+check("TITER-521: reordered network and table permissions keep their descriptions and grants", async () => {
+  const { validatePluginManifest } = await import("../src/plugins/manifest");
+  const parsed = validatePluginManifest(
+    m3Manifest({ permissions: ["network", "read-table"], networkHosts: ["https://example.com"] }),
+  );
+  if ("errors" in parsed) throw new Error(parsed.errors.join(", "));
+
+  const { manifest } = parsed;
+  deepStrictEqual(manifest.permissions, ["network", "read-table"]);
+  const rows = permissionChoices(manifest);
+  strictEqual(rows.length, 2);
+  ok(rows.every((row) => !row.granted), "no permissions are granted by default");
+  const readChoice = rows.find((row) => row.description.startsWith("Read the open table"));
+  const networkChoice = rows.find((row) => row.description.startsWith("Access the network"));
+  ok(readChoice);
+  strictEqual(readChoice.permission, "read-table");
+  strictEqual(networkChoice?.permission, "network");
+
+  const reviewed = permissionChoices(manifest, [readChoice.permission]);
+  deepStrictEqual(
+    reviewed.filter((row) => row.granted).map((row) => row.permission),
+    ["read-table"],
+  );
+  deepStrictEqual(grantSubsetIsValid(manifest, [readChoice.permission]), { ok: true, granted: ["read-table"] });
+});
+
 check("m3 guard: a granted permission allows, an undeclared command denies, an ungranted declared permission denies", async () => {
   const ctx = { pluginId: "example.hello-analysis", grantedPermissions: ["read-table"] as const };
   strictEqual(checkPluginCommand(ctx, "titer.readTable").allowed, true);

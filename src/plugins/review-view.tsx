@@ -51,11 +51,8 @@ export function PluginEnableReview({
   const [granted, setGranted] = React.useState<readonly PluginPermission[]>(initialGranted);
   const [error, setError] = React.useState<string | null>(null);
   const choices = permissionChoices(manifest, granted);
-  // LabForge R1: the network grant's scope, as its own line — the
-  // checkbox labels come from `permissionChoices`, which pairs
-  // descriptions to permissions by index (allowlist order vs manifest
-  // order, the #4 misalignment, held), so the scope must not ride on a
-  // description. Rendered from the manifest directly.
+  // Checkbox descriptions are keyed by permission ID. Show the network
+  // hosts separately so the scope stays visible during review.
   const scopeLine = networkScopeLine(manifest);
 
   const toggle = (permission: PluginPermission) => {
