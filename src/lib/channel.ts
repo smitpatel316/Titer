@@ -75,19 +75,37 @@ export function lastChannelFetchError(): string | null {
   return lastFetchError;
 }
 
+/** Whether the manifest the last `fetchChannelManifest` call returned
+ *  came from the local cache after the live fetch failed (BUG-133): the
+ *  caller must not treat it as a verdict on the current version — an
+ *  offline check that trusts it reports "up to date" from stale bytes.
+ *  False after a live fetch, and false when nothing was cached. */
+let lastManifestWasCached = false;
+
+/** Whether the last fetched manifest was stale cache, not a live answer. */
+export function lastChannelManifestWasCached(): boolean {
+  return lastManifestWasCached;
+}
+
 /** The channel manifest: the live one when it answers, else the cached
  *  one, else null (offline with nothing cached, or the channel not
  *  published yet — a designed state, never an error). A fetch that answers
  *  replaces the cache. The fetch goes through the shell's curl, not the
  *  webview: the webview enforces CORS and the channel host sends no
  *  Access-Control-Allow-Origin, so the in-page fetch failed fast while
- *  curl answered 200 (P0, Nov 19 2026). */
-export async function fetchChannelManifest(): Promise<ChannelManifest | null> {
+ *  curl answered 200 (P0, Nov 19 2026).
+ *  `fetchText` is the seam the tests drive (production fetches through
+ *  the shell); a cached return is flagged via
+ *  `lastChannelManifestWasCached()`, so callers can tell stale from live. */
+export async function fetchChannelManifest(
+  fetchText: () => Promise<string> = () => fetchChannelManifestText(CHANNEL_MANIFEST_URL),
+): Promise<ChannelManifest | null> {
   try {
-    const text = await fetchChannelManifestText(CHANNEL_MANIFEST_URL);
+    const text = await fetchText();
     const manifest: unknown = JSON.parse(text);
     if (isManifest(manifest)) {
       lastFetchError = null;
+      lastManifestWasCached = false;
       try {
         localStorage.setItem(CACHED_KEY, JSON.stringify(manifest));
       } catch {
@@ -110,8 +128,14 @@ export async function fetchChannelManifest(): Promise<ChannelManifest | null> {
   }
   try {
     const cached: unknown = JSON.parse(localStorage.getItem(CACHED_KEY) ?? "null");
-    return isManifest(cached) ? cached : null;
+    if (isManifest(cached)) {
+      lastManifestWasCached = true;
+      return cached;
+    }
+    lastManifestWasCached = false;
+    return null;
   } catch {
+    lastManifestWasCached = false;
     return null;
   }
 }
@@ -120,12 +144,16 @@ export async function fetchChannelManifest(): Promise<ChannelManifest | null> {
  *  - disabled: the channel says updates are paused — run normally, no offers.
  *  - quiet: this version is the latest (or newer).
  *  - forced: this version is below the channel's floor — it must not run.
- *  - optional: a newer version is out, this one may keep running. */
-export function decideUpdate(current: string, manifest: ChannelManifest): UpdateState {
+ *  - optional: a newer version is out, this one may keep running.
+ *  `isMac` is the caller's platform (BUG-133): the module's user-agent
+ *  sniff is only the default for callers with no platform of their own —
+ *  `checkForUpdates` passes `deps.isMacOs()`, so a Mac build offers the
+ *  Mac platform block even where the webview UA says otherwise. */
+export function decideUpdate(current: string, manifest: ChannelManifest, isMac: boolean = isMacOs()): UpdateState {
   if (manifest.startup?.enabled === false) {
     return { kind: "disabled", message: manifest.startup.disabledMessage ?? "Titer updates are paused right now." };
   }
-  const platform = isMacOs() ? manifest.startup?.platforms?.mac : manifest.startup?.platforms?.linux;
+  const platform = isMac ? manifest.startup?.platforms?.mac : manifest.startup?.platforms?.linux;
   const latest = platform?.latestVersion ?? manifest.version;
   if (!isNewer(latest, current)) return { kind: "quiet" };
   const min = platform?.minVersion ?? "0.0.0";
