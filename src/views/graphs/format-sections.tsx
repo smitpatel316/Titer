@@ -693,7 +693,7 @@ export function LettersFormatControls({ options, set }: { options: GraphOptions;
         onChange={(lettersFontAuto) => set({ lettersFontAuto })}
       />
       {options.lettersFontAuto ? null : (
-        <Stepper label="Font size" value={options.lettersSize} min={6} max={36} step={1} onChange={(lettersSize) => set({ lettersSize })} />
+        <Stepper label="Font size (px)" value={options.lettersSize} min={6} max={36} step={1} onChange={(lettersSize) => set({ lettersSize })} />
       )}
       <Row label="Font color">
         <input
@@ -807,6 +807,9 @@ function MultiSignificanceControls({
               { value: "letters", label: "Letters" },
             ]}
           />
+          {options.sigDisplay !== "letters" && (
+            <Toggle label="Bracket ends" checked={options.sigEnds ?? true} onChange={(sigEnds) => set({ sigEnds })} />
+          )}
           {comparisons === null ? (
             <p className="text-small text-secondary">Running the analyses…</p>
           ) : options.sigDisplay === "letters" ? (
@@ -900,6 +903,9 @@ function SignificanceControls({
               { value: "letters", label: "Letters" },
             ]}
           />
+          {options.sigDisplay !== "letters" && (
+            <Toggle label="Bracket ends" checked={options.sigEnds ?? true} onChange={(sigEnds) => set({ sigEnds })} />
+          )}
           {comparisons === null ? (
             <p className="text-small text-secondary">Running the analysis…</p>
           ) : options.sigDisplay === "letters" ? (
@@ -1773,7 +1779,7 @@ function pointsGroup({ graphType, options, set }: SectionContext, toggle?: React
         <>
           <ShapeRow value={options.pointShape} onChange={(pointShape) => set({ pointShape })} />
           <Stepper
-            label="Size"
+            label="Size (px)"
             value={options.pointSize}
             {...GRAPH_LIMITS.pointSize}
             step={1}
@@ -1883,7 +1889,7 @@ function errorsGroup({ graphType, options, set, replicates, allNames }: SectionC
           />
           {bars && (
             <Stepper
-              label="Caps"
+              label="Caps (px)"
               value={options.errorCaps}
               {...GRAPH_LIMITS.errorCaps}
               step={1}

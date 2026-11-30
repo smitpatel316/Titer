@@ -161,6 +161,8 @@ export function followTable(node: ProjectNode, { renamed = {}, rows, permuted }:
   if (node.graphOptions) {
     const options = withNames<GraphOptions>(node.graphOptions, OPTION_NAMES);
     options.sigPairs = options.sigPairs?.map(renamePair);
+    if (options.sigShifts)
+      options.sigShifts = Object.fromEntries(Object.entries(options.sigShifts).map(([k, v]) => [renamePair(k), v]));
     if (options.series) options.series = Object.fromEntries(Object.entries(options.series).map(([k, v]) => [to(k), v]));
     if (options.points) options.points = movePoints(options.points, to, rows, columns);
     return { ...node, graphOptions: options };

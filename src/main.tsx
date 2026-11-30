@@ -29,7 +29,7 @@ void onEngineReset();
 if (isNative) setSpinner(null);
 
 // Whether a newer Titer is out, at most once a day.
-checkForUpdatesDaily();
+void checkForUpdatesDaily();
 
 // Opt-in anonymous error logging (seq 452): capture uncaught exceptions
 // and unhandled rejections from here on, and send any unsent entries from

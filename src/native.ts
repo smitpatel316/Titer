@@ -1118,9 +1118,16 @@ export function setTheme(theme: Theme) {
 /** A project file for a window to open; `untitled`: as a new document, like the sample. */
 export type Opening = { path: string; untitled: boolean };
 
+/** Why projects didn't open: a file that is gone (moved or deleted since), or a window that
+ *  couldn't be made. */
+export type OpenFailure = { kind: "gone"; path: string } | { kind: "failed"; message: string };
+
 /** Opens projects: in their window if they're open, in this one if it's blank, else in new
- *  ones. Rejects with the path of a file that is gone, and opens nothing. */
+ *  ones. Rejects with an `OpenFailure`; a file gone opens nothing. */
 export const openProjects = (paths: string[]) => invoke("open_projects", { paths });
+
+/** True for the first window that asks in this launch: the one that checks for updates. */
+export const firstLaunchCheck = () => (isNative ? invoke<boolean>("first_launch_check") : Promise.resolve(false));
 
 /** The sample project, which ships inside the app, as a new document. */
 export const openSample = () => invoke("open_sample");

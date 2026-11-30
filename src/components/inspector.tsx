@@ -298,6 +298,13 @@ export function Row({ label, children }: { label: string; children: React.ReactN
   );
 }
 
+/** A setting's line, its name then its control: as tall as a stepper's buttons, so every
+ *  line is, whatever its control (a switch, a color, a picture). */
+export const SETTING_LINE = "flex min-h-6 items-center justify-between gap-2";
+
+/** A stepper's columns, −, its value and +: what the series' buttons line up on too. */
+export const STEPPER_COLUMNS = "grid shrink-0 grid-cols-[1.5rem_2.25rem_1.5rem] items-center gap-1";
+
 /** A minimalist −/value/+ stepper (native +/- buttons) for a bounded numeric option.
  *  `step` may be fractional, so results are rounded to avoid float drift (0.5 + 0.5 …). */
 export function Stepper({
@@ -316,24 +323,25 @@ export function Stepper({
   onChange: (v: number) => void;
 }) {
   const round = (n: number) => Math.round(n / step) * step;
+  const name = label.replace(/ \(.*\)$/, "").toLowerCase(); // for VoiceOver, without its unit
   return (
-    <div className="flex items-center justify-between">
+    <div className={SETTING_LINE}>
       <span className="text-small text-secondary">{label}</span>
-      <div className="flex items-center gap-1">
+      <div className={STEPPER_COLUMNS}>
         <Button
           size="icon"
           disabled={value <= min}
           onClick={() => onChange(clamp(round(value - step), { min, max }))}
-          aria-label={`Decrease ${label.toLowerCase()}`}
+          aria-label={`Decrease ${name}`}
         >
           <MinusIcon className="size-3.5" />
         </Button>
-        <span className="w-9 text-center text-small tabular-nums">{value}</span>
+        <span className="text-center text-small tabular-nums">{value}</span>
         <Button
           size="icon"
           disabled={value >= max}
           onClick={() => onChange(clamp(round(value + step), { min, max }))}
-          aria-label={`Increase ${label.toLowerCase()}`}
+          aria-label={`Increase ${name}`}
         >
           <PlusIcon className="size-3.5" />
         </Button>

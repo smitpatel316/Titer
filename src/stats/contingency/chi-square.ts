@@ -177,7 +177,7 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
       (oddsRatio === "baptista-pike"
         ? `bpOdds=bpEst,bpOddsLo=bpLo,bpOddsHi=bpHi,bpRecip=1/bpEst,bpRecipLo=1/bpHi,bpRecipHi=1/bpLo,`
         : "") +
-      `chisq=as.numeric(ct$statistic),df=as.numeric(ct$parameter),minexp=min(ct$expected),n=sum(m),` +
+      `chisq=as.numeric(ct$statistic),df=as.numeric(ct$parameter),n=sum(m),` +
       `chisqU=as.numeric(cu$statistic),` +
       `rr=rr,rrLo=rr*exp(-z),rrHi=rr*exp(z),phi=ph,phiLo=phiLo,phiHi=phiHi,` +
       `d=d,dLo=dlo,dHi=dhi,nnt=1/abs(d),nntLo=if(dlo>0||dhi<0)1/max(abs(c(dlo,dhi))) else NA,nntHi=if(dlo>0||dhi<0)1/min(abs(c(dlo,dhi))) else NA,` +
@@ -189,7 +189,7 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
       // V = √(χ²/(n·(min(r,c) − 1))), so the ncp's CI scales by the same divisor.
       `vc<-xci(as.numeric(ct$statistic),as.numeric(ct$parameter));` +
       `vLo=sqrt(vc[1]/(sum(m)*(min(dim(m))-1)));vHi=sqrt(vc[2]/(sum(m)*(min(dim(m))-1)));` +
-      `c(chisq=as.numeric(ct$statistic),df=as.numeric(ct$parameter),p=ct$p.value,minexp=min(ct$expected),n=sum(m)` +
+      `c(chisq=as.numeric(ct$statistic),df=as.numeric(ct$parameter),p=ct$p.value,n=sum(m)` +
       (trend ? `,trend=as.numeric(tt$statistic),trendP=tt$p.value` : "") +
       `,cramer=sqrt(as.numeric(ct$statistic)/(sum(m)*(min(dim(m))-1))),vLo=vLo,vHi=vHi)`;
 
@@ -246,7 +246,6 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
   }
 
   const first = groups[0].name;
-  const lowExpected = test !== "fisher" && v.minexp != null && v.minexp < 5;
   const notes =
     `Contingency table ${rows}×${cols}, N = ${num(v.n ?? null)}. ${is2x2 ? subtitleOf(test) : "Pearson's chi-square test"}. ` +
     (is2x2
@@ -268,9 +267,6 @@ export async function runChiSquare(columns: Column[], params?: ChiSquareParams):
         ? ` The table has ordered-looking dimensions (${rows} × ${cols}); the chi-square test for trend was not run — ` +
           `confirm the categories are in a natural order and equally spaced to include it.`
         : "") +
-    (lowExpected
-      ? " Warning: some expected counts are below 5, so the chi-square approximation may be unreliable — consider combining categories."
-      : "");
 
   return {
     testType: "chi-square",

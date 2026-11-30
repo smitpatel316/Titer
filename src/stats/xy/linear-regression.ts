@@ -7,7 +7,7 @@ import type { AnalysisOutcome, Column, FitRow, LinearRegressionParams, Nonlinear
 import { describe, identical, pRow, rVec, type ColumnTestSpec, type Group } from "../column/base";
 import { evalNamedVector } from "../webr";
 import { pairUp, splitXY, xyPoints, xyProblem } from "../../lib/dataset";
-import { num } from "../../lib/format";
+import { lineEquation } from "../../lib/format";
 
 const DEFAULTS: LinearRegressionParams = { forceOrigin: false };
 
@@ -216,13 +216,8 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
   },
   subtitle: (params) =>
     (params ?? DEFAULTS).forceOrigin ? "Simple linear regression (through origin)" : "Simple linear regression",
-  equation: (v, _groups, params) => {
-    if (v.slope == null) return undefined;
-    const term = `${num(v.slope)}*X`;
-    const b = v.intercept;
-    if ((params ?? DEFAULTS).forceOrigin || b == null || b === 0) return `Y = ${term}`;
-    return `Y = ${term} ${b < 0 ? "−" : "+"} ${num(Math.abs(b))}`;
-  },
+  equation: (v, _groups, params) =>
+    v.slope == null ? undefined : lineEquation(v.slope, (params ?? DEFAULTS).forceOrigin ? 0 : v.intercept),
 };
 
 /** Several Y data sets of an XY table, each regressed on X on its own (each replicate a
