@@ -76,6 +76,14 @@ export interface GraphFigure {
   layout: Record<string, unknown>;
 }
 
+/** Adds shapes and texts (annotations) to `fig`, over those it has. */
+export function addToLayout(fig: GraphFigure, parts: { shapes?: unknown[]; annotations?: unknown[] }) {
+  for (const key of ["shapes", "annotations"] as const) {
+    const more = parts[key];
+    if (more?.length) fig.layout[key] = [...((fig.layout[key] as unknown[]) ?? []), ...more];
+  }
+}
+
 /** What a graph's columns and axes mean — decides its data and its Format sections.
  *  "multiple" plots a Multiple Variables table's numeric columns (its graphs
  *  read a sibling analysis, not the columns directly — shared with plan 05's
@@ -154,6 +162,11 @@ export interface GraphModule {
     tableType?: TableType,
   ) => GraphFigure;
 }
+
+/** The settings (xMin… or yMin…) of the axis drawn as `drawn`, and the reverse: horizontal
+ *  bars keep their value axis's in y, though it lies across. */
+export const settingsAxis = (type: GraphType, drawn: "x" | "y") =>
+  (drawn === "x") !== !!GRAPHS[type].horizontal ? "x" : "y";
 
 /** What the axis of a graph's `key` settings (xMin… or yMin…) is: horizontal bars keep
  *  their value axis's in y, though it lies across. */

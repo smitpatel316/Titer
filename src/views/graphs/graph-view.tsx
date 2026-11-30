@@ -12,6 +12,7 @@ import {
   GRAPH_LIMITS,
   hasXColumn,
   SAME_AS_FILL,
+  type Drawing,
   type GraphOptions,
   type GraphType,
   type PointStyle,
@@ -29,7 +30,7 @@ import { paletteOf } from "../../lib/palettes";
 import { computeGroupedDEG } from "../../lib/deg";
 import { useAnalysis, useAnalyses } from "../analyses/use-analysis";
 import { infoSheetsOf, resolveGraphOptions } from "../../lib/info-sheets";
-import { axisKind, choosableSets, GRAPHS, graphHasValueAxis, graphSeriesDataset, plotColumns } from ".";
+import { addToLayout, axisKind, choosableSets, GRAPHS, graphHasValueAxis, graphSeriesDataset, plotColumns, settingsAxis } from ".";
 import { isFlowGraphType, withFlowPopulations } from "./flow-plots";
 import { listSamples } from "../../flow/store";
 import { readFlowSample, type FlowSampleRef } from "../../flow/sample";
@@ -48,7 +49,31 @@ import { officeEmbedData } from "../../store/mcp-export";
 import { addNote, applyDateAxis, applyNumberFormats, fitLabels, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, refLineParts, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps } from "./plot-helpers";
 import { addLogisticCurve as addAnalysisLogisticCurve } from "./fitted-curve";
 import { useStartAnalysis } from "../analyses/use-analysis-launcher";
-import { loadPlotly } from "./plotly";
+import {
+  aroundAxes,
+  drawnLayout,
+  loadPlotly,
+  titleUnder,
+  valuesAt,
+  type DrawnAxis,
+  type PlotElement,
+  type PlotMove,
+} from "./plotly";
+import {
+  addDrawings,
+  drawingIndex,
+  drawingOf,
+  drawingsShown,
+  drawMode,
+  newText,
+  NEW_SHAPE,
+  type DrawTool,
+} from "./drawings/drawings";
+import { DrawingBar, DrawingStyle } from "./drawings/drawing-bar";
+import { textSizes, useDrawingEdit } from "./drawings/drawing-edit";
+import { dragTitleGap } from "./title-drag";
+import { TitleField, type TitleTyping } from "./title-field";
+import { bracketAt, dragBracket } from "./bracket-drag";
 import { fitZoom } from "../../store/use-layout";
 import {
   DEFAULT_FONT_CHANGED_EVENT,
@@ -85,7 +110,7 @@ import {
 } from "./selection";
 import { chooseSelectionStyle } from "./style-menus";
 import { genesNamed, volcanoAxes, volcanoPair } from "./volcano";
-import { titleCase } from "../../lib/format";
+import { placed, titleCase } from "../../lib/format";
 import { formatFigureLabels } from "../../lib/label-format";
 import { tooManyBins } from "../../lib/histogram";
 
@@ -158,6 +183,27 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // removes one, a click elsewhere or Escape clears them. Never saved, never undone;
   // another graph starts with none (the view is rebuilt per graph).
   const [selected, setSelected] = React.useState<ReadonlySet<string>>(new Set());
+  // The drawing bar's tool in hand: the pointer, or a kind to draw; the drawing chosen, by
+  // its place in the list (never saved, as the points picked).
+  const [tool, setTool] = React.useState<DrawTool>("select");
+  const [chosen, setChosen] = React.useState<number | null>(null);
+  // Asks the style bar for the picked drawing's words (a text just placed, a double-click).
+  const [typing, setTyping] = React.useState(0);
+  // The title being typed in place, if one is.
+  const [titleTyping, setTitleTyping] = React.useState<TitleTyping | null>(null);
+  // The element Plotly last drew the graph into, once it has.
+  const [plotEl, setPlotEl] = React.useState<PlotElement | null>(null);
+  // The drawings' texts as Plotly last drew them: their outline's size.
+  const [sizes, setSizes] = React.useState<ReturnType<typeof textSizes>>({});
+  const drawings = options.drawings ?? [];
+  const chosenDrawing = chosen === null ? undefined : drawings[chosen];
+  const changeDrawing = (k: number, patch: Partial<Drawing>) =>
+    set({ drawings: drawings.map((d, i) => (i === k ? { ...d, ...patch } : d)) });
+  const deleteChosen = () => {
+    if (chosen === null || !drawings[chosen]) return;
+    set({ drawings: drawings.filter((_, i) => i !== chosen) });
+    setChosen(null);
+  };
   const clearSelection = () => setSelected((s) => (s.size ? new Set() : s));
   const styleSelected = (keys: ReadonlySet<string>, style: PointStyle | null) =>
     set({ points: stylePoints(options.points, keys, style) });
@@ -347,6 +393,22 @@ export function GraphView({ node }: { node: ProjectNode }) {
     x: axisKind(type, options, "x", atValues) === "scale",
     y: axisKind(type, options, "y", atValues) === "scale",
   };
+  const axes = GRAPHS[type].axes(options, atValues);
+  // Which axes, as drawn, are on a log scale (horizontal bars draw their y keys across).
+  const logKeys = { x: scaled.x && options.xScale !== "linear", y: scaled.y && options.yScale !== "linear" };
+  const logDrawn = horizontal ? { x: logKeys.y, y: logKeys.x } : logKeys;
+  // Drawings picked, moved and resized with the pointer in hand.
+  const edit = useDrawingEdit({
+    el: plotEl,
+    drawings,
+    chosen,
+    setChosen,
+    commit: (moved) => set({ drawings: moved }),
+    editText: () => setTyping((n) => n + 1),
+    log: logDrawn,
+    fontSize: options.fontSize,
+    sizes,
+  });
   // What a graph can't draw, said in its Format panel: values at or under 0 on a log axis
   // (X: only a numeric one, an XY table's first column or the rows' values), a volcano's P
   // values under 0.
@@ -461,6 +523,8 @@ export function GraphView({ node }: { node: ProjectNode }) {
   const hovered = React.useRef<string | null>(null);
   const pointClicked = React.useRef(false);
   const dragAdds = React.useRef(false);
+  // A press a drawing, bracket or title took: its click picks nothing else.
+  const taken = React.useRef(false);
   // Pressed on the plot and not yet a click: only then is Plotly's report of dragged-over
   // points the user's. It reports an empty one too when a redraw clears its rectangle.
   const pressed = React.useRef(false);
@@ -468,16 +532,28 @@ export function GraphView({ node }: { node: ProjectNode }) {
   const onPlotSelect = React.useRef((_keys: string[]) => {});
   const onPlotMove = React.useRef((_moved: PlotMove, _names: (string | undefined)[]) => {});
   React.useEffect(() => {
-    // A text dropped where it now stays: the legend (or color legend), the note, or a
-    // point's name, kept with its style.
+    // A shape Plotly just drew with a drawing tool becomes a drawing, and the pointer is
+    // in hand again. A text dropped where it now stays: the legend (or color legend), the
+    // note, or a point's name, kept with its style — never a drawing's (Plotly moves its
+    // own texts, and a drawing's move is the drawing's own drag).
     onPlotMove.current = (moved, names) => {
-      const text = movedText(moved, names);
+      if (Array.isArray(moved.shapes)) {
+        const shape = moved.shapes.at(-1) as { type?: string; x0?: number; y0?: number; x1?: number; y1?: number } | undefined;
+        const drawing = shape && drawingOf(tool, shape);
+        if (drawing) set({ drawings: [...drawings, drawing] });
+        setTool("select");
+        return;
+      }
+      const text = movedText(moved as Record<string, number | undefined>, names);
       if (text) pressed.current = false; // the press moved a text: no points were dragged over
       if (text?.name === "legend") set({ legend: text.at });
       else if (text?.name === "note") set({ note: text.at });
-      else if (text) set({ points: stylePoints(options.points, [text.name], { labelOffset: text.at }) });
+      else if (text && drawingIndex(text.name) === undefined)
+        set({ points: stylePoints(options.points, [text.name], { labelOffset: text.at }) });
     };
+    // A point is picked with the pointer in hand only.
     onPlotClick.current = (key, add) => {
+      if (tool !== "select") return;
       pointClicked.current = true;
       setSelected((s) => {
         if (!add) return new Set([key]);
@@ -492,15 +568,20 @@ export function GraphView({ node }: { node: ProjectNode }) {
       setSelected((s) => picked(s, keys, dragAdds.current));
     };
   });
-  // Escape clears the selection, unless it's for a field being typed in.
+  // Escape clears the tool, the drawing picked and the selection; ⌫ or Delete deletes the
+  // drawing picked — unless it's for a field being typed in.
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement))
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === "Escape") {
+        setTool("select");
+        setChosen(null);
         clearSelection();
+      } else if ((e.key === "Backspace" || e.key === "Delete") && !e.metaKey && !e.ctrlKey) deleteChosen();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  });
 
   // ── Overlays from the table's analyses ───────────────────────────────
 
@@ -953,17 +1034,21 @@ export function GraphView({ node }: { node: ProjectNode }) {
               options.fontSize,
               labelPlotGeometry(fig.data, fig.layout, options),
             ).map((label) => labelOnAxes(label, scaled, options, !!horizontal));
-      if (labels.length) fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...labels];
-      if (graphHasValueAxis(type, options, atValues) && options.refLines?.length) {
-        const { shapes, annotations } = refLineParts(options, !!horizontal);
-        fig.layout.shapes = [...((fig.layout.shapes as unknown[]) ?? []), ...shapes];
-        fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...annotations];
-      }
+      addToLayout(fig, { annotations: labels });
+      if (graphHasValueAxis(type, options, atValues) && options.refLines?.length)
+        addToLayout(fig, refLineParts(options, !!horizontal));
+      // What was drawn by hand, over everything else, on a graph with axes.
+      if (axes.x || axes.y) addDrawings(fig, options, logDrawn);
       const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent");
       const ring = selectionRing(fig.data, selected, accent);
-      // A graph of individual points picks them by dragging; the others stay still.
+      // A graph of individual points picks them by dragging a rectangle, always: Plotly's
+      // default turns a nearly vertical or horizontal drag into a band across the plot.
+      // The others stay still.
       const keys = drawnKeys(fig.data);
-      if (keys.size) fig.layout.dragmode = "select";
+      if (keys.size) Object.assign(fig.layout, { dragmode: "select", selectdirection: "d" });
+      // A drawing tool in hand: Plotly draws its shape (a text is placed by a click).
+      const mode = drawMode(tool);
+      if (mode !== undefined) Object.assign(fig.layout, { dragmode: mode, newshape: NEW_SHAPE });
       // Labels render with super/subscripts (seq 548): the drawn figure is
       // formatted, while `fig` itself stays raw — the selection keys and
       // `setDrawn` below read the raw series, and every export re-draws
@@ -976,17 +1061,27 @@ export function GraphView({ node }: { node: ProjectNode }) {
         { displayModeBar: false, scrollZoom: false, doubleClick: false, plotGlPixelRatio: glRatio, edits: MOVABLE },
       );
       if (!current) return;
-      // Labels that would overlap, on any axis, are spaced.
-      const thinned = fitLabels(fig.layout, (el as { _fullLayout?: never })._fullLayout ?? {}, options.fontSize);
-      if (thinned) await Plotly.relayout(el, thinned);
+      // Labels that would overlap, on any axis, are spaced; the drawings, drawn hidden so
+      // they never widen an axis, are shown, the axes kept as Plotly ranged them. One more
+      // relayout, before the screen is painted.
+      const drawnNow = drawnLayout(el) ?? {};
+      const after = {
+        ...fitLabels(fig.layout, { xaxis: drawnNow.xaxis, yaxis: drawnNow.yaxis }, options.fontSize),
+        ...drawingsShown((el as PlotElement).layout, { x: drawnNow.xaxis?.range, y: drawnNow.yaxis?.range }),
+      };
+      if (Object.keys(after).length) await Plotly.relayout(el, after);
       if (plottedRef.current !== el) listen(el as PlotElement);
       plottedRef.current = el;
       setDrawn(fig.data);
+      setPlotEl(el as PlotElement);
+      setSizes(textSizes(el as PlotElement, drawings));
       // A selected point that's no longer drawn (its row deleted…) leaves the selection.
       if ([...selected].some((key) => !keys.has(key)))
         setSelected(new Set([...selected].filter((key) => keys.has(key))));
-      const resolved = (el as { _fullLayout?: PlotlyLayout })._fullLayout;
-      if (resolved?._size) setMargins(resolved._size);
+      const resolved = drawnLayout(el);
+      const around = aroundAxes(el);
+      if (around) setMargins(around);
+      else if (resolved?._size) setMargins(resolved._size);
       setNewLineAt(middleOf(horizontal ? resolved?.xaxis : resolved?.yaxis) ?? 0);
     });
     return () => {
@@ -1027,6 +1122,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
     graphAlerts,
     defaultFont,
     pValueTick,
+    tool,
   ]);
 
   // Frees Plotly's resources when the chart disappears (no data, or leaving the view).
@@ -1226,19 +1322,91 @@ export function GraphView({ node }: { node: ProjectNode }) {
                   {/* The plot, at the committed size; hidden while an axis is dragged. A click
                       that hit no point clears the selection; a right-click opens its menu. A
                       right press (or Control-click) never reaches Plotly: it would start a drag
-                      and cover the window, a cover macOS never lifts after a context menu. */}
+                      and cover the window, a cover macOS never lifts after a context menu.
+                      No className: Plotly keeps its own on this element (js-plotly-plot), which
+                      React would wipe; hidden by its style. */}
                   <div
                     ref={containerRef}
-                    className={cn(drag && "invisible")}
-                    style={size}
+                    style={{ ...size, visibility: drag ? "hidden" : undefined }}
                     onMouseDownCapture={(e) => {
                       if (e.button === 2 || e.ctrlKey) return e.stopPropagation();
+                      if (tool === "select") {
+                        // With the pointer in hand, a press on a drawing is its own
+                        // (drawing-edit.tsx); a drag of a significance bracket moves it up or
+                        // down; a click on a title types it in place, a drag of an axis title
+                        // moves it from its axis or to it.
+                        if (edit.press(e)) {
+                          taken.current = true;
+                          // Kept from Plotly, the press would leave the focus in a field being
+                          // typed in (a drawing's words): ⌫ would then type there, not delete
+                          // what was picked.
+                          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+                          e.preventDefault();
+                          return e.stopPropagation();
+                        }
+                        const bracket = plotEl && bracketAt(plotEl, e.clientX, e.clientY);
+                        if (bracket) {
+                          const shifts = options.sigShifts ?? {};
+                          dragBracket(plotEl, e, bracket, (d) =>
+                            set({ sigShifts: { ...shifts, [bracket]: placed((shifts[bracket] ?? 0) + d) } }),
+                          );
+                          taken.current = true;
+                          e.preventDefault();
+                          return e.stopPropagation();
+                        }
+                        const title = plotEl && titleUnder(e.target);
+                        if (title) {
+                          taken.current = true;
+                          const typeIn = () => {
+                            const r = title.el.getBoundingClientRect();
+                            const c = plotEl.getBoundingClientRect();
+                            setTitleTyping({
+                              of: title.of,
+                              x: (r.left + r.width / 2 - c.left) / zoom,
+                              y: (r.top + r.height / 2 - c.top) / zoom,
+                              width: Math.max(Math.max(r.width, r.height) / zoom + 40, 240), // room to type more
+                              text: title.el.textContent ?? "",
+                            });
+                          };
+                          if (title.of === "plot") typeIn();
+                          else {
+                            const gap = settingsAxis(type, title.of) === "x" ? "xTitleGap" : "yTitleGap";
+                            dragTitleGap(
+                              plotEl,
+                              e,
+                              title.of,
+                              options[gap],
+                              GRAPH_LIMITS[gap],
+                              zoom,
+                              (g) => set({ [gap]: g }),
+                              typeIn,
+                            );
+                          }
+                          e.preventDefault();
+                          return e.stopPropagation();
+                        }
+                      }
                       pressed.current = true;
                       dragAdds.current = e.metaKey || e.shiftKey;
                     }}
-                    onClick={() => {
-                      if (!pointClicked.current) clearSelection();
+                    onClick={(e) => {
+                      if (!pointClicked.current && !taken.current) {
+                        // With the text tool, a click places a text there, picked, its words to
+                        // be typed; with the pointer, a click on nothing clears the points and
+                        // the drawing picked.
+                        const at = tool === "text" && plotEl && valuesAt(plotEl, e.clientX, e.clientY);
+                        if (at) {
+                          set({ drawings: [...drawings, newText(at.x, at.y)] });
+                          setChosen(drawings.length);
+                          setTyping((n) => n + 1);
+                          setTool("select");
+                        } else if (tool === "select") {
+                          clearSelection();
+                          setChosen(null);
+                        }
+                      }
                       pointClicked.current = false;
+                      taken.current = false;
                       pressed.current = false;
                     }}
                     onContextMenu={(e) => {
@@ -1246,6 +1414,25 @@ export function GraphView({ node }: { node: ProjectNode }) {
                       openSelectionMenu(hovered.current);
                     }}
                   />
+                  {/* The title clicked, typed in place. */}
+                  {titleTyping && (
+                    <TitleField
+                      typing={titleTyping}
+                      fontSize={options.fontSize + (titleTyping.of === "plot" ? 3 : 0)}
+                      done={(text) => {
+                        setTitleTyping(null);
+                        if (text === null || text === titleTyping.text) return;
+                        const of = titleTyping.of === "plot" ? "plot" : settingsAxis(type, titleTyping.of);
+                        set(of === "plot" ? { title: text } : of === "x" ? { xLabel: text } : { yLabel: text });
+                      }}
+                    />
+                  )}
+                  {/* The drawing picked: its outline and handles, over the plot area. */}
+                  {!drag && edit.overlay && (
+                    <svg className="pointer-events-none absolute overflow-visible" style={{ left: m.l, top: m.t }}>
+                      {edit.overlay}
+                    </svg>
+                  )}
                   {drag && (
                     <svg className="pointer-events-none absolute inset-0" width={drag.width} height={drag.height}>
                       <path
@@ -1298,6 +1485,22 @@ export function GraphView({ node }: { node: ProjectNode }) {
             </div>
           )}
         </div>
+        {/* The drawing bar, over the desk above the graph, on a graph with axes. */}
+        {hasData && (axes.x || axes.y) && (
+          <div className="absolute top-3 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-2">
+            <DrawingBar tool={tool} onTool={setTool} />
+            {chosenDrawing && (
+              <DrawingStyle
+                drawing={chosenDrawing}
+                palette={paletteOf(options)}
+                fontSize={options.fontSize}
+                onChange={(patch) => changeDrawing(chosen!, patch)}
+                typing={typing}
+                onDelete={deleteChosen}
+              />
+            )}
+          </div>
+        )}
         {explicitZoom !== null && (
           <button
             type="button"
@@ -1322,30 +1525,9 @@ export function GraphView({ node }: { node: ProjectNode }) {
   );
 }
 
-/** A drawn plot, which reports what happens on its points and texts. */
-interface PlotEvent {
-  points: { customdata?: unknown }[];
-  event: MouseEvent;
-}
-/** What Plotly reports of a text moved: its new place, by attribute ("legend.x"…). */
-type PlotMove = Record<string, number | undefined>;
-type PlotElement = HTMLDivElement & {
-  layout: { annotations?: { name?: string }[] };
-  on(name: "plotly_relayout", handler: (moved: PlotMove) => void): void;
-  on(name: "plotly_restyle", handler: (update: [PlotMove, number[]]) => void): void;
-  on(name: string, handler: (e: PlotEvent) => void): void;
-};
-
-/** The part of Plotly's resolved layout read back after drawing. */
-interface PlotlyLayout {
-  _size?: Margins;
-  xaxis?: { range?: number[]; type?: string };
-  yaxis?: { range?: number[]; type?: string };
-}
-
 /** The middle of an axis as drawn, rounded to 2 significant digits (its range is in log10
  *  on a log axis): where a new reference line goes. */
-function middleOf(axis: PlotlyLayout["xaxis"]): number | undefined {
+function middleOf(axis: DrawnAxis | undefined): number | undefined {
   const [a, b] = axis?.range ?? [];
   if (!Number.isFinite(a) || !Number.isFinite(b)) return undefined;
   const mid = axis!.type === "log" ? 10 ** ((a + b) / 2) : (a + b) / 2;
