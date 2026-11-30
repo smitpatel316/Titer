@@ -1,10 +1,10 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page }: { page: Page }) => {
   await page.goto("/tests/ui/preferences.html");
 });
 
-test("Preferences starts in General and supports keyboard navigation between categories", async ({ page }) => {
+test("Preferences starts in General and supports keyboard navigation between categories", async ({ page }: { page: Page }) => {
   const opener = page.getByRole("button", { name: "Preferences" });
   await opener.click();
   const preferences = page.getByRole("dialog", { name: "Preferences" });
@@ -25,7 +25,7 @@ test("Preferences starts in General and supports keyboard navigation between cat
   await expect(opener).toBeFocused();
 });
 
-test("Page Setup opens Print and retains a setting after reload in a compact window", async ({ page }) => {
+test("Page Setup opens Print and retains a setting after reload in a compact window", async ({ page }: { page: Page }) => {
   await page.setViewportSize({ width: 420, height: 600 });
   const pageSetup = page.getByRole("button", { name: "Page Setup" });
   const preferences = page.getByRole("dialog", { name: "Preferences" });
