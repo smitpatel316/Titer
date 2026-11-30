@@ -457,6 +457,7 @@ import {
   loadNewGraphDefaults,
   loadPValueDigits,
   loadZoomResetOnSwitch,
+  saveDefaultFont,
   saveDefaultLocations,
   saveNewGraphDefaults,
   savePValueDigits,
@@ -56127,6 +56128,99 @@ check("prefs-225-file-locations-imports: the imports folder is stored and the im
   ok(shell.includes("set_directory(folder)"), "shell pickers never start in the preferred folder");
   const dialog = readFileSync("src/components/preferences-dialog.tsx", "utf8");
   ok(dialog.includes("Imports folder"), "Preferences dialog has no Imports folder control");
+});
+
+// Bug 140 — the new Preferences (P-value format, Default font, Exports
+// folder) are unwired or non-reactive across their primary consumers: the
+// change events have zero listeners, graphs hardcode the system font, the
+// figure raster export hardcodes Arial, and the export pickers never start
+// in the Exports folder (a stale module-level lastFolder overrides it).
+// This pin fails while any of that wiring is missing.
+check("bug140-prefs-unwired: P-value format / Default font / Exports folder reach open views and the next export", async () => {
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+  };
+  try {
+    // The graphs' font follows the Default font preference, live — the
+    // dynamic import keeps this pin a runtime FAIL (not a compile error)
+    // on the pre-fix tree, where the helper does not exist yet.
+    const plotHelpers = (await import("../src/views/graphs/plot-helpers")) as unknown as {
+      graphFontFamily: () => string;
+    };
+    const overlay = (await import("../src/views/graphs/significance-overlay")) as unknown as {
+      lettersFontFamily: (choice: string) => string;
+    };
+    strictEqual(plotHelpers.graphFontFamily(), "Arial, Helvetica, sans-serif");
+    saveDefaultFont("times");
+    strictEqual(plotHelpers.graphFontFamily(), "'Times New Roman', Times, serif");
+    strictEqual(overlay.lettersFontFamily("default"), "'Times New Roman', Times, serif");
+    strictEqual(overlay.lettersFontFamily("arial"), "Arial, sans-serif");
+    saveDefaultFont("courier");
+    strictEqual(plotHelpers.graphFontFamily(), "'Courier New', Courier, monospace");
+    saveDefaultFont("arial");
+    // The Exports folder is the starting folder for a table-data export.
+    saveDefaultLocations({ projectsFolder: "/p", importsFolder: "/i", exportsFolder: "/e" });
+    strictEqual(defaultSaveFolder("exports", "/fallback"), "/e");
+    const seen: unknown[][] = [];
+    const io = {
+      pickSavePath: async (...args: unknown[]) => {
+        seen.push(args);
+        return "/e/Table.csv";
+      },
+      writeFile: async () => undefined,
+      alert: async () => undefined,
+    };
+    await exportTableData(
+      { name: "Table", data: { columns: ["Title"], rows: [] } } as never,
+      "csv",
+      io as never,
+    );
+    strictEqual(seen.length, 1);
+    strictEqual(seen[0]?.[4], "/e");
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+  // The views re-read the preferences at once, instead of showing stale
+  // values until reopened.
+  const results = readFileSync("src/views/analyses/analysis-results-view.tsx", "utf8");
+  ok(results.includes("P_VALUE_FORMAT_CHANGED_EVENT"), "analysis results never re-read the P-value format");
+  ok(results.includes("P_VALUE_DIGITS_CHANGED_EVENT"), "analysis results never re-read the P-value digits");
+  const graphView = readFileSync("src/views/graphs/graph-view.tsx", "utf8");
+  ok(graphView.includes("DEFAULT_FONT_CHANGED_EVENT"), "graph view never re-reads the default font");
+  ok(graphView.includes("P_VALUE_FORMAT_CHANGED_EVENT"), "graph view never re-reads the P-value format");
+  const figureView = readFileSync("src/views/figures/figure-view.tsx", "utf8");
+  ok(figureView.includes("DEFAULT_FONT_CHANGED_EVENT"), "figure view never re-reads the default font");
+  const panelPlot = readFileSync("src/views/figures/panel-plot.tsx", "utf8");
+  ok(panelPlot.includes("defaultFont"), "figure panels never rebuild on a default-font change");
+  const helpers = readFileSync("src/views/graphs/plot-helpers.ts", "utf8");
+  ok(helpers.includes("graphFontFamily()"), "graph layout still uses the hardcoded font");
+  const significance = readFileSync("src/views/graphs/significance-overlay.ts", "utf8");
+  ok(significance.includes("lettersFontFamily("), "significance letters never follow the default font");
+  // The figure raster export draws its text in the default font, and a
+  // changed Exports folder is honoured by the next export, not overridden
+  // by the folder of the previous one.
+  const figureExporter = readFileSync("src/views/figures/figure-export.ts", "utf8");
+  ok(figureExporter.includes("defaultFontFamily(loadDefaultFont())"), "figure raster export still hardcodes Arial");
+  ok(
+    figureExporter.includes("DEFAULT_LOCATIONS_CHANGED_EVENT"),
+    "figure export never resets its last folder on a locations change",
+  );
+  const graphExporter = readFileSync("src/views/graphs/graph-export.ts", "utf8");
+  ok(graphExporter.includes('defaultSaveFolder("exports"'), "graph export never starts in the Exports folder");
+  ok(
+    graphExporter.includes("DEFAULT_LOCATIONS_CHANGED_EVENT"),
+    "graph export never resets its last folder on a locations change",
+  );
+  const tableExporter = readFileSync("src/views/tables/table-data-export.ts", "utf8");
+  ok(tableExporter.includes('defaultSaveFolder("exports"'), "table-data export never starts in the Exports folder");
+  ok(
+    tableExporter.includes("DEFAULT_LOCATIONS_CHANGED_EVENT"),
+    "table-data export never resets its last folder on a locations change",
+  );
+  const converter = readFileSync("src/components/converter-dialog.tsx", "utf8");
+  ok(converter.includes('defaultSaveFolder("exports"'), "converter save never starts in the Exports folder");
 });
 
 // TITER-608 — the FlowJo module is opt-in, off by default, but the app has
