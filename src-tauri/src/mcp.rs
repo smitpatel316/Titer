@@ -1732,14 +1732,17 @@ async fn try_send_error_entry(
 
 /// Send one captured error and append it to the local log: the
 /// `mcp_log_error` body minus the Tauri shell, so tests can drive the
-/// real append path without an `AppHandle`. (#72: this MUST serialize
-/// with the flush on `ERROR_LOG_FLUSH_LOCK` — an append that lands
-/// while a flush is mid-POST is wiped by the flush's stale rewrite.)
+/// real append path without an `AppHandle`. Serialized on
+/// `ERROR_LOG_FLUSH_LOCK` with the flush (#72): the send attempt and
+/// the append both run under the lock, so an entry can never land
+/// while a flush is mid-POST and be wiped by the flush's stale
+/// full-file rewrite.
 async fn log_error_entry(
     dir: &std::path::Path,
     url: &str,
     entry: &mut ErrorLogEntry,
 ) -> Result<(), String> {
+    let _guard = ERROR_LOG_FLUSH_LOCK.lock().await;
     entry.sent = matches!(
         try_send_error_entry(dir, url, entry).await,
         ErrorSendOutcome::Sent
@@ -1790,6 +1793,11 @@ pub async fn mcp_log_error(
 /// without this lock their POSTs and `sent` writes interleave. The lock
 /// is process-wide — there is one app-data dir — and it is held across
 /// the POSTs, so a second flush waits instead of racing the first.
+/// It also serializes the appends: `log_error_entry` (the
+/// `mcp_log_error` path) holds it across its send attempt + append,
+/// and the panic hook takes it with bounded `try_lock` retries — an
+/// entry appended while a flush is mid-POST would otherwise be wiped
+/// by the flush's stale full-file rewrite (#72).
 static ERROR_LOG_FLUSH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Send unsent error-log entries (e.g. from a previous run's crash) —
@@ -1854,14 +1862,46 @@ pub async fn mcp_flush_error_log(app: AppHandle, state: State<'_, McpState>) -> 
     flush_error_log_entries(&dir, &feedback_server_url()).await
 }
 
+/// How long the sync append path waits for the error-log lock before
+/// falling back to an append-only write: 200 tries x 10 ms = 2 s. A
+/// flush holds the lock across its POSTs (up to the 10 s post
+/// timeout), so a panic that lands mid-flush usually acquires the
+/// lock on a retry once the flush finishes; the fallback only covers
+/// a flush that outlasts the whole budget.
+const ERROR_LOG_FLUSH_LOCK_SYNC_RETRIES: usize = 200;
+const ERROR_LOG_FLUSH_LOCK_SYNC_RETRY_DELAY_MS: u64 = 10;
+
 /// Append one entry to the local error log from sync code — the panic
 /// hook in main.rs, which cannot await the tokio flush lock. Best
-/// effort, like the hook: every failure is swallowed. (#72: this MUST
-/// serialize with the flush on `ERROR_LOG_FLUSH_LOCK` — an append
-/// that lands while a flush is mid-POST is wiped by the flush's stale
-/// rewrite.)
+/// effort, like the hook: every failure is swallowed. Serialized on
+/// `ERROR_LOG_FLUSH_LOCK` with the flush (#72): bounded `try_lock`
+/// retries, then an append-only single-line write as a fallback, so
+/// the panic is still recorded unless the flush's final rewrite lands
+/// in the same instant. No trim on the fallback path — the next
+/// locked append or flush trims the file back down.
 fn append_error_log_entry_from_sync(dir: &std::path::Path, entry: &ErrorLogEntry) {
-    let _ = append_error_log_entry(dir, entry);
+    for _ in 0..ERROR_LOG_FLUSH_LOCK_SYNC_RETRIES {
+        match ERROR_LOG_FLUSH_LOCK.try_lock() {
+            Ok(_guard) => {
+                let _ = append_error_log_entry(dir, entry);
+                return;
+            }
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(
+                ERROR_LOG_FLUSH_LOCK_SYNC_RETRY_DELAY_MS,
+            )),
+        }
+    }
+    let _ = (|| -> Result<(), ()> {
+        use std::io::Write;
+        let line = serde_json::to_string(entry).map_err(|_| ())?;
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join(ERROR_LOG_FILE))
+            .map_err(|_| ())?;
+        writeln!(file, "{line}").map_err(|_| ())?;
+        Ok(())
+    })();
 }
 
 /// Append a Rust panic to the local error log (seq 452). Called from the
