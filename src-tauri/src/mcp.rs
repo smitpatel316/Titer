@@ -16275,7 +16275,11 @@ mod tests {
             Arc::new((Mutex::new(false), std::sync::Condvar::new()));
         let first = Arc::new(AtomicBool::new(true));
         let payload = r#"{"feedback_id":"err-test-1","issue_id":"iss-1","issue_url":"https://plane.example/issues/1"}"#.to_string();
+        let seen_for_server = Arc::clone(&seen);
+        let gate_for_server = Arc::clone(&gate);
         std::thread::spawn(move || {
+            let seen = seen_for_server;
+            let gate = gate_for_server;
             for stream in listener.incoming() {
                 let Ok(stream) = stream else { continue };
                 let seen = Arc::clone(&seen);
