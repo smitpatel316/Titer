@@ -18642,6 +18642,45 @@ check("R2-52: followTable follows the newer column-name params and bubble variab
   strictEqual(bubble.bubbleColorVariable, "Hue");
 });
 
+check("R2-52 remainder: followTable renames transform-data constants and select-transform's nested variables", () => {
+  // A transform-data K per data set is keyed by data-set name, so a rename
+  // must rename the key (not the K) — otherwise the renamed set silently
+  // falls back to the shared constant.
+  const transformed = followTable(
+    {
+      ...analysis,
+      analysisType: "transform-data",
+      analysisParams: { function: "y-times-k", constants: { A: 2, B: 3 } } as AnalysisParams,
+    },
+    { renamed: { A: "Alpha" } },
+    [],
+  );
+  deepStrictEqual(transformed.analysisParams, { function: "y-times-k", constants: { Alpha: 2, B: 3 } });
+  // Select-transform names its variables inside nested objects — each
+  // transform's source, the row filter's variable, and both sides of the
+  // column filter — so a rename must reach inside them, not just `columns`.
+  const selected = followTable(
+    {
+      ...analysis,
+      analysisType: "select-transform",
+      analysisParams: {
+        columns: ["A", "B", "C", "D"],
+        transforms: [{ variable: "A", kind: "log10" }],
+        rowFilter: { variable: "B", operator: ">", value: 5 },
+        columnFilter: { variable: "C", operator: "<", otherVariable: "D" },
+      } as AnalysisParams,
+    },
+    { renamed: { A: "Alpha", B: "Beta", C: "Gamma", D: "Delta" } },
+    [],
+  );
+  deepStrictEqual(selected.analysisParams, {
+    columns: ["Alpha", "Beta", "Gamma", "Delta"],
+    transforms: [{ variable: "Alpha", kind: "log10" }],
+    rowFilter: { variable: "Beta", operator: ">", value: 5 },
+    columnFilter: { variable: "Gamma", operator: "<", otherVariable: "Delta" },
+  });
+});
+
 check("R2-52: a frozen transformed table keeps its stored values on load", () => {
   // The frozen table's stored 999s are not its % of control values (100/200/400):
   // loading must keep them, while its unfrozen twin recomputes.
