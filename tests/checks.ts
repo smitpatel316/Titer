@@ -51626,6 +51626,10 @@ check("audit-flow: saved plot limits survive reading optional fields", () => {
     [-1, 6000, 8, 5000],
     [300, 75, 256, 100],
     [64.6, 1000.4, 65, 1000],
+    // bug138: the report's own extremes — a file carrying flowBins -5 /
+    // 100000 loads clamped (8 / 256), never raw.
+    [-5, 100000, 8, 5000],
+    [4, 50, 8, 100],
     [undefined, undefined, undefined, undefined],
   ]) {
     doc.nodes.g1.graphOptions = { ...doc.nodes.g1.graphOptions!, flowBins, flowDownsampleCap };
@@ -51646,6 +51650,46 @@ check("audit-flow: live plots handle invalid bin and point counts", () => {
     strictEqual((histogram.data[0] as { y: number[] }).y.length, 8);
     const dot = buildFlowDotPlot({ ...axes, downsampleCap: 9999 });
     strictEqual((dot.data[0] as { x: number[] }).x.length, 5000);
+  } finally {
+    unloadSample(sampleId);
+  }
+});
+
+// bug138: readOptions already clamps after OPTIONAL_OPTIONS (project-file.ts),
+// but the density helpers themselves took raw counts — bin2D(-5) threw,
+// bin2D(100000) built a 10^10-cell grid, histogram1D(-5) threw RangeError,
+// and downsampleIndices passed a raw cap through (6000 dots at cap 100000,
+// an empty trace at cap -5). The helpers now clamp to the flow limits, so
+// no caller — file load, viewer, or direct — can crash or over-allocate.
+check("bug138: density helpers clamp raw bin counts and caps", () => {
+  const xs = new Float32Array([0, 1, 2, 3]);
+  const ys = new Float32Array([0, 1, 2, 3]);
+  strictEqual(bin2D(xs, ys, -5, -5).counts.length, 8);
+  strictEqual(bin2D(xs, ys, -5, -5).counts[0].length, 8);
+  strictEqual(bin2D(xs, ys, 100000, 100000).counts.length, 256);
+  strictEqual(bin2D(xs, ys, 100000, 100000).counts[0].length, 256);
+  strictEqual(histogram1D(xs, -5).counts.length, 8);
+  strictEqual(histogram1D(xs, 100000).counts.length, 256);
+  strictEqual(histogram1D(xs, 4.6).counts.length, 8);
+  strictEqual(downsampleIndices(6000, -5).length, 5000);
+  strictEqual(downsampleIndices(6000, 100000).length, 5000);
+  strictEqual(downsampleIndices(50, 100000).length, 50);
+  strictEqual(downsampleIndices(6000, 50).length, 100);
+});
+
+// bug138: the backgated highlight trace took opts.downsampleCap raw —
+// cap 100000 drew up to 100k dots (past FLOW_SCATTER_CAP) and cap -5 drew
+// none — despite the option's contract ("capped the same way the base
+// scatter is"). It now goes through the same bound as plottedIndices.
+check("bug138: backgated highlight trace honours the downsample cap", () => {
+  const sampleId = loadFixtureSample(6000, 42);
+  try {
+    const axes = { sampleId, xParam: "CD4", yParam: "CD8" };
+    const hi = { indices: Array.from({ length: 6000 }, (_, i) => i), name: "hi" };
+    const over = buildFlowDotPlot({ ...axes, downsampleCap: 100000, highlightPopulation: hi });
+    strictEqual((over.data[1] as { x: number[] }).x.length, 5000);
+    const neg = buildFlowDotPlot({ ...axes, downsampleCap: -5, highlightPopulation: hi });
+    strictEqual((neg.data[1] as { x: number[] }).x.length, 5000);
   } finally {
     unloadSample(sampleId);
   }
