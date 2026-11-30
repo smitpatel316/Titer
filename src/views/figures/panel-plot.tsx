@@ -14,6 +14,7 @@ import { loadPlotly } from "../graphs/plotly";
 import { buildPanelFigure } from "./panel-figure";
 import { buildGraphFigure } from "../graphs/graph-figure";
 import type { GraphFigure } from "../graphs";
+import type { DefaultFont } from "../../lib/preferences";
 
 export function PanelPlot({
   graph,
@@ -21,6 +22,8 @@ export function PanelPlot({
   width,
   height,
   hideLegend,
+  defaultFont,
+  pValueTick,
   onPlot,
 }: {
   graph: ProjectNode;
@@ -29,6 +32,11 @@ export function PanelPlot({
   height: number;
   /** True while the figure shows one shared legend: the panel draws none. */
   hideLegend?: boolean;
+  /** The Default font preference (bug 140) and the P-value format tick:
+   *  the panel's figure is built in them, so a changed preference rebuilds
+   *  the panel. Values only — the figure builders re-read the preferences. */
+  defaultFont?: DefaultFont;
+  pValueTick?: number;
   /** The drawn element (for per-panel export, which reuses `saveGraphImage`). */
   onPlot: (el: HTMLElement | null) => void;
 }) {
@@ -50,7 +58,7 @@ export function PanelPlot({
     return () => {
       current = false;
     };
-  }, [graph, nodes, hideLegend]);
+  }, [graph, nodes, hideLegend, defaultFont, pValueTick]);
 
   React.useEffect(() => {
     const el = ref.current;

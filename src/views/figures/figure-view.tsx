@@ -35,10 +35,15 @@ import {
   validateFigureSize,
 } from "../../lib/figure";
 import {
+  DEFAULT_FONT_CHANGED_EVENT,
   lengthInUnit,
   lengthToInches,
+  loadDefaultFont,
   loadMeasurementUnit,
   MEASUREMENT_UNIT_CHANGED_EVENT,
+  P_VALUE_DIGITS_CHANGED_EVENT,
+  P_VALUE_FORMAT_CHANGED_EVENT,
+  type DefaultFont,
   type MeasurementUnit,
 } from "../../lib/preferences";
 import {
@@ -113,6 +118,26 @@ export function FigureView({ node }: { node: ProjectNode }) {
     const onUnit = () => setMeasurementUnit(loadMeasurementUnit());
     window.addEventListener(MEASUREMENT_UNIT_CHANGED_EVENT, onUnit);
     return () => window.removeEventListener(MEASUREMENT_UNIT_CHANGED_EVENT, onUnit);
+  }, []);
+
+  // The default font (Preferences ▸ Appearance, bug 140) and the P-value
+  // format (Preferences ▸ Results): the panels draw their graphs' text in
+  // them — re-read at once, and the panels rebuild below.
+  const [defaultFont, setDefaultFont] = React.useState<DefaultFont>(loadDefaultFont);
+  React.useEffect(() => {
+    const onFont = () => setDefaultFont(loadDefaultFont());
+    window.addEventListener(DEFAULT_FONT_CHANGED_EVENT, onFont);
+    return () => window.removeEventListener(DEFAULT_FONT_CHANGED_EVENT, onFont);
+  }, []);
+  const [pValueTick, setPValueTick] = React.useState(0);
+  React.useEffect(() => {
+    const onPValue = () => setPValueTick((t) => t + 1);
+    window.addEventListener(P_VALUE_FORMAT_CHANGED_EVENT, onPValue);
+    window.addEventListener(P_VALUE_DIGITS_CHANGED_EVENT, onPValue);
+    return () => {
+      window.removeEventListener(P_VALUE_FORMAT_CHANGED_EVENT, onPValue);
+      window.removeEventListener(P_VALUE_DIGITS_CHANGED_EVENT, onPValue);
+    };
   }, []);
 
   // Drag-and-drop onto this figure (seq 307): a graph dragged from the
@@ -937,6 +962,8 @@ export function FigureView({ node }: { node: ProjectNode }) {
                               width={w}
                               height={h}
                               hideLegend={sharedLegend === "shared" && legend.ok}
+                              defaultFont={defaultFont}
+                              pValueTick={pValueTick}
                               onPlot={(el) => {
                                 if (el) plottedRef.current.set(panel.graphId, el);
                                 else plottedRef.current.delete(panel.graphId);

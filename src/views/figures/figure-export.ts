@@ -4,7 +4,12 @@
 // (SVG, staying vector). The figure is never rebuilt as a single Plotly
 // subplot figure — the per-graph renderers are not subplot-compatible.
 import { alert, handoffPngToKeynote, pickSavePath, writeFile } from "../../native";
-import { defaultSaveFolder } from "../../lib/preferences";
+import {
+  DEFAULT_LOCATIONS_CHANGED_EVENT,
+  defaultFontFamily,
+  defaultSaveFolder,
+  loadDefaultFont,
+} from "../../lib/preferences";
 import { loadPlotly } from "../graphs/plotly";
 import { withoutSelection } from "../graphs/selection";
 import { vectorTraces } from "../graphs/plot-helpers";
@@ -29,6 +34,12 @@ import type { FigurePanel, ProjectNode } from "../../store/types";
 
 const EXTENSION: Record<ExportFormat, string> = { png: "png", jpeg: "jpg", svg: "svg", pdf: "pdf", tiff: "tiff", eps: "eps", bmp: "bmp" };
 let lastFolder: string | null = null;
+// A changed Exports folder (bug 140) is honoured by the next export: the
+// folder of the previous export stops overriding it.
+if (typeof window !== "undefined")
+  window.addEventListener(DEFAULT_LOCATIONS_CHANGED_EVENT, () => {
+    lastFolder = null;
+  });
 const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 type Size = { width: number; height: number };
@@ -190,10 +201,13 @@ export async function renderFigureRaster(
   const panelOverlays: GraphOverlayStatus[][] = [];
   const scale = Number(dpi) / PT_PER_INCH; // points → pixels at this DPI
   const fontPx = (pt: number) => pt * scale;
+  // The figure's text is set in the Default font preference (bug 140),
+  // re-read on every export — not the hardcoded Arial it used to be.
+  const fontFamily = defaultFontFamily(loadDefaultFont());
   // The figure title, centred in its strip above the grid.
   if (figure.figureTitle) {
     ctx.fillStyle = "#111827";
-    ctx.font = `bold ${fontPx(g.style.fontSizePt + 4)}px Arial, Helvetica, sans-serif`;
+    ctx.font = `bold ${fontPx(g.style.fontSizePt + 4)}px ${fontFamily}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "alphabetic";
     ctx.fillText(figure.figureTitle, width / 2, fontPx(g.style.fontSizePt + 6));
@@ -228,7 +242,7 @@ export async function renderFigureRaster(
     }
     // The label, in the cell's margin (top-left by default), over the panel.
     ctx.fillStyle = "#111827";
-    ctx.font = `${g.style.bold ? "bold " : ""}${fontPx(g.style.fontSizePt)}px Arial, Helvetica, sans-serif`;
+    ctx.font = `${g.style.bold ? "bold " : ""}${fontPx(g.style.fontSizePt)}px ${fontFamily}`;
     ctx.textBaseline = "alphabetic";
     const labelY = y + fontPx(g.style.fontSizePt + 2);
     if (g.style.position === "top-right") {
@@ -250,7 +264,7 @@ export async function renderFigureRaster(
   if (legendEntries) {
     const swatch = Math.round(10 * scale);
     const gap = Math.round(6 * scale);
-    ctx.font = `${fontPx(g.style.fontSizePt)}px Arial, Helvetica, sans-serif`;
+    ctx.font = `${fontPx(g.style.fontSizePt)}px ${fontFamily}`;
     ctx.textAlign = "left";
     const widths = legendEntries.map((e) => swatch + gap + ctx.measureText(e.name).width);
     const total = widths.reduce((a, b) => a + b, 0) + gap * (legendEntries.length - 1);

@@ -1,5 +1,6 @@
 // Saving a graph as an image file, or copying it to the clipboard.
 import { alert, copyPdfToClipboard, handoffPngToKeynote, isNative, pickSavePath, writeFile } from "../../native";
+import { DEFAULT_LOCATIONS_CHANGED_EVENT, defaultSaveFolder } from "../../lib/preferences";
 import { isMacOs } from "../../lib/channel";
 import { buildOfficeDocument, officeDialogTitle, officeExtension, officeLinkName, pngSize, type OfficeSendOptions, type OfficeTarget } from "../../lib/office-export";
 import { loadPlotly } from "./plotly";
@@ -96,6 +97,12 @@ export function drawSizeAtWidth(own: Size, widthIn: number): Size {
 
 // The folder of the last export, offered again for the next one this session.
 let lastFolder: string | null = null;
+// A changed Exports folder (bug 140) is honoured by the next export: the
+// folder of the previous export stops overriding it.
+if (typeof window !== "undefined")
+  window.addEventListener(DEFAULT_LOCATIONS_CHANGED_EVENT, () => {
+    lastFolder = null;
+  });
 
 type Size = { width: number; height: number };
 
@@ -199,6 +206,7 @@ export async function saveGraphImage(
       lastFolder ? `${lastFolder}/${fileName}` : fileName,
       ext.toUpperCase(),
       ext,
+      defaultSaveFolder("exports", ""),
     );
     if (!path) return;
     lastFolder = path.slice(0, path.lastIndexOf("/"));
@@ -333,6 +341,7 @@ export async function sendGraphToOffice(
         lastFolder ? `${lastFolder}/${name}.key` : `${name}.key`,
         "Keynote Presentation",
         "key",
+        defaultSaveFolder("exports", ""),
       );
       if (!path) return;
       lastFolder = path.slice(0, path.lastIndexOf("/"));
@@ -356,6 +365,7 @@ export async function sendGraphToOffice(
       lastFolder ? `${lastFolder}/${fileName}` : fileName,
       target === "word" ? "Word Document" : "PowerPoint Presentation",
       ext,
+      defaultSaveFolder("exports", ""),
     );
     if (!path) return;
     lastFolder = path.slice(0, path.lastIndexOf("/"));
