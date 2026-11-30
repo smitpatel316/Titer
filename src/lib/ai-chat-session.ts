@@ -1,34 +1,18 @@
-// The AI Chat session (Plane seq 462): the framework-free state
-// machine behind the panel. One in-memory conversation per project
-// window; Clear, project change, and app exit discard it. Nothing here
-// touches the project store, the file, telemetry, or logs — the only
-// thing persisted is the chosen model name, through the callbacks the
-// React provider wires to localStorage.
-//
-// The session enforces the brief's guards:
-// - no traffic before the user connects (the transport is only called
-//   from `connect`, and `chat` only from `send` after verification);
-// - Send is blocked unless the daemon verified local with cloud features
-//   disabled and the selected model is still installed;
-// - every streamed chunk is checked against the request and project it
-//   was sent for, so a stale response can never land in another
-//   conversation or cross a project switch;
-// - errors are generic enum strings only — message contents never enter
-//   an error path.
-
+// One in-memory conversation per project window. Connection and consent
+// belong to the selected provider; provider changes never forward old turns.
+import { AI_CHAT_PROVIDERS, type AiProviderId } from "./ai-providers";
 import {
   buildChatPayload,
   canSend,
   verifyLocalOllama,
   type AiChatTransport,
-  type AiProviderId,
   type ChatHandle,
   type ChatMessage,
   type OllamaVerification,
   type VerifyFailure,
 } from "./ollama";
 
-export type AiChatConnection = "idle" | "checking" | "local" | VerifyFailure;
+export type AiChatConnection = "idle" | "checking" | "local" | "hosted" | VerifyFailure;
 
 export interface AiChatMessage {
   /** Stable id, so the assistant-ui runtime tracks a message across
@@ -38,6 +22,7 @@ export interface AiChatMessage {
   content: string;
   /** The reply was cut short by Stop. */
   stopped?: boolean;
+  model?: string;
 }
 
 export interface AiChatAttachment {
@@ -47,6 +32,9 @@ export interface AiChatAttachment {
 }
 
 export interface AiChatSnapshot {
+  provider: AiProviderId;
+  allowHosted: boolean;
+  conversationEpoch: number;
   connection: AiChatConnection;
   version: string | null;
   models: string[];
@@ -67,7 +55,9 @@ export interface AiChatSessionOptions {
 
 export class AiChatSession {
   private readonly transport: AiChatTransport;
-  private readonly provider: AiProviderId = "ollama-local";
+  private provider: AiProviderId = "ollama-local";
+  private allowHosted = false;
+  private conversationEpoch = 0;
   private readonly readPersistedModel: () => string | null;
   private readonly persistModel: (model: string | null) => void;
   private readonly onChange: () => void;
@@ -105,6 +95,9 @@ export class AiChatSession {
 
   getSnapshot(): AiChatSnapshot {
     return {
+      provider: this.provider,
+      allowHosted: this.allowHosted,
+      conversationEpoch: this.conversationEpoch,
       connection: this.connection,
       version: this.version,
       models: [...this.models],
@@ -133,15 +126,54 @@ export class AiChatSession {
     this.onChange();
   }
 
-  /** Connect to the local daemon: verify it is local, new enough, and
-   *  cloud-disabled, then list the chat-capable models. No traffic
-   *  happens before this is called. A remembered model is restored only
-   *  when it is still installed. */
-  async connect(): Promise<void> {
+  selectProvider(provider: AiProviderId): void {
+    if (provider === this.provider || this.connection === "checking") return;
+    this.disconnect();
+    this.provider = provider;
+    this.onChange();
+  }
+
+  disconnect(): void {
     if (this.connection === "checking") return;
+    if (this.provider !== "ollama-local") {
+      void this.transport.disconnectHosted(this.provider).catch(() => {
+        this.error = "Could not disconnect. Close this project window to clear the connection.";
+        this.onChange();
+      });
+    }
+    this.discardConversation();
+    this.connection = "idle";
+    this.version = null;
+    this.verification = null;
+    this.models = [];
+    this.selectedModel = null;
+    this.onChange();
+  }
+
+  setAllowHosted(allowed: boolean): void {
+    if (this.connection !== "hosted" || this.pending) return;
+    this.allowHosted = allowed;
+    this.onChange();
+  }
+
+  async connect(apiKey?: string): Promise<void> {
+    if (this.connection === "checking" || this.pending) return;
     this.connection = "checking";
     this.error = null;
     this.onChange();
+    if (this.provider !== "ollama-local") {
+      try {
+        this.models = await this.transport.connectHosted(this.provider, apiKey ?? "");
+        this.connection = "hosted";
+      } catch {
+        this.models = [];
+        this.connection = "idle";
+        this.error = "Could not connect. Check the provider API key, API access, and connection.";
+      }
+      this.selectedModel = null;
+      this.onChange();
+      return;
+    }
     const verification = await verifyLocalOllama(this.transport);
     this.verification = verification;
     if (!verification.ok) {
@@ -161,9 +193,9 @@ export class AiChatSession {
   }
 
   selectModel(name: string | null): void {
-    if (name !== null && !this.models.includes(name)) return;
+    if (this.pending || (name !== null && !this.models.includes(name))) return;
     this.selectedModel = name;
-    this.persistModel(name);
+    if (this.provider === "ollama-local") this.persistModel(name);
     this.onChange();
   }
 
@@ -183,19 +215,27 @@ export class AiChatSession {
   async send(text: string): Promise<void> {
     if (this.pending) return;
     const verification = this.verification;
-    if (!verification || !canSend(verification, this.selectedModel, text, this.pending)) {
-      this.error =
-        this.connection === "idle"
-          ? "Connect to local Ollama first."
-          : this.selectedModel === null
-            ? "Choose a model first."
-            : "This message cannot be sent right now.";
+    const model = this.selectedModel;
+    const hosted = this.provider !== "ollama-local";
+    const ready = hosted
+      ? this.connection === "hosted" &&
+        this.allowHosted &&
+        model !== null &&
+        this.models.includes(model) &&
+        text.trim().length > 0
+      : verification !== null && canSend(verification, model, text, this.pending);
+    if (!ready || model === null) {
+      this.error = hosted
+        ? `Connect and allow sending to ${AI_CHAT_PROVIDERS[this.provider].destination} first.`
+        : "Connect to local Ollama and choose a model first.";
       this.onChange();
       return;
     }
-    const model = this.selectedModel!;
-    const history: ChatMessage[] = this.messages.map((m) => ({ role: m.role, content: m.content }));
-    const payload = buildChatPayload(model, history, text, this.attachment ? this.attachment.text : null);
+    const history: ChatMessage[] = this.messages
+      .filter((message) => message.content.length > 0)
+      .map(({ role, content }) => ({ role, content }));
+    const payload = buildChatPayload(model, history, text, this.attachment?.text ?? null, this.provider);
+    this.attachment = null;
     const seq = ++this.requestSeq;
     const key = this.projectKey;
     this.activeRequest = seq;
@@ -203,47 +243,56 @@ export class AiChatSession {
     this.error = null;
     const userMessage = this.nextMessage("user");
     userMessage.content = text;
-    const assistantMessage = this.nextMessage("assistant");
+    const assistantMessage = { ...this.nextMessage("assistant"), model };
     this.messages = [...this.messages, userMessage, assistantMessage];
     this.onChange();
     let handle: ChatHandle;
     try {
-      handle = await this.transport.chat(this.provider, model, payload.messages, {
-        onChunk: (chunk) => {
-          if (!this.isCurrent(seq, key)) return;
-          const last = this.messages[this.messages.length - 1];
-          if (last?.role === "assistant") {
-            // A NEW object, not a mutation: assistant-ui's external-store
-            // converter caches by message identity, so a mutated object
-            // would keep rendering its first-converted content and the
-            // reply would only appear when the stream ends.
-            this.messages = [...this.messages.slice(0, -1), { ...last, content: last.content + chunk }];
-            this.onChange();
-          }
+      handle = await this.transport.chat(
+        this.provider,
+        model,
+        payload.messages,
+        {
+          onChunk: (chunk) => {
+            if (!this.isCurrent(seq, key)) return;
+            const last = this.messages[this.messages.length - 1];
+            if (last?.role === "assistant") {
+              // A NEW object, not a mutation: assistant-ui's external-store
+              // converter caches by message identity, so a mutated object
+              // would keep rendering its first-converted content and the
+              // reply would only appear when the stream ends.
+              this.messages = [...this.messages.slice(0, -1), { ...last, content: last.content + chunk }];
+              this.onChange();
+            }
+          },
+          onDone: () => {
+            if (!this.isCurrent(seq, key)) return;
+            this.finishRequest(seq, null);
+          },
+          onError: (message) => {
+            if (!this.isCurrent(seq, key)) return;
+            this.finishRequest(seq, message);
+          },
+          onCancelled: () => {
+            if (!this.isCurrent(seq, key)) return;
+            const last = this.messages[this.messages.length - 1];
+            if (last?.role === "assistant") {
+              this.messages = [...this.messages.slice(0, -1), { ...last, stopped: true }];
+            }
+            this.finishRequest(seq, null);
+          },
         },
-        onDone: () => {
-          if (!this.isCurrent(seq, key)) return;
-          this.finishRequest(seq, null);
-        },
-        onError: (message) => {
-          if (!this.isCurrent(seq, key)) return;
-          this.finishRequest(seq, message);
-        },
-        onCancelled: () => {
-          if (!this.isCurrent(seq, key)) return;
-          const last = this.messages[this.messages.length - 1];
-          if (last?.role === "assistant") {
-            this.messages = [...this.messages.slice(0, -1), { ...last, stopped: true }];
-          }
-          this.finishRequest(seq, null);
-        },
-      });
+        hosted && this.allowHosted,
+      );
     } catch {
       // The transport failed before the stream started: drop the empty
       // assistant turn so the conversation keeps only what was sent.
       if (this.isCurrent(seq, key)) {
         this.messages = this.messages.slice(0, -1);
-        this.finishRequest(seq, "The local model could not be reached.");
+        this.finishRequest(
+          seq,
+          hosted ? "The provider could not be reached." : "The local model could not be reached.",
+        );
       }
       return;
     }
@@ -273,23 +322,22 @@ export class AiChatSession {
   /** Clear the conversation. The attachment goes with it — an included
    *  snapshot is part of the conversation it was sent in. */
   clear(): void {
-    if (this.pending) this.stop();
     this.discardConversation();
     this.onChange();
   }
 
   private discardConversation(): void {
-    // Stop the stream itself, not just its events: without this the
-    // model keeps generating a reply nobody will ever see.
-    if (this.pending && this.activeHandle) this.activeHandle.stop();
+    const handle = this.activeHandle;
+    this.conversationEpoch++;
+    this.activeRequest = 0;
+    this.activeHandle = null;
+    this.pending = false;
+    this.stopRequested = false;
     this.messages = [];
     this.attachment = null;
+    this.allowHosted = false;
     this.error = null;
-    this.stopRequested = false;
-    if (this.pending) {
-      this.pending = false;
-      this.activeHandle = null;
-    }
+    handle?.stop();
   }
 
   private isCurrent(seq: number, key: string): boolean {
@@ -298,6 +346,7 @@ export class AiChatSession {
 
   private finishRequest(seq: number, error: string | null): void {
     if (seq !== this.activeRequest) return;
+    this.activeRequest = 0;
     this.pending = false;
     this.activeHandle = null;
     if (error !== null) {

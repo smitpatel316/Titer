@@ -60063,6 +60063,19 @@ check("flow-608: Preferences offers a FlowJo switch that turns the module on and
 /** A scripted stand-in for the Rust `ai_*` commands. Every call is
  *  recorded, so a pin can assert that no traffic happened. */
 class MockAiTransport implements AiChatTransport {
+  async connectHosted(provider: "openai" | "anthropic" | "gemini", apiKey: string): Promise<string[]> {
+    this.calls.push(`connect:${provider}`);
+    if (apiKey !== "test-key") throw new Error("credential must never reach the UI");
+    return [`${provider}-mock`];
+  }
+
+  async disconnectHosted(provider: "openai" | "anthropic" | "gemini"): Promise<void> {
+    this.calls.push(`disconnect:${provider}`);
+  }
+
+  lastProvider: string | null = null;
+  lastAllowHosted: boolean | undefined;
+
   calls: string[] = [];
   statusResult: OllamaStatus = { version: "0.40.14", cloudDisabled: true, cloudSource: "none" };
   statusThrows = false;
@@ -60094,12 +60107,15 @@ class MockAiTransport implements AiChatTransport {
   }
 
   async chat(
-    _provider: "ollama-local",
+    provider: "ollama-local" | "openai" | "anthropic" | "gemini",
     model: string,
     messages: ChatMessage[],
     events: ChatEvents,
+    allowHosted?: boolean,
   ): Promise<ChatHandle> {
     this.calls.push("chat");
+    this.lastProvider = provider;
+    this.lastAllowHosted = allowHosted;
     this.lastChatModel = model;
     this.lastChatMessages = messages;
     this.capturedEvents = events;
@@ -60320,6 +60336,41 @@ check("seq 462 session: disconnect, timeout and malformed replies surface as gen
   strictEqual(snap.messages[0].role, "user");
   strictEqual(snap.error, "The local model could not be reached.");
   ok(!snap.error.includes("Will this fail?"), "message contents leaked into the error");
+});
+
+check("seq 462 hosted chat requires consent and never forwards another provider or project’s conversation", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  await session.send("Local-only note");
+  session.includeAttachment({ analysisId: "a1", label: "Old", text: "Earlier result" });
+  session.selectProvider("openai");
+  deepStrictEqual(session.getSnapshot().messages, []);
+  strictEqual(session.getSnapshot().attachment, null);
+  await session.connect("test-key");
+  strictEqual(session.getSnapshot().selectedModel, null);
+  session.selectModel("openai-mock");
+  await session.send("This must not go out");
+  strictEqual(transport.lastProvider, "ollama-local");
+  session.setAllowHosted(true);
+  session.includeAttachment({ analysisId: "a2", label: "Test", text: "Approved values" });
+  await session.send("Explain this");
+  strictEqual(transport.lastProvider, "openai");
+  strictEqual(transport.lastAllowHosted, true);
+  deepStrictEqual(transport.lastChatMessages, [{
+    role: "user",
+    content: "Explain this\n\nResult summary (read-only snapshot):\nApproved values",
+  }]);
+  strictEqual(session.getSnapshot().attachment, null);
+  await session.send("Follow up");
+  ok(!JSON.stringify(transport.lastChatMessages).includes("Approved values"));
+  session.setProjectKey("untitled:another");
+  deepStrictEqual(session.getSnapshot().messages, []);
+  strictEqual(session.getSnapshot().allowHosted, false);
+  session.selectProvider("anthropic");
+  ok(transport.calls.includes("disconnect:openai"));
+  strictEqual(session.getSnapshot().connection, "idle");
+  await session.connect("invalid");
+  ok(!session.getSnapshot().error?.includes("credential must never reach"));
 });
 
 check("seq 462 storage: no transcript reaches project storage or logs", async () => {
