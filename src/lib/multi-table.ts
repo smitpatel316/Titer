@@ -112,15 +112,19 @@ export function mergedGraphData(
 /** The data a graph's significance-bracket overlay runs on: when the
  *  analysis ran on the graph's own table, a frozen graph reads its
  *  snapshot, so its brackets don't move when the table is edited after
- *  freezing; an analysis on another table (a copy's t test) still reads
- *  that table's live data (Issue #17 remainder). */
+ *  freezing; an analysis on an extra source table reads that table's
+ *  frozen snapshot (`frozenDataByTable`) the same way; an analysis on
+ *  another table (a copy's t test) still reads that table's live data
+ *  (Issue #17 remainder). */
 export function overlayAnalysisData(
   graph: ProjectNode,
   analysis: ProjectNode,
   nodes: Record<string, ProjectNode>,
 ): TableData | undefined {
-  if (analysis.parentId && analysis.parentId === graph.parentId && graph.frozen && graph.frozenData) {
-    return graph.frozenData;
+  if (graph.frozen && analysis.parentId) {
+    if (analysis.parentId === graph.parentId && graph.frozenData) return graph.frozenData;
+    const extra = graph.frozenDataByTable?.[analysis.parentId];
+    if (extra) return extra;
   }
   return analysis.parentId ? nodes[analysis.parentId]?.data : undefined;
 }

@@ -575,6 +575,15 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
                 const next = { ...detached };
                 if (kept.length) next.sourceTableIds = kept;
                 else delete next.sourceTableIds;
+                // The removed source's frozen snapshot goes with it (Issue
+                // #17 remainder), so no stale snapshot rides through save/load.
+                if (next.frozenDataByTable) {
+                  const keptSnap = Object.fromEntries(
+                    Object.entries(next.frozenDataByTable).filter(([id]) => kept.includes(id)),
+                  );
+                  if (Object.keys(keptSnap).length) next.frozenDataByTable = keptSnap;
+                  else delete next.frozenDataByTable;
+                }
                 return next;
               })()
             : detached;
@@ -1356,6 +1365,16 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       const next = { ...node };
       if (action.sourceTableIds.length) next.sourceTableIds = [...action.sourceTableIds];
       else delete next.sourceTableIds;
+      // A frozen graph's extra-table snapshots ride with their sources
+      // (Issue #17 remainder): dropping a source prunes its snapshot, so
+      // no stale data survives a save/load round-trip.
+      if (next.frozenDataByTable) {
+        const kept = Object.fromEntries(
+          Object.entries(next.frozenDataByTable).filter(([id]) => action.sourceTableIds.includes(id)),
+        );
+        if (Object.keys(kept).length) next.frozenDataByTable = kept;
+        else delete next.frozenDataByTable;
+      }
       return {
         ...state,
         nodes: { ...state.nodes, [action.id]: next },

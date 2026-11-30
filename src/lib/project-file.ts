@@ -2670,6 +2670,17 @@ export function parseProjectFile(
         else delete node.sourceTableIds;
       }
     }
+    // (Issue #17 remainder) A frozen graph's extra-table snapshots ride
+    // with their sources: a dropped source's snapshot goes with it, as
+    // does any snapshot whose source is no longer listed.
+    if (node.frozenDataByTable) {
+      const live = new Set(node.sourceTableIds ?? []);
+      const keptSnap = Object.fromEntries(
+        Object.entries(node.frozenDataByTable).filter(([id]) => live.has(id)),
+      );
+      if (Object.keys(keptSnap).length) node.frozenDataByTable = keptSnap;
+      else delete node.frozenDataByTable;
+    }
   }
 
   // The `template` block (plan 38) is metadata, not project data: a missing
