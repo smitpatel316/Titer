@@ -17,6 +17,17 @@ export function boundedFlowCount(value: unknown, { min, max }: { min: number; ma
     : undefined;
 }
 
+/** The cap a scatter overlay actually draws. A positive finite cap clamps
+ *  to FLOW_DOWNSAMPLE_LIMITS ([100, 5000]); a missing, non-finite, or
+ *  non-positive cap is garbage from a file or caller, not a request for the
+ *  minimum — fall back to the default FLOW_SCATTER_CAP. (bug138: a raw
+ *  `downsampleCap: -5` drew an empty trace, `100000` drew past the cap.) */
+export function effectiveDownsampleCap(cap: unknown): number {
+  return typeof cap === "number" && Number.isFinite(cap) && cap > 0
+    ? boundedFlowCount(cap, FLOW_DOWNSAMPLE_LIMITS) ?? FLOW_SCATTER_CAP
+    : FLOW_SCATTER_CAP;
+}
+
 /** Finite min/max of a column; [0, 0] when it holds no finite value. */
 export function finiteRange(values: Float32Array): [number, number] {
   let min = Infinity;
@@ -74,13 +85,18 @@ export function bin2D(
   yRange?: [number, number],
 ): Bin2DResult {
   const n = Math.min(x.length, y.length);
+  // bug138: bins arrive raw from callers (a file's flowBins, a plot's
+  // opts.bins) — clamp to [8, 256] here so no caller can throw on a
+  // negative count or allocate a 10^10-cell grid on a huge one.
+  const bx = boundedFlowCount(binsX, FLOW_BIN_LIMITS) ?? 64;
+  const by = boundedFlowCount(binsY, FLOW_BIN_LIMITS) ?? 64;
   const [xLo, xHi] = xRange ?? finiteRange(x);
   const [yLo, yHi] = yRange ?? finiteRange(y);
-  const xEdges = linearEdges(xLo, xHi, binsX);
-  const yEdges = linearEdges(yLo, yHi, binsY);
-  const xWidth = (xEdges[binsX] - xEdges[0]) / binsX;
-  const yWidth = (yEdges[binsY] - yEdges[0]) / binsY;
-  const counts: number[][] = Array.from({ length: binsY }, () => new Array<number>(binsX).fill(0));
+  const xEdges = linearEdges(xLo, xHi, bx);
+  const yEdges = linearEdges(yLo, yHi, by);
+  const xWidth = (xEdges[bx] - xEdges[0]) / bx;
+  const yWidth = (yEdges[by] - yEdges[0]) / by;
+  const counts: number[][] = Array.from({ length: by }, () => new Array<number>(bx).fill(0));
   let total = 0;
   let skipped = 0;
   for (let r = 0; r < n; r++) {
@@ -90,7 +106,7 @@ export function bin2D(
       skipped++;
       continue;
     }
-    counts[binIndex(yv, yEdges[0], yWidth, binsY)][binIndex(xv, xEdges[0], xWidth, binsX)]++;
+    counts[binIndex(yv, yEdges[0], yWidth, by)][binIndex(xv, xEdges[0], xWidth, bx)]++;
     total++;
   }
   return { counts, xEdges, yEdges, total, skipped };
@@ -189,9 +205,14 @@ export function pointDensities(
  *  sample at or under the cap is returned whole, never padded. `_seed` is
  *  reserved for a future random mode; stride sampling is seed-independent. */
 export function downsampleIndices(n: number, cap: number, _seed = 0): Uint32Array {
-  if (n <= cap) return Uint32Array.from({ length: n }, (_, i) => i);
-  const step = n / cap;
-  return Uint32Array.from({ length: cap }, (_, i) => Math.floor(i * step));
+  // bug138: the cap is clamped to the flow limits here (invalid caps fall
+  // back to FLOW_SCATTER_CAP) so a raw file/caller value can neither empty
+  // the trace (cap -5) nor draw past the cap (cap 100000).
+  const effective = effectiveDownsampleCap(cap);
+  if (n <= 0) return new Uint32Array(0);
+  if (n <= effective) return Uint32Array.from({ length: n }, (_, i) => i);
+  const step = n / effective;
+  return Uint32Array.from({ length: effective }, (_, i) => Math.floor(i * step));
 }
 
 export interface Histogram1DResult {
@@ -202,15 +223,18 @@ export interface Histogram1DResult {
 
 /** 1-D histogram over finite values; ranges default to the data's min/max. */
 export function histogram1D(values: Float32Array, binCount: number, range?: [number, number]): Histogram1DResult {
+  // bug138: clamp the raw bin count to [8, 256] — a negative count threw
+  // RangeError, a huge one allocated an unbounded array.
+  const bins = boundedFlowCount(binCount, FLOW_BIN_LIMITS) ?? 32;
   const [lo, hi] = range ?? finiteRange(values);
-  const edges = linearEdges(lo, hi, binCount);
-  const width = (edges[binCount] - edges[0]) / binCount;
-  const counts = new Array<number>(binCount).fill(0);
+  const edges = linearEdges(lo, hi, bins);
+  const width = (edges[bins] - edges[0]) / bins;
+  const counts = new Array<number>(bins).fill(0);
   let total = 0;
   for (let r = 0; r < values.length; r++) {
     const v = values[r];
     if (!Number.isFinite(v)) continue;
-    counts[binIndex(v, edges[0], width, binCount)]++;
+    counts[binIndex(v, edges[0], width, bins)]++;
     total++;
   }
   return { edges, counts, total };
