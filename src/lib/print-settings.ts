@@ -47,8 +47,8 @@ export function loadPrintSettings(): PrintSettings {
     return {
       paperSize: saved.paperSize === "a4" ? "a4" : "letter",
       orientation: saved.orientation === "landscape" ? "landscape" : "portrait",
-      marginMm: typeof saved.marginMm === "number" ? clamp(saved.marginMm, { min: 0, max: 25 }) : DEFAULT_PRINT_SETTINGS.marginMm,
-      scale: typeof saved.scale === "number" ? clamp(saved.scale, { min: 0.5, max: 2 }) : DEFAULT_PRINT_SETTINGS.scale,
+      marginMm: typeof saved.marginMm === "number" && Number.isFinite(saved.marginMm) ? clamp(saved.marginMm, { min: 0, max: 25 }) : DEFAULT_PRINT_SETTINGS.marginMm,
+      scale: typeof saved.scale === "number" && Number.isFinite(saved.scale) ? clamp(saved.scale, { min: 0.5, max: 2 }) : DEFAULT_PRINT_SETTINGS.scale,
       gridLines: saved.gridLines === true,
       columnTitles: saved.columnTitles === false ? false : true,
       headerText: typeof saved.headerText === "string" ? saved.headerText : "",
@@ -77,13 +77,27 @@ export function printPageCss({ paperSize, orientation, marginMm, scale, gridLine
   // column titles off hides the grid's header row (`titer-grid-header`),
   // and a header prints at the top of every page. The header text is
   // CSS-escaped: a quote or backslash in it must not break the rule.
+  // BUG-REPORT #143: every interpolated value is validated before it
+  // reaches the CSS. `paperSize`/`orientation` are allowlisted (a hostile
+  // string must not break out of `@page`); non-finite `marginMm`/`scale`
+  // fall back to the defaults — `clamp` alone passes NaN through
+  // (`Math.max(min, NaN)` is NaN) and would emit `margin: NaNmm` /
+  // `zoom: Infinity`, dropping the whole rule — while finite values are
+  // clamped to their ranges. In the header, newlines/form-feeds collapse
+  // to a space (a raw newline terminates a CSS string per CSS Syntax
+  // Level 3) and the remaining C0 controls are stripped, so the header
+  // can never break out of `body::before` to inject `@media print` rules.
+  const safePaper: PaperSize = paperSize === "a4" ? "a4" : "letter";
+  const safeOrientation: PrintOrientation = orientation === "landscape" ? "landscape" : "portrait";
+  const safeMarginMm = Number.isFinite(marginMm) ? clamp(marginMm, { min: 0, max: 25 }) : DEFAULT_PRINT_SETTINGS.marginMm;
+  const safeScale = Number.isFinite(scale) ? clamp(scale, { min: 0.5, max: 2 }) : DEFAULT_PRINT_SETTINGS.scale;
   const extra: string[] = [];
   if (gridLines) extra.push(".titer-grid-cell { border: 1px solid #999 !important; }");
   if (!columnTitles) extra.push(".titer-grid-header { display: none !important; }");
-  const headerLine = headerText.trim().replace(/[\r\n\f]+/g, " ");
+  const headerLine = headerText.trim().replace(/[\r\n\f]+/g, " ").replace(/[\x00-\x08\x0b\x0e-\x1f\x7f]/g, "");
   if (headerLine) {
     const text = headerLine.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
     extra.push(`body::before { content: "${text}"; display: block; font-size: 10pt; margin-bottom: 6pt; }`);
   }
-  return `@page { size: ${paperSize} ${orientation}; margin: ${marginMm}mm; }\n@media print { body { zoom: ${scale}; }${extra.length ? ` ${extra.join(" ")}` : ""} }`;
+  return `@page { size: ${safePaper} ${safeOrientation}; margin: ${safeMarginMm}mm; }\n@media print { body { zoom: ${safeScale}; }${extra.length ? ` ${extra.join(" ")}` : ""} }`;
 }

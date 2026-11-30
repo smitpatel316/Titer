@@ -1071,6 +1071,60 @@ check("audit: a saved multi-line print header renders as one line", () => {
   ok(css.includes('content: "First Second Third Fourth Fifth"'));
 });
 
+// BUG-REPORT #143 (Plane seq 619): a header with newlines and a CSS
+// breakout attempt must render as ONE escaped header line — never a raw
+// newline or an injected @media print rule — and non-finite margin/scale
+// must fall back to the defaults instead of emitting invalid CSS
+// (margin: NaNmm / zoom: Infinity drops the whole @page rule).
+check("bug143: hostile print header + non-finite margin/scale render as one escaped line with default numbers", () => {
+  const css = printPageCss({
+    paperSize: "letter",
+    orientation: "portrait",
+    marginMm: NaN,
+    scale: Infinity,
+    gridLines: false,
+    columnTitles: true,
+    headerText: 'Line one\n"; } @media print { body { display: none; } /*\rLine two',
+  });
+  strictEqual(
+    css,
+    '@page { size: letter portrait; margin: 12mm; }\n@media print { body { zoom: 1; } body::before { content: "Line one \\"; } @media print { body { display: none; } /* Line two"; display: block; font-size: 10pt; margin-bottom: 6pt; } }',
+  );
+});
+
+check("bug143: printPageCss clamps finite out-of-range margin/scale instead of emitting invalid CSS", () => {
+  const low = printPageCss({ paperSize: "letter", orientation: "portrait", marginMm: -5, scale: 9, gridLines: false, columnTitles: true, headerText: "" });
+  ok(low.includes("margin: 0mm") && low.includes("zoom: 2"), "negative margin clamps to 0, scale 9 clamps to 2");
+  const high = printPageCss({ paperSize: "letter", orientation: "portrait", marginMm: 99, scale: 0.1, gridLines: false, columnTitles: true, headerText: "" });
+  ok(high.includes("margin: 25mm") && high.includes("zoom: 0.5"), "margin 99 clamps to 25, scale 0.1 clamps to 0.5");
+});
+
+check("bug143: print header strips remaining control characters", () => {
+  const css = printPageCss({
+    paperSize: "letter",
+    orientation: "portrait",
+    marginMm: 12,
+    scale: 1,
+    gridLines: false,
+    columnTitles: true,
+    headerText: "A\0B\x07C\x0BD",
+  });
+  ok(css.includes('content: "ABCD"'), "NUL, BEL and vertical tab must not reach the CSS string");
+});
+
+check("bug143: printPageCss allowlists paper size and orientation instead of interpolating them raw", () => {
+  const css = printPageCss({
+    paperSize: "a4; } @media print { body { display: none" as unknown as "a4",
+    orientation: "landscape; } @media print { body { display: none" as unknown as "landscape",
+    marginMm: 12,
+    scale: 1,
+    gridLines: false,
+    columnTitles: true,
+    headerText: "",
+  });
+  strictEqual(css, "@page { size: letter portrait; margin: 12mm; }\n@media print { body { zoom: 1; } }");
+});
+
 check("print settings default to Letter portrait, and the @page rule carries them", () => {
   deepStrictEqual(loadPrintSettings(), { paperSize: "letter", orientation: "portrait", marginMm: 12, scale: 1, gridLines: false, columnTitles: true, headerText: "" });
   strictEqual(
