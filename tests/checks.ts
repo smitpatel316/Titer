@@ -29742,6 +29742,12 @@ check("BUG-REPORT #132: log-scale axes no longer contradict their builders (scre
   deepStrictEqual(logScaleOffered("scree-plot"), { x: false, y: false });
   deepStrictEqual(logScaleOffered("silhouette-plot"), { x: true, y: false });
   deepStrictEqual(logScaleOffered("forest-plot"), { x: true, y: false });
+  // A new forest plot defaults to Log10 — the scale it always rendered on
+  // (G-F8 + reference both assert the default draws log).
+  const forestDefaultOpts = newGraphOptions("forest-plot");
+  strictEqual(forestDefaultOpts.xScale, "log10");
+  const forestDefaultFig = GRAPHS["forest-plot"].build([], forestDefaultOpts, paintOf(forestDefaultOpts, 1));
+  strictEqual((forestDefaultFig.layout.xaxis as { type?: string }).type, "log");
 
   // --- Scree: a saved log Y must not turn the percentage axis logarithmic.
   const screeOpts = { ...newGraphOptions("scree-plot"), yScale: "log10" as const };

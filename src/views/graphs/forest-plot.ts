@@ -152,4 +152,15 @@ export function addForestPlot(
   ];
 }
 
-export const forestPlot: GraphModule = { label: "Forest plot", family: "xy", axes: () => ({ x: "scale", y: "labels" }), points: () => true, build };
+export const forestPlot: GraphModule = {
+  label: "Forest plot",
+  family: "xy",
+  axes: () => ({ x: "scale", y: "labels" }),
+  // A forest plot is a log-HR plot by design (BUG-REPORT #132): new ones
+  // default to Log10, the scale they always rendered on while the builder
+  // hardcoded it. The toggle now works, so a Linear/Log2 selection is
+  // honoured instead of silently ignored.
+  defaults: { xScale: "log10" },
+  points: () => true,
+  build,
+};
