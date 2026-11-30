@@ -537,7 +537,9 @@ export function AppShell() {
         title={documentActions.offlineNotice?.mode === "open" ? "You're offline" : "Couldn't save — you're offline"}
         description={
           documentActions.offlineNotice?.mode === "open"
-            ? "You're editing the copy saved on this computer. Your changes will upload when you reconnect."
+            ? documentActions.offlineNotice?.legacyCache
+              ? "You're editing the copy saved on this computer. This copy is from before version tracking, so the next save will check with you before overwriting the cloud copy."
+              : "You're editing the copy saved on this computer. Your changes will upload when you reconnect."
             : "The save didn't reach the cloud — you're offline. Your edits are still here."
         }
         footer={
