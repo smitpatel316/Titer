@@ -24694,9 +24694,17 @@ check("seq 618 (BUG-REPORT #128): PDF and EPS exports render sans-serif text in 
   ok(!stream.includes("/F4 "), "no Times-Bold in the sans-serif PDF");
   ok(!raw.includes("/Times-Roman") && !raw.includes("/Times-Bold"), "the sans-serif PDF declares no Times font");
   const eps = new TextDecoder().decode(svgToEps(svg));
-  ok(eps.includes("/Helvetica findfont 12 scalefont setfont"), "EPS draws the sans-serif label in Helvetica");
-  ok(eps.includes("/Helvetica-Bold findfont 14 scalefont setfont"), "EPS draws the bold sans-serif title in Helvetica-Bold");
-  ok(!eps.includes("Times-Roman") && !eps.includes("Times-Bold"), "the sans-serif EPS names no Times font");
+  // The EPS backend draws in the WinAnsi re-encoded `-WA` fonts (bug 28
+  // remainder, in main since 2.0.13): the base face is still Helvetica,
+  // only the encoding differs — the pin was written before the re-encode
+  // landed and expected the bare names.
+  ok(eps.includes("/Helvetica-WA findfont 12 scalefont setfont"), "EPS draws the sans-serif label in Helvetica");
+  ok(eps.includes("/Helvetica-Bold-WA findfont 14 scalefont setfont"), "EPS draws the bold sans-serif title in Helvetica-Bold");
+  // No text is SET in a Times face: the prolog legitimately defines
+  // `/Times-Roman-WA` / `/Times-Bold-WA` (re-encodings of the Times
+  // base fonts, alongside the Helvetica ones), so the check is on the
+  // `findfont … setfont` draw commands, not on the bare name.
+  ok(!eps.includes("/Times-Roman-WA findfont") && !eps.includes("/Times-Bold-WA findfont"), "the sans-serif EPS sets no text in Times");
   // A genuine serif stack still maps to Times; monospace still maps to Courier.
   const serif = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><rect x="0" y="0" width="640" height="480" fill="#ffffff"/><text x="20" y="100" font-family="Times New Roman, Times, serif" font-size="12" fill="#000000">Serif</text><text x="20" y="120" font-family="Georgia, serif" font-size="14" font-weight="bold" fill="#000000">Serif bold</text><text x="20" y="140" font-family="Courier New, monospace" font-size="12" fill="#000000">Mono</text></svg>`;
   const serifStream = pdfContentStream(svgToPdf(serif));
