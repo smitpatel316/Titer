@@ -53131,6 +53131,32 @@ check("audit: reordered plugin permissions retain the correct descriptions and g
   ok(choices[1]?.description.startsWith("Save files"));
 });
 
+check("TITER-521: reordered network and table permissions keep their descriptions and grants", async () => {
+  const { validatePluginManifest } = await import("../src/plugins/manifest");
+  const parsed = validatePluginManifest(
+    m3Manifest({ permissions: ["network", "read-table"], networkHosts: ["https://example.com"] }),
+  );
+  if ("errors" in parsed) throw new Error(parsed.errors.join(", "));
+
+  const { manifest } = parsed;
+  deepStrictEqual(manifest.permissions, ["network", "read-table"]);
+  const rows = permissionChoices(manifest);
+  strictEqual(rows.length, 2);
+  ok(rows.every((row) => !row.granted), "no permissions are granted by default");
+  const readChoice = rows.find((row) => row.description.startsWith("Read the open table"));
+  const networkChoice = rows.find((row) => row.description.startsWith("Access the network"));
+  ok(readChoice);
+  strictEqual(readChoice.permission, "read-table");
+  strictEqual(networkChoice?.permission, "network");
+
+  const reviewed = permissionChoices(manifest, [readChoice.permission]);
+  deepStrictEqual(
+    reviewed.filter((row) => row.granted).map((row) => row.permission),
+    ["read-table"],
+  );
+  deepStrictEqual(grantSubsetIsValid(manifest, [readChoice.permission]), { ok: true, granted: ["read-table"] });
+});
+
 check("m3 guard: a granted permission allows, an undeclared command denies, an ungranted declared permission denies", async () => {
   const ctx = { pluginId: "example.hello-analysis", grantedPermissions: ["read-table"] as const };
   strictEqual(checkPluginCommand(ctx, "titer.readTable").allowed, true);
@@ -60944,6 +60970,19 @@ check("flow-608: Preferences offers a FlowJo switch that turns the module on and
 /** A scripted stand-in for the Rust `ai_*` commands. Every call is
  *  recorded, so a pin can assert that no traffic happened. */
 class MockAiTransport implements AiChatTransport {
+  async connectHosted(provider: "openai" | "anthropic" | "gemini", apiKey: string): Promise<string[]> {
+    this.calls.push(`connect:${provider}`);
+    if (apiKey !== "test-key") throw new Error("credential must never reach the UI");
+    return [`${provider}-mock`];
+  }
+
+  async disconnectHosted(provider: "openai" | "anthropic" | "gemini"): Promise<void> {
+    this.calls.push(`disconnect:${provider}`);
+  }
+
+  lastProvider: string | null = null;
+  lastAllowHosted: boolean | undefined;
+
   calls: string[] = [];
   statusResult: OllamaStatus = { version: "0.40.14", cloudDisabled: true, cloudSource: "none" };
   statusThrows = false;
@@ -60975,12 +61014,15 @@ class MockAiTransport implements AiChatTransport {
   }
 
   async chat(
-    _provider: "ollama-local",
+    provider: "ollama-local" | "openai" | "anthropic" | "gemini",
     model: string,
     messages: ChatMessage[],
     events: ChatEvents,
+    allowHosted?: boolean,
   ): Promise<ChatHandle> {
     this.calls.push("chat");
+    this.lastProvider = provider;
+    this.lastAllowHosted = allowHosted;
     this.lastChatModel = model;
     this.lastChatMessages = messages;
     this.capturedEvents = events;
@@ -61201,6 +61243,41 @@ check("seq 462 session: disconnect, timeout and malformed replies surface as gen
   strictEqual(snap.messages[0].role, "user");
   strictEqual(snap.error, "The local model could not be reached.");
   ok(!snap.error.includes("Will this fail?"), "message contents leaked into the error");
+});
+
+check("seq 462 hosted chat requires consent and never forwards another provider or project’s conversation", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  await session.send("Local-only note");
+  session.includeAttachment({ analysisId: "a1", label: "Old", text: "Earlier result" });
+  session.selectProvider("openai");
+  deepStrictEqual(session.getSnapshot().messages, []);
+  strictEqual(session.getSnapshot().attachment, null);
+  await session.connect("test-key");
+  strictEqual(session.getSnapshot().selectedModel, null);
+  session.selectModel("openai-mock");
+  await session.send("This must not go out");
+  strictEqual(transport.lastProvider, "ollama-local");
+  session.setAllowHosted(true);
+  session.includeAttachment({ analysisId: "a2", label: "Test", text: "Approved values" });
+  await session.send("Explain this");
+  strictEqual(transport.lastProvider, "openai");
+  strictEqual(transport.lastAllowHosted, true);
+  deepStrictEqual(transport.lastChatMessages, [{
+    role: "user",
+    content: "Explain this\n\nResult summary (read-only snapshot):\nApproved values",
+  }]);
+  strictEqual(session.getSnapshot().attachment, null);
+  await session.send("Follow up");
+  ok(!JSON.stringify(transport.lastChatMessages).includes("Approved values"));
+  session.setProjectKey("untitled:another");
+  deepStrictEqual(session.getSnapshot().messages, []);
+  strictEqual(session.getSnapshot().allowHosted, false);
+  session.selectProvider("anthropic");
+  ok(transport.calls.includes("disconnect:openai"));
+  strictEqual(session.getSnapshot().connection, "idle");
+  await session.connect("invalid");
+  ok(!session.getSnapshot().error?.includes("credential must never reach"));
 });
 
 check("seq 462 storage: no transcript reaches project storage or logs", async () => {

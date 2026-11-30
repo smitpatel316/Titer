@@ -1,7 +1,8 @@
 // The only module that talks to the native shell (Tauri): dialogs, files, the R engine,
 // the window, the project windows and what they open, and the menus. Everything else in
 // the app is plain web code.
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
+import type { AiProviderId, HostedAiProviderId } from "./lib/ai-providers";
 import { join } from "@tauri-apps/api/path";
 import { getCurrentWindow, LogicalPosition } from "@tauri-apps/api/window";
 import { WebviewWindow, getCurrentWebviewWindow, getAllWebviewWindows } from "@tauri-apps/api/webviewWindow";
@@ -869,7 +870,10 @@ export const openLink = (
     | "discussions"
     | "site"
     | "chatgpt-mcp-guide"
-    | "ollama-setup",
+    | "ollama-setup"
+    | "openai-api-key"
+    | "anthropic-api-key"
+    | "gemini-api-key",
 ) => void invoke("open_link", { link });
 
 /** The support mailbox (seq 453): opens the user's mail app addressed
@@ -877,79 +881,61 @@ export const openLink = (
  *  ever opens that one fixed `mailto:` address. */
 export const openSupportEmail = () => invoke<void>("open_support_email");
 
-// ── Local AI chat (seq 462) ────────────────────────────────────────────
+// ── AI sidebar chat ──────────────────────────────────────────────
 
-/** The native AI transport: the `ai_*` commands in src-tauri/src/ai.rs,
- *  plus the `ai-chat-chunk` event stream. The Rust layer is the provider
- *  layer (genai behind a local-only gate); this class is its frontend
- *  face, scoped to one provider id — `"ollama-local"` in v1, the only
- *  provider wired. `chat` re-checks the cloud gate before starting, so
- *  a daemon reconfigured mid-session cannot slip a payload past the
- *  gate. The listener is registered before the stream starts, so the
- *  first chunk cannot arrive before anyone is listening. */
 export class TauriAiTransport implements AiChatTransport {
-  async status(provider: "ollama-local"): Promise<OllamaStatus> {
+  async status(): Promise<OllamaStatus> {
     const raw = await invoke<{
       version: string;
       cloud_disabled: boolean;
       cloud_source: string;
-    }>("ai_status", { provider });
+    }>("ai_status");
     return { version: raw.version, cloudDisabled: raw.cloud_disabled, cloudSource: raw.cloud_source };
   }
 
-  async tags(provider: "ollama-local"): Promise<string[]> {
-    return invoke<string[]>("ai_list_models", { provider });
+  tags(): Promise<string[]> {
+    return invoke<string[]>("ai_list_models");
   }
 
-  async show(provider: "ollama-local", model: string): Promise<string[]> {
-    return invoke<string[]>("ai_model_capabilities", { provider, model });
+  show(_provider: "ollama-local", model: string): Promise<string[]> {
+    return invoke<string[]>("ai_model_capabilities", { model });
+  }
+
+  connectHosted(provider: HostedAiProviderId, apiKey: string): Promise<string[]> {
+    return invoke<string[]>("ai_connect_hosted", { provider, apiKey });
+  }
+
+  disconnectHosted(provider: HostedAiProviderId): Promise<void> {
+    return invoke<void>("ai_disconnect_hosted", { provider });
   }
 
   async chat(
-    provider: "ollama-local",
+    provider: AiProviderId,
     model: string,
     messages: ChatMessage[],
     events: ChatEvents,
+    allowHosted = false,
   ): Promise<ChatHandle> {
-    const status = await this.status(provider);
-    if (status.cloudDisabled !== true) {
-      throw new Error("Ollama cloud features are not disabled.");
-    }
-    const requestId = `ai-chat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-    const unlisten = await getCurrentWebviewWindow().listen<{
-      request_id: string;
-      content?: string;
-      done: boolean;
-      error?: string;
-      cancelled: boolean;
-    }>("ai-chat-chunk", ({ payload: chunk }) => {
-      if (chunk.request_id !== requestId) return;
-      if (chunk.error) {
-        void unlisten();
-        events.onError(chunk.error);
-        return;
-      }
+    const requestId = crypto.randomUUID();
+    const channel = new Channel<{ content?: string; done: boolean; error?: string; cancelled: boolean }>();
+    let finished = false;
+    channel.onmessage = (chunk) => {
+      if (finished) return;
       if (chunk.content) events.onChunk(chunk.content);
-      if (chunk.done) {
-        void unlisten();
-        if (chunk.cancelled) events.onCancelled();
-        else events.onDone();
-      }
-    });
-    try {
-      await invoke("ai_chat_start", { provider, requestId, model, messages });
-    } catch (err) {
-      void unlisten();
-      throw err;
-    }
-    let stopped = false;
+      if (!chunk.done) return;
+      finished = true;
+      if (chunk.error) events.onError(chunk.error);
+      else if (chunk.cancelled) events.onCancelled();
+      else events.onDone();
+    };
+    await invoke("ai_chat_start", { provider, requestId, model, messages, allowHosted, onEvent: channel });
     return {
       requestId,
       stop() {
-        if (stopped) return;
-        stopped = true;
-        void unlisten();
-        void invoke("ai_chat_stop", { requestId });
+        if (finished) return;
+        finished = true;
+        void invoke("ai_chat_stop", { requestId }).catch(() => undefined);
+        events.onCancelled();
       },
     };
   }

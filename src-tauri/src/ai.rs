@@ -1,97 +1,100 @@
-// The AI provider layer (Plane seq 462): the native half of the
-// read-only AI Chat panel. The webview cannot reach Ollama directly —
-// the CSP has no localhost entry — so the shell makes the calls on its
-// behalf.
-//
-// The chat itself runs through `genai` (MIT/Apache-2.0), one ergonomic
-// API for 25+ providers — but Titer wires exactly ONE of them, the local
-// Ollama adapter, and pins it down hard:
-// - the client is built with a `ServiceTargetResolver` that rewrites
-//   EVERY target to `AdapterKind::Ollama` at `http://127.0.0.1:11434`
-//   — no matter what model string reaches the command, the client can
-//   only talk to the loopback daemon; the `ollama_cloud` adapter and
-//   every hosted provider are unreachable from this code path;
-// - before any chat payload, `ai_chat_start` re-checks
-//   `GET /api/status` and requires `cloud.disabled: true` (the
-//   frontend gates on the same field; this is the enforcement point);
-// - model listing (`/api/tags`) and capabilities (`/api/show`) stay raw
-//   reqwest calls, because genai's listing does not expose exact
-//   installed names or capabilities.
-//
-// Fixed boundaries, unchanged from the brief: no custom URLs, no
-// accounts, no API keys, no cloud fallback, no default downloads.
-// Redirects and HTTP proxies are disabled on the reqwest client, so a
-// request can never be rerouted to a remote host.
-//
-// Errors are generic strings only: they never echo request or response
-// bodies, so conversation contents can never leak into a log through
-// them.
-
+// Native IPC and session ownership for the project-window AI sidebar.
+use crate::ai_provider::{
+    ai_client, chat_request, http_client, list_hosted_models, service_target, supported_ollama_version, validate_chat,
+    AiProvider, ChatMessage, OLLAMA_BASE,
+};
 use futures_util::StreamExt;
-use genai::adapter::AdapterKind;
-use genai::chat::{ChatMessage as GenaiMessage, ChatRequest, ChatStreamEvent, StreamChunk};
-use genai::resolver::{Endpoint, ServiceTargetResolver};
-use genai::{Client, ModelIden, ServiceTarget};
-use reqwest::{redirect::Policy, Client as HttpClient};
+use genai::{
+    chat::{ChatOptions, ChatStreamEvent, StreamChunk},
+    resolver::AuthData,
+    Client,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
-    },
-    time::Duration,
+    sync::{Mutex, OnceLock},
 };
-use tauri::{AppHandle, Emitter};
+use tauri::{ipc::Channel, Manager, WebviewWindow};
+use tokio_util::sync::CancellationToken;
 
-/// The loopback Ollama daemon. Fixed — never user-configurable.
-const OLLAMA_BASE: &str = "http://127.0.0.1:11434";
+#[derive(Clone)]
+struct HostedConnection {
+    provider: AiProvider,
+    auth: AuthData,
+    models: Vec<String>,
+}
 
-/// The only provider wired in v1. Hosted providers stay unwired until
-/// a separate brief, behind explicit egress consent.
-const PROVIDER_OLLAMA_LOCAL: &str = "ollama-local";
+struct ActiveChat {
+    request_id: String,
+    cancel: CancellationToken,
+}
 
-fn check_provider(provider: &str) -> Result<(), String> {
-    if provider == PROVIDER_OLLAMA_LOCAL {
-        Ok(())
-    } else {
-        Err("unknown AI provider".to_string())
+#[derive(Default)]
+struct WindowChats {
+    hosted: HashMap<String, HostedConnection>,
+    active: HashMap<String, ActiveChat>,
+}
+
+impl WindowChats {
+    fn hosted_auth(
+        &self,
+        label: &str,
+        provider: AiProvider,
+        model: &str,
+        allow_hosted: bool,
+    ) -> Result<AuthData, String> {
+        if !allow_hosted {
+            return Err("Allow this chat to send messages to the selected provider first.".into());
+        }
+        self.hosted
+            .get(label)
+            .filter(|connection| connection.provider == provider && connection.models.iter().any(|name| name == model))
+            .map(|connection| connection.auth.clone())
+            .ok_or_else(|| "Reconnect and choose a model for this provider.".into())
     }
 }
 
-/// One client per call: cheap to build, and each call gets the same
-/// no-proxy / no-redirect posture. Chat streams get no total timeout
-/// (a reply can take minutes); the one-shot calls get 10 s.
-fn http_client(streaming: bool) -> Result<HttpClient, String> {
-    let mut builder = HttpClient::builder()
-        .no_proxy()
-        .redirect(Policy::none())
-        .connect_timeout(Duration::from_secs(5));
-    if !streaming {
-        builder = builder.timeout(Duration::from_secs(10));
-    }
-    builder.build().map_err(|_| "failed to build the local Ollama client".to_string())
+fn window_chats() -> &'static Mutex<WindowChats> {
+    static WINDOWS: OnceLock<Mutex<WindowChats>> = OnceLock::new();
+    WINDOWS.get_or_init(Default::default)
 }
 
-/// A genai client that can only talk to the loopback Ollama daemon.
-/// The resolver rewrites every service target — endpoint AND adapter —
-/// so even a bare or namespaced model string can never route to
-/// `ollama_cloud` or any hosted provider.
-fn ollama_client() -> Result<Client, String> {
-    let resolver = ServiceTargetResolver::from_resolver_fn(
-        |target: ServiceTarget| -> Result<ServiceTarget, genai::resolver::Error> {
-            let ServiceTarget { model, auth, .. } = target;
-            Ok(ServiceTarget {
-                endpoint: Endpoint::from_static("http://127.0.0.1:11434/"),
-                auth,
-                model: ModelIden::new(AdapterKind::Ollama, model.model_name),
-            })
-        },
-    );
-    Client::builder()
-        .with_service_target_resolver(resolver)
-        .build()
-        .map_err(|_| "failed to build the local AI client".to_string())
+pub fn forget_window(label: &str) {
+    if let Ok(mut windows) = window_chats().lock() {
+        windows.hosted.remove(label);
+        if let Some(chat) = windows.active.remove(label) {
+            chat.cancel.cancel();
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn ai_connect_hosted(
+    window: WebviewWindow,
+    provider: AiProvider,
+    api_key: String,
+) -> Result<Vec<String>, String> {
+    let key = api_key.trim();
+    if provider == AiProvider::Ollama || key.is_empty() || key.len() > 4096 || key.chars().any(char::is_whitespace) {
+        return Err("Enter a valid provider API key.".into());
+    }
+    let auth = AuthData::from_single(key);
+    let models = list_hosted_models(&ai_client(false)?, provider, provider.endpoint(), auth.clone()).await?;
+    let mut windows = window_chats().lock().map_err(|_| "Could not save the connection.".to_string())?;
+    if window.app_handle().get_webview_window(window.label()).is_none() {
+        return Err("The project window closed.".into());
+    }
+    windows.hosted.insert(window.label().to_string(), HostedConnection { provider, auth, models: models.clone() });
+    Ok(models)
+}
+
+#[tauri::command]
+pub fn ai_disconnect_hosted(window: WebviewWindow, provider: AiProvider) {
+    if let Ok(mut windows) = window_chats().lock() {
+        if windows.hosted.get(window.label()).is_some_and(|connection| connection.provider == provider) {
+            windows.hosted.remove(window.label());
+        }
+    }
 }
 
 /// What `GET /api/version` + `GET /api/status` report. `cloud_disabled`
@@ -135,32 +138,12 @@ struct ShowResponse {
     capabilities: Option<Vec<String>>,
 }
 
-/// One chat message, as the frontend sends it.
-#[derive(Serialize, Deserialize, Clone)]
-pub struct ChatMessage {
-    role: String,
-    content: String,
-}
-
-/// A streaming chunk forwarded to the frontend as an `ai-chat-chunk`
-/// event. `done` ends the reply; `error` carries a generic failure only.
-#[derive(Serialize, Clone)]
+#[derive(Serialize)]
 pub struct AiChatChunk {
-    request_id: String,
     content: Option<String>,
     done: bool,
     error: Option<String>,
     cancelled: bool,
-}
-
-/// In-flight chat streams, by request id, so `ai_chat_stop` can cancel
-/// one without touching the others. A process-wide registry (not
-/// managed state): the spawned stream task removes its own entry when
-/// it ends, so the map never grows past the live streams.
-static CHATS: std::sync::OnceLock<Mutex<HashMap<String, Arc<AtomicBool>>>> = std::sync::OnceLock::new();
-
-fn chats() -> &'static Mutex<HashMap<String, Arc<AtomicBool>>> {
-    CHATS.get_or_init(Default::default)
 }
 
 fn unreachable() -> String {
@@ -204,16 +187,14 @@ async fn fetch_status() -> Result<OllamaStatus, String> {
 /// frontend pins against, and whether the daemon reports its cloud
 /// features disabled.
 #[tauri::command]
-pub async fn ai_status(provider: String) -> Result<OllamaStatus, String> {
-    check_provider(&provider)?;
+pub async fn ai_status() -> Result<OllamaStatus, String> {
     fetch_status().await
 }
 
 /// `GET /api/tags`: the locally installed models, as `name:tag` strings.
 /// Cloud-backed entries are among them — the frontend filters them out.
 #[tauri::command]
-pub async fn ai_list_models(provider: String) -> Result<Vec<String>, String> {
-    check_provider(&provider)?;
+pub async fn ai_list_models() -> Result<Vec<String>, String> {
     let client = http_client(false)?;
     let tags = client
         .get(format!("{OLLAMA_BASE}/api/tags"))
@@ -231,8 +212,7 @@ pub async fn ai_list_models(provider: String) -> Result<Vec<String>, String> {
 /// `POST /api/show`: the model's capabilities (`completion`, `tools`,
 /// `vision`, …). The frontend keeps only chat-capable ones.
 #[tauri::command]
-pub async fn ai_model_capabilities(provider: String, model: String) -> Result<Vec<String>, String> {
-    check_provider(&provider)?;
+pub async fn ai_model_capabilities(model: String) -> Result<Vec<String>, String> {
     let client = http_client(false)?;
     let shown = client
         .post(format!("{OLLAMA_BASE}/api/show"))
@@ -248,107 +228,138 @@ pub async fn ai_model_capabilities(provider: String, model: String) -> Result<Ve
     Ok(shown.capabilities.unwrap_or_default())
 }
 
-/// Start a streaming chat through genai's local Ollama adapter, one
-/// `ChatStreamEvent::Chunk` at a time, forwarded as `ai-chat-chunk`
-/// events for this `request_id`. Returns once the stream is launched;
-/// the reply arrives through events. `ai_chat_stop` cancels it
-/// mid-stream. The cloud-disabled gate is enforced here, in Rust,
-/// before any payload is sent — never the frontend's word alone.
 #[tauri::command]
 pub async fn ai_chat_start(
-    app: AppHandle,
-    provider: String,
+    window: WebviewWindow,
+    provider: AiProvider,
     request_id: String,
     model: String,
     messages: Vec<ChatMessage>,
+    allow_hosted: bool,
+    on_event: Channel<AiChatChunk>,
 ) -> Result<(), String> {
-    check_provider(&provider)?;
-    let status = fetch_status().await?;
-    if !status.cloud_disabled {
-        return Err(cloud_not_disabled());
-    }
-    if messages.is_empty() {
-        return Err("no messages to send".to_string());
-    }
-    let chat_req = ChatRequest::new(
-        messages
-            .iter()
-            .map(|m| match m.role.as_str() {
-                "system" => GenaiMessage::system(m.content.clone()),
-                "assistant" => GenaiMessage::assistant(m.content.clone()),
-                _ => GenaiMessage::user(m.content.clone()),
-            })
-            .collect(),
-    );
-    let client = ollama_client()?;
-    // The `ollama::` namespace forces the local adapter; the resolver
-    // above makes that belt-and-braces — it cannot route elsewhere.
-    let namespaced = format!("ollama::{model}");
-    let chat_res = client
-        .exec_chat_stream(&namespaced, chat_req, None)
-        .await
-        .map_err(|_| "Ollama refused the chat request".to_string())?;
-    let cancel = Arc::new(AtomicBool::new(false));
-    chats().lock().map_err(|_| "chat registry is unavailable".to_string())?.insert(request_id.clone(), cancel.clone());
-    let app = app.clone();
+    validate_chat(provider, &model, &messages)?;
+    let label = window.label().to_string();
+    let cancel = CancellationToken::new();
+    let auth = {
+        let mut windows = window_chats().lock().map_err(|_| "Chat unavailable.".to_string())?;
+        if window.app_handle().get_webview_window(&label).is_none() {
+            return Err("The project window closed.".into());
+        }
+        if windows.active.contains_key(&label) {
+            return Err("Stop the current reply before sending another message.".into());
+        }
+        let auth = if provider == AiProvider::Ollama {
+            AuthData::None
+        } else {
+            windows.hosted_auth(&label, provider, &model, allow_hosted)?
+        };
+        windows.active.insert(label.clone(), ActiveChat { request_id: request_id.clone(), cancel: cancel.clone() });
+        auth
+    };
+    let client = ai_client(true);
     tauri::async_runtime::spawn(async move {
-        let emit = |chunk: AiChatChunk| {
-            let _ = app.emit("ai-chat-chunk", chunk);
+        let outcome = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => None,
+            result = stream_chat(client, provider, model, auth, messages, &on_event) => Some(result),
         };
-        let mut stream = chat_res.stream;
-        let finish = |error: Option<String>, cancelled: bool| {
-            emit(AiChatChunk { request_id: request_id.clone(), content: None, done: true, error, cancelled });
-        };
-        loop {
-            if cancel.load(Ordering::SeqCst) {
-                // Dropping the stream here aborts the underlying request.
-                finish(None, true);
-                break;
-            }
-            match stream.next().await {
-                Some(Ok(ChatStreamEvent::Chunk(StreamChunk { content }))) => {
-                    if !content.is_empty() {
-                        emit(AiChatChunk {
-                            request_id: request_id.clone(),
-                            content: Some(content),
-                            done: false,
-                            error: None,
-                            cancelled: false,
-                        });
-                    }
-                }
-                Some(Ok(ChatStreamEvent::End(_))) => {
-                    finish(None, false);
-                    break;
-                }
-                Some(Ok(_)) => {
-                    // Start, reasoning/thought-signature/tool chunks and
-                    // heartbeats carry no user-facing text in v1.
-                }
-                Some(Err(_)) => {
-                    finish(Some("Ollama reported an error for this chat".to_string()), false);
-                    break;
-                }
-                None => {
-                    finish(Some("Ollama closed the chat stream early".to_string()), false);
-                    break;
-                }
+        if let Ok(mut windows) = window_chats().lock() {
+            if windows.active.get(&label).is_some_and(|active| active.request_id == request_id) {
+                windows.active.remove(&label);
             }
         }
-        if let Ok(mut guard) = chats().lock() {
-            guard.remove(&request_id);
-        }
+        let cancelled = outcome.is_none();
+        let _ =
+            on_event.send(AiChatChunk { content: None, done: true, error: outcome.and_then(Result::err), cancelled });
     });
     Ok(())
 }
 
-/// Cancel an in-flight chat stream. A no-op when the request already
-/// finished or never existed.
-#[tauri::command]
-pub fn ai_chat_stop(request_id: String) {
-    if let Ok(guard) = chats().lock() {
-        if let Some(flag) = guard.get(&request_id) {
-            flag.store(true, Ordering::SeqCst);
+async fn stream_chat(
+    client: Result<Client, String>,
+    provider: AiProvider,
+    model: String,
+    auth: AuthData,
+    messages: Vec<ChatMessage>,
+    channel: &Channel<AiChatChunk>,
+) -> Result<(), String> {
+    let client = client?;
+    if provider == AiProvider::Ollama {
+        let status = fetch_status().await?;
+        if !supported_ollama_version(&status.version) {
+            return Err("Update Ollama to 0.35.1 or newer.".into());
         }
+        if !status.cloud_disabled {
+            return Err(cloud_not_disabled());
+        }
+        if !ai_list_models().await?.contains(&model)
+            || !ai_model_capabilities(model.clone()).await?.iter().any(|c| c == "completion")
+        {
+            return Err("Choose an installed Ollama chat model.".into());
+        }
+    }
+    let request = chat_request(messages);
+    let options = ChatOptions::default().with_max_tokens(4096);
+    let mut stream = client
+        .exec_chat_stream(
+            service_target(provider, model, auth),
+            request,
+            (provider != AiProvider::Ollama).then_some(&options),
+        )
+        .await
+        .map_err(|_| {
+            "The provider could not start the reply. Check model access, billing, and connectivity.".to_string()
+        })?
+        .stream;
+
+    while let Some(event) = stream.next().await {
+        match event {
+            Ok(ChatStreamEvent::Chunk(StreamChunk { content })) if !content.is_empty() => {
+                channel
+                    .send(AiChatChunk { content: Some(content), done: false, error: None, cancelled: false })
+                    .map_err(|_| "The chat window closed.".to_string())?;
+            }
+            Ok(ChatStreamEvent::End(_)) => return Ok(()),
+            Err(_) => return Err("The provider interrupted the reply.".into()),
+            _ => {}
+        }
+    }
+    Err("The provider closed the reply early.".into())
+}
+
+#[tauri::command]
+pub fn ai_chat_stop(window: WebviewWindow, request_id: String) {
+    if let Ok(mut windows) = window_chats().lock() {
+        if windows.active.get(window.label()).is_some_and(|active| active.request_id == request_id) {
+            if let Some(active) = windows.active.remove(window.label()) {
+                active.cancel.cancel();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hosted_credentials_are_window_and_provider_scoped_and_require_consent() {
+        let mut windows = WindowChats::default();
+        windows.hosted.insert(
+            "project-1".into(),
+            HostedConnection {
+                provider: AiProvider::OpenAi,
+                auth: AuthData::from_single("test-only"),
+                models: vec!["gpt-test".into()],
+            },
+        );
+        assert!(windows.hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", true).is_ok());
+        assert!(windows.hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", false).is_err());
+        assert!(windows.hosted_auth("project-2", AiProvider::OpenAi, "gpt-test", true).is_err());
+        assert!(windows.hosted_auth("project-1", AiProvider::OpenAi, "gpt-other", true).is_err());
+        assert!(windows.hosted_auth("project-1", AiProvider::Anthropic, "gpt-test", true).is_err());
+        windows.hosted.remove("project-1");
+        assert!(windows.hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", true).is_err());
     }
 }
