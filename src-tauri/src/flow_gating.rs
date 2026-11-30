@@ -513,6 +513,60 @@ mod tests {
     }
 
     #[test]
+    fn bug137_gated_top_level_populations_use_event_total_as_parent_baseline() {
+        // BUG-REPORT #137 (Plane seq 624): ad-hoc gated top-level
+        // populations — each `parent_id: None` with a filter predicate and
+        // no "All events" root — must report % Parent / % Total against
+        // the true event total (6 here), not against their own count.
+        // Pre-fix this fails: a parentless population's own count was its
+        // parent baseline, so every gated top-level population read
+        // pct_parent = 100%.
+        let store = sample_store();
+        let pops = vec![
+            GatePopulation {
+                id: "hi".to_string(),
+                name: "CD4 hi".to_string(),
+                parent_id: None,
+                predicate: Some(GatePredicate::Range { param: "CD4".to_string(), min: Some(1000.0), max: None }),
+            },
+            GatePopulation {
+                id: "rect".to_string(),
+                name: "Rect".to_string(),
+                parent_id: None,
+                predicate: Some(GatePredicate::Rect {
+                    x_param: "CD4".to_string(),
+                    y_param: "CD8".to_string(),
+                    x_min: 1000.0,
+                    x_max: 262144.0,
+                    y_min: 0.0,
+                    y_max: 1000.0,
+                }),
+            },
+            GatePopulation {
+                id: "child".to_string(),
+                name: "CD4 hi child".to_string(),
+                parent_id: Some("hi".to_string()),
+                predicate: Some(GatePredicate::Range { param: "CD4".to_string(), min: Some(8000.0), max: None }),
+            },
+            GatePopulation { id: "all".to_string(), name: "All events".to_string(), parent_id: None, predicate: None },
+        ];
+        let evals = evaluate_gates(&store, "g1", &pops).expect("gates evaluate");
+        assert_eq!(counts(&evals), vec![("hi".to_string(), 3), ("rect".to_string(), 2), ("child".to_string(), 2), ("all".to_string(), 6)]);
+        // 3 of 6 events: % Parent and % Total are both 50.
+        assert!((evals[0].pct_parent - 50.0).abs() < 1e-9, "hi pct_parent: {}", evals[0].pct_parent);
+        assert!((evals[0].pct_total - 50.0).abs() < 1e-9, "hi pct_total: {}", evals[0].pct_total);
+        // 2 of 6 events: % Parent and % Total are both 100 * 2 / 6.
+        assert!((evals[1].pct_parent - 100.0 * 2.0 / 6.0).abs() < 1e-9, "rect pct_parent: {}", evals[1].pct_parent);
+        assert!((evals[1].pct_total - 100.0 * 2.0 / 6.0).abs() < 1e-9, "rect pct_total: {}", evals[1].pct_total);
+        // The child still reads against its own parent (2 of 3), not the total.
+        assert!((evals[2].pct_parent - 100.0 * 2.0 / 3.0).abs() < 1e-9, "child pct_parent: {}", evals[2].pct_parent);
+        assert!((evals[2].pct_total - 100.0 * 2.0 / 6.0).abs() < 1e-9, "child pct_total: {}", evals[2].pct_total);
+        // The unpredicated top-level population is 100% of everything.
+        assert!((evals[3].pct_parent - 100.0).abs() < 1e-9);
+        assert!((evals[3].pct_total - 100.0).abs() < 1e-9);
+    }
+
+    #[test]
     fn f3_gates_evaluate_on_transformed_values() {
         // The transform applied in the store moves the gate with it. A
         // "linear" transform (x2 here, the flow_store.rs convention)
