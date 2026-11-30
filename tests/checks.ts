@@ -311,7 +311,7 @@ import { buildPanelFigure, frozenFigureNodes } from "../src/views/figures/panel-
 import type { McpJob } from "../src/native";
 import { nestedMeans } from "../src/stats/nested/base";
 import { runNestedTTest } from "../src/stats/nested/nested-t-test";
-import { AMBIGUOUS_DEPENDENCY_THRESHOLD, applyFitOptions, applyUnstableFlags, derivedSources, ecAnything, fitModelSpec, fitSummaryStatements, identifyUnstableParameters, modelSpec, parameterDependencies, prepareFit, UNSTABLE_CONDITION_THRESHOLD, type DerivedRow, type ModelSpec } from "../src/stats/xy/nonlinear-fit";
+import { AMBIGUOUS_DEPENDENCY_THRESHOLD, applyFitOptions, applyUnstableFlags, builtinBounds, derivedSources, ecAnything, fitModelSpec, fitSummaryStatements, globalParamBounds, identifyUnstableParameters, modelSpec, parameterDependencies, prepareFit, UNSTABLE_CONDITION_THRESHOLD, warmStartFit, type DerivedRow, type ModelSpec } from "../src/stats/xy/nonlinear-fit";
 import { adjustComparisonRows, adjustFdrComparisonRows, adjustFdrPValues, adjustPValues, describe, describedBy, incompleteRows, missingColumn, R_CRIT, R_EFFECT_CI, R_PTUKEY, rVec } from "../src/stats/column/base";
 import { analysisTitle, titleAfterApply } from "../src/stats/index";
 import { droppedPredictorsNote, selectPredictors } from "../src/stats/multiple/predictors";
@@ -15953,6 +15953,54 @@ check("R2-37: applyFitOptions keeps built-in bounds and rewrites local( starts",
   const fixedGrowth = applyFitOptions(modelSpec("logistic-growth"), { fixed: { YM: 200 } });
   ok(!fixedGrowth.spec.fit.includes("YM=M"), "fixed YM must leave the local start list");
   ok(fixedGrowth.spec.fit.includes("(200)*Y0"), "fixed YM must be substituted into the formula");
+});
+
+// BUG-REPORT.md Round 2 Issue 37 (remainder): runGlobalNonlinear still
+// omitted a model's built-in bounds, warmStartFit still passed local({...})
+// starts through unchanged (cold start under IRLS weights), and nlsDerivTol
+// left fixed parameters in deriv()'s theta list.
+check("R2-37b: global fits keep built-in bounds, warmStartFit handles local(, deriv() drops fixed params", async () => {
+  // (1) Built-in bounds, parsed off the spec's own nls call: the global
+  // fit builds its stacked call from these, so FractionHi stays in [0, 1].
+  deepStrictEqual(builtinBounds(modelSpec("two-site-competition-logx"))["FractionHi"], [0, 1]);
+  deepStrictEqual(builtinBounds(modelSpec("two-site-competition-logx"))["LogIC50Hi"], [-Infinity, Infinity]);
+  deepStrictEqual(builtinBounds(modelSpec("logistic-growth")), {});
+  // A caller's bound intersects the built-in (tighter wins per side).
+  deepStrictEqual(globalParamBounds(modelSpec("two-site-competition-logx"), { LogIC50Hi: [-2, 2] })["FractionHi"], [0, 1]);
+  deepStrictEqual(globalParamBounds(modelSpec("two-site-competition-logx"), { LogIC50Hi: [-2, 2] })["LogIC50Hi"], [-2, 2]);
+  deepStrictEqual(globalParamBounds(modelSpec("two-site-competition-logx"), { FractionHi: [0.2, 0.8] })["FractionHi"], [0.2, 0.8]);
+  // (2) warmStartFit replaces a local({...}) start with the previous fit's
+  // coefficients instead of passing the block through (cold start).
+  const warm = warmStartFit(modelSpec("logistic-growth").fit);
+  ok(warm.includes("as.list(coef(m))"), `warm start must use coef(m), got: ${warm}`);
+  ok(!warm.includes("local("), `warm start must drop the local( block, got: ${warm}`);
+  const warmW = warmStartFit(applyFitOptions(modelSpec("logistic-growth"), { weights: [1, 1, 1] }).spec.fit);
+  ok(warmW.includes("as.list(coef(m))") && warmW.includes("weights=w"), `weighted warm start must keep weights, got: ${warmW}`);
+  // (3) Fixing a 4PL parameter drops it from deriv()'s theta list.
+  const fixed4pl = applyFitOptions(modelSpec("agonist-4pl-normalized-logx"), { fixed: { HillSlope: 1 } });
+  const deriv = fixed4pl.spec.retryFits?.find((r) => r.method === "analytic gradient")?.fit ?? "";
+  ok(deriv.includes("deriv("), `analytic-gradient retry must exist, got: ${deriv}`);
+  ok(deriv.includes('c("LogEC50")'), `deriv theta must keep the free params, got: ${deriv}`);
+  ok(!deriv.includes('"HillSlope"'), `deriv theta must drop fixed HillSlope, got: ${deriv}`);
+  // (4) End to end: a global two-site fit keeps FractionHi in [0, 1].
+  const xs = [-3, -2.5, -2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2, 2.5, 3];
+  const twoSite = (frac: number) => (x: number) =>
+    100 * (frac / (1 + 10 ** (x + 1)) + (1 - frac) / (1 + 10 ** (x - 1)));
+  const noise = [0, 0.4, -0.3, 0.5, -0.4, 0.3, -0.5, 0.4, -0.3, 0.2, -0.2, 0.3, -0.4];
+  const table: TableData = {
+    columns: ["Title", "X", "Y1", "Y2"],
+    rows: xs.map((x, i) => ["", String(x), String(twoSite(0.4)(x) + noise[i]!), String(twoSite(0.6)(x) - noise[i]!)]),
+  };
+  const h = await runAnalysis("nonlinear-regression", table, {
+    y: "Y1",
+    model: "two-site-competition-logx",
+    globalY: ["Y2"],
+  });
+  ok(!("error" in h), `global two-site fit failed: ${"error" in h ? h.error : ""}`);
+  const fracs = (h.coefficients ?? []).filter((c) => c.term.startsWith("FractionHi"));
+  ok(fracs.length > 0, `global two-site fit should report FractionHi, got: ${JSON.stringify(h.coefficients?.map((c) => c.term))}`);
+  for (const f of fracs)
+    ok(f.estimate != null && f.estimate >= 0 && f.estimate <= 1, `fitted FractionHi must stay in [0, 1], got ${f.estimate} (${f.term})`);
 });
 
 // BUG-REPORT.md Round 2 Issue 38 (High, cycle 44): weighted, robust and
