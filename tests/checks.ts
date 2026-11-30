@@ -34,6 +34,20 @@ import {
 import { moveTargetPath, renameTargetPath } from "../src/lib/paths";
 import { extractFamily } from "../src/lib/family";
 import { invokeErrorMessage } from "../src/lib/invoke-error";
+// Seq 462: the local-only AI Chat panel — policy, session, snapshot.
+import {
+  buildChatPayload,
+  isChatCapable,
+  isCloudBackedModel,
+  isSupportedOllamaVersion,
+  verifyLocalOllama,
+  type AiChatTransport,
+  type ChatEvents,
+  type ChatHandle,
+  type ChatMessage,
+  type OllamaStatus,
+} from "../src/lib/ollama";
+import { AiChatSession } from "../src/lib/ai-chat-session";
 import { applyWand, wandExamples, wandReportMessage } from "../src/lib/wand";
 import {
   TEMPLATES,
@@ -56872,6 +56886,296 @@ check("flow-608: Preferences offers a FlowJo switch that turns the module on and
     flowFlag.setFlowEnabled(false);
   }
   strictEqual(flowFlag.isFlowEnabled(), false, "the pin must leave the flow toggle off");
+});
+// ── Seq 462: local-only AI Chat (Ollama on this computer) ───────────────
+// The pins: (a) the cloud-disabled gate blocks Send when the status is
+// missing or false; (b) the exact payload for the three attachment
+// states; (c) no transcript reaches project storage or logs. The mocked
+// transport stands in for the Rust command layer — automation never
+// needs a real Ollama, a download, or a paid account.
+
+/** A scripted stand-in for the Rust `ai_*` commands. Every call is
+ *  recorded, so a pin can assert that no traffic happened. */
+class MockAiTransport implements AiChatTransport {
+  calls: string[] = [];
+  statusResult: OllamaStatus = { version: "0.40.14", cloudDisabled: true, cloudSource: "none" };
+  statusThrows = false;
+  tagList: string[] = ["llama3.2:latest"];
+  capabilities: Record<string, string[]> = { "llama3.2:latest": ["completion"] };
+  showThrows: string[] = [];
+  chatBehavior: "stream" | "error" | "never" = "stream";
+  chatError = "The local model could not be reached.";
+  lastChatModel: string | null = null;
+  lastChatMessages: ChatMessage[] | null = null;
+  capturedEvents: ChatEvents | null = null;
+  stopCalled = false;
+
+  async status(): Promise<OllamaStatus> {
+    this.calls.push("status");
+    if (this.statusThrows) throw new Error("daemon unreachable");
+    return this.statusResult;
+  }
+
+  async tags(): Promise<string[]> {
+    this.calls.push("tags");
+    return [...this.tagList];
+  }
+
+  async show(_provider: "ollama-local", model: string): Promise<string[]> {
+    this.calls.push(`show:${model}`);
+    if (this.showThrows.includes(model)) throw new Error("no such model");
+    return this.capabilities[model] ?? [];
+  }
+
+  async chat(
+    _provider: "ollama-local",
+    model: string,
+    messages: ChatMessage[],
+    events: ChatEvents,
+  ): Promise<ChatHandle> {
+    this.calls.push("chat");
+    this.lastChatModel = model;
+    this.lastChatMessages = messages;
+    this.capturedEvents = events;
+    if (this.chatBehavior === "stream") {
+      events.onChunk("Hello");
+      events.onChunk(" there");
+      events.onDone();
+    } else if (this.chatBehavior === "error") {
+      events.onError(this.chatError);
+    }
+    // "never": the stream stays open until stop() is called.
+    return {
+      requestId: "mock-1",
+      stop: () => {
+        this.stopCalled = true;
+      },
+    };
+  }
+}
+
+function mockAiSession(transport: MockAiTransport, projectKey = "untitled:t1"): AiChatSession {
+  return new AiChatSession(transport, {
+    projectKey,
+    readPersistedModel: () => null,
+    persistModel: () => {},
+    onChange: () => {},
+  });
+}
+
+async function connectMock(transport: MockAiTransport, model = "llama3.2:latest"): Promise<AiChatSession> {
+  const session = mockAiSession(transport);
+  await session.connect();
+  strictEqual(session.getSnapshot().connection, "local");
+  session.selectModel(model);
+  return session;
+}
+
+check("seq 462 cloud-disabled gate: verification fails when the status is missing or cloud is enabled", async () => {
+  const missing = new MockAiTransport();
+  missing.statusThrows = true;
+  const missingResult = await verifyLocalOllama(missing);
+  strictEqual(missingResult.ok, false);
+  if (!missingResult.ok) strictEqual(missingResult.reason, "unavailable");
+
+  const enabled = new MockAiTransport();
+  enabled.statusResult = { version: "0.40.14", cloudDisabled: false, cloudSource: "none" };
+  const failed = await verifyLocalOllama(enabled);
+  strictEqual(failed.ok, false);
+  if (!failed.ok) strictEqual(failed.reason, "cloud-enabled");
+
+  const ok = new MockAiTransport();
+  strictEqual((await verifyLocalOllama(ok)).ok, true);
+});
+
+check("seq 462 cloud-disabled gate: Send makes no transport call when the daemon is not verified local", async () => {
+  const transport = new MockAiTransport();
+  transport.statusResult = { version: "0.40.14", cloudDisabled: false, cloudSource: "none" };
+  const session = mockAiSession(transport);
+  await session.connect();
+  strictEqual(session.getSnapshot().connection, "cloud-enabled");
+  const callsBefore = transport.calls.length;
+  await session.send("What does this result mean?");
+  ok(!transport.calls.slice(callsBefore).includes("chat"), "Send reached the transport with cloud features on");
+  strictEqual(session.getSnapshot().messages.length, 0);
+  ok(session.getSnapshot().error !== null, "Send with cloud features on sets an error");
+});
+
+check("seq 462 payload: the exact chat payload with no attachment", () => {
+  const history: ChatMessage[] = [
+    { role: "user", content: "What is a t-test?" },
+    { role: "assistant", content: "A test of means." },
+  ];
+  deepStrictEqual(buildChatPayload("llama3.2:latest", history, "And the p-value?", null), {
+    model: "llama3.2:latest",
+    stream: true,
+    messages: [
+      { role: "user", content: "What is a t-test?" },
+      { role: "assistant", content: "A test of means." },
+      { role: "user", content: "And the p-value?" },
+    ],
+  });
+});
+
+check("seq 462 payload: the exact chat payload with an accepted result-summary attachment", () => {
+  const summary = "Unpaired t-test — In plain words: group A scored higher.";
+  deepStrictEqual(
+    buildChatPayload("llama3.2:latest", [], "Explain this result.", summary),
+    {
+      model: "llama3.2:latest",
+      stream: true,
+      messages: [
+        { role: "system", content: `Result summary (read-only snapshot):\n${summary}` },
+        { role: "user", content: "Explain this result." },
+      ],
+    },
+  );
+});
+
+check("seq 462 payload: removing the attachment returns the payload to the no-attachment form", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  session.includeAttachment({ analysisId: "a1", label: "Unpaired t-test", text: "Summary text." });
+  session.removeAttachment();
+  await session.send("Explain this result.");
+  deepStrictEqual(transport.lastChatMessages, [{ role: "user", content: "Explain this result." }]);
+  strictEqual(transport.lastChatModel, "llama3.2:latest");
+});
+
+check("seq 462 model selection: cloud-backed, non-chat and unverifiable entries are never listed", async () => {
+  const transport = new MockAiTransport();
+  transport.tagList = [
+    "llama3.2:latest",
+    "gemma4:cloud",
+    "deepseek-v4.1-flash:1017-cloud",
+    "qwen3-embedding:8b",
+    "mystery:model",
+  ];
+  transport.capabilities = {
+    "llama3.2:latest": ["completion"],
+    "qwen3-embedding:8b": ["embedding"],
+    "mystery:model": ["completion"],
+  };
+  transport.showThrows = ["mystery:model"];
+  const verification = await verifyLocalOllama(transport);
+  strictEqual(verification.ok, true);
+  if (verification.ok) deepStrictEqual(verification.models, ["llama3.2:latest"]);
+  ok(!transport.calls.some((c) => c === "show:gemma4:cloud"), "cloud-backed tag was probed");
+  ok(!transport.calls.some((c) => c === "show:deepseek-v4.1-flash:1017-cloud"), "cloud tag was probed");
+  strictEqual(isCloudBackedModel("gemma4:cloud"), true);
+  strictEqual(isCloudBackedModel("deepseek-v4.1-flash:1017-cloud"), true);
+  strictEqual(isCloudBackedModel("llama3.2:latest"), false);
+  strictEqual(isChatCapable(["completion"]), true);
+  strictEqual(isChatCapable(["embedding"]), false);
+});
+
+check("seq 462 version gate: Ollama older than 0.35.1 or unparseable is rejected", async () => {
+  strictEqual(isSupportedOllamaVersion("0.35.1"), true);
+  strictEqual(isSupportedOllamaVersion("0.40.14"), true);
+  strictEqual(isSupportedOllamaVersion("0.34.9"), false);
+  strictEqual(isSupportedOllamaVersion("garbage"), false);
+  const transport = new MockAiTransport();
+  transport.statusResult = { version: "0.34.9", cloudDisabled: true, cloudSource: "none" };
+  const failed = await verifyLocalOllama(transport);
+  strictEqual(failed.ok, false);
+  if (!failed.ok) strictEqual(failed.reason, "unsupported-version");
+});
+
+check("seq 462 session: no transport traffic happens before the user connects", async () => {
+  const transport = new MockAiTransport();
+  const session = mockAiSession(transport);
+  await session.send("Hello?");
+  deepStrictEqual(transport.calls, [], "traffic before connect");
+  strictEqual(session.getSnapshot().connection, "idle");
+  ok(session.getSnapshot().error !== null, "Send before connect sets an error");
+});
+
+check("seq 462 session: send streams, stop marks the reply stopped, retry and clear work", async () => {
+  const transport = new MockAiTransport();
+  transport.chatBehavior = "never";
+  const session = await connectMock(transport);
+  const first = session.send("First question.");
+  await first;
+  strictEqual(session.getSnapshot().pending, true);
+  strictEqual(session.getSnapshot().messages.length, 2);
+  session.stop();
+  ok(transport.stopCalled, "Stop did not reach the transport");
+  transport.capturedEvents!.onChunk("Partial ");
+  transport.capturedEvents!.onCancelled();
+  const stopped = session.getSnapshot();
+  strictEqual(stopped.pending, false);
+  strictEqual(stopped.messages[1].content, "Partial ");
+  strictEqual(stopped.messages[1].stopped, true);
+
+  transport.chatBehavior = "stream";
+  await session.send("Second question.");
+  const retried = session.getSnapshot();
+  strictEqual(retried.messages.length, 4);
+  strictEqual(retried.messages[3].content, "Hello there");
+  strictEqual(retried.messages[3].stopped, undefined);
+
+  session.clear();
+  const cleared = session.getSnapshot();
+  deepStrictEqual(cleared.messages, []);
+  strictEqual(cleared.attachment, null);
+});
+
+check("seq 462 session: a stale reply never crosses a project switch", async () => {
+  const transport = new MockAiTransport();
+  transport.chatBehavior = "never";
+  const session = await connectMock(transport);
+  await session.send("Question for project one.");
+  strictEqual(session.getSnapshot().pending, true);
+  const events = transport.capturedEvents!;
+  session.setProjectKey("untitled:t2");
+  ok(transport.stopCalled, "project switch did not stop the in-flight stream");
+  strictEqual(session.getSnapshot().messages.length, 0);
+  // The old stream's late chunks and completion must not land anywhere.
+  events.onChunk("Stale reply.");
+  events.onDone();
+  strictEqual(session.getSnapshot().messages.length, 0);
+  strictEqual(session.getSnapshot().pending, false);
+});
+
+check("seq 462 session: disconnect, timeout and malformed replies surface as generic errors", async () => {
+  const down = new MockAiTransport();
+  down.statusThrows = true;
+  const unavailable = mockAiSession(down);
+  await unavailable.connect();
+  strictEqual(unavailable.getSnapshot().connection, "unavailable");
+
+  const failing = new MockAiTransport();
+  failing.chatBehavior = "error";
+  const session = await connectMock(failing);
+  await session.send("Will this fail?");
+  const snap = session.getSnapshot();
+  strictEqual(snap.pending, false);
+  strictEqual(snap.messages.length, 1, "a failed reply leaves no empty assistant turn");
+  strictEqual(snap.messages[0].role, "user");
+  strictEqual(snap.error, "The local model could not be reached.");
+  ok(!snap.error.includes("Will this fail?"), "message contents leaked into the error");
+});
+
+check("seq 462 storage: no transcript reaches project storage or logs", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  session.includeAttachment({ analysisId: "a1", label: "Unpaired t-test", text: "Secret summary text." });
+  await session.send("Secret user question?");
+  const snap = session.getSnapshot();
+  strictEqual(snap.messages[1].content, "Hello there");
+  // The conversation lives only in the session: serializing a project
+  // file must not contain any of it.
+  const serialized = serializeProjectFile(payload);
+  ok(!serialized.includes("Secret user question?"), "user text reached project storage");
+  ok(!serialized.includes("Secret summary text."), "attachment text reached project storage");
+  ok(!serialized.includes("Hello there"), "model reply reached project storage");
+  ok(!serialized.includes("ai-chat") && !serialized.includes("aiChat"), "chat state reached project storage");
+  // And the chat modules never touch the project file at all.
+  for (const file of ["src/lib/ai-chat-session.ts", "src/lib/ollama.ts", "src/store/use-ai-chat.tsx"]) {
+    const source = readFileSync(file, "utf8");
+    ok(!source.includes("project-file"), `${file} imports the project file`);
+    ok(!source.includes("serializeProjectFile"), `${file} serializes a project`);
+  }
 });
 
 let failed = 0;

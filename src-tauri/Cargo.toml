@@ -20,6 +20,12 @@ serde_json = "1"
 # Build verification for these deps is pending v1 clear (no cargo builds on
 # this lane); see docs/cloud-storage-box.md.
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "multipart"] }
+futures-util = "0.3"
+# Local-only AI chat (Plane seq 462): the multi-provider chat client.
+# Only the local Ollama adapter is ever constructed (see src-tauri/src/ai.rs);
+# hosted providers stay unwired in v1. MIT/Apache-2.0 dual — GPL-3.0 compatible.
+# 0.7.6 (Nov 28, 2026) is the current stable line, not an rc.
+genai = "0.7"
 keyring = "3"
 sha2 = "0.10"
 sha1 = "0.10"

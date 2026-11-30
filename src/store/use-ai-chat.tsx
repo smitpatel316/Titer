@@ -1,0 +1,80 @@
+// The AI Chat session, as React state (Plane seq 462): one
+// `AiChatSession` per project window, created on first render, fed by
+// the project store's identity so a project change discards the
+// conversation. The only thing persisted is the chosen model name, in
+// localStorage — the conversation itself never leaves memory.
+
+import React from "react";
+import { AiChatSession, type AiChatAttachment, type AiChatSnapshot } from "../lib/ai-chat-session";
+import { AI_CHAT_MODEL_PREF_KEY, projectKeyFor, type AiChatTransport } from "../lib/ollama";
+import { TauriAiTransport } from "../native";
+import { useProjectStore } from "./use-project-store";
+
+export interface AiChatContextValue extends AiChatSnapshot {
+  connect: () => Promise<void>;
+  selectModel: (name: string | null) => void;
+  send: (text: string) => Promise<void>;
+  stop: () => void;
+  clear: () => void;
+  includeAttachment: (attachment: AiChatAttachment) => void;
+  removeAttachment: () => void;
+}
+
+const AiChatContext = React.createContext<AiChatContextValue | null>(null);
+
+/** Wraps a project window's content. `transport` is injectable for the
+ *  browser UI smoke, which runs against a mock Ollama. */
+export function AiChatProvider({
+  children,
+  transport,
+}: {
+  children: React.ReactNode;
+  transport?: AiChatTransport;
+}) {
+  const { filePath, rootOrder } = useProjectStore();
+  const [, bump] = React.useReducer((count: number) => count + 1, 0);
+  const sessionRef = React.useRef<AiChatSession | null>(null);
+  if (sessionRef.current === null) {
+    sessionRef.current = new AiChatSession(transport ?? new TauriAiTransport(), {
+      projectKey: projectKeyFor(filePath, rootOrder),
+      readPersistedModel: () => {
+        try {
+          return window.localStorage.getItem(AI_CHAT_MODEL_PREF_KEY);
+        } catch {
+          return null;
+        }
+      },
+      persistModel: (model) => {
+        try {
+          if (model === null) window.localStorage.removeItem(AI_CHAT_MODEL_PREF_KEY);
+          else window.localStorage.setItem(AI_CHAT_MODEL_PREF_KEY, model);
+        } catch {
+          // Preferences are best-effort; a blocked store must not break chat.
+        }
+      },
+      onChange: () => bump(),
+    });
+  }
+  const session = sessionRef.current;
+  React.useEffect(() => {
+    session.setProjectKey(projectKeyFor(filePath, rootOrder));
+  }, [filePath, rootOrder, session]);
+
+  const value: AiChatContextValue = {
+    ...session.getSnapshot(),
+    connect: () => session.connect(),
+    selectModel: (name) => session.selectModel(name),
+    send: (text) => session.send(text),
+    stop: () => session.stop(),
+    clear: () => session.clear(),
+    includeAttachment: (attachment) => session.includeAttachment(attachment),
+    removeAttachment: () => session.removeAttachment(),
+  };
+  return <AiChatContext.Provider value={value}>{children}</AiChatContext.Provider>;
+}
+
+export function useAiChat(): AiChatContextValue {
+  const value = React.useContext(AiChatContext);
+  if (!value) throw new Error("useAiChat must be used inside AiChatProvider");
+  return value;
+}
