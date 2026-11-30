@@ -301,6 +301,29 @@ impl Default for FlowStore {
     }
 }
 
+impl FlowStoreInner {
+    /// Evict least-recently-used samples until the store fits its budget.
+    /// The loop always leaves at least the `keep_id` sample behind.
+    fn evict_lru_until_fit(&mut self, keep_id: &str) {
+        while self.bytes > self.budget_bytes && self.samples.len() > 1 {
+            let lru = self
+                .samples
+                .iter()
+                .filter(|(id, _)| id.as_str() != keep_id)
+                .min_by_key(|(_, s)| s.last_used)
+                .map(|(id, _)| id.clone());
+            match lru {
+                Some(id) => {
+                    if let Some(evicted) = self.samples.remove(&id) {
+                        self.bytes -= evicted.info.bytes;
+                    }
+                }
+                None => break,
+            }
+        }
+    }
+}
+
 impl FlowStore {
     pub fn with_budget(budget_bytes: u64) -> Self {
         Self {
@@ -404,22 +427,7 @@ impl FlowStore {
         inner.bytes += bytes;
         // Evict least-recently-used samples until the store fits its budget.
         // The loop always leaves at least the sample just loaded behind.
-        while inner.bytes > inner.budget_bytes && inner.samples.len() > 1 {
-            let lru = inner
-                .samples
-                .iter()
-                .filter(|(id, _)| id.as_str() != sample_id)
-                .min_by_key(|(_, s)| s.last_used)
-                .map(|(id, _)| id.clone());
-            match lru {
-                Some(id) => {
-                    if let Some(evicted) = inner.samples.remove(&id) {
-                        inner.bytes -= evicted.info.bytes;
-                    }
-                }
-                None => break,
-            }
-        }
+        inner.evict_lru_until_fit(sample_id);
         Ok(info)
     }
 
@@ -521,38 +529,42 @@ impl FlowStore {
         source: String,
     ) -> Result<FlowCompensationState, String> {
         let mut inner = self.samples.lock().map_err(|_| "Flow store lock is poisoned.".to_string())?;
-        // Split borrows: `sample` borrows `samples` while `bytes` is a
-        // separate borrow, so charging bytes alongside the sample edit
-        // is not a double mutable borrow of `inner` (E0499).
-        let FlowStoreInner { samples, bytes, .. } = &mut *inner;
-        let Some(sample) = samples.get_mut(sample_id) else {
-            return Err(format!("flow store: sample “{sample_id}” is not loaded"));
+        let state = {
+            // Split borrows: `sample` borrows `samples` while `bytes` is a
+            // separate borrow, so charging bytes alongside the sample edit
+            // is not a double mutable borrow of `inner` (E0499).
+            let FlowStoreInner { samples, bytes, .. } = &mut *inner;
+            let Some(sample) = samples.get_mut(sample_id) else {
+                return Err(format!("flow store: sample “{sample_id}” is not loaded"));
+            };
+            validate_spillover(&fluorochromes, &matrix, &sample.param_names)?;
+            let inverse = invert_matrix(&matrix)?;
+            let compensated_columns =
+                compensate_fluorochrome_columns(&sample.columns, &sample.param_names, &fluorochromes, &inverse)?;
+            if let Some(old) = &sample.compensated {
+                let old_bytes = sample.info.event_count as u64 * old.fluorochromes.len() as u64 * BYTES_PER_VALUE;
+                *bytes -= old_bytes;
+                sample.info.bytes -= old_bytes;
+            }
+            let new_bytes = sample.info.event_count as u64 * fluorochromes.len() as u64 * BYTES_PER_VALUE;
+            sample.compensated =
+                Some(Compensated { fluorochromes: fluorochromes.clone(), columns: compensated_columns });
+            sample.compensation =
+                FlowCompensationState { fluorochromes, spillover: matrix, inverse, source, applied: true };
+            // The base changed: every transformed column recomputes from the
+            // new compensated columns (#117) — the byte count is unchanged
+            // (same parameters transformed, same lengths).
+            sample.recompute_transformed()?;
+            sample.info.bytes += new_bytes;
+            *bytes += new_bytes;
+            sample.last_used = Instant::now();
+            sample.compensation.clone()
         };
-        validate_spillover(&fluorochromes, &matrix, &sample.param_names)?;
-        let inverse = invert_matrix(&matrix)?;
-        let compensated_columns = compensate_fluorochrome_columns(&sample.columns, &sample.param_names, &fluorochromes, &inverse)?;
-        if let Some(old) = &sample.compensated {
-            let old_bytes = sample.info.event_count as u64 * old.fluorochromes.len() as u64 * BYTES_PER_VALUE;
-            *bytes -= old_bytes;
-            sample.info.bytes -= old_bytes;
-        }
-        let new_bytes = sample.info.event_count as u64 * fluorochromes.len() as u64 * BYTES_PER_VALUE;
-        sample.compensated = Some(Compensated { fluorochromes: fluorochromes.clone(), columns: compensated_columns });
-        sample.compensation = FlowCompensationState {
-            fluorochromes,
-            spillover: matrix,
-            inverse,
-            source,
-            applied: true,
-        };
-        // The base changed: every transformed column recomputes from the
-        // new compensated columns (#117) — the byte count is unchanged
-        // (same parameters transformed, same lengths).
-        sample.recompute_transformed()?;
-        sample.info.bytes += new_bytes;
-        *bytes += new_bytes;
-        sample.last_used = Instant::now();
-        Ok(sample.compensation.clone())
+        // #135: compensation charges new bytes on top of the raw columns,
+        // so run the same LRU eviction loop insert() runs — never the
+        // sample just compensated.
+        inner.evict_lru_until_fit(sample_id);
+        Ok(state)
     }
 
     /// A sample's compensation state, or None when it isn't loaded.
@@ -666,7 +678,16 @@ fn invert_matrix(matrix: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, String> {
             }
         }
     }
-    Ok(aug.iter().map(|row| row[n..].to_vec()).collect())
+    let inverse: Vec<Vec<f64>> = aug.iter().map(|row| row[n..].to_vec()).collect();
+    // #135: ill-scaled finite matrices can overflow mid-elimination, so
+    // the inverse itself must be finite — Inf/NaN entries would poison
+    // every compensated event.
+    if inverse.iter().flatten().any(|v| !v.is_finite()) {
+        return Err(
+            "A compensation matrix must invert to finite numbers: it is too ill-scaled to invert safely.".to_string()
+        );
+    }
+    Ok(inverse)
 }
 
 /// Validate a spillover matrix against a sample's parameters: the
@@ -815,7 +836,12 @@ fn parse_sidecar(bytes: &[u8], param_count: usize) -> Result<Vec<Vec<f32>>, Stri
     if file_params != param_count {
         return Err(format!("file holds {file_params} parameters, expected {param_count}"));
     }
-    let expected = SIDECAR_HEADER_LEN + file_params * event_count * 4;
+    // #135: checked arithmetic — the unchecked product wraps on
+    // 32-bit targets (and on 64-bit for 2^31 x 2^31 x 4), passing a
+    // 12-byte header as a valid multi-gigabyte sidecar.
+    let overflow_err = || "sidecar dimensions overflow the file size: refusing an oversized sidecar".to_string();
+    let data_bytes = file_params.checked_mul(event_count).and_then(|n| n.checked_mul(4)).ok_or_else(&overflow_err)?;
+    let expected = SIDECAR_HEADER_LEN.checked_add(data_bytes).ok_or_else(&overflow_err)?;
     if bytes.len() != expected {
         return Err(format!(
             "file is {} bytes, expected {expected} for {file_params} parameters × {event_count} events",
@@ -824,11 +850,14 @@ fn parse_sidecar(bytes: &[u8], param_count: usize) -> Result<Vec<Vec<f32>>, Stri
     }
     let mut columns = Vec::with_capacity(file_params);
     for p in 0..file_params {
-        let start = SIDECAR_HEADER_LEN + p * event_count * 4;
+        let start = SIDECAR_HEADER_LEN
+            .checked_add(p.checked_mul(event_count).and_then(|n| n.checked_mul(4)).ok_or_else(&overflow_err)?)
+            .ok_or_else(&overflow_err)?;
         let mut column = Vec::with_capacity(event_count);
         for i in 0..event_count {
-            let at = start + i * 4;
-            column.push(f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()));
+            let at = start.checked_add(i.checked_mul(4).ok_or_else(&overflow_err)?).ok_or_else(&overflow_err)?;
+            let end = at.checked_add(4).ok_or_else(&overflow_err)?;
+            column.push(f32::from_le_bytes(bytes[at..end].try_into().unwrap()));
         }
         columns.push(column);
     }
