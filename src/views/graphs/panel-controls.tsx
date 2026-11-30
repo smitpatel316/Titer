@@ -2,7 +2,7 @@
 import * as React from "react";
 import { CaretUpDownIcon, PaletteIcon } from "@phosphor-icons/react";
 import { Input, Segmented, Select, Switch, cn } from "../../ui/controls";
-import { Row, Stepper } from "../../components/inspector";
+import { Row, STEPPER_COLUMNS, Stepper } from "../../components/inspector";
 import { colorName, paletteBackground, paletteNamed } from "../../lib/palettes";
 import { TINT, visibleOutline } from "./plot-helpers";
 import { PaletteDialog, draftFrom, type PaletteDraft } from "./palette-dialog";
@@ -143,25 +143,58 @@ interface SeriesOffer {
   error?: boolean;
 }
 
-// The columns of the series' rows, in order, what heads each, and how wide the
-// cell is: the picture buttons fit w-12; the center/error words need w-24.
+// The columns of the series' rows, in order, and what heads each. The picture
+// columns sit on a stepper's columns (`STEPPER_COLUMNS`), so they line up with
+// the −/+ buttons below; the center/error words need w-24 of their own.
 const COLUMNS = [
-  ["color", "Color", "w-12"],
-  ["shape", "Shape", "w-12"],
-  ["dash", "Line", "w-12"],
-  ["pattern", "Pattern", "w-12"],
-  ["center", "Center", "w-24"],
-  ["error", "Error", "w-24"],
+  ["color", "Color"],
+  ["shape", "Shape"],
+  ["dash", "Line"],
+  ["pattern", "Pattern"],
+] as const;
+const TEXT_COLUMNS = [
+  ["center", "Center"],
+  ["error", "Error"],
 ] as const;
 const CELL = "flex shrink-0 justify-center";
+// Where the series' 1, 2 or 3 picture columns sit, on a stepper's columns: the first
+// on −, the last on +, a middle one on the value. Four (a graph with points, lines
+// and patterns at once) takes four equal columns instead — still lined up, row to
+// row, under the header.
+const SLOTS: Record<number, string[]> = {
+  1: ["col-start-3"],
+  2: ["col-start-1", "col-start-3"],
+  3: ["col-start-1", "col-start-2", "col-start-3"],
+  4: ["col-start-1", "col-start-2", "col-start-3", "col-start-4"],
+};
+
+/** `cells` in the series' picture columns. */
+function SeriesColumns({ cells }: { cells: React.ReactNode[] }) {
+  const columns =
+    cells.length > 3
+      ? "grid shrink-0 grid-cols-[1.5rem_1.5rem_1.5rem_1.5rem] items-center gap-1"
+      : STEPPER_COLUMNS;
+  return (
+    <div className={columns}>
+      {cells.map((cell, i) => (
+        <span key={i} className={cn("flex justify-center whitespace-nowrap", SLOTS[cells.length]?.[i])}>
+          {cell}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 /** What each column of the series' rows sets, above them. */
 export function SeriesHeader({ offer }: { offer: SeriesOffer }) {
   return (
     <div className="flex items-center gap-1">
       <span className="flex-1" />
-      {COLUMNS.filter(([key]) => key === "color" || offer[key]).map(([key, title, width]) => (
-        <span key={key} className={cn(CELL, width, "text-small text-secondary")}>
+      <SeriesColumns
+        cells={COLUMNS.filter(([key]) => key === "color" || offer[key]).map(([, title]) => title)}
+      />
+      {TEXT_COLUMNS.filter(([key]) => offer[key]).map(([key, title]) => (
+        <span key={key} className={cn(CELL, "w-24", "text-small text-secondary")}>
           {title}
         </span>
       ))}
@@ -205,43 +238,41 @@ export function SeriesRow({
   onChange: (style: SeriesStyle) => void;
 }) {
   const { color } = style;
-  const cell = (button: React.ReactNode, width = "w-12") => <span className={cn(CELL, width)}>{button}</span>;
+  const cell = (button: React.ReactNode, width = "w-24") => <span className={cn(CELL, width)}>{button}</span>;
   const centerText = own?.center ? CENTER_SHORT[own.center] : `Default (${CENTER_SHORT[center]})`;
   const errorText = own?.error ? ERROR_SHORT[own.error] : `Default (${ERROR_SHORT[error]})`;
+  const pictures = [
+    <PictureButton
+      label={`${label} color: ${colorName(palette, color)}`}
+      icon={<ColorIcon color={color} />}
+      onClick={() => void chooseSwatch(palette, color, (c) => onChange({ color: c }))}
+    />,
+    offer.shape && (
+      <PictureButton
+        label={`${label} shape`}
+        icon={<ShapeIcon shape={style.shape} color="currentColor" />}
+        onClick={() => void chooseShape(style.shape, (shape) => onChange({ shape }), color)}
+      />
+    ),
+    offer.dash && (
+      <PictureButton
+        label={`${label} line`}
+        icon={<LineIcon dash={style.dash} color="currentColor" />}
+        onClick={() => void chooseDash(style.dash, (dash) => onChange({ dash }), color)}
+      />
+    ),
+    offer.pattern && (
+      <PictureButton
+        label={`${label} pattern`}
+        icon={<PatternIcon color="currentColor" pattern={style.pattern} />}
+        onClick={() => void choosePattern(color, style.pattern, (pattern) => onChange({ pattern }))}
+      />
+    ),
+  ].filter(Boolean);
   return (
     <div className="flex items-center gap-1 text-secondary">
       <span className="flex-1 truncate text-small text-primary">{label}</span>
-      {cell(
-        <PictureButton
-          label={`${label} color: ${colorName(palette, color)}`}
-          icon={<ColorIcon color={color} />}
-          onClick={() => void chooseSwatch(palette, color, (c) => onChange({ color: c }))}
-        />,
-      )}
-      {offer.shape &&
-        cell(
-          <PictureButton
-            label={`${label} shape`}
-            icon={<ShapeIcon shape={style.shape} color="currentColor" />}
-            onClick={() => void chooseShape(style.shape, (shape) => onChange({ shape }), color)}
-          />,
-        )}
-      {offer.dash &&
-        cell(
-          <PictureButton
-            label={`${label} line`}
-            icon={<LineIcon dash={style.dash} color="currentColor" />}
-            onClick={() => void chooseDash(style.dash, (dash) => onChange({ dash }), color)}
-          />,
-        )}
-      {offer.pattern &&
-        cell(
-          <PictureButton
-            label={`${label} pattern`}
-            icon={<PatternIcon color="currentColor" pattern={style.pattern} />}
-            onClick={() => void choosePattern(color, style.pattern, (pattern) => onChange({ pattern }))}
-          />,
-        )}
+      <SeriesColumns cells={pictures} />
       {offer.center &&
         cell(
           <button
@@ -253,7 +284,6 @@ export function SeriesRow({
           >
             {centerText}
           </button>,
-          "w-24",
         )}
       {offer.error &&
         cell(
@@ -266,7 +296,6 @@ export function SeriesRow({
           >
             {errorText}
           </button>,
-          "w-24",
         )}
     </div>
   );
