@@ -84,3 +84,6 @@ export {
   FLOW_WORKSPACE_VERSION,
   buildFlowWorkspace,
 } from "./workspace";
+// FlowJo track, seq 635 (2.0.15): the FCS 3.1 export writer.
+export type { FlowFcsExportArgs, FlowFcsExportSummary } from "./fcs-export";
+export { exportFcs, fcsExportFileName } from "./fcs-export";
