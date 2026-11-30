@@ -24712,13 +24712,15 @@ check("seq 618 (BUG-REPORT #128): PDF and EPS exports render sans-serif text in 
   ok(serifStream.includes("/F4 14 Tf"), "a bold serif stack still uses /F4 (Times-Bold)");
   ok(serifStream.includes("/F5 12 Tf"), "a monospace stack still uses /F5 (Courier)");
   const serifEps = new TextDecoder().decode(svgToEps(serif));
-  ok(serifEps.includes("/Times-Roman findfont 12 scalefont setfont"), "EPS still draws a Times stack in Times-Roman");
-  ok(serifEps.includes("/Times-Bold findfont 14 scalefont setfont"), "EPS still draws a bold serif stack in Times-Bold");
-  ok(serifEps.includes("/Courier findfont 12 scalefont setfont"), "EPS still draws a monospace stack in Courier");
+  // Same `-WA` re-encode as above (bug 28 remainder): the base faces are
+  // still Times-Roman / Times-Bold / Courier.
+  ok(serifEps.includes("/Times-Roman-WA findfont 12 scalefont setfont"), "EPS still draws a Times stack in Times-Roman");
+  ok(serifEps.includes("/Times-Bold-WA findfont 14 scalefont setfont"), "EPS still draws a bold serif stack in Times-Bold");
+  ok(serifEps.includes("/Courier-WA findfont 12 scalefont setfont"), "EPS still draws a monospace stack in Courier");
   // No font-family at all: the default presentation stack is Arial/Helvetica/sans-serif.
   const plain = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><rect x="0" y="0" width="640" height="480" fill="#ffffff"/><text x="20" y="100" font-size="12" fill="#000000">Plain</text></svg>`;
   ok(pdfContentStream(svgToPdf(plain)).includes("/F1 12 Tf"), "default (no font-family) text uses /F1 (Helvetica)");
-  ok(new TextDecoder().decode(svgToEps(plain)).includes("/Helvetica findfont 12 scalefont setfont"), "default (no font-family) EPS text uses Helvetica");
+  ok(new TextDecoder().decode(svgToEps(plain)).includes("/Helvetica-WA findfont 12 scalefont setfont"), "default (no font-family) EPS text uses Helvetica");
 });
 
 check("seq 216: vector PDF in grayscale has no RGB operators; CMYK has CMYK operators", () => {
@@ -57099,6 +57101,15 @@ check("r2-90 closeout webr: ensurePackages reinstalls after resetR idles its bat
     "ensurePackages must handle a package back at not-loaded (idled by resetR) instead of polling to the deadline",
   );
 
+  // Hermetic start: earlier checks in the full suite leave "survival"
+  // `ready` (a real install runs earlier in the suite, and the r2-89
+  // checks just above install it too), and ensurePackages correctly
+  // short-circuits an already-ready package — so without this reset the
+  // install below never enters "loading" and the poll below can never
+  // pass. resetR() wipes the package states to not-loaded (as the two
+  // resetR() calls below already rely on); the mock engine is connected
+  // after it, so the reset cannot disturb the mock.
+  resetR();
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   connectR(async (code: string): Promise<RVector> => {
     if (code.includes("webr::install")) {
