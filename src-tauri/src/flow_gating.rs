@@ -298,6 +298,36 @@ impl<'a> Engine<'a> {
     }
 }
 
+/// The membership mask of ONE population of a gating tree (seq 635,
+/// FCS export): `true` for the events the population selects, in event
+/// order. The mask is resolved through the same engine as
+/// `evaluate_gates` — over the store's READABLE columns, so a gate
+/// drawn on a logicle axis selects exactly the events the plot shows
+/// inside it — and an unknown population id is refused, never silently
+/// treated as the whole sample. `pub(crate)`: the export command
+/// (`flow_export.rs`) is the only caller, and the unit tests below.
+pub fn population_mask(
+    store: &FlowStore,
+    sample_id: &str,
+    populations: &[GatePopulation],
+    population_id: &str,
+) -> Result<Vec<bool>, String> {
+    if !populations.iter().any(|p| p.id == population_id) {
+        return Err(format!("Unknown population \"{population_id}\"."));
+    }
+    // Resolve through the same engine as `evaluate_gates`, over the
+    // readable columns: resolving one population resolves its ancestors
+    // and (for boolean gates) its references, with the same cycle /
+    // unknown-parent / malformed-gate refusals — an unrelated broken
+    // population elsewhere in the tree does not block this export.
+    let (param_names, columns, event_count) = store.readable_columns(sample_id)?;
+    let param_index: HashMap<&str, usize> =
+        param_names.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect();
+    let by_id: HashMap<&str, &GatePopulation> = populations.iter().map(|p| (p.id.as_str(), p)).collect();
+    let mut engine = Engine { param_index, columns: &columns, event_count, by_id, masks: HashMap::new() };
+    engine.resolve(population_id, &mut Vec::new())
+}
+
 /// Evaluate a whole gating tree over a loaded sample's READABLE columns.
 /// Returns one count per population, in the tree's input order. Refuses
 /// unknown parents / references, cycles, unknown parameters and malformed

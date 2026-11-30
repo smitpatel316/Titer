@@ -14,6 +14,7 @@
 // module's switch, the group is the AI's permission.
 
 import { buildFlowWorkspace, type WorkspaceSampleInput } from "../flow/workspace";
+import { exportFcs, fcsExportFileName, type FlowFcsExportArgs, type FlowFcsExportSummary } from "../flow/fcs-export";
 import { parseSpilloverCsv, type ApplyCompensationInput, type FlowCompensationState } from "../flow/compensation";
 import { isFlowEnabled } from "../flow/feature-flag";
 import { buildFlowSampleRef, importFcs, type FcsImportSummary } from "../flow/fcs";
@@ -68,6 +69,9 @@ export interface FlowJobDeps {
   exportIo?: {
     writeFile: (path: string, data: string | Uint8Array) => Promise<unknown>;
   };
+  /** The FCS exporter (seq 635; default: the real `flow_export_fcs`
+   *  Tauri command). */
+  exportFcs?: (args: FlowFcsExportArgs) => Promise<FlowFcsExportSummary>;
   /** Wait for the store to settle after a dispatch (see mcp-dispatch.ts). */
   flushUntilRevision?: (before: number) => Promise<void>;
   flush?: () => Promise<void>;
@@ -861,6 +865,83 @@ export async function executeExportFlowWorkspace(
       })),
       warnings: [...warnings, ...built.warnings],
       bytes: built.xml.length,
+    },
+  };
+}
+
+/** The `export-flow-fcs` job's args, as Rust sends them
+ *  (snake_case, nulls for absent `Option`s). */
+export interface ExportFlowFcsJobArgs {
+  sample_id?: unknown;
+  population_id?: unknown;
+  path?: unknown;
+}
+
+/** Export one gated population (or the whole sample) as a new FCS 3.1
+ *  file (seq 635): the Rust writer writes the store's BASE columns
+ *  (compensated when applied, else raw — never display-transformed
+ *  values) for the population's events, with the source spillover
+ *  preserved as $SPILLOVER. The result is a summary — never event
+ *  arrays. The executor resolves the sample + population from the
+ *  project and hands the exporter the gating tree, the parameters
+ *  (file order, with ranges and stains for $PnR / $PnS) and the
+ *  node's recorded spillover; the store supplies the events. */
+export async function executeExportFlowFcs(
+  deps: FlowJobDeps,
+  args: ExportFlowFcsJobArgs,
+  projectId: string,
+): Promise<{ result: unknown; created?: Record<string, unknown> }> {
+  if (!isFlowEnabled()) {
+    throw new Error(
+      "The FlowJo module is off — turn it on in Settings before exporting a flow sample as FCS.",
+    );
+  }
+  const sampleId = reqString(args.sample_id, "sample_id");
+  const path = reqString(args.path, "path");
+  if (!path.trim()) throw new Error('Job argument "path" must not be empty.');
+  const populationId = optString(args.population_id, "population_id");
+  if (populationId !== undefined && !populationId.trim()) {
+    throw new Error("The population id must not be empty.");
+  }
+  const state = deps.getState();
+  const node = state.nodes[sampleId];
+  if (!node || !isSampleNode(node)) {
+    throw new Error(`No flow sample "${sampleId}" in this project — import it first (titer_import_fcs).`);
+  }
+  const ref = readFlowSample(node.flowSample);
+  if (!ref) {
+    throw new Error(`Sample "${sampleId}" in this project is not a readable flow sample.`);
+  }
+  const populations = ref.gating?.populations ?? [];
+  const population = populationId ? populations.find((p) => p.id === populationId) : undefined;
+  if (populationId && !population) {
+    throw new Error(
+      `Sample "${ref.sampleId}" has no population "${populationId}" (unknown population) — list the sample's gates first (titer_list_flow_gates).`,
+    );
+  }
+  const run = deps.exportFcs ?? exportFcs;
+  const out = await run({
+    sampleId: ref.sampleId,
+    populationId: populationId ?? null,
+    populations,
+    path,
+    name: fcsExportFileName(ref.name, population?.name ?? null),
+    parameters: ref.parameters,
+    sourceFluorochromes: ref.compensation?.fluorochromes ?? null,
+    sourceSpillover: ref.compensation?.spillover ?? null,
+  });
+  return {
+    result: {
+      project_id: projectId,
+      sample_id: out.sampleId,
+      population_id: out.populationId,
+      population_name: out.populationName,
+      event_count: out.eventCount,
+      total_events: out.totalEvents,
+      parameters: out.parameters,
+      spillover: out.spillover,
+      path: out.path,
+      bytes: out.bytes,
     },
   };
 }
