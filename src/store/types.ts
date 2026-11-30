@@ -167,6 +167,10 @@ type Choice<K extends keyof typeof GRAPH_CHOICES> = (typeof GRAPH_CHOICES)[K][nu
 /** A number's range. */
 export type Limits = { min: number; max: number };
 
+/** Whether `v` is one of `list`'s entries (a choice's, say). */
+export const isOneOf = <T extends string>(list: readonly T[], v: unknown): v is T =>
+  (list as readonly unknown[]).includes(v);
+
 /** `n` brought within `limits`. */
 export const clamp = (n: number, { min, max }: Limits) => Math.min(max, Math.max(min, n));
 
@@ -337,11 +341,13 @@ export interface GraphOptions {
   // source analysis node; `sigAnalysisIds` names several — a grouped-scatter's
   // multiple t tests, one per copy table — and wins when non-empty. `sigPairs` are
   // the comparison keys (see significance-overlay) to draw; `sigDisplay`: star marks,
-  // raw P values, or letters over every group (no brackets).
+  // raw P values, or letters over every group (no brackets);
+  // `sigEnds`: a bracket's ends turned down to its two groups, or its bar alone.
   sigAnalysisId?: string;
   sigAnalysisIds?: string[];
   sigPairs?: string[];
   sigDisplay: Choice<"sigDisplay">;
+  sigEnds: boolean;
   // Compact Letter Display format (see GRAPH_CHOICES above for the option
   // sets): where the letters sit, their direction, their identifiers, their
   // font family, their size in px, their color, and whether the size is
@@ -505,10 +511,17 @@ export interface GraphOptions {
   // Lines across the plot at values of the value axis (Y; X on horizontal bars): a sham
   // group's level, a threshold… (`refLineParts` draws them).
   refLines?: RefLine[];
+  // Drawn by hand on the plot: lines, arrows, rectangles, ellipses and texts, at values of
+  // its axes (`drawings.ts` draws them).
+  drawings?: Drawing[];
   // Texts moved by hand: the legend (or a heatmap's color legend), as a fraction of
   // the plot area; the note (a fit's equation), in px from its corner. None: in place.
   legend?: Place;
   note?: Place;
+  // Significance brackets moved by hand, by comparison key: how far up (down below 0), in
+  // the brackets' own steps (the gap Titer leaves under the lowest), so a bracket keeps its
+  // place on any scale. None: where they stack.
+  sigShifts?: Record<string, number>;
   // The space (px) between each axis title and its tick labels.
   xTitleGap: number;
   yTitleGap: number;
@@ -558,6 +571,7 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
   groupLayout: "interleaved",
   rowsAt: "order",
   sigDisplay: "stars",
+  sigEnds: true,
   lettersLocation: "above",
   lettersDirection: "auto",
   lettersIdentifier: "lower",
@@ -758,6 +772,39 @@ export type RefLabelPlace = (typeof REF_LABEL_PLACES)[number];
 
 /** How many reference lines a graph holds at most. */
 export const MAX_REF_LINES = 10;
+
+/** What can be drawn on a graph by hand: Plotly's own shapes (line, rectangle, ellipse) and
+ *  its annotations (an arrow, a text). Adding one: an entry here, its case in
+ *  `views/graphs/drawings.ts`, its tool in the drawing bar. */
+export const DRAWING_KINDS = ["line", "arrow", "rect", "ellipse", "text"] as const;
+export type DrawingKind = (typeof DRAWING_KINDS)[number];
+
+/** A drawing on a graph, placed at values of its axes, so it follows their range and scale
+ *  and the graph's size (a value on a log axis, never its log). */
+export interface Drawing {
+  kind: DrawingKind;
+  /** Where it lies: a line's ends (an arrow's head at x1, y1), a rectangle's or an
+   *  ellipse's opposite corners; a text's place (x0, y0 alone). */
+  x0: number;
+  y0: number;
+  x1?: number;
+  y1?: number;
+  /** Its line: color (none: the axes' ink), thickness (px, as every line's) and dashes. */
+  color?: string;
+  width: number;
+  dash: LineDash;
+  /** Its fill (rectangle, ellipse): color (none: none) and opacity (0 to 1). */
+  fill?: string;
+  opacity?: number;
+  /** Its text: along a line or an arrow, inside a rectangle or an ellipse, or the text
+   *  itself; its size (none: the graph's) and color (none: its line's). */
+  text?: string;
+  fontSize?: number;
+  textColor?: string;
+}
+
+/** How many drawings a graph holds at most. */
+export const MAX_DRAWINGS = 200;
 
 export interface Place {
   x: number;

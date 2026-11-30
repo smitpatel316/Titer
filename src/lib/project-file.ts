@@ -11,11 +11,14 @@
 import { boundedFlowCount } from "../flow/density";
 import {
   DEFAULT_GRAPH_OPTIONS,
+  DRAWING_KINDS,
   DRAWING_OBJECT_KINDS,
+  type Drawing,
   type DrawingObject,
   FILL_PATTERNS,
   GRAPH_CHOICES,
   GRAPH_LIMITS,
+  MAX_DRAWINGS,
   MAX_PICTURE_BYTES,
   MAX_REF_LINES,
   REF_LABEL_PLACES,
@@ -299,7 +302,7 @@ const OPTIONAL_OPTIONS = {
   flowSampleId: "text", flowXParam: "text", flowYParam: "text", flowBins: "number", flowDownsampleCap: "number",
   flowPopulationId: "text", flowPopulationIds: "texts",
   palette: "palette", series: "styles", points: "pointStyles", outlineColor: "color", pointOutlineColor: "color", errorColor: "color",
-  legend: "place", note: "place", refLines: "refLines", sets: "texts",
+  legend: "place", note: "place", refLines: "refLines", drawings: "drawings", sets: "texts", sigShifts: "shifts",
   xNumberFormat: "numberFormat", yNumberFormat: "numberFormat", y2NumberFormat: "numberFormat",
 } as const satisfies Record<OptionalOption, keyof typeof READ_OPTION>;
 // A graph's links to its analyses (FF-F13): the graph options that name a
@@ -658,6 +661,43 @@ function readRefLines(v: unknown): RefLine[] | undefined {
   return out.length ? out : undefined;
 }
 
+/** The drawings of a graph: each of a known kind, at finite places (a text's text, the ends
+ *  or corners of the others), its style within the limits every line, fill and text takes;
+ *  one that isn't is left out alone. What this version doesn't know of one is kept. */
+function readDrawings(v: unknown): Drawing[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out = v
+    .filter(isObj)
+    .map((raw) => {
+      // prettier-ignore
+      const d = canonical(raw, [
+        "kind", "x0", "y0", "x1", "y1", "color", "width", "dash", "fill", "opacity", "text", "fontSize", "textColor",
+      ]);
+      const kind = oneOf(DRAWING_KINDS, d.kind);
+      const text = typeof d.text === "string" && d.text ? d.text : undefined;
+      const placed =
+        isFiniteNumber(d.x0) &&
+        isFiniteNumber(d.y0) &&
+        (kind === "text" ? text !== undefined : isFiniteNumber(d.x1) && isFiniteNumber(d.y1));
+      if (!kind || !placed) return undefined;
+      return defined({
+        ...d,
+        kind,
+        color: isHex(d.color) ? d.color : undefined,
+        width: within(d.width, GRAPH_LIMITS.lineWidth) ?? 1.5,
+        dash: oneOf(GRAPH_CHOICES.lineDash, d.dash) ?? "solid",
+        fill: isHex(d.fill) ? d.fill : undefined,
+        opacity: within(d.opacity, GRAPH_LIMITS.fill),
+        text,
+        fontSize: within(d.fontSize, GRAPH_LIMITS.fontSize),
+        textColor: isHex(d.textColor) ? d.textColor : undefined,
+      }) as Drawing;
+    })
+    .filter((d): d is Drawing => d !== undefined)
+    .slice(0, MAX_DRAWINGS);
+  return out.length ? out : undefined;
+}
+
 /** Each point's style, keeping what this version doesn't know of it. */
 function readPointStyles(v: unknown): Record<string, PointStyle> | undefined {
   if (!isObj(v)) return undefined;
@@ -698,7 +738,11 @@ const READ_OPTION = {
   pointStyles: readPointStyles,
   place: readPlace,
   numberFormat: readNumberFormat,
+  // Numbers by name, the others left out.
+  shifts: (v: unknown) =>
+    isObj(v) ? Object.fromEntries(Object.entries(v).filter(([, n]) => isFiniteNumber(n))) : undefined,
   refLines: readRefLines,
+  drawings: readDrawings,
   color: (v: unknown) => (isHex(v) ? v : undefined),
 };
 
