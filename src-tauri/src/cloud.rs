@@ -1238,6 +1238,36 @@ mod tests {
     }
 
     #[test]
+    fn loopback_callback_survives_nonblocking_accepted_stream() {
+        // BUG-REPORT.md #45 (remainder): on macOS accept() inherits
+        // O_NONBLOCK from the listener, so the accepted stream arrives
+        // nonblocking and read_line fails with WouldBlock — the OAuth
+        // callback is dropped and sign-in hangs until the 5-minute
+        // timeout. Linux does NOT inherit the flag, so simulate the
+        // macOS condition explicitly on the accepted stream.
+        use std::io::Read as _;
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+        let port = listener.local_addr().expect("port").port();
+        let sender = std::thread::spawn(move || {
+            let mut client = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+            client
+                .write_all(b"GET /callback?code=CODE456&state=s3cr3t HTTP/1.1\r\nHost: x\r\n\r\n")
+                .expect("write");
+            let mut response = Vec::new();
+            let _ = client.read_to_end(&mut response);
+            response
+        });
+        let (mut stream, _) = listener.accept().expect("accept");
+        // macOS: the accepted stream inherits O_NONBLOCK from the listener.
+        stream.set_nonblocking(true).expect("simulate macOS inheritance");
+        let result = handle_loopback_connection(&mut stream, "s3cr3t");
+        drop(stream);
+        let code = result.expect("callback must not be dropped").expect("code");
+        assert_eq!(code, "CODE456");
+        sender.join().expect("sender");
+    }
+
+    #[test]
     fn wait_for_code_times_out_without_leaking_the_wait() {
         // BUG-REPORT.md Round 2 Issue 45: on timeout the call returns
         // promptly and the worker thread is joined — no thread or bound
