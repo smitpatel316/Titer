@@ -49959,14 +49959,15 @@ check("plugin-isolation-r2 strictmode+csp: view owns no teardown; frame is a bun
   const { PLUGIN_WEBVIEW_FRAME_URL, buildPluginWebviewInit, KNOWN_COMMANDS } = await import("../src/plugins/index");
   // (a) The view never mutates the externally owned session, and
   // re-keys on the session id (a session change remounts the frame
-  // instead of letting in-flight replies stamp the new id).
+  // instead of letting in-flight replies stamp the new id). The key
+  // also carries the retry nonce (seq 598) so a Retry remounts it.
   const view = readFileSync("src/plugins/isolation-view.tsx", "utf8");
   ok(!/teardownPluginWebview\s*\(/.test(view), "the view must never call teardownPluginWebview (the session is externally owned)");
   ok(!/srcDoc/.test(view), "the view must not use srcDoc — inline scripts are blocked by the release CSP");
   ok(!/buildPluginWebviewSrcDoc/.test(view), "the view must not build a srcDoc document at all");
   ok(/PLUGIN_WEBVIEW_FRAME_URL/.test(view), "the view loads the bundled isolation asset");
   ok(/\[session\.pluginId[,\]]/.test(view), "the view's effect re-keys on session.pluginId");
-  ok(/key=\{session\.pluginId\}/.test(view), "the iframe is keyed on session.pluginId");
+  ok(/key=\{`?\$\{session\.pluginId\}/.test(view), "the iframe is keyed on session.pluginId");
   ok(
     /const pluginId = sessionRef\.current\.pluginId/.test(view),
     "replies stamp the plugin id captured when the call arrived, not the session current at reply time",
@@ -50082,7 +50083,12 @@ check("plugin-isolation-598 inline bootstrap: build inlines exact bytes; hash bi
   // with a visible error + Retry instead of a blank frame.
   const view = readFileSync("src/plugins/isolation-view.tsx", "utf8");
   ok(/PLUGIN_WEBVIEW_READY_TIMEOUT_MS/.test(view), "the view must bound the wait for ready");
-  ok(new RegExp(PLUGIN_WEBVIEW_ERROR_TYPE).test(view), "the view must handle the frame's entry-failure report");
+  ok(/PLUGIN_WEBVIEW_ERROR_TYPE/.test(view), "the view must handle the frame's entry-failure report");
+  strictEqual(
+    PLUGIN_WEBVIEW_ERROR_TYPE,
+    "titer-plugin-error",
+    "the entry-failure report type is the frame's error message type",
+  );
   ok(/Retry/.test(view), "the view must offer a Retry after a failed start");
   ok(/role="alert"/.test(view), "the startup error must be announced as an alert");
   ok(!/teardownPluginWebview\s*\(/.test(view), "the view still never tears the session down (seq 475 ownership)");
