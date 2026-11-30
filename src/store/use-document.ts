@@ -77,6 +77,7 @@ import {
   revertExternalChangeDetail,
   revertExternalChangeTitle,
 } from "../lib/revert";
+import { isQuitSaveAllowed, type QuitSaveState } from "../lib/quit-save";
 import {
   base64ToBytes,
   bytesToBase64,
@@ -86,6 +87,7 @@ import {
   isConflictError,
   isNotAuthenticatedError,
   isOfflineError,
+  offlineHandleMeta,
   readCachedDownload,
   remoteHandle as makeRemoteHandle,
   writeFile as writeCloudFile,
@@ -277,7 +279,7 @@ export function useDocument() {
   // Offline: the document stays editable from its cache copy. "open" means
   // the file was opened from the cache while offline; "save" means a save
   // failed for lack of network. Either way the document is never discarded.
-  const [offlineNotice, setOfflineNotice] = React.useState<{ mode: "open" | "save" } | null>(null);
+  const [offlineNotice, setOfflineNotice] = React.useState<{ mode: "open" | "save"; legacyCache?: boolean } | null>(null);
 
   const { filePath, isDirty, revision } = store;
   const title = filePath ? fileTitle(filePath) : remote ? fileTitle(remote.path) : untitled;
@@ -583,15 +585,25 @@ export function useDocument() {
         if (!ok) return false;
       }
       prismOrigin.current = false;
+      // The version the handle carries comes from the cache copy alone
+      // (Issue 9 remainder): a legacy cache with no sidecar has an
+      // unknown version, and the listing version on `handle` must NOT
+      // stand in for it — it is the remote file's latest version at
+      // browse time, newer than these bytes, and stamping it on would let
+      // the next save silently overwrite remote edits. Unknown stays
+      // unknown, so that save conflicts and the user chooses.
+      const meta = offlineHandleMeta({ version: cachedVersion, sha1: cachedSha1, modifiedAt: cachedModifiedAt });
       setRemote({
         ...handle,
-        version: cachedVersion ?? handle.version,
-        sha1: cachedSha1 ?? handle.sha1,
-        modifiedAt: cachedModifiedAt ?? handle.modifiedAt,
+        ...meta,
       });
       setUntitled(fileTitle(handle.path));
       addRecent(recent);
-      setOfflineNotice({ mode: "open" });
+      // A legacy cache is flagged, not silently trusted: the next save
+      // will ask before overwriting the cloud copy. (Migration is
+      // automatic — the next successful download or save rewrites the
+      // cache with a `.meta.json` sidecar.)
+      setOfflineNotice({ mode: "open", legacyCache: cachedVersion == null });
       return true;
     };
     let downloaded: RemoteDownload;
@@ -1761,24 +1773,30 @@ export function useDocument() {
         projectName: state.projectName,
       });
       if (!run.ok) return false;
-      const quitSaveAllowed = () =>
-        isAutosaveEnabled() &&
-        // `run.changed` covers a script change whose commit is still in
-        // flight after the bounded wait: the project IS dirty, even if
-        // `latest.current` has not caught up yet. The save below then
-        // reads the store, and the settle + second save after it covers
-        // a commit that lands in between.
-        (run.changed || latest.current.isDirty) &&
-        (latest.current.filePath || remoteRef.current) &&
-        !conflictRef.current &&
-        !autosaveWouldPrompt();
-      if (quitSaveAllowed()) {
+      // The quit-save decision, read fresh at each check: `scriptChanged`
+      // is `run.changed` — a script change whose commit is still in flight
+      // after the bounded wait counts as dirty for the first check, but
+      // the post-settle re-check below passes `includeScriptChange: false`
+      // (Issue 19 remainder): the first save already covered the script
+      // change, and a commit landing in between re-dirties the store, so
+      // counting the script change again would unconditionally trigger a
+      // redundant second disk write / Box upload on close after any
+      // runOnClose script edit.
+      const quitSaveState = (): QuitSaveState => ({
+        autosaveEnabled: isAutosaveEnabled(),
+        scriptChanged: run.changed,
+        isDirty: latest.current.isDirty,
+        hasTarget: Boolean(latest.current.filePath || remoteRef.current),
+        hasConflict: Boolean(conflictRef.current),
+        wouldPrompt: autosaveWouldPrompt(),
+      });
+      if (isQuitSaveAllowed(quitSaveState())) {
         // Silent, like autosave: the quit-save writes the file, and the
         // report dialog must not hold the window open.
         const saved = await saveRef.current(false, { silent: true });
         if (saved) {
           await waitForQuitSettle();
-          if (quitSaveAllowed()) {
+          if (isQuitSaveAllowed(quitSaveState(), false)) {
             await saveRef.current(false, { silent: true });
           }
         }

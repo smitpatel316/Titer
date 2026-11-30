@@ -38,6 +38,17 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.14",
+    title: "Titer 2.0.14 — Bug closeout: 44 fixes and a Windows build repair",
+    items: [
+      "Bug closeout: 44 reported bugs fixed — frozen-figure exports, FlowJo FCS import, the updater and installer, the plugin install flow, and the statistics engine.",
+      "Windows: the installer builds again — a line-ending check that tripped on Windows runners is fixed, and the build now tolerates either line ending.",
+      "Graphs now follow your Default font preference: change the font in Preferences and open graphs redraw in it.",
+      "PDF and EPS exports: sans-serif labels now draw in Helvetica as intended, instead of Times-Roman.",
+      "FCS import is stricter about malformed files: bad keyword casing, offset mismatches and text boundaries are refused with a clear message instead of misread.",
+    ],
+  },
+  {
     version: "2.0.13",
     title: "Titer 2.0.13 — AI Chat, plugin panel fix, and Cox bounds",
     items: [

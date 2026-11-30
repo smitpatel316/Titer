@@ -459,6 +459,17 @@ pub fn url_encode(value: &str) -> String {
 /// speculative preconnect, a stray probe), which the accept loop answers
 /// briefly and then keeps waiting past.
 fn handle_loopback_connection(stream: &mut TcpStream, expected_state: &str) -> Option<Result<String, CloudError>> {
+    // BUG-REPORT.md #45 (remainder): the listener is nonblocking (see
+    // `wait_for_code`), and on macOS/BSD accept() inherits O_NONBLOCK,
+    // so the accepted stream arrives nonblocking and `read_line` fails
+    // with WouldBlock — the OAuth callback is dropped and sign-in hangs
+    // until the 5-minute timeout. This handler does blocking reads
+    // (bounded by the 10 s read timeout below), so clear nonblocking
+    // first. The try_clone'd reader below shares the socket, so the
+    // clear covers it too, as well as the response write.
+    if stream.set_nonblocking(false).is_err() {
+        return None;
+    }
     if stream.set_read_timeout(Some(Duration::from_secs(10))).is_err() {
         return None;
     }
@@ -1234,6 +1245,36 @@ mod tests {
         });
         let code = wait_for_code(listener, "s3cr3t", Duration::from_secs(10)).expect("code");
         assert_eq!(code, "CODE123");
+        sender.join().expect("sender");
+    }
+
+    #[test]
+    fn loopback_callback_survives_nonblocking_accepted_stream() {
+        // BUG-REPORT.md #45 (remainder): on macOS accept() inherits
+        // O_NONBLOCK from the listener, so the accepted stream arrives
+        // nonblocking and read_line fails with WouldBlock — the OAuth
+        // callback is dropped and sign-in hangs until the 5-minute
+        // timeout. Linux does NOT inherit the flag, so simulate the
+        // macOS condition explicitly on the accepted stream.
+        use std::io::Read as _;
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+        let port = listener.local_addr().expect("port").port();
+        let sender = std::thread::spawn(move || {
+            let mut client = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+            client
+                .write_all(b"GET /callback?code=CODE456&state=s3cr3t HTTP/1.1\r\nHost: x\r\n\r\n")
+                .expect("write");
+            let mut response = Vec::new();
+            let _ = client.read_to_end(&mut response);
+            response
+        });
+        let (mut stream, _) = listener.accept().expect("accept");
+        // macOS: the accepted stream inherits O_NONBLOCK from the listener.
+        stream.set_nonblocking(true).expect("simulate macOS inheritance");
+        let result = handle_loopback_connection(&mut stream, "s3cr3t");
+        drop(stream);
+        let code = result.expect("callback must not be dropped").expect("code");
+        assert_eq!(code, "CODE456");
         sender.join().expect("sender");
     }
 

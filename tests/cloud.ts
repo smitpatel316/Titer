@@ -18,6 +18,7 @@ import {
   isNotAuthenticatedError,
   isOfflineError,
   localHandle,
+  offlineHandleMeta,
   remoteHandle,
   type CloudStatus,
 } from "../src/lib/cloud";
@@ -82,6 +83,31 @@ strictEqual(boxAuthPath({ ...statusBase, boxHasCredentials: true }), "broker");
 // usable under the preference (the connect errors and says so).
 strictEqual(boxAuthPath({ ...statusBase, boxHasCredentials: true, boxPreferByo: true }), "byo");
 strictEqual(boxAuthPath({ ...statusBase, boxPreferByo: true }), "none");
+
+// ── Offline open: a legacy cache never trusts the picker's listing version ──
+// (Issue 9 remainder) The scenario: RemotePickerDialog filled the handle
+// from the online folder listing — version "7", the remote file's latest
+// at browse time — then the user went offline and opened the cached copy,
+// whose bytes were written before the `.meta.json` sidecar existed. The
+// old `cachedVersion ?? handle.version` stamped "7" onto those older bytes,
+// so the next save sailed past the version check and silently overwrote
+// remote edits made since the cache was written. The handle must carry an
+// unknown version instead, so that save conflicts and the user chooses.
+deepStrictEqual(offlineHandleMeta({ version: null, sha1: null, modifiedAt: null }), {
+  version: null,
+  sha1: null,
+  modifiedAt: null,
+});
+deepStrictEqual(offlineHandleMeta({}), { version: null, sha1: null, modifiedAt: null });
+// A cache WITH a sidecar keeps exactly the metadata its bytes were
+// written at — the listing values are never mixed in.
+deepStrictEqual(
+  offlineHandleMeta({ version: "3", sha1: "sha-cached", modifiedAt: "2026-11-20T09:00:00Z" }),
+  { version: "3", sha1: "sha-cached", modifiedAt: "2026-11-20T09:00:00Z" },
+);
+// Sidecar version with no sha1: the version is kept, the sha1 stays
+// unknown (not the listing's).
+deepStrictEqual(offlineHandleMeta({ version: "3" }), { version: "3", sha1: null, modifiedAt: null });
 
 // ── Recents: legacy strings migrate, new entries keep, junk drops ────────
 deepStrictEqual(parseRecents(["/a/Data.hlx", "/b/Other.hlx"]), [

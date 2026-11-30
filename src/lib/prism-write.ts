@@ -732,14 +732,25 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           format: "y_replicates",
           title: set.title,
           attributes: ["DS_ATTR_Y"],
-          "replicate ranges": runs.map(({ start, end, rows, occupied }) => ({
-            range: start === end ? String(start) : `${start}~${end}`,
-            replicate: replicateEntry(
-              occupied.size === 0 ? -1 : Math.min(...occupied),
-              occupied.size === 0 ? -1 : Math.max(...occupied),
-              excludedCellAttributes(rows),
-            ),
-          })),
+          "replicate ranges": runs.map(({ start, end, rows, occupied }) => {
+            // BUG-60: `occupied` is a per-row set — spreading it into
+            // Math.min/Math.max overflows the call stack above ~125k
+            // occupied rows. A loop has no argument-count limit.
+            let firstOccupied = -1;
+            let lastOccupied = -1;
+            for (const r of occupied) {
+              if (firstOccupied < 0 || r < firstOccupied) firstOccupied = r;
+              if (r > lastOccupied) lastOccupied = r;
+            }
+            return {
+              range: start === end ? String(start) : `${start}~${end}`,
+              replicate: replicateEntry(
+                firstOccupied,
+                lastOccupied,
+                excludedCellAttributes(rows),
+              ),
+            };
+          }),
         });
       } else {
         setJson(`data/sets/${setUid}.json`, {

@@ -28,7 +28,7 @@ import {
   openLink,
   quitApp,
 } from "./native";
-import { decideUpdate, fetchChannelManifest, isMacOs, lastChannelFetchError, type ChannelManifest } from "./lib/channel";
+import { decideUpdate, fetchChannelManifest, isMacOs, lastChannelFetchError, lastChannelManifestWasCached, type ChannelManifest } from "./lib/channel";
 import { isNewer, latestVersion } from "./lib/version";
 
 const CHECKED_KEY = "titer.updatesCheckedAt";
@@ -43,6 +43,11 @@ export interface UpdateDeps {
   appVersion: () => Promise<string>;
   fetchChannelManifest: () => Promise<ChannelManifest | null>;
   lastChannelFetchError: () => string | null;
+  /** Whether the manifest the last fetch returned came from the local
+   *  cache after the live fetch failed (BUG-133): a stale manifest is
+   *  not a verdict. Optional so older fakes keep compiling; absent
+   *  means "not cached". */
+  lastChannelManifestWasCached?: () => boolean;
   latestVersion: () => Promise<unknown>;
   askToUpdate: (version: string, forced: boolean, installable: boolean, manualReason?: string) => Promise<boolean>;
   askToDownloadManually: (version: string, detail: string) => Promise<boolean>;
@@ -60,6 +65,7 @@ const defaultDeps: UpdateDeps = {
   appVersion,
   fetchChannelManifest,
   lastChannelFetchError,
+  lastChannelManifestWasCached,
   latestVersion,
   askToUpdate,
   askToDownloadManually,
@@ -75,9 +81,26 @@ const defaultDeps: UpdateDeps = {
  *  Returns whether the check reached a decision (an offer, up-to-date, or
  *  paused): false when it never got an answer (offline with nothing cached),
  *  so the daily check can try again on the next launch instead of consuming
- *  the day (CC-m8). */
+ *  the day (CC-m8).
+ *  Overlapping checks share one in-flight run (BUG-133): the daily launch
+ *  check and a manual check racing on `lastFetchError` and
+ *  `Titer-update.zip` now join the same promise instead of fetching and
+ *  downloading twice. */
+let inFlightCheck: Promise<boolean> | null = null;
+
 export async function checkForUpdates(quiet = false, deps: UpdateDeps = defaultDeps): Promise<boolean> {
   if (!deps.isNative) return false;
+  if (inFlightCheck) return inFlightCheck;
+  const run = runCheckForUpdates(quiet, deps);
+  inFlightCheck = run;
+  try {
+    return await run;
+  } finally {
+    if (inFlightCheck === run) inFlightCheck = null;
+  }
+}
+
+async function runCheckForUpdates(quiet: boolean, deps: UpdateDeps): Promise<boolean> {
   // The channel fetch's failure reason, captured while it is from this
   // check: the catch below shows it instead of only blaming the
   // connection (the P0's fetch failed while the network was fine).
@@ -86,6 +109,20 @@ export async function checkForUpdates(quiet = false, deps: UpdateDeps = defaultD
     const current = await deps.appVersion();
     const manifest = await deps.fetchChannelManifest();
     channelError = deps.lastChannelFetchError();
+    if (manifest && (deps.lastChannelManifestWasCached?.() ?? false) && channelError) {
+      // The live fetch failed and this manifest is the stale local
+      // cache: it says nothing about the current version (BUG-133).
+      // Surface the fetch error instead of a verdict from stale bytes
+      // — never "up to date" — and record no decision, so the daily
+      // check tries again on the next launch.
+      if (!quiet) {
+        await deps.alert(
+          "Couldn't Check for Updates",
+          `Could not reach the update channel (${channelError}). Check your internet connection and try again.`,
+        );
+      }
+      return false;
+    }
     if (manifest) {
       await checkAgainstManifest(current, manifest, quiet, deps);
       return true;
@@ -117,7 +154,7 @@ export async function checkForUpdates(quiet = false, deps: UpdateDeps = defaultD
 }
 
 async function checkAgainstManifest(current: string, manifest: ChannelManifest, quiet: boolean, deps: UpdateDeps) {
-  const state = decideUpdate(current, manifest);
+  const state = decideUpdate(current, manifest, deps.isMacOs());
   if (state.kind === "quiet") {
     if (!quiet) await deps.alert("Titer is up to date", `Version ${current} is the latest.`, "info");
     return;
@@ -135,16 +172,22 @@ async function checkAgainstManifest(current: string, manifest: ChannelManifest, 
  *  there is no usable app state without the update, so it offers another
  *  try, or quits. */
 async function installUpdate(version: string, manifest: ChannelManifest, forced: boolean, deps: UpdateDeps): Promise<void> {
+  // In-place install is macOS-only, and the channel's asset is a macOS
+  // .app.zip: redirect to the manual download before looking at the
+  // asset at all. Checking `!asset` first downloaded the ~137 MB macOS
+  // zip on Linux and crashed into the macOS-only apply_update
+  // (BUG-REPORT #121). A forced update has no usable app state without
+  // the update, so it quits after opening the releases page.
+  if (!deps.isMacOs()) {
+    deps.openLink("releases");
+    if (forced) await deps.quitApp();
+    return;
+  }
   const asset = manifest.update;
   if (!asset) {
-    // No installable asset published: on Linux that is the manual
-    // download the prompt already promised (Update Now was the consent).
-    // On macOS it is unexpected with a healthy channel — say so, and
-    // let the user choose the manual download instead of opening it.
-    if (!deps.isMacOs()) {
-      deps.openLink("releases");
-      return;
-    }
+    // No installable asset published. On macOS this is unexpected with
+    // a healthy channel — say so, and let the user choose the manual
+    // download instead of opening it.
     await deps.alert(
       "No In-Place Update Available",
       `Titer ${version} is out, but the update channel names no installable app for macOS yet.`,
@@ -153,6 +196,8 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
     if (await deps.askToDownloadManually(version, "the channel names no installable update for this version")) {
       deps.openLink("releases");
     }
+    // A forced update has no usable app state without the update.
+    if (forced) await deps.quitApp();
     return;
   }
   try {

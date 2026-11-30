@@ -44,3 +44,45 @@ test("Page Setup opens Print and retains a setting after reload in a compact win
   await expect(scale).toHaveValue("120");
   await expect(preferences.getByRole("button", { name: "Done" })).toBeInViewport();
 });
+
+test("Print Scale accepts multi-digit percentages typed digit by digit, and Margins can be cleared and retyped (BUG-REPORT #141)", async ({
+  page,
+}: {
+  page: Page;
+}) => {
+  const pageSetup = page.getByRole("button", { name: "Page Setup" });
+  const preferences = page.getByRole("dialog", { name: "Preferences" });
+  const scale = preferences.getByRole("spinbutton", { name: "Scale (%)" });
+  const margins = preferences.getByRole("spinbutton", { name: "Margins (mm)" });
+
+  await pageSetup.click();
+  await expect(scale).toHaveValue("100");
+  await expect(margins).toHaveValue("12");
+
+  // Type each percentage digit by digit, committing with Enter, and confirm
+  // it sticks across a reload. Pre-fix the Scale field snapped "8" to "50"
+  // (then "80" became "500" -> clamped "200"); the Margins field could not
+  // be cleared past its last digit.
+  for (const percent of ["80", "120", "150"]) {
+    await scale.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type(percent);
+    await expect(scale).toHaveValue(percent);
+    await page.keyboard.press("Enter");
+    await page.reload();
+    await pageSetup.click();
+    await expect(scale).toHaveValue(percent);
+  }
+
+  // Margins: clearing must leave the field empty while editing, not snap
+  // back to the last digit; retyping 20 and committing persists it.
+  await margins.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Backspace");
+  await expect(margins).toHaveValue("");
+  await page.keyboard.type("20");
+  await page.keyboard.press("Enter");
+  await page.reload();
+  await pageSetup.click();
+  await expect(margins).toHaveValue("20");
+});

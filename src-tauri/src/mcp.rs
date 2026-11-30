@@ -1532,6 +1532,11 @@ pub struct ErrorLogEntry {
     pub app_version: String,
     pub os: String,
     pub sent: bool,
+    /// Extended log detail (user agent + location URL, #144): local-only,
+    /// never read into a remote payload. `#[serde(default)]` so log
+    /// lines written before this field existed still parse.
+    #[serde(default)]
+    pub extended: Option<String>,
 }
 
 /// An error entry's id: "err-" + unix time + 4 random bytes as hex.
@@ -1649,13 +1654,31 @@ pub fn mcp_error_log(app: AppHandle, state: State<McpState>) -> Result<Vec<Error
     Ok(entries)
 }
 
+/// Strip any inline `[extended] ...` line from an error message (#144).
+/// The frontend sends the extended detail (user agent + location URL)
+/// in its own local-only field now, but an older frontend — or a
+/// hand-edited caller — can still inline it in the message, so the
+/// remote payload and the dedup key must strip it either way. A varying
+/// URL must neither leak to the feedback server nor defeat dedup.
+fn message_without_extended(message: &str) -> String {
+    message
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("[extended]"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// One error entry as a feedback-server entry (seq 452). The feedback
 /// endpoint needs no new shape: kind "bug", a one-line summary, scrubbed
 /// details, and scalar-only context — the server's validation admits all
 /// of it, so the report lands as a `[feedback]` Plane issue like any
 /// other. The summary carries the error type so triage can group by it.
+/// The local-only extended detail (#144) is never included: the payload
+/// is built from the message with any inline `[extended]` line stripped,
+/// and the separate extended field is never read here.
 fn error_feedback_entry(entry: &ErrorLogEntry) -> serde_json::Value {
-    let first_line = entry.message.lines().next().unwrap_or("error");
+    let clean_message = message_without_extended(&entry.message);
+    let first_line = clean_message.lines().next().unwrap_or("error");
     let summary = truncate_chars(
         &format!("[error] {}: {}", entry.error_type, first_line),
         MAX_FEEDBACK_SUMMARY_CHARS,
@@ -1663,7 +1686,7 @@ fn error_feedback_entry(entry: &ErrorLogEntry) -> serde_json::Value {
     let details = truncate_chars(
         &format!(
             "{}\n\nStack (paths scrubbed):\n{}\n\nAction: {}",
-            entry.message, entry.stack, entry.action
+            clean_message, entry.stack, entry.action
         ),
         MAX_FEEDBACK_DETAILS_CHARS,
     );
@@ -1717,7 +1740,7 @@ async fn try_send_error_entry(
     let already_sent = error_log_entries(dir).iter().any(|e| {
         e.sent
             && e.error_type == entry.error_type
-            && e.message == entry.message
+            && message_without_extended(&e.message) == message_without_extended(&entry.message)
             && entry.ts.saturating_sub(e.ts) < ERROR_LOG_DEDUP_WINDOW_SECS
     });
     if already_sent {
@@ -1728,6 +1751,26 @@ async fn try_send_error_entry(
         Ok(_) => ErrorSendOutcome::Sent,
         Err(_) => ErrorSendOutcome::Unsent,
     }
+}
+
+/// Send one captured error and append it to the local log: the
+/// `mcp_log_error` body minus the Tauri shell, so tests can drive the
+/// real append path without an `AppHandle`. Serialized on
+/// `ERROR_LOG_FLUSH_LOCK` with the flush (#72): the send attempt and
+/// the append both run under the lock, so an entry can never land
+/// while a flush is mid-POST and be wiped by the flush's stale
+/// full-file rewrite.
+async fn log_error_entry(
+    dir: &std::path::Path,
+    url: &str,
+    entry: &mut ErrorLogEntry,
+) -> Result<(), String> {
+    let _guard = ERROR_LOG_FLUSH_LOCK.lock().await;
+    entry.sent = matches!(
+        try_send_error_entry(dir, url, entry).await,
+        ErrorSendOutcome::Sent
+    );
+    append_error_log_entry(dir, entry)
 }
 
 /// Report one captured error: scrubbed, appended to the local rotating
@@ -1744,6 +1787,7 @@ pub async fn mcp_log_error(
     message: String,
     stack: String,
     action: String,
+    extended: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let dir = state.ensure_dir(&app)?;
     let entry = ErrorLogEntry {
@@ -1757,13 +1801,12 @@ pub async fn mcp_log_error(
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         os: std::env::consts::OS.to_string(),
         sent: false,
+        // Local-only (#144): scrubbed like everything else, stored in
+        // the local log, and never read into a remote payload.
+        extended: extended.map(|e| truncate_chars(&scrub_error_text(e.trim()), MAX_ERROR_MESSAGE_CHARS)),
     };
     let mut entry = entry;
-    entry.sent = matches!(
-        try_send_error_entry(&dir, &feedback_server_url(), &entry).await,
-        ErrorSendOutcome::Sent
-    );
-    append_error_log_entry(&dir, &entry)?;
+    log_error_entry(&dir, &feedback_server_url(), &mut entry).await?;
     Ok(serde_json::json!({
         "error_id": entry.error_id,
         "received": true,
@@ -1777,6 +1820,11 @@ pub async fn mcp_log_error(
 /// without this lock their POSTs and `sent` writes interleave. The lock
 /// is process-wide — there is one app-data dir — and it is held across
 /// the POSTs, so a second flush waits instead of racing the first.
+/// It also serializes the appends: `log_error_entry` (the
+/// `mcp_log_error` path) holds it across its send attempt + append,
+/// and the panic hook takes it with bounded `try_lock` retries — an
+/// entry appended while a flush is mid-POST would otherwise be wiped
+/// by the flush's stale full-file rewrite (#72).
 static ERROR_LOG_FLUSH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Send unsent error-log entries (e.g. from a previous run's crash) —
@@ -1800,7 +1848,7 @@ async fn flush_error_log_entries(dir: &std::path::Path, url: &str) -> Result<ser
     let mut flushed_count = 0;
     for entry in entries.iter_mut().filter(|e| !e.sent).take(ERROR_LOG_FLUSH_BATCH) {
         flushed_count += 1;
-        if sent_this_flush.iter().any(|(t, m)| *t == entry.error_type && *m == entry.message) {
+        if sent_this_flush.iter().any(|(t, m)| *t == entry.error_type && *m == message_without_extended(&entry.message)) {
             entry.sent = true;
             duplicate_count += 1;
             continue;
@@ -1809,7 +1857,7 @@ async fn flush_error_log_entries(dir: &std::path::Path, url: &str) -> Result<ser
             ErrorSendOutcome::Sent => {
                 entry.sent = true;
                 sent_count += 1;
-                sent_this_flush.push((entry.error_type.clone(), entry.message.clone()));
+                sent_this_flush.push((entry.error_type.clone(), message_without_extended(&entry.message)));
             }
             ErrorSendOutcome::Duplicate => {
                 entry.sent = true;
@@ -1841,6 +1889,48 @@ pub async fn mcp_flush_error_log(app: AppHandle, state: State<'_, McpState>) -> 
     flush_error_log_entries(&dir, &feedback_server_url()).await
 }
 
+/// How long the sync append path waits for the error-log lock before
+/// falling back to an append-only write: 200 tries x 10 ms = 2 s. A
+/// flush holds the lock across its POSTs (up to the 10 s post
+/// timeout), so a panic that lands mid-flush usually acquires the
+/// lock on a retry once the flush finishes; the fallback only covers
+/// a flush that outlasts the whole budget.
+const ERROR_LOG_FLUSH_LOCK_SYNC_RETRIES: usize = 200;
+const ERROR_LOG_FLUSH_LOCK_SYNC_RETRY_DELAY_MS: u64 = 10;
+
+/// Append one entry to the local error log from sync code — the panic
+/// hook in main.rs, which cannot await the tokio flush lock. Best
+/// effort, like the hook: every failure is swallowed. Serialized on
+/// `ERROR_LOG_FLUSH_LOCK` with the flush (#72): bounded `try_lock`
+/// retries, then an append-only single-line write as a fallback, so
+/// the panic is still recorded unless the flush's final rewrite lands
+/// in the same instant. No trim on the fallback path — the next
+/// locked append or flush trims the file back down.
+fn append_error_log_entry_from_sync(dir: &std::path::Path, entry: &ErrorLogEntry) {
+    for _ in 0..ERROR_LOG_FLUSH_LOCK_SYNC_RETRIES {
+        match ERROR_LOG_FLUSH_LOCK.try_lock() {
+            Ok(_guard) => {
+                let _ = append_error_log_entry(dir, entry);
+                return;
+            }
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(
+                ERROR_LOG_FLUSH_LOCK_SYNC_RETRY_DELAY_MS,
+            )),
+        }
+    }
+    let _ = (|| -> Result<(), ()> {
+        use std::io::Write;
+        let line = serde_json::to_string(entry).map_err(|_| ())?;
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join(ERROR_LOG_FILE))
+            .map_err(|_| ())?;
+        writeln!(file, "{line}").map_err(|_| ())?;
+        Ok(())
+    })();
+}
+
 /// Append a Rust panic to the local error log (seq 452). Called from the
 /// panic hook installed in main.rs: best-effort only — every failure is
 /// swallowed, because a hook must never panic itself. Local only; the
@@ -1870,8 +1960,9 @@ pub(crate) fn record_rust_panic(dir: &std::path::Path, info: &std::panic::PanicH
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             os: std::env::consts::OS.to_string(),
             sent: false,
+            extended: None,
         };
-        append_error_log_entry(dir, &entry).map_err(|_| ())?;
+        append_error_log_entry_from_sync(dir, &entry);
         Ok(())
     })();
 }
@@ -2912,7 +3003,7 @@ pub fn mcp_publish_snapshot(window: tauri::WebviewWindow, state: State<McpState>
     // `titer_read_results` would keep serving the pre-edit numbers while
     // the analysis sheet is closed.
     let dropped: Vec<String> = match inner.snapshots.get(&label) {
-        Some(old) => dropped_cached_results(old, &snapshot),
+        Some(old) => results_dropped_by_publish(old, &snapshot),
         None => Vec::new(),
     };
     for id in dropped {
@@ -7267,6 +7358,15 @@ impl TiterMcpServer {
                     return Err("The sample id must not be empty.".into());
                 }
             }
+            // BUG-REPORT #125: URLs are never local paths — refuse
+            // outright, never fetch (same guard as `project_path_format` /
+            // `data_file_format`).
+            if args.path.contains("://") || args.path.starts_with("http:") || args.path.starts_with("https:") {
+                return Err(format!(
+                    "“{}” is not a local file path — Titer opens files on this computer, not URLs.",
+                    args.path
+                ));
+            }
             if !std::path::Path::new(&args.path).is_file() {
                 return Err(format!("No file at “{}” — check the path and ask again.", args.path));
             }
@@ -11494,6 +11594,53 @@ fn dropped_cached_results(old: &serde_json::Value, new: &serde_json::Value) -> V
         .collect()
 }
 
+/// The session results a table-data change between two snapshots stales
+/// (Issue 33): an analysis that errored never gains a `cachedResult`
+/// (errors are published to the session map only, never cached — see
+/// `mcp-dispatch.ts`, which skips `cacheAnalysisResult` for error
+/// outcomes), so a later table edit leaves its `{ error }` outcome in
+/// the session map while `titer_read_results` keeps serving it. A table
+/// whose `data` changed — or vanished — stales the non-frozen child
+/// analyses named by the pre-edit snapshot (a data edit never changes a
+/// child's parent or frozen flag), including the children of tables
+/// computed from it. Metadata-only edits count: `xFormat`,
+/// `xConversion`, `variableTypes` and `levelOrder` all live inside
+/// `data`, so a changed conversion stales the old numbers too. An
+/// unchanged table stales nothing — a publish after a run keeps its
+/// outcome.
+fn stale_results_from_table_edits(old: &serde_json::Value, new: &serde_json::Value) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (id, node) in nodes_of(old) {
+        if node.get("type").and_then(|v| v.as_str()) != Some("table") {
+            continue;
+        }
+        let changed = match find_node(new, id) {
+            None => true,
+            Some(n) => n.get("data") != node.get("data"),
+        };
+        if changed {
+            out.extend(analyses_staled_by_table(old, id));
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The session results a publish drops (Issue 33): every result whose
+/// saved `cachedResult` the new snapshot no longer carries — the frontend
+/// cleared it when the analysis's table changed — plus every result a
+/// table-data change between the two snapshots staled (see
+/// `stale_results_from_table_edits`): an errored analysis never gains a
+/// `cachedResult`, so only the data diff catches its stale `{ error }`.
+fn results_dropped_by_publish(old: &serde_json::Value, new: &serde_json::Value) -> Vec<String> {
+    let mut out = dropped_cached_results(old, new);
+    out.extend(stale_results_from_table_edits(old, new));
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// The snapshot's saved order for `key` (`rootOrder`), as ids — the
 /// project's own order, which the list tools must report (BUG-13: both
 /// list tools sorted by name instead, so a reorder read back as a no-op).
@@ -12923,6 +13070,33 @@ mod tests {
     }
 
     #[test]
+    fn publish_drops_stale_error_result_after_table_edit() {
+        // Issue 33: an analysis that errored never gains a `cachedResult`
+        // (errors are published to the session map only, never cached — see
+        // `mcp-dispatch.ts`, which skips `cacheAnalysisResult` for error
+        // outcomes), so a later table edit leaves its `{ error }` outcome
+        // in the session map while `titer_read_results` keeps serving it.
+        // The publish carrying the edited table data must drop it.
+        let old = json!({ "nodes": {
+            "t1": { "id": "t1", "type": "table", "name": "Dose", "data": { "rows": [["1"]] } },
+            "a1": { "id": "a1", "type": "analysis", "name": "Fit", "parentId": "t1", "analysisType": "anova" },
+            "a2": { "id": "a2", "type": "analysis", "name": "Frozen fit", "parentId": "t1", "analysisType": "anova", "frozen": true },
+            "a3": { "id": "a3", "type": "analysis", "name": "Orphan", "parentId": null, "orphaned": true, "analysisType": "anova" },
+        }});
+        let edited = json!({ "nodes": {
+            "t1": { "id": "t1", "type": "table", "name": "Dose", "data": { "rows": [["2"]] } },
+            "a1": { "id": "a1", "type": "analysis", "name": "Fit", "parentId": "t1", "analysisType": "anova" },
+            "a2": { "id": "a2", "type": "analysis", "name": "Frozen fit", "parentId": "t1", "analysisType": "anova", "frozen": true },
+            "a3": { "id": "a3", "type": "analysis", "name": "Orphan", "parentId": null, "orphaned": true, "analysisType": "anova" },
+        }});
+        // Only the live child of the edited table goes: not the frozen
+        // child, not the orphan.
+        assert_eq!(results_dropped_by_publish(&old, &edited), vec!["a1".to_string()]);
+        // Unchanged data stales nothing — a publish after a run keeps its outcome.
+        assert!(results_dropped_by_publish(&old, &old).is_empty());
+    }
+
+    #[test]
     fn utf8_charset_labels_mcp_response_types() {
         // BUG-18: rmcp's bare `text/event-stream` (no charset) makes
         // Latin-1-default clients mojibake every non-ASCII character.
@@ -14304,6 +14478,22 @@ mod tests {
         assert_eq!(call_text(&imported_fcs)["event_count"], 4);
         assert_eq!(call_text(&imported_fcs)["version"], "FCS3.2");
         let _ = std::fs::remove_file("/tmp/titer-mcp-import.fcs");
+        // BUG-REPORT #125: `titer_import_fcs` refuses URLs outright — the
+        // path is never fetched, never enqueued. Pre-fix FAIL: a URL falls
+        // through to the generic "No file at" refusal.
+        let (import_fcs_url, _) = mcp_post(
+            &client,
+            &url,
+            Some(&session),
+            tools_call(200, "titer_import_fcs", json!({ "path": "https://example.com/sample.fcs" })),
+        )
+        .await;
+        assert_eq!(import_fcs_url["result"]["isError"], true);
+        assert!(
+            call_raw_text(&import_fcs_url).contains("not a local file path"),
+            "import-fcs url: {}",
+            call_raw_text(&import_fcs_url)
+        );
         // apply-flow-compensation (seq 447): a blank sample id is refused;
         // an unknown source is refused; the round trip, with the frontend
         // simulated in-test, returns the apply summary.
@@ -16073,6 +16263,7 @@ mod tests {
             app_version: "1.0.0".to_string(),
             os: "linux".to_string(),
             sent: false,
+            extended: None,
         }
     }
 
@@ -16114,6 +16305,49 @@ mod tests {
         let outcome = try_send_error_entry(&dir, &url, &entry).await;
         assert_eq!(outcome, ErrorSendOutcome::Unsent);
         assert!(seen.lock().expect("seen lock").is_empty(), "no POST when error sharing is off");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn error_feedback_entry_excludes_extended_context() {
+        // #144: the extended detail (user agent + location URL) is
+        // local-only. The frontend sends it in the separate `extended`
+        // field now, but an older frontend — or a hand-edited caller —
+        // can still inline it in the message, so the remote payload must
+        // strip it either way. Pre-fix, error_feedback_entry forwarded
+        // the message verbatim and this payload carried the UA and URL.
+        let mut entry = error_entry("err-ext-1", "TypeError", "boom", now_ts());
+        entry.message =
+            "boom\n[extended] Mozilla/5.0 TestAgent | https://example.com/private-doc".to_string();
+        let payload = error_feedback_entry(&entry);
+        let text = serde_json::to_string(&payload).expect("feedback entry json");
+        assert!(!text.contains("Mozilla"), "no user agent in the remote payload: {text}");
+        assert!(!text.contains("example.com"), "no location URL in the remote payload: {text}");
+        assert!(text.contains("boom"), "the error itself still reaches the team");
+    }
+
+    #[tokio::test]
+    async fn error_report_dedup_ignores_extended_context() {
+        // #144: two reports of the same error from different locations
+        // must dedup — the varying URL used to defeat it. Pre-fix the
+        // inline [extended] line made the messages differ, so both
+        // POSTed; post-fix the dedup key ignores the extended line.
+        let (url, seen) = start_mock_feedback_server(
+            201,
+            r#"{"feedback_id":"err-test-1","issue_id":"iss-1","issue_url":"https://plane.example/issues/1"}"#,
+        );
+        let dir = feedback_test_dir("error-extended-dedup");
+        write_error_consent_record(&dir, true);
+        let ts = now_ts();
+        let mut e1 = error_entry("err-dedup-ext-1", "TypeError", "boom", ts);
+        e1.message = "boom\n[extended] Mozilla/5.0 A | https://example.com/doc-a".to_string();
+        let mut e2 = error_entry("err-dedup-ext-2", "TypeError", "boom", ts);
+        e2.message = "boom\n[extended] Mozilla/5.0 B | https://example.com/doc-b".to_string();
+        write_error_log_entries(&dir, &[e1, e2]).expect("write error log");
+        let out = flush_error_log_entries(&dir, &url).await.expect("flush");
+        assert_eq!(out["sent"], 1, "one POST for the same error at two locations");
+        assert_eq!(out["duplicates"], 1, "the second location is a duplicate");
+        assert_eq!(seen.lock().expect("seen lock").len(), 1, "exactly one POST");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -16188,6 +16422,205 @@ mod tests {
         let entries = error_log_entries(&dir);
         assert_eq!(entries.len(), 1);
         assert!(!entries[0].sent, "a failed send stays unsent for the next retry");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A mock feedback server whose FIRST request stalls until the test
+    /// opens the gate, while later requests answer 201 immediately —
+    /// so a test can park a flush mid-POST (past its read, before its
+    /// write) and append from a second task in between. Each
+    /// connection is handled on its own thread, so the stalled first
+    /// request never blocks the second. Returns the endpoint URL, the
+    /// requests seen, and the gate: set the flag and notify to let the
+    /// first request complete.
+    fn start_stalling_mock_feedback_server() -> (
+        String,
+        Arc<Mutex<Vec<(String, String)>>>,
+        Arc<(Mutex<bool>, std::sync::Condvar)>,
+    ) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("stalling mock bind");
+        let port = listener.local_addr().expect("stalling mock addr").port();
+        let seen: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+        let gate: Arc<(Mutex<bool>, std::sync::Condvar)> =
+            Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+        let first = Arc::new(AtomicBool::new(true));
+        let payload = r#"{"feedback_id":"err-test-1","issue_id":"iss-1","issue_url":"https://plane.example/issues/1"}"#.to_string();
+        let seen_for_server = Arc::clone(&seen);
+        let gate_for_server = Arc::clone(&gate);
+        std::thread::spawn(move || {
+            let seen = seen_for_server;
+            let gate = gate_for_server;
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { continue };
+                let seen = Arc::clone(&seen);
+                let gate = Arc::clone(&gate);
+                let first = Arc::clone(&first);
+                let payload = payload.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let mut reader = BufReader::new(stream.try_clone().expect("stalling mock clone"));
+                    let mut request_line = String::new();
+                    if reader.read_line(&mut request_line).is_err() {
+                        return;
+                    }
+                    let mut content_length = 0usize;
+                    loop {
+                        let mut line = String::new();
+                        match reader.read_line(&mut line) {
+                            Ok(0) | Err(_) => return,
+                            Ok(_) => {
+                                if line == "\r\n" {
+                                    break;
+                                }
+                                if let Some((k, v)) = line.split_once(':') {
+                                    if k.trim().eq_ignore_ascii_case("content-length") {
+                                        content_length = v.trim().parse().unwrap_or(0);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let mut body = vec![0u8; content_length];
+                    if content_length > 0 {
+                        let _ = reader.read_exact(&mut body);
+                    }
+                    let body_text = String::from_utf8_lossy(&body).into_owned();
+                    let parts: Vec<&str> = request_line.split_whitespace().collect();
+                    let (method, path) =
+                        (parts.first().copied().unwrap_or(""), parts.get(1).copied().unwrap_or(""));
+                    seen.lock()
+                        .expect("stalling mock seen lock")
+                        .push((format!("{method} {path}"), body_text));
+                    // Only the first request stalls: park it until the
+                    // test opens the gate, so the flush sits mid-POST.
+                    if first.swap(false, Ordering::SeqCst) {
+                        let (lock, cvar) = &*gate;
+                        let mut open = lock.lock().expect("stalling mock gate lock");
+                        while !*open {
+                            open = cvar.wait(open).expect("stalling mock gate wait");
+                        }
+                    }
+                    let response = format!(
+                        "HTTP/1.1 201\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        payload.len(),
+                        payload
+                    );
+                    let _ = stream.write_all(response.as_bytes());
+                });
+            }
+        });
+        (format!("http://127.0.0.1:{port}/api/v1/feedback"), seen, gate)
+    }
+
+    /// Open a stalling mock's gate: the parked first request completes.
+    fn open_stall_gate(gate: &Arc<(Mutex<bool>, std::sync::Condvar)>) {
+        let (lock, cvar) = &**gate;
+        *lock.lock().expect("stall gate lock") = true;
+        cvar.notify_all();
+    }
+
+    /// Poll until the mock has seen `n` requests (or panic: the flush
+    /// never reached its POST, so the race was never staged).
+    async fn wait_until_seen(seen: &Arc<Mutex<Vec<(String, String)>>>, n: usize) {
+        for _ in 0..500 {
+            if seen.lock().expect("seen lock").len() >= n {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("mock never saw {n} requests — the flush never reached its POST");
+    }
+
+    #[tokio::test]
+    async fn error_log_append_during_flush_is_not_lost() {
+        // #72 remainder: an error appended while a flush is in flight
+        // (past its read, still POSTing) must survive the flush's final
+        // rewrite. Pre-fix, mcp_log_error appended without the flush
+        // lock, so the flush's stale snapshot wiped the new entry.
+        let (url, seen, gate) = start_stalling_mock_feedback_server();
+        let dir = feedback_test_dir("error-race-append");
+        write_error_consent_record(&dir, true);
+        let ts = now_ts();
+        write_error_log_entries(&dir, &[error_entry("err-race-a", "TypeError", "seed boom", ts)])
+            .expect("seed error log");
+        // Park the flush mid-POST, then open the gate on a delay so
+        // the flush can only finish after the append below.
+        let flush_dir = dir.clone();
+        let flush_url = url.clone();
+        let flush = tokio::spawn(async move {
+            flush_error_log_entries(&flush_dir, &flush_url).await.expect("flush")
+        });
+        wait_until_seen(&seen, 1).await;
+        let gate_for_opener = Arc::clone(&gate);
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            open_stall_gate(&gate_for_opener);
+        });
+        // The append, through the exact path mcp_log_error uses.
+        let mut late = error_entry("err-race-b", "RangeError", "late boom", ts);
+        log_error_entry(&dir, &url, &mut late).await.expect("late log");
+        let out = flush.await.expect("flush task");
+        assert_eq!(out["sent"], 1, "the seeded entry still flushes: {out}");
+        let entries = error_log_entries(&dir);
+        assert!(
+            entries.iter().any(|e| e.error_id == "err-race-b"),
+            "the entry appended during the flush survives it: {:?}",
+            entries.iter().map(|e| e.error_id.clone()).collect::<Vec<_>>()
+        );
+        assert!(
+            entries.iter().any(|e| e.error_id == "err-race-a" && e.sent),
+            "the seeded entry is marked sent: {:?}",
+            entries.iter().map(|e| (e.error_id.clone(), e.sent)).collect::<Vec<_>>()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn error_log_panic_append_during_flush_is_not_lost() {
+        // #72 remainder, sync side: record_rust_panic appends from the
+        // panic hook, which cannot await the tokio flush lock — so it
+        // takes it with bounded try_lock retries instead. Same
+        // park-the-flush setup; the append goes through the sync
+        // helper the hook uses. Pre-fix, the hook appended unlocked
+        // and the flush wiped it.
+        let (url, seen, gate) = start_stalling_mock_feedback_server();
+        let dir = feedback_test_dir("error-race-panic");
+        write_error_consent_record(&dir, true);
+        let ts = now_ts();
+        write_error_log_entries(&dir, &[error_entry("err-race-p-a", "TypeError", "seed boom", ts)])
+            .expect("seed error log");
+        let flush_dir = dir.clone();
+        let flush_url = url.clone();
+        let flush = tokio::spawn(async move {
+            flush_error_log_entries(&flush_dir, &flush_url).await.expect("flush")
+        });
+        wait_until_seen(&seen, 1).await;
+        let gate_for_opener = Arc::clone(&gate);
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            open_stall_gate(&gate_for_opener);
+        });
+        let panic_dir = dir.clone();
+        let late = error_entry("err-race-p-b", "panic", "late panic", ts);
+        tokio::task::spawn_blocking(move || {
+            append_error_log_entry_from_sync(&panic_dir, &late);
+        })
+        .await
+        .expect("sync append task");
+        let out = flush.await.expect("flush task");
+        assert_eq!(out["sent"], 1, "the seeded entry still flushes: {out}");
+        let entries = error_log_entries(&dir);
+        assert!(
+            entries.iter().any(|e| e.error_id == "err-race-p-b"),
+            "the panic entry appended during the flush survives it: {:?}",
+            entries.iter().map(|e| e.error_id.clone()).collect::<Vec<_>>()
+        );
+        assert!(
+            entries.iter().any(|e| e.error_id == "err-race-p-a" && e.sent),
+            "the seeded entry is marked sent: {:?}",
+            entries.iter().map(|e| (e.error_id.clone(), e.sent)).collect::<Vec<_>>()
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

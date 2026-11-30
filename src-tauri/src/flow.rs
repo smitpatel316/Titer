@@ -157,6 +157,9 @@ struct HeaderView {
 }
 
 /// One dataset, parsed but not yet opened: its HEADER + TEXT keywords.
+/// (`Debug` so tests can `expect_err` on `inspect_chain` results —
+/// BUG-REPORT #123 pins.)
+#[derive(Debug)]
 struct DatasetInfo {
     /// Absolute file offset of this dataset's HEADER.
     base: usize,
@@ -164,6 +167,11 @@ struct DatasetInfo {
     delimiter: u8,
     /// Ordered TEXT keyword pairs (key, value).
     pairs: Vec<(String, String)>,
+    /// The TEXT segment's INCLUSIVE end (index of its closing
+    /// delimiter, dataset-relative). One less than `header.text_end`
+    /// when the writer emitted an exclusive end (BUG-REPORT #134);
+    /// rebuild math must use this, never the raw header value.
+    text_end_inclusive: usize,
     /// The `$NEXTDATA` value: byte offset from this dataset's start to
     /// the next dataset's HEADER (0 = last dataset).
     nextdata: usize,
@@ -207,8 +215,10 @@ fn parse_header(bytes: &[u8], base: usize) -> Result<HeaderView, String> {
     let version_raw = std::str::from_utf8(&bytes[base..base + 6])
         .map_err(|_| "FCS HEADER version is not ASCII".to_string())?;
     if !version_raw.starts_with("FCS") {
+        // BUG-REPORT #125: the raw bytes are file content — never quote
+        // them into an error that travels over IPC/MCP.
         return Err(format!(
-            "Not an FCS file: expected a version like \"FCS3.0\" at byte {base}, found {version_raw:?}"
+            "Not an FCS file: expected a version like \"FCS3.0\" at byte {base}"
         ));
     }
     let mut blank_fields = Vec::new();
@@ -238,7 +248,7 @@ fn parse_text(
     base: usize,
     text_start: usize,
     text_end: usize,
-) -> Result<(u8, Vec<(String, String)>), String> {
+) -> Result<(u8, Vec<(String, String)>, usize), String> {
     let start = base.checked_add(text_start).ok_or("TEXT offset overflow")?;
     let end = base.checked_add(text_end).ok_or("TEXT offset overflow")?;
     if start >= bytes.len() || end >= bytes.len() || start > end {
@@ -254,11 +264,14 @@ fn parse_text(
     // closing delimiter, at a space; its DATA end is off by one the same
     // way). Tolerate exactly one trailing byte when the segment does not
     // end with its delimiter — never more, so DATA bytes are never
-    // swallowed into TEXT.
-    let seg = if seg[seg.len() - 1] == delim {
-        seg
+    // swallowed into TEXT. The third return value is the INCLUSIVE end
+    // (the closing delimiter's index): callers must use it, never the
+    // raw header value, or rebuild splices DATA byte 0 when an
+    // exclusive text_end == data_start (BUG-REPORT #134).
+    let (seg, text_end_inclusive) = if seg[seg.len() - 1] == delim {
+        (seg, text_end)
     } else if seg.len() >= 2 && seg[seg.len() - 2] == delim {
-        &seg[..seg.len() - 1]
+        (&seg[..seg.len() - 1], text_end - 1)
     } else {
         return Err("Malformed TEXT segment: it must start and end with its delimiter".to_string());
     };
@@ -301,7 +314,7 @@ fn parse_text(
             String::from_utf8_lossy(&chunk[1]).into_owned(),
         ));
     }
-    Ok((delim, pairs))
+    Ok((delim, pairs, text_end_inclusive))
 }
 
 /// Serialise TEXT pairs with the delimiter, doubling the delimiter inside
@@ -331,7 +344,14 @@ fn serialise_text(delim: u8, pairs: &[(String, String)]) -> Vec<u8> {
 }
 
 fn lookup<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a str> {
-    pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+    // FCS keywords are case-insensitive and vendor values are often
+    // space-padded (Bug #124): match keys case-insensitively, ignoring
+    // surrounding whitespace on both sides.
+    let key = key.trim();
+    pairs
+        .iter()
+        .find(|(k, _)| k.trim().eq_ignore_ascii_case(key))
+        .map(|(_, v)| v.as_str())
 }
 
 fn lookup_usize(pairs: &[(String, String)], key: &str) -> Result<Option<usize>, String> {
@@ -388,20 +408,22 @@ fn check_offsets(header: &HeaderView, pairs: &[(String, String)], index: usize) 
 /// with a clear error naming the keyword — never a crash, never a
 /// silent misread.
 fn check_datatype(pairs: &[(String, String)], index: usize) -> Result<(), String> {
-    if lookup(pairs, "$MODE") == Some("C") {
+    if lookup(pairs, "$MODE").map(|v| v.trim().eq_ignore_ascii_case("C")).unwrap_or(false) {
         return Err(format!(
             "Dataset {index} is histogram-mode ($MODE C), which is unsupported — list-mode ($MODE L) only"
         ));
     }
-    let Some(datatype) = lookup(pairs, "$DATATYPE") else {
+    let Some(datatype_raw) = lookup(pairs, "$DATATYPE") else {
         return Ok(()); // The crate reports a missing $DATATYPE itself.
     };
+    // $DATATYPE values are case-insensitive and often space-padded (Bug #124).
+    let datatype = datatype_raw.trim().to_ascii_uppercase();
     if datatype == "A" {
         return Err(format!(
             "Dataset {index} uses ASCII data ($DATATYPE A), which is unsupported — integer, float and double data only"
         ));
     }
-    if !matches!(datatype, "I" | "F" | "D") {
+    if !matches!(datatype.as_str(), "I" | "F" | "D") {
         return Err(format!(
             "Dataset {index} has unsupported $DATATYPE {datatype:?} — expected I, F or D"
         ));
@@ -409,14 +431,41 @@ fn check_datatype(pairs: &[(String, String)], index: usize) -> Result<(), String
     let Some(par) = lookup_usize(pairs, "$PAR")? else {
         return Ok(());
     };
-    for n in 1..=par {
-        let Some(bits) = lookup_usize(pairs, &format!("$P{n}B"))? else {
+    // Issue 122: NEVER loop `1..=par` here — a hostile file can declare
+    // $PAR = usize::MAX and freeze the app at 100% CPU before the reader
+    // is ever invoked (a ~90-byte file suffices). Instead, scan the TEXT
+    // pairs once and validate only the `$P<n>B` keys actually present
+    // with `1 <= n <= par` — keys beyond $PAR were never checked by the
+    // old loop either, and the pair count is bounded by the file size.
+    // First occurrence wins (as `lookup` did). Matching folds case (Bug
+    // #124: a lowercase `$p1b` must be found exactly as `lookup` finds
+    // it) — the single-scan structure is Issue 122's, the matching is
+    // #124's; neither fix is waived for the other.
+    let mut seen: HashSet<usize> = HashSet::new();
+    for (key, value) in pairs {
+        let key_upper = key.trim().to_ascii_uppercase();
+        let Some(rest) = key_upper.strip_prefix("$P") else {
             continue;
         };
+        let Some(n_str) = rest.strip_suffix('B') else {
+            continue;
+        };
+        let Ok(n) = n_str.parse::<usize>() else {
+            continue;
+        };
+        if key_upper != format!("$P{n}B") {
+            continue;
+        }
+        if n == 0 || n > par || !seen.insert(n) {
+            continue;
+        }
+        let bits = value.trim().parse::<usize>().map_err(|_| {
+            format!("TEXT keyword $P{n}B has a non-numeric value {value:?}")
+        })?;
         if bits % 8 != 0 {
             continue; // Bit-packed widths take the crate's MSB-first path.
         }
-        let ok = match datatype {
+        let ok = match datatype.as_str() {
             "I" => matches!(bits, 16 | 32),
             "F" => matches!(bits, 32 | 64),
             "D" => bits == 64,
@@ -457,7 +506,19 @@ fn inspect_chain(bytes: &[u8]) -> Result<Vec<DatasetInfo>, String> {
                 datasets.len()
             ));
         }
-        let (delimiter, pairs) = parse_text(bytes, base, header.text_start, header.text_end)?;
+        // BUG-REPORT #123: TEXT must start at or after the 58-byte
+        // HEADER — a smaller text_start makes rebuild_dataset splice
+        // into the HEADER and then panic copying 58 header bytes back
+        // into a shortened span.
+        if header.text_start < 58 {
+            return Err(format!(
+                "Dataset {} has a TEXT start of {} — inside the 58-byte HEADER, refusing a malformed file",
+                datasets.len(),
+                header.text_start
+            ));
+        }
+        let (delimiter, pairs, text_end_inclusive) =
+            parse_text(bytes, base, header.text_start, header.text_end)?;
         check_offsets(&header, &pairs, datasets.len())?;
         check_datatype(&pairs, datasets.len())?;
         let nextdata = lookup_usize(&pairs, "$NEXTDATA")?.unwrap_or(0);
@@ -474,7 +535,17 @@ fn inspect_chain(bytes: &[u8]) -> Result<Vec<DatasetInfo>, String> {
             }
             next_base
         };
-        datasets.push(DatasetInfo { base, header, delimiter, pairs, nextdata, span_end });
+        // BUG-REPORT #123: the next dataset must start strictly after
+        // this dataset's TEXT ends — otherwise rebuild_dataset splices
+        // TEXT into a span that ends before TEXT does and panics.
+        if base.checked_add(header.text_end).map_or(true, |end| end >= span_end) {
+            return Err(format!(
+                "$NEXTDATA {nextdata} from the dataset at byte {base} points to byte {span_end}, \
+                 at or before its TEXT end {} — refusing a malformed file",
+                base + header.text_end
+            ));
+        }
+        datasets.push(DatasetInfo { base, header, delimiter, pairs, text_end_inclusive, nextdata, span_end });
         if nextdata == 0 {
             break;
         }
@@ -496,16 +567,19 @@ fn normalise_pairs(pairs: &[(String, String)]) -> (Vec<(String, String)>, Vec<St
     let mut out: Vec<(String, String)> = pairs.to_vec();
     let mut notes = Vec::new();
     for (k, v) in out.iter_mut() {
-        if k == "$BYTEORD" && v == "1,2" {
+        // $BYTEORD keyword and value are case-insensitive / space-padded (Bug #124).
+        if k.trim().eq_ignore_ascii_case("$BYTEORD") && v.trim() == "1,2" {
             *v = "1,2,3,4".to_string();
             notes.push("Normalised short $BYTEORD \"1,2\" to \"1,2,3,4\" (little-endian)".to_string());
-        } else if k == "$BYTEORD" && v == "2,1" {
+        } else if k.trim().eq_ignore_ascii_case("$BYTEORD") && v.trim() == "2,1" {
             *v = "4,3,2,1".to_string();
             notes.push("Normalised short $BYTEORD \"2,1\" to \"4,3,2,1\" (big-endian)".to_string());
         }
     }
-    let has_spill = out.iter().any(|(k, _)| k == "$SPILL" || k == "$SPILLOVER");
-    if let Some(pos) = out.iter().position(|(k, _)| k == "SPILL") {
+    let has_spill = out.iter().any(|(k, _)| {
+        k.trim().eq_ignore_ascii_case("$SPILL") || k.trim().eq_ignore_ascii_case("$SPILLOVER")
+    });
+    if let Some(pos) = out.iter().position(|(k, _)| k.trim().eq_ignore_ascii_case("SPILL")) {
         if has_spill {
             out.remove(pos);
             notes.push("Dropped bare SPILL keyword (a $SPILL/$SPILLOVER is already present)".to_string());
@@ -521,13 +595,19 @@ fn normalise_pairs(pairs: &[(String, String)]) -> (Vec<(String, String)>, Vec<St
 /// offset at or before TEXT's end, or 0, does not move. (`$NEXTDATA` is
 /// relative to the dataset start and its target is always past TEXT, so
 /// it always moves when non-zero.)
-fn shifted(value: usize, text_end: usize, delta: isize) -> usize {
+///
+/// BUG-REPORT #123: the positive shift is checked — an offset near
+/// `usize::MAX` used to panic in debug (and wrap in release). Refuse
+/// staging instead of producing a wrapped offset.
+fn shifted(value: usize, text_end: usize, delta: isize) -> Result<usize, String> {
     if value == 0 || value <= text_end {
-        value
+        Ok(value)
     } else if delta >= 0 {
-        value + delta as usize
+        value.checked_add(delta as usize).ok_or_else(|| {
+            format!("Offset {value} overflows when shifted by {delta} — refusing to stage")
+        })
     } else {
-        value.saturating_sub((-delta) as usize)
+        Ok(value.saturating_sub((-delta) as usize))
     }
 }
 
@@ -539,17 +619,39 @@ fn shifted(value: usize, text_end: usize, delta: isize) -> usize {
 /// second dataset does).
 fn rebuild_dataset(bytes: &[u8], info: &DatasetInfo) -> Result<(Vec<u8>, Vec<String>), String> {
     let header = &info.header;
+    // BUG-REPORT #123 (defence in depth — inspect_chain already refuses
+    // these, but rebuild_dataset must never panic even if called directly):
+    // TEXT inside the 58-byte HEADER, or a TEXT range that runs past the
+    // dataset span, cannot be spliced.
+    if header.text_start < 58 {
+        return Err(format!(
+            "Dataset TEXT start {} is inside the 58-byte HEADER — refusing to stage",
+            header.text_start
+        ));
+    }
+    if header.text_start > header.text_end
+        || header
+            .text_end
+            .checked_add(1)
+            .zip(info.span_end.checked_sub(info.base))
+            .map_or(true, |(text_to, span_len)| text_to > span_len)
+    {
+        return Err(
+            "Dataset TEXT range runs past the end of its dataset span — refusing to stage"
+                .to_string(),
+        );
+    }
     let (pairs, mut notes) = normalise_pairs(&info.pairs);
-    let old_text_len = header.text_end - header.text_start + 1;
+    let old_text_len = info.text_end_inclusive - header.text_start + 1;
     // Fixpoint: offset values depend on the TEXT length delta, which
     // depends on the offset values' digit counts.
     let mut text = {
-        let shifted_pairs = shift_pairs(&pairs, header.text_end, 0, info.nextdata);
+        let shifted_pairs = shift_pairs(&pairs, info.text_end_inclusive, 0, info.nextdata)?;
         serialise_text(info.delimiter, &shifted_pairs)
     };
     for _ in 0..10 {
         let delta = text.len() as isize - old_text_len as isize;
-        let shifted_pairs = shift_pairs(&pairs, header.text_end, delta, info.nextdata);
+        let shifted_pairs = shift_pairs(&pairs, info.text_end_inclusive, delta, info.nextdata)?;
         let next = serialise_text(info.delimiter, &shifted_pairs);
         if next == text {
             break;
@@ -566,10 +668,22 @@ fn rebuild_dataset(bytes: &[u8], info: &DatasetInfo) -> Result<(Vec<u8>, Vec<Str
     // stays, everything after TEXT shifts by the delta.
     let span_start = info.base;
     let span_end = info.span_end;
-    let mut span = bytes[span_start..span_end].to_vec();
+    let mut span = bytes
+        .get(span_start..span_end)
+        .ok_or("Dataset span runs past the end of the file — refusing to stage")?
+        .to_vec();
     let text_at = header.text_start;
-    let text_to = header.text_end + 1;
+    let text_to = info.text_end_inclusive + 1;
     span.splice(text_at..text_to, text.iter().copied());
+    // BUG-REPORT #123: the splice above must leave at least the 58-byte
+    // HEADER intact (guaranteed by the guards above, re-checked here so a
+    // future caller can never turn this copy into a panic).
+    if span.len() < 58 {
+        return Err(
+            "Staged dataset is shorter than the 58-byte HEADER after TEXT splice — refusing to stage"
+                .to_string(),
+        );
+    }
     // HEADER: version + 4 spaces + six 8-wide offset fields. Offsets
     // past 99,999,999 cannot be written in 8 characters — the spec's
     // answer is 0, with TEXT carrying the real value.
@@ -580,7 +694,11 @@ fn rebuild_dataset(bytes: &[u8], info: &DatasetInfo) -> Result<(Vec<u8>, Vec<Str
             Ok(format!("{value:8}"))
         }
     };
-    let text_end = (header.text_end as isize + delta) as usize;
+    let text_end = header
+        .text_start
+        .checked_add(text.len())
+        .and_then(|v| v.checked_sub(1))
+        .ok_or("TEXT segment end overflows — refusing to stage")?;
     if text_end >= 100_000_000 {
         return Err("TEXT segment end does not fit the 8-character HEADER field".to_string());
     }
@@ -593,10 +711,10 @@ fn rebuild_dataset(bytes: &[u8], info: &DatasetInfo) -> Result<(Vec<u8>, Vec<Str
     for value in [
         header.text_start,
         text_end,
-        shifted(header.data_start, header.text_end, delta),
-        shifted(header.data_end, header.text_end, delta),
-        shifted(header.analysis_start, header.text_end, delta),
-        shifted(header.analysis_end, header.text_end, delta),
+        shifted(header.data_start, info.text_end_inclusive, delta)?,
+        shifted(header.data_end, info.text_end_inclusive, delta)?,
+        shifted(header.analysis_start, info.text_end_inclusive, delta)?,
+        shifted(header.analysis_end, info.text_end_inclusive, delta)?,
     ] {
         header_bytes.extend_from_slice(field(value)?.as_bytes());
     }
@@ -611,41 +729,46 @@ fn rebuild_dataset(bytes: &[u8], info: &DatasetInfo) -> Result<(Vec<u8>, Vec<Str
         .min()
         .unwrap_or(header.text_start);
     if first_segment > 58 {
-        shift_other_offsets(&mut span[58..first_segment], header.text_end, delta)?;
+        shift_other_offsets(&mut span[58..first_segment], info.text_end_inclusive, delta)?;
     }
     Ok((span, notes))
 }
 
 /// Apply the TEXT length delta to the offset keywords of a dataset's
-/// TEXT (and to its `$NEXTDATA`, which is dataset-relative).
+/// TEXT (and to its `$NEXTDATA`, which is dataset-relative). Refuses
+/// staging (BUG-REPORT #123) instead of wrapping an offset that sits near
+/// `usize::MAX`.
 fn shift_pairs(
     pairs: &[(String, String)],
     text_end: usize,
     delta: isize,
     nextdata: usize,
-) -> Vec<(String, String)> {
-    pairs
-        .iter()
-        .map(|(k, v)| {
-            let new_v = match k.as_str() {
-                "$BEGINDATA" | "$ENDDATA" | "$BEGINANALYSIS" | "$ENDANALYSIS" | "$BEGINSTEXT"
-                | "$ENDSTEXT" => v
-                    .trim()
-                    .parse::<usize>()
-                    .map(|n| shifted(n, text_end, delta).to_string())
-                    .unwrap_or_else(|_| v.clone()),
-                "$NEXTDATA" => {
-                    if nextdata == 0 {
-                        v.clone()
-                    } else {
-                        (nextdata as isize + delta).max(0).to_string()
-                    }
+) -> Result<Vec<(String, String)>, String> {
+    let mut out = Vec::with_capacity(pairs.len());
+    for (k, v) in pairs {
+        // Offset keywords are case-insensitive (Bug #124).
+        let key = k.trim().to_ascii_uppercase();
+        let new_v = match key.as_str() {
+            "$BEGINDATA" | "$ENDDATA" | "$BEGINANALYSIS" | "$ENDANALYSIS" | "$BEGINSTEXT"
+            | "$ENDSTEXT" => match v.trim().parse::<usize>() {
+                // Unparseable values keep the pre-existing fallback (left
+                // alone); a parseable value that overflows when shifted
+                // refuses staging instead of wrapping.
+                Ok(n) => shifted(n, text_end, delta)?.to_string(),
+                Err(_) => v.clone(),
+            },
+            "$NEXTDATA" => {
+                if nextdata == 0 {
+                    v.clone()
+                } else {
+                    (nextdata as isize + delta).max(0).to_string()
                 }
-                _ => v.clone(),
-            };
-            (k.clone(), new_v)
-        })
-        .collect()
+            }
+            _ => v.clone(),
+        };
+        out.push((k.clone(), new_v));
+    }
+    Ok(out)
 }
 
 /// Shift the 8-byte numeric fields in a header's OTHER region that point
@@ -668,8 +791,16 @@ fn shift_other_offsets(region: &mut [u8], text_end: usize, delta: isize) -> Resu
             let value: usize = trimmed
                 .parse()
                 .map_err(|_| "HEADER OTHER offset is not a number — refusing to stage".to_string())?;
-            let new_value = shifted(value, text_end, delta);
+            let new_value = shifted(value, text_end, delta)?;
             if new_value != value {
+                // BUG-REPORT #123: the field is exactly 8 bytes — a
+                // shifted value of 100_000_000 or more formats to 9+
+                // characters and used to panic in copy_from_slice.
+                if new_value >= 100_000_000 {
+                    return Err(format!(
+                        "HEADER OTHER offset {value} shifts to {new_value}, which does not fit the 8-character field — refusing to stage"
+                    ));
+                }
                 let formatted = format!("{new_value:8}");
                 region[i..i + 8].copy_from_slice(formatted.as_bytes());
             }
@@ -683,7 +814,13 @@ fn shift_other_offsets(region: &mut [u8], text_end: usize, delta: isize) -> Resu
 }
 
 /// The staged file: what to open, and what changed to get there.
+/// (`Debug` so tests can `expect_err` on `stage_fcs_bytes` results —
+/// BUG-REPORT #123 pins.)
+#[derive(Debug)]
 struct StagedFcs {
+    /// The staged bytes — empty when `staged` is false (BUG-REPORT #125):
+    /// a clean file is opened in place from its original path, so holding
+    /// a full clone of it here doubles the file's memory for nothing.
     bytes: Vec<u8>,
     /// True when `bytes` differ from the original file.
     staged: bool,
@@ -734,7 +871,7 @@ fn stage_fcs_bytes(original: &[u8], original_path: &Path) -> Result<StagedFcs, S
     }
     if !needs_rebuild {
         return Ok(StagedFcs {
-            bytes: original.to_vec(),
+            bytes: Vec::new(),
             staged: false,
             normalisations,
             version,
@@ -803,8 +940,11 @@ fn read_fcs_sample(path: &str) -> Result<ReadFcsSample, String> {
     if !original_path.is_file() {
         return Err(format!("No file at “{path}” — check the path and ask again."));
     }
-    let original = std::fs::read(original_path)
-        .map_err(|e| format!("Cannot read FCS file “{path}”: {e}"))?;
+    let original = crate::flow_store::read_file_capped(
+        original_path,
+        crate::flow_store::MAX_FLOW_FILE_BYTES,
+        "FCS",
+    )?;
     let staged = stage_fcs_bytes(&original, original_path)?;
     let open_path: PathBuf;
     let mut staged_file: Option<PathBuf> = None;
@@ -948,6 +1088,20 @@ pub fn import_fcs_file(
     store: &FlowStore,
 ) -> Result<FcsImportSummary, String> {
     let sample = read_fcs_sample(path)?;
+    import_fcs_sample(sample, path, sample_id, name, store)
+}
+
+/// Insert an already-parsed sample into the event store and return the
+/// import summary. Split out of `import_fcs_file` so the async command
+/// can parse on the blocking pool and insert afterwards — the insert
+/// itself does no I/O, just a lock + memcpys.
+pub(crate) fn import_fcs_sample(
+    sample: ReadFcsSample,
+    path: &str,
+    sample_id: Option<String>,
+    name: Option<String>,
+    store: &FlowStore,
+) -> Result<FcsImportSummary, String> {
     let sample_id = sample_id
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| default_sample_id(Path::new(path)));
@@ -978,14 +1132,25 @@ pub fn import_fcs_file(
 /// Tauri command: import an FCS file into the flow event store. The
 /// reader is opt-in (the flow toggle gates the MCP tool and any UI entry);
 /// the command itself only runs when something calls it.
+///
+/// Async with `spawn_blocking` (BUG-REPORT #125): the `fs::read` +
+/// staging + Polars parse run on the blocking pool, never the main
+/// thread — a sync read of a file under a TCC-protected folder can block
+/// in `open()` on the consent prompt and wedge the whole app (see
+/// `read_text` in `main.rs`, seq 248). The store insert afterwards does
+/// no I/O.
 #[tauri::command]
-pub fn flow_import_fcs(
+pub async fn flow_import_fcs(
     state: tauri::State<'_, FlowStore>,
     path: String,
     sample_id: Option<String>,
     name: Option<String>,
 ) -> Result<FcsImportSummary, String> {
-    import_fcs_file(&path, sample_id, name, &state)
+    let read_path = path.clone();
+    let sample = tokio::task::spawn_blocking(move || read_fcs_sample(&read_path))
+        .await
+        .map_err(|e| e.to_string())??;
+    import_fcs_sample(sample, &path, sample_id, name, &state)
 }
 
 #[cfg(test)]
@@ -1204,6 +1369,30 @@ mod tests {
     }
 
     #[test]
+    fn bug134_exclusive_text_end_equal_data_start_preserves_data() {
+        // BUG-REPORT #134 (Plane seq 620, 2.0.14): synthetic FCS 3.1
+        // fixture whose HEADER TEXT end is EXCLUSIVE and equals DATA
+        // start (text 58..257 inclusive, exclusive end 258, DATA
+        // 258..273). The short $BYTEORD "1,2" forces staging, i.e. the
+        // rebuild path. Pre-fix, rebuild_dataset splices
+        // text_at..text_end + 1 and deletes DATA byte 0 while shifted()
+        // leaves data_start unshifted, so every event misdecodes.
+        // FS = [100, 200, 300, 400], SS = [1000, 2000, 3000, 4000],
+        // int16 LE, interleaved per event.
+        let sample = read_fcs_sample(&fixture("bug134-exclusive-text-end.fcs"))
+            .expect("exclusive text_end == data_start must stage and open");
+        assert_eq!(sample.version, "FCS3.1");
+        assert_eq!(sample.event_count, 4);
+        assert_eq!(sample.columns[0], vec![100.0, 200.0, 300.0, 400.0]);
+        assert_eq!(sample.columns[1], vec![1000.0, 2000.0, 3000.0, 4000.0]);
+        assert!(
+            sample.normalisations.iter().any(|n| n.contains("$BYTEORD")),
+            "the file must have been staged (short $BYTEORD): {:?}",
+            sample.normalisations
+        );
+    }
+
+    #[test]
     fn f1c_blank_analysis_offsets_are_normalised() {
         // Blank (space-filled) HEADER ANALYSIS offsets: FCS §3.8 allows
         // them; the crate's header parser fails on them.
@@ -1313,6 +1502,224 @@ mod tests {
         assert!(err.contains("No file at"), "missing file must say so: {err}");
     }
 
+    // ── BUG-REPORT #123: staging panics on crafted offsets ──────────────
+    //
+    // Synthetic malformed fixtures built in memory (never a real user's
+    // FCS file). Each case panicked on the old code and must now fail
+    // with a clear refusal error instead.
+
+    /// Build a minimal synthetic FCS file: 58-byte HEADER, an optional
+    /// gap (the OTHER region) between HEADER and TEXT, TEXT serialised
+    /// from `pairs`, then `data` bytes. `$BEGINDATA`/`$ENDDATA` are
+    /// filled in from the computed layout unless already present in
+    /// `pairs` (an explicit value wins, so crafted offsets can be
+    /// injected). `header_data` overrides the HEADER DATA fields
+    /// (`None` = the computed, consistent values).
+    fn synth_fcs(
+        pairs: Vec<(String, String)>,
+        gap: &[u8],
+        data: &[u8],
+        header_data: Option<(usize, usize)>,
+    ) -> Vec<u8> {
+        let text_start = 58 + gap.len();
+        let mut data_start = text_start + 2;
+        let mut data_end = data_start;
+        let mut text = Vec::new();
+        for _ in 0..10 {
+            let mut full: Vec<(String, String)> = pairs.clone();
+            if !full.iter().any(|(k, _)| k == "$BEGINDATA") {
+                full.push(("$BEGINDATA".to_string(), data_start.to_string()));
+            }
+            if !full.iter().any(|(k, _)| k == "$ENDDATA") {
+                full.push(("$ENDDATA".to_string(), data_end.to_string()));
+            }
+            text = serialise_text(b'/', &full);
+            let new_start = text_start + text.len();
+            let new_end = new_start + data.len().saturating_sub(1);
+            if new_start == data_start && new_end == data_end {
+                break;
+            }
+            data_start = new_start;
+            data_end = new_end;
+        }
+        let text_end = text_start + text.len() - 1;
+        let (hds, hde) = header_data.unwrap_or((data_start, data_end));
+        let mut out = Vec::new();
+        out.extend_from_slice(b"FCS3.0    ");
+        for v in [text_start, text_end, hds, hde, 0, 0] {
+            out.extend_from_slice(format!("{v:8}").as_bytes());
+        }
+        out.extend_from_slice(gap);
+        out.extend_from_slice(&text);
+        out.extend_from_slice(data);
+        out
+    }
+
+    fn bug123_pairs() -> Vec<(String, String)> {
+        vec![
+            ("$DATATYPE".to_string(), "I".to_string()),
+            ("$PAR".to_string(), "1".to_string()),
+            ("$P1B".to_string(), "16".to_string()),
+            ("$TOT".to_string(), "1".to_string()),
+        ]
+    }
+
+    fn bug123_stage(bytes: &[u8]) -> Result<StagedFcs, String> {
+        stage_fcs_bytes(bytes, Path::new("sample.lmd"))
+    }
+
+    #[test]
+    fn bug123_nextdata_before_text_end_is_refused_not_panic() {
+        // (1) $NEXTDATA points inside TEXT: the old splice panicked
+        // out of bounds (text_to past the end of the span).
+        let mut pairs = bug123_pairs();
+        pairs.push(("$COMMENT".to_string(), "x".repeat(64)));
+        pairs.push(("$NEXTDATA".to_string(), "100".to_string()));
+        let bytes = synth_fcs(pairs, &[], &[0, 0], None);
+        let err = inspect_chain(&bytes)
+            .expect_err("$NEXTDATA before TEXT end must be refused in inspect_chain");
+        assert!(err.contains("$NEXTDATA"), "refusal must name $NEXTDATA: {err}");
+        let err = bug123_stage(&bytes)
+            .expect_err("staging must refuse, not panic, on $NEXTDATA before TEXT end");
+        assert!(err.contains("$NEXTDATA"), "staging refusal must name $NEXTDATA: {err}");
+    }
+
+    #[test]
+    fn bug123_text_start_inside_header_is_refused_not_panic() {
+        // (2) header.text_start = 10 (< 58): the old span[..58] copy
+        // panicked once the splice had shortened the span below 58.
+        // The TEXT segment here is space-delimited by construction (the
+        // HEADER offset fields are space-padded numbers), so the old
+        // inspect_chain parsed it and reached the panic in staging.
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"FCS3.0    ");
+        for v in [10usize, 58, 0, 0, 0, 0] {
+            bytes.extend_from_slice(format!("{v:8}").as_bytes());
+        }
+        bytes.push(b' ');
+        assert_eq!(bytes.len(), 59);
+        let err = inspect_chain(&bytes)
+            .expect_err("text_start inside the HEADER must be refused in inspect_chain");
+        assert!(
+            err.contains("TEXT start") && err.contains("58"),
+            "refusal must name the TEXT start and the 58-byte HEADER: {err}"
+        );
+        let err = bug123_stage(&bytes)
+            .expect_err("staging must refuse, not panic, on text_start inside the HEADER");
+        assert!(err.contains("TEXT start"), "staging refusal must name the TEXT start: {err}");
+
+        // The same panic site, hit directly: a forged DatasetInfo with
+        // text_start < 58 must be refused by rebuild_dataset itself.
+        let info = DatasetInfo {
+            base: 0,
+            header: HeaderView {
+                version: "FCS3.0".to_string(),
+                text_start: 10,
+                text_end: 58,
+                data_start: 0,
+                data_end: 0,
+                analysis_start: 0,
+                analysis_end: 0,
+                blank_fields: Vec::new(),
+            },
+            delimiter: b'/',
+            pairs: vec![("$DATATYPE".to_string(), "I".to_string())],
+            // One less than header.text_end (58): the inclusive end of the
+            // TEXT segment per the field's documented semantics (#134).
+            // rebuild_dataset refuses this forged info on text_start < 58
+            // before ever reading this field; the value only has to be
+            // coherent, not load-bearing.
+            text_end_inclusive: 57,
+            nextdata: 0,
+            span_end: 59,
+        };
+        let err = rebuild_dataset(&bytes, &info)
+            .expect_err("rebuild_dataset must refuse text_start inside the HEADER");
+        assert!(err.contains("TEXT start"), "rebuild refusal must name the TEXT start: {err}");
+    }
+
+    #[test]
+    fn bug123_other_offset_past_8_chars_is_refused_not_panic() {
+        // (3) An OTHER offset of 99_999_999 shifted by the +4 bytes of
+        // the short-$BYTEORD normalisation ("1,2" -> "1,2,3,4") becomes
+        // 100_000_003, which formats to 9 characters — the old
+        // copy_from_slice panicked.
+        let mut gap = b"99999999".to_vec();
+        gap.extend(std::iter::repeat(b' ').take(34));
+        let mut pairs = bug123_pairs();
+        pairs.push(("$BYTEORD".to_string(), "1,2".to_string()));
+        let bytes = synth_fcs(pairs, &gap, &[0, 0], None);
+        let err = bug123_stage(&bytes)
+            .expect_err("staging must refuse, not panic, on an OTHER offset past 8 chars");
+        assert!(
+            err.contains("OTHER") && err.contains("100000003"),
+            "refusal must name the OTHER offset and its shifted value: {err}"
+        );
+
+        // The same site, hit directly.
+        let mut region = *b"99999999";
+        let err = shift_other_offsets(&mut region, 0, 1)
+            .expect_err("shift_other_offsets must refuse a value past 8 chars");
+        assert!(err.contains("100000000"), "refusal must name the shifted value: {err}");
+        let mut region = *b"99999998";
+        shift_other_offsets(&mut region, 0, 1).expect("99_999_998 + 1 still fits 8 chars");
+        assert_eq!(&region, b"99999999");
+    }
+
+    #[test]
+    fn bug123_shifted_overflow_is_refused_not_panic() {
+        // (4) $BEGINDATA/$ENDDATA near usize::MAX, shifted by the +2
+        // bytes of the short-$BYTEORD normalisation: the old unchecked
+        // `value + delta` panicked in debug (wrapped in release).
+        let mut pairs = bug123_pairs();
+        pairs.push(("$BYTEORD".to_string(), "1,2".to_string()));
+        pairs.push(("$BEGINDATA".to_string(), usize::MAX.to_string()));
+        pairs.push(("$ENDDATA".to_string(), usize::MAX.to_string()));
+        let bytes = synth_fcs(pairs, &[], &[0, 0], Some((0, 0)));
+        let err = bug123_stage(&bytes)
+            .expect_err("staging must refuse, not panic, on an overflowing offset shift");
+        assert!(err.contains("overflows"), "refusal must name the overflow: {err}");
+
+        // The helper itself: checked_add, no wrap, no panic.
+        assert_eq!(shifted(0, 100, 5).unwrap(), 0);
+        assert_eq!(shifted(50, 100, 5).unwrap(), 50);
+        assert_eq!(shifted(200, 100, 5).unwrap(), 205);
+        assert_eq!(shifted(200, 100, -50).unwrap(), 150);
+        assert!(shifted(usize::MAX, 0, 1).is_err());
+        assert!(shifted(usize::MAX - 1, 0, 2).is_err());
+    }
+    /// BUG-REPORT #125 (NEW, High): `parse_header` must not leak the first
+    /// 6 bytes of a non-FCS file into its error — those bytes are file
+    /// content (potentially a protected or binary file's head) and the
+    /// error travels over IPC/MCP. Pre-fix FAIL: the error quotes the raw
+    /// bytes (`found "SECR3T"`).
+    #[test]
+    fn bug125_parse_header_redacts_raw_bytes() {
+        let mut bytes = vec![b' '; 64];
+        bytes[..6].copy_from_slice(b"SECR3T");
+        let err = parse_header(&bytes, 0).expect_err("non-FCS bytes must fail");
+        assert!(err.contains("Not an FCS file"), "must name the refusal: {err}");
+        assert!(!err.contains("SECR3T"), "raw file bytes must not leak into the error: {err}");
+    }
+
+    /// BUG-REPORT #125: staging a clean `.fcs` file must not clone the
+    /// whole buffer — `StagedFcs.bytes` stays empty and the reader opens
+    /// the original file in place. Pre-fix FAIL: `bytes` holds the full
+    /// clone of the file.
+    #[test]
+    fn bug125_stage_fcs_bytes_does_not_clone_clean_file() {
+        let path = fixture("int-10_events_6_parameters.fcs");
+        let original = std::fs::read(&path).expect("smoke fixture reads");
+        let staged =
+            stage_fcs_bytes(&original, Path::new(&path)).expect("clean .fcs stages");
+        assert!(!staged.staged, "a clean .fcs file needs no staging");
+        assert!(
+            staged.bytes.is_empty(),
+            "an unstaged file must not be cloned into `bytes` ({} bytes held)",
+            staged.bytes.len()
+        );
+    }
+
     /// Spot-check against the shared public corpus (not committed): runs
     /// only when the corpus is present, so CI stays green without it.
     /// Values below are independent Python/flowio decodes of the same
@@ -1367,5 +1774,240 @@ mod tests {
         let stop = corpus("data_stop_offset_discrepancy_example.fcs").expect("stop file in corpus");
         let err = read_fcs_sample(&stop).expect_err("stop-offset discrepancy must be refused");
         assert!(err.contains("disagrees"), "stop refusal must name the disagreement: {err}");
+    }
+
+    // ── Issue 122: unbounded `1..=$PAR` loop is a main-thread CPU DoS ──
+
+    #[test]
+    fn bug122_huge_par_returns_promptly() {
+        // A ~97-byte valid-header FCS file declaring
+        // `/$DATATYPE/I/$PAR/18446744073709551615/` used to freeze the
+        // Tauri app at 100% CPU forever: `check_datatype` looped
+        // `1..=par` (a `String` alloc + linear scan per iteration) before
+        // `flow-fcs` was ever invoked. The guard must return promptly.
+        // The check runs on a thread with a bounded wait so that a
+        // regression FAILS this test instead of hanging the suite.
+        let bytes = std::fs::read(fixture("huge-par-dos.fcs")).expect("fixture must exist");
+        assert_eq!(bytes.len(), 97, "the DoS fixture is a ~90-byte file");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(inspect_chain(&bytes));
+        });
+        let result = rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("inspect_chain must return within 10s on a $PAR=usize::MAX file (Issue 122 DoS)");
+        let datasets = result.expect("the huge-$PAR file passes the guard: no $PnB keys to reject");
+        assert_eq!(datasets.len(), 1, "one dataset in the chain");
+    }
+
+    #[test]
+    fn bug122_par_width_checks_still_apply() {
+        // The per-parameter validation survives the fix: widths are still
+        // checked for every `$P<n>B` key actually present, and a `$PAR`
+        // larger than the keys present is tolerated.
+        let ok_pairs = vec![
+            ("$DATATYPE".to_string(), "I".to_string()),
+            ("$PAR".to_string(), "18446744073709551615".to_string()),
+            ("$P1B".to_string(), "16".to_string()),
+        ];
+        assert!(check_datatype(&ok_pairs, 0).is_ok(), "huge $PAR with a valid $P1B passes");
+        let bad_pairs = vec![
+            ("$DATATYPE".to_string(), "I".to_string()),
+            ("$PAR".to_string(), "18446744073709551615".to_string()),
+            ("$P1B".to_string(), "8".to_string()),
+        ];
+        let err = check_datatype(&bad_pairs, 0).expect_err("8-bit int data must still be refused");
+        assert!(err.contains("$P1B"), "refusal must name $P1B: {err}");
+        // A `$P<n>B` beyond `$PAR` was never checked by the old loop and
+        // still is not.
+        let beyond_pairs = vec![
+            ("$DATATYPE".to_string(), "I".to_string()),
+            ("$PAR".to_string(), "1".to_string()),
+            ("$P1B".to_string(), "16".to_string()),
+            ("$P2B".to_string(), "8".to_string()),
+        ];
+        assert!(check_datatype(&beyond_pairs, 0).is_ok(), "$P2B beyond $PAR=1 is ignored");
+    }
+    // ── Bug #124: case-insensitive FCS keyword matching ──────────────────
+    // FCS 2.0–3.2 keywords are case-insensitive and vendor values are
+    // often space-padded, but lookup / check_datatype / normalise_pairs /
+    // shift_pairs compared exact case-sensitive untrimmed strings, so
+    // lowercase keywords bypassed the offset/datatype guards and staged
+    // files came out with HEADER offsets shifted and TEXT offsets stale.
+
+    fn bug124_pairs(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn bug124_lookup_is_case_insensitive_and_trims_keys() {
+        let pairs = bug124_pairs(&[("$begindata", "6081"), (" $enddata ", "7000")]);
+        assert_eq!(lookup(&pairs, "$BEGINDATA"), Some("6081"));
+        assert_eq!(lookup(&pairs, "$ENDDATA"), Some("7000"));
+        assert_eq!(lookup_usize(&pairs, "$begindata").unwrap(), Some(6081));
+    }
+
+    #[test]
+    fn bug124_lowercase_offset_keywords_do_not_bypass_check_offsets() {
+        // Lowercase $begindata disagreeing with the HEADER DATA start
+        // must be refused, exactly like the uppercase form.
+        let header = HeaderView {
+            version: "FCS3.0".to_string(),
+            text_start: 58,
+            text_end: 296,
+            data_start: 5555,
+            data_end: 312,
+            analysis_start: 0,
+            analysis_end: 0,
+            blank_fields: vec![],
+        };
+        let pairs = bug124_pairs(&[("$begindata", "297"), ("$enddata", "312")]);
+        let err = check_offsets(&header, &pairs, 0)
+            .expect_err("lowercase $begindata disagreeing with HEADER must be refused");
+        assert!(err.contains("disagrees"), "refusal must name the disagreement: {err}");
+        assert!(
+            err.contains("5555") && err.contains("297"),
+            "refusal must name both offsets: {err}"
+        );
+    }
+
+    #[test]
+    fn bug124_lowercase_offset_discrepancy_file_is_refused() {
+        let err = read_fcs_sample(&fixture("bug124-lowercase-offset-discrepancy.fcs"))
+            .expect_err("lowercase offset-discrepancy fixture must be refused");
+        assert!(err.contains("disagrees"), "refusal must name the disagreement: {err}");
+        assert!(
+            err.contains("5555") && err.contains("297"),
+            "refusal must name both offsets: {err}"
+        );
+    }
+
+    #[test]
+    fn bug124_check_datatype_folds_case_and_trims_values() {
+        // Lowercase histogram $MODE bypassed the guard pre-fix (Ok).
+        let mode_c = bug124_pairs(&[
+            ("$mode", "c"),
+            ("$datatype", "I"),
+            ("$par", "1"),
+            ("$p1b", "16"),
+        ]);
+        let err =
+            check_datatype(&mode_c, 0).expect_err("lowercase $mode c must be refused");
+        assert!(err.contains("histogram"), "histogram refusal: {err}");
+        // Padded uppercase $MODE " C " likewise.
+        let mode_padded = bug124_pairs(&[("$MODE", " C "), ("$DATATYPE", "I")]);
+        assert!(
+            check_datatype(&mode_padded, 0).is_err(),
+            "padded $MODE C must be refused"
+        );
+        // Lowercase ASCII $DATATYPE bypassed the guard pre-fix (Ok).
+        let ascii_lower = bug124_pairs(&[("$datatype", "a")]);
+        let err = check_datatype(&ascii_lower, 0)
+            .expect_err("lowercase $datatype a must be refused");
+        assert!(err.contains("ASCII"), "ASCII refusal must name ASCII: {err}");
+        // Padded ASCII $DATATYPE: pre-fix this errored as "unsupported
+        // $DATATYPE \" A \"" without naming ASCII.
+        let ascii_padded = bug124_pairs(&[("$DATATYPE", " A ")]);
+        let err = check_datatype(&ascii_padded, 0)
+            .expect_err("padded $DATATYPE A must be refused");
+        assert!(err.contains("ASCII"), "ASCII refusal must name ASCII: {err}");
+        // Lowercase $datatype "i" + lowercase 24-bit $p1b: pre-fix the
+        // $p1b lookup missed, so the 24-bit data passed the guard (Ok).
+        let i24_lower =
+            bug124_pairs(&[("$datatype", "i"), ("$par", "1"), ("$p1b", "24")]);
+        let err = check_datatype(&i24_lower, 0)
+            .expect_err("lowercase 24-bit $p1b must be refused");
+        assert!(err.contains("$P1B"), "24-bit refusal must name $P1B: {err}");
+        // And valid lowercase data passes: $datatype "i", $p1b 16.
+        let ok_pairs =
+            bug124_pairs(&[("$datatype", "i"), ("$par", "1"), ("$p1b", "16")]);
+        assert!(
+            check_datatype(&ok_pairs, 0).is_ok(),
+            "lowercase valid $DATATYPE I must pass"
+        );
+    }
+
+    #[test]
+    fn bug124_normalise_pairs_folds_case_and_trims_values() {
+        // Lowercase $byteord "1,2" must normalise like the uppercase form.
+        let (out, notes) = normalise_pairs(&bug124_pairs(&[("$byteord", "1,2")]));
+        assert_eq!(lookup(&out, "$BYTEORD"), Some("1,2,3,4"));
+        assert!(notes.iter().any(|n| n.contains("$BYTEORD")), "notes: {notes:?}");
+        // Padded $BYTEORD " 2,1 " must normalise too.
+        let (out, _) = normalise_pairs(&bug124_pairs(&[("$BYTEORD", " 2,1 ")]));
+        assert_eq!(lookup(&out, "$BYTEORD"), Some("4,3,2,1"));
+        // Lowercase bare "spill" with a lowercase $spillover present:
+        // the bare keyword must be dropped, not kept.
+        let (out, notes) = normalise_pairs(&bug124_pairs(&[
+            ("spill", "FL1,FL2"),
+            ("$spillover", "2,FL1,FL2,1,0,0,1"),
+        ]));
+        assert!(
+            !out.iter()
+                .any(|(k, _)| k.eq_ignore_ascii_case("SPILL") && !k.starts_with('$')),
+            "bare spill must be dropped: {out:?}"
+        );
+        assert!(notes.iter().any(|n| n.contains("SPILL")), "notes: {notes:?}");
+        // Lowercase bare "spill" alone must be renamed to $SPILL.
+        let (out, _) = normalise_pairs(&bug124_pairs(&[("spill", "FL1,FL2")]));
+        assert!(
+            out.iter().any(|(k, _)| k == "$SPILL"),
+            "bare spill must become $SPILL: {out:?}"
+        );
+    }
+
+    #[test]
+    fn bug124_shift_pairs_shifts_lowercase_offset_keywords() {
+        let pairs = bug124_pairs(&[
+            ("$begindata", "1000"),
+            ("$enddata", "2000"),
+            ("$beginanalysis", "0"),
+            ("$nextdata", "3000"),
+        ]);
+        let shifted = shift_pairs(&pairs, 500, 10, 3000).expect("shift must succeed");
+        assert_eq!(lookup(&shifted, "$BEGINDATA"), Some("1010"));
+        assert_eq!(lookup(&shifted, "$ENDDATA"), Some("2010"));
+        assert_eq!(lookup(&shifted, "$BEGINANALYSIS"), Some("0"));
+        assert_eq!(lookup(&shifted, "$NEXTDATA"), Some("3010"));
+        // Padded values shift too.
+        let pairs = bug124_pairs(&[("$BEGINDATA", " 1000 ")]);
+        let shifted = shift_pairs(&pairs, 500, 10, 0).expect("shift must succeed");
+        assert_eq!(lookup(&shifted, "$BEGINDATA"), Some("1010"));
+    }
+
+    #[test]
+    fn bug124_lowercase_offsets_stay_aligned_when_staged() {
+        // Short $BYTEORD "1,2" forces a rebuild (+4 TEXT bytes); the
+        // staged file's TEXT $begindata/$enddata must move with the
+        // HEADER offsets. Pre-fix, HEADER moved and TEXT stayed, so the
+        // staged file was corrupt.
+        let original = std::fs::read(fixture("bug124-lowercase-staging.fcs"))
+            .expect("staging fixture must read");
+        let staged = stage_fcs_bytes(&original, Path::new("sample.fcs"))
+            .expect("staging fixture must stage");
+        assert!(staged.staged, "the short $BYTEORD must trigger a rebuild");
+        let header = parse_header(&staged.bytes, 0).expect("staged HEADER must parse");
+        let (_delim, pairs, _text_end_inclusive) =
+            parse_text(&staged.bytes, 0, header.text_start, header.text_end)
+                .expect("staged TEXT must parse");
+        let text_begin = lookup_usize(&pairs, "$BEGINDATA")
+            .expect("staged TEXT $begindata must parse")
+            .expect("staged TEXT must carry $begindata");
+        let text_end = lookup_usize(&pairs, "$ENDDATA")
+            .expect("staged TEXT $enddata must parse")
+            .expect("staged TEXT must carry $enddata");
+        assert_eq!(
+            text_begin, header.data_start,
+            "staged TEXT $begindata {text_begin} must equal HEADER DATA start {}",
+            header.data_start
+        );
+        assert_eq!(
+            text_end, header.data_end,
+            "staged TEXT $enddata {text_end} must equal HEADER DATA end {}",
+            header.data_end
+        );
     }
 }

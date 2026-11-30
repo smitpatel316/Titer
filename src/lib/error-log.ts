@@ -147,17 +147,47 @@ export function installErrorCapture(): void {
   });
 }
 
+/** An error report bound for the shell: the remote-safe message plus,
+ *  when the Extended log file preference is on, the local-only detail
+ *  (user agent + location URL). The two travel separately — the detail
+ *  is stored in the local log only and never sent to the feedback
+ *  server (#144). `extended` is absent (not empty) when the preference
+ *  is off, so callers can tell "off" from "empty". */
+export interface ErrorReport {
+  message: string;
+  extended?: string;
+}
+
+/** Split a captured error into its remote-safe message and its
+ *  local-only extended detail. Pure: no scrubbing here — the caller
+ *  scrubs the detail before handing it over. */
+export function buildErrorReport(message: string, extended?: string): ErrorReport {
+  const report: ErrorReport = { message };
+  if (extended !== undefined && extended !== "") report.extended = extended;
+  return report;
+}
+
 async function reportError(kind: ErrorKind, errorType: string, message: string, stack: string): Promise<void> {
   try {
-    // The extended log (seq 225 remainder L16): when the preference is on,
-    // the report carries the browser and location with it, so the local log
-    // file says where the error happened, not just what it was. The detail
-    // is scrubbed like everything else — no user paths leave the machine.
+    // The extended log (seq 225 remainder L16): when the preference is
+    // on, the local log file also records the browser and location, so
+    // it says where the error happened, not just what it was. The
+    // detail stays local-only — it travels in its own field and is
+    // never sent to the remote feedback server (#144). It is scrubbed
+    // like everything else, so no user paths reach even the local log.
     const extended =
       loadExtendedLog() && typeof navigator !== "undefined" && typeof location !== "undefined"
-        ? `\n[extended] ${scrubErrorText(`${navigator.userAgent} | ${location.href}`)}`
-        : "";
-    await mcpLogError({ kind, error_type: errorType, message: message + extended, stack, action: currentAction() });
+        ? scrubErrorText(`${navigator.userAgent} | ${location.href}`)
+        : undefined;
+    const report = buildErrorReport(message, extended);
+    await mcpLogError({
+      kind,
+      error_type: errorType,
+      message: report.message,
+      extended,
+      stack,
+      action: currentAction(),
+    });
   } catch {
     // Reporting must never break the app: the local log is best-effort,
     // and a failed report is not itself reported (no infinite loop).

@@ -506,8 +506,9 @@ export function saveAutoCreateInfo(on: boolean): void {
 
 // ── Extended Log File (L16) ──────────────────────────────────────────────
 
-/** Whether error reports carry the extended detail (user agent, full
- *  context) for the local log file. */
+/** Whether the local log file also records the extended detail (user
+ *  agent, full location) — local-only, never sent with error reports
+ *  (#144). */
 export const EXTENDED_LOG_KEY = "titer.extended-log";
 
 /** The event the Preferences dialog dispatches after changing the

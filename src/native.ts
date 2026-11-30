@@ -339,17 +339,25 @@ export async function copyTableToClipboard(tsv: string, html: string): Promise<v
 }
 
 /** Reads the clipboard's text and HTML forms natively on macOS (seq 439):
- *  `pbpaste` for the plain text, `pbpaste -Prefer html` for the HTML table
- *  (`read_clipboard_formats` in main.rs). Paste Special's menu-bar entry
- *  carries no page activation, so the webview's `navigator.clipboard.read()`
- *  can never succeed from it — the shell read is the only path that works
- *  there. Returns null when the clipboard holds neither form. Throws on
- *  non-macOS, where the caller falls back to the webview read. */
-export async function readClipboardFormats(): Promise<{ text: string; html: string | null } | null> {
+ *  `pbpaste` for the plain text, `pbpaste -Prefer html` for the HTML table,
+ *  `pbpaste -Prefer application/x-titer-cells` for the internal payload
+ *  (bug 129) — `read_clipboard_formats` in main.rs. Paste Special's
+ *  menu-bar entry carries no page activation, so the webview's
+ *  `navigator.clipboard.read()` can never succeed from it — the shell read
+ *  is the only path that works there. Returns null when the clipboard holds
+ *  none of the three forms. Throws on non-macOS, where the caller falls
+ *  back to the webview read. */
+export async function readClipboardFormats(): Promise<{
+  text: string;
+  html: string | null;
+  cells: string | null;
+} | null> {
   if (!isMacOs()) throw new Error("Reading the clipboard this way needs macOS.");
-  const clip = await invoke<{ text: string | null; html: string | null }>("read_clipboard_formats");
-  if (clip.text === null && clip.html === null) return null;
-  return { text: clip.text ?? "", html: clip.html };
+  const clip = await invoke<{ text: string | null; html: string | null; cells: string | null }>(
+    "read_clipboard_formats",
+  );
+  if (clip.text === null && clip.html === null && clip.cells === null) return null;
+  return { text: clip.text ?? "", html: clip.html, cells: clip.cells };
 }
 
 /** My Palettes' file in Titer's data folder: its text ("" before the first), and a new one. */
@@ -489,6 +497,9 @@ export interface ErrorLogEntry {
   app_version?: string;
   os?: string;
   sent: boolean;
+  /** Local-only extended detail (user agent + location URL, #144) —
+   *  stored in the local log, never sent to the feedback server. */
+  extended?: string;
 }
 
 /** The saved error-log entries (newest first). */
@@ -515,6 +526,8 @@ export const mcpLogError = (entry: {
   message: string;
   stack: string;
   action: string;
+  /** Local-only extended detail (#144) — stored in the local log, never sent. */
+  extended?: string;
 }) =>
   invoke<{ error_id: string; received: boolean; sent: boolean; sharing: string }>("mcp_log_error", entry);
 

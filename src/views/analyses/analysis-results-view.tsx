@@ -4,13 +4,14 @@
 // compact table per part of the result, the descriptive statistics, and the
 // notes. Numbers keep same-width digits so columns line up; everything is selectable.
 import type * as React from "react";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { CheckCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import type { Analyzed, Check, GroupDescriptives, StatRow } from "../../stats/types";
 import type { AnyAnalysisResult } from ".";
 import type { TableData, TableType } from "../../store/types";
 import { Button, cn } from "../../ui/controls";
 import { isSignificant, num, pStars, pValue } from "../../lib/format";
+import { P_VALUE_DIGITS_CHANGED_EVENT, P_VALUE_FORMAT_CHANGED_EVENT } from "../../lib/preferences";
 import { CELL_BACKGROUND_HEX, resultCellBackgroundKey, type CellBackgroundColor } from "../../lib/cell-colors";
 import { cellBackgroundMenuItems } from "../tables/grid-menu";
 import { popupMenu } from "../../native";
@@ -235,6 +236,19 @@ export function AnalysisResultsView({
   onSetCellBackground?: (key: string, color: CellBackgroundColor | null) => void;
 }) {
   const headlineP = headline(result.stats);
+  // The P-value format (Preferences ▸ Results, bug 140): every P on this
+  // page is written in it (`pValue` re-reads the preference on each render),
+  // so a changed format re-renders the open results at once.
+  const [, setPValueTick] = useState(0);
+  useEffect(() => {
+    const onPValue = () => setPValueTick((t) => t + 1);
+    window.addEventListener(P_VALUE_FORMAT_CHANGED_EVENT, onPValue);
+    window.addEventListener(P_VALUE_DIGITS_CHANGED_EVENT, onPValue);
+    return () => {
+      window.removeEventListener(P_VALUE_FORMAT_CHANGED_EVENT, onPValue);
+      window.removeEventListener(P_VALUE_DIGITS_CHANGED_EVENT, onPValue);
+    };
+  }, []);
   // Comparisons of means give their 95% CI (adjusted as their P is); ranks don't.
   // Correlations give theirs once the correlation engine emits them.
   const withCi = result.comparisons?.some((c) => c.low !== undefined) ?? false;

@@ -1,0 +1,5 @@
+# Windows checkouts default to CRLF; the plugin-isolation bootstrap must
+# stay LF-only (browsers normalize CR when hashing inline scripts, and the
+# inliner's hash is bound to the exact bytes). Without this line a Windows
+# checkout hands the build CRLF bytes (CI run 46380296712, 2.0.13).
+public/plugin-isolation.js eol=lf

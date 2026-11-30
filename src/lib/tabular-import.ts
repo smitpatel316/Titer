@@ -331,12 +331,15 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   // as an opening tag and swallow the XML through the next </t>. Every
   // <si> counts too: a self-closing <si/> is an empty string at its own
   // index (skipping it would shift every later string off by one), and
-  // an <si> may carry attributes. <rPh> phonetic-guide runs are stripped
+  // an <si> may carry attributes. The attribute match is lazy: a greedy
+  // `[^>]*` would eat the `/` of `<si />` / `<si foo="1"/>`, so the
+  // self-closing alternative never fired and the entry swallowed the
+  // next <si>...</si> instead. <rPh> phonetic-guide runs are stripped
   // first: their <t> text is pronunciation, not the visible cell string.
   const sharedStrings: string[] = [];
   const shared = await readPart("xl/sharedStrings.xml");
   if (shared !== null) {
-    for (const m of shared.matchAll(/<si(?:\s[^>]*)?(?:\/>|>([\s\S]*?)<\/si>)/g)) {
+    for (const m of shared.matchAll(/<si(?:\s[^>]*?)?(?:\/>|>([\s\S]*?)<\/si>)/g)) {
       const body = (m[1] ?? "").replace(/<rPh\b[\s\S]*?<\/rPh>/g, "");
       let text = "";
       for (const t of body.matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)) text += decodeEntities(t[1] ?? "");
@@ -418,8 +421,11 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
         const idx = parseInt(value, 10);
         row[col] = Number.isFinite(idx) ? (sharedStrings[idx] ?? "") : "";
       } else if (type === "inlineStr" || type === "str") {
+        // <rPh> phonetic-guide runs are pronunciation, not the visible
+        // string — strip them first, as the shared-strings parser does.
+        const clean = inner.replace(/<rPh\b[\s\S]*?<\/rPh>/g, "");
         let text = "";
-        for (const t of inner.matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)) text += decodeEntities(t[1] ?? "");
+        for (const t of clean.matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)) text += decodeEntities(t[1] ?? "");
         row[col] = text === "" ? decodeEntities(value) : text;
       } else if (type === "b") {
         row[col] = value === "1" || value.toLowerCase() === "true" ? "TRUE" : "FALSE";

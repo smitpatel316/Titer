@@ -29,7 +29,7 @@ import { paletteOf } from "../../lib/palettes";
 import { computeGroupedDEG } from "../../lib/deg";
 import { useAnalysis, useAnalyses } from "../analyses/use-analysis";
 import { infoSheetsOf, resolveGraphOptions } from "../../lib/info-sheets";
-import { axisKind, choosableSets, GRAPHS, graphSeriesDataset, hasValueAxis, plotColumns } from ".";
+import { axisKind, choosableSets, GRAPHS, graphHasValueAxis, graphSeriesDataset, plotColumns } from ".";
 import { isFlowGraphType, withFlowPopulations } from "./flow-plots";
 import { listSamples } from "../../flow/store";
 import { readFlowSample, type FlowSampleRef } from "../../flow/sample";
@@ -50,7 +50,15 @@ import { addLogisticCurve as addAnalysisLogisticCurve } from "./fitted-curve";
 import { useStartAnalysis } from "../analyses/use-analysis-launcher";
 import { loadPlotly } from "./plotly";
 import { fitZoom } from "../../store/use-layout";
-import { GRAPH_ALERTS_CHANGED_EVENT, loadGraphAlerts } from "../../lib/preferences";
+import {
+  DEFAULT_FONT_CHANGED_EVENT,
+  GRAPH_ALERTS_CHANGED_EVENT,
+  loadDefaultFont,
+  loadGraphAlerts,
+  P_VALUE_DIGITS_CHANGED_EVENT,
+  P_VALUE_FORMAT_CHANGED_EVENT,
+  type DefaultFont,
+} from "../../lib/preferences";
 import { graphAlertsFor } from "../../lib/graph-alerts";
 import { AddFloatingNoteButton, FloatingNotesLayer } from "../../components/floating-notes";
 import { DrawingObjectsLayer } from "../../components/drawing-objects";
@@ -106,6 +114,27 @@ export function GraphView({ node }: { node: ProjectNode }) {
     const onChange = () => setGraphAlerts(loadGraphAlerts());
     window.addEventListener(GRAPH_ALERTS_CHANGED_EVENT, onChange);
     return () => window.removeEventListener(GRAPH_ALERTS_CHANGED_EVENT, onChange);
+  }, []);
+  // The default font (Preferences ▸ Appearance, bug 140): the chart's
+  // text is set in it — re-read at once, and the draw below re-runs.
+  const [defaultFont, setDefaultFont] = React.useState<DefaultFont>(loadDefaultFont);
+  React.useEffect(() => {
+    const onFont = () => setDefaultFont(loadDefaultFont());
+    window.addEventListener(DEFAULT_FONT_CHANGED_EVENT, onFont);
+    return () => window.removeEventListener(DEFAULT_FONT_CHANGED_EVENT, onFont);
+  }, []);
+  // The P-value format (Preferences ▸ Results, bug 140): bracket labels
+  // and regression notes write P values in it — re-read at once, and the
+  // draw below re-runs.
+  const [pValueTick, setPValueTick] = React.useState(0);
+  React.useEffect(() => {
+    const onPValue = () => setPValueTick((t) => t + 1);
+    window.addEventListener(P_VALUE_FORMAT_CHANGED_EVENT, onPValue);
+    window.addEventListener(P_VALUE_DIGITS_CHANGED_EVENT, onPValue);
+    return () => {
+      window.removeEventListener(P_VALUE_FORMAT_CHANGED_EVENT, onPValue);
+      window.removeEventListener(P_VALUE_DIGITS_CHANGED_EVENT, onPValue);
+    };
   }, []);
   // The project's info sheets, for the live `{{Constant}}` hooks below.
   const sheets = React.useMemo(() => infoSheetsOf(nodes, rootOrder), [nodes, rootOrder]);
@@ -925,7 +954,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
               labelPlotGeometry(fig.data, fig.layout, options),
             ).map((label) => labelOnAxes(label, scaled, options, !!horizontal));
       if (labels.length) fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...labels];
-      if (hasValueAxis(family) && options.refLines?.length) {
+      if (graphHasValueAxis(type, options, atValues) && options.refLines?.length) {
         const { shapes, annotations } = refLineParts(options, !!horizontal);
         fig.layout.shapes = [...((fig.layout.shapes as unknown[]) ?? []), ...shapes];
         fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...annotations];
@@ -996,6 +1025,8 @@ export function GraphView({ node }: { node: ProjectNode }) {
     selected,
     glRatio,
     graphAlerts,
+    defaultFont,
+    pValueTick,
   ]);
 
   // Frees Plotly's resources when the chart disappears (no data, or leaving the view).

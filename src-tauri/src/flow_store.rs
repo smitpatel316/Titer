@@ -65,6 +65,7 @@
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -85,6 +86,50 @@ const BYTES_PER_VALUE: u64 = 4;
 /// run, so a future memmap2 load maps the file and slices per column.
 const SIDECAR_MAGIC: &[u8; 4] = b"TFCS";
 const SIDECAR_HEADER_LEN: usize = 12;
+
+/// Largest single file the flow reader / sidecar loader will read into
+/// RAM (BUG-REPORT #125): FCS files are legitimately large, but an
+/// unbounded `fs::read` lets a crafted path OOM the app — the size is
+/// checked from metadata first, so the bytes are never read.
+pub(crate) const MAX_FLOW_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+/// Refuse a file whose metadata length is over `max_bytes` — the caller
+/// never reads a byte of it. `what` names the file kind in the error.
+pub(crate) fn check_file_size(len: u64, max_bytes: u64, what: &str) -> Result<(), String> {
+    if len > max_bytes {
+        return Err(format!(
+            "The {what} file is {len} bytes, over the {max_bytes} byte limit — refusing to read it into memory."
+        ));
+    }
+    Ok(())
+}
+
+/// Read a whole file, capped: the metadata length is checked first, so
+/// an over-limit file is refused without reading it.
+pub(crate) fn read_file_capped(path: &Path, max_bytes: u64, what: &str) -> Result<Vec<u8>, String> {
+    let display = path.display();
+    let len = std::fs::metadata(path).map_err(|e| format!("Cannot read {what} file “{display}”: {e}"))?.len();
+    check_file_size(len, max_bytes, what)?;
+    std::fs::read(path).map_err(|e| format!("Cannot read {what} file “{display}”: {e}"))
+}
+
+/// Refuse any sidecar path that is not a `.tfcs` file (BUG-REPORT #125):
+/// `flow_load_sample_file` reads the file straight into RAM and parses
+/// it as columns — without this gate it would read an arbitrary file.
+pub(crate) fn check_tfcs_extension(path: &str) -> Result<(), String> {
+    let is_tfcs = Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("tfcs"))
+        .unwrap_or(false);
+    if is_tfcs {
+        Ok(())
+    } else {
+        Err(format!(
+            "“{path}” is not a .tfcs sidecar file — flow_load_sample_file only reads .tfcs files."
+        ))
+    }
+}
 
 /// One parameter's stats: min/max/mean over its finite values. `count` is
 /// the finite count; min/max/mean are null when the parameter has no finite
@@ -301,6 +346,29 @@ impl Default for FlowStore {
     }
 }
 
+impl FlowStoreInner {
+    /// Evict least-recently-used samples until the store fits its budget.
+    /// The loop always leaves at least the `keep_id` sample behind.
+    fn evict_lru_until_fit(&mut self, keep_id: &str) {
+        while self.bytes > self.budget_bytes && self.samples.len() > 1 {
+            let lru = self
+                .samples
+                .iter()
+                .filter(|(id, _)| id.as_str() != keep_id)
+                .min_by_key(|(_, s)| s.last_used)
+                .map(|(id, _)| id.clone());
+            match lru {
+                Some(id) => {
+                    if let Some(evicted) = self.samples.remove(&id) {
+                        self.bytes -= evicted.info.bytes;
+                    }
+                }
+                None => break,
+            }
+        }
+    }
+}
+
 impl FlowStore {
     pub fn with_budget(budget_bytes: u64) -> Self {
         Self {
@@ -404,22 +472,7 @@ impl FlowStore {
         inner.bytes += bytes;
         // Evict least-recently-used samples until the store fits its budget.
         // The loop always leaves at least the sample just loaded behind.
-        while inner.bytes > inner.budget_bytes && inner.samples.len() > 1 {
-            let lru = inner
-                .samples
-                .iter()
-                .filter(|(id, _)| id.as_str() != sample_id)
-                .min_by_key(|(_, s)| s.last_used)
-                .map(|(id, _)| id.clone());
-            match lru {
-                Some(id) => {
-                    if let Some(evicted) = inner.samples.remove(&id) {
-                        inner.bytes -= evicted.info.bytes;
-                    }
-                }
-                None => break,
-            }
-        }
+        inner.evict_lru_until_fit(sample_id);
         Ok(info)
     }
 
@@ -521,38 +574,42 @@ impl FlowStore {
         source: String,
     ) -> Result<FlowCompensationState, String> {
         let mut inner = self.samples.lock().map_err(|_| "Flow store lock is poisoned.".to_string())?;
-        // Split borrows: `sample` borrows `samples` while `bytes` is a
-        // separate borrow, so charging bytes alongside the sample edit
-        // is not a double mutable borrow of `inner` (E0499).
-        let FlowStoreInner { samples, bytes, .. } = &mut *inner;
-        let Some(sample) = samples.get_mut(sample_id) else {
-            return Err(format!("flow store: sample “{sample_id}” is not loaded"));
+        let state = {
+            // Split borrows: `sample` borrows `samples` while `bytes` is a
+            // separate borrow, so charging bytes alongside the sample edit
+            // is not a double mutable borrow of `inner` (E0499).
+            let FlowStoreInner { samples, bytes, .. } = &mut *inner;
+            let Some(sample) = samples.get_mut(sample_id) else {
+                return Err(format!("flow store: sample “{sample_id}” is not loaded"));
+            };
+            validate_spillover(&fluorochromes, &matrix, &sample.param_names)?;
+            let inverse = invert_matrix(&matrix)?;
+            let compensated_columns =
+                compensate_fluorochrome_columns(&sample.columns, &sample.param_names, &fluorochromes, &inverse)?;
+            if let Some(old) = &sample.compensated {
+                let old_bytes = sample.info.event_count as u64 * old.fluorochromes.len() as u64 * BYTES_PER_VALUE;
+                *bytes -= old_bytes;
+                sample.info.bytes -= old_bytes;
+            }
+            let new_bytes = sample.info.event_count as u64 * fluorochromes.len() as u64 * BYTES_PER_VALUE;
+            sample.compensated =
+                Some(Compensated { fluorochromes: fluorochromes.clone(), columns: compensated_columns });
+            sample.compensation =
+                FlowCompensationState { fluorochromes, spillover: matrix, inverse, source, applied: true };
+            // The base changed: every transformed column recomputes from the
+            // new compensated columns (#117) — the byte count is unchanged
+            // (same parameters transformed, same lengths).
+            sample.recompute_transformed()?;
+            sample.info.bytes += new_bytes;
+            *bytes += new_bytes;
+            sample.last_used = Instant::now();
+            sample.compensation.clone()
         };
-        validate_spillover(&fluorochromes, &matrix, &sample.param_names)?;
-        let inverse = invert_matrix(&matrix)?;
-        let compensated_columns = compensate_fluorochrome_columns(&sample.columns, &sample.param_names, &fluorochromes, &inverse)?;
-        if let Some(old) = &sample.compensated {
-            let old_bytes = sample.info.event_count as u64 * old.fluorochromes.len() as u64 * BYTES_PER_VALUE;
-            *bytes -= old_bytes;
-            sample.info.bytes -= old_bytes;
-        }
-        let new_bytes = sample.info.event_count as u64 * fluorochromes.len() as u64 * BYTES_PER_VALUE;
-        sample.compensated = Some(Compensated { fluorochromes: fluorochromes.clone(), columns: compensated_columns });
-        sample.compensation = FlowCompensationState {
-            fluorochromes,
-            spillover: matrix,
-            inverse,
-            source,
-            applied: true,
-        };
-        // The base changed: every transformed column recomputes from the
-        // new compensated columns (#117) — the byte count is unchanged
-        // (same parameters transformed, same lengths).
-        sample.recompute_transformed()?;
-        sample.info.bytes += new_bytes;
-        *bytes += new_bytes;
-        sample.last_used = Instant::now();
-        Ok(sample.compensation.clone())
+        // #135: compensation charges new bytes on top of the raw columns,
+        // so run the same LRU eviction loop insert() runs — never the
+        // sample just compensated.
+        inner.evict_lru_until_fit(sample_id);
+        Ok(state)
     }
 
     /// A sample's compensation state, or None when it isn't loaded.
@@ -666,7 +723,16 @@ fn invert_matrix(matrix: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, String> {
             }
         }
     }
-    Ok(aug.iter().map(|row| row[n..].to_vec()).collect())
+    let inverse: Vec<Vec<f64>> = aug.iter().map(|row| row[n..].to_vec()).collect();
+    // #135: ill-scaled finite matrices can overflow mid-elimination, so
+    // the inverse itself must be finite — Inf/NaN entries would poison
+    // every compensated event.
+    if inverse.iter().flatten().any(|v| !v.is_finite()) {
+        return Err(
+            "A compensation matrix must invert to finite numbers: it is too ill-scaled to invert safely.".to_string()
+        );
+    }
+    Ok(inverse)
 }
 
 /// Validate a spillover matrix against a sample's parameters: the
@@ -790,8 +856,15 @@ pub fn flow_load_sample(
 /// the file's parameter count must match `param_names`, and its length must
 /// be exactly the header + the columns — a truncated or padded file is
 /// refused, not read halfway.
+///
+/// Async with `spawn_blocking` (BUG-REPORT #125): the `fs::read` + parse
+/// run on the blocking pool, never the main thread — a sync read of a file
+/// under ~/Documents (or ~/Desktop, ~/Downloads) can block in `open()` on
+/// a macOS TCC consent prompt and wedge the whole app (see `read_text` in
+/// `main.rs`, seq 248). Only `.tfcs` files are read, and the read is
+/// capped at `MAX_FLOW_FILE_BYTES`.
 #[tauri::command]
-pub fn flow_load_sample_file(
+pub async fn flow_load_sample_file(
     state: tauri::State<'_, FlowStore>,
     sample_id: String,
     path: String,
@@ -799,9 +872,16 @@ pub fn flow_load_sample_file(
     name: Option<String>,
     source_path: Option<String>,
 ) -> Result<FlowSampleInfo, String> {
-    let bytes = fs::read(&path).map_err(|e| format!("Cannot read sidecar file “{path}”: {e}"))?;
-    let columns = parse_sidecar(&bytes, param_names.len())
-        .map_err(|e| format!("Sidecar file “{path}” is not a valid .tfcs file: {e}"))?;
+    check_tfcs_extension(&path)?;
+    let param_count = param_names.len();
+    let read_path = path.clone();
+    let columns = tokio::task::spawn_blocking(move || {
+        let bytes = read_file_capped(Path::new(&read_path), MAX_FLOW_FILE_BYTES, "sidecar")?;
+        parse_sidecar(&bytes, param_count)
+            .map_err(|e| format!("Sidecar file “{read_path}” is not a valid .tfcs file: {e}"))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     state.insert(&sample_id, name, source_path.or(Some(path)), param_names, columns)
 }
 
@@ -815,7 +895,12 @@ fn parse_sidecar(bytes: &[u8], param_count: usize) -> Result<Vec<Vec<f32>>, Stri
     if file_params != param_count {
         return Err(format!("file holds {file_params} parameters, expected {param_count}"));
     }
-    let expected = SIDECAR_HEADER_LEN + file_params * event_count * 4;
+    // #135: checked arithmetic — the unchecked product wraps on
+    // 32-bit targets (and on 64-bit for 2^31 x 2^31 x 4), passing a
+    // 12-byte header as a valid multi-gigabyte sidecar.
+    let overflow_err = || "sidecar dimensions overflow the file size: refusing an oversized sidecar".to_string();
+    let data_bytes = file_params.checked_mul(event_count).and_then(|n| n.checked_mul(4)).ok_or_else(&overflow_err)?;
+    let expected = SIDECAR_HEADER_LEN.checked_add(data_bytes).ok_or_else(&overflow_err)?;
     if bytes.len() != expected {
         return Err(format!(
             "file is {} bytes, expected {expected} for {file_params} parameters × {event_count} events",
@@ -824,11 +909,14 @@ fn parse_sidecar(bytes: &[u8], param_count: usize) -> Result<Vec<Vec<f32>>, Stri
     }
     let mut columns = Vec::with_capacity(file_params);
     for p in 0..file_params {
-        let start = SIDECAR_HEADER_LEN + p * event_count * 4;
+        let start = SIDECAR_HEADER_LEN
+            .checked_add(p.checked_mul(event_count).and_then(|n| n.checked_mul(4)).ok_or_else(&overflow_err)?)
+            .ok_or_else(&overflow_err)?;
         let mut column = Vec::with_capacity(event_count);
         for i in 0..event_count {
-            let at = start + i * 4;
-            column.push(f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()));
+            let at = start.checked_add(i.checked_mul(4).ok_or_else(&overflow_err)?).ok_or_else(&overflow_err)?;
+            let end = at.checked_add(4).ok_or_else(&overflow_err)?;
+            column.push(f32::from_le_bytes(bytes[at..end].try_into().unwrap()));
         }
         columns.push(column);
     }
@@ -1073,6 +1161,41 @@ mod tests {
         truncated.truncate(truncated.len() - 4);
         assert!(parse_sidecar(&truncated, 3).is_err());
         assert!(parse_sidecar(include_bytes!("../../tests/testdata/flow-sample-1.tfcs"), 2).is_err());
+    }
+
+    /// BUG-REPORT #125 (NEW, High): `flow_load_sample_file` only reads
+    /// `.tfcs` sidecars — any other extension is refused before a single
+    /// byte is read. Pre-fix FAIL: the gate does not exist, so a
+    /// non-`.tfcs` path is accepted.
+    #[test]
+    fn bug125_load_sample_file_rejects_non_tfcs() {
+        assert!(check_tfcs_extension("sample.tfcs").is_ok());
+        assert!(check_tfcs_extension("SAMPLE.TFCS").is_ok());
+        for bad in ["sample.txt", "sample.fcs", "sample", "sample.tfcs.bak"] {
+            let err = check_tfcs_extension(bad).unwrap_err();
+            assert!(err.contains(".tfcs"), "{bad} refusal must name .tfcs: {err}");
+        }
+    }
+
+    /// BUG-REPORT #125: the sidecar/FCS read is capped — a file over the
+    /// limit is refused from its metadata length, never read into RAM.
+    /// Pre-fix FAIL: the capped reader does not exist (reads are unbounded
+    /// `fs::read`s).
+    #[test]
+    fn bug125_file_read_is_capped() {
+        assert!(check_file_size(1024, 1024, "test").is_ok());
+        let err = check_file_size(1025, 1024, "test").expect_err("one byte over the cap must fail");
+        assert!(err.contains("1025"), "cap refusal must name the size: {err}");
+        // The reader enforces the same cap end to end on a real file.
+        let dir = std::env::temp_dir().join(format!("titer-bug125-cap-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("cap scratch dir");
+        let path = dir.join("probe.bin");
+        std::fs::write(&path, vec![0u8; 100]).expect("probe file");
+        let err = read_file_capped(&path, 64, "test").expect_err("100 bytes over a 64-byte cap must fail");
+        assert!(err.contains("100"), "cap refusal must name the size: {err}");
+        let bytes = read_file_capped(&path, 100, "test").expect("exactly at the cap must read");
+        assert_eq!(bytes.len(), 100);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1333,5 +1456,64 @@ mod tests {
         let sample = inner.samples.get("spill").unwrap();
         close(sample.readable_column(0)[0], 0.24032, "cleared FL1-A event 0");
         assert_eq!(sample.columns[0], vec![100.0, 200.0, 300.0, 400.0]);
+    }
+
+    // ── #135 (2.0.14, seq 615): compensation LRU / invert / sidecar ──
+
+    #[test]
+    fn apply_compensation_evicts_lru_samples_to_fit_budget() {
+        // #135 (1): apply_compensation charges new_bytes on top of the
+        // raw columns without the LRU eviction loop insert() runs, so
+        // the store could reach ~2x budget_bytes. Budget 40 B fits two
+        // 20 B samples; compensating one (+20 B) must evict the LRU
+        // sample ("a") and leave the store at budget with "b" intact.
+        let store = FlowStore::with_budget(40);
+        for id in ["a", "b"] {
+            store
+                .insert(id, None, None, vec!["FSC-A".to_string()], vec![vec![1.0, 2.0, 3.0, 4.0, 5.0]])
+                .unwrap();
+        }
+        let state = store
+            .apply_compensation("b", vec!["FSC-A".to_string()], vec![vec![1.0]], "manual".to_string())
+            .expect("apply succeeds");
+        assert!(state.applied);
+        let inner = store.samples.lock().unwrap();
+        assert!(!inner.samples.contains_key("a"), "LRU sample must be evicted: bytes={} budget=40", inner.bytes);
+        assert!(inner.samples.contains_key("b"), "compensated sample must survive its own eviction");
+        assert_eq!(inner.bytes, 40, "store must fit its budget after compensation");
+        assert_eq!(inner.samples.get("b").unwrap().info.bytes, 40);
+    }
+
+    #[test]
+    fn invert_matrix_rejects_overflow_to_non_finite() {
+        // #135 (2): finite but ill-scaled [[1e-11, 1e300], [0, 1e-11]]
+        // passes the abs() < 1e-12 pivot check, then 1e300 / 1e-11
+        // overflows to Inf in the elimination — the inverse must be
+        // refused, not returned with Inf/NaN entries that would poison
+        // every compensated event.
+        let err = invert_matrix(&[vec![1e-11, 1e300], vec![0.0, 1e-11]])
+            .expect_err("ill-scaled matrix must be refused, not inverted to Inf/NaN");
+        assert!(err.contains("finite"), "refusal must name non-finiteness: {err}");
+        // A well-conditioned matrix still inverts (no over-refusal).
+        let inv = invert_matrix(&spill_matrix()).expect("spill matrix still inverts");
+        assert!(inv.iter().flatten().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn parse_sidecar_rejects_dimensions_whose_size_overflows() {
+        // #135 (3): file_params = event_count = 2^31 makes
+        // SIDECAR_HEADER_LEN + file_params * event_count * 4 wrap to 12
+        // on a 64-bit usize (2^31 * 2^31 * 4 = 2^64), so the unchecked
+        // length check passes a 12-byte header and the column loop
+        // then indexes out of bounds (or allocates absurdly). The
+        // checked computation must refuse the header outright.
+        let mut header = Vec::new();
+        header.extend_from_slice(b"TFCS");
+        header.extend_from_slice(&(1u32 << 31).to_le_bytes());
+        header.extend_from_slice(&(1u32 << 31).to_le_bytes());
+        assert_eq!(header.len(), 12);
+        let err = parse_sidecar(&header, 1usize << 31)
+            .expect_err("overflowing sidecar dimensions must be refused");
+        assert!(err.contains("overflow"), "refusal must name the overflow: {err}");
     }
 }

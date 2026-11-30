@@ -128,8 +128,11 @@ const FORMATTED_ENTITY = /^(&(?:amp|lt|gt|#94|#95);)/;
 
 /** True when `label` is already this formatter's output: it carries at
  *  least one formatted tag/entity, and every `<` starts an allowlisted
- *  tag and every `&` starts an allowlisted entity. Such a string passes
- *  through unchanged, so formatting a figure twice is a no-op — without
+ *  tag and every `&` starts an allowlisted entity. That certifies the
+ *  tags/entities only — it does NOT mean nothing is left to format: a
+ *  `<br>`/`<b>`/`<i>`-bearing label can still carry raw `^`/`_` markers
+ *  (`"H_2O<br>CO_2"`, bug #82), which `formatLabelForPlotly` formats
+ *  segment-wise instead of passing the whole string through. Without
  *  the old short-circuit on `<sup>`/`<sub>`, which let a crafted
  *  `<a href='javascript:…'>x</a><sup>1</sup>` through verbatim (seq 555). */
 function isAlreadyFormatted(label: string): boolean {
@@ -151,28 +154,81 @@ function isAlreadyFormatted(label: string): boolean {
   return sawMarker;
 }
 
+/** True when an already-formatted label still carries raw content the
+ *  formatter would have converted: an unformatted `^`/`_` script marker
+ *  or a raw `>` the formatter would have escaped (bug #82) — e.g.
+ *  `"H_2O<br>CO_2"` carries a `<br>` but its subscripts are still raw.
+ *  Only called on strings `isAlreadyFormatted` already validated, so
+ *  every `<` starts an allowlisted tag and every `&` an allowlisted
+ *  entity; the walk skips those and inspects only the text between. */
+function hasUnformattedContent(label: string): boolean {
+  for (let i = 0; i < label.length; i++) {
+    const ch = label[i]!;
+    if (ch === "<") {
+      const m = FORMATTED_TAG.exec(label.slice(i));
+      if (!m) return false;
+      i += m[1]!.length - 1;
+    } else if (ch === "&") {
+      const m = FORMATTED_ENTITY.exec(label.slice(i));
+      if (!m) return false;
+      i += m[1]!.length - 1;
+    } else if (ch === "^" || ch === "_" || ch === ">") {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Safe formatting tags, preserved verbatim when a raw label is formatted
 // (seq 554): internal HTML strings such as the survival header
 // `<b>Number at risk</b>` and `<br>`-joined tooltips keep rendering,
 // while every other `<…>` in the same string is still escaped.
 const SAFE_TAG = /<\/?(?:br|b|i)\s*\/?>/g;
 
+/** One text segment as Plotly text: script markers become `<sup>`/`<sub>`,
+ *  everything else is escaped exactly once. Shared by the raw-label and
+ *  the already-formatted-label formatters below. */
+const formatText = (text: string): string =>
+  labelRuns(text)
+    .map((run) =>
+      run.script === "super"
+        ? `<sup>${escapePlotlyText(run.text)}</sup>`
+        : run.script === "sub"
+          ? `<sub>${escapePlotlyText(run.text)}</sub>`
+          : escapePlotlyText(run.text),
+    )
+    .join("");
+
 /** A raw label as Plotly text: `GFP^hi` → `GFP<sup>hi</sup>`. Text
  *  runs are escaped and scripted; safe formatting tags pass through. */
 function formatRawLabel(label: string): string {
-  const formatText = (text: string): string =>
-    labelRuns(text)
-      .map((run) =>
-        run.script === "super"
-          ? `<sup>${escapePlotlyText(run.text)}</sup>`
-          : run.script === "sub"
-            ? `<sub>${escapePlotlyText(run.text)}</sub>`
-            : escapePlotlyText(run.text),
-      )
-      .join("");
   let out = "";
   let last = 0;
   for (const m of label.matchAll(SAFE_TAG)) {
+    out += formatText(label.slice(last, m.index));
+    out += m[0];
+    last = m.index + m[0].length;
+  }
+  out += formatText(label.slice(last));
+  return out;
+}
+
+// The allowlisted tags/entities, as one splitter: the text between two
+// matches of this is a plain segment of an already-formatted label.
+const FORMATTED_PART = /<\/?(?:sup|sub|br|b|i)\s*\/?>|&(?:amp|lt|gt|#94|#95);/g;
+
+/** An already-formatted label with raw content left in it (bug #82):
+ *  format the text segments between its tags/entities, preserving those
+ *  verbatim — `"H_2O<br>CO_2"` → `"H<sub>2</sub>O<br>CO<sub>2</sub>"`.
+ *  Only ever called on a string `isAlreadyFormatted` already validated,
+ *  so every `<`/`&` is a match here; anything else in a segment is plain
+ *  text and `formatText` escapes it exactly once. The result is itself
+ *  already-formatted with no raw markers left, so a second format pass
+ *  is a no-op. */
+function formatFormattedLabel(label: string): string {
+  let out = "";
+  let last = 0;
+  for (const m of label.matchAll(FORMATTED_PART)) {
     out += formatText(label.slice(last, m.index));
     out += m[0];
     last = m.index + m[0].length;
@@ -186,7 +242,15 @@ function formatRawLabel(label: string): string {
  *  twice is a no-op — and untrusted HTML is escaped exactly once,
  *  even when it carries a `<sup>`/`<sub>` tag (seq 555). */
 export function formatLabelForPlotly(label: string): string {
-  if (isAlreadyFormatted(label)) return label;
+  if (isAlreadyFormatted(label)) {
+    // Bug #82: a formatted tag does not mean the whole label is
+    // formatted — `"H_2O<br>CO_2"` carries a `<br>` but its subscripts
+    // are still raw, and the old short-circuit returned it unchanged.
+    // Format the text segments between the tags instead; a label with
+    // no raw content passes through unchanged, so double-formatting
+    // stays a no-op.
+    return hasUnformattedContent(label) ? formatFormattedLabel(label) : label;
+  }
   return formatRawLabel(label);
 }
 

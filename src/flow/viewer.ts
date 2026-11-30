@@ -17,9 +17,9 @@ import {
   binCenters,
   boundedFlowCount,
   downsampleIndices,
+  effectiveDownsampleCap,
   finiteRange,
   FLOW_BIN_LIMITS,
-  FLOW_DOWNSAMPLE_LIMITS,
   FLOW_SCATTER_CAP,
   histogram1D,
   pointDensities,
@@ -124,7 +124,9 @@ function transformedCopy(values: Float32Array, ref?: FlowTransformRef): Float32A
   if (!ref) return values;
   const t = transformFromRef(ref);
   const out = new Float32Array(values.length);
-  for (let i = 0; i < values.length; i++) out[i] = applyTransformValue(t, values[i]);
+  // Bug 127: a non-finite event plots as NaN (Plotly drops it) — never
+  // as the bogus finite coordinate solveMonotonic used to return (-2/0).
+  for (let i = 0; i < values.length; i++) out[i] = Number.isFinite(values[i]) ? applyTransformValue(t, values[i]) : NaN;
   return out;
 }
 
@@ -224,9 +226,10 @@ function plottedColumns(opts: FlowPlotOptions): {
 }
 
 /** The capped, evenly spread event indices a scatter overlay draws. */
-function plottedIndices(count: number, cap: number): Uint32Array {
-  // Audit bound: clamp the cap to the downsample limits (9999 -> cap).
-  return downsampleIndices(count, boundedFlowCount(cap, FLOW_DOWNSAMPLE_LIMITS) ?? FLOW_SCATTER_CAP, 7);
+function plottedIndices(count: number, cap: unknown): Uint32Array {
+  // bug138: the cap is bounded here (invalid caps fall back to the default)
+  // so a raw file/caller value can neither empty the trace nor draw past it.
+  return downsampleIndices(count, effectiveDownsampleCap(cap), 7);
 }
 
 const pick = <T>(values: Float32Array, idx: Uint32Array): T[] => {
@@ -324,7 +327,9 @@ export function buildFlowDotPlot(opts: FlowPlotOptions): FlowFigure {
   // capped scatter trace on the same axes.
   if (opts.highlightPopulation) {
     const { indices, name } = opts.highlightPopulation;
-    const cap = opts.downsampleCap ?? FLOW_SCATTER_CAP;
+    // bug138: the highlight trace goes through the same bound as
+    // plottedIndices — a raw cap no longer draws up to 100k dots or none.
+    const cap = effectiveDownsampleCap(opts.downsampleCap);
     const kept = indices.length > cap ? downsampleIndices(indices.length, cap, 7).map((k) => indices[k]) : [...indices];
     const hi = Uint32Array.from(kept);
     data.push({

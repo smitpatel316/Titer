@@ -2134,8 +2134,13 @@ function readNode(
       delete node.frozen;
       delete node.frozenDataByGraph;
     }
+    // A frozen figure's extra tables (Issue #73): their snapshots ride
+    // with the primary ones — without a primary snapshot the figure is
+    // unfrozen on load, so a stray extras map is dropped with it.
+    const frozenByTable = frozenByGraph ? readFrozenDataByGraph(n.frozenDataByTable) : undefined;
+    if (frozenByTable) node.frozenDataByTable = frozenByTable;
+    else delete node.frozenDataByTable;
     delete node.frozenData;
-    delete node.frozenDataByTable;
     const figureObjects = readDrawingObjects(n.drawingObjects, node.name, issues);
     if (figureObjects) node.drawingObjects = figureObjects;
     else delete node.drawingObjects;
@@ -2668,6 +2673,25 @@ export function parseProjectFile(
         });
         if (kept.length) node.sourceTableIds = kept;
         else delete node.sourceTableIds;
+      }
+    }
+    // (#17 remainder, #20 remainder) A frozen graph's extra-table
+    // snapshots ride with their sources: a snapshot naming a table that
+    // is no longer a source (deleted, or dropped by the repair above) is
+    // pruned with it, so the file stops carrying dead data and the next
+    // save opens clean.
+    if (node.frozenDataByTable) {
+      const sources = node.sourceTableIds ?? [];
+      const kept = Object.fromEntries(
+        Object.entries(node.frozenDataByTable).filter(([id]) => sources.includes(id)),
+      );
+      if (Object.keys(kept).length !== Object.keys(node.frozenDataByTable).length) {
+        issues.push({
+          severity: "warning",
+          message: `Graph “${node.name}” kept a frozen snapshot of a table that is no longer one of its sources; the snapshot was removed.`,
+        });
+        if (Object.keys(kept).length) node.frozenDataByTable = kept;
+        else delete node.frozenDataByTable;
       }
     }
   }

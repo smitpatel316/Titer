@@ -461,11 +461,38 @@ function followChildren(doc: ScriptDoc, tableId: string) {
   // A Transform's values come from its source table, not from formulas.
   if (!table.transform) table.data = recomputeCalculated(table.data);
   for (const child of Object.values(doc.nodes)) {
-    if (child.parentId === tableId) doc.nodes[child.id] = followTable(child, {}, table.data.columns);
+    if (child.parentId === tableId) {
+      const followed = followTable(child, {}, table.data.columns);
+      doc.nodes[child.id] = followed;
+      // Issue 57 remainder (same rule as the store's updateTable, Issue 33):
+      // the values a non-frozen child analysis ran on are gone — drop its
+      // saved result with them, so it re-runs instead of serving pre-edit
+      // numbers. Frozen analyses keep theirs by design.
+      if (followed.type === "analysis" && !followed.frozen && followed.cachedResult) {
+        const next = { ...followed };
+        delete next.cachedResult;
+        doc.nodes[child.id] = next;
+      }
+    }
+  }
+  // Issue 33 remainder: a scripted table edit (ClearTable, Paste, Import,
+  // SetYReplicates, …) stales the numbers a non-frozen child analysis ran
+  // on — drop its saved result with them, as the store's updateTable does
+  // for a hand edit, so `titer_read_results` re-runs instead of serving
+  // pre-edit numbers. Frozen analyses keep theirs by design.
+  for (const child of Object.values(doc.nodes)) {
+    if (child.type === "analysis" && child.parentId === tableId && !child.frozen && child.cachedResult) {
+      const { cachedResult: _, ...rest } = child;
+      doc.nodes[child.id] = rest;
+    }
   }
   // The tables computed from this one follow its new values, recursively.
   for (const t of Object.values(doc.nodes)) {
     if (t.transform?.from === tableId && t.data) {
+      // Issue 57 remainder: a frozen table keeps its values, whatever its
+      // source does — skip the recompute (and the recursion: nothing below
+      // it changed either).
+      if (t.frozen) continue;
       t.data = transformTable(table.data, t.tableType!, t.transform, t.data);
       followChildren(doc, t.id);
     }
@@ -797,7 +824,9 @@ function execCommand(st: Extract<Statement, { kind: "command" }>, ctx: Ctx) {
       const removed = Object.values(ctx.doc.nodes).filter((n) => n.type === "analysis" || n.type === "graph");
       for (const node of removed) delete ctx.doc.nodes[node.id];
       ctx.doc.childOrder = Object.fromEntries(ctx.doc.rootOrder.map((id) => [id, [] as string[]]));
-      const first = ctx.doc.rootOrder[0] ?? null;
+      // Bug #145: fall back to the first *table*, not rootOrder[0] — an info
+      // sheet / figure / sample at index 0 is not a script-addressable table.
+      const first = ctx.doc.rootOrder.find((id) => ctx.doc.nodes[id]?.type === "table") ?? null;
       ctx.doc.activeNodeId = first;
       ctx.current = first ? { kind: "table", id: first } : { kind: "info", id: null };
       log(

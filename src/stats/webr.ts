@@ -899,9 +899,14 @@ export const CLAIM_STALE_MS = 400_000;
  *
  *  Tokens are cleared when the claim they prove is provably moot — the
  *  package reports installed (install completion), the install fails
- *  terminally (failure — the failed path releases the claim first), a
- *  release is issued for the package, or the engine is reset (the claims
- *  die with the engine). One deliberate exception: a TIMEOUT eviction
+ *  terminally (the failed path in `ensurePackages` releases the claim
+ *  first, then clears — `installBatch` never clears on failure, so the
+ *  token is still there for the failed path to read), a release is issued
+ *  for the package, or the engine is reset (the claims die with the
+ *  engine). Every clear is compare-before-delete on a token the clearing
+ *  attempt owns (see `dropClaimToken`, BUG-REPORT #89 closeout): an
+ *  unconditional delete would wipe a racing retry's fresh token, or the
+ *  timeout-reclaim token below. One deliberate exception: a TIMEOUT eviction
  *  keeps the token. The timeout release is best-effort and usually never
  *  lands (see `releaseClaimCode`), so the retry reclaims with this token
  *  instead — that is the P-12 recovery, and clearing here would strand
@@ -920,6 +925,19 @@ let claimTokenCounter = 0;
 function newClaimToken(): string {
   claimTokenCounter += 1;
   return `c${Date.now().toString(36)}-${claimTokenCounter.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** Drop the window-level claim token for `name` only if it is still the
+ *  token this attempt owns (BUG-REPORT #89 closeout): `claimTokens` is
+ *  shared by every concurrent call in this window, so an unconditional
+ *  delete wipes whatever a racing retry stored since this attempt last
+ *  looked — the retry's fresh token, or the timeout-reclaim token a
+ *  timed-out win kept for P-12 recovery. The engine-side claim is
+ *  unaffected (releases are already exact-token conditional); only this
+ *  window's record of who owns it is at stake. Every token drop in this
+ *  file goes through here — there is no other `claimTokens.delete` call. */
+function dropClaimToken(name: string, owned: string | undefined): void {
+  if (owned !== undefined && claimTokens.get(name) === owned) claimTokens.delete(name);
 }
 
 /** R code: for each wanted package, 2 = installed at the pinned version,
@@ -1066,11 +1084,14 @@ async function resolveInEngine(
     // abandoned-eval release below is keyed to it, so it can only ever
     // clear this attempt's own late win (R2-96).
     const attemptTokens = new Map<string, string>();
+    // Hoisted out of the try: the code-2 branch below drops only the
+    // reclaim token this attempt read, so it must stay in scope after the
+    // eval returns (BUG-REPORT #89 closeout).
+    const reclaim = new Map<string, string>();
     try {
       // Reclaim only what this window previously won AND already failed
       // here: a package `loading` in this window has a live batch, and a
       // concurrent same-window caller must wait for it, never steal it.
-      const reclaim = new Map<string, string>();
       for (const n of pending) {
         if (stateOf(n).status === "failed" && claimTokens.has(n)) reclaim.set(n, claimTokens.get(n)!);
         attemptTokens.set(n, newClaimToken());
@@ -1099,7 +1120,10 @@ async function resolveInEngine(
     for (const n of pending) {
       if (codes[n] === 2) {
         states.set(n, { status: "ready" });
-        claimTokens.delete(n);
+        // Installed: the claim is moot — but drop only the reclaim token
+        // THIS attempt read (BUG-REPORT #89 closeout): a racing retry may
+        // have stored a fresh token since, and that token is not ours.
+        dropClaimToken(n, reclaim.get(n));
       } else if (codes[n] === 1) {
         won.push(n);
         const token = attemptTokens.get(n)!;
@@ -1179,54 +1203,6 @@ export async function ensurePackages(names: string[], opts?: { timeoutMs?: numbe
   }: { won: string[]; wonTokens: Map<string, string>; unresolved: string[] } = toResolve.length
     ? await resolveInEngine(toResolve, deadline, timeoutMs)
     : { won: [], wonTokens: new Map(), unresolved: [] };
-  // Join in-flight installs, then install what's still missing — all decided
-  // synchronously, before the first await, so concurrent callers cannot
-  // start a second install of the same package.
-  const joined = wanted.filter((n) => inflight.has(n)).map((n) => inflight.get(n)!.batch);
-  const missing = wanted.filter((n) => stateOf(n).status !== "ready" && !inflight.has(n));
-  let batch: Promise<void> | null = null;
-  if (missing.length) {
-    for (const n of missing) states.set(n, { status: "loading" });
-    // The gate resolves when this batch settles OR when a timeout evicts it
-    // (B2): the next batch is released by eviction, not by the hung batch.
-    const cancel = { current: false };
-    let releaseGate!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      releaseGate = resolve;
-    });
-    batch = chain.then(() => {
-      // Evicted while queued behind a hung batch: never start the install —
-      // a zombie install would only contend with the retry that replaced it.
-      if (cancel.current) return;
-      // BUG-REPORT Round 2 #66: the claim phase above already spent part of
-      // this call's budget — the install gets only what is left of the
-      // deadline, not a fresh full timeout, or the call's total budget
-      // doubles. Nothing left means the call has run out of budget: the
-      // batch must fail as a timeout, not return as if the install had
-      // run — a bare return resolves the batch, so the caller reports
-      // success and the packages stay `loading` forever (P-12: a queued
-      // batch after eviction, and a joiner arriving after eviction).
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) throw timeoutError(missing, timeoutMs);
-      return installBatch(missing, cancel, remaining);
-    });
-    batch.then(
-      () => releaseGate(),
-      () => releaseGate(),
-    );
-    chain = gate;
-    const ticket: InstallTicket = { batch, cancel, releaseGate };
-    for (const n of missing) inflight.set(n, ticket);
-    const done = batch.then(
-      () => {
-        for (const n of missing) if (inflight.get(n)?.batch === batch) inflight.delete(n);
-      },
-      () => {
-        for (const n of missing) if (inflight.get(n)?.batch === batch) inflight.delete(n);
-      },
-    );
-    void done;
-  }
   // The timeout covers EVERYTHING this call waits on — the installs it
   // joined as well as its own batch. (Before B2, a caller that only joined
   // a hung install awaited it before the race and hung forever with no
@@ -1256,103 +1232,178 @@ export async function ensurePackages(names: string[], opts?: { timeoutMs?: numbe
     }
     evictTimedOut(wanted, error);
   };
-  // The deadline is already spent and the packages are not all ready: fail
-  // now instead of racing a 0 ms timer against the joined batch — the
-  // batch promise resolves first (a microtask beats the timer), so the call
-  // would resolve successfully for packages that never installed (P-12
-  // joiner). A call whose packages are all ready resolves normally.
-  if (deadline - Date.now() <= 0 && !wanted.every((n) => stateOf(n).status === "ready")) {
-    const error = timeoutError(wanted, timeoutMs);
-    releaseAndEvict(error);
-    throw error;
-  }
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let timedOut = false;
-  try {
-    await Promise.race([
-      Promise.all([...joined.map((p) => p.catch(() => {})), ...(batch ? [batch] : [])]),
-      new Promise<never>((_, reject) => {
-        // BUG-REPORT Round 2 #66: the race is bounded by the same deadline
-        // as the claim phase above, not a fresh full timeoutMs — otherwise
-        // the call waits out the claim budget and then a whole second
-        // timeout. The message still names the full budget: that is what
-        // the whole call was allowed.
-        timer = setTimeout(() => {
-          timedOut = true;
-          reject(timeoutError(wanted, timeoutMs));
-        }, Math.max(0, deadline - Date.now()));
-      }),
-    ]);
-  } catch (err) {
-    // A timeout — from the wait race (`timedOut`) or from a batch that ran
-    // out of budget before it could start — evicts the stuck batch and
-    // releases this caller's claims (see releaseAndEvict above). Any other
-    // rejection is not a timeout and evicts nothing.
-    if (timedOut || (err instanceof PackageError && err.kind === "timeout")) {
-      releaseAndEvict(err as PackageError);
-    }
-    throw err;
-  } finally {
-    clearTimeout(timer);
-  }
-  // BUG-REPORT Round 2 #90: a joined batch settling proves nothing —
-  // only `ready` is success. An evicted joined batch settles (its
-  // install eval times out and the cancelled batch resolves void) while
-  // a retry has already flipped the packages back to `loading`: the old
-  // code checked only `failed` here and resolved as success, so the
-  // downstream `library(...)` failed. Loop until every wanted package
-  // is `ready`, joining whatever batch owns the still-`loading` ones
-  // (the retry's), and throw only on a terminal `failed` or when the
-  // deadline expires — never on a mere "not failed".
-  while (!wanted.every((n) => stateOf(n).status === "ready")) {
-    const failed = wanted.filter((n) => stateOf(n).status === "failed");
-    if (failed.length) {
-      // M16: release the claims this caller won (or still holds a token
-      // for, from an earlier timed-out win on an unresolved package), so
-      // another window's retry can claim at once instead of waiting out
-      // the steal window. Awaited briefly (a prompt retry must see it);
-      // if the engine is busy the steal window is the backstop. Only
-      // this caller's own claims — never another window's live claim
-      // (the release is conditional on this call's exact token). The
-      // window-level tokens go with the release: the claim is gone.
-      const releaseTokens = new Map<string, string>();
-      for (const n of failed) {
-        const token = wonTokens.get(n) ?? claimTokens.get(n);
-        if (token) releaseTokens.set(n, token);
-      }
-      if (releaseTokens.size) {
-        await Promise.race([
-          evalNamedVector(releaseClaimCode([...releaseTokens.keys()], releaseTokens), { timeoutMs: PACKAGE_INSTALL_TIMEOUT_MS }).catch(() => {}),
-          new Promise((r) => setTimeout(r, 2000)),
-        ]);
-        for (const n of releaseTokens.keys()) claimTokens.delete(n);
-      }
-      const first = failed[0];
-      const state = stateOf(first);
-      throw new PackageError(
-        state.kind ?? "install-failed",
-        first,
-        state.error ?? `The R package “${first}” could not be installed.`,
+  // Join in-flight installs, then install what's still missing — all decided
+  // synchronously, before the first await, so concurrent callers cannot
+  // start a second install of the same package.
+  //
+  // BUG-REPORT Round 2 #90 (closeout): the join/install/wait below
+  // repeats until every package is `ready` (or a terminal `failed` /
+  // the deadline throws). The wait can end with a package back at
+  // `not-loaded` — `resetR()` clears `states`, and a second `resetR()`
+  // (a second stuck-eval grace expiry, a repeated engine-restart
+  // broadcast) wipes even the `failed` marking the first one left, so
+  // a caller resuming after its batch settled finds its package idle:
+  // not `ready`, not `failed`, not `loading`, no batch in flight. The
+  // old loop had no branch for that state and polled 100 ms until the
+  // deadline. Re-deciding here treats an idle package as `missing`
+  // again and starts a fresh install for it, bounded by the same
+  // deadline.
+  for (;;) {
+    const joined = wanted.filter((n) => inflight.has(n)).map((n) => inflight.get(n)!.batch);
+    const missing = wanted.filter((n) => stateOf(n).status !== "ready" && !inflight.has(n));
+    let batch: Promise<void> | null = null;
+    if (missing.length) {
+      for (const n of missing) states.set(n, { status: "loading" });
+      // The gate resolves when this batch settles OR when a timeout evicts it
+      // (B2): the next batch is released by eviction, not by the hung batch.
+      const cancel = { current: false };
+      let releaseGate!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        releaseGate = resolve;
+      });
+      batch = chain.then(() => {
+        // Evicted while queued behind a hung batch: never start the install —
+        // a zombie install would only contend with the retry that replaced it.
+        if (cancel.current) return;
+        // BUG-REPORT Round 2 #66: the claim phase above already spent part of
+        // this call's budget — the install gets only what is left of the
+        // deadline, not a fresh full timeout, or the call's total budget
+        // doubles. Nothing left means the call has run out of budget: the
+        // batch must fail as a timeout, not return as if the install had
+        // run — a bare return resolves the batch, so the caller reports
+        // success and the packages stay `loading` forever (P-12: a queued
+        // batch after eviction, and a joiner arriving after eviction).
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) throw timeoutError(missing, timeoutMs);
+        return installBatch(missing, cancel, remaining, wonTokens);
+      });
+      batch.then(
+        () => releaseGate(),
+        () => releaseGate(),
       );
+      chain = gate;
+      const ticket: InstallTicket = { batch, cancel, releaseGate };
+      for (const n of missing) inflight.set(n, ticket);
+      const done = batch.then(
+        () => {
+          for (const n of missing) if (inflight.get(n)?.batch === batch) inflight.delete(n);
+        },
+        () => {
+          for (const n of missing) if (inflight.get(n)?.batch === batch) inflight.delete(n);
+        },
+      );
+      void done;
     }
-    if (Date.now() >= deadline) {
+    // The deadline is already spent and the packages are not all ready: fail
+    // now instead of racing a 0 ms timer against the joined batch — the
+    // batch promise resolves first (a microtask beats the timer), so the call
+    // would resolve successfully for packages that never installed (P-12
+    // joiner). A call whose packages are all ready resolves normally.
+    if (deadline - Date.now() <= 0 && !wanted.every((n) => stateOf(n).status === "ready")) {
       const error = timeoutError(wanted, timeoutMs);
       releaseAndEvict(error);
       throw error;
     }
-    const stillLoading = wanted.filter((n) => stateOf(n).status === "loading");
-    const live = [...new Set(stillLoading.filter((n) => inflight.has(n)).map((n) => inflight.get(n)!.batch))];
-    if (live.length) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timedOut = false;
+    try {
       await Promise.race([
-        Promise.all(live.map((p) => p.catch(() => {}))),
-        new Promise((r) => setTimeout(r, Math.max(0, deadline - Date.now()))),
+        Promise.all([...joined.map((p) => p.catch(() => {})), ...(batch ? [batch] : [])]),
+        new Promise<never>((_, reject) => {
+          // BUG-REPORT Round 2 #66: the race is bounded by the same deadline
+          // as the claim phase above, not a fresh full timeoutMs — otherwise
+          // the call waits out the claim budget and then a whole second
+          // timeout. The message still names the full budget: that is what
+          // the whole call was allowed.
+          timer = setTimeout(() => {
+            timedOut = true;
+            reject(timeoutError(wanted, timeoutMs));
+          }, Math.max(0, deadline - Date.now()));
+        }),
       ]);
-    } else {
-      // Loading with no in-flight batch (transient: an eviction racing a
-      // retry's start) — poll briefly and re-check; the deadline check
-      // above bounds the wait.
-      await new Promise((r) => setTimeout(r, Math.min(100, Math.max(0, deadline - Date.now()))));
+    } catch (err) {
+      // A timeout — from the wait race (`timedOut`) or from a batch that ran
+      // out of budget before it could start — evicts the stuck batch and
+      // releases this caller's claims (see releaseAndEvict above). Any other
+      // rejection is not a timeout and evicts nothing.
+      if (timedOut || (err instanceof PackageError && err.kind === "timeout")) {
+        releaseAndEvict(err as PackageError);
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
     }
+    // BUG-REPORT Round 2 #90: a joined batch settling proves nothing —
+    // only `ready` is success. An evicted joined batch settles (its
+    // install eval times out and the cancelled batch resolves void) while
+    // a retry has already flipped the packages back to `loading`: the old
+    // code checked only `failed` here and resolved as success, so the
+    // downstream `library(...)` failed. Loop until every wanted package
+    // is `ready`, joining whatever batch owns the still-`loading` ones
+    // (the retry's), and throw only on a terminal `failed` or when the
+    // deadline expires — never on a mere "not failed". A package back at
+    // `not-loaded` breaks out below (`idle`) so the repeat loop starts a
+    // fresh install for it instead of polling to the deadline.
+    let idle = false;
+    while (!wanted.every((n) => stateOf(n).status === "ready")) {
+      const failed = wanted.filter((n) => stateOf(n).status === "failed");
+      if (failed.length) {
+        // M16: release the claims this caller won (or still holds a token
+        // for, from an earlier timed-out win on an unresolved package), so
+        // another window's retry can claim at once instead of waiting out
+        // the steal window. Awaited briefly (a prompt retry must see it);
+        // if the engine is busy the steal window is the backstop. Only
+        // this caller's own claims — never another window's live claim
+        // (the release is conditional on this call's exact token). The
+        // window-level tokens go with the release: the claim is gone.
+        const releaseTokens = new Map<string, string>();
+        for (const n of failed) {
+          const token = wonTokens.get(n) ?? claimTokens.get(n);
+          if (token) releaseTokens.set(n, token);
+        }
+        if (releaseTokens.size) {
+          await Promise.race([
+            evalNamedVector(releaseClaimCode([...releaseTokens.keys()], releaseTokens), { timeoutMs: PACKAGE_INSTALL_TIMEOUT_MS }).catch(() => {}),
+            new Promise((r) => setTimeout(r, 2000)),
+          ]);
+          for (const n of releaseTokens.keys()) dropClaimToken(n, releaseTokens.get(n));
+        }
+        const first = failed[0];
+        const state = stateOf(first);
+        throw new PackageError(
+          state.kind ?? "install-failed",
+          first,
+          state.error ?? `The R package “${first}” could not be installed.`,
+        );
+      }
+      if (Date.now() >= deadline) {
+        const error = timeoutError(wanted, timeoutMs);
+        releaseAndEvict(error);
+        throw error;
+      }
+      const stillLoading = wanted.filter((n) => stateOf(n).status === "loading");
+      const live = [...new Set(stillLoading.filter((n) => inflight.has(n)).map((n) => inflight.get(n)!.batch))];
+      if (live.length) {
+        await Promise.race([
+          Promise.all(live.map((p) => p.catch(() => {}))),
+          new Promise((r) => setTimeout(r, Math.max(0, deadline - Date.now()))),
+        ]);
+      } else if (wanted.some((n) => stateOf(n).status === "not-loaded")) {
+        // BUG-REPORT Round 2 #90 (closeout): idle — no batch owns these
+        // packages and nothing failed: the install they were waiting on
+        // is gone (see the note above the repeat loop), so break out and
+        // start a fresh install for them instead of polling to the
+        // deadline.
+        idle = true;
+        break;
+      } else {
+        // Loading with no in-flight batch (transient: an eviction racing a
+        // retry's start) — poll briefly and re-check; the deadline check
+        // above bounds the wait.
+        await new Promise((r) => setTimeout(r, Math.min(100, Math.max(0, deadline - Date.now()))));
+      }
+    }
+    if (!idle) return;
   }
 }
 
@@ -1395,11 +1446,16 @@ function evictTimedOut(names: string[], error: PackageError): void {
 /** One install batch: `webr::install` from a repo, then prove each package
  *  loads (`requireNamespace`). Never throws — failures land in `states`.
  *  A batch evicted by a timeout (`cancel.current`) writes no states at all:
- *  the retry owns the packages now. */
+ *  the retry owns the packages now. `ownedTokens` is the caller's won
+ *  tokens: the batch drops a token only on completion, and only its own
+ *  (BUG-REPORT #89 closeout) — on terminal failure it drops nothing, so
+ *  `ensurePackages`' failed path can still read the token and release the
+ *  claim with it. */
 async function installBatch(
   names: string[],
   cancel: { current: boolean },
   timeoutMs: number,
+  ownedTokens: Map<string, string>,
 ): Promise<void> {
   installsStarted++;
   const attempts: { repos: string | null; source: "bundled" | "cdn" }[] =
@@ -1428,8 +1484,11 @@ async function installBatch(
         if (!cancel.current) {
           for (const n of names) {
             states.set(n, { status: "ready", source });
-            // Install completed: the claim is moot, drop the token.
-            claimTokens.delete(n);
+            // Install completed: the claim is moot — drop only this
+            // attempt's own won token (BUG-REPORT #89 closeout): a racing
+            // retry may have stored a fresh token since, and that token
+            // is not ours to drop.
+            dropClaimToken(n, ownedTokens.get(n));
           }
         }
         return;
@@ -1451,10 +1510,14 @@ async function installBatch(
   if (!cancel.current) {
     for (const n of names) {
       states.set(n, { status: "failed", error: message, kind: lastError?.kind ?? "install-failed" });
-      // Terminal failure: the install is done (failed), so the claim is
-      // moot — drop the token. (An evicted batch keeps it: the retry
-      // reclaims with it. See `claimTokens`.)
-      claimTokens.delete(n);
+      // Terminal failure: the token is deliberately NOT dropped here
+      // (BUG-REPORT #89 closeout) — `ensurePackages`' failed path still
+      // has to read it (the fallback for a package this call never won,
+      // holding an earlier timed-out win's token) to release the claim
+      // with it, and a racing retry may have stored a fresh token since.
+      // The failed path releases, then drops only the token it released.
+      // (An evicted batch keeps it as before: the retry reclaims with it.
+      // See `claimTokens`.)
     }
   }
 }

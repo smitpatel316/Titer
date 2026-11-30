@@ -21,9 +21,11 @@
 //
 // The inliner FAILS the build rather than silently shipping the old
 // frame: a missing marker, a second script tag, a `</script>` inside
-// the JS (which would break out of the inline block), or a CR byte
+// the JS (which would break out of the inline block), or a lone CR byte
 // (browsers normalize line endings when hashing — the JS must be LF)
-// all throw.
+// all throw. CRLF input is NOT an error: Windows checkouts hand the
+// build CRLF bytes, so CRLF pairs are normalized to LF first and only
+// a stray CR (not part of a CRLF pair) still fails the build.
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 
@@ -47,13 +49,18 @@ export function inlinePluginIsolation(html: string, js: string): string {
       `plugin-isolation.html must carry exactly one ${PLUGIN_ISOLATION_SCRIPT_TAG} marker (found ${markers})`,
     );
   }
-  if (/<\/script/i.test(js)) {
+  // Normalize CRLF→LF BEFORE the LF check: a Windows checkout hands the
+  // build CRLF bytes, and the inlined script must be the LF bytes the
+  // hash is bound to. Only a lone CR (not part of a CRLF pair) still
+  // fails below — normalization must not silently swallow stray CRs.
+  const lfJs = js.replace(/\r\n/g, "\n");
+  if (/<\/script/i.test(lfJs)) {
     throw new Error("plugin-isolation.js must not contain </script — it would break out of the inline block");
   }
-  if (/\r/.test(js)) {
+  if (/\r/.test(lfJs)) {
     throw new Error("plugin-isolation.js must be LF-only — browsers normalize CR when hashing inline scripts");
   }
-  const inlined = html.replace(PLUGIN_ISOLATION_SCRIPT_TAG, `<script>${js}</script>`);
+  const inlined = html.replace(PLUGIN_ISOLATION_SCRIPT_TAG, `<script>${lfJs}</script>`);
   if (/<script[^>]*\bsrc=/i.test(inlined)) {
     throw new Error("inlined plugin-isolation.html must not load an external script");
   }

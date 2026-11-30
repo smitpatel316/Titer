@@ -214,6 +214,13 @@ type Action =
    *  the copy takes new data and its analyses follow the copy (Prism 10,
    *  "Repeating an analysis"). Figures are not part of a family and stay put. */
   | { type: "duplicateFamily"; id: string }
+  /** A new data table, as one change (bug 142): when `Create an Info sheet
+   *  with each new data table` is on, the table gets a linked Info sheet
+   *  with it — the path ⌘N, Sidebar + Table, Insert ▸ New Data Table…
+   *  and createTableWithData all share. `data`/`name` are the caller's
+   *  (createTableWithData's filled data / base name); absent, the type's
+   *  defaults and "Table". */
+  | { type: "createTable"; id: string; tableType: TableType; data?: TableData; name?: string }
   /** A new data table with its first graph, as one change (seq 232): the
    *  graph is the first type the table offers, with its defaults. */
   | { type: "createTableWithGraph"; tableType: TableType }
@@ -367,8 +374,52 @@ function uniqueName(base: string, taken: string[]): string {
   return name;
 }
 
+/** A node id that does not collide with any node in `nodes`: `base`, or
+ *  `base-2`, `base-3`… (#139). Two FCS stems with the same basename must
+ *  never share an id — the reducer refuses a duplicate id outright, so
+ *  reusing one would silently create nothing while the caller believed
+ *  the sample existed. */
+export function uniqueNodeId(base: string, nodes: Record<string, ProjectNode>): string {
+  if (!Object.hasOwn(nodes, base)) return base;
+  let i = 2;
+  while (Object.hasOwn(nodes, `${base}-${i}`)) i++;
+  return `${base}-${i}`;
+}
+
 function genId(type: NodeType): string {
   return `${type}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** Where a new root table and its auto-created Info sheet land (bug 142):
+ *  the table goes before the first info sheet, figure, sample or orphaned
+ *  analysis, like `create` (a table after any of those would reopen as
+ *  updated, #22 and #20 remainder); the sheet goes after the LAST existing
+ *  info sheet, so a new sheet never jumps ahead of older ones. With no
+ *  existing info sheet it sits right after its table. Both stay before any
+ *  figure. */
+function insertTableAndInfo(
+  rootOrder: string[],
+  nodes: Record<string, ProjectNode>,
+  tableId: string,
+  infoId: string | null,
+): string[] {
+  const firstNonTable = rootOrder.findIndex((id) => {
+    const n = nodes[id];
+    return (
+      n?.type === "info" ||
+      n?.type === "figure" ||
+      n?.type === "sample" ||
+      (n?.type === "analysis" && n.orphaned)
+    );
+  });
+  const tableAt = firstNonTable === -1 ? rootOrder.length : firstNonTable;
+  let order = [...rootOrder.slice(0, tableAt), tableId, ...rootOrder.slice(tableAt)];
+  if (infoId) {
+    const lastInfo = order.findLastIndex((id) => nodes[id]?.type === "info");
+    const infoAt = lastInfo === -1 ? tableAt + 1 : lastInfo + 1;
+    order = [...order.slice(0, infoAt), infoId, ...order.slice(infoAt)];
+  }
+  return order;
 }
 
 /** A drawing object's id, like the store's `genId` (seq 238). */
@@ -406,6 +457,21 @@ function arraysEqual(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
+/** Drop a frozen graph's extra-table snapshots whose source is gone (#20
+ *  remainder): a snapshot rides with its source table, never on its own —
+ *  keeping it would carry a deleted table's data in the file forever. */
+function pruneFrozenSnapshots(node: ProjectNode, kept: string[]): ProjectNode {
+  if (!node.frozenDataByTable) return node;
+  const pruned = Object.fromEntries(
+    Object.entries(node.frozenDataByTable).filter(([id]) => kept.includes(id)),
+  );
+  if (Object.keys(pruned).length === Object.keys(node.frozenDataByTable).length) return node;
+  const next = { ...node };
+  if (Object.keys(pruned).length) next.frozenDataByTable = pruned;
+  else delete next.frozenDataByTable;
+  return next;
+}
+
 function applyAction(state: ProjectState, action: Action): ProjectState {
   switch (action.type) {
     case "create": {
@@ -437,14 +503,35 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         pid === null && !from && !suppliedName ? nextName(action.node.name, taken) : uniqueName(action.node.name, taken);
       const node = { ...action.node, name };
       const nodes = { ...state.nodes, [node.id]: node };
-      // Keep root groups in file-reader order. Transformed tables follow their source.
-      const group = ROOT_NODE_ORDER.indexOf(node.type);
-      const insertAt = pid === null
-        ? state.rootOrder.findIndex((id) => {
-            const existing = state.nodes[id];
-            return existing && ROOT_NODE_ORDER.indexOf(existing.type) > group;
-          })
-        : -1;
+      // A new table goes before the first info sheet, figure, sample or
+      // orphaned analysis at the project root: parseProjectFile reorders
+      // rootOrder tables-then-infos-then-figures-then-samples-then-orphans,
+      // so a table after any of those would mark every save/load round-trip
+      // as updated (#22, #20 remainder). An info sheet goes before the
+      // first figure, sample or orphan (after the tables). A figure goes
+      // before the first sample or orphan. A table computed from another
+      // goes right after its source instead.
+      // (Issue #17 remainder) A new sample likewise keeps root groups in
+      // file-reader order: it goes before the first analysis at the root.
+      const sortsAfter = (id: string): boolean => {
+        const n = state.nodes[id];
+        if (!n) return false;
+        if (n.type === "sample") return true;
+        if (n.type === "analysis" && n.orphaned) return true;
+        if (node.type === "table") return n.type === "info" || n.type === "figure";
+        if (node.type === "info") return n.type === "figure";
+        return false;
+      };
+      const sampleGroup = ROOT_NODE_ORDER.indexOf("sample");
+      const insertAt =
+        node.type === "table" || node.type === "info" || node.type === "figure"
+          ? state.rootOrder.findIndex(sortsAfter)
+          : node.type === "sample"
+            ? state.rootOrder.findIndex((id) => {
+                const existing = state.nodes[id];
+                return existing && ROOT_NODE_ORDER.indexOf(existing.type) > sampleGroup;
+              })
+            : -1;
       const afterSource = from ? state.rootOrder.indexOf(from) : -1;
       const rootOrder =
         pid === null
@@ -567,7 +654,8 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
             : unlinked;
         // A graph that plotted the removed table as an extra source (#48)
         // drops that source and keeps plotting the rest; a graph whose
-        // primary table was removed is itself removed above.
+        // primary table was removed is itself removed above. The dropped
+        // source's frozen snapshot goes with it (#20 remainder).
         const unsourced =
           detached.type === "graph" && detached.sourceTableIds?.some((id) => remove.has(id))
             ? (() => {
@@ -575,7 +663,10 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
                 const next = { ...detached };
                 if (kept.length) next.sourceTableIds = kept;
                 else delete next.sourceTableIds;
-                return next;
+                // The removed source's frozen snapshot goes with it (#17
+                // remainder, #20 remainder), so no stale snapshot rides
+                // through save/load.
+                return pruneFrozenSnapshots(next, kept);
               })()
             : detached;
         nodes[id] = orphan
@@ -820,6 +911,46 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       };
       return { ...state, nodes, rootOrder, childOrder, activeNodeId: newTableId, isDirty: true };
     }
+    case "createTable": {
+      // One change (bug 142): a new data table, as ⌘N, Sidebar + Table,
+      // Insert ▸ New Data Table… and createTableWithData all make it — with
+      // a linked Info sheet when `Create an Info sheet with each new data
+      // table` is on. One undo takes the table + its sheet back together.
+      if (Object.hasOwn(state.nodes, action.id)) return state;
+      const taken = state.rootOrder.map((id) => state.nodes[id]?.name ?? "");
+      const table: ProjectNode = {
+        id: action.id,
+        type: "table",
+        name: nextName(action.name ?? "Table", taken),
+        parentId: null,
+        tableType: action.tableType,
+        data: action.data ?? TABLES[action.tableType].defaultData(),
+      };
+      const nodes = { ...state.nodes, [action.id]: table };
+      let infoId: string | null = null;
+      if (
+        loadAutoCreateInfo() &&
+        Object.values(state.nodes).filter((n) => n.type === "info").length < MAX_INFO_SHEETS
+      ) {
+        infoId = genId("info");
+        nodes[infoId] = {
+          id: infoId,
+          type: "info",
+          name: nextName("Info Sheet", [...taken, table.name]),
+          parentId: null,
+          info: { ...newInfoSheetData(), linkedTableId: action.id },
+        };
+      }
+      return {
+        ...state,
+        nodes,
+        rootOrder: insertTableAndInfo(state.rootOrder, state.nodes, action.id, infoId),
+        childOrder: { ...state.childOrder, [action.id]: [] },
+        activeNodeId: action.id,
+        recentNodeIds: pushHistory(state.recentNodeIds, action.id),
+        isDirty: true,
+      };
+    }
     case "createTableWithGraph": {
       // The graph is the first type the table offers (Prism's New Data Table
       // and Graph makes the table's default graph); both land in one undo step.
@@ -843,34 +974,31 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         name: GRAPHS[graphType].label,
         parentId: tableId,
         graphType,
-        graphOptions: newGraphOptions(graphType, table.data?.errorFormat),
+        graphOptions: loadAutocompleteTitles()
+          ? { ...newGraphOptions(graphType, table.data?.errorFormat), title: table.name }
+          : newGraphOptions(graphType, table.data?.errorFormat),
       };
       const nodes = { ...state.nodes, [tableId]: table, [graphId]: graph };
       // Info auto-create (seq 225 remainder L13): when the preference is
       // on, the new table gets a linked Info sheet with it, as Prism does.
-      // Off by default — a fresh table starts bare, as before. The sheet is
-      // a root node, like one made from the sidebar, sitting after its table.
+      // Off by default — a fresh table starts bare, as before. The sheet
+      // is uniquely named, capped at MAX_INFO_SHEETS, and lands after any
+      // older info sheets (bug 142) instead of ahead of them.
       let infoId: string | null = null;
-      if (loadAutoCreateInfo()) {
+      if (
+        loadAutoCreateInfo() &&
+        Object.values(state.nodes).filter((n) => n.type === "info").length < MAX_INFO_SHEETS
+      ) {
         infoId = genId("info");
         nodes[infoId] = {
           id: infoId,
           type: "info",
-          name: "Info Sheet",
+          name: nextName("Info Sheet", taken),
           parentId: null,
           info: { ...newInfoSheetData(), linkedTableId: tableId },
         };
       }
-      // The new table goes before the first info sheet or figure, like
-      // `create`: parseProjectFile orders tables-then-infos-then-figures,
-      // so a table after an info sheet would reopen as updated (#22).
-      const firstInfoOrFigure = state.rootOrder.findIndex(
-        (id) => state.nodes[id]?.type === "info" || state.nodes[id]?.type === "figure",
-      );
-      const rootOrder =
-        firstInfoOrFigure === -1
-          ? [...state.rootOrder, tableId, ...(infoId ? [infoId] : [])]
-          : [...state.rootOrder.slice(0, firstInfoOrFigure), tableId, ...(infoId ? [infoId] : []), ...state.rootOrder.slice(firstInfoOrFigure)];
+const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, infoId);
       const childOrder = { ...state.childOrder, [tableId]: [graphId] };
       return { ...state, nodes, rootOrder, childOrder, activeNodeId: graphId, isDirty: true };
     }
@@ -942,14 +1070,34 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
           delete next.frozenDataByGraph;
         } else {
           const byGraph: Record<string, TableData> = {};
+          const byTable: Record<string, TableData> = {};
           for (const panel of node.panels ?? []) {
             const graph = state.nodes[panel.graphId];
-            const parent = graph?.parentId ? state.nodes[graph.parentId] : undefined;
-            if (parent?.data) byGraph[panel.graphId] = JSON.parse(JSON.stringify(parent.data));
+            if (!graph || graph.type !== "graph") continue;
+            // An already-frozen graph keeps its own snapshot: freezing
+            // the figure must not overwrite the panel with the live
+            // table (Issue #73).
+            const parent = graph.parentId ? state.nodes[graph.parentId] : undefined;
+            const primary = graph.frozen && graph.frozenData ? graph.frozenData : parent?.data;
+            if (primary) byGraph[panel.graphId] = JSON.parse(JSON.stringify(primary));
+            // A multi-table graph's extra tables snapshot with the
+            // figure too — otherwise the frozen figure's secondary
+            // series follow live edits (Issue #73). An already-frozen
+            // graph contributes its own extra snapshots, as with the
+            // primary table.
+            for (const id of graph.sourceTableIds ?? []) {
+              const extra =
+                graph.frozen && graph.frozenDataByTable?.[id]
+                  ? graph.frozenDataByTable[id]
+                  : state.nodes[id]?.data;
+              if (extra) byTable[id] = JSON.parse(JSON.stringify(extra));
+            }
           }
           if (!Object.keys(byGraph).length) return state; // nothing to freeze from
           next.frozen = true;
           next.frozenDataByGraph = byGraph;
+          if (Object.keys(byTable).length) next.frozenDataByTable = byTable;
+          else delete next.frozenDataByTable;
           delete next.frozenData;
         }
       } else {
@@ -1121,7 +1269,28 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         // Its values changed, not only a column's width: the tables computed from it follow.
         const old = before.data;
         const same = (k: "rows" | "columns" | "excluded" | "cellBackgrounds" | "groups" | "replicates") => old?.[k] === data[k];
-        if (same("rows") && same("columns") && same("excluded") && same("cellBackgrounds") && same("groups") && same("replicates")) return;
+        // Issue 33 remainder: a metadata-only edit stales the old numbers
+        // too — the X conversion is what an XY analysis reads, a hand-set
+        // variable type decides how a column is analysed, a level order
+        // feeds the analysis — but none of them moves `rows` or `columns`,
+        // so the value check above passes them by. Compare by value: the
+        // refreshes above return the same object when nothing moved, so a
+        // changed value here is a real edit.
+        const sameMeta = (k: "xFormat" | "xConversion" | "variableTypes" | "levelOrder") =>
+          JSON.stringify(old?.[k] ?? null) === JSON.stringify(data[k] ?? null);
+        if (
+          same("rows") &&
+          same("columns") &&
+          same("excluded") &&
+          same("cellBackgrounds") &&
+          same("groups") &&
+          same("replicates") &&
+          sameMeta("xFormat") &&
+          sameMeta("xConversion") &&
+          sameMeta("variableTypes") &&
+          sameMeta("levelOrder")
+        )
+          return;
         // Issue 33: the values a non-frozen child analysis ran on are
         // gone — drop its saved result with them, so the sheet (and
         // `titer_read_results`) re-run instead of serving pre-edit
@@ -1284,6 +1453,18 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       // One dispatch, one undo step: the table update (which follows the
       // table's other children) plus the orphaning below — then the type
       // flip, so the update funnel still sees the Column table it edits.
+      // The updateTable below drops cachedResult from non-frozen child
+      // analyses (Issue 33) — but an analysis orphaned by the conversion
+      // keeps its result, frozen or not (seq 309's removeDataSet rule:
+      // the column test it ran does not run on a nested table, so its
+      // saved numbers are the record of what ran). Snapshot the
+      // orphans' results first, restore them when orphaning.
+      const orphanedResults = new Map(
+        (detached.childOrder[action.id] ?? [])
+          .map((id) => detached.nodes[id])
+          .filter((n): n is ProjectNode => !!n && n.type === "analysis" && n.cachedResult != null)
+          .map((n) => [n.id, n.cachedResult] as const),
+      );
       const after = applyAction(detached, {
         type: "updateTable",
         id: action.id,
@@ -1302,7 +1483,18 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       );
       for (const id of orphanIds) {
         const n = nodes[id];
-        if (n) nodes[id] = { ...n, parentId: null, orphaned: true, sourceTableName: node.name };
+        if (!n) continue;
+        // The orphaned analysis keeps the result it ran on — frozen or
+        // not — which the updateTable invalidation above dropped from
+        // the live ones (Issue 33 remainder; same rule as removeDataSet).
+        const kept = orphanedResults.get(id);
+        nodes[id] = {
+          ...n,
+          parentId: null,
+          orphaned: true,
+          sourceTableName: node.name,
+          ...(kept != null ? { cachedResult: kept } : {}),
+        };
       }
       // A graph keeps drawing the converted table, but its sets named the
       // old datasets, which are gone — drop those names, as removeDataSet
@@ -1356,9 +1548,11 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       const next = { ...node };
       if (action.sourceTableIds.length) next.sourceTableIds = [...action.sourceTableIds];
       else delete next.sourceTableIds;
+      // A removed source's frozen snapshot goes with it (#17 remainder,
+      // #20 remainder), so no stale data survives a save/load round-trip.
       return {
         ...state,
-        nodes: { ...state.nodes, [action.id]: next },
+        nodes: { ...state.nodes, [action.id]: pruneFrozenSnapshots(next, action.sourceTableIds) },
         isDirty: true,
       };
     }
@@ -1698,6 +1892,7 @@ const UNDOABLE = new Set<Action["type"]>([
   "rename",
   "remove",
   "duplicateFamily",
+  "createTable",
   "createTableWithGraph",
   "duplicateNode",
   "setGraphFrozen",
@@ -1765,6 +1960,8 @@ function changeName(action: Action): string {
       return "Change Graph Type";
     case "duplicateFamily":
       return "Duplicate Family";
+    case "createTable":
+      return "New Data Table";
     case "createTableWithGraph":
       return "New Data Table and Graph";
     case "duplicateNode":
@@ -2339,33 +2536,13 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const actions = React.useMemo<ProjectActions>(() => {
     const createTableWithData = (tableType: TableType, data: TableData, name: string) => {
       const id = genId("table");
-      dispatch({
-        type: "create",
-        node: {
-          id,
-          type: "table",
-          name,
-          parentId: null,
-          tableType,
-          data,
-        },
-      });
+      dispatch({ type: "createTable", id, tableType, data, name });
       return id;
     };
     return {
       get: () => activeNow(),
       createTable: (tableType) =>
-        dispatch({
-          type: "create",
-          node: {
-            id: genId("table"),
-            type: "table",
-            name: "Table",
-            parentId: null,
-            tableType,
-            data: TABLES[tableType].defaultData(),
-          },
-        }),
+        dispatch({ type: "createTable", id: genId("table"), tableType }),
       createTableWithData,
       createSimulatedTable: (tableType, data) => createTableWithData(tableType, data, "Simulated data"),
       createTransformed: (from, how) => {
@@ -2405,8 +2582,15 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       // id and the sample id are the same by convention (seq 441), so the
       // reference's sampleId is the node's id. The events live in the
       // Rust store, never on this node.
+      // #139: never reuse a taken id — two stems with the same basename
+      // (or an explicit sample_id already in the project) must get a
+      // fresh id before anything mutates `nodes`/`rootOrder`, so the
+      // second sample is a real second node instead of a silent no-op
+      // that still returned the colliding id. The MCP layer rejects an
+      // explicit duplicate first (TITER-607); this is the store's own
+      // backstop for direct callers and races.
       createFlowSample: (ref) => {
-        const id = ref.sampleId;
+        const id = uniqueNodeId(ref.sampleId, activeNow().nodes);
         dispatch({
           type: "create",
           node: createSampleNode(id, ref.name, ref),

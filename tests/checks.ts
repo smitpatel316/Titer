@@ -32,6 +32,7 @@ import {
   REVERT_CONFIRM_TITLE,
   revertExternalChangeTitle,
 } from "../src/lib/revert";
+import { isQuitSaveAllowed, type QuitSaveState } from "../src/lib/quit-save";
 import { moveTargetPath, renameTargetPath } from "../src/lib/paths";
 import { extractFamily } from "../src/lib/family";
 import { invokeErrorMessage } from "../src/lib/invoke-error";
@@ -209,6 +210,7 @@ import {
   columnsInserted,
   convertColumnToNested,
   convertCommaDecimals,
+  copiedCellsFor,
   defaultPasteSpecialOptions,
   defaultRowGroups,
   deleteColumns,
@@ -223,12 +225,14 @@ import {
   newNestedTable,
   newTable,
   parseClipboardHTML,
+  parseTiterCells,
   pasteNames,
   pasteSpecialBlock,
   plainPasteBlock,
   permuteColumns,
   regroupLoses,
   regroupTable,
+  rememberCopiedCells,
   removeRowGroup,
   renameColumn,
   renameGroup,
@@ -243,7 +247,9 @@ import {
   setRowGroupCount,
   setRowGroupName,
   toggleExcluded,
+  TITER_CELLS_MIME,
   toHTMLTable,
+  toTiterCells,
   toTSV,
   transposeBlock,
   writeBlock,
@@ -278,7 +284,7 @@ import {
   withoutColors,
 } from "../src/lib/palettes";
 import { deletePalette, keepPalette, loadMyPalettes } from "../src/store/my-palettes";
-import { GRAPHS, GRAPH_OPTIONS_BY_TABLE, graphSeriesDataset, newGraphOptions, plotColumns, type GraphFigure } from "../src/views/graphs";
+import { axisKind, GRAPHS, GRAPH_OPTIONS_BY_TABLE, graphSeriesDataset, newGraphOptions, plotColumns, type GraphFigure } from "../src/views/graphs";
 import { datasetColumns, isGrouped, isNested, levelsOf, nestedGroupsOf, readTable, seriesOf, setColumns, splitXY, xyPoints, type Column, type Dataset } from "../src/lib/dataset";
 import {
   convertXCell,
@@ -310,7 +316,7 @@ import { buildPanelFigure, frozenFigureNodes } from "../src/views/figures/panel-
 import type { McpJob } from "../src/native";
 import { nestedMeans } from "../src/stats/nested/base";
 import { runNestedTTest } from "../src/stats/nested/nested-t-test";
-import { AMBIGUOUS_DEPENDENCY_THRESHOLD, applyFitOptions, applyUnstableFlags, derivedSources, ecAnything, fitModelSpec, fitSummaryStatements, identifyUnstableParameters, modelSpec, parameterDependencies, prepareFit, UNSTABLE_CONDITION_THRESHOLD, type DerivedRow, type ModelSpec } from "../src/stats/xy/nonlinear-fit";
+import { AMBIGUOUS_DEPENDENCY_THRESHOLD, applyFitOptions, applyUnstableFlags, builtinBounds, derivedSources, ecAnything, fitModelSpec, fitSummaryStatements, globalParamBounds, identifyUnstableParameters, modelSpec, parameterDependencies, prepareFit, UNSTABLE_CONDITION_THRESHOLD, warmStartFit, type DerivedRow, type ModelSpec } from "../src/stats/xy/nonlinear-fit";
 import { adjustComparisonRows, adjustFdrComparisonRows, adjustFdrPValues, adjustPValues, describe, describedBy, incompleteRows, missingColumn, R_CRIT, R_EFFECT_CI, R_PTUKEY, rVec } from "../src/stats/column/base";
 import { analysisTitle, titleAfterApply } from "../src/stats/index";
 import { droppedPredictorsNote, selectPredictors } from "../src/stats/multiple/predictors";
@@ -362,6 +368,7 @@ import { cutoffAsP, cutoffOfP, genesNamed, VOLCANO_MAX_LOG10 } from "../src/view
 import { XY_SCATTER_MAX_POINTS } from "../src/views/graphs/xy-scatter";
 import { addForestPlot } from "../src/views/graphs/forest-plot";
 import { addScreePlot } from "../src/views/graphs/scree-plot";
+import { addSilhouettePlot } from "../src/views/graphs/choosing-k";
 import { addEstimationPlot, estimationDiffLabel } from "../src/views/graphs/estimation-plot";
 import { FLOW_FIXTURE_PARAMS, FLOW_FIXTURE_SAMPLE_ID, generateFixtureSample, loadFixtureSample } from "../src/flow/fixture";
 import type { FcsImportSummary } from "../src/flow/fcs";
@@ -456,12 +463,13 @@ import {
   concentrationFactor,
   convertConcentration,
 } from "../src/stats/column/transform-concentrations";
-import { makeInitialState, makeInitialTabsState, reducer, tabsReducer } from "../src/store/use-project-store";
+import { makeInitialState, makeInitialTabsState, reducer, tabsReducer, uniqueNodeId } from "../src/store/use-project-store";
 import { executeJob, waitForRevision, type JobDeps } from "../src/store/mcp-dispatch";
 import { executeSaveProject, toSaveWriteReport, type DocumentDeps, type DocumentState } from "../src/store/mcp-document";
 import { TABLES } from "../src/views/tables/index";
 import { UPDATE_CHECK_TIMEOUT_MS, fetchWithTimeout, isNewer, latestVersion } from "../src/lib/version";
-import { decideUpdate, type ChannelManifest } from "../src/lib/channel";
+import { decideUpdate, fetchChannelManifest, lastChannelFetchError, type ChannelManifest } from "../src/lib/channel";
+import * as channelModule from "../src/lib/channel";
 import { checkForUpdates, checkForUpdatesDaily, type UpdateDeps } from "../src/updates";
 import { graphAlertsFor, offScaleCount, tracesHaveErrorBars } from "../src/lib/graph-alerts";
 import {
@@ -469,9 +477,12 @@ import {
   lengthInUnit,
   lengthToInches,
   loadDefaultLocations,
+  loadMeasurementUnit,
   loadNewGraphDefaults,
   loadPValueDigits,
   loadZoomResetOnSwitch,
+  MEASUREMENT_UNIT_KEY,
+  saveDefaultFont,
   saveDefaultLocations,
   saveNewGraphDefaults,
   savePValueDigits,
@@ -1060,6 +1071,60 @@ check("audit: a saved multi-line print header renders as one line", () => {
   ok(css.includes('content: "First Second Third Fourth Fifth"'));
 });
 
+// BUG-REPORT #143 (Plane seq 619): a header with newlines and a CSS
+// breakout attempt must render as ONE escaped header line — never a raw
+// newline or an injected @media print rule — and non-finite margin/scale
+// must fall back to the defaults instead of emitting invalid CSS
+// (margin: NaNmm / zoom: Infinity drops the whole @page rule).
+check("bug143: hostile print header + non-finite margin/scale render as one escaped line with default numbers", () => {
+  const css = printPageCss({
+    paperSize: "letter",
+    orientation: "portrait",
+    marginMm: NaN,
+    scale: Infinity,
+    gridLines: false,
+    columnTitles: true,
+    headerText: 'Line one\n"; } @media print { body { display: none; } /*\rLine two',
+  });
+  strictEqual(
+    css,
+    '@page { size: letter portrait; margin: 12mm; }\n@media print { body { zoom: 1; } body::before { content: "Line one \\"; } @media print { body { display: none; } /* Line two"; display: block; font-size: 10pt; margin-bottom: 6pt; } }',
+  );
+});
+
+check("bug143: printPageCss clamps finite out-of-range margin/scale instead of emitting invalid CSS", () => {
+  const low = printPageCss({ paperSize: "letter", orientation: "portrait", marginMm: -5, scale: 9, gridLines: false, columnTitles: true, headerText: "" });
+  ok(low.includes("margin: 0mm") && low.includes("zoom: 2"), "negative margin clamps to 0, scale 9 clamps to 2");
+  const high = printPageCss({ paperSize: "letter", orientation: "portrait", marginMm: 99, scale: 0.1, gridLines: false, columnTitles: true, headerText: "" });
+  ok(high.includes("margin: 25mm") && high.includes("zoom: 0.5"), "margin 99 clamps to 25, scale 0.1 clamps to 0.5");
+});
+
+check("bug143: print header strips remaining control characters", () => {
+  const css = printPageCss({
+    paperSize: "letter",
+    orientation: "portrait",
+    marginMm: 12,
+    scale: 1,
+    gridLines: false,
+    columnTitles: true,
+    headerText: "A\0B\x07C\x0BD",
+  });
+  ok(css.includes('content: "ABCD"'), "NUL, BEL and vertical tab must not reach the CSS string");
+});
+
+check("bug143: printPageCss allowlists paper size and orientation instead of interpolating them raw", () => {
+  const css = printPageCss({
+    paperSize: "a4; } @media print { body { display: none" as unknown as "a4",
+    orientation: "landscape; } @media print { body { display: none" as unknown as "landscape",
+    marginMm: 12,
+    scale: 1,
+    gridLines: false,
+    columnTitles: true,
+    headerText: "",
+  });
+  strictEqual(css, "@page { size: letter portrait; margin: 12mm; }\n@media print { body { zoom: 1; } }");
+});
+
 check("print settings default to Letter portrait, and the @page rule carries them", () => {
   deepStrictEqual(loadPrintSettings(), { paperSize: "letter", orientation: "portrait", marginMm: 12, scale: 1, gridLines: false, columnTitles: true, headerText: "" });
   strictEqual(
@@ -1564,10 +1629,221 @@ check("a table created after an info sheet goes before it, and a re-pointed anal
   strictEqual(updated, false);
 });
 
-// v2 item 4 (Duplicate a family): duplicating a data table copies it together
+// Bug 142: `Create an Info sheet with each new data table` (L13) is skipped
+// by `createTable`, while `createTableWithGraph` bypasses MAX_INFO_SHEETS,
+// duplicates "Info Sheet" names, puts the new sheet before older ones in
+// rootOrder, and ignores Autocomplete titles. Before the fix `createTable`
+// makes no info sheet at all, and `createTableWithGraph` names every sheet
+// "Info Sheet" with the newest first and no cap.
+check("bug142: createTable auto-creates a linked Info sheet; names unique; order stable; cap enforced", () => {
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  };
+  try {
+    const infosOf = (s: ReturnType<typeof makeInitialState>) =>
+      s.rootOrder.map((id) => s.nodes[id]).filter((n) => n?.type === "info");
+    // Preference off: a plain table stays bare, as before.
+    let s = makeInitialState();
+    s = reducer(s, { type: "createTable", id: "t2", tableType: "column" });
+    ok(s.nodes.t2, "createTable makes the table");
+    strictEqual(infosOf(s).length, 0);
+    // Preference on: the table gets a linked Info sheet, uniquely named.
+    store.set("titer.auto-create-info", "1");
+    s = reducer(s, { type: "createTable", id: "t3", tableType: "xy" });
+    strictEqual(infosOf(s).length, 1);
+    strictEqual(infosOf(s)[0].name, "Info Sheet 1");
+    strictEqual(infosOf(s)[0].info?.linkedTableId, "t3");
+    // A second table's sheet takes the next name and lands AFTER the first.
+    s = reducer(s, { type: "createTable", id: "t4", tableType: "column" });
+    deepStrictEqual(
+      infosOf(s).map((n) => n.name),
+      ["Info Sheet 1", "Info Sheet 2"],
+    );
+    // One Undo takes the table + its sheet back together.
+    s = reducer(s, { type: "undo" });
+    deepStrictEqual(
+      infosOf(s).map((n) => n.name),
+      ["Info Sheet 1"],
+    );
+    strictEqual(s.nodes.t4, undefined);
+    // createTableWithGraph: a second sheet, uniquely named, after the older
+    // one — and the graph's title is autocompleted from its table.
+    const beforeIds = new Set(s.rootOrder);
+    s = reducer(s, { type: "createTableWithGraph", tableType: "column" });
+    deepStrictEqual(
+      infosOf(s).map((n) => n.name),
+      ["Info Sheet 1", "Info Sheet 2"],
+    );
+    strictEqual(infosOf(s)[1].info?.linkedTableId !== undefined, true);
+    const newTableId = s.rootOrder.find((id) => !beforeIds.has(id) && s.nodes[id]?.type === "table");
+    ok(newTableId, "createTableWithGraph adds a table");
+    const graphId = s.childOrder[newTableId!][0];
+    strictEqual(
+      s.nodes[graphId].graphOptions?.title,
+      s.nodes[newTableId!].name,
+      "graph title autocompletes from its table",
+    );
+    // At the cap (500 info sheets) no 501st sheet appears — but the table
+    // still lands, for both creation paths.
+    let capped = makeInitialState();
+    for (let i = 0; i < 500; i++) {
+      capped = reducer(capped, {
+        type: "create",
+        node: { id: `cap${i}`, type: "info", name: "Info Sheet", parentId: null, info: newInfoSheetData() },
+      });
+    }
+    strictEqual(infosOf(capped).length, 500);
+    capped = reducer(capped, { type: "createTable", id: "capT", tableType: "column" });
+    ok(capped.nodes.capT, "table still lands at the cap");
+    strictEqual(infosOf(capped).length, 500);
+    capped = reducer(capped, { type: "createTableWithGraph", tableType: "column" });
+    strictEqual(infosOf(capped).length, 500);
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+});
 // with its analyses and graphs, so the copy can take new data and its analyses
 // update (Prism 10 User Guide, "Repeating an analysis"). Before the fix the
 // reducer had no such action: the duplicate was a no-op and the copy never appeared.
+
+// Issue #20 remainder (1): `create` and `createTableWithGraph` only searched
+// for the first info sheet / figure when placing a new root node, ignoring
+// orphaned analyses — a table, info sheet or figure created after orphans
+// appended after them, and parseProjectFile (tables, infos, figures, samples,
+// then orphans) reordered it on reopen, marking the file updated. Before the
+// fix the new nodes land after the orphan and the round-trip reopens updated.
+check("20 remainder: tables, infos and figures created after orphaned analyses land before them and reopen clean (Issue #20)", () => {
+  let s = makeInitialState();
+  const t1 = s.rootOrder[0];
+  // An orphaned analysis at the root end, as deleting its table leaves it.
+  const orphan: ProjectNode = {
+    id: "a1",
+    type: "analysis",
+    name: "Fit",
+    parentId: null,
+    analysisType: "linear-regression",
+    analysisParams: { y: "Y1", forceOrigin: true },
+    orphaned: true,
+    sourceTableName: "Table 1",
+    orphanedDataSet: "Y1",
+  };
+  s = { ...s, nodes: { ...s.nodes, a1: orphan }, rootOrder: [...s.rootOrder, "a1"] };
+  // A table-and-graph created after the orphan lands before it, not after.
+  s = reducer(s, { type: "createTableWithGraph", tableType: "xy" });
+  const t2 = s.rootOrder.find((id) => id !== t1 && id !== "a1");
+  ok(t2, "createTableWithGraph adds a table");
+  deepStrictEqual(s.rootOrder, [t1, t2, "a1"]);
+  // A plain table, an info sheet and a figure likewise land before the orphan.
+  s = reducer(s, {
+    type: "create",
+    node: { id: "t3", type: "table", name: "More", parentId: null, tableType: "xy", data: { columns: ["Title", "X", "Y1"], rows: [["a", "1", "2.5"]] } },
+  });
+  deepStrictEqual(s.rootOrder, [t1, t2, "t3", "a1"]);
+  s = reducer(s, { type: "create", node: { id: "i1", type: "info", name: "Info", parentId: null, info: newInfoSheetData() } });
+  deepStrictEqual(s.rootOrder, [t1, t2, "t3", "i1", "a1"]);
+  const figure: ProjectNode = {
+    id: "f1",
+    type: "figure",
+    name: "Figure",
+    parentId: null,
+    panels: [],
+    grid: { rows: 1, cols: 1 },
+    figureSize: { widthIn: 10, heightIn: 7.5 },
+    labelStyle: { position: "top-left", fontSizePt: 12, bold: true },
+    figureTitle: "",
+    sharedLegend: "none",
+    dpi: "600",
+  } as ProjectNode;
+  s = reducer(s, { type: "create", node: figure });
+  deepStrictEqual(s.rootOrder, [t1, t2, "t3", "i1", "f1", "a1"]);
+  const { updated } = read(
+    serializeProjectFile({
+      nodes: s.nodes,
+      rootOrder: s.rootOrder,
+      childOrder: s.childOrder,
+      activeNodeId: s.activeNodeId,
+    }),
+  );
+  strictEqual(updated, false);
+});
+
+// Issue #20 remainder (2): `frozenDataByTable` was never pruned when an extra
+// source table was deleted or removed via `setGraphSources` — the dead
+// snapshot rode in the file forever. The reader likewise kept entries naming
+// tables that aren't sources any more. Before the fix the stale entry survives
+// both the delete and the source removal, and the reader keeps a hand-built
+// stale entry instead of repairing it.
+check("20 remainder: deleting an extra source table — or removing it via setGraphSources — prunes its frozen snapshot (Issue #20)", () => {
+  const frozenPair = () => {
+    let s = makeInitialState();
+    const t1 = s.rootOrder[0];
+    s = reducer(s, {
+      type: "create",
+      node: {
+        id: "t2",
+        type: "table",
+        name: "Assay 2",
+        parentId: null,
+        tableType: "column",
+        data: colTable("Assay 2", { Control: [4, 5, 6] }).data,
+      },
+    });
+    s = reducer(s, {
+      type: "create",
+      node: {
+        id: "g1",
+        type: "graph",
+        name: "Plot",
+        parentId: t1,
+        graphType: "mean-error",
+        graphOptions: newGraphOptions("mean-error"),
+        sourceTableIds: ["t2"],
+      },
+    });
+    s = reducer(s, { type: "setGraphFrozen", id: "g1", kind: "graph", frozen: true });
+    ok(s.nodes.g1.frozenDataByTable?.t2, "the extra snapshot exists before the removal");
+    return s;
+  };
+  // Deleting the extra table drops the source and its snapshot, and the
+  // round-trip reopens clean.
+  let s = frozenPair();
+  s = reducer(s, { type: "remove", id: "t2" });
+  strictEqual(s.nodes.g1.sourceTableIds, undefined);
+  strictEqual(s.nodes.g1.frozenDataByTable, undefined);
+  strictEqual(
+    read(serializeProjectFile({ nodes: s.nodes, rootOrder: s.rootOrder, childOrder: s.childOrder, activeNodeId: s.activeNodeId })).updated,
+    false,
+  );
+  // Removing the source via setGraphSources prunes the snapshot the same way.
+  s = frozenPair();
+  s = reducer(s, { type: "setGraphSources", id: "g1", sourceTableIds: [], at: Date.now() });
+  strictEqual(s.nodes.g1.sourceTableIds, undefined);
+  strictEqual(s.nodes.g1.frozenDataByTable, undefined);
+  strictEqual(
+    read(serializeProjectFile({ nodes: s.nodes, rootOrder: s.rootOrder, childOrder: s.childOrder, activeNodeId: s.activeNodeId })).updated,
+    false,
+  );
+  // A file whose frozen snapshot names a table that is no longer a source is
+  // repaired on load (once), and the repair sticks.
+  const filed = JSON.parse(
+    serializeProjectFile({ nodes: s.nodes, rootOrder: s.rootOrder, childOrder: s.childOrder, activeNodeId: s.activeNodeId }),
+  ) as { project: ProjectFilePayload };
+  // Re-attach the dead source id and its snapshot by hand, as an older file would carry them.
+  filed.project.nodes.g1.sourceTableIds = ["tX"];
+  filed.project.nodes.g1.frozenDataByTable = { tX: s.nodes[s.rootOrder[0]].data! };
+  const repaired = read(JSON.stringify(filed));
+  strictEqual(repaired.updated, true);
+  strictEqual(repaired.project.nodes.g1.sourceTableIds, undefined);
+  strictEqual(repaired.project.nodes.g1.frozenDataByTable, undefined);
+  strictEqual(
+    read(serializeProjectFile(repaired.project)).updated,
+    false,
+    "the repair sticks on the next round-trip",
+  );
+});
 check("duplicating a family copies the table with its analyses and graphs", () => {
   let s = makeInitialState();
   const t1 = s.rootOrder[0];
@@ -1897,10 +2173,25 @@ check("run-on-close scripts and Revert to Saved must not read the pre-dispatch s
     "runSavedScripts must wait for the applyScript dispatch to commit",
   );
   // The close path treats a script change as dirty even if the commit is
-  // still in flight after the bounded wait.
+  // still in flight after the bounded wait — the decision lives in
+  // src/lib/quit-save.ts, fed by the hook's state.
+  const quitSave = readFileSync("src/lib/quit-save.ts", "utf8");
   ok(
-    doc.includes("(run.changed || latest.current.isDirty)"),
-    "confirmDiscardWithAutosave must count a script change as dirty",
+    quitSave.includes("(state.scriptChanged || state.isDirty)"),
+    "quit-save decision must count a script change as dirty on the first check",
+  );
+  ok(
+    doc.includes("scriptChanged: run.changed,"),
+    "confirmDiscardWithAutosave must feed the script change into the quit-save decision",
+  );
+  // Issue 19 remainder: the post-settle re-check must NOT count the script
+  // change again — the first save already covered it, and a commit landing
+  // in between re-dirties the store, so re-OR-ing it unconditionally
+  // triggers a redundant second disk write / Box upload on close after
+  // any runOnClose script edit.
+  ok(
+    doc.includes("if (isQuitSaveAllowed(quitSaveState(), false)) {"),
+    "post-settle re-check must drop the script change (includeScriptChange: false)",
   );
   // load / loadRemote report whether the project landed, and Revert to
   // Saved trusts that instead of the stale dirty flag.
@@ -1926,6 +2217,70 @@ check("run-on-close scripts and Revert to Saved must not read the pre-dispatch s
     doc.includes("await writeBackupSnapshot(undefined, savedText);"),
     "revertToSaved must refresh the backup from the loaded disk text",
   );
+});
+
+// BUG-REPORT #19 remainder: closing after a run-on-close script edit must
+// perform exactly one save. The script change counts as dirty for the
+// first quit-save check (its commit may still be in flight), but the
+// post-settle re-check must not count it again — the first save already
+// covered it, and only a change landing during the settle (which
+// re-dirties the store) earns a second save. Pre-fix the re-check OR'd
+// `run.changed` again, so every close after a script edit wrote the file
+// (and uploaded to Box) twice.
+check("quit-save after a run-on-close script edit saves exactly once (BUG-REPORT #19 remainder)", () => {
+  // The hook wiring: the post-settle re-check in `confirmDiscardWithAutosave`
+  // must drop the script change — pre-fix it re-ran the same `quitSaveAllowed()`
+  // closure, which OR'd `run.changed` again and unconditionally triggered
+  // the redundant second write.
+  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  ok(
+    doc.includes("if (isQuitSaveAllowed(quitSaveState(), false)) {"),
+    "post-settle re-check must call the quit-save decision with includeScriptChange: false",
+  );
+  ok(
+    !doc.includes("if (quitSaveAllowed()) {"),
+    "the old quitSaveAllowed closure (which OR'd run.changed on the re-check) must be gone",
+  );
+  // The close sequence: script edited the project, the store is clean
+  // after the first save, nothing landed during the settle.
+  const afterFirstSave: QuitSaveState = {
+    autosaveEnabled: true,
+    scriptChanged: true,
+    isDirty: false,
+    hasTarget: true,
+    hasConflict: false,
+    wouldPrompt: false,
+  };
+  // First check: the script change counts — the quit-save runs.
+  ok(isQuitSaveAllowed(afterFirstSave), "first quit-save check must allow the save for a script change");
+  // Post-settle re-check: the script change alone must NOT trigger a
+  // second disk write / Box upload.
+  ok(
+    !isQuitSaveAllowed(afterFirstSave, false),
+    "post-settle re-check must not re-save on the script change alone (no redundant second write)",
+  );
+  // ...but a result or commit landing during the settle re-dirties the
+  // store, and the re-save still runs for that.
+  ok(
+    isQuitSaveAllowed({ ...afterFirstSave, isDirty: true }, false),
+    "post-settle re-check must re-save when a change landed during the settle",
+  );
+  // The pre-existing guards still hold on both checks: autosave off,
+  // no target, a conflict, or a save that would prompt all block it.
+  ok(!isQuitSaveAllowed({ ...afterFirstSave, autosaveEnabled: false }), "autosave off must block the quit-save");
+  ok(!isQuitSaveAllowed({ ...afterFirstSave, hasTarget: false }), "no save target must block the quit-save");
+  ok(!isQuitSaveAllowed({ ...afterFirstSave, hasConflict: true }), "a conflict must block the quit-save");
+  ok(!isQuitSaveAllowed({ ...afterFirstSave, wouldPrompt: true }), "a save that would prompt must block the quit-save");
+  ok(!isQuitSaveAllowed({ ...afterFirstSave, hasConflict: true }, false), "a conflict must block the re-save too");
+  // A plain dirty project with no script change still saves on both
+  // checks (the settle path for landing analysis results is unchanged).
+  const dirtyNoScript: QuitSaveState = { ...afterFirstSave, scriptChanged: false, isDirty: true };
+  ok(isQuitSaveAllowed(dirtyNoScript), "a dirty project with no script change must save");
+  ok(isQuitSaveAllowed(dirtyNoScript, false), "a still-dirty project must re-save after the settle");
+  // A clean project with no script change saves on neither check.
+  const cleanNoScript: QuitSaveState = { ...afterFirstSave, scriptChanged: false, isDirty: false };
+  ok(!isQuitSaveAllowed(cleanNoScript), "a clean project with no script change must not save");
+  ok(!isQuitSaveAllowed(cleanNoScript, false), "a clean project must not re-save either");
 });
 
 // ── File ▸ Merge (seq 180) ───────────────────────────────────────────────
@@ -3050,6 +3405,160 @@ check("17: a frozen graph's significance overlays read its snapshot (Issue #17)"
   );
 });
 
+// Issue #17 remainder: `buildGraphFigure` ran its significance analyses
+// against the live table even for a frozen graph — the headless figure's
+// brackets moved when the table was edited after freezing, while the
+// on-screen view (overlayAnalysisData, pinned above) held the snapshot.
+// The builder now resolves significance data through the same lookup as
+// the view, so a figure's stars match its view's.
+check("17: a frozen graph's headless figure runs its significance analysis on the snapshot (Issue #17)", async () => {
+  const frozenData = colTable("Assay 1", { Control: [10, 11, 10], Treated: [14, 15, 14] }).data!;
+  const liveData = colTable("Assay 1", { Control: [100, 110, 100], Treated: [140, 150, 140] }).data!;
+  const table: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "Assay 1",
+    parentId: null,
+    tableType: "column",
+    // Edited after the freeze: the live table no longer matches the snapshot.
+    data: liveData,
+  };
+  const anova: ProjectNode = {
+    id: "a1",
+    type: "analysis",
+    name: "ANOVA",
+    parentId: "t1",
+    analysisType: "anova",
+    analysisParams: {},
+  };
+  const graph: ProjectNode = {
+    id: "g1",
+    type: "graph",
+    name: "Means",
+    parentId: "t1",
+    graphType: "mean-error",
+    graphOptions: {
+      ...newGraphOptions("mean-error"),
+      sigAnalysisId: "a1",
+      sigPairs: [pairKey("Control", "Treated")],
+    },
+    frozen: true,
+    frozenData,
+  };
+  const nodes = overlayFixture(table, graph, [anova]);
+  const outcome = resultOf("anova", {
+    comparisons: [{ group1: "Control", group2: "Treated", p: 0.01, diff: 4, low: 1, high: 7 }],
+  });
+  const seenData: TableData[] = [];
+  const run: AnalysisRunner = async (_type, data) => {
+    seenData.push(data);
+    return outcome;
+  };
+  const { figure, overlays } = await buildGraphFigure(graph, nodes, { run });
+  ok(figure, "the graph builds");
+  deepStrictEqual(
+    overlays.map((o) => [o.overlay, o.status]),
+    [["significance", "applied"]],
+    "the significance overlay still draws",
+  );
+  strictEqual(seenData.length, 1, "the significance analysis runs once");
+  deepStrictEqual(seenData[0], frozenData, "the frozen graph's analysis runs on the snapshot, not the live table");
+  ok(
+    JSON.stringify(seenData[0]).includes("10") && !JSON.stringify(seenData[0]).includes("100"),
+    "no edited live value reaches the frozen analysis",
+  );
+});
+
+// Issue #17 remainder: removing an extra source table from a frozen graph
+// prunes its frozen snapshot — via setGraphSources and via deleting the
+// table — so no stale snapshot rides through save/load.
+check("17: removing an extra source table prunes its frozen snapshot (Issue #17)", () => {
+  let s = makeInitialState();
+  const t1 = s.rootOrder[0];
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "t2",
+      type: "table",
+      name: "Assay 2",
+      parentId: null,
+      tableType: "column",
+      data: colTable("Assay 2", { Control: [4, 5, 6] }).data,
+    },
+  });
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "t3",
+      type: "table",
+      name: "Assay 3",
+      parentId: null,
+      tableType: "column",
+      data: colTable("Assay 3", { Control: [7, 8, 9] }).data,
+    },
+  });
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "g1",
+      type: "graph",
+      name: "Plot",
+      parentId: t1,
+      graphType: "mean-error",
+      graphOptions: newGraphOptions("mean-error"),
+      sourceTableIds: ["t2", "t3"],
+    },
+  });
+  s = reducer(s, { type: "setGraphFrozen", id: "g1", kind: "graph", frozen: true });
+  deepStrictEqual(Object.keys(s.nodes.g1.frozenDataByTable ?? {}).sort(), ["t2", "t3"]);
+  // Dropping one source via setGraphSources prunes only its snapshot.
+  s = reducer(s, { type: "setGraphSources", id: "g1", sourceTableIds: ["t3"], at: Date.now() });
+  deepStrictEqual(s.nodes.g1.sourceTableIds, ["t3"]);
+  deepStrictEqual(Object.keys(s.nodes.g1.frozenDataByTable ?? {}), ["t3"]);
+  // Deleting the last source table prunes the map entirely; the graph
+  // stays frozen on its primary snapshot.
+  s = reducer(s, { type: "remove", id: "t3" });
+  strictEqual(s.nodes.g1.sourceTableIds, undefined);
+  strictEqual(s.nodes.g1.frozenDataByTable, undefined);
+  strictEqual(s.nodes.g1.frozen, true);
+});
+
+// Issue #17 remainder: a file whose graph lost an extra source table (the
+// table is gone or the wrong type) drops that table's frozen snapshot on
+// load, instead of carrying stale data.
+check("17: loading a file drops a dead source table's frozen snapshot (Issue #17)", () => {
+  const table: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "Assay 1",
+    parentId: null,
+    tableType: "column",
+    data: colTable("Assay 1", { Control: [1, 2, 3] }).data,
+  };
+  const graph: ProjectNode = {
+    id: "g1",
+    type: "graph",
+    name: "Plot",
+    parentId: "t1",
+    graphType: "mean-error",
+    graphOptions: newGraphOptions("mean-error"),
+    sourceTableIds: ["t2"],
+    frozen: true,
+    frozenData: colTable("Assay 1", { Control: [1, 2, 3] }).data,
+    frozenDataByTable: { t2: colTable("Assay 2", { Control: [4, 5, 6] }).data! },
+  };
+  const payload = {
+    nodes: { t1: table, g1: graph },
+    rootOrder: ["t1", "g1"],
+    childOrder: { t1: ["g1"] },
+    activeNodeId: "t1",
+  };
+  const { project, updated } = read(serializeProjectFile(payload));
+  strictEqual(project.nodes.g1.sourceTableIds, undefined, "the dead source is dropped");
+  strictEqual(project.nodes.g1.frozenDataByTable, undefined, "its frozen snapshot goes with it");
+  strictEqual(updated, true, "the repair marks the file");
+});
+
 // Issue #73: a frozen figure's snapshot wins over a graph re-frozen
 // afterwards — the panel draws the figure's v1, not the graph's v2.
 check("73: a frozen figure keeps its snapshot when its graph is re-frozen (Issue #73)", () => {
@@ -3105,6 +3614,128 @@ check("73: a frozen figure keeps its snapshot when its graph is re-frozen (Issue
   strictEqual(
     frozenFigureNodes({ ...figure, frozen: undefined, frozenDataByGraph: undefined }, nodes),
     nodes,
+  );
+});
+
+// Issue #73 remainder: freezing a figure containing an already-frozen
+// graph must keep the graph's snapshot — not live `parent.data` — and a
+// multi-table graph's extra tables must snapshot with the figure, so the
+// panel draws the figure's snapshots even after the tables are edited.
+check("73: freezing a figure keeps an already-frozen graph's snapshot and snapshots its extra tables (Issue #73)", () => {
+  let s = makeInitialState();
+  const t1 = s.rootOrder[0];
+  const originalData = s.nodes[t1].data!;
+  // Give the table real v1 values first (the default table ships empty):
+  // one row per replicate set, values counting up from `start`.
+  const width = originalData.columns.length;
+  const row = (title: string, start: number) => [
+    title,
+    ...Array.from({ length: width - 1 }, (_, i) => String(start + i)),
+  ];
+  const v1 = { columns: originalData.columns, rows: [row("r1", 1), row("r2", 11), row("r3", 21)] };
+  s = reducer(s, { type: "updateTable", id: t1, data: v1, label: "Typing" });
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "t2",
+      type: "table",
+      name: "Assay 2",
+      parentId: null,
+      tableType: "column",
+      data: colTable("Assay 2", { Control: [4, 5, 6] }).data,
+    },
+  });
+  // `create` numbers a root table from its name, so the graph's qualified
+  // set is built from the name the table really has (see the #48 rename check).
+  const t2Name = s.nodes.t2?.name ?? "Assay 2";
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "g1",
+      type: "graph",
+      name: "Plot",
+      parentId: t1,
+      graphType: "mean-error",
+      graphOptions: newGraphOptions("mean-error"),
+      sourceTableIds: ["t2"],
+    },
+  });
+  // Freeze the graph at v1 — primary and extra.
+  s = reducer(s, { type: "setGraphFrozen", id: "g1", kind: "graph", frozen: true });
+  strictEqual(s.nodes.g1.frozen, true);
+  const graphV1 = s.nodes.g1.frozenData!;
+  const extraV1 = s.nodes.g1.frozenDataByTable?.t2;
+  ok(extraV1, "the graph freeze snapshots its extra table");
+  // Edit both tables after the freeze.
+  const replacement = { columns: originalData.columns, rows: [row("x", 91), row("y", 81)] };
+  s = reducer(s, { type: "updateTable", id: t1, data: replacement, label: "Typing" });
+  s = reducer(s, {
+    type: "updateTable",
+    id: "t2",
+    data: { columns: ["Title", "Control"], rows: [["r1", "40"], ["r2", "50"], ["r3", "60"]] },
+    label: "Typing",
+  });
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "f1",
+      type: "figure",
+      name: "Figure",
+      parentId: null,
+      panels: [{ graphId: "g1", row: 0, col: 0 }],
+      grid: { rows: 1, cols: 1 },
+      figureSize: { widthIn: 10, heightIn: 7.5 },
+      labelStyle: { position: "top-left", fontSizePt: 12, bold: true },
+      figureTitle: "",
+      sharedLegend: "none",
+      dpi: "600",
+    } as ProjectNode,
+  });
+  s = reducer(s, { type: "setGraphFrozen", id: "f1", kind: "figure", frozen: true });
+  strictEqual(s.nodes.f1.frozen, true);
+  deepStrictEqual(
+    s.nodes.f1.frozenDataByGraph?.g1,
+    graphV1,
+    "the figure keeps the graph's snapshot, not the live table (pre-fix: the edited table)",
+  );
+  deepStrictEqual(
+    s.nodes.f1.frozenDataByTable?.t2,
+    extraV1,
+    "the figure snapshots the graph's extra table too (pre-fix: no extra snapshot)",
+  );
+  // The panel draws the figure's snapshots, not the edits.
+  const drawn = frozenFigureNodes(s.nodes.f1, s.nodes);
+  deepStrictEqual(drawn.g1.frozenData, graphV1, "the panel graph carries the figure's snapshot");
+  deepStrictEqual(
+    drawn.g1.frozenDataByTable?.t2,
+    extraV1,
+    "the panel graph carries the figure's extra snapshot, not the graph's own re-freeze",
+  );
+  const merged = mergedGraphData(drawn.g1, drawn);
+  ok(merged, "the frozen figure's panel still merges");
+  const extraColumn = merged!.dataset.columns.find((c) => c.name === `${t2Name} — Control`);
+  deepStrictEqual(extraColumn?.values, [4, 5, 6], "the panel draws the extra snapshot, not the edit");
+  ok(
+    !merged!.dataset.columns.some((c) => c.values.includes(40)),
+    "no edited extra value leaks into the frozen figure",
+  );
+  ok(
+    merged!.dataset.columns.some((c) => c.values.includes(1)),
+    "the panel draws the figure's v1 primary values",
+  );
+  ok(
+    !merged!.dataset.columns.some((c) => c.values.includes(91)),
+    "no edited primary value leaks into the frozen figure",
+  );
+  // The snapshots survive save/load.
+  const kept = read(
+    serializeProjectFile({ nodes: s.nodes, rootOrder: s.rootOrder, childOrder: s.childOrder, activeNodeId: s.activeNodeId }),
+  );
+  deepStrictEqual(kept.project.nodes.f1.frozenDataByGraph?.g1, graphV1, "the figure's snapshot survives save/load");
+  deepStrictEqual(
+    kept.project.nodes.f1.frozenDataByTable?.t2,
+    extraV1,
+    "the figure's extra snapshots survive save/load",
   );
 });
 
@@ -10289,10 +10920,16 @@ check("copy-430: grid copy writes a real HTML table alongside the TSV text", () 
   };
   // The TSV form is unchanged — other consumers depend on it.
   strictEqual(toTSV(t, { r0: 0, r1: 1, c0: 0, c1: 2 }), "r1\t1.23456\t2.5\nr2\t3.14159\t4");
-  const html = toHTMLTable(t, { r0: 0, r1: 1, c0: 0, c1: 2 });
+  const html = toHTMLTable(t, { r0: 0, r1: 1, c0: 0, c1: 2 }, ".", { includeColumnTitles: true, includeRowTitles: false });
   // A real table: a header row names the copied columns, body rows carry the cells.
   ok(html.startsWith("<table>") && html.endsWith("</table>"), "HTML form is a table fragment");
   ok(html.includes("<th>Title</th><th>A</th><th>B</th>"), "header row names the copied columns");
+  // The header row follows the column-titles option (bug 129): with it off
+  // there is no <thead> at all, matching the TSV form's missing header line.
+  ok(
+    !toHTMLTable(t, { r0: 0, r1: 1, c0: 0, c1: 2 }).includes("<thead>"),
+    "no header row when column titles are off",
+  );
   ok(html.includes("<td>r1</td><td>1.23456</td><td>2.5</td>"), "first row carries the cells");
   ok(html.includes("<td>r2</td><td>3.14159</td><td>4</td>"), "second row carries the cells");
   // Full precision, like the TSV form — a decimal-places setting never rounds.
@@ -10307,7 +10944,7 @@ check("copy-430: grid copy writes a real HTML table alongside the TSV text", () 
     "HTML renders the separator",
   );
   const tricky: TableData = { columns: ["Title", "A&B"], rows: [["a<b", "1<2"]] };
-  const th = toHTMLTable(tricky, { r0: 0, r1: 0, c0: 0, c1: 1 });
+  const th = toHTMLTable(tricky, { r0: 0, r1: 0, c0: 0, c1: 1 }, ".", { includeColumnTitles: true, includeRowTitles: false });
   ok(
     th.includes("<th>A&amp;B</th>") && th.includes("<td>a&lt;b</td>") && th.includes("<td>1&lt;2</td>"),
     "names and values are escaped",
@@ -10315,7 +10952,7 @@ check("copy-430: grid copy writes a real HTML table alongside the TSV text", () 
   // A sub-range copies only its columns, and a grouped table's header shows
   // the sub-column part the grid shows, not the "Group: R1" storage name.
   ok(
-    toHTMLTable(t, { r0: 0, r1: 0, c0: 1, c1: 2 }).includes("<th>A</th><th>B</th>"),
+    toHTMLTable(t, { r0: 0, r1: 0, c0: 1, c1: 2 }, ".", { includeColumnTitles: true, includeRowTitles: false }).includes("<th>A</th><th>B</th>"),
     "sub-range header names only its columns",
   );
   const grouped: TableData = {
@@ -10325,26 +10962,29 @@ check("copy-430: grid copy writes a real HTML table alongside the TSV text", () 
     replicates: 2,
   };
   ok(
-    toHTMLTable(grouped, { r0: 0, r1: 0, c0: 0, c1: 2 }).includes("<th>Title</th><th>R1</th><th>R2</th>"),
+    toHTMLTable(grouped, { r0: 0, r1: 0, c0: 0, c1: 2 }, ".", { includeColumnTitles: true, includeRowTitles: false }).includes(
+      "<th>Title</th><th>R1</th><th>R2</th>",
+    ),
     "grouped header shows the sub-column part",
   );
   // The grid wires both forms onto the clipboard on copy.
   const gridSrc = readFileSync("src/views/tables/grid.tsx", "utf8");
   ok(
-    gridSrc.includes('setData("text/html", toHTMLTable(data, range, separator))'),
+    gridSrc.includes("toHTMLTable(data, range, separator)") && gridSrc.includes('setData("text/html", html)'),
     "grid sets the HTML form on copy",
   );
   ok(
-    gridSrc.includes('setData("text/plain", toTSV(data, range, separator))'),
+    gridSrc.includes("toTSV(data, range, separator)") && gridSrc.includes('setData("text/plain", tsv)'),
     "grid still sets the TSV form",
   );
 });
 
 // ── Paste Special spurious header row (bug-report 54) ───────────────────
-// toHTMLTable writes the column names in a <thead> header row; Paste
-// Special prefers the HTML clipboard, so parseClipboardHTML must treat
-// that thead as a header, not data — a round-trip otherwise pastes the
-// column names as row 0. A foreign Excel-style thead is likewise a header.
+// With the column-titles option on, toHTMLTable writes the column names in
+// a <thead> header row; Paste Special prefers the HTML clipboard, so
+// parseClipboardHTML must treat that thead as a header, not data — a
+// round-trip otherwise pastes the column names as row 0. A foreign
+// Excel-style thead is likewise a header.
 check("paste-54: a thead header row is not pasted as data", () => {
   const t: TableData = {
     columns: ["Title", "A", "B"],
@@ -10353,10 +10993,13 @@ check("paste-54: a thead header row is not pasted as data", () => {
       ["r2", "30", "40"],
     ],
   };
-  deepStrictEqual(parseClipboardHTML(toHTMLTable(t, { r0: 0, r1: 1, c0: 0, c1: 2 }), false), [
-    ["r1", "10", "20"],
-    ["r2", "30", "40"],
-  ]);
+  deepStrictEqual(
+    parseClipboardHTML(toHTMLTable(t, { r0: 0, r1: 1, c0: 0, c1: 2 }, ".", { includeColumnTitles: true, includeRowTitles: false }), false),
+    [
+      ["r1", "10", "20"],
+      ["r2", "30", "40"],
+    ],
+  );
   // A thead from elsewhere (Excel-style HTML) is a header too.
   deepStrictEqual(
     parseClipboardHTML(
@@ -10383,6 +11026,139 @@ check("paste-54: a malformed numeric entity pastes as U+FFFD, not a RangeError",
     [["\uFFFD", "\uFFFD", "\uFFFD", "\uFFFD"]],
   );
   deepStrictEqual(parseClipboardHTML("<table><tr><td>&#65;&#x42;</td></tr></table>", false), [["AB"]]);
+});
+
+// ── Clipboard title options (BUG-REPORT #129) ───────────────────────────
+// With "Include column titles when copying" on, toTSV prepends a header
+// line that in-app paste used to parse verbatim as cell data — the column
+// title landed in the first target cell and every row shifted down by 1.
+// With "Include row titles" on and the range past column 0, both writers
+// prepended column 0 into the data rows, shifting every pasted column
+// right by 1; toTSV also wrote the row title raw, without the decimal
+// separator toHTMLTable applies. The fix carries the copied cells exactly
+// as an internal payload (application/x-titer-cells) for in-app paste,
+// while the text/HTML forms stay formatted per Preferences for external
+// apps; toHTMLTable gates <thead> on the column-titles option, and toTSV
+// applies the separator to the row-title cell too.
+check("bug-129: clipboard title options don't corrupt in-app paste", () => {
+  const t: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["r1", "10"],
+      ["r2", "20"],
+      ["r3", "30"],
+    ],
+  };
+  const range = { r0: 0, r1: 2, c0: 1, c1: 1 };
+  const titlesOn = { includeColumnTitles: true, includeRowTitles: false };
+  const noTitles = { includeColumnTitles: false, includeRowTitles: false };
+  const plainOpts = { olderTextFormat: false, manyDigits: false };
+
+  // The brief's pin repro: copy A1:A3 (10, 20, 30) with column titles on,
+  // paste into B1 — B1 gets 10, not the title "A", with no row shift.
+  const tsv = toTSV(t, range, ".", titlesOn);
+  strictEqual(tsv, "A\n10\n20\n30", "external TSV keeps the header line for other apps");
+  const cells = toTiterCells(t, range);
+  strictEqual(cells, '[["10"],["20"],["30"]]', "internal payload carries the cells exactly");
+  deepStrictEqual(parseTiterCells(cells), [["10"], ["20"], ["30"]]);
+  deepStrictEqual(
+    plainPasteBlock(null, tsv, plainOpts, cells),
+    [["10"], ["20"], ["30"]],
+    "paste with the payload lands 10 first, no shift",
+  );
+  // Without the payload the titled text still parses verbatim — that is
+  // why the payload exists, not a second bug: foreign titled text has no
+  // header to strip.
+  deepStrictEqual(plainPasteBlock(null, tsv, plainOpts), [["A"], ["10"], ["20"], ["30"]]);
+  // Paste Transposed through the same payload keeps the values in order.
+  deepStrictEqual(transposeBlock(parseTiterCells(cells)!), [["10", "20", "30"]]);
+
+  // Row titles on, range past column 0: the TSV row-title cell takes the
+  // decimal separator, and the paste lands the data, not the row title.
+  const t2: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["1.5", "10"],
+      ["2.5", "20"],
+    ],
+  };
+  const rowRange = { r0: 0, r1: 1, c0: 1, c1: 1 };
+  const rowTitles = { includeColumnTitles: false, includeRowTitles: true };
+  strictEqual(toTSV(t2, rowRange, ",", rowTitles), "1,5\t10\n2,5\t20");
+  strictEqual(
+    toHTMLTable(t2, rowRange, ",", rowTitles).includes("<td>1,5</td>"),
+    true,
+    "HTML agrees with TSV on the row-title separator",
+  );
+  deepStrictEqual(
+    plainPasteBlock(null, toTSV(t2, rowRange, ".", rowTitles), plainOpts, toTiterCells(t2, rowRange)),
+    [["10"], ["20"]],
+    "row-title paste lands 10 first, no column shift",
+  );
+
+  // <thead> follows the column-titles option; Paste Special honours the
+  // payload unless the older-text format is explicitly chosen.
+  ok(!toHTMLTable(t, range, ".", noTitles).includes("<thead>"), "no thead when titles are off");
+  ok(
+    toHTMLTable(t, range, ".", titlesOn).includes("<thead><tr><th>A</th></tr></thead>"),
+    "thead with the header when titles are on",
+  );
+  const html = toHTMLTable(t, range, ".", titlesOn);
+  deepStrictEqual(
+    pasteSpecialBlock(html, tsv, plainOpts, cells),
+    [["10"], ["20"], ["30"]],
+    "Paste Special with the payload lands the data",
+  );
+  deepStrictEqual(
+    pasteSpecialBlock(html, tsv, { olderTextFormat: true, manyDigits: false }, cells),
+    [["A"], ["10"], ["20"], ["30"]],
+    "older-text format explicitly takes the titled text",
+  );
+
+  // The payload is strict about shape: anything else falls back to text.
+  strictEqual(parseTiterCells(null), null);
+  strictEqual(parseTiterCells(""), null);
+  strictEqual(parseTiterCells("not json"), null);
+  strictEqual(parseTiterCells("[1]"), null);
+  strictEqual(parseTiterCells('[["ok", 5]]'), null);
+  strictEqual(parseTiterCells("[]"), null);
+
+  // The remembered copy is a same-window fallback for menu-driven pastes:
+  // it answers only when the clipboard still holds exactly the copy it
+  // was remembered with.
+  rememberCopiedCells(tsv, html, cells);
+  strictEqual(copiedCellsFor(tsv, html), cells);
+  strictEqual(copiedCellsFor("other text", html), null);
+  strictEqual(copiedCellsFor(tsv, null), null);
+  strictEqual(copiedCellsFor(tsv, "<table></table>"), null);
+
+  // The wiring: the grid writes the payload on copy and reads it on paste,
+  // the native read fetches it from the pasteboard, and the shell reads it
+  // with pbpaste -Prefer.
+  const gridSrc = readFileSync("src/views/tables/grid.tsx", "utf8");
+  ok(
+    gridSrc.includes('setData(TITER_CELLS_MIME, cells)') || gridSrc.includes("setData(TITER_CELLS_MIME,"),
+    "grid doesn't write the internal payload on copy",
+  );
+  ok(
+    gridSrc.includes("getData(TITER_CELLS_MIME)"),
+    "grid doesn't read the internal payload on paste",
+  );
+  ok(
+    gridSrc.includes("parseTiterCells(clip.cells)"),
+    "Paste Transposed doesn't prefer the internal payload",
+  );
+  const nativeSrc = readFileSync("src/native.ts", "utf8");
+  ok(
+    nativeSrc.includes("cells: string | null") && nativeSrc.includes('"read_clipboard_formats"'),
+    "native read doesn't return the internal payload",
+  );
+  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  ok(
+    mainRs.includes('flavour(&["-Prefer", "application/x-titer-cells"])'),
+    "shell doesn't read the internal flavour with pbpaste -Prefer",
+  );
+  strictEqual(TITER_CELLS_MIME, "application/x-titer-cells");
 });
 
 check("seq 220: MCP update-graph accepts a number format and rejects a bad one", () => {
@@ -15585,6 +16361,54 @@ check("R2-37: applyFitOptions keeps built-in bounds and rewrites local( starts",
   ok(fixedGrowth.spec.fit.includes("(200)*Y0"), "fixed YM must be substituted into the formula");
 });
 
+// BUG-REPORT.md Round 2 Issue 37 (remainder): runGlobalNonlinear still
+// omitted a model's built-in bounds, warmStartFit still passed local({...})
+// starts through unchanged (cold start under IRLS weights), and nlsDerivTol
+// left fixed parameters in deriv()'s theta list.
+check("R2-37b: global fits keep built-in bounds, warmStartFit handles local(, deriv() drops fixed params", async () => {
+  // (1) Built-in bounds, parsed off the spec's own nls call: the global
+  // fit builds its stacked call from these, so FractionHi stays in [0, 1].
+  deepStrictEqual(builtinBounds(modelSpec("two-site-competition-logx"))["FractionHi"], [0, 1]);
+  deepStrictEqual(builtinBounds(modelSpec("two-site-competition-logx"))["LogIC50Hi"], [-Infinity, Infinity]);
+  deepStrictEqual(builtinBounds(modelSpec("logistic-growth")), {});
+  // A caller's bound intersects the built-in (tighter wins per side).
+  deepStrictEqual(globalParamBounds(modelSpec("two-site-competition-logx"), { LogIC50Hi: [-2, 2] })["FractionHi"], [0, 1]);
+  deepStrictEqual(globalParamBounds(modelSpec("two-site-competition-logx"), { LogIC50Hi: [-2, 2] })["LogIC50Hi"], [-2, 2]);
+  deepStrictEqual(globalParamBounds(modelSpec("two-site-competition-logx"), { FractionHi: [0.2, 0.8] })["FractionHi"], [0.2, 0.8]);
+  // (2) warmStartFit replaces a local({...}) start with the previous fit's
+  // coefficients instead of passing the block through (cold start).
+  const warm = warmStartFit(modelSpec("logistic-growth").fit);
+  ok(warm.includes("as.list(coef(m))"), `warm start must use coef(m), got: ${warm}`);
+  ok(!warm.includes("local("), `warm start must drop the local( block, got: ${warm}`);
+  const warmW = warmStartFit(applyFitOptions(modelSpec("logistic-growth"), { weights: [1, 1, 1] }).spec.fit);
+  ok(warmW.includes("as.list(coef(m))") && warmW.includes("weights=w"), `weighted warm start must keep weights, got: ${warmW}`);
+  // (3) Fixing a 4PL parameter drops it from deriv()'s theta list.
+  const fixed4pl = applyFitOptions(modelSpec("agonist-4pl-normalized-logx"), { fixed: { HillSlope: 1 } });
+  const deriv = fixed4pl.spec.retryFits?.find((r) => r.method === "analytic gradient")?.fit ?? "";
+  ok(deriv.includes("deriv("), `analytic-gradient retry must exist, got: ${deriv}`);
+  ok(deriv.includes('c("LogEC50")'), `deriv theta must keep the free params, got: ${deriv}`);
+  ok(!deriv.includes('"HillSlope"'), `deriv theta must drop fixed HillSlope, got: ${deriv}`);
+  // (4) End to end: a global two-site fit keeps FractionHi in [0, 1].
+  const xs = [-3, -2.5, -2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2, 2.5, 3];
+  const twoSite = (frac: number) => (x: number) =>
+    100 * (frac / (1 + 10 ** (x + 1)) + (1 - frac) / (1 + 10 ** (x - 1)));
+  const noise = [0, 0.4, -0.3, 0.5, -0.4, 0.3, -0.5, 0.4, -0.3, 0.2, -0.2, 0.3, -0.4];
+  const table: TableData = {
+    columns: ["Title", "X", "Y1", "Y2"],
+    rows: xs.map((x, i) => ["", String(x), String(twoSite(0.4)(x) + noise[i]!), String(twoSite(0.6)(x) - noise[i]!)]),
+  };
+  const h = await runAnalysis("nonlinear-regression", table, {
+    y: "Y1",
+    model: "two-site-competition-logx",
+    globalY: ["Y2"],
+  });
+  ok(!("error" in h), `global two-site fit failed: ${"error" in h ? h.error : ""}`);
+  const fracs = (h.coefficients ?? []).filter((c) => c.term.startsWith("FractionHi"));
+  ok(fracs.length > 0, `global two-site fit should report FractionHi, got: ${JSON.stringify(h.coefficients?.map((c) => c.term))}`);
+  for (const f of fracs)
+    ok(f.estimate != null && f.estimate >= 0 && f.estimate <= 1, `fitted FractionHi must stay in [0, 1], got ${f.estimate} (${f.term})`);
+});
+
 // BUG-REPORT.md Round 2 Issue 38 (High, cycle 44): weighted, robust and
 // Poisson fits on log-Y models computed R² by dividing log(Y)-scale SS by
 // a raw Y-scale SST (absurd negative R² on small-Y data), Poisson IRLS
@@ -18640,6 +19464,45 @@ check("R2-52: followTable follows the newer column-name params and bubble variab
   ).graphOptions!;
   strictEqual(bubble.bubbleSizeVariable, "Big");
   strictEqual(bubble.bubbleColorVariable, "Hue");
+});
+
+check("R2-52 remainder: followTable renames transform-data constants and select-transform's nested variables", () => {
+  // A transform-data K per data set is keyed by data-set name, so a rename
+  // must rename the key (not the K) — otherwise the renamed set silently
+  // falls back to the shared constant.
+  const transformed = followTable(
+    {
+      ...analysis,
+      analysisType: "transform-data",
+      analysisParams: { function: "y-times-k", constants: { A: 2, B: 3 } } as AnalysisParams,
+    },
+    { renamed: { A: "Alpha" } },
+    [],
+  );
+  deepStrictEqual(transformed.analysisParams, { function: "y-times-k", constants: { Alpha: 2, B: 3 } });
+  // Select-transform names its variables inside nested objects — each
+  // transform's source, the row filter's variable, and both sides of the
+  // column filter — so a rename must reach inside them, not just `columns`.
+  const selected = followTable(
+    {
+      ...analysis,
+      analysisType: "select-transform",
+      analysisParams: {
+        columns: ["A", "B", "C", "D"],
+        transforms: [{ variable: "A", kind: "log10" }],
+        rowFilter: { variable: "B", operator: ">", value: 5 },
+        columnFilter: { variable: "C", operator: "<", otherVariable: "D" },
+      } as AnalysisParams,
+    },
+    { renamed: { A: "Alpha", B: "Beta", C: "Gamma", D: "Delta" } },
+    [],
+  );
+  deepStrictEqual(selected.analysisParams, {
+    columns: ["Alpha", "Beta", "Gamma", "Delta"],
+    transforms: [{ variable: "Alpha", kind: "log10" }],
+    rowFilter: { variable: "Beta", operator: ">", value: 5 },
+    columnFilter: { variable: "Gamma", operator: "<", otherVariable: "Delta" },
+  });
 });
 
 check("R2-52: a frozen transformed table keeps its stored values on load", () => {
@@ -22763,6 +23626,109 @@ check("Round 2 Issue 50: the export-all batch and the figure export forward run 
   );
 });
 
+// Round 2 Issue 50 (export half): a frozen figure's export must run its
+// significance analysis on the figure's snapshot, not the live table.
+// `figure-export.ts` never called `frozenFigureNodes`, so a frozen figure
+// exported live/re-frozen data — its brackets moved when the table was
+// edited after freezing.
+check("50: a frozen figure's export runs significance on its snapshot (Issue #50)", async () => {
+  const v1 = {
+    columns: ["Title", "A", "B", "C"],
+    rows: [
+      ["r1", "10", "14", "20"],
+      ["r2", "11", "15", "21"],
+      ["r3", "10", "14", "20"],
+    ],
+  };
+  // Edited after the freeze: the live table no longer matches the snapshot.
+  const v2 = {
+    columns: ["Title", "A", "B", "C"],
+    rows: [
+      ["r1", "90", "94", "100"],
+      ["r2", "91", "95", "101"],
+      ["r3", "90", "94", "100"],
+    ],
+  };
+  const table: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "Column",
+    parentId: null,
+    tableType: "column",
+    data: v2,
+  };
+  const anova: ProjectNode = {
+    id: "a1",
+    type: "analysis",
+    name: "ANOVA",
+    parentId: "t1",
+    analysisType: "anova",
+    analysisParams: {},
+  };
+  const graph: ProjectNode = {
+    id: "g1",
+    type: "graph",
+    name: "Means",
+    parentId: "t1",
+    graphType: "mean-error",
+    graphOptions: {
+      ...newGraphOptions("mean-error"),
+      sigAnalysisId: "a1",
+      sigPairs: [pairKey("A", "B")],
+    },
+  };
+  const figure = {
+    id: "f1",
+    type: "figure",
+    name: "Figure",
+    parentId: null,
+    panels: [{ graphId: "g1", label: "A", title: "", row: 0, col: 0, rowSpan: 1, colSpan: 1 }],
+    grid: { rows: 1, cols: 1 },
+    figureSize: { widthIn: 10, heightIn: 7.5 },
+    labelStyle: { position: "top-left", fontSizePt: 12, bold: true },
+    figureTitle: "",
+    sharedLegend: "none",
+    dpi: "600",
+    frozen: true,
+    frozenDataByGraph: { g1: v1 },
+  } as ProjectNode;
+  const nodes = { t1: table, a1: anova, g1: graph, f1: figure };
+  // The stub returns brackets only for the snapshot data: the live table's
+  // pair is not significant, so a live export draws no brackets at all.
+  const seen: TableData[] = [];
+  const run: AnalysisRunner = async (_type, data) => {
+    seen.push(data!);
+    const snapshot = data!.rows[0][1] === "10";
+    return resultOf("anova", {
+      comparisons: snapshot ? [{ group1: "A", group2: "B", p: 0.01, diff: 4, low: 1, high: 7 }] : [],
+    });
+  };
+  // The bug, at the builder level: live nodes run the analysis on the live
+  // table, so an export of the frozen figure draws no brackets.
+  const live = await buildGraphFigure(graph, nodes, { run });
+  ok(live.figure, "the graph builds");
+  deepStrictEqual(seen, [v2], "live nodes run the analysis on the live table");
+  strictEqual(((live.figure!.layout.shapes as unknown[]) ?? []).length, 0, "live data draws no brackets");
+  // The export path hands the builder the figure's frozen nodes, so the
+  // same analysis runs on the snapshot and the brackets draw.
+  const frozen = frozenFigureNodes(figure, nodes);
+  const out = await buildGraphFigure(frozen.g1, frozen, { run });
+  ok(out.figure, "the frozen figure's panel builds");
+  deepStrictEqual(seen, [v2, v1], "frozen nodes run the analysis on the figure's snapshot");
+  ok(((out.figure!.layout.shapes as unknown[]) ?? []).length > 0, "the snapshot draws its brackets");
+  deepStrictEqual(
+    out.overlays.map((o) => [o.overlay, o.status]),
+    [["significance", "applied"]],
+  );
+  // The wiring: the figure exporters must render from the frozen nodes.
+  const figureExporter = readFileSync("src/views/figures/figure-export.ts", "utf8");
+  ok(figureExporter.includes("frozenFigureNodes"), "figure-export must use frozenFigureNodes");
+  ok(
+    figureExporter.includes("frozenFigureNodes(figure, nodes)"),
+    "figure-export must freeze the nodes it renders from (pre-fix: no call at all)",
+  );
+});
+
 // Round 2 Issue 51: replicate XY tables broke the overlays — Deming,
 // binding, enzyme-inhibition and dose-response-special matched params.y
 // against raw subcolumn names instead of dataset names, and the logistic
@@ -23708,6 +24674,54 @@ check("seq 546 remainder (bug 28): EPS re-encodes WinAnsi and splits Greek to Sy
   const cyrillic = seq216Svg.replace("Dose (nM)", "Доза (nM)");
   throws(() => svgToEps(cyrillic), VectorExportError);
 });
+check("seq 618 (BUG-REPORT #128): PDF and EPS exports render sans-serif text in Helvetica, not Times-Roman", () => {
+  // Pre-fix pin: pdfFontKey/psFontName ran `f.includes("times") || f.includes("serif")`,
+  // and "sans-serif".includes("serif") is true, so every Arial/Helvetica/default
+  // sans-serif element silently embedded in Times-Roman while measureTextWidth
+  // measured with the real sans-serif font (misaligned centered/right-anchored
+  // labels). The fixture uses the exact stacks the app emits: defaultFontFamily
+  // ("Arial, Helvetica, sans-serif") and the graph FONT
+  // ("system-ui, -apple-system, sans-serif"). Synthetic labels only.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><rect x="0" y="0" width="640" height="480" fill="#ffffff"/><text x="320" y="470" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#000000">Dose (nM)</text><text x="320" y="40" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="bold" fill="#111111">Dose response</text><text x="20" y="100" font-family="system-ui, -apple-system, sans-serif" font-size="12" fill="#000000">Control</text></svg>`;
+  const pdf = svgToPdf(svg);
+  const raw = new TextDecoder().decode(pdf);
+  const stream = pdfContentStream(pdf);
+  ok(stream.includes("/F1 12 Tf"), "regular sans-serif label uses /F1 (Helvetica)");
+  ok(stream.includes("/F2 14 Tf"), "bold sans-serif title uses /F2 (Helvetica-Bold)");
+  ok(raw.includes("/BaseFont /Helvetica "), "the PDF declares Helvetica");
+  ok(raw.includes("/BaseFont /Helvetica-Bold"), "the PDF declares Helvetica-Bold");
+  ok(!stream.includes("/F3 "), "no Times-Roman in the sans-serif PDF");
+  ok(!stream.includes("/F4 "), "no Times-Bold in the sans-serif PDF");
+  ok(!raw.includes("/Times-Roman") && !raw.includes("/Times-Bold"), "the sans-serif PDF declares no Times font");
+  const eps = new TextDecoder().decode(svgToEps(svg));
+  // The EPS backend draws in the WinAnsi re-encoded `-WA` fonts (bug 28
+  // remainder, in main since 2.0.13): the base face is still Helvetica,
+  // only the encoding differs — the pin was written before the re-encode
+  // landed and expected the bare names.
+  ok(eps.includes("/Helvetica-WA findfont 12 scalefont setfont"), "EPS draws the sans-serif label in Helvetica");
+  ok(eps.includes("/Helvetica-Bold-WA findfont 14 scalefont setfont"), "EPS draws the bold sans-serif title in Helvetica-Bold");
+  // No text is SET in a Times face: the prolog legitimately defines
+  // `/Times-Roman-WA` / `/Times-Bold-WA` (re-encodings of the Times
+  // base fonts, alongside the Helvetica ones), so the check is on the
+  // `findfont … setfont` draw commands, not on the bare name.
+  ok(!eps.includes("/Times-Roman-WA findfont") && !eps.includes("/Times-Bold-WA findfont"), "the sans-serif EPS sets no text in Times");
+  // A genuine serif stack still maps to Times; monospace still maps to Courier.
+  const serif = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><rect x="0" y="0" width="640" height="480" fill="#ffffff"/><text x="20" y="100" font-family="Times New Roman, Times, serif" font-size="12" fill="#000000">Serif</text><text x="20" y="120" font-family="Georgia, serif" font-size="14" font-weight="bold" fill="#000000">Serif bold</text><text x="20" y="140" font-family="Courier New, monospace" font-size="12" fill="#000000">Mono</text></svg>`;
+  const serifStream = pdfContentStream(svgToPdf(serif));
+  ok(serifStream.includes("/F3 12 Tf"), "a Times stack still uses /F3 (Times-Roman)");
+  ok(serifStream.includes("/F4 14 Tf"), "a bold serif stack still uses /F4 (Times-Bold)");
+  ok(serifStream.includes("/F5 12 Tf"), "a monospace stack still uses /F5 (Courier)");
+  const serifEps = new TextDecoder().decode(svgToEps(serif));
+  // Same `-WA` re-encode as above (bug 28 remainder): the base faces are
+  // still Times-Roman / Times-Bold / Courier.
+  ok(serifEps.includes("/Times-Roman-WA findfont 12 scalefont setfont"), "EPS still draws a Times stack in Times-Roman");
+  ok(serifEps.includes("/Times-Bold-WA findfont 14 scalefont setfont"), "EPS still draws a bold serif stack in Times-Bold");
+  ok(serifEps.includes("/Courier-WA findfont 12 scalefont setfont"), "EPS still draws a monospace stack in Courier");
+  // No font-family at all: the default presentation stack is Arial/Helvetica/sans-serif.
+  const plain = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><rect x="0" y="0" width="640" height="480" fill="#ffffff"/><text x="20" y="100" font-size="12" fill="#000000">Plain</text></svg>`;
+  ok(pdfContentStream(svgToPdf(plain)).includes("/F1 12 Tf"), "default (no font-family) text uses /F1 (Helvetica)");
+  ok(new TextDecoder().decode(svgToEps(plain)).includes("/Helvetica-WA findfont 12 scalefont setfont"), "default (no font-family) EPS text uses Helvetica");
+});
 
 check("seq 216: vector PDF in grayscale has no RGB operators; CMYK has CMYK operators", () => {
   // Operators start their line, so the patterns anchor at a line start.
@@ -23913,6 +24927,33 @@ check("seq 554: safe <br>/<b>/<i> formatting survives label formatting", () => {
     ((fig.layout as { annotations: { text: string }[] }).annotations[0]!).text,
     "<b>Number at risk</b>",
   );
+});
+
+// BUG-REPORT #82: a `<br>`/`<b>`/`<i>`-bearing label still formats its
+// `^`/`_` markers. Pre-fix pin: `isAlreadyFormatted` returned true for
+// any label carrying one of those tags, and `formatLabelForPlotly`
+// returned it unchanged — `"H_2O<br>CO_2"` drew with literal
+// underscores in tooltips/notes. Failed on the c9988ea0 base; passes
+// with the fix.
+check("bug 82: <br>/<b>/<i>-bearing labels still format their ^/_ markers", () => {
+  strictEqual(formatLabelForPlotly("H_2O<br>CO_2"), "H<sub>2</sub>O<br>CO<sub>2</sub>");
+  strictEqual(formatLabelForPlotly("GFP^hi<br>control"), "GFP<sup>hi</sup><br>control");
+  strictEqual(formatLabelForPlotly("Ca^{2+}<br>H_2O"), "Ca<sup>2+</sup><br>H<sub>2</sub>O");
+  strictEqual(formatLabelForPlotly("<b>H_2O</b> note"), "<b>H<sub>2</sub>O</b> note");
+  strictEqual(formatLabelForPlotly("A & B<br>H_2O"), "A &amp; B<br>H<sub>2</sub>O");
+  // Already-formatted output is still a no-op, and a formatted tag with
+  // no raw markers still passes through unchanged.
+  strictEqual(formatLabelForPlotly("H<sub>2</sub>O<br>CO<sub>2</sub>"), "H<sub>2</sub>O<br>CO<sub>2</sub>");
+  strictEqual(formatLabelForPlotly("GeneX<br>log2FC: 1.5"), "GeneX<br>log2FC: 1.5");
+  // Idempotent: formatting the fixed output changes nothing.
+  const once = formatLabelForPlotly("H_2O<br>CO_2");
+  strictEqual(formatLabelForPlotly(once), once);
+  // Through the whole-figure walk, on a tooltip/notes-style trace name.
+  const fig = formatFigureLabels({
+    data: [{ name: "H_2O<br>CO_2", x: ["Control"], y: [1] }],
+    layout: {},
+  });
+  strictEqual((fig.data[0] as { name: string }).name, "H<sub>2</sub>O<br>CO<sub>2</sub>");
 });
 
 check("seq 555: label formatting is idempotent — no double-escaping", () => {
@@ -24332,6 +25373,44 @@ check("error-log-452: opt-in anonymous error logging via the feedback channel", 
   // the consent check, and the hook only writes locally.
   ok(/if !error_log_sharing_enabled\(dir\) \{\s*return ErrorSendOutcome::Unsent;/.test(mcp), "send is refused before any POST when sharing is off");
   ok(!/set_hook[\s\S]{0,800}post_feedback_entry/.test(mainRs), "the panic hook never posts — it only writes locally");
+});
+
+// BUG-REPORT #144: the Extended log file preference promises local-only
+// detail, but reportError appended `[extended] UA | URL` to the message
+// the shell forwards verbatim to the remote feedback server. The pin
+// fails on pre-fix code (buildErrorReport does not exist there, and the
+// shell forwards the message verbatim) and passes on the fix: the
+// remote-bound message carries no UA/URL, the local-only extended field
+// keeps the detail, and the shell strips any inline [extended] line (old
+// frontend / hand-edited caller) from the remote payload and the dedup
+// key. The Rust unit tests beside it (error_feedback_entry_excludes_
+// extended_context, error_report_dedup_ignores_extended_context) exercise
+// the shell side end to end.
+check("error-log-144: extended log detail stays local — never in the remote error payload", async () => {
+  const { buildErrorReport } = await import("../src/lib/error-log");
+  const report = buildErrorReport("boom", "Mozilla/5.0 TestAgent | https://example.com/private-doc");
+  ok(!report.message.includes("Mozilla"), "the remote-bound message carries no user agent");
+  ok(!report.message.includes("example.com"), "the remote-bound message carries no location URL");
+  ok(report.extended !== undefined && report.extended.includes("Mozilla"), "the local-only field keeps the user agent");
+  ok(
+    report.extended !== undefined && report.extended.includes("example.com"),
+    "the local-only field keeps the location URL",
+  );
+  strictEqual(buildErrorReport("boom").extended, undefined, "extended off means no extended field");
+  // The frontend never inlines the detail into the message any more.
+  const logSrc = readFileSync("src/lib/error-log.ts", "utf8");
+  ok(!logSrc.includes("message + extended"), "reportError no longer appends the extended detail to the message");
+  ok(logSrc.includes("extended,"), "reportError passes the extended detail as its own field");
+  // The shell: a separate local-only field, stripped from the remote
+  // payload and the dedup key, never read by error_feedback_entry.
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  ok(mcp.includes("pub extended: Option<String>"), "ErrorLogEntry carries the extended detail as its own field");
+  ok(mcp.includes("fn message_without_extended"), "the shell strips inline [extended] lines before sending");
+  ok(!mcp.includes("entry.extended"), "the shell never reads the extended field into a remote payload");
+  // The preference now says what it does: local-only.
+  const prefsSrc = readFileSync("src/components/preferences-dialog.tsx", "utf8");
+  ok(!prefsSrc.includes("error reports carry the browser"), "Preferences no longer claims error reports carry the detail");
+  ok(prefsSrc.includes("never sent"), "Preferences says the extended detail is never sent");
 });
 
 // Bug-report sweep (Nov 25 2026): error-report sharing is independent
@@ -24967,115 +26046,129 @@ check("seq 296: MCP copies a graph/figure image to the clipboard at the requeste
 
 check("seq 430: MCP copies a table to the clipboard as a real HTML table (titer_copy_table)", async () => {
   const { executeCopyTable } = await import("../src/store/mcp-export");
-  // A stub clipboard: the node harness has no pasteboard, so the write
-  // is captured — the job's own logic (target resolution, both forms
-  // built from the grid's serializers, write-after-build, error leaves
-  // clipboard untouched) is what this pins. The real pasteboard write
-  // + a live paste into Word are Mac proof.
-  const data = {
-    columns: ["Title", "A", "B"],
-    rows: [
-      ["r1", "1.5", "2"],
-      ["r2", "3", "4"],
-    ],
+  // The MCP copy follows the Clipboard preferences like the grid's Cmd+C
+  // (bug 129): the harness has no saved preferences, so install titles-on
+  // for this check — the header row below is the titles-on form. Restored
+  // in `finally` so no later check inherits it.
+  const clipStore = new Map<string, string>();
+  clipStore.set("titer.clipboard-options", JSON.stringify({ includeColumnTitles: true, includeRowTitles: false }));
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => clipStore.get(k) ?? null,
+    setItem: (k: string, v: string) => void clipStore.set(k, v),
   };
-  const tableNode = { id: "t1", type: "table", name: "Data 1", parentId: null, data };
-  const graphNode = { id: "g1", type: "graph", name: "Dose response", parentId: null };
-  const state = (active: string | null) => ({
-    nodes: { t1: tableNode, g1: graphNode },
-    rootOrder: ["t1", "g1"],
-    childOrder: { t1: [], g1: [] },
-    activeNodeId: active,
-  });
-  const written: { tsv: string; html: string }[] = [];
-  const deps = (active: string | null, overrides: Record<string, unknown> = {}) => ({
-    getState: () => state(active),
-    clipboard: {
-      writePng: async () => {},
-      writeTable: async (tsv: string, html: string) => {
-        written.push({ tsv, html });
-      },
-    },
-    ...overrides,
-  });
-  const job = (args: unknown) => ({ job_id: "j1", project_id: "p", action: "copy-table", args, status: "queued" });
-  const range = { r0: 0, r1: 1, c0: 0, c1: 2 };
-
-  // A table id copies the whole table: the TSV text plus a real HTML
-  // table — the same two forms the grid's Cmd+C writes.
-  const out = await executeCopyTable(job({ table_id: "t1" }) as never, deps("t1") as never);
-  strictEqual(written.length, 1);
-  strictEqual(written[0]!.tsv, toTSV(data as never, range));
-  strictEqual(written[0]!.html, toHTMLTable(data as never, range));
-  ok(written[0]!.html.startsWith("<table>"), "HTML form is a table fragment");
-  ok(written[0]!.html.includes("<th>Title</th><th>A</th><th>B</th>"), "header row names the columns");
-  ok(written[0]!.html.includes("<td>r1</td><td>1.5</td><td>2</td>"), "first row carries the cells");
-  strictEqual((out.result as { table_id: string }).table_id, "t1");
-  strictEqual((out.result as { format: string }).format, "tsv+html");
-  strictEqual((out.result as { rows: number }).rows, 2);
-  strictEqual((out.result as { columns: number }).columns, 3);
-  // No id: the active table is copied.
-  await executeCopyTable(job({}) as never, deps("t1") as never);
-  strictEqual(written.length, 2);
-  strictEqual(written[1]!.tsv, toTSV(data as never, range));
-
-  // The dispatcher routes the job, threading the clipboard dep.
-  const routed = await executeJob(job({ table_id: "t1" }) as never, {
-    getState: () => state("t1"),
-    cacheAnalysisResult: () => {},
-    clipboard: {
-      writePng: async () => {},
-      writeTable: async (tsv: string, html: string) => {
-        written.push({ tsv, html });
-      },
-    },
-  } as never);
-  strictEqual((routed.result as { table_id: string }).table_id, "t1");
-  strictEqual(written.length, 3);
-
-  // Every error leaves the clipboard untouched — nothing new written.
-  await rejects(executeCopyTable(job({ table_id: "nope" }) as never, deps("t1") as never), /has no table with id/);
-  await rejects(executeCopyTable(job({}) as never, deps("g1") as never), /not a table/);
-  await rejects(executeCopyTable(job({}) as never, deps(null) as never), /needs table_id/);
-  await rejects(
-    executeCopyTable(job({ table_id: "t1" }) as never, deps("t1", {
+  try {
+    // A stub clipboard: the node harness has no pasteboard, so the write
+    // is captured — the job's own logic (target resolution, both forms
+    // built from the grid's serializers, write-after-build, error leaves
+    // clipboard untouched) is what this pins. The real pasteboard write
+    // + a live paste into Word are Mac proof.
+    const data = {
+      columns: ["Title", "A", "B"],
+      rows: [
+        ["r1", "1.5", "2"],
+        ["r2", "3", "4"],
+      ],
+    };
+    const tableNode = { id: "t1", type: "table", name: "Data 1", parentId: null, data };
+    const graphNode = { id: "g1", type: "graph", name: "Dose response", parentId: null };
+    const state = (active: string | null) => ({
+      nodes: { t1: tableNode, g1: graphNode },
+      rootOrder: ["t1", "g1"],
+      childOrder: { t1: [], g1: [] },
+      activeNodeId: active,
+    });
+    const written: { tsv: string; html: string }[] = [];
+    const deps = (active: string | null, overrides: Record<string, unknown> = {}) => ({
+      getState: () => state(active),
       clipboard: {
         writePng: async () => {},
-        writeTable: async () => {
-          throw new Error("clipboard write denied");
+        writeTable: async (tsv: string, html: string) => {
+          written.push({ tsv, html });
         },
       },
-    }) as never),
-    /clipboard write denied/,
-  );
-  strictEqual(written.length, 3);
+      ...overrides,
+    });
+    const job = (args: unknown) => ({ job_id: "j1", project_id: "p", action: "copy-table", args, status: "queued" });
+    const range = { r0: 0, r1: 1, c0: 0, c1: 2 };
 
-  // The wiring: the tool is registered in Rust (export group), the
-  // dispatcher has the branch, and the coverage audit covers seq 430.
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
-  ok(mcp.includes('name = "titer_copy_table"'), "Rust must register titer_copy_table");
-  ok(mcp.includes("pub struct CopyTableArgs"), "Rust must take copy-table args");
-  ok(mcp.includes('"copy-table"'), "Rust must enqueue the copy-table job");
-  ok(mcp.includes('"titer_copy_table",'), "the export allowlist group must include the new tool");
-  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
-  ok(dispatch.includes('case "copy-table":'), "the dispatcher must route copy-table");
-  const coverage = readFileSync("tests/mcp-coverage-180.ts", "utf8");
-  ok(coverage.includes('item: "430"'), "the coverage audit must carry a seq 430 row");
-  // The clipboard write is NATIVE, not the webview clipboard: the
-  // webview's navigator.clipboard.write refuses without a user gesture
-  // (NotAllowedError) and the MCP path has none. The default
-  // ClipboardIo must go through the copy_table_to_clipboard Tauri
-  // command (temp TSV + HTML files + osascript, one pasteboard item),
-  // registered in main.rs.
-  const native = readFileSync("src/native.ts", "utf8");
-  ok(native.includes('invoke<void>("copy_table_to_clipboard"'), "native.ts must invoke copy_table_to_clipboard");
-  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
-  ok(mainRs.includes("async fn copy_table_to_clipboard(tsv_path: String, html_path: String)"), "main.rs must define the copy_table_to_clipboard command");
-  ok(mainRs.includes("copy_table_to_clipboard,"), "main.rs must register copy_table_to_clipboard in the invoke handler");
-  ok(mainRs.includes("'public.utf8-plain-text'"), "the shell must put the TSV on the pasteboard as plain text");
-  ok(mainRs.includes("'public.html'"), "the shell must put the HTML table on the pasteboard as HTML");
-  const mcpExport = readFileSync("src/store/mcp-export.ts", "utf8");
-  ok(mcpExport.includes("writeTable: (tsv, html) => copyTableToClipboard(tsv, html)"), "defaultClipboardIo must use the native table copy");
+    // A table id copies the whole table: the TSV text plus a real HTML
+    // table — the same two forms the grid's Cmd+C writes.
+    const out = await executeCopyTable(job({ table_id: "t1" }) as never, deps("t1") as never);
+    strictEqual(written.length, 1);
+    strictEqual(written[0]!.tsv, toTSV(data as never, range));
+    strictEqual(written[0]!.html, toHTMLTable(data as never, range));
+    ok(written[0]!.html.startsWith("<table>"), "HTML form is a table fragment");
+    ok(written[0]!.html.includes("<th>Title</th><th>A</th><th>B</th>"), "header row names the columns");
+    ok(written[0]!.html.includes("<td>r1</td><td>1.5</td><td>2</td>"), "first row carries the cells");
+    strictEqual((out.result as { table_id: string }).table_id, "t1");
+    strictEqual((out.result as { format: string }).format, "tsv+html");
+    strictEqual((out.result as { rows: number }).rows, 2);
+    strictEqual((out.result as { columns: number }).columns, 3);
+    // No id: the active table is copied.
+    await executeCopyTable(job({}) as never, deps("t1") as never);
+    strictEqual(written.length, 2);
+    strictEqual(written[1]!.tsv, toTSV(data as never, range));
+
+    // The dispatcher routes the job, threading the clipboard dep.
+    const routed = await executeJob(job({ table_id: "t1" }) as never, {
+      getState: () => state("t1"),
+      cacheAnalysisResult: () => {},
+      clipboard: {
+        writePng: async () => {},
+        writeTable: async (tsv: string, html: string) => {
+          written.push({ tsv, html });
+        },
+      },
+    } as never);
+    strictEqual((routed.result as { table_id: string }).table_id, "t1");
+    strictEqual(written.length, 3);
+
+    // Every error leaves the clipboard untouched — nothing new written.
+    await rejects(executeCopyTable(job({ table_id: "nope" }) as never, deps("t1") as never), /has no table with id/);
+    await rejects(executeCopyTable(job({}) as never, deps("g1") as never), /not a table/);
+    await rejects(executeCopyTable(job({}) as never, deps(null) as never), /needs table_id/);
+    await rejects(
+      executeCopyTable(job({ table_id: "t1" }) as never, deps("t1", {
+        clipboard: {
+          writePng: async () => {},
+          writeTable: async () => {
+            throw new Error("clipboard write denied");
+          },
+        },
+      }) as never),
+      /clipboard write denied/,
+    );
+    strictEqual(written.length, 3);
+
+    // The wiring: the tool is registered in Rust (export group), the
+    // dispatcher has the branch, and the coverage audit covers seq 430.
+    const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+    ok(mcp.includes('name = "titer_copy_table"'), "Rust must register titer_copy_table");
+    ok(mcp.includes("pub struct CopyTableArgs"), "Rust must take copy-table args");
+    ok(mcp.includes('"copy-table"'), "Rust must enqueue the copy-table job");
+    ok(mcp.includes('"titer_copy_table",'), "the export allowlist group must include the new tool");
+    const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+    ok(dispatch.includes('case "copy-table":'), "the dispatcher must route copy-table");
+    const coverage = readFileSync("tests/mcp-coverage-180.ts", "utf8");
+    ok(coverage.includes('item: "430"'), "the coverage audit must carry a seq 430 row");
+    // The clipboard write is NATIVE, not the webview clipboard: the
+    // webview's navigator.clipboard.write refuses without a user gesture
+    // (NotAllowedError) and the MCP path has none. The default
+    // ClipboardIo must go through the copy_table_to_clipboard Tauri
+    // command (temp TSV + HTML files + osascript, one pasteboard item),
+    // registered in main.rs.
+    const native = readFileSync("src/native.ts", "utf8");
+    ok(native.includes('invoke<void>("copy_table_to_clipboard"'), "native.ts must invoke copy_table_to_clipboard");
+    const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+    ok(mainRs.includes("async fn copy_table_to_clipboard(tsv_path: String, html_path: String)"), "main.rs must define the copy_table_to_clipboard command");
+    ok(mainRs.includes("copy_table_to_clipboard,"), "main.rs must register copy_table_to_clipboard in the invoke handler");
+    ok(mainRs.includes("'public.utf8-plain-text'"), "the shell must put the TSV on the pasteboard as plain text");
+    ok(mainRs.includes("'public.html'"), "the shell must put the HTML table on the pasteboard as HTML");
+    const mcpExport = readFileSync("src/store/mcp-export.ts", "utf8");
+    ok(mcpExport.includes("writeTable: (tsv, html) => copyTableToClipboard(tsv, html)"), "defaultClipboardIo must use the native table copy");
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
 });
 
 // ── Analyses ─────────────────────────────────────────────────────────────
@@ -30383,6 +31476,108 @@ check("an ROC curve stays linear even when a log scale is set (#151)", () => {
   ok(panel.includes("logScaleOffered(graphType).x"), "the panel must gate the X scale row on logScaleOffered");
 });
 
+// BUG-REPORT #132: `scree-plot` / `silhouette-plot` declare `y: "scale"`
+// (offering Log10/Log2 Y), yet their builders overwrite `layout.yaxis.range`
+// with linear-unit defaults ([0, 100] / [-1, 1]) — on a log axis Plotly reads
+// `range` as log10 exponents, collapsing the bars into [1, 1e100] /
+// [0.1, 10]. And `forest-plot` declares `x: "scale"` yet hardcodes
+// `xaxis.type = "log"` in `build()` and `addForestPlot()`, ignoring a
+// Linear/Log2 selection. The fix declares the two Y axes `range` (linear by
+// definition — percentages and silhouette widths cross zero) and makes the
+// forest plot honour its selected X scale.
+check("BUG-REPORT #132: log-scale axes no longer contradict their builders (scree/silhouette/forest)", () => {
+  // --- Declarations + panel offer: no Log Y where the builder forces linear.
+  deepStrictEqual(GRAPHS["scree-plot"].axes(newGraphOptions("scree-plot"), true), { x: "labels", y: "range" });
+  deepStrictEqual(GRAPHS["silhouette-plot"].axes(newGraphOptions("silhouette-plot"), true), {
+    x: "scale",
+    y: "range",
+  });
+  deepStrictEqual(logScaleOffered("scree-plot"), { x: false, y: false });
+  deepStrictEqual(logScaleOffered("silhouette-plot"), { x: true, y: false });
+  deepStrictEqual(logScaleOffered("forest-plot"), { x: true, y: false });
+  // A new forest plot defaults to Log10 — the scale it always rendered on
+  // (G-F8 + reference both assert the default draws log).
+  const forestDefaultOpts = newGraphOptions("forest-plot");
+  strictEqual(forestDefaultOpts.xScale, "log10");
+  const forestDefaultFig = GRAPHS["forest-plot"].build([], forestDefaultOpts, paintOf(forestDefaultOpts, 1));
+  strictEqual((forestDefaultFig.layout.xaxis as { type?: string }).type, "log");
+
+  // --- Scree: a saved log Y must not turn the percentage axis logarithmic.
+  const screeOpts = { ...newGraphOptions("scree-plot"), yScale: "log10" as const };
+  const screeFig = GRAPHS["scree-plot"].build([], screeOpts, paintOf(screeOpts, 1));
+  ok((screeFig.layout.yaxis as { type?: string }).type !== "log", "the scree build must not emit a log Y axis");
+  const pca = resultOf("principal-component-analysis", {
+    pcaVariance: [
+      { component: "PC1", eigenvalue: 2, sd: 1.4, proportion: 0.6, cumulative: 0.6 },
+      { component: "PC2", eigenvalue: 1, sd: 1, proportion: 0.3, cumulative: 0.9 },
+      { component: "PC3", eigenvalue: 0.3, sd: 0.55, proportion: 0.1, cumulative: 1 },
+    ],
+  });
+  addScreePlot(screeFig, pca, paintOf(screeOpts, 1), screeOpts);
+  strictEqual((screeFig.layout.yaxis as { type?: string }).type, "linear");
+  deepStrictEqual((screeFig.layout.yaxis as { range?: number[] }).range, [0, 100]);
+  strictEqual((screeFig.layout.yaxis2 as { type?: string }).type, "linear");
+  deepStrictEqual((screeFig.layout.yaxis2 as { range?: number[] }).range, [0, 100]);
+  // User-typed bounds still replace the fixed range, in linear units.
+  const screeBounded = { ...newGraphOptions("scree-plot"), yScale: "log10" as const, yMin: 10, yMax: 90 };
+  const screeFig2 = GRAPHS["scree-plot"].build([], screeBounded, paintOf(screeBounded, 1));
+  addScreePlot(screeFig2, pca, paintOf(screeBounded, 1), screeBounded);
+  deepStrictEqual((screeFig2.layout.yaxis as { range?: number[] }).range, [10, 90]);
+  ok((screeFig2.layout.yaxis as { type?: string }).type !== "log", "typed scree bounds stay linear");
+
+  // --- Silhouette: same contradiction on [-1, 1].
+  const silOpts = { ...newGraphOptions("silhouette-plot"), yScale: "log10" as const };
+  const silFig = GRAPHS["silhouette-plot"].build([], silOpts, paintOf(silOpts, 1));
+  ok((silFig.layout.yaxis as { type?: string }).type !== "log", "the silhouette build must not emit a log Y axis");
+  const hclust = resultOf("hierarchical-clustering", {
+    choosingK: [
+      { k: 2, withinSs: 90, avgSilhouette: 0.4, gap: 0.1, gapSe: 0.05 },
+      { k: 3, withinSs: 60, avgSilhouette: 0.55, gap: 0.3, gapSe: 0.05 },
+      { k: 4, withinSs: 45, avgSilhouette: 0.45, gap: 0.25, gapSe: 0.05 },
+    ],
+  });
+  addSilhouettePlot(silFig, hclust, paintOf(silOpts, 1), silOpts);
+  strictEqual((silFig.layout.yaxis as { type?: string }).type, "linear");
+  deepStrictEqual((silFig.layout.yaxis as { range?: number[] }).range, [-1, 1]);
+
+  // --- Forest: the X scale selection is honoured (linear / log10 / log2).
+  const cox = resultOf("cox-proportional-hazards", {
+    coefficients: [
+      { term: "Trt", estimate: null, stdError: null, t: null, p: null, hazardRatio: 0.5, low: 0.25, high: 1 },
+      { term: "Age", estimate: null, stdError: null, t: null, p: null, hazardRatio: 2, low: 1.5, high: 3 },
+    ],
+  });
+  // Data-driven ends: lo = min(1, 0.25) * 0.7 = 0.175, hi = max(1, 3) * 1.4 = 4.2.
+  const forestLinear = { ...newGraphOptions("forest-plot"), xScale: "linear" as const };
+  const forestFigLinear = GRAPHS["forest-plot"].build([], forestLinear, paintOf(forestLinear, 1));
+  strictEqual((forestFigLinear.layout.xaxis as { type?: string }).type, "linear");
+  addForestPlot(forestFigLinear, cox, paintOf(forestLinear, 1), forestLinear);
+  strictEqual((forestFigLinear.layout.xaxis as { type?: string }).type, "linear");
+  const linearRange = (forestFigLinear.layout.xaxis as { range?: number[] }).range!;
+  ok(Math.abs(linearRange[0] - 0.175) < 1e-9, JSON.stringify(linearRange));
+  ok(Math.abs(linearRange[1] - 4.2) < 1e-9, JSON.stringify(linearRange));
+  const forestLog = { ...newGraphOptions("forest-plot"), xScale: "log10" as const };
+  const forestFigLog = GRAPHS["forest-plot"].build([], forestLog, paintOf(forestLog, 1));
+  strictEqual((forestFigLog.layout.xaxis as { type?: string }).type, "log");
+  addForestPlot(forestFigLog, cox, paintOf(forestLog, 1), forestLog);
+  strictEqual((forestFigLog.layout.xaxis as { type?: string }).type, "log");
+  const logRange = (forestFigLog.layout.xaxis as { range?: number[] }).range!;
+  ok(Math.abs(logRange[0] - Math.log10(0.175)) < 1e-9, JSON.stringify(logRange));
+  ok(Math.abs(logRange[1] - Math.log10(4.2)) < 1e-9, JSON.stringify(logRange));
+  const forestLog2 = { ...newGraphOptions("forest-plot"), xScale: "log2" as const };
+  const forestFigLog2 = GRAPHS["forest-plot"].build([], forestLog2, paintOf(forestLog2, 1));
+  addForestPlot(forestFigLog2, cox, paintOf(forestLog2, 1), forestLog2);
+  strictEqual((forestFigLog2.layout.xaxis as { type?: string }).type, "log");
+  const log2Range = (forestFigLog2.layout.xaxis as { range?: number[] }).range!;
+  ok(Math.abs(log2Range[0] - Math.log10(0.175)) < 1e-9, JSON.stringify(log2Range));
+  ok(Math.abs(log2Range[1] - Math.log10(4.2)) < 1e-9, JSON.stringify(log2Range));
+  // Typed bounds on a linear X stay in data units.
+  const forestBounded = { ...newGraphOptions("forest-plot"), xScale: "linear" as const, xMin: 0.5, xMax: 5 };
+  const forestFigBounded = GRAPHS["forest-plot"].build([], forestBounded, paintOf(forestBounded, 1));
+  addForestPlot(forestFigBounded, cox, paintOf(forestBounded, 1), forestBounded);
+  deepStrictEqual((forestFigBounded.layout.xaxis as { range?: number[] }).range, [0.5, 5]);
+});
+
 // BUG-REPORT #100 (seq 572): the Format panel never called axisKind — it
 // gated its axis controls on the graph's family, so grouped lines at
 // rowsAt "values" got no X scale (their X is a scale axis) while
@@ -30431,6 +31626,67 @@ check("BUG-REPORT #100: the Format panel drives its axis controls from axisKind"
   strictEqual((build({}).layout.xaxis as { type?: string }).type, "linear");
   strictEqual((build({ xScale: "log10" }).layout.xaxis as { type?: string }).type, "log");
   deepStrictEqual((build({ xMin: 2, xMax: 20 }).layout.xaxis as { range?: number[] }).range, [2, 20]);
+});
+
+// BUG-REPORT #131 (seq 616): `flow-density-plot` and `flow-contour-plot`
+// declare `axes: XY_AXES` and their builders apply both axis ranges, yet
+// the Format panel gated every Y-axis control on legacy
+// `family !== "heatmap"` and `hasValueAxis("heatmap") === false`, hiding
+// Y Scale, Y Range, Y NumberFormat and Y Reference Lines while showing
+// the X controls. The panel now drives its Y rows from the module's
+// `axisKind` (as #100 did for X), and the reference-line predicate is
+// the shared `graphHasValueAxis` helper — the legacy family rule plus
+// any graph whose Y draws values — so the lines the panel offers also
+// draw in the view and the figure. A genuine heatmap (labels on both
+// axes), a pie and a volcano still take no Y controls.
+check("BUG-REPORT #131: flow density/contour plots offer Y-axis controls in the Format panel", async () => {
+  // The panel no longer gates any Y row on the heatmap family, and the
+  // Y rows follow yKind exactly as the X rows follow xKind.
+  const panel = readFileSync("src/views/graphs/format-panel.tsx", "utf8");
+  ok(!panel.includes('family !== "heatmap"'), "no Y-axis row may be gated on family heatmap");
+  ok(
+    panel.includes('family !== "volcano" && yKind === "scale" && logScaleOffered(graphType).y'),
+    "the Y scale row keeps its volcano exclusion and is otherwise yKind-driven",
+  );
+  ok(
+    panel.includes('(yKind === "scale" || yKind === "range") && axesRangeInputs(graphType).y'),
+    "the Y range / number-format rows must follow yKind like the X rows",
+  );
+  ok(
+    panel.includes("graphHasValueAxis(graphType, options, props.atValues)"),
+    "the RefLines row must use the shared value-axis helper",
+  );
+  // The lines the panel offers also draw: both draw sites use the helper.
+  const view = readFileSync("src/views/graphs/graph-view.tsx", "utf8");
+  ok(view.includes("graphHasValueAxis(type, options, atValues)"), "the graph view must draw ref lines via the helper");
+  const figure = readFileSync("src/views/graphs/graph-figure.ts", "utf8");
+  ok(figure.includes("graphHasValueAxis(type, buildOptions)"), "the figure builder must draw ref lines via the helper");
+  // The modules declare value axes on Y, and the helpers agree.
+  const { graphHasValueAxis } = (await import("../src/views/graphs")) as unknown as {
+    graphHasValueAxis: (type: GraphType, options: GraphOptions, rowValues?: boolean) => boolean;
+  };
+  for (const type of ["flow-density-plot", "flow-contour-plot"] as const) {
+    strictEqual(axisKind(type, newGraphOptions(type), "y"), "scale", `${type} must declare a scale Y axis`);
+    deepStrictEqual(axesRangeInputs(type), { x: true, y: true });
+    deepStrictEqual(logScaleOffered(type), { x: true, y: true });
+    ok(graphHasValueAxis(type, newGraphOptions(type)), `${type} must take reference lines`);
+  }
+  // The neighbours keep their old behaviour: no value axis, no Y rows.
+  ok(!graphHasValueAxis("heatmap", newGraphOptions("heatmap")), "a genuine heatmap has no value axis");
+  ok(!graphHasValueAxis("pie", newGraphOptions("pie")), "a pie has no value axis");
+  ok(!graphHasValueAxis("volcano", newGraphOptions("volcano")), "a volcano keeps its own cutoffs, not ref lines");
+  ok(graphHasValueAxis("forest-plot", newGraphOptions("forest-plot")), "a forest plot keeps its ref lines");
+  // And the settings the panel now offers actually move the plot: a
+  // density plot with no sample yet draws its axes only, and a set Y
+  // range / log Y scale reaches them.
+  const opts: GraphOptions = { ...newGraphOptions("flow-density-plot"), yMin: 0, yMax: 100 };
+  const fig = GRAPHS["flow-density-plot"].build([], opts, paintOf(opts, 1));
+  deepStrictEqual((fig.layout.yaxis as { range?: number[] }).range, [0, 100]);
+  const logOpts: GraphOptions = { ...newGraphOptions("flow-density-plot"), yScale: "log10" };
+  strictEqual(
+    (GRAPHS["flow-density-plot"].build([], logOpts, paintOf(logOpts, 1)).layout.yaxis as { type?: string }).type,
+    "log",
+  );
 });
 
 check("a logistic curve honours a set Y range, defaulting to the fixed 0–1 axis (G-F8)", () => {
@@ -32598,6 +33854,163 @@ check("seq 309 MCP: edit-table add-data-set / reorder-data-set / remove-data-set
   strictEqual(harness.state().nodes.a1?.orphaned, true);
 });
 
+// ── Bug 33 remainder: stale results ──────────────────────────────────────
+
+check("bug33: converting a Column table to Nested orphans its analyses with their saved results", () => {
+  // The cached result must match its test, or the loader drops it on reload.
+  const anovaResult: AnalysisResult = { testType: "anova", stats: [{ label: "F", value: 2 }], groups: [], notes: "" };
+  const column: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "Assay",
+    parentId: null,
+    tableType: "column",
+    data: {
+      columns: ["Title", "A", "B"],
+      rows: [
+        ["r1", "1", "2"],
+        ["r2", "3", "4"],
+        ["r3", "5", "6"],
+        ["r4", "7", "8"],
+        ["r5", "9", "10"],
+        ["r6", "11", "12"],
+      ],
+    },
+  };
+  const live: ProjectNode = {
+    id: "a1",
+    type: "analysis",
+    name: "A test",
+    parentId: "t1",
+    analysisType: "anova",
+    cachedResult: anovaResult,
+  };
+  const frozen: ProjectNode = {
+    id: "a2",
+    type: "analysis",
+    name: "Frozen test",
+    parentId: "t1",
+    analysisType: "anova",
+    frozen: true,
+    cachedResult: anovaResult,
+  };
+  let s = reducer(makeInitialState(), {
+    type: "load",
+    nodes: { t1: column, a1: live, a2: frozen },
+    rootOrder: ["t1"],
+    childOrder: { t1: ["a1", "a2"] },
+    activeNodeId: "t1",
+    filePath: null,
+  });
+  s = reducer(s, {
+    type: "convertTableToNested",
+    id: "t1",
+    data: convertColumnToNested(column.data!, { subgroups: 2, replicates: 3, subgroupLabels: ["S1", "S2"] }),
+    label: "Convert to Nested",
+  });
+  strictEqual(s.nodes.t1.tableType, "nested");
+  // Both analyses are orphaned — a column test does not run on a nested
+  // table — and both keep the result they ran on, frozen or not.
+  for (const id of ["a1", "a2"]) {
+    const orphan = s.nodes[id];
+    strictEqual(orphan.orphaned, true);
+    strictEqual(orphan.parentId, null);
+    deepStrictEqual(orphan.cachedResult, anovaResult);
+    strictEqual(s.rootOrder.includes(id), true);
+  }
+  deepStrictEqual(s.childOrder.t1, []);
+});
+
+check("bug33: metadata-only table edits clear non-frozen child results (x-format, variable type, level order)", () => {
+  // X format on an XY table: the cells keep their text, but the conversion
+  // is what the analyses see, so the pre-edit numbers are stale.
+  const xy: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "Dose",
+    parentId: null,
+    tableType: "xy",
+    data: { columns: ["Title", "X", "A:Y1"], rows: [["r1", "0", "1"], ["r2", "1", "2"]] },
+  };
+  const xyLive: ProjectNode = {
+    id: "a1",
+    type: "analysis",
+    name: "Fit",
+    parentId: "t1",
+    analysisType: "linear-regression",
+    cachedResult: frozenResult,
+  };
+  const xyFrozen: ProjectNode = { ...xyLive, id: "a2", name: "Frozen fit", frozen: true };
+  let s = reducer(makeInitialState(), {
+    type: "load",
+    nodes: { t1: xy, a1: xyLive, a2: xyFrozen },
+    rootOrder: ["t1"],
+    childOrder: { t1: ["a1", "a2"] },
+    activeNodeId: "t1",
+    filePath: null,
+  });
+  s = reducer(s, {
+    type: "updateTable",
+    id: "t1",
+    data: changeXFormat(xy.data!, "date", { units: "days" }),
+    label: "Change X Format",
+  });
+  strictEqual(s.nodes.a1.cachedResult, undefined);
+  deepStrictEqual(s.nodes.a2.cachedResult, frozenResult);
+
+  // Variable type on a Multiple Variables table: the type decides how the
+  // column is analysed, so a hand-set type stales the old result.
+  const mv: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "Vars",
+    parentId: null,
+    tableType: "multiple",
+    data: { columns: ["Title", "Sex", "Age"], rows: [["r1", "M", "30"], ["r2", "F", "28"]] },
+  };
+  const mvLive: ProjectNode = {
+    id: "a1",
+    type: "analysis",
+    name: "Stats",
+    parentId: "t1",
+    analysisType: "anova",
+    cachedResult: { testType: "anova", stats: [{ label: "F", value: 2 }], groups: [], notes: "" },
+  };
+  let m = reducer(makeInitialState(), {
+    type: "load",
+    nodes: { t1: mv, a1: mvLive },
+    rootOrder: ["t1"],
+    childOrder: { t1: ["a1"] },
+    activeNodeId: "t1",
+    filePath: null,
+  });
+  m = reducer(m, {
+    type: "updateTable",
+    id: "t1",
+    data: setVariableType(mv.data!, "Sex", "categorical"),
+    label: "Set Variable Type",
+  });
+  strictEqual(m.nodes.a1.cachedResult, undefined);
+
+  // Level order on the same table: the order feeds the analysis, so
+  // re-ordering the levels stales the old result too.
+  let l = reducer(makeInitialState(), {
+    type: "load",
+    nodes: { t1: mv, a1: mvLive },
+    rootOrder: ["t1"],
+    childOrder: { t1: ["a1"] },
+    activeNodeId: "t1",
+    filePath: null,
+  });
+  l = reducer(l, {
+    type: "updateTable",
+    id: "t1",
+    data: setLevelOrder(mv.data!, "Sex", ["F", "M"]),
+    label: "Set Level Order",
+  });
+  strictEqual(l.nodes.a1.cachedResult, undefined);
+});
+
 // ── Clone a graph ────────────────────────────────────────────────────────
 
 // Deterministic ids for the clone plan: `table-c1`, `analysis-c2`, … in creation order.
@@ -33176,6 +34589,76 @@ check("a failed in-place install never opens GitHub on its own; the manual downl
   );
 });
 
+// BUG-REPORT #121: on Linux, installUpdate checked `if (!asset)` before
+// `if (!deps.isMacOs())`, so with a macOS manifest asset present it
+// downloaded the ~137 MB macOS .app.zip, announced restart-to-install,
+// then crashed into the macOS-only apply_update — and the `!asset` path
+// returned without quitApp() even when forced. The prompt already
+// promised the Linux user a manual download (installable is false off
+// macOS); the install path must keep that promise.
+check("bugfix-121: on Linux, checkForUpdates with a macOS manifest asset never downloads or applies — it opens the releases page, and quits when forced", async () => {
+  const macAsset = {
+    url: "https://titer.smitpatel.net/downloads/Titer-2.0.10.zip",
+    sha256: "0".repeat(64),
+    size: 137190059,
+  };
+  const makeDeps = (manifest: ChannelManifest): { deps: UpdateDeps; calls: string[] } => {
+    const calls: string[] = [];
+    const deps: UpdateDeps = {
+      isNative: true,
+      isMacOs: () => false,
+      appVersion: async () => "2.0.9",
+      fetchChannelManifest: async () => manifest,
+      lastChannelFetchError: () => null,
+      latestVersion: async () => "2.0.10",
+      askToUpdate: async () => (calls.push("askToUpdate"), true),
+      askToDownloadManually: async () => false,
+      askToRetryUpdate: async () => false,
+      downloadUpdate: async () => (calls.push("downloadUpdate"), "/tmp/Titer-update.zip"),
+      applyUpdate: async () => (calls.push("applyUpdate"), "/tmp/Titer-update.zip"),
+      openLink: () => void calls.push("openLink"),
+      alert: async () => void calls.push("alert"),
+      quitApp: async () => void calls.push("quitApp"),
+    };
+    return { deps, calls };
+  };
+  // Optional update, macOS asset present: releases page, no download.
+  {
+    const { deps, calls } = makeDeps({ version: "2.0.10", update: macAsset });
+    strictEqual(await checkForUpdates(false, deps), true);
+    ok(!calls.includes("downloadUpdate"), "Linux never downloads the macOS asset");
+    ok(!calls.includes("applyUpdate"), "Linux never applies the macOS asset");
+    ok(calls.includes("openLink"), "Linux opens the releases page instead");
+    ok(!calls.includes("quitApp"), "an optional Linux update does not quit");
+  }
+  // Forced update, macOS asset present: still no download; releases, then quit.
+  {
+    const forced: ChannelManifest = {
+      version: "2.0.10",
+      startup: { platforms: { linux: { latestVersion: "2.0.10", minVersion: "2.0.10" } } },
+      update: macAsset,
+    };
+    const { deps, calls } = makeDeps(forced);
+    strictEqual(await checkForUpdates(false, deps), true);
+    ok(!calls.includes("downloadUpdate"), "a forced Linux update never downloads the macOS asset");
+    ok(!calls.includes("applyUpdate"), "a forced Linux update never applies the macOS asset");
+    ok(calls.includes("openLink"), "a forced Linux update opens the releases page");
+    ok(calls.includes("quitApp"), "a forced Linux update quits after opening the releases page");
+  }
+  // Forced update, no asset at all: releases, then quit (the !asset path).
+  {
+    const forcedNoAsset: ChannelManifest = {
+      version: "2.0.10",
+      startup: { platforms: { linux: { latestVersion: "2.0.10", minVersion: "2.0.10" } } },
+    };
+    const { deps, calls } = makeDeps(forcedNoAsset);
+    strictEqual(await checkForUpdates(false, deps), true);
+    ok(!calls.includes("downloadUpdate"), "a forced Linux update with no asset downloads nothing");
+    ok(calls.includes("openLink"), "a forced Linux update with no asset opens the releases page");
+    ok(calls.includes("quitApp"), "a forced Linux update with no asset quits");
+  }
+});
+
 check("when the channel itself is unreachable, the GitHub fallback says so", async () => {
   const calls: string[] = [];
   let manualReason: string | undefined;
@@ -33458,6 +34941,182 @@ check("a failed update check names the reason instead of only blaming the connec
   ok(updates.includes("Couldn't Check for Updates"));
   // The old bare text never appears on its own any more: the reason comes first.
   ok(!updates.includes('"Check your internet connection and try again."'));
+});
+
+// ── BUG-133: updater race + offline cached manifest ────────────────────
+// fetchChannelManifest returned a stale cached manifest on network
+// failure with nothing to tell the caller it was stale, so an offline
+// manual check displayed "Titer is up to date" and the daily check
+// recorded success; overlapping daily + manual checks raced on
+// lastFetchError and Titer-update.zip; and decideUpdate read the module
+// isMacOs() instead of deps.isMacOs().
+
+check("bugfix-133: fetchChannelManifest says whether the manifest it returned is stale cache", async () => {
+  const stored: Record<string, string> = {};
+  const storage = {
+    getItem: (k: string) => stored[k] ?? null,
+    setItem: (k: string, v: string) => void (stored[k] = v),
+  };
+  Object.assign(globalThis, { localStorage: storage });
+  const wasCached = () => channelModule.lastChannelManifestWasCached?.() ?? false;
+  try {
+    // A live answer is live, clears the fetch error, and refreshes the cache.
+    stored["titer.updateManifest"] = JSON.stringify({ version: "1.1.0" });
+    const live = await fetchChannelManifest(async () => JSON.stringify({ version: "1.2.0" }));
+    deepStrictEqual(live, { version: "1.2.0" });
+    strictEqual(wasCached(), false, "a live manifest is not cached");
+    strictEqual(lastChannelFetchError(), null);
+    strictEqual(JSON.parse(stored["titer.updateManifest"]).version, "1.2.0", "a live fetch refreshes the cache");
+    // A failed fetch with a cached manifest returns the stale one —
+    // flagged cached, with the failure reason recorded.
+    const stale = await fetchChannelManifest(async () => {
+      throw new Error("Network error");
+    });
+    deepStrictEqual(stale, { version: "1.2.0" });
+    strictEqual(wasCached(), true, "the stale manifest is flagged cached");
+    ok(lastChannelFetchError()?.includes("Network error"));
+    // A failed fetch with nothing cached is null, not cached.
+    delete stored["titer.updateManifest"];
+    strictEqual(
+      await fetchChannelManifest(async () => {
+        throw new Error("offline");
+      }),
+      null,
+    );
+    strictEqual(wasCached(), false);
+    ok(lastChannelFetchError()?.includes("offline"));
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+});
+
+check("bugfix-133: an offline check with only a stale cached manifest surfaces the fetch error, never 'up to date'", async () => {
+  const calls: string[] = [];
+  let alertTitle = "";
+  const staleManifest: ChannelManifest = { version: "2.0.1" };
+  const makeDeps = (): UpdateDeps => {
+    const deps: UpdateDeps = {
+      isNative: true,
+      isMacOs: () => true,
+      appVersion: async () => "2.0.1",
+      // The cached manifest says this version is the latest — the exact
+      // stale verdict the bug displayed as "up to date".
+      fetchChannelManifest: async () => staleManifest,
+      lastChannelFetchError: () => "curl: Could not resolve host",
+      latestVersion: async () => "2.0.3",
+      askToUpdate: async () => (calls.push("askToUpdate"), true),
+      askToDownloadManually: async () => false,
+      askToRetryUpdate: async () => false,
+      downloadUpdate: async () => "/tmp/Titer-update.zip",
+      applyUpdate: async () => "/tmp/Titer-update.zip",
+      openLink: () => void calls.push("openLink"),
+      alert: async (title) => void (calls.push("alert"), (alertTitle = title)),
+      quitApp: async () => void calls.push("quitApp"),
+    };
+    // The flag the fix reads: this manifest came from the cache after a
+    // failed live fetch. Assigned through a cast so the pin still compiles
+    // (and fails behaviourally, not at build time) against the pre-fix
+    // code, which has no such seam.
+    (deps as unknown as { lastChannelManifestWasCached?: () => boolean }).lastChannelManifestWasCached = () => true;
+    return deps;
+  };
+  // Manual check: the fetch error, not "up to date"; no decision reached.
+  strictEqual(await checkForUpdates(false, makeDeps()), false);
+  strictEqual(alertTitle, "Couldn't Check for Updates");
+  ok(!calls.includes("askToUpdate"), "no offer is made from a stale manifest");
+  // Daily (quiet) check: silent, and no decision either, so the daily
+  // key is not stamped and the next launch tries again.
+  strictEqual(await checkForUpdates(true, makeDeps()), false);
+});
+
+check("bugfix-133: overlapping update checks share one in-flight check and download the zip at most once", async () => {
+  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  let fetches = 0;
+  let downloads = 0;
+  const manifest: ChannelManifest = {
+    version: "2.0.3",
+    update: {
+      url: "https://titer.smitpatel.net/downloads/Titer-2.0.3.zip",
+      sha256: "0".repeat(64),
+      size: 1,
+    },
+  };
+  const deps: UpdateDeps = {
+    isNative: true,
+    isMacOs: () => true,
+    appVersion: async () => "2.0.1",
+    fetchChannelManifest: async () => {
+      fetches += 1;
+      await sleep(50);
+      return manifest;
+    },
+    lastChannelFetchError: () => null,
+    latestVersion: async () => "2.0.3",
+    askToUpdate: async () => true,
+    askToDownloadManually: async () => false,
+    askToRetryUpdate: async () => false,
+    downloadUpdate: async () => {
+      downloads += 1;
+      return "/tmp/Titer-update.zip";
+    },
+    applyUpdate: async () => "/tmp/Titer-update.zip",
+    openLink: () => {},
+    alert: async () => {},
+    quitApp: async () => {},
+  };
+  const [first, second] = await Promise.all([checkForUpdates(false, deps), checkForUpdates(false, deps)]);
+  strictEqual(first, true);
+  strictEqual(second, true, "the joined check reports the same decision");
+  strictEqual(fetches, 1, "one manifest fetch for two overlapping checks");
+  strictEqual(downloads, 1, "one zip download for two overlapping checks");
+});
+
+check("bugfix-133: decideUpdate takes the platform from its caller, not the module user agent", () => {
+  const manifest: ChannelManifest = {
+    version: "1.2.0",
+    startup: {
+      platforms: {
+        mac: { latestVersion: "1.2.0", minVersion: "1.1.1" },
+        linux: { latestVersion: "1.1.0", minVersion: "1.0.0" },
+      },
+    },
+  };
+  // The same manifest forces the update on macOS and is quiet on Linux.
+  deepStrictEqual(decideUpdate("1.1.0", manifest, true), { kind: "forced", version: "1.2.0" });
+  deepStrictEqual(decideUpdate("1.1.0", manifest, false), { kind: "quiet" });
+  // No flag: the module user agent still decides (Node is not a Mac).
+  deepStrictEqual(decideUpdate("1.1.0", manifest), { kind: "quiet" });
+});
+
+check("bugfix-133: checkForUpdates offers the macOS update when deps say Mac, even where the module user agent says Linux", async () => {
+  const offered: string[] = [];
+  const manifest: ChannelManifest = {
+    version: "1.2.0",
+    startup: {
+      platforms: {
+        mac: { latestVersion: "1.2.0", minVersion: "1.0.0" },
+        linux: { latestVersion: "1.1.0", minVersion: "1.0.0" },
+      },
+    },
+  };
+  const deps: UpdateDeps = {
+    isNative: true,
+    isMacOs: () => true,
+    appVersion: async () => "1.1.0",
+    fetchChannelManifest: async () => manifest,
+    lastChannelFetchError: () => null,
+    latestVersion: async () => "1.2.0",
+    askToUpdate: async (version) => (offered.push(version), false),
+    askToDownloadManually: async () => false,
+    askToRetryUpdate: async () => false,
+    downloadUpdate: async () => "/tmp/Titer-update.zip",
+    applyUpdate: async () => "/tmp/Titer-update.zip",
+    openLink: () => {},
+    alert: async () => {},
+    quitApp: async () => {},
+  };
+  strictEqual(await checkForUpdates(false, deps), true);
+  deepStrictEqual(offered, ["1.2.0"], "the Mac platform block drives the offer");
 });
 
 
@@ -34414,6 +36073,76 @@ check("R2-25: .prism import keeps summaryFormat on grouped summary tables, sanit
   ]);
 });
 
+check("R2-25b: ragged grouped .prism import keeps EXCLUDED cells on the right columns; table dataFormat wins over dataset format; replicates honours entry.count > replicatesCount", async () => {
+  // (2) BUG-9 precedence in grouped import: a y_cv_n table whose datasets
+  // say y_sd_n means Mean/CV/N, not Mean/SD/N — pre-fix the dataset format
+  // was checked first and the table came back "mean-sd-n".
+  const cv = await minimalPrismZip({ table: { dataFormat: "y_cv_n" } });
+  const cvOut = await convertPrism(cv, "r2-25b-cv.prism");
+  const cvNode = Object.values(cvOut.project.nodes).find((n) => n.type === "table");
+  if (!cvNode || cvNode.type !== "table") throw new Error("no cv table node");
+  strictEqual(cvNode.data!.summaryFormat, "mean-cv-n");
+  deepStrictEqual(cvNode.data!.columns, [
+    "Title", "1-10:Mean", "1-10:CV", "1-10:N", "1-100:Mean", "1-100:CV", "1-100:N",
+  ]);
+
+  // (3) replicatesCount smaller than a dataset: a table declaring
+  // replicatesCount 2 whose first dataset has 3 subcolumns still spans 3 —
+  // pre-fix replicates stayed 2, the third subcolumn was dropped and the
+  // next group's CSV columns shifted.
+  const wide = await minimalPrismZip({ table: { replicatesCount: 2 } });
+  const wideOut = await convertPrism(wide, "r2-25b-wide.prism");
+  const wideNode = Object.values(wideOut.project.nodes).find((n) => n.type === "table");
+  if (!wideNode || wideNode.type !== "table") throw new Error("no wide table node");
+  strictEqual(wideNode.data!.replicates, 3);
+  deepStrictEqual(wideNode.data!.columns, [
+    "Title", "1-10:Mean", "1-10:SD", "1-10:N", "1-100:Mean", "1-100:SD", "1-100:N",
+  ]);
+  deepStrictEqual(wideNode.data!.rows, [
+    [null, "1", "2", "3", "4", "5", null],
+    [null, "6", "7", "8", "9", "10", null],
+  ]);  // (1) Ragged-group EXCLUDED shift: groups A (3 subs), B (ragged: 2 of 3),
+  // C (3 subs, row 0 of its first subcolumn EXCLUDED). The padded B:N column
+  // is Titer column 6, so C's subcolumns start at 7 — pre-fix the excluded
+  // collector advanced by entry.count (2) past B and filed C's exclusion
+  // as "0,6" (B's padded N column) instead of "0,7".
+  const g1 = "66666666-6666-6666-6666-666666666666";
+  const g2 = "77777777-7777-7777-7777-777777777777";
+  const g3 = "88888888-8888-8888-8888-888888888888";
+  const ragged = await minimalPrismZip({
+    table: { dataSets: [g1, g2, g3] },
+    content: { numberOfColumns: 8, numberOfRows: 2, version: 1 },
+    csv: "1,2,3,4,5,6,7,8\n9,10,11,12,13,14,15,16\n",
+    sets: {
+      [g1]: { "@class": "DataSet", uid: g1, format: "y_sd_n", title: "A", attributes: ["DS_ATTR_Y"], replicates: [{}, {}, {}] },
+      [g2]: { "@class": "DataSet", uid: g2, format: "y_sd_n", title: "B", attributes: ["DS_ATTR_Y"], replicates: [{}, {}] },
+      [g3]: {
+        "@class": "DataSet",
+        uid: g3,
+        format: "y_sd_n",
+        title: "C",
+        attributes: ["DS_ATTR_Y"],
+        replicates: [{ cellAttributes: [{ attributes: ["EXCLUDED"], rows: "0" }] }, {}, {}],
+      },
+    },
+  });
+  const raggedOut = await convertPrism(ragged, "r2-25b-ragged.prism");
+  const raggedNode = Object.values(raggedOut.project.nodes).find((n) => n.type === "table");
+  if (!raggedNode || raggedNode.type !== "table") throw new Error("no ragged table node");
+  strictEqual(raggedNode.data!.groups, 3);
+  strictEqual(raggedNode.data!.replicates, 3);
+  deepStrictEqual(raggedNode.data!.columns, [
+    "Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N", "C:Mean", "C:SD", "C:N",
+  ]);
+  deepStrictEqual(raggedNode.data!.rows, [
+    [null, "1", "2", "3", "4", "5", null, "6", "7", "8"],
+    [null, "9", "10", "11", "12", "13", null, "14", "15", "16"],
+  ]);
+  deepStrictEqual(raggedNode.data!.excluded, ["0,7"]);
+
+
+});
+
 check("R2-26: .prism export groups native XY colon subcolumns (replicates + summaries) instead of emitting y_single datasets", async () => {
   const xyTable = (id: string, name: string, columns: string[], rows: (string | null)[][], extra: Record<string, unknown>): ProjectNode => ({
     id,
@@ -34628,6 +36357,49 @@ check("R2-60: .prism import bounds content.json numberOfRows — huge declaratio
     negativeResult.report.issues.some((i) => i.message.includes("not a usable count")),
     "no ignored-declaration warning for the negative count",
   );
+});
+
+// ── BUG-60 (Medium, Prism .prism Import — write side): `prism-write`
+// stack overflow on large row counts ──────────────────────────────────
+// prism-write.ts spread the per-row `occupied` set into
+// Math.min(...occupied) / Math.max(...occupied) — a call-stack overflow
+// above ~125k occupied rows. A column table with two replicate columns
+// and 150,000 fully-occupied rows must write, with the replicate range
+// spanning firstRow 0 .. lastRow 149999.
+check("BUG-60: prism-write does not stack-overflow on 150k occupied replicate rows", async () => {
+  const ROWS = 150000;
+  const rows: (string | null)[][] = Array.from({ length: ROWS }, (_, r) => [null, String(r), String(r + 0.5)]);
+  const project = {
+    nodes: {
+      t_big: {
+        id: "t_big",
+        type: "table",
+        name: "Big replicates",
+        parentId: null,
+        tableType: "column",
+        data: { columns: ["Title", "A_1", "A_2"], rows },
+      },
+    },
+    rootOrder: ["t_big"],
+    childOrder: { t_big: [] },
+    activeNodeId: "t_big",
+  };
+  const written = await writePrism(project as never, "1.0.7");
+  const zip = await JSZip.loadAsync(written.bytes);
+  const setPaths = Object.keys(zip.files).filter((p) => p.startsWith("data/sets/") && p.endsWith(".json"));
+  let range: { firstRow?: number; lastRow?: number } | null = null;
+  for (const p of setPaths) {
+    const parsed = JSON.parse((await zip.file(p)!.async("string")) as string) as {
+      format?: string;
+      "replicate ranges"?: { replicate?: { firstRow?: number; lastRow?: number } }[];
+    };
+    if (parsed.format === "y_replicates") {
+      range = parsed["replicate ranges"]?.[0]?.replicate ?? null;
+    }
+  }
+  ok(range !== null, "no y_replicates dataset written for the replicate table");
+  strictEqual(range?.firstRow, 0);
+  strictEqual(range?.lastRow, ROWS - 1);
 });
 
 check("R2-60: .prism import refuses a malformed document.json with a plain error, never an uncaught TypeError", async () => {
@@ -40378,7 +42150,7 @@ check("ensurePackages spends one timeout budget, and survival explains disjoint 
   const webr = readFileSync("src/stats/webr.ts", "utf8");
   const ensure = webr.slice(webr.indexOf("export async function ensurePackages"));
   ok(
-    /installBatch\(missing, cancel, remaining\)/.test(ensure),
+    /installBatch\(missing, cancel, remaining, wonTokens\)/.test(ensure),
     "installBatch must get the remaining budget, not a fresh full timeoutMs",
   );
   ok(
@@ -43408,6 +45180,50 @@ check("audit-flow: Prism scripts choose the first data table when a sample is ac
   }
 });
 
+check("script: runScript falls back to the first real table when an info sheet or figure sits at rootOrder[0]", () => {
+  for (const head of ["info", "figure"] as const) {
+    const doc = scriptDoc();
+    if (head === "info") {
+      doc.nodes.i1 = { id: "i1", type: "info", name: "Info", parentId: null, info: { constants: [], notes: "" } };
+      doc.rootOrder = ["i1", "sample", "t1"];
+      doc.childOrder.i1 = [];
+    } else {
+      doc.nodes.f1 = {
+        id: "f1",
+        type: "figure",
+        name: "Figure 1",
+        parentId: null,
+        panels: [{ graphId: "g1", label: "A", title: "", row: 0, col: 0, rowSpan: 1, colSpan: 1 }],
+        grid: { rows: 1, cols: 1 },
+      };
+      doc.rootOrder = ["f1", "sample", "t1"];
+      doc.childOrder.f1 = [];
+    }
+    doc.nodes.sample = { id: "sample", name: "Sample", type: "sample", parentId: null };
+    doc.childOrder.sample = [];
+    for (const activeNodeId of ["sample", null] as const) {
+      // currentTable() must resolve to t1, not the head node.
+      const result = runScript({ ...doc, activeNodeId }, "SetYReplicates 2");
+      strictEqual(result.stopped, false, scriptLog(result));
+      deepStrictEqual(result.doc.nodes.t1.data?.columns, ["Title", "X", "A:Y1", "A:Y2", "B:Y1", "B:Y2"]);
+      // ...and %S must expand the table's name, not the head node's.
+      const renamed = runScript({ ...doc, activeNodeId }, 'SetSheetTitle "copy of %S"');
+      strictEqual(renamed.stopped, false, scriptLog(renamed));
+      strictEqual(renamed.doc.nodes.t1.name, "copy of Data 1");
+    }
+  }
+});
+
+check("script: DeleteAllDataSets leaves the script on the first real table when an info sheet sits at rootOrder[0]", () => {
+  const doc = scriptDoc();
+  doc.nodes.i1 = { id: "i1", type: "info", name: "Info", parentId: null, info: { constants: [], notes: "" } };
+  doc.rootOrder = ["i1", "t1"];
+  doc.childOrder.i1 = [];
+  const result = runScript(doc, "DeleteAllDataSets\nSetYReplicates 2");
+  strictEqual(result.stopped, false, scriptLog(result));
+  deepStrictEqual(result.doc.nodes.t1.data?.columns, ["Title", "X", "A:Y1", "A:Y2", "B:Y1", "B:Y2"]);
+});
+
 check("script: ClearTable with no args erases the whole table but keeps its links", () => {
   const result = runScript(scriptDoc(), "ClearTable");
   strictEqual(result.stopped, false);
@@ -43450,6 +45266,40 @@ check("script: DeleteAllDataSets clears every table and drops its analyses and g
     [null, null, null, null],
   ]);
   deepStrictEqual(result.doc.childOrder, { t1: [] });
+});
+
+check("bug33: a scripted table edit clears non-frozen child results, and frozen ones keep theirs", () => {
+  const doc = scriptDoc();
+  const fit: AnalysisResult = {
+    testType: "linear-regression",
+    stats: [{ label: "Slope", value: 2 }],
+    groups: [],
+    notes: "",
+  };
+  doc.nodes.a1 = {
+    id: "a1",
+    type: "analysis",
+    name: "Fit",
+    parentId: "t1",
+    analysisType: "linear-regression",
+    cachedResult: fit,
+  };
+  doc.nodes.a2 = {
+    id: "a2",
+    type: "analysis",
+    name: "Frozen fit",
+    parentId: "t1",
+    analysisType: "linear-regression",
+    frozen: true,
+    cachedResult: fit,
+  };
+  doc.childOrder.t1 = ["g1", "a1", "a2"];
+  const result = runScript(doc, "ClearTable");
+  strictEqual(result.stopped, false);
+  // ClearTable rewrites the table's values — the live fit ran on the old
+  // ones, so its saved result goes; the frozen fit keeps its result.
+  strictEqual(result.doc.nodes.a1.cachedResult, undefined);
+  deepStrictEqual(result.doc.nodes.a2.cachedResult, fit);
 });
 
 check("script: SetInfo sets values, names and appends notes; SetValueToInfo copies a cell", () => {
@@ -43589,6 +45439,55 @@ check("script: Round 2 Issue 57 — DuplicateDataTable Clear drops exclusions, I
   strictEqual(edited.stopped, false);
   strictEqual(edited.doc.nodes.t1.data!.rows[0]?.[4], "20");
   strictEqual(edited.doc.nodes.t2.data!.rows[0]?.[2], "1");
+});
+
+check("script: Round 2 Issue 57 (remainder) — scripted edits keep frozen transform tables and drop stale results on non-frozen child analyses", () => {
+  const doc = scriptDoc();
+  // A frozen transform table computed from t1: its values must survive a
+  // scripted edit to t1 (a frozen table keeps its values, whatever its
+  // source does — the store's updateTable skips frozen transforms too).
+  const frozenLog = transformTable(doc.nodes.t1.data!, "xy", { from: "t1", kind: "log10" });
+  doc.nodes.t2 = {
+    id: "t2",
+    type: "table",
+    name: "Log (frozen)",
+    parentId: null,
+    tableType: "xy",
+    data: frozenLog,
+    transform: { from: "t1", kind: "log10" },
+    frozen: true,
+  };
+  // A non-frozen child analysis with a saved result, and a frozen one
+  // whose saved result must survive (frozen analyses keep theirs by design).
+  doc.nodes.a1 = {
+    id: "a1",
+    type: "analysis",
+    name: "Stats",
+    parentId: "t1",
+    analysisType: "descriptive-statistics",
+    cachedResult: { kind: "descriptive-statistics" } as unknown as AnalysisResult,
+  };
+  doc.nodes.a2 = {
+    id: "a2",
+    type: "analysis",
+    name: "Frozen stats",
+    parentId: "t1",
+    analysisType: "descriptive-statistics",
+    frozen: true,
+    cachedResult: { kind: "descriptive-statistics" } as unknown as AnalysisResult,
+  };
+  doc.rootOrder = ["t1", "t2"];
+  doc.childOrder = { t1: ["g1", "a1", "a2"], t2: [] };
+  const edited = runScript(doc, "InsertData 1, 1, 1, <Data>, 10, </Data>");
+  strictEqual(edited.stopped, false, scriptLog(edited));
+  // The source changed (Y1 row 0: 2 -> 10)...
+  strictEqual(edited.doc.nodes.t1.data!.rows[0]?.[2], "10");
+  // ...but the frozen transform table keeps the values it had.
+  deepStrictEqual(edited.doc.nodes.t2.data, frozenLog);
+  // The non-frozen analysis must re-run: its pre-edit result is stale.
+  strictEqual(edited.doc.nodes.a1.cachedResult, undefined);
+  // The frozen analysis keeps its saved result.
+  ok(edited.doc.nodes.a2.cachedResult);
 });
 
 check("script: ExportTIF validates resolution and mode, and resolves paths through SetPath", () => {
@@ -44803,6 +46702,42 @@ check("import-567: a self-closing <si/> keeps later shared strings aligned and <
   const sharedStrings = `<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="5" uniqueCount="5"><si><t>Alpha</t></si><si><t>Beta</t></si><si/><si xml:space="preserve"><t>Gamma</t></si><si><r><t>東京</t></r><rPh sb="0" eb="2"><t>とうきょう</t></rPh></si></sst>`;
   const parsed = await parseXlsx(await xlsx(sheetXml, sharedStrings));
   deepStrictEqual(parsed.sheet.rows, [["Alpha", "Beta", "", "Gamma", "東京"]]);
+});
+
+// BUG-REPORT #95 (closeout): the shared-strings regex let a self-closing
+// <si> with a space (`<si />`) or attributes (`<si foo="1"/>`) swallow the
+// next <si> — the greedy `[^>]*` ate the `/`, so the entry took the next
+// string's text and every later index shifted off by one. And an inlineStr
+// cell concatenated every <t> run, including <rPh> phonetic-guide runs.
+check("import-567b: a self-closing <si /> or <si foo=\"1\"/> keeps later shared strings aligned, and inlineStr <rPh> runs are stripped", async () => {
+  const xlsx = async (sheetXml: string, sharedStrings?: string): Promise<Uint8Array> => {
+    const zip = new JSZip();
+    zip.file(
+      "xl/workbook.xml",
+      `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    );
+    zip.file(
+      "xl/_rels/workbook.xml.rels",
+      `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    );
+    zip.file(
+      "xl/styles.xml",
+      `<?xml version="1.0"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cellXfs><xf numFmtId="0"/></cellXfs></styleSheet>`,
+    );
+    zip.file("xl/worksheets/sheet1.xml", sheetXml);
+    if (sharedStrings !== undefined) zip.file("xl/sharedStrings.xml", sharedStrings);
+    return zip.generateAsync({ type: "uint8array" });
+  };
+  const sheetXml = `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c><c r="D1" t="s"><v>3</v></c><c r="E1" t="s"><v>4</v></c><c r="F1" t="s"><v>5</v></c></row><row r="2"><c r="A2" t="inlineStr"><is><r><t>東京</t></r><rPh sb="0" eb="2"><t>とうきょう</t></rPh></is></c></row></sheetData></worksheet>`;
+  // Index 1 is `<si />` (space before the slash); index 3 is
+  // `<si foo="1"/>` (attributes + self-close). Both are empty strings at
+  // their own indices — neither may swallow the next <si>.
+  const sharedStrings = `<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="6" uniqueCount="6"><si><t>Alpha</t></si><si /><si><t>Beta</t></si><si foo="1"/><si><t>Gamma</t></si><si><t>Delta</t></si></sst>`;
+  const parsed = await parseXlsx(await xlsx(sheetXml, sharedStrings));
+  deepStrictEqual(parsed.sheet.rows, [
+    ["Alpha", "", "Beta", "", "Gamma", "Delta"],
+    ["東京"],
+  ]);
 });
 
 check("import-155: the menu, picker, reader and drop route the new file types", () => {
@@ -51253,13 +53188,25 @@ check("every axis setting the Format panel offers changes the graph, and no othe
         const k = (shown === "x") === !horizontal ? "x" : "y";
         const changes = (patch: Partial<GraphOptions>) => axesDrawn(type, { ...options, ...patch }) !== drawn;
         const what = `${type} (${rowsAt}) ${shown.toUpperCase()}`;
-        strictEqual(changes({ [`${k}Scale`]: "log10" }), kind === "scale", `${what}: its scale`);
+        // The scale probe must use a scale that differs from the graph's
+        // default (a forest plot defaults to Log10, BUG-REPORT #132 —
+        // patching it to Log10 changes nothing, which says nothing about
+        // the control). The step input is offered only while the axis is
+        // linear: AxisRange hides it on a log axis, so a log-default axis
+        // owes no step change.
+        const scaleKey = `${k}Scale` as "xScale" | "yScale";
+        const otherScale = options[scaleKey] === "log10" ? "linear" : "log10";
+        strictEqual(changes({ [scaleKey]: otherScale }), kind === "scale", `${what}: its scale`);
         strictEqual(
           changes({ [`${k}Min`]: 0.5, [`${k}Max`]: 40 }),
           kind === "scale" || kind === "range",
           `${what}: its range`,
         );
-        strictEqual(changes({ [`${k}Step`]: 2 }), kind === "scale" || kind === "range", `${what}: its step`);
+        strictEqual(
+          changes({ [`${k}Step`]: 2 }),
+          (kind === "scale" || kind === "range") && options[scaleKey] === "linear",
+          `${what}: its step`,
+        );
       }
     }
   }
@@ -52627,6 +54574,10 @@ check("audit-flow: saved plot limits survive reading optional fields", () => {
     [-1, 6000, 8, 5000],
     [300, 75, 256, 100],
     [64.6, 1000.4, 65, 1000],
+    // bug138: the report's own extremes — a file carrying flowBins -5 /
+    // 100000 loads clamped (8 / 256), never raw.
+    [-5, 100000, 8, 5000],
+    [4, 50, 8, 100],
     [undefined, undefined, undefined, undefined],
   ]) {
     doc.nodes.g1.graphOptions = { ...doc.nodes.g1.graphOptions!, flowBins, flowDownsampleCap };
@@ -52647,6 +54598,46 @@ check("audit-flow: live plots handle invalid bin and point counts", () => {
     strictEqual((histogram.data[0] as { y: number[] }).y.length, 8);
     const dot = buildFlowDotPlot({ ...axes, downsampleCap: 9999 });
     strictEqual((dot.data[0] as { x: number[] }).x.length, 5000);
+  } finally {
+    unloadSample(sampleId);
+  }
+});
+
+// bug138: readOptions already clamps after OPTIONAL_OPTIONS (project-file.ts),
+// but the density helpers themselves took raw counts — bin2D(-5) threw,
+// bin2D(100000) built a 10^10-cell grid, histogram1D(-5) threw RangeError,
+// and downsampleIndices passed a raw cap through (6000 dots at cap 100000,
+// an empty trace at cap -5). The helpers now clamp to the flow limits, so
+// no caller — file load, viewer, or direct — can crash or over-allocate.
+check("bug138: density helpers clamp raw bin counts and caps", () => {
+  const xs = new Float32Array([0, 1, 2, 3]);
+  const ys = new Float32Array([0, 1, 2, 3]);
+  strictEqual(bin2D(xs, ys, -5, -5).counts.length, 8);
+  strictEqual(bin2D(xs, ys, -5, -5).counts[0].length, 8);
+  strictEqual(bin2D(xs, ys, 100000, 100000).counts.length, 256);
+  strictEqual(bin2D(xs, ys, 100000, 100000).counts[0].length, 256);
+  strictEqual(histogram1D(xs, -5).counts.length, 8);
+  strictEqual(histogram1D(xs, 100000).counts.length, 256);
+  strictEqual(histogram1D(xs, 4.6).counts.length, 8);
+  strictEqual(downsampleIndices(6000, -5).length, 5000);
+  strictEqual(downsampleIndices(6000, 100000).length, 5000);
+  strictEqual(downsampleIndices(50, 100000).length, 50);
+  strictEqual(downsampleIndices(6000, 50).length, 100);
+});
+
+// bug138: the backgated highlight trace took opts.downsampleCap raw —
+// cap 100000 drew up to 100k dots (past FLOW_SCATTER_CAP) and cap -5 drew
+// none — despite the option's contract ("capped the same way the base
+// scatter is"). It now goes through the same bound as plottedIndices.
+check("bug138: backgated highlight trace honours the downsample cap", () => {
+  const sampleId = loadFixtureSample(6000, 42);
+  try {
+    const axes = { sampleId, xParam: "CD4", yParam: "CD8" };
+    const hi = { indices: Array.from({ length: 6000 }, (_, i) => i), name: "hi" };
+    const over = buildFlowDotPlot({ ...axes, downsampleCap: 100000, highlightPopulation: hi });
+    strictEqual((over.data[1] as { x: number[] }).x.length, 5000);
+    const neg = buildFlowDotPlot({ ...axes, downsampleCap: -5, highlightPopulation: hi });
+    strictEqual((neg.data[1] as { x: number[] }).x.length, 5000);
   } finally {
     unloadSample(sampleId);
   }
@@ -52689,6 +54680,17 @@ check("audit: flow smoothing preserves counts on narrow grids and with zero band
   const smoothed = smoothGrid(counts, 2);
   ok(smoothed.flat().every((value) => Number.isFinite(value) && value > 0));
   ok(Math.abs(smoothed.flat().reduce((sum, value) => sum + value, 0) - 4) < 1e-12);
+  // BUG-REPORT #136: the reported repro — bins = 4 with default sigma = 1.5
+  // (radius 5 > grid) used to read out of bounds and return all-NaN.
+  const counts4 = [[4, 1, 0, 2], [0, 3, 1, 0], [1, 0, 2, 1], [0, 1, 0, 3]];
+  deepStrictEqual(smoothGrid(counts4, 0), counts4);
+  deepStrictEqual(smoothGrid(counts4, -1), counts4);
+  deepStrictEqual(smoothGrid(counts4, NaN), counts4);
+  deepStrictEqual(smoothGrid(counts4, Infinity), counts4);
+  const smoothed4 = smoothGrid(counts4, 1.5);
+  ok(smoothed4.flat().every((value) => Number.isFinite(value) && value >= 0));
+  // counts4 sums to 19 (7 + 4 + 4 + 4); the blur preserves total mass.
+  ok(Math.abs(smoothed4.flat().reduce((sum, value) => sum + value, 0) - 19) < 1e-9);
 });
 
 check("flow-f1b: density-plot viewer (dot / density / contour / pseudocolor / histogram) on the synthetic fixture", () => {
@@ -53696,6 +55698,109 @@ check("audit-flow: MCP imports use unique default IDs and reject IDs already in 
   }
 });
 
+// BUG-REPORT #139 (2.0.14): `case "create"` crashed on regex metacharacters
+// in root node names (`nextName` built `new RegExp(`^${prefix} (\d+)$`)`
+// unescaped — "CD4++ (unstim" threw `SyntaxError` out of `titer_import_fcs`
+// and `titer_flow_population_stats`), overwrote nodes and duplicated
+// `rootOrder` when two FCS stems shared a basename (both `fcs-tube`), and
+// drifted `rootOrder` vs `parseProjectFile` (tables created after a sample
+// landed past it). (1) and (3) were fixed on the way to 2.0.12 by the
+// startsWith `nextName` rewrite and the ROOT_NODE_ORDER `insertAt` in
+// 6f0d0812; this pin locks them in. (2) still lived in the store action:
+// `createFlowSample` reused `ref.sampleId` blindly, so a colliding id made
+// the reducer refuse the create while the action still returned the taken
+// id as if the sample existed. Pre-fix this fails: the `SyntaxError`, the
+// drifted order, and the `uniqueNodeId` import (no such export).
+check("bug139: create never crashes on regex metacharacters, never collides sample ids, and keeps rootOrder in parseProjectFile order", () => {
+  const metaTable = (id: string, name: string) => ({
+    id,
+    type: "table" as const,
+    name,
+    parentId: null,
+    tableType: "column" as const,
+    data: { columns: ["Title", "A"], rows: [[null, "1"]] },
+  });
+  const metaRef = (sampleId: string, name: string): FlowSampleRef => ({
+    sampleId,
+    sourcePath: `${name}.fcs`,
+    sourceKind: "fcs",
+    name,
+    eventCount: 1,
+    parameters: [{ name: "CD4", bits: 16, range: 1024 }],
+  });
+  const figure: ProjectNode = {
+    id: "f1",
+    type: "figure",
+    name: "Figure",
+    parentId: null,
+    panels: [],
+    grid: { rows: 1, cols: 1 },
+    figureSize: { widthIn: 10, heightIn: 7.5 },
+    labelStyle: { position: "top-left", fontSizePt: 12, bold: true },
+    figureTitle: "",
+    sharedLegend: "none",
+    dpi: "600",
+  } as ProjectNode;
+  // (1) Metacharacters: no throw, and the store's numbering is kept
+  // ("Groups" -> "Groups 1", as the seq-242 pin expects).
+  let s = makeInitialState();
+  s = reducer(s, { type: "create", node: metaTable("t-meta", "CD4++ (unstim") });
+  strictEqual(s.nodes["t-meta"].name, "CD4++ (unstim 1");
+  s = reducer(s, { type: "create", node: metaTable("t-meta2", "CD4++ (unstim") });
+  strictEqual(s.nodes["t-meta2"].name, "CD4++ (unstim 2");
+  // A sample keeps its supplied name bare when free, numbered when taken
+  // (a different metachar name than the tables above, so the tables'
+  // " 1"/" 2" do not already occupy this name's numbers).
+  s = reducer(s, { type: "create", node: createSampleNode("fcs-a", "CD8+ (stim", metaRef("fcs-a", "CD8+ (stim")) });
+  strictEqual(s.nodes["fcs-a"].name, "CD8+ (stim");
+  s = reducer(s, { type: "create", node: createSampleNode("fcs-b", "CD8+ (stim", metaRef("fcs-b", "CD8+ (stim")) });
+  strictEqual(s.nodes["fcs-b"].name, "CD8+ (stim 2");
+  // (2) Colliding sample ids: the dedupe helper hands out a fresh id
+  // instead of reusing a taken one, and the reducer itself never
+  // overwrites a node or duplicates rootOrder on a duplicate id.
+  const taken = { "fcs-tube": s.nodes["fcs-a"]! };
+  strictEqual(uniqueNodeId("fcs-tube", {}), "fcs-tube");
+  strictEqual(uniqueNodeId("fcs-tube", taken), "fcs-tube-2");
+  strictEqual(uniqueNodeId("fcs-tube", { ...taken, "fcs-tube-2": s.nodes["fcs-a"]! }), "fcs-tube-3");
+  strictEqual(
+    reducer(s, { type: "create", node: createSampleNode("fcs-a", "CD4++ (unstim", metaRef("fcs-a", "CD4++ (unstim")) }),
+    s,
+    "a duplicate node id must not mutate the project",
+  );
+  strictEqual(new Set(s.rootOrder).size, s.rootOrder.length, "rootOrder must never hold a duplicate id");
+  // (3) rootOrder matches parseProjectFile's tables -> infos -> figures ->
+  // samples order, even when nodes are created after a sample exists.
+  let o = makeInitialState();
+  o = reducer(o, { type: "create", node: createSampleNode("s1", "Tube", metaRef("s1", "Tube")) });
+  o = reducer(o, { type: "create", node: metaTable("t-new", "Groups") });
+  deepStrictEqual(
+    o.rootOrder.map((id) => o.nodes[id]!.type),
+    ["table", "table", "sample"],
+  );
+  o = reducer(o, { type: "create", node: figure });
+  deepStrictEqual(
+    o.rootOrder.map((id) => o.nodes[id]!.type),
+    ["table", "table", "figure", "sample"],
+  );
+  o = reducer(o, { type: "create", node: createSampleNode("s2", "Tube 2", metaRef("s2", "Tube 2")) });
+  deepStrictEqual(
+    o.rootOrder.map((id) => o.nodes[id]!.type),
+    ["table", "table", "figure", "sample", "sample"],
+  );
+  // …and the save/load round-trip agrees: the file reopens unedited with
+  // the same rootOrder (the R3 #22 shape).
+  const roundTripped = read(
+    serializeProjectFile({
+      nodes: o.nodes,
+      rootOrder: o.rootOrder,
+      childOrder: o.childOrder,
+      activeNodeId: o.activeNodeId,
+    }),
+  );
+  strictEqual(roundTripped.updated, false);
+  deepStrictEqual(roundTripped.project.rootOrder, o.rootOrder);
+});
+
 // BUG-REPORT #116 (Plane seq 593, 2.0.10): every new Flow
 // #[tauri::command] omits rename_all = "snake_case", so Tauri 2 expects
 // camelCase invoke keys (sampleId, paramNames, sourcePath) while every TS
@@ -53733,7 +55838,7 @@ check("flow-210-116: Flow Tauri invoke keys are camelCase, matching the Rust com
   const expected = new Map<string, string[]>();
   for (const file of rustFiles) {
     const src = readFileSync(file, "utf8");
-    for (const m of src.matchAll(/#\[tauri::command\]\s*pub fn (\w+)\(([^)]*)\)/g)) {
+    for (const m of src.matchAll(/#\[tauri::command\]\s*pub (?:async )?fn (\w+)\(([^)]*)\)/g)) {
       const keys = splitTopLevel(m[2])
         .map((p) => p.trim().split(":")[0]?.trim() ?? "")
         .filter((p) => /^[a-z_][a-z0-9_]*$/.test(p) && p !== "state")
@@ -54167,6 +56272,50 @@ check("plugin-isolation-598 inline bootstrap: build inlines exact bytes; hash bi
   ok(/try\s*\{[\s\S]*?new Function\(/.test(js), "the entry runs inside try/catch");
   strictEqual(PLUGIN_WEBVIEW_READY_TIMEOUT_MS, 10_000, "the ready bound is 10s");
 });
+// ── Windows CRLF (2.0.13 closeout): GitHub Windows runners check out
+// with CRLF and there was no .gitattributes, so public/plugin-isolation.js
+// arrived CRLF and inlinePluginIsolation threw at the LF-only guard during
+// `vite build` (CI run 46380296712: windows FAILURE, check + aarch64 green).
+// The inliner must normalize CRLF→LF before the LF check, so the build is
+// robust even when the file arrives CRLF — and .gitattributes must force LF
+// for the file so a Windows checkout never produces CRLF in the first place.
+// The pin fails on pre-fix code (the guard throws on CRLF input, and there
+// is no .gitattributes) and passes on the fix.
+check("plugin-isolation-crlf: CRLF bootstrap is normalized to LF (Windows checkout) instead of failing the build", async () => {
+  const { inlinePluginIsolation } = await import("../scripts/inline-plugin-isolation");
+  const html = readFileSync("public/plugin-isolation.html", "utf8");
+  const js = readFileSync("public/plugin-isolation.js", "utf8");
+  ok(!/\r/.test(js), "the fixture JS must start LF-only so the CRLF variant is a real conversion");
+  // A Windows checkout hands the inliner CRLF bytes: it must tolerate
+  // them and inline the LF-normalized bytes, not throw.
+  const crlfJs = js.replace(/\n/g, "\r\n");
+  ok(/\r\n/.test(crlfJs), "the CRLF fixture must actually contain CRLF line endings");
+  const inlined = inlinePluginIsolation(html, crlfJs);
+  const noComments = inlined.replace(/<!--[\s\S]*?-->/g, "");
+  const inlineScripts = [...noComments.matchAll(/<script>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
+  strictEqual(inlineScripts.length, 1, "the built frame document must hold exactly one inline <script>");
+  strictEqual(
+    inlineScripts[0],
+    js,
+    "the inline script must be the LF-normalized JS (CRLF input inlines to the same bytes as LF input)",
+  );
+  ok(!/\r/.test(inlined), "the inlined frame document must contain no CR byte");
+  // The LF-only guard still fires for a lone CR that is not part of a
+  // CRLF pair — normalization must not silently swallow stray CRs.
+  throws(
+    () => inlinePluginIsolation(html, js.replace("\n", "\r")),
+    /LF-only/,
+    "a lone CR (not CRLF) must still fail the build",
+  );
+  // And the checkout itself must be pinned: .gitattributes forces LF for
+  // the bootstrap so a Windows checkout never produces CRLF at all.
+  ok(existsSync(".gitattributes"), ".gitattributes must exist (it pins the bootstrap to LF)");
+  const attrs = readFileSync(".gitattributes", "utf8");
+  ok(
+    /^public\/plugin-isolation\.js\s+eol=lf\s*$/m.test(attrs),
+    ".gitattributes must force LF for public/plugin-isolation.js",
+  );
+});
 // ── BUG-REPORT #11 remainder (2): a replaced session for the same pluginId
 // never re-executed its source ──
 // Remainder (1) — the release CSP blocking the frame's external script —
@@ -54410,41 +56559,41 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.0.13", "2.0.12", "2.0.11"],
+    ["2.0.14", "2.0.13", "2.0.12"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.0.13", "2.0.12", "2.0.11"],
+    ["2.0.14", "2.0.13", "2.0.12"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.0.13", "2.0.12", "2.0.11"],
+    ["2.0.14", "2.0.13", "2.0.12"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.0.13", "2.0.12", "2.0.11"],
+    ["2.0.14", "2.0.13", "2.0.12"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.0.13", "2.0.12", "2.0.11"],
+    ["2.0.14", "2.0.13", "2.0.12"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.13", "2.0.12", "2.0.11"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.13", "2.0.12", "2.0.11"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.13", "2.0.12", "2.0.11"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.13", "2.0.12", "2.0.11"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.13", "2.0.12", "2.0.11"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.13", "2.0.12"], "prev 2.0.11 sees the two newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.13"], "prev 2.0.12 sees the new entry");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.13")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.13"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.14", "2.0.13", "2.0.12"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.14", "2.0.13", "2.0.12"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.14", "2.0.13", "2.0.12"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.14", "2.0.13", "2.0.12"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.14", "2.0.13", "2.0.12"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.14", "2.0.13", "2.0.12"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.14", "2.0.13"], "prev 2.0.12 sees the two newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.14")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.14"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.0.13"],
+    ["2.0.14"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -54630,12 +56779,23 @@ check("r2-89 webr: claim ownership is an exact unique token, never a fuzzy times
   const resetFn = webr.slice(webr.indexOf("export function resetR"), webr.indexOf("/** Called when an evaluation stays stuck"));
   ok(resetFn.includes("claimTokens.clear()"), "resetR must clear the claim tokens with the dead engine");
   const installFn = webr.slice(webr.indexOf("async function installBatch"), webr.indexOf("/** An R/eval error while installing"));
+  // BUG-REPORT #89 closeout: the two unconditional deletes these lines
+  // used to pin wiped a racing retry's fresh token and the timeout-reclaim
+  // token. installBatch now drops only its own won token on completion
+  // (via `dropClaimToken`) and drops nothing on terminal failure — the
+  // failed path in `ensurePackages` reads the token first (see the
+  // r2-89-closeout pins below).
+  ok(!installFn.includes("claimTokens.delete"), "installBatch must never delete a claim token unconditionally");
   ok(
-    (installFn.match(/claimTokens\.delete\(n\)/g) ?? []).length >= 2,
-    "installBatch must drop the token on install completion and on terminal failure",
+    installFn.includes("dropClaimToken(n, ownedTokens.get(n))"),
+    "installBatch must drop only its own won token on completion",
   );
   const ensureFn = webr.slice(webr.indexOf("export async function ensurePackages"), webr.indexOf("/** B2 — evict every package"));
-  ok(ensureFn.includes("claimTokens.delete(n)"), "the failed path must drop the token once the claim is released");
+  ok(!ensureFn.includes("claimTokens.delete"), "ensurePackages must never delete a claim token unconditionally");
+  ok(
+    ensureFn.includes("dropClaimToken(n, releaseTokens.get(n))"),
+    "the failed path must drop only the token it just released",
+  );
   ok(/const claimTokens = new Map<string, string>\(\)/.test(webr), "claim tokens must be strings, not numeric timestamps");
 
   // Runtime: window A wins; window B, retrying with its own earlier token,
@@ -54722,8 +56882,9 @@ check("r2-96 webr: the claim-timeout release is ownership-checked — a foreign 
 // (claim evals always win, install evals reject after 600 ms) runs the
 // exact interleaving — A times out and evicts, B joins A's batch, C
 // retries and flips the state back to loading — and B must reject, not
-// resolve. This pin runs last and leaves `connectR` stubbed: nothing
-// after it needs the live engine (the runner only tallies and exits).
+// resolve. This pin leaves `connectR` stubbed — the #89-closeout pin
+// below re-stubs it and runs last; nothing after it needs the live engine
+// (the runner only tallies and exits).
 check("r2-90 webr: ensurePackages does not resolve until every package is ready (evicted joined batch)", async () => {
   const webr = readFileSync("src/stats/webr.ts", "utf8");
   const ensureFn = webr.slice(webr.indexOf("export async function ensurePackages"), webr.indexOf("/** B2 — evict every package"));
@@ -54764,6 +56925,231 @@ check("r2-90 webr: ensurePackages does not resolve until every package is ready 
     outcome.B?.startsWith("rejected:"),
     `the joined caller B must not resolve while the retry is still loading, got ${outcome.B} (status ${packageStatus("survival").status})`,
   );
+});
+
+// BUG-REPORT #89 closeout: the R-side claim/release codegen was already
+// ownership-checked (r2-89/r2-96 above), but the WINDOW-side `claimTokens`
+// map was not — `claimTokens.delete(n)` ran unconditionally in four
+// places: `resolveInEngine` on code 2, `ensurePackages`' failed path, and
+// `installBatch` on completion AND on terminal failure. Two interleavings
+// wipe a token the deleting attempt does not own:
+//
+// (1) A wins T_A and its install fails, and `installBatch` drops T_A
+// before `ensurePackages`' failed path reads it — the retry then has no
+// token to reclaim A's abandoned engine claim with (the release never
+// lands: the P-12 dropped-release), so it spins on code 0 until the
+// steal window.
+// (2) While A's failed path awaits its (never-landing) release, retry B
+// reclaims with T_A, re-wins and stores a FRESH token T_B — then A's
+// unconditional delete wipes T_B, stranding the next retry the same way.
+//
+// Runtime half: a stub engine that faithfully simulates the token lists
+// (exact-match reclaim, conditional release) — with releases that never
+// land, as the P-12 probe measured — drives the exact interleaving: A
+// wins and fails fast; B reclaims T_A, wins T_B, then hangs and times out
+// (the timeout path keeps its token); C must then reclaim with T_B and
+// resolve. Pre-fix C never wins: B cannot reclaim (limb 1) and C has no
+// token at all (limb 2). This pin runs last and leaves `connectR` stubbed.
+check("r2-89-closeout webr: a racing retry's fresh token survives a stale attempt's delete; a timeout-reclaim token is not wiped before the retry reads it", async () => {
+  resetR();
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  // Simulated engine: claim tokens per package + installed set (empty —
+  // nothing is ever installed here, so code 2 never fires).
+  const engineClaims = new Map<string, { token: string; at: number }>();
+  const claimMines: string[] = [];
+  const claimStores: string[] = [];
+  let installCalls = 0;
+  // First-party evals travel JSON-escaped inside eval(parse(text=…))
+  // (see `freshEnvEvalExpression`): recover the inner code before parsing.
+  const innerCode = (code: string): string => {
+    const m = code.match(/text=("(?:\\.|[^"\\])*")/);
+    if (!m) return code;
+    try {
+      return JSON.parse(m[1]) as string;
+    } catch {
+      return code;
+    }
+  };
+  const grab = (src: string, re: RegExp): string => {
+    const m = src.match(re);
+    return m ? m[1] : "";
+  };
+  connectR(async (code: string): Promise<RVector> => {
+    const inner = innerCode(code);
+    if (inner.includes("webr::install")) {
+      installCalls += 1;
+      if (installCalls === 1) throw new Error("stub install failure"); // A's install fails fast
+      if (installCalls === 2) return new Promise<RVector>(() => {}); // B's install hangs: B times out
+      return { survival: 1 }; // C's install succeeds
+    }
+    if (inner.includes("c(released=1)")) {
+      // The P-12 dropped release: it never lands, so the engine claim
+      // stays held and only an exact-token reclaim can ever win it.
+      return new Promise<RVector>(() => {});
+    }
+    if (inner.includes(".helix_install_claims")) {
+      const pkg = grab(inner, /pkgs<-c\("([^"]*)"\)/);
+      const mine = grab(inner, /mine<-c\("([^"]*)"\)/);
+      const store = grab(inner, /store<-c\("([^"]*)"\)/);
+      claimMines.push(mine);
+      claimStores.push(store);
+      const held = engineClaims.get(pkg);
+      const now = Date.now() / 1000;
+      // CLAIM_STALE_MS is 400 s — never reached inside this pin.
+      if (!held || now - held.at > 400 || (mine !== "" && held.token === mine)) {
+        engineClaims.set(pkg, { token: store, at: now });
+        return { survival: 1 };
+      }
+      return { survival: 0 };
+    }
+    return {};
+  });
+  const outcome: Record<string, string> = {};
+  const a = ensurePackages(["survival"], { timeoutMs: 10000 }).then(
+    () => {
+      outcome.A = "resolved";
+    },
+    (e: unknown) => {
+      outcome.A = `rejected:${e instanceof Error ? e.name : e}`;
+    },
+  );
+  await sleep(100); // B starts while A's failed path awaits its (never-landing) release.
+  const b = ensurePackages(["survival"], { timeoutMs: 5000 }).then(
+    () => {
+      outcome.B = "resolved";
+    },
+    (e: unknown) => {
+      outcome.B = `rejected:${e instanceof Error ? e.name : e}`;
+    },
+  );
+  await Promise.allSettled([a, b]);
+  // B must have timed out (its install hung) — the timeout path keeps its
+  // token, so C can reclaim with it.
+  ok(outcome.A?.startsWith("rejected:"), `A must reject on its failed install, got ${outcome.A}`);
+  ok(outcome.B?.startsWith("rejected:"), `B must time out on its hung install, got ${outcome.B}`);
+  const c = ensurePackages(["survival"], { timeoutMs: 5000 }).then(
+    () => {
+      outcome.C = "resolved";
+    },
+    (e: unknown) => {
+      outcome.C = `rejected:${e instanceof Error ? e.name : e}`;
+    },
+  );
+  await Promise.allSettled([c]);
+  // The recorded claim attempts, in order: A's win (mine ""), B's reclaim
+  // (mine T_A), then C's reclaim (mine T_B, the fresh token B stored).
+  const tokenA = claimStores[0];
+  ok(tokenA !== "" && tokenA !== undefined, `A must win with a fresh token, got stores ${JSON.stringify(claimStores)}`);
+  ok(
+    claimMines.includes(tokenA),
+    `the retry B must reclaim with A's timeout-reclaim token ${tokenA} (limb 1: installBatch must not wipe it before the failed path reads it), got mines ${JSON.stringify(claimMines)}`,
+  );
+  const tokenB = claimStores.find((s) => s !== "" && s !== tokenA);
+  ok(tokenB !== undefined, `B must re-win and store a fresh token, got stores ${JSON.stringify(claimStores)}`);
+  ok(
+    tokenB !== undefined && claimMines.includes(tokenB),
+    `the next retry C must reclaim with B's fresh token ${tokenB} (limb 2: a stale attempt's delete must not wipe it), got mines ${JSON.stringify(claimMines)}`,
+  );
+  ok(outcome.C === "resolved", `C must resolve by reclaiming B's fresh token, got ${outcome.C}`);
+  strictEqual(packageStatus("survival").status, "ready", "C's install must leave survival ready");
+});
+
+// BUG-REPORT #89 closeout (source shape): every window-side token drop
+// must be compare-before-delete on a token the dropping attempt owns —
+// see `dropClaimToken` in src/stats/webr.ts. `installBatch` must never
+// drop on failure (its caller `ensurePackages` still has to read the
+// token to release it); the failed path drops only the token it just
+// released; the code-2 branch drops only the reclaim token it read.
+check("r2-89-closeout webr: claim-token deletes are ownership-checked; installBatch never deletes before ensurePackages reads", () => {
+  const webr = readFileSync("src/stats/webr.ts", "utf8");
+  ok(!webr.includes("claimTokens.delete(n)"), "no unconditional claimTokens.delete(n) may remain anywhere in webr.ts");
+  ok(
+    (webr.match(/claimTokens\.delete\(/g) ?? []).length === 1,
+    "claimTokens.delete must appear exactly once — inside dropClaimToken",
+  );
+  ok(
+    /function dropClaimToken\(name: string, owned: string \| undefined\)/.test(webr) &&
+      /claimTokens\.get\(name\) === owned/.test(webr) &&
+      /claimTokens\.delete\(name\)/.test(webr),
+    "dropClaimToken must compare the map against the owned token before deleting",
+  );
+  const resolveFn = webr.slice(webr.indexOf("async function resolveInEngine"), webr.indexOf("/** One claim eval, raced against"));
+  ok(resolveFn.includes("dropClaimToken(n, reclaim.get(n))"), "the code-2 branch must drop only the reclaim token this attempt read");
+  const ensureFn = webr.slice(webr.indexOf("export async function ensurePackages"), webr.indexOf("/** B2 — evict every package"));
+  ok(ensureFn.includes("dropClaimToken(n, releaseTokens.get(n))"), "the failed path must drop only the token it just released");
+  const installFn = webr.slice(webr.indexOf("async function installBatch"), webr.indexOf("/** An R/eval error while installing"));
+  ok(!installFn.includes("claimTokens.delete"), "installBatch must not touch claimTokens except through dropClaimToken");
+  ok(installFn.includes("dropClaimToken(n, ownedTokens.get(n))"), "installBatch must drop only its own won token on completion");
+});
+// BUG-REPORT Round 2 #90 (closeout): the post-batch loop above handles
+// `failed` and `loading` but has no branch for a package that went back to
+// `not-loaded` — `resetR()` clears `states`, and a second `resetR()` (a
+// second stuck-eval grace expiry, a repeated engine-restart broadcast)
+// wipes even the `failed` marking the first one left. A caller resuming
+// into the loop with its package idle — not `ready`, not `failed`, not
+// `loading`, no batch in flight — polled 100 ms until its deadline instead
+// of reinstalling. Runtime half: a stub engine (claim evals win, install
+// evals succeed after 300 ms) runs the exact interleaving — the install
+// starts, two back-to-back `resetR()` calls idle the package, and the
+// caller must resolve promptly by reinstalling, not spin to its timeout.
+// This pin runs after the r2-90 pin and leaves `connectR` stubbed like it.
+check("r2-90 closeout webr: ensurePackages reinstalls after resetR idles its batch (no idle spin)", async () => {
+  const webr = readFileSync("src/stats/webr.ts", "utf8");
+  const ensureFn = webr.slice(webr.indexOf("export async function ensurePackages"), webr.indexOf("/** B2 — evict every package"));
+  ok(
+    /stateOf\(n\)\.status === "not-loaded"/.test(ensureFn),
+    "ensurePackages must handle a package back at not-loaded (idled by resetR) instead of polling to the deadline",
+  );
+
+  // Hermetic start: earlier checks in the full suite leave "survival"
+  // `ready` (a real install runs earlier in the suite, and the r2-89
+  // checks just above install it too), and ensurePackages correctly
+  // short-circuits an already-ready package — so without this reset the
+  // install below never enters "loading" and the poll below can never
+  // pass. resetR() wipes the package states to not-loaded (as the two
+  // resetR() calls below already rely on); the mock engine is connected
+  // after it, so the reset cannot disturb the mock.
+  resetR();
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  connectR(async (code: string): Promise<RVector> => {
+    if (code.includes("webr::install")) {
+      await sleep(300);
+      return { survival: 1 };
+    }
+    if (code.includes("c(released=1)")) return { released: 1 };
+    if (code.includes(".helix_install_claims")) return { survival: 1 };
+    return {};
+  });
+  const started = Date.now();
+  let outcome = "pending";
+  const p = ensurePackages(["survival"], { timeoutMs: 5000 }).then(
+    () => { outcome = "resolved"; },
+    (e: unknown) => { outcome = `rejected:${e instanceof Error ? e.name : e}`; },
+  );
+  // The install must be running before the resets idle it (poll, don't
+  // assume a fixed startup latency on a loaded box).
+  for (let i = 0; i < 200 && packageStatus("survival").status !== "loading"; i++) {
+    await sleep(10);
+  }
+  strictEqual(packageStatus("survival").status, "loading", "the install must be running before the resets");
+  resetR();
+  strictEqual(packageStatus("survival").status, "failed", "the first resetR marks the in-flight package failed");
+  resetR();
+  strictEqual(
+    packageStatus("survival").status,
+    "not-loaded",
+    "the second resetR wipes the failed marking: the package is idle",
+  );
+  // Prompt means the reinstall (~300 ms after the first install's
+  // remainder), far inside the 5000 ms deadline the old loop spun to.
+  await sleep(2500);
+  ok(
+    outcome === "resolved",
+    `the idled caller must resolve promptly by reinstalling, got ${outcome} after 2500 ms (status ${packageStatus("survival").status})`,
+  );
+  strictEqual(packageStatus("survival").status, "ready", "the reinstall must leave survival ready");
+  ok(Date.now() - started < 3000, `the idled caller must resume promptly, took ${Date.now() - started} ms`);
+  await p;
 });
 
 
@@ -54827,11 +57213,27 @@ check(
         !upload.includes("if let Some(expected) = expected_version"),
       "upload_version must refuse (or require force) when expected_version is None on a versioned file",
     );
-    // The offline-open path keeps the cached version on the handle, so a
-    // later save stays conditional instead of uploading blind.
+    // The offline-open path keeps the cached version on the handle ONLY
+    // when the cache has a sidecar (Issue 9 remainder): a legacy cache
+    // has an unknown version, and the picker's listing version must NOT
+    // stand in for it — it is the remote file's latest version at browse
+    // time, newer than the cached bytes, and stamping it on would let the
+    // next save silently overwrite remote edits. Unknown stays unknown,
+    // so that save conflicts and the user chooses.
     ok(
-      doc.includes("readCachedDownload(handle)") && doc.includes("cachedVersion ?? handle.version"),
-      "openOfflineCopy must read the cached version metadata onto the handle",
+      doc.includes("readCachedDownload(handle)") && doc.includes("offlineHandleMeta"),
+      "openOfflineCopy must derive the handle's version metadata from the cache read alone",
+    );
+    ok(
+      !doc.includes("cachedVersion ?? handle.version") &&
+        !doc.includes("cachedSha1 ?? handle.sha1") &&
+        !doc.includes("cachedModifiedAt ?? handle.modifiedAt"),
+      "openOfflineCopy must never fall back to the picker's listing version/sha/modifiedAt for a legacy cache",
+    );
+    ok(
+      cloud.includes("offlineHandleMeta") &&
+        cloud.includes("if (cached.version == null) return { version: null, sha1: null, modifiedAt: null }"),
+      "offlineHandleMeta must yield an unknown version for a legacy cache with no sidecar",
     );
   },
 );
@@ -55065,6 +57467,85 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
     readFileSync("src-tauri/src/flow_transform.rs", "utf8").includes("transform-goldens.json"),
     "the Rust tests must differential-test against the golden fixture",
   );
+});
+
+// ── BUG-REPORT #127: flow transform math defects (Rust + TS) ────────────
+// Pre-fix this fails: solveMonotonic maps NaN → -2 and ±Infinity → 0
+// (and transformedCopy passes raw events straight into
+// applyTransformValue, so NaN/±Infinity events plot at bogus finite
+// coordinates); resolveTransform never validates A for "arcsinh", so
+// A = -M divides by zero and A < -M flips the axis; and "log" returns
+// the floor for x <= 0 without clamping positive values below the
+// pile-up threshold, so f(0) = 0 > f(1) = -0.204 — non-monotonic, and
+// contradicting invertTransformValue (which maps all y <= floor to 0).
+// The Rust mirror pins live in src-tauri/src/flow_transform.rs.
+check("BUG-REPORT #127: flow transform math — non-finite inputs are NaN, arcsinh rejects M+A <= 0, log is monotonic", async () => {
+  const { resolveTransform, applyTransformValue, invertTransformValue } = await import("../src/flow/transforms");
+  const logicle = resolveTransform("logicle", { T: 262144, W: 0.5, M: 4.5, A: 0 });
+  const hyperlog = resolveTransform("hyperlog", { T: 262144, W: 0.5, M: 4.5, A: 0 });
+
+  // 1. Non-finite inputs to the root-finders come back NaN — never the
+  // bogus finite coordinates the bracket collapse used to produce.
+  ok(Number.isNaN(applyTransformValue(logicle, NaN)), "logicle(NaN) must be NaN, not -2");
+  ok(Number.isNaN(applyTransformValue(logicle, Infinity)), "logicle(+Infinity) must be NaN, not 0");
+  ok(Number.isNaN(applyTransformValue(logicle, -Infinity)), "logicle(-Infinity) must be NaN, not 0");
+  ok(Number.isNaN(applyTransformValue(hyperlog, NaN)), "hyperlog(NaN) must be NaN");
+  ok(Number.isNaN(applyTransformValue(hyperlog, Infinity)), "hyperlog(+Infinity) must be NaN");
+  ok(Number.isNaN(applyTransformValue(hyperlog, -Infinity)), "hyperlog(-Infinity) must be NaN");
+
+  // 2. arcsinh: M + A must be positive (A = -M divides by zero, A < -M
+  // flips the axis), and M / M + A must stay below sinh/exp overflow.
+  throws(() => resolveTransform("arcsinh", { T: 262144, M: 4.5, A: -4.5 }), /M \+ A/, "arcsinh with A = -M must be rejected");
+  throws(() => resolveTransform("arcsinh", { T: 262144, M: 4.5, A: -5 }), /M \+ A/, "arcsinh with A < -M must be rejected");
+  throws(() => resolveTransform("arcsinh", { T: 262144, M: 400, A: 0 }), /overflow/, "arcsinh with sinh(M·ln10) overflowing must be rejected");
+  const arc = resolveTransform("arcsinh", { T: 262144, M: 4.5, A: 0 });
+  ok(Math.abs(applyTransformValue(arc, 262144) - 1) < 1e-9, "a valid arcsinh must still map T -> 1");
+  const arcNeg = resolveTransform("arcsinh", { T: 262144, M: 4.5, A: -1 });
+  ok(Number.isFinite(applyTransformValue(arcNeg, 1000)), "arcsinh with -M < A < 0 must still resolve and evaluate");
+
+  // 3. log is monotonic (non-decreasing) on the whole line, and the
+  // pile-up threshold is exactly the floor: positive values below
+  // T·base^{M·(floor-1)} (≈8.29 on the defaults) pile at the floor, so
+  // the forward map agrees with invertTransformValue (y <= floor -> 0).
+  const log = resolveTransform("log", { T: 262144, M: 4.5 });
+  const logXs = [-100000, -100, -1, 0, 0.001, 1, 8.29, 10, 100, 1000, 262144, 500000];
+  let prev = -Infinity;
+  for (const x of logXs) {
+    const y = applyTransformValue(log, x);
+    ok(y >= prev, `log must be monotonic: f(${x}) = ${y} < f(prev) = ${prev}`);
+    prev = y;
+  }
+  strictEqual(applyTransformValue(log, 0), 0, "log(0) piles at the floor");
+  strictEqual(applyTransformValue(log, 1), 0, "log(1) piles at the floor (below the 8.29 threshold)");
+  strictEqual(invertTransformValue(log, applyTransformValue(log, 1)), 0, "invert(forward(1)) is 0, as the pile-up requires");
+  ok(applyTransformValue(log, 10) > 0, "log(10) stays above the floor");
+
+  // 4. The viewer never plots a bogus finite coordinate for a
+  // non-finite event: with a logicle display transform, NaN/±Infinity
+  // events plot as NaN (Plotly drops them), not -2/0.
+  const storeMod = await import("../src/flow/store");
+  const backend = new storeMod.InMemoryFlowStore();
+  storeMod.setFlowStoreBackend(backend);
+  storeMod.loadSample(
+    "bug127",
+    [Float32Array.from([0, 100, NaN, Infinity, -Infinity]), Float32Array.from([1, 2, 3, 4, 5])],
+    ["FL1-A", "FL2-A"],
+    { fileName: "bug127.fcs" },
+  );
+  const dot = buildFlowDotPlot({
+    sampleId: "bug127",
+    xParam: "FL1-A",
+    yParam: "FL2-A",
+    xTransform: { parameter: "FL1-A", kind: "logicle", params: { T: 262144, W: 0.5, M: 4.5, A: 0 } },
+  });
+  const xs = (dot.data[0] as { x: number[] }).x;
+  strictEqual(xs.length, 5, "the dot plot draws all five events");
+  ok(Math.abs(xs[0] - 0.5 / 4.5) < 1e-6, `logicle(0) plots at x1 (got ${xs[0]})`);
+  ok(Number.isFinite(xs[1]) && xs[1] > xs[0], `logicle(100) plots finite above x1 (got ${xs[1]})`);
+  ok(Number.isNaN(xs[2]), `a NaN event must plot as NaN, not ${xs[2]}`);
+  ok(Number.isNaN(xs[3]), `a +Infinity event must plot as NaN, not ${xs[3]}`);
+  ok(Number.isNaN(xs[4]), `a -Infinity event must plot as NaN, not ${xs[4]}`);
+  storeMod.setFlowStoreBackend(new storeMod.InMemoryFlowStore());
 });
 
 // ── BUG-REPORT #119: setFlowSampleTransform is undoable ────────────────
@@ -57178,6 +59659,42 @@ check("prefs-225-units-cm: figure sizes convert between inches and centimeters a
   ok(figureView.includes("lengthToInches"), "figure view never converts the typed size back to inches");
 });
 
+// Bug #130 — Preferences ▸ Appearance ▸ Measurement units (cm) made the
+// FigureView size fields impossible to satisfy: the fields showed inches
+// while validateFigureSize's rejection message quoted centimeters, so a
+// valid cm value (e.g. 25) was rejected against the 20-inch cap. The
+// seq-225 L4 fix converts display and input through lengthInUnit /
+// lengthToInches and labels the fields with the unit. This pin fails while
+// the typed cm value is passed raw to validateFigureSize (25 rejected) or
+// the fields are still labelled inches.
+check("bug130-cm-units: entering 25 cm in FigureView Width is accepted and the fields are labelled cm", () => {
+  // The exact repro from the entry: 25 cm ≈ 9.84 in, inside 1..20 in —
+  // accepted only after the cm→inches conversion; raw 25 is rejected.
+  const converted = validateFigureSize({ widthIn: lengthToInches(25, "cm"), heightIn: 7.5 });
+  ok(converted.size !== undefined, "25 cm was rejected (typed value reached validateFigureSize unconverted)");
+  strictEqual(Math.round(converted.size!.widthIn * 100) / 100, 9.84);
+  ok(validateFigureSize({ widthIn: 25, heightIn: 7.5 }).reason !== undefined, "raw 25 in was accepted");
+  // With cm preferred, the rejection message quotes the cm bounds.
+  const store = new Map<string, string>([[MEASUREMENT_UNIT_KEY, "cm"]]);
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+  };
+  try {
+    strictEqual(loadMeasurementUnit(), "cm");
+    const reason = validateFigureSize({ widthIn: lengthToInches(51, "cm"), heightIn: 7.5 }).reason ?? "";
+    ok(reason.includes("2.5 and 50.8 cm"), `cm rejection message wrong: ${reason}`);
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+  // The fields themselves are labelled and converted in the preferred unit.
+  const figureView = readFileSync("src/views/figures/figure-view.tsx", "utf8");
+  ok(figureView.includes('Width (${measurementUnit === "cm" ? "cm" : "in"})'), "Width field is not labelled with the preferred unit");
+  ok(figureView.includes('Height (${measurementUnit === "cm" ? "cm" : "in"})'), "Height field is not labelled with the preferred unit");
+  ok(figureView.includes("lengthToInches(v, measurementUnit)"), "Width/Height input never converts the typed value back to inches");
+  ok(figureView.includes("MEASUREMENT_UNIT_CHANGED_EVENT"), "figure view never re-reads the unit when Preferences changes it");
+});
+
 // Seq 225 remainder (L5, behavioral) — Prism's Autocomplete Titles
 // completes a sheet's title while it is typed. Titer's rename field took
 // the typed name with no completion. This pin fails while there is no
@@ -57332,6 +59849,99 @@ check("prefs-225-file-locations-imports: the imports folder is stored and the im
   ok(shell.includes("set_directory(folder)"), "shell pickers never start in the preferred folder");
   const dialog = readFileSync("src/components/preferences-dialog.tsx", "utf8");
   ok(dialog.includes("Imports folder"), "Preferences dialog has no Imports folder control");
+});
+
+// Bug 140 — the new Preferences (P-value format, Default font, Exports
+// folder) are unwired or non-reactive across their primary consumers: the
+// change events have zero listeners, graphs hardcode the system font, the
+// figure raster export hardcodes Arial, and the export pickers never start
+// in the Exports folder (a stale module-level lastFolder overrides it).
+// This pin fails while any of that wiring is missing.
+check("bug140-prefs-unwired: P-value format / Default font / Exports folder reach open views and the next export", async () => {
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+  };
+  try {
+    // The graphs' font follows the Default font preference, live — the
+    // dynamic import keeps this pin a runtime FAIL (not a compile error)
+    // on the pre-fix tree, where the helper does not exist yet.
+    const plotHelpers = (await import("../src/views/graphs/plot-helpers")) as unknown as {
+      graphFontFamily: () => string;
+    };
+    const overlay = (await import("../src/views/graphs/significance-overlay")) as unknown as {
+      lettersFontFamily: (choice: string) => string;
+    };
+    strictEqual(plotHelpers.graphFontFamily(), "Arial, Helvetica, sans-serif");
+    saveDefaultFont("times");
+    strictEqual(plotHelpers.graphFontFamily(), "'Times New Roman', Times, serif");
+    strictEqual(overlay.lettersFontFamily("default"), "'Times New Roman', Times, serif");
+    strictEqual(overlay.lettersFontFamily("arial"), "Arial, sans-serif");
+    saveDefaultFont("courier");
+    strictEqual(plotHelpers.graphFontFamily(), "'Courier New', Courier, monospace");
+    saveDefaultFont("arial");
+    // The Exports folder is the starting folder for a table-data export.
+    saveDefaultLocations({ projectsFolder: "/p", importsFolder: "/i", exportsFolder: "/e" });
+    strictEqual(defaultSaveFolder("exports", "/fallback"), "/e");
+    const seen: unknown[][] = [];
+    const io = {
+      pickSavePath: async (...args: unknown[]) => {
+        seen.push(args);
+        return "/e/Table.csv";
+      },
+      writeFile: async () => undefined,
+      alert: async () => undefined,
+    };
+    await exportTableData(
+      { name: "Table", data: { columns: ["Title"], rows: [] } } as never,
+      "csv",
+      io as never,
+    );
+    strictEqual(seen.length, 1);
+    strictEqual(seen[0]?.[4], "/e");
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+  // The views re-read the preferences at once, instead of showing stale
+  // values until reopened.
+  const results = readFileSync("src/views/analyses/analysis-results-view.tsx", "utf8");
+  ok(results.includes("P_VALUE_FORMAT_CHANGED_EVENT"), "analysis results never re-read the P-value format");
+  ok(results.includes("P_VALUE_DIGITS_CHANGED_EVENT"), "analysis results never re-read the P-value digits");
+  const graphView = readFileSync("src/views/graphs/graph-view.tsx", "utf8");
+  ok(graphView.includes("DEFAULT_FONT_CHANGED_EVENT"), "graph view never re-reads the default font");
+  ok(graphView.includes("P_VALUE_FORMAT_CHANGED_EVENT"), "graph view never re-reads the P-value format");
+  const figureView = readFileSync("src/views/figures/figure-view.tsx", "utf8");
+  ok(figureView.includes("DEFAULT_FONT_CHANGED_EVENT"), "figure view never re-reads the default font");
+  const panelPlot = readFileSync("src/views/figures/panel-plot.tsx", "utf8");
+  ok(panelPlot.includes("defaultFont"), "figure panels never rebuild on a default-font change");
+  const helpers = readFileSync("src/views/graphs/plot-helpers.ts", "utf8");
+  ok(helpers.includes("graphFontFamily()"), "graph layout still uses the hardcoded font");
+  const significance = readFileSync("src/views/graphs/significance-overlay.ts", "utf8");
+  ok(significance.includes("lettersFontFamily("), "significance letters never follow the default font");
+  // The figure raster export draws its text in the default font, and a
+  // changed Exports folder is honoured by the next export, not overridden
+  // by the folder of the previous one.
+  const figureExporter = readFileSync("src/views/figures/figure-export.ts", "utf8");
+  ok(figureExporter.includes("defaultFontFamily(loadDefaultFont())"), "figure raster export still hardcodes Arial");
+  ok(
+    figureExporter.includes("DEFAULT_LOCATIONS_CHANGED_EVENT"),
+    "figure export never resets its last folder on a locations change",
+  );
+  const graphExporter = readFileSync("src/views/graphs/graph-export.ts", "utf8");
+  ok(graphExporter.includes('defaultSaveFolder("exports"'), "graph export never starts in the Exports folder");
+  ok(
+    graphExporter.includes("DEFAULT_LOCATIONS_CHANGED_EVENT"),
+    "graph export never resets its last folder on a locations change",
+  );
+  const tableExporter = readFileSync("src/views/tables/table-data-export.ts", "utf8");
+  ok(tableExporter.includes('defaultSaveFolder("exports"'), "table-data export never starts in the Exports folder");
+  ok(
+    tableExporter.includes("DEFAULT_LOCATIONS_CHANGED_EVENT"),
+    "table-data export never resets its last folder on a locations change",
+  );
+  const converter = readFileSync("src/components/converter-dialog.tsx", "utf8");
+  ok(converter.includes('defaultSaveFolder("exports"'), "converter save never starts in the Exports folder");
 });
 
 // TITER-608 — the FlowJo module is opt-in, off by default, but the app has

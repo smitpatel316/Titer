@@ -1285,18 +1285,25 @@ export async function convertPrism(
     const datasetColumnIndexes: Record<string, number[]> = {};
     if (format === "grouped") {
       groups = layoutSets.filter((e) => e.set !== null).length;
-      replicates = table.replicatesCount ?? Math.max(...layoutSets.filter((e) => e.set !== null).map((e) => e.count));
+      // A dataset may hold more subcolumns than the table's
+      // replicatesCount declares — the group spans the widest dataset,
+      // never fewer columns than a dataset actually has.
+      replicates = Math.max(
+        table.replicatesCount ?? 0,
+        ...layoutSets.filter((e) => e.set !== null).map((e) => e.count),
+      );
       // One group's summary format: the format whose subcolumn labels
-      // span the group's full width — the dataset's own format first,
-      // then the table's — unless the dataset explicitly says replicates
-      // (y_replicates), which stays Y1…Yn. A format that doesn't span
-      // the width never mislabels columns.
+      // span the group's full width — the table's format first (BUG-9
+      // precedence: a y_cv_n table whose datasets say y_sd_n still means
+      // Mean/CV/N), then the dataset's own — unless the dataset explicitly
+      // says replicates (y_replicates), which stays Y1…Yn. A format that
+      // doesn't span the width never mislabels columns.
       const groupFormat = (setFormat: string): SummaryFormat | undefined => {
         if (setFormat === "y_replicates") return undefined;
+        const tableFmt = SUMMARY_FORMAT_BY_PRISM_DATAFORMAT[dataFormat];
+        if (tableFmt !== undefined && summarySubcolumns(tableFmt).length === replicates) return tableFmt;
         const own = SUMMARY_FORMAT_BY_PRISM_DATAFORMAT[setFormat];
         if (own !== undefined && summarySubcolumns(own).length === replicates) return own;
-        const table = SUMMARY_FORMAT_BY_PRISM_DATAFORMAT[dataFormat];
-        if (table !== undefined && summarySubcolumns(table).length === replicates) return table;
         return undefined;
       };
       const formatsUsed: (SummaryFormat | undefined)[] = [];
@@ -1469,7 +1476,11 @@ export async function convertPrism(
       for (const entry of layoutSets) {
         if (entry.set === null) continue;
         collect(entry.set, entry.count, colCursor, `dataset “${plainTitle(entry.set.title) || "Y"}”`);
-        colCursor += entry.count;
+        // A grouped group occupies `replicates` Titer columns (ragged
+        // groups are padded), not just its own `entry.count` — advancing
+        // by entry.count would file the next group's EXCLUDED cells onto
+        // the padded columns.
+        colCursor += format === "grouped" ? (replicates as number) : entry.count;
       }
       if (excludedKeys.length) {
         excludedKeys.sort((a, b) => {

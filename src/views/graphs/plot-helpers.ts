@@ -23,6 +23,7 @@ import { boxOf, geometricCi, geometricMean, geometricSdFactor, mean, median, qua
 import { summaryFormatDef, type SummaryFormat } from "../../lib/summary-format";
 import { tCrit95 } from "../../lib/student-t";
 import { parseCell } from "../../lib/numeric";
+import { defaultFontFamily, loadDefaultFont } from "../../lib/preferences";
 
 /** The axes of most graphs: categories along X, values up Y; of XY graphs, values on both. */
 export const CATEGORY_AXES = () => ({ x: "labels", y: "scale" }) as const;
@@ -312,13 +313,20 @@ export function sortPairsByX(
 
 /** The graphs' font. */
 export const FONT = "system-ui, -apple-system, sans-serif";
+
+/** The graphs' font as the Default font preference sets it (bug 140):
+ *  re-read on every call, so a changed preference moves open graphs once
+ *  their view redraws. Arial until the user picks another. */
+export function graphFontFamily(): string {
+  return defaultFontFamily(loadDefaultFont());
+}
 // Texts are measured in it before drawing; where there is no page (the tests), estimated.
 const measure = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
 
 /** The width a text of `fontSize` takes in the graphs' font, with a little room. */
 export function textWidth(text: string, fontSize: number): number {
   if (!measure) return text.length * fontSize * 0.6 + 4;
-  measure.font = `${fontSize}px ${FONT}`;
+  measure.font = `${fontSize}px ${graphFontFamily()}`;
   return measure.measureText(text).width + 4;
 }
 
@@ -453,15 +461,26 @@ export function axesRangeInputs(graphType: GraphType): { x: boolean; y: boolean 
  *  Y stays linear (BUG-REPORT #100, seq 572): on a log scale a slice's
  *  height no longer says its value (nor its percent); a residuals plot's Y
  *  stays linear too (residuals cross zero). Both builders force yScale
- *  linear, so the panel offers no Log Y row for them. Every other graph
- *  offers both rows (the Y row is further gated by family in the panel:
- *  heatmap and volcano have no Y scale). */
+ *  linear, so the panel offers no Log Y row for them. A scree plot's Y
+ *  (percentages, 0–100) and a silhouette plot's Y (widths on [−1, 1]) stay
+ *  linear for the same reason (BUG-REPORT #132): both cross zero, and the
+ *  builders' fixed linear-unit ranges would read as log10 exponents on a
+ *  log axis. Every other graph offers both rows (the Y row is further gated
+ *  in the panel: a volcano has no Y scale, and a graph whose Y draws no
+ *  values — a genuine heatmap, a pie — offers none either, via
+ *  `graphHasValueAxis`; BUG-REPORT #131: a flow density / contour plot is
+ *  family "heatmap" yet draws values on Y, so the heatmap family alone no
+ *  longer gates it). */
 export function logScaleOffered(graphType: GraphType): { x: boolean; y: boolean } {
   if (graphType === "roc-curve") return { x: false, y: false };
+  // A scree plot's Y is percentages on a labels X: no log scale on either axis.
+  if (graphType === "scree-plot") return { x: false, y: false };
   // A forest plot's Y is its covariate names, not values: no log scale there.
   if (graphType === "forest-plot") return { x: true, y: false };
-  // A stacked bar's Y and a residuals plot's Y stay linear (see above).
-  if (graphType === "grouped-stacked" || graphType === "residuals") return { x: true, y: false };
+  // A stacked bar's Y, a residuals plot's Y, and a silhouette plot's Y stay
+  // linear (see above).
+  if (graphType === "grouped-stacked" || graphType === "residuals" || graphType === "silhouette-plot")
+    return { x: true, y: false };
   return { x: true, y: true };
 }
 
@@ -751,7 +770,7 @@ function chromeLayout(options: GraphOptions, rightMargin?: number): Record<strin
     // Static chart (Prism-style): no box-zoom, no pan. Resizing the graph box
     // rescales the whole plot, so the axes/bars resize instead of adding space.
     dragmode: false,
-    font: { color: INK, family: FONT, size: options.fontSize },
+    font: { color: INK, family: graphFontFamily(), size: options.fontSize },
     margin: rightMargin == null ? marginsFor(options) : { ...marginsFor(options), r: rightMargin },
     // xref: "paper" centers over the plot area (inside the margins), matching where the
     // X-axis title centers — the default "container" ref centers over the whole figure
@@ -1224,7 +1243,7 @@ export function refLineParts(
       .map((l) => ({
         text: l.label,
         showarrow: false,
-        font: { family: FONT, size: options.fontSize, color: l.color ?? INK },
+        font: { family: graphFontFamily(), size: options.fontSize, color: l.color ?? INK },
         [`${across}ref`]: "paper",
         [`${value}ref`]: value,
         ...labelAt(l.labelPlace ?? "top-right", onAxis(l.value, options.yScale), horizontal),

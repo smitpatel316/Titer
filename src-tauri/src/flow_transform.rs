@@ -79,9 +79,13 @@ const DEFAULT_FLOOR: f64 = 0.0;
 fn param_number(params: &serde_json::Value, name: &str) -> Result<Option<f64>, String> {
     match params.get(name) {
         None | Some(serde_json::Value::Null) => Ok(None),
-        Some(v) => v.as_f64().map(Some).ok_or_else(|| {
-            format!("Transform parameter “{name}” must be a finite number.")
-        }),
+        Some(v) => v
+            .as_f64()
+            .filter(|n| n.is_finite())
+            .map(Some)
+            .ok_or_else(|| {
+                format!("Transform parameter “{name}” must be a finite number.")
+            }),
     }
 }
 
@@ -124,6 +128,22 @@ pub fn resolve_transform(kind: &str, params: &serde_json::Value) -> Result<Resol
     }
     if kind == TransformKind::Log && base <= 1.0 {
         return Err(format!("Transform parameter “base” must be above 1 (got {base})."));
+    }
+    if kind == TransformKind::Arcsinh {
+        // Bug 127: the Stanford identity divides by (M + A)·ln10 and
+        // takes sinh(M·ln10). A = −M divides by zero (NaN/±Infinity for
+        // every event), A < −M flips the axis backward, and M·ln10 /
+        // (M+A)·ln10 past ~700 overflows sinh/exp to Infinity.
+        if m + a <= 0.0 {
+            return Err(format!(
+                "Transform parameters “M + A” must be positive for arcsinh (got M={m}, A={a})."
+            ));
+        }
+        if m * LN10 > 700.0 || (m + a) * LN10 > 700.0 {
+            return Err(format!(
+                "Transform parameters “M” and “M + A” must keep M·ln10 and (M+A)·ln10 at or below 700 for arcsinh (sinh/exp overflow; got M={m}, A={a})."
+            ));
+        }
     }
     Ok(ResolvedTransform { kind, t, w, m, a, base, floor })
 }
@@ -225,6 +245,13 @@ fn hyperlog_deh(y: f64, p: &HyperlogCoeffs) -> f64 {
 /// it). No bracket expansion: expanding finds a "true" root the reference
 /// (and the display) never shows. Mirrors the TS `solveMonotonic` exactly.
 fn solve_monotonic(forward: &dyn Fn(f64) -> f64, derivative: &dyn Fn(f64) -> f64, x: f64) -> f64 {
+    // Bug 127: a non-finite x must come back NaN. Without this, NaN
+    // fails both |f| <= tol and f < 0, collapsing hi down to -2, and
+    // ±Infinity makes tol infinite so iteration 0 returns 0 — bogus
+    // finite plot coordinates for events that carry no value.
+    if !x.is_finite() {
+        return f64::NAN;
+    }
     let mut lo = -2.0f64;
     let mut hi = 2.0f64;
     let tol = 1e-12 * x.abs().max(1.0);
@@ -263,7 +290,12 @@ pub fn transform_value(t: &ResolvedTransform, x: f64) -> f64 {
             if x <= 0.0 {
                 t.floor
             } else {
-                1.0 + (x.ln() / t.base.ln() - t.t.ln() / t.base.ln()) / t.m
+                // Bug 127: positive values below the pile-up threshold
+                // T·base^{M·(floor−1)} pile at the floor too — otherwise
+                // f(0) = floor > f(small positive), the map is
+                // non-monotonic and contradicts the inverse (y <= floor
+                // -> 0).
+                (1.0 + (x.ln() / t.base.ln() - t.t.ln() / t.base.ln()) / t.m).max(t.floor)
             }
         }
         TransformKind::Arcsinh => {
@@ -398,6 +430,51 @@ mod tests {
             let t = resolve_transform(kind, &serde_json::json!({ "T": 262144, "W": 0.5, "M": 4.5, "A": 0 })).unwrap();
             assert!((transform_value(&t, 262144.0) - 1.0).abs() < 1e-9, "{kind} must map T -> 1");
         }
+    }
+
+    #[test]
+    fn bug127_non_finite_inputs_are_nan() {
+        // Pre-fix: solve_monotonic mapped NaN -> -2 and ±Infinity -> 0
+        // (bogus finite plot coordinates for events with no value).
+        for kind in ["logicle", "hyperlog"] {
+            let t = resolve_transform(kind, &serde_json::json!({ "T": 262144, "W": 0.5, "M": 4.5, "A": 0 })).unwrap();
+            assert!(transform_value(&t, f64::NAN).is_nan(), "{kind}(NaN) must be NaN");
+            assert!(transform_value(&t, f64::INFINITY).is_nan(), "{kind}(+Inf) must be NaN");
+            assert!(transform_value(&t, f64::NEG_INFINITY).is_nan(), "{kind}(-Inf) must be NaN");
+        }
+    }
+
+    #[test]
+    fn bug127_arcsinh_rejects_nonpositive_m_plus_a() {
+        // A = -M divides by (M + A)·ln10 == 0; A < -M flips the axis;
+        // M·ln10 past ~700 overflows sinh to Infinity.
+        assert!(resolve_transform("arcsinh", &serde_json::json!({ "T": 262144, "M": 4.5, "A": -4.5 })).is_err());
+        assert!(resolve_transform("arcsinh", &serde_json::json!({ "T": 262144, "M": 4.5, "A": -5 })).is_err());
+        assert!(resolve_transform("arcsinh", &serde_json::json!({ "T": 262144, "M": 400, "A": 0 })).is_err());
+        let t = resolve_transform("arcsinh", &serde_json::json!({ "T": 262144, "M": 4.5, "A": 0 })).unwrap();
+        assert!((transform_value(&t, 262144.0) - 1.0).abs() < 1e-9, "a valid arcsinh must still map T -> 1");
+        let t = resolve_transform("arcsinh", &serde_json::json!({ "T": 262144, "M": 4.5, "A": -1 })).unwrap();
+        assert!(transform_value(&t, 1000.0).is_finite(), "arcsinh with -M < A < 0 must still evaluate");
+    }
+
+    #[test]
+    fn bug127_log_is_monotonic() {
+        // Pre-fix: f(0) = 0 > f(1) = -0.204 — zero/negative events
+        // plotted above positive ones, contradicting the inverse (which
+        // maps all y <= floor to 0). Positive values below the pile-up
+        // threshold T·base^{M·(floor-1)} (≈8.29 on the defaults) pile at
+        // the floor, so the map is non-decreasing everywhere.
+        let t = resolve_transform("log", &serde_json::json!({ "T": 262144, "M": 4.5 })).unwrap();
+        let xs = [-100000.0, -100.0, -1.0, 0.0, 0.001, 1.0, 8.29, 10.0, 100.0, 1000.0, 262144.0, 500000.0];
+        let mut prev = f64::NEG_INFINITY;
+        for x in xs {
+            let y = transform_value(&t, x);
+            assert!(y >= prev, "log must be monotonic: f({x}) = {y} < f(prev) = {prev}");
+            prev = y;
+        }
+        assert_eq!(transform_value(&t, 0.0), 0.0, "log(0) piles at the floor");
+        assert_eq!(transform_value(&t, 1.0), 0.0, "log(1) piles at the floor (below the 8.29 threshold)");
+        assert!(transform_value(&t, 10.0) > 0.0, "log(10) stays above the floor");
     }
 
     #[test]

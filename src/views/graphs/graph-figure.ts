@@ -46,7 +46,7 @@ import {
 } from "../../store/types";
 import { groupsOf, readTable, splitXY, type Column, type Dataset } from "../../lib/dataset";
 import { computeGroupedDEG } from "../../lib/deg";
-import { mergedGraphData } from "../../lib/multi-table";
+import { mergedGraphData, overlayAnalysisData } from "../../lib/multi-table";
 import { xZeroMs } from "../../lib/date-time";
 import {
   infoSheetsOf,
@@ -74,8 +74,8 @@ import type {
 import {
   choosableSets,
   GRAPHS,
+  graphHasValueAxis,
   graphSeriesDataset,
-  hasValueAxis,
   plotColumns,
   type GraphFigure,
 } from ".";
@@ -535,7 +535,9 @@ export async function buildGraphFigure(
   const sigResolved: ResolvedOutcome[] = needSig
     ? await Promise.all(
         sigAnalyses.map((a) =>
-          resolveOutcome(a, undefined, (a.parentId ? nodes[a.parentId]?.data : undefined) ?? data, sheets, run),
+          // A frozen graph's significance analyses run on its snapshot,
+          // like the graph view's (Issue #17 remainder) — never live data.
+          resolveOutcome(a, undefined, overlayAnalysisData(graph, a, nodes) ?? data, sheets, run),
         ),
       )
     : [];
@@ -881,7 +883,7 @@ export async function buildGraphFigure(
           y: horizontal ? onAxis(label.y, options.xScale) : onAxis(label.y, options.yScale),
         }));
   if (labels.length) fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...labels];
-  if (hasValueAxis(family) && options.refLines?.length) {
+  if (graphHasValueAxis(type, buildOptions) && options.refLines?.length) {
     const { shapes, annotations } = refLineParts(buildOptions, type === "grouped-hbars");
     fig.layout.shapes = [...((fig.layout.shapes as unknown[]) ?? []), ...shapes];
     fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...annotations];
