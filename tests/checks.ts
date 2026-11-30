@@ -194,6 +194,7 @@ import {
   columnsInserted,
   convertColumnToNested,
   convertCommaDecimals,
+  copiedCellsFor,
   defaultPasteSpecialOptions,
   defaultRowGroups,
   deleteColumns,
@@ -208,12 +209,14 @@ import {
   newNestedTable,
   newTable,
   parseClipboardHTML,
+  parseTiterCells,
   pasteNames,
   pasteSpecialBlock,
   plainPasteBlock,
   permuteColumns,
   regroupLoses,
   regroupTable,
+  rememberCopiedCells,
   removeRowGroup,
   renameColumn,
   renameGroup,
@@ -228,7 +231,9 @@ import {
   setRowGroupCount,
   setRowGroupName,
   toggleExcluded,
+  TITER_CELLS_MIME,
   toHTMLTable,
+  toTiterCells,
   toTSV,
   transposeBlock,
   writeBlock,
@@ -10274,10 +10279,16 @@ check("copy-430: grid copy writes a real HTML table alongside the TSV text", () 
   };
   // The TSV form is unchanged — other consumers depend on it.
   strictEqual(toTSV(t, { r0: 0, r1: 1, c0: 0, c1: 2 }), "r1\t1.23456\t2.5\nr2\t3.14159\t4");
-  const html = toHTMLTable(t, { r0: 0, r1: 1, c0: 0, c1: 2 });
+  const html = toHTMLTable(t, { r0: 0, r1: 1, c0: 0, c1: 2 }, ".", { includeColumnTitles: true });
   // A real table: a header row names the copied columns, body rows carry the cells.
   ok(html.startsWith("<table>") && html.endsWith("</table>"), "HTML form is a table fragment");
   ok(html.includes("<th>Title</th><th>A</th><th>B</th>"), "header row names the copied columns");
+  // The header row follows the column-titles option (bug 129): with it off
+  // there is no <thead> at all, matching the TSV form's missing header line.
+  ok(
+    !toHTMLTable(t, { r0: 0, r1: 1, c0: 0, c1: 2 }).includes("<thead>"),
+    "no header row when column titles are off",
+  );
   ok(html.includes("<td>r1</td><td>1.23456</td><td>2.5</td>"), "first row carries the cells");
   ok(html.includes("<td>r2</td><td>3.14159</td><td>4</td>"), "second row carries the cells");
   // Full precision, like the TSV form — a decimal-places setting never rounds.
@@ -10292,7 +10303,7 @@ check("copy-430: grid copy writes a real HTML table alongside the TSV text", () 
     "HTML renders the separator",
   );
   const tricky: TableData = { columns: ["Title", "A&B"], rows: [["a<b", "1<2"]] };
-  const th = toHTMLTable(tricky, { r0: 0, r1: 0, c0: 0, c1: 1 });
+  const th = toHTMLTable(tricky, { r0: 0, r1: 0, c0: 0, c1: 1 }, ".", { includeColumnTitles: true });
   ok(
     th.includes("<th>A&amp;B</th>") && th.includes("<td>a&lt;b</td>") && th.includes("<td>1&lt;2</td>"),
     "names and values are escaped",
@@ -10300,7 +10311,7 @@ check("copy-430: grid copy writes a real HTML table alongside the TSV text", () 
   // A sub-range copies only its columns, and a grouped table's header shows
   // the sub-column part the grid shows, not the "Group: R1" storage name.
   ok(
-    toHTMLTable(t, { r0: 0, r1: 0, c0: 1, c1: 2 }).includes("<th>A</th><th>B</th>"),
+    toHTMLTable(t, { r0: 0, r1: 0, c0: 1, c1: 2 }, ".", { includeColumnTitles: true }).includes("<th>A</th><th>B</th>"),
     "sub-range header names only its columns",
   );
   const grouped: TableData = {
@@ -10310,7 +10321,9 @@ check("copy-430: grid copy writes a real HTML table alongside the TSV text", () 
     replicates: 2,
   };
   ok(
-    toHTMLTable(grouped, { r0: 0, r1: 0, c0: 0, c1: 2 }).includes("<th>Title</th><th>R1</th><th>R2</th>"),
+    toHTMLTable(grouped, { r0: 0, r1: 0, c0: 0, c1: 2 }, ".", { includeColumnTitles: true }).includes(
+      "<th>Title</th><th>R1</th><th>R2</th>",
+    ),
     "grouped header shows the sub-column part",
   );
   // The grid wires both forms onto the clipboard on copy.
@@ -10338,10 +10351,13 @@ check("paste-54: a thead header row is not pasted as data", () => {
       ["r2", "30", "40"],
     ],
   };
-  deepStrictEqual(parseClipboardHTML(toHTMLTable(t, { r0: 0, r1: 1, c0: 0, c1: 2 }), false), [
-    ["r1", "10", "20"],
-    ["r2", "30", "40"],
-  ]);
+  deepStrictEqual(
+    parseClipboardHTML(toHTMLTable(t, { r0: 0, r1: 1, c0: 0, c1: 2 }, ".", { includeColumnTitles: true }), false),
+    [
+      ["r1", "10", "20"],
+      ["r2", "30", "40"],
+    ],
+  );
   // A thead from elsewhere (Excel-style HTML) is a header too.
   deepStrictEqual(
     parseClipboardHTML(
@@ -10368,6 +10384,139 @@ check("paste-54: a malformed numeric entity pastes as U+FFFD, not a RangeError",
     [["\uFFFD", "\uFFFD", "\uFFFD", "\uFFFD"]],
   );
   deepStrictEqual(parseClipboardHTML("<table><tr><td>&#65;&#x42;</td></tr></table>", false), [["AB"]]);
+});
+
+// ── Clipboard title options (BUG-REPORT #129) ───────────────────────────
+// With "Include column titles when copying" on, toTSV prepends a header
+// line that in-app paste used to parse verbatim as cell data — the column
+// title landed in the first target cell and every row shifted down by 1.
+// With "Include row titles" on and the range past column 0, both writers
+// prepended column 0 into the data rows, shifting every pasted column
+// right by 1; toTSV also wrote the row title raw, without the decimal
+// separator toHTMLTable applies. The fix carries the copied cells exactly
+// as an internal payload (application/x-titer-cells) for in-app paste,
+// while the text/HTML forms stay formatted per Preferences for external
+// apps; toHTMLTable gates <thead> on the column-titles option, and toTSV
+// applies the separator to the row-title cell too.
+check("bug-129: clipboard title options don't corrupt in-app paste", () => {
+  const t: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["r1", "10"],
+      ["r2", "20"],
+      ["r3", "30"],
+    ],
+  };
+  const range = { r0: 0, r1: 2, c0: 1, c1: 1 };
+  const titlesOn = { includeColumnTitles: true, includeRowTitles: false };
+  const noTitles = { includeColumnTitles: false, includeRowTitles: false };
+  const plainOpts = { olderTextFormat: false, manyDigits: false };
+
+  // The brief's pin repro: copy A1:A3 (10, 20, 30) with column titles on,
+  // paste into B1 — B1 gets 10, not the title "A", with no row shift.
+  const tsv = toTSV(t, range, ".", titlesOn);
+  strictEqual(tsv, "A\n10\n20\n30", "external TSV keeps the header line for other apps");
+  const cells = toTiterCells(t, range);
+  strictEqual(cells, '[["10"],["20"],["30"]]', "internal payload carries the cells exactly");
+  deepStrictEqual(parseTiterCells(cells), [["10"], ["20"], ["30"]]);
+  deepStrictEqual(
+    plainPasteBlock(null, tsv, plainOpts, cells),
+    [["10"], ["20"], ["30"]],
+    "paste with the payload lands 10 first, no shift",
+  );
+  // Without the payload the titled text still parses verbatim — that is
+  // why the payload exists, not a second bug: foreign titled text has no
+  // header to strip.
+  deepStrictEqual(plainPasteBlock(null, tsv, plainOpts), [["A"], ["10"], ["20"], ["30"]]);
+  // Paste Transposed through the same payload keeps the values in order.
+  deepStrictEqual(transposeBlock(parseTiterCells(cells)!), [["10", "20", "30"]]);
+
+  // Row titles on, range past column 0: the TSV row-title cell takes the
+  // decimal separator, and the paste lands the data, not the row title.
+  const t2: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["1.5", "10"],
+      ["2.5", "20"],
+    ],
+  };
+  const rowRange = { r0: 0, r1: 1, c0: 1, c1: 1 };
+  const rowTitles = { includeColumnTitles: false, includeRowTitles: true };
+  strictEqual(toTSV(t2, rowRange, ",", rowTitles), "1,5\t10\n2,5\t20");
+  strictEqual(
+    toHTMLTable(t2, rowRange, ",", rowTitles).includes("<td>1,5</td>"),
+    true,
+    "HTML agrees with TSV on the row-title separator",
+  );
+  deepStrictEqual(
+    plainPasteBlock(null, toTSV(t2, rowRange, ".", rowTitles), plainOpts, toTiterCells(t2, rowRange)),
+    [["10"], ["20"]],
+    "row-title paste lands 10 first, no column shift",
+  );
+
+  // <thead> follows the column-titles option; Paste Special honours the
+  // payload unless the older-text format is explicitly chosen.
+  ok(!toHTMLTable(t, range, ".", noTitles).includes("<thead>"), "no thead when titles are off");
+  ok(
+    toHTMLTable(t, range, ".", titlesOn).includes("<thead><tr><th>A</th></tr></thead>"),
+    "thead with the header when titles are on",
+  );
+  const html = toHTMLTable(t, range, ".", titlesOn);
+  deepStrictEqual(
+    pasteSpecialBlock(html, tsv, plainOpts, cells),
+    [["10"], ["20"], ["30"]],
+    "Paste Special with the payload lands the data",
+  );
+  deepStrictEqual(
+    pasteSpecialBlock(html, tsv, { olderTextFormat: true, manyDigits: false }, cells),
+    [["A"], ["10"], ["20"], ["30"]],
+    "older-text format explicitly takes the titled text",
+  );
+
+  // The payload is strict about shape: anything else falls back to text.
+  strictEqual(parseTiterCells(null), null);
+  strictEqual(parseTiterCells(""), null);
+  strictEqual(parseTiterCells("not json"), null);
+  strictEqual(parseTiterCells("[1]"), null);
+  strictEqual(parseTiterCells('[["ok", 5]]'), null);
+  strictEqual(parseTiterCells("[]"), null);
+
+  // The remembered copy is a same-window fallback for menu-driven pastes:
+  // it answers only when the clipboard still holds exactly the copy it
+  // was remembered with.
+  rememberCopiedCells(tsv, html, cells);
+  strictEqual(copiedCellsFor(tsv, html), cells);
+  strictEqual(copiedCellsFor("other text", html), null);
+  strictEqual(copiedCellsFor(tsv, null), null);
+  strictEqual(copiedCellsFor(tsv, "<table></table>"), null);
+
+  // The wiring: the grid writes the payload on copy and reads it on paste,
+  // the native read fetches it from the pasteboard, and the shell reads it
+  // with pbpaste -Prefer.
+  const gridSrc = readFileSync("src/views/tables/grid.tsx", "utf8");
+  ok(
+    gridSrc.includes('setData(TITER_CELLS_MIME, cells)') || gridSrc.includes("setData(TITER_CELLS_MIME,"),
+    "grid doesn't write the internal payload on copy",
+  );
+  ok(
+    gridSrc.includes("getData(TITER_CELLS_MIME)"),
+    "grid doesn't read the internal payload on paste",
+  );
+  ok(
+    gridSrc.includes("parseTiterCells(clip.cells)"),
+    "Paste Transposed doesn't prefer the internal payload",
+  );
+  const nativeSrc = readFileSync("src/native.ts", "utf8");
+  ok(
+    nativeSrc.includes("cells: string | null") && nativeSrc.includes('"read_clipboard_formats"'),
+    "native read doesn't return the internal payload",
+  );
+  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  ok(
+    mainRs.includes('flavour(&["-Prefer", "application/x-titer-cells"])'),
+    "shell doesn't read the internal flavour with pbpaste -Prefer",
+  );
+  strictEqual(TITER_CELLS_MIME, "application/x-titer-cells");
 });
 
 check("seq 220: MCP update-graph accepts a number format and rejects a bad one", () => {
