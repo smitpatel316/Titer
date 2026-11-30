@@ -374,11 +374,26 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   // position, so the next row's cells don't shift up into it.
   const rows: string[][] = [];
   let errorCells = 0;
+  let skippedRows = 0;
+  let skippedCells = 0;
   for (const rowMatch of sheetXml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
     const rowAttrs = rowMatch[1];
     const rowInner = rowMatch[2] ?? "";
     const rowRef = attrOf(rowAttrs, "r");
-    const rowIndex = rowRef !== undefined ? parseInt(rowRef, 10) - 1 : rows.length;
+    // A row ref must be a positive integer (Excel rows start at 1). A
+    // malformed one ("0", "abc", "") used to make `rows[rowIndex]`
+    // undefined and throw TypeError on the first cell — fall back to the
+    // next sequential row instead, so the cells survive in file order.
+    // A ref at or past MAX_IMPORT_ROWS is skipped outright: expanding
+    // `rows` out to it first would allocate unbounded arrays that
+    // rowsToTable only truncates afterwards.
+    const parsedRef =
+      rowRef !== undefined && /^\d+$/.test(rowRef.trim()) ? parseInt(rowRef.trim(), 10) : NaN;
+    const rowIndex = Number.isFinite(parsedRef) && parsedRef >= 1 ? parsedRef - 1 : rows.length;
+    if (rowIndex >= MAX_IMPORT_ROWS) {
+      skippedRows++;
+      continue;
+    }
     while (rows.length <= rowIndex) rows.push([]);
     const row = rows[rowIndex];
     let nextCol = 0;
@@ -389,6 +404,13 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
       const at = ref !== undefined ? cellRef(ref) : null;
       const col = at !== null ? at.col : nextCol;
       nextCol = col + 1;
+      // A cell ref at or past MAX_IMPORT_COLUMNS is skipped before the
+      // row is padded out to it — the same unbounded-allocation hazard
+      // as rows (e.g. XFD1048576 would pad the row to 16,384 cells).
+      if (col >= MAX_IMPORT_COLUMNS) {
+        skippedCells++;
+        continue;
+      }
       while (row.length <= col) row.push("");
       const type = attrOf(cellAttrs, "t");
       const value = /<v>([\s\S]*?)<\/v>/.exec(inner)?.[1] ?? "";
@@ -417,6 +439,14 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
     }
   }
   const notes: string[] = [];
+  if (skippedRows > 0)
+    notes.push(
+      `${skippedRows} row${skippedRows === 1 ? "" : "s"} past row ${MAX_IMPORT_ROWS.toLocaleString()} ${skippedRows === 1 ? "was" : "were"} not imported.`,
+    );
+  if (skippedCells > 0)
+    notes.push(
+      `${skippedCells} cell${skippedCells === 1 ? "" : "s"} past column ${MAX_IMPORT_COLUMNS} ${skippedCells === 1 ? "was" : "were"} not imported.`,
+    );
   if (errorCells > 0)
     notes.push(
       `${errorCells} cell${errorCells === 1 ? "" : "s"} held a formula error and ${errorCells === 1 ? "was" : "were"} left blank.`,
