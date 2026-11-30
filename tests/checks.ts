@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as vm from "node:vm";
 import { cancelActiveEvals, connectR, EvalCancelledError, ensurePackages, evalNamedVector, getEngineBootStatus, onEngineBootStatus, packageDiagnostics, packageStatus, resetR, setPackageRepo, startR, type EngineBootStatus, type RVector } from "../src/stats/webr";
 import {
   createEvalQueue,
@@ -53841,7 +53842,7 @@ check("plugin-isolation-r2 strictmode+csp: view owns no teardown; frame is a bun
   ok(!/buildPluginWebviewSrcDoc/.test(view), "the view must not build a srcDoc document at all");
   ok(/PLUGIN_WEBVIEW_FRAME_URL/.test(view), "the view loads the bundled isolation asset");
   ok(/\[session\.pluginId[,\]]/.test(view), "the view's effect re-keys on session.pluginId");
-  ok(/key=\{`?\$\{session\.pluginId\}/.test(view), "the iframe is keyed on session.pluginId");
+  ok(/key=\{`?\$\{pluginWebviewFrameKey\(session\)\}:\$\{retryNonce\}`?\}/.test(view), "the iframe is keyed on the whole session identity (pluginWebviewFrameKey) plus the retry nonce");
   ok(
     /const pluginId = sessionRef\.current\.pluginId/.test(view),
     "replies stamp the plugin id captured when the call arrived, not the session current at reply time",
@@ -53970,6 +53971,120 @@ check("plugin-isolation-598 inline bootstrap: build inlines exact bytes; hash bi
   ok(/titer-plugin-error/.test(js), "the frame script must report a throwing entry to the host");
   ok(/try\s*\{[\s\S]*?new Function\(/.test(js), "the entry runs inside try/catch");
   strictEqual(PLUGIN_WEBVIEW_READY_TIMEOUT_MS, 10_000, "the ready bound is 10s");
+// ── BUG-REPORT #11 remainder (2): a replaced session for the same pluginId
+// never re-executed its source ──
+// Remainder (1) — the release CSP blocking the frame's external script —
+// is SUPERSEDED by seq 598: the bootstrap is now inlined at build time,
+// so dist holds no external script and the frame needs no CSP host-source
+// (the explicit origins this lane added are dropped in the merge; the 598
+// pin's exact script-src is the load-bearing invariant). What this pin
+// still covers: the sandbox stays scripts-only, the frame key covers the
+// whole session identity (+ the retry nonce), a changed init re-executes
+// while an identical re-delivery stays a no-op, and the view re-posts
+// init when the source changes.
+check("plugin-isolation-bug11 remainder: replaced session re-executes; CSP not widened (598 inline bootstrap needs no host-source)", async () => {
+  const { PLUGIN_WEBVIEW_SANDBOX, pluginWebviewFrameKey } = await import("../src/plugins/index");
+  // (a) The sandbox is unchanged: scripts only, NO allow-same-origin.
+  // The fix must not "fix" the CSP block by handing the frame the
+  // app's origin — plugin JS could then reach the app's DOM directly,
+  // bypassing the bridge entirely.
+  strictEqual(PLUGIN_WEBVIEW_SANDBOX, "allow-scripts", "the frame allows scripts and nothing else (still no allow-same-origin)");
+  // (b) CSP: the frame loads no external script (598 inlines the
+  // bootstrap), so script-src needs no host-source and must stay exactly
+  // as 598 pins it. A third-party origin must still not load scripts.
+  const conf = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8")) as {
+    app: { security: { csp: Record<string, string> } };
+  };
+  const scriptSrc = conf.app.security.csp["script-src"];
+  const tokens = scriptSrc.split(/\s+/).filter(Boolean);
+  ok(!scriptSrc.includes("'unsafe-inline'"), `script-src must still have no 'unsafe-inline' (got: ${scriptSrc})`);
+  const cspAllowsScriptFromOpaqueOrigin = (scriptUrl: string): boolean =>
+    tokens.some((token) => {
+      if (token === "'self'") return false; // opaque document origin equals nothing
+      if (token === "'unsafe-eval'" || token === "'wasm-unsafe-eval'" || token === "'unsafe-inline'") return false;
+      if (token === "*") return true;
+      try {
+        const allowed = new URL(token.includes("://") ? token : `https://${token}`);
+        const script = new URL(scriptUrl);
+        return allowed.protocol === script.protocol && allowed.hostname === script.hostname && allowed.port === script.port;
+      } catch {
+        return false;
+      }
+    });
+  strictEqual(
+    scriptSrc,
+    "'self' 'wasm-unsafe-eval' 'unsafe-eval'",
+    "script-src is unchanged — the inline bootstrap is hash-authorized, so the frame needs no CSP host-source (seq 598 supersedes the explicit-origins fix)",
+  );
+
+  ok(
+    !cspAllowsScriptFromOpaqueOrigin("https://example.com/plugin-isolation.js"),
+    "a third-party origin must still not load scripts into the frame",
+  );
+  // (c) The frame key covers the whole session identity: a replaced
+  // session (new source, or a fresh launch) remounts the frame, while
+  // an unchanged session keeps its key across re-renders.
+  const base: Parameters<typeof pluginWebviewFrameKey>[0] = {
+    pluginId: "example.plugin",
+    pluginName: "Example",
+    source: "window.parent.postMessage({type:'plugin-ran',marker:'A'},'*');",
+    grantedPermissions: [],
+    status: "running",
+    launchedAt: "2026-11-29T10:00:00.000Z",
+    calls: 0,
+    denied: 0,
+    checkEnabled: () => true,
+  };
+  strictEqual(pluginWebviewFrameKey(base), pluginWebviewFrameKey({ ...base }), "an unchanged session keeps its frame key");
+  ok(
+    pluginWebviewFrameKey({ ...base, source: "window.parent.postMessage({type:'plugin-ran',marker:'B'},'*');" }) !== pluginWebviewFrameKey(base),
+    "a replaced entry source changes the frame key, so the frame remounts and executes the new source",
+  );
+  ok(
+    pluginWebviewFrameKey({ ...base, launchedAt: "2026-11-29T10:00:00.001Z" }) !== pluginWebviewFrameKey(base),
+    "a re-launched session changes the frame key",
+  );
+  ok(
+    pluginWebviewFrameKey({ ...base, pluginId: "other.plugin" }) !== pluginWebviewFrameKey(base),
+    "a different plugin changes the frame key",
+  );
+  // (d) The REAL frame script, driven in a vm with a stub window/parent:
+  // init A runs once, an identical duplicate init is a no-op, and init B
+  // — a replaced session for the same pluginId with a new source — runs.
+  const js = readFileSync("public/plugin-isolation.js", "utf8");
+  const toParent: unknown[] = [];
+  let messageHandler: ((event: { source: unknown; data: Record<string, unknown> }) => void) | null = null;
+  const sandbox: Record<string, unknown> = { console };
+  sandbox.window = sandbox;
+  sandbox.parent = { postMessage: (msg: unknown) => void toParent.push(msg) };
+  sandbox.addEventListener = (_type: string, fn: (event: { source: unknown; data: Record<string, unknown> }) => void) => {
+    messageHandler = fn;
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(js, sandbox);
+  ok(
+    toParent.some((m) => (m as { type?: string }).type === "titer-plugin-ready"),
+    "the frame script announces it is ready for init",
+  );
+  const deliverInit = (source: string, pluginId = "example.plugin") => {
+    if (!messageHandler) throw new Error("the frame script never registered its message listener");
+    messageHandler({ source: sandbox.parent, data: { type: "titer-plugin-init", pluginId, source, commands: [] } });
+  };
+  const srcA = "globalThis.__ran = (globalThis.__ran || []); globalThis.__ran.push('A');";
+  const srcB = "globalThis.__ran = (globalThis.__ran || []); globalThis.__ran.push('B');";
+  deliverInit(srcA);
+  deliverInit(srcA); // duplicate delivery (load + ready) — must not re-execute
+  deliverInit(srcB); // replaced session, same pluginId, new source — must execute
+  deliverInit(srcB); // duplicate of B — must not re-execute
+  // (Spread into this realm's Array: deepStrictEqual also compares
+  // prototypes, and the vm realm's Array prototype differs.)
+  const ran = [...(vm.runInContext("globalThis.__ran || []", sandbox) as string[])];
+  deepStrictEqual(ran, ["A", "B"], "replacing the session for the same pluginId re-executes the new source (duplicate init still a no-op)");
+  // (e) The view re-posts init when the source changes, so a new source
+  // reaches the frame even if it arrives without a remount.
+  const view = readFileSync("src/plugins/isolation-view.tsx", "utf8");
+  ok(/key=\{`?\$\{pluginWebviewFrameKey\(session\)\}:\$\{retryNonce\}`?\}/.test(view), "the view keys the iframe on the whole session identity plus the retry nonce");
+  ok(/\[session\.source, postInit\]/.test(view), "the view re-posts init when session.source changes");
 });
 
 check("plugin-isolation-r2 caps: default.json grants window hide + set-focus (seq 499)", () => {

@@ -27,14 +27,29 @@
 // with new Function, in global scope: it can see window.titer (built from
 // the init catalogue) but cannot reach this script's locals (pending,
 // pluginId). An empty source (analysis-only plugins ship no entry file)
-// is a no-op. A duplicate init is ignored — the host posts init both on
-// the iframe's load event and in answer to titer-plugin-ready, so whichever
-// lands first wins and the second is a no-op.
+// is a no-op.
+//
+// A duplicate init is ignored — the host posts init both on the iframe's
+// load event and in answer to titer-plugin-ready, so whichever lands
+// first wins and the second is a no-op. But a CHANGED init is NOT
+// ignored (BUG-REPORT #11 remainder): when the host replaces the session
+// for the same pluginId with a new entry source, the frame rebuilds
+// window.titer and executes the new source. (The host also remounts the
+// iframe on a session replacement via pluginWebviewFrameKey, so a
+// changed init normally arrives in a fresh frame; re-init here is the
+// backstop for a source change that arrives without a remount, and it
+// can never double-execute an unchanged source.)
 (function () {
   var pluginId = null;
   var initialized = false;
+  var lastInitKey = null;
   var nextId = 0;
   var pending = {};
+
+  function initKey(data) {
+    var commands = Array.isArray(data.commands) ? data.commands.join(",") : "";
+    return data.pluginId + "\n" + (data.source || "") + "\n" + commands;
+  }
 
   function call(command, args) {
     return new Promise(function (resolve, reject) {
@@ -48,8 +63,22 @@
   }
 
   function init(data) {
-    if (initialized) return;
+    var key = initKey(data);
+    // Identical re-delivery (load + ready both post init): a no-op, so
+    // the entry source never executes twice for one session.
+    if (initialized && key === lastInitKey) return;
+    // A new plugin taking over this frame: in-flight calls from the old
+    // plugin must never resolve into the new one.
+    if (initialized && data.pluginId !== pluginId) {
+      for (var id in pending) {
+        if (Object.prototype.hasOwnProperty.call(pending, id)) {
+          pending[id].reject(new Error("Plugin re-initialised."));
+        }
+      }
+      pending = {};
+    }
     initialized = true;
+    lastInitKey = key;
     pluginId = data.pluginId;
     var titer = { call: call };
     var commands = Array.isArray(data.commands) ? data.commands : [];
