@@ -54722,8 +54722,9 @@ check("r2-96 webr: the claim-timeout release is ownership-checked — a foreign 
 // (claim evals always win, install evals reject after 600 ms) runs the
 // exact interleaving — A times out and evicts, B joins A's batch, C
 // retries and flips the state back to loading — and B must reject, not
-// resolve. This pin runs last and leaves `connectR` stubbed: nothing
-// after it needs the live engine (the runner only tallies and exits).
+// resolve. This pin leaves `connectR` stubbed — the #89-closeout pin
+// below re-stubs it and runs last; nothing after it needs the live engine
+// (the runner only tallies and exits).
 check("r2-90 webr: ensurePackages does not resolve until every package is ready (evicted joined batch)", async () => {
   const webr = readFileSync("src/stats/webr.ts", "utf8");
   const ensureFn = webr.slice(webr.indexOf("export async function ensurePackages"), webr.indexOf("/** B2 — evict every package"));
@@ -54764,6 +54765,161 @@ check("r2-90 webr: ensurePackages does not resolve until every package is ready 
     outcome.B?.startsWith("rejected:"),
     `the joined caller B must not resolve while the retry is still loading, got ${outcome.B} (status ${packageStatus("survival").status})`,
   );
+});
+
+// BUG-REPORT #89 closeout: the R-side claim/release codegen was already
+// ownership-checked (r2-89/r2-96 above), but the WINDOW-side `claimTokens`
+// map was not — `claimTokens.delete(n)` ran unconditionally in four
+// places: `resolveInEngine` on code 2, `ensurePackages`' failed path, and
+// `installBatch` on completion AND on terminal failure. Two interleavings
+// wipe a token the deleting attempt does not own:
+//
+// (1) A wins T_A and its install fails, and `installBatch` drops T_A
+// before `ensurePackages`' failed path reads it — the retry then has no
+// token to reclaim A's abandoned engine claim with (the release never
+// lands: the P-12 dropped-release), so it spins on code 0 until the
+// steal window.
+// (2) While A's failed path awaits its (never-landing) release, retry B
+// reclaims with T_A, re-wins and stores a FRESH token T_B — then A's
+// unconditional delete wipes T_B, stranding the next retry the same way.
+//
+// Runtime half: a stub engine that faithfully simulates the token lists
+// (exact-match reclaim, conditional release) — with releases that never
+// land, as the P-12 probe measured — drives the exact interleaving: A
+// wins and fails fast; B reclaims T_A, wins T_B, then hangs and times out
+// (the timeout path keeps its token); C must then reclaim with T_B and
+// resolve. Pre-fix C never wins: B cannot reclaim (limb 1) and C has no
+// token at all (limb 2). This pin runs last and leaves `connectR` stubbed.
+check("r2-89-closeout webr: a racing retry's fresh token survives a stale attempt's delete; a timeout-reclaim token is not wiped before the retry reads it", async () => {
+  resetR();
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  // Simulated engine: claim tokens per package + installed set (empty —
+  // nothing is ever installed here, so code 2 never fires).
+  const engineClaims = new Map<string, { token: string; at: number }>();
+  const claimMines: string[] = [];
+  const claimStores: string[] = [];
+  let installCalls = 0;
+  // First-party evals travel JSON-escaped inside eval(parse(text=…))
+  // (see `freshEnvEvalExpression`): recover the inner code before parsing.
+  const innerCode = (code: string): string => {
+    const m = code.match(/text=("(?:\\.|[^"\\])*")/);
+    if (!m) return code;
+    try {
+      return JSON.parse(m[1]) as string;
+    } catch {
+      return code;
+    }
+  };
+  const grab = (src: string, re: RegExp): string => {
+    const m = src.match(re);
+    return m ? m[1] : "";
+  };
+  connectR(async (code: string): Promise<RVector> => {
+    const inner = innerCode(code);
+    if (inner.includes("webr::install")) {
+      installCalls += 1;
+      if (installCalls === 1) throw new Error("stub install failure"); // A's install fails fast
+      if (installCalls === 2) return new Promise<RVector>(() => {}); // B's install hangs: B times out
+      return { survival: 1 }; // C's install succeeds
+    }
+    if (inner.includes("c(released=1)")) {
+      // The P-12 dropped release: it never lands, so the engine claim
+      // stays held and only an exact-token reclaim can ever win it.
+      return new Promise<RVector>(() => {});
+    }
+    if (inner.includes(".helix_install_claims")) {
+      const pkg = grab(inner, /pkgs<-c\("([^"]*)"\)/);
+      const mine = grab(inner, /mine<-c\("([^"]*)"\)/);
+      const store = grab(inner, /store<-c\("([^"]*)"\)/);
+      claimMines.push(mine);
+      claimStores.push(store);
+      const held = engineClaims.get(pkg);
+      const now = Date.now() / 1000;
+      // CLAIM_STALE_MS is 400 s — never reached inside this pin.
+      if (!held || now - held.at > 400 || (mine !== "" && held.token === mine)) {
+        engineClaims.set(pkg, { token: store, at: now });
+        return { survival: 1 };
+      }
+      return { survival: 0 };
+    }
+    return {};
+  });
+  const outcome: Record<string, string> = {};
+  const a = ensurePackages(["survival"], { timeoutMs: 10000 }).then(
+    () => {
+      outcome.A = "resolved";
+    },
+    (e: unknown) => {
+      outcome.A = `rejected:${e instanceof Error ? e.name : e}`;
+    },
+  );
+  await sleep(100); // B starts while A's failed path awaits its (never-landing) release.
+  const b = ensurePackages(["survival"], { timeoutMs: 5000 }).then(
+    () => {
+      outcome.B = "resolved";
+    },
+    (e: unknown) => {
+      outcome.B = `rejected:${e instanceof Error ? e.name : e}`;
+    },
+  );
+  await Promise.allSettled([a, b]);
+  // B must have timed out (its install hung) — the timeout path keeps its
+  // token, so C can reclaim with it.
+  ok(outcome.A?.startsWith("rejected:"), `A must reject on its failed install, got ${outcome.A}`);
+  ok(outcome.B?.startsWith("rejected:"), `B must time out on its hung install, got ${outcome.B}`);
+  const c = ensurePackages(["survival"], { timeoutMs: 5000 }).then(
+    () => {
+      outcome.C = "resolved";
+    },
+    (e: unknown) => {
+      outcome.C = `rejected:${e instanceof Error ? e.name : e}`;
+    },
+  );
+  await Promise.allSettled([c]);
+  // The recorded claim attempts, in order: A's win (mine ""), B's reclaim
+  // (mine T_A), then C's reclaim (mine T_B, the fresh token B stored).
+  const tokenA = claimStores[0];
+  ok(tokenA !== "" && tokenA !== undefined, `A must win with a fresh token, got stores ${JSON.stringify(claimStores)}`);
+  ok(
+    claimMines.includes(tokenA),
+    `the retry B must reclaim with A's timeout-reclaim token ${tokenA} (limb 1: installBatch must not wipe it before the failed path reads it), got mines ${JSON.stringify(claimMines)}`,
+  );
+  const tokenB = claimStores.find((s) => s !== "" && s !== tokenA);
+  ok(tokenB !== undefined, `B must re-win and store a fresh token, got stores ${JSON.stringify(claimStores)}`);
+  ok(
+    tokenB !== undefined && claimMines.includes(tokenB),
+    `the next retry C must reclaim with B's fresh token ${tokenB} (limb 2: a stale attempt's delete must not wipe it), got mines ${JSON.stringify(claimMines)}`,
+  );
+  ok(outcome.C === "resolved", `C must resolve by reclaiming B's fresh token, got ${outcome.C}`);
+  strictEqual(packageStatus("survival").status, "ready", "C's install must leave survival ready");
+});
+
+// BUG-REPORT #89 closeout (source shape): every window-side token drop
+// must be compare-before-delete on a token the dropping attempt owns —
+// see `dropClaimToken` in src/stats/webr.ts. `installBatch` must never
+// drop on failure (its caller `ensurePackages` still has to read the
+// token to release it); the failed path drops only the token it just
+// released; the code-2 branch drops only the reclaim token it read.
+check("r2-89-closeout webr: claim-token deletes are ownership-checked; installBatch never deletes before ensurePackages reads", () => {
+  const webr = readFileSync("src/stats/webr.ts", "utf8");
+  ok(!webr.includes("claimTokens.delete(n)"), "no unconditional claimTokens.delete(n) may remain anywhere in webr.ts");
+  ok(
+    (webr.match(/claimTokens\.delete\(/g) ?? []).length === 1,
+    "claimTokens.delete must appear exactly once — inside dropClaimToken",
+  );
+  ok(
+    /function dropClaimToken\(name: string, owned: string \| undefined\)/.test(webr) &&
+      /claimTokens\.get\(name\) === owned/.test(webr) &&
+      /claimTokens\.delete\(name\)/.test(webr),
+    "dropClaimToken must compare the map against the owned token before deleting",
+  );
+  const resolveFn = webr.slice(webr.indexOf("async function resolveInEngine"), webr.indexOf("/** One claim eval, raced against"));
+  ok(resolveFn.includes("dropClaimToken(n, reclaim.get(n))"), "the code-2 branch must drop only the reclaim token this attempt read");
+  const ensureFn = webr.slice(webr.indexOf("export async function ensurePackages"), webr.indexOf("/** B2 — evict every package"));
+  ok(ensureFn.includes("dropClaimToken(n, releaseTokens.get(n))"), "the failed path must drop only the token it just released");
+  const installFn = webr.slice(webr.indexOf("async function installBatch"), webr.indexOf("/** An R/eval error while installing"));
+  ok(!installFn.includes("claimTokens.delete"), "installBatch must not touch claimTokens except through dropClaimToken");
+  ok(installFn.includes("dropClaimToken(n, ownedTokens.get(n))"), "installBatch must drop only its own won token on completion");
 });
 
 
