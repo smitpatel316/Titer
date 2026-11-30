@@ -44766,6 +44766,50 @@ check("audit-flow: Prism scripts choose the first data table when a sample is ac
   }
 });
 
+check("script: runScript falls back to the first real table when an info sheet or figure sits at rootOrder[0]", () => {
+  for (const head of ["info", "figure"] as const) {
+    const doc = scriptDoc();
+    if (head === "info") {
+      doc.nodes.i1 = { id: "i1", type: "info", name: "Info", parentId: null, info: { constants: [], notes: "" } };
+      doc.rootOrder = ["i1", "sample", "t1"];
+      doc.childOrder.i1 = [];
+    } else {
+      doc.nodes.f1 = {
+        id: "f1",
+        type: "figure",
+        name: "Figure 1",
+        parentId: null,
+        panels: [{ graphId: "g1", label: "A", title: "", row: 0, col: 0, rowSpan: 1, colSpan: 1 }],
+        grid: { rows: 1, cols: 1 },
+      };
+      doc.rootOrder = ["f1", "sample", "t1"];
+      doc.childOrder.f1 = [];
+    }
+    doc.nodes.sample = { id: "sample", name: "Sample", type: "sample", parentId: null };
+    doc.childOrder.sample = [];
+    for (const activeNodeId of ["sample", null] as const) {
+      // currentTable() must resolve to t1, not the head node.
+      const result = runScript({ ...doc, activeNodeId }, "SetYReplicates 2");
+      strictEqual(result.stopped, false, scriptLog(result));
+      deepStrictEqual(result.doc.nodes.t1.data?.columns, ["Title", "X", "A:Y1", "A:Y2", "B:Y1", "B:Y2"]);
+      // ...and %S must expand the table's name, not the head node's.
+      const renamed = runScript({ ...doc, activeNodeId }, 'SetSheetTitle "copy of %S"');
+      strictEqual(renamed.stopped, false, scriptLog(renamed));
+      strictEqual(renamed.doc.nodes.t1.name, "copy of Data 1");
+    }
+  }
+});
+
+check("script: DeleteAllDataSets leaves the script on the first real table when an info sheet sits at rootOrder[0]", () => {
+  const doc = scriptDoc();
+  doc.nodes.i1 = { id: "i1", type: "info", name: "Info", parentId: null, info: { constants: [], notes: "" } };
+  doc.rootOrder = ["i1", "t1"];
+  doc.childOrder.i1 = [];
+  const result = runScript(doc, "DeleteAllDataSets\nSetYReplicates 2");
+  strictEqual(result.stopped, false, scriptLog(result));
+  deepStrictEqual(result.doc.nodes.t1.data?.columns, ["Title", "X", "A:Y1", "A:Y2", "B:Y1", "B:Y2"]);
+});
+
 check("script: ClearTable with no args erases the whole table but keeps its links", () => {
   const result = runScript(scriptDoc(), "ClearTable");
   strictEqual(result.stopped, false);
