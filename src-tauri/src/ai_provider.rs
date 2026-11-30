@@ -191,8 +191,11 @@ pub(crate) fn validate_custom_endpoint(raw: &str) -> Result<Endpoint, String> {
         return Err("A base URL must not contain a query or fragment.".into());
     }
     let host = parsed.host_str().ok_or_else(|| "Enter a base URL with a host name.".to_string())?;
+    // `host_str()` keeps IPv6 brackets (`[::1]`), so strip them
+    // before parsing: `[::1]` is loopback, `[::1]` with brackets is
+    // not a parseable IP literal.
     let is_loopback = host == "localhost"
-        || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback());
+        || host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback());
     match parsed.scheme() {
         "https" => {}
         "http" if is_loopback => {}
@@ -598,6 +601,19 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(models, [model]);
+            // genai 0.7.6's Zai adapter overwrites the endpoint on the
+            // chat path (`to_web_request_data` replaces it with the
+            // baked-in default, or the coding endpoint for a
+            // `zai_coding::` model), so a synthetic server cannot be
+            // injected for its stream — production is unaffected, since
+            // the service target already carries that same default.
+            // Listing DOES honor the endpoint, so it is proven here;
+            // the stream shape is the OpenAI delegate's, proven by
+            // the other cases in this loop.
+            if provider == AiProvider::Glm {
+                server.abort();
+                continue;
+            }
             let options = ChatOptions::default().with_max_tokens(64);
             let mut stream = client
                 .exec_chat_stream(target, chat_request(vec![user("Synthetic question")]), Some(&options))
