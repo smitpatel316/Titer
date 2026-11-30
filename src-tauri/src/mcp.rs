@@ -1753,6 +1753,26 @@ async fn try_send_error_entry(
     }
 }
 
+/// Send one captured error and append it to the local log: the
+/// `mcp_log_error` body minus the Tauri shell, so tests can drive the
+/// real append path without an `AppHandle`. Serialized on
+/// `ERROR_LOG_FLUSH_LOCK` with the flush (#72): the send attempt and
+/// the append both run under the lock, so an entry can never land
+/// while a flush is mid-POST and be wiped by the flush's stale
+/// full-file rewrite.
+async fn log_error_entry(
+    dir: &std::path::Path,
+    url: &str,
+    entry: &mut ErrorLogEntry,
+) -> Result<(), String> {
+    let _guard = ERROR_LOG_FLUSH_LOCK.lock().await;
+    entry.sent = matches!(
+        try_send_error_entry(dir, url, entry).await,
+        ErrorSendOutcome::Sent
+    );
+    append_error_log_entry(dir, entry)
+}
+
 /// Report one captured error: scrubbed, appended to the local rotating
 /// log, and — only when error-report sharing is on — sent through the
 /// feedback channel. The answer says what happened to it; a failed send
@@ -1786,11 +1806,7 @@ pub async fn mcp_log_error(
         extended: extended.map(|e| truncate_chars(&scrub_error_text(e.trim()), MAX_ERROR_MESSAGE_CHARS)),
     };
     let mut entry = entry;
-    entry.sent = matches!(
-        try_send_error_entry(&dir, &feedback_server_url(), &entry).await,
-        ErrorSendOutcome::Sent
-    );
-    append_error_log_entry(&dir, &entry)?;
+    log_error_entry(&dir, &feedback_server_url(), &mut entry).await?;
     Ok(serde_json::json!({
         "error_id": entry.error_id,
         "received": true,
@@ -1804,6 +1820,11 @@ pub async fn mcp_log_error(
 /// without this lock their POSTs and `sent` writes interleave. The lock
 /// is process-wide — there is one app-data dir — and it is held across
 /// the POSTs, so a second flush waits instead of racing the first.
+/// It also serializes the appends: `log_error_entry` (the
+/// `mcp_log_error` path) holds it across its send attempt + append,
+/// and the panic hook takes it with bounded `try_lock` retries — an
+/// entry appended while a flush is mid-POST would otherwise be wiped
+/// by the flush's stale full-file rewrite (#72).
 static ERROR_LOG_FLUSH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Send unsent error-log entries (e.g. from a previous run's crash) —
@@ -1868,6 +1889,48 @@ pub async fn mcp_flush_error_log(app: AppHandle, state: State<'_, McpState>) -> 
     flush_error_log_entries(&dir, &feedback_server_url()).await
 }
 
+/// How long the sync append path waits for the error-log lock before
+/// falling back to an append-only write: 200 tries x 10 ms = 2 s. A
+/// flush holds the lock across its POSTs (up to the 10 s post
+/// timeout), so a panic that lands mid-flush usually acquires the
+/// lock on a retry once the flush finishes; the fallback only covers
+/// a flush that outlasts the whole budget.
+const ERROR_LOG_FLUSH_LOCK_SYNC_RETRIES: usize = 200;
+const ERROR_LOG_FLUSH_LOCK_SYNC_RETRY_DELAY_MS: u64 = 10;
+
+/// Append one entry to the local error log from sync code — the panic
+/// hook in main.rs, which cannot await the tokio flush lock. Best
+/// effort, like the hook: every failure is swallowed. Serialized on
+/// `ERROR_LOG_FLUSH_LOCK` with the flush (#72): bounded `try_lock`
+/// retries, then an append-only single-line write as a fallback, so
+/// the panic is still recorded unless the flush's final rewrite lands
+/// in the same instant. No trim on the fallback path — the next
+/// locked append or flush trims the file back down.
+fn append_error_log_entry_from_sync(dir: &std::path::Path, entry: &ErrorLogEntry) {
+    for _ in 0..ERROR_LOG_FLUSH_LOCK_SYNC_RETRIES {
+        match ERROR_LOG_FLUSH_LOCK.try_lock() {
+            Ok(_guard) => {
+                let _ = append_error_log_entry(dir, entry);
+                return;
+            }
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(
+                ERROR_LOG_FLUSH_LOCK_SYNC_RETRY_DELAY_MS,
+            )),
+        }
+    }
+    let _ = (|| -> Result<(), ()> {
+        use std::io::Write;
+        let line = serde_json::to_string(entry).map_err(|_| ())?;
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join(ERROR_LOG_FILE))
+            .map_err(|_| ())?;
+        writeln!(file, "{line}").map_err(|_| ())?;
+        Ok(())
+    })();
+}
+
 /// Append a Rust panic to the local error log (seq 452). Called from the
 /// panic hook installed in main.rs: best-effort only — every failure is
 /// swallowed, because a hook must never panic itself. Local only; the
@@ -1899,7 +1962,7 @@ pub(crate) fn record_rust_panic(dir: &std::path::Path, info: &std::panic::PanicH
             sent: false,
             extended: None,
         };
-        append_error_log_entry(dir, &entry).map_err(|_| ())?;
+        append_error_log_entry_from_sync(dir, &entry);
         Ok(())
     })();
 }
@@ -16359,6 +16422,205 @@ mod tests {
         let entries = error_log_entries(&dir);
         assert_eq!(entries.len(), 1);
         assert!(!entries[0].sent, "a failed send stays unsent for the next retry");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A mock feedback server whose FIRST request stalls until the test
+    /// opens the gate, while later requests answer 201 immediately —
+    /// so a test can park a flush mid-POST (past its read, before its
+    /// write) and append from a second task in between. Each
+    /// connection is handled on its own thread, so the stalled first
+    /// request never blocks the second. Returns the endpoint URL, the
+    /// requests seen, and the gate: set the flag and notify to let the
+    /// first request complete.
+    fn start_stalling_mock_feedback_server() -> (
+        String,
+        Arc<Mutex<Vec<(String, String)>>>,
+        Arc<(Mutex<bool>, std::sync::Condvar)>,
+    ) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("stalling mock bind");
+        let port = listener.local_addr().expect("stalling mock addr").port();
+        let seen: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+        let gate: Arc<(Mutex<bool>, std::sync::Condvar)> =
+            Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+        let first = Arc::new(AtomicBool::new(true));
+        let payload = r#"{"feedback_id":"err-test-1","issue_id":"iss-1","issue_url":"https://plane.example/issues/1"}"#.to_string();
+        let seen_for_server = Arc::clone(&seen);
+        let gate_for_server = Arc::clone(&gate);
+        std::thread::spawn(move || {
+            let seen = seen_for_server;
+            let gate = gate_for_server;
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { continue };
+                let seen = Arc::clone(&seen);
+                let gate = Arc::clone(&gate);
+                let first = Arc::clone(&first);
+                let payload = payload.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let mut reader = BufReader::new(stream.try_clone().expect("stalling mock clone"));
+                    let mut request_line = String::new();
+                    if reader.read_line(&mut request_line).is_err() {
+                        return;
+                    }
+                    let mut content_length = 0usize;
+                    loop {
+                        let mut line = String::new();
+                        match reader.read_line(&mut line) {
+                            Ok(0) | Err(_) => return,
+                            Ok(_) => {
+                                if line == "\r\n" {
+                                    break;
+                                }
+                                if let Some((k, v)) = line.split_once(':') {
+                                    if k.trim().eq_ignore_ascii_case("content-length") {
+                                        content_length = v.trim().parse().unwrap_or(0);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let mut body = vec![0u8; content_length];
+                    if content_length > 0 {
+                        let _ = reader.read_exact(&mut body);
+                    }
+                    let body_text = String::from_utf8_lossy(&body).into_owned();
+                    let parts: Vec<&str> = request_line.split_whitespace().collect();
+                    let (method, path) =
+                        (parts.first().copied().unwrap_or(""), parts.get(1).copied().unwrap_or(""));
+                    seen.lock()
+                        .expect("stalling mock seen lock")
+                        .push((format!("{method} {path}"), body_text));
+                    // Only the first request stalls: park it until the
+                    // test opens the gate, so the flush sits mid-POST.
+                    if first.swap(false, Ordering::SeqCst) {
+                        let (lock, cvar) = &*gate;
+                        let mut open = lock.lock().expect("stalling mock gate lock");
+                        while !*open {
+                            open = cvar.wait(open).expect("stalling mock gate wait");
+                        }
+                    }
+                    let response = format!(
+                        "HTTP/1.1 201\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        payload.len(),
+                        payload
+                    );
+                    let _ = stream.write_all(response.as_bytes());
+                });
+            }
+        });
+        (format!("http://127.0.0.1:{port}/api/v1/feedback"), seen, gate)
+    }
+
+    /// Open a stalling mock's gate: the parked first request completes.
+    fn open_stall_gate(gate: &Arc<(Mutex<bool>, std::sync::Condvar)>) {
+        let (lock, cvar) = &**gate;
+        *lock.lock().expect("stall gate lock") = true;
+        cvar.notify_all();
+    }
+
+    /// Poll until the mock has seen `n` requests (or panic: the flush
+    /// never reached its POST, so the race was never staged).
+    async fn wait_until_seen(seen: &Arc<Mutex<Vec<(String, String)>>>, n: usize) {
+        for _ in 0..500 {
+            if seen.lock().expect("seen lock").len() >= n {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("mock never saw {n} requests — the flush never reached its POST");
+    }
+
+    #[tokio::test]
+    async fn error_log_append_during_flush_is_not_lost() {
+        // #72 remainder: an error appended while a flush is in flight
+        // (past its read, still POSTing) must survive the flush's final
+        // rewrite. Pre-fix, mcp_log_error appended without the flush
+        // lock, so the flush's stale snapshot wiped the new entry.
+        let (url, seen, gate) = start_stalling_mock_feedback_server();
+        let dir = feedback_test_dir("error-race-append");
+        write_error_consent_record(&dir, true);
+        let ts = now_ts();
+        write_error_log_entries(&dir, &[error_entry("err-race-a", "TypeError", "seed boom", ts)])
+            .expect("seed error log");
+        // Park the flush mid-POST, then open the gate on a delay so
+        // the flush can only finish after the append below.
+        let flush_dir = dir.clone();
+        let flush_url = url.clone();
+        let flush = tokio::spawn(async move {
+            flush_error_log_entries(&flush_dir, &flush_url).await.expect("flush")
+        });
+        wait_until_seen(&seen, 1).await;
+        let gate_for_opener = Arc::clone(&gate);
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            open_stall_gate(&gate_for_opener);
+        });
+        // The append, through the exact path mcp_log_error uses.
+        let mut late = error_entry("err-race-b", "RangeError", "late boom", ts);
+        log_error_entry(&dir, &url, &mut late).await.expect("late log");
+        let out = flush.await.expect("flush task");
+        assert_eq!(out["sent"], 1, "the seeded entry still flushes: {out}");
+        let entries = error_log_entries(&dir);
+        assert!(
+            entries.iter().any(|e| e.error_id == "err-race-b"),
+            "the entry appended during the flush survives it: {:?}",
+            entries.iter().map(|e| e.error_id.clone()).collect::<Vec<_>>()
+        );
+        assert!(
+            entries.iter().any(|e| e.error_id == "err-race-a" && e.sent),
+            "the seeded entry is marked sent: {:?}",
+            entries.iter().map(|e| (e.error_id.clone(), e.sent)).collect::<Vec<_>>()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn error_log_panic_append_during_flush_is_not_lost() {
+        // #72 remainder, sync side: record_rust_panic appends from the
+        // panic hook, which cannot await the tokio flush lock — so it
+        // takes it with bounded try_lock retries instead. Same
+        // park-the-flush setup; the append goes through the sync
+        // helper the hook uses. Pre-fix, the hook appended unlocked
+        // and the flush wiped it.
+        let (url, seen, gate) = start_stalling_mock_feedback_server();
+        let dir = feedback_test_dir("error-race-panic");
+        write_error_consent_record(&dir, true);
+        let ts = now_ts();
+        write_error_log_entries(&dir, &[error_entry("err-race-p-a", "TypeError", "seed boom", ts)])
+            .expect("seed error log");
+        let flush_dir = dir.clone();
+        let flush_url = url.clone();
+        let flush = tokio::spawn(async move {
+            flush_error_log_entries(&flush_dir, &flush_url).await.expect("flush")
+        });
+        wait_until_seen(&seen, 1).await;
+        let gate_for_opener = Arc::clone(&gate);
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            open_stall_gate(&gate_for_opener);
+        });
+        let panic_dir = dir.clone();
+        let late = error_entry("err-race-p-b", "panic", "late panic", ts);
+        tokio::task::spawn_blocking(move || {
+            append_error_log_entry_from_sync(&panic_dir, &late);
+        })
+        .await
+        .expect("sync append task");
+        let out = flush.await.expect("flush task");
+        assert_eq!(out["sent"], 1, "the seeded entry still flushes: {out}");
+        let entries = error_log_entries(&dir);
+        assert!(
+            entries.iter().any(|e| e.error_id == "err-race-p-b"),
+            "the panic entry appended during the flush survives it: {:?}",
+            entries.iter().map(|e| e.error_id.clone()).collect::<Vec<_>>()
+        );
+        assert!(
+            entries.iter().any(|e| e.error_id == "err-race-p-a" && e.sent),
+            "the seeded entry is marked sent: {:?}",
+            entries.iter().map(|e| (e.error_id.clone(), e.sent)).collect::<Vec<_>>()
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
