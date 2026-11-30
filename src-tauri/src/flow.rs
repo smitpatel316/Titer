@@ -437,11 +437,14 @@ fn check_datatype(pairs: &[(String, String)], index: usize) -> Result<(), String
     // pairs once and validate only the `$P<n>B` keys actually present
     // with `1 <= n <= par` — keys beyond $PAR were never checked by the
     // old loop either, and the pair count is bounded by the file size.
-    // First occurrence wins (as `lookup` did); only the canonical
-    // `$P<n>B` spelling was ever matched.
+    // First occurrence wins (as `lookup` did). Matching folds case (Bug
+    // #124: a lowercase `$p1b` must be found exactly as `lookup` finds
+    // it) — the single-scan structure is Issue 122's, the matching is
+    // #124's; neither fix is waived for the other.
     let mut seen: HashSet<usize> = HashSet::new();
     for (key, value) in pairs {
-        let Some(rest) = key.strip_prefix("$P") else {
+        let key_upper = key.trim().to_ascii_uppercase();
+        let Some(rest) = key_upper.strip_prefix("$P") else {
             continue;
         };
         let Some(n_str) = rest.strip_suffix('B') else {
@@ -450,7 +453,7 @@ fn check_datatype(pairs: &[(String, String)], index: usize) -> Result<(), String
         let Ok(n) = n_str.parse::<usize>() else {
             continue;
         };
-        if key.as_str() != format!("$P{n}B") {
+        if key_upper != format!("$P{n}B") {
             continue;
         }
         if n == 0 || n > par || !seen.insert(n) {
