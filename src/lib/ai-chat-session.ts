@@ -20,9 +20,10 @@ import {
   buildChatPayload,
   canSend,
   verifyLocalOllama,
+  type AiChatTransport,
+  type AiProviderId,
   type ChatHandle,
   type ChatMessage,
-  type OllamaTransport,
   type OllamaVerification,
   type VerifyFailure,
 } from "./ollama";
@@ -30,6 +31,9 @@ import {
 export type AiChatConnection = "idle" | "checking" | "local" | VerifyFailure;
 
 export interface AiChatMessage {
+  /** Stable id, so the assistant-ui runtime tracks a message across
+   *  streaming chunks instead of seeing a new message each render. */
+  id: string;
   role: "user" | "assistant";
   content: string;
   /** The reply was cut short by Stop. */
@@ -62,7 +66,8 @@ export interface AiChatSessionOptions {
 }
 
 export class AiChatSession {
-  private readonly transport: OllamaTransport;
+  private readonly transport: AiChatTransport;
+  private readonly provider: AiProviderId = "ollama-local";
   private readonly readPersistedModel: () => string | null;
   private readonly persistModel: (model: string | null) => void;
   private readonly onChange: () => void;
@@ -84,12 +89,18 @@ export class AiChatSession {
    *  yet): applied the moment the handle arrives. */
   private stopRequested = false;
 
-  constructor(transport: OllamaTransport, options: AiChatSessionOptions) {
+  constructor(transport: AiChatTransport, options: AiChatSessionOptions) {
     this.transport = transport;
     this.readPersistedModel = options.readPersistedModel;
     this.persistModel = options.persistModel;
     this.onChange = options.onChange;
     this.projectKey = options.projectKey;
+  }
+
+  private messageSeq = 0;
+
+  private nextMessage(role: "user" | "assistant"): AiChatMessage {
+    return { id: `msg-${++this.messageSeq}`, role, content: "" };
   }
 
   getSnapshot(): AiChatSnapshot {
@@ -98,7 +109,11 @@ export class AiChatSession {
       version: this.version,
       models: [...this.models],
       selectedModel: this.selectedModel,
-      messages: this.messages.map((m) => ({ ...m })),
+      // Live references, not copies: assistant-ui's external-store
+      // converter caches by message identity, so a copy per snapshot
+      // would read as a new message on every render. The session is
+      // the only writer; readers treat the messages as read-only.
+      messages: this.messages,
       attachment: this.attachment ? { ...this.attachment } : null,
       pending: this.pending,
       error: this.error,
@@ -184,11 +199,14 @@ export class AiChatSession {
     this.activeRequest = seq;
     this.pending = true;
     this.error = null;
-    this.messages = [...this.messages, { role: "user", content: text }, { role: "assistant", content: "" }];
+    const userMessage = this.nextMessage("user");
+    userMessage.content = text;
+    const assistantMessage = this.nextMessage("assistant");
+    this.messages = [...this.messages, userMessage, assistantMessage];
     this.onChange();
     let handle: ChatHandle;
     try {
-      handle = await this.transport.chat(model, payload.messages, {
+      handle = await this.transport.chat(this.provider, model, payload.messages, {
         onChunk: (chunk) => {
           if (!this.isCurrent(seq, key)) return;
           const last = this.messages[this.messages.length - 1];
@@ -253,6 +271,9 @@ export class AiChatSession {
   }
 
   private discardConversation(): void {
+    // Stop the stream itself, not just its events: without this the
+    // model keeps generating a reply nobody will ever see.
+    if (this.pending && this.activeHandle) this.activeHandle.stop();
     this.messages = [];
     this.attachment = null;
     this.error = null;

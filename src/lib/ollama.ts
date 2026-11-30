@@ -2,7 +2,7 @@
 // Chat panel decides before a chat payload may leave the app. Pure — no
 // Tauri imports, so tests/checks.ts exercises it with a mock transport.
 //
-// The native adapter (src-tauri/src/ollama.rs) owns the actual HTTP:
+// The native adapter (src-tauri/src/ai.rs) owns the actual HTTP:
 // fixed to http://127.0.0.1:11434, redirects and HTTP proxies disabled.
 // This module owns the policy: which daemon versions are supported,
 // which models are local and chat-capable, and the exact payload shape.
@@ -56,15 +56,20 @@ export interface ChatEvents {
   onCancelled(): void;
 }
 
+/** The providers the Rust layer wires. `"ollama-local"` is the only one
+ *  in v1 — a user-installed Ollama on this computer. Hosted providers
+ *  stay unwired until a separate brief, behind explicit egress consent. */
+export type AiProviderId = "ollama-local";
+
 /** The transport the session talks to. The native one lives in
- *  src/native.ts (`TauriOllamaTransport`); tests use a mock. `chat`
+ *  src/native.ts (`TauriAiTransport`); tests use a mock. `chat`
  *  must re-check the cloud gate before starting the stream, so a daemon
  *  reconfigured mid-session cannot slip a payload past the gate. */
-export interface OllamaTransport {
-  status(): Promise<OllamaStatus>;
-  tags(): Promise<string[]>;
-  show(model: string): Promise<string[]>;
-  chat(model: string, messages: ChatMessage[], events: ChatEvents): Promise<ChatHandle>;
+export interface AiChatTransport {
+  status(provider: AiProviderId): Promise<OllamaStatus>;
+  tags(provider: AiProviderId): Promise<string[]>;
+  show(provider: AiProviderId, model: string): Promise<string[]>;
+  chat(provider: AiProviderId, model: string, messages: ChatMessage[], events: ChatEvents): Promise<ChatHandle>;
 }
 
 /** `x.y.z` from the front of a version string (`0.40.14-rc.1` parses as
@@ -106,10 +111,10 @@ export function isChatCapable(capabilities: string[]): boolean {
  *  to report its cloud status, cloud features disabled, then the locally
  *  installed, chat-capable models. A model whose capabilities cannot be
  *  read is skipped (unverifiable entries are rejected, not listed). */
-export async function verifyLocalOllama(transport: OllamaTransport): Promise<OllamaVerification> {
+export async function verifyLocalOllama(transport: AiChatTransport): Promise<OllamaVerification> {
   let status: OllamaStatus;
   try {
-    status = await transport.status();
+    status = await transport.status("ollama-local");
   } catch {
     return { ok: false, reason: "unavailable" };
   }
@@ -121,7 +126,7 @@ export async function verifyLocalOllama(transport: OllamaTransport): Promise<Oll
   }
   let tags: string[];
   try {
-    tags = await transport.tags();
+    tags = await transport.tags("ollama-local");
   } catch {
     return { ok: false, reason: "unavailable" };
   }
@@ -130,7 +135,7 @@ export async function verifyLocalOllama(transport: OllamaTransport): Promise<Oll
     if (isCloudBackedModel(name)) continue;
     let capabilities: string[];
     try {
-      capabilities = await transport.show(name);
+      capabilities = await transport.show("ollama-local", name);
     } catch {
       continue;
     }

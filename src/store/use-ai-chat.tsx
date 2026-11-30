@@ -6,8 +6,8 @@
 
 import React from "react";
 import { AiChatSession, type AiChatAttachment, type AiChatSnapshot } from "../lib/ai-chat-session";
-import { AI_CHAT_MODEL_PREF_KEY, projectKeyFor, type OllamaTransport } from "../lib/ollama";
-import { TauriOllamaTransport } from "../native";
+import { AI_CHAT_MODEL_PREF_KEY, projectKeyFor, type AiChatTransport } from "../lib/ollama";
+import { TauriAiTransport } from "../native";
 import { useProjectStore } from "./use-project-store";
 
 export interface AiChatContextValue extends AiChatSnapshot {
@@ -29,13 +29,13 @@ export function AiChatProvider({
   transport,
 }: {
   children: React.ReactNode;
-  transport?: OllamaTransport;
+  transport?: AiChatTransport;
 }) {
   const { filePath, rootOrder } = useProjectStore();
   const [, bump] = React.useReducer((count: number) => count + 1, 0);
   const sessionRef = React.useRef<AiChatSession | null>(null);
   if (sessionRef.current === null) {
-    sessionRef.current = new AiChatSession(transport ?? new TauriOllamaTransport(), {
+    sessionRef.current = new AiChatSession(transport ?? new TauriAiTransport(), {
       projectKey: projectKeyFor(filePath, rootOrder),
       readPersistedModel: () => {
         try {

@@ -27,11 +27,11 @@ import type {
   RemoteVersion,
 } from "./lib/cloud";
 import type {
+  AiChatTransport,
   ChatEvents,
   ChatHandle,
   ChatMessage,
   OllamaStatus,
-  OllamaTransport,
 } from "./lib/ollama";
 
 /** False when the UI runs in a plain browser (`npm run web`, for development) or in the tests. */
@@ -807,34 +807,41 @@ export const openLink = (
  *  ever opens that one fixed `mailto:` address. */
 export const openSupportEmail = () => invoke<void>("open_support_email");
 
-// ── Local Ollama (seq 462) ─────────────────────────────────────────────
+// ── Local AI chat (seq 462) ────────────────────────────────────────────
 
-/** The native Ollama transport: the `ollama_*` commands in
- *  src-tauri/src/ollama.rs, plus the `ollama-chat-chunk` event stream.
- *  `chat` re-checks the cloud gate before starting, so a daemon
- *  reconfigured mid-session cannot slip a payload past the gate. The
- *  listener is registered before the stream starts, so the first chunk
- *  cannot arrive before anyone is listening. */
-export class TauriOllamaTransport implements OllamaTransport {
-  async status(): Promise<OllamaStatus> {
+/** The native AI transport: the `ai_*` commands in src-tauri/src/ai.rs,
+ *  plus the `ai-chat-chunk` event stream. The Rust layer is the provider
+ *  layer (genai behind a local-only gate); this class is its frontend
+ *  face, scoped to one provider id — `"ollama-local"` in v1, the only
+ *  provider wired. `chat` re-checks the cloud gate before starting, so
+ *  a daemon reconfigured mid-session cannot slip a payload past the
+ *  gate. The listener is registered before the stream starts, so the
+ *  first chunk cannot arrive before anyone is listening. */
+export class TauriAiTransport implements AiChatTransport {
+  async status(provider: "ollama-local"): Promise<OllamaStatus> {
     const raw = await invoke<{
       version: string;
       cloud_disabled: boolean;
       cloud_source: string;
-    }>("ollama_status");
+    }>("ai_status", { provider });
     return { version: raw.version, cloudDisabled: raw.cloud_disabled, cloudSource: raw.cloud_source };
   }
 
-  async tags(): Promise<string[]> {
-    return invoke<string[]>("ollama_tags");
+  async tags(provider: "ollama-local"): Promise<string[]> {
+    return invoke<string[]>("ai_list_models", { provider });
   }
 
-  async show(model: string): Promise<string[]> {
-    return invoke<string[]>("ollama_show", { model });
+  async show(provider: "ollama-local", model: string): Promise<string[]> {
+    return invoke<string[]>("ai_model_capabilities", { provider, model });
   }
 
-  async chat(model: string, messages: ChatMessage[], events: ChatEvents): Promise<ChatHandle> {
-    const status = await this.status();
+  async chat(
+    provider: "ollama-local",
+    model: string,
+    messages: ChatMessage[],
+    events: ChatEvents,
+  ): Promise<ChatHandle> {
+    const status = await this.status(provider);
     if (status.cloudDisabled !== true) {
       throw new Error("Ollama cloud features are not disabled.");
     }
@@ -845,7 +852,7 @@ export class TauriOllamaTransport implements OllamaTransport {
       done: boolean;
       error?: string;
       cancelled: boolean;
-    }>("ollama-chat-chunk", ({ payload: chunk }) => {
+    }>("ai-chat-chunk", ({ payload: chunk }) => {
       if (chunk.request_id !== requestId) return;
       if (chunk.error) {
         void unlisten();
@@ -860,7 +867,7 @@ export class TauriOllamaTransport implements OllamaTransport {
       }
     });
     try {
-      await invoke("ollama_chat_start", { requestId, model, messages });
+      await invoke("ai_chat_start", { provider, requestId, model, messages });
     } catch (err) {
       void unlisten();
       throw err;
@@ -872,7 +879,7 @@ export class TauriOllamaTransport implements OllamaTransport {
         if (stopped) return;
         stopped = true;
         void unlisten();
-        void invoke("ollama_chat_stop", { requestId });
+        void invoke("ai_chat_stop", { requestId });
       },
     };
   }
