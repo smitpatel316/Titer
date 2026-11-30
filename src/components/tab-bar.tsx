@@ -1,4 +1,5 @@
 import React from "react";
+import { PlusIcon, XIcon } from "@phosphor-icons/react";
 import { useProjectActions, useProjectStore } from "../store/use-project-store";
 
 /** TITER-468: the VS Code-style tab bar across the top of the window.
@@ -10,7 +11,15 @@ import { useProjectActions, useProjectStore } from "../store/use-project-store";
  *
  * Closing is the AppShell's job (it owns the save sheet): the bar only
  * calls `onRequestCloseTab`, which activates the tab, waits a tick for
- * the store to follow, then runs the usual ask-to-save flow. */
+ * the store to follow, then runs the usual ask-to-save flow.
+ *
+ * Redesign (UI polish, 2.0.16): Phosphor icons instead of raw × / + text
+ * glyphs; the close target is a real 20×20px button with a visible focus
+ * ring; the active tab carries a 2px top accent line (the sidebar's
+ * insertion-line technique); the new-tab button is pinned outside the
+ * scroll region so it never scrolls away; dragging fades the dragged tab
+ * and shows the sidebar's Finder-style insertion line on the drop side;
+ * tabs are keyboard-reachable (Enter/Space activates). */
 export function TabBar({
   onRequestCloseTab,
   onRequestNewTab,
@@ -21,92 +30,138 @@ export function TabBar({
   const store = useProjectStore();
   const actions = useProjectActions();
   const [dragId, setDragId] = React.useState<string | null>(null);
+  const [dropTarget, setDropTarget] = React.useState<{ id: string; position: "before" | "after" } | null>(null);
 
   const tabs = store.tabs;
   const activeTabId = store.activeTabId;
 
+  // The sidebar's Finder-style insertion line (project-sidebar's
+  // dropClass), turned vertical for a horizontal bar: the line sits on
+  // the side the drop will land. It replaces the active tab's top accent
+  // line while dragging (one inset shadow wins), and the drop index is
+  // unchanged — the same moveTab call as before.
+  const dropLineClass = (id: string): string => {
+    if (dropTarget?.id !== id) return "";
+    return dropTarget.position === "before"
+      ? "shadow-[inset_2px_0_0_0_var(--color-accent)]"
+      : "shadow-[inset_-2px_0_0_0_var(--color-accent)]";
+  };
+
   return (
     <div
-      className="flex h-9 shrink-0 select-none items-stretch overflow-x-auto border-b border-separator bg-control"
+      className="flex h-9 shrink-0 select-none items-stretch border-b border-separator bg-control"
       role="tablist"
       aria-label="Open projects"
     >
-      {tabs.map((tab, index) => {
-        const active = tab.id === activeTabId;
-        return (
-          <div
-            key={tab.id}
-            role="tab"
-            aria-selected={active}
-            draggable
-            onDragStart={(e) => {
-              setDragId(tab.id);
-              e.dataTransfer.effectAllowed = "move";
-            }}
-            onDragEnd={() => setDragId(null)}
-            onDragOver={(e) => {
-              e.preventDefault();
-              e.dataTransfer.dropEffect = "move";
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              if (dragId && dragId !== tab.id) actions.moveTab(dragId, index);
-              setDragId(null);
-            }}
-            onMouseDown={(e) => {
-              // Middle-click closes, like a browser.
-              if (e.button === 1) {
+      <div className="flex min-w-0 flex-1 items-stretch overflow-x-auto">
+        {tabs.map((tab, index) => {
+          const active = tab.id === activeTabId;
+          const dragging = dragId === tab.id;
+          const dropLine = dropLineClass(tab.id);
+          return (
+            <div
+              key={tab.id}
+              role="tab"
+              aria-selected={active}
+              tabIndex={0}
+              onKeyDown={(e) => {
+                // The close button handles its own keys; a key pressed on
+                // it must not also activate the tab.
+                if (e.target !== e.currentTarget) return;
+                if ((e.key === "Enter" || e.key === " ") && !active) {
+                  e.preventDefault();
+                  actions.activateTab(tab.id);
+                }
+              }}
+              draggable
+              onDragStart={(e) => {
+                setDragId(tab.id);
+                e.dataTransfer.effectAllowed = "move";
+              }}
+              onDragEnd={() => {
+                setDragId(null);
+                setDropTarget(null);
+              }}
+              onDragOver={(e) => {
                 e.preventDefault();
-                onRequestCloseTab(tab.id);
-              }
-            }}
-            onClick={() => {
-              if (!active) actions.activateTab(tab.id);
-            }}
-            title={tab.filePath ?? tab.title}
-            className={`group flex min-w-0 max-w-56 flex-1 cursor-default items-center gap-1.5 border-r border-separator px-2.5 text-regular ${
-              active ? "bg-surface text-primary" : "text-secondary hover:text-primary"
-            }`}
-          >
-            <span className="min-w-0 flex-1 truncate">{tab.title}</span>
-            {tab.isDirty ? (
-              <span
-                role="button"
-                aria-label={`Close ${tab.title} (unsaved changes)`}
-                title="Unsaved changes — close asks what to do"
-                onClick={(e) => {
-                  e.stopPropagation();
+                e.dataTransfer.dropEffect = "move";
+                const rect = e.currentTarget.getBoundingClientRect();
+                const position = e.clientX < rect.left + rect.width / 2 ? "before" : "after";
+                setDropTarget((prev) =>
+                  prev?.id === tab.id && prev.position === position ? prev : { id: tab.id, position },
+                );
+              }}
+              onDragLeave={(e) => {
+                // Leaving for a child (title, close button) is not
+                // leaving the tab — without this the line flickers.
+                if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                setDropTarget((prev) => (prev?.id === tab.id ? null : prev));
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (dragId && dragId !== tab.id) actions.moveTab(dragId, index);
+                setDragId(null);
+                setDropTarget(null);
+              }}
+              onMouseDown={(e) => {
+                // Middle-click closes, like a browser.
+                if (e.button === 1) {
+                  e.preventDefault();
                   onRequestCloseTab(tab.id);
-                }}
-                className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-[10px] leading-none"
-              >
-                <span className="inline-block h-2 w-2 rounded-full bg-primary opacity-70 group-hover:hidden" />
-                <span className="hidden text-regular leading-none group-hover:inline">×</span>
-              </span>
-            ) : (
-              <span
-                role="button"
-                aria-label={`Close ${tab.title}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onRequestCloseTab(tab.id);
-                }}
-                className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded text-regular leading-none opacity-0 hover:bg-separator group-hover:opacity-100"
-              >
-                ×
-              </span>
-            )}
-          </div>
-        );
-      })}
+                }
+              }}
+              onClick={() => {
+                if (!active) actions.activateTab(tab.id);
+              }}
+              title={tab.filePath ?? tab.title}
+              className={`group flex min-w-0 max-w-56 flex-1 cursor-default items-center gap-1.5 border-r border-separator px-2.5 text-regular focus-visible:ring-2 focus-visible:ring-accent focus-visible:rounded-md ${
+                active ? "bg-surface text-primary" : "text-secondary hover:bg-control hover:text-primary"
+              } ${dropLine || (active ? "shadow-[inset_0_2px_0_0_var(--color-accent)]" : "")} ${
+                dragging ? "opacity-50" : ""
+              }`}
+            >
+              <span className="min-w-0 flex-1 truncate">{tab.title}</span>
+              {tab.isDirty ? (
+                <button
+                  type="button"
+                  aria-label={`Close ${tab.title} (unsaved changes)`}
+                  title="Unsaved changes — close asks what to do"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRequestCloseTab(tab.id);
+                  }}
+                  className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-separator focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  <span className="inline-block h-2 w-2 rounded-full bg-accent group-hover:hidden group-focus-within:hidden" />
+                  <XIcon className="hidden size-3.5 group-hover:inline group-focus-within:inline" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  aria-label={`Close ${tab.title}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRequestCloseTab(tab.id);
+                  }}
+                  className={`flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-separator focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent ${
+                    active ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+                  }`}
+                >
+                  <XIcon className="size-3.5" />
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
       <button
         type="button"
         aria-label="New tab"
         title="New tab"
         onClick={onRequestNewTab}
-        className="flex h-full w-9 shrink-0 items-center justify-center text-regular text-secondary hover:text-primary"
+        className="flex size-7 shrink-0 items-center justify-center self-center rounded-md text-secondary hover:bg-separator hover:text-primary focus-visible:ring-2 focus-visible:ring-accent"
       >
-        +
+        <PlusIcon className="size-4" />
       </button>
     </div>
   );

@@ -6,6 +6,7 @@
 // name — the same order Go to Linked Sheet (Cmd+L) cycles them.
 import * as React from "react";
 import { LinkIcon } from "@phosphor-icons/react";
+import { Button } from "../ui/controls";
 import { linkedSheetIds } from "../lib/sheet-navigation";
 import { popupMenu } from "../native";
 import { useProjectStore } from "../store/use-project-store";
@@ -33,8 +34,9 @@ export function StatusBar() {
         {activeNode ? `${NODE_NAMES[activeNode.type]} — ${activeNode.name}` : "No sheet open"}
       </span>
       <span className="flex-1" />
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="small"
         disabled={linked.length === 0}
         onClick={openLinked}
         title={
@@ -43,11 +45,10 @@ export function StatusBar() {
             : `Go to a linked sheet (${linked.length})`
         }
         aria-label="Go to a linked sheet"
-        className="flex items-center gap-1 rounded-md px-1.5 py-0.5 outline-none hover:bg-control focus:bg-control disabled:opacity-40"
       >
         <LinkIcon className="size-4" />
         Linked sheets ({linked.length})
-      </button>
+      </Button>
     </footer>
   );
 }
