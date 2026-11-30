@@ -1367,6 +1367,77 @@ export function convertCommaDecimals(data: TableData): TableData {
 
 // ── Clipboard ──────────────────────────────────────────────────────────
 
+/** The internal clipboard flavour (bug 129): the copied cells exactly as
+ *  stored — no title header, no row-title column, no decimal-separator
+ *  conversion — so an in-app paste is loss-free whatever the Clipboard
+ *  preferences say. The `text/plain` TSV and `text/html` table stay
+ *  formatted per Preferences for external apps. Written by the grid's
+ *  onCopy, read back by ⌘V / Paste Transposed / Paste Special; the native
+ *  clipboard read (`read_clipboard_formats` in main.rs) fetches it with
+ *  `pbpaste -Prefer` so menu-driven pastes see it too. */
+export const TITER_CELLS_MIME = "application/x-titer-cells";
+
+/** The copied range as the internal payload: JSON of the stored cells. */
+export function toTiterCells(data: TableData, range: Range): string {
+  const block: Cell[][] = [];
+  for (let r = range.r0; r <= Math.min(range.r1, data.rows.length - 1); r++) {
+    const row: Cell[] = [];
+    for (let c = range.c0; c <= Math.min(range.c1, data.columns.length - 1); c++) {
+      row.push(data.rows[r]?.[c] ?? null);
+    }
+    block.push(row);
+  }
+  return JSON.stringify(block);
+}
+
+/** Parses an internal payload back into a cell block; null when the text
+ *  is not one (foreign clipboard, truncated write) — callers fall back to
+ *  the text/HTML formats. Strict about shape: a block is rows of stored
+ *  cells, strings or null, nothing else. */
+export function parseTiterCells(payload: string | null): Cell[][] | null {
+  if (payload === null || payload === "") return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(payload);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed)) return null;
+  const block: Cell[][] = [];
+  for (const row of parsed) {
+    if (!Array.isArray(row)) return null;
+    const cells: Cell[] = [];
+    for (const cell of row) {
+      if (cell !== null && typeof cell !== "string") return null;
+      cells.push(cell);
+    }
+    block.push(cells);
+  }
+  return block.length ? block : null;
+}
+
+// The last copy this window wrote, keyed by the exact text and HTML that
+// went onto the clipboard with it (bug 129): a same-window fallback for
+// menu-driven pastes when the pasteboard drops the internal flavour —
+// `pbpaste -Prefer` can only fetch a flavour the pasteboard kept, and a
+// webview-written custom flavour is not guaranteed to survive it. The
+// match is byte-exact on both formats, so a foreign clipboard that merely
+// looks similar can never claim another copy's cells.
+let lastCopy: { text: string; html: string; cells: string } | null = null;
+
+/** Remembers the copy the grid just wrote, for `copiedCellsFor`. */
+export function rememberCopiedCells(text: string, html: string, cells: string): void {
+  lastCopy = { text, html, cells };
+}
+
+/** The remembered internal payload, when the clipboard still holds exactly
+ *  the copy it was remembered with — null otherwise (including when
+ *  nothing was copied in this window, or the clipboard holds text only). */
+export function copiedCellsFor(text: string, html: string | null): string | null {
+  if (lastCopy === null || html === null) return null;
+  return lastCopy.text === text && lastCopy.html === html ? lastCopy.cells : null;
+}
+
 /** Stored cells of `range` as tab-separated text, the format Excel and Numbers exchange.
  *  Values keep full precision — a decimal-places setting never rounds them — and
  *  numeric cells take the decimal separator. The clipboard options (seq 225
@@ -1381,6 +1452,9 @@ export function toTSV(
 ): string {
   const lines: string[] = [];
   const quote = (shown: string) => (/[\t\n"]/.test(shown) ? `"${shown.replace(/"/g, '""')}"` : shown);
+  // Numeric cells take the decimal separator — the row-title cell (column 0)
+  // included (bug 129: it used to go out raw, disagreeing with toHTMLTable).
+  const shown = (v: string) => (v !== "" && separator === "," && parseCell(v) !== null ? v.replace(".", ",") : v);
   if (options.includeColumnTitles) {
     const head: string[] = [];
     for (let c = range.c0; c <= Math.min(range.c1, data.columns.length - 1); c++) {
@@ -1392,11 +1466,10 @@ export function toTSV(
   }
   for (let r = range.r0; r <= Math.min(range.r1, data.rows.length - 1); r++) {
     const cells: string[] = [];
-    if (options.includeRowTitles && range.c0 > 0) cells.push(quote(data.rows[r]?.[0] ?? ""));
+    if (options.includeRowTitles && range.c0 > 0) cells.push(quote(shown(data.rows[r]?.[0] ?? "")));
     for (let c = range.c0; c <= Math.min(range.c1, data.columns.length - 1); c++) {
       const v = data.rows[r]?.[c] ?? "";
-      const shown = v !== "" && separator === "," && parseCell(v) !== null ? v.replace(".", ",") : v;
-      cells.push(quote(shown));
+      cells.push(quote(shown(v)));
     }
     lines.push(cells.join("\t"));
   }
@@ -1412,12 +1485,14 @@ function columnTitleForCopy(data: TableData, c: number, name: string): string {
 }
 
 /** The copied cells as a real HTML table (seq 430, Prism E3.5): Word, Excel
- *  and other apps paste it as a table instead of unformatted text. The header
- *  row carries the copied columns' names, exactly as the grid shows them
- *  (a grouped sub-column shows only its part after the group prefix); the
- *  cells match the TSV form — full precision, decimal separator applied —
- *  and names and values are HTML-escaped. The plain-text TSV form stays the
- *  primary copy; this rides alongside it on the clipboard. */
+ *  and other apps paste it as a table instead of unformatted text. With the
+ *  column-titles option on, the header row carries the copied columns'
+ *  names, exactly as the grid shows them (a grouped sub-column shows only
+ *  its part after the group prefix); with it off there is no header row
+ *  (bug 129). The cells match the TSV form — full precision, decimal
+ *  separator applied — and names and values are HTML-escaped. The
+ *  plain-text TSV form stays the primary copy; this rides alongside it on
+ *  the clipboard. */
 export function toHTMLTable(
   data: TableData,
   range: Range,
@@ -1430,10 +1505,12 @@ export function toHTMLTable(
   const nested = isNested(data);
   const grouped = isGrouped(data) || nested;
   const lead = leadOf(data);
-  // The header row is the table's structure (seq 430): it always carries
-  // the copied columns' names. The row-titles option (seq 225 remainder
-  // L10) adds the row titles as a leading cell when the selection starts
-  // past column 0 — with an empty header cell above them.
+  // The header row follows the column-titles option (bug 129): with it off
+  // there is no <thead> at all, so an external paste gets no titles —
+  // matching the TSV form, which omits the header line too. The row-titles
+  // option (seq 225 remainder L10) adds the row titles as a leading cell
+  // when the selection starts past column 0 — with an empty header cell
+  // above them, when there is a header.
   const head: string[] = [];
   if (options.includeRowTitles && range.c0 > 0) head.push("<th></th>");
   for (let c = range.c0; c <= c1; c++) {
@@ -1449,7 +1526,8 @@ export function toHTMLTable(
     for (let c = range.c0; c <= c1; c++) cells.push(`<td>${esc(shown(data.rows[r]?.[c] ?? ""))}</td>`);
     rows.push(`<tr>${cells.join("")}</tr>`);
   }
-  return `<table><thead><tr>${head.join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
+  const thead = options.includeColumnTitles ? `<thead><tr>${head.join("")}</tr></thead>` : "";
+  return `<table>${thead}<tbody>${rows.join("")}</tbody></table>`;
 }
 
 /** Parses tab-separated text, including Excel's quoted cells (with tabs or line breaks inside). */
@@ -1581,11 +1659,22 @@ export function parseClipboardHTML(html: string, manyDigits: boolean): Cell[][] 
   return rows;
 }
 
-/** The pasted block from the clipboard's two formats: the older text format
- *  parses the plain text; otherwise the HTML table wins when there is one,
- *  falling back to the text when the HTML carries no table. */
-export function pasteSpecialBlock(html: string | null, text: string, opts: PasteSpecialOptions): Cell[][] {
-  if (opts.olderTextFormat || html === null) return parseTSV(text);
+/** The pasted block from the clipboard's formats: the older text format
+ *  parses the plain text (an explicit choice for it bypasses the internal
+ *  payload); otherwise the internal payload wins when it is there (bug
+ *  129 — it already carries the full-precision values many-digits wants,
+ *  with no titles to strip); otherwise the HTML table wins when there is
+ *  one, falling back to the text when the HTML carries no table. */
+export function pasteSpecialBlock(
+  html: string | null,
+  text: string,
+  opts: PasteSpecialOptions,
+  cellsPayload: string | null = null,
+): Cell[][] {
+  if (opts.olderTextFormat) return parseTSV(text);
+  const cells = parseTiterCells(cellsPayload);
+  if (cells !== null) return cells;
+  if (html === null) return parseTSV(text);
   const fromHtml = parseClipboardHTML(html, opts.manyDigits);
   return fromHtml.length ? fromHtml : parseTSV(text);
 }
@@ -1663,12 +1752,22 @@ export function clearSavedPasteSpecialOptions(): void {
 }
 
 /** The block a plain Ctrl+V pastes under the remembered Paste Special
- *  options: with many-digits on, the HTML clipboard's full-precision x:num
- *  values win (as the Paste Special dialog does); otherwise the plain text,
- *  exactly as before — a remembered older-text option changes nothing here,
+ *  options: the internal payload wins when it is there (bug 129 — the
+ *  copied cells exactly, no titles to mistake for data); otherwise, with
+ *  many-digits on, the HTML clipboard's full-precision x:num values win
+ *  (as the Paste Special dialog does); otherwise the plain text, exactly
+ *  as before — a remembered older-text option changes nothing here,
  *  because plain text is what Ctrl+V always pasted. With both options off
- *  (Prism's defaults) this is byte-identical to `parseTSV(text)`. */
-export function plainPasteBlock(html: string | null, text: string, opts: PasteSpecialOptions): Cell[][] {
+ *  (Prism's defaults) and no payload, this is byte-identical to
+ *  `parseTSV(text)`. */
+export function plainPasteBlock(
+  html: string | null,
+  text: string,
+  opts: PasteSpecialOptions,
+  cellsPayload: string | null = null,
+): Cell[][] {
+  const cells = parseTiterCells(cellsPayload);
+  if (cells !== null) return cells;
   if (!opts.manyDigits) return parseTSV(text);
   return pasteSpecialBlock(html, text, opts);
 }

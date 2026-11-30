@@ -210,6 +210,7 @@ import {
   columnsInserted,
   convertColumnToNested,
   convertCommaDecimals,
+  copiedCellsFor,
   defaultPasteSpecialOptions,
   defaultRowGroups,
   deleteColumns,
@@ -224,12 +225,14 @@ import {
   newNestedTable,
   newTable,
   parseClipboardHTML,
+  parseTiterCells,
   pasteNames,
   pasteSpecialBlock,
   plainPasteBlock,
   permuteColumns,
   regroupLoses,
   regroupTable,
+  rememberCopiedCells,
   removeRowGroup,
   renameColumn,
   renameGroup,
@@ -244,7 +247,9 @@ import {
   setRowGroupCount,
   setRowGroupName,
   toggleExcluded,
+  TITER_CELLS_MIME,
   toHTMLTable,
+  toTiterCells,
   toTSV,
   transposeBlock,
   writeBlock,
@@ -10659,10 +10664,16 @@ check("copy-430: grid copy writes a real HTML table alongside the TSV text", () 
   };
   // The TSV form is unchanged — other consumers depend on it.
   strictEqual(toTSV(t, { r0: 0, r1: 1, c0: 0, c1: 2 }), "r1\t1.23456\t2.5\nr2\t3.14159\t4");
-  const html = toHTMLTable(t, { r0: 0, r1: 1, c0: 0, c1: 2 });
+  const html = toHTMLTable(t, { r0: 0, r1: 1, c0: 0, c1: 2 }, ".", { includeColumnTitles: true, includeRowTitles: false });
   // A real table: a header row names the copied columns, body rows carry the cells.
   ok(html.startsWith("<table>") && html.endsWith("</table>"), "HTML form is a table fragment");
   ok(html.includes("<th>Title</th><th>A</th><th>B</th>"), "header row names the copied columns");
+  // The header row follows the column-titles option (bug 129): with it off
+  // there is no <thead> at all, matching the TSV form's missing header line.
+  ok(
+    !toHTMLTable(t, { r0: 0, r1: 1, c0: 0, c1: 2 }).includes("<thead>"),
+    "no header row when column titles are off",
+  );
   ok(html.includes("<td>r1</td><td>1.23456</td><td>2.5</td>"), "first row carries the cells");
   ok(html.includes("<td>r2</td><td>3.14159</td><td>4</td>"), "second row carries the cells");
   // Full precision, like the TSV form — a decimal-places setting never rounds.
@@ -10677,7 +10688,7 @@ check("copy-430: grid copy writes a real HTML table alongside the TSV text", () 
     "HTML renders the separator",
   );
   const tricky: TableData = { columns: ["Title", "A&B"], rows: [["a<b", "1<2"]] };
-  const th = toHTMLTable(tricky, { r0: 0, r1: 0, c0: 0, c1: 1 });
+  const th = toHTMLTable(tricky, { r0: 0, r1: 0, c0: 0, c1: 1 }, ".", { includeColumnTitles: true, includeRowTitles: false });
   ok(
     th.includes("<th>A&amp;B</th>") && th.includes("<td>a&lt;b</td>") && th.includes("<td>1&lt;2</td>"),
     "names and values are escaped",
@@ -10685,7 +10696,7 @@ check("copy-430: grid copy writes a real HTML table alongside the TSV text", () 
   // A sub-range copies only its columns, and a grouped table's header shows
   // the sub-column part the grid shows, not the "Group: R1" storage name.
   ok(
-    toHTMLTable(t, { r0: 0, r1: 0, c0: 1, c1: 2 }).includes("<th>A</th><th>B</th>"),
+    toHTMLTable(t, { r0: 0, r1: 0, c0: 1, c1: 2 }, ".", { includeColumnTitles: true, includeRowTitles: false }).includes("<th>A</th><th>B</th>"),
     "sub-range header names only its columns",
   );
   const grouped: TableData = {
@@ -10695,26 +10706,29 @@ check("copy-430: grid copy writes a real HTML table alongside the TSV text", () 
     replicates: 2,
   };
   ok(
-    toHTMLTable(grouped, { r0: 0, r1: 0, c0: 0, c1: 2 }).includes("<th>Title</th><th>R1</th><th>R2</th>"),
+    toHTMLTable(grouped, { r0: 0, r1: 0, c0: 0, c1: 2 }, ".", { includeColumnTitles: true, includeRowTitles: false }).includes(
+      "<th>Title</th><th>R1</th><th>R2</th>",
+    ),
     "grouped header shows the sub-column part",
   );
   // The grid wires both forms onto the clipboard on copy.
   const gridSrc = readFileSync("src/views/tables/grid.tsx", "utf8");
   ok(
-    gridSrc.includes('setData("text/html", toHTMLTable(data, range, separator))'),
+    gridSrc.includes("toHTMLTable(data, range, separator)") && gridSrc.includes('setData("text/html", html)'),
     "grid sets the HTML form on copy",
   );
   ok(
-    gridSrc.includes('setData("text/plain", toTSV(data, range, separator))'),
+    gridSrc.includes("toTSV(data, range, separator)") && gridSrc.includes('setData("text/plain", tsv)'),
     "grid still sets the TSV form",
   );
 });
 
 // ── Paste Special spurious header row (bug-report 54) ───────────────────
-// toHTMLTable writes the column names in a <thead> header row; Paste
-// Special prefers the HTML clipboard, so parseClipboardHTML must treat
-// that thead as a header, not data — a round-trip otherwise pastes the
-// column names as row 0. A foreign Excel-style thead is likewise a header.
+// With the column-titles option on, toHTMLTable writes the column names in
+// a <thead> header row; Paste Special prefers the HTML clipboard, so
+// parseClipboardHTML must treat that thead as a header, not data — a
+// round-trip otherwise pastes the column names as row 0. A foreign
+// Excel-style thead is likewise a header.
 check("paste-54: a thead header row is not pasted as data", () => {
   const t: TableData = {
     columns: ["Title", "A", "B"],
@@ -10723,10 +10737,13 @@ check("paste-54: a thead header row is not pasted as data", () => {
       ["r2", "30", "40"],
     ],
   };
-  deepStrictEqual(parseClipboardHTML(toHTMLTable(t, { r0: 0, r1: 1, c0: 0, c1: 2 }), false), [
-    ["r1", "10", "20"],
-    ["r2", "30", "40"],
-  ]);
+  deepStrictEqual(
+    parseClipboardHTML(toHTMLTable(t, { r0: 0, r1: 1, c0: 0, c1: 2 }, ".", { includeColumnTitles: true, includeRowTitles: false }), false),
+    [
+      ["r1", "10", "20"],
+      ["r2", "30", "40"],
+    ],
+  );
   // A thead from elsewhere (Excel-style HTML) is a header too.
   deepStrictEqual(
     parseClipboardHTML(
@@ -10753,6 +10770,139 @@ check("paste-54: a malformed numeric entity pastes as U+FFFD, not a RangeError",
     [["\uFFFD", "\uFFFD", "\uFFFD", "\uFFFD"]],
   );
   deepStrictEqual(parseClipboardHTML("<table><tr><td>&#65;&#x42;</td></tr></table>", false), [["AB"]]);
+});
+
+// ── Clipboard title options (BUG-REPORT #129) ───────────────────────────
+// With "Include column titles when copying" on, toTSV prepends a header
+// line that in-app paste used to parse verbatim as cell data — the column
+// title landed in the first target cell and every row shifted down by 1.
+// With "Include row titles" on and the range past column 0, both writers
+// prepended column 0 into the data rows, shifting every pasted column
+// right by 1; toTSV also wrote the row title raw, without the decimal
+// separator toHTMLTable applies. The fix carries the copied cells exactly
+// as an internal payload (application/x-titer-cells) for in-app paste,
+// while the text/HTML forms stay formatted per Preferences for external
+// apps; toHTMLTable gates <thead> on the column-titles option, and toTSV
+// applies the separator to the row-title cell too.
+check("bug-129: clipboard title options don't corrupt in-app paste", () => {
+  const t: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["r1", "10"],
+      ["r2", "20"],
+      ["r3", "30"],
+    ],
+  };
+  const range = { r0: 0, r1: 2, c0: 1, c1: 1 };
+  const titlesOn = { includeColumnTitles: true, includeRowTitles: false };
+  const noTitles = { includeColumnTitles: false, includeRowTitles: false };
+  const plainOpts = { olderTextFormat: false, manyDigits: false };
+
+  // The brief's pin repro: copy A1:A3 (10, 20, 30) with column titles on,
+  // paste into B1 — B1 gets 10, not the title "A", with no row shift.
+  const tsv = toTSV(t, range, ".", titlesOn);
+  strictEqual(tsv, "A\n10\n20\n30", "external TSV keeps the header line for other apps");
+  const cells = toTiterCells(t, range);
+  strictEqual(cells, '[["10"],["20"],["30"]]', "internal payload carries the cells exactly");
+  deepStrictEqual(parseTiterCells(cells), [["10"], ["20"], ["30"]]);
+  deepStrictEqual(
+    plainPasteBlock(null, tsv, plainOpts, cells),
+    [["10"], ["20"], ["30"]],
+    "paste with the payload lands 10 first, no shift",
+  );
+  // Without the payload the titled text still parses verbatim — that is
+  // why the payload exists, not a second bug: foreign titled text has no
+  // header to strip.
+  deepStrictEqual(plainPasteBlock(null, tsv, plainOpts), [["A"], ["10"], ["20"], ["30"]]);
+  // Paste Transposed through the same payload keeps the values in order.
+  deepStrictEqual(transposeBlock(parseTiterCells(cells)!), [["10", "20", "30"]]);
+
+  // Row titles on, range past column 0: the TSV row-title cell takes the
+  // decimal separator, and the paste lands the data, not the row title.
+  const t2: TableData = {
+    columns: ["Title", "A"],
+    rows: [
+      ["1.5", "10"],
+      ["2.5", "20"],
+    ],
+  };
+  const rowRange = { r0: 0, r1: 1, c0: 1, c1: 1 };
+  const rowTitles = { includeColumnTitles: false, includeRowTitles: true };
+  strictEqual(toTSV(t2, rowRange, ",", rowTitles), "1,5\t10\n2,5\t20");
+  strictEqual(
+    toHTMLTable(t2, rowRange, ",", rowTitles).includes("<td>1,5</td>"),
+    true,
+    "HTML agrees with TSV on the row-title separator",
+  );
+  deepStrictEqual(
+    plainPasteBlock(null, toTSV(t2, rowRange, ".", rowTitles), plainOpts, toTiterCells(t2, rowRange)),
+    [["10"], ["20"]],
+    "row-title paste lands 10 first, no column shift",
+  );
+
+  // <thead> follows the column-titles option; Paste Special honours the
+  // payload unless the older-text format is explicitly chosen.
+  ok(!toHTMLTable(t, range, ".", noTitles).includes("<thead>"), "no thead when titles are off");
+  ok(
+    toHTMLTable(t, range, ".", titlesOn).includes("<thead><tr><th>A</th></tr></thead>"),
+    "thead with the header when titles are on",
+  );
+  const html = toHTMLTable(t, range, ".", titlesOn);
+  deepStrictEqual(
+    pasteSpecialBlock(html, tsv, plainOpts, cells),
+    [["10"], ["20"], ["30"]],
+    "Paste Special with the payload lands the data",
+  );
+  deepStrictEqual(
+    pasteSpecialBlock(html, tsv, { olderTextFormat: true, manyDigits: false }, cells),
+    [["A"], ["10"], ["20"], ["30"]],
+    "older-text format explicitly takes the titled text",
+  );
+
+  // The payload is strict about shape: anything else falls back to text.
+  strictEqual(parseTiterCells(null), null);
+  strictEqual(parseTiterCells(""), null);
+  strictEqual(parseTiterCells("not json"), null);
+  strictEqual(parseTiterCells("[1]"), null);
+  strictEqual(parseTiterCells('[["ok", 5]]'), null);
+  strictEqual(parseTiterCells("[]"), null);
+
+  // The remembered copy is a same-window fallback for menu-driven pastes:
+  // it answers only when the clipboard still holds exactly the copy it
+  // was remembered with.
+  rememberCopiedCells(tsv, html, cells);
+  strictEqual(copiedCellsFor(tsv, html), cells);
+  strictEqual(copiedCellsFor("other text", html), null);
+  strictEqual(copiedCellsFor(tsv, null), null);
+  strictEqual(copiedCellsFor(tsv, "<table></table>"), null);
+
+  // The wiring: the grid writes the payload on copy and reads it on paste,
+  // the native read fetches it from the pasteboard, and the shell reads it
+  // with pbpaste -Prefer.
+  const gridSrc = readFileSync("src/views/tables/grid.tsx", "utf8");
+  ok(
+    gridSrc.includes('setData(TITER_CELLS_MIME, cells)') || gridSrc.includes("setData(TITER_CELLS_MIME,"),
+    "grid doesn't write the internal payload on copy",
+  );
+  ok(
+    gridSrc.includes("getData(TITER_CELLS_MIME)"),
+    "grid doesn't read the internal payload on paste",
+  );
+  ok(
+    gridSrc.includes("parseTiterCells(clip.cells)"),
+    "Paste Transposed doesn't prefer the internal payload",
+  );
+  const nativeSrc = readFileSync("src/native.ts", "utf8");
+  ok(
+    nativeSrc.includes("cells: string | null") && nativeSrc.includes('"read_clipboard_formats"'),
+    "native read doesn't return the internal payload",
+  );
+  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  ok(
+    mainRs.includes('flavour(&["-Prefer", "application/x-titer-cells"])'),
+    "shell doesn't read the internal flavour with pbpaste -Prefer",
+  );
+  strictEqual(TITER_CELLS_MIME, "application/x-titer-cells");
 });
 
 check("seq 220: MCP update-graph accepts a number format and rejects a bad one", () => {
@@ -25423,115 +25573,129 @@ check("seq 296: MCP copies a graph/figure image to the clipboard at the requeste
 
 check("seq 430: MCP copies a table to the clipboard as a real HTML table (titer_copy_table)", async () => {
   const { executeCopyTable } = await import("../src/store/mcp-export");
-  // A stub clipboard: the node harness has no pasteboard, so the write
-  // is captured — the job's own logic (target resolution, both forms
-  // built from the grid's serializers, write-after-build, error leaves
-  // clipboard untouched) is what this pins. The real pasteboard write
-  // + a live paste into Word are Mac proof.
-  const data = {
-    columns: ["Title", "A", "B"],
-    rows: [
-      ["r1", "1.5", "2"],
-      ["r2", "3", "4"],
-    ],
+  // The MCP copy follows the Clipboard preferences like the grid's Cmd+C
+  // (bug 129): the harness has no saved preferences, so install titles-on
+  // for this check — the header row below is the titles-on form. Restored
+  // in `finally` so no later check inherits it.
+  const clipStore = new Map<string, string>();
+  clipStore.set("titer.clipboard-options", JSON.stringify({ includeColumnTitles: true, includeRowTitles: false }));
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => clipStore.get(k) ?? null,
+    setItem: (k: string, v: string) => void clipStore.set(k, v),
   };
-  const tableNode = { id: "t1", type: "table", name: "Data 1", parentId: null, data };
-  const graphNode = { id: "g1", type: "graph", name: "Dose response", parentId: null };
-  const state = (active: string | null) => ({
-    nodes: { t1: tableNode, g1: graphNode },
-    rootOrder: ["t1", "g1"],
-    childOrder: { t1: [], g1: [] },
-    activeNodeId: active,
-  });
-  const written: { tsv: string; html: string }[] = [];
-  const deps = (active: string | null, overrides: Record<string, unknown> = {}) => ({
-    getState: () => state(active),
-    clipboard: {
-      writePng: async () => {},
-      writeTable: async (tsv: string, html: string) => {
-        written.push({ tsv, html });
-      },
-    },
-    ...overrides,
-  });
-  const job = (args: unknown) => ({ job_id: "j1", project_id: "p", action: "copy-table", args, status: "queued" });
-  const range = { r0: 0, r1: 1, c0: 0, c1: 2 };
-
-  // A table id copies the whole table: the TSV text plus a real HTML
-  // table — the same two forms the grid's Cmd+C writes.
-  const out = await executeCopyTable(job({ table_id: "t1" }) as never, deps("t1") as never);
-  strictEqual(written.length, 1);
-  strictEqual(written[0]!.tsv, toTSV(data as never, range));
-  strictEqual(written[0]!.html, toHTMLTable(data as never, range));
-  ok(written[0]!.html.startsWith("<table>"), "HTML form is a table fragment");
-  ok(written[0]!.html.includes("<th>Title</th><th>A</th><th>B</th>"), "header row names the columns");
-  ok(written[0]!.html.includes("<td>r1</td><td>1.5</td><td>2</td>"), "first row carries the cells");
-  strictEqual((out.result as { table_id: string }).table_id, "t1");
-  strictEqual((out.result as { format: string }).format, "tsv+html");
-  strictEqual((out.result as { rows: number }).rows, 2);
-  strictEqual((out.result as { columns: number }).columns, 3);
-  // No id: the active table is copied.
-  await executeCopyTable(job({}) as never, deps("t1") as never);
-  strictEqual(written.length, 2);
-  strictEqual(written[1]!.tsv, toTSV(data as never, range));
-
-  // The dispatcher routes the job, threading the clipboard dep.
-  const routed = await executeJob(job({ table_id: "t1" }) as never, {
-    getState: () => state("t1"),
-    cacheAnalysisResult: () => {},
-    clipboard: {
-      writePng: async () => {},
-      writeTable: async (tsv: string, html: string) => {
-        written.push({ tsv, html });
-      },
-    },
-  } as never);
-  strictEqual((routed.result as { table_id: string }).table_id, "t1");
-  strictEqual(written.length, 3);
-
-  // Every error leaves the clipboard untouched — nothing new written.
-  await rejects(executeCopyTable(job({ table_id: "nope" }) as never, deps("t1") as never), /has no table with id/);
-  await rejects(executeCopyTable(job({}) as never, deps("g1") as never), /not a table/);
-  await rejects(executeCopyTable(job({}) as never, deps(null) as never), /needs table_id/);
-  await rejects(
-    executeCopyTable(job({ table_id: "t1" }) as never, deps("t1", {
+  try {
+    // A stub clipboard: the node harness has no pasteboard, so the write
+    // is captured — the job's own logic (target resolution, both forms
+    // built from the grid's serializers, write-after-build, error leaves
+    // clipboard untouched) is what this pins. The real pasteboard write
+    // + a live paste into Word are Mac proof.
+    const data = {
+      columns: ["Title", "A", "B"],
+      rows: [
+        ["r1", "1.5", "2"],
+        ["r2", "3", "4"],
+      ],
+    };
+    const tableNode = { id: "t1", type: "table", name: "Data 1", parentId: null, data };
+    const graphNode = { id: "g1", type: "graph", name: "Dose response", parentId: null };
+    const state = (active: string | null) => ({
+      nodes: { t1: tableNode, g1: graphNode },
+      rootOrder: ["t1", "g1"],
+      childOrder: { t1: [], g1: [] },
+      activeNodeId: active,
+    });
+    const written: { tsv: string; html: string }[] = [];
+    const deps = (active: string | null, overrides: Record<string, unknown> = {}) => ({
+      getState: () => state(active),
       clipboard: {
         writePng: async () => {},
-        writeTable: async () => {
-          throw new Error("clipboard write denied");
+        writeTable: async (tsv: string, html: string) => {
+          written.push({ tsv, html });
         },
       },
-    }) as never),
-    /clipboard write denied/,
-  );
-  strictEqual(written.length, 3);
+      ...overrides,
+    });
+    const job = (args: unknown) => ({ job_id: "j1", project_id: "p", action: "copy-table", args, status: "queued" });
+    const range = { r0: 0, r1: 1, c0: 0, c1: 2 };
 
-  // The wiring: the tool is registered in Rust (export group), the
-  // dispatcher has the branch, and the coverage audit covers seq 430.
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
-  ok(mcp.includes('name = "titer_copy_table"'), "Rust must register titer_copy_table");
-  ok(mcp.includes("pub struct CopyTableArgs"), "Rust must take copy-table args");
-  ok(mcp.includes('"copy-table"'), "Rust must enqueue the copy-table job");
-  ok(mcp.includes('"titer_copy_table",'), "the export allowlist group must include the new tool");
-  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
-  ok(dispatch.includes('case "copy-table":'), "the dispatcher must route copy-table");
-  const coverage = readFileSync("tests/mcp-coverage-180.ts", "utf8");
-  ok(coverage.includes('item: "430"'), "the coverage audit must carry a seq 430 row");
-  // The clipboard write is NATIVE, not the webview clipboard: the
-  // webview's navigator.clipboard.write refuses without a user gesture
-  // (NotAllowedError) and the MCP path has none. The default
-  // ClipboardIo must go through the copy_table_to_clipboard Tauri
-  // command (temp TSV + HTML files + osascript, one pasteboard item),
-  // registered in main.rs.
-  const native = readFileSync("src/native.ts", "utf8");
-  ok(native.includes('invoke<void>("copy_table_to_clipboard"'), "native.ts must invoke copy_table_to_clipboard");
-  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
-  ok(mainRs.includes("async fn copy_table_to_clipboard(tsv_path: String, html_path: String)"), "main.rs must define the copy_table_to_clipboard command");
-  ok(mainRs.includes("copy_table_to_clipboard,"), "main.rs must register copy_table_to_clipboard in the invoke handler");
-  ok(mainRs.includes("'public.utf8-plain-text'"), "the shell must put the TSV on the pasteboard as plain text");
-  ok(mainRs.includes("'public.html'"), "the shell must put the HTML table on the pasteboard as HTML");
-  const mcpExport = readFileSync("src/store/mcp-export.ts", "utf8");
-  ok(mcpExport.includes("writeTable: (tsv, html) => copyTableToClipboard(tsv, html)"), "defaultClipboardIo must use the native table copy");
+    // A table id copies the whole table: the TSV text plus a real HTML
+    // table — the same two forms the grid's Cmd+C writes.
+    const out = await executeCopyTable(job({ table_id: "t1" }) as never, deps("t1") as never);
+    strictEqual(written.length, 1);
+    strictEqual(written[0]!.tsv, toTSV(data as never, range));
+    strictEqual(written[0]!.html, toHTMLTable(data as never, range));
+    ok(written[0]!.html.startsWith("<table>"), "HTML form is a table fragment");
+    ok(written[0]!.html.includes("<th>Title</th><th>A</th><th>B</th>"), "header row names the columns");
+    ok(written[0]!.html.includes("<td>r1</td><td>1.5</td><td>2</td>"), "first row carries the cells");
+    strictEqual((out.result as { table_id: string }).table_id, "t1");
+    strictEqual((out.result as { format: string }).format, "tsv+html");
+    strictEqual((out.result as { rows: number }).rows, 2);
+    strictEqual((out.result as { columns: number }).columns, 3);
+    // No id: the active table is copied.
+    await executeCopyTable(job({}) as never, deps("t1") as never);
+    strictEqual(written.length, 2);
+    strictEqual(written[1]!.tsv, toTSV(data as never, range));
+
+    // The dispatcher routes the job, threading the clipboard dep.
+    const routed = await executeJob(job({ table_id: "t1" }) as never, {
+      getState: () => state("t1"),
+      cacheAnalysisResult: () => {},
+      clipboard: {
+        writePng: async () => {},
+        writeTable: async (tsv: string, html: string) => {
+          written.push({ tsv, html });
+        },
+      },
+    } as never);
+    strictEqual((routed.result as { table_id: string }).table_id, "t1");
+    strictEqual(written.length, 3);
+
+    // Every error leaves the clipboard untouched — nothing new written.
+    await rejects(executeCopyTable(job({ table_id: "nope" }) as never, deps("t1") as never), /has no table with id/);
+    await rejects(executeCopyTable(job({}) as never, deps("g1") as never), /not a table/);
+    await rejects(executeCopyTable(job({}) as never, deps(null) as never), /needs table_id/);
+    await rejects(
+      executeCopyTable(job({ table_id: "t1" }) as never, deps("t1", {
+        clipboard: {
+          writePng: async () => {},
+          writeTable: async () => {
+            throw new Error("clipboard write denied");
+          },
+        },
+      }) as never),
+      /clipboard write denied/,
+    );
+    strictEqual(written.length, 3);
+
+    // The wiring: the tool is registered in Rust (export group), the
+    // dispatcher has the branch, and the coverage audit covers seq 430.
+    const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+    ok(mcp.includes('name = "titer_copy_table"'), "Rust must register titer_copy_table");
+    ok(mcp.includes("pub struct CopyTableArgs"), "Rust must take copy-table args");
+    ok(mcp.includes('"copy-table"'), "Rust must enqueue the copy-table job");
+    ok(mcp.includes('"titer_copy_table",'), "the export allowlist group must include the new tool");
+    const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+    ok(dispatch.includes('case "copy-table":'), "the dispatcher must route copy-table");
+    const coverage = readFileSync("tests/mcp-coverage-180.ts", "utf8");
+    ok(coverage.includes('item: "430"'), "the coverage audit must carry a seq 430 row");
+    // The clipboard write is NATIVE, not the webview clipboard: the
+    // webview's navigator.clipboard.write refuses without a user gesture
+    // (NotAllowedError) and the MCP path has none. The default
+    // ClipboardIo must go through the copy_table_to_clipboard Tauri
+    // command (temp TSV + HTML files + osascript, one pasteboard item),
+    // registered in main.rs.
+    const native = readFileSync("src/native.ts", "utf8");
+    ok(native.includes('invoke<void>("copy_table_to_clipboard"'), "native.ts must invoke copy_table_to_clipboard");
+    const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+    ok(mainRs.includes("async fn copy_table_to_clipboard(tsv_path: String, html_path: String)"), "main.rs must define the copy_table_to_clipboard command");
+    ok(mainRs.includes("copy_table_to_clipboard,"), "main.rs must register copy_table_to_clipboard in the invoke handler");
+    ok(mainRs.includes("'public.utf8-plain-text'"), "the shell must put the TSV on the pasteboard as plain text");
+    ok(mainRs.includes("'public.html'"), "the shell must put the HTML table on the pasteboard as HTML");
+    const mcpExport = readFileSync("src/store/mcp-export.ts", "utf8");
+    ok(mcpExport.includes("writeTable: (tsv, html) => copyTableToClipboard(tsv, html)"), "defaultClipboardIo must use the native table copy");
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
 });
 
 // ── Analyses ─────────────────────────────────────────────────────────────
