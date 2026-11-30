@@ -50355,13 +50355,25 @@ check("every axis setting the Format panel offers changes the graph, and no othe
         const k = (shown === "x") === !horizontal ? "x" : "y";
         const changes = (patch: Partial<GraphOptions>) => axesDrawn(type, { ...options, ...patch }) !== drawn;
         const what = `${type} (${rowsAt}) ${shown.toUpperCase()}`;
-        strictEqual(changes({ [`${k}Scale`]: "log10" }), kind === "scale", `${what}: its scale`);
+        // The scale probe must use a scale that differs from the graph's
+        // default (a forest plot defaults to Log10, BUG-REPORT #132 —
+        // patching it to Log10 changes nothing, which says nothing about
+        // the control). The step input is offered only while the axis is
+        // linear: AxisRange hides it on a log axis, so a log-default axis
+        // owes no step change.
+        const scaleKey = `${k}Scale` as "xScale" | "yScale";
+        const otherScale = options[scaleKey] === "log10" ? "linear" : "log10";
+        strictEqual(changes({ [scaleKey]: otherScale }), kind === "scale", `${what}: its scale`);
         strictEqual(
           changes({ [`${k}Min`]: 0.5, [`${k}Max`]: 40 }),
           kind === "scale" || kind === "range",
           `${what}: its range`,
         );
-        strictEqual(changes({ [`${k}Step`]: 2 }), kind === "scale" || kind === "range", `${what}: its step`);
+        strictEqual(
+          changes({ [`${k}Step`]: 2 }),
+          (kind === "scale" || kind === "range") && options[scaleKey] === "linear",
+          `${what}: its step`,
+        );
       }
     }
   }
