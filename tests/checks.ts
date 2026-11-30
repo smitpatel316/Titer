@@ -46624,6 +46624,42 @@ check("import-567: a self-closing <si/> keeps later shared strings aligned and <
   deepStrictEqual(parsed.sheet.rows, [["Alpha", "Beta", "", "Gamma", "東京"]]);
 });
 
+// BUG-REPORT #95 (closeout): the shared-strings regex let a self-closing
+// <si> with a space (`<si />`) or attributes (`<si foo="1"/>`) swallow the
+// next <si> — the greedy `[^>]*` ate the `/`, so the entry took the next
+// string's text and every later index shifted off by one. And an inlineStr
+// cell concatenated every <t> run, including <rPh> phonetic-guide runs.
+check("import-567b: a self-closing <si /> or <si foo=\"1\"/> keeps later shared strings aligned, and inlineStr <rPh> runs are stripped", async () => {
+  const xlsx = async (sheetXml: string, sharedStrings?: string): Promise<Uint8Array> => {
+    const zip = new JSZip();
+    zip.file(
+      "xl/workbook.xml",
+      `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    );
+    zip.file(
+      "xl/_rels/workbook.xml.rels",
+      `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    );
+    zip.file(
+      "xl/styles.xml",
+      `<?xml version="1.0"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cellXfs><xf numFmtId="0"/></cellXfs></styleSheet>`,
+    );
+    zip.file("xl/worksheets/sheet1.xml", sheetXml);
+    if (sharedStrings !== undefined) zip.file("xl/sharedStrings.xml", sharedStrings);
+    return zip.generateAsync({ type: "uint8array" });
+  };
+  const sheetXml = `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c><c r="D1" t="s"><v>3</v></c><c r="E1" t="s"><v>4</v></c><c r="F1" t="s"><v>5</v></c></row><row r="2"><c r="A2" t="inlineStr"><is><r><t>東京</t></r><rPh sb="0" eb="2"><t>とうきょう</t></rPh></is></c></row></sheetData></worksheet>`;
+  // Index 1 is `<si />` (space before the slash); index 3 is
+  // `<si foo="1"/>` (attributes + self-close). Both are empty strings at
+  // their own indices — neither may swallow the next <si>.
+  const sharedStrings = `<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="6" uniqueCount="6"><si><t>Alpha</t></si><si /><si><t>Beta</t></si><si foo="1"/><si><t>Gamma</t></si><si><t>Delta</t></si></sst>`;
+  const parsed = await parseXlsx(await xlsx(sheetXml, sharedStrings));
+  deepStrictEqual(parsed.sheet.rows, [
+    ["Alpha", "", "Beta", "", "Gamma", "Delta"],
+    ["東京"],
+  ]);
+});
+
 check("import-155: the menu, picker, reader and drop route the new file types", () => {
   const menu = readFileSync("src/app-menu.ts", "utf8");
   ok(menu.includes("Import Data File…"), "File menu has no Import Data File… item");
