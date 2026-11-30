@@ -56966,6 +56966,85 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   );
 });
 
+// ── BUG-REPORT #127: flow transform math defects (Rust + TS) ────────────
+// Pre-fix this fails: solveMonotonic maps NaN → -2 and ±Infinity → 0
+// (and transformedCopy passes raw events straight into
+// applyTransformValue, so NaN/±Infinity events plot at bogus finite
+// coordinates); resolveTransform never validates A for "arcsinh", so
+// A = -M divides by zero and A < -M flips the axis; and "log" returns
+// the floor for x <= 0 without clamping positive values below the
+// pile-up threshold, so f(0) = 0 > f(1) = -0.204 — non-monotonic, and
+// contradicting invertTransformValue (which maps all y <= floor to 0).
+// The Rust mirror pins live in src-tauri/src/flow_transform.rs.
+check("BUG-REPORT #127: flow transform math — non-finite inputs are NaN, arcsinh rejects M+A <= 0, log is monotonic", async () => {
+  const { resolveTransform, applyTransformValue, invertTransformValue } = await import("../src/flow/transforms");
+  const logicle = resolveTransform("logicle", { T: 262144, W: 0.5, M: 4.5, A: 0 });
+  const hyperlog = resolveTransform("hyperlog", { T: 262144, W: 0.5, M: 4.5, A: 0 });
+
+  // 1. Non-finite inputs to the root-finders come back NaN — never the
+  // bogus finite coordinates the bracket collapse used to produce.
+  ok(Number.isNaN(applyTransformValue(logicle, NaN)), "logicle(NaN) must be NaN, not -2");
+  ok(Number.isNaN(applyTransformValue(logicle, Infinity)), "logicle(+Infinity) must be NaN, not 0");
+  ok(Number.isNaN(applyTransformValue(logicle, -Infinity)), "logicle(-Infinity) must be NaN, not 0");
+  ok(Number.isNaN(applyTransformValue(hyperlog, NaN)), "hyperlog(NaN) must be NaN");
+  ok(Number.isNaN(applyTransformValue(hyperlog, Infinity)), "hyperlog(+Infinity) must be NaN");
+  ok(Number.isNaN(applyTransformValue(hyperlog, -Infinity)), "hyperlog(-Infinity) must be NaN");
+
+  // 2. arcsinh: M + A must be positive (A = -M divides by zero, A < -M
+  // flips the axis), and M / M + A must stay below sinh/exp overflow.
+  throws(() => resolveTransform("arcsinh", { T: 262144, M: 4.5, A: -4.5 }), /M \+ A/, "arcsinh with A = -M must be rejected");
+  throws(() => resolveTransform("arcsinh", { T: 262144, M: 4.5, A: -5 }), /M \+ A/, "arcsinh with A < -M must be rejected");
+  throws(() => resolveTransform("arcsinh", { T: 262144, M: 400, A: 0 }), /overflow/, "arcsinh with sinh(M·ln10) overflowing must be rejected");
+  const arc = resolveTransform("arcsinh", { T: 262144, M: 4.5, A: 0 });
+  ok(Math.abs(applyTransformValue(arc, 262144) - 1) < 1e-9, "a valid arcsinh must still map T -> 1");
+  const arcNeg = resolveTransform("arcsinh", { T: 262144, M: 4.5, A: -1 });
+  ok(Number.isFinite(applyTransformValue(arcNeg, 1000)), "arcsinh with -M < A < 0 must still resolve and evaluate");
+
+  // 3. log is monotonic (non-decreasing) on the whole line, and the
+  // pile-up threshold is exactly the floor: positive values below
+  // T·base^{M·(floor-1)} (≈8.29 on the defaults) pile at the floor, so
+  // the forward map agrees with invertTransformValue (y <= floor -> 0).
+  const log = resolveTransform("log", { T: 262144, M: 4.5 });
+  const logXs = [-100000, -100, -1, 0, 0.001, 1, 8.29, 10, 100, 1000, 262144, 500000];
+  let prev = -Infinity;
+  for (const x of logXs) {
+    const y = applyTransformValue(log, x);
+    ok(y >= prev, `log must be monotonic: f(${x}) = ${y} < f(prev) = ${prev}`);
+    prev = y;
+  }
+  strictEqual(applyTransformValue(log, 0), 0, "log(0) piles at the floor");
+  strictEqual(applyTransformValue(log, 1), 0, "log(1) piles at the floor (below the 8.29 threshold)");
+  strictEqual(invertTransformValue(log, applyTransformValue(log, 1)), 0, "invert(forward(1)) is 0, as the pile-up requires");
+  ok(applyTransformValue(log, 10) > 0, "log(10) stays above the floor");
+
+  // 4. The viewer never plots a bogus finite coordinate for a
+  // non-finite event: with a logicle display transform, NaN/±Infinity
+  // events plot as NaN (Plotly drops them), not -2/0.
+  const storeMod = await import("../src/flow/store");
+  const backend = new storeMod.InMemoryFlowStore();
+  storeMod.setFlowStoreBackend(backend);
+  storeMod.loadSample(
+    "bug127",
+    [Float32Array.from([0, 100, NaN, Infinity, -Infinity]), Float32Array.from([1, 2, 3, 4, 5])],
+    ["FL1-A", "FL2-A"],
+    { fileName: "bug127.fcs" },
+  );
+  const dot = buildFlowDotPlot({
+    sampleId: "bug127",
+    xParam: "FL1-A",
+    yParam: "FL2-A",
+    xTransform: { parameter: "FL1-A", kind: "logicle", params: { T: 262144, W: 0.5, M: 4.5, A: 0 } },
+  });
+  const xs = (dot.data[0] as { x: number[] }).x;
+  strictEqual(xs.length, 5, "the dot plot draws all five events");
+  ok(Math.abs(xs[0] - 0.5 / 4.5) < 1e-6, `logicle(0) plots at x1 (got ${xs[0]})`);
+  ok(Number.isFinite(xs[1]) && xs[1] > xs[0], `logicle(100) plots finite above x1 (got ${xs[1]})`);
+  ok(Number.isNaN(xs[2]), `a NaN event must plot as NaN, not ${xs[2]}`);
+  ok(Number.isNaN(xs[3]), `a +Infinity event must plot as NaN, not ${xs[3]}`);
+  ok(Number.isNaN(xs[4]), `a -Infinity event must plot as NaN, not ${xs[4]}`);
+  storeMod.setFlowStoreBackend(new storeMod.InMemoryFlowStore());
+});
+
 // ── BUG-REPORT #119: setFlowSampleTransform is undoable ────────────────
 // Pre-fix this fails: the transform action was omitted from UNDOABLE, so
 // dispatching it never bumped revision or pushed an undo snapshot —

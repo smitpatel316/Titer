@@ -124,7 +124,9 @@ function transformedCopy(values: Float32Array, ref?: FlowTransformRef): Float32A
   if (!ref) return values;
   const t = transformFromRef(ref);
   const out = new Float32Array(values.length);
-  for (let i = 0; i < values.length; i++) out[i] = applyTransformValue(t, values[i]);
+  // Bug 127: a non-finite event plots as NaN (Plotly drops it) — never
+  // as the bogus finite coordinate solveMonotonic used to return (-2/0).
+  for (let i = 0; i < values.length; i++) out[i] = Number.isFinite(values[i]) ? applyTransformValue(t, values[i]) : NaN;
   return out;
 }
 
