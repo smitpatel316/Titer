@@ -1388,6 +1388,19 @@ check("ui polish: drive-bys use shared primitives (What's New, feedback consent,
   ok(statusBar.includes('variant="ghost"'), "linked sheets is ghost");
 });
 
+check("ui polish: startup guide backdrop matches the system backdrop and shows progress dots", () => {
+  const guide = readFileSync("src/components/startup-guide-dialog.tsx", "utf8");
+  ok(!guide.includes("bg-black/50"), "backdrop is not the dark 50% black");
+  ok(guide.includes("bg-black/20"), "backdrop matches the system's dialog::backdrop 0.2");
+  ok(guide.includes("GUIDE_STEPS.map"), "one progress dot per step");
+  ok(guide.includes("bg-accent"), "current step dot is the accent");
+  ok(guide.includes("bg-secondary"), "done steps are secondary");
+  ok(guide.includes("bg-separator"), "upcoming steps are separator");
+  // Still a plain fixed overlay, not a native <dialog> (seq 397: Mac WebKit
+  // pointer events) — the overlay div is the proof.
+  ok(guide.includes("fixed inset-0 z-50"), "still a plain fixed overlay, not a native dialog");
+});
+
 // ── Saved layouts per project (seq 459) ──────────────────────────────────
 
 check("saved layouts: save one from a graph, apply it to another, and the style matches; deleting it leaves the graphs alone", () => {

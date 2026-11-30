@@ -83,7 +83,7 @@ export function StartupGuideDialog({ open, onClose }: { open: boolean; onClose: 
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/20 p-4"
       onClick={onClose}
     >
       <div
@@ -103,6 +103,16 @@ export function StartupGuideDialog({ open, onClose }: { open: boolean; onClose: 
             <p className="text-small text-secondary">
               Step {step + 1} of {GUIDE_STEPS.length}
             </p>
+            <div className="flex gap-1.5" aria-hidden="true">
+              {GUIDE_STEPS.map((s, i) => (
+                <span
+                  key={s.id}
+                  className={`size-2 rounded-full ${
+                    i === step ? "bg-accent" : i < step ? "bg-secondary" : "bg-separator"
+                  }`}
+                />
+              ))}
+            </div>
           </div>
           <p className="text-regular text-primary">{current.body}</p>
           {current.link && (
