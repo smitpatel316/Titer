@@ -164,6 +164,11 @@ struct DatasetInfo {
     delimiter: u8,
     /// Ordered TEXT keyword pairs (key, value).
     pairs: Vec<(String, String)>,
+    /// The TEXT segment's INCLUSIVE end (index of its closing
+    /// delimiter, dataset-relative). One less than `header.text_end`
+    /// when the writer emitted an exclusive end (BUG-REPORT #134);
+    /// rebuild math must use this, never the raw header value.
+    text_end_inclusive: usize,
     /// The `$NEXTDATA` value: byte offset from this dataset's start to
     /// the next dataset's HEADER (0 = last dataset).
     nextdata: usize,
@@ -238,7 +243,7 @@ fn parse_text(
     base: usize,
     text_start: usize,
     text_end: usize,
-) -> Result<(u8, Vec<(String, String)>), String> {
+) -> Result<(u8, Vec<(String, String)>, usize), String> {
     let start = base.checked_add(text_start).ok_or("TEXT offset overflow")?;
     let end = base.checked_add(text_end).ok_or("TEXT offset overflow")?;
     if start >= bytes.len() || end >= bytes.len() || start > end {
@@ -254,11 +259,14 @@ fn parse_text(
     // closing delimiter, at a space; its DATA end is off by one the same
     // way). Tolerate exactly one trailing byte when the segment does not
     // end with its delimiter — never more, so DATA bytes are never
-    // swallowed into TEXT.
-    let seg = if seg[seg.len() - 1] == delim {
-        seg
+    // swallowed into TEXT. The third return value is the INCLUSIVE end
+    // (the closing delimiter's index): callers must use it, never the
+    // raw header value, or rebuild splices DATA byte 0 when an
+    // exclusive text_end == data_start (BUG-REPORT #134).
+    let (seg, text_end_inclusive) = if seg[seg.len() - 1] == delim {
+        (seg, text_end)
     } else if seg.len() >= 2 && seg[seg.len() - 2] == delim {
-        &seg[..seg.len() - 1]
+        (&seg[..seg.len() - 1], text_end - 1)
     } else {
         return Err("Malformed TEXT segment: it must start and end with its delimiter".to_string());
     };
@@ -301,7 +309,7 @@ fn parse_text(
             String::from_utf8_lossy(&chunk[1]).into_owned(),
         ));
     }
-    Ok((delim, pairs))
+    Ok((delim, pairs, text_end_inclusive))
 }
 
 /// Serialise TEXT pairs with the delimiter, doubling the delimiter inside
@@ -457,7 +465,8 @@ fn inspect_chain(bytes: &[u8]) -> Result<Vec<DatasetInfo>, String> {
                 datasets.len()
             ));
         }
-        let (delimiter, pairs) = parse_text(bytes, base, header.text_start, header.text_end)?;
+        let (delimiter, pairs, text_end_inclusive) =
+            parse_text(bytes, base, header.text_start, header.text_end)?;
         check_offsets(&header, &pairs, datasets.len())?;
         check_datatype(&pairs, datasets.len())?;
         let nextdata = lookup_usize(&pairs, "$NEXTDATA")?.unwrap_or(0);
@@ -474,7 +483,7 @@ fn inspect_chain(bytes: &[u8]) -> Result<Vec<DatasetInfo>, String> {
             }
             next_base
         };
-        datasets.push(DatasetInfo { base, header, delimiter, pairs, nextdata, span_end });
+        datasets.push(DatasetInfo { base, header, delimiter, pairs, text_end_inclusive, nextdata, span_end });
         if nextdata == 0 {
             break;
         }
@@ -540,16 +549,16 @@ fn shifted(value: usize, text_end: usize, delta: isize) -> usize {
 fn rebuild_dataset(bytes: &[u8], info: &DatasetInfo) -> Result<(Vec<u8>, Vec<String>), String> {
     let header = &info.header;
     let (pairs, mut notes) = normalise_pairs(&info.pairs);
-    let old_text_len = header.text_end - header.text_start + 1;
+    let old_text_len = info.text_end_inclusive - header.text_start + 1;
     // Fixpoint: offset values depend on the TEXT length delta, which
     // depends on the offset values' digit counts.
     let mut text = {
-        let shifted_pairs = shift_pairs(&pairs, header.text_end, 0, info.nextdata);
+        let shifted_pairs = shift_pairs(&pairs, info.text_end_inclusive, 0, info.nextdata);
         serialise_text(info.delimiter, &shifted_pairs)
     };
     for _ in 0..10 {
         let delta = text.len() as isize - old_text_len as isize;
-        let shifted_pairs = shift_pairs(&pairs, header.text_end, delta, info.nextdata);
+        let shifted_pairs = shift_pairs(&pairs, info.text_end_inclusive, delta, info.nextdata);
         let next = serialise_text(info.delimiter, &shifted_pairs);
         if next == text {
             break;
@@ -568,7 +577,7 @@ fn rebuild_dataset(bytes: &[u8], info: &DatasetInfo) -> Result<(Vec<u8>, Vec<Str
     let span_end = info.span_end;
     let mut span = bytes[span_start..span_end].to_vec();
     let text_at = header.text_start;
-    let text_to = header.text_end + 1;
+    let text_to = info.text_end_inclusive + 1;
     span.splice(text_at..text_to, text.iter().copied());
     // HEADER: version + 4 spaces + six 8-wide offset fields. Offsets
     // past 99,999,999 cannot be written in 8 characters — the spec's
@@ -580,7 +589,7 @@ fn rebuild_dataset(bytes: &[u8], info: &DatasetInfo) -> Result<(Vec<u8>, Vec<Str
             Ok(format!("{value:8}"))
         }
     };
-    let text_end = (header.text_end as isize + delta) as usize;
+    let text_end = (info.text_end_inclusive as isize + delta) as usize;
     if text_end >= 100_000_000 {
         return Err("TEXT segment end does not fit the 8-character HEADER field".to_string());
     }
@@ -593,10 +602,10 @@ fn rebuild_dataset(bytes: &[u8], info: &DatasetInfo) -> Result<(Vec<u8>, Vec<Str
     for value in [
         header.text_start,
         text_end,
-        shifted(header.data_start, header.text_end, delta),
-        shifted(header.data_end, header.text_end, delta),
-        shifted(header.analysis_start, header.text_end, delta),
-        shifted(header.analysis_end, header.text_end, delta),
+        shifted(header.data_start, info.text_end_inclusive, delta),
+        shifted(header.data_end, info.text_end_inclusive, delta),
+        shifted(header.analysis_start, info.text_end_inclusive, delta),
+        shifted(header.analysis_end, info.text_end_inclusive, delta),
     ] {
         header_bytes.extend_from_slice(field(value)?.as_bytes());
     }
@@ -611,7 +620,7 @@ fn rebuild_dataset(bytes: &[u8], info: &DatasetInfo) -> Result<(Vec<u8>, Vec<Str
         .min()
         .unwrap_or(header.text_start);
     if first_segment > 58 {
-        shift_other_offsets(&mut span[58..first_segment], header.text_end, delta)?;
+        shift_other_offsets(&mut span[58..first_segment], info.text_end_inclusive, delta)?;
     }
     Ok((span, notes))
 }
