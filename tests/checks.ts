@@ -24126,6 +24126,44 @@ check("seq 546 remainder (bug 28): EPS re-encodes WinAnsi and splits Greek to Sy
   const cyrillic = seq216Svg.replace("Dose (nM)", "Доза (nM)");
   throws(() => svgToEps(cyrillic), VectorExportError);
 });
+check("seq 618 (BUG-REPORT #128): PDF and EPS exports render sans-serif text in Helvetica, not Times-Roman", () => {
+  // Pre-fix pin: pdfFontKey/psFontName ran `f.includes("times") || f.includes("serif")`,
+  // and "sans-serif".includes("serif") is true, so every Arial/Helvetica/default
+  // sans-serif element silently embedded in Times-Roman while measureTextWidth
+  // measured with the real sans-serif font (misaligned centered/right-anchored
+  // labels). The fixture uses the exact stacks the app emits: defaultFontFamily
+  // ("Arial, Helvetica, sans-serif") and the graph FONT
+  // ("system-ui, -apple-system, sans-serif"). Synthetic labels only.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><rect x="0" y="0" width="640" height="480" fill="#ffffff"/><text x="320" y="470" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#000000">Dose (nM)</text><text x="320" y="40" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="bold" fill="#111111">Dose response</text><text x="20" y="100" font-family="system-ui, -apple-system, sans-serif" font-size="12" fill="#000000">Control</text></svg>`;
+  const pdf = svgToPdf(svg);
+  const raw = new TextDecoder().decode(pdf);
+  const stream = pdfContentStream(pdf);
+  ok(stream.includes("/F1 12 Tf"), "regular sans-serif label uses /F1 (Helvetica)");
+  ok(stream.includes("/F2 14 Tf"), "bold sans-serif title uses /F2 (Helvetica-Bold)");
+  ok(raw.includes("/BaseFont /Helvetica "), "the PDF declares Helvetica");
+  ok(raw.includes("/BaseFont /Helvetica-Bold"), "the PDF declares Helvetica-Bold");
+  ok(!stream.includes("/F3 "), "no Times-Roman in the sans-serif PDF");
+  ok(!stream.includes("/F4 "), "no Times-Bold in the sans-serif PDF");
+  ok(!raw.includes("/Times-Roman") && !raw.includes("/Times-Bold"), "the sans-serif PDF declares no Times font");
+  const eps = new TextDecoder().decode(svgToEps(svg));
+  ok(eps.includes("/Helvetica findfont 12 scalefont setfont"), "EPS draws the sans-serif label in Helvetica");
+  ok(eps.includes("/Helvetica-Bold findfont 14 scalefont setfont"), "EPS draws the bold sans-serif title in Helvetica-Bold");
+  ok(!eps.includes("Times-Roman") && !eps.includes("Times-Bold"), "the sans-serif EPS names no Times font");
+  // A genuine serif stack still maps to Times; monospace still maps to Courier.
+  const serif = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><rect x="0" y="0" width="640" height="480" fill="#ffffff"/><text x="20" y="100" font-family="Times New Roman, Times, serif" font-size="12" fill="#000000">Serif</text><text x="20" y="120" font-family="Georgia, serif" font-size="14" font-weight="bold" fill="#000000">Serif bold</text><text x="20" y="140" font-family="Courier New, monospace" font-size="12" fill="#000000">Mono</text></svg>`;
+  const serifStream = pdfContentStream(svgToPdf(serif));
+  ok(serifStream.includes("/F3 12 Tf"), "a Times stack still uses /F3 (Times-Roman)");
+  ok(serifStream.includes("/F4 14 Tf"), "a bold serif stack still uses /F4 (Times-Bold)");
+  ok(serifStream.includes("/F5 12 Tf"), "a monospace stack still uses /F5 (Courier)");
+  const serifEps = new TextDecoder().decode(svgToEps(serif));
+  ok(serifEps.includes("/Times-Roman findfont 12 scalefont setfont"), "EPS still draws a Times stack in Times-Roman");
+  ok(serifEps.includes("/Times-Bold findfont 14 scalefont setfont"), "EPS still draws a bold serif stack in Times-Bold");
+  ok(serifEps.includes("/Courier findfont 12 scalefont setfont"), "EPS still draws a monospace stack in Courier");
+  // No font-family at all: the default presentation stack is Arial/Helvetica/sans-serif.
+  const plain = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><rect x="0" y="0" width="640" height="480" fill="#ffffff"/><text x="20" y="100" font-size="12" fill="#000000">Plain</text></svg>`;
+  ok(pdfContentStream(svgToPdf(plain)).includes("/F1 12 Tf"), "default (no font-family) text uses /F1 (Helvetica)");
+  ok(new TextDecoder().decode(svgToEps(plain)).includes("/Helvetica findfont 12 scalefont setfont"), "default (no font-family) EPS text uses Helvetica");
+});
 
 check("seq 216: vector PDF in grayscale has no RGB operators; CMYK has CMYK operators", () => {
   // Operators start their line, so the patterns anchor at a line start.
