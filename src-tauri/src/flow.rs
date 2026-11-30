@@ -1504,9 +1504,10 @@ mod tests {
 
     #[test]
     fn bug123_other_offset_past_8_chars_is_refused_not_panic() {
-        // (3) An OTHER offset of 99_999_999 shifted by the +2 bytes of
-        // the short-$BYTEORD normalisation becomes 100_000_001, which
-        // formats to 9 characters — the old copy_from_slice panicked.
+        // (3) An OTHER offset of 99_999_999 shifted by the +4 bytes of
+        // the short-$BYTEORD normalisation ("1,2" -> "1,2,3,4") becomes
+        // 100_000_003, which formats to 9 characters — the old
+        // copy_from_slice panicked.
         let mut gap = b"99999999".to_vec();
         gap.extend(std::iter::repeat(b' ').take(34));
         let mut pairs = bug123_pairs();
@@ -1515,7 +1516,7 @@ mod tests {
         let err = bug123_stage(&bytes)
             .expect_err("staging must refuse, not panic, on an OTHER offset past 8 chars");
         assert!(
-            err.contains("OTHER") && err.contains("100000001"),
+            err.contains("OTHER") && err.contains("100000003"),
             "refusal must name the OTHER offset and its shifted value: {err}"
         );
 
