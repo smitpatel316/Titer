@@ -22,6 +22,7 @@ import {
   sharedLegendCheck,
 } from "../../lib/figure";
 import { buildGraphFigure, type AnalysisRunner, type GraphOverlayStatus } from "../graphs/graph-figure";
+import { frozenFigureNodes } from "./panel-figure";
 import type { ExportFormat, Resolution } from "../graphs/graph-export";
 import { clipboardSupportsPdf, vectorClipboardItem, writeVectorToClipboard } from "../graphs/graph-export";
 import { buildOfficeDocument, officeDialogTitle, officeExtension, officeLinkName, type OfficeSendOptions, type OfficeTarget } from "../../lib/office-export";
@@ -174,8 +175,12 @@ export async function renderFigureRaster(
   overlays: GraphOverlayStatus[];
 }> {
   const g = geometry(figure, dpi);
+  // A frozen figure renders from its snapshots, not the live tables —
+  // the same nodes its view draws from (Issues #50 / #73). The legend
+  // check, the missing-panel count and every panel all read these.
+  const exportNodes = frozenFigureNodes(figure, nodes);
   const legend =
-    figure.sharedLegend === "shared" ? sharedLegendCheck(g.panels, nodes) : { ok: false as const };
+    figure.sharedLegend === "shared" ? sharedLegendCheck(g.panels, exportNodes) : { ok: false as const };
   const legendEntries = legend.ok ? legend.entries! : undefined;
   const legendStripPx = legendEntries ? Math.round((28 * Number(dpi)) / PT_PER_INCH) : 0;
   const width = g.exported.width;
@@ -186,7 +191,7 @@ export async function renderFigureRaster(
   const ctx = canvas.getContext("2d")!;
   ctx.fillStyle = figure.figureBackground ?? "#ffffff";
   ctx.fillRect(0, 0, width, height);
-  const missing = missingPanels(g.panels, nodes);
+  const missing = missingPanels(g.panels, exportNodes);
   const panelOverlays: GraphOverlayStatus[][] = [];
   const scale = Number(dpi) / PT_PER_INCH; // points → pixels at this DPI
   const fontPx = (pt: number) => pt * scale;
@@ -199,10 +204,10 @@ export async function renderFigureRaster(
     ctx.fillText(figure.figureTitle, width / 2, fontPx(g.style.fontSizePt + 6));
   }
   for (const rect of g.rects) {
-    const graph = nodes[rect.panel.graphId];
+    const graph = exportNodes[rect.panel.graphId];
     const y = rect.y + g.titleStrip;
     if (graph) {
-      const { image, overlays } = await panelImage(graph, nodes, { width: rect.width, height: rect.height }, format, dpi, legend.ok, colorMode, opts);
+      const { image, overlays } = await panelImage(graph, exportNodes, { width: rect.width, height: rect.height }, format, dpi, legend.ok, colorMode, opts);
       panelOverlays.push(overlays);
       if (image) {
         const bitmap = await createImageBitmap(image);
@@ -302,14 +307,17 @@ export async function renderFigureSvg(
   opts: FigureRenderOptions = {},
 ): Promise<{ svg: string; missing: number; width: number; height: number; overlays: GraphOverlayStatus[] }> {
   const g = geometry(figure, dpi);
+  // A frozen figure renders from its snapshots, not the live tables —
+  // the same nodes its view draws from (Issues #50 / #73).
+  const exportNodes = frozenFigureNodes(figure, nodes);
   const legend =
-    figure.sharedLegend === "shared" ? sharedLegendCheck(g.panels, nodes) : { ok: false as const };
+    figure.sharedLegend === "shared" ? sharedLegendCheck(g.panels, exportNodes) : { ok: false as const };
   const composed: { panel: FigurePanel; svg: string }[] = [];
   const panelOverlays: GraphOverlayStatus[][] = [];
   for (const rect of g.rects) {
-    const graph = nodes[rect.panel.graphId];
+    const graph = exportNodes[rect.panel.graphId];
     if (!graph) continue;
-    const { image, overlays } = await panelImage(graph, nodes, { width: rect.width, height: rect.height }, "svg", dpi, legend.ok, colorMode, opts);
+    const { image, overlays } = await panelImage(graph, exportNodes, { width: rect.width, height: rect.height }, "svg", dpi, legend.ok, colorMode, opts);
     panelOverlays.push(overlays);
     if (image) composed.push({ panel: rect.panel, svg: await image.text() });
   }

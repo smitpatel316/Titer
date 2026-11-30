@@ -235,8 +235,8 @@ export function FigureView({ node }: { node: ProjectNode }) {
   // panels read their parent tables' data, so hand them the snapshot
   // tables instead of the live ones — and the snapshot graphs instead of
   // the live ones, so a graph re-frozen afterwards can't override the
-  // figure's snapshot (Issue #73). Exports still use the live data
-  // (the exporters render from the project, not the view).
+  // figure's snapshot (Issue #73). Exports render from the same frozen
+  // nodes (figure-export.ts calls frozenFigureNodes — Issues #50 / #73).
   const figureNodes = React.useMemo(
     () => frozenFigureNodes(node, nodes),
     [nodes, node.frozen, node.frozenDataByGraph],

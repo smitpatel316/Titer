@@ -2134,8 +2134,13 @@ function readNode(
       delete node.frozen;
       delete node.frozenDataByGraph;
     }
+    // A frozen figure's extra tables (Issue #73): their snapshots ride
+    // with the primary ones — without a primary snapshot the figure is
+    // unfrozen on load, so a stray extras map is dropped with it.
+    const frozenByTable = frozenByGraph ? readFrozenDataByGraph(n.frozenDataByTable) : undefined;
+    if (frozenByTable) node.frozenDataByTable = frozenByTable;
+    else delete node.frozenDataByTable;
     delete node.frozenData;
-    delete node.frozenDataByTable;
     const figureObjects = readDrawingObjects(n.drawingObjects, node.name, issues);
     if (figureObjects) node.drawingObjects = figureObjects;
     else delete node.drawingObjects;
