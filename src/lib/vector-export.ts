@@ -1331,11 +1331,30 @@ const PDF_FONTS: Record<PdfFontKey, string> = {
   F7: "Symbol",
 };
 
-function pdfFontKey(family: string, bold: boolean): PdfFontKey {
+/** Classify a CSS font-family stack into one of the base-14 families the
+ *  vector backends can draw. BUG-REPORT #128: `"sans-serif".includes("serif")`
+ *  is `true`, so the old `f.includes("serif")` test sent every Arial /
+ *  Helvetica / default sans-serif element to Times-Roman. The sans-serif
+ *  generic is therefore checked explicitly BEFORE any serif match, and a
+ *  bare `serif` is only matched as a whole word (start of string or after
+ *  whitespace / `,` / quote), so `sans-serif` can never match it. */
+function fontFamilyKind(family: string): "mono" | "serif" | "sans" {
   const f = family.toLowerCase();
-  if (f.includes("courier") || f.includes("mono")) return bold ? "F6" : "F5";
-  if (f.includes("times") || f.includes("serif")) return bold ? "F4" : "F3";
-  return bold ? "F2" : "F1";
+  if (f.includes("courier") || f.includes("mono")) return "mono";
+  if (f.includes("sans-serif") || f.includes("sans serif")) return "sans";
+  if (f.includes("times") || /(?:^|[\s,'"])serif\b/.test(f)) return "serif";
+  return "sans";
+}
+
+function pdfFontKey(family: string, bold: boolean): PdfFontKey {
+  switch (fontFamilyKind(family)) {
+    case "mono":
+      return bold ? "F6" : "F5";
+    case "serif":
+      return bold ? "F4" : "F3";
+    default:
+      return bold ? "F2" : "F1";
+  }
 }
 
 // ── PDF text encoding (seq 546) ──────────────────────────────────────────
@@ -1855,10 +1874,14 @@ class EpsBackend implements Backend {
 }
 
 function psFontName(family: string, bold: boolean): string {
-  const f = family.toLowerCase();
-  if (f.includes("courier") || f.includes("mono")) return bold ? "Courier-Bold" : "Courier";
-  if (f.includes("times") || f.includes("serif")) return bold ? "Times-Bold" : "Times-Roman";
-  return bold ? "Helvetica-Bold" : "Helvetica";
+  switch (fontFamilyKind(family)) {
+    case "mono":
+      return bold ? "Courier-Bold" : "Courier";
+    case "serif":
+      return bold ? "Times-Bold" : "Times-Roman";
+    default:
+      return bold ? "Helvetica-Bold" : "Helvetica";
+  }
 }
 
 export function svgToEps(svg: string, opts?: { colorMode?: ColorMode }): Uint8Array {
