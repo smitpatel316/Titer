@@ -468,7 +468,8 @@ import { executeJob, waitForRevision, type JobDeps } from "../src/store/mcp-disp
 import { executeSaveProject, toSaveWriteReport, type DocumentDeps, type DocumentState } from "../src/store/mcp-document";
 import { TABLES } from "../src/views/tables/index";
 import { UPDATE_CHECK_TIMEOUT_MS, fetchWithTimeout, isNewer, latestVersion } from "../src/lib/version";
-import { decideUpdate, type ChannelManifest } from "../src/lib/channel";
+import { decideUpdate, fetchChannelManifest, lastChannelFetchError, type ChannelManifest } from "../src/lib/channel";
+import * as channelModule from "../src/lib/channel";
 import { checkForUpdates, checkForUpdatesDaily, type UpdateDeps } from "../src/updates";
 import { graphAlertsFor, offScaleCount, tracesHaveErrorBars } from "../src/lib/graph-alerts";
 import {
@@ -34401,6 +34402,182 @@ check("a failed update check names the reason instead of only blaming the connec
   ok(updates.includes("Couldn't Check for Updates"));
   // The old bare text never appears on its own any more: the reason comes first.
   ok(!updates.includes('"Check your internet connection and try again."'));
+});
+
+// ── BUG-133: updater race + offline cached manifest ────────────────────
+// fetchChannelManifest returned a stale cached manifest on network
+// failure with nothing to tell the caller it was stale, so an offline
+// manual check displayed "Titer is up to date" and the daily check
+// recorded success; overlapping daily + manual checks raced on
+// lastFetchError and Titer-update.zip; and decideUpdate read the module
+// isMacOs() instead of deps.isMacOs().
+
+check("bugfix-133: fetchChannelManifest says whether the manifest it returned is stale cache", async () => {
+  const stored: Record<string, string> = {};
+  const storage = {
+    getItem: (k: string) => stored[k] ?? null,
+    setItem: (k: string, v: string) => void (stored[k] = v),
+  };
+  Object.assign(globalThis, { localStorage: storage });
+  const wasCached = () => channelModule.lastChannelManifestWasCached?.() ?? false;
+  try {
+    // A live answer is live, clears the fetch error, and refreshes the cache.
+    stored["titer.updateManifest"] = JSON.stringify({ version: "1.1.0" });
+    const live = await fetchChannelManifest(async () => JSON.stringify({ version: "1.2.0" }));
+    deepStrictEqual(live, { version: "1.2.0" });
+    strictEqual(wasCached(), false, "a live manifest is not cached");
+    strictEqual(lastChannelFetchError(), null);
+    strictEqual(JSON.parse(stored["titer.updateManifest"]).version, "1.2.0", "a live fetch refreshes the cache");
+    // A failed fetch with a cached manifest returns the stale one —
+    // flagged cached, with the failure reason recorded.
+    const stale = await fetchChannelManifest(async () => {
+      throw new Error("Network error");
+    });
+    deepStrictEqual(stale, { version: "1.2.0" });
+    strictEqual(wasCached(), true, "the stale manifest is flagged cached");
+    ok(lastChannelFetchError()?.includes("Network error"));
+    // A failed fetch with nothing cached is null, not cached.
+    delete stored["titer.updateManifest"];
+    strictEqual(
+      await fetchChannelManifest(async () => {
+        throw new Error("offline");
+      }),
+      null,
+    );
+    strictEqual(wasCached(), false);
+    ok(lastChannelFetchError()?.includes("offline"));
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+});
+
+check("bugfix-133: an offline check with only a stale cached manifest surfaces the fetch error, never 'up to date'", async () => {
+  const calls: string[] = [];
+  let alertTitle = "";
+  const staleManifest: ChannelManifest = { version: "2.0.1" };
+  const makeDeps = (): UpdateDeps => {
+    const deps: UpdateDeps = {
+      isNative: true,
+      isMacOs: () => true,
+      appVersion: async () => "2.0.1",
+      // The cached manifest says this version is the latest — the exact
+      // stale verdict the bug displayed as "up to date".
+      fetchChannelManifest: async () => staleManifest,
+      lastChannelFetchError: () => "curl: Could not resolve host",
+      latestVersion: async () => "2.0.3",
+      askToUpdate: async () => (calls.push("askToUpdate"), true),
+      askToDownloadManually: async () => false,
+      askToRetryUpdate: async () => false,
+      downloadUpdate: async () => "/tmp/Titer-update.zip",
+      applyUpdate: async () => "/tmp/Titer-update.zip",
+      openLink: () => void calls.push("openLink"),
+      alert: async (title) => void (calls.push("alert"), (alertTitle = title)),
+      quitApp: async () => void calls.push("quitApp"),
+    };
+    // The flag the fix reads: this manifest came from the cache after a
+    // failed live fetch. Assigned through a cast so the pin still compiles
+    // (and fails behaviourally, not at build time) against the pre-fix
+    // code, which has no such seam.
+    (deps as unknown as { lastChannelManifestWasCached?: () => boolean }).lastChannelManifestWasCached = () => true;
+    return deps;
+  };
+  // Manual check: the fetch error, not "up to date"; no decision reached.
+  strictEqual(await checkForUpdates(false, makeDeps()), false);
+  strictEqual(alertTitle, "Couldn't Check for Updates");
+  ok(!calls.includes("askToUpdate"), "no offer is made from a stale manifest");
+  // Daily (quiet) check: silent, and no decision either, so the daily
+  // key is not stamped and the next launch tries again.
+  strictEqual(await checkForUpdates(true, makeDeps()), false);
+});
+
+check("bugfix-133: overlapping update checks share one in-flight check and download the zip at most once", async () => {
+  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  let fetches = 0;
+  let downloads = 0;
+  const manifest: ChannelManifest = {
+    version: "2.0.3",
+    update: {
+      url: "https://titer.smitpatel.net/downloads/Titer-2.0.3.zip",
+      sha256: "0".repeat(64),
+      size: 1,
+    },
+  };
+  const deps: UpdateDeps = {
+    isNative: true,
+    isMacOs: () => true,
+    appVersion: async () => "2.0.1",
+    fetchChannelManifest: async () => {
+      fetches += 1;
+      await sleep(50);
+      return manifest;
+    },
+    lastChannelFetchError: () => null,
+    latestVersion: async () => "2.0.3",
+    askToUpdate: async () => true,
+    askToDownloadManually: async () => false,
+    askToRetryUpdate: async () => false,
+    downloadUpdate: async () => {
+      downloads += 1;
+      return "/tmp/Titer-update.zip";
+    },
+    applyUpdate: async () => "/tmp/Titer-update.zip",
+    openLink: () => {},
+    alert: async () => {},
+    quitApp: async () => {},
+  };
+  const [first, second] = await Promise.all([checkForUpdates(false, deps), checkForUpdates(false, deps)]);
+  strictEqual(first, true);
+  strictEqual(second, true, "the joined check reports the same decision");
+  strictEqual(fetches, 1, "one manifest fetch for two overlapping checks");
+  strictEqual(downloads, 1, "one zip download for two overlapping checks");
+});
+
+check("bugfix-133: decideUpdate takes the platform from its caller, not the module user agent", () => {
+  const manifest: ChannelManifest = {
+    version: "1.2.0",
+    startup: {
+      platforms: {
+        mac: { latestVersion: "1.2.0", minVersion: "1.1.1" },
+        linux: { latestVersion: "1.1.0", minVersion: "1.0.0" },
+      },
+    },
+  };
+  // The same manifest forces the update on macOS and is quiet on Linux.
+  deepStrictEqual(decideUpdate("1.1.0", manifest, true), { kind: "forced", version: "1.2.0" });
+  deepStrictEqual(decideUpdate("1.1.0", manifest, false), { kind: "quiet" });
+  // No flag: the module user agent still decides (Node is not a Mac).
+  deepStrictEqual(decideUpdate("1.1.0", manifest), { kind: "quiet" });
+});
+
+check("bugfix-133: checkForUpdates offers the macOS update when deps say Mac, even where the module user agent says Linux", async () => {
+  const offered: string[] = [];
+  const manifest: ChannelManifest = {
+    version: "1.2.0",
+    startup: {
+      platforms: {
+        mac: { latestVersion: "1.2.0", minVersion: "1.0.0" },
+        linux: { latestVersion: "1.1.0", minVersion: "1.0.0" },
+      },
+    },
+  };
+  const deps: UpdateDeps = {
+    isNative: true,
+    isMacOs: () => true,
+    appVersion: async () => "1.1.0",
+    fetchChannelManifest: async () => manifest,
+    lastChannelFetchError: () => null,
+    latestVersion: async () => "1.2.0",
+    askToUpdate: async (version) => (offered.push(version), false),
+    askToDownloadManually: async () => false,
+    askToRetryUpdate: async () => false,
+    downloadUpdate: async () => "/tmp/Titer-update.zip",
+    applyUpdate: async () => "/tmp/Titer-update.zip",
+    openLink: () => {},
+    alert: async () => {},
+    quitApp: async () => {},
+  };
+  strictEqual(await checkForUpdates(false, deps), true);
+  deepStrictEqual(offered, ["1.2.0"], "the Mac platform block drives the offer");
 });
 
 
