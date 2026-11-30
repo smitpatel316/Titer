@@ -34650,7 +34650,7 @@ check("Match copies significance brackets; export, dialog, updates and panel car
   ok(native.includes('export type OpenFailure = { kind: "gone"; path: string } | { kind: "failed"; message: string };'));
   const mainRs = readSource("../src-tauri/src/main.rs");
   ok(mainRs.includes("pub enum OpenFailure {"));
-  ok(mainRs.includes("pub fn first_launch_check() -> bool {"));
+  ok(mainRs.includes("fn first_launch_check() -> bool {"));
   ok(mainRs.includes("first_launch_check,"));
   const inspector = readSource("../src/components/inspector.tsx");
   ok(inspector.includes('export const SETTING_LINE = "flex min-h-6 items-center justify-between gap-2";'));
