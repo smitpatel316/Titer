@@ -797,7 +797,9 @@ function execCommand(st: Extract<Statement, { kind: "command" }>, ctx: Ctx) {
       const removed = Object.values(ctx.doc.nodes).filter((n) => n.type === "analysis" || n.type === "graph");
       for (const node of removed) delete ctx.doc.nodes[node.id];
       ctx.doc.childOrder = Object.fromEntries(ctx.doc.rootOrder.map((id) => [id, [] as string[]]));
-      const first = ctx.doc.rootOrder[0] ?? null;
+      // Bug #145: fall back to the first *table*, not rootOrder[0] — an info
+      // sheet / figure / sample at index 0 is not a script-addressable table.
+      const first = ctx.doc.rootOrder.find((id) => ctx.doc.nodes[id]?.type === "table") ?? null;
       ctx.doc.activeNodeId = first;
       ctx.current = first ? { kind: "table", id: first } : { kind: "info", id: null };
       log(
