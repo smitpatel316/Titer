@@ -51697,7 +51697,8 @@ check("audit: flow smoothing preserves counts on narrow grids and with zero band
   deepStrictEqual(smoothGrid(counts4, Infinity), counts4);
   const smoothed4 = smoothGrid(counts4, 1.5);
   ok(smoothed4.flat().every((value) => Number.isFinite(value) && value >= 0));
-  ok(Math.abs(smoothed4.flat().reduce((sum, value) => sum + value, 0) - 16) < 1e-9);
+  // counts4 sums to 19 (7 + 4 + 4 + 4); the blur preserves total mass.
+  ok(Math.abs(smoothed4.flat().reduce((sum, value) => sum + value, 0) - 19) < 1e-9);
 });
 
 check("flow-f1b: density-plot viewer (dot / density / contour / pseudocolor / histogram) on the synthetic fixture", () => {
