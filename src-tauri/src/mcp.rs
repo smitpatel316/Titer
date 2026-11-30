@@ -7059,6 +7059,15 @@ impl TiterMcpServer {
                     return Err("The sample id must not be empty.".into());
                 }
             }
+            // BUG-REPORT #125: URLs are never local paths — refuse
+            // outright, never fetch (same guard as `project_path_format` /
+            // `data_file_format`).
+            if args.path.contains("://") || args.path.starts_with("http:") || args.path.starts_with("https:") {
+                return Err(format!(
+                    "“{}” is not a local file path — Titer opens files on this computer, not URLs.",
+                    args.path
+                ));
+            }
             if !std::path::Path::new(&args.path).is_file() {
                 return Err(format!("No file at “{}” — check the path and ask again.", args.path));
             }
@@ -13780,6 +13789,22 @@ mod tests {
         assert_eq!(call_text(&imported_fcs)["event_count"], 4);
         assert_eq!(call_text(&imported_fcs)["version"], "FCS3.2");
         let _ = std::fs::remove_file("/tmp/titer-mcp-import.fcs");
+        // BUG-REPORT #125: `titer_import_fcs` refuses URLs outright — the
+        // path is never fetched, never enqueued. Pre-fix FAIL: a URL falls
+        // through to the generic "No file at" refusal.
+        let (import_fcs_url, _) = mcp_post(
+            &client,
+            &url,
+            Some(&session),
+            tools_call(200, "titer_import_fcs", json!({ "path": "https://example.com/sample.fcs" })),
+        )
+        .await;
+        assert_eq!(import_fcs_url["result"]["isError"], true);
+        assert!(
+            call_raw_text(&import_fcs_url).contains("not a local file path"),
+            "import-fcs url: {}",
+            call_raw_text(&import_fcs_url)
+        );
         // apply-flow-compensation (seq 447): a blank sample id is refused;
         // an unknown source is refused; the round trip, with the frontend
         // simulated in-test, returns the apply summary.

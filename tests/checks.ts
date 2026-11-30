@@ -48926,7 +48926,7 @@ check("flow-210-116: Flow Tauri invoke keys are camelCase, matching the Rust com
   const expected = new Map<string, string[]>();
   for (const file of rustFiles) {
     const src = readFileSync(file, "utf8");
-    for (const m of src.matchAll(/#\[tauri::command\]\s*pub fn (\w+)\(([^)]*)\)/g)) {
+    for (const m of src.matchAll(/#\[tauri::command\]\s*pub (?:async )?fn (\w+)\(([^)]*)\)/g)) {
       const keys = splitTopLevel(m[2])
         .map((p) => p.trim().split(":")[0]?.trim() ?? "")
         .filter((p) => /^[a-z_][a-z0-9_]*$/.test(p) && p !== "state")
