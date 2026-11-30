@@ -36252,6 +36252,49 @@ check("R2-60: .prism import bounds content.json numberOfRows — huge declaratio
   );
 });
 
+// ── BUG-60 (Medium, Prism .prism Import — write side): `prism-write`
+// stack overflow on large row counts ──────────────────────────────────
+// prism-write.ts spread the per-row `occupied` set into
+// Math.min(...occupied) / Math.max(...occupied) — a call-stack overflow
+// above ~125k occupied rows. A column table with two replicate columns
+// and 150,000 fully-occupied rows must write, with the replicate range
+// spanning firstRow 0 .. lastRow 149999.
+check("BUG-60: prism-write does not stack-overflow on 150k occupied replicate rows", async () => {
+  const ROWS = 150000;
+  const rows: (string | null)[][] = Array.from({ length: ROWS }, (_, r) => [null, String(r), String(r + 0.5)]);
+  const project = {
+    nodes: {
+      t_big: {
+        id: "t_big",
+        type: "table",
+        name: "Big replicates",
+        parentId: null,
+        tableType: "column",
+        data: { columns: ["Title", "A_1", "A_2"], rows },
+      },
+    },
+    rootOrder: ["t_big"],
+    childOrder: { t_big: [] },
+    activeNodeId: "t_big",
+  };
+  const written = await writePrism(project as never, "1.0.7");
+  const zip = await JSZip.loadAsync(written.bytes);
+  const setPaths = Object.keys(zip.files).filter((p) => p.startsWith("data/sets/") && p.endsWith(".json"));
+  let range: { firstRow?: number; lastRow?: number } | null = null;
+  for (const p of setPaths) {
+    const parsed = JSON.parse((await zip.file(p)!.async("string")) as string) as {
+      format?: string;
+      "replicate ranges"?: { replicate?: { firstRow?: number; lastRow?: number } }[];
+    };
+    if (parsed.format === "y_replicates") {
+      range = parsed["replicate ranges"]?.[0]?.replicate ?? null;
+    }
+  }
+  ok(range !== null, "no y_replicates dataset written for the replicate table");
+  strictEqual(range?.firstRow, 0);
+  strictEqual(range?.lastRow, ROWS - 1);
+});
+
 check("R2-60: .prism import refuses a malformed document.json with a plain error, never an uncaught TypeError", async () => {
   // document.json holding null: before the fix `doc.sheets` threw
   // "Cannot read properties of null".
