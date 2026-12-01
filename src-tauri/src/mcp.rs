@@ -9326,10 +9326,7 @@ impl TiterMcpServer {
             open_world_hint = false
         )
     )]
-    async fn list_tabs(
-        &self,
-        Parameters(args): Parameters<ListTabsArgs>,
-    ) -> Result<Json<serde_json::Value>, String> {
+    async fn list_tabs(&self, Parameters(args): Parameters<ListTabsArgs>) -> Result<Json<serde_json::Value>, String> {
         let list_args = serde_json::json!({ "project_id": args.project_id });
         let result: Result<serde_json::Value, String> = async {
             let project_id = self.state.resolve_project(args.project_id.as_deref())?;
@@ -9368,10 +9365,7 @@ impl TiterMcpServer {
             open_world_hint = false
         )
     )]
-    async fn open_tab(
-        &self,
-        Parameters(args): Parameters<OpenTabArgs>,
-    ) -> Result<Json<serde_json::Value>, String> {
+    async fn open_tab(&self, Parameters(args): Parameters<OpenTabArgs>) -> Result<Json<serde_json::Value>, String> {
         let call_args = serde_json::json!({ "project_id": args.project_id });
         let result: Result<serde_json::Value, String> = async {
             let project_id = self.state.resolve_project(args.project_id.as_deref())?;
@@ -9413,10 +9407,7 @@ impl TiterMcpServer {
             open_world_hint = false
         )
     )]
-    async fn close_tab(
-        &self,
-        Parameters(args): Parameters<CloseTabArgs>,
-    ) -> Result<Json<serde_json::Value>, String> {
+    async fn close_tab(&self, Parameters(args): Parameters<CloseTabArgs>) -> Result<Json<serde_json::Value>, String> {
         let close_args = serde_json::json!({ "project_id": args.project_id, "tab_id": args.tab_id, "save": args.save });
         let result: Result<serde_json::Value, String> = async {
             if let Some(save) = &args.save {
