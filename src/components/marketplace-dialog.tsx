@@ -14,6 +14,7 @@ import type { MarketplaceListing } from "../marketplace/index";
 import type { PluginRecord } from "../marketplace/loader-port";
 import { PENDING_SCORECARD } from "../marketplace/scorecard";
 import { PermissionGrantRow } from "./permission-grant-row";
+import { zeroGrantWarning } from "../plugins/review";
 
 /** A labelled block of the dialog, full-width. */
 function Section({ label, children }: { label: string; children: React.ReactNode }) {
@@ -40,6 +41,12 @@ export function MarketplaceDialog() {
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [review, setReview] = React.useState<ReviewState | null>(null);
   const [grants, setGrants] = React.useState<Record<string, boolean>>({});
+  // Zero-grant guard (2.0.17 L1): the first Enable click with nothing
+  // ticked shows the warning and arms the confirming click instead of
+  // enabling — the second click is the explicit confirmation the loader
+  // needs (allowZeroGrants). Any grant change disarms it.
+  const [zeroGrantWarningText, setZeroGrantWarningText] = React.useState<string | null>(null);
+  const [zeroGrantArmed, setZeroGrantArmed] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const [notice, setNotice] = React.useState("");
@@ -75,6 +82,8 @@ export function MarketplaceDialog() {
 
   const startReview = (s: MarketplaceStore, record: PluginRecord) => {
     setReview({ record, lines: s.reviewLines(record.manifest.id) });
+    setZeroGrantWarningText(null);
+    setZeroGrantArmed(false);
     const initial: Record<string, boolean> = {};
     for (const p of record.manifest.permissions) {
       // Fresh install: nothing starts checked — the user grants each
@@ -114,10 +123,20 @@ export function MarketplaceDialog() {
     try {
       const id = review.record.manifest.id;
       const granted = review.record.manifest.permissions.filter((p) => grants[p]);
+      // Zero grants ticked: warn first, enable only on the second,
+      // explicitly labelled click (2.0.17 L1).
+      const warning = zeroGrantWarning(review.record.manifest, granted);
+      if (warning && !zeroGrantArmed) {
+        setZeroGrantWarningText(warning);
+        setZeroGrantArmed(true);
+        return;
+      }
       store.requestEnable(id);
-      store.confirmEnable(id, granted);
+      store.confirmEnable(id, granted, { allowZeroGrants: zeroGrantArmed });
       setNotice(`“${review.record.manifest.name}” is enabled.`);
       setReview(null);
+      setZeroGrantWarningText(null);
+      setZeroGrantArmed(false);
       refreshListings(store, query);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -205,31 +224,58 @@ export function MarketplaceDialog() {
       title="Marketplace"
       size="wide"
       description="Plugins extend Titer with new analyses. They install disabled, and nothing runs until you review and enable them — a capability boundary, not a sandbox."
-      footer={<Button onClick={refreshIndex} disabled={busy || !store}>Refresh index</Button>}
+      footer={
+        <Button onClick={refreshIndex} disabled={busy || !store}>
+          Refresh index
+        </Button>
+      }
     >
       {loadError ? (
         <p className="text-regular text-secondary">
-          The marketplace could not start: {loadError} The plugin loader lands with M1 — browse works again once it does.
+          The marketplace could not start: {loadError} The plugin loader lands with M1 — browse works again once it
+          does.
         </p>
       ) : review ? (
         <Section label={`Review “${review.record.manifest.name}”`}>
           {review.lines.map((line) => (
-            <p key={line} className="text-regular text-secondary">{line}</p>
+            <p key={line} className="text-regular text-secondary">
+              {line}
+            </p>
           ))}
           {review.record.manifest.permissions.map((p) => (
             <PermissionGrantRow
               key={p}
               permission={p}
               granted={grants[p] ?? false}
-              onToggle={(permission) => setGrants({ ...grants, [permission]: !grants[permission] })}
+              onToggle={(permission) => {
+                setGrants({ ...grants, [permission]: !grants[permission] });
+                // Any grant change disarms the zero-grant warning (2.0.17 L1).
+                setZeroGrantWarningText(null);
+                setZeroGrantArmed(false);
+              }}
             />
           ))}
           <p className="text-small text-secondary">
             Only the permissions you check are granted. Unchecked permissions stay denied.
           </p>
+          {zeroGrantWarningText && (
+            <p role="alert" className="text-regular text-red-600">
+              {zeroGrantWarningText}
+            </p>
+          )}
           <div className="flex gap-2">
-            <Button variant="accent" onClick={confirmReview} disabled={busy}>Enable</Button>
-            <Button onClick={() => setReview(null)}>Not now</Button>
+            <Button variant="accent" onClick={confirmReview} disabled={busy}>
+              {zeroGrantArmed ? "Enable with no permissions" : "Enable"}
+            </Button>
+            <Button
+              onClick={() => {
+                setReview(null);
+                setZeroGrantWarningText(null);
+                setZeroGrantArmed(false);
+              }}
+            >
+              Not now
+            </Button>
           </div>
         </Section>
       ) : (
@@ -274,9 +320,7 @@ export function MarketplaceDialog() {
                           <span className="text-primary"> — Verified publisher</span>
                         )}
                       </p>
-                      {statusParts.length > 0 && (
-                        <p className="text-small text-secondary">{statusParts.join(" — ")}</p>
-                      )}
+                      {statusParts.length > 0 && <p className="text-small text-secondary">{statusParts.join(" — ")}</p>}
                       {/* A flagged listing keeps its flagged status and reason
                           visible next to the verified label (seq 466): the
                           two signals never hide each other. role="alert"
@@ -292,10 +336,19 @@ export function MarketplaceDialog() {
                     </button>
                     <div className="flex flex-wrap items-center gap-2">
                       {!installed && (
-                        <Button size="small" variant="accent" onClick={() => install(listing)} disabled={busy}>Install</Button>
+                        <Button size="small" variant="accent" onClick={() => install(listing)} disabled={busy}>
+                          Install
+                        </Button>
                       )}
                       {installed && installed.status !== "enabled" && (
-                        <Button size="small" variant="accent" onClick={() => enableInstalled(listing.id)} disabled={busy}>Enable</Button>
+                        <Button
+                          size="small"
+                          variant="accent"
+                          onClick={() => enableInstalled(listing.id)}
+                          disabled={busy}
+                        >
+                          Enable
+                        </Button>
                       )}
                       {installed && installed.status === "enabled" && (
                         <>
@@ -307,14 +360,20 @@ export function MarketplaceDialog() {
                               Open
                             </Button>
                           )}
-                          <Button size="small" onClick={() => disableInstalled(listing.id)} disabled={busy}>Disable</Button>
+                          <Button size="small" onClick={() => disableInstalled(listing.id)} disabled={busy}>
+                            Disable
+                          </Button>
                         </>
                       )}
                       {installed && offered && (
-                        <Button size="small" onClick={() => update(listing.id)} disabled={busy}>Update to {offered}</Button>
+                        <Button size="small" onClick={() => update(listing.id)} disabled={busy}>
+                          Update to {offered}
+                        </Button>
                       )}
                       {installed && (
-                        <Button size="small" onClick={() => uninstall(listing.id)} disabled={busy}>Uninstall</Button>
+                        <Button size="small" onClick={() => uninstall(listing.id)} disabled={busy}>
+                          Uninstall
+                        </Button>
                       )}
                       {installed && (
                         <label className="flex items-center gap-1.5 text-small text-secondary">
@@ -332,9 +391,7 @@ export function MarketplaceDialog() {
             <Section label={selected.name}>
               {selected.description && <p className="text-regular text-secondary">{selected.description}</p>}
               <p className="text-small text-secondary">License: {selected.license} (recorded as listed, not judged).</p>
-              {selected.readme && (
-                <p className="text-small text-secondary">README: {selected.readme}</p>
-              )}
+              {selected.readme && <p className="text-small text-secondary">README: {selected.readme}</p>}
               {selected.versions.map((entry) => (
                 <p key={entry.version} className="text-small text-secondary">
                   {entry.version} — {new Date(entry.publishedAt).toLocaleDateString()}: {entry.changelog}

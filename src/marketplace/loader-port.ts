@@ -95,7 +95,12 @@ export interface PluginLoaderPort {
     source: PluginRecord["source"],
   ): { record: PluginRecord } | { errors: string[] };
   requestEnable(record: PluginRecord): PluginRecord;
-  confirmEnable(record: PluginRecord, granted: readonly PluginPermission[], appVersion: string): PluginRecord;
+  confirmEnable(
+    record: PluginRecord,
+    granted: readonly PluginPermission[],
+    appVersion: string,
+    opts?: { allowZeroGrants?: boolean },
+  ): PluginRecord;
   disablePlugin(record: PluginRecord): PluginRecord;
   /** Re-register an already-enabled plugin's analyses after a restart.
    *  Returns the record, possibly downgraded to "disabled" (its analyses

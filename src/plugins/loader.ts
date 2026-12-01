@@ -42,11 +42,7 @@ import {
   unregisterPlugin,
   unregisterPluginAnalysis,
 } from "./registry";
-import {
-  clearLiveGrantedPermissions,
-  onPluginDisabled,
-  setLiveGrantedPermissions,
-} from "./isolation";
+import { clearLiveGrantedPermissions, onPluginDisabled, setLiveGrantedPermissions } from "./isolation";
 
 /** Install lifecycle state. */
 export type PluginStatus = "disabled" | "pending-review" | "enabled" | "incompatible";
@@ -237,9 +233,8 @@ interface ZipEntryStreamHelper {
  *  narrow structural cast — JSZip 3.10.1 ships it at runtime but not in
  *  its bundled typings. */
 function zipEntryStream(entry: JSZip.JSZipObject): ZipEntryStreamHelper {
-  const internalStream = (
-    entry as unknown as { internalStream?: (type: "uint8array") => ZipEntryStreamHelper }
-  ).internalStream;
+  const internalStream = (entry as unknown as { internalStream?: (type: "uint8array") => ZipEntryStreamHelper })
+    .internalStream;
   if (typeof internalStream !== "function") {
     throw new Error("this JSZip build does not expose entry streaming (internalStream)");
   }
@@ -373,9 +368,7 @@ export async function loadPluginFromZip(
         };
       }
       return {
-        errors: [
-          `“${name}” entry “${path}” could not be read: ${err instanceof Error ? err.message : String(err)}`,
-        ],
+        errors: [`“${name}” entry “${path}” could not be read: ${err instanceof Error ? err.message : String(err)}`],
       };
     }
     totalBytes += byteLength;
@@ -445,14 +438,22 @@ export function requestEnable(record: PluginRecord): PluginRecord {
  * Finish the enable review: the user has seen the plain-language
  * permission lines and granted a subset. Grants outside the manifest's
  * declared permissions are rejected (a grant cannot smuggle in a
- * capability the manifest never declared). An incompatible plugin does
- * not enable — it goes "incompatible" with the clear message instead.
- * On success the plugin's analyses register (registry.ts).
+ * capability the manifest never declared). A silent zero-grant enable
+ * is refused too (2.0.17 L1) — the review step lets the user tick
+ * nothing, and a plugin enabled with nothing then fails its first
+ * capability call, which used to read as a network error — unless the
+ * caller passes `{ allowZeroGrants: true }`, which the review UI sets
+ * only after the user confirms the zero-grant warning (review.ts).
+ * A plugin that declares no permissions has no grant to refuse.
+ * An incompatible plugin does not enable — it goes "incompatible"
+ * with the clear message instead. On success the plugin's analyses
+ * register (registry.ts).
  */
 export function confirmEnable(
   record: PluginRecord,
   granted: readonly PluginPermission[],
   appVersion: string,
+  opts: { allowZeroGrants?: boolean } = {},
 ): PluginRecord {
   if (record.status !== "pending-review")
     throw new Error(`Plugin “${record.manifest.id}” is not awaiting review — call requestEnable first.`);
@@ -461,6 +462,13 @@ export function confirmEnable(
     throw new Error(
       `Cannot grant ${undeclared.join(", ")} — the plugin never declared ${undeclared.length > 1 ? "them" : "it"}.`,
     );
+  if (granted.length === 0 && record.manifest.permissions.length > 0 && !opts.allowZeroGrants) {
+    throw new Error(
+      `Cannot enable “${record.manifest.name}” with no permissions — it declares ` +
+        `${record.manifest.permissions.join(", ")}, and nothing was ticked. ` +
+        `Tick at least one permission, or confirm explicitly that it should run with none.`,
+    );
+  }
   const incompatibility = pluginIncompatibility(record.manifest, appVersion);
   if (incompatibility) {
     return { ...record, status: "incompatible", incompatibility };

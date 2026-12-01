@@ -54987,6 +54987,101 @@ check("m3 review: a grant outside the declared permissions is rejected; an empty
   strictEqual(grantSubsetIsValid(manifest as never, []).ok, true, "granting nothing is valid");
 });
 
+// ── 2.0.17 L1 (zero-grants trap) ─────────────────────────────────────────
+// The Marketplace review step let the user enable a plugin with nothing
+// ticked and no warning — and the plugin then failed at its first
+// capability call, which surfaced as a misleading network error (see the
+// companion pin below). Three layers close the trap:
+//   - review.ts names the warning (pure): zeroGrantWarning returns the
+//     warning text when the manifest declares permissions and none is
+//     granted, null otherwise — including a plugin that declares
+//     nothing, where zero grants is the only option.
+//   - the loader refuses a silent zero-grant enable: confirmEnable
+//     throws unless the caller passes { allowZeroGrants: true } — the
+//     review UI sets that only after the user confirms the warning.
+//   - both review surfaces (the Marketplace dialog's inline review and
+//     PluginEnableReview) show the warning and need a second, explicit
+//     click ("Enable with no permissions") before they confirm.
+// grantSubsetIsValid still says an empty grant is a valid subset (the
+// m3 pin above) — validity is not the trap; silence is.
+check("2017-zero-grants: enabling with no permissions ticked warns and needs explicit confirmation", async () => {
+  const { zeroGrantWarning } = await import("../src/plugins/review");
+  const manifest = m3Manifest();
+  const warning = zeroGrantWarning(manifest as never, []);
+  ok(typeof warning === "string" && warning.length > 0, "zero grants with declared permissions must warn");
+  ok(/no permissions/i.test(warning), `the warning must say no permissions are granted (got: ${String(warning)})`);
+  ok(warning.includes("Hello Analysis"), "the warning must name the plugin");
+  strictEqual(zeroGrantWarning(manifest as never, ["read-table"]), null, "a ticked grant needs no warning");
+  strictEqual(
+    zeroGrantWarning(m3Manifest({ permissions: [] }) as never, []),
+    null,
+    "a plugin that declares nothing needs no warning — zero grants is its only option",
+  );
+
+  // The loader refuses a silent zero-grant enable, and accepts it only
+  // with the explicit opt-in the review UI passes after the warning.
+  const { clearPluginRegistry, confirmEnable, installPlugin, parsePluginPackage, requestEnable } =
+    await import("../src/plugins/index");
+  clearPluginRegistry();
+  const files = new Map([
+    ["plugin.json", JSON.stringify(m3Manifest())],
+    ["README.md", "# Hello Analysis\n"],
+    ["index.js", "// hello entry\n"],
+  ]);
+  const parsed = parsePluginPackage(files);
+  ok("package" in parsed, `hello package rejected: ${JSON.stringify(parsed)}`);
+  if (!("package" in parsed)) return;
+  const installed = installPlugin(parsed.package, [], { kind: "folder", name: "hello-analysis" });
+  ok("record" in installed, `install failed: ${JSON.stringify(installed)}`);
+  if (!("record" in installed)) return;
+  const pending = requestEnable(installed.record);
+  throws(() => confirmEnable(pending, [], "3.0.0"), /no permissions/i, "a silent zero-grant enable must be refused");
+  const enabled = confirmEnable(pending, [], "3.0.0", { allowZeroGrants: true });
+  strictEqual(enabled.status, "enabled");
+  deepStrictEqual(enabled.grantedPermissions, []);
+  clearPluginRegistry();
+
+  // The store is the same refusal — it passes the opt-in through, and
+  // the update path re-enables with the old grants and no opt-in, so a
+  // previously zero-grant plugin stays disabled after an update instead
+  // of silently re-enabling with nothing.
+  const loaderModule = await import("../src/plugins/loader");
+  const realPort: PluginLoaderPort = {
+    loadPluginFromZip: loaderModule.loadPluginFromZip,
+    installPlugin: loaderModule.installPlugin,
+    requestEnable: loaderModule.requestEnable,
+    confirmEnable: loaderModule.confirmEnable,
+    disablePlugin: loaderModule.disablePlugin,
+    rehydrateEnabledPlugin: loaderModule.rehydrateEnabledPlugin,
+    pluginReviewLines: loaderModule.pluginReviewLines,
+  };
+  const store = new MarketplaceStore(m2StoreDeps({ loader: realPort }));
+  const listing = m2Listing();
+  await m2Install(store, listing);
+  store.requestEnable("example.hello-analysis");
+  throws(
+    () => store.confirmEnable("example.hello-analysis", []),
+    /no permissions/i,
+    "the store must refuse a silent zero-grant enable too",
+  );
+  const storeEnabled = store.confirmEnable("example.hello-analysis", [], { allowZeroGrants: true });
+  strictEqual(storeEnabled.status, "enabled");
+  clearPluginRegistry();
+
+  // Both review surfaces warn and need the second, explicit click.
+  const dialog = readFileSync("src/components/marketplace-dialog.tsx", "utf8");
+  ok(dialog.includes("zeroGrantWarning"), "the Marketplace dialog must use the zero-grant warning");
+  ok(dialog.includes("allowZeroGrants"), "the dialog must pass the explicit opt-in on the confirming click");
+  ok(/Enable with no permissions/.test(dialog), "the dialog's confirming click must say what it does");
+  const reviewView = readFileSync("src/plugins/review-view.tsx", "utf8");
+  ok(reviewView.includes("zeroGrantWarning"), "PluginEnableReview must use the zero-grant warning");
+  ok(/Enable with no permissions/.test(reviewView), "PluginEnableReview's confirming click must say what it does");
+  ok(
+    reviewView.includes("zeroGrantsConfirmed"),
+    "PluginEnableReview must tell its parent the zero-grant enable was explicitly confirmed",
+  );
+});
+
 check("m3 review: splitGrant lists the denied remainder", () => {
   const manifest = m3Manifest({ permissions: ["read-table", "run-analysis"] });
   const split = splitGrant(manifest as never, ["read-table"]);
@@ -61825,6 +61920,72 @@ check(
     );
   },
 );
+
+// ── 2.0.17 L1 (zero-grants trap), part 2: denials are not network errors ─
+// A plugin enabled with zero grants fails its first capability call —
+// and until this lane the failure read as a network failure: the host
+// fetch catch-all rewrote every fetch failure as "Could not reach",
+// and the frame bridge dropped the error's kind, so plugin code saw a
+// bare message and took its "could not reach the server" branch. Now:
+//   - capabilities.ts names the denial (CAPABILITY_DENIED_CODE +
+//     isCapabilityDeniedError, true for a bridge-recreated plain Error
+//     carrying the name, false for anything else);
+//   - host-fetch.ts rethrows a capability denial unchanged — the
+//     "Could not reach" rewrite is only for genuine transport failures;
+//   - the host posts the denial kind with the reply
+//     (isolation-view.tsx) and the frame rejects with an Error named
+//     CapabilityDeniedError (plugin-isolation.js), so plugin code can
+//     tell a denied permission from a down server.
+check("2017-zero-grants: a capability denial is never a network error", async () => {
+  const { CapabilityDeniedError, CAPABILITY_DENIED_CODE, isCapabilityDeniedError } =
+    await import("../src/plugins/capabilities");
+  strictEqual(CAPABILITY_DENIED_CODE, "capability-denied");
+  const denied = new CapabilityDeniedError(
+    "titer.fetch",
+    "This plugin cannot access the network — that needs the “network” permission, which was not granted when the plugin was enabled.",
+  );
+  ok(isCapabilityDeniedError(denied), "a CapabilityDeniedError counts as a denial");
+  const recreated = new Error(denied.message);
+  recreated.name = "CapabilityDeniedError";
+  ok(isCapabilityDeniedError(recreated), "a bridge-recreated denial (plain Error, same name) counts as a denial");
+  ok(!isCapabilityDeniedError(new Error("fetch failed")), "a plain fetch failure is not a denial");
+  ok(!isCapabilityDeniedError(null), "null is not a denial");
+
+  const { createHostFetchHandler } = await import("../src/plugins/host-fetch");
+  const denyingFetch = (async (): Promise<Response> => {
+    throw denied;
+  }) as typeof fetch;
+  const fetchDenied = createHostFetchHandler({
+    allowedOrigins: ["https://labforge.smitpatel.net"],
+    fetchImpl: denyingFetch,
+  });
+  await rejects(fetchDenied("titer.fetch", { url: "https://labforge.smitpatel.net/api/v1/health" }), (err: unknown) => {
+    ok(err instanceof CapabilityDeniedError, `a denial must survive host fetch as a denial, got ${String(err)}`);
+    ok(!/Could not reach/.test((err as Error).message), "a denial must never read as a network failure");
+    return true;
+  });
+  // A genuine transport failure still reads as one.
+  const failingFetch = (async (): Promise<Response> => {
+    throw new TypeError("fetch failed");
+  }) as typeof fetch;
+  const fetchFailing = createHostFetchHandler({
+    allowedOrigins: ["https://labforge.smitpatel.net"],
+    fetchImpl: failingFetch,
+  });
+  await rejects(
+    fetchFailing("titer.fetch", { url: "https://labforge.smitpatel.net/api/v1/health" }),
+    /Could not reach/,
+  );
+
+  // The denial kind crosses the frame bridge: the host posts it, the
+  // frame names the rejection after it.
+  const view = readFileSync("src/plugins/isolation-view.tsx", "utf8");
+  ok(view.includes("errorKind"), "the host must post the error kind with the reply");
+  ok(view.includes("CAPABILITY_DENIED_CODE"), "the host must post the capability-denied kind");
+  const js = readFileSync("public/plugin-isolation.js", "utf8");
+  ok(js.includes("capability-denied"), "the frame must recognise the capability-denied kind");
+  ok(/err\.name = "CapabilityDeniedError"/.test(js), "the frame must reject a denial as a CapabilityDeniedError");
+});
 
 check(
   "labforge-r1 fetch: multipart body is encoded as multipart/form-data on the wire, not JSON",
