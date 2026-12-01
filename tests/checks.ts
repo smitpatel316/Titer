@@ -33,6 +33,7 @@ import {
   revertExternalChangeTitle,
 } from "../src/lib/revert";
 import { isQuitSaveAllowed, type QuitSaveState } from "../src/lib/quit-save";
+import { remoteOpenNeedsConfirm, shouldDeferRunOnOpen } from "../src/lib/tab-open";
 import { moveTargetPath, renameTargetPath } from "../src/lib/paths";
 import { extractFamily } from "../src/lib/family";
 import { invokeErrorMessage } from "../src/lib/invoke-error";
@@ -1309,6 +1310,117 @@ check("tabs keep each workspace's state across switches, and closing one leaves 
   strictEqual(tabs.activeId, beta);
   strictEqual(tabs.tabs[beta].projectName, "Beta");
   strictEqual(tabs.tabs[beta].filePath, "/tmp/beta.hlx");
+});
+
+// TITER-468 (2.0.16): run-on-open scripts + remote opens into tabs.
+// (c) A load aimed at a background tab defers its run-on-open scripts
+// until that tab becomes active — then they run once. (d) A remote open
+// lands in the active tab, so it must ask first when the active tab is
+// dirty — the same save/discard/cancel question a close asks. The hook
+// itself can't run in this suite (no window), so the decisions are
+// pinned as pure helpers and the wiring in source, like the seq 228 /
+// BUG-REPORT #19 pins above. Pre-fix, `applyProjectText` ran the
+// scripts on every load (including background-tab loads) and
+// `loadRemote` never asked.
+check("run-on-open scripts defer on a background-tab load until that tab becomes active", () => {
+  // The decision: only a load aimed at a tab that is not active defers;
+  // an active-tab load — or one with no tab aim, which is the active
+  // tab — runs its scripts at once, as before.
+  ok(
+    shouldDeferRunOnOpen("tab-beta", "tab-alpha"),
+    "a load into a non-active tab must defer its run-on-open scripts",
+  );
+  ok(!shouldDeferRunOnOpen("tab-alpha", "tab-alpha"), "a load into the active tab must run its scripts at once");
+  ok(
+    !shouldDeferRunOnOpen(undefined, "tab-alpha"),
+    "a load with no tab aim (the active tab) must run its scripts at once",
+  );
+  // The wiring: applyProjectText defers instead of running, the
+  // activation effect runs the deferred scripts once from the tab's
+  // project as it is then, and closing the tab drops the pending run.
+  // The close/quit machinery's transient activations must not run them:
+  // closeTab and the quit loop mark the tab transient first, and a tab
+  // a cancelled close leaves open runs its deferred scripts right there.
+  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  ok(
+    doc.includes("shouldDeferRunOnOpen(target.tabId, latest.current.activeTabId)"),
+    "applyProjectText must ask whether the load's tab is in the background",
+  );
+  ok(
+    doc.includes("pendingRunOnOpen.current.add(target.tabId);"),
+    "a background-tab load must record its deferred run-on-open",
+  );
+  ok(
+    doc.includes("if (transientTabs.current.has(tabId)) return;"),
+    "the activation effect must skip a tab the close/quit machinery activated transiently",
+  );
+  ok(
+    doc.includes("runPendingRunOnOpen(tabId);"),
+    "activation must run the tab's deferred run-on-open once, through the shared runner",
+  );
+  ok(
+    doc.includes("pendingRunOnOpen.current.delete(tabId);"),
+    "a deferred run-on-open must run once, then clear",
+  );
+  ok(
+    doc.includes('void runSavedScripts(tab.scripts, "runOnOpen", {'),
+    "activation must run the tab's own run-on-open scripts, from its project as it is then",
+  );
+  ok(
+    doc.includes("transientTabs.current.add(tabId);"),
+    "closeTab must mark the tab transient before activating it to ask about it",
+  );
+  ok(
+    doc.includes("transientTabs.current.add(entry.id);"),
+    "the quit loop must mark each tab transient before activating it to settle it",
+  );
+  ok(
+    doc.includes("store.closeTab(tabId);\n    pendingRunOnOpen.current.delete(tabId);"),
+    "closing a tab must drop its deferred run-on-open (a closed tab never runs them)",
+  );
+});
+
+check("a remote open asks before replacing a dirty active tab", () => {
+  // The decision: ask only when the active tab is dirty and nobody
+  // already asked — a clean tab needs no question, and Revert to Saved
+  // / the conflict dialog's reload must not ask twice.
+  ok(
+    remoteOpenNeedsConfirm({ alreadyConfirmed: false, isDirty: true }),
+    "a remote open into a dirty active tab must ask first",
+  );
+  ok(
+    !remoteOpenNeedsConfirm({ alreadyConfirmed: false, isDirty: false }),
+    "a remote open into a clean active tab must not ask",
+  );
+  ok(
+    !remoteOpenNeedsConfirm({ alreadyConfirmed: true, isDirty: true }),
+    "a remote open that already asked (Revert, conflict reload) must not ask twice",
+  );
+  // The wiring: loadRemote asks up front — before any download — and
+  // the two callers that already asked pass confirmed.
+  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  ok(
+    doc.includes("const loadRemote = async (handle: RemoteHandle, opts?: { confirmed?: boolean }): Promise<boolean>"),
+    "loadRemote must take the already-confirmed flag",
+  );
+  ok(
+    doc.includes(
+      "remoteOpenNeedsConfirm({ alreadyConfirmed: opts?.confirmed === true, isDirty: latest.current.isDirty })",
+    ),
+    "loadRemote must ask the confirm decision, reading the active tab's dirty flag",
+  );
+  ok(
+    doc.includes("if (!(await confirmDiscard())) return false;"),
+    "a remote open the user won't discard must stop before downloading",
+  );
+  ok(
+    doc.includes("await loadRemote(pending.handle, { confirmed: true });"),
+    "the conflict dialog's reload already asked, so it must pass confirmed",
+  );
+  ok(
+    doc.includes("handle ? await loadRemote(handle, { confirmed: true }) : false;"),
+    "Revert to Saved already asked, so it must pass confirmed",
+  );
 });
 
 // UI polish (2.0.16): the tab bar, plugin surfaces, marketplace dialog and
@@ -2876,11 +2988,11 @@ check("run-on-close scripts and Revert to Saved must not read the pre-dispatch s
     "load must return Promise<boolean>",
   );
   ok(
-    doc.includes("const loadRemote = async (handle: RemoteHandle): Promise<boolean>"),
+    doc.includes("const loadRemote = async (handle: RemoteHandle, opts?: { confirmed?: boolean }): Promise<boolean>"),
     "loadRemote must return Promise<boolean>",
   );
   ok(
-    doc.includes("const loaded = path ? await load(path, false) : handle ? await loadRemote(handle) : false;"),
+    doc.includes("const loaded = path ? await load(path, false) : handle ? await loadRemote(handle, { confirmed: true }) : false;"),
     "revertToSaved must use the load's boolean result",
   );
   ok(
@@ -49511,7 +49623,14 @@ check("seq 468: each closing tab runs its own run-on-close scripts", () => {
     /runSavedScripts\(state\.scripts, "runOnClose"/.test(closeTab),
     "closeTab never runs the closing tab's run-on-close scripts",
   );
-  ok(/if \(!run\.ok\) return;/.test(closeTab), "closeTab does not call the close off when a script stops");
+  // Either shape calls the close off: the bare `return;`, or a block
+  // that first clears the transient mark and runs the tab's deferred
+  // run-on-open (TITER-468, 2.0.16 — the tab stays active, so its
+  // deferred run is due now).
+  ok(
+    /if \(!run\.ok\) (return;|\{)/.test(closeTab),
+    "closeTab does not call the close off when a script stops",
+  );
   ok(
     /deleteBackupForTab\(tabId\)/.test(closeTab),
     "closeTab never deletes the closing tab's backup",

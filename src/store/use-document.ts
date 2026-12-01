@@ -79,6 +79,7 @@ import {
   revertExternalChangeTitle,
 } from "../lib/revert";
 import { isQuitSaveAllowed, type QuitSaveState } from "../lib/quit-save";
+import { remoteOpenNeedsConfirm, shouldDeferRunOnOpen } from "../lib/tab-open";
 import {
   base64ToBytes,
   bytesToBase64,
@@ -543,8 +544,20 @@ export function useDocument() {
    *  `.prism` — the open keeps its remote handle, unlike a local import,
    *  which starts untitled. Same for a `.pzfx` file. */
   /** Opens a remote project file in this window. Returns whether the
-   *  project actually loaded — see `load` (Issue 19). */
-  const loadRemote = async (handle: RemoteHandle): Promise<boolean> => {
+   *  project actually loaded — see `load` (Issue 19). `confirmed` is for
+   *  callers that already asked about the active tab's unsaved changes
+   *  (Revert to Saved, the conflict dialog's reload) — see below. */
+  const loadRemote = async (handle: RemoteHandle, opts?: { confirmed?: boolean }): Promise<boolean> => {
+    // TITER-468 (2.0.16): a remote open lands in the active tab — a local
+    // open takes a blank window or a new tab instead — so a dirty active
+    // tab gets the same save/discard/cancel question a close would ask
+    // before its project is replaced. First, before any download: a
+    // cancelled open leaves no trace (no recents, no Welcome suppression).
+    if (
+      remoteOpenNeedsConfirm({ alreadyConfirmed: opts?.confirmed === true, isDirty: latest.current.isDirty })
+    ) {
+      if (!(await confirmDiscard())) return false;
+    }
     // A file is coming into this window — the Welcome dialog never auto-shows here.
     openedFile.current = true;
     const recent: RecentEntry = {
@@ -682,7 +695,9 @@ export function useDocument() {
     latest.current.closeSelector();
     if (!pending || choice === "cancel") return;
     if (choice === "reload") {
-      await loadRemote(pending.handle);
+      // The conflict dialog already asked: reload means discard the
+      // local edits and take the remote version — don't ask twice.
+      await loadRemote(pending.handle, { confirmed: true });
       return;
     }
     if (choice === "copy") {
@@ -1742,6 +1757,10 @@ export function useDocument() {
     if (!tab) return;
     const hasRunOnClose = (tab.scripts ?? []).some((s) => s.runOnClose);
     if (tab.isDirty || hasRunOnClose) {
+      // TITER-468 (2.0.16): this activation is the close's, not the
+      // user's — the tab's deferred run-on-open must not run here (see
+      // the activation effect above).
+      transientTabs.current.add(tabId);
       store.activateTab(tabId);
       const startedAt = Date.now();
       while (latest.current.activeTabId !== tabId && Date.now() - startedAt < 1000) {
@@ -1755,10 +1774,22 @@ export function useDocument() {
         activeNodeId: state.activeNodeId,
         projectName: state.projectName,
       });
-      if (!run.ok) return;
-      if (latest.current.getTabState(tabId)?.isDirty && !(await confirmDiscard())) return;
+      if (!run.ok) {
+        // The close is off and the tab stays active: its deferred
+        // run-on-open is due now.
+        transientTabs.current.delete(tabId);
+        runPendingRunOnOpen(tabId);
+        return;
+      }
+      if (latest.current.getTabState(tabId)?.isDirty && !(await confirmDiscard())) {
+        transientTabs.current.delete(tabId);
+        runPendingRunOnOpen(tabId);
+        return;
+      }
     }
     store.closeTab(tabId);
+    pendingRunOnOpen.current.delete(tabId);
+    transientTabs.current.delete(tabId);
     delete lastSavedTextByTab.current[tabId];
     delete remoteByTab.current[tabId];
     delete lastBackupRevisionByTab.current[tabId];
@@ -1878,6 +1909,45 @@ export function useDocument() {
     return { ok, changed, doc: current };
   };
 
+  /** TITER-468 (2.0.16): a background tab's deferred run-on-open
+   *  scripts, recorded by `applyProjectText` below. They run once, the
+   *  first time the tab becomes active — from the tab's project as it is
+   *  then (its scripts live in the tab, so a script edited in the
+   *  meantime is the one that runs), through the same runner as a
+   *  foreground load. A tab closed before it is ever active never runs
+   *  them (`closeTab` drops the pending run). Deleting before running
+   *  makes the run idempotent: a second call for the same tab is a
+   *  no-op. Like the run-on-close rule, each tab runs its own scripts.
+   *  `transientTabs` is the close/quit machinery's mark: `closeTab` and
+   *  the quit loop activate a tab to ask about it (or run its
+   *  run-on-close scripts), and that activation must NOT run its
+   *  run-on-open scripts — the tab was never shown to the user, and the
+   *  run would interleave with the run-on-close scripts the close is
+   *  running. A tab the machinery leaves open (a stopped script, a
+   *  Cancel) has its mark cleared and its deferred run made right
+   *  there, since it is active and staying; a tab the quit loop only
+   *  visited keeps its pending run for the next real activation. */
+  const pendingRunOnOpen = React.useRef<Set<string>>(new Set());
+  const transientTabs = React.useRef<Set<string>>(new Set());
+  const runPendingRunOnOpen = (tabId: string): void => {
+    if (!pendingRunOnOpen.current.has(tabId)) return;
+    pendingRunOnOpen.current.delete(tabId);
+    const tab = latest.current.getTabState(tabId);
+    if (!tab) return;
+    void runSavedScripts(tab.scripts, "runOnOpen", {
+      nodes: tab.nodes,
+      rootOrder: tab.rootOrder,
+      childOrder: tab.childOrder,
+      activeNodeId: tab.activeNodeId,
+      projectName: tab.projectName,
+    });
+  };
+  React.useEffect(() => {
+    const tabId = store.activeTabId;
+    if (transientTabs.current.has(tabId)) return;
+    runPendingRunOnOpen(tabId);
+  }, [store.activeTabId]);
+
   /** Close with autosave: one save attempt first (only when the toggle is
    *  on, the project is dirty, and it has a target), then the existing
    *  discard prompt — which only appears if the project is still dirty
@@ -1892,6 +1962,11 @@ export function useDocument() {
   const quitSaveInFlight = React.useRef<Promise<boolean> | null>(null);
   const confirmDiscardWithAutosave = async (): Promise<boolean> => {
     if (quitSaveInFlight.current) return quitSaveInFlight.current;
+    // TITER-468 (2.0.16): tabs the quit loop below activates transiently
+    // (see the activation effect above) — cleared in the `finally`, so a
+    // tab the loop only visited keeps its deferred run-on-open for the
+    // next real activation.
+    const transientAdded = new Set<string>();
     const asked = (async () => {
       // Seq 228: the run-on-close scripts run first, so their changes are
       // in the project the quit-save then writes. A script that stops
@@ -1950,6 +2025,11 @@ export function useDocument() {
         const hasRunOnClose = (s.scripts ?? []).some((sc) => sc.runOnClose);
         if (entry.id !== quitTabId && !s.isDirty && !hasRunOnClose) continue;
         if (entry.id !== quitTabId) {
+          // TITER-468 (2.0.16): this activation is the quit loop's, not
+          // the user's — the tab's deferred run-on-open must not run
+          // here (see the activation effect above).
+          transientTabs.current.add(entry.id);
+          transientAdded.add(entry.id);
           latest.current.activateTab(entry.id);
           const startedAt = Date.now();
           while (latest.current.activeTabId !== entry.id && Date.now() - startedAt < 1000) {
@@ -2008,6 +2088,7 @@ export function useDocument() {
       return await asked;
     } finally {
       quitSaveInFlight.current = null;
+      for (const id of transientAdded) transientTabs.current.delete(id);
     }
   };
 
@@ -2078,14 +2159,20 @@ export function useDocument() {
       // Seq 228: the run-on-open scripts run once the project is in the
       // store — built from the parsed file, not the store's ref, which the
       // load dispatch hasn't re-rendered yet. A script that stops reports
-      // its log; the project still opens.
-      await runSavedScripts(parsed.project.scripts, "runOnOpen", {
-        nodes: parsed.project.nodes,
-        rootOrder: parsed.project.rootOrder,
-        childOrder: parsed.project.childOrder,
-        activeNodeId: parsed.project.activeNodeId,
-        projectName: parsed.project.projectName,
-      });
+      // its log; the project still opens. TITER-468 (2.0.16): a load
+      // aimed at a background tab defers them instead — they run once,
+      // when that tab becomes active (see the activation effect above).
+      if (target.tabId !== undefined && shouldDeferRunOnOpen(target.tabId, latest.current.activeTabId)) {
+        pendingRunOnOpen.current.add(target.tabId);
+      } else {
+        await runSavedScripts(parsed.project.scripts, "runOnOpen", {
+          nodes: parsed.project.nodes,
+          rootOrder: parsed.project.rootOrder,
+          childOrder: parsed.project.childOrder,
+          activeNodeId: parsed.project.activeNodeId,
+          projectName: parsed.project.projectName,
+        });
+      }
       // Linked paste (seq 168): a local project's auto-updating links
       // re-read their sources now that the project is in the store — a
       // source that can't be read is named in the Linked Data notice.
@@ -2275,7 +2362,7 @@ export function useDocument() {
     // the old `!after.isDirty` check saw the stale dirty flag and
     // skipped the backup refresh, leaving the discarded edits in the
     // backup file on disk.
-    const loaded = path ? await load(path, false) : handle ? await loadRemote(handle) : false;
+    const loaded = path ? await load(path, false) : handle ? await loadRemote(handle, { confirmed: true }) : false;
     if (!loaded) return;
     // A snapshot still in flight owns the file first, like the close
     // path's delete does.
