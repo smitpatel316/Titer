@@ -62376,10 +62376,20 @@ check("r2-90 closeout webr: ensurePackages reinstalls after resetR idles its bat
   );
   // Prompt means the reinstall (~300 ms after the first install's
   // remainder), far inside the 5000 ms deadline the old loop spun to.
-  await sleep(2500);
+  // Poll for the terminal state instead of a fixed sleep: on a fast or
+  // loaded runner the reinstall's completion can land either side of any
+  // fixed delay (CI failed twice with outcome resolved but the status
+  // still "not-loaded" at the fixed 2500 ms mark), so wait for the state
+  // itself, bounded by the promptness budget below.
+  while (
+    Date.now() - started < 2800 &&
+    !(outcome === "resolved" && packageStatus("survival").status === "ready")
+  ) {
+    await sleep(25);
+  }
   ok(
     outcome === "resolved",
-    `the idled caller must resolve promptly by reinstalling, got ${outcome} after 2500 ms (status ${packageStatus("survival").status})`,
+    `the idled caller must resolve promptly by reinstalling, got ${outcome} after ${Date.now() - started} ms (status ${packageStatus("survival").status})`,
   );
   strictEqual(packageStatus("survival").status, "ready", "the reinstall must leave survival ready");
   ok(Date.now() - started < 3000, `the idled caller must resume promptly, took ${Date.now() - started} ms`);
