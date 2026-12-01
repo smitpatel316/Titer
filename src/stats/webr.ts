@@ -204,8 +204,12 @@ export function interruptR(): void {
 }
 
 /** Drop the cached engine, so the next evaluation boots a fresh R. The
- *  wedged worker is abandoned with it; in the app the engine window reloads
- *  so it dies too (see `onEngineStuck`).
+ *  wedged worker is terminated with it (L7, checks-memory: merely dropping
+ *  the references leaked the worker thread with its whole WASM heap and
+ *  installed packages, so every reset + reboot added a live worker and
+ *  ~0.3 GB RSS for the life of the process — the full suite's ~10 resets
+ *  accumulated ~10 engines on its way to an 11.5 GB peak; in the app the
+ *  engine window reloads so it dies too (see `onEngineStuck`).
  *
  *  A fresh engine has an empty VFS, so every package state is void with
  *  the old one (R3-02): installed packages are cleared back to
@@ -220,6 +224,17 @@ export function interruptR(): void {
  *  is deliberately left alone: the engine is gone, the location is not,
  *  and the next bare `startR()` must re-boot from it. */
 export function resetR(): void {
+  // Terminate the abandoned worker before dropping it (L7): `close()`
+  // ends the worker thread and frees its WASM heap — without it the
+  // engine stayed resident after this function returned. Best effort: a
+  // close failure must never skip the state cleanup below, which the next
+  // boot depends on. A null `liveWebR` (never booted, or already reset)
+  // is a no-op, and a second `resetR()` in a row sees null too.
+  try {
+    liveWebR?.close();
+  } catch {
+    // Already closed, or never booted — the engine is gone either way.
+  }
   engine = null;
   liveWebR = null;
   // No live engine any more: the next evaluation boots a fresh R, so the
@@ -598,7 +613,17 @@ export async function evalNumericVector(code: string, opts?: EvalOptions): Promi
     );
     return values.map((v) => (Number.isFinite(v) ? v : NaN));
   } finally {
-    shelter.purge();
+    // Best effort, never awaited and never allowed to throw (L7): the
+    // engine may have been closed by resetR() while this eval was in
+    // flight, and purge() then rejects on the closed channel — the R
+    // objects die with the engine, so there is nothing left to free.
+    // An unhandled rejection here used to crash the process outright
+    // (the post-fix full suite died in a normality check this way).
+    try {
+      shelter.purge().catch(() => {});
+    } catch {
+      // purge() itself threw (channel already closed) — nothing to free.
+    }
   }
 }
 
@@ -659,7 +684,17 @@ async function evalNamedVectorIn(code: string, opts: EvalOptions | undefined, pl
     });
     return out;
   } finally {
-    shelter.purge();
+    // Best effort, never awaited and never allowed to throw (L7): the
+    // engine may have been closed by resetR() while this eval was in
+    // flight, and purge() then rejects on the closed channel — the R
+    // objects die with the engine, so there is nothing left to free.
+    // An unhandled rejection here used to crash the process outright
+    // (the post-fix full suite died in a normality check this way).
+    try {
+      shelter.purge().catch(() => {});
+    } catch {
+      // purge() itself threw (channel already closed) — nothing to free.
+    }
   }
 }
 

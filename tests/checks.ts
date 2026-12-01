@@ -63220,6 +63220,36 @@ check("r2-90 closeout webr: ensurePackages reinstalls after resetR idles its bat
   disconnectR();
 });
 
+// L7 (checks-memory): resetR() must terminate the abandoned engine instead
+// of leaking its worker. Before the fix, resetR() only dropped the JS
+// references — the old webR worker thread stayed alive with its whole WASM
+// heap (installed packages included) for the life of the process, so every
+// reset + reboot added one live worker and ~0.3 GB RSS, permanently: 3
+// cycles grew the process ~0.9 GB on the Mac (probe A, 2026-12-01), and the
+// full suite's ~10 resets accumulated ~10 engines on its way to an
+// 11.5 GB peak (OOM-killed) on Hatch/XPS. After the fix, resetR() closes
+// the worker, so the cycles stay flat. The pin leaves a live engine with
+// survival ready, as before.
+check("webr: resetR terminates the abandoned engine (no worker/RSS ratchet)", async () => {
+  const baseUrl = fileURLToPath(new URL("../node_modules/webr/dist/", import.meta.url));
+  await startR(baseUrl);
+  await ensurePackages(["survival"]);
+  await evalNamedVector("c(a=1)");
+  const base = process.memoryUsage().rss;
+  for (let i = 0; i < 3; i++) {
+    resetR();
+    await startR(baseUrl);
+    await ensurePackages(["survival"]);
+    await evalNamedVector("c(a=1)");
+  }
+  const end = process.memoryUsage().rss;
+  const grewMB = Math.round((end - base) / 1048576);
+  ok(
+    end - base < 400_000_000,
+    `3 reset/reboot cycles grew RSS by ${grewMB} MB (base ${Math.round(base / 1048576)} MB, end ${Math.round(end / 1048576)} MB) — the abandoned engines are leaking their workers`,
+  );
+});
+
 
 let failed = 0;
 // CHECK=<substring> runs only the matching checks (e.g. CHECK=FL-rebrand
