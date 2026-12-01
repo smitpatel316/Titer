@@ -1222,7 +1222,10 @@ export function convertColumnToNested(data: TableData, spec: ConvertToNestedSpec
  * the .prism importer's subcolumnNames flattens each dataset's subcolumns
  * into "Group_1", "Group_2"… — every data column must carry a numeric
  * "_N" suffix (split at the LAST "_", so a stem like "Dose_2" survives),
- * every stem must hold the same suffixes in the same order, and neither
+ * every stem must hold the same suffixes in the same order, each stem's
+ * subcolumns must sit together in one block (the importer writes a
+ * dataset's subcolumns contiguously — without that, the regrouping below
+ * would silently put one group's values under another), and neither
  * stem nor suffix may hold ":" (a nested column name uses ":" to separate
  * group, subgroup and replicate). Returns the groups (stems) and
  * subgroups (suffixes), or the plain-language reason the columns are not
@@ -1257,10 +1260,20 @@ export function nestedImportShape(
   }
   const groups: string[] = [];
   const suffixesOf = new Map<string, string[]>();
+  let lastStem = "";
   for (const { stem, suffix } of parsed) {
     if (!suffixesOf.has(stem)) {
       groups.push(stem);
       suffixesOf.set(stem, []);
+    } else if (stem !== lastStem) {
+      // A stem that reappears after another stem started: interleaved
+      // subcolumns, not the importer's one-block-per-group flattening.
+      // The regrouping below reads groups off column positions, so
+      // accepting this would silently file one group's values under
+      // another — refuse instead.
+      return {
+        error: `doesn't look like an imported nested table — group “${stem}”'s subcolumns must sit together in one block, as the .prism importer writes them.`,
+      };
     }
     if (suffixesOf.get(stem)!.includes(suffix)) {
       return {
@@ -1268,6 +1281,7 @@ export function nestedImportShape(
       };
     }
     suffixesOf.get(stem)!.push(suffix);
+    lastStem = stem;
   }
   const first = suffixesOf.get(groups[0])!;
   for (const group of groups.slice(1)) {

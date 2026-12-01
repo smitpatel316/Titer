@@ -13308,6 +13308,10 @@ check("convert-305: an imported Prism nested table re-nests to Nested via the pu
     "ragged suffix sets are not an imported nested table",
   );
   ok(
+    "error" in nestedImportShape(["Title", "A_1", "B_1", "A_2", "B_2"]),
+    "interleaved subcolumns are not an imported nested table — each group's subcolumns must sit together",
+  );
+  ok(
     "error" in nestedImportShape(["Title", "A:1_1", "A:1_2"]),
     "a stem holding “:” is not an imported nested table",
   );
