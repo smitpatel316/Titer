@@ -891,11 +891,7 @@ async fn list_template_files(path: String) -> Result<Vec<String>, String> {
                 continue;
             }
             let file_path = entry.path();
-            if file_path
-                .extension()
-                .map(|ext| ext.eq_ignore_ascii_case("pzt"))
-                .unwrap_or(false)
-            {
+            if file_path.extension().map(|ext| ext.eq_ignore_ascii_case("pzt")).unwrap_or(false) {
                 files.push(file_path.to_string_lossy().into_owned());
             }
         }
