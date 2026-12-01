@@ -489,9 +489,10 @@ import {
   concentrationFactor,
   convertConcentration,
 } from "../src/stats/column/transform-concentrations";
-import { makeInitialState, makeInitialTabsState, reducer, tabsReducer, uniqueNodeId } from "../src/store/use-project-store";
+import { makeInitialState, makeInitialTabsState, reducer, tabInfos, tabsReducer, uniqueNodeId } from "../src/store/use-project-store";
 import { executeJob, waitForRevision, type JobDeps } from "../src/store/mcp-dispatch";
 import { executeSaveProject, toSaveWriteReport, type DocumentDeps, type DocumentState } from "../src/store/mcp-document";
+import { executeActivateTab, executeCloseTab, executeListTabs, executeOpenTab, type TabsJobDeps } from "../src/store/mcp-tabs";
 import { TABLES } from "../src/views/tables/index";
 import { UPDATE_CHECK_TIMEOUT_MS, fetchWithTimeout, isNewer, latestVersion } from "../src/lib/version";
 import { decideUpdate, fetchChannelManifest, lastChannelFetchError, type ChannelManifest } from "../src/lib/channel";
@@ -1708,6 +1709,207 @@ check("seq 634: graph menu, graph view and dialog surface the saved layouts; the
   strictEqual(s.savedLayouts, undefined);
   strictEqual(s.nodes.g2.graphOptions!.fontSize, 16);
   strictEqual(s.nodes.g2.graphOptions!.xLabel, "Time (h)");
+});
+
+// ── Tabs, surfaced (seq 468) ────────────────────────────────────────────
+// The TITER-468 store actions gain their MCP surface: four tab tools on
+// the same actions the tab bar uses (openTab / closeTab / activateTab /
+// getTabEntries), in their own allowlist group — off by default, so the
+// default 7-tool read set is untouched and `titer_list_tabs` stays out
+// of it, like `titer_list_regenerable_graphs`.
+
+check("seq 468: the four MCP tab tools run the tab bar's store actions; close asks first on a dirty tab", async () => {
+  // 1. The store surface the tools run on.
+  const store = readFileSync("src/store/use-project-store.tsx", "utf8");
+  for (const sig of [
+    "getTabEntries: () => ProjectTabInfo[];",
+    "openTab: () => string;",
+    "closeTab: (tabId: string) => void;",
+    "activateTab: (tabId: string) => void;",
+  ])
+    ok(store.includes(sig), `the store must provide ${sig}`);
+  ok(store.includes("active: id === state.activeId"), "tabInfos must mark the active tab, so the list names it");
+
+  // 2. The MCP slice: four tools, four Args structs, four job actions,
+  //    one allowlist group (tabs — the list stays out of the default
+  //    read set), four executors, four dispatch branches, and the
+  //    contract's §8.1 table + §10.3 rollup.
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  for (const tool of ["titer_list_tabs", "titer_open_tab", "titer_close_tab", "titer_activate_tab"]) {
+    ok(mcp.includes(`name = "${tool}"`), `mcp.rs must define ${tool}`);
+    ok(mcp.includes(`"${tool}",`), `the tabs allowlist group must hold ${tool}`);
+  }
+  for (const args of ["ListTabsArgs", "OpenTabArgs", "CloseTabArgs", "ActivateTabArgs"])
+    ok(mcp.includes(`pub struct ${args}`), `mcp.rs must define the ${args} schema`);
+  for (const action of ["list-tabs", "open-tab", "close-tab", "activate-tab"])
+    ok(mcp.includes(`"${action}"`), `mcp.rs must dispatch the ${action} job action`);
+  const tabsMod = readFileSync("src/store/mcp-tabs.ts", "utf8");
+  for (const fn of ["executeListTabs", "executeOpenTab", "executeCloseTab", "executeActivateTab"])
+    ok(tabsMod.includes(`export function ${fn}`) || tabsMod.includes(`export async function ${fn}`), `mcp-tabs.ts must execute ${fn}`);
+  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  for (const action of ["list-tabs", "open-tab", "close-tab", "activate-tab"])
+    ok(dispatch.includes(`case "${action}":`), `mcp-dispatch.ts must route ${action}`);
+  const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
+  for (const tool of ["titer_list_tabs", "titer_open_tab", "titer_close_tab", "titer_activate_tab"])
+    ok(contract.includes(`\`${tool}\``), `contract §8.1 must document ${tool}`);
+  ok(contract.includes("| Tabs (seq 468) | 4 |"), "contract §10.3 must roll up four tab tools");
+
+  // 3. The executors, driven against the real tabs reducer: list →
+  //    open → activate → close, with the dirty-tab save question.
+  let tabs = makeInitialTabsState();
+  const first = tabs.activeId;
+  let n = 0;
+  const written: { path: string; data: string | Uint8Array }[] = [];
+  const document: DocumentDeps = {
+    getState: () => tabs.tabs[tabs.activeId] as unknown as DocumentState,
+    loadProject: () => {
+      throw new Error("not used");
+    },
+    markSaved: (filePath, savedRevision) => {
+      tabs = tabsReducer(tabs, {
+        type: "applyToTab",
+        tabId: tabs.activeId,
+        action: { type: "markSaved", filePath, savedRevision },
+      });
+    },
+    io: {
+      writeFile: async (path, data) => {
+        written.push({ path, data });
+      },
+      appVersion: async () => "2.0.16",
+      readText: async () => {
+        throw new Error("not used");
+      },
+      readPrismText: async () => {
+        throw new Error("not used");
+      },
+      readPrismBytes: async () => {
+        throw new Error("not used");
+      },
+      readDataText: async () => {
+        throw new Error("not used");
+      },
+      readDataBytes: async () => {
+        throw new Error("not used");
+      },
+    },
+  };
+  const deps: TabsJobDeps = {
+    getTabEntries: () => tabInfos(tabs),
+    openTab: () => {
+      const id = `tab-468-${++n}`;
+      tabs = tabsReducer(tabs, { type: "openTab", id });
+      return id;
+    },
+    closeTab: (tabId) => {
+      tabs = tabsReducer(tabs, { type: "closeTab", id: tabId });
+    },
+    activateTab: (tabId) => {
+      tabs = tabsReducer(tabs, { type: "activateTab", id: tabId });
+    },
+    document,
+  };
+  const job = (action: string, args: Record<string, unknown>) => ({
+    job_id: `job-468-${action}`,
+    project_id: "project-1",
+    action,
+    args,
+    status: "queued" as const,
+  });
+  type TabRow = { id: string; title: string; file_path: string | null; is_dirty: boolean; active: boolean };
+  const listed = () => executeListTabs(job("list-tabs", {}), deps).result as { active_tab_id: string; tabs: TabRow[] };
+  // One blank tab: the list names it active, clean, untitled.
+  deepStrictEqual(listed(), {
+    project_id: "project-1",
+    active_tab_id: first,
+    tabs: [{ id: first, title: "Untitled", file_path: null, is_dirty: false, active: true }],
+  });
+  // Opening a tab makes it active; the list keeps tab-bar order, and
+  // two blank tabs stay distinguishable ("Untitled (2)").
+  const opened = (await executeOpenTab(job("open-tab", {}), deps)).result as Record<string, unknown>;
+  strictEqual(opened.tab_id, "tab-468-1");
+  strictEqual(opened.title, "Untitled (2)");
+  strictEqual(opened.active_tab_id, "tab-468-1");
+  strictEqual(opened.tab_count, 2);
+  deepStrictEqual(
+    listed().tabs.map((t) => [t.id, t.title, t.active]),
+    [
+      [first, "Untitled", false],
+      ["tab-468-1", "Untitled (2)", true],
+    ],
+  );
+  // Loading a file into the new tab titles it from the file; the first
+  // tab stays exactly as it was.
+  tabs = tabsReducer(tabs, {
+    type: "load",
+    nodes: payload.nodes,
+    rootOrder: payload.rootOrder,
+    childOrder: payload.childOrder,
+    activeNodeId: payload.activeNodeId,
+    filePath: "/tmp/beta.hlx",
+  });
+  strictEqual(listed().tabs[1].title, "beta");
+  strictEqual(listed().tabs[0].title, "Untitled");
+  // Activating the first tab is a no-op success; activating an unknown
+  // id refuses and points at the list.
+  const activated = (await executeActivateTab(job("activate-tab", { tab_id: first }), deps)).result as Record<string, unknown>;
+  strictEqual(activated.tab_id, first);
+  strictEqual(activated.title, "Untitled");
+  strictEqual(activated.active_tab_id, first);
+  await rejects(executeActivateTab(job("activate-tab", { tab_id: "nope" }), deps), /no tab with id “nope”/);
+  await rejects(executeCloseTab(job("close-tab", { tab_id: "nope" }), deps), /no tab with id “nope”/);
+  // A dirty tab with no `save` asks first instead of closing — and an
+  // unknown save choice is refused outright.
+  await executeActivateTab(job("activate-tab", { tab_id: "tab-468-1" }), deps);
+  tabs = tabsReducer(tabs, {
+    type: "setScripts",
+    scripts: [{ id: "s1", name: "Morning", text: "RecalcAll", runOnOpen: true, runOnClose: false }],
+  });
+  strictEqual(listed().tabs[1].is_dirty, true);
+  const asked = (await executeCloseTab(job("close-tab", { tab_id: "tab-468-1" }), deps)).result as Record<string, unknown>;
+  deepStrictEqual(asked, {
+    project_id: "project-1",
+    closed: false,
+    needs_confirm: true,
+    warning: "unsaved changes",
+    tab_id: "tab-468-1",
+    title: "beta",
+  });
+  strictEqual(listed().tabs.length, 2);
+  await rejects(executeCloseTab(job("close-tab", { tab_id: "tab-468-1", save: "bogus" }), deps), /must be "save" or "discard"/);
+  // `save: "save"` saves the tab back to its file, then closes it; the
+  // first tab comes forward.
+  const closed = (await executeCloseTab(job("close-tab", { tab_id: "tab-468-1", save: "save" }), deps)).result as Record<string, unknown>;
+  strictEqual(closed.closed, true);
+  strictEqual(closed.closed_tab_id, "tab-468-1");
+  strictEqual(closed.closed_title, "beta");
+  strictEqual(closed.active_tab_id, first);
+  strictEqual(closed.tab_count, 1);
+  strictEqual(written.length, 1);
+  strictEqual(written[0].path, "/tmp/beta.hlx");
+  strictEqual(listed().tabs.length, 1);
+  // `save: "discard"` drops the edits: the tab closes without a write.
+  await executeOpenTab(job("open-tab", {}), deps);
+  tabs = tabsReducer(tabs, {
+    type: "setScripts",
+    scripts: [{ id: "s1", name: "Morning", text: "RecalcAll", runOnOpen: true, runOnClose: false }],
+  });
+  const discarded = (await executeCloseTab(job("close-tab", { tab_id: "tab-468-2", save: "discard" }), deps)).result as Record<
+    string,
+    unknown
+  >;
+  strictEqual(discarded.closed, true);
+  strictEqual(written.length, 1);
+  // Closing the last tab leaves a fresh blank tab, and the result says so.
+  const last = (await executeCloseTab(job("close-tab", { tab_id: first }), deps)).result as Record<string, unknown>;
+  strictEqual(last.closed, true);
+  strictEqual(last.tab_count, 1);
+  strictEqual(last.note, "Closing the last tab opened a fresh blank tab.");
+  ok((last.active_tab_id as string) !== first, "the replacement blank tab has a new id");
+  strictEqual(listed().tabs[0].title, "Untitled");
+  strictEqual(listed().tabs[0].is_dirty, false);
+  // Without store actions the jobs error plainly instead of touching state.
+  throws(() => executeListTabs(job("list-tabs", {}), {}), /can't list the tabs/);
 });
 
 // ── .hlx files ───────────────────────────────────────────────────────────
@@ -5407,6 +5609,13 @@ const mcpLaggingHarness = (withRevisionWait: boolean) => {
     renameLayout: (layoutId, name) => dispatch({ type: "renameLayout", layoutId, name }),
     updateLayout: (layoutId, graphId) => dispatch({ type: "updateLayout", layoutId, graphId }),
     deleteLayout: (layoutId) => dispatch({ type: "deleteLayout", layoutId }),
+    // Tabs (seq 468): this harness drives one project, not a window's
+    // tab set, so the tab actions are unused stubs — a tab job driven
+    // here errors plainly instead of touching state.
+    getTabEntries: neverUnused,
+    openTab: neverUnused,
+    closeTab: neverUnused,
+    activateTab: neverUnused,
   };
   const deps: JobDeps = {
     getState: () => ({
@@ -57811,12 +58020,12 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   ok(mainRs.includes("flow_store::flow_clear_compensation"), "main.rs must register flow_clear_compensation");
 
   // 8. The MCP slice: titer_apply_flow_compensation + the flow group,
-  //    the TS executor + dispatch branch + node update, 97 tools.
+  //    the TS executor + dispatch branch + node update, 101 tools.
   const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
   ok(mcp.includes("titer_apply_flow_compensation"), "mcp.rs must define the titer_apply_flow_compensation tool");
   ok(mcp.includes("ApplyFlowCompensationArgs"), "mcp.rs must define the ApplyFlowCompensationArgs schema");
   ok(mcp.includes("apply-flow-compensation"), "mcp.rs must dispatch the apply-flow-compensation job action");
-  ok(mcp.includes("97 tools"), "mcp.rs header must count 97 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633");
+  ok(mcp.includes("101 tools"), "mcp.rs header must count 101 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468");
   const mcpFlow = readFileSync("src/store/mcp-flow.ts", "utf8");
   ok(mcpFlow.includes("executeApplyFlowCompensation"), "src/store/mcp-flow.ts must execute the apply-flow-compensation job");
   const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
@@ -57827,8 +58036,8 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
     "the store must provide an updateFlowSampleCompensation action",
   );
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 97"),
-    "mcp-coverage-180.ts must expect 97 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 101"),
+    "mcp-coverage-180.ts must expect 101 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468",
   );
 });
 
@@ -59072,8 +59281,8 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   );
   ok(!/ALLOWLIST_DEFAULT_GROUPS: &\[[^]]*"flow"/.test(mcp), "the flow group must not be in the default allowlist");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 97;"),
-    "the MCP coverage pin must expect 97 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 101;"),
+    "the MCP coverage pin must expect 101 tools",
   );
   ok(
     readFileSync("src-tauri/src/flow_transform.rs", "utf8").includes("transform-goldens.json"),
@@ -59287,7 +59496,7 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 });
 
 // ── 2.0.8 item 2: MCP read-only/mutating split — the code annotations and
-// every user-facing count must agree (26 read-only, 71 mutating, 97 tools).
+// every user-facing count must agree (27 read-only, 74 mutating, 101 tools).
 // The code is the authority: a lane that flips a hint, adds a tool, or
 // renames one must update the header comment, the server instructions,
 // the Settings dialog, the README and docs/mcp-server-contract.md, or
@@ -59295,19 +59504,19 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 // while the code marked 23 — the header had counted refresh-linked-data
 // as read-only and sample-size-power as mutating, both backwards — and
 // the contract's §10 rollup still said 20 / 54 / 74 total.)
-check("mcp-readonly-split: 26 read-only / 71 mutating / 97 tools agree everywhere", () => {
+check("mcp-readonly-split: 27 read-only / 74 mutating / 101 tools agree everywhere", () => {
   const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
   const trueCount = (mcp.match(/read_only_hint = true/g) ?? []).length;
   const falseCount = (mcp.match(/read_only_hint = false/g) ?? []).length;
-  strictEqual(trueCount, 26, `mcp.rs must mark 26 tools read_only_hint = true, found ${trueCount}`);
-  strictEqual(falseCount, 71, `mcp.rs must mark 71 tools read_only_hint = false, found ${falseCount}`);
-  strictEqual(trueCount + falseCount, 97, "every tool must carry exactly one read_only_hint");
+  strictEqual(trueCount, 27, `mcp.rs must mark 27 tools read_only_hint = true, found ${trueCount}`);
+  strictEqual(falseCount, 74, `mcp.rs must mark 74 tools read_only_hint = false, found ${falseCount}`);
+  strictEqual(trueCount + falseCount, 101, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
-    8,
-    "mcp.rs must mark 8 tools destructive_hint = true (incl. titer_refresh_linked_data)",
+    9,
+    "mcp.rs must mark 9 tools destructive_hint = true (incl. titer_refresh_linked_data and titer_close_tab)",
   );
-  // The 26 read-only tools, in definition order — a flip or a new tool
+  // The 27 read-only tools, in definition order — a flip or a new tool
   // fails here until the docs below are updated to match.
   const expectedReadOnly = [
     "titer_list_projects", "titer_project_summary", "titer_search",
@@ -59317,7 +59526,7 @@ check("mcp-readonly-split: 26 read-only / 71 mutating / 97 tools agree everywher
     "titer_read_error_log", "titer_list_backups", "titer_send_feedback",
     "titer_list_flow_gates", "titer_apply_flow_gates",
     "titer_list_plugin_analyses", "titer_list_regenerable_graphs",
-    "titer_list_layouts",
+    "titer_list_layouts", "titer_list_tabs",
     "titer_sample_size_power", "titer_cloud_status", "titer_cloud_list",
     "titer_cloud_metadata", "titer_cloud_revisions",
   ];
@@ -59329,16 +59538,16 @@ check("mcp-readonly-split: 26 read-only / 71 mutating / 97 tools agree everywher
     ok(name, "every read_only_hint = true must sit in a named tool attribute");
     found.push(name!);
   }
-  deepStrictEqual(found, expectedReadOnly, "the read-only tool set must be exactly the 26 pinned here");
+  deepStrictEqual(found, expectedReadOnly, "the read-only tool set must be exactly the 27 pinned here");
   // Header comment + server instructions (both in mcp.rs).
-  ok(mcp.includes("97 tools: 26 read-only"), "mcp.rs header must say 97 tools: 26 read-only");
+  ok(mcp.includes("101 tools: 27 read-only"), "mcp.rs header must say 101 tools: 27 read-only");
   ok(
     mcp.includes("by default only the 7 read tools below are enabled"),
     "server instructions must say the default read group is 7 tools",
   );
   ok(
-    mcp.includes("26 of the 97 are read-only and 71 change the open project"),
-    "server instructions must say 26 of the 97 are read-only and 71 change the project",
+    mcp.includes("27 of the 101 are read-only and 74 change the open project"),
+    "server instructions must say 27 of the 101 are read-only and 74 change the project",
   );
   const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
   const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
@@ -59347,29 +59556,30 @@ check("mcp-readonly-split: 26 read-only / 71 mutating / 97 tools agree everywher
     ok(instructions.includes(name), `server instructions must list read-only tool ${name}`);
   // Settings dialog + README.
   ok(
-    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("26 read-only and 71 that"),
-    "AI Connections dialog must say 26 read-only and 71 that change your project",
+    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("27 read-only and 74 that"),
+    "AI Connections dialog must say 27 read-only and 74 that change your project",
   );
   // The README and protocol advertise the tool inventory. The dialog reads
   // the live permission groups so its counts follow the native server.
   ok(
-    readFileSync("README.md", "utf8").includes("26 only read, 71 can change"),
-    "README must say 97 tools: 26 only read, 71 can change your project",
+    readFileSync("README.md", "utf8").includes("27 only read, 74 can change"),
+    "README must say 101 tools: 27 only read, 74 can change your project",
   );
   // Contract doc: §6 heading + row count, §10 rollup + annotations, §12 groups.
   const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
   ok(contract.includes("## 6. Read / discovery tools (15)"), "contract §6 must cover 15 read tools");
   ok(contract.includes("All fifteen are annotated"), "contract §6 intro must say fifteen");
-  ok(contract.includes("| **Total** | **97** |"), "contract §10 rollup must total 97");
-  ok(contract.includes("26 tools are `read_only_hint: true`"), "contract §10 must say 26 read-only");
-  ok(contract.includes("exactly eight"), "contract §10 must say destructive_hint is on exactly eight");
-  const destructiveAt = contract.indexOf("destructive_hint: true` on exactly eight");
+  ok(contract.includes("| **Total** | **101** |"), "contract §10 rollup must total 101");
+  ok(contract.includes("27 tools are `read_only_hint: true`"), "contract §10 must say 27 read-only");
+  ok(contract.includes("exactly nine"), "contract §10 must say destructive_hint is on exactly nine");
+  const destructiveAt = contract.indexOf("destructive_hint: true` on exactly nine");
   const destructive = contract.slice(
     destructiveAt,
     contract.indexOf("`open_world_hint: true`", destructiveAt),
   );
   ok(destructive.includes("titer_refresh_linked_data"), "contract §10 must list titer_refresh_linked_data as destructive");
-  ok(contract.includes("Eleven toggles"), "contract §12 must say eleven toggles");
+  ok(destructive.includes("titer_close_tab"), "contract §10 must list titer_close_tab as destructive");
+  ok(contract.includes("Twelve toggles"), "contract §12 must say twelve toggles");
   ok(
     contract.includes("`titer_read_figure`, `titer_read_info_sheet`, `titer_read_activity`, `titer_read_error_log`, `titer_send_feedback`"),
     "contract §12 read_more row must include titer_read_error_log",
@@ -59806,7 +60016,7 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
     mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace", "titer_export_flow_fcs"'),
     "the flow allowlist group must hold all nine flow tools",
   );
-  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 97;"), "the MCP coverage pin must expect 97 tools");
+  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 101;"), "the MCP coverage pin must expect 101 tools");
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeCreateFlowGate === "function", "mcp-flow.ts must export executeCreateFlowGate");
   ok(typeof flowMod.executeListFlowGates === "function", "mcp-flow.ts must export executeListFlowGates");
@@ -60469,8 +60679,8 @@ check("flow-fcs-export: gated population → new FCS — writer bytes round-trip
   );
   ok(/nine flow tools/.test(mcp), "the tools/list count comment must say nine flow tools");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 97;"),
-    "the MCP coverage pin must expect 97 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 101;"),
+    "the MCP coverage pin must expect 101 tools",
   );
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeExportFlowFcs === "function", "src/store/mcp-flow.ts must export executeExportFlowFcs");

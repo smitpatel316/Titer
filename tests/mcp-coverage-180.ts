@@ -46,7 +46,7 @@
 // 2.0, which adds titer_read_error_log; 81 since seq 443, FlowJo F1c,
 // which adds titer_import_fcs; 82 since seq 447, FlowJo F2a, which adds
 // titer_apply_flow_compensation; 83 since seq 448, FlowJo F2b, which adds
-// titer_transform_flow_parameter; 84 since seq 449, FlowJo F2c, which adds titer_flow_population_stats; 87 since seq 450, FlowJo F3, which adds titer_create_flow_gate + titer_list_flow_gates + titer_apply_flow_gates; 88 since F3-wsp, FlowJo .wsp export, which adds titer_export_flow_workspace; 89 since seq 430, 2.0.12, which adds titer_copy_table; 90 since 2.0.15, FlowJo FCS export, which adds titer_export_flow_fcs; 91 since seq 633, 2.0.15, which adds titer_unify_graphs; 97 since seq 634, 2.0.15, which adds titer_list_layouts + titer_save_layout + titer_apply_layout + titer_rename_layout + titer_update_layout + titer_delete_layout),
+// titer_transform_flow_parameter; 84 since seq 449, FlowJo F2c, which adds titer_flow_population_stats; 87 since seq 450, FlowJo F3, which adds titer_create_flow_gate + titer_list_flow_gates + titer_apply_flow_gates; 88 since F3-wsp, FlowJo .wsp export, which adds titer_export_flow_workspace; 89 since seq 430, 2.0.12, which adds titer_copy_table; 90 since 2.0.15, FlowJo FCS export, which adds titer_export_flow_fcs; 91 since seq 633, 2.0.15, which adds titer_unify_graphs; 97 since seq 634, 2.0.15, which adds titer_list_layouts + titer_save_layout + titer_apply_layout + titer_rename_layout + titer_update_layout + titer_delete_layout; 101 since seq 468, 2.0.16, which adds titer_list_tabs + titer_open_tab + titer_close_tab + titer_activate_tab),
 // 61 AnalysisType variants / schema keys / runner keys (was 54; 60 since
 // seq 177 select-transform; 61 since #46 compare-slopes).
 // ONE correction vs the audit stands: row 178 said GAP, but Compact
@@ -263,7 +263,7 @@ const scopeText = (scope: string): string => {
   }
 };
 
-const EXPECTED_TOOL_COUNT = 97;
+const EXPECTED_TOOL_COUNT = 101;
 const EXPECTED_ANALYSIS_TYPES = 61;
 const META_OFFERINGS = new Set(["compare-many-groups", "interpolate", "transform"]);
 
@@ -306,7 +306,7 @@ const invariants = new Map<string, { ok: boolean; detail: string }>();
   const groupedSet = new Set(grouped);
   invariants.set("allowlist", {
     ok:
-      allowlist.size === 11 &&
+      allowlist.size === 12 &&
       grouped.length === toolNames.size &&
       groupedSet.size === grouped.length &&
       [...toolNames].every((t) => groupedSet.has(t)) &&
@@ -782,7 +782,7 @@ const ROWS: Row[] = [
     item: "1.7.4 allowlist",
     title: "1.7.4 allowlist groups",
     status: "covered",
-    note: "11 groups covering all 97 tools exactly once; default = read group only.",
+    note: "12 groups covering all 101 tools exactly once; default = read group only.",
     checks: [{ kind: "invariant", name: "allowlist" }],
   },
   {
