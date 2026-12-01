@@ -58270,13 +58270,25 @@ check("r2-89-closeout webr: a racing retry's fresh token survives a stale attemp
     if (inner.includes("webr::install")) {
       installCalls += 1;
       if (installCalls === 1) throw new Error("stub install failure"); // A's install fails fast
-      if (installCalls === 2) return new Promise<RVector>(() => {}); // B's install hangs: B times out
+      // B's install hangs past B's 5000 ms timeout — but it must still
+      // settle: a never-settling eval leaves the eval watchdog's 5 s grace
+      // armed, and the grace fires resetR() into whatever check runs ~10 s
+      // later (it poisoned the r2-90 closeout check in CI 3× — a stray
+      // resetR cancels that check's reinstall, or wipes its ready state).
+      // Reject after 6000 ms: past B's timeout, well before the grace.
+      if (installCalls === 2) return sleep(6000).then(() => { throw new Error("stub install hang (late)"); });
       return { survival: 1 }; // C's install succeeds
     }
     if (inner.includes("c(released=1)")) {
       // The P-12 dropped release: it never lands, so the engine claim
       // stays held and only an exact-token reclaim can ever win it.
-      return new Promise<RVector>(() => {});
+      // "Never lands" means it never returns a value — but the promise
+      // must still settle: a never-settling release leaves its eval
+      // watchdog (360 s) armed long past this check, and its grace would
+      // fire resetR() into a much later check. Reject after 6000 ms
+      // instead: no value ever lands, and every caller ignores the
+      // outcome (fire-and-forget, or raced against a 2000 ms timer).
+      return sleep(6000).then(() => { throw new Error("stub release hang (late)"); });
     }
     if (inner.includes(".helix_install_claims")) {
       const pkg = grab(inner, /pkgs<-c\("([^"]*)"\)/);
