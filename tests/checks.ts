@@ -1508,7 +1508,13 @@ check("ui polish: marketplace dialog uses the reference Section, wide size, sele
   ok(dialog.includes("ring-1 ring-accent"), "expanded card shows the selection ring");
   ok(dialog.includes("hover:bg-separator"), "card headers highlight on hover");
   ok(dialog.includes("statusParts.join("), "card metadata is split into scannable lines");
-  ok(dialog.includes("Checkbox"), "review step uses the shared Checkbox");
+  // 2.0.17 (L2): the review-step checkbox lives in PermissionGrantRow now —
+  // the row renders the registry label, the dialog only maps permissions
+  // through it. The shared-Checkbox intent is unchanged, just relocated.
+  const grantRow = readFileSync("src/components/permission-grant-row.tsx", "utf8");
+  ok(dialog.includes("PermissionGrantRow"), "review step renders the permission grant row");
+  ok(grantRow.includes("Checkbox"), "review step uses the shared Checkbox");
+  ok(!grantRow.includes("<input"), "no raw checkbox in the grant row");
   ok(!dialog.includes("<input"), "no raw inputs in the dialog");
   ok(dialog.includes('<p role="alert" className="text-regular text-red-600">'), "error is the reference error pattern");
 });
@@ -54459,6 +54465,39 @@ check("TITER-521: reordered network and table permissions keep their description
     ["read-table"],
   );
   deepStrictEqual(grantSubsetIsValid(manifest, [readChoice.permission]), { ok: true, granted: ["read-table"] });
+});
+
+// 2.0.17 (L2): the Marketplace review step labelled each permission with
+// its raw id ("read-table") — the checkbox text was the id itself, even
+// though the registry (PERMISSION_DESCRIPTIONS) already carries a
+// human-readable line for every id. A review row must show the registry
+// label first, with the raw id only as small muted detail underneath.
+check("marketplace review: permission rows show the registry label, raw id only as muted detail", async () => {
+  const { PermissionGrantRow } = await import("../src/components/permission-grant-row");
+  const { PERMISSION_DESCRIPTIONS, KNOWN_PERMISSIONS } = await import("../src/plugins/manifest");
+  for (const permission of KNOWN_PERMISSIONS) {
+    const html = renderToStaticMarkup(
+      createElement(PermissionGrantRow, { permission, granted: false, onToggle: () => {} }),
+    );
+    const label = PERMISSION_DESCRIPTIONS[permission];
+    ok(html.includes(label), `row for “${permission}” must show its registry label “${label}”, got: ${html}`);
+    // The label comes first; the raw id follows, only as small muted text.
+    ok(
+      html.indexOf(label) < html.indexOf(permission),
+      `row for “${permission}” must lead with the label, not the raw id, got: ${html}`,
+    );
+    ok(
+      html.includes(`class="text-small text-secondary">${permission}</span>`),
+      `raw id “${permission}” must appear only as small muted detail, got: ${html}`,
+    );
+  }
+  // The dialog's review step must actually use the row — no bare `{p}` label.
+  const dialog = readFileSync("src/components/marketplace-dialog.tsx", "utf8");
+  ok(dialog.includes("PermissionGrantRow"), "the Marketplace dialog review step must render PermissionGrantRow");
+  ok(
+    !dialog.split("\n").some((line) => line.trim() === "{p}"),
+    "the dialog must not render the raw permission id as the checkbox label",
+  );
 });
 
 check("m3 guard: a granted permission allows, an undeclared command denies, an ungranted declared permission denies", async () => {
