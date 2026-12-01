@@ -480,7 +480,8 @@ export function AppShell() {
 
       {/* The Welcome dialog (seq 167): the gallery + Graph Portfolio + recents
           on a fresh window (use-document decides when it auto-shows); File ▸
-          Welcome… opens it on demand. */}
+          Welcome… opens it on demand. A shared template (seq 167 remainder, M6)
+          opens as a new untitled project, like any .pzt. */}
       <WelcomeDialog
         open={documentActions.welcomeOpen}
         onClose={documentActions.closeWelcome}
@@ -496,6 +497,7 @@ export function AppShell() {
         openGraphs={listClonableGraphs({ nodes, rootOrder, childOrder })}
         onCloneGraph={(source, options) => void documentActions.cloneGraphFrom(source, options)}
         onListRecentGraphs={(path) => documentActions.listRecentGraphs(path)}
+        onOpenSharedTemplate={(path) => openProjectsOrSay([path])}
       />
 
       {/* A template's instructions on open (plan 38): Prism's popup, in-app

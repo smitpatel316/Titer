@@ -16,8 +16,10 @@
 // `devCsp` is null and the external script loads fine there). The
 // replacement is byte-exact: `<script>` + the JS bytes + `</script>`,
 // no added whitespace, so the hash Tauri injects is exactly
-// SHA-256 of the JS file — the digest Codex's macOS probe verified
-// (`Si0DCeF5aSYnQvD3maVCjuaRvLOBavjPqG2XHeUYIao=`).
+// SHA-256 of the JS file — currently
+// `u0vAPhjt5YvsH4cE/tC9o/4xiy3GtVipsKx451L2NcU=` (recompute with
+// sha256Base64 whenever the file changes; an earlier digest recorded
+// here went stale when the file changed after its macOS probe).
 //
 // The inliner FAILS the build rather than silently shipping the old
 // frame: a missing marker, a second script tag, a `</script>` inside
@@ -26,6 +28,12 @@
 // all throw. CRLF input is NOT an error: Windows checkouts hand the
 // build CRLF bytes, so CRLF pairs are normalized to LF first and only
 // a stray CR (not part of a CRLF pair) still fails the build.
+//
+// The digest below is SHA-256 of public/plugin-isolation.js as it
+// stands now — recompute it (sha256Base64) whenever that file changes;
+// Tauri hashes the shipped bytes at build time, so a stale value here
+// proves nothing about the release, it only documents the bytes the
+// last verification covered.
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 

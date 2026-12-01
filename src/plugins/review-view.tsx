@@ -28,7 +28,7 @@
 
 import * as React from "react";
 import { Dialog } from "../ui/dialog";
-import { Button } from "../ui/controls";
+import { Button, Checkbox } from "../ui/controls";
 import type { PluginManifest, PluginPermission } from "./manifest";
 import { grantSubsetIsValid, networkScopeLine, permissionChoices } from "./review";
 import type { SafetyScorecard } from "./scorecard";
@@ -85,25 +85,29 @@ export function PluginEnableReview({
       <div className="flex flex-col gap-3">
         {scorecard && <SafetyScorecardView scorecard={scorecard} />}
         {choices.length === 0 ? (
-          <p className="text-sm text-primary">This plugin asks for no permissions.</p>
+          <p className="text-regular text-primary">This plugin asks for no permissions.</p>
         ) : (
           <fieldset className="flex flex-col gap-2">
-            <legend className="text-sm font-semibold text-primary">This plugin can:</legend>
+            <legend className="text-regular font-semibold text-primary">This plugin can:</legend>
             {choices.map((choice) => (
-              <label key={choice.permission} className="flex items-start gap-2 text-sm text-primary">
-                <input type="checkbox" checked={choice.granted} onChange={() => toggle(choice.permission)} />
+              <label key={choice.permission} className="flex items-start gap-2 text-regular text-primary">
+                <Checkbox checked={choice.granted} onChange={() => toggle(choice.permission)} />
                 <span>{choice.description}</span>
               </label>
             ))}
-            <p className="text-xs text-secondary">
+            <p className="text-small text-secondary">
               Tick only what you want this plugin to do. Unticked permissions stay off — the plugin cannot use them, and
               you can change this later by disabling and re-enabling it.
             </p>
           </fieldset>
         )}
-        {scopeLine !== null && <p className="text-xs text-secondary">{scopeLine}</p>}
+        {scopeLine !== null && <p className="text-small text-secondary">{scopeLine}</p>}
         <PluginIsolationNotice />
-        {error && <p className="text-sm text-primary">{error}</p>}
+        {error && (
+          <p role="alert" className="text-regular text-red-600">
+            {error}
+          </p>
+        )}
       </div>
     </Dialog>
   );

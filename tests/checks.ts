@@ -33,6 +33,7 @@ import {
   revertExternalChangeTitle,
 } from "../src/lib/revert";
 import { isQuitSaveAllowed, type QuitSaveState } from "../src/lib/quit-save";
+import { remoteOpenNeedsConfirm, shouldDeferRunOnOpen } from "../src/lib/tab-open";
 import { moveTargetPath, renameTargetPath } from "../src/lib/paths";
 import { extractFamily } from "../src/lib/family";
 import { invokeErrorMessage } from "../src/lib/invoke-error";
@@ -52,18 +53,29 @@ import {
 import { AiChatSession } from "../src/lib/ai-chat-session";
 import { applyWand, wandExamples, wandReportMessage } from "../src/lib/wand";
 import {
+  TEMPLATE_FOLDERS_KEY,
+  MAX_TEMPLATE_FOLDERS,
   TEMPLATES,
   WELCOME_KEY,
+  addTemplateFolder,
   blankTemplateFor,
   graphPortfolio,
+  parseTemplateFolders,
   parseWelcomeSetting,
   planTemplateApply,
   pristineBlankTableId,
   projectFromTemplate,
+  removeTemplateFolder,
+  serializeTemplateFolders,
+  sharedTemplateId,
+  sharedTemplateName,
+  sharedTemplatesForFolder,
   shouldShowWelcome,
   templateById,
+  templateFolderLabel,
   templateForGraph,
   type BuiltInTemplate,
+  type TemplateFolder,
 } from "../src/lib/templates";
 import {
   GUIDE_STEPS,
@@ -478,9 +490,10 @@ import {
   concentrationFactor,
   convertConcentration,
 } from "../src/stats/column/transform-concentrations";
-import { makeInitialState, makeInitialTabsState, reducer, tabsReducer, uniqueNodeId } from "../src/store/use-project-store";
+import { makeInitialState, makeInitialTabsState, reducer, tabInfos, tabsReducer, uniqueNodeId } from "../src/store/use-project-store";
 import { executeJob, waitForRevision, type JobDeps } from "../src/store/mcp-dispatch";
 import { executeSaveProject, toSaveWriteReport, type DocumentDeps, type DocumentState } from "../src/store/mcp-document";
+import { executeActivateTab, executeCloseTab, executeListTabs, executeOpenTab, type TabsJobDeps } from "../src/store/mcp-tabs";
 import { TABLES } from "../src/views/tables/index";
 import { UPDATE_CHECK_TIMEOUT_MS, fetchWithTimeout, isNewer, latestVersion } from "../src/lib/version";
 import { decideUpdate, fetchChannelManifest, lastChannelFetchError, type ChannelManifest } from "../src/lib/channel";
@@ -1299,6 +1312,235 @@ check("tabs keep each workspace's state across switches, and closing one leaves 
   strictEqual(tabs.tabs[beta].filePath, "/tmp/beta.hlx");
 });
 
+// TITER-468 (2.0.16): run-on-open scripts + remote opens into tabs.
+// (c) A load aimed at a background tab defers its run-on-open scripts
+// until that tab becomes active — then they run once. (d) A remote open
+// lands in the active tab, so it must ask first when the active tab is
+// dirty — the same save/discard/cancel question a close asks. The hook
+// itself can't run in this suite (no window), so the decisions are
+// pinned as pure helpers and the wiring in source, like the seq 228 /
+// BUG-REPORT #19 pins above. Pre-fix, `applyProjectText` ran the
+// scripts on every load (including background-tab loads) and
+// `loadRemote` never asked.
+check("run-on-open scripts defer on a background-tab load until that tab becomes active", () => {
+  // The decision: only a load aimed at a tab that is not active defers;
+  // an active-tab load — or one with no tab aim, which is the active
+  // tab — runs its scripts at once, as before.
+  ok(
+    shouldDeferRunOnOpen("tab-beta", "tab-alpha"),
+    "a load into a non-active tab must defer its run-on-open scripts",
+  );
+  ok(!shouldDeferRunOnOpen("tab-alpha", "tab-alpha"), "a load into the active tab must run its scripts at once");
+  ok(
+    !shouldDeferRunOnOpen(undefined, "tab-alpha"),
+    "a load with no tab aim (the active tab) must run its scripts at once",
+  );
+  // The wiring: applyProjectText defers instead of running, the
+  // activation effect runs the deferred scripts once from the tab's
+  // project as it is then, and closing the tab drops the pending run.
+  // The close/quit machinery's transient activations must not run them:
+  // closeTab and the quit loop mark the tab transient first, and a tab
+  // a cancelled close leaves open runs its deferred scripts right there.
+  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  ok(
+    doc.includes("shouldDeferRunOnOpen(target.tabId, latest.current.activeTabId)"),
+    "applyProjectText must ask whether the load's tab is in the background",
+  );
+  ok(
+    doc.includes("pendingRunOnOpen.current.add(target.tabId);"),
+    "a background-tab load must record its deferred run-on-open",
+  );
+  ok(
+    doc.includes("if (transientTabs.current.has(tabId)) return;"),
+    "the activation effect must skip a tab the close/quit machinery activated transiently",
+  );
+  ok(
+    doc.includes("runPendingRunOnOpen(tabId);"),
+    "activation must run the tab's deferred run-on-open once, through the shared runner",
+  );
+  ok(
+    doc.includes("pendingRunOnOpen.current.delete(tabId);"),
+    "a deferred run-on-open must run once, then clear",
+  );
+  ok(
+    doc.includes('void runSavedScripts(tab.scripts, "runOnOpen", {'),
+    "activation must run the tab's own run-on-open scripts, from its project as it is then",
+  );
+  ok(
+    doc.includes("transientTabs.current.add(tabId);"),
+    "closeTab must mark the tab transient before activating it to ask about it",
+  );
+  ok(
+    doc.includes("transientTabs.current.add(entry.id);"),
+    "the quit loop must mark each tab transient before activating it to settle it",
+  );
+  ok(
+    doc.includes("store.closeTab(tabId);\n    pendingRunOnOpen.current.delete(tabId);"),
+    "closing a tab must drop its deferred run-on-open (a closed tab never runs them)",
+  );
+});
+
+check("a remote open asks before replacing a dirty active tab", () => {
+  // The decision: ask only when the active tab is dirty and nobody
+  // already asked — a clean tab needs no question, and Revert to Saved
+  // / the conflict dialog's reload must not ask twice.
+  ok(
+    remoteOpenNeedsConfirm({ alreadyConfirmed: false, isDirty: true }),
+    "a remote open into a dirty active tab must ask first",
+  );
+  ok(
+    !remoteOpenNeedsConfirm({ alreadyConfirmed: false, isDirty: false }),
+    "a remote open into a clean active tab must not ask",
+  );
+  ok(
+    !remoteOpenNeedsConfirm({ alreadyConfirmed: true, isDirty: true }),
+    "a remote open that already asked (Revert, conflict reload) must not ask twice",
+  );
+  // The wiring: loadRemote asks up front — before any download — and
+  // the two callers that already asked pass confirmed.
+  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  ok(
+    doc.includes("const loadRemote = async (handle: RemoteHandle, opts?: { confirmed?: boolean }): Promise<boolean>"),
+    "loadRemote must take the already-confirmed flag",
+  );
+  ok(
+    doc.includes(
+      "remoteOpenNeedsConfirm({ alreadyConfirmed: opts?.confirmed === true, isDirty: latest.current.isDirty })",
+    ),
+    "loadRemote must ask the confirm decision, reading the active tab's dirty flag",
+  );
+  ok(
+    doc.includes("if (!(await confirmDiscard())) return false;"),
+    "a remote open the user won't discard must stop before downloading",
+  );
+  ok(
+    doc.includes("await loadRemote(pending.handle, { confirmed: true });"),
+    "the conflict dialog's reload already asked, so it must pass confirmed",
+  );
+  ok(
+    doc.includes("handle ? await loadRemote(handle, { confirmed: true }) : false;"),
+    "Revert to Saved already asked, so it must pass confirmed",
+  );
+});
+
+// UI polish (2.0.16): the tab bar, plugin surfaces, marketplace dialog and
+// drive-bys are built from the shared system (§0 of the UI polish audit:
+// shared primitives + tokens only, token type scale, Phosphor icons, the
+// reference error pattern). Pre-fix each pin fails on the old surface;
+// post-fix it passes on the new one.
+check("ui polish: tab bar uses Phosphor icons, a 20px close target, the accent inset, a pinned new-tab button and drag feedback", () => {
+  const tabBar = readFileSync("src/components/tab-bar.tsx", "utf8");
+  // No raw × / + as control text (the header comment's prose × / + is fine).
+  ok(!tabBar.includes(">×<"), "close must be a Phosphor XIcon, not a × glyph");
+  ok(!tabBar.includes(">\n        +\n      </button>"), "new tab must be a Phosphor PlusIcon, not a + glyph");
+  ok(tabBar.includes('from "@phosphor-icons/react"'), "tab bar imports Phosphor icons");
+  ok(tabBar.includes("<XIcon"), "close is a Phosphor XIcon");
+  ok(tabBar.includes("<PlusIcon"), "new tab is a Phosphor PlusIcon");
+  // The close control is a real 20×20px button (size-5), not a 16px span.
+  ok(!tabBar.includes('role="button"'), "close must be a real <button>, not a span with role=button");
+  ok(tabBar.includes("size-5"), "close target is 20px");
+  ok(tabBar.includes("focus-visible:ring-2"), "close and tabs show a visible focus ring");
+  // The dirty dot is the accent token, not a text color.
+  ok(tabBar.includes("bg-accent"), "dirty dot uses the accent token");
+  ok(!tabBar.includes("bg-primary"), "no bg-primary (a text color) as a status mark");
+  // The active tab carries the 2px top accent line.
+  ok(tabBar.includes("shadow-[inset_0_2px_0_0_var(--color-accent)]"), "active tab has the top accent line");
+  // Inactive tabs gain a hover background.
+  ok(tabBar.includes("hover:bg-control"), "inactive tabs highlight on hover");
+  // The scroll region is the flex-1 inner div; the new-tab button is a
+  // sibling after it closes, so it never scrolls away.
+  ok(
+    tabBar.includes('<div className="flex min-w-0 flex-1 items-stretch overflow-x-auto">'),
+    "tab list is its own scroll region",
+  );
+  ok(!tabBar.includes("items-stretch overflow-x-auto border-b"), "the bar container itself does not scroll");
+  ok(tabBar.includes("</div>\n      <button"), "new-tab button sits outside the scroll region");
+  // Drag feedback: the dragged tab fades, the drop side shows the
+  // sidebar's Finder-style insertion line (vertical, for a horizontal bar).
+  ok(tabBar.includes("opacity-50"), "dragged tab fades");
+  ok(tabBar.includes("shadow-[inset_2px_0_0_0_var(--color-accent)]"), "drop-before shows the insertion line");
+  ok(tabBar.includes("shadow-[inset_-2px_0_0_0_var(--color-accent)]"), "drop-after shows the insertion line");
+  // Keyboard: tabs are reachable rows, Enter/Space activates.
+  ok(tabBar.includes("tabIndex={0}"), "tabs are keyboard-reachable");
+  ok(tabBar.includes('e.key === "Enter"'), "Enter activates a tab");
+  // The same handlers and the same moveTab call — no behavior change.
+  ok(tabBar.includes("actions.moveTab(dragId, index)"), "drop still calls moveTab with the same index");
+  ok(tabBar.includes("onRequestCloseTab(tab.id)"), "close still asks AppShell first");
+});
+
+check("ui polish: plugin surfaces use the token type scale, the shared Checkbox and the reference error pattern", () => {
+  const review = readFileSync("src/plugins/review-view.tsx", "utf8");
+  const scorecard = readFileSync("src/plugins/scorecard-view.tsx", "utf8");
+  const isolation = readFileSync("src/plugins/isolation-view.tsx", "utf8");
+  // Type scale only — no non-token sizes (text-small must not match text-sm).
+  for (const [name, src] of [
+    ["review-view", review],
+    ["scorecard-view", scorecard],
+    ["isolation-view", isolation],
+  ] as const) {
+    ok(!/\btext-xs\b/.test(src), `${name} has no text-xs`);
+    ok(!/\btext-sm\b/.test(src), `${name} has no text-sm`);
+  }
+  // Shared Checkbox, not a raw input — permission logic untouched.
+  ok(review.includes("<Checkbox"), "review uses the shared Checkbox");
+  ok(!review.includes('<input type="checkbox"'), "review has no raw checkbox");
+  ok(review.includes('<p role="alert" className="text-regular text-red-600">'), "review error is the reference error pattern");
+  // Scorecard: Phosphor icons, not raw glyphs.
+  ok(!scorecard.includes("✓"), "scorecard has no raw ✓");
+  ok(!scorecard.includes("✗"), "scorecard has no raw ✗");
+  ok(scorecard.includes("CheckIcon"), "scorecard earned mark is a Phosphor check");
+  ok(scorecard.includes("XIcon"), "scorecard missed mark is a Phosphor x");
+  // Isolation error: shared Button, reference error pattern, no red tint box.
+  ok(!isolation.includes("red-500"), "isolation error has no red-500 opacity classes");
+  ok(!isolation.includes("<button"), "isolation Retry is a shared Button, not a raw button");
+  ok(isolation.includes("text-red-600"), "isolation error uses the reference error color");
+  ok(isolation.includes("rounded-md bg-control p-3"), "isolation error keeps a card for layout");
+});
+
+check("ui polish: marketplace dialog uses the reference Section, wide size, selected/hover card states and the reference error pattern", () => {
+  const dialog = readFileSync("src/components/marketplace-dialog.tsx", "utf8");
+  ok(
+    dialog.includes('<h3 className="text-regular font-semibold">{label}</h3>'),
+    "Section heading is the reference h3",
+  );
+  ok(!dialog.includes('<p className="text-regular text-primary">{label}</p>'), "Section is not a plain <p>");
+  ok(dialog.includes('size="wide"'), "store browses at the wide size");
+  ok(dialog.includes("ring-1 ring-accent"), "expanded card shows the selection ring");
+  ok(dialog.includes("hover:bg-separator"), "card headers highlight on hover");
+  ok(dialog.includes("statusParts.join("), "card metadata is split into scannable lines");
+  ok(dialog.includes("Checkbox"), "review step uses the shared Checkbox");
+  ok(!dialog.includes("<input"), "no raw inputs in the dialog");
+  ok(dialog.includes('<p role="alert" className="text-regular text-red-600">'), "error is the reference error pattern");
+});
+
+check("ui polish: drive-bys use shared primitives (What's New, feedback consent, status bar)", () => {
+  const whatsNew = readFileSync("src/components/whats-new-dialog.tsx", "utf8");
+  const consent = readFileSync("src/components/feedback-consent-dialog.tsx", "utf8");
+  const statusBar = readFileSync("src/components/status-bar.tsx", "utf8");
+  ok(!whatsNew.includes("cursor-pointer underline"), "Older release notes is not a raw underline button");
+  ok(whatsNew.includes('variant="ghost"'), "Older release notes is a ghost Button");
+  ok(whatsNew.includes('size="small"'), "Older release notes is small");
+  ok(consent.includes("Checkbox"), "error-reports opt-in uses the shared Checkbox");
+  ok(!consent.includes("<input"), "no raw checkbox in the consent dialog");
+  ok(!statusBar.includes("<button"), "status bar has no raw button");
+  ok(statusBar.includes("<Button"), "linked sheets is a shared Button");
+  ok(statusBar.includes('size="small"'), "linked sheets is small");
+  ok(statusBar.includes('variant="ghost"'), "linked sheets is ghost");
+});
+
+check("ui polish: startup guide backdrop matches the system backdrop and shows progress dots", () => {
+  const guide = readFileSync("src/components/startup-guide-dialog.tsx", "utf8");
+  ok(!guide.includes("bg-black/50"), "backdrop is not the dark 50% black");
+  ok(guide.includes("bg-black/20"), "backdrop matches the system's dialog::backdrop 0.2");
+  ok(guide.includes("GUIDE_STEPS.map"), "one progress dot per step");
+  ok(guide.includes("bg-accent"), "current step dot is the accent");
+  ok(guide.includes("bg-secondary"), "done steps are secondary");
+  ok(guide.includes("bg-separator"), "upcoming steps are separator");
+  // Still a plain fixed overlay, not a native <dialog> (seq 397: Mac WebKit
+  // pointer events) — the overlay div is the proof.
+  ok(guide.includes("fixed inset-0 z-50"), "still a plain fixed overlay, not a native dialog");
+});
+
 // ── Saved layouts per project (seq 459) ──────────────────────────────────
 
 check("saved layouts: save one from a graph, apply it to another, and the style matches; deleting it leaves the graphs alone", () => {
@@ -1579,6 +1821,207 @@ check("seq 634: graph menu, graph view and dialog surface the saved layouts; the
   strictEqual(s.savedLayouts, undefined);
   strictEqual(s.nodes.g2.graphOptions!.fontSize, 16);
   strictEqual(s.nodes.g2.graphOptions!.xLabel, "Time (h)");
+});
+
+// ── Tabs, surfaced (seq 468) ────────────────────────────────────────────
+// The TITER-468 store actions gain their MCP surface: four tab tools on
+// the same actions the tab bar uses (openTab / closeTab / activateTab /
+// getTabEntries), in their own allowlist group — off by default, so the
+// default 7-tool read set is untouched and `titer_list_tabs` stays out
+// of it, like `titer_list_regenerable_graphs`.
+
+check("seq 468: the four MCP tab tools run the tab bar's store actions; close asks first on a dirty tab", async () => {
+  // 1. The store surface the tools run on.
+  const store = readFileSync("src/store/use-project-store.tsx", "utf8");
+  for (const sig of [
+    "getTabEntries: () => ProjectTabInfo[];",
+    "openTab: () => string;",
+    "closeTab: (tabId: string) => void;",
+    "activateTab: (tabId: string) => void;",
+  ])
+    ok(store.includes(sig), `the store must provide ${sig}`);
+  ok(store.includes("active: id === state.activeId"), "tabInfos must mark the active tab, so the list names it");
+
+  // 2. The MCP slice: four tools, four Args structs, four job actions,
+  //    one allowlist group (tabs — the list stays out of the default
+  //    read set), four executors, four dispatch branches, and the
+  //    contract's §8.1 table + §10.3 rollup.
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  for (const tool of ["titer_list_tabs", "titer_open_tab", "titer_close_tab", "titer_activate_tab"]) {
+    ok(mcp.includes(`name = "${tool}"`), `mcp.rs must define ${tool}`);
+    ok(mcp.includes(`"${tool}",`), `the tabs allowlist group must hold ${tool}`);
+  }
+  for (const args of ["ListTabsArgs", "OpenTabArgs", "CloseTabArgs", "ActivateTabArgs"])
+    ok(mcp.includes(`pub struct ${args}`), `mcp.rs must define the ${args} schema`);
+  for (const action of ["list-tabs", "open-tab", "close-tab", "activate-tab"])
+    ok(mcp.includes(`"${action}"`), `mcp.rs must dispatch the ${action} job action`);
+  const tabsMod = readFileSync("src/store/mcp-tabs.ts", "utf8");
+  for (const fn of ["executeListTabs", "executeOpenTab", "executeCloseTab", "executeActivateTab"])
+    ok(tabsMod.includes(`export function ${fn}`) || tabsMod.includes(`export async function ${fn}`), `mcp-tabs.ts must execute ${fn}`);
+  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  for (const action of ["list-tabs", "open-tab", "close-tab", "activate-tab"])
+    ok(dispatch.includes(`case "${action}":`), `mcp-dispatch.ts must route ${action}`);
+  const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
+  for (const tool of ["titer_list_tabs", "titer_open_tab", "titer_close_tab", "titer_activate_tab"])
+    ok(contract.includes(`\`${tool}\``), `contract §8.1 must document ${tool}`);
+  ok(contract.includes("| Tabs (seq 468) | 4 |"), "contract §10.3 must roll up four tab tools");
+
+  // 3. The executors, driven against the real tabs reducer: list →
+  //    open → activate → close, with the dirty-tab save question.
+  let tabs = makeInitialTabsState();
+  const first = tabs.activeId;
+  let n = 0;
+  const written: { path: string; data: string | Uint8Array }[] = [];
+  const document: DocumentDeps = {
+    getState: () => tabs.tabs[tabs.activeId] as unknown as DocumentState,
+    loadProject: () => {
+      throw new Error("not used");
+    },
+    markSaved: (filePath, savedRevision) => {
+      tabs = tabsReducer(tabs, {
+        type: "applyToTab",
+        tabId: tabs.activeId,
+        action: { type: "markSaved", filePath, savedRevision },
+      });
+    },
+    io: {
+      writeFile: async (path, data) => {
+        written.push({ path, data });
+      },
+      appVersion: async () => "2.0.16",
+      readText: async () => {
+        throw new Error("not used");
+      },
+      readPrismText: async () => {
+        throw new Error("not used");
+      },
+      readPrismBytes: async () => {
+        throw new Error("not used");
+      },
+      readDataText: async () => {
+        throw new Error("not used");
+      },
+      readDataBytes: async () => {
+        throw new Error("not used");
+      },
+    },
+  };
+  const deps: TabsJobDeps = {
+    getTabEntries: () => tabInfos(tabs),
+    openTab: () => {
+      const id = `tab-468-${++n}`;
+      tabs = tabsReducer(tabs, { type: "openTab", id });
+      return id;
+    },
+    closeTab: (tabId) => {
+      tabs = tabsReducer(tabs, { type: "closeTab", id: tabId });
+    },
+    activateTab: (tabId) => {
+      tabs = tabsReducer(tabs, { type: "activateTab", id: tabId });
+    },
+    document,
+  };
+  const job = (action: string, args: Record<string, unknown>) => ({
+    job_id: `job-468-${action}`,
+    project_id: "project-1",
+    action,
+    args,
+    status: "queued" as const,
+  });
+  type TabRow = { id: string; title: string; file_path: string | null; is_dirty: boolean; active: boolean };
+  const listed = () => executeListTabs(job("list-tabs", {}), deps).result as { active_tab_id: string; tabs: TabRow[] };
+  // One blank tab: the list names it active, clean, untitled.
+  deepStrictEqual(listed(), {
+    project_id: "project-1",
+    active_tab_id: first,
+    tabs: [{ id: first, title: "Untitled", file_path: null, is_dirty: false, active: true }],
+  });
+  // Opening a tab makes it active; the list keeps tab-bar order, and
+  // two blank tabs stay distinguishable ("Untitled (2)").
+  const opened = (await executeOpenTab(job("open-tab", {}), deps)).result as Record<string, unknown>;
+  strictEqual(opened.tab_id, "tab-468-1");
+  strictEqual(opened.title, "Untitled (2)");
+  strictEqual(opened.active_tab_id, "tab-468-1");
+  strictEqual(opened.tab_count, 2);
+  deepStrictEqual(
+    listed().tabs.map((t) => [t.id, t.title, t.active]),
+    [
+      [first, "Untitled", false],
+      ["tab-468-1", "Untitled (2)", true],
+    ],
+  );
+  // Loading a file into the new tab titles it from the file; the first
+  // tab stays exactly as it was.
+  tabs = tabsReducer(tabs, {
+    type: "load",
+    nodes: payload.nodes,
+    rootOrder: payload.rootOrder,
+    childOrder: payload.childOrder,
+    activeNodeId: payload.activeNodeId,
+    filePath: "/tmp/beta.hlx",
+  });
+  strictEqual(listed().tabs[1].title, "beta");
+  strictEqual(listed().tabs[0].title, "Untitled");
+  // Activating the first tab is a no-op success; activating an unknown
+  // id refuses and points at the list.
+  const activated = (await executeActivateTab(job("activate-tab", { tab_id: first }), deps)).result as Record<string, unknown>;
+  strictEqual(activated.tab_id, first);
+  strictEqual(activated.title, "Untitled");
+  strictEqual(activated.active_tab_id, first);
+  await rejects(executeActivateTab(job("activate-tab", { tab_id: "nope" }), deps), /no tab with id “nope”/);
+  await rejects(executeCloseTab(job("close-tab", { tab_id: "nope" }), deps), /no tab with id “nope”/);
+  // A dirty tab with no `save` asks first instead of closing — and an
+  // unknown save choice is refused outright.
+  await executeActivateTab(job("activate-tab", { tab_id: "tab-468-1" }), deps);
+  tabs = tabsReducer(tabs, {
+    type: "setScripts",
+    scripts: [{ id: "s1", name: "Morning", text: "RecalcAll", runOnOpen: true, runOnClose: false }],
+  });
+  strictEqual(listed().tabs[1].is_dirty, true);
+  const asked = (await executeCloseTab(job("close-tab", { tab_id: "tab-468-1" }), deps)).result as Record<string, unknown>;
+  deepStrictEqual(asked, {
+    project_id: "project-1",
+    closed: false,
+    needs_confirm: true,
+    warning: "unsaved changes",
+    tab_id: "tab-468-1",
+    title: "beta",
+  });
+  strictEqual(listed().tabs.length, 2);
+  await rejects(executeCloseTab(job("close-tab", { tab_id: "tab-468-1", save: "bogus" }), deps), /must be "save" or "discard"/);
+  // `save: "save"` saves the tab back to its file, then closes it; the
+  // first tab comes forward.
+  const closed = (await executeCloseTab(job("close-tab", { tab_id: "tab-468-1", save: "save" }), deps)).result as Record<string, unknown>;
+  strictEqual(closed.closed, true);
+  strictEqual(closed.closed_tab_id, "tab-468-1");
+  strictEqual(closed.closed_title, "beta");
+  strictEqual(closed.active_tab_id, first);
+  strictEqual(closed.tab_count, 1);
+  strictEqual(written.length, 1);
+  strictEqual(written[0].path, "/tmp/beta.hlx");
+  strictEqual(listed().tabs.length, 1);
+  // `save: "discard"` drops the edits: the tab closes without a write.
+  await executeOpenTab(job("open-tab", {}), deps);
+  tabs = tabsReducer(tabs, {
+    type: "setScripts",
+    scripts: [{ id: "s1", name: "Morning", text: "RecalcAll", runOnOpen: true, runOnClose: false }],
+  });
+  const discarded = (await executeCloseTab(job("close-tab", { tab_id: "tab-468-2", save: "discard" }), deps)).result as Record<
+    string,
+    unknown
+  >;
+  strictEqual(discarded.closed, true);
+  strictEqual(written.length, 1);
+  // Closing the last tab leaves a fresh blank tab, and the result says so.
+  const last = (await executeCloseTab(job("close-tab", { tab_id: first }), deps)).result as Record<string, unknown>;
+  strictEqual(last.closed, true);
+  strictEqual(last.tab_count, 1);
+  strictEqual(last.note, "Closing the last tab opened a fresh blank tab.");
+  ok((last.active_tab_id as string) !== first, "the replacement blank tab has a new id");
+  strictEqual(listed().tabs[0].title, "Untitled");
+  strictEqual(listed().tabs[0].is_dirty, false);
+  // Without store actions the jobs error plainly instead of touching state.
+  throws(() => executeListTabs(job("list-tabs", {}), {}), /can't list the tabs/);
 });
 
 // ── .hlx files ───────────────────────────────────────────────────────────
@@ -2545,11 +2988,11 @@ check("run-on-close scripts and Revert to Saved must not read the pre-dispatch s
     "load must return Promise<boolean>",
   );
   ok(
-    doc.includes("const loadRemote = async (handle: RemoteHandle): Promise<boolean>"),
+    doc.includes("const loadRemote = async (handle: RemoteHandle, opts?: { confirmed?: boolean }): Promise<boolean>"),
     "loadRemote must return Promise<boolean>",
   );
   ok(
-    doc.includes("const loaded = path ? await load(path, false) : handle ? await loadRemote(handle) : false;"),
+    doc.includes("const loaded = path ? await load(path, false) : handle ? await loadRemote(handle, { confirmed: true }) : false;"),
     "revertToSaved must use the load's boolean result",
   );
   ok(
@@ -5278,6 +5721,13 @@ const mcpLaggingHarness = (withRevisionWait: boolean) => {
     renameLayout: (layoutId, name) => dispatch({ type: "renameLayout", layoutId, name }),
     updateLayout: (layoutId, graphId) => dispatch({ type: "updateLayout", layoutId, graphId }),
     deleteLayout: (layoutId) => dispatch({ type: "deleteLayout", layoutId }),
+    // Tabs (seq 468): this harness drives one project, not a window's
+    // tab set, so the tab actions are unused stubs — a tab job driven
+    // here errors plainly instead of touching state.
+    getTabEntries: neverUnused,
+    openTab: neverUnused,
+    closeTab: neverUnused,
+    activateTab: neverUnused,
   };
   const deps: JobDeps = {
     getState: () => ({
@@ -44243,6 +44693,87 @@ check("the Welcome setting defaults to show, and only an explicit off hides it",
   strictEqual(shouldShowWelcome("false", true), false);
 });
 
+// seq 167 remainder (M6): managed/shared template folders — a forgiving
+// registry: garbage never breaks the gallery, paths dedupe, shared folders
+// are the team ones, and the list caps so one bad value can't grow it.
+check("seq 167 remainder M6: template folders parse forgivingly, dedupe, and cap", () => {
+  strictEqual(TEMPLATE_FOLDERS_KEY, "titer.template-folders");
+  deepStrictEqual(parseTemplateFolders(null), []);
+  deepStrictEqual(parseTemplateFolders(""), []);
+  deepStrictEqual(parseTemplateFolders("banana"), []);
+  deepStrictEqual(parseTemplateFolders("[]"), []);
+  deepStrictEqual(parseTemplateFolders(JSON.stringify([{ path: "  /Shared/Templates/ ", shared: true }])), [
+    { path: "/Shared/Templates", shared: true },
+  ]);
+  // A missing shared flag is a managed (own) folder, not a shared one.
+  deepStrictEqual(parseTemplateFolders(JSON.stringify([{ path: "/Users/smit/Templates" }])), [
+    { path: "/Users/smit/Templates", shared: false },
+  ]);
+  // Duplicates (after trimming/trailing-slash/case) keep the first entry; garbage rows drop out.
+  deepStrictEqual(
+    parseTemplateFolders(
+      JSON.stringify([
+        { path: "/A", shared: true },
+        { path: "/A/", shared: false },
+        { path: "/a", shared: false },
+        { path: "", shared: true },
+        { shared: true },
+        "nope",
+        { path: "/B", shared: "yes" },
+      ]),
+    ),
+    [
+      { path: "/A", shared: true },
+      { path: "/B", shared: false },
+    ],
+  );
+  const many = Array.from({ length: 20 }, (_, i) => ({ path: `/F${i}`, shared: false }));
+  strictEqual(parseTemplateFolders(JSON.stringify(many)).length, MAX_TEMPLATE_FOLDERS);
+  // Round-trip, add, remove.
+  const folders = parseTemplateFolders(JSON.stringify([{ path: "/A", shared: true }]));
+  strictEqual(serializeTemplateFolders(folders), JSON.stringify(folders));
+  deepStrictEqual(addTemplateFolder(folders, { path: "/B", shared: false }), [
+    { path: "/A", shared: true },
+    { path: "/B", shared: false },
+  ]);
+  deepStrictEqual(
+    addTemplateFolder(folders, { path: "/A/", shared: false }),
+    folders,
+    "adding a folder twice is a no-op",
+  );
+  deepStrictEqual(removeTemplateFolder(addTemplateFolder(folders, { path: "/B", shared: false }), "/B"), folders);
+  deepStrictEqual(removeTemplateFolder(folders, "/nope"), folders);
+  strictEqual(templateFolderLabel("/Shared/Team Templates"), "Team Templates");
+  strictEqual(templateFolderLabel("/"), "/");
+  strictEqual(templateFolderLabel(""), "");
+  strictEqual(sharedTemplateId("/Shared/x.pzt"), "shared:/Shared/x.pzt");
+  strictEqual(sharedTemplateName("/Shared/My Template.pzt", { name: "Lab standard" }), "Lab standard");
+  strictEqual(sharedTemplateName("/Shared/My Template.pzt", undefined), "My Template");
+  strictEqual(sharedTemplateName("/Shared/My Template.pzt", {}), "My Template");
+});
+
+check("seq 167 remainder M6: a folder's .pzt files resolve to gallery entries in name order", () => {
+  const folder: TemplateFolder = { path: "/Shared", shared: true };
+  deepStrictEqual(
+    sharedTemplatesForFolder(folder, ["/Shared/b.pzt", "/Shared/a.pzt", "/Shared/not-a-template.txt"], {
+      "/Shared/a.pzt": { name: "Assay", description: "The assay template." },
+      "/Shared/b.pzt": undefined,
+    }),
+    [
+      {
+        id: "shared:/Shared/a.pzt",
+        name: "Assay",
+        description: "The assay template.",
+        path: "/Shared/a.pzt",
+        folderPath: "/Shared",
+        shared: true,
+      },
+      { id: "shared:/Shared/b.pzt", name: "b", path: "/Shared/b.pzt", folderPath: "/Shared", shared: true },
+    ],
+  );
+  deepStrictEqual(sharedTemplatesForFolder(folder, [], {}), []);
+});
+
 // seq 454 (first-run startup guide): the guide shows until it has been
 // seen, and only an explicit seen hides it — no record, a garbled record
 // or a refusal-shaped value never silently takes the tour away.
@@ -48999,6 +49530,117 @@ check("seq 226: the backup engine, settings, dialog and shell commands are wired
   // tool steps up one level — listing the mcp dir would always come back
   // empty.
   ok(mcp.includes("mcp_dir.parent()"), "titer_list_backups must step up from the MCP dir to the app-data dir");
+});
+
+// ── seq 468: per-tab backup identities + run-on-close scripts ─────────
+// Two untitled tabs in one window shared one backup identity (the bare
+// window label), so the second tab's snapshot overwrote the first's —
+// violating backupIdentity's "two different projects never share one"
+// contract. And only the active tab's run-on-close scripts ever ran:
+// closeTab ran none, and quit ran only the active tab's even though the
+// quit loop settled every dirty tab in turn. Pre-fix these fail on the
+// window-scoped backup and the active-tab-only scripts; post-fix each
+// tab owns its backup identity and runs its own scripts on close.
+check("seq 468: untitled backup ids are minted per tab, not per window", () => {
+  const stored: Record<string, string> = {};
+  const storage = {
+    getItem: (k: string) => stored[k] ?? null,
+    setItem: (k: string, v: string) => void (stored[k] = v),
+  };
+  Object.assign(globalThis, { localStorage: storage });
+  try {
+    const first = untitledBackupId("project-1");
+    const second = untitledBackupId("project-1:tab-tab_abc123");
+    ok(first !== second, "two untitled tabs in one window must not share one backup identity");
+    strictEqual(
+      untitledBackupId("project-1:tab-tab_abc123"),
+      second,
+      "the same tab scope should keep its untitled id",
+    );
+    clearUntitledBackupId("project-1:tab-tab_abc123");
+    ok(
+      untitledBackupId("project-1:tab-tab_abc123") !== second,
+      "clearing one tab's id should mint a fresh one",
+    );
+    strictEqual(
+      untitledBackupId("project-1"),
+      first,
+      "clearing one tab's id must leave the other tab's alone",
+    );
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+});
+
+check("seq 468: the backup timer, revision and delete are scoped per tab", () => {
+  const document = readFileSync("src/store/use-document.ts", "utf8");
+  // The untitled id is no longer the bare window label: the first untitled
+  // tab keeps the label key (so a crash leftover is still found by the
+  // window that reopens under it), later tabs take a per-tab scope.
+  ok(!document.includes("untitledBackupId(native.windowLabel()"), "the untitled backup is still keyed per window");
+  ok(document.includes("untitledBackupIdForTab"), "use-document mints no per-tab untitled backup id");
+  ok(document.includes("windowLabelKeyOwner"), "the first untitled tab keeps no window-label key");
+  ok(/:tab-\$\{tabId\}/.test(document), "later untitled tabs take no per-tab scope");
+  // The timer backs up every dirty tab under its own identity, and the
+  // covered revision is tracked per tab.
+  ok(document.includes("attemptBackupForTab"), "the backup attempt is still window-scoped");
+  ok(/attemptBackupForTab\(entry\.id\)/.test(document), "the backup timer never backs up each dirty tab");
+  ok(document.includes("lastBackupRevisionByTab"), "the covered backup revision is not tracked per tab");
+  ok(document.includes("backupFlightByTab"), "the in-flight backup snapshot is not tracked per tab");
+  // The backup target follows the active tab (a switch between two
+  // untitled tabs must not keep the first tab's target).
+  ok(
+    document.includes("store.activeTabId, store.projectName"),
+    "the backup target does not recompute when the active tab changes",
+  );
+  // A tab that stops being untitled forgets its spent identity, and a
+  // closing tab's backup goes with it.
+  ok(document.includes("forgetUntitledBackupForTab"), "a tab never forgets its spent untitled backup");
+  ok(
+    /void forgetUntitledBackupForTab\(latest\.current\.activeTabId\)/.test(document),
+    "saving never forgets the tab's spent untitled backup",
+  );
+  ok(
+    /void forgetUntitledBackupForTab\(target\.tabId/.test(document),
+    "a load never forgets the tab's spent untitled backup",
+  );
+  ok(document.includes("deleteBackupForTab"), "there is no per-tab backup delete");
+  // A clean quit deletes every tab's backup, not just the active tab's.
+  ok(
+    /await deleteBackupForTab\(entry\.id\)/.test(document),
+    "quit still deletes only the active tab's backup",
+  );
+});
+
+check("seq 468: each closing tab runs its own run-on-close scripts", () => {
+  const document = readFileSync("src/store/use-document.ts", "utf8");
+  // Single-tab close: the closing tab's scripts run while it is active,
+  // before the save question — and a stopped script calls the close off.
+  const closeStart = document.indexOf("const closeTab = async");
+  ok(closeStart >= 0, "use-document has no closeTab");
+  const closeTab = document.slice(closeStart, document.indexOf("\n  };", closeStart));
+  ok(
+    /runSavedScripts\(state\.scripts, "runOnClose"/.test(closeTab),
+    "closeTab never runs the closing tab's run-on-close scripts",
+  );
+  // Either shape calls the close off: the bare `return;`, or a block
+  // that first clears the transient mark and runs the tab's deferred
+  // run-on-open (TITER-468, 2.0.16 — the tab stays active, so its
+  // deferred run is due now).
+  ok(
+    /if \(!run\.ok\) (return;|\{)/.test(closeTab),
+    "closeTab does not call the close off when a script stops",
+  );
+  ok(
+    /deleteBackupForTab\(tabId\)/.test(closeTab),
+    "closeTab never deletes the closing tab's backup",
+  );
+  // Quit: every tab runs its own scripts as it is settled — the quit
+  // tab's already ran above, the others run here, before their save.
+  ok(
+    /runSavedScripts\(tabState\.scripts, "runOnClose"/.test(document),
+    "quit never runs each other tab's run-on-close scripts",
+  );
 });
 
 // ── seq 397: backup-recovery sheet buttons (Mac proof, Nov 23) ──────────
@@ -54036,6 +54678,9 @@ async function m2Install(store: MarketplaceStore, listing: MarketplaceListing, v
  */
 async function m2EntryPluginZip(
   entrySource = "window.titer && window.titer.call(\"titer.readTable\", {});",
+  // Seq 463: a panel-only plugin declares no analyses at all (the real
+  // LabForge plugin is one) — `analyses: []` builds exactly that shape.
+  opts: { analyses?: unknown[]; permissions?: string[]; networkHosts?: string[] } = {},
 ): Promise<{ bytes: Uint8Array; sha256: string; source: string }> {
   const zip = new JSZip();
   zip.file(
@@ -54048,9 +54693,10 @@ async function m2EntryPluginZip(
       author: "Titer example author",
       license: "MIT",
       description: "The smallest panel plugin: one analysis plus an entry file.",
-      permissions: ["read-table"],
+      permissions: opts.permissions ?? ["read-table"],
       entry: "entry.js",
-      analyses: [
+      ...(opts.networkHosts !== undefined ? { networkHosts: opts.networkHosts } : {}),
+      analyses: opts.analyses ?? [
         {
           compute: { code: "c(mean_value=mean(g0))", kind: "r" },
           description: "The mean of the first data column.",
@@ -55206,6 +55852,107 @@ check("plugin-panel-598-cap: an entry source over the persistence cap still inst
   clearPluginRegistry();
 });
 
+// Seq 463 (LabForge panel + CSP fetch, remainder): a panel-only plugin
+// declares NO analyses — the real LabForge 0.1.1 manifest has an entry
+// file and permissions, but no `analyses` array at all. Its frame's
+// session used to check "enabled" against the analysis registry, which
+// only counts a plugin while one of its analyses is registered — so the
+// session read as disabled and its FIRST titer call tore the frame down
+// ("is disabled"), before pairing or any fetch could run. The panel
+// rendered; nothing in it could ever work. The fix is the store passing
+// its live installed-map check when it launches a frame, at every launch
+// site (enable, restart rehydrate, panel recovery). Pre-fix this pin
+// fails at the first intercepted call; post-fix the calls go through,
+// and disabling the plugin still denies (the backstop is intact).
+check("plugin-panel-463: a panel-only plugin (no analyses) can call the host — enable, restart and recovery all keep its frame alive", async () => {
+  const {
+    clearPluginRegistry,
+    getPluginWebview,
+    interceptPluginCall,
+    isPluginWebviewRunning,
+    teardownAllPluginWebviews,
+  } = await import("../src/plugins/index");
+  const { buildPluginHostRouterFor } = await import("../src/plugins/plugin-host");
+  const port = await m2RealLoaderPort();
+  clearPluginRegistry();
+  teardownAllPluginWebviews();
+  const storage = createMemoryStorage();
+  // LabForge-shaped fixture: entry file, network + table + file + link
+  // permissions, a declared fetch host — and zero analyses.
+  const built = await m2EntryPluginZip(undefined, {
+    analyses: [],
+    permissions: ["network", "read-table", "save-file", "open-link"],
+    networkHosts: ["https://labforge.smitpatel.net"],
+  });
+  const store = new MarketplaceStore(
+    m2StoreDeps({ loader: port, storage, loadBundledZip: async () => built.bytes }),
+  );
+  const installed = await store.installListing(m2EntryListing(built.sha256));
+  if ("errors" in installed) throw new Error(`install failed: ${installed.errors.join(" ")}`);
+  deepStrictEqual(installed.record.analyses, [], "the fixture must be panel-only: no analyses");
+  strictEqual(installed.record.entrySource, built.source, "install must persist the entry source");
+  store.requestEnable("example.hello-panel");
+  store.confirmEnable("example.hello-panel", ["network", "read-table", "save-file", "open-link"]);
+  strictEqual(isPluginWebviewRunning("example.hello-panel"), true, "enable must launch the frame");
+  // The host router the panel dialog builds: readColumns is the
+  // LabForge plugin's open-project probe, fetch is the pairing call.
+  const unused = async (): Promise<never> => {
+    throw new Error("unused in this check");
+  };
+  const router = buildPluginHostRouterFor(
+    { id: "example.hello-panel", networkHosts: ["https://labforge.smitpatel.net"] },
+    {
+      dispatch: unused,
+      readTable: unused,
+      readColumns: async () => ({ tableName: "ELISA", name: "ELISA", columns: [{ id: "c1", name: "Sample" }] }),
+      saveFile: unused,
+      openLink: unused,
+    },
+  );
+  const callReadColumns = async (label: string) => {
+    const session = getPluginWebview("example.hello-panel");
+    ok(session !== undefined, `${label}: the frame must be running`);
+    if (session === undefined) throw new Error(`${label}: no frame running`);
+    deepStrictEqual(await interceptPluginCall(session, "titer.readColumns", {}, router), {
+      tableName: "ELISA",
+      name: "ELISA",
+      columns: [{ id: "c1", name: "Sample" }],
+    });
+    strictEqual(isPluginWebviewRunning("example.hello-panel"), true, `${label}: the call must not tear the frame down`);
+  };
+  // 1. Enable launch: the frame's first call goes through.
+  await callReadColumns("enable");
+  // 2. Restart: the reloaded store relaunches the frame, and its calls
+  // still go through — the rehydrate launch site passes the check too.
+  teardownAllPluginWebviews();
+  clearPluginRegistry();
+  const reloaded = new MarketplaceStore(m2StoreDeps({ loader: port, storage }));
+  strictEqual(reloaded.getInstalled("example.hello-panel")?.status, "enabled");
+  strictEqual(isPluginWebviewRunning("example.hello-panel"), true, "restart must relaunch the frame");
+  await callReadColumns("restart");
+  // 3. Recovery: with no frame running, the panel dialog's recovery
+  // relaunches from the persisted source — its calls go through too.
+  teardownAllPluginWebviews();
+  strictEqual(isPluginWebviewRunning("example.hello-panel"), false, "recovery must start with no frame");
+  const recovered = await reloaded.relaunchPanelFrame("example.hello-panel");
+  ok("session" in recovered, `recovery failed: ${JSON.stringify(recovered)}`);
+  await callReadColumns("recovery");
+  // 4. The backstop survives: disabling still denies — a torn-down
+  // frame's calls never reach the host.
+  const disabledSession = getPluginWebview("example.hello-panel");
+  reloaded.disable("example.hello-panel");
+  strictEqual(isPluginWebviewRunning("example.hello-panel"), false, "disable must tear the frame down");
+  if (disabledSession !== undefined) {
+    await rejects(
+      interceptPluginCall(disabledSession, "titer.readColumns", {}, router),
+      /not running|disabled/,
+      "a disabled plugin's frame must deny",
+    );
+  }
+  teardownAllPluginWebviews();
+  clearPluginRegistry();
+});
+
 check("M2-review: enable requires the review step, and grants cannot exceed the manifest", async () => {
   const store = new MarketplaceStore(m2StoreDeps());
   await m2Install(store, m2Listing());
@@ -55903,6 +56650,69 @@ check("plugin-m5 seam: the interceptor never calls executeJob or Tauri invoke di
   );
   ok(!/\bexecuteJob\s*\(/.test(src), "isolation.ts must never call executeJob itself");
   ok(!/\binvoke\s*\(/.test(src), "isolation.ts must never call Tauri invoke itself");
+});
+
+check("mac-e2e-driver: macOS AppleScript driver mirrors the xdotool surface + native menu clicks", async () => {
+  const mac = await import("../e2e/specs/helpers/mac-driver");
+  // The full xdotool-compatible surface, plus the Mac-only menu ops that
+  // xdotool cannot express (on macOS the menu bar items WORK, unlike Linux
+  // where the predefined Quit/Services items are disabled).
+  for (const name of [
+    "sleep", "osascript", "searchWindows", "countWindows", "waitForWindow", "waitForWindowGone",
+    "activateWindow", "key", "typeText", "typePathIntoChooser", "answerNativeDialog",
+    "windowGeometry", "clickDialogButtonAt", "pidsFor", "waitForProcessGone",
+    "clickMenuItem", "clickMenuPath", "menuItems", "menuItemEnabled", "activateApp", "closeWindow",
+  ]) {
+    strictEqual(typeof (mac as any)[name], "function", `mac-driver is missing ${name}`);
+  }
+  // Key translation: xdotool X keys -> JXA keyCode with macOS modifiers.
+  // Ctrl on Linux is Cmd on macOS (the specs' ctrl+n / ctrl+s / ctrl+q are
+  // the app's Cmd+N / Cmd+S / Cmd+Q accelerators there).
+  ok(mac.translateKey("ctrl+n").includes("keyCode(45"), "ctrl+n maps to key code 45 (N)");
+  ok(mac.translateKey("ctrl+n").includes('"command down"'), "ctrl becomes command down");
+  ok(mac.translateKey("ctrl+s").includes("keyCode(1"), "ctrl+s maps to key code 1 (S)");
+  ok(mac.translateKey("ctrl+q").includes("keyCode(12"), "ctrl+q maps to key code 12 (Q)");
+  ok(mac.translateKey("Return").includes("keyCode(36"), "Return maps to key code 36");
+  ok(mac.translateKey("Tab").includes("keyCode(48"), "Tab maps to key code 48");
+  ok(mac.translateKey("space").includes("keyCode(49"), "space maps to key code 49");
+  ok(mac.translateKey("Escape").includes("keyCode(53"), "Escape maps to key code 53");
+  ok(
+    mac.translateKey("ctrl+shift+g").includes("keyCode(5") &&
+      mac.translateKey("ctrl+shift+g").includes('"command down"') &&
+      mac.translateKey("ctrl+shift+g").includes('"shift down"'),
+    "ctrl+shift+g (Go to Folder) carries both modifiers",
+  );
+  // Menu clicks: one JXA script opens the menu AND clicks the leaf — the
+  // menu closes between separate osascript calls, so a two-call driver
+  // could never click anything (proven Nov 24).
+  const twoLevel = mac.buildMenuPathScript("Titer", ["Help", "Titer on GitHub"]);
+  ok(twoLevel.includes('menuBarItems.byName("Help")'), "menu script reaches the Help menu bar item");
+  ok(twoLevel.includes('menuItems.byName("Titer on GitHub")'), "menu script reaches the leaf item");
+  ok(twoLevel.includes(".click()"), "menu script clicks the leaf");
+  const threeLevel = mac.buildMenuPathScript("Titer", ["File", "Export", "Export Graph…"]);
+  ok(threeLevel.includes('menuItems.byName("Export")'), "submenu path walks the parent item");
+  ok(threeLevel.includes('menuItems.byName("Export Graph…")'), "submenu path reaches the leaf");
+  // Dialog answers click by BUTTON TITLE, not by position: NSAlert buttons
+  // enumerate left-to-right with the default action rightmost, so a
+  // positional "first" would hit Don't Save instead of Save.
+  const SAVE_PROMPT = "Do you want to save the changes you made to your project?";
+  strictEqual(mac.dialogButtonTitle(SAVE_PROMPT, "first"), "Save", "save prompt first = Save");
+  strictEqual(mac.dialogButtonTitle(SAVE_PROMPT, "second"), "Don't Save", "save prompt second = Don't Save");
+  strictEqual(mac.dialogButtonTitle(SAVE_PROMPT, "third"), "Cancel", "save prompt third = Cancel");
+  strictEqual(mac.dialogButtonTitle("Delete “Table 2”?", "first"), "Delete", "delete confirm first = Delete");
+  strictEqual(mac.dialogButtonTitle("Delete “Table 2”?", "second"), "Cancel", "delete confirm second = Cancel");
+  strictEqual(mac.dialogButtonTitle("Titer 1.9.1 is available", "first"), "Update Now", "update prompt first = Update Now");
+  strictEqual(mac.dialogButtonTitle("Titer 1.9.1 is available", "second"), "Later", "update prompt second = Later");
+  strictEqual(mac.dialogButtonTitle("Something else entirely", "first"), null, "unknown dialog falls back to positional");
+  // The Go-to-Folder leg of the chooser driver types the path into the
+  // Cmd+Shift+G sheet and confirms with Return.
+  const goTo = mac.buildGoToFolderScript("/tmp/q66-proj.hlx");
+  ok(goTo.includes("keyCode(5"), "Go to Folder uses Cmd+Shift+G");
+  ok(goTo.includes("/tmp/q66-proj.hlx"), "Go to Folder types the full path");
+  ok(goTo.includes("keyCode(36"), "Go to Folder confirms with Return");
+  // JXA strings are embedded with JSON.stringify, so quotes/backslashes
+  // cannot break out of the script.
+  ok(mac.buildMenuPathScript("Titer", ["Help", 'Say "hi"']).includes('\\"hi\\"'), "quotes in a menu title are escaped");
 });
 
 // flow-f1b (seq 442): the density-plot viewer on synthetic fixture data,
@@ -57434,12 +58244,12 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   ok(mainRs.includes("flow_store::flow_clear_compensation"), "main.rs must register flow_clear_compensation");
 
   // 8. The MCP slice: titer_apply_flow_compensation + the flow group,
-  //    the TS executor + dispatch branch + node update, 97 tools.
+  //    the TS executor + dispatch branch + node update, 101 tools.
   const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
   ok(mcp.includes("titer_apply_flow_compensation"), "mcp.rs must define the titer_apply_flow_compensation tool");
   ok(mcp.includes("ApplyFlowCompensationArgs"), "mcp.rs must define the ApplyFlowCompensationArgs schema");
   ok(mcp.includes("apply-flow-compensation"), "mcp.rs must dispatch the apply-flow-compensation job action");
-  ok(mcp.includes("97 tools"), "mcp.rs header must count 97 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633");
+  ok(mcp.includes("101 tools"), "mcp.rs header must count 101 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468");
   const mcpFlow = readFileSync("src/store/mcp-flow.ts", "utf8");
   ok(mcpFlow.includes("executeApplyFlowCompensation"), "src/store/mcp-flow.ts must execute the apply-flow-compensation job");
   const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
@@ -57450,8 +58260,8 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
     "the store must provide an updateFlowSampleCompensation action",
   );
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 97"),
-    "mcp-coverage-180.ts must expect 97 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 101"),
+    "mcp-coverage-180.ts must expect 101 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468",
   );
 });
 
@@ -57902,41 +58712,41 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.0.15", "2.0.14", "2.0.13"],
+    ["2.0.16", "2.0.15", "2.0.14"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.0.15", "2.0.14", "2.0.13"],
+    ["2.0.16", "2.0.15", "2.0.14"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.0.15", "2.0.14", "2.0.13"],
+    ["2.0.16", "2.0.15", "2.0.14"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.0.15", "2.0.14", "2.0.13"],
+    ["2.0.16", "2.0.15", "2.0.14"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.0.15", "2.0.14", "2.0.13"],
+    ["2.0.16", "2.0.15", "2.0.14"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.15", "2.0.14", "2.0.13"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.15", "2.0.14", "2.0.13"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.15", "2.0.14", "2.0.13"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.15", "2.0.14", "2.0.13"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.15", "2.0.14", "2.0.13"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.15", "2.0.14", "2.0.13"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.15", "2.0.14", "2.0.13"], "prev 2.0.12 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.15")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.15"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.16", "2.0.15", "2.0.14"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.16", "2.0.15", "2.0.14"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.16", "2.0.15", "2.0.14"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.16", "2.0.15", "2.0.14"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.16", "2.0.15", "2.0.14"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.16", "2.0.15", "2.0.14"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.16", "2.0.15", "2.0.14"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.16")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.16"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.0.15"],
+    ["2.0.16"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -58695,8 +59505,8 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   );
   ok(!/ALLOWLIST_DEFAULT_GROUPS: &\[[^]]*"flow"/.test(mcp), "the flow group must not be in the default allowlist");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 97;"),
-    "the MCP coverage pin must expect 97 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 101;"),
+    "the MCP coverage pin must expect 101 tools",
   );
   ok(
     readFileSync("src-tauri/src/flow_transform.rs", "utf8").includes("transform-goldens.json"),
@@ -58910,7 +59720,7 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 });
 
 // ── 2.0.8 item 2: MCP read-only/mutating split — the code annotations and
-// every user-facing count must agree (26 read-only, 71 mutating, 97 tools).
+// every user-facing count must agree (27 read-only, 74 mutating, 101 tools).
 // The code is the authority: a lane that flips a hint, adds a tool, or
 // renames one must update the header comment, the server instructions,
 // the Settings dialog, the README and docs/mcp-server-contract.md, or
@@ -58918,19 +59728,19 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 // while the code marked 23 — the header had counted refresh-linked-data
 // as read-only and sample-size-power as mutating, both backwards — and
 // the contract's §10 rollup still said 20 / 54 / 74 total.)
-check("mcp-readonly-split: 26 read-only / 71 mutating / 97 tools agree everywhere", () => {
+check("mcp-readonly-split: 27 read-only / 74 mutating / 101 tools agree everywhere", () => {
   const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
   const trueCount = (mcp.match(/read_only_hint = true/g) ?? []).length;
   const falseCount = (mcp.match(/read_only_hint = false/g) ?? []).length;
-  strictEqual(trueCount, 26, `mcp.rs must mark 26 tools read_only_hint = true, found ${trueCount}`);
-  strictEqual(falseCount, 71, `mcp.rs must mark 71 tools read_only_hint = false, found ${falseCount}`);
-  strictEqual(trueCount + falseCount, 97, "every tool must carry exactly one read_only_hint");
+  strictEqual(trueCount, 27, `mcp.rs must mark 27 tools read_only_hint = true, found ${trueCount}`);
+  strictEqual(falseCount, 74, `mcp.rs must mark 74 tools read_only_hint = false, found ${falseCount}`);
+  strictEqual(trueCount + falseCount, 101, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
-    8,
-    "mcp.rs must mark 8 tools destructive_hint = true (incl. titer_refresh_linked_data)",
+    9,
+    "mcp.rs must mark 9 tools destructive_hint = true (incl. titer_refresh_linked_data and titer_close_tab)",
   );
-  // The 26 read-only tools, in definition order — a flip or a new tool
+  // The 27 read-only tools, in definition order — a flip or a new tool
   // fails here until the docs below are updated to match.
   const expectedReadOnly = [
     "titer_list_projects", "titer_project_summary", "titer_search",
@@ -58940,7 +59750,7 @@ check("mcp-readonly-split: 26 read-only / 71 mutating / 97 tools agree everywher
     "titer_read_error_log", "titer_list_backups", "titer_send_feedback",
     "titer_list_flow_gates", "titer_apply_flow_gates",
     "titer_list_plugin_analyses", "titer_list_regenerable_graphs",
-    "titer_list_layouts",
+    "titer_list_layouts", "titer_list_tabs",
     "titer_sample_size_power", "titer_cloud_status", "titer_cloud_list",
     "titer_cloud_metadata", "titer_cloud_revisions",
   ];
@@ -58952,16 +59762,16 @@ check("mcp-readonly-split: 26 read-only / 71 mutating / 97 tools agree everywher
     ok(name, "every read_only_hint = true must sit in a named tool attribute");
     found.push(name!);
   }
-  deepStrictEqual(found, expectedReadOnly, "the read-only tool set must be exactly the 26 pinned here");
+  deepStrictEqual(found, expectedReadOnly, "the read-only tool set must be exactly the 27 pinned here");
   // Header comment + server instructions (both in mcp.rs).
-  ok(mcp.includes("97 tools: 26 read-only"), "mcp.rs header must say 97 tools: 26 read-only");
+  ok(mcp.includes("101 tools: 27 read-only"), "mcp.rs header must say 101 tools: 27 read-only");
   ok(
     mcp.includes("by default only the 7 read tools below are enabled"),
     "server instructions must say the default read group is 7 tools",
   );
   ok(
-    mcp.includes("26 of the 97 are read-only and 71 change the open project"),
-    "server instructions must say 26 of the 97 are read-only and 71 change the project",
+    mcp.includes("27 of the 101 are read-only and 74 change the open project"),
+    "server instructions must say 27 of the 101 are read-only and 74 change the project",
   );
   const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
   const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
@@ -58970,29 +59780,30 @@ check("mcp-readonly-split: 26 read-only / 71 mutating / 97 tools agree everywher
     ok(instructions.includes(name), `server instructions must list read-only tool ${name}`);
   // Settings dialog + README.
   ok(
-    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("26 read-only and 71 that"),
-    "AI Connections dialog must say 26 read-only and 71 that change your project",
+    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("27 read-only and 74 that"),
+    "AI Connections dialog must say 27 read-only and 74 that change your project",
   );
   // The README and protocol advertise the tool inventory. The dialog reads
   // the live permission groups so its counts follow the native server.
   ok(
-    readFileSync("README.md", "utf8").includes("26 only read, 71 can change"),
-    "README must say 97 tools: 26 only read, 71 can change your project",
+    readFileSync("README.md", "utf8").includes("27 only read, 74 can change"),
+    "README must say 101 tools: 27 only read, 74 can change your project",
   );
   // Contract doc: §6 heading + row count, §10 rollup + annotations, §12 groups.
   const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
   ok(contract.includes("## 6. Read / discovery tools (15)"), "contract §6 must cover 15 read tools");
   ok(contract.includes("All fifteen are annotated"), "contract §6 intro must say fifteen");
-  ok(contract.includes("| **Total** | **97** |"), "contract §10 rollup must total 97");
-  ok(contract.includes("26 tools are `read_only_hint: true`"), "contract §10 must say 26 read-only");
-  ok(contract.includes("exactly eight"), "contract §10 must say destructive_hint is on exactly eight");
-  const destructiveAt = contract.indexOf("destructive_hint: true` on exactly eight");
+  ok(contract.includes("| **Total** | **101** |"), "contract §10 rollup must total 101");
+  ok(contract.includes("27 tools are `read_only_hint: true`"), "contract §10 must say 27 read-only");
+  ok(contract.includes("exactly nine"), "contract §10 must say destructive_hint is on exactly nine");
+  const destructiveAt = contract.indexOf("destructive_hint: true` on exactly nine");
   const destructive = contract.slice(
     destructiveAt,
     contract.indexOf("`open_world_hint: true`", destructiveAt),
   );
   ok(destructive.includes("titer_refresh_linked_data"), "contract §10 must list titer_refresh_linked_data as destructive");
-  ok(contract.includes("Eleven toggles"), "contract §12 must say eleven toggles");
+  ok(destructive.includes("titer_close_tab"), "contract §10 must list titer_close_tab as destructive");
+  ok(contract.includes("Twelve toggles"), "contract §12 must say twelve toggles");
   ok(
     contract.includes("`titer_read_figure`, `titer_read_info_sheet`, `titer_read_activity`, `titer_read_error_log`, `titer_send_feedback`"),
     "contract §12 read_more row must include titer_read_error_log",
@@ -59429,7 +60240,7 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
     mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace", "titer_export_flow_fcs"'),
     "the flow allowlist group must hold all nine flow tools",
   );
-  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 97;"), "the MCP coverage pin must expect 97 tools");
+  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 101;"), "the MCP coverage pin must expect 101 tools");
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeCreateFlowGate === "function", "mcp-flow.ts must export executeCreateFlowGate");
   ok(typeof flowMod.executeListFlowGates === "function", "mcp-flow.ts must export executeListFlowGates");
@@ -60092,8 +60903,8 @@ check("flow-fcs-export: gated population → new FCS — writer bytes round-trip
   );
   ok(/nine flow tools/.test(mcp), "the tools/list count comment must say nine flow tools");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 97;"),
-    "the MCP coverage pin must expect 97 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 101;"),
+    "the MCP coverage pin must expect 101 tools",
   );
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeExportFlowFcs === "function", "src/store/mcp-flow.ts must export executeExportFlowFcs");
@@ -61280,7 +62091,6 @@ check("seq 200: the curve wizard asks about 1/Y^K, convergence, replicates, clea
 });
 
 
-// ── Run ──────────────────────────────────────────────────────────────────
 
 // Descriptives are computed by R since the v1.0.7 rebase, so checks that run
 // an analysis need the engine — booted from the installed webR, as

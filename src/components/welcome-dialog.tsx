@@ -1,7 +1,8 @@
 // The Welcome dialog (seq 167): what a fresh window opens with — Prism's
 // Welcome dialog, Titer's shape. New project (one blank table per type),
 // the template gallery (worked examples), the Graph Portfolio (one example
-// per graph type), recent projects, and Open…. Picking a template replaces
+// per graph type), shared templates from registered template folders
+// (seq 167 remainder, M6), recent projects, and Open…. Picking a template replaces
 // the fresh window's untouched table and adds one anywhere else (the plan
 // in src/lib/templates.ts decides); the dialog itself never touches the
 // project — it reports the choice and the owner applies it.
@@ -15,10 +16,25 @@
 import * as React from "react";
 import { Dialog } from "../ui/dialog";
 import { Button, Checkbox } from "../ui/controls";
-import { TEMPLATES, WELCOME_KEY, graphPortfolio, parseWelcomeSetting, templateById } from "../lib/templates";
+import {
+  addTemplateFolder,
+  parseTemplateFolders,
+  removeTemplateFolder,
+  serializeTemplateFolders,
+  sharedTemplatesForFolder,
+  templateFolderLabel,
+  TEMPLATES,
+  TEMPLATE_FOLDERS_KEY,
+  WELCOME_KEY,
+  graphPortfolio,
+  parseWelcomeSetting,
+  templateById,
+  type SharedTemplateEntry,
+  type TemplateFolder,
+} from "../lib/templates";
 import { GRAPHS } from "../views/graphs";
 import { TABLE_TYPE_OPTIONS } from "../views/tables";
-import { chooseProject } from "../native";
+import { chooseProject, listTemplateFiles, pickFolder } from "../native";
 import { recentKey, recentLabel, type RecentEntry } from "../store/recents";
 import {
   DEFAULT_CLONE_OPTIONS,
@@ -92,6 +108,28 @@ function readShowOnStartup(): boolean {
   }
 }
 
+/** The registered template folders, or none when nothing is stored. Never throws. */
+function readTemplateFolders(): TemplateFolder[] {
+  try {
+    if (typeof localStorage === "undefined") return [];
+    return parseTemplateFolders(localStorage.getItem(TEMPLATE_FOLDERS_KEY));
+  } catch {
+    return [];
+  }
+}
+
+/** Persists the registered template folders. Never throws. */
+function writeTemplateFolders(folders: TemplateFolder[]): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(TEMPLATE_FOLDERS_KEY, serializeTemplateFolders(folders));
+    }
+  } catch {
+    // A registry that can't be stored doesn't stick; the folders simply
+    // aren't there next launch. Never throw on save.
+  }
+}
+
 export function WelcomeDialog({
   open,
   onClose,
@@ -101,6 +139,7 @@ export function WelcomeDialog({
   openGraphs,
   onCloneGraph,
   onListRecentGraphs,
+  onOpenSharedTemplate,
 }: {
   open: boolean;
   onClose: () => void;
@@ -114,8 +153,12 @@ export function WelcomeDialog({
   onCloneGraph: (source: CloneSource, options: CloneOptions) => void;
   /** The graphs a recent file holds, for the Clone tab (a file that can't be read reports why). */
   onListRecentGraphs: (path: string) => Promise<ClonableGraph[] | { error: string }>;
+  /** Open a shared template file: it opens as a new untitled project. */
+  onOpenSharedTemplate: (path: string) => void;
 }) {
   const [showOnStartup, setShowOnStartup] = React.useState(readShowOnStartup);
+  const [folders, setFolders] = React.useState<TemplateFolder[]>(readTemplateFolders);
+  const [sharedTemplates, setSharedTemplates] = React.useState<SharedTemplateEntry[]>([]);
   // Clone state: which source is open, what it offers, and the selection.
   const [cloneKind, setCloneKind] = React.useState<"current" | "recent" | "example" | null>(null);
   const [cloneRecentPath, setCloneRecentPath] = React.useState<string | null>(null);
@@ -129,10 +172,11 @@ export function WelcomeDialog({
   const [clearTitles, setClearTitles] = React.useState(DEFAULT_CLONE_OPTIONS.clearTitles);
   // Guards a slow recent-file read against the user moving on meanwhile.
   const cloneRequest = React.useRef(0);
-  // Re-read when the dialog opens: another window may have changed the setting.
+  // Re-read when the dialog opens: another window may have changed the setting or the folders.
   React.useEffect(() => {
     if (open) {
       setShowOnStartup(readShowOnStartup());
+      setFolders(readTemplateFolders());
       // A fresh opening starts the Clone section over.
       cloneRequest.current += 1;
       setCloneKind(null);
@@ -147,6 +191,45 @@ export function WelcomeDialog({
       setClearTitles(DEFAULT_CLONE_OPTIONS.clearTitles);
     }
   }, [open ]);
+
+  // The shared templates: each registered folder's .pzt files, re-listed
+  // whenever the dialog opens or the folders change. A folder that can't
+  // be read lists nothing under it instead of dropping out of the registry.
+  React.useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void Promise.all(
+      folders.map((folder) =>
+        listTemplateFiles(folder.path)
+          .then((files) => sharedTemplatesForFolder(folder, files, {}))
+          .catch(() => [] as SharedTemplateEntry[]),
+      ),
+    ).then((perFolder) => {
+      if (!cancelled) setSharedTemplates(perFolder.flat());
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, folders]);
+
+  const addFolder = () => {
+    void pickFolder("Choose a template folder", "").then((picked) => {
+      if (!picked) return;
+      setFolders((current) => {
+        const next = addTemplateFolder(current, { path: picked, shared: false });
+        if (next !== current) writeTemplateFolders(next);
+        return next;
+      });
+    });
+  };
+
+  const removeFolder = (path: string) => {
+    setFolders((current) => {
+      const next = removeTemplateFolder(current, path);
+      if (next !== current) writeTemplateFolders(next);
+      return next;
+    });
+  };
 
   const pick = (templateId: string) => {
     onApplyTemplate(templateId);
@@ -430,6 +513,41 @@ export function WelcomeDialog({
               </div>
             </li>
           )}
+        </Section>
+
+        {sharedTemplates.length > 0 && (
+          <Section title="Shared templates">
+            {sharedTemplates.map((entry) => (
+              <Row
+                key={entry.id}
+                label={entry.name}
+                description={entry.description ?? `From ${templateFolderLabel(entry.folderPath)}.`}
+                onPick={() => {
+                  onOpenSharedTemplate(entry.path);
+                  onClose();
+                }}
+              />
+            ))}
+          </Section>
+        )}
+
+        <Section title="Template folders">
+          {folders.map((folder) => (
+            <li key={folder.path} className="flex items-center gap-2 px-2 py-1.5">
+              <span className="block flex-1 text-regular">{templateFolderLabel(folder.path)}</span>
+              <span className="block text-small text-secondary">{folder.shared ? "Shared" : "Managed"}</span>
+              <Button onClick={() => removeFolder(folder.path)}>Remove</Button>
+            </li>
+          ))}
+          <li>
+            <button
+              type="button"
+              className="w-full rounded-md px-2 py-1.5 text-left text-regular outline-none focus:bg-accent focus:text-white"
+              onClick={addFolder}
+            >
+              Add template folder…
+            </button>
+          </li>
         </Section>
       </div>
     </Dialog>

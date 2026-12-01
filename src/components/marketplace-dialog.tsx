@@ -6,7 +6,7 @@
 // permissions. A capability boundary, not a sandbox — the copy says so.
 import * as React from "react";
 import { Dialog } from "../ui/dialog";
-import { Button, Input, Switch } from "../ui/controls";
+import { Button, Checkbox, Input, Switch } from "../ui/controls";
 import { useProjectStore } from "../store/use-project-store";
 import { getMarketplaceStore } from "../marketplace/wiring";
 import type { MarketplaceStore } from "../marketplace/store";
@@ -18,7 +18,7 @@ import { PENDING_SCORECARD } from "../marketplace/scorecard";
 function Section({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <p className="text-regular text-primary">{label}</p>
+      <h3 className="text-regular font-semibold">{label}</h3>
       {children}
     </div>
   );
@@ -202,6 +202,7 @@ export function MarketplaceDialog() {
       open={open}
       onClose={closeSelector}
       title="Marketplace"
+      size="wide"
       description="Plugins extend Titer with new analyses. They install disabled, and nothing runs until you review and enable them — a capability boundary, not a sandbox."
       footer={<Button onClick={refreshIndex} disabled={busy || !store}>Refresh index</Button>}
     >
@@ -216,11 +217,7 @@ export function MarketplaceDialog() {
           ))}
           {review.record.manifest.permissions.map((p) => (
             <label key={p} className="flex items-center gap-2 text-regular text-primary">
-              <input
-                type="checkbox"
-                checked={grants[p] ?? false}
-                onChange={() => setGrants({ ...grants, [p]: !grants[p] })}
-              />
+              <Checkbox checked={grants[p] ?? false} onChange={() => setGrants({ ...grants, [p]: !grants[p] })} />
               {p}
             </label>
           ))}
@@ -248,9 +245,23 @@ export function MarketplaceDialog() {
                 const offered = store?.availableUpdate(listing.id);
                 const pinned = store?.pinnedVersion(listing.id);
                 const scorecard = listing.scorecard ?? PENDING_SCORECARD;
+                const statusParts = [
+                  installed ? `installed ${installed.manifest.version} (${installed.status})` : null,
+                  offered ? `update ${offered} available` : null,
+                  pinned ? `pinned to ${pinned}` : null,
+                ].filter((part): part is string => part !== null);
                 return (
-                  <div key={listing.id} className="flex flex-col gap-1 rounded-md bg-control p-2">
-                    <button type="button" className="text-left" onClick={() => setSelectedId(selectedId === listing.id ? null : listing.id)}>
+                  <div
+                    key={listing.id}
+                    className={`flex flex-col gap-1 rounded-md bg-control p-2 ${
+                      selectedId === listing.id ? "ring-1 ring-accent" : ""
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      className="rounded-md text-left hover:bg-separator"
+                      onClick={() => setSelectedId(selectedId === listing.id ? null : listing.id)}
+                    >
                       <p className="text-regular text-primary">
                         {listing.name} <span className="text-secondary">{listing.version}</span>
                       </p>
@@ -259,10 +270,10 @@ export function MarketplaceDialog() {
                         {listing.publisherVerified === true && (
                           <span className="text-primary"> — Verified publisher</span>
                         )}
-                        {installed ? ` — installed ${installed.manifest.version} (${installed.status})` : ""}
-                        {offered ? ` — update ${offered} available` : ""}
-                        {pinned ? ` — pinned to ${pinned}` : ""}
                       </p>
+                      {statusParts.length > 0 && (
+                        <p className="text-small text-secondary">{statusParts.join(" — ")}</p>
+                      )}
                       {/* A flagged listing keeps its flagged status and reason
                           visible next to the verified label (seq 466): the
                           two signals never hide each other. role="alert"
@@ -330,7 +341,11 @@ export function MarketplaceDialog() {
           )}
         </>
       )}
-      {error && <p className="text-regular text-secondary">Error: {error}</p>}
+      {error && (
+        <p role="alert" className="text-regular text-red-600">
+          Error: {error}
+        </p>
+      )}
       {notice && <p className="text-regular text-secondary">{notice}</p>}
     </Dialog>
   );

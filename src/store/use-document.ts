@@ -52,6 +52,7 @@ import {
   backupIdentity,
   backupIntervalMinutes,
   backupIsNewerThanSource,
+  clearUntitledBackupId,
   isBackupEnabled,
   isBackupOnSheetSwitch,
   untitledBackupId,
@@ -78,6 +79,7 @@ import {
   revertExternalChangeTitle,
 } from "../lib/revert";
 import { isQuitSaveAllowed, type QuitSaveState } from "../lib/quit-save";
+import { remoteOpenNeedsConfirm, shouldDeferRunOnOpen } from "../lib/tab-open";
 import {
   base64ToBytes,
   bytesToBase64,
@@ -542,8 +544,20 @@ export function useDocument() {
    *  `.prism` — the open keeps its remote handle, unlike a local import,
    *  which starts untitled. Same for a `.pzfx` file. */
   /** Opens a remote project file in this window. Returns whether the
-   *  project actually loaded — see `load` (Issue 19). */
-  const loadRemote = async (handle: RemoteHandle): Promise<boolean> => {
+   *  project actually loaded — see `load` (Issue 19). `confirmed` is for
+   *  callers that already asked about the active tab's unsaved changes
+   *  (Revert to Saved, the conflict dialog's reload) — see below. */
+  const loadRemote = async (handle: RemoteHandle, opts?: { confirmed?: boolean }): Promise<boolean> => {
+    // TITER-468 (2.0.16): a remote open lands in the active tab — a local
+    // open takes a blank window or a new tab instead — so a dirty active
+    // tab gets the same save/discard/cancel question a close would ask
+    // before its project is replaced. First, before any download: a
+    // cancelled open leaves no trace (no recents, no Welcome suppression).
+    if (
+      remoteOpenNeedsConfirm({ alreadyConfirmed: opts?.confirmed === true, isDirty: latest.current.isDirty })
+    ) {
+      if (!(await confirmDiscard())) return false;
+    }
     // A file is coming into this window — the Welcome dialog never auto-shows here.
     openedFile.current = true;
     const recent: RecentEntry = {
@@ -681,7 +695,9 @@ export function useDocument() {
     latest.current.closeSelector();
     if (!pending || choice === "cancel") return;
     if (choice === "reload") {
-      await loadRemote(pending.handle);
+      // The conflict dialog already asked: reload means discard the
+      // local edits and take the remote version — don't ask twice.
+      await loadRemote(pending.handle, { confirmed: true });
       return;
     }
     if (choice === "copy") {
@@ -915,6 +931,10 @@ export function useDocument() {
         displayName: backupDisplayName({ filePath: target }),
         sourcePath: target,
       });
+      // Seq 468: the tab just stopped being untitled — its untitled backup
+      // is spent (the file now holds the work), so it goes, with its
+      // stored id, rather than being offered back on the next launch.
+      void forgetUntitledBackupForTab(latest.current.activeTabId);
       return true;
     } catch (err) {
       const name = fileName(target);
@@ -1250,12 +1270,51 @@ export function useDocument() {
   // postponing the backup. So the effect below arms once, when the project
   // turns dirty, and the fire handler re-arms itself while still dirty.
   const backupTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  const backupInFlight = React.useRef(false);
-  const backupFlight = React.useRef<Promise<boolean> | null>(null);
-  const lastBackupRevision = React.useRef(-1);
+  // Seq 468: the in-flight snapshot and the covered revision are per TAB,
+  // not per window — two untitled tabs back up under different identities,
+  // and one tab's snapshot must never stand in for another's.
+  const backupInFlightByTab = React.useRef<Record<string, boolean>>({});
+  const backupFlightByTab = React.useRef<Record<string, Promise<boolean> | null>>({});
+  const lastBackupRevisionByTab = React.useRef<Record<string, number>>({});
   const backupClosing = React.useRef(false);
   const backupArmed = React.useRef(false);
-  // What this window's backup belongs to, refreshed after every render so
+  // Each untitled tab's backup id, by tab id — the session map is the
+  // authority in-session; the stored map (see untitledBackupId) is only
+  // the crash-recovery anchor for the window's first untitled tab.
+  const untitledIdByTab = React.useRef<Record<string, string>>({});
+  const untitledKeyByTab = React.useRef<Record<string, string>>({});
+  // The tab that owns the bare window-label key: the window's first
+  // untitled tab. It keeps the key so a backup written before a crash is
+  // found again by the window that reopens under the same label (seq 226).
+  const windowLabelKeyOwner = React.useRef<string | null>(null);
+  /** One untitled tab's backup id: the bare window label for the window's
+   *  first untitled tab, "<label>:tab-<tabId>" for later ones. Tab ids
+   *  don't survive a relaunch, so a later tab's stored id is never read
+   *  back after a crash — it exists so the session holds one stable id
+   *  per tab, and it is cleared when the tab closes cleanly. */
+  const untitledBackupIdForTab = (tabId: string): string => {
+    const owned = untitledIdByTab.current[tabId];
+    if (owned) return owned;
+    const label = native.windowLabel() ?? "web";
+    const ownerGone =
+      windowLabelKeyOwner.current !== null && !latest.current.getTabState(windowLabelKeyOwner.current);
+    const key = windowLabelKeyOwner.current === null || ownerGone ? label : `${label}:tab-${tabId}`;
+    const id = untitledBackupId(key);
+    untitledIdByTab.current[tabId] = id;
+    untitledKeyByTab.current[tabId] = key;
+    if (key === label) windowLabelKeyOwner.current = tabId;
+    return id;
+  };
+  /** Drop one tab's untitled id from the session map and the stored map,
+   *  so the next untitled project under that scope mints a fresh one. */
+  const clearUntitledIdForTab = (tabId: string): void => {
+    const key = untitledKeyByTab.current[tabId];
+    delete untitledIdByTab.current[tabId];
+    delete untitledKeyByTab.current[tabId];
+    if (windowLabelKeyOwner.current === tabId) windowLabelKeyOwner.current = null;
+    if (key) clearUntitledBackupId(key);
+  };
+  // What one tab's backup belongs to, refreshed after every render so
   // the timer and the close handler — which run long after the render that
   // set them — always read the current project, not a stale closure.
   const backupTargetRef = React.useRef<{ identity: string; displayName: string; sourcePath: string | null }>({
@@ -1263,21 +1322,37 @@ export function useDocument() {
     displayName: "",
     sourcePath: null,
   });
-  const currentBackupTarget = (): { identity: string; displayName: string; sourcePath: string | null } => {
-    if (filePath) {
-      return { identity: backupIdentity({ filePath }), displayName: backupDisplayName({ filePath }), sourcePath: filePath };
+  /** What one tab's backup belongs to. A file tab keys on its path, a
+   *  cloud tab on its handle, an untitled tab on its own per-tab id — so
+   *  two untitled tabs in one window never share one backup identity.
+   *  `mint` is false for a delete, which must never mint an id for a tab
+   *  that never backed up. */
+  const backupTargetForTab = (
+    tabId: string,
+    mint = true,
+  ): { identity: string; displayName: string; sourcePath: string | null } => {
+    const tab = latest.current.getTabState(tabId);
+    const path = tab?.filePath ?? null;
+    if (path) {
+      return { identity: backupIdentity({ filePath: path }), displayName: backupDisplayName({ filePath: path }), sourcePath: path };
     }
-    if (remote) {
-      return { identity: backupIdentity({ remote }), displayName: backupDisplayName({ remote }), sourcePath: null };
+    const handle =
+      tabId === latest.current.activeTabId ? remoteRef.current : (remoteByTab.current[tabId] ?? null);
+    if (handle) {
+      return { identity: backupIdentity({ remote: handle }), displayName: backupDisplayName({ remote: handle }), sourcePath: null };
     }
-    const id = untitledBackupId(native.windowLabel() ?? "web");
+    const owned = untitledIdByTab.current[tabId];
+    if (!owned && !mint) return { identity: "", displayName: "", sourcePath: null };
+    const id = owned ?? untitledBackupIdForTab(tabId);
     return {
       identity: backupIdentity({ untitledId: id }),
-      displayName: backupDisplayName({ untitledId: id, untitledName: untitled }),
+      displayName: backupDisplayName({ untitledId: id, untitledName: tab?.projectName ?? untitled }),
       sourcePath: null,
     };
   };
-  const backupTarget = React.useMemo(currentBackupTarget, [filePath, remote, untitled]);
+  const currentBackupTarget = (): { identity: string; displayName: string; sourcePath: string | null } =>
+    backupTargetForTab(latest.current.activeTabId);
+  const backupTarget = React.useMemo(currentBackupTarget, [filePath, remote, untitled, store.activeTabId, store.projectName]);
   const backupId = backupTarget.identity;
   React.useEffect(() => {
     backupTargetRef.current = backupTarget;
@@ -1294,13 +1369,24 @@ export function useDocument() {
     backupArmed.current = true;
     backupTimer.current = setTimeout(() => {
       backupTimer.current = null;
-      void attemptBackup().then(() => {
-        // Re-arm while still dirty: the timer is the only writer while the
-        // user keeps editing without switching sheets. A clean project, a
-        // disabled toggle, or a closing window stops the cycle; the next
-        // edit re-arms it through the effect below.
-        if (latest.current.isDirty && isBackupEnabled() && !backupClosing.current) armBackupTimer();
-        else backupArmed.current = false;
+      void (async () => {
+        for (const entry of latest.current.getTabEntries()) {
+          await attemptBackupForTab(entry.id);
+        }
+      })().then(() => {
+        // Re-arm while any tab is still dirty: the timer is the only writer
+        // while the user keeps editing without switching sheets. A clean
+        // window, a disabled toggle, or a closing window stops the cycle;
+        // the next edit re-arms it through the effect below.
+        if (
+          latest.current.getTabEntries().some((e) => e.isDirty) &&
+          isBackupEnabled() &&
+          !backupClosing.current
+        ) {
+          armBackupTimer();
+        } else {
+          backupArmed.current = false;
+        }
       });
     }, backupIntervalMinutes() * 60_000);
   };
@@ -1340,45 +1426,69 @@ export function useDocument() {
     try {
       const base64 = bytesToBase64(new TextEncoder().encode(serializeProjectFile(s)));
       await native.backupWrite(target.identity, target.displayName, target.sourcePath, base64);
-      lastBackupRevision.current = revision;
+      lastBackupRevisionByTab.current[latest.current.activeTabId] = revision;
       return true;
     } catch {
       return false;
     }
   };
 
-  /** One backup attempt: only when backup is on, the project is dirty, and
-   *  no snapshot has covered this revision yet. While a snapshot is already
-   *  in flight, no second one starts — the timer's re-arm retries on the
-   *  next cycle. A remote conflict pending skips the cycle entirely, like
+  /** One backup snapshot of one named tab, under that tab's own target —
+   *  the timer's writer for tabs that aren't active. Serializes the tab's
+   *  own project, so an inactive tab's snapshot never holds the active
+   *  tab's work. */
+  const writeBackupSnapshotForTab = async (tabId: string): Promise<boolean> => {
+    if (!native.isNative) return false;
+    const tab = latest.current.getTabState(tabId);
+    if (!tab) return false;
+    const target = backupTargetForTab(tabId);
+    if (!target.identity) return false;
+    try {
+      const base64 = bytesToBase64(new TextEncoder().encode(serializeProjectFile(tab)));
+      await native.backupWrite(target.identity, target.displayName, target.sourcePath, base64);
+      lastBackupRevisionByTab.current[tabId] = tab.revision;
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  /** One backup attempt for one tab: only when backup is on, the tab is
+   *  dirty, and no snapshot has covered this revision yet. While a
+   *  snapshot for the tab is already in flight, no second one starts —
+   *  the timer's re-arm retries on the next cycle. A remote conflict
+   *  pending skips only the tab it belongs to (the active one), like
    *  autosave: a backup must never race a conflict resolution. */
-  const attemptBackup = async (): Promise<boolean> => {
+  const attemptBackupForTab = async (tabId: string): Promise<boolean> => {
     if (!native.isNative) return false;
     if (!isBackupEnabled()) return false;
     if (backupClosing.current) return false;
-    if (backupInFlight.current) return false;
-    const s = latest.current;
-    if (!s.isDirty) return false;
-    if (s.revision === lastBackupRevision.current) return false;
-    if (conflictRef.current) return false;
-    backupInFlight.current = true;
+    if (backupInFlightByTab.current[tabId]) return false;
+    const tab = latest.current.getTabState(tabId);
+    if (!tab?.isDirty) return false;
+    if (tab.revision === lastBackupRevisionByTab.current[tabId]) return false;
+    if (conflictRef.current && tabId === latest.current.activeTabId) return false;
+    backupInFlightByTab.current[tabId] = true;
     const flight = (async () => {
       try {
-        return await writeBackupSnapshot();
+        return await writeBackupSnapshotForTab(tabId);
       } finally {
-        backupInFlight.current = false;
+        backupInFlightByTab.current[tabId] = false;
       }
     })();
-    backupFlight.current = flight;
+    backupFlightByTab.current[tabId] = flight;
     return flight;
   };
 
-  // Arm once when the project turns dirty; a clean project, a disabled
-  // toggle, or a pending conflict clears the timer instead. (The toggle and
-  // the interval are read when arming — a change in Settings takes effect
+  /** One backup attempt for the active tab (the sheet-switch trigger). */
+  const attemptBackup = async (): Promise<boolean> => attemptBackupForTab(latest.current.activeTabId);
+
+  // Arm once when any tab turns dirty; a clean window, a disabled toggle,
+  // or a pending conflict clears the timer instead. (The toggle and the
+  // interval are read when arming — a change in Settings takes effect
   // on the next edit, not mid-cycle.)
   React.useEffect(() => {
-    if (!isDirty) {
+    if (!store.tabs.some((t) => t.isDirty)) {
       clearBackupTimer();
       return;
     }
@@ -1387,17 +1497,19 @@ export function useDocument() {
     if (conflict) return;
     if (backupArmed.current) return;
     armBackupTimer();
-  }, [isDirty, filePath, remote, conflict]);
+  }, [store.tabs, conflict]);
 
   /** Deletes the backup for `identity` (Prism: deleted when the original is
    *  saved and closed). A snapshot in flight owns the file: it lands first,
    *  or the delete would race it and leave a stale backup behind. Missing
    *  is fine — a project that never backed up deletes nothing — and a
-   *  failure never blocks the caller: the 4-day prune cleans it up. */
-  const deleteBackupFor = async (identity: string): Promise<void> => {
+   *  failure never blocks the caller: the 4-day prune cleans it up.
+   *  `tabId` awaits that tab's in-flight snapshot, so a delete never races
+   *  the tab's own write. */
+  const deleteBackupFor = async (identity: string, tabId?: string): Promise<void> => {
     if (!native.isNative) return;
     try {
-      await backupFlight.current?.catch(() => undefined);
+      if (tabId) await backupFlightByTab.current[tabId]?.catch(() => undefined);
       const entry = await native.backupStatus(identity);
       if (entry) await native.backupDelete(entry.key);
     } catch {
@@ -1405,9 +1517,27 @@ export function useDocument() {
     }
   };
 
-  /** Deletes this window's backup. */
-  const deleteCurrentBackup = async (): Promise<void> =>
-    deleteBackupFor(backupTargetRef.current.identity);
+  /** Deletes one tab's backup, under whatever identity it currently has —
+   *  file, cloud, or its own untitled id. An untitled tab that never
+   *  minted an id never backed up, so there is nothing to delete — and the
+   *  delete must not mint one. The tab's untitled id is spent either way:
+   *  a later tab under the same scope mints a fresh one. */
+  const deleteBackupForTab = async (tabId: string): Promise<void> => {
+    const target = backupTargetForTab(tabId, false);
+    if (target.identity) await deleteBackupFor(target.identity, tabId);
+    clearUntitledIdForTab(tabId);
+  };
+
+  /** Forget one tab's untitled backup: the snapshot goes, and so does the
+   *  stored id. Called when the tab stops being untitled (a save, a file
+   *  or cloud load lands in it) — the file or cloud copy now holds the
+   *  work, and leaving the untitled snapshot behind would offer the
+   *  pre-save work back on the next launch. */
+  const forgetUntitledBackupForTab = async (tabId: string): Promise<void> => {
+    const owned = untitledIdByTab.current[tabId];
+    if (owned) await deleteBackupFor(backupIdentity({ untitledId: owned }), tabId);
+    clearUntitledIdForTab(tabId);
+  };
 
   // ── Crash recovery ─────────────────────────────────────────────────────
   // After a crash the backup remains, and the next launch offers to restore
@@ -1616,21 +1746,54 @@ export function useDocument() {
    *  middle-click). A dirty tab asks first, through the same save sheet a
    *  window close uses — and the sheet reads the ACTIVE tab, so the tab is
    *  activated first and the poll below lets the store follow (the
-   *  `latest` ref only refreshes on a commit). Cancel leaves the tab open. */
+   *  `latest` ref only refreshes on a commit). Cancel leaves the tab open.
+   *  Seq 468: the closing tab's own run-on-close scripts run first, while
+   *  the tab is active — a script that stops calls the close off, leaving
+   *  the tab open, exactly as a stopped script calls a quit off. A script
+   *  may dirty a clean tab, so the dirty check is re-read after the run.
+   *  The tab's own backup goes with it (and its untitled id is spent). */
   const closeTab = async (tabId: string): Promise<void> => {
     const tab = store.getTabState(tabId);
     if (!tab) return;
-    if (tab.isDirty) {
+    const hasRunOnClose = (tab.scripts ?? []).some((s) => s.runOnClose);
+    if (tab.isDirty || hasRunOnClose) {
+      // TITER-468 (2.0.16): this activation is the close's, not the
+      // user's — the tab's deferred run-on-open must not run here (see
+      // the activation effect above).
+      transientTabs.current.add(tabId);
       store.activateTab(tabId);
       const startedAt = Date.now();
       while (latest.current.activeTabId !== tabId && Date.now() - startedAt < 1000) {
         await new Promise<void>((resolve) => setTimeout(resolve, 50));
       }
-      if (!(await confirmDiscard())) return;
+      const state = latest.current.get();
+      const run = await runSavedScripts(state.scripts, "runOnClose", {
+        nodes: state.nodes,
+        rootOrder: state.rootOrder,
+        childOrder: state.childOrder,
+        activeNodeId: state.activeNodeId,
+        projectName: state.projectName,
+      });
+      if (!run.ok) {
+        // The close is off and the tab stays active: its deferred
+        // run-on-open is due now.
+        transientTabs.current.delete(tabId);
+        runPendingRunOnOpen(tabId);
+        return;
+      }
+      if (latest.current.getTabState(tabId)?.isDirty && !(await confirmDiscard())) {
+        transientTabs.current.delete(tabId);
+        runPendingRunOnOpen(tabId);
+        return;
+      }
     }
     store.closeTab(tabId);
+    pendingRunOnOpen.current.delete(tabId);
+    transientTabs.current.delete(tabId);
     delete lastSavedTextByTab.current[tabId];
     delete remoteByTab.current[tabId];
+    delete lastBackupRevisionByTab.current[tabId];
+    await deleteBackupForTab(tabId);
   };
 
   // Quit-save settle (Plane seq 281): the transpose race. An analysis whose
@@ -1746,6 +1909,45 @@ export function useDocument() {
     return { ok, changed, doc: current };
   };
 
+  /** TITER-468 (2.0.16): a background tab's deferred run-on-open
+   *  scripts, recorded by `applyProjectText` below. They run once, the
+   *  first time the tab becomes active — from the tab's project as it is
+   *  then (its scripts live in the tab, so a script edited in the
+   *  meantime is the one that runs), through the same runner as a
+   *  foreground load. A tab closed before it is ever active never runs
+   *  them (`closeTab` drops the pending run). Deleting before running
+   *  makes the run idempotent: a second call for the same tab is a
+   *  no-op. Like the run-on-close rule, each tab runs its own scripts.
+   *  `transientTabs` is the close/quit machinery's mark: `closeTab` and
+   *  the quit loop activate a tab to ask about it (or run its
+   *  run-on-close scripts), and that activation must NOT run its
+   *  run-on-open scripts — the tab was never shown to the user, and the
+   *  run would interleave with the run-on-close scripts the close is
+   *  running. A tab the machinery leaves open (a stopped script, a
+   *  Cancel) has its mark cleared and its deferred run made right
+   *  there, since it is active and staying; a tab the quit loop only
+   *  visited keeps its pending run for the next real activation. */
+  const pendingRunOnOpen = React.useRef<Set<string>>(new Set());
+  const transientTabs = React.useRef<Set<string>>(new Set());
+  const runPendingRunOnOpen = (tabId: string): void => {
+    if (!pendingRunOnOpen.current.has(tabId)) return;
+    pendingRunOnOpen.current.delete(tabId);
+    const tab = latest.current.getTabState(tabId);
+    if (!tab) return;
+    void runSavedScripts(tab.scripts, "runOnOpen", {
+      nodes: tab.nodes,
+      rootOrder: tab.rootOrder,
+      childOrder: tab.childOrder,
+      activeNodeId: tab.activeNodeId,
+      projectName: tab.projectName,
+    });
+  };
+  React.useEffect(() => {
+    const tabId = store.activeTabId;
+    if (transientTabs.current.has(tabId)) return;
+    runPendingRunOnOpen(tabId);
+  }, [store.activeTabId]);
+
   /** Close with autosave: one save attempt first (only when the toggle is
    *  on, the project is dirty, and it has a target), then the existing
    *  discard prompt — which only appears if the project is still dirty
@@ -1760,6 +1962,11 @@ export function useDocument() {
   const quitSaveInFlight = React.useRef<Promise<boolean> | null>(null);
   const confirmDiscardWithAutosave = async (): Promise<boolean> => {
     if (quitSaveInFlight.current) return quitSaveInFlight.current;
+    // TITER-468 (2.0.16): tabs the quit loop below activates transiently
+    // (see the activation effect above) — cleared in the `finally`, so a
+    // tab the loop only visited keeps its deferred run-on-open for the
+    // next real activation.
+    const transientAdded = new Set<string>();
     const asked = (async () => {
       // Seq 228: the run-on-close scripts run first, so their changes are
       // in the project the quit-save then writes. A script that stops
@@ -1801,30 +2008,59 @@ export function useDocument() {
           }
         }
       }
-      // TITER-468: the other tabs settle the same way — silent-save every
-      // dirty tab with a local `.hlx` path, then ask about each tab still
+      // TITER-468: the other tabs settle the same way — each runs its own
+      // run-on-close scripts as it is settled, then silent-saves every
+      // dirty tab with a local `.hlx` path, then asks about each tab still
       // dirty (activate it first, so the sheet reads the right project).
-      // A Cancel anywhere aborts the quit, and the tab that was active
-      // when quitting started is restored, so the close path below deletes
-      // the right backup. A tab already asked here is not asked again by
-      // the final confirmDiscard below.
+      // The quit tab's scripts already ran above, so they are not run
+      // again here. A script that stops, or a Cancel anywhere, aborts the
+      // quit, and the tab that was active when quitting started is
+      // restored. A tab already asked here is not asked again by the final
+      // confirmDiscard below.
       const quitTabId = latest.current.activeTabId;
       const askedTabs = new Set<string>();
       for (const entry of latest.current.getTabEntries()) {
         const s = latest.current.getTabState(entry.id);
-        if (!s?.isDirty) continue;
+        if (!s) continue;
+        const hasRunOnClose = (s.scripts ?? []).some((sc) => sc.runOnClose);
+        if (entry.id !== quitTabId && !s.isDirty && !hasRunOnClose) continue;
+        if (entry.id !== quitTabId) {
+          // TITER-468 (2.0.16): this activation is the quit loop's, not
+          // the user's — the tab's deferred run-on-open must not run
+          // here (see the activation effect above).
+          transientTabs.current.add(entry.id);
+          transientAdded.add(entry.id);
+          latest.current.activateTab(entry.id);
+          const startedAt = Date.now();
+          while (latest.current.activeTabId !== entry.id && Date.now() - startedAt < 1000) {
+            await new Promise<void>((resolve) => setTimeout(resolve, 50));
+          }
+          // Seq 468: this tab's own run-on-close scripts, before its save
+          // question — their changes are in the project the silent save
+          // then writes, and a script that stops calls the quit off.
+          const tabState = latest.current.get();
+          const run = await runSavedScripts(tabState.scripts, "runOnClose", {
+            nodes: tabState.nodes,
+            rootOrder: tabState.rootOrder,
+            childOrder: tabState.childOrder,
+            activeNodeId: tabState.activeNodeId,
+            projectName: tabState.projectName,
+          });
+          if (!run.ok) {
+            latest.current.activateTab(quitTabId);
+            return false;
+          }
+        }
+        // Re-read: the scripts may have dirtied the tab, or saved it.
+        const after = latest.current.getTabState(entry.id);
+        if (!after?.isDirty) continue;
         if (
-          s.filePath &&
-          !s.filePath.toLowerCase().endsWith(".prism") &&
-          !s.filePath.toLowerCase().endsWith(".pzfx") &&
+          after.filePath &&
+          !after.filePath.toLowerCase().endsWith(".prism") &&
+          !after.filePath.toLowerCase().endsWith(".pzfx") &&
           (await saveTabSilent(entry.id))
         ) {
           continue;
-        }
-        latest.current.activateTab(entry.id);
-        const startedAt = Date.now();
-        while (latest.current.activeTabId !== entry.id && Date.now() - startedAt < 1000) {
-          await new Promise<void>((resolve) => setTimeout(resolve, 50));
         }
         askedTabs.add(entry.id);
         if (!(await confirmDiscard())) {
@@ -1837,10 +2073,13 @@ export function useDocument() {
       if (allowed) {
         // A clean close: Prism deletes the backup when the original is
         // saved and closed. Stop the timer first, so no snapshot can land
-        // after the delete.
+        // after the delete — and delete every tab's backup, not just the
+        // active tab's (seq 468: the backup is per tab now).
         backupClosing.current = true;
         clearBackupTimer();
-        await deleteCurrentBackup();
+        for (const entry of latest.current.getTabEntries()) {
+          await deleteBackupForTab(entry.id);
+        }
       }
       return allowed;
     })();
@@ -1849,6 +2088,7 @@ export function useDocument() {
       return await asked;
     } finally {
       quitSaveInFlight.current = null;
+      for (const id of transientAdded) transientTabs.current.delete(id);
     }
   };
 
@@ -1910,17 +2150,29 @@ export function useDocument() {
       setOpeningSettled(true);
       if (target.untitled) setUntitled(fileTitle(target.displayName));
       afterLoad();
+      // Seq 468: a real project (local or cloud) just landed in the tab —
+      // its untitled backup is spent, like after a save. A template load
+      // keeps the tab untitled, so it keeps its id.
+      if (!target.untitled) {
+        void forgetUntitledBackupForTab(target.tabId ?? latest.current.activeTabId);
+      }
       // Seq 228: the run-on-open scripts run once the project is in the
       // store — built from the parsed file, not the store's ref, which the
       // load dispatch hasn't re-rendered yet. A script that stops reports
-      // its log; the project still opens.
-      await runSavedScripts(parsed.project.scripts, "runOnOpen", {
-        nodes: parsed.project.nodes,
-        rootOrder: parsed.project.rootOrder,
-        childOrder: parsed.project.childOrder,
-        activeNodeId: parsed.project.activeNodeId,
-        projectName: parsed.project.projectName,
-      });
+      // its log; the project still opens. TITER-468 (2.0.16): a load
+      // aimed at a background tab defers them instead — they run once,
+      // when that tab becomes active (see the activation effect above).
+      if (target.tabId !== undefined && shouldDeferRunOnOpen(target.tabId, latest.current.activeTabId)) {
+        pendingRunOnOpen.current.add(target.tabId);
+      } else {
+        await runSavedScripts(parsed.project.scripts, "runOnOpen", {
+          nodes: parsed.project.nodes,
+          rootOrder: parsed.project.rootOrder,
+          childOrder: parsed.project.childOrder,
+          activeNodeId: parsed.project.activeNodeId,
+          projectName: parsed.project.projectName,
+        });
+      }
       // Linked paste (seq 168): a local project's auto-updating links
       // re-read their sources now that the project is in the store — a
       // source that can't be read is named in the Linked Data notice.
@@ -2110,12 +2362,12 @@ export function useDocument() {
     // the old `!after.isDirty` check saw the stale dirty flag and
     // skipped the backup refresh, leaving the discarded edits in the
     // backup file on disk.
-    const loaded = path ? await load(path, false) : handle ? await loadRemote(handle) : false;
+    const loaded = path ? await load(path, false) : handle ? await loadRemote(handle, { confirmed: true }) : false;
     if (!loaded) return;
     // A snapshot still in flight owns the file first, like the close
     // path's delete does.
     try {
-      await backupFlight.current?.catch(() => undefined);
+      await backupFlightByTab.current[latest.current.activeTabId]?.catch(() => undefined);
     } catch {
       // Ignore: the backup is best-effort, never a revert failure.
     }

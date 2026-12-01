@@ -2122,6 +2122,10 @@ export interface ProjectTabInfo {
   title: string;
   filePath: string | null;
   isDirty: boolean;
+  /** Whether this is the window's active tab (seq 468: the MCP tab
+   *  tools report it, so the list names the active tab without a
+   *  second read). */
+  active: boolean;
 }
 
 export interface TabsState {
@@ -2172,7 +2176,7 @@ export function tabInfos(state: TabsState): ProjectTabInfo[] {
     const base = tabTitle(tab);
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
-    return { id, title: n > 1 ? `${base} (${n})` : base, filePath: tab.filePath, isDirty: tab.isDirty };
+    return { id, title: n > 1 ? `${base} (${n})` : base, filePath: tab.filePath, isDirty: tab.isDirty, active: id === state.activeId };
   });
 }
 

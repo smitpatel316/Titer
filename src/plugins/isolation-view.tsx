@@ -38,6 +38,7 @@
 // sandbox. This view renders that shared string, never its own copy.
 
 import * as React from "react";
+import { Button } from "../ui/controls";
 import {
   PLUGIN_SAFETY_NOTICE,
   PLUGIN_WEBVIEW_ERROR_TYPE,
@@ -57,7 +58,7 @@ import {
  *  honest line can never drift between surfaces. */
 export function PluginIsolationNotice({ pluginName }: { pluginName?: string }) {
   return (
-    <p className="text-xs text-secondary">
+    <p className="text-small text-secondary">
       {pluginName ? `Plugin “${pluginName}”: ` : ""}
       {PLUGIN_SAFETY_NOTICE}
     </p>
@@ -204,15 +205,13 @@ export function PluginIsolationWebview({
   }, []);
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex h-full flex-col gap-2">
       <PluginIsolationNotice pluginName={session.pluginName} />
       {frameState === "error" ? (
-        <div role="alert" className="flex flex-col gap-2 border border-red-500/50 bg-red-500/10 p-3 text-sm">
-          <p>{frameError ?? "The plugin panel did not start."}</p>
+        <div role="alert" className="flex flex-col gap-2 rounded-md bg-control p-3">
+          <p className="text-regular text-red-600">{frameError ?? "The plugin panel did not start."}</p>
           <div>
-            <button type="button" onClick={retry} className="rounded border px-3 py-1">
-              Retry
-            </button>
+            <Button onClick={retry}>Retry</Button>
           </div>
         </div>
       ) : (
@@ -223,7 +222,7 @@ export function PluginIsolationWebview({
           sandbox={PLUGIN_WEBVIEW_SANDBOX}
           src={PLUGIN_WEBVIEW_FRAME_URL}
           onLoad={postInit}
-          className="h-full w-full border-0"
+          className="min-h-0 w-full flex-1 border-0"
         />
       )}
     </div>
