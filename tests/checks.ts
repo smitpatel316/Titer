@@ -43285,7 +43285,14 @@ check("cancelling the Shapiro-Wilk check stops R and reports nothing", async () 
       columns: ["Title", "A"],
       rows: [["", "1.1"], ["", "2.3"], ["", "1.9"], ["", "3.2"], ["", "2.8"], ["", "1.5"], ["", "2.1"], ["", "3.0"]],
     };
-    const hung = evalNamedVector("while(TRUE){}", { timeoutMs: 120_000, graceMs: 1_000 }).catch(() => {});
+    // The occupier only has to keep R busy until the abort ~500 ms below —
+    // but a 120 s budget left a hung eval (and its watchdog grace) armed
+    // across ~2 minutes of later checks if the abort ever missed it: the
+    // r2-89 failure mode, where a hung eval's grace fires resetR() into a
+    // later check. Cap it at 6000 ms, the r2-89 settle (commit a8821a98):
+    // past the 500 ms wait, the eval rejects on its own budget instead of
+    // hanging the suite. The 1 s grace is unchanged.
+    const hung = evalNamedVector("while(TRUE){}", { timeoutMs: 6_000, graceMs: 1_000 }).catch(() => {});
     const controller = new AbortController();
     const started = Date.now();
     const pending = checkNormality(busy, undefined, { signal: controller.signal });
