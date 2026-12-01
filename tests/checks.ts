@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as vm from "node:vm";
-import { cancelActiveEvals, connectR, EvalCancelledError, ensurePackages, evalNamedVector, getEngineBootStatus, onEngineBootStatus, packageDiagnostics, packageStatus, resetR, setPackageRepo, startR, type EngineBootStatus, type RVector } from "../src/stats/webr";
+import { cancelActiveEvals, connectR, disconnectR, EvalCancelledError, ensurePackages, evalNamedVector, getEngineBootStatus, onEngineBootStatus, packageDiagnostics, packageStatus, resetR, setPackageRepo, startR, type EngineBootStatus, type RVector } from "../src/stats/webr";
 import {
   createEvalQueue,
   getRQueueSnapshot,
@@ -58237,7 +58237,10 @@ check("r2-96 webr: the claim-timeout release is ownership-checked — a foreign 
 // wins and fails fast; B reclaims T_A, wins T_B, then hangs and times out
 // (the timeout path keeps its token); C must then reclaim with T_B and
 // resolve. Pre-fix C never wins: B cannot reclaim (limb 1) and C has no
-// token at all (limb 2). This pin runs last and leaves `connectR` stubbed.
+// token at all (limb 2). This pin used to run last and leave `connectR`
+// stubbed — but the seq 200 pins sit after it and need the live engine,
+// so it restores the real engine with `disconnectR()` at the end instead
+// (a stub left installed makes every later real-R check read `{}`).
 check("r2-89-closeout webr: a racing retry's fresh token survives a stale attempt's delete; a timeout-reclaim token is not wiped before the retry reads it", async () => {
   resetR();
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -58340,6 +58343,9 @@ check("r2-89-closeout webr: a racing retry's fresh token survives a stale attemp
   );
   ok(outcome.C === "resolved", `C must resolve by reclaiming B's fresh token, got ${outcome.C}`);
   strictEqual(packageStatus("survival").status, "ready", "C's install must leave survival ready");
+  // Restore the live engine: the stub above must not leak into the checks
+  // after this one (see the `disconnectR` note in src/stats/webr.ts).
+  disconnectR();
 });
 
 // BUG-REPORT #89 closeout (source shape): every window-side token drop
@@ -62253,12 +62259,17 @@ check("seq 462 storage: no transcript reaches project storage or logs", async ()
 // (claim evals always win, install evals reject after 600 ms) runs the
 // exact interleaving — A times out and evicts, B joins A's batch, C
 // retries and flips the state back to loading — and B must reject, not
-// resolve. This pin leaves `connectR` stubbed — the #89-closeout pin
-// below re-stubs it and runs last; nothing after it needs the live engine
-// (the runner only tallies and exits). Keep both stub pins last: any check
-// added after them gets the stub instead of R (the seq-200 pins sit above
-// them for this reason).
+// resolve.
+//
+// Hermetic start: the #89-closeout pin above leaves "survival" `ready`
+// (its C install succeeds), and `ensurePackages` correctly short-circuits
+// an already-ready package — so without the `resetR()` below, A resolves
+// at once instead of timing out (the full-suite failure). The closeout
+// pin below documents the same trap and resets the same way. The stub
+// itself is dropped with `disconnectR()` at the end, so no ordering
+// assumption ("stub pins run last") is needed any more.
 check("r2-90 webr: ensurePackages does not resolve until every package is ready (evicted joined batch)", async () => {
+  resetR();
   const webr = readFileSync("src/stats/webr.ts", "utf8");
   const ensureFn = webr.slice(webr.indexOf("export async function ensurePackages"), webr.indexOf("/** B2 — evict every package"));
   ok(
@@ -62298,6 +62309,8 @@ check("r2-90 webr: ensurePackages does not resolve until every package is ready 
     outcome.B?.startsWith("rejected:"),
     `the joined caller B must not resolve while the retry is still loading, got ${outcome.B} (status ${packageStatus("survival").status})`,
   );
+  // Restore the live engine (see the `disconnectR` note in src/stats/webr.ts).
+  disconnectR();
 });
 
 // BUG-REPORT Round 2 #90 (closeout): the post-batch loop above handles
@@ -62311,7 +62324,9 @@ check("r2-90 webr: ensurePackages does not resolve until every package is ready 
 // evals succeed after 300 ms) runs the exact interleaving — the install
 // starts, two back-to-back `resetR()` calls idle the package, and the
 // caller must resolve promptly by reinstalling, not spin to its timeout.
-// This pin runs after the r2-90 pin and leaves `connectR` stubbed like it.
+// This pin runs after the r2-90 pin; it drops its stub with
+// `disconnectR()` at the end like the other stub pins, so no later check
+// can ever inherit a stub engine.
 check("r2-90 closeout webr: ensurePackages reinstalls after resetR idles its batch (no idle spin)", async () => {
   const webr = readFileSync("src/stats/webr.ts", "utf8");
   const ensureFn = webr.slice(webr.indexOf("export async function ensurePackages"), webr.indexOf("/** B2 — evict every package"));
@@ -62369,6 +62384,8 @@ check("r2-90 closeout webr: ensurePackages reinstalls after resetR idles its bat
   strictEqual(packageStatus("survival").status, "ready", "the reinstall must leave survival ready");
   ok(Date.now() - started < 3000, `the idled caller must resume promptly, took ${Date.now() - started} ms`);
   await p;
+  // Restore the live engine (see the `disconnectR` note in src/stats/webr.ts).
+  disconnectR();
 });
 
 
