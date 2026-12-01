@@ -52,6 +52,7 @@ import {
   type PluginHostHandler,
   type PluginWebviewSession,
 } from "./isolation";
+import { CAPABILITY_DENIED_CODE, isCapabilityDeniedError } from "./capabilities";
 
 /** The safety notice, for any surface that describes plugin safety —
  *  the enable review, settings, a listing. One shared string, so the
@@ -88,13 +89,7 @@ type PluginFrameMessage = {
  *  only inside the guard, for calls the guard allows. The `session`
  *  is owned by whoever launched it — this component never tears it
  *  down (see the header note). */
-export function PluginIsolationWebview({
-  session,
-  host,
-}: {
-  session: PluginWebviewSession;
-  host: PluginHostHandler;
-}) {
+export function PluginIsolationWebview({ session, host }: { session: PluginWebviewSession; host: PluginHostHandler }) {
   const frameRef = React.useRef<HTMLIFrameElement | null>(null);
   const sessionRef = React.useRef(session);
   sessionRef.current = session;
@@ -159,14 +154,24 @@ export function PluginIsolationWebview({
       // stamp the session the call came from, not whatever session is
       // current when the reply lands.
       const pluginId = sessionRef.current.pluginId;
-      const reply = (ok: boolean, result?: unknown, error?: string) =>
+      // The reply carries the denial kind with a denied call (2.0.17
+      // L1): the frame names the rejection after it, so plugin code
+      // can tell a denied permission from a down server instead of
+      // taking its "could not reach" branch.
+      const reply = (ok: boolean, result?: unknown, error?: string, errorKind?: string) =>
         frame.contentWindow?.postMessage(
-          { type: "titer-plugin-result", pluginId, id, ok, result, error },
+          { type: "titer-plugin-result", pluginId, id, ok, result, error, errorKind },
           "*",
         );
       void interceptPluginCall(sessionRef.current, command, args, hostRef.current).then(
         (result) => reply(true, result),
-        (err: unknown) => reply(false, undefined, err instanceof Error ? err.message : String(err)),
+        (err: unknown) =>
+          reply(
+            false,
+            undefined,
+            err instanceof Error ? err.message : String(err),
+            isCapabilityDeniedError(err) ? CAPABILITY_DENIED_CODE : undefined,
+          ),
       );
     };
     window.addEventListener("message", onMessage);

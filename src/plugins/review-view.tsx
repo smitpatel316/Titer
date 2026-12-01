@@ -6,6 +6,14 @@
 // scorecard when one is available, and the capability-boundary note
 // (a boundary, not a sandbox — said plainly, per the roadmap).
 //
+// Zero-grant guard (2.0.17 L1): nothing ticked shows the warning live,
+// and the first Enable click only arms the confirming click — the
+// button relabels to "Enable with no permissions" and the second click
+// is the explicit confirmation. `onConfirm` reports that confirmation
+// (`opts.zeroGrantsConfirmed`) so the parent can pass the loader's
+// `{ allowZeroGrants: true }` — without it the loader refuses a
+// zero-grant enable.
+//
 // Hook-up to the loader (M1, loader.ts) — the parent does this, the
 // dialog only reports the chosen grant:
 //
@@ -13,8 +21,10 @@
 //   <PluginEnableReview
 //     manifest={pending.manifest}
 //     scorecard={scorecard}
-//     onConfirm={(granted) => {
-//       const enabled = confirmEnable(pending, granted, appVersion);
+//     onConfirm={(granted, { zeroGrantsConfirmed }) => {
+//       const enabled = confirmEnable(pending, granted, appVersion, {
+//         allowZeroGrants: zeroGrantsConfirmed,
+//       });
 //       // confirmEnable rejects grants outside the manifest, so the
 //       // dialog's grant is validated twice: here (grantSubsetIsValid)
 //       // and at the loader.
@@ -30,7 +40,7 @@ import * as React from "react";
 import { Dialog } from "../ui/dialog";
 import { Button, Checkbox } from "../ui/controls";
 import type { PluginManifest, PluginPermission } from "./manifest";
-import { grantSubsetIsValid, networkScopeLine, permissionChoices } from "./review";
+import { grantSubsetIsValid, networkScopeLine, permissionChoices, zeroGrantWarning } from "./review";
 import type { SafetyScorecard } from "./scorecard";
 import { SafetyScorecardView } from "./scorecard-view";
 import { PluginIsolationNotice } from "./isolation-view";
@@ -45,18 +55,23 @@ export function PluginEnableReview({
   manifest: PluginManifest;
   scorecard?: SafetyScorecard | null;
   initialGranted?: readonly PluginPermission[];
-  onConfirm: (granted: PluginPermission[]) => void;
+  onConfirm: (granted: PluginPermission[], opts: { zeroGrantsConfirmed: boolean }) => void;
   onCancel: () => void;
 }) {
   const [granted, setGranted] = React.useState<readonly PluginPermission[]>(initialGranted);
   const [error, setError] = React.useState<string | null>(null);
+  // Zero-grant guard (2.0.17 L1): armed by the first Enable click with
+  // nothing ticked; any grant change disarms it.
+  const [zeroGrantArmed, setZeroGrantArmed] = React.useState(false);
   const choices = permissionChoices(manifest, granted);
   // Checkbox descriptions are keyed by permission ID. Show the network
   // hosts separately so the scope stays visible during review.
   const scopeLine = networkScopeLine(manifest);
+  const warning = zeroGrantWarning(manifest, granted);
 
   const toggle = (permission: PluginPermission) => {
     setError(null);
+    setZeroGrantArmed(false);
     setGranted((prev) => (prev.includes(permission) ? prev.filter((p) => p !== permission) : [...prev, permission]));
   };
 
@@ -66,7 +81,13 @@ export function PluginEnableReview({
       setError(valid.reason);
       return;
     }
-    onConfirm(valid.granted);
+    // Nothing ticked: warn first, enable only on the second,
+    // explicitly labelled click.
+    if (warning && !zeroGrantArmed) {
+      setZeroGrantArmed(true);
+      return;
+    }
+    onConfirm(valid.granted, { zeroGrantsConfirmed: zeroGrantArmed });
   };
 
   return (
@@ -78,7 +99,9 @@ export function PluginEnableReview({
       footer={
         <>
           <Button onClick={onCancel}>Cancel</Button>
-          <Button onClick={confirm}>Enable with these permissions</Button>
+          <Button onClick={confirm}>
+            {zeroGrantArmed ? "Enable with no permissions" : "Enable with these permissions"}
+          </Button>
         </>
       }
     >
@@ -102,6 +125,11 @@ export function PluginEnableReview({
           </fieldset>
         )}
         {scopeLine !== null && <p className="text-small text-secondary">{scopeLine}</p>}
+        {warning && (
+          <p role="alert" className="text-regular text-red-600">
+            {warning}
+          </p>
+        )}
         <PluginIsolationNotice />
         {error && (
           <p role="alert" className="text-regular text-red-600">
