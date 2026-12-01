@@ -10,6 +10,7 @@
 // analyses use `pkg::fn` after `ensurePackages`, or `runAnalysis` ensures
 // the analysis's `requiredPackages` first (src/stats/index.ts).
 import type { WebR } from "webr";
+import { scanPluginRCodeRuntime } from "../plugins/gates";
 
 /** An R result: a named numeric vector, non-finite values as `null`. */
 export type RVector = Record<string, number | null>;
@@ -469,6 +470,17 @@ function freshEnvEvalExpression(code: string): string {
  * practice (verified in webR: it lands in the plugin environment, the
  * current evaluation environment, not .GlobalEnv), and the `pos=` form
  * is caught by the gates twice over.
+ *
+ * 2.0.17 Issue 6 follow-ups (L6): both unshadowable routes ARE now
+ * intercepted before eval — `evalPluginNamedVector` runs
+ * `scanPluginRCodeRuntime` (gates.ts) on the plugin code first, which
+ * flags superassignment and any denied name reached through `::`/`:::`.
+ * A real R `::` wrapper was considered and rejected: it would sit on
+ * every legitimate `pkg::fn` call in plugin code, `::` is a special
+ * form whose arguments are unevaluated promises, and its `:::`
+ * sibling and loading behaviour would need separate handling — the
+ * pre-eval check achieves the same interception with zero R-semantics
+ * risk, since only denied names after `::`/`:::` trip it.
  */
 function pluginEvalExpression(code: string): string {
   // Names the runtime denies inside the plugin environment. Mirrors the
@@ -525,9 +537,11 @@ function pluginEvalExpression(code: string): string {
     "sys.frame",
     "unlockBinding",
     "attach",
+    "detach",
     "as.environment",
     "pos.to.env",
     "getFromNamespace",
+    "getExportedValue",
     "evalq",
     "eval.parent",
     "readRDS",
@@ -652,6 +666,19 @@ export async function evalPluginNamedVector(code: string, opts?: EvalOptions): P
 }
 
 async function evalNamedVectorIn(code: string, opts: EvalOptions | undefined, plugin: boolean): Promise<RVector> {
+  if (plugin) {
+    // Runtime interception for the routes the plugin-environment shadows
+    // cannot cover (2.0.17 Issue 6 follow-ups, L6): superassignment
+    // (`->>` cannot be shadow-bound) and any denied name reached through
+    // `::`/`:::` (which resolves straight into the namespace). This runs
+    // before the code is wrapped or evaluated, so a `pkg::<denied>` or
+    // `->>` that reaches the engine ungated is rejected here instead of
+    // executing. It is deliberately narrow — direct calls are left to
+    // the runtime shadows below — and it only ever sees plugin code:
+    // first-party analyses use `pkg::fn` legitimately everywhere.
+    const unshadowable = scanPluginRCodeRuntime(code);
+    if (unshadowable.length > 0) throw new Error(unshadowable[0]!.message);
+  }
   const timeoutMs = opts?.timeoutMs ?? EVAL_TIMEOUT_MS;
   const graceMs = opts?.graceMs ?? INTERRUPT_GRACE_MS;
   const wrapped = plugin ? pluginEvalExpression(code) : freshEnvEvalExpression(code);

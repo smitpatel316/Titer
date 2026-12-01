@@ -673,7 +673,7 @@ import { familyEntries, goToSheetEntries, linkedSheetIds, pingPongTarget, pushHi
 import { repointCandidates } from "../src/lib/repoint-analysis";
 import { addMonteCarloHistogram } from "../src/views/graphs/monte-carlo-histogram";
 import { addGeneratedCurves } from "../src/views/graphs/generated-curves";
-import { runPluginGates, scanPluginJsCode, scanPluginRCodeExtended } from "../src/plugins/gates";
+import { runPluginGates, scanPluginJsCode, scanPluginRCodeExtended, scanPluginRCodeRuntime } from "../src/plugins/gates";
 import { computeSafetyScorecard } from "../src/plugins/scorecard";
 import { grantSubsetIsValid, permissionChoices, splitGrant } from "../src/plugins/review";
 import { checkPluginCommand, dispatchPluginCommand } from "../src/plugins/ipc-guard";
@@ -54471,6 +54471,178 @@ check("r2-6 gates remainder: quoted call heads, unquoted match.fun and env escap
   const multi = scanPluginRCodeExtended('c(mean=mean(g0))\n"eval"(parse(text="1"))', "evil.R");
   ok(multi.length > 0, "quoted head must be caught");
   strictEqual(multi[0]?.line, 2, "quoted head must report its own line");
+});
+
+// 2.0.17, Issue 6 follow-ups (L6): detach() unhooks a package from the
+// shared search path — the same shared-engine escape as attach(), which
+// the gate already denies. A plugin that detaches stats breaks every
+// subsequent first-party analysis in the shared webR engine.
+check("2017-issue-6: detach() is caught by the static gate", () => {
+  for (const code of [
+    'detach("package:stats")',
+    "detach(2)",
+    "detach(pos=2)",
+    'x <- detach("package:stats")',
+    'do.call("detach", list("package:stats"))',
+    'get("detach")("package:stats")',
+    'match.fun("detach")("package:stats")',
+  ]) {
+    ok(scanPluginRCodeExtended(code, "evil.R").length > 0, `${code} must be caught`);
+  }
+  // Controls: clean R passes, and attach() stays caught (the sibling rule).
+  strictEqual(scanPluginRCodeExtended("c(mean=mean(g0))").length, 0, "clean R code passes");
+  ok(scanPluginRCodeExtended("attach(list(x=1))").length > 0, "attach() must still be caught");
+});
+
+check(
+  "2017-issue-6: detach() is denied at runtime and stats stays attached",
+  async () => {
+  const { evalNamedVector, evalPluginNamedVector } = await import("../src/stats/webr");
+  await rejects(
+    evalPluginNamedVector('detach("package:stats"); c(x=1)'),
+    /detach/,
+    "detach() must throw inside plugin code, never unhook stats",
+  );
+  // The shared engine is intact afterwards: a first-party t-test still
+  // resolves through the search path.
+  const after = await evalNamedVector("c(p=t.test(c(1,2,3), c(4,5,6))$p.value)");
+  ok(Number.isFinite(after.p), "stats must still be attached after the denied detach");
+});
+
+// 2.0.17, Issue 6 follow-ups (L6): the runtime `::` shadow. The gate
+// already catches `pkg::denied(` in call position (a word boundary sits
+// after `:`), but two spellings reach the engine: a namespace-qualified
+// name taken as a VALUE (`f <- base::eval; f(...)`) and
+// `getExportedValue("base", "eval")`, the programmatic form of `::` —
+// neither has `name(` in call position, so no gate pattern sees them,
+// and the plugin-env shadows cannot intercept `::` at all (it resolves
+// straight into the namespace). The runtime check below intercepts both
+// before eval; a real R `::` wrapper is deliberately NOT used (see the
+// L6 log — it would sit on every legitimate `pkg::fn` call).
+check(
+  "2017-issue-6: runtime :: shadow — pkg::denied() as a value, and getExportedValue, are intercepted",
+  async () => {
+  // Gate side. Call position was already caught (control — the word
+  // boundary after `:` trips the name patterns); value position and
+  // getExportedValue were not.
+  ok(
+    scanPluginRCodeExtended('base::eval(parse(text="1"))', "evil.R").length > 0,
+    "base::eval() in call position must be caught (control)",
+  );
+  ok(
+    scanPluginRCodeExtended('f <- base::eval; f(parse(text="1"))', "evil.R").length > 0,
+    "base::eval taken as a value must be caught",
+  );
+  ok(
+    scanPluginRCodeExtended("f <- base::assign", "evil.R").length > 0,
+    "base::assign taken as a value must be caught",
+  );
+  ok(
+    scanPluginRCodeExtended('getExportedValue("base", "eval")(parse(text="1"))', "evil.R").length > 0,
+    "getExportedValue() must be caught",
+  );
+  ok(
+    scanPluginRCodeExtended('do.call("getExportedValue", list("base", "eval"))', "evil.R").length > 0,
+    "do.call() of getExportedValue must be caught",
+  );
+  // Controls: legitimate namespace use passes, and a denied name as a
+  // plain value (not through a namespace) is not a bypass.
+  strictEqual(scanPluginRCodeExtended("c(p=stats::t.test(c(1,2,3), c(4,5,6))$p.value)").length, 0);
+  strictEqual(scanPluginRCodeExtended("f <- eval").length, 0, "a bare name as a value is not a call");
+  // The runtime check itself (the pre-eval interception in webr.ts):
+  // superassignment and `::`-qualified denied names trip it, clean code
+  // and legitimate `::` use do not, and findings keep their line.
+  strictEqual(scanPluginRCodeRuntime("c(mean=mean(g0))").length, 0, "clean R code passes the runtime check");
+  strictEqual(
+    scanPluginRCodeRuntime("c(p=stats::t.test(c(1,2,3), c(4,5,6))$p.value)").length,
+    0,
+    "legitimate stats::t.test passes the runtime check",
+  );
+  const runtimeMulti = scanPluginRCodeRuntime("c(x=1)\n1 ->> y");
+  strictEqual(runtimeMulti.length, 1, "->> must trip the runtime check");
+  strictEqual(runtimeMulti[0]?.line, 2, "->> must report its own line");
+  ok(scanPluginRCodeRuntime('base::eval(parse(text="1"))').length > 0, "base::eval() must trip the runtime check");
+  ok(scanPluginRCodeRuntime("f <- base::eval").length > 0, "base::eval as a value must trip the runtime check");
+  // Runtime side: the `::` routes are intercepted before eval, while a
+  // legitimate `stats::t.test` still runs.
+  const { evalNamedVector, evalPluginNamedVector } = await import("../src/stats/webr");
+  await rejects(
+    evalPluginNamedVector('base::eval(parse(text="c(x=1)"))'),
+    /must not|not available/,
+    "base::eval() must be intercepted at runtime",
+  );
+  await rejects(
+    evalPluginNamedVector('f <- base::eval; f(parse(text="c(x=1)"))'),
+    /must not|not available/,
+    "base::eval taken as a value must be intercepted at runtime",
+  );
+  const legit = await evalPluginNamedVector("c(p=stats::t.test(c(1,2,3), c(4,5,6))$p.value)");
+  ok(Number.isFinite(legit.p), "a legitimate stats::t.test must still run in plugin code");
+  // ->> (rightward superassignment) is the other unshadowable route:
+  // binding it in the environment does not intercept it, so the runtime
+  // check is its control. `<<-` was already intercepted by the shadow
+  // (control — it must keep throwing).
+  await rejects(
+    evalPluginNamedVector("1 ->> titer_probe_2017_arrow"),
+    /->>|superassign|must not/,
+    "->> must be intercepted at runtime",
+  );
+  const probe = await evalNamedVector('c(probe=as.numeric(exists("titer_probe_2017_arrow", envir=.GlobalEnv)))');
+  strictEqual(probe.probe, 0, "the ->> assign must not land in .GlobalEnv");
+  await rejects(evalPluginNamedVector("x <<- 1"), /<<-|superassign|must not|not available/);
+});
+
+// 2.0.17, Issue 6 follow-ups (L6): gate patterns matched inside string
+// literals and comments, so a plugin that merely MENTIONED a forbidden
+// call in a message, a note, or a comment failed the gate. The scan now
+// strips R strings (single, double, raw r"..." forms) and `#` comments
+// before matching — with the call-head strings unwrapped first, so
+// `"eval"(...)` and the dynamic dispatchers (`do.call("eval", ...)`,
+// whose forbidden name IS a string argument) keep tripping.
+check(
+  "2017-issue-6: gate patterns no longer match inside R string literals and comments",
+  () => {
+  for (const code of [
+    'message("call system( to run")',
+    'c(note="eval( is dangerous")',
+    'c(note="never use ->> here")',
+    'c(x=1) # system("ls")',
+    'message("say \\"eval\\"(x) now")',
+    'x <- r"(system()"',
+    'c(note=".GlobalEnv")',
+    "message('do.call(\"eval\", x)')",
+  ]) {
+    strictEqual(scanPluginRCodeExtended(code, "evil.R").length, 0, `${code} must pass (string/comment, not code)`);
+  }
+  // A multi-line string is blanked line-for-line, so a real call after
+  // it still reports its own line — and only itself.
+  const multi = scanPluginRCodeExtended('msg <- "line one\nsystem( still a string"\nfoo <- system("id")', "evil.R");
+  strictEqual(multi.length, 1, "only the real system() call must be found");
+  strictEqual(multi[0]?.line, 3, "the real call must report line 3");
+  // True positives are preserved: quoted and backtick call heads still
+  // trip, including a raw-string call head (which the old scan missed
+  // entirely), and the dynamic dispatchers still trip — their forbidden
+  // name is a string argument, so the stripper preserves it.
+  for (const code of [
+    '"eval"(parse(text="1"))',
+    "`eval`(parse(text=\"1+1\"))",
+    'r"(eval)"(parse(text="1"))',
+    "'system'(\"id\")",
+    'do.call("eval", list(1))',
+    'get("system")("id")',
+    'match.fun("eval")(1)',
+    'eval(parse(text="1"))',
+  ]) {
+    ok(scanPluginRCodeExtended(code, "evil.R").length > 0, `${code} must still be caught`);
+  }
+  // Controls: a quoted name as an argument is still not a call head,
+  // and a `#` inside a backtick-quoted name is not a comment start.
+  strictEqual(scanPluginRCodeExtended('paste("eval", "x")').length, 0, "a quoted name as an argument is not a call head");
+  strictEqual(scanPluginRCodeExtended('x <- "eval"').length, 0, "a bare string is not a call");
+  ok(
+    scanPluginRCodeExtended("`a#b` <- system(\"id\")").length > 0,
+    "a # inside backticks must not start a comment — the system() after it is real code",
+  );
 });
 
 check("m3 gates: child_process and direct fs access are caught", () => {
