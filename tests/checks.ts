@@ -13349,7 +13349,7 @@ check("convert-305: an imported Prism nested table re-nests to Nested via the pu
   // subgroup block, naming the replicate it holds.
   deepStrictEqual(t.rows[0], ["r1", "10", null, null, null, null, null, null, null, null, "20", null, null, null, null, null, null, null, null]);
   deepStrictEqual(t.rows[1], ["r2", null, "30", null, null, null, null, null, null, null, null, "40", null, null, null, null, null, null, null]);
-  deepStrictEqual(t.rows[2], ["r3", null, null, "50", null, null, null, null, null, null, null, "60", null, null, null, null, null, null, null]);
+  deepStrictEqual(t.rows[2], ["r3", null, null, "50", null, null, null, null, null, null, null, null, "60", null, null, null, null, null, null]);
   deepStrictEqual(t.rows[3], ["r1", null, null, null, "11", null, null, null, null, null, null, null, null, "21", null, null, null, null, null]);
   deepStrictEqual(t.rows[4], ["r2", null, null, null, null, "31", null, null, null, null, null, null, null, null, "41", null, null, null, null]);
   deepStrictEqual(t.rows[5], ["r3", null, null, null, null, null, "51", null, null, null, null, null, null, null, null, "61", null, null, null]);
