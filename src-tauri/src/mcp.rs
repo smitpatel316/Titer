@@ -3492,17 +3492,15 @@ fn cloud_project_format(name: &str) -> Result<&'static str, String> {
     }
 }
 
-/// Whether a window's snapshot shows the file at `path` loaded: the
-/// snapshot's `filePath` names it, or its nodes are a loaded project —
-/// non-empty AND past the blank project. A new window publishes the blank
-/// project ("Table 1", revision 0) before its file loads, and a load always
-/// bumps the revision, so non-empty nodes at revision 0 is the blank, not
-/// a file — the old "any non-empty nodes" check accepted it as a load, and
-/// a truncated `.hlx` opened as a 1-table empty project with 13 of 14
-/// tables silently dropped.
+/// A saved project has loaded once the active tab publishes its path.
+/// Another tab in the same window can already have nodes and a nonzero
+/// revision. Templates open untitled and still use the revision check.
 fn snapshot_shows_loaded_file(snap: &serde_json::Value, path: &str) -> bool {
     if snap.get("filePath").and_then(|v| v.as_str()) == Some(path) {
         return true;
+    }
+    if !crate::opening_for(path).untitled {
+        return false;
     }
     let nodes_loaded = snap
         .get("nodes")
@@ -14237,14 +14235,15 @@ mod tests {
             "revision": 1,
             "nodes": { "t1": { "id": "t1", "type": "table", "name": "Table 1" } },
         });
-        assert!(snapshot_shows_loaded_file(&loaded, path), "loaded nodes count");
+        assert!(!snapshot_shows_loaded_file(&loaded, path), "an untitled tab is not the requested file");
+        assert!(snapshot_shows_loaded_file(&loaded, "/tmp/Template.pzt"), "templates open untitled");
         // The normal case: the snapshot names the file.
         let named = json!({ "filePath": path, "revision": 0, "nodes": {} });
         assert!(snapshot_shows_loaded_file(&named, path), "filePath names the file");
         // Empty and unrelated: nothing loaded.
         let empty = json!({ "filePath": null, "revision": 0, "nodes": {} });
         assert!(!snapshot_shows_loaded_file(&empty, path), "empty snapshot is not a load");
-        let other = json!({ "filePath": "/tmp/Other.hlx", "revision": 3, "nodes": {} });
+        let other = json!({ "filePath": "/tmp/Other.hlx", "revision": 3, "nodes": loaded["nodes"] });
         assert!(!snapshot_shows_loaded_file(&other, path), "another file is not this file");
     }
 
