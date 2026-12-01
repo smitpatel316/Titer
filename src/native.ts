@@ -879,7 +879,8 @@ export const openLink = (
     | "ollama-setup"
     | "openai-api-key"
     | "anthropic-api-key"
-    | "gemini-api-key",
+    | "gemini-api-key"
+    | "openrouter-api-key",
 ) => void invoke("open_link", { link });
 
 /** The support mailbox (seq 453): opens the user's mail app addressed

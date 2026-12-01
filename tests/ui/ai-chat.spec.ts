@@ -58,10 +58,11 @@ test("AI Chat previews the exact snapshot text and includes it explicitly", asyn
   await expect(panel.getByText(/Attachment: none/)).toBeVisible();
 });
 
-for (const [id, label, destination] of [
-  ["openai", "OpenAI", "OpenAI API"],
-  ["anthropic", "Anthropic", "Anthropic API"],
-  ["gemini", "Google Gemini", "Gemini API"],
+for (const [id, label, destination, model] of [
+  ["openai", "OpenAI", "OpenAI API", "openai-text"],
+  ["anthropic", "Anthropic", "Anthropic API", "anthropic-text"],
+  ["gemini", "Google Gemini", "Gemini API", "gemini-text"],
+  ["openrouter", "OpenRouter", "OpenRouter and its model provider", "openrouter/free"],
 ] as const) {
   test(`AI Chat connects to ${label}, requires consent, and streams the selected model`, async ({ page }) => {
     const panel = page.getByLabel("AI Chat");
@@ -71,8 +72,8 @@ for (const [id, label, destination] of [
     await panel.getByRole("button", { name: "Connect", exact: true }).click();
     await expect(key).toBeHidden();
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("test-only-key");
-    await panel.getByLabel("Model").selectOption(`${id}-text`);
-    await expect(panel.getByText(`To: ${destination} · Model: ${id}-text · Attachment: none`)).toBeVisible();
+    await panel.getByRole("combobox", { name: "Model", exact: true }).selectOption(model);
+    await expect(panel.getByText(`To: ${destination} · Model: ${model} · Attachment: none`)).toBeVisible();
     const send = panel.getByRole("button", { name: "Send" });
     await panel.getByRole("textbox", { name: "Message", exact: true }).fill("Summarize this.");
     await expect(send).toBeDisabled();
@@ -81,7 +82,7 @@ for (const [id, label, destination] of [
     await expect(send).toBeEnabled();
     await send.click();
     await expect(panel.getByText("Partial more")).toBeVisible();
-    await expect(panel.getByText(`${id}-text`, { exact: true }).last()).toBeVisible();
+    await expect(panel.getByText(model, { exact: true }).last()).toBeVisible();
 
     await panel.getByRole("combobox", { name: "Provider", exact: true }).selectOption("ollama-local");
     await expect(panel.getByText("Summarize this.")).toBeHidden();

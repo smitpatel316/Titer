@@ -237,6 +237,7 @@ const providerKeyLink = {
   openai: "openai-api-key",
   anthropic: "anthropic-api-key",
   gemini: "gemini-api-key",
+  openrouter: "openrouter-api-key",
 } as const satisfies Record<HostedAiProviderId, Parameters<typeof openLink>[0]>;
 
 function ProviderConnection({ chat }: { chat: AiChatContextValue }) {
@@ -322,8 +323,10 @@ function ProviderConnection({ chat }: { chat: AiChatContextValue }) {
                 disabled={chat.pending}
                 onChange={(event) => chat.setAllowHosted(event.target.checked)}
               />
-              Allow sending messages and conversation history to {provider.destination}. API charges and provider
-              privacy policies apply.
+              Allow sending messages and conversation history to {provider.destination}.{" "}
+              {chat.provider === "openrouter"
+                ? "Free models only. Provider privacy policies and limits apply."
+                : "API charges and provider privacy policies apply."}
             </label>
           )}
           {chat.messages.length > 0 && (
@@ -352,7 +355,10 @@ function ProviderConnection({ chat }: { chat: AiChatContextValue }) {
         >
           <p className="text-small text-secondary">
             Use a {provider.label} developer API key. This connection lasts until you close the project window or
-            disconnect. API billing is handled separately by the provider.
+            disconnect.{" "}
+            {chat.provider === "openrouter"
+              ? "Choose openrouter/free or a named free model. The free router can choose different models across turns."
+              : "API billing is handled separately by the provider."}
           </p>
           <div className="flex gap-2">
             <Input

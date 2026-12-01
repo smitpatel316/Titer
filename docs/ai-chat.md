@@ -7,6 +7,14 @@ the model selected in the sidebar. It can explain pasted text or an explicitly
 included analysis summary. Replies are suggestions. The sidebar has no tools
 that edit projects or run analyses.
 
+## OpenRouter on the Mac
+
+Choose **View → AI Chat → OpenRouter**, connect with your own API key,
+and pick `openrouter/free` or a named `:free` model. The router can
+select different providers and models across turns. Titer sends messages
+and any explicitly included summary to OpenRouter for routing. Use public or
+synthetic data for release testing.
+
 ## Design
 
 - **Conversation UI.** Keep the existing assistant-ui thread and composer with
@@ -15,7 +23,7 @@ that edit projects or run analyses.
   Their standalone web-app deployments would add a server and a second user
   interface to maintain for this use case.
 - **Connection and model choice.** Keep verified local Ollama as the default.
-  Add OpenAI API, Anthropic API, and Gemini API through the existing Rust genai
+  Add OpenAI API, Anthropic API, Gemini API, and OpenRouter through the existing Rust genai
   client. A user supplies their own provider API key and chooses from the
   text models returned by that provider. API access and charges follow the
   provider's terms. Consumer ChatGPT and Claude sessions and Antigravity
@@ -44,3 +52,4 @@ References
 - [OpenAI API billing](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform)
 - [Claude API billing](https://support.claude.com/en/articles/9876003-why-is-claude-api-usage-billed-separately-from-my-paid-claude-plan)
 - [Gemini API keys](https://ai.google.dev/gemini-api/docs/api-key)
+- [OpenRouter free models router](https://openrouter.ai/docs/guides/routing/routers/free-router)

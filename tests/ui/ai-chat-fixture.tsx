@@ -5,15 +5,16 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { AiChatPanel } from "../../src/components/ai-chat-panel";
+import type { AiProviderId, HostedAiProviderId } from "../../src/lib/ai-providers";
 import type { AiChatTransport, ChatEvents, ChatHandle, ChatMessage, OllamaStatus } from "../../src/lib/ollama";
 import { AiChatProvider } from "../../src/store/use-ai-chat";
 import { ProjectProvider, useProjectStore } from "../../src/store/use-project-store";
 import "../../src/styles.css";
 
 class MockAiTransport implements AiChatTransport {
-  async connectHosted(provider: "openai" | "anthropic" | "gemini", apiKey: string): Promise<string[]> {
+  async connectHosted(provider: HostedAiProviderId, apiKey: string): Promise<string[]> {
     if (apiKey !== "test-only-key") throw new Error("Invalid test key");
-    return [`${provider}-text`];
+    return [provider === "openrouter" ? "openrouter/free" : `${provider}-text`];
   }
 
   async disconnectHosted(): Promise<void> {}
@@ -31,7 +32,7 @@ class MockAiTransport implements AiChatTransport {
   }
 
   async chat(
-    _provider: "ollama-local" | "openai" | "anthropic" | "gemini",
+    _provider: AiProviderId,
     _model: string,
     _messages: ChatMessage[],
     events: ChatEvents,

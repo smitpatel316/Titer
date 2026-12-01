@@ -47,7 +47,7 @@
   <tr>
     <td valign="top"><b>✍️ Hands on</b><br>Draw on your graphs, move legends, brackets and titles by hand, style each series or each point.</td>
     <td valign="top"><b>⚡ Live</b><br>Each table holds its analyses and graphs: change a value, and every result and figure updates at once.</td>
-    <td valign="top"><b>🔐 Private and open</b><br>Your data never leave your machine. No account, no telemetry. Open file format, open methods, open source.</td>
+    <td valign="top"><b>🔐 Private and open</b><br>Analysis runs on your machine. Hosted AI and feedback are opt-in. Open file format, open methods, open source.</td>
   </tr>
 </table>
 
@@ -63,19 +63,10 @@ under the [GNU General Public License](LICENSE), version 3 or later.
 
 ## Download
 
-The latest release is **v2.0.0 for Mac** (Apple Silicon), **v2.0.0 for Linux**, and
-**v2.0.0 for Windows**. Get them from the [Releases page](https://github.com/smitpatel316/Titer/releases):
-
-| Build | File | Size | SHA-256 |
-|---|---|---|---|
-| Mac — Apple Silicon (v2.0.0) | [`Titer-2.0.0-aarch64.dmg`](https://github.com/smitpatel316/Titer/releases/download/v2.0.0/Titer-2.0.0-aarch64.dmg) | 137,553,241 bytes (~131 MB) | `2a87b61be826e55e225b11f7e543f8f549ae80683dde26e0de73bdc87334126c` |
-| Linux (v2.0.0) | [`Titer-2.0.0-linux.AppImage`](https://github.com/smitpatel316/Titer/releases/download/v2.0.0/Titer-2.0.0-linux.AppImage) | 224,639,480 bytes (~214 MB) | `8831c6465f8c1f6049a90e22af136da9a644c9262adc3138770aaff4ca48e002` |
-| Windows (v2.0.0) | [`Titer-2.0.0-windows-x64.exe`](https://github.com/smitpatel316/Titer/releases/download/v2.0.0/Titer-2.0.0-windows-x64.exe) | 137,131,348 bytes (~131 MB) | `fef9341e8fc0a77c9695238203656ee2f01899ccf6abeb898de684827edecc9e` |
-| Mac — Intel (latest: v1.2.0) | [`Titer-1.2.0-x64.dmg`](https://github.com/smitpatel316/Titer/releases/download/v1.2.0/Titer-1.2.0-x64.dmg) | 101,712,108 bytes (~97 MB) | `d8b6fcf88ffa52044279a2a8938b00f6821ca8c4abe35ef715c951ae36889456` |
-
-The Mac update package, [`Titer-2.0.0.zip`](https://github.com/smitpatel316/Titer/releases/download/v2.0.0/Titer-2.0.0.zip)
-(137,190,059 bytes, SHA-256 `b04cbff806def5a34b2304ff2a5b6c5a76228366f7582be9959721d0e3af7875`),
-is the file the in-app updater downloads; it is also on the Releases page.
+Get the latest builds from the [Titer releases page](https://github.com/smitpatel316/Titer/releases/latest).
+Use the Apple Silicon DMG for Mac, the AppImage for Linux, or the x64 installer
+for Windows. The Mac ZIP is used by Titer's in-app updater. Check the release
+notes for available platforms and artifact checksums.
 
 Each release is cut from a tagged commit — the release notes name the exact
 commit the downloads were built from, so the source for any download is retrievable
@@ -87,8 +78,7 @@ AppImage (which needs `libfuse2` — `libfuse.so.2` — or run it with
 `--appimage-extract-and-run`), or Windows 10 or later (64-bit). On a Mac, open the DMG and drag **Titer** into the
 **Applications** folder. Titer is signed ad hoc (not notarized by Apple), so macOS may ask you to confirm the first time you open it.
 
-No Intel DMG ships in v1.3.0 or later — v1.2.0 above is the latest Intel build, and
-it stays available for Intel Macs.
+The last published [Intel Mac DMG](https://github.com/smitpatel316/Titer/releases/download/v1.2.0/Titer-1.2.0-x64.dmg) is v1.2.0.
 
 When a new version is out, Titer tells you (Titer › Check for Updates…). On a Mac
 it downloads, verifies and installs the update for you, then relaunches with your
@@ -339,6 +329,13 @@ Found a bug, or want something Titer doesn't do yet? Help › Send Feedback send
 straight to the team — no account needed. Sharing is your choice: the first time, Titer
 asks whether to share feedback, and you can change that any time in Settings.
 
+## Chat inside Titer
+
+Open **View → AI Chat** to ask about a result beside your project. For OpenRouter,
+use your own API key and select `openrouter/free` or a named free model. Titer
+asks for consent before sending chat history and lets you preview any analysis
+summary you choose to include. [AI Chat setup](docs/ai-chat.md)
+
 ## Use Titer with your AI assistant (MCP)
 
 MCP lets an AI assistant you already use — Claude Code, Claude Desktop, or OpenCode — drive
@@ -407,8 +404,9 @@ to a small server that runs only on your machine.
    - "What analyses have I run on this table, and which are significant?"
    - "Is my Box account connected?"
 
-**Good to know:** the server only listens on your own machine (`127.0.0.1`) and never sends your
-data anywhere. It uses a private token — keep it private, and if you regenerate it in Settings,
+The MCP server listens on your own machine (`127.0.0.1`). External assistants
+can process what they receive from it under their own privacy policies.
+The server uses a private token. If you regenerate it in Settings,
 reconnect your assistant. It offers 101 tools: 27 only read, 74 can change your project (run an
 analysis, build a graph, export, save, delete) — your AI tool's own approval settings decide
 when it asks first. Box cloud tools need a Box account connected in Settings → Connected
@@ -428,10 +426,11 @@ Help › How to Cite Titer.
 
 ## Privacy
 
-Titer works entirely on your machine: your data never leave it, and there is no
-telemetry in the app. Its only connections are a daily check on GitHub for a newer version,
-and Box traffic when a Box account is connected. The MCP server listens on your own
-machine only (`127.0.0.1`) and makes no outbound connection.
+Titer runs analyses and renders graphs on your machine. Optional online
+features include hosted AI Chat, connected storage, the plugin marketplace,
+and feedback. Hosted AI Chat sends messages and any summary you explicitly
+include to the selected service after you consent. Titer also checks for app
+updates.
 
 ## Building from source
 

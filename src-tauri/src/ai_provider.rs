@@ -23,6 +23,8 @@ pub enum AiProvider {
     Anthropic,
     #[serde(rename = "gemini")]
     Gemini,
+    #[serde(rename = "openrouter")]
+    OpenRouter,
 }
 
 impl AiProvider {
@@ -32,6 +34,7 @@ impl AiProvider {
             Self::OpenAi => (AdapterKind::OpenAI, "https://api.openai.com/v1/"),
             Self::Anthropic => (AdapterKind::Anthropic, "https://api.anthropic.com/v1/"),
             Self::Gemini => (AdapterKind::Gemini, "https://generativelanguage.googleapis.com/v1beta/"),
+            Self::OpenRouter => (AdapterKind::OpenRouter, "https://openrouter.ai/api/v1/"),
         }
     }
 
@@ -42,9 +45,11 @@ impl AiProvider {
     pub(crate) fn is_text_model(self, name: &str) -> bool {
         if name.is_empty()
             || name.len() > 160
-            || !name
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b".-_:".contains(&c) || (self == Self::Ollama && c == b'/'))
+            || !name.bytes().all(|c| {
+                c.is_ascii_alphanumeric()
+                    || b".-_:".contains(&c)
+                    || (matches!(self, Self::Ollama | Self::OpenRouter) && c == b'/')
+            })
         {
             return false;
         }
@@ -64,6 +69,17 @@ impl AiProvider {
                     && !["embedding", "image", "live", "audio", "tts", "robotics", "deep-research"]
                         .iter()
                         .any(|part| name.contains(part))
+            }
+            Self::OpenRouter => {
+                if name == "openrouter/free" {
+                    return true;
+                }
+                let Some((vendor, model)) = name.split_once('/') else { return false };
+                let Some(model) = model.strip_suffix(":free") else { return false };
+                !vendor.is_empty()
+                    && !model.is_empty()
+                    && !model.contains(['/', ':'])
+                    && !["embedding", "image", "audio", "tts", "rerank"].iter().any(|part| model.contains(part))
             }
         }
     }
@@ -203,6 +219,12 @@ mod tests {
         assert!(!AiProvider::Ollama.is_text_model("gemma:cloud"));
         assert!(!AiProvider::OpenAi.is_text_model("gpt-realtime"));
         assert!(!AiProvider::Gemini.is_text_model("gemini-embedding-001"));
+        assert!(AiProvider::OpenRouter.is_text_model("openrouter/free"));
+        assert!(AiProvider::OpenRouter.is_text_model("vendor/model:free"));
+        for paid_or_invalid in ["vendor/model", "vendor/:free", "vendor/embedding:free", "vendor/a/b:free"] {
+            assert!(validate_chat(AiProvider::OpenRouter, paid_or_invalid, &[user("Synthetic question")]).is_err());
+        }
+        assert_eq!(AiProvider::OpenRouter.endpoint().base_url(), "https://openrouter.ai/api/v1/");
     }
 
     #[test]
@@ -216,6 +238,18 @@ mod tests {
     #[tokio::test]
     async fn hosted_adapters_discover_models_and_stream_from_a_synthetic_server() {
         for (provider, model, path, auth_header, auth_value, catalog, events) in [
+            (
+                AiProvider::OpenRouter,
+                "openrouter/free",
+                "/chat/completions",
+                "authorization",
+                "Bearer test-only",
+                r#"{"data":[{"id":"openrouter/free"},{"id":"vendor/paid"}]}"#,
+                concat!(
+                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":null}]}\n\n",
+                    "data: [DONE]\n\n"
+                ),
+            ),
             (
                 AiProvider::OpenAi,
                 "gpt-test",
@@ -261,6 +295,9 @@ mod tests {
                 let body = to_bytes(request.into_body(), 64 * 1024).await.unwrap();
                 let payload: Value = serde_json::from_slice(&body).unwrap();
                 assert!(payload.to_string().contains("Synthetic question"));
+                if provider == AiProvider::OpenRouter {
+                    assert_eq!(payload["model"], model);
+                }
                 ([(header::CONTENT_TYPE, "text/event-stream")], events)
             }));
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

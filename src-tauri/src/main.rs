@@ -2161,6 +2161,7 @@ fn open_link(link: String) {
         "openai-api-key" => c"https://platform.openai.com/api-keys",
         "anthropic-api-key" => c"https://platform.claude.com/settings/keys",
         "gemini-api-key" => c"https://aistudio.google.com/api-keys",
+        "openrouter-api-key" => c"https://openrouter.ai/keys",
         _ => return,
     };
     unsafe {
@@ -2390,6 +2391,7 @@ fn open_link(link: String) {
         "openai-api-key" => "https://platform.openai.com/api-keys",
         "anthropic-api-key" => "https://platform.claude.com/settings/keys",
         "gemini-api-key" => "https://aistudio.google.com/api-keys",
+        "openrouter-api-key" => "https://openrouter.ai/keys",
         _ => return,
     };
     let _ = std::process::Command::new("xdg-open").arg(url).spawn();

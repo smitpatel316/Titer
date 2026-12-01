@@ -3,6 +3,7 @@ export const AI_CHAT_PROVIDERS = {
   openai: { label: "OpenAI", destination: "OpenAI API" },
   anthropic: { label: "Anthropic", destination: "Anthropic API" },
   gemini: { label: "Google Gemini", destination: "Gemini API" },
+  openrouter: { label: "OpenRouter", destination: "OpenRouter and its model provider" },
 } as const;
 
 export type AiProviderId = keyof typeof AI_CHAT_PROVIDERS;
