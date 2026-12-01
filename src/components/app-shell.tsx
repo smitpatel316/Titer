@@ -11,6 +11,7 @@ import { UniversalModal } from "./universal-modal";
 import { Dialog } from "../ui/dialog";
 import { ConverterDialog } from "./converter-dialog";
 import { ExportAllDialog } from "./export-all-dialog";
+import { TableDataExportDialog } from "./table-data-export-dialog";
 import { AiConnectionsDialog } from "./ai-connections-dialog";
 import { MarketplaceDialog } from "./marketplace-dialog";
 import { PluginPanelDialog } from "../plugins/plugin-host-view";
@@ -47,6 +48,7 @@ import { SimulateDataDialog } from "./simulate-data-dialog";
 import { ConvertToNestedDialog } from "./convert-to-nested-dialog";
 import { SampleSizePowerDialog } from "./sample-size-power-dialog";
 import { CloneGraphDialog } from "./clone-graph-dialog";
+import { SavedLayoutsDialog } from "./saved-layouts-dialog";
 import { RegenerateGraphsDialog } from "./regenerate-graphs-dialog";
 import { ScriptDialog } from "./script-dialog";
 import { PreferencesDialog } from "./preferences-dialog";
@@ -278,6 +280,8 @@ export function AppShell() {
 
       <CloneGraphDialog />
 
+      <SavedLayoutsDialog />
+
       <ScriptDialog onSave={() => void documentActions.save()} />
 
       {/* The "Project Updated" notice, in-app: the native dialog's window lingered
@@ -435,6 +439,8 @@ export function AppShell() {
       <ConverterDialog onOpenRegenerate={() => documentActions.openRegenDialog()} />
 
       <ExportAllDialog />
+
+      <TableDataExportDialog />
 
       <AiConnectionsDialog />
 

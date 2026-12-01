@@ -2,9 +2,9 @@
 //
 // The Rust core runs an MCP server on 127.0.0.1 (Streamable HTTP, rmcp +
 // axum), OFF by default: it starts only when the user opts in via
-// Settings → AI connections. 89 tools: 25 read-only (list/read/job/
-// activity/error-log/cloud reads + feedback + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool + the two FlowJo gate reads)
-// and 64 mutating (incl. the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool + the FlowJo export-flow-workspace tool + the seq 430 copy-table tool), via the L0 Rust→frontend dispatch + job queue —
+// Settings → AI connections. 97 tools: 26 read-only (list/read/job/
+// activity/error-log/cloud reads + feedback + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool + the two FlowJo gate reads + the seq 634 layout list)
+// and 71 mutating (incl. the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool + the FlowJo export-flow-workspace tool + the FlowJo export-flow-fcs tool + the seq 430 copy-table tool + the seq 634 layout tools + the seq 633 unify-graphs tool), via the L0 Rust→frontend dispatch + job queue —
 // run-analysis, build-graph, export and cloud tools included (Phase 2).
 //
 // Why rmcp, not tauri-plugin-mcp-commands — see the lane log
@@ -43,7 +43,7 @@
 //
 // BUILD VERIFICATION PENDING (v1 owns the box; no Rust toolchain here):
 // `cargo fmt --check`, `cargo test`, and a live smoke test against Claude
-// Code (initialize 2025-11-25, tools/list, tools/call on all 89 tools).
+// Code (initialize 2025-11-25, tools/list, tools/call on all 97 tools).
 // If rmcp 3.8.0 is not on the index at first build, fall back to 3.7 —
 // ServerConfig exists in both.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine as _};
@@ -2261,11 +2261,12 @@ const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "graphs",
         label: "Build graphs and figures",
-        description: "Build, update and clone graphs; make figures and info sheets; freeze graphs and figures; draw on them.",
+        description: "Build, update and clone graphs; save, apply and manage graph layouts; make figures and info sheets; freeze graphs and figures; draw on them.",
         tools: &[
             "titer_build_graph",
             "titer_update_graph",
             "titer_clone_graph",
+            "titer_unify_graphs",
             "titer_clone_figure",
             "titer_freeze_graph",
             "titer_freeze_figure",
@@ -2279,6 +2280,12 @@ const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
             "titer_update_info_sheet",
             "titer_list_regenerable_graphs",
             "titer_regenerate_graphs",
+            "titer_list_layouts",
+            "titer_save_layout",
+            "titer_apply_layout",
+            "titer_rename_layout",
+            "titer_update_layout",
+            "titer_delete_layout",
         ],
     },
     AllowlistGroup {
@@ -2323,8 +2330,8 @@ const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "flow",
         label: "Flow cytometry (FlowJo)",
-        description: "Import FCS files as flow samples, apply spillover compensation, compute per-population statistics, apply display transforms, create, list and apply gates on their parameters, and export samples as a FlowJo v10 workspace (FlowJo module, seq 443 + 447 + 448 + 449 + 450 + F3-wsp). The module is opt-in — off by default — so these tools only run when the flow toggle is on, even when this group is enabled.",
-        tools: &["titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace"],
+        description: "Import FCS files as flow samples, apply spillover compensation, compute per-population statistics, apply display transforms, create, list and apply gates on their parameters, export samples as a FlowJo v10 workspace, and export a gated population (or a whole sample) as a new FCS file (FlowJo module, seq 443 + 447 + 448 + 449 + 450 + F3-wsp + seq 635). The module is opt-in — off by default — so these tools only run when the flow toggle is on, even when this group is enabled.",
+        tools: &["titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace", "titer_export_flow_fcs"],
     },
 ];
 
@@ -3190,7 +3197,7 @@ async fn auth_middleware(
 /// the corruption hits every tool that returns non-ASCII text, not just
 /// transform-concentrations. Appending `; charset=utf-8` here, the one
 /// shared path every MCP response flows through, fixes the echo for all
-/// 89 tools. Returns the new header value, or `None` when the type is
+/// 97 tools. Returns the new header value, or `None` when the type is
 /// already labelled or is not one of the textual MCP response types.
 fn utf8_charset(content_type: &str) -> Option<String> {
     let lower = content_type.to_ascii_lowercase();
@@ -3755,6 +3762,68 @@ pub struct GraphArgs {
     pub graph_id: String,
 }
 
+/// No arguments beyond the project: `titer_list_layouts` lists every
+/// saved layout in the project.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ListLayoutsArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SaveLayoutArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The graph whose style to save, as shown by titer_list_projects.
+    pub graph_id: String,
+    /// The layout's name (a duplicate is numbered, never refused).
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ApplyLayoutArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The layout's id, as shown by titer_list_layouts.
+    pub layout_id: String,
+    /// The graph to apply it to, as shown by titer_list_projects.
+    pub graph_id: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct RenameLayoutArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The layout's id, as shown by titer_list_layouts.
+    pub layout_id: String,
+    /// The layout's new name (blank is refused).
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct UpdateLayoutArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The layout's id, as shown by titer_list_layouts.
+    pub layout_id: String,
+    /// The graph whose current style re-captures the layout.
+    pub graph_id: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct DeleteLayoutArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The layout's id, as shown by titer_list_layouts.
+    pub layout_id: String,
+}
+
 /// A job's id, as returned by the tool that queued it.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct JobArgs {
@@ -4002,6 +4071,28 @@ pub struct ExportFlowWorkspaceArgs {
     /// The workspace group name. Omit for "All Samples".
     #[serde(default)]
     pub group_name: Option<String>,
+}
+
+/// Export one gated population (or the whole sample) as a new FCS 3.1
+/// file (FlowJo module, seq 635). The Rust writer writes the store's
+/// BASE columns for the population's events — compensated when a matrix
+/// is applied, else raw, never display-transformed values — with the
+/// source spillover preserved as $SPILLOVER. `population_id` omitted =
+/// the whole sample; `path` omitted = beside the project file, else
+/// <Documents>/Titer Exports.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ExportFlowFcsArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The sample's id (== its sample node's id, by convention).
+    pub sample_id: String,
+    /// The gated population's id. Omit for the whole sample.
+    #[serde(default)]
+    pub population_id: Option<String>,
+    /// Local file path for the .fcs file. Never a URL.
+    #[serde(default)]
+    pub path: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -4699,6 +4790,21 @@ pub struct CloneGraphArgs {
     pub options: Option<serde_json::Value>,
 }
 
+/// seq 633: the seq 458 graph-unify operation as an MCP tool — apply one
+/// graph's style to other graphs and link them, so later style edits
+/// propagate across the group.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct UnifyGraphsArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The graph whose style the targets take, as shown by titer_list_projects.
+    pub source_graph_id: String,
+    /// The graphs to unify to the source's style, as shown by
+    /// titer_list_projects. At least one; each listed once.
+    pub target_graph_ids: Vec<String>,
+}
+
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct FreezeGraphArgs {
     /// Window label of the project ("project-1"); omit for the front project.
@@ -5182,8 +5288,10 @@ pub struct ExportOfficeArgs {
 }
 
 /// Export one table's data as a file: CSV (default), XLSX or TXT
-/// (tab-separated). Excluded cells are written empty, matching what
-/// analyses see. No render is involved.
+/// (tab-separated). Excluded cells are written empty by default, matching
+/// what analyses see; `excluded_values` can write the value instead, or
+/// the value with an asterisk (Prism's Export dialog choices). No render
+/// is involved.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ExportTableDataArgs {
     /// Window label of the project ("project-1"); omit for the front project.
@@ -5197,6 +5305,18 @@ pub struct ExportTableDataArgs {
     /// Where to write the file. Omit for the default path (see above).
     #[serde(default)]
     pub path: Option<String>,
+    /// How excluded values are written to CSV/TXT/XLSX: "blank" (default,
+    /// as if missing), "value", or "asterisk" (value followed by "*").
+    /// Prism XML always keeps the marker and ignores this.
+    #[serde(default)]
+    pub excluded_values: Option<String>,
+    /// Decimal separator for CSV/TXT/XLSX: "." (default) or ",".
+    #[serde(default)]
+    pub decimal_separator: Option<String>,
+    /// Whether the first row holds the column titles (default true).
+    /// CSV/TXT/XLSX only; Prism XML always includes the titles.
+    #[serde(default)]
+    pub include_column_titles: Option<bool>,
 }
 
 /// Export every graph and figure (layout) in the project, one image file
@@ -7778,6 +7898,72 @@ impl TiterMcpServer {
         }
     }
 
+    /// Export one gated population (or the whole sample) of a flow
+    /// sample as a new FCS 3.1 file (FlowJo module, seq 635) — the v1
+    /// scope's Export row. The Rust writer writes the store's BASE
+    /// columns for the population's events (compensated when a matrix
+    /// is applied, else raw — never display-transformed values), with
+    /// the source spillover preserved as $SPILLOVER. The result is the
+    /// written path plus the gated / total event counts — never event
+    /// arrays. `population_id` omitted = the whole sample; `path`
+    /// omitted = beside the project file, else <Documents>/Titer
+    /// Exports. Opt-in: the frontend refuses while the flow toggle is
+    /// off, and this tool is not in the default read set (it lives in
+    /// the `flow` allowlist group).
+    #[tool(
+        name = "titer_export_flow_fcs",
+        description = "Export one gated population (or the whole sample) of a flow sample as a new FCS 3.1 file (FlowJo module, opt-in — off by default): the Rust writer writes the event store's base columns for the population's events — compensated when a spillover matrix is applied, else raw, never display-transformed values — with the source spillover preserved as $SPILLOVER. population_id omitted = the whole sample. path omitted = beside the project file, else <Documents>/Titer Exports. Returns the written path, the gated and total event counts, and the spillover flag — never event arrays.",
+        annotations(
+            title = "Export flow sample as FCS",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn export_flow_fcs(
+        &self,
+        Parameters(args): Parameters<ExportFlowFcsArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "sample_id": args.sample_id, "population_id": args.population_id, "path": args.path });
+        let result: Result<serde_json::Value, String> = async {
+            if args.sample_id.trim().is_empty() {
+                return Err("The sample id must not be empty.".into());
+            }
+            if let Some(p) = &args.population_id {
+                if p.trim().is_empty() {
+                    return Err("The population id must not be empty.".into());
+                }
+            }
+            if let Some(p) = &args.path {
+                if p.trim().is_empty() {
+                    return Err("The export path must not be empty.".into());
+                }
+            }
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let path = match &args.path {
+                Some(p) if !p.trim().is_empty() => ensure_export_extension(p, "fcs"),
+                _ => self
+                    .default_export_path(&project_id, &args.sample_id, "flow-export", "fcs")?
+                    .to_string_lossy()
+                    .into_owned(),
+            };
+            let job_args = serde_json::json!({ "sample_id": args.sample_id, "population_id": args.population_id, "path": path });
+            self.run_export_job(&project_id, "export-flow-fcs", job_args).await
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_export_flow_fcs", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_export_flow_fcs", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
     /// Merge another project file into this project (File ▸ Merge, seq
     /// 180): a `.hlx` / `.pzt` file appends its sheets — each renamed with
     /// an asterisk in front, Prism-style; a `.prism` / `.pzfx` file is
@@ -8810,6 +8996,265 @@ impl TiterMcpServer {
         }
     }
 
+    /// List the project's saved graph layouts (seq 459, surfaced seq
+    /// 634): each layout's id, name and the style it carries, in saved
+    /// order. The discovery call before `titer_apply_layout` /
+    /// `titer_rename_layout` / `titer_update_layout` / `titer_delete_layout`.
+    #[tool(
+        name = "titer_list_layouts",
+        description = "List the project's saved graph layouts: each one's id, name and the style it carries (colours, fonts, axis labels, legend position, symbol/line styles), in saved order. Ask this before titer_apply_layout, titer_rename_layout, titer_update_layout or titer_delete_layout instead of guessing an id. Layouts are per-project, never global.",
+        annotations(
+            title = "List layouts",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn list_layouts(
+        &self,
+        Parameters(args): Parameters<ListLayoutsArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let list_args = serde_json::json!({ "project_id": args.project_id });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job = self.state.enqueue_job(&project_id, "list-layouts", serde_json::json!({}), serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status != JobStatus::Done {
+                return Err(done.error.unwrap_or_else(|| "Listing the saved layouts failed.".to_string()));
+            }
+            done.result.ok_or_else(|| "The list finished without reporting a result.".to_string())
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_list_layouts", list_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_list_layouts", list_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Save a graph's style as a named layout in this project (seq 459,
+    /// surfaced seq 634): the colours, fonts, axis labels, legend
+    /// position and symbol/line styles of the graph, as a copy — editing
+    /// the graph later never changes the layout. A duplicate name is
+    /// numbered ("Journal (2)"), never refused; the result carries the
+    /// stored name and the new layout's id.
+    #[tool(
+        name = "titer_save_layout",
+        description = "Save a graph's style as a named layout in this project: the colours, fonts, axis labels, legend position and symbol/line styles of the graph, as a copy. A duplicate name is numbered (\"Journal (2)\"), never refused; the result carries the stored name and the new layout's id.",
+        annotations(
+            title = "Save layout",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn save_layout(
+        &self,
+        Parameters(args): Parameters<SaveLayoutArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "graph_id": args.graph_id, "name": args.name });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job_args = serde_json::json!({ "graph_id": args.graph_id, "name": args.name });
+            let job = self.state.enqueue_job(&project_id, "save-layout", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The layout save finished without reporting its layout.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "Saving the layout failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_save_layout", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_save_layout", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Apply a saved layout to a graph (seq 459, surfaced seq 634): the
+    /// graph takes the layout's style, axis labels included; everything
+    /// else (data sets, scales, ranges, fits, title) stays as it was.
+    #[tool(
+        name = "titer_apply_layout",
+        description = "Apply a saved layout to a graph: the graph takes the layout's style (colours, fonts, axis labels, legend position, symbol/line styles). Everything else — data sets, scales, ranges, fits, title — stays as it was. Ask titer_list_layouts for the layout's id first.",
+        annotations(
+            title = "Apply layout",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn apply_layout(
+        &self,
+        Parameters(args): Parameters<ApplyLayoutArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "layout_id": args.layout_id, "graph_id": args.graph_id });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job_args = serde_json::json!({ "layout_id": args.layout_id, "graph_id": args.graph_id });
+            let job = self.state.enqueue_job(&project_id, "apply-layout", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The layout apply finished without reporting its graph.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "Applying the layout failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_apply_layout", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_apply_layout", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Rename a saved layout (seq 459, surfaced seq 634). A blank name
+    /// is refused; the graphs that used the layout keep their style —
+    /// a rename never touches them.
+    #[tool(
+        name = "titer_rename_layout",
+        description = "Rename a saved layout. A blank name is refused. Renaming never touches the graphs that used the layout.",
+        annotations(
+            title = "Rename layout",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn rename_layout(
+        &self,
+        Parameters(args): Parameters<RenameLayoutArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "layout_id": args.layout_id, "name": args.name });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job_args = serde_json::json!({ "layout_id": args.layout_id, "name": args.name });
+            let job = self.state.enqueue_job(&project_id, "rename-layout", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The layout rename finished without reporting its layout.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "Renaming the layout failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_rename_layout", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_rename_layout", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Re-capture a saved layout from a graph's current style (seq 459,
+    /// surfaced seq 634): the layout takes the graph's style as it is
+    /// now; graphs that already used the layout keep their old style.
+    #[tool(
+        name = "titer_update_layout",
+        description = "Re-capture a saved layout from a graph's current style: the layout takes the graph's style as it is now. Graphs that already used the layout keep their old style — re-apply it to refresh them.",
+        annotations(
+            title = "Update layout",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn update_layout(
+        &self,
+        Parameters(args): Parameters<UpdateLayoutArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "layout_id": args.layout_id, "graph_id": args.graph_id });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job_args = serde_json::json!({ "layout_id": args.layout_id, "graph_id": args.graph_id });
+            let job = self.state.enqueue_job(&project_id, "update-layout", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The layout update finished without reporting its layout.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "Updating the layout failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_update_layout", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_update_layout", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Delete a saved layout (seq 459, surfaced seq 634): the graphs
+    /// that used it keep their style.
+    #[tool(
+        name = "titer_delete_layout",
+        description = "Delete a saved layout. The graphs that used it keep their style.",
+        annotations(
+            title = "Delete layout",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn delete_layout(
+        &self,
+        Parameters(args): Parameters<DeleteLayoutArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "layout_id": args.layout_id });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job_args = serde_json::json!({ "layout_id": args.layout_id });
+            let job = self.state.enqueue_job(&project_id, "delete-layout", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The layout delete finished without reporting its layout.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "Deleting the layout failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_delete_layout", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_delete_layout", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
     /// Change a graph's options: a partial GraphOptions merged over its
     /// current options. Same validation as the build. `source_table_ids`
     /// replaces the graph's extra tables outright (empty clears them).
@@ -8908,6 +9353,70 @@ impl TiterMcpServer {
             }
             Err(e) => {
                 self.state.log_call("titer_clone_graph", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Unify graphs to one graph's style (seq 633, the seq 458 operation
+    /// as an MCP tool): the targets take the source graph's appearance —
+    /// colours, fonts, axis labels, legend position, symbol/line styles,
+    /// size and axis scales — and join its unify group, so a later style
+    /// edit to any member propagates to the rest. Data, titles, axis
+    /// ranges, reference lines and per-point styles never copy. A target
+    /// nothing maps to is a no-op with its reasons, never fatal.
+    #[tool(
+        name = "titer_unify_graphs",
+        description = "Unify graphs to one graph's style: the target graphs take the source graph's appearance (colours, fonts, axis labels, legend position, symbol/line styles, size, axis scales) and join its unify group, so later style edits to any member propagate to the rest. Data sets, titles, axis ranges, reference lines and per-point styles never copy. Returns the shared unify_group_id, the graphs that joined, and per target what applied, what did not map and why, and what was a no-op.",
+        annotations(
+            title = "Unify graphs",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn unify_graphs(
+        &self,
+        Parameters(args): Parameters<UnifyGraphsArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "source_graph_id": args.source_graph_id, "target_graph_ids": args.target_graph_ids });
+        let result: Result<serde_json::Value, String> = async {
+            if args.target_graph_ids.is_empty() {
+                return Err("Pass at least one target graph id in target_graph_ids.".to_string());
+            }
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            {
+                let snapshots = self.state.snapshots();
+                let snap = snapshots.get(&project_id).ok_or_else(|| {
+                    format!("No open project with id “{project_id}”. Ask titer_list_projects for the open projects.")
+                })?;
+                snapshot_node(snap, &args.source_graph_id, "graph")?;
+                for target_id in &args.target_graph_ids {
+                    snapshot_node(snap, target_id, "graph")?;
+                }
+            }
+            let job = self.state.enqueue_job(
+                &project_id,
+                "unify-graphs",
+                serde_json::json!({ "source_graph_id": args.source_graph_id, "target_graph_ids": args.target_graph_ids }),
+                serde_json::json!({}),
+            )?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The graph unify finished without reporting its group.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "Unifying the graphs failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_unify_graphs", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_unify_graphs", call_args, false, Some(&e));
                 Err(e)
             }
         }
@@ -10454,13 +10963,13 @@ impl TiterMcpServer {
     /// the graph need not be open on screen. SVG/EPS/PDF ignore dpi
     /// (they are vector). PDF is true vector, falling back to raster
     /// when the drawing has content that can't be vectorised; EPS is
-    /// true vector. `color_mode` color/grayscale/cmyk (default color;
-    /// CMYK only for EPS/PDF/TIFF). `width_in` / `height_in` override
+    /// true vector. `color_mode` color/grayscale/cmyk/monochrome (default color;
+    /// CMYK only for EPS/PDF/TIFF, monochrome only for TIFF). `width_in` / `height_in` override
     /// the graph's saved size in inches. `preset` publication picks
     /// TIFF at 300 DPI (an explicit format/dpi wins over the preset).
     #[tool(
         name = "titer_export_graph",
-        description = "Export one graph as an image file: format png/jpeg/svg/pdf/tiff/eps/bmp, dpi 100/150/300/600/900/1200 (default 300, ignored for SVG/EPS/PDF); preset publication = TIFF at 300 DPI (an explicit format/dpi wins over the preset). PDF is true vector (falls back to raster when the drawing has content that can't be vectorised); EPS is true vector. color_mode color/grayscale/cmyk (default color; CMYK only for EPS/PDF/TIFF, naive conversion, no ICC profile). Rendered offscreen — the graph need not be open on screen. path omitted = beside the project file, else <Documents>/Titer Exports. width_in/height_in override the graph's saved size in inches (one alone derives the other from the aspect ratio). Returns the written path, pixel size, vector flag, and capped/reason when the export was shrunk to the largest image Titer draws.",
+        description = "Export one graph as an image file: format png/jpeg/svg/pdf/tiff/eps/bmp, dpi 100/150/300/600/900/1200 (default 300, ignored for SVG/EPS/PDF); preset publication = TIFF at 300 DPI (an explicit format/dpi wins over the preset). PDF is true vector (falls back to raster when the drawing has content that can't be vectorised); EPS is true vector. color_mode color/grayscale/cmyk/monochrome (default color; CMYK only for EPS/PDF/TIFF, monochrome only for TIFF, naive conversion, no ICC profile). Rendered offscreen — the graph need not be open on screen. path omitted = beside the project file, else <Documents>/Titer Exports. width_in/height_in override the graph's saved size in inches (one alone derives the other from the aspect ratio). Returns the written path, pixel size, vector flag, and capped/reason when the export was shrunk to the largest image Titer draws.",
         annotations(
             title = "Export graph",
             read_only_hint = false,
@@ -10534,14 +11043,14 @@ impl TiterMcpServer {
     /// the figure need not be open on screen. SVG/EPS/PDF ignore dpi
     /// (they are vector). PDF is true vector, falling back to raster
     /// when a panel has content that can't be vectorised; EPS is true
-    /// vector. `color_mode` color/grayscale/cmyk (default color; CMYK
-    /// only for EPS/PDF/TIFF). `width_in` / `height_in` override the
+    /// vector. `color_mode` color/grayscale/cmyk/monochrome (default color;
+    /// CMYK only for EPS/PDF/TIFF, monochrome only for TIFF). `width_in` / `height_in` override the
     /// figure's saved size in inches. `missing` counts panels whose
     /// graph could not be drawn. `preset` publication picks TIFF at
     /// 300 DPI (an explicit format/dpi wins over the preset).
     #[tool(
         name = "titer_export_figure",
-        description = "Export one figure as an image file: format png/jpeg/svg/pdf/tiff/eps/bmp, dpi 100/150/300/600/900/1200 (default 300, ignored for SVG/EPS/PDF); preset publication = TIFF at 300 DPI (an explicit format/dpi wins over the preset). PDF is true vector (falls back to raster when a panel has content that can't be vectorised); EPS is true vector. color_mode color/grayscale/cmyk (default color; CMYK only for EPS/PDF/TIFF, naive conversion, no ICC profile). Rendered offscreen — the figure need not be open on screen. width_in/height_in override the figure's saved size in inches (one alone derives the other from the aspect ratio). path omitted = beside the project file, else <Documents>/Titer Exports. Returns the written path, pixel size, vector flag, missing-panel count, and capped/reason when the export was shrunk.",
+        description = "Export one figure as an image file: format png/jpeg/svg/pdf/tiff/eps/bmp, dpi 100/150/300/600/900/1200 (default 300, ignored for SVG/EPS/PDF); preset publication = TIFF at 300 DPI (an explicit format/dpi wins over the preset). PDF is true vector (falls back to raster when a panel has content that can't be vectorised); EPS is true vector. color_mode color/grayscale/cmyk/monochrome (default color; CMYK only for EPS/PDF/TIFF, monochrome only for TIFF, naive conversion, no ICC profile). Rendered offscreen — the figure need not be open on screen. width_in/height_in override the figure's saved size in inches (one alone derives the other from the aspect ratio). path omitted = beside the project file, else <Documents>/Titer Exports. Returns the written path, pixel size, vector flag, missing-panel count, and capped/reason when the export was shrunk.",
         annotations(
             title = "Export figure",
             read_only_hint = false,
@@ -10657,7 +11166,7 @@ impl TiterMcpServer {
             let color_mode = args.color_mode.as_deref().unwrap_or("color");
             if !EXPORT_COLOR_MODES.contains(&color_mode) {
                 return Err(format!(
-                    "Unknown colour mode “{color_mode}” — the colour modes are color, grayscale, cmyk."
+                    "Unknown colour mode “{color_mode}” — the colour modes are color, grayscale, cmyk, monochrome."
                 ));
             }
             let project_id = self.state.resolve_project(args.project_id.as_deref())?;
@@ -10860,12 +11369,16 @@ impl TiterMcpServer {
     }
 
     /// Export one table's data as CSV (default), XLSX, TXT or Prism XML. Excluded
-    /// cells are written empty, matching what analyses see. Prism XML keeps
-    /// subcolumns, excluded values and row titles; a Nested or Multiple-variables
+    /// cells are written empty by default, matching what analyses see; the
+    /// `excluded_values` option can write the value instead, or the value
+    /// with an asterisk (Prism's Export dialog choices), `decimal_separator`
+    /// picks "." or ",", and `include_column_titles` drops the header row
+    /// — all three for CSV/TXT/XLSX only. Prism XML keeps subcolumns,
+    /// excluded values and row titles; a Nested or Multiple-variables
     /// table has no Prism counterpart and the export fails naming the table.
     #[tool(
         name = "titer_export_table_data",
-        description = "Export one table's data as a file: format csv (default), xlsx, txt (tab-separated), or xml (Prism XML — keeps subcolumns, excluded values and row titles). Excluded cells are written empty, matching what analyses see. path omitted = beside the project file, else <Documents>/Titer Exports. Returns the written path and row count.",
+        description = "Export one table's data as a file: format csv (default), xlsx, txt (tab-separated), or xml (Prism XML — keeps subcolumns, excluded values and row titles). Excluded cells are written empty by default, matching what analyses see; excluded_values \"blank\" (default), \"value\" or \"asterisk\", decimal_separator \".\" (default) or \",\", and include_column_titles (default true) apply to csv/xlsx/txt. path omitted = beside the project file, else <Documents>/Titer Exports. Returns the written path and row count.",
         annotations(
             title = "Export table data",
             read_only_hint = false,
@@ -10878,13 +11391,27 @@ impl TiterMcpServer {
         &self,
         Parameters(args): Parameters<ExportTableDataArgs>,
     ) -> Result<Json<serde_json::Value>, String> {
-        let call_args = serde_json::json!({ "project_id": args.project_id, "table_id": args.table_id, "format": args.format, "path": args.path });
+        let call_args = serde_json::json!({ "project_id": args.project_id, "table_id": args.table_id, "format": args.format, "path": args.path, "excluded_values": args.excluded_values, "decimal_separator": args.decimal_separator, "include_column_titles": args.include_column_titles });
         let result: Result<serde_json::Value, String> = async {
             let format = args.format.as_deref().unwrap_or("csv");
             if !TABLE_DATA_FORMATS.contains(&format) {
                 return Err(format!(
                     "Unknown table format “{format}” — the formats are csv, xlsx, txt, xml."
                 ));
+            }
+            if let Some(excluded_values) = args.excluded_values.as_deref() {
+                if !["blank", "value", "asterisk"].contains(&excluded_values) {
+                    return Err(format!(
+                        "Unknown excluded_values “{excluded_values}” — the choices are blank, value, asterisk."
+                    ));
+                }
+            }
+            if let Some(decimal_separator) = args.decimal_separator.as_deref() {
+                if decimal_separator != "." && decimal_separator != "," {
+                    return Err(format!(
+                        "Unknown decimal_separator “{decimal_separator}” — the choices are \".\" and \",\"."
+                    ));
+                }
             }
             let project_id = self.state.resolve_project(args.project_id.as_deref())?;
             let path = match &args.path {
@@ -10894,7 +11421,7 @@ impl TiterMcpServer {
                     .to_string_lossy()
                     .into_owned(),
             };
-            let job_args = serde_json::json!({ "table_id": args.table_id, "format": format, "path": path });
+            let job_args = serde_json::json!({ "table_id": args.table_id, "format": format, "path": path, "excluded_values": args.excluded_values, "decimal_separator": args.decimal_separator, "include_column_titles": args.include_column_titles });
             self.run_export_job(&project_id, "export-table-data", job_args).await
         }
         .await;
@@ -10999,8 +11526,8 @@ impl TiterMcpServer {
         // Inspector 2.13.0 discards tools whose outputSchema has no `type`
         // field: rmcp emits a bare `{"$schema": ...}` for the `Json<Value>`
         // returns, so `tools/list` prints `{"tools": []}` even though the
-        // server returns all 75. Every tool returns a JSON object, so stamp
-        // `type: "object"` on all 75 output schemas here — the single choke
+        // server returns all 95. Every tool returns a JSON object, so stamp
+        // `type: "object"` on all 95 output schemas here — the single choke
         // point — instead of touching each tool. `Arc::make_mut`
         // clone-on-writes: rmcp caches the `Value` schema in a thread-local
         // cache shared by all tools, so the cached Arc must never be
@@ -11248,22 +11775,25 @@ fn resolve_export_preset(
 }
 /// The export colour modes. CMYK exists only for EPS, PDF and TIFF
 /// (PNG/JPEG/SVG/BMP have no CMYK form — the naive print conversion,
-/// K = 1 − max, no ICC profile).
-const EXPORT_COLOR_MODES: &[&str] = &["color", "grayscale", "cmyk"];
+/// K = 1 − max, no ICC profile). Monochrome (1-bit black and white)
+/// exists only for TIFF.
+const EXPORT_COLOR_MODES: &[&str] = &["color", "grayscale", "cmyk", "monochrome"];
 
 /// A colour mode for a format: CMYK is refused for the formats that
 /// have no CMYK form, naming the ones that do.
 fn validate_color_mode(format: &str, color_mode: &str) -> Result<(), String> {
     if !EXPORT_COLOR_MODES.contains(&color_mode) {
         return Err(format!(
-            "Unknown colour mode “{color_mode}” — the colour modes are color, grayscale, cmyk."
+            "Unknown colour mode “{color_mode}” — the colour modes are color, grayscale, cmyk, monochrome."
         ));
     }
     if color_mode == "cmyk" && !matches!(format, "eps" | "pdf" | "tiff") {
         return Err(
-            "CMYK is only available for EPS, PDF and TIFF — PNG, JPEG, SVG and BMP have no CMYK form."
-                .to_string(),
+            "CMYK is only available for EPS, PDF and TIFF — PNG, JPEG, SVG and BMP have no CMYK form.".to_string()
         );
+    }
+    if color_mode == "monochrome" && format != "tiff" {
+        return Err("Monochrome is only available for TIFF — the other formats have no monochrome form.".to_string());
     }
     Ok(())
 }
@@ -11370,10 +11900,10 @@ impl ServerHandler for TiterMcpServer {
             .with_server_info(Implementation::new("titer", env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "Titer is a local-only scientific data-analysis app (a GraphPad Prism alternative). \
-                It exposes up to 89 tools, gated by the allowlist in Settings → AI Connections \
+                It exposes up to 97 tools, gated by the allowlist in Settings → AI Connections \
                 (contract §12): by default only the 7 read tools below are enabled, and the user \
                 can enable more groups there — a tool that is not listed cannot be called. \
-                25 of the 89 are read-only and 64 change the open project. \
+                26 of the 97 are read-only and 71 change the open project. \
                 Read-only: titer_list_projects (projects, tables, analyses, graphs, figures, info sheets), \
                 titer_project_summary (the same discovery, as counts plus ids and names), \
                 titer_search (find a node by name), \
@@ -11385,6 +11915,7 @@ impl ServerHandler for TiterMcpServer {
                 titer_list_backups (automatic backups left by a crash — project name, saved time, size), \
                 titer_list_plugin_analyses (installed plugin analyses, with the table types each applies to), \
                 titer_list_regenerable_graphs (graphs whose source changed and can be rebuilt), \
+                titer_list_layouts (the project's saved graph layouts, with the style each carries), \
                 titer_sample_size_power (sample size & power math — pure computation, no data table), \
                 titer_send_feedback (report a missing feature or a bug — it saves the report on this \
                 Mac for the user to review, and sends it to the Titer team only if the user has turned on \
@@ -11392,8 +11923,8 @@ impl ServerHandler for TiterMcpServer {
                 titer_read_job, titer_list_jobs, titer_list_flow_gates, titer_apply_flow_gates, and the cloud reads titer_cloud_status, titer_cloud_list, \
                 titer_cloud_metadata, titer_cloud_revisions. \
                 Mutating tools change the project: create/open/save/import/close projects, create/write/edit/freeze/ \
-                duplicate/rename/delete/reorder tables, paste a file as a link, refresh linked data, undo/redo, run, re-run and freeze analyses, build/update/clone \
-                graphs, make figures and info sheets, simulate data, apply methods and the wand, run scripts, \
+                duplicate/rename/delete/reorder tables, paste a file as a link, refresh linked data, undo/redo, run, re-run and freeze analyses, build/update/clone/unify \
+                graphs, save and apply graph layouts, make figures and info sheets, simulate data, apply methods and the wand, run scripts, \
                 export graphs/figures/tables, and use Box cloud storage. \
                 Most mutating tools answer directly (they wait up to 30 seconds, exports 120); \
                 titer_run_analysis returns immediately with a job_id — poll titer_read_job until it is done, \
@@ -14039,7 +14570,7 @@ mod tests {
     async fn mcp_smoke_job_plumbing_over_http() {
         let state = job_state();
         // The allowlist gates tools/list and tools/call (contract §12):
-        // this test drives all 89 tools, so it enables every group first.
+        // this test drives all 97 tools, so it enables every group first.
         // The default-allowlist behaviour is covered by
         // `mcp_smoke_allowlist_default_over_http` below.
         let allowlist_dir = allowlist_scratch_dir(
@@ -14092,8 +14623,8 @@ mod tests {
             list["result"]["tools"].as_array().expect("tools").iter().filter_map(|t| t["name"].as_str()).collect();
         assert_eq!(
             names.len(),
-            89,
-            "seven read tools + five read-more tools + three discovery tools + seven project tools + eleven table tools + fourteen analysis tools (incl. three job tools) + sixteen graph/figure/info-sheet/drawing tools + six export tools + nine cloud tools + two destructive tools + eight flow tools: {names:?}"
+            97,
+            "seven read tools + five read-more tools + three discovery tools + seven project tools + eleven table tools + fourteen analysis tools (incl. three job tools) + twenty-three graph/figure/info-sheet/drawing/layout tools + seven export tools + nine cloud tools + two destructive tools + nine flow tools: {names:?}"
         );
         for name in ["titer_list_backups"] {
             assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
@@ -14121,6 +14652,7 @@ mod tests {
             "titer_list_flow_gates",
             "titer_apply_flow_gates",
             "titer_export_flow_workspace",
+            "titer_export_flow_fcs",
             "titer_merge_project",
             "titer_close_project",
         ] {
@@ -14158,6 +14690,16 @@ mod tests {
         ] {
             assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
         }
+        for name in [
+            "titer_list_layouts",
+            "titer_save_layout",
+            "titer_apply_layout",
+            "titer_rename_layout",
+            "titer_update_layout",
+            "titer_delete_layout",
+        ] {
+            assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
+        }
         for name in ["titer_get_analysis_params", "titer_search", "titer_project_summary"] {
             assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
         }
@@ -14178,6 +14720,7 @@ mod tests {
             "titer_build_graph",
             "titer_update_graph",
             "titer_clone_graph",
+            "titer_unify_graphs",
             "titer_create_figure",
             "titer_update_figure",
             "titer_create_info_sheet",
@@ -14718,6 +15261,52 @@ mod tests {
         assert_eq!(call_text(&wsp)["path"], "/tmp/flow-pin.wsp");
         assert_eq!(call_text(&wsp)["samples"].as_array().map(|a| a.len()), Some(1));
         assert_eq!(call_text(&wsp)["samples"][0]["stats_included"], true);
+        // export-flow-fcs (seq 635): a blank path is refused; the round
+        // trip, with the frontend simulated in-test, returns the written
+        // path and the gated / total event counts.
+        let (fcs_bad_path, _) = mcp_post(
+            &client,
+            &url,
+            Some(&session),
+            tools_call(119, "titer_export_flow_fcs", json!({ "sample_id": "flow-fixture-1", "path": "  " })),
+        )
+        .await;
+        assert_eq!(fcs_bad_path["result"]["isError"], true);
+        assert!(
+            call_raw_text(&fcs_bad_path).contains("must not be empty"),
+            "export-flow-fcs blank path: {}",
+            call_raw_text(&fcs_bad_path)
+        );
+        let fcs_runner = state.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            for job in fcs_runner.take_jobs("project-1") {
+                assert_eq!(job.action, "export-flow-fcs");
+                let _ = fcs_runner.complete_job(
+                    "project-1",
+                    &job.job_id,
+                    JobStatus::Done,
+                    Some(json!({ "project_id": "project-1", "sample_id": "flow-fixture-1", "population_id": "cd4-hi", "population_name": "CD4 hi", "event_count": 2, "total_events": 4, "parameters": ["FSC-A", "SSC-A", "CD4"], "spillover": "preserved", "path": "/tmp/flow-pin-cd4-hi.fcs", "bytes": 1234 })),
+                    None,
+                    None,
+                );
+            }
+        });
+        let (fcs, _) = mcp_post(
+            &client,
+            &url,
+            Some(&session),
+            tools_call(
+                120,
+                "titer_export_flow_fcs",
+                json!({ "sample_id": "flow-fixture-1", "population_id": "cd4-hi", "path": "/tmp/flow-pin-cd4-hi.fcs" }),
+            ),
+        )
+        .await;
+        assert_eq!(call_text(&fcs)["path"], "/tmp/flow-pin-cd4-hi.fcs");
+        assert_eq!(call_text(&fcs)["event_count"], 2);
+        assert_eq!(call_text(&fcs)["total_events"], 4);
+        assert_eq!(call_text(&fcs)["spillover"], "preserved");
         let (save_bad_format, _) = mcp_post(
             &client,
             &url,
@@ -15841,7 +16430,7 @@ mod tests {
 
     #[test]
     fn allowlist_groups_cover_all_tools_once() {
-        // The inventory pin: every tool in exactly one group, 89 total.
+        // The inventory pin: every tool in exactly one group, 97 total.
         // A lane that adds a tool must assign it a group here, or this
         // fails — an ungrouped tool would otherwise be silently hidden.
         // The count alone did not catch that (four tools shipped ungrouped
@@ -15849,7 +16438,7 @@ mod tests {
         // the part that actually catches it.
         let mut all: Vec<&str> = ALLOWLIST_GROUPS.iter().flat_map(|g| g.tools.iter().copied()).collect();
         all.sort_unstable();
-        assert_eq!(all.len(), 89, "tool inventory changed — assign the new tool a group: {all:?}");
+        assert_eq!(all.len(), 97, "tool inventory changed — assign the new tool a group: {all:?}");
         let mut deduped = all.clone();
         deduped.dedup();
         assert_eq!(deduped, all, "a tool is in two groups: {all:?}");
@@ -15975,7 +16564,7 @@ mod tests {
         // that (and the tool count) at the choke point.
         let server = TiterMcpServer::new(job_state());
         let tools = server.tool_router.list_all();
-        assert_eq!(tools.len(), 89, "tool count changed — update this pin");
+        assert_eq!(tools.len(), 97, "tool count changed — update this pin");
         for t in &tools {
             let schema = t
                 .output_schema
@@ -16722,7 +17311,7 @@ mod tests {
         assert!(tools.contains(&"titer_send_feedback"), "feedback is in the entry: {tools:?}");
         assert_eq!(tools.len(), 12, "seven read + five read-more: {tools:?}");
         // All groups on: Antigravity gets everything the server offers —
-        // all 89 tools, including the destructive ones (seq 540: the
+        // all 97 tools, including the destructive ones (seq 540: the
         // allowlist is the only gate; the entry must not narrow it).
         let all_groups: Vec<&str> = ALLOWLIST_GROUPS.iter().map(|g| g.id).collect();
         let entry = expected_antigravity_entry(bridge, &allowed_for(&all_groups));
@@ -16732,7 +17321,7 @@ mod tests {
             .iter()
             .filter_map(|v| v.as_str())
             .collect();
-        assert_eq!(tools.len(), 89, "all tools on by default: {tools:?}");
+        assert_eq!(tools.len(), 97, "all tools on by default: {tools:?}");
         assert!(tools.contains(&"titer_delete_node"), "destructive tools included: {tools:?}");
         assert!(tools.contains(&"titer_run_script"), "destructive tools included: {tools:?}");
         assert!(tools.contains(&"titer_send_feedback"), "feedback included: {tools:?}");

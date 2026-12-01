@@ -4,7 +4,7 @@
 // size under Export: during a drag only a light axis outline follows, and the plot
 // redraws once on release. Ctrl+scroll or a pinch zooms the view only, round the pointer.
 import * as React from "react";
-import { cn } from "../../ui/controls";
+import { Button, cn } from "../../ui/controls";
 import { WithInspector } from "../../components/inspector";
 import {
   clamp,
@@ -90,6 +90,7 @@ import { DrawingObjectsLayer } from "../../components/drawing-objects";
 import { addRegression } from "./regression-overlay";
 import { addDeming } from "./deming-overlay";
 import { addObservedFitted } from "./observed-fitted";
+import { addCovarianceHeatmap } from "./covariance-heatmap";
 import { addScreePlot } from "./scree-plot";
 import { addPcaBiplot } from "./pca-biplot";
 import { addKmeansScatter } from "./kmeans-scatter";
@@ -718,6 +719,19 @@ export function GraphView({ node }: { node: ProjectNode }) {
   );
   const poissonResult = poissonOutcome && !("error" in poissonOutcome) ? poissonOutcome : null;
   const poissonParams = (poissonAnalysis?.analysisParams ?? undefined) as PoissonRegressionParams | undefined;
+  // A covariance heatmap draws a sibling Multiple regression's
+  // coefficients' covariance matrix — the same cached runAnalysis result
+  // (no extra R call). Without one it draws only its axes, and the Format
+  // panel says to run the analysis first — exactly like the forest plot.
+  const mlrAnalysis = options.mlrAnalysisId ? nodes[options.mlrAnalysisId] : undefined;
+  const mlrOutcome = useAnalysis(
+    type === "covariance-heatmap" && mlrAnalysis?.analysisType === "multiple-regression"
+      ? "multiple-regression"
+      : undefined,
+    data,
+    mlrAnalysis?.analysisParams,
+  );
+  const mlrResult = mlrOutcome && !("error" in mlrOutcome) ? mlrOutcome : null;
   // A scree plot or scores biplot draws a sibling Principal component
   // analysis's variance/loadings/scores — the same cached runAnalysis result
   // (no extra R call). Without one it draws only its axes, and the Format
@@ -988,6 +1002,10 @@ export function GraphView({ node }: { node: ProjectNode }) {
         if (poissonResult) addObservedFitted(fig, columns, poissonResult, poissonParams, paint, options);
         else unlinked("observed-fitted");
       }
+      if (type === "covariance-heatmap") {
+        if (mlrResult) addCovarianceHeatmap(fig, mlrResult, options);
+        else unlinked("covariance-heatmap");
+      }
       if (type === "scree-plot") {
         if (pcaResult) addScreePlot(fig, pcaResult, paint, options);
         else unlinked("scree-plot");
@@ -1195,7 +1213,22 @@ export function GraphView({ node }: { node: ProjectNode }) {
       title={node.name}
       tag={titleCase(GRAPHS[type].label)}
       node={node}
-      actions={<AddFloatingNoteButton node={node} />}
+      actions={
+        <>
+          {/* Saved layouts (seq 634): the project's named style presets
+              (seq 459) for this graph — apply one, or save this graph's
+              style as a new one. The sidebar's graph menu offers the same. */}
+          <Button
+            size="small"
+            title="Saved layouts for this graph — apply one, or save this graph's style as a new layout"
+            aria-label="Saved layouts"
+            onClick={() => openSelector({ kind: "saved-layouts", graphId: node.id })}
+          >
+            Layouts
+          </Button>
+          <AddFloatingNoteButton node={node} />
+        </>
+      }
       settings={
         <FormatPanel
           graphId={node.id}
@@ -1272,11 +1305,11 @@ export function GraphView({ node }: { node: ProjectNode }) {
             else openSelector({ kind: "new-analysis", tableId: node.parentId, forGraph });
           }}
           canExport={hasData}
-          onSave={(format, dpi, colorMode, widthIn) => {
+          onSave={(format, dpi, colorMode, widthIn, depth) => {
             // The export's final width (seq 294): the chosen width redraws
             // at that size, aspect preserved; unset, the graph's own size.
             const draw = widthIn === undefined ? size : drawSizeAtWidth(size, widthIn);
-            plottedRef.current && saveGraphImage(plottedRef.current, draw, format, dpi, node.name, colorMode);
+            plottedRef.current && saveGraphImage(plottedRef.current, draw, format, dpi, node.name, colorMode, depth);
           }}
           onCopy={(dpi, colorMode, widthIn) => {
             const draw = widthIn === undefined ? size : drawSizeAtWidth(size, widthIn);

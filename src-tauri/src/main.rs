@@ -20,6 +20,8 @@ mod flow_store;
 mod flow_transform;
 // FlowJo track (seq 450, F3): the gating engine — see flow_gating.rs.
 mod flow_gating;
+// FlowJo track (seq 635, 2.0.15): the FCS 3.1 export writer — see flow_export.rs.
+mod flow_export;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 #[cfg(target_os = "macos")]
 use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
@@ -817,7 +819,7 @@ async fn read_data_bytes(path: String) -> Result<String, String> {
 /// writer runs (v1.6 BUG D: xlsx was missing, so every xlsx export failed).
 const WRITE_FILE_EXTENSIONS: &[&str] = &[
     "hlx", "prism", "pzt", "pzm", "pzfx", "png", "jpg", "jpeg", "svg", "pdf", "tif", "tiff", "bmp", "eps", "csv", "txt", "xlsx",
-    "xml", "docx", "pptx", "wsp",
+    "xml", "docx", "pptx", "wsp", "fcs",
 ];
 
 /// Writes the raw request body to the (URL-encoded) `path` header, atomically.
@@ -840,7 +842,8 @@ async fn write_file(request: Request<'_>) -> Result<(), String> {
 /// A temp file renamed over `path`, so a save is never left half-written: its bytes are
 /// on the disk (`sync_all`, a full flush on macOS) before the name points at them, so a
 /// power cut right after can't leave an empty file under the old name.
-fn write_atomically(path: &Path, data: &[u8]) -> Result<(), String> {
+/// `pub(crate)`: the FCS export command (`flow_export.rs`) writes through it too.
+pub(crate) fn write_atomically(path: &Path, data: &[u8]) -> Result<(), String> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp"); // beside it: "Data.hlx.tmp"
     let write = || -> std::io::Result<()> {
@@ -2725,7 +2728,8 @@ fn main() {
             flow_store::flow_clear_compensation,
             flow::flow_import_fcs,
             flow_transform::flow_apply_transform,
-            flow_gating::flow_evaluate_gates
+            flow_gating::flow_evaluate_gates,
+            flow_export::flow_export_fcs
         ])
         .build(tauri::generate_context!())
         .expect("failed to start Titer")

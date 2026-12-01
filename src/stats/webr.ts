@@ -118,6 +118,19 @@ export function connectR(evaluate: (code: string) => Promise<RVector>, cancel?: 
   remoteCancel = cancel ?? null;
 }
 
+/** Test support: drop a `connectR` evaluator (a test stub) so later
+ *  evaluations use the real in-process engine again. The app never calls
+ *  this — its remote engine lives for the session. `resetR()` deliberately
+ *  does NOT do this: restarting the engine must not silently switch the
+ *  app's evals to a second in-process R. A stub-leaving check calls this
+ *  at the end: without it the stub stays installed for every later check
+ *  (r2-89-closeout used to leave its stub in place, so the seq 200 fits
+ *  after it ran against the stub, read `{}`, and came back all-null). */
+export function disconnectR(): void {
+  remote = null;
+  remoteCancel = null;
+}
+
 // ── Watchdog: no R evaluation runs forever ────────────────────────────────
 // A hung R call used to strand the analysis on "Running…" forever, the only
 // recovery a restart. Every evaluation below now races its watchdog budget:

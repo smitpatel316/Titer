@@ -140,7 +140,12 @@ export function styleFieldMaps(key: keyof GraphOptions, target: Matched, example
 }
 
 /** One target's unify outcome: the options it takes (when it takes the
- *  style), which style keys changed, and what did not map and why. */
+ *  style), which style keys changed, and what did not map and why. A
+ *  `skipped` entry is a key the target would have taken but the guard
+ *  refused — a refused key both graphs already agree on held nothing
+ *  back, so it is not reported (otherwise a re-unify of identical
+ *  graphs would read as "nothing mapped" instead of "already
+ *  identical"). */
 export interface UnifyTargetResult {
   id: string;
   options?: GraphOptions;
@@ -153,7 +158,11 @@ export interface UnifyTargetResult {
 /** `target`'s options with `example`'s style. The Match groups come from
  *  `matched()`; the extras are applied on top with the same guards — and a
  *  field the guard refuses is reverted to the target's own value, so the
- *  result never carries a style that does not map. */
+ *  result never carries a style that does not map. A refused field is
+ *  reported in `skipped` only when it would have changed the target: a
+ *  refused key both graphs already agree on held nothing back, so a
+ *  re-unify of identical graphs reads as already identical rather than
+ *  nothing mapped. */
 export function unifyOptions(
   target: Matched,
   example: Matched,
@@ -169,13 +178,13 @@ export function unifyOptions(
     if (!same(options[key], target.options[key])) {
       if (key === "palette") options.palette = target.options.palette;
       else options[key] = target.options[key];
+      skipped.push(`${key}: ${reason}`);
     }
-    skipped.push(`${key}: ${reason}`);
   }
   for (const key of UNIFY_EXTRA_KEYS) {
     const reason = styleFieldMaps(key, target, example);
     if (reason) {
-      skipped.push(`${key}: ${reason}`);
+      if (!same(example.options[key], target.options[key])) skipped.push(`${key}: ${reason}`);
       continue;
     }
     const value = example.options[key];

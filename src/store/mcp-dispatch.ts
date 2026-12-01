@@ -61,20 +61,27 @@ import {
 } from "./mcp-document";
 import {
   executeAddDrawingObject,
+  executeApplyLayout,
   executeArrangeDrawingObjects,
   executeBuildGraph,
   executeCloneGraph,
   executeCreateFigure,
   executeCreateInfoSheet,
   executeDeleteDrawingObject,
+  executeDeleteLayout,
   executeFreezeFigure,
   executeFreezeGraph,
+  executeListLayouts,
   executeListRegenerableGraphs,
   executeRegenerateGraphs,
+  executeRenameLayout,
+  executeSaveLayout,
+  executeUnifyGraphs,
   executeUpdateDrawingObject,
   executeUpdateFigure,
   executeUpdateGraph,
   executeUpdateInfoSheet,
+  executeUpdateLayout,
   type GraphJobDeps,
 } from "./mcp-graphs";
 import {
@@ -91,7 +98,7 @@ import {
   type ExportIo,
   type ExportJobDeps,
 } from "./mcp-export";
-import { executeImportFcs, executeApplyFlowCompensation, executeTransformFlowParameter, executePopulationStats, executeCreateFlowGate, executeListFlowGates, executeApplyFlowGates, executeExportFlowWorkspace, type FlowJobDeps } from "./mcp-flow";
+import { executeImportFcs, executeApplyFlowCompensation, executeTransformFlowParameter, executePopulationStats, executeCreateFlowGate, executeListFlowGates, executeApplyFlowGates, executeExportFlowWorkspace, executeExportFlowFcs, type FlowJobDeps } from "./mcp-flow";
 import {
   cancelR,
   isNative,
@@ -297,6 +304,9 @@ export interface JobDeps {
     /** Change a graph's type, keeping its title and size (seq 244). */
     changeGraphType: NonNullable<GraphJobDeps["changeGraphType"]>;
     cloneGraph: NonNullable<GraphJobDeps["cloneGraph"]>;
+    /** Unify graphs to one graph's style, as one undo step (seq 458;
+     *  `titer_unify_graphs`, seq 633). */
+    unifyGraphs: NonNullable<GraphJobDeps["unifyGraphs"]>;
     createFigure: NonNullable<GraphJobDeps["createFigure"]>;
     updateFigure: NonNullable<GraphJobDeps["updateFigure"]>;
     createInfoSheet: NonNullable<GraphJobDeps["createInfoSheet"]>;
@@ -310,6 +320,12 @@ export interface JobDeps {
     updateDrawingObject: NonNullable<GraphJobDeps["updateDrawingObject"]>;
     deleteDrawingObject: NonNullable<GraphJobDeps["deleteDrawingObject"]>;
     arrangeDrawingObjects: NonNullable<GraphJobDeps["arrangeDrawingObjects"]>;
+    /** Saved layouts (seq 459, surfaced seq 634). */
+    saveLayout: NonNullable<GraphJobDeps["saveLayout"]>;
+    applyLayout: NonNullable<GraphJobDeps["applyLayout"]>;
+    renameLayout: NonNullable<GraphJobDeps["renameLayout"]>;
+    updateLayout: NonNullable<GraphJobDeps["updateLayout"]>;
+    deleteLayout: NonNullable<GraphJobDeps["deleteLayout"]>;
   };
   /** Wait for the store to settle after a dispatch, so a `getState()` read
    *  sees the dispatched change. In the app this is two macrotasks (React
@@ -356,6 +372,7 @@ function toGraphDeps(deps: JobDeps): GraphJobDeps {
     setGraphSources: a?.setGraphSources,
     changeGraphType: a?.changeGraphType,
     cloneGraph: a?.cloneGraph,
+    unifyGraphs: a?.unifyGraphs,
     createFigure: a?.createFigure,
     updateFigure: a?.updateFigure,
     createInfoSheet: a?.createInfoSheet,
@@ -366,6 +383,11 @@ function toGraphDeps(deps: JobDeps): GraphJobDeps {
     updateDrawingObject: a?.updateDrawingObject,
     deleteDrawingObject: a?.deleteDrawingObject,
     arrangeDrawingObjects: a?.arrangeDrawingObjects,
+    saveLayout: a?.saveLayout,
+    applyLayout: a?.applyLayout,
+    renameLayout: a?.renameLayout,
+    updateLayout: a?.updateLayout,
+    deleteLayout: a?.deleteLayout,
   };
 }
 
@@ -1677,6 +1699,16 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       const args = (job.args ?? {}) as { sample_ids?: unknown; path?: unknown; group_name?: unknown };
       return executeExportFlowWorkspace(toFlowDeps(deps), args, job.project_id);
     }
+    case "export-flow-fcs": {
+      // FlowJo (seq 635): export one gated population (or the whole
+      // sample) as a new FCS 3.1 file — base columns (compensated when
+      // applied, else raw), source spillover preserved. The path is
+      // resolved by Rust (beside the project file, or <Documents>
+      // / Titer Exports). Opt-in: the executor refuses while the flow
+      // toggle is off.
+      const args = (job.args ?? {}) as { sample_id?: unknown; population_id?: unknown; path?: unknown };
+      return executeExportFlowFcs(toFlowDeps(deps), args, job.project_id);
+    }
     case "merge-project": {
       // Seq 180: read another project file and append its sheets to this
       // one — the same as File ▸ Merge, minus the dialog. Unlike an
@@ -2669,6 +2701,8 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       return executeUpdateGraph(job, toGraphDeps(deps));
     case "clone-graph":
       return executeCloneGraph(job, toGraphDeps(deps));
+    case "unify-graphs":
+      return executeUnifyGraphs(job, toGraphDeps(deps));
     case "freeze-graph":
       return executeFreezeGraph(job, toGraphDeps(deps));
     case "freeze-figure":
@@ -2685,6 +2719,18 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       return executeCreateFigure(job, toGraphDeps(deps));
     case "update-figure":
       return executeUpdateFigure(job, toGraphDeps(deps));
+    case "list-layouts":
+      return executeListLayouts(job, toGraphDeps(deps));
+    case "save-layout":
+      return executeSaveLayout(job, toGraphDeps(deps));
+    case "apply-layout":
+      return executeApplyLayout(job, toGraphDeps(deps));
+    case "rename-layout":
+      return executeRenameLayout(job, toGraphDeps(deps));
+    case "update-layout":
+      return executeUpdateLayout(job, toGraphDeps(deps));
+    case "delete-layout":
+      return executeDeleteLayout(job, toGraphDeps(deps));
     case "create-info-sheet":
       return executeCreateInfoSheet(job, toGraphDeps(deps));
     case "update-info-sheet":

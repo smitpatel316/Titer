@@ -59,6 +59,7 @@ import {
 import { DEFAULT_FIGURE_SIZE, validateFigureSize } from "../lib/figure";
 import {
   buildOfficeDocumentMulti,
+  officeDisplayToColorMode,
   officeExtension,
   officeLinkedNames,
   parseOfficeDisplay,
@@ -382,9 +383,10 @@ const WHITE = { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" };
 
 /** A graph drawn offscreen, handed to `fn` as the Plotly figure — the
  *  offscreen element lives only for the call. `whiteBg` draws the layout
- *  on white (PDF/EPS/TIFF/BMP/JPEG are drawn on white; SVG and PNG keep
- *  the graph's own background). `format` / `dpi` size the drawing, as
- *  the export does. */
+ *  on white (the single-export path sets it for JPEG/BMP only, keeping
+ *  the graph's own background otherwise — seq 216 remainder; the
+ *  combined-PDF page always draws on white). `format` / `dpi` size the
+ *  drawing, as the export does. */
 async function withDrawnGraphImage<T>(
   graph: ProjectNode,
   nodes: Record<string, ProjectNode>,
@@ -421,7 +423,7 @@ async function withDrawnGraphImage<T>(
     const figure =
       colorMode === "grayscale"
         ? grayscaleFigure({ data: vectorTraces(withoutSelection(drawn.data)), layout })
-        : colorMode === "bw"
+        : colorMode === "monochrome"
           ? blackWhiteFigure({ data: vectorTraces(withoutSelection(drawn.data)), layout })
           : { data: vectorTraces(withoutSelection(drawn.data)), layout };
     return { value: await fn(Plotly, figure, draw96, dims), overlays };
@@ -508,9 +510,9 @@ export async function renderGraphImage(
 }> {
   // EPS/PDF are drawn as SVG (Plotly has no EPS/PDF output); TIFF/BMP
   // are built from the PNG Plotly draws (it has no TIFF/BMP output).
-  // JPEG, PDF, TIFF, EPS and BMP are drawn on white; SVG and PNG keep
-  // the graph's own background.
-  const whiteBg = format !== "svg" && format !== "png";
+  // JPEG and BMP are drawn on white; every other format keeps the
+  // graph's own background (seq 216 remainder).
+  const whiteBg = format === "jpeg" || format === "bmp";
   const { value, overlays } = await withDrawnGraphImage(
     graph,
     nodes,
@@ -638,8 +640,16 @@ export function exportFormatDpi(
     throw jobErr(job, `has no resolution “${dpiRaw}” — the resolutions are ${RESOLUTIONS.join(", ")} DPI.`);
   }
   const colorModeRaw = optStr(job, args, "color_mode") ?? "color";
-  if (colorModeRaw !== "color" && colorModeRaw !== "grayscale" && colorModeRaw !== "cmyk") {
-    throw jobErr(job, `has no colour mode “${colorModeRaw}” — the colour modes are color, grayscale, cmyk.`);
+  if (
+    colorModeRaw !== "color" &&
+    colorModeRaw !== "grayscale" &&
+    colorModeRaw !== "cmyk" &&
+    colorModeRaw !== "monochrome"
+  ) {
+    throw jobErr(
+      job,
+      `has no colour mode “${colorModeRaw}” — the colour modes are color, grayscale, cmyk, monochrome.`,
+    );
   }
   try {
     validateExportColorMode(formatRaw, colorModeRaw as ColorMode);
@@ -1263,7 +1273,7 @@ export async function runOfficeSendBatch(
     if (!graph) throw new Error(`No graph with id “${graphId}” in this project.`);
     if (graph.type !== "graph") throw new Error(`“${graphId}” is not a graph (it is a ${graph.type}).`);
     const size96 = graphDrawSize(graph);
-    const out = await renderGraphImage(graph, state.nodes, "png", dpi, size96, deps.run, display, state.rootOrder);
+    const out = await renderGraphImage(graph, state.nodes, "png", dpi, size96, deps.run, officeDisplayToColorMode(display), state.rootOrder);
     images.push({
       png: out.bytes,
       title: graph.name,
@@ -1283,7 +1293,7 @@ export async function runOfficeSendBatch(
     if (!figure.panels?.length) {
       throw new Error(`Cannot send figure “${figure.name}” — add a panel first.`);
     }
-    const out = await renderFigureRaster(figure, state.nodes, "png", dpi, display, {
+    const out = await renderFigureRaster(figure, state.nodes, "png", dpi, officeDisplayToColorMode(display), {
       run: deps.run,
       rootOrder: state.rootOrder,
     });
@@ -1430,8 +1440,8 @@ async function defaultCopyRender(
  *  PNG at `dpi` and write it to the system clipboard. Exactly one of
  *  `graph_id` / `figure_id`; with neither, the active graph/figure is
  *  copied. `dpi` 100/150/300/600/900/1200 (default 300);
- *  `color_mode` color/grayscale (default color; cmyk falls back to
- *  colour, as the UI copy does — the clipboard has no CMYK). */
+ *  `color_mode` color/grayscale (default color; cmyk and monochrome fall
+ *  back to colour, as the UI copy does — the clipboard has neither form). */
 export async function executeCopyGraphImage(job: McpJob, deps: ExportJobDeps): Promise<ExportJobOutcome> {
   const args = argsOf(job);
   const graphId = optStr(job, args, "graph_id");
@@ -1445,11 +1455,19 @@ export async function executeCopyGraphImage(job: McpJob, deps: ExportJobDeps): P
   }
   const dpi = dpiRaw as Resolution;
   const colorModeRaw = optStr(job, args, "color_mode") ?? "color";
-  if (colorModeRaw !== "color" && colorModeRaw !== "grayscale" && colorModeRaw !== "cmyk") {
-    throw jobErr(job, `has no colour mode “${colorModeRaw}” — the colour modes are color, grayscale, cmyk.`);
+  if (
+    colorModeRaw !== "color" &&
+    colorModeRaw !== "grayscale" &&
+    colorModeRaw !== "cmyk" &&
+    colorModeRaw !== "monochrome"
+  ) {
+    throw jobErr(
+      job,
+      `has no colour mode “${colorModeRaw}” — the colour modes are color, grayscale, cmyk, monochrome.`,
+    );
   }
-  // CMYK falls back to colour, as the UI copy does (the clipboard has no CMYK).
-  const colorMode = (colorModeRaw === "cmyk" ? "color" : colorModeRaw) as ColorMode;
+  // CMYK and monochrome fall back to colour, as the UI copy does (the clipboard has neither form).
+  const colorMode = (colorModeRaw === "cmyk" || colorModeRaw === "monochrome" ? "color" : colorModeRaw) as ColorMode;
   const state = deps.getState();
   let target: { kind: "graph"; node: ProjectNode } | { kind: "figure"; node: ProjectNode };
   if (figureId !== undefined) {
@@ -1567,24 +1585,67 @@ export async function executeCopyTable(job: McpJob, deps: ExportJobDeps): Promis
 
 // ── Table data (CSV / XLSX / TXT / Prism XML) ─────────────────────────
 // No UI CSV writer exists to reuse: the serializers below are new, but
-// they follow the snapshot's rule — excluded cells are written empty,
-// matching what analyses see. Cell values are the grid's stored
+// they follow the snapshot's rule — excluded cells are written blank by
+// default, matching what analyses see. Cell values are the grid's stored
 // strings; nothing is coerced to a number (an XLSX cell stays text, so
-// an ID like "0123" never becomes 123).
+// an ID like "0123" never becomes 123). The Export dialog (seq 164
+// remainder) can change that default: see `TableDataExportOptions`.
+
+/** How an excluded value is written to a plain-text export (seq 164
+ *  remainder, Prism's Export dialog — the same three choices as the
+ *  copy preference): blank (as if missing), the stored value, or the
+ *  value followed by an asterisk. Prism XML always keeps the marker
+ *  (`Excluded="1"`), whatever this says. */
+export type ExcludedValuesExport = "blank" | "value" | "asterisk";
+export const EXCLUDED_VALUES_EXPORTS = ["blank", "value", "asterisk"] as const;
+
+/** The table-data Export dialog's options (seq 164 remainder): how
+ *  excluded values are written, which decimal separator the numbers
+ *  take, and whether the column titles are written as a first row.
+ *  They apply to CSV, TXT and XLSX; Prism XML ignores them (a machine
+ *  format — it always keeps the excluded marker and the titles). */
+export interface TableDataExportOptions {
+  excludedValues?: ExcludedValuesExport;
+  decimalSeparator?: DecimalSeparator;
+  includeColumnTitles?: boolean;
+}
+
+/** The dialog's options with every field filled: excluded values blank,
+ *  titles on, the stored separator — the pre-dialog behaviour. */
+export function resolveTableDataExportOptions(
+  options: TableDataExportOptions = {},
+): Required<TableDataExportOptions> {
+  return {
+    excludedValues: options.excludedValues ?? "blank",
+    decimalSeparator: options.decimalSeparator ?? loadDecimalSeparator(),
+    includeColumnTitles: options.includeColumnTitles ?? true,
+  };
+}
 
 /** The table's grid as text rows: every column (column 0 is the row
- *  titles), every stored row (short rows padded), excluded cells empty.
- *  Values keep full precision — a decimal-places setting never rounds
- *  them — and numeric cells take the decimal separator. */
-export function tableTextRows(data: TableData, separator: DecimalSeparator = "."): string[][] {
+ *  titles), every stored row (short rows padded). Values keep full
+ *  precision — a decimal-places setting never rounds them — and numeric
+ *  cells take the decimal separator. Excluded cells (data columns only)
+ *  follow `excludedValues`: blank, the stored value, or the value with
+ *  an asterisk. */
+export function tableTextRows(
+  data: TableData,
+  separator: DecimalSeparator = ".",
+  excludedValues: ExcludedValuesExport = "blank",
+): string[][] {
   const columns = data.columns.length ? data.columns : ["Title"];
   const excluded = new Set(data.excluded ?? []);
   return data.rows.map((row, r) =>
     columns.map((_, c) => {
-      if (c >= 1 && excluded.has(`${r},${c}`)) return "";
       const cell = row[c];
       if (cell === null || cell === undefined) return "";
-      return separator === "," && parseCell(cell) !== null ? cell.replace(".", ",") : cell;
+      const text = separator === "," && parseCell(cell) !== null ? cell.replace(".", ",") : cell;
+      if (c >= 1 && excluded.has(`${r},${c}`)) {
+        if (excludedValues === "blank") return "";
+        if (excludedValues === "asterisk") return `${text}*`;
+        return text;
+      }
+      return text;
     }),
   );
 }
@@ -1602,16 +1663,29 @@ export function txtField(cell: string): string {
 }
 
 /** The table as CSV text (one row per line, CRLF-free). Numeric cells take
- *  the decimal separator; values keep full precision. */
-export function tableToCsv(data: TableData, separator: DecimalSeparator = "."): string {
-  const rows = [data.columns.length ? data.columns : ["Title"], ...tableTextRows(data, separator)];
-  return rows.map((row) => row.map(csvField).join(",")).join("\n");
+ *  the decimal separator; values keep full precision. With
+ *  `includeColumnTitles: false` the header row is omitted. */
+export function tableToCsv(
+  data: TableData,
+  separator: DecimalSeparator = ".",
+  options: TableDataExportOptions = {},
+): string {
+  const header = data.columns.length ? data.columns : ["Title"];
+  const rows = tableTextRows(data, separator, options.excludedValues ?? "blank");
+  const out = options.includeColumnTitles === false ? rows : [header, ...rows];
+  return out.map((row) => row.map(csvField).join(",")).join("\n");
 }
 
 /** The table as TXT text (tab-separated, same grid as CSV). */
-export function tableToTxt(data: TableData, separator: DecimalSeparator = "."): string {
-  const rows = [data.columns.length ? data.columns : ["Title"], ...tableTextRows(data, separator)];
-  return rows.map((row) => row.map(txtField).join("\t")).join("\n");
+export function tableToTxt(
+  data: TableData,
+  separator: DecimalSeparator = ".",
+  options: TableDataExportOptions = {},
+): string {
+  const header = data.columns.length ? data.columns : ["Title"];
+  const rows = tableTextRows(data, separator, options.excludedValues ?? "blank");
+  const out = options.includeColumnTitles === false ? rows : [header, ...rows];
+  return out.map((row) => row.map(txtField).join("\t")).join("\n");
 }
 
 const escapeXml = (text: string) =>
@@ -1639,9 +1713,16 @@ export function sheetName(name: string): string {
  *  same hand-built pattern as `office-export.ts`): one sheet, every
  *  cell an inline string, empty cells omitted (sparse). Opens in
  *  Excel, LibreOffice and Sheets. */
-export async function tableToXlsx(data: TableData, name: string, separator: DecimalSeparator = "."): Promise<Uint8Array> {
-  const rows = [data.columns.length ? data.columns : ["Title"], ...tableTextRows(data, separator)];
-  const sheetRows = rows
+export async function tableToXlsx(
+  data: TableData,
+  name: string,
+  separator: DecimalSeparator = ".",
+  options: TableDataExportOptions = {},
+): Promise<Uint8Array> {
+  const header = data.columns.length ? data.columns : ["Title"];
+  const rows = tableTextRows(data, separator, options.excludedValues ?? "blank");
+  const out = options.includeColumnTitles === false ? rows : [header, ...rows];
+  const sheetRows = out
     .map((row, r) => {
       const cells = row
         .map((cell, c) => {
@@ -1741,16 +1822,31 @@ export async function executeExportTableData(job: McpJob, deps: ExportJobDeps): 
   }
   const format = formatRaw as TableDataFormat;
   const path = reqStr(job, args, "path");
+  // The Export dialog's options (seq 164 remainder): same three, same
+  // defaults as the UI — a bad value is a plain error, not a silent
+  // default. Prism XML ignores them (see tableToXml).
+  const excludedRaw = optStr(job, args, "excluded_values");
+  if (excludedRaw !== undefined && !(EXCLUDED_VALUES_EXPORTS as readonly string[]).includes(excludedRaw)) {
+    throw jobErr(job, `has no excluded_values “${excludedRaw}” — the choices are blank, value, asterisk.`);
+  }
+  const separatorRaw = optStr(job, args, "decimal_separator");
+  if (separatorRaw !== undefined && separatorRaw !== "." && separatorRaw !== ",") {
+    throw jobErr(job, `has no decimal_separator “${separatorRaw}” — the choices are "." and ",".`);
+  }
+  const options = resolveTableDataExportOptions({
+    excludedValues: excludedRaw as ExcludedValuesExport | undefined,
+    decimalSeparator: separatorRaw as DecimalSeparator | undefined,
+    includeColumnTitles: optBool(job, args, "include_column_titles"),
+  });
   const state = deps.getState();
   const table = tableNode(job, state, tableId);
   const data = table.data ?? { columns: ["Title"], rows: [] };
   // Text exports render the decimal separator; Prism XML keeps the period
   // (a machine format for Prism — see tableToXml).
-  const separator = loadDecimalSeparator();
   let bytes: string | Uint8Array;
-  if (format === "csv") bytes = tableToCsv(data, separator);
-  else if (format === "txt") bytes = tableToTxt(data, separator);
-  else if (format === "xlsx") bytes = await tableToXlsx(data, table.name, separator);
+  if (format === "csv") bytes = tableToCsv(data, options.decimalSeparator, options);
+  else if (format === "txt") bytes = tableToTxt(data, options.decimalSeparator, options);
+  else if (format === "xlsx") bytes = await tableToXlsx(data, table.name, options.decimalSeparator, options);
   else bytes = tableToXml(data, table.name, table.tableType ?? "column");
   const io = deps.io ?? defaultExportIo;
   await io.writeFile(ensureSaveExtension(path, format), bytes);
@@ -1761,6 +1857,9 @@ export async function executeExportTableData(job: McpJob, deps: ExportJobDeps): 
       format,
       path,
       rows: data.rows.length,
+      excluded_values: options.excludedValues,
+      decimal_separator: options.decimalSeparator,
+      include_column_titles: options.includeColumnTitles,
     },
   };
 }

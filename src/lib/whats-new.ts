@@ -38,6 +38,18 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.15",
+    title: "Titer 2.0.15 — Parity gains, FlowJo FCS export, and AI chat providers",
+    items: [
+      "Prism parity up to 85.1%: row-means totals, residual diagnostics, nonlinear convergence and weighting, and the remaining export-format work.",
+      "FlowJo: export a gated population to a new FCS file, from the UI or the new titer_export_flow_fcs MCP tool.",
+      "AI chat: hosted providers (OpenAI, Anthropic, Gemini) join Ollama in the sidebar, with per-provider consent.",
+      "MCP grows to 97 tools: unify-graphs and saved-layout tools, plus the FlowJo export tool.",
+      "LabForge plugin fetch fixed: the app now allows the LabForge origin, so plugin pairing reaches the server.",
+      "Upstream Helix 1.1.2 folded in: draw on graphs, movable significance brackets, and editable axis titles.",
+    ],
+  },
+  {
     version: "2.0.14",
     title: "Titer 2.0.14 — Bug closeout: 44 fixes and a Windows build repair",
     items: [

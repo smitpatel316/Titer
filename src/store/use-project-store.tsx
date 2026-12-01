@@ -29,6 +29,7 @@ import { loadAutoCreateInfo, loadAutocompleteTitles } from "../lib/preferences";
 import type { AnalysisParams, AnalysisPickerValue, AnalysisResult, AnalysisType } from "../stats/types";
 import { resolveAnalysis, type PluginAnalysisResult, type PluginParamValues } from "../plugins";
 import { TABLES } from "../views/tables";
+import type { TableDataFormat } from "../views/tables/table-data-export";
 import { convertColumnToNested, type ConvertToNestedSpec } from "../views/tables/table-data";
 import { GRAPHS, GRAPH_OPTIONS_BY_TABLE, newGraphOptions } from "../views/graphs";
 import { GRAPH_ANALYSIS_ID_KEYS, type TemplateKind } from "../lib/template";
@@ -63,6 +64,11 @@ type Selector =
   | { kind: "new-graph"; tableId: string }
   | { kind: "wand"; tableId: string }
   | { kind: "clone-graph"; graphId: string }
+  // Saved layouts (seq 634): the layout manager for one graph — list the
+  // project's saved layouts, apply one, save this graph's style as one,
+  // rename / re-capture / delete. Opened from the graph's menu and from
+  // the graph view's Layouts button.
+  | { kind: "saved-layouts"; graphId: string }
   | { kind: "simulate-data"; tableId: string }
   | { kind: "convert-to-nested"; tableId: string }
   // Sample size & power (seq 207): a guided calculator with no table and
@@ -84,7 +90,11 @@ type Selector =
   // Isolation frame, opened from the marketplace's "Open" button.
   | { kind: "plugin-panel"; pluginId: string }
   | { kind: "preferences"; section?: PreferenceSection }
-  | { kind: "export-all-graphs" };
+  | { kind: "export-all-graphs" }
+  // Table-data export (seq 164 remainder): the Export dialog for one
+  // table, opened from File ▸ Export Table Data with the format the
+  // menu item chose.
+  | { kind: "export-table-data"; tableId: string; format: TableDataFormat };
 
 /** An analysis made for a graph's stars: of the data sets it shows (its wizard's data set
  *  questions answered with them), then chosen for it, the graph staying in front. */
@@ -284,8 +294,11 @@ type Action =
   /** Unify (seq 458): `targetIds` take `sourceId`'s style and join its
    *  unify group, in one undo step. The plan comes from `unifyGraphsPlan`
    *  (src/lib/graph-unify.ts); a target nothing maps to is left alone
-   *  with its reason, never forced. */
-  | { type: "unifyGraphs"; sourceId: string; targetIds: string[]; at: number }
+   *  with its reason, never forced. `groupId` (seq 633) pins the new
+   *  group's id when the caller already planned it — so the plan the
+   *  caller reports is the plan the reducer applies, not a second roll
+   *  of the dice; omitted, the reducer generates one as before. */
+  | { type: "unifyGraphs"; sourceId: string; targetIds: string[]; groupId?: string; at: number }
   | { type: "updateInfoSheet"; id: string; info: InfoSheetData; at: number }
   | { type: "updateFloatingNotes"; id: string; notes: FloatingNote[]; at: number }
   /** `highlight`: the sheet's Navigator color, or null to clear it. */
@@ -1598,7 +1611,12 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
       return { ...state, nodes: out, isDirty: true };
     }
     case "unifyGraphs": {
-      const result = unifyGraphsPlan(state.nodes, action.sourceId, action.targetIds);
+      const result = unifyGraphsPlan(
+        state.nodes,
+        action.sourceId,
+        action.targetIds,
+        action.groupId ? () => action.groupId! : undefined,
+      );
       if ("error" in result) return state; // nothing unified: no dirty flag, no undo step
       const { updates, groupId, joined } = result.plan;
       const nodes = { ...state.nodes };
@@ -2380,8 +2398,9 @@ interface ProjectActions {
   setTags: (id: string, tags: TagColor[]) => void;
   /** Replace the project's saved scripts (seq 228). Undoable. */
   setScripts: (scripts: ProjectScript[]) => void;
-  /** Save a graph's style as a named layout in this project (seq 459). Undoable. */
-  saveLayout: (graphId: string, name: string) => void;
+  /** Save a graph's style as a named layout in this project (seq 459). Undoable.
+   *  Returns the new layout's id (seq 634: the MCP tool reports it). */
+  saveLayout: (graphId: string, name: string) => string;
   /** Apply a saved layout to a graph (seq 459). Undoable. */
   applyLayout: (layoutId: string, graphId: string) => void;
   /** Rename a saved layout (seq 459). Undoable. */
@@ -2394,8 +2413,9 @@ interface ProjectActions {
   updateGraphs: (updates: { id: string; options: GraphOptions }[]) => void;
   /** Unify (seq 458): `targetIds` take `sourceId`'s style and join its
    *  unify group, in one undo step. A target nothing maps to is left
-   *  alone with its reason. */
-  unifyGraphs: (sourceId: string, targetIds: string[]) => void;
+   *  alone with its reason. `groupId` (seq 633) pins the new group's id
+   *  when the caller already planned it. */
+  unifyGraphs: (sourceId: string, targetIds: string[], groupId?: string) => void;
   /** Replaces a sheet's floating notes (an empty list clears them). */
   updateFloatingNotes: (id: string, notes: FloatingNote[]) => void;
   /** Highlights a sheet in the Navigator (null clears it). Undoable. */
@@ -2466,6 +2486,8 @@ interface ProjectContextValue extends ProjectActions {
   projectName?: string;
   /** The project's saved Prism scripts (seq 228). */
   scripts?: ProjectScript[];
+  /** The project's saved graph layouts (seq 459, surfaced seq 634). */
+  savedLayouts?: SavedLayout[];
   selector: ProjectState["selector"];
   filePath: string | null;
   isDirty: boolean;
@@ -2787,13 +2809,18 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       setNotes: (id, notes) => dispatch({ type: "setNotes", id, notes, at: Date.now() }),
       setTags: (id, tags) => dispatch({ type: "setTags", id, tags }),
       setScripts: (scripts) => dispatch({ type: "setScripts", scripts }),
-      saveLayout: (graphId, name) => dispatch({ type: "saveLayout", id: newLayoutId(), name, graphId }),
+      saveLayout: (graphId, name) => {
+        const id = newLayoutId();
+        dispatch({ type: "saveLayout", id, name, graphId });
+        return id;
+      },
       applyLayout: (layoutId, graphId) => dispatch({ type: "applyLayout", layoutId, graphId }),
       renameLayout: (layoutId, name) => dispatch({ type: "renameLayout", layoutId, name }),
       updateLayout: (layoutId, graphId) => dispatch({ type: "updateLayout", layoutId, graphId }),
       deleteLayout: (layoutId) => dispatch({ type: "deleteLayout", layoutId }),
       updateGraphs: (updates) => dispatch({ type: "updateGraphs", updates, at: Date.now() }),
-      unifyGraphs: (sourceId, targetIds) => dispatch({ type: "unifyGraphs", sourceId, targetIds, at: Date.now() }),
+      unifyGraphs: (sourceId, targetIds, groupId) =>
+        dispatch({ type: "unifyGraphs", sourceId, targetIds, groupId, at: Date.now() }),
       updateFloatingNotes: (id, notes) => dispatch({ type: "updateFloatingNotes", id, notes, at: Date.now() }),
       setSheetHighlight: (id, highlight) => dispatch({ type: "setHighlight", id, highlight }),
       setResultCellBackground: (id, key, color) => dispatch({ type: "setResultCellBackground", id, key, color }),
@@ -2861,6 +2888,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       activeTableId,
       projectName: state.projectName,
       scripts: state.scripts,
+      savedLayouts: state.savedLayouts,
       selector: state.selector,
       filePath: state.filePath,
       isDirty: state.isDirty,

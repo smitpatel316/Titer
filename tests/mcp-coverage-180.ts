@@ -46,7 +46,7 @@
 // 2.0, which adds titer_read_error_log; 81 since seq 443, FlowJo F1c,
 // which adds titer_import_fcs; 82 since seq 447, FlowJo F2a, which adds
 // titer_apply_flow_compensation; 83 since seq 448, FlowJo F2b, which adds
-// titer_transform_flow_parameter; 84 since seq 449, FlowJo F2c, which adds titer_flow_population_stats; 87 since seq 450, FlowJo F3, which adds titer_create_flow_gate + titer_list_flow_gates + titer_apply_flow_gates; 88 since F3-wsp, FlowJo .wsp export, which adds titer_export_flow_workspace; 89 since seq 430, 2.0.12, which adds titer_copy_table),
+// titer_transform_flow_parameter; 84 since seq 449, FlowJo F2c, which adds titer_flow_population_stats; 87 since seq 450, FlowJo F3, which adds titer_create_flow_gate + titer_list_flow_gates + titer_apply_flow_gates; 88 since F3-wsp, FlowJo .wsp export, which adds titer_export_flow_workspace; 89 since seq 430, 2.0.12, which adds titer_copy_table; 90 since 2.0.15, FlowJo FCS export, which adds titer_export_flow_fcs; 91 since seq 633, 2.0.15, which adds titer_unify_graphs; 97 since seq 634, 2.0.15, which adds titer_list_layouts + titer_save_layout + titer_apply_layout + titer_rename_layout + titer_update_layout + titer_delete_layout),
 // 61 AnalysisType variants / schema keys / runner keys (was 54; 60 since
 // seq 177 select-transform; 61 since #46 compare-slopes).
 // ONE correction vs the audit stands: row 178 said GAP, but Compact
@@ -263,7 +263,7 @@ const scopeText = (scope: string): string => {
   }
 };
 
-const EXPECTED_TOOL_COUNT = 89;
+const EXPECTED_TOOL_COUNT = 97;
 const EXPECTED_ANALYSIS_TYPES = 61;
 const META_OFFERINGS = new Set(["compare-many-groups", "interpolate", "transform"]);
 
@@ -782,7 +782,7 @@ const ROWS: Row[] = [
     item: "1.7.4 allowlist",
     title: "1.7.4 allowlist groups",
     status: "covered",
-    note: "11 groups covering all 89 tools exactly once; default = read group only.",
+    note: "11 groups covering all 97 tools exactly once; default = read group only.",
     checks: [{ kind: "invariant", name: "allowlist" }],
   },
   {
@@ -823,6 +823,22 @@ const ROWS: Row[] = [
       { kind: "sourceContains", file: "mcpDispatch", text: "executeCreateFlowGate" },
       { kind: "sourceContains", file: "mcpDispatch", text: "executeListFlowGates" },
       { kind: "sourceContains", file: "mcpDispatch", text: "executeApplyFlowGates" },
+    ],
+  },
+  {
+    item: "FlowJo FCS export",
+    title: "FlowJo FCS export (2.0.15): titer_export_flow_fcs",
+    status: "covered",
+    note: "Gated population (or whole sample) → new FCS 3.1 file, written by the Rust writer from the event store's base columns (compensated when applied, else raw — never display-transformed); lives in the flow allowlist group, off by default with the flow toggle.",
+    checks: [
+      {
+        kind: "tools",
+        tools: ["titer_export_flow_fcs"],
+      },
+      { kind: "toolGroup", group: "flow", tool: "titer_export_flow_fcs" },
+      { kind: "sourceContains", file: "mcp.rs", text: "export-flow-fcs" },
+      { kind: "sourceContains", file: "mcpDispatch", text: "export-flow-fcs" },
+      { kind: "sourceContains", file: "mcpDispatch", text: "executeExportFlowFcs" },
     ],
   },
   {
@@ -1427,6 +1443,18 @@ const ROWS: Row[] = [
       { kind: "toolGroup", group: "export", tool: "titer_copy_table" },
       { kind: "sourceContains", file: "mcpDispatch", text: 'case "copy-table":' },
       { kind: "sourceContains", file: "mcp.rs", text: '"copy-table"' },
+    ],
+  },
+  {
+    item: "633",
+    title: "MCP: unify graphs to one graph's style (seq 458 follow-up)",
+    status: "covered",
+    note: "Merged in 2.0.15: titer_unify_graphs (source_graph_id, target_graph_ids) exposes the seq 458 graph-unify operation — the targets take the source's style and join its unify group, so later style edits propagate across the group; per-target applied / skipped / noop reported, never the full options (pinned in tests/checks.ts).",
+    checks: [
+      { kind: "tool", tool: "titer_unify_graphs" },
+      { kind: "toolGroup", group: "graphs", tool: "titer_unify_graphs" },
+      { kind: "sourceContains", file: "mcpDispatch", text: 'case "unify-graphs":' },
+      { kind: "sourceContains", file: "mcp.rs", text: '"unify-graphs"' },
     ],
   },
   {

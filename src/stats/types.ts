@@ -636,9 +636,10 @@ export interface LinearRegressionParams {
   /** Compare the slopes and intercepts of the Y data sets' lines (≥ 2 sets)
    *  instead of fitting each on its own. */
   compareSlopes?: boolean;
-  /** Weighting (plan 26, same schemes as nonlinear regression except 1/SD²,
-   *  which needs the replicate columns this runner never sees). */
-  weights?: Exclude<NonlinearWeightScheme, "1/sd2">;
+  /** Weighting (plan 26, same schemes as nonlinear regression except 1/SD²
+   *  and 1/Y^K: 1/SD² needs the replicate columns this runner never sees,
+   *  1/Y^K needs the exponent K this runner never fits). */
+  weights?: Exclude<NonlinearWeightScheme, "1/sd2" | "1/yk">;
 }
 
 /** Params for "compare-slopes" (XY table, #46): which Y data sets' lines to
@@ -790,7 +791,18 @@ export interface FractionOfTotalParams {
 export type NonlinearModel = (typeof NONLINEAR_MODELS)[number];
 
 /** Params for "nonlinear-regression" (XY table): which Y data set to fit, and which curve. */
-export type NonlinearWeightScheme = "none" | "1/y" | "1/y2" | "1/x" | "1/x2" | "1/sd2";
+export type NonlinearWeightScheme = "none" | "1/y" | "1/y2" | "1/x" | "1/x2" | "1/sd2" | "1/yk";
+/** The nonlinear weighting schemes (seq 200): the six plan-26 schemes plus
+ *  Prism's general 1/Y^K weighting, whose exponent K the run supplies. */
+export const NONLINEAR_WEIGHT_SCHEMES = ["none", "1/y", "1/y2", "1/x", "1/x2", "1/sd2", "1/yk"] as const;
+/** Prism's convergence criteria (seq 200, Method tab): quick (2 iterations
+ *  in a row change the sum of squares by less than 0.01%), medium (default:
+ *  5 in a row by less than 0.0001%), strict (5 in a row by less than
+ *  0.00000001%). R's nls() judges convergence on the relative offset, not
+ *  Prism's consecutive-sum-of-squares rule, so the levels map onto its tol:
+ *  quick 1e-3, medium 1e-5 (R's default), strict 1e-8. */
+export const NONLINEAR_CONVERGENCES = ["quick", "medium", "strict"] as const;
+export type NonlinearConvergence = (typeof NONLINEAR_CONVERGENCES)[number];
 /** The fitting method a nonlinear regression uses (seq 200, Prism's Method
  *  tab): least squares (every point counts equally), robust (Tukey biweight
  *  — an outlier-resistant refit), or Poisson (counts — maximum Poisson
@@ -832,8 +844,29 @@ export interface NonlinearRegressionParams {
   /** Interpolate the unknowns: the rows holding a Y but no X get the X the curve gives them. */
   interpolate?: boolean;
   /** Weighting (plan 26): "none" (default) or a scheme — 1/Y, 1/Y², 1/X, 1/X²,
-   *  or 1/SD² (replicate SDs across the table's Y columns, per row). */
+   *  1/SD² (replicate SDs across the table's Y columns, per row), or 1/Y^K
+   *  (seq 200, Prism's general weighting — see `weightExponent`). */
   weights?: NonlinearWeightScheme;
+  /** The exponent K for 1/Y^K weighting (seq 200): weights are 1/Y^K.
+   *  Required with weights "1/yk"; refused with any other scheme. */
+  weightExponent?: number;
+  /** Maximum iterations (seq 200, Prism's Method tab; Prism's default is
+   *  1000, Titer's 200 — the hardcoded nls.control value until now). */
+  maxIterations?: number;
+  /** Convergence criteria (seq 200): quick, medium (default), or strict. */
+  convergence?: NonlinearConvergence;
+  /** How replicate Y values are fitted (seq 200, Prism's Method tab):
+   *  each replicate as its own point (default), or the mean of the
+   *  replicates at each X (Prism multiplies each weighting factor by the
+   *  replicate count N when fitting means). */
+  replicates?: "each" | "means";
+  /** Also create a table of the cleaned data (seq 200, Prism 8+ Method
+   *  tab): the fitted data with ROUT's outliers removed. Needs rout. */
+  cleanedData?: boolean;
+  /** Don't fit (seq 200, Prism's Diagnostics tab): plot the curve defined
+   *  by the initial values instead of fitting — the coefficients are the
+   *  data-derived starts, with no standard errors. nls models only. */
+  dontFit?: boolean;
   /** Fit only the points inside an X range (Prism 11 Range tab, "Don't fit
    *  points when X is less than / greater than …", seq 166): points with
    *  X < `fitXMin` or X > `fitXMax` are ignored entirely — not fitted, not
@@ -2178,6 +2211,47 @@ export interface CovarianceMatrix {
   values: (number | null)[][];
 }
 
+/** One complete case of a multiple regression (seq 198 remainder): the
+ *  row's observed and fitted dependent values, its residual, its
+ *  standardized residual (`rstandard` — the residual scaled by its own
+ *  standard error), its leverage (the hat matrix's diagonal — how far the
+ *  row's predictors sit from their centre), and its Cook's distance (how
+ *  much the fit moves when the row is deleted). `row` is the table row
+ *  (1-based), so a flagged row can be found in the table. */
+export interface MultipleRegressionResidualRow {
+  row: number;
+  observed: number | null;
+  fitted: number | null;
+  residual: number | null;
+  standardized: number | null;
+  leverage: number | null;
+  cooks: number | null;
+}
+
+/** One normality test on the residuals: its statistic and P value — nulls
+ *  where the test can't take the residuals (too few rows for the test, or
+ *  residuals with no variation). */
+export interface ResidualNormalityTest {
+  statistic: number | null;
+  p: number | null;
+}
+
+/** Residual diagnostics of a multiple regression (seq 198 remainder):
+ *  Durbin–Watson for autocorrelation in row order, Prism's four normality
+ *  tests on the residuals, and Spearman's rank correlation between
+ *  |residual| and fitted for heteroscedasticity (Prism's Residuals tab
+ *  test: a rising |residual| with fitted means the scatter isn't
+ *  constant). D'Agostino–Pearson needs n ≥ 20, like the standalone
+ *  normality analysis; the other tests carry their own floors in R. */
+export interface ResidualDiagnostics {
+  durbinWatson: number | null;
+  shapiroWilk: ResidualNormalityTest;
+  dagostinoPearson: ResidualNormalityTest;
+  andersonDarling: ResidualNormalityTest;
+  kolmogorovSmirnov: ResidualNormalityTest;
+  heteroscedasticity: { rho: number | null; p: number | null };
+}
+
 /** One row of an ANOVA's effect-size table (seq 161): one effect's eta
  *  squared (SS_effect / SS_total), partial eta squared (SS_effect /
  *  (SS_effect + SS_error)), Cohen's f from the partial eta squared, and
@@ -2398,9 +2472,11 @@ export interface FractionOfTotalColumn {
 }
 
 /** How "row-means-totals" groups the values: `pooled` is one summary per row
- *  across all the chosen data sets; `per-column` is one summary per row
- *  within each chosen data set (Prism's "for each data set column"
- *  option). */
+ *  across all the chosen data sets — from the mean of means: each data set
+ *  averaged first, then the data-set means summarised (Prism's whole-row
+ *  rule), so N is the number of data sets holding a value in the row;
+ *  `per-column` is one summary per row within each chosen data set
+ *  (Prism's "for each data set column" option). */
 export const ROW_MEANS_SCOPES = ["pooled", "per-column"] as const;
 export type RowMeansScope = (typeof ROW_MEANS_SCOPES)[number];
 
@@ -2419,9 +2495,11 @@ export interface RowMeansTotalsParams {
 
 /** One row's summary ("row-means-totals"): the total, mean, SD, SEM, median,
  *  t-based 95% CI of the mean, %CV and geometric mean of the values that row
- *  holds across the chosen data sets — plus the minimum, maximum, 25th and
- *  75th percentiles, 10th and 90th percentiles, geometric SD and the t-based
- *  95% CI of the geometric mean. `row` is the row title, or the row
+ *  holds across the chosen data sets — in pooled mode, the data-set means
+ *  (Prism's mean of means), not the pooled replicates, so `n` is the number
+ *  of data sets and `total` is the sum of the data-set means — plus the
+ *  minimum, maximum, 25th and 75th percentiles, 10th and 90th percentiles,
+ *  geometric SD and the t-based 95% CI of the geometric mean. `row` is the
  *  number when the table has none; `x` is the X value at that row (XY tables
  *  only). `column` is the data set the summary is within, in per-column mode
  *  only. SD, SEM, CI and %CV are null on a one-value row; the geometric mean,
@@ -2815,6 +2893,13 @@ export interface AnalysisResult {
   vif?: VifRow[];
   anovaTable?: AnovaRow[];
   covariance?: CovarianceMatrix;
+  /** Optional multiple-regression residual diagnostics (seq 198
+   *  remainder): one row per complete case (observed, fitted, residual,
+   *  standardized residual, leverage, Cook's distance) and the assumption
+   *  tests on the residuals (Durbin–Watson, four normality tests,
+   *  heteroscedasticity). */
+  residuals?: MultipleRegressionResidualRow[];
+  residualDiagnostics?: ResidualDiagnostics;
   /** A curve fit's best-fit values, one column per data set (two when curves are compared). */
   fit?: { sets: string[]; rows: FitRow[] };
   /** Seq 387: the results sheet shows a Dependency column for the
@@ -2851,6 +2936,12 @@ export interface AnalysisResult {
   statisticLabel?: string;
   /** The points a curve's ROUT left out: data set, row, X, Y and key (`pointKeyOf`). */
   curveOutliers?: { set: string; label: string; x: number; y: number; key: string }[];
+  /** Optional cleaned-data table ("nonlinear-regression" with ROUT +
+   *  cleanedData, seq 200): the fitted data with ROUT's outliers removed —
+   *  one row per fitted row, outlier cells blank. The results view renders
+   *  it and offers "Create table" to add it to the project as a real XY
+   *  table (the `extracted` mechanism's shape, under its own heading). */
+  cleanedData?: { table: TableData };
   /** Optional per-Y correlations table ("correlation", "x-vs-every-y" mode). */
   correlations?: CorrelationRow[];
   /** Optional per-Y area-under-curve table ("area-under-curve"). */

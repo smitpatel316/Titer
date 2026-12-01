@@ -642,6 +642,33 @@ impl FlowStore {
         Ok((sample.param_names.clone(), columns, event_count))
     }
 
+    /// The sample's EXPORT snapshot (seq 635, FCS export): the BASE
+    /// columns — compensated when a matrix is applied, else raw — cloned
+    /// out with the parameter names, the event count and the compensation
+    /// state. The export writer writes exactly these values: a display
+    /// transform (logicle / biexponential / arcsinh / Hyperlog) is a
+    /// display-layer copy that is NEVER baked into an exported file, so
+    /// a re-imported export reads back the same events the source file
+    /// held (compensated when applied). `pub(crate)`: the export command
+    /// (`flow_export.rs`) is the only caller.
+    pub(crate) fn export_snapshot(
+        &self,
+        sample_id: &str,
+    ) -> Result<(Vec<String>, Vec<Vec<f32>>, usize, FlowCompensationState), String> {
+        let inner = self.samples.lock().map_err(|_| "Flow store lock is poisoned.".to_string())?;
+        let Some(sample) = inner.samples.get(sample_id) else {
+            return Err(format!("flow store: sample “{sample_id}” is not loaded"));
+        };
+        let event_count = sample.info.event_count;
+        let columns = sample
+            .param_names
+            .iter()
+            .enumerate()
+            .map(|(i, _)| sample.base_column(i).to_vec())
+            .collect();
+        Ok((sample.param_names.clone(), columns, event_count, sample.compensation.clone()))
+    }
+
     /// Drop a sample's compensated copy (readable columns revert to raw)
     /// and keep the last matrix in the state with `applied: false`.
     /// False when the sample isn't loaded.
