@@ -56193,6 +56193,40 @@ check("plugin-m4 results view: accepts a PluginAnalysisResult", async () => {
   clearPluginRegistry();
 });
 
+// Zero-grants trap (2.0.17): the marketplace review step starts with
+// nothing ticked, and Enable with nothing ticked used to enable the
+// plugin with an empty grant — it then failed at runtime with
+// misleading errors. The review step must refuse a zero-grant enable
+// while the plugin declares permissions: Enable stays disabled until at
+// least one permission is ticked, with a plain-language note saying
+// why, and confirmReview refuses it too. A plugin that declares no
+// permissions at all is unaffected — there is nothing to tick, so
+// Enable stays available.
+check("zero grants trap: marketplace review refuses to enable with nothing ticked", () => {
+  const dialog = readFileSync("src/components/marketplace-dialog.tsx", "utf8");
+  // The review step computes whether anything is granted.
+  ok(/grantedCount/.test(dialog), "the review step must count how many permissions are ticked");
+  ok(/noGrants/.test(dialog), "the review step must name the zero-grant state");
+  // Enable is disabled while zero grants are ticked (and the plugin
+  // declares permissions); the note tells the user why.
+  ok(/disabled=\{busy \|\| noGrants\}/.test(dialog), "Enable must be disabled while nothing is ticked");
+  ok(
+    /tick at least one permission to enable/.test(dialog),
+    "the review step must say to tick at least one permission to enable",
+  );
+  // The refusal is enforced in confirmReview too, not only on the
+  // button, so no path can enable an empty grant.
+  const confirm = dialog.slice(dialog.indexOf("const confirmReview"), dialog.indexOf("const enableInstalled"));
+  ok(/granted\.length === 0/.test(confirm), "confirmReview must check for an empty grant");
+  ok(/return;/.test(confirm.slice(confirm.indexOf("granted.length === 0"))), "confirmReview must refuse an empty grant");
+  // …but a plugin that declares no permissions has nothing to refuse:
+  // the guard only fires when the manifest declares permissions.
+  ok(
+    /manifest\.permissions\.length > 0 && granted\.length === 0/.test(confirm),
+    "confirmReview must only refuse when the plugin declares permissions",
+  );
+});
+
 check("plugin-m4 cache: plugin results cache per table version", async () => {
   const { clearPluginRegistry, registerPluginAnalysis, runPluginAnalysisOnTable } =
     await import("../src/plugins/index");
@@ -61294,6 +61328,53 @@ check(
     strictEqual(seen.length, 1, "rejected multipart calls must never reach fetch");
   },
 );
+
+// Zero-grants trap (2.0.17): a plugin enabled with no permissions calls
+// `titer.fetch`, the capability guard denies it — and the denial used to
+// be relabelled "Could not reach" by the host fetch catch, so a denied
+// capability surfaced as a misleading network error. A capability denial
+// must pass through host fetch unchanged, naming the denied capability
+// and that it was not granted; only a real transport failure reads as
+// "Could not reach".
+check("zero grants trap: host fetch passes a capability denial through instead of calling it a network failure", async () => {
+  const { createHostFetchHandler } = await import("../src/plugins/host-fetch");
+  const { CapabilityDeniedError } = await import("../src/plugins/capabilities");
+  const denied = new CapabilityDeniedError(
+    "titer.fetch",
+    "This plugin cannot access the network — that needs the “network” permission, which was not granted when the plugin was enabled.",
+  );
+  const denyingFetch = (async () => {
+    throw denied;
+  }) as typeof fetch;
+  const fetchDenied = createHostFetchHandler({
+    allowedOrigins: ["https://labforge.smitpatel.net"],
+    fetchImpl: denyingFetch,
+  });
+  await rejects(
+    fetchDenied("titer.fetch", { url: "https://labforge.smitpatel.net/api/v1/health" }),
+    (err: unknown) => {
+      ok(err instanceof CapabilityDeniedError, "a capability denial must keep its type through host fetch");
+      const message = (err as Error).message;
+      ok(/network/.test(message), `the denial must name the denied capability, got: ${message}`);
+      ok(/not granted/.test(message), `the denial must say the capability was not granted, got: ${message}`);
+      ok(!/Could not reach/.test(message), `a denial must never read as a network failure, got: ${message}`);
+      return true;
+    },
+  );
+  // Control: a plain transport failure still reads as a network failure —
+  // the "Could not reach" message is kept for actual reachability failures.
+  const failingFetch = (async () => {
+    throw new TypeError("fetch failed");
+  }) as typeof fetch;
+  const fetchFailing = createHostFetchHandler({
+    allowedOrigins: ["https://labforge.smitpatel.net"],
+    fetchImpl: failingFetch,
+  });
+  await rejects(
+    fetchFailing("titer.fetch", { url: "https://labforge.smitpatel.net/api/v1/health" }),
+    /Could not reach “https:\/\/labforge\.smitpatel\.net”/,
+  );
+});
 
 check("labforge-r2 import: validates args and forwards import-data-file; bad files never reach dispatch", async () => {
   const { createImportDataHandler } = await import("../src/plugins/host-import");
