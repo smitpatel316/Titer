@@ -41,7 +41,7 @@ async function waitForWindowCount(target, { timeout = 10000, interval = 500 } = 
     const titles = items.map((i) => i.title);
     for (const entry of [
       "Titer on GitHub",
-      "User Guide",
+      "Titer User Guide",
       "Titer Tips",
       "Buy Me a Coffee",
       "Sample Project",
