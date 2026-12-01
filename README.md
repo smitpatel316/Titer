@@ -16,8 +16,9 @@
   <img src="https://img.shields.io/badge/Ubuntu-22.04%2B-555?logo=ubuntu" alt="Ubuntu 22.04 or later">
   <img src="https://img.shields.io/badge/Windows-10%2B-555?logo=windows" alt="Windows 10 or later">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-555" alt="License: GPL-3.0"></a>
-  <a href="https://doi.org/10.5281/zenodo.24569160"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.24569160.svg" alt="DOI"></a>
 </p>
+
+[![DOI](https://zenodo.org/badge/doi/10.5281/zenodo.24569160.svg)](https://doi.org/10.5281/zenodo.24569160)
 
 <p align="center">
   <a href="https://github.com/smitpatel316/Titer/releases/latest"><img src="https://img.shields.io/badge/Download-for%20Mac-2ea44f?style=for-the-badge&logo=apple&logoColor=white" alt="Download for Mac" height="36"></a>

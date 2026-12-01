@@ -8635,7 +8635,7 @@
    },
    {
     "ok": true,
-    "text": "Sphericity: not assumed. The Geisser-Greenhouse epsilon (0.505) corrects the degrees of freedom: the groups' differences vary in scatter from pair to pair."
+    "text": "Sphericity: not assumed. The Geisser-Greenhouse epsilon (0.5054) corrects the degrees of freedom: the groups' differences vary in scatter from pair to pair."
    }
   ]
  },
@@ -8768,7 +8768,7 @@
    },
    {
     "ok": true,
-    "text": "Sphericity: not assumed. The Geisser-Greenhouse epsilon (0.505) corrects the degrees of freedom: the groups' differences vary in scatter from pair to pair."
+    "text": "Sphericity: not assumed. The Geisser-Greenhouse epsilon (0.5054) corrects the degrees of freedom: the groups' differences vary in scatter from pair to pair."
    }
   ]
  },
@@ -9215,7 +9215,7 @@
     "n": 4
    }
   ],
-  "notes": "Shapiro–Wilk test per column. P > 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality.",
+  "notes": "Shapiro–Wilk test per column. P ≥ 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality.",
   "analyzed": {
    "sets": [
     {
@@ -9290,7 +9290,7 @@
     "n": 25
    }
   ],
-  "notes": "Shapiro–Wilk test per column. P > 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality.",
+  "notes": "Shapiro–Wilk test per column. P ≥ 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality.",
   "analyzed": {
    "sets": [
     {
@@ -9359,7 +9359,7 @@
     "n": 25
    }
   ],
-  "notes": "D'Agostino–Pearson omnibus K2 test per column: it combines skewness and kurtosis into one statistic, so it can miss a distribution whose skewness and kurtosis both match a normal distribution's. P > 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality.",
+  "notes": "D'Agostino–Pearson omnibus K2 test per column: it combines skewness and kurtosis into one statistic, so it can miss a distribution whose skewness and kurtosis both match a normal distribution's. P ≥ 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality.",
   "analyzed": {
    "sets": [
     {
@@ -9428,7 +9428,7 @@
     "n": 25
    }
   ],
-  "notes": "Anderson–Darling test per column: it compares the cumulative distribution with a Gaussian's, weighting the tails. Its P value is a table approximation. P > 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality. Tied values present (“A”, “B”) — the tests lose power with many ties.",
+  "notes": "Anderson–Darling test per column: it compares the cumulative distribution with a Gaussian's, weighting the tails. Its P value is a table approximation. P ≥ 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality. Tied values present (“A”, “B”) — the tests lose power with many ties.",
   "analyzed": {
    "sets": [
     {
@@ -9497,7 +9497,7 @@
     "n": 25
    }
   ],
-  "notes": "Kolmogorov–Smirnov test per column: it compares the cumulative distribution with a Gaussian's, using only the largest discrepancy, so it is the least sensitive of the four tests. The mean and SD are estimated from the same sample, which makes the P value anti-conservative (the proper test with estimated parameters is Lilliefors); Prism does the same, so Titer matches Prism. P > 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality. Tied values present (“A”, “B”) — the tests lose power with many ties, and the P value is asymptotic, not exact. KS is weak at small n — a non-significant result on a small sample is weak evidence for normality.",
+  "notes": "Kolmogorov–Smirnov test per column: it compares the cumulative distribution with a Gaussian's, using only the largest discrepancy, so it is the least sensitive of the four tests. The mean and SD are estimated from the same sample, which makes the P value anti-conservative (the proper test with estimated parameters is Lilliefors); Prism does the same, so Titer matches Prism. P ≥ 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality. Tied values present (“A”, “B”) — the tests lose power with many ties, and the P value is asymptotic, not exact. KS is weak at small n — a non-significant result on a small sample is weak evidence for normality.",
   "analyzed": {
    "sets": [
     {
@@ -9582,7 +9582,7 @@
     "n": 25
    }
   ],
-  "notes": "Shapiro–Wilk test per column. P > 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality. Also tested on log-transformed values: a log P value above 0.05 means the data are consistent with a lognormal distribution.",
+  "notes": "Shapiro–Wilk test per column. P ≥ 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality. Also tested on log-transformed values: a log P value above 0.05 means the data are consistent with a lognormal distribution.",
   "analyzed": {
    "sets": [
     {
@@ -9667,7 +9667,7 @@
     "n": 25
    }
   ],
-  "notes": "D'Agostino–Pearson omnibus K2 test per column: it combines skewness and kurtosis into one statistic, so it can miss a distribution whose skewness and kurtosis both match a normal distribution's. P > 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality. Also tested on log-transformed values: a log P value above 0.05 means the data are consistent with a lognormal distribution.",
+  "notes": "D'Agostino–Pearson omnibus K2 test per column: it combines skewness and kurtosis into one statistic, so it can miss a distribution whose skewness and kurtosis both match a normal distribution's. P ≥ 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality. Also tested on log-transformed values: a log P value above 0.05 means the data are consistent with a lognormal distribution.",
   "analyzed": {
    "sets": [
     {
@@ -9782,7 +9782,7 @@
     "n": 4
    }
   ],
-  "notes": "D'Agostino–Pearson omnibus K2 test per column: it combines skewness and kurtosis into one statistic, so it can miss a distribution whose skewness and kurtosis both match a normal distribution's. P > 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality. Not tested (the test needs at least 20 values that aren't all identical): “Control”, “Low”, “High”, “Sparse”.",
+  "notes": "D'Agostino–Pearson omnibus K2 test per column: it combines skewness and kurtosis into one statistic, so it can miss a distribution whose skewness and kurtosis both match a normal distribution's. P ≥ 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality. Not tested (the test needs at least 20 values that aren't all identical): “Control”, “Low”, “High”, “Sparse”.",
   "analyzed": {
    "sets": [
     {
@@ -9903,7 +9903,7 @@
     "n": 4
    }
   ],
-  "notes": "Anderson–Darling test per column: it compares the cumulative distribution with a Gaussian's, weighting the tails. Its P value is a table approximation. P > 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality. Not tested (the test needs at least 8 values that aren't all identical): “Low”, “High”, “Sparse”.",
+  "notes": "Anderson–Darling test per column: it compares the cumulative distribution with a Gaussian's, weighting the tails. Its P value is a table approximation. P ≥ 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality. Not tested (the test needs at least 8 values that aren't all identical): “Low”, “High”, “Sparse”.",
   "analyzed": {
    "sets": [
     {
@@ -10024,7 +10024,7 @@
     "n": 4
    }
   ],
-  "notes": "Kolmogorov–Smirnov test per column: it compares the cumulative distribution with a Gaussian's, using only the largest discrepancy, so it is the least sensitive of the four tests. The mean and SD are estimated from the same sample, which makes the P value anti-conservative (the proper test with estimated parameters is Lilliefors); Prism does the same, so Titer matches Prism. P > 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality. KS is weak at small n — a non-significant result on a small sample is weak evidence for normality.",
+  "notes": "Kolmogorov–Smirnov test per column: it compares the cumulative distribution with a Gaussian's, using only the largest discrepancy, so it is the least sensitive of the four tests. The mean and SD are estimated from the same sample, which makes the P value anti-conservative (the proper test with estimated parameters is Lilliefors); Prism does the same, so Titer matches Prism. P ≥ 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality. KS is weak at small n — a non-significant result on a small sample is weak evidence for normality.",
   "analyzed": {
    "sets": [
     {
@@ -59042,7 +59042,7 @@
     "n": 4
    }
   ],
-  "notes": "Shapiro–Wilk test per column. P > 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality. Not tested (the test needs 3 to 5000 values that aren't all identical): “B”, “C”.",
+  "notes": "Shapiro–Wilk test per column. P ≥ 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality. Not tested (the test needs 3 to 5000 values that aren't all identical): “B”, “C”.",
   "analyzed": {
    "sets": [
     {
@@ -59303,7 +59303,7 @@
     "p": 0.9994049611
    }
   ],
-  "notes": "Each group's hazard ratio to A's (R's survival package, coxph; Efron's method for tied times; Wald 95% intervals). A ratio above 1: that group's events come sooner. A small proportional hazards P (cox.zph, scaled Schoenfeld residuals) warns that a ratio changes over time. Warning: the model did not converge (a group without an event, or with only events, has no finite hazard ratio): its ratios, intervals and Wald test can't be relied on.",
+  "notes": "Each group's hazard ratio to A's (R's survival package, coxph; Efron's method for tied times; Wald 95% intervals). A ratio above 1: that group's events come sooner. A small proportional hazards P (cox.zph, scaled Schoenfeld residuals) warns that a ratio changes over time. Warning: the model did not converge (a group with only events, or its events all before another's, has no finite hazard ratio): its ratios, intervals and Wald test can't be relied on.",
   "analyzed": {
    "sets": [
     {

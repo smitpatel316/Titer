@@ -303,6 +303,7 @@ const OPTIONAL_OPTIONS = {
   flowPopulationId: "text", flowPopulationIds: "texts",
   palette: "palette", series: "styles", points: "pointStyles", outlineColor: "color", pointOutlineColor: "color", errorColor: "color",
   legend: "place", note: "place", refLines: "refLines", drawings: "drawings", sets: "texts", sigShifts: "shifts",
+  sigEnds: "boolean",
   xNumberFormat: "numberFormat", yNumberFormat: "numberFormat", y2NumberFormat: "numberFormat",
 } as const satisfies Record<OptionalOption, keyof typeof READ_OPTION>;
 // A graph's links to its analyses (FF-F13): the graph options that name a
@@ -726,6 +727,7 @@ function readPointStyles(v: unknown): Record<string, PointStyle> | undefined {
 const READ_OPTION = {
   number: (v: unknown) => (isFiniteNumber(v) ? v : undefined),
   text: (v: unknown) => (typeof v === "string" ? v : undefined),
+  boolean: (v: unknown) => (typeof v === "boolean" ? v : undefined),
   texts: (v: unknown) => {
     // A graph's significance pairs, keeping the usable ones (M6): one bad
     // entry used to drop the whole list.

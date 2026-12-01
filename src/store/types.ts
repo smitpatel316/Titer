@@ -347,7 +347,9 @@ export interface GraphOptions {
   sigAnalysisIds?: string[];
   sigPairs?: string[];
   sigDisplay: Choice<"sigDisplay">;
-  sigEnds: boolean;
+  // Absent means ends on: a file from before brackets could lose them (and a
+  // new graph) reads clean instead of "updated" for a key it never had.
+  sigEnds?: boolean;
   // Compact Letter Display format (see GRAPH_CHOICES above for the option
   // sets): where the letters sit, their direction, their identifiers, their
   // font family, their size in px, their color, and whether the size is
@@ -571,7 +573,6 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
   groupLayout: "interleaved",
   rowsAt: "order",
   sigDisplay: "stars",
-  sigEnds: true,
   lettersLocation: "above",
   lettersDirection: "auto",
   lettersIdentifier: "lower",

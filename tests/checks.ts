@@ -8048,6 +8048,7 @@ check("a shape drawn by hand with a tool becomes a drawing of its kind, at the v
   deepStrictEqual((["select", "line", "arrow", "rect", "ellipse", "text"] as const).map(drawMode), [
     undefined,
     "drawline",
+    "drawline",
     "drawrect",
     "drawcircle",
     false,
