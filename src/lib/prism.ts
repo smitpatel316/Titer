@@ -1417,7 +1417,7 @@ export async function convertPrism(
       helixType = "column";
       issues.push({
         severity: "warning",
-        message: `${displayName}: Prism nested tables import as Column — there is no convert-to-Nested in Titer yet; make a new Nested table (Table ▸ New Table ▸ Nested) with the same groups, subgroups and replicates, then copy the values across.`,
+        message: `${displayName}: Prism nested tables import as Column — convert it back with Table ▸ Convert Imported Nested Table… (each “Group_1” subcolumn regroups into its group), or with the titer_convert_nested_import tool.`,
       });
     } else {
       helixType = "column";
