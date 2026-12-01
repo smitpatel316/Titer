@@ -46,6 +46,7 @@ import { ReanalysisDialog } from "../views/analyses/re-analysis-dialog";
 import { WandDialog } from "./wand-dialog";
 import { SimulateDataDialog } from "./simulate-data-dialog";
 import { ConvertToNestedDialog } from "./convert-to-nested-dialog";
+import { ConvertNestedImportDialog } from "./convert-nested-import-dialog";
 import { SampleSizePowerDialog } from "./sample-size-power-dialog";
 import { CloneGraphDialog } from "./clone-graph-dialog";
 import { SavedLayoutsDialog } from "./saved-layouts-dialog";
@@ -275,6 +276,8 @@ export function AppShell() {
       <SimulateDataDialog />
 
       <ConvertToNestedDialog />
+
+      <ConvertNestedImportDialog />
 
       <SampleSizePowerDialog />
 

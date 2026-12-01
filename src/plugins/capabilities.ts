@@ -114,15 +114,28 @@ export function checkCapability(granted: readonly PluginPermission[], command: s
       allowed: false,
       reason:
         `This plugin cannot ${COMMAND_DESCRIPTIONS[command as TiterCommand]} — ` +
-        `that needs the “${needed}” permission, which was not granted when the plugin was enabled.`,
+        `that needs the “${needed}” permission, which was not granted when the plugin was enabled. ` +
+        `Re-enable the plugin and tick “${needed}” to allow it.`,
     };
   }
   return { allowed: true };
 }
 
+/**
+ * The machine-readable kind of a capability denial (2.0.17 L1). The
+ * denial reason above is the human-readable form; this code is what
+ * crosses the frame bridge (isolation-view.tsx posts it, the frame
+ * script names the rejection after it), so plugin code can tell a
+ * denied permission from a down server — a denial must never read as
+ * a network failure.
+ */
+export const CAPABILITY_DENIED_CODE = "capability-denied";
+
 /** Thrown (or returned as an error outcome) when plugin code reaches for a
  *  command outside its granted capabilities. */
 export class CapabilityDeniedError extends Error {
+  /** The machine-readable kind — see CAPABILITY_DENIED_CODE. */
+  readonly code = CAPABILITY_DENIED_CODE;
   constructor(
     readonly command: string,
     readonly reason: string,
@@ -130,6 +143,16 @@ export class CapabilityDeniedError extends Error {
     super(reason);
     this.name = "CapabilityDeniedError";
   }
+}
+
+/** Whether an error is a capability denial: a CapabilityDeniedError, or
+ *  a plain Error carrying the name — the form a denial takes after the
+ *  frame bridge recreates it (public/plugin-isolation.js), where the
+ *  class does not survive postMessage. Anything else — a transport
+ *  failure, a validation error — is not a denial. */
+export function isCapabilityDeniedError(err: unknown): err is CapabilityDeniedError {
+  if (err instanceof CapabilityDeniedError) return true;
+  return typeof err === "object" && err !== null && (err as { name?: unknown }).name === "CapabilityDeniedError";
 }
 
 /** The throwing form of `checkCapability`, for call sites that treat a

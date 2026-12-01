@@ -1,0 +1,109 @@
+// Convert Imported Nested Table (Plane seq 305): a Prism nested table
+// imported as Column — its subcolumns flattened into "Group_1",
+// "Group_2"… names — regroups into a real Nested table, the stem becoming
+// the group, the numeric suffix the subgroup, the rows the replicates.
+// Nothing to choose: the shape comes from the importer's naming, so the
+// sheet only confirms what will happen, then converts. A table that
+// doesn't match the shape shows the plain-language reason instead, and
+// the generic Table ▸ Convert to Nested… still applies to it.
+//
+// Seq 397/429: a plain fixed overlay, NOT the shared Dialog component —
+// the native dialog element takes no pointer events on Mac WebKit, so this
+// sheet is normal DOM buttons, which take clicks everywhere else in the
+// app. The overlay sits above the app's own layers (z-50; the app's
+// highest is z-30) and the backdrop eats clicks behind it, so the page
+// behind stays inert while the sheet stands.
+import * as React from "react";
+import { Button } from "../ui/controls";
+import { useProjectStore } from "../store/use-project-store";
+import { nestedImportShape } from "../views/tables/table-data";
+
+export function ConvertNestedImportDialog() {
+  const { selector, closeSelector, nodes, convertNestedImportToNested } = useProjectStore();
+  const tableId = selector?.kind === "convert-nested-import" ? selector.tableId : null;
+  const table = tableId ? nodes[tableId] : undefined;
+  const [error, setError] = React.useState<string | null>(null);
+  const panelRef = React.useRef<HTMLDivElement>(null);
+
+  // Fresh error state whenever the sheet opens on a (different) table.
+  React.useEffect(() => {
+    if (!tableId) return;
+    setError(null);
+  }, [tableId]);
+
+  // Focus the panel when the sheet opens, so Escape/Return work at once.
+  React.useEffect(() => {
+    if (tableId) panelRef.current?.focus();
+  }, [tableId]);
+
+  if (!tableId || !table || table.type !== "table" || table.tableType !== "column" || !table.data) return null;
+  const shape = nestedImportShape(table.data.columns);
+  const rows = table.data.rows.length;
+  const problem = table.frozen
+    ? `Table “${table.name}” is frozen — unfreeze it before converting it.`
+    : "error" in shape
+      ? shape.error
+      : rows === 0
+        ? "The table has no rows to convert."
+        : null;
+  const groups = "error" in shape ? [] : shape.groups;
+  const subgroups = "error" in shape ? [] : shape.subgroups;
+
+  const convert = () => {
+    if (problem) return;
+    setError(null);
+    try {
+      convertNestedImportToNested(tableId);
+      closeSelector();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={closeSelector}>
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="convert-nested-import-title"
+        className="w-[520px] rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator outline-none"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            closeSelector();
+          } else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
+            e.preventDefault();
+            convert();
+          }
+        }}
+      >
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1">
+            <h2 id="convert-nested-import-title" className="text-large-strong">
+              Convert Imported Nested Table
+            </h2>
+            <p className="text-regular text-secondary">
+              {error ?? problem ?? (
+                <>
+                  This looks like a Prism nested table imported as Column: {groups.length} groups (
+                  {groups.join(", ")}) × {subgroups.length} subgroups ({subgroups.join(", ")}) × {rows} replicates.
+                  Each “Group_1” subcolumn becomes subgroup 1 of its group, and the {rows} rows become the{" "}
+                  {rows === 1 ? "replicate" : "replicates"} — every value stays where Prism put it.
+                </>
+              )}
+            </p>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button onClick={closeSelector}>Cancel</Button>
+            <Button variant="accent" disabled={!!problem} onClick={convert}>
+              Convert
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

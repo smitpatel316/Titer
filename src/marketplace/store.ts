@@ -239,7 +239,11 @@ export class MarketplaceStore {
     try {
       actual = await sha256Hex(bytes);
     } catch (err) {
-      return { errors: [`Could not verify “${listing.name}” ${targetVersion}: ${err instanceof Error ? err.message : String(err)}`] };
+      return {
+        errors: [
+          `Could not verify “${listing.name}” ${targetVersion}: ${err instanceof Error ? err.message : String(err)}`,
+        ],
+      };
     }
     if (actual.toLowerCase() !== entry.sha256.trim().toLowerCase()) {
       return {
@@ -268,7 +272,13 @@ export class MarketplaceStore {
     }
     const manifestVersion = parseSemver(manifest.version);
     const target = parseSemver(targetVersion);
-    if (!manifestVersion || !target || manifestVersion.major !== target.major || manifestVersion.minor !== target.minor || manifestVersion.patch !== target.patch) {
+    if (
+      !manifestVersion ||
+      !target ||
+      manifestVersion.major !== target.major ||
+      manifestVersion.minor !== target.minor ||
+      manifestVersion.patch !== target.patch
+    ) {
       return {
         errors: [
           `Refusing to install “${listing.name}” ${targetVersion}: the download is version ${manifest.version}, not ${targetVersion}. The file may be mislabelled or tampered with.`,
@@ -311,6 +321,10 @@ export class MarketplaceStore {
   /**
    * Finish the enable review: the user has seen the permission lines and
    * granted a subset. Grants outside the manifest are rejected by the loader.
+   * A silent zero-grant enable is refused too (2.0.17 L1) unless the
+   * caller passes `{ allowZeroGrants: true }` — the review UI passes
+   * that only after the user confirms the zero-grant warning, so the
+   * loader is the enforcement point no caller can bypass silently.
    *
    * Diff (5) mount: once the record is enabled, launch the plugin's
    * Isolation frame from the entry source persisted on the record (seq
@@ -323,8 +337,12 @@ export class MarketplaceStore {
    * (`src/plugins/plugin-host-view.tsx`) and passed to
    * `interceptPluginCall` when the frame posts a call.
    */
-  confirmEnable(id: string, granted: readonly PluginPermission[]): PluginRecord {
-    const record = this.loader.confirmEnable(this.requireInstalled(id), granted, this.appVersion);
+  confirmEnable(
+    id: string,
+    granted: readonly PluginPermission[],
+    opts: { allowZeroGrants?: boolean } = {},
+  ): PluginRecord {
+    const record = this.loader.confirmEnable(this.requireInstalled(id), granted, this.appVersion, opts);
     this.installed.set(id, record);
     this.persistInstalled();
     if (record.entrySource !== undefined) {
@@ -506,6 +524,10 @@ export class MarketplaceStore {
     if (wasEnabled) {
       try {
         this.requestEnable(id);
+        // No allowZeroGrants here (2.0.17 L1): a plugin previously
+        // enabled with nothing ticked stays installed-but-disabled
+        // after the update, and the user re-enables it through the
+        // review step — it must never silently re-enable with nothing.
         this.confirmEnable(id, record.grantedPermissions);
       } catch {
         // The new version stays installed-but-disabled; the user re-enables it.

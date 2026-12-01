@@ -71,12 +71,14 @@ import {
   sharedTemplateName,
   sharedTemplatesForFolder,
   shouldShowWelcome,
+  shouldShowWelcomeOnNewWindow,
   templateById,
   templateFolderLabel,
   templateForGraph,
   type BuiltInTemplate,
   type TemplateFolder,
 } from "../src/lib/templates";
+import { projectItems } from "../src/menus";
 import {
   GUIDE_STEPS,
   GUIDE_SUPPORT_EMAIL,
@@ -222,6 +224,7 @@ import {
   columnsDeleted,
   columnsInserted,
   convertColumnToNested,
+  convertNestedImportToNested,
   convertCommaDecimals,
   copiedCellsFor,
   defaultPasteSpecialOptions,
@@ -234,6 +237,7 @@ import {
   insertColumns,
   insertRows,
   loadSavedPasteSpecialOptions,
+  nestedImportShape,
   newGroupedTable,
   newNestedTable,
   newTable,
@@ -502,6 +506,7 @@ import { checkForUpdates, checkForUpdatesDaily, type UpdateDeps } from "../src/u
 import { graphAlertsFor, offScaleCount, tracesHaveErrorBars } from "../src/lib/graph-alerts";
 import {
   defaultSaveFolder,
+  DEFAULT_NEW_GRAPH_DEFAULTS,
   lengthInUnit,
   lengthToInches,
   loadDefaultLocations,
@@ -670,7 +675,7 @@ import { familyEntries, goToSheetEntries, linkedSheetIds, pingPongTarget, pushHi
 import { repointCandidates } from "../src/lib/repoint-analysis";
 import { addMonteCarloHistogram } from "../src/views/graphs/monte-carlo-histogram";
 import { addGeneratedCurves } from "../src/views/graphs/generated-curves";
-import { runPluginGates, scanPluginJsCode, scanPluginRCodeExtended } from "../src/plugins/gates";
+import { runPluginGates, scanPluginJsCode, scanPluginRCodeExtended, scanPluginRCodeRuntime } from "../src/plugins/gates";
 import { computeSafetyScorecard } from "../src/plugins/scorecard";
 import { grantSubsetIsValid, permissionChoices, splitGrant } from "../src/plugins/review";
 import { checkPluginCommand, dispatchPluginCommand } from "../src/plugins/ipc-guard";
@@ -1508,7 +1513,13 @@ check("ui polish: marketplace dialog uses the reference Section, wide size, sele
   ok(dialog.includes("ring-1 ring-accent"), "expanded card shows the selection ring");
   ok(dialog.includes("hover:bg-separator"), "card headers highlight on hover");
   ok(dialog.includes("statusParts.join("), "card metadata is split into scannable lines");
-  ok(dialog.includes("Checkbox"), "review step uses the shared Checkbox");
+  // 2.0.17 (L2): the review-step checkbox lives in PermissionGrantRow now —
+  // the row renders the registry label, the dialog only maps permissions
+  // through it. The shared-Checkbox intent is unchanged, just relocated.
+  const grantRow = readFileSync("src/components/permission-grant-row.tsx", "utf8");
+  ok(dialog.includes("PermissionGrantRow"), "review step renders the permission grant row");
+  ok(grantRow.includes("Checkbox"), "review step uses the shared Checkbox");
+  ok(!grantRow.includes("<input"), "no raw checkbox in the grant row");
   ok(!dialog.includes("<input"), "no raw inputs in the dialog");
   ok(dialog.includes('<p role="alert" className="text-regular text-red-600">'), "error is the reference error pattern");
 });
@@ -5669,6 +5680,18 @@ const mcpLaggingHarness = (withRevisionWait: boolean) => {
         type: "convertTableToNested",
         id,
         data: convertColumnToNested(node.data!, spec),
+        label: "Convert to Nested",
+      });
+    },
+    convertNestedImportToNested: (id) => {
+      const node = s.nodes[id];
+      if (!node || node.type !== "table") throw new Error(`no table with id “${id}” in this project.`);
+      if (node.tableType !== "column") throw new Error(`only a Column table converts to Nested.`);
+      if (node.frozen) throw new Error(`table “${node.name}” is frozen — unfreeze it before converting it.`);
+      dispatch({
+        type: "convertTableToNested",
+        id,
+        data: convertNestedImportToNested(node.data!),
         label: "Convert to Nested",
       });
     },
@@ -13259,6 +13282,217 @@ check("convert-450: a Column table converts to Nested via the store action AND v
   ok(dialog.includes("convertTableToNested"), "convert dialog must call the store action");
 });
 
+// ── Imported-nested → Nested conversion (seq 305) ────────────────────────
+// A Prism nested table imports as Column with its subcolumns flattened
+// into names — "Group A_1", "Group A_2", "Group A_3" (the .prism
+// importer's subcolumnNames) — and seq 450's generic convert would make
+// each one a group of its own, losing the structure Prism meant: 2 groups
+// × 3 subgroups × 3 replicates. The re-nest inverts the flattening: the
+// stem is the group, the numeric suffix the subgroup, the rows the
+// replicates — row r holds replicate r+1 of every subgroup. The pin
+// drives the same conversion through the pure function, the store action
+// AND the MCP tool and requires identical results — plus the import
+// message naming the convert, and write_table accepting the converted
+// columns while still refusing the flat import names as Nested.
+const convert305Import = (): TableData => ({
+  columns: ["Title", "Group A_1", "Group A_2", "Group A_3", "Group B_1", "Group B_2", "Group B_3"],
+  rows: [
+    ["r1", "10", "11", "12", "20", "21", "22"],
+    ["r2", "30", "31", "32", "40", "41", "42"],
+    ["r3", "50", "51", "52", "60", "61", "62"],
+  ],
+  excluded: ["0,1", "1,2"], // "10" and "31" stay excluded, in their new slots
+});
+
+check("convert-305: an imported Prism nested table re-nests to Nested via the pure function, the store action AND MCP identically", async () => {
+  // Shape detection: the importer's flattening, and nothing else.
+  deepStrictEqual(nestedImportShape(convert305Import().columns), {
+    groups: ["Group A", "Group B"],
+    subgroups: ["1", "2", "3"],
+  });
+  ok("error" in nestedImportShape(["Title", "A", "B"]), "plain datasets are not an imported nested table");
+  ok("error" in nestedImportShape(["Title"]), "a title-only table is not an imported nested table");
+  ok(
+    "error" in nestedImportShape(["Title", "A_1", "A_2", "B_1"]),
+    "ragged suffix sets are not an imported nested table",
+  );
+  ok(
+    "error" in nestedImportShape(["Title", "A_1", "B_1", "A_2", "B_2"]),
+    "interleaved subcolumns are not an imported nested table — each group's subcolumns must sit together",
+  );
+  ok(
+    "error" in nestedImportShape(["Title", "A:1_1", "A:1_2"]),
+    "a stem holding “:” is not an imported nested table",
+  );
+  ok(
+    "error" in nestedImportShape(["Title", "A_MEAN", "A_SD", "A_N", "B_MEAN", "B_SD", "B_N"]),
+    "summary suffixes are not subgroups",
+  );
+
+  // Pure re-nest: 2 groups × 3 subgroups × 3 replicates, values in place.
+  const t = convertNestedImportToNested(convert305Import());
+  deepStrictEqual(t.columns, [
+    "Title",
+    "Group A:1:R1",
+    "Group A:1:R2",
+    "Group A:1:R3",
+    "Group A:2:R1",
+    "Group A:2:R2",
+    "Group A:2:R3",
+    "Group A:3:R1",
+    "Group A:3:R2",
+    "Group A:3:R3",
+    "Group B:1:R1",
+    "Group B:1:R2",
+    "Group B:1:R3",
+    "Group B:2:R1",
+    "Group B:2:R2",
+    "Group B:2:R3",
+    "Group B:3:R1",
+    "Group B:3:R2",
+    "Group B:3:R3",
+  ]);
+  deepStrictEqual([t.groups, t.subgroups, t.replicates], [2, 3, 3]);
+  // Row (subgroup j, replicate r): the value that sat at source row r of
+  // stem-suffix (group, subgroup j); a row title repeats down its
+  // subgroup block, naming the replicate it holds.
+  deepStrictEqual(t.rows[0], ["r1", "10", null, null, null, null, null, null, null, null, "20", null, null, null, null, null, null, null, null]);
+  deepStrictEqual(t.rows[1], ["r2", null, "30", null, null, null, null, null, null, null, null, "40", null, null, null, null, null, null, null]);
+  deepStrictEqual(t.rows[2], ["r3", null, null, "50", null, null, null, null, null, null, null, null, "60", null, null, null, null, null, null]);
+  deepStrictEqual(t.rows[3], ["r1", null, null, null, "11", null, null, null, null, null, null, null, null, "21", null, null, null, null, null]);
+  deepStrictEqual(t.rows[4], ["r2", null, null, null, null, "31", null, null, null, null, null, null, null, null, "41", null, null, null, null]);
+  deepStrictEqual(t.rows[5], ["r3", null, null, null, null, null, "51", null, null, null, null, null, null, null, null, "61", null, null, null]);
+  deepStrictEqual(t.rows[6], ["r1", null, null, null, null, null, null, "12", null, null, null, null, null, null, null, null, "22", null, null]);
+  deepStrictEqual(t.rows[7], ["r2", null, null, null, null, null, null, null, "32", null, null, null, null, null, null, null, null, "42", null]);
+  deepStrictEqual(t.rows[8], ["r3", null, null, null, null, null, null, null, null, "52", null, null, null, null, null, null, null, null, "62"]);
+  deepStrictEqual(t.excluded, ["0,1", "4,5"]); // "10" stays put; "31" moves to row 4, column 5
+  // Refusals name the problem instead of dropping or inventing values.
+  throws(() => convertNestedImportToNested({ columns: ["Title", "A", "B"], rows: [["r1", "1", "2"]] }), /imported nested table/);
+  throws(
+    () => convertNestedImportToNested({ columns: ["Title", "A_1", "A_2", "B_1"], rows: [["r1", "1", "2", "3"]] }),
+    /same subgroups/,
+  );
+  throws(
+    () => convertNestedImportToNested({ columns: ["Title", "A_1", "A_2"], rows: [] }),
+    /at least one row/,
+  );
+  // A source column's width / decimals carry to all of its new sub-columns.
+  const carried2 = convertNestedImportToNested({
+    columns: ["Title", "A_1", "A_2"],
+    rows: [["r1", "1", "2"]],
+    widths: { A_1: 120 },
+    decimals: { A_2: 2 },
+  });
+  deepStrictEqual(carried2.widths, { "A:1:R1": 120 });
+  deepStrictEqual(carried2.decimals, { "A:2:R1": 2 });
+
+  // Store action vs MCP, on identical source tables: identical results.
+  const importColumns = ["", "Group A_1", "Group A_2", "Group A_3", "Group B_1", "Group B_2", "Group B_3"];
+  const importRows = [
+    ["r1", "10", "11", "12", "20", "21", "22"],
+    ["r2", "30", "31", "32", "40", "41", "42"],
+    ["r3", "50", "51", "52", "60", "61", "62"],
+  ];
+  const viaStore = mcpLaggingHarness(true);
+  const madeStore = await viaStore.run("job-305-store-table", "create-table", {
+    table_type: "column",
+    columns: importColumns,
+    rows: importRows,
+  });
+  const storeId = (madeStore.result as { table_id: string }).table_id;
+  // The fixture carries exclusions ("10" and "31") — create-table takes
+  // none, so exclude the same cells here; the conversion must remap
+  // them to ["0,1", "4,5"] on every path, like the pure function.
+  await viaStore.run("job-305-store-exclude", "edit-table", {
+    table_id: storeId,
+    op: "exclude-cells",
+    cells: ["0,1", "1,2"],
+  });
+  viaStore.deps.actions!.convertNestedImportToNested(storeId);
+  viaStore.sync();
+  const storeNode = viaStore.state().nodes[storeId]!;
+
+  const viaMcp = mcpLaggingHarness(true);
+  const madeMcp = await viaMcp.run("job-305-mcp-table", "create-table", {
+    table_type: "column",
+    columns: importColumns,
+    rows: importRows,
+  });
+  const mcpId = (madeMcp.result as { table_id: string }).table_id;
+  await viaMcp.run("job-305-mcp-exclude", "edit-table", {
+    table_id: mcpId,
+    op: "exclude-cells",
+    cells: ["0,1", "1,2"],
+  });
+  const converted = await viaMcp.run("job-305-mcp-convert", "convert-nested-import", { table_id: mcpId });
+  strictEqual((converted.result as { table_type: string }).table_type, "Nested");
+  deepStrictEqual(
+    (converted.result as { groups: number; subgroups: number; replicates: number }).groups,
+    2,
+  );
+  const mcpNode = viaMcp.state().nodes[mcpId]!;
+  strictEqual(mcpNode.tableType, "nested");
+  strictEqual(storeNode.tableType, "nested");
+  deepStrictEqual(mcpNode.data, storeNode.data);
+  deepStrictEqual(mcpNode.data, t);
+
+  // The MCP path refuses what the pure function refuses: a table that is
+  // no longer Column, and a Column table that isn't an imported nested one.
+  await rejects(
+    viaMcp.run("job-305-mcp-again", "convert-nested-import", { table_id: mcpId }),
+    /only a Column table/,
+  );
+  const madePlain = await viaMcp.run("job-305-mcp-plain-table", "create-table", {
+    table_type: "column",
+    columns: ["", "A", "B"],
+    rows: [["r1", "1", "2"]],
+  });
+  const plainId = (madePlain.result as { table_id: string }).table_id;
+  await rejects(
+    viaMcp.run("job-305-mcp-plain", "convert-nested-import", { table_id: plainId }),
+    /imported nested table/,
+  );
+
+  // write_table: the flat import names are still refused as Nested (the
+  // validator's job), while the converted columns write fine.
+  const madeNested = await viaMcp.run("job-305-mcp-nested-table", "create-table", {
+    table_type: "nested",
+    columns: ["", ...t.columns.slice(1)],
+    rows: t.rows,
+  });
+  const nestedId = (madeNested.result as { table_id: string }).table_id;
+  await rejects(
+    viaMcp.run("job-305-mcp-write-flat", "write-table", {
+      table_id: nestedId,
+      columns: ["", "Group A_1", "Group A_2"],
+      rows: [["r1", "1", "2"]],
+    }),
+    /Group:Subgroup:R1/,
+  );
+  const rewritten = await viaMcp.run("job-305-mcp-write-nested", "write-table", {
+    table_id: nestedId,
+    columns: ["", ...t.columns.slice(1)],
+    rows: t.rows,
+  });
+  strictEqual((rewritten.result as { rows: number }).rows, 9);
+
+  // Wiring: the Table menu offers the import convert, the dialog is a
+  // plain fixed overlay (seq 397/429), and the import report names the
+  // convert instead of the manual path that never existed.
+  const menu = readFileSync("src/app-menu.ts", "utf8");
+  ok(menu.includes('text: "Convert Imported Nested Table…"'), "Table menu must offer Convert Imported Nested Table…");
+  ok(menu.includes('openSelector({ kind: "convert-nested-import"'), "menu must open the convert-nested-import selector");
+  const dialog = readFileSync("src/components/convert-nested-import-dialog.tsx", "utf8");
+  ok(dialog.includes("fixed inset-0"), "import convert dialog must be a plain fixed overlay");
+  ok(!dialog.includes("<dialog") && !dialog.includes("showModal"), "import convert dialog must not use a native <dialog>");
+  ok(dialog.includes("convertNestedImportToNested"), "import convert dialog must call the store action");
+  const prism = readFileSync("src/lib/prism.ts", "utf8");
+  ok(prism.includes("Table ▸ Convert Imported Nested Table…"), "nested import message must name the import convert");
+  ok(!prism.includes("there is no convert-to-Nested in Titer yet"), "nested import message must not claim there is no convert");
+  const pzfx = readFileSync("src/lib/pzfx.ts", "utf8");
+  ok(!pzfx.includes("There is no convert-to-Nested in Titer yet"), "pzfx comment must not claim there is no convert");
+});
+
 check("renaming a subgroup renames it within its group only", () => {
   const t = renameSubgroup(nested(), "A", "S1", "Mouse 1");
   deepStrictEqual(t.columns.slice(1, 5), ["A:Mouse 1:R1", "A:Mouse 1:R2", "A:S2:R1", "A:S2:R2"]);
@@ -14680,6 +14914,106 @@ check("residual plots follow Prism's four plots (TITER-45)", () => {
   const [legacyTrace] = legacyFig.data as { x: number[]; y: number[] }[];
   close(legacyTrace.x, [1, 2, 3, 4], "legacy-x X (table X)");
   close(legacyTrace.y, residuals, "legacy-x Y (residual)");
+});
+
+// TITER-45 follow-up (weighted residuals): Prism's residual plots all show
+// the weighted residual under unequal weighting ("If you choose unequal
+// weighting, the residual plots all show the weighted residual, not the
+// actual residual"). The old build fit unweighted and plotted raw residuals
+// whatever the weighting. Weighted residual = √w·e for the weight w — for
+// 1/Y², the residual divided by Y.
+check("residual plots show the weighted residual under weighting (TITER-45 follow-up)", () => {
+  const data = readTable({
+    columns: ["Title", "X", "Y"],
+    rows: [
+      ["", "1", "2.1"],
+      ["", "2", "3.9"],
+      ["", "3", "6.2"],
+      ["", "4", "7.8"],
+    ],
+  });
+  // WLS with weights 1/Y²: slope 1.9359264654266064, intercept
+  // 0.14982377019320423; predicted [2.08575…, 4.02167…, 5.95760…, 7.89352…];
+  // weighted residuals [0.0067856…, −0.0311991…, 0.0390962…, −0.0119909…].
+  const predicted = [2.0857502356198108, 4.021676701046418, 5.957603166473024, 7.89352963189963];
+  const weighted = [0.006785602085804416, -0.031199154114465954, 0.03909626347209295, -0.011990978448670541];
+  const close = (got: number[], want: number[], what: string) => {
+    strictEqual(got.length, want.length, `${what}: length ${got.length}, want ${want.length}`);
+    got.forEach((v, i) => ok(Math.abs(v - want[i]) < 1e-9, `${what}[${i}]: got ${v}, want ${want[i]}`));
+  };
+  const build = (
+    residualsAs: "predicted" | "homoscedasticity" | "qq" | "row" | "x",
+    residualsWeights: "none" | "1/y" | "1/y2" | "1/x" | "1/x2" = "none",
+  ) => {
+    const options = { ...newGraphOptions("residuals"), residualsAs, residualsWeights };
+    return GRAPHS["residuals"].build(plotColumns(data, "residuals", options, "xy"), options, paintOf(options, 1));
+  };
+  // The Format panel offers the weighting, and MCP validates it.
+  const sections = readFileSync("src/views/graphs/format-sections.tsx", "utf8");
+  ok(sections.includes("Weighting"), "residual-plot Format panel has no Weighting choice");
+  const mcp = readFileSync("src/store/mcp-graphs.ts", "utf8");
+  ok(mcp.includes('residualsWeights: "residualsWeights"'), "MCP choice map has no residualsWeights");
+  const predFig = build("predicted", "1/y2");
+  const [predTrace] = predFig.data as { x: number[]; y: number[] }[];
+  close(predTrace.x, predicted, "weighted residual-plot X (predicted Y)");
+  close(predTrace.y, weighted, "weighted residual-plot Y (weighted residual)");
+  const homoFig = build("homoscedasticity", "1/y2");
+  const [homoTrace] = homoFig.data as { x: number[]; y: number[] }[];
+  close(homoTrace.x, predicted, "weighted homoscedasticity X (predicted Y)");
+  close(homoTrace.y, weighted.map(Math.abs), "weighted homoscedasticity Y (|weighted residual|)");
+  const rowFig = build("row", "1/y2");
+  const [rowTrace] = rowFig.data as { x: number[]; y: number[] }[];
+  close(rowTrace.x, [1, 2, 3, 4], "weighted row-number X");
+  close(rowTrace.y, weighted, "weighted row-number Y (weighted residual)");
+  const qqFig = build("qq", "1/y2");
+  const [qqPointsTrace, qqLine] = qqFig.data as { x: number[]; y: number[] }[];
+  // Actual weighted residuals on X, in rank order; predicted ones on Y:
+  // their mean is 0.000672933248690217 and sample SD 0.029943956753308847.
+  close(qqPointsTrace.x, [-0.031199154114465954, -0.011990978448670541, 0.006785602085804416, 0.03909626347209295], "weighted QQ X");
+  close(
+    qqPointsTrace.y,
+    [-0.03377307884848461, -0.008868390085760871, 0.010214256583141304, 0.03511894534586504],
+    "weighted QQ Y (predicted weighted residual)",
+  );
+  deepStrictEqual(qqLine.y, qqLine.x);
+  // The legacy "x" mode shows the weighted residual too, against the table's X.
+  const legacyFig = build("x", "1/y2");
+  const [legacyTrace] = legacyFig.data as { x: number[]; y: number[] }[];
+  close(legacyTrace.x, [1, 2, 3, 4], "weighted legacy-x X (table X)");
+  close(legacyTrace.y, weighted, "weighted legacy-x Y (weighted residual)");
+  // No weighting: the plain OLS fit and raw residuals, exactly as before.
+  const plainFig = build("predicted");
+  const [plainTrace] = plainFig.data as { x: number[]; y: number[] }[];
+  close(plainTrace.x, [2.09, 4.03, 5.97, 7.91], "unweighted residual-plot X (predicted Y)");
+  close(plainTrace.y, [0.01, -0.13, 0.23, -0.11], "unweighted residual-plot Y (raw residual)");
+});
+
+// TITER-45 follow-up (normality-test → QQ plot wiring): a normality test's
+// results offer a QQ plot of the tested data, as Prism's normality test
+// opens its QQ plot. The old build had no path from the results sheet to
+// the graph — the QQ plot existed only as a standalone graph from the table.
+check("a normality test's results offer a QQ plot of the tested data (TITER-45 follow-up)", () => {
+  const results = readFileSync("src/views/analyses/analysis-results-view.tsx", "utf8");
+  ok(results.includes("onCreateQQPlot"), "results view has no QQ-plot action prop");
+  ok(results.includes("QQ plot"), "results view has no QQ plot button");
+  const wiring = readFileSync("src/views/analyses/analysis-view.tsx", "utf8");
+  ok(
+    wiring.includes('createGraph(node.parentId!, "qq-plot")'),
+    "analysis view never creates a QQ-plot graph from the source table",
+  );
+  ok(wiring.includes("onCreateQQPlot"), "analysis view never passes the QQ-plot action to the results view");
+  ok(wiring.includes("setActiveNode(id)"), "analysis view never opens the created QQ-plot graph");
+  // The wiring is gated on the tables that offer both: a QQ plot is offered
+  // exactly on Column and Multiple Variables tables — the tables offering
+  // the Shapiro-Wilk test.
+  const qqTables = (Object.keys(GRAPH_OPTIONS_BY_TABLE) as (keyof typeof GRAPH_OPTIONS_BY_TABLE)[]).filter((t) =>
+    GRAPH_OPTIONS_BY_TABLE[t].some((o) => o.value === "qq-plot"),
+  );
+  deepStrictEqual(qqTables, ["column", "multiple"]);
+  for (const t of ["column", "multiple"] as const)
+    ok(analysisTypesOfferedForTable(t).includes("shapiro-wilk"), `Shapiro-Wilk not offered on ${t} tables`);
+  for (const t of ["xy", "grouped", "nested", "survival", "contingency", "parts-of-whole"] as const)
+    ok(!analysisTypesOfferedForTable(t).includes("shapiro-wilk"), `Shapiro-Wilk wrongly offered on ${t} tables`);
 });
 
 // v1.5.0 m15 (plan 05): the runner's ROC points are one row per threshold
@@ -43285,7 +43619,14 @@ check("cancelling the Shapiro-Wilk check stops R and reports nothing", async () 
       columns: ["Title", "A"],
       rows: [["", "1.1"], ["", "2.3"], ["", "1.9"], ["", "3.2"], ["", "2.8"], ["", "1.5"], ["", "2.1"], ["", "3.0"]],
     };
-    const hung = evalNamedVector("while(TRUE){}", { timeoutMs: 120_000, graceMs: 1_000 }).catch(() => {});
+    // The occupier only has to keep R busy until the abort ~500 ms below —
+    // but a 120 s budget left a hung eval (and its watchdog grace) armed
+    // across ~2 minutes of later checks if the abort ever missed it: the
+    // r2-89 failure mode, where a hung eval's grace fires resetR() into a
+    // later check. Cap it at 6000 ms, the r2-89 settle (commit a8821a98):
+    // past the 500 ms wait, the eval rejects on its own budget instead of
+    // hanging the suite. The 1 s grace is unchanged.
+    const hung = evalNamedVector("while(TRUE){}", { timeoutMs: 6_000, graceMs: 1_000 }).catch(() => {});
     const controller = new AbortController();
     const started = Date.now();
     const pending = checkNormality(busy, undefined, { signal: controller.signal });
@@ -44772,6 +45113,72 @@ check("seq 167 remainder M6: a folder's .pzt files resolve to gallery entries in
     ],
   );
   deepStrictEqual(sharedTemplatesForFolder(folder, [], {}), []);
+});
+
+// seq 167 B1 (Cmd+N window stamp): a window made by Cmd+N / New Window
+// shows Welcome exactly like a first window — the shell stamps it, and the
+// auto-show decision reads the stamp. Any other fresh window (MCP, a second
+// window, a restore) still doesn't pop Welcome over work, and the setting
+// and a file landing still suppress it.
+check("seq 167 B1: a Cmd+N window shows Welcome like a first window, other fresh windows do not", () => {
+  // First window, unchanged: setting on + no file shows; off or a file hides.
+  strictEqual(shouldShowWelcomeOnNewWindow("true", false, true, false), true);
+  strictEqual(shouldShowWelcomeOnNewWindow("false", false, true, false), false);
+  strictEqual(shouldShowWelcomeOnNewWindow("true", true, true, false), false);
+  // Not the first window and no stamp: no Welcome — an MCP / second window
+  // must not pop it over work.
+  strictEqual(shouldShowWelcomeOnNewWindow("true", false, false, false), false);
+  // The B1 stamp: a Cmd+N / New Window window shows Welcome even past project-1.
+  strictEqual(shouldShowWelcomeOnNewWindow("true", false, false, true), true);
+  // The stamp doesn't override the setting or a file landing.
+  strictEqual(shouldShowWelcomeOnNewWindow("false", false, false, true), false);
+  strictEqual(shouldShowWelcomeOnNewWindow("true", true, false, true), false);
+  // And the shell actually wires the stamp into the auto-show decision.
+  const useDocument = readFileSync("src/store/use-document.ts", "utf8");
+  ok(/shouldShowWelcomeOnNewWindow\(/.test(useDocument), "auto-show never reads the Cmd+N stamp");
+  ok(/takeNewProjectWindow\(\)/.test(useDocument), "auto-show never takes the Cmd+N stamp");
+});
+
+// seq 167 B1: Cmd+N in a project window routes through Welcome — a new tab
+// opens AND the Welcome dialog shows over it, so the user picks a blank
+// table type, a template, or a shared-template-folder entry instead of
+// landing on a blank table directly. New Tab stays a blank tab alone.
+check("seq 167 B1: Cmd+N in a project window opens a tab and routes through Welcome", () => {
+  const calls: string[] = [];
+  const items = projectItems([], () => {}, () => {}, undefined, {
+    openTab: () => {
+      calls.push("openTab");
+    },
+    closeActiveTab: () => {
+      calls.push("closeActiveTab");
+    },
+    openWelcome: () => {
+      calls.push("openWelcome");
+    },
+  });
+  const newProject = items.find((e) => "text" in e && e.text === "New Project");
+  ok(newProject, "File menu has no New Project entry");
+  if (newProject && "action" in newProject && newProject.action) newProject.action("test");
+  deepStrictEqual(calls, ["openTab", "openWelcome"]);
+  // New Tab is still just a blank tab — no Welcome.
+  calls.length = 0;
+  const newTab = items.find((e) => "text" in e && e.text === "New Tab");
+  ok(newTab, "File menu has no New Tab entry");
+  if (newTab && "action" in newTab && newTab.action) newTab.action("test");
+  deepStrictEqual(calls, ["openTab"]);
+  // And the shell actually stamps a Cmd+N window (the engine-window path):
+  // new_project holds the stamp, the frontend takes it, and the command is registered.
+  const main = readFileSync("src-tauri/src/main.rs", "utf8");
+  ok(/new_project_windows\.insert/.test(main), "new_project never stamps the window");
+  ok(/fn take_new_project_window/.test(main), "no take_new_project_window command");
+  ok(/take_new_project_window,/.test(main), "take_new_project_window is never registered");
+  const native = readFileSync("src/native.ts", "utf8");
+  ok(/takeNewProjectWindow/.test(native), "native never exposes the stamp");
+  const appMenu = readFileSync("src/app-menu.ts", "utf8");
+  ok(
+    /openWelcome: \(\) => latest\.current\.doc\.openWelcome\(\)/.test(appMenu),
+    "app menu never passes openWelcome to the File menu",
+  );
 });
 
 // seq 454 (first-run startup guide): the guide shows until it has been
@@ -54291,6 +54698,178 @@ check("r2-6 gates remainder: quoted call heads, unquoted match.fun and env escap
   strictEqual(multi[0]?.line, 2, "quoted head must report its own line");
 });
 
+// 2.0.17, Issue 6 follow-ups (L6): detach() unhooks a package from the
+// shared search path — the same shared-engine escape as attach(), which
+// the gate already denies. A plugin that detaches stats breaks every
+// subsequent first-party analysis in the shared webR engine.
+check("2017-issue-6: detach() is caught by the static gate", () => {
+  for (const code of [
+    'detach("package:stats")',
+    "detach(2)",
+    "detach(pos=2)",
+    'x <- detach("package:stats")',
+    'do.call("detach", list("package:stats"))',
+    'get("detach")("package:stats")',
+    'match.fun("detach")("package:stats")',
+  ]) {
+    ok(scanPluginRCodeExtended(code, "evil.R").length > 0, `${code} must be caught`);
+  }
+  // Controls: clean R passes, and attach() stays caught (the sibling rule).
+  strictEqual(scanPluginRCodeExtended("c(mean=mean(g0))").length, 0, "clean R code passes");
+  ok(scanPluginRCodeExtended("attach(list(x=1))").length > 0, "attach() must still be caught");
+});
+
+check(
+  "2017-issue-6: detach() is denied at runtime and stats stays attached",
+  async () => {
+  const { evalNamedVector, evalPluginNamedVector } = await import("../src/stats/webr");
+  await rejects(
+    evalPluginNamedVector('detach("package:stats"); c(x=1)'),
+    /detach/,
+    "detach() must throw inside plugin code, never unhook stats",
+  );
+  // The shared engine is intact afterwards: a first-party t-test still
+  // resolves through the search path.
+  const after = await evalNamedVector("c(p=t.test(c(1,2,3), c(4,5,6))$p.value)");
+  ok(Number.isFinite(after.p), "stats must still be attached after the denied detach");
+});
+
+// 2.0.17, Issue 6 follow-ups (L6): the runtime `::` shadow. The gate
+// already catches `pkg::denied(` in call position (a word boundary sits
+// after `:`), but two spellings reach the engine: a namespace-qualified
+// name taken as a VALUE (`f <- base::eval; f(...)`) and
+// `getExportedValue("base", "eval")`, the programmatic form of `::` —
+// neither has `name(` in call position, so no gate pattern sees them,
+// and the plugin-env shadows cannot intercept `::` at all (it resolves
+// straight into the namespace). The runtime check below intercepts both
+// before eval; a real R `::` wrapper is deliberately NOT used (see the
+// L6 log — it would sit on every legitimate `pkg::fn` call).
+check(
+  "2017-issue-6: runtime :: shadow — pkg::denied() as a value, and getExportedValue, are intercepted",
+  async () => {
+  // Gate side. Call position was already caught (control — the word
+  // boundary after `:` trips the name patterns); value position and
+  // getExportedValue were not.
+  ok(
+    scanPluginRCodeExtended('base::eval(parse(text="1"))', "evil.R").length > 0,
+    "base::eval() in call position must be caught (control)",
+  );
+  ok(
+    scanPluginRCodeExtended('f <- base::eval; f(parse(text="1"))', "evil.R").length > 0,
+    "base::eval taken as a value must be caught",
+  );
+  ok(
+    scanPluginRCodeExtended("f <- base::assign", "evil.R").length > 0,
+    "base::assign taken as a value must be caught",
+  );
+  ok(
+    scanPluginRCodeExtended('getExportedValue("base", "eval")(parse(text="1"))', "evil.R").length > 0,
+    "getExportedValue() must be caught",
+  );
+  ok(
+    scanPluginRCodeExtended('do.call("getExportedValue", list("base", "eval"))', "evil.R").length > 0,
+    "do.call() of getExportedValue must be caught",
+  );
+  // Controls: legitimate namespace use passes, and a denied name as a
+  // plain value (not through a namespace) is not a bypass.
+  strictEqual(scanPluginRCodeExtended("c(p=stats::t.test(c(1,2,3), c(4,5,6))$p.value)").length, 0);
+  strictEqual(scanPluginRCodeExtended("f <- eval").length, 0, "a bare name as a value is not a call");
+  // The runtime check itself (the pre-eval interception in webr.ts):
+  // superassignment and `::`-qualified denied names trip it, clean code
+  // and legitimate `::` use do not, and findings keep their line.
+  strictEqual(scanPluginRCodeRuntime("c(mean=mean(g0))").length, 0, "clean R code passes the runtime check");
+  strictEqual(
+    scanPluginRCodeRuntime("c(p=stats::t.test(c(1,2,3), c(4,5,6))$p.value)").length,
+    0,
+    "legitimate stats::t.test passes the runtime check",
+  );
+  const runtimeMulti = scanPluginRCodeRuntime("c(x=1)\n1 ->> y");
+  strictEqual(runtimeMulti.length, 1, "->> must trip the runtime check");
+  strictEqual(runtimeMulti[0]?.line, 2, "->> must report its own line");
+  ok(scanPluginRCodeRuntime('base::eval(parse(text="1"))').length > 0, "base::eval() must trip the runtime check");
+  ok(scanPluginRCodeRuntime("f <- base::eval").length > 0, "base::eval as a value must trip the runtime check");
+  // Runtime side: the `::` routes are intercepted before eval, while a
+  // legitimate `stats::t.test` still runs.
+  const { evalNamedVector, evalPluginNamedVector } = await import("../src/stats/webr");
+  await rejects(
+    evalPluginNamedVector('base::eval(parse(text="c(x=1)"))'),
+    /must not|not available/,
+    "base::eval() must be intercepted at runtime",
+  );
+  await rejects(
+    evalPluginNamedVector('f <- base::eval; f(parse(text="c(x=1)"))'),
+    /must not|not available/,
+    "base::eval taken as a value must be intercepted at runtime",
+  );
+  const legit = await evalPluginNamedVector("c(p=stats::t.test(c(1,2,3), c(4,5,6))$p.value)");
+  ok(Number.isFinite(legit.p), "a legitimate stats::t.test must still run in plugin code");
+  // ->> (rightward superassignment) is the other unshadowable route:
+  // binding it in the environment does not intercept it, so the runtime
+  // check is its control. `<<-` was already intercepted by the shadow
+  // (control — it must keep throwing).
+  await rejects(
+    evalPluginNamedVector("1 ->> titer_probe_2017_arrow"),
+    /->>|superassign|must not/,
+    "->> must be intercepted at runtime",
+  );
+  const probe = await evalNamedVector('c(probe=as.numeric(exists("titer_probe_2017_arrow", envir=.GlobalEnv)))');
+  strictEqual(probe.probe, 0, "the ->> assign must not land in .GlobalEnv");
+  await rejects(evalPluginNamedVector("x <<- 1"), /<<-|superassign|must not|not available/);
+});
+
+// 2.0.17, Issue 6 follow-ups (L6): gate patterns matched inside string
+// literals and comments, so a plugin that merely MENTIONED a forbidden
+// call in a message, a note, or a comment failed the gate. The scan now
+// strips R strings (single, double, raw r"..." forms) and `#` comments
+// before matching — with the call-head strings unwrapped first, so
+// `"eval"(...)` and the dynamic dispatchers (`do.call("eval", ...)`,
+// whose forbidden name IS a string argument) keep tripping.
+check(
+  "2017-issue-6: gate patterns no longer match inside R string literals and comments",
+  () => {
+  for (const code of [
+    'message("call system( to run")',
+    'c(note="eval( is dangerous")',
+    'c(note="never use ->> here")',
+    'c(x=1) # system("ls")',
+    'message("say \\"eval\\"(x) now")',
+    'x <- r"(system()"',
+    'c(note=".GlobalEnv")',
+    "message('do.call(\"eval\", x)')",
+  ]) {
+    strictEqual(scanPluginRCodeExtended(code, "evil.R").length, 0, `${code} must pass (string/comment, not code)`);
+  }
+  // A multi-line string is blanked line-for-line, so a real call after
+  // it still reports its own line — and only itself.
+  const multi = scanPluginRCodeExtended('msg <- "line one\nsystem( still a string"\nfoo <- system("id")', "evil.R");
+  strictEqual(multi.length, 1, "only the real system() call must be found");
+  strictEqual(multi[0]?.line, 3, "the real call must report line 3");
+  // True positives are preserved: quoted and backtick call heads still
+  // trip, including a raw-string call head (which the old scan missed
+  // entirely), and the dynamic dispatchers still trip — their forbidden
+  // name is a string argument, so the stripper preserves it.
+  for (const code of [
+    '"eval"(parse(text="1"))',
+    "`eval`(parse(text=\"1+1\"))",
+    'r"(eval)"(parse(text="1"))',
+    "'system'(\"id\")",
+    'do.call("eval", list(1))',
+    'get("system")("id")',
+    'match.fun("eval")(1)',
+    'eval(parse(text="1"))',
+  ]) {
+    ok(scanPluginRCodeExtended(code, "evil.R").length > 0, `${code} must still be caught`);
+  }
+  // Controls: a quoted name as an argument is still not a call head,
+  // and a `#` inside a backtick-quoted name is not a comment start.
+  strictEqual(scanPluginRCodeExtended('paste("eval", "x")').length, 0, "a quoted name as an argument is not a call head");
+  strictEqual(scanPluginRCodeExtended('x <- "eval"').length, 0, "a bare string is not a call");
+  ok(
+    scanPluginRCodeExtended("`a#b` <- system(\"id\")").length > 0,
+    "a # inside backticks must not start a comment — the system() after it is real code",
+  );
+});
+
 check("m3 gates: child_process and direct fs access are caught", () => {
   const procHits = scanPluginJsCode('const cp = require("child_process");', "index.js", ["read-table"]);
   ok(procHits.some((f) => f.severity === "error" && f.pattern.includes("child_process")));
@@ -54408,6 +54987,101 @@ check("m3 review: a grant outside the declared permissions is rejected; an empty
   strictEqual(grantSubsetIsValid(manifest as never, []).ok, true, "granting nothing is valid");
 });
 
+// ── 2.0.17 L1 (zero-grants trap) ─────────────────────────────────────────
+// The Marketplace review step let the user enable a plugin with nothing
+// ticked and no warning — and the plugin then failed at its first
+// capability call, which surfaced as a misleading network error (see the
+// companion pin below). Three layers close the trap:
+//   - review.ts names the warning (pure): zeroGrantWarning returns the
+//     warning text when the manifest declares permissions and none is
+//     granted, null otherwise — including a plugin that declares
+//     nothing, where zero grants is the only option.
+//   - the loader refuses a silent zero-grant enable: confirmEnable
+//     throws unless the caller passes { allowZeroGrants: true } — the
+//     review UI sets that only after the user confirms the warning.
+//   - both review surfaces (the Marketplace dialog's inline review and
+//     PluginEnableReview) show the warning and need a second, explicit
+//     click ("Enable with no permissions") before they confirm.
+// grantSubsetIsValid still says an empty grant is a valid subset (the
+// m3 pin above) — validity is not the trap; silence is.
+check("2017-zero-grants: enabling with no permissions ticked warns and needs explicit confirmation", async () => {
+  const { zeroGrantWarning } = await import("../src/plugins/review");
+  const manifest = m3Manifest();
+  const warning = zeroGrantWarning(manifest as never, []);
+  ok(typeof warning === "string" && warning.length > 0, "zero grants with declared permissions must warn");
+  ok(/no permissions/i.test(warning), `the warning must say no permissions are granted (got: ${String(warning)})`);
+  ok(warning.includes("Hello Analysis"), "the warning must name the plugin");
+  strictEqual(zeroGrantWarning(manifest as never, ["read-table"]), null, "a ticked grant needs no warning");
+  strictEqual(
+    zeroGrantWarning(m3Manifest({ permissions: [] }) as never, []),
+    null,
+    "a plugin that declares nothing needs no warning — zero grants is its only option",
+  );
+
+  // The loader refuses a silent zero-grant enable, and accepts it only
+  // with the explicit opt-in the review UI passes after the warning.
+  const { clearPluginRegistry, confirmEnable, installPlugin, parsePluginPackage, requestEnable } =
+    await import("../src/plugins/index");
+  clearPluginRegistry();
+  const files = new Map([
+    ["plugin.json", JSON.stringify(m3Manifest())],
+    ["README.md", "# Hello Analysis\n"],
+    ["index.js", "// hello entry\n"],
+  ]);
+  const parsed = parsePluginPackage(files);
+  ok("package" in parsed, `hello package rejected: ${JSON.stringify(parsed)}`);
+  if (!("package" in parsed)) return;
+  const installed = installPlugin(parsed.package, [], { kind: "folder", name: "hello-analysis" });
+  ok("record" in installed, `install failed: ${JSON.stringify(installed)}`);
+  if (!("record" in installed)) return;
+  const pending = requestEnable(installed.record);
+  throws(() => confirmEnable(pending, [], "3.0.0"), /no permissions/i, "a silent zero-grant enable must be refused");
+  const enabled = confirmEnable(pending, [], "3.0.0", { allowZeroGrants: true });
+  strictEqual(enabled.status, "enabled");
+  deepStrictEqual(enabled.grantedPermissions, []);
+  clearPluginRegistry();
+
+  // The store is the same refusal — it passes the opt-in through, and
+  // the update path re-enables with the old grants and no opt-in, so a
+  // previously zero-grant plugin stays disabled after an update instead
+  // of silently re-enabling with nothing.
+  const loaderModule = await import("../src/plugins/loader");
+  const realPort: PluginLoaderPort = {
+    loadPluginFromZip: loaderModule.loadPluginFromZip,
+    installPlugin: loaderModule.installPlugin,
+    requestEnable: loaderModule.requestEnable,
+    confirmEnable: loaderModule.confirmEnable,
+    disablePlugin: loaderModule.disablePlugin,
+    rehydrateEnabledPlugin: loaderModule.rehydrateEnabledPlugin,
+    pluginReviewLines: loaderModule.pluginReviewLines,
+  };
+  const store = new MarketplaceStore(m2StoreDeps({ loader: realPort }));
+  const listing = m2Listing();
+  await m2Install(store, listing);
+  store.requestEnable("example.hello-analysis");
+  throws(
+    () => store.confirmEnable("example.hello-analysis", []),
+    /no permissions/i,
+    "the store must refuse a silent zero-grant enable too",
+  );
+  const storeEnabled = store.confirmEnable("example.hello-analysis", [], { allowZeroGrants: true });
+  strictEqual(storeEnabled.status, "enabled");
+  clearPluginRegistry();
+
+  // Both review surfaces warn and need the second, explicit click.
+  const dialog = readFileSync("src/components/marketplace-dialog.tsx", "utf8");
+  ok(dialog.includes("zeroGrantWarning"), "the Marketplace dialog must use the zero-grant warning");
+  ok(dialog.includes("allowZeroGrants"), "the dialog must pass the explicit opt-in on the confirming click");
+  ok(/Enable with no permissions/.test(dialog), "the dialog's confirming click must say what it does");
+  const reviewView = readFileSync("src/plugins/review-view.tsx", "utf8");
+  ok(reviewView.includes("zeroGrantWarning"), "PluginEnableReview must use the zero-grant warning");
+  ok(/Enable with no permissions/.test(reviewView), "PluginEnableReview's confirming click must say what it does");
+  ok(
+    reviewView.includes("zeroGrantsConfirmed"),
+    "PluginEnableReview must tell its parent the zero-grant enable was explicitly confirmed",
+  );
+});
+
 check("m3 review: splitGrant lists the denied remainder", () => {
   const manifest = m3Manifest({ permissions: ["read-table", "run-analysis"] });
   const split = splitGrant(manifest as never, ["read-table"]);
@@ -54459,6 +55133,39 @@ check("TITER-521: reordered network and table permissions keep their description
     ["read-table"],
   );
   deepStrictEqual(grantSubsetIsValid(manifest, [readChoice.permission]), { ok: true, granted: ["read-table"] });
+});
+
+// 2.0.17 (L2): the Marketplace review step labelled each permission with
+// its raw id ("read-table") — the checkbox text was the id itself, even
+// though the registry (PERMISSION_DESCRIPTIONS) already carries a
+// human-readable line for every id. A review row must show the registry
+// label first, with the raw id only as small muted detail underneath.
+check("marketplace review: permission rows show the registry label, raw id only as muted detail", async () => {
+  const { PermissionGrantRow } = await import("../src/components/permission-grant-row");
+  const { PERMISSION_DESCRIPTIONS, KNOWN_PERMISSIONS } = await import("../src/plugins/manifest");
+  for (const permission of KNOWN_PERMISSIONS) {
+    const html = renderToStaticMarkup(
+      createElement(PermissionGrantRow, { permission, granted: false, onToggle: () => {} }),
+    );
+    const label = PERMISSION_DESCRIPTIONS[permission];
+    ok(html.includes(label), `row for “${permission}” must show its registry label “${label}”, got: ${html}`);
+    // The label comes first; the raw id follows, only as small muted text.
+    ok(
+      html.indexOf(label) < html.indexOf(permission),
+      `row for “${permission}” must lead with the label, not the raw id, got: ${html}`,
+    );
+    ok(
+      html.includes(`class="text-small text-secondary">${permission}</span>`),
+      `raw id “${permission}” must appear only as small muted detail, got: ${html}`,
+    );
+  }
+  // The dialog's review step must actually use the row — no bare `{p}` label.
+  const dialog = readFileSync("src/components/marketplace-dialog.tsx", "utf8");
+  ok(dialog.includes("PermissionGrantRow"), "the Marketplace dialog review step must render PermissionGrantRow");
+  ok(
+    !dialog.split("\n").some((line) => line.trim() === "{p}"),
+    "the dialog must not render the raw permission id as the checkbox label",
+  );
 });
 
 check("m3 guard: a granted permission allows, an undeclared command denies, an ungranted declared permission denies", async () => {
@@ -56556,7 +57263,10 @@ check("r2-5 revocation: a narrowed re-enable never reuses a stale session, and t
   deepStrictEqual(disabled.grantedPermissions, [], "disable revokes the grants outright");
   strictEqual(isPluginWebviewRunning("example.hello-analysis"), false, "disablePlugin itself tears the frame down");
   // Re-enable with NO grants: a fresh session, enforcing the narrower set.
-  const reenabled = confirmEnable(requestEnable(disabled), [], "3.0.0");
+  // The zero-grant enable here is explicit (2.0.17 L1): the loader refuses
+  // a silent zero-grant enable, so this step passes the opt-in the review
+  // UI sets only after the user confirms the zero-grant warning.
+  const reenabled = confirmEnable(requestEnable(disabled), [], "3.0.0", { allowZeroGrants: true });
   strictEqual(reenabled.status, "enabled");
   deepStrictEqual(reenabled.grantedPermissions, []);
   const relaunched = launchPluginWebview(reenabled, { source: "// hello entry" });
@@ -58244,12 +58954,12 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   ok(mainRs.includes("flow_store::flow_clear_compensation"), "main.rs must register flow_clear_compensation");
 
   // 8. The MCP slice: titer_apply_flow_compensation + the flow group,
-  //    the TS executor + dispatch branch + node update, 101 tools.
+  //    the TS executor + dispatch branch + node update, 102 tools.
   const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
   ok(mcp.includes("titer_apply_flow_compensation"), "mcp.rs must define the titer_apply_flow_compensation tool");
   ok(mcp.includes("ApplyFlowCompensationArgs"), "mcp.rs must define the ApplyFlowCompensationArgs schema");
   ok(mcp.includes("apply-flow-compensation"), "mcp.rs must dispatch the apply-flow-compensation job action");
-  ok(mcp.includes("101 tools"), "mcp.rs header must count 101 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468");
+  ok(mcp.includes("102 tools"), "mcp.rs header must count 102 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305");
   const mcpFlow = readFileSync("src/store/mcp-flow.ts", "utf8");
   ok(mcpFlow.includes("executeApplyFlowCompensation"), "src/store/mcp-flow.ts must execute the apply-flow-compensation job");
   const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
@@ -58260,8 +58970,8 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
     "the store must provide an updateFlowSampleCompensation action",
   );
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 101"),
-    "mcp-coverage-180.ts must expect 101 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 102"),
+    "mcp-coverage-180.ts must expect 102 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305",
   );
 });
 
@@ -58712,41 +59422,41 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.0.16", "2.0.15", "2.0.14"],
+    ["2.0.17", "2.0.16", "2.0.15"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.0.16", "2.0.15", "2.0.14"],
+    ["2.0.17", "2.0.16", "2.0.15"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.0.16", "2.0.15", "2.0.14"],
+    ["2.0.17", "2.0.16", "2.0.15"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.0.16", "2.0.15", "2.0.14"],
+    ["2.0.17", "2.0.16", "2.0.15"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.0.16", "2.0.15", "2.0.14"],
+    ["2.0.17", "2.0.16", "2.0.15"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.16", "2.0.15", "2.0.14"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.16", "2.0.15", "2.0.14"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.16", "2.0.15", "2.0.14"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.16", "2.0.15", "2.0.14"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.16", "2.0.15", "2.0.14"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.16", "2.0.15", "2.0.14"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.16", "2.0.15", "2.0.14"], "prev 2.0.12 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.16")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.16"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.17", "2.0.16", "2.0.15"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.17", "2.0.16", "2.0.15"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.17", "2.0.16", "2.0.15"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.17", "2.0.16", "2.0.15"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.17", "2.0.16", "2.0.15"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.17", "2.0.16", "2.0.15"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.17", "2.0.16", "2.0.15"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.17")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.17"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.0.16"],
+    ["2.0.17"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -59505,8 +60215,8 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   );
   ok(!/ALLOWLIST_DEFAULT_GROUPS: &\[[^]]*"flow"/.test(mcp), "the flow group must not be in the default allowlist");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 101;"),
-    "the MCP coverage pin must expect 101 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 102;"),
+    "the MCP coverage pin must expect 102 tools",
   );
   ok(
     readFileSync("src-tauri/src/flow_transform.rs", "utf8").includes("transform-goldens.json"),
@@ -59720,7 +60430,7 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 });
 
 // ── 2.0.8 item 2: MCP read-only/mutating split — the code annotations and
-// every user-facing count must agree (27 read-only, 74 mutating, 101 tools).
+// every user-facing count must agree (27 read-only, 75 mutating, 102 tools).
 // The code is the authority: a lane that flips a hint, adds a tool, or
 // renames one must update the header comment, the server instructions,
 // the Settings dialog, the README and docs/mcp-server-contract.md, or
@@ -59728,13 +60438,13 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 // while the code marked 23 — the header had counted refresh-linked-data
 // as read-only and sample-size-power as mutating, both backwards — and
 // the contract's §10 rollup still said 20 / 54 / 74 total.)
-check("mcp-readonly-split: 27 read-only / 74 mutating / 101 tools agree everywhere", () => {
+check("mcp-readonly-split: 27 read-only / 75 mutating / 102 tools agree everywhere", () => {
   const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
   const trueCount = (mcp.match(/read_only_hint = true/g) ?? []).length;
   const falseCount = (mcp.match(/read_only_hint = false/g) ?? []).length;
   strictEqual(trueCount, 27, `mcp.rs must mark 27 tools read_only_hint = true, found ${trueCount}`);
-  strictEqual(falseCount, 74, `mcp.rs must mark 74 tools read_only_hint = false, found ${falseCount}`);
-  strictEqual(trueCount + falseCount, 101, "every tool must carry exactly one read_only_hint");
+  strictEqual(falseCount, 75, `mcp.rs must mark 75 tools read_only_hint = false, found ${falseCount}`);
+  strictEqual(trueCount + falseCount, 102, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
     9,
@@ -59764,14 +60474,14 @@ check("mcp-readonly-split: 27 read-only / 74 mutating / 101 tools agree everywhe
   }
   deepStrictEqual(found, expectedReadOnly, "the read-only tool set must be exactly the 27 pinned here");
   // Header comment + server instructions (both in mcp.rs).
-  ok(mcp.includes("101 tools: 27 read-only"), "mcp.rs header must say 101 tools: 27 read-only");
+  ok(mcp.includes("102 tools: 27 read-only"), "mcp.rs header must say 102 tools: 27 read-only");
   ok(
     mcp.includes("by default only the 7 read tools below are enabled"),
     "server instructions must say the default read group is 7 tools",
   );
   ok(
-    mcp.includes("27 of the 101 are read-only and 74 change the open project"),
-    "server instructions must say 27 of the 101 are read-only and 74 change the project",
+    mcp.includes("27 of the 102 are read-only and 75 change the open project"),
+    "server instructions must say 27 of the 102 are read-only and 75 change the project",
   );
   const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
   const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
@@ -59780,20 +60490,20 @@ check("mcp-readonly-split: 27 read-only / 74 mutating / 101 tools agree everywhe
     ok(instructions.includes(name), `server instructions must list read-only tool ${name}`);
   // Settings dialog + README.
   ok(
-    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("27 read-only and 74 that"),
-    "AI Connections dialog must say 27 read-only and 74 that change your project",
+    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("27 read-only and 75 that"),
+    "AI Connections dialog must say 27 read-only and 75 that change your project",
   );
   // The README and protocol advertise the tool inventory. The dialog reads
   // the live permission groups so its counts follow the native server.
   ok(
-    readFileSync("README.md", "utf8").includes("27 only read, 74 can change"),
-    "README must say 101 tools: 27 only read, 74 can change your project",
+    readFileSync("README.md", "utf8").includes("27 only read, 75 can change"),
+    "README must say 102 tools: 27 only read, 75 can change your project",
   );
   // Contract doc: §6 heading + row count, §10 rollup + annotations, §12 groups.
   const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
   ok(contract.includes("## 6. Read / discovery tools (15)"), "contract §6 must cover 15 read tools");
   ok(contract.includes("All fifteen are annotated"), "contract §6 intro must say fifteen");
-  ok(contract.includes("| **Total** | **101** |"), "contract §10 rollup must total 101");
+  ok(contract.includes("| **Total** | **102** |"), "contract §10 rollup must total 102");
   ok(contract.includes("27 tools are `read_only_hint: true`"), "contract §10 must say 27 read-only");
   ok(contract.includes("exactly nine"), "contract §10 must say destructive_hint is on exactly nine");
   const destructiveAt = contract.indexOf("destructive_hint: true` on exactly nine");
@@ -60240,7 +60950,7 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
     mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace", "titer_export_flow_fcs"'),
     "the flow allowlist group must hold all nine flow tools",
   );
-  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 101;"), "the MCP coverage pin must expect 101 tools");
+  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 102;"), "the MCP coverage pin must expect 102 tools");
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeCreateFlowGate === "function", "mcp-flow.ts must export executeCreateFlowGate");
   ok(typeof flowMod.executeListFlowGates === "function", "mcp-flow.ts must export executeListFlowGates");
@@ -60903,8 +61613,8 @@ check("flow-fcs-export: gated population → new FCS — writer bytes round-trip
   );
   ok(/nine flow tools/.test(mcp), "the tools/list count comment must say nine flow tools");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 101;"),
-    "the MCP coverage pin must expect 101 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 102;"),
+    "the MCP coverage pin must expect 102 tools",
   );
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeExportFlowFcs === "function", "src/store/mcp-flow.ts must export executeExportFlowFcs");
@@ -61213,6 +61923,72 @@ check(
     );
   },
 );
+
+// ── 2.0.17 L1 (zero-grants trap), part 2: denials are not network errors ─
+// A plugin enabled with zero grants fails its first capability call —
+// and until this lane the failure read as a network failure: the host
+// fetch catch-all rewrote every fetch failure as "Could not reach",
+// and the frame bridge dropped the error's kind, so plugin code saw a
+// bare message and took its "could not reach the server" branch. Now:
+//   - capabilities.ts names the denial (CAPABILITY_DENIED_CODE +
+//     isCapabilityDeniedError, true for a bridge-recreated plain Error
+//     carrying the name, false for anything else);
+//   - host-fetch.ts rethrows a capability denial unchanged — the
+//     "Could not reach" rewrite is only for genuine transport failures;
+//   - the host posts the denial kind with the reply
+//     (isolation-view.tsx) and the frame rejects with an Error named
+//     CapabilityDeniedError (plugin-isolation.js), so plugin code can
+//     tell a denied permission from a down server.
+check("2017-zero-grants: a capability denial is never a network error", async () => {
+  const { CapabilityDeniedError, CAPABILITY_DENIED_CODE, isCapabilityDeniedError } =
+    await import("../src/plugins/capabilities");
+  strictEqual(CAPABILITY_DENIED_CODE, "capability-denied");
+  const denied = new CapabilityDeniedError(
+    "titer.fetch",
+    "This plugin cannot access the network — that needs the “network” permission, which was not granted when the plugin was enabled.",
+  );
+  ok(isCapabilityDeniedError(denied), "a CapabilityDeniedError counts as a denial");
+  const recreated = new Error(denied.message);
+  recreated.name = "CapabilityDeniedError";
+  ok(isCapabilityDeniedError(recreated), "a bridge-recreated denial (plain Error, same name) counts as a denial");
+  ok(!isCapabilityDeniedError(new Error("fetch failed")), "a plain fetch failure is not a denial");
+  ok(!isCapabilityDeniedError(null), "null is not a denial");
+
+  const { createHostFetchHandler } = await import("../src/plugins/host-fetch");
+  const denyingFetch = (async (): Promise<Response> => {
+    throw denied;
+  }) as typeof fetch;
+  const fetchDenied = createHostFetchHandler({
+    allowedOrigins: ["https://labforge.smitpatel.net"],
+    fetchImpl: denyingFetch,
+  });
+  await rejects(fetchDenied("titer.fetch", { url: "https://labforge.smitpatel.net/api/v1/health" }), (err: unknown) => {
+    ok(err instanceof CapabilityDeniedError, `a denial must survive host fetch as a denial, got ${String(err)}`);
+    ok(!/Could not reach/.test((err as Error).message), "a denial must never read as a network failure");
+    return true;
+  });
+  // A genuine transport failure still reads as one.
+  const failingFetch = (async (): Promise<Response> => {
+    throw new TypeError("fetch failed");
+  }) as typeof fetch;
+  const fetchFailing = createHostFetchHandler({
+    allowedOrigins: ["https://labforge.smitpatel.net"],
+    fetchImpl: failingFetch,
+  });
+  await rejects(
+    fetchFailing("titer.fetch", { url: "https://labforge.smitpatel.net/api/v1/health" }),
+    /Could not reach/,
+  );
+
+  // The denial kind crosses the frame bridge: the host posts it, the
+  // frame names the rejection after it.
+  const view = readFileSync("src/plugins/isolation-view.tsx", "utf8");
+  ok(view.includes("errorKind"), "the host must post the error kind with the reply");
+  ok(view.includes("CAPABILITY_DENIED_CODE"), "the host must post the capability-denied kind");
+  const js = readFileSync("public/plugin-isolation.js", "utf8");
+  ok(js.includes("capability-denied"), "the frame must recognise the capability-denied kind");
+  ok(/err\.name = "CapabilityDeniedError"/.test(js), "the frame must reject a denial as a CapabilityDeniedError");
+});
 
 check(
   "labforge-r1 fetch: multipart body is encoded as multipart/form-data on the wire, not JSON",
@@ -62458,17 +63234,119 @@ check("prefs-225-new-graph-color-scheme: a new graph takes the preferred color s
     setItem: (k: string, v: string) => void store.set(k, v),
   };
   try {
-    deepStrictEqual(loadNewGraphDefaults(), { showPoints: false, error: "sem", colorScheme: "" });
-    saveNewGraphDefaults({ showPoints: false, error: "sem", colorScheme: "viridis" });
-    deepStrictEqual(loadNewGraphDefaults(), { showPoints: false, error: "sem", colorScheme: "viridis" });
+    deepStrictEqual(loadNewGraphDefaults(), DEFAULT_NEW_GRAPH_DEFAULTS);
+    saveNewGraphDefaults({ ...DEFAULT_NEW_GRAPH_DEFAULTS, colorScheme: "viridis" });
+    deepStrictEqual(loadNewGraphDefaults(), { ...DEFAULT_NEW_GRAPH_DEFAULTS, colorScheme: "viridis" });
     // A kind with no palette of its own takes the preferred scheme.
     strictEqual(newGraphOptions("xy-scatter").palette?.name, "viridis");
     // A kind that names one keeps it, as with error bars.
     strictEqual(newGraphOptions("volcano").palette?.name, "coolwarm");
     strictEqual(newGraphOptions("heatmap").palette?.name, "viridis");
     // An unknown scheme name falls back to Okabe-Ito, never a crash.
-    saveNewGraphDefaults({ showPoints: false, error: "sem", colorScheme: "not-a-palette" });
+    saveNewGraphDefaults({ ...DEFAULT_NEW_GRAPH_DEFAULTS, colorScheme: "not-a-palette" });
     strictEqual(newGraphOptions("xy-scatter").palette?.name, "okabe-ito");
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+});
+
+// Seq 225 remainder (L11, behavioral) — Prism's New Graphs tab also sets
+// defaults for symbols and lines, error bars, axes, graph font size and
+// axis-title locations. Titer's new graphs always took the hard defaults
+// for those, whatever the preference. This pin fails while the preferred
+// style defaults never reach a new graph.
+check("prefs-225-new-graph-defaults-style: a new graph takes the preferred symbol, line, error-bar, axis and title-gap defaults", () => {
+  const dialog = readFileSync("src/components/preferences-dialog.tsx", "utf8");
+  for (const label of [
+    "Symbol size",
+    "Symbol shape",
+    "Line width",
+    "Line style",
+    "Error bar width",
+    "Error bar cap length",
+    "Error bar direction",
+    "Axis width",
+    "Grid lines",
+    "Tick direction",
+    "Tick length",
+    "axis title gap",
+    "Graph font size",
+  ])
+    ok(dialog.includes(label), `Preferences dialog has no ${label} control`);
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+  };
+  try {
+    // Nothing stored: the usual defaults, exactly today's hard defaults.
+    deepStrictEqual(loadNewGraphDefaults(), DEFAULT_NEW_GRAPH_DEFAULTS);
+    strictEqual(DEFAULT_NEW_GRAPH_DEFAULTS.pointSize, 7);
+    strictEqual(DEFAULT_NEW_GRAPH_DEFAULTS.lineWidth, 2);
+    strictEqual(DEFAULT_NEW_GRAPH_DEFAULTS.fontSize, 13);
+    // A stored set round-trips, and a new graph takes it.
+    saveNewGraphDefaults({
+      ...DEFAULT_NEW_GRAPH_DEFAULTS,
+      pointSize: 11,
+      pointShape: "diamond",
+      lineWidth: 3,
+      lineDash: "dash",
+      errorWidth: 2.5,
+      errorCaps: 10,
+      errorDirection: "above",
+      axisWidth: 2,
+      gridX: "major",
+      gridY: "major-minor",
+      tickDirection: "inside",
+      tickLength: 8,
+      xTitleGap: 20,
+      yTitleGap: 6,
+      fontSize: 16,
+    });
+    const loaded = loadNewGraphDefaults();
+    strictEqual(loaded.pointSize, 11);
+    strictEqual(loaded.pointShape, "diamond");
+    strictEqual(loaded.lineDash, "dash");
+    strictEqual(loaded.errorDirection, "above");
+    strictEqual(loaded.gridY, "major-minor");
+    strictEqual(loaded.tickDirection, "inside");
+    strictEqual(loaded.fontSize, 16);
+    const options = newGraphOptions("xy-scatter");
+    strictEqual(options.pointSize, 11);
+    strictEqual(options.pointShape, "diamond");
+    strictEqual(options.lineWidth, 3);
+    strictEqual(options.lineDash, "dash");
+    strictEqual(options.errorWidth, 2.5);
+    strictEqual(options.errorCaps, 10);
+    strictEqual(options.errorDirection, "above");
+    strictEqual(options.axisWidth, 2);
+    strictEqual(options.gridX, "major");
+    strictEqual(options.gridY, "major-minor");
+    strictEqual(options.tickDirection, "inside");
+    strictEqual(options.tickLength, 8);
+    strictEqual(options.xTitleGap, 20);
+    strictEqual(options.yTitleGap, 6);
+    strictEqual(options.fontSize, 16);
+    // A kind that styles its own symbols keeps them, as with error bars.
+    strictEqual(newGraphOptions("box-violin").pointSize, 5);
+    strictEqual(newGraphOptions("mean-error").pointSize, 9);
+    // Out-of-range and bogus values clamp or fall back, never crash.
+    saveNewGraphDefaults({
+      ...DEFAULT_NEW_GRAPH_DEFAULTS,
+      pointSize: 99,
+      lineWidth: 0,
+      fontSize: 1,
+      xTitleGap: -5,
+      pointShape: "star" as never,
+      gridX: "all" as never,
+    });
+    const clamped = loadNewGraphDefaults();
+    strictEqual(clamped.pointSize, GRAPH_LIMITS.pointSize.max);
+    strictEqual(clamped.lineWidth, GRAPH_LIMITS.lineWidth.min);
+    strictEqual(clamped.fontSize, GRAPH_LIMITS.fontSize.min);
+    strictEqual(clamped.xTitleGap, GRAPH_LIMITS.xTitleGap.min);
+    strictEqual(clamped.pointShape, "circle");
+    strictEqual(clamped.gridX, "none");
   } finally {
     delete (globalThis as { localStorage?: unknown }).localStorage;
   }
@@ -63218,6 +64096,36 @@ check("r2-90 closeout webr: ensurePackages reinstalls after resetR idles its bat
   await p;
   // Restore the live engine (see the `disconnectR` note in src/stats/webr.ts).
   disconnectR();
+});
+
+// L7 (checks-memory): resetR() must terminate the abandoned engine instead
+// of leaking its worker. Before the fix, resetR() only dropped the JS
+// references — the old webR worker thread stayed alive with its whole WASM
+// heap (installed packages included) for the life of the process, so every
+// reset + reboot added one live worker and ~0.3 GB RSS, permanently: 3
+// cycles grew the process ~0.9 GB on the Mac (probe A, 2026-12-01), and the
+// full suite's ~10 resets accumulated ~10 engines on its way to an
+// 11.5 GB peak (OOM-killed) on Hatch/XPS. After the fix, resetR() closes
+// the worker, so the cycles stay flat. The pin leaves a live engine with
+// survival ready, as before.
+check("webr: resetR terminates the abandoned engine (no worker/RSS ratchet)", async () => {
+  const baseUrl = fileURLToPath(new URL("../node_modules/webr/dist/", import.meta.url));
+  await startR(baseUrl);
+  await ensurePackages(["survival"]);
+  await evalNamedVector("c(a=1)");
+  const base = process.memoryUsage().rss;
+  for (let i = 0; i < 3; i++) {
+    resetR();
+    await startR(baseUrl);
+    await ensurePackages(["survival"]);
+    await evalNamedVector("c(a=1)");
+  }
+  const end = process.memoryUsage().rss;
+  const grewMB = Math.round((end - base) / 1048576);
+  ok(
+    end - base < 400_000_000,
+    `3 reset/reboot cycles grew RSS by ${grewMB} MB (base ${Math.round(base / 1048576)} MB, end ${Math.round(end / 1048576)} MB) — the abandoned engines are leaking their workers`,
+  );
 });
 
 

@@ -10,6 +10,7 @@
 // analyses use `pkg::fn` after `ensurePackages`, or `runAnalysis` ensures
 // the analysis's `requiredPackages` first (src/stats/index.ts).
 import type { WebR } from "webr";
+import { scanPluginRCodeRuntime } from "../plugins/gates";
 
 /** An R result: a named numeric vector, non-finite values as `null`. */
 export type RVector = Record<string, number | null>;
@@ -204,8 +205,12 @@ export function interruptR(): void {
 }
 
 /** Drop the cached engine, so the next evaluation boots a fresh R. The
- *  wedged worker is abandoned with it; in the app the engine window reloads
- *  so it dies too (see `onEngineStuck`).
+ *  wedged worker is terminated with it (L7, checks-memory: merely dropping
+ *  the references leaked the worker thread with its whole WASM heap and
+ *  installed packages, so every reset + reboot added a live worker and
+ *  ~0.3 GB RSS for the life of the process — the full suite's ~10 resets
+ *  accumulated ~10 engines on its way to an 11.5 GB peak; in the app the
+ *  engine window reloads so it dies too (see `onEngineStuck`).
  *
  *  A fresh engine has an empty VFS, so every package state is void with
  *  the old one (R3-02): installed packages are cleared back to
@@ -220,6 +225,17 @@ export function interruptR(): void {
  *  is deliberately left alone: the engine is gone, the location is not,
  *  and the next bare `startR()` must re-boot from it. */
 export function resetR(): void {
+  // Terminate the abandoned worker before dropping it (L7): `close()`
+  // ends the worker thread and frees its WASM heap — without it the
+  // engine stayed resident after this function returned. Best effort: a
+  // close failure must never skip the state cleanup below, which the next
+  // boot depends on. A null `liveWebR` (never booted, or already reset)
+  // is a no-op, and a second `resetR()` in a row sees null too.
+  try {
+    liveWebR?.close();
+  } catch {
+    // Already closed, or never booted — the engine is gone either way.
+  }
   engine = null;
   liveWebR = null;
   // No live engine any more: the next evaluation boots a fresh R, so the
@@ -454,6 +470,17 @@ function freshEnvEvalExpression(code: string): string {
  * practice (verified in webR: it lands in the plugin environment, the
  * current evaluation environment, not .GlobalEnv), and the `pos=` form
  * is caught by the gates twice over.
+ *
+ * 2.0.17 Issue 6 follow-ups (L6): both unshadowable routes ARE now
+ * intercepted before eval — `evalPluginNamedVector` runs
+ * `scanPluginRCodeRuntime` (gates.ts) on the plugin code first, which
+ * flags superassignment and any denied name reached through `::`/`:::`.
+ * A real R `::` wrapper was considered and rejected: it would sit on
+ * every legitimate `pkg::fn` call in plugin code, `::` is a special
+ * form whose arguments are unevaluated promises, and its `:::`
+ * sibling and loading behaviour would need separate handling — the
+ * pre-eval check achieves the same interception with zero R-semantics
+ * risk, since only denied names after `::`/`:::` trip it.
  */
 function pluginEvalExpression(code: string): string {
   // Names the runtime denies inside the plugin environment. Mirrors the
@@ -510,9 +537,11 @@ function pluginEvalExpression(code: string): string {
     "sys.frame",
     "unlockBinding",
     "attach",
+    "detach",
     "as.environment",
     "pos.to.env",
     "getFromNamespace",
+    "getExportedValue",
     "evalq",
     "eval.parent",
     "readRDS",
@@ -598,7 +627,17 @@ export async function evalNumericVector(code: string, opts?: EvalOptions): Promi
     );
     return values.map((v) => (Number.isFinite(v) ? v : NaN));
   } finally {
-    shelter.purge();
+    // Best effort, never awaited and never allowed to throw (L7): the
+    // engine may have been closed by resetR() while this eval was in
+    // flight, and purge() then rejects on the closed channel — the R
+    // objects die with the engine, so there is nothing left to free.
+    // An unhandled rejection here used to crash the process outright
+    // (the post-fix full suite died in a normality check this way).
+    try {
+      shelter.purge().catch(() => {});
+    } catch {
+      // purge() itself threw (channel already closed) — nothing to free.
+    }
   }
 }
 
@@ -627,6 +666,19 @@ export async function evalPluginNamedVector(code: string, opts?: EvalOptions): P
 }
 
 async function evalNamedVectorIn(code: string, opts: EvalOptions | undefined, plugin: boolean): Promise<RVector> {
+  if (plugin) {
+    // Runtime interception for the routes the plugin-environment shadows
+    // cannot cover (2.0.17 Issue 6 follow-ups, L6): superassignment
+    // (`->>` cannot be shadow-bound) and any denied name reached through
+    // `::`/`:::` (which resolves straight into the namespace). This runs
+    // before the code is wrapped or evaluated, so a `pkg::<denied>` or
+    // `->>` that reaches the engine ungated is rejected here instead of
+    // executing. It is deliberately narrow — direct calls are left to
+    // the runtime shadows below — and it only ever sees plugin code:
+    // first-party analyses use `pkg::fn` legitimately everywhere.
+    const unshadowable = scanPluginRCodeRuntime(code);
+    if (unshadowable.length > 0) throw new Error(unshadowable[0]!.message);
+  }
   const timeoutMs = opts?.timeoutMs ?? EVAL_TIMEOUT_MS;
   const graceMs = opts?.graceMs ?? INTERRUPT_GRACE_MS;
   const wrapped = plugin ? pluginEvalExpression(code) : freshEnvEvalExpression(code);
@@ -659,7 +711,17 @@ async function evalNamedVectorIn(code: string, opts: EvalOptions | undefined, pl
     });
     return out;
   } finally {
-    shelter.purge();
+    // Best effort, never awaited and never allowed to throw (L7): the
+    // engine may have been closed by resetR() while this eval was in
+    // flight, and purge() then rejects on the closed channel — the R
+    // objects die with the engine, so there is nothing left to free.
+    // An unhandled rejection here used to crash the process outright
+    // (the post-fix full suite died in a normality check this way).
+    try {
+      shelter.purge().catch(() => {});
+    } catch {
+      // purge() itself threw (channel already closed) — nothing to free.
+    }
   }
 }
 

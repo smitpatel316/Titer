@@ -419,10 +419,30 @@ export function newGraphOptions(type: GraphType, error?: TableErrorFormat): Grap
   // graph takes when its kind names none — a kind that names one (a
   // heatmap's viridis, a volcano's coolwarm) keeps it, as with error bars.
   const scheme = preferred.colorScheme.trim() ? paletteNamed(preferred.colorScheme.trim()) : undefined;
+  // The preferred style defaults (seq 225 remainder L11, the rest of the
+  // New Graphs tab: symbols, lines, error bars, axes, axis-title gaps,
+  // graph font size): same rule — under the kind's own defaults, so a kind
+  // that styles its own symbols (box-and-whisker points at 5 px, the
+  // mean-error symbol at 9 px) keeps them.
   return {
     ...DEFAULT_GRAPH_OPTIONS,
     showPoints: preferred.showPoints,
     error: preferred.error,
+    pointSize: preferred.pointSize,
+    pointShape: preferred.pointShape,
+    lineWidth: preferred.lineWidth,
+    lineDash: preferred.lineDash,
+    errorWidth: preferred.errorWidth,
+    errorCaps: preferred.errorCaps,
+    errorDirection: preferred.errorDirection,
+    axisWidth: preferred.axisWidth,
+    gridX: preferred.gridX,
+    gridY: preferred.gridY,
+    tickDirection: preferred.tickDirection,
+    tickLength: preferred.tickLength,
+    xTitleGap: preferred.xTitleGap,
+    yTitleGap: preferred.yTitleGap,
+    fontSize: preferred.fontSize,
     ...defaults,
     palette: savedPalette(paletteNamed(palette ?? scheme?.name ?? "okabe-ito")!),
     ...(error ? { error } : {}),

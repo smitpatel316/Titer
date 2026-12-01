@@ -12,6 +12,7 @@ import { resolveAnalysis } from "../../plugins";
 import { cancelActiveEvals } from "../../stats/webr";
 import { titleCase } from "../../lib/format";
 import { AnalysisResultsView } from "./analysis-results-view";
+import { GRAPH_OPTIONS_BY_TABLE } from "../graphs";
 import { canEditAnalysisParams } from "./wizards";
 import { AddFloatingNoteButton, FloatingNotesLayer } from "../../components/floating-notes";
 import { useAnalysis, useEngineBootStatus, usePluginAnalysis, useRQueue } from "./use-analysis";
@@ -71,7 +72,7 @@ function Running({
 }
 
 export function AnalysisView({ node }: { node: ProjectNode }) {
-  const { nodes, createTableWithData } = useProjectStore();
+  const { nodes, createTableWithData, createGraph, setActiveNode } = useProjectStore();
   const { cacheAnalysisResult, openSelector, setAnalysisFrozen, repointAnalysis, setResultCellBackground } = useProjectActions();
   // Change Parameters (seq 373): re-opens this test's wizard pre-filled from
   // the stored params. Frozen, orphaned and unmapped tests stay disabled,
@@ -88,6 +89,16 @@ export function AnalysisView({ node }: { node: ProjectNode }) {
   // the live run gets no data to run on (a frozen sheet stops auto-updating
   // when the data change; an orphaned one has no source table left).
   const frozenOrOrphaned = Boolean(node.frozen || node.orphaned);
+  // Seq 45 follow-up (normality-test → QQ plot wiring): the source table
+  // offers a QQ plot exactly on Column and Multiple Variables tables — the
+  // tables offering the Shapiro-Wilk test — so the results view offers the
+  // plot only then. The plot is a graph from the source table, opened at
+  // once, as Prism's normality test opens its QQ plot.
+  const qqOffered =
+    !node.orphaned &&
+    node.parentId !== null &&
+    parentTableType !== undefined &&
+    (GRAPH_OPTIONS_BY_TABLE[parentTableType] ?? []).some((o) => o.value === "qq-plot");
   const liveData = frozenOrOrphaned ? undefined : data;
   // Bumps to re-run the test after an error, a timeout or a cancel.
   const [retryNonce, setRetryNonce] = React.useState(0);
@@ -224,6 +235,14 @@ export function AnalysisView({ node }: { node: ProjectNode }) {
           <AnalysisResultsView
             result={shown}
             onCreateTable={(tableType, table) => createTableWithData(tableType, table, "Extracted data")}
+            onCreateQQPlot={
+              qqOffered
+                ? () => {
+                    const id = createGraph(node.parentId!, "qq-plot");
+                    setActiveNode(id);
+                  }
+                : undefined
+            }
             cellBackgrounds={node.resultCellBackgrounds}
             onSetCellBackground={(key, color) => setResultCellBackground(node.id, key, color)}
           />

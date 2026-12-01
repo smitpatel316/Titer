@@ -100,7 +100,7 @@ export function projectItems(
   forgetRecent: (entry: RecentEntry) => void,
   clearRecents: () => void,
   openRemoteEntry?: (entry: RecentEntry) => void,
-  tabActions?: { openTab: () => void; closeActiveTab: () => void },
+  tabActions?: { openTab: () => void; closeActiveTab: () => void; openWelcome: () => void },
 ): MenuItems {
   const recentItems = recents.length
     ? [
@@ -119,7 +119,22 @@ export function projectItems(
     {
       text: "New Project",
       accelerator: "CmdOrCtrl+N",
-      action: () => (tabActions ? tabActions.openTab() : void newProject()),
+      // Seq 167 B1: Cmd+N routes through Welcome instead of landing on a
+      // blank project directly — in a project window the new tab opens with
+      // the Welcome dialog over it (blank table type, template, or a
+      // shared-template-folder entry); without a window the new window
+      // carries the shell's stamp and auto-shows Welcome the same way.
+      // An explicit Cmd+N always shows Welcome: the show-at-startup
+      // setting gates only the automatic first-window show, not a new
+      // project the user just asked for.
+      action: () => {
+        if (tabActions) {
+          tabActions.openTab();
+          tabActions.openWelcome();
+        } else {
+          void newProject();
+        }
+      },
     },
     // TITER-468: a project window's File menu opens tabs; a new window
     // comes from the Window menu instead.

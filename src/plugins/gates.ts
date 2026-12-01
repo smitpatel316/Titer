@@ -159,6 +159,11 @@ const DYNAMIC_R_NAMES = [
   ".Primitive",
   ".Fortran",
   ".External2",
+  // 2.0.17 Issue 6 follow-ups (L6): detach() unhooks a package from the
+  // shared search path, and getExportedValue() is the programmatic form
+  // of `pkg::name` — resolving either by name must trip the same way.
+  "detach",
+  "getExportedValue",
 ];
 const dynamicNameAlt = DYNAMIC_R_NAMES.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
 
@@ -275,6 +280,39 @@ const EXTENDED_R_PATTERNS: RPattern[] = [
     message: "must not modify the search path (attach())",
   },
   {
+    // 2.0.17 Issue 6 follow-ups (L6): detach() is attach()'s twin —
+    // `detach("package:stats")` unhooks a package from the SHARED search
+    // path in the shared webR engine, breaking every subsequent
+    // first-party analysis. Plugins never detach: packages come from
+    // requiredPackages, they are not managed by plugin code.
+    pattern: /\bdetach\s*\(/,
+    message: "must not modify the search path (detach())",
+  },
+  {
+    // 2.0.17 Issue 6 follow-ups (L6): getExportedValue() is the
+    // programmatic form of `pkg::name` — `getExportedValue("base",
+    // "eval")` resolves eval without any `name(` in call position, so
+    // no name pattern can see it. Deny it as a call head, like
+    // getFromNamespace() above it.
+    pattern: /\bgetExportedValue\s*\(/,
+    message:
+      "must not resolve functions across namespaces (getExportedValue()) — plugin code reaches packages only through pkg::name",
+  },
+  {
+    // 2.0.17 Issue 6 follow-ups (L6): a namespace-qualified name taken
+    // as a VALUE (`f <- base::eval; f(...)`) has no `name(` in call
+    // position either, so the name patterns can never see it — and the
+    // runtime shadows cannot intercept `::` at all. Flag the value
+    // position here; the call position is already caught by the name
+    // patterns, and the negative lookahead keeps one spelling reporting
+    // once. The same names feed the runtime check below, so the gate
+    // and the runtime check can never drift apart.
+    pattern: new RegExp(
+      `:{2,3}\\s*(${dynamicNameAlt}|assign|detach|getExportedValue)\\b(?!\\s*\\()`,
+    ),
+    message: "must not resolve a forbidden function through a namespace (pkg::name) — namespace-qualified access does not exempt it",
+  },
+  {
     pattern: /\bas\.environment\s*\(/,
     message: "must not reach an environment by position or name (as.environment())",
   },
@@ -314,6 +352,190 @@ export const R_DENYLIST: readonly RPattern[] = [...BASE_R_PATTERNS, ...EXTENDED_
 
 const lineOf = (code: string, index: number): number => code.slice(0, index).split("\n").length;
 
+/** Strip R string literals and `#` comments from `code`, returning a
+ *  string of the SAME length with newlines preserved — so every match
+ *  index and reported line number is unchanged. A gate pattern can then
+ *  never match inside a string or a comment (2.0.17 Issue 6
+ *  follow-ups, L6): a plugin that merely MENTIONS a forbidden call in a
+ *  message, a note, or a comment used to fail the gate.
+ *
+ *  This is an exact lexer for R's lexical structure, not a regex:
+ *  `"..."` / `'...'` (with `\` escapes, multi-line), raw strings
+ *  (`r"(...)"`, `r"[...]"`, `r"{...}"`, quote-delimited), backtick
+ *  names (passed through as code — a `#` inside backticks is NOT a
+ *  comment start), and `#` comments. Two kinds of string are NOT
+ *  blanked, because their content IS code:
+ *  - a call-head string (`"eval"(...)`, `'system'(...)`): in R a string
+ *    in function position calls the function of that name, so the
+ *    quotes are removed and the bare name is kept;
+ *  - a string that is the first argument of a dynamic dispatcher
+ *    (`do.call("eval", ...)`, `get("system")`, `match.fun("eval")`):
+ *    the forbidden name IS the string argument, so it is preserved
+ *    verbatim — the dispatcher patterns below need it.
+ *  Everything else is replaced by spaces (never newlines). */
+function stripRStringsAndComments(code: string): string {
+  const chars = code.split("");
+  const n = chars.length;
+  const blank = (from: number, to: number): void => {
+    for (let i = from; i < to; i++) if (chars[i] !== "\n") chars[i] = " ";
+  };
+  // Is the string starting at `start` the first argument of a dynamic
+  // dispatcher — i.e. does the code before it end with `do.call(`,
+  // `get(`/`get0(`, `mget(` or `match.fun(`?
+  const isDispatcherFirstArg = (start: number): boolean =>
+    /(?:^|[^A-Za-z0-9_.])(do\.call|get0?|mget|match\.fun)\s*\($/.test(code.slice(0, start).replace(/\s+$/, ""));
+  const bareName = (s: string): boolean => /^[A-Za-z_.][A-Za-z0-9_.]*$/.test(s);
+  // After a string ending at `end`, is the next non-whitespace character
+  // `(` — i.e. is the string a call head?
+  const followedByParen = (end: number): boolean => {
+    let k = end;
+    while (k < n && /\s/.test(code[k])) k++;
+    return k < n && code[k] === "(";
+  };
+
+  let i = 0;
+  while (i < n) {
+    const c = code[i];
+    if (c === "#") {
+      const start = i;
+      while (i < n && code[i] !== "\n") i++;
+      blank(start, i);
+      continue;
+    }
+    if (c === "`") {
+      // Backtick-quoted name: code, not a string — copy through to the
+      // closing backtick (a `#` or quote inside it is part of the name).
+      i++;
+      while (i < n && code[i] !== "`") i++;
+      if (i < n) i++;
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      const quote = c;
+      const start = i;
+      i++;
+      let j = i;
+      while (j < n) {
+        if (code[j] === "\\") {
+          j += 2;
+          continue;
+        }
+        if (code[j] === quote) break;
+        j++;
+      }
+      const terminated = j < n;
+      const end = terminated ? j + 1 : n;
+      const content = code.slice(start + 1, j);
+      if (isDispatcherFirstArg(start)) {
+        i = end;
+        continue;
+      }
+      if (terminated && bareName(content) && followedByParen(end)) {
+        // Call head: unwrap — blank the quotes, keep the name.
+        chars[start] = " ";
+        chars[j] = " ";
+      } else {
+        blank(start, end);
+      }
+      i = end;
+      continue;
+    }
+    if (c === "r" && (code[i + 1] === '"' || code[i + 1] === "'") && (i === 0 || !/[A-Za-z0-9_.]/.test(code[i - 1]))) {
+      // Raw string: `r"..."` — after the quote, an optional bracket
+      // delimiter (`(`, `[`, `{`) whose matching closer ends the
+      // literal; raw strings have no escapes. In valid R an identifier
+      // directly followed by a string literal can only be a raw string,
+      // so the token-boundary check above is enough.
+      const quote = code[i + 1];
+      let j = i + 2;
+      let closer = quote;
+      if (j < n && "([{".includes(code[j])) {
+        closer = { "(": ")", "[": "]", "{": "}" }[code[j] as "(" | "[" | "{"] + quote;
+        j++;
+      }
+      const contentStart = j;
+      let found = -1;
+      for (let k = j; k < n; k++) {
+        if (code[k] === closer[0] && (closer.length === 1 || code[k + 1] === closer[1])) {
+          found = k;
+          break;
+        }
+      }
+      const end = found >= 0 ? found + closer.length : n;
+      const content = code.slice(contentStart, found >= 0 ? found : n);
+      if (isDispatcherFirstArg(i)) {
+        i = end;
+        continue;
+      }
+      if (found >= 0 && bareName(content) && followedByParen(end)) {
+        // Raw call head (`r"(eval)"(...)`): unwrap like a plain one.
+        blank(i, contentStart);
+        blank(found, end);
+      } else {
+        blank(i, end);
+      }
+      i = end;
+      continue;
+    }
+    i++;
+  }
+  return chars.join("");
+}
+
+/** The normalized form every R scan runs on: strings and comments
+ *  stripped (see above), then backtick-quoted and string-quoted call
+ *  heads unwrapped. The stripper already unwraps call-head strings, so
+ *  the quoted-head regex below is a backstop; the backtick regex still
+ *  does real work (backtick names pass through the stripper untouched).
+ *  Unwrapping only removes quote characters, never newlines, so reported
+ *  line numbers are unaffected. */
+function normalizeRCode(code: string): string {
+  return stripRStringsAndComments(code)
+    .replace(/`([A-Za-z_.][A-Za-z0-9_.]*)`/g, "$1")
+    .replace(/["']([A-Za-z_.][A-Za-z0-9_.]*)["'](?=\s*\()/g, "$1");
+}
+
+/** The routes the plugin-environment shadows in `webr.ts` CANNOT cover
+ *  (2.0.17 Issue 6 follow-ups, L6), so they are intercepted before eval
+ *  instead — see `evalPluginNamedVector` in `src/stats/webr.ts`, which
+ *  runs this on plugin code and throws on any finding:
+ *  - superassignment (`<<-`/`->>`): `->>` cannot be intercepted by
+ *    binding it in the environment (verified in webR — the evaluator
+ *    special-cases it), so the gate alone was its control;
+ *  - a denied name reached through `::`/`:::` (`base::eval(...)`,
+ *    `f <- base::eval`): `::` resolves straight into the namespace,
+ *    bypassing every shadow in the plugin environment.
+ *  This is deliberately NARROW — it does not re-run the full denylist.
+ *  A direct call (`eval(...)`, `assign(..., envir=.GlobalEnv)`) is
+ *  already intercepted by the runtime shadows, and the existing webr
+ *  pin proves that path by running such code through the engine. */
+export function scanPluginRCodeRuntime(code: string): GateFinding[] {
+  const normalized = normalizeRCode(code);
+  const findings: GateFinding[] = [];
+  const superMatch = /<<-|->>/.exec(normalized);
+  if (superMatch) {
+    findings.push({
+      severity: "error",
+      line: lineOf(code, superMatch.index),
+      pattern: "<<-|->>",
+      message:
+        "Plugin R code must not superassign (<<-/->>) — plugin code runs in its own environment and cannot write to the shared global environment.",
+    });
+  }
+  const nsMatch = new RegExp(
+    `:{2,3}\\s*(${dynamicNameAlt}|assign|detach|getExportedValue)\\b`,
+  ).exec(normalized);
+  if (nsMatch) {
+    findings.push({
+      severity: "error",
+      line: lineOf(code, nsMatch.index),
+      pattern: nsMatch[0],
+      message: `Plugin R code must not reach ${nsMatch[1]} through a namespace (pkg::${nsMatch[1]}) — namespace-qualified access resolves straight into the namespace and bypasses the plugin environment.`,
+    });
+  }
+  return findings;
+}
+
 /** The forbidden-pattern findings in R code (empty: clean). Each finding
  *  names the pattern that tripped and the line it is on. Backtick-quoted
  *  names are unwrapped first: R lets any function be called through
@@ -324,13 +546,10 @@ const lineOf = (code: string, index: number): number => code.slice(0, index).spl
  *  (Round 2 Issue 6 remainder). A quoted name is only unwrapped when it
  *  is immediately followed by `(` — that is exactly the call-head
  *  position, so a string that is merely an argument (`system("ls")`) is
- *  untouched. Unwrapping only removes quote characters, never newlines,
- *  so reported line numbers are unaffected. */
+ *  untouched. */
 export function scanPluginRCodeExtended(code: string, file?: string): GateFinding[] {
   const findings: GateFinding[] = [];
-  const normalized = code
-    .replace(/`([A-Za-z_.][A-Za-z0-9_.]*)`/g, "$1")
-    .replace(/["']([A-Za-z_.][A-Za-z0-9_.]*)["'](?=\s*\()/g, "$1");
+  const normalized = normalizeRCode(code);
   for (const { pattern, message } of R_DENYLIST) {
     const match = pattern.exec(normalized);
     if (match) {

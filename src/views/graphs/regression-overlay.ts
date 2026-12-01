@@ -34,7 +34,11 @@ export interface LinearFit {
  *  `check` in stats/xy/linear-regression.ts ("1/sd2" is not a linear-regression
  *  scheme at all). A null anywhere makes the whole fit null: no overlay
  *  rather than a wrong one. */
-function weightAt(scheme: Exclude<NonlinearWeightScheme, "1/sd2">, xi: number, yi: number): number | null {
+/** The weight of one point under a weighting scheme, or null when the
+ *  scheme cannot apply to it (a non-positive Y for 1/Y, a zero Y for 1/Y²,
+ *  and so on). Exported for the residual plot (seq 45 follow-up), whose
+ *  weighted residuals are √w·e under the same weights as its fit. */
+export function weightAt(scheme: Exclude<NonlinearWeightScheme, "1/sd2">, xi: number, yi: number): number | null {
   switch (scheme) {
     case "none":
       return 1;
