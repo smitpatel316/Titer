@@ -38,6 +38,17 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.16",
+    title: "Titer 2.0.16 — UI polish, Mac E2E driver, template folders, and tab work",
+    items: [
+      "UI polish: tabs redesign, plugin surfaces, and a marketplace dialog refresh.",
+      "Mac E2E driver: end-to-end verification now runs natively on the Mac.",
+      "Templates: shared M6 template folders in the Welcome dialog.",
+      "Tabs (seq 468): MCP tab tools — list, open, close, and activate tabs — taking MCP to 101 tools, plus run-on-close, run-on-open, and backup identities.",
+      "Panel fix (seq 463): the panel now renders correctly.",
+    ],
+  },
+  {
     version: "2.0.15",
     title: "Titer 2.0.15 — Parity gains, FlowJo FCS export, and AI chat providers",
     items: [
