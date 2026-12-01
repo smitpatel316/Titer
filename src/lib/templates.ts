@@ -233,6 +233,21 @@ export function shouldShowWelcome(storedValue: unknown, openedWithFile: boolean)
   return !openedWithFile && parseWelcomeSetting(storedValue);
 }
 
+/** Whether a fresh window shows the Welcome dialog (seq 167 B1): the
+ *  setting says show, no file came in, and the window is the first one —
+ *  or it was made by Cmd+N / New Window, which routes through Welcome
+ *  exactly like a first window. Any other fresh window (MCP, a second
+ *  window, a session restore) carries no stamp and never pops Welcome
+ *  over work. */
+export function shouldShowWelcomeOnNewWindow(
+  storedValue: unknown,
+  openedWithFile: boolean,
+  firstWindow: boolean,
+  newProjectWindow: boolean,
+): boolean {
+  return (firstWindow || newProjectWindow) && shouldShowWelcome(storedValue, openedWithFile);
+}
+
 // ── Managed / shared template folders (seq 167 remainder, M6) ───────────
 // Prism's template folders: a team keeps its .pzt templates in a shared
 // folder, and the Welcome dialog lists them alongside the built-ins. The
