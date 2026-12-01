@@ -14,7 +14,7 @@ import {
   type TemplateInfo,
   type TemplateKind,
 } from "../lib/template";
-import { WELCOME_KEY, planTemplateApply, projectFromTemplate, shouldShowWelcome, templateById } from "../lib/templates";
+import { WELCOME_KEY, planTemplateApply, projectFromTemplate, shouldShowWelcomeOnNewWindow, templateById } from "../lib/templates";
 import { cloneGraphToNewProject, listClonableGraphs, type ClonableGraph, type CloneOptions, type CloneSource } from "../lib/clone-graph";
 import { markGuideSeen, readGuideSeen, shouldShowGuide } from "../lib/startup-guide";
 import { parsePzfx, type PzfxImport } from "../lib/pzfx";
@@ -3341,34 +3341,45 @@ export function useDocument() {
   React.useEffect(() => native.onOpenInTab((path) => void handlers.current.openInNewTab(path)), []);
 
   // ── Welcome dialog auto-show (seq 167) ─────────────────────────────────
-  // Decided once, shortly after mount: only the first project window (a
-  // Cmd+N / MCP window must not pop it over work), only while the project
-  // is still blank, and only while the setting says to show it. The delay
-  // gives the shell's opening a chance to arrive — take_opening resolves
-  // within milliseconds of mount, and load() marks openedFile synchronously
-  // on entry, so a file window never sees the dialog.
+  // Decided once, shortly after mount: only the first project window, or a
+  // window made by Cmd+N / New Window (seq 167 B1 — the shell stamps it,
+  // and it routes through Welcome exactly like a first window). An MCP /
+  // restore / second window carries no stamp and must not pop it over work.
+  // Only while the project is still blank, and only while the setting says
+  // to show it. The delay gives the shell's opening a chance to arrive —
+  // take_opening resolves within milliseconds of mount, and load() marks
+  // openedFile synchronously on entry, so a file window never sees the dialog.
   React.useEffect(() => {
+    let cancelled = false;
     const timer = setTimeout(() => {
       if (welcomeDecided.current) return;
       welcomeDecided.current = true;
-      const firstWindow = !native.isNative || native.windowLabel() === "project-1";
-      let stored: unknown = null;
-      try {
-        stored = typeof localStorage === "undefined" ? null : localStorage.getItem(WELCOME_KEY);
-      } catch {
-        stored = null;
-      }
-      const s = latest.current.get();
-      if (
-        firstWindow &&
-        shouldShowWelcome(stored, openedFile.current) &&
-        !s.filePath &&
-        !s.isDirty
-      ) {
-        setWelcomeOpen(true);
-      }
+      void (async () => {
+        // The stamp take resolves in milliseconds, like take_opening — a
+        // failed take is a window the shell never stamped, not an error.
+        const newProjectWindow = await native.takeNewProjectWindow().catch(() => false);
+        if (cancelled) return;
+        const firstWindow = !native.isNative || native.windowLabel() === "project-1";
+        let stored: unknown = null;
+        try {
+          stored = typeof localStorage === "undefined" ? null : localStorage.getItem(WELCOME_KEY);
+        } catch {
+          stored = null;
+        }
+        const s = latest.current.get();
+        if (
+          shouldShowWelcomeOnNewWindow(stored, openedFile.current, firstWindow, newProjectWindow) &&
+          !s.filePath &&
+          !s.isDirty
+        ) {
+          setWelcomeOpen(true);
+        }
+      })();
     }, 500);
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, []);
 
   // ── Startup guide auto-show (seq 454) ─────────────────────────────────

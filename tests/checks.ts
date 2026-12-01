@@ -71,12 +71,14 @@ import {
   sharedTemplateName,
   sharedTemplatesForFolder,
   shouldShowWelcome,
+  shouldShowWelcomeOnNewWindow,
   templateById,
   templateFolderLabel,
   templateForGraph,
   type BuiltInTemplate,
   type TemplateFolder,
 } from "../src/lib/templates";
+import { projectItems } from "../src/menus";
 import {
   GUIDE_STEPS,
   GUIDE_SUPPORT_EMAIL,
@@ -44772,6 +44774,72 @@ check("seq 167 remainder M6: a folder's .pzt files resolve to gallery entries in
     ],
   );
   deepStrictEqual(sharedTemplatesForFolder(folder, [], {}), []);
+});
+
+// seq 167 B1 (Cmd+N window stamp): a window made by Cmd+N / New Window
+// shows Welcome exactly like a first window — the shell stamps it, and the
+// auto-show decision reads the stamp. Any other fresh window (MCP, a second
+// window, a restore) still doesn't pop Welcome over work, and the setting
+// and a file landing still suppress it.
+check("seq 167 B1: a Cmd+N window shows Welcome like a first window, other fresh windows do not", () => {
+  // First window, unchanged: setting on + no file shows; off or a file hides.
+  strictEqual(shouldShowWelcomeOnNewWindow("true", false, true, false), true);
+  strictEqual(shouldShowWelcomeOnNewWindow("false", false, true, false), false);
+  strictEqual(shouldShowWelcomeOnNewWindow("true", true, true, false), false);
+  // Not the first window and no stamp: no Welcome — an MCP / second window
+  // must not pop it over work.
+  strictEqual(shouldShowWelcomeOnNewWindow("true", false, false, false), false);
+  // The B1 stamp: a Cmd+N / New Window window shows Welcome even past project-1.
+  strictEqual(shouldShowWelcomeOnNewWindow("true", false, false, true), true);
+  // The stamp doesn't override the setting or a file landing.
+  strictEqual(shouldShowWelcomeOnNewWindow("false", false, false, true), false);
+  strictEqual(shouldShowWelcomeOnNewWindow("true", true, false, true), false);
+  // And the shell actually wires the stamp into the auto-show decision.
+  const useDocument = readFileSync("src/store/use-document.ts", "utf8");
+  ok(/shouldShowWelcomeOnNewWindow\(/.test(useDocument), "auto-show never reads the Cmd+N stamp");
+  ok(/takeNewProjectWindow\(\)/.test(useDocument), "auto-show never takes the Cmd+N stamp");
+});
+
+// seq 167 B1: Cmd+N in a project window routes through Welcome — a new tab
+// opens AND the Welcome dialog shows over it, so the user picks a blank
+// table type, a template, or a shared-template-folder entry instead of
+// landing on a blank table directly. New Tab stays a blank tab alone.
+check("seq 167 B1: Cmd+N in a project window opens a tab and routes through Welcome", () => {
+  const calls: string[] = [];
+  const items = projectItems([], () => {}, () => {}, undefined, {
+    openTab: () => {
+      calls.push("openTab");
+    },
+    closeActiveTab: () => {
+      calls.push("closeActiveTab");
+    },
+    openWelcome: () => {
+      calls.push("openWelcome");
+    },
+  });
+  const newProject = items.find((e) => "text" in e && e.text === "New Project");
+  ok(newProject, "File menu has no New Project entry");
+  if (newProject && "action" in newProject && newProject.action) newProject.action("test");
+  deepStrictEqual(calls, ["openTab", "openWelcome"]);
+  // New Tab is still just a blank tab — no Welcome.
+  calls.length = 0;
+  const newTab = items.find((e) => "text" in e && e.text === "New Tab");
+  ok(newTab, "File menu has no New Tab entry");
+  if (newTab && "action" in newTab && newTab.action) newTab.action("test");
+  deepStrictEqual(calls, ["openTab"]);
+  // And the shell actually stamps a Cmd+N window (the engine-window path):
+  // new_project holds the stamp, the frontend takes it, and the command is registered.
+  const main = readFileSync("src-tauri/src/main.rs", "utf8");
+  ok(/new_project_windows\.insert/.test(main), "new_project never stamps the window");
+  ok(/fn take_new_project_window/.test(main), "no take_new_project_window command");
+  ok(/take_new_project_window,/.test(main), "take_new_project_window is never registered");
+  const native = readFileSync("src/native.ts", "utf8");
+  ok(/takeNewProjectWindow/.test(native), "native never exposes the stamp");
+  const appMenu = readFileSync("src/app-menu.ts", "utf8");
+  ok(
+    /openWelcome: \(\) => latest\.current\.doc\.openWelcome\(\)/.test(appMenu),
+    "app menu never passes openWelcome to the File menu",
+  );
 });
 
 // seq 454 (first-run startup guide): the guide shows until it has been

@@ -1138,8 +1138,16 @@ export const firstLaunchCheck = () => (isNative ? invoke<boolean>("first_launch_
 /** The sample project, which ships inside the app, as a new document. */
 export const openSample = () => invoke("open_sample");
 
-/** A new window with a new project. */
+/** A new window with a new project. The shell stamps it (seq 167 B1), so
+ *  its Welcome dialog auto-shows like a first window's. */
 export const newProject = () => invoke("new_project");
+
+/** Whether this window was made by File ▸ New Project / New Window (seq 167
+ *  B1): the shell stamps such a window, and the Welcome dialog auto-shows
+ *  over its fresh project — like a first window. Once taken, the stamp is
+ *  gone; a window the shell never stamped answers false. */
+export const takeNewProjectWindow = () =>
+  isNative ? invoke<boolean>("take_new_project_window") : Promise.resolve(false);
 
 /** File ▸ Open…: the Open panel, then the chosen project opens as `openProjects` decides. */
 export const chooseProject = () => invoke("choose_project");

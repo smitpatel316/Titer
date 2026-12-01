@@ -312,10 +312,13 @@ export function useAppMenu(doc: DocumentActions) {
             () => latest.current.doc.clearRecents(),
             (entry) => latest.current.doc.openRemoteEntry(entry),
             // TITER-468: New Project opens a tab in this window; Close Tab
-            // asks about the active tab's unsaved changes first.
+            // asks about the active tab's unsaved changes first. Seq 167
+            // B1: New Project routes through Welcome, so the tab opens
+            // with the Welcome dialog over it.
             {
               openTab: () => latest.current.store.openTab(),
               closeActiveTab: () => void latest.current.doc.closeTab(latest.current.store.activeTabId),
+              openWelcome: () => latest.current.doc.openWelcome(),
             },
           ),
           // TITER-468: Cmd+N opens a tab now — a second window comes
