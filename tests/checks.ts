@@ -57263,7 +57263,10 @@ check("r2-5 revocation: a narrowed re-enable never reuses a stale session, and t
   deepStrictEqual(disabled.grantedPermissions, [], "disable revokes the grants outright");
   strictEqual(isPluginWebviewRunning("example.hello-analysis"), false, "disablePlugin itself tears the frame down");
   // Re-enable with NO grants: a fresh session, enforcing the narrower set.
-  const reenabled = confirmEnable(requestEnable(disabled), [], "3.0.0");
+  // The zero-grant enable here is explicit (2.0.17 L1): the loader refuses
+  // a silent zero-grant enable, so this step passes the opt-in the review
+  // UI sets only after the user confirms the zero-grant warning.
+  const reenabled = confirmEnable(requestEnable(disabled), [], "3.0.0", { allowZeroGrants: true });
   strictEqual(reenabled.status, "enabled");
   deepStrictEqual(reenabled.grantedPermissions, []);
   const relaunched = launchPluginWebview(reenabled, { source: "// hello entry" });
