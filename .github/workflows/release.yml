@@ -23,6 +23,9 @@ on:
   workflow_dispatch: # manual run (e.g. to verify a workflow fix) without pushing a tag
 
 jobs:
+  ui-smoke:
+    uses: ./.github/workflows/ui-smoke.yml
+
   check:
     runs-on: macos-latest
     steps:
@@ -42,7 +45,7 @@ jobs:
       - run: npm test
 
   build:
-    needs: check
+    needs: [check, ui-smoke]
     runs-on: macos-latest
     strategy:
       max-parallel: 1 # keep the two Mac builds from racing each other
@@ -77,14 +80,14 @@ jobs:
 
   windows:
     # Windows NSIS installer, download-only (Smit, Nov 23): no Windows
-    # testing or proof gate. Builds after the Mac check job passes, on
+    # testing or proof gate. Builds after the shared checks pass, on
     # GitHub's Windows runner — Tauri Windows builds need Windows.
     # The installer is kept as a workflow artifact; the release
     # coordinator downloads it and uploads it to the GitHub release
     # (helix-release/github-upload.py). No signing: the NSIS installer
     # ships unsigned, same as the DMGs. Runs independently of the Mac
     # build job, so a Windows failure never gates a Mac release.
-    needs: check
+    needs: [check, ui-smoke]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
