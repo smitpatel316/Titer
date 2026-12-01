@@ -6,6 +6,7 @@ import contextlib
 import json
 import math
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import time
@@ -78,13 +79,17 @@ def run_analysis(mcp, table):
 
 
 def smoke(mcp, output, keynote):
-    prism = FIXTURES / "prism" / "prism2R-demo_dataset.prism"
+    # Keep the app's reads and writes out of protected folders such as Documents.
+    prism = output / "preview.prism"
+    pzfx = output / "column.pzfx"
+    shutil.copyfile(FIXTURES / "prism" / "prism2R-demo_dataset.prism", prism)
+    shutil.copyfile(FIXTURES / "column.pzfx", pzfx)
     with project(mcp, "titer_import_prism", {"path": str(prism)}) as ids:
         tables = mcp.tool("titer_list_tables", ids)["tables"]
         check(any(table["rows"] > 0 for table in tables), "binary Prism fixture contains data")
 
     saved = output / "preview.hlx"
-    with project(mcp, "titer_import_prism", {"path": str(FIXTURES / "column.pzfx")}) as ids:
+    with project(mcp, "titer_import_prism", {"path": str(pzfx)}) as ids:
         tables = mcp.tool("titer_list_tables", ids)["tables"]
         check(len(tables) == 1 and tables[0]["rows"] == 4
               and tables[0]["data_columns"] == 2, "Prism XML fixture preserves table dimensions")
