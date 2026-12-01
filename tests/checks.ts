@@ -52,18 +52,29 @@ import {
 import { AiChatSession } from "../src/lib/ai-chat-session";
 import { applyWand, wandExamples, wandReportMessage } from "../src/lib/wand";
 import {
+  TEMPLATE_FOLDERS_KEY,
+  MAX_TEMPLATE_FOLDERS,
   TEMPLATES,
   WELCOME_KEY,
+  addTemplateFolder,
   blankTemplateFor,
   graphPortfolio,
+  parseTemplateFolders,
   parseWelcomeSetting,
   planTemplateApply,
   pristineBlankTableId,
   projectFromTemplate,
+  removeTemplateFolder,
+  serializeTemplateFolders,
+  sharedTemplateId,
+  sharedTemplateName,
+  sharedTemplatesForFolder,
   shouldShowWelcome,
   templateById,
+  templateFolderLabel,
   templateForGraph,
   type BuiltInTemplate,
+  type TemplateFolder,
 } from "../src/lib/templates";
 import {
   GUIDE_STEPS,
@@ -44359,6 +44370,87 @@ check("the Welcome setting defaults to show, and only an explicit off hides it",
   strictEqual(shouldShowWelcome("false", false), false);
   strictEqual(shouldShowWelcome(null, true), false);
   strictEqual(shouldShowWelcome("false", true), false);
+});
+
+// seq 167 remainder (M6): managed/shared template folders — a forgiving
+// registry: garbage never breaks the gallery, paths dedupe, shared folders
+// are the team ones, and the list caps so one bad value can't grow it.
+check("seq 167 remainder M6: template folders parse forgivingly, dedupe, and cap", () => {
+  strictEqual(TEMPLATE_FOLDERS_KEY, "titer.template-folders");
+  deepStrictEqual(parseTemplateFolders(null), []);
+  deepStrictEqual(parseTemplateFolders(""), []);
+  deepStrictEqual(parseTemplateFolders("banana"), []);
+  deepStrictEqual(parseTemplateFolders("[]"), []);
+  deepStrictEqual(parseTemplateFolders(JSON.stringify([{ path: "  /Shared/Templates/ ", shared: true }])), [
+    { path: "/Shared/Templates", shared: true },
+  ]);
+  // A missing shared flag is a managed (own) folder, not a shared one.
+  deepStrictEqual(parseTemplateFolders(JSON.stringify([{ path: "/Users/smit/Templates" }])), [
+    { path: "/Users/smit/Templates", shared: false },
+  ]);
+  // Duplicates (after trimming/trailing-slash/case) keep the first entry; garbage rows drop out.
+  deepStrictEqual(
+    parseTemplateFolders(
+      JSON.stringify([
+        { path: "/A", shared: true },
+        { path: "/A/", shared: false },
+        { path: "/a", shared: false },
+        { path: "", shared: true },
+        { shared: true },
+        "nope",
+        { path: "/B", shared: "yes" },
+      ]),
+    ),
+    [
+      { path: "/A", shared: true },
+      { path: "/B", shared: false },
+    ],
+  );
+  const many = Array.from({ length: 20 }, (_, i) => ({ path: `/F${i}`, shared: false }));
+  strictEqual(parseTemplateFolders(JSON.stringify(many)).length, MAX_TEMPLATE_FOLDERS);
+  // Round-trip, add, remove.
+  const folders = parseTemplateFolders(JSON.stringify([{ path: "/A", shared: true }]));
+  strictEqual(serializeTemplateFolders(folders), JSON.stringify(folders));
+  deepStrictEqual(addTemplateFolder(folders, { path: "/B", shared: false }), [
+    { path: "/A", shared: true },
+    { path: "/B", shared: false },
+  ]);
+  deepStrictEqual(
+    addTemplateFolder(folders, { path: "/A/", shared: false }),
+    folders,
+    "adding a folder twice is a no-op",
+  );
+  deepStrictEqual(removeTemplateFolder(addTemplateFolder(folders, { path: "/B", shared: false }), "/B"), folders);
+  deepStrictEqual(removeTemplateFolder(folders, "/nope"), folders);
+  strictEqual(templateFolderLabel("/Shared/Team Templates"), "Team Templates");
+  strictEqual(templateFolderLabel("/"), "/");
+  strictEqual(templateFolderLabel(""), "");
+  strictEqual(sharedTemplateId("/Shared/x.pzt"), "shared:/Shared/x.pzt");
+  strictEqual(sharedTemplateName("/Shared/My Template.pzt", { name: "Lab standard" }), "Lab standard");
+  strictEqual(sharedTemplateName("/Shared/My Template.pzt", undefined), "My Template");
+  strictEqual(sharedTemplateName("/Shared/My Template.pzt", {}), "My Template");
+});
+
+check("seq 167 remainder M6: a folder's .pzt files resolve to gallery entries in name order", () => {
+  const folder: TemplateFolder = { path: "/Shared", shared: true };
+  deepStrictEqual(
+    sharedTemplatesForFolder(folder, ["/Shared/b.pzt", "/Shared/a.pzt", "/Shared/not-a-template.txt"], {
+      "/Shared/a.pzt": { name: "Assay", description: "The assay template." },
+      "/Shared/b.pzt": undefined,
+    }),
+    [
+      {
+        id: "shared:/Shared/a.pzt",
+        name: "Assay",
+        description: "The assay template.",
+        path: "/Shared/a.pzt",
+        folderPath: "/Shared",
+        shared: true,
+      },
+      { id: "shared:/Shared/b.pzt", name: "b", path: "/Shared/b.pzt", folderPath: "/Shared", shared: true },
+    ],
+  );
+  deepStrictEqual(sharedTemplatesForFolder(folder, [], {}), []);
 });
 
 // seq 454 (first-run startup guide): the guide shows until it has been
