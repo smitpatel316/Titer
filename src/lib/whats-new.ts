@@ -38,6 +38,17 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.17",
+    title: "Titer 2.0.17 — Zero-grants guard, permission labels, and Nested import",
+    items: [
+      "Zero-grants guard: enabling a plugin with no permissions ticked now warns and needs explicit confirmation.",
+      "Permission labels: plugin permissions show clear labels in review.",
+      "Nested import (seq 305): convert imports to Nested, with a new MCP tool taking MCP to 102 tools.",
+      "Templates (seq 167): new-project window stamp.",
+      "Parity remainders, #6 follow-ups, a checks-memory fix, and test hygiene.",
+    ],
+  },
+  {
     version: "2.0.16",
     title: "Titer 2.0.16 — UI polish, Mac E2E driver, template folders, and tab work",
     items: [
