@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 import sys
 import tempfile
+import time
 
 from client import Mcp, McpError
 
@@ -17,7 +18,7 @@ REQUIRED_TOOLS = {
     "titer_import_prism", "titer_list_tables", "titer_run_analysis",
     "titer_read_results", "titer_build_graph", "titer_export_graph",
     "titer_read_graph", "titer_save_project", "titer_close_project", "titer_open_project",
-    "titer_list_projects", "titer_create_project",
+    "titer_list_projects", "titer_create_project", "titer_read_job", "titer_cancel_job",
 }
 PNG = b"\x89PNG\r\n\x1a\n"
 
@@ -60,6 +61,22 @@ def check_means(mcp, ids, analysis):
     )
 
 
+def run_analysis(mcp, table):
+    run = mcp.tool("titer_run_analysis", {**table, "analysis_type": "descriptive-statistics"})
+    args = {"job_id": run["job_id"]}
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        job = mcp.tool("titer_read_job", args)
+        if job["status"] == "done":
+            print("PASS analysis job finished", flush=True)
+            return run["analysis_id"]
+        if job["status"] in ("error", "cancelled"):
+            raise McpError(f"Analysis job {job['status']}: {job.get('error')}")
+        time.sleep(0.25)
+    mcp.tool("titer_cancel_job", args)
+    raise McpError("Analysis job did not finish within 60 seconds")
+
+
 def smoke(mcp, output, keynote):
     prism = FIXTURES / "prism" / "prism2R-demo_dataset.prism"
     with project(mcp, "titer_import_prism", {"path": str(prism)}) as ids:
@@ -72,11 +89,7 @@ def smoke(mcp, output, keynote):
         check(len(tables) == 1 and tables[0]["rows"] == 4
               and tables[0]["data_columns"] == 2, "Prism XML fixture preserves table dimensions")
         table = {**ids, "table_id": tables[0]["id"]}
-        run = mcp.tool("titer_run_analysis", {
-            **table, "analysis_type": "descriptive-statistics", "await_result": True,
-        })
-        check(run.get("status") == "done", "analysis job finished")
-        analysis = run["analysis_id"]
+        analysis = run_analysis(mcp, table)
         check_means(mcp, ids, analysis)
         graph = mcp.tool("titer_build_graph", {**table, "graph_type": "individual"})["graph_id"]
         image = output / "preview.png"
