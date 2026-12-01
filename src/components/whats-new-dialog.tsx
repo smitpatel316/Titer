@@ -18,6 +18,7 @@
 // on-demand open never auto-closes: the user asked to see it.
 import * as React from "react";
 import { Dialog } from "../ui/dialog";
+import { Button } from "../ui/controls";
 import {
   WHAT_S_NEW,
   markWhatsNewSeen,
@@ -105,13 +106,9 @@ export function WhatsNewDialog() {
           Something still missing or broken? Help ▸ Send Feedback tells us, or write to smit@muse.ai.
         </p>
         <p className="text-small text-secondary">
-          <button
-            type="button"
-            className="cursor-pointer underline"
-            onClick={() => void openLink("releases-list")}
-          >
+          <Button variant="ghost" size="small" onClick={() => void openLink("releases-list")}>
             Older release notes
-          </button>
+          </Button>
         </p>
       </div>
     </Dialog>

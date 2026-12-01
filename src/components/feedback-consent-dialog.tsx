@@ -12,7 +12,7 @@
 // so the user is never asked twice.
 import * as React from "react";
 import { Dialog } from "../ui/dialog";
-import { Button } from "../ui/controls";
+import { Button, Checkbox } from "../ui/controls";
 import { isNative, mcpFeedbackConsent, mcpSetErrorLogConsent, mcpSetFeedbackConsent } from "../native";
 
 export function FeedbackConsentDialog() {
@@ -101,12 +101,7 @@ export function FeedbackConsentDialog() {
           What is not shared: no project data, no file contents, no personal information.
         </p>
         <label className="flex items-start gap-2 text-regular text-primary">
-          <input
-            type="checkbox"
-            checked={shareErrors}
-            disabled={busy}
-            onChange={(event) => setShareErrors(event.target.checked)}
-          />
+          <Checkbox checked={shareErrors} disabled={busy} onChange={setShareErrors} />
           <span>
             Also send anonymous error reports when Titer hits an error or crashes — only the error type, a
             scrubbed message and stack, the app version, and what was open. No file paths, no file contents, no

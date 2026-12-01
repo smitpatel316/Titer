@@ -6,6 +6,7 @@
 // never opaque. A failed verdict also says plainly that the plugin
 // cannot be installed until its gates pass.
 
+import { CheckIcon, XIcon } from "@phosphor-icons/react";
 import type { SafetyScorecard } from "./scorecard";
 
 const VERDICT_LABEL: Record<SafetyScorecard["verdict"], string> = {
@@ -21,21 +22,21 @@ export function SafetyScorecardView({ scorecard }: { scorecard: SafetyScorecard 
       className="flex flex-col gap-2 rounded-lg bg-control p-3 ring-1 ring-separator"
     >
       <div className="flex items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold text-primary">Safety scorecard</h3>
-        <span className="text-sm text-primary">
+        <h3 className="text-regular font-semibold text-primary">Safety scorecard</h3>
+        <span className="text-regular text-primary">
           {scorecard.score} / {scorecard.maxScore} — {VERDICT_LABEL[scorecard.verdict]}
         </span>
       </div>
       {scorecard.verdict === "fail" && (
-        <p className="text-sm text-primary">
+        <p className="text-regular text-primary">
           This version does not pass the automated gates, so it cannot be installed until its author fixes it.
         </p>
       )}
       <ul className="flex flex-col gap-1">
         {scorecard.items.map((item) => (
-          <li key={item.key} className="flex items-baseline justify-between gap-2 text-sm">
-            <span className="text-primary">
-              {item.earned ? "✓" : "✗"} {item.label}
+          <li key={item.key} className="flex items-baseline justify-between gap-2 text-regular">
+            <span className="inline-flex items-center gap-1 text-primary">
+              {item.earned ? <CheckIcon className="size-3.5" /> : <XIcon className="size-3.5" />} {item.label}
             </span>
             <span className="shrink-0 text-secondary">
               {item.earned ? item.weight : 0} / {item.weight}
@@ -43,12 +44,12 @@ export function SafetyScorecardView({ scorecard }: { scorecard: SafetyScorecard 
           </li>
         ))}
       </ul>
-      <p className="text-xs text-secondary">
+      <p className="text-small text-secondary">
         {scorecard.license === null
           ? "No license recorded."
           : `License: ${scorecard.license} (recorded as-is — Titer does not judge licenses.)`}
       </p>
-      <p className="text-xs text-secondary">
+      <p className="text-small text-secondary">
         The gates are a tripwire, not a sandbox proof: plugins run behind a capability boundary, not a sandbox.
       </p>
     </section>
