@@ -2,9 +2,9 @@
 //
 // The Rust core runs an MCP server on 127.0.0.1 (Streamable HTTP, rmcp +
 // axum), OFF by default: it starts only when the user opts in via
-// Settings → AI connections. 91 tools: 25 read-only (list/read/job/
-// activity/error-log/cloud reads + feedback + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool + the two FlowJo gate reads)
-// and 66 mutating (incl. the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool + the FlowJo export-flow-workspace tool + the FlowJo export-flow-fcs tool + the seq 430 copy-table tool + the seq 633 unify-graphs tool), via the L0 Rust→frontend dispatch + job queue —
+// Settings → AI connections. 97 tools: 26 read-only (list/read/job/
+// activity/error-log/cloud reads + feedback + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool + the two FlowJo gate reads + the seq 634 layout list)
+// and 71 mutating (incl. the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool + the FlowJo export-flow-workspace tool + the FlowJo export-flow-fcs tool + the seq 430 copy-table tool + the seq 634 layout tools + the seq 633 unify-graphs tool), via the L0 Rust→frontend dispatch + job queue —
 // run-analysis, build-graph, export and cloud tools included (Phase 2).
 //
 // Why rmcp, not tauri-plugin-mcp-commands — see the lane log
@@ -43,7 +43,7 @@
 //
 // BUILD VERIFICATION PENDING (v1 owns the box; no Rust toolchain here):
 // `cargo fmt --check`, `cargo test`, and a live smoke test against Claude
-// Code (initialize 2025-11-25, tools/list, tools/call on all 91 tools).
+// Code (initialize 2025-11-25, tools/list, tools/call on all 97 tools).
 // If rmcp 3.8.0 is not on the index at first build, fall back to 3.7 —
 // ServerConfig exists in both.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine as _};
@@ -2261,7 +2261,7 @@ const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "graphs",
         label: "Build graphs and figures",
-        description: "Build, update and clone graphs; make figures and info sheets; freeze graphs and figures; draw on them.",
+        description: "Build, update and clone graphs; save, apply and manage graph layouts; make figures and info sheets; freeze graphs and figures; draw on them.",
         tools: &[
             "titer_build_graph",
             "titer_update_graph",
@@ -2280,6 +2280,12 @@ const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
             "titer_update_info_sheet",
             "titer_list_regenerable_graphs",
             "titer_regenerate_graphs",
+            "titer_list_layouts",
+            "titer_save_layout",
+            "titer_apply_layout",
+            "titer_rename_layout",
+            "titer_update_layout",
+            "titer_delete_layout",
         ],
     },
     AllowlistGroup {
@@ -3191,7 +3197,7 @@ async fn auth_middleware(
 /// the corruption hits every tool that returns non-ASCII text, not just
 /// transform-concentrations. Appending `; charset=utf-8` here, the one
 /// shared path every MCP response flows through, fixes the echo for all
-/// 91 tools. Returns the new header value, or `None` when the type is
+/// 97 tools. Returns the new header value, or `None` when the type is
 /// already labelled or is not one of the textual MCP response types.
 fn utf8_charset(content_type: &str) -> Option<String> {
     let lower = content_type.to_ascii_lowercase();
@@ -3754,6 +3760,68 @@ pub struct GraphArgs {
     pub project_id: Option<String>,
     /// The graph node's id, as shown by titer_list_projects.
     pub graph_id: String,
+}
+
+/// No arguments beyond the project: `titer_list_layouts` lists every
+/// saved layout in the project.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ListLayoutsArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SaveLayoutArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The graph whose style to save, as shown by titer_list_projects.
+    pub graph_id: String,
+    /// The layout's name (a duplicate is numbered, never refused).
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ApplyLayoutArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The layout's id, as shown by titer_list_layouts.
+    pub layout_id: String,
+    /// The graph to apply it to, as shown by titer_list_projects.
+    pub graph_id: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct RenameLayoutArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The layout's id, as shown by titer_list_layouts.
+    pub layout_id: String,
+    /// The layout's new name (blank is refused).
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct UpdateLayoutArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The layout's id, as shown by titer_list_layouts.
+    pub layout_id: String,
+    /// The graph whose current style re-captures the layout.
+    pub graph_id: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct DeleteLayoutArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The layout's id, as shown by titer_list_layouts.
+    pub layout_id: String,
 }
 
 /// A job's id, as returned by the tool that queued it.
@@ -8928,6 +8996,265 @@ impl TiterMcpServer {
         }
     }
 
+    /// List the project's saved graph layouts (seq 459, surfaced seq
+    /// 634): each layout's id, name and the style it carries, in saved
+    /// order. The discovery call before `titer_apply_layout` /
+    /// `titer_rename_layout` / `titer_update_layout` / `titer_delete_layout`.
+    #[tool(
+        name = "titer_list_layouts",
+        description = "List the project's saved graph layouts: each one's id, name and the style it carries (colours, fonts, axis labels, legend position, symbol/line styles), in saved order. Ask this before titer_apply_layout, titer_rename_layout, titer_update_layout or titer_delete_layout instead of guessing an id. Layouts are per-project, never global.",
+        annotations(
+            title = "List layouts",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn list_layouts(
+        &self,
+        Parameters(args): Parameters<ListLayoutsArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let list_args = serde_json::json!({ "project_id": args.project_id });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job = self.state.enqueue_job(&project_id, "list-layouts", serde_json::json!({}), serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status != JobStatus::Done {
+                return Err(done.error.unwrap_or_else(|| "Listing the saved layouts failed.".to_string()));
+            }
+            done.result.ok_or_else(|| "The list finished without reporting a result.".to_string())
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_list_layouts", list_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_list_layouts", list_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Save a graph's style as a named layout in this project (seq 459,
+    /// surfaced seq 634): the colours, fonts, axis labels, legend
+    /// position and symbol/line styles of the graph, as a copy — editing
+    /// the graph later never changes the layout. A duplicate name is
+    /// numbered ("Journal (2)"), never refused; the result carries the
+    /// stored name and the new layout's id.
+    #[tool(
+        name = "titer_save_layout",
+        description = "Save a graph's style as a named layout in this project: the colours, fonts, axis labels, legend position and symbol/line styles of the graph, as a copy. A duplicate name is numbered (\"Journal (2)\"), never refused; the result carries the stored name and the new layout's id.",
+        annotations(
+            title = "Save layout",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn save_layout(
+        &self,
+        Parameters(args): Parameters<SaveLayoutArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "graph_id": args.graph_id, "name": args.name });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job_args = serde_json::json!({ "graph_id": args.graph_id, "name": args.name });
+            let job = self.state.enqueue_job(&project_id, "save-layout", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The layout save finished without reporting its layout.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "Saving the layout failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_save_layout", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_save_layout", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Apply a saved layout to a graph (seq 459, surfaced seq 634): the
+    /// graph takes the layout's style, axis labels included; everything
+    /// else (data sets, scales, ranges, fits, title) stays as it was.
+    #[tool(
+        name = "titer_apply_layout",
+        description = "Apply a saved layout to a graph: the graph takes the layout's style (colours, fonts, axis labels, legend position, symbol/line styles). Everything else — data sets, scales, ranges, fits, title — stays as it was. Ask titer_list_layouts for the layout's id first.",
+        annotations(
+            title = "Apply layout",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn apply_layout(
+        &self,
+        Parameters(args): Parameters<ApplyLayoutArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "layout_id": args.layout_id, "graph_id": args.graph_id });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job_args = serde_json::json!({ "layout_id": args.layout_id, "graph_id": args.graph_id });
+            let job = self.state.enqueue_job(&project_id, "apply-layout", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The layout apply finished without reporting its graph.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "Applying the layout failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_apply_layout", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_apply_layout", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Rename a saved layout (seq 459, surfaced seq 634). A blank name
+    /// is refused; the graphs that used the layout keep their style —
+    /// a rename never touches them.
+    #[tool(
+        name = "titer_rename_layout",
+        description = "Rename a saved layout. A blank name is refused. Renaming never touches the graphs that used the layout.",
+        annotations(
+            title = "Rename layout",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn rename_layout(
+        &self,
+        Parameters(args): Parameters<RenameLayoutArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "layout_id": args.layout_id, "name": args.name });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job_args = serde_json::json!({ "layout_id": args.layout_id, "name": args.name });
+            let job = self.state.enqueue_job(&project_id, "rename-layout", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The layout rename finished without reporting its layout.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "Renaming the layout failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_rename_layout", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_rename_layout", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Re-capture a saved layout from a graph's current style (seq 459,
+    /// surfaced seq 634): the layout takes the graph's style as it is
+    /// now; graphs that already used the layout keep their old style.
+    #[tool(
+        name = "titer_update_layout",
+        description = "Re-capture a saved layout from a graph's current style: the layout takes the graph's style as it is now. Graphs that already used the layout keep their old style — re-apply it to refresh them.",
+        annotations(
+            title = "Update layout",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn update_layout(
+        &self,
+        Parameters(args): Parameters<UpdateLayoutArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "layout_id": args.layout_id, "graph_id": args.graph_id });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job_args = serde_json::json!({ "layout_id": args.layout_id, "graph_id": args.graph_id });
+            let job = self.state.enqueue_job(&project_id, "update-layout", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The layout update finished without reporting its layout.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "Updating the layout failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_update_layout", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_update_layout", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Delete a saved layout (seq 459, surfaced seq 634): the graphs
+    /// that used it keep their style.
+    #[tool(
+        name = "titer_delete_layout",
+        description = "Delete a saved layout. The graphs that used it keep their style.",
+        annotations(
+            title = "Delete layout",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn delete_layout(
+        &self,
+        Parameters(args): Parameters<DeleteLayoutArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "layout_id": args.layout_id });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job_args = serde_json::json!({ "layout_id": args.layout_id });
+            let job = self.state.enqueue_job(&project_id, "delete-layout", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The layout delete finished without reporting its layout.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "Deleting the layout failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_delete_layout", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_delete_layout", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
     /// Change a graph's options: a partial GraphOptions merged over its
     /// current options. Same validation as the build. `source_table_ids`
     /// replaces the graph's extra tables outright (empty clears them).
@@ -11199,8 +11526,8 @@ impl TiterMcpServer {
         // Inspector 2.13.0 discards tools whose outputSchema has no `type`
         // field: rmcp emits a bare `{"$schema": ...}` for the `Json<Value>`
         // returns, so `tools/list` prints `{"tools": []}` even though the
-        // server returns all 75. Every tool returns a JSON object, so stamp
-        // `type: "object"` on all 75 output schemas here — the single choke
+        // server returns all 95. Every tool returns a JSON object, so stamp
+        // `type: "object"` on all 95 output schemas here — the single choke
         // point — instead of touching each tool. `Arc::make_mut`
         // clone-on-writes: rmcp caches the `Value` schema in a thread-local
         // cache shared by all tools, so the cached Arc must never be
@@ -11573,10 +11900,10 @@ impl ServerHandler for TiterMcpServer {
             .with_server_info(Implementation::new("titer", env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "Titer is a local-only scientific data-analysis app (a GraphPad Prism alternative). \
-                It exposes up to 91 tools, gated by the allowlist in Settings → AI Connections \
+                It exposes up to 97 tools, gated by the allowlist in Settings → AI Connections \
                 (contract §12): by default only the 7 read tools below are enabled, and the user \
                 can enable more groups there — a tool that is not listed cannot be called. \
-                25 of the 91 are read-only and 66 change the open project. \
+                26 of the 97 are read-only and 71 change the open project. \
                 Read-only: titer_list_projects (projects, tables, analyses, graphs, figures, info sheets), \
                 titer_project_summary (the same discovery, as counts plus ids and names), \
                 titer_search (find a node by name), \
@@ -11588,6 +11915,7 @@ impl ServerHandler for TiterMcpServer {
                 titer_list_backups (automatic backups left by a crash — project name, saved time, size), \
                 titer_list_plugin_analyses (installed plugin analyses, with the table types each applies to), \
                 titer_list_regenerable_graphs (graphs whose source changed and can be rebuilt), \
+                titer_list_layouts (the project's saved graph layouts, with the style each carries), \
                 titer_sample_size_power (sample size & power math — pure computation, no data table), \
                 titer_send_feedback (report a missing feature or a bug — it saves the report on this \
                 Mac for the user to review, and sends it to the Titer team only if the user has turned on \
@@ -11596,7 +11924,7 @@ impl ServerHandler for TiterMcpServer {
                 titer_cloud_metadata, titer_cloud_revisions. \
                 Mutating tools change the project: create/open/save/import/close projects, create/write/edit/freeze/ \
                 duplicate/rename/delete/reorder tables, paste a file as a link, refresh linked data, undo/redo, run, re-run and freeze analyses, build/update/clone/unify \
-                graphs, make figures and info sheets, simulate data, apply methods and the wand, run scripts, \
+                graphs, save and apply graph layouts, make figures and info sheets, simulate data, apply methods and the wand, run scripts, \
                 export graphs/figures/tables, and use Box cloud storage. \
                 Most mutating tools answer directly (they wait up to 30 seconds, exports 120); \
                 titer_run_analysis returns immediately with a job_id — poll titer_read_job until it is done, \
@@ -14242,7 +14570,7 @@ mod tests {
     async fn mcp_smoke_job_plumbing_over_http() {
         let state = job_state();
         // The allowlist gates tools/list and tools/call (contract §12):
-        // this test drives all 91 tools, so it enables every group first.
+        // this test drives all 97 tools, so it enables every group first.
         // The default-allowlist behaviour is covered by
         // `mcp_smoke_allowlist_default_over_http` below.
         let allowlist_dir = allowlist_scratch_dir(
@@ -14295,8 +14623,8 @@ mod tests {
             list["result"]["tools"].as_array().expect("tools").iter().filter_map(|t| t["name"].as_str()).collect();
         assert_eq!(
             names.len(),
-            91,
-            "seven read tools + five read-more tools + three discovery tools + seven project tools + eleven table tools + fourteen analysis tools (incl. three job tools) + seventeen graph/figure/info-sheet/drawing tools + seven export tools + nine cloud tools + two destructive tools + nine flow tools: {names:?}"
+            97,
+            "seven read tools + five read-more tools + three discovery tools + seven project tools + eleven table tools + fourteen analysis tools (incl. three job tools) + twenty-three graph/figure/info-sheet/drawing/layout tools + seven export tools + nine cloud tools + two destructive tools + nine flow tools: {names:?}"
         );
         for name in ["titer_list_backups"] {
             assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
@@ -14359,6 +14687,16 @@ mod tests {
             "titer_update_drawing_object",
             "titer_delete_drawing_object",
             "titer_arrange_drawing_objects",
+        ] {
+            assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
+        }
+        for name in [
+            "titer_list_layouts",
+            "titer_save_layout",
+            "titer_apply_layout",
+            "titer_rename_layout",
+            "titer_update_layout",
+            "titer_delete_layout",
         ] {
             assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
         }
@@ -16092,7 +16430,7 @@ mod tests {
 
     #[test]
     fn allowlist_groups_cover_all_tools_once() {
-        // The inventory pin: every tool in exactly one group, 90 total.
+        // The inventory pin: every tool in exactly one group, 97 total.
         // A lane that adds a tool must assign it a group here, or this
         // fails — an ungrouped tool would otherwise be silently hidden.
         // The count alone did not catch that (four tools shipped ungrouped
@@ -16100,7 +16438,7 @@ mod tests {
         // the part that actually catches it.
         let mut all: Vec<&str> = ALLOWLIST_GROUPS.iter().flat_map(|g| g.tools.iter().copied()).collect();
         all.sort_unstable();
-        assert_eq!(all.len(), 91, "tool inventory changed — assign the new tool a group: {all:?}");
+        assert_eq!(all.len(), 97, "tool inventory changed — assign the new tool a group: {all:?}");
         let mut deduped = all.clone();
         deduped.dedup();
         assert_eq!(deduped, all, "a tool is in two groups: {all:?}");
@@ -16226,7 +16564,7 @@ mod tests {
         // that (and the tool count) at the choke point.
         let server = TiterMcpServer::new(job_state());
         let tools = server.tool_router.list_all();
-        assert_eq!(tools.len(), 91, "tool count changed — update this pin");
+        assert_eq!(tools.len(), 97, "tool count changed — update this pin");
         for t in &tools {
             let schema = t
                 .output_schema
@@ -16973,7 +17311,7 @@ mod tests {
         assert!(tools.contains(&"titer_send_feedback"), "feedback is in the entry: {tools:?}");
         assert_eq!(tools.len(), 12, "seven read + five read-more: {tools:?}");
         // All groups on: Antigravity gets everything the server offers —
-        // all 91 tools, including the destructive ones (seq 540: the
+        // all 97 tools, including the destructive ones (seq 540: the
         // allowlist is the only gate; the entry must not narrow it).
         let all_groups: Vec<&str> = ALLOWLIST_GROUPS.iter().map(|g| g.id).collect();
         let entry = expected_antigravity_entry(bridge, &allowed_for(&all_groups));
@@ -16983,7 +17321,7 @@ mod tests {
             .iter()
             .filter_map(|v| v.as_str())
             .collect();
-        assert_eq!(tools.len(), 91, "all tools on by default: {tools:?}");
+        assert_eq!(tools.len(), 97, "all tools on by default: {tools:?}");
         assert!(tools.contains(&"titer_delete_node"), "destructive tools included: {tools:?}");
         assert!(tools.contains(&"titer_run_script"), "destructive tools included: {tools:?}");
         assert!(tools.contains(&"titer_send_feedback"), "feedback included: {tools:?}");

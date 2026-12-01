@@ -4,7 +4,7 @@
 // size under Export: during a drag only a light axis outline follows, and the plot
 // redraws once on release. Ctrl+scroll or a pinch zooms the view only, round the pointer.
 import * as React from "react";
-import { cn } from "../../ui/controls";
+import { Button, cn } from "../../ui/controls";
 import { WithInspector } from "../../components/inspector";
 import {
   clamp,
@@ -1117,7 +1117,22 @@ export function GraphView({ node }: { node: ProjectNode }) {
       title={node.name}
       tag={titleCase(GRAPHS[type].label)}
       node={node}
-      actions={<AddFloatingNoteButton node={node} />}
+      actions={
+        <>
+          {/* Saved layouts (seq 634): the project's named style presets
+              (seq 459) for this graph — apply one, or save this graph's
+              style as a new one. The sidebar's graph menu offers the same. */}
+          <Button
+            size="small"
+            title="Saved layouts for this graph — apply one, or save this graph's style as a new layout"
+            aria-label="Saved layouts"
+            onClick={() => openSelector({ kind: "saved-layouts", graphId: node.id })}
+          >
+            Layouts
+          </Button>
+          <AddFloatingNoteButton node={node} />
+        </>
+      }
       settings={
         <FormatPanel
           graphId={node.id}

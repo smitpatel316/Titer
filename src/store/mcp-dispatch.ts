@@ -61,21 +61,27 @@ import {
 } from "./mcp-document";
 import {
   executeAddDrawingObject,
+  executeApplyLayout,
   executeArrangeDrawingObjects,
   executeBuildGraph,
   executeCloneGraph,
   executeCreateFigure,
   executeCreateInfoSheet,
   executeDeleteDrawingObject,
+  executeDeleteLayout,
   executeFreezeFigure,
   executeFreezeGraph,
+  executeListLayouts,
   executeListRegenerableGraphs,
   executeRegenerateGraphs,
+  executeRenameLayout,
+  executeSaveLayout,
   executeUnifyGraphs,
   executeUpdateDrawingObject,
   executeUpdateFigure,
   executeUpdateGraph,
   executeUpdateInfoSheet,
+  executeUpdateLayout,
   type GraphJobDeps,
 } from "./mcp-graphs";
 import {
@@ -314,6 +320,12 @@ export interface JobDeps {
     updateDrawingObject: NonNullable<GraphJobDeps["updateDrawingObject"]>;
     deleteDrawingObject: NonNullable<GraphJobDeps["deleteDrawingObject"]>;
     arrangeDrawingObjects: NonNullable<GraphJobDeps["arrangeDrawingObjects"]>;
+    /** Saved layouts (seq 459, surfaced seq 634). */
+    saveLayout: NonNullable<GraphJobDeps["saveLayout"]>;
+    applyLayout: NonNullable<GraphJobDeps["applyLayout"]>;
+    renameLayout: NonNullable<GraphJobDeps["renameLayout"]>;
+    updateLayout: NonNullable<GraphJobDeps["updateLayout"]>;
+    deleteLayout: NonNullable<GraphJobDeps["deleteLayout"]>;
   };
   /** Wait for the store to settle after a dispatch, so a `getState()` read
    *  sees the dispatched change. In the app this is two macrotasks (React
@@ -371,6 +383,11 @@ function toGraphDeps(deps: JobDeps): GraphJobDeps {
     updateDrawingObject: a?.updateDrawingObject,
     deleteDrawingObject: a?.deleteDrawingObject,
     arrangeDrawingObjects: a?.arrangeDrawingObjects,
+    saveLayout: a?.saveLayout,
+    applyLayout: a?.applyLayout,
+    renameLayout: a?.renameLayout,
+    updateLayout: a?.updateLayout,
+    deleteLayout: a?.deleteLayout,
   };
 }
 
@@ -2702,6 +2719,18 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       return executeCreateFigure(job, toGraphDeps(deps));
     case "update-figure":
       return executeUpdateFigure(job, toGraphDeps(deps));
+    case "list-layouts":
+      return executeListLayouts(job, toGraphDeps(deps));
+    case "save-layout":
+      return executeSaveLayout(job, toGraphDeps(deps));
+    case "apply-layout":
+      return executeApplyLayout(job, toGraphDeps(deps));
+    case "rename-layout":
+      return executeRenameLayout(job, toGraphDeps(deps));
+    case "update-layout":
+      return executeUpdateLayout(job, toGraphDeps(deps));
+    case "delete-layout":
+      return executeDeleteLayout(job, toGraphDeps(deps));
     case "create-info-sheet":
       return executeCreateInfoSheet(job, toGraphDeps(deps));
     case "update-info-sheet":

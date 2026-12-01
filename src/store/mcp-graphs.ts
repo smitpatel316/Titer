@@ -11,6 +11,10 @@
 // graph-unify operation as an MCP tool). `titer_clone_analysis` /
 // `titer_clone_figure` (seq 236) live in mcp-dispatch.ts, on the generic
 // `duplicateNode` store action.
+// — plus the seq 634 saved-layout tools `titer_list_layouts`,
+// `titer_save_layout`, `titer_apply_layout`, `titer_rename_layout`,
+// `titer_update_layout` and `titer_delete_layout`, on the seq 459 store
+// actions (the project's named style presets).
 //
 // The dispatcher is the authority here, not Rust: it has the live store
 // and `GRAPH_OPTIONS_BY_TABLE`, so it validates the graph type against
@@ -55,6 +59,7 @@ import {
   type RegenDecision,
 } from "../lib/prism-graph-regen";
 import { MAX_INFO_CONSTANTS, MAX_INFO_SHEETS, allConstantNames, newConstantId } from "../lib/info-sheets";
+import { uniqueLayoutName } from "../lib/saved-layouts";
 import type { McpJob } from "../native";
 import {
   DEFAULT_GRAPH_OPTIONS,
@@ -80,6 +85,7 @@ import {
   type ProjectNode,
   type RefLine,
   type Resolution,
+  type SavedLayout,
   type SharedLegend,
   type TableType,
 } from "./types";
@@ -90,6 +96,8 @@ export interface GraphJobState {
   rootOrder: string[];
   childOrder: Record<string, string[]>;
   activeNodeId: string | null;
+  /** The project's saved graph layouts (seq 459), if any. */
+  savedLayouts?: SavedLayout[];
 }
 
 /** A figure's patch, as the store's `updateFigure` takes it. */
@@ -145,6 +153,13 @@ export interface GraphJobDeps {
   ) => void;
   deleteDrawingObject?: (nodeId: string, objectId: string) => void;
   arrangeDrawingObjects?: (nodeId: string, op: ArrangeOp, objectIds: string[]) => void;
+  /** Saved layouts (seq 459, surfaced seq 634): the store actions, so
+   *  the layout tools run the same code as the dialog and the menu. */
+  saveLayout?: (graphId: string, name: string) => string;
+  applyLayout?: (layoutId: string, graphId: string) => void;
+  renameLayout?: (layoutId: string, name: string) => void;
+  updateLayout?: (layoutId: string, graphId: string) => void;
+  deleteLayout?: (layoutId: string) => void;
 }
 
 /** What one graph job reports: the tool's output, and what it created
@@ -1482,6 +1497,115 @@ export function executeFreezeFigure(job: McpJob, deps: GraphJobDeps): GraphJobOu
   }
   need(job, deps.setGraphFrozen, "freeze a figure")(figureId, "figure", args.frozen as boolean);
   return { result: { project_id: job.project_id, figure_id: figureId, frozen: args.frozen } };
+}
+
+/** `titer_list_layouts`: the project's saved layouts (seq 459) — id,
+ *  name and the style they carry, in saved order. Read-only: no store
+ *  action runs, so a missing `savedLayouts` is an empty list, not an
+ *  error. The style is the layout's content (as `titer_read_graph`
+ *  returns a graph's options), so an agent can inspect one without
+ *  applying it first. */
+export function executeListLayouts(job: McpJob, deps: GraphJobDeps): GraphJobOutcome {
+  const state = deps.getState();
+  return {
+    result: {
+      project_id: job.project_id,
+      layouts: (state.savedLayouts ?? []).map((l) => ({ id: l.id, name: l.name, style: l.style })),
+    },
+  };
+}
+
+/** The layout a layout job names, or a plain error pointing at the list. */
+function reqLayout(job: McpJob, state: GraphJobState, layoutId: string) {
+  const layout = (state.savedLayouts ?? []).find((l) => l.id === layoutId);
+  if (!layout) throw jobErr(job, `no saved layout with id “${layoutId}” — run titer_list_layouts to see the saved layouts.`);
+  return layout;
+}
+
+/** The graph a layout job names, or a plain error pointing at the list. */
+function reqLayoutGraph(job: McpJob, state: GraphJobState, graphId: string) {
+  const node = state.nodes[graphId];
+  if (!node) throw jobErr(job, `no graph with id “${graphId}” — run titer_list_projects to see the graphs.`);
+  if (node.type !== "graph") throw jobErr(job, `“${node.name}” is a ${node.type}, not a graph.`);
+  if (!node.graphOptions) throw jobErr(job, `graph “${node.name}” has no style to save or apply to.`);
+  return node;
+}
+
+/** `titer_save_layout`: save a graph's style as a named layout in this
+ *  project (seq 459). The stored name is returned — a duplicate name is
+ *  numbered ("Journal (2)"), never refused — with the new layout's id. */
+export function executeSaveLayout(job: McpJob, deps: GraphJobDeps): GraphJobOutcome {
+  const args = argsOf(job);
+  const graphId = reqStr(job, args, "graph_id");
+  const name = reqStr(job, args, "name");
+  const state = deps.getState();
+  const node = reqLayoutGraph(job, state, graphId);
+  const layoutId = need(job, deps.saveLayout, "save a layout")(graphId, name);
+  // The stored name, uniquified the same way the store does (a second
+  // "Journal" lands as "Journal (2)"): computed, not read back — the
+  // dispatch may not have settled yet when this returns.
+  const storedName = uniqueLayoutName(name, state.savedLayouts ?? []);
+  return {
+    result: {
+      project_id: job.project_id,
+      graph_id: graphId,
+      layout_id: layoutId,
+      name: storedName,
+    },
+    created: { layout_id: layoutId, layout_name: storedName, graph_name: node.name },
+  };
+}
+
+/** `titer_apply_layout`: apply a saved layout to a graph (seq 459) — the
+ *  graph takes the layout's style, axis labels included; everything else
+ *  (data sets, scales, ranges, fits, title) stays as it was. */
+export function executeApplyLayout(job: McpJob, deps: GraphJobDeps): GraphJobOutcome {
+  const args = argsOf(job);
+  const layoutId = reqStr(job, args, "layout_id");
+  const graphId = reqStr(job, args, "graph_id");
+  const state = deps.getState();
+  const layout = reqLayout(job, state, layoutId);
+  const node = reqLayoutGraph(job, state, graphId);
+  need(job, deps.applyLayout, "apply a layout")(layoutId, graphId);
+  return { result: { project_id: job.project_id, layout_id: layoutId, graph_id: graphId, layout_name: layout.name, graph_name: node.name } };
+}
+
+/** `titer_rename_layout`: rename a saved layout (seq 459). A blank name
+ *  is refused here — the store would silently ignore it. */
+export function executeRenameLayout(job: McpJob, deps: GraphJobDeps): GraphJobOutcome {
+  const args = argsOf(job);
+  const layoutId = reqStr(job, args, "layout_id");
+  const name = reqStr(job, args, "name");
+  if (!name.trim()) throw jobErr(job, `“name” must not be blank.`);
+  const state = deps.getState();
+  const layout = reqLayout(job, state, layoutId);
+  need(job, deps.renameLayout, "rename a layout")(layoutId, name.trim());
+  return { result: { project_id: job.project_id, layout_id: layoutId, name: name.trim(), previous_name: layout.name } };
+}
+
+/** `titer_update_layout`: re-capture a saved layout from a graph's
+ *  current style (seq 459) — the layout takes the graph's style as it is
+ *  now; graphs that already used the layout keep their old style. */
+export function executeUpdateLayout(job: McpJob, deps: GraphJobDeps): GraphJobOutcome {
+  const args = argsOf(job);
+  const layoutId = reqStr(job, args, "layout_id");
+  const graphId = reqStr(job, args, "graph_id");
+  const state = deps.getState();
+  const layout = reqLayout(job, state, layoutId);
+  const node = reqLayoutGraph(job, state, graphId);
+  need(job, deps.updateLayout, "re-capture a layout")(layoutId, graphId);
+  return { result: { project_id: job.project_id, layout_id: layoutId, graph_id: graphId, layout_name: layout.name, graph_name: node.name } };
+}
+
+/** `titer_delete_layout`: delete a saved layout (seq 459) — the graphs
+ *  that used it keep their style. */
+export function executeDeleteLayout(job: McpJob, deps: GraphJobDeps): GraphJobOutcome {
+  const args = argsOf(job);
+  const layoutId = reqStr(job, args, "layout_id");
+  const state = deps.getState();
+  const layout = reqLayout(job, state, layoutId);
+  need(job, deps.deleteLayout, "delete a layout")(layoutId);
+  return { result: { project_id: job.project_id, layout_id: layoutId, name: layout.name, deleted: true } };
 }
 
 /** A drawing object's fields as a job holds them: the kind and geometry

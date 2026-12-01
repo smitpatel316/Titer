@@ -48,6 +48,7 @@ import { SimulateDataDialog } from "./simulate-data-dialog";
 import { ConvertToNestedDialog } from "./convert-to-nested-dialog";
 import { SampleSizePowerDialog } from "./sample-size-power-dialog";
 import { CloneGraphDialog } from "./clone-graph-dialog";
+import { SavedLayoutsDialog } from "./saved-layouts-dialog";
 import { RegenerateGraphsDialog } from "./regenerate-graphs-dialog";
 import { ScriptDialog } from "./script-dialog";
 import { PreferencesDialog } from "./preferences-dialog";
@@ -278,6 +279,8 @@ export function AppShell() {
       <SampleSizePowerDialog />
 
       <CloneGraphDialog />
+
+      <SavedLayoutsDialog />
 
       <ScriptDialog onSave={() => void documentActions.save()} />
 

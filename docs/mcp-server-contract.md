@@ -1,6 +1,6 @@
 # MCP server contract — Titer (v1.6.0, Phase 2) ↔ stdio bridge
 
-**Status:** Phase 2 + v1.7.4 P0 + 1.8 backup list + 1.8.0 data-file import + 1.8.0 linked paste + 1.8.0 merge project + 1.8.0 menus batch B + 1.8.0 menus batch C + 1.8.2 graph regenerate + 1.8.3 copy-graph-image + 1.8.3 sample-size-power + 1.9 cell background color + marketplace M4 plugin analyses + seq 450 convert-to-nested + FlowJo F1c import-fcs + FlowJo F2a apply-flow-compensation + FlowJo F2b transform-flow-parameter + FlowJo F2c population-stats + FlowJo F3 gating + FlowJo F3-wsp export-flow-workspace + 2.0.12 copy-table + 2.0.15 export-flow-fcs + 2.0.15 unify-graphs (91 tools: read, write, run, graph, export, cloud, flow)
+**Status:** Phase 2 + v1.7.4 P0 + 1.8 backup list + 1.8.0 data-file import + 1.8.0 linked paste + 1.8.0 merge project + 1.8.0 menus batch B + 1.8.0 menus batch C + 1.8.2 graph regenerate + 1.8.3 copy-graph-image + 1.8.3 sample-size-power + 1.9 cell background color + marketplace M4 plugin analyses + seq 450 convert-to-nested + FlowJo F1c import-fcs + FlowJo F2a apply-flow-compensation + FlowJo F2b transform-flow-parameter + FlowJo F2c population-stats + FlowJo F3 gating + FlowJo F3-wsp export-flow-workspace + 2.0.12 copy-table + 2.0.15 export-flow-fcs + seq 634 saved layouts + 2.0.15 unify-graphs (97 tools: read, write, run, graph, export, cloud, flow)
 **Server branch:** `check/v16-mcp-phase2` (v1.6.0); the v1.7.4 P0 tools
 (`titer_project_summary`, `titer_search`, `titer_get_analysis_params`,
 `titer_rerun_analysis`, `await_result` on `titer_run_analysis`) were
@@ -123,11 +123,11 @@ SSE stream (`text/event-stream`). Lifecycle:
    `2025-06-18`), `capabilities`, `clientInfo`. Server answers with its
    own `protocolVersion` (the negotiated one — the highest both support),
    `capabilities: { "tools": {} }`, `serverInfo: { "name": "titer",
-    "version": "<app version>" }`, and `instructions` (the 91 tools:
+    "version": "<app version>" }`, and `instructions` (the 97 tools:
     read-only vs mutating, the job model, cloud/export notes — the full
     text lives in `get_info` in `src-tauri/src/mcp.rs`).
  2. `notifications/initialized` — client sends after `initialize`.
- 3. `tools/list` — returns all 91 tools in one page (`nextCursor`
+ 3. `tools/list` — returns all 97 tools in one page (`nextCursor`
    absent). No pagination.
 4. `tools/call` — `{ "name": "<tool>", "arguments": { … } }`.
 5. Sessions: 2025-11-25 clients use protocol-level sessions; the server
@@ -410,7 +410,7 @@ Excluded cells are dropped from every analysis, graph and range
 (`titer_read_table_summary` already reflects this), and are written
 empty by `titer_export_table_data` (§10), matching what analyses see.
 
-### 8.3 Graphs, figures, info sheets — 16 tools
+### 8.3 Graphs, figures, info sheets — 22 tools
 
 Graphs are built by pure-TS builders from table data + **cached**
 analysis results — a graph never computes an analysis itself. If the
@@ -438,6 +438,12 @@ Multi-table graphs are not in scope (the graph node has a single
 | `titer_update_info_sheet` | `project_id?`, `info_sheet_id`, `info` | `{ project_id, info_sheet_id }` — partial `InfoSheetData` (`constants?`/`notes?`/`linkedTableId?`) merged over the current sheet. Constants replace the whole list when given (ids generated when omitted, values coerced from numbers/booleans to strings, duplicate names rejected); caps enforced (500 info sheets, 500 constants per sheet). Constants set here are what graphs hook axes to (`yMinConstant` etc.). |
 | `titer_list_regenerable_graphs` | `project_id?` | `{ project_id, proposals: [{ proposal_id, prism_title, source_table, source_table_id, proposed_graph_type, error, linked_analysis_id?, origin: "sidecar" \| "heuristic", heuristic_rule?, reconstructible, reason_if_not?, derived_error?, limit_note? }] }` — the import-time graph plans for this project (seq 291): the same plans the "Regenerate graphs…" preview shows. Read-only. Errors when the project has no plans (not a Prism import, or already consumed by a regenerate run). In the graphs allowlist group. |
 | `titer_regenerate_graphs` | `project_id?`, `decisions: [{ proposal_id, action: "confirm" \| "skip", overrides?: { graph_type?, error?, name?, linked_analysis_id? } }]` | `{ project_id, created: [{ graph_id, graph_type, name, origin }], skipped: [{ proposal_id, prism_title }], warnings? }` — one decision per proposal is REQUIRED (no "create all", no undecided proposal, unknown ids rejected). `overrides` changes the proposal's type, error bars, name or linked analysis (`linked_analysis_id: null` clears the link); validation reuses `titer_build_graph`'s checks (type offered for the table, linked analysis exists and belongs to the same table). **Synchronous**. A completed run consumes the plans. In the graphs allowlist group (write tool). |
+| `titer_list_layouts` **(seq 634)** | `project_id?` | `{ project_id, layouts: [{ id, name, style }] }` — the project's saved graph layouts (seq 459), in saved order, with the style each carries. Read-only. The discovery call before `titer_apply_layout`, `titer_rename_layout`, `titer_update_layout` or `titer_delete_layout`. In the graphs allowlist group. |
+| `titer_save_layout` **(seq 634)** | `project_id?`, `graph_id`, `name` | `{ project_id, graph_id, layout_id, name }` — save a graph's style as a named layout in this project (seq 459): the colours, fonts, axis labels, legend position and symbol/line styles, as a copy. A duplicate name is numbered ("Journal (2)"), never refused; the result carries the stored name and the new layout's id. In the graphs allowlist group (write tool). |
+| `titer_apply_layout` **(seq 634)** | `project_id?`, `layout_id`, `graph_id` | `{ project_id, layout_id, graph_id, layout_name, graph_name }` — apply a saved layout to a graph (seq 459): the graph takes the layout's style, axis labels included; data sets, scales, ranges, fits and title stay as they were. In the graphs allowlist group (write tool). |
+| `titer_rename_layout` **(seq 634)** | `project_id?`, `layout_id`, `name` | `{ project_id, layout_id, name, previous_name }` — rename a saved layout (seq 459). A blank name is refused. Renaming never touches the graphs that used the layout. In the graphs allowlist group (write tool). |
+| `titer_update_layout` **(seq 634)** | `project_id?`, `layout_id`, `graph_id` | `{ project_id, layout_id, graph_id, layout_name, graph_name }` — re-capture a saved layout from a graph's current style (seq 459): the layout takes the graph's style as it is now; graphs that already used the layout keep their old style. In the graphs allowlist group (write tool). |
+| `titer_delete_layout` **(seq 634)** | `project_id?`, `layout_id` | `{ project_id, layout_id, name, deleted: true }` — delete a saved layout (seq 459). The graphs that used it keep their style. In the graphs allowlist group (write tool). |
 
 **Graph types by table type** (`GRAPH_OPTIONS_BY_TABLE`, 33 types):
 Column — individual, before-after, box-violin, mean-error,
@@ -600,15 +606,15 @@ explicit "Send to GitHub" click opens a pre-filled issue in the browser.
 | Project / document | 7 |
 | Data tables | 12 |
 | Analyses (run + rerun + run-plugin + freeze + clone + re-point + simulate + sample-size-power + method + wand) | 10 |
-| Graphs / figures / info sheets / drawing objects | 17 |
+| Graphs / figures / info sheets / drawing objects / layouts | 23 |
 | Export | 7 |
 | Cloud | 9 |
 | FlowJo (import-fcs + compensate + transform + population-stats + create/list/apply gates + export-workspace + export-fcs) | 9 |
 | Destructive (`titer_delete_node`, `titer_run_script`) | 2 |
-| **Total** | **91** |
+| **Total** | **97** |
 
-Annotations: 25 tools are `read_only_hint: true` (the 15 read tools +
-`read_job`/`list_jobs` + the 4 read-only cloud tools + `titer_list_regenerable_graphs` + `titer_sample_size_power` + the 2 FlowJo gate reads); the other 66
+Annotations: 26 tools are `read_only_hint: true` (the 15 read tools +
+`read_job`/`list_jobs` + the 4 read-only cloud tools + `titer_list_regenerable_graphs` + `titer_sample_size_power` + the 2 FlowJo gate reads + `titer_list_layouts`); the other 71
 are mutating. `destructive_hint: true` on exactly eight:
 `titer_write_table`, `titer_edit_table`, `titer_refresh_linked_data`, `titer_delete_node`,
 `titer_close_project`, `titer_delete_drawing_object`, `titer_run_script`, `titer_cloud_upload`.
@@ -618,7 +624,7 @@ is on, §6); everything else is `false`. `idempotent_hint` is per-tool (e.g. `ti
 `titer_rename_node`, `titer_reorder_nodes` are idempotent; create/undo/
 redo/run tools are not).
 
-The allowlist (§12) groups the 91 tools differently — by what the user
+The allowlist (§12) groups the 97 tools differently — by what the user
 turns on, not by what they do. The two groupings overlap (e.g. the
 `destructive` group holds the two tools that delete data or run
 scripts); §12 is the
@@ -632,7 +638,7 @@ The Phase 2 smoke runs against the **real server in a running Titer
 app** via a terminal CLI client (no Claude Desktop sign-in needed).
 It reads endpoint + token from `<app_data>/mcp/discovery.json`, speaks
 Streamable HTTP directly (initialize → tools/list → tools/call across
-all 91 tools), and prints a PASS/FAIL line per check; exit 0 only if
+all 97 tools), and prints a PASS/FAIL line per check; exit 0 only if
 every check passes. **Prerequisite:** in Titer, Settings → AI
 Connections, turn on every group under "What your AI can do" first —
 by default the server advertises only the 7 read tools (§12), and this
@@ -646,7 +652,7 @@ fixture for the Prism-import step:
    (default out dir: a fresh temp dir; exports/saves land there).
 3. `initialize` (`protocolVersion 2025-11-25`), then
    `notifications/initialized`, then `tools/list` — with every group on,
-   expect all 91 tools, nothing else (with only the default groups, §12
+   expect all 97 tools, nothing else (with only the default groups, §12
    says 7).
 4. Create a project → create an XY table → write data → summary with
    values → edit/rename/reorder/undo/redo/duplicate → simulate a
@@ -708,7 +714,7 @@ are expected to differ until the `buildGraphFigure` follow-up (§10.1).
 The in-process Rust smoke (`mcp_smoke_job_plumbing_over_http` in
 `src-tauri/src/mcp.rs`) is the other half: with every group enabled via
 its fixture allowlist record, it asserts `tools/list` returns exactly
- 91 tools and drives the job plumbing + project/table/
+ 97 tools and drives the job plumbing + project/table/
 analysis/cloud/graph/composite/export tools over real HTTP with a
 completer task standing in for the frontend dispatcher. A second
 in-process smoke (`mcp_smoke_allowlist_default_over_http`) covers §12:
@@ -803,7 +809,7 @@ tool must assign it a group, or the suite fails).
 | Open and save projects (`project`) | `titer_create_project`, `titer_open_project`, `titer_save_project`, `titer_close_project`, `titer_import_prism`, `titer_import_data_file`, `titer_merge_project` | no |
 | Edit tables (`tables`) | `titer_create_table`, `titer_write_table`, `titer_edit_table`, `titer_convert_to_nested`, `titer_freeze_table`, `titer_refresh_linked_data`, `titer_duplicate_table_family`, `titer_rename_node`, `titer_reorder_nodes`, `titer_undo`, `titer_redo` | no |
 | Run analyses (`analyses`) | `titer_run_analysis`, `titer_rerun_analysis`, `titer_run_plugin_analysis`, `titer_freeze_analysis`, `titer_set_result_cell_background`, `titer_clone_analysis`, `titer_repoint_analysis`, `titer_simulate_data`, `titer_sample_size_power`, `titer_apply_method`, `titer_apply_wand`, `titer_read_job`, `titer_list_jobs`, `titer_cancel_job` | no |
-| Build graphs and figures (`graphs`) | `titer_build_graph`, `titer_update_graph`, `titer_clone_graph`, `titer_unify_graphs`, `titer_clone_figure`, `titer_freeze_graph`, `titer_freeze_figure`, `titer_add_drawing_object`, `titer_update_drawing_object`, `titer_delete_drawing_object`, `titer_arrange_drawing_objects`, `titer_create_figure`, `titer_update_figure`, `titer_create_info_sheet`, `titer_update_info_sheet`, `titer_list_regenerable_graphs`, `titer_regenerate_graphs` | no |
+| Build graphs and figures (`graphs`) | `titer_build_graph`, `titer_update_graph`, `titer_clone_graph`, `titer_unify_graphs`, `titer_clone_figure`, `titer_freeze_graph`, `titer_freeze_figure`, `titer_add_drawing_object`, `titer_update_drawing_object`, `titer_delete_drawing_object`, `titer_arrange_drawing_objects`, `titer_create_figure`, `titer_update_figure`, `titer_create_info_sheet`, `titer_update_info_sheet`, `titer_list_regenerable_graphs`, `titer_regenerate_graphs`, `titer_list_layouts`, `titer_save_layout`, `titer_apply_layout`, `titer_rename_layout`, `titer_update_layout`, `titer_delete_layout` | no |
 | Export (`export`) | `titer_export_graph`, `titer_export_figure`, `titer_export_office`, `titer_export_table_data`, `titer_export_all_graphs`, `titer_copy_graph_image`, `titer_copy_table` | no |
 | Cloud (Box) (`cloud`) | `titer_cloud_status`, `titer_cloud_list`, `titer_cloud_metadata`, `titer_cloud_revisions`, `titer_cloud_download`, `titer_cloud_upload`, `titer_cloud_upload_new`, `titer_cloud_create_folder`, `titer_cloud_move` | no |
 | Destructive actions (`destructive`) | `titer_delete_node`, `titer_run_script` | no |
@@ -864,5 +870,5 @@ the same human-only boundary as enable/token (D4).
   The server-side default is now seven read tools — the six plus
   `titer_list_plugin_analyses` — and Antigravity follows what the server
   advertises, so it shows seven. The config file format does not change.
-- The server still *has* 91 tools. The allowlist decides which subset
+- The server still *has* 97 tools. The allowlist decides which subset
   a given client sees — it does not remove tools from the server.
