@@ -6,19 +6,31 @@
 // mode is kept as a legacy value ("x") so files saved with it draw as before.
 // A pattern (a curve, a funnel) says the
 // line or its constant scatter doesn't fit. With unequal weighting Prism shows the
-// weighted residual; this graph fits unweighted — the weights live in the analysis, not
-// the table — so a weighted regression's plots here are its raw residuals.
+// weighted residual in all four plots ("If you choose unequal weighting, the
+// residual plots all show the weighted residual, not the actual residual") —
+// the raw residual divided by the weighting factor: for 1/Y² the residual
+// divided by Y, for 1/Y by √Y, and so on, i.e. √w·e for the weight w. The
+// weight here is taken at the observed value, matching R's `lm(weights = w)`
+// and Titer's own weighted fit (`fitLinear`); Prism's nonlinear guide takes
+// it at the curve's (predicted) Y instead — the two agree wherever the fit
+// is close, and the observed-value weight is the one the fit minimized.
 import type { GraphOptions } from "../../store/types";
+import type { NonlinearWeightScheme } from "../../stats/types";
 import type { GraphModule, GraphFigure } from ".";
 import { splitXY, xyPoints, type Column } from "../../lib/dataset";
-import { fitLinear, linearFitProblem } from "./regression-overlay";
+import { fitLinear, linearFitProblem, weightAt } from "./regression-overlay";
 import { addNote, INK, seriesMarker, xyLayout, type Paint } from "./plot-helpers";
 import { qqTraces } from "./qq-plot";
 
 /** Each Y data set's points (its replicates each): their X, their fitted
  *  (predicted) Y, their residuals on its line, and their row numbers
- *  (1-based, as Prism numbers its rows). */
-export function residualsOf(columns: Column[]): {
+ *  (1-based, as Prism numbers its rows). With a weighting scheme the fit is
+ *  weighted least squares and the residuals are the weighted ones (√w·e);
+ *  "none" is the plain OLS fit and the raw residuals, as before. */
+export function residualsOf(
+  columns: Column[],
+  weights: Exclude<NonlinearWeightScheme, "1/sd2"> = "none",
+): {
   name: string;
   x: number[];
   predicted: number[];
@@ -29,14 +41,19 @@ export function residualsOf(columns: Column[]): {
   if (!x) return [];
   return ys.flatMap((set) => {
     const pairs = xyPoints(x, set);
-    const fit = fitLinear(pairs.x, pairs.y, false);
+    const fit = fitLinear(pairs.x, pairs.y, false, weights);
     return fit
       ? [
           {
             name: set.name,
             x: pairs.x,
             predicted: pairs.x.map((xi) => fit.intercept + fit.slope * xi),
-            residuals: pairs.y.map((y, i) => y - (fit.intercept + fit.slope * pairs.x[i])),
+            residuals: pairs.y.map((y, i) => {
+              const raw = y - (fit.intercept + fit.slope * pairs.x[i]);
+              if (weights === "none") return raw;
+              // The fit exists, so every point carries a weight.
+              return raw * Math.sqrt(weightAt(weights, pairs.x[i], y)!);
+            }),
             rows: pairs.rows.map((r) => r + 1),
           },
         ]
@@ -47,12 +64,12 @@ export function residualsOf(columns: Column[]): {
 /** Why each Y data set's line cannot be fitted — named on the figure (G-F8)
  *  instead of silently drawing nothing, with the same reasons the
  *  regression overlay reports for the same fit. */
-function residualProblems(columns: Column[]): string[] {
+function residualProblems(columns: Column[], weights: Exclude<NonlinearWeightScheme, "1/sd2">): string[] {
   const { x, ys } = splitXY(columns);
   if (!x) return [];
   return ys.flatMap((set) => {
     const pairs = xyPoints(x, set);
-    const reason = linearFitProblem(pairs.x, pairs.y, false);
+    const reason = linearFitProblem(pairs.x, pairs.y, false, weights);
     return reason ? [`Residual plot for “${set.name}” not drawn: ${reason}.`] : [];
   });
 }
@@ -71,7 +88,7 @@ const zeroLine = {
 
 function build(columns: Column[], given: GraphOptions, paint: Paint): GraphFigure {
   const options: GraphOptions = { ...given, yScale: "linear" };
-  const sets = residualsOf(columns);
+  const sets = residualsOf(columns, options.residualsWeights ?? "none");
   const markers = (xs: (s: (typeof sets)[number]) => number[], ys: (s: (typeof sets)[number]) => number[]) =>
     sets.map((s, i) => ({
       type: "scatter",
@@ -126,7 +143,7 @@ function build(columns: Column[], given: GraphOptions, paint: Paint): GraphFigur
     layout.shapes = [zeroLine];
   }
   const fig: GraphFigure = { data, layout };
-  const failed = residualProblems(columns);
+  const failed = residualProblems(columns, options.residualsWeights ?? "none");
   if (failed.length) addNote(fig, failed.join("<br>"), options);
   return fig;
 }

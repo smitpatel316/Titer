@@ -216,12 +216,16 @@ const DESCRIPTIVE_ROWS: [string, (g: GroupDescriptives) => React.ReactNode][] = 
 
 /** `onCreateTable` (the analysis view wires it to the store) adds the
  *  extracted table to the project — without it (tests, static renders) the
- *  table is shown but the button is absent. `cellBackgrounds` /
+ *  table is shown but the button is absent. `onCreateQQPlot` (seq 45
+ *  follow-up) is the same pattern for the normality test: it opens a QQ
+ *  plot of the tested data — Prism's normality-test-to-QQ-plot wiring, as a
+ *  QQ-plot graph from the source table. `cellBackgrounds` /
  *  `onSetCellBackground` (seq 325) paint the results cells: without them
  *  the tables are read-only, as in tests. */
 export function AnalysisResultsView({
   result,
   onCreateTable,
+  onCreateQQPlot,
   cellBackgrounds,
   onSetCellBackground,
 }: {
@@ -230,6 +234,8 @@ export function AnalysisResultsView({
   // notes — and the per-test tables below only match first-party types.
   result: AnyAnalysisResult;
   onCreateTable?: (tableType: TableType, table: TableData) => void;
+  /** Opens a QQ plot of the data this normality test ran on. */
+  onCreateQQPlot?: () => void;
   /** The analysis node's painted results cells, by `"section|row|col"` address. */
   cellBackgrounds?: Record<string, CellBackgroundColor>;
   /** Paints (or clears, with null) one results cell. */
@@ -312,27 +318,40 @@ export function AnalysisResultsView({
       {result.checks && <Checks checks={result.checks} />}
 
       {result.normality && (
-        <Table
-          section="Normality"
-          columns={[
-            { label: "" },
-            { label: "W", numeric: true },
-            { label: "P value", numeric: true },
-            { label: "Normal?" },
-            { label: "W (log)", numeric: true },
-            { label: "P value (log)", numeric: true },
-            { label: "Lognormal?" },
-          ]}
-          rows={result.normality.map((r) => [
-            r.group,
-            num(r.w),
-            r.p == null ? "—" : pValue(r.p),
-            verdict(r.p),
-            num(r.logW),
-            r.logP == null ? "—" : pValue(r.logP),
-            verdict(r.logP),
-          ])}
-        />
+        <>
+          <Table
+            section="Normality"
+            columns={[
+              { label: "" },
+              { label: "W", numeric: true },
+              { label: "P value", numeric: true },
+              { label: "Normal?" },
+              { label: "W (log)", numeric: true },
+              { label: "P value (log)", numeric: true },
+              { label: "Lognormal?" },
+            ]}
+            rows={result.normality.map((r) => [
+              r.group,
+              num(r.w),
+              r.p == null ? "—" : pValue(r.p),
+              verdict(r.p),
+              num(r.logW),
+              r.logP == null ? "—" : pValue(r.logP),
+              verdict(r.logP),
+            ])}
+          />
+          {onCreateQQPlot && (
+            <div>
+              <Button variant="accent" onClick={onCreateQQPlot}>
+                QQ plot
+              </Button>
+              <p className="mt-1 max-w-prose text-small text-secondary">
+                See whether the tested values follow a normal distribution — a QQ plot of the same data, actual values
+                against the values a Gaussian of their own mean and SD predicts.
+              </p>
+            </div>
+          )}
+        </>
       )}
 
       {result.fit && (

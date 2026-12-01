@@ -263,16 +263,98 @@ export function saveGraphAlerts(on: boolean): void {
 /** What a new graph starts with: points shown, the error-bar style, and
  *  the color scheme — the palette name, or "" for the graph kind's own
  *  palette (a kind that names one keeps it; the scheme applies where the
- *  kind names none). */
+ *  kind names none) — plus the symbol, line, error-bar, axis and
+ *  axis-title style a new graph takes (Prism's New Graphs tab: "defaults
+ *  for axes, error bars, symbols and lines, color schemes, graph and data
+ *  table fonts, graph axis title locations"). Every style field's default
+ *  is today's hard default in `DEFAULT_GRAPH_OPTIONS` (store/types.ts),
+ *  so a new graph looks exactly as before until the user changes one. The
+ *  graph font's *family* already follows the default-font preference (L3,
+ *  `defaultFontFamily(loadDefaultFont())` in plot-helpers); `fontSize` here
+ *  is its size. */
 export interface NewGraphDefaults {
   showPoints: boolean;
   /** "sem" (the usual default) or "none" (no error bars). */
   error: "sem" | "none";
   /** The preferred color scheme (a palette name), or "" for the kind's. */
   colorScheme: string;
+  /** A symbol's size in px (a graph's `pointSize`). */
+  pointSize: number;
+  /** A symbol's shape (a graph's `pointShape`). */
+  pointShape: "circle" | "square" | "diamond" | "triangle-up" | "triangle-down";
+  /** A connecting line's width in px (a graph's `lineWidth`). */
+  lineWidth: number;
+  /** A connecting line's dash (a graph's `lineDash`). */
+  lineDash: "solid" | "dash" | "dot" | "dashdot";
+  /** An error bar's width in px (a graph's `errorWidth`). */
+  errorWidth: number;
+  /** An error bar's cap length in px (a graph's `errorCaps`). */
+  errorCaps: number;
+  /** Which way error bars extend (a graph's `errorDirection`). */
+  errorDirection: "both" | "above";
+  /** An axis line's width in px (a graph's `axisWidth`). */
+  axisWidth: number;
+  /** The X grid lines (a graph's `gridX`). */
+  gridX: "none" | "major" | "major-minor";
+  /** The Y grid lines (a graph's `gridY`). */
+  gridY: "none" | "major" | "major-minor";
+  /** Which way ticks point (a graph's `tickDirection`). */
+  tickDirection: "outside" | "inside" | "none";
+  /** A tick's length in px (a graph's `tickLength`). */
+  tickLength: number;
+  /** The X axis title's standoff in px (a graph's `xTitleGap`). */
+  xTitleGap: number;
+  /** The Y axis title's standoff in px (a graph's `yTitleGap`). */
+  yTitleGap: number;
+  /** The graph text's size in px (a graph's `fontSize`). */
+  fontSize: number;
 }
 
-export const DEFAULT_NEW_GRAPH_DEFAULTS: NewGraphDefaults = { showPoints: false, error: "sem", colorScheme: "" };
+export const DEFAULT_NEW_GRAPH_DEFAULTS: NewGraphDefaults = {
+  showPoints: false,
+  error: "sem",
+  colorScheme: "",
+  pointSize: 7,
+  pointShape: "circle",
+  lineWidth: 2,
+  lineDash: "solid",
+  errorWidth: 1.5,
+  errorCaps: 6,
+  errorDirection: "both",
+  axisWidth: 1,
+  gridX: "none",
+  gridY: "none",
+  tickDirection: "outside",
+  tickLength: 5,
+  xTitleGap: 12,
+  yTitleGap: 2,
+  fontSize: 13,
+};
+
+/** The clamps for the numeric defaults — the same ranges as `GRAPH_LIMITS`
+ *  (store/types.ts), repeated here so this module stays import-light
+ *  (format.ts imports it and must stay pure). A pin keeps the two in step. */
+const NEW_GRAPH_DEFAULT_LIMITS: Record<string, { min: number; max: number }> = {
+  pointSize: { min: 2, max: 20 },
+  lineWidth: { min: 0.5, max: 6 },
+  errorWidth: { min: 0.5, max: 6 },
+  errorCaps: { min: 0, max: 20 },
+  axisWidth: { min: 0.5, max: 6 },
+  tickLength: { min: 0, max: 20 },
+  xTitleGap: { min: 0, max: 40 },
+  yTitleGap: { min: 0, max: 40 },
+  fontSize: { min: 8, max: 28 },
+};
+
+/** `n` brought within `limits`, or the fallback when it is not a finite number. */
+function clampedDefault(n: unknown, limits: { min: number; max: number }, fallback: number): number {
+  return typeof n === "number" && Number.isFinite(n) ? Math.min(limits.max, Math.max(limits.min, n)) : fallback;
+}
+
+/** `v` when it is one of `list`, else the fallback. */
+function oneOfDefault<T extends string>(v: unknown, list: readonly T[], fallback: T): T {
+  return typeof v === "string" && (list as readonly string[]).includes(v) ? (v as T) : fallback;
+}
 
 export const NEW_GRAPH_DEFAULTS_KEY = "titer.new-graph-defaults";
 
@@ -286,10 +368,27 @@ export function loadNewGraphDefaults(): NewGraphDefaults {
   try {
     const saved = JSON.parse(localStorage.getItem(NEW_GRAPH_DEFAULTS_KEY) ?? "null") as Partial<NewGraphDefaults> | null;
     if (!saved || typeof saved !== "object") return DEFAULT_NEW_GRAPH_DEFAULTS;
+    const d = DEFAULT_NEW_GRAPH_DEFAULTS;
+    const L = NEW_GRAPH_DEFAULT_LIMITS;
     return {
       showPoints: saved.showPoints === true,
       error: saved.error === "none" ? "none" : "sem",
       colorScheme: typeof saved.colorScheme === "string" ? saved.colorScheme : "",
+      pointSize: clampedDefault(saved.pointSize, L.pointSize, d.pointSize),
+      pointShape: oneOfDefault(saved.pointShape, ["circle", "square", "diamond", "triangle-up", "triangle-down"], d.pointShape),
+      lineWidth: clampedDefault(saved.lineWidth, L.lineWidth, d.lineWidth),
+      lineDash: oneOfDefault(saved.lineDash, ["solid", "dash", "dot", "dashdot"], d.lineDash),
+      errorWidth: clampedDefault(saved.errorWidth, L.errorWidth, d.errorWidth),
+      errorCaps: clampedDefault(saved.errorCaps, L.errorCaps, d.errorCaps),
+      errorDirection: oneOfDefault(saved.errorDirection, ["both", "above"], d.errorDirection),
+      axisWidth: clampedDefault(saved.axisWidth, L.axisWidth, d.axisWidth),
+      gridX: oneOfDefault(saved.gridX, ["none", "major", "major-minor"], d.gridX),
+      gridY: oneOfDefault(saved.gridY, ["none", "major", "major-minor"], d.gridY),
+      tickDirection: oneOfDefault(saved.tickDirection, ["outside", "inside", "none"], d.tickDirection),
+      tickLength: clampedDefault(saved.tickLength, L.tickLength, d.tickLength),
+      xTitleGap: clampedDefault(saved.xTitleGap, L.xTitleGap, d.xTitleGap),
+      yTitleGap: clampedDefault(saved.yTitleGap, L.yTitleGap, d.yTitleGap),
+      fontSize: clampedDefault(saved.fontSize, L.fontSize, d.fontSize),
     };
   } catch {
     return DEFAULT_NEW_GRAPH_DEFAULTS;
