@@ -2,9 +2,9 @@
 //
 // The Rust core runs an MCP server on 127.0.0.1 (Streamable HTTP, rmcp +
 // axum), OFF by default: it starts only when the user opts in via
-// Settings → AI connections. 97 tools: 26 read-only (list/read/job/
-// activity/error-log/cloud reads + feedback + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool + the two FlowJo gate reads + the seq 634 layout list)
-// and 71 mutating (incl. the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool + the FlowJo export-flow-workspace tool + the FlowJo export-flow-fcs tool + the seq 430 copy-table tool + the seq 634 layout tools + the seq 633 unify-graphs tool), via the L0 Rust→frontend dispatch + job queue —
+// Settings → AI connections. 101 tools: 27 read-only (list/read/job/
+// activity/error-log/cloud reads + feedback + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool + the two FlowJo gate reads + the seq 634 layout list + the seq 468 tab list)
+// and 74 mutating (incl. the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool + the FlowJo export-flow-workspace tool + the FlowJo export-flow-fcs tool + the seq 430 copy-table tool + the seq 634 layout tools + the seq 633 unify-graphs tool + the seq 468 tab tools), via the L0 Rust→frontend dispatch + job queue —
 // run-analysis, build-graph, export and cloud tools included (Phase 2).
 //
 // Why rmcp, not tauri-plugin-mcp-commands — see the lane log
@@ -43,7 +43,7 @@
 //
 // BUILD VERIFICATION PENDING (v1 owns the box; no Rust toolchain here):
 // `cargo fmt --check`, `cargo test`, and a live smoke test against Claude
-// Code (initialize 2025-11-25, tools/list, tools/call on all 97 tools).
+// Code (initialize 2025-11-25, tools/list, tools/call on all 101 tools).
 // If rmcp 3.8.0 is not on the index at first build, fall back to 3.7 —
 // ServerConfig exists in both.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine as _};
@@ -2154,7 +2154,7 @@ pub async fn mcp_autostart_if_opted_in(app: AppHandle) {
 // stdio bridge is untouched — it stays a byte-forwarder (contract
 // §11.2) and naturally advertises only what the server advertises.
 //
-// Groups, not 71 checkboxes: every tool belongs to exactly one group
+// Groups, not 74 checkboxes: every tool belongs to exactly one group
 // (the unit test `allowlist_groups_cover_all_tools_once` pins the
 // inventory), so the enabled groups fully determine the advertised set.
 // The `destructive` group holds the two tools that delete data or run
@@ -2217,6 +2217,17 @@ const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
             "titer_import_prism",
             "titer_import_data_file",
             "titer_merge_project",
+        ],
+    },
+    AllowlistGroup {
+        id: "tabs",
+        label: "Manage tabs",
+        description: "List, open, close and switch the window's tabs.",
+        tools: &[
+            "titer_list_tabs",
+            "titer_open_tab",
+            "titer_close_tab",
+            "titer_activate_tab",
         ],
     },
     AllowlistGroup {
@@ -3197,7 +3208,7 @@ async fn auth_middleware(
 /// the corruption hits every tool that returns non-ASCII text, not just
 /// transform-concentrations. Appending `; charset=utf-8` here, the one
 /// shared path every MCP response flows through, fixes the echo for all
-/// 97 tools. Returns the new header value, or `None` when the type is
+/// 101 tools. Returns the new header value, or `None` when the type is
 /// already labelled or is not one of the textual MCP response types.
 fn utf8_charset(content_type: &str) -> Option<String> {
     let lower = content_type.to_ascii_lowercase();
@@ -3822,6 +3833,46 @@ pub struct DeleteLayoutArgs {
     pub project_id: Option<String>,
     /// The layout's id, as shown by titer_list_layouts.
     pub layout_id: String,
+}
+
+/// No arguments beyond the project: `titer_list_tabs` lists every open
+/// tab in the window.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ListTabsArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+}
+
+/// No arguments beyond the project: `titer_open_tab` opens a new blank
+/// tab in the window.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct OpenTabArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct CloseTabArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The tab's id, as shown by titer_list_tabs.
+    pub tab_id: String,
+    /// Omit to be asked about a dirty tab; "save" saves it first,
+    /// "discard" drops the edits.
+    #[serde(default)]
+    pub save: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ActivateTabArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The tab's id, as shown by titer_list_tabs.
+    pub tab_id: String,
 }
 
 /// A job's id, as returned by the tool that queued it.
@@ -9255,6 +9306,194 @@ impl TiterMcpServer {
         }
     }
 
+    // ── Tabs (TITER-468, surfaced seq 468) ──────────────────────────
+    // One tab holds one project; the tools address the window through
+    // the resolved project, like the layout tools. The list is the
+    // discovery call before `titer_close_tab` / `titer_activate_tab`.
+
+    /// List the window's open tabs (TITER-468, surfaced seq 468): each
+    /// tab's id, title, file path and dirty flag, in tab-bar order, with
+    /// the active tab named. The discovery call before `titer_close_tab`
+    /// / `titer_activate_tab`.
+    #[tool(
+        name = "titer_list_tabs",
+        description = "List the window's open tabs: each one's id, title, file path and dirty flag, in tab-bar order, with the active tab named. Ask this before titer_close_tab or titer_activate_tab instead of guessing an id. One tab holds one project; tabs are per-window.",
+        annotations(
+            title = "List tabs",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn list_tabs(
+        &self,
+        Parameters(args): Parameters<ListTabsArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let list_args = serde_json::json!({ "project_id": args.project_id });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job = self.state.enqueue_job(&project_id, "list-tabs", serde_json::json!({}), serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status != JobStatus::Done {
+                return Err(done.error.unwrap_or_else(|| "Listing the tabs failed.".to_string()));
+            }
+            done.result.ok_or_else(|| "The list finished without reporting a result.".to_string())
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_list_tabs", list_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_list_tabs", list_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Open a new blank tab (TITER-468, surfaced seq 468) and make it
+    /// active: the tab bar, the sidebar and the next tool call's project
+    /// switch to it. Open a project into it with `titer_open_project` —
+    /// it lands in the active tab — or start a blank table there.
+    #[tool(
+        name = "titer_open_tab",
+        description = "Open a new blank tab and make it active. Returns the new tab's id and title. Open a project into it with titer_open_project — it lands in the active tab — or start a blank table there.",
+        annotations(
+            title = "Open tab",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn open_tab(
+        &self,
+        Parameters(args): Parameters<OpenTabArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job = self.state.enqueue_job(&project_id, "open-tab", serde_json::json!({}), serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The tab open finished without reporting its tab.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "Opening the tab failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_open_tab", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_open_tab", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Close a tab (TITER-468, surfaced seq 468): the tab bar's ×, with
+    /// the same save question `titer_close_project` asks at window
+    /// granularity. `save` omitted refuses a dirty tab
+    /// (`{ needs_confirm: true, warning: "unsaved changes" }`); pass
+    /// `save: "save"` to save it first, or `"discard"` to drop the edits.
+    /// Closing the last tab leaves a fresh blank tab.
+    #[tool(
+        name = "titer_close_tab",
+        description = "Close a tab. save omitted refuses a dirty tab ({ needs_confirm: true, warning: \"unsaved changes\" }); pass save \"save\" to save it first, or \"discard\" to drop the edits. Never prompts. Closing the last tab leaves a fresh blank tab. Ask titer_list_tabs for the tab's id first.",
+        annotations(
+            title = "Close tab",
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn close_tab(
+        &self,
+        Parameters(args): Parameters<CloseTabArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let close_args = serde_json::json!({ "project_id": args.project_id, "tab_id": args.tab_id, "save": args.save });
+        let result: Result<serde_json::Value, String> = async {
+            if let Some(save) = &args.save {
+                if save != "save" && save != "discard" {
+                    return Err(format!(
+                        "Unknown save choice “{save}” — use \"save\" or \"discard\", or omit it to be asked."
+                    ));
+                }
+            }
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let mut job_args = serde_json::json!({ "tab_id": args.tab_id });
+            if let Some(save) = &args.save {
+                job_args["save"] = serde_json::Value::String(save.clone());
+            }
+            let job = self.state.enqueue_job(&project_id, "close-tab", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status != JobStatus::Done {
+                return Err(done.error.unwrap_or_else(|| "Closing the tab failed.".to_string()));
+            }
+            done.result.ok_or_else(|| "The close finished without reporting.".to_string())
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_close_tab", close_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_close_tab", close_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Make a tab active (TITER-468, surfaced seq 468): the tab bar, the
+    /// sidebar and the next tool call's project switch to its project.
+    /// Activating the tab that is already active is a no-op success.
+    #[tool(
+        name = "titer_activate_tab",
+        description = "Make a tab active: the tab bar, the sidebar and the next tool call's project switch to its project. Ask titer_list_tabs for the tab's id first.",
+        annotations(
+            title = "Activate tab",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn activate_tab(
+        &self,
+        Parameters(args): Parameters<ActivateTabArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "tab_id": args.tab_id });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job_args = serde_json::json!({ "tab_id": args.tab_id });
+            let job = self.state.enqueue_job(&project_id, "activate-tab", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The tab activate finished without reporting its tab.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "Activating the tab failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_activate_tab", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_activate_tab", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
     /// Change a graph's options: a partial GraphOptions merged over its
     /// current options. Same validation as the build. `source_table_ids`
     /// replaces the graph's extra tables outright (empty clears them).
@@ -11900,10 +12139,10 @@ impl ServerHandler for TiterMcpServer {
             .with_server_info(Implementation::new("titer", env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "Titer is a local-only scientific data-analysis app (a GraphPad Prism alternative). \
-                It exposes up to 97 tools, gated by the allowlist in Settings → AI Connections \
+                It exposes up to 101 tools, gated by the allowlist in Settings → AI Connections \
                 (contract §12): by default only the 7 read tools below are enabled, and the user \
                 can enable more groups there — a tool that is not listed cannot be called. \
-                26 of the 97 are read-only and 71 change the open project. \
+                27 of the 101 are read-only and 74 change the open project. \
                 Read-only: titer_list_projects (projects, tables, analyses, graphs, figures, info sheets), \
                 titer_project_summary (the same discovery, as counts plus ids and names), \
                 titer_search (find a node by name), \
@@ -11916,13 +12155,14 @@ impl ServerHandler for TiterMcpServer {
                 titer_list_plugin_analyses (installed plugin analyses, with the table types each applies to), \
                 titer_list_regenerable_graphs (graphs whose source changed and can be rebuilt), \
                 titer_list_layouts (the project's saved graph layouts, with the style each carries), \
+                titer_list_tabs (the window's open tabs, with the active one), \
                 titer_sample_size_power (sample size & power math — pure computation, no data table), \
                 titer_send_feedback (report a missing feature or a bug — it saves the report on this \
                 Mac for the user to review, and sends it to the Titer team only if the user has turned on \
                 feedback sharing in Settings → AI Connections), \
                 titer_read_job, titer_list_jobs, titer_list_flow_gates, titer_apply_flow_gates, and the cloud reads titer_cloud_status, titer_cloud_list, \
                 titer_cloud_metadata, titer_cloud_revisions. \
-                Mutating tools change the project: create/open/save/import/close projects, create/write/edit/freeze/ \
+                Mutating tools change the project: create/open/save/import/close projects, open/close/switch tabs, create/write/edit/freeze/ \
                 duplicate/rename/delete/reorder tables, paste a file as a link, refresh linked data, undo/redo, run, re-run and freeze analyses, build/update/clone/unify \
                 graphs, save and apply graph layouts, make figures and info sheets, simulate data, apply methods and the wand, run scripts, \
                 export graphs/figures/tables, and use Box cloud storage. \
@@ -14570,7 +14810,7 @@ mod tests {
     async fn mcp_smoke_job_plumbing_over_http() {
         let state = job_state();
         // The allowlist gates tools/list and tools/call (contract §12):
-        // this test drives all 97 tools, so it enables every group first.
+        // this test drives all 101 tools, so it enables every group first.
         // The default-allowlist behaviour is covered by
         // `mcp_smoke_allowlist_default_over_http` below.
         let allowlist_dir = allowlist_scratch_dir(
@@ -14623,8 +14863,8 @@ mod tests {
             list["result"]["tools"].as_array().expect("tools").iter().filter_map(|t| t["name"].as_str()).collect();
         assert_eq!(
             names.len(),
-            97,
-            "seven read tools + five read-more tools + three discovery tools + seven project tools + eleven table tools + fourteen analysis tools (incl. three job tools) + twenty-three graph/figure/info-sheet/drawing/layout tools + seven export tools + nine cloud tools + two destructive tools + nine flow tools: {names:?}"
+            101,
+            "seven read tools + five read-more tools + three discovery tools + seven project tools + four tab tools + eleven table tools + fourteen analysis tools (incl. three job tools) + twenty-three graph/figure/info-sheet/drawing/layout tools + seven export tools + nine cloud tools + two destructive tools + nine flow tools: {names:?}"
         );
         for name in ["titer_list_backups"] {
             assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
@@ -16430,7 +16670,7 @@ mod tests {
 
     #[test]
     fn allowlist_groups_cover_all_tools_once() {
-        // The inventory pin: every tool in exactly one group, 97 total.
+        // The inventory pin: every tool in exactly one group, 101 total.
         // A lane that adds a tool must assign it a group here, or this
         // fails — an ungrouped tool would otherwise be silently hidden.
         // The count alone did not catch that (four tools shipped ungrouped
@@ -16438,7 +16678,7 @@ mod tests {
         // the part that actually catches it.
         let mut all: Vec<&str> = ALLOWLIST_GROUPS.iter().flat_map(|g| g.tools.iter().copied()).collect();
         all.sort_unstable();
-        assert_eq!(all.len(), 97, "tool inventory changed — assign the new tool a group: {all:?}");
+        assert_eq!(all.len(), 101, "tool inventory changed — assign the new tool a group: {all:?}");
         let mut deduped = all.clone();
         deduped.dedup();
         assert_eq!(deduped, all, "a tool is in two groups: {all:?}");
@@ -16564,7 +16804,7 @@ mod tests {
         // that (and the tool count) at the choke point.
         let server = TiterMcpServer::new(job_state());
         let tools = server.tool_router.list_all();
-        assert_eq!(tools.len(), 97, "tool count changed — update this pin");
+        assert_eq!(tools.len(), 101, "tool count changed — update this pin");
         for t in &tools {
             let schema = t
                 .output_schema
@@ -17311,7 +17551,7 @@ mod tests {
         assert!(tools.contains(&"titer_send_feedback"), "feedback is in the entry: {tools:?}");
         assert_eq!(tools.len(), 12, "seven read + five read-more: {tools:?}");
         // All groups on: Antigravity gets everything the server offers —
-        // all 97 tools, including the destructive ones (seq 540: the
+        // all 101 tools, including the destructive ones (seq 540: the
         // allowlist is the only gate; the entry must not narrow it).
         let all_groups: Vec<&str> = ALLOWLIST_GROUPS.iter().map(|g| g.id).collect();
         let entry = expected_antigravity_entry(bridge, &allowed_for(&all_groups));
@@ -17321,7 +17561,7 @@ mod tests {
             .iter()
             .filter_map(|v| v.as_str())
             .collect();
-        assert_eq!(tools.len(), 97, "all tools on by default: {tools:?}");
+        assert_eq!(tools.len(), 101, "all tools on by default: {tools:?}");
         assert!(tools.contains(&"titer_delete_node"), "destructive tools included: {tools:?}");
         assert!(tools.contains(&"titer_run_script"), "destructive tools included: {tools:?}");
         assert!(tools.contains(&"titer_send_feedback"), "feedback included: {tools:?}");

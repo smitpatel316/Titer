@@ -100,6 +100,13 @@ import {
 } from "./mcp-export";
 import { executeImportFcs, executeApplyFlowCompensation, executeTransformFlowParameter, executePopulationStats, executeCreateFlowGate, executeListFlowGates, executeApplyFlowGates, executeExportFlowWorkspace, executeExportFlowFcs, type FlowJobDeps } from "./mcp-flow";
 import {
+  executeActivateTab,
+  executeCloseTab,
+  executeListTabs,
+  executeOpenTab,
+  type TabsJobDeps,
+} from "./mcp-tabs";
+import {
   cancelR,
   isNative,
   mcpCompleteJob,
@@ -112,6 +119,7 @@ import {
 } from "../native";
 import { publishAnalysisResult, publishMcpSnapshotNow } from "./mcp-publish";
 import { useProjectActions, useProjectStore } from "./use-project-store";
+import type { ProjectTabInfo } from "./use-project-store";
 import type { ProjectNode, RowGroup, TableData, TableType } from "./types";
 import type { TableMove } from "./references";
 import { groupsOf, isGrouped, isNested, leadOf, readTable, setColumns } from "../lib/dataset";
@@ -326,6 +334,11 @@ export interface JobDeps {
     renameLayout: NonNullable<GraphJobDeps["renameLayout"]>;
     updateLayout: NonNullable<GraphJobDeps["updateLayout"]>;
     deleteLayout: NonNullable<GraphJobDeps["deleteLayout"]>;
+    /** Tabs (TITER-468, surfaced seq 468). */
+    getTabEntries: () => ProjectTabInfo[];
+    openTab: () => string;
+    closeTab: (tabId: string) => void;
+    activateTab: (tabId: string) => void;
   };
   /** Wait for the store to settle after a dispatch, so a `getState()` read
    *  sees the dispatched change. In the app this is two macrotasks (React
@@ -421,6 +434,23 @@ function toFlowDeps(deps: JobDeps): FlowJobDeps {
     exportIo: deps.exportIo,
     flushUntilRevision: deps.flushUntilRevision,
     flush: deps.flush,
+  };
+}
+
+/** The tab jobs' deps, from the job deps — the tab actions ride L3's
+ *  shared `actions` object (a harness that omits it gets the plain "no
+ *  store action" error from the tab module's `need`); the close-save
+ *  path saves through the document deps (the save reads the ACTIVE tab,
+ *  so the tab is activated + settled first). */
+function toTabsDeps(deps: JobDeps): TabsJobDeps {
+  const a = deps.actions;
+  return {
+    getTabEntries: a?.getTabEntries,
+    openTab: a?.openTab,
+    closeTab: a?.closeTab,
+    activateTab: a?.activateTab,
+    flush: deps.flush,
+    document: toDocumentDeps(deps),
   };
 }
 
@@ -2731,6 +2761,14 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       return executeUpdateLayout(job, toGraphDeps(deps));
     case "delete-layout":
       return executeDeleteLayout(job, toGraphDeps(deps));
+    case "list-tabs":
+      return executeListTabs(job, toTabsDeps(deps));
+    case "open-tab":
+      return executeOpenTab(job, toTabsDeps(deps));
+    case "close-tab":
+      return executeCloseTab(job, toTabsDeps(deps));
+    case "activate-tab":
+      return executeActivateTab(job, toTabsDeps(deps));
     case "create-info-sheet":
       return executeCreateInfoSheet(job, toGraphDeps(deps));
     case "update-info-sheet":
