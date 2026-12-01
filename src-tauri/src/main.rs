@@ -324,7 +324,10 @@ async fn open_sample(app: AppHandle, window: WebviewWindow) -> Result<(), String
 #[tauri::command]
 async fn new_project(app: AppHandle) -> Result<(), String> {
     let label = {
-        let mut projects = app.state::<Projects>().0.lock().unwrap();
+        // Bind the state first: locking off the temporary drops it while
+        // the guard still borrows it (E0716) — as `open` does.
+        let state = app.state::<Projects>();
+        let mut projects = state.0.lock().unwrap();
         let label = projects.reserve(None);
         projects.new_project_windows.insert(label.clone());
         label
