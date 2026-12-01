@@ -124,7 +124,10 @@ export class MarketplaceStore {
           // plugin enabled — the panel dialog recovers the source on
           // Open instead (relaunchPanelFrame).
           if (rehydrated.status === "enabled" && rehydrated.entrySource !== undefined) {
-            launchPluginWebview(rehydrated, { source: rehydrated.entrySource });
+            launchPluginWebview(rehydrated, {
+              source: rehydrated.entrySource,
+              isEnabled: this.isPluginEnabled(rehydrated.manifest.id),
+            });
           }
         } catch {
           // An incompatible record stays incompatible — the failure says
@@ -143,6 +146,23 @@ export class MarketplaceStore {
 
   private persistInstalled(): void {
     this.storage.setItem(MARKETPLACE_INSTALLED_KEY, JSON.stringify([...this.installed.values()]));
+  }
+
+  /**
+   * Live enabled check for a launched frame, reading this store's
+   * installed map. The session's default check reads the analysis
+   * registry instead — a plugin counts as enabled only while one of
+   * its analyses is registered — so a panel-only plugin (no analyses
+   * at all, e.g. LabForge) would read as disabled and its frame's
+   * first call would tear the session down as "disabled" (seq 463:
+   * pairing, fetch and readColumns could never succeed, even though
+   * the frame rendered). Every launch site below passes this closure
+   * so the frame's liveness follows the record's real status; a
+   * disable still tears the frame down at once (disable/uninstall),
+   * and this closure is the backstop when a teardown hook is missed.
+   */
+  private isPluginEnabled(id: string): () => boolean {
+    return () => this.installed.get(id)?.status === "enabled";
   }
 
   private requireInstalled(id: string): PluginRecord {
@@ -308,7 +328,7 @@ export class MarketplaceStore {
     this.installed.set(id, record);
     this.persistInstalled();
     if (record.entrySource !== undefined) {
-      launchPluginWebview(record, { source: record.entrySource });
+      launchPluginWebview(record, { source: record.entrySource, isEnabled: this.isPluginEnabled(id) });
     }
     return record;
   }
@@ -336,7 +356,10 @@ export class MarketplaceStore {
     const existing = getPluginWebview(id);
     if (existing) return { session: existing };
     if (record.entrySource !== undefined) {
-      const launched = launchPluginWebview(record, { source: record.entrySource });
+      const launched = launchPluginWebview(record, {
+        source: record.entrySource,
+        isEnabled: this.isPluginEnabled(id),
+      });
       return launched;
     }
     if (record.manifest.entry === undefined) {
@@ -422,7 +445,7 @@ export class MarketplaceStore {
     const updated: PluginRecord = { ...record, entrySource: recovered };
     this.installed.set(id, updated);
     this.persistInstalled();
-    return launchPluginWebview(updated, { source: recovered });
+    return launchPluginWebview(updated, { source: recovered, isEnabled: this.isPluginEnabled(id) });
   }
 
   /** Disable: analyses unregister at once, and the plugin's Isolation

@@ -54678,6 +54678,9 @@ async function m2Install(store: MarketplaceStore, listing: MarketplaceListing, v
  */
 async function m2EntryPluginZip(
   entrySource = "window.titer && window.titer.call(\"titer.readTable\", {});",
+  // Seq 463: a panel-only plugin declares no analyses at all (the real
+  // LabForge plugin is one) — `analyses: []` builds exactly that shape.
+  opts: { analyses?: unknown[]; permissions?: string[]; networkHosts?: string[] } = {},
 ): Promise<{ bytes: Uint8Array; sha256: string; source: string }> {
   const zip = new JSZip();
   zip.file(
@@ -54690,9 +54693,10 @@ async function m2EntryPluginZip(
       author: "Titer example author",
       license: "MIT",
       description: "The smallest panel plugin: one analysis plus an entry file.",
-      permissions: ["read-table"],
+      permissions: opts.permissions ?? ["read-table"],
       entry: "entry.js",
-      analyses: [
+      ...(opts.networkHosts !== undefined ? { networkHosts: opts.networkHosts } : {}),
+      analyses: opts.analyses ?? [
         {
           compute: { code: "c(mean_value=mean(g0))", kind: "r" },
           description: "The mean of the first data column.",
@@ -55844,6 +55848,107 @@ check("plugin-panel-598-cap: an entry source over the persistence cap still inst
     false,
     "no frame can launch without a persisted entry source",
   );
+  teardownAllPluginWebviews();
+  clearPluginRegistry();
+});
+
+// Seq 463 (LabForge panel + CSP fetch, remainder): a panel-only plugin
+// declares NO analyses — the real LabForge 0.1.1 manifest has an entry
+// file and permissions, but no `analyses` array at all. Its frame's
+// session used to check "enabled" against the analysis registry, which
+// only counts a plugin while one of its analyses is registered — so the
+// session read as disabled and its FIRST titer call tore the frame down
+// ("is disabled"), before pairing or any fetch could run. The panel
+// rendered; nothing in it could ever work. The fix is the store passing
+// its live installed-map check when it launches a frame, at every launch
+// site (enable, restart rehydrate, panel recovery). Pre-fix this pin
+// fails at the first intercepted call; post-fix the calls go through,
+// and disabling the plugin still denies (the backstop is intact).
+check("plugin-panel-463: a panel-only plugin (no analyses) can call the host — enable, restart and recovery all keep its frame alive", async () => {
+  const {
+    clearPluginRegistry,
+    getPluginWebview,
+    interceptPluginCall,
+    isPluginWebviewRunning,
+    teardownAllPluginWebviews,
+  } = await import("../src/plugins/index");
+  const { buildPluginHostRouterFor } = await import("../src/plugins/plugin-host");
+  const port = await m2RealLoaderPort();
+  clearPluginRegistry();
+  teardownAllPluginWebviews();
+  const storage = createMemoryStorage();
+  // LabForge-shaped fixture: entry file, network + table + file + link
+  // permissions, a declared fetch host — and zero analyses.
+  const built = await m2EntryPluginZip(undefined, {
+    analyses: [],
+    permissions: ["network", "read-table", "save-file", "open-link"],
+    networkHosts: ["https://labforge.smitpatel.net"],
+  });
+  const store = new MarketplaceStore(
+    m2StoreDeps({ loader: port, storage, loadBundledZip: async () => built.bytes }),
+  );
+  const installed = await store.installListing(m2EntryListing(built.sha256));
+  if ("errors" in installed) throw new Error(`install failed: ${installed.errors.join(" ")}`);
+  deepStrictEqual(installed.record.analyses, [], "the fixture must be panel-only: no analyses");
+  strictEqual(installed.record.entrySource, built.source, "install must persist the entry source");
+  store.requestEnable("example.hello-panel");
+  store.confirmEnable("example.hello-panel", ["network", "read-table", "save-file", "open-link"]);
+  strictEqual(isPluginWebviewRunning("example.hello-panel"), true, "enable must launch the frame");
+  // The host router the panel dialog builds: readColumns is the
+  // LabForge plugin's open-project probe, fetch is the pairing call.
+  const unused = async (): Promise<never> => {
+    throw new Error("unused in this check");
+  };
+  const router = buildPluginHostRouterFor(
+    { id: "example.hello-panel", networkHosts: ["https://labforge.smitpatel.net"] },
+    {
+      dispatch: unused,
+      readTable: unused,
+      readColumns: async () => ({ tableName: "ELISA", name: "ELISA", columns: [{ id: "c1", name: "Sample" }] }),
+      saveFile: unused,
+      openLink: unused,
+    },
+  );
+  const callReadColumns = async (label: string) => {
+    const session = getPluginWebview("example.hello-panel");
+    ok(session !== undefined, `${label}: the frame must be running`);
+    if (session === undefined) throw new Error(`${label}: no frame running`);
+    deepStrictEqual(await interceptPluginCall(session, "titer.readColumns", {}, router), {
+      tableName: "ELISA",
+      name: "ELISA",
+      columns: [{ id: "c1", name: "Sample" }],
+    });
+    strictEqual(isPluginWebviewRunning("example.hello-panel"), true, `${label}: the call must not tear the frame down`);
+  };
+  // 1. Enable launch: the frame's first call goes through.
+  await callReadColumns("enable");
+  // 2. Restart: the reloaded store relaunches the frame, and its calls
+  // still go through — the rehydrate launch site passes the check too.
+  teardownAllPluginWebviews();
+  clearPluginRegistry();
+  const reloaded = new MarketplaceStore(m2StoreDeps({ loader: port, storage }));
+  strictEqual(reloaded.getInstalled("example.hello-panel")?.status, "enabled");
+  strictEqual(isPluginWebviewRunning("example.hello-panel"), true, "restart must relaunch the frame");
+  await callReadColumns("restart");
+  // 3. Recovery: with no frame running, the panel dialog's recovery
+  // relaunches from the persisted source — its calls go through too.
+  teardownAllPluginWebviews();
+  strictEqual(isPluginWebviewRunning("example.hello-panel"), false, "recovery must start with no frame");
+  const recovered = await reloaded.relaunchPanelFrame("example.hello-panel");
+  ok("session" in recovered, `recovery failed: ${JSON.stringify(recovered)}`);
+  await callReadColumns("recovery");
+  // 4. The backstop survives: disabling still denies — a torn-down
+  // frame's calls never reach the host.
+  const disabledSession = getPluginWebview("example.hello-panel");
+  reloaded.disable("example.hello-panel");
+  strictEqual(isPluginWebviewRunning("example.hello-panel"), false, "disable must tear the frame down");
+  if (disabledSession !== undefined) {
+    await rejects(
+      interceptPluginCall(disabledSession, "titer.readColumns", {}, router),
+      /not running|disabled/,
+      "a disabled plugin's frame must deny",
+    );
+  }
   teardownAllPluginWebviews();
   clearPluginRegistry();
 });

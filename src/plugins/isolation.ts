@@ -247,7 +247,12 @@ export interface PluginWebviewSession {
   /** Live enabled check, consulted on every intercepted call. Defaults
    *  to the live registry (a disabled plugin unregisters its analyses
    *  at once — loader.ts), so a frame whose plugin was disabled denies
-   *  on its next call even if the teardown hook was missed. */
+   *  on its next call even if the teardown hook was missed. That
+   *  default only sees analysis plugins: a panel-only plugin registers
+   *  no analyses, so the registry reads it as disabled and its first
+   *  call would tear the session down (seq 463 — LabForge). A caller
+   *  launching a panel-only plugin must pass `isEnabled` explicitly;
+   *  the marketplace store does, reading its live installed map. */
   checkEnabled: () => boolean;
 }
 

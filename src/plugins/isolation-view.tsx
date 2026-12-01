@@ -205,7 +205,7 @@ export function PluginIsolationWebview({
   }, []);
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex h-full flex-col gap-2">
       <PluginIsolationNotice pluginName={session.pluginName} />
       {frameState === "error" ? (
         <div role="alert" className="flex flex-col gap-2 rounded-md bg-control p-3">
@@ -222,7 +222,7 @@ export function PluginIsolationWebview({
           sandbox={PLUGIN_WEBVIEW_SANDBOX}
           src={PLUGIN_WEBVIEW_FRAME_URL}
           onLoad={postInit}
-          className="h-full w-full border-0"
+          className="min-h-0 w-full flex-1 border-0"
         />
       )}
     </div>
