@@ -98,7 +98,7 @@ export function setBackupOnSheetSwitch(enabled: boolean): void {
 }
 
 /** What a backup belongs to: a local file, a cloud file, or an untitled
- *  project (identified by its stable per-window id — see
+ *  project (identified by its stable per-tab id — see
  *  `untitledBackupId`). One of the three is always set. */
 export interface BackupTarget {
   filePath?: string | null;
@@ -126,10 +126,16 @@ export function backupDisplayName(target: BackupTarget): string {
   return target.untitledName ?? "Untitled";
 }
 
-/** An untitled project's stable id, one per window label ("project-1",
- *  "project-2"…): minted once, kept in localStorage, so a backup written
- *  before a crash is found again by the window that reopens under the same
- *  label. Without storage (Node tests) the id still holds for the session.
+/** An untitled project's stable id, one per TAB scope: the window's first
+ *  untitled tab keeps the bare window label ("project-1", "project-2"…),
+ *  and later untitled tabs in the same window take
+ *  "<label>:tab-<tabId>". Minted once, kept in localStorage, so a backup
+ *  written before a crash is found again by the window that reopens under
+ *  the same label — and two untitled tabs in one window never share one
+ *  backup identity (seq 468: the bare label keyed the backup per window,
+ *  so two untitled tabs overwrote each other's snapshot, violating
+ *  `backupIdentity`'s "two different projects never share one" contract).
+ *  Without storage (Node tests) the id still holds for the session.
  *  Prism 10+ Windows skips files that were never saved; Titer backs them
  *  up anyway — the 1.7.3 autosave's own comment says crash recovery for
  *  untitled work is seq 226, and an untitled project is exactly the work
@@ -144,8 +150,8 @@ export function untitledBackupId(windowLabel: string): string {
   return minted;
 }
 
-/** Forget a window label's untitled id, so the next untitled project in
- *  that window mints a fresh one. */
+/** Forget a tab scope's untitled id, so the next untitled project under
+ *  that scope mints a fresh one. */
 export function clearUntitledBackupId(windowLabel: string): void {
   const ids = readUntitledIds();
   if (!(windowLabel in ids)) return;

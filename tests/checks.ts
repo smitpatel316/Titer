@@ -49211,6 +49211,110 @@ check("seq 226: the backup engine, settings, dialog and shell commands are wired
   ok(mcp.includes("mcp_dir.parent()"), "titer_list_backups must step up from the MCP dir to the app-data dir");
 });
 
+// ── seq 468: per-tab backup identities + run-on-close scripts ─────────
+// Two untitled tabs in one window shared one backup identity (the bare
+// window label), so the second tab's snapshot overwrote the first's —
+// violating backupIdentity's "two different projects never share one"
+// contract. And only the active tab's run-on-close scripts ever ran:
+// closeTab ran none, and quit ran only the active tab's even though the
+// quit loop settled every dirty tab in turn. Pre-fix these fail on the
+// window-scoped backup and the active-tab-only scripts; post-fix each
+// tab owns its backup identity and runs its own scripts on close.
+check("seq 468: untitled backup ids are minted per tab, not per window", () => {
+  const stored: Record<string, string> = {};
+  const storage = {
+    getItem: (k: string) => stored[k] ?? null,
+    setItem: (k: string, v: string) => void (stored[k] = v),
+  };
+  Object.assign(globalThis, { localStorage: storage });
+  try {
+    const first = untitledBackupId("project-1");
+    const second = untitledBackupId("project-1:tab-tab_abc123");
+    ok(first !== second, "two untitled tabs in one window must not share one backup identity");
+    strictEqual(
+      untitledBackupId("project-1:tab-tab_abc123"),
+      second,
+      "the same tab scope should keep its untitled id",
+    );
+    clearUntitledBackupId("project-1:tab-tab_abc123");
+    ok(
+      untitledBackupId("project-1:tab-tab_abc123") !== second,
+      "clearing one tab's id should mint a fresh one",
+    );
+    strictEqual(
+      untitledBackupId("project-1"),
+      first,
+      "clearing one tab's id must leave the other tab's alone",
+    );
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+});
+
+check("seq 468: the backup timer, revision and delete are scoped per tab", () => {
+  const document = readFileSync("src/store/use-document.ts", "utf8");
+  // The untitled id is no longer the bare window label: the first untitled
+  // tab keeps the label key (so a crash leftover is still found by the
+  // window that reopens under it), later tabs take a per-tab scope.
+  ok(!document.includes("untitledBackupId(native.windowLabel()"), "the untitled backup is still keyed per window");
+  ok(document.includes("untitledBackupIdForTab"), "use-document mints no per-tab untitled backup id");
+  ok(document.includes("windowLabelKeyOwner"), "the first untitled tab keeps no window-label key");
+  ok(/:tab-\$\{tabId\}/.test(document), "later untitled tabs take no per-tab scope");
+  // The timer backs up every dirty tab under its own identity, and the
+  // covered revision is tracked per tab.
+  ok(document.includes("attemptBackupForTab"), "the backup attempt is still window-scoped");
+  ok(/attemptBackupForTab\(entry\.id\)/.test(document), "the backup timer never backs up each dirty tab");
+  ok(document.includes("lastBackupRevisionByTab"), "the covered backup revision is not tracked per tab");
+  ok(document.includes("backupFlightByTab"), "the in-flight backup snapshot is not tracked per tab");
+  // The backup target follows the active tab (a switch between two
+  // untitled tabs must not keep the first tab's target).
+  ok(
+    document.includes("store.activeTabId, store.projectName"),
+    "the backup target does not recompute when the active tab changes",
+  );
+  // A tab that stops being untitled forgets its spent identity, and a
+  // closing tab's backup goes with it.
+  ok(document.includes("forgetUntitledBackupForTab"), "a tab never forgets its spent untitled backup");
+  ok(
+    /void forgetUntitledBackupForTab\(latest\.current\.activeTabId\)/.test(document),
+    "saving never forgets the tab's spent untitled backup",
+  );
+  ok(
+    /void forgetUntitledBackupForTab\(target\.tabId/.test(document),
+    "a load never forgets the tab's spent untitled backup",
+  );
+  ok(document.includes("deleteBackupForTab"), "there is no per-tab backup delete");
+  // A clean quit deletes every tab's backup, not just the active tab's.
+  ok(
+    /await deleteBackupForTab\(entry\.id\)/.test(document),
+    "quit still deletes only the active tab's backup",
+  );
+});
+
+check("seq 468: each closing tab runs its own run-on-close scripts", () => {
+  const document = readFileSync("src/store/use-document.ts", "utf8");
+  // Single-tab close: the closing tab's scripts run while it is active,
+  // before the save question — and a stopped script calls the close off.
+  const closeStart = document.indexOf("const closeTab = async");
+  ok(closeStart >= 0, "use-document has no closeTab");
+  const closeTab = document.slice(closeStart, document.indexOf("\n  };", closeStart));
+  ok(
+    /runSavedScripts\(state\.scripts, "runOnClose"/.test(closeTab),
+    "closeTab never runs the closing tab's run-on-close scripts",
+  );
+  ok(/if \(!run\.ok\) return;/.test(closeTab), "closeTab does not call the close off when a script stops");
+  ok(
+    /deleteBackupForTab\(tabId\)/.test(closeTab),
+    "closeTab never deletes the closing tab's backup",
+  );
+  // Quit: every tab runs its own scripts as it is settled — the quit
+  // tab's already ran above, the others run here, before their save.
+  ok(
+    /runSavedScripts\(tabState\.scripts, "runOnClose"/.test(document),
+    "quit never runs each other tab's run-on-close scripts",
+  );
+});
+
 // ── seq 397: backup-recovery sheet buttons (Mac proof, Nov 23) ──────────
 // Live on Mac the "Recovered backup found" sheet's buttons did not dismiss
 // on HID clicks (Escape did): the sheet was a native <dialog> shown with
