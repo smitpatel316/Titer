@@ -24248,7 +24248,7 @@ check("Round 2 Issue 50: the export-all batch and the figure export forward run 
     "export-figure must forward run + rootOrder to the figure renderers",
   );
   ok(
-    exporter.includes('renderGraphImage(graph, state.nodes, "png", dpi, size96, deps.run, display, state.rootOrder)'),
+    exporter.includes('renderGraphImage(graph, state.nodes, "png", dpi, size96, deps.run, officeDisplayToColorMode(display), state.rootOrder)'),
     "export-office must forward rootOrder to the graph render",
   );
   const figureExporter = readFileSync("src/views/figures/figure-export.ts", "utf8");
@@ -24256,7 +24256,7 @@ check("Round 2 Issue 50: the export-all batch and the figure export forward run 
   ok(figureExporter.includes("rootOrder: opts.rootOrder,"), "figure panels must forward the root order");
   const view = readFileSync("src/views/figures/figure-view.tsx", "utf8");
   ok(
-    view.includes("saveFigureImage(node, nodes, exportFormat, dpi, node.name, colorMode, { rootOrder })"),
+    view.includes("saveFigureImage(node, nodes, exportFormat, dpi, node.name, colorMode, { rootOrder }, exportDepth)"),
     "the figure view must pass rootOrder to its save export",
   );
 });
