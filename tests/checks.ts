@@ -222,6 +222,7 @@ import {
   columnsDeleted,
   columnsInserted,
   convertColumnToNested,
+  convertNestedImportToNested,
   convertCommaDecimals,
   copiedCellsFor,
   defaultPasteSpecialOptions,
@@ -234,6 +235,7 @@ import {
   insertColumns,
   insertRows,
   loadSavedPasteSpecialOptions,
+  nestedImportShape,
   newGroupedTable,
   newNestedTable,
   newTable,
@@ -5669,6 +5671,18 @@ const mcpLaggingHarness = (withRevisionWait: boolean) => {
         type: "convertTableToNested",
         id,
         data: convertColumnToNested(node.data!, spec),
+        label: "Convert to Nested",
+      });
+    },
+    convertNestedImportToNested: (id) => {
+      const node = s.nodes[id];
+      if (!node || node.type !== "table") throw new Error(`no table with id “${id}” in this project.`);
+      if (node.tableType !== "column") throw new Error(`only a Column table converts to Nested.`);
+      if (node.frozen) throw new Error(`table “${node.name}” is frozen — unfreeze it before converting it.`);
+      dispatch({
+        type: "convertTableToNested",
+        id,
+        data: convertNestedImportToNested(node.data!),
         label: "Convert to Nested",
       });
     },
@@ -13257,6 +13271,200 @@ check("convert-450: a Column table converts to Nested via the store action AND v
   ok(dialog.includes("fixed inset-0"), "convert dialog must be a plain fixed overlay");
   ok(!dialog.includes("<dialog") && !dialog.includes("showModal"), "convert dialog must not use a native <dialog>");
   ok(dialog.includes("convertTableToNested"), "convert dialog must call the store action");
+});
+
+// ── Imported-nested → Nested conversion (seq 305) ────────────────────────
+// A Prism nested table imports as Column with its subcolumns flattened
+// into names — "Group A_1", "Group A_2", "Group A_3" (the .prism
+// importer's subcolumnNames) — and seq 450's generic convert would make
+// each one a group of its own, losing the structure Prism meant: 2 groups
+// × 3 subgroups × 3 replicates. The re-nest inverts the flattening: the
+// stem is the group, the numeric suffix the subgroup, the rows the
+// replicates — row r holds replicate r+1 of every subgroup. The pin
+// drives the same conversion through the pure function, the store action
+// AND the MCP tool and requires identical results — plus the import
+// message naming the convert, and write_table accepting the converted
+// columns while still refusing the flat import names as Nested.
+const convert305Import = (): TableData => ({
+  columns: ["Title", "Group A_1", "Group A_2", "Group A_3", "Group B_1", "Group B_2", "Group B_3"],
+  rows: [
+    ["r1", "10", "11", "12", "20", "21", "22"],
+    ["r2", "30", "31", "32", "40", "41", "42"],
+    ["r3", "50", "51", "52", "60", "61", "62"],
+  ],
+  excluded: ["0,1", "1,2"], // "10" and "31" stay excluded, in their new slots
+});
+
+check("convert-305: an imported Prism nested table re-nests to Nested via the pure function, the store action AND MCP identically", async () => {
+  // Shape detection: the importer's flattening, and nothing else.
+  deepStrictEqual(nestedImportShape(convert305Import().columns), {
+    groups: ["Group A", "Group B"],
+    subgroups: ["1", "2", "3"],
+  });
+  ok("error" in nestedImportShape(["Title", "A", "B"]), "plain datasets are not an imported nested table");
+  ok("error" in nestedImportShape(["Title"]), "a title-only table is not an imported nested table");
+  ok(
+    "error" in nestedImportShape(["Title", "A_1", "A_2", "B_1"]),
+    "ragged suffix sets are not an imported nested table",
+  );
+  ok(
+    "error" in nestedImportShape(["Title", "A:1_1", "A:1_2"]),
+    "a stem holding “:” is not an imported nested table",
+  );
+  ok(
+    "error" in nestedImportShape(["Title", "A_MEAN", "A_SD", "A_N", "B_MEAN", "B_SD", "B_N"]),
+    "summary suffixes are not subgroups",
+  );
+
+  // Pure re-nest: 2 groups × 3 subgroups × 3 replicates, values in place.
+  const t = convertNestedImportToNested(convert305Import());
+  deepStrictEqual(t.columns, [
+    "Title",
+    "Group A:1:R1",
+    "Group A:1:R2",
+    "Group A:1:R3",
+    "Group A:2:R1",
+    "Group A:2:R2",
+    "Group A:2:R3",
+    "Group A:3:R1",
+    "Group A:3:R2",
+    "Group A:3:R3",
+    "Group B:1:R1",
+    "Group B:1:R2",
+    "Group B:1:R3",
+    "Group B:2:R1",
+    "Group B:2:R2",
+    "Group B:2:R3",
+    "Group B:3:R1",
+    "Group B:3:R2",
+    "Group B:3:R3",
+  ]);
+  deepStrictEqual([t.groups, t.subgroups, t.replicates], [2, 3, 3]);
+  // Row (subgroup j, replicate r): the value that sat at source row r of
+  // stem-suffix (group, subgroup j); a row title repeats down its
+  // subgroup block, naming the replicate it holds.
+  deepStrictEqual(t.rows[0], ["r1", "10", null, null, null, null, null, null, null, null, "20", null, null, null, null, null, null, null, null]);
+  deepStrictEqual(t.rows[1], ["r2", null, "30", null, null, null, null, null, null, null, null, "40", null, null, null, null, null, null, null]);
+  deepStrictEqual(t.rows[2], ["r3", null, null, "50", null, null, null, null, null, null, null, "60", null, null, null, null, null, null, null]);
+  deepStrictEqual(t.rows[3], ["r1", null, null, null, "11", null, null, null, null, null, null, null, null, "21", null, null, null, null, null]);
+  deepStrictEqual(t.rows[4], ["r2", null, null, null, null, "31", null, null, null, null, null, null, null, null, "41", null, null, null, null]);
+  deepStrictEqual(t.rows[5], ["r3", null, null, null, null, null, "51", null, null, null, null, null, null, null, null, "61", null, null, null]);
+  deepStrictEqual(t.rows[6], ["r1", null, null, null, null, null, null, "12", null, null, null, null, null, null, null, null, "22", null, null]);
+  deepStrictEqual(t.rows[7], ["r2", null, null, null, null, null, null, null, "32", null, null, null, null, null, null, null, null, "42", null]);
+  deepStrictEqual(t.rows[8], ["r3", null, null, null, null, null, null, null, null, "52", null, null, null, null, null, null, null, null, "62"]);
+  deepStrictEqual(t.excluded, ["0,1", "4,5"]); // "10" stays put; "31" moves to row 4, column 5
+  // Refusals name the problem instead of dropping or inventing values.
+  throws(() => convertNestedImportToNested({ columns: ["Title", "A", "B"], rows: [["r1", "1", "2"]] }), /imported nested table/);
+  throws(
+    () => convertNestedImportToNested({ columns: ["Title", "A_1", "A_2", "B_1"], rows: [["r1", "1", "2", "3"]] }),
+    /same subgroups/,
+  );
+  throws(
+    () => convertNestedImportToNested({ columns: ["Title", "A_1", "A_2"], rows: [] }),
+    /at least one row/,
+  );
+  // A source column's width / decimals carry to all of its new sub-columns.
+  const carried2 = convertNestedImportToNested({
+    columns: ["Title", "A_1", "A_2"],
+    rows: [["r1", "1", "2"]],
+    widths: { A_1: 120 },
+    decimals: { A_2: 2 },
+  });
+  deepStrictEqual(carried2.widths, { "A:1:R1": 120 });
+  deepStrictEqual(carried2.decimals, { "A:2:R1": 2 });
+
+  // Store action vs MCP, on identical source tables: identical results.
+  const importColumns = ["", "Group A_1", "Group A_2", "Group A_3", "Group B_1", "Group B_2", "Group B_3"];
+  const importRows = [
+    ["r1", "10", "11", "12", "20", "21", "22"],
+    ["r2", "30", "31", "32", "40", "41", "42"],
+    ["r3", "50", "51", "52", "60", "61", "62"],
+  ];
+  const viaStore = mcpLaggingHarness(true);
+  const madeStore = await viaStore.run("job-305-store-table", "create-table", {
+    table_type: "column",
+    columns: importColumns,
+    rows: importRows,
+  });
+  const storeId = (madeStore.result as { table_id: string }).table_id;
+  viaStore.deps.actions!.convertNestedImportToNested(storeId);
+  viaStore.sync();
+  const storeNode = viaStore.state().nodes[storeId]!;
+
+  const viaMcp = mcpLaggingHarness(true);
+  const madeMcp = await viaMcp.run("job-305-mcp-table", "create-table", {
+    table_type: "column",
+    columns: importColumns,
+    rows: importRows,
+  });
+  const mcpId = (madeMcp.result as { table_id: string }).table_id;
+  const converted = await viaMcp.run("job-305-mcp-convert", "convert-nested-import", { table_id: mcpId });
+  strictEqual((converted.result as { table_type: string }).table_type, "Nested");
+  deepStrictEqual(
+    (converted.result as { groups: number; subgroups: number; replicates: number }).groups,
+    2,
+  );
+  const mcpNode = viaMcp.state().nodes[mcpId]!;
+  strictEqual(mcpNode.tableType, "nested");
+  strictEqual(storeNode.tableType, "nested");
+  deepStrictEqual(mcpNode.data, storeNode.data);
+  deepStrictEqual(mcpNode.data, t);
+
+  // The MCP path refuses what the pure function refuses: a table that is
+  // no longer Column, and a Column table that isn't an imported nested one.
+  await rejects(
+    viaMcp.run("job-305-mcp-again", "convert-nested-import", { table_id: mcpId }),
+    /only a Column table/,
+  );
+  const madePlain = await viaMcp.run("job-305-mcp-plain-table", "create-table", {
+    table_type: "column",
+    columns: ["", "A", "B"],
+    rows: [["r1", "1", "2"]],
+  });
+  const plainId = (madePlain.result as { table_id: string }).table_id;
+  await rejects(
+    viaMcp.run("job-305-mcp-plain", "convert-nested-import", { table_id: plainId }),
+    /imported nested table/,
+  );
+
+  // write_table: the flat import names are still refused as Nested (the
+  // validator's job), while the converted columns write fine.
+  const madeNested = await viaMcp.run("job-305-mcp-nested-table", "create-table", {
+    table_type: "nested",
+    columns: ["", ...t.columns.slice(1)],
+    rows: t.rows,
+  });
+  const nestedId = (madeNested.result as { table_id: string }).table_id;
+  await rejects(
+    viaMcp.run("job-305-mcp-write-flat", "write-table", {
+      table_id: nestedId,
+      columns: ["", "Group A_1", "Group A_2"],
+      rows: [["r1", "1", "2"]],
+    }),
+    /Group:Subgroup:R1/,
+  );
+  const rewritten = await viaMcp.run("job-305-mcp-write-nested", "write-table", {
+    table_id: nestedId,
+    columns: ["", ...t.columns.slice(1)],
+    rows: t.rows,
+  });
+  strictEqual((rewritten.result as { rows: number }).rows, 9);
+
+  // Wiring: the Table menu offers the import convert, the dialog is a
+  // plain fixed overlay (seq 397/429), and the import report names the
+  // convert instead of the manual path that never existed.
+  const menu = readFileSync("src/app-menu.ts", "utf8");
+  ok(menu.includes('text: "Convert Imported Nested Table…"'), "Table menu must offer Convert Imported Nested Table…");
+  ok(menu.includes('openSelector({ kind: "convert-nested-import"'), "menu must open the convert-nested-import selector");
+  const dialog = readFileSync("src/components/convert-nested-import-dialog.tsx", "utf8");
+  ok(dialog.includes("fixed inset-0"), "import convert dialog must be a plain fixed overlay");
+  ok(!dialog.includes("<dialog") && !dialog.includes("showModal"), "import convert dialog must not use a native <dialog>");
+  ok(dialog.includes("convertNestedImportToNested"), "import convert dialog must call the store action");
+  const prism = readFileSync("src/lib/prism.ts", "utf8");
+  ok(prism.includes("Table ▸ Convert Imported Nested Table…"), "nested import message must name the import convert");
+  ok(!prism.includes("there is no convert-to-Nested in Titer yet"), "nested import message must not claim there is no convert");
+  const pzfx = readFileSync("src/lib/pzfx.ts", "utf8");
+  ok(!pzfx.includes("There is no convert-to-Nested in Titer yet"), "pzfx comment must not claim there is no convert");
 });
 
 check("renaming a subgroup renames it within its group only", () => {
@@ -58244,12 +58452,12 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   ok(mainRs.includes("flow_store::flow_clear_compensation"), "main.rs must register flow_clear_compensation");
 
   // 8. The MCP slice: titer_apply_flow_compensation + the flow group,
-  //    the TS executor + dispatch branch + node update, 101 tools.
+  //    the TS executor + dispatch branch + node update, 102 tools.
   const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
   ok(mcp.includes("titer_apply_flow_compensation"), "mcp.rs must define the titer_apply_flow_compensation tool");
   ok(mcp.includes("ApplyFlowCompensationArgs"), "mcp.rs must define the ApplyFlowCompensationArgs schema");
   ok(mcp.includes("apply-flow-compensation"), "mcp.rs must dispatch the apply-flow-compensation job action");
-  ok(mcp.includes("101 tools"), "mcp.rs header must count 101 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468");
+  ok(mcp.includes("102 tools"), "mcp.rs header must count 102 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305");
   const mcpFlow = readFileSync("src/store/mcp-flow.ts", "utf8");
   ok(mcpFlow.includes("executeApplyFlowCompensation"), "src/store/mcp-flow.ts must execute the apply-flow-compensation job");
   const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
@@ -58260,8 +58468,8 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
     "the store must provide an updateFlowSampleCompensation action",
   );
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 101"),
-    "mcp-coverage-180.ts must expect 101 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 102"),
+    "mcp-coverage-180.ts must expect 102 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305",
   );
 });
 
@@ -59505,8 +59713,8 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   );
   ok(!/ALLOWLIST_DEFAULT_GROUPS: &\[[^]]*"flow"/.test(mcp), "the flow group must not be in the default allowlist");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 101;"),
-    "the MCP coverage pin must expect 101 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 102;"),
+    "the MCP coverage pin must expect 102 tools",
   );
   ok(
     readFileSync("src-tauri/src/flow_transform.rs", "utf8").includes("transform-goldens.json"),
@@ -59720,7 +59928,7 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 });
 
 // ── 2.0.8 item 2: MCP read-only/mutating split — the code annotations and
-// every user-facing count must agree (27 read-only, 74 mutating, 101 tools).
+// every user-facing count must agree (27 read-only, 75 mutating, 102 tools).
 // The code is the authority: a lane that flips a hint, adds a tool, or
 // renames one must update the header comment, the server instructions,
 // the Settings dialog, the README and docs/mcp-server-contract.md, or
@@ -59728,13 +59936,13 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 // while the code marked 23 — the header had counted refresh-linked-data
 // as read-only and sample-size-power as mutating, both backwards — and
 // the contract's §10 rollup still said 20 / 54 / 74 total.)
-check("mcp-readonly-split: 27 read-only / 74 mutating / 101 tools agree everywhere", () => {
+check("mcp-readonly-split: 27 read-only / 75 mutating / 102 tools agree everywhere", () => {
   const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
   const trueCount = (mcp.match(/read_only_hint = true/g) ?? []).length;
   const falseCount = (mcp.match(/read_only_hint = false/g) ?? []).length;
   strictEqual(trueCount, 27, `mcp.rs must mark 27 tools read_only_hint = true, found ${trueCount}`);
-  strictEqual(falseCount, 74, `mcp.rs must mark 74 tools read_only_hint = false, found ${falseCount}`);
-  strictEqual(trueCount + falseCount, 101, "every tool must carry exactly one read_only_hint");
+  strictEqual(falseCount, 75, `mcp.rs must mark 75 tools read_only_hint = false, found ${falseCount}`);
+  strictEqual(trueCount + falseCount, 102, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
     9,
@@ -59764,14 +59972,14 @@ check("mcp-readonly-split: 27 read-only / 74 mutating / 101 tools agree everywhe
   }
   deepStrictEqual(found, expectedReadOnly, "the read-only tool set must be exactly the 27 pinned here");
   // Header comment + server instructions (both in mcp.rs).
-  ok(mcp.includes("101 tools: 27 read-only"), "mcp.rs header must say 101 tools: 27 read-only");
+  ok(mcp.includes("102 tools: 27 read-only"), "mcp.rs header must say 102 tools: 27 read-only");
   ok(
     mcp.includes("by default only the 7 read tools below are enabled"),
     "server instructions must say the default read group is 7 tools",
   );
   ok(
-    mcp.includes("27 of the 101 are read-only and 74 change the open project"),
-    "server instructions must say 27 of the 101 are read-only and 74 change the project",
+    mcp.includes("27 of the 102 are read-only and 75 change the open project"),
+    "server instructions must say 27 of the 102 are read-only and 75 change the project",
   );
   const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
   const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
@@ -59780,20 +59988,20 @@ check("mcp-readonly-split: 27 read-only / 74 mutating / 101 tools agree everywhe
     ok(instructions.includes(name), `server instructions must list read-only tool ${name}`);
   // Settings dialog + README.
   ok(
-    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("27 read-only and 74 that"),
-    "AI Connections dialog must say 27 read-only and 74 that change your project",
+    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("27 read-only and 75 that"),
+    "AI Connections dialog must say 27 read-only and 75 that change your project",
   );
   // The README and protocol advertise the tool inventory. The dialog reads
   // the live permission groups so its counts follow the native server.
   ok(
-    readFileSync("README.md", "utf8").includes("27 only read, 74 can change"),
-    "README must say 101 tools: 27 only read, 74 can change your project",
+    readFileSync("README.md", "utf8").includes("27 only read, 75 can change"),
+    "README must say 102 tools: 27 only read, 75 can change your project",
   );
   // Contract doc: §6 heading + row count, §10 rollup + annotations, §12 groups.
   const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
   ok(contract.includes("## 6. Read / discovery tools (15)"), "contract §6 must cover 15 read tools");
   ok(contract.includes("All fifteen are annotated"), "contract §6 intro must say fifteen");
-  ok(contract.includes("| **Total** | **101** |"), "contract §10 rollup must total 101");
+  ok(contract.includes("| **Total** | **102** |"), "contract §10 rollup must total 102");
   ok(contract.includes("27 tools are `read_only_hint: true`"), "contract §10 must say 27 read-only");
   ok(contract.includes("exactly nine"), "contract §10 must say destructive_hint is on exactly nine");
   const destructiveAt = contract.indexOf("destructive_hint: true` on exactly nine");
@@ -60240,7 +60448,7 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
     mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace", "titer_export_flow_fcs"'),
     "the flow allowlist group must hold all nine flow tools",
   );
-  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 101;"), "the MCP coverage pin must expect 101 tools");
+  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 102;"), "the MCP coverage pin must expect 102 tools");
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeCreateFlowGate === "function", "mcp-flow.ts must export executeCreateFlowGate");
   ok(typeof flowMod.executeListFlowGates === "function", "mcp-flow.ts must export executeListFlowGates");
@@ -60903,8 +61111,8 @@ check("flow-fcs-export: gated population → new FCS — writer bytes round-trip
   );
   ok(/nine flow tools/.test(mcp), "the tools/list count comment must say nine flow tools");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 101;"),
-    "the MCP coverage pin must expect 101 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 102;"),
+    "the MCP coverage pin must expect 102 tools",
   );
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeExportFlowFcs === "function", "src/store/mcp-flow.ts must export executeExportFlowFcs");

@@ -2,9 +2,9 @@
 //
 // The Rust core runs an MCP server on 127.0.0.1 (Streamable HTTP, rmcp +
 // axum), OFF by default: it starts only when the user opts in via
-// Settings → AI connections. 101 tools: 27 read-only (list/read/job/
+// Settings → AI connections. 102 tools: 27 read-only (list/read/job/
 // activity/error-log/cloud reads + feedback + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool + the two FlowJo gate reads + the seq 634 layout list + the seq 468 tab list)
-// and 74 mutating (incl. the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool + the FlowJo export-flow-workspace tool + the FlowJo export-flow-fcs tool + the seq 430 copy-table tool + the seq 634 layout tools + the seq 633 unify-graphs tool + the seq 468 tab tools), via the L0 Rust→frontend dispatch + job queue —
+// and 75 mutating (incl. the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the seq 305 convert-nested-import tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool + the FlowJo export-flow-workspace tool + the FlowJo export-flow-fcs tool + the seq 430 copy-table tool + the seq 634 layout tools + the seq 633 unify-graphs tool + the seq 468 tab tools), via the L0 Rust→frontend dispatch + job queue —
 // run-analysis, build-graph, export and cloud tools included (Phase 2).
 //
 // Why rmcp, not tauri-plugin-mcp-commands — see the lane log
@@ -43,7 +43,7 @@
 //
 // BUILD VERIFICATION PENDING (v1 owns the box; no Rust toolchain here):
 // `cargo fmt --check`, `cargo test`, and a live smoke test against Claude
-// Code (initialize 2025-11-25, tools/list, tools/call on all 101 tools).
+// Code (initialize 2025-11-25, tools/list, tools/call on all 102 tools).
 // If rmcp 3.8.0 is not on the index at first build, fall back to 3.7 —
 // ServerConfig exists in both.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine as _};
@@ -2239,6 +2239,7 @@ const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
             "titer_write_table",
             "titer_edit_table",
             "titer_convert_to_nested",
+            "titer_convert_nested_import",
             "titer_freeze_table",
             "titer_refresh_linked_data",
             "titer_duplicate_table_family",
@@ -3208,7 +3209,7 @@ async fn auth_middleware(
 /// the corruption hits every tool that returns non-ASCII text, not just
 /// transform-concentrations. Appending `; charset=utf-8` here, the one
 /// shared path every MCP response flows through, fixes the echo for all
-/// 101 tools. Returns the new header value, or `None` when the type is
+/// 102 tools. Returns the new header value, or `None` when the type is
 /// already labelled or is not one of the textual MCP response types.
 fn utf8_charset(content_type: &str) -> Option<String> {
     let lower = content_type.to_ascii_lowercase();
@@ -4419,6 +4420,21 @@ pub struct ConvertToNestedArgs {
     /// The subgroup labels, one per subgroup; omit for "S1", "S2"….
     #[serde(default)]
     pub subgroup_labels: Option<Vec<String>>,
+}
+
+/// Args for `titer_convert_nested_import`: the Column table to rebuild as
+/// Nested. The table must be shaped like an imported Prism nested table —
+/// its data columns named "Group_1", "Group_2"… (the .prism importer's
+/// flattening): the stem becomes the group, the numeric suffix the
+/// subgroup, the rows the replicates. Nothing else to supply — the shape
+/// comes from the importer's naming.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ConvertNestedImportArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The table's id, as shown by titer_list_tables.
+    pub table_id: String,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -6920,6 +6936,77 @@ impl TiterMcpServer {
             }
             Err(e) => {
                 self.state.log_call("titer_convert_to_nested", log_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Convert an imported Prism nested table back to a Nested table (seq
+    /// 305): the Column table's "Group_1" subcolumns regroup into their
+    /// groups — the stem becomes the group, the numeric suffix the
+    /// subgroup, the rows the replicates. Only a Column table converts, and
+    /// only one shaped like an imported nested table (a plain Column table
+    /// converts with titer_convert_to_nested instead, which treats each
+    /// dataset as its own group).
+    #[tool(
+        name = "titer_convert_nested_import",
+        description = "Convert an imported Prism nested table back to a Nested table: the Column table's \"Group_1\" subcolumns regroup into their groups — the stem becomes the group, the numeric suffix the subgroup, the rows the replicates. Only a Column table converts, and only one shaped like an imported nested table (a plain Column table converts with titer_convert_to_nested instead, which treats each dataset as its own group).",
+        annotations(
+            title = "Convert Imported Nested Table",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn convert_nested_import(
+        &self,
+        Parameters(args): Parameters<ConvertNestedImportArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let snapshots = self.state.snapshots();
+        let last = self.state.lock().last_published.clone();
+        let log_args = serde_json::json!({
+            "project_id": args.project_id,
+            "table_id": args.table_id,
+        });
+        let outcome: Result<serde_json::Value, String> = async {
+            let (id, snap) = McpState::pick_snapshot(&snapshots, &last, args.project_id.as_deref())?;
+            let snap = self.state.snapshot_for_node(&id, snap, &args.table_id).await;
+            let node = find_node(&snap, &args.table_id).ok_or_else(|| {
+                format!("No table with id “{}” in project {id}. Ask titer_list_tables for the ids.", args.table_id)
+            })?;
+            if node.get("type").and_then(|v| v.as_str()) != Some("table") {
+                return Err(format!(
+                    "“{}” is not a table (it is a {}).",
+                    args.table_id,
+                    node.get("type").and_then(|v| v.as_str()).unwrap_or("node")
+                ));
+            }
+            let table_type = node.get("tableType").and_then(|v| v.as_str()).unwrap_or("column");
+            if table_type != "column" {
+                let name = node.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                return Err(format!(
+                    "only a Column table converts to Nested — “{name}” is a {} table.",
+                    display_table_type(table_type)
+                ));
+            }
+            self.run_table_job(
+                &id,
+                "convert-nested-import",
+                serde_json::json!({
+                    "table_id": args.table_id,
+                }),
+            )
+            .await
+        }
+        .await;
+        match outcome {
+            Ok(out) => {
+                self.state.log_call("titer_convert_nested_import", log_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_convert_nested_import", log_args, false, Some(&e));
                 Err(e)
             }
         }
@@ -12130,10 +12217,10 @@ impl ServerHandler for TiterMcpServer {
             .with_server_info(Implementation::new("titer", env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "Titer is a local-only scientific data-analysis app (a GraphPad Prism alternative). \
-                It exposes up to 101 tools, gated by the allowlist in Settings → AI Connections \
+                It exposes up to 102 tools, gated by the allowlist in Settings → AI Connections \
                 (contract §12): by default only the 7 read tools below are enabled, and the user \
                 can enable more groups there — a tool that is not listed cannot be called. \
-                27 of the 101 are read-only and 74 change the open project. \
+                27 of the 102 are read-only and 75 change the open project. \
                 Read-only: titer_list_projects (projects, tables, analyses, graphs, figures, info sheets), \
                 titer_project_summary (the same discovery, as counts plus ids and names), \
                 titer_search (find a node by name), \
@@ -14801,7 +14888,7 @@ mod tests {
     async fn mcp_smoke_job_plumbing_over_http() {
         let state = job_state();
         // The allowlist gates tools/list and tools/call (contract §12):
-        // this test drives all 101 tools, so it enables every group first.
+        // this test drives all 102 tools, so it enables every group first.
         // The default-allowlist behaviour is covered by
         // `mcp_smoke_allowlist_default_over_http` below.
         let allowlist_dir = allowlist_scratch_dir(
@@ -14854,8 +14941,8 @@ mod tests {
             list["result"]["tools"].as_array().expect("tools").iter().filter_map(|t| t["name"].as_str()).collect();
         assert_eq!(
             names.len(),
-            101,
-            "seven read tools + five read-more tools + three discovery tools + seven project tools + four tab tools + eleven table tools + fourteen analysis tools (incl. three job tools) + twenty-three graph/figure/info-sheet/drawing/layout tools + seven export tools + nine cloud tools + two destructive tools + nine flow tools: {names:?}"
+            102,
+            "seven read tools + five read-more tools + three discovery tools + seven project tools + four tab tools + twelve table tools + fourteen analysis tools (incl. three job tools) + twenty-three graph/figure/info-sheet/drawing/layout tools + seven export tools + nine cloud tools + two destructive tools + nine flow tools: {names:?}"
         );
         for name in ["titer_list_backups"] {
             assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
@@ -14894,6 +14981,7 @@ mod tests {
             "titer_write_table",
             "titer_edit_table",
             "titer_convert_to_nested",
+            "titer_convert_nested_import",
             "titer_freeze_table",
             "titer_duplicate_table_family",
             "titer_rename_node",
@@ -16661,7 +16749,7 @@ mod tests {
 
     #[test]
     fn allowlist_groups_cover_all_tools_once() {
-        // The inventory pin: every tool in exactly one group, 101 total.
+        // The inventory pin: every tool in exactly one group, 102 total.
         // A lane that adds a tool must assign it a group here, or this
         // fails — an ungrouped tool would otherwise be silently hidden.
         // The count alone did not catch that (four tools shipped ungrouped
@@ -16669,7 +16757,7 @@ mod tests {
         // the part that actually catches it.
         let mut all: Vec<&str> = ALLOWLIST_GROUPS.iter().flat_map(|g| g.tools.iter().copied()).collect();
         all.sort_unstable();
-        assert_eq!(all.len(), 101, "tool inventory changed — assign the new tool a group: {all:?}");
+        assert_eq!(all.len(), 102, "tool inventory changed — assign the new tool a group: {all:?}");
         let mut deduped = all.clone();
         deduped.dedup();
         assert_eq!(deduped, all, "a tool is in two groups: {all:?}");
@@ -16795,7 +16883,7 @@ mod tests {
         // that (and the tool count) at the choke point.
         let server = TiterMcpServer::new(job_state());
         let tools = server.tool_router.list_all();
-        assert_eq!(tools.len(), 101, "tool count changed — update this pin");
+        assert_eq!(tools.len(), 102, "tool count changed — update this pin");
         for t in &tools {
             let schema = t
                 .output_schema
@@ -17542,7 +17630,7 @@ mod tests {
         assert!(tools.contains(&"titer_send_feedback"), "feedback is in the entry: {tools:?}");
         assert_eq!(tools.len(), 12, "seven read + five read-more: {tools:?}");
         // All groups on: Antigravity gets everything the server offers —
-        // all 101 tools, including the destructive ones (seq 540: the
+        // all 102 tools, including the destructive ones (seq 540: the
         // allowlist is the only gate; the entry must not narrow it).
         let all_groups: Vec<&str> = ALLOWLIST_GROUPS.iter().map(|g| g.id).collect();
         let entry = expected_antigravity_entry(bridge, &allowed_for(&all_groups));
@@ -17552,7 +17640,7 @@ mod tests {
             .iter()
             .filter_map(|v| v.as_str())
             .collect();
-        assert_eq!(tools.len(), 101, "all tools on by default: {tools:?}");
+        assert_eq!(tools.len(), 102, "all tools on by default: {tools:?}");
         assert!(tools.contains(&"titer_delete_node"), "destructive tools included: {tools:?}");
         assert!(tools.contains(&"titer_run_script"), "destructive tools included: {tools:?}");
         assert!(tools.contains(&"titer_send_feedback"), "feedback included: {tools:?}");
