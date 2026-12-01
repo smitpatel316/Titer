@@ -13391,6 +13391,14 @@ check("convert-305: an imported Prism nested table re-nests to Nested via the pu
     rows: importRows,
   });
   const storeId = (madeStore.result as { table_id: string }).table_id;
+  // The fixture carries exclusions ("10" and "31") — create-table takes
+  // none, so exclude the same cells here; the conversion must remap
+  // them to ["0,1", "4,5"] on every path, like the pure function.
+  await viaStore.run("job-305-store-exclude", "edit-table", {
+    table_id: storeId,
+    op: "exclude-cells",
+    cells: ["0,1", "1,2"],
+  });
   viaStore.deps.actions!.convertNestedImportToNested(storeId);
   viaStore.sync();
   const storeNode = viaStore.state().nodes[storeId]!;
@@ -13402,6 +13410,11 @@ check("convert-305: an imported Prism nested table re-nests to Nested via the pu
     rows: importRows,
   });
   const mcpId = (madeMcp.result as { table_id: string }).table_id;
+  await viaMcp.run("job-305-mcp-exclude", "edit-table", {
+    table_id: mcpId,
+    op: "exclude-cells",
+    cells: ["0,1", "1,2"],
+  });
   const converted = await viaMcp.run("job-305-mcp-convert", "convert-nested-import", { table_id: mcpId });
   strictEqual((converted.result as { table_type: string }).table_type, "Nested");
   deepStrictEqual(
