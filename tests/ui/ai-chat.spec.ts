@@ -15,15 +15,13 @@ test("AI Chat connects, sends, streams a reply, and clears", async ({ page }) =>
   const model = panel.getByLabel("Model");
   await expect(model).toBeVisible();
   await model.selectOption("llama3.2:latest");
-  await expect(
-    panel.getByText("To: Ollama on this computer · Model: llama3.2:latest · Attachment: none"),
-  ).toBeVisible();
+  await expect(model).toHaveValue("llama3.2:latest");
 
   await panel.getByLabel("Message").fill("What does this result mean?");
   await panel.getByRole("button", { name: "Send" }).click();
   await expect(panel.getByText("What does this result mean?")).toBeVisible();
   await expect(panel.getByText("Partial more")).toBeVisible();
-  await expect(panel.getByText(/AI suggestion — verify against your analysis before acting/)).toBeVisible();
+  await expect(panel.getByText("Verify AI replies against your results.")).toHaveCount(1);
 
   await panel.getByRole("button", { name: "Clear chat" }).click();
   await expect(panel.getByText("What does this result mean?")).toBeHidden();
@@ -39,7 +37,7 @@ test("AI Chat stops a reply mid-stream and marks it stopped", async ({ page }) =
   await panel.getByRole("button", { name: "Send" }).click();
   await expect(panel.getByText("Partial")).toBeVisible();
   await panel.getByRole("button", { name: "Stop" }).click();
-  await expect(panel.getByText(/\(Stopped\.\)/)).toBeVisible();
+  await expect(panel.getByText("Stopped", { exact: true })).toBeVisible();
   await expect(panel.getByText("Partial more")).toBeHidden();
 });
 
@@ -48,14 +46,21 @@ test("AI Chat previews the exact snapshot text and includes it explicitly", asyn
   await panel.getByRole("button", { name: "Connect to local Ollama" }).click();
   await panel.getByLabel("Model").selectOption("llama3.2:latest");
 
-  await panel.getByRole("button", { name: /Include result summary/ }).click();
-  await expect(panel.getByText("In plain words: Group A scored higher than group B.")).toBeVisible();
-  await panel.getByRole("button", { name: "Include", exact: true }).click();
-  await expect(panel.getByText("Included: Compare two groups (result summary)")).toBeVisible();
-  await expect(panel.getByText(/Attachment: included/)).toBeVisible();
+  const addResult = panel.getByRole("button", { name: "Add result summary" });
+  await addResult.focus();
+  await addResult.press("Enter");
+  const preview = panel.getByRole("group", { name: "Result summary preview" });
+  await expect(preview).toBeFocused();
+  await expect(panel.getByText("Ask about your analysis")).toBeHidden();
+  await expect(preview.getByText(/In plain words: Group A scored higher than group B\./)).toBeVisible();
+  await preview.getByRole("button", { name: "Include", exact: true }).click();
+  const remove = panel.getByRole("button", { name: "Remove result summary" });
+  await expect(remove).toBeVisible();
+  await expect(preview).toBeHidden();
+  await expect(panel.getByRole("textbox", { name: "Message", exact: true })).toBeFocused();
 
-  await panel.getByRole("button", { name: "Remove" }).click();
-  await expect(panel.getByText(/Attachment: none/)).toBeVisible();
+  await remove.click();
+  await expect(addResult).toBeVisible();
 });
 
 for (const [id, label, destination, model] of [
@@ -73,12 +78,16 @@ for (const [id, label, destination, model] of [
     await expect(key).toBeHidden();
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("test-only-key");
     await panel.getByRole("combobox", { name: "Model", exact: true }).selectOption(model);
-    await expect(panel.getByText(`To: ${destination} · Model: ${model} · Attachment: none`)).toBeVisible();
     const send = panel.getByRole("button", { name: "Send" });
     await panel.getByRole("textbox", { name: "Message", exact: true }).fill("Summarize this.");
     await expect(send).toBeDisabled();
 
-    await panel.getByRole("checkbox", { name: /Allow sending messages/ }).check();
+    const consent = panel.getByRole("checkbox", {
+      name: `Allow sending messages and conversation history to ${destination}`,
+      exact: false,
+    });
+    await expect(consent).not.toBeChecked();
+    await consent.check();
     await expect(send).toBeEnabled();
     await send.click();
     await expect(panel.getByText("Partial more")).toBeVisible();
@@ -90,3 +99,17 @@ for (const [id, label, destination, model] of [
     await expect(panel.getByRole("button", { name: "Connect to local Ollama" })).toBeVisible();
   });
 }
+
+test("AI Chat fits the inspector at a narrow width with a result preview open", async ({ page }) => {
+  await page.setViewportSize({ width: 220, height: 600 });
+  const panel = page.getByRole("region", { name: "AI Chat" });
+  await panel.getByRole("button", { name: "Connect to local Ollama" }).click();
+  await panel.getByRole("button", { name: "Add result summary" }).click();
+  const heading = panel.getByRole("heading", { name: "AI Chat" });
+  expect(await heading.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(
+    await heading.evaluate((element) => element.clientWidth),
+  );
+  await expect(panel.getByRole("button", { name: "Include", exact: true })).toBeInViewport();
+  await expect(panel.getByRole("button", { name: "Send" })).toBeInViewport();
+  expect(await panel.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(220);
+});

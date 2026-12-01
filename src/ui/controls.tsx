@@ -161,17 +161,20 @@ export function Select<T extends string>({
   onChange,
   options,
   placeholder,
+  disabled,
 }: {
   value: T | "";
   onChange: (value: T) => void;
   options: Option<T>[];
   placeholder?: string;
+  disabled?: boolean;
 }) {
   return (
     <div className="relative">
       <select
-        className={cn(FIELD, "appearance-none pr-6")}
+        className={cn(FIELD, "appearance-none truncate pr-6 disabled:opacity-50")}
         value={value}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.value as T)}
       >
         {placeholder !== undefined && <option value="">{placeholder}</option>}

@@ -11,8 +11,8 @@ import {
   ThreadPrimitive,
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
-import { ChatCircleIcon, PaperPlaneTiltIcon, StopIcon, TrashIcon } from "@phosphor-icons/react";
-import { Button, Input } from "../ui/controls";
+import { ChatCircleDotsIcon, PaperclipIcon, PaperPlaneTiltIcon, StopIcon, TrashIcon } from "@phosphor-icons/react";
+import { Button, cn, IconButton, Input, Select } from "../ui/controls";
 import { AI_CHAT_PROVIDERS, type AiProviderId, type HostedAiProviderId } from "../lib/ai-providers";
 import { buildResultSnapshot, type ResultSnapshot } from "../lib/ai-chat-snapshot";
 import { OLLAMA_MIN_VERSION } from "../lib/ollama";
@@ -29,6 +29,8 @@ export function AiChatPanel() {
 function AiChatThread({ chat }: { chat: AiChatContextValue }) {
   const { activeNode } = useProjectStore();
   const [preview, setPreview] = React.useState<ResultSnapshot | null>(null);
+  const previewPanel = React.useRef<HTMLDivElement>(null);
+  const composerInput = React.useRef<HTMLTextAreaElement>(null);
 
   // A preview belongs to the analysis it was built from; switching
   // sheets drops it rather than letting it stand for another result.
@@ -36,10 +38,25 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
     setPreview(null);
   }, [activeNode?.id]);
 
-  const snapshot = activeNode ? buildResultSnapshot(activeNode) : null;
+  React.useEffect(() => {
+    if (preview) previewPanel.current?.focus();
+  }, [preview]);
+
+  const closePreview = () => {
+    setPreview(null);
+    composerInput.current?.focus();
+  };
+
+  const snapshot = activeNode && !chat.attachment && !preview ? buildResultSnapshot(activeNode) : null;
   const provider = AI_CHAT_PROVIDERS[chat.provider];
   const connected = chat.connection === "local" || chat.connection === "hosted";
-  const canSend = connected && chat.selectedModel !== null && (chat.connection !== "hosted" || chat.allowHosted);
+  const sendBlock = !connected
+    ? "Connect a provider"
+    : chat.selectedModel === null
+      ? "Choose a model"
+      : chat.connection === "hosted" && !chat.allowHosted
+        ? "Allow sending to start chatting"
+        : null;
 
   // assistant-ui renders the thread and composer; the session is the
   // store. `convertMessage` binds the session's message object to the
@@ -48,7 +65,7 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
   const runtime = useExternalStoreRuntime<AiChatMessage>({
     messages: chat.messages,
     isRunning: chat.pending,
-    isSendDisabled: !canSend,
+    isSendDisabled: sendBlock !== null,
     onNew: async (message) => {
       const text = message.content
         .filter((part): part is { readonly type: "text"; readonly text: string } => part.type === "text")
@@ -68,167 +85,154 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
   });
 
   return (
-    <div className="flex h-full flex-col" aria-label="AI Chat">
-      <ProviderConnection chat={chat} />
+    <section className="flex h-full min-h-0 min-w-0 flex-col" aria-label="AI Chat">
+      <ProviderConnection chat={chat} connected={connected} />
 
       <AssistantRuntimeProvider runtime={runtime}>
         <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col">
-          <ThreadPrimitive.Viewport className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-2">
-            <ThreadPrimitive.Empty>
-              <p className="text-small text-secondary">
-                Ask about the analysis in front of you, or anything else — the model only knows what you type, plus a
-                result summary if you include one. Replies are suggestions, not results: check them against your
-                analysis before acting.
-              </p>
-            </ThreadPrimitive.Empty>
+          <ThreadPrimitive.Viewport className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-3">
+            {!preview && (
+              <ThreadPrimitive.Empty>
+                <div className="m-auto flex max-w-56 flex-col items-center gap-2 py-3 text-center">
+                  <span className="grid size-9 place-items-center rounded-xl bg-control text-accent">
+                    <ChatCircleDotsIcon className="size-5" aria-hidden="true" />
+                  </span>
+                  <p className="text-strong">Ask about your analysis</p>
+                  <p className="text-small text-secondary">Type a question or attach a result summary for context.</p>
+                </div>
+              </ThreadPrimitive.Empty>
+            )}
             <ThreadPrimitive.Messages>
               {({ message }) => {
                 const original = getExternalStoreMessages<AiChatMessage>(message)[0];
-                return message.role === "user" ? (
-                  <UserMessage />
-                ) : (
-                  <AssistantMessage model={original?.model ?? "AI"} stopped={original?.stopped === true} />
+                return (
+                  <ChatMessage own={message.role === "user"} model={original?.model} stopped={original?.stopped} />
                 );
               }}
             </ThreadPrimitive.Messages>
-            {chat.error && (
-              <p role="alert" className="text-regular text-red-600">
+            {connected && chat.error && (
+              <p role="alert" className="text-regular text-red-700 dark:text-red-400">
                 {chat.error}
               </p>
             )}
           </ThreadPrimitive.Viewport>
 
-          <div className="flex flex-col gap-2 border-t border-default px-3 py-2">
+          <div className="flex shrink-0 flex-col gap-2 border-t border-separator px-3 py-2.5">
             {chat.attachment ? (
-              <div className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate text-small text-secondary">
-                  Included: {chat.attachment.label} (result summary)
+              <div className="flex min-w-0 items-center gap-1.5 rounded-md bg-control px-2 py-1">
+                <PaperclipIcon className="size-3.5 shrink-0 text-secondary" aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate text-small" title={chat.attachment.label}>
+                  {chat.attachment.label}
                 </span>
-                <Button size="small" variant="default" onClick={() => chat.removeAttachment()}>
+                <Button
+                  size="small"
+                  variant="ghost"
+                  onClick={() => {
+                    chat.removeAttachment();
+                    composerInput.current?.focus();
+                  }}
+                  aria-label="Remove result summary"
+                >
                   Remove
                 </Button>
               </div>
             ) : preview ? (
-              <div className="flex flex-col gap-2">
-                <p className="text-small text-secondary">This exact text will be sent with your next message:</p>
-                <pre className="max-h-40 overflow-y-auto rounded-md bg-control px-2 py-1.5 text-small whitespace-pre-wrap break-words">
+              <div
+                className="flex min-w-0 flex-col gap-2 rounded-lg border border-separator p-2"
+                aria-label="Result summary preview"
+                role="group"
+                ref={previewPanel}
+                tabIndex={-1}
+              >
+                <p className="text-strong">Result summary</p>
+                <p className="text-small text-secondary">
+                  Include this text with your next message to {provider.destination}.
+                </p>
+                <pre className="max-h-28 overflow-y-auto rounded-md bg-control px-2 py-1.5 text-small whitespace-pre-wrap [overflow-wrap:anywhere] select-text">
                   {preview.text}
                 </pre>
-                <div className="flex gap-2">
+                <div className="flex justify-end gap-2">
+                  <Button variant="ghost" onClick={closePreview}>
+                    Cancel
+                  </Button>
                   <Button
-                    size="small"
-                    variant="default"
+                    variant="accent"
                     onClick={() => {
-                      chat.includeAttachment({
-                        analysisId: preview.analysisId,
-                        label: preview.label,
-                        text: preview.text,
-                      });
-                      setPreview(null);
+                      chat.includeAttachment(preview);
+                      closePreview();
                     }}
                   >
                     Include
                   </Button>
-                  <Button size="small" variant="default" onClick={() => setPreview(null)}>
-                    Cancel
-                  </Button>
                 </div>
               </div>
-            ) : (
-              snapshot && (
-                <Button size="small" variant="default" className="self-start" onClick={() => setPreview(snapshot)}>
-                  Include result summary ({snapshot.label})
-                </Button>
-              )
-            )}
-            <p className="text-small text-secondary">
-              To: {provider.destination} · Model: {chat.selectedModel ?? "—"} · Attachment:{" "}
-              {chat.attachment ? "included" : "none"}
-            </p>
-            <ComposerPrimitive.Root className="flex items-end gap-2">
+            ) : null}
+            <ComposerPrimitive.Root className="flex min-w-0 flex-col rounded-lg border border-separator focus-within:border-accent">
               <ComposerPrimitive.Input
+                ref={composerInput}
                 aria-label="Message"
-                placeholder={
-                  !connected
-                    ? "Connect a provider to chat"
-                    : chat.connection === "hosted" && !chat.allowHosted
-                      ? "Allow sending to start chatting"
-                      : "Type a message…"
-                }
+                placeholder={sendBlock ?? "Type a message…"}
                 rows={2}
-                className="min-w-0 flex-1 resize-none rounded-md border border-default bg-control px-2 py-1.5 text-regular outline-none placeholder:text-secondary"
+                className="max-h-24 min-w-0 resize-none bg-transparent px-2.5 pt-2 text-regular outline-none placeholder:text-secondary"
               />
-              <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-1 p-1">
+                {snapshot && (
+                  <Button
+                    variant="ghost"
+                    className="min-w-0"
+                    aria-label="Add result summary"
+                    title={snapshot.label}
+                    onClick={() => setPreview(snapshot)}
+                  >
+                    <PaperclipIcon className="size-4 shrink-0" aria-hidden="true" />
+                    <span className="truncate">Add result</span>
+                  </Button>
+                )}
                 <ThreadPrimitive.If running={false}>
                   <ComposerPrimitive.Send asChild>
-                    <Button variant="default" aria-label="Send">
-                      <PaperPlaneTiltIcon className="size-4" /> Send
+                    <Button variant="accent" className="ml-auto shrink-0">
+                      <PaperPlaneTiltIcon className="size-4" aria-hidden="true" /> Send
                     </Button>
                   </ComposerPrimitive.Send>
                 </ThreadPrimitive.If>
                 <ThreadPrimitive.If running>
                   <ComposerPrimitive.Cancel asChild>
-                    <Button variant="default" aria-label="Stop">
-                      <StopIcon className="size-4" /> Stop
+                    <Button className="ml-auto shrink-0">
+                      <StopIcon className="size-4" aria-hidden="true" /> Stop
                     </Button>
                   </ComposerPrimitive.Cancel>
                 </ThreadPrimitive.If>
-                <Button
-                  variant="default"
-                  disabled={chat.messages.length === 0 && chat.attachment === null}
-                  onClick={() => chat.clear()}
-                  aria-label="Clear chat"
-                >
-                  <TrashIcon className="size-4" /> Clear
-                </Button>
               </div>
             </ComposerPrimitive.Root>
+            <p className="text-small text-secondary">Verify AI replies against your results.</p>
           </div>
         </ThreadPrimitive.Root>
       </AssistantRuntimeProvider>
-    </div>
+    </section>
   );
 }
 
-/** The user's own turn, right-aligned in a bubble. */
-function UserMessage() {
+function ChatMessage({ own, model, stopped }: { own: boolean; model?: string; stopped?: boolean }) {
   return (
-    <MessagePrimitive.Root className="flex flex-col items-end gap-1">
-      <span className="text-small text-secondary">You</span>
-      <MessagePrimitive.Parts
-        components={{
-          Text: ({ text }) => (
-            <p className="max-w-full rounded-md bg-control px-2.5 py-1.5 text-regular whitespace-pre-wrap break-words">
-              {text === "" ? "…" : text}
-            </p>
-          ),
-        }}
-      />
-    </MessagePrimitive.Root>
-  );
-}
-
-/** The model's turn, plain text with the untrusted-advice caption. The
- *  `stopped` flag comes from the session's message (bound in
- *  convertMessage), not from the library — the session is the one that
- *  knows the reply was cut short. */
-function AssistantMessage({ model, stopped }: { model: string; stopped: boolean }) {
-  return (
-    <MessagePrimitive.Root className="flex flex-col gap-1">
-      <span className="text-small text-secondary">{model}</span>
-      <MessagePrimitive.Parts
-        components={{
-          Text: ({ text }) => (
-            <p className="max-w-full rounded-md px-0 py-0 text-regular whitespace-pre-wrap break-words">
-              {text === "" ? "…" : text}
-            </p>
-          ),
-        }}
-      />
-      <span className="text-small text-secondary">
-        AI suggestion — verify against your analysis before acting.
-        {stopped ? " (Stopped.)" : ""}
+    <MessagePrimitive.Root className={cn("flex min-w-0 flex-col gap-1", own && "items-end")}>
+      <span className="max-w-full truncate text-small text-secondary" title={own ? undefined : model}>
+        {own ? "You" : (model ?? "AI")}
       </span>
+      <MessagePrimitive.Parts
+        components={{
+          Text: ({ text }) => (
+            <p
+              className={cn(
+                "max-w-full text-regular whitespace-pre-wrap [overflow-wrap:anywhere] select-text",
+                own && "rounded-lg bg-control px-2.5 py-1.5",
+              )}
+            >
+              {text === "" ? "…" : text}
+            </p>
+          ),
+        }}
+      />
+      {stopped && <span className="text-small text-secondary">Stopped</span>}
     </MessagePrimitive.Root>
   );
 }
@@ -240,85 +244,85 @@ const providerKeyLink = {
   openrouter: "openrouter-api-key",
 } as const satisfies Record<HostedAiProviderId, Parameters<typeof openLink>[0]>;
 
-function ProviderConnection({ chat }: { chat: AiChatContextValue }) {
+const providerOptions = Object.entries(AI_CHAT_PROVIDERS).map(([value, provider]) => ({
+  value: value as AiProviderId,
+  label: value === "ollama-local" ? "Ollama (local)" : provider.label,
+}));
+
+const localFailure = {
+  unavailable: "Ollama isn’t running on this computer.",
+  "cloud-enabled": "Turn off Ollama’s cloud features and restart Ollama.",
+  "unsupported-version": `Update Ollama to ${OLLAMA_MIN_VERSION} or newer.`,
+};
+
+const pickerRow = "grid grid-cols-[3.25rem_minmax(0,1fr)] items-center gap-2 text-small";
+const helpLink = "self-start text-small text-accent underline underline-offset-2";
+
+function ProviderConnection({ chat, connected }: { chat: AiChatContextValue; connected: boolean }) {
   const [apiKey, setApiKey] = React.useState("");
   const provider = AI_CHAT_PROVIDERS[chat.provider];
   const local = chat.provider === "ollama-local";
-  const connected = chat.connection === "local" || chat.connection === "hosted";
   const checking = chat.connection === "checking";
   const keyLink = chat.provider === "ollama-local" ? null : providerKeyLink[chat.provider];
-  const localFailure: Record<string, string> = {
-    unavailable: "Ollama isn’t running on this computer.",
-    "cloud-enabled": "Turn off Ollama’s cloud features and restart Ollama.",
-    "unsupported-version": `Update Ollama to ${OLLAMA_MIN_VERSION} or newer.`,
-  };
+  const localStatus =
+    chat.connection === "unavailable" ||
+    chat.connection === "cloud-enabled" ||
+    chat.connection === "unsupported-version"
+      ? localFailure[chat.connection]
+      : null;
 
   return (
-    <div className="flex flex-col gap-2 border-b border-default px-3 py-2">
-      <div className="flex items-center gap-2">
-        <ChatCircleIcon className="size-4 shrink-0 text-secondary" />
-        <span className="text-strong">AI Chat</span>
-        <span className="text-small text-secondary" role="status">
-          {connected
-            ? chat.version
-              ? `Local · Ollama ${chat.version}`
-              : "Connected"
-            : checking
-              ? "Connecting…"
-              : "Not connected"}
+    <header className="flex shrink-0 flex-col gap-2 border-b border-separator px-3 py-2">
+      <div className="flex min-w-0 items-center gap-1">
+        <h2 className="min-w-0 flex-1 truncate text-strong">AI Chat</h2>
+        <span className={cn("text-small text-secondary", !checking && "sr-only")} role="status">
+          {checking ? "Connecting…" : connected ? (chat.version ? `Ollama ${chat.version} connected` : "Connected") : null}
         </span>
-      </div>
-      <label className="flex items-center gap-2 text-small">
-        Provider
-        <select
-          aria-label="Provider"
-          className="min-w-0 flex-1 rounded-md border border-default bg-control px-2 py-1 text-regular"
-          value={chat.provider}
-          disabled={checking || chat.pending}
-          onChange={(event) => {
-            setApiKey("");
-            chat.selectProvider(event.target.value as AiProviderId);
-          }}
+        {connected && (
+          <Button size="small" variant="ghost" onClick={chat.disconnect} disabled={chat.pending}>
+            Disconnect
+          </Button>
+        )}
+        <IconButton
+          disabled={chat.messages.length === 0 && chat.attachment === null}
+          onClick={chat.clear}
+          aria-label="Clear chat"
         >
-          {Object.entries(AI_CHAT_PROVIDERS).map(([id, option]) => (
-            <option key={id} value={id}>
-              {option.label}
-              {id === "ollama-local" ? " (local)" : " (API)"}
-            </option>
-          ))}
-        </select>
+          <TrashIcon aria-hidden="true" />
+        </IconButton>
+      </div>
+      <label className={pickerRow}>
+        Provider
+        <Select
+          value={chat.provider}
+          options={providerOptions}
+          disabled={checking || chat.pending}
+          onChange={chat.selectProvider}
+        />
       </label>
       {connected ? (
         <>
-          <div className="flex items-center gap-2">
-            <label className="flex min-w-0 flex-1 items-center gap-2 text-small">
-              Model
-              <select
-                aria-label="Model"
-                className="min-w-0 flex-1 rounded-md border border-default bg-control px-2 py-1 text-regular"
-                value={chat.selectedModel ?? ""}
-                disabled={chat.pending}
-                onChange={(event) => chat.selectModel(event.target.value || null)}
-              >
-                <option value="">Choose a model…</option>
-                {chat.models.map((model) => (
-                  <option key={model} value={model}>
-                    {model}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <Button size="small" onClick={chat.disconnect} disabled={chat.pending}>
-              Disconnect
-            </Button>
-          </div>
+          <label className={pickerRow}>
+            Model
+            <Select
+              value={chat.selectedModel ?? ""}
+              options={chat.models.map((value) => ({ value, label: value }))}
+              placeholder="Choose a model…"
+              disabled={chat.pending || chat.models.length === 0}
+              onChange={(model) => chat.selectModel(model || null)}
+            />
+          </label>
           {chat.models.length === 0 && (
             <p className="text-small text-secondary">No supported text models are available.</p>
+          )}
+          {chat.provider === "openrouter" && chat.selectedModel === "openrouter/free" && (
+            <p className="text-small text-secondary">The free router may choose a different model for each reply.</p>
           )}
           {chat.connection === "hosted" && (
             <label className="flex items-start gap-2 text-small">
               <input
                 type="checkbox"
+                className="mt-0.5 size-3.5 shrink-0 accent-accent focus-visible:outline-2 focus-visible:outline-accent"
                 checked={chat.allowHosted}
                 disabled={chat.pending}
                 onChange={(event) => chat.setAllowHosted(event.target.checked)}
@@ -330,17 +334,20 @@ function ProviderConnection({ chat }: { chat: AiChatContextValue }) {
             </label>
           )}
           {chat.messages.length > 0 && (
-            <p className="text-small text-secondary">Switching providers starts a new chat.</p>
+            <p className="text-small text-secondary">Switching providers clears this chat.</p>
           )}
         </>
       ) : local ? (
         <>
-          <p className="text-small text-secondary">
-            {localFailure[chat.connection] ?? "Use an Ollama model running on this computer."} <SetupLink />
-          </p>
-          <Button disabled={checking} onClick={() => void chat.connect()}>
-            Connect to local Ollama
-          </Button>
+          {localStatus && <p className="text-small text-secondary">{localStatus}</p>}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button type="button" className={helpLink} onClick={() => openLink("ollama-setup")}>
+              Ollama setup
+            </button>
+            <Button disabled={checking} onClick={() => void chat.connect()}>
+              Connect to local Ollama
+            </Button>
+          </div>
         </>
       ) : (
         <form
@@ -353,20 +360,13 @@ function ProviderConnection({ chat }: { chat: AiChatContextValue }) {
             void chat.connect(key);
           }}
         >
-          <p className="text-small text-secondary">
-            Use a {provider.label} developer API key. This connection lasts until you close the project window or
-            disconnect.{" "}
-            {chat.provider === "openrouter"
-              ? "Choose openrouter/free or a named free model. The free router can choose different models across turns."
-              : "API billing is handled separately by the provider."}
-          </p>
           <div className="flex gap-2">
             <Input
               aria-label={`${provider.label} API key`}
               type="password"
               autoComplete="off"
               spellCheck={false}
-              placeholder="API key"
+              placeholder={`${provider.label} API key`}
               value={apiKey}
               disabled={checking}
               onChange={(event) => setApiKey(event.target.value)}
@@ -376,30 +376,20 @@ function ProviderConnection({ chat }: { chat: AiChatContextValue }) {
             </Button>
           </div>
           {keyLink && (
-            <button
-              type="button"
-              className="self-start text-small text-accent underline underline-offset-2"
-              onClick={() => openLink(keyLink)}
-            >
+            <button type="button" className={helpLink} onClick={() => openLink(keyLink)}>
               Get an API key
             </button>
           )}
+          <p className="text-small text-secondary">
+            The key stays in memory until you disconnect or close this window.
+          </p>
         </form>
       )}
-    </div>
-  );
-}
-
-/** The local-setup guide: how to install Ollama and turn its cloud
- *  features off. A fixed address, like every other `openLink` target. */
-function SetupLink() {
-  return (
-    <button
-      type="button"
-      className="text-small text-accent underline underline-offset-2"
-      onClick={() => openLink("ollama-setup")}
-    >
-      local setup guide
-    </button>
+      {!connected && chat.error && (
+        <p role="alert" className="text-small text-red-700 dark:text-red-400">
+          {chat.error}
+        </p>
+      )}
+    </header>
   );
 }
