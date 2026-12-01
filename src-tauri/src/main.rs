@@ -249,12 +249,7 @@ fn take_opening(window: WebviewWindow, projects: State<Projects>) -> Option<Open
 /// answers false, and a window the shell never stamped answers false.
 #[tauri::command]
 fn take_new_project_window(window: WebviewWindow, projects: State<Projects>) -> bool {
-    projects
-        .0
-        .lock()
-        .unwrap()
-        .new_project_windows
-        .remove(window.label())
+    projects.0.lock().unwrap().new_project_windows.remove(window.label())
 }
 
 /// The window's project file, its unsaved-changes dot (in the close button), and
