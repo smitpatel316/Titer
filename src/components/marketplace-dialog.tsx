@@ -6,13 +6,14 @@
 // permissions. A capability boundary, not a sandbox — the copy says so.
 import * as React from "react";
 import { Dialog } from "../ui/dialog";
-import { Button, Checkbox, Input, Switch } from "../ui/controls";
+import { Button, Input, Switch } from "../ui/controls";
 import { useProjectStore } from "../store/use-project-store";
 import { getMarketplaceStore } from "../marketplace/wiring";
 import type { MarketplaceStore } from "../marketplace/store";
 import type { MarketplaceListing } from "../marketplace/index";
 import type { PluginRecord } from "../marketplace/loader-port";
 import { PENDING_SCORECARD } from "../marketplace/scorecard";
+import { PermissionGrantRow } from "./permission-grant-row";
 
 /** A labelled block of the dialog, full-width. */
 function Section({ label, children }: { label: string; children: React.ReactNode }) {
@@ -216,10 +217,12 @@ export function MarketplaceDialog() {
             <p key={line} className="text-regular text-secondary">{line}</p>
           ))}
           {review.record.manifest.permissions.map((p) => (
-            <label key={p} className="flex items-center gap-2 text-regular text-primary">
-              <Checkbox checked={grants[p] ?? false} onChange={() => setGrants({ ...grants, [p]: !grants[p] })} />
-              {p}
-            </label>
+            <PermissionGrantRow
+              key={p}
+              permission={p}
+              granted={grants[p] ?? false}
+              onToggle={(permission) => setGrants({ ...grants, [permission]: !grants[permission] })}
+            />
           ))}
           <p className="text-small text-secondary">
             Only the permissions you check are granted. Unchecked permissions stay denied.
