@@ -25,6 +25,9 @@
 // A non-2xx status is NOT an error here: the result is returned as-is
 // and the plugin turns it into its own failure with the server's
 // message. Only a transport failure (DNS, refused, timeout) throws.
+// A capability denial is not a transport failure: it passes through
+// unchanged, naming the denied capability, instead of being relabelled
+// "Could not reach" (zero-grants trap, 2.0.17).
 // The body is capped (25 MB) so a malicious response cannot exhaust
 // the app's memory; the cap is a plain error, never a silent truncate.
 //
@@ -47,6 +50,7 @@
 //                       and refuses a JSON body with a 400.
 
 import type { PluginHostHandler } from "./isolation";
+import { CapabilityDeniedError } from "./capabilities";
 
 /** The fetch args a plugin passes to `titer.fetch`. `body` is a string
  *  (sent as-is), any other JSON value (JSON-stringified), or
@@ -443,6 +447,13 @@ export function createHostFetchHandler(options: HostFetchOptions): PluginHostHan
       if (err instanceof Error && err.name === "AbortError") {
         throw plainError(`Fetching “${origin}” timed out after ${Math.round(timeoutMs / 1000)} seconds.`);
       }
+      // A capability denial is not a network failure: the fetch never
+      // left the host — the permission was not granted. Pass it through
+      // unchanged so the plugin (and the scientist) sees which
+      // capability was denied and that it was not granted, instead of a
+      // misleading "Could not reach" network error (zero-grants trap,
+      // 2.0.17). Only a real transport failure reads as "Could not reach".
+      if (err instanceof CapabilityDeniedError) throw err;
       throw plainError(`Could not reach “${origin}” — check the server is running and this computer is online.`);
     } finally {
       clearTimeout(timer);

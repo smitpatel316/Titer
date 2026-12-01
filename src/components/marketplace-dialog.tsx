@@ -5,6 +5,7 @@
 // here — install is disabled-by-default and the review step grants
 // permissions. A capability boundary, not a sandbox — the copy says so.
 import * as React from "react";
+import { WarningIcon } from "@phosphor-icons/react";
 import { Dialog } from "../ui/dialog";
 import { Button, Checkbox, Input, Switch } from "../ui/controls";
 import { useProjectStore } from "../store/use-project-store";
@@ -113,6 +114,15 @@ export function MarketplaceDialog() {
     try {
       const id = review.record.manifest.id;
       const granted = review.record.manifest.permissions.filter((p) => grants[p]);
+      // Zero-grants trap (2.0.17): enabling with nothing ticked used to
+      // install an empty grant, and the plugin then failed at runtime
+      // with misleading errors. Refuse it here as well as on the button,
+      // so no path can enable an empty grant. A plugin that declares no
+      // permissions at all has nothing to tick, so it is unaffected.
+      if (review.record.manifest.permissions.length > 0 && granted.length === 0) {
+        setError("Tick at least one permission to enable — with nothing granted, the plugin cannot do anything.");
+        return;
+      }
       store.requestEnable(id);
       store.confirmEnable(id, granted);
       setNotice(`“${review.record.manifest.name}” is enabled.`);
@@ -197,6 +207,12 @@ export function MarketplaceDialog() {
 
   const selected = listings.find((l) => l.id === selectedId) ?? null;
 
+  // Zero-grants trap (2.0.17): the review step starts with nothing
+  // ticked, so the count decides whether Enable is offered at all.
+  const grantedCount = review ? review.record.manifest.permissions.filter((p) => grants[p]).length : 0;
+  const noGrants =
+    review !== null && review.record.manifest.permissions.length > 0 && grantedCount === 0;
+
   return (
     <Dialog
       open={open}
@@ -224,8 +240,14 @@ export function MarketplaceDialog() {
           <p className="text-small text-secondary">
             Only the permissions you check are granted. Unchecked permissions stay denied.
           </p>
+          {noGrants && (
+            <p className="flex items-start gap-2 text-regular text-primary">
+              <WarningIcon className="mt-0.5 size-4 shrink-0 text-support-orange" />
+              <span>Nothing ticked — tick at least one permission to enable. With nothing granted, the plugin cannot do anything.</span>
+            </p>
+          )}
           <div className="flex gap-2">
-            <Button variant="accent" onClick={confirmReview} disabled={busy}>Enable</Button>
+            <Button variant="accent" onClick={confirmReview} disabled={busy || noGrants}>Enable</Button>
             <Button onClick={() => setReview(null)}>Not now</Button>
           </div>
         </Section>
