@@ -24,12 +24,14 @@ import {
   askToRetryUpdate,
   askToUpdate,
   downloadUpdate,
+  firstLaunchCheck,
   isNative,
   openLink,
   quitApp,
 } from "./native";
 import { decideUpdate, fetchChannelManifest, isMacOs, lastChannelFetchError, lastChannelManifestWasCached, type ChannelManifest } from "./lib/channel";
 import { isNewer, latestVersion } from "./lib/version";
+import { readStored, writeStored } from "./lib/stored";
 
 const CHECKED_KEY = "titer.updatesCheckedAt";
 const DAY = 24 * 60 * 60 * 1000;
@@ -241,20 +243,17 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
  *  a hung check now settles instead of hanging forever. A check that never
  *  reached a decision leaves the key alone, so the next launch tries again.
  *  `runCheck` is the seam the tests drive; production passes the real check. */
-export function checkForUpdatesDaily(runCheck: () => Promise<boolean> = () => checkForUpdates(true)) {
-  try {
-    if (Date.now() - Number(localStorage.getItem(CHECKED_KEY)) < DAY) return;
-  } catch {
-    // no storage: check anyway
-  }
+/** The launch check, at most once a day, by the first window alone. In a window that
+ *  isn't native (the tests, the web preview) there is no first window to ask, so the
+ *  day's key alone decides. */
+export async function checkForUpdatesDaily(runCheck: () => Promise<boolean> = () => checkForUpdates(true)) {
+  if (isNative && !(await firstLaunchCheck())) return;
+  const last = readStored(CHECKED_KEY, (at) => (typeof at === "number" ? at : undefined)) ?? 0;
+  if (Date.now() - last < DAY) return;
   void runCheck().then(
     (completed) => {
       if (!completed) return;
-      try {
-        localStorage.setItem(CHECKED_KEY, String(Date.now()));
-      } catch {
-        // no storage: nothing to remember
-      }
+      writeStored(CHECKED_KEY, Date.now());
     },
     () => {
       // A check that threw instead of answering is no decision either.

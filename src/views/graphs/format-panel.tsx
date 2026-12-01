@@ -377,7 +377,7 @@ export function FormatPanel(props: Props) {
             onChange={({ color, shape }) => selection.set(color ? { color } : { shape })}
           />
           <Stepper
-            label="Size"
+            label="Size (px)"
             value={selection.style.size}
             {...GRAPH_LIMITS.pointSize}
             step={1}
@@ -409,7 +409,7 @@ export function FormatPanel(props: Props) {
         title="Text"
         icon={<TextTIcon />}
         {...fold("Text")}
-        action={reset(["fontSize", "xTitleGap", "yTitleGap", "legend", "note"])}
+        action={reset(["fontSize", "xTitleGap", "yTitleGap", "legend", "note", "sigShifts"])}
       >
         <TextRow label="Title" value={options.title} onChange={(title) => set({ title })} />
         {constants.length > 0 && (
@@ -430,7 +430,7 @@ export function FormatPanel(props: Props) {
             {(["X", "Y"] as const).map((shown) => (
               <Stepper
                 key={shown}
-                label={`${shown} title spacing`}
+                label={`${shown} title spacing (px)`}
                 value={options[`${keyOf(shown)}TitleGap`]}
                 {...GRAPH_LIMITS[`${keyOf(shown)}TitleGap`]}
                 step={2}
@@ -440,7 +440,7 @@ export function FormatPanel(props: Props) {
           </>
         )}
         <Stepper
-          label="Font size"
+          label="Font size (px)"
           value={options.fontSize}
           {...GRAPH_LIMITS.fontSize}
           step={1}

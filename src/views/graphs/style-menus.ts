@@ -162,6 +162,10 @@ function patterned(color: string, pattern: FillPattern | undefined, chosen: bool
   });
 }
 
+/** A value from a native menu of its values' names, the current one ticked. */
+export const chooseValue = <T>(values: readonly T[], current: T, label: (v: T) => string, pick: (v: T) => void) =>
+  popupMenu(values.map((v) => ({ text: label(v), checked: v === current, action: () => pick(v) })));
+
 /** A line's dashes, drawn in `color` (every line's: a neutral gray). */
 export const chooseDash = (current: LineDash, pick: (dash: LineDash) => void, color = NEUTRAL) =>
   popupMenu(
@@ -237,6 +241,49 @@ export const choosePattern = (
 
 // Outlines and error bars are often black, gray or white, whatever the palette.
 const NEUTRALS = ["#000000", "#808080", "#FFFFFF"];
+/** The palette's swatches that aren't one of those. */
+const ownColors = (palette: GraphPalette) => swatchesOf(palette).filter((c) => !NEUTRALS.includes(c.toUpperCase()));
+
+/** An outline, ringed when chosen. */
+function outline(g: CanvasRenderingContext2D, chosen: boolean, path?: Path2D) {
+  g.lineWidth = chosen ? 3 : 1;
+  g.strokeStyle = chosen ? ring() : "rgba(0,0,0,0.25)";
+  if (path) g.stroke(path);
+  else g.stroke();
+}
+
+/** No color: an empty dot crossed out, ringed when chosen. */
+const noColor = (chosen: boolean) =>
+  picture(HEIGHT, (g) => {
+    const path = new Path2D(SHAPE_PATHS.circle);
+    g.fillStyle = "#FFFFFF";
+    g.fill(path);
+    outline(g, chosen, path);
+    g.beginPath();
+    g.moveTo(9, 27);
+    g.lineTo(27, 9);
+    g.lineWidth = 2;
+    g.strokeStyle = "#E5484D";
+    g.stroke();
+  });
+
+/** A drawing's color, in a menu of pictures alone (narrow, as its shapes' and dashes'):
+ *  first what none means (`none`: a color, as the axes' ink, or no color at all, a crossed
+ *  dot), then black, gray and white, then the palette's swatches. */
+export function chooseDrawingColor(
+  palette: GraphPalette,
+  current: string | undefined,
+  none: string | null,
+  pick: (color: string | undefined) => void,
+) {
+  const first = {
+    text: "",
+    icon: none ? mark(none, "circle", !current) : noColor(!current),
+    action: () => pick(undefined),
+  };
+  const colors = [...NEUTRALS, ...ownColors(palette)].filter((c) => c.toLowerCase() !== none?.toLowerCase());
+  return popupMenu([first, ...colors.map((c) => swatch(c, current ?? "", pick))]);
+}
 
 /** Menu lines picking the color of an outline or error bars (`current`; none is
  *  `SAME_AS_FILL`): first the color they take by default (`same` names it), then black,

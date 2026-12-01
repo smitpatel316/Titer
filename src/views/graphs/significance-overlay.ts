@@ -28,6 +28,10 @@ import { groupsOf } from "../../lib/dataset";
 import { pairKey } from "../../lib/columns";
 import { headline } from "../analyses/analysis-results-view";
 
+/** What a bracket's lines and text are named, by its comparison's key (moved by hand:
+ *  bracket-drag.ts). */
+export const bracketName = (key: string) => `sig:${key}`;
+
 /** The data sets an analysis ran on: those it chose, else every one of the table's
  *  (`all`, those holding data), a two-group test's first two. */
 export function ranOn(analysis: ProjectNode, all: string[]): string[] {
@@ -186,6 +190,8 @@ function significanceOverlay(
   display: GraphOptions["sigDisplay"],
   scale: GraphOptions["yScale"],
   local: boolean,
+  ends: boolean,
+  shifts: GraphOptions["sigShifts"] = {},
 ): { shapes: unknown[]; annotations: unknown[]; top: number; topMargin?: number } {
   const log = scale !== "linear";
   const lift = (t: number) => (log ? (t > 0 ? Math.log10(t) : -Infinity) : t);
@@ -234,35 +240,45 @@ function significanceOverlay(
     levels[level].push([c.lo, c.hi]);
 
     // Base gap above what it clears, then extra room per stacked level so brackets never
-    // crowd each other (a bigger star label needs the headroom).
-    const yL = baseOf(c.lo, c.hi) + unit * (1 + level * 1.7);
+    // crowd each other (a bigger star label needs the headroom); then where it was moved,
+    // in these units, so it keeps its place on any scale and as the data change.
+    const yL = baseOf(c.lo, c.hi) + unit * (1 + level * 1.7 + (shifts[c.key] ?? 0));
     const line = { color: INK, width: 1.2 };
+    const name = bracketName(c.key);
     shapes.push(
-      { type: "line", xref: "x", yref: "y", x0: c.lo, x1: c.hi, y0: value(yL), y1: value(yL), line, layer: "above" },
-      {
-        type: "line",
-        xref: "x",
-        yref: "y",
-        x0: c.lo,
-        x1: c.lo,
-        y0: value(yL),
-        y1: value(yL - unit * 0.35),
-        line,
-        layer: "above",
-      },
-      {
-        type: "line",
-        xref: "x",
-        yref: "y",
-        x0: c.hi,
-        x1: c.hi,
-        y0: value(yL),
-        y1: value(yL - unit * 0.35),
-        line,
-        layer: "above",
-      },
+      { name, type: "line", xref: "x", yref: "y", x0: c.lo, x1: c.hi, y0: value(yL), y1: value(yL), line, layer: "above" },
+      ...(ends
+        ? [
+            {
+              name,
+              type: "line",
+              xref: "x",
+              yref: "y",
+              x0: c.lo,
+              x1: c.lo,
+              y0: value(yL),
+              y1: value(yL - unit * 0.35),
+              line,
+              layer: "above",
+            },
+            {
+              name,
+              type: "line",
+              xref: "x",
+              yref: "y",
+              x0: c.hi,
+              x1: c.hi,
+              y0: value(yL),
+              y1: value(yL - unit * 0.35),
+              line,
+              layer: "above",
+            },
+          ]
+        : []),
     );
     annotations.push({
+      name,
+      unit, // Titer's own, for a drag (bracket-drag.ts): the units its shift is kept in
       xref: "x",
       yref: "y",
       x: (c.lo + c.hi) / 2,
@@ -555,6 +571,8 @@ export function addSignificance(
         options.sigDisplay,
         options.yScale,
         grouped,
+        options.sigEnds ?? true,
+        options.sigShifts ?? {},
       );
   fig.layout.shapes = [...((fig.layout.shapes as unknown[]) ?? []), ...overlay.shapes];
   fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...overlay.annotations];

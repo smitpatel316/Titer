@@ -61,7 +61,7 @@ export function UniversalModal<T extends string>({
   );
 
   return (
-    <Dialog open={open} onClose={onClose} title={title} description={description}>
+    <Dialog open={open} onClose={onClose} title={title} description={description} closesOutside>
       {header}
       {detail ? (
         <div className="flex gap-4">

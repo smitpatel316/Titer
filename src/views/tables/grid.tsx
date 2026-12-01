@@ -652,7 +652,7 @@ export function Grid({
     if (pasted.unplaced)
       void alert(
         "Some Names Weren't Pasted",
-        `${pasted.unplaced === 1 ? "1 name" : `${pasted.unplaced} names`} didn't fit in the table. ${type === "xy" ? "Add data sets in the Replicates panel" : "Add groups in the Groups panel"}, then paste again.`,
+        `${pasted.unplaced === 1 ? "1 name" : `${pasted.unplaced} names`} didn't fit in the table. ${type === "xy" ? "Add data sets or replicates in the Replicates panel" : "Add groups in the Groups panel"}, then paste again.`,
       );
   };
 

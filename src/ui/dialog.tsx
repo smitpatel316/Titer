@@ -19,6 +19,8 @@ interface DialogProps {
   footer?: React.ReactNode;
   /** A button on the left, away from the others, as macOS puts Delete. */
   start?: React.ReactNode;
+  /** A press outside it cancels it too: a choice holding no work (a list to pick from). */
+  closesOutside?: boolean;
   children?: React.ReactNode;
 }
 
@@ -32,6 +34,7 @@ export function Dialog({
   description,
   footer,
   start,
+  closesOutside,
   children,
 }: DialogProps) {
   const ref = React.useRef<HTMLDialogElement>(null);
@@ -52,6 +55,12 @@ export function Dialog({
       onCancel={(e) => {
         e.preventDefault(); // `open` stays the single source of truth
         onClose?.();
+      }}
+      // A press on the backdrop reaches the dialog itself, outside its box.
+      onMouseDown={(e) => {
+        if (!closesOutside || e.target !== e.currentTarget) return;
+        const r = e.currentTarget.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) onClose?.();
       }}
       onKeyDown={(e) => {
         // A focused button takes Return itself (Cancel cancels).

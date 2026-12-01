@@ -224,7 +224,8 @@ export async function saveGraphImage(
   try {
     const { blob: image, vector: isVector } = await toImage(el, size, format, dpi, colorMode, depth);
     const ext = EXTENSION[format];
-    const fileName = `${name}.${ext}`;
+    // A file's name can't hold "/" (nor the Finder's ":"): a graph named "A / B" proposes "A - B".
+    const fileName = `${name.replace(/[/:]/g, "-")}.${ext}`;
     const path = await pickSavePath(
       "Export Graph",
       lastFolder ? `${lastFolder}/${fileName}` : fileName,
@@ -383,7 +384,8 @@ export async function sendGraphToOffice(
     };
     const doc = await buildOfficeDocument(target, officeImage);
     const ext = officeExtension(target);
-    const fileName = `${name}.${ext}`;
+    // A file's name can't hold "/" (nor the Finder's ":"): a graph named "A / B" proposes "A - B".
+    const fileName = `${name.replace(/[/:]/g, "-")}.${ext}`;
     const path = await pickSavePath(
       title,
       lastFolder ? `${lastFolder}/${fileName}` : fileName,

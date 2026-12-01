@@ -259,15 +259,34 @@ fn set_document(window: WebviewWindow, projects: State<Projects>, path: Option<S
     }
 }
 
+/// Why projects didn't open: a file that is gone (moved or deleted since), or a window
+/// that couldn't be made.
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum OpenFailure {
+    Gone { path: String },
+    Failed { message: String },
+}
+
 #[tauri::command]
-async fn open_projects(app: AppHandle, window: WebviewWindow, paths: Vec<String>) -> Result<(), String> {
+async fn open_projects(app: AppHandle, window: WebviewWindow, paths: Vec<String>) -> Result<(), OpenFailure> {
     if let Some(gone) = paths.iter().find(|path| !Path::new(path).is_file()) {
-        return Err(gone.clone());
+        return Err(OpenFailure::Gone { path: gone.clone() });
     }
     for path in paths {
-        open(&app, Some(window.label().into()), opening_for(&path)).map_err(|e| e.to_string())?;
+        open(&app, Some(window.label().into()), opening_for(&path))
+            .map_err(|e| OpenFailure::Failed { message: e.to_string() })?;
     }
     Ok(())
+}
+
+/// True the first time a window asks in this launch: only it checks for updates at launch,
+/// as each window restored would otherwise ask the same at once.
+#[tauri::command]
+fn first_launch_check() -> bool {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static ASKED: AtomicBool = AtomicBool::new(false);
+    !ASKED.swap(true, Ordering::Relaxed)
 }
 
 /// The sample project, which ships inside the app, opened as a new document.
@@ -2599,6 +2618,7 @@ fn main() {
             take_opening,
             set_document,
             open_projects,
+            first_launch_check,
             open_sample,
             new_project,
             choose_project,

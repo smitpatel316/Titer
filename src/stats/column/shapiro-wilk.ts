@@ -241,7 +241,7 @@ export const shapiroWilkSpec: ColumnTestSpec<ShapiroWilkParams> = {
           : test === "anderson-darling"
             ? "Anderson–Darling test per column: it compares the cumulative distribution with a Gaussian's, weighting the tails. Its P value is a table approximation."
             : "Kolmogorov–Smirnov test per column: it compares the cumulative distribution with a Gaussian's, using only the largest discrepancy, so it is the least sensitive of the four tests. The mean and SD are estimated from the same sample, which makes the P value anti-conservative (the proper test with estimated parameters is Lilliefors); Prism does the same, so Titer matches Prism.",
-      "P > 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality.",
+      "P ≥ 0.05: data are consistent with a normal distribution. P < 0.05: significant departure from normality.",
     ];
     if (test === "kolmogorov-smirnov" || test === "anderson-darling") {
       const tied = groups.filter(hasTies).map((g) => `“${g.name}”`);

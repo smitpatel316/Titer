@@ -11,6 +11,7 @@ import {
   openSample,
   openSupportEmail,
   type MenuItems,
+  type OpenFailure,
 } from "./native";
 import { openSendFeedback, openWhatsNew } from "./lib/feedback-ui";
 import { fileName } from "./lib/paths";
@@ -77,11 +78,13 @@ const showCitation = () =>
 export const sayGone = (path: string) =>
   alert("Couldn't Open Project", `“${fileName(path)}” couldn't be found. It may have been moved or deleted.`, "error");
 
-/** Opens projects (native.openProjects); one that is gone is said, and `forget` drops it. */
+/** Opens projects (native.openProjects); one that is gone is said, and `forget` drops it;
+ *  one that couldn't be made says why. */
 export function openProjectsOrSay(paths: string[], forget: (path: string) => void = () => {}) {
-  openProjects(paths).catch((gone: unknown) => {
-    void sayGone(String(gone));
-    forget(String(gone));
+  openProjects(paths).catch((failure: OpenFailure) => {
+    if (failure.kind === "failed") return void alert("Couldn't Open Project", failure.message, "error");
+    void sayGone(failure.path);
+    forget(failure.path);
   });
 }
 
