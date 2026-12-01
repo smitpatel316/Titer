@@ -449,8 +449,8 @@ const nls200Tol = (expr: string, start: string) =>
  *  deriv + default tol stalls at minFactor). Appended after the port/tol
  *  rungs, so it only runs when they all fail and never moves a passing fit.
  *  `theta` lists the start parameters, in start order, as R strings. */
-const nlsDerivTol = (expr: string, start: string, theta: string) =>
-  `m<-nls(y~eval(deriv(~${expr},${theta})),start=${start},control=nls.control(maxiter=200,tol=1e-3))`;
+const nlsDerivTol = (expr: string, start: string, theta: string, scaleOffset = 0) =>
+  `m<-nls(y~eval(deriv(~${expr},${theta})),start=${start},control=nls.control(maxiter=200,tol=1e-3,scaleOffset=${scaleOffset}))`;
 
 /** Seq 200: the nls convergence controls (Prism's Method tab) — maxiter +
  *  tol, as R's nls.control() takes them. The specs hardcode maxiter 200 and
@@ -476,7 +476,7 @@ export function withNlsControl(spec: ModelSpec, control: NlsControl): ModelSpec 
   const tolPart = control.tol !== 1e-5 ? `,tol=${control.tol}` : "";
   const rewrite = (fit: string): string =>
     fit
-      .replaceAll("nls.control(maxiter=200,tol=1e-3)", `nls.control(maxiter=${control.maxiter},tol=1e-3)`)
+      .replaceAll("nls.control(maxiter=200,tol=1e-3", `nls.control(maxiter=${control.maxiter},tol=1e-3`)
       .replaceAll("nls.control(maxiter=200)", `nls.control(maxiter=${control.maxiter}${tolPart})`)
       .replaceAll(
         'algorithm="port")',
@@ -727,6 +727,17 @@ export function modelSpec(
           {
             fit: `m<-${nls200Tol(FOUR_LOG, `list(Bottom=min(y),Top=max(y),LogEC50=median(x),HillSlope=${SIGN})`)}`,
             method: "relaxed tolerance",
+          },
+          {
+            // A positive convergence offset lets nls finish when the
+            // residuals are already at floating-point precision.
+            fit: nlsDerivTol(
+              FOUR_LOG,
+              `list(Bottom=min(y),Top=max(y),LogEC50=median(x),HillSlope=${SIGN})`,
+              'c("Bottom","Top","LogEC50","HillSlope")',
+              1,
+            ),
+            method: "analytic gradient",
           },
         ],
         terms: ["Bottom", "Top", "LogEC50", "HillSlope"],
