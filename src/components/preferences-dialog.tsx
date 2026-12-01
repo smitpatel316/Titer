@@ -530,6 +530,160 @@ export function PreferencesDialog() {
               The palette a new graph takes when its kind names none — a heatmap keeps its viridis, a volcano its
               coolwarm.
             </p>
+            <Field label="Symbol size on new graphs (px)">
+              <NumberInput
+                value={newGraphDefaults.pointSize}
+                onChange={(v) => {
+                  if (v === null) return;
+                  changeNewGraphDefaults({ pointSize: Math.min(20, Math.max(2, Math.round(v))) });
+                }}
+              />
+            </Field>
+            <Field label="Symbol shape on new graphs">
+              <Select<NewGraphDefaults["pointShape"]>
+                value={newGraphDefaults.pointShape}
+                onChange={(v) => changeNewGraphDefaults({ pointShape: v })}
+                options={[
+                  { value: "circle", label: "Circle" },
+                  { value: "square", label: "Square" },
+                  { value: "diamond", label: "Diamond" },
+                  { value: "triangle-up", label: "Triangle up" },
+                  { value: "triangle-down", label: "Triangle down" },
+                ]}
+              />
+            </Field>
+            <Field label="Line width on new graphs (px)">
+              <NumberInput
+                value={newGraphDefaults.lineWidth}
+                onChange={(v) => {
+                  if (v === null) return;
+                  changeNewGraphDefaults({ lineWidth: Math.min(6, Math.max(0.5, v)) });
+                }}
+              />
+            </Field>
+            <Field label="Line style on new graphs">
+              <Select<NewGraphDefaults["lineDash"]>
+                value={newGraphDefaults.lineDash}
+                onChange={(v) => changeNewGraphDefaults({ lineDash: v })}
+                options={[
+                  { value: "solid", label: "Solid" },
+                  { value: "dash", label: "Dashed" },
+                  { value: "dot", label: "Dotted" },
+                  { value: "dashdot", label: "Dash-dot" },
+                ]}
+              />
+            </Field>
+            <Field label="Error bar width on new graphs (px)">
+              <NumberInput
+                value={newGraphDefaults.errorWidth}
+                onChange={(v) => {
+                  if (v === null) return;
+                  changeNewGraphDefaults({ errorWidth: Math.min(6, Math.max(0.5, v)) });
+                }}
+              />
+            </Field>
+            <Field label="Error bar cap length on new graphs (px)">
+              <NumberInput
+                value={newGraphDefaults.errorCaps}
+                onChange={(v) => {
+                  if (v === null) return;
+                  changeNewGraphDefaults({ errorCaps: Math.min(20, Math.max(0, Math.round(v))) });
+                }}
+              />
+            </Field>
+            <Field label="Error bar direction on new graphs">
+              <Segmented<"both" | "above">
+                value={newGraphDefaults.errorDirection}
+                onChange={(v) => changeNewGraphDefaults({ errorDirection: v })}
+                options={[
+                  { value: "both", label: "Both ways" },
+                  { value: "above", label: "Above only" },
+                ]}
+              />
+            </Field>
+            <Field label="Axis width on new graphs (px)">
+              <NumberInput
+                value={newGraphDefaults.axisWidth}
+                onChange={(v) => {
+                  if (v === null) return;
+                  changeNewGraphDefaults({ axisWidth: Math.min(6, Math.max(0.5, v)) });
+                }}
+              />
+            </Field>
+            <Field label="Grid lines on new graphs (X axis)">
+              <Select<NewGraphDefaults["gridX"]>
+                value={newGraphDefaults.gridX}
+                onChange={(v) => changeNewGraphDefaults({ gridX: v })}
+                options={[
+                  { value: "none", label: "None" },
+                  { value: "major", label: "Major" },
+                  { value: "major-minor", label: "Major + minor" },
+                ]}
+              />
+            </Field>
+            <Field label="Grid lines on new graphs (Y axis)">
+              <Select<NewGraphDefaults["gridY"]>
+                value={newGraphDefaults.gridY}
+                onChange={(v) => changeNewGraphDefaults({ gridY: v })}
+                options={[
+                  { value: "none", label: "None" },
+                  { value: "major", label: "Major" },
+                  { value: "major-minor", label: "Major + minor" },
+                ]}
+              />
+            </Field>
+            <Field label="Tick direction on new graphs">
+              <Select<NewGraphDefaults["tickDirection"]>
+                value={newGraphDefaults.tickDirection}
+                onChange={(v) => changeNewGraphDefaults({ tickDirection: v })}
+                options={[
+                  { value: "outside", label: "Outside" },
+                  { value: "inside", label: "Inside" },
+                  { value: "none", label: "None" },
+                ]}
+              />
+            </Field>
+            <Field label="Tick length on new graphs (px)">
+              <NumberInput
+                value={newGraphDefaults.tickLength}
+                onChange={(v) => {
+                  if (v === null) return;
+                  changeNewGraphDefaults({ tickLength: Math.min(20, Math.max(0, Math.round(v))) });
+                }}
+              />
+            </Field>
+            <Field label="X axis title gap on new graphs (px)">
+              <NumberInput
+                value={newGraphDefaults.xTitleGap}
+                onChange={(v) => {
+                  if (v === null) return;
+                  changeNewGraphDefaults({ xTitleGap: Math.min(40, Math.max(0, Math.round(v))) });
+                }}
+              />
+            </Field>
+            <Field label="Y axis title gap on new graphs (px)">
+              <NumberInput
+                value={newGraphDefaults.yTitleGap}
+                onChange={(v) => {
+                  if (v === null) return;
+                  changeNewGraphDefaults({ yTitleGap: Math.min(40, Math.max(0, Math.round(v))) });
+                }}
+              />
+            </Field>
+            <Field label="Graph font size on new graphs (px)">
+              <NumberInput
+                value={newGraphDefaults.fontSize}
+                onChange={(v) => {
+                  if (v === null) return;
+                  changeNewGraphDefaults({ fontSize: Math.min(28, Math.max(8, Math.round(v))) });
+                }}
+              />
+            </Field>
+            <p className="text-small text-secondary">
+              Symbols, lines, error bars, axes, axis-title gaps and the graph font size a new graph starts with. A
+              graph kind that styles its own (box-and-whisker points, the mean-error symbol) keeps its own. Existing
+              graphs never change.
+            </p>
             <Field label="P-value format">
               <Select<PValueFormat>
                 value={pValueFormat}

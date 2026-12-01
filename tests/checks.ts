@@ -502,6 +502,7 @@ import { checkForUpdates, checkForUpdatesDaily, type UpdateDeps } from "../src/u
 import { graphAlertsFor, offScaleCount, tracesHaveErrorBars } from "../src/lib/graph-alerts";
 import {
   defaultSaveFolder,
+  DEFAULT_NEW_GRAPH_DEFAULTS,
   lengthInUnit,
   lengthToInches,
   loadDefaultLocations,
@@ -14680,6 +14681,106 @@ check("residual plots follow Prism's four plots (TITER-45)", () => {
   const [legacyTrace] = legacyFig.data as { x: number[]; y: number[] }[];
   close(legacyTrace.x, [1, 2, 3, 4], "legacy-x X (table X)");
   close(legacyTrace.y, residuals, "legacy-x Y (residual)");
+});
+
+// TITER-45 follow-up (weighted residuals): Prism's residual plots all show
+// the weighted residual under unequal weighting ("If you choose unequal
+// weighting, the residual plots all show the weighted residual, not the
+// actual residual"). The old build fit unweighted and plotted raw residuals
+// whatever the weighting. Weighted residual = √w·e for the weight w — for
+// 1/Y², the residual divided by Y.
+check("residual plots show the weighted residual under weighting (TITER-45 follow-up)", () => {
+  const data = readTable({
+    columns: ["Title", "X", "Y"],
+    rows: [
+      ["", "1", "2.1"],
+      ["", "2", "3.9"],
+      ["", "3", "6.2"],
+      ["", "4", "7.8"],
+    ],
+  });
+  // WLS with weights 1/Y²: slope 1.9359264654266064, intercept
+  // 0.14982377019320423; predicted [2.08575…, 4.02167…, 5.95760…, 7.89352…];
+  // weighted residuals [0.0067856…, −0.0311991…, 0.0390962…, −0.0119909…].
+  const predicted = [2.0857502356198108, 4.021676701046418, 5.957603166473024, 7.89352963189963];
+  const weighted = [0.006785602085804416, -0.031199154114465954, 0.03909626347209295, -0.011990978448670541];
+  const close = (got: number[], want: number[], what: string) => {
+    strictEqual(got.length, want.length, `${what}: length ${got.length}, want ${want.length}`);
+    got.forEach((v, i) => ok(Math.abs(v - want[i]) < 1e-9, `${what}[${i}]: got ${v}, want ${want[i]}`));
+  };
+  const build = (
+    residualsAs: "predicted" | "homoscedasticity" | "qq" | "row" | "x",
+    residualsWeights: "none" | "1/y" | "1/y2" | "1/x" | "1/x2" = "none",
+  ) => {
+    const options = { ...newGraphOptions("residuals"), residualsAs, residualsWeights };
+    return GRAPHS["residuals"].build(plotColumns(data, "residuals", options, "xy"), options, paintOf(options, 1));
+  };
+  // The Format panel offers the weighting, and MCP validates it.
+  const sections = readFileSync("src/views/graphs/format-sections.tsx", "utf8");
+  ok(sections.includes("Weighting"), "residual-plot Format panel has no Weighting choice");
+  const mcp = readFileSync("src/store/mcp-graphs.ts", "utf8");
+  ok(mcp.includes('residualsWeights: "residualsWeights"'), "MCP choice map has no residualsWeights");
+  const predFig = build("predicted", "1/y2");
+  const [predTrace] = predFig.data as { x: number[]; y: number[] }[];
+  close(predTrace.x, predicted, "weighted residual-plot X (predicted Y)");
+  close(predTrace.y, weighted, "weighted residual-plot Y (weighted residual)");
+  const homoFig = build("homoscedasticity", "1/y2");
+  const [homoTrace] = homoFig.data as { x: number[]; y: number[] }[];
+  close(homoTrace.x, predicted, "weighted homoscedasticity X (predicted Y)");
+  close(homoTrace.y, weighted.map(Math.abs), "weighted homoscedasticity Y (|weighted residual|)");
+  const rowFig = build("row", "1/y2");
+  const [rowTrace] = rowFig.data as { x: number[]; y: number[] }[];
+  close(rowTrace.x, [1, 2, 3, 4], "weighted row-number X");
+  close(rowTrace.y, weighted, "weighted row-number Y (weighted residual)");
+  const qqFig = build("qq", "1/y2");
+  const [qqPointsTrace, qqLine] = qqFig.data as { x: number[]; y: number[] }[];
+  // Actual weighted residuals on X, in rank order; predicted ones on Y:
+  // their mean is 0.000672933248690217 and sample SD 0.029943956753308847.
+  close(qqPointsTrace.x, [-0.031199154114465954, -0.011990978448670541, 0.006785602085804416, 0.03909626347209295], "weighted QQ X");
+  close(
+    qqPointsTrace.y,
+    [-0.03377307884848461, -0.008868390085760871, 0.010214256583141304, 0.03511894534586504],
+    "weighted QQ Y (predicted weighted residual)",
+  );
+  deepStrictEqual(qqLine.y, qqLine.x);
+  // The legacy "x" mode shows the weighted residual too, against the table's X.
+  const legacyFig = build("x", "1/y2");
+  const [legacyTrace] = legacyFig.data as { x: number[]; y: number[] }[];
+  close(legacyTrace.x, [1, 2, 3, 4], "weighted legacy-x X (table X)");
+  close(legacyTrace.y, weighted, "weighted legacy-x Y (weighted residual)");
+  // No weighting: the plain OLS fit and raw residuals, exactly as before.
+  const plainFig = build("predicted");
+  const [plainTrace] = plainFig.data as { x: number[]; y: number[] }[];
+  close(plainTrace.x, [2.09, 4.03, 5.97, 7.91], "unweighted residual-plot X (predicted Y)");
+  close(plainTrace.y, [0.01, -0.13, 0.23, -0.11], "unweighted residual-plot Y (raw residual)");
+});
+
+// TITER-45 follow-up (normality-test → QQ plot wiring): a normality test's
+// results offer a QQ plot of the tested data, as Prism's normality test
+// opens its QQ plot. The old build had no path from the results sheet to
+// the graph — the QQ plot existed only as a standalone graph from the table.
+check("a normality test's results offer a QQ plot of the tested data (TITER-45 follow-up)", () => {
+  const results = readFileSync("src/views/analyses/analysis-results-view.tsx", "utf8");
+  ok(results.includes("onCreateQQPlot"), "results view has no QQ-plot action prop");
+  ok(results.includes("QQ plot"), "results view has no QQ plot button");
+  const wiring = readFileSync("src/views/analyses/analysis-view.tsx", "utf8");
+  ok(
+    wiring.includes('createGraph(node.parentId!, "qq-plot")'),
+    "analysis view never creates a QQ-plot graph from the source table",
+  );
+  ok(wiring.includes("onCreateQQPlot"), "analysis view never passes the QQ-plot action to the results view");
+  ok(wiring.includes("setActiveNode(id)"), "analysis view never opens the created QQ-plot graph");
+  // The wiring is gated on the tables that offer both: a QQ plot is offered
+  // exactly on Column and Multiple Variables tables — the tables offering
+  // the Shapiro-Wilk test.
+  const qqTables = (Object.keys(GRAPH_OPTIONS_BY_TABLE) as (keyof typeof GRAPH_OPTIONS_BY_TABLE)[]).filter((t) =>
+    GRAPH_OPTIONS_BY_TABLE[t].some((o) => o.value === "qq-plot"),
+  );
+  deepStrictEqual(qqTables, ["column", "multiple"]);
+  for (const t of ["column", "multiple"] as const)
+    ok(analysisTypesOfferedForTable(t).includes("shapiro-wilk"), `Shapiro-Wilk not offered on ${t} tables`);
+  for (const t of ["xy", "grouped", "nested", "survival", "contingency", "parts-of-whole"] as const)
+    ok(!analysisTypesOfferedForTable(t).includes("shapiro-wilk"), `Shapiro-Wilk wrongly offered on ${t} tables`);
 });
 
 // v1.5.0 m15 (plan 05): the runner's ROC points are one row per threshold
@@ -62458,17 +62559,119 @@ check("prefs-225-new-graph-color-scheme: a new graph takes the preferred color s
     setItem: (k: string, v: string) => void store.set(k, v),
   };
   try {
-    deepStrictEqual(loadNewGraphDefaults(), { showPoints: false, error: "sem", colorScheme: "" });
-    saveNewGraphDefaults({ showPoints: false, error: "sem", colorScheme: "viridis" });
-    deepStrictEqual(loadNewGraphDefaults(), { showPoints: false, error: "sem", colorScheme: "viridis" });
+    deepStrictEqual(loadNewGraphDefaults(), DEFAULT_NEW_GRAPH_DEFAULTS);
+    saveNewGraphDefaults({ ...DEFAULT_NEW_GRAPH_DEFAULTS, colorScheme: "viridis" });
+    deepStrictEqual(loadNewGraphDefaults(), { ...DEFAULT_NEW_GRAPH_DEFAULTS, colorScheme: "viridis" });
     // A kind with no palette of its own takes the preferred scheme.
     strictEqual(newGraphOptions("xy-scatter").palette?.name, "viridis");
     // A kind that names one keeps it, as with error bars.
     strictEqual(newGraphOptions("volcano").palette?.name, "coolwarm");
     strictEqual(newGraphOptions("heatmap").palette?.name, "viridis");
     // An unknown scheme name falls back to Okabe-Ito, never a crash.
-    saveNewGraphDefaults({ showPoints: false, error: "sem", colorScheme: "not-a-palette" });
+    saveNewGraphDefaults({ ...DEFAULT_NEW_GRAPH_DEFAULTS, colorScheme: "not-a-palette" });
     strictEqual(newGraphOptions("xy-scatter").palette?.name, "okabe-ito");
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+});
+
+// Seq 225 remainder (L11, behavioral) — Prism's New Graphs tab also sets
+// defaults for symbols and lines, error bars, axes, graph font size and
+// axis-title locations. Titer's new graphs always took the hard defaults
+// for those, whatever the preference. This pin fails while the preferred
+// style defaults never reach a new graph.
+check("prefs-225-new-graph-defaults-style: a new graph takes the preferred symbol, line, error-bar, axis and title-gap defaults", () => {
+  const dialog = readFileSync("src/components/preferences-dialog.tsx", "utf8");
+  for (const label of [
+    "Symbol size",
+    "Symbol shape",
+    "Line width",
+    "Line style",
+    "Error bar width",
+    "Error bar cap length",
+    "Error bar direction",
+    "Axis width",
+    "Grid lines",
+    "Tick direction",
+    "Tick length",
+    "axis title gap",
+    "Graph font size",
+  ])
+    ok(dialog.includes(label), `Preferences dialog has no ${label} control`);
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+  };
+  try {
+    // Nothing stored: the usual defaults, exactly today's hard defaults.
+    deepStrictEqual(loadNewGraphDefaults(), DEFAULT_NEW_GRAPH_DEFAULTS);
+    strictEqual(DEFAULT_NEW_GRAPH_DEFAULTS.pointSize, 7);
+    strictEqual(DEFAULT_NEW_GRAPH_DEFAULTS.lineWidth, 2);
+    strictEqual(DEFAULT_NEW_GRAPH_DEFAULTS.fontSize, 13);
+    // A stored set round-trips, and a new graph takes it.
+    saveNewGraphDefaults({
+      ...DEFAULT_NEW_GRAPH_DEFAULTS,
+      pointSize: 11,
+      pointShape: "diamond",
+      lineWidth: 3,
+      lineDash: "dash",
+      errorWidth: 2.5,
+      errorCaps: 10,
+      errorDirection: "above",
+      axisWidth: 2,
+      gridX: "major",
+      gridY: "major-minor",
+      tickDirection: "inside",
+      tickLength: 8,
+      xTitleGap: 20,
+      yTitleGap: 6,
+      fontSize: 16,
+    });
+    const loaded = loadNewGraphDefaults();
+    strictEqual(loaded.pointSize, 11);
+    strictEqual(loaded.pointShape, "diamond");
+    strictEqual(loaded.lineDash, "dash");
+    strictEqual(loaded.errorDirection, "above");
+    strictEqual(loaded.gridY, "major-minor");
+    strictEqual(loaded.tickDirection, "inside");
+    strictEqual(loaded.fontSize, 16);
+    const options = newGraphOptions("xy-scatter");
+    strictEqual(options.pointSize, 11);
+    strictEqual(options.pointShape, "diamond");
+    strictEqual(options.lineWidth, 3);
+    strictEqual(options.lineDash, "dash");
+    strictEqual(options.errorWidth, 2.5);
+    strictEqual(options.errorCaps, 10);
+    strictEqual(options.errorDirection, "above");
+    strictEqual(options.axisWidth, 2);
+    strictEqual(options.gridX, "major");
+    strictEqual(options.gridY, "major-minor");
+    strictEqual(options.tickDirection, "inside");
+    strictEqual(options.tickLength, 8);
+    strictEqual(options.xTitleGap, 20);
+    strictEqual(options.yTitleGap, 6);
+    strictEqual(options.fontSize, 16);
+    // A kind that styles its own symbols keeps them, as with error bars.
+    strictEqual(newGraphOptions("box-violin").pointSize, 5);
+    strictEqual(newGraphOptions("mean-error").pointSize, 9);
+    // Out-of-range and bogus values clamp or fall back, never crash.
+    saveNewGraphDefaults({
+      ...DEFAULT_NEW_GRAPH_DEFAULTS,
+      pointSize: 99,
+      lineWidth: 0,
+      fontSize: 1,
+      xTitleGap: -5,
+      pointShape: "star" as never,
+      gridX: "all" as never,
+    });
+    const clamped = loadNewGraphDefaults();
+    strictEqual(clamped.pointSize, GRAPH_LIMITS.pointSize.max);
+    strictEqual(clamped.lineWidth, GRAPH_LIMITS.lineWidth.min);
+    strictEqual(clamped.fontSize, GRAPH_LIMITS.fontSize.min);
+    strictEqual(clamped.xTitleGap, GRAPH_LIMITS.xTitleGap.min);
+    strictEqual(clamped.pointShape, "circle");
+    strictEqual(clamped.gridX, "none");
   } finally {
     delete (globalThis as { localStorage?: unknown }).localStorage;
   }

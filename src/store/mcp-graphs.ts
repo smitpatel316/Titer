@@ -244,6 +244,7 @@ const CHOICE_FIELDS: Record<string, keyof typeof GRAPH_CHOICES> = {
   lettersFont: "lettersFont",
   regBand: "regBand",
   residualsAs: "residualsAs",
+  residualsWeights: "residualsWeights",
   survivalMode: "survivalMode",
   volcanoEffect: "volcanoEffect",
   volcanoSignificance: "volcanoSignificance",
