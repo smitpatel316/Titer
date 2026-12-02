@@ -1212,7 +1212,17 @@ check("gallery batch highlight colors the selected graphs in the Navigator color
 });
 
 check("gallery batch print plans the selected graphs in gallery order under one page setup", () => {
-  const settings = { paperSize: "letter", orientation: "portrait", marginMm: 12, scale: 1 } as const;
+  // Full PrintSettings: the type grew gridLines / columnTitles /
+  // headerText (seq 225 remainder) after the WIP was written.
+  const settings = {
+    paperSize: "letter",
+    orientation: "portrait",
+    marginMm: 12,
+    scale: 1,
+    gridLines: false,
+    columnTitles: true,
+    headerText: "",
+  } as const;
   const plan = galleryBatchPrint(galleryBatchItems, ["g3", "g1", "nope"], settings);
   deepStrictEqual(plan.items, [galleryBatchItems[0], galleryBatchItems[2]]);
   strictEqual(plan.settings, settings);
