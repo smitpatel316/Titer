@@ -189,7 +189,7 @@ test("AI Chat rejects a bad hosted key at connect instead of showing Connected",
   await panel.getByRole("combobox", { name: "Provider", exact: true }).selectOption("openrouter");
   await panel.getByLabel("OpenRouter API key", { exact: true }).fill("bad-key");
   await panel.getByRole("button", { name: "Connect", exact: true }).click();
-  await expect(panel.getByRole("alert")).toContainText("Invalid test key");
+  await expect(panel.getByRole("alert")).toContainText("Could not connect. Check the provider API key, API access, and connection.");
   await expect(panel.getByRole("button", { name: "Disconnect" })).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
 });
