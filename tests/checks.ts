@@ -32968,9 +32968,11 @@ check("seq 592: consensus rejects a range the rows cannot support, and stays sil
 
 check("seq 592: k values K-means cannot fit stay invalid instead of breaking the consensus", async () => {
   // 7 rows, 3 distinct points: k = 4 and k = 5 have no K-means fit (more
-  // centres than distinct points), so their rows are null and the indices
-  // that need a neighbour (KL, Hartigan, Frey, TraceW) give no
-  // recommendation — but the consensus still picks k = 3 on the rest.
+  // centres than distinct points), so their rows are null. KL still
+  // recommends k = 2 — KL(2) needs only W(1)–W(3), which all exist (the
+  // independent Python reference agrees: KL(2) = 0.1904761905, the only
+  // defined KL value, so it wins the argmax); Hartigan, Frey and TraceW
+  // give no recommendation, but the consensus still picks k = 3 on the rest.
   const data: TableData = {
     columns: ["Title", "X", "Y"],
     rows: [
@@ -33012,7 +33014,7 @@ check("seq 592: k values K-means cannot fit stay invalid instead of breaking the
   }
   const recs = out.kmeansConsensusRecommendations ?? [];
   const recOf = (index: string) => recs.find((r) => r.index === index)?.recommendedK ?? null;
-  strictEqual(recOf("krzanowskiLai"), null, "KL needs W(4), which has no fit");
+  strictEqual(recOf("krzanowskiLai"), 2, "KL(2) needs only W(1)–W(3), which all exist");
   strictEqual(recOf("hartigan"), null, "Hartigan needs W(4), which has no fit");
   strictEqual(recOf("frey"), null, "Frey needs the k = 4 partition, which has no fit");
   strictEqual(recOf("traceW"), null, "TraceW needs an interior k with both neighbours");
