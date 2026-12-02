@@ -50,11 +50,7 @@
 // which.max / which.min). No recommendation at all (every index invalid)
 // means no consensus k.
 import type { KMeansConsensusRecommendation, KMeansConsensusRow } from "../types";
-import {
-  hclustAvgSilhouette,
-  hclustDistanceMatrix,
-  hclustWithinSs,
-} from "./hierarchical-clustering";
+import { hclustAvgSilhouette, hclustDistanceMatrix } from "./hierarchical-clustering";
 
 /** The 17 consensus indices, in GraphPad's listed order. `gap` and
  *  `traceW` are decided by rules, not by an extremum of their own value. */
@@ -182,6 +178,26 @@ function sampleSd(values: number[]): number {
   return Math.sqrt(values.reduce((s, v) => s + (v - mean) * (v - mean), 0) / (n - 1));
 }
 
+/** One partition's within-cluster sum of squares in centroid form:
+ * Σ_c Σ_{i∈c} ||x_i − x̄_c||² — the W that R's kmeans reports as
+ * tot.withinss. Singletons contribute 0. */
+function centroidWithinSs(assign: number[], points: number[][]): number {
+  const clusters = new Map<number, number[]>();
+  assign.forEach((c, i) => {
+    const members = clusters.get(c) ?? [];
+    members.push(i);
+    clusters.set(c, members);
+  });
+  let w = 0;
+  for (const members of clusters.values()) {
+    const centroid = points[0]!.map((_, j) => members.reduce((s, i) => s + points[i]![j]!, 0) / members.length);
+    for (const i of members) {
+      w += points[i]!.reduce((s, v, j) => s + (v - centroid[j]!) * (v - centroid[j]!), 0);
+    }
+  }
+  return w;
+}
+
 /**
  * All 17 index values for every k in `ks`, from the clustered-space
  * points and the K-means partitions.
@@ -225,12 +241,18 @@ export function kmeansConsensusRows(args: {
   const nt = (n * (n - 1)) / 2;
 
   // Within SS per k, from the partitions (null when the partition is
-  // missing). The pairwise form equals the centroid form for Euclidean
-  // distances, so these agree with R's kmeans tot.withinss.
+  // missing). The centroid form Σ_c Σ_{i∈c} ||x_i − x̄_c||² — the same W
+  // R's kmeans reports as tot.withinss, and the one the Gap statistic
+  // compares against. Deliberately NOT hclustWithinSs: its pairwise form
+  // carries a 1/(2n) factor and returns HALF the centroid-form W (its
+  // Gap use cancels the factor; ours does not — Ball-Hall and CH need
+  // the true W, and CH mixes W with the centroid-form TSS). The pairwise
+  // identity is (1/n_c)·Σ_{i<j} d²_ij; the 1/(2n_c) factor belongs to the
+  // sum over ALL ordered pairs, not the i<j triangle.
   const withinByK = new Map<number, number | null>(
     [...assignmentsByK.entries()].map(([k, assign]) => [
       k,
-      assign.length === n ? hclustWithinSs(assign, dist) : null,
+      assign.length === n ? centroidWithinSs(assign, points) : null,
     ]),
   );
   const wOf = (k: number): number | null => withinByK.get(k) ?? null;
