@@ -38,6 +38,16 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.18",
+    title: "Titer 2.0.18 — AI Chat redesign and OpenRouter (launch preview)",
+    items: [
+      "AI Chat redesign: a compact sidebar and composer, with Send and Stop in one toolbar.",
+      "OpenRouter (optional): connect a free model such as Nemotron 3 Ultra; the key stays in memory until you disconnect or close the window.",
+      "Result preview: add an AI result to your next message explicitly, with the exact text and destination shown.",
+      "Keyboard focus: Tab moves through the chat in a predictable order.",
+    ],
+  },
+  {
     version: "2.0.17",
     title: "Titer 2.0.17 — Zero-grants guard, permission labels, and Nested import",
     items: [
