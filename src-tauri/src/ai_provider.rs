@@ -476,10 +476,18 @@ mod tests {
         let message = match client.exec_chat_stream(target, chat_request(vec![user("Synthetic question")]), Some(&options)).await {
             Ok(response) => {
                 let mut stream = response.stream;
-                match stream.next().await {
-                    Some(Err(err)) => stream_error_message(&err, "The provider interrupted the reply."),
-                    Some(Ok(_)) => panic!("401 stream must not yield content"),
-                    None => panic!("401 stream must yield an error event"),
+                // genai yields a leading Start event (and possibly empty
+                // chunks) before the provider error surfaces in the
+                // stream — poll like the production loop does until the
+                // error arrives, and fail if the stream ends first.
+                loop {
+                    match stream.next().await {
+                        Some(Err(err)) => break stream_error_message(&err, "The provider interrupted the reply."),
+                        Some(Ok(ChatStreamEvent::End(_))) | None => {
+                            panic!("401 stream ended without surfacing the auth error")
+                        }
+                        Some(Ok(_)) => continue,
+                    }
                 }
             }
             Err(err) => stream_error_message(&err, "The provider could not start the reply."),
