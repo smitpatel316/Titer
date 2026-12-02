@@ -27539,7 +27539,10 @@ check("r2-65: UI/menu minor defects — single Grubbs' table, single Fill Down, 
   const results = readFileSync("src/views/analyses/analysis-results-view.tsx", "utf8");
   const menu = readFileSync("src/app-menu.ts", "utf8");
   // 1. The Grubbs' "Outliers by column" block was rendered twice identically.
-  const grubbsBlocks = [...results.matchAll(/\{result\.outlierGroups\?\.\[0\]\?\.grubbs && \(\s*<Table\s+title="Outliers by column"/g)];
+  // The regex allows attributes between <Table and title= : seq 344 gave the
+  // table a tab="outliers-by-column" prop, which the old `<Table\s+title=`
+  // form could not match (found 0 although the table still renders once).
+  const grubbsBlocks = [...results.matchAll(/\{result\.outlierGroups\?\.\[0\]\?\.grubbs && \(\s*<Table[^>]*title="Outliers by column"/g)];
   strictEqual(grubbsBlocks.length, 1, `Grubbs' "Outliers by column" table must render once (found ${grubbsBlocks.length})`);
   // 2. Edit ▸ Fill Down was listed twice; the first lacked !activeTableFrozen.
   const fillDowns = [...menu.matchAll(/\{ text: "Fill Down"/g)];
