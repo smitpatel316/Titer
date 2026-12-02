@@ -89,6 +89,7 @@ pub async fn ai_connect_hosted(
     // store write is best-effort: a refused keychain must not break a
     // connect that already succeeded in memory.
     save_stored_connection(&StoredHostedConnection {
+        version: 1,
         provider,
         api_key: key.to_string(),
         models: models.clone(),
