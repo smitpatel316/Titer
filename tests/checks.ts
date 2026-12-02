@@ -23947,9 +23947,11 @@ check("a multi-graph Office export refuses an empty list, Keynote, and a non-PNG
   const png = testPng(10, 10);
   const image = { png, title: "x", widthPx: 10, heightPx: 10, dpi: 150 };
   // Wrapped: the empty-list and Keynote guards throw synchronously.
+  // (Main's builders say "at least one graph" — seq 217 wording, not
+  // the WIP's "at least one image".)
   await rejects(async () => {
     await buildOfficeDocumentMulti("word", []);
-  }, /at least one image/);
+  }, /at least one graph/);
   await rejects(async () => {
     await buildOfficeDocumentMulti("keynote" as OfficeTarget, [image]);
   }, /Keynote/);
