@@ -1277,7 +1277,7 @@ export const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey[]> = {
   ],
   "bland-altman": ["sets"],
   "roc-curve": ["truth", "score", "positive", "sets"],
-  "plot-function": ["equation", "xMin", "xMax", "segments", "curves", "extra", "ligandConcentration", "sets"],
+  "plot-function": ["equation", "customEquation", "xMin", "xMax", "segments", "curves", "extra", "ligandConcentration", "sets"],
   correlation: ["method", "mode", "datasets", "effectSizes", "sets"],
   "linear-regression": ["x", "y", "yColumn", "ys", "forceOrigin", "compareSlopes", "weights", "sets"],
   "compare-slopes": ["ys", "sets"],
