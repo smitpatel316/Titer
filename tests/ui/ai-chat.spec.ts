@@ -117,7 +117,7 @@ test("AI Chat surfaces a stream auth error instead of a generic interruption", a
   await panel.getByRole("button", { name: "Connect", exact: true }).click();
   await panel.getByRole("combobox", { name: "Model", exact: true }).selectOption("openrouter/free");
   await panel.getByRole("checkbox", { name: /Allow sending messages/ }).check();
-  await panel.getByLabel("Message").fill("Trigger the auth-failure probe.");
+  await panel.getByRole("textbox", { name: "Message", exact: true }).fill("Trigger the auth-failure probe.");
   await panel.getByRole("button", { name: "Send" }).click();
   await expect(panel.getByRole("alert")).toContainText("rejected the API key (401 Unauthorized)");
   await expect(panel.getByText("The provider interrupted the reply.")).toHaveCount(0);
