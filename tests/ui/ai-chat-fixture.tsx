@@ -40,6 +40,27 @@ class MockAiTransport implements AiChatTransport {
     // Deliberately slow (and stopped by stop()), so the spec can Stop
     // the reply mid-stream even on a slow box.
     const timers: ReturnType<typeof setTimeout>[] = [];
+    if (new URLSearchParams(window.location.search).get("reply") === "markdown") {
+      // A markdown reply streamed in chunks that split mid-math and
+      // mid-display-math, so the spec can check streaming never breaks
+      // rendering or crashes on unclosed delimiters.
+      const chunks = [
+        "### Answer\n\nThe median is **24**.\n\n- first\n- second\n\n`code` and $x = ",
+        "2$\n\n$$\n\\text{Position} = ",
+        "7\n$$\n",
+      ];
+      chunks.forEach((chunk, index) => {
+        timers.push(setTimeout(() => events.onChunk(chunk), 200 + index * 400));
+      });
+      timers.push(setTimeout(() => events.onDone(), 200 + chunks.length * 400));
+      return {
+        requestId: "smoke-markdown",
+        stop: () => {
+          for (const timer of timers) clearTimeout(timer);
+          events.onCancelled();
+        },
+      };
+    }
     timers.push(setTimeout(() => events.onChunk("Partial "), 200));
     timers.push(setTimeout(() => events.onChunk("more"), 1500));
     timers.push(setTimeout(() => events.onDone(), 3000));

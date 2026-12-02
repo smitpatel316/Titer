@@ -28,6 +28,54 @@ test("AI Chat connects, sends, streams a reply, and clears", async ({ page }) =>
   await expect(panel.getByText("Partial more")).toBeHidden();
 });
 
+test("AI Chat renders an assistant markdown reply, not raw markers", async ({ page }) => {
+  await page.goto("/tests/ui/ai-chat.html?reply=markdown");
+  const panel = page.getByLabel("AI Chat");
+  await panel.getByRole("button", { name: "Connect to local Ollama" }).click();
+  await panel.getByLabel("Model").selectOption("llama3.2:latest");
+
+  // The user message itself carries markdown markers and must stay
+  // plain text.
+  await panel.getByLabel("Message").fill("What is the **median**?");
+  await panel.getByRole("button", { name: "Send" }).click();
+  await expect(panel.getByText("What is the **median**?")).toBeVisible();
+
+  await expect(panel.getByRole("heading", { name: "Answer", level: 3 })).toBeVisible();
+  await expect(panel.locator("strong", { hasText: "24" })).toHaveCount(1);
+  await expect(panel.getByRole("listitem", { name: "first" })).toBeVisible();
+  await expect(panel.getByRole("listitem", { name: "second" })).toBeVisible();
+  await expect(panel.locator("code", { hasText: "code" })).toBeVisible();
+  await expect(panel.locator(".katex")).toHaveCount(2);
+  await expect(panel.locator(".katex-display")).toBeVisible();
+
+  const text = await panel.textContent();
+  expect(text).not.toContain("###");
+  expect(text).not.toContain("**");
+  expect(text).not.toContain("$");
+});
+
+test("AI Chat streams a markdown reply in chunks without breaking rendering", async ({ page }) => {
+  await page.goto("/tests/ui/ai-chat.html?reply=markdown");
+  const panel = page.getByLabel("AI Chat");
+  await panel.getByRole("button", { name: "Connect to local Ollama" }).click();
+  await panel.getByLabel("Model").selectOption("llama3.2:latest");
+
+  await panel.getByLabel("Message").fill("What is the median?");
+  await panel.getByRole("button", { name: "Send" }).click();
+  // The first chunk lands ~200ms after send and the stream does not
+  // finish until ~1400ms, so a heading visible within 1s rendered
+  // mid-stream — while the inline $math$ was still unclosed.
+  await expect(panel.getByRole("heading", { name: "Answer", level: 3 })).toBeVisible({ timeout: 1000 });
+
+  await expect(panel.locator(".katex-display")).toBeVisible();
+  await expect(panel.locator("strong", { hasText: "24" })).toBeVisible();
+  await expect(panel.getByRole("listitem", { name: "second" })).toBeVisible();
+  const text = await panel.textContent();
+  expect(text).not.toContain("###");
+  expect(text).not.toContain("**");
+  expect(text).not.toContain("$");
+});
+
 test("AI Chat stops a reply mid-stream and marks it stopped", async ({ page }) => {
   const panel = page.getByLabel("AI Chat");
   await panel.getByRole("button", { name: "Connect to local Ollama" }).click();
