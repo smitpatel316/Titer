@@ -35413,6 +35413,25 @@ check("plot a function user-defined params survive a .hlx round-trip (seq 203 re
   });
 });
 
+// ── seq 203 remainder: the MCP schema must advertise the user-defined
+// equation too ────────────────────────────────────────────────────────
+// The runner, wizard and file round-trip above all accept
+// equation "user-defined" + customEquation, but the MCP schema is a
+// separate enforcement point (BUG-REPORT #34): its plot-function
+// equation enum excluded user-defined and it had no customEquation
+// param, so MCP clients could neither discover nor validate the model.
+// Same shape as the seq 391 transform-enum pins.
+check("seq 203 remainder: the plot-function schema enum advertises user-defined + customEquation", () => {
+  const schema = JSON.parse(
+    readFileSync(new URL("../src-tauri/src/analysis-params-schema.json", import.meta.url), "utf8"),
+  ) as Record<string, { params: { name: string; type?: string; enum?: string[] }[] }>;
+  const params = schema["plot-function"]?.params ?? [];
+  const equation = params.find((p) => p.name === "equation");
+  ok(equation?.enum?.includes("user-defined"), `equation enum must include user-defined, got: ${JSON.stringify(equation?.enum)}`);
+  const customEquation = params.find((p) => p.name === "customEquation");
+  ok(customEquation && customEquation.type === "string", `customEquation param must exist as a string, got: ${JSON.stringify(customEquation)}`);
+});
+
 check("the generated-curves overlay draws each curve and its dashed extra series", () => {
   const result: AnalysisResult = {
     testType: "plot-function",
