@@ -63679,6 +63679,19 @@ check("flow-608: Preferences offers a FlowJo switch that turns the module on and
 // transport stands in for the Rust command layer — automation never
 // needs a real Ollama, a download, or a paid account.
 
+// 2.0.18 gate RED: a static `import "katex/dist/katex.min.css"` in the
+// AI Chat panel killed the whole suite at load — this panel is reachable
+// from checks.ts (match-preview -> inspector -> ai-chat-panel) and
+// Node/tsx cannot load `.css`. The KaTeX stylesheet must live in the app
+// stylesheet (src/styles.css, loaded by main.tsx and the Playwright
+// fixtures), never in a component module.
+check("seq 462 katex: the AI Chat panel must not statically import .css; the KaTeX stylesheet lives in styles.css", () => {
+  const panel = readFileSync("src/components/ai-chat-panel.tsx", "utf8");
+  ok(!/\.css['"]/.test(panel), "ai-chat-panel.tsx must not import a .css file — Node/tsx cannot load it and the suite dies at load");
+  const styles = readFileSync("src/styles.css", "utf8");
+  ok(styles.includes("@import \"katex/dist/katex.min.css\""), "styles.css must import the KaTeX stylesheet so math keeps its styling");
+});
+
 /** A scripted stand-in for the Rust `ai_*` commands. Every call is
  *  recorded, so a pin can assert that no traffic happened. */
 class MockAiTransport implements AiChatTransport {

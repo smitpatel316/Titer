@@ -1,4 +1,10 @@
 @import "tailwindcss";
+/* KaTeX math styling for AI Chat markdown replies. This must stay in the
+   app stylesheet (loaded by main.tsx and the Playwright fixtures) and NOT
+   in a component module: a static `.css` import in a component breaks the
+   Node-based suite, which reaches the AI Chat panel via
+   match-preview -> inspector, and Node/tsx cannot load `.css`. */
+@import "katex/dist/katex.min.css";
 
 /* ── Design tokens ───────────────────────────────────────────────────── */
 

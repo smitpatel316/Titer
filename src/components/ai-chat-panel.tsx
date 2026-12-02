@@ -6,7 +6,10 @@ import Markdown from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
-import "katex/dist/katex.min.css";
+// KaTeX math styling lives in src/styles.css (imported by the app entry
+// and the Playwright fixtures), NOT here: a static `.css` import in this
+// module breaks the Node-based suite (tests/checks.ts reaches this panel
+// via match-preview -> inspector, and Node/tsx cannot load `.css`).
 import {
   AssistantRuntimeProvider,
   bindExternalStoreMessage,
