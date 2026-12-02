@@ -12,9 +12,10 @@ use genai::{
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
+    path::{Path, PathBuf},
     sync::{Mutex, OnceLock},
 };
-use tauri::{ipc::Channel, Manager, WebviewWindow};
+use tauri::{ipc::Channel, AppHandle, Manager, WebviewWindow};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone)]
@@ -91,10 +92,12 @@ pub async fn ai_connect_hosted(
         return Err("The project window closed.".into());
     }
     windows.hosted.insert(window.label().to_string(), HostedConnection { provider, auth, models: models.clone() });
-    // Persist so the connection survives an app restart (2.0.18). The
-    // store write is best-effort: a refused keychain must not break a
-    // connect that already succeeded in memory.
-    save_stored_connection(&StoredHostedConnection {
+    // Persist so the connection survives an app restart (2.0.18): plain
+    // JSON in the app-data dir (Smit, Dec 2 — the keychain-only store
+    // never landed a record on this build). The write is best-effort
+    // and logged: a failed write must not break a connect that already
+    // succeeded in memory, but it must not fail silently either.
+    save_stored_connection(window.app_handle(), &StoredHostedConnection {
         version: 1,
         provider,
         api_key: key.to_string(),
@@ -113,9 +116,9 @@ pub fn ai_disconnect_hosted(window: WebviewWindow, provider: AiProvider) {
         }
     }
     // Disconnect forgets the connection everywhere, including the
-    // keychain record — otherwise a relaunch would restore a
-    // connection the user explicitly ended.
-    delete_stored_connection();
+    // stored file — otherwise a relaunch would restore a connection
+    // the user explicitly ended.
+    delete_stored_connection(window.app_handle());
 }
 
 /// What `ai_restore_hosted` returns: everything the panel needs to show
@@ -135,7 +138,7 @@ pub struct HostedRestore {
 /// discarded so the panel falls back to the key form).
 #[tauri::command]
 pub fn ai_restore_hosted(window: WebviewWindow) -> Result<Option<HostedRestore>, String> {
-    let Some(record) = read_stored_connection() else { return Ok(None) };
+    let Some(record) = read_stored_connection(window.app_handle()) else { return Ok(None) };
     if window.app_handle().get_webview_window(window.label()).is_none() {
         return Err("The project window closed.".into());
     }
@@ -195,27 +198,27 @@ pub fn ai_set_hosted_model(window: WebviewWindow, model: Option<String>) -> Resu
 // ── Persisted hosted connection (2.0.18) ─────────────────────────────
 // The hosted connection used to live only in window memory, so quitting
 // the app dropped it and the key had to be re-pasted every launch. It
-// now lives in the EXISTING secure storage from seq 465 R3 — the OS
-// keychain via `cloud::plugin_secure_*` (service
-// `net.smitpatel.helix.plugin-storage`), one entry under the reserved
-// first-party plugin id `titer.ai-chat`. The `titer.` prefix is reserved
-// for first-party plugins (manifest.ts admits only `titer.labforge`),
-// so no marketplace plugin can claim this id and read the entry. The
-// key never touches a plaintext file, localStorage, a log, or an error
-// message; only this module ever reads the stored value, and the
+// is now stored as plain JSON in the app-data dir
+// (`hosted-connection.json`, beside `mcp/`, `backups/` and
+// `.window-state.json`). Smit chose this store on Dec 2, 2026: the
+// keychain-only store (seq 465 R3 `plugin_secure_*`, service
+// `net.smitpatel.helix.plugin-storage`) never landed a record on this
+// build — the write failed silently and the connection was lost on
+// every relaunch — so the file is the store. The key is a free-tier
+// OpenRouter key with a $0 spending limit, and the file lives in the
+// user's own private app-data dir; that trade-off is his call. The key
+// never goes to localStorage, a log, or an error message, and the
 // restore command returns provider, models, model and consent — never
-// the key.
+// the key. Only this module ever reads the file.
 //
 // One record, not one per provider: the panel holds a single hosted
 // connection at a time, and connecting to another provider overwrites
 // it. Chat history stays session-only and is never persisted here.
 
-/// Keychain namespace for the AI Chat record (see above).
-const PERSIST_PLUGIN_ID: &str = "titer.ai-chat";
-/// Keychain key for the AI Chat record (see above).
-const PERSIST_KEY: &str = "hosted-connection";
+/// The hosted-connection file in the app-data dir (see above).
+const HOSTED_CONNECTION_FILE: &str = "hosted-connection.json";
 
-/// The stored hosted connection, as serialized in the keychain.
+/// The stored hosted connection, as serialized in `hosted-connection.json`.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 struct StoredHostedConnection {
     version: u32,
@@ -227,7 +230,7 @@ struct StoredHostedConnection {
 }
 
 /// Serialize a stored connection. Pure, so the round-trip is testable
-/// without touching the OS keychain.
+/// without touching disk.
 fn encode_stored_connection(record: &StoredHostedConnection) -> String {
     serde_json::to_string(record).unwrap_or_default()
 }
@@ -254,33 +257,81 @@ fn decode_stored_connection(raw: &str) -> Option<StoredHostedConnection> {
     Some(record)
 }
 
-/// Read the stored connection. A malformed record is deleted on sight
-/// so it can never be retried into a broken restore.
-fn read_stored_connection() -> Option<StoredHostedConnection> {
-    let raw = crate::cloud::plugin_secure_get(PERSIST_PLUGIN_ID.to_string(), PERSIST_KEY.to_string()).ok()??;
+/// Path of the hosted-connection file under an app-data dir.
+fn hosted_connection_path(app_data_dir: &Path) -> PathBuf {
+    app_data_dir.join(HOSTED_CONNECTION_FILE)
+}
+
+/// Resolve the hosted-connection file path for this app. `None` when
+/// the app-data dir cannot be resolved — callers treat that as "no
+/// stored connection" (read) or a failed save (write).
+fn stored_connection_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_data_dir().ok().map(|dir| hosted_connection_path(&dir))
+}
+
+/// Read the stored connection from disk. `None` when no file is stored
+/// or it no longer validates. A malformed file is left in place (and
+/// logged) so the failure stays diagnosable; the next connect
+/// overwrites it. Never logs the file's contents — it holds the key.
+fn read_stored_connection(app: &AppHandle) -> Option<StoredHostedConnection> {
+    let path = stored_connection_path(app)?;
+    read_stored_connection_from(&path)
+}
+
+/// Read + validate a stored connection from a file path. Pure over the
+/// path, so the round-trip is testable without an app handle.
+fn read_stored_connection_from(path: &Path) -> Option<StoredHostedConnection> {
+    let raw = std::fs::read_to_string(path).ok()?;
     match decode_stored_connection(&raw) {
         Some(record) => Some(record),
         None => {
-            delete_stored_connection();
+            eprintln!("ai hosted connection: stored file {path:?} is malformed; ignoring it");
             None
         }
     }
 }
 
-/// Write the stored connection. Best-effort: `false` when the keychain
-/// refused, so callers can keep the in-memory connection working.
-fn save_stored_connection(record: &StoredHostedConnection) -> bool {
-    crate::cloud::plugin_secure_set(
-        PERSIST_PLUGIN_ID.to_string(),
-        PERSIST_KEY.to_string(),
-        encode_stored_connection(record),
-    )
-    .is_ok()
+/// Write the stored connection to disk (atomic: temp file + rename, so
+/// a kill mid-write never leaves a torn record). Best-effort: `false`
+/// when the write failed, so callers can keep the in-memory connection
+/// working — but the failure is logged, never swallowed silently.
+fn save_stored_connection(app: &AppHandle, record: &StoredHostedConnection) -> bool {
+    let Some(path) = stored_connection_path(app) else {
+        eprintln!("ai hosted connection: could not resolve the app-data dir; connection not persisted");
+        return false;
+    };
+    save_stored_connection_to(&path, record)
 }
 
-/// Delete the stored connection. Best-effort.
-fn delete_stored_connection() {
-    let _ = crate::cloud::plugin_secure_delete(PERSIST_PLUGIN_ID.to_string(), PERSIST_KEY.to_string());
+/// Write a stored connection to a file path. Pure over the path, so the
+/// round-trip is testable without an app handle.
+fn save_stored_connection_to(path: &Path, record: &StoredHostedConnection) -> bool {
+    if let Some(parent) = path.parent() {
+        if let Err(err) = std::fs::create_dir_all(parent) {
+            eprintln!("ai hosted connection: could not create {}: {err}", parent.display());
+            return false;
+        }
+    }
+    let encoded = encode_stored_connection(record);
+    match crate::write_atomically(path, encoded.as_bytes()) {
+        Ok(()) => true,
+        Err(err) => {
+            eprintln!("ai hosted connection: could not write {path:?}: {err}");
+            false
+        }
+    }
+}
+
+/// Delete the stored connection file. Best-effort.
+fn delete_stored_connection(app: &AppHandle) {
+    if let Some(path) = stored_connection_path(app) {
+        delete_stored_connection_file(&path);
+    }
+}
+
+/// Delete a stored-connection file. Best-effort.
+fn delete_stored_connection_file(path: &Path) {
+    let _ = std::fs::remove_file(path);
 }
 
 /// Apply a mutation to the stored record, if one is stored. The
@@ -288,7 +339,7 @@ fn delete_stored_connection() {
 /// the stored provider, so a stale window can never rewrite a record
 /// that belongs to a newer connect.
 fn update_stored_connection(window: &WebviewWindow, mutate: impl FnOnce(&mut StoredHostedConnection)) {
-    let Some(mut record) = read_stored_connection() else { return };
+    let Some(mut record) = read_stored_connection(window.app_handle()) else { return };
     let matches = window_chats().lock().map(|windows| {
         windows
             .hosted
@@ -299,7 +350,7 @@ fn update_stored_connection(window: &WebviewWindow, mutate: impl FnOnce(&mut Sto
         return;
     }
     mutate(&mut record);
-    save_stored_connection(&record);
+    save_stored_connection(window.app_handle(), &record);
 }
 
 /// What `GET /api/version` + `GET /api/status` report. `cloud_disabled`
@@ -580,13 +631,69 @@ mod tests {
     }
 
     #[test]
-    fn stored_connection_round_trips_through_the_keychain_format() {
+    fn stored_connection_round_trips_through_the_file_format() {
         let record = stored_openrouter();
         let decoded = decode_stored_connection(&encode_stored_connection(&record)).expect("round-trip decodes");
         assert_eq!(decoded, record);
-        // The encoded form carries the key (it is what the keychain
+        // The encoded form carries the key (it is what the file
         // holds) — but nothing else in this module ever surfaces it.
         assert!(encode_stored_connection(&record).contains("test-only-key"));
+    }
+
+    /// A scratch app-data dir for the file-store tests. Unique per
+    /// test (pid + name) so parallel `cargo test` workers never share
+    /// one; removed at the end of each test.
+    fn temp_hosted_connection_path(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("titer-ai-hosted-{}-{}", std::process::id(), name));
+        let _ = std::fs::remove_dir_all(&dir);
+        hosted_connection_path(&dir)
+    }
+
+    #[test]
+    fn stored_connection_persists_to_a_file_and_restores() {
+        // The pin for the Dec 2 persistence failure: the keychain-only
+        // store never landed a record, so the connection was lost on
+        // every relaunch. The file store must round-trip — write at
+        // connect, read at restore — and the file must exist and parse.
+        let path = temp_hosted_connection_path("round-trip");
+        let record = stored_openrouter();
+        assert!(save_stored_connection_to(&path, &record));
+        assert!(path.exists(), "the file must exist after save");
+        let parsed: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).expect("file reads")).expect("file parses");
+        assert_eq!(parsed["provider"], "openrouter");
+        assert_eq!(parsed["model"], "openrouter/free");
+        assert!(parsed["allow_hosted"].as_bool().unwrap());
+        let restored = read_stored_connection_from(&path).expect("read restores the record");
+        assert_eq!(restored, record);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn stored_connection_file_is_ignored_when_malformed() {
+        // A malformed file never restores — but it is left in place
+        // (and logged) so the failure stays diagnosable instead of
+        // silently deleting the evidence; the next connect overwrites it.
+        let path = temp_hosted_connection_path("malformed");
+        let parent = path.parent().unwrap().to_path_buf();
+        std::fs::create_dir_all(&parent).expect("scratch dir");
+        std::fs::write(&path, "{not json").expect("scratch file");
+        assert!(read_stored_connection_from(&path).is_none());
+        assert!(path.exists(), "a malformed file is left in place");
+        let _ = std::fs::remove_dir_all(&parent);
+    }
+
+    #[test]
+    fn stored_connection_file_delete_removes_it() {
+        // Disconnect forgets the connection: the file goes away and a
+        // later read finds nothing, so a relaunch shows the key form.
+        let path = temp_hosted_connection_path("delete");
+        assert!(save_stored_connection_to(&path, &stored_openrouter()));
+        assert!(path.exists());
+        delete_stored_connection_file(&path);
+        assert!(!path.exists());
+        assert!(read_stored_connection_from(&path).is_none());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     #[test]
