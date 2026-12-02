@@ -1017,10 +1017,18 @@ export interface PrincipalComponentAnalysisParams {
 /** Params for "k-means" (Multiple Variables table): `clusters` is k, the
  *  number of clusters (default 2); `standardise` z-scores each variable
  *  before clustering (default true — recommended when variables are on
- *  different scales, as Prism does by default). */
+ *  different scales, as Prism does by default). `determineClusters`
+ *  (seq 592) also evaluates a k range with Prism's 17 consensus indices:
+ *  `minClusters`..`maxClusters` (defaults 2..10, at least 3 values), and
+ *  reports the most frequently recommended k — but the analysis itself
+ *  still runs at the manually chosen `clusters`, which the consensus
+ *  never overrides. */
 export interface KMeansParams {
   clusters: number;
   standardise?: boolean;
+  determineClusters?: boolean;
+  minClusters?: number;
+  maxClusters?: number;
 }
 
 /** The linkage rules hierarchical clustering can merge clusters by (R
@@ -2740,6 +2748,68 @@ export interface HclustDendrogram {
   cutHeight: number | null;
 }
 
+/** One row of a K-means consensus table ("k-means" with
+ *  `determineClusters`, seq 592): for one k, the within-cluster sum of
+ *  squares and all 17 Prism consensus index values — Ball-Hall, C,
+ *  Calinski-Harabasz, Davies-Bouldin, Dunn, Frey, Gamma, Gap (± SE),
+ *  GPlus, Hartigan, Krzanowski-Lai, McClain-Rao, Point-Biserial,
+ *  Ratkowsky, Silhouette, Tau and TraceW (which is the within-cluster sum
+ *  of squares itself). A value is null where the index is undefined for
+ *  that k (a zero divisor, a missing neighbour partition, no usable Gap
+ *  reference) — see src/stats/multiple/kmeans-consensus.ts. */
+export interface KMeansConsensusRow {
+  k: number;
+  withinSs: number | null;
+  ballHall: number | null;
+  cIndex: number | null;
+  calinskiHarabasz: number | null;
+  daviesBouldin: number | null;
+  dunn: number | null;
+  frey: number | null;
+  gamma: number | null;
+  gap: number | null;
+  gapSe: number | null;
+  gplus: number | null;
+  hartigan: number | null;
+  krzanowskiLai: number | null;
+  mcclainRao: number | null;
+  pointBiserial: number | null;
+  ratkowsky: number | null;
+  silhouette: number | null;
+  tau: number | null;
+  traceW: number | null;
+}
+
+/** One index's recommendation in a K-means consensus ("k-means" with
+ *  `determineClusters`, seq 592): the k the index recommends, or null
+ *  where it could not recommend one, with `note` saying why. `value` is
+ *  the index's value at the recommended k (for the difference-based
+ *  indices — Ball-Hall, Hartigan, TraceW — the raw index value, not the
+ *  difference that decided it). */
+export interface KMeansConsensusRecommendation {
+  index:
+    | "ballHall"
+    | "cIndex"
+    | "calinskiHarabasz"
+    | "daviesBouldin"
+    | "dunn"
+    | "frey"
+    | "gamma"
+    | "gap"
+    | "gplus"
+    | "hartigan"
+    | "krzanowskiLai"
+    | "mcclainRao"
+    | "pointBiserial"
+    | "ratkowsky"
+    | "silhouette"
+    | "tau"
+    | "traceW";
+  recommendedK: number | null;
+  value: number | null;
+  note?: string;
+}
+
 /** One row of a hierarchical clustering's choosing-k table
  *  ("hierarchical-clustering"): for one k, the within-cluster sum of
  *  squares (the Elbow plot), the average silhouette width (the Silhouette
@@ -3013,6 +3083,15 @@ export interface AnalysisResult {
    *  so a stored result is stable across runs. */
   kmeansClusters?: KMeansClusterRow[];
   kmeansAssignments?: KMeansAssignmentRow[];
+  /** Optional K-means consensus tables ("k-means" with `determineClusters`,
+   *  seq 592): one row per k in the evaluated range with all 17 Prism
+   *  consensus index values (null where an index is undefined for that k),
+   *  and one recommendation per index (null where the index could not
+   *  recommend a k). The consensus k — the most frequently recommended k,
+   *  ties to the smallest — is carried as the "Suggested k (consensus of
+   *  17 indices)" stat, not here. */
+  kmeansConsensus?: KMeansConsensusRow[];
+  kmeansConsensusRecommendations?: KMeansConsensusRecommendation[];
   /** Optional hierarchical-clustering tables ("hierarchical-clustering"):
    *  one row per cluster (its centroid in original units, size and
    *  within-cluster sum of squares), one row per complete observation (its

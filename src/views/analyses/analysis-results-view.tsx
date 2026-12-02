@@ -7,6 +7,7 @@ import type * as React from "react";
 import { createContext, useContext, useEffect, useState } from "react";
 import { CheckCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import type { Analyzed, Check, GroupDescriptives, StatRow } from "../../stats/types";
+import { KMEANS_CONSENSUS_LABELS } from "../../stats/multiple/kmeans-consensus";
 import type { AnyAnalysisResult } from ".";
 import type { TableData, TableType } from "../../store/types";
 import { Button, cn } from "../../ui/controls";
@@ -1124,6 +1125,74 @@ export function AnalysisResultsView({
           title="Cluster assignments"
           columns={[{ label: "Row" }, { label: "Cluster", numeric: true }]}
           rows={result.kmeansAssignments.map((row) => [row.row, row.cluster])}
+        />
+      )}
+
+      {result.kmeansConsensusRecommendations && result.kmeansConsensusRecommendations.length > 0 && (
+        <Table
+          title="Optimal number of clusters — consensus of 17 indices"
+          columns={[
+            { label: "Index" },
+            { label: "Recommended k", numeric: true },
+            { label: "Index value", numeric: true },
+            { label: "Note" },
+          ]}
+          rows={result.kmeansConsensusRecommendations.map((row) => [
+            KMEANS_CONSENSUS_LABELS[row.index],
+            row.recommendedK ?? "—",
+            num(row.value),
+            row.recommendedK === null ? (row.note ?? "") : "",
+          ])}
+        />
+      )}
+
+      {result.kmeansConsensus && result.kmeansConsensus.length > 0 && (
+        <Table
+          title="Consensus index values by k"
+          columns={[
+            { label: "k", numeric: true },
+            { label: "Within-cluster SS", numeric: true },
+            { label: "Ball–Hall", numeric: true },
+            { label: "C", numeric: true },
+            { label: "Calinski–Harabasz", numeric: true },
+            { label: "Davies–Bouldin", numeric: true },
+            { label: "Dunn", numeric: true },
+            { label: "Frey", numeric: true },
+            { label: "Gamma", numeric: true },
+            { label: "Gap", numeric: true },
+            { label: "Gap SE", numeric: true },
+            { label: "GPlus", numeric: true },
+            { label: "Hartigan", numeric: true },
+            { label: "Krzanowski–Lai", numeric: true },
+            { label: "McClain–Rao", numeric: true },
+            { label: "Point-Biserial", numeric: true },
+            { label: "Ratkowsky", numeric: true },
+            { label: "Silhouette", numeric: true },
+            { label: "Tau", numeric: true },
+            { label: "TraceW", numeric: true },
+          ]}
+          rows={result.kmeansConsensus.map((row) => [
+            row.k,
+            num(row.withinSs),
+            num(row.ballHall),
+            num(row.cIndex),
+            num(row.calinskiHarabasz),
+            num(row.daviesBouldin),
+            num(row.dunn),
+            num(row.frey),
+            num(row.gamma),
+            num(row.gap),
+            num(row.gapSe),
+            num(row.gplus),
+            num(row.hartigan),
+            num(row.krzanowskiLai),
+            num(row.mcclainRao),
+            num(row.pointBiserial),
+            num(row.ratkowsky),
+            num(row.silhouette),
+            num(row.tau),
+            num(row.traceW),
+          ])}
         />
       )}
 
