@@ -1049,6 +1049,21 @@
         "required": false
       },
       {
+        "name": "determineClusters",
+        "type": "boolean",
+        "required": false
+      },
+      {
+        "name": "minClusters",
+        "type": "number",
+        "required": false
+      },
+      {
+        "name": "maxClusters",
+        "type": "number",
+        "required": false
+      },
+      {
         "name": "sets",
         "type": "string[]",
         "required": false,

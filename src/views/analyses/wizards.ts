@@ -2,7 +2,7 @@
 // step, each answer choosing the next question. A wizard only declares its questions
 // and how the answers make the test's params; analysis-wizard.tsx asks them.
 // A test without an entry here runs as soon as it is picked.
-import { DOSE_MODELS, CONCENTRATION_UNITS, GOF_EXPECTED_MODES, MONTE_CARLO_REPEATS, MONTE_CARLO_TARGET_STATISTICS, MULTIFACTOR_MAX_FACTORS, NONLINEAR_MODELS, PAIR_CORRECTIONS, ROUT_Q, SELECT_TRANSFORM_KINDS, SELECT_TRANSFORM_NEEDS_K, fdrQError, isFdrPValueMethod, pValueAlphaError, routQError, type ConcentrationUnit, type LinearRegressionParams, type MonteCarloParams, type MonteCarloSimulationDistribution, type MonteCarloStatistic, type MonteCarloTarget, type NonlinearModel, type PValueStackParams, type SelectTransformKind, type SelectTransformOperator } from "../../stats/types";
+import { DOSE_MODELS, CONCENTRATION_UNITS, GOF_EXPECTED_MODES, MONTE_CARLO_REPEATS, MONTE_CARLO_TARGET_STATISTICS, MULTIFACTOR_MAX_FACTORS, NONLINEAR_MODELS, PAIR_CORRECTIONS, ROUT_Q, SELECT_TRANSFORM_KINDS, SELECT_TRANSFORM_NEEDS_K, fdrQError, isFdrPValueMethod, pValueAlphaError, routQError, type ConcentrationUnit, type KMeansParams, type LinearRegressionParams, type MonteCarloParams, type MonteCarloSimulationDistribution, type MonteCarloStatistic, type MonteCarloTarget, type NonlinearModel, type PValueStackParams, type SelectTransformKind, type SelectTransformOperator } from "../../stats/types";
 import type { PlotFunctionExtra, PlotFunctionModel, TransformDataParams } from "../../stats/types";
 import {
   PLOT_FUNCTION_DEFAULTS,
@@ -1175,7 +1175,13 @@ export function answersFromParams(
     case "principal-component-analysis":
       return { scale: storedString(p, "scale") ?? "correlation", components: storedNumber(p, "components") ?? 0 };
     case "k-means":
-      return { clusters: storedNumber(p, "clusters") ?? 2, standardise: p.standardise === false ? "no" : "yes" };
+      return { clusters: storedNumber(p, "clusters") ?? 2, standardise: p.standardise === false ? "no" : "yes", ...(storedBool(p, "determineClusters")
+        ? {
+            determineClusters: "yes",
+            minClusters: storedNumber(p, "minClusters") ?? 2,
+            maxClusters: storedNumber(p, "maxClusters") ?? 10,
+          }
+        : {}) };
     case "hierarchical-clustering":
       return {
         clusters: storedNumber(p, "clusters") ?? 2,
@@ -6089,7 +6095,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
   },
 
   "k-means": {
-    questions: () => [
+    questions: (a) => [
       {
         id: "clusters",
         ask: "Number of clusters (k).",
@@ -6104,14 +6110,57 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         ["yes", "Yes — standardise each variable (recommended when variables are on different scales)"],
         ["no", "No — cluster on the original units"],
       ]),
+      choice(
+        "determineClusters",
+        "Determine the optimal number of clusters automatically? — evaluates a k range with 17 indices (Prism's consensus) and reports the most frequently recommended k; the analysis still uses the k above",
+        [
+          ["no", "No — use the number of clusters above"],
+          [
+            "yes",
+            "Yes — evaluate a k range with 17 indices and report the consensus k (the analysis still uses the k above)",
+          ],
+        ],
+      ),
+      // The range only appears once the option is on; the runner enforces
+      // maxClusters ≥ minClusters + 2 (the difference-based indices need
+      // k−1 / k / k+1), so the max question only asks for at least 4.
+      ...(a.determineClusters === "yes"
+        ? [
+            {
+              id: "minClusters",
+              ask: "Smallest k to try.",
+              kind: "number" as const,
+              label: "Smallest k to try",
+              initial: 2,
+              min: 2,
+              validate: (v: number) =>
+                Number.isInteger(v) && v >= 2 ? undefined : "Enter a whole number of clusters (at least 2).",
+            },
+            {
+              id: "maxClusters",
+              ask: "Largest k to try (at least 2 more than the smallest).",
+              kind: "number" as const,
+              label: "Largest k to try",
+              initial: 10,
+              min: 4,
+              validate: (v: number) =>
+                Number.isInteger(v) && v >= 4 ? undefined : "Enter a whole number of clusters (at least 4).",
+            },
+          ]
+        : []),
     ],
-    finish: (a) => ({
-      type: "k-means",
-      params: {
+    finish: (a) => {
+      const params: KMeansParams = {
         clusters: a.clusters as number,
         standardise: (a.standardise as string | undefined) !== "no",
-      },
-    }),
+      };
+      if ((a.determineClusters as string | undefined) === "yes") {
+        params.determineClusters = true;
+        params.minClusters = a.minClusters as number;
+        params.maxClusters = a.maxClusters as number;
+      }
+      return { type: "k-means", params };
+    },
   },
 
   "hierarchical-clustering": {

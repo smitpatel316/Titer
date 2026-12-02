@@ -490,8 +490,11 @@ const PARAMS = {
   // components to report (0 = all).
   scale: ["correlation", "covariance"], components: "number",
   // K-means clustering (plan 30): how many clusters, and whether to
-  // standardise the variables first.
-  clusters: "number", standardise: "yes/no",
+  // standardise the variables first. Seq 592 adds the consensus option:
+  // determineClusters asks for the 17-index evaluation over
+  // minClusters..maxClusters (at least 3 values).
+  clusters: "number", standardise: "yes/no", determineClusters: "yes/no", minClusters: "number",
+  maxClusters: "number",
   // Hierarchical clustering (seq 160): how clusters merge, and how rows
   // are measured apart.
   linkage: ["complete", "average", "single", "ward.D2"],
@@ -1310,7 +1313,7 @@ export const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey[]> = {
   "multiple-logistic-regression": ["dependent", "predictors", "sets"],
   "poisson-regression": ["dependent", "predictors", "quasi", "sets"],
   "principal-component-analysis": ["scale", "components", "sets"],
-  "k-means": ["clusters", "standardise", "sets"],
+  "k-means": ["clusters", "standardise", "determineClusters", "minClusters", "maxClusters", "sets"],
   "hierarchical-clustering": ["clusters", "linkage", "distance", "standardise", "sets"],
   "cox-proportional-hazards": ["time", "status", "covariates", "ties", "interval", "stratifyBy", "sets"],
   "extract-rearrange": [

@@ -367,6 +367,11 @@ import { adjustComparisonRows, adjustFdrComparisonRows, adjustFdrPValues, adjust
 import { analysisTitle, titleAfterApply } from "../src/stats/index";
 import { droppedPredictorsNote, selectPredictors } from "../src/stats/multiple/predictors";
 import { hclustAvgSilhouette, hclustClusterWithinSs, hclustDistanceMatrix, hclustSuggestedK, hclustWithinSs } from "../src/stats/multiple/hierarchical-clustering";
+import {
+  kmeansConsensusRecommendations,
+  kmeansConsensusRows,
+  kmeansConsensusSelection,
+} from "../src/stats/multiple/kmeans-consensus";
 import { dendrogramSegments } from "../src/views/graphs/dendrogram";
 import { covarianceHeatmapFigure } from "../src/views/graphs/covariance-heatmap";
 import { compareTwoGroupsSpec } from "../src/stats/column/compare-two-groups";
@@ -670,7 +675,7 @@ import {
 } from "../src/lib/vector-export";
 import { EXPORT_FORMATS, RESOLUTIONS, exportLayout } from "../src/views/graphs/graph-export";
 import { formatFigureLabels, formatLabelForPlotly, labelRuns } from "../src/lib/label-format";
-import type { AnalysisOutcome, AnalysisParams, AnalysisResult, AnalysisType, AnovaParams, ChiSquareGofParams, ComparedCell, DoseResponseSpecialParams, GroupDescriptives, LinearRegressionParams, MonteCarloParams, NonlinearRegressionParams, PlotFunctionParams, RegressionCoefficient, RemoveBaselineParams, RmAnovaParams, SimulationSpec, ThreeWayAnovaParams } from "../src/stats/types";
+import type { AnalysisOutcome, AnalysisParams, AnalysisResult, AnalysisType, AnovaParams, ChiSquareGofParams, ComparedCell, DoseResponseSpecialParams, GroupDescriptives, KMeansConsensusRow, LinearRegressionParams, MonteCarloParams, NonlinearRegressionParams, PlotFunctionParams, RegressionCoefficient, RemoveBaselineParams, RmAnovaParams, SimulationSpec, ThreeWayAnovaParams } from "../src/stats/types";
 import { formatSimulatedValue, simulationRCode, validateSimulationSpec } from "../src/stats/simulation/simulate";
 import { aicc, coefficientsForSet, invertMethod, invertModel, nestedPair } from "../src/stats/xy/nonlinear-regression";
 import { evaluate as evaluateCurve } from "../src/views/graphs/fitted-curve";
@@ -7902,6 +7907,11 @@ check("seq 373: transform and table-shape wizards round-trip stored params to an
   seq373RoundTrip("principal-component-analysis", { scale: "correlation", components: 0 }, table);
   seq373RoundTrip("k-means", { clusters: 4, standardise: false }, table);
   seq373RoundTrip("k-means", { clusters: 2, standardise: true }, table);
+  seq373RoundTrip(
+    "k-means",
+    { clusters: 2, standardise: true, determineClusters: true, minClusters: 2, maxClusters: 5 },
+    table,
+  );
   seq373RoundTrip(
     "hierarchical-clustering",
     { clusters: 3, linkage: "ward.D2", distance: "manhattan", standardise: true },
@@ -32837,7 +32847,7 @@ check("the K-means wizard asks clusters then standardisation, defaulting to 2 cl
   );
   deepStrictEqual(
     qs.map((q) => q.id),
-    ["clusters", "standardise"],
+    ["clusters", "standardise", "determineClusters"],
   );
   const clusters = qs.find((q) => q.id === "clusters");
   ok(clusters && clusters.kind === "number");
@@ -32862,6 +32872,467 @@ check("the K-means wizard asks clusters then standardisation, defaulting to 2 cl
     type: "k-means",
     params: { clusters: 2, standardise: true },
   });
+  // Asking for the automatic choice adds the k range; the range rides the
+  // params only when the option is on, so a manual-k analysis is untouched.
+  const rangeQs = WIZARDS["k-means"]!
+    .questions({ determineClusters: "yes" }, readTable(data))
+    .filter((q): q is Question => q !== false);
+  deepStrictEqual(
+    rangeQs.map((q) => q.id),
+    ["clusters", "standardise", "determineClusters", "minClusters", "maxClusters"],
+  );
+  const minClusters = rangeQs.find((q) => q.id === "minClusters");
+  ok(minClusters && minClusters.kind === "number");
+  if (minClusters?.kind === "number") {
+    strictEqual(minClusters.initial, 2);
+    strictEqual(minClusters.validate?.(1), "Enter a whole number of clusters (at least 2).");
+    strictEqual(minClusters.validate?.(2), undefined);
+  }
+  const maxClusters = rangeQs.find((q) => q.id === "maxClusters");
+  ok(maxClusters && maxClusters.kind === "number");
+  if (maxClusters?.kind === "number") {
+    strictEqual(maxClusters.initial, 10);
+    strictEqual(maxClusters.validate?.(3), "Enter a whole number of clusters (at least 4).");
+    strictEqual(maxClusters.validate?.(5), undefined);
+  }
+  deepStrictEqual(
+    WIZARDS["k-means"]!.finish(
+      { clusters: 2, standardise: "yes", determineClusters: "yes", minClusters: 2, maxClusters: 5 },
+      readTable(data),
+    ),
+    {
+      type: "k-means",
+      params: { clusters: 2, standardise: true, determineClusters: true, minClusters: 2, maxClusters: 5 },
+    },
+  );
+});
+
+/** The seq-592 consensus fixture: three well-separated 4-point blobs.
+ *  Any reasonable K-means run recovers the blobs at k = 3, so the
+ *  consensus (14 of 15 valid indices) must pick k = 3 while the analysis
+ *  itself keeps the manually chosen k = 2. Index values below are the
+ *  independent Python reference (~/workspace/.helix-2019-592-tmp/
+ *  ref_consensus.py, numpy only, from the published definitions) — not
+ *  fitted to the implementation. */
+const seq592Blobs = (): TableData => ({
+  columns: ["Title", "X", "Y"],
+  rows: [
+    ["", "0", "0"],
+    ["", "0.1", "0"],
+    ["", "0", "0.1"],
+    ["", "0.1", "0.1"],
+    ["", "10", "0"],
+    ["", "10.1", "0"],
+    ["", "10", "0.1"],
+    ["", "10.1", "0.1"],
+    ["", "5", "8.66"],
+    ["", "5.1", "8.66"],
+    ["", "5", "8.76"],
+    ["", "5.1", "8.76"],
+  ],
+});
+
+check("seq 592: consensus index values match the independent Python reference on fixed partitions", () => {
+  // Fixed partitions (no R): k = 2 splits off blob 1, k = 3 is the blobs,
+  // k = 4 splits blob 1 in halves, k = 5 splits blobs 1 and 2, k = 6
+  // splits all three. Values are the independent Python reference
+  // (ref_consensus.py) — the implementation must match them, not the
+  // other way round.
+  const pts: number[][] = [
+    [0, 0], [0.1, 0], [0, 0.1], [0.1, 0.1],
+    [10, 0], [10.1, 0], [10, 0.1], [10.1, 0.1],
+    [5, 8.66], [5.1, 8.66], [5, 8.76], [5.1, 8.76],
+  ];
+  const assignmentsByK = new Map<number, number[]>([
+    [1, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]],
+    [2, [1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2]],
+    [3, [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3]],
+    [4, [1, 1, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4]],
+    [5, [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 5, 5]],
+    [6, [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6]],
+  ]);
+  const rows = kmeansConsensusRows({ points: pts, assignmentsByK, ks: [2, 3, 4, 5] });
+  const close = (got: number | null | undefined, want: number, tol: number, what: string) => {
+    ok(
+      got !== null && got !== undefined && Math.abs(got - want) <= tol * Math.max(1, Math.abs(want)),
+      `${what} must be ~${want} (got ${got})`,
+    );
+  };
+  const expect: Record<number, Partial<KMeansConsensusRow>> = {
+    2: {
+      withinSs: 200.0512, ballHall: 100.0256, cIndex: 0.0071532172, calinskiHarabasz: 9.9972940261,
+      daviesBouldin: 0.5855645607, dunn: 0.9730473484, frey: 0.0000078814, gamma: 0.5779467681,
+      gplus: 3.3636363636, hartigan: 33331.8666666668, krzanowskiLai: 0.0001353596,
+      mcclainRao: 0.4766080572, pointBiserial: 0.5895218276, ratkowsky: 0.4829266942,
+      silhouette: 0.6120017911, tau: 0.4081070036, traceW: 200.0512,
+    },
+    3: {
+      withinSs: 0.06, ballHall: 0.02, cIndex: 0.0, calinskiHarabasz: 29999.12,
+      daviesBouldin: 0.0141424468, dunn: 69.7436735482, frey: 385.2847989875, gamma: 1.0,
+      gplus: 0.0, hartigan: 1.8, krzanowskiLai: 19996.12, mcclainRao: 0.0113805943,
+      pointBiserial: 0.992299607, ratkowsky: 0.5773069715, silhouette: 0.9885932093,
+      tau: 0.6507913735, traceW: 0.06,
+    },
+    4: {
+      withinSs: 0.05, ballHall: 0.0125, cIndex: 0.0005928445, calinskiHarabasz: 21333.240888889,
+      daviesBouldin: 0.5070712234, dunn: 0.7071067812, frey: 183.4689518988, gamma: 0.9777777778,
+      gplus: 0.1212121212, hartigan: 2.0, mcclainRao: 0.0121031231, pointBiserial: 0.8410245153,
+      ratkowsky: 0.4999687529, silhouette: 0.7162443013, tau: 0.5776860573, traceW: 0.05,
+    },
+    5: {
+      withinSs: 0.04, ballHall: 0.008, cIndex: 0.0008282622, calinskiHarabasz: 17500.3616666668,
+      daviesBouldin: 0.8024247587, dunn: 0.7071067812, frey: 68.1456107053, gamma: 0.9710144928,
+      gplus: 0.1212121212, hartigan: 2.3333333333, mcclainRao: 0.01260767,
+      pointBiserial: 0.6852777586, ratkowsky: 0.4471912371, silhouette: 0.4438954882,
+      tau: 0.5014823963, traceW: 0.04,
+    },
+  };
+  for (const row of rows) {
+    const want = expect[row.k]!;
+    for (const [field, value] of Object.entries(want)) {
+      close(row[field as keyof KMeansConsensusRow] as number | null, value as number, 1e-6, `${field}(${row.k})`);
+    }
+    strictEqual(row.gap, null, `Gap(${row.k}) is null without reference runs`);
+    strictEqual(row.gapSe, null, `Gap SE(${row.k}) is null without reference runs`);
+  }
+  // KL(4) is a ratio of two ~0 differences (DIFF(5) ≈ 0): its exact value
+  // is floating-point noise in every implementation — pin only its scale,
+  // and KL(5) ≈ 0 the same way.
+  ok((rows[2]!.krzanowskiLai ?? 0) > 1e10, `KL(4) must be astronomically large (got ${rows[2]!.krzanowskiLai})`);
+  ok(
+    Math.abs(rows[3]!.krzanowskiLai ?? 1) < 1e-9,
+    `KL(5) must be ~0 (got ${rows[3]!.krzanowskiLai})`,
+  );
+  const recs = kmeansConsensusRecommendations(rows);
+  strictEqual(recs.length, 17, "one recommendation per index");
+  const recOf = (index: string) => recs.find((r) => r.index === index)?.recommendedK ?? null;
+  for (const index of [
+    "ballHall", "cIndex", "calinskiHarabasz", "daviesBouldin", "dunn", "gamma", "gplus",
+    "hartigan", "mcclainRao", "pointBiserial", "ratkowsky", "silhouette", "tau", "traceW",
+  ]) {
+    strictEqual(recOf(index), 3, `${index} must recommend k = 3`);
+  }
+  strictEqual(recOf("krzanowskiLai"), 4, "KL must recommend k = 4");
+  strictEqual(recOf("frey"), null, "Frey must give no recommendation (first ratio < 1 is at k = 2)");
+  strictEqual(recOf("gap"), null, "Gap must give no recommendation without reference runs");
+  const selection = kmeansConsensusSelection(recs);
+  strictEqual(selection.k, 3, "the consensus k is 3");
+  strictEqual(selection.valid, 15, "15 of the 17 indices recommend a k");
+  deepStrictEqual(
+    selection.votes,
+    [
+      { k: 3, count: 14 },
+      { k: 4, count: 1 },
+    ],
+    "14 votes for k = 3, 1 for k = 4",
+  );
+});
+
+check("seq 592: consensus ties go to the smallest k, per index and overall", () => {
+  // A tie in the vote is broken toward the smaller k (NbClust's
+  // conclusion rule), and a per-index argmax tie likewise (R's which.max
+  // returns the first maximum).
+  deepStrictEqual(
+    kmeansConsensusSelection([
+      { index: "calinskiHarabasz", recommendedK: 3, value: 10 },
+      { index: "dunn", recommendedK: 3, value: 2 },
+      { index: "gamma", recommendedK: 2, value: 0.9 },
+      { index: "tau", recommendedK: 2, value: 0.8 },
+      { index: "frey", recommendedK: null, value: null, note: "never below 1" },
+    ]),
+    {
+      k: 2,
+      votes: [
+        { k: 2, count: 2 },
+        { k: 3, count: 2 },
+      ],
+      valid: 4,
+    },
+  );
+  strictEqual(
+    kmeansConsensusSelection([]).k,
+    null,
+    "no recommendations means no consensus k",
+  );
+  // Two rows with identical CH: the maximum is at both, so the smaller k wins.
+  const tied: KMeansConsensusRow[] = [2, 3].map((k) => ({
+    k,
+    withinSs: 1,
+    ballHall: 1,
+    cIndex: 0.5,
+    calinskiHarabasz: 42,
+    daviesBouldin: 1,
+    dunn: 1,
+    frey: 2,
+    gamma: 0.5,
+    gap: null,
+    gapSe: null,
+    gplus: 0.5,
+    hartigan: 1,
+    krzanowskiLai: 1,
+    mcclainRao: 1,
+    pointBiserial: 0.5,
+    ratkowsky: 0.5,
+    silhouette: 0.5,
+    tau: 0.5,
+    traceW: 1,
+  }));
+  strictEqual(
+    kmeansConsensusRecommendations(tied).find((r) => r.index === "calinskiHarabasz")?.recommendedK,
+    2,
+    "a CH tie goes to the smaller k",
+  );
+});
+
+check("seq 592: K-means consensus over k = 2–5 picks k = 3 and keeps the manual k = 2", async () => {
+  const close = (got: number | null | undefined, want: number, tol: number, what: string) => {
+    ok(
+      got !== null && got !== undefined && Math.abs(got - want) <= tol * Math.max(1, Math.abs(want)),
+      `${what} must be ~${want} (got ${got})`,
+    );
+  };
+  const out = await runAnalysis("k-means", seq592Blobs(), {
+    clusters: 2,
+    standardise: false,
+    determineClusters: true,
+    minClusters: 2,
+    maxClusters: 5,
+  });
+  ok(!("error" in out), `consensus K-means should run, got ${"error" in out ? out.error : "ok"}`);
+  if ("error" in out) return;
+  // The manual k is retained: the analysis still reports 2 clusters.
+  strictEqual(out.kmeansClusters?.length, 2, "the analysis keeps the manually chosen k = 2");
+  strictEqual(
+    out.stats.find((s) => s.label === "Number of clusters (k)")?.value,
+    2,
+    "the k stat stays the manual k",
+  );
+  const rows = out.kmeansConsensus ?? [];
+  strictEqual(rows.length, 4, "one consensus row per k in 2–5");
+  deepStrictEqual(
+    rows.map((r) => r.k),
+    [2, 3, 4, 5],
+  );
+  // k = 2 and k = 3 partitions are forced by the blob geometry; pin them
+  // tightly against the independent Python reference.
+  const r2 = rows[0]!;
+  close(r2.withinSs, 200.0512, 1e-6, "W(2)");
+  close(r2.ballHall, 100.0256, 1e-6, "Ball-Hall(2)");
+  close(r2.cIndex, 0.0071532172, 1e-6, "C(2)");
+  close(r2.calinskiHarabasz, 9.9972940261, 1e-6, "CH(2)");
+  close(r2.daviesBouldin, 0.5855645607, 1e-6, "DB(2)");
+  close(r2.dunn, 0.9730473484, 1e-6, "Dunn(2)");
+  close(r2.frey, 0.0000078814, 1e-3, "Frey(2)");
+  close(r2.gamma, 0.5779467681, 1e-6, "Gamma(2)");
+  close(r2.gplus, 3.3636363636, 1e-6, "GPlus(2)");
+  close(r2.hartigan, 33331.8666666668, 1e-6, "Hartigan(2)");
+  close(r2.krzanowskiLai, 0.0001353596, 1e-6, "KL(2)");
+  close(r2.mcclainRao, 0.4766080572, 1e-6, "McClain-Rao(2)");
+  close(r2.pointBiserial, 0.5895218276, 1e-6, "PtBiserial(2)");
+  close(r2.ratkowsky, 0.4829266942, 1e-6, "Ratkowsky(2)");
+  close(r2.silhouette, 0.6120017911, 1e-6, "Silhouette(2)");
+  close(r2.tau, 0.4081070036, 1e-6, "Tau(2)");
+  const r3 = rows[1]!;
+  close(r3.withinSs, 0.06, 1e-6, "W(3)");
+  close(r3.calinskiHarabasz, 29999.12, 1e-6, "CH(3)");
+  close(r3.daviesBouldin, 0.0141424468, 1e-6, "DB(3)");
+  close(r3.dunn, 69.7436735482, 1e-6, "Dunn(3)");
+  close(r3.gamma, 1.0, 1e-9, "Gamma(3)");
+  close(r3.gplus, 0.0, 1e-9, "GPlus(3)");
+  close(r3.hartigan, 1.8, 1e-6, "Hartigan(3)");
+  close(r3.krzanowskiLai, 19996.12, 1e-6, "KL(3)");
+  close(r3.pointBiserial, 0.992299607, 1e-6, "PtBiserial(3)");
+  close(r3.ratkowsky, 0.5773069715, 1e-6, "Ratkowsky(3)");
+  close(r3.silhouette, 0.9885932093, 1e-6, "Silhouette(3)");
+  close(r3.tau, 0.6507913735, 1e-6, "Tau(3)");
+  // k = 4 and k = 5 split a blob in two: the split geometry (which half)
+  // is start-dependent, so pin those rows loosely.
+  const r4 = rows[2]!;
+  close(r4.withinSs, 0.05, 1e-3, "W(4)");
+  close(r4.calinskiHarabasz, 21333.240888889, 1e-3, "CH(4)");
+  close(r4.silhouette, 0.7162443013, 1e-3, "Silhouette(4)");
+  const r5 = rows[3]!;
+  close(r5.withinSs, 0.04, 1e-3, "W(5)");
+  close(r5.calinskiHarabasz, 17500.3616666668, 1e-3, "CH(5)");
+  // KL(4) is a ratio of two ~0 differences (DIFF(5) ≈ 0): its exact value
+  // is floating-point noise in every implementation — pin only its scale.
+  ok((r4.krzanowskiLai ?? 0) > 1e10, `KL(4) must be astronomically large (got ${r4.krzanowskiLai})`);
+  ok(
+    Math.abs(r5.krzanowskiLai ?? 1) < 1e-9,
+    `KL(5) must be ~0 (got ${r5.krzanowskiLai})`,
+  );
+  // Gap is a Monte Carlo estimate (B = 10 uniform refs): the two
+  // implementations use different RNG streams, so compare within a few
+  // standard errors of the Python reference, and pin the ordering.
+  const g3 = r3.gap;
+  ok(g3 !== null && g3 !== undefined, "Gap(3) must be computed");
+  if (g3 !== null && g3 !== undefined) {
+    ok(Math.abs(g3 - 6.5339217891) <= 1.5, `Gap(3) must be ~6.53 (got ${g3})`);
+    ok(
+      r3.gapSe !== null && r3.gapSe !== undefined && r3.gapSe > 0.1 && r3.gapSe < 0.9,
+      `Gap SE(3) must be a plausible Monte Carlo error (got ${r3.gapSe})`,
+    );
+  }
+  ok(
+    (r2.gap ?? 0) < 0 && (r3.gap ?? 0) > 0,
+    `Gap must rise from k = 2 (${r2.gap}) to k = 3 (${r3.gap})`,
+  );
+  // Recommendations: every index but KL (k = 4) and Frey (none) says 3.
+  const recs = out.kmeansConsensusRecommendations ?? [];
+  strictEqual(recs.length, 17, "one recommendation per index");
+  const recOf = (index: string) => recs.find((r) => r.index === index)?.recommendedK ?? null;
+  for (const index of [
+    "ballHall",
+    "cIndex",
+    "calinskiHarabasz",
+    "daviesBouldin",
+    "dunn",
+    "gamma",
+    "gap",
+    "gplus",
+    "hartigan",
+    "mcclainRao",
+    "pointBiserial",
+    "ratkowsky",
+    "silhouette",
+    "tau",
+    "traceW",
+  ]) {
+    strictEqual(recOf(index), 3, `${index} must recommend k = 3`);
+  }
+  strictEqual(recOf("krzanowskiLai"), 4, "KL must recommend k = 4");
+  strictEqual(recOf("frey"), null, "Frey must give no recommendation (first ratio < 1 is at k = 2)");
+  strictEqual(
+    out.stats.find((s) => s.label === "Suggested k (consensus of 17 indices)")?.value,
+    3,
+    "the consensus k is 3",
+  );
+  ok(
+    /consensus/i.test(out.notes) && /k = 3/.test(out.notes),
+    `the notes must name the consensus k = 3 (got ${out.notes})`,
+  );
+  ok(
+    /manually chosen k = 2/.test(out.notes),
+    `the notes must say the manual k is retained (got ${out.notes})`,
+  );
+});
+
+check("seq 592: consensus range validation and MCP params", async () => {
+  // A range narrower than 3 k values cannot feed the difference-based
+  // indices (KL needs k−1/k/k+1, TraceW needs an interior k).
+  deepStrictEqual(
+    await runAnalysis("k-means", seq592Blobs(), {
+      clusters: 2,
+      standardise: false,
+      determineClusters: true,
+      minClusters: 2,
+      maxClusters: 3,
+    }),
+    {
+      error:
+        "K-means consensus needs maxClusters at least 2 more than minClusters " +
+        "(got minClusters = 2, maxClusters = 3).",
+    },
+  );
+  // The MCP validator checks each key's kind, not the cross-field range
+  // (that is the runner's job, pinned above).
+  deepStrictEqual(validateAnalysisParams("k-means", { determineClusters: true, minClusters: 2, maxClusters: 5 }), {
+    errors: [],
+    params: { determineClusters: true, minClusters: 2, maxClusters: 5 },
+  });
+  deepStrictEqual(validateAnalysisParams("k-means", { determineClusters: "yes" }), {
+    errors: ["“determineClusters” must be true or false — got “yes”."],
+  });
+});
+
+check("seq 592: consensus rejects a range the rows cannot support, and stays silent without the option", async () => {
+  // 5 complete rows cannot evaluate k = 2–5: the k+1 run needs k ≤ n−2.
+  const small: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: [
+      ["", "0", "0"],
+      ["", "0.1", "0"],
+      ["", "10", "0"],
+      ["", "10.1", "0"],
+      ["", "5", "8.66"],
+    ],
+  };
+  deepStrictEqual(
+    await runAnalysis("k-means", small, {
+      clusters: 2,
+      standardise: false,
+      determineClusters: true,
+      minClusters: 2,
+      maxClusters: 5,
+    }),
+    { error: "K-means consensus needs at least 6 complete rows to evaluate k = 2–5 (got 5 complete rows)." },
+  );
+  // Without the option, nothing consensus-shaped appears on the outcome.
+  const plain = await runAnalysis("k-means", seq592Blobs(), { clusters: 2, standardise: false });
+  ok(!("error" in plain), "plain K-means should run");
+  if (!("error" in plain)) {
+    strictEqual(plain.kmeansConsensus, undefined, "no consensus rows without the option");
+    strictEqual(plain.kmeansConsensusRecommendations, undefined, "no recommendations without the option");
+  }
+});
+
+check("seq 592: k values K-means cannot fit stay invalid instead of breaking the consensus", async () => {
+  // 7 rows, 3 distinct points: k = 4 and k = 5 have no K-means fit (more
+  // centres than distinct points), so their rows are null. KL still
+  // recommends k = 2 — KL(2) needs only W(1)–W(3), which all exist (the
+  // independent Python reference agrees: KL(2) = 0.1904761905, the only
+  // defined KL value, so it wins the argmax); Hartigan, Frey and TraceW
+  // give no recommendation, but the consensus still picks k = 3 on the rest.
+  const data: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: [
+      ["", "0", "0"],
+      ["", "0", "0"],
+      ["", "0", "0"],
+      ["", "10", "0"],
+      ["", "10", "0"],
+      ["", "0", "10"],
+      ["", "0", "10"],
+    ],
+  };
+  const out = await runAnalysis("k-means", data, {
+    clusters: 2,
+    standardise: false,
+    determineClusters: true,
+    minClusters: 2,
+    maxClusters: 5,
+  });
+  ok(!("error" in out), `consensus K-means should run, got ${"error" in out ? out.error : "ok"}`);
+  if ("error" in out) return;
+  const rows = out.kmeansConsensus ?? [];
+  strictEqual(rows.length, 4, "one consensus row per k in 2–5");
+  const close = (got: number | null | undefined, want: number, tol: number, what: string) => {
+    ok(
+      got !== null && got !== undefined && Math.abs(got - want) <= tol * Math.max(1, Math.abs(want)),
+      `${what} must be ~${want} (got ${got})`,
+    );
+  };
+  close(rows[0]?.withinSs, 120, 1e-6, "W(2)");
+  close(rows[0]?.silhouette, 0.634191404, 1e-6, "Silhouette(2)");
+  strictEqual(rows[1]?.withinSs, 0, "W(3) is 0 (three distinct points, perfectly clustered)");
+  strictEqual(rows[1]?.calinskiHarabasz, null, "CH(3) is undefined when W = 0");
+  strictEqual(rows[1]?.dunn, null, "Dunn(3) is undefined when every cluster is a single point");
+  for (const r of rows.slice(2)) {
+    strictEqual(r.withinSs, null, `W(${r.k}) must be null — no K-means fit at k = ${r.k}`);
+    strictEqual(r.calinskiHarabasz, null, `CH(${r.k}) must be null`);
+    strictEqual(r.silhouette, null, `Silhouette(${r.k}) must be null`);
+  }
+  const recs = out.kmeansConsensusRecommendations ?? [];
+  const recOf = (index: string) => recs.find((r) => r.index === index)?.recommendedK ?? null;
+  strictEqual(recOf("krzanowskiLai"), 2, "KL(2) needs only W(1)–W(3), which all exist");
+  strictEqual(recOf("hartigan"), null, "Hartigan needs W(4), which has no fit");
+  strictEqual(recOf("frey"), null, "Frey needs the k = 4 partition, which has no fit");
+  strictEqual(recOf("traceW"), null, "TraceW needs an interior k with both neighbours");
+  strictEqual(
+    out.stats.find((s) => s.label === "Suggested k (consensus of 17 indices)")?.value,
+    3,
+    "the consensus k is 3 on the indices that could be computed",
+  );
 });
 
 check("the hierarchical-clustering wizard asks clusters, linkage, distance then standardisation, defaulting to complete linkage, Euclidean, standardised", () => {
