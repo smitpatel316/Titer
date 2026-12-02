@@ -64061,6 +64061,12 @@ check("2.0.18 persist: a stored hosted connection restores with its consent and 
   // A second restore is a no-op (StrictMode mounts twice).
   await session.restoreHosted();
   strictEqual(transport.calls.filter((call) => call === "restore").length, 1);
+  // Opening a project after restore (what launch does) discards the
+  // conversation but keeps the restored connection and consent.
+  session.setProjectKey("untitled:t2");
+  strictEqual(session.getSnapshot().connection, "hosted");
+  strictEqual(session.getSnapshot().allowHosted, true);
+  deepStrictEqual(session.getSnapshot().messages, []);
 
   // Without consent restored, Send stays blocked until the checkbox.
   const withheld = new MockAiTransport();

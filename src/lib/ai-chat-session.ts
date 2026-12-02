@@ -123,6 +123,16 @@ export class AiChatSession {
     if (key === this.projectKey) return;
     this.projectKey = key;
     this.discardConversation();
+    // A project change discards the conversation — and with it the
+    // in-memory consent. But consent restored from secure storage
+    // belongs to the stored connection, not the old conversation, so
+    // it comes back with the connection; without this, opening the
+    // project on launch would wipe the restored consent state. A
+    // later toggle overwrites `restoredConsent`, and disconnect clears
+    // it, so this never resurrects a revoked choice.
+    if (this.connection === "hosted" && this.restoredConsent !== null) {
+      this.allowHosted = this.restoredConsent;
+    }
     this.onChange();
   }
 
@@ -147,12 +157,14 @@ export class AiChatSession {
     this.verification = null;
     this.models = [];
     this.selectedModel = null;
+    this.restoredConsent = null;
     this.onChange();
   }
 
   setAllowHosted(allowed: boolean): void {
     if (this.connection !== "hosted" || this.pending) return;
     this.allowHosted = allowed;
+    this.restoredConsent = allowed;
     // Persist the choice so a relaunch restores the same consent
     // state; the in-memory flag still gates every send, so a refused
     // store only means the choice will not survive a restart.
@@ -167,6 +179,11 @@ export class AiChatSession {
    *  already live, or when restore already ran (StrictMode mounts
    *  twice). History stays empty: only the connection restores. */
   private restoreAttempted = false;
+  /** Consent as restored from secure storage, if any. Kept apart from
+   *  `allowHosted` so a project change — which discards the
+   *  conversation and its in-memory consent — can re-apply the stored
+   *  choice instead of silently dropping it. */
+  private restoredConsent: boolean | null = null;
 
   async restoreHosted(): Promise<void> {
     if (this.restoreAttempted || this.connection !== "idle" || this.pending) return;
@@ -183,6 +200,7 @@ export class AiChatSession {
     this.selectedModel =
       restored.model !== null && restored.models.includes(restored.model) ? restored.model : null;
     this.allowHosted = restored.allowHosted;
+    this.restoredConsent = restored.allowHosted;
     this.connection = "hosted";
     this.error = null;
     this.onChange();
