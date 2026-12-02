@@ -1,7 +1,7 @@
 // Native IPC and session ownership for the project-window AI sidebar.
 use crate::ai_provider::{
-    ai_client, chat_request, http_client, list_hosted_models, service_target, supported_ollama_version, validate_chat,
-    AiProvider, ChatMessage, OLLAMA_BASE,
+    ai_client, chat_request, http_client, list_hosted_models, service_target, stream_error_message,
+    supported_ollama_version, validate_chat, validate_openrouter_key, AiProvider, ChatMessage, OLLAMA_BASE,
 };
 use futures_util::StreamExt;
 use genai::{
@@ -79,6 +79,12 @@ pub async fn ai_connect_hosted(
         return Err("Enter a valid provider API key.".into());
     }
     let auth = AuthData::from_single(key);
+    // OpenRouter's model list is public, so it cannot prove the key is
+    // accepted — validate the key first, so a bad paste fails here with
+    // an invalid-key error instead of "Connected" + a failed stream.
+    if provider == AiProvider::OpenRouter {
+        validate_openrouter_key(provider.endpoint().base_url(), key).await?;
+    }
     let models = list_hosted_models(&ai_client(false)?, provider, provider.endpoint(), auth.clone()).await?;
     let mut windows = window_chats().lock().map_err(|_| "Could not save the connection.".to_string())?;
     if window.app_handle().get_webview_window(window.label()).is_none() {
@@ -507,8 +513,8 @@ async fn stream_chat(
             (provider != AiProvider::Ollama).then_some(&options),
         )
         .await
-        .map_err(|_| {
-            "The provider could not start the reply. Check model access, billing, and connectivity.".to_string()
+        .map_err(|err| {
+            stream_error_message(&err, "The provider could not start the reply. Check model access, billing, and connectivity.")
         })?
         .stream;
 
@@ -520,7 +526,7 @@ async fn stream_chat(
                     .map_err(|_| "The chat window closed.".to_string())?;
             }
             Ok(ChatStreamEvent::End(_)) => return Ok(()),
-            Err(_) => return Err("The provider interrupted the reply.".into()),
+            Err(err) => return Err(stream_error_message(&err, "The provider interrupted the reply.")),
             _ => {}
         }
     }
