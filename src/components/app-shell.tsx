@@ -57,7 +57,7 @@ import { PRINT_SETTINGS_CHANGED_EVENT, loadPrintSettings, printPageCss } from ".
 import { useStartAnalysis } from "../views/analyses/use-analysis-launcher";
 import { GRAPH_OPTIONS_BY_TABLE, FLOW_GRAPH_OPTIONS } from "../views/graphs";
 import { isFlowEnabled } from "../flow/feature-flag";
-import { goToSheetEntries } from "../lib/sheet-navigation";
+import { goToSheetEntries, linkedSheetIds } from "../lib/sheet-navigation";
 import { installPaneFocusCycling } from "../lib/pane-focus";
 import { StatusBar } from "./status-bar";
 
@@ -109,7 +109,7 @@ export function AppShell() {
     return () => window.removeEventListener(PRINT_SETTINGS_CHANGED_EVENT, apply);
   }, []);
   const hidden = HIDDEN_SIDEBAR[fullscreen ? "fullscreen" : "window"];
-  const { nodes, rootOrder, childOrder, selector, closeSelector, createTable, createGraph, setActiveNode, isDirty, openTab } =
+  const { nodes, rootOrder, childOrder, selector, closeSelector, openSelector, createTable, createGraph, setActiveNode, isDirty, openTab } =
     useProjectStore();
   const startAnalysis = useStartAnalysis();
   // The New Analysis / New Graph pickers list what fits the target table's type.
@@ -149,6 +149,16 @@ export function AppShell() {
   };
   // Go to Sheet (seq 240): every sheet in outline order, grouped by section.
   const goToEntries = selector?.kind === "go-to-sheet" ? goToSheetEntries(nodes, rootOrder, childOrder) : [];
+  // Go to Linked Sheet (seq 240 remainder, O4): the active sheet's linked
+  // sheets, in the order View ▸ Go to Linked Sheet cycles them.
+  const linkedIds = activeNode ? linkedSheetIds(activeNode, nodes, childOrder) : [];
+  const goToLinkedEntries =
+    selector?.kind === "go-to-linked"
+      ? linkedIds.map((id) => {
+          const entry = goToSheetEntries(nodes, rootOrder, childOrder).find((e) => e.id === id);
+          return { value: id, label: entry ? `${entry.section} — ${entry.label}` : (nodes[id]?.name ?? id) };
+        })
+      : [];
 
   return (
     <div className="flex h-full flex-col">
@@ -188,6 +198,17 @@ export function AppShell() {
           >
             <FloppyDiskIcon />
             Save
+          </Button>
+          {/* Linked Sheets (seq 240 remainder, O4): the active sheet's
+              linked sheets, as a picker — the button beside Save, next to
+              the status bar's Link dropdown that lists the same sheets. */}
+          <Button
+            disabled={linkedIds.length === 0}
+            onClick={() => openSelector({ kind: "go-to-linked" })}
+            title="Linked Sheets — jump to a sheet linked to the active one"
+            aria-label="Linked Sheets"
+          >
+            Linked Sheets
           </Button>
         </div>
         <Workspace
@@ -584,6 +605,20 @@ export function AppShell() {
         title="Go to Sheet"
         description="Jump to a sheet in this project."
         options={goToEntries.map((e) => ({ value: e.id, label: `${e.section} — ${e.label}` }))}
+        onSelect={(id) => {
+          setActiveNode(id);
+          closeSelector();
+        }}
+        onClose={closeSelector}
+      />
+
+      {/* Go to Linked Sheet (seq 240 remainder, O4): the active sheet's
+          linked sheets — the same list View ▸ Go to Linked Sheet cycles. */}
+      <UniversalModal
+        open={selector?.kind === "go-to-linked"}
+        title="Linked Sheets"
+        description="Jump to a sheet linked to the active one."
+        options={goToLinkedEntries}
         onSelect={(id) => {
           setActiveNode(id);
           closeSelector();
