@@ -285,7 +285,7 @@ export function AppShell() {
 
       <SavedLayoutsDialog />
 
-      <ScriptDialog onSave={() => void documentActions.save()} />
+      <ScriptDialog onSave={() => void documentActions.save()} onSaveAs={(path) => documentActions.saveToPath(path)} />
 
       {/* The "Project Updated" notice, in-app: the native dialog's window lingered
           on macOS after dismissal, blocking clicks and quitting (Quirk 2). */}
