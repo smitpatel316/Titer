@@ -587,8 +587,6 @@ import {
   parseOfficeDisplay,
   parseOfficeInsert,
   parseOfficeSendOptions,
-  readOfficeSendOptions,
-  rememberOfficeSendOptions,
   serializeOfficeSendOptions,
   type OfficeSendOptions,
   type OfficeTarget,
