@@ -164,7 +164,13 @@ export class AiChatSession {
   setAllowHosted(allowed: boolean): void {
     if (this.connection !== "hosted" || this.pending) return;
     this.allowHosted = allowed;
-    this.restoredConsent = allowed;
+    // A user toggle supersedes the restored value — but only when
+    // there is one: if consent was restored from secure storage, the
+    // toggle updates that stored choice (so a later project change
+    // re-applies the latest choice for the restored connection); if
+    // consent was only ever granted in this session, there is nothing
+    // to carry over and the project change drops it.
+    if (this.restoredConsent !== null) this.restoredConsent = allowed;
     // Persist the choice so a relaunch restores the same consent
     // state; the in-memory flag still gates every send, so a refused
     // store only means the choice will not survive a restart.
@@ -216,14 +222,14 @@ export class AiChatSession {
         this.models = await this.transport.connectHosted(this.provider, apiKey ?? "");
         this.connection = "hosted";
       } catch (error) {
-        // Surface the transport's own message (e.g. the backend's
-        // invalid-key error) instead of a generic line: a bad key must
-        // fail here, visibly, not as "Connected" + a failed stream.
-        const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+        // Never forward the transport's raw message: it may carry
+        // credential material (seq 462 no-leak pin), so it must never
+        // reach the UI. A bad key still fails here, visibly, at connect
+        // via GET /auth/key — the generic line tells the user to check
+        // the key, without echoing what the backend said.
         this.models = [];
         this.connection = "idle";
-        this.error =
-          message || "Could not connect. Check the provider API key, API access, and connection.";
+        this.error = "Could not connect. Check the provider API key, API access, and connection.";
       }
       this.selectedModel = null;
       this.onChange();
