@@ -47,6 +47,7 @@
 //                       and refuses a JSON body with a 400.
 
 import type { PluginHostHandler } from "./isolation";
+import { isCapabilityDeniedError } from "./capabilities";
 
 /** The fetch args a plugin passes to `titer.fetch`. `body` is a string
  *  (sent as-is), any other JSON value (JSON-stringified), or
@@ -234,9 +235,7 @@ function encodeMultipartBody(body: unknown): { bytes: ArrayBuffer; boundary: str
         throw plainError("titer.fetch multipart files need a non-empty filename.");
       }
       const contentType =
-        part.contentType === undefined || part.contentType === ""
-          ? "application/octet-stream"
-          : part.contentType;
+        part.contentType === undefined || part.contentType === "" ? "application/octet-stream" : part.contentType;
       if (typeof contentType !== "string") {
         throw plainError("titer.fetch multipart file contentType must be a string.");
       }
@@ -353,9 +352,7 @@ export function validateHostFetchArgs(args: unknown): {
       // caller-supplied Content-Type would disagree with the wire
       // body and is rejected instead of silently overridden.
       if (Object.keys(headers).some((h) => h.toLowerCase() === "content-type")) {
-        throw plainError(
-          "titer.fetch sets the multipart Content-Type itself — do not set one on a multipart upload.",
-        );
+        throw plainError("titer.fetch sets the multipart Content-Type itself — do not set one on a multipart upload.");
       }
       const encoded = encodeMultipartBody(a.body);
       body = encoded.bytes;
@@ -440,6 +437,12 @@ export function createHostFetchHandler(options: HostFetchOptions): PluginHostHan
     try {
       res = await fetchImpl(url, { method, headers, body, signal: controller.signal });
     } catch (err) {
+      // A capability denial is never a network failure (2.0.17 L1):
+      // the guard upstream denies ungranted calls before they reach
+      // this handler, but a denial thrown by the fetch layer itself
+      // must survive as a denial — rewriting it as "Could not reach"
+      // is what made a zero-grant enable look like a down server.
+      if (isCapabilityDeniedError(err)) throw err;
       if (err instanceof Error && err.name === "AbortError") {
         throw plainError(`Fetching “${origin}” timed out after ${Math.round(timeoutMs / 1000)} seconds.`);
       }

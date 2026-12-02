@@ -19,7 +19,11 @@
 //   frame -> host  { type: "titer-plugin-ready" }            on script load
 //   host  -> frame { type: "titer-plugin-init", pluginId, source, commands }
 //   frame -> host  { type: "titer-plugin-call", pluginId, command, args, id }
-//   host  -> frame { type: "titer-plugin-result", pluginId, id, ok, result, error }
+//   host  -> frame { type: "titer-plugin-result", pluginId, id, ok, result, error, errorKind }
+//     errorKind is "capability-denied" when the host denied the call
+//     (2.0.17 L1) — the rejection below is then named
+//     CapabilityDeniedError, so the plugin can tell a denied permission
+//     from a down server instead of taking its "could not reach" branch.
 //
 // The frame only ever talks to its parent (window.parent), and the host
 // only ever talks to the frame element's contentWindow — the same trust
@@ -103,10 +107,7 @@
       new Function(data.source || "")();
     } catch (err) {
       var message = err && err.message ? String(err.message) : String(err);
-      window.parent.postMessage(
-        { type: "titer-plugin-error", pluginId: pluginId, error: message.slice(0, 200) },
-        "*",
-      );
+      window.parent.postMessage({ type: "titer-plugin-error", pluginId: pluginId, error: message.slice(0, 200) }, "*");
     }
   }
 
@@ -122,7 +123,14 @@
     if (!p) return;
     delete pending[data.id];
     if (data.ok) p.resolve(data.result);
-    else p.reject(new Error(data.error || "Plugin call failed."));
+    else {
+      var err = new Error(data.error || "Plugin call failed.");
+      // A capability denial is never a network failure: the host tags
+      // it, so the plugin sees a named denial instead of a bare message
+      // it would take for a down server.
+      if (data.errorKind === "capability-denied") err.name = "CapabilityDeniedError";
+      p.reject(err);
+    }
   });
 
   window.parent.postMessage({ type: "titer-plugin-ready" }, "*");

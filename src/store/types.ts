@@ -152,6 +152,11 @@ export const GRAPH_CHOICES = {
   // value so files saved with it still open unedited and draw as before;
   // the Format panel offers only the four Prism modes.
   residualsAs: ["predicted", "homoscedasticity", "qq", "row", "x"],
+  // A residual plot's weighting (seq 45 follow-up): the same schemes as
+  // linear regression — none, or 1/Y, 1/Y², 1/X, 1/X². With a weighting the
+  // plot fits weighted least squares and shows the weighted residuals
+  // (Prism: "the residual plots all show the weighted residual").
+  residualsWeights: ["none", "1/y", "1/y2", "1/x", "1/x2"],
   survivalMode: ["codes", "counts"],
   volcanoEffect: ["log2ratio", "difference"],
   volcanoSignificance: ["pvalue", "fdr"],
@@ -375,6 +380,10 @@ export interface GraphOptions {
   regBand: Choice<"regBand">;
   // A residual plot: residuals against X, or their QQ plot.
   residualsAs: Choice<"residualsAs">;
+  // A residual plot's weighting (seq 45 follow-up): "none" fits ordinary
+  // least squares and plots the raw residuals; any other scheme fits
+  // weighted least squares and plots the weighted residuals (√w·e).
+  residualsWeights: Choice<"residualsWeights">;
   regShowEquation: boolean;
   // Deming-regression overlay (XY scatter only): draw a sibling "Deming regression"
   // analysis's fit line (solid) plus the OLS line (dashed) for comparison, both
@@ -590,6 +599,7 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
   regShowBand: true,
   regBand: "confidence",
   residualsAs: "predicted",
+  residualsWeights: "none",
   regShowEquation: true,
   demingShowLine: true,
   demingShowOls: true,

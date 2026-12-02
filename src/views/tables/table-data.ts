@@ -1215,6 +1215,164 @@ export function convertColumnToNested(data: TableData, spec: ConvertToNestedSpec
   };
 }
 
+// ── Imported-nested → Nested conversion (seq 305) ────────────────────────
+
+/**
+ * Whether `columns` look like a Prism nested table imported as Column:
+ * the .prism importer's subcolumnNames flattens each dataset's subcolumns
+ * into "Group_1", "Group_2"… — every data column must carry a numeric
+ * "_N" suffix (split at the LAST "_", so a stem like "Dose_2" survives),
+ * every stem must hold the same suffixes in the same order, each stem's
+ * subcolumns must sit together in one block (the importer writes a
+ * dataset's subcolumns contiguously — without that, the regrouping below
+ * would silently put one group's values under another), and neither
+ * stem nor suffix may hold ":" (a nested column name uses ":" to separate
+ * group, subgroup and replicate). Returns the groups (stems) and
+ * subgroups (suffixes), or the plain-language reason the columns are not
+ * that shape. A single bare column, a ragged suffix set, a summary suffix
+ * ("_MEAN", "_SD", "_N" — those are statistics, not subgroups) and a
+ * colon in a stem all refuse: the table converts with seq 450's generic
+ * factorization instead, or not at all.
+ */
+export function nestedImportShape(
+  columns: string[],
+): { groups: string[]; subgroups: string[] } | { error: string } {
+  const dataCols = columns.slice(1);
+  if (dataCols.length === 0) {
+    return { error: "doesn't look like an imported nested table — it has no data columns." };
+  }
+  const parsed: { stem: string; suffix: string }[] = [];
+  for (const name of dataCols) {
+    const at = name.lastIndexOf("_");
+    const stem = at > 0 ? name.slice(0, at) : "";
+    const suffix = at > 0 ? name.slice(at + 1) : "";
+    if (!stem || !/^\d+$/.test(suffix)) {
+      return {
+        error: `doesn't look like an imported nested table — column “${name}” isn't “Group_1” shaped (every data column must end in _1, _2… as the .prism importer names a nested table's subcolumns).`,
+      };
+    }
+    if (stem.includes(":")) {
+      return {
+        error: `doesn't look like an imported nested table — group “${stem}” must not contain “:” — a nested column name uses “:” to separate group, subgroup and replicate. Rename it first.`,
+      };
+    }
+    parsed.push({ stem, suffix });
+  }
+  const groups: string[] = [];
+  const suffixesOf = new Map<string, string[]>();
+  let lastStem = "";
+  for (const { stem, suffix } of parsed) {
+    if (!suffixesOf.has(stem)) {
+      groups.push(stem);
+      suffixesOf.set(stem, []);
+    } else if (stem !== lastStem) {
+      // A stem that reappears after another stem started: interleaved
+      // subcolumns, not the importer's one-block-per-group flattening.
+      // The regrouping below reads groups off column positions, so
+      // accepting this would silently file one group's values under
+      // another — refuse instead.
+      return {
+        error: `doesn't look like an imported nested table — group “${stem}”'s subcolumns must sit together in one block, as the .prism importer writes them.`,
+      };
+    }
+    if (suffixesOf.get(stem)!.includes(suffix)) {
+      return {
+        error: `doesn't look like an imported nested table — group “${stem}” holds subgroup “${suffix}” twice.`,
+      };
+    }
+    suffixesOf.get(stem)!.push(suffix);
+    lastStem = stem;
+  }
+  const first = suffixesOf.get(groups[0])!;
+  for (const group of groups.slice(1)) {
+    const suffixes = suffixesOf.get(group)!;
+    if (suffixes.length !== first.length || suffixes.some((s, i) => s !== first[i])) {
+      return {
+        error: `doesn't look like an imported nested table — every group must hold the same subgroups: group “${group}” holds ${suffixes.join(", ")}, but group “${groups[0]}” holds ${first.join(", ")}.`,
+      };
+    }
+  }
+  return { groups, subgroups: first };
+}
+
+/**
+ * Rebuilds an imported Prism nested table (a Column table whose columns
+ * are the importer's "Group_1" flattening) as a real Nested table, values
+ * preserved: the value at row r of subcolumn (group g, subgroup j) lands
+ * in subgroup j, replicate r + 1, of group g — so row j × replicates + r
+ * of the nested table holds replicate r + 1 of subgroup j, across every
+ * group. A source row's title repeats down its subgroup block, naming the
+ * replicate it holds; exclusions, cell backgrounds, column widths and
+ * decimal settings follow their values, a source column's width/decimals
+ * carrying to all of its new sub-columns.
+ *
+ * A Column table carries no subgroup boundaries of its own — the
+ * boundaries here come from the importer's naming, so a table that
+ * doesn't match it is refused instead of guessed at. Throws a
+ * plain-language error naming the problem.
+ */
+export function convertNestedImportToNested(data: TableData): TableData {
+  const shape = nestedImportShape(data.columns);
+  if ("error" in shape) {
+    throw new Error(`needs a Column table shaped like an imported nested table — ${shape.error}`);
+  }
+  const { groups, subgroups } = shape;
+  const replicates = data.rows.length;
+  if (replicates === 0) throw new Error("has no rows to convert — a Column table needs at least one row.");
+  const perStem = subgroups.length * replicates;
+  const columns = [
+    "Title",
+    ...groups.flatMap((group) =>
+      subgroups.flatMap((sub) => Array.from({ length: replicates }, (_, r) => `${group}:${sub}:R${r + 1}`)),
+    ),
+  ];
+  // Source cell (r, c ≥ 1) → group ⌊(c − 1) / subgroups⌋, subgroup
+  // (c − 1) % subgroups, replicate r + 1; a row-title mark (c = 0) has no
+  // single home once the rows multiply into subgroup blocks, so it drops.
+  const to = (r: number, c: number): [number, number] | null => {
+    if (c === 0) return null;
+    const g = Math.floor((c - 1) / subgroups.length);
+    const j = (c - 1) % subgroups.length;
+    return [j * replicates + r, 1 + g * perStem + j * replicates + r];
+  };
+  // A source column's width / decimals carry to all of its new sub-columns.
+  const carry = (record: Record<string, number> | undefined): Record<string, number> | undefined => {
+    if (!record) return undefined;
+    const out: Record<string, number> = {};
+    for (let c = 1; c < data.columns.length; c++) {
+      const value = record[data.columns[c]];
+      if (value === undefined) continue;
+      const g = Math.floor((c - 1) / subgroups.length);
+      const j = (c - 1) % subgroups.length;
+      for (let r = 0; r < replicates; r++) out[`${groups[g]}:${subgroups[j]}:R${r + 1}`] = value;
+    }
+    return Object.keys(out).length ? out : undefined;
+  };
+  // Output row (j × replicates + r) holds replicate r + 1 of subgroup j;
+  // its title repeats the source row r's title down the subgroup block.
+  const rows: (string | null)[][] = Array.from({ length: subgroups.length * replicates }, (_, tr) =>
+    columns.map((_, tc) => (tc === 0 ? (data.rows[tr % replicates]?.[0] ?? null) : null)),
+  );
+  data.rows.forEach((row, r) => {
+    for (let c = 1; c < data.columns.length; c++) {
+      const moved = to(r, c);
+      if (moved) rows[moved[0]][moved[1]] = row[c] ?? null;
+    }
+  });
+  return {
+    ...data,
+    columns,
+    rows,
+    groups: groups.length,
+    subgroups: subgroups.length,
+    replicates,
+    excluded: remapExcluded(data, (r, c) => to(r, c)),
+    cellBackgrounds: remapCellBackgrounds(data, (r, c) => to(r, c)),
+    widths: carry(data.widths),
+    decimals: carry(data.decimals),
+  };
+}
+
 // ── Row groups (a grouped table's third factor) ─────────────────────────
 
 /** The bands a grouped table shows before the user edits them: one band

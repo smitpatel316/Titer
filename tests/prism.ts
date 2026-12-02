@@ -501,8 +501,9 @@ if (corpusDir) {
 
 // P17 (seq 305): a Prism nested table imports as Column with the values
 // intact, and the import report tells the user exactly what to do —
-// there is no convert-to-Nested in Titer yet, so make a new Nested table
-// and copy the values across. Generated fixture (same shape as P15),
+// convert it back with Table ▸ Convert Imported Nested Table… (seq 305's
+// re-nest: each "Group_1" subcolumn regroups into its group), or with the
+// titer_convert_nested_import tool. Generated fixture (same shape as P15),
 // never a real Prism file: format "nested", y_replicates, two datasets
 // of three replicates each.
 {
@@ -568,7 +569,7 @@ if (corpusDir) {
     .map((id) => project.nodes[id])
     .find((n) => n?.type === "table" && n.name === "Nested data");
   const wantMessage =
-    "“Nested data”: Prism nested tables import as Column — there is no convert-to-Nested in Titer yet; make a new Nested table (Table ▸ New Table ▸ Nested) with the same groups, subgroups and replicates, then copy the values across.";
+    "“Nested data”: Prism nested tables import as Column — convert it back with Table ▸ Convert Imported Nested Table… (each “Group_1” subcolumn regroups into its group), or with the titer_convert_nested_import tool.";
   check(
     "P17 nested imports as Column, values intact",
     table?.tableType === "column" &&
@@ -583,7 +584,7 @@ if (corpusDir) {
     `type=${table?.tableType} cols=${(table?.data?.columns ?? []).join(",")}`,
   );
   check(
-    "P17 nested message names the manual path",
+    "P17 nested message names the import convert",
     report.issues.some((i) => i.severity === "warning" && i.message === wantMessage) &&
       formatReport(report).includes(wantMessage),
     report.issues.map((i) => i.message).join(" | ") || "no issues",

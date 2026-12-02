@@ -28,6 +28,8 @@ export {
   checkCapability,
   requireCapability,
   CapabilityDeniedError,
+  CAPABILITY_DENIED_CODE,
+  isCapabilityDeniedError,
   COMMAND_DESCRIPTIONS,
   COMMAND_PERMISSIONS,
   KNOWN_COMMANDS,

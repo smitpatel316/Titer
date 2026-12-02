@@ -16,6 +16,7 @@ import { insertPictureObject, newDrawingObject } from "./components/drawing-obje
 import { removeWithConfirm, type DocumentActions } from "./store/use-document";
 import { NODE_NAMES, type DrawingObjectKind, type GraphType, type NodeType } from "./store/types";
 import { TABLE_TYPE_OPTIONS } from "./views/tables";
+import { nestedImportShape } from "./views/tables/table-data";
 import { TABLE_DATA_EXPORT_FORMATS } from "./views/tables/table-data-export";
 import { analysisOptionsForTable, analysisOptionsKey } from "./views/analyses";
 import { pluginHasQuestions } from "./views/analyses/plugin-wizard";
@@ -142,6 +143,17 @@ export function useAppMenu(doc: DocumentActions) {
   // A frozen table takes no data edits (seq 165): the Edit menu's mutating
   // items go quiet while it is frozen, and the Freeze item below flips it.
   const activeTableFrozen = activeTableId ? Boolean(nodes[activeTableId]?.frozen) : false;
+  // Convert Imported Nested Table (seq 305): the active Column table's
+  // columns are the .prism importer's "Group_1" flattening of a Prism
+  // nested table. Data-dependent, like the Analysis items — analysisKey
+  // (below) changes with the table data, and this boolean rides the same
+  // effect deps, so the native menu never goes stale (BUG-REPORT #16).
+  const activeTableData = activeTableId ? nodes[activeTableId]?.data : undefined;
+  const isNestedImport =
+    hasTable &&
+    tableType === "column" &&
+    activeTableData !== undefined &&
+    !("error" in nestedImportShape(activeTableData.columns));
   // Linked paste (Prism 11, seq 168): Update and Break act on the active table's link.
   const hasLink = activeTableId ? Boolean(nodes[activeTableId]?.data?.linkedPaste) : false;
   // Wand needs an example: another table with ≥ 1 analysis or graph child.
@@ -312,10 +324,13 @@ export function useAppMenu(doc: DocumentActions) {
             () => latest.current.doc.clearRecents(),
             (entry) => latest.current.doc.openRemoteEntry(entry),
             // TITER-468: New Project opens a tab in this window; Close Tab
-            // asks about the active tab's unsaved changes first.
+            // asks about the active tab's unsaved changes first. Seq 167
+            // B1: New Project routes through Welcome, so the tab opens
+            // with the Welcome dialog over it.
             {
               openTab: () => latest.current.store.openTab(),
               closeActiveTab: () => void latest.current.doc.closeTab(latest.current.store.activeTabId),
+              openWelcome: () => latest.current.doc.openWelcome(),
             },
           ),
           // TITER-468: Cmd+N opens a tab now — a second window comes
@@ -580,6 +595,14 @@ export function useAppMenu(doc: DocumentActions) {
             text: "Convert to Nested…",
             enabled: hasTable && tableType === "column" && !activeTableFrozen,
             action: run((l, id) => l.store.openSelector({ kind: "convert-to-nested", tableId: id })),
+          },
+          {
+            // Imported nested → Nested (seq 305): the .prism importer's
+            // "Group_1" subcolumns regroup into their groups — only when
+            // the active Column table is shaped like one.
+            text: "Convert Imported Nested Table…",
+            enabled: isNestedImport && !activeTableFrozen,
+            action: run((l, id) => l.store.openSelector({ kind: "convert-nested-import", tableId: id })),
           },
           deleteItem("table"),
         ],
@@ -978,6 +1001,7 @@ export function useAppMenu(doc: DocumentActions) {
     hasLink,
     wandAvailable,
     analysisKey,
+    isNestedImport,
     // Round 2 Issue 65: the dep used to be a boolean (null check on the
     // active node id), so switching between two analysis nodes never
     // re-ran this effect and Change Parameters… kept the previous node's

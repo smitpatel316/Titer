@@ -13,7 +13,13 @@
 // to the loader is documented on that component —
 // `requestEnable` → review → `confirmEnable(record, granted, appVersion)`.
 
-import { KNOWN_PERMISSIONS, manifestReviewLines, PERMISSION_DESCRIPTIONS, type PluginManifest, type PluginPermission } from "./manifest";
+import {
+  KNOWN_PERMISSIONS,
+  manifestReviewLines,
+  PERMISSION_DESCRIPTIONS,
+  type PluginManifest,
+  type PluginPermission,
+} from "./manifest";
 
 export { manifestReviewLines };
 
@@ -77,7 +83,11 @@ export function splitGrant(
 
 /** Validate a proposed grant the way `confirmEnable` (loader.ts) does:
  *  every granted permission must be declared by the manifest. Granting
- *  nothing is valid — a plugin may run with no permissions. */
+ *  nothing is valid as a subset — a plugin may run with no permissions
+ *  — but `confirmEnable` still refuses a silent zero-grant enable
+ *  unless the caller passes `{ allowZeroGrants: true }` (2.0.17 L1):
+ *  the review UI passes that only after the user confirms the
+ *  `zeroGrantWarning` below. */
 export function grantSubsetIsValid(
   manifest: PluginManifest,
   granted: readonly PluginPermission[],
@@ -93,4 +103,23 @@ export function grantSubsetIsValid(
     };
   }
   return { ok: true, granted: split.granted };
+}
+
+/** The zero-grant warning for the enable review step (2.0.17 L1): the
+ *  warning text when the manifest declares permissions and none is
+ *  granted — enabling with nothing ticked leaves the plugin unable to
+ *  do anything it asked for, and its first capability call then fails
+ *  (which used to read as a network error). `null` when at least one
+ *  permission is granted, or when the manifest declares nothing — a
+ *  no-permission plugin has no grant to warn about. The warning is a
+ *  UI concern: `grantSubsetIsValid` still says an empty grant is a
+ *  valid subset, and the loader refuses a silent zero-grant enable
+ *  unless the caller passes `{ allowZeroGrants: true }` (loader.ts) —
+ *  the review UI passes that only after the user confirms this warning. */
+export function zeroGrantWarning(manifest: PluginManifest, granted: readonly PluginPermission[]): string | null {
+  if (granted.length > 0 || manifest.permissions.length === 0) return null;
+  return (
+    `No permissions ticked — “${manifest.name}” will be enabled with no permissions, ` +
+    `so it cannot do anything it asked for. Tick at least one permission, or confirm to enable it with none.`
+  );
 }

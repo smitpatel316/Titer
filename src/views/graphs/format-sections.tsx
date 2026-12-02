@@ -2152,6 +2152,18 @@ function ownStyle(context: SectionContext): React.ReactNode {
               { value: "row", label: "Residual vs. row number" },
             ]}
           />
+          <Choice
+            label="Weighting"
+            value={options.residualsWeights ?? "none"}
+            onChange={(residualsWeights) => set({ residualsWeights })}
+            items={[
+              { value: "none", label: "None" },
+              { value: "1/y", label: "1/Y" },
+              { value: "1/y2", label: "1/Y²" },
+              { value: "1/x", label: "1/X" },
+              { value: "1/x2", label: "1/X²" },
+            ]}
+          />
           {points}
         </>
       );

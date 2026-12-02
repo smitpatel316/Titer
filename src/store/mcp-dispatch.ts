@@ -295,6 +295,9 @@ export interface JobDeps {
     /** Rebuild a Column table as Nested (seq 450): each dataset becomes a
      *  group, its rows splitting into `spec`'s subgroups in order. */
     convertTableToNested: (id: string, spec: ConvertToNestedSpec) => void;
+    /** Rebuild an imported Prism nested table as Nested (seq 305): the
+     *  Column table's "Group_1" subcolumns regroup into their groups. */
+    convertNestedImportToNested: (id: string) => void;
     duplicateFamily: (id: string) => void;
     /** Duplicate one sheet, nothing else (seq 236). */
     duplicateNode: (id: string) => void;
@@ -2614,6 +2617,44 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       } catch (err) {
         // The store action's plain-language refusal (rows that don't tile,
         // a bad label) — the job reports it, not a bare throw.
+        throw jobErr(job, err instanceof Error ? err.message : String(err));
+      }
+      await settleAfterDispatch(deps, beforeRevision);
+      const after = deps.getState().nodes[tableId]!;
+      const data = after.data!;
+      return {
+        result: {
+          project_id: job.project_id,
+          table_id: tableId,
+          name: after.name,
+          table_type: TABLES["nested"].label,
+          groups: data.groups ?? 0,
+          subgroups: data.subgroups ?? 0,
+          replicates: data.replicates ?? 0,
+          rows: data.rows.length,
+          data_columns: (data.columns.length ?? 1) - 1,
+        },
+      };
+    }
+    case "convert-nested-import": {
+      const actions = tableActions(job, deps);
+      const tableId = argString(job, job.args, "table_id");
+      const node = tableNode(job, deps.getState(), tableId);
+      if (node.frozen) {
+        throw jobErr(job, `Table “${node.name}” is frozen — unfreeze it before converting it.`);
+      }
+      if (node.tableType !== "column") {
+        throw jobErr(
+          job,
+          `only a Column table converts to Nested — “${node.name}” is a ${TABLES[node.tableType!].label} table.`,
+        );
+      }
+      const beforeRevision = deps.getState().revision;
+      try {
+        actions.convertNestedImportToNested(tableId);
+      } catch (err) {
+        // The store action's plain-language refusal (not an imported
+        // nested shape) — the job reports it, not a bare throw.
         throw jobErr(job, err instanceof Error ? err.message : String(err));
       }
       await settleAfterDispatch(deps, beforeRevision);

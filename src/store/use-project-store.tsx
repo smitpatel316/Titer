@@ -30,7 +30,7 @@ import type { AnalysisParams, AnalysisPickerValue, AnalysisResult, AnalysisType 
 import { resolveAnalysis, type PluginAnalysisResult, type PluginParamValues } from "../plugins";
 import { TABLES } from "../views/tables";
 import type { TableDataFormat } from "../views/tables/table-data-export";
-import { convertColumnToNested, type ConvertToNestedSpec } from "../views/tables/table-data";
+import { convertColumnToNested, convertNestedImportToNested, type ConvertToNestedSpec } from "../views/tables/table-data";
 import { GRAPHS, GRAPH_OPTIONS_BY_TABLE, newGraphOptions } from "../views/graphs";
 import { GRAPH_ANALYSIS_ID_KEYS, type TemplateKind } from "../lib/template";
 import { analysisTitle } from "../stats";
@@ -71,6 +71,9 @@ type Selector =
   | { kind: "saved-layouts"; graphId: string }
   | { kind: "simulate-data"; tableId: string }
   | { kind: "convert-to-nested"; tableId: string }
+  /** Convert an imported Prism nested table back (seq 305): the Column
+   *  table's "Group_1" subcolumns regroup into their groups. */
+  | { kind: "convert-nested-import"; tableId: string }
   // Sample size & power (seq 207): a guided calculator with no table and
   // no project — the selector carries no table id by design.
   | { kind: "sample-size-power" }
@@ -2395,6 +2398,13 @@ interface ProjectActions {
    *  plain-language error when the table is not a Column table, is frozen,
    *  or the rows don't tile into the subgroups. */
   convertTableToNested: (id: string, spec: ConvertToNestedSpec) => void;
+  /** Rebuild an imported Prism nested table as Nested (seq 305): the
+   *  Column table's "Group_1" subcolumns regroup into their groups, the
+   *  rows becoming the replicates. The table's column analyses orphan, in
+   *  the same undo step. Throws a plain-language error when the table is
+   *  not a Column table, is frozen, or isn't shaped like an imported
+   *  nested table. */
+  convertNestedImportToNested: (id: string) => void;
   updateGraph: (id: string, options: GraphOptions) => void;
   /** An item's note (empty: none). */
   setNotes: (id: string, notes: string) => void;
@@ -2806,6 +2816,21 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
           type: "convertTableToNested",
           id,
           data: convertColumnToNested(node.data!, spec),
+          label: "Convert to Nested",
+        });
+      },
+      convertNestedImportToNested: (id) => {
+        const node = activeNow().nodes[id];
+        if (!node || node.type !== "table") throw new Error(`no table with id “${id}” in this project.`);
+        if (node.tableType !== "column")
+          throw new Error(
+            `only a Column table converts to Nested — “${node.name}” is a ${TABLES[node.tableType!].label} table.`,
+          );
+        if (node.frozen) throw new Error(`table “${node.name}” is frozen — unfreeze it before converting it.`);
+        dispatch({
+          type: "convertTableToNested",
+          id,
+          data: convertNestedImportToNested(node.data!),
           label: "Convert to Nested",
         });
       },

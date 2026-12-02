@@ -32,10 +32,10 @@
 //                 imports as Column (today's behaviour, unchanged) — do NOT
 //                 auto-convert OneWay/replicates to nested on a heuristic,
 //                 a plain replicates Column table is far more common than a
-//                 nested one. There is no convert-to-Nested in Titer yet;
-//                 the .prism import report tells the user to make a new
-//                 Nested table and copy the values across. If a distinct
-//                 marker is ever verified, map it here directly.
+//                 nested one. Convert it back with Table ▸ Convert Imported
+//                 Nested Table… (seq 305: each "Group_1" subcolumn regroups
+//                 into its group) or the titer_convert_nested_import tool.
+//                 If a distinct marker is ever verified, map it here directly.
 //   HugeTable → the same as Table: Prism writes a table as `<HugeTable>`
 //                 instead of `<Table>` once it passes 52 subcolumns in a
 //                 data set or 104 data sets (R pzfx 0.2.0 NEWS; pypzfx

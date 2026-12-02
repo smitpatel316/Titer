@@ -88,6 +88,12 @@ struct ProjectWindows {
     count: u32,
     documents: HashMap<String, Document>,
     openings: HashMap<String, Opening>,
+    /// Windows made by File ▸ New Project / New Window (seq 167 B1): the
+    /// shell stamps the label at creation, and the window's page takes the
+    /// stamp once on mount — a stamped window auto-shows Welcome like a
+    /// first window. Only `new_project` stamps; a file open, a session
+    /// restore, a Dock reopen, or an MCP window carries no stamp.
+    new_project_windows: HashSet<String>,
     quitting: bool,
     /// A quit-driven close is in flight: the label of the project window that
     /// has been asked to close, while Titer waits for its answer. While set,
@@ -238,6 +244,14 @@ fn take_opening(window: WebviewWindow, projects: State<Projects>) -> Option<Open
     projects.0.lock().unwrap().openings.remove(window.label())
 }
 
+/// Whether this window was made by File ▸ New Project / New Window (seq 167
+/// B1): the stamp `new_project` held for it, taken once — a second take
+/// answers false, and a window the shell never stamped answers false.
+#[tauri::command]
+fn take_new_project_window(window: WebviewWindow, projects: State<Projects>) -> bool {
+    projects.0.lock().unwrap().new_project_windows.remove(window.label())
+}
+
 /// The window's project file, its unsaved-changes dot (in the close button), and
 /// whether it is blank.
 #[tauri::command]
@@ -297,9 +311,23 @@ async fn open_sample(app: AppHandle, window: WebviewWindow) -> Result<(), String
     open(&app, Some(window.label().into()), opening).map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// File ▸ New Project / New Window (seq 167 B1): a new window, stamped so
+/// its page auto-shows Welcome — the new project routes through Welcome
+/// exactly like a first window, instead of landing on a blank table
+/// directly. Only this path stamps; a restore or Dock reopen makes an
+/// unstamped window.
 #[tauri::command]
 async fn new_project(app: AppHandle) -> Result<(), String> {
-    new_window(&app, None).map_err(|e| e.to_string())
+    let label = {
+        // Bind the state first: locking off the temporary drops it while
+        // the guard still borrows it (E0716) — as `open` does.
+        let state = app.state::<Projects>();
+        let mut projects = state.0.lock().unwrap();
+        let label = projects.reserve(None);
+        projects.new_project_windows.insert(label.clone());
+        label
+    };
+    build_window(&app, label).map_err(|e| e.to_string())
 }
 
 /// File ▸ Open…: the Open panel, then the project opens as `open` decides.
@@ -2647,6 +2675,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             take_opening,
+            take_new_project_window,
             set_document,
             open_projects,
             first_launch_check,
@@ -2786,6 +2815,7 @@ fn main() {
                 let mut projects = state.0.lock().unwrap();
                 projects.documents.remove(&label);
                 projects.openings.remove(&label);
+                projects.new_project_windows.remove(&label);
                 let quitting = projects.quitting;
                 let closing_all = projects.closing_all;
                 // Only the window the quit sequence asked to close advances
