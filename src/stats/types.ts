@@ -751,8 +751,11 @@ export interface PruneRowsParams {
 
 /** The totals "fraction-of-total" divides by (Prism's Fraction of Total):
  *  each value's own column total, its row total (across the chosen data
- *  sets), or the grand total of all the chosen values. */
-export const FRACTION_OF_TOTAL_TOTALS = ["column", "row", "grand"] as const;
+ *  sets), or the grand total of all the chosen values — or "all": all three
+ *  at once, one combined grid per column with the three fractions side by
+ *  side (seq 344). That grid mixes denominators, so it is not a single
+ *  analysable data set: its results tab is red, and it carries no CI. */
+export const FRACTION_OF_TOTAL_TOTALS = ["column", "row", "grand", "all"] as const;
 export type FractionOfTotalTotal = (typeof FRACTION_OF_TOTAL_TOTALS)[number];
 
 /** Whether "fraction-of-total" reports fractions (0 to 1) or percentages
@@ -2460,7 +2463,11 @@ export interface GoodnessOfFitCategoryRow {
  *  is the X value at that row (XY tables only). `ciLow`/`ciHigh` are the
  *  95% CI of the proportion, in the same units as `value`, when the analysis
  *  asked for one — null when the value is not a proportion of its total
- *  (below 0, or above the total), or when the value itself is blank. */
+ *  (below 0, or above the total), or when the value itself is blank.
+ *  With `totalBy: "all"` (seq 344) the same original is also divided by
+ *  its row total (`rowValue`, blank when that total is 0) and by the grand
+ *  total (`grandValue`, blank when that total is 0), so one row carries all
+ *  three fractions at once; each blanks independently of the others. */
 export interface FractionOfTotalRow {
   row: string;
   x?: number | null;
@@ -2469,6 +2476,14 @@ export interface FractionOfTotalRow {
   value: number | null;
   ciLow?: number | null;
   ciHigh?: number | null;
+  /** The row total across the chosen data sets ("all" mode only). */
+  rowTotal?: number | null;
+  /** The original as a fraction of its row total ("all" mode only). */
+  rowValue?: number | null;
+  /** The grand total of all the chosen values ("all" mode only). */
+  grandTotal?: number | null;
+  /** The original as a fraction of the grand total ("all" mode only). */
+  grandValue?: number | null;
 }
 
 /** One column's divided values ("fraction-of-total"): the total divided by
@@ -2476,10 +2491,14 @@ export interface FractionOfTotalRow {
  *  fractions or percentages, and which 95% CI of each proportion they
  *  carry (`ci`, "none" when the analysis asked for none). In row-total
  *  mode each row has its own total, so `total` is null and every row
- *  carries its own. */
+ *  carries its own. `totalBy` names the mode; it is absent on results
+ *  stored before 2.0.19, which read as a single-total grid. In "all" mode
+ *  (seq 344) `total` is the column total and every row also carries its
+ *  row-total and grand-total fractions. */
 export interface FractionOfTotalColumn {
   column: string;
   total: number | null;
+  totalBy?: FractionOfTotalTotal;
   format: FractionOfTotalFormat;
   ci: FractionOfTotalCI;
   rows: FractionOfTotalRow[];

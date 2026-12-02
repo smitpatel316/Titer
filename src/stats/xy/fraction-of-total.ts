@@ -36,7 +36,7 @@ export async function runFractionOfTotal(
   titles: (string | null)[],
 ): Promise<AnalysisOutcome> {
   const totalBy: FractionOfTotalTotal = params?.totalBy ?? "column";
-  if (!["column", "row", "grand"].includes(totalBy))
+  if (!["column", "row", "grand", "all"].includes(totalBy))
     return { error: `Unknown total to divide by: “${totalBy}”.` };
   const format: FractionOfTotalFormat = params?.format ?? "fraction";
   if (!["fraction", "percent"].includes(format))
@@ -44,6 +44,13 @@ export async function runFractionOfTotal(
   const ci: FractionOfTotalCI = params?.ci ?? "none";
   if (!["none", "wilson", "clopper-pearson"].includes(ci))
     return { error: `Unknown confidence interval: “${ci}”.` };
+  // Seq 344: a 95% CI belongs to one proportion against one total, so the
+  // combined all-three-totals grid carries none — asking for one is
+  // refused instead of silently dropping it.
+  if (totalBy === "all" && ci !== "none")
+    return {
+      error: "Confidence intervals are not available with all three totals — run each total separately for a 95% CI.",
+    };
   const xCol = params?.x ? columns.find((c) => c.name === params.x) : undefined;
 
   // The columns to divide: the wizard's choice, or every numeric column
@@ -62,10 +69,11 @@ export async function runFractionOfTotal(
 
   // The totals, resolved once: a column's own sum, the grand sum of every
   // chosen value, or — for row totals — each row's sum across the chosen
-  // columns (only the values present in that row count).
+  // columns (only the values present in that row count). "All" needs the
+  // row totals too, beside the column and grand totals.
   const grandTotal = sum(targets.flatMap((c) => c.values));
   const rowTotals = new Map<number, number>();
-  if (totalBy === "row") {
+  if (totalBy === "row" || totalBy === "all") {
     const rows = [...new Set(targets.flatMap((c) => c.rows))];
     for (const r of rows)
       rowTotals.set(
@@ -78,12 +86,22 @@ export async function runFractionOfTotal(
   let blank = 0;
   let ciBlank = 0;
   const fractions: FractionOfTotalColumn[] = targets.map((col) => {
-    const columnTotal = totalBy === "column" ? sum(col.values) : totalBy === "grand" ? grandTotal : null;
+    const columnTotal =
+      totalBy === "row" ? null : totalBy === "grand" ? grandTotal : sum(col.values);
     const rows: FractionOfTotalRow[] = col.rows.map((r) => {
       const total = totalBy === "row" ? rowTotals.get(r)! : columnTotal!;
       const original = col.byRow[r]!;
       const value = total === 0 ? null : (original / total) * scale;
       if (value === null) blank += 1;
+      // "All" (seq 344): the same original against its row total and the
+      // grand total as well — each fraction blanks only when its own total
+      // is 0, counted on its own.
+      const rowTotal = totalBy === "all" ? rowTotals.get(r)! : undefined;
+      const rowValue =
+        totalBy === "all" ? (rowTotal === 0 ? null : (original / rowTotal!) * scale) : undefined;
+      if (rowValue === null) blank += 1;
+      const grandValue = totalBy === "all" ? (grandTotal === 0 ? null : (original / grandTotal) * scale) : undefined;
+      if (grandValue === null) blank += 1;
       // The CI is of the proportion original/total, in the result's units
       // (fractions or percentages, like `value`). It needs a real
       // proportion: a value below 0, or above the total it was divided by
@@ -103,9 +121,10 @@ export async function runFractionOfTotal(
         total,
         value,
         ...(ci !== "none" ? { ciLow, ciHigh } : {}),
+        ...(totalBy === "all" ? { rowTotal, rowValue, grandTotal, grandValue } : {}),
       };
     });
-    return { column: col.name, total: columnTotal, format, ci, rows };
+    return { column: col.name, total: columnTotal, totalBy, format, ci, rows };
   });
 
   // Descriptives of the fractions (or percentages), not the originals. A
@@ -129,10 +148,21 @@ export async function runFractionOfTotal(
 
   const unit = format === "percent" ? "percentage" : "fraction";
   const totalWord =
-    totalBy === "column" ? "its column total" : totalBy === "row" ? "its row total" : "the grand total";
-  const stats =
     totalBy === "column"
-      ? fractions.map((c) => ({ label: `Total for “${c.column}”`, value: c.total }))
+      ? "its column total"
+      : totalBy === "row"
+        ? "its row total"
+        : totalBy === "grand"
+          ? "the grand total"
+          : "all three totals";
+  // "All" carries the column totals and the grand total: the row totals
+  // live on the rows themselves, one per row.
+  const stats =
+    totalBy === "column" || totalBy === "all"
+      ? [
+          ...fractions.map((c) => ({ label: `Total for “${c.column}”`, value: c.total })),
+          ...(totalBy === "all" ? [{ label: "Grand total", value: grandTotal }] : []),
+        ]
       : totalBy === "grand"
         ? [{ label: "Grand total", value: grandTotal }]
         : [];
@@ -141,11 +171,13 @@ export async function runFractionOfTotal(
       ? `Column totals — ${fractions.map((c) => `${c.column}: ${c.total}`).join("; ")}. `
       : totalBy === "grand"
         ? `Grand total: ${grandTotal}. `
-        : "";
+        : totalBy === "all"
+          ? `Column totals — ${fractions.map((c) => `${c.column}: ${c.total}`).join("; ")}. Grand total: ${grandTotal}. `
+          : "";
   const ciName = ci === "wilson" ? "Wilson/Brown" : ci === "clopper-pearson" ? "Clopper–Pearson" : null;
   return {
     testType: "fraction-of-total",
-    subtitle: `Fraction of total (${totalBy} total, as ${format === "percent" ? "percentages" : "fractions"})${ciName ? ` — 95% CI of each proportion (${ciName})` : ""}`,
+    subtitle: `Fraction of total (${totalBy === "all" ? "all three totals" : `${totalBy} total`}, as ${format === "percent" ? "percentages" : "fractions"})${ciName ? ` — 95% CI of each proportion (${ciName})` : ""}`,
     stats,
     groups,
     notes:

@@ -35083,6 +35083,298 @@ check("fraction of total leaves the CI blank for a value that is not a proportio
   ok(out.notes.includes("not a proportion"));
 });
 
+// Fraction of total, seq 344: "all three totals" divides each value by its
+// column total, its row total, AND the grand total at once — one combined
+// grid per column, with all three fractions side by side. That grid mixes
+// denominators, so it is not a single analysable data set: the results view
+// marks its tab red (not graphable/analyzable). A 95% CI belongs to one
+// proportion against one total, so the combined grid carries none — asking
+// for one is refused instead of silently dropping it.
+check("fraction of total divides each value by all three totals at once (seq 344)", async () => {
+  const table: TableData = {
+    columns: ["Title", "Time", "Y1", "Y2"],
+    rows: [
+      ["", "0", "10", "30"],
+      ["", "1", "30", "20"],
+    ],
+  };
+  // Column totals: Y1 = 40, Y2 = 50; row totals: 40, 50; grand total 90.
+  const out = await runAnalysis("fraction-of-total", table, {
+    ys: ["Y1", "Y2"],
+    x: "Time",
+    totalBy: "all",
+    format: "fraction",
+  });
+  if ("error" in out) throw new Error(out.error);
+  strictEqual(out.testType, "fraction-of-total");
+  deepStrictEqual(
+    out.fractionsOfTotal?.map((c) => [c.column, c.total, c.totalBy, c.format]),
+    [
+      ["Y1", 40, "all", "fraction"],
+      ["Y2", 50, "all", "fraction"],
+    ],
+  );
+  // `value` is the fraction of the column total; `rowValue` / `grandValue`
+  // are the same original against the row / grand totals.
+  deepStrictEqual(
+    out.fractionsOfTotal?.[0].rows.map((r) => [r.x, r.original, r.total, r.value, r.rowTotal, r.rowValue, r.grandTotal, r.grandValue]),
+    [
+      [0, 10, 40, 0.25, 40, 0.25, 90, 10 / 90],
+      [1, 30, 40, 0.75, 50, 0.6, 90, 30 / 90],
+    ],
+  );
+  deepStrictEqual(
+    out.fractionsOfTotal?.[1].rows.map((r) => [r.value, r.rowValue, r.grandValue]),
+    [
+      [0.6, 0.75, 30 / 90],
+      [0.4, 0.4, 20 / 90],
+    ],
+  );
+  // The stats carry the column totals and the grand total; the descriptives
+  // are of the column-total fractions (the `value` column).
+  deepStrictEqual(out.stats.map((s) => [s.label, s.value]), [
+    ["Total for “Y1”", 40],
+    ["Total for “Y2”", 50],
+    ["Grand total", 90],
+  ]);
+  deepStrictEqual(
+    out.groups.map((g) => [g.name, g.mean, g.n]),
+    [
+      ["Y1", 0.5, 2],
+      ["Y2", 0.5, 2],
+    ],
+  );
+  ok(out.notes.includes("all three totals"));
+  ok(out.subtitle?.includes("all three totals"));
+  // A zero total blanks only that total's fraction, not the row.
+  const zeros: TableData = {
+    columns: ["Title", "Time", "Y1", "Y2"],
+    rows: [
+      ["", "0", "5", "10"],
+      ["", "1", "-5", "10"],
+    ],
+  };
+  const zeroed = await runAnalysis("fraction-of-total", zeros, {
+    ys: ["Y1", "Y2"],
+    x: "Time",
+    totalBy: "all",
+    format: "fraction",
+  });
+  if ("error" in zeroed) throw new Error(zeroed.error);
+  // Y1 sums to 0, so its column-total fractions are blank; the row and
+  // grand fractions still divide by their own (nonzero) totals.
+  deepStrictEqual(
+    zeroed.fractionsOfTotal?.[0].rows.map((r) => [r.value, r.rowValue, r.grandValue]),
+    [
+      [null, 5 / 15, 5 / 20],
+      [null, -5 / 5, -5 / 20],
+    ],
+  );
+  ok(zeroed.notes.includes("2 values are blank"));
+  // A CI with all three totals is refused, not silently dropped.
+  deepStrictEqual(
+    await runAnalysis("fraction-of-total", table, {
+      ys: ["Y1"],
+      x: "Time",
+      totalBy: "all",
+      format: "fraction",
+      ci: "wilson",
+    }),
+    { error: "Confidence intervals are not available with all three totals — run each total separately for a 95% CI." },
+  );
+  // The wizard offers all three totals, and finishes with it.
+  const wizard = WIZARDS["fraction-of-total"]!;
+  const read = readTable(table);
+  const totalBy = wizard.questions({}, read, "xy").find((q) => (q as Question).id === "totalBy") as Question;
+  if (totalBy.kind !== "choice") throw new Error("totalBy is not a choice question");
+  deepStrictEqual(
+    totalBy.options.map((o) => o.value),
+    ["column", "row", "grand", "all"],
+  );
+  deepStrictEqual(wizard.finish({ ys: ["Y1"], totalBy: "all", format: "percent" }, read, "xy"), {
+    type: "fraction-of-total",
+    params: { ys: ["Y1"], x: "Time", totalBy: "all", format: "percent" },
+  });
+});
+
+// Analysis results tabs (seq 344): Prism shows a multi-table result as
+// tabs — one per table, in report order. A tab is green when its table is
+// a row-wise data grid that can be graphed or fed to another analysis, red
+// when it is a statistical summary (or a mixed-denominator grid, like
+// fraction-of-total over all three totals). Curve-coordinate and residual
+// tabs start hidden, shown again from the tab list.
+check("analysis results show multi-table results as tabs, red or green by graphability (seq 344)", async () => {
+  const { resultTabs, defaultHiddenTabIds, toggleHiddenTab, cycleTabIndex } = await import(
+    "../src/views/analyses/analysis-results-view"
+  );
+  // A curve fit: best-fit values, curve coordinates, residuals, and the
+  // fitted curve itself, plus a transformed column and an all-totals
+  // fraction grid — in report order, not grouped by kind.
+  const result = {
+    testType: "nonlinear-regression",
+    stats: [{ label: "R squared", value: 0.99 }],
+    groups: [],
+    notes: "",
+    fit: { sets: ["A"], rows: [{ label: "Bmax", values: [1] }] },
+    transformed: [{ column: "A", label: "log", values: [0, 1], original: [1, 10] }],
+    fractionsOfTotal: [
+      {
+        column: "A",
+        total: 10,
+        totalBy: "all",
+        format: "fraction",
+        ci: "none",
+        rows: [
+          { row: "Row 1", original: 4, total: 10, value: 0.4, rowTotal: 4, rowValue: 1, grandTotal: 10, grandValue: 0.4 },
+        ],
+      },
+    ],
+    residuals: [{ row: 1, observed: 1, fitted: 1, residual: 0, standardized: 0, leverage: 0, cooks: 0 }],
+    fitted: [{ x: 0, observed: 1, y: 1 }],
+    generatedCurves: { x: [0, 1], curves: [{ label: "Curve", y: [1, 2] }] },
+  } as unknown as AnalysisResult;
+  deepStrictEqual(
+    resultTabs(result).map((t) => [t.id, t.title, t.graphable, t.hiddenByDefault]),
+    [
+      ["best-fit", "Best-fit values", false, false],
+      ["transformed-A", "Transformed values — log(A)", true, false],
+      ["statistics", "Statistics", false, false],
+      ["fraction-A", "Fraction of total — A (all three totals)", false, false],
+      ["residuals", "Residuals", true, true],
+      ["fitted", "Fitted values and residuals", true, true],
+      ["generated-curves", "Generated curves", true, true],
+    ],
+  );
+  // The same fraction grid over one total is a green, analysable data grid.
+  const single = {
+    testType: "fraction-of-total",
+    stats: [],
+    groups: [],
+    notes: "",
+    fractionsOfTotal: [
+      {
+        column: "A",
+        total: 10,
+        totalBy: "column",
+        format: "fraction",
+        ci: "none",
+        rows: [{ row: "Row 1", original: 4, total: 10, value: 0.4 }],
+      },
+    ],
+  } as unknown as AnalysisResult;
+  deepStrictEqual(
+    resultTabs(single).map((t) => [t.id, t.graphable, t.hiddenByDefault]),
+    [["fraction-A", true, false]],
+  );
+  // A result predating the totalBy field (a stored file from before 2.0.19)
+  // reads as a single-total grid: green, not red.
+  const legacy = {
+    testType: "fraction-of-total",
+    stats: [],
+    groups: [],
+    notes: "",
+    fractionsOfTotal: [
+      { column: "A", total: 10, format: "fraction", ci: "none", rows: [{ row: "Row 1", original: 4, total: 10, value: 0.4 }] },
+    ],
+  } as unknown as AnalysisResult;
+  strictEqual(resultTabs(legacy)[0]!.graphable, true);
+  // Only the curve-coordinate and residual tabs start hidden.
+  deepStrictEqual(defaultHiddenTabIds(resultTabs(result)), ["residuals", "fitted", "generated-curves"]);
+  deepStrictEqual(defaultHiddenTabIds(resultTabs(single)), []);
+  // Hiding and showing again is a pure toggle of the hidden list.
+  deepStrictEqual(toggleHiddenTab([], "fitted"), ["fitted"]);
+  deepStrictEqual(toggleHiddenTab(["fitted", "residuals"], "fitted"), ["residuals"]);
+  deepStrictEqual(toggleHiddenTab(["residuals"], "fitted"), ["residuals", "fitted"]);
+  // Cycling wraps around both ends.
+  strictEqual(cycleTabIndex(0, 3, -1), 2);
+  strictEqual(cycleTabIndex(2, 3, 1), 0);
+  strictEqual(cycleTabIndex(1, 3, 1), 2);
+  strictEqual(cycleTabIndex(1, 3, -1), 0);
+  strictEqual(cycleTabIndex(0, 1, 1), 0);
+});
+
+// The tab strip itself (seq 344): the visible tabs render as buttons in a
+// tablist, red tabs with a red border and green tabs with a green one; a
+// hidden-by-default tab is absent from the strip but listed — unchecked —
+// in the Tabs checklist; only the active tab's table is in the markup, so a
+// long result no longer renders every table at once. A single-table result
+// has no strip at all and renders exactly as before.
+check("analysis results tab strip renders tabs, hides curve/residual tabs, and marks red tabs (seq 344)", () => {
+  const result = {
+    testType: "nonlinear-regression",
+    stats: [{ label: "R squared", value: 0.99 }],
+    groups: [],
+    notes: "",
+    fit: { sets: ["A"], rows: [{ label: "Bmax", values: [1] }] },
+    transformed: [{ column: "A", label: "log", values: [0, 1], original: [1, 10] }],
+    fractionsOfTotal: [
+      {
+        column: "A",
+        total: 10,
+        totalBy: "all",
+        format: "fraction",
+        ci: "none",
+        rows: [
+          { row: "Row 1", original: 4, total: 10, value: 0.4, rowTotal: 4, rowValue: 1, grandTotal: 10, grandValue: 0.4 },
+        ],
+      },
+    ],
+    residuals: [{ row: 1, observed: 1, fitted: 1, residual: 0, standardized: 0, leverage: 0, cooks: 0 }],
+    fitted: [{ x: 0, observed: 1, y: 1 }],
+  } as unknown as AnalysisResult;
+  const html = renderToStaticMarkup(createElement(AnalysisResultsView, { result }));
+  ok(html.includes('role="tablist"'), "multi-table results render a tab strip");
+  // The visible tabs are in the strip, in report order; the
+  // curve-coordinate and residual tabs are not.
+  for (const id of ["best-fit", "transformed-A", "statistics", "fraction-A"])
+    ok(html.includes(`data-result-tab="${id}"`), `strip is missing tab ${id}`);
+  for (const id of ["residuals", "fitted"])
+    ok(!html.includes(`data-result-tab="${id}"`), `hidden-by-default tab ${id} is in the strip`);
+  // …but the checklist lists every tab, hidden ones unchecked.
+  for (const id of ["best-fit", "transformed-A", "statistics", "fraction-A", "residuals", "fitted"])
+    ok(html.includes(`data-tab-check="${id}"`), `checklist is missing tab ${id}`);
+  const tabButton = (id: string) => html.match(new RegExp(`<button[^>]*data-result-tab="${id}"[^>]*>`))?.[0] ?? "";
+  ok(tabButton("fraction-A").includes("result-tab-red"), "the all-totals fraction tab has a red border");
+  ok(!tabButton("fraction-A").includes("result-tab-green"), "the all-totals fraction tab must not be green");
+  ok(tabButton("transformed-A").includes("result-tab-green"), "a data-grid tab has a green border");
+  ok(tabButton("best-fit").includes("result-tab-red"), "a summary tab has a red border");
+  // Each tab carries its own hide (×) button, and the strip has the Tabs
+  // checklist toggle.
+  ok(html.includes('data-hide-tab="best-fit"'), "tabs have no hide button");
+  ok(html.includes("data-tabs-menu"), "the strip has no Tabs checklist toggle");
+  // Only the active tab — the first visible one, Best-fit values — renders
+  // its table; the other tables are not in the markup at all.
+  ok(html.includes("Bmax"), "the active tab's table is missing");
+  ok(!html.includes("R squared"), "a non-active tab's table rendered anyway");
+  // The fitted tab's title is in the checklist, so the table's absence is
+  // pinned on its heading, not on the bare title string.
+  ok(
+    !html.includes('<h3 class="text-strong">Fitted values and residuals</h3>'),
+    "a hidden tab's table rendered anyway",
+  );
+  // A single-table result renders with no strip, exactly as before.
+  const single = {
+    testType: "descriptive-statistics",
+    stats: [{ label: "R squared", value: 0.5 }],
+    groups: [],
+    notes: "",
+  } as unknown as AnalysisResult;
+  const singleHtml = renderToStaticMarkup(createElement(AnalysisResultsView, { result: single }));
+  ok(!singleHtml.includes('role="tablist"'), "a single-table result must not render a tab strip");
+  ok(singleHtml.includes("R squared"), "a single-table result must still render its table");
+});
+
+// Keyboard cycling (seq 344): Ctrl+Tab / Ctrl+Shift+Tab cycles the tabs on
+// any platform, and Cmd+[ / Cmd+] does the same on macOS. The wrap itself
+// is pinned above on cycleTabIndex; this pins the wiring in the view.
+check("analysis results tabs cycle with Ctrl+Tab and Cmd+[ / ] (seq 344)", () => {
+  const source = readFileSync("src/views/analyses/analysis-results-view.tsx", "utf8");
+  ok(/ctrlKey/.test(source) && /key === "Tab"/.test(source), "the view must handle Ctrl+Tab");
+  ok(/shiftKey/.test(source), "Ctrl+Shift+Tab must cycle backwards");
+  ok(/metaKey/.test(source) && /key === "\["/.test(source) && /key === "\]"/.test(source), "the view must handle Cmd+[ / ]");
+  ok(source.includes("cycleTabIndex"), "the key handler must cycle through the visible tabs");
+});
+
 // Row means / totals (v2): each row summarised across its data sets — total,
 // mean, SD, SEM, median, t-based 95% CI of the mean, %CV, geometric mean,
 // min, max, quartiles, 10th/90th percentiles, geometric SD and 95% CI of
