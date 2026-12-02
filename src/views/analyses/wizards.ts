@@ -3933,6 +3933,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           ["column", "Its column total — each value as a share of its data set"],
           ["row", "Its row total — each value as a share of its row"],
           ["grand", "The grand total — each value as a share of all the chosen values"],
+          ["all", "All three totals — each value as a share of its column total, its row total, and the grand total, side by side"],
         ]),
         choice("format", "Show the result as…", [
           ["fraction", "Fractions (0 to 1)"],
