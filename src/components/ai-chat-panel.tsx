@@ -381,7 +381,7 @@ function ProviderConnection({ chat, connected }: { chat: AiChatContextValue; con
             </button>
           )}
           <p className="text-small text-secondary">
-            The key stays in memory until you disconnect or close this window.
+            The key is stored in your OS keychain and reconnects automatically until you disconnect.
           </p>
         </form>
       )}

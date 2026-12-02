@@ -32,6 +32,7 @@ import type {
   ChatEvents,
   ChatHandle,
   ChatMessage,
+  HostedRestore,
   OllamaStatus,
 } from "./lib/ollama";
 
@@ -914,6 +915,25 @@ export class TauriAiTransport implements AiChatTransport {
 
   disconnectHosted(provider: HostedAiProviderId): Promise<void> {
     return invoke<void>("ai_disconnect_hosted", { provider });
+  }
+
+  async restoreHosted(): Promise<HostedRestore | null> {
+    const raw = await invoke<{
+      provider: HostedAiProviderId;
+      models: string[];
+      model: string | null;
+      allow_hosted: boolean;
+    } | null>("ai_restore_hosted");
+    if (raw === null) return null;
+    return { provider: raw.provider, models: raw.models, model: raw.model, allowHosted: raw.allow_hosted };
+  }
+
+  setHostedConsent(allowed: boolean): Promise<void> {
+    return invoke<void>("ai_set_hosted_consent", { allowHosted: allowed });
+  }
+
+  setHostedModel(model: string | null): Promise<void> {
+    return invoke<void>("ai_set_hosted_model", { model });
   }
 
   async chat(

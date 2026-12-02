@@ -48,6 +48,7 @@ import {
   type ChatEvents,
   type ChatHandle,
   type ChatMessage,
+  type HostedRestore,
   type OllamaStatus,
 } from "../src/lib/ollama";
 import { AiChatSession } from "../src/lib/ai-chat-session";
@@ -63691,6 +63692,25 @@ class MockAiTransport implements AiChatTransport {
     this.calls.push(`disconnect:${provider}`);
   }
 
+  restoreResult: HostedRestore | null = null;
+  lastConsent: boolean | null = null;
+  lastHostedModel: string | null | undefined;
+
+  async restoreHosted(): Promise<HostedRestore | null> {
+    this.calls.push("restore");
+    return this.restoreResult;
+  }
+
+  async setHostedConsent(allowed: boolean): Promise<void> {
+    this.calls.push(`consent:${allowed}`);
+    this.lastConsent = allowed;
+  }
+
+  async setHostedModel(model: string | null): Promise<void> {
+    this.calls.push(`hosted-model:${model}`);
+    this.lastHostedModel = model;
+  }
+
   lastProvider: string | null = null;
   lastAllowHosted: boolean | undefined;
 
@@ -63989,6 +64009,75 @@ check("seq 462 hosted chat requires consent and never forwards another provider 
   strictEqual(session.getSnapshot().connection, "idle");
   await session.connect("invalid");
   ok(!session.getSnapshot().error?.includes("credential must never reach"));
+});
+
+// 2.0.18 persist: a hosted connection stored by an earlier session
+// restores without re-pasting the key — provider, models, selected
+// model and consent come back, history stays empty, and no message
+// may be sent without the restored consent. Consent and model changes
+// are written back through the transport, so a relaunch restores the
+// latest choice; with nothing stored the session stays idle.
+check("2.0.18 persist: a stored hosted connection restores with its consent and model", async () => {
+  const empty = new MockAiTransport();
+  const idle = mockAiSession(empty);
+  await idle.restoreHosted();
+  strictEqual(idle.getSnapshot().connection, "idle");
+  strictEqual(idle.getSnapshot().provider, "ollama-local");
+
+  const transport = new MockAiTransport();
+  transport.restoreResult = {
+    provider: "openai",
+    models: ["openai-mock"],
+    model: "openai-mock",
+    allowHosted: true,
+  };
+  const session = mockAiSession(transport);
+  await session.restoreHosted();
+  const snap = session.getSnapshot();
+  strictEqual(snap.connection, "hosted");
+  strictEqual(snap.provider, "openai");
+  deepStrictEqual(snap.models, ["openai-mock"]);
+  strictEqual(snap.selectedModel, "openai-mock");
+  strictEqual(snap.allowHosted, true);
+  deepStrictEqual(snap.messages, []);
+  // Restored consent gates Send: the stored choice is respected, not
+  // bypassed, and the key was never involved — restore made one call
+  // and no connect call.
+  ok(transport.calls.includes("restore"));
+  ok(!transport.calls.some((call) => call.startsWith("connect:")));
+  await session.send("Explain this");
+  strictEqual(transport.lastProvider, "openai");
+  strictEqual(transport.lastAllowHosted, true);
+  // Toggling consent and picking a model write back through the
+  // transport, so the next launch restores the latest choice.
+  session.setAllowHosted(false);
+  strictEqual(transport.lastConsent, false);
+  session.setAllowHosted(true);
+  strictEqual(transport.lastConsent, true);
+  session.selectModel(null);
+  strictEqual(transport.lastHostedModel, null);
+  session.selectModel("openai-mock");
+  strictEqual(transport.lastHostedModel, "openai-mock");
+  // A second restore is a no-op (StrictMode mounts twice).
+  await session.restoreHosted();
+  strictEqual(transport.calls.filter((call) => call === "restore").length, 1);
+  // Opening a project after restore (what launch does) discards the
+  // conversation but keeps the restored connection and consent.
+  session.setProjectKey("untitled:t2");
+  strictEqual(session.getSnapshot().connection, "hosted");
+  strictEqual(session.getSnapshot().allowHosted, true);
+  deepStrictEqual(session.getSnapshot().messages, []);
+
+  // Without consent restored, Send stays blocked until the checkbox.
+  const withheld = new MockAiTransport();
+  withheld.restoreResult = { provider: "openai", models: ["openai-mock"], model: "openai-mock", allowHosted: false };
+  const gated = mockAiSession(withheld);
+  await gated.restoreHosted();
+  strictEqual(gated.getSnapshot().connection, "hosted");
+  strictEqual(gated.getSnapshot().allowHosted, false);
+  await gated.send("This must not go out");
+  strictEqual(withheld.lastProvider, null);
+  ok(gated.getSnapshot().error !== null, "send without restored consent sets an error");
 });
 
 check("seq 462 storage: no transcript reaches project storage or logs", async () => {

@@ -85,6 +85,17 @@ pub async fn ai_connect_hosted(
         return Err("The project window closed.".into());
     }
     windows.hosted.insert(window.label().to_string(), HostedConnection { provider, auth, models: models.clone() });
+    // Persist so the connection survives an app restart (2.0.18). The
+    // store write is best-effort: a refused keychain must not break a
+    // connect that already succeeded in memory.
+    save_stored_connection(&StoredHostedConnection {
+        version: 1,
+        provider,
+        api_key: key.to_string(),
+        models: models.clone(),
+        model: None,
+        allow_hosted: false,
+    });
     Ok(models)
 }
 
@@ -95,6 +106,194 @@ pub fn ai_disconnect_hosted(window: WebviewWindow, provider: AiProvider) {
             windows.hosted.remove(window.label());
         }
     }
+    // Disconnect forgets the connection everywhere, including the
+    // keychain record — otherwise a relaunch would restore a
+    // connection the user explicitly ended.
+    delete_stored_connection();
+}
+
+/// What `ai_restore_hosted` returns: everything the panel needs to show
+/// Connected, never the stored key — the frontend must never receive
+/// the key value back.
+#[derive(Serialize)]
+pub struct HostedRestore {
+    provider: AiProvider,
+    models: Vec<String>,
+    model: Option<String>,
+    allow_hosted: bool,
+}
+
+/// Restore the stored hosted connection into this window's memory, if
+/// one is stored and still validates. `None` when nothing is stored,
+/// or when the stored record no longer validates (a bad record is
+/// discarded so the panel falls back to the key form).
+#[tauri::command]
+pub fn ai_restore_hosted(window: WebviewWindow) -> Result<Option<HostedRestore>, String> {
+    let Some(record) = read_stored_connection() else { return Ok(None) };
+    if window.app_handle().get_webview_window(window.label()).is_none() {
+        return Err("The project window closed.".into());
+    }
+    let restore = HostedRestore {
+        provider: record.provider,
+        models: record.models.clone(),
+        model: record.model.clone(),
+        allow_hosted: record.allow_hosted,
+    };
+    if let Ok(mut windows) = window_chats().lock() {
+        windows.hosted.insert(
+            window.label().to_string(),
+            HostedConnection {
+                provider: record.provider,
+                auth: AuthData::from_single(&record.api_key),
+                models: record.models,
+            },
+        );
+    }
+    Ok(Some(restore))
+}
+
+/// Persist the consent checkbox for the stored connection. A no-op
+/// when nothing is stored, or when this window has no hosted
+/// connection for the stored provider.
+#[tauri::command]
+pub fn ai_set_hosted_consent(window: WebviewWindow, allow_hosted: bool) -> Result<(), String> {
+    update_stored_connection(&window, |record| record.allow_hosted = allow_hosted);
+    Ok(())
+}
+
+/// Persist the selected model for the stored connection (`None`
+/// clears it). A model must be a supported text model for the
+/// provider and one of the models this window connected with; anything
+/// else is ignored so a stale selection can never be stored.
+#[tauri::command]
+pub fn ai_set_hosted_model(window: WebviewWindow, model: Option<String>) -> Result<(), String> {
+    update_stored_connection(&window, |record| match model {
+        None => record.model = None,
+        Some(model) => {
+            let valid = record.provider.is_text_model(&model)
+                && window_chats()
+                    .lock()
+                    .ok()
+                    .and_then(|windows| windows.hosted.get(window.label()).cloned())
+                    .is_some_and(|connection| {
+                        connection.provider == record.provider && connection.models.iter().any(|name| name == &model)
+                    });
+            if valid {
+                record.model = Some(model);
+            }
+        }
+    });
+    Ok(())
+}
+
+// ── Persisted hosted connection (2.0.18) ─────────────────────────────
+// The hosted connection used to live only in window memory, so quitting
+// the app dropped it and the key had to be re-pasted every launch. It
+// now lives in the EXISTING secure storage from seq 465 R3 — the OS
+// keychain via `cloud::plugin_secure_*` (service
+// `net.smitpatel.helix.plugin-storage`), one entry under the reserved
+// first-party plugin id `titer.ai-chat`. The `titer.` prefix is reserved
+// for first-party plugins (manifest.ts admits only `titer.labforge`),
+// so no marketplace plugin can claim this id and read the entry. The
+// key never touches a plaintext file, localStorage, a log, or an error
+// message; only this module ever reads the stored value, and the
+// restore command returns provider, models, model and consent — never
+// the key.
+//
+// One record, not one per provider: the panel holds a single hosted
+// connection at a time, and connecting to another provider overwrites
+// it. Chat history stays session-only and is never persisted here.
+
+/// Keychain namespace for the AI Chat record (see above).
+const PERSIST_PLUGIN_ID: &str = "titer.ai-chat";
+/// Keychain key for the AI Chat record (see above).
+const PERSIST_KEY: &str = "hosted-connection";
+
+/// The stored hosted connection, as serialized in the keychain.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+struct StoredHostedConnection {
+    version: u32,
+    provider: AiProvider,
+    api_key: String,
+    models: Vec<String>,
+    model: Option<String>,
+    allow_hosted: bool,
+}
+
+/// Serialize a stored connection. Pure, so the round-trip is testable
+/// without touching the OS keychain.
+fn encode_stored_connection(record: &StoredHostedConnection) -> String {
+    serde_json::to_string(record).unwrap_or_default()
+}
+
+/// Parse and validate a stored connection. `None` for anything
+/// malformed, stale, or no longer a supported free-only text model —
+/// the caller discards such a record and falls back to the key form.
+fn decode_stored_connection(raw: &str) -> Option<StoredHostedConnection> {
+    let record: StoredHostedConnection = serde_json::from_str(raw).ok()?;
+    if record.version != 1
+        || record.api_key.is_empty()
+        || record.api_key.len() > 4096
+        || record.api_key.chars().any(char::is_whitespace)
+        || record.provider == AiProvider::Ollama
+        || record.models.is_empty()
+        || !record.models.iter().all(|name| record.provider.is_text_model(name))
+    {
+        return None;
+    }
+    match &record.model {
+        Some(model) if !record.provider.is_text_model(model) || !record.models.contains(model) => return None,
+        _ => {}
+    }
+    Some(record)
+}
+
+/// Read the stored connection. A malformed record is deleted on sight
+/// so it can never be retried into a broken restore.
+fn read_stored_connection() -> Option<StoredHostedConnection> {
+    let raw = crate::cloud::plugin_secure_get(PERSIST_PLUGIN_ID.to_string(), PERSIST_KEY.to_string()).ok()??;
+    match decode_stored_connection(&raw) {
+        Some(record) => Some(record),
+        None => {
+            delete_stored_connection();
+            None
+        }
+    }
+}
+
+/// Write the stored connection. Best-effort: `false` when the keychain
+/// refused, so callers can keep the in-memory connection working.
+fn save_stored_connection(record: &StoredHostedConnection) -> bool {
+    crate::cloud::plugin_secure_set(
+        PERSIST_PLUGIN_ID.to_string(),
+        PERSIST_KEY.to_string(),
+        encode_stored_connection(record),
+    )
+    .is_ok()
+}
+
+/// Delete the stored connection. Best-effort.
+fn delete_stored_connection() {
+    let _ = crate::cloud::plugin_secure_delete(PERSIST_PLUGIN_ID.to_string(), PERSIST_KEY.to_string());
+}
+
+/// Apply a mutation to the stored record, if one is stored. The
+/// mutation runs only when this window holds a hosted connection for
+/// the stored provider, so a stale window can never rewrite a record
+/// that belongs to a newer connect.
+fn update_stored_connection(window: &WebviewWindow, mutate: impl FnOnce(&mut StoredHostedConnection)) {
+    let Some(mut record) = read_stored_connection() else { return };
+    let matches = window_chats().lock().map(|windows| {
+        windows
+            .hosted
+            .get(window.label())
+            .is_some_and(|connection| connection.provider == record.provider)
+    });
+    if !matches.unwrap_or(false) {
+        return;
+    }
+    mutate(&mut record);
+    save_stored_connection(&record);
 }
 
 /// What `GET /api/version` + `GET /api/status` report. `cloud_disabled`
@@ -361,5 +560,68 @@ mod tests {
         assert!(windows.hosted_auth("project-1", AiProvider::Anthropic, "gpt-test", true).is_err());
         windows.hosted.remove("project-1");
         assert!(windows.hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", true).is_err());
+    }
+
+    fn stored_openrouter() -> StoredHostedConnection {
+        StoredHostedConnection {
+            version: 1,
+            provider: AiProvider::OpenRouter,
+            api_key: "test-only-key".into(),
+            models: vec!["openrouter/free".into(), "vendor/model:free".into()],
+            model: Some("openrouter/free".into()),
+            allow_hosted: true,
+        }
+    }
+
+    #[test]
+    fn stored_connection_round_trips_through_the_keychain_format() {
+        let record = stored_openrouter();
+        let decoded = decode_stored_connection(&encode_stored_connection(&record)).expect("round-trip decodes");
+        assert_eq!(decoded, record);
+        // The encoded form carries the key (it is what the keychain
+        // holds) — but nothing else in this module ever surfaces it.
+        assert!(encode_stored_connection(&record).contains("test-only-key"));
+    }
+
+    #[test]
+    fn stored_connection_is_discarded_when_it_no_longer_validates() {
+        // A stored model that is no longer a supported free-only text
+        // model (paid OpenRouter model) discards the whole record.
+        let mut paid = stored_openrouter();
+        paid.model = Some("vendor/model".into());
+        paid.models = vec!["vendor/model".into()];
+        assert!(decode_stored_connection(&encode_stored_connection(&paid)).is_none());
+
+        // A model outside the stored model list is stale, not valid.
+        let mut stale = stored_openrouter();
+        stale.model = Some("other/model:free".into());
+        assert!(decode_stored_connection(&encode_stored_connection(&stale)).is_none());
+
+        // Ollama is never a hosted connection; a blank or whitespace
+        // key, an empty model list, a wrong version, and malformed
+        // JSON are all discarded the same way.
+        let mut local = stored_openrouter();
+        local.provider = AiProvider::Ollama;
+        assert!(decode_stored_connection(&encode_stored_connection(&local)).is_none());
+        let mut blank_key = stored_openrouter();
+        blank_key.api_key = "has space".into();
+        assert!(decode_stored_connection(&encode_stored_connection(&blank_key)).is_none());
+        let mut no_models = stored_openrouter();
+        no_models.models = vec![];
+        no_models.model = None;
+        assert!(decode_stored_connection(&encode_stored_connection(&no_models)).is_none());
+        let mut versioned = stored_openrouter();
+        versioned.version = 2;
+        assert!(decode_stored_connection(&encode_stored_connection(&versioned)).is_none());
+        assert!(decode_stored_connection("{not json").is_none());
+        assert!(decode_stored_connection("").is_none());
+
+        // Consent and the model survive the round-trip when valid.
+        let mut no_consent = stored_openrouter();
+        no_consent.allow_hosted = false;
+        no_consent.model = None;
+        let decoded = decode_stored_connection(&encode_stored_connection(&no_consent)).expect("valid record");
+        assert!(!decoded.allow_hosted);
+        assert_eq!(decoded.model, None);
     }
 }

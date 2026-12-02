@@ -123,6 +123,16 @@ export class AiChatSession {
     if (key === this.projectKey) return;
     this.projectKey = key;
     this.discardConversation();
+    // A project change discards the conversation — and with it the
+    // in-memory consent. But consent restored from secure storage
+    // belongs to the stored connection, not the old conversation, so
+    // it comes back with the connection; without this, opening the
+    // project on launch would wipe the restored consent state. A
+    // later toggle overwrites `restoredConsent`, and disconnect clears
+    // it, so this never resurrects a revoked choice.
+    if (this.connection === "hosted" && this.restoredConsent !== null) {
+      this.allowHosted = this.restoredConsent;
+    }
     this.onChange();
   }
 
@@ -147,12 +157,52 @@ export class AiChatSession {
     this.verification = null;
     this.models = [];
     this.selectedModel = null;
+    this.restoredConsent = null;
     this.onChange();
   }
 
   setAllowHosted(allowed: boolean): void {
     if (this.connection !== "hosted" || this.pending) return;
     this.allowHosted = allowed;
+    this.restoredConsent = allowed;
+    // Persist the choice so a relaunch restores the same consent
+    // state; the in-memory flag still gates every send, so a refused
+    // store only means the choice will not survive a restart.
+    void this.transport.setHostedConsent(allowed).catch(() => undefined);
+    this.onChange();
+  }
+
+  /** Restore a hosted connection stored by an earlier session (2.0.18):
+   *  the backend re-seats the key from secure storage and reports
+   *  provider, models, model and consent — the key itself never comes
+   *  back. A no-op when nothing is stored, when a connection is
+   *  already live, or when restore already ran (StrictMode mounts
+   *  twice). History stays empty: only the connection restores. */
+  private restoreAttempted = false;
+  /** Consent as restored from secure storage, if any. Kept apart from
+   *  `allowHosted` so a project change — which discards the
+   *  conversation and its in-memory consent — can re-apply the stored
+   *  choice instead of silently dropping it. */
+  private restoredConsent: boolean | null = null;
+
+  async restoreHosted(): Promise<void> {
+    if (this.restoreAttempted || this.connection !== "idle" || this.pending) return;
+    this.restoreAttempted = true;
+    let restored;
+    try {
+      restored = await this.transport.restoreHosted();
+    } catch {
+      return;
+    }
+    if (restored === null || this.connection !== "idle") return;
+    this.provider = restored.provider;
+    this.models = [...restored.models];
+    this.selectedModel =
+      restored.model !== null && restored.models.includes(restored.model) ? restored.model : null;
+    this.allowHosted = restored.allowHosted;
+    this.restoredConsent = restored.allowHosted;
+    this.connection = "hosted";
+    this.error = null;
     this.onChange();
   }
 
@@ -196,6 +246,9 @@ export class AiChatSession {
     if (this.pending || (name !== null && !this.models.includes(name))) return;
     this.selectedModel = name;
     if (this.provider === "ollama-local") this.persistModel(name);
+    else if (this.connection === "hosted") {
+      void this.transport.setHostedModel(name).catch(() => undefined);
+    }
     this.onChange();
   }
 
