@@ -1,8 +1,10 @@
 // The AI Chat session, as React state (Plane seq 462): one
 // `AiChatSession` per project window, created on first render, fed by
 // the project store's identity so a project change discards the
-// conversation. The only thing persisted is the chosen model name, in
-// localStorage — the conversation itself never leaves memory.
+// conversation. The chosen Ollama model persists in localStorage; a
+// hosted connection persists in the OS keychain via the backend
+// (2.0.18) and restores on mount — the conversation itself never
+// leaves memory.
 
 import React from "react";
 import type { AiProviderId } from "../lib/ai-providers";
@@ -57,6 +59,12 @@ export function AiChatProvider({ children, transport }: { children: React.ReactN
   React.useEffect(() => {
     session.setProjectKey(projectKeyFor(filePath, rootOrder));
   }, [filePath, rootOrder, session]);
+  // Restore a hosted connection stored by an earlier session, so the
+  // panel shows Connected without re-pasting the key (2.0.18). Once,
+  // on mount — the session itself guards against a second run.
+  React.useEffect(() => {
+    void session.restoreHosted();
+  }, [session]);
 
   const value: AiChatContextValue = {
     ...session.getSnapshot(),

@@ -13,7 +13,7 @@ use std::time::Duration;
 pub(crate) const OLLAMA_BASE: &str = "http://127.0.0.1:11434";
 const MAX_CHAT_BYTES: usize = 128 * 1024;
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum AiProvider {
     #[serde(rename = "ollama-local")]
     Ollama,

@@ -100,6 +100,40 @@ for (const [id, label, destination, model] of [
   });
 }
 
+test("AI Chat restores a stored hosted connection without re-pasting the key", async ({ page }) => {
+  await page.goto("/tests/ui/ai-chat.html?restore=consent");
+  const panel = page.getByLabel("AI Chat");
+  await expect(panel.getByRole("combobox", { name: "Provider", exact: true })).toHaveValue("openrouter");
+  await expect(panel.getByLabel("OpenRouter API key", { exact: true })).toBeHidden();
+  await expect(panel.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("openrouter/free");
+  const consent = panel.getByRole("checkbox", {
+    name: "Allow sending messages and conversation history to OpenRouter",
+    exact: false,
+  });
+  await expect(consent).toBeChecked();
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("test-only-key");
+  await panel.getByRole("textbox", { name: "Message", exact: true }).fill("Summarize this.");
+  await expect(panel.getByRole("button", { name: "Send" })).toBeEnabled();
+  await panel.getByRole("button", { name: "Send" }).click();
+  await expect(panel.getByText("Partial more")).toBeVisible();
+  await expect(panel.getByText("openrouter/free", { exact: true }).last()).toBeVisible();
+});
+
+test("AI Chat restores a stored hosted connection but still requires consent", async ({ page }) => {
+  await page.goto("/tests/ui/ai-chat.html?restore=noconsent");
+  const panel = page.getByLabel("AI Chat");
+  await expect(panel.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("openrouter/free");
+  const consent = panel.getByRole("checkbox", {
+    name: "Allow sending messages and conversation history to OpenRouter",
+    exact: false,
+  });
+  await expect(consent).not.toBeChecked();
+  await panel.getByRole("textbox", { name: "Message", exact: true }).fill("Summarize this.");
+  await expect(panel.getByRole("button", { name: "Send" })).toBeDisabled();
+  await consent.check();
+  await expect(panel.getByRole("button", { name: "Send" })).toBeEnabled();
+});
+
 test("AI Chat fits the inspector at a narrow width with a result preview open", async ({ page }) => {
   await page.setViewportSize({ width: 220, height: 600 });
   const panel = page.getByRole("region", { name: "AI Chat" });

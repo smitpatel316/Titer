@@ -6,7 +6,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { AiChatPanel } from "../../src/components/ai-chat-panel";
 import type { AiProviderId, HostedAiProviderId } from "../../src/lib/ai-providers";
-import type { AiChatTransport, ChatEvents, ChatHandle, ChatMessage, OllamaStatus } from "../../src/lib/ollama";
+import type { AiChatTransport, ChatEvents, ChatHandle, ChatMessage, HostedRestore, OllamaStatus } from "../../src/lib/ollama";
 import { AiChatProvider } from "../../src/store/use-ai-chat";
 import { ProjectProvider, useProjectStore } from "../../src/store/use-project-store";
 import "../../src/styles.css";
@@ -18,6 +18,26 @@ class MockAiTransport implements AiChatTransport {
   }
 
   async disconnectHosted(): Promise<void> {}
+
+  // 2.0.18 persist: `?restore=consent` / `?restore=noconsent` pretends
+  // an earlier session stored an OpenRouter connection — the key itself
+  // never appears anywhere in the fixture, mirroring the backend,
+  // which restores provider, models, model and consent but never
+  // returns the key.
+  async restoreHosted(): Promise<HostedRestore | null> {
+    const mode = new URLSearchParams(window.location.search).get("restore");
+    if (mode !== "consent" && mode !== "noconsent") return null;
+    return {
+      provider: "openrouter",
+      models: ["openrouter/free"],
+      model: "openrouter/free",
+      allowHosted: mode === "consent",
+    };
+  }
+
+  async setHostedConsent(): Promise<void> {}
+
+  async setHostedModel(): Promise<void> {}
 
   async status(): Promise<OllamaStatus> {
     return { version: "0.40.14", cloudDisabled: true, cloudSource: "none" };
