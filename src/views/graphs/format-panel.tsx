@@ -51,6 +51,8 @@ import { COLOR_DEPTHS, type ColorDepth } from "../../lib/raster-export";
 import {
   OFFICE_DISPLAYS,
   OFFICE_INSERTS,
+  readOfficeSendOptions,
+  rememberOfficeSendOptions,
   type OfficeDisplay,
   type OfficeInsert,
   type OfficeSendOptions,
@@ -239,8 +241,18 @@ export function FormatPanel(props: Props) {
   // picture itself, a linked picture, or an embedded object with the
   // source data inside — in color, grayscale, or black and white.
   // Keynote takes the picture only; link and embed refuse there.
-  const [officeInsert, setOfficeInsert] = React.useState<OfficeInsert>("picture");
-  const [officeDisplay, setOfficeDisplay] = React.useState<OfficeDisplay>("color");
+  // Remembered (seq 217 remainder): one send's choice is the next send's.
+  const [officeInsert, setOfficeInsert] = React.useState<OfficeInsert>(
+    () => readOfficeSendOptions().insert ?? "picture",
+  );
+  const [officeDisplay, setOfficeDisplay] = React.useState<OfficeDisplay>(
+    () => readOfficeSendOptions().display ?? "color",
+  );
+  const chooseOfficeSend = (next: { insert: OfficeInsert; display: OfficeDisplay }) => {
+    setOfficeInsert(next.insert);
+    setOfficeDisplay(next.display);
+    rememberOfficeSendOptions(next);
+  };
   const chooseExport = (choice: Partial<ExportChoice>) => {
     // Picking a format or resolution by hand leaves the preset behind.
     const next = {
@@ -821,13 +833,13 @@ export function FormatPanel(props: Props) {
             <Choice
               label="Insert as"
               value={officeInsert}
-              onChange={setOfficeInsert}
+              onChange={(insert) => chooseOfficeSend({ insert, display: officeDisplay })}
               items={OFFICE_INSERTS}
             />
             <Choice
               label="Display"
               value={officeDisplay}
-              onChange={setOfficeDisplay}
+              onChange={(display) => chooseOfficeSend({ insert: officeInsert, display })}
               items={OFFICE_DISPLAYS}
             />
             <div className="flex gap-2">

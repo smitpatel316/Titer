@@ -15,7 +15,7 @@ import { withoutSelection } from "../graphs/selection";
 import { vectorTraces } from "../graphs/plot-helpers";
 import { PX_PER_INCH, withDpi } from "../../lib/image-dpi";
 import { bmpEncode, decodePng, pdfEncode, tiffEncode, type ColorDepth } from "../../lib/raster-export";
-import { blackWhiteFigure, grayscaleFigure, svgToEps, svgToPdf, VectorExportError, type ColorMode } from "../../lib/vector-export";
+import { recolorFigure, svgToEps, svgToPdf, VectorExportError, type ColorMode } from "../../lib/vector-export";
 import {
   composeFigureSvg,
   figureExportSize,
@@ -108,8 +108,7 @@ async function panelImage(
     rootOrder: opts.rootOrder,
   });
   if (!rawFig) return { image: null, overlays };
-  const fig =
-    colorMode === "grayscale" ? grayscaleFigure(rawFig) : colorMode === "monochrome" ? blackWhiteFigure(rawFig) : rawFig;
+  const fig = recolorFigure(rawFig, colorMode);
   const el = document.createElement("div");
   el.style.cssText = "position:fixed;left:-10000px;top:0;visibility:hidden;";
   document.body.appendChild(el);

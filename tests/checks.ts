@@ -607,6 +607,9 @@ import {
   officeLinkedNames,
   parseOfficeDisplay,
   parseOfficeInsert,
+  parseOfficeSendOptions,
+  serializeOfficeSendOptions,
+  type OfficeSendOptions,
   type OfficeTarget,
 } from "../src/lib/office-export";
 import {
@@ -665,6 +668,7 @@ import {
   grayscaleFigure,
   parseColor,
   parseSvg,
+  recolorFigure,
   rgbToCmyk,
   svgToEps,
   svgToPdf,
@@ -24467,6 +24471,112 @@ check("the graph and figure views offer the insert and display choices (Office)"
     panel.includes("onSendToOffice?: (target: OfficeTarget, dpi: Resolution, options: OfficeSendOptions) => void;"),
     "the format panel must pass the options through to the send",
   );
+});
+
+// ── Send to Office options remainder (seq 217, L15) ─────────────────────
+// The Nov 27 source branch (fix/parity-office-options) wrote these pins
+// against the 2.0.3 base, before the insert/display remainder landed in
+// 2.0.17 — ported here to the shipped vocabulary (insert/display,
+// monochrome/blackWhiteFigure). What the 2.0.17 remainder did NOT carry
+// over: the choices are NOT remembered (both panels reset to
+// picture/color on every mount), and the contract row still describes
+// the one-click send. Those two are the lane's fixes; the rest pins
+// behaviour the lane relies on.
+
+check("the Office send options parse with picture/color defaults and survive a round trip (Office)", () => {
+  deepStrictEqual(parseOfficeSendOptions(undefined), { insert: "picture", display: "color" });
+  deepStrictEqual(parseOfficeSendOptions(null), { insert: "picture", display: "color" });
+  deepStrictEqual(parseOfficeSendOptions("nonsense"), { insert: "picture", display: "color" });
+  deepStrictEqual(parseOfficeSendOptions({}), { insert: "picture", display: "color" });
+  deepStrictEqual(parseOfficeSendOptions({ insert: "link", display: "grayscale" }), {
+    insert: "link",
+    display: "grayscale",
+  });
+  deepStrictEqual(parseOfficeSendOptions({ insert: "embed", display: "bw" }), { insert: "embed", display: "bw" });
+  // Unknown values fall back per field, never through: a bad insert keeps a good display.
+  deepStrictEqual(parseOfficeSendOptions({ insert: "ole-object", display: "grayscale" }), {
+    insert: "picture",
+    display: "grayscale",
+  });
+  deepStrictEqual(parseOfficeSendOptions({ insert: "link", display: "sepia" }), { insert: "link", display: "color" });
+  const options: OfficeSendOptions = { insert: "link", display: "bw" };
+  deepStrictEqual(parseOfficeSendOptions(JSON.parse(serializeOfficeSendOptions(options))), options);
+});
+
+check("black-and-white display thresholds every colour to black or white, exactly (Office)", () => {
+  const figure = {
+    data: [
+      {
+        name: "Red",
+        marker: { color: "#ff0000" },
+        line: { color: "rgb(255, 255, 0)" },
+        fillcolor: "rgba(0, 0, 255, 0.5)",
+        text: "Red",
+      },
+    ],
+    layout: { paper_bgcolor: "#808080", title: { text: "Red" } },
+  };
+  const out = blackWhiteFigure(figure);
+  const series = out.data[0] as {
+    marker: { color: string };
+    line: { color: string };
+    fillcolor: string;
+    name: string;
+    text: string;
+  };
+  // Luminance: red ≈ 76 → black; yellow ≈ 226 → white; blue ≈ 29 → black (alpha kept).
+  strictEqual(series.marker.color, "#000000");
+  strictEqual(series.line.color, "#ffffff");
+  strictEqual(series.fillcolor, "rgba(0, 0, 0, 0.5)");
+  strictEqual(series.name, "Red");
+  strictEqual(series.text, "Red");
+  // Mid-gray (luminance exactly 128) goes white, like a 50% threshold.
+  strictEqual((out.layout as { paper_bgcolor: string }).paper_bgcolor, "#ffffff");
+  strictEqual((out.layout as { title: { text: string } }).title.text, "Red");
+});
+
+check("recolorFigure dispatches by colour mode — black & white is the monochrome walk (Office)", () => {
+  const figure = { data: [{ marker: { color: "#ff0000" } }], layout: { paper_bgcolor: "#ffffff" } };
+  strictEqual(recolorFigure(figure, "color"), figure);
+  strictEqual(
+    (recolorFigure(figure, "grayscale").data[0] as { marker: { color: string } }).marker.color,
+    "#4c4c4c",
+  );
+  strictEqual(
+    (recolorFigure(figure, "monochrome").data[0] as { marker: { color: string } }).marker.color,
+    "#000000",
+  );
+  strictEqual(
+    (recolorFigure(figure, "cmyk").data[0] as { marker: { color: string } }).marker.color,
+    "#ff0000",
+  );
+});
+
+check("the graph and figure senders carry the chosen display into the render and the linked sidecar beside the document (Office)", () => {
+  const graph = readFileSync("src/views/graphs/graph-export.ts", "utf8");
+  ok(graph.includes("officeDisplayToColorMode(display)"), "sendGraphToOffice must recolour the render per display");
+  ok(graph.includes("officeLinkName(officeImage)"), "sendGraphToOffice must place the linked sidecar beside the document");
+  const figure = readFileSync("src/views/figures/figure-export.ts", "utf8");
+  ok(figure.includes("officeDisplayToColorMode(display)"), "sendFigureToOffice must recolour the render per display");
+  ok(figure.includes("officeLinkName(officeImage)"), "sendFigureToOffice must place the linked sidecar beside the document");
+});
+
+check("the Office choices are remembered for the next send (Office)", () => {
+  for (const file of ["src/views/graphs/format-panel.tsx", "src/views/figures/figure-view.tsx"]) {
+    const src = readFileSync(file, "utf8");
+    ok(src.includes("readOfficeSendOptions"), `${file} must start from the remembered Office choices`);
+    ok(src.includes("rememberOfficeSendOptions"), `${file} must remember the Office choices for the next send`);
+  }
+});
+
+check("the Office contract row names the insert and display choices (Office)", () => {
+  const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
+  const row = contract.split("\n").find((line) => line.startsWith("| `titer_export_office` |"));
+  ok(row, "the contract must document titer_export_office");
+  ok(row!.includes("keynote"), "the contract must name the Keynote target");
+  ok(row!.includes("insert"), "the contract must name the insert choice");
+  ok(row!.includes("display"), "the contract must name the display choice");
+  ok(row!.includes("linked_files"), "the contract must name the linked sidecar report");
 });
 
 check("the gallery offers a multi-select send to Office (Office)", () => {
