@@ -35838,12 +35838,14 @@ check("row-means-totals wizard asks for the data sets, and finishes with its par
     params: { ys: ["A"], rowScope: "pooled" },
   });
   // The menu offers it after Fraction of total on XY tables, and after
-  // Multiple t tests on grouped tables (Transform follows it there; Plot a
-  // function is last).
+  // Monte Carlo on grouped tables — seq 204 put Monte Carlo between
+  // Multiple t tests and Row means/totals there (the full grouped order
+  // is pinned in the three-way-ANOVA check). Transform follows it there;
+  // Plot a function is last.
   const xyOrder = analysisOptionsForTable("xy").map((o) => o.value);
   strictEqual(xyOrder[xyOrder.indexOf("row-means-totals") - 1], "fraction-of-total");
   const groupedOrder = analysisOptionsForTable("grouped").map((o) => o.value);
-  strictEqual(groupedOrder[groupedOrder.indexOf("row-means-totals") - 1], "multiple-t-tests");
+  strictEqual(groupedOrder[groupedOrder.indexOf("row-means-totals") - 1], "monte-carlo");
   strictEqual(groupedOrder[groupedOrder.indexOf("row-means-totals") + 1], "transform");
   // Not offered on column tables: per-column descriptives already cover them.
   ok(!analysisOptionsForTable("column").some((o) => o.value === "row-means-totals"));
