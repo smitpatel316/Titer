@@ -82,6 +82,14 @@ export type ScriptEffect =
     }
   | { type: "write-text-file"; path: string; text: string }
   | { type: "save-project" }
+  | {
+      type: "send-to-office";
+      /** "word" (.docx) or "powerpoint" (.pptx) — the current graph or layout, as a picture. */
+      target: "word" | "powerpoint";
+      graphId: string;
+      path: string;
+    }
+  | { type: "save-project-as"; path: string }
   | { type: "print" }
   | { type: "close-dialog" };
 
@@ -609,8 +617,6 @@ function requireOutput(ctx: Ctx, line: number): string[] {
 /** A documented command Titer can't do yet: an error naming the reason,
  *  never a silent skip. */
 const DEFERRED: Record<string, string> = {
-  duplicatefamily:
-    "DuplicateFamily duplicates a table with its analyses and graphs — that is the duplicate-a-family feature, a separate lane, not this one",
   importlink: "ImportLink links a file into the table — Titer imports are copies, there is nothing to link to",
   insertdatalink:
     "InsertDataLink links inline data into the table — Titer imports are copies, there is nothing to link to",
@@ -618,8 +624,6 @@ const DEFERRED: Record<string, string> = {
   exportwmf: "ExportWMF is Windows-only in Prism",
   exportpcx: "ExportPCX is an obsolete format Prism itself lists for legacy files only",
   exportpict: "ExportPICT is an obsolete format Prism itself lists for legacy files only",
-  sendtoword: "SendToWord needs Office automation, which the app doesn't have",
-  sendtopp: "SendToPP needs Office automation, which the app doesn't have",
   table:
     "Table / WTable / EndTable / NextRow write the current results sheet, and Titer computes results at view time rather than storing them as a table",
   wtable:
@@ -634,8 +638,6 @@ const DEFERRED: Record<string, string> = {
   close:
     "Close closes the project window — window management from a script is out of scope (the dialog's Close button covers it)",
   open: "Open would replace the project under a running script — open the project first, then run the script",
-  saveas:
-    "SaveAs can't honor a file name through the document's save dialog — use Save, or Save As… from the File menu",
 };
 
 // ── Commands ─────────────────────────────────────────────────────────────
@@ -742,6 +744,21 @@ function execCommand(st: Extract<Statement, { kind: "command" }>, ctx: Ctx) {
     }
     case "save": {
       ctx.effects.push({ type: "save-project" });
+      return;
+    }
+    case "saveas": {
+      if (args.length > 1) err(line, `unexpected argument "${args[1]}" for ${name}`);
+      const path = resolveFilePath(ctx, args[0], "hlx", ctx.doc.projectName ?? "Untitled", line);
+      ctx.effects.push({ type: "save-project-as", path });
+      return;
+    }
+    case "sendtoword":
+    case "sendtopp": {
+      const node = currentGraphOrFigure(ctx, line);
+      if (args.length > 1) err(line, `unexpected argument "${args[1]}" for ${name}`);
+      const target = lower === "sendtoword" ? "word" : "powerpoint";
+      const path = resolveFilePath(ctx, args[0], target === "word" ? "docx" : "pptx", node.name, line);
+      ctx.effects.push({ type: "send-to-office", target, graphId: node.id, path });
       return;
     }
     case "setyreplicates": {
@@ -857,6 +874,57 @@ function execCommand(st: Extract<Statement, { kind: "command" }>, ctx: Ctx) {
       const at = ctx.doc.rootOrder.indexOf(table.id);
       ctx.doc.rootOrder.splice(at === -1 ? ctx.doc.rootOrder.length : at + 1, 0, id);
       ctx.doc.childOrder[id] = [];
+      ctx.current = { kind: "table", id };
+      ctx.doc.activeNodeId = id;
+      return;
+    }
+    case "duplicatefamily": {
+      const table = currentTable(ctx, line);
+      const id = newId("table");
+      const copy: ProjectNode = {
+        ...structuredClone(table),
+        id,
+        name: uniqueRootName(ctx.doc, `${table.name} copy`),
+      };
+      // A frozen table's copy starts editable: freezing is the source's
+      // state, not the copy's (the store's Duplicate Family, seq 165).
+      delete copy.frozen;
+      ctx.doc.nodes[id] = copy;
+      const childIds = ctx.doc.childOrder[table.id] ?? [];
+      // Pass 1 — fresh ids for every child, before any link is remapped: a
+      // graph's link may point at an analysis cloned later in the order.
+      const idMap: Record<string, string> = {};
+      for (const childId of childIds) {
+        const child = ctx.doc.nodes[childId];
+        if (child) idMap[childId] = newId(child.type);
+      }
+      const clonedChildren: ProjectNode[] = [];
+      for (const childId of childIds) {
+        const child = ctx.doc.nodes[childId];
+        if (!child) continue;
+        const cloned = structuredClone(child);
+        cloned.id = idMap[childId];
+        cloned.parentId = id;
+        // A cloned graph's analysis links re-point at the cloned analyses
+        // (the store's Duplicate Family, Issue 18) — a link to an analysis
+        // outside this family was not cloned, so it keeps pointing at the
+        // original. Any option value holding a cloned id remaps; the ids
+        // are generated (`analysis_…` / `graph_…`), so no real option
+        // value collides with one.
+        if (cloned.graphOptions) {
+          const options = cloned.graphOptions as unknown as Record<string, unknown>;
+          for (const [key, value] of Object.entries(options)) {
+            if (typeof value === "string" && idMap[value]) options[key] = idMap[value];
+            else if (Array.isArray(value))
+              options[key] = value.map((v) => (typeof v === "string" && idMap[v] ? idMap[v] : v));
+          }
+        }
+        clonedChildren.push(cloned);
+      }
+      for (const child of clonedChildren) ctx.doc.nodes[child.id] = child;
+      const at = ctx.doc.rootOrder.indexOf(table.id);
+      ctx.doc.rootOrder.splice(at === -1 ? ctx.doc.rootOrder.length : at + 1, 0, id);
+      ctx.doc.childOrder[id] = clonedChildren.map((c) => c.id);
       ctx.current = { kind: "table", id };
       ctx.doc.activeNodeId = id;
       return;

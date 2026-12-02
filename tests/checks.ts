@@ -47495,6 +47495,104 @@ check("script: DuplicateDataTable copies the table without its children", () => 
   deepStrictEqual(result.doc.childOrder.t1, ["g1"]);
 });
 
+check("script: DuplicateFamily copies the table with its analyses and graphs, re-pointing the graph's links at the clones", () => {
+  const doc = scriptDoc();
+  doc.nodes.a1 = {
+    id: "a1",
+    type: "analysis",
+    name: "Linear regression",
+    parentId: "t1",
+    analysisType: "linear-regression",
+    analysisParams: { columns: ["Y1"] } as AnalysisParams,
+  };
+  doc.nodes.a2 = {
+    id: "a2",
+    type: "analysis",
+    name: "t test",
+    parentId: "t1",
+    analysisType: "compare-two-groups",
+    analysisParams: { columns: ["Y1"] } as AnalysisParams,
+  };
+  doc.nodes.g1.graphOptions = {
+    ...newGraphOptions("xy-scatter"),
+    regAnalysisId: "a1",
+    sigAnalysisId: "a2",
+    sigAnalysisIds: ["a1", "a2"],
+    coxAnalysisId: "ax",
+  };
+  doc.childOrder.t1 = ["a1", "a2", "g1"];
+  const result = runScript(doc, "DuplicateFamily");
+  strictEqual(result.stopped, false, scriptLog(result));
+  const copy = Object.values(result.doc.nodes).find((n) => n.type === "table" && n.id !== "t1")!;
+  strictEqual(copy.name, "Data 1 copy");
+  deepStrictEqual(copy.data, scriptTable().data);
+  deepStrictEqual(result.doc.rootOrder, ["t1", copy.id]);
+  const [copyA1, copyA2, copyG] = result.doc.childOrder[copy.id].map((id) => result.doc.nodes[id]);
+  ok(copyA1.id !== "a1" && copyA2.id !== "a2" && copyG.id !== "g1", "the children get fresh ids");
+  strictEqual(copyA1.analysisType, "linear-regression");
+  deepStrictEqual(copyA1.analysisParams, { columns: ["Y1"] });
+  // Every sibling link re-points at the cloned analysis, never the original.
+  strictEqual(copyG.graphOptions?.regAnalysisId, copyA1.id);
+  strictEqual(copyG.graphOptions?.sigAnalysisId, copyA2.id);
+  deepStrictEqual(copyG.graphOptions?.sigAnalysisIds, [copyA1.id, copyA2.id]);
+  // A link outside the family was not cloned: it keeps pointing at the
+  // original analysis, which still exists — exactly as Clone Graph does.
+  strictEqual(copyG.graphOptions?.coxAnalysisId, "ax");
+  // The source family is untouched, links included.
+  strictEqual(result.doc.nodes.g1.graphOptions?.regAnalysisId, "a1");
+  strictEqual(result.doc.nodes.g1.graphOptions?.coxAnalysisId, "ax");
+  deepStrictEqual(result.doc.nodes.g1.graphOptions?.sigAnalysisIds, ["a1", "a2"]);
+  deepStrictEqual(result.doc.childOrder.t1, ["a1", "a2", "g1"]);
+  strictEqual(result.doc.activeNodeId, copy.id);
+});
+
+check("script: SendToWord sends the current graph to a .docx under SetPath", () => {
+  const result = runScript(scriptDoc(), 'SetPath "/tmp/out"\nGoTo G, 1\nSendToWord');
+  strictEqual(result.stopped, false, scriptLog(result));
+  deepStrictEqual(result.effects, [
+    { type: "send-to-office", target: "word", graphId: "g1", path: "/tmp/out/Graph 1.docx" },
+  ]);
+  const named = runScript(scriptDoc(), 'SetPath "/tmp/out"\nGoTo G, 1\nSendToWord "memo.docx"');
+  strictEqual(named.stopped, false, scriptLog(named));
+  deepStrictEqual(named.effects, [
+    { type: "send-to-office", target: "word", graphId: "g1", path: "/tmp/out/memo.docx" },
+  ]);
+});
+
+check("script: SendToPP sends the current graph or layout to a .pptx under SetPath", () => {
+  const result = runScript(scriptDoc(), 'SetPath "/tmp/out"\nGoTo G, 1\nSendToPP');
+  strictEqual(result.stopped, false, scriptLog(result));
+  deepStrictEqual(result.effects, [
+    { type: "send-to-office", target: "powerpoint", graphId: "g1", path: "/tmp/out/Graph 1.pptx" },
+  ]);
+  // A layout sends the same way, under its own name.
+  const figure = scriptDoc();
+  figure.nodes.f1 = {
+    id: "f1",
+    type: "figure",
+    name: "Figure 1",
+    parentId: null,
+    panels: [{ graphId: "g1", label: "A", title: "", row: 0, col: 0, rowSpan: 1, colSpan: 1 }],
+    grid: { rows: 1, cols: 1 },
+  };
+  figure.rootOrder = ["t1", "f1"];
+  figure.childOrder.f1 = [];
+  const layout = runScript(figure, 'SetPath "/tmp/out"\nGoTo L, 1\nSendToPP');
+  strictEqual(layout.stopped, false, scriptLog(layout));
+  deepStrictEqual(layout.effects, [
+    { type: "send-to-office", target: "powerpoint", graphId: "f1", path: "/tmp/out/Figure 1.pptx" },
+  ]);
+});
+
+check("script: SaveAs saves the project under a new name, defaulting to .hlx", () => {
+  const result = runScript(scriptDoc(), 'SetPath "/tmp/out"\nSaveAs "copy"');
+  strictEqual(result.stopped, false, scriptLog(result));
+  deepStrictEqual(result.effects, [{ type: "save-project-as", path: "/tmp/out/copy.hlx" }]);
+  const prism = runScript(scriptDoc(), 'SetPath "/tmp/out"\nSaveAs "copy.prism"');
+  strictEqual(prism.stopped, false, scriptLog(prism));
+  deepStrictEqual(prism.effects, [{ type: "save-project-as", path: "/tmp/out/copy.prism" }]);
+});
+
 check("script: Round 2 Issue 57 — DuplicateDataTable Clear drops exclusions, Import at row 0 keeps the header row, Survival Y sets skip X, ExportTable All needs SetPath, scripted edits recompute + refresh transforms", () => {
   // 1. DuplicateDataTable Clear clears the copy's exclusions too — a cleared
   // cell must not keep a phantom `*` marker.
