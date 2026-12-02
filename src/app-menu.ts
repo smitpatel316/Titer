@@ -257,6 +257,10 @@ export function useAppMenu(doc: DocumentActions) {
     Graphs: sectionFirstSheetId("Graphs", nodes, rootOrder, childOrder),
     Layouts: sectionFirstSheetId("Layouts", nodes, rootOrder, childOrder),
     Info: sectionFirstSheetId("Info", nodes, rootOrder, childOrder),
+    // Samples (seq 441 flow samples) is a sixth section: the map is a
+    // full Record over the section union, so it must carry it even though
+    // the Go to Section submenu below lists only the five classic ones.
+    Samples: sectionFirstSheetId("Samples", nodes, rootOrder, childOrder),
   };
   // Change Parameters targets (seq 373 + F12): the active analysis itself,
   // or the analyses plotted on the active graph. The dep key below tracks
@@ -1065,6 +1069,7 @@ export function useAppMenu(doc: DocumentActions) {
     sectionFirst.Graphs,
     sectionFirst.Layouts,
     sectionFirst.Info,
+    sectionFirst.Samples,
     Boolean(simSpec),
     tableCount,
     formatShown,

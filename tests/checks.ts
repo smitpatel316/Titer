@@ -4967,6 +4967,10 @@ check("seq 240 remainder: Next Sheet, Go to Section, linked-sheets button, bold 
   const menu = readFileSync("src/app-menu.ts", "utf8");
   ok(/Go to Section/.test(menu), "View menu lacks Go to Section");
   ok(/Next Sheet/.test(menu) && /CmdOrCtrl\+Alt\+X/.test(menu), "View menu lacks Next Sheet (CmdOrCtrl+Alt+X)");
+  ok(
+    /Samples: sectionFirstSheetId\("Samples"/.test(menu),
+    "section-first map lacks the Samples section (TS2741: Record over all six sections)",
+  );
   const shell = readFileSync("src/components/app-shell.tsx", "utf8");
   ok(/go-to-linked/.test(shell), "app-shell doesn't render the Linked Sheets picker");
   ok(/Linked Sheets/.test(shell), "app-shell lacks the linked-sheets button");
