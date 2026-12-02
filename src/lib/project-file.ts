@@ -83,6 +83,7 @@ import {
   FRACTION_OF_TOTAL_TOTALS,
   GOF_EXPECTED_MODES,
   KS_DISTRIBUTIONS,
+  MONTE_CARLO_ANOVA_EFFECTS,
   MONTE_CARLO_SIMULATION_DISTRIBUTIONS,
   MONTE_CARLO_STATISTICS,
   COLUMN_MATH_OPERATIONS,
@@ -528,6 +529,13 @@ const PARAMS = {
   simulationDf: "number",
   differenceMean: "number",
   differenceSd: "number",
+  // Seq 204: the nonlinear target's curve + fitted parameter, and the
+  // two-way ANOVA target's effect. The parameter is a free name (the
+  // runner checks it against the model's terms, like multifactor-anova's
+  // posthocTerm against its factors); the model and effect are choices.
+  nonlinearModel: NONLINEAR_MODELS,
+  nonlinearParameter: "name",
+  anovaEffect: MONTE_CARLO_ANOVA_EFFECTS,
   rout: "yes/no", x: "name",
   // Transform data (v2): which function to apply.
   function: TRANSFORM_FUNCTIONS,
@@ -1276,7 +1284,7 @@ export const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey[]> = {
   "monte-carlo": [
     "targetAnalysis", "summaryStatistic", "repeats", "seed", "groupMeans", "groupSds", "equalVariance",
     "hypotheticalValue", "y", "method", "tails", "simulationDistribution", "simulationDf", "differenceMean",
-    "differenceSd", "sets",
+    "differenceSd", "nonlinearModel", "nonlinearParameter", "anovaEffect", "sets",
   ],
   "bland-altman": ["sets"],
   "roc-curve": ["truth", "score", "positive", "sets"],

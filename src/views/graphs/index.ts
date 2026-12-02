@@ -529,6 +529,7 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
     "grouped-hbars",
     "heatmap",
     "volcano",
+    "monte-carlo-histogram",
     // Seq 212: one bar per row × group, spanning the cell's min to max.
     "floating-bars",
   ]),
