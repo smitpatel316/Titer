@@ -85,6 +85,50 @@ export function officeDisplayToColorMode(display: OfficeDisplay): ColorMode {
   return display === "bw" ? "monochrome" : display;
 }
 
+/** The default send — the old one-click behaviour: the PNG embedded as a
+ *  picture, in colour. */
+export const DEFAULT_OFFICE_SEND_OPTIONS: OfficeSendOptions = { insert: "picture", display: "color" };
+
+/** Loose parsing for stored / pasted-in options: unknown or missing
+ *  fields fall back per field, never through — a bad insert keeps a good
+ *  display. Only the choices are stored; `embeddedData` is computed
+ *  fresh for each send, never persisted. */
+export function parseOfficeSendOptions(raw: unknown): OfficeSendOptions {
+  const obj = (raw ?? {}) as Partial<OfficeSendOptions>;
+  return {
+    insert: obj.insert === "picture" || obj.insert === "embed" || obj.insert === "link" ? obj.insert : "picture",
+    display: obj.display === "color" || obj.display === "grayscale" || obj.display === "bw" ? obj.display : "color",
+  };
+}
+
+export function serializeOfficeSendOptions(options: OfficeSendOptions): string {
+  return JSON.stringify(parseOfficeSendOptions(options));
+}
+
+// This Mac's preferences, never the project's: the last Send to Office
+// choices — a choice made on one send is the next send's choice too.
+// The localStorage access mirrors src/lib/autosave.ts: never throws (no
+// localStorage in tests, private mode, or a quota error).
+export const OFFICE_SEND_OPTIONS_KEY = "titer.office.send";
+
+export function readOfficeSendOptions(): OfficeSendOptions {
+  try {
+    if (typeof localStorage === "undefined") return DEFAULT_OFFICE_SEND_OPTIONS;
+    return parseOfficeSendOptions(JSON.parse(localStorage.getItem(OFFICE_SEND_OPTIONS_KEY) ?? "{}"));
+  } catch {
+    return DEFAULT_OFFICE_SEND_OPTIONS;
+  }
+}
+
+export function rememberOfficeSendOptions(options: OfficeSendOptions): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(OFFICE_SEND_OPTIONS_KEY, serializeOfficeSendOptions(options));
+  } catch {
+    // not remembered; still works
+  }
+}
+
 /** One file embedded in the document alongside the picture (`insert`
  *  `"embed"`): the graph's source data, so the object carries its
  *  numbers. `name` is the part name inside the package

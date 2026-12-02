@@ -46,8 +46,7 @@ import { largestAt, PX_PER_INCH, withDpi } from "../lib/image-dpi";
 import { bmpEncode, decodePng, pdfEncode, renderRasterPdfPage, tiffEncode } from "../lib/raster-export";
 import {
   assemblePdf,
-  blackWhiteFigure,
-  grayscaleFigure,
+  recolorFigure,
   renderVectorPdfPage,
   svgToEps,
   svgToPdf,
@@ -420,12 +419,7 @@ async function withDrawnGraphImage<T>(
     await Plotly.react(el, fig.data, { ...fig.layout, ...draw96 }, { displayModeBar: false, scrollZoom: false, doubleClick: false });
     const drawn = el as unknown as { data: unknown[]; layout: object };
     const layout = whiteBg ? { ...drawn.layout, ...WHITE } : drawn.layout;
-    const figure =
-      colorMode === "grayscale"
-        ? grayscaleFigure({ data: vectorTraces(withoutSelection(drawn.data)), layout })
-        : colorMode === "monochrome"
-          ? blackWhiteFigure({ data: vectorTraces(withoutSelection(drawn.data)), layout })
-          : { data: vectorTraces(withoutSelection(drawn.data)), layout };
+    const figure = recolorFigure({ data: vectorTraces(withoutSelection(drawn.data)), layout }, colorMode);
     return { value: await fn(Plotly, figure, draw96, dims), overlays };
   } finally {
     void loadPlotly().then((Plotly) => Plotly.purge(el));
