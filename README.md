@@ -78,6 +78,18 @@ AppImage (which needs `libfuse2` — `libfuse.so.2` — or run it with
 `--appimage-extract-and-run`), or Windows 10 or later (64-bit). On a Mac, open the DMG and drag **Titer** into the
 **Applications** folder. Titer is signed ad hoc (not notarized by Apple), so macOS may ask you to confirm the first time you open it.
 
+### Opening Titer the first time (macOS)
+
+Titer is ad-hoc signed, not notarized, so macOS blocks the first open. On macOS Sequoia (15) and later the dialog says Apple could not verify Titer is free of malware, and offers only **Done** and **Move to Trash** — there is no Open button in the dialog. On Ventura and Sonoma it says Titer can't be opened because Apple cannot check it for malicious software.
+
+1. Double-click **Titer** in Applications and let macOS block it — click **Done**, not Move to Trash.
+2. Open **System Settings → Privacy & Security**, scroll down to **Security**, and click **Open Anyway** next to the message about Titer. Authenticate with Touch ID or your password.
+3. In the dialog that appears, click **Open**. Titer opens, and is saved as an exception — it opens normally from then on.
+
+The **Open Anyway** button only appears after a blocked launch attempt, and only for about an hour after it — if you don't see it, open Titer again first, then look again. On macOS Sonoma (14) and earlier you can instead Control-click (right-click) **Titer** in Applications, choose **Open**, and click **Open** in the dialog; on Sequoia and later that no longer bypasses the warning. Advanced users can remove the quarantine flag instead: `xattr -d com.apple.quarantine /Applications/Titer.app`, then open Titer normally.
+
+This is a first-open step for macOS 13.3 (Ventura) and later, the minimum Titer supports — you may need to repeat it after an update. Only do it for the official download (the releases page or titer.smitpatel.net); never override macOS security for a copy from anywhere else.
+
 The last published [Intel Mac DMG](https://github.com/smitpatel316/Titer/releases/download/v1.2.0/Titer-1.2.0-x64.dmg) is v1.2.0.
 
 When a new version is out, Titer tells you (Titer › Check for Updates…). On a Mac
