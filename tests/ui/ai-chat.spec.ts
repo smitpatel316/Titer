@@ -42,16 +42,18 @@ test("AI Chat renders an assistant markdown reply, not raw markers", async ({ pa
 
   await expect(panel.getByRole("heading", { name: "Answer", level: 3 })).toBeVisible();
   await expect(panel.locator("strong", { hasText: "24" })).toHaveCount(1);
-  await expect(panel.getByRole("listitem", { name: "first" })).toBeVisible();
-  await expect(panel.getByRole("listitem", { name: "second" })).toBeVisible();
+  await expect(panel.locator("li", { hasText: "first" })).toBeVisible();
+  await expect(panel.locator("li", { hasText: "second" })).toBeVisible();
   await expect(panel.locator("code", { hasText: "code" })).toBeVisible();
   await expect(panel.locator(".katex")).toHaveCount(2);
   await expect(panel.locator(".katex-display")).toBeVisible();
 
-  const text = await panel.textContent();
-  expect(text).not.toContain("###");
-  expect(text).not.toContain("**");
-  expect(text).not.toContain("$");
+  // The user message above keeps its ** markers by design, so the
+  // no-raw-markers check is scoped to the assistant reply.
+  const assistantText = await panel.getByTestId("assistant-markdown").textContent();
+  expect(assistantText).not.toContain("###");
+  expect(assistantText).not.toContain("**");
+  expect(assistantText).not.toContain("$");
 });
 
 test("AI Chat streams a markdown reply in chunks without breaking rendering", async ({ page }) => {
@@ -69,11 +71,11 @@ test("AI Chat streams a markdown reply in chunks without breaking rendering", as
 
   await expect(panel.locator(".katex-display")).toBeVisible();
   await expect(panel.locator("strong", { hasText: "24" })).toBeVisible();
-  await expect(panel.getByRole("listitem", { name: "second" })).toBeVisible();
-  const text = await panel.textContent();
-  expect(text).not.toContain("###");
-  expect(text).not.toContain("**");
-  expect(text).not.toContain("$");
+  await expect(panel.locator("li", { hasText: "second" })).toBeVisible();
+  const assistantText = await panel.getByTestId("assistant-markdown").textContent();
+  expect(assistantText).not.toContain("###");
+  expect(assistantText).not.toContain("**");
+  expect(assistantText).not.toContain("$");
 });
 
 test("AI Chat stops a reply mid-stream and marks it stopped", async ({ page }) => {

@@ -258,7 +258,10 @@ function AssistantMarkdown({ text }: { text: string }) {
     );
   }
   return (
-    <div className="flex max-w-full min-w-0 flex-col gap-2 text-regular [overflow-wrap:anywhere] select-text">
+    <div
+      data-testid="assistant-markdown"
+      className="flex max-w-full min-w-0 flex-col gap-2 text-regular [overflow-wrap:anywhere] select-text"
+    >
       <Markdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[[rehypeKatex, { throwOnError: false }]]}
