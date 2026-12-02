@@ -6,7 +6,7 @@ use genai::{
     resolver::{AuthData, Endpoint},
     Client, ModelIden, ServiceTarget,
 };
-use reqwest_ai::{redirect::Policy, Client as HttpClient};
+use reqwest_ai::{redirect::Policy, Client as HttpClient, StatusCode};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -132,6 +132,61 @@ pub(crate) async fn list_hosted_models(
         return Err("This API account did not return any supported text models.".into());
     }
     Ok(models)
+}
+
+/// Validate an OpenRouter key against the authenticated `GET /auth/key`
+/// endpoint. OpenRouter's `GET /models` is public (no auth required), so
+/// model listing alone accepts any non-empty string and a bad key only
+/// fails later, at chat time, as a cryptic stream error. The other
+/// providers' `/models` endpoints already require auth, so only
+/// OpenRouter needs this extra check. The model list still comes from
+/// `/models` — this call only proves the key is accepted.
+pub(crate) async fn validate_openrouter_key(base_url: &str, api_key: &str) -> Result<(), String> {
+    let url = format!("{}/auth/key", base_url.trim_end_matches('/'));
+    let response = http_client(false)?
+        .get(url)
+        .bearer_auth(api_key)
+        .send()
+        .await
+        .map_err(|_| "Could not verify the API key. Check your connection and try again.".to_string())?;
+    match response.status() {
+        status if status.is_success() => Ok(()),
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+            Err("This API key was rejected by OpenRouter. Check the key and try again.".into())
+        }
+        _ => Err("Could not verify the API key. Check your connection and try again.".into()),
+    }
+}
+
+/// Map a provider failure to a user-facing cause, when the cause is
+/// recognizable (auth, billing, rate limit, unknown model). The match is
+/// on the genai error's Debug text, which carries the HTTP status and the
+/// provider's error body — never any key material. Returns `None` for
+/// unrecognized failures; callers keep their own context-specific
+/// fallback line.
+pub(crate) fn describe_stream_failure(debug: &str) -> Option<String> {
+    if debug.contains("401") || debug.contains("Unauthorized") {
+        Some("The provider rejected the API key (401 Unauthorized). Check the key and reconnect.".into())
+    } else if debug.contains("403") || debug.contains("Forbidden") {
+        Some("The provider refused this request (403). Check the key's access and try again.".into())
+    } else if debug.contains("402") || debug.contains("Payment Required") {
+        Some("The provider needs billing or credits for this request (402). Check the account and try again.".into())
+    } else if debug.contains("429") || debug.contains("Too Many Requests") {
+        Some("The provider rate-limited this request (429). Wait a moment and try again.".into())
+    } else if debug.contains("404") {
+        Some("The provider could not find this model (404). Reconnect and choose another model.".into())
+    } else {
+        None
+    }
+}
+
+/// Log the full genai error for diagnosis (stderr; the Debug text holds
+/// status, headers, and the provider body, never the key) and return the
+/// surfaced message, falling back to `fallback` when the cause is
+/// unrecognized.
+pub(crate) fn stream_error_message(error: &genai::Error, fallback: &str) -> String {
+    eprintln!("ai stream error: {error:?}");
+    describe_stream_failure(&format!("{error:?}")).unwrap_or_else(|| fallback.to_string())
 }
 
 pub(crate) fn chat_request(messages: Vec<ChatMessage>) -> ChatRequest {
@@ -322,5 +377,115 @@ mod tests {
             server.abort();
             assert_eq!(text, "hello", "{provider:?}");
         }
+    }
+
+    #[test]
+    fn stream_failure_names_auth_billing_and_rate_limit_causes() {
+        // Verbatim shape of the Dec 1 repro's 401 WebStream Debug: status
+        // + provider body, no key material.
+        let unauthorized = "WebStream { model_iden: ModelIden { adapter_kind: OpenRouter, \
+            model_name: ModelName(Shared(\"nvidia/nemotron-3-ultra-550b-a55b:free\")) }, \
+            cause: \"HTTP error.\\nStatus: 401 Unauthorized Unauthorized\\nBody: \
+            {\\\"error\\\":{\\\"message\\\":\\\"Missing Authentication header\\\",\\\"code\\\":401}}\", \
+            error: HttpError { status: 401, canonical_reason: \"Unauthorized\" } }";
+        let message = describe_stream_failure(unauthorized).expect("401 must map");
+        assert!(message.contains("API key"), "{message}");
+        assert!(message.contains("401"), "{message}");
+        assert!(describe_stream_failure("status: 429 Too Many Requests").unwrap().contains("429"));
+        assert!(describe_stream_failure("status: 402 Payment Required").unwrap().contains("402"));
+        assert!(describe_stream_failure("status: 403 Forbidden").unwrap().contains("403"));
+        assert!(describe_stream_failure("status: 404 Not Found").unwrap().contains("404"));
+        assert!(describe_stream_failure("connection reset by peer").is_none());
+    }
+
+    #[tokio::test]
+    async fn openrouter_key_validation_rejects_bad_keys_that_model_listing_accepts() {
+        // Regression: GET /models is public, so list_hosted_models alone
+        // accepts any key and the bad paste only fails later, at chat
+        // time. GET /auth/key is the authenticated check that must fail.
+        let router = Router::new()
+            .route(
+                "/models",
+                get(|| async {
+                    ([(header::CONTENT_TYPE, "application/json")], r#"{"data":[{"id":"openrouter/free"}]}"#)
+                }),
+            )
+            .route(
+                "/auth/key",
+                get(|request: Request| async move {
+                    if request.headers().get(header::AUTHORIZATION).is_some_and(|v| v == "Bearer test-only-key") {
+                        (
+                            axum::http::StatusCode::OK,
+                            [(header::CONTENT_TYPE, "application/json")],
+                            r#"{"data":{"label":"test-only-key","usage":0,"limit":0,"is_free_tier":true}}"#,
+                        )
+                    } else {
+                        (
+                            axum::http::StatusCode::UNAUTHORIZED,
+                            [(header::CONTENT_TYPE, "application/json")],
+                            r#"{"error":{"message":"Missing Authentication header","code":401}}"#,
+                        )
+                    }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let client = ai_client(false).unwrap();
+        let endpoint = Endpoint::from_owned(base.clone());
+        // The gap: the public model list accepts the bad key.
+        let models = list_hosted_models(&client, AiProvider::OpenRouter, endpoint, AuthData::from_single("bad-key"))
+            .await
+            .unwrap();
+        assert_eq!(models, ["openrouter/free"]);
+        // The fix: the authenticated check rejects it, accepts the good one.
+        let err = validate_openrouter_key(&base, "bad-key").await.unwrap_err();
+        assert!(err.contains("rejected"), "{err}");
+        assert!(validate_openrouter_key(&base, "test-only-key").await.is_ok());
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn openrouter_stream_401_surfaces_the_auth_error() {
+        // A stream that 401s must surface the auth error, not the generic
+        // "The provider interrupted the reply." line.
+        let router = Router::new()
+            .route(
+                "/models",
+                get(|| async {
+                    ([(header::CONTENT_TYPE, "application/json")], r#"{"data":[{"id":"openrouter/free"}]}"#)
+                }),
+            )
+            .route(
+                "/chat/completions",
+                post(|| async {
+                    (
+                        axum::http::StatusCode::UNAUTHORIZED,
+                        [(header::CONTENT_TYPE, "application/json")],
+                        r#"{"error":{"message":"Missing Authentication header","code":401}}"#,
+                    )
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut target =
+            service_target(AiProvider::OpenRouter, "openrouter/free".into(), AuthData::from_single("bad-key"));
+        target.endpoint = Endpoint::from_owned(format!("http://{}/", listener.local_addr().unwrap()));
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let client = ai_client(true).unwrap();
+        let options = ChatOptions::default().with_max_tokens(64);
+        let message = match client.exec_chat_stream(target, chat_request(vec![user("Synthetic question")]), Some(&options)).await {
+            Ok(response) => {
+                let mut stream = response.stream;
+                match stream.next().await {
+                    Some(Err(err)) => stream_error_message(&err, "The provider interrupted the reply."),
+                    Some(Ok(_)) => panic!("401 stream must not yield content"),
+                    None => panic!("401 stream must yield an error event"),
+                }
+            }
+            Err(err) => stream_error_message(&err, "The provider could not start the reply."),
+        };
+        server.abort();
+        assert!(message.contains("API key"), "{message}");
+        assert!(message.contains("401"), "{message}");
     }
 }

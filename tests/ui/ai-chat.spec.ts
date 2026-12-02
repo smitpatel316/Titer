@@ -100,6 +100,29 @@ for (const [id, label, destination, model] of [
   });
 }
 
+test("AI Chat rejects a bad hosted key at connect instead of showing Connected", async ({ page }) => {
+  const panel = page.getByLabel("AI Chat");
+  await panel.getByRole("combobox", { name: "Provider", exact: true }).selectOption("openrouter");
+  await panel.getByLabel("OpenRouter API key", { exact: true }).fill("bad-key");
+  await panel.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(panel.getByRole("alert")).toContainText("Invalid test key");
+  await expect(panel.getByRole("button", { name: "Disconnect" })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
+});
+
+test("AI Chat surfaces a stream auth error instead of a generic interruption", async ({ page }) => {
+  const panel = page.getByLabel("AI Chat");
+  await panel.getByRole("combobox", { name: "Provider", exact: true }).selectOption("openrouter");
+  await panel.getByLabel("OpenRouter API key", { exact: true }).fill("test-only-key");
+  await panel.getByRole("button", { name: "Connect", exact: true }).click();
+  await panel.getByRole("combobox", { name: "Model", exact: true }).selectOption("openrouter/free");
+  await panel.getByRole("checkbox", { name: /Allow sending messages/ }).check();
+  await panel.getByLabel("Message").fill("Trigger the auth-failure probe.");
+  await panel.getByRole("button", { name: "Send" }).click();
+  await expect(panel.getByRole("alert")).toContainText("rejected the API key (401 Unauthorized)");
+  await expect(panel.getByText("The provider interrupted the reply.")).toHaveCount(0);
+});
+
 test("AI Chat fits the inspector at a narrow width with a result preview open", async ({ page }) => {
   await page.setViewportSize({ width: 220, height: 600 });
   const panel = page.getByRole("region", { name: "AI Chat" });

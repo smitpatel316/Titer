@@ -37,6 +37,21 @@ class MockAiTransport implements AiChatTransport {
     _messages: ChatMessage[],
     events: ChatEvents,
   ): Promise<ChatHandle> {
+    // Regression probe (seq 2018): a message asking for the auth failure
+    // surfaces the provider's auth error instead of a generic line.
+    if (_messages.some((message) => message.content.includes("auth-failure"))) {
+      const timer = setTimeout(
+        () => events.onError("The provider rejected the API key (401 Unauthorized). Check the key and reconnect."),
+        200,
+      );
+      return {
+        requestId: "smoke-auth-failure",
+        stop: () => {
+          clearTimeout(timer);
+          events.onCancelled();
+        },
+      };
+    }
     // Deliberately slow (and stopped by stop()), so the spec can Stop
     // the reply mid-stream even on a slow box.
     const timers: ReturnType<typeof setTimeout>[] = [];

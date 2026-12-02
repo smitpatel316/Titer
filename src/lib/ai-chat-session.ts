@@ -165,10 +165,15 @@ export class AiChatSession {
       try {
         this.models = await this.transport.connectHosted(this.provider, apiKey ?? "");
         this.connection = "hosted";
-      } catch {
+      } catch (error) {
+        // Surface the transport's own message (e.g. the backend's
+        // invalid-key error) instead of a generic line: a bad key must
+        // fail here, visibly, not as "Connected" + a failed stream.
+        const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
         this.models = [];
         this.connection = "idle";
-        this.error = "Could not connect. Check the provider API key, API access, and connection.";
+        this.error =
+          message || "Could not connect. Check the provider API key, API access, and connection.";
       }
       this.selectedModel = null;
       this.onChange();
