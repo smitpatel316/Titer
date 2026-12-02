@@ -1825,10 +1825,13 @@ export const MONTE_CARLO_REPEATS = { min: 10, max: 10_000 };
  *  seq 204): the ones whose per-repeat statistic has a one-call in-R
  *  `replicate()` form (see simulation/monte-carlo.ts). Paired-t repeats the
  *  t test on the paired differences; one-way ANOVA repeats the F test on
- *  the stacked groups. Grouped-table targets (two-way ANOVA…) are a
- *  follow-on — the wizard offers only these. Prism repeats any analysis;
- *  the rest of that gap (nonlinear regression, ANOVA on grouped tables…)
- *  stays open — each needs its own in-R repeat form. */
+ *  the stacked groups; nonlinear regression refits the chosen curve on
+ *  Y values drawn around the fitted curve (a parametric bootstrap) and
+ *  repeats one fitted parameter; two-way ANOVA repeats the F test on
+ *  simulated grouped cells (each cell drawn from its own mean/SD) via
+ *  the `tw()` Type-III sums of squares. Prism repeats any analysis; the
+ *  rest of that gap (three-way ANOVA, repeated-measures two-way, nested,
+ *  multiple t tests, …) stays open — each needs its own in-R repeat form. */
 export const MONTE_CARLO_TARGETS = [
   "compare-two-groups",
   "one-sample-t",
@@ -1837,15 +1840,24 @@ export const MONTE_CARLO_TARGETS = [
   "correlation",
   "paired-t",
   "one-way-anova",
+  "nonlinear-regression",
+  "two-way-anova",
 ] as const;
 export type MonteCarloTarget = (typeof MONTE_CARLO_TARGETS)[number];
+
+/** Which effect a two-way-ANOVA Monte Carlo run repeats (seq 204): the
+ *  column groups, the rows, or their interaction — the three effects the
+ *  two-way ANOVA itself reports. */
+export const MONTE_CARLO_ANOVA_EFFECTS = ["group", "row", "interaction"] as const;
+export type MonteCarloAnovaEffect = (typeof MONTE_CARLO_ANOVA_EFFECTS)[number];
 
 /** The statistics a Monte Carlo run can summarise, per target: "P value" and
  *  "Mean difference" (compare-two-groups, paired-t), "P value" and "Mean"
  *  (one-sample-t), "Mean" (descriptive-statistics), "Slope" and
  *  "Y-intercept" (linear-regression), "r" (correlation), "P value" and "F"
- *  (one-way-anova). */
-export const MONTE_CARLO_STATISTICS = ["P value", "Mean difference", "Mean", "Slope", "Y-intercept", "r", "F"] as const;
+ *  (one-way-anova, two-way-anova), "Parameter value" (nonlinear-regression:
+ *  the chosen fitted parameter — see MonteCarloParams.nonlinearParameter). */
+export const MONTE_CARLO_STATISTICS = ["P value", "Mean difference", "Mean", "Slope", "Y-intercept", "r", "F", "Parameter value"] as const;
 export type MonteCarloStatistic = (typeof MONTE_CARLO_STATISTICS)[number];
 /** Which statistic each target offers, in wizard order. */
 export const MONTE_CARLO_TARGET_STATISTICS: Record<MonteCarloTarget, MonteCarloStatistic[]> = {
@@ -1856,6 +1868,8 @@ export const MONTE_CARLO_TARGET_STATISTICS: Record<MonteCarloTarget, MonteCarloS
   correlation: ["r"],
   "paired-t": ["P value", "Mean difference"],
   "one-way-anova": ["P value", "F"],
+  "nonlinear-regression": ["Parameter value"],
+  "two-way-anova": ["P value", "F"],
 };
 
 /** What distribution the simulated values come from (seq 204): Gaussian
@@ -1880,7 +1894,16 @@ export type MonteCarloSimulationDistribution = (typeof MONTE_CARLO_SIMULATION_DI
  *  (correlation: Pearson / Spearman). `tails` is the P-value tails for the
  *  t-test targets (compare-two-groups, one-sample-t, paired-t) — two-sided
  *  by default, "less"/"greater" one-sided, following R's t.test
- *  alternative on (first vs second) group; other targets ignore it. */
+ *  alternative on (first vs second) group; other targets ignore it.
+ *  Nonlinear regression (seq 204): `nonlinearModel` is the curve refitted
+ *  on every repeat, `nonlinearParameter` the fitted parameter summarised
+ *  (a term of the model's spec — its dose midpoint by default, else its
+ *  slope, else its first term); each repeat draws fresh Y values around
+ *  the fitted curve, with the observed fit's residual scatter, so the
+ *  per-column groupMeans/groupSds do not apply to it. Two-way ANOVA
+ *  (seq 204): `anovaEffect` is the effect summarised ("group", "row" or
+ *  "interaction"); each cell is simulated from its own mean/SD, keyed in
+ *  groupMeans/groupSds by its "Group (Row)" cell label. */
 export interface MonteCarloParams {
   targetAnalysis: MonteCarloTarget;
   summaryStatistic?: MonteCarloStatistic;
@@ -1907,6 +1930,20 @@ export interface MonteCarloParams {
   /** Paired-t only (seq 204): the SD of the differences to simulate — the
    *  differences' observed SD when omitted. */
   differenceSd?: number;
+  /** Nonlinear-regression only (seq 204): the curve refitted on every
+   *  repeat — a curated model (see MONTE_CARLO_NONLINEAR_MODELS); the
+   *  user-defined equation and the homologous competition model (which
+   *  needs a radioligand concentration the Monte Carlo params do not
+   *  carry) are refused. */
+  nonlinearModel?: NonlinearModel;
+  /** Nonlinear-regression only (seq 204): the fitted parameter summarised
+   *  — one of the model's spec terms; the dose midpoint by default, else
+   *  its slope, else its first term. Derived quantities (EC50, Span) are
+   *  not offered: the fitted log midpoint carries the same information. */
+  nonlinearParameter?: string;
+  /** Two-way-ANOVA only (seq 204): the effect summarised — the column
+   *  groups, the rows, or their interaction; "group" by default. */
+  anovaEffect?: MonteCarloAnovaEffect;
 }
 
 /** One ROC point: at this threshold (a score value), predict positive iff

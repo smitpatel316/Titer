@@ -477,7 +477,7 @@ export const ANALYSES: Record<AnalysisType, Analysis> = {
   "monte-carlo": {
     label: "Monte Carlo simulation",
     minColumns: 1,
-    run: (c, p) => runMonteCarlo(c, p as MonteCarloParams),
+    run: (c, p, t) => runMonteCarlo(c, p as MonteCarloParams, t),
   },
   "transpose": {
     label: "Transpose rows/columns",

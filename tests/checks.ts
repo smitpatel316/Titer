@@ -669,7 +669,13 @@ import {
   smoothValues,
 } from "../src/stats/xy/smooth-differentiate-integrate";
 import { evaluateUserEquation, parseCustomParameters, parseUserEquation } from "../src/stats/xy/user-defined";
-import { monteCarloRCode, percentile } from "../src/stats/simulation/monte-carlo";
+import {
+  MONTE_CARLO_NONLINEAR_MODELS,
+  defaultNonlinearParameter,
+  groupedCells,
+  monteCarloRCode,
+  percentile,
+} from "../src/stats/simulation/monte-carlo";
 import { applyResimulation } from "../src/stats/simulation/simulate";
 import { familyEntries, goToSheetEntries, linkedSheetIds, pingPongTarget, pushHistory } from "../src/lib/sheet-navigation";
 import { repointCandidates } from "../src/lib/repoint-analysis";
@@ -15357,11 +15363,12 @@ check("the three-way ANOVA is offered only with at least 2 row bands", () => {
     ],
   };
   const values = (data?: TableData) => analysisOptionsForTable("grouped", data).map((o) => o.value);
-  deepStrictEqual(values(withBands), ["two-way-anova", "mixed-effects", "three-way-anova", "multiple-t-tests", "row-means-totals", "transform", "plot-function"]);
+  deepStrictEqual(values(withBands), ["two-way-anova", "mixed-effects", "three-way-anova", "multiple-t-tests", "monte-carlo", "row-means-totals", "transform", "plot-function"]);
   deepStrictEqual(values({ ...withBands, rowGroups: [{ name: "All rows", count: 2 }] }), [
     "two-way-anova",
     "mixed-effects",
     "multiple-t-tests",
+    "monte-carlo",
     "row-means-totals",
     "transform",
     "plot-function",
@@ -15370,11 +15377,12 @@ check("the three-way ANOVA is offered only with at least 2 row bands", () => {
     "two-way-anova",
     "mixed-effects",
     "multiple-t-tests",
+    "monte-carlo",
     "row-means-totals",
     "transform",
     "plot-function",
   ]);
-  deepStrictEqual(values(), ["two-way-anova", "mixed-effects", "multiple-t-tests", "row-means-totals", "transform", "plot-function"]);
+  deepStrictEqual(values(), ["two-way-anova", "mixed-effects", "multiple-t-tests", "monte-carlo", "row-means-totals", "transform", "plot-function"]);
 });
 
 // The native Analysis menu's effect depends on this key, not on the table data
@@ -43373,17 +43381,16 @@ check("BUG-REPORT #49 remainder: two-way-anova.design defaults to ordinary in th
   strictEqual(design.required, false);
 });
 
-check("Monte Carlo is offered on column and XY tables only, with its histogram graph", () => {
+check("Monte Carlo is offered on column, XY and grouped tables, with its histogram graph (seq 204)", () => {
   const two: TableData = {
     columns: ["Title", "A", "B"],
     rows: [["", "1", "4"]],
   };
   ok(analysisOptionsForTable("column", two).some((o) => o.value === "monte-carlo"));
   ok(analysisOptionsForTable("xy", two).some((o) => o.value === "monte-carlo"));
-  ok(!analysisOptionsForTable("grouped", two).some((o) => o.value === "monte-carlo"));
-  for (const tableType of ["column", "xy"] as const)
+  ok(analysisOptionsForTable("grouped", two).some((o) => o.value === "monte-carlo"));
+  for (const tableType of ["column", "xy", "grouped"] as const)
     ok(GRAPH_OPTIONS_BY_TABLE[tableType].some((o) => o.value === "monte-carlo-histogram"));
-  ok(!GRAPH_OPTIONS_BY_TABLE.grouped.some((o) => o.value === "monte-carlo-histogram"));
 });
 
 // BUG-REPORT #28 leg 4: a Monte Carlo repeat of a regression/correlation
@@ -43436,6 +43443,523 @@ check("Monte Carlo names a constant X instead of the generic failure", async () 
   strictEqual(mc.monteCarlo?.repeats, 100);
   close(mc.monteCarlo?.mean, 0.0728, 1e-3, "mean slope over repeats");
   strictEqual(mc.monteCarlo?.observed, 2);
+});
+
+// Seq 204 (H26): Monte Carlo repeats only the refittable nonlinear models —
+// the user-defined equation has no spec to refit, and the homologous
+// competition model needs a radioligand concentration the Monte Carlo
+// params do not carry. The default parameter is the dose midpoint, else
+// the slope, else the first term.
+check("Monte Carlo repeats only the refittable nonlinear models (seq 204)", () => {
+  ok(!MONTE_CARLO_NONLINEAR_MODELS.includes("user-defined"), "a user-defined equation has no spec to refit");
+  ok(
+    !MONTE_CARLO_NONLINEAR_MODELS.includes("homologous-competition-logx"),
+    "the homologous model needs a radioligand concentration",
+  );
+  ok(MONTE_CARLO_NONLINEAR_MODELS.includes("sigmoidal-4pl-logx"));
+  ok(MONTE_CARLO_NONLINEAR_MODELS.includes("line"));
+  strictEqual(defaultNonlinearParameter("sigmoidal-4pl-logx"), "LogEC50");
+  strictEqual(defaultNonlinearParameter("sigmoidal-4pl-x"), "EC50");
+  strictEqual(defaultNonlinearParameter("line"), "Slope");
+  strictEqual(defaultNonlinearParameter("quadratic"), "B0");
+});
+
+// Seq 204 (H26): the grouped cells the runner and the wizard share —
+// row-major, labelled "Group (Row)", one entry per group × row.
+check("Monte Carlo groups its cells row-major for the two-way repeat (seq 204)", () => {
+  const grouped = readTable({
+    columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2", "C:Y1", "C:Y2"],
+    rows: [
+      ["Day 1", "10", "11", "14", "15", "9", "10"],
+      ["Day 2", "12", "13", "18", "19", "10", "12"],
+      ["Day 3", "15", "14", "22", "24", "11", "12"],
+    ],
+    groups: 3,
+    replicates: 2,
+  });
+  deepStrictEqual(
+    groupedCells(grouped.columns, grouped.titles).map((c) => [c.label, c.values]),
+    [
+      ["A (Day 1)", [10, 11]],
+      ["B (Day 1)", [14, 15]],
+      ["C (Day 1)", [9, 10]],
+      ["A (Day 2)", [12, 13]],
+      ["B (Day 2)", [18, 19]],
+      ["C (Day 2)", [10, 12]],
+      ["A (Day 3)", [15, 14]],
+      ["B (Day 3)", [22, 24]],
+      ["C (Day 3)", [11, 12]],
+    ],
+  );
+});
+
+// Seq 204 (H26): the nonlinear repeat fits the curve on the real data,
+// draws Y around the fitted curve with the residual scatter, and refits
+// on every repeat — returning the observed parameter, the repeats, and
+// the residual SD. The two-way repeat simulates every cell and repeats
+// the Type-III F test for the chosen effect.
+check("monteCarloRCode repeats a nonlinear fit and a two-way ANOVA (seq 204)", () => {
+  const code = monteCarloRCode({
+    target: "nonlinear-regression",
+    statistic: "Parameter value",
+    repeats: 100,
+    seed: 42,
+    nonlinear: {
+      x: [-9, -8, -7, -6, -5, -4, -3],
+      y: [0.5, 0.69, 9.59, 49.6, 91.21, 98.51, 100.1],
+      fits: [
+        "m<-nls(y~Bottom+(Top-Bottom)/(1+10^((LogEC50-x)*HillSlope)),start=list(Bottom=min(y),Top=max(y),LogEC50=median(x),HillSlope=if(isTRUE(cor(x,y)<0))-1 else 1),control=nls.control(maxiter=200))",
+      ],
+      paramIndex: 3,
+      logY: false,
+    },
+  });
+  ok(code.startsWith("set.seed(42);x<-c(-9,-8,-7,-6,-5,-4,-3);y<-c(0.5,0.69,9.59,49.6,91.21,98.51,100.1);"), code);
+  ok(code.includes("m<-nls(y~Bottom+(Top-Bottom)/(1+10^((LogEC50-x)*HillSlope))"), code);
+  ok(code.includes("fv<-fitted(m);rsd<-sd(residuals(m))"), code);
+  ok(code.includes("o<-coef(m)[3]"), code);
+  ok(code.includes("if(retryOk)coef(m)[3]else NA_real_"), code);
+  ok(code.endsWith("c(o,v,rsd)"), code);
+  // A log-Y model draws log-Y and exponentiates before refitting — the
+  // refit sees raw Y, as its log(y) formula expects.
+  const logY = monteCarloRCode({
+    target: "nonlinear-regression",
+    statistic: "Parameter value",
+    repeats: 100,
+    seed: 42,
+    nonlinear: {
+      x: [1, 2, 3, 4],
+      y: [2, 4, 6, 8],
+      fits: ["m<-lm(log(y)~x)"],
+      paramIndex: 2,
+      logY: true,
+    },
+  });
+  ok(logY.includes("ly<-rnorm(4,fv,rsd);y<-exp(ly)"), logY);
+  ok(!logY.includes("{y<-rnorm(4,fv,rsd)"), logY);
+  const twoWay = monteCarloRCode({
+    target: "two-way-anova",
+    statistic: "F",
+    repeats: 100,
+    seed: 42,
+    twoWay: {
+      cells: [
+        { n: 2, mean: 10.5, sd: 0.5, observed: [10, 11] },
+        { n: 2, mean: 12.5, sd: 0.5, observed: [12, 13] },
+        { n: 2, mean: 14.5, sd: 0.5, observed: [14, 15] },
+        { n: 2, mean: 18.5, sd: 0.5, observed: [18, 19] },
+      ],
+      groups: ["A", "A", "B", "B"],
+      rows: ["R1", "R2", "R1", "R2"],
+      nGroups: 2,
+      nRows: 2,
+      effect: "interaction",
+    },
+  });
+  ok(twoWay.startsWith("set.seed(42);"), twoWay);
+  ok(twoWay.includes("tw(v,g,r,TRUE)"), twoWay);
+  ok(twoWay.includes('s[["i"]]'), twoWay);
+  ok(twoWay.includes('(s[["i"]]/1)/(s[["e"]]/s[["dfe"]])'), twoWay);
+  ok(twoWay.includes('factor(c("A","A","A","A","B","B","B","B"))'), twoWay);
+  ok(twoWay.includes('factor(c("R1","R1","R2","R2","R1","R1","R2","R2"))'), twoWay);
+  ok(twoWay.endsWith("c(o,v)"), twoWay);
+  // The P-value form wraps the same F in pf().
+  const twoWayP = monteCarloRCode({
+    target: "two-way-anova",
+    statistic: "P value",
+    repeats: 100,
+    seed: 42,
+    twoWay: {
+      cells: [
+        { n: 2, mean: 10.5, sd: 0.5, observed: [10, 11] },
+        { n: 2, mean: 12.5, sd: 0.5, observed: [12, 13] },
+        { n: 2, mean: 14.5, sd: 0.5, observed: [14, 15] },
+        { n: 2, mean: 18.5, sd: 0.5, observed: [18, 19] },
+      ],
+      groups: ["A", "A", "B", "B"],
+      rows: ["R1", "R2", "R1", "R2"],
+      nGroups: 2,
+      nRows: 2,
+      effect: "interaction",
+    },
+  });
+  ok(twoWayP.includes('pf((s[["i"]]/1)/(s[["e"]]/s[["dfe"]]),1,s[["dfe"]],lower.tail=FALSE)'), twoWayP);
+});
+
+// Seq 204 (H26): the Monte Carlo wizard asks for the nonlinear curve +
+// parameter (no per-column mean/SD — the repeats draw around the fitted
+// curve) and for the two-way effect + a mean/SD per cell.
+check("the Monte Carlo wizard asks for the nonlinear and two-way targets (seq 204)", () => {
+  const wizard = WIZARDS["monte-carlo"]!;
+  const ids = (a: Record<string, string | number>, t: TableData, tt: "xy" | "grouped") =>
+    wizard
+      .questions(a, readTable(t), tt)
+      .filter(Boolean)
+      .map((q) => (q as Question).id);
+  const xy: TableData = {
+    columns: ["Title", "X", "Y1"],
+    rows: [
+      ["", "1", "2"],
+      ["", "2", "4"],
+      ["", "3", "6"],
+      ["", "4", "8"],
+    ],
+  };
+  deepStrictEqual(ids({ target: "nonlinear-regression" }, xy, "xy"), [
+    "target",
+    "simulationDistribution",
+    "nonlinearModel",
+    "nonlinearParameter",
+    "y",
+    "repeats",
+    "seed",
+  ]);
+  deepStrictEqual(
+    wizard.finish(
+      {
+        target: "nonlinear-regression",
+        nonlinearModel: "sigmoidal-4pl-logx",
+        nonlinearParameter: "LogEC50",
+        y: "Y1",
+        repeats: 100,
+        seed: 7,
+      },
+      readTable(xy),
+      "xy",
+    ),
+    {
+      type: "monte-carlo",
+      params: {
+        targetAnalysis: "nonlinear-regression",
+        summaryStatistic: "Parameter value",
+        repeats: 100,
+        seed: 7,
+        groupMeans: {},
+        groupSds: {},
+        simulationDistribution: "gaussian",
+        y: "Y1",
+        nonlinearModel: "sigmoidal-4pl-logx",
+        nonlinearParameter: "LogEC50",
+      },
+    },
+  );
+  const grouped: TableData = {
+    columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2", "C:Y1", "C:Y2"],
+    rows: [
+      ["Day 1", "10", "11", "14", "15", "9", "10"],
+      ["Day 2", "12", "13", "18", "19", "10", "12"],
+      ["Day 3", "15", "14", "22", "24", "11", "12"],
+    ],
+    groups: 3,
+    replicates: 2,
+  };
+  deepStrictEqual(ids({ target: "two-way-anova" }, grouped, "grouped"), [
+    "target",
+    "simulationDistribution",
+    "statistic",
+    "anovaEffect",
+    "mean:A (Day 1)",
+    "sd:A (Day 1)",
+    "mean:B (Day 1)",
+    "sd:B (Day 1)",
+    "mean:C (Day 1)",
+    "sd:C (Day 1)",
+    "mean:A (Day 2)",
+    "sd:A (Day 2)",
+    "mean:B (Day 2)",
+    "sd:B (Day 2)",
+    "mean:C (Day 2)",
+    "sd:C (Day 2)",
+    "mean:A (Day 3)",
+    "sd:A (Day 3)",
+    "mean:B (Day 3)",
+    "sd:B (Day 3)",
+    "mean:C (Day 3)",
+    "sd:C (Day 3)",
+    "repeats",
+    "seed",
+  ]);
+  // A grouped table defaults to the two-way target.
+  deepStrictEqual(ids({}, grouped, "grouped").slice(0, 4), [
+    "target",
+    "simulationDistribution",
+    "statistic",
+    "anovaEffect",
+  ]);
+  deepStrictEqual(
+    wizard.finish(
+      {
+        target: "two-way-anova",
+        statistic: "F",
+        anovaEffect: "interaction",
+        "mean:A (Day 1)": 10.5,
+        "sd:A (Day 1)": 0.5,
+        "mean:B (Day 2)": 18.5,
+        "sd:B (Day 2)": 0.5,
+        repeats: 100,
+        seed: 42,
+      },
+      readTable(grouped),
+      "grouped",
+    ),
+    {
+      type: "monte-carlo",
+      params: {
+        targetAnalysis: "two-way-anova",
+        summaryStatistic: "F",
+        repeats: 100,
+        seed: 42,
+        groupMeans: { "A (Day 1)": 10.5, "B (Day 2)": 18.5 },
+        groupSds: { "A (Day 1)": 0.5, "B (Day 2)": 0.5 },
+        simulationDistribution: "gaussian",
+        anovaEffect: "interaction",
+      },
+    },
+  );
+});
+
+// Seq 204 (H26): Monte Carlo repeats a 4PL fit and a two-way ANOVA for
+// real — each observed statistic matches the analysis it repeats, and
+// the notes name the fitted curve / the effect.
+check("Monte Carlo repeats a nonlinear fit and a two-way ANOVA (seq 204)", async () => {
+  // A 4PL curve (Bottom 0, Top 100, LogEC50 −6, HillSlope 1) with small
+  // deterministic noise — the fit recovers LogEC50 ≈ −6.
+  const dose: TableData = {
+    columns: ["Title", "X", "Y1"],
+    rows: [
+      ["", "-9", "0.5"],
+      ["", "-8", "0.69"],
+      ["", "-7", "9.59"],
+      ["", "-6", "49.6"],
+      ["", "-5", "91.21"],
+      ["", "-4", "98.51"],
+      ["", "-3", "100.1"],
+    ],
+  };
+  const fit = await runAnalysis("nonlinear-regression", dose, {
+    y: "Y1",
+    model: "sigmoidal-4pl-logx",
+  } as AnalysisParams);
+  if ("error" in fit) throw new Error(fit.error);
+  const logEC50 = fit.coefficients?.find((c) => c.term === "LogEC50")?.estimate;
+  ok(typeof logEC50 === "number" && Math.abs(logEC50 - -6) < 0.05, `LogEC50 ${logEC50} should be near -6`);
+  const mc = await runAnalysis("monte-carlo", dose, {
+    targetAnalysis: "nonlinear-regression",
+    summaryStatistic: "Parameter value",
+    nonlinearModel: "sigmoidal-4pl-logx",
+    nonlinearParameter: "LogEC50",
+    repeats: 10,
+    seed: 42,
+  } as AnalysisParams);
+  if ("error" in mc) throw new Error(mc.error);
+  strictEqual(mc.testType, "monte-carlo");
+  strictEqual(mc.subtitle, "Monte Carlo simulation — LogEC50");
+  const observed = mc.stats.find((s) => s.label === "Observed (real data)")?.value;
+  ok(typeof observed === "number" && Math.abs(observed - logEC50) < 1e-6, `observed ${observed} vs fit ${logEC50}`);
+  ok(mc.stats.some((s) => s.label === "Mean of LogEC50"));
+  ok(!mc.stats.some((s) => s.label.startsWith("Power")));
+  ok(mc.notes.includes("Nonlinear regression"), mc.notes);
+  ok(mc.notes.includes("fitted curve"), mc.notes);
+  ok(mc.notes.includes("residual SD"), mc.notes);
+  // A grouped table (3 groups × 3 rows × 2 replicates): the Monte Carlo
+  // F for each effect matches the two-way ANOVA's own F.
+  const grouped: TableData = {
+    columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2", "C:Y1", "C:Y2"],
+    rows: [
+      ["Day 1", "10", "11", "14", "15", "9", "10"],
+      ["Day 2", "12", "13", "18", "19", "10", "12"],
+      ["Day 3", "15", "14", "22", "24", "11", "12"],
+    ],
+    groups: 3,
+    replicates: 2,
+  };
+  const anova = await runAnalysis("two-way-anova", grouped, {
+    design: "ordinary",
+    posthoc: "none",
+  } as AnalysisParams);
+  if ("error" in anova) throw new Error(anova.error);
+  for (const [effect, label] of [
+    ["group", "Group F"],
+    ["row", "Row F"],
+    ["interaction", "Interaction F"],
+  ] as const) {
+    const f = anova.stats.find((s) => s.label === label)?.value;
+    ok(typeof f === "number", `${label} must be a number, got ${f}`);
+    const run = await runAnalysis("monte-carlo", grouped, {
+      targetAnalysis: "two-way-anova",
+      summaryStatistic: "F",
+      anovaEffect: effect,
+      repeats: 10,
+      seed: 42,
+    } as AnalysisParams);
+    if ("error" in run) throw new Error(run.error);
+    const fObserved = run.stats.find((s) => s.label === "Observed (real data)")?.value;
+    ok(
+      typeof fObserved === "number" && Math.abs(fObserved - f) < 1e-9,
+      `${effect}: observed F ${fObserved} vs ANOVA ${f}`,
+    );
+    ok(run.notes.includes("Two-way ANOVA"), run.notes);
+  }
+  // A P-value run reports power for the interaction.
+  const pv = await runAnalysis("monte-carlo", grouped, {
+    targetAnalysis: "two-way-anova",
+    summaryStatistic: "P value",
+    anovaEffect: "interaction",
+    repeats: 10,
+    seed: 42,
+  } as AnalysisParams);
+  if ("error" in pv) throw new Error(pv.error);
+  ok(pv.stats.some((s) => s.label === "Power (% P < 0.05)"));
+  // Errors name the problem instead of simulating something wrong.
+  deepStrictEqual(
+    await runAnalysis("monte-carlo", dose, {
+      targetAnalysis: "nonlinear-regression",
+      nonlinearModel: "user-defined",
+      repeats: 10,
+      seed: 42,
+    } as AnalysisParams),
+    {
+      error:
+        "A user-defined equation cannot be repeated by Monte Carlo — it needs its equation and starting values, which the Monte Carlo params do not carry.",
+    },
+  );
+  deepStrictEqual(
+    await runAnalysis("monte-carlo", dose, {
+      targetAnalysis: "nonlinear-regression",
+      nonlinearModel: "homologous-competition-logx",
+      repeats: 10,
+      seed: 42,
+    } as AnalysisParams),
+    {
+      error:
+        "The homologous competition model cannot be repeated by Monte Carlo — it needs a radioligand concentration, which the Monte Carlo params do not carry.",
+    },
+  );
+  deepStrictEqual(
+    await runAnalysis("monte-carlo", dose, {
+      targetAnalysis: "nonlinear-regression",
+      nonlinearModel: "sigmoidal-4pl-logx",
+      nonlinearParameter: "Nope",
+      repeats: 10,
+      seed: 42,
+    } as AnalysisParams),
+    {
+      error:
+        "“Nope” is not a fitted parameter of sigmoidal-4pl-logx — pick one of: Bottom, Top, LogEC50, HillSlope.",
+    },
+  );
+  deepStrictEqual(
+    await runAnalysis("monte-carlo", grouped, {
+      targetAnalysis: "two-way-anova",
+      anovaEffect: "diagonal",
+      repeats: 10,
+      seed: 42,
+    } as unknown as AnalysisParams),
+    { error: "“diagonal” is not a two-way ANOVA effect — use “group”, “row” or “interaction”." },
+  );
+  // Too few points for a 4-parameter curve, and a constant X.
+  deepStrictEqual(
+    await runAnalysis(
+      "monte-carlo",
+      {
+        columns: ["Title", "X", "Y1"],
+        rows: [
+          ["", "-9", "0.5"],
+          ["", "-8", "0.69"],
+          ["", "-7", "9.59"],
+        ],
+      },
+      {
+        targetAnalysis: "nonlinear-regression",
+        nonlinearModel: "sigmoidal-4pl-logx",
+        repeats: 10,
+        seed: 42,
+      } as AnalysisParams,
+    ),
+    { error: "Not enough complete points (3) to fit this curve; need at least 5." },
+  );
+  deepStrictEqual(
+    await runAnalysis(
+      "monte-carlo",
+      {
+        columns: ["Title", "X", "Y1"],
+        rows: [
+          ["", "5", "2"],
+          ["", "5", "4"],
+          ["", "5", "6"],
+          ["", "5", "8"],
+        ],
+      },
+      {
+        targetAnalysis: "nonlinear-regression",
+        nonlinearModel: "sigmoidal-4pl-logx",
+        repeats: 10,
+        seed: 42,
+      } as AnalysisParams,
+    ),
+    {
+      error:
+        "Monte Carlo needs at least 2 different X values to repeat a nonlinear regression — all X values are the same, so the curve cannot be fitted.",
+    },
+  );
+  // A cell with one value has no SD to simulate from; a single group has
+  // no two-way design.
+  deepStrictEqual(
+    await runAnalysis(
+      "monte-carlo",
+      {
+        columns: ["Title", "A:Y1", "A:Y2", "B:Y1"],
+        rows: [
+          ["Day 1", "10", "11", "14"],
+          ["Day 2", "12", "13", "18"],
+        ],
+        groups: 2,
+        replicates: 2,
+      },
+      { targetAnalysis: "two-way-anova", repeats: 10, seed: 42 } as AnalysisParams,
+    ),
+    {
+      error:
+        "“B (Day 1)” has fewer than 2 values — Monte Carlo needs at least 2 per cell to repeat a two-way ANOVA.",
+    },
+  );
+  deepStrictEqual(
+    await runAnalysis(
+      "monte-carlo",
+      {
+        columns: ["Title", "A:Y1", "A:Y2"],
+        rows: [
+          ["Day 1", "10", "11"],
+          ["Day 2", "12", "13"],
+        ],
+        groups: 1,
+        replicates: 2,
+      },
+      { targetAnalysis: "two-way-anova", repeats: 10, seed: 42 } as AnalysisParams,
+    ),
+    { error: "Monte Carlo needs at least 2 column groups and 2 rows to repeat a two-way ANOVA." },
+  );
+  // A fit with no residual scatter has nothing to simulate from: a line
+  // through constant Y sits exactly on every point.
+  const flat = await runAnalysis(
+    "monte-carlo",
+    {
+      columns: ["Title", "X", "Y1"],
+      rows: [
+        ["", "1", "5"],
+        ["", "2", "5"],
+        ["", "3", "5"],
+        ["", "4", "5"],
+      ],
+    },
+    {
+      targetAnalysis: "nonlinear-regression",
+      nonlinearModel: "line",
+      repeats: 10,
+      seed: 42,
+    } as AnalysisParams,
+  );
+  ok("error" in flat && flat.error.includes("no residual scatter"), JSON.stringify(flat));
 });
 
 check("a Monte Carlo analysis, its histogram and a simulated table survive a file round-trip", () => {

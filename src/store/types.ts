@@ -450,7 +450,7 @@ export interface GraphOptions {
   // analysis it draws the points only.
   smoothAnalysisId?: string;
   smoothShowCurve: boolean;
-  // Monte Carlo histogram (Column and XY family): the simulated-statistic
+  // Monte Carlo histogram (Column, XY and Grouped family): the simulated-statistic
   // distribution of a sibling "Monte Carlo simulation" analysis (see
   // monte-carlo-histogram.ts) — the graph runs the same cached runAnalysis
   // result, no extra R call. Without a linked analysis it draws only its axes.

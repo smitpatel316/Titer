@@ -2,7 +2,7 @@
 // step, each answer choosing the next question. A wizard only declares its questions
 // and how the answers make the test's params; analysis-wizard.tsx asks them.
 // A test without an entry here runs as soon as it is picked.
-import { DOSE_MODELS, CONCENTRATION_UNITS, GOF_EXPECTED_MODES, MONTE_CARLO_REPEATS, MONTE_CARLO_TARGET_STATISTICS, MULTIFACTOR_MAX_FACTORS, NONLINEAR_MODELS, PAIR_CORRECTIONS, ROUT_Q, SELECT_TRANSFORM_KINDS, SELECT_TRANSFORM_NEEDS_K, fdrQError, isFdrPValueMethod, pValueAlphaError, routQError, type ConcentrationUnit, type LinearRegressionParams, type MonteCarloParams, type MonteCarloSimulationDistribution, type MonteCarloStatistic, type MonteCarloTarget, type NonlinearModel, type PValueStackParams, type SelectTransformKind, type SelectTransformOperator } from "../../stats/types";
+import { DOSE_MODELS, CONCENTRATION_UNITS, GOF_EXPECTED_MODES, MONTE_CARLO_REPEATS, MONTE_CARLO_TARGET_STATISTICS, MULTIFACTOR_MAX_FACTORS, NONLINEAR_MODELS, PAIR_CORRECTIONS, ROUT_Q, SELECT_TRANSFORM_KINDS, SELECT_TRANSFORM_NEEDS_K, fdrQError, isFdrPValueMethod, pValueAlphaError, routQError, type ConcentrationUnit, type LinearRegressionParams, type MonteCarloAnovaEffect, type MonteCarloParams, type MonteCarloSimulationDistribution, type MonteCarloStatistic, type MonteCarloTarget, type NonlinearModel, type PValueStackParams, type SelectTransformKind, type SelectTransformOperator } from "../../stats/types";
 import type { PlotFunctionExtra, PlotFunctionModel, TransformDataParams } from "../../stats/types";
 import {
   PLOT_FUNCTION_DEFAULTS,
@@ -18,7 +18,7 @@ import { MODEL_LABEL, termLabel } from "../../stats/xy/nonlinear-regression";
 import { isPolynomialModel, modelSpec } from "../../stats/xy/nonlinear-fit";
 import { parseCustomParameters, parseUserEquation } from "../../stats/xy/user-defined";
 import { isArithmeticTransform, isCrossTransform, isKTransform, parseUserFormula } from "../../stats/column/transform-data";
-import { pairedDifferences } from "../../stats/simulation/monte-carlo";
+import { defaultNonlinearParameter, groupedCells, MONTE_CARLO_NONLINEAR_MODELS, pairedDifferences } from "../../stats/simulation/monte-carlo";
 import { dataGroups, incompleteRows, pairedGroups, pairIndices } from "../../stats/column/base";
 import { flattenThreeWay, groupRows, rowGroupBands, rowName, threeWayTermCells } from "../../stats/grouped/base";
 import { distinctTruthValues } from "../../stats/column/roc-curve";
@@ -3369,40 +3369,64 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
   "monte-carlo": {
     questions: (a, table, tableType) => {
       const isXY = tableType === "xy";
-      const targets: [string, string][] = isXY
-        ? [
-            ["linear-regression", "Linear regression (repeat its slope)"],
-            ["correlation", "Correlation (repeat its r)"],
-          ]
-        : [
-            ["compare-two-groups", "Compare two groups (repeat its t test)"],
-            ["one-sample-t", "Compare one group to a value (repeat its t test)"],
-            ["descriptive-statistics", "Descriptive statistics (repeat its mean)"],
-            ["paired-t", "Paired t test (repeat its t test on the paired differences)"],
-            ["one-way-anova", "One-way ANOVA (repeat its F test)"],
-          ];
+      const isGrouped = tableType === "grouped";
+      // Seq 204: a grouped table repeats its two-way ANOVA; an XY table
+      // also repeats a nonlinear fit, alongside the regression and the
+      // correlation. The column targets are unchanged.
+      const targets: [string, string][] = isGrouped
+        ? [["two-way-anova", "Two-way ANOVA (repeat its F test)"]]
+        : isXY
+          ? [
+              ["linear-regression", "Linear regression (repeat its slope)"],
+              ["correlation", "Correlation (repeat its r)"],
+              ["nonlinear-regression", "Nonlinear regression (repeat a fitted parameter)"],
+            ]
+          : [
+              ["compare-two-groups", "Compare two groups (repeat its t test)"],
+              ["one-sample-t", "Compare one group to a value (repeat its t test)"],
+              ["descriptive-statistics", "Descriptive statistics (repeat its mean)"],
+              ["paired-t", "Paired t test (repeat its t test on the paired differences)"],
+              ["one-way-anova", "One-way ANOVA (repeat its F test)"],
+            ];
       const target = (a.target as MonteCarloTarget | undefined) ?? (targets[0][0] as MonteCarloTarget);
       const statistics = MONTE_CARLO_TARGET_STATISTICS[target];
       const statistic = (a.statistic as MonteCarloStatistic | undefined) ?? statistics[0];
       const isTTarget =
         target === "compare-two-groups" || target === "one-sample-t" || target === "paired-t";
+      // Seq 204: the nonlinear target's curve (a stale answer naming a
+      // model the Monte Carlo cannot refit falls back to the first) and
+      // the parameter it summarises; the two-way target's cells.
+      const nonlinearModel =
+        target === "nonlinear-regression"
+          ? (MONTE_CARLO_NONLINEAR_MODELS as readonly string[]).includes(a.nonlinearModel as string)
+            ? (a.nonlinearModel as NonlinearModel)
+            : MONTE_CARLO_NONLINEAR_MODELS[0]!
+          : undefined;
+      const nonlinearTerms = nonlinearModel ? modelSpec(nonlinearModel).terms : [];
+      const twoWayCells = target === "two-way-anova" ? groupedCells(table.columns, table.titles) : [];
+      const twoWaySimCells = twoWayCells.filter((c) => c.values.length > 0);
       // The data sets the repeats simulate: compare-two-groups / paired-t
       // take the two chosen (or first two) columns; one-way ANOVA takes
       // every chosen column; one-sample-t / descriptive-statistics the one
-      // chosen column; the XY targets the chosen Y series.
+      // chosen column; the XY targets the chosen Y series; two-way ANOVA
+      // takes every cell holding data, by its "Group (Row)" label.
       const dataCols = dataNames(table);
       const yCols = yNames(table);
       const groupNames: string[] =
-        target === "compare-two-groups" || target === "paired-t"
-          ? (chosenSets(a) ?? dataCols.slice(0, 2))
-          : target === "one-way-anova"
-            ? (chosenSets(a) ?? dataCols)
-            : target === "one-sample-t" || target === "descriptive-statistics"
-              ? [(a.group as string | undefined) ?? dataCols[0]].filter((n): n is string => n !== undefined)
-              : [(a.y as string | undefined) ?? yCols[0]].filter((n): n is string => n !== undefined);
+        target === "two-way-anova"
+          ? twoWaySimCells.map((c) => c.label)
+          : target === "compare-two-groups" || target === "paired-t"
+            ? (chosenSets(a) ?? dataCols.slice(0, 2))
+            : target === "one-way-anova"
+              ? (chosenSets(a) ?? dataCols)
+              : target === "one-sample-t" || target === "descriptive-statistics"
+                ? [(a.group as string | undefined) ?? dataCols[0]].filter((n): n is string => n !== undefined)
+                : [(a.y as string | undefined) ?? yCols[0]].filter((n): n is string => n !== undefined);
       // Paired-t simulates the differences, not the two columns — so it
       // asks for the difference mean/SD (observed values as the start),
-      // where the other targets ask per-column.
+      // where the other targets ask per-column. Nonlinear regression
+      // simulates around the fitted curve, not from a mean/SD — so it
+      // asks for neither.
       const pairedDiff =
         target === "paired-t"
           ? pairedDifferences(
@@ -3411,6 +3435,15 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
             )
           : [];
       const { mean: diffMean, sd: diffSd } = meanSd(pairedDiff);
+      const simGroups: { name: string; values: number[]; showObserved: boolean }[] =
+        target === "paired-t" || target === "nonlinear-regression"
+          ? []
+          : target === "two-way-anova"
+            ? twoWaySimCells.map(({ label, values }) => ({ name: label, values, showObserved: true }))
+            : groupNames.map((name) => {
+                const column = table.numeric.find((c) => c.name === name);
+                return { name, values: column?.values ?? [], showObserved: column !== undefined };
+              });
       const simQuestions: (Question | false)[] =
         target === "paired-t"
           ? [
@@ -3430,10 +3463,9 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
                 validate: (v: number) => (v > 0 ? undefined : "The SD must be greater than 0."),
               },
             ]
-          : groupNames.flatMap((name): (Question | false)[] => {
-              const column = table.numeric.find((c) => c.name === name);
-              const { mean, sd } = meanSd(column?.values ?? []);
-              const observed = column ? ` (observed ${round6(mean)} ± ${round6(sd)})` : "";
+          : simGroups.flatMap(({ name, values, showObserved }): (Question | false)[] => {
+              const { mean, sd } = meanSd(values);
+              const observed = showObserved ? ` (observed ${round6(mean)} ± ${round6(sd)})` : "";
               return [
                 {
                   id: `mean:${name}`,
@@ -3486,6 +3518,25 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
             ["less", "One-sided — the first group (or mean) is less"],
             ["greater", "One-sided — the first group (or mean) is greater"],
           ]),
+        target === "nonlinear-regression" &&
+          choice(
+            "nonlinearModel",
+            "Which curve should be refitted on each repeat? Each repeat draws fresh Y values around the fitted curve and refits it.",
+            MONTE_CARLO_NONLINEAR_MODELS.map((m): [string, string] => [m, MODEL_LABEL[m]]),
+          ),
+        target === "nonlinear-regression" &&
+          nonlinearTerms.length > 1 &&
+          choice(
+            "nonlinearParameter",
+            "Which fitted parameter should be summarised across the repeats?",
+            nonlinearTerms.map((t): [string, string] => [t, termLabel(t)]),
+          ),
+        target === "two-way-anova" &&
+          choice("anovaEffect", "Which effect should be summarised across the repeats?", [
+            ["group", "Column groups"],
+            ["row", "Rows"],
+            ["interaction", "Interaction (groups × rows)"],
+          ]),
         ...(target === "compare-two-groups"
           ? [
               ...twoSets(a, table),
@@ -3507,7 +3558,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           label: "Hypothetical value",
           initial: 0,
         },
-        (target === "linear-regression" || target === "correlation") &&
+        (target === "linear-regression" || target === "correlation" || target === "nonlinear-regression") &&
           choice("y", "Which Y data set should be simulated?", names(yCols)),
         target === "correlation" &&
           choice("method", "Which correlation coefficient should be repeated?", [
@@ -3542,8 +3593,9 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
     },
     finish: (a, table, tableType) => {
       const isXY = tableType === "xy";
+      const isGrouped = tableType === "grouped";
       const target = (a.target as MonteCarloTarget | undefined) ??
-        (isXY ? "linear-regression" : "compare-two-groups");
+        (isGrouped ? "two-way-anova" : isXY ? "linear-regression" : "compare-two-groups");
       const statistics = MONTE_CARLO_TARGET_STATISTICS[target];
       const statistic = (a.statistic as MonteCarloStatistic | undefined) ?? statistics[0];
       const isTTarget =
@@ -3551,13 +3603,26 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       const dataCols = dataNames(table);
       const yCols = yNames(table);
       const groupNames: string[] =
-        target === "compare-two-groups" || target === "paired-t"
-          ? (chosenSets(a) ?? dataCols.slice(0, 2))
-          : target === "one-way-anova"
-            ? (chosenSets(a) ?? dataCols)
-            : target === "one-sample-t" || target === "descriptive-statistics"
-              ? [(a.group as string | undefined) ?? dataCols[0]]
-              : [(a.y as string | undefined) ?? yCols[0]];
+        target === "two-way-anova"
+          ? groupedCells(table.columns, table.titles)
+              .filter((c) => c.values.length > 0)
+              .map((c) => c.label)
+          : target === "compare-two-groups" || target === "paired-t"
+            ? (chosenSets(a) ?? dataCols.slice(0, 2))
+            : target === "one-way-anova"
+              ? (chosenSets(a) ?? dataCols)
+              : target === "one-sample-t" || target === "descriptive-statistics"
+                ? [(a.group as string | undefined) ?? dataCols[0]]
+                : [(a.y as string | undefined) ?? yCols[0]];
+      // Seq 204: the nonlinear target's curve and parameter (a stale
+      // answer falls back like the questions do), and the two-way
+      // target's effect.
+      const nonlinearModel =
+        target === "nonlinear-regression"
+          ? (MONTE_CARLO_NONLINEAR_MODELS as readonly string[]).includes(a.nonlinearModel as string)
+            ? (a.nonlinearModel as NonlinearModel)
+            : MONTE_CARLO_NONLINEAR_MODELS[0]!
+          : undefined;
       const groupMeans: Record<string, number> = {};
       const groupSds: Record<string, number> = {};
       // Paired-t simulates the differences, so its overrides are the
@@ -3595,8 +3660,21 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           ...(target === "one-sample-t" || target === "descriptive-statistics"
             ? { sets: groupNames }
             : {}),
-          ...(target === "linear-regression" || target === "correlation" ? { y: groupNames[0] } : {}),
+          ...(target === "linear-regression" || target === "correlation" || target === "nonlinear-regression"
+            ? { y: groupNames[0] }
+            : {}),
           ...(target === "correlation" ? { method: (a.method as "pearson" | "spearman" | undefined) ?? "pearson" } : {}),
+          ...(target === "nonlinear-regression"
+            ? {
+                nonlinearModel,
+                nonlinearParameter:
+                  (a.nonlinearParameter as string | undefined) ??
+                  defaultNonlinearParameter(nonlinearModel!),
+              }
+            : {}),
+          ...(target === "two-way-anova"
+            ? { anovaEffect: (a.anovaEffect as MonteCarloAnovaEffect | undefined) ?? "group" }
+            : {}),
         }),
       };
     },
