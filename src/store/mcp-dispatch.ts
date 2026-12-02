@@ -362,6 +362,7 @@ export interface JobDeps {
 function toDocumentDeps(deps: JobDeps): DocumentDeps {
   return {
     getState: deps.getState,
+    hasDirtyBackgroundTabs: () => deps.actions?.getTabEntries().some((tab) => !tab.active && tab.isDirty) ?? false,
     loadProject:
       deps.loadProject ??
       (() => {

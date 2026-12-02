@@ -1122,6 +1122,7 @@ export function useDocument() {
   const autosaveTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const autosaveInFlight = React.useRef(false);
   const autosaveRearmPending = React.useRef(false);
+  const discardingWindow = React.useRef(false);
   // save() and conflict are re-created every render; the timer and the
   // close handler reach the current ones through these refs (same pattern
   // as `latest` and `handlers`).
@@ -1140,6 +1141,7 @@ export function useDocument() {
   };
   const armAutosaveTimer = () => {
     clearAutosaveTimer();
+    if (discardingWindow.current) return;
     autosaveTimer.current = setTimeout(() => {
       autosaveTimer.current = null;
       void attemptAutosave();
@@ -1165,7 +1167,7 @@ export function useDocument() {
    *  after the flight ends only if that save succeeded and the project is
    *  still dirty — a failed save waits for the next edit. */
   const attemptAutosave = async (): Promise<boolean> => {
-    if (!isAutosaveEnabled()) return false;
+    if (discardingWindow.current || !isAutosaveEnabled()) return false;
     if (autosaveInFlight.current) {
       autosaveRearmPending.current = true;
       return false;
@@ -1225,7 +1227,10 @@ export function useDocument() {
     if (dirty.length === 0) return;
     const timer = setTimeout(() => {
       void (async () => {
-        for (const t of dirty) await saveTabSilent(t.id);
+        for (const t of dirty) {
+          if (discardingWindow.current) break;
+          await saveTabSilent(t.id);
+        }
       })();
     }, 10000);
     return () => clearTimeout(timer);
@@ -1724,10 +1729,6 @@ export function useDocument() {
    *  (bugfix/quit-save-dialog). */
   const confirmDiscardInFlight = React.useRef<Promise<boolean> | null>(null);
   const confirmDiscard = async (): Promise<boolean> => {
-    // An MCP close already settled the save question (v1.6.0 L2): the next
-    // close request goes through without asking. One-shot, and it expires
-    // on its own — see `mcp-document.ts`.
-    if (consumeMcpCloseAllowance()) return true;
     if (confirmDiscardInFlight.current) return confirmDiscardInFlight.current;
     const asked = (async () => {
       if (!latest.current.isDirty) return true;
@@ -1960,6 +1961,14 @@ export function useDocument() {
    *  and the prompt decides, exactly as before. Two close requests at
    *  once share the one attempt, like confirmDiscard itself. */
   const quitSaveInFlight = React.useRef<Promise<boolean> | null>(null);
+  const clearWindowBackups = async () => {
+    // Stop new snapshots before deleting each tab's backup.
+    backupClosing.current = true;
+    clearBackupTimer();
+    for (const entry of latest.current.getTabEntries()) {
+      await deleteBackupForTab(entry.id);
+    }
+  };
   const confirmDiscardWithAutosave = async (): Promise<boolean> => {
     if (quitSaveInFlight.current) return quitSaveInFlight.current;
     // TITER-468 (2.0.16): tabs the quit loop below activates transiently
@@ -1968,6 +1977,17 @@ export function useDocument() {
     // next real activation.
     const transientAdded = new Set<string>();
     const asked = (async () => {
+      const mcpClose = consumeMcpCloseAllowance();
+      if (mcpClose === "discard") {
+        discardingWindow.current = true;
+        clearAutosaveTimer();
+        await clearWindowBackups();
+        return true;
+      }
+      // Edits can land between the close job and the native close event.
+      if (mcpClose === "clean" && latest.current.getTabEntries().some((tab) => tab.isDirty)) {
+        return false;
+      }
       // Seq 228: the run-on-close scripts run first, so their changes are
       // in the project the quit-save then writes. A script that stops
       // calls the close off — the window stays open, with the log shown.
@@ -2063,24 +2083,17 @@ export function useDocument() {
           continue;
         }
         askedTabs.add(entry.id);
-        if (!(await confirmDiscard())) {
+        if (mcpClose === "clean" || !(await confirmDiscard())) {
           latest.current.activateTab(quitTabId);
           return false;
         }
       }
       latest.current.activateTab(quitTabId);
-      const allowed = askedTabs.has(quitTabId) ? true : await confirmDiscard();
-      if (allowed) {
-        // A clean close: Prism deletes the backup when the original is
-        // saved and closed. Stop the timer first, so no snapshot can land
-        // after the delete — and delete every tab's backup, not just the
-        // active tab's (seq 468: the backup is per tab now).
-        backupClosing.current = true;
-        clearBackupTimer();
-        for (const entry of latest.current.getTabEntries()) {
-          await deleteBackupForTab(entry.id);
-        }
-      }
+      const allowed =
+        mcpClose === "clean"
+          ? !latest.current.getTabEntries().some((tab) => tab.isDirty)
+          : askedTabs.has(quitTabId) || (await confirmDiscard());
+      if (allowed) await clearWindowBackups();
       return allowed;
     })();
     quitSaveInFlight.current = asked;

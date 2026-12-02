@@ -496,7 +496,15 @@ import {
 } from "../src/stats/column/transform-concentrations";
 import { makeInitialState, makeInitialTabsState, reducer, tabInfos, tabsReducer, uniqueNodeId } from "../src/store/use-project-store";
 import { executeJob, waitForRevision, type JobDeps } from "../src/store/mcp-dispatch";
-import { executeSaveProject, toSaveWriteReport, type DocumentDeps, type DocumentState } from "../src/store/mcp-document";
+import {
+  consumeMcpCloseAllowance,
+  defaultDocumentIo,
+  executeCloseProject,
+  executeSaveProject,
+  toSaveWriteReport,
+  type DocumentDeps,
+  type DocumentState,
+} from "../src/store/mcp-document";
 import { executeActivateTab, executeCloseTab, executeListTabs, executeOpenTab, type TabsJobDeps } from "../src/store/mcp-tabs";
 import { TABLES } from "../src/views/tables/index";
 import { UPDATE_CHECK_TIMEOUT_MS, fetchWithTimeout, isNewer, latestVersion } from "../src/lib/version";
@@ -44370,6 +44378,62 @@ check("a .prism save shows the write report (Mansi P0 #3)", () => {
     shell.includes('title="Saved as Prism"') && shell.includes("prismSavedReport"),
     "app-shell doesn't render the Saved as Prism report dialog",
   );
+});
+
+check("MCP window close requires permission to discard dirty background tabs", async () => {
+  let activeDirty = false;
+  let backgroundDirty = true;
+  let writes = 0;
+  const projectId = "project-close-test";
+  const deps: DocumentDeps = {
+    getState: () => ({
+      nodes: {},
+      rootOrder: [],
+      childOrder: {},
+      activeNodeId: null,
+      filePath: "close-test.hlx",
+      isDirty: activeDirty,
+      revision: 1,
+    }),
+    hasDirtyBackgroundTabs: () => backgroundDirty,
+    loadProject: () => {
+      throw new Error("close must not load a project");
+    },
+    markSaved: () => {
+      activeDirty = false;
+    },
+    io: {
+      ...defaultDocumentIo,
+      appVersion: async () => "2.0.18",
+      writeFile: async () => {
+        writes++;
+      },
+    },
+  };
+  deepStrictEqual((await executeCloseProject(deps, {}, projectId)).result, {
+    project_id: projectId,
+    closed: false,
+    needs_confirm: true,
+    warning: "unsaved changes",
+  });
+  strictEqual(consumeMcpCloseAllowance(), null);
+  await rejects(executeCloseProject(deps, { save: "save" }, projectId), /unsaved background tabs/);
+  strictEqual(consumeMcpCloseAllowance(), null);
+  activeDirty = true;
+  deepStrictEqual((await executeCloseProject(deps, { save: "discard" }, projectId)).result, {
+    project_id: projectId,
+    closed: true,
+  });
+  strictEqual(writes, 0);
+  strictEqual(consumeMcpCloseAllowance(), "discard");
+  strictEqual(consumeMcpCloseAllowance(), null);
+
+  backgroundDirty = false;
+  await executeCloseProject(deps, { save: "save" }, projectId);
+  strictEqual(writes, 1);
+  strictEqual(consumeMcpCloseAllowance(), "clean");
+  await executeCloseProject(deps, {}, projectId);
+  strictEqual(consumeMcpCloseAllowance(), "clean");
 });
 
 // ── Mansi P0 #6 (MCP side): titer_save_project returns the write report ──

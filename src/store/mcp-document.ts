@@ -9,11 +9,8 @@
 // own message — a project that cannot go to `.pzfx` is never silently
 // saved as `.hlx` instead.
 //
-// The close bypass: the close job settles the save question itself, so the
-// window's close-requested handler (`confirmDiscard`) must not ask again.
-// `allowMcpCloseOnce` arms a one-shot, 30-second allowance the handler
-// consumes — an allowance that outlives a failed close expires instead of
-// letting a later hand-close skip its prompt.
+// The close job settles the save question for the window. The native window
+// close handler consumes the approval once before it visits any tabs.
 import { convertPrism, loadPrismZip, type ConvertReport } from "../lib/prism";
 import { parsePzfx } from "../lib/pzfx";
 import { parsePzf } from "../lib/pzf";
@@ -93,6 +90,7 @@ export interface DocumentDeps {
   }) => void;
   /** The store's `markProjectSaved`. */
   markSaved: (filePath: string | null, revision: number) => void;
+  hasDirtyBackgroundTabs?: () => boolean;
   io: DocumentIo;
 }
 
@@ -101,18 +99,14 @@ export type SaveFormat = "hlx" | "prism" | "pzfx";
 // ── Close bypass ─────────────────────────────────────────────────────────
 
 const CLOSE_ALLOWANCE_MS = 30_000;
-let mcpCloseAllowedUntil = 0;
+type McpCloseAllowance = "discard" | "clean";
+let mcpCloseAllowance: { mode: McpCloseAllowance; expiresAt: number } | null = null;
 
-/** Arm the one-shot close allowance (see the module docs). */
-export function allowMcpCloseOnce() {
-  mcpCloseAllowedUntil = Date.now() + CLOSE_ALLOWANCE_MS;
-}
-
-/** Consume the allowance, if one is live — the close-requested handler's check. */
-export function consumeMcpCloseAllowance(): boolean {
-  if (Date.now() > mcpCloseAllowedUntil) return false;
-  mcpCloseAllowedUntil = 0;
-  return true;
+/** Consume the approval for a window close, including any background tabs. */
+export function consumeMcpCloseAllowance(): McpCloseAllowance | null {
+  const allowance = mcpCloseAllowance;
+  mcpCloseAllowance = null;
+  return allowance && Date.now() <= allowance.expiresAt ? allowance.mode : null;
 }
 
 // ── Save ─────────────────────────────────────────────────────────────────
@@ -550,14 +544,18 @@ export async function executeCloseProject(
     throw new Error(`Unknown save choice “${save}” — use "save" or "discard", or omit it to be asked.`);
   }
   const state = deps.getState();
-  if (!save && state.isDirty) {
+  const dirtyBackground = deps.hasDirtyBackgroundTabs?.() ?? false;
+  if (!save && (state.isDirty || dirtyBackground)) {
     return {
       result: { project_id: projectId, closed: false, needs_confirm: true, warning: "unsaved changes" },
     };
   }
   if (save === "save") {
+    if (dirtyBackground) {
+      throw new Error("Save the unsaved background tabs before closing the window with save.");
+    }
     await executeSaveProject(deps, {}, projectId);
   }
-  allowMcpCloseOnce();
+  mcpCloseAllowance = { mode: save === "discard" ? "discard" : "clean", expiresAt: Date.now() + CLOSE_ALLOWANCE_MS };
   return { result: { project_id: projectId, closed: true } };
 }

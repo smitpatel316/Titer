@@ -20,6 +20,7 @@ REQUIRED_TOOLS = {
     "titer_read_results", "titer_build_graph", "titer_export_graph",
     "titer_read_graph", "titer_save_project", "titer_close_project", "titer_open_project",
     "titer_list_projects", "titer_create_project", "titer_read_job", "titer_cancel_job",
+    "titer_list_tabs", "titer_rename_node",
 }
 PNG = b"\x89PNG\r\n\x1a\n"
 
@@ -122,11 +123,20 @@ def smoke(mcp, output, keynote):
     # Open into an occupied window to exercise tabbed loading. The window
     # belongs to the smoke, so cleanup never discards pre-existing tabs.
     with project(mcp, "titer_create_project", {"template": "example-two-group"}) as ids:
+        table = mcp.tool("titer_list_tables", ids)["tables"][0]
+        mcp.tool("titer_rename_node", {**ids, "node_id": table["id"], "name": "Unsaved smoke edit"})
         reopened = mcp.tool("titer_open_project", {"path": str(saved)})
         check(reopened["project_id"] == ids["project_id"], "reopened in the test window")
         check_means(mcp, ids, analysis)
         result = mcp.tool("titer_read_graph", {**ids, "graph_id": graph})
         check(result.get("graph_id") == graph, "graph survived closing and reopening the project")
+        tabs = mcp.tool("titer_list_tabs", ids)["tabs"]
+        check(any(not tab["active"] and tab["is_dirty"] for tab in tabs), "background tab has an unsaved edit")
+        refused = mcp.tool("titer_close_project", ids)
+        check(refused.get("needs_confirm") and refused.get("closed") is False,
+              "close without a save choice refuses the dirty window")
+        saved_bytes = saved.read_bytes()
+    check(saved.read_bytes() == saved_bytes, "discard closed the reopened window without rewriting the project")
 
 
 def main():

@@ -8158,13 +8158,13 @@ impl TiterMcpServer {
         }
     }
 
-    /// Close a project window. `save` omitted refuses a dirty project
-    /// (`{ needs_confirm: true, warning: "unsaved changes" }`); pass
-    /// `save: "save"` to save first, or `save: "discard"` to drop the edits.
+    /// Close a project window. `save` omitted refuses a window with dirty tabs.
+    /// `save: "save"` saves the active tab and requires other tabs to be saved.
+    /// `save: "discard"` drops unsaved edits in all tabs.
     /// Never prompts. Closes the window; the snapshot is dropped.
     #[tool(
         name = "titer_close_project",
-        description = "Close a project window. save omitted refuses a dirty project ({ needs_confirm: true, warning: \"unsaved changes\" }); pass save \"save\" to save first, or \"discard\" to drop the edits. Never prompts.",
+        description = "Close a project window. Omitting save refuses a window with dirty tabs ({ needs_confirm: true, warning: \"unsaved changes\" }). Pass save \"discard\" to drop edits in every tab, or \"save\" to save the active tab after saving the other tabs. Never prompts.",
         annotations(
             title = "Close project",
             read_only_hint = false,
