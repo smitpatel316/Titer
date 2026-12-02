@@ -2,6 +2,11 @@
 // project-window session for provider, consent, and result snapshots.
 
 import React from "react";
+import Markdown from "react-markdown";
+import rehypeKatex from "rehype-katex";
+import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import "katex/dist/katex.min.css";
 import {
   AssistantRuntimeProvider,
   bindExternalStoreMessage,
@@ -220,20 +225,92 @@ function ChatMessage({ own, model, stopped }: { own: boolean; model?: string; st
       </span>
       <MessagePrimitive.Parts
         components={{
-          Text: ({ text }) => (
-            <p
-              className={cn(
-                "max-w-full text-regular whitespace-pre-wrap [overflow-wrap:anywhere] select-text",
-                own && "rounded-lg bg-control px-2.5 py-1.5",
-              )}
-            >
-              {text === "" ? "…" : text}
-            </p>
-          ),
+          Text: ({ text }) =>
+            own ? (
+              <p
+                className={cn(
+                  "max-w-full text-regular whitespace-pre-wrap [overflow-wrap:anywhere] select-text",
+                  "rounded-lg bg-control px-2.5 py-1.5",
+                )}
+              >
+                {text}
+              </p>
+            ) : (
+              <AssistantMarkdown text={text} />
+            ),
         }}
       />
       {stopped && <span className="text-small text-secondary">Stopped</span>}
     </MessagePrimitive.Root>
+  );
+}
+
+// Assistant replies render as markdown + math. Deliberately no
+// rehype-raw: raw HTML in model output stays inert text, never DOM.
+// Streaming-safe: react-markdown re-parses each chunk, and an unclosed
+// fence or $$ mid-stream degrades to literal text instead of crashing.
+// KaTeX renders with throwOnError off, so malformed math shows as red
+// text rather than taking the message down.
+function AssistantMarkdown({ text }: { text: string }) {
+  if (text === "") {
+    return (
+      <p className="max-w-full text-regular whitespace-pre-wrap [overflow-wrap:anywhere] select-text">…</p>
+    );
+  }
+  return (
+    <div
+      data-testid="assistant-markdown"
+      className="flex max-w-full min-w-0 flex-col gap-2 text-regular [overflow-wrap:anywhere] select-text"
+    >
+      <Markdown
+        remarkPlugins={[remarkGfm, remarkMath]}
+        rehypePlugins={[[rehypeKatex, { throwOnError: false }]]}
+        components={{
+          h1: ({ children }) => <h1 className="text-strong text-lg">{children}</h1>,
+          h2: ({ children }) => <h2 className="text-strong text-base">{children}</h2>,
+          h3: ({ children }) => <h3 className="text-strong">{children}</h3>,
+          h4: ({ children }) => <h4 className="text-strong">{children}</h4>,
+          p: ({ children }) => <p className="whitespace-pre-wrap">{children}</p>,
+          ul: ({ children }) => <ul className="list-disc pl-5">{children}</ul>,
+          ol: ({ children }) => <ol className="list-decimal pl-5">{children}</ol>,
+          li: ({ children }) => <li className="pl-1">{children}</li>,
+          blockquote: ({ children }) => (
+            <blockquote className="border-l-2 border-separator pl-2 text-secondary">{children}</blockquote>
+          ),
+          code: ({ children, className }) =>
+            // A code block gets <pre><code>; inline code gets bare <code>.
+            // The pre branch below handles the block case, so a bare code
+            // element here is always inline.
+            className ? (
+              <code className={className}>{children}</code>
+            ) : (
+              <code className="rounded bg-control px-1 py-0.5 text-small">{children}</code>
+            ),
+          pre: ({ children }) => (
+            <pre className="max-w-full overflow-x-auto rounded-md bg-control px-2 py-1.5 text-small">{children}</pre>
+          ),
+          table: ({ children }) => (
+            <div className="max-w-full overflow-x-auto">
+              <table className="border-collapse">{children}</table>
+            </div>
+          ),
+          th: ({ children }) => (
+            <th className="border border-separator px-2 py-1 text-left text-strong">{children}</th>
+          ),
+          td: ({ children }) => <td className="border border-separator px-2 py-1">{children}</td>,
+          // Model links are not navigable inside the app: show the text
+          // with the URL on hover instead of letting a click navigate
+          // the webview away.
+          a: ({ children, href }) => (
+            <span className="text-accent underline underline-offset-2" title={href}>
+              {children}
+            </span>
+          ),
+        }}
+      >
+        {text}
+      </Markdown>
+    </div>
   );
 }
 
