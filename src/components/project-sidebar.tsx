@@ -15,7 +15,7 @@ import { Button, IconButton } from "../ui/controls";
 import { SidePanel, SidebarItem } from "../ui/layout";
 import { popupMenu } from "../native";
 import { useOutline, useProjectActions, useProjectStore, type OutlineNode } from "../store/use-project-store";
-import { familyEntries } from "../lib/sheet-navigation";
+import { familyEntries, familySheetIds } from "../lib/sheet-navigation";
 import { FLOW_GRAPH_OPTIONS } from "../views/graphs";
 import { isFlowEnabled } from "../flow/feature-flag";
 import { removeWithConfirm } from "../store/use-document";
@@ -93,6 +93,11 @@ export function ProjectSidebar() {
   // family of the active sheet, with its analysis chains indented.
   const { nodes, childOrder, activeNode, savedLayouts } = useProjectStore();
   const family = activeNode ? familyEntries(activeNode, nodes, childOrder) : [];
+  // Bold family members (seq 240 remainder, G5): the active sheet's
+  // family stands out in the tree — the id list behind the panel rows,
+  // which also covers a figure and the graphs it shows.
+  const emphasized = new Set(activeNode ? familySheetIds(activeNode, nodes, childOrder) : []);
+  const familyClass = (id: string) => (emphasized.has(id) ? "font-semibold" : "");
   const { get, setActiveNode, renameNode, removeNode, duplicateFamily, openSelector, reorderTables, reorderChildren, createFigure, setSheetHighlight, createInfoSheet, setTags, createGraph, applyLayout } =
     useProjectActions();
   const { sidebar, sidebarWidth, setLayout } = useLayout();
@@ -576,7 +581,7 @@ export function ProjectSidebar() {
               e.preventDefault();
               tableMenu(table);
             }}
-            className={rowClass(table.id)}
+            className={[rowClass(table.id), familyClass(table.id)].filter(Boolean).join(" ")}
             {...rowDnd("table", table.id, null)}
           >
             {table.children.map((child) => (
@@ -597,7 +602,9 @@ export function ProjectSidebar() {
                   e.preventDefault();
                   childMenu(child);
                 }}
-                className={[rowClass(child.id), frozenClass(child)].filter(Boolean).join(" ")}
+                className={[rowClass(child.id), frozenClass(child), familyClass(child.id)]
+                  .filter(Boolean)
+                  .join(" ")}
                 {...rowDnd(
                   "child",
                   child.id,
@@ -625,7 +632,7 @@ export function ProjectSidebar() {
               e.preventDefault();
               sampleMenu(sample);
             }}
-            className={rowClass(sample.id)}
+            className={[rowClass(sample.id), familyClass(sample.id)].filter(Boolean).join(" ")}
             {...rowDnd("table", sample.id, null)}
           >
             {sample.children.map((child) => (
@@ -643,7 +650,9 @@ export function ProjectSidebar() {
                   e.preventDefault();
                   childMenu(child);
                 }}
-                className={[rowClass(child.id), frozenClass(child)].filter(Boolean).join(" ")}
+                className={[rowClass(child.id), frozenClass(child), familyClass(child.id)]
+                  .filter(Boolean)
+                  .join(" ")}
                 {...rowDnd(
                   "child",
                   child.id,
@@ -661,6 +670,7 @@ export function ProjectSidebar() {
             tags={info.tags?.map((c) => TAG_COLORS[c])}
             title={info.name}
             selected={activeNodeId === info.id}
+            className={familyClass(info.id)}
             renaming={renaming === info.id}
             suggestions={sheetTitles}
             onRename={(name) => rename(info, name)}
@@ -687,7 +697,7 @@ export function ProjectSidebar() {
               e.preventDefault();
               childMenu(figure);
             }}
-            className={frozenClass(figure)}
+            className={[frozenClass(figure), familyClass(figure.id)].filter(Boolean).join(" ")}
           />
         ))}
         {orphaned.map((orphan) => (
@@ -698,6 +708,7 @@ export function ProjectSidebar() {
             title={orphan.name}
             suffix="(orphaned)"
             selected={activeNodeId === orphan.id}
+            className={familyClass(orphan.id)}
             renaming={renaming === orphan.id}
             suggestions={sheetTitles}
             onRename={(name) => rename(orphan, name)}
