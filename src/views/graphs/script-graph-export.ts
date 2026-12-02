@@ -59,9 +59,10 @@ async function pngToRgba(bytes: Uint8Array): Promise<{ rgba: Uint8Array; width: 
 
 /** A graph drawn offscreen, handed to `fn` as the Plotly figure — the
  *  offscreen element lives only for the call. `layout` picks the
- *  background the drawing is made on: PDFs and EPS are drawn on white
- *  (no transparency in either), a CLEAR export keeps transparency, and
- *  anything else keeps the graph's own background. */
+ *  background the drawing is made on: "white" draws on white (JPEG,
+ *  which has no transparency), "clear" keeps transparency (a CLEAR
+ *  export — PDF/EPS honour it, seq 216 remainder), and "plain" keeps
+ *  the graph's own background. */
 async function withDrawnGraph<T>(
   graph: ProjectNode,
   nodes: Record<string, ProjectNode>,

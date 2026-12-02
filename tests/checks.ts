@@ -27349,6 +27349,34 @@ check("seq 216 remainder: a transparent graph exports transparent for EPS/PDF, o
   ok(/(^|\n)1 1 1 rg(\n|$)/.test(pdfWhite), "control: a white background does fill white");
 });
 
+check("seq 216 remainder: a figure panel keeps a transparent graph's background for PDF/TIFF/BMP, white only for JPEG", async () => {
+  // The panel renderer drew PDF/TIFF/BMP panels on white (the pre-remainder
+  // rule) while the single-graph export kept the graph's own background —
+  // a transparent graph in a figure came out with white panel rectangles
+  // in a raster PDF/TIFF/BMP, and disagreed with the figure's own PNG/SVG
+  // export. The new API is imported dynamically so a missing export fails
+  // only this check, not the file (seq 290 pattern).
+  const { figurePanelLayout } = await import("../src/views/figures/figure-export");
+  const clear = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)" };
+  const white = { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" };
+  for (const format of ["svg", "png", "pdf", "tiff", "bmp"] as const) {
+    strictEqual(figurePanelLayout(clear, format), clear, `${format} keeps a transparent background`);
+    strictEqual(figurePanelLayout(white, format), white, `${format} keeps a white background`);
+  }
+  deepStrictEqual(
+    figurePanelLayout(clear, "jpeg"),
+    { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" },
+    "jpeg is drawn on white",
+  );
+  // The wiring: the panel renderer draws with the rule, not its own white.
+  const panel = readFileSync("src/views/figures/figure-export.ts", "utf8");
+  ok(panel.includes("figurePanelLayout(drawn.layout, format)"), "panelImage draws with figurePanelLayout");
+  ok(
+    !panel.includes('drawnFormat === "jpeg" || format === "pdf" || format === "tiff" || format === "bmp"'),
+    "panelImage no longer forces white for PDF/TIFF/BMP",
+  );
+});
+
 // ── TIFF discoverability (seq 290) ───────────────────────────────────────
 // Pre-fix pins (Nov 22): the TIFF encoder already writes true resolution
 // at 300/600/1200 DPI with correct DPI tags (verified Nov 21) — the gap
