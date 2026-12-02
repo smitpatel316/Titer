@@ -947,6 +947,74 @@ export function useDocument() {
     }
   };
 
+  /** Save the current project to a given path, no dialog (a script's
+   *  SaveAs — the script names the file, so there is nothing to ask):
+   *  the extension decides the format — `.prism` / `.pzfx` through their
+   *  writers, anything else as native `.hlx` — and the working file moves
+   *  to the new path, as File ▸ Save As… does. The Prism-origin format
+   *  prompt is skipped by design: the script already chose. Throws on
+   *  failure — the script log reports it — instead of alerting. */
+  const saveToPath = async (path: string): Promise<void> => {
+    const s = latest.current.get();
+    const revision = s.revision;
+    const version = native.isNative ? await native.appVersion().catch(() => "2.0.1") : "2.0.1";
+    const lower = path.toLowerCase();
+    try {
+      if (lower.endsWith(".prism")) {
+        const { bytes, report } = await writePrism(
+          { nodes: s.nodes, rootOrder: s.rootOrder, childOrder: s.childOrder, activeNodeId: s.activeNodeId },
+          version,
+        );
+        await native.writeFile(path, bytes);
+        latest.current.markProjectSaved(path, revision);
+        // The project now lives on local disk, even if it came from the cloud.
+        setRemote(null);
+        addRecent({ kind: "local", path });
+        // A `.prism` save has no comparable baseline: the file holds Prism
+        // bytes, not the `.hlx` text — and Revert is disabled for it anyway.
+        setSavedBaseline(null);
+        // The write report, shown — never silently dropped (Mansi P0 #3).
+        setPrismSavedReport(prismSaveReportLines(report, fileName(path)));
+      } else if (lower.endsWith(".pzfx")) {
+        const { bytes } = await writePzfx(
+          { nodes: s.nodes, rootOrder: s.rootOrder, childOrder: s.childOrder, activeNodeId: s.activeNodeId },
+          version,
+        );
+        await native.writeFile(path, bytes);
+        latest.current.markProjectSaved(path, revision);
+        setRemote(null);
+        addRecent({ kind: "local", path });
+        // A `.pzfx` save has no comparable baseline, like `.prism` above.
+        setSavedBaseline(null);
+      } else {
+        // The exact text written: the revert baseline (seq 306) — the file on
+        // disk holds this text until something else rewrites it.
+        const text = serializeProjectFile(s);
+        await native.writeFile(path, text);
+        latest.current.markProjectSaved(path, revision);
+        setSavedBaseline(text);
+        // A remote file saved to a local path now lives on local disk.
+        setRemote(null);
+        addRecent({ kind: "local", path });
+        // Prism: the backup is rewritten on every save. The target is passed
+        // explicitly: a Save As just moved the project, and the ref still
+        // holds the old path until the next render.
+        void writeBackupSnapshot({
+          identity: backupIdentity({ filePath: path }),
+          displayName: backupDisplayName({ filePath: path }),
+          sourcePath: path,
+        });
+        // Seq 468: the tab just stopped being untitled — its untitled backup
+        // is spent (the file now holds the work), so it goes, with its
+        // stored id, rather than being offered back on the next launch.
+        void forgetUntitledBackupForTab(latest.current.activeTabId);
+      }
+    } catch (err) {
+      const name = fileName(path);
+      throw new Error(`“${name}” couldn't be saved there (${err}). Try Save As… another folder.`);
+    }
+  };
+
   /** TITER-468: silently save one tab — the autosave / quit-save of a tab
    *  that isn't active. Only a dirty tab with a local `.hlx` path: a
    *  `.prism` / `.pzfx` tab needs its own save branch (and its report),
@@ -1127,9 +1195,11 @@ export function useDocument() {
   // close handler reach the current ones through these refs (same pattern
   // as `latest` and `handlers`).
   const saveRef = React.useRef(save);
+  const saveToPathRef = React.useRef(saveToPath);
   const conflictRef = React.useRef(conflict);
   React.useEffect(() => {
     saveRef.current = save;
+    saveToPathRef.current = saveToPath;
     conflictRef.current = conflict;
   });
 
@@ -1886,7 +1956,12 @@ export function useDocument() {
     let ok = true;
     let changed = false;
     for (const entry of due) {
-      const result = await runProjectScriptText(current, entry.text, () => void saveRef.current());
+      const result = await runProjectScriptText(
+        current,
+        entry.text,
+        () => void saveRef.current(),
+        (path) => saveToPathRef.current(path),
+      );
       if (result.stopped) {
         ok = false;
         await native.alert(
@@ -3437,6 +3512,7 @@ export function useDocument() {
 
   return {
     save,
+    saveToPath,
     saveCopy,
     saveFamilyAs,
     renameProject,

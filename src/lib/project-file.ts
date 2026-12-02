@@ -83,6 +83,7 @@ import {
   FRACTION_OF_TOTAL_TOTALS,
   GOF_EXPECTED_MODES,
   KS_DISTRIBUTIONS,
+  MONTE_CARLO_ANOVA_EFFECTS,
   MONTE_CARLO_SIMULATION_DISTRIBUTIONS,
   MONTE_CARLO_STATISTICS,
   COLUMN_MATH_OPERATIONS,
@@ -490,8 +491,11 @@ const PARAMS = {
   // components to report (0 = all).
   scale: ["correlation", "covariance"], components: "number",
   // K-means clustering (plan 30): how many clusters, and whether to
-  // standardise the variables first.
-  clusters: "number", standardise: "yes/no",
+  // standardise the variables first. Seq 592 adds the consensus option:
+  // determineClusters asks for the 17-index evaluation over
+  // minClusters..maxClusters (at least 3 values).
+  clusters: "number", standardise: "yes/no", determineClusters: "yes/no", minClusters: "number",
+  maxClusters: "number",
   // Hierarchical clustering (seq 160): how clusters merge, and how rows
   // are measured apart.
   linkage: ["complete", "average", "single", "ward.D2"],
@@ -525,6 +529,13 @@ const PARAMS = {
   simulationDf: "number",
   differenceMean: "number",
   differenceSd: "number",
+  // Seq 204: the nonlinear target's curve + fitted parameter, and the
+  // two-way ANOVA target's effect. The parameter is a free name (the
+  // runner checks it against the model's terms, like multifactor-anova's
+  // posthocTerm against its factors); the model and effect are choices.
+  nonlinearModel: NONLINEAR_MODELS,
+  nonlinearParameter: "name",
+  anovaEffect: MONTE_CARLO_ANOVA_EFFECTS,
   rout: "yes/no", x: "name",
   // Transform data (v2): which function to apply.
   function: TRANSFORM_FUNCTIONS,
@@ -1273,11 +1284,11 @@ export const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey[]> = {
   "monte-carlo": [
     "targetAnalysis", "summaryStatistic", "repeats", "seed", "groupMeans", "groupSds", "equalVariance",
     "hypotheticalValue", "y", "method", "tails", "simulationDistribution", "simulationDf", "differenceMean",
-    "differenceSd", "sets",
+    "differenceSd", "nonlinearModel", "nonlinearParameter", "anovaEffect", "sets",
   ],
   "bland-altman": ["sets"],
   "roc-curve": ["truth", "score", "positive", "sets"],
-  "plot-function": ["equation", "xMin", "xMax", "segments", "curves", "extra", "ligandConcentration", "sets"],
+  "plot-function": ["equation", "customEquation", "xMin", "xMax", "segments", "curves", "extra", "ligandConcentration", "sets"],
   correlation: ["method", "mode", "datasets", "effectSizes", "sets"],
   "linear-regression": ["x", "y", "yColumn", "ys", "forceOrigin", "compareSlopes", "weights", "sets"],
   "compare-slopes": ["ys", "sets"],
@@ -1310,7 +1321,7 @@ export const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey[]> = {
   "multiple-logistic-regression": ["dependent", "predictors", "sets"],
   "poisson-regression": ["dependent", "predictors", "quasi", "sets"],
   "principal-component-analysis": ["scale", "components", "sets"],
-  "k-means": ["clusters", "standardise", "sets"],
+  "k-means": ["clusters", "standardise", "determineClusters", "minClusters", "maxClusters", "sets"],
   "hierarchical-clustering": ["clusters", "linkage", "distance", "standardise", "sets"],
   "cox-proportional-hazards": ["time", "status", "covariates", "ties", "interval", "stratifyBy", "sets"],
   "extract-rearrange": [

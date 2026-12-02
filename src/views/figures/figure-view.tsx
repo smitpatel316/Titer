@@ -70,6 +70,8 @@ import { copyFigureImage, saveFigureImage, sendFigureToOffice } from "./figure-e
 import {
   OFFICE_DISPLAYS,
   OFFICE_INSERTS,
+  readOfficeSendOptions,
+  rememberOfficeSendOptions,
   type OfficeDisplay,
   type OfficeInsert,
   type OfficeTarget,
@@ -241,8 +243,18 @@ export function FigureView({ node }: { node: ProjectNode }) {
   // picture itself, a linked picture, or an embedded object with the
   // source data inside — in color, grayscale, or black and white.
   // Keynote takes the picture only; link and embed refuse there.
-  const [officeInsert, setOfficeInsert] = React.useState<OfficeInsert>("picture");
-  const [officeDisplay, setOfficeDisplay] = React.useState<OfficeDisplay>("color");
+  // Remembered (seq 217 remainder): one send's choice is the next send's.
+  const [officeInsert, setOfficeInsert] = React.useState<OfficeInsert>(
+    () => readOfficeSendOptions().insert ?? "picture",
+  );
+  const [officeDisplay, setOfficeDisplay] = React.useState<OfficeDisplay>(
+    () => readOfficeSendOptions().display ?? "color",
+  );
+  const chooseOfficeSend = (next: { insert: OfficeInsert; display: OfficeDisplay }) => {
+    setOfficeInsert(next.insert);
+    setOfficeDisplay(next.display);
+    rememberOfficeSendOptions(next);
+  };
   const [exportDepth, setExportDepth] = React.useState<ColorDepth>("24bit");
   const [exporting, setExporting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -792,10 +804,18 @@ export function FigureView({ node }: { node: ProjectNode }) {
             Copy Figure (PNG)
           </Button>
           <Field label="Insert as">
-            <Segmented value={officeInsert} onChange={(v) => setOfficeInsert(v)} options={OFFICE_INSERTS} />
+            <Segmented
+              value={officeInsert}
+              onChange={(insert) => chooseOfficeSend({ insert, display: officeDisplay })}
+              options={OFFICE_INSERTS}
+            />
           </Field>
           <Field label="Display">
-            <Segmented value={officeDisplay} onChange={(v) => setOfficeDisplay(v)} options={OFFICE_DISPLAYS} />
+            <Segmented
+              value={officeDisplay}
+              onChange={(display) => chooseOfficeSend({ insert: officeInsert, display })}
+              options={OFFICE_DISPLAYS}
+            />
           </Field>
           <div className="flex gap-2">
             <Button

@@ -9,18 +9,22 @@ import { readText, writeFile } from "../native";
 import { runScript, scriptImportFiles, type ScriptDoc, type ScriptEffect } from "./prism-script";
 import { renderScriptGraph, renderScriptGraphPage } from "../views/graphs/script-graph-export";
 import { assemblePdf, type PdfPageFragment } from "../lib/vector-export";
-import type { ProjectNode } from "../store/types";
+import { runOfficeSendBatch } from "../store/mcp-export";
 
 /** One effect, against the run's project. Returns a warning line for the
  *  script log when the effect itself succeeded but deserves one (a PDF
  *  that fell back to raster); anything else is silent, and a failure
- *  throws for the caller's per-effect catch. */
+ *  throws for the caller's per-effect catch. `doc` is the run's project
+ *  (the office send renders from it); `onSaveAs` saves the live project
+ *  to a path, as File ▸ Save As… does. */
 export async function executeEffect(
   effect: ScriptEffect,
-  nodes: Record<string, ProjectNode>,
+  doc: ScriptDoc,
   onSave: () => void,
+  onSaveAs: (path: string) => Promise<void>,
   closeSelector: () => void,
 ): Promise<string | void> {
+  const nodes = doc.nodes;
   switch (effect.type) {
     case "export-graph": {
       const node = nodes[effect.graphId];
@@ -77,6 +81,29 @@ export async function executeEffect(
     case "save-project":
       onSave();
       return;
+    case "send-to-office": {
+      const node = nodes[effect.graphId];
+      if (!node) throw new Error("the graph is gone");
+      if (node.type !== "graph" && node.type !== "figure")
+        throw new Error(`“${effect.graphId}” is not a graph or layout (it is a ${node.type}).`);
+      // The current graph or layout, as a picture, at Prism's script
+      // default of 300 DPI — the Gallery's send (seq 217) with the
+      // defaults, rendered from the run's project.
+      await runOfficeSendBatch(
+        doc,
+        {
+          target: effect.target,
+          dpi: "300",
+          ...(node.type === "figure" ? { figureIds: [effect.graphId] } : { graphIds: [effect.graphId] }),
+          path: effect.path,
+        },
+        {},
+      );
+      return;
+    }
+    case "save-project-as":
+      await onSaveAs(effect.path);
+      return;
     case "print":
       window.print();
       return;
@@ -95,6 +122,7 @@ export async function runProjectScriptText(
   doc: ScriptDoc,
   text: string,
   onSave: () => void,
+  onSaveAs: (path: string) => Promise<void>,
 ): Promise<{ doc: ScriptDoc; log: string[]; stopped: boolean }> {
   const files: Record<string, string> = {};
   for (const file of scriptImportFiles(text)) {
@@ -109,7 +137,7 @@ export async function runProjectScriptText(
   if (result.stopped) return { doc, log, stopped: true };
   for (const effect of result.effects) {
     try {
-      const warning = await executeEffect(effect, result.doc.nodes, onSave, () => {});
+      const warning = await executeEffect(effect, result.doc, onSave, onSaveAs, () => {});
       if (warning) log.push(warning);
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);

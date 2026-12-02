@@ -244,6 +244,17 @@ export function blackWhiteFigure<T extends { data: unknown[]; layout: object }>(
   return { ...figure, data: figure.data.map((d) => map(d, false)), layout: map(figure.layout, false) as object };
 }
 
+/** A figure with a colour mode applied at render time (seq 217
+ *  remainder): grayscale walks the colours to gray, monochrome
+ *  thresholds them to black or white, colour and CMYK pass through
+ *  (CMYK is applied at emit time by the encoders). The render paths
+ *  share this dispatch instead of each inlining the ternary. */
+export function recolorFigure<T extends { data: unknown[]; layout: object }>(figure: T, colorMode: ColorMode): T {
+  if (colorMode === "grayscale") return grayscaleFigure(figure);
+  if (colorMode === "monochrome") return blackWhiteFigure(figure);
+  return figure;
+}
+
 // ── Minimal SVG parsing ──────────────────────────────────────────────────
 
 export interface SvgNode {

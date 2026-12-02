@@ -14110,7 +14110,8 @@ mod tests {
         assert!(anova_enum.contains(&"tukey") && anova_enum.contains(&"dunnett"));
         assert!(!anova_enum.contains(&"dunn"), "dunn is not an ANOVA posthoc: {anova_enum:?}");
         // Nonlinear regression needs a model (the run errors without one);
-        // plot-function cannot plot a user-defined equation.
+        // plot-function plots a user-defined equation too (seq 203
+        // remainder: customEquation carries the equation).
         assert_eq!(obj["nonlinear-regression"]["params"]
             .as_array()
             .unwrap()
@@ -14125,7 +14126,13 @@ mod tests {
             .unwrap();
         let eq_enum: Vec<&str> =
             equation["enum"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
-        assert!(eq_enum.contains(&"gaussian") && !eq_enum.contains(&"user-defined"));
+        assert!(eq_enum.contains(&"gaussian") && eq_enum.contains(&"user-defined"));
+        // The user-defined equation travels in customEquation (seq 203 remainder).
+        assert!(obj["plot-function"]["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["name"] == "customEquation" && p["required"] == false));
         // Monte Carlo repeats: range + default from the runner.
         let repeats = obj["monte-carlo"]["params"]
             .as_array()

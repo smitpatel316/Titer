@@ -7,6 +7,7 @@ import type * as React from "react";
 import { createContext, useContext, useEffect, useState } from "react";
 import { CheckCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import type { Analyzed, Check, GroupDescriptives, StatRow } from "../../stats/types";
+import { KMEANS_CONSENSUS_LABELS } from "../../stats/multiple/kmeans-consensus";
 import type { AnyAnalysisResult } from ".";
 import type { TableData, TableType } from "../../store/types";
 import { Button, cn } from "../../ui/controls";
@@ -41,23 +42,38 @@ const ResultsCellColors = createContext<{
   onPick?: (key: string, color: CellBackgroundColor | null) => void;
 }>({});
 
+/** Which tab is showing, when the result has several tables (seq 344):
+ *  the `Table` component reads it and renders nothing for a table whose
+ *  tab is not the active one, so a long result renders one table at a
+ *  time instead of every table at once. */
+const ResultsTabVisibility = createContext<{ multiTab: boolean; activeTabId?: string }>({
+  multiTab: false,
+});
+
 /** One part of the result: a titled table, as wide as its content. The first
  *  column names the rows; numeric columns align right. `section` is the
  *  stable key for cell-color addresses (seq 325) — the title, unless the
  *  table is untitled or shares its title, in which case the call site
  *  passes one. Colors attach to the (section, row, column) address, so a
- *  recompute keeps each color on its cell while the shape holds. */
+ *  recompute keeps each color on its cell while the shape holds. `tab`
+ *  (seq 344) is the tab this table belongs to: in a multi-tab result the
+ *  table renders only while its tab is the active one. */
 function Table({
   title,
   section,
   columns,
   rows,
+  tab,
 }: {
   title?: string;
   section?: string;
   columns: Column[];
   rows: React.ReactNode[][];
+  /** The result tab this table belongs to (its id in `resultTabs`). */
+  tab?: string;
 }) {
+  const { multiTab, activeTabId } = useContext(ResultsTabVisibility);
+  if (tab !== undefined && multiTab && activeTabId !== tab) return null;
   const hasHeader = columns.some((c) => c.label);
   const key = section ?? title ?? "Results";
   const { backgrounds, onPick } = useContext(ResultsCellColors);
@@ -193,6 +209,146 @@ export function headline(stats: StatRow[]): number | null {
   return main.length === 1 ? main[0].value : null;
 }
 
+/** One tab of a multi-table result (seq 344, Prism's Results tabs): the
+ *  table's id, its title, whether its table is a row-wise data grid that
+ *  can be graphed or fed to another analysis (green) or a statistical
+ *  summary — or a mixed-denominator grid — that cannot (red), and whether
+ *  it starts hidden. */
+export interface ResultTab {
+  id: string;
+  title: string;
+  /** Green: a data grid; red: a summary (or a mixed-denominator grid). */
+  graphable: boolean;
+  hiddenByDefault: boolean;
+}
+
+/** A fraction-of-total column's tab title: the all-three-totals grid says
+ *  so, since that is what makes it red instead of green. */
+const fractionTabTitle = (col: { column: string; totalBy?: string }) =>
+  `Fraction of total — ${col.column}${col.totalBy === "all" ? " (all three totals)" : ""}`;
+
+/** A result's tables as tabs, in report order — one tab per table the view
+ *  renders, so the strip below lists them in the order they appear in the
+ *  report. A tab is green when its table is a row-wise data grid that can
+ *  be graphed or fed to another analysis, red when it is a statistical
+ *  summary: best-fit values, statistics, comparisons, coefficients and the
+ *  like are summaries; transformed values, extracted/cleaned tables,
+ *  residuals and fitted values are data grids. A fraction-of-total grid
+ *  over one total is a green data grid; over all three totals it mixes
+ *  denominators, so it is red (a result stored before 2.0.19 carries no
+ *  `totalBy` and reads as a single-total grid: green). Curve-coordinate
+ *  and residual tabs — generated curves, derived curves, the ROC curve,
+ *  residuals, fitted values — start hidden, shown again from the Tabs
+ *  checklist. */
+export function resultTabs(result: AnyAnalysisResult): ResultTab[] {
+  const tabs: ResultTab[] = [];
+  const push = (id: string, title: string, graphable: boolean, hiddenByDefault = false) =>
+    tabs.push({ id, title, graphable, hiddenByDefault });
+  if (result.normality) push("normality", "Normality", false);
+  if (result.fit) push("best-fit", "Best-fit values", false);
+  if (result.curveOutliers && result.curveOutliers.length > 0)
+    push("curve-outliers", "Outliers (left out of the fit)", false);
+  if (result.interpolated && result.interpolated.length > 0) push("interpolated", "Interpolated values", false);
+  for (const t of result.transformed ?? [])
+    push(
+      `transformed-${t.column}`,
+      result.transformed!.length > 1
+        ? `Transformed values — ${t.column}`
+        : `Transformed values — ${t.label}(${t.column})`,
+      true,
+    );
+  if (result.stats.length > 0) push("statistics", "Statistics", false);
+  if (result.effectSizes && result.effectSizes.length > 0) push("effect-sizes", "Effect sizes", false);
+  if (result.transposed) push("transposed", "Transposed table", true);
+  if (result.extracted) push("extracted", "Extracted table", true);
+  if (result.cleanedData) push("cleaned-data", "Cleaned data", true);
+  if (result.comparisons && result.comparisons.length > 0)
+    push("comparisons", result.comparisonsLabel ?? "Multiple comparisons", false);
+  if (result.matrix) {
+    push("correlation-matrix", result.matrix.label ?? "Correlation matrix", false);
+    push("p-values", "P values", false);
+    if (result.matrix.lo && result.matrix.hi) push("correlation-cis", "95% CIs of r", false);
+  }
+  if (result.correlations && result.correlations.length > 0)
+    push("correlations", "Correlations (X vs. each Y)", false);
+  if (result.areas && result.areas.length > 0) push("areas", "Area under the curve", false);
+  for (const c of result.convertedColumns ?? [])
+    push(`converted-${c.column}`, `Converted concentrations — ${c.column} (${c.fromUnit} → ${c.toUnit})`, true);
+  if (result.prunedRows) {
+    push("kept-rows", "Kept rows", true);
+    if (result.prunedRows.pruned.length > 0) push("pruned-rows", "Pruned rows", true);
+  }
+  if (result.gofCategories && result.gofCategories.length > 0)
+    push("gof", "Observed vs. expected counts", false);
+  for (const col of result.fractionsOfTotal ?? [])
+    push(`fraction-${col.column}`, fractionTabTitle(col), col.totalBy !== "all");
+  if (result.rowMeans && result.rowMeans.length > 0) push("row-means", "Row means and totals", true);
+  if (result.outlierGroups && result.outlierGroups.length > 0) push("outliers-by-column", "Outliers by column", false);
+  if (result.pValueRows && result.pValueRows.length > 0) push("p-values-stack", "Stack of P values", false);
+  if (result.survivalGroups && result.survivalGroups.length > 0) push("survival", "Survival by group", false);
+  if (result.hazardRatios && result.hazardRatios.length > 0) push("hazard-ratios", "Hazard ratios", false);
+  if (result.coefficients && result.coefficients.length > 0) push("coefficients", "Coefficients", false);
+  if (result.vif && result.vif.length > 0) push("vif", "Multicollinearity", false);
+  if (result.anovaTable && result.anovaTable.length > 0) push("anova", "ANOVA", false);
+  if (result.covariance && result.covariance.variables.length > 0) push("covariance", "Covariance matrix", false);
+  if (result.residualDiagnostics) push("residual-diagnostics", "Residual diagnostics", false);
+  if (result.residuals && result.residuals.length > 0) push("residuals", "Residuals", true, true);
+  if (result.varianceComponents && result.varianceComponents.length > 0)
+    push("variance-components", "Variance components", false);
+  if (result.pcaVariance && result.pcaVariance.length > 0) push("pca-variance", "Variance explained", false);
+  if (result.pcaLoadings && result.pcaLoadings.length > 0) push("pca-loadings", "Loadings", false);
+  if (result.pcaScores && result.pcaScores.length > 0) push("pca-scores", "Scores", true);
+  if (result.kmeansClusters && result.kmeansClusters.length > 0) push("kmeans-clusters", "Clusters", false);
+  if (result.kmeansAssignments && result.kmeansAssignments.length > 0)
+    push("kmeans-assignments", "Cluster assignments", true);
+  if (result.hclustClusters && result.hclustClusters.length > 0) push("hclust-clusters", "Clusters", false);
+  if (result.hclustAssignments && result.hclustAssignments.length > 0)
+    push("hclust-assignments", "Cluster assignments", true);
+  if (result.choosingK && result.choosingK.length > 0) push("choosing-k", "Choosing k", false);
+  if (result.fitted && result.fitted.length > 0)
+    push("fitted", "Fitted values and residuals", true, true);
+  for (const c of result.derivedCurves ?? [])
+    push(`derived-${c.label} — ${c.dataset}`, `${c.label} — ${c.dataset}`, true, true);
+  if (result.parameterValues && result.parameterValues.length > 0)
+    push("parameter-values", "Parameter values", false);
+  if (result.generatedCurves && result.generatedCurves.curves.length > 0)
+    push("generated-curves", "Generated curves", true, true);
+  for (const col of result.baselineRemoved ?? [])
+    push(`baseline-${col.column}`, `Baseline removed — ${col.column}`, true);
+  if (result.columnMath) {
+    const math = result.columnMath;
+    const symbol = { subtract: "−", divide: "/", multiply: "×", add: "+" }[math.operation];
+    push("column-math", `Column math — ${math.a} ${symbol} ${math.b}`, true);
+  }
+  for (const f of result.frequencyBins ?? [])
+    push(
+      `frequency-${f.column}`,
+      result.frequencyBins!.length > 1 ? `Frequency distribution — ${f.column}` : "Frequency distribution",
+      false,
+    );
+  for (const col of result.normalized ?? []) push(`normalized-${col.column}`, `Normalized — ${col.column}`, true);
+  if (result.rocCurve && result.rocCurve.length > 0)
+    push("roc", "Sensitivity and specificity at each threshold", true, true);
+  if (result.groups.length > 0) push("descriptive-statistics", "Descriptive statistics", false);
+  return tabs;
+}
+
+/** The tabs that start hidden: the curve-coordinate and residual ones. */
+export function defaultHiddenTabIds(tabs: ResultTab[]): string[] {
+  return tabs.filter((t) => t.hiddenByDefault).map((t) => t.id);
+}
+
+/** Hiding (or showing again) one tab: a pure toggle of the hidden list. */
+export function toggleHiddenTab(hidden: string[], id: string): string[] {
+  return hidden.includes(id) ? hidden.filter((h) => h !== id) : [...hidden, id];
+}
+
+/** The next tab index when cycling by `direction` (±1), wrapping around both ends. */
+export function cycleTabIndex(index: number, count: number, direction: 1 | -1): number {
+  if (count <= 0) return 0;
+  return (index + direction + count) % count;
+}
+
 /** The rows of the Descriptive statistics analysis, in order. */
 // prettier-ignore
 const DESCRIPTIVE_ROWS: [string, (g: GroupDescriptives) => React.ReactNode][] = [
@@ -288,9 +444,42 @@ export function AnalysisResultsView({
     result.showDependency === true && (result.coefficients ?? []).some((c) => c.dependency != null);
   const showRange = groups.some((g) => g.min != null || g.max != null || g.range != null);
   const matrix = result.matrix;
+  // Seq 344: a multi-table result shows one tab at a time. The tabs are
+  // `resultTabs(result)`, in report order; the curve-coordinate and
+  // residual tabs start hidden, and the Tabs checklist shows them again.
+  // The active tab is the first visible one, until the user picks another.
+  const tabs = resultTabs(result);
+  const [hiddenTabIds, setHiddenTabIds] = useState<string[]>(() => defaultHiddenTabIds(tabs));
+  const [tabsMenuOpen, setTabsMenuOpen] = useState(false);
+  const [activeTabId, setActiveTabId] = useState<string | undefined>(undefined);
+  const visibleTabs = tabs.filter((t) => !hiddenTabIds.includes(t.id));
+  const activeTab = visibleTabs.find((t) => t.id === activeTabId) ?? visibleTabs[0];
+  const multiTab = tabs.length > 1;
+  /** Whether a non-table part of the result renders beside the active tab. */
+  const show = (id: string) => !multiTab || activeTab?.id === id;
+  const cycleVisibleTab = (direction: 1 | -1) => {
+    if (visibleTabs.length === 0) return;
+    const index = visibleTabs.findIndex((t) => t.id === activeTab?.id);
+    setActiveTabId(visibleTabs[cycleTabIndex(index < 0 ? 0 : index, visibleTabs.length, direction)]!.id);
+  };
+  /** Ctrl+Tab / Ctrl+Shift+Tab cycles the tabs on any platform; Cmd+[
+   *  / Cmd+] does the same on macOS (Prism's Go to Results Tab). */
+  const onTabStripKeyDown = (e: React.KeyboardEvent) => {
+    if (e.ctrlKey && e.key === "Tab") {
+      e.preventDefault();
+      cycleVisibleTab(e.shiftKey ? -1 : 1);
+    } else if (e.metaKey && e.key === "[") {
+      e.preventDefault();
+      cycleVisibleTab(-1);
+    } else if (e.metaKey && e.key === "]") {
+      e.preventDefault();
+      cycleVisibleTab(1);
+    }
+  };
 
   return (
     <ResultsCellColors.Provider value={{ backgrounds: cellBackgrounds, onPick: onSetCellBackground }}>
+      <ResultsTabVisibility.Provider value={{ multiTab, activeTabId: activeTab?.id }}>
       <div className="flex max-w-4xl flex-col gap-7 px-8 py-6 text-regular text-primary tabular-nums select-text">
         {result.analyzed && <AnalyzedView analyzed={result.analyzed} />}
 
@@ -317,9 +506,82 @@ export function AnalysisResultsView({
 
       {result.checks && <Checks checks={result.checks} />}
 
+      {/* Seq 344: the tab strip — one tab per table, in report order. A
+          green tab is a data grid (graphable), a red one a summary; each
+          tab has its own hide (×) button, and the Tabs checklist lists
+          every tab, hidden ones unchecked. Only the active tab's table
+          renders, below. The equation stays visible above the strip: it
+          describes the fit, not one table. */}
+      {multiTab && result.equation && (
+        <p className="break-words">
+          <span className="text-secondary">Equation: </span>
+          {result.equation}
+        </p>
+      )}
+      {multiTab && (
+        <div
+          role="tablist"
+          aria-label="Result tables"
+          onKeyDown={onTabStripKeyDown}
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          {visibleTabs.map((t) => (
+            <span key={t.id} className="inline-flex items-center">
+              <button
+                role="tab"
+                data-result-tab={t.id}
+                aria-selected={activeTab?.id === t.id}
+                onClick={() => setActiveTabId(t.id)}
+                className={cn(
+                  "rounded-md border px-2.5 py-1 text-small-strong",
+                  t.graphable
+                    ? "result-tab-green border-support-green text-support-green"
+                    : "result-tab-red border-support-red text-support-red",
+                  activeTab?.id === t.id && "bg-control",
+                )}
+              >
+                {t.title}
+              </button>
+              <button
+                data-hide-tab={t.id}
+                aria-label={`Hide tab ${t.title}`}
+                title={`Hide tab ${t.title}`}
+                onClick={() => setHiddenTabIds(toggleHiddenTab(hiddenTabIds, t.id))}
+                className="rounded px-1 text-small text-secondary hover:text-primary"
+              >
+                ×
+              </button>
+            </span>
+          ))}
+          <button
+            data-tabs-menu
+            aria-expanded={tabsMenuOpen}
+            onClick={() => setTabsMenuOpen((open) => !open)}
+            className="rounded-md border border-separator px-2.5 py-1 text-small-strong text-secondary"
+          >
+            Tabs
+          </button>
+        </div>
+      )}
+      {multiTab && (
+        <div hidden={!tabsMenuOpen} className="flex flex-col gap-1">
+          {tabs.map((t) => (
+            <label key={t.id} className="flex w-fit items-center gap-2 text-small">
+              <input
+                type="checkbox"
+                data-tab-check={t.id}
+                checked={!hiddenTabIds.includes(t.id)}
+                onChange={() => setHiddenTabIds(toggleHiddenTab(hiddenTabIds, t.id))}
+              />
+              {t.title}
+            </label>
+          ))}
+        </div>
+      )}
+
       {result.normality && (
         <>
-          <Table
+          <Table tab="normality"
             section="Normality"
             columns={[
               { label: "" },
@@ -340,7 +602,7 @@ export function AnalysisResultsView({
               verdict(r.logP),
             ])}
           />
-          {onCreateQQPlot && (
+          {show("normality") && onCreateQQPlot && (
             <div>
               <Button variant="accent" onClick={onCreateQQPlot}>
                 QQ plot
@@ -355,7 +617,7 @@ export function AnalysisResultsView({
       )}
 
       {result.fit && (
-        <Table
+        <Table tab="best-fit"
           title="Best-fit values"
           columns={[{ label: "" }, ...result.fit.sets.map((s) => ({ label: s, numeric: true }))]}
           rows={result.fit.rows.map((row) => [
@@ -367,7 +629,7 @@ export function AnalysisResultsView({
       )}
 
       {result.curveOutliers && result.curveOutliers.length > 0 && (
-        <Table
+        <Table tab="curve-outliers"
           title="Outliers (left out of the fit)"
           columns={[
             { label: "" },
@@ -385,7 +647,7 @@ export function AnalysisResultsView({
       )}
 
       {result.interpolated && result.interpolated.length > 0 && (
-        <Table
+        <Table tab="interpolated"
           title="Interpolated values"
           columns={[
             { label: "" },
@@ -414,7 +676,7 @@ export function AnalysisResultsView({
 
       {result.transformed &&
         result.transformed.map((t) => (
-          <Table
+          <Table tab={`transformed-${t.column}`}
             key={t.column}
             title={
               result.transformed!.length > 1
@@ -443,8 +705,9 @@ export function AnalysisResultsView({
       {/* The equation is its own wrapping block, not a row of the stats table:
           a long equation (the Operational model's is 183 chars) in a
           whitespace-nowrap table stretches the table past the window and
-          pushes the right-aligned stats values off-screen (F-01). */}
-      {result.equation && (
+          pushes the right-aligned stats values off-screen (F-01). In a
+          multi-tab result it renders above the strip instead (seq 344). */}
+      {!multiTab && result.equation && (
         <p className="break-words">
           <span className="text-secondary">Equation: </span>
           {result.equation}
@@ -452,7 +715,7 @@ export function AnalysisResultsView({
       )}
 
       {result.stats.length > 0 && (
-        <Table
+        <Table tab="statistics"
           section="Statistics"
           columns={[{ label: "" }, { label: "", numeric: true }]}
           rows={result.stats.map((s) => [
@@ -463,7 +726,7 @@ export function AnalysisResultsView({
       )}
 
       {result.effectSizes && result.effectSizes.length > 0 && (
-        <Table
+        <Table tab="effect-sizes"
           title="Effect sizes"
           columns={[
             { label: "Effect" },
@@ -485,7 +748,7 @@ export function AnalysisResultsView({
       )}
 
       {result.transposed && (
-        <Table
+        <Table tab="transposed"
           title="Transposed table"
           columns={result.transposed.columns.map((label, i) => ({ label, numeric: i > 0 }))}
           rows={result.transposed.rows.map((row) =>
@@ -506,7 +769,7 @@ export function AnalysisResultsView({
 
       {result.extracted && (
         <>
-          <Table
+          <Table tab="extracted"
             title="Extracted table"
             columns={result.extracted.table.columns.map((label, i) => ({ label, numeric: i > 0 }))}
             rows={result.extracted.table.rows.map((row) =>
@@ -521,7 +784,7 @@ export function AnalysisResultsView({
               ),
             )}
           />
-          {onCreateTable && (
+          {show("extracted") && onCreateTable && (
             <div>
               <Button
                 variant="accent"
@@ -536,7 +799,7 @@ export function AnalysisResultsView({
 
       {result.cleanedData && (
         <>
-          <Table
+          <Table tab="cleaned-data"
             title="Cleaned data"
             columns={result.cleanedData.table.columns.map((label, i) => ({ label, numeric: i > 0 }))}
             rows={result.cleanedData.table.rows.map((row) =>
@@ -551,7 +814,7 @@ export function AnalysisResultsView({
               ),
             )}
           />
-          {onCreateTable && (
+          {show("cleaned-data") && onCreateTable && (
             <div>
               <Button variant="accent" onClick={() => onCreateTable("xy", result.cleanedData!.table)}>
                 Create table
@@ -562,7 +825,7 @@ export function AnalysisResultsView({
       )}
 
       {result.comparisons && result.comparisons.length > 0 && (
-        <Table
+        <Table tab="comparisons"
           title={result.comparisonsLabel ?? "Multiple comparisons"}
           columns={[
             { label: "Comparison" },
@@ -593,7 +856,7 @@ export function AnalysisResultsView({
 
       {matrix && (
         <>
-          <Table
+          <Table tab="correlation-matrix"
             title={matrix.label ?? "Correlation matrix"}
             columns={[{ label: "" }, ...matrix.variables.map((v) => ({ label: v, numeric: true }))]}
             rows={matrix.variables.map((name, i) => [
@@ -609,8 +872,10 @@ export function AnalysisResultsView({
               ),
             ])}
           />
-          <p className="-mt-5 text-small text-secondary">Green: a significant correlation (P &lt; 0.05).</p>
-          <Table
+          {show("correlation-matrix") && (
+            <p className="-mt-5 text-small text-secondary">Green: a significant correlation (P &lt; 0.05).</p>
+          )}
+          <Table tab="p-values"
             title="P values"
             columns={[{ label: "" }, ...matrix.variables.map((v) => ({ label: v, numeric: true }))]}
             rows={matrix.variables.map((name, i) => [
@@ -621,7 +886,7 @@ export function AnalysisResultsView({
             ])}
           />
           {matrix.lo && matrix.hi && (
-            <Table
+            <Table tab="correlation-cis"
               title="95% CIs of r"
               columns={[{ label: "" }, ...matrix.variables.map((v) => ({ label: v, numeric: true }))]}
               rows={matrix.variables.map((name, i) => [
@@ -640,7 +905,7 @@ export function AnalysisResultsView({
       )}
 
       {result.correlations && result.correlations.length > 0 && (
-        <Table
+        <Table tab="correlations"
           title="Correlations (X vs. each Y)"
           columns={[
             { label: "" },
@@ -660,7 +925,7 @@ export function AnalysisResultsView({
       )}
 
       {result.areas && result.areas.length > 0 && (
-        <Table
+        <Table tab="areas"
           title="Area under the curve"
           columns={[{ label: "" }, { label: "Area", numeric: true }, { label: "N", numeric: true }]}
           rows={result.areas.map((a) => [a.variable, num(a.area), a.n])}
@@ -669,7 +934,7 @@ export function AnalysisResultsView({
 
       {result.convertedColumns &&
         result.convertedColumns.map((c) => (
-          <Table
+          <Table tab={`converted-${c.column}`}
             key={c.column}
             title={`Converted concentrations — ${c.column} (${c.fromUnit} → ${c.toUnit})`}
             columns={[
@@ -691,7 +956,7 @@ export function AnalysisResultsView({
           ].map(({ title, rows }) => {
             const hasX = rows.some((r) => r.x !== undefined);
             return (
-              <Table
+              <Table tab={title === "Kept rows" ? "kept-rows" : "pruned-rows"}
                 key={title}
                 title={title}
                 columns={[
@@ -711,7 +976,7 @@ export function AnalysisResultsView({
       )}
 
       {result.gofCategories && result.gofCategories.length > 0 && (
-        <Table
+        <Table tab="gof"
           title="Observed vs. expected counts"
           columns={[
             { label: "Category" },
@@ -731,32 +996,55 @@ export function AnalysisResultsView({
       {result.fractionsOfTotal?.map((col) => {
         const hasX = col.rows.some((r) => r.x !== undefined);
         const hasCI = col.rows.some((r) => r.ciLow != null && r.ciHigh != null);
+        // Seq 344: the all-three-totals grid shows all three fractions
+        // side by side — one combined grid per column, not three tables.
+        // A zero total blanks only that total's fraction, never the row.
+        const all = col.totalBy === "all";
+        const unit = col.format === "percent" ? "Percent" : "Fraction";
         return (
           <Table
+            tab={`fraction-${col.column}`}
             key={col.column}
-            title={`Fraction of total — ${col.column}`}
+            title={fractionTabTitle(col)}
             columns={[
               { label: "Row" },
               ...(hasX ? [{ label: "X", numeric: true }] : []),
               { label: "Original", numeric: true },
-              { label: "Total", numeric: true },
-              { label: col.format === "percent" ? "Percent of total" : "Fraction of total", numeric: true },
-              ...(hasCI ? [{ label: "95% CI of proportion", numeric: true }] : []),
+              ...(all
+                ? [
+                    { label: "Column total", numeric: true },
+                    { label: `${unit} of column total`, numeric: true },
+                    { label: "Row total", numeric: true },
+                    { label: `${unit} of row total`, numeric: true },
+                    { label: "Grand total", numeric: true },
+                    { label: `${unit} of grand total`, numeric: true },
+                  ]
+                : [
+                    { label: "Total", numeric: true },
+                    { label: col.format === "percent" ? "Percent of total" : "Fraction of total", numeric: true },
+                    ...(hasCI ? [{ label: "95% CI of proportion", numeric: true }] : []),
+                  ]),
             ]}
             rows={col.rows.map((r) => [
               r.row,
               ...(hasX ? [num(r.x)] : []),
               num(r.original),
-              num(r.total),
-              num(r.value),
-              ...(hasCI ? [r.ciLow == null || r.ciHigh == null ? "—" : `${num(r.ciLow)} to ${num(r.ciHigh)}`] : []),
+              ...(all
+                ? [num(r.total), num(r.value), num(r.rowTotal), num(r.rowValue), num(r.grandTotal), num(r.grandValue)]
+                : [
+                    num(r.total),
+                    num(r.value),
+                    ...(hasCI
+                      ? [r.ciLow == null || r.ciHigh == null ? "—" : `${num(r.ciLow)} to ${num(r.ciHigh)}`]
+                      : []),
+                  ]),
             ])}
           />
         );
       })}
 
       {result.rowMeans && result.rowMeans.length > 0 && (
-        <Table
+        <Table tab="row-means"
           title="Row means and totals"
           columns={[
             { label: "Row" },
@@ -806,7 +1094,7 @@ export function AnalysisResultsView({
       )}
 
       {result.outlierGroups?.[0]?.grubbs && (
-        <Table
+        <Table tab="outliers-by-column"
           title="Outliers by column"
           columns={[
             { label: "" },
@@ -826,7 +1114,7 @@ export function AnalysisResultsView({
       )}
 
       {result.outlierGroups && result.outlierGroups.length > 0 && !result.outlierGroups[0].grubbs && (
-        <Table
+        <Table tab="outliers-by-column"
           title="Outliers by column"
           columns={[
             { label: "" },
@@ -849,7 +1137,7 @@ export function AnalysisResultsView({
       )}
 
       {result.pValueRows && result.pValueRows.length > 0 && (
-        <Table
+        <Table tab="p-values-stack"
           title="Stack of P values"
           columns={[
             { label: "" },
@@ -869,7 +1157,7 @@ export function AnalysisResultsView({
       )}
 
       {result.survivalGroups && result.survivalGroups.length > 0 && (
-        <Table
+        <Table tab="survival"
           title="Survival by group"
           columns={[
             { label: "" },
@@ -889,7 +1177,7 @@ export function AnalysisResultsView({
       )}
 
       {result.hazardRatios && result.hazardRatios.length > 0 && (
-        <Table
+        <Table tab="hazard-ratios"
           title="Hazard ratios"
           columns={[
             { label: "" },
@@ -907,7 +1195,7 @@ export function AnalysisResultsView({
       )}
 
       {result.coefficients && result.coefficients.length > 0 && (
-        <Table
+        <Table tab="coefficients"
           title="Coefficients"
           columns={[
             { label: "" },
@@ -943,7 +1231,7 @@ export function AnalysisResultsView({
       )}
 
       {result.vif && result.vif.length > 0 && (
-        <Table
+        <Table tab="vif"
           title="Multicollinearity"
           columns={[{ label: "" }, { label: "VIF", numeric: true }]}
           rows={result.vif.map((row) => [row.term, num(row.vif)])}
@@ -951,7 +1239,7 @@ export function AnalysisResultsView({
       )}
 
       {result.anovaTable && result.anovaTable.length > 0 && (
-        <Table
+        <Table tab="anova"
           title="ANOVA"
           columns={[
             { label: "Source" },
@@ -973,7 +1261,7 @@ export function AnalysisResultsView({
       )}
 
       {result.covariance && result.covariance.variables.length > 0 && (
-        <Table
+        <Table tab="covariance"
           title="Covariance matrix"
           columns={[{ label: "" }, ...result.covariance.variables.map((v) => ({ label: v, numeric: true }))]}
           rows={(result.covariance?.variables ?? []).map((name, i) => [
@@ -984,7 +1272,7 @@ export function AnalysisResultsView({
       )}
 
       {result.residualDiagnostics && (
-        <Table
+        <Table tab="residual-diagnostics"
           title="Residual diagnostics"
           columns={[
             { label: "Test" },
@@ -1023,7 +1311,7 @@ export function AnalysisResultsView({
       )}
 
       {result.residuals && result.residuals.length > 0 && (
-        <Table
+        <Table tab="residuals"
           title="Residuals"
           columns={[
             { label: "Row", numeric: true },
@@ -1047,7 +1335,7 @@ export function AnalysisResultsView({
       )}
 
       {result.varianceComponents && result.varianceComponents.length > 0 && (
-        <Table
+        <Table tab="variance-components"
           title="Variance components"
           columns={[
             { label: "Group" },
@@ -1060,7 +1348,7 @@ export function AnalysisResultsView({
       )}
 
       {result.pcaVariance && result.pcaVariance.length > 0 && (
-        <Table
+        <Table tab="pca-variance"
           title="Variance explained"
           columns={[
             { label: "Component" },
@@ -1080,7 +1368,7 @@ export function AnalysisResultsView({
       )}
 
       {result.pcaLoadings && result.pcaLoadings.length > 0 && (
-        <Table
+        <Table tab="pca-loadings"
           title="Loadings"
           columns={[
             { label: "Variable" },
@@ -1091,7 +1379,7 @@ export function AnalysisResultsView({
       )}
 
       {result.pcaScores && result.pcaScores.length > 0 && (
-        <Table
+        <Table tab="pca-scores"
           title="Scores"
           columns={[
             { label: "Row" },
@@ -1102,7 +1390,7 @@ export function AnalysisResultsView({
       )}
 
       {result.kmeansClusters && result.kmeansClusters.length > 0 && (
-        <Table
+        <Table tab="kmeans-clusters"
           title="Clusters"
           columns={[
             { label: "Cluster" },
@@ -1120,15 +1408,83 @@ export function AnalysisResultsView({
       )}
 
       {result.kmeansAssignments && result.kmeansAssignments.length > 0 && (
-        <Table
+        <Table tab="kmeans-assignments"
           title="Cluster assignments"
           columns={[{ label: "Row" }, { label: "Cluster", numeric: true }]}
           rows={result.kmeansAssignments.map((row) => [row.row, row.cluster])}
         />
       )}
 
-      {result.hclustClusters && result.hclustClusters.length > 0 && (
+      {result.kmeansConsensusRecommendations && result.kmeansConsensusRecommendations.length > 0 && (
         <Table
+          title="Optimal number of clusters — consensus of 17 indices"
+          columns={[
+            { label: "Index" },
+            { label: "Recommended k", numeric: true },
+            { label: "Index value", numeric: true },
+            { label: "Note" },
+          ]}
+          rows={result.kmeansConsensusRecommendations.map((row) => [
+            KMEANS_CONSENSUS_LABELS[row.index],
+            row.recommendedK ?? "—",
+            num(row.value),
+            row.recommendedK === null ? (row.note ?? "") : "",
+          ])}
+        />
+      )}
+
+      {result.kmeansConsensus && result.kmeansConsensus.length > 0 && (
+        <Table
+          title="Consensus index values by k"
+          columns={[
+            { label: "k", numeric: true },
+            { label: "Within-cluster SS", numeric: true },
+            { label: "Ball–Hall", numeric: true },
+            { label: "C", numeric: true },
+            { label: "Calinski–Harabasz", numeric: true },
+            { label: "Davies–Bouldin", numeric: true },
+            { label: "Dunn", numeric: true },
+            { label: "Frey", numeric: true },
+            { label: "Gamma", numeric: true },
+            { label: "Gap", numeric: true },
+            { label: "Gap SE", numeric: true },
+            { label: "GPlus", numeric: true },
+            { label: "Hartigan", numeric: true },
+            { label: "Krzanowski–Lai", numeric: true },
+            { label: "McClain–Rao", numeric: true },
+            { label: "Point-Biserial", numeric: true },
+            { label: "Ratkowsky", numeric: true },
+            { label: "Silhouette", numeric: true },
+            { label: "Tau", numeric: true },
+            { label: "TraceW", numeric: true },
+          ]}
+          rows={result.kmeansConsensus.map((row) => [
+            row.k,
+            num(row.withinSs),
+            num(row.ballHall),
+            num(row.cIndex),
+            num(row.calinskiHarabasz),
+            num(row.daviesBouldin),
+            num(row.dunn),
+            num(row.frey),
+            num(row.gamma),
+            num(row.gap),
+            num(row.gapSe),
+            num(row.gplus),
+            num(row.hartigan),
+            num(row.krzanowskiLai),
+            num(row.mcclainRao),
+            num(row.pointBiserial),
+            num(row.ratkowsky),
+            num(row.silhouette),
+            num(row.tau),
+            num(row.traceW),
+          ])}
+        />
+      )}
+
+      {result.hclustClusters && result.hclustClusters.length > 0 && (
+        <Table tab="hclust-clusters"
           title="Clusters"
           columns={[
             { label: "Cluster" },
@@ -1146,7 +1502,7 @@ export function AnalysisResultsView({
       )}
 
       {result.hclustAssignments && result.hclustAssignments.length > 0 && (
-        <Table
+        <Table tab="hclust-assignments"
           title="Cluster assignments"
           columns={[{ label: "Row" }, { label: "Cluster", numeric: true }]}
           rows={result.hclustAssignments.map((row) => [row.row, row.cluster])}
@@ -1154,7 +1510,7 @@ export function AnalysisResultsView({
       )}
 
       {result.choosingK && result.choosingK.length > 0 && (
-        <Table
+        <Table tab="choosing-k"
           title="Choosing k"
           columns={[
             { label: "k", numeric: true },
@@ -1174,7 +1530,7 @@ export function AnalysisResultsView({
       )}
 
       {result.fitted && result.fitted.length > 0 && (
-        <Table
+        <Table tab="fitted"
           title="Fitted values and residuals"
           columns={[
             { label: "X", numeric: true },
@@ -1192,7 +1548,7 @@ export function AnalysisResultsView({
       )}
 
       {result.derivedCurves?.map((c) => (
-        <Table
+        <Table tab={`derived-${c.label} — ${c.dataset}`}
           key={`${c.label} — ${c.dataset}`}
           title={`${c.label} — ${c.dataset}`}
           columns={[
@@ -1204,7 +1560,7 @@ export function AnalysisResultsView({
       ))}
 
       {result.parameterValues && result.parameterValues.length > 0 && (
-        <Table
+        <Table tab="parameter-values"
           title="Parameter values"
           columns={[
             { label: "Curve" },
@@ -1215,7 +1571,7 @@ export function AnalysisResultsView({
       )}
 
       {result.generatedCurves && result.generatedCurves.curves.length > 0 && (
-        <Table
+        <Table tab="generated-curves"
           title="Generated curves"
           columns={[
             { label: "X", numeric: true },
@@ -1237,7 +1593,7 @@ export function AnalysisResultsView({
       {result.baselineRemoved?.map((col) => {
         const hasX = col.rows.some((r) => r.x !== undefined);
         return (
-          <Table
+          <Table tab={`baseline-${col.column}`}
             key={col.column}
             title={`Baseline removed — ${col.column}`}
             columns={[
@@ -1265,7 +1621,7 @@ export function AnalysisResultsView({
           const label = `${math.a} ${symbol} ${math.b}`;
           const hasX = math.rows.some((r) => r.x !== undefined);
           return (
-            <Table
+            <Table tab="column-math"
               title={`Column math — ${label}`}
               columns={[
                 { label: "Row" },
@@ -1287,7 +1643,7 @@ export function AnalysisResultsView({
 
       {result.frequencyBins &&
         result.frequencyBins.map((f) => (
-          <Table
+          <Table tab={`frequency-${f.column}`}
             key={f.column}
             title={result.frequencyBins!.length > 1 ? `Frequency distribution — ${f.column}` : "Frequency distribution"}
             columns={[
@@ -1311,7 +1667,7 @@ export function AnalysisResultsView({
         const hasX = col.rows.some((r) => r.x !== undefined);
         const zeroToHundred = col.hundred !== undefined;
         return (
-          <Table
+          <Table tab={`normalized-${col.column}`}
             key={col.column}
             title={`Normalized — ${col.column}`}
             columns={[
@@ -1338,7 +1694,7 @@ export function AnalysisResultsView({
       })}
 
       {result.rocCurve && result.rocCurve.length > 0 && (
-        <Table
+        <Table tab="roc"
           title="Sensitivity and specificity at each threshold"
           columns={[
             { label: "Threshold", numeric: true },
@@ -1358,13 +1714,13 @@ export function AnalysisResultsView({
       {groups.length > 0 &&
         (result.testType === "descriptive-statistics" ? (
           // The full summary: one column per data set, one row per statistic.
-          <Table
+          <Table tab="descriptive-statistics"
             title="Descriptive statistics"
             columns={[{ label: "" }, ...groups.map((g) => ({ label: g.name, numeric: true }))]}
             rows={DESCRIPTIVE_ROWS.map(([label, of]) => [label, ...groups.map(of)])}
           />
         ) : (
-          <Table
+          <Table tab="descriptive-statistics"
             title="Descriptive statistics"
             columns={[
               { label: "" },
@@ -1397,6 +1753,7 @@ export function AnalysisResultsView({
 
       {result.notes && <p className="max-w-prose text-small text-secondary">{result.notes}</p>}
       </div>
+      </ResultsTabVisibility.Provider>
     </ResultsCellColors.Provider>
   );
 }

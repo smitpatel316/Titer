@@ -19,18 +19,30 @@
 import type {
   AnalysisOutcome,
   Column,
+  MonteCarloAnovaEffect,
   MonteCarloParams,
   MonteCarloSimulationDistribution,
   MonteCarloStatistic,
   MonteCarloTarget,
+  NonlinearModel,
   StatRow,
 } from "../types";
-import { CORRELATION_METHODS, MONTE_CARLO_REPEATS, MONTE_CARLO_TARGET_STATISTICS, TAILS } from "../types";
+import {
+  CORRELATION_METHODS,
+  MONTE_CARLO_ANOVA_EFFECTS,
+  MONTE_CARLO_REPEATS,
+  MONTE_CARLO_TARGET_STATISTICS,
+  NONLINEAR_MODELS,
+  TAILS,
+} from "../types";
 import { PARAM_CHOICES } from "../../lib/param-choices";
-import { dataGroups, describe, rAlt } from "../column/base";
+import { dataGroups, describe, rAlt, rStr } from "../column/base";
 import { evalNumericVector } from "../webr";
 import { computeFrequencyBins } from "../column/frequency-distribution";
 import { splitXY, xyPoints } from "../../lib/dataset";
+import { modelSpec, type ModelSpec } from "../xy/nonlinear-fit";
+import { R_TWO_WAY } from "../grouped/two-way-anova";
+import { groupRows, rowName } from "../grouped/base";
 
 /** The paired differences of two columns (seq 204): one per row holding a
  *  value in both, in row order. A row missing either value holds no pair
@@ -54,6 +66,56 @@ export function pairedDifferences(
  *  anything that would strain R. */
 export const MONTE_CARLO_MAX_SIMULATED = 2_000_000;
 
+/** The nonlinear models a Monte Carlo run can refit (seq 204): every
+ *  curated model except the user-defined equation — its spec cannot be
+ *  built without the equation and starting values the Monte Carlo params
+ *  do not carry — and the homologous competition model, whose equation
+ *  needs a radioligand concentration the Monte Carlo params do not carry
+ *  either. The wizard offers exactly this list; the runner refuses the
+ *  two exclusions with the same words when they arrive directly. */
+export const MONTE_CARLO_NONLINEAR_MODELS: NonlinearModel[] = NONLINEAR_MODELS.filter(
+  (m) => m !== "user-defined" && modelSpec(m).needsRadioligand !== true,
+);
+
+/** Which fitted parameter a nonlinear Monte Carlo run summarises when the
+ *  params name none (seq 204): the model's dose midpoint (LogEC50/EC50…)
+ *  when it has one — the parameter a dose-response power analysis cares
+ *  about — else its slope, else its first term. */
+export function defaultNonlinearParameter(model: NonlinearModel): string {
+  const spec = modelSpec(model);
+  if (spec.dose) return spec.dose.midpoint;
+  if (spec.terms.includes("Slope")) return "Slope";
+  return spec.terms[0]!;
+}
+
+/** One cell of a grouped table, in `flattenGrouped` order (group-major,
+ *  then row): the group, the row index, the "Group (Row)" label results
+ *  give it, and its observed values — empty when the cell holds none, so
+ *  the runner can name the hole instead of simulating around it. Only
+ *  rows holding data in at least one group are cells: a wholly empty row
+ *  is no row of the design, as in the two-way ANOVA itself. The wizard
+ *  reads the same cells (dropping the empty ones it cannot ask a mean/SD
+ *  for), so the two can never drift apart. */
+export interface MonteCarloGroupedCell {
+  group: string;
+  row: number;
+  label: string;
+  values: number[];
+}
+
+export function groupedCells(columns: Column[], titles: (string | null)[]): MonteCarloGroupedCell[] {
+  const rows = groupRows(columns);
+  const rowCount = rows.values().next().value?.length ?? 0;
+  const out: MonteCarloGroupedCell[] = [];
+  for (let r = 0; r < rowCount; r++) {
+    if (![...rows.values()].some((byRow) => byRow[r]?.length)) continue;
+    for (const [group, byRow] of rows) {
+      out.push({ group, row: r, label: `${group} (${rowName(titles, r)})`, values: byRow[r] ?? [] });
+    }
+  }
+  return out;
+}
+
 /** The R code a Monte Carlo run is: `set.seed()` once, then one
  *  `replicate()` that draws every repeat and its statistic, plus the same
  *  statistic on the observed data — returned as one vector, the observed
@@ -64,7 +126,7 @@ export interface MonteCarloCodeSpec {
   repeats: number;
   seed: number;
   /** One entry per simulated group: how many values, and from which distribution. */
-  groups: { n: number; mean: number; sd: number; observed: number[] }[];
+  groups?: { n: number; mean: number; sd: number; observed: number[] }[];
   /** X values (XY targets): fixed across repeats. */
   x?: number[];
   equalVariance?: boolean;
@@ -76,6 +138,23 @@ export interface MonteCarloCodeSpec {
   simulationDistribution?: MonteCarloSimulationDistribution;
   /** Degrees of freedom for a t simulation (seq 204). */
   simulationDf?: number;
+  /** Nonlinear-regression target (seq 204): the X/Y points fitted, the
+   *  spec's fit strings (primary + retries), the 1-based position of the
+   *  summarised parameter in the spec's terms, and whether the fit is on
+   *  the log-Y scale (its simulated Y are exp() of the log-scale draws).
+   *  `groups` is unused for this target. */
+  nonlinear?: { x: number[]; y: number[]; fits: string[]; paramIndex: number; logY: boolean };
+  /** Two-way-ANOVA target (seq 204): one entry per cell (in
+   *  `flattenGrouped` order), the cell's group and row labels, the counts
+   *  of groups and rows, and the effect summarised. `groups` is unused. */
+  twoWay?: {
+    cells: { n: number; mean: number; sd: number; observed: number[] }[];
+    groups: string[];
+    rows: string[];
+    nGroups: number;
+    nRows: number;
+    effect: MonteCarloAnovaEffect;
+  };
 }
 
 /** A number as R reads it, without floating-point tail noise: 12
@@ -92,7 +171,62 @@ export function monteCarloRCode(spec: MonteCarloCodeSpec): string {
     spec.simulationDistribution === "t"
       ? `${fmt(g.mean)}+${fmt(g.sd / Math.sqrt((spec.simulationDf ?? 5) / ((spec.simulationDf ?? 5) - 2)))}*rt(${g.n},${fmt(spec.simulationDf ?? 5)})`
       : `rnorm(${g.n},${g.mean},${g.sd})`;
-  const obs = (i: number) => `c(${spec.groups[i].observed.join(",")})`;
+  // Seq 204 — nonlinear regression: fit the curve on the observed data,
+  // then repeat the fit on Y values drawn around the fitted curve with
+  // the observed fit's residual scatter. The retry ladder is retryChain's
+  // (nonlinear-regression.ts) in miniature: try each fit string in turn
+  // (primary, then the retries), keeping the first that converges. The
+  // observed fit stops the run when it cannot converge; a repeat that
+  // cannot converge yields NA, which the runner counts and reports. The
+  // result carries the residual SD as its last element (c(o,v,rsd)), so
+  // the notes can name the scatter the repeats drew around. A log-Y
+  // model fits log(y): its fitted values and residual SD are log-scale,
+  // so the repeats draw log-Y and exponentiate before refitting.
+  if (spec.nonlinear) {
+    const nl = spec.nonlinear;
+    const ladder = (onFail: string) =>
+      `retryOk<-FALSE;retryErr<-NULL;for(retryFit in expression(${nl.fits.map((f) => `{${f}}`).join(",")})){retryOk<-tryCatch({eval(retryFit);TRUE},error=function(e){retryErr<<-e;FALSE});if(retryOk)break};${onFail}`;
+    const drawY = nl.logY
+      ? `ly<-rnorm(${nl.x.length},fv,rsd);y<-exp(ly)`
+      : `y<-rnorm(${nl.x.length},fv,rsd)`;
+    return (
+      `set.seed(${spec.seed});x<-c(${nl.x.join(",")});y<-c(${nl.y.join(",")});` +
+      `${ladder(`if(!retryOk)stop("The nonlinear fit did not converge on the real data - try a simpler model or check the data.")`)};` +
+      `fv<-fitted(m);rsd<-sd(residuals(m));if(!is.finite(rsd)||rsd<=0)stop("The nonlinear fit leaves no residual scatter - every point sits exactly on the fitted curve, so there is nothing to simulate from.");` +
+      `o<-coef(m)[${nl.paramIndex}];` +
+      `v<-replicate(${spec.repeats},{${drawY};${ladder("")};if(retryOk)coef(m)[${nl.paramIndex}]else NA_real_});` +
+      `c(o,v,rsd)`
+    );
+  }
+  // Seq 204 — two-way ANOVA: simulate every cell from its own mean/SD
+  // (in flattenGrouped order) and repeat the Type-III F test (`tw()`,
+  // grouped/two-way-anova.ts) on the simulated cells, for the chosen
+  // effect. The factor vectors repeat each cell's labels by its replicate
+  // count, so the drawn values, the groups and the rows stay aligned.
+  if (spec.twoWay) {
+    const tw = spec.twoWay;
+    const df =
+      tw.effect === "group" ? tw.nGroups - 1 : tw.effect === "row" ? tw.nRows - 1 : (tw.nGroups - 1) * (tw.nRows - 1);
+    const ss = tw.effect === "group" ? `s[["g"]]` : tw.effect === "row" ? `s[["r"]]` : `s[["i"]]`;
+    const f = `(${ss}/${df})/(s[["e"]]/s[["dfe"]])`;
+    const stat = spec.statistic === "F" ? f : `pf(${f},${df},s[["dfe"]],lower.tail=FALSE)`;
+    const gObs: string[] = [];
+    const rObs: string[] = [];
+    tw.cells.forEach((c, i) => {
+      for (let k = 0; k < c.n; k++) {
+        gObs.push(tw.groups[i]!);
+        rObs.push(tw.rows[i]!);
+      }
+    });
+    const factor = (labels: string[]) => `factor(c(${labels.map(rStr).join(",")}))`;
+    const draws = tw.cells.map((c) => draw(c));
+    const observed = tw.cells.map((c) => `c(${c.observed.join(",")})`);
+    const repeat = `{v<-c(${draws.join(",")});g<-${factor(gObs)};r<-${factor(rObs)};s<-tw(v,g,r,TRUE);${stat}}`;
+    const observedBlock = `{ov<-c(${observed.join(",")});ogrp<-${factor(gObs)};orow<-${factor(rObs)};s<-tw(ov,ogrp,orow,TRUE);${stat}}`;
+    return `set.seed(${spec.seed});${R_TWO_WAY};v<-replicate(${spec.repeats},${repeat});o<-${observedBlock};c(o,v)`;
+  }
+  const groups = spec.groups ?? [];
+  const obs = (i: number) => `c(${groups[i]!.observed.join(",")})`;
   const alt =
     spec.alternative && spec.alternative !== "two.sided" ? `,alternative="${spec.alternative}"` : "";
   // The statistic as R computes it, from the drawn values (`g1`, `g2`…) or
@@ -124,7 +258,7 @@ export function monteCarloRCode(spec: MonteCarloCodeSpec): string {
       case "correlation":
         return `cor(x,${v[0]},method=${JSON.stringify(spec.method ?? "pearson")})`;
       case "one-way-anova": {
-        const ns = spec.groups.map((g) => g.n).join(",");
+        const ns = groups.map((g) => g.n).join(",");
         // The repeat runs inside replicate's function, so its `v`/`grp`
         // are local to each repeat — but the observed block runs at the
         // top level, after the replicate, so it must use different names
@@ -134,12 +268,18 @@ export function monteCarloRCode(spec: MonteCarloCodeSpec): string {
           `{${vec}<-c(${vs.join(",")});${grp}<-factor(rep(1:${vs.length},c(${ns})));oneway.test(${vec}~${grp},var.equal=TRUE)${spec.statistic === "F" ? "$statistic" : "$p.value"}}`;
         return isRepeat ? block(v, "v", "grp") : block(v, "ov", "ogrp");
       }
+      default:
+        // Unreachable: nonlinear and two-way return above, and every
+        // other target has a case — but the target union is open, so a
+        // future target must land here loudly instead of emitting an
+        // empty repeat.
+        throw new Error(`monteCarloRCode: unsupported target ${spec.target}`);
     }
   };
-  const draws = spec.groups.map((g) => draw(g));
+  const draws = groups.map((g) => draw(g));
   const repeat = stat(draws, true);
   const observed = stat(
-    spec.groups.map((_, i) => obs(i)),
+    groups.map((_, i) => obs(i)),
     false,
   );
   const xDecl = spec.x !== undefined ? `x<-c(${spec.x.join(",")});` : "";
@@ -182,6 +322,7 @@ function simulatedParams(
 export async function runMonteCarlo(
   columns: Column[],
   params: MonteCarloParams | undefined,
+  titles?: (string | null)[],
 ): Promise<AnalysisOutcome> {
   const target = params?.targetAnalysis;
   if (!target || !(MONTE_CARLO_TARGET_STATISTICS as Record<string, readonly string[]>)[target]) {
@@ -191,6 +332,43 @@ export async function runMonteCarlo(
     (params?.summaryStatistic as MonteCarloStatistic | undefined) ?? MONTE_CARLO_TARGET_STATISTICS[target][0];
   if (!MONTE_CARLO_TARGET_STATISTICS[target].includes(statistic)) {
     return { error: `“${statistic}” is not a statistic “${target}” reports — pick one it does and try again.` };
+  }
+  // Seq 204 — the nonlinear target's model and parameter. The wizard
+  // offers only the repeatable models; a direct call naming the
+  // user-defined equation or the homologous competition model is refused
+  // with the reason, not fitted (their specs cannot be built from these
+  // params alone). The parameter must be one of the model's fitted terms.
+  let nonlinearModel: NonlinearModel | undefined;
+  let nonlinearParameter: string | undefined;
+  if (target === "nonlinear-regression") {
+    nonlinearModel = params?.nonlinearModel ?? "sigmoidal-4pl-logx";
+    if (nonlinearModel === "user-defined") {
+      return {
+        error:
+          "A user-defined equation cannot be repeated by Monte Carlo — it needs its equation and starting values, which the Monte Carlo params do not carry.",
+      };
+    }
+    if (!(NONLINEAR_MODELS as readonly string[]).includes(nonlinearModel)) {
+      return { error: `“${nonlinearModel}” is not a nonlinear model — pick one of the fitted curves.` };
+    }
+    if (!MONTE_CARLO_NONLINEAR_MODELS.includes(nonlinearModel)) {
+      return {
+        error:
+          "The homologous competition model cannot be repeated by Monte Carlo — it needs a radioligand concentration, which the Monte Carlo params do not carry.",
+      };
+    }
+    nonlinearParameter = params?.nonlinearParameter ?? defaultNonlinearParameter(nonlinearModel);
+    if (!modelSpec(nonlinearModel).terms.includes(nonlinearParameter)) {
+      return {
+        error: `“${nonlinearParameter}” is not a fitted parameter of ${nonlinearModel} — pick one of: ${modelSpec(nonlinearModel).terms.join(", ")}.`,
+      };
+    }
+  }
+  // Seq 204 — the two-way ANOVA target's effect. Other targets ignore it,
+  // as they ignore the other targets' options.
+  const anovaEffect = params?.anovaEffect ?? "group";
+  if (target === "two-way-anova" && !(MONTE_CARLO_ANOVA_EFFECTS as readonly string[]).includes(anovaEffect)) {
+    return { error: `“${anovaEffect}” is not a two-way ANOVA effect — use “group”, “row” or “interaction”.` };
   }
   // Tails (seq 204): the P-value tails for the t-test targets. Other
   // targets ignore it, as they ignore the other targets' options.
@@ -237,7 +415,75 @@ export async function runMonteCarlo(
   // source table's X values.
   const groups: { name: string; values: number[] }[] = [];
   let x: number[] | undefined;
-  if (target === "linear-regression" || target === "correlation") {
+  // Seq 204 — the nonlinear target's fitted points and spec, and the
+  // two-way target's cells, for the code spec below.
+  let nonlinearSpec: ModelSpec | undefined;
+  let nonlinearX: number[] | undefined;
+  let nonlinearY: number[] | undefined;
+  let twoWayCells: MonteCarloGroupedCell[] | undefined;
+  if (target === "nonlinear-regression") {
+    // The XY pairs the fit repeats, after the spec's own point-dropping
+    // (prepareFit's rules, in the same order: log-X curves drop X ≤ 0,
+    // raw-concentration ratio curves drop X < 0, log-Y curves drop Y ≤ 0)
+    // and its minimum-points rule (at least one more point than fitted
+    // parameters).
+    nonlinearSpec = modelSpec(nonlinearModel!);
+    const { x: xCol, ys } = splitXY(columns);
+    const y = params?.y !== undefined ? ys.find((c) => c.name === params.y) : ys[0];
+    if (!xCol || !y) return { error: "Monte Carlo needs an X column and a Y data set with values." };
+    const pairs = xyPoints(xCol, y);
+    if (pairs.x.length < 3) {
+      return { error: "Monte Carlo needs at least 3 complete X–Y pairs to repeat a nonlinear regression." };
+    }
+    // A constant X has no curve to fit: nls() on it fails, which the run
+    // below would only report as a convergence failure. Name the cause.
+    if (new Set(pairs.x).size < 2) {
+      return {
+        error:
+          "Monte Carlo needs at least 2 different X values to repeat a nonlinear regression — all X values are the same, so the curve cannot be fitted.",
+      };
+    }
+    const keep = pairs.x.map((xv, i) => {
+      const yv = pairs.y[i]!;
+      if (nonlinearSpec!.positiveX && xv <= 0) return false;
+      if (nonlinearSpec!.nonNegativeX && xv < 0) return false;
+      if (nonlinearSpec!.positiveY && yv <= 0) return false;
+      return true;
+    });
+    nonlinearX = pairs.x.filter((_, i) => keep[i]);
+    nonlinearY = pairs.y.filter((_, i) => keep[i]);
+    if (nonlinearX.length < nonlinearSpec.terms.length + 1) {
+      const scope = nonlinearSpec.positiveX ? " with X > 0" : nonlinearSpec.nonNegativeX ? " with X ≥ 0" : "";
+      const yScope = nonlinearSpec.positiveY ? " with Y > 0" : "";
+      return {
+        error: `Not enough complete points${scope}${yScope} (${nonlinearX.length}) to fit this curve; need at least ${nonlinearSpec.terms.length + 1}.`,
+      };
+    }
+    x = nonlinearX;
+    groups.push({ name: y.name, values: nonlinearY });
+  } else if (target === "two-way-anova") {
+    // The grouped cells the repeats simulate: every cell needs at least 2
+    // values (a mean and an SD to simulate from), and at least 2 column
+    // groups and 2 rows must hold data.
+    twoWayCells = groupedCells(columns, titles ?? []);
+    const groupNames = [...new Set(twoWayCells.map((c) => c.group))];
+    const rowKeys = [...new Set(twoWayCells.map((c) => c.row))];
+    if (groupNames.length < 2 || rowKeys.length < 2) {
+      return { error: "Monte Carlo needs at least 2 column groups and 2 rows to repeat a two-way ANOVA." };
+    }
+    for (const c of twoWayCells) {
+      if (c.values.length < 2) {
+        return {
+          error: `“${c.label}” has fewer than 2 values — Monte Carlo needs at least 2 per cell to repeat a two-way ANOVA.`,
+        };
+      }
+    }
+    const allValues = twoWayCells.flatMap((c) => c.values);
+    if (allValues.every((v) => v === allValues[0])) {
+      return { error: "All values are identical: there is no scatter within the cells to compare them on." };
+    }
+    for (const c of twoWayCells) groups.push({ name: c.label, values: c.values });
+  } else if (target === "linear-regression" || target === "correlation") {
     const { x: xCol, ys } = splitXY(columns);
     const y = params?.y !== undefined ? ys.find((c) => c.name === params.y) : ys[0];
     if (!xCol || !y) return { error: "Monte Carlo needs an X column and a Y data set with values." };
@@ -322,15 +568,22 @@ export async function runMonteCarlo(
     };
   }
   const simulated: { n: number; mean: number; sd: number; observed: number[] }[] = [];
-  for (const g of groups) {
-    // Paired-t simulates the differences, so its overrides are the
-    // difference mean/SD — not the per-column groupMeans/groupSds.
-    const p =
-      target === "paired-t"
-        ? simulatedParams(g.values, params?.differenceMean, params?.differenceSd)
-        : simulatedParams(g.values, params?.groupMeans?.[g.name], params?.groupSds?.[g.name]);
-    if ("error" in p) return p;
-    simulated.push({ n: g.values.length, mean: p.mean, sd: p.sd, observed: g.values });
+  // Nonlinear regression simulates around the fitted curve, not from a
+  // group's mean/SD — its repeats carry no per-group simulation params,
+  // so this loop is skipped for it (its code spec carries the fit, not
+  // the groups). Two-way ANOVA flows through here unchanged: each cell's
+  // overrides are keyed by its "Group (Row)" label.
+  if (target !== "nonlinear-regression") {
+    for (const g of groups) {
+      // Paired-t simulates the differences, so its overrides are the
+      // difference mean/SD — not the per-column groupMeans/groupSds.
+      const p =
+        target === "paired-t"
+          ? simulatedParams(g.values, params?.differenceMean, params?.differenceSd)
+          : simulatedParams(g.values, params?.groupMeans?.[g.name], params?.groupSds?.[g.name]);
+      if ("error" in p) return p;
+      simulated.push({ n: g.values.length, mean: p.mean, sd: p.sd, observed: g.values });
+    }
   }
 
   const all = await evalNumericVector(
@@ -347,13 +600,60 @@ export async function runMonteCarlo(
       alternative: rAlt(tails),
       simulationDistribution,
       simulationDf,
+      ...(target === "nonlinear-regression"
+        ? {
+            nonlinear: {
+              x: nonlinearX!,
+              y: nonlinearY!,
+              fits: [nonlinearSpec!.fit, ...(nonlinearSpec!.retryFits ?? []).map((r) => r.fit)],
+              paramIndex: nonlinearSpec!.terms.indexOf(nonlinearParameter!) + 1,
+              logY: nonlinearSpec!.logY === true,
+            },
+          }
+        : {}),
+      ...(target === "two-way-anova"
+        ? {
+            twoWay: {
+              cells: simulated,
+              groups: twoWayCells!.map((c) => c.group),
+              rows: twoWayCells!.map((c) => `R${c.row + 1}`),
+              nGroups: new Set(twoWayCells!.map((c) => c.group)).size,
+              nRows: new Set(twoWayCells!.map((c) => c.row)).size,
+              effect: anovaEffect,
+            },
+          }
+        : {}),
     }),
   );
-  if (all.length !== repeats + 1 || all.some((v) => !Number.isFinite(v))) {
+  // A nonlinear run carries its residual SD as the last element
+  // (c(o,v,rsd)); every other target returns the observed value + the
+  // repeats.
+  const expected = repeats + 1 + (target === "nonlinear-regression" ? 1 : 0);
+  if (all.length !== expected) {
     return { error: "The Monte Carlo run did not return the expected values — try again." };
   }
-  const observed = all[0];
-  const values = all.slice(1);
+  const observed = all[0]!;
+  const values = all.slice(1, repeats + 1);
+  const residSd = target === "nonlinear-regression" ? all[repeats + 1]! : undefined;
+  // A nonlinear fit that left its parameter undetermined (NA), or repeats
+  // whose refits did not converge (NA), name the cause instead of the
+  // generic failure: a fit that fails outright already stops the run in
+  // R with its own message.
+  if (target === "nonlinear-regression" && !Number.isFinite(observed)) {
+    return {
+      error:
+        "The nonlinear fit on the real data left the parameter undetermined — the data do not determine every fitted parameter. Try a simpler model or check the data.",
+    };
+  }
+  if (values.some((v) => !Number.isFinite(v))) {
+    if (target === "nonlinear-regression") {
+      const failed = values.filter((v) => !Number.isFinite(v)).length;
+      return {
+        error: `${failed} of ${repeats} repeats failed to converge — the refits did not all determine the parameter. Try a simpler model or fewer repeats.`,
+      };
+    }
+    return { error: "The Monte Carlo run did not return the expected values — try again." };
+  }
   const sorted = [...values].sort((a, b) => a - b);
   const mean = meanOf(values);
   const sd = sdOf(values, mean);
@@ -377,11 +677,18 @@ export async function runMonteCarlo(
               ? "Paired t test"
               : target === "one-way-anova"
                 ? "One-way ANOVA"
-                : "Correlation";
+                : target === "nonlinear-regression"
+                  ? "Nonlinear regression"
+                  : target === "two-way-anova"
+                    ? "Two-way ANOVA"
+                    : "Correlation";
+  // A nonlinear run summarises a fitted parameter, not a generic
+  // statistic — its rows and notes name the parameter.
+  const statisticLabel = target === "nonlinear-regression" ? nonlinearParameter! : statistic;
   const stats: StatRow[] = [
     { label: "Repeats completed", value: repeats },
-    { label: `Mean of ${statistic}`, value: mean },
-    { label: `SD of ${statistic}`, value: sd },
+    { label: `Mean of ${statisticLabel}`, value: mean },
+    { label: `SD of ${statisticLabel}`, value: sd },
     { label: "2.5th percentile", value: ciLow },
     { label: "97.5th percentile", value: ciHigh },
     ...(proportionSignificant !== undefined
@@ -402,18 +709,29 @@ export async function runMonteCarlo(
     simulationDistribution === "t"
       ? `Student's t with ${simulationDf} degrees of freedom`
       : "Gaussian";
+  // A nonlinear run draws around the fitted curve, not from per-group
+  // means/SDs — its notes say so, with the residual SD the repeats drew
+  // around, instead of the per-group sentence.
+  const simSentence =
+    target === "nonlinear-regression"
+      ? `Each repeat drew fresh Y values around the fitted curve (residual SD ${residSd}) and refitted it. `
+      : `Each repeat drew ${simNote}. `;
+  const simTail =
+    target === "nonlinear-regression"
+      ? `The simulation is ${simDistNote} around the fitted curve.`
+      : `The simulation is ${simDistNote} (each group's mean/SD as simulated, or its observed mean/SD when not set).`;
   const notes =
-    `Repeated “${targetLabel}” ${repeats} times on simulated data (seed ${params!.seed}), summarising the ${statistic}. ` +
-    `Each repeat drew ${simNote}. ` +
-    `The 95% interval is the 2.5th–97.5th percentiles of the ${repeats} simulated ${statistic}s. ` +
+    `Repeated “${targetLabel}” ${repeats} times on simulated data (seed ${params!.seed}), summarising the ${statisticLabel}. ` +
+    simSentence +
+    `The 95% interval is the 2.5th–97.5th percentiles of the ${repeats} simulated ${statisticLabel}s. ` +
     (proportionSignificant !== undefined
       ? `Power is the share of repeats with P < 0.05 — the chance this design detects the simulated effect. `
       : "") +
-    `The observed ${statistic} on the real data is ${observed}. ` +
-    `${tailsNote}The simulation is ${simDistNote} (each group's mean/SD as simulated, or its observed mean/SD when not set).`;
+    `The observed ${statisticLabel} on the real data is ${observed}. ` +
+    `${tailsNote}${simTail}`;
   return {
     testType: "monte-carlo",
-    subtitle: `Monte Carlo simulation — ${statistic}`,
+    subtitle: `Monte Carlo simulation — ${statisticLabel}`,
     stats,
     groups: described,
     notes,

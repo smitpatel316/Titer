@@ -15,7 +15,7 @@ import { withoutSelection } from "../graphs/selection";
 import { vectorTraces } from "../graphs/plot-helpers";
 import { PX_PER_INCH, withDpi } from "../../lib/image-dpi";
 import { bmpEncode, decodePng, pdfEncode, tiffEncode, type ColorDepth } from "../../lib/raster-export";
-import { blackWhiteFigure, grayscaleFigure, svgToEps, svgToPdf, VectorExportError, type ColorMode } from "../../lib/vector-export";
+import { recolorFigure, svgToEps, svgToPdf, VectorExportError, type ColorMode } from "../../lib/vector-export";
 import {
   composeFigureSvg,
   figureExportSize,
@@ -69,6 +69,20 @@ export function mergePanelOverlays(panels: GraphOverlayStatus[][]): GraphOverlay
   return [...byName.values()];
 }
 
+/** The layout a figure panel draws with (seq 216 remainder): a JPEG
+ *  panel is drawn on white — a JPEG has no transparency. Every other
+ *  format keeps the graph's own background: PDF/TIFF/BMP panels are
+ *  drawn as PNG (Plotly has no PDF/TIFF/BMP output), and the figure's
+ *  canvas + the final encoders resolve the opacity, so a transparent
+ *  graph in a figure keeps its background exactly as it does on its
+ *  own. Pure, so the checks pin it without a DOM. */
+export function figurePanelLayout(
+  layout: object,
+  format: "svg" | "png" | "jpeg" | "pdf" | "tiff" | "bmp",
+): object {
+  return format === "jpeg" ? { ...layout, paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" } : layout;
+}
+
 /** A panel drawn at `size`, as an image blob (raster at `dpi`, or SVG),
  *  with the overlay report for its graph. With `hideLegend`, the panel
  *  draws no legend of its own — the figure's one shared legend (drawn
@@ -94,8 +108,7 @@ async function panelImage(
     rootOrder: opts.rootOrder,
   });
   if (!rawFig) return { image: null, overlays };
-  const fig =
-    colorMode === "grayscale" ? grayscaleFigure(rawFig) : colorMode === "monochrome" ? blackWhiteFigure(rawFig) : rawFig;
+  const fig = recolorFigure(rawFig, colorMode);
   const el = document.createElement("div");
   el.style.cssText = "position:fixed;left:-10000px;top:0;visibility:hidden;";
   document.body.appendChild(el);
@@ -117,10 +130,7 @@ async function panelImage(
     // PDF/TIFF/BMP panels are drawn as PNG (Plotly has no PDF/TIFF/BMP output); the
     // figure's raster path encodes the composited canvas, not the panel.
     const drawnFormat = format === "pdf" || format === "tiff" || format === "bmp" ? "png" : format;
-    const layout =
-      drawnFormat === "jpeg" || format === "pdf" || format === "tiff" || format === "bmp"
-        ? { ...drawn.layout, paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" }
-        : drawn.layout;
+    const layout = figurePanelLayout(drawn.layout, format);
     const figure = { data: vectorTraces(withoutSelection(drawn.data)), layout };
     const scale = format === "svg" ? 1 : Number(dpi) / PX_PER_INCH;
     const url = await Plotly.toImage(figure, { format: drawnFormat, ...plotSize, scale });

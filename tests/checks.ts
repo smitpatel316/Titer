@@ -111,7 +111,21 @@ import {
   syncPaneRingFromFocus,
   type PaneId,
 } from "../src/lib/pane-focus";
-import { galleryItems } from "../src/lib/gallery";
+import {
+  applyGalleryPalette,
+  applyGalleryResize,
+  galleryBatchDuplicate,
+  galleryBatchHighlight,
+  galleryBatchPrint,
+  galleryBatchRename,
+  galleryBatchSend,
+  galleryExportPlan,
+  galleryItems,
+  galleryThumbnail,
+  selectAllGallery,
+  selectedGalleryItems,
+  toggleGallerySelection,
+} from "../src/lib/gallery";
 import { loadPrintSettings, printPageCss, savePrintSettings } from "../src/lib/print-settings";
 import {
   DECIMAL_SEPARATOR_KEY,
@@ -149,6 +163,8 @@ import {
   type SeriesSpec,
 } from "../src/lib/series";
 import {
+  CALC_FUNCTION_NAMES,
+  CALC_FUNCTION_REFERENCE,
   addCalculatedVariable,
   parseFormula,
   recomputeCalculated,
@@ -352,6 +368,11 @@ import { adjustComparisonRows, adjustFdrComparisonRows, adjustFdrPValues, adjust
 import { analysisTitle, titleAfterApply } from "../src/stats/index";
 import { droppedPredictorsNote, selectPredictors } from "../src/stats/multiple/predictors";
 import { hclustAvgSilhouette, hclustClusterWithinSs, hclustDistanceMatrix, hclustSuggestedK, hclustWithinSs } from "../src/stats/multiple/hierarchical-clustering";
+import {
+  kmeansConsensusRecommendations,
+  kmeansConsensusRows,
+  kmeansConsensusSelection,
+} from "../src/stats/multiple/kmeans-consensus";
 import { dendrogramSegments } from "../src/views/graphs/dendrogram";
 import { covarianceHeatmapFigure } from "../src/views/graphs/covariance-heatmap";
 import { compareTwoGroupsSpec } from "../src/stats/column/compare-two-groups";
@@ -480,7 +501,7 @@ import {
   prettyBreaks,
   sturgesCount,
 } from "../src/stats/column/frequency-distribution";
-import { rankValues, seededGaussian, transformValue, zscoreValues } from "../src/stats/column/transform-data";
+import { parseUserFormula, rankValues, seededGaussian, transformValue, zscoreValues } from "../src/stats/column/transform-data";
 import {
   binomialPmf,
   chiSquarePdf,
@@ -595,6 +616,9 @@ import {
   officeLinkedNames,
   parseOfficeDisplay,
   parseOfficeInsert,
+  parseOfficeSendOptions,
+  serializeOfficeSendOptions,
+  type OfficeSendOptions,
   type OfficeTarget,
 } from "../src/lib/office-export";
 import {
@@ -653,6 +677,7 @@ import {
   grayscaleFigure,
   parseColor,
   parseSvg,
+  recolorFigure,
   rgbToCmyk,
   svgToEps,
   svgToPdf,
@@ -663,7 +688,7 @@ import {
 } from "../src/lib/vector-export";
 import { EXPORT_FORMATS, RESOLUTIONS, exportLayout } from "../src/views/graphs/graph-export";
 import { formatFigureLabels, formatLabelForPlotly, labelRuns } from "../src/lib/label-format";
-import type { AnalysisOutcome, AnalysisParams, AnalysisResult, AnalysisType, AnovaParams, ChiSquareGofParams, ComparedCell, DoseResponseSpecialParams, GroupDescriptives, LinearRegressionParams, MonteCarloParams, NonlinearRegressionParams, PlotFunctionParams, RegressionCoefficient, RemoveBaselineParams, RmAnovaParams, SimulationSpec, ThreeWayAnovaParams } from "../src/stats/types";
+import type { AnalysisOutcome, AnalysisParams, AnalysisResult, AnalysisType, AnovaParams, ChiSquareGofParams, ComparedCell, DoseResponseSpecialParams, GroupDescriptives, KMeansConsensusRow, LinearRegressionParams, MonteCarloParams, NonlinearRegressionParams, PlotFunctionParams, RegressionCoefficient, RemoveBaselineParams, RmAnovaParams, SimulationSpec, ThreeWayAnovaParams } from "../src/stats/types";
 import { formatSimulatedValue, simulationRCode, validateSimulationSpec } from "../src/stats/simulation/simulate";
 import { aicc, coefficientsForSet, invertMethod, invertModel, nestedPair } from "../src/stats/xy/nonlinear-regression";
 import { evaluate as evaluateCurve } from "../src/views/graphs/fitted-curve";
@@ -678,9 +703,24 @@ import {
   smoothValues,
 } from "../src/stats/xy/smooth-differentiate-integrate";
 import { evaluateUserEquation, parseCustomParameters, parseUserEquation } from "../src/stats/xy/user-defined";
-import { monteCarloRCode, percentile } from "../src/stats/simulation/monte-carlo";
+import {
+  MONTE_CARLO_NONLINEAR_MODELS,
+  defaultNonlinearParameter,
+  groupedCells,
+  monteCarloRCode,
+  percentile,
+} from "../src/stats/simulation/monte-carlo";
 import { applyResimulation } from "../src/stats/simulation/simulate";
-import { familyEntries, goToSheetEntries, linkedSheetIds, pingPongTarget, pushHistory } from "../src/lib/sheet-navigation";
+import {
+  familyEntries,
+  familySheetIds,
+  goToSheetEntries,
+  linkedSheetIds,
+  nextSheetId,
+  pingPongTarget,
+  pushHistory,
+  sectionFirstSheetId,
+} from "../src/lib/sheet-navigation";
 import { repointCandidates } from "../src/lib/repoint-analysis";
 import { addMonteCarloHistogram } from "../src/views/graphs/monte-carlo-histogram";
 import { addGeneratedCurves } from "../src/views/graphs/generated-curves";
@@ -1073,6 +1113,195 @@ check("the gallery lists every graph in sidebar order, with its chart and table"
     { id: "g2", name: "Boxes", graphLabel: "Box and violin", tableName: "Growth" },
   ]);
   deepStrictEqual(galleryItems(nodes, ["t1"], { t1: ["a1"] }), []);
+});
+
+const galleryBatchItems = [
+  { id: "g1", name: "Scatter", graphLabel: "Scatter or line", tableName: "Dose" },
+  { id: "g2", name: "Boxes", graphLabel: "Box and violin", tableName: "Growth" },
+  { id: "g3", name: "Heat", graphLabel: "Heatmap", tableName: "Dose" },
+];
+
+check("gallery batch selection toggles, selects all, and resolves in gallery order", () => {
+  deepStrictEqual(toggleGallerySelection([], "g1"), ["g1"]);
+  deepStrictEqual(toggleGallerySelection(["g1"], "g1"), []);
+  deepStrictEqual(toggleGallerySelection(["g1"], "g2"), ["g1", "g2"]);
+  deepStrictEqual(selectAllGallery(galleryBatchItems), ["g1", "g2", "g3"]);
+  deepStrictEqual(selectAllGallery([]), []);
+  // Gallery order, not selection order; unknown ids are dropped here.
+  deepStrictEqual(selectedGalleryItems(galleryBatchItems, ["g3", "g1", "nope"]), [galleryBatchItems[0], galleryBatchItems[2]]);
+  deepStrictEqual(selectedGalleryItems(galleryBatchItems, []), []);
+});
+
+check("a gallery thumbnail scales the longest side to the card and never upscales", () => {
+  deepStrictEqual(galleryThumbnail(600, 300), { widthPx: 220, heightPx: 110 });
+  deepStrictEqual(galleryThumbnail(300, 600), { widthPx: 110, heightPx: 220 });
+  deepStrictEqual(galleryThumbnail(100, 80), { widthPx: 100, heightPx: 80 });
+  deepStrictEqual(galleryThumbnail(600, 300, 100), { widthPx: 100, heightPx: 50 });
+  throws(() => galleryThumbnail(0, 100), /positive/);
+  throws(() => galleryThumbnail(100, -5), /positive/);
+  throws(() => galleryThumbnail(100, 100, 0), /positive/);
+});
+
+check("gallery batch rename renames the selected graphs and skips blanks and unknowns", () => {
+  const plan = galleryBatchRename(galleryBatchItems, ["g2", "g1", "nope"], { g1: "  Dose fit  ", g2: "" });
+  deepStrictEqual(plan.renamed, [{ id: "g1", name: "Dose fit" }]);
+  deepStrictEqual(plan.skipped, [
+    { id: "nope", reason: "“nope” is not in the gallery." },
+    { id: "g2", reason: "“Boxes” needs a non-empty new name." },
+  ]);
+  deepStrictEqual(galleryBatchRename(galleryBatchItems, [], { g1: "x" }), { renamed: [], skipped: [] });
+});
+
+check("gallery batch duplicate clones each selected graph, chained, and skips the rest", () => {
+  const s = reducer(makeInitialState(), { type: "load", ...payload, filePath: null });
+  const result = galleryBatchDuplicate(s, ["g1", "g1", "nope"], KEEP_ALL, cloneIds());
+  ok("plan" in result, "the batch should plan");
+  deepStrictEqual(result.duplicated, [
+    { id: "g1", newGraphId: "c3", newTableId: "c1" },
+    { id: "g1", newGraphId: "c6", newTableId: "c4" },
+  ]);
+  deepStrictEqual(result.skipped, [{ id: "nope", reason: "No graph “nope” to clone." }]);
+  // The second clone's table lands right after the original, ahead of the first's.
+  deepStrictEqual(result.plan.rootOrder, ["t1", "c4", "c1"]);
+  strictEqual(result.plan.activeNodeId, "c3");
+  strictEqual(Object.keys(result.plan.nodes).length, 9);
+  strictEqual(result.plan.nodes.c3.name, "Plot");
+  strictEqual(result.plan.nodes.c6.name, "Plot");
+  // Nothing to duplicate is an error, not an empty plan.
+  deepStrictEqual(galleryBatchDuplicate(s, [], KEEP_ALL, cloneIds()), {
+    error: "Select at least one graph to duplicate.",
+    skipped: [],
+  });
+  deepStrictEqual(galleryBatchDuplicate(s, ["nope", "t1"], KEEP_ALL, cloneIds()), {
+    error: "No selected graph could be duplicated.",
+    skipped: [
+      { id: "nope", reason: "No graph “nope” to clone." },
+      { id: "t1", reason: "“Doses” is a table, not a graph." },
+    ],
+  });
+});
+
+const galleryBatchNodes = {
+  g1: {
+    id: "g1",
+    type: "graph",
+    name: "A",
+    parentId: "t1",
+    graphType: "xy-scatter",
+    graphOptions: { ...DEFAULT_GRAPH_OPTIONS, width: 600, height: 400 },
+  },
+  g2: {
+    id: "g2",
+    type: "graph",
+    name: "B",
+    parentId: "t1",
+    graphType: "box-violin",
+    graphOptions: { ...DEFAULT_GRAPH_OPTIONS, width: 600, height: 400 },
+  },
+  t1: { id: "t1", type: "table", name: "Dose", parentId: null, tableType: "xy" },
+} as unknown as Record<string, ProjectNode>;
+
+check("gallery batch resize sets every selected graph to one size, clamped to the limits", () => {
+  const result = applyGalleryResize(galleryBatchNodes, ["g2", "g1", "t1", "nope"], 3000, 50);
+  deepStrictEqual(result.resized, ["g2", "g1"]);
+  strictEqual(result.nodes.g1.graphOptions!.width, GRAPH_LIMITS.width.max);
+  strictEqual(result.nodes.g1.graphOptions!.height, GRAPH_LIMITS.height.min);
+  strictEqual(result.nodes.g2.graphOptions!.width, GRAPH_LIMITS.width.max);
+  strictEqual(result.nodes.g2.graphOptions!.height, GRAPH_LIMITS.height.min);
+  // The untouched nodes keep their identity.
+  strictEqual(result.nodes.t1, galleryBatchNodes.t1);
+  deepStrictEqual(result.skipped, [
+    { id: "t1", reason: "“Dose” is a table, not a graph." },
+    { id: "nope", reason: "“nope” is not in the project." },
+  ]);
+  throws(() => applyGalleryResize(galleryBatchNodes, ["g1"], 0, 100), /positive/);
+  throws(() => applyGalleryResize(galleryBatchNodes, ["g1"], 100, Number.NaN), /positive/);
+});
+
+check("gallery batch palette recolors the selected graphs from the catalog, without aliasing it", () => {
+  const palette = PALETTES.find((p) => p.name === "okabe-ito")!;
+  const result = applyGalleryPalette(galleryBatchNodes, ["g1"], "okabe-ito");
+  deepStrictEqual(result.applied, ["g1"]);
+  deepStrictEqual(result.nodes.g1.graphOptions!.palette, { name: "okabe-ito", kind: palette.kind, colors: palette.colors });
+  ok(result.nodes.g1.graphOptions!.palette!.colors !== palette.colors, "the colors are a copy, not the catalog's array");
+  const reversed = applyGalleryPalette(galleryBatchNodes, ["g1"], "okabe-ito", { reversed: true });
+  strictEqual(reversed.nodes.g1.graphOptions!.palette!.reversed, true);
+  throws(() => applyGalleryPalette(galleryBatchNodes, ["g1"], "not-a-palette"), /No palette/);
+  const skipped = applyGalleryPalette(galleryBatchNodes, ["t1", "nope"], "okabe-ito");
+  deepStrictEqual(skipped.applied, []);
+  strictEqual(skipped.skipped.length, 2);
+});
+
+check("gallery batch highlight colors the selected graphs in the Navigator color, or clears it", () => {
+  const result = galleryBatchHighlight(galleryBatchNodes, ["g1", "g2"], "blue");
+  deepStrictEqual(result.highlighted, ["g1", "g2"]);
+  strictEqual(result.nodes.g1.highlight, "blue");
+  strictEqual(result.nodes.g2.highlight, "blue");
+  const cleared = galleryBatchHighlight(result.nodes, ["g1"], null);
+  strictEqual("highlight" in cleared.nodes.g1, false);
+  strictEqual(cleared.nodes.g2.highlight, "blue");
+  throws(() => galleryBatchHighlight(galleryBatchNodes, ["g1"], "pink" as never), /No highlight/);
+  const skipped = galleryBatchHighlight(galleryBatchNodes, ["t1"], "red");
+  deepStrictEqual(skipped.highlighted, []);
+  deepStrictEqual(skipped.skipped, [{ id: "t1", reason: "“Dose” is a table, not a graph." }]);
+});
+
+check("gallery batch print plans the selected graphs in gallery order under one page setup", () => {
+  // Full PrintSettings: the type grew gridLines / columnTitles /
+  // headerText (seq 225 remainder) after the WIP was written.
+  const settings = {
+    paperSize: "letter",
+    orientation: "portrait",
+    marginMm: 12,
+    scale: 1,
+    gridLines: false,
+    columnTitles: true,
+    headerText: "",
+  } as const;
+  const plan = galleryBatchPrint(galleryBatchItems, ["g3", "g1", "nope"], settings);
+  deepStrictEqual(plan.items, [galleryBatchItems[0], galleryBatchItems[2]]);
+  strictEqual(plan.settings, settings);
+  deepStrictEqual(plan.skipped, [{ id: "nope", reason: "“nope” is not in the gallery." }]);
+});
+
+check("gallery export plans one file per selected graph, de-duplicating same-named graphs", () => {
+  const items = [
+    { id: "g1", name: "Plot", graphLabel: "Scatter or line", tableName: "Dose" },
+    { id: "g2", name: "Plot", graphLabel: "Scatter or line", tableName: "Growth" },
+    { id: "g3", name: "Boxes", graphLabel: "Box and violin", tableName: "Growth" },
+  ];
+  const plan = galleryExportPlan(items, ["g3", "g1", "g2", "nope"], { format: "png" });
+  deepStrictEqual(plan.items, [
+    { id: "g1", name: "Plot", fileName: "Plot.png" },
+    { id: "g2", name: "Plot", fileName: "Plot (2).png" },
+    { id: "g3", name: "Boxes", fileName: "Boxes.png" },
+  ]);
+  strictEqual(plan.format, "png");
+  strictEqual(plan.dpi, "300");
+  deepStrictEqual(plan.skipped, [{ id: "nope", reason: "“nope” is not in the gallery." }]);
+  const jpeg = galleryExportPlan(items, ["g1"], { format: "jpeg", dpi: "600" });
+  deepStrictEqual(jpeg.items, [{ id: "g1", name: "Plot", fileName: "Plot.jpg" }]);
+  strictEqual(jpeg.dpi, "600");
+  throws(() => galleryExportPlan(items, ["g1"], { format: "gif" as never }), /Unknown export format/);
+  throws(() => galleryExportPlan(items, ["g1"], { format: "png", dpi: "72" as never }), /Unknown resolution/);
+});
+
+check("gallery batch send plans one Office document for the selected graphs", () => {
+  const word = galleryBatchSend(galleryBatchItems, ["g2", "g1", "nope"], "word");
+  deepStrictEqual(word, {
+    target: "word",
+    extension: "docx",
+    dialogTitle: "Send to Word",
+    items: [
+      { id: "g1", title: "Scatter" },
+      { id: "g2", title: "Boxes" },
+    ],
+    skipped: [{ id: "nope", reason: "“nope” is not in the gallery." }],
+  });
+  strictEqual(galleryBatchSend(galleryBatchItems, ["g1"], "powerpoint").extension, "pptx");
+  strictEqual(galleryBatchSend(galleryBatchItems, ["g1"], "powerpoint").dialogTitle, "Send to PowerPoint");
+  strictEqual(galleryBatchSend(galleryBatchItems, ["g1"], "keynote").extension, "key");
+  strictEqual(galleryBatchSend(galleryBatchItems, ["g1"], "keynote").dialogTitle, "Send to Keynote");
 });
 
 // ── Preferences (seq 225) + Print / Page Setup (seq 227) ─────────────────
@@ -4877,6 +5106,109 @@ check("seq 240 O4: the status bar has a linked-sheets dropdown that jumps", () =
   ok(/setActiveNode\(id\)/.test(bar), "linked-sheets dropdown doesn't jump to the sheet");
 });
 
+// seq 240 remainder (G5/H4/H5): Next Sheet cycles forward through the same
+// outline order Go to Sheet lists, wrapping from the last sheet to the
+// first — the forward counterpart of Previous Sheet's ping-pong.
+check("seq 240 remainder: Next Sheet cycles forward through the outline order and wraps", () => {
+  const nodes = {
+    t1: { id: "t1", type: "table", name: "Doses", parentId: null },
+    a1: { id: "a1", type: "analysis", name: "Fit", parentId: "t1" },
+    g1: { id: "g1", type: "graph", name: "Plot", parentId: "t1" },
+    t2: { id: "t2", type: "table", name: "Doses 2", parentId: null },
+    f1: { id: "f1", type: "figure", name: "Figure", parentId: null },
+    i1: { id: "i1", type: "info", name: "Notes", parentId: null, info: { linkedTableId: "t1" } },
+  } as unknown as Record<string, ProjectNode>;
+  const childOrder = { t1: ["a1", "g1"], t2: [] };
+  const rootOrder = ["t1", "t2", "f1", "i1"];
+  strictEqual(nextSheetId(nodes, rootOrder, childOrder, "t1"), "a1");
+  strictEqual(nextSheetId(nodes, rootOrder, childOrder, "a1"), "g1");
+  strictEqual(nextSheetId(nodes, rootOrder, childOrder, "g1"), "t2");
+  strictEqual(nextSheetId(nodes, rootOrder, childOrder, "t2"), "f1");
+  strictEqual(nextSheetId(nodes, rootOrder, childOrder, "f1"), "i1");
+  strictEqual(nextSheetId(nodes, rootOrder, childOrder, "i1"), "t1");
+  strictEqual(nextSheetId(nodes, rootOrder, childOrder, null), null);
+  strictEqual(nextSheetId({}, [], {}, "t1"), null);
+  // A lone sheet has nowhere to go.
+  strictEqual(
+    nextSheetId({ t1: nodes.t1 } as unknown as Record<string, ProjectNode>, ["t1"], {}, "t1"),
+    "t1",
+  );
+});
+
+// seq 240 remainder (H4): Go to Section jumps straight to the first sheet
+// of a section — Data, Results, Graphs, Layouts or Info — or nowhere when
+// the project has no sheet in that section.
+check("seq 240 remainder: Go to Section jumps to the first sheet of each section", () => {
+  const nodes = {
+    t1: { id: "t1", type: "table", name: "Doses", parentId: null },
+    a1: { id: "a1", type: "analysis", name: "Fit", parentId: "t1" },
+    g1: { id: "g1", type: "graph", name: "Plot", parentId: "t1" },
+    f1: { id: "f1", type: "figure", name: "Figure", parentId: null },
+    i1: { id: "i1", type: "info", name: "Notes", parentId: null, info: { linkedTableId: "t1" } },
+  } as unknown as Record<string, ProjectNode>;
+  const childOrder = { t1: ["a1", "g1"] };
+  const rootOrder = ["t1", "f1", "i1"];
+  strictEqual(sectionFirstSheetId("Data", nodes, rootOrder, childOrder), "t1");
+  strictEqual(sectionFirstSheetId("Results", nodes, rootOrder, childOrder), "a1");
+  strictEqual(sectionFirstSheetId("Graphs", nodes, rootOrder, childOrder), "g1");
+  strictEqual(sectionFirstSheetId("Layouts", nodes, rootOrder, childOrder), "f1");
+  strictEqual(sectionFirstSheetId("Info", nodes, rootOrder, childOrder), "i1");
+  strictEqual(
+    sectionFirstSheetId("Graphs", { t1: nodes.t1 } as unknown as Record<string, ProjectNode>, ["t1"], {}),
+    null,
+  );
+});
+
+// seq 240 remainder (G5): a sheet's family is the table that owns it with
+// everything under it, plus the info sheets tied to that table — a graph's
+// family is its table's family, an info sheet's is its linked table's.
+check("seq 240 remainder: a sheet's family is its table, children and linked info sheets", () => {
+  const nodes = {
+    t1: { id: "t1", type: "table", name: "Doses", parentId: null },
+    a1: { id: "a1", type: "analysis", name: "Fit", parentId: "t1" },
+    g1: { id: "g1", type: "graph", name: "Plot", parentId: "t1" },
+    i1: { id: "i1", type: "info", name: "Notes", parentId: null, info: { linkedTableId: "t1" } },
+    t2: { id: "t2", type: "table", name: "Other", parentId: null },
+    f1: {
+      id: "f1",
+      type: "figure",
+      name: "Figure",
+      parentId: null,
+      panels: [{ graphId: "g1", label: "A", title: "" }],
+    },
+  } as unknown as Record<string, ProjectNode>;
+  const childOrder = { t1: ["a1", "g1"], t2: [] };
+  deepStrictEqual(familySheetIds(nodes.t1, nodes, childOrder), ["t1", "a1", "g1", "i1"]);
+  deepStrictEqual(familySheetIds(nodes.g1, nodes, childOrder), ["t1", "a1", "g1", "i1"]);
+  deepStrictEqual(familySheetIds(nodes.i1, nodes, childOrder), ["t1", "a1", "g1", "i1"]);
+  deepStrictEqual(familySheetIds(nodes.t2, nodes, childOrder), ["t2"]);
+  // A figure's family is itself plus the graphs it shows.
+  deepStrictEqual(familySheetIds(nodes.f1, nodes, childOrder), ["f1", "g1"]);
+});
+
+// seq 240 remainder (G5/O4/H4/H5): the UI carries the four pieces — Next
+// Sheet and Go to Section in the View menu, the linked-sheets button in
+// the shell, family members bold in the Navigator tree, and family-grouped
+// Gallery cards. (The Family panel itself is already pinned by the G5
+// checks above — familyEntries rows, panel presence, click-to-jump — so
+// this pin covers only the pieces those don't.)
+check("seq 240 remainder: Next Sheet, Go to Section, linked-sheets button, bold family, grouped Gallery", () => {
+  const menu = readFileSync("src/app-menu.ts", "utf8");
+  ok(/Go to Section/.test(menu), "View menu lacks Go to Section");
+  ok(/Next Sheet/.test(menu) && /CmdOrCtrl\+Alt\+X/.test(menu), "View menu lacks Next Sheet (CmdOrCtrl+Alt+X)");
+  ok(
+    /Samples: sectionFirstSheetId\("Samples"/.test(menu),
+    "section-first map lacks the Samples section (TS2741: Record over all six sections)",
+  );
+  const shell = readFileSync("src/components/app-shell.tsx", "utf8");
+  ok(/go-to-linked/.test(shell), "app-shell doesn't render the Linked Sheets picker");
+  ok(/Linked Sheets/.test(shell), "app-shell lacks the linked-sheets button");
+  const sidebar = readFileSync("src/components/project-sidebar.tsx", "utf8");
+  ok(/emphasized/.test(sidebar), "Navigator doesn't bold family members");
+  const gallery = readFileSync("src/components/gallery-view.tsx", "utf8");
+  ok(/Family/.test(gallery) && /tableName/.test(gallery), "Gallery doesn't group cards by family");
+});
+
 // seq 225 remainder (F16): Prism's Change ▸ Note Font opens the font
 // choice for the notes on the current info sheet. Titer's note font lives
 // in Preferences (Appearance) — the Info Sheet menu offers Note Font…,
@@ -7706,6 +8038,11 @@ check("seq 373: transform and table-shape wizards round-trip stored params to an
   seq373RoundTrip("principal-component-analysis", { scale: "correlation", components: 0 }, table);
   seq373RoundTrip("k-means", { clusters: 4, standardise: false }, table);
   seq373RoundTrip("k-means", { clusters: 2, standardise: true }, table);
+  seq373RoundTrip(
+    "k-means",
+    { clusters: 2, standardise: true, determineClusters: true, minClusters: 2, maxClusters: 5 },
+    table,
+  );
   seq373RoundTrip(
     "hierarchical-clustering",
     { clusters: 3, linkage: "ward.D2", distance: "manhattan", standardise: true },
@@ -15366,11 +15703,12 @@ check("the three-way ANOVA is offered only with at least 2 row bands", () => {
     ],
   };
   const values = (data?: TableData) => analysisOptionsForTable("grouped", data).map((o) => o.value);
-  deepStrictEqual(values(withBands), ["two-way-anova", "mixed-effects", "three-way-anova", "multiple-t-tests", "row-means-totals", "transform", "plot-function"]);
+  deepStrictEqual(values(withBands), ["two-way-anova", "mixed-effects", "three-way-anova", "multiple-t-tests", "monte-carlo", "row-means-totals", "transform", "plot-function"]);
   deepStrictEqual(values({ ...withBands, rowGroups: [{ name: "All rows", count: 2 }] }), [
     "two-way-anova",
     "mixed-effects",
     "multiple-t-tests",
+    "monte-carlo",
     "row-means-totals",
     "transform",
     "plot-function",
@@ -15379,11 +15717,12 @@ check("the three-way ANOVA is offered only with at least 2 row bands", () => {
     "two-way-anova",
     "mixed-effects",
     "multiple-t-tests",
+    "monte-carlo",
     "row-means-totals",
     "transform",
     "plot-function",
   ]);
-  deepStrictEqual(values(), ["two-way-anova", "mixed-effects", "multiple-t-tests", "row-means-totals", "transform", "plot-function"]);
+  deepStrictEqual(values(), ["two-way-anova", "mixed-effects", "multiple-t-tests", "monte-carlo", "row-means-totals", "transform", "plot-function"]);
 });
 
 // The native Analysis menu's effect depends on this key, not on the table data
@@ -23700,6 +24039,83 @@ check("a Keynote export is not a file build — it is made in Keynote itself (Ke
   );
 });
 
+check("a multi-graph Word export holds every graph under its own title (Office)", async () => {
+  const png = testPng(600, 300);
+  const bytes = await buildOfficeDocumentMulti("word", [
+    { png, title: "Dose response", widthPx: 600, heightPx: 300, dpi: 150 },
+    { png, title: "Growth", widthPx: 600, heightPx: 300, dpi: 150 },
+  ]);
+  const zip = await JSZip.loadAsync(bytes);
+  const names = Object.keys(zip.files);
+  for (const part of ["word/media/image1.png", "word/media/image2.png"])
+    ok(names.includes(part), `${part} missing from ${names.join(", ")}`);
+  const doc = await zip.file("word/document.xml")!.async("text");
+  ok(doc.includes("Dose response") && doc.includes("Growth"), doc);
+  ok(doc.indexOf("Dose response") < doc.indexOf("Growth"), doc);
+  ok(doc.includes('r:embed="rId1"') && doc.includes('r:embed="rId2"'), doc);
+  deepStrictEqual(new Uint8Array(await zip.file("word/media/image2.png")!.async("uint8array")), png);
+  // One image through the multi builder is the document the single builder wrote.
+  const one = await buildOfficeDocumentMulti("word", [{ png, title: "Dose response", widthPx: 600, heightPx: 300, dpi: 150 }]);
+  const oneZip = await JSZip.loadAsync(one);
+  const single = await buildOfficeDocument("word", { png, title: "Dose response", widthPx: 600, heightPx: 300, dpi: 150 });
+  const singleZip = await JSZip.loadAsync(single);
+  strictEqual(
+    await oneZip.file("word/document.xml")!.async("text"),
+    await singleZip.file("word/document.xml")!.async("text"),
+  );
+  strictEqual(
+    await oneZip.file("[Content_Types].xml")!.async("text"),
+    await singleZip.file("[Content_Types].xml")!.async("text"),
+  );
+});
+
+check("a multi-graph PowerPoint export gives every graph its own slide (Office)", async () => {
+  const png = testPng(600, 300);
+  const bytes = await buildOfficeDocumentMulti("powerpoint", [
+    { png, title: "Dose response", widthPx: 600, heightPx: 300, dpi: 150 },
+    { png, title: "Growth", widthPx: 600, heightPx: 300, dpi: 150 },
+  ]);
+  const zip = await JSZip.loadAsync(bytes);
+  const names = Object.keys(zip.files);
+  for (const part of [
+    "ppt/slides/slide1.xml",
+    "ppt/slides/slide2.xml",
+    "ppt/slides/_rels/slide1.xml.rels",
+    "ppt/slides/_rels/slide2.xml.rels",
+    "ppt/media/image1.png",
+    "ppt/media/image2.png",
+  ])
+    ok(names.includes(part), `${part} missing from ${names.join(", ")}`);
+  const slide1 = await zip.file("ppt/slides/slide1.xml")!.async("text");
+  const slide2 = await zip.file("ppt/slides/slide2.xml")!.async("text");
+  ok(slide1.includes("Dose response") && !slide1.includes("Growth"), slide1);
+  ok(slide2.includes("Growth") && !slide2.includes("Dose response"), slide2);
+  const presentation = await zip.file("ppt/presentation.xml")!.async("text");
+  ok(presentation.includes('r:id="rId2"') && presentation.includes('r:id="rId3"'), presentation);
+  // One image through the multi builder is the deck the single builder wrote.
+  const single = await buildOfficeDocument("powerpoint", { png, title: "Dose response", widthPx: 600, heightPx: 300, dpi: 150 });
+  const singleZip = await JSZip.loadAsync(single);
+  strictEqual(slide1, await singleZip.file("ppt/slides/slide1.xml")!.async("text"));
+});
+
+check("a multi-graph Office export refuses an empty list, Keynote, and a non-PNG (Office)", async () => {
+  const png = testPng(10, 10);
+  const image = { png, title: "x", widthPx: 10, heightPx: 10, dpi: 150 };
+  // Wrapped: the empty-list and Keynote guards throw synchronously.
+  // (Main's builders say "at least one graph" — seq 217 wording, not
+  // the WIP's "at least one image".)
+  await rejects(async () => {
+    await buildOfficeDocumentMulti("word", []);
+  }, /at least one graph/);
+  await rejects(async () => {
+    await buildOfficeDocumentMulti("keynote" as OfficeTarget, [image]);
+  }, /Keynote/);
+  await rejects(
+    buildOfficeDocumentMulti("word", [{ ...image, png: new TextEncoder().encode("not a png") }]),
+    /PNG/,
+  );
+});
+
 check("the Keynote script launches Keynote, places the PNG at its size and saves a .key (Keynote)", () => {
   const script = buildKeynoteScript({
     pngPath: "/tmp/titer-keynote-1.png",
@@ -24072,6 +24488,112 @@ check("the graph and figure views offer the insert and display choices (Office)"
     panel.includes("onSendToOffice?: (target: OfficeTarget, dpi: Resolution, options: OfficeSendOptions) => void;"),
     "the format panel must pass the options through to the send",
   );
+});
+
+// ── Send to Office options remainder (seq 217, L15) ─────────────────────
+// The Nov 27 source branch (fix/parity-office-options) wrote these pins
+// against the 2.0.3 base, before the insert/display remainder landed in
+// 2.0.17 — ported here to the shipped vocabulary (insert/display,
+// monochrome/blackWhiteFigure). What the 2.0.17 remainder did NOT carry
+// over: the choices are NOT remembered (both panels reset to
+// picture/color on every mount), and the contract row still describes
+// the one-click send. Those two are the lane's fixes; the rest pins
+// behaviour the lane relies on.
+
+check("the Office send options parse with picture/color defaults and survive a round trip (Office)", () => {
+  deepStrictEqual(parseOfficeSendOptions(undefined), { insert: "picture", display: "color" });
+  deepStrictEqual(parseOfficeSendOptions(null), { insert: "picture", display: "color" });
+  deepStrictEqual(parseOfficeSendOptions("nonsense"), { insert: "picture", display: "color" });
+  deepStrictEqual(parseOfficeSendOptions({}), { insert: "picture", display: "color" });
+  deepStrictEqual(parseOfficeSendOptions({ insert: "link", display: "grayscale" }), {
+    insert: "link",
+    display: "grayscale",
+  });
+  deepStrictEqual(parseOfficeSendOptions({ insert: "embed", display: "bw" }), { insert: "embed", display: "bw" });
+  // Unknown values fall back per field, never through: a bad insert keeps a good display.
+  deepStrictEqual(parseOfficeSendOptions({ insert: "ole-object", display: "grayscale" }), {
+    insert: "picture",
+    display: "grayscale",
+  });
+  deepStrictEqual(parseOfficeSendOptions({ insert: "link", display: "sepia" }), { insert: "link", display: "color" });
+  const options: OfficeSendOptions = { insert: "link", display: "bw" };
+  deepStrictEqual(parseOfficeSendOptions(JSON.parse(serializeOfficeSendOptions(options))), options);
+});
+
+check("black-and-white display thresholds every colour to black or white, exactly (Office)", () => {
+  const figure = {
+    data: [
+      {
+        name: "Red",
+        marker: { color: "#ff0000" },
+        line: { color: "rgb(255, 255, 0)" },
+        fillcolor: "rgba(0, 0, 255, 0.5)",
+        text: "Red",
+      },
+    ],
+    layout: { paper_bgcolor: "#808080", title: { text: "Red" } },
+  };
+  const out = blackWhiteFigure(figure);
+  const series = out.data[0] as {
+    marker: { color: string };
+    line: { color: string };
+    fillcolor: string;
+    name: string;
+    text: string;
+  };
+  // Luminance: red ≈ 76 → black; yellow ≈ 226 → white; blue ≈ 29 → black (alpha kept).
+  strictEqual(series.marker.color, "#000000");
+  strictEqual(series.line.color, "#ffffff");
+  strictEqual(series.fillcolor, "rgba(0, 0, 0, 0.5)");
+  strictEqual(series.name, "Red");
+  strictEqual(series.text, "Red");
+  // Mid-gray (luminance exactly 128) goes white, like a 50% threshold.
+  strictEqual((out.layout as { paper_bgcolor: string }).paper_bgcolor, "#ffffff");
+  strictEqual((out.layout as { title: { text: string } }).title.text, "Red");
+});
+
+check("recolorFigure dispatches by colour mode — black & white is the monochrome walk (Office)", () => {
+  const figure = { data: [{ marker: { color: "#ff0000" } }], layout: { paper_bgcolor: "#ffffff" } };
+  strictEqual(recolorFigure(figure, "color"), figure);
+  strictEqual(
+    (recolorFigure(figure, "grayscale").data[0] as { marker: { color: string } }).marker.color,
+    "#4c4c4c",
+  );
+  strictEqual(
+    (recolorFigure(figure, "monochrome").data[0] as { marker: { color: string } }).marker.color,
+    "#000000",
+  );
+  strictEqual(
+    (recolorFigure(figure, "cmyk").data[0] as { marker: { color: string } }).marker.color,
+    "#ff0000",
+  );
+});
+
+check("the graph and figure senders carry the chosen display into the render and the linked sidecar beside the document (Office)", () => {
+  const graph = readFileSync("src/views/graphs/graph-export.ts", "utf8");
+  ok(graph.includes("officeDisplayToColorMode(display)"), "sendGraphToOffice must recolour the render per display");
+  ok(graph.includes("officeLinkName(officeImage)"), "sendGraphToOffice must place the linked sidecar beside the document");
+  const figure = readFileSync("src/views/figures/figure-export.ts", "utf8");
+  ok(figure.includes("officeDisplayToColorMode(display)"), "sendFigureToOffice must recolour the render per display");
+  ok(figure.includes("officeLinkName(officeImage)"), "sendFigureToOffice must place the linked sidecar beside the document");
+});
+
+check("the Office choices are remembered for the next send (Office)", () => {
+  for (const file of ["src/views/graphs/format-panel.tsx", "src/views/figures/figure-view.tsx"]) {
+    const src = readFileSync(file, "utf8");
+    ok(src.includes("readOfficeSendOptions"), `${file} must start from the remembered Office choices`);
+    ok(src.includes("rememberOfficeSendOptions"), `${file} must remember the Office choices for the next send`);
+  }
+});
+
+check("the Office contract row names the insert and display choices (Office)", () => {
+  const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
+  const row = contract.split("\n").find((line) => line.startsWith("| `titer_export_office` |"));
+  ok(row, "the contract must document titer_export_office");
+  ok(row!.includes("keynote"), "the contract must name the Keynote target");
+  ok(row!.includes("insert"), "the contract must name the insert choice");
+  ok(row!.includes("display"), "the contract must name the display choice");
+  ok(row!.includes("linked_files"), "the contract must name the linked sidecar report");
 });
 
 check("the gallery offers a multi-select send to Office (Office)", () => {
@@ -27026,7 +27548,10 @@ check("r2-65: UI/menu minor defects — single Grubbs' table, single Fill Down, 
   const results = readFileSync("src/views/analyses/analysis-results-view.tsx", "utf8");
   const menu = readFileSync("src/app-menu.ts", "utf8");
   // 1. The Grubbs' "Outliers by column" block was rendered twice identically.
-  const grubbsBlocks = [...results.matchAll(/\{result\.outlierGroups\?\.\[0\]\?\.grubbs && \(\s*<Table\s+title="Outliers by column"/g)];
+  // The regex allows attributes between <Table and title= : seq 344 gave the
+  // table a tab="outliers-by-column" prop, which the old `<Table\s+title=`
+  // form could not match (found 0 although the table still renders once).
+  const grubbsBlocks = [...results.matchAll(/\{result\.outlierGroups\?\.\[0\]\?\.grubbs && \(\s*<Table[^>]*title="Outliers by column"/g)];
   strictEqual(grubbsBlocks.length, 1, `Grubbs' "Outliers by column" table must render once (found ${grubbsBlocks.length})`);
   // 2. Edit ▸ Fill Down was listed twice; the first lacked !activeTableFrozen.
   const fillDowns = [...menu.matchAll(/\{ text: "Fill Down"/g)];
@@ -27356,6 +27881,34 @@ check("seq 216 remainder: a transparent graph exports transparent for EPS/PDF, o
   ok(!/(^|\n)1 1 1 rg(\n|$)/.test(pdf), "transparent PDF sets no white fill");
   const pdfWhite = pdfContentStream(svgToPdf(whiteSvg));
   ok(/(^|\n)1 1 1 rg(\n|$)/.test(pdfWhite), "control: a white background does fill white");
+});
+
+check("seq 216 remainder: a figure panel keeps a transparent graph's background for PDF/TIFF/BMP, white only for JPEG", async () => {
+  // The panel renderer drew PDF/TIFF/BMP panels on white (the pre-remainder
+  // rule) while the single-graph export kept the graph's own background —
+  // a transparent graph in a figure came out with white panel rectangles
+  // in a raster PDF/TIFF/BMP, and disagreed with the figure's own PNG/SVG
+  // export. The new API is imported dynamically so a missing export fails
+  // only this check, not the file (seq 290 pattern).
+  const { figurePanelLayout } = await import("../src/views/figures/figure-export");
+  const clear = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)" };
+  const white = { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" };
+  for (const format of ["svg", "png", "pdf", "tiff", "bmp"] as const) {
+    strictEqual(figurePanelLayout(clear, format), clear, `${format} keeps a transparent background`);
+    strictEqual(figurePanelLayout(white, format), white, `${format} keeps a white background`);
+  }
+  deepStrictEqual(
+    figurePanelLayout(clear, "jpeg"),
+    { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" },
+    "jpeg is drawn on white",
+  );
+  // The wiring: the panel renderer draws with the rule, not its own white.
+  const panel = readFileSync("src/views/figures/figure-export.ts", "utf8");
+  ok(panel.includes("figurePanelLayout(drawn.layout, format)"), "panelImage draws with figurePanelLayout");
+  ok(
+    !panel.includes('drawnFormat === "jpeg" || format === "pdf" || format === "tiff" || format === "bmp"'),
+    "panelImage no longer forces white for PDF/TIFF/BMP",
+  );
 });
 
 // ── TIFF discoverability (seq 290) ───────────────────────────────────────
@@ -32536,7 +33089,7 @@ check("the K-means wizard asks clusters then standardisation, defaulting to 2 cl
   );
   deepStrictEqual(
     qs.map((q) => q.id),
-    ["clusters", "standardise"],
+    ["clusters", "standardise", "determineClusters"],
   );
   const clusters = qs.find((q) => q.id === "clusters");
   ok(clusters && clusters.kind === "number");
@@ -32561,6 +33114,467 @@ check("the K-means wizard asks clusters then standardisation, defaulting to 2 cl
     type: "k-means",
     params: { clusters: 2, standardise: true },
   });
+  // Asking for the automatic choice adds the k range; the range rides the
+  // params only when the option is on, so a manual-k analysis is untouched.
+  const rangeQs = WIZARDS["k-means"]!
+    .questions({ determineClusters: "yes" }, readTable(data))
+    .filter((q): q is Question => q !== false);
+  deepStrictEqual(
+    rangeQs.map((q) => q.id),
+    ["clusters", "standardise", "determineClusters", "minClusters", "maxClusters"],
+  );
+  const minClusters = rangeQs.find((q) => q.id === "minClusters");
+  ok(minClusters && minClusters.kind === "number");
+  if (minClusters?.kind === "number") {
+    strictEqual(minClusters.initial, 2);
+    strictEqual(minClusters.validate?.(1), "Enter a whole number of clusters (at least 2).");
+    strictEqual(minClusters.validate?.(2), undefined);
+  }
+  const maxClusters = rangeQs.find((q) => q.id === "maxClusters");
+  ok(maxClusters && maxClusters.kind === "number");
+  if (maxClusters?.kind === "number") {
+    strictEqual(maxClusters.initial, 10);
+    strictEqual(maxClusters.validate?.(3), "Enter a whole number of clusters (at least 4).");
+    strictEqual(maxClusters.validate?.(5), undefined);
+  }
+  deepStrictEqual(
+    WIZARDS["k-means"]!.finish(
+      { clusters: 2, standardise: "yes", determineClusters: "yes", minClusters: 2, maxClusters: 5 },
+      readTable(data),
+    ),
+    {
+      type: "k-means",
+      params: { clusters: 2, standardise: true, determineClusters: true, minClusters: 2, maxClusters: 5 },
+    },
+  );
+});
+
+/** The seq-592 consensus fixture: three well-separated 4-point blobs.
+ *  Any reasonable K-means run recovers the blobs at k = 3, so the
+ *  consensus (14 of 15 valid indices) must pick k = 3 while the analysis
+ *  itself keeps the manually chosen k = 2. Index values below are the
+ *  independent Python reference (~/workspace/.helix-2019-592-tmp/
+ *  ref_consensus.py, numpy only, from the published definitions) — not
+ *  fitted to the implementation. */
+const seq592Blobs = (): TableData => ({
+  columns: ["Title", "X", "Y"],
+  rows: [
+    ["", "0", "0"],
+    ["", "0.1", "0"],
+    ["", "0", "0.1"],
+    ["", "0.1", "0.1"],
+    ["", "10", "0"],
+    ["", "10.1", "0"],
+    ["", "10", "0.1"],
+    ["", "10.1", "0.1"],
+    ["", "5", "8.66"],
+    ["", "5.1", "8.66"],
+    ["", "5", "8.76"],
+    ["", "5.1", "8.76"],
+  ],
+});
+
+check("seq 592: consensus index values match the independent Python reference on fixed partitions", () => {
+  // Fixed partitions (no R): k = 2 splits off blob 1, k = 3 is the blobs,
+  // k = 4 splits blob 1 in halves, k = 5 splits blobs 1 and 2, k = 6
+  // splits all three. Values are the independent Python reference
+  // (ref_consensus.py) — the implementation must match them, not the
+  // other way round.
+  const pts: number[][] = [
+    [0, 0], [0.1, 0], [0, 0.1], [0.1, 0.1],
+    [10, 0], [10.1, 0], [10, 0.1], [10.1, 0.1],
+    [5, 8.66], [5.1, 8.66], [5, 8.76], [5.1, 8.76],
+  ];
+  const assignmentsByK = new Map<number, number[]>([
+    [1, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]],
+    [2, [1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2]],
+    [3, [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3]],
+    [4, [1, 1, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4]],
+    [5, [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 5, 5]],
+    [6, [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6]],
+  ]);
+  const rows = kmeansConsensusRows({ points: pts, assignmentsByK, ks: [2, 3, 4, 5] });
+  const close = (got: number | null | undefined, want: number, tol: number, what: string) => {
+    ok(
+      got !== null && got !== undefined && Math.abs(got - want) <= tol * Math.max(1, Math.abs(want)),
+      `${what} must be ~${want} (got ${got})`,
+    );
+  };
+  const expect: Record<number, Partial<KMeansConsensusRow>> = {
+    2: {
+      withinSs: 200.0512, ballHall: 100.0256, cIndex: 0.0071532172, calinskiHarabasz: 9.9972940261,
+      daviesBouldin: 0.5855645607, dunn: 0.9730473484, frey: 0.0000078814, gamma: 0.5779467681,
+      gplus: 3.3636363636, hartigan: 33331.8666666668, krzanowskiLai: 0.0001353596,
+      mcclainRao: 0.4766080572, pointBiserial: 0.5895218276, ratkowsky: 0.4829266942,
+      silhouette: 0.6120017911, tau: 0.4081070036, traceW: 200.0512,
+    },
+    3: {
+      withinSs: 0.06, ballHall: 0.02, cIndex: 0.0, calinskiHarabasz: 29999.12,
+      daviesBouldin: 0.0141424468, dunn: 69.7436735482, frey: 385.2847989875, gamma: 1.0,
+      gplus: 0.0, hartigan: 1.8, krzanowskiLai: 19996.12, mcclainRao: 0.0113805943,
+      pointBiserial: 0.992299607, ratkowsky: 0.5773069715, silhouette: 0.9885932093,
+      tau: 0.6507913735, traceW: 0.06,
+    },
+    4: {
+      withinSs: 0.05, ballHall: 0.0125, cIndex: 0.0005928445, calinskiHarabasz: 21333.240888889,
+      daviesBouldin: 0.5070712234, dunn: 0.7071067812, frey: 183.4689518988, gamma: 0.9777777778,
+      gplus: 0.1212121212, hartigan: 2.0, mcclainRao: 0.0121031231, pointBiserial: 0.8410245153,
+      ratkowsky: 0.4999687529, silhouette: 0.7162443013, tau: 0.5776860573, traceW: 0.05,
+    },
+    5: {
+      withinSs: 0.04, ballHall: 0.008, cIndex: 0.0008282622, calinskiHarabasz: 17500.3616666668,
+      daviesBouldin: 0.8024247587, dunn: 0.7071067812, frey: 68.1456107053, gamma: 0.9710144928,
+      gplus: 0.1212121212, hartigan: 2.3333333333, mcclainRao: 0.01260767,
+      pointBiserial: 0.6852777586, ratkowsky: 0.4471912371, silhouette: 0.4438954882,
+      tau: 0.5014823963, traceW: 0.04,
+    },
+  };
+  for (const row of rows) {
+    const want = expect[row.k]!;
+    for (const [field, value] of Object.entries(want)) {
+      close(row[field as keyof KMeansConsensusRow] as number | null, value as number, 1e-6, `${field}(${row.k})`);
+    }
+    strictEqual(row.gap, null, `Gap(${row.k}) is null without reference runs`);
+    strictEqual(row.gapSe, null, `Gap SE(${row.k}) is null without reference runs`);
+  }
+  // KL(4) is a ratio of two ~0 differences (DIFF(5) ≈ 0): its exact value
+  // is floating-point noise in every implementation — pin only its scale,
+  // and KL(5) ≈ 0 the same way.
+  ok((rows[2]!.krzanowskiLai ?? 0) > 1e10, `KL(4) must be astronomically large (got ${rows[2]!.krzanowskiLai})`);
+  ok(
+    Math.abs(rows[3]!.krzanowskiLai ?? 1) < 1e-9,
+    `KL(5) must be ~0 (got ${rows[3]!.krzanowskiLai})`,
+  );
+  const recs = kmeansConsensusRecommendations(rows);
+  strictEqual(recs.length, 17, "one recommendation per index");
+  const recOf = (index: string) => recs.find((r) => r.index === index)?.recommendedK ?? null;
+  for (const index of [
+    "ballHall", "cIndex", "calinskiHarabasz", "daviesBouldin", "dunn", "gamma", "gplus",
+    "hartigan", "mcclainRao", "pointBiserial", "ratkowsky", "silhouette", "tau", "traceW",
+  ]) {
+    strictEqual(recOf(index), 3, `${index} must recommend k = 3`);
+  }
+  strictEqual(recOf("krzanowskiLai"), 4, "KL must recommend k = 4");
+  strictEqual(recOf("frey"), null, "Frey must give no recommendation (first ratio < 1 is at k = 2)");
+  strictEqual(recOf("gap"), null, "Gap must give no recommendation without reference runs");
+  const selection = kmeansConsensusSelection(recs);
+  strictEqual(selection.k, 3, "the consensus k is 3");
+  strictEqual(selection.valid, 15, "15 of the 17 indices recommend a k");
+  deepStrictEqual(
+    selection.votes,
+    [
+      { k: 3, count: 14 },
+      { k: 4, count: 1 },
+    ],
+    "14 votes for k = 3, 1 for k = 4",
+  );
+});
+
+check("seq 592: consensus ties go to the smallest k, per index and overall", () => {
+  // A tie in the vote is broken toward the smaller k (NbClust's
+  // conclusion rule), and a per-index argmax tie likewise (R's which.max
+  // returns the first maximum).
+  deepStrictEqual(
+    kmeansConsensusSelection([
+      { index: "calinskiHarabasz", recommendedK: 3, value: 10 },
+      { index: "dunn", recommendedK: 3, value: 2 },
+      { index: "gamma", recommendedK: 2, value: 0.9 },
+      { index: "tau", recommendedK: 2, value: 0.8 },
+      { index: "frey", recommendedK: null, value: null, note: "never below 1" },
+    ]),
+    {
+      k: 2,
+      votes: [
+        { k: 2, count: 2 },
+        { k: 3, count: 2 },
+      ],
+      valid: 4,
+    },
+  );
+  strictEqual(
+    kmeansConsensusSelection([]).k,
+    null,
+    "no recommendations means no consensus k",
+  );
+  // Two rows with identical CH: the maximum is at both, so the smaller k wins.
+  const tied: KMeansConsensusRow[] = [2, 3].map((k) => ({
+    k,
+    withinSs: 1,
+    ballHall: 1,
+    cIndex: 0.5,
+    calinskiHarabasz: 42,
+    daviesBouldin: 1,
+    dunn: 1,
+    frey: 2,
+    gamma: 0.5,
+    gap: null,
+    gapSe: null,
+    gplus: 0.5,
+    hartigan: 1,
+    krzanowskiLai: 1,
+    mcclainRao: 1,
+    pointBiserial: 0.5,
+    ratkowsky: 0.5,
+    silhouette: 0.5,
+    tau: 0.5,
+    traceW: 1,
+  }));
+  strictEqual(
+    kmeansConsensusRecommendations(tied).find((r) => r.index === "calinskiHarabasz")?.recommendedK,
+    2,
+    "a CH tie goes to the smaller k",
+  );
+});
+
+check("seq 592: K-means consensus over k = 2–5 picks k = 3 and keeps the manual k = 2", async () => {
+  const close = (got: number | null | undefined, want: number, tol: number, what: string) => {
+    ok(
+      got !== null && got !== undefined && Math.abs(got - want) <= tol * Math.max(1, Math.abs(want)),
+      `${what} must be ~${want} (got ${got})`,
+    );
+  };
+  const out = await runAnalysis("k-means", seq592Blobs(), {
+    clusters: 2,
+    standardise: false,
+    determineClusters: true,
+    minClusters: 2,
+    maxClusters: 5,
+  });
+  ok(!("error" in out), `consensus K-means should run, got ${"error" in out ? out.error : "ok"}`);
+  if ("error" in out) return;
+  // The manual k is retained: the analysis still reports 2 clusters.
+  strictEqual(out.kmeansClusters?.length, 2, "the analysis keeps the manually chosen k = 2");
+  strictEqual(
+    out.stats.find((s) => s.label === "Number of clusters (k)")?.value,
+    2,
+    "the k stat stays the manual k",
+  );
+  const rows = out.kmeansConsensus ?? [];
+  strictEqual(rows.length, 4, "one consensus row per k in 2–5");
+  deepStrictEqual(
+    rows.map((r) => r.k),
+    [2, 3, 4, 5],
+  );
+  // k = 2 and k = 3 partitions are forced by the blob geometry; pin them
+  // tightly against the independent Python reference.
+  const r2 = rows[0]!;
+  close(r2.withinSs, 200.0512, 1e-6, "W(2)");
+  close(r2.ballHall, 100.0256, 1e-6, "Ball-Hall(2)");
+  close(r2.cIndex, 0.0071532172, 1e-6, "C(2)");
+  close(r2.calinskiHarabasz, 9.9972940261, 1e-6, "CH(2)");
+  close(r2.daviesBouldin, 0.5855645607, 1e-6, "DB(2)");
+  close(r2.dunn, 0.9730473484, 1e-6, "Dunn(2)");
+  close(r2.frey, 0.0000078814, 1e-3, "Frey(2)");
+  close(r2.gamma, 0.5779467681, 1e-6, "Gamma(2)");
+  close(r2.gplus, 3.3636363636, 1e-6, "GPlus(2)");
+  close(r2.hartigan, 33331.8666666668, 1e-6, "Hartigan(2)");
+  close(r2.krzanowskiLai, 0.0001353596, 1e-6, "KL(2)");
+  close(r2.mcclainRao, 0.4766080572, 1e-6, "McClain-Rao(2)");
+  close(r2.pointBiserial, 0.5895218276, 1e-6, "PtBiserial(2)");
+  close(r2.ratkowsky, 0.4829266942, 1e-6, "Ratkowsky(2)");
+  close(r2.silhouette, 0.6120017911, 1e-6, "Silhouette(2)");
+  close(r2.tau, 0.4081070036, 1e-6, "Tau(2)");
+  const r3 = rows[1]!;
+  close(r3.withinSs, 0.06, 1e-6, "W(3)");
+  close(r3.calinskiHarabasz, 29999.12, 1e-6, "CH(3)");
+  close(r3.daviesBouldin, 0.0141424468, 1e-6, "DB(3)");
+  close(r3.dunn, 69.7436735482, 1e-6, "Dunn(3)");
+  close(r3.gamma, 1.0, 1e-9, "Gamma(3)");
+  close(r3.gplus, 0.0, 1e-9, "GPlus(3)");
+  close(r3.hartigan, 1.8, 1e-6, "Hartigan(3)");
+  close(r3.krzanowskiLai, 19996.12, 1e-6, "KL(3)");
+  close(r3.pointBiserial, 0.992299607, 1e-6, "PtBiserial(3)");
+  close(r3.ratkowsky, 0.5773069715, 1e-6, "Ratkowsky(3)");
+  close(r3.silhouette, 0.9885932093, 1e-6, "Silhouette(3)");
+  close(r3.tau, 0.6507913735, 1e-6, "Tau(3)");
+  // k = 4 and k = 5 split a blob in two: the split geometry (which half)
+  // is start-dependent, so pin those rows loosely.
+  const r4 = rows[2]!;
+  close(r4.withinSs, 0.05, 1e-3, "W(4)");
+  close(r4.calinskiHarabasz, 21333.240888889, 1e-3, "CH(4)");
+  close(r4.silhouette, 0.7162443013, 1e-3, "Silhouette(4)");
+  const r5 = rows[3]!;
+  close(r5.withinSs, 0.04, 1e-3, "W(5)");
+  close(r5.calinskiHarabasz, 17500.3616666668, 1e-3, "CH(5)");
+  // KL(4) is a ratio of two ~0 differences (DIFF(5) ≈ 0): its exact value
+  // is floating-point noise in every implementation — pin only its scale.
+  ok((r4.krzanowskiLai ?? 0) > 1e10, `KL(4) must be astronomically large (got ${r4.krzanowskiLai})`);
+  ok(
+    Math.abs(r5.krzanowskiLai ?? 1) < 1e-9,
+    `KL(5) must be ~0 (got ${r5.krzanowskiLai})`,
+  );
+  // Gap is a Monte Carlo estimate (B = 10 uniform refs): the two
+  // implementations use different RNG streams, so compare within a few
+  // standard errors of the Python reference, and pin the ordering.
+  const g3 = r3.gap;
+  ok(g3 !== null && g3 !== undefined, "Gap(3) must be computed");
+  if (g3 !== null && g3 !== undefined) {
+    ok(Math.abs(g3 - 6.5339217891) <= 1.5, `Gap(3) must be ~6.53 (got ${g3})`);
+    ok(
+      r3.gapSe !== null && r3.gapSe !== undefined && r3.gapSe > 0.1 && r3.gapSe < 0.9,
+      `Gap SE(3) must be a plausible Monte Carlo error (got ${r3.gapSe})`,
+    );
+  }
+  ok(
+    (r2.gap ?? 0) < 0 && (r3.gap ?? 0) > 0,
+    `Gap must rise from k = 2 (${r2.gap}) to k = 3 (${r3.gap})`,
+  );
+  // Recommendations: every index but KL (k = 4) and Frey (none) says 3.
+  const recs = out.kmeansConsensusRecommendations ?? [];
+  strictEqual(recs.length, 17, "one recommendation per index");
+  const recOf = (index: string) => recs.find((r) => r.index === index)?.recommendedK ?? null;
+  for (const index of [
+    "ballHall",
+    "cIndex",
+    "calinskiHarabasz",
+    "daviesBouldin",
+    "dunn",
+    "gamma",
+    "gap",
+    "gplus",
+    "hartigan",
+    "mcclainRao",
+    "pointBiserial",
+    "ratkowsky",
+    "silhouette",
+    "tau",
+    "traceW",
+  ]) {
+    strictEqual(recOf(index), 3, `${index} must recommend k = 3`);
+  }
+  strictEqual(recOf("krzanowskiLai"), 4, "KL must recommend k = 4");
+  strictEqual(recOf("frey"), null, "Frey must give no recommendation (first ratio < 1 is at k = 2)");
+  strictEqual(
+    out.stats.find((s) => s.label === "Suggested k (consensus of 17 indices)")?.value,
+    3,
+    "the consensus k is 3",
+  );
+  ok(
+    /consensus/i.test(out.notes) && /k = 3/.test(out.notes),
+    `the notes must name the consensus k = 3 (got ${out.notes})`,
+  );
+  ok(
+    /manually chosen k = 2/.test(out.notes),
+    `the notes must say the manual k is retained (got ${out.notes})`,
+  );
+});
+
+check("seq 592: consensus range validation and MCP params", async () => {
+  // A range narrower than 3 k values cannot feed the difference-based
+  // indices (KL needs k−1/k/k+1, TraceW needs an interior k).
+  deepStrictEqual(
+    await runAnalysis("k-means", seq592Blobs(), {
+      clusters: 2,
+      standardise: false,
+      determineClusters: true,
+      minClusters: 2,
+      maxClusters: 3,
+    }),
+    {
+      error:
+        "K-means consensus needs maxClusters at least 2 more than minClusters " +
+        "(got minClusters = 2, maxClusters = 3).",
+    },
+  );
+  // The MCP validator checks each key's kind, not the cross-field range
+  // (that is the runner's job, pinned above).
+  deepStrictEqual(validateAnalysisParams("k-means", { determineClusters: true, minClusters: 2, maxClusters: 5 }), {
+    errors: [],
+    params: { determineClusters: true, minClusters: 2, maxClusters: 5 },
+  });
+  deepStrictEqual(validateAnalysisParams("k-means", { determineClusters: "yes" }), {
+    errors: ["“determineClusters” must be true or false — got “yes”."],
+  });
+});
+
+check("seq 592: consensus rejects a range the rows cannot support, and stays silent without the option", async () => {
+  // 5 complete rows cannot evaluate k = 2–5: the k+1 run needs k ≤ n−2.
+  const small: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: [
+      ["", "0", "0"],
+      ["", "0.1", "0"],
+      ["", "10", "0"],
+      ["", "10.1", "0"],
+      ["", "5", "8.66"],
+    ],
+  };
+  deepStrictEqual(
+    await runAnalysis("k-means", small, {
+      clusters: 2,
+      standardise: false,
+      determineClusters: true,
+      minClusters: 2,
+      maxClusters: 5,
+    }),
+    { error: "K-means consensus needs at least 6 complete rows to evaluate k = 2–5 (got 5 complete rows)." },
+  );
+  // Without the option, nothing consensus-shaped appears on the outcome.
+  const plain = await runAnalysis("k-means", seq592Blobs(), { clusters: 2, standardise: false });
+  ok(!("error" in plain), "plain K-means should run");
+  if (!("error" in plain)) {
+    strictEqual(plain.kmeansConsensus, undefined, "no consensus rows without the option");
+    strictEqual(plain.kmeansConsensusRecommendations, undefined, "no recommendations without the option");
+  }
+});
+
+check("seq 592: k values K-means cannot fit stay invalid instead of breaking the consensus", async () => {
+  // 7 rows, 3 distinct points: k = 4 and k = 5 have no K-means fit (more
+  // centres than distinct points), so their rows are null. KL still
+  // recommends k = 2 — KL(2) needs only W(1)–W(3), which all exist (the
+  // independent Python reference agrees: KL(2) = 0.1904761905, the only
+  // defined KL value, so it wins the argmax); Hartigan, Frey and TraceW
+  // give no recommendation, but the consensus still picks k = 3 on the rest.
+  const data: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: [
+      ["", "0", "0"],
+      ["", "0", "0"],
+      ["", "0", "0"],
+      ["", "10", "0"],
+      ["", "10", "0"],
+      ["", "0", "10"],
+      ["", "0", "10"],
+    ],
+  };
+  const out = await runAnalysis("k-means", data, {
+    clusters: 2,
+    standardise: false,
+    determineClusters: true,
+    minClusters: 2,
+    maxClusters: 5,
+  });
+  ok(!("error" in out), `consensus K-means should run, got ${"error" in out ? out.error : "ok"}`);
+  if ("error" in out) return;
+  const rows = out.kmeansConsensus ?? [];
+  strictEqual(rows.length, 4, "one consensus row per k in 2–5");
+  const close = (got: number | null | undefined, want: number, tol: number, what: string) => {
+    ok(
+      got !== null && got !== undefined && Math.abs(got - want) <= tol * Math.max(1, Math.abs(want)),
+      `${what} must be ~${want} (got ${got})`,
+    );
+  };
+  close(rows[0]?.withinSs, 120, 1e-6, "W(2)");
+  close(rows[0]?.silhouette, 0.634191404, 1e-6, "Silhouette(2)");
+  strictEqual(rows[1]?.withinSs, 0, "W(3) is 0 (three distinct points, perfectly clustered)");
+  strictEqual(rows[1]?.calinskiHarabasz, null, "CH(3) is undefined when W = 0");
+  strictEqual(rows[1]?.dunn, null, "Dunn(3) is undefined when every cluster is a single point");
+  for (const r of rows.slice(2)) {
+    strictEqual(r.withinSs, null, `W(${r.k}) must be null — no K-means fit at k = ${r.k}`);
+    strictEqual(r.calinskiHarabasz, null, `CH(${r.k}) must be null`);
+    strictEqual(r.silhouette, null, `Silhouette(${r.k}) must be null`);
+  }
+  const recs = out.kmeansConsensusRecommendations ?? [];
+  const recOf = (index: string) => recs.find((r) => r.index === index)?.recommendedK ?? null;
+  strictEqual(recOf("krzanowskiLai"), 2, "KL(2) needs only W(1)–W(3), which all exist");
+  strictEqual(recOf("hartigan"), null, "Hartigan needs W(4), which has no fit");
+  strictEqual(recOf("frey"), null, "Frey needs the k = 4 partition, which has no fit");
+  strictEqual(recOf("traceW"), null, "TraceW needs an interior k with both neighbours");
+  strictEqual(
+    out.stats.find((s) => s.label === "Suggested k (consensus of 17 indices)")?.value,
+    3,
+    "the consensus k is 3 on the indices that could be computed",
+  );
 });
 
 check("the hierarchical-clustering wizard asks clusters, linkage, distance then standardisation, defaulting to complete linkage, Euclidean, standardised", () => {
@@ -34199,6 +35213,298 @@ check("fraction of total leaves the CI blank for a value that is not a proportio
   ok(out.notes.includes("not a proportion"));
 });
 
+// Fraction of total, seq 344: "all three totals" divides each value by its
+// column total, its row total, AND the grand total at once — one combined
+// grid per column, with all three fractions side by side. That grid mixes
+// denominators, so it is not a single analysable data set: the results view
+// marks its tab red (not graphable/analyzable). A 95% CI belongs to one
+// proportion against one total, so the combined grid carries none — asking
+// for one is refused instead of silently dropping it.
+check("fraction of total divides each value by all three totals at once (seq 344)", async () => {
+  const table: TableData = {
+    columns: ["Title", "Time", "Y1", "Y2"],
+    rows: [
+      ["", "0", "10", "30"],
+      ["", "1", "30", "20"],
+    ],
+  };
+  // Column totals: Y1 = 40, Y2 = 50; row totals: 40, 50; grand total 90.
+  const out = await runAnalysis("fraction-of-total", table, {
+    ys: ["Y1", "Y2"],
+    x: "Time",
+    totalBy: "all",
+    format: "fraction",
+  });
+  if ("error" in out) throw new Error(out.error);
+  strictEqual(out.testType, "fraction-of-total");
+  deepStrictEqual(
+    out.fractionsOfTotal?.map((c) => [c.column, c.total, c.totalBy, c.format]),
+    [
+      ["Y1", 40, "all", "fraction"],
+      ["Y2", 50, "all", "fraction"],
+    ],
+  );
+  // `value` is the fraction of the column total; `rowValue` / `grandValue`
+  // are the same original against the row / grand totals.
+  deepStrictEqual(
+    out.fractionsOfTotal?.[0].rows.map((r) => [r.x, r.original, r.total, r.value, r.rowTotal, r.rowValue, r.grandTotal, r.grandValue]),
+    [
+      [0, 10, 40, 0.25, 40, 0.25, 90, 10 / 90],
+      [1, 30, 40, 0.75, 50, 0.6, 90, 30 / 90],
+    ],
+  );
+  deepStrictEqual(
+    out.fractionsOfTotal?.[1].rows.map((r) => [r.value, r.rowValue, r.grandValue]),
+    [
+      [0.6, 0.75, 30 / 90],
+      [0.4, 0.4, 20 / 90],
+    ],
+  );
+  // The stats carry the column totals and the grand total; the descriptives
+  // are of the column-total fractions (the `value` column).
+  deepStrictEqual(out.stats.map((s) => [s.label, s.value]), [
+    ["Total for “Y1”", 40],
+    ["Total for “Y2”", 50],
+    ["Grand total", 90],
+  ]);
+  deepStrictEqual(
+    out.groups.map((g) => [g.name, g.mean, g.n]),
+    [
+      ["Y1", 0.5, 2],
+      ["Y2", 0.5, 2],
+    ],
+  );
+  ok(out.notes.includes("all three totals"));
+  ok(out.subtitle?.includes("all three totals"));
+  // A zero total blanks only that total's fraction, not the row.
+  const zeros: TableData = {
+    columns: ["Title", "Time", "Y1", "Y2"],
+    rows: [
+      ["", "0", "5", "10"],
+      ["", "1", "-5", "10"],
+    ],
+  };
+  const zeroed = await runAnalysis("fraction-of-total", zeros, {
+    ys: ["Y1", "Y2"],
+    x: "Time",
+    totalBy: "all",
+    format: "fraction",
+  });
+  if ("error" in zeroed) throw new Error(zeroed.error);
+  // Y1 sums to 0, so its column-total fractions are blank; the row and
+  // grand fractions still divide by their own (nonzero) totals.
+  deepStrictEqual(
+    zeroed.fractionsOfTotal?.[0].rows.map((r) => [r.value, r.rowValue, r.grandValue]),
+    [
+      [null, 5 / 15, 5 / 20],
+      [null, -5 / 5, -5 / 20],
+    ],
+  );
+  ok(zeroed.notes.includes("2 values are blank"));
+  // A CI with all three totals is refused, not silently dropped.
+  deepStrictEqual(
+    await runAnalysis("fraction-of-total", table, {
+      ys: ["Y1"],
+      x: "Time",
+      totalBy: "all",
+      format: "fraction",
+      ci: "wilson",
+    }),
+    { error: "Confidence intervals are not available with all three totals — run each total separately for a 95% CI." },
+  );
+  // The wizard offers all three totals, and finishes with it.
+  const wizard = WIZARDS["fraction-of-total"]!;
+  const read = readTable(table);
+  const totalBy = wizard.questions({}, read, "xy").find((q) => (q as Question).id === "totalBy") as Question;
+  if (totalBy.kind !== "choice") throw new Error("totalBy is not a choice question");
+  deepStrictEqual(
+    totalBy.options.map((o) => o.value),
+    ["column", "row", "grand", "all"],
+  );
+  deepStrictEqual(wizard.finish({ ys: ["Y1"], totalBy: "all", format: "percent" }, read, "xy"), {
+    type: "fraction-of-total",
+    params: { ys: ["Y1"], x: "Time", totalBy: "all", format: "percent" },
+  });
+});
+
+// Analysis results tabs (seq 344): Prism shows a multi-table result as
+// tabs — one per table, in report order. A tab is green when its table is
+// a row-wise data grid that can be graphed or fed to another analysis, red
+// when it is a statistical summary (or a mixed-denominator grid, like
+// fraction-of-total over all three totals). Curve-coordinate and residual
+// tabs start hidden, shown again from the tab list.
+check("analysis results show multi-table results as tabs, red or green by graphability (seq 344)", async () => {
+  const { resultTabs, defaultHiddenTabIds, toggleHiddenTab, cycleTabIndex } = await import(
+    "../src/views/analyses/analysis-results-view"
+  );
+  // A curve fit: best-fit values, curve coordinates, residuals, and the
+  // fitted curve itself, plus a transformed column and an all-totals
+  // fraction grid — in report order, not grouped by kind.
+  const result = {
+    testType: "nonlinear-regression",
+    stats: [{ label: "R squared", value: 0.99 }],
+    groups: [],
+    notes: "",
+    fit: { sets: ["A"], rows: [{ label: "Bmax", values: [1] }] },
+    transformed: [{ column: "A", label: "log", values: [0, 1], original: [1, 10] }],
+    fractionsOfTotal: [
+      {
+        column: "A",
+        total: 10,
+        totalBy: "all",
+        format: "fraction",
+        ci: "none",
+        rows: [
+          { row: "Row 1", original: 4, total: 10, value: 0.4, rowTotal: 4, rowValue: 1, grandTotal: 10, grandValue: 0.4 },
+        ],
+      },
+    ],
+    residuals: [{ row: 1, observed: 1, fitted: 1, residual: 0, standardized: 0, leverage: 0, cooks: 0 }],
+    fitted: [{ x: 0, observed: 1, y: 1 }],
+    generatedCurves: { x: [0, 1], curves: [{ label: "Curve", y: [1, 2] }] },
+  } as unknown as AnalysisResult;
+  deepStrictEqual(
+    resultTabs(result).map((t) => [t.id, t.title, t.graphable, t.hiddenByDefault]),
+    [
+      ["best-fit", "Best-fit values", false, false],
+      ["transformed-A", "Transformed values — log(A)", true, false],
+      ["statistics", "Statistics", false, false],
+      ["fraction-A", "Fraction of total — A (all three totals)", false, false],
+      ["residuals", "Residuals", true, true],
+      ["fitted", "Fitted values and residuals", true, true],
+      ["generated-curves", "Generated curves", true, true],
+    ],
+  );
+  // The same fraction grid over one total is a green, analysable data grid.
+  const single = {
+    testType: "fraction-of-total",
+    stats: [],
+    groups: [],
+    notes: "",
+    fractionsOfTotal: [
+      {
+        column: "A",
+        total: 10,
+        totalBy: "column",
+        format: "fraction",
+        ci: "none",
+        rows: [{ row: "Row 1", original: 4, total: 10, value: 0.4 }],
+      },
+    ],
+  } as unknown as AnalysisResult;
+  deepStrictEqual(
+    resultTabs(single).map((t) => [t.id, t.graphable, t.hiddenByDefault]),
+    [["fraction-A", true, false]],
+  );
+  // A result predating the totalBy field (a stored file from before 2.0.19)
+  // reads as a single-total grid: green, not red.
+  const legacy = {
+    testType: "fraction-of-total",
+    stats: [],
+    groups: [],
+    notes: "",
+    fractionsOfTotal: [
+      { column: "A", total: 10, format: "fraction", ci: "none", rows: [{ row: "Row 1", original: 4, total: 10, value: 0.4 }] },
+    ],
+  } as unknown as AnalysisResult;
+  strictEqual(resultTabs(legacy)[0]!.graphable, true);
+  // Only the curve-coordinate and residual tabs start hidden.
+  deepStrictEqual(defaultHiddenTabIds(resultTabs(result)), ["residuals", "fitted", "generated-curves"]);
+  deepStrictEqual(defaultHiddenTabIds(resultTabs(single)), []);
+  // Hiding and showing again is a pure toggle of the hidden list.
+  deepStrictEqual(toggleHiddenTab([], "fitted"), ["fitted"]);
+  deepStrictEqual(toggleHiddenTab(["fitted", "residuals"], "fitted"), ["residuals"]);
+  deepStrictEqual(toggleHiddenTab(["residuals"], "fitted"), ["residuals", "fitted"]);
+  // Cycling wraps around both ends.
+  strictEqual(cycleTabIndex(0, 3, -1), 2);
+  strictEqual(cycleTabIndex(2, 3, 1), 0);
+  strictEqual(cycleTabIndex(1, 3, 1), 2);
+  strictEqual(cycleTabIndex(1, 3, -1), 0);
+  strictEqual(cycleTabIndex(0, 1, 1), 0);
+});
+
+// The tab strip itself (seq 344): the visible tabs render as buttons in a
+// tablist, red tabs with a red border and green tabs with a green one; a
+// hidden-by-default tab is absent from the strip but listed — unchecked —
+// in the Tabs checklist; only the active tab's table is in the markup, so a
+// long result no longer renders every table at once. A single-table result
+// has no strip at all and renders exactly as before.
+check("analysis results tab strip renders tabs, hides curve/residual tabs, and marks red tabs (seq 344)", () => {
+  const result = {
+    testType: "nonlinear-regression",
+    stats: [{ label: "R squared", value: 0.99 }],
+    groups: [],
+    notes: "",
+    fit: { sets: ["A"], rows: [{ label: "Bmax", values: [1] }] },
+    transformed: [{ column: "A", label: "log", values: [0, 1], original: [1, 10] }],
+    fractionsOfTotal: [
+      {
+        column: "A",
+        total: 10,
+        totalBy: "all",
+        format: "fraction",
+        ci: "none",
+        rows: [
+          { row: "Row 1", original: 4, total: 10, value: 0.4, rowTotal: 4, rowValue: 1, grandTotal: 10, grandValue: 0.4 },
+        ],
+      },
+    ],
+    residuals: [{ row: 1, observed: 1, fitted: 1, residual: 0, standardized: 0, leverage: 0, cooks: 0 }],
+    fitted: [{ x: 0, observed: 1, y: 1 }],
+  } as unknown as AnalysisResult;
+  const html = renderToStaticMarkup(createElement(AnalysisResultsView, { result }));
+  ok(html.includes('role="tablist"'), "multi-table results render a tab strip");
+  // The visible tabs are in the strip, in report order; the
+  // curve-coordinate and residual tabs are not.
+  for (const id of ["best-fit", "transformed-A", "statistics", "fraction-A"])
+    ok(html.includes(`data-result-tab="${id}"`), `strip is missing tab ${id}`);
+  for (const id of ["residuals", "fitted"])
+    ok(!html.includes(`data-result-tab="${id}"`), `hidden-by-default tab ${id} is in the strip`);
+  // …but the checklist lists every tab, hidden ones unchecked.
+  for (const id of ["best-fit", "transformed-A", "statistics", "fraction-A", "residuals", "fitted"])
+    ok(html.includes(`data-tab-check="${id}"`), `checklist is missing tab ${id}`);
+  const tabButton = (id: string) => html.match(new RegExp(`<button[^>]*data-result-tab="${id}"[^>]*>`))?.[0] ?? "";
+  ok(tabButton("fraction-A").includes("result-tab-red"), "the all-totals fraction tab has a red border");
+  ok(!tabButton("fraction-A").includes("result-tab-green"), "the all-totals fraction tab must not be green");
+  ok(tabButton("transformed-A").includes("result-tab-green"), "a data-grid tab has a green border");
+  ok(tabButton("best-fit").includes("result-tab-red"), "a summary tab has a red border");
+  // Each tab carries its own hide (×) button, and the strip has the Tabs
+  // checklist toggle.
+  ok(html.includes('data-hide-tab="best-fit"'), "tabs have no hide button");
+  ok(html.includes("data-tabs-menu"), "the strip has no Tabs checklist toggle");
+  // Only the active tab — the first visible one, Best-fit values — renders
+  // its table; the other tables are not in the markup at all.
+  ok(html.includes("Bmax"), "the active tab's table is missing");
+  ok(!html.includes("R squared"), "a non-active tab's table rendered anyway");
+  // The fitted tab's title is in the checklist, so the table's absence is
+  // pinned on its heading, not on the bare title string.
+  ok(
+    !html.includes('<h3 class="text-strong">Fitted values and residuals</h3>'),
+    "a hidden tab's table rendered anyway",
+  );
+  // A single-table result renders with no strip, exactly as before.
+  const single = {
+    testType: "descriptive-statistics",
+    stats: [{ label: "R squared", value: 0.5 }],
+    groups: [],
+    notes: "",
+  } as unknown as AnalysisResult;
+  const singleHtml = renderToStaticMarkup(createElement(AnalysisResultsView, { result: single }));
+  ok(!singleHtml.includes('role="tablist"'), "a single-table result must not render a tab strip");
+  ok(singleHtml.includes("R squared"), "a single-table result must still render its table");
+});
+
+// Keyboard cycling (seq 344): Ctrl+Tab / Ctrl+Shift+Tab cycles the tabs on
+// any platform, and Cmd+[ / Cmd+] does the same on macOS. The wrap itself
+// is pinned above on cycleTabIndex; this pins the wiring in the view.
+check("analysis results tabs cycle with Ctrl+Tab and Cmd+[ / ] (seq 344)", () => {
+  const source = readFileSync("src/views/analyses/analysis-results-view.tsx", "utf8");
+  ok(/ctrlKey/.test(source) && /key === "Tab"/.test(source), "the view must handle Ctrl+Tab");
+  ok(/shiftKey/.test(source), "Ctrl+Shift+Tab must cycle backwards");
+  ok(/metaKey/.test(source) && /key === "\["/.test(source) && /key === "\]"/.test(source), "the view must handle Cmd+[ / ]");
+  ok(source.includes("cycleTabIndex"), "the key handler must cycle through the visible tabs");
+});
+
 // Row means / totals (v2): each row summarised across its data sets — total,
 // mean, SD, SEM, median, t-based 95% CI of the mean, %CV, geometric mean,
 // min, max, quartiles, 10th/90th percentiles, geometric SD and 95% CI of
@@ -34544,12 +35850,14 @@ check("row-means-totals wizard asks for the data sets, and finishes with its par
     params: { ys: ["A"], rowScope: "pooled" },
   });
   // The menu offers it after Fraction of total on XY tables, and after
-  // Multiple t tests on grouped tables (Transform follows it there; Plot a
-  // function is last).
+  // Monte Carlo on grouped tables — seq 204 put Monte Carlo between
+  // Multiple t tests and Row means/totals there (the full grouped order
+  // is pinned in the three-way-ANOVA check). Transform follows it there;
+  // Plot a function is last.
   const xyOrder = analysisOptionsForTable("xy").map((o) => o.value);
   strictEqual(xyOrder[xyOrder.indexOf("row-means-totals") - 1], "fraction-of-total");
   const groupedOrder = analysisOptionsForTable("grouped").map((o) => o.value);
-  strictEqual(groupedOrder[groupedOrder.indexOf("row-means-totals") - 1], "multiple-t-tests");
+  strictEqual(groupedOrder[groupedOrder.indexOf("row-means-totals") - 1], "monte-carlo");
   strictEqual(groupedOrder[groupedOrder.indexOf("row-means-totals") + 1], "transform");
   // Not offered on column tables: per-column descriptives already cover them.
   ok(!analysisOptionsForTable("column").some((o) => o.value === "row-means-totals"));
@@ -35208,6 +36516,237 @@ check("plot a function wizard offers the distributions with their parameters (se
       },
     },
   );
+});
+
+// ── Plot-a-function user-defined equation (seq 203 remainder) ─────────────
+// The distributions shipped; the user-defined equation stayed out —
+// PlotFunctionModel excluded it, so a typed equation had nowhere to go.
+// It plots now, through the same parser the fitter uses (user-defined.ts):
+// the wizard asks for the equation, then one value per parameter it names.
+check("plot a function plots a user-defined equation (seq 203 remainder)", async () => {
+  const empty: TableData = { columns: ["Title", "X", "Y1"], rows: [] };
+  const out = await runAnalysis("plot-function", empty, {
+    equation: "user-defined",
+    customEquation: "Y = A*exp(-k*X) + C",
+    xMin: 0,
+    xMax: 2,
+    segments: 10,
+    curves: [
+      { label: "Decay", params: { A: 2, k: 0.5, C: 1 } },
+      { label: "Steeper", params: { A: 4, k: 0.5, C: 1 } },
+    ],
+  });
+  if ("error" in out) throw new Error(out.error);
+  strictEqual(out.testType, "plot-function");
+  strictEqual(out.subtitle, "User-defined equation");
+  ok(out.summary?.includes("from the user-defined equation “Y = A*exp(-k*X) + C”"));
+  ok(out.summary?.includes("No data was analysed"));
+  const { x, curves } = out.generatedCurves!;
+  strictEqual(x.length, 11);
+  strictEqual(x[0], 0);
+  strictEqual(x[10], 2);
+  const close = (got: (number | null)[], want: number[]) =>
+    got.length === want.length &&
+    got.every((g, i) => g != null && Math.abs(g - want[i]) < 1e-12);
+  ok(close(curves[0].y, x.map((v) => 2 * Math.exp(-0.5 * v) + 1)));
+  ok(close(curves[1].y, x.map((v) => 4 * Math.exp(-0.5 * v) + 1)));
+  strictEqual(curves[0].y[0], 3);
+  deepStrictEqual(out.parameterValues, [
+    {
+      label: "Decay",
+      values: [
+        { name: "A", value: 2 },
+        { name: "k", value: 0.5 },
+        { name: "C", value: 1 },
+      ],
+    },
+    {
+      label: "Steeper",
+      values: [
+        { name: "A", value: 4 },
+        { name: "k", value: 0.5 },
+        { name: "C", value: 1 },
+      ],
+    },
+  ]);
+});
+
+check("plot a function refuses a user-defined equation without an equation or parameters", async () => {
+  const empty: TableData = { columns: ["Title", "X", "Y1"], rows: [] };
+  const base = {
+    equation: "user-defined",
+    xMin: 0,
+    xMax: 2,
+    segments: 10,
+    curves: [{ label: "Decay", params: { A: 2, k: 0.5, C: 1 } }],
+  } as PlotFunctionParams;
+  deepStrictEqual(await runAnalysis("plot-function", empty, { ...base, customEquation: undefined }), {
+    error: "Enter a user-defined equation first — for example “Y = A*exp(-k*X) + C”.",
+  });
+  deepStrictEqual(await runAnalysis("plot-function", empty, { ...base, customEquation: "Y = A + " }), {
+    error: "The equation ends unexpectedly — check for a missing value or closing parenthesis.",
+  });
+  deepStrictEqual(await runAnalysis("plot-function", empty, { ...base, customEquation: "Y = 2*X + 1" }), {
+    error:
+      "The equation has no parameters to fit — it must name at least one parameter, for example A in “Y = A*X”.",
+  });
+  deepStrictEqual(
+    await runAnalysis("plot-function", empty, {
+      ...base,
+      customEquation: "Y = A*exp(-k*X) + C",
+      curves: [{ label: "Decay", params: { A: 2, k: 0.5 } }],
+    }),
+    { error: "“Decay” needs a number for C." },
+  );
+  // A stray equation on a built-in model is ignored — it plots as usual.
+  const gauss = await runAnalysis("plot-function", empty, {
+    equation: "gaussian",
+    customEquation: "Y = A*X",
+    xMin: -3,
+    xMax: 3,
+    segments: 10,
+    curves: [{ label: "G", params: { Amplitude: 100, Mean: 0, SD: 1 } }],
+  });
+  if ("error" in gauss) throw new Error(gauss.error);
+  strictEqual(gauss.generatedCurves!.curves[0].y[5], 100);
+});
+
+check("plot a function wizard asks for a user-defined equation and its parameters (seq 203 remainder)", () => {
+  const empty: TableData = { columns: ["Title", "X", "Y1"], rows: [] };
+  const table = readTable(empty);
+  const wizard = WIZARDS["plot-function"]!;
+  const first = wizard.questions({}, table).filter(Boolean)[0] as Question & {
+    options: { value: string; label: string }[];
+  };
+  const userDefined = first.options.find((o) => o.value === "user-defined");
+  strictEqual(userDefined?.label, "User-defined equation");
+  const asked = (a: Record<string, string | number> = {}) =>
+    wizard.questions(a, table).flatMap((q) => (q ? [q.id] : []));
+  // No per-curve questions until the equation is entered — its parameters
+  // are what the curves are asked for.
+  deepStrictEqual(asked({ equation: "user-defined" }), [
+    "equation",
+    "customEquation",
+    "xMin",
+    "xMax",
+    "segments",
+    "extra",
+    "curves",
+  ]);
+  deepStrictEqual(asked({ equation: "user-defined", customEquation: "Y = A*exp(-k*X) + C" }), [
+    "equation",
+    "customEquation",
+    "xMin",
+    "xMax",
+    "segments",
+    "extra",
+    "curves",
+    "curve1_label",
+    "curve1_A",
+    "curve1_k",
+    "curve1_C",
+  ]);
+  // A bad equation asks for nothing per curve, rather than guessing names.
+  deepStrictEqual(asked({ equation: "user-defined", customEquation: "Y = A + " }), [
+    "equation",
+    "customEquation",
+    "xMin",
+    "xMax",
+    "segments",
+    "extra",
+    "curves",
+  ]);
+  // Each parameter starts at 1, not 0 — a 0 start silences most equations
+  // (A = 0 flattens the curve, k = 0 kills the decay).
+  const questions = wizard
+    .questions({ equation: "user-defined", customEquation: "Y = A*exp(-k*X) + C" }, table)
+    .filter(Boolean) as Question[];
+  for (const id of ["curve1_A", "curve1_k", "curve1_C"]) {
+    const q = questions.find((qq) => qq.id === id);
+    ok(q && q.kind === "number" && q.initial === 1, `${id} should start at 1`);
+  }
+  deepStrictEqual(
+    wizard.finish(
+      {
+        equation: "user-defined",
+        customEquation: "Y = A*exp(-k*X) + C",
+        xMin: 0,
+        xMax: 2,
+        segments: 10,
+        extra: "none",
+        curves: 1,
+        curve1_label: "Decay",
+        curve1_A: 2,
+        curve1_k: 0.5,
+        curve1_C: 1,
+      },
+      table,
+    ),
+    {
+      type: "plot-function",
+      params: {
+        equation: "user-defined",
+        customEquation: "Y = A*exp(-k*X) + C",
+        xMin: 0,
+        xMax: 2,
+        segments: 10,
+        curves: [{ label: "Decay", params: { A: 2, k: 0.5, C: 1 } }],
+        extra: "none",
+      },
+    },
+  );
+});
+
+check("plot a function user-defined params survive a .hlx round-trip (seq 203 remainder)", () => {
+  const withAnalysis: ProjectFilePayload = {
+    ...payload,
+    nodes: {
+      ...payload.nodes,
+      a1: {
+        id: "a1",
+        type: "analysis",
+        name: "Curve",
+        parentId: "t1",
+        analysisType: "plot-function",
+        analysisParams: {
+          equation: "user-defined",
+          customEquation: "Y = A*X + B",
+          xMin: -10,
+          xMax: 10,
+          segments: 150,
+          curves: [{ label: "Line", params: { A: 2, B: 1 } }],
+        },
+      },
+    },
+    childOrder: { t1: ["a1"] },
+  };
+  deepStrictEqual(read(serializeProjectFile(withAnalysis)).project.nodes.a1.analysisParams, {
+    equation: "user-defined",
+    customEquation: "Y = A*X + B",
+    xMin: -10,
+    xMax: 10,
+    segments: 150,
+    curves: [{ label: "Line", params: { A: 2, B: 1 } }],
+  });
+});
+
+// ── seq 203 remainder: the MCP schema must advertise the user-defined
+// equation too ────────────────────────────────────────────────────────
+// The runner, wizard and file round-trip above all accept
+// equation "user-defined" + customEquation, but the MCP schema is a
+// separate enforcement point (BUG-REPORT #34): its plot-function
+// equation enum excluded user-defined and it had no customEquation
+// param, so MCP clients could neither discover nor validate the model.
+// Same shape as the seq 391 transform-enum pins.
+check("seq 203 remainder: the plot-function schema enum advertises user-defined + customEquation", () => {
+  const schema = JSON.parse(
+    readFileSync(new URL("../src-tauri/src/analysis-params-schema.json", import.meta.url), "utf8"),
+  ) as Record<string, { params: { name: string; type?: string; enum?: string[] }[] }>;
+  const params = schema["plot-function"]?.params ?? [];
+  const equation = params.find((p) => p.name === "equation");
+  ok(equation?.enum?.includes("user-defined"), `equation enum must include user-defined, got: ${JSON.stringify(equation?.enum)}`);
+  const customEquation = params.find((p) => p.name === "customEquation");
+  ok(customEquation && customEquation.type === "string", `customEquation param must exist as a string, got: ${JSON.stringify(customEquation)}`);
 });
 
 check("the generated-curves overlay draws each curve and its dashed extra series", () => {
@@ -40608,6 +42147,22 @@ check("transformValue applies the seq 341 pure functions (logit, probit, trig, A
   strictEqual(transformValue("user-defined" as never, 3), null);
 });
 
+check("parseUserFormula refuses text in quotes and still accepts numeric formulas (seq 156 remainder)", () => {
+  const cols: Column[] = [
+    { name: "A", cells: ["1", "2"], byRow: [1, 2], values: [1, 2], rows: [0, 1] },
+  ];
+  // Quoted text cannot run in a numeric transform — it must be a clean
+  // error naming CONCATENATE, not a silently blanked column.
+  const withText = parseUserFormula('Y = CONCATENATE(A, "x")', cols);
+  ok("error" in withText);
+  if ("error" in withText) ok(withText.error.includes("CONCATENATE"));
+  const bareText = parseUserFormula('Y = "hi"', cols);
+  ok("error" in bareText);
+  // And a plain numeric formula still parses.
+  const numeric = parseUserFormula("Y = LOGIT(A)", cols);
+  ok(!("error" in numeric));
+});
+
 check("transformValue applies the seq 341 cross-column functions against the paired X value", () => {
   const close = (a: number | null, b: number) => a !== null && Math.abs(a - b) < 1e-12;
   // role "y": value is Y, `other` is the paired X.
@@ -42720,6 +44275,242 @@ check("calcvars: chained COUNTA reads computed values, expression aggregates are
   deepStrictEqual(calcValues(r.data, "R"), [null, "1", "2"]);
 });
 
+check("calcvars: function library remainder — logit/probit, atan2, integer math, random, IS_DEFINED, percentile (seq 156 remainder)", () => {
+  // Prism 11's function reference has a longer library than the 11.0 core
+  // shipped: LOGIT / PROBIT (the transform pair), ATAN2 (Prism also spells
+  // it ARCTAN2), FACT / INT / MOD / TRUNC / POWER / CEILING / AVERAGE,
+  // AND / OR as functions, RAND / RANDBETWEEN, IS_DEFINED, PERCENTILE
+  // (PERC), and the text function CONCATENATE. Expected values below are
+  // pinned against independent computations (Python's statistics /
+  // NormalDist for PROBIT and the type-7 percentile; JS Math for the rest),
+  // formatted the way a cell holds them (the exact double — the base's
+  // formatCellNumber, not a 10-significant-digit snap). Every value below
+  // matches its Python computation exactly, except LOGIT(0.75): V8's
+  // Math.log(3) is 1 ulp below glibc's (…1096 vs …1098), so the pin holds
+  // the engine's own double.
+  const base = mvTable(["Title", "P", "A", "B"], [
+    [null, "0.5", "10", "3"],
+    [null, "0.75", "20", "-7"],
+    [null, "0.25", "30", "2"],
+    [null, "0.9", "40", "0"],
+    [null, "0", null, "5"],
+    [null, "1", "7", null],
+  ]);
+  const add = (t: TableData, name: string, formula: string): (string | null)[] => {
+    const res = addCalculatedVariable(t, name, formula);
+    if ("error" in res) throw new Error(res.error);
+    return calcValues(res.data, name);
+  };
+  const all = (v: string | null): (string | null)[] => Array(6).fill(v);
+  // LOGIT is ln(p / (1 - p)); PROBIT is the standard-normal quantile
+  // (R's qnorm). Both blank at p <= 0 or p >= 1, never the variable.
+  deepStrictEqual(add(base, "Logit", "LOGIT(P)"), ["0", "1.0986122886681096", "-1.0986122886681098", "2.1972245773362196", null, null]);
+  deepStrictEqual(add(base, "Probit", "PROBIT(P)"), ["0", "0.6744897501960817", "-0.6744897501960817", "1.2815515655446008", null, null]);
+  deepStrictEqual(add(base, "Probit975", "PROBIT(0.975)"), all("1.9599639845400536"));
+  // ATAN2 follows the Excel / Prism convention — ATAN2(x, y) is the angle
+  // whose tangent is y / x, i.e. atan2(y, x): ATAN2(0, 1) is +pi/2 and
+  // ATAN2(1, 0) is 0. ARCTAN2 is the same function under Prism's other
+  // spelling. Row-wise, ATAN2(A, B) is atan2(B, A) per row.
+  deepStrictEqual(add(base, "Atan2a", "ATAN2(0, 1)"), all("1.5707963267948966"));
+  deepStrictEqual(add(base, "Atan2b", "ATAN2(1, 0)"), all("0"));
+  deepStrictEqual(add(base, "Atan2c", "ATAN2(1, 1)"), all("0.7853981633974483"));
+  deepStrictEqual(add(base, "Atan2d", "ARCTAN2(0, 1)"), all("1.5707963267948966"));
+  deepStrictEqual(add(base, "Atan2Row", "ATAN2(A, B)"), ["0.2914567944778671", "-0.33667481938672716", "0.06656816377582381", "0", null, null]);
+  // AVERAGE is MEAN under Prism's other name.
+  deepStrictEqual(add(base, "Avg", "AVERAGE(A)"), all("21.4"));
+
+  const ints = mvTable(["Title", "X", "Y"], [
+    [null, "5", "3"],
+    [null, "0", "-7"],
+    [null, "-2.7", "2"],
+    [null, "3.75", "0"],
+    [null, "-3.75", "-3"],
+  ]);
+  const addI = (name: string, formula: string): (string | null)[] => add(ints, name, formula);
+  // FACT is the whole-number factorial only (negative / fractional blanks);
+  // INT truncates toward zero (not FLOOR); MOD takes the divisor's sign
+  // (Excel's rule — MOD(-3, 2) is 1, where JS % gives -1); TRUNC drops
+  // digits without rounding, either side of the point; POWER is `^` as a
+  // function; CEILING is CEIL under its other name.
+  deepStrictEqual(addI("Fact", "FACT(X)"), ["120", "1", null, null, null]);
+  deepStrictEqual(addI("Int", "INT(X)"), ["5", "0", "-2", "3", "-3"]);
+  deepStrictEqual(addI("Mod", "MOD(X, Y)"), ["2", "0", "1.2999999999999998", null, "-0.75"]);
+  deepStrictEqual(addI("Trunc", "TRUNC(X)"), ["5", "0", "-2", "3", "-3"]);
+  deepStrictEqual(addI("Power", "POWER(X, Y)"), ["125", null, "7.290000000000001", "1", "-0.018962962962962963"]);
+  deepStrictEqual(addI("Ceil", "CEILING(X)"), ["5", "0", "-2", "4", "-3"]);
+  const truncBase = mvTable(["Title", "V"], [
+    [null, "123.456"],
+    [null, "-123.456"],
+  ]);
+  deepStrictEqual(add(truncBase, "T1", "TRUNC(V, 1)"), ["123.4", "-123.4"]);
+  deepStrictEqual(add(truncBase, "T2", "TRUNC(V, 2)"), ["123.45", "-123.45"]);
+  deepStrictEqual(add(truncBase, "Tm1", "TRUNC(V, -1)"), ["120", "-120"]);
+  // AND / OR as functions: three-valued, like the operators — a false
+  // decides AND (a true decides OR) whatever the other side holds, and a
+  // blank only blanks the result when nothing decides it.
+  deepStrictEqual(addI("And", "AND(X > 0, Y > 0)"), ["1", "0", "0", "0", "0"]);
+  deepStrictEqual(addI("Or", "OR(X > 0, Y > 0)"), ["1", "0", "1", "1", "0"]);
+  const blankLogic = mvTable(["Title", "X", "Y"], [
+    [null, null, "1"],
+    [null, "2", null],
+  ]);
+  deepStrictEqual(add(blankLogic, "AndB", "AND(X > 0, Y > 0)"), [null, null]);
+  deepStrictEqual(add(blankLogic, "OrB", "OR(X > 0, Y > 0)"), ["1", "1"]);
+
+  // RAND is uniform on [0, 1) and RANDBETWEEN is an integer in its range.
+  // Both are seeded per variable, so a column does not reshuffle on every
+  // edit (a materialized column must survive a recompute unchanged) and
+  // two RAND columns still differ.
+  const randRes = addCalculatedVariable(base, "Rand", "RAND()");
+  if ("error" in randRes) throw new Error(randRes.error);
+  const rand = calcValues(randRes.data, "Rand");
+  ok(rand.every((v) => v != null && Number(v) >= 0 && Number(v) < 1), JSON.stringify(rand));
+  strictEqual(new Set(rand).size, 6);
+  deepStrictEqual(calcValues(recomputeCalculated(randRes.data), "Rand"), rand);
+  const rand2Res = addCalculatedVariable(randRes.data, "Rand2", "RAND()");
+  if ("error" in rand2Res) throw new Error(rand2Res.error);
+  ok(calcValues(rand2Res.data, "Rand2").some((v, i) => v !== rand[i]), "two RAND columns must differ");
+  const rbRes = addCalculatedVariable(base, "Rb", "RANDBETWEEN(2, 5)");
+  if ("error" in rbRes) throw new Error(rbRes.error);
+  const rb = calcValues(rbRes.data, "Rb");
+  ok(rb.every((v) => v != null && Number.isInteger(Number(v)) && Number(v) >= 2 && Number(v) <= 5), JSON.stringify(rb));
+  deepStrictEqual(calcValues(recomputeCalculated(rbRes.data), "Rb"), rb);
+  // A reversed range and a fractional bound blank the rows, not the variable.
+  deepStrictEqual(add(base, "RbBad", "RANDBETWEEN(5, 2)"), all(null));
+  deepStrictEqual(add(base, "RbFrac", "RANDBETWEEN(1.5, 5)"), all(null));
+
+  // IS_DEFINED is 1 where the value exists and 0 where it is blank — a
+  // text cell counts as defined, so it reads the cell's text, not just
+  // its number. An expression is defined when its value is.
+  const definedBase = mvTable(["Title", "A", "T"], [
+    [null, "10", "x"],
+    [null, null, "y"],
+    [null, "30", null],
+    [null, "abc", null],
+  ]);
+  const addD = (name: string, formula: string): (string | null)[] => add(definedBase, name, formula);
+  deepStrictEqual(addD("DefA", "IS_DEFINED(A)"), ["1", "0", "1", "1"]);
+  deepStrictEqual(addD("DefT", "IS_DEFINED(T)"), ["1", "1", "0", "0"]);
+  deepStrictEqual(addD("DefExpr", "IS_DEFINED(A + 1)"), ["1", "0", "1", "0"]);
+  deepStrictEqual(addD("DefMean", "IS_DEFINED(MEAN(A))"), ["1", "1", "1", "1"]);
+
+  // PERCENTILE (PERC) is the type-7 percentile — linear interpolation
+  // between the closest ranks, R's default — over the whole variable,
+  // with the WHERE form filtering first. k outside [0, 100], and no
+  // matching rows, blank the column.
+  const percBase = mvTable(["Title", "A", "B"], [
+    [null, "10", "3"],
+    [null, "20", "-7"],
+    [null, "30", "2"],
+    [null, "40", "0"],
+  ]);
+  const addP = (name: string, formula: string): (string | null)[] => add(percBase, name, formula);
+  const all4 = (v: string | null): (string | null)[] => Array(4).fill(v);
+  deepStrictEqual(addP("P50", "PERCENTILE(A, 50)"), all4("25"));
+  deepStrictEqual(addP("P90", "PERCENTILE(A, 90)"), all4("37"));
+  deepStrictEqual(addP("P25", "PERCENTILE(A, 25)"), all4("17.5"));
+  deepStrictEqual(addP("P0", "PERCENTILE(A, 0)"), all4("10"));
+  deepStrictEqual(addP("P100", "PERCENTILE(A, 100)"), all4("40"));
+  deepStrictEqual(addP("Perc", "PERC(A, 50)"), all4("25"));
+  deepStrictEqual(addP("Pk", "PERCENTILE(A, 25 + 25)"), all4("25"));
+  deepStrictEqual(addP("Phi", "PERCENTILE(A, 101)"), all4(null));
+  deepStrictEqual(addP("Plo", "PERCENTILE(A, -1)"), all4(null));
+  deepStrictEqual(addP("Pw", "PERCENTILE(A, 50) WHERE B > 0"), all4("20"));
+  deepStrictEqual(addP("Pwn", "PERCENTILE(A, 50) WHERE B > 100"), all4(null));
+  const unsorted = mvTable(["Title", "A"], [
+    [null, "3"],
+    [null, "1"],
+    [null, "4"],
+    [null, "1"],
+    [null, "5"],
+    [null, "9"],
+    [null, "2"],
+    [null, "6"],
+  ]);
+  deepStrictEqual(add(unsorted, "Pu50", "PERCENTILE(A, 50)"), Array(8).fill("3.5"));
+  deepStrictEqual(add(unsorted, "Pu90", "PERCENTILE(A, 90)"), Array(8).fill("6.8999999999999995"));
+});
+
+check("calcvars: CONCATENATE joins cell text, and text lives only inside it (seq 156 remainder)", () => {
+  const base = mvTable(["Title", "First", "Last", "N"], [
+    [null, "John", "Smith", "42"],
+    [null, "Ada", null, "7"],
+    [null, null, "Doe", null],
+    [null, "   ", "X", "1"],
+  ]);
+  const add = (t: TableData, name: string, formula: string): (string | null)[] => {
+    const res = addCalculatedVariable(t, name, formula);
+    if ("error" in res) throw new Error(res.error);
+    return calcValues(res.data, name);
+  };
+  // Blank cells contribute nothing (a spaces-only cell counts as blank,
+  // the COUNTA rule); a column that joins to nothing stays blank.
+  deepStrictEqual(add(base, "Full", "CONCATENATE(First, Last)"), ["JohnSmith", "Ada", "Doe", "X"]);
+  deepStrictEqual(add(base, "Spaced", "CONCATENATE(First, \" \", Last)"), ["John Smith", "Ada ", " Doe", " X"]);
+  // Numbers join as the text typed for them; an expression joins as its
+  // computed value, blank when it has none. (Row 3 holds no N and no
+  // First, so it joins to nothing; row 4's First is spaces-only, blank
+  // by the COUNTA rule.)
+  deepStrictEqual(add(base, "WithN", "CONCATENATE(N, First)"), ["42John", "7Ada", null, "1"]);
+  deepStrictEqual(add(base, "WithExpr", "CONCATENATE(First, N + 1)"), ["John43", "Ada8", null, "2"]);
+  // A text column reads as text to the rest of the engine: COUNTA counts
+  // its cells, and another CONCATENATE can build on it.
+  const withFull = addCalculatedVariable(base, "Full", "CONCATENATE(First, Last)");
+  if ("error" in withFull) throw new Error(withFull.error);
+  deepStrictEqual(add(withFull.data, "CountFull", "COUNTA(Full)"), ["4", "4", "4", "4"]);
+  deepStrictEqual(add(withFull.data, "Bang", "CONCATENATE(Full, \"!\")"), ["JohnSmith!", "Ada!", "Doe!", "X!"]);
+  // And a chained text column follows a source edit: the recompute reads
+  // what the first formula just computed, not the pre-edit text.
+  const withBang = addCalculatedVariable(withFull.data, "Bang", "CONCATENATE(Full, \"!\")");
+  if ("error" in withBang) throw new Error(withBang.error);
+  const edited = recomputeCalculated(writeBlock(withBang.data, 0, 1, [["Jane"]], "multiple"));
+  deepStrictEqual(calcValues(edited, "Full"), ["JaneSmith", "Ada", "Doe", "X"]);
+  deepStrictEqual(calcValues(edited, "Bang"), ["JaneSmith!", "Ada!", "Doe!", "X!"]);
+  // A formula that is only a string literal, and CONCATENATE anywhere but
+  // the whole formula, error the variable with a reason — text cannot
+  // flow through arithmetic, which only holds numbers.
+  const nested = addCalculatedVariable(base, "Bad", "CONCATENATE(First, Last) + 1");
+  ok("error" in nested && nested.error.includes("CONCATENATE"), JSON.stringify(nested));
+  const quoted = addCalculatedVariable(base, "Bad2", "\"hi\" + 1");
+  ok("error" in quoted && quoted.error.includes("text"), JSON.stringify(quoted));
+  const bareText = addCalculatedVariable(base, "Bad3", "\"hi\"");
+  ok("error" in bareText && bareText.error.includes("text"), JSON.stringify(bareText));
+  const unterminated = addCalculatedVariable(base, "Bad4", "CONCATENATE(First, \" )");
+  ok("error" in unterminated, JSON.stringify(unterminated));
+  // A rename rewrites the variable but never the text inside quotes.
+  strictEqual(renameVariableInFormula("CONCATENATE(First, \"First\")", "First", "Given"), "CONCATENATE(Given, \"First\")");
+  // Text formulas and values round-trip through .hlx.
+  const payload: ProjectFilePayload = {
+    nodes: {
+      t1: { id: "t1", type: "table", name: "MV", parentId: null, tableType: "multiple", data: withFull.data },
+    },
+    rootOrder: ["t1"],
+    childOrder: { t1: [] },
+    activeNodeId: "t1",
+  };
+  const parsed = read(serializeProjectFile(payload));
+  strictEqual(parsed.updated, false);
+  const loaded = parsed.project.nodes.t1 as ProjectNode;
+  deepStrictEqual(calcValues(loaded.data!, "Full"), ["JohnSmith", "Ada", "Doe", "X"]);
+});
+
+check("calcvars: the Inspector's function browser lists every function the engine runs (seq 156 remainder)", () => {
+  // The browser renders CALC_FUNCTION_REFERENCE, the engine's own list —
+  // so a function added to the engine without a browser entry (or an
+  // entry for a function the engine does not run) fails here, and every
+  // entry's example is a formula that actually parses.
+  const listed = CALC_FUNCTION_REFERENCE.map((f) => f.name);
+  strictEqual(new Set(listed).size, listed.length, "the browser lists no function twice");
+  for (const name of CALC_FUNCTION_NAMES) ok(listed.includes(name), `the browser is missing ${name}`);
+  for (const fn of CALC_FUNCTION_REFERENCE) {
+    const parsed = parseFormula(fn.example);
+    ok("ast" in parsed, `${fn.name}'s example does not parse: ${fn.example} — ${"error" in parsed ? parsed.error : ""}`);
+  }
+  // The browser's list covers the aliases too, not just the canonical names.
+  for (const alias of ["ARCTAN2", "CEILING", "AVERAGE", "STDEV", "STDERR", "PERC"])
+    ok(listed.includes(alias), `the browser is missing the alias ${alias}`);
+});
+
 // ── Simulate data + Monte Carlo (plan 22) ───────────────────────────────
 
 check("simulationRCode draws each distribution from the right R call", () => {
@@ -43382,17 +45173,16 @@ check("BUG-REPORT #49 remainder: two-way-anova.design defaults to ordinary in th
   strictEqual(design.required, false);
 });
 
-check("Monte Carlo is offered on column and XY tables only, with its histogram graph", () => {
+check("Monte Carlo is offered on column, XY and grouped tables, with its histogram graph (seq 204)", () => {
   const two: TableData = {
     columns: ["Title", "A", "B"],
     rows: [["", "1", "4"]],
   };
   ok(analysisOptionsForTable("column", two).some((o) => o.value === "monte-carlo"));
   ok(analysisOptionsForTable("xy", two).some((o) => o.value === "monte-carlo"));
-  ok(!analysisOptionsForTable("grouped", two).some((o) => o.value === "monte-carlo"));
-  for (const tableType of ["column", "xy"] as const)
+  ok(analysisOptionsForTable("grouped", two).some((o) => o.value === "monte-carlo"));
+  for (const tableType of ["column", "xy", "grouped"] as const)
     ok(GRAPH_OPTIONS_BY_TABLE[tableType].some((o) => o.value === "monte-carlo-histogram"));
-  ok(!GRAPH_OPTIONS_BY_TABLE.grouped.some((o) => o.value === "monte-carlo-histogram"));
 });
 
 // BUG-REPORT #28 leg 4: a Monte Carlo repeat of a regression/correlation
@@ -43445,6 +45235,523 @@ check("Monte Carlo names a constant X instead of the generic failure", async () 
   strictEqual(mc.monteCarlo?.repeats, 100);
   close(mc.monteCarlo?.mean, 0.0728, 1e-3, "mean slope over repeats");
   strictEqual(mc.monteCarlo?.observed, 2);
+});
+
+// Seq 204 (H26): Monte Carlo repeats only the refittable nonlinear models —
+// the user-defined equation has no spec to refit, and the homologous
+// competition model needs a radioligand concentration the Monte Carlo
+// params do not carry. The default parameter is the dose midpoint, else
+// the slope, else the first term.
+check("Monte Carlo repeats only the refittable nonlinear models (seq 204)", () => {
+  ok(!MONTE_CARLO_NONLINEAR_MODELS.includes("user-defined"), "a user-defined equation has no spec to refit");
+  ok(
+    !MONTE_CARLO_NONLINEAR_MODELS.includes("homologous-competition-logx"),
+    "the homologous model needs a radioligand concentration",
+  );
+  ok(MONTE_CARLO_NONLINEAR_MODELS.includes("sigmoidal-4pl-logx"));
+  ok(MONTE_CARLO_NONLINEAR_MODELS.includes("line"));
+  strictEqual(defaultNonlinearParameter("sigmoidal-4pl-logx"), "LogEC50");
+  strictEqual(defaultNonlinearParameter("sigmoidal-4pl-x"), "EC50");
+  strictEqual(defaultNonlinearParameter("line"), "Slope");
+  strictEqual(defaultNonlinearParameter("quadratic"), "B0");
+});
+
+// Seq 204 (H26): the grouped cells the runner and the wizard share —
+// row-major, labelled "Group (Row)", one entry per group × row.
+check("Monte Carlo groups its cells row-major for the two-way repeat (seq 204)", () => {
+  const grouped = readTable({
+    columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2", "C:Y1", "C:Y2"],
+    rows: [
+      ["Day 1", "10", "11", "14", "15", "9", "10"],
+      ["Day 2", "12", "13", "18", "19", "10", "12"],
+      ["Day 3", "15", "14", "22", "24", "11", "12"],
+    ],
+    groups: 3,
+    replicates: 2,
+  });
+  deepStrictEqual(
+    groupedCells(grouped.columns, grouped.titles).map((c) => [c.label, c.values]),
+    [
+      ["A (Day 1)", [10, 11]],
+      ["B (Day 1)", [14, 15]],
+      ["C (Day 1)", [9, 10]],
+      ["A (Day 2)", [12, 13]],
+      ["B (Day 2)", [18, 19]],
+      ["C (Day 2)", [10, 12]],
+      ["A (Day 3)", [15, 14]],
+      ["B (Day 3)", [22, 24]],
+      ["C (Day 3)", [11, 12]],
+    ],
+  );
+});
+
+// Seq 204 (H26): the nonlinear repeat fits the curve on the real data,
+// draws Y around the fitted curve with the residual scatter, and refits
+// on every repeat — returning the observed parameter, the repeats, and
+// the residual SD. The two-way repeat simulates every cell and repeats
+// the Type-III F test for the chosen effect.
+check("monteCarloRCode repeats a nonlinear fit and a two-way ANOVA (seq 204)", () => {
+  const code = monteCarloRCode({
+    target: "nonlinear-regression",
+    statistic: "Parameter value",
+    repeats: 100,
+    seed: 42,
+    nonlinear: {
+      x: [-9, -8, -7, -6, -5, -4, -3],
+      y: [0.5, 0.69, 9.59, 49.6, 91.21, 98.51, 100.1],
+      fits: [
+        "m<-nls(y~Bottom+(Top-Bottom)/(1+10^((LogEC50-x)*HillSlope)),start=list(Bottom=min(y),Top=max(y),LogEC50=median(x),HillSlope=if(isTRUE(cor(x,y)<0))-1 else 1),control=nls.control(maxiter=200))",
+      ],
+      paramIndex: 3,
+      logY: false,
+    },
+  });
+  ok(code.startsWith("set.seed(42);x<-c(-9,-8,-7,-6,-5,-4,-3);y<-c(0.5,0.69,9.59,49.6,91.21,98.51,100.1);"), code);
+  ok(code.includes("m<-nls(y~Bottom+(Top-Bottom)/(1+10^((LogEC50-x)*HillSlope))"), code);
+  ok(code.includes("fv<-fitted(m);rsd<-sd(residuals(m))"), code);
+  ok(code.includes("o<-coef(m)[3]"), code);
+  ok(code.includes("if(retryOk)coef(m)[3]else NA_real_"), code);
+  ok(code.endsWith("c(o,v,rsd)"), code);
+  // A log-Y model draws log-Y and exponentiates before refitting — the
+  // refit sees raw Y, as its log(y) formula expects.
+  const logY = monteCarloRCode({
+    target: "nonlinear-regression",
+    statistic: "Parameter value",
+    repeats: 100,
+    seed: 42,
+    nonlinear: {
+      x: [1, 2, 3, 4],
+      y: [2, 4, 6, 8],
+      fits: ["m<-lm(log(y)~x)"],
+      paramIndex: 2,
+      logY: true,
+    },
+  });
+  ok(logY.includes("ly<-rnorm(4,fv,rsd);y<-exp(ly)"), logY);
+  ok(!logY.includes("{y<-rnorm(4,fv,rsd)"), logY);
+  const twoWay = monteCarloRCode({
+    target: "two-way-anova",
+    statistic: "F",
+    repeats: 100,
+    seed: 42,
+    twoWay: {
+      cells: [
+        { n: 2, mean: 10.5, sd: 0.5, observed: [10, 11] },
+        { n: 2, mean: 12.5, sd: 0.5, observed: [12, 13] },
+        { n: 2, mean: 14.5, sd: 0.5, observed: [14, 15] },
+        { n: 2, mean: 18.5, sd: 0.5, observed: [18, 19] },
+      ],
+      groups: ["A", "A", "B", "B"],
+      rows: ["R1", "R2", "R1", "R2"],
+      nGroups: 2,
+      nRows: 2,
+      effect: "interaction",
+    },
+  });
+  ok(twoWay.startsWith("set.seed(42);"), twoWay);
+  ok(twoWay.includes("tw(v,g,r,TRUE)"), twoWay);
+  ok(twoWay.includes('s[["i"]]'), twoWay);
+  ok(twoWay.includes('(s[["i"]]/1)/(s[["e"]]/s[["dfe"]])'), twoWay);
+  ok(twoWay.includes('factor(c("A","A","A","A","B","B","B","B"))'), twoWay);
+  ok(twoWay.includes('factor(c("R1","R1","R2","R2","R1","R1","R2","R2"))'), twoWay);
+  ok(twoWay.endsWith("c(o,v)"), twoWay);
+  // The P-value form wraps the same F in pf().
+  const twoWayP = monteCarloRCode({
+    target: "two-way-anova",
+    statistic: "P value",
+    repeats: 100,
+    seed: 42,
+    twoWay: {
+      cells: [
+        { n: 2, mean: 10.5, sd: 0.5, observed: [10, 11] },
+        { n: 2, mean: 12.5, sd: 0.5, observed: [12, 13] },
+        { n: 2, mean: 14.5, sd: 0.5, observed: [14, 15] },
+        { n: 2, mean: 18.5, sd: 0.5, observed: [18, 19] },
+      ],
+      groups: ["A", "A", "B", "B"],
+      rows: ["R1", "R2", "R1", "R2"],
+      nGroups: 2,
+      nRows: 2,
+      effect: "interaction",
+    },
+  });
+  ok(twoWayP.includes('pf((s[["i"]]/1)/(s[["e"]]/s[["dfe"]]),1,s[["dfe"]],lower.tail=FALSE)'), twoWayP);
+});
+
+// Seq 204 (H26): the Monte Carlo wizard asks for the nonlinear curve +
+// parameter (no per-column mean/SD — the repeats draw around the fitted
+// curve) and for the two-way effect + a mean/SD per cell.
+check("the Monte Carlo wizard asks for the nonlinear and two-way targets (seq 204)", () => {
+  const wizard = WIZARDS["monte-carlo"]!;
+  const ids = (a: Record<string, string | number>, t: TableData, tt: "xy" | "grouped") =>
+    wizard
+      .questions(a, readTable(t), tt)
+      .filter(Boolean)
+      .map((q) => (q as Question).id);
+  const xy: TableData = {
+    columns: ["Title", "X", "Y1"],
+    rows: [
+      ["", "1", "2"],
+      ["", "2", "4"],
+      ["", "3", "6"],
+      ["", "4", "8"],
+    ],
+  };
+  deepStrictEqual(ids({ target: "nonlinear-regression" }, xy, "xy"), [
+    "target",
+    "simulationDistribution",
+    "nonlinearModel",
+    "nonlinearParameter",
+    "y",
+    "repeats",
+    "seed",
+  ]);
+  deepStrictEqual(
+    wizard.finish(
+      {
+        target: "nonlinear-regression",
+        nonlinearModel: "sigmoidal-4pl-logx",
+        nonlinearParameter: "LogEC50",
+        y: "Y1",
+        repeats: 100,
+        seed: 7,
+      },
+      readTable(xy),
+      "xy",
+    ),
+    {
+      type: "monte-carlo",
+      params: {
+        targetAnalysis: "nonlinear-regression",
+        summaryStatistic: "Parameter value",
+        repeats: 100,
+        seed: 7,
+        groupMeans: {},
+        groupSds: {},
+        simulationDistribution: "gaussian",
+        y: "Y1",
+        nonlinearModel: "sigmoidal-4pl-logx",
+        nonlinearParameter: "LogEC50",
+      },
+    },
+  );
+  const grouped: TableData = {
+    columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2", "C:Y1", "C:Y2"],
+    rows: [
+      ["Day 1", "10", "11", "14", "15", "9", "10"],
+      ["Day 2", "12", "13", "18", "19", "10", "12"],
+      ["Day 3", "15", "14", "22", "24", "11", "12"],
+    ],
+    groups: 3,
+    replicates: 2,
+  };
+  deepStrictEqual(ids({ target: "two-way-anova" }, grouped, "grouped"), [
+    "target",
+    "simulationDistribution",
+    "statistic",
+    "anovaEffect",
+    "mean:A (Day 1)",
+    "sd:A (Day 1)",
+    "mean:B (Day 1)",
+    "sd:B (Day 1)",
+    "mean:C (Day 1)",
+    "sd:C (Day 1)",
+    "mean:A (Day 2)",
+    "sd:A (Day 2)",
+    "mean:B (Day 2)",
+    "sd:B (Day 2)",
+    "mean:C (Day 2)",
+    "sd:C (Day 2)",
+    "mean:A (Day 3)",
+    "sd:A (Day 3)",
+    "mean:B (Day 3)",
+    "sd:B (Day 3)",
+    "mean:C (Day 3)",
+    "sd:C (Day 3)",
+    "repeats",
+    "seed",
+  ]);
+  // A grouped table defaults to the two-way target.
+  deepStrictEqual(ids({}, grouped, "grouped").slice(0, 4), [
+    "target",
+    "simulationDistribution",
+    "statistic",
+    "anovaEffect",
+  ]);
+  deepStrictEqual(
+    wizard.finish(
+      {
+        target: "two-way-anova",
+        statistic: "F",
+        anovaEffect: "interaction",
+        "mean:A (Day 1)": 10.5,
+        "sd:A (Day 1)": 0.5,
+        "mean:B (Day 2)": 18.5,
+        "sd:B (Day 2)": 0.5,
+        repeats: 100,
+        seed: 42,
+      },
+      readTable(grouped),
+      "grouped",
+    ),
+    {
+      type: "monte-carlo",
+      params: {
+        targetAnalysis: "two-way-anova",
+        summaryStatistic: "F",
+        repeats: 100,
+        seed: 42,
+        groupMeans: { "A (Day 1)": 10.5, "B (Day 2)": 18.5 },
+        groupSds: { "A (Day 1)": 0.5, "B (Day 2)": 0.5 },
+        simulationDistribution: "gaussian",
+        anovaEffect: "interaction",
+      },
+    },
+  );
+});
+
+// Seq 204 (H26): Monte Carlo repeats a 4PL fit and a two-way ANOVA for
+// real — each observed statistic matches the analysis it repeats, and
+// the notes name the fitted curve / the effect.
+check("Monte Carlo repeats a nonlinear fit and a two-way ANOVA (seq 204)", async () => {
+  // A 4PL curve (Bottom 0, Top 100, LogEC50 −6, HillSlope 1) with small
+  // deterministic noise — the fit recovers LogEC50 ≈ −6.
+  const dose: TableData = {
+    columns: ["Title", "X", "Y1"],
+    rows: [
+      ["", "-9", "0.5"],
+      ["", "-8", "0.69"],
+      ["", "-7", "9.59"],
+      ["", "-6", "49.6"],
+      ["", "-5", "91.21"],
+      ["", "-4", "98.51"],
+      ["", "-3", "100.1"],
+    ],
+  };
+  const fit = await runAnalysis("nonlinear-regression", dose, {
+    y: "Y1",
+    model: "sigmoidal-4pl-logx",
+  } as AnalysisParams);
+  if ("error" in fit) throw new Error(fit.error);
+  const logEC50 = fit.coefficients?.find((c) => c.term === "LogEC50")?.estimate;
+  ok(typeof logEC50 === "number" && Math.abs(logEC50 - -6) < 0.05, `LogEC50 ${logEC50} should be near -6`);
+  const mc = await runAnalysis("monte-carlo", dose, {
+    targetAnalysis: "nonlinear-regression",
+    summaryStatistic: "Parameter value",
+    nonlinearModel: "sigmoidal-4pl-logx",
+    nonlinearParameter: "LogEC50",
+    repeats: 10,
+    seed: 42,
+  } as AnalysisParams);
+  if ("error" in mc) throw new Error(mc.error);
+  strictEqual(mc.testType, "monte-carlo");
+  strictEqual(mc.subtitle, "Monte Carlo simulation — LogEC50");
+  const observed = mc.stats.find((s) => s.label === "Observed (real data)")?.value;
+  ok(typeof observed === "number" && Math.abs(observed - logEC50) < 1e-6, `observed ${observed} vs fit ${logEC50}`);
+  ok(mc.stats.some((s) => s.label === "Mean of LogEC50"));
+  ok(!mc.stats.some((s) => s.label.startsWith("Power")));
+  ok(mc.notes.includes("Nonlinear regression"), mc.notes);
+  ok(mc.notes.includes("fitted curve"), mc.notes);
+  ok(mc.notes.includes("residual SD"), mc.notes);
+  // A grouped table (3 groups × 3 rows × 2 replicates): the Monte Carlo
+  // F for each effect matches the two-way ANOVA's own F.
+  const grouped: TableData = {
+    columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2", "C:Y1", "C:Y2"],
+    rows: [
+      ["Day 1", "10", "11", "14", "15", "9", "10"],
+      ["Day 2", "12", "13", "18", "19", "10", "12"],
+      ["Day 3", "15", "14", "22", "24", "11", "12"],
+    ],
+    groups: 3,
+    replicates: 2,
+  };
+  const anova = await runAnalysis("two-way-anova", grouped, {
+    design: "ordinary",
+    posthoc: "none",
+  } as AnalysisParams);
+  if ("error" in anova) throw new Error(anova.error);
+  for (const [effect, label] of [
+    ["group", "Group F"],
+    ["row", "Row F"],
+    ["interaction", "Interaction F"],
+  ] as const) {
+    const f = anova.stats.find((s) => s.label === label)?.value;
+    ok(typeof f === "number", `${label} must be a number, got ${f}`);
+    const run = await runAnalysis("monte-carlo", grouped, {
+      targetAnalysis: "two-way-anova",
+      summaryStatistic: "F",
+      anovaEffect: effect,
+      repeats: 10,
+      seed: 42,
+    } as AnalysisParams);
+    if ("error" in run) throw new Error(run.error);
+    const fObserved = run.stats.find((s) => s.label === "Observed (real data)")?.value;
+    ok(
+      typeof fObserved === "number" && Math.abs(fObserved - f) < 1e-9,
+      `${effect}: observed F ${fObserved} vs ANOVA ${f}`,
+    );
+    ok(run.notes.includes("Two-way ANOVA"), run.notes);
+  }
+  // A P-value run reports power for the interaction.
+  const pv = await runAnalysis("monte-carlo", grouped, {
+    targetAnalysis: "two-way-anova",
+    summaryStatistic: "P value",
+    anovaEffect: "interaction",
+    repeats: 10,
+    seed: 42,
+  } as AnalysisParams);
+  if ("error" in pv) throw new Error(pv.error);
+  ok(pv.stats.some((s) => s.label === "Power (% P < 0.05)"));
+  // Errors name the problem instead of simulating something wrong.
+  deepStrictEqual(
+    await runAnalysis("monte-carlo", dose, {
+      targetAnalysis: "nonlinear-regression",
+      nonlinearModel: "user-defined",
+      repeats: 10,
+      seed: 42,
+    } as AnalysisParams),
+    {
+      error:
+        "A user-defined equation cannot be repeated by Monte Carlo — it needs its equation and starting values, which the Monte Carlo params do not carry.",
+    },
+  );
+  deepStrictEqual(
+    await runAnalysis("monte-carlo", dose, {
+      targetAnalysis: "nonlinear-regression",
+      nonlinearModel: "homologous-competition-logx",
+      repeats: 10,
+      seed: 42,
+    } as AnalysisParams),
+    {
+      error:
+        "The homologous competition model cannot be repeated by Monte Carlo — it needs a radioligand concentration, which the Monte Carlo params do not carry.",
+    },
+  );
+  deepStrictEqual(
+    await runAnalysis("monte-carlo", dose, {
+      targetAnalysis: "nonlinear-regression",
+      nonlinearModel: "sigmoidal-4pl-logx",
+      nonlinearParameter: "Nope",
+      repeats: 10,
+      seed: 42,
+    } as AnalysisParams),
+    {
+      error:
+        "“Nope” is not a fitted parameter of sigmoidal-4pl-logx — pick one of: Bottom, Top, LogEC50, HillSlope.",
+    },
+  );
+  deepStrictEqual(
+    await runAnalysis("monte-carlo", grouped, {
+      targetAnalysis: "two-way-anova",
+      anovaEffect: "diagonal",
+      repeats: 10,
+      seed: 42,
+    } as unknown as AnalysisParams),
+    { error: "“diagonal” is not a two-way ANOVA effect — use “group”, “row” or “interaction”." },
+  );
+  // Too few points for a 4-parameter curve, and a constant X.
+  deepStrictEqual(
+    await runAnalysis(
+      "monte-carlo",
+      {
+        columns: ["Title", "X", "Y1"],
+        rows: [
+          ["", "-9", "0.5"],
+          ["", "-8", "0.69"],
+          ["", "-7", "9.59"],
+        ],
+      },
+      {
+        targetAnalysis: "nonlinear-regression",
+        nonlinearModel: "sigmoidal-4pl-logx",
+        repeats: 10,
+        seed: 42,
+      } as AnalysisParams,
+    ),
+    { error: "Not enough complete points (3) to fit this curve; need at least 5." },
+  );
+  deepStrictEqual(
+    await runAnalysis(
+      "monte-carlo",
+      {
+        columns: ["Title", "X", "Y1"],
+        rows: [
+          ["", "5", "2"],
+          ["", "5", "4"],
+          ["", "5", "6"],
+          ["", "5", "8"],
+        ],
+      },
+      {
+        targetAnalysis: "nonlinear-regression",
+        nonlinearModel: "sigmoidal-4pl-logx",
+        repeats: 10,
+        seed: 42,
+      } as AnalysisParams,
+    ),
+    {
+      error:
+        "Monte Carlo needs at least 2 different X values to repeat a nonlinear regression — all X values are the same, so the curve cannot be fitted.",
+    },
+  );
+  // A cell with one value has no SD to simulate from; a single group has
+  // no two-way design.
+  deepStrictEqual(
+    await runAnalysis(
+      "monte-carlo",
+      {
+        columns: ["Title", "A:Y1", "A:Y2", "B:Y1"],
+        rows: [
+          ["Day 1", "10", "11", "14"],
+          ["Day 2", "12", "13", "18"],
+        ],
+        groups: 2,
+        replicates: 2,
+      },
+      { targetAnalysis: "two-way-anova", repeats: 10, seed: 42 } as AnalysisParams,
+    ),
+    {
+      error:
+        "“B (Day 1)” has fewer than 2 values — Monte Carlo needs at least 2 per cell to repeat a two-way ANOVA.",
+    },
+  );
+  deepStrictEqual(
+    await runAnalysis(
+      "monte-carlo",
+      {
+        columns: ["Title", "A:Y1", "A:Y2"],
+        rows: [
+          ["Day 1", "10", "11"],
+          ["Day 2", "12", "13"],
+        ],
+        groups: 1,
+        replicates: 2,
+      },
+      { targetAnalysis: "two-way-anova", repeats: 10, seed: 42 } as AnalysisParams,
+    ),
+    { error: "Monte Carlo needs at least 2 column groups and 2 rows to repeat a two-way ANOVA." },
+  );
+  // A fit with no residual scatter has nothing to simulate from: a line
+  // through constant Y sits exactly on every point.
+  const flat = await runAnalysis(
+    "monte-carlo",
+    {
+      columns: ["Title", "X", "Y1"],
+      rows: [
+        ["", "1", "5"],
+        ["", "2", "5"],
+        ["", "3", "5"],
+        ["", "4", "5"],
+      ],
+    },
+    {
+      targetAnalysis: "nonlinear-regression",
+      nonlinearModel: "line",
+      repeats: 10,
+      seed: 42,
+    } as AnalysisParams,
+  );
+  ok("error" in flat && flat.error.includes("no residual scatter"), JSON.stringify(flat));
 });
 
 check("a Monte Carlo analysis, its histogram and a simulated table survive a file round-trip", () => {
@@ -47530,6 +49837,104 @@ check("script: DuplicateDataTable copies the table without its children", () => 
   deepStrictEqual(result.doc.childOrder[copies[0].id], []);
   // The original keeps its graph; the copy has none.
   deepStrictEqual(result.doc.childOrder.t1, ["g1"]);
+});
+
+check("script: DuplicateFamily copies the table with its analyses and graphs, re-pointing the graph's links at the clones", () => {
+  const doc = scriptDoc();
+  doc.nodes.a1 = {
+    id: "a1",
+    type: "analysis",
+    name: "Linear regression",
+    parentId: "t1",
+    analysisType: "linear-regression",
+    analysisParams: { columns: ["Y1"] } as AnalysisParams,
+  };
+  doc.nodes.a2 = {
+    id: "a2",
+    type: "analysis",
+    name: "t test",
+    parentId: "t1",
+    analysisType: "compare-two-groups",
+    analysisParams: { columns: ["Y1"] } as AnalysisParams,
+  };
+  doc.nodes.g1.graphOptions = {
+    ...newGraphOptions("xy-scatter"),
+    regAnalysisId: "a1",
+    sigAnalysisId: "a2",
+    sigAnalysisIds: ["a1", "a2"],
+    coxAnalysisId: "ax",
+  };
+  doc.childOrder.t1 = ["a1", "a2", "g1"];
+  const result = runScript(doc, "DuplicateFamily");
+  strictEqual(result.stopped, false, scriptLog(result));
+  const copy = Object.values(result.doc.nodes).find((n) => n.type === "table" && n.id !== "t1")!;
+  strictEqual(copy.name, "Data 1 copy");
+  deepStrictEqual(copy.data, scriptTable().data);
+  deepStrictEqual(result.doc.rootOrder, ["t1", copy.id]);
+  const [copyA1, copyA2, copyG] = result.doc.childOrder[copy.id].map((id) => result.doc.nodes[id]);
+  ok(copyA1.id !== "a1" && copyA2.id !== "a2" && copyG.id !== "g1", "the children get fresh ids");
+  strictEqual(copyA1.analysisType, "linear-regression");
+  deepStrictEqual(copyA1.analysisParams, { columns: ["Y1"] });
+  // Every sibling link re-points at the cloned analysis, never the original.
+  strictEqual(copyG.graphOptions?.regAnalysisId, copyA1.id);
+  strictEqual(copyG.graphOptions?.sigAnalysisId, copyA2.id);
+  deepStrictEqual(copyG.graphOptions?.sigAnalysisIds, [copyA1.id, copyA2.id]);
+  // A link outside the family was not cloned: it keeps pointing at the
+  // original analysis, which still exists — exactly as Clone Graph does.
+  strictEqual(copyG.graphOptions?.coxAnalysisId, "ax");
+  // The source family is untouched, links included.
+  strictEqual(result.doc.nodes.g1.graphOptions?.regAnalysisId, "a1");
+  strictEqual(result.doc.nodes.g1.graphOptions?.coxAnalysisId, "ax");
+  deepStrictEqual(result.doc.nodes.g1.graphOptions?.sigAnalysisIds, ["a1", "a2"]);
+  deepStrictEqual(result.doc.childOrder.t1, ["a1", "a2", "g1"]);
+  strictEqual(result.doc.activeNodeId, copy.id);
+});
+
+check("script: SendToWord sends the current graph to a .docx under SetPath", () => {
+  const result = runScript(scriptDoc(), 'SetPath "/tmp/out"\nGoTo G, 1\nSendToWord');
+  strictEqual(result.stopped, false, scriptLog(result));
+  deepStrictEqual(result.effects, [
+    { type: "send-to-office", target: "word", graphId: "g1", path: "/tmp/out/Graph 1.docx" },
+  ]);
+  const named = runScript(scriptDoc(), 'SetPath "/tmp/out"\nGoTo G, 1\nSendToWord "memo.docx"');
+  strictEqual(named.stopped, false, scriptLog(named));
+  deepStrictEqual(named.effects, [
+    { type: "send-to-office", target: "word", graphId: "g1", path: "/tmp/out/memo.docx" },
+  ]);
+});
+
+check("script: SendToPP sends the current graph or layout to a .pptx under SetPath", () => {
+  const result = runScript(scriptDoc(), 'SetPath "/tmp/out"\nGoTo G, 1\nSendToPP');
+  strictEqual(result.stopped, false, scriptLog(result));
+  deepStrictEqual(result.effects, [
+    { type: "send-to-office", target: "powerpoint", graphId: "g1", path: "/tmp/out/Graph 1.pptx" },
+  ]);
+  // A layout sends the same way, under its own name.
+  const figure = scriptDoc();
+  figure.nodes.f1 = {
+    id: "f1",
+    type: "figure",
+    name: "Figure 1",
+    parentId: null,
+    panels: [{ graphId: "g1", label: "A", title: "", row: 0, col: 0, rowSpan: 1, colSpan: 1 }],
+    grid: { rows: 1, cols: 1 },
+  };
+  figure.rootOrder = ["t1", "f1"];
+  figure.childOrder.f1 = [];
+  const layout = runScript(figure, 'SetPath "/tmp/out"\nGoTo L, 1\nSendToPP');
+  strictEqual(layout.stopped, false, scriptLog(layout));
+  deepStrictEqual(layout.effects, [
+    { type: "send-to-office", target: "powerpoint", graphId: "f1", path: "/tmp/out/Figure 1.pptx" },
+  ]);
+});
+
+check("script: SaveAs saves the project under a new name, defaulting to .hlx", () => {
+  const result = runScript(scriptDoc(), 'SetPath "/tmp/out"\nSaveAs "copy"');
+  strictEqual(result.stopped, false, scriptLog(result));
+  deepStrictEqual(result.effects, [{ type: "save-project-as", path: "/tmp/out/copy.hlx" }]);
+  const prism = runScript(scriptDoc(), 'SetPath "/tmp/out"\nSaveAs "copy.prism"');
+  strictEqual(prism.stopped, false, scriptLog(prism));
+  deepStrictEqual(prism.effects, [{ type: "save-project-as", path: "/tmp/out/copy.prism" }]);
 });
 
 check("script: Round 2 Issue 57 — DuplicateDataTable Clear drops exclusions, Import at row 0 keeps the header row, Survival Y sets skip X, ExportTable All needs SetPath, scripted edits recompute + refresh transforms", () => {

@@ -751,8 +751,11 @@ export interface PruneRowsParams {
 
 /** The totals "fraction-of-total" divides by (Prism's Fraction of Total):
  *  each value's own column total, its row total (across the chosen data
- *  sets), or the grand total of all the chosen values. */
-export const FRACTION_OF_TOTAL_TOTALS = ["column", "row", "grand"] as const;
+ *  sets), or the grand total of all the chosen values — or "all": all three
+ *  at once, one combined grid per column with the three fractions side by
+ *  side (seq 344). That grid mixes denominators, so it is not a single
+ *  analysable data set: its results tab is red, and it carries no CI. */
+export const FRACTION_OF_TOTAL_TOTALS = ["column", "row", "grand", "all"] as const;
 export type FractionOfTotalTotal = (typeof FRACTION_OF_TOTAL_TOTALS)[number];
 
 /** Whether "fraction-of-total" reports fractions (0 to 1) or percentages
@@ -1017,10 +1020,18 @@ export interface PrincipalComponentAnalysisParams {
 /** Params for "k-means" (Multiple Variables table): `clusters` is k, the
  *  number of clusters (default 2); `standardise` z-scores each variable
  *  before clustering (default true — recommended when variables are on
- *  different scales, as Prism does by default). */
+ *  different scales, as Prism does by default). `determineClusters`
+ *  (seq 592) also evaluates a k range with Prism's 17 consensus indices:
+ *  `minClusters`..`maxClusters` (defaults 2..10, at least 3 values), and
+ *  reports the most frequently recommended k — but the analysis itself
+ *  still runs at the manually chosen `clusters`, which the consensus
+ *  never overrides. */
 export interface KMeansParams {
   clusters: number;
   standardise?: boolean;
+  determineClusters?: boolean;
+  minClusters?: number;
+  maxClusters?: number;
 }
 
 /** The linkage rules hierarchical clustering can merge clusters by (R
@@ -1825,10 +1836,13 @@ export const MONTE_CARLO_REPEATS = { min: 10, max: 10_000 };
  *  seq 204): the ones whose per-repeat statistic has a one-call in-R
  *  `replicate()` form (see simulation/monte-carlo.ts). Paired-t repeats the
  *  t test on the paired differences; one-way ANOVA repeats the F test on
- *  the stacked groups. Grouped-table targets (two-way ANOVA…) are a
- *  follow-on — the wizard offers only these. Prism repeats any analysis;
- *  the rest of that gap (nonlinear regression, ANOVA on grouped tables…)
- *  stays open — each needs its own in-R repeat form. */
+ *  the stacked groups; nonlinear regression refits the chosen curve on
+ *  Y values drawn around the fitted curve (a parametric bootstrap) and
+ *  repeats one fitted parameter; two-way ANOVA repeats the F test on
+ *  simulated grouped cells (each cell drawn from its own mean/SD) via
+ *  the `tw()` Type-III sums of squares. Prism repeats any analysis; the
+ *  rest of that gap (three-way ANOVA, repeated-measures two-way, nested,
+ *  multiple t tests, …) stays open — each needs its own in-R repeat form. */
 export const MONTE_CARLO_TARGETS = [
   "compare-two-groups",
   "one-sample-t",
@@ -1837,15 +1851,24 @@ export const MONTE_CARLO_TARGETS = [
   "correlation",
   "paired-t",
   "one-way-anova",
+  "nonlinear-regression",
+  "two-way-anova",
 ] as const;
 export type MonteCarloTarget = (typeof MONTE_CARLO_TARGETS)[number];
+
+/** Which effect a two-way-ANOVA Monte Carlo run repeats (seq 204): the
+ *  column groups, the rows, or their interaction — the three effects the
+ *  two-way ANOVA itself reports. */
+export const MONTE_CARLO_ANOVA_EFFECTS = ["group", "row", "interaction"] as const;
+export type MonteCarloAnovaEffect = (typeof MONTE_CARLO_ANOVA_EFFECTS)[number];
 
 /** The statistics a Monte Carlo run can summarise, per target: "P value" and
  *  "Mean difference" (compare-two-groups, paired-t), "P value" and "Mean"
  *  (one-sample-t), "Mean" (descriptive-statistics), "Slope" and
  *  "Y-intercept" (linear-regression), "r" (correlation), "P value" and "F"
- *  (one-way-anova). */
-export const MONTE_CARLO_STATISTICS = ["P value", "Mean difference", "Mean", "Slope", "Y-intercept", "r", "F"] as const;
+ *  (one-way-anova, two-way-anova), "Parameter value" (nonlinear-regression:
+ *  the chosen fitted parameter — see MonteCarloParams.nonlinearParameter). */
+export const MONTE_CARLO_STATISTICS = ["P value", "Mean difference", "Mean", "Slope", "Y-intercept", "r", "F", "Parameter value"] as const;
 export type MonteCarloStatistic = (typeof MONTE_CARLO_STATISTICS)[number];
 /** Which statistic each target offers, in wizard order. */
 export const MONTE_CARLO_TARGET_STATISTICS: Record<MonteCarloTarget, MonteCarloStatistic[]> = {
@@ -1856,6 +1879,8 @@ export const MONTE_CARLO_TARGET_STATISTICS: Record<MonteCarloTarget, MonteCarloS
   correlation: ["r"],
   "paired-t": ["P value", "Mean difference"],
   "one-way-anova": ["P value", "F"],
+  "nonlinear-regression": ["Parameter value"],
+  "two-way-anova": ["P value", "F"],
 };
 
 /** What distribution the simulated values come from (seq 204): Gaussian
@@ -1880,7 +1905,16 @@ export type MonteCarloSimulationDistribution = (typeof MONTE_CARLO_SIMULATION_DI
  *  (correlation: Pearson / Spearman). `tails` is the P-value tails for the
  *  t-test targets (compare-two-groups, one-sample-t, paired-t) — two-sided
  *  by default, "less"/"greater" one-sided, following R's t.test
- *  alternative on (first vs second) group; other targets ignore it. */
+ *  alternative on (first vs second) group; other targets ignore it.
+ *  Nonlinear regression (seq 204): `nonlinearModel` is the curve refitted
+ *  on every repeat, `nonlinearParameter` the fitted parameter summarised
+ *  (a term of the model's spec — its dose midpoint by default, else its
+ *  slope, else its first term); each repeat draws fresh Y values around
+ *  the fitted curve, with the observed fit's residual scatter, so the
+ *  per-column groupMeans/groupSds do not apply to it. Two-way ANOVA
+ *  (seq 204): `anovaEffect` is the effect summarised ("group", "row" or
+ *  "interaction"); each cell is simulated from its own mean/SD, keyed in
+ *  groupMeans/groupSds by its "Group (Row)" cell label. */
 export interface MonteCarloParams {
   targetAnalysis: MonteCarloTarget;
   summaryStatistic?: MonteCarloStatistic;
@@ -1907,6 +1941,20 @@ export interface MonteCarloParams {
   /** Paired-t only (seq 204): the SD of the differences to simulate — the
    *  differences' observed SD when omitted. */
   differenceSd?: number;
+  /** Nonlinear-regression only (seq 204): the curve refitted on every
+   *  repeat — a curated model (see MONTE_CARLO_NONLINEAR_MODELS); the
+   *  user-defined equation and the homologous competition model (which
+   *  needs a radioligand concentration the Monte Carlo params do not
+   *  carry) are refused. */
+  nonlinearModel?: NonlinearModel;
+  /** Nonlinear-regression only (seq 204): the fitted parameter summarised
+   *  — one of the model's spec terms; the dose midpoint by default, else
+   *  its slope, else its first term. Derived quantities (EC50, Span) are
+   *  not offered: the fitted log midpoint carries the same information. */
+  nonlinearParameter?: string;
+  /** Two-way-ANOVA only (seq 204): the effect summarised — the column
+   *  groups, the rows, or their interaction; "group" by default. */
+  anovaEffect?: MonteCarloAnovaEffect;
 }
 
 /** One ROC point: at this threshold (a score value), predict positive iff
@@ -1926,13 +1974,14 @@ export interface RocPoint {
  *  function"): every nonlinear-regression model — evaluated by the same
  *  `evaluate()` the fitted-curve overlay uses — plus a Gaussian, Prism's
  *  canonical example (mean 0, SD 1, amplitude 100 over X −3..3), which the
- *  fitter does not offer, so it lives here only. A user-defined equation is
- *  NOT plottable: the wizard has no equation input, and its spec can't be
- *  built without one (modelSpec throws), so it is excluded here.
- *  Seq 203: the statistical distributions Prism's Plot a function also
- *  plots (FAQ 1578) — the normal (z), Student's t, F and chi-square
+ *  fitter does not offer, so it lives here only.
+ *  Seq 203 remainder: a user-defined equation plots too, through the same
+ *  parser the fitter uses (`user-defined.ts`) — the wizard asks for the
+ *  equation (`customEquation` on the params), then one value per parameter
+ *  it names. Seq 203: the statistical distributions Prism's Plot a function
+ *  also plots (FAQ 1578) — the normal (z), Student's t, F and chi-square
  *  densities, and the binomial + Poisson mass functions. */
-export type PlotFunctionModel = Exclude<NonlinearModel, "user-defined"> | PlotFunctionDistribution;
+export type PlotFunctionModel = NonlinearModel | PlotFunctionDistribution;
 
 /** The statistical distributions "plot-function" can plot (Prism's Plot a
  *  function, FAQ 1578): the normal (z), Student's t, F and chi-square
@@ -1974,6 +2023,11 @@ export interface PlotFunctionCurve {
  *  ignore it. */
 export interface PlotFunctionParams {
   equation: PlotFunctionModel;
+  /** User-defined equation (seq 203 remainder, model "user-defined" only):
+   *  the equation as the user typed it (`Y = A*exp(-k*X) + C`, or just the
+   *  right-hand side) — the curves' parameters are the names it uses, asked
+   *  one per curve. Built-in models ignore it. */
+  customEquation?: string;
   xMin: number;
   xMax: number;
   /** Line segments per curve (points = segments + 1); omitted = 150. */
@@ -2446,7 +2500,11 @@ export interface GoodnessOfFitCategoryRow {
  *  is the X value at that row (XY tables only). `ciLow`/`ciHigh` are the
  *  95% CI of the proportion, in the same units as `value`, when the analysis
  *  asked for one — null when the value is not a proportion of its total
- *  (below 0, or above the total), or when the value itself is blank. */
+ *  (below 0, or above the total), or when the value itself is blank.
+ *  With `totalBy: "all"` (seq 344) the same original is also divided by
+ *  its row total (`rowValue`, blank when that total is 0) and by the grand
+ *  total (`grandValue`, blank when that total is 0), so one row carries all
+ *  three fractions at once; each blanks independently of the others. */
 export interface FractionOfTotalRow {
   row: string;
   x?: number | null;
@@ -2455,6 +2513,14 @@ export interface FractionOfTotalRow {
   value: number | null;
   ciLow?: number | null;
   ciHigh?: number | null;
+  /** The row total across the chosen data sets ("all" mode only). */
+  rowTotal?: number | null;
+  /** The original as a fraction of its row total ("all" mode only). */
+  rowValue?: number | null;
+  /** The grand total of all the chosen values ("all" mode only). */
+  grandTotal?: number | null;
+  /** The original as a fraction of the grand total ("all" mode only). */
+  grandValue?: number | null;
 }
 
 /** One column's divided values ("fraction-of-total"): the total divided by
@@ -2462,10 +2528,14 @@ export interface FractionOfTotalRow {
  *  fractions or percentages, and which 95% CI of each proportion they
  *  carry (`ci`, "none" when the analysis asked for none). In row-total
  *  mode each row has its own total, so `total` is null and every row
- *  carries its own. */
+ *  carries its own. `totalBy` names the mode; it is absent on results
+ *  stored before 2.0.19, which read as a single-total grid. In "all" mode
+ *  (seq 344) `total` is the column total and every row also carries its
+ *  row-total and grand-total fractions. */
 export interface FractionOfTotalColumn {
   column: string;
   total: number | null;
+  totalBy?: FractionOfTotalTotal;
   format: FractionOfTotalFormat;
   ci: FractionOfTotalCI;
   rows: FractionOfTotalRow[];
@@ -2738,6 +2808,68 @@ export interface HclustDendrogram {
   order: number[];
   labels: string[];
   cutHeight: number | null;
+}
+
+/** One row of a K-means consensus table ("k-means" with
+ *  `determineClusters`, seq 592): for one k, the within-cluster sum of
+ *  squares and all 17 Prism consensus index values — Ball-Hall, C,
+ *  Calinski-Harabasz, Davies-Bouldin, Dunn, Frey, Gamma, Gap (± SE),
+ *  GPlus, Hartigan, Krzanowski-Lai, McClain-Rao, Point-Biserial,
+ *  Ratkowsky, Silhouette, Tau and TraceW (which is the within-cluster sum
+ *  of squares itself). A value is null where the index is undefined for
+ *  that k (a zero divisor, a missing neighbour partition, no usable Gap
+ *  reference) — see src/stats/multiple/kmeans-consensus.ts. */
+export interface KMeansConsensusRow {
+  k: number;
+  withinSs: number | null;
+  ballHall: number | null;
+  cIndex: number | null;
+  calinskiHarabasz: number | null;
+  daviesBouldin: number | null;
+  dunn: number | null;
+  frey: number | null;
+  gamma: number | null;
+  gap: number | null;
+  gapSe: number | null;
+  gplus: number | null;
+  hartigan: number | null;
+  krzanowskiLai: number | null;
+  mcclainRao: number | null;
+  pointBiserial: number | null;
+  ratkowsky: number | null;
+  silhouette: number | null;
+  tau: number | null;
+  traceW: number | null;
+}
+
+/** One index's recommendation in a K-means consensus ("k-means" with
+ *  `determineClusters`, seq 592): the k the index recommends, or null
+ *  where it could not recommend one, with `note` saying why. `value` is
+ *  the index's value at the recommended k (for the difference-based
+ *  indices — Ball-Hall, Hartigan, TraceW — the raw index value, not the
+ *  difference that decided it). */
+export interface KMeansConsensusRecommendation {
+  index:
+    | "ballHall"
+    | "cIndex"
+    | "calinskiHarabasz"
+    | "daviesBouldin"
+    | "dunn"
+    | "frey"
+    | "gamma"
+    | "gap"
+    | "gplus"
+    | "hartigan"
+    | "krzanowskiLai"
+    | "mcclainRao"
+    | "pointBiserial"
+    | "ratkowsky"
+    | "silhouette"
+    | "tau"
+    | "traceW";
+  recommendedK: number | null;
+  value: number | null;
+  note?: string;
 }
 
 /** One row of a hierarchical clustering's choosing-k table
@@ -3013,6 +3145,15 @@ export interface AnalysisResult {
    *  so a stored result is stable across runs. */
   kmeansClusters?: KMeansClusterRow[];
   kmeansAssignments?: KMeansAssignmentRow[];
+  /** Optional K-means consensus tables ("k-means" with `determineClusters`,
+   *  seq 592): one row per k in the evaluated range with all 17 Prism
+   *  consensus index values (null where an index is undefined for that k),
+   *  and one recommendation per index (null where the index could not
+   *  recommend a k). The consensus k — the most frequently recommended k,
+   *  ties to the smallest — is carried as the "Suggested k (consensus of
+   *  17 indices)" stat, not here. */
+  kmeansConsensus?: KMeansConsensusRow[];
+  kmeansConsensusRecommendations?: KMeansConsensusRecommendation[];
   /** Optional hierarchical-clustering tables ("hierarchical-clustering"):
    *  one row per cluster (its centroid in original units, size and
    *  within-cluster sum of squares), one row per complete observation (its

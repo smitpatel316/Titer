@@ -38,20 +38,22 @@ InsertData row, col, subcol <Data> … </Data> — inline data, one CSV row per 
 Import "file" [, row, col, subcol] — a CSV/text file into the current table
 Copy / Paste — the current table's grid, through the script clipboard
 DuplicateDataTable [CLEAR] — copy the current table (CLEAR: empty)
+DuplicateFamily — copy the current table with its analyses and graphs
 CreateLayout rows, cols [, orientation, startGraph, count] — a figure from the graphs
 ExportTable ["file" | ALL] — the current table, or every table, as CSV
 ExportPNG / ExportJPG / ExportSVG / ExportTIF / ExportBMP ["file"] [resolution] [mode] [CLEAR] — the current graph or layout (TIF modes: RGBhi, GRAY, MONO; CLEAR is transparent — graphs only, figures stay on white)
 ExportPDF ["file"] [resolution] — the current graph or layout as a vector PDF (the resolution only matters if the graph falls back to a raster PDF)
 ExportEPS ["file"] — the current graph or layout as vector PostScript
 ExportAllPDF ["folder" | "file.pdf"] — every graph and layout in the project as vector PDFs: one file each in the folder, or one multipage file when the argument ends in .pdf (the folder defaults to SetPath; a sheet that fails warns and the batch continues)
+SendToWord ["file"] / SendToPP ["file"] — the current graph or layout to Word / PowerPoint (the file defaults to SetPath)
 SetGraphTitle "title" — SetXTitle / SetYTitle / SetAxisTitle X|Y, "title"
 SetAxisLimits X|Y, min, max [, step] — ApplyColorScheme "name"
 OpenOutput ["file"] — WTitle, WVersion, WText, WDate, WCell row, col, WRow row, WCol col, WSheet — CloseOutput
 ForEach # | ForEach Sheet … Next — loops (%N the loop number, %S the sheet name)
 SetProjectName "name" — SetSheetTitle "name" [K] — SetScriptDialogTitle "title"
-Save — Print — Beep — RecalcAll — CloseScriptDialog`;
+Save — SaveAs ["file"] — the project under a new name (.hlx unless the name ends .prism/.pzfx) — Print — Beep — RecalcAll — CloseScriptDialog`;
 
-export function ScriptDialog({ onSave }: { onSave: () => void }) {
+export function ScriptDialog({ onSave, onSaveAs }: { onSave: () => void; onSaveAs: (path: string) => Promise<void> }) {
   const { selector, closeSelector, scripts } = useProjectStore();
   const { get, applyScript, setScripts } = useProjectActions();
   const [script, setScript] = React.useState(SAMPLE_SCRIPT);
@@ -96,7 +98,7 @@ export function ScriptDialog({ onSave }: { onSave: () => void }) {
       else lines.push("No changes.");
       for (const effect of result.effects) {
         try {
-          const warning = await executeEffect(effect, result.doc.nodes, onSave, closeSelector);
+          const warning = await executeEffect(effect, result.doc, onSave, onSaveAs, closeSelector);
           if (warning) lines.push(warning);
         } catch (err) {
           const reason = err instanceof Error ? err.message : String(err);

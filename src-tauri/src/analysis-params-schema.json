@@ -1049,6 +1049,21 @@
         "required": false
       },
       {
+        "name": "determineClusters",
+        "type": "boolean",
+        "required": false
+      },
+      {
+        "name": "minClusters",
+        "type": "number",
+        "required": false
+      },
+      {
+        "name": "maxClusters",
+        "type": "number",
+        "required": false
+      },
+      {
         "name": "sets",
         "type": "string[]",
         "required": false,
@@ -1269,7 +1284,9 @@
           "linear-regression",
           "correlation",
           "paired-t",
-          "one-way-anova"
+          "one-way-anova",
+          "nonlinear-regression",
+          "two-way-anova"
         ],
         "required": true
       },
@@ -1283,7 +1300,8 @@
           "Slope",
           "Y-intercept",
           "r",
-          "F"
+          "F",
+          "Parameter value"
         ],
         "required": false
       },
@@ -1379,6 +1397,113 @@
         "description": "Paired-t only (seq 204): the SD of the differences to simulate — the differences' observed SD when omitted."
       },
       {
+        "name": "nonlinearModel",
+        "type": "string",
+        "enum": [
+          "sigmoidal-4pl-logx",
+          "sigmoidal-4pl-x",
+          "agonist-3pl-logx",
+          "inhibitor-3pl-logx",
+          "asymmetric-5pl-logx",
+          "asymmetric-5pl-x",
+          "agonist-3pl-x",
+          "inhibitor-3pl-x",
+          "agonist-3pl-normalized-logx",
+          "agonist-4pl-normalized-logx",
+          "agonist-3pl-normalized-x",
+          "agonist-4pl-normalized-x",
+          "inhibitor-3pl-normalized-logx",
+          "inhibitor-4pl-normalized-logx",
+          "inhibitor-3pl-normalized-x",
+          "inhibitor-4pl-normalized-x",
+          "absolute-ic50-logx",
+          "absolute-ic50-x",
+          "two-site-competition-logx",
+          "two-site-competition-x",
+          "homologous-competition-logx",
+          "line",
+          "semilog-line",
+          "line-through-origin",
+          "horizontal-line",
+          "semilog-y-log",
+          "log-log-line",
+          "hyperbola",
+          "quadratic",
+          "cubic",
+          "segmental-linear",
+          "quartic",
+          "quintic",
+          "sextic",
+          "centered-first",
+          "centered-second",
+          "centered-third",
+          "centered-fourth",
+          "centered-fifth",
+          "centered-sixth",
+          "biphasic-logx",
+          "biphasic-x",
+          "bell-shaped-logx",
+          "bell-shaped-x",
+          "pade-11",
+          "power-series",
+          "exponential-plateau",
+          "beta-growth-decay",
+          "lq-fraction-surviving",
+          "lq-percent-surviving",
+          "lq-fraction-dead",
+          "lq-percent-dead",
+          "lq-count-alive",
+          "lq-count-dead",
+          "exponential-growth",
+          "logistic-growth",
+          "gompertz-growth",
+          "one-phase-decay",
+          "michaelis-menten",
+          "exponential-growth-log",
+          "two-phase-decay",
+          "three-phase-decay",
+          "plateau-decay",
+          "one-phase-association",
+          "two-phase-association",
+          "plateau-association",
+          "allosteric-sigmoidal",
+          "substrate-inhibition",
+          "gaussian",
+          "boltzmann-sigmoid",
+          "lorentzian",
+          "sine-wave",
+          "sum-of-two-gaussians",
+          "lognormal",
+          "cumulative-gaussian-percent",
+          "cumulative-gaussian-fraction",
+          "cumulative-gaussian-counts",
+          "sum-of-two-lorentzians",
+          "standard-sine-wave",
+          "damped-sine-wave",
+          "sinc",
+          "user-defined"
+        ],
+        "required": false,
+        "description": "Nonlinear-regression only (seq 204): the curve refitted on every repeat — a curated model (see MONTE_CARLO_NONLINEAR_MODELS); the user-defined equation and the homologous competition model (which needs a radioligand concentration the Monte Carlo params do not carry) are refused."
+      },
+      {
+        "name": "nonlinearParameter",
+        "type": "string",
+        "required": false,
+        "description": "Nonlinear-regression only (seq 204): the fitted parameter summarised — one of the model's spec terms; the dose midpoint by default, else its slope, else its first term. Derived quantities (EC50, Span) are not offered: the fitted log midpoint carries the same information."
+      },
+      {
+        "name": "anovaEffect",
+        "type": "string",
+        "enum": [
+          "group",
+          "row",
+          "interaction"
+        ],
+        "required": false,
+        "description": "Two-way-ANOVA only (seq 204): the effect summarised — the column groups, the rows, or their interaction; \"group\" by default."
+      },
+      {
         "name": "sets",
         "type": "string[]",
         "required": false,
@@ -1386,7 +1511,7 @@
       }
     ],
     "gates": [
-      "targetAnalysis is one of compare-two-groups, one-sample-t, descriptive-statistics, linear-regression, correlation, paired-t, one-way-anova"
+      "targetAnalysis is one of compare-two-groups, one-sample-t, descriptive-statistics, linear-regression, correlation, paired-t, one-way-anova, nonlinear-regression, two-way-anova"
     ]
   },
   "multifactor-anova": {
@@ -2487,6 +2612,7 @@
           "standard-sine-wave",
           "damped-sine-wave",
           "sinc",
+          "user-defined",
           "normal-distribution",
           "t-distribution",
           "f-distribution",
@@ -2495,6 +2621,12 @@
           "poisson-distribution"
         ],
         "required": true
+      },
+      {
+        "name": "customEquation",
+        "type": "string",
+        "required": false,
+        "description": "User-defined equation (seq 203 remainder, model \"user-defined\" only): the equation as the user typed it (`Y = A*exp(-k*X) + C`, or just the right-hand side) — the curves' parameters are the names it uses, asked one per curve. Built-in models ignore it."
       },
       {
         "name": "xMin",
