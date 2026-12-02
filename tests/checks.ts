@@ -64093,6 +64093,30 @@ check("2.0.18 persist: a stored hosted connection restores with its consent and 
   ok(gated.getSnapshot().error !== null, "send without restored consent sets an error");
 });
 
+// 2.0.18 persist (Dec 2 fix): the hosted connection is stored as plain
+// JSON in the app-data dir, not in the keychain. The keychain-only store
+// (seq 465 R3 plugin_secure_*) never landed a record on this build — the
+// write failed silently and the connection was lost on every relaunch
+// (verified live Dec 2: connect, quit, relaunch reverted to Ollama) —
+// so the file is the store. If this check fails, persistence is back on
+// the keychain-only path and that live failure returns.
+check("2.0.18 persist: the hosted connection is stored as plain JSON in app data, not the keychain", () => {
+  const aiRs = readFileSync("src-tauri/src/ai.rs", "utf8");
+  // The file store: hosted-connection.json in the app-data dir.
+  ok(aiRs.includes('const HOSTED_CONNECTION_FILE: &str = "hosted-connection.json"'), "ai.rs must name the hosted-connection.json file");
+  ok(aiRs.includes("fn hosted_connection_path"), "ai.rs must resolve the file path under the app-data dir");
+  ok(aiRs.includes("fn save_stored_connection_to"), "ai.rs must write the stored connection to the file");
+  ok(aiRs.includes("fn read_stored_connection_from"), "ai.rs must read the stored connection from the file");
+  ok(aiRs.includes("fn delete_stored_connection_file"), "ai.rs must delete the stored connection file on disconnect");
+  // The keychain-only store is gone from the hosted-connection path:
+  // no plugin_secure_* call remains in ai.rs for this record.
+  ok(!aiRs.includes("plugin_secure_set"), "ai.rs must not save the hosted connection via the keychain");
+  ok(!aiRs.includes("plugin_secure_get"), "ai.rs must not read the hosted connection via the keychain");
+  ok(!aiRs.includes("plugin_secure_delete"), "ai.rs must not delete the hosted connection via the keychain");
+  // The save is logged, never swallowed silently.
+  ok(aiRs.includes("could not write"), "ai.rs must log a failed hosted-connection write");
+});
+
 check("seq 462 storage: no transcript reaches project storage or logs", async () => {
   const transport = new MockAiTransport();
   const session = await connectMock(transport);
