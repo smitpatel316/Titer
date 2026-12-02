@@ -42737,7 +42737,11 @@ check("calcvars: function library remainder — logit/probit, atan2, integer mat
   // (PERC), and the text function CONCATENATE. Expected values below are
   // pinned against independent computations (Python's statistics /
   // NormalDist for PROBIT and the type-7 percentile; JS Math for the rest),
-  // formatted the way a cell holds them (10 significant digits).
+  // formatted the way a cell holds them (the exact double — the base's
+  // formatCellNumber, not a 10-significant-digit snap). Every value below
+  // matches its Python computation exactly, except LOGIT(0.75): V8's
+  // Math.log(3) is 1 ulp below glibc's (…1096 vs …1098), so the pin holds
+  // the engine's own double.
   const base = mvTable(["Title", "P", "A", "B"], [
     [null, "0.5", "10", "3"],
     [null, "0.75", "20", "-7"],
@@ -42754,18 +42758,18 @@ check("calcvars: function library remainder — logit/probit, atan2, integer mat
   const all = (v: string | null): (string | null)[] => Array(6).fill(v);
   // LOGIT is ln(p / (1 - p)); PROBIT is the standard-normal quantile
   // (R's qnorm). Both blank at p <= 0 or p >= 1, never the variable.
-  deepStrictEqual(add(base, "Logit", "LOGIT(P)"), ["0", "1.098612289", "-1.098612289", "2.197224577", null, null]);
-  deepStrictEqual(add(base, "Probit", "PROBIT(P)"), ["0", "0.6744897502", "-0.6744897502", "1.281551566", null, null]);
-  deepStrictEqual(add(base, "Probit975", "PROBIT(0.975)"), all("1.959963985"));
+  deepStrictEqual(add(base, "Logit", "LOGIT(P)"), ["0", "1.0986122886681096", "-1.0986122886681098", "2.1972245773362196", null, null]);
+  deepStrictEqual(add(base, "Probit", "PROBIT(P)"), ["0", "0.6744897501960817", "-0.6744897501960817", "1.2815515655446008", null, null]);
+  deepStrictEqual(add(base, "Probit975", "PROBIT(0.975)"), all("1.9599639845400536"));
   // ATAN2 follows the Excel / Prism convention — ATAN2(x, y) is the angle
   // whose tangent is y / x, i.e. atan2(y, x): ATAN2(0, 1) is +pi/2 and
   // ATAN2(1, 0) is 0. ARCTAN2 is the same function under Prism's other
   // spelling. Row-wise, ATAN2(A, B) is atan2(B, A) per row.
-  deepStrictEqual(add(base, "Atan2a", "ATAN2(0, 1)"), all("1.570796327"));
+  deepStrictEqual(add(base, "Atan2a", "ATAN2(0, 1)"), all("1.5707963267948966"));
   deepStrictEqual(add(base, "Atan2b", "ATAN2(1, 0)"), all("0"));
-  deepStrictEqual(add(base, "Atan2c", "ATAN2(1, 1)"), all("0.7853981634"));
-  deepStrictEqual(add(base, "Atan2d", "ARCTAN2(0, 1)"), all("1.570796327"));
-  deepStrictEqual(add(base, "Atan2Row", "ATAN2(A, B)"), ["0.2914567945", "-0.3366748194", "0.06656816378", "0", null, null]);
+  deepStrictEqual(add(base, "Atan2c", "ATAN2(1, 1)"), all("0.7853981633974483"));
+  deepStrictEqual(add(base, "Atan2d", "ARCTAN2(0, 1)"), all("1.5707963267948966"));
+  deepStrictEqual(add(base, "Atan2Row", "ATAN2(A, B)"), ["0.2914567944778671", "-0.33667481938672716", "0.06656816377582381", "0", null, null]);
   // AVERAGE is MEAN under Prism's other name.
   deepStrictEqual(add(base, "Avg", "AVERAGE(A)"), all("21.4"));
 
@@ -42784,9 +42788,9 @@ check("calcvars: function library remainder — logit/probit, atan2, integer mat
   // function; CEILING is CEIL under its other name.
   deepStrictEqual(addI("Fact", "FACT(X)"), ["120", "1", null, null, null]);
   deepStrictEqual(addI("Int", "INT(X)"), ["5", "0", "-2", "3", "-3"]);
-  deepStrictEqual(addI("Mod", "MOD(X, Y)"), ["2", "0", "1.3", null, "-0.75"]);
+  deepStrictEqual(addI("Mod", "MOD(X, Y)"), ["2", "0", "1.2999999999999998", null, "-0.75"]);
   deepStrictEqual(addI("Trunc", "TRUNC(X)"), ["5", "0", "-2", "3", "-3"]);
-  deepStrictEqual(addI("Power", "POWER(X, Y)"), ["125", null, "7.29", "1", "-0.01896296296"]);
+  deepStrictEqual(addI("Power", "POWER(X, Y)"), ["125", null, "7.290000000000001", "1", "-0.018962962962962963"]);
   deepStrictEqual(addI("Ceil", "CEILING(X)"), ["5", "0", "-2", "4", "-3"]);
   const truncBase = mvTable(["Title", "V"], [
     [null, "123.456"],
@@ -42878,7 +42882,7 @@ check("calcvars: function library remainder — logit/probit, atan2, integer mat
     [null, "6"],
   ]);
   deepStrictEqual(add(unsorted, "Pu50", "PERCENTILE(A, 50)"), Array(8).fill("3.5"));
-  deepStrictEqual(add(unsorted, "Pu90", "PERCENTILE(A, 90)"), Array(8).fill("6.9"));
+  deepStrictEqual(add(unsorted, "Pu90", "PERCENTILE(A, 90)"), Array(8).fill("6.8999999999999995"));
 });
 
 check("calcvars: CONCATENATE joins cell text, and text lives only inside it (seq 156 remainder)", () => {
@@ -42942,7 +42946,6 @@ check("calcvars: CONCATENATE joins cell text, and text lives only inside it (seq
   strictEqual(parsed.updated, false);
   const loaded = parsed.project.nodes.t1 as ProjectNode;
   deepStrictEqual(calcValues(loaded.data!, "Full"), ["JohnSmith", "Ada", "Doe", "X"]);
-});
 });
 
 check("calcvars: the Inspector's function browser lists every function the engine runs (seq 156 remainder)", () => {
