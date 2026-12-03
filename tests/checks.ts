@@ -34,7 +34,7 @@ import {
 } from "../src/lib/revert";
 import { isQuitSaveAllowed, type QuitSaveState } from "../src/lib/quit-save";
 import { remoteOpenNeedsConfirm, shouldDeferRunOnOpen } from "../src/lib/tab-open";
-import { fileName, moveTargetPath, parentDir, renameTargetPath } from "../src/lib/paths";
+import { fileName, moveTargetPath, parentDir, renameTargetPath, sameFilePathCaseSensitive } from "../src/lib/paths";
 import { extractFamily } from "../src/lib/family";
 import { invokeErrorMessage } from "../src/lib/invoke-error";
 // Seq 462: the local-only AI Chat panel — policy, session, snapshot.
@@ -4267,6 +4267,36 @@ check("Rename / Move To compute their targets and relocate keeps the dirty flag 
   strictEqual(relocatedDirty.filePath, "/Archive/Dose Response.hlx");
   strictEqual(relocatedDirty.isDirty, true);
   strictEqual(relocatedDirty.revision, edited.revision);
+});
+
+// Sweep 76 (rename, case-only): File ▸ Rename… used the case-insensitive
+// `sameFilePath` as its "nothing to do" guard, so renaming `data.hlx` →
+// `Data.hlx` returned success without ever calling `relocateProjectFile`
+// → `native.moveFile` → the Rust case-only path — the file kept its old
+// spelling while the UI reported success. The guard is now the
+// case-sensitive comparison: a case-only rename is a real rename.
+// `renameProject` itself is hook-internal, so it can't be driven from
+// this harness — the pin below covers the extracted comparison plus a
+// source read of the guard site itself (reverting the guard to
+// `sameFilePath` fails the source assertion; the unit assertions fail if
+// the helper itself ever folds case again).
+check("Rename… treats a case-only rename as a real rename, not the same file (sweep 76)", () => {
+  // The comparison distinguishes case-only spellings…
+  strictEqual(sameFilePathCaseSensitive("/Research/data.hlx", "/Research/Data.hlx"), false);
+  strictEqual(sameFilePathCaseSensitive("/Research/Data.hlx", "/Research/data.hlx"), false);
+  // …but still treats identical spellings as the same file, slashes
+  // unified, so typing the current name back is still a no-op.
+  strictEqual(sameFilePathCaseSensitive("/Research/Data.hlx", "/Research/Data.hlx"), true);
+  strictEqual(sameFilePathCaseSensitive("C:\\Research\\Data.hlx", "C:/Research/Data.hlx"), true);
+  // And the guard site itself: renameProject uses the case-sensitive
+  // comparison, while moveProject (which cannot change case) keeps the
+  // case-insensitive one.
+  const store = readFileSync("src/store/use-document.ts", "utf8");
+  const rename = store.slice(store.indexOf("const renameProject"), store.indexOf("const moveProject"));
+  ok(rename.includes("if (sameFilePathCaseSensitive(target.path, filePath)) return true;"), "renameProject must guard with the case-sensitive comparison");
+  ok(!rename.includes("if (sameFilePath(target.path, filePath)) return true;"), "renameProject must not use the case-insensitive guard");
+  const move = store.slice(store.indexOf("const moveProject"), store.indexOf("// ── Autosave"));
+  ok(move.includes("if (sameFilePath(target.path, filePath)) return true;"), "moveProject keeps the case-insensitive guard");
 });
 
 // Sweep baseline: the folder of a document path splits on both separators.
