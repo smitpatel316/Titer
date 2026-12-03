@@ -1756,7 +1756,7 @@ check("a remote open asks before replacing a dirty active tab", () => {
   // the two callers that already asked pass confirmed.
   const doc = readFileSync("src/store/use-document.ts", "utf8");
   ok(
-    doc.includes("const loadRemote = async (handle: RemoteHandle, opts?: { confirmed?: boolean }): Promise<boolean>"),
+    doc.includes("const loadRemote = async (handle: RemoteHandle, opts?: { confirmed?: boolean }, tabId?: string): Promise<boolean>"),
     "loadRemote must take the already-confirmed flag",
   );
   ok(
@@ -1770,11 +1770,11 @@ check("a remote open asks before replacing a dirty active tab", () => {
     "a remote open the user won't discard must stop before downloading",
   );
   ok(
-    doc.includes("await loadRemote(pending.handle, { confirmed: true });"),
+    doc.includes("await loadRemote(pending.handle, { confirmed: true }, latest.current.activeTabId);"),
     "the conflict dialog's reload already asked, so it must pass confirmed",
   );
   ok(
-    doc.includes("handle ? await loadRemote(handle, { confirmed: true }) : false;"),
+    doc.includes("handle ? await loadRemote(handle, { confirmed: true }, tabId) : false;"),
     "Revert to Saved already asked, so it must pass confirmed",
   );
 });
@@ -3350,11 +3350,11 @@ check("run-on-close scripts and Revert to Saved must not read the pre-dispatch s
     "load must return Promise<boolean>",
   );
   ok(
-    doc.includes("const loadRemote = async (handle: RemoteHandle, opts?: { confirmed?: boolean }): Promise<boolean>"),
+    doc.includes("const loadRemote = async (handle: RemoteHandle, opts?: { confirmed?: boolean }, tabId?: string): Promise<boolean>"),
     "loadRemote must return Promise<boolean>",
   );
   ok(
-    doc.includes("const loaded = path ? await load(path, false, tabId) : handle ? await loadRemote(handle, { confirmed: true }) : false;"),
+    doc.includes("const loaded = path ? await load(path, false, tabId) : handle ? await loadRemote(handle, { confirmed: true }, tabId) : false;"),
     "revertToSaved must use the load's boolean result",
   );
   ok(

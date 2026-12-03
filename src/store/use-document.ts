@@ -85,6 +85,7 @@ import {
   bytesToBase64,
   cloudErrorMessage,
   copyName,
+  handleKey,
   handleLabel,
   isConflictError,
   isNotAuthenticatedError,
@@ -549,8 +550,12 @@ export function useDocument() {
   /** Opens a remote project file in this window. Returns whether the
    *  project actually loaded — see `load` (Issue 19). `confirmed` is for
    *  callers that already asked about the active tab's unsaved changes
-   *  (Revert to Saved, the conflict dialog's reload) — see below. */
-  const loadRemote = async (handle: RemoteHandle, opts?: { confirmed?: boolean }): Promise<boolean> => {
+   *  (Revert to Saved, the conflict dialog's reload) — see below.
+   *  TITER-468: `tabId` aims the load at one tab instead of the active
+   *  one (Revert to Saved, the conflict dialog's reload) — a load that
+   *  downloads for seconds must not land in whatever tab the user
+   *  switched to meanwhile. Same shape as `load`. */
+  const loadRemote = async (handle: RemoteHandle, opts?: { confirmed?: boolean }, tabId?: string): Promise<boolean> => {
     // TITER-468 (2.0.16): a remote open lands in the active tab — a local
     // open takes a blank window or a new tab instead — so a dirty active
     // tab gets the same save/discard/cancel question a close would ask
@@ -561,6 +566,16 @@ export function useDocument() {
     ) {
       if (!(await confirmDiscard())) return false;
     }
+    // TITER-468: like `load`, a load aimed at a tab records that tab's
+    // handle — the window handle belongs to the active tab, not this one.
+    const setRemoteForTarget = (next: RemoteHandle) => {
+      if (tabId) {
+        remoteByTab.current[tabId] = next;
+        if (tabId === latest.current.activeTabId) setRemote(next);
+      } else {
+        setRemote(next);
+      }
+    };
     // A file is coming into this window — the Welcome dialog never auto-shows here.
     openedFile.current = true;
     const recent: RecentEntry = {
@@ -598,7 +613,7 @@ export function useDocument() {
       } else if (handle.path.toLowerCase().endsWith(".pzfx")) {
         if (!(await importPrismText(new TextDecoder().decode(cached), fileTitle(handle.path)))) return false;
       } else {
-        const ok = await applyProjectText(new TextDecoder().decode(cached), { filePath: null, untitled: false, displayName: handle.path }, () => {});
+        const ok = await applyProjectText(new TextDecoder().decode(cached), { filePath: null, untitled: false, displayName: handle.path, tabId }, () => {});
         if (!ok) return false;
       }
       prismOrigin.current = false;
@@ -610,10 +625,19 @@ export function useDocument() {
       // the next save silently overwrite remote edits. Unknown stays
       // unknown, so that save conflicts and the user chooses.
       const meta = offlineHandleMeta({ version: cachedVersion, sha1: cachedSha1, modifiedAt: cachedModifiedAt });
-      setRemote({
+      const next = {
         ...handle,
         ...meta,
-      });
+      };
+      // A `.hlx` load lands in the target tab, so its handle does too; a
+      // Prism import lands in the active tab (its importer takes no tab),
+      // so its handle stays with the active tab — the handle must follow
+      // the project, not the target.
+      if (handle.path.toLowerCase().endsWith(".prism") || handle.path.toLowerCase().endsWith(".pzfx")) {
+        setRemote(next);
+      } else {
+        setRemoteForTarget(next);
+      }
       setUntitled(fileTitle(handle.path));
       addRecent(recent);
       // A legacy cache is flagged, not silently trusted: the next save
@@ -676,14 +700,15 @@ export function useDocument() {
     }
     return applyProjectText(
       new TextDecoder().decode(base64ToBytes(downloaded.base64)),
-      { filePath: null, untitled: false, displayName: handle.path },
+      { filePath: null, untitled: false, displayName: handle.path, tabId },
       () => {
-        setRemote(next);
+        setRemoteForTarget(next);
         setUntitled(fileTitle(handle.path));
         addRecent(recent);
         // A remote file has no local disk text to compare (seq 306): the
         // revert baseline is cleared, so the check never claims a change.
-        setSavedBaseline(null);
+        // TITER-468: the target tab's baseline, not the active tab's.
+        setSavedBaseline(null, tabId);
       },
     );
   };
@@ -700,7 +725,12 @@ export function useDocument() {
     if (choice === "reload") {
       // The conflict dialog already asked: reload means discard the
       // local edits and take the remote version — don't ask twice.
-      await loadRemote(pending.handle, { confirmed: true });
+      // TITER-468: the dialog is modal, so the active tab here is still
+      // the tab whose save conflicted — capture it before the download,
+      // during which the user can switch tabs. Read synchronously: the
+      // click handler runs to its first await with no tab switch able to
+      // interleave, so this is the conflict's tab, not a guess.
+      await loadRemote(pending.handle, { confirmed: true }, latest.current.activeTabId);
       return;
     }
     if (choice === "copy") {
@@ -1922,11 +1952,15 @@ export function useDocument() {
    *  also lands only on React's commit — or the bound runs out. The
    *  reverted load is clean (unless the file itself needed repair), so a
    *  settled dirty flag is the signal; a file that reopens edited stays
-   *  dirty, and the wait simply expires. */
-  const waitForRevertCommit = async (): Promise<void> => {
+   *  dirty, and the wait simply expires. TITER-468: `tabId` is the tab
+   *  the revert aimed at — the window's active tab may have changed
+   *  while the file downloaded, and polling it could return before the
+   *  target tab's load commits. */
+  const waitForRevertCommit = async (tabId?: string): Promise<void> => {
     const startedAt = Date.now();
     while (Date.now() - startedAt < 1000) {
-      if (!latest.current.isDirty) return;
+      const dirty = tabId ? latest.current.getTabState(tabId)?.isDirty : latest.current.isDirty;
+      if (!dirty) return;
       await quitSleep(10);
     }
   };
@@ -2444,6 +2478,15 @@ export function useDocument() {
       : await native.confirmRevert(REVERT_CONFIRM_TITLE, REVERT_CONFIRM_DETAIL);
     if (!confirmed) return;
     if (path && latest.current.getTabState(tabId)?.filePath !== path) return;
+    // Remote equivalent of the guard above: the tab must still hold the
+    // same cloud file — a tab switch, or another tab taking this handle,
+    // leaves the revert with nowhere to land. Compared by handle key
+    // (provider + file id), which survives a version bump from a save.
+    if (handle) {
+      const tabHandle =
+        tabId === latest.current.activeTabId ? remoteRef.current : (remoteByTab.current[tabId] ?? null);
+      if (!tabHandle || handleKey(tabHandle) !== handleKey(handle)) return;
+    }
     // Whether the reload actually landed: `load` / `loadRemote` report
     // it, so a failed open never refreshes the baseline or the backup.
     // Reading the store here would lie — `latest.current` still holds
@@ -2451,7 +2494,7 @@ export function useDocument() {
     // the old `!after.isDirty` check saw the stale dirty flag and
     // skipped the backup refresh, leaving the discarded edits in the
     // backup file on disk.
-    const loaded = path ? await load(path, false, tabId) : handle ? await loadRemote(handle, { confirmed: true }) : false;
+    const loaded = path ? await load(path, false, tabId) : handle ? await loadRemote(handle, { confirmed: true }, tabId) : false;
     if (!loaded) return;
     // A snapshot still in flight owns the file first, like the close
     // path's delete does.
@@ -2471,9 +2514,10 @@ export function useDocument() {
       await writeBackupSnapshot(backupTargetForTab(tabId), savedText, tabId);
     } else {
       // Remote: no disk text — wait for the load to commit, then snapshot
-      // the store, which by then holds the reverted project.
-      await waitForRevertCommit();
-      void writeBackupSnapshot();
+      // the store, which by then holds the reverted project. TITER-468:
+      // the snapshot targets the reverted tab, not the active tab.
+      await waitForRevertCommit(tabId);
+      void writeBackupSnapshot(backupTargetForTab(tabId), undefined, tabId);
     }
   };
 
