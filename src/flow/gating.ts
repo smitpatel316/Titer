@@ -456,7 +456,12 @@ function gatePredicate(el: XmlElement): FlowPopulationPredicate {
       const rows = childrenOf(childrenOf(el, "gating:covariance-matrix")[0] ?? { tag: "", attrs: {}, children: [] }, "gating:row");
       if (rows.length < 2) throw new Error("An EllipsoidGate needs a 2x2 covariance matrix.");
       // A row with fewer than two entries would leave cxy / cyy NaN
-      // (Number(undefined)) and silently import a degenerate ellipse.
+      // (Number(undefined)) and silently import a degenerate ellipse —
+      // the missing entry never passes through finiteNumber, so the
+      // row arity is refused here instead.
+      if (rows.some((r) => childrenOf(r, "gating:entry").length < 2)) {
+        throw new Error("An EllipsoidGate covariance row needs two entries — every covariance entry must be a finite number.");
+      }
       const entries = rows.map((r) => childrenOf(r, "gating:entry").map((e) => finiteNumber(attr(e, "data-type:value"), "EllipsoidGate covariance data-type:value")));
       const cxx = entries[0][0];
       const cxy = entries[0][1];

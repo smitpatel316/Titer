@@ -4260,10 +4260,11 @@ check("Office linked send: parentDir / fileName split on both / and \\ (sweep ba
   // stay as typed — only the split point moves).
   strictEqual(parentDir("C:\\Users/alice/Desktop\\Report.docx"), "C:\\Users/alice/Desktop");
   // The shared helpers flow through to rename targets on Windows paths too
-  // (the join itself stays "/" — renameTargetPath's existing separator).
+  // (the join preserves the folder's separator — joinFilePath, main's
+  // fuller version — so a backslash folder stays backslash-joined).
   deepStrictEqual(renameTargetPath("C:\\Research\\Dose Response.hlx", "Dose Response 2"), {
     ok: true,
-    path: "C:\\Research/Dose Response 2.hlx",
+    path: "C:\\Research\\Dose Response 2.hlx",
   });
 });
 
@@ -34493,7 +34494,7 @@ check("the K-means wizard asks clusters then standardisation, defaulting to 2 cl
   ok(maxClusters && maxClusters.kind === "number");
   if (maxClusters?.kind === "number") {
     strictEqual(maxClusters.initial, 10);
-    strictEqual(maxClusters.validate?.(3), "Enter a whole number of clusters (at least 4).");
+    strictEqual(maxClusters.validate?.(3), "Enter a whole number of clusters (at least 4 — 2 more than the smallest k).");
     strictEqual(maxClusters.validate?.(5), undefined);
   }
   deepStrictEqual(
