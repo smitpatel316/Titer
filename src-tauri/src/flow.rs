@@ -1102,9 +1102,28 @@ pub(crate) fn import_fcs_sample(
     name: Option<String>,
     store: &FlowStore,
 ) -> Result<FcsImportSummary, String> {
-    let sample_id = sample_id
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| default_sample_id(Path::new(path)));
+    let sample_id = sample_id.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| {
+        // Stem-derived ids collide for names differing only in
+        // punctuation: "Sample 1.fcs" and "Sample-1.fcs" both map to
+        // `fcs-Sample-1`, so the second import failed with "already
+        // imported" for a different file. Disambiguate with a counter
+        // suffix — but only when the id's current holder is provably a
+        // different file. A holder from this same path keeps the plain
+        // id, so the store's duplicate guard still refuses a genuine
+        // re-import; an evicted holder (path gone with the data) does
+        // too. The common case keeps the bare `fcs-<stem>` shape.
+        let base = default_sample_id(Path::new(path));
+        let mut candidate = base.clone();
+        let mut suffix = 2;
+        while let Some(holder) = store.loaded_sample_source_path(&candidate) {
+            if holder == path {
+                break;
+            }
+            candidate = format!("{base}-{suffix}");
+            suffix += 1;
+        }
+        candidate
+    });
     let display_name = name.filter(|s| !s.trim().is_empty()).unwrap_or(sample.name.clone());
     let info = store.insert_import(
         &sample_id,
@@ -1295,6 +1314,32 @@ mod tests {
             .expect("first import succeeds");
         let duplicate = import_fcs_file(&path, Some(id.into()), Some("Second".into()), &store);
         assert!(duplicate.unwrap_err().contains("already loaded"));
+    }
+
+    #[test]
+    fn fcs_import_derived_ids_disambiguate_stems_differing_only_in_punctuation() {
+        // "Sample 1.fcs" and "Sample-1.fcs" both sanitize to
+        // `fcs-Sample-1`: the second import used to fail with "already
+        // imported" for a different file. Same fixture bytes under two
+        // names are two different files — the second takes a counter
+        // suffix — while re-importing the same file still refuses.
+        let dir = std::env::temp_dir().join(format!("titer-fcs-id-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let fixture_path = fixture("int-10_events_6_parameters.fcs");
+        let first = dir.join("Sample 1.fcs");
+        let second = dir.join("Sample-1.fcs");
+        std::fs::copy(&fixture_path, &first).expect("first copy");
+        std::fs::copy(&fixture_path, &second).expect("second copy");
+        let store = FlowStore::with_budget(1024 * 1024);
+        let one = import_fcs_file(&first.to_string_lossy(), None, None, &store).expect("first import succeeds");
+        assert_eq!(one.sample_id, "fcs-Sample-1");
+        let two = import_fcs_file(&second.to_string_lossy(), None, None, &store).expect("second import succeeds");
+        assert_eq!(two.sample_id, "fcs-Sample-1-2");
+        assert_ne!(one.sample_id, two.sample_id, "distinct files must never share an id");
+        let again = import_fcs_file(&first.to_string_lossy(), None, None, &store);
+        assert!(again.unwrap_err().contains("already loaded"), "the same file is still refused on re-import");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

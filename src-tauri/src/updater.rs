@@ -262,34 +262,41 @@ fn download_update_sync() -> Result<String, String> {
     let dir = staging_dir("download");
     std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't make {dir:?}: {e}"))?;
     let file = dir.join("Titer-update.zip");
-    let _ = std::fs::remove_file(&file);
-    let file_str = file.to_str().ok_or("temp path isn't UTF-8")?;
-    run(
-        "curl",
-        &[
-            "-fsSL",
-            "--proto",
-            "=https",
-            "--proto-redir",
-            "=https",
-            "--max-time",
-            "900",
-            "-o",
-            file_str,
-            url.as_str(),
-        ],
-    )?;
-    let actual = std::fs::metadata(&file)
-        .map_err(|e| format!("download vanished: {e}"))?
-        .len();
-    if actual != size {
-        return Err(format!("download is {actual} bytes, the manifest says {size}"));
+    let outcome = (|| -> Result<String, String> {
+        let _ = std::fs::remove_file(&file);
+        let file_str = file.to_str().ok_or("temp path isn't UTF-8")?;
+        run(
+            "curl",
+            &[
+                "-fsSL",
+                "--proto",
+                "=https",
+                "--proto-redir",
+                "=https",
+                "--max-time",
+                "900",
+                "-o",
+                file_str,
+                url.as_str(),
+            ],
+        )?;
+        let actual = std::fs::metadata(&file).map_err(|e| format!("download vanished: {e}"))?.len();
+        if actual != size {
+            return Err(format!("download is {actual} bytes, the manifest says {size}"));
+        }
+        let actual_sha = sha256_file(file_str)?;
+        if !actual_sha.eq_ignore_ascii_case(&sha256) {
+            return Err("download's sha256 doesn't match the manifest".to_string());
+        }
+        Ok(file.to_string_lossy().into_owned())
+    })();
+    if outcome.is_err() {
+        // A failed download leaves nothing behind: the staging dir holds
+        // the ~137 MB partial zip, and every failed attempt would leak
+        // another one. Best-effort — the download error is what matters.
+        let _ = std::fs::remove_dir_all(&dir);
     }
-    let actual_sha = sha256_file(file_str)?;
-    if !actual_sha.eq_ignore_ascii_case(&sha256) {
-        return Err("download's sha256 doesn't match the manifest".to_string());
-    }
-    Ok(file.to_string_lossy().into_owned())
+    outcome
 }
 
 /// The running app's bundle: the executable is `<bundle>/Contents/MacOS/titer`.
@@ -375,55 +382,65 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     let stage = staging_dir(&version);
     let _ = std::fs::remove_dir_all(&stage);
     std::fs::create_dir_all(&stage).map_err(|e| format!("couldn't make {stage:?}: {e}"))?;
-    let stage_str = stage.to_str().ok_or("stage path isn't UTF-8")?;
-    run("ditto", &["-x", "-k", asset_str, stage_str])?;
-    let new_bundle = stage.join("Titer.app");
-    if !new_bundle.is_dir() {
-        return Err("update asset holds no Titer.app".to_string());
+    let outcome = (|| -> Result<String, String> {
+        let stage_str = stage.to_str().ok_or("stage path isn't UTF-8")?;
+        run("ditto", &["-x", "-k", asset_str, stage_str])?;
+        let new_bundle = stage.join("Titer.app");
+        if !new_bundle.is_dir() {
+            return Err("update asset holds no Titer.app".to_string());
+        }
+        // The 1.0.4 guard: the staged bundle's own stamp must say the version
+        // the manifest promised, or nothing is swapped.
+        let plist = new_bundle.join("Contents").join("Info.plist");
+        let plist_str = plist.to_str().ok_or("plist path isn't UTF-8")?;
+        let stamp = run("/usr/libexec/PlistBuddy", &["-c", "Print :CFBundleShortVersionString", plist_str])?;
+        if stamp.trim() != version {
+            return Err(format!("update is stamped {}, not {version}", stamp.trim()));
+        }
+        // The swap runs in a helper after this process exits: a running app
+        // cannot move its own bundle. The helper waits for our PID (60 s, so
+        // a quit the user cancelled just abandons the swap), moves the old
+        // bundle aside, moves the new one in, and opens it.
+        let helper = stage.join("swap.sh");
+        let script = format!(
+            "#!/bin/sh\n\
+             # Titer update helper: swap the bundle once the old app has exited.\n\
+             n=0\n\
+             while kill -0 {pid} 2>/dev/null && [ \"$n\" -lt 60 ]; do sleep 1; n=$((n + 1)); done\n\
+             if kill -0 {pid} 2>/dev/null; then rm -rf {stage}; exit 0; fi\n\
+             OLD={bundle}\n\
+             BACKUP=\"$OLD.titer-update-backup\"\n\
+             rm -rf \"$BACKUP\"\n\
+             mv \"$OLD\" \"$BACKUP\" || exit 1\n\
+             if ! mv {new_bundle} \"$OLD\"; then mv \"$BACKUP\" \"$OLD\"; exit 1; fi\n\
+             rm -rf \"$BACKUP\"\n\
+             open \"$OLD\"\n\
+             rm -rf {stage}\n",
+            pid = std::process::id(),
+            stage = sh_quote(&stage),
+            bundle = sh_quote(&bundle),
+            new_bundle = sh_quote(&new_bundle),
+        );
+        std::fs::write(&helper, script).map_err(|e| format!("couldn't write the update helper: {e}"))?;
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("couldn't make the update helper executable: {e}"))?;
+        Command::new("/bin/sh")
+            .arg(&helper)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|e| format!("couldn't start the update helper: {e}"))?;
+        Ok("restarting".to_string())
+    })();
+    if outcome.is_err() {
+        // A failed apply leaves nothing behind: the stage dir holds the
+        // extracted bundle, and every failed attempt would leak another
+        // one. Best-effort — the apply error is what matters. (On
+        // success the helper removes the stage dir after the swap.)
+        let _ = std::fs::remove_dir_all(&stage);
     }
-    // The 1.0.4 guard: the staged bundle's own stamp must say the version
-    // the manifest promised, or nothing is swapped.
-    let plist = new_bundle.join("Contents").join("Info.plist");
-    let plist_str = plist.to_str().ok_or("plist path isn't UTF-8")?;
-    let stamp = run("/usr/libexec/PlistBuddy", &["-c", "Print :CFBundleShortVersionString", plist_str])?;
-    if stamp.trim() != version {
-        return Err(format!("update is stamped {}, not {version}", stamp.trim()));
-    }
-    // The swap runs in a helper after this process exits: a running app
-    // cannot move its own bundle. The helper waits for our PID (60 s, so
-    // a quit the user cancelled just abandons the swap), moves the old
-    // bundle aside, moves the new one in, and opens it.
-    let helper = stage.join("swap.sh");
-    let script = format!(
-        "#!/bin/sh\n\
-         # Titer update helper: swap the bundle once the old app has exited.\n\
-         n=0\n\
-         while kill -0 {pid} 2>/dev/null && [ \"$n\" -lt 60 ]; do sleep 1; n=$((n + 1)); done\n\
-         if kill -0 {pid} 2>/dev/null; then rm -rf {stage}; exit 0; fi\n\
-         OLD={bundle}\n\
-         BACKUP=\"$OLD.titer-update-backup\"\n\
-         rm -rf \"$BACKUP\"\n\
-         mv \"$OLD\" \"$BACKUP\" || exit 1\n\
-         if ! mv {new_bundle} \"$OLD\"; then mv \"$BACKUP\" \"$OLD\"; exit 1; fi\n\
-         rm -rf \"$BACKUP\"\n\
-         open \"$OLD\"\n\
-         rm -rf {stage}\n",
-        pid = std::process::id(),
-        stage = sh_quote(&stage),
-        bundle = sh_quote(&bundle),
-        new_bundle = sh_quote(&new_bundle),
-    );
-    std::fs::write(&helper, script).map_err(|e| format!("couldn't write the update helper: {e}"))?;
-    std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755))
-        .map_err(|e| format!("couldn't make the update helper executable: {e}"))?;
-    Command::new("/bin/sh")
-        .arg(&helper)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map_err(|e| format!("couldn't start the update helper: {e}"))?;
-    Ok("restarting".to_string())
+    outcome
 }
 
 /// Linux has no shipped artifact yet, so there is nothing to swap in: the

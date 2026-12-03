@@ -30,7 +30,10 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex,
+    },
 };
 // OnceLock is only used by the macOS quit hook (ask_before_quitting_macos).
 #[cfg(target_os = "macos")]
@@ -868,22 +871,58 @@ async fn write_file(request: Request<'_>) -> Result<(), String> {
 }
 
 /// A temp file renamed over `path`, so a save is never left half-written: its bytes are
-/// on the disk (`sync_all`, a full flush on macOS) before the name points at them, so a
-/// power cut right after can't leave an empty file under the old name.
-/// `pub(crate)`: the FCS export command (`flow_export.rs`) writes through it too.
+/// on the disk (`sync_all`, a full flush on macOS) before the name points at them, and the
+/// parent directory is synced too, so the rename itself — not just the bytes — survives
+/// a power cut. The temp name is unique per write (pid + counter): two concurrent saves
+/// to the same path used to share one `<name>.tmp` file, and `File::create` truncates —
+/// so an autosave racing a manual save could interleave bytes before the rename.
+/// `pub(crate)`: the FCS export command (`flow_export.rs`) writes through it too, and
+/// `backup` / `cloud` share the temp-name and dir-sync helpers below.
 pub(crate) fn write_atomically(path: &Path, data: &[u8]) -> Result<(), String> {
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp"); // beside it: "Data.hlx.tmp"
+    let tmp = unique_tmp_path(path);
     let write = || -> std::io::Result<()> {
         let mut file = fs::File::create(&tmp)?;
         std::io::Write::write_all(&mut file, data)?;
         file.sync_all()?;
-        fs::rename(&tmp, path)
+        fs::rename(&tmp, path)?;
+        sync_parent_dir(path);
+        Ok(())
     };
     write().map_err(|e| {
         let _ = fs::remove_file(&tmp); // a failed save leaves nothing behind
         e.to_string()
     })
+}
+
+/// Counter for `unique_tmp_path`: process-wide, so no two atomic writes —
+/// even on different threads — ever share a temp name.
+static ATOMIC_WRITE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// A temp path beside `path` that no other write can share: `<name>.tmp-<pid>-<n>`.
+/// Same directory as the target, so the rename stays atomic; the pid + counter
+/// suffix is what keeps concurrent writes to one path from truncating each
+/// other's temp file (the old fixed `<name>.tmp` did exactly that).
+pub(crate) fn unique_tmp_path(path: &Path) -> PathBuf {
+    let n = ATOMIC_WRITE_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    path.with_file_name(format!("{name}.tmp-{}-{n}", std::process::id()))
+}
+
+/// Best-effort fsync of the directory holding `path`: without it, the file
+/// data is durable but the rename itself may not be, and a power cut right
+/// after can leave the old name (or no name) in place. Unix only — opening
+/// a directory to fsync it is not a thing on Windows, where the rename is
+/// journaled instead. Never fails the caller: durability is best-effort
+/// here, the write itself already succeeded.
+pub(crate) fn sync_parent_dir(path: &Path) {
+    #[cfg(unix)]
+    if let Some(parent) = path.parent() {
+        if let Ok(dir) = fs::File::open(parent) {
+            let _ = dir.sync_all();
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 /// Moves a project file on disk: File ▸ Rename… (same folder) and Move To…
@@ -941,20 +980,85 @@ fn move_file_blocking(from: &str, to: &str) -> Result<(), String> {
         return Err("The file couldn't be found. It may have been moved or deleted.".into());
     }
     if to_path.exists() {
-        let name = to_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        return Err(format!("A file named “{name}” already exists there. Choose a different name."));
+        return Err(collision_error(to_path));
     }
-    if from_path.extension() != to_path.extension() {
+    if !extensions_match(from_path, to_path) {
         return Err("The file keeps its extension — renaming never changes the format.".into());
     }
-    match fs::rename(from_path, to_path) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
-            fs::copy(from_path, to_path).map_err(|e| e.to_string())?;
-            fs::remove_file(from_path).map_err(|e| e.to_string())?;
+    // No-overwrite, decided by the kernel where possible: `hard_link`
+    // fails with AlreadyExists when the destination exists instead of
+    // overwriting it — `rename(2)` would clobber a file created after
+    // the exists() check above, so the check alone can never hold the
+    // "a collision is an error, never an overwrite" contract. Same
+    // filesystem only; a cross-device link fails with CrossesDevices
+    // and falls through to copy + delete below.
+    match fs::hard_link(from_path, to_path) {
+        Ok(()) => {
+            // The file now exists at both paths; if removing the old
+            // name fails, the new link goes away too (best effort) so a
+            // failed move never leaves a duplicate behind.
+            if let Err(e) = fs::remove_file(from_path) {
+                let _ = fs::remove_file(to_path);
+                return Err(e.to_string());
+            }
             Ok(())
         }
-        Err(e) => Err(e.to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(collision_error(to_path)),
+        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
+            move_file_cross_device(from_path, to_path)
+        }
+        Err(_) => {
+            // Filesystems that refuse hard links outright (some network
+            // / FAT volumes, or a hardened kernel's protected-hardlink
+            // rule): fall back to rename after a fresh exists check.
+            // The check-then-rename window is narrowed to this call,
+            // but on Unix rename(2) still overwrites a destination
+            // created inside it — std offers no no-replace rename, so
+            // this is the best the platform gives here.
+            if to_path.exists() {
+                return Err(collision_error(to_path));
+            }
+            fs::rename(from_path, to_path).map_err(|e| e.to_string())
+        }
+    }
+}
+
+/// The "name is taken" error for a move destination, shared by every
+/// collision return so the wording stays identical.
+fn collision_error(to_path: &Path) -> String {
+    let name = to_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    format!("A file named “{name}” already exists there. Choose a different name.")
+}
+
+/// Cross-device move: copy + delete, since rename(2) can't cross
+/// devices. If the copy fails partway, or the delete of the source
+/// fails, the copied destination is removed again (best effort) before
+/// the error returns — otherwise the file exists at both paths while
+/// the caller believes the move failed.
+fn move_file_cross_device(from_path: &Path, to_path: &Path) -> Result<(), String> {
+    if let Err(e) = fs::copy(from_path, to_path) {
+        let _ = fs::remove_file(to_path);
+        return Err(e.to_string());
+    }
+    if let Err(e) = fs::remove_file(from_path) {
+        let _ = fs::remove_file(to_path);
+        return Err(e.to_string());
+    }
+    Ok(())
+}
+
+/// The source and destination extensions, equal ignoring ASCII case:
+/// `Data.HLX` → `Data.hlx` keeps the format, and `check_extension`
+/// lowercases too, so the rename must not be stricter than the gate.
+/// Non-UTF-8 names fall back to exact bytes.
+fn extensions_match(from_path: &Path, to_path: &Path) -> bool {
+    match (from_path.extension(), to_path.extension()) {
+        (Some(a), Some(b)) => match (a.to_str(), b.to_str()) {
+            (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+            _ => a == b,
+        },
+        (None, None) => true,
+        _ => false,
     }
 }
 
@@ -3154,6 +3258,34 @@ mod tests {
         assert!(err.contains("can't access"), "the error should name the refusal: {err}");
         assert!(from.exists(), "a refused move leaves the source alone");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn move_file_allows_an_extension_case_change() {
+        // The extension check is case-insensitive, like check_extension:
+        // `Data.HLX` → `Data.hlx` keeps the format, it only changes the
+        // case — the old byte-exact comparison refused it.
+        let dir = move_scratch_dir("case");
+        let from = dir.join("Data.HLX");
+        fs::write(&from, b"mine").expect("fixture");
+        let to = dir.join("Data.hlx");
+        move_file_blocking(&from.to_string_lossy(), &to.to_string_lossy()).expect("case change should work");
+        assert!(!from.exists(), "the old path must be gone");
+        assert_eq!(fs::read(&to).expect("moved file"), b"mine", "content must survive the move");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn atomic_write_temp_names_are_unique_per_write() {
+        // Two concurrent saves to one path used to share a single
+        // `<name>.tmp` file and truncate each other: temp names must
+        // never repeat, even back to back on one thread.
+        let path = Path::new("/tmp/Data.hlx");
+        let first = unique_tmp_path(path);
+        let second = unique_tmp_path(path);
+        assert_ne!(first, second, "two writes must not share a temp file");
+        assert_ne!(first, path.with_file_name("Data.hlx.tmp"), "no write uses the old fixed temp name");
+        assert_eq!(first.parent(), Some(Path::new("/tmp")), "the temp stays beside its target");
     }
 
     // BUG-REPORT Round 2 Issue 1: the shell's Keynote script is its own

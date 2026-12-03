@@ -144,6 +144,11 @@ fn prune_backups(dir: &Path, now: u64) {
                 if !is_valid_key(stem) || !meta_path(dir, stem).exists() {
                     let _ = fs::remove_file(entry.path());
                 }
+            } else if name.contains(".tmp-") {
+                // A leftover temp from a crashed `write_atomic`: the
+                // unique temp name (`<name>.tmp-<pid>-<n>`) is never
+                // reused, so nothing will ever rename it into place.
+                let _ = fs::remove_file(entry.path());
             }
             continue;
         };
@@ -163,15 +168,20 @@ fn prune_backups(dir: &Path, now: u64) {
 
 /// Writes bytes to a temp file in the same directory and renames it over
 /// the target, so a crash mid-write leaves the old file, never half of one.
-/// The temp name keeps its own suffix (`.hlx.tmp`, `.json.tmp`), so the
-/// prune never mistakes it for an orphan snapshot.
+/// The temp name is unique per write (pid + counter, see
+/// `crate::unique_tmp_path`): two concurrent backups of one project used
+/// to share a single `<name>.tmp` file and truncate each other. The
+/// parent directory is synced after the rename, so the rename itself
+/// survives a power cut. A leftover temp is never a snapshot name, so the
+/// prune never mistakes it for an orphan — and removes it as stale.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let tmp = path.with_file_name(format!("{}.tmp", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
+    let tmp = crate::unique_tmp_path(path);
     fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
     if let Err(e) = fs::rename(&tmp, path) {
         let _ = fs::remove_file(&tmp);
         return Err(e.to_string());
     }
+    crate::sync_parent_dir(path);
     Ok(())
 }
 
@@ -398,6 +408,10 @@ mod tests {
         // An orphan snapshot with no sidecar: a crash mid-write.
         let orphan_key = backup_key("file:/Orphan.hlx");
         fs::write(snapshot_path(&dir, &orphan_key), b"orphan").expect("orphan snapshot");
+        // A leftover temp from a crashed write: the unique temp name is
+        // never reused, so nothing will ever rename it into place.
+        let stale_tmp = dir.join(format!("{}.hlx.tmp-{}-0", backup_key("file:/Crashed.hlx"), std::process::id()));
+        fs::write(&stale_tmp, b"partial").expect("stale temp");
         // A fresh backup, written through the real path, survives.
         write_backup(&data, "file:/Fresh.hlx", "Fresh.hlx", None, b"fresh").expect("fresh write");
         let list = list_backups(&data).expect("list");
@@ -406,6 +420,7 @@ mod tests {
         assert!(!snapshot_path(&dir, &stale_key).exists(), "the stale snapshot should be pruned");
         assert!(!meta_path(&dir, &stale_key).exists(), "the stale sidecar should be pruned");
         assert!(!snapshot_path(&dir, &orphan_key).exists(), "the orphan snapshot should be pruned");
+        assert!(!stale_tmp.exists(), "the leftover temp should be pruned");
         cleanup(&data);
     }
 
