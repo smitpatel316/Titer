@@ -57340,6 +57340,45 @@ check(
   );
 });
 
+// Sweep baseline: the JS scan regex-scanned raw file text, so a plugin
+// that merely MENTIONED a forbidden call in a message, a note, or a
+// comment failed the gate — the same defect class the R scan fixed in
+// the 2.0.17 L6 follow-ups (stripRStringsAndComments). The JS scan now
+// strips strings/comments first, mirroring the R scan.
+check(
+  "sweep-baseline: gate patterns no longer match inside JS string literals, comments and template text",
+  () => {
+  for (const code of [
+    'message("call fetch( to load")',
+    'const note = "never use eval( here";',
+    "// fetch(url) is how this loads",
+    '/* new Function("x") is banned */',
+    "const msg = `use fetch( to load`;",
+    "const msg = 'eval( is dangerous';",
+  ]) {
+    strictEqual(scanPluginJsCode(code, "index.js", ["read-table"]).length, 0, `${code} must pass (string/comment, not code)`);
+  }
+  // A multi-line string is blanked line-for-line, so a real call after
+  // it still reports its own line — and only itself.
+  const multi = scanPluginJsCode('const msg = "line one\nfetch( still a string";\nconst r = await fetch(url);', "index.js", ["read-table"]);
+  strictEqual(multi.length, 1, "only the real fetch() call must be found");
+  strictEqual(multi[0]?.line, 3, "the real call must report line 3");
+  // True positives are preserved: real calls still trip — including
+  // inside a template interpolation (that IS code), and the module
+  // specifiers the specifier patterns match are preserved.
+  for (const code of [
+    "const f = eval(code);",
+    "const f = new Function('x', 'return x');",
+    'const cp = require("child_process");',
+    'import fs from "node:fs";',
+    'import { invoke } from "@tauri-apps/api/core";',
+    "const r = await fetch(url);",
+    "const msg = `result: ${await fetch(url)}`;",
+  ]) {
+    ok(scanPluginJsCode(code, "index.js", ["read-table"]).length > 0, `${code} must still be caught`);
+  }
+});
+
 check("m3 gates: child_process and direct fs access are caught", () => {
   const procHits = scanPluginJsCode('const cp = require("child_process");', "index.js", ["read-table"]);
   ok(procHits.some((f) => f.severity === "error" && f.pattern.includes("child_process")));
@@ -63381,6 +63420,27 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
   deepStrictEqual(imported.populations, pops, "Gating-ML import must restore the exact tree");
   // A Gating-ML file with an unknown gate type is refused, not half-read.
   throws(() => gatingMod.importGatingMl(xml.replaceAll("RectangleGate", "SplineGate")), /unknown|unsupported/i, "an unknown Gating-ML gate must be refused");
+  // Sweep baseline: malformed gate geometry used to import silently as
+  // NaN (Number() of a missing / non-numeric attribute), and boolean
+  // gates with the wrong arity imported fine — then evaluated to
+  // "nothing passes" or threw a raw TypeError out of the resolver.
+  throws(() => gatingMod.importGatingMl(xml.replace(' gating:max="262144"', "")), /must be a finite number/i, "a RectangleGate missing gating:max must be refused");
+  throws(() => gatingMod.importGatingMl(xml.replace('gating:min="4000"', 'gating:min="abc"')), /must be a finite number/i, "a RangeGate with a non-numeric bound must be refused");
+  const oneEntryRow = xml.replace(/<gating:row>(<gating:entry[^/]*\/>)(<gating:entry[^/]*\/>)<\/gating:row>/, "<gating:row>$1</gating:row>");
+  throws(() => gatingMod.importGatingMl(oneEntryRow), /must be a finite number/i, "an EllipsoidGate row with fewer than two entries must be refused");
+  throws(() => gatingMod.importGatingMl(xml.replace('<gating:gateReference gating:ref="q2"/>', "")), /takes exactly one/i, "a BooleanGate not with no references must be refused");
+  throws(
+    () => gatingMod.importGatingMl(xml.replace('<gating:gateReference gating:ref="q2"/>', '<gating:gateReference gating:ref="q2"/><gating:gateReference gating:ref="q1"/>')),
+    /takes exactly one/i,
+    "a BooleanGate not with two references must be refused",
+  );
+  throws(() => gatingMod.importGatingMl(xml.replace('<gating:gateReference gating:ref="poly"/>', "")), /at least two/i, "a BooleanGate and with one reference must be refused");
+  // The shared validator refuses degenerate booleans too, so a tree
+  // built any other way cannot smuggle one in.
+  const badNot: FlowPopulationRef = { id: "bad", name: "Bad", parentId: "root", predicate: { kind: "boolean", op: "not", populationIds: [] } };
+  throws(() => gatingMod.validateGatingTree([...pops, badNot]), /NOT takes exactly one/, "validateGatingTree must refuse a NOT over zero populations");
+  const badOr: FlowPopulationRef = { id: "bad", name: "Bad", parentId: "root", predicate: { kind: "boolean", op: "or", populationIds: ["rect"] } };
+  throws(() => gatingMod.validateGatingTree([...pops, badOr]), /need at least two/, "validateGatingTree must refuse an OR over one population");
 
   // 6. Gating-tree edits: create / rename / delete / reparent.
   const tree = gatingMod.createPopulation(pops, { id: "extra", name: "Extra", parentId: "rect", predicate: { kind: "range", param: "CD8", max: 500 } });
@@ -63408,6 +63468,18 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
   strictEqual(dot.data.length, 2, "a highlighted dot plot must carry the base trace plus the highlight trace");
   ok(JSON.stringify(dot.data).includes("Rect CD4+ CD8-"), "the highlight trace must name the population");
   ok(Array.isArray((dot.layout as { shapes?: unknown[] }).shapes) && (dot.layout as { shapes: unknown[] }).shapes.length === 1, "the overlay must carry one gate shape");
+  // Sweep baseline: the quadrant overlay drew only the vertical divider
+  // — the horizontal line at yThreshold was never emitted.
+  const quadDot = buildFlowDotPlot({
+    sampleId: FLOW_FIXTURE_SAMPLE_ID,
+    xParam: "CD4",
+    yParam: "CD8",
+    gateOverlay: [pops[4].predicate!],
+  });
+  const quadShapes = (quadDot.layout as { shapes?: Record<string, unknown>[] }).shapes ?? [];
+  strictEqual(quadShapes.length, 2, "a quadrant overlay must carry both divider lines");
+  ok(quadShapes.some((s) => s.type === "line" && s.x0 === 1000 && s.x1 === 1000 && s.yref === "paper"), "the vertical divider must sit at xThreshold, full height");
+  ok(quadShapes.some((s) => s.type === "line" && s.y0 === 1000 && s.y1 === 1000 && s.xref === "paper"), "the horizontal divider must sit at yThreshold, full width");
   storeMod.setFlowStoreBackend(new storeMod.InMemoryFlowStore());
 
   // 8. The MCP slice: three gating tools in the flow allowlist group.
@@ -63459,6 +63531,19 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
     setFlowEnabled(false);
   }
   strictEqual(isFlowEnabled(), false, "the pin must leave the flow toggle off");
+});
+
+// Sweep baseline: the gating-tree panel labelled every quadrant
+// "(x ≥ xThreshold, y ≥ yThreshold)" — wrong on the x side for Q2/Q3
+// and on the y side for Q3/Q4. The label must follow the predicate
+// itself (gating.ts evaluatePredicate): Q1 x≥ y≥, Q2 x< y≥, Q3 x< y<,
+// Q4 x≥ y<. predicateLabel is not exported, so this pins the source
+// the same way the viewer-overlay pins above do.
+check("sweep-baseline: the gating-tree panel labels each quadrant with its own inequalities", () => {
+  const panelSrc = readFileSync("src/flow/gating-panel.tsx", "utf8");
+  ok(panelSrc.includes('predicate.quadrant === "Q1" || predicate.quadrant === "Q4"'), "the x inequality must be ≥ for Q1/Q4 and < for Q2/Q3");
+  ok(panelSrc.includes('predicate.quadrant === "Q1" || predicate.quadrant === "Q2"'), "the y inequality must be ≥ for Q1/Q2 and < for Q3/Q4");
+  ok(!panelSrc.includes("≥ ${predicate.xThreshold}, ${predicate.yParam} ≥"), "the old always-≥ label must be gone");
 });
 
 // ── FlowJo track, F3 (wsp) ──────────────────────────────────────────────
@@ -64393,6 +64478,34 @@ check(
     );
   },
 );
+
+// Sweep baseline: the 25 MB cap was enforced AFTER `res.arrayBuffer()`
+// buffered the whole response, so the memory the cap exists to protect
+// was already spent. The cap is now enforced while streaming: the
+// reader is cancelled the moment a chunk would pass it.
+check("sweep-baseline: host fetch enforces the 25 MB cap while streaming, not after buffering the whole body", async () => {
+  const { createHostFetchHandler, HOST_FETCH_MAX_BODY_BYTES } = await import("../src/plugins/host-fetch");
+  const chunk = new Uint8Array(1024 * 1024).fill(1);
+  const chunks = 40;
+  let sent = 0;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (sent >= chunks) {
+        controller.close();
+        return;
+      }
+      sent++;
+      controller.enqueue(chunk);
+    },
+  });
+  const fetchStreaming = createHostFetchHandler({
+    allowedOrigins: ["https://labforge.smitpatel.net"],
+    fetchImpl: (async () => new Response(stream, { status: 200 })) as typeof fetch,
+  });
+  await rejects(fetchStreaming("titer.fetch", { url: "https://labforge.smitpatel.net/huge-stream" }), /larger than 25 MB/);
+  ok(sent < chunks, `the reader must stop once the cap is passed, not drain the whole stream (sent ${sent} of ${chunks} chunks)`);
+  ok(sent * chunk.length > HOST_FETCH_MAX_BODY_BYTES, "the cap must trip only once the streamed bytes pass it");
+});
 
 // ── 2.0.17 L1 (zero-grants trap), part 2: denials are not network errors ─
 // A plugin enabled with zero grants fails its first capability call —

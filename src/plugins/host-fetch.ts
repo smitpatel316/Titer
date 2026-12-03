@@ -25,8 +25,9 @@
 // A non-2xx status is NOT an error here: the result is returned as-is
 // and the plugin turns it into its own failure with the server's
 // message. Only a transport failure (DNS, refused, timeout) throws.
-// The body is capped (25 MB) so a malicious response cannot exhaust
-// the app's memory; the cap is a plain error, never a silent truncate.
+// The body is capped (25 MB), enforced while the body streams, so a
+// malicious response cannot exhaust the app's memory; the cap is a
+// plain error, never a silent truncate.
 //
 // ── Body shapes ──────────────────────────────────────────────────────────
 //   string           → sent as-is, no Content-Type added.
@@ -404,6 +405,45 @@ export interface HostFetchOptions {
   timeoutMs?: number;
 }
 
+/** Read a response body in chunks, enforcing the cap WHILE streaming:
+ *  the old `res.arrayBuffer()` buffered the whole body first and only
+ *  then checked the cap, so a malicious 25 MB+ response had already
+ *  spent the memory the cap exists to protect. Chunks are accumulated
+ *  only up to the cap; the moment a chunk would pass it the reader is
+ *  cancelled and the cap error throws. A null body (204 / HEAD) reads
+ *  as empty. */
+async function readCappedBody(res: Response, origin: string): Promise<ArrayBuffer> {
+  const stream = res.body;
+  if (stream === null) return new ArrayBuffer(0);
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done || value === undefined) break;
+      total += value.byteLength;
+      if (total > HOST_FETCH_MAX_BODY_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw plainError(`The response from “${origin}” is larger than 25 MB, so the download was stopped before it was fully read.`);
+      }
+      chunks.push(value);
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.includes("larger than 25 MB")) throw err;
+    throw plainError(`The response from “${origin}” could not be read.`);
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out.buffer;
+}
+
 /**
  * Build the `titer.fetch` host handler for one plugin. The allowlist is
  * bound at construction from the plugin's declared hosts — a call can
@@ -450,15 +490,7 @@ export function createHostFetchHandler(options: HostFetchOptions): PluginHostHan
     } finally {
       clearTimeout(timer);
     }
-    let bytes: ArrayBuffer;
-    try {
-      bytes = await res.arrayBuffer();
-    } catch {
-      throw plainError(`The response from “${origin}” could not be read.`);
-    }
-    if (bytes.byteLength > HOST_FETCH_MAX_BODY_BYTES) {
-      throw plainError(`The response from “${origin}” is larger than 25 MB, so it was not read.`);
-    }
+    const bytes = await readCappedBody(res, origin);
     const contentType = res.headers.get("content-type") ?? "";
     if (responseType === "arraybuffer") {
       return { status: res.status, body: arrayBufferToBase64(bytes), bodyEncoding: "base64" } as HostFetchResult;

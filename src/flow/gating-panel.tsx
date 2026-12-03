@@ -49,8 +49,13 @@ function predicateLabel(predicate: FlowPopulationPredicate | undefined): string 
       return `polygon ${predicate.xParam} × ${predicate.yParam} (${predicate.vertices.length} vertices)`;
     case "ellipse":
       return `ellipse ${predicate.xParam} × ${predicate.yParam}`;
-    case "quadrant":
-      return `${predicate.quadrant} (${predicate.xParam} ≥ ${predicate.xThreshold}, ${predicate.yParam} ≥ ${predicate.yThreshold})`;
+    case "quadrant": {
+      // The inequalities follow the predicate itself (gating.ts):
+      // Q1 is x≥, y≥; Q2 x<, y≥; Q3 x<, y<; Q4 x≥, y<.
+      const xOp = predicate.quadrant === "Q1" || predicate.quadrant === "Q4" ? "≥" : "<";
+      const yOp = predicate.quadrant === "Q1" || predicate.quadrant === "Q2" ? "≥" : "<";
+      return `${predicate.quadrant} (${predicate.xParam} ${xOp} ${predicate.xThreshold}, ${predicate.yParam} ${yOp} ${predicate.yThreshold})`;
+    }
     case "boolean":
       return `${predicate.op} (${predicate.populationIds.join(", ")})`;
   }

@@ -238,31 +238,32 @@ const pick = <T>(values: Float32Array, idx: Uint32Array): T[] => {
   return out as T[];
 };
 
-/** One gate predicate as a Plotly layout shape (seq 450, F3), or null
- *  when the predicate has no 2-D geometry on this plot (range / boolean
- *  gates, or a gate on other parameters). Rects are native rects;
- *  polygons and ellipses are SVG paths (ellipses sampled at 64 points,
- *  rotation applied); quadrants are full-height / full-width divider
- *  lines at the thresholds. */
+/** One gate predicate as Plotly layout shapes (seq 450, F3) — usually
+ *  one; a quadrant gate is two divider lines, one per threshold — or an
+ *  empty list when the predicate has no 2-D geometry on this plot
+ *  (range / boolean gates, or a gate on other parameters). Rects are
+ *  native rects; polygons and ellipses are SVG paths (ellipses sampled
+ *  at 64 points, rotation applied); quadrants are full-height /
+ *  full-width divider lines at the thresholds. */
 export function gateShapeForPredicate(
   predicate: FlowPopulationPredicate,
   xParam: string,
   yParam: string,
-): Record<string, unknown> | null {
+): Record<string, unknown>[] {
   const line = { color: "#ef4444", width: 2 };
   const fill = "rgba(239,68,68,0.05)";
   switch (predicate.kind) {
     case "rect": {
-      if (predicate.xParam !== xParam || predicate.yParam !== yParam) return null;
-      return { type: "rect", x0: predicate.xMin, y0: predicate.yMin, x1: predicate.xMax, y1: predicate.yMax, xref: "x", yref: "y", line, fillcolor: fill };
+      if (predicate.xParam !== xParam || predicate.yParam !== yParam) return [];
+      return [{ type: "rect", x0: predicate.xMin, y0: predicate.yMin, x1: predicate.xMax, y1: predicate.yMax, xref: "x", yref: "y", line, fillcolor: fill }];
     }
     case "polygon": {
-      if (predicate.xParam !== xParam || predicate.yParam !== yParam) return null;
+      if (predicate.xParam !== xParam || predicate.yParam !== yParam) return [];
       const path = predicate.vertices.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x},${y}`).join(" ") + " Z";
-      return { type: "path", path, xref: "x", yref: "y", line, fillcolor: fill };
+      return [{ type: "path", path, xref: "x", yref: "y", line, fillcolor: fill }];
     }
     case "ellipse": {
-      if (predicate.xParam !== xParam || predicate.yParam !== yParam) return null;
+      if (predicate.xParam !== xParam || predicate.yParam !== yParam) return [];
       const theta = ((predicate.rotation ?? 0) * Math.PI) / 180;
       const cos = Math.cos(theta);
       const sin = Math.sin(theta);
@@ -275,23 +276,35 @@ export function gateShapeForPredicate(
         const y = predicate.cy + px * sin + py * cos;
         points.push(`${k === 0 ? "M" : "L"}${x},${y}`);
       }
-      return { type: "path", path: points.join(" ") + " Z", xref: "x", yref: "y", line, fillcolor: fill };
+      return [{ type: "path", path: points.join(" ") + " Z", xref: "x", yref: "y", line, fillcolor: fill }];
     }
     case "quadrant": {
-      if (predicate.xParam !== xParam || predicate.yParam !== yParam) return null;
-      return {
-        type: "line",
-        x0: predicate.xThreshold,
-        x1: predicate.xThreshold,
-        y0: 0,
-        y1: 1,
-        xref: "x",
-        yref: "paper",
-        line,
-      };
+      if (predicate.xParam !== xParam || predicate.yParam !== yParam) return [];
+      return [
+        {
+          type: "line",
+          x0: predicate.xThreshold,
+          x1: predicate.xThreshold,
+          y0: 0,
+          y1: 1,
+          xref: "x",
+          yref: "paper",
+          line,
+        },
+        {
+          type: "line",
+          x0: 0,
+          x1: 1,
+          y0: predicate.yThreshold,
+          y1: predicate.yThreshold,
+          xref: "paper",
+          yref: "y",
+          line,
+        },
+      ];
     }
     default:
-      return null;
+      return [];
   }
 }
 
@@ -301,9 +314,7 @@ export function gateShapesForPredicates(
   xParam: string,
   yParam: string,
 ): Record<string, unknown>[] {
-  return predicates
-    .map((p) => gateShapeForPredicate(p, xParam, yParam))
-    .filter((s): s is Record<string, unknown> => s !== null);
+  return predicates.flatMap((p) => gateShapeForPredicate(p, xParam, yParam));
 }
 
 /** Dot plot: WebGL scattergl, density-aware by construction — the capped

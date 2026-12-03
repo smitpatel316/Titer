@@ -192,7 +192,7 @@ export function setPopulationPredicate(
 }
 
 /** Validate a whole tree: unique ids, known parents, no cycles, boolean
- *  references resolve. Throws on the first problem. */
+ *  references resolve, boolean arity. Throws on the first problem. */
 export function validateGatingTree(populations: readonly FlowPopulationRef[]): void {
   assertUniqueIds(populations);
   const byId = new Map(populations.map((p) => [p.id, p]));
@@ -201,6 +201,13 @@ export function validateGatingTree(populations: readonly FlowPopulationRef[]): v
       throw new Error(`Population "${pop.name}" has unknown parent "${pop.parentId}".`);
     }
     if (pop.predicate?.kind === "boolean") {
+      const n = pop.predicate.populationIds.length;
+      if (pop.predicate.op === "not" && n !== 1) {
+        throw new Error(`Population "${pop.name}" uses NOT over ${n} populations — NOT takes exactly one.`);
+      }
+      if (pop.predicate.op !== "not" && n < 2) {
+        throw new Error(`Population "${pop.name}" uses ${pop.predicate.op.toUpperCase()} over ${n} populations — AND / OR need at least two.`);
+      }
       for (const refId of pop.predicate.populationIds) {
         if (!byId.has(refId)) throw new Error(`Population "${pop.name}" references unknown population "${refId}".`);
       }
@@ -388,6 +395,18 @@ function dimensionName(dim: XmlElement): string {
   return name;
 }
 
+/** Parse a Gating-ML number attribute: a missing or non-numeric value is
+ *  refused, never half-read. The export side's `num()` throws on
+ *  non-finite for the same reason — a NaN bound imports silently and
+ *  then matches nothing, since NaN comparisons are always false. */
+function finiteNumber(raw: string | undefined, what: string): number {
+  const value = raw === undefined ? NaN : Number(raw);
+  if (!Number.isFinite(value)) {
+    throw new Error(`${what} must be a finite number — a missing or non-numeric gate coordinate is refused, never half-read.`);
+  }
+  return value;
+}
+
 function gatePredicate(el: XmlElement): FlowPopulationPredicate {
   const dims = childrenOf(el, "gating:dimension");
   switch (el.tag) {
@@ -399,16 +418,16 @@ function gatePredicate(el: XmlElement): FlowPopulationPredicate {
       return {
         kind: "range",
         param: dimensionName(dim),
-        ...(min !== undefined ? { min: Number(min) } : {}),
-        ...(max !== undefined ? { max: Number(max) } : {}),
+        ...(min !== undefined ? { min: finiteNumber(min, "RangeGate gating:min") } : {}),
+        ...(max !== undefined ? { max: finiteNumber(max, "RangeGate gating:max") } : {}),
       };
     }
     case "gating:RectangleGate": {
       if (dims.length < 2) throw new Error("A RectangleGate needs two dimensions.");
-      const xMin = Number(attr(dims[0], "gating:min"));
-      const xMax = Number(attr(dims[0], "gating:max"));
-      const yMin = Number(attr(dims[1], "gating:min"));
-      const yMax = Number(attr(dims[1], "gating:max"));
+      const xMin = finiteNumber(attr(dims[0], "gating:min"), "RectangleGate x gating:min");
+      const xMax = finiteNumber(attr(dims[0], "gating:max"), "RectangleGate x gating:max");
+      const yMin = finiteNumber(attr(dims[1], "gating:min"), "RectangleGate y gating:min");
+      const yMax = finiteNumber(attr(dims[1], "gating:max"), "RectangleGate y gating:max");
       return { kind: "rect", xParam: dimensionName(dims[0]), yParam: dimensionName(dims[1]), xMin, xMax, yMin, yMax };
     }
     case "gating:PolygonGate": {
@@ -416,7 +435,7 @@ function gatePredicate(el: XmlElement): FlowPopulationPredicate {
       const vertices: [number, number][] = childrenOf(el, "gating:vertex").map((v) => {
         const coords = childrenOf(v, "gating:coordinate");
         if (coords.length < 2) throw new Error("A PolygonGate vertex needs two coordinates.");
-        return [Number(attr(coords[0], "data-type:value")), Number(attr(coords[1], "data-type:value"))] as [number, number];
+        return [finiteNumber(attr(coords[0], "data-type:value"), "PolygonGate vertex x data-type:value"), finiteNumber(attr(coords[1], "data-type:value"), "PolygonGate vertex y data-type:value")] as [number, number];
       });
       if (vertices.length < 3) throw new Error("A PolygonGate needs at least 3 vertices.");
       return { kind: "polygon", xParam: dimensionName(dims[0]), yParam: dimensionName(dims[1]), vertices };
@@ -428,7 +447,9 @@ function gatePredicate(el: XmlElement): FlowPopulationPredicate {
       if (meanCoords.length < 2) throw new Error("An EllipsoidGate needs a two-coordinate mean.");
       const rows = childrenOf(childrenOf(el, "gating:covariance-matrix")[0] ?? { tag: "", attrs: {}, children: [] }, "gating:row");
       if (rows.length < 2) throw new Error("An EllipsoidGate needs a 2x2 covariance matrix.");
-      const entries = rows.map((r) => childrenOf(r, "gating:entry").map((e) => Number(attr(e, "data-type:value"))));
+      // A row with fewer than two entries would leave cxy / cyy NaN
+      // (Number(undefined)) and silently import a degenerate ellipse.
+      const entries = rows.map((r) => childrenOf(r, "gating:entry").map((e) => finiteNumber(attr(e, "data-type:value"), "EllipsoidGate covariance data-type:value")));
       const cxx = entries[0][0];
       const cxy = entries[0][1];
       const cyy = entries[1][1];
@@ -446,8 +467,8 @@ function gatePredicate(el: XmlElement): FlowPopulationPredicate {
         kind: "ellipse",
         xParam: dimensionName(dims[0]),
         yParam: dimensionName(dims[1]),
-        cx: Number(attr(meanCoords[0], "data-type:value")),
-        cy: Number(attr(meanCoords[1], "data-type:value")),
+        cx: finiteNumber(attr(meanCoords[0], "data-type:value"), "EllipsoidGate mean x data-type:value"),
+        cy: finiteNumber(attr(meanCoords[1], "data-type:value"), "EllipsoidGate mean y data-type:value"),
         rx,
         ry,
         ...(Math.abs(rotation) > 1e-9 ? { rotation } : {}),
@@ -465,8 +486,8 @@ function gatePredicate(el: XmlElement): FlowPopulationPredicate {
         kind: "quadrant",
         xParam: dimensionName(dims[0]),
         yParam: dimensionName(dims[1]),
-        xThreshold: Number(attr(dividers[0], "gating:value")),
-        yThreshold: Number(attr(dividers[1], "gating:value")),
+        xThreshold: finiteNumber(attr(dividers[0], "gating:value"), "QuadrantGate x gating:value"),
+        yThreshold: finiteNumber(attr(dividers[1], "gating:value"), "QuadrantGate y gating:value"),
         quadrant,
       };
     }
@@ -479,6 +500,20 @@ function gatePredicate(el: XmlElement): FlowPopulationPredicate {
         return ref;
       });
       const op = opEl.tag === "gating:and" ? "and" : opEl.tag === "gating:or" ? "or" : "not";
+      // Boolean arity is enforced here and in `validateGatingTree`
+      // (the shared validator) — the other construction paths
+      // (`readPredicate` in sample.ts, the MCP job-arg validation)
+      // already refuse these, and the Gating-ML path was the outlier:
+      // a `not` with no refs threw a raw TypeError out of
+      // `resolvePopulationIndices` (`sets[0].has` on undefined), a
+      // `not` with two refs silently ignored all but the first, and an
+      // `and` / `or` with one ref degenerated to that one population.
+      if (op === "not" && refs.length !== 1) {
+        throw new Error(`A BooleanGate "not" takes exactly one gate reference (got ${refs.length}).`);
+      }
+      if (op !== "not" && refs.length < 2) {
+        throw new Error(`A BooleanGate "${op}" needs at least two gate references (got ${refs.length}).`);
+      }
       return { kind: "boolean", op, populationIds: refs };
     }
     default:
