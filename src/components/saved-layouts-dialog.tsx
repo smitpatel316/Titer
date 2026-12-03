@@ -75,6 +75,15 @@ export function SavedLayoutsDialog() {
                     <Input
                       value={renameDraft}
                       onChange={(e) => setRenameDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key !== "Enter") return;
+                        // Enter renames this layout — it must not bubble
+                        // to the dialog and save a new layout instead.
+                        e.stopPropagation();
+                        if (!renameDraft.trim()) return;
+                        renameLayout(layout.id, renameDraft.trim());
+                        setRenamingId(null);
+                      }}
                       autoFocus
                       aria-label="Layout name"
                     />

@@ -63,9 +63,13 @@ export function Dialog({
         if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) onClose?.();
       }}
       onKeyDown={(e) => {
-        // A focused button takes Return itself (Cancel cancels).
+        // A focused button takes Return itself (Cancel cancels). A
+        // textarea takes Return as a newline — it must never fire the
+        // dialog's default action (the Run Script editor is a textarea
+        // inside a dialog whose Return runs the script).
         if (!onReturn || e.key !== "Enter" || e.nativeEvent.isComposing) return;
         if (e.target instanceof HTMLButtonElement) return;
+        if (e.target instanceof HTMLTextAreaElement) return;
         e.preventDefault();
         onReturn();
       }}
