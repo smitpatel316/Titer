@@ -706,6 +706,7 @@ import {
   smoothValues,
 } from "../src/stats/xy/smooth-differentiate-integrate";
 import { evaluateUserEquation, parseCustomParameters, parseUserEquation } from "../src/stats/xy/user-defined";
+import { evaluatePlotFunction, plotFunctionParams } from "../src/stats/xy/plot-function";
 import {
   MONTE_CARLO_NONLINEAR_MODELS,
   defaultNonlinearParameter,
@@ -1143,6 +1144,47 @@ check("a gallery thumbnail scales the longest side to the card and never upscale
   throws(() => galleryThumbnail(0, 100), /positive/);
   throws(() => galleryThumbnail(100, -5), /positive/);
   throws(() => galleryThumbnail(100, 100, 0), /positive/);
+});
+
+// O2 (Plane 636, seq 229 remainder): the batch library in src/lib/gallery.ts
+// must have a production caller — a UI entry point, not just pin-tested
+// functions. The Gallery view is it: it renders a thumbnail per graph and
+// offers Rename / Duplicate / Resize / Palette / Highlight / Print / Export
+// on the ticked graphs, and the View menu opens it.
+check("O2: the Gallery view wires the batch library to Rename/Duplicate/Resize/Palette/Highlight/Print/Export", () => {
+  const view = readFileSync("src/components/gallery-view.tsx", "utf8");
+  for (const fn of [
+    "galleryBatchRename",
+    "applyGalleryResize",
+    "applyGalleryPalette",
+    "galleryBatchHighlight",
+    "galleryBatchPrint",
+    "galleryExportPlan",
+    "galleryThumbnail",
+  ])
+    ok(view.includes(fn), `gallery-view.tsx must call ${fn}`);
+  for (const label of ["Rename…", "Duplicate", "Resize…", "Palette…", "Highlight…", "Print…", "Export…"])
+    ok(view.includes(label), `the Gallery must offer a ${label} action`);
+  ok(view.includes("<img"), "a gallery card must render its thumbnail as an image");
+  // Duplicate goes through the store action, which calls galleryBatchDuplicate.
+  ok(view.includes("duplicateGalleryGraphs"), "the Gallery's Duplicate button must call duplicateGalleryGraphs");
+  const store = readFileSync("src/store/use-project-store.tsx", "utf8");
+  ok(
+    store.includes("galleryBatchDuplicate") && store.includes("duplicateGalleryGraphs: (ids) =>"),
+    "the store's duplicateGalleryGraphs action must call galleryBatchDuplicate",
+  );
+  // The view is reachable: the View menu toggles the gallery layout, and the
+  // workspace renders GalleryView when it is on.
+  const menu = readFileSync("src/app-menu.ts", "utf8");
+  ok(
+    menu.includes('text: "Gallery"') && menu.includes("setLayout({ gallery: !gallery })"),
+    "the View menu must toggle the gallery layout",
+  );
+  const workspace = readFileSync("src/components/workspace.tsx", "utf8");
+  ok(
+    workspace.includes("GalleryView") && workspace.includes("if (gallery)"),
+    "the workspace must render GalleryView when the gallery layout is on",
+  );
 });
 
 check("gallery batch rename renames the selected graphs and skips blanks and unknowns", () => {
@@ -24087,6 +24129,80 @@ check("a Keynote export is not a file build — it is made in Keynote itself (Ke
   );
 });
 
+// Seq 553: the Keynote handoff wedged "running" after its osascript exited —
+// Command::output() waits for the stdout/stderr pipes to hit EOF, which
+// never comes while a child Keynote spawned keeps an inherited descriptor
+// open. The shell must wait for osascript's process status instead, with
+// stdin/stdout nulled and stderr to a file, on both send paths.
+check("seq 553: the Keynote handoff waits for osascript to exit, not for its pipes to close", () => {
+  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  const fnAt = mainRs.indexOf("fn run_keynote_script(");
+  ok(fnAt !== -1, "main.rs must define run_keynote_script");
+  const body = mainRs.slice(fnAt, mainRs.indexOf("\n}\n", fnAt));
+  ok(body.length > 0, "run_keynote_script must have a body to inspect");
+  ok(body.includes(".status()"), "run_keynote_script must wait with .status()");
+  ok(!body.includes(".output()"), "run_keynote_script must not use .output()");
+  ok(body.includes("Stdio::null()"), "osascript's stdin/stdout must be nulled, not piped");
+  ok(body.includes("stderr(error_file)"), "osascript's stderr must go to a file, not a pipe");
+  ok(
+    mainRs.includes("do not use Command::output()"),
+    "the reason must stay documented next to the call, so the next reader doesn't \"fix\" it back",
+  );
+  // Both Keynote sends go through it: the single-image send and the
+  // Gallery multi-image send.
+  const calls = mainRs.split("run_keynote_script(&applescript)").length - 1;
+  strictEqual(calls, 2, `both send_to_keynote paths must use run_keynote_script, found ${calls}`);
+});
+
+// Seq 551 (P0 velocity): scoped gates, Cargo fail-fast, a shared build claim,
+// and local test caching — the four pieces, each pinned to the script that
+// provides it, so a future edit dropping one fails here instead of silently
+// slowing every lane.
+check("seq 551: the scoped gate runs named legs with cargo first, a shared claim, and local caching", () => {
+  const gate = readFileSync("scripts/scoped-gate.mjs", "utf8");
+  for (const leg of [
+    "types",
+    "checks",
+    "cloud",
+    "prism",
+    "prism-write",
+    "pzfx-write",
+    "reference",
+    "parity",
+    "packages",
+    "mcp-coverage",
+    "sample-size",
+    "workflows",
+    "converter",
+    "cargo-check",
+    "cargo-test",
+  ])
+    ok(gate.includes(`"${leg}"`), `the scoped gate must offer the ${leg} leg`);
+  // Cargo fail-fast: the native legs run before the TypeScript legs, so a
+  // Rust failure stops the gate before the slow legs start.
+  ok(
+    gate.includes("const order = [...heavy, ...selected.filter((name) => !native.includes(name))]"),
+    "the scoped gate must run the cargo legs before the other legs",
+  );
+  ok(gate.includes('const native = ["cargo-check", "cargo-test"]'), "cargo-check and cargo-test must be the native legs");
+  // Shared build claim: one lock directory, taken with mkdir, released in a
+  // finally — parallel worktrees on one machine serialize their cargo.
+  ok(gate.includes("TITER_HEAVY_GATE_CLAIM"), "the scoped gate must honour TITER_HEAVY_GATE_CLAIM");
+  ok(gate.includes("mkdirSync(lock)"), "the claim must be taken by creating the lock directory");
+  ok(gate.includes("rmdirSync(lock)"), "the claim must be released when the gate finishes");
+  // Local test caching: receipts for the deterministic legs, bound to the
+  // commit, the installed lockfile and the Node runtime.
+  ok(gate.includes("TITER_SCOPED_GATE_CACHE"), "the scoped gate must honour TITER_SCOPED_GATE_CACHE");
+  ok(
+    gate.includes('const cacheable = new Set(["workflows", "converter"])'),
+    "only the deterministic legs may reuse a cached result",
+  );
+  ok(gate.includes("createHash"), "a cache receipt must be bound to a fingerprint");
+  ok(gate.includes("reused a passing result"), "a reused leg must say so");
+  const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { scripts?: Record<string, string> };
+  strictEqual(pkg.scripts?.["gate:scope"], "node scripts/scoped-gate.mjs");
+});
+
 check("a multi-graph Word export holds every graph under its own title (Office)", async () => {
   const png = testPng(600, 300);
   const bytes = await buildOfficeDocumentMulti("word", [
@@ -36203,6 +36319,88 @@ check("plot a function wizard asks for the equation, range and each curve's para
   }
 });
 
+// H24 (Plane 636): the Plot a Function wizard's Equation field rejected every
+// equation — its `text` question had no `parse`, so analysis-wizard.tsx fell
+// back to parseUnknowns, the comma-separated-numbers validator, and even the
+// dialog's own example "Y = A*exp(-k*X) + C" failed with `"…" is not a number`.
+// The field must validate with the equation parser instead, and a
+// parameter-less equation (constants only) must plot: Y = 2*X+3 gives
+// Y = 3, 7, 13 at X = 0, 2, 5 (Prism's values).
+check("H24: the Plot a Function wizard accepts a user-defined equation, including one with no parameters", async () => {
+  const empty: TableData = { columns: ["Title", "X", "Y1"], rows: [] };
+  const table = readTable(empty);
+  const wizard = WIZARDS["plot-function"]!;
+  const questions = (a: Answers) => wizard.questions(a, table).filter(Boolean) as Question[];
+  const eq = questions({ equation: "user-defined" }).find((q) => q.id === "customEquation");
+  ok(eq && eq.kind === "text", "the user-defined equation question must exist");
+  const parse = eq.kind === "text" ? eq.parse : undefined;
+  ok(parse, "the Equation field must have its own parse — without one it falls back to the numbers validator");
+  for (const good of ["Y = 2*X+3", "2*X+3", "A*X+B", "Y = A*exp(-k*X) + C"]) {
+    ok(!parse!(good).error, `“${good}” must be accepted, got ${parse!(good).error}`);
+  }
+  ok(parse!("Y = A*foo(X)").error?.includes("not a function"), "an unknown function must still be refused");
+  ok(parse!("").error?.includes("Enter an equation"), "a blank equation must still be refused");
+  // The wizard asks no per-curve parameter questions for a parameter-less
+  // equation, and finish makes a curve with no parameters.
+  deepStrictEqual(plotFunctionParams("user-defined", "Y = 2*X+3"), []);
+  deepStrictEqual(plotFunctionParams("user-defined", "Y = A*X+B"), ["A", "B"]);
+  deepStrictEqual(
+    wizard.finish(
+      {
+        equation: "user-defined",
+        customEquation: "Y = 2*X+3",
+        xMin: 0,
+        xMax: 5,
+        segments: 10,
+        extra: "none",
+        curves: 1,
+      },
+      table,
+    ),
+    {
+      type: "plot-function",
+      params: {
+        equation: "user-defined",
+        customEquation: "Y = 2*X+3",
+        xMin: 0,
+        xMax: 5,
+        segments: 10,
+        curves: [{ label: "Curve 1", params: {} }],
+        extra: "none",
+      },
+    },
+  );
+  // The runner: Y = 2*X+3 is 3, 7, 13 at X = 0, 2, 5 (Prism's values).
+  const out = await runAnalysis("plot-function", empty, {
+    equation: "user-defined",
+    customEquation: "Y = 2*X+3",
+    xMin: 0,
+    xMax: 5,
+    segments: 10,
+    curves: [{ label: "Line", params: {} }],
+  });
+  if ("error" in out) throw new Error(out.error);
+  deepStrictEqual(out.generatedCurves!.x, [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]);
+  deepStrictEqual(out.generatedCurves!.curves[0].y, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+  strictEqual(evaluatePlotFunction("user-defined", {}, 0, undefined, "Y = 2*X+3"), 3);
+  strictEqual(evaluatePlotFunction("user-defined", {}, 2, undefined, "Y = 2*X+3"), 7);
+  strictEqual(evaluatePlotFunction("user-defined", {}, 5, undefined, "Y = 2*X+3"), 13);
+  // With parameters: Y = A*X+B at A=2, B=3 gives the same line.
+  const paramOut = await runAnalysis("plot-function", empty, {
+    equation: "user-defined",
+    customEquation: "Y = A*X+B",
+    xMin: 0,
+    xMax: 5,
+    segments: 10,
+    curves: [{ label: "Line", params: { A: 2, B: 3 } }],
+  });
+  if ("error" in paramOut) throw new Error(paramOut.error);
+  deepStrictEqual(paramOut.generatedCurves!.curves[0].y, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+  // The fitter still refuses a parameter-less equation — it has nothing to fit.
+  const noParams = parseUserEquation("Y = 2*X");
+  ok("error" in noParams && noParams.error.includes("no parameters"), `the fitter's parser must still refuse “Y = 2*X”, got ${JSON.stringify(noParams)}`);
+});
+
 check("plot a function params survive a .hlx round-trip; a bogus equation is dropped", () => {
   const withAnalysis: ProjectFilePayload = {
     ...payload,
@@ -36629,7 +36827,7 @@ check("plot a function plots a user-defined equation (seq 203 remainder)", async
   ]);
 });
 
-check("plot a function refuses a user-defined equation without an equation or parameters", async () => {
+check("plot a function refuses a user-defined equation without an equation, and plots one without parameters", async () => {
   const empty: TableData = { columns: ["Title", "X", "Y1"], rows: [] };
   const base = {
     equation: "user-defined",
@@ -36644,10 +36842,12 @@ check("plot a function refuses a user-defined equation without an equation or pa
   deepStrictEqual(await runAnalysis("plot-function", empty, { ...base, customEquation: "Y = A + " }), {
     error: "The equation ends unexpectedly — check for a missing value or closing parenthesis.",
   });
-  deepStrictEqual(await runAnalysis("plot-function", empty, { ...base, customEquation: "Y = 2*X + 1" }), {
-    error:
-      "The equation has no parameters to fit — it must name at least one parameter, for example A in “Y = A*X”.",
-  });
+  // H24: a parameter-less equation plots — it is constants in X, not a fit,
+  // so "no parameters" is not an error here (the fitter still refuses it;
+  // see the user-equation parser check). Y = 2*X+1 is 1, 1.4, …, 5 on this grid.
+  const constOnly = await runAnalysis("plot-function", empty, { ...base, customEquation: "Y = 2*X + 1" });
+  if ("error" in constOnly) throw new Error(constOnly.error);
+  deepStrictEqual(constOnly.generatedCurves!.curves[0].y, [1, 1.4, 1.8, 2.2, 2.6, 3, 3.4, 3.8, 4.2, 4.6, 5]);
   deepStrictEqual(
     await runAnalysis("plot-function", empty, {
       ...base,

@@ -372,8 +372,14 @@ export interface ParsedUserEquation {
 }
 
 /** Parse a user equation (`Y = A*exp(-k*X) + C`, or just the right-hand side). An
- *  `error` is a plain user-facing message; a success names the parameters. */
-export function parseUserEquation(equation: string): ParsedUserEquation | { error: string } {
+ *  `error` is a plain user-facing message; a success names the parameters.
+ *  `allowNoParams` is for Plot a Function only: a plotted equation may be
+ *  constants in X (`Y = 2*X+3`), while the fitter needs at least one
+ *  parameter to fit, so it keeps the default. */
+export function parseUserEquation(
+  equation: string,
+  opts?: { allowNoParams?: boolean },
+): ParsedUserEquation | { error: string } {
   const raw = equation.trim();
   if (!raw) return { error: "Enter an equation, for example “Y = A*exp(-k*X) + C”." };
   // An optional `Y =` left-hand side (only Y — the equation is always Y as a function of X).
@@ -395,7 +401,7 @@ export function parseUserEquation(equation: string): ParsedUserEquation | { erro
   const ast = parseTokens(tokens);
   if ("error" in ast) return ast;
   const params = astParams(ast);
-  if (!params.length)
+  if (!params.length && !opts?.allowNoParams)
     return {
       error: "The equation has no parameters to fit — it must name at least one parameter, for example A in “Y = A*X”.",
     };
@@ -516,9 +522,16 @@ export function parseCustomParameters(
 }
 
 /** Evaluate a user equation in TypeScript (the graph overlay), from the fitted
- *  coefficients keyed by parameter name. `NaN` when a parameter is missing. */
-export function evaluateUserEquation(equation: string, values: Record<string, number>, x: number): number {
-  const parsed = parseUserEquation(equation);
+ *  coefficients keyed by parameter name. `NaN` when a parameter is missing.
+ *  `allowNoParams` is Plot a Function's: a plotted equation may be constants
+ *  in X, while a fitted one always names parameters. */
+export function evaluateUserEquation(
+  equation: string,
+  values: Record<string, number>,
+  x: number,
+  opts?: { allowNoParams?: boolean },
+): number {
+  const parsed = parseUserEquation(equation, opts);
   if ("error" in parsed) return NaN;
   return evaluateAst(parsed.ast, x, values);
 }
