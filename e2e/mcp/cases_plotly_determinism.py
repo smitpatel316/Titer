@@ -1,14 +1,11 @@
 # Plotly-determinism pin cases (lane e2e-conv/plotly, Plane seq 189).
 #
-# Wiring (coordinator — do NOT edit e2e/mcp/suite.py from this lane):
-#   1. Copy the two methods below into the Suite class in suite.py
-#      (they use only self.mcp / self.out_dir / self.pid_surv /
-#      self.import_file, exactly like the existing cases).
-#   2. Add to Suite.run(), after the survival import (c_import_pzfx_survival):
-#        self.case("plotly_svg_ids_deterministic", self.c_plotly_svg_ids_deterministic)
-#        self.case("plotly_figure_svg_deterministic", self.c_plotly_figure_svg_deterministic)
-#   3. Optionally extend NEEDED_TOOLS with "titer_build_graph",
-#      "titer_export_graph", "titer_create_figure", "titer_export_figure".
+# Wiring: already done — the two cases are imported in e2e/mcp/suite.py
+# (lines 55-56) and registered in Suite.run() (lines 559-562, after the
+# survival import). Do NOT copy the methods into suite.py or re-register
+# them; that would duplicate the cases.
+#   (Optionally extend NEEDED_TOOLS with "titer_build_graph",
+#    "titer_export_graph", "titer_create_figure", "titer_export_figure".)
 #
 # What they pin (L8 §4 cause 1, fixed by normalizePlotlySvg in
 # src/views/graphs/plotly.ts, applied in the exporter only):

@@ -57663,7 +57663,7 @@ check("plugin author guide: documented ZIP installs and runs its analysis", asyn
   if ("errors" in parsed) throw new Error(parsed.errors.join("\n"));
   const installed = installPlugin(parsed.package, [], { kind: "zip", name: "example-mean.zip" });
   if ("errors" in installed) throw new Error(installed.errors.join("\n"));
-  const enabled = confirmEnable(requestEnable(installed.record), ["read-table"], "2.0.19");
+  const enabled = confirmEnable(requestEnable(installed.record), ["read-table"], "2.0.20");
   try {
     const outcome = await runPluginAnalysisOnTable("plugin:org.example.mean:mean", {
       columns: ["Title", "A"], rows: [["", "2"], ["", "4"], ["", "6"]],
