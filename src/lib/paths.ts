@@ -66,3 +66,12 @@ export function moveTargetPath(currentPath: string, folder: string): RelocateTar
  *  itself — so err toward "same". */
 export const sameFilePath = (a: string, b: string) =>
   a.replace(/\\/g, "/").toLowerCase() === b.replace(/\\/g, "/").toLowerCase();
+
+/** Same path with case preserved: slashes unified, case kept. Rename…
+ *  uses this, not `sameFilePath` — a case-only rename (`data.hlx` →
+ *  `Data.hlx`) is a real rename, and the case-insensitive guard would
+ *  swallow it and report success without moving anything. Move To…
+ *  keeps `sameFilePath`: it cannot change case, so "same" there is
+ *  always right. */
+export const sameFilePathCaseSensitive = (a: string, b: string) =>
+  a.replace(/\\/g, "/") === b.replace(/\\/g, "/");
