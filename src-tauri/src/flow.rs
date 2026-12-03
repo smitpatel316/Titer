@@ -1112,11 +1112,25 @@ pub(crate) fn import_fcs_sample(
         // id, so the store's duplicate guard still refuses a genuine
         // re-import; an evicted holder (path gone with the data) does
         // too. The common case keeps the bare `fcs-<stem>` shape.
+        //
+        // The comparison is on canonical paths, not raw strings: the
+        // same file reached as `./Sample 1.fcs`, through a symlinked
+        // directory, or a case variant on case-insensitive APFS is one
+        // file — the raw strings differ, so the old `holder == path`
+        // judged it "provably a different file" and took `fcs-<stem>-2`,
+        // loading duplicate data. When either side fails to
+        // canonicalize (an evicted holder's file is gone), the raw
+        // strings decide, as before.
         let base = default_sample_id(Path::new(path));
+        let canonical_path = std::fs::canonicalize(path).ok();
         let mut candidate = base.clone();
         let mut suffix = 2;
         while let Some(holder) = store.loaded_sample_source_path(&candidate) {
-            if holder == path {
+            let same_file = match (&canonical_path, std::fs::canonicalize(&holder).ok()) {
+                (Some(incoming), Some(stored)) => incoming == stored,
+                _ => holder == path,
+            };
+            if same_file {
                 break;
             }
             candidate = format!("{base}-{suffix}");

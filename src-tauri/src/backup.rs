@@ -183,7 +183,9 @@ fn prune_backups(dir: &Path, now: u64) {
 
 /// Writes bytes to a temp file in the same directory and renames it over
 /// the target, so a crash mid-write leaves the old file, never half of one.
-/// The temp name is unique per write (pid + counter, see
+/// The bytes are fsynced before the rename, so a power cut after the
+/// rename never leaves the new file with unwritten/zero bytes under its
+/// new name. The temp name is unique per write (pid + counter, see
 /// `crate::unique_tmp_path`): two concurrent backups of one project used
 /// to share a single `<name>.tmp` file and truncate each other. The
 /// parent directory is synced after the rename, so the rename itself
@@ -191,8 +193,14 @@ fn prune_backups(dir: &Path, now: u64) {
 /// prune never mistakes it for an orphan — and removes it as stale.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let tmp = crate::unique_tmp_path(path);
-    fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-    if let Err(e) = fs::rename(&tmp, path) {
+    let write = || -> std::io::Result<()> {
+        let mut file = fs::File::create(&tmp)?;
+        std::io::Write::write_all(&mut file, bytes)?;
+        file.sync_all()?;
+        fs::rename(&tmp, path)?;
+        Ok(())
+    };
+    if let Err(e) = write() {
         let _ = fs::remove_file(&tmp);
         return Err(e.to_string());
     }
