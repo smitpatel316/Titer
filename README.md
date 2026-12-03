@@ -133,8 +133,8 @@ And a spreadsheet that feels like one:
 **61 analyses**, together covering all 56 analyses in GraphPad Prism 10's catalogue —
 every test, fit, and model Prism lists has an equivalent here — and Titer adds a few of
 its own, like K-means clustering. The numbers themselves are checked against
-Prism's own saved results and against reference values: the test suite runs 2531 checks
-(1692 checks, 30 Prism-format, 31 Prism-write, 553 reference results — all matching —
+Prism's own saved results and against reference values: the test suite runs 2565 checks
+(1726 checks, 30 Prism-format, 31 Prism-write, 553 reference results — all matching —
 5 parity, 220 package), and is green (see [VALIDATION.md](VALIDATION.md)).
 
 - **Guided:** an assistant asks which data sets to analyze, whether they are paired and whether they follow a

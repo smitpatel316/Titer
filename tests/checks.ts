@@ -419,6 +419,7 @@ import {
   resolveAxisBreak,
   sanitizeAxisBreak,
 } from "../src/views/graphs/axis-breaks";
+import { runWorkflow, validateWorkflow, type Workflow, type WorkflowHost } from "../src/workflows";
 import { checkNormality } from "../src/views/analyses/normality-check";
 import { addNote, applyDateAxis, applyNumberFormats, axesRangeInputs, baseLayout, centers, curveXs, errorOf, errors, fitLabels, groupedBarLayout, groupedScatterLayout, hasTableXAxis, heatmapLayout, jitter, labelOnAxes, legendRightMargin, legendWidthPx, logScaleOffered, movedText, numberTickformat, paintOf, perRowStats, perRowSummaryStats, rowValues, scatterOffsets, summaryErrorAt, summaryMeanColumn, textWidth, unlinkedAnalysisNote, vectorTraces, visibleOutline, whiskerBounds, withCaps, xErrorColumn, xyDrawn, xyLayout, rightYAxis } from "../src/views/graphs/plot-helpers";
 import {
@@ -23279,6 +23280,34 @@ check("2.0.20 F13: the dialog reads a figure element's style", () => {
   strictEqual(figureTextStyle(node, "panelTitle"), undefined);
 });
 
+// Sweep-74 selected-text-label-size: `applyFigureText` is a FigureView
+// closure, so the mapping is pinned in source like the other
+// figure-view pins. The dialog hands it a TextStyle with fontSize, but
+// FigureLabelStyle carries its size in fontSizePt — spreading the style
+// straight in left a stray fontSize key no renderer reads (and the file
+// reader drops), so a typed size silently reverted on load.
+check("sweep-74 selected-text-label-size: the labels path maps the dialog size onto fontSizePt, clamped 8–28, with no stray fontSize key", () => {
+  const view = readFileSync("src/views/figures/figure-view.tsx", "utf8");
+  const apply = view.slice(view.indexOf("const applyFigureText"), view.indexOf("const [addGraphId"));
+  ok(apply.length > 0, "applyFigureText must exist in figure-view.tsx");
+  const labels = apply.slice(apply.indexOf('else if (element === "labels")'));
+  // The dialog size is stripped out of what spreads into labelStyle and
+  // mapped onto fontSizePt, clamped to the labels' 8–28 pt range (a
+  // dialog size of 20 lands as 20; 2 clamps to 8, 100 to 28).
+  ok(labels.includes("const { fontSize, ...rest } = cleaned ?? {};"), "the labels branch must strip fontSize out of the spread style");
+  ok(labels.includes("...rest,"), "labelStyle must spread the style without fontSize");
+  ok(!labels.includes("...(cleaned ?? {})"), "no stray fontSize key may survive into labelStyle");
+  ok(
+    labels.includes("Math.max(8, Math.min(28, Math.round(fontSize)))"),
+    "the dialog size must map onto fontSizePt clamped to 8–28",
+  );
+  // An empty dialog size leaves fontSizePt untouched.
+  ok(
+    /fontSize !== undefined\s*\n?\s*\? Math\.max\(8, Math\.min\(28, Math\.round\(fontSize\)\)\)\s*\n?\s*: labelStyle\.fontSizePt/.test(labels),
+    "an empty dialog size must leave fontSizePt untouched",
+  );
+});
+
 // F13 (store): an updateFigure patch field set to undefined clears it —
 // the figure title's style emptied, the background cleared back to white —
 // instead of lingering as a dead key on the node (seq 375's rule, for
@@ -40909,6 +40938,34 @@ check("comma-decimal numbers with a leading + normalize (Issue 56 remainder)", a
   );
 });
 
+// Sweep-74 converter-verifier: the verifier's own comma rules
+// (converter/tests/layout-spec.ts) lagged the converter's — its
+// normalizeNumber/detectThousandsMode regexes were `-?`-only with no
+// exponent, so "+45,5", "4,096e+007" and "+1,234,567" spuriously failed
+// C3/C4. The readers in src/lib/prism.ts and src/lib/pzfx.ts already
+// had the wider rules; this pins the verifier to match them.
+check("sweep-74 converter-verifier: the verifier's comma rules accept + signs and exponents like the converter's", async () => {
+  const { normalizeNumber, detectThousandsMode } = await import("../converter/tests/layout-spec");
+  // Decimal mode: a leading + is kept, the comma becomes the point.
+  strictEqual(normalizeNumber("+45,5", false), "+45.5");
+  strictEqual(normalizeNumber("-45,5", false), "-45.5");
+  strictEqual(normalizeNumber("+1,5e-3", false), "+1.5e-3");
+  strictEqual(normalizeNumber("4,096e+007", false), "4.096e+007");
+  strictEqual(normalizeNumber(null, false), null);
+  // Thousands mode: grouped numbers strip their commas, exponent and
+  // sign included; an ungrouped decimal stays as typed.
+  strictEqual(normalizeNumber("+1,234,567", true), "+1234567");
+  strictEqual(normalizeNumber("4,096e+007", true), "4096e+007");
+  strictEqual(normalizeNumber("1,234,567.89", true), "1234567.89");
+  strictEqual(normalizeNumber("+45,5", true), "+45,5");
+  // detectThousandsMode fires on 2+ comma groups (with + / exponent),
+  // not on a single group — that is a decimal.
+  strictEqual(detectThousandsMode([["+1,234,567"]]), true);
+  strictEqual(detectThousandsMode([["4,096e+007", "1,234"]]), false);
+  strictEqual(detectThousandsMode([["45,5"]]), false);
+  strictEqual(detectThousandsMode([["1,234,567"], ["2,345,678"]]), true);
+});
+
 check(".pzfx import preserves duplicate column names exactly (BUG-4)", () => {
   // Two Y columns both titled "Control", plus a third already titled
   // "Control 2" and a third "Control" — the reader keeps every title
@@ -48456,7 +48513,7 @@ check("a cancel purges an already-published run result, and a mid-flight run dis
   const cancel = mcp.slice(mcp.indexOf("pub fn cancel_job"), mcp.indexOf("/// A job, by id, for `titer_read_job`"));
   const cancelledAt = cancel.indexOf("job.status = JobStatus::Cancelled;");
   ok(cancelledAt >= 0, "cancel_job must mark the job Cancelled");
-  const purgedAt = cancel.indexOf("inner.results.remove(&(project_id, analysis_id))");
+  const purgedAt = cancel.indexOf("inner.results.remove(&(project_id.clone(), analysis_id.clone()))");
   ok(purgedAt > cancelledAt, "cancel_job must drop the session results entry on the transition to Cancelled");
   ok(/if job\.action == "run-analysis"/.test(cancel), "the purge must be scoped to run-analysis jobs");
   // Frontend purge: the `mcp-cancel-job` handler clears the node's
@@ -48496,6 +48553,53 @@ check("a cancel purges an already-published run result, and a mid-flight run dis
   ok(
     /isJobCancelled: \(jobId\) => cancelledRef\.current\.has\(jobId\)/.test(dispatch),
     "the drain must pass isJobCancelled over the cancelled ids",
+  );
+});
+
+// Sweep-74 cancel-publish-race: the skip above only covers a cancel that
+// lands before the run executes. The remaining race is the other order —
+// a cancel landing after the frontend's `isJobCancelled` check but
+// before its publish purges nothing (no result exists yet), and the
+// in-flight publish then re-inserts the cancelled run's outcome, which
+// `titer_read_results` keeps serving. `cancel_job` now records a
+// (project, analysis) tombstone on the purge — even when nothing was
+// published yet — and `mcp_publish_result` drops tombstoned publishes.
+// A cargo test driving cancel → publish → read would need a Tauri
+// window for `mcp_publish_result`, so this pins the wiring in source,
+// like the q16 check above; a fresh run for the same analysis clears
+// the tombstone on enqueue, and dropping the window clears its own.
+check("sweep-74 cancel-publish-race: a cancel tombstones the run so a late publish cannot resurrect it", () => {
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const cancel = mcp.slice(mcp.indexOf("pub fn cancel_job"), mcp.indexOf("/// A job, by id, for `titer_read_job`"));
+  // The tombstone is recorded on the purge, even when no result has
+  // been published yet — that is exactly the check→publish race. The
+  // remove clones the keys, so the originals survive to move into the
+  // tombstone (a bare `&(project_id, analysis_id)` moves both into a
+  // temporary tuple and the insert below would not compile).
+  const purgeAt = cancel.indexOf("inner.results.remove(&(project_id.clone(), analysis_id.clone()))");
+  ok(purgeAt >= 0, "cancel_job must drop the session results entry");
+  const tombstoneAt = cancel.indexOf("inner.cancelled_results.insert((project_id, analysis_id))");
+  ok(tombstoneAt > purgeAt, "cancel_job must tombstone the (project, analysis) pair on the purge");
+  ok(/if job\.action == "run-analysis"/.test(cancel), "the tombstone must be scoped to run-analysis jobs");
+  // A tombstoned publish is dropped, never re-inserted.
+  const publish = mcp.slice(mcp.indexOf("pub fn mcp_publish_result"), mcp.indexOf("// ── Job queue commands (L0, GAP-1)"));
+  const dropAt = publish.indexOf("if inner.cancelled_results.contains(&key)");
+  ok(dropAt >= 0, "mcp_publish_result must check the tombstone");
+  const insertAt = publish.indexOf("inner.results.insert(key, outcome)");
+  ok(insertAt > dropAt, "the tombstone check must come before the re-insert");
+  ok(/return;\n    }\n    inner\.results\.insert/.test(publish), "a tombstoned publish must return without inserting");
+  // A fresh run for the same analysis re-arms publishing, and dropping
+  // the window clears its tombstones — otherwise the tombstone would
+  // swallow the next legitimate run.
+  const enqueue = mcp.slice(mcp.indexOf("pub fn enqueue_job"), mcp.indexOf("pub fn cancel_job"));
+  ok(
+    enqueue.includes("inner.cancelled_results.remove(&(project_id.to_string(), analysis_id.clone()))"),
+    "enqueue_job must clear the tombstone for a fresh run of the same analysis",
+  );
+  const dropWindow = mcp.slice(mcp.indexOf("pub fn drop_window"), mcp.indexOf("pub fn mcp_publish_snapshot"));
+  ok(
+    dropWindow.includes("inner.cancelled_results.retain(|(w, _)| *w != label)"),
+    "drop_window must clear the window's tombstones",
   );
 });
 
@@ -58611,7 +58715,25 @@ check("plugin author guide: documented ZIP installs and runs its analysis", asyn
   if ("errors" in parsed) throw new Error(parsed.errors.join("\n"));
   const installed = installPlugin(parsed.package, [], { kind: "zip", name: "example-mean.zip" });
   if ("errors" in installed) throw new Error(installed.errors.join("\n"));
-  const enabled = confirmEnable(requestEnable(installed.record), ["read-table"], "2.0.20");
+  // The app version comes from package.json, not a literal: the 2.0.19
+  // literal went stale on the 2.0.20 bump and the pin passed anyway.
+  // The guide's example declares minAppVersion of the current release,
+  // so a stale version is incompatible — that is what makes this pin
+  // discriminate instead of passing on any version string.
+  const appVersion = (JSON.parse(readFileSync("package.json", "utf8")) as { version: string }).version;
+  const enabled = confirmEnable(requestEnable(installed.record), ["read-table"], appVersion);
+  // One release back is incompatible with the guide's example — checked
+  // through pluginIncompatibility directly, so the check asserts the
+  // incompatibility decision itself instead of tripping over a second
+  // confirmEnable re-registering the example's analysis.
+  const { pluginIncompatibility } = await import("../src/plugins/manifest");
+  const guideManifest = JSON.parse(manifest);
+  strictEqual(pluginIncompatibility(guideManifest, appVersion), null, "the current release must be compatible");
+  strictEqual(
+    pluginIncompatibility(guideManifest, "2.0.19"),
+    "“Example mean” needs Titer 2.0.20 or newer — this Titer is 2.0.19. It is disabled until you update Titer.",
+    "one release back must be incompatible with the guide's example",
+  );
   try {
     const outcome = await runPluginAnalysisOnTable("plugin:org.example.mean:mean", {
       columns: ["Title", "A"], rows: [["", "2"], ["", "4"], ["", "6"]],
@@ -65575,6 +65697,19 @@ check("mcp-readonly-split: 26 read-only / 76 mutating / 102 tools agree everywhe
   );
 });
 
+// Sweep-74 docs-pins: the contract's titer_merge_project row omitted
+// merged_samples although mcp-document.ts returns it — a client reading
+// only the contract would never ask for (or expect) the merged sample
+// count. The row and the implementation must agree.
+check("sweep-74 docs-pins: the contract's titer_merge_project row lists merged_samples, as the implementation returns it", () => {
+  const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
+  const row = contract.split("\n").find((line) => line.includes("`titer_merge_project`"));
+  ok(row, "the contract must have a titer_merge_project row");
+  ok(row!.includes("merged_samples"), `the merge row must list merged_samples: ${row}`);
+  const doc = readFileSync("src/store/mcp-document.ts", "utf8");
+  ok(doc.includes("merged_samples: report.samples.length"), "mcp-document.ts must return merged_samples");
+});
+
 
 
 // ── FlowJo track, seq 449 (F2c) ────────────────────────────────────────────
@@ -69372,6 +69507,48 @@ check("2.0.20 chat tools: tool-call rows accumulate on the assistant message and
   strictEqual(transport.confirmedTools.length, 1);
 });
 
+// Sweep-74 ai-chat-history: a reply that only called tools has no
+// text, so send() used to drop the whole turn from the next turn's
+// history and the model lost the record of its prior tool calls. The
+// turn is now rebuilt from its activity rows as bracketed assistant
+// text; an empty turn with no tool calls is still dropped.
+check("sweep-74 ai-chat-history: a tool-call-only reply survives into the next turn's history as a tool-use record", async () => {
+  const transport = new MockAiTransport();
+  transport.chatBehavior = "never";
+  const session = await connectMock(transport);
+  await session.send("What tables do I have?");
+  const events = transport.capturedEvents!;
+  // A reply with tool calls but no text chunks at all.
+  events.onToolCall({ id: "call-1", name: "titer_list_tables", summary: "List tables" });
+  events.onToolResult({ id: "call-1", ok: true, summary: "2 items" });
+  events.onDone();
+  strictEqual(session.getSnapshot().pending, false);
+  strictEqual(session.getSnapshot().messages[1].content, "");
+  strictEqual(session.getSnapshot().messages[1].toolCalls?.length, 1);
+  // The follow-up's request carries the prior turn as an assistant
+  // message naming the tool and its outcome.
+  await session.send("And how many rows?");
+  const history = transport.lastChatMessages!;
+  const record = history.find((m) => m.role === "assistant");
+  ok(record, `no assistant record in the follow-up history: ${JSON.stringify(history)}`);
+  strictEqual(record!.content, "[Used tools: titer_list_tables — List tables (done: 2 items)]");
+  ok(record!.content.includes("titer_list_tables"), "the record must name the tool");
+  ok(record!.content.includes("2 items"), "the record must name the outcome");
+
+  // A textless turn with no tool calls is still dropped, not carried
+  // as an empty assistant message.
+  const quiet = new MockAiTransport();
+  quiet.chatBehavior = "never";
+  const quietSession = await connectMock(quiet);
+  await quietSession.send("First, silently.");
+  quiet.capturedEvents!.onDone();
+  await quietSession.send("Second question.");
+  deepStrictEqual(quiet.lastChatMessages, [
+    { role: "user", content: "First, silently." },
+    { role: "user", content: "Second question." },
+  ]);
+});
+
 // 2.0.20 chat tools: Stop keeps the completed tool calls visible —
 // the partial reply stays, marked stopped, with its rows intact.
 check("2.0.20 chat tools: a stopped reply keeps its completed tool calls", async () => {
@@ -70049,6 +70226,86 @@ check("B17: a headless XY scatter with a Two-segment X break remaps X, and a col
   nearBreak(first!.y[2] as number, 0.6041666666666666, "Control 30 remapped");
 });
 
+check("sweep-74 axis-breaks: resolveAxisBreak drops a non-positive step, and axisBreakTicks falls back to a nice step instead of flooding", () => {
+  // A negative per-segment step and a zero per-segment step both drop —
+  // and so does a negative axis step — so the segments carry no step and
+  // the ticks fall back to a nice step for the segment.
+  const dropped = resolveAxisBreak(
+    {
+      segments: 2,
+      style: "|",
+      gapPercent: 5,
+      ranges: [
+        { min: 0, max: 50, step: -5 },
+        { min: 100, max: 200, step: 0 },
+      ],
+    },
+    undefined,
+    undefined,
+    -5,
+    0,
+    200,
+  );
+  deepStrictEqual(dropped!.segments, [
+    { min: 0, max: 50 },
+    { min: 100, max: 200 },
+  ]);
+  // A 1e-9 step over a span of 100 is ~1e11 ticks pre-fix (the draw
+  // hung); now the grid falls back to the nice step for the span (20)
+  // and stays bounded.
+  const ticks = axisBreakTicks({ segments: [{ min: 0, max: 100, step: 1e-9 }], gapPercent: 5 });
+  deepStrictEqual(ticks.text, ["0", "20", "40", "60", "80", "100"]);
+  ok(ticks.vals.length <= 10000, `bounded tick count: ${ticks.vals.length}`);
+});
+
+check("sweep-74 axis-breaks: applyAxisBreaks clamps an all-negative bar's default base through the display map", () => {
+  const fig: GraphFigure = {
+    data: [{ type: "bar", x: [0, 1], y: [-30, -10] }],
+    layout: { xaxis: { type: "linear" }, yaxis: { type: "linear" }, plot_bgcolor: "#ffffff" },
+  };
+  const applied = applyAxisBreaks(fig, {
+    ...newGraphOptions("xy-scatter"),
+    yBreak: { segments: 2, style: "|", gapPercent: 5, ranges: [{ min: -50, max: -40 }, { min: -20, max: -5 }] },
+  });
+  deepStrictEqual(applied, { x: false, y: true, y2: false });
+  // No explicit base: the bar starts at data 0's display place — 0 sits
+  // above every segment, so it clamps to the display end (1), not the
+  // first segment's foot (0), which is where the pre-fix code left it
+  // (no base at all).
+  strictEqual((fig.data[0] as { base: unknown }).base, 1);
+});
+
+check("sweep-74 axis-breaks: a reversed axis resolves ascending with reversed: true and draws with range [1, 0]", () => {
+  const resolved = resolveAxisBreak(
+    { segments: 2, style: "|", gapPercent: 5, ranges: [{ min: 0, max: 50 }, { min: 500, max: 800 }] },
+    800,
+    0,
+    undefined,
+    0,
+    800,
+  );
+  deepStrictEqual(resolved, {
+    segments: [
+      { min: 0, max: 50 },
+      { min: 500, max: 800 },
+    ],
+    gapPercent: 5,
+    reversed: true,
+  });
+  const fig: GraphFigure = {
+    data: [{ type: "scatter", x: [0, 1, 2], y: [10, 300, 700] }],
+    layout: { xaxis: { type: "linear" }, yaxis: { type: "linear" }, plot_bgcolor: "#ffffff" },
+  };
+  const applied = applyAxisBreaks(fig, {
+    ...newGraphOptions("xy-scatter"),
+    yBreak: { ...twoSegBreak },
+    yMin: 800,
+    yMax: 0,
+  });
+  deepStrictEqual(applied, { x: false, y: true, y2: false });
+  deepStrictEqual((fig.layout.yaxis as Record<string, unknown>).range, [1, 0]);
+});
+
 check("B17: SetAxisLimits with a segment argument breaks the axis instead of logging that segments aren't a Titer concept", () => {
   const result = runScript(
     scriptDoc(),
@@ -70086,6 +70343,39 @@ check("B17: SetAxisLimits with a segment argument breaks the axis instead of log
   const native = runScript(scriptDoc(), "GoTo G, 1\nSetAxisLimits Y segment 0 top 200");
   strictEqual(native.stopped, true);
   ok(scriptLog(native).includes("segment 0 top 200"), scriptLog(native));
+});
+
+check("sweep-74 import-script-lows: re-setting a segment's limits without a step carries that segment's step over", () => {
+  // NOTE (pin-fix): the audit brief's script example cannot drive this
+  // — "SetAxisLimits Y, 0, 60, 1" parses 1 as the step, not the segment
+  // (the segment is the fifth argument), and the positional parser
+  // collapses an empty step slot, so a segment re-set without a step is
+  // not expressible in a script line (commit 40c23a76's carry-over is
+  // reachable only through the handler's step === undefined branch).
+  // The carry-over is therefore pinned in source, like the other
+  // script-handler pins, with a behavioural check on the ranges copy
+  // it relies on: setting one segment keeps the other's step.
+  const script = readFileSync("src/lib/prism-script.ts", "utf8");
+  const handler = script.slice(script.indexOf('case "setaxislimits"'), script.indexOf('case "applycolorscheme"'));
+  ok(handler.length > 0, "the SetAxisLimits handler must exist");
+  ok(
+    handler.includes("prev?.ranges[segment]?.step !== undefined"),
+    "a segment re-set without a step must consult the segment's previous step",
+  );
+  ok(
+    handler.includes("{ step: prev.ranges[segment].step }"),
+    "a segment re-set without a step must carry its previous step over",
+  );
+  ok(
+    !handler.includes("ranges[segment] = { min, max, ...(step === undefined ? {} : { step }) }"),
+    "the old drop-the-step form must be gone",
+  );
+  const result = runScript(scriptDoc(), "GoTo G, 1\nSetAxisLimits Y, 0, 50, 10, 1\nSetAxisLimits Y, 500, 800, 20, 0");
+  strictEqual(result.stopped, false);
+  deepStrictEqual(result.doc.nodes.g1.graphOptions!.yBreak!.ranges, [
+    { min: 500, max: 800, step: 20 },
+    { min: 0, max: 50, step: 10 },
+  ]);
 });
 
 check("B17: an axis break round-trips through the project file, and a broken one is dropped", () => {
@@ -70156,6 +70446,205 @@ check("B17: a point in an omitted range counts as off scale; a point inside a se
   // Without a break the old whole-axis behaviour is unchanged.
   strictEqual(offScaleCount([{ x: [1, 2, 3], y: [1, 2, 3] }], 0, 10, 0, 10), 0);
   strictEqual(offScaleCount([{ x: [1, 20], y: [1, 2] }], 0, 10), 1);
+});
+
+// Sweep-74 workflow-replay: the validation gaps the replay engine used
+// to let through — each now rejected (or enforced) with a named issue.
+// The runner pins below drive runWorkflow against a stub host that
+// creates fake nodes and never runs a real analysis.
+const workflowXyInput = (): TableData => ({
+  columns: ["Title", "X", "Y1"],
+  rows: [
+    ["r1", "0", "10"],
+    ["r2", "1", "20"],
+  ],
+});
+
+const workflowStubHost = (): WorkflowHost => ({
+  createTable: async (_type, _data, name) => ({ nodeId: "n-table", name: name ?? "Table" }),
+  updateTable: async () => {},
+  // The stub never runs an analysis step, so the error outcome is never
+  // surfaced — it only satisfies the host type.
+  createAnalysis: async () => ({ nodeId: "n-analysis", name: "Analysis", outcome: { error: "stub host runs no analysis" } }),
+  createGraph: async () => ({ nodeId: "n-graph", name: "Graph" }),
+  createFigure: async () => ({ nodeId: "n-figure", name: "Figure" }),
+  exportFile: async (req) => ({ path: `/tmp/${req.fileName}` }),
+});
+
+check("sweep-74 workflow-replay: validateWorkflow rejects a step on both sides of a branch, and a step gated by two branches", () => {
+  const overlap = validateWorkflow({
+    id: "w1",
+    name: "W",
+    steps: [
+      { kind: "import", id: "imp", tableType: "xy" },
+      {
+        kind: "branch",
+        id: "b1",
+        condition: { kind: "step-succeeded", step: "imp" },
+        thenSteps: ["c1"],
+        elseSteps: ["c1"],
+      },
+      { kind: "clean", id: "c1", table: { source: "import-step", stepId: "imp" }, ops: [{ op: "drop-empty-rows" }] },
+    ],
+  });
+  ok(
+    overlap.some((i) => i.message.includes("is in both thenSteps and elseSteps")),
+    JSON.stringify(overlap),
+  );
+  const twice = validateWorkflow({
+    id: "w1",
+    name: "W",
+    steps: [
+      { kind: "import", id: "imp", tableType: "xy" },
+      { kind: "branch", id: "b1", condition: { kind: "step-succeeded", step: "imp" }, thenSteps: ["c1"] },
+      { kind: "branch", id: "b2", condition: { kind: "step-succeeded", step: "imp" }, thenSteps: ["c1"] },
+      { kind: "clean", id: "c1", table: { source: "import-step", stepId: "imp" }, ops: [{ op: "drop-empty-rows" }] },
+    ],
+  });
+  ok(
+    twice.some((i) => i.message.includes("already gated by the branch")),
+    JSON.stringify(twice),
+  );
+  // One branch gating a step once is fine.
+  strictEqual(
+    validateWorkflow({
+      id: "w1",
+      name: "W",
+      steps: [
+        { kind: "import", id: "imp", tableType: "xy" },
+        { kind: "branch", id: "b1", condition: { kind: "step-succeeded", step: "imp" }, thenSteps: ["c1"] },
+        { kind: "clean", id: "c1", table: { source: "import-step", stepId: "imp" }, ops: [{ op: "drop-empty-rows" }] },
+      ],
+    }).length,
+    0,
+  );
+});
+
+check("sweep-74 workflow-replay: validateWorkflow rejects a graph link key outside the graph link fields", () => {
+  const withBogus = {
+    id: "w1",
+    name: "W",
+    steps: [
+      { kind: "import", id: "imp", tableType: "xy" },
+      {
+        kind: "analyze",
+        id: "a1",
+        table: { source: "import-step", stepId: "imp" },
+        analysisType: "linear-regression",
+        params: {},
+      },
+      {
+        kind: "graph",
+        id: "g1",
+        table: { source: "import-step", stepId: "imp" },
+        graphType: "xy-scatter",
+        options: {},
+        links: { regAnalysisId: "a1", bogusField: "a1" },
+      },
+    ],
+  };
+  const issues = validateWorkflow(withBogus);
+  ok(
+    issues.some((i) => i.path === "steps[2].links.bogusField" && i.message.includes("is not a graph link field")),
+    JSON.stringify(issues),
+  );
+  // The known link field alone passes.
+  const clean = JSON.parse(JSON.stringify(withBogus)) as typeof withBogus;
+  delete (clean.steps[2] as { links: Record<string, string> }).links.bogusField;
+  strictEqual(validateWorkflow(clean).length, 0);
+});
+
+check("sweep-74 workflow-replay: validateWorkflow rejects a y binding whose index is fractional or negative", () => {
+  const withIndex = (index: unknown) => ({
+    id: "w1",
+    name: "W",
+    steps: [
+      { kind: "import", id: "imp", tableType: "xy" },
+      {
+        kind: "analyze",
+        id: "a1",
+        table: { source: "import-step", stepId: "imp" },
+        analysisType: "linear-regression",
+        params: {},
+        bindings: { y: { role: "y", index } },
+      },
+    ],
+  });
+  for (const bad of [1.5, -1]) {
+    const issues = validateWorkflow(withIndex(bad));
+    ok(
+      issues.some((i) => i.path === "steps[1].bindings.y.index" && i.message.includes("non-negative whole-number")),
+      JSON.stringify(issues),
+    );
+  }
+  strictEqual(validateWorkflow(withIndex(1)).length, 0, "a whole-number index passes");
+});
+
+check("sweep-74 workflow-replay: validateWorkflow rejects a figure DPI that is a number, not a string", () => {
+  const withDpi = (dpi: unknown) => ({
+    id: "w1",
+    name: "W",
+    steps: [
+      { kind: "import", id: "imp", tableType: "xy" },
+      { kind: "graph", id: "g1", table: { source: "import-step", stepId: "imp" }, graphType: "xy-scatter", options: {} },
+      { kind: "figure", id: "f1", graphSteps: ["g1"], dpi },
+    ],
+  });
+  const issues = validateWorkflow(withDpi(300));
+  ok(
+    issues.some((i) => i.path === "steps[2].dpi" && i.message.includes("DPI must be 150, 300 or 600")),
+    JSON.stringify(issues),
+  );
+  strictEqual(validateWorkflow(withDpi("300")).length, 0, "a string DPI passes");
+  strictEqual(validateWorkflow(withDpi(undefined)).length, 0, "no DPI passes");
+});
+
+check("sweep-74 workflow-replay: a run fails the import step when the input does not match the recorded shape", async () => {
+  const workflow: Workflow = {
+    id: "w1",
+    name: "W",
+    steps: [{ kind: "import", id: "imp", tableType: "xy", expectedShape: { columns: 1, rows: 2 } }],
+  };
+  const report = await runWorkflow(workflow, workflowStubHost(), { inputs: [workflowXyInput()] });
+  strictEqual(report.steps[0]?.status, "failed");
+  ok(
+    report.steps[0]?.message.includes("recorded 1 data column and 2 rows, but the input has 2 data columns and 2 rows"),
+    report.steps[0]?.message,
+  );
+  // The matching shape imports.
+  const matching: Workflow = {
+    id: "w1",
+    name: "W",
+    steps: [{ kind: "import", id: "imp", tableType: "xy", expectedShape: { columns: 2, rows: 2 } }],
+  };
+  const okReport = await runWorkflow(matching, workflowStubHost(), { inputs: [workflowXyInput()] });
+  strictEqual(okReport.steps[0]?.status, "succeeded");
+});
+
+check("sweep-74 workflow-replay: a skipped step is flagged in the run report", async () => {
+  const workflow: Workflow = {
+    id: "w1",
+    name: "W",
+    steps: [
+      { kind: "import", id: "imp", tableType: "xy" },
+      {
+        kind: "branch",
+        id: "b1",
+        condition: { kind: "step-succeeded", step: "imp" },
+        thenSteps: ["c1"],
+        elseSteps: ["c2"],
+      },
+      { kind: "clean", id: "c1", table: { source: "import-step", stepId: "imp" }, ops: [{ op: "drop-empty-rows" }] },
+      { kind: "clean", id: "c2", table: { source: "import-step", stepId: "imp" }, ops: [{ op: "drop-empty-rows" }] },
+    ],
+  };
+  const report = await runWorkflow(workflow, workflowStubHost(), { inputs: [workflowXyInput()] });
+  strictEqual(report.steps.find((s) => s.stepId === "c1")?.status, "succeeded");
+  strictEqual(report.steps.find((s) => s.stepId === "c2")?.status, "skipped");
+  ok(
+    report.flags.some((f) => f.includes("Step “c2” (clean) was skipped")),
+    JSON.stringify(report.flags),
+  );
 });
 
 

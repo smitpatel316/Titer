@@ -997,7 +997,10 @@ impl McpState {
             };
             let out = (job.clone(), inner.app.clone(), was_running);
             if let Some((project_id, analysis_id)) = purge {
-                inner.results.remove(&(project_id, analysis_id));
+                // The keys are cloned for the remove: `&(project_id,
+                // analysis_id)` would move both into a temporary tuple,
+                // and the tombstone below needs the originals.
+                inner.results.remove(&(project_id.clone(), analysis_id.clone()));
                 // Tombstone the pair even when nothing was published
                 // yet: a cancel landing after the frontend's
                 // `isJobCancelled` check but before its publish would
@@ -1005,8 +1008,6 @@ impl McpState {
                 // would resurrect the cancelled run's outcome.
                 // `mcp_publish_result` drops tombstoned publishes; a
                 // fresh run for the same analysis clears it on enqueue.
-                // (The remove above borrows the keys, so they can move
-                // into the tombstone here.)
                 inner.cancelled_results.insert((project_id, analysis_id));
             }
             out
@@ -14474,6 +14475,63 @@ mod tests {
         assert!(err.contains("No project is open"), "{err}");
         state.lock().last_published = Some("project-1".to_string());
         assert_eq!(state.resolve_project(None).unwrap(), "project-1");
+    }
+
+    /// Sweep-74 chat-tool-project-pin: `ChatToolRunner::call` only
+    /// inserted `project_id` when the model's arguments were a JSON
+    /// object; a non-object emission dispatched with no arguments, so
+    /// `resolve_project(None)` fell back to the most recently published
+    /// project — a different window's project in multi-window use.
+    /// Non-object arguments are now replaced by the pin alone, so the
+    /// call always answers for the chat window's project. Two projects
+    /// are open with project-2 published most recently, so an unpinned
+    /// call would list project-2's tables ("Placebo"); the pin must
+    /// list project-1's ("Dose") for both a string and a null emission.
+    #[tokio::test]
+    async fn chat_tool_runner_pins_non_object_arguments_to_the_window_project() {
+        use crate::ai_chat_tools::ChatToolRunner;
+        let state = McpState::default();
+        state.seed_snapshot_for_test(
+            "project-1",
+            json!({
+                "filePath": "/tmp/Dose.hlx",
+                "revision": 1,
+                "nodes": {
+                    "t1": {
+                        "id": "t1", "type": "table", "name": "Dose", "parentId": null, "tableType": "xy",
+                        "data": { "columns": ["", "Dose [nM]", "Response"], "rows": [["1", "0.1", "12"]] },
+                    },
+                },
+                "rootOrder": ["t1"],
+                "childOrder": { "t1": [] },
+                "activeNodeId": "t1",
+            }),
+        );
+        state.seed_snapshot_for_test(
+            "project-2",
+            json!({
+                "filePath": "/tmp/Placebo.hlx",
+                "revision": 1,
+                "nodes": {
+                    "t1": {
+                        "id": "t1", "type": "table", "name": "Placebo", "parentId": null, "tableType": "xy",
+                        "data": { "columns": ["", "Dose [nM]", "Response"], "rows": [["1", "0.1", "11"]] },
+                    },
+                },
+                "rootOrder": ["t1"],
+                "childOrder": { "t1": [] },
+                "activeNodeId": "t1",
+            }),
+        );
+        state.lock().last_published = Some("project-2".to_string());
+        let mut runner = ChatToolRunner::new(state);
+        for args in [json!("not-an-object"), serde_json::Value::Null] {
+            let (ok, text) = runner.call("titer_list_tables", args, "project-1").await;
+            assert!(ok, "{text}");
+            assert!(text.contains("Dose"), "{text}");
+            assert!(!text.contains("Placebo"), "{text}");
+        }
+        runner.shutdown().await;
     }
 
     // ── Data-table tools (L3): pure helpers ─────────────────────────────

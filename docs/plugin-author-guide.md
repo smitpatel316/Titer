@@ -9,6 +9,7 @@ below. It adds **Example mean** to the Analyze picker for a Column table.
   "name": "Example mean",
   "version": "1.0.0",
   "apiVersion": "3.0",
+  "minAppVersion": "2.0.20",
   "author": "Example author",
   "license": "GPL-3.0-or-later",
   "permissions": ["read-table"],

@@ -1127,7 +1127,7 @@ pub(crate) fn import_fcs_sample(
         let mut suffix = 2;
         while let Some(holder) = store.loaded_sample_source_path(&candidate) {
             let same_file = match (&canonical_path, std::fs::canonicalize(&holder).ok()) {
-                (Some(incoming), Some(stored)) => incoming == stored,
+                (Some(incoming), Some(stored)) => *incoming == stored,
                 _ => holder == path,
             };
             if same_file {
