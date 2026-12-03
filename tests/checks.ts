@@ -1411,34 +1411,13 @@ check("audit: shared dialogs reference their visible title and description", () 
 
 // ── Baseline bug sweep: Dialog Return in text fields ──────────────────────
 // S1: Return in the Run Script editor ran the script instead of inserting
-// a newline — Dialog fired onReturn for any non-button target. S2: Return
-// in a Saved Layouts rename field saved a NEW layout instead of renaming.
-// Pre-fix both pins fail on the old handlers; post-fix they pass.
-
-check("sweep-baseline: Return in a dialog textarea inserts a newline, it never fires the dialog's default action", () => {
-  const dialog = readFileSync("src/ui/dialog.tsx", "utf8");
-  // The rebase onto main kept the fix in its refactored form: main's
-  // shouldRunDialogDefault exempts textareas via closest(), and the
-  // Dialog handler consults it before firing onReturn. (The batch's
-  // original pin asserted the literal `instanceof HTMLTextAreaElement`
-  // check it added; main's helper supersedes that spelling while the
-  // ui-sweep behavioral pin covers the runtime behavior.)
-  ok(
-    dialog.includes('event.target.closest("button, select, textarea, summary, a[href], [contenteditable]")'),
-    "the dialog's Return gate must exempt textareas",
-  );
-  ok(
-    dialog.includes("!shouldRunDialogDefault({"),
-    "the dialog's Return handler must consult the default-action gate",
-  );
-  ok(
-    dialog.indexOf("!shouldRunDialogDefault({") < dialog.indexOf("onReturn();"),
-    "the textarea exemption must come before the default action fires",
-  );
-  const script = readFileSync("src/components/script-dialog.tsx", "utf8");
-  ok(script.includes("onReturn={!running ? () => void run() : undefined}"), "Run Script still wires Return to run");
-  ok(script.includes("<textarea"), "the script editor is still a textarea, so the exemption is what saves it");
-});
+// a newline — Dialog fired onReturn for any non-button target. The fix
+// (shouldRunDialogDefault's closest() exemption) was already in main when
+// the sweep-baseline pin landed, so no source-grep pin here can fail
+// pre-fix; S1 is covered behaviorally by the ui-sweep pin ("dialog Enter
+// respects the focused control") instead. S2: Return in a Saved Layouts
+// rename field saved a NEW layout instead of renaming — the pin below
+// fails pre-fix and passes post-fix.
 
 check("sweep-baseline: Return in a Saved Layouts rename field renames that layout, it never saves a new one", () => {
   const dialog = readFileSync("src/components/saved-layouts-dialog.tsx", "utf8");
@@ -4319,6 +4298,22 @@ check("Office linked send: parentDir / fileName split on both / and \\ (sweep ba
     ok: true,
     path: "C:\\Research\\Dose Response 2.hlx",
   });
+  // The helper assertions above are still true — but they pin the helpers,
+  // not the fix: 573d6c13's actual change was in runOfficeSendBatch, and
+  // reverting it still passes them. These source assertions pin the fix
+  // site itself. A full behavioral drive is out of reach here — the send
+  // renders through Plotly in a DOM, which this node harness has neither
+  // of — so the source read is the discriminating pin for the linked
+  // folder.
+  const exporter = readFileSync("src/store/mcp-export.ts", "utf8");
+  ok(
+    exporter.includes("const folder = parentDir(docPath);"),
+    "runOfficeSendBatch must take the linked folder from parentDir(docPath)",
+  );
+  ok(
+    !exporter.includes('docPath.slice(0, docPath.lastIndexOf("/"))'),
+    "runOfficeSendBatch must not slice the document path on '/' only",
+  );
 });
 
 // seq 307: Drag-and-drop a graph onto a figure/layout — the drop plan, and
@@ -55774,6 +55769,24 @@ check("ui-sweep: dialog Enter respects the focused control", async () => {
   strictEqual(trigger("input", { defaultPrevented: true }), false);
   strictEqual(trigger("input", { isComposing: true }), false);
   strictEqual(trigger("input"), true);
+  // S1 (sweep baseline) is this scenario: Return in the Run Script editor
+  // — a textarea — inserts a newline instead of firing the dialog's
+  // default action. The gate above is the behavior (textarea → false, so
+  // the dialog never preventDefaults the newline away); the wiring below
+  // is what pairs it with the editor: the Dialog consults the gate before
+  // firing onReturn, Run Script still wires Return to run, and the editor
+  // is still a textarea — so the exemption is what saves it. (The old
+  // standalone S1 source-grep pin asserted dialog.tsx spellings that
+  // predate the fix and passed on pre-fix code, so it was deleted; this
+  // pin is the discriminating coverage.)
+  const dialog = readFileSync("src/ui/dialog.tsx", "utf8");
+  ok(
+    dialog.indexOf("!shouldRunDialogDefault({") < dialog.indexOf("onReturn();"),
+    "the dialog must consult the Return gate before firing its default action",
+  );
+  const script = readFileSync("src/components/script-dialog.tsx", "utf8");
+  ok(script.includes("onReturn={!running ? () => void run() : undefined}"), "Run Script still wires Return to run");
+  ok(script.includes("<textarea"), "the script editor is still a textarea, so the exemption is what saves it");
 });
 
 check("ui-sweep: Windows project and export folders preserve their paths", () => {
