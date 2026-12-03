@@ -125,6 +125,7 @@ import {
   withCaps,
   type Paint,
 } from "./plot-helpers";
+import { applyAxisBreaks } from "./axis-breaks";
 
 /** Run an analysis: `runAnalysis` by default; a test harness injects a
  *  stub returning fixture outcomes, so the builder needs no R engine. */
@@ -419,8 +420,10 @@ export async function buildGraphFigure(
   // FlowJo (seq 450): a flow graph takes no analysis overlays — its full
   // figure is its base chart.
   if (graph.type === "graph" && graph.graphType && isFlowGraphType(graph.graphType)) {
+    const figure = buildBaseFigure(graph, nodes, { rootOrder, hideLegend: opts.hideLegend });
+    if (figure) applyAxisBreaks(figure, { ...DEFAULT_GRAPH_OPTIONS, ...graph.graphOptions }, GRAPHS[graph.graphType].horizontal);
     return {
-      figure: buildBaseFigure(graph, nodes, { rootOrder, hideLegend: opts.hideLegend }),
+      figure,
       overlays: [],
     };
   }
@@ -908,5 +911,8 @@ export async function buildGraphFigure(
     fig.layout.shapes = [...((fig.layout.shapes as unknown[]) ?? []), ...shapes];
     fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...annotations];
   }
+  // B17: the breaks draw last, over the base chart and every overlay, so
+  // the traces, brackets, curves and reference lines all remap together.
+  applyAxisBreaks(fig, buildOptions, horizontal);
   return { figure: formatFigureLabels(fig), overlays };
 }

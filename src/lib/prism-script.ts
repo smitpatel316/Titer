@@ -31,11 +31,13 @@ import { regroupTable, renestTable, replicateXY, writeBlock } from "../views/tab
 import { followTable } from "../store/references";
 import {
   DEFAULT_GRAPH_OPTIONS,
+  type AxisBreak,
   type FigurePanel,
   type InfoConstant,
   type ProjectNode,
   type TableData,
 } from "../store/types";
+import { DEFAULT_AXIS_BREAK_GAP } from "../views/graphs/axis-breaks";
 import { infoSheetsOf, newConstantId } from "./info-sheets";
 import { version } from "../../package.json";
 
@@ -1134,13 +1136,43 @@ function execCommand(st: Extract<Statement, { kind: "command" }>, ctx: Ctx) {
       const node = currentGraph(ctx, line);
       const axis = (args[0] ?? "").toUpperCase();
       if (axis !== "X" && axis !== "Y") err(line, `SetAxisLimits needs X or Y, not "${args[0] ?? ""}"`);
+      // Prism's own form ("SetAxisLimits Y segment 0 top 200") is a
+      // different command shape — Titer's is positional (min, max, step,
+      // segment), so that form is refused with the shape to use.
+      if (args[1]?.toLowerCase() === "segment")
+        err(
+          line,
+          `SetAxisLimits takes "X|Y, min, max [, step] [, segment]" — set one segment's limits with a fifth argument (0, 1 or 2), not Prism's "segment 0 top 200" form.`,
+        );
       const min = reqNum(line, args[1], "SetAxisLimits' minimum");
       const max = reqNum(line, args[2], "SetAxisLimits' maximum");
       const step = args[3] === undefined ? undefined : reqNum(line, args[3], "SetAxisLimits' step");
       if (min >= max) err(line, `SetAxisLimits' minimum (${min}) isn't below its maximum (${max})`);
-      if (args[4] !== undefined)
-        log(ctx, "SetAxisLimits: axis segments aren't a Titer concept — the limits apply to the whole axis.");
       const key = axis === "X" ? "x" : "y";
+      if (args[4] !== undefined) {
+        // B17: a fifth argument names the segment (Prism's numbering: 0 is
+        // the first/bottom segment) — the limits set that segment's range
+        // and break the axis, instead of applying whole-axis.
+        const segment = Number(args[4]);
+        if (!Number.isInteger(segment) || segment < 0 || segment > 2)
+          err(line, `SetAxisLimits' segment must be 0, 1 or 2 (the first, second or third segment), not "${args[4]}"`);
+        const breakKey = `${key}Break` as const;
+        const prev = node.graphOptions?.[breakKey] as AxisBreak | undefined;
+        const segments = Math.max(prev?.segments ?? 2, segment === 2 ? 3 : 2) as 2 | 3;
+        const ranges = Array.from({ length: segments }, (_, i) => ({ ...(prev?.ranges[i] ?? {}) }));
+        ranges[segment] = { min, max, ...(step === undefined ? {} : { step }) };
+        node.graphOptions = {
+          ...DEFAULT_GRAPH_OPTIONS,
+          ...node.graphOptions,
+          [breakKey]: {
+            segments,
+            style: prev?.style ?? "|",
+            gapPercent: prev?.gapPercent ?? DEFAULT_AXIS_BREAK_GAP,
+            ranges,
+          },
+        };
+        return;
+      }
       node.graphOptions = {
         ...DEFAULT_GRAPH_OPTIONS,
         ...node.graphOptions,

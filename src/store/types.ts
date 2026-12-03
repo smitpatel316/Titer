@@ -224,6 +224,31 @@ export interface AxisNumberFormat {
   decimals?: number;
 }
 
+/** One segment of a broken axis (B17): its own range, each end optional
+ *  (blank: the axis's outer limit on that side, else the plotted data). */
+export interface AxisSegmentRange {
+  min?: number;
+  max?: number;
+  /** The step between ticks in this segment (blank: the axis's step). */
+  step?: number;
+}
+
+/** The break mark's style (B17, Prism's three "Gaps and Direction"
+ *  variants): `|` vertical lines, `/` diagonal slashes, `\` backslashes. */
+export type AxisBreakStyle = "|" | "/" | "\\";
+
+/** An axis break (B17): Prism's "Two segments" / "Three segments" with a
+ *  break style, a gap length as % of the axis ("Length"), and a range per
+ *  segment. `ranges` has one entry per segment, in axis order (bottom/left
+ *  first); an entry may leave its ends blank (see AxisSegmentRange). */
+export interface AxisBreak {
+  segments: 2 | 3;
+  style: AxisBreakStyle;
+  /** The gap's length, as % of the axis (Prism's "Length"); 0–50. */
+  gapPercent: number;
+  ranges: AxisSegmentRange[];
+}
+
 /**
  * Display options for a graph node. A superset across the families — each graph
  * module reads only the fields it needs (keeps the store flat + easy to extend).
@@ -293,6 +318,16 @@ export interface GraphOptions {
   xMin?: number;
   xMax?: number;
   xStep?: number;
+  // An axis break (B17, Prism's Format Axes "Gaps and Direction": Two/Three
+  // segments): the axis is drawn in two or three pieces with a visible gap
+  // between them, each piece with its own range. Numeric linear axes only —
+  // a categorical axis takes none (Prism offers no control there), and a log
+  // or date axis keeps its own ticks (the break is stored but not drawn).
+  // Omitted: the axis is whole, as before. The right Y axis breaks like the
+  // left (Prism's dialog is the same for both).
+  xBreak?: AxisBreak;
+  yBreak?: AxisBreak;
+  y2Break?: AxisBreak;
   // Right (second) Y axis (XY family only): one Y data set plotted against a
   // right-hand axis, with its own title, scale and range; the rest stay on the
   // left. `rightYDataset` names the set (max one by construction); blank = off.

@@ -47,6 +47,7 @@ import { FormatPanel } from "./format-panel";
 import { copyGraphImage, drawSizeAtWidth, saveGraphImage, sendGraphToOffice } from "./graph-export";
 import { officeEmbedData } from "../../store/mcp-export";
 import { addNote, applyDateAxis, applyNumberFormats, fitLabels, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, refLineParts, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps } from "./plot-helpers";
+import { applyAxisBreaks } from "./axis-breaks";
 import { addLogisticCurve as addAnalysisLogisticCurve } from "./fitted-curve";
 import { useStartAnalysis } from "../analyses/use-analysis-launcher";
 import {
@@ -1057,6 +1058,12 @@ export function GraphView({ node }: { node: ProjectNode }) {
         addToLayout(fig, refLineParts(options, !!horizontal));
       // What was drawn by hand, over everything else, on a graph with axes.
       if (axes.x || axes.y) addDrawings(fig, options, logDrawn);
+      // B17: the breaks draw last, over the base chart and every overlay, so
+      // the traces, brackets, curves, reference lines and drawings all
+      // remap together (the selection ring below reads the remapped data).
+      // `buildOptions` carries the info-constant hooks resolved, as the
+      // number formats above do.
+      applyAxisBreaks(fig, buildOptions, !!horizontal);
       const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent");
       const ring = selectionRing(fig.data, selected, accent);
       // A graph of individual points picks them by dragging a rectangle, always: Plotly's
