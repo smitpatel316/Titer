@@ -8428,12 +8428,13 @@ async function disagreements(): Promise<string[]> {
     const kmIdent = await runAnalysis("k-means", kmeansIdentical, { clusters: 2, standardise: false });
     if (!("error" in kmIdent) || !kmIdent.error.includes("distinct"))
       out.push(`KMeans identical rows: ${"error" in kmIdent ? kmIdent.error : "ran without error"}, expected an error about distinct points`);
-    // The wizard asks for the cluster count then the standardisation, and
+    // The wizard asks for the cluster count, then the standardisation,
+    // then whether to determine the optimal cluster count, and
     // finish makes the params (standardise defaults to yes).
     const kmWizard = WIZARDS["k-means"]!;
     const kmAsked = kmWizard.questions({}, readTable(kmeans)).flatMap((q) => (q ? [q.id] : []));
-    if (kmAsked.join(",") !== "clusters,standardise")
-      out.push(`KMeans wizard questions: ${kmAsked.join(",")}, expected clusters,standardise`);
+    if (kmAsked.join(",") !== "clusters,standardise,determineClusters")
+      out.push(`KMeans wizard questions: ${kmAsked.join(",")}, expected clusters,standardise,determineClusters`);
     if (
       JSON.stringify(kmWizard.finish({ clusters: 3, standardise: "no" }, readTable(kmeans))) !==
       JSON.stringify({ type: "k-means", params: { clusters: 3, standardise: false } })
