@@ -9,7 +9,7 @@
 //    conversion, learned mappings): explicitly out of scope (Smit's
 //    correction, Nov 13 ~10:10 PT).
 
-import { WORKFLOW_TABLE_TYPES } from "./types";
+import { GRAPH_LINK_FIELDS, WORKFLOW_TABLE_TYPES } from "./types";
 import type { WorkflowStep } from "./types";
 
 // (Kept beside the issue type so validate.ts stays self-contained.)
@@ -80,8 +80,8 @@ function checkBinding(binding: unknown, path: string, issues: ValidationIssue[])
     );
     return;
   }
-  if (binding.role === "y" && (typeof binding.index !== "number" || binding.index < 0))
-    issues.push(issue(`${path}.index`, "A “y” binding needs a non-negative series index."));
+  if (binding.role === "y" && (!Number.isInteger(binding.index) || (binding.index as number) < 0))
+    issues.push(issue(`${path}.index`, "A “y” binding needs a non-negative whole-number series index."));
   if (
     (binding.role === "set" || binding.role === "column" || binding.role === "group") &&
     typeof binding.name !== "string"
@@ -136,6 +136,8 @@ export function validateWorkflow(value: unknown, opts: ValidateOptions = {}): Va
   const graphSteps = new Set<string>();
   const figureSteps = new Set<string>();
   const earlier = new Set<string>();
+  /** Which branch step already gates a step — a step may be gated once. */
+  const gatedBy = new Map<string, string>();
 
   // Triggers — and the Phase 5 schedule guard.
   if (value.triggers !== undefined) {
@@ -254,6 +256,13 @@ export function validateWorkflow(value: unknown, opts: ValidateOptions = {}): Va
             issues.push(issue(`${path}.links`, "Links must map a graph option to an analyze step id."));
           } else {
             for (const [field, target] of Object.entries(step.links)) {
+              if (!GRAPH_LINK_FIELDS.includes(field as never))
+                issues.push(
+                  issue(
+                    `${path}.links.${field}`,
+                    `“${field}” is not a graph link field — expected one of ${GRAPH_LINK_FIELDS.join(", ")}.`,
+                  ),
+                );
               if (typeof target !== "string" || !analyzeSteps.has(target))
                 issues.push(
                   issue(
@@ -276,7 +285,7 @@ export function validateWorkflow(value: unknown, opts: ValidateOptions = {}): Va
               issues.push(issue(`${path}.graphSteps[${j}]`, `“${String(g)}” is not an earlier graph step.`));
           });
         }
-        if (step.dpi !== undefined && !DPIS.has(String(step.dpi)))
+        if (step.dpi !== undefined && (typeof step.dpi !== "string" || !DPIS.has(step.dpi)))
           issues.push(issue(`${path}.dpi`, "A figure's DPI must be 150, 300 or 600."));
         figureSteps.add(step.id);
         break;
@@ -329,6 +338,31 @@ export function validateWorkflow(value: unknown, opts: ValidateOptions = {}): Va
                 ),
               );
           });
+        }
+        // A step listed on both sides of one branch never runs: the runner
+        // marks the whole non-selected list skipped, so the step is reported
+        // skipped even when its branch selected it. And a step gated by two
+        // branches is claimed by both.
+        const thenList = Array.isArray(step.thenSteps) ? (step.thenSteps as unknown[]) : [];
+        const elseList = Array.isArray(step.elseSteps) ? (step.elseSteps as unknown[]) : [];
+        for (const s of new Set(thenList.filter((s) => elseList.includes(s))))
+          issues.push(
+            issue(
+              `${path}.elseSteps`,
+              `“${String(s)}” is in both thenSteps and elseSteps — a step can only run on one side of a branch.`,
+            ),
+          );
+        for (const s of [...thenList, ...elseList]) {
+          if (typeof s !== "string" || !later.has(s)) continue;
+          const prior = gatedBy.get(s);
+          if (prior !== undefined && prior !== (step.id as string))
+            issues.push(
+              issue(
+                `${path}`,
+                `“${s}” is already gated by the branch at step “${prior}” — a step can only be gated by one branch.`,
+              ),
+            );
+          else gatedBy.set(s, step.id as string);
         }
         break;
       }

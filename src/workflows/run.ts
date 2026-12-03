@@ -156,6 +156,7 @@ export async function runWorkflow(
     statusById.set(step.id, status);
     reports.push({ stepId: step.id, kind: step.kind, status, message, ...(nodeId ? { nodeId } : {}) });
     if (status === "failed") flags.push(`Step “${step.id}” (${step.kind}) failed: ${message}`);
+    if (status === "skipped") flags.push(`Step “${step.id}” (${step.kind}) was skipped: ${message}`);
   };
 
   /** The table a step reads, creating the node for a run-input ref on first use. */
@@ -292,6 +293,22 @@ export async function runWorkflow(
           if (shape) {
             report(step, "failed", `The input table does not fit this step: ${shape}`);
             break;
+          }
+          if (step.expectedShape) {
+            const actualColumns = input.columns.length - 1;
+            const actualRows = input.rows.length;
+            const rowsMismatch =
+              step.expectedShape.rows !== undefined && actualRows !== step.expectedShape.rows;
+            if (actualColumns !== step.expectedShape.columns || rowsMismatch) {
+              const recorded = `${step.expectedShape.columns} data column${step.expectedShape.columns === 1 ? "" : "s"}${step.expectedShape.rows !== undefined ? ` and ${step.expectedShape.rows} row${step.expectedShape.rows === 1 ? "" : "s"}` : ""}`;
+              const actual = `${actualColumns} data column${actualColumns === 1 ? "" : "s"}${step.expectedShape.rows !== undefined ? ` and ${actualRows} row${actualRows === 1 ? "" : "s"}` : ""}`;
+              report(
+                step,
+                "failed",
+                `The input table does not match the shape recorded when this workflow was made — recorded ${recorded}, but the input has ${actual}.`,
+              );
+              break;
+            }
           }
           const created = await host.createTable(step.tableType, input, step.sourceName);
           tableByImportStep.set(step.id, {
