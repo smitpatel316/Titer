@@ -1403,12 +1403,22 @@ export const rowCountOf = (columns: Column[]) => Math.max(0, ...columns.map((c) 
 /** The rows' labels on the category axis: each row's title, as in Prism, or its
  *  number when it has none. A repeated title stays a separate category. */
 export function rowLabels(rows: number, titles: (string | null)[] = []): string[] {
-  const seen = new Map<string, number>();
+  const nextSuffix = new Map<string, number>();
+  const used = new Set<string>();
   return Array.from({ length: rows }, (_, i) => {
     const label = titles[i]?.trim() || String(i + 1);
-    const repeat = seen.get(label) ?? 0;
-    seen.set(label, repeat + 1);
-    return label + "​".repeat(repeat); // an invisible mark keeps repeats apart
+    let category = label;
+    if (used.has(category)) {
+      let suffix = nextSuffix.get(label) ?? 1;
+      do {
+        // Two zero-width characters encode the occurrence in logarithmic space.
+        const bits = (suffix++).toString(2);
+        category = label + bits.replaceAll("0", "\u200b").replaceAll("1", "\u2060");
+      } while (used.has(category));
+      nextSuffix.set(label, suffix);
+    }
+    used.add(category);
+    return category;
   });
 }
 

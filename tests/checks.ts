@@ -42978,6 +42978,17 @@ check("line-audit-converter: excluded row indices must fit a safe integer", asyn
   deepStrictEqual(parseExcludedRows("9007199254740990~9007199254740991"), [9007199254740990, 9007199254740991]);
 });
 
+check("line-audit-graph-labels: repeated row titles stay unique with short identifiers", async () => {
+  const { rowLabels } = await import("../src/views/graphs/plot-helpers");
+  const repeated = Array<string>(16_384).fill("Control");
+  const labels = rowLabels(repeated.length, repeated);
+  strictEqual(labels[0], "Control");
+  strictEqual(new Set(labels).size, repeated.length);
+  ok(labels.every((label) => label.length <= "Control".length + 15), "suffix length should grow with the number of bits");
+  const literalInvisible = ["Control", "Control", "Control\u2060", "Control\u2060\u2060"];
+  strictEqual(new Set(rowLabels(literalInvisible.length, literalInvisible)).size, literalInvisible.length);
+});
+
 check("line-audit-converter: Prism dates preserve milliseconds and four-digit years", async () => {
   const { parsePrismDate } = await import("../src/lib/prism");
   strictEqual(parsePrismDate("2024-01-02 03:04:05.750"), Date.parse("2024-01-02T03:04:05.750Z"));
