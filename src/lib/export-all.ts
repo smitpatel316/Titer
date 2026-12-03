@@ -12,7 +12,7 @@
 // and a render failure is reported per item while the batch goes on.
 import { EXPORT_FORMATS, RESOLUTIONS, type ExportFormat, type Resolution } from "../views/graphs/graph-export";
 import type { ProjectNode } from "../store/types";
-import { fileTitle } from "./paths";
+import { fileTitle, joinFilePath, parentDir } from "./paths";
 
 /** A graph or figure node, as the batch sees it. */
 export type ExportAllKind = "graph" | "figure";
@@ -106,10 +106,8 @@ export function sanitizeExportAllStem(name: string, fallback: string): string {
  *  `default_export_dir` in Rust — keep the two in step. */
 export function defaultExportAllFolder(filePath: string | null): string | null {
   if (!filePath) return null;
-  const cut = Math.max(filePath.lastIndexOf("/"), filePath.lastIndexOf("\\"));
-  const dir = cut >= 0 ? filePath.slice(0, cut) : "";
   const stem = sanitizeExportAllStem(fileTitle(filePath), "Titer");
-  return dir ? `${dir}/${stem} Exports` : `${stem} Exports`;
+  return joinFilePath(parentDir(filePath), `${stem} Exports`);
 }
 
 /** Graph and figure nodes in sidebar order: each root item, then its

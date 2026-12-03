@@ -3,6 +3,7 @@
 // then composited onto one canvas (PNG/JPEG) or embedded in one parent SVG
 // (SVG, staying vector). The figure is never rebuilt as a single Plotly
 // subplot figure — the per-graph renderers are not subplot-compatible.
+import { joinFilePath, parentDir } from "../../lib/paths";
 import { alert, handoffPngToKeynote, pickSavePath, writeFile } from "../../native";
 import {
   DEFAULT_LOCATIONS_CHANGED_EVENT,
@@ -438,13 +439,13 @@ export async function saveFigureImage(
     const fileName = `${name}.${ext}`;
     const path = await pickSavePath(
       "Export Figure",
-      lastFolder ? `${lastFolder}/${fileName}` : fileName,
+      joinFilePath(lastFolder ?? "", fileName),
       ext.toUpperCase(),
       ext,
       defaultSaveFolder("exports", ""),
     );
     if (!path) return;
-    lastFolder = path.slice(0, path.lastIndexOf("/"));
+    lastFolder = parentDir(path);
     await writeFile(path, bytes);
     if (format === "pdf" && !vector)
       await alert(
@@ -537,13 +538,13 @@ export async function sendFigureToOffice(
     if (target === "keynote") {
       const path = await pickSavePath(
         title,
-        lastFolder ? `${lastFolder}/${name}.key` : `${name}.key`,
+        joinFilePath(lastFolder ?? "", `${name}.key`),
         "Keynote Presentation",
         "key",
         defaultSaveFolder("exports", ""),
       );
       if (!path) return;
-      lastFolder = path.slice(0, path.lastIndexOf("/"));
+      lastFolder = parentDir(path);
       await handoffPngToKeynote(png, name, path, out.width, out.height, Number(dpi));
     } else {
       const officeImage = {
@@ -560,17 +561,17 @@ export async function sendFigureToOffice(
       const fileName = `${name}.${ext}`;
       const path = await pickSavePath(
         title,
-        lastFolder ? `${lastFolder}/${fileName}` : fileName,
+        joinFilePath(lastFolder ?? "", fileName),
         target === "word" ? "Word Document" : "PowerPoint Presentation",
         ext,
         defaultSaveFolder("exports", ""),
       );
       if (!path) return;
-      lastFolder = path.slice(0, path.lastIndexOf("/"));
+      lastFolder = parentDir(path);
       await writeFile(path, doc);
       if (insert === "link") {
-        const folder = path.slice(0, path.lastIndexOf("/"));
-        await writeFile(`${folder}/${officeLinkName(officeImage)}`, png);
+        const folder = parentDir(path);
+        await writeFile(joinFilePath(folder, officeLinkName(officeImage)), png);
       }
     }
     if (out.missing)

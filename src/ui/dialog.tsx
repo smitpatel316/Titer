@@ -24,6 +24,19 @@ interface DialogProps {
   children?: React.ReactNode;
 }
 
+/** Let the focused control handle its own Enter key before a dialog action. */
+export function shouldRunDialogDefault(event: {
+  key: string;
+  defaultPrevented: boolean;
+  isComposing: boolean;
+  target: Element;
+}): boolean {
+  return event.key === "Enter" &&
+    !event.defaultPrevented &&
+    !event.isComposing &&
+    !event.target.closest("button, select, textarea, summary, a[href], [contenteditable]");
+}
+
 export function Dialog({
   open,
   onClose,
@@ -63,13 +76,16 @@ export function Dialog({
         if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) onClose?.();
       }}
       onKeyDown={(e) => {
-        // A focused button takes Return itself (Cancel cancels).
-        if (!onReturn || e.key !== "Enter" || e.nativeEvent.isComposing) return;
-        if (e.target instanceof HTMLButtonElement) return;
+        if (!onReturn || !(e.target instanceof Element) || !shouldRunDialogDefault({
+          key: e.key,
+          defaultPrevented: e.defaultPrevented,
+          isComposing: e.nativeEvent.isComposing,
+          target: e.target,
+        })) return;
         e.preventDefault();
         onReturn();
       }}
-      className={`m-auto rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator ${size === "wide" ? "w-[680px] max-w-[calc(100%_-_2rem)]" : "w-[460px]"}`}
+      className={`m-auto rounded-xl bg-surface p-5 text-primary max-w-[calc(100%_-_2rem)] shadow-2xl ring-1 ring-separator ${size === "wide" ? "w-[680px]" : "w-[460px]"}`}
     >
       {open && (
         <div className="flex flex-col gap-4">
@@ -79,7 +95,7 @@ export function Dialog({
           </div>
           {children}
           {(onClose || footer) && (
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
               {start && <div className="mr-auto">{start}</div>}
               {onClose && <Button onClick={onClose}>{dismissLabel ?? "Cancel"}</Button>}
               {footer}

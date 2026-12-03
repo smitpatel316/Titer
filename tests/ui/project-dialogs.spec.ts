@@ -1,0 +1,51 @@
+import { expect, test } from "@playwright/test";
+
+test.beforeEach(async ({ page }) => {
+  await page.goto("/tests/ui/project-dialogs.html");
+});
+
+test("Enter in the Prism script editor inserts a newline", async ({ page }) => {
+  await page.getByRole("button", { name: "Open script editor" }).click();
+  const editor = page.getByRole("textbox", { name: "Prism script" });
+  await editor.fill("SetProjectName \"Example\"");
+  await editor.press("End");
+  await editor.press("Enter");
+  await expect(editor).toHaveValue("SetProjectName \"Example\"\n");
+});
+
+test("backup recovery wraps keyboard focus and returns it on Escape", async ({ page }) => {
+  const trigger = page.getByRole("button", { name: "Review backup" });
+  await trigger.click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog.getByRole("button")).toHaveCount(3);
+  await page.keyboard.press("Shift+Tab");
+  await expect(dialog.getByRole("button", { name: "Restore backup" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByRole("button", { name: "Keep current file" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+});
+
+test("batch export shows a compact preview and requires a destination", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 580 });
+  await page.getByRole("button", { name: "Open batch export" }).click();
+  const dialog = page.getByRole("dialog", { name: "Export All Graphs" });
+  const exportButton = dialog.getByRole("button", { name: "Export", exact: true });
+  await expect(exportButton).toBeDisabled();
+  await expect(dialog.getByText("Response.png")).toBeHidden();
+  await dialog.getByText("Show files").click();
+  await expect(dialog.getByText("Response.png")).toBeVisible();
+  await dialog.getByRole("textbox", { name: "Export folder" }).fill("/example/exports");
+  await expect(exportButton).toBeEnabled();
+  const format = dialog.getByRole("combobox", { name: "Format", exact: true });
+  await format.selectOption("pdf");
+  await dialog.getByRole("checkbox", { name: "All to one file" }).check();
+  await expect(dialog.getByText("Show pages")).toBeVisible();
+  await format.selectOption("png");
+  await expect(dialog.getByText("Show files")).toBeVisible();
+  await expect(exportButton).toBeEnabled();
+  const bounds = await dialog.boundingBox();
+  expect(bounds?.x).toBeGreaterThanOrEqual(0);
+  expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(360);
+});

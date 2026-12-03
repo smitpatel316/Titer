@@ -53692,20 +53692,22 @@ check("seq 397: the recovery sheet renders as a plain overlay, not a native <dia
   );
   ok(!html.includes("<dialog"), "the recovery sheet must not use a native <dialog> — its buttons take no clicks on Mac WebKit");
   ok(html.includes('role="alertdialog"'), "the recovery sheet must label itself an alertdialog");
-  for (const label of ["Cancel", "Restore backup", "Keep current file", "Discard backup"]) {
+  for (const label of ["Keep current file", "Discard backup", "Restore backup"]) {
     ok(html.includes(label), `the recovery sheet must offer "${label}"`);
   }
   const buttons = html.match(/<button type="button"/g) ?? [];
-  strictEqual(buttons.length, 4, `the recovery sheet must render four buttons, got ${buttons.length}`);
+  strictEqual(buttons.length, 3, `the recovery sheet must render one button per outcome, got ${buttons.length}`);
 });
 
-check("seq 397: the recovery sheet's buttons carry their choices, in macOS order", () => {
-  strictEqual(RECOVERY_SHEET_BUTTONS.length, 4, "the recovery sheet must offer four buttons");
+check("ui-sweep: recovery offers one button per outcome", () => {
+  strictEqual(new Set(RECOVERY_SHEET_BUTTONS.map(({ choice }) => choice)).size, RECOVERY_SHEET_BUTTONS.length);
+});
+
+check("seq 397: the recovery sheet's buttons offer distinct choices with Restore prominent", () => {
   const got = RECOVERY_SHEET_BUTTONS.map((b) => `${b.label}=${b.choice}`);
   deepStrictEqual(
     got,
-    ["Cancel=keep", "Restore backup=restore", "Keep current file=keep", "Discard backup=discard"],
-    `the recovery buttons must be Cancel/keep, Restore/restore, Keep/keep, Discard/discard in that order, got ${got.join(", ")}`,
+    ["Keep current file=keep", "Discard backup=discard", "Restore backup=restore"],
   );
   strictEqual(
     RECOVERY_SHEET_BUTTONS.find((b) => b.choice === "restore")?.variant,
@@ -54605,6 +54607,66 @@ check("export-164: the MCP export job writes Prism XML too", async () => {
   ok(rust.includes("Prism XML"), "Rust tool description never mentions Prism XML");
   const shell = readFileSync("src-tauri/src/main.rs", "utf8");
   ok(shell.includes('"xml"'), "write-file gate has no xml extension");
+});
+
+check("ui-sweep: dialog Enter respects the focused control", async () => {
+  const { shouldRunDialogDefault } = await import("../src/ui/dialog");
+  const trigger = (tag: string, overrides: Partial<{ key: string; defaultPrevented: boolean; isComposing: boolean }> = {}) =>
+    shouldRunDialogDefault({
+      key: "Enter",
+      defaultPrevented: false,
+      isComposing: false,
+      target: { closest: (selector: string) => selector.split(", ").includes(tag) ? {} : null } as Element,
+      ...overrides,
+    });
+  strictEqual(trigger("textarea"), false);
+  strictEqual(trigger("select"), false);
+  strictEqual(trigger("button"), false);
+  strictEqual(trigger("summary"), false);
+  strictEqual(trigger("[contenteditable]"), false);
+  strictEqual(trigger("input", { defaultPrevented: true }), false);
+  strictEqual(trigger("input", { isComposing: true }), false);
+  strictEqual(trigger("input"), true);
+});
+
+check("ui-sweep: Windows project and export folders preserve their paths", () => {
+  deepStrictEqual(renameTargetPath(String.raw`C:\Data\Series 1.hlx`, "Series 1.2"), {
+    ok: true,
+    path: String.raw`C:\Data\Series 1.2.hlx`,
+  });
+  deepStrictEqual(renameTargetPath("/Series 1.hlx", "Series 2"), { ok: true, path: "/Series 2.hlx" });
+  strictEqual(defaultExportAllFolder(String.raw`C:\Data\Series 1.hlx`), String.raw`C:\Data\Series 1 Exports`);
+  strictEqual(defaultExportAllFolder("/Series 1.hlx"), "/Series 1 Exports");
+  strictEqual(defaultExportAllFolder(String.raw`/Data/Series\1.hlx`), "/Data/Series-1 Exports");
+});
+
+check("ui-sweep: table export reuses the Windows folder and reports whether it wrote a file", async () => {
+  const destination = String.raw`C:\Results\My- Table.csv`;
+  const calls: string[] = [];
+  const io = {
+    pickSavePath: async (_title: string, defaultPath: string) => {
+      calls.push(defaultPath);
+      return destination;
+    },
+    writeFile: async () => {},
+    alert: async () => {},
+  };
+  strictEqual(await exportTableData(EXPORT_164_NODE as never, "csv", io), true);
+  await exportTableData(EXPORT_164_NODE as never, "csv", io);
+  strictEqual(calls[1], destination);
+  strictEqual(await exportTableData(EXPORT_164_NODE as never, "csv", { ...io, pickSavePath: async () => null }), false);
+  strictEqual(await exportTableData(EXPORT_164_NODE as never, "csv", {
+    ...io,
+    writeFile: async () => { throw new Error("disk full"); },
+  }), false);
+});
+
+check("ui-sweep: batch export offers a folder picker and keeps its filename list collapsed", () => {
+  const dialog = readFileSync("src/components/export-all-dialog.tsx", "utf8");
+  ok(dialog.includes("pickFolder("), "batch export needs a folder picker");
+  ok(dialog.includes("<details>") && dialog.includes("Show files"), "keep the filename list out of the initial view");
+  ok(!dialog.includes("Documents/Titer Exports"), "show a default only when the batch can use it");
+  ok(dialog.includes('singleFile: format === "pdf" && singleFile'), "switching from PDF must stop applying its one-file option");
 });
 
 check("export-164: the export goes through the save dialog and honours cancel", async () => {

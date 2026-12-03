@@ -1,16 +1,31 @@
 // File names from paths, as Titer shows them (window titles, Open Recent, alerts).
 
+const lastSeparator = (path: string) =>
+  path.startsWith("/") && !path.startsWith("//")
+    ? path.lastIndexOf("/")
+    : Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+
 /** "/a/b/Tumor.hlx" → "Tumor.hlx" */
-export const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+export const fileName = (path: string) => path.slice(lastSeparator(path) + 1);
 
 /** "/a/b/Tumor.hlx" → "Tumor" */
 export const fileTitle = (path: string) => fileName(path).replace(/\.[^.]+$/, "");
 
 /** "/a/b/Tumor.hlx" → "/a/b" ("" for a bare file name). */
 export const parentDir = (path: string) => {
-  const i = path.lastIndexOf("/");
-  return i <= 0 ? "" : path.slice(0, i);
+  const i = lastSeparator(path);
+  if (i < 0) return "";
+  const root = i === 0 || (i === 2 && /^[a-z]:/i.test(path));
+  return path.slice(0, root ? i + 1 : i);
 };
+
+/** Append a name, preserving the folder's path separator. */
+export function joinFilePath(folder: string, name: string): string {
+  if (!folder) return name;
+  const i = lastSeparator(folder);
+  if (i === folder.length - 1) return folder + name;
+  return folder + (folder[i] ?? "/") + name;
+}
 
 /** A rename / move target, or why there is none. */
 export type RelocateTarget = { ok: true; path: string } | { ok: false; error: string };
@@ -26,21 +41,23 @@ export function renameTargetPath(currentPath: string, newName: string): Relocate
   if (name.includes("/") || name.includes("\\"))
     return { ok: false, error: "A file name can't contain / or \\." };
   if (name === "." || name === "..") return { ok: false, error: "“.” and “..” aren't file names." };
-  // A trailing dot, then any typed extension, come off; the current
-  // extension goes back on. "Foo." → "Foo.hlx", "Foo.prism" → "Foo.hlx".
-  const base = name.replace(/\.+$/, "").replace(/\.[^.]+$/, "");
-  if (!base) return { ok: false, error: "A file name can't be empty." };
   const ext = fileName(currentPath).match(/\.[^.]+$/)?.[0] ?? "";
-  const dir = parentDir(currentPath);
-  return { ok: true, path: `${dir ? `${dir}/` : ""}${base}${ext}` };
+  const trimmed = name.replace(/\.+$/, "");
+  const suffix = trimmed.match(/\.[^.]+$/)?.[0];
+  const hasExtension = suffix !== undefined && (
+    suffix.toLowerCase() === ext.toLowerCase() || /^(\.hlx|\.prism|\.pzfx|\.pzf|\.pzt|\.pzm)$/i.test(suffix)
+  );
+  const base = hasExtension ? trimmed.slice(0, -suffix.length) : trimmed;
+  if (!base) return { ok: false, error: "A file name can't be empty." };
+  return { ok: true, path: joinFilePath(parentDir(currentPath), base + ext) };
 }
 
 /** The target of moving `currentPath` into `folder`: the same file name,
  *  under the new folder. */
 export function moveTargetPath(currentPath: string, folder: string): RelocateTarget {
-  const dir = folder.trim().replace(/[/\\]+$/, "");
+  const dir = folder.trim();
   if (!dir) return { ok: false, error: "Choose a folder to move the project to." };
-  return { ok: true, path: `${dir}/${fileName(currentPath)}` };
+  return { ok: true, path: joinFilePath(dir, fileName(currentPath)) };
 }
 
 /** Same file? Pickers spell one file differently (case, `\` vs `/`), so

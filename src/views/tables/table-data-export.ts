@@ -5,6 +5,7 @@
 // `tableToXlsx` / `tableToXml` in `src/store/mcp-export.ts`), so a file written from the
 // menu is byte-identical to one written by the tool: excluded cells empty,
 // cell values kept as stored strings (an ID like "0123" never becomes 123).
+import { joinFilePath, parentDir } from "../../lib/paths";
 import { alert, pickSavePath, writeFile } from "../../native";
 import { DEFAULT_LOCATIONS_CHANGED_EVENT, defaultSaveFolder } from "../../lib/preferences";
 import type { DecimalSeparator } from "../../lib/decimal-format";
@@ -114,7 +115,7 @@ export async function exportTableData(
   format: TableDataFormat,
   io: TableDataExportIo = defaultTableDataExportIo,
   options: TableDataExportOptions = {},
-): Promise<void> {
+): Promise<boolean> {
   const spec = FORMAT_OF[format];
   if (!spec) throw new Error(`has no table format “${String(format)}” — the formats are csv, xlsx, txt, xml.`);
   try {
@@ -123,15 +124,17 @@ export async function exportTableData(
     const fileName = `${sanitizeFileStem(table.name, "Table")}.${spec.ext}`;
     const path = await io.pickSavePath(
       "Export Table Data",
-      lastFolder ? `${lastFolder}/${fileName}` : fileName,
+      joinFilePath(lastFolder ?? "", fileName),
       spec.filter,
       spec.ext,
       defaultSaveFolder("exports", ""),
     );
-    if (!path) return;
-    lastFolder = path.slice(0, path.lastIndexOf("/"));
+    if (!path) return false;
     await io.writeFile(path, bytes);
+    lastFolder = parentDir(path);
+    return true;
   } catch (err) {
     await io.alert("Couldn't Export the Table Data", reason(err), "error");
+    return false;
   }
 }

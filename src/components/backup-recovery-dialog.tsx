@@ -22,19 +22,15 @@ import type { BackupEntry } from "../native";
 
 export type BackupRecoveryChoice = "restore" | "discard" | "keep";
 
-/** The sheet's four buttons, in order: Cancel first, as on macOS. Cancel
- *  and Keep current file both keep the file (Cancel is the dismiss button,
- *  Keep is the explicit one); only Discard removes the backup. Pure data,
- *  so checks.ts pins the labels, choices and order. */
+/** Each recovery action has one button. Escape keeps the current file. */
 export const RECOVERY_SHEET_BUTTONS: {
   label: string;
   choice: BackupRecoveryChoice;
   variant: "accent" | "default";
 }[] = [
-  { label: "Cancel", choice: "keep", variant: "default" },
-  { label: "Restore backup", choice: "restore", variant: "accent" },
   { label: "Keep current file", choice: "keep", variant: "default" },
   { label: "Discard backup", choice: "discard", variant: "default" },
+  { label: "Restore backup", choice: "restore", variant: "accent" },
 ];
 
 /** What a keypress on the sheet does — the Dialog's contract, kept: Escape
@@ -62,7 +58,12 @@ export function BackupRecoveryDialog({
   // live only while the sheet is open — the component stays mounted with
   // no recovery the rest of the time, and must not answer keys then.
   React.useEffect(() => {
-    if (open) panelRef.current?.focus();
+    if (!open) return;
+    const previous = document.activeElement;
+    panelRef.current?.focus();
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
   }, [open]);
   React.useEffect(() => {
     if (!open) return;
@@ -78,7 +79,10 @@ export function BackupRecoveryDialog({
       if (focusable.length === 0) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
+      if (!focusable.includes(document.activeElement as HTMLButtonElement)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && document.activeElement === first) {
         e.preventDefault();
         last.focus();
       } else if (!e.shiftKey && document.activeElement === last) {
@@ -105,20 +109,20 @@ export function BackupRecoveryDialog({
         aria-modal="true"
         aria-labelledby="backup-recovery-title"
         aria-describedby="backup-recovery-description"
-        className="w-[520px] rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator outline-none"
+        className="w-full max-w-[520px] rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
             <h2 id="backup-recovery-title" className="text-large-strong">
-              Recovered backup found
+              Restore a newer backup?
             </h2>
             <p id="backup-recovery-description" className="text-regular text-secondary">
-              Titer found a backup of “{entry.display_name}” from {when} — saved after the copy on disk. Restore it to
-              pick up where you left off, or keep the file as it is now.
+              The backup of “{entry.display_name}” from {when} is newer than the current file. Keeping the current
+              file leaves the backup available for later.
             </p>
           </div>
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             {RECOVERY_SHEET_BUTTONS.map((b) => (
               <Button key={b.label} variant={b.variant} onClick={() => onChoose(b.choice)}>
                 {b.label}

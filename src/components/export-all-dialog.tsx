@@ -19,16 +19,18 @@ import { runExportAllBatch, type ExportAllBatchOutcome } from "../store/mcp-expo
 import { defaultExportAllFolder, planExportAll } from "../lib/export-all";
 import { fileTitle } from "../lib/paths";
 import { EXPORT_FORMATS, RESOLUTIONS, type ExportFormat, type Resolution } from "../views/graphs/graph-export";
+import { isNative, pickFolder } from "../native";
 import { yieldToPaint } from "../lib/yield-to-paint";
 
 /** Let the progress line paint before the batch starts. */
 const paint = yieldToPaint;
 
 export function ExportAllDialog() {
-  const { selector, closeSelector, get } = useProjectStore();
+  const { selector, closeSelector, nodes, rootOrder, childOrder, activeNodeId, filePath } = useProjectStore();
   const [format, setFormat] = React.useState<ExportFormat>("png");
   const [dpi, setDpi] = React.useState<Resolution>("300");
   const [folder, setFolder] = React.useState("");
+  const folderId = React.useId();
   const [includeGraphs, setIncludeGraphs] = React.useState(true);
   const [includeFigures, setIncludeFigures] = React.useState(true);
   /** Seq 600 — PDF only: one multipage file instead of one per sheet. */
@@ -37,44 +39,62 @@ export function ExportAllDialog() {
   const [error, setError] = React.useState<string | null>(null);
   const [done, setDone] = React.useState<ExportAllBatchOutcome | null>(null);
   const open = selector?.kind === "export-all-graphs";
+  const defaultFolder = defaultExportAllFolder(filePath);
 
   // A fresh dialog every time it opens: the folder starts at the default.
   React.useEffect(() => {
     if (!open) return;
     setFormat("png");
     setDpi("300");
-    setFolder(defaultExportAllFolder(get().filePath) ?? "");
+    setFolder(defaultFolder ?? "");
     setIncludeGraphs(true);
     setIncludeFigures(true);
     setSingleFile(false);
     setProgress(null);
     setError(null);
     setDone(null);
-  }, [open]);
+  }, [open, defaultFolder]);
 
   if (!open) return null;
 
-  const project = get();
+  const project = { nodes, rootOrder, childOrder, activeNodeId };
+  const target = folder.trim() || defaultFolder || "";
   // The combined file is named after the project (an unsaved project
   // gets "combined.pdf").
-  const combinedFileName = fileTitle(project.filePath ?? "") || "combined";
+  const combinedFileName = fileTitle(filePath ?? "") || "combined";
+  const options = {
+    format,
+    dpi,
+    includeGraphs,
+    includeFigures,
+    singleFile: format === "pdf" && singleFile,
+    combinedFileName,
+  };
   // The plan is the preview: which files the batch will write, and which
   // empty figures it will skip. It throws when there is nothing to export.
   let plan: ReturnType<typeof planExportAll> | null = null;
   let planError: string | null = null;
   try {
-    plan = planExportAll(project, { format, dpi, includeGraphs, includeFigures, singleFile, combinedFileName });
+    plan = planExportAll(project, options);
   } catch (err) {
     planError = err instanceof Error ? err.message : String(err);
   }
 
-  const exportAll = async () => {
-    if (!plan) return;
-    const target = folder.trim() || defaultExportAllFolder(project.filePath) || "";
-    if (!target) {
-      setError("Choose a folder first — or save the project, so Titer can offer one beside it.");
-      return;
+  const browse = async () => {
+    try {
+      const picked = await pickFolder("Choose Export Folder", target);
+      if (picked !== null) {
+        setFolder(picked);
+        setDone(null);
+        setError(null);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't open the folder picker.");
     }
+  };
+
+  const exportAll = async () => {
+    if (!plan || !target || progress) return;
     setError(null);
     setDone(null);
     setProgress(
@@ -82,13 +102,9 @@ export function ExportAllDialog() {
         ? `Exporting one PDF with ${plan.items.length} ${plan.items.length === 1 ? "page" : "pages"}…`
         : `Exporting ${plan.items.length} ${plan.items.length === 1 ? "file" : "files"}…`,
     );
-    await paint();
     try {
-      const outcome = await runExportAllBatch(
-        project,
-        { folder: target, format, dpi, includeGraphs, includeFigures, singleFile, combinedFileName },
-        {},
-      );
+      await paint();
+      const outcome = await runExportAllBatch(project, { ...options, folder: target }, {});
       setDone(outcome);
     } catch (err) {
       setError(err instanceof Error ? err.message : "The export couldn't be written.");
@@ -100,11 +116,16 @@ export function ExportAllDialog() {
   return (
     <Dialog
       open={open}
-      onClose={closeSelector}
+      onClose={progress ? undefined : closeSelector}
+      dismissLabel={done ? "Close" : undefined}
       title="Export All Graphs"
-      description="Export every graph and figure in this project into one folder — at one format and resolution. With PDF, “All to one file” writes them as one multipage PDF instead of one file each."
+      footer={!done && (
+        <Button variant="accent" disabled={progress !== null || !plan || !target} onClick={() => void exportAll()}>
+          Export
+        </Button>
+      )}
     >
-      <div className="flex flex-col gap-3">
+      <fieldset className="flex flex-col gap-3" disabled={progress !== null}>
         <Field label="Format">
           <Select
             value={format}
@@ -125,20 +146,26 @@ export function ExportAllDialog() {
             options={RESOLUTIONS.map((r) => ({ value: r, label: `${r} DPI` }))}
           />
         </Field>
-        <Field label="Folder">
-          <Input
-            value={folder}
-            placeholder={defaultExportAllFolder(project.filePath) ?? "Documents/Titer Exports"}
-            onChange={(e) => {
-              setFolder(e.target.value);
-              setDone(null);
-            }}
-          />
-        </Field>
-        <p className="text-small text-secondary">
-          Leave the folder blank for the default: “
-          {defaultExportAllFolder(project.filePath) ?? "Documents/Titer Exports"}”.
-        </p>
+        <div className="flex flex-col gap-1">
+          <label htmlFor={folderId} className="text-regular">Export folder</label>
+          <div className="flex gap-2">
+            <Input
+              id={folderId}
+              value={folder}
+              placeholder={defaultFolder ?? "Choose or enter a folder"}
+              onChange={(e) => {
+                setFolder(e.target.value);
+                setDone(null);
+                setError(null);
+              }}
+            />
+            {isNative && (
+              <Button onClick={() => void browse()} aria-label="Browse for export folder">
+                Browse…
+              </Button>
+            )}
+          </div>
+        </div>
         <div className="flex flex-col gap-2">
           <label className="flex items-center gap-2 text-regular">
             <Checkbox
@@ -173,53 +200,48 @@ export function ExportAllDialog() {
             </label>
           )}
         </div>
-        {plan && plan.singleFile && (
-          <p className="text-regular text-secondary">
-            One file: {plan.combinedFileName} — {plan.items.length}{" "}
-            {plan.items.length === 1 ? "page" : "pages"}: {plan.items.map((i) => i.name).join(", ")}
-            {plan.skipped.length > 0 &&
-              ` — ${plan.skipped.length} skipped: ${plan.skipped.map((s) => s.name).join(", ")} (no panels yet).`}
+      </fieldset>
+      {plan && !done && !progress && (
+        <div className="flex flex-col gap-1 text-regular text-secondary">
+          <p>
+            {plan.singleFile
+              ? `${plan.combinedFileName} · ${plan.items.length} ${plan.items.length === 1 ? "page" : "pages"}`
+              : `${plan.items.length} ${plan.items.length === 1 ? "file" : "files"}`}
+            {plan.skipped.length > 0 && ` · ${plan.skipped.length} empty figures skipped`}
           </p>
-        )}
-        {plan && !plan.singleFile && (
-          <p className="text-regular text-secondary">
-            {plan.items.length} {plan.items.length === 1 ? "file" : "files"}: {plan.items.map((i) => i.fileName).join(", ")}
-            {plan.skipped.length > 0 &&
-              ` — ${plan.skipped.length} skipped: ${plan.skipped.map((s) => s.name).join(", ")} (no panels yet).`}
+          <details>
+            <summary className="cursor-pointer">{plan.singleFile ? "Show pages" : "Show files"}</summary>
+            <ul className="mt-1 max-h-36 list-disc overflow-auto pl-5 break-words">
+              {plan.items.map((item) => <li key={item.id}>{plan.singleFile ? item.name : item.fileName}</li>)}
+              {plan.skipped.map((item) => <li key={item.id}>{item.name} (no panels)</li>)}
+            </ul>
+          </details>
+        </div>
+      )}
+      {planError && <p className="text-regular text-red-600">{planError}</p>}
+      {progress && <p role="status" className="text-regular">{progress}</p>}
+      {error && <p role="alert" className="text-regular text-red-600">{error}</p>}
+      {done && (
+        <div className="flex flex-col gap-2">
+          <p role="status" className="break-words text-regular">
+            {done.combined_path
+              ? `Exported ${done.exported_count} ${done.exported_count === 1 ? "page" : "pages"} to one file: “${done.combined_path}”`
+              : `Exported ${done.exported_count} ${done.exported_count === 1 ? "file" : "files"} to “${done.folder}”`}
+            {done.skipped_count > 0 && `, skipped ${done.skipped_count}`}
+            {done.failed_count > 0 && `, ${done.failed_count} failed`}.
           </p>
-        )}
-        {planError && <p className="text-regular text-red-600">{planError}</p>}
-        {progress && <p className="text-regular">{progress}</p>}
-        {error && <p className="text-regular text-red-600">{error}</p>}
-        {done && (
-          <div className="flex flex-col gap-2">
-            <p className="text-regular">
-              {done.combined_path
-                ? `Exported ${done.exported_count} ${done.exported_count === 1 ? "page" : "pages"} to one file: “${done.combined_path}”`
-                : `Exported ${done.exported_count} ${done.exported_count === 1 ? "file" : "files"} to “${done.folder}”`}
-              {done.skipped_count > 0 && `, skipped ${done.skipped_count}`}
-              {done.failed_count > 0 && `, ${done.failed_count} failed`}.
+          {done.skipped.length > 0 && (
+            <p className="text-regular text-secondary">
+              Skipped: {done.skipped.map((s) => `${s.name} — ${s.reason}`).join("; ")}
             </p>
-            {done.skipped.length > 0 && (
-              <p className="text-regular text-secondary">
-                Skipped: {done.skipped.map((s) => `${s.name} — ${s.reason}`).join("; ")}
-              </p>
-            )}
-            {done.failed.length > 0 && (
-              <p className="text-regular text-red-600">
-                Failed: {done.failed.map((f) => `${f.name} — ${f.error}`).join("; ")}
-              </p>
-            )}
-          </div>
-        )}
-        {!done && (
-          <div className="flex gap-2">
-            <Button variant="accent" disabled={progress !== null || !plan} onClick={() => void exportAll()}>
-              Export
-            </Button>
-          </div>
-        )}
-      </div>
+          )}
+          {done.failed.length > 0 && (
+            <p className="text-regular text-red-600">
+              Failed: {done.failed.map((f) => `${f.name} — ${f.error}`).join("; ")}
+            </p>
+          )}
+        </div>
+      )}
     </Dialog>
   );
 }

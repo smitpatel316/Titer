@@ -40,7 +40,7 @@ export function RenameDialog({
       onClose={closeSelector}
       onReturn={rename}
       title="Rename Project"
-      description={`Rename the file on disk — the project stays in the same folder, with its unsaved changes kept. The file keeps its${ext ? ` ${ext}` : ""} extension.`}
+      description={`Rename this file in its current folder${ext ? `. The ${ext} extension is kept` : ""}.`}
       footer={
         <Button variant="accent" onClick={rename} disabled={!name.trim()}>
           Rename

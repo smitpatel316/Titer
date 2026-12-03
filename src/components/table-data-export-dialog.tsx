@@ -26,7 +26,7 @@ import {
 } from "../views/tables/table-data-export";
 
 export function TableDataExportDialog() {
-  const { selector, closeSelector, get } = useProjectStore();
+  const { selector, closeSelector, nodes } = useProjectStore();
   const [format, setFormat] = React.useState<TableDataFormat>("csv");
   const [excludedValues, setExcludedValues] = React.useState<ExcludedValuesExport>("blank");
   const [decimalSeparator, setDecimalSeparator] = React.useState<DecimalSeparator>(".");
@@ -47,68 +47,70 @@ export function TableDataExportDialog() {
 
   if (!open) return null;
 
-  const table = get().nodes[selector.tableId];
+  const table = nodes[selector.tableId];
   if (!table) return null;
 
   const exportNow = async () => {
+    if (busy) return;
     setBusy(true);
     try {
-      await exportTableData(table, format, defaultTableDataExportIo, {
+      const written = await exportTableData(table, format, defaultTableDataExportIo, {
         excludedValues,
         decimalSeparator,
         includeColumnTitles,
       });
+      if (written) closeSelector();
     } finally {
       setBusy(false);
     }
-    closeSelector();
   };
 
   return (
     <Dialog
       open={open}
-      onClose={closeSelector}
-      onReturn={() => void exportNow()}
+      onClose={busy ? undefined : closeSelector}
+      onReturn={busy ? undefined : () => void exportNow()}
       title="Export Table Data"
-      description={`Export “${table.name}” as a file — the same export as the titer_export_table_data tool, with the options Prism's Export dialog offers.`}
+      description={table.name}
+      footer={
+        <Button variant="accent" disabled={busy} onClick={() => void exportNow()}>
+          {busy ? "Exporting…" : "Export"}
+        </Button>
+      }
     >
       <div className="flex flex-col gap-3">
         <Field label="Format">
           <Select
             value={format}
+            disabled={busy}
             onChange={(v) => setFormat(v)}
             options={TABLE_DATA_EXPORT_FORMATS.map((f) => ({ value: f.value, label: f.label }))}
           />
         </Field>
-        <Field label="Excluded values">
-          <Select
-            value={excludedValues}
-            onChange={(v) => setExcludedValues(v)}
-            options={EXCLUDED_VALUES_EXPORT_OPTIONS}
-          />
-        </Field>
-        <Field label="Decimal separator">
-          <Select
-            value={decimalSeparator}
-            onChange={(v) => setDecimalSeparator(v)}
-            options={DECIMAL_SEPARATOR_OPTIONS}
-          />
-        </Field>
-        <label className="flex items-center gap-2 text-regular">
-          <Checkbox checked={includeColumnTitles} onChange={(v) => setIncludeColumnTitles(v)} />
-          Include column titles
-        </label>
-        {format === "xml" && (
-          <p className="text-regular text-secondary">
-            Prism XML always keeps excluded values marked and includes the column titles — these options apply to CSV,
-            Excel and text.
-          </p>
+        {format === "xml" ? (
+          <p className="text-regular text-secondary">Prism XML keeps column titles and marks excluded values.</p>
+        ) : (
+          <fieldset disabled={busy} className="flex flex-col gap-3">
+            <Field label="Excluded values">
+              <Select
+                value={excludedValues}
+                onChange={(v) => setExcludedValues(v)}
+                options={EXCLUDED_VALUES_EXPORT_OPTIONS}
+              />
+            </Field>
+            <Field label="Decimal separator">
+              <Select
+                value={decimalSeparator}
+                onChange={(v) => setDecimalSeparator(v)}
+                options={DECIMAL_SEPARATOR_OPTIONS}
+              />
+            </Field>
+            <label className="flex items-center gap-2 text-regular">
+              <Checkbox checked={includeColumnTitles} onChange={(v) => setIncludeColumnTitles(v)} />
+              Include column titles
+            </label>
+          </fieldset>
         )}
-        <div className="flex gap-2">
-          <Button variant="accent" disabled={busy} onClick={() => void exportNow()}>
-            Export
-          </Button>
-        </div>
       </div>
     </Dialog>
   );

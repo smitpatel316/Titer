@@ -50,7 +50,7 @@ export function SavedLayoutsDialog() {
       onClose={closeSelector}
       onReturn={save}
       title={`Saved Layouts — “${graph.name}”`}
-      description="A layout is this project's saved copy of a graph's style — colours, fonts, axis labels, legend position and symbol/line styles. Apply one to this graph, or save this graph's style as a new one."
+      description="Apply a saved style or save this graph’s style for reuse in this project."
       footer={
         <Button variant="accent" onClick={save} disabled={!saveName.trim()}>
           Save Layout

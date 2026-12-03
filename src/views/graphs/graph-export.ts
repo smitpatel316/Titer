@@ -1,4 +1,5 @@
 // Saving a graph as an image file, or copying it to the clipboard.
+import { joinFilePath, parentDir } from "../../lib/paths";
 import { alert, copyPdfToClipboard, handoffPngToKeynote, isNative, pickSavePath, writeFile } from "../../native";
 import { DEFAULT_LOCATIONS_CHANGED_EVENT, defaultSaveFolder } from "../../lib/preferences";
 import { isMacOs } from "../../lib/channel";
@@ -226,13 +227,13 @@ export async function saveGraphImage(
     const fileName = `${name.replace(/[/:]/g, "-")}.${ext}`;
     const path = await pickSavePath(
       "Export Graph",
-      lastFolder ? `${lastFolder}/${fileName}` : fileName,
+      joinFilePath(lastFolder ?? "", fileName),
       ext.toUpperCase(),
       ext,
       defaultSaveFolder("exports", ""),
     );
     if (!path) return;
-    lastFolder = path.slice(0, path.lastIndexOf("/"));
+    lastFolder = parentDir(path);
     await writeFile(path, new Uint8Array(await image.arrayBuffer()));
     if (format === "pdf" && !isVector)
       await alert(
@@ -361,13 +362,13 @@ export async function sendGraphToOffice(
     if (target === "keynote") {
       const path = await pickSavePath(
         title,
-        lastFolder ? `${lastFolder}/${name}.key` : `${name}.key`,
+        joinFilePath(lastFolder ?? "", `${name}.key`),
         "Keynote Presentation",
         "key",
         defaultSaveFolder("exports", ""),
       );
       if (!path) return;
-      lastFolder = path.slice(0, path.lastIndexOf("/"));
+      lastFolder = parentDir(path);
       await handoffPngToKeynote(bytes, name, path, dims.widthPx, dims.heightPx, Number(dpi));
       return;
     }
@@ -386,19 +387,19 @@ export async function sendGraphToOffice(
     const fileName = `${name.replace(/[/:]/g, "-")}.${ext}`;
     const path = await pickSavePath(
       title,
-      lastFolder ? `${lastFolder}/${fileName}` : fileName,
+      joinFilePath(lastFolder ?? "", fileName),
       target === "word" ? "Word Document" : "PowerPoint Presentation",
       ext,
       defaultSaveFolder("exports", ""),
     );
     if (!path) return;
-    lastFolder = path.slice(0, path.lastIndexOf("/"));
+    lastFolder = parentDir(path);
     await writeFile(path, doc);
     if (insert === "link") {
       // The document references the picture by file name — write the PNG
       // next to it, under the name the document expects.
-      const folder = path.slice(0, path.lastIndexOf("/"));
-      await writeFile(`${folder}/${officeLinkName(officeImage)}`, bytes);
+      const folder = parentDir(path);
+      await writeFile(joinFilePath(folder, officeLinkName(officeImage)), bytes);
     }
   } catch (err) {
     alert(title, reason(err), "error");
