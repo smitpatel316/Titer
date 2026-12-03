@@ -82,14 +82,24 @@ export interface ResolvedAxisSegment {
 export interface ResolvedAxisBreak {
   segments: ResolvedAxisSegment[];
   gapPercent: number;
+  /** The axis's limits run high-to-low: the segments still resolve in
+   *  ascending data order, but the display axis draws reversed
+   *  (range [1, 0]) instead of dropping the break. */
+  reversed?: boolean;
 }
 
 /** Settle a break's per-segment ranges: an explicit end wins; a missing
  *  outer end takes the axis's whole-axis limit, else the plotted data's
  *  extent; a missing inner end takes its neighbour's (the segments then
  *  touch); a run of missing inner ends splits the span they sit in evenly.
- *  Null when the break can't be drawn: no data extent to fall back on, or
- *  the settled segments overlap / run backwards. */
+ *  A reversed axis (explicit limits high-to-low) still breaks: the
+ *  segments settle in ascending data order and the result is flagged
+ *  `reversed`, so the draw flips the display axis instead of dropping
+ *  the break. A non-positive step is dropped (the ticks fall back to a
+ *  nice step) — the Format panel stores raw numbers, so a negative step
+ *  reaches here unsanitized. Null when the break can't be drawn: no data
+ *  extent to fall back on, or the settled segments overlap / run
+ *  backwards. */
 export function resolveAxisBreak(
   brk: AxisBreak,
   outerMin: number | undefined,
@@ -99,6 +109,13 @@ export function resolveAxisBreak(
   dataMax: number | undefined,
 ): ResolvedAxisBreak | null {
   const n = brk.segments;
+  // A reversed axis (explicit limits high-to-low): settle the segments
+  // in ascending data order and flag it, so the draw can flip the
+  // display axis. The reversal is a property of the axis's limits, so
+  // it holds even where an explicit segment range overrides an outer end.
+  const reversed = outerMin !== undefined && outerMax !== undefined && outerMin > outerMax;
+  const outerLo = reversed ? outerMax! : outerMin;
+  const outerHi = reversed ? outerMin : outerMax;
   // The boundaries between segments, as single values except where the
   // script explicitly split one (both ends typed and different — the
   // segments then leave a data gap between them). An explicit end wins;
@@ -109,14 +126,14 @@ export function resolveAxisBreak(
   // extent to fall back on, or the settled segments overlap / run
   // backwards.
   type Boundary = { v?: number; lo?: number; hi?: number };
-  const b: Boundary[] = [{ v: brk.ranges[0]?.min ?? outerMin ?? dataMin }];
+  const b: Boundary[] = [{ v: brk.ranges[0]?.min ?? outerLo ?? dataMin }];
   for (let i = 1; i < n; i++) {
     const lo = brk.ranges[i - 1]?.max;
     const hi = brk.ranges[i]?.min;
     if (lo !== undefined && hi !== undefined) b.push(lo === hi ? { v: lo } : { lo, hi });
     else b.push({ v: lo ?? hi });
   }
-  b.push({ v: brk.ranges[n - 1]?.max ?? outerMax ?? dataMax });
+  b.push({ v: brk.ranges[n - 1]?.max ?? outerHi ?? dataMax });
   if (b[0].v === undefined || b[n].v === undefined) return null;
   // The top edge of the boundary below index i, and the bottom edge of
   // the boundary above it (a split boundary contributes its near edge).
@@ -152,10 +169,15 @@ export function resolveAxisBreak(
     const max = i === n - 1 ? b[n].v! : (b[i + 1].lo ?? b[i + 1].v!);
     if (!(min < max)) return null;
     if (i > 0 && segments[i - 1].max > min) return null;
-    const segStep = brk.ranges[i]?.step ?? step;
+    // A non-positive step (the Format panel stores raw numbers, so a
+    // negative, zero or non-finite step reaches here unsanitized) would
+    // loop the tick grid forever or flood it: drop it and let the ticks
+    // fall back to a nice step for the segment.
+    const rawStep = brk.ranges[i]?.step ?? step;
+    const segStep = rawStep !== undefined && Number.isFinite(rawStep) && rawStep > 0 ? rawStep : undefined;
     segments.push({ min, max, ...(segStep !== undefined ? { step: segStep } : {}) });
   }
-  return { segments, gapPercent: brk.gapPercent };
+  return { segments, gapPercent: brk.gapPercent, ...(reversed ? { reversed: true } : {}) };
 }
 
 /** The display mapping for a resolved break: each segment's data range
@@ -204,6 +226,11 @@ export function axisBreakDisplay(resolved: ResolvedAxisBreak): AxisBreakDisplay 
   return { map, clamp, gaps };
 }
 
+/** The most ticks one segment's step grid may draw: past this the grid
+ *  falls back to a nice step, so a tiny step over a wide span can never
+ *  flood the axis (or hang the tab drawing ~1e11 ticks). */
+const MAX_AXIS_BREAK_TICKS = 10000;
+
 /** A "nice" step for a span (1/2/5 × 10^k), aiming at ~5 ticks. */
 function niceStep(span: number): number {
   const raw = span / 5;
@@ -236,7 +263,11 @@ export function axisBreakTicks(resolved: ResolvedAxisBreak): { vals: number[]; t
     text.push(tickLabel(v));
   };
   for (const s of resolved.segments) {
-    const step = s.step ?? niceStep(s.max - s.min);
+    // A step that is not a positive finite number, or one so small its
+    // grid would flood the axis (a 1e-9 step over a span of 100 is ~1e11
+    // ticks), falls back to the nice step instead of hanging the draw.
+    let step = s.step !== undefined && Number.isFinite(s.step) && s.step > 0 ? s.step : niceStep(s.max - s.min);
+    if ((s.max - s.min) / step > MAX_AXIS_BREAK_TICKS) step = niceStep(s.max - s.min);
     const first = Math.ceil((s.min - 1e-9) / step) * step;
     for (let v = first; v <= s.max + 1e-9; v += step) push(Number(v.toPrecision(12)));
     push(s.min);
@@ -517,9 +548,12 @@ export function applyAxisBreaks(
               typeof w === "number" && typeof orig[i] === "number" ? w * ratioAt(orig[i] as number) : w,
             );
         }
-        // A bar's base (default 0) sits below the first segment: clamp
-        // it to the display start so the bar starts at the segment's foot.
-        if (baseOnBrokenAxis && typeof t.base === "number") t.base = display.clamp(t.base);
+        // A bar's base defaults to data 0 — which need not sit below the
+        // first segment (all-negative segments, or a break straddling
+        // zero, put 0 in the gap or above every segment): clamp it
+        // through the display map, so the bar starts at 0's display
+        // place instead of the first segment's foot.
+        if (baseOnBrokenAxis) t.base = display.clamp(typeof t.base === "number" ? t.base : 0);
       }
     }
     // Shapes and annotations anchored to this axis remap with it (paper
@@ -538,7 +572,7 @@ export function applyAxisBreaks(
       const k = axis === "x" ? "x" : "y";
       if (typeof ann[k] === "number") ann[k] = display.clamp(ann[k] as number);
     }
-    axisObj.range = [0, 1];
+    axisObj.range = resolved.reversed ? [1, 0] : [0, 1];
     axisObj.autorange = false;
     delete axisObj.autorangeoptions;
     delete axisObj.dtick;
