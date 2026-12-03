@@ -63183,6 +63183,16 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
     pkgVersion,
     `newest What's New entry (${WHAT_S_NEW[0]?.version}) must match package.json (${pkgVersion})`,
   );
+  // Pin (2.0.20 parity count): the 2.0.20 entry must state the verified
+  // release-tip count, 451 of 470 — the entry shipped in 2.0.20 said 445
+  // (the pre-recount figure); the recount verified 451 HAS / 3 PARTIAL /
+  // 0 LACKS / 16 N/A. A wrong count in the app is a wrong claim; this
+  // pin fails on the old 445 text and passes on 451.
+  const entry2020 = WHAT_S_NEW.find((e) => e.version === "2.0.20");
+  ok(
+    entry2020?.items.some((item) => item.includes("451 of 470")),
+    "2.0.20 What's New entry must state the verified parity count (451 of 470)",
+  );
   // Pin (What's New shows only what you missed): the dialog shows only
   // the entries newer than the version whose news was last shown, most
   // recent first, max 3 — an every-release updater sees one entry, a
