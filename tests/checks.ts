@@ -63996,6 +63996,71 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   ok(doc.toLowerCase().includes("hyperlog"), "the lane doc must record the hyperlog limit");
 });
 
+check("flow-f3-wsp: two compensated samples — the 2nd sample's gates and transforms use its Comp1- matrix prefix, not Comp-", async () => {
+  // Regression pin: buildFlowWorkspace declared the 2nd+ compensated
+  // sample's spillover matrix under Comp1-/Comp2- but wrote its gate
+  // dimensions and transform names with a hardcoded Comp- prefix, so a
+  // consumer could not associate them with the right matrix. Pre-fix
+  // this fails on the Comp1- assertions below; post-fix it passes.
+  const wsMod = await import("../src/flow/workspace");
+  const params = FLOW_FIXTURE_PARAMS.map((name) => ({ name }));
+  const makeSample = (id: string, name: string): FlowSampleRef => ({
+    sampleId: id,
+    sourcePath: `${id}.fcs`,
+    sourceKind: "fcs",
+    name,
+    eventCount: 20000,
+    parameters: params,
+    compensation: {
+      fluorochromes: ["CD4", "CD8"],
+      spillover: [
+        [1, 0.05],
+        [0.02, 1],
+      ],
+      source: "manual",
+      applied: true,
+    },
+    transforms: [{ parameter: "CD4", kind: "logicle", params: { T: 262144, W: 0.5, M: 4.5, A: 0 } }],
+    gating: {
+      populations: [
+        { id: "root", name: "All events", parentId: null },
+        { id: "cd4pos", name: "CD4+", parentId: "root", predicate: { kind: "range", param: "CD4", min: 1000 } },
+      ],
+    },
+  });
+  const built = wsMod.buildFlowWorkspace({
+    samples: [{ sample: makeSample("flow-wsp-comp-1", "Comp One") }, { sample: makeSample("flow-wsp-comp-2", "Comp Two") }],
+    modDate: "Mon Jan 05 12:00:00 PST 2026",
+  });
+  const root = parseWspXml(built.xml);
+
+  // Matrices: first compensated sample Comp-, second Comp1-.
+  const matrices = wspChildren(wspChild(root, "Matrices")!, "spilloverMatrix");
+  strictEqual(matrices.length, 2, "two compensated samples must declare two matrices");
+  strictEqual(matrices[0].attrs.prefix, "Comp-", "the first matrix prefix must be Comp-");
+  strictEqual(matrices[1].attrs.prefix, "Comp1-", "the second matrix prefix must be Comp1-");
+
+  const samples = wspChildren(wspChild(root, "SampleList")!, "Sample");
+  strictEqual(samples.length, 2, "SampleList must hold two samples");
+
+  // Gate dimensions must use each sample's own matrix prefix.
+  const gateDimOf = (sampleEl: WspXmlNode) => {
+    const pops = wspChildren(wspChild(wspChild(sampleEl, "SampleNode")!, "Subpopulations")!, "Population");
+    const gate = wspChild(wspChild(pops[0], "Gate")!, "RectangleGate")!;
+    return wspChild(wspChildren(gate, "dimension")[0], "fcs-dimension")!.attrs["data-type:name"];
+  };
+  strictEqual(gateDimOf(samples[0]), "Comp-CD4", "the first sample's gate must use Comp-CD4");
+  strictEqual(gateDimOf(samples[1]), "Comp1-CD4", "the second sample's gate must use Comp1-CD4, the prefix its matrix was declared under");
+
+  // Transform names must use each sample's own matrix prefix too.
+  const xformNamesOf = (sampleEl: WspXmlNode) =>
+    wspChildren(wspChild(sampleEl, "Transformations")!, "logicle").map(
+      (t) => wspChild(t, "parameter")!.attrs["data-type:name"],
+    );
+  deepStrictEqual(xformNamesOf(samples[0]), ["CD4", "Comp-CD4"], "the first sample's logicle must ride on CD4 and Comp-CD4");
+  deepStrictEqual(xformNamesOf(samples[1]), ["CD4", "Comp1-CD4"], "the second sample's logicle must ride on CD4 and Comp1-CD4");
+});
+
 
 // ── FlowJo track, FCS export (2.0.15) ────────────────────────────────────
 // Gated population → new FCS (the v1 scope's Export row): the Rust writer
