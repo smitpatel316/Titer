@@ -44066,15 +44066,44 @@ check("transform-data wizard offers the seq 341 functions and builds the seq 341
   // finish keys them by data-set name.
   const two = readTable({ columns: ["Title", "A", "B"], rows: [["", "1", "1"], ["", "2", "2"]] });
   deepStrictEqual(ids({ function: "y-times-k" }, two), ["sets", "function", "kMode", "constant"]);
-  deepStrictEqual(ids({ function: "y-times-k", kMode: "per-dataset" }, two), ["sets", "function", "kMode", "k_0", "k_1"]);
+  deepStrictEqual(ids({ function: "y-times-k", kMode: "per-dataset" }, two), ["sets", "function", "kMode", "k:A", "k:B"]);
   deepStrictEqual(
-    wizard.finish({ function: "y-times-k", kMode: "per-dataset", k_0: 10, k_1: 100, sets: ["A", "B"] }, two),
+    wizard.finish({ function: "y-times-k", kMode: "per-dataset", "k:A": 10, "k:B": 100, sets: ["A", "B"] }, two),
     { type: "transform-data", params: { function: "y-times-k", constants: { A: 10, B: 100 }, sets: ["A", "B"] } },
   );
   deepStrictEqual(
     wizard.finish({ function: "y-times-k", kMode: "same", constant: 5, sets: ["A", "B"] }, two),
     { type: "transform-data", params: { function: "y-times-k", constant: 5, sets: ["A", "B"] } },
   );
+  // Per-data-set K is keyed by data-set name, not by position: going Back,
+  // changing the sets, and proceeding must not move a K onto another set.
+  // Pre-fix these fail — the questions were `k_0`/`k_1`, so B's K of 100
+  // pre-filled onto whichever set sat at index 1 and Finish applied it
+  // there (sets [B, C] got { B: 10, C: 100 }).
+  const three = readTable({ columns: ["Title", "A", "B", "C"], rows: [["", "1", "1", "1"], ["", "2", "2", "2"]] });
+  deepStrictEqual(ids({ function: "y-times-k", kMode: "per-dataset", sets: ["B", "C"] }, three), [
+    "sets",
+    "function",
+    "kMode",
+    "k:B",
+    "k:C",
+  ]);
+  deepStrictEqual(
+    wizard.finish(
+      { function: "y-times-k", kMode: "per-dataset", "k:A": 10, "k:B": 100, sets: ["B", "C"] },
+      three,
+    ),
+    { type: "transform-data", params: { function: "y-times-k", constants: { B: 100 }, sets: ["B", "C"] } },
+  );
+  // The pre-fill follows the name too: B keeps its 100, C starts at the
+  // question default (1) instead of inheriting A's old 10.
+  const kQuestions = wizard
+    .questions({ function: "y-times-k", kMode: "per-dataset", sets: ["B", "C"] }, three)
+    .filter(Boolean) as Question[];
+  const kB = kQuestions.find((q) => q.id === "k:B")!;
+  const kC = kQuestions.find((q) => q.id === "k:C")!;
+  strictEqual(initialAnswer(kB, 100), 100);
+  strictEqual(initialAnswer(kC, undefined), 1);
   // A summary table asks how the error bars are handled.
   const summary = readTable({
     columns: ["Title", "A:Mean", "A:SD", "A:N"],

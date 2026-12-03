@@ -3149,7 +3149,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           (chosen.length <= 1 || a.kMode !== "per-dataset") &&
           kQuestion("constant", "What is the constant K to apply?", fn),
         ...(isKTransform(fn) && chosen.length > 1 && a.kMode === "per-dataset"
-          ? chosen.map((name, i) => kQuestion(`k_${i}`, `What is K for data set “${name}”?`, fn))
+          ? chosen.map((name) => kQuestion(`k:${name}`, `What is K for data set “${name}”?`, fn))
           : []),
         // The Hill plot (seq 383): Ymax is the maximum response — Y becomes
         // log10(Y/(Ymax−Y)). Prefilled 100 (the usual case: Y as a percent
@@ -3244,8 +3244,8 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       const constants: Record<string, number> = {};
       if (isKTransform(fn) && a.kMode === "per-dataset") {
         const chosen = chosenSets(a) ?? ySetNames;
-        chosen.forEach((name, i) => {
-          const k = a[`k_${i}`] as number | undefined;
+        chosen.forEach((name) => {
+          const k = a[`k:${name}`] as number | undefined;
           if (k !== undefined) constants[name] = k;
         });
       } else if (isKTransform(fn) && a.constant !== undefined) {
