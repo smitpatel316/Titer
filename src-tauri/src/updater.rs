@@ -113,6 +113,91 @@ fn sh_quote(path: &Path) -> String {
 /// curl runs.
 const CHANNEL_MANIFEST_URL: &str = "https://titer.smitpatel.net/channel/version.json";
 
+/// The update-check URL: the channel manifest address with the running
+/// app's version and platform as query params, so the channel can count
+/// adoption per version and per platform (privacy-safe telemetry, Dec
+/// 2026 — see Plans/titer-telemetry-privacy-safe.md). Built from
+/// compile-time constants only: the page never supplies these values.
+/// The download path fetches this URL; the frontend builds the same
+/// string in `updateCheckUrl` (src/lib/channel.ts) for the startup
+/// check.
+fn update_check_url() -> String {
+    let platform = if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "windows") {
+        "windows"
+    } else {
+        "linux"
+    };
+    format!(
+        "{}?v={}&p={}",
+        CHANNEL_MANIFEST_URL,
+        env!("CARGO_PKG_VERSION"),
+        platform
+    )
+}
+
+/// True only for a semver-shaped version: a digits-and-dots core with an
+/// optional `-prerelease` (the repo ships `2.0.2-rc.1`-style versions),
+/// nothing else — no separator that could smuggle a second parameter
+/// into the query string.
+fn is_semver_shape(version: &str) -> bool {
+    let (core, pre) = match version.split_once('-') {
+        Some((core, pre)) => (core, Some(pre)),
+        None => (version, None),
+    };
+    !core.is_empty()
+        && core
+            .split('.')
+            .all(|segment| !segment.is_empty() && segment.bytes().all(|b| b.is_ascii_digit()))
+        && pre.map_or(true, |pre| {
+            !pre.is_empty()
+                && pre
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+        })
+}
+
+/// True only for the channel manifest URL, bare or with the telemetry
+/// query the updater itself builds: exactly `v=<semver>` and
+/// `p=<macos|windows|linux>`, in either order, nothing else. The bare
+/// URL stays accepted (old callers, and the graceful path if the page
+/// ever passes it) — the worker counts a param-less fetch into the
+/// aggregate bucket. The version and platform are coarse public facts
+/// about the app binary, not the user — but a compromised page could
+/// still lie about them, so they are validated for shape only and never
+/// trusted for anything but counting.
+fn is_manifest_fetch_url(url: &str) -> bool {
+    let Some(query) = url.strip_prefix(CHANNEL_MANIFEST_URL) else {
+        return false;
+    };
+    if query.is_empty() {
+        return true;
+    }
+    let Some(query) = query.strip_prefix('?') else {
+        return false;
+    };
+    let mut version = None;
+    let mut platform = None;
+    for pair in query.split('&') {
+        let Some((key, value)) = pair.split_once('=') else {
+            return false;
+        };
+        match key {
+            "v" if version.is_none() => version = Some(value),
+            "p" if platform.is_none() => platform = Some(value),
+            _ => return false,
+        }
+    }
+    let Some(version) = version else {
+        return false;
+    };
+    let Some(platform) = platform else {
+        return false;
+    };
+    is_semver_shape(version) && matches!(platform, "macos" | "windows" | "linux")
+}
+
 /// Fetches the channel manifest through the shell's curl, not the
 /// webview's fetch: the webview enforces CORS, and the channel host sends
 /// no Access-Control-Allow-Origin, so the in-page fetch failed fast while
@@ -131,7 +216,7 @@ pub async fn fetch_channel_manifest(url: String) -> Result<String, String> {
 
 /// The fetch itself, sync so the tests can drive it without a runtime.
 fn fetch_channel_manifest_sync(url: String) -> Result<String, String> {
-    if url != CHANNEL_MANIFEST_URL {
+    if !is_manifest_fetch_url(&url) {
         return Err("the channel manifest lives at titer.smitpatel.net".to_string());
     }
     run("curl", &["-fsSL", "--max-time", "10", url.as_str()])
@@ -203,7 +288,7 @@ fn parse_channel_manifest(text: &str) -> Result<(String, String, String, u64), S
 /// or malicious webview cannot point the updater at an arbitrary host or
 /// a hash of its own choosing.
 fn channel_update_asset() -> Result<(String, String, String, u64), String> {
-    let text = fetch_channel_manifest_sync(CHANNEL_MANIFEST_URL.to_string())?;
+    let text = fetch_channel_manifest_sync(update_check_url())?;
     parse_channel_manifest(&text)
 }
 
@@ -480,6 +565,72 @@ mod tests {
             let err = fetch_channel_manifest_sync(url.to_string()).unwrap_err();
             assert!(err.contains("titer.smitpatel.net"), "{url}: {err}");
         }
+    }
+
+    // Telemetry (Dec 2026): the update check carries the running app's
+    // version and platform as query params so the channel counts
+    // adoption per version and per platform — no identifier, just coarse
+    // public facts about the app binary. Pre-fix FAIL: the manifest was
+    // fetched bare (no params) and a parameterized URL was refused
+    // outright by the exact-equality check, so the channel could never
+    // tell 2.0.20 from 2.0.21.
+    #[test]
+    fn update_check_url_carries_version_and_platform() {
+        let url = update_check_url();
+        assert_eq!(
+            url,
+            format!(
+                "{}?v={}&p={}",
+                CHANNEL_MANIFEST_URL,
+                env!("CARGO_PKG_VERSION"),
+                if cfg!(target_os = "macos") {
+                    "macos"
+                } else if cfg!(target_os = "windows") {
+                    "windows"
+                } else {
+                    "linux"
+                }
+            )
+        );
+        assert!(is_manifest_fetch_url(&url), "{url}");
+    }
+
+    #[test]
+    fn is_manifest_fetch_url_accepts_bare_and_parameterized() {
+        assert!(is_manifest_fetch_url(CHANNEL_MANIFEST_URL));
+        assert!(is_manifest_fetch_url(&format!(
+            "{}?v=2.0.20&p=macos",
+            CHANNEL_MANIFEST_URL
+        )));
+        assert!(is_manifest_fetch_url(&format!(
+            "{}?p=windows&v=2.0.21-rc.1",
+            CHANNEL_MANIFEST_URL
+        )));
+    }
+
+    #[test]
+    fn is_manifest_fetch_url_refuses_anything_else() {
+        for url in [
+            "http://titer.smitpatel.net/channel/version.json".to_string(),
+            "https://titer.smitpatel.net.evil.com/channel/version.json".to_string(),
+            format!("{}?v=2.0.20", CHANNEL_MANIFEST_URL),
+            format!("{}?p=macos", CHANNEL_MANIFEST_URL),
+            format!("{}?v=2.0.20&p=macos&x=1", CHANNEL_MANIFEST_URL),
+            format!("{}?v=2.0.20&v=2.0.19&p=macos", CHANNEL_MANIFEST_URL),
+            format!("{}?v=abc&p=macos", CHANNEL_MANIFEST_URL),
+            format!("{}?v=2.0.20&p=mac", CHANNEL_MANIFEST_URL),
+            format!("{}?v=2.0.20%26p=macos&p=macos", CHANNEL_MANIFEST_URL),
+            format!("{}?", CHANNEL_MANIFEST_URL),
+            format!("{}/", CHANNEL_MANIFEST_URL),
+        ] {
+            assert!(!is_manifest_fetch_url(&url), "{url}");
+        }
+        // A parameterized bad URL is refused before curl runs, like any
+        // other non-manifest URL.
+        let err =
+            fetch_channel_manifest_sync(format!("{}?v=abc&p=macos", CHANNEL_MANIFEST_URL))
+                .unwrap_err();
+        assert!(err.contains("titer.smitpatel.net"), "{err}");
     }
 
     // Round 2 Issue 46: the updater resolves the artifact strictly from

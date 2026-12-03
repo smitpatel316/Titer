@@ -4,7 +4,7 @@
 // release script uploads the asset, then writes version.json LAST, so a
 // manifest that answers always names an asset that is already there.
 import { isNewer } from "./version";
-import { fetchChannelManifestText } from "../native";
+import { appVersion, fetchChannelManifestText } from "../native";
 
 /** The channel manifest. The release pipeline publishes it before v2 ships. */
 export const CHANNEL_MANIFEST_URL = "https://titer.smitpatel.net/channel/version.json";
@@ -60,6 +60,30 @@ export function isMacOs(): boolean {
   return typeof navigator !== "undefined" && navigator.userAgent.includes("Mac");
 }
 
+/** Which platform this build reports in the update-check URL: the
+ *  webview user agent decides (`Mac` → `macos`, `Win` → `windows`,
+ *  anything else → `linux`). No `navigator` — the Node test env — reads
+ *  `linux`, like `isMacOs()` reads false there. Coarse and public: the
+ *  channel counts installs per platform, never per user. */
+export function currentPlatform(): "macos" | "windows" | "linux" {
+  if (typeof navigator === "undefined") return "linux";
+  if (navigator.userAgent.includes("Mac")) return "macos";
+  if (navigator.userAgent.includes("Win")) return "windows";
+  return "linux";
+}
+
+/** The update-check URL: the channel manifest address with the running
+ *  app's version and platform as query params, so the channel can count
+ *  adoption per version and per platform (privacy-safe telemetry — the
+ *  params are coarse public facts about the app binary, never an
+ *  identifier). Pure, so the tests can drive it without the shell: the
+ *  shell validates the params for shape before curl runs (see
+ *  `is_manifest_fetch_url` in src-tauri/src/updater.rs), and the
+ *  download path builds the same URL from compile-time constants. */
+export function updateCheckUrl(version: string, platform: string): string {
+  return `${CHANNEL_MANIFEST_URL}?v=${version}&p=${platform}`;
+}
+
 function isManifest(value: unknown): value is ChannelManifest {
   return typeof value === "object" && value !== null && typeof (value as ChannelManifest).version === "string";
 }
@@ -96,9 +120,13 @@ export function lastChannelManifestWasCached(): boolean {
  *  curl answered 200 (P0, Nov 19 2026).
  *  `fetchText` is the seam the tests drive (production fetches through
  *  the shell); a cached return is flagged via
- *  `lastChannelManifestWasCached()`, so callers can tell stale from live. */
+ *  `lastChannelManifestWasCached()`, so callers can tell stale from live.
+ *  The production fetch carries `?v=<running version>&p=<platform>` (see
+ *  `updateCheckUrl`) so the channel counts adoption per version and
+ *  platform — no identifier, just the app's own version and OS. */
 export async function fetchChannelManifest(
-  fetchText: () => Promise<string> = () => fetchChannelManifestText(CHANNEL_MANIFEST_URL),
+  fetchText: () => Promise<string> = async () =>
+    fetchChannelManifestText(updateCheckUrl(await appVersion(), currentPlatform())),
 ): Promise<ChannelManifest | null> {
   try {
     const text = await fetchText();
