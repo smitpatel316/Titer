@@ -103,6 +103,19 @@ fn broker_base_url() -> Option<String> {
     }
 }
 
+/// The Box API base URL in effect: the env override first, then the
+/// compiled-in URL — the same pattern as `broker_base_url`, and the
+/// paging test's seam: `TITER_BOX_API_BASE` (when set, non-empty)
+/// points `list()` at a local mock Box API. Production never sets it,
+/// so live calls always go to api.box.com. Only `list()` reads this;
+/// every other call uses `BOX_API` directly.
+fn box_api_base() -> String {
+    match std::env::var("TITER_BOX_API_BASE") {
+        Ok(url) if !url.trim().is_empty() => url.trim().trim_end_matches('/').to_string(),
+        _ => BOX_API.to_string(),
+    }
+}
+
 /// Whether a broker is configured at all (URL set). Reachability is a
 /// separate, live question — see `broker_available`.
 pub fn broker_configured() -> bool {
@@ -911,7 +924,7 @@ fn conditional_upload_etag(meta: &BoxItem, force: bool) -> Result<Option<String>
         CloudError::provider(
             "Box didn't return a version tag for this file, so the save can't be checked against the current version. Re-download the file and try again.",
         )
-    })
+    }).map(Some)
 }
 
 #[async_trait]
@@ -936,14 +949,14 @@ impl CloudProvider for BoxClient {
             let offset_param = offset.to_string();
             let response = self
                 .send_authed(|http, token| {
-                    http.get(format!("{BOX_API}/folders/{folder_id}/items"))
+                    http.get(format!("{}/folders/{folder_id}/items", box_api_base()))
                         .query(&[("fields", fields), ("limit", "1000"), ("offset", offset_param.as_str())])
                         .bearer_auth(token)
                 })
                 .await?;
             let list: BoxListResponse = self.json_or_error(response).await?;
             let page_len = list.entries.len();
-            entries.extend(list.entries.into_iter().map(BoxItem::to_entry));
+            entries.extend(list.entries.iter().map(BoxItem::to_entry));
             offset += page_len;
             // Stop when a page comes back short/empty (total_count
             // absent, or the folder shrank under us) or when Box says
@@ -1674,5 +1687,89 @@ mod broker_tests {
         assert_eq!(conditional_upload_etag(&meta, true).expect("force skips the check"), None);
         let no_etag = box_item_with_etag(None);
         assert_eq!(conditional_upload_etag(&no_etag, true).expect("force skips the check"), None);
+    }
+
+    /// Starts a mock Box API on an ephemeral loopback port, in a detached
+    /// thread, and returns its base URL plus the `offset` query values it
+    /// saw. Each page holds 1,000 entries of a 2,500-entry folder, like
+    /// the real API: page 0 (offset 0), page 1 (offset 1000), page 2
+    /// (offset 2000, short — the last page). Same shape as
+    /// `start_mock_broker` above; this mocks Box, never the broker.
+    fn start_mock_box_api() -> (String, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("mock box bind");
+        let port = listener.local_addr().expect("mock box addr").port();
+        let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen_for_thread = Arc::clone(&seen);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut reader = BufReader::new(stream.try_clone().expect("mock box clone"));
+                let mut request_line = String::new();
+                if reader.read_line(&mut request_line).is_err() {
+                    continue;
+                }
+                loop {
+                    let mut line = String::new();
+                    match reader.read_line(&mut line) {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => {
+                            if line == "\r\n" {
+                                break;
+                            }
+                        }
+                    }
+                }
+                let parts: Vec<&str> = request_line.split_whitespace().collect();
+                let path = parts.get(1).copied().unwrap_or("");
+                let offset = path
+                    .split("offset=")
+                    .nth(1)
+                    .and_then(|rest| rest.split('&').next())
+                    .unwrap_or("")
+                    .to_string();
+                seen_for_thread.lock().expect("mock box seen lock").push(offset.clone());
+                let offset_n: usize = offset.parse().unwrap_or(0);
+                let remaining = 2500usize.saturating_sub(offset_n);
+                let page_len = remaining.min(1000);
+                let entries: Vec<String> = (0..page_len)
+                    .map(|i| {
+                        let n = offset_n + i;
+                        format!(r#"{{"id":"f{n}","type":"file","name":"f{n}.hlx"}}"#)
+                    })
+                    .collect();
+                let payload = format!(r#"{{"total_count":2500,"entries":[{}]}}"#, entries.join(","));
+                let response = format!(
+                    "HTTP/1.1 200\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    payload.len(),
+                    payload
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        (format!("http://127.0.0.1:{port}"), seen)
+    }
+
+    /// Sweep-baseline box-list: the `list()` paging loop must return all
+    /// 2,500 entries of a folder, fetching pages at offsets 0 / 1000 /
+    /// 2000 against the mock API — not just the first 1,000. Pre-fix
+    /// FAIL: a single-page list returns 1,000 entries and never asks for
+    /// offset 1000; post-fix PASS: all 2,500 arrive, in order.
+    #[tokio::test]
+    async fn list_pages_through_a_2500_entry_folder() {
+        let (base, seen) = start_mock_box_api();
+        std::env::set_var("TITER_BOX_API_BASE", &base);
+        let result = byo_issued_client().list("0").await;
+        std::env::remove_var("TITER_BOX_API_BASE");
+        let entries = result.expect("mock Box list succeeds");
+        assert_eq!(entries.len(), 2500, "a 2,500-entry folder must yield all entries, not one page");
+        assert_eq!(entries.first().map(|e| e.id.as_str()), Some("f0"));
+        assert_eq!(entries.get(1000).map(|e| e.id.as_str()), Some("f1000"));
+        assert_eq!(entries.last().map(|e| e.id.as_str()), Some("f2499"));
+        let seen = seen.lock().expect("seen lock");
+        assert_eq!(
+            seen.as_slice(),
+            ["0", "1000", "2000"],
+            "list must page at offsets 0 / 1000 / 2000, saw {seen:?}"
+        );
     }
 }

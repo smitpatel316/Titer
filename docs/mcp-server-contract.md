@@ -616,9 +616,10 @@ explicit "Send to GitHub" click opens a pre-filled issue in the browser.
 
 Annotations: 26 tools are `read_only_hint: true` (the 14 read tools +
 `read_job`/`list_jobs` + the 4 read-only cloud tools + `titer_list_regenerable_graphs` + `titer_sample_size_power` + the 2 FlowJo gate reads + `titer_list_layouts` + `titer_list_tabs`); the other 76
-are mutating. `destructive_hint: true` on exactly nine:
+are mutating. `destructive_hint: true` on exactly eleven:
 `titer_write_table`, `titer_edit_table`, `titer_refresh_linked_data`, `titer_delete_node`,
-`titer_close_project`, `titer_close_tab`, `titer_delete_drawing_object`, `titer_run_script`, `titer_cloud_upload`.
+`titer_close_project`, `titer_close_tab`, `titer_delete_drawing_object`, `titer_run_script`, `titer_cloud_upload`,
+`titer_delete_layout`, `titer_arrange_drawing_objects`.
 `open_world_hint: true` on the nine cloud tools plus
 `titer_send_feedback` (which POSTs to the feedback server when sharing
 is on, §6); everything else is `false`. `idempotent_hint` is per-tool (e.g. `titer_save_project`,
@@ -831,8 +832,8 @@ tool must assign it a group, or the suite fails).
 The `destructive` group holds exactly the two tools that delete data
 or run arbitrary scripts. Table writes and edits live in `tables`,
 closing in `project`, cloud overwrites in `cloud` — each toggle grants
-only its own area. (The eight `destructive_hint` tools in §10.3 are the
-annotation, not the group: six of them sit in the area group above.)
+only its own area. (The eleven `destructive_hint` tools in §10.3 are the
+annotation, not the group: nine of them sit in the area group above.)
 The job tools live in `analyses` because `titer_run_analysis` is the
 only tool that creates pollable jobs; the cloud reads live in `cloud`
 with the rest of Box, not in `read_more`.

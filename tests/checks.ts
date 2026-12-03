@@ -44315,7 +44315,7 @@ check("rankValues and zscoreValues compute the column functions directly (seq 34
 
 check("transform-data wizard offers the seq 341 functions and builds the seq 341 params", () => {
   const wizard = WIZARDS["transform-data"]!;
-  const ids = (a: Record<string, string | number>, table: Dataset, type?: TableType) =>
+  const ids = (a: Record<string, string | number | string[]>, table: Dataset, type?: TableType) =>
     wizard.questions(a, table, type).filter(Boolean).map((q) => (q as Question).id);
   const fnOptions = (a: Record<string, string | number>, table: Dataset, type?: TableType) => {
     const q = wizard.questions(a, table, type).find((qq) => qq && (qq as Question).id === "function") as
@@ -48297,6 +48297,31 @@ check("the save prompt and converter offer .pzfx (item 104 Phase 2)", () => {
     useDocument.includes('endsWith(".pzfx")'),
     "use-document has no .pzfx save-back branch",
   );
+});
+
+// Sweep-baseline docs: the three save paths stamped a hardcoded fallback
+// version when the native version lookup failed — "2.0.1" in the
+// converter dialog and use-document, "1.5.0" in mcp-document — so a saved
+// file could claim an ancient version. All three now fall back to
+// packageVersion (package.json). Pre-fix FAIL: the hardcoded literals are
+// present; post-fix PASS: none remain and every save path falls back to
+// packageVersion.
+check("save paths stamp packageVersion, never a hardcoded fallback version (sweep-baseline docs)", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  for (const rel of [
+    "src/components/converter-dialog.tsx",
+    "src/store/mcp-document.ts",
+    "src/store/use-document.ts",
+  ]) {
+    const text = readFileSync(join(root, rel), "utf8");
+    ok(!text.includes('"2.0.1"'), `${rel} still falls back to hardcoded "2.0.1"`);
+    ok(!text.includes('"1.5.0"'), `${rel} still falls back to hardcoded "1.5.0"`);
+    ok(
+      text.includes('import { version as packageVersion } from "../../package.json"'),
+      `${rel} must import packageVersion from package.json`,
+    );
+    ok(text.includes("catch(() => packageVersion)"), `${rel} must fall back to packageVersion`);
+  }
 });
 
 // Sweep-baseline S3: the remote picker re-fetched per folder with no
@@ -63870,6 +63895,15 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
     entry2020?.items.some((item) => item.includes("451 of 470")),
     "2.0.20 What's New entry must state the verified parity count (451 of 470)",
   );
+  // Pin (2.0.19 parity count, sweep-baseline pins-kmeans-whatsnew): the
+  // 2.0.19 entry must state 444 of 470 — the branch corrected it from
+  // the pre-recount 443. A wrong count in the app is a wrong claim; this
+  // pin fails on the old 443 text and passes on 444.
+  const entry2019 = WHAT_S_NEW.find((e) => e.version === "2.0.19");
+  ok(
+    entry2019?.items.some((item) => item.includes("444 of 470")),
+    "2.0.19 What's New entry must state the verified parity count (444 of 470)",
+  );
   // Pin (What's New shows only what you missed): the dialog shows only
   // the entries newer than the version whose news was last shown, most
   // recent first, max 3 — an every-release updater sees one entry, a
@@ -64905,8 +64939,8 @@ check("mcp-readonly-split: 26 read-only / 76 mutating / 102 tools agree everywhe
   strictEqual(trueCount + falseCount, 102, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
-    9,
-    "mcp.rs must mark 9 tools destructive_hint = true (incl. titer_refresh_linked_data and titer_close_tab)",
+    11,
+    "mcp.rs must mark 11 tools destructive_hint = true (incl. titer_refresh_linked_data, titer_close_tab, titer_delete_layout and titer_arrange_drawing_objects)",
   );
   // The 26 read-only tools, in definition order — a flip or a new tool
   // fails here until the docs below are updated to match.
@@ -64963,14 +64997,16 @@ check("mcp-readonly-split: 26 read-only / 76 mutating / 102 tools agree everywhe
   ok(contract.includes("All fourteen are annotated"), "contract §6 intro must say fourteen");
   ok(contract.includes("| **Total** | **102** |"), "contract §10 rollup must total 102");
   ok(contract.includes("26 tools are `read_only_hint: true`"), "contract §10 must say 26 read-only");
-  ok(contract.includes("exactly nine"), "contract §10 must say destructive_hint is on exactly nine");
-  const destructiveAt = contract.indexOf("destructive_hint: true` on exactly nine");
+  ok(contract.includes("exactly eleven"), "contract §10 must say destructive_hint is on exactly eleven");
+  const destructiveAt = contract.indexOf("destructive_hint: true` on exactly eleven");
   const destructive = contract.slice(
     destructiveAt,
     contract.indexOf("`open_world_hint: true`", destructiveAt),
   );
   ok(destructive.includes("titer_refresh_linked_data"), "contract §10 must list titer_refresh_linked_data as destructive");
   ok(destructive.includes("titer_close_tab"), "contract §10 must list titer_close_tab as destructive");
+  ok(destructive.includes("titer_delete_layout"), "contract §10 must list titer_delete_layout as destructive");
+  ok(destructive.includes("titer_arrange_drawing_objects"), "contract §10 must list titer_arrange_drawing_objects as destructive");
   ok(contract.includes("Thirteen toggles"), "contract §12 must say thirteen toggles");
   ok(
     contract.includes("`titer_read_figure`, `titer_read_info_sheet`, `titer_read_activity`, `titer_read_error_log`"),
@@ -69729,11 +69765,11 @@ check("sweep-baseline: wizard number questions validate their ranges (W2-W11, W8
   ok(maxK2.validate?.(3) !== undefined && maxK2.validate?.(4) === undefined, "k-means maxClusters accepts 4 when minClusters is 2");
 
   // W8c: nonlinear-regression maximum iterations is a positive whole number.
-  ok(parseOptionalPositiveInteger("0").error !== undefined, "maxIterations rejects 0");
-  ok(parseOptionalPositiveInteger("-3").error !== undefined, "maxIterations rejects -3");
-  ok(parseOptionalPositiveInteger("2.5").error !== undefined, "maxIterations rejects 2.5");
-  strictEqual(parseOptionalPositiveInteger("500").value, 500);
-  strictEqual(parseOptionalPositiveInteger("").value, undefined);
+  ok(parseOptionalPositiveInteger("0", "maximum iterations").error !== undefined, "maxIterations rejects 0");
+  ok(parseOptionalPositiveInteger("-3", "maximum iterations").error !== undefined, "maxIterations rejects -3");
+  ok(parseOptionalPositiveInteger("2.5", "maximum iterations").error !== undefined, "maxIterations rejects 2.5");
+  strictEqual(parseOptionalPositiveInteger("500", "maximum iterations").value, 500);
+  strictEqual(parseOptionalPositiveInteger("", "maximum iterations").value, undefined);
   const nlr = WIZARDS["nonlinear-regression"]!;
   const nlrQs = (a: Answers) =>
     nlr.questions(a, xyTable).filter((q): q is Question => q !== false);

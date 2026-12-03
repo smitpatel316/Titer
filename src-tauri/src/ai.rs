@@ -172,39 +172,29 @@ fn endpoint_for_frontend(provider: AiProvider, endpoint: &Endpoint) -> Option<St
 
 #[tauri::command]
 pub fn ai_disconnect_hosted(window: WebviewWindow, provider: AiProvider) {
-    // Whether this window holds the stored provider is decided BEFORE
-    // forgetting it in memory: the stored record is single-provider
+    // Whether this window holds the stored connection is decided BEFORE
+    // deleting it from the stored file: the stored record is single-provider
     // (last connect wins), so a disconnect from any other window must
     // not delete a live connection's persistence.
-    let stored_provider = read_stored_connection(window.app_handle()).map(|record| record.provider);
     let mut forgets_stored = false;
     if let Ok(mut windows) = window_chats().lock() {
         if windows.hosted.get(window.label()).is_some_and(|connection| connection.provider == provider) {
-            forgets_stored = disconnect_forgets_stored(stored_provider, provider);
-            windows.hosted.remove(window.label());
+            if let Some(connection) = windows.hosted.remove(window.label()) {
+                forgets_stored = read_stored_connection(window.app_handle())
+                    .is_some_and(|record| record_matches_connection(&record, &connection));
+            }
         }
     }
     // Disconnect forgets the connection everywhere, including the
     // stored file — otherwise a relaunch would restore a connection
     // the user explicitly ended. But only when THIS window held the
-    // stored provider: with two windows on different providers, the
+    // stored connection: with two windows on different providers, the
     // stored record belongs to the other window's live connection,
     // and ending this one must leave it alone (same ownership rule as
     // `update_stored_connection` for consent and model).
     if forgets_stored {
         delete_stored_connection(window.app_handle());
     }
-}
-
-/// Whether disconnecting `provider` from a window that holds it in
-/// memory should also forget the stored record: only when the stored
-/// record is for that same provider — i.e. this window is the one
-/// holding the stored connection. A stale window, or one connected to
-/// another provider while the stored record belongs to a different
-/// window's live connection, must not delete that persistence.
-fn disconnect_forgets_stored(stored_provider: Option<AiProvider>, provider: AiProvider) -> bool {
-    stored_provider == Some(provider)
-}
 }
 
 #[derive(Serialize)]
@@ -1110,6 +1100,54 @@ mod tests {
         }
     }
 
+    /// Sweep-baseline atomicity-lows (merge interaction): main's
+    /// `record_matches_connection` is the predicate that decides whether
+    /// a disconnect forgets the stored record. A disconnect in one window
+    /// must not forget the stored record of another window holding the
+    /// same provider under a different key — the predicate must be false
+    /// there, true only for the connection that actually holds the stored
+    /// record. Pre-fix FAIL: a predicate matching on provider alone (or
+    /// always) would forget the other window's live connection.
+    #[test]
+    fn record_matches_connection_scopes_disconnect_to_the_owning_window() {
+        let record = stored_openrouter();
+        let openrouter_endpoint = Endpoint::from_static("https://openrouter.ai/api/v1/");
+        let owning = HostedConnection {
+            provider: AiProvider::OpenRouter,
+            endpoint: openrouter_endpoint.clone(),
+            auth: AuthData::from_single("test-only-key"),
+            models: vec!["openrouter/free".into()],
+            tools_models: None,
+        };
+        assert!(record_matches_connection(&record, &owning), "the owning connection must match its stored record");
+        // Same provider, different key: another window's connection —
+        // disconnecting it must NOT forget this record.
+        let other_key = HostedConnection {
+            provider: AiProvider::OpenRouter,
+            endpoint: openrouter_endpoint,
+            auth: AuthData::from_single("a-different-key"),
+            models: vec!["openrouter/free".into()],
+            tools_models: None,
+        };
+        assert!(
+            !record_matches_connection(&record, &other_key),
+            "a different key must not match the stored record"
+        );
+        // Different provider, same key: likewise another window's
+        // connection — disconnecting it must NOT forget this record.
+        let other_provider = HostedConnection {
+            provider: AiProvider::OpenAi,
+            endpoint: Endpoint::from_static("https://api.openai.com/v1/"),
+            auth: AuthData::from_single("test-only-key"),
+            models: vec!["gpt-test".into()],
+            tools_models: None,
+        };
+        assert!(
+            !record_matches_connection(&record, &other_provider),
+            "a different provider must not match the stored record"
+        );
+    }
+
     #[test]
     fn stored_connection_round_trips_through_the_file_format() {
         let record = stored_openrouter();
@@ -1174,19 +1212,6 @@ mod tests {
         assert!(!path.exists());
         assert!(read_stored_connection_from(&path).is_none());
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
-    }
-
-    #[test]
-    fn disconnect_forgets_the_stored_record_only_for_the_window_holding_it() {
-        // The stored record is single-provider (last connect wins): a
-        // disconnect ends the stored connection only when the
-        // disconnecting window holds that provider. Ending another
-        // provider — or disconnecting with nothing stored — leaves the
-        // other window's live connection persisted.
-        assert!(disconnect_forgets_stored(Some(AiProvider::OpenRouter), AiProvider::OpenRouter));
-        assert!(!disconnect_forgets_stored(Some(AiProvider::Anthropic), AiProvider::OpenRouter));
-        assert!(!disconnect_forgets_stored(Some(AiProvider::OpenAi), AiProvider::OpenRouter));
-        assert!(!disconnect_forgets_stored(None, AiProvider::OpenRouter));
     }
 
     #[test]

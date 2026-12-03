@@ -232,6 +232,23 @@ fn path_is_within(dir: &Path, candidate: &Path) -> bool {
     }
 }
 
+/// The download's size + sha256 check against the manifest, pure over
+/// the staged file so tests can drive it without curl or the network: a
+/// download whose bytes or hash disagree with the manifest is refused,
+/// never installed. `download_update_sync` runs it after curl lands the
+/// file; the apply path re-hashes separately before anything is swapped.
+fn verify_downloaded_asset(path: &str, size: u64, sha256: &str) -> Result<(), String> {
+    let actual = std::fs::metadata(path).map_err(|e| format!("download vanished: {e}"))?.len();
+    if actual != size {
+        return Err(format!("download is {actual} bytes, the manifest says {size}"));
+    }
+    let actual_sha = sha256_file(path)?;
+    if !actual_sha.eq_ignore_ascii_case(sha256) {
+        return Err("download's sha256 doesn't match the manifest".to_string());
+    }
+    Ok(())
+}
+
 /// Downloads the update asset to a temp file, checks its size and sha256
 /// against the channel manifest, and returns the temp path. The artifact
 /// is resolved strictly inside Rust from CHANNEL_MANIFEST_URL: the
@@ -280,14 +297,7 @@ fn download_update_sync() -> Result<String, String> {
                 url.as_str(),
             ],
         )?;
-        let actual = std::fs::metadata(&file).map_err(|e| format!("download vanished: {e}"))?.len();
-        if actual != size {
-            return Err(format!("download is {actual} bytes, the manifest says {size}"));
-        }
-        let actual_sha = sha256_file(file_str)?;
-        if !actual_sha.eq_ignore_ascii_case(&sha256) {
-            return Err("download's sha256 doesn't match the manifest".to_string());
-        }
+        verify_downloaded_asset(file_str, size, &sha256)?;
         Ok(file.to_string_lossy().into_owned())
     })();
     if outcome.is_err() {
@@ -603,5 +613,37 @@ mod tests {
     fn download_update_refuses_off_macos() {
         let err = download_update_sync().unwrap_err();
         assert!(err.contains("macOS-only"), "{err}");
+    }
+
+    /// Sweep-baseline atomicity-lows: the download verification refuses
+    /// a file whose size or sha256 disagrees with the manifest. The check
+    /// is extracted from `download_update_sync` so it is drivable without
+    /// curl or the network (the full download is macOS-only and resolves
+    /// its asset from the live channel manifest, so no end-to-end pin
+    /// can run on Linux). Pre-fix FAIL: without the check a mismatched
+    /// file would be accepted for install.
+    #[test]
+    fn verify_downloaded_asset_refuses_size_and_sha_mismatches() {
+        let dir = std::env::temp_dir().join(format!("titer-updater-verify-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Titer-update.zip");
+        std::fs::write(&file, b"not the update").unwrap();
+        let path = file.to_str().unwrap();
+        let sha = sha256_file(path).expect("fixture hashes");
+        let size = std::fs::metadata(&file).unwrap().len();
+        // Wrong size: refused on size, naming both figures.
+        let err = verify_downloaded_asset(path, size + 1, &sha).expect_err("a size mismatch must be refused");
+        assert!(err.contains("manifest says"), "{err}");
+        // Right size, wrong hash: refused on sha256.
+        let err = verify_downloaded_asset(path, size, &"0".repeat(64)).expect_err("a sha mismatch must be refused");
+        assert!(err.contains("sha256"), "{err}");
+        // Right size + right hash: accepted — and the hash comparison
+        // is case-insensitive, so an uppercase manifest hash matches.
+        assert!(verify_downloaded_asset(path, size, &sha).is_ok());
+        assert!(verify_downloaded_asset(path, size, &sha.to_uppercase()).is_ok());
+        // A missing file is refused, never treated as an empty match.
+        assert!(verify_downloaded_asset(dir.join("missing.zip").to_str().unwrap(), 0, &sha).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

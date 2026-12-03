@@ -1215,6 +1215,32 @@ mod tests {
         assert_eq!(inner.bytes, 80);
     }
 
+    /// Sweep-baseline store-budget (L2 read-touch): a read through a
+    /// gating/export path refreshes the sample's recency, so a sample in
+    /// active use is never the eviction victim. Budget 40 B fits two
+    /// 20 B samples; reading "a" (the gating path, `readable_columns`)
+    /// must make "b" the LRU victim when a third sample loads.
+    /// Pre-fix FAIL: without the read touch, "a" is the oldest and is
+    /// evicted; post-fix PASS: "a" survives and "b" is evicted.
+    #[test]
+    fn read_refreshes_recency_so_a_gated_sample_survives_eviction() {
+        let store = FlowStore::with_budget(40);
+        for id in ["a", "b"] {
+            store
+                .insert(id, None, None, vec!["FSC-A".to_string()], vec![vec![1.0, 2.0, 3.0, 4.0, 5.0]])
+                .unwrap();
+        }
+        store.readable_columns("a").expect("gating read of a succeeds");
+        store
+            .insert("c", None, None, vec!["FSC-A".to_string()], vec![vec![1.0, 2.0, 3.0, 4.0, 5.0]])
+            .unwrap();
+        let inner = store.samples.lock().unwrap();
+        assert!(inner.samples.contains_key("a"), "a read just before eviction must survive: bytes={}", inner.bytes);
+        assert!(!inner.samples.contains_key("b"), "b (never read) must be the eviction victim");
+        assert!(inner.samples.contains_key("c"), "the just-loaded sample must survive its own eviction");
+        assert_eq!(inner.bytes, 40, "store must fit its budget after eviction");
+    }
+
     #[test]
     fn sidecar_fixture_parses() {
         let bytes = include_bytes!("../../tests/testdata/flow-sample-1.tfcs");
