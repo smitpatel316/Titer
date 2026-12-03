@@ -1463,6 +1463,24 @@ check("ai-connections-layout: secondary settings use native disclosures and cred
   ok(!source.includes("23 read-only and 61 that"), "the modal should use the live permission groups");
 });
 
+check("ai-connections-audit: a partial send reports both outcomes", async () => {
+  const { errorReportSendStatus } = await import("../src/components/ai-connections-dialog");
+  strictEqual(
+    errorReportSendStatus({ sharing: "enabled", flushed: 3, sent: 1, duplicates: 0, failed: 2 }),
+    "Sent 1 report. 2 couldn’t be sent. Try again.",
+  );
+  strictEqual(
+    errorReportSendStatus({ sharing: "enabled", flushed: 2, sent: 0, duplicates: 2, failed: 0 }),
+    "No new reports to send.",
+  );
+});
+
+check("ai-connections-audit: report sharing switches wait for the saved choices", () => {
+  const source = readFileSync("src/components/ai-connections-dialog.tsx", "utf8");
+  ok(source.includes("disabled={busy || feedbackSharing === undefined}"));
+  ok(source.includes("disabled={busy || errorLogSharing === undefined}"));
+});
+
 check("audit: print scale allows a draft before committing", () => {
   const dialog = readFileSync("src/components/preferences-dialog.tsx", "utf8");
   const scaleField = dialog.match(/<Field label="Scale \(\%\)">([\s\S]*?)<\/Field>/)?.[1] ?? "";

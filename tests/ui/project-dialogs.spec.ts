@@ -1,5 +1,45 @@
 import { expect, test } from "@playwright/test";
 
+test("AI Connections waits for sharing settings and reports partial delivery", async ({ page }) => {
+  await page.addInitScript(() => {
+    let resolveConsent: (sharing: boolean) => void;
+    const consent = new Promise<boolean>((resolve) => { resolveConsent = resolve; });
+    window.addEventListener("audit-sharing-loaded", () => resolveConsent(true));
+    Object.defineProperty(window, "__TAURI_INTERNALS__", {
+      value: {
+        invoke: async (command: string) => {
+          switch (command) {
+            case "mcp_status": return { enabled: false, running: false, port: null, endpoint: null, has_token: false };
+            case "mcp_allowlist":
+            case "mcp_feedback":
+            case "mcp_activity": return [];
+            case "mcp_feedback_consent":
+            case "mcp_error_log_consent": return consent;
+            case "mcp_error_log": return [{
+              error_id: "audit-error", ts: 1, kind: "test", error_type: "Error", message: "Example", sent: false,
+            }];
+            case "mcp_flush_error_log": return { sharing: "enabled", flushed: 3, sent: 1, duplicates: 0, failed: 2 };
+            default: return null;
+          }
+        },
+      },
+    });
+  });
+  await page.goto("/tests/ui/project-dialogs.html");
+  await page.getByRole("button", { name: "Open AI Connections" }).click();
+  const dialog = page.getByRole("dialog", { name: "AI Connections" });
+  await dialog.getByText("Activity and reports", { exact: true }).click();
+  const feedback = dialog.getByRole("switch", { name: "Share feedback with the Titer team" });
+  const reports = dialog.getByRole("switch", { name: "Share error reports with the Titer team" });
+  await expect(feedback).toBeDisabled();
+  await expect(reports).toBeDisabled();
+  await page.evaluate(() => window.dispatchEvent(new Event("audit-sharing-loaded")));
+  await expect(feedback).toBeChecked();
+  await expect(reports).toBeChecked();
+  await dialog.getByRole("button", { name: "Send unsent reports" }).click();
+  await expect(dialog.getByText("Sent 1 report. 2 couldn’t be sent. Try again.")).toBeVisible();
+});
+
 test.beforeEach(async ({ page }) => {
   await page.goto("/tests/ui/project-dialogs.html");
 });

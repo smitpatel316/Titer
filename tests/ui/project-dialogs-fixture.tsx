@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
+import { AiConnectionsDialog } from "../../src/components/ai-connections-dialog";
 import { BackupRecoveryDialog } from "../../src/components/backup-recovery-dialog";
 import { ExportAllDialog } from "../../src/components/export-all-dialog";
 import { ScriptDialog } from "../../src/components/script-dialog";
@@ -38,9 +39,11 @@ function ProjectDialogs() {
       <button type="button" onClick={() => openSelector({ kind: "script" })}>Open script editor</button>
       <button type="button" onClick={() => setShowRecovery(true)}>Review backup</button>
       <button type="button" onClick={showBatchExport}>Open batch export</button>
+      <button type="button" onClick={() => openSelector({ kind: "ai-connections" })}>Open AI Connections</button>
       <ScriptDialog onSave={() => {}} onSaveAs={async () => {}} />
       <BackupRecoveryDialog recovery={showRecovery ? backup : null} onChoose={() => setShowRecovery(false)} />
       <ExportAllDialog />
+      <AiConnectionsDialog />
     </>
   );
 }

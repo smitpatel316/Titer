@@ -123,6 +123,15 @@ function feedbackText(entry: FeedbackEntry): string {
   return `[${entry.kind}] ${entry.summary}\n${new Date(entry.ts * 1000).toLocaleString()}\n\n${feedbackIssueBody(entry)}`;
 }
 
+export function errorReportSendStatus(result: Awaited<ReturnType<typeof mcpFlushErrorLog>>): string {
+  const { sharing, sent, failed } = result;
+  if (sharing === "disabled") return "Turn on error report sharing to send these reports.";
+  const messages: string[] = [];
+  if (sent > 0) messages.push(`Sent ${sent} report${sent === 1 ? "" : "s"}.`);
+  if (failed > 0) messages.push(`${failed} couldn’t be sent. Try again.`);
+  return messages.join(" ") || "No new reports to send.";
+}
+
 export function AiConnectionsDialog() {
   const { selector, closeSelector } = useProjectStore();
   const open = selector?.kind === "ai-connections";
@@ -130,9 +139,9 @@ export function AiConnectionsDialog() {
   const [visibleToken, setVisibleToken] = React.useState<string | null>(null);
   const [activity, setActivity] = React.useState<string[]>([]);
   const [feedback, setFeedback] = React.useState<FeedbackEntry[]>([]);
-  const [feedbackSharing, setFeedbackSharing] = React.useState<boolean | null>(null);
+  const [feedbackSharing, setFeedbackSharing] = React.useState<boolean | null>();
   const [errorLog, setErrorLog] = React.useState<ErrorLogEntry[]>([]);
-  const [errorLogSharing, setErrorLogSharing] = React.useState<boolean | null>(null);
+  const [errorLogSharing, setErrorLogSharing] = React.useState<boolean | null>();
   const [allowlist, setAllowlist] = React.useState<McpAllowlistGroup[] | null>(null);
   const [copiedFeedback, setCopiedFeedback] = React.useState<string | null>(null);
   const [sentFeedback, setSentFeedback] = React.useState<string[]>([]);
@@ -169,6 +178,8 @@ export function AiConnectionsDialog() {
     setCopied(null);
     setCopiedFeedback(null);
     setFlushMessage("");
+    setFeedbackSharing(undefined);
+    setErrorLogSharing(undefined);
     setAntigravityConsent(false);
     setAntigravityMessage("");
     void refresh();
@@ -237,16 +248,7 @@ export function AiConnectionsDialog() {
     setFlushMessage("");
     setError("");
     try {
-      const out = await mcpFlushErrorLog();
-      if (out.sharing === "disabled") {
-        setFlushMessage("Error sharing is off, so nothing was sent — turn it on above to send these reports.");
-      } else if (out.sent > 0) {
-        setFlushMessage(`Sent ${out.sent} report${out.sent === 1 ? "" : "s"} — thank you.`);
-      } else if (out.failed > 0) {
-        setFlushMessage("The reports couldn't be sent — they are saved on this Mac; try again later.");
-      } else {
-        setFlushMessage("Nothing new to send — these reports match ones already sent to the Titer team.");
-      }
+      setFlushMessage(errorReportSendStatus(await mcpFlushErrorLog()));
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -542,20 +544,21 @@ export function AiConnectionsDialog() {
                   )}
                 </Section>
 
-
                 <Section label="Feedback from your AI">
                   <ToggleRow
                     label="Share feedback with the Titer team"
-                    description="Feedback is saved on this device. Sharing sends the report text and limited diagnostic context."
+                    description={feedbackSharing === undefined
+                      ? "Loading sharing preference…"
+                      : "Share report text and diagnostic context with the Titer team."}
                     checked={feedbackSharing ?? false}
-                    disabled={busy}
+                    disabled={busy || feedbackSharing === undefined}
                     onChange={(sharing) => void toggleSharing(sharing)}
                   />
                   {feedback.length === 0 ? (
                     <p className="text-small text-secondary">No feedback yet.</p>
                   ) : (
                     <ul className="flex flex-col gap-3">
-                      {!feedbackSharing && (
+                      {feedbackSharing !== undefined && !feedbackSharing && (
                         <li className="text-small text-secondary">
                           To send a saved report, turn sharing on above, then use its Send button.
                         </li>
@@ -571,7 +574,7 @@ export function AiConnectionsDialog() {
                               {copiedFeedback === entry.feedback_id ? "Copied" : "Copy report"}
                             </Button>
                             <Button
-                              disabled={sentFeedback.includes(entry.feedback_id)}
+                              disabled={feedbackSharing === undefined || sentFeedback.includes(entry.feedback_id)}
                               onClick={() => void sendSavedFeedback(entry)}
                             >
                               {sentFeedback.includes(entry.feedback_id) ? "Sent" : "Send to the Titer team"}
@@ -586,9 +589,11 @@ export function AiConnectionsDialog() {
                 <Section label="Anonymous error reports">
                   <ToggleRow
                     label="Share error reports with the Titer team"
-                    description="Shares the error type, scrubbed message and stack, app version, and what was open."
+                    description={errorLogSharing === undefined
+                      ? "Loading sharing preference…"
+                      : "Share the error type, scrubbed message and stack, app version, and what was open."}
                     checked={errorLogSharing ?? false}
-                    disabled={busy}
+                    disabled={busy || errorLogSharing === undefined}
                     onChange={(sharing) => void toggleErrorLogSharing(sharing)}
                   />
                   {errorLog.length === 0 ? (
@@ -604,7 +609,7 @@ export function AiConnectionsDialog() {
                     </ul>
                   )}
                   {errorLog.some((e) => !e.sent) && (
-                    <Button className="self-start" disabled={busy} onClick={() => void sendUnsentErrorReports()}>
+                    <Button className="self-start" disabled={busy || errorLogSharing === undefined} onClick={() => void sendUnsentErrorReports()}>
                       Send unsent reports
                     </Button>
                   )}
