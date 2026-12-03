@@ -248,14 +248,19 @@ const isDateFormatCode = (code: string): boolean => {
 };
 
 /** An Excel date serial as an ISO date ("2026-01-09", or "2026-01-09 14:30"
- *  when it carries a time). Serial 1 is 1900-01-01 in Excel's (leap-bug)
- *  calendar, i.e. days since 1899-12-30 — the conversion every reader uses,
- *  so the value matches what Excel shows. A serial too large for a Date
- *  (or otherwise non-finite once converted) comes back as its raw number
- *  instead of a "NaN-NaN-NaN" string — the value stays intact. */
-export function excelSerialToIso(serial: number): string {
+ *  when it carries a time). Keep the raw serial for Excel's fictitious
+ *  February 29, 1900 and values outside the supported Date range. */
+export function excelSerialToIso(serial: number, date1904 = false): string {
   const totalMinutes = Math.round(serial * 24 * 60);
-  const d = new Date(Date.UTC(1899, 11, 30) + totalMinutes * 60_000);
+  let epoch = Date.UTC(1899, 11, 30);
+  if (date1904) {
+    epoch = Date.UTC(1904, 0, 1);
+  } else {
+    const day = Math.floor(totalMinutes / (24 * 60));
+    if (day === 60) return String(serial);
+    if (day >= 1 && day < 60) epoch = Date.UTC(1899, 11, 31);
+  }
+  const d = new Date(epoch + totalMinutes * 60_000);
   if (!Number.isFinite(d.getTime())) return String(serial);
   const pad = (n: number) => String(n).padStart(2, "0");
   const date = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
@@ -291,6 +296,9 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   };
   const workbook = await readPart("xl/workbook.xml");
   if (workbook === null) throw new Error("This file isn't a valid .xlsx workbook — it has no workbook.");
+  const properties = /<workbookPr\b([^>]*?)\/?>/.exec(workbook)?.[1] ?? "";
+  const dateSystem = attrOf(properties, "date1904");
+  const date1904 = dateSystem === "1" || dateSystem === "true";
   // Sheet names, in workbook order, with their relationship ids.
   const sheets: { name: string; rid: string | undefined }[] = [];
   for (const m of workbook.matchAll(/<sheet\b([^>]*?)\/?>/g)) {
@@ -439,7 +447,7 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
         const serial = Number(value);
         row[col] =
           style !== undefined && dateStyles.has(parseInt(style, 10)) && value !== "" && Number.isFinite(serial)
-            ? excelSerialToIso(serial)
+            ? excelSerialToIso(serial, date1904)
             : value;
       }
     }

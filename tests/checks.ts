@@ -52104,6 +52104,29 @@ check("import-155: shared strings, numbers, booleans and a date-formatted cell r
   strictEqual(excelSerialToIso(45658.5), "2025-01-01 12:00");
 });
 
+check("main-sweep: XLSX date imports honor the workbook date system", async () => {
+  const zip = new JSZip();
+  zip.file("xl/styles.xml", '<styleSheet><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>');
+  zip.file(
+    "xl/worksheets/sheet1.xml",
+    '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Date</t></is></c><c r="B1" t="inlineStr"><is><t>Value</t></is></c></row><row r="2"><c r="A2" s="1"><v>44196.5</v></c><c r="B2"><v>44196.5</v></c></row></sheetData></worksheet>',
+  );
+  for (const [flag, expected] of [["1", "2025-01-01 12:00"], ["true", "2025-01-01 12:00"], ["0", "2020-12-31 12:00"]]) {
+    zip.file("xl/workbook.xml", `<workbook><workbookPr date1904="${flag}"/><sheets><sheet name="Data"/></sheets></workbook>`);
+    const bytes = await zip.generateAsync({ type: "uint8array" });
+    const parsed = await importTabularFile("dates.xlsx", bytes);
+    deepStrictEqual(parsed.data.rows[0]?.slice(-2), [expected, "44196.5"]);
+  }
+});
+
+check("main-sweep: early Excel dates account for the phantom leap day in 1900", () => {
+  strictEqual(excelSerialToIso(1), "1900-01-01");
+  strictEqual(excelSerialToIso(59.5), "1900-02-28 12:00");
+  strictEqual(excelSerialToIso(60), "60");
+  strictEqual(excelSerialToIso(60.5), "60.5");
+  strictEqual(excelSerialToIso(61), "1900-03-01");
+});
+
 check("import-155: bytes that aren't a workbook error instead of importing garbage", async () => {
   await rejects(parseXlsx(new TextEncoder().encode("not a zip at all")), /isn't a valid \.xlsx workbook/);
   await rejects(importTabularFile("empty.csv", ""), /has no data to import/);
@@ -52172,7 +52195,7 @@ check(
     }
     // Positive control: a real date format still converts the serial.
     const dated = await parseXlsx(await xlsxWithFormat("yyyy-mm-dd"));
-    deepStrictEqual(dated.sheet.rows[0], ["1900-01-11 12:00", "1900-04-09", "1899-12-26 14:24"]);
+    deepStrictEqual(dated.sheet.rows[0], ["1900-01-12 12:00", "1900-04-09", "1899-12-26 14:24"]);
   },
 );
 
@@ -52218,7 +52241,7 @@ check(
     // Elapsed-time brackets alone are date formats; [hh]:mm:ss stays one.
     for (const code of ["[mm]", "[ss]", "[hh]", "[hh]:mm:ss"]) {
       const parsed = await parseXlsx(await xlsxWithRealFormat(code, ["12.5"]));
-      deepStrictEqual(parsed.sheet.rows[0], ["1900-01-11 12:00"], `format ${code} was not treated as a date`);
+      deepStrictEqual(parsed.sheet.rows[0], ["1900-01-12 12:00"], `format ${code} was not treated as a date`);
     }
     // A serial too large for a Date keeps its number, not a NaN date.
     const huge = await parseXlsx(await xlsxWithRealFormat("yyyy-mm-dd", ["1000000000000000"]));
@@ -66834,6 +66857,13 @@ check("prefs-225-autocomplete-titles-behavior: renaming a sheet completes its ti
   ok(sidebar.includes("suggestions={sheetTitles}"), "sidebar never passes the sheet titles to the rename field");
 });
 
+check("main-sweep: off-scale alerts only count complete plotted points", () => {
+  strictEqual(
+    offScaleCount([{ x: [20, 30, "Group A", null, 5], y: [null, NaN, 20, 50, 5] }], 0, 10, 0, 10),
+    1,
+  );
+});
+
 // Seq 225 remainder (L6, behavioral) — Prism's "Show alerts on graphs"
 // warns when error bars are on with no error values to draw, and when
 // points fall outside the axes. Titer drew the graph silently in both
@@ -67390,6 +67420,26 @@ async function connectMock(transport: MockAiTransport, model = "llama3.2:latest"
   session.selectModel(model);
   return session;
 }
+
+check("main-sweep: stopping a failed startup does not cancel the next AI reply", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  const chat = transport.chat.bind(transport);
+  transport.chat = async () => {
+    await Promise.resolve();
+    throw new Error("failed to start");
+  };
+  const first = session.send("First reply");
+  session.stop();
+  await first;
+  ok(session.getSnapshot().error?.includes("could not be reached"));
+
+  transport.chat = chat;
+  transport.chatBehavior = "never";
+  await session.send("Second reply");
+  strictEqual(transport.stopCalled, false);
+  transport.capturedEvents?.onDone();
+});
 
 check("custom AI sends to the connected endpoint only after consent", async () => {
   const transport = new MockAiTransport();

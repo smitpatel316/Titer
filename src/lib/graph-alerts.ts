@@ -42,6 +42,10 @@ export function tracesHaveErrorBars(traces: readonly unknown[]): boolean {
   return false;
 }
 
+function isPlottableCoordinate(value: unknown): value is number | string {
+  return typeof value === "number" ? Number.isFinite(value) : typeof value === "string" && value !== "";
+}
+
 /** The plotted points outside the explicit axis ranges: the count, or 0
  *  when no range is set (an automatic range never clips a point) or
  *  nothing falls outside. Only finite numbers count — dates and category
@@ -79,13 +83,17 @@ export function offScaleCount(
     }
     return resolved.segments.map((s): [number, number] => [s.min, s.max]);
   };
+  if (!xBreak && !yBreak && xMin === undefined && xMax === undefined && yMin === undefined && yMax === undefined) return 0;
   const xs: number[] = [];
   const ys: number[] = [];
   for (const t of traces as Trace[]) {
     if (!Array.isArray(t.x) || !Array.isArray(t.y)) continue;
     for (let i = 0; i < Math.min(t.x.length, t.y.length); i++) {
-      if (typeof t.x[i] === "number" && Number.isFinite(t.x[i])) xs.push(t.x[i]);
-      if (typeof t.y[i] === "number" && Number.isFinite(t.y[i])) ys.push(t.y[i]);
+      const x = t.x[i];
+      const y = t.y[i];
+      if (!isPlottableCoordinate(x) || !isPlottableCoordinate(y)) continue;
+      if (typeof x === "number") xs.push(x);
+      if (typeof y === "number") ys.push(y);
     }
   }
   const xRanges = intervals(xs, xBreak, xMin, xMax);
@@ -99,11 +107,12 @@ export function offScaleCount(
     for (let i = 0; i < Math.min(t.x.length, t.y.length); i++) {
       const x = t.x[i];
       const y = t.y[i];
-      if (typeof x === "number" && Number.isFinite(x) && outside(x, xRanges)) {
+      if (!isPlottableCoordinate(x) || !isPlottableCoordinate(y)) continue;
+      if (typeof x === "number" && outside(x, xRanges)) {
         count++;
         continue;
       }
-      if (typeof y === "number" && Number.isFinite(y) && outside(y, yRanges)) {
+      if (typeof y === "number" && outside(y, yRanges)) {
         count++;
       }
     }

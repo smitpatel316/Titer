@@ -463,6 +463,7 @@ export class AiChatSession {
     this.activeRequest = 0;
     this.pending = false;
     this.activeHandle = null;
+    this.stopRequested = false;
     if (error !== null) {
       // A failed reply leaves no empty assistant turn behind.
       const last = this.messages[this.messages.length - 1];
