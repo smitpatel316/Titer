@@ -571,7 +571,7 @@ import {
 import { executeActivateTab, executeCloseTab, executeListTabs, executeOpenTab, type TabsJobDeps } from "../src/store/mcp-tabs";
 import { TABLES } from "../src/views/tables/index";
 import { UPDATE_CHECK_TIMEOUT_MS, fetchWithTimeout, isNewer, latestVersion } from "../src/lib/version";
-import { decideUpdate, fetchChannelManifest, lastChannelFetchError, type ChannelManifest } from "../src/lib/channel";
+import { currentPlatform, decideUpdate, fetchChannelManifest, lastChannelFetchError, updateCheckUrl, type ChannelManifest } from "../src/lib/channel";
 import * as channelModule from "../src/lib/channel";
 import { checkForUpdates, checkForUpdatesDaily, type UpdateDeps } from "../src/updates";
 import { graphAlertsFor, offScaleCount, tracesHaveErrorBars } from "../src/lib/graph-alerts";
@@ -39864,6 +39864,40 @@ check("a newer channel manifest offers the update", () => {
   deepStrictEqual(decideUpdate("1.1.0", { version: "1.2.0" }), { kind: "optional", version: "1.2.0" });
 });
 
+// Telemetry (Dec 2026): the update check carries the running app's
+// version and platform as query params so the channel counts adoption
+// per version and per platform — no identifier, just coarse public
+// facts about the app binary. Pre-fix FAIL: the manifest was fetched
+// bare (`fetchChannelManifestText(CHANNEL_MANIFEST_URL)`) and the shell
+// refused any parameterized URL, so the channel could never tell 2.0.20
+// from 2.0.21.
+check("telemetry: the update check carries version and platform", () => {
+  strictEqual(
+    updateCheckUrl("2.0.21", "macos"),
+    "https://titer.smitpatel.net/channel/version.json?v=2.0.21&p=macos",
+  );
+  strictEqual(
+    updateCheckUrl("2.0.20", "windows"),
+    "https://titer.smitpatel.net/channel/version.json?v=2.0.20&p=windows",
+  );
+  strictEqual(
+    updateCheckUrl("2.0.21-rc.1", "linux"),
+    "https://titer.smitpatel.net/channel/version.json?v=2.0.21-rc.1&p=linux",
+  );
+  // Node has no user agent, so the platform reads linux — the same
+  // default `isMacOs()` has always used there.
+  strictEqual(currentPlatform(), "linux");
+  // And the production fetch actually uses the parameterized URL: the
+  // shell validates the params before curl runs, so a bare fetch is
+  // gone from the default path.
+  const channel = readFileSync(fileURLToPath(new URL("../src/lib/channel.ts", import.meta.url)), "utf8");
+  ok(channel.includes("fetchChannelManifestText(updateCheckUrl(await appVersion(), currentPlatform()))"));
+  const updater = readFileSync(fileURLToPath(new URL("../src-tauri/src/updater.rs", import.meta.url)), "utf8");
+  ok(updater.includes("fn update_check_url()"), "the shell builds the same URL for the download path");
+  ok(updater.includes("fn is_manifest_fetch_url(url: &str) -> bool"), "the shell validates the params before curl runs");
+  ok(updater.includes("fetch_channel_manifest_sync(update_check_url())"), "the download path fetches the parameterized URL");
+});
+
 check("an equal or older channel manifest stays quiet", () => {
   deepStrictEqual(decideUpdate("1.1.0", { version: "1.1.0" }), { kind: "quiet" });
   deepStrictEqual(decideUpdate("1.1.0", { version: "1.0.7" }), { kind: "quiet" });
@@ -40356,8 +40390,9 @@ check("the channel manifest is fetched through the shell, the GitHub fallback th
   // webview enforces CORS and the channel host sends no
   // Access-Control-Allow-Origin, so the in-page fetch failed fast while
   // curl answered 200 (P0, Nov 19 2026). No fetch at all is left in
-  // channel.ts, and the shell command is registered.
-  ok(channel.includes("fetchChannelManifestText(CHANNEL_MANIFEST_URL)"));
+  // channel.ts, and the shell command is registered. The production
+  // fetch carries the version + platform params (telemetry, Dec 2026).
+  ok(channel.includes("fetchChannelManifestText(updateCheckUrl(await appVersion(), currentPlatform()))"));
   ok(!/await fetch\(/.test(channel), "no fetch left in channel.ts");
   ok(native.includes('invoke<string>("fetch_channel_manifest"'));
   ok(main.includes("updater::fetch_channel_manifest"), "the command is registered");
