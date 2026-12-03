@@ -1579,6 +1579,15 @@ check("editing the saved scripts is one undo step, and a script run keeps them",
 // another (undo is per tab too), and closing one tab leaves the other
 // intact and active. Pre-fix this fails at the import: the tab state and
 // its reducer do not exist.
+check("document-sweep: a local save keeps its tab across picker and disk awaits", () => {
+  const source = readFileSync("src/store/use-document.ts", "utf8");
+  const save = source.slice(source.indexOf("const save = async"), source.indexOf("const saveTabSilent"));
+  ok(save.includes("const tabId = latest.current.activeTabId"), "capture the initiating tab before waiting");
+  ok(save.includes("latest.current.getTabState(tabId)"), "serialize the initiating tab");
+  ok(save.includes("recordLocalSave(tabId, target, revision, text)"), "commit the path and revision to the initiating tab");
+  ok(!save.includes("latest.current.markProjectSaved"), "a local save must not mark whichever tab happens to be active");
+});
+
 check("tabs keep each workspace's state across switches, and closing one leaves the other intact", () => {
   let tabs = makeInitialTabsState();
   const alpha = tabs.activeId;
@@ -53650,7 +53659,7 @@ check("seq 468: the backup timer, revision and delete are scoped per tab", () =>
   // closing tab's backup goes with it.
   ok(document.includes("forgetUntitledBackupForTab"), "a tab never forgets its spent untitled backup");
   ok(
-    /void forgetUntitledBackupForTab\(latest\.current\.activeTabId\)/.test(document),
+    /void forgetUntitledBackupForTab\(tabId\)/.test(document),
     "saving never forgets the tab's spent untitled backup",
   );
   ok(

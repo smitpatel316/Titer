@@ -1,0 +1,28 @@
+import { expect, test } from "@playwright/test";
+
+test.beforeEach(async ({ page }) => {
+  await page.goto("/tests/ui/document-save.html");
+  await page.getByRole("button", { name: "Set up projects" }).click();
+  await expect(page.getByText("Alpha | /example/Alpha.hlx | edited")).toBeVisible();
+});
+
+test("Save As reads the originating tab after the file picker returns", async ({ page }) => {
+  await page.getByRole("button", { name: "Save As" }).click();
+  await page.getByRole("button", { name: "Open Beta" }).click();
+  await page.getByRole("button", { name: "Choosing save path" }).click();
+  await expect(page.getByRole("button", { name: "Writing Alpha" })).toBeVisible();
+  await page.getByRole("button", { name: "Writing Alpha" }).click();
+  await expect(page.getByText("Save complete")).toBeVisible();
+});
+
+test("Save As marks the originating tab saved even when another tab is active", async ({ page }) => {
+  await page.getByRole("button", { name: "Save As" }).click();
+  await page.getByRole("button", { name: "Choosing save path" }).click();
+  await expect(page.getByRole("button", { name: "Writing Alpha" })).toBeVisible();
+  await page.getByRole("button", { name: "Open Beta" }).click();
+  await page.getByRole("button", { name: "Writing Alpha" }).click();
+  await expect(page.getByText("Save complete")).toBeVisible();
+  await expect(page.getByText("Beta | /example/Beta.hlx | edited")).toBeVisible();
+  await page.getByRole("button", { name: "Open Alpha" }).click();
+  await expect(page.getByText("Alpha | /example/saved.hlx | clean")).toBeVisible();
+});

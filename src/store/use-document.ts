@@ -331,6 +331,16 @@ export function useDocument() {
     if (id === latest.current.activeTabId) lastSavedTextRef.current = text;
   };
 
+  /** Finish a disk save in the tab that began it, even if focus moved. */
+  const recordLocalSave = (tabId: string, path: string, revision: number, baseline: string | null) => {
+    const document = latest.current;
+    if (!document.getTabState(tabId)) return;
+    document.markTabSaved(tabId, path, revision);
+    setSavedBaseline(baseline, tabId);
+    remoteByTab.current[tabId] = null;
+    if (tabId === document.activeTabId) setRemote(null);
+  };
+
   /** The save prompt's answer: remember it if asked, close the dialog, and
    *  let the save waiting on it continue. */
   const resolveSavePrompt = (choice: SavePromptChoice, remember: boolean) => {
@@ -351,8 +361,9 @@ export function useDocument() {
   /** Save the current project as a Prism `.prism` file (the prompt's Prism
    *  option, or the remembered choice). Returns false when the user cancels
    *  the path picker — the save is abandoned, not silently saved as `.hlx`. */
-  const saveAsPrism = async (): Promise<boolean> => {
-    const s = latest.current.get();
+  const saveAsPrism = async (tabId: string): Promise<boolean> => {
+    const s = latest.current.getTabState(tabId);
+    if (!s) return false;
     const revision = s.revision;
     const version = native.isNative ? await native.appVersion().catch(() => "2.0.1") : "2.0.1";
     let bytes: Uint8Array;
@@ -374,13 +385,8 @@ export function useDocument() {
     if (!target) return false;
     try {
       await native.writeFile(target, bytes);
-      latest.current.markProjectSaved(target, revision);
-      // The project now lives on local disk, even if it came from the cloud.
-      setRemote(null);
+      recordLocalSave(tabId, target, revision, null);
       addRecent({ kind: "local", path: target });
-      // A `.prism` save has no comparable baseline: the file holds Prism
-      // bytes, not the `.hlx` text — and Revert is disabled for it anyway.
-      setSavedBaseline(null);
       // The write report, shown — never silently dropped (Mansi P0 #3).
       setPrismSavedReport(prismSaveReportLines(report, fileName(target)));
       return true;
@@ -401,8 +407,9 @@ export function useDocument() {
    *  tables (and info sheets) only, never analyses or graphs. Returns false
    *  when the user cancels the path picker — the save is abandoned, not
    *  silently saved as `.hlx`. */
-  const saveAsPzfx = async (): Promise<boolean> => {
-    const s = latest.current.get();
+  const saveAsPzfx = async (tabId: string): Promise<boolean> => {
+    const s = latest.current.getTabState(tabId);
+    if (!s) return false;
     const revision = s.revision;
     const version = native.isNative ? await native.appVersion().catch(() => "2.0.1") : "2.0.1";
     let bytes: Uint8Array;
@@ -425,12 +432,8 @@ export function useDocument() {
     if (!target) return false;
     try {
       await native.writeFile(target, bytes);
-      latest.current.markProjectSaved(target, revision);
-      // The project now lives on local disk, even if it came from the cloud.
-      setRemote(null);
+      recordLocalSave(tabId, target, revision, null);
       addRecent({ kind: "local", path: target });
-      // A `.pzfx` save has no comparable baseline, like `.prism` above.
-      setSavedBaseline(null);
       return true;
     } catch (err) {
       const name = fileName(target);
@@ -807,6 +810,7 @@ export function useDocument() {
    *  10 s, or one that blocks quitting, would be worse than the silence it
    *  replaced. A manual save always shows the report. */
   const save = async (saveAs = false, options?: { silent?: boolean }): Promise<boolean> => {
+    const tabId = latest.current.activeTabId;
     // A remote file saves back to the cloud — unless Save As, which saves a
     // local copy instead (the project then lives on local disk).
     if (remoteRef.current && !saveAs) {
@@ -816,11 +820,13 @@ export function useDocument() {
       if (ok) void writeBackupSnapshot();
       return ok;
     }
-    const { filePath } = latest.current;
+    const original = latest.current.getTabState(tabId);
+    if (!original) return false;
+    const { filePath } = original;
     // A project already saved as `.prism` saves back as `.prism` — never
     // write `.hlx` JSON into a `.prism` file.
     if (!saveAs && filePath?.toLowerCase().endsWith(".prism")) {
-      const s = latest.current.get();
+      const s = original;
       const revision = s.revision;
       const version = native.isNative ? await native.appVersion().catch(() => "2.0.1") : "2.0.1";
       try {
@@ -829,11 +835,9 @@ export function useDocument() {
           version,
         );
         await native.writeFile(filePath, bytes);
-        latest.current.markProjectSaved(filePath, revision);
+        recordLocalSave(tabId, filePath, revision, null);
         // Prism: the backup is rewritten on every save.
-        void writeBackupSnapshot();
-        // No comparable baseline: the file holds Prism bytes now (seq 306).
-        setSavedBaseline(null);
+        void writeBackupSnapshot(backupTargetForTab(tabId), undefined, tabId);
         // The write report, shown — never silently dropped (Mansi P0 #3).
         if (!options?.silent) setPrismSavedReport(prismSaveReportLines(report, fileName(filePath)));
         return true;
@@ -849,7 +853,7 @@ export function useDocument() {
     // A project already saved as `.pzfx` saves back as `.pzfx` — never
     // write `.hlx` JSON into a `.pzfx` file. Same branch as `.prism` above.
     if (!saveAs && filePath?.toLowerCase().endsWith(".pzfx")) {
-      const s = latest.current.get();
+      const s = original;
       const revision = s.revision;
       const version = native.isNative ? await native.appVersion().catch(() => "2.0.1") : "2.0.1";
       try {
@@ -858,11 +862,9 @@ export function useDocument() {
           version,
         );
         await native.writeFile(filePath, bytes);
-        latest.current.markProjectSaved(filePath, revision);
+        recordLocalSave(tabId, filePath, revision, null);
         // Prism: the backup is rewritten on every save.
-        void writeBackupSnapshot();
-        // No comparable baseline: the file holds .pzfx bytes now (seq 306).
-        setSavedBaseline(null);
+        void writeBackupSnapshot(backupTargetForTab(tabId), undefined, tabId);
         return true;
       } catch (err) {
         await native.alert(
@@ -884,17 +886,17 @@ export function useDocument() {
       });
       if (action === "save-prism") {
         prompted.current = true;
-        return saveAsPrism();
+        return saveAsPrism(tabId);
       }
       if (action === "save-pzfx") {
         prompted.current = true;
-        return saveAsPzfx();
+        return saveAsPzfx(tabId);
       }
       if (action === "prompt") {
         prompted.current = true;
         const { choice } = await askSaveFormat();
-        if (choice === "prism") return saveAsPrism();
-        if (choice === "pzfx") return saveAsPzfx();
+        if (choice === "prism") return saveAsPrism(tabId);
+        if (choice === "pzfx") return saveAsPzfx(tabId);
         // "hlx" or Cancel: fall through to the normal `.hlx` save below.
       }
     }
@@ -909,19 +911,17 @@ export function useDocument() {
       ));
     if (!target) return false;
     // Read the project only now, after the dialog: edits made while it was open
-    // must end up in the file. The revision lets markProjectSaved keep the dirty
-    // flag if something changes during the write itself.
-    const s = latest.current.get();
+    // in the originating tab must end up in the file. Keep the dirty flag if
+    // that tab changes during the write itself.
+    const s = latest.current.getTabState(tabId);
+    if (!s) return false;
     const revision = s.revision;
     // The exact text written: the revert baseline (seq 306) — the file on
     // disk holds this text until something else rewrites it.
     const text = serializeProjectFile(s);
     try {
       await native.writeFile(target, text);
-      latest.current.markProjectSaved(target, revision);
-      setSavedBaseline(text);
-      // A remote file saved to a local path now lives on local disk.
-      setRemote(null);
+      recordLocalSave(tabId, target, revision, text);
       addRecent({ kind: "local", path: target });
       // Prism: the backup is rewritten on every save. The target is passed
       // explicitly: a Save As just moved the project, and the ref still
@@ -930,11 +930,11 @@ export function useDocument() {
         identity: backupIdentity({ filePath: target }),
         displayName: backupDisplayName({ filePath: target }),
         sourcePath: target,
-      });
+      }, undefined, tabId);
       // Seq 468: the tab just stopped being untitled — its untitled backup
       // is spent (the file now holds the work), so it goes, with its
       // stored id, rather than being offered back on the next launch.
-      void forgetUntitledBackupForTab(latest.current.activeTabId);
+      void forgetUntitledBackupForTab(tabId);
       return true;
     } catch (err) {
       const name = fileName(target);
@@ -955,7 +955,9 @@ export function useDocument() {
    *  prompt is skipped by design: the script already chose. Throws on
    *  failure — the script log reports it — instead of alerting. */
   const saveToPath = async (path: string): Promise<void> => {
-    const s = latest.current.get();
+    const tabId = latest.current.activeTabId;
+    const s = latest.current.getTabState(tabId);
+    if (!s) throw new Error("The project tab is closed.");
     const revision = s.revision;
     const version = native.isNative ? await native.appVersion().catch(() => "2.0.1") : "2.0.1";
     const lower = path.toLowerCase();
@@ -966,13 +968,8 @@ export function useDocument() {
           version,
         );
         await native.writeFile(path, bytes);
-        latest.current.markProjectSaved(path, revision);
-        // The project now lives on local disk, even if it came from the cloud.
-        setRemote(null);
+        recordLocalSave(tabId, path, revision, null);
         addRecent({ kind: "local", path });
-        // A `.prism` save has no comparable baseline: the file holds Prism
-        // bytes, not the `.hlx` text — and Revert is disabled for it anyway.
-        setSavedBaseline(null);
         // The write report, shown — never silently dropped (Mansi P0 #3).
         setPrismSavedReport(prismSaveReportLines(report, fileName(path)));
       } else if (lower.endsWith(".pzfx")) {
@@ -981,20 +978,14 @@ export function useDocument() {
           version,
         );
         await native.writeFile(path, bytes);
-        latest.current.markProjectSaved(path, revision);
-        setRemote(null);
+        recordLocalSave(tabId, path, revision, null);
         addRecent({ kind: "local", path });
-        // A `.pzfx` save has no comparable baseline, like `.prism` above.
-        setSavedBaseline(null);
-      } else {
+        } else {
         // The exact text written: the revert baseline (seq 306) — the file on
         // disk holds this text until something else rewrites it.
         const text = serializeProjectFile(s);
         await native.writeFile(path, text);
-        latest.current.markProjectSaved(path, revision);
-        setSavedBaseline(text);
-        // A remote file saved to a local path now lives on local disk.
-        setRemote(null);
+        recordLocalSave(tabId, path, revision, text);
         addRecent({ kind: "local", path });
         // Prism: the backup is rewritten on every save. The target is passed
         // explicitly: a Save As just moved the project, and the ref still
@@ -1003,11 +994,11 @@ export function useDocument() {
           identity: backupIdentity({ filePath: path }),
           displayName: backupDisplayName({ filePath: path }),
           sourcePath: path,
-        });
+        }, undefined, tabId);
         // Seq 468: the tab just stopped being untitled — its untitled backup
         // is spent (the file now holds the work), so it goes, with its
         // stored id, rather than being offered back on the next launch.
-        void forgetUntitledBackupForTab(latest.current.activeTabId);
+        void forgetUntitledBackupForTab(tabId);
       }
     } catch (err) {
       const name = fileName(path);
@@ -1484,6 +1475,7 @@ export function useDocument() {
   const writeBackupSnapshot = async (
     target: { identity: string; displayName: string; sourcePath: string | null } = backupTargetRef.current,
     text?: string,
+    tabId = latest.current.activeTabId,
   ): Promise<boolean> => {
     if (!native.isNative) return false;
     if (!target.identity) return false;
@@ -1496,12 +1488,13 @@ export function useDocument() {
         return false;
       }
     }
-    const s = latest.current.get();
+    const s = latest.current.getTabState(tabId);
+    if (!s) return false;
     const revision = s.revision;
     try {
       const base64 = bytesToBase64(new TextEncoder().encode(serializeProjectFile(s)));
       await native.backupWrite(target.identity, target.displayName, target.sourcePath, base64);
-      lastBackupRevisionByTab.current[latest.current.activeTabId] = revision;
+      lastBackupRevisionByTab.current[tabId] = revision;
       return true;
     } catch {
       return false;
