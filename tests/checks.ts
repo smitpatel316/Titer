@@ -1400,6 +1400,40 @@ check("audit: shared dialogs reference their visible title and description", () 
   ok(descriptionId && html.includes(`id="${descriptionId}"`) && html.includes("Settings for this device"));
 });
 
+// ── Baseline bug sweep: Dialog Return in text fields ──────────────────────
+// S1: Return in the Run Script editor ran the script instead of inserting
+// a newline — Dialog fired onReturn for any non-button target. S2: Return
+// in a Saved Layouts rename field saved a NEW layout instead of renaming.
+// Pre-fix both pins fail on the old handlers; post-fix they pass.
+
+check("sweep-baseline: Return in a dialog textarea inserts a newline, it never fires the dialog's default action", () => {
+  const dialog = readFileSync("src/ui/dialog.tsx", "utf8");
+  ok(
+    dialog.includes("e.target instanceof HTMLTextAreaElement"),
+    "the dialog's Return handler must exempt textareas",
+  );
+  ok(
+    dialog.indexOf("HTMLTextAreaElement") < dialog.indexOf("onReturn()"),
+    "the textarea exemption must come before the default action fires",
+  );
+  const script = readFileSync("src/components/script-dialog.tsx", "utf8");
+  ok(script.includes("onReturn={!running ? () => void run() : undefined}"), "Run Script still wires Return to run");
+  ok(script.includes("<textarea"), "the script editor is still a textarea, so the exemption is what saves it");
+});
+
+check("sweep-baseline: Return in a Saved Layouts rename field renames that layout, it never saves a new one", () => {
+  const dialog = readFileSync("src/components/saved-layouts-dialog.tsx", "utf8");
+  ok(dialog.includes("onReturn={save}"), "Return in the save-name field must still save a new layout");
+  const renaming = dialog.match(/renamingId === layout\.id \? \(([\s\S]*?)\) : \(/)?.[1] ?? "";
+  ok(renaming.includes("onKeyDown"), "the rename field must own its Return key");
+  ok(renaming.includes('e.key !== "Enter"'), "the rename field only intercepts Return");
+  ok(renaming.includes("e.stopPropagation()"), "Return in the rename field must not reach the dialog's save");
+  ok(
+    renaming.includes("renameLayout(layout.id, renameDraft.trim())"),
+    "Return in the rename field must perform the rename",
+  );
+});
+
 check("ai-connections-layout: secondary settings use native disclosures and credentials stay out of the default view", () => {
   const source = readFileSync("src/components/ai-connections-dialog.tsx", "utf8");
   ok(source.includes("<details") && source.includes("<summary"), "secondary panels should use keyboard-accessible disclosures");
