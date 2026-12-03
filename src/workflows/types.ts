@@ -144,9 +144,12 @@ export type GraphLinkField =
   | "regAnalysisId"
   | "demingAnalysisId"
   | "coxAnalysisId"
+  | "ttestAnalysisId"
   | "poissonAnalysisId"
+  | "mlrAnalysisId"
   | "pcaAnalysisId"
   | "kmeansAnalysisId"
+  | "hclustAnalysisId"
   | "smoothAnalysisId"
   | "monteCarloAnalysisId"
   | "sigAnalysisId";
@@ -155,9 +158,12 @@ export const GRAPH_LINK_FIELDS: GraphLinkField[] = [
   "regAnalysisId",
   "demingAnalysisId",
   "coxAnalysisId",
+  "ttestAnalysisId",
   "poissonAnalysisId",
+  "mlrAnalysisId",
   "pcaAnalysisId",
   "kmeansAnalysisId",
+  "hclustAnalysisId",
   "smoothAnalysisId",
   "monteCarloAnalysisId",
   "sigAnalysisId",

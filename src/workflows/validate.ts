@@ -194,9 +194,18 @@ export function validateWorkflow(value: unknown, opts: ValidateOptions = {}): Va
           if (
             !isRecord(step.expectedShape) ||
             typeof step.expectedShape.columns !== "number" ||
+            !Number.isInteger(step.expectedShape.columns) ||
             step.expectedShape.columns < 1
           )
             issues.push(issue(`${path}.expectedShape`, "“expectedShape” needs a columns count of at least 1."));
+          if (
+            isRecord(step.expectedShape) &&
+            step.expectedShape.rows !== undefined &&
+            (typeof step.expectedShape.rows !== "number" ||
+              !Number.isInteger(step.expectedShape.rows) ||
+              step.expectedShape.rows < 0)
+          )
+            issues.push(issue(`${path}.expectedShape`, "“expectedShape” needs a rows count of at least 0."));
         }
         importSteps.add(step.id);
         break;
