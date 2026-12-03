@@ -259,6 +259,7 @@ import {
   newNestedTable,
   newTable,
   parseClipboardHTML,
+  parseTSV,
   parseTiterCells,
   pasteNames,
   pasteSpecialBlock,
@@ -1007,6 +1008,13 @@ check("paste-d12: Paste Special options are remembered defaults and govern plain
   ok(gridD12.includes("Restore original defaults"), "Paste Special must offer Prism's restore-defaults control");
   ok(gridD12.includes("savePasteSpecialOptions("), "Paste Special must save the options when asked");
   ok(gridD12.includes("clearSavedPasteSpecialOptions()"), "Paste Special must clear the saved options on restore");
+});
+
+check("sweep-baseline: parseTSV keeps a quoted cell's spaces and still trims an unquoted one", () => {
+  deepStrictEqual(parseTSV('" "\t  x  \n'), [[" ", "x"]]);
+  deepStrictEqual(parseTSV('" a "\t""\t \n'), [[" a ", null, null]]);
+  // Quoted tabs inside a cell still parse (existing behaviour).
+  deepStrictEqual(parseTSV('"a\tb"\tc'), [["a\tb", "c"]]);
 });
 
 check("paste-439: Paste Special reads the clipboard natively, not via the webview", () => {
@@ -16520,6 +16528,37 @@ check("an XY table takes replicates and gives them back, every value in its data
   deepStrictEqual(read(JSON.stringify(file)).project.nodes.t1.data, JSON.parse(JSON.stringify(three)));
 });
 
+check("sweep-baseline: replicateXY grouped→1 names the collapse in renamed and carries the name-keyed settings with it", () => {
+  const grouped: TableData = {
+    columns: ["Title", "X", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+    rows: [["r1", "1", "10", "11", "20", "21"]],
+    groups: 2,
+    replicates: 2,
+    widths: { "A:Y1": 120, "B:Y1": 130 },
+    decimals: { "A:Y1": 2, "B:Y1": 1 },
+    variableTypes: {
+      "A:Y1": { type: "continuous", manual: true },
+      "A:Y2": { type: "continuous", manual: false },
+    },
+    levelOrder: { "A:Y1": ["low", "high"], "B:Y2": ["x"] },
+  };
+  const { data: flat, renamed } = replicateXY(grouped, 1);
+  deepStrictEqual(flat.columns, ["Title", "X", "A", "B"]);
+  deepStrictEqual([flat.groups, flat.replicates], [undefined, undefined]);
+  deepStrictEqual(flat.rows[0], ["r1", "1", "10", "20"]);
+  // Analyses bound to "A:Y1" follow the table only through this map.
+  deepStrictEqual(renamed, { "A:Y1": "A", "B:Y1": "B" });
+  // The settings follow their column's new name instead of dropping.
+  deepStrictEqual(flat.widths, { A: 120, B: 130 });
+  deepStrictEqual(flat.decimals, { A: 2, B: 1 });
+  deepStrictEqual(flat.variableTypes, { A: { type: "continuous", manual: true } });
+  deepStrictEqual(flat.levelOrder, { A: ["low", "high"] });
+  // A key naming a replicate regrouping already dropped ("A:Y2", "B:Y2")
+  // goes with it rather than lingering under a column that is gone.
+  strictEqual("A:Y2" in (flat.variableTypes ?? {}), false);
+  strictEqual("B:Y2" in (flat.levelOrder ?? {}), false);
+});
+
 check("an XY table with a renamed X gets Y columns, not a second X", () => {
   deepStrictEqual(freshColumnNames(["Title", "Dose", "Y1"], "xy", 2), ["Y2", "Y3"]);
   deepStrictEqual(freshColumnNames(["Title"], "xy", 2), ["X", "Y1"]);
@@ -21347,6 +21386,30 @@ check("R2-53: permuteColumns and dropColumns carry cellBackgrounds and prune col
   strictEqual(dropped.levelOrder, undefined);
   strictEqual(dropped.labelVariable, "A");
   strictEqual(dropColumns({ ...base, labelVariable: "B" } as unknown as TableData, [2]).labelVariable, undefined);
+});
+
+check("sweep-baseline: permuteColumns returns the table unchanged for an out-of-range order", () => {
+  const base = { columns: ["Title", "A", "B"], rows: [["r1", 1, 2]] } as unknown as TableData;
+  // [0, 1, 5] passes the old length + uniqueness checks, then reads
+  // data.columns[5] as undefined — the table must come back untouched.
+  strictEqual(permuteColumns(base, [0, 1, 5]), base);
+  strictEqual(permuteColumns(base, [0, 1, -1]), base);
+  strictEqual(permuteColumns(base, [0, 1, 1.5]), base);
+  // A real permutation still reorders.
+  deepStrictEqual(permuteColumns(base, [0, 2, 1]).columns, ["Title", "B", "A"]);
+});
+
+check("sweep-baseline: deleting the X column clears xFormat; deleting a Y column keeps it", () => {
+  const xy = { columns: ["Title", "X", "Y1", "Y2"], rows: [], xFormat: "date" } as unknown as TableData;
+  strictEqual(deleteColumns(xy, 1, 1).xFormat, undefined);
+  strictEqual(deleteColumns(xy, 2, 1).xFormat, "date");
+  strictEqual(dropColumns(xy, [1]).xFormat, undefined);
+  strictEqual(dropColumns(xy, [2]).xFormat, "date");
+  // A table with no format recorded stays that way.
+  strictEqual(
+    deleteColumns({ columns: ["Title", "X", "Y1"], rows: [] } as unknown as TableData, 1, 1).xFormat,
+    undefined,
+  );
 });
 
 check("R2-53: removeCalculatedVariable empties calculated, shifts the linked paste, prunes metadata and keeps the last data column", () => {

@@ -414,6 +414,23 @@ function levelOrderOfColumns(
   return kept?.length ? Object.fromEntries(kept) : undefined;
 }
 
+/** A name-keyed map carried through a rename (old name → new name): entries
+ *  follow their column's new name; a key naming no surviving column goes
+ *  with it, as in `widthsOf`. */
+function renamedMap<T>(
+  map: Record<string, T> | undefined,
+  renamed: Record<string, string>,
+  columns: string[],
+): Record<string, T> | undefined {
+  if (!map) return undefined;
+  const out: Record<string, T> = {};
+  for (const [name, value] of Object.entries(map)) {
+    const next = renamed[name] ?? name;
+    if (columns.includes(next)) out[next] = value;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** Deletes `count` columns from column `at` (≥ 1); at least one data column remains. */
 export function deleteColumns(data: TableData, at: number, count: number): TableData {
   const n = Math.min(count, data.columns.length - 2);
@@ -429,6 +446,8 @@ export function deleteColumns(data: TableData, at: number, count: number): Table
     widths: widthsOf(data.widths, columns),
     decimals: decimalsOf(data.decimals, columns),
     variableTypes: variableTypesOfColumns(data.variableTypes, columns),
+    // The X column's format goes with it: what was X is a Y column now.
+    xFormat: at <= 1 && at + n > 1 ? undefined : data.xFormat,
     // A deleted row-label source goes with its column.
     labelVariable: data.labelVariable !== undefined && columns.includes(data.labelVariable) ? data.labelVariable : undefined,
     levelOrder: levelOrderOfColumns(data.levelOrder, columns),
@@ -448,7 +467,12 @@ export function deleteColumns(data: TableData, at: number, count: number): Table
  *  so they need no remap. Anything but a permutation returns the table
  *  unchanged. (Data-set manager, seq 309: a reorder moves a set's block.) */
 export function permuteColumns(data: TableData, order: number[]): TableData {
-  if (order.length !== data.columns.length || new Set(order).size !== order.length) return data;
+  if (
+    order.length !== data.columns.length ||
+    new Set(order).size !== order.length ||
+    order.some((c) => !Number.isInteger(c) || c < 0 || c >= data.columns.length)
+  )
+    return data;
   const at = (c: number) => order.indexOf(c);
   return {
     ...data,
@@ -489,6 +513,8 @@ export function dropColumns(data: TableData, columns: number[]): TableData {
     widths: widthsOf(data.widths, nextColumns),
     decimals: decimalsOf(data.decimals, nextColumns),
     variableTypes: variableTypesOfColumns(data.variableTypes, nextColumns),
+    // The X column's format goes with it: what was X is a Y column now.
+    xFormat: drop.has(1) ? undefined : data.xFormat,
     // A deleted row-label source goes with its column.
     labelVariable: data.labelVariable !== undefined && nextColumns.includes(data.labelVariable) ? data.labelVariable : undefined,
     levelOrder: levelOrderOfColumns(data.levelOrder, nextColumns),
@@ -1015,8 +1041,23 @@ export function replicateXY(data: TableData, replicates: number): { data: TableD
     if (replicates > 1) return { data: regroupTable(data, data.groups!, replicates, "xy"), renamed };
     const one = regroupTable(data, data.groups!, 1, "xy");
     const columns = one.columns.map((n, c) => (c < 2 ? n : seriesKeyOf(n)));
+    one.columns.forEach((n, c) => {
+      if (c >= 2 && columns[c] !== n) renamed[n] = columns[c];
+    });
     return {
-      data: { ...one, columns, groups: undefined, replicates: undefined, widths: widthsOf(one.widths, columns), decimals: decimalsOf(one.decimals, columns) },
+      data: {
+        ...one,
+        columns,
+        groups: undefined,
+        replicates: undefined,
+        // The collapse renames every series column ("A:Y1" → "A"), so the
+        // name-keyed settings follow their column's new name — and a key
+        // naming a replicate regrouping already dropped goes with it.
+        widths: renamedMap(one.widths, renamed, columns),
+        decimals: renamedMap(one.decimals, renamed, columns),
+        variableTypes: renamedMap(one.variableTypes, renamed, columns),
+        levelOrder: renamedMap(one.levelOrder, renamed, columns),
+      },
       renamed,
     };
   }
@@ -1695,9 +1736,14 @@ export function parseTSV(text: string): Cell[][] {
   let row: Cell[] = [];
   let cell = "";
   let quoted = false;
+  // Whether the cell being built opened quoted: a quoted cell's spaces are
+  // intentional and survive, while an unquoted cell still trims.
+  let cellQuoted = false;
   const endCell = () => {
-    row.push(cell.trim() || null);
+    const value = cellQuoted ? cell : cell.trim();
+    row.push(value === "" ? null : value);
     cell = "";
+    cellQuoted = false;
   };
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
@@ -1708,6 +1754,7 @@ export function parseTSV(text: string): Cell[][] {
       else quoted = false;
     } else if (ch === '"' && cell === "") {
       quoted = true;
+      cellQuoted = true;
     } else if (ch === "\t") {
       endCell();
     } else if (ch === "\n") {
