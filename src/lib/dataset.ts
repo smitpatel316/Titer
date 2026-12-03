@@ -172,7 +172,17 @@ export function splitXY(columns: Column[]): { x?: Column; ys: DataSet[] } {
 export function xyDataSetAt(columns: Column[], index: number, name?: string): DataSet | undefined {
   const first = columns[index];
   if (index <= 0 || !first) return undefined;
-  if (name !== undefined && first.set === undefined && first.name === `${name}_1`) {
+  // The replicates branch only when no column is named exactly `name`:
+  // with a bare `name` column still present, a pin onto `name_1` means the
+  // table shifted under the fit — fall through to the fallback, which
+  // names the set "name_1" and fails the name check, so the fit reports
+  // the move instead of silently running on the replicates family.
+  if (
+    name !== undefined &&
+    first.set === undefined &&
+    first.name === `${name}_1` &&
+    !columns.some((c) => c.name === name)
+  ) {
     const replicates = [first];
     while (columns[index + replicates.length]?.name === `${name}_${replicates.length + 1}`) {
       replicates.push(columns[index + replicates.length]);
