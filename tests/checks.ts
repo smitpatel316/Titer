@@ -15212,9 +15212,10 @@ check("C3 nested comparisons use pooled subgroup means and the selected correcti
     [{ posthoc: "fdr", fdrMethod: "by" }, bh.map((p) => p * 11 / 6)],
     // BKY: invert the two stages per rank — with r stage-1 rejections the
     // second stage is BH with m0 = max(3 - r, 1) at level Q, and stage 1
-    // needs Q >= s_r / (1 - s_r) to reject r. Both terms are in Q units.
-    [{ posthoc: "fdr", fdrMethod: "bky" }, [0.022091867580508073, 0.010418257450893814, 0.01093765701162075]],
-    [{ posthoc: "fdr", fdrMethod: "bky", fdrQ: 1 }, [0.022091867580508073, 0.010418257450893814, 0.01093765701162075]],
+    // needs Q >= s_r / (1 - s_r) to reject r. Both stages' thresholds start
+    // in t = Q/(1+Q) units, so both terms need the /(1 - .) conversion.
+    [{ posthoc: "fdr", fdrMethod: "bky" }, [0.022590943717636817, 0.010418257450893814, 0.01105861232020362]],
+    [{ posthoc: "fdr", fdrMethod: "bky", fdrQ: 1 }, [0.022590943717636817, 0.010418257450893814, 0.01105861232020362]],
     [{ posthoc: "bonferroni", comparisonScope: "control", control: "B" }, [2 * raw[0], 2 * raw[2]]],
     [{ posthoc: "bonferroni", comparisonScope: "selected", compared: [pairKey("C", "A")] }, [raw[1]]],
   ] as const;

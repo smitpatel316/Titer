@@ -39,16 +39,20 @@ function adjustNestedBky(rows: ComparisonRow[]): ComparisonRow[] {
     const { p, index: rowIndex } = sorted[index];
     const perRank = p / (index + 1);
     // Invert the two stages directly: with r stage-1 rejections the second
-    // stage is BH with m0 = max(m - r, 1) at level Q, and stage 1 rejects r
-    // only once Q reaches s_r / (1 - s_r), where s_r is the BH-adjusted p at
-    // rank r. The q value is the smallest Q over r >= 1 that clears both
-    // stages — both terms are in Q units, so no t = Q/(1+Q) conversion
-    // applies to the result.
+    // stage is BH with m0 = max(m - r, 1) at level q* = q*m/((1+q)*m̂0), and
+    // stage 1 rejects r only once Q reaches s_r / (1 - s_r), where s_r is
+    // the BH-adjusted p at rank r. Both stages' thresholds start in
+    // t = Q/(1+Q) units, so BOTH terms need the /(1 - .) conversion to Q
+    // units: the stage-2 term is a/(1 - a) with a = perRank * max(m - r, 1),
+    // exactly like the stage-1 term. The q value is the smallest Q over
+    // r >= 1 that clears both stages.
     let threshold = 1;
     for (let r = 1; r <= count; r++) {
       const stageStart = stageStarts[r];
       const stage1Q = stageStart < 1 ? stageStart / (1 - stageStart) : Infinity;
-      threshold = Math.min(threshold, Math.max(stage1Q, perRank * Math.max(count - r, 1)));
+      const stage2A = perRank * Math.max(count - r, 1);
+      const stage2Q = stage2A < 1 ? stage2A / (1 - stage2A) : Infinity;
+      threshold = Math.min(threshold, Math.max(stage1Q, stage2Q));
     }
     smallest = Math.min(smallest, threshold);
     adjusted[rowIndex].p = smallest;
