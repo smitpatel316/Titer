@@ -26,7 +26,7 @@ rest re-gated — never waive a red gate.
 |---|---|
 | `src/` | Frontend: `stats/` (R runners + TS checks), `lib/` (`.pzfx`/`.prism` import, `.prism` writer, converter, `param-choices.ts`), `views/` (analyses, graphs), `plugins/` (plugin host: `host-fetch.ts`, `isolation.ts`, `registry.ts`), `store/`, `menus.ts` |
 | `src-tauri/` | Rust shell (`src/main.rs`, `tauri.conf.json`, `Cargo.toml`). Menu + file commands live here |
-| `tests/` | The suite: `checks.ts` (1586 checks), `reference.ts` (553 expected values), `parity.ts`, `packages.ts`, `cloud.ts`, `prism.ts`, `prism-write.ts`, `pzfx-write.ts`, `sample-size-power.ts`, `mcp-coverage.ts`; fixtures in `tests/testdata/` |
+| `tests/` | The suite: `checks.ts` (1692 checks), `reference.ts` (553 expected values), `parity.ts`, `packages.ts`, `cloud.ts`, `prism.ts`, `prism-write.ts`, `pzfx-write.ts`, `sample-size-power.ts`, `mcp-coverage.ts`; fixtures in `tests/testdata/` |
 | `scripts/` | `setup-linux.sh` (Linux `-dev` deps), `build-webr-repo.sh` (bundled R packages), `build-mac-dmg.sh` (Mac DMG — run ON the Mac) |
 | `feedback-server/` | Rust service that files in-app feedback as Plane issues |
 | `broker/` | Box OAuth broker (BYO credentials now; broker next) |
