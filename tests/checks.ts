@@ -29868,6 +29868,40 @@ check("a constant or collinear predictor is named, not a crash, in multiple regr
   ok(!("error" in good), `clean fit should run, got ${"error" in good ? good.error : "ok"}`);
 });
 
+// 2.0.20 E2E follow-up (num_q65_multireg): a perfect fit (Var3 = 1 + 2·Var1
+// exactly, R² = 1) makes R's F infinite, and an infinite F never reached a
+// consumer — the webR boundary maps non-finite values to null and JSON has
+// no Infinity, so the MCP path served F null and the case's F > 1e25 failed
+// on both Mac repro runs. The runner caps an infinite F at the largest
+// finite double, so F stays a JSON number through the whole path (verified
+// pre-fix FAIL on Hatch: F null; post-fix: F 1.7976931348623157e+308).
+check("2.0.20 follow-up: a perfect-fit multiple regression reports a finite F > 1e25 that survives JSON", async () => {
+  const data: TableData = {
+    columns: ["Title", "Var1", "Var2", "Var3"],
+    rows: [
+      ["", "1", "2", "3"],
+      ["", "2", "1", "5"],
+      ["", "3", "2", "7"],
+      ["", "4", "1", "9"],
+      ["", "5", "2", "11"],
+      ["", "6", "1", "13"],
+    ],
+  };
+  const out = await runAnalysis("multiple-regression", data, { dependent: "Var3", predictors: ["Var1", "Var2"] });
+  if ("error" in out) throw new Error(out.error);
+  strictEqual(out.stats.find((s) => s.label === "R squared")?.value, 1);
+  const f = out.stats.find((s) => s.label === "F")?.value;
+  ok(typeof f === "number" && Number.isFinite(f) && f > 1e25, `perfect-fit F must be a finite number > 1e25, got ${String(f)}`);
+  // The MCP path is a JSON round-trip: a null here is exactly the E2E
+  // failure (JSON.stringify turns Infinity into null, and the webR
+  // boundary already nulled it before that).
+  const roundTripped = JSON.parse(JSON.stringify(out)) as typeof out;
+  const rtF = roundTripped.stats.find((s) => s.label === "F")?.value;
+  ok(typeof rtF === "number" && rtF > 1e25, `JSON round-trip F must stay a number > 1e25, got ${String(rtF)}`);
+  const anovaF = out.anovaTable?.[0]?.f;
+  ok(typeof anovaF === "number" && anovaF === f, `ANOVA Regression F must match the stat F, got ${String(anovaF)}`);
+});
+
 // ── Seq 224: categorical (text) predictors, dummy-coded ───────────────────
 // Prism dummy-codes a text predictor: k levels → k − 1 dummies, the first
 // level in the table the reference, coefficients named Variable[Level]
@@ -46390,6 +46424,30 @@ check("a cancel drops only its own window's requests, and the engine dequeues th
   ok(/queue\.cancel\(ids\)\.runningCancelled/.test(native), "serveR must interrupt only when the running evaluation was cancelled");
   const queue = readFileSync("src/stats/r-queue.ts", "utf8");
   ok(/cancel\(ids: Iterable<unknown>\)/.test(queue), "the FIFO must drop queued entries by id");
+});
+
+// 2.0.20 E2E follow-up (state_q16_cancel_job): `take_jobs` claims a whole
+// batch and marks every job Running up front, so a job claimed-but-not-yet-
+// executing was already Running when its cancel landed — Rust set it
+// Cancelled and emitted `mcp-cancel-job`, but the dispatcher only acted
+// when the id matched the job executing *now* (`runningRef`), so the event
+// for the queued job was dropped and the drain executed it when its turn
+// came, publishing a computed result for a cancelled job (cancel reported
+// "cancelled" yet the analysis still computed; a re-run passed — timing).
+// The dispatcher now records every cancelled id and skips recorded jobs
+// before executing them. The live race needs two windows and the MCP
+// server, so this pins the wiring in source, like the FL-F14 check above.
+check("a cancelled claimed-but-not-yet-executing job is skipped, not run (2.0.20 follow-up, state_q16_cancel_job)", () => {
+  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  const addAt = dispatch.indexOf("cancelledRef.current.add(jobId)");
+  ok(addAt >= 0, "the cancel handler must record every cancelled job id");
+  const runningAt = dispatch.indexOf("running?.jobId === jobId");
+  ok(runningAt > addAt, "the record must happen for any cancelled job, not only the running one");
+  const skipAt = dispatch.indexOf("if (cancelledRef.current.has(job.job_id)) continue;");
+  ok(skipAt >= 0, "the drain must skip a job whose id was recorded as cancelled");
+  const execAt = dispatch.indexOf("await executeJob(job, {");
+  ok(execAt > skipAt, "the skip must come before the job executes");
+  ok(/const cancelledRef = React\.useRef\(new Set<string>\(\)\);/.test(dispatch), "the cancelled ids need a per-window set");
 });
 
 // R3-02: resetR() used to leave installed packages marked "ready" while the
