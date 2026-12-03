@@ -17998,6 +17998,12 @@ check("only nested model pairs get the F test", () => {
   strictEqual(nestedPair("line", "hyperbola"), null);
   strictEqual(nestedPair("sigmoidal-4pl-logx", "hyperbola"), null);
   strictEqual(nestedPair("sigmoidal-4pl-logx", "asymmetric-5pl-logx")?.complex, "asymmetric-5pl-logx");
+  // Sweep baseline: the −x 3PLs are nested in the −x 4PL/5PL exactly as
+  // their logx twins are (HillSlope fixed at ±1; S = 1 for the 5PL).
+  deepStrictEqual(nestedPair("agonist-3pl-x", "sigmoidal-4pl-x"), { simpler: "agonist-3pl-x", complex: "sigmoidal-4pl-x" });
+  deepStrictEqual(nestedPair("sigmoidal-4pl-x", "inhibitor-3pl-x"), { simpler: "inhibitor-3pl-x", complex: "sigmoidal-4pl-x" });
+  deepStrictEqual(nestedPair("agonist-3pl-x", "asymmetric-5pl-x"), { simpler: "agonist-3pl-x", complex: "asymmetric-5pl-x" });
+  deepStrictEqual(nestedPair("asymmetric-5pl-x", "inhibitor-3pl-x"), { simpler: "inhibitor-3pl-x", complex: "asymmetric-5pl-x" });
   ok(Math.abs((aicc(0.3112, 8, 2) ?? 0) - -19.5734) < 0.001);
   strictEqual(aicc(1, 4, 3), null);
 });

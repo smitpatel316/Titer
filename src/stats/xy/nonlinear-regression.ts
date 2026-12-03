@@ -541,6 +541,13 @@ const NESTED_PAIRS: [NonlinearModel, NonlinearModel][] = [
   ["agonist-3pl-logx", "asymmetric-5pl-logx"],
   ["inhibitor-3pl-logx", "asymmetric-5pl-logx"],
   ["sigmoidal-4pl-x", "asymmetric-5pl-x"],
+  // The −x 3PLs are the 4PL-x with HillSlope fixed (±1) and the 5PL-x
+  // with HillSlope fixed (±1) and S = 1 — same nesting as their logx
+  // twins above; without these the F test was withheld for −x pairs.
+  ["agonist-3pl-x", "sigmoidal-4pl-x"],
+  ["inhibitor-3pl-x", "sigmoidal-4pl-x"],
+  ["agonist-3pl-x", "asymmetric-5pl-x"],
+  ["inhibitor-3pl-x", "asymmetric-5pl-x"],
 ];
 export function nestedPair(
   a: NonlinearModel,
