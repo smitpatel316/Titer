@@ -1882,6 +1882,34 @@ check("a remote open asks before replacing a dirty active tab", () => {
   );
 });
 
+// Sweep-76: a remote `.hlx` load aimed at a background tab must not
+// rename the active tab. `untitled` is window-level, not per tab, and
+// the target tab's title comes from its remote handle — so the `.hlx`
+// completion paths rename only when the target tab is the active tab
+// at completion (a load with no tab aim lands in the active tab, so it
+// renames as before). Pre-fix both `.hlx` paths called `setUntitled`
+// unconditionally, so a tab switch mid-download left the wrong tab
+// named after the loaded file — its window title and Save-As default.
+// The `.prism` / `.pzfx` branches keep their own rename (adjacent /
+// pre-existing, not this delta).
+check("a background tab-aimed remote .hlx load must not rename the active tab", () => {
+  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  ok(
+    doc.includes(
+      "const setUntitledForTarget = () => {\n      if (!tabId || tabId === latest.current.activeTabId) setUntitled(fileTitle(handle.path));\n    };",
+    ),
+    "the .hlx rename must be gated on the target tab being the active tab at completion",
+  );
+  ok(
+    doc.includes("} else {\n        setRemoteForTarget(next);\n      }\n      setUntitledForTarget();"),
+    "the offline .hlx path must rename through the gate, not directly",
+  );
+  ok(
+    doc.includes("() => {\n        setRemoteForTarget(next);\n        setUntitledForTarget();"),
+    "the download .hlx completion must rename through the gate, not directly",
+  );
+});
+
 // UI polish (2.0.16): the tab bar, plugin surfaces, marketplace dialog and
 // drive-bys are built from the shared system (§0 of the UI polish audit:
 // shared primitives + tokens only, token type scale, Phosphor icons, the

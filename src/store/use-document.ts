@@ -577,6 +577,17 @@ export function useDocument() {
         setRemote(next);
       }
     };
+    // Sweep-76: `untitled` is window-level, not per tab — a `.hlx` load
+    // aimed at a background tab must not rename the active tab. The
+    // target tab's title comes from its remote handle (above), not
+    // `untitled`, so skipping the rename costs that tab nothing; its
+    // Save-As default keeps the window's current untitled name, the same
+    // approximation any other flow that last touched `untitled` leaves
+    // behind. A load with no tab aim lands in the active tab, so it
+    // renames as before.
+    const setUntitledForTarget = () => {
+      if (!tabId || tabId === latest.current.activeTabId) setUntitled(fileTitle(handle.path));
+    };
     // A file is coming into this window — the Welcome dialog never auto-shows here.
     openedFile.current = true;
     const recent: RecentEntry = {
@@ -639,7 +650,7 @@ export function useDocument() {
       } else {
         setRemoteForTarget(next);
       }
-      setUntitled(fileTitle(handle.path));
+      setUntitledForTarget();
       addRecent(recent);
       // A legacy cache is flagged, not silently trusted: the next save
       // will ask before overwriting the cloud copy. (Migration is
@@ -704,7 +715,7 @@ export function useDocument() {
       { filePath: null, untitled: false, displayName: handle.path, tabId },
       () => {
         setRemoteForTarget(next);
-        setUntitled(fileTitle(handle.path));
+        setUntitledForTarget();
         addRecent(recent);
         // A remote file has no local disk text to compare (seq 306): the
         // revert baseline is cleared, so the check never claims a change.
