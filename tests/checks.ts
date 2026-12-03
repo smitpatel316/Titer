@@ -393,6 +393,7 @@ import {
   CHECKLISTS,
   checklistFor,
   parseGroupLevels,
+  parseOptionalPositiveInteger,
   toggled,
   WIZARDS,
   wizardForAnalysis,
@@ -69258,6 +69259,185 @@ check("B17: a point in an omitted range counts as off scale; a point inside a se
   strictEqual(offScaleCount([{ x: [1, 20], y: [1, 2] }], 0, 10), 1);
 });
 
+
+// Sweep baseline (W2-W11, W8c): wizard number questions validate their
+// ranges — min/max are HTML attributes only, so without `validate` the
+// wizard's Next gate let out-of-range values through to a runner error
+// after Run (or, for plot-function curves, silently floored them). Each
+// assertion below fails on the pre-fix code (no `validate`, or a `validate`
+// that misses the case) and passes on the fix.
+check("sweep-baseline: wizard number questions validate their ranges (W2-W11, W8c)", () => {
+  const columnTable = readTable({
+    columns: ["Title", "A", "B"],
+    rows: [
+      [null, "1", "2"],
+      [null, "2", "3"],
+      [null, "3", "4"],
+      [null, "4", "5"],
+      [null, "5", "6"],
+    ],
+  });
+  const xyTable = readTable({
+    columns: ["Title", "X", "A", "B"],
+    rows: [
+      [null, "1", "10", "20"],
+      [null, "2", "11", "21"],
+      [null, "3", "12", "22"],
+      [null, "4", "13", "23"],
+      [null, "5", "14", "24"],
+    ],
+  });
+  const byId = (key: keyof typeof WIZARDS, a: Answers, id: string, table: Dataset, type?: TableType) =>
+    WIZARDS[key]!.questions(a, table, type).filter((q): q is Question => q !== false).find((q) => q.id === id);
+  const num = (q: Question | undefined) => {
+    ok(q !== undefined && q.kind === "number", "number question is asked");
+    return q as Extract<Question, { kind: "number" }>;
+  };
+
+  // W2: Grubbs alpha (0.001–0.5) rejects out-of-range values.
+  const grubbs = num(byId("outliers", { method: "grubbs" }, "alpha", columnTable));
+  ok(
+    grubbs.validate?.(0) !== undefined &&
+      grubbs.validate?.(0.6) !== undefined &&
+      grubbs.validate?.(0.05) === undefined,
+    "Grubbs alpha rejects 0 and 0.6, accepts 0.05",
+  );
+
+  // W4: one-sample-KS Uniform maximum must be above the minimum.
+  const ksMax = num(
+    byId("one-sample-ks", { distribution: "uniform", paramsFrom: "specified", min: 0 }, "max", columnTable),
+  );
+  ok(ksMax.validate?.(0) !== undefined && ksMax.validate?.(1) === undefined, "Uniform max rejects the minimum itself");
+  const ksMax5 = num(
+    byId("one-sample-ks", { distribution: "uniform", paramsFrom: "specified", min: 5 }, "max", columnTable),
+  );
+  ok(ksMax5.validate?.(5) !== undefined && ksMax5.validate?.(6) === undefined, "Uniform max rejects 5 when the minimum is 5");
+
+  // W6: area-under-curve ignorePeaksBelow is a percentage, 0–100.
+  const auc = num(byId("area-under-curve", {}, "ignorePeaksBelow", xyTable));
+  ok(
+    auc.validate?.(-1) !== undefined &&
+      auc.validate?.(101) !== undefined &&
+      auc.validate?.(0) === undefined &&
+      auc.validate?.(100) === undefined,
+    "ignorePeaksBelow rejects -1 and 101, accepts 0 and 100",
+  );
+
+  // W5: prune-rows "outside" high end must be above the low end.
+  const pruneHigh = num(byId("prune-rows", { condition: "outside", low: 10 }, "high", columnTable, "column"));
+  ok(
+    pruneHigh.validate?.(10) !== undefined &&
+      pruneHigh.validate?.(5) !== undefined &&
+      pruneHigh.validate?.(20) === undefined,
+    "prune-rows high rejects at/below the low end, accepts above it",
+  );
+
+  // W7: plot-function X range, segments (10–1000) and curves (1–8).
+  const plotQs = (a: Answers) =>
+    WIZARDS["plot-function"]!.questions(a, xyTable).filter((q): q is Question => q !== false);
+  const plotXMin = num(plotQs({}).find((q) => q.id === "xMin"));
+  ok(plotXMin.validate?.(Number.NaN) !== undefined, "plot-function starting X rejects a non-number");
+  const plotXMax = num(plotQs({ xMin: 0 }).find((q) => q.id === "xMax"));
+  ok(
+    plotXMax.validate?.(0) !== undefined &&
+      plotXMax.validate?.(-5) !== undefined &&
+      plotXMax.validate?.(10) === undefined,
+    "plot-function ending X rejects at/below the starting X",
+  );
+  const segments = num(plotQs({}).find((q) => q.id === "segments"));
+  ok(
+    segments.validate?.(2.5) !== undefined &&
+      segments.validate?.(9) !== undefined &&
+      segments.validate?.(1001) !== undefined &&
+      segments.validate?.(150) === undefined,
+    "plot-function segments rejects fractional and out-of-range counts",
+  );
+  const curves = num(plotQs({}).find((q) => q.id === "curves"));
+  ok(
+    curves.validate?.(2.5) !== undefined &&
+      curves.validate?.(0) !== undefined &&
+      curves.validate?.(9) !== undefined &&
+      curves.validate?.(3) === undefined,
+    "plot-function curves rejects fractional, 0 and 9, accepts 3",
+  );
+
+  // W3: spline-lowess finish never emits a NaN spar — a bad spar falls
+  // back to automatic (null), as blank does.
+  const spline = WIZARDS["spline-lowess"]!;
+  deepStrictEqual(
+    spline.finish({ method: "spline", y: "A", spar: "bogus" }, xyTable),
+    { type: "spline-lowess", params: { y: "A", method: "spline", spar: null } },
+    "spline finish maps a bad spar to automatic, not NaN",
+  );
+  deepStrictEqual(
+    spline.finish({ method: "spline", y: "A", spar: "" }, xyTable),
+    { type: "spline-lowess", params: { y: "A", method: "spline", spar: null } },
+    "spline finish maps a blank spar to automatic",
+  );
+  deepStrictEqual(
+    spline.finish({ method: "spline", y: "A", spar: "0.7" }, xyTable),
+    { type: "spline-lowess", params: { y: "A", method: "spline", spar: 0.7 } },
+    "spline finish keeps a valid spar",
+  );
+
+  // W10: select-transform first/last rows are whole numbers in 1–5, and
+  // the last row is not before the first (5-row table).
+  const transformQs = (a: Answers) =>
+    WIZARDS["select-transform"]!.questions(a, columnTable).filter((q): q is Question => q !== false);
+  const firstRow = num(transformQs({ rowScope: "range" }).find((q) => q.id === "firstRow"));
+  ok(
+    firstRow.validate?.(0) !== undefined &&
+      firstRow.validate?.(1.5) !== undefined &&
+      firstRow.validate?.(6) !== undefined &&
+      firstRow.validate?.(2) === undefined,
+    "select-transform first row rejects 0, fractional and 6 of 5",
+  );
+  const lastRow = num(transformQs({ rowScope: "range", firstRow: 3 }).find((q) => q.id === "lastRow"));
+  ok(
+    lastRow.validate?.(2) !== undefined &&
+      lastRow.validate?.(2.5) !== undefined &&
+      lastRow.validate?.(6) !== undefined &&
+      lastRow.validate?.(4) === undefined,
+    "select-transform last row rejects below the first row, fractional and 6 of 5",
+  );
+
+  // W11: k-means maxClusters is at least 2 more than minClusters.
+  const maxK = num(byId("k-means", { determineClusters: "yes", minClusters: 8 }, "maxClusters", columnTable));
+  ok(
+    maxK.validate?.(4) !== undefined && maxK.validate?.(9) !== undefined && maxK.validate?.(10) === undefined,
+    "k-means maxClusters rejects 4 and 9 when minClusters is 8, accepts 10",
+  );
+  const maxK2 = num(byId("k-means", { determineClusters: "yes", minClusters: 2 }, "maxClusters", columnTable));
+  ok(maxK2.validate?.(3) !== undefined && maxK2.validate?.(4) === undefined, "k-means maxClusters accepts 4 when minClusters is 2");
+
+  // W8c: nonlinear-regression maximum iterations is a positive whole number.
+  ok(parseOptionalPositiveInteger("0").error !== undefined, "maxIterations rejects 0");
+  ok(parseOptionalPositiveInteger("-3").error !== undefined, "maxIterations rejects -3");
+  ok(parseOptionalPositiveInteger("2.5").error !== undefined, "maxIterations rejects 2.5");
+  strictEqual(parseOptionalPositiveInteger("500").value, 500);
+  strictEqual(parseOptionalPositiveInteger("").value, undefined);
+  const nlr = WIZARDS["nonlinear-regression"]!;
+  const nlrQs = (a: Answers) =>
+    nlr.questions(a, xyTable).filter((q): q is Question => q !== false);
+  const maxIter = nlrQs({ model: "sigmoidal-4pl-logx" }).find((q) => q.id === "maxIterations");
+  ok(
+    maxIter !== undefined &&
+      maxIter.kind === "text" &&
+      maxIter.parse?.("0")?.error !== undefined &&
+      maxIter.parse?.("500")?.error === undefined,
+    "nonlinear-regression maxIterations question rejects 0, accepts 500",
+  );
+  const nlrParams = (a: Answers) =>
+    (nlr.finish(a, xyTable).params ?? {}) as unknown as Record<string, unknown>;
+  strictEqual(
+    nlrParams({ ys: ["A"], kind: "dose", model: "sigmoidal-4pl-logx", maxIterations: "500" }).maxIterations,
+    500,
+  );
+  strictEqual(
+    nlrParams({ ys: ["A"], kind: "dose", model: "sigmoidal-4pl-logx", maxIterations: "0" }).maxIterations,
+    undefined,
+  );
+});
 
 let failed = 0;
 // CHECK=<substring> runs only the matching checks (e.g. CHECK=FL-rebrand
