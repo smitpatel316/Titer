@@ -17995,6 +17995,38 @@ check("fitting a curve asks its kind, then its model, then what to compare", () 
       params: { y: "A", model: "sigmoidal-4pl-logx", compareWith: "B", compare: "ec50" },
     },
   );
+  // Sweep 75: a global fit and a model comparison are mutually
+  // exclusive too — once a model is picked to compare against, the
+  // global-fit questions hide, and once a global fit is picked the
+  // model-comparison question hides; finish drops a stale
+  // compareModel when a global fit is emitted (e.g. from going back
+  // and answering global: "yes" after picking a comparison model).
+  ok(!asked({ ys: ["A"], kind: "dose", compareModel: "agonist-3pl-logx" }).some((q) => q.id === "global"));
+  ok(
+    !asked({ ys: ["A"], kind: "dose", compareModel: "agonist-3pl-logx", global: "yes", globalY: ["B"] }).some(
+      (q) => q.id === "globalY" || q.id === "shared",
+    ),
+  );
+  ok(!asked({ ys: ["A"], kind: "dose", global: "yes" }).some((q) => q.id === "compareModel"));
+  ok(asked({ ys: ["A"], kind: "dose", compareModel: "none", global: "yes" }).some((q) => q.id === "globalY"));
+  deepStrictEqual(
+    wizard.finish(
+      {
+        ys: ["A"],
+        kind: "dose",
+        model: "sigmoidal-4pl-logx",
+        compareModel: "agonist-3pl-logx",
+        global: "yes",
+        globalY: ["B"],
+        shared: "default",
+      },
+      table,
+    ),
+    {
+      type: "nonlinear-regression",
+      params: { y: "A", model: "sigmoidal-4pl-logx", globalY: ["B"] },
+    },
+  );
   deepStrictEqual(wizard.finish({ ys: ["A"], kind: "other", model: "line", rout: "yes" }, table).params, {
     y: "A",
     model: "line",
@@ -18135,6 +18167,11 @@ check("the curve wizard asks about weighting, comparing models and global fits",
   ok(!ids({ y: "A", kind: "other", model: "line", constrain: "no" }, twoY).includes("fix_Slope"));
   ok(ids({ y: "A", kind: "other", model: "line", constrain: "yes" }, twoY).includes("fix_Slope"));
   ok(ids({ y: "A", kind: "other", model: "line", constrain: "yes" }, twoY).includes("bound_Slope"));
+  // Sweep 75: a stale model comparison is dropped once a global fit
+  // is emitted — the two cannot both be selected, and the global fit
+  // wins (the mirror of finish dropping a stale globalY when a data
+  // set comparison is present). The input still carries compareModel
+  // (e.g. answered before going back and picking a global fit).
   deepStrictEqual(
     wizard.finish(
       {
@@ -18158,7 +18195,6 @@ check("the curve wizard asks about weighting, comparing models and global fits",
         y: "A",
         model: "sigmoidal-4pl-logx",
         weights: "1/y2",
-        compareModel: "agonist-3pl-logx",
         globalY: ["B"],
         fixed: { HillSlope: 1 },
       },
@@ -19545,6 +19581,21 @@ check("seq 200 nonlinear fitting methods: robust and Poisson", async () => {
   const slopeB = coef(multi, "B — Slope");
   ok(slopeA != null && Math.abs(slopeA - 2.98) < 0.05, `robust multi-Y slope A should be ~2.98, got ${slopeA}`);
   ok(slopeB != null && Math.abs(slopeB - 3) < 0.05, `robust multi-Y slope B should be ~3, got ${slopeB}`);
+  // Sweep 75: a global fit and a model comparison are mutually
+  // exclusive — the combination is refused plainly instead of
+  // silently running a plain global fit with no comparison.
+  const globalCompare = await runAnalysis("nonlinear-regression", multiTable, {
+    y: "A",
+    model: "sigmoidal-4pl-logx",
+    compareModel: "agonist-3pl-logx",
+    globalY: ["B"],
+  });
+  ok(
+    "error" in globalCompare &&
+      globalCompare.error.includes("global fit") &&
+      globalCompare.error.includes("comparing two models"),
+    `global + compareModel should be refused, got ${JSON.stringify(globalCompare)}`,
+  );
 });
 
 check("seq 200 fitting method in the curve wizard", () => {

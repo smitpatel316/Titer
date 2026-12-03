@@ -4641,7 +4641,11 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
             ["no", "No"],
             ["yes", "Yes — create a cleaned-data table"],
           ]),
+        // A global fit picked hides the model comparison (the mirror
+        // of the global question hiding once a model comparison is
+        // picked, below) — the runner refuses the combination.
         a.model !== "user-defined" &&
+          (a.global === undefined || a.global === "no") &&
           choice("compareModel", "Also fit another model to the same data and compare (F test + AICc)?", [
             ["none", "No comparison — fit this model only"],
             ...models
@@ -4650,19 +4654,23 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           ]),
         // A global fit and a comparison cannot both be selected: the
         // runner refuses that combination, so the global-fit questions
-        // hide once a data set is picked to compare with (compareWith
-        // unanswered — e.g. an "other" curve, which never offers it —
-        // still shows them). finish drops a stale globalY the same way.
+        // hide once a data set is picked to compare with, or a model
+        // is picked to compare against (an unanswered comparison —
+        // e.g. compareWith on an "other" curve, which never offers
+        // it — still shows them). finish drops a stale globalY the
+        // same way, and a stale compareModel when a global fit wins.
         others.length > 0 &&
           a.model !== "user-defined" &&
           (a.compareWith === undefined || a.compareWith === "none") &&
+          (a.compareModel === undefined || a.compareModel === "none") &&
           choice("global", "Fit additional Y data sets together with shared parameters (a global fit)?", [
             ["no", "No — fit this data set alone"],
             ["yes", "Yes — fit them together"],
           ]),
         a.global === "yes" &&
           others.length > 0 &&
-          (a.compareWith === undefined || a.compareWith === "none") && {
+          (a.compareWith === undefined || a.compareWith === "none") &&
+          (a.compareModel === undefined || a.compareModel === "none") && {
             id: "globalY",
             ask: "Which additional Y data sets should be fitted together?",
             kind: "names",
@@ -4671,6 +4679,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           },
         a.global === "yes" &&
           (a.compareWith === undefined || a.compareWith === "none") &&
+          (a.compareModel === undefined || a.compareModel === "none") &&
           ((a.globalY as string[] | undefined)?.length ?? 0) > 0 &&
           choice("shared", "Which parameters should be shared across the data sets?", [
             ["default", `The usual ones — the curve's midpoint and Hill slope (recommended)`],
@@ -4679,6 +4688,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           ]),
         a.global === "yes" &&
           (a.compareWith === undefined || a.compareWith === "none") &&
+          (a.compareModel === undefined || a.compareModel === "none") &&
           a.shared === "custom" && {
             id: "sharedParams",
             ask: "Which parameters should be shared across the data sets?",
@@ -4778,12 +4788,16 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           ? parseRequiredPositive(String(a.weightExponent ?? ""), "weighting exponent K")
           : { value: undefined };
       const maxIterations = parseOptionalPositiveInteger(String(a.maxIterations ?? ""), "maximum iterations");
-      const compareModel =
-        a.compareModel !== undefined && a.compareModel !== "none"
-          ? { compareModel: a.compareModel as NonlinearModel }
-          : {};
       const globalY =
         a.global === "yes" && !compare.compareWith ? ((a.globalY as string[] | undefined) ?? []) : [];
+      // Sweep 75: the mirror of the stale-globalY drop above — a model
+      // comparison picked before a global fit was answered is dropped
+      // once the global fit is emitted (a global fit and a model
+      // comparison cannot both be selected).
+      const compareModel =
+        a.compareModel !== undefined && a.compareModel !== "none" && !globalY.length
+          ? { compareModel: a.compareModel as NonlinearModel }
+          : {};
       const global = globalY.length ? { globalY } : {};
       // v2 item 23: a user equation's terms are its parameters, not a curated model's.
       const terms =

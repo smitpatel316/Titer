@@ -2551,6 +2551,8 @@ export async function runNonlinearRegression(
     return { error: "The robust and Poisson fitting methods can't be combined with interpolation yet — fit the model first, then interpolate from it." };
   if (global && comparingSets)
     return { error: "A global fit can't be combined with comparing two data sets — the global fit already fits them together." };
+  if (comparingModels && global)
+    return { error: "A global fit can't be combined with comparing two models — fit the model globally first, then compare it with the other model." };
   if (global && params?.interpolate)
     return { error: "Interpolation can't be combined with a global fit — fit one curve first, then interpolate from it." };
   if (params?.interpolate && spec.logY)
