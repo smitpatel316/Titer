@@ -245,6 +245,18 @@ struct McpInner {
     prev_last_published: Option<String>,
     /// Analysis outcomes computed in-session, by (window label, analysis id).
     results: HashMap<(String, String), serde_json::Value>,
+    /// Cancelled run-analysis outcomes, by (window label, analysis id):
+    /// the tombstone for a run whose result must never be (re)published.
+    /// `cancel_job` records one when it purges a run-analysis job — even
+    /// when no result has been published yet, which is exactly the
+    /// check→publish race: a cancel landing after the frontend's
+    /// `isJobCancelled` check but before its publish would otherwise
+    /// purge nothing, and the publish would resurrect the cancelled
+    /// run's numbers. `mcp_publish_result` skips tombstoned pairs.
+    /// Cleared when a fresh run for the same analysis is enqueued
+    /// (`enqueue_job`) — a new run re-arms publishing — and with the
+    /// window (`drop_window`). Same key type as `results`.
+    cancelled_results: HashSet<(String, String)>,
     /// Pending jobs, by id ("job-1", …): the dispatch queue (L0, GAP-1).
     /// A job is created by a tool handler, claimed once by the target
     /// window's frontend dispatcher (`take_jobs`), executed there, and
@@ -849,6 +861,12 @@ impl McpState {
                 finished_ts: None,
             };
             inner.jobs.insert(job.job_id.clone(), job.clone());
+            // A fresh run for an analysis re-arms publishing it: clear
+            // any tombstone a cancelled earlier run left, so the new
+            // run's outcome is not dropped with the old one's.
+            if let Some(analysis_id) = &job.analysis_id {
+                inner.cancelled_results.remove(&(project_id.to_string(), analysis_id.clone()));
+            }
             (job, inner.app.clone())
         };
         // Best-effort wake-up: a window that missed the event still gets
@@ -980,6 +998,16 @@ impl McpState {
             let out = (job.clone(), inner.app.clone(), was_running);
             if let Some((project_id, analysis_id)) = purge {
                 inner.results.remove(&(project_id, analysis_id));
+                // Tombstone the pair even when nothing was published
+                // yet: a cancel landing after the frontend's
+                // `isJobCancelled` check but before its publish would
+                // otherwise purge nothing, and the in-flight publish
+                // would resurrect the cancelled run's outcome.
+                // `mcp_publish_result` drops tombstoned publishes; a
+                // fresh run for the same analysis clears it on enqueue.
+                // (The remove above borrows the keys, so they can move
+                // into the tombstone here.)
+                inner.cancelled_results.insert((project_id, analysis_id));
             }
             out
         };
@@ -1066,6 +1094,7 @@ impl McpState {
             let mut inner = self.lock();
             inner.snapshots.remove(label);
             inner.results.retain(|(w, _), _| *w != label);
+            inner.cancelled_results.retain(|(w, _)| *w != label);
             inner.remote_handles.remove(label);
             inner.last_publish.remove(label);
             // Issue 47: hand the default back to the project that held
@@ -3081,6 +3110,11 @@ pub fn mcp_publish_snapshot(window: tauri::WebviewWindow, state: State<McpState>
 
 /// An analysis outcome the frontend computed in-session, for
 /// `titer_read_results`. Published by the analysis view when its run lands.
+/// A publish for a (project, analysis) pair tombstoned by `cancel_job` is
+/// dropped: the run was cancelled after the frontend's `isJobCancelled`
+/// check but before this publish, and the cancelled run's numbers must
+/// not be resurrected — `titer_read_results` would keep serving them for
+/// a job that reports "cancelled".
 #[tauri::command]
 pub fn mcp_publish_result(
     window: tauri::WebviewWindow,
@@ -3088,7 +3122,12 @@ pub fn mcp_publish_result(
     analysis_id: String,
     outcome: serde_json::Value,
 ) {
-    state.lock().results.insert((window.label().to_string(), analysis_id), outcome);
+    let mut inner = state.lock();
+    let key = (window.label().to_string(), analysis_id);
+    if inner.cancelled_results.contains(&key) {
+        return;
+    }
+    inner.results.insert(key, outcome);
 }
 
 // ── Job queue commands (L0, GAP-1) ───────────────────────────────────────
