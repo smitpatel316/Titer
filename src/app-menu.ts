@@ -11,6 +11,7 @@ import { projectItems, separator as sep, setMenuBar } from "./menus";
 import { adjacentProjectTab, useProjectStore } from "./store/use-project-store";
 import { useLayout } from "./store/use-layout";
 import { useDrawingSelection } from "./store/drawing-selection";
+import { openSelectedTextDialog, useSelectedText } from "./store/selected-text";
 import { zoomActualSize, zoomFitNode, zoomInNode, zoomOutNode } from "./store/use-zoom";
 import { insertPictureObject, newDrawingObject } from "./components/drawing-objects";
 import { removeWithConfirm, type DocumentActions } from "./store/use-document";
@@ -73,6 +74,9 @@ export function useAppMenu(doc: DocumentActions) {
   const store = useProjectStore();
   const startAnalysis = useStartAnalysis();
   const drawingSelection = useDrawingSelection();
+  // The text element selected on the canvas (2.0.20 F13): the Graph and
+  // Figure menus' Selected Text… items read it to enable themselves.
+  const selectedText = useSelectedText();
   const { sidebar, inspector, panel, inspectorHere, settingsHere, gallery, setLayout, setOpenSections, setFoldedTables } =
     useLayout();
   // What the right panel shows, if shown: the note, the settings where there are some, or the AI Chat panel (seq 462).
@@ -794,6 +798,20 @@ export function useAppMenu(doc: DocumentActions) {
               },
             })),
           },
+          {
+            // Selected Text (2.0.20 F13, Prism's Change > Selected Text):
+            // format the text element selected on the canvas — font, size,
+            // colour, bold / italic / underline for that element only.
+            // Cmd+T is Change Parameters, so this takes Cmd+Shift+T, which
+            // nothing else binds.
+            text: "Selected Text…",
+            accelerator: "CmdOrCtrl+Shift+T",
+            enabled:
+              activeNode?.type === "graph" &&
+              selectedText.selection?.nodeId === activeNode.id &&
+              selectedText.selection.kind === "graph",
+            action: () => openSelectedTextDialog(),
+          },
           sep,
           deleteItem("graph"),
         ],
@@ -810,6 +828,17 @@ export function useAppMenu(doc: DocumentActions) {
           sep,
           freezeMenuItem("figure"),
           insertDrawingMenu("figure"),
+          {
+            // Selected Text (2.0.20 F13): as the Graph menu's, for the
+            // figure title, the panel labels, or one panel's title.
+            text: "Selected Text…",
+            accelerator: "CmdOrCtrl+Shift+T",
+            enabled:
+              activeNode?.type === "figure" &&
+              selectedText.selection?.nodeId === activeNode.id &&
+              selectedText.selection.kind === "figure",
+            action: () => openSelectedTextDialog(),
+          },
           sep,
           deleteItem("figure"),
         ],

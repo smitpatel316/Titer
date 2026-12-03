@@ -59,6 +59,19 @@ import {
 } from "../../lib/figure-drag";
 import { confirmReplace } from "../../native";
 import { useProjectStore } from "../../store/use-project-store";
+import {
+  clearSelectedText,
+  closeSelectedTextDialog,
+  setSelectedText,
+  useSelectedText,
+} from "../../store/selected-text";
+import {
+  cleanTextStyle,
+  FIGURE_TEXT_ELEMENT_LABELS,
+  figureTextStyle,
+} from "../graphs/selected-text";
+import { SelectedTextDialog } from "../graphs/selected-text-dialog";
+import type { FigureTextElement, TextStyle } from "../../store/types";
 import { useZoom, ZOOM_LIMITS } from "../../store/use-zoom";
 import { fitZoom } from "../../store/use-layout";
 import { GRAPHS } from "../graphs";
@@ -231,6 +244,49 @@ export function FigureView({ node }: { node: ProjectNode }) {
 
   const [selectedKey, setSelectedKey] = React.useState<string | null>(null);
   const selected = panels.find((p) => panelKey(p) === selectedKey) ?? null;
+  // Selected Text (2.0.20 F13): the text element picked on this figure, if
+  // any — the Figure menu's Selected Text… item and the dialog read it.
+  const selectedText = useSelectedText();
+  const figureSelection =
+    selectedText.selection?.nodeId === node.id && selectedText.selection.kind === "figure"
+      ? selectedText.selection
+      : null;
+  // Switching sheets clears the text selection: it belongs to one figure.
+  React.useEffect(() => {
+    clearSelectedText();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [node.id]);
+  /** The picked text's ring, on its label or title span. */
+  const textRing = (element: FigureTextElement, key?: string) =>
+    figureSelection?.element === element && (key === undefined || figureSelection.panelKey === key)
+      ? " ring-2 ring-accent rounded-sm"
+      : "";
+  /** Write the dialog's finished style: the figure title's own, the panel
+   *  labels' shared font fields, or one panel's title — one store update,
+   *  one Undo step. An emptied style clears its key, back to the defaults. */
+  const applyFigureText = (element: FigureTextElement, panelKeyValue: string | undefined, style: TextStyle) => {
+    const cleaned = cleanTextStyle(style);
+    if (element === "figureTitle") set({ figureTitleStyle: cleaned });
+    else if (element === "labels")
+      set({
+        labelStyle: {
+          position: labelStyle.position,
+          fontSizePt: labelStyle.fontSizePt,
+          bold: labelStyle.bold,
+          ...(cleaned ?? {}),
+        },
+      });
+    else
+      setPanels(
+        panels.map((p) => {
+          if (panelKey(p) !== panelKeyValue) return p;
+          const next = { ...p };
+          if (cleaned) next.titleStyle = cleaned;
+          else delete next.titleStyle;
+          return next;
+        }),
+      );
+  };
   const [addGraphId, setAddGraphId] = React.useState("");
   // Panels a preset dropped from the grid (seq 308): their graphs are still
   // in the project, just unassigned — listed below the preset picker until
@@ -864,7 +920,17 @@ export function FigureView({ node }: { node: ProjectNode }) {
   return (
     <WithInspector title={node.name} tag="Figure" node={node} settings={inspector}>
       <div className="relative min-h-0 flex-1">
-        <div ref={canvasRef} className="absolute inset-0 overflow-auto bg-desk">
+        <div
+          ref={canvasRef}
+          className="absolute inset-0 overflow-auto bg-desk"
+          onClick={(e) => {
+            // Selected Text (2.0.20 F13): a click on the desk, outside the
+            // panels and their text, clears the picked text (panel clicks
+            // own their own clearing above).
+            const t = e.target as Element;
+            if (!t.closest?.("[data-text-element]") && !t.closest?.("[data-figure-drop]")) clearSelectedText();
+          }}
+        >
           {panels.length === 0 ? (
             <div
               className="flex h-full items-center justify-center"
@@ -883,7 +949,13 @@ export function FigureView({ node }: { node: ProjectNode }) {
             <div className="flex min-h-full w-max min-w-full items-center p-12">
               <div className="m-auto shrink-0">
                 {figureTitle && (
-                  <p className="mb-2 text-center text-large-strong">{figureTitle}</p>
+                  <p
+                    data-text-element="figureTitle"
+                    onClick={() => setSelectedText({ nodeId: node.id, kind: "figure", element: "figureTitle" })}
+                    className={`mb-2 cursor-pointer text-center text-large-strong${textRing("figureTitle")}`}
+                  >
+                    {figureTitle}
+                  </p>
                 )}
                 {panels.length === 1 && (
                   <p className="mb-2 text-center text-small text-secondary">
@@ -938,7 +1010,21 @@ export function FigureView({ node }: { node: ProjectNode }) {
                           isGraph && "cursor-grab",
                         )}
                         style={{ gridRow: `${panel.row + 1} / span ${panel.rowSpan}`, gridColumn: `${panel.col + 1} / span ${panel.colSpan}` }}
-                        onClick={() => setSelectedKey(panelKey(panel))}
+                        onClick={(e) => {
+                          setSelectedKey(panelKey(panel));
+                          const hit = (e.target as Element).closest?.("[data-text-element]");
+                          const kind = hit?.getAttribute("data-text-element");
+                          if (kind === "labels")
+                            setSelectedText({ nodeId: node.id, kind: "figure", element: "labels" });
+                          else if (kind === "panelTitle")
+                            setSelectedText({
+                              nodeId: node.id,
+                              kind: "figure",
+                              element: "panelTitle",
+                              panelKey: panelKey(panel),
+                            });
+                          else clearSelectedText();
+                        }}
                         onDoubleClick={() => graph && setActiveNode(graph.id)}
                         onPointerDown={(e) => startPanelDrag(e, panel)}
                       >
@@ -947,11 +1033,19 @@ export function FigureView({ node }: { node: ProjectNode }) {
                             <div className="flex h-full w-full items-center justify-center">
                               <p className="text-small text-secondary">Blank panel</p>
                             </div>
-                            <span className="absolute top-1 left-2 text-regular font-bold">{panel.label}</span>
+                            <span
+                              data-text-element="labels"
+                              className={`absolute top-1 left-2 text-regular font-bold${textRing("labels")}`}
+                            >
+                              {panel.label}
+                            </span>
                             {panel.title && (
-                              <span className="absolute top-1 left-1/2 -translate-x-1/2 text-small font-bold">
-                                {panel.title}
-                              </span>
+                              <span
+                              data-text-element="panelTitle"
+                              className={`absolute top-1 left-1/2 -translate-x-1/2 text-small font-bold${textRing("panelTitle", panelKey(panel))}`}
+                            >
+                              {panel.title}
+                            </span>
                             )}
                           </>
                         ) : !isGraph && panel.kind === "image" ? (
@@ -967,11 +1061,19 @@ export function FigureView({ node }: { node: ProjectNode }) {
                                 <p className="text-small text-secondary">No image yet</p>
                               </div>
                             )}
-                            <span className="absolute top-1 left-2 text-regular font-bold">{panel.label}</span>
+                            <span
+                              data-text-element="labels"
+                              className={`absolute top-1 left-2 text-regular font-bold${textRing("labels")}`}
+                            >
+                              {panel.label}
+                            </span>
                             {panel.title && (
-                              <span className="absolute top-1 left-1/2 -translate-x-1/2 text-small font-bold">
-                                {panel.title}
-                              </span>
+                              <span
+                              data-text-element="panelTitle"
+                              className={`absolute top-1 left-1/2 -translate-x-1/2 text-small font-bold${textRing("panelTitle", panelKey(panel))}`}
+                            >
+                              {panel.title}
+                            </span>
                             )}
                           </>
                         ) : !graph ? (
@@ -999,11 +1101,19 @@ export function FigureView({ node }: { node: ProjectNode }) {
                                 else plottedRef.current.delete(panel.graphId);
                               }}
                             />
-                            <span className="absolute top-1 left-2 text-regular font-bold">{panel.label}</span>
+                            <span
+                              data-text-element="labels"
+                              className={`absolute top-1 left-2 text-regular font-bold${textRing("labels")}`}
+                            >
+                              {panel.label}
+                            </span>
                             {panel.title && (
-                              <span className="absolute top-1 left-1/2 -translate-x-1/2 text-small font-bold">
-                                {panel.title}
-                              </span>
+                              <span
+                              data-text-element="panelTitle"
+                              className={`absolute top-1 left-1/2 -translate-x-1/2 text-small font-bold${textRing("panelTitle", panelKey(panel))}`}
+                            >
+                              {panel.title}
+                            </span>
                             )}
                             <button
                               type="button"
@@ -1086,6 +1196,24 @@ export function FigureView({ node }: { node: ProjectNode }) {
           >
             {Math.round(zoom * 100)}%
           </button>
+        )}
+        {/* Selected Text (2.0.20 F13): the dialog for the text element picked
+            on this figure — one store update, one Undo step. */}
+        {figureSelection && selectedText.dialogOpen && (
+          <SelectedTextDialog
+            label={FIGURE_TEXT_ELEMENT_LABELS[figureSelection.element]}
+            style={figureTextStyle(
+              node,
+              figureSelection.element,
+              figureSelection.element === "panelTitle"
+                ? panels.find((p) => panelKey(p) === figureSelection.panelKey)
+                : undefined,
+            )}
+            sizeUnit="pt"
+            allowEmphasis
+            onClose={closeSelectedTextDialog}
+            onDone={(style) => applyFigureText(figureSelection.element, figureSelection.panelKey, style)}
+          />
         )}
       </div>
     </WithInspector>

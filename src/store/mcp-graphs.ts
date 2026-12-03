@@ -52,6 +52,7 @@ import {
 } from "../lib/figure";
 import { DEFAULT_CLONE_OPTIONS, type CloneOptions } from "../lib/clone-graph";
 import { unifyGraphsPlan } from "../lib/graph-unify";
+import { readTextStyle } from "../views/graphs/selected-text";
 import {
   applyRegenDecisions,
   clearRegenPlans,
@@ -88,6 +89,7 @@ import {
   type SavedLayout,
   type SharedLegend,
   type TableType,
+  type TextStyle,
 } from "./types";
 
 /** The project as a graph job sees it (the dispatcher's `getState()`). */
@@ -107,6 +109,8 @@ export type FigurePatch = Partial<{
   figureSize: FigureSize;
   labelStyle: FigureLabelStyle;
   figureTitle: string;
+  /** The figure title's own style (2.0.20 F13; absent: the defaults). */
+  figureTitleStyle: TextStyle;
   sharedLegend: SharedLegend;
   /** The page's background colour, as `#rrggbb` (absent: white). */
   figureBackground: string;
@@ -353,6 +357,11 @@ const LINK_FIELDS = [
  *  yet is a warning, never an error. */
 const CONSTANT_HOOK_FIELDS = ["yMinConstant", "yMaxConstant", "xMinConstant", "xMaxConstant"];
 
+/** One text element's own style (2.0.20 F13): the graph title's, each axis
+ *  title's, the legend's, the fit note's — validated by the file reader,
+ *  so MCP and files agree on what a style is. */
+const TEXT_STYLE_FIELDS = ["titleStyle", "xLabelStyle", "yLabelStyle", "y2LabelStyle", "legendStyle", "noteStyle"];
+
 /** Every `GraphOptions` field, for the unknown-key error. */
 const GRAPH_OPTION_KEYS = [
   ...Object.keys(CHOICE_FIELDS),
@@ -364,6 +373,7 @@ const GRAPH_OPTION_KEYS = [
   ...STRING_FIELDS,
   ...LINK_FIELDS,
   ...CONSTANT_HOOK_FIELDS,
+  ...TEXT_STYLE_FIELDS,
   "sigAnalysisIds",
   // FlowJo (seq 450): the histogram's overlaid populations — a list,
   // validated beside `sigAnalysisIds`.
@@ -570,11 +580,14 @@ function validateGraphOptions(
   raw: unknown,
   state: GraphJobState,
   tableId: string | undefined,
-): { options: Partial<GraphOptions>; warnings: string[] } {
-  if (raw === undefined || raw === null) return { options: {}, warnings: [] };
+): { options: Partial<GraphOptions>; warnings: string[]; clears: string[] } {
+  if (raw === undefined || raw === null) return { options: {}, warnings: [], clears: [] };
   if (!isPlainObject(raw)) throw jobErr(job, `“options” must be an object of graph options.`);
   const options: Record<string, unknown> = {};
   const warnings: string[] = [];
+  // Text styles an empty object clears (2.0.20 F13): the key must come off
+  // the merged options, not linger as an undefined dead key (seq 375).
+  const clears: string[] = [];
   const knownConstants = new Set(allConstantNames(state.nodes, state.rootOrder));
   for (const [key, value] of Object.entries(raw)) {
     if (!GRAPH_OPTION_KEYS.includes(key))
@@ -651,9 +664,26 @@ function validateGraphOptions(
       options[key] = validatedPoints(job, value);
     } else if (key === "legend" || key === "note") {
       options[key] = validatedPlace(job, key, value);
+    } else if (TEXT_STYLE_FIELDS.includes(key)) {
+      // One text element's own style (2.0.20 F13): a style object with at
+      // least one usable field; an empty object clears the element's style.
+      if (!isPlainObject(value))
+        throw jobErr(
+          job,
+          `option “${key}” must be a text style object { fontFamily?, fontSize?, color?, bold?, italic?, underline? } — an empty object clears the style.`,
+        );
+      const cleaned = readTextStyle(value);
+      if (cleaned === undefined) {
+        if (Object.keys(value).length === 0) clears.push(key);
+        else
+          throw jobErr(
+            job,
+            `option “${key}” names no usable style — use a known font family, a size 6–72, a #rrggbb colour, or bold/italic/underline.`,
+          );
+      } else options[key] = cleaned;
     }
   }
-  return { options: options as Partial<GraphOptions>, warnings };
+  return { options: options as Partial<GraphOptions>, warnings, clears };
 }
 
 // ── Figure layout validation ─────────────────────────────────────────
@@ -700,7 +730,7 @@ function validateFigureLayout(
   if (!isPlainObject(raw))
     throw jobErr(
       job,
-      `“layout” must be an object { grid?, preset?, figureSize?, labelStyle?, figureTitle?, sharedLegend?, backgroundColor?, dpi?, panels? }.`,
+      `“layout” must be an object { grid?, preset?, figureSize?, labelStyle?, figureTitle?, figureTitleStyle?, sharedLegend?, backgroundColor?, dpi?, panels? }.`,
     );
   const patch: FigurePatch = {};
   let nextPanels = panels;
@@ -728,7 +758,7 @@ function validateFigureLayout(
       if (!isPlainObject(p))
         throw jobErr(
           job,
-          `panel ${i} must be an object { graphId?, kind?, imageData?, imageName?, label?, title?, row, col, rowSpan?, colSpan? }.`,
+          `panel ${i} must be an object { graphId?, kind?, imageData?, imageName?, label?, title?, titleStyle?, row, col, rowSpan?, colSpan? }.`,
         );
       const kind = p.kind ?? "graph";
       if (kind !== "graph" && kind !== "blank" && kind !== "image")
@@ -760,6 +790,22 @@ function validateFigureLayout(
       if (p.labelManual !== undefined && typeof p.labelManual !== "boolean")
         throw jobErr(job, `panel ${i} “labelManual” must be a boolean.`);
       if (p.title !== undefined && typeof p.title !== "string") throw jobErr(job, `panel ${i} “title” must be a string.`);
+      // One panel title's own style (2.0.20 F13): a style object; an empty
+      // object clears it (the panel is rebuilt, so omitting it clears too).
+      let titleStyle: TextStyle | undefined;
+      if (p.titleStyle !== undefined) {
+        if (!isPlainObject(p.titleStyle))
+          throw jobErr(
+            job,
+            `panel ${i} “titleStyle” must be a text style object { fontFamily?, fontSize?, color?, bold?, italic?, underline? }.`,
+          );
+        titleStyle = readTextStyle(p.titleStyle);
+        if (titleStyle === undefined && Object.keys(p.titleStyle).length > 0)
+          throw jobErr(
+            job,
+            `panel ${i} “titleStyle” names no usable style — use a known font family, a size 6–72, a #rrggbb colour, or bold/italic/underline.`,
+          );
+      }
       const graph = kind === "graph" ? state.nodes[p.graphId as string] : undefined;
       return {
         graphId: kind === "graph" ? (p.graphId as string) : "",
@@ -770,6 +816,7 @@ function validateFigureLayout(
         label: (p.label as string | undefined) ?? "",
         labelManual: p.labelManual as boolean | undefined,
         title: (p.title as string | undefined) ?? "",
+        ...(titleStyle ? { titleStyle } : {}),
         row: reqInt(job, `panel ${i} “row”`, p.row, 0),
         col: reqInt(job, `panel ${i} “col”`, p.col, 0),
         rowSpan: p.rowSpan === undefined ? 1 : reqInt(job, `panel ${i} “rowSpan”`, p.rowSpan, 1),
@@ -830,7 +877,8 @@ function validateFigureLayout(
   }
 
   if (raw.labelStyle !== undefined) {
-    if (!isPlainObject(raw.labelStyle)) throw jobErr(job, `“layout.labelStyle” must be { position?, fontSizePt?, bold? }.`);
+    if (!isPlainObject(raw.labelStyle))
+      throw jobErr(job, `“layout.labelStyle” must be { position?, fontSizePt?, bold?, fontFamily?, color?, italic?, underline? }.`);
     const labelStyle: FigureLabelStyle = { ...base.labelStyle };
     if (raw.labelStyle.position !== undefined) {
       const positions = ["top-left", "top-right", "above-panel"] as const;
@@ -847,12 +895,50 @@ function validateFigureLayout(
       if (typeof raw.labelStyle.bold !== "boolean") throw jobErr(job, `“layout.labelStyle.bold” must be a boolean.`);
       labelStyle.bold = raw.labelStyle.bold;
     }
+    // The labels' face and ink (2.0.20 F13): validated like a text style;
+    // null clears one field back to the defaults.
+    const fontFields = ["fontFamily", "color", "italic", "underline"] as const;
+    const fontHint: Record<(typeof fontFields)[number], string> = {
+      fontFamily: "a known font family",
+      color: "a #rrggbb colour",
+      italic: "a boolean",
+      underline: "a boolean",
+    };
+    for (const k of fontFields) {
+      const v = (raw.labelStyle as Record<string, unknown>)[k];
+      if (v === undefined) continue;
+      if (v === null) {
+        delete (labelStyle as unknown as Record<string, unknown>)[k];
+        continue;
+      }
+      const cleaned = readTextStyle({ [k]: v });
+      if (cleaned?.[k] === undefined)
+        throw jobErr(job, `“layout.labelStyle.${k}” must be ${fontHint[k]} — got ${JSON.stringify(v)}.`);
+      (labelStyle as unknown as Record<string, unknown>)[k] = cleaned[k];
+    }
     patch.labelStyle = labelStyle;
   }
 
   if (raw.figureTitle !== undefined) {
     if (typeof raw.figureTitle !== "string") throw jobErr(job, `“layout.figureTitle” must be a string.`);
     patch.figureTitle = raw.figureTitle;
+  }
+
+  // The figure title's own style (2.0.20 F13): a style object; an empty
+  // object clears it (the reducer drops an undefined patch field).
+  if (raw.figureTitleStyle !== undefined) {
+    if (!isPlainObject(raw.figureTitleStyle))
+      throw jobErr(
+        job,
+        `“layout.figureTitleStyle” must be a text style object { fontFamily?, fontSize?, color?, bold?, italic?, underline? } — an empty object clears the style.`,
+      );
+    const cleaned = readTextStyle(raw.figureTitleStyle);
+    if (cleaned === undefined && Object.keys(raw.figureTitleStyle).length > 0)
+      throw jobErr(
+        job,
+        `“layout.figureTitleStyle” names no usable style — use a known font family, a size 6–72, a #rrggbb colour, or bold/italic/underline.`,
+      );
+    patch.figureTitleStyle = cleaned;
   }
 
   if (raw.sharedLegend !== undefined) {
@@ -887,6 +973,7 @@ function validateFigureLayout(
         "figureSize",
         "labelStyle",
         "figureTitle",
+        "figureTitleStyle",
         "sharedLegend",
         "backgroundColor",
         "dpi",
@@ -894,7 +981,7 @@ function validateFigureLayout(
     )
       throw jobErr(
         job,
-        `unknown layout field “${key}” — use grid, preset, figureSize, labelStyle, figureTitle, sharedLegend, backgroundColor, dpi (and panels on update).`,
+        `unknown layout field “${key}” — use grid, preset, figureSize, labelStyle, figureTitle, figureTitleStyle, sharedLegend, backgroundColor, dpi (and panels on update).`,
       );
 
   // A shared legend is only sound when every panel's graph draws the same
@@ -1060,7 +1147,7 @@ export function executeUpdateGraph(job: McpJob, deps: GraphJobDeps): GraphJobOut
   if (!node) throw jobErr(job, `no graph with id “${graphId}” — run titer_list_projects to see the graphs.`);
   if (node.type !== "graph") throw jobErr(job, `“${node.name}” is a ${node.type}, not a graph.`);
   const tableId = node.parentId && state.nodes[node.parentId]?.type === "table" ? node.parentId : undefined;
-  const { options, warnings } = validateGraphOptions(job, args.options, state, tableId);
+  const { options, warnings, clears } = validateGraphOptions(job, args.options, state, tableId);
   // FlowJo (seq 450): a flow graph's options name its sample's parameters
   // and populations — validate the merged picks (current + this patch,
   // for the target type) before anything lands, and keep the effective
@@ -1131,6 +1218,9 @@ export function executeUpdateGraph(job: McpJob, deps: GraphJobDeps): GraphJobOut
       change(graphId, graphType as GraphType);
     } else {
       const merged: GraphOptions = { ...DEFAULT_GRAPH_OPTIONS, ...(node.graphOptions ?? {}), ...options, ...(flowPicks ?? {}) };
+      // A text style an empty object cleared (2.0.20 F13): take its key off
+      // the merged options, so no undefined dead key survives (seq 375).
+      for (const k of clears) delete (merged as unknown as Record<string, unknown>)[k];
       change(graphId, graphType as GraphType, merged);
     }
     result.graph_type = graphType;
@@ -1141,6 +1231,9 @@ export function executeUpdateGraph(job: McpJob, deps: GraphJobDeps): GraphJobOut
   }
   if (args.options !== undefined && !typeChange) {
     const merged: GraphOptions = { ...DEFAULT_GRAPH_OPTIONS, ...(node.graphOptions ?? {}), ...options, ...(flowPicks ?? {}) };
+    // A text style an empty object cleared (2.0.20 F13): take its key off
+    // the merged options, so no undefined dead key survives (seq 375).
+    for (const k of clears) delete (merged as unknown as Record<string, unknown>)[k];
     need(job, deps.updateGraph, "update a graph")(graphId, merged);
   }
   if (warnings.length) result.warnings = warnings;

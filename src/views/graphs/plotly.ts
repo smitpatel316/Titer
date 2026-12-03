@@ -1,5 +1,7 @@
 // Plotly, loaded on the first graph shown rather than at startup. The full
 // `dist-min` build includes WebGL traces (`scattergl`) for large scatter plots (volcano).
+import type { GraphTextElement } from "../../store/types";
+
 type Plotly = {
   react: (el: HTMLElement, data: unknown[], layout: object, config: object) => Promise<unknown>;
   purge: (el: HTMLElement) => void;
@@ -118,6 +120,60 @@ export function titleUnder(target: EventTarget): { of: "plot" | "x" | "y"; el: E
   const el = target instanceof Element ? target.closest(".g-gtitle, .g-xtitle, .g-ytitle") : null;
   if (!el) return undefined;
   return { of: el.classList.contains("g-gtitle") ? "plot" : el.classList.contains("g-xtitle") ? "x" : "y", el };
+}
+
+// Selected Text (2.0.19 F13): the text element under `target`, for
+// click-to-select on the canvas — a title, the legend, or a named
+// annotation (the fit note). The right Y axis's title is the second
+// `.g-ytitle` Plotly draws (the left's is the first); with one Y title it
+// is the Y axis's, as before.
+export type SelectedTextHit = { element: GraphTextElement; el: Element };
+export function selectedTextUnder(
+  el: PlotElement,
+  target: EventTarget,
+): SelectedTextHit | undefined {
+  const title = titleUnder(target);
+  if (title) {
+    if (title.of === "plot") return { element: "title", el: title.el };
+    if (title.of === "x") return { element: "xLabel", el: title.el };
+    const yTitles = [...el.querySelectorAll(".g-ytitle")];
+    return { element: yTitles.length > 1 && yTitles[1] === title.el ? "y2Label" : "yLabel", el: title.el };
+  }
+  const name = textUnder(el, target);
+  if (name === "legend") {
+    const legend = target instanceof Element ? target.closest(".legend, .colorbar") : null;
+    return legend ? { element: "legend", el: legend } : undefined;
+  }
+  if (name === "note") {
+    const note = target instanceof Element ? target.closest(".annotation") : null;
+    return note ? { element: "note", el: note } : undefined;
+  }
+  return undefined;
+}
+
+/** The element a text element draws as, for the selection's outline: the
+ *  title's group, the axis title's group (the right Y axis's is the second
+ *  `.g-ytitle`), the legend, or the note's annotation. None when it isn't
+ *  drawn (no title text, no legend, no note). */
+export function textElementNode(el: PlotElement, element: GraphTextElement): Element | null {
+  switch (element) {
+    case "title":
+      return el.querySelector(".g-gtitle");
+    case "xLabel":
+      return el.querySelector(".g-xtitle");
+    case "yLabel":
+      return el.querySelector(".g-ytitle");
+    case "y2Label": {
+      const all = el.querySelectorAll(".g-ytitle");
+      return all.length > 1 ? all[1] : null;
+    }
+    case "legend":
+      return el.querySelector(".legend, .colorbar");
+    case "note": {
+      const i = el.layout.annotations?.findIndex((a) => a.name === "note") ?? -1;
+      return i < 0 ? null : el.querySelector(`.annotation[data-index="${i}"]`);
+    }
+  }
 }
 
 /** Redraws the title of `axis` (as drawn) `gap` px from its tick labels. */

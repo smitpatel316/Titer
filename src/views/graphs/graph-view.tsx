@@ -53,12 +53,28 @@ import {
   aroundAxes,
   drawnLayout,
   loadPlotly,
+  selectedTextUnder,
+  textElementNode,
   titleUnder,
   valuesAt,
   type DrawnAxis,
   type PlotElement,
   type PlotMove,
 } from "./plotly";
+import {
+  clearSelectedText,
+  closeSelectedTextDialog,
+  getSelectedText,
+  setSelectedText,
+  useSelectedText,
+} from "../../store/selected-text";
+import {
+  applyTextStyle,
+  GRAPH_TEXT_ELEMENT_LABELS,
+  graphTextStyle,
+  pressSelectsText,
+} from "./selected-text";
+import { SelectedTextDialog } from "./selected-text-dialog";
 import {
   addDrawings,
   drawingIndex,
@@ -192,6 +208,22 @@ export function GraphView({ node }: { node: ProjectNode }) {
   const [typing, setTyping] = React.useState(0);
   // The title being typed in place, if one is.
   const [titleTyping, setTitleTyping] = React.useState<TitleTyping | null>(null);
+  // Selected Text (2.0.20 F13): the text element picked on this graph, if
+  // any — the Graph menu's Selected Text… item and the dialog read it.
+  const selectedText = useSelectedText();
+  const textSelection =
+    selectedText.selection?.nodeId === node.id && selectedText.selection.kind === "graph"
+      ? selectedText.selection
+      : null;
+  // Switching sheets clears the text selection: it belongs to one graph.
+  React.useEffect(() => {
+    clearSelectedText();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [node.id]);
+  // The picked text's outline, in px of the sheet (unzoomed), like the
+  // title field's — measured off the SVG node Plotly drew, after the draw
+  // (the measurement effect sits below, past `box` and `zoom`).
+  const [textSelBox, setTextSelBox] = React.useState<{ x: number; y: number; w: number; h: number } | null>(null);
   // The element Plotly last drew the graph into, once it has.
   const [plotEl, setPlotEl] = React.useState<PlotElement | null>(null);
   // The drawings' texts as Plotly last drew them: their outline's size.
@@ -578,6 +610,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
         setTool("select");
         setChosen(null);
         clearSelection();
+        clearSelectedText();
       } else if ((e.key === "Backspace" || e.key === "Delete") && !e.metaKey && !e.ctrlKey) deleteChosen();
     };
     window.addEventListener("keydown", onKey);
@@ -1193,6 +1226,49 @@ export function GraphView({ node }: { node: ProjectNode }) {
   const box = drag ?? size;
   const m = margins ?? marginsFor(options); // until Plotly reports the real ones
 
+  // Selected Text (2.0.20 F13): the picked text's outline, measured off the
+  // SVG node Plotly drew, after the draw (the draw is async, so measure
+  // again on the next frame and once more after it lands).
+  React.useEffect(() => {
+    if (!textSelection || !plotEl) {
+      setTextSelBox(null);
+      return;
+    }
+    let live = true;
+    const measure = () => {
+      if (!live) return;
+      const el = textElementNode(plotEl, textSelection.element);
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const c = plotEl.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) return;
+      const next = {
+        x: (r.left - c.left) / zoom,
+        y: (r.top - c.top) / zoom,
+        w: r.width / zoom,
+        h: r.height / zoom,
+      };
+      setTextSelBox((prev) =>
+        prev &&
+        Math.abs(prev.x - next.x) < 0.5 &&
+        Math.abs(prev.y - next.y) < 0.5 &&
+        Math.abs(prev.w - next.w) < 0.5 &&
+        Math.abs(prev.h - next.h) < 0.5
+          ? prev
+          : next,
+      );
+    };
+    measure();
+    const raf = requestAnimationFrame(measure);
+    const timer = window.setTimeout(measure, 300);
+    return () => {
+      live = false;
+      cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [textSelection, plotEl, zoom, box, node.graphOptions]);
+
   // The fit follows the visible pane: the inspector opening or closing, the window
   // resizing, or the sheet itself changing size all refit it. The observer reads
   // the live sheet size through a ref, so it never goes stale.
@@ -1387,6 +1463,19 @@ export function GraphView({ node }: { node: ProjectNode }) {
                           e.preventDefault();
                           return e.stopPropagation();
                         }
+                        // Selected Text (2.0.20 F13): a press on a title, the
+                        // legend or the fit note picks that text element — a
+                        // press on the one already picked keeps its old
+                        // meaning (type the title in place, drag an axis
+                        // title's gap), so the title branch below still runs
+                        // for it.
+                        const textHit = plotEl && selectedTextUnder(plotEl, e.target);
+                        if (textHit && pressSelectsText(getSelectedText().selection, node.id, textHit.element)) {
+                          setSelectedText({ nodeId: node.id, kind: "graph", element: textHit.element });
+                          taken.current = true;
+                          e.preventDefault();
+                          return e.stopPropagation();
+                        }
                         const title = plotEl && titleUnder(e.target);
                         if (title) {
                           taken.current = true;
@@ -1436,6 +1525,11 @@ export function GraphView({ node }: { node: ProjectNode }) {
                         } else if (tool === "select") {
                           clearSelection();
                           setChosen(null);
+                          // Selected Text (2.0.20 F13): a click on nothing
+                          // clears the picked text too — a click on a text
+                          // element keeps it (its press already picked it,
+                          // or re-confirmed it for typing/dragging).
+                          if (!(plotEl && selectedTextUnder(plotEl, e.target))) clearSelectedText();
                         }
                       }
                       pointClicked.current = false;
@@ -1457,6 +1551,19 @@ export function GraphView({ node }: { node: ProjectNode }) {
                         if (text === null || text === titleTyping.text) return;
                         const of = titleTyping.of === "plot" ? "plot" : settingsAxis(type, titleTyping.of);
                         set(of === "plot" ? { title: text } : of === "x" ? { xLabel: text } : { yLabel: text });
+                      }}
+                    />
+                  )}
+                  {/* Selected Text (2.0.20 F13): the picked text's outline, over the plot area. */}
+                  {textSelection && textSelBox && (
+                    <div
+                      aria-label={`Selected text: ${GRAPH_TEXT_ELEMENT_LABELS[textSelection.element]}`}
+                      className="pointer-events-none absolute z-10 rounded-sm border-2 border-dashed border-accent"
+                      style={{
+                        left: textSelBox.x - 4,
+                        top: textSelBox.y - 4,
+                        width: textSelBox.w + 8,
+                        height: textSelBox.h + 8,
                       }}
                     />
                   )}
@@ -1552,6 +1659,18 @@ export function GraphView({ node }: { node: ProjectNode }) {
           >
             {Math.round(zoom * 100)}%
           </button>
+        )}
+        {/* Selected Text (2.0.20 F13): the dialog for the text element picked
+            on this graph — one store update, one Undo step, via `set`. */}
+        {textSelection && selectedText.dialogOpen && (
+          <SelectedTextDialog
+            label={GRAPH_TEXT_ELEMENT_LABELS[textSelection.element]}
+            style={graphTextStyle(options, textSelection.element)}
+            sizeUnit="px"
+            allowEmphasis={textSelection.element !== "legend"}
+            onClose={closeSelectedTextDialog}
+            onDone={(style) => set(applyTextStyle(options, textSelection.element, style))}
+          />
         )}
       </div>
     </WithInspector>
