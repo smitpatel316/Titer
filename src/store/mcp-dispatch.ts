@@ -3273,6 +3273,14 @@ export function useMcpJobDispatcher() {
           for (const job of jobs) {
             if (stopped) return;
             if (seenRef.current.has(job.job_id)) continue;
+            // Record the run's analysis before anything can skip it, so
+            // a cancel that lands mid-run — or on a claimed job the drain
+            // is about to skip — can still purge it (the event carries
+            // only the job id — see `jobAnalysisRef` above).
+            if (job.action === "run-analysis") {
+              const analysisId = (job.args as { analysis_id?: unknown } | null | undefined)?.analysis_id;
+              if (typeof analysisId === "string" && analysisId) jobAnalysisRef.current.set(job.job_id, analysisId);
+            }
             // A claimed job cancelled while an earlier job in the batch
             // was executing never runs: its cancel event arrived when
             // `runningRef` still pointed at the earlier job, so the
@@ -3281,13 +3289,6 @@ export function useMcpJobDispatcher() {
             // it Cancelled, so no completion is reported for it).
             if (cancelledRef.current.has(job.job_id)) continue;
             seenRef.current.add(job.job_id);
-            // Record the run's analysis before it executes, so a cancel
-            // that lands mid-run can purge it (the event carries only
-            // the job id — see `jobAnalysisRef` above).
-            if (job.action === "run-analysis") {
-              const analysisId = (job.args as { analysis_id?: unknown } | null | undefined)?.analysis_id;
-              if (typeof analysisId === "string" && analysisId) jobAnalysisRef.current.set(job.job_id, analysisId);
-            }
             runningRef.current = { jobId: job.job_id, action: job.action };
             // The revision before the job runs: the post-job publish waits
             // for it to move, so the snapshot Rust gets is post-job even
