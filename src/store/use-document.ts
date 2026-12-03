@@ -458,7 +458,7 @@ export function useDocument() {
   const saveRemote = async (handle: RemoteHandle, silent = false): Promise<boolean> => {
     const s = latest.current.get();
     const revision = s.revision;
-    const version = native.isNative ? await native.appVersion().catch(() => "1.0.7") : "1.0.7";
+    const version = native.isNative ? await native.appVersion().catch(() => packageVersion) : packageVersion;
     let bytes: Uint8Array;
     let prismReport: PrismWriteReport | null = null;
     try {
