@@ -1,29 +1,29 @@
-# prism2hlx — Prism 10 → Helix converter (standalone CLI)
+# prism2hlx — Prism 10 → Titer converter (standalone CLI)
 
-Converts a Prism 10 `.prism` file to a Helix `.hlx` file, headless, from the
+Converts a Prism 10 `.prism` file to a Titer `.hlx` file, headless, from the
 command line. No app, no Mac. This is the converter core that will later be
-hooked into the Helix app (import `.prism`, work, save to `.hlx`); it also
+hooked into the Titer app (import `.prism`, work, save to `.hlx`); it also
 stands alone.
 
 ## Usage
 
 ```sh
-# from the repo root (after npm ci)
-npm run convert -- converter ... # see converter/package.json scripts
+# from the repo root:
+npm --prefix converter run convert -- <input.prism|input.hlx> [output.hlx|output.prism] [--json]
 # directly:
 node --import tsx converter/src/cli.ts <input.prism> [output.hlx] [--json]
 ```
 
 Setup: `npm ci` in the repo root AND in `converter/` — the converter
-reuses Helix's own project-file code, so `npm run check` needs the root
+reuses Titer's own project-file code, so `npm run check` needs the root
 `node_modules` (React/WebR types) as well as the converter's own
 `@types/node`. The `convert` and `verify` commands run without the root
 install; `check` does not.
 
 - The input file is only ever read, never written (the CLI verifies its
   checksum before and after).
-- The output is written with Helix's own `serializeProjectFile`, so it opens
-  in Helix unchanged.
+- The output is written with Titer's own `serializeProjectFile`, so it opens
+  in Titer unchanged.
 - `--json` prints the transfer report as JSON instead of text.
 
 ## What transfers
@@ -34,30 +34,30 @@ The field-by-field mapping is the spec in the vault:
 - **Tables:** all data sheets — values cell-exact, row titles, X values,
   summary subcolumns (mean/SD/N…) named, with a warning that they are
   summaries, not raw replicates.
-- **Analyses:** the ones Helix offers, with parameters (nonlinear-regression
+- **Analyses:** the ones Titer offers, with parameters (nonlinear-regression
   4PL, survival log-rank in the demo file). Anything else is named in the
   report as not yet supported — never silently dropped, never faked.
-  Fitted results are NOT carried: Helix recomputes every analysis from the
+  Fitted results are NOT carried: Titer recomputes every analysis from the
   table when the file opens.
 - **Graphs and layouts:** NOT transferred — Prism stores them in an
   undocumented binary blob (`data.bin`, magic `PCFFGRA4`). They are listed
-  in the report; re-create them in Helix.
-- **Info sheets:** not transferred (Helix has no info sheet).
+  in the report; re-create them in Titer.
+- **Info sheets:** not transferred (Titer has no info sheet).
 
 ## Verify
 
 ```sh
 node --import tsx converter/tests/verify.ts          # demo file: 22 checks
-npm run verify-corpus                                # 66-file public corpus: 510 checks
-PRISM_TEST_CORPUS_PRISM10=~/workspace/helix/test-corpus-synthetic npm run verify-corpus
+npm --prefix converter run verify-corpus             # 66-file public corpus: 510 checks
+PRISM_TEST_CORPUS_PRISM10=~/workspace/helix/test-corpus-synthetic npm --prefix converter run verify-corpus
                                                      # 6 synthetic edge cases: 41 checks
-npm test                                             # abstract unit suites: 326 checks
+npm --prefix converter test                          # abstract unit suites: 326 checks
 ```
 
 `verify.ts` converts the public demo file (`prism2R-demo_dataset.prism`,
 Mansi's files are never test material), checks every table cell-by-cell
 against its source CSV, checks the analysis nodes, round-trips the output
-through Helix's own `parseProjectFile`, and prints PASS/FAIL per check with
+through Titer's own `parseProjectFile`, and prints PASS/FAIL per check with
 exact figures. Corpus path defaults to `~/workspace/helix/test-corpus`;
 override with `PRISM_TEST_CORPUS`.
 
@@ -81,7 +81,12 @@ Public files only — Mansi's files are never test material.
 
 ### Public corpus — `~/workspace/helix/test-corpus-prism10/` (66 files, 510/510 checks)
 
-All 66 files are committed in this repo at `test-corpus-prism10/` — per-file sources and licenses: `test-corpus-prism10/LICENSES.md`. The source links below are the original downloads.
+The 66 files are NOT committed in this checkout — they live on branch
+`feat/prism-converter-cli` (commit `3f837f02`) at `test-corpus-prism10/`,
+so the 510/510 result below is not reproducible from this checkout alone;
+check out that branch (or copy the corpus to
+`~/workspace/helix/test-corpus-prism10/`) to reproduce it. Per-file sources
+and licenses: `test-corpus-prism10/LICENSES.md` on that branch. The source links below are the original downloads.
 
 | File | Source | What it covers |
 |---|---|---|
@@ -160,9 +165,11 @@ Prism versions in the corpus: 10.0.0–10.6.1 plus 11.1.0.224 (3 files).
 
 ### Synthetic corpus — `~/workspace/helix/test-corpus-synthetic/` (6 files, 41/41 checks)
 
-Committed in this repo at `test-corpus-synthetic/` (provenance: `test-corpus-synthetic/NOTICE.md` — derived from the MIT-licensed prism2R demo file).
+Like the public corpus, NOT committed in this checkout — it lives on branch
+`feat/prism-converter-cli` (commit `3f837f02`) at `test-corpus-synthetic/`
+(provenance: `test-corpus-synthetic/NOTICE.md` on that branch — derived from the MIT-licensed prism2R demo file).
 
-Built by `npm run make-synthetic` (`tests/make-synthetic.ts`) from the
+Built by `npm --prefix converter run make-synthetic` (`tests/make-synthetic.ts`) from the
 public demo file — each is one deliberate mutation, labelled `synthetic-`,
 never written by Prism:
 
@@ -171,7 +178,7 @@ never written by Prism:
 | `synthetic-empty-table.prism` | First table has 0 rows | Table left out with a warning; other 13 convert; its 4PL analysis left out (input table missing) |
 | `synthetic-crlf-unicode.prism` | CRLF line endings; unicode titles ("Café — αβγ ☃") | Values byte-identical to the demo; titles survive |
 | `synthetic-missing-dataset.prism` | One dataset JSON deleted | Warning; table converts without that dataset's columns |
-| `synthetic-graphs-only.prism` | No data sheets at all | Refused cleanly, exit 1 — a `.hlx` with no tables is one Helix itself can't open |
+| `synthetic-graphs-only.prism` | No data sheets at all | Refused cleanly, exit 1 — a `.hlx` with no tables is one Titer itself can't open |
 | `synthetic-unknown-analysis.prism` | 4PL analysis relabelled `SOMETHING_NEW` | Named as unsupported, never faked |
 | `synthetic-comma-decimal.prism` | Numbers as quoted comma decimals (`"45,5"`) | Converted to plain decimals (`45.5`) in the `.hlx` |
 
@@ -189,7 +196,7 @@ never written by Prism:
 - **Titles can be rich-text objects.** Dataset/X/sheet/analysis titles are
   sometimes `{ string, version, formatting }`, not strings. Now the
   `.string` field is used; a title never becomes "[object Object]".
-- **A file with no data tables** used to produce a `.hlx` Helix's own
+- **A file with no data tables** used to produce a `.hlx` Titer's own
   parser rejects. Now the converter refuses it cleanly, exit 1.
 
 ## Bugs found by the corpus, round 2 (2026-11-10 — 55 new files, all fixed + regression-checked)
@@ -207,13 +214,13 @@ never written by Prism:
   The converter already fell back to the per-dataset count; the verifier's
   expectation used the raw field (`undefined`) and failed. The verifier now
   uses the same fallback, and the vault spec records it.
-- **Six more nonlinear equations map exactly onto Helix models.** The
-  corpus showed the converter leaving 52 analyses unconverted that Helix
+- **Six more nonlinear equations map exactly onto Titer models.** The
+  corpus showed the converter leaving 52 analyses unconverted that Titer
   already offers: "One phase decay" → `one-phase-decay` (42 analyses;
-  formula and terms match Helix's modelSpec exactly),
+  formula and terms match Titer's modelSpec exactly),
   "log(agonist)/log(inhibitor) vs. response -- Variable slope (four
   parameters)" → `sigmoidal-4pl-logx` (9 analyses; Prism's
-  `Y=Bottom+(Top-Bottom)/(1+10^((LogEC50-X)*HillSlope))` is Helix's logx
+  `Y=Bottom+(Top-Bottom)/(1+10^((LogEC50-X)*HillSlope))` is Titer's logx
   fit), "Line" → `line`, "Second order polynomial (quadratic)" →
   `quadratic`. Equation names are trimmed before lookup — Prism writes the
   quadratic name with a trailing space. C5 now checks the converted node
@@ -305,12 +312,12 @@ npm test            # tests/unit.ts + tests/unit-helpers.ts — 326 checks
   L CSV text shape (CRLF, quoted fields, embedded line breaks in row
   titles, whitespace-only cells); M review regressions (B1/B2/B3/M1/
   m1/M5/m6). Every successful conversion is also round-tripped through
-  Helix's own `parseProjectFile`, so a case that converts but produces
-  a `.hlx` Helix rejects still fails.
+  Titer's own `parseProjectFile`, so a case that converts but produces
+  a `.hlx` Titer rejects still fails.
 - `tests/unit-helpers.ts` — the pure helpers directly: `plainTitle`,
   `parsePrismDate`, `daysBetween`, `subcolumnNames`, `replicateCount`,
   `replicateRangeProblems`.
-  These are exported from `src/prism.ts` for the tests only (marked in
+  These are exported from `src/lib/prism.ts` for the tests only (marked in
   the source); the converter uses them internally and nothing else
   should import them. Tests go through the exported surface — no
   test-only backdoors into production code. Run the suite under both
@@ -363,7 +370,7 @@ the UTC offset, DD/MM null, DST `6.958333`/`7.041667`, mixed forms
   no locale, so the file's values decide; the rule is pinned, not
   changed silently.
 - An embedded line break inside a quoted row title (Prism writes
-  multi-line titles with a bare CR) becomes one space — Helix labels
+  multi-line titles with a bare CR) becomes one space — Titer labels
   are single-line, so `cleanText` collapses the break (and a lone
   `\n` too) with surrounding whitespace. A value that is only
   whitespace becomes empty, never a stray space. The corpus verifier's
@@ -372,15 +379,15 @@ the UTC offset, DD/MM null, DST `6.958333`/`7.041667`, mixed forms
 
 ## Layout
 
-- `src/prism.ts` — the converter core (ZIP + `document.json` + CSVs → `.hlx` project + transfer report).
-- `src/csv.ts` — small CSV reader (quoted fields, CRLF/LF).
-- `src/cli.ts` — command-line entry.
-- `tests/verify.ts` — headless verification against the demo file.
-- `tests/verify-corpus.ts` — multi-file verification over a corpus directory (see above).
-- `tests/layout-spec.ts` — the independent layout + expectation builder
+- `src/lib/prism.ts` — the converter core (ZIP + `document.json` + CSVs → `.hlx` project + transfer report).
+- `src/lib/prism-csv.ts` — small CSV reader (quoted fields, CRLF/LF).
+- `converter/src/cli.ts` — command-line entry.
+- `converter/tests/verify.ts` — headless verification against the demo file.
+- `converter/tests/verify-corpus.ts` — multi-file verification over a corpus directory (see above).
+- `converter/tests/layout-spec.ts` — the independent layout + expectation builder
   the verifiers use (M2): same spec as the converter, written
   separately from it, so the verifiers can't agree with a converter bug.
-- `tests/make-synthetic.ts` — builds the synthetic edge-case corpus from the demo file.
-- `tests/build-prism.ts` — builds minimal `.prism` buffers in memory for the unit tests.
-- `tests/unit.ts` — abstract-layer unit tests for `convertPrism` (permutation suite).
-- `tests/unit-helpers.ts` — direct unit tests for the pure helpers.
+- `converter/tests/make-synthetic.ts` — builds the synthetic edge-case corpus from the demo file.
+- `converter/tests/build-prism.ts` — builds minimal `.prism` buffers in memory for the unit tests.
+- `converter/tests/unit.ts` — abstract-layer unit tests for `convertPrism` (permutation suite).
+- `converter/tests/unit-helpers.ts` — direct unit tests for the pure helpers.
