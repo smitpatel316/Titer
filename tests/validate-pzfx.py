@@ -10,8 +10,11 @@ followed by the validator's error text (if any).
 
 Exit code: 0 = valid, 1 = invalid, 2 = no validator available.
 
-Why two validators: this box has Python lxml; the Mac has no lxml but ships
-/usr/bin/xmllint. The XSD must be the namespace-stripped copy
+Why two validators: this box has Python lxml; the Mac ships /usr/bin/xmllint
+and may or may not have lxml (Homebrew python3.14 ships lxml 6, whose
+stricter libxml2 refuses to parse this XSD at all). lxml runs first when
+importable; any lxml failure falls back to xmllint rather than reporting
+INVALID. The XSD must be the namespace-stripped copy
 (tests/testdata/Prism8XMLSchema-stripped.xsd): the shipped XSD declares
 targetNamespace="http://graphpad.com/prism/Prism.htm", but Prism's own
 .pzfx files carry no namespace at all, so strict validation against the
@@ -45,11 +48,16 @@ def main() -> int:
         return 1
     except ImportError:
         pass
-    except Exception as exc:  # malformed XML, bad schema path, ...
-        print("MECHANISM lxml")
-        print("RESULT INVALID")
-        print(f"{type(exc).__name__}: {exc}")
-        return 1
+    except Exception as exc:
+        # lxml is present but unusable for this validation — e.g. Homebrew
+        # python3.14's lxml 6 fails to parse the XSD itself (non-deterministic
+        # content model), or the input XML is malformed. Fall through to
+        # xmllint instead of reporting INVALID: a file xmllint validates
+        # must not be reported invalid just because lxml could not run.
+        print(
+            f"lxml unusable ({type(exc).__name__}: {exc}); falling back to xmllint",
+            file=sys.stderr,
+        )
 
     # 2. xmllint (the Mac).
     try:
