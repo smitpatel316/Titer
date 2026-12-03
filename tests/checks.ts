@@ -18334,6 +18334,17 @@ check("only nested model pairs get the F test", () => {
   deepStrictEqual(nestedPair("sigmoidal-4pl-x", "inhibitor-3pl-x"), { simpler: "inhibitor-3pl-x", complex: "sigmoidal-4pl-x" });
   deepStrictEqual(nestedPair("agonist-3pl-x", "asymmetric-5pl-x"), { simpler: "agonist-3pl-x", complex: "asymmetric-5pl-x" });
   deepStrictEqual(nestedPair("asymmetric-5pl-x", "inhibitor-3pl-x"), { simpler: "inhibitor-3pl-x", complex: "asymmetric-5pl-x" });
+  // Sweep 75: the normalized 3PLs are nested in the normalized 4PLs
+  // with HillSlope fixed at 1, in both orders — and there is no
+  // normalized 5PL, so no 5PL pair is expected here.
+  deepStrictEqual(nestedPair("agonist-3pl-normalized-x", "agonist-4pl-normalized-x"), { simpler: "agonist-3pl-normalized-x", complex: "agonist-4pl-normalized-x" });
+  deepStrictEqual(nestedPair("agonist-4pl-normalized-x", "agonist-3pl-normalized-x"), { simpler: "agonist-3pl-normalized-x", complex: "agonist-4pl-normalized-x" });
+  deepStrictEqual(nestedPair("inhibitor-3pl-normalized-x", "inhibitor-4pl-normalized-x"), { simpler: "inhibitor-3pl-normalized-x", complex: "inhibitor-4pl-normalized-x" });
+  deepStrictEqual(nestedPair("inhibitor-4pl-normalized-x", "inhibitor-3pl-normalized-x"), { simpler: "inhibitor-3pl-normalized-x", complex: "inhibitor-4pl-normalized-x" });
+  deepStrictEqual(nestedPair("agonist-3pl-normalized-logx", "agonist-4pl-normalized-logx"), { simpler: "agonist-3pl-normalized-logx", complex: "agonist-4pl-normalized-logx" });
+  deepStrictEqual(nestedPair("agonist-4pl-normalized-logx", "agonist-3pl-normalized-logx"), { simpler: "agonist-3pl-normalized-logx", complex: "agonist-4pl-normalized-logx" });
+  deepStrictEqual(nestedPair("inhibitor-3pl-normalized-logx", "inhibitor-4pl-normalized-logx"), { simpler: "inhibitor-3pl-normalized-logx", complex: "inhibitor-4pl-normalized-logx" });
+  deepStrictEqual(nestedPair("inhibitor-4pl-normalized-logx", "inhibitor-3pl-normalized-logx"), { simpler: "inhibitor-3pl-normalized-logx", complex: "inhibitor-4pl-normalized-logx" });
   ok(Math.abs((aicc(0.3112, 8, 2) ?? 0) - -19.5734) < 0.001);
   strictEqual(aicc(1, 4, 3), null);
 });
@@ -44032,6 +44043,42 @@ check("transform-data wizard asks for K only for the arithmetic functions", () =
     type: "transform-data",
     params: { function: "log10" },
   });
+});
+
+// Sweep 75: duplicate data-set names ask one per-data-set K question per
+// unique name. Two columns can share a name ("Control" twice — duplicate
+// column names are preserved on import), and the per-data-set K questions
+// are keyed `k:<name>`: two `k:Control` questions would share one answer
+// slot, so the second pre-fills from the first and the user cannot enter
+// distinct Ks. `finish` collapses to one `constants[name]` entry anyway,
+// so one question per unique name is the only coherent behaviour.
+check("transform-data wizard asks one per-data-set K per unique data-set name", () => {
+  const table = readTable({
+    columns: ["Title", "Control", "Control", "Treatment"],
+    rows: [
+      ["", "1", "10", "100"],
+      ["", "2", "20", "200"],
+    ],
+  });
+  const wizard = WIZARDS["transform-data"]!;
+  const ids = (a: Record<string, string | number>) =>
+    wizard.questions(a, table).filter(Boolean).map((q) => (q as Question).id);
+  // No duplicate `k:Control` — exactly one K question per unique name.
+  deepStrictEqual(ids({ function: "y-times-k", kMode: "per-dataset" }), [
+    "sets",
+    "function",
+    "kMode",
+    "k:Control",
+    "k:Treatment",
+  ]);
+  // And `finish` emits one constants entry per unique name.
+  deepStrictEqual(
+    wizard.finish({ function: "y-times-k", kMode: "per-dataset", "k:Control": 10, "k:Treatment": 100 }, table),
+    {
+      type: "transform-data",
+      params: { function: "y-times-k", constants: { Control: 10, Treatment: 100 } },
+    },
+  );
 });
 
 // ── Transform function library beyond arithmetic (1.9, seq 341) ──────────
