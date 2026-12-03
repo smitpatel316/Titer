@@ -7,6 +7,7 @@
 // cell values kept as stored strings (an ID like "0123" never becomes 123).
 import { alert, pickSavePath, writeFile } from "../../native";
 import { DEFAULT_LOCATIONS_CHANGED_EVENT, defaultSaveFolder } from "../../lib/preferences";
+import { parentDir } from "../../lib/paths";
 import type { DecimalSeparator } from "../../lib/decimal-format";
 import {
   resolveTableDataExportOptions,
@@ -129,7 +130,7 @@ export async function exportTableData(
       defaultSaveFolder("exports", ""),
     );
     if (!path) return;
-    lastFolder = path.slice(0, path.lastIndexOf("/"));
+    lastFolder = parentDir(path);
     await io.writeFile(path, bytes);
   } catch (err) {
     await io.alert("Couldn't Export the Table Data", reason(err), "error");

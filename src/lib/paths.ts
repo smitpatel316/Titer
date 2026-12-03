@@ -1,14 +1,17 @@
 // File names from paths, as Titer shows them (window titles, Open Recent, alerts).
 
-/** "/a/b/Tumor.hlx" → "Tumor.hlx" */
-export const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+/** "/a/b/Tumor.hlx" → "Tumor.hlx" (a Windows "C:\a\Tumor.hlx" splits on "\" too). */
+export const fileName = (path: string) =>
+  path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
 
 /** "/a/b/Tumor.hlx" → "Tumor" */
 export const fileTitle = (path: string) => fileName(path).replace(/\.[^.]+$/, "");
 
-/** "/a/b/Tumor.hlx" → "/a/b" ("" for a bare file name). */
+/** "/a/b/Tumor.hlx" → "/a/b" ("" for a bare file name). Splits on both "/"
+ *  and "\" — a Windows path has no "/", so a "/"-only split would return
+ *  the path minus its last character instead of its folder. */
 export const parentDir = (path: string) => {
-  const i = path.lastIndexOf("/");
+  const i = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   return i <= 0 ? "" : path.slice(0, i);
 };
 

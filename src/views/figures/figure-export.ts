@@ -11,6 +11,7 @@ import {
   loadDefaultFont,
 } from "../../lib/preferences";
 import { loadPlotly } from "../graphs/plotly";
+import { parentDir } from "../../lib/paths";
 import { withoutSelection } from "../graphs/selection";
 import { vectorTraces } from "../graphs/plot-helpers";
 import { PX_PER_INCH, withDpi } from "../../lib/image-dpi";
@@ -440,7 +441,7 @@ export async function saveFigureImage(
       defaultSaveFolder("exports", ""),
     );
     if (!path) return;
-    lastFolder = path.slice(0, path.lastIndexOf("/"));
+    lastFolder = parentDir(path);
     await writeFile(path, bytes);
     if (format === "pdf" && !vector)
       await alert(
@@ -539,7 +540,7 @@ export async function sendFigureToOffice(
         defaultSaveFolder("exports", ""),
       );
       if (!path) return;
-      lastFolder = path.slice(0, path.lastIndexOf("/"));
+      lastFolder = parentDir(path);
       await handoffPngToKeynote(png, name, path, out.width, out.height, Number(dpi));
     } else {
       const officeImage = {
@@ -562,11 +563,12 @@ export async function sendFigureToOffice(
         defaultSaveFolder("exports", ""),
       );
       if (!path) return;
-      lastFolder = path.slice(0, path.lastIndexOf("/"));
+      lastFolder = parentDir(path);
       await writeFile(path, doc);
       if (insert === "link") {
-        const folder = path.slice(0, path.lastIndexOf("/"));
-        await writeFile(`${folder}/${officeLinkName(officeImage)}`, png);
+        const folder = parentDir(path);
+        // A bare file name has no folder — write the PNG beside it, not to "/<name>".
+        await writeFile(folder ? `${folder}/${officeLinkName(officeImage)}` : officeLinkName(officeImage), png);
       }
     }
     if (out.missing)

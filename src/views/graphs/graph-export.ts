@@ -1,6 +1,7 @@
 // Saving a graph as an image file, or copying it to the clipboard.
 import { alert, copyPdfToClipboard, handoffPngToKeynote, isNative, pickSavePath, writeFile } from "../../native";
 import { DEFAULT_LOCATIONS_CHANGED_EVENT, defaultSaveFolder } from "../../lib/preferences";
+import { parentDir } from "../../lib/paths";
 import { isMacOs } from "../../lib/channel";
 import { buildOfficeDocument, officeDialogTitle, officeDisplayToColorMode, officeExtension, officeLinkName, pngSize, type OfficeSendOptions, type OfficeTarget } from "../../lib/office-export";
 import { loadPlotly } from "./plotly";
@@ -228,7 +229,7 @@ export async function saveGraphImage(
       defaultSaveFolder("exports", ""),
     );
     if (!path) return;
-    lastFolder = path.slice(0, path.lastIndexOf("/"));
+    lastFolder = parentDir(path);
     await writeFile(path, new Uint8Array(await image.arrayBuffer()));
     if (format === "pdf" && !isVector)
       await alert(
@@ -363,7 +364,7 @@ export async function sendGraphToOffice(
         defaultSaveFolder("exports", ""),
       );
       if (!path) return;
-      lastFolder = path.slice(0, path.lastIndexOf("/"));
+      lastFolder = parentDir(path);
       await handoffPngToKeynote(bytes, name, path, dims.widthPx, dims.heightPx, Number(dpi));
       return;
     }
@@ -388,13 +389,14 @@ export async function sendGraphToOffice(
       defaultSaveFolder("exports", ""),
     );
     if (!path) return;
-    lastFolder = path.slice(0, path.lastIndexOf("/"));
+    lastFolder = parentDir(path);
     await writeFile(path, doc);
     if (insert === "link") {
       // The document references the picture by file name — write the PNG
       // next to it, under the name the document expects.
-      const folder = path.slice(0, path.lastIndexOf("/"));
-      await writeFile(`${folder}/${officeLinkName(officeImage)}`, bytes);
+      const folder = parentDir(path);
+      // A bare file name has no folder — write the PNG beside it, not to "/<name>".
+      await writeFile(folder ? `${folder}/${officeLinkName(officeImage)}` : officeLinkName(officeImage), bytes);
     }
   } catch (err) {
     alert(title, reason(err), "error");
