@@ -693,15 +693,22 @@ fn write_cache_file(path: &std::path::Path, bytes: &[u8], meta: &CacheMeta) -> R
         std::fs::create_dir_all(parent)
             .map_err(|e| CloudError::provider(format!("Couldn't make the cloud cache: {e}")))?;
     }
-    // Atomic, like local saves: a temp file renamed over the cache copy.
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
+    // Atomic, like local saves: a uniquely-named temp file renamed over
+    // the cache copy (see `crate::write_atomically` — the old fixed
+    // `<name>.tmp` let two concurrent cache writes truncate each other).
+    let tmp = crate::unique_tmp_path(path);
     std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path)).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         CloudError::provider(format!("Couldn't write the cloud cache: {e}"))
     })?;
-    // The sidecar goes with it, atomically too: a cache copy without its
-    // version is a silent overwrite waiting to happen.
+    crate::sync_parent_dir(path);
+    // The sidecar goes with it — but as a second rename, not atomically
+    // with the bytes: no two renames are one atomic step, so a crash
+    // between them leaves a mixed pair (new bytes, old version, or the
+    // reverse). The pair is still crash-consistent, because the sidecar
+    // carries the sha1 of the bytes it was written with, and the reader
+    // below discards a pair whose sha1 disagrees instead of surfacing
+    // a version that never matched these bytes.
     let meta_path = cache_meta_path(path);
     let sidecar = serde_json::json!({
         "version": meta.version,
@@ -710,12 +717,13 @@ fn write_cache_file(path: &std::path::Path, bytes: &[u8], meta: &CacheMeta) -> R
     });
     let sidecar_text = serde_json::to_string(&sidecar)
         .map_err(|e| CloudError::provider(format!("Couldn't write the cloud cache: {e}")))?;
-    let mut meta_tmp = meta_path.as_os_str().to_owned();
-    meta_tmp.push(".tmp");
+    let meta_tmp = crate::unique_tmp_path(&meta_path);
     std::fs::write(&meta_tmp, sidecar_text).and_then(|()| std::fs::rename(&meta_tmp, &meta_path)).map_err(|e| {
         let _ = std::fs::remove_file(&meta_tmp);
         CloudError::provider(format!("Couldn't write the cloud cache: {e}"))
-    })
+    })?;
+    crate::sync_parent_dir(&meta_path);
+    Ok(())
 }
 
 fn read_cache_file(path: &std::path::Path) -> Option<CachedFile> {
@@ -726,6 +734,19 @@ fn read_cache_file(path: &std::path::Path) -> Option<CachedFile> {
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default();
+    // The bytes and the sidecar are written by two separate renames, so
+    // a crash between them leaves a mixed pair. The sidecar's sha1 binds
+    // it to the bytes it was written with: when both are present and
+    // disagree, the pair is torn — treat the cache as absent and let the
+    // file re-download, instead of returning new bytes with the old
+    // version (a spurious conflict) or old bytes with the new version
+    // (a silent overwrite). A sidecar with no sha1 — a provider that
+    // reports none — cannot be checked, so it reads as before.
+    if let Some(sha1) = meta.sha1.as_deref() {
+        if !sha1.eq_ignore_ascii_case(&sha1_hex(&bytes)) {
+            return None;
+        }
+    }
     Some(CachedFile { bytes, version: meta.version, sha1: meta.sha1, modified_at: meta.modified_at })
 }
 
@@ -1301,13 +1322,19 @@ mod tests {
         // the version it was cached at.
         let dir = std::env::temp_dir().join(format!("titer-cache-test-{}", std::process::id()));
         let path = dir.join("123.hlx");
-        let meta =
-            CacheMeta { version: Some("7".into()), sha1: Some("abc".into()), modified_at: Some("2026-11-25".into()) };
+        // The sidecar's sha1 must be the sha1 of the bytes it was
+        // written with: the reader binds the pair on it (see below), so
+        // a made-up sha1 reads back as a torn pair, not a cache hit.
+        let meta = CacheMeta {
+            version: Some("7".into()),
+            sha1: Some(sha1_hex(b"bytes")),
+            modified_at: Some("2026-11-25".into()),
+        };
         write_cache_file(&path, b"bytes", &meta).expect("write");
         let got = read_cache_file(&path).expect("read");
         assert_eq!(got.bytes, b"bytes");
         assert_eq!(got.version.as_deref(), Some("7"));
-        assert_eq!(got.sha1.as_deref(), Some("abc"));
+        assert_eq!(got.sha1.as_deref(), Some(sha1_hex(b"bytes").as_str()));
         assert_eq!(got.modified_at.as_deref(), Some("2026-11-25"));
         // Legacy cache: bytes with no sidecar → version unknown, never guessed.
         let legacy = dir.join("456.hlx");
@@ -1315,6 +1342,37 @@ mod tests {
         let got = read_cache_file(&legacy).expect("read legacy");
         assert_eq!(got.bytes, b"old");
         assert_eq!(got.version, None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cache_torn_by_a_crash_between_the_two_renames_reads_as_absent() {
+        // The bytes and the sidecar are two separate renames: a crash
+        // between them leaves new bytes with the old version's sidecar
+        // (or the reverse). The sidecar's sha1 no longer matches the
+        // bytes, so the pair is torn — the cache reads as absent and the
+        // file re-downloads, instead of surfacing a version that never
+        // matched these bytes and conflicting spuriously on the next save.
+        let dir = std::env::temp_dir().join(format!("titer-cache-test-torn-{}", std::process::id()));
+        let path = dir.join("789.hlx");
+        let old_meta = CacheMeta {
+            version: Some("6".into()),
+            sha1: Some(sha1_hex(b"old bytes")),
+            modified_at: Some("2026-11-25".into()),
+        };
+        write_cache_file(&path, b"old bytes", &old_meta).expect("write old pair");
+        // The crash: new bytes landed, the old sidecar did not move.
+        std::fs::write(&path, b"new bytes").expect("overwrite bytes only");
+        assert!(read_cache_file(&path).is_none(), "a mixed pair must not read as a cache hit");
+        // The reverse tear — old bytes, new sidecar — is torn the same way.
+        let new_meta = CacheMeta {
+            version: Some("7".into()),
+            sha1: Some(sha1_hex(b"new bytes")),
+            modified_at: Some("2026-11-26".into()),
+        };
+        write_cache_file(&path, b"new bytes", &new_meta).expect("write new pair");
+        std::fs::write(&path, b"old bytes").expect("overwrite bytes only");
+        assert!(read_cache_file(&path).is_none(), "the reverse tear must not read either");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

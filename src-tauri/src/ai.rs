@@ -172,15 +172,39 @@ fn endpoint_for_frontend(provider: AiProvider, endpoint: &Endpoint) -> Option<St
 
 #[tauri::command]
 pub fn ai_disconnect_hosted(window: WebviewWindow, provider: AiProvider) {
+    // Whether this window holds the stored provider is decided BEFORE
+    // forgetting it in memory: the stored record is single-provider
+    // (last connect wins), so a disconnect from any other window must
+    // not delete a live connection's persistence.
+    let stored_provider = read_stored_connection(window.app_handle()).map(|record| record.provider);
+    let mut forgets_stored = false;
     if let Ok(mut windows) = window_chats().lock() {
         if windows.hosted.get(window.label()).is_some_and(|connection| connection.provider == provider) {
-            if let Some(connection) = windows.hosted.remove(window.label()) {
-                if read_stored_connection(window.app_handle()).is_some_and(|record| record_matches_connection(&record, &connection)) {
-                    delete_stored_connection(window.app_handle());
-                }
-            }
+            forgets_stored = disconnect_forgets_stored(stored_provider, provider);
+            windows.hosted.remove(window.label());
         }
     }
+    // Disconnect forgets the connection everywhere, including the
+    // stored file — otherwise a relaunch would restore a connection
+    // the user explicitly ended. But only when THIS window held the
+    // stored provider: with two windows on different providers, the
+    // stored record belongs to the other window's live connection,
+    // and ending this one must leave it alone (same ownership rule as
+    // `update_stored_connection` for consent and model).
+    if forgets_stored {
+        delete_stored_connection(window.app_handle());
+    }
+}
+
+/// Whether disconnecting `provider` from a window that holds it in
+/// memory should also forget the stored record: only when the stored
+/// record is for that same provider — i.e. this window is the one
+/// holding the stored connection. A stale window, or one connected to
+/// another provider while the stored record belongs to a different
+/// window's live connection, must not delete that persistence.
+fn disconnect_forgets_stored(stored_provider: Option<AiProvider>, provider: AiProvider) -> bool {
+    stored_provider == Some(provider)
+}
 }
 
 #[derive(Serialize)]
@@ -1150,6 +1174,19 @@ mod tests {
         assert!(!path.exists());
         assert!(read_stored_connection_from(&path).is_none());
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn disconnect_forgets_the_stored_record_only_for_the_window_holding_it() {
+        // The stored record is single-provider (last connect wins): a
+        // disconnect ends the stored connection only when the
+        // disconnecting window holds that provider. Ending another
+        // provider — or disconnecting with nothing stored — leaves the
+        // other window's live connection persisted.
+        assert!(disconnect_forgets_stored(Some(AiProvider::OpenRouter), AiProvider::OpenRouter));
+        assert!(!disconnect_forgets_stored(Some(AiProvider::Anthropic), AiProvider::OpenRouter));
+        assert!(!disconnect_forgets_stored(Some(AiProvider::OpenAi), AiProvider::OpenRouter));
+        assert!(!disconnect_forgets_stored(None, AiProvider::OpenRouter));
     }
 
     #[test]

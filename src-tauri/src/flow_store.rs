@@ -635,6 +635,17 @@ impl FlowStore {
         Ok(state)
     }
 
+    /// The source path of the sample holding `sample_id`, if it is still
+    /// loaded. `None` when the id is free — or when its sample was
+    /// evicted: the id stays reserved for the session, but the path it
+    /// came from is gone with the data, so the caller cannot prove the
+    /// holder is a different file and must keep the plain id (see
+    /// `import_fcs_sample`'s stem-collision disambiguation).
+    pub(crate) fn loaded_sample_source_path(&self, sample_id: &str) -> Option<String> {
+        let inner = self.samples.lock().ok()?;
+        inner.samples.get(sample_id).and_then(|s| s.info.source_path.clone())
+    }
+
     /// The sample's READABLE columns (seq 450, F3): compensated +
     /// transformed, the same values the plot shows — cloned out, with the
     /// parameter names and the event count. The gating engine
