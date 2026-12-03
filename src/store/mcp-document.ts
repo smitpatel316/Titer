@@ -21,6 +21,7 @@ import {
   setRegenPlans,
 } from "../lib/prism-graph-regen";
 import { formatWriteReport, writePrism, type PrismWriteIssue, type PrismWriteReport } from "../lib/prism-write";
+import { version as packageVersion } from "../../package.json";
 import { formatPzfxWriteReport, writePzfx } from "../lib/pzfx-write";
 import { parseProjectText, serializeProjectFile } from "../lib/project-file";
 import { formatMergeReport, mergeProjects } from "../lib/project-merge";
@@ -242,7 +243,7 @@ export async function executeSaveProject(
   const formatArg = args.format === undefined ? undefined : parseSaveFormat(args.format);
   const state = deps.getState();
   const { target, format } = resolveSaveTarget(state.filePath, args.path, formatArg);
-  const version = await deps.io.appVersion().catch(() => "1.5.0");
+  const version = await deps.io.appVersion().catch(() => packageVersion);
   const revision = state.revision;
   // Read the project only now, after the format is settled: bytes are
   // built from the state as it is at write time, as the UI save does.

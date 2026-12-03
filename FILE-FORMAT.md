@@ -8,7 +8,9 @@ it: your data are never locked into Titer.
 - **Old files always open.** Fields are only ever added in new versions, never
   renamed or removed.
 - **Newer files open too.** A version of Titer keeps the fields it doesn't know and
-  writes them back when saving, so opening a newer file in an older Titer loses nothing.
+  writes them back when saving, so opening a newer file in an older Titer loses nothing —
+  except a figure node, which the older Titer does not yet preserve across a re-save, so
+  the figure survives only until the older Titer saves the file (see Figure below).
 - **Forgiving reading.** Field names and choices are read whatever their case
   (`tableType`, `TableType`, `"XY"`). A value of the wrong type, or a choice Titer doesn't
   offer (a dash `"zigzag"`), falls back to its default; a number beyond what Titer offers
@@ -19,7 +21,8 @@ it: your data are never locked into Titer.
   it read it (repaired, or written by an older Titer) opens as edited, and saving it writes it
   up to date.
 - **Nothing about you.** The file holds the project only: no file paths, user
-  names or app state.
+  names or app state — except a flow sample's `sourcePath`, which records the FCS file's
+  path as saved (it may be relative to the `.hlx` file; see Flow sample below).
 
 ## Layout
 
@@ -127,7 +130,8 @@ and `tags` (Titer 1.7.0 and later): the Finder's tag colors it bears, among `"re
 ```
 
 - `tableType`: `"column"`, `"xy"`, `"grouped"`, `"nested"`, `"multiple"` (Multiple Variables),
-  `"contingency"` or `"survival"` (Titer 1.0.7 and later).
+  `"contingency"` or `"survival"` (Titer 1.0.7 and later), or `"parts-of-whole"` (Parts of
+  Whole; Titer 1.9.0 and later).
 - `columns`: the column names. The first is always the row-title column (`Title`);
   in an XY table the second is X, in a Survival table the time (each subject's row then
   holds 1, event, or 0, censored, in its group's column).

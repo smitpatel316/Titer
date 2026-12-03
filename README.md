@@ -133,9 +133,9 @@ And a spreadsheet that feels like one:
 **61 analyses**, together covering all 56 analyses in GraphPad Prism 10's catalogue —
 every test, fit, and model Prism lists has an equivalent here — and Titer adds a few of
 its own, like K-means clustering. The numbers themselves are checked against
-Prism's own saved results and against reference values: the test suite runs 701 checks
-(157 checks, 26 Prism-format, 5 Prism-write, 363 reference results — all matching —
-6 parity, 144 package), and is green (see [VALIDATION.md](VALIDATION.md)).
+Prism's own saved results and against reference values: the test suite runs 2425 checks
+(1586 checks, 30 Prism-format, 31 Prism-write, 553 reference results — all matching —
+5 parity, 220 package), and is green (see [VALIDATION.md](VALIDATION.md)).
 
 - **Guided:** an assistant asks which data sets to analyze, whether they are paired and whether they follow a
   normal distribution (or checks it for you), then runs the right test
@@ -197,7 +197,7 @@ How each analysis is computed and checked: **[METHODS.md](METHODS.md)**.
 
 ### Graphs
 
-**37 graph types**, all drawn from your tables and analyses:
+**58 graph types**, all drawn from your tables and analyses:
 
 - **Column and grouped data:** dot plots, before-and-after plots, box and violin plots,
   mean-with-error plots, grouped bars, grouped scatter, grouped before-and-after,
@@ -266,23 +266,27 @@ without retyping data.
 
 - **Open Prism files:** File › Import Prism File… opens `.pzfx` (Prism 5–9),
   `.prism` (Prism 10) and `.pzf` (Prism 4/5, legacy binary). A `.prism` file brings in its data tables, analysis parameters
-  and info sheets; graphs and layouts are not transferred, and results are recomputed
-  from the data on open. A `.pzf` file brings in its data tables (as Column tables —
+  and info sheets; graphs and layouts are not transferred as data — the auto-created
+  graphs can be rebuilt in Titer (Regenerate graphs… in the transfer report) and layouts
+  re-created with the figure builder — and results are recomputed from the data on open. A `.pzf` file brings in its data tables (as Column tables —
   the legacy format records no table type) and info sheets; analyses, graphs and
   layouts are not transferred.
 - **Save back to Prism:** the save prompt offers Save as `.prism` (Prism 10) or Save as
   `.pzfx` (Prism 5–9). The writers cover data tables, analysis parameters and info
   sheets (`.prism`) or data tables and info sheets (`.pzfx`) — never graphs, layouts or
-  results. Nested and Multiple Variables tables refuse the write with a named error
-  rather than silently dropping data.
+  results. Nested and Multiple Variables tables are written as Column tables, never
+  refused and never dropped: all values and column names survive, and the transfer
+  report warns that the table type was lost (a genuinely nested shape keeps its nested
+  format in `.prism`).
 - **Checked by round-trip:** `.pzfx` → Titer → `.pzfx` → Titer comes back cell-identical
-  on all 10 test fixtures (values, row titles, column names and order, excluded cells,
+  on all 12 test fixtures (values, row titles, column names and order, excluded cells,
   date X, X error, summary subcolumns), and `.prism` round-trips cell-identical on the
   demo file with identical analysis parameters. Every written `.pzfx` file validates
   against the Prism 8 XSD.
-- **Honest beta notes:** saving back to `.prism` does not yet carry analyses or graphs,
-  and Prism 11 crashes opening Titer-written `.prism` files — work on a copy. Prism
-  coverage is 84.5% and climbing.
+- **Honest beta notes:** saving back to `.prism` carries data tables, analysis parameters
+  and info sheets, but not graphs, layouts or fitted results. Written files open in real
+  Prism 11.2.0 — the crash-causing omissions found in testing (notably the required
+  `selectedCellsRange` on info sheets) are fixed. Prism coverage is 94.5% and climbing.
 - **Titer's own format** is plain JSON (`.hlx`), described in
   [FILE-FORMAT.md](FILE-FORMAT.md), so your data are never locked in. Open methods: how
   each analysis is computed and checked is in [METHODS.md](METHODS.md).

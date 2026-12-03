@@ -45,6 +45,7 @@ import { applyLinkedBlock, linkedPasteKindOf, type LinkedPaste } from "../lib/li
 import { columnsBeyond, writeBlock } from "../views/tables/table-data";
 import { infoSheetsOf } from "../lib/info-sheets";
 import { formatWriteReport, writePrism, type PrismWriteReport } from "../lib/prism-write";
+import { version as packageVersion } from "../../package.json";
 import { loadPrismSaveChoice, nextSaveAction, savePrismSaveChoice } from "../lib/prism-nudge";
 import { AUTOSAVE_DEBOUNCE_MS, isAutosaveEnabled } from "../lib/autosave";
 import {
@@ -354,7 +355,7 @@ export function useDocument() {
   const saveAsPrism = async (): Promise<boolean> => {
     const s = latest.current.get();
     const revision = s.revision;
-    const version = native.isNative ? await native.appVersion().catch(() => "2.0.1") : "2.0.1";
+    const version = native.isNative ? await native.appVersion().catch(() => packageVersion) : packageVersion;
     let bytes: Uint8Array;
     let report: PrismWriteReport;
     try {
@@ -404,7 +405,7 @@ export function useDocument() {
   const saveAsPzfx = async (): Promise<boolean> => {
     const s = latest.current.get();
     const revision = s.revision;
-    const version = native.isNative ? await native.appVersion().catch(() => "2.0.1") : "2.0.1";
+    const version = native.isNative ? await native.appVersion().catch(() => packageVersion) : packageVersion;
     let bytes: Uint8Array;
     try {
       bytes = (
@@ -822,7 +823,7 @@ export function useDocument() {
     if (!saveAs && filePath?.toLowerCase().endsWith(".prism")) {
       const s = latest.current.get();
       const revision = s.revision;
-      const version = native.isNative ? await native.appVersion().catch(() => "2.0.1") : "2.0.1";
+      const version = native.isNative ? await native.appVersion().catch(() => packageVersion) : packageVersion;
       try {
         const { bytes, report } = await writePrism(
           { nodes: s.nodes, rootOrder: s.rootOrder, childOrder: s.childOrder, activeNodeId: s.activeNodeId },
@@ -851,7 +852,7 @@ export function useDocument() {
     if (!saveAs && filePath?.toLowerCase().endsWith(".pzfx")) {
       const s = latest.current.get();
       const revision = s.revision;
-      const version = native.isNative ? await native.appVersion().catch(() => "2.0.1") : "2.0.1";
+      const version = native.isNative ? await native.appVersion().catch(() => packageVersion) : packageVersion;
       try {
         const { bytes } = await writePzfx(
           { nodes: s.nodes, rootOrder: s.rootOrder, childOrder: s.childOrder, activeNodeId: s.activeNodeId },
@@ -957,7 +958,7 @@ export function useDocument() {
   const saveToPath = async (path: string): Promise<void> => {
     const s = latest.current.get();
     const revision = s.revision;
-    const version = native.isNative ? await native.appVersion().catch(() => "2.0.1") : "2.0.1";
+    const version = native.isNative ? await native.appVersion().catch(() => packageVersion) : packageVersion;
     const lower = path.toLowerCase();
     try {
       if (lower.endsWith(".prism")) {
