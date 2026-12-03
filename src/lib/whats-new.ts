@@ -51,7 +51,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
     version: "2.0.19",
     title: "Titer 2.0.19 — Prism 11 parity",
     items: [
-      "Prism 11 parity: 443 of 470 analyses and features now match Prism's output, verified against real Prism 11.",
+      "Prism 11 parity: 444 of 470 analyses and features now match Prism's output, verified against real Prism 11.",
       "Monte Carlo: coverage extended to nonlinear regression and two-way ANOVA.",
       "Results tabs: analysis results show red/green tabs, with fraction-of-total for all three totals.",
       "Grubbs' test, row-means, and office export fixes.",
