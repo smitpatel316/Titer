@@ -38,6 +38,16 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.20",
+    title: "Titer 2.0.20 — Axis breaks, Plot a Function, and the MCP tool loop",
+    items: [
+      "Axis breaks: numeric X and Y axes now offer Prism's Two/Three-segment breaks — Prism 11 parity is now 445 of 470, with no LACKS items left.",
+      "Plot a Function (H24): the wizard path is fixed, so a function graph plots from the wizard as Prism does.",
+      "AI Chat: the MCP tool loop now runs with 29 default tools, and a cancelled job is purged from the queue (q16).",
+      "Keynote: live handoff proof — send a graph to Apple Keynote from the app, verified in real Keynote.",
+    ],
+  },
+  {
     version: "2.0.19",
     title: "Titer 2.0.19 — Prism 11 parity",
     items: [
