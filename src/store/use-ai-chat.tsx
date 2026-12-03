@@ -24,6 +24,8 @@ export interface AiChatContextValue extends AiChatSnapshot {
   clear: () => void;
   includeAttachment: (attachment: AiChatAttachment) => void;
   removeAttachment: () => void;
+  /** Answer a gated tool call in the reply in flight. */
+  confirmTool: (toolCallId: string, approved: boolean) => void;
 }
 
 const AiChatContext = React.createContext<AiChatContextValue | null>(null);
@@ -78,6 +80,7 @@ export function AiChatProvider({ children, transport }: { children: React.ReactN
     clear: () => session.clear(),
     includeAttachment: (attachment) => session.includeAttachment(attachment),
     removeAttachment: () => session.removeAttachment(),
+    confirmTool: (toolCallId, approved) => session.confirmTool(toolCallId, approved),
   };
   return <AiChatContext.Provider value={value}>{children}</AiChatContext.Provider>;
 }

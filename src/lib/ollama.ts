@@ -41,12 +41,47 @@ export interface ChatMessage {
  *  ever shows or logs. Never a message body. */
 export type VerifyFailure = "unavailable" | "unsupported-version" | "cloud-enabled";
 
-export type OllamaVerification = { ok: true; version: string; models: string[] } | { ok: false; reason: VerifyFailure };
+/** A tool call the model made during a reply: one activity row in the
+ *  assistant message. `resultSummary` is the one-line outcome; the raw
+ *  tool result never reaches the frontend. */
+export interface AiChatToolCall {
+  id: string;
+  name: string;
+  summary: string;
+  status: "running" | "awaiting-confirmation" | "done" | "error";
+  resultSummary?: string;
+}
 
-/** A streaming chat, cancellable via Stop. */
+/** The tool events a chat turn emits, alongside text chunks. */
+export interface AiChatToolCallEvent {
+  id: string;
+  name: string;
+  summary: string;
+}
+
+export interface AiChatToolResultEvent {
+  id: string;
+  ok: boolean;
+  summary: string;
+}
+
+export interface AiChatToolConfirmEvent {
+  id: string;
+  name: string;
+  summary: string;
+  args: string;
+}
+
+export type OllamaVerification =
+  | { ok: true; version: string; models: string[]; toolsModels: string[] }
+  | { ok: false; reason: VerifyFailure };
+
+/** A streaming chat, cancellable via Stop. `confirmTool` answers a
+ *  gated tool call the backend is waiting on. */
 export interface ChatHandle {
   requestId: string;
   stop(): void;
+  confirmTool(toolCallId: string, approved: boolean): void;
 }
 
 export interface ChatEvents {
@@ -54,12 +89,18 @@ export interface ChatEvents {
   onDone(): void;
   onError(message: string): void;
   onCancelled(): void;
+  onToolCall(event: AiChatToolCallEvent): void;
+  onToolResult(event: AiChatToolResultEvent): void;
+  onToolConfirm(event: AiChatToolConfirmEvent): void;
 }
 
 export interface HostedConnect {
   models: string[];
   endpoint: string | null;
   model: string | null;
+  /** The models the provider reports as tool-capable, or null when
+   *  unknown (only OpenRouter gets the live check). */
+  toolsModels: string[] | null;
 }
 
 export interface HostedRestore extends HostedConnect {
@@ -79,9 +120,6 @@ export interface AiChatTransport {
   setHostedConsent(allowed: boolean): Promise<void>;
   setHostedModel(model: string | null): Promise<void>;
   disconnectHosted(provider: HostedAiProviderId): Promise<void>;
-  restoreHosted(): Promise<HostedRestore | null>;
-  setHostedConsent(allowed: boolean): Promise<void>;
-  setHostedModel(model: string | null): Promise<void>;
   chat(
     provider: AiProviderId,
     model: string,
@@ -130,7 +168,9 @@ export function isChatCapable(capabilities: string[]): boolean {
 /** Verify a daemon is local and safe to send to: reachable, new enough
  *  to report its cloud status, cloud features disabled, then the locally
  *  installed, chat-capable models. A model whose capabilities cannot be
- *  read is skipped (unverifiable entries are rejected, not listed). */
+ *  read is skipped (unverifiable entries are rejected, not listed).
+ *  `toolsModels` names the chat-capable models that also report the
+ *  `tools` capability — only those get the MCP tool loop. */
 export async function verifyLocalOllama(transport: AiChatTransport): Promise<OllamaVerification> {
   let status: OllamaStatus;
   try {
@@ -151,6 +191,7 @@ export async function verifyLocalOllama(transport: AiChatTransport): Promise<Oll
     return { ok: false, reason: "unavailable" };
   }
   const models: string[] = [];
+  const toolsModels: string[] = [];
   for (const name of tags) {
     if (isCloudBackedModel(name)) continue;
     let capabilities: string[];
@@ -159,9 +200,19 @@ export async function verifyLocalOllama(transport: AiChatTransport): Promise<Oll
     } catch {
       continue;
     }
-    if (isChatCapable(capabilities)) models.push(name);
+    if (isChatCapable(capabilities)) {
+      models.push(name);
+      if (isToolCapable(capabilities)) toolsModels.push(name);
+    }
   }
-  return { ok: true, version: status.version, models };
+  return { ok: true, version: status.version, models, toolsModels };
+}
+
+/** Tool use needs the `tools` capability (`POST /api/show`) on top of
+ *  chat. A model without it gets plain text, never a tools array it
+ *  cannot use. */
+export function isToolCapable(capabilities: string[]): boolean {
+  return capabilities.includes("tools");
 }
 
 /** Turn payload. Only the current request includes the previewed snapshot.

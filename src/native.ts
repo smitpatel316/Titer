@@ -915,12 +915,23 @@ export class TauriAiTransport implements AiChatTransport {
     return invoke<string[]>("ai_model_capabilities", { model });
   }
 
-  connectHosted(provider: HostedAiProviderId, apiKey: string, endpoint?: string, model?: string): Promise<HostedConnect> {
-    return invoke<HostedConnect>("ai_connect_hosted", { provider, apiKey, endpoint: endpoint ?? null, model: model ?? null });
+  async connectHosted(
+    provider: HostedAiProviderId,
+    apiKey: string,
+    endpoint?: string,
+    model?: string,
+  ): Promise<HostedConnect> {
+    const raw = await invoke<Omit<HostedConnect, "toolsModels"> & { tools_models: string[] | null }>(
+      "ai_connect_hosted",
+      { provider, apiKey, endpoint: endpoint ?? null, model: model ?? null },
+    );
+    return { models: raw.models, endpoint: raw.endpoint, model: raw.model, toolsModels: raw.tools_models };
   }
 
   async restoreHosted(): Promise<HostedRestore | null> {
-    const result = await invoke<(Omit<HostedRestore, "allowHosted"> & { allow_hosted: boolean }) | null>("ai_restore_hosted");
+    const result = await invoke<
+      (Omit<HostedRestore, "allowHosted" | "toolsModels"> & { allow_hosted: boolean; tools_models: string[] | null }) | null
+    >("ai_restore_hosted");
     if (result === null) return null;
     return {
       provider: result.provider,
@@ -928,6 +939,7 @@ export class TauriAiTransport implements AiChatTransport {
       endpoint: result.endpoint,
       model: result.model,
       allowHosted: result.allow_hosted,
+      toolsModels: result.tools_models,
     };
   }
 
@@ -952,11 +964,22 @@ export class TauriAiTransport implements AiChatTransport {
     endpoint?: string,
   ): Promise<ChatHandle> {
     const requestId = crypto.randomUUID();
-    const channel = new Channel<{ content?: string; done: boolean; error?: string; cancelled: boolean }>();
+    const channel = new Channel<{
+      content?: string;
+      done: boolean;
+      error?: string;
+      cancelled: boolean;
+      tool_call?: { id: string; name: string; summary: string };
+      tool_result?: { id: string; ok: boolean; summary: string };
+      tool_confirm?: { id: string; name: string; summary: string; args: string };
+    }>();
     let finished = false;
     channel.onmessage = (chunk) => {
       if (finished) return;
       if (chunk.content) events.onChunk(chunk.content);
+      if (chunk.tool_call) events.onToolCall(chunk.tool_call);
+      if (chunk.tool_result) events.onToolResult(chunk.tool_result);
+      if (chunk.tool_confirm) events.onToolConfirm(chunk.tool_confirm);
       if (!chunk.done) return;
       finished = true;
       if (chunk.error) events.onError(chunk.error);
@@ -979,6 +1002,9 @@ export class TauriAiTransport implements AiChatTransport {
         finished = true;
         void invoke("ai_chat_stop", { requestId }).catch(() => undefined);
         events.onCancelled();
+      },
+      confirmTool(toolCallId: string, approved: boolean) {
+        void invoke("ai_chat_tool_confirm", { requestId, toolCallId, approved }).catch(() => undefined);
       },
     };
   }

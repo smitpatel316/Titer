@@ -55,6 +55,7 @@ mod mcp;
 
 // Native transport for the read-only AI Chat panel.
 mod ai;
+mod ai_chat_tools;
 mod ai_provider;
 
 // ── Project windows ──────────────────────────────────────────────────────
@@ -2798,6 +2799,9 @@ fn main() {
             ai::ai_set_hosted_model,
             ai::ai_chat_start,
             ai::ai_chat_stop,
+            ai::ai_chat_tool_confirm,
+            ai_chat_tools::ai_chat_tools_settings,
+            ai_chat_tools::ai_chat_tools_set_groups,
             flow_store::flow_load_sample,
             flow_store::flow_load_sample_file,
             flow_store::flow_get_column,

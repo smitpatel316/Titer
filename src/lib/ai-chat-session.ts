@@ -5,6 +5,7 @@ import {
   buildChatPayload,
   canSend,
   verifyLocalOllama,
+  type AiChatToolCall,
   type AiChatTransport,
   type ChatHandle,
   type ChatMessage,
@@ -23,6 +24,9 @@ export interface AiChatMessage {
   /** The reply was cut short by Stop. */
   stopped?: boolean;
   model?: string;
+  /** Tool activity during this reply, in call order. Empty for a
+   *  plain-text reply; the raw tool results never live here. */
+  toolCalls?: AiChatToolCall[];
 }
 
 export interface AiChatAttachment {
@@ -42,6 +46,12 @@ export interface AiChatSnapshot {
   version: string | null;
   models: string[];
   selectedModel: string | null;
+  /** The models known to support tool calling, or null when unknown
+   *  (only OpenRouter gets the live catalog check; other hosted
+   *  providers report nothing). Ollama always reports its list. */
+  toolsModels: string[] | null;
+  /** The selected model gets the MCP tool loop this turn. */
+  toolsAvailable: boolean;
   messages: AiChatMessage[];
   attachment: AiChatAttachment | null;
   pending: boolean;
@@ -78,6 +88,7 @@ export class AiChatSession {
   private verification: OllamaVerification | null = null;
   private models: string[] = [];
   private selectedModel: string | null = null;
+  private toolsModels: string[] | null = null;
   private messages: AiChatMessage[] = [];
   private attachment: AiChatAttachment | null = null;
   private pending = false;
@@ -113,6 +124,11 @@ export class AiChatSession {
       version: this.version,
       models: [...this.models],
       selectedModel: this.selectedModel,
+      toolsModels: this.toolsModels === null ? null : [...this.toolsModels],
+      toolsAvailable:
+        this.selectedModel !== null &&
+        this.toolsModels !== null &&
+        this.toolsModels.includes(this.selectedModel),
       // The current array, not copies: the session replaces message
       // objects (never mutates them) on every chunk, so the runtime's
       // identity-based converter cache sees each new object and
@@ -158,6 +174,7 @@ export class AiChatSession {
     }
     this.connectedEndpoint = null;
     this.restoredConsent = null;
+    this.toolsModels = null;
     this.discardConversation();
     this.connection = "idle";
     this.version = null;
@@ -186,6 +203,7 @@ export class AiChatSession {
       this.connectedEndpoint = saved.endpoint;
       this.models = [...saved.models];
       this.selectedModel = saved.model !== null && saved.models.includes(saved.model) ? saved.model : null;
+      this.toolsModels = saved.toolsModels;
       this.allowHosted = saved.allowHosted;
       this.restoredConsent = saved.allowHosted;
       this.connection = "hosted";
@@ -208,12 +226,14 @@ export class AiChatSession {
         this.models = connected.models;
         this.connectedEndpoint = connected.endpoint;
         this.selectedModel = connected.model;
+        this.toolsModels = connected.toolsModels;
         this.connection = "hosted";
       } catch {
         // Raw transport errors may include credential material.
         this.models = [];
         this.connectedEndpoint = null;
         this.selectedModel = null;
+        this.toolsModels = null;
         this.connection = "idle";
         this.error = "Could not connect. Check the provider API key, API access, and connection.";
       }
@@ -227,12 +247,14 @@ export class AiChatSession {
       this.version = null;
       this.models = [];
       this.selectedModel = null;
+      this.toolsModels = null;
       this.onChange();
       return;
     }
     this.connection = "local";
     this.version = verification.version;
     this.models = verification.models;
+    this.toolsModels = verification.toolsModels;
     const remembered = this.readPersistedModel();
     this.selectedModel = remembered !== null && verification.models.includes(remembered) ? remembered : null;
     this.onChange();
@@ -290,7 +312,7 @@ export class AiChatSession {
     this.error = null;
     const userMessage = this.nextMessage("user");
     userMessage.content = text;
-    const assistantMessage = { ...this.nextMessage("assistant"), model };
+    const assistantMessage: AiChatMessage = { ...this.nextMessage("assistant"), model, toolCalls: [] };
     this.messages = [...this.messages, userMessage, assistantMessage];
     this.onChange();
     let handle: ChatHandle;
@@ -311,6 +333,32 @@ export class AiChatSession {
               this.messages = [...this.messages.slice(0, -1), { ...last, content: last.content + chunk }];
               this.onChange();
             }
+          },
+          onToolCall: (event) => {
+            if (!this.isCurrent(seq, key)) return;
+            this.updateToolCalls((calls) => {
+              const next = calls.filter((call) => call.id !== event.id);
+              next.push({ id: event.id, name: event.name, summary: event.summary, status: "running" });
+              return next;
+            });
+          },
+          onToolResult: (event) => {
+            if (!this.isCurrent(seq, key)) return;
+            this.updateToolCalls((calls) =>
+              calls.map((call) =>
+                call.id === event.id
+                  ? { ...call, status: event.ok ? "done" : "error", resultSummary: event.summary }
+                  : call,
+              ),
+            );
+          },
+          onToolConfirm: (event) => {
+            if (!this.isCurrent(seq, key)) return;
+            this.updateToolCalls((calls) =>
+              calls.map((call) =>
+                call.id === event.id ? { ...call, status: "awaiting-confirmation" } : call,
+              ),
+            );
           },
           onDone: () => {
             if (!this.isCurrent(seq, key)) return;
@@ -357,6 +405,14 @@ export class AiChatSession {
     }
   }
 
+  /** Answer a gated tool call in the reply in flight: true runs it,
+   *  false declines it. The backend waits on this answer; a decision
+   *  after the wait ended is a no-op there. */
+  confirmTool(toolCallId: string, approved: boolean): void {
+    if (!this.pending || !this.activeHandle) return;
+    this.activeHandle.confirmTool(toolCallId, approved);
+  }
+
   /** Stop the reply in flight. The partial reply stays, marked stopped. */
   stop(): void {
     if (!this.pending) return;
@@ -390,6 +446,16 @@ export class AiChatSession {
 
   private isCurrent(seq: number, key: string): boolean {
     return seq === this.activeRequest && key === this.projectKey;
+  }
+
+  /** Replace the last assistant message's tool calls with the result of
+   *  `update` — a NEW message object, never a mutation, for the same
+   *  assistant-ui identity reason as the text chunks. */
+  private updateToolCalls(update: (calls: AiChatToolCall[]) => AiChatToolCall[]): void {
+    const last = this.messages[this.messages.length - 1];
+    if (last?.role !== "assistant") return;
+    this.messages = [...this.messages.slice(0, -1), { ...last, toolCalls: update(last.toolCalls ?? []) }];
+    this.onChange();
   }
 
   private finishRequest(seq: number, error: string | null): void {
