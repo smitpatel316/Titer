@@ -1160,7 +1160,15 @@ function execCommand(st: Extract<Statement, { kind: "command" }>, ctx: Ctx) {
         const prev = node.graphOptions?.[breakKey] as AxisBreak | undefined;
         const segments = Math.max(prev?.segments ?? 2, segment === 2 ? 3 : 2) as 2 | 3;
         const ranges = Array.from({ length: segments }, (_, i) => ({ ...(prev?.ranges[i] ?? {}) }));
-        ranges[segment] = { min, max, ...(step === undefined ? {} : { step }) };
+        ranges[segment] = {
+          min,
+          max,
+          ...(step === undefined
+            ? prev?.ranges[segment]?.step !== undefined
+              ? { step: prev.ranges[segment].step }
+              : {}
+            : { step }),
+        };
         node.graphOptions = {
           ...DEFAULT_GRAPH_OPTIONS,
           ...node.graphOptions,
