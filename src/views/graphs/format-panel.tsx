@@ -25,7 +25,9 @@ import {
   MAX_REF_LINES,
   REF_LABEL_PLACES,
   SAME_AS_FILL,
+  type AxisBreak,
   type AxisNumberFormat,
+  type AxisSegmentRange,
   type GraphOptions,
   type GraphPalette,
   type PointStyle,
@@ -77,6 +79,7 @@ import {
   Toggle,
 } from "./panel-controls";
 import { axesRangeInputs, hasTableXAxis, logScaleOffered, rightYDataset } from "./plot-helpers";
+import { AXIS_BREAK_STYLES, axisBreakOffered, DEFAULT_AXIS_BREAK_GAP, MAX_AXIS_BREAK_GAP } from "./axis-breaks";
 import { dataControls, statisticsControls, styleControls, type SectionContext } from "./format-sections";
 import {
   DATE_DISPLAY_FORMAT_LABELS,
@@ -476,6 +479,9 @@ export function FormatPanel(props: Props) {
             "yMaxConstant",
             "xMinConstant",
             "xMaxConstant",
+            "xBreak",
+            "yBreak",
+            "y2Break",
             "xScale",
             "yScale",
             "xDateFormat",
@@ -532,6 +538,14 @@ export function FormatPanel(props: Props) {
               onChange={(yNumberFormat) => set({ yNumberFormat })}
             />
           )}
+          {axisBreakOffered(yKind) && (
+            <AxisBreakRows
+              axis="Y"
+              brk={options.yBreak}
+              log={family !== "volcano" && options.yScale !== "linear"}
+              onChange={(yBreak) => set({ yBreak })}
+            />
+          )}
           {placesRows && props.atValues && (
             <Choice
               label="X axis"
@@ -570,6 +584,14 @@ export function FormatPanel(props: Props) {
                     axis="X"
                     value={options.xNumberFormat}
                     onChange={(xNumberFormat) => set({ xNumberFormat })}
+                  />
+                )}
+                {axisBreakOffered(xKind, { dateAxis: isDateX }) && (
+                  <AxisBreakRows
+                    axis="X"
+                    brk={options.xBreak}
+                    log={xKind === "scale" && options.xScale !== "linear"}
+                    onChange={(xBreak) => set({ xBreak })}
                   />
                 )}
                 {hasTableXAxis(graphType, options) && xFormat === "date" && (
@@ -640,6 +662,12 @@ export function FormatPanel(props: Props) {
                 axis="Right"
                 value={options.y2NumberFormat}
                 onChange={(y2NumberFormat) => set({ y2NumberFormat })}
+              />
+              <AxisBreakRows
+                axis="Right"
+                brk={options.y2Break}
+                log={options.y2Scale !== "linear"}
+                onChange={(y2Break) => set({ y2Break })}
               />
             </>
           )}
@@ -936,6 +964,98 @@ function AxisRange({
             onChange={(v) => onHookChange(minHook, v || undefined)}
           />
         </div>
+      )}
+    </>
+  );
+}
+
+/** One axis's break (B17, Prism's Format Axes "Gaps and Direction"):
+ *  Standard, or Two/Three segments in a break style, with the gap's
+ *  length (% of the axis) and each segment's own range. A blank segment
+ *  end resolves from the axis's limits or the plotted data. A log axis
+ *  keeps the break stored but doesn't draw it. */
+function AxisBreakRows({
+  axis,
+  brk,
+  log,
+  onChange,
+}: {
+  axis: "X" | "Y" | "Right";
+  brk: AxisBreak | undefined;
+  log: boolean;
+  onChange: (brk: AxisBreak | undefined) => void;
+}) {
+  const changeRange = (i: number, range: Partial<AxisSegmentRange>) =>
+    brk &&
+    onChange({
+      ...brk,
+      ranges: brk.ranges.map((r, k) => (k === i ? { ...r, ...range } : r)),
+    });
+  return (
+    <>
+      <Choice
+        label={`${axis} axis break`}
+        value={brk ? String(brk.segments) : "standard"}
+        onChange={(v) => {
+          if (v === "standard") return onChange(undefined);
+          const segments = Number(v) as 2 | 3;
+          onChange({
+            segments,
+            style: brk?.style ?? "|",
+            gapPercent: brk?.gapPercent ?? DEFAULT_AXIS_BREAK_GAP,
+            ranges: Array.from({ length: segments }, (_, i) => ({ ...(brk?.ranges[i] ?? {}) })),
+          });
+        }}
+        items={[
+          { value: "standard", label: "Standard" },
+          { value: "2", label: "Two segments" },
+          { value: "3", label: "Three segments" },
+        ]}
+      />
+      {brk && (
+        <>
+          <Choice
+            label="Break style"
+            value={brk.style}
+            onChange={(style) => onChange({ ...brk, style })}
+            items={AXIS_BREAK_STYLES.map((value) => ({
+              value,
+              label: value === "|" ? "Vertical lines (|)" : value === "/" ? "Diagonal slashes (/)" : "Backslashes (\\)",
+            }))}
+          />
+          <Stepper
+            label="Gap length (% of axis)"
+            value={brk.gapPercent}
+            min={0}
+            max={MAX_AXIS_BREAK_GAP}
+            step={1}
+            onChange={(gapPercent) => onChange({ ...brk, gapPercent })}
+          />
+          {brk.ranges.map((range, i) => (
+            <div key={i} className="grid grid-cols-3 gap-2">
+              <NumRow
+                label={`Segment ${i + 1} min`}
+                value={range.min}
+                onChange={(min) => changeRange(i, { min })}
+              />
+              <NumRow
+                label={`Segment ${i + 1} max`}
+                value={range.max}
+                onChange={(max) => changeRange(i, { max })}
+              />
+              <NumRow
+                label={`Segment ${i + 1} step`}
+                value={range.step}
+                onChange={(step) => changeRange(i, { step })}
+              />
+            </div>
+          ))}
+          {log && (
+            <p className="text-small text-secondary">
+              Axis breaks draw on a linear axis — switch the scale to Linear to see this break.
+            </p>
+          )}
+        </>
       )}
     </>
   );

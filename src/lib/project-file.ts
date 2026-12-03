@@ -119,6 +119,7 @@ import { parseTemplateInfo, type TemplateInfo } from "./template";
 import { readInfoConstants } from "./info-sheets";
 import { TABLES } from "../views/tables";
 import { GRAPHS, GRAPH_OPTIONS_BY_TABLE } from "../views/graphs";
+import { sanitizeAxisBreak } from "../views/graphs/axis-breaks";
 import { ANALYSES } from "../stats";
 import { parsePluginAnalysisId, type PluginParamValues } from "../plugins";
 import { isGrouped, isNested } from "./dataset";
@@ -310,6 +311,7 @@ const OPTIONAL_OPTIONS = {
   // title's, the legend's, the fit note's.
   titleStyle: "textStyle", xLabelStyle: "textStyle", yLabelStyle: "textStyle", y2LabelStyle: "textStyle", legendStyle: "textStyle", noteStyle: "textStyle",
   xNumberFormat: "numberFormat", yNumberFormat: "numberFormat", y2NumberFormat: "numberFormat",
+  xBreak: "axisBreak", yBreak: "axisBreak", y2Break: "axisBreak",
 } as const satisfies Record<OptionalOption, keyof typeof READ_OPTION>;
 // A graph's links to its analyses (FF-F13): the graph options that name a
 // sibling analysis node — the source of an overlay (significance brackets,
@@ -766,6 +768,7 @@ const READ_OPTION = {
   place: readPlace,
   numberFormat: readNumberFormat,
   textStyle: readTextStyle,
+  axisBreak: sanitizeAxisBreak,
   // Numbers by name, the others left out.
   shifts: (v: unknown) =>
     isObj(v) ? Object.fromEntries(Object.entries(v).filter(([, n]) => isFiniteNumber(n))) : undefined,

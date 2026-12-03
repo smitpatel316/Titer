@@ -18,6 +18,7 @@ import { mergedGraphData } from "../../lib/multi-table";
 import { GRAPHS, graphSeriesDataset, plotColumns, type GraphFigure } from "../graphs";
 import { isFlowGraphType, withFlowPopulations } from "../graphs/flow-plots";
 import { applyNumberFormats, paintOf } from "../graphs/plot-helpers";
+import { applyAxisBreaks } from "../graphs/axis-breaks";
 import { formatFigureLabels } from "../../lib/label-format";
 
 /** A frozen figure's nodes for drawing: each panel graph's parent table
@@ -83,6 +84,7 @@ export function buildPanelFigure(
     );
     const fig = GRAPHS[graph.graphType].build([], options, paintOf(options, 1));
     applyNumberFormats(fig, options);
+    applyAxisBreaks(fig, options, GRAPHS[graph.graphType].horizontal);
     const formatted = formatFigureLabels(fig);
     return opts.hideLegend ? { ...formatted, layout: { ...formatted.layout, showlegend: false } } : formatted;
   }
@@ -107,6 +109,7 @@ export function buildPanelFigure(
   const paint = paintOf(options, graphSeriesDataset(graph.graphType, dataset, parent.tableType, options).length);
   const fig = GRAPHS[graph.graphType].build(columns, options, paint, dataset.titles);
   applyNumberFormats(fig, options);
+  applyAxisBreaks(fig, options, GRAPHS[graph.graphType].horizontal);
   // Labels render with super/subscripts (seq 548).
   const formatted = formatFigureLabels(fig);
   return opts.hideLegend ? { ...formatted, layout: { ...formatted.layout, showlegend: false } } : formatted;

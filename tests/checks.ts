@@ -222,6 +222,7 @@ import {
   type FigurePanel,
   type GraphOptions,
   type GraphType,
+  type AxisBreak,
   type ProjectNode,
   type RowGroup,
   type TableType,
@@ -406,6 +407,15 @@ import {
   uneditableReason,
 } from "../src/views/analyses/change-params";
 import { coxSurvivalColumns } from "../src/views/graphs/survival";
+import {
+  applyAxisBreaks,
+  axisBreakDisplay,
+  axisBreakOffered,
+  axisBreakTicks,
+  DEFAULT_AXIS_BREAK_GAP,
+  resolveAxisBreak,
+  sanitizeAxisBreak,
+} from "../src/views/graphs/axis-breaks";
 import { checkNormality } from "../src/views/analyses/normality-check";
 import { addNote, applyDateAxis, applyNumberFormats, axesRangeInputs, baseLayout, centers, curveXs, errorOf, errors, fitLabels, groupedBarLayout, groupedScatterLayout, hasTableXAxis, heatmapLayout, jitter, labelOnAxes, legendRightMargin, legendWidthPx, logScaleOffered, movedText, numberTickformat, paintOf, perRowStats, perRowSummaryStats, rowValues, scatterOffsets, summaryErrorAt, summaryMeanColumn, textWidth, unlinkedAnalysisNote, vectorTraces, visibleOutline, whiskerBounds, withCaps, xErrorColumn, xyDrawn, xyLayout, rightYAxis } from "../src/views/graphs/plot-helpers";
 import {
@@ -67786,6 +67796,513 @@ check("webr: resetR terminates the abandoned engine (no worker/RSS ratchet)", as
     end - base < 400_000_000,
     `3 reset/reboot cycles grew RSS by ${grewMB} MB (base ${Math.round(base / 1048576)} MB, end ${Math.round(end / 1048576)} MB) — the abandoned engines are leaking their workers`,
   );
+});
+// ── B17: axis breaks (2.0.20 follow-up) ──────────────────────────────────
+// Prism 11 offers axis breaks on numeric X and Y axes (Two/Three segments,
+// three break styles, per-segment ranges, gap length as % of axis); Titer
+// had none — `SetAxisLimits` logged "axis segments aren't a Titer concept".
+// These pins cover the break model, the display mapping, the figure
+// transform, the script form, the file round-trip, the MCP surface and the
+// off-scale alerts. The figure pins use only pre-existing builders, so on
+// the old tip they fail by assertion (no break drawn); the pure-function
+// pins fail there by the missing module.
+
+const nearBreak = (got: number, want: number, what: string) =>
+  ok(Math.abs(got - want) < 1e-9, `${what}: got ${got}, want ${want}`);
+
+const twoSegBreak: AxisBreak = {
+  segments: 2,
+  style: "|",
+  gapPercent: 5,
+  ranges: [
+    { min: 0, max: 50 },
+    { min: 500, max: 800 },
+  ],
+};
+
+check("B17: sanitizeAxisBreak keeps a valid break, defaults the missing parts, and refuses a bad segment count", () => {
+  deepStrictEqual(
+    sanitizeAxisBreak({ segments: 2, style: "/", gapPercent: 10, ranges: [{ min: 0, max: 50, step: 5 }, { min: 100, max: 200 }] }),
+    { segments: 2, style: "/", gapPercent: 10, ranges: [{ min: 0, max: 50, step: 5 }, { min: 100, max: 200 }] },
+  );
+  deepStrictEqual(sanitizeAxisBreak({ segments: 3 }), {
+    segments: 3,
+    style: "|",
+    gapPercent: DEFAULT_AXIS_BREAK_GAP,
+    ranges: [{}, {}, {}],
+  });
+  // Lenient where the reader is: an unknown style falls back to "|", a gap
+  // outside 0–50 clamps, a backwards range drops to blank.
+  deepStrictEqual(sanitizeAxisBreak({ segments: 2, style: "x", gapPercent: 80, ranges: [{ min: 5, max: 5 }] }), {
+    segments: 2,
+    style: "|",
+    gapPercent: 50,
+    ranges: [{}, {}],
+  });
+  strictEqual(sanitizeAxisBreak({ segments: 4 }), undefined);
+  strictEqual(sanitizeAxisBreak({ segments: 1 }), undefined);
+  strictEqual(sanitizeAxisBreak("two"), undefined);
+  strictEqual(sanitizeAxisBreak(null), undefined);
+});
+
+check("B17: resolveAxisBreak settles explicit ranges, and falls back to the axis limits, the data, or an even split", () => {
+  const explicit = resolveAxisBreak(
+    { segments: 2, style: "|", gapPercent: 5, ranges: [{ min: 0, max: 50 }, { min: 100, max: 200 }] },
+    undefined, undefined, undefined, 0, 200,
+  );
+  deepStrictEqual(explicit, {
+    segments: [
+      { min: 0, max: 50 },
+      { min: 100, max: 200 },
+    ],
+    gapPercent: 5,
+  });
+  // Nothing typed: the outer ends come from the axis limits, the inner
+  // boundary splits the span evenly.
+  const blank = resolveAxisBreak(
+    { segments: 2, style: "|", gapPercent: 5, ranges: [{}, {}] },
+    0, 300, undefined, 0, 300,
+  );
+  ok(blank !== null, "a blank break resolves");
+  nearBreak(blank!.segments[0].min, 0, "blank seg0 min");
+  nearBreak(blank!.segments[0].max, 150, "blank seg0 max");
+  nearBreak(blank!.segments[1].min, 150, "blank seg1 min");
+  nearBreak(blank!.segments[1].max, 300, "blank seg1 max");
+  // One segment typed: the other takes the data's extent past it.
+  const half = resolveAxisBreak(
+    { segments: 2, style: "|", gapPercent: 5, ranges: [{ min: 0, max: 50 }, {}] },
+    undefined, undefined, undefined, 0, 800,
+  );
+  deepStrictEqual(half!.segments, [
+    { min: 0, max: 50 },
+    { min: 50, max: 800 },
+  ]);
+  // Three segments, all explicit; a per-segment step wins over the axis's.
+  const three = resolveAxisBreak(
+    { segments: 3, style: "/", gapPercent: 10, ranges: [{ min: 0, max: 10, step: 2 }, { min: 20, max: 30 }, { min: 40, max: 50 }] },
+    undefined, undefined, 5, 0, 50,
+  );
+  deepStrictEqual(three!.segments, [
+    { min: 0, max: 10, step: 2 },
+    { min: 20, max: 30, step: 5 },
+    { min: 40, max: 50, step: 5 },
+  ]);
+  // Overlapping segments, and no extent at all, resolve to nothing.
+  strictEqual(
+    resolveAxisBreak(
+      { segments: 2, style: "|", gapPercent: 5, ranges: [{ min: 0, max: 150 }, { min: 100, max: 200 }] },
+      undefined, undefined, undefined, 0, 200,
+    ),
+    null,
+  );
+  strictEqual(
+    resolveAxisBreak({ segments: 2, style: "|", gapPercent: 5, ranges: [{}, {}] }, undefined, undefined, undefined, undefined, undefined),
+    null,
+  );
+});
+
+check("B17: the display map compresses each segment onto its share of [0, 1] and leaves the gap unmapped", () => {
+  const resolved = resolveAxisBreak(
+    { segments: 2, style: "|", gapPercent: 5, ranges: [{ min: 0, max: 50 }, { min: 500, max: 800 }] },
+    undefined, undefined, undefined, 0, 800,
+  )!;
+  const display = axisBreakDisplay(resolved);
+  // Spans 50 and 300 of 350: lengths 0.95×50/350 and 0.95×300/350, one 5% gap.
+  nearBreak(display.map(0)!, 0, "map(0)");
+  nearBreak(display.map(50)!, 0.1357142857142857, "map(50)");
+  nearBreak(display.map(500)!, 0.18571428571428572, "map(500)");
+  nearBreak(display.map(800)!, 1, "map(800)");
+  nearBreak(display.map(10)!, 0.027142857142857142, "map(10)");
+  nearBreak(display.map(700)!, 0.7285714285714285, "map(700)");
+  strictEqual(display.map(300), null, "a value in the omitted range maps to nothing");
+  deepStrictEqual(display.gaps, [{ start: 0.1357142857142857, end: 0.18571428571428572 }]);
+  nearBreak(display.clamp(60), 0.1357142857142857, "clamp(60) snaps to the lower gap edge");
+  nearBreak(display.clamp(490), 0.18571428571428572, "clamp(490) snaps to the upper gap edge");
+  nearBreak(display.clamp(-10), 0, "clamp below the first segment");
+  nearBreak(display.clamp(900), 1, "clamp above the last segment");
+});
+
+check("B17: the break ticks are each segment's step grid plus its ends, in display coordinates", () => {
+  const resolved = resolveAxisBreak(
+    { segments: 2, style: "|", gapPercent: 5, ranges: [{ min: 0, max: 50, step: 10 }, { min: 500, max: 800, step: 100 }] },
+    undefined, undefined, undefined, 0, 800,
+  )!;
+  const ticks = axisBreakTicks(resolved);
+  deepStrictEqual(ticks.text, ["0", "10", "20", "30", "40", "50", "500", "600", "700", "800"]);
+  strictEqual(ticks.vals.length, ticks.text.length);
+  nearBreak(ticks.vals[0], 0, "first tick at the display start");
+  nearBreak(ticks.vals[5], 0.1357142857142857, "the 50 tick at the first segment's end");
+  nearBreak(ticks.vals[6], 0.18571428571428572, "the 500 tick at the second segment's start");
+  nearBreak(ticks.vals[9], 1, "last tick at the display end");
+  ok(!ticks.text.includes("300"), "no tick for a value in the omitted range");
+});
+
+check("B17: a break is offered on a numeric value axis only — never a categorical X, a range axis, or a date X", () => {
+  const xy = newGraphOptions("xy-scatter");
+  strictEqual(axisBreakOffered(axisKind("xy-scatter", xy, "x")), true, "an XY scatter's numeric X");
+  strictEqual(axisBreakOffered(axisKind("xy-scatter", xy, "y")), true, "an XY scatter's numeric Y");
+  strictEqual(axisBreakOffered(axisKind("xy-scatter", xy, "x"), { dateAxis: true }), false, "a date X");
+  const individual = newGraphOptions("individual");
+  strictEqual(axisBreakOffered(axisKind("individual", individual, "x")), false, "a column graph's categorical X");
+  strictEqual(axisBreakOffered(axisKind("individual", individual, "y")), true, "a column graph's numeric Y");
+  strictEqual(axisBreakOffered(axisKind("grouped-stacked", newGraphOptions("grouped-stacked"), "y")), false, "a stacked bar's range Y");
+  strictEqual(axisBreakOffered(undefined), false, "no axis at all");
+});
+
+check("B17: applyAxisBreaks remaps a scatter's values, hides the gap point, and marks the break", () => {
+  const fig: GraphFigure = {
+    data: [
+      {
+        type: "scatter",
+        x: [0, 1, 2],
+        y: [10, 300, 700],
+        error_y: { array: [5, 5, 5], arrayminus: [5, 5, 5] },
+      },
+    ],
+    layout: { xaxis: { type: "linear" }, yaxis: { type: "linear" }, plot_bgcolor: "#ffffff" },
+  };
+  const applied = applyAxisBreaks(fig, { ...newGraphOptions("xy-scatter"), yBreak: { ...twoSegBreak } });
+  deepStrictEqual(applied, { x: false, y: true, y2: false });
+  const trace = fig.data[0] as { y: unknown[]; error_y: { array: number[]; arrayminus: number[] } };
+  nearBreak(trace.y[0] as number, 0.027142857142857142, "y 10 remapped");
+  strictEqual(trace.y[1], null, "y 300 in the gap is hidden");
+  nearBreak(trace.y[2] as number, 0.7285714285714285, "y 700 remapped");
+  // The error bars remap with their points, clipped at the segment edge;
+  // the gap point draws no bar.
+  nearBreak(trace.error_y.array[0], 0.01357142857142857, "error above 10");
+  strictEqual(trace.error_y.array[1], 0, "error above the gap point");
+  nearBreak(trace.error_y.array[2], 0.01357142857142854, "error above 700");
+  nearBreak(trace.error_y.arrayminus[0], 0.01357142857142857, "error below 10");
+  const yaxis = fig.layout.yaxis as Record<string, unknown>;
+  deepStrictEqual(yaxis.range, [0, 1]);
+  strictEqual(yaxis.tickmode, "array");
+  ok((yaxis.ticktext as string[]).includes("800"), "the 800 tick reads");
+  ok(!(yaxis.ticktext as string[]).includes("300"), "no 300 tick");
+  const shapes = fig.layout.shapes as Record<string, unknown>[];
+  strictEqual(shapes.length, 5, "one mask band + four spine glyphs");
+  const mask = shapes.find((s) => s.type === "rect")!;
+  strictEqual(mask.fillcolor, "#ffffff");
+  nearBreak(mask.y0 as number, 0.1357142857142857, "mask starts at the gap");
+  nearBreak(mask.y1 as number, 0.18571428571428572, "mask ends at the gap");
+  strictEqual(shapes.filter((s) => s.type === "line").length, 4, "one glyph per spine per style mark");
+});
+
+check("B17: applyAxisBreaks remaps shapes and annotations with the axis, and clamps a bar to the break", () => {
+  const fig: GraphFigure = {
+    data: [{ type: "bar", x: [0, 1, 2], y: [10, 300, 700], width: 0.6 }],
+    layout: {
+      xaxis: { type: "linear" },
+      yaxis: { type: "linear" },
+      plot_bgcolor: "#ffffff",
+      shapes: [{ type: "line", xref: "x", yref: "y", x0: 0, y0: 20, x1: 2, y1: 600 }],
+      annotations: [{ x: 1, y: 30, xref: "x", yref: "y", text: "hi" }],
+    },
+  };
+  applyAxisBreaks(fig, { ...newGraphOptions("xy-scatter"), yBreak: { ...twoSegBreak } });
+  const trace = fig.data[0] as { y: unknown[]; width: number[] };
+  nearBreak(trace.y[0] as number, 0.027142857142857142, "bar 10 remapped");
+  nearBreak(trace.y[1] as number, 0.18571428571428572, "bar 300 clamps to the break's upper edge");
+  nearBreak(trace.y[2] as number, 0.7285714285714285, "bar 700 remapped");
+  // The bar's width is along the categorical X, not the broken Y — it is
+  // not scaled by the Y break.
+  strictEqual(trace.width, 0.6, "a Y break leaves a vertical bar's width alone");
+  const shape = (fig.layout.shapes as Record<string, unknown>[])[0];
+  strictEqual(shape.x0, 0, "the shape's X is untouched");
+  nearBreak(shape.y0 as number, 0.054285714285714284, "the shape's lower end remaps");
+  nearBreak(shape.y1 as number, 0.45714285714285713, "the shape's upper end remaps");
+  const ann = (fig.layout.annotations as Record<string, unknown>[])[0];
+  nearBreak(ann.y as number, 0.08142857142857143, "the annotation remaps with the axis");
+});
+
+check("B17: applyAxisBreaks leaves a log axis, a category axis and a histogram's axis whole", () => {
+  const logFig: GraphFigure = {
+    data: [{ type: "scatter", x: [1, 2], y: [10, 700] }],
+    layout: { xaxis: { type: "linear" }, yaxis: { type: "log" } },
+  };
+  deepStrictEqual(applyAxisBreaks(logFig, { ...newGraphOptions("xy-scatter"), yScale: "log10", yBreak: { ...twoSegBreak } }), {
+    x: false,
+    y: false,
+    y2: false,
+  });
+  deepStrictEqual((logFig.data[0] as { y: number[] }).y, [10, 700], "a log axis keeps its values");
+  const catFig: GraphFigure = {
+    data: [{ type: "bar", x: [0, 1], y: [10, 20] }],
+    layout: { xaxis: { type: "category" }, yaxis: { type: "linear" } },
+  };
+  deepStrictEqual(applyAxisBreaks(catFig, { ...newGraphOptions("individual"), xBreak: { ...twoSegBreak } }), {
+    x: false,
+    y: false,
+    y2: false,
+  });
+  const histFig: GraphFigure = {
+    data: [{ type: "histogram", x: [1, 2, 3, 4] }],
+    layout: { xaxis: { type: "linear" }, yaxis: { type: "linear" } },
+  };
+  deepStrictEqual(applyAxisBreaks(histFig, { ...newGraphOptions("histogram"), xBreak: { ...twoSegBreak } }), {
+    x: false,
+    y: false,
+    y2: false,
+  });
+  // Three segments draw two gaps: two masks and eight glyphs.
+  const threeFig: GraphFigure = {
+    data: [{ type: "scatter", x: [0, 1, 2], y: [5, 25, 45] }],
+    layout: { xaxis: { type: "linear" }, yaxis: { type: "linear" }, plot_bgcolor: "#ffffff" },
+  };
+  deepStrictEqual(
+    applyAxisBreaks(threeFig, {
+      ...newGraphOptions("xy-scatter"),
+      yBreak: { segments: 3, style: "/", gapPercent: 6, ranges: [{ min: 0, max: 10 }, { min: 20, max: 30 }, { min: 40, max: 50 }] },
+    }),
+    { x: false, y: true, y2: false },
+  );
+  strictEqual((threeFig.layout.shapes as unknown[]).length, 6, "two masks + four slash glyphs (one per spine per gap)");
+});
+
+check("B17: a headless XY scatter with a Two-segment Y break draws the break, hides the gap point, and keeps the X whole", async () => {
+  const noRun = async (): Promise<never> => {
+    throw new Error("no analysis should run for an unlinked graph");
+  };
+  const table: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "Doses",
+    parentId: null,
+    tableType: "xy",
+    data: {
+      columns: ["Title", "X", "Y1"],
+      rows: [
+        ["r1", "0", "10"],
+        ["r2", "1", "20"],
+        ["r3", "2", "30"],
+        ["r4", "3", "300"],
+        ["r5", "4", "700"],
+      ],
+    },
+  };
+  const graph: ProjectNode = {
+    id: "g1",
+    type: "graph",
+    name: "Scatter",
+    parentId: "t1",
+    graphType: "xy-scatter",
+    graphOptions: { ...newGraphOptions("xy-scatter"), yBreak: { ...twoSegBreak } },
+  };
+  const { figure } = await buildGraphFigure(graph, { t1: table, g1: graph }, { run: noRun });
+  ok(figure, "the graph builds");
+  const yaxis = figure!.layout.yaxis as Record<string, unknown>;
+  deepStrictEqual(yaxis.range, [0, 1], "the Y axis is the compressed display axis");
+  ok((yaxis.ticktext as string[]).includes("800"), "the 800 tick reads");
+  ok(!(yaxis.ticktext as string[]).includes("300"), "no tick in the omitted range");
+  const shapes = figure!.layout.shapes as Record<string, unknown>[];
+  strictEqual(shapes.length, 5, "one mask band + four spine glyphs");
+  const trace = figure!.data[0] as { y: unknown[] };
+  nearBreak(trace.y[0] as number, 0.027142857142857142, "y 10 remapped");
+  strictEqual(trace.y[3], null, "y 300 in the gap is hidden");
+  nearBreak(trace.y[4] as number, 0.7285714285714285, "y 700 remapped");
+  const xaxis = figure!.layout.xaxis as Record<string, unknown>;
+  ok(xaxis.range === undefined || (xaxis.range as number[])[0] !== 0 || (xaxis.range as number[])[1] !== 1, "the X axis stays whole");
+});
+
+check("B17: a headless XY scatter with a Two-segment X break remaps X, and a column graph's categorical X takes no break", async () => {
+  const noRun = async (): Promise<never> => {
+    throw new Error("no analysis should run for an unlinked graph");
+  };
+  const table: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "Doses",
+    parentId: null,
+    tableType: "xy",
+    data: {
+      columns: ["Title", "X", "Y1"],
+      rows: [
+        ["r1", "0", "10"],
+        ["r2", "1", "20"],
+        ["r3", "2", "30"],
+        ["r4", "3", "40"],
+        ["r5", "4", "50"],
+      ],
+    },
+  };
+  const xBreak: AxisBreak = { segments: 2, style: "/", gapPercent: 5, ranges: [{ min: 0, max: 2 }, { min: 3, max: 4 }] };
+  const graph: ProjectNode = {
+    id: "g1",
+    type: "graph",
+    name: "Scatter",
+    parentId: "t1",
+    graphType: "xy-scatter",
+    graphOptions: { ...newGraphOptions("xy-scatter"), xBreak: { ...xBreak } },
+  };
+  const { figure } = await buildGraphFigure(graph, { t1: table, g1: graph }, { run: noRun });
+  ok(figure, "the graph builds");
+  const xaxis = figure!.layout.xaxis as Record<string, unknown>;
+  deepStrictEqual(xaxis.range, [0, 1], "the X axis is the compressed display axis");
+  ok((xaxis.ticktext as string[]).includes("4"), "the 4 tick reads");
+  ok(!(xaxis.ticktext as string[]).includes("2.5"), "no tick in the omitted range");
+  const trace = figure!.data[0] as { x: unknown[] };
+  nearBreak(trace.x[0] as number, 0, "x 0 remapped");
+  nearBreak(trace.x[2] as number, 0.6333333333333333, "x 2 remapped");
+  nearBreak(trace.x[3] as number, 0.6833333333333333, "x 3 remapped");
+  nearBreak(trace.x[4] as number, 1, "x 4 remapped");
+  // The same break on a column graph's X is categorical — nothing draws.
+  const colTableNode: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "Assay",
+    parentId: null,
+    tableType: "column",
+    data: {
+      columns: ["Title", "Control", "Treated"],
+      rows: [
+        ["r1", "10", "15"],
+        ["r2", "20", "25"],
+        ["r3", "30", "35"],
+      ],
+    },
+  };
+  const colGraph: ProjectNode = {
+    id: "g1",
+    type: "graph",
+    name: "Points",
+    parentId: "t1",
+    graphType: "individual",
+    graphOptions: { ...newGraphOptions("individual"), xBreak: { ...xBreak } },
+  };
+  const col = await buildGraphFigure(colGraph, { t1: colTableNode, g1: colGraph }, { run: noRun });
+  ok(col.figure, "the column graph builds");
+  const colX = col.figure!.layout.xaxis as Record<string, unknown>;
+  ok(colX.range === undefined || (colX.range as number[])[0] !== 0 || (colX.range as number[])[1] !== 1, "the categorical X stays whole");
+  strictEqual((col.figure!.layout.shapes as unknown[] | undefined)?.length ?? 0, 0, "no break marks on a categorical axis");
+  // …while its numeric Y does break.
+  const colY: ProjectNode = {
+    ...colGraph,
+    graphOptions: {
+      ...newGraphOptions("individual"),
+      yBreak: { segments: 2, style: "|", gapPercent: 5, ranges: [{ min: 0, max: 12 }, { min: 28, max: 40 }] },
+    },
+  };
+  const colYFig = await buildGraphFigure(colY, { t1: colTableNode, g1: colY }, { run: noRun });
+  ok(colYFig.figure, "the column graph builds with a Y break");
+  deepStrictEqual((colYFig.figure!.layout.yaxis as Record<string, unknown>).range, [0, 1], "the Y axis breaks");
+  strictEqual((colYFig.figure!.layout.shapes as unknown[]).length, 5, "one mask band + four spine glyphs");
+  // data[0] is the center line (its mean, 20, sits in the gap and is
+  // hidden); the points trace is the one with three y values.
+  const first = colYFig.figure!.data.find(
+    (t) => Array.isArray((t as { y?: unknown }).y) && ((t as { y: unknown[] }).y.length === 3),
+  ) as { y: unknown[] } | undefined;
+  ok(first, "the points trace is present");
+  nearBreak(first!.y[0] as number, 0.3958333333333333, "Control 10 remapped");
+  strictEqual(first!.y[1], null, "Control 20 in the gap is hidden");
+  nearBreak(first!.y[2] as number, 0.6041666666666666, "Control 30 remapped");
+});
+
+check("B17: SetAxisLimits with a segment argument breaks the axis instead of logging that segments aren't a Titer concept", () => {
+  const result = runScript(
+    scriptDoc(),
+    "GoTo G, 1\nSetAxisLimits Y, 0, 50, 10, 0\nSetAxisLimits Y, 500, 800, 10, 1",
+  );
+  strictEqual(result.stopped, false);
+  deepStrictEqual(result.doc.nodes.g1.graphOptions!.yBreak, {
+    segments: 2,
+    style: "|",
+    gapPercent: DEFAULT_AXIS_BREAK_GAP,
+    ranges: [
+      { min: 0, max: 50, step: 10 },
+      { min: 500, max: 800, step: 10 },
+    ],
+  });
+  strictEqual(result.doc.nodes.g1.graphOptions!.yMin, undefined, "the whole-axis limits are untouched");
+  ok(!scriptLog(result).includes("aren't a Titer concept"), scriptLog(result));
+  // A third segment grows the break to three.
+  const three = runScript(scriptDoc(), "GoTo G, 1\nSetAxisLimits Y, 0, 50, 10, 0\nSetAxisLimits Y, 500, 800, 10, 2");
+  strictEqual(three.stopped, false);
+  strictEqual(three.doc.nodes.g1.graphOptions!.yBreak!.segments, 3);
+  strictEqual(three.doc.nodes.g1.graphOptions!.yBreak!.ranges[2].min, 500);
+  strictEqual(three.doc.nodes.g1.graphOptions!.yBreak!.ranges[0].min, 0, "the first segment survives the growth");
+  // Without a segment the old whole-axis form is unchanged.
+  const whole = runScript(scriptDoc(), "GoTo G, 1\nSetAxisLimits Y, 0, 100, 10");
+  strictEqual(whole.stopped, false);
+  strictEqual(whole.doc.nodes.g1.graphOptions!.yMin, 0);
+  strictEqual(whole.doc.nodes.g1.graphOptions!.yMax, 100);
+  strictEqual(whole.doc.nodes.g1.graphOptions!.yBreak, undefined);
+  // A segment outside 0–2 stops the run, and Prism's own "segment 0 top"
+  // form is refused with the shape to use.
+  const bad = runScript(scriptDoc(), "GoTo G, 1\nSetAxisLimits Y, 0, 50, 10, 3");
+  strictEqual(bad.stopped, true);
+  ok(scriptLog(bad).includes("segment must be 0, 1 or 2"), scriptLog(bad));
+  const native = runScript(scriptDoc(), "GoTo G, 1\nSetAxisLimits Y segment 0 top 200");
+  strictEqual(native.stopped, true);
+  ok(scriptLog(native).includes("segment 0 top 200"), scriptLog(native));
+});
+
+check("B17: an axis break round-trips through the project file, and a broken one is dropped", () => {
+  const breakOptions: GraphOptions = {
+    ...graph.graphOptions!,
+    yBreak: { segments: 2, style: "/", gapPercent: 10, ranges: [{ min: 0, max: 50 }, { min: 500, max: 800 }] },
+  };
+  const withBreak: ProjectFilePayload = {
+    ...payload,
+    nodes: {
+      ...payload.nodes,
+      g1: { ...graph, graphOptions: breakOptions },
+    },
+  };
+  const reread = read(serializeProjectFile(withBreak));
+  deepStrictEqual(reread.project.nodes.g1.graphOptions!.yBreak, {
+    segments: 2,
+    style: "/",
+    gapPercent: 10,
+    ranges: [{ min: 0, max: 50 }, { min: 500, max: 800 }],
+  });
+  // A gap over 50 clamps on read; a segment count outside 2–3 drops.
+  const clamped = JSON.parse(serializeProjectFile(withBreak)) as { project: Record<string, unknown> };
+  const nodes = clamped.project.nodes as Record<string, { graphOptions: Record<string, unknown> }>;
+  nodes.g1.graphOptions.yBreak = { segments: 2, style: "|", gapPercent: 80, ranges: [{ min: 0, max: 50 }] };
+  strictEqual((read(JSON.stringify(clamped)).project.nodes.g1.graphOptions!.yBreak as { gapPercent: number }).gapPercent, 50);
+  nodes.g1.graphOptions.yBreak = { segments: 5, style: "|", gapPercent: 5, ranges: [] };
+  strictEqual(read(JSON.stringify(clamped)).project.nodes.g1.graphOptions!.yBreak, undefined);
+});
+
+check("B17 (MCP): update-graph accepts an axis break and refuses a bad segment count", async () => {
+  const harness = mcpLaggingHarness(true);
+  harness.dispatch({
+    type: "create",
+    node: { id: "t2", type: "table", name: "Doses", parentId: null, tableType: "xy", data: { columns: ["Title", "X", "Y1"], rows: [[null, "1", "2"]] } },
+  });
+  harness.dispatch({
+    type: "create",
+    node: { id: "g1", type: "graph", name: "Scatter", parentId: "t2", graphType: "xy-scatter", graphOptions: newGraphOptions("xy-scatter") },
+  });
+  harness.sync();
+  await harness.run("job-b17-ok", "update-graph", {
+    graph_id: "g1",
+    options: { yBreak: { segments: 2, style: "/", gapPercent: 10, ranges: [{ min: 0, max: 50 }, { min: 500, max: 800 }] } },
+  });
+  deepStrictEqual(harness.state().nodes.g1.graphOptions?.yBreak, {
+    segments: 2,
+    style: "/",
+    gapPercent: 10,
+    ranges: [{ min: 0, max: 50 }, { min: 500, max: 800 }],
+  });
+  await rejects(
+    harness.run("job-b17-bad", "update-graph", { graph_id: "g1", options: { yBreak: { segments: 5 } } }),
+    /segments: 2 or 3/,
+  );
+});
+
+check("B17: a point in an omitted range counts as off scale; a point inside a segment does not", () => {
+  const brk: AxisBreak = { segments: 2, style: "|", gapPercent: 5, ranges: [{ min: 0, max: 50 }, { min: 500, max: 800 }] };
+  strictEqual(offScaleCount([{ x: [1], y: [300] }], undefined, undefined, undefined, undefined, undefined, brk), 1);
+  strictEqual(offScaleCount([{ x: [1], y: [10] }], undefined, undefined, undefined, undefined, undefined, brk), 0);
+  strictEqual(offScaleCount([{ x: [1], y: [700] }], undefined, undefined, undefined, undefined, undefined, brk), 0);
+  strictEqual(offScaleCount([{ x: [1], y: [900] }], undefined, undefined, undefined, undefined, undefined, brk), 1);
+  deepStrictEqual(
+    graphAlertsFor([{ x: [1], y: [300] }], { error: "none", yBreak: { ...brk } }, "xy-scatter"),
+    ["1 point falls outside the axes."],
+  );
+  // Without a break the old whole-axis behaviour is unchanged.
+  strictEqual(offScaleCount([{ x: [1, 2, 3], y: [1, 2, 3] }], 0, 10, 0, 10), 0);
+  strictEqual(offScaleCount([{ x: [1, 20], y: [1, 2] }], 0, 10), 1);
 });
 
 

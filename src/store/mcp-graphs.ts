@@ -28,6 +28,7 @@
 // `src/lib/multi-table.ts`), and `titer_update_graph` takes them to
 // change a graph's sources.
 import { GRAPH_OPTIONS_BY_TABLE, FLOW_GRAPH_OPTIONS, newGraphOptions } from "../views/graphs";
+import { sanitizeAxisBreak } from "../views/graphs/axis-breaks";
 import { isFlowGraphType } from "../views/graphs/flow-plots";
 import { isFlowEnabled } from "../flow/feature-flag";
 import { readFlowSample, type FlowSampleRef } from "../flow/sample";
@@ -72,6 +73,7 @@ import {
   PALETTE_KINDS,
   REF_LABEL_PLACES,
   type ArrangeOp,
+  type AxisBreak,
   type AxisNumberFormat,
   type DrawingObject,
   type FigureGrid,
@@ -386,6 +388,11 @@ const GRAPH_OPTION_KEYS = [
   "points",
   "legend",
   "note",
+  // B17: an axis break, as the tool spells it — { segments, style?,
+  // gapPercent?, ranges? } (see validatedAxisBreak).
+  "xBreak",
+  "yBreak",
+  "y2Break",
 ].sort();
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -487,6 +494,21 @@ function validatedPlace(job: McpJob, name: string, value: unknown): { x: number;
   if (!isPlainObject(value) || !isFiniteNumber(value.x) || !isFiniteNumber(value.y))
     throw jobErr(job, `“${name}” must be { x, y } numbers.`);
   return { x: value.x, y: value.y };
+}
+
+/** An axis break as the tool spells it (B17): `{ segments, style?,
+ *  gapPercent?, ranges? }` — 2 or 3 segments, a style of `|`, `/` or
+ *  `\`, a gap of 0–50% of the axis, and one `{ min?, max?, step? }` range
+ *  per segment (blank ends resolve from the axis limits or the plotted
+ *  data). Anything else is refused, naming the shape. */
+function validatedAxisBreak(job: McpJob, key: string, value: unknown): AxisBreak {
+  const brk = sanitizeAxisBreak(value);
+  if (!brk)
+    throw jobErr(
+      job,
+      `option “${key}” must be { segments: 2 or 3, style?: "|" | "/" | "\\", gapPercent?: 0–50, ranges?: [{ min?, max?, step? }] } — got ${JSON.stringify(value)}.`,
+    );
+  return brk;
 }
 
 /** An axis number format as the tool spells it: `{ format, decimals? }`
@@ -656,6 +678,8 @@ function validateGraphOptions(
       options[key] = value;
     } else if (key === "refLines") {
       options[key] = validatedRefLines(job, value);
+    } else if (key === "xBreak" || key === "yBreak" || key === "y2Break") {
+      options[key] = validatedAxisBreak(job, key, value);
     } else if (key === "palette") {
       options[key] = validatedPalette(job, value);
     } else if (key === "series") {
