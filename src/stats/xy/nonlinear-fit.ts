@@ -1484,11 +1484,18 @@ export function modelSpec(
     // ~1e-13. The older models keep the default, so their pinned numbers
     // do not move. Half-life is null (NA) when the fitted K ≤ 0 — a
     // negative half-life is meaningless — and the runner notes it.
-    case "one-phase-decay":
+    case "one-phase-decay": {
       // Y = (Y0 − Plateau)·exp(−K·X) + Plateau.
+      const expr = "(Y0-Plateau)*exp(-K*x)+Plateau";
+      // If the first response equals the plateau, the initial derivative
+      // in K is zero. Project onto a trial decay to start away from that
+      // singularity, using the observed X span to set the trial rate.
+      const retryStart =
+        "list(Y0=local({e<-exp(-x/diff(range(x)));sum(y*e)/sum(e^2)}),Plateau=min(y),K=1/diff(range(x)))";
       return {
         kind: "nls",
-        fit: "m<-nls(y~(Y0-Plateau)*exp(-K*x)+Plateau,start=list(Y0=y[which.min(x)],Plateau=min(y),K=0.5),algorithm=\"port\")",
+        fit: `m<-nls(y~${expr},start=list(Y0=y[which.min(x)],Plateau=min(y),K=0.5),algorithm="port")`,
+        retryFits: [{ fit: `m<-${nls200(expr, retryStart)}`, method: "range-scaled decay start" }],
         terms: ["Y0", "Plateau", "K"],
         derived: [
           overK("Half-life", "log(2)"),
@@ -1498,6 +1505,7 @@ export function modelSpec(
         curveFn:
           'g<-function(xv,p) (p[["Y0"]]-p[["Plateau"]])*exp(-p[["K"]]*xv)+p[["Plateau"]]',
       };
+    }
     case "two-phase-decay":
       // Y = Plateau + Span1·exp(−K1·X) + Span2·exp(−K2·X).
       return {

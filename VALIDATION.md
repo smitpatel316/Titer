@@ -226,10 +226,16 @@ The numerical harness matches the owning analysis and dataset UID, runs the impo
 parameters, and compares Prism's primary fit. It counts alternate-model results
 separately. The recheck matched **940/940 compared values** across four files,
 including 90 accepted by the existing residual-sum-of-squares comparison.
-It found **41 fit errors, 25 primary datasets whose analyses did not import,
+It found **39 fit errors, 25 primary datasets whose analyses did not import,
 and 72 alternate-model fits outside this comparison**. These counts use the
 updated identity and primary-model rules, so they are distinct from the historical
 counts above. The standalone converter verified **510/510** structural and cell checks.
+
+A separate one-phase decay check recovered two fixed-plateau fits from the
+public `one-phase-decay-zenodo-21936291.prism` fixture. Its estimates of
+Y0, K, and Plateau matched Prism within 0.00003 absolute. The two remaining
+decay failures had a constant response or only a single nonzero response
+followed by zeros.
 
 ### Suite totals after (g)
 

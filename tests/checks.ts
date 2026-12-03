@@ -41606,6 +41606,27 @@ check("prism-transform-input: a regression uses the saved Transform result rathe
   ok(!Object.values(orphan.project.nodes).some((n) => n.analysisType === "linear-regression"));
 });
 
+check("prism-decay-start: a zero first response does not prevent a fixed-plateau decay fit", async () => {
+  const xs = [0.25, 0.5, 0.75, 1, 1.25, 1.75, 3, 4, 5];
+  const ys = [0, 0.96, 0.79, 0.62, 0, 0, 0, 0, 0];
+  const table: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: xs.map((x, i) => [null, String(x), String(ys[i])]),
+  };
+  const params = { model: "one-phase-decay", fixed: { Plateau: 0 } } as const;
+  const result = await runAnalysis("nonlinear-regression", table, params);
+  if ("error" in result) throw new Error(result.error);
+  const parameter = (name: string) => result.coefficients?.find((coefficient) => coefficient.term === name)?.estimate;
+  // Independent scalar minimization over K, with Y0 solved by least squares for each K.
+  ok(Math.abs((parameter("K") ?? NaN) - 0.63503028) < 5e-5, `K: ${parameter("K")}`);
+  ok(Math.abs((parameter("Y0") ?? NaN) - 0.66954066) < 5e-5, `Y0: ${parameter("Y0")}`);
+  strictEqual(parameter("Plateau"), 0);
+  const flat = await runAnalysis("nonlinear-regression", {
+    ...table, rows: xs.map((x) => [null, String(x), "0"]),
+  }, params);
+  ok("error" in flat, "a constant zero response has no estimable decay rate");
+});
+
 check("prism-transform-input: regression uses all replicates in the pinned dataset only", async () => {
   const { project } = await convertPrism(
     new Uint8Array(readFileSync(new URL("./testdata/prism/prism2R-demo_dataset.prism", import.meta.url))),
