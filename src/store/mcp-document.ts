@@ -499,6 +499,7 @@ export async function executeMergeProject(
     { nodes: state.nodes, rootOrder: state.rootOrder, childOrder: state.childOrder, activeNodeId: state.activeNodeId },
     incoming,
     sourceName,
+    args.path,
   );
   deps.mergeProject({
     nodes: merged.nodes,
@@ -516,7 +517,8 @@ export async function executeMergeProject(
       merged_graphs: report.graphs.length,
       merged_figures: report.figures.length,
       merged_info_sheets: report.infoSheets.length,
-      merged: [...report.tables, ...report.analyses, ...report.graphs, ...report.figures, ...report.infoSheets],
+      merged_samples: report.samples.length,
+      merged: [...report.tables, ...report.analyses, ...report.graphs, ...report.figures, ...report.infoSheets, ...report.samples],
       renamed: report.renamed,
       skipped: report.skipped,
       dropped: report.dropped,

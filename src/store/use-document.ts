@@ -2671,6 +2671,7 @@ export function useDocument() {
     },
     sourceName: string,
     warnings: string[] = [],
+    sourceProjectPath?: string,
   ): void => {
     // A converted Prism file can come back with no sheets at all (the .hlx
     // and .pzfx readers refuse empties themselves, in `mergeProjectFile`):
@@ -2685,6 +2686,7 @@ export function useDocument() {
       { nodes: s.nodes, rootOrder: s.rootOrder, childOrder: s.childOrder, activeNodeId: s.activeNodeId },
       incoming,
       sourceName,
+      sourceProjectPath,
     );
     latest.current.mergeProject({
       nodes: merged.nodes,
@@ -2783,7 +2785,7 @@ export function useDocument() {
       report();
       return native.alert("Couldn't Merge File", parsed.error, "error");
     }
-    return mergeProjectContent(parsed.project, name, parsed.issues.map((i) => i.message));
+    return mergeProjectContent(parsed.project, name, parsed.issues.map((i) => i.message), path);
   };
 
   /** File ▸ Merge…: pick a project file (`.hlx`, `.pzt`, `.prism` or

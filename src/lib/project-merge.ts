@@ -6,6 +6,7 @@
 // The store's `mergeProject` action applies the result as one undo step.
 
 import { MAX_INFO_SHEETS } from "./info-sheets";
+import { joinFilePath, parentDir } from "./paths";
 import { GRAPH_ANALYSIS_ID_KEYS } from "./template";
 import type { GraphOptions, NodeType, ProjectNode } from "../store/types";
 
@@ -28,6 +29,7 @@ export interface MergeReport {
   graphs: string[];
   figures: string[];
   infoSheets: string[];
+  samples: string[];
   /** A sheet whose `* ` name was itself taken, and the numbered name it
    *  took instead. The asterisk prefix alone is not a rename — every
    *  merged sheet gets it, by Prism's rule. */
@@ -90,6 +92,14 @@ const remapGraphOptionsForMerge = (
       dropped.push(id);
     }
   }
+  if (next.sigAnalysisIds) {
+    next.sigAnalysisIds = next.sigAnalysisIds.filter((id) => {
+      if (idMap[id]) return true;
+      dropped.push(id);
+      return false;
+    }).map((id) => idMap[id]);
+    if (next.sigAnalysisIds.length === 0) delete next.sigAnalysisIds;
+  }
   return { options: next, dropped };
 };
 
@@ -104,7 +114,12 @@ const remapGraphOptionsForMerge = (
  * incoming infos, current figures + incoming figures, orphans last.
  * Neither input is mutated.
  */
-export function mergeProjects(current: MergeInput, incoming: MergeInput, sourceName: string): MergeResult {
+export function mergeProjects(
+  current: MergeInput,
+  incoming: MergeInput,
+  sourceName: string,
+  sourceProjectPath?: string,
+): MergeResult {
   const nodes: Record<string, ProjectNode> = { ...current.nodes };
   const childOrder: Record<string, string[]> = {};
   for (const [pid, ids] of Object.entries(current.childOrder)) childOrder[pid] = [...ids];
@@ -116,20 +131,19 @@ export function mergeProjects(current: MergeInput, incoming: MergeInput, sourceN
     graphs: [],
     figures: [],
     infoSheets: [],
+    samples: [],
     renamed: [],
     skipped: [],
     dropped: [],
   };
-  const byKind = (type: NodeType): string[] =>
-    type === "table"
-      ? report.tables
-      : type === "analysis"
-        ? report.analyses
-        : type === "graph"
-          ? report.graphs
-          : type === "figure"
-            ? report.figures
-            : report.infoSheets;
+  const byKind: Record<NodeType, string[]> = {
+    table: report.tables,
+    analysis: report.analyses,
+    graph: report.graphs,
+    figure: report.figures,
+    info: report.infoSheets,
+    sample: report.samples,
+  };
 
   // Pass 1 — ids and names for every incoming sheet, before any link is
   // remapped (a graph's link may point at an analysis processed later).
@@ -137,8 +151,9 @@ export function mergeProjects(current: MergeInput, incoming: MergeInput, sourceN
   // it, so two sheets sharing a name resolve in file order.
   const takenIds = new Set<string>([...Object.keys(current.nodes), ...Object.keys(incoming.nodes)]);
   const takenNames = new Set<string>(Object.values(current.nodes).map((n) => n.name));
-  const idMap: Record<string, string> = {};
-  const newNames: Record<string, string> = {};
+  const idMap: Record<string, string> = Object.create(null);
+  const newNames: Record<string, string> = Object.create(null);
+  const sampleIds = new Map<string, string>();
   const infoCap = Object.values(current.nodes).filter((n) => n.type === "info").length;
   let infosMerged = 0;
   const skippedIds = new Set<string>();
@@ -147,7 +162,7 @@ export function mergeProjects(current: MergeInput, incoming: MergeInput, sourceN
     const node = incoming.nodes[id];
     if (!node || node.parentId !== null) continue;
     visitOrder.push(node);
-    if (node.type === "table") {
+    if (node.type === "table" || node.type === "sample") {
       for (const childId of incoming.childOrder[id] ?? []) {
         const child = incoming.nodes[childId];
         if (child && child.parentId === id) visitOrder.push(child);
@@ -164,6 +179,10 @@ export function mergeProjects(current: MergeInput, incoming: MergeInput, sourceN
       continue;
     }
     idMap[node.id] = genMergeId(node.type, takenIds);
+    if (node.type === "sample") {
+      sampleIds.set(node.id, idMap[node.id]);
+      if (node.flowSample) sampleIds.set(node.flowSample.sampleId, idMap[node.id]);
+    }
     const { name, renamed } = mergeName(node.name, takenNames);
     newNames[node.id] = name;
     if (renamed) report.renamed.push({ from: node.name, to: name });
@@ -177,10 +196,12 @@ export function mergeProjects(current: MergeInput, incoming: MergeInput, sourceN
   const mergedTables: string[] = [];
   const mergedInfos: string[] = [];
   const mergedFigures: string[] = [];
+  const mergedSamples: string[] = [];
   const mergedOrphans: string[] = [];
+  const sourceFolder = sourceProjectPath ? parentDir(sourceProjectPath) : "";
   for (const node of visitOrder) {
     if (skippedIds.has(node.id)) continue;
-    if (node.type !== "table" && node.type !== "info" && node.type !== "figure" && node.parentId === null && !node.orphaned) {
+    if ((node.type === "analysis" || node.type === "graph") && node.parentId === null && !node.orphaned) {
       // A root analysis that isn't orphaned has no table to belong to.
       skippedIds.add(node.id);
       report.skipped.push({ name: node.name, reason: "its table isn't in the file" });
@@ -213,8 +234,34 @@ export function mergeProjects(current: MergeInput, incoming: MergeInput, sourceN
         );
       }
     }
-    if (node.graphOptions) {
-      const { options, dropped } = remapGraphOptionsForMerge(node.graphOptions, idMap);
+    if (copy.flowSample) {
+      copy.flowSample.sampleId = copy.id;
+      const path = copy.flowSample.sourcePath;
+      if (sourceFolder && path && !/^(?:[/\\]|[a-z]:)/i.test(path)) {
+        copy.flowSample.sourcePath = joinFilePath(sourceFolder, path);
+      }
+    }
+    if (copy.flowSourceSampleIds) {
+      const sources = copy.flowSourceSampleIds.flatMap((id) => {
+        const mapped = sampleIds.get(id);
+        if (mapped) return [mapped];
+        report.dropped.push(`“${copy.name}” — dropped its link to sample “${id}” (it isn't in the file).`);
+        return [];
+      });
+      if (sources.length) copy.flowSourceSampleIds = sources;
+      else delete copy.flowSourceSampleIds;
+    }
+    if (copy.graphOptions) {
+      const { options, dropped } = remapGraphOptionsForMerge(copy.graphOptions, idMap);
+      if (options?.flowSampleId) {
+        const from = options.flowSampleId;
+        const sampleId = sampleIds.get(from);
+        if (sampleId) options.flowSampleId = sampleId;
+        else {
+          delete options.flowSampleId;
+          report.dropped.push(`“${copy.name}” — dropped its link to sample “${from}” (it isn't in the file).`);
+        }
+      }
       copy.graphOptions = options;
       for (const missing of dropped) {
         report.dropped.push(
@@ -222,8 +269,9 @@ export function mergeProjects(current: MergeInput, incoming: MergeInput, sourceN
         );
       }
     }
-    if (node.panels) {
-      const panels = node.panels.flatMap((panel) => {
+    if (copy.panels) {
+      const panels = copy.panels.flatMap((panel) => {
+        if (panel.kind === "blank" || panel.kind === "image") return [panel];
         if (idMap[panel.graphId]) return [{ ...panel, graphId: idMap[panel.graphId] }];
         report.dropped.push(
           `“${copy.name}” — dropped the panel for graph “${panel.graphName ?? panel.graphId}” (it isn't in the file).`,
@@ -233,9 +281,9 @@ export function mergeProjects(current: MergeInput, incoming: MergeInput, sourceN
       copy.panels = panels;
     }
     nodes[copy.id] = copy;
-    byKind(copy.type).push(copy.name);
-    if (copy.type === "table") {
-      mergedTables.push(copy.id);
+    byKind[copy.type].push(copy.name);
+    if (copy.type === "table" || copy.type === "sample") {
+      (copy.type === "table" ? mergedTables : mergedSamples).push(copy.id);
       childOrder[copy.id] = (incoming.childOrder[node.id] ?? [])
         .filter((childId) => idMap[childId] && !skippedIds.has(childId))
         .map((childId) => idMap[childId]);
@@ -244,7 +292,7 @@ export function mergeProjects(current: MergeInput, incoming: MergeInput, sourceN
     else if (copy.type === "analysis" && copy.parentId === null) mergedOrphans.push(copy.id);
   }
 
-  const rootOf = (type: "table" | "info" | "figure" | "analysis") =>
+  const rootOf = (type: NodeType) =>
     current.rootOrder.filter((id) => current.nodes[id]?.type === type);
   // Root analyses are the orphaned ones (a live analysis belongs to a table).
   const rootOrder = [
@@ -254,6 +302,8 @@ export function mergeProjects(current: MergeInput, incoming: MergeInput, sourceN
     ...mergedInfos,
     ...rootOf("figure"),
     ...mergedFigures,
+    ...rootOf("sample"),
+    ...mergedSamples,
     ...rootOf("analysis"),
     ...mergedOrphans,
   ];
@@ -265,7 +315,7 @@ export function mergeProjects(current: MergeInput, incoming: MergeInput, sourceN
  *  skipped, or dropped — and why. */
 export function formatMergeReport(report: MergeReport): string {
   const total =
-    report.tables.length + report.analyses.length + report.graphs.length + report.figures.length + report.infoSheets.length;
+    report.tables.length + report.analyses.length + report.graphs.length + report.figures.length + report.infoSheets.length + report.samples.length;
   const lines = [
     `Merged ${total} sheet${total === 1 ? "" : "s"} from “${report.sourceName}”:`,
     ...report.tables.map((n) => `• ${n}`),
@@ -273,6 +323,7 @@ export function formatMergeReport(report: MergeReport): string {
     ...report.graphs.map((n) => `• ${n}`),
     ...report.figures.map((n) => `• ${n}`),
     ...report.infoSheets.map((n) => `• ${n}`),
+    ...report.samples.map((n) => `• ${n}`),
   ];
   if (report.renamed.length) {
     lines.push("", "Renamed to avoid a duplicate name:", ...report.renamed.map((r) => `• “${r.from}” → “${r.to}”`));

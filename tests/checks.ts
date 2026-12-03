@@ -3528,6 +3528,60 @@ check("merging a project appends its sheets with Prism's asterisk and keeps ever
   ok(lines.some((l) => l.includes("Dropped links:")), "the notice has a dropped-links section");
 });
 
+check("merge-sweep: figures retain embedded images and blank panels", () => {
+  const incoming = mergeIncoming();
+  const figure = incoming.nodes.sf1;
+  const panel = { ...figure.panels![0], graphId: "" };
+  const image = { ...panel, kind: "image" as const, imageData: "data:image/png;base64,AA==", imageName: "example.png" };
+  const blank = { ...panel, kind: "blank" as const, col: 1 };
+  figure.panels = [image, blank];
+  const merged = mergeProjects(mergeCurrent(), incoming, "Other.hlx");
+  deepStrictEqual(Object.values(merged.nodes).find((node) => node.name === "* Layout 1")?.panels, [image, blank]);
+  ok(!merged.report.dropped.some((message) => message.includes("Layout 1")));
+});
+
+check("merge-sweep: graph significance lists point to the merged analyses", () => {
+  const incoming = mergeIncoming();
+  incoming.nodes.sg1.graphOptions!.sigAnalysisIds = ["sa1", "not-in-file"];
+  const merged = mergeProjects(mergeCurrent(), incoming, "Other.hlx");
+  const analysis = Object.values(merged.nodes).find((node) => node.name === "* t test");
+  const graph = Object.values(merged.nodes).find((node) => node.name === "* Individual values");
+  deepStrictEqual(graph?.graphOptions?.sigAnalysisIds, [analysis?.id]);
+  ok(merged.report.dropped.some((message) => message.includes("not-in-file")));
+});
+
+check("merge-sweep: existing flow sheets stay visible and incoming sample links are remapped", () => {
+  const current = mergeCurrent();
+  current.nodes.existingSample = { id: "existingSample", parentId: null, type: "sample", name: "Existing sample" };
+  current.rootOrder.push("existingSample");
+  const incoming = mergeIncoming();
+  incoming.nodes.flow = {
+    id: "flow", parentId: null, type: "sample", name: "Incoming sample",
+    flowSample: { sampleId: "events", sourcePath: "data/sample.fcs", sourceKind: "fcs", name: "Incoming sample", eventCount: 4, parameters: [] },
+  };
+  incoming.nodes.flowPlot = {
+    id: "flowPlot", parentId: "flow", type: "graph", name: "Flow chart",
+    graphType: "flow-histogram",
+    graphOptions: { ...newGraphOptions("flow-histogram"), flowSampleId: "events" },
+  };
+  incoming.nodes.t1.flowSourceSampleIds = ["flow"];
+  incoming.rootOrder.push("flow");
+  incoming.childOrder.flow = ["flowPlot"];
+  const merged = mergeProjects(current, incoming, "Other.hlx", "/project/Other.hlx");
+  ok(merged.rootOrder.includes("existingSample"));
+  const sample = Object.values(merged.nodes).find((node) => node.name === "* Incoming sample");
+  const graph = Object.values(merged.nodes).find((node) => node.name === "* Flow chart");
+  ok(sample && graph);
+  ok(merged.rootOrder.includes(sample.id));
+  strictEqual(sample.flowSample?.sampleId, sample.id);
+  strictEqual(sample.flowSample?.sourcePath, "/project/data/sample.fcs");
+  strictEqual(graph.parentId, sample.id);
+  strictEqual(graph.graphOptions?.flowSampleId, sample.id);
+  deepStrictEqual(merged.report.samples, ["* Incoming sample"]);
+  deepStrictEqual(merged.childOrder[sample.id], [graph.id]);
+  deepStrictEqual(Object.values(merged.nodes).find((node) => node.name === "* Doses")?.flowSourceSampleIds, [sample.id]);
+});
+
 check("merging uniquifies a name when even the asterisk form is taken", () => {
   const current = mergeCurrent();
   current.nodes.star = { id: "star", type: "table", name: "* Doses", parentId: null, tableType: "column", data: mergeTableData([["A", "0"]]) };
