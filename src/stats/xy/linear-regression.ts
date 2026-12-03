@@ -6,7 +6,7 @@
 import type { AnalysisOutcome, Column, FitRow, LinearRegressionParams, NonlinearWeightScheme, StatRow } from "../types";
 import { describe, identical, pRow, rVec, type ColumnTestSpec, type Group } from "../column/base";
 import { evalNamedVector } from "../webr";
-import { pairUp, splitXY, xyPoints, xyProblem } from "../../lib/dataset";
+import { pairUp, splitXY, xyDataSetAt, xyPoints, xyProblem } from "../../lib/dataset";
 import { lineEquation } from "../../lib/format";
 
 const DEFAULTS: LinearRegressionParams = { forceOrigin: false };
@@ -62,7 +62,7 @@ export function pickXY(columns: Column[], params: LinearRegressionParams | undef
     // nothing rather than the wrong same-named column.
     const y =
       params?.yColumn !== undefined
-        ? ys.find((s) => s.columns.some((c) => columns.indexOf(c) === params.yColumn))
+        ? xyDataSetAt(columns, params.yColumn, params.y)
         : params?.y === undefined
           ? ys[0]
           : ys.find((s) => s.name === params.y);

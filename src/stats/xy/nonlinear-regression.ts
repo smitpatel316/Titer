@@ -34,7 +34,7 @@ import {
 import { num } from "../../lib/format";
 import { maxOf, minOf } from "../../lib/summary";
 import { pointKeyOf } from "../../lib/columns";
-import { datasetColumns, splitXY, xyProblem } from "../../lib/dataset";
+import { datasetColumns, splitXY, xyDataSetAt, xyProblem } from "../../lib/dataset";
 import { evalNamedVector, type RVector } from "../webr";
 import { rowName } from "../grouped/base";
 import {
@@ -2400,7 +2400,7 @@ export async function runNonlinearRegression(
   // fit's — a name alone can't tell two same-titled data sets apart.
   const yCol =
     params?.yColumn !== undefined
-      ? yCols.find((s) => s.columns.some((c) => columns.indexOf(c) === params.yColumn))?.columns[0]
+      ? xyDataSetAt(columns, params.yColumn, params.y)?.columns[0]
       : params?.y === undefined
         ? yCols[0]?.columns[0]
         : datasetColumns(yCols.flatMap((s) => s.columns), params.y)[0];

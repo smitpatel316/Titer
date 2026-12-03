@@ -35,6 +35,7 @@ import { fileURLToPath } from "node:url";
 import JSZip from "jszip";
 import { convertPrism } from "../src/lib/prism";
 import { runAnalysis } from "../src/stats";
+import type { NonlinearRegressionParams } from "../src/stats/types";
 import { setPackageRepo, startR } from "../src/stats/webr";
 import { readTable } from "../src/lib/dataset";
 import { prepareFit } from "../src/stats/xy/nonlinear-fit";
@@ -180,7 +181,9 @@ function paramEntry(
 
 interface NonlinearExpected {
   dataset: string;
+  datasetUid?: string;
   model: string;
+  modelName: string;
   params: Record<string, { estimate: number | null; se: number | null; ci: [number | null, number | null] }>;
 }
 
@@ -190,15 +193,22 @@ function extractNonlinearExpected(results: Json): NonlinearExpected[] {
   if (!isJson(models)) return out;
   for (const m of Object.values(models)) {
     if (!isJson(m) || !isJson(m.id) || !isJson(m.value)) continue;
-    const col = isJson(m.id.col) ? String(m.id.col.title ?? "") : "";
-    const model = isJson(m.id.model) ? String(m.id.model.title ?? "") : "";
+    const col = isJson(m.id.col) ? m.id.col : {};
+    const model = isJson(m.id.model) ? m.id.model : {};
+    const datasetUid = typeof col.uid === "string" ? col.uid : undefined;
     const paramsJson = isJson(m.value.parameters) ? m.value.parameters : {};
     const params: NonlinearExpected["params"] = {};
     for (const [name, p] of Object.entries(paramsJson)) {
       const e = paramEntry(p);
       if (e) params[name] = e;
     }
-    if (col) out.push({ dataset: col, model, params });
+    if (col.title || datasetUid) out.push({
+      dataset: String(col.title ?? ""),
+      datasetUid,
+      model: String(model.title ?? ""),
+      modelName: String(model.name ?? ""),
+      params,
+    });
   }
   return out;
 }
@@ -317,7 +327,7 @@ function fourPl(
   p: { bottom: number; top: number; ic50: number; hill: number },
 ): number {
   if (model === "sigmoidal-4pl-x") {
-    if (x === 0) return p.bottom;
+    if (x === 0) return p.hill < 0 ? p.top : p.bottom;
     return p.bottom + (p.top - p.bottom) / (1 + (p.ic50 / x) ** p.hill);
   }
   return p.bottom + (p.top - p.bottom) / (1 + 10 ** ((Math.log10(p.ic50) - x) * p.hill));
@@ -334,18 +344,20 @@ interface FitParams {
  *  (prepareFit's xs/ys for the node's Y data set), or null when the
  *  points or a parameter are unavailable. */
 function rssOf(
-  model: string,
   data: TableData,
-  y: string | undefined,
+  params: NonlinearRegressionParams,
   p: FitParams,
 ): number | null {
   if (p.bottom == null || p.top == null || p.ic50 == null || p.hill == null) return null;
-  const prepared = prepareFit(readTable(data).columns, y, model as never);
+  const prepared = prepareFit(
+    readTable(data).columns, params.y, params.model, Object.keys(params.fixed ?? {}).length,
+    undefined, { min: params.fitXMin, max: params.fitXMax }, params.yColumn, params.replicates,
+  );
   if ("error" in prepared) return null;
   const pp = { bottom: p.bottom, top: p.top, ic50: p.ic50, hill: p.hill };
   let rss = 0;
   for (let i = 0; i < prepared.xs.length; i++) {
-    const d = prepared.ys[i] - fourPl(model, prepared.xs[i], pp);
+    const d = prepared.ys[i] - fourPl(params.model, prepared.xs[i], pp);
     rss += d * d;
   }
   return rss;
@@ -359,15 +371,15 @@ function rssOf(
 function applyRssArbiter(
   c: Comparison,
   data: TableData,
-  model: string | undefined,
-  y: string | undefined,
+  params: NonlinearRegressionParams,
   prism: FitParams,
   helix: FitParams,
 ): number {
   if (!c.compared.some((v) => !v.pass)) return 0;
-  if (model !== "sigmoidal-4pl-x" && model !== "sigmoidal-4pl-logx") return 0;
-  const rssP = rssOf(model, data, y, prism);
-  const rssH = rssOf(model, data, y, helix);
+  if (params.model !== "sigmoidal-4pl-x" && params.model !== "sigmoidal-4pl-logx") return 0;
+  if (params.weights && params.weights !== "none") return 0;
+  const rssP = rssOf(data, params, prism);
+  const rssH = rssOf(data, params, helix);
   if (rssP == null || rssH == null) return 0;
   if (rssH <= rssP * (1 + 1e-9)) {
     let flipped = 0;
@@ -420,7 +432,7 @@ for (const path of Object.keys(demoZip.files)) {
 // C-04: 4PL — run each imported nonlinear node with its own params, against
 // the fitted values Prism wrote for that dataset.
 for (const node of nodes.filter((n) => n.type === "analysis" && n.analysisType === "nonlinear-regression")) {
-  const params = node.analysisParams as { model?: string; y?: string };
+  const params = node.analysisParams as NonlinearRegressionParams;
   const parent = project.nodes[node.parentId ?? ""];
   const data = (parent?.type === "table" ? parent.data : undefined) as TableData | undefined;
   if (!data) {
@@ -434,7 +446,7 @@ for (const node of nodes.filter((n) => n.type === "analysis" && n.analysisType =
     check(`C-04 ${node.name}`, false, "no fitted values in results.json");
     continue;
   }
-  const result = await runAnalysis("nonlinear-regression", data, { model: params.model as never, y: params.y });
+  const result = await runAnalysis("nonlinear-regression", data, params);
   if ("error" in result) {
     check(`C-04 ${node.name}`, false, result.error);
     continue;
@@ -481,7 +493,7 @@ for (const node of nodes.filter((n) => n.type === "analysis" && n.analysisType =
       c.compared.push(compareValue(`${node.name} ${name} CI upper`, exp.ci[1], helixCi[1], REL_CI, "rel"));
     }
   }
-  applyRssArbiter(c, data, params.model, params.y, prismFit, helixFit);
+  applyRssArbiter(c, data, params, prismFit, helixFit);
   if (!reportComparison(`C-04 ${node.name}`, c)) failures++;
   checks++;
 }
@@ -594,6 +606,7 @@ if (corpusDir) {
   // proves the gate catches a doctored value.
   let errorDatasets = 0;
   let noNodeDatasets = 0;
+  let alternateFits = 0;
   const errorSamples: string[] = [];
   const failedSamples: string[] = [];
   for (const f of files) {
@@ -606,7 +619,7 @@ if (corpusDir) {
         skippedFiles++;
         continue;
       }
-      const { project: p } = await convertPrism(new Uint8Array(bytes), f);
+      const { project: p, prismIndex } = await convertPrism(new Uint8Array(bytes), f);
       const pNodes = Object.values(p.nodes);
       let fileCompared = 0;
       for (const sp of sheetPaths) {
@@ -616,17 +629,19 @@ if (corpusDir) {
         if (!resultsPath) continue;
         const results = JSON.parse(await zip.files[resultsPath].async("text"));
         if (sheet.analysisClass === "NONLINEAR_REGRESSION") {
+          const fitNodes = (prismIndex?.nonlinearNodesBySheetUid?.[sp.split("/")[1]] ?? []).map((id) => p.nodes[id]);
+          const table = prismIndex?.tables.find((entry) => entry.nodeId === fitNodes[0]?.parentId);
           for (const want of extractNonlinearExpected(results)) {
-            // Match the node by its full name: "<analysis title> (<dataset>)"
-            // — the dataset alone ("A1") appears in many analyses of one
-            // file, and matching it alone compares one analysis's expected
-            // values against another analysis's fit.
-            const node = pNodes.find(
-              (n) =>
-                n.type === "analysis" &&
-                n.analysisType === "nonlinear-regression" &&
-                (n.name === `${sheet.title} (${want.dataset})` || n.name === sheet.title),
-            );
+            if (/^Model (?!1$)\d+$/.test(want.modelName)) {
+              alternateFits++;
+              continue;
+            }
+            const position = want.datasetUid ? table?.datasetColumnIndexes?.[want.datasetUid]?.[0] : undefined;
+            const matches = fitNodes.filter((n) => {
+              const params = n.analysisParams as NonlinearRegressionParams;
+              return want.datasetUid ? position !== undefined && params.yColumn === position : params.y === want.dataset;
+            });
+            const node = matches.length === 1 ? matches[0] : undefined;
             if (!node) {
               // No node: the analysis's input is not a data table (a
               // Transform sheet) or the model is not one Helix imports —
@@ -640,11 +655,8 @@ if (corpusDir) {
               noNodeDatasets++;
               continue;
             }
-            const params = node.analysisParams as { model?: string; y?: string };
-            const result = await runAnalysis("nonlinear-regression", data, {
-              model: params.model as never,
-              y: params.y,
-            });
+            const params = node.analysisParams as NonlinearRegressionParams;
+            const result = await runAnalysis("nonlinear-regression", data, params);
             if ("error" in result) {
               errorDatasets++;
               if (errorSamples.length < 10)
@@ -674,7 +686,7 @@ if (corpusDir) {
               if (exp == null) continue;
               c.compared.push(compareValue("corpus 4PL", exp, act, REL_FIT, "rel"));
             }
-            applyRssArbiter(c, data, params.model, params.y, prismFit, helixFit);
+            applyRssArbiter(c, data, params, prismFit, helixFit);
             for (const v of c.compared) {
               fileCompared++;
               if (v.pass) passedValues++;
@@ -745,7 +757,7 @@ if (corpusDir) {
     comparedFiles > 0 && passedValues === comparedValues,
     `${comparedValues} values across ${comparedFiles} files, ${passedValues} within tolerance (${arbiterPasses} via RSS arbiter), ` +
       `${skippedFiles} files skipped (no extractable supported analysis), ${errorDatasets} datasets errored in Helix where Prism fitted, ` +
-      `${noNodeDatasets} datasets in analyses Helix does not import` +
+      `${noNodeDatasets} datasets in analyses Helix does not import, ${alternateFits} alternate-model fits outside the primary-fit comparison` +
       `${failedSamples.length ? ` — failures e.g. ${failedSamples.join(" | ")}` : ""}` +
       `${errorSamples.length ? ` — errors e.g. ${errorSamples.join(" | ")}` : ""}`,
   );

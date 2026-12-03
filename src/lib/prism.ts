@@ -32,6 +32,7 @@ import JSZip from "jszip";
 import type { ProjectFilePayload } from "./project-file";
 import type { ProjectNode, TableData, TableType } from "../store/types";
 import type { NonlinearModel } from "../stats/types";
+import { modelSpec } from "../stats/xy/nonlinear-fit";
 import { parseCsv } from "./prism-csv";
 import { parseDateCell, parseElapsedCell, prismDateTimeConversion, type XColumnFormat, type XConversion } from "./date-time";
 import { newConstantId, readInfoConstants } from "./info-sheets";
@@ -105,6 +106,8 @@ export interface PrismIndex {
   tables: PrismTableIndexEntry[];
   /** Imported nonlinear-regression analysis node id, by input dataset uid. */
   analysisNodeByDatasetUid: Record<string, string>;
+  /** Imported nonlinear fit nodes keyed by the owning Prism analysis sheet UID. */
+  nonlinearNodesBySheetUid?: Record<string, string[]>;
   /** Imported analysis node id, by fitted-line dataset uid — linked
    *  through the owning analysis's result sheet/table metadata (the
    *  "Line" result sheet's data sheet holds the line dataset), never
@@ -154,6 +157,7 @@ interface PrismDataSheet {
   /** Sheet title — a plain string, or a rich-text object (see PrismDataSet). */
   title?: string | { string?: string };
   table?: {
+    "@class"?: string;
     uid?: string;
     format?: string;
     dataFormat?: string;
@@ -382,7 +386,9 @@ interface PrismAnalysisParameters {
       /** Simple linear regression: force the line through a fixed point. */
       constrainLineToFixedPoint?: boolean;
       fixedPoint?: { x?: number; y?: number };
+      constraints?: Record<string, { type?: string; value?: number }>;
     };
+    modelComparison?: { type?: string };
     /** Simple linear regression: how replicates are handled ("AVERAGE", …). */
     data?: { handleReplicatesAs?: string };
     /** Simple linear regression: extra calculations. */
@@ -879,6 +885,40 @@ export async function convertPrism(
   const layoutSheets = sheetUids(sheets.layouts, "layouts");
   const analysisSheets = sheetUids(sheets.analyses, "analyses");
   const infoSheets = sheetUids(sheets.info, "info");
+  const analysisByUid = new Map<string, PrismAnalysisSheet | null>();
+  const listedData = new Set(dataSheets.map((uid) => uid.toUpperCase()));
+  const fitInputViews = new Set<string>();
+  for (const uid of analysisSheets) {
+    const sheet = await readJson<PrismAnalysisSheet>(`analyses/${uid}/sheet.json`);
+    analysisByUid.set(uid, sheet);
+    if (sheet?.analysisClass !== "NONLINEAR_REGRESSION" && sheet?.analysisClass !== "SIMPLE_LINEAR_REGRESSION") continue;
+    const input = sheet.inputSheets?.[0]?.uid;
+    if (typeof input === "string" && !listedData.has(input.toUpperCase())) fitInputViews.add(input);
+  }
+  // Prism stores a Transform output as an analysis view with its own
+  // table and CSV. Import only views explicitly linked to downstream fits,
+  // and use the saved output as a data snapshot.
+  const transformViews = new Map<string, PrismDataSheet>();
+  for (const [uid, sheet] of analysisByUid) {
+    if (fitInputViews.size === 0) break;
+    if (sheet?.analysisClass !== "TRNSFORM" || !Array.isArray(sheet.resultSheets)) continue;
+    for (const result of sheet.resultSheets) {
+      if (typeof result?.uid !== "string") continue;
+      const view = await readJson<PrismAnalysisView>(`analyses/${uid}/result_sheets/${result.uid}.json`);
+      const input = view?.dataSheet;
+      if (typeof input !== "string" || !fitInputViews.has(input) || transformViews.has(input)) continue;
+      const output = await readJson<PrismDataSheet>(`data/sheets/${input}/sheet.json`);
+      if (!output) continue;
+      const table = output.table;
+      if (
+        table?.["@class"] === "XYDataTable" && table.format === "view" &&
+        typeof table.uid === "string" && typeof table.xDataSet === "string" &&
+        zip.file(`data/tables/${table.uid}/data.csv`)
+      ) {
+        transformViews.set(input, output);
+      }
+    }
+  }
   const titleOf = (uid: string, fallback: string) => {
     const t = plainTitle(titles[uid]?.title);
     return t !== "" ? t : fallback;
@@ -896,6 +936,8 @@ export async function convertPrism(
     ambiguousLineDatasetUids: [],
     multiFitDatasetUids: [],
   };
+  const nonlinearNodesBySheetUid: Record<string, string[]> = Object.create(null);
+  prismIndex.nonlinearNodesBySheetUid = nonlinearNodesBySheetUid;
   // Input dataset uids fitted by more than one imported analysis (the
   // shared dataset-to-analysis map keeps only the last writer); folded
   // into prismIndex.multiFitDatasetUids at the end of the import.
@@ -995,8 +1037,9 @@ export async function convertPrism(
   }
 
   // ── Data tables ──
-  for (const sheetUid of dataSheets) {
-    const sheet = await readJson<PrismDataSheet>(`data/sheets/${sheetUid}/sheet.json`);
+  for (const sheetUid of [...dataSheets, ...transformViews.keys()]) {
+    const snapshot = transformViews.get(sheetUid);
+    const sheet = snapshot ?? await readJson<PrismDataSheet>(`data/sheets/${sheetUid}/sheet.json`);
     if (!sheet || !sheet.table?.uid) {
       issues.push({ severity: "warning", message: `Data sheet “${sheetUid}” has no table; it was left out.` });
       continue;
@@ -1056,7 +1099,7 @@ export async function convertPrism(
       while (csv.length < numberOfRows) csv.push([]);
     }
 
-    const format = table.format ?? "";
+    const format = snapshot ? "xy" : table.format ?? "";
     const dataFormat = table.dataFormat ?? "";
     const setUids = Array.isArray(table.dataSets)
       ? table.dataSets.filter((u): u is string => typeof u === "string")
@@ -1511,6 +1554,12 @@ export async function convertPrism(
       ...(typeof table.replicatesCount === "number" ? { replicatesCount: table.replicatesCount } : {}),
     });
     report.tables.push(name);
+    if (snapshot) {
+      issues.push({
+        severity: "warning",
+        message: `${displayName} was imported from the saved Transform result. It is a snapshot of the values in the Prism file.`,
+      });
+    }
   }
 
   // ── Info sheets ──
@@ -1564,7 +1613,7 @@ export async function convertPrism(
 
   // ── Analyses ──
   for (const analysisUid of analysisSheets) {
-    const sheet = await readJson<PrismAnalysisSheet>(`analyses/${analysisUid}/sheet.json`);
+    const sheet = analysisByUid.get(analysisUid);
     if (!sheet) {
       issues.push({ severity: "warning", message: `Analysis “${analysisUid}” has no sheet.json; it was left out.` });
       continue;
@@ -1584,7 +1633,7 @@ export async function convertPrism(
 
     if (analysisClass === "NONLINEAR_REGRESSION") {
       const equation = (params?.content?.model?.equation?.name ?? "").trim();
-      const model = NONLINEAR_MODELS[equation];
+      const model = Object.hasOwn(NONLINEAR_MODELS, equation) ? NONLINEAR_MODELS[equation] : undefined;
       if (!model) {
         report.analysesUnsupported.push(`${name} (nonlinear model “${equation}” — Prism import mapping unavailable)`);
         continue;
@@ -1597,9 +1646,45 @@ export async function convertPrism(
         });
         continue;
       }
+      const spec = modelSpec(model);
+      const fixed: Record<string, number> = {};
+      const unsupported: string[] = [];
+      for (const [key, constraint] of Object.entries(params?.content?.model?.constraints ?? {})) {
+        let term = key;
+        if (key === "IC50" && spec.terms.includes("EC50")) term = "EC50";
+        if (key === "LogIC50" && spec.terms.includes("LogEC50")) term = "LogEC50";
+        if (
+          spec.kind === "nls" && spec.terms.includes(term) && constraint?.type === "CONST" &&
+          typeof constraint.value === "number" && Number.isFinite(constraint.value)
+        ) {
+          fixed[term] = constraint.value;
+        } else {
+          unsupported.push(key);
+        }
+      }
+      if (unsupported.length) {
+        issues.push({
+          severity: "warning",
+          message: `Analysis “${name}”: constraints on ${unsupported.join(", ")} were not transferred. The refit may differ from Prism.`,
+        });
+      }
+      const comparison = params?.content?.modelComparison?.type;
+      if (comparison && comparison !== "NO_COMPARISON") {
+        issues.push({
+          severity: "warning",
+          message: `Analysis “${name}”: the primary fit was imported. Prism’s model comparison was left out.`,
+        });
+      }
       const createdNodeIds: string[] = [];
+      nonlinearNodesBySheetUid[analysisUid] = createdNodeIds;
+      const parentEntry = prismIndex.tables.find((t) => t.nodeId === parentId);
       for (const ds of inputs) {
         const dsUid = inputDatasetUid(ds);
+        const yColumn = dsUid ? parentEntry?.datasetColumnIndexes?.[dsUid]?.[0] : undefined;
+        if (yColumn === undefined) {
+          issues.push({ severity: "warning", message: `Analysis “${name}” (dataset “${dsUid ?? "?"}”) has no imported columns; it was left out.` });
+          continue;
+        }
         // A bare-string entry carries no dataset title (real Prism writes
         // analysis inputs as objects — the string form is tolerated, not
         // expected); the node is still named, just without the (dataset).
@@ -1614,15 +1699,13 @@ export async function convertPrism(
         // a silent re-fit on another same-named column. The node name
         // keeps the shared title — the identity lives in the params,
         // not the label.
-        const parentEntry = prismIndex.tables.find((t) => t.nodeId === parentId);
-        const yColumn = dsUid ? parentEntry?.datasetColumnIndexes?.[dsUid]?.[0] : undefined;
         const node: ProjectNode = {
           id: genId("analysis"),
           type: "analysis",
           name: y ? `${name} (${y})` : name,
           parentId,
           analysisType: "nonlinear-regression",
-          analysisParams: { model, ...(y ? { y } : {}), ...(yColumn !== undefined ? { yColumn } : {}) },
+          analysisParams: { model, ...(y ? { y } : {}), yColumn, ...(Object.keys(fixed).length ? { fixed } : {}) },
         };
         nodes[node.id] = node;
         childOrder[parentId].push(node.id);
@@ -1800,6 +1883,7 @@ export async function convertPrism(
   // ── Orphans: sheets and tables document.json doesn't list ──
   const listedSheets = new Set([
     ...dataSheets,
+    ...transformViews.keys(),
     ...graphSheets,
     ...layoutSheets,
     ...analysisSheets,

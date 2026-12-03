@@ -214,6 +214,23 @@ written compares 4PL + survival only.
 5. **CIs skipped where Prism reports "undefined"** (2 uppers in C-04,
    median survival in C-05).
 
+### Current public-corpus recheck
+
+All 66 inputs were verified against the public corpus Git tree at `3f837f0`.
+The converter restored six XY Transform views explicitly referenced by downstream fits.
+These tables contain Prism's saved output values as editable snapshots. The import report
+identifies the snapshots and discloses constraints or alternate-model comparisons
+the converter cannot transfer.
+
+The numerical harness matches the owning analysis and dataset UID, runs the imported
+parameters, and compares Prism's primary fit. It counts alternate-model results
+separately. The recheck matched **940/940 compared values** across four files,
+including 90 accepted by the existing residual-sum-of-squares comparison.
+It found **41 fit errors, 25 primary datasets whose analyses did not import,
+and 72 alternate-model fits outside this comparison**. These counts use the
+updated identity and primary-model rules, so they are distinct from the historical
+counts above. The standalone converter verified **510/510** structural and cell checks.
+
 ### Suite totals after (g)
 
 `npm run check` clean; full `npm test` green (with

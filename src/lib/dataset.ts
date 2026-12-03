@@ -168,6 +168,21 @@ export function splitXY(columns: Column[]): { x?: Column; ys: DataSet[] } {
   };
 }
 
+/** Resolve a pinned Y dataset, including Prism's contiguous Name_1, Name_2 replicates. */
+export function xyDataSetAt(columns: Column[], index: number, name?: string): DataSet | undefined {
+  const first = columns[index];
+  if (index <= 0 || !first) return undefined;
+  if (name !== undefined && first.set === undefined && first.name === `${name}_1`) {
+    const replicates = [first];
+    while (columns[index + replicates.length]?.name === `${name}_${replicates.length + 1}`) {
+      replicates.push(columns[index + replicates.length]);
+    }
+    return { name, columns: replicates };
+  }
+  const dataset = byGroup(columns.slice(1)).find((set) => set.columns.includes(first));
+  return name === undefined || first.name === name || dataset?.name === name ? dataset : undefined;
+}
+
 /** A data set's points against X: every replicate's value where X has one, row by row
  *  (each replicate a point, as regressions take them), with the column it is in. */
 export function xyPoints(x: Column, set: DataSet): { x: number[]; y: number[]; rows: number[]; columns: string[] } {
@@ -264,9 +279,10 @@ export function xyProblem(columns: Column[], y?: string, yColumn?: number): stri
     if (!col)
       return `The source column for this fit is gone — the table no longer has a column ${yColumn + 1}. Re-point the analysis.`;
     if (col === x) return `“${col.name}” is the X column, not a Y column — re-point the analysis.`;
-    if (y !== undefined && col.name !== y)
+    const dataset = xyDataSetAt(columns, yColumn, y);
+    if (!dataset)
       return `The source column for this fit moved — column ${yColumn + 1} is now “${col.name}”, not “${y}”. Re-point the analysis.`;
-    if (!col.values.length) return `“${col.name}” holds no numbers yet.`;
+    if (!dataset.columns.some((c) => c.values.length)) return `“${dataset.name}” holds no numbers yet.`;
     return undefined;
   }
   const chosen = y === undefined ? ys : ys.filter((c) => (c.set ?? c.name) === y);

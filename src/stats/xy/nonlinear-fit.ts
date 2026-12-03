@@ -21,7 +21,7 @@ import type {
   StatRow,
 } from "../types";
 import { rVec } from "../column/base";
-import { datasetColumns, pairUp, splitXY, xyProblem } from "../../lib/dataset";
+import { datasetColumns, pairUp, splitXY, xyDataSetAt, xyProblem } from "../../lib/dataset";
 import { evalNamedVector, type RVector } from "../webr";
 import { userDefinedSpec } from "./user-defined";
 
@@ -2606,7 +2606,7 @@ export function prepareFit(
   // data sets apart (TITER-588 positional fix, nonlinear branch).
   const cols =
     yColumn !== undefined
-      ? (yCols.find((s) => s.columns.some((c) => columns.indexOf(c) === yColumn))?.columns ?? [])
+      ? (xyDataSetAt(columns, yColumn, yName)?.columns ?? [])
       : yName === undefined
         ? (yCols[0] ? yCols[0].columns : [])
         : (yCols.find((s) => s.name === yName)?.columns ?? datasetColumns(yCols.flatMap((s) => s.columns), yName));

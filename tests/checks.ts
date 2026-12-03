@@ -41552,6 +41552,111 @@ check("R2-60: .prism import refuses a malformed document.json with a plain error
   ok(/no data tables/.test((listErr as Error).message), "non-array sheets.data error is not the plain-language refusal");
 });
 
+check("prism-transform-input: a regression uses the saved Transform result rather than its source table", async () => {
+  const source = new URL("./testdata/prism/prism11-linear-regression.prism", import.meta.url);
+  const zip = await JSZip.loadAsync(readFileSync(source));
+  const document = JSON.parse(await zip.file("document.json")!.async("string"));
+  const [rawUid] = document.sheets.data as string[];
+  const [regressionUid] = document.sheets.analyses as string[];
+  const raw = JSON.parse(await zip.file(`data/sheets/${rawUid}/sheet.json`)!.async("string"));
+  const fit = JSON.parse(await zip.file(`analyses/${regressionUid}/sheet.json`)!.async("string"));
+  const tableUid = raw.table.uid as string;
+  const viewUid = "TRANSFORMED-SHEET";
+  const resultTableUid = "TRANSFORMED-TABLE";
+  const ownerUid = "TRANSFORM-ANALYSIS";
+  const resultUid = "TRANSFORM-RESULT";
+  const viewX = "TRANSFORMED-X";
+  const viewY = "TRANSFORMED-Y";
+  zip.file("document.json", JSON.stringify({
+    ...document, sheets: { ...document.sheets, analyses: [regressionUid, ownerUid] },
+  }));
+  zip.file(`analyses/${ownerUid}/sheet.json`, JSON.stringify({
+    title: "Transform", analysisClass: "TRNSFORM", inputSheets: [{ uid: rawUid }], resultSheets: [{ uid: resultUid }],
+  }));
+  zip.file(`analyses/${ownerUid}/result_sheets/${resultUid}.json`, JSON.stringify({ dataSheet: viewUid }));
+  zip.file(`data/sheets/${viewUid}/sheet.json`, JSON.stringify({
+    ...raw, uid: viewUid, title: "Transformed data", flags: ["ANALYSIS_VIEW"],
+    table: { ...raw.table, uid: resultTableUid, format: "view", xDataSet: viewX, dataSets: [viewY] },
+  }));
+  zip.file(`data/sets/${viewX}.json`, await zip.file(`data/sets/${raw.table.xDataSet}.json`)!.async("string"));
+  zip.file(`data/sets/${viewY}.json`, await zip.file(`data/sets/${raw.table.dataSets[0]}.json`)!.async("string"));
+  zip.file(`data/tables/${resultTableUid}/content.json`, await zip.file(`data/tables/${tableUid}/content.json`)!.async("string"));
+  zip.file(`data/tables/${resultTableUid}/data.csv`, "1,3\n2,6\n3,9\n4,12\n5,15\n6,18\n");
+  zip.file(`analyses/${regressionUid}/sheet.json`, JSON.stringify({
+    ...fit, inputSheets: [{ uid: viewUid }], inputDataSets: [{ uid: viewY, title: "Y" }],
+  }));
+  const { project, report } = await convertPrism(await zip.generateAsync({ type: "uint8array" }), "linked-transform.prism");
+  const node = Object.values(project.nodes).find((n) => n.analysisType === "linear-regression");
+  ok(node, "the downstream regression should be restored");
+  const table = project.nodes[node.parentId!];
+  strictEqual(table.name, "Transformed data");
+  strictEqual(table.tableType, "xy");
+  deepStrictEqual(table.data?.rows[0], [null, "1", "3"]);
+  ok(report.issues.some((issue) => issue.message.includes("saved Transform result")));
+  const result = await runAnalysis("linear-regression", table.data!, node.analysisParams);
+  if ("error" in result) throw new Error(result.error);
+  ok(Math.abs((result.stats.find((row) => row.label === "Slope")?.value ?? 0) - 3) < 1e-9);
+  const parsed = parseProjectFile(JSON.parse(serializeProjectFile(project)));
+  ok(!("error" in parsed));
+
+  // An archive entry with no Transform owner must stay an orphan.
+  zip.remove(`analyses/${ownerUid}/result_sheets/${resultUid}.json`);
+  const orphan = await convertPrism(await zip.generateAsync({ type: "uint8array" }), "orphan-view.prism");
+  ok(!orphan.report.tables.includes("Transformed data"));
+  ok(!Object.values(orphan.project.nodes).some((n) => n.analysisType === "linear-regression"));
+});
+
+check("prism-transform-input: regression uses all replicates in the pinned dataset only", async () => {
+  const { project } = await convertPrism(
+    new Uint8Array(readFileSync(new URL("./testdata/prism/prism2R-demo_dataset.prism", import.meta.url))),
+    "demo.prism",
+  );
+  const control = Object.values(project.nodes).find((n) =>
+    n.analysisType === "nonlinear-regression" && (n.analysisParams as { y?: string }).y === "Control");
+  ok(control);
+  const data = project.nodes[control.parentId!].data!;
+  const fit = await runAnalysis("nonlinear-regression", data, control.analysisParams);
+  if ("error" in fit) throw new Error(fit.error);
+  const bottom = fit.coefficients?.find((row) => row.term === "Bottom")?.estimate;
+  ok(typeof bottom === "number" && Math.abs(bottom - 39.25581784) < 1e-4, `pinned fit Bottom: ${bottom}`);
+  const twin: TableData = {
+    columns: ["Title", "X", "Dose_1", "Dose_2", "Dose_1", "Dose_2"],
+    rows: [1, 2, 3, 4].map((x) => [x, 2*x, 4*x, 6*x, 8*x].map(String)).map((row) => [null, ...row]),
+  };
+  for (const [yColumn, expected] of [[1, 3], [3, 7]] as const) {
+    const linear = await runAnalysis("linear-regression", twin, { y: "Dose", yColumn, forceOrigin: false });
+    if ("error" in linear) throw new Error(linear.error);
+    const slope = linear.stats.find((row) => row.label === "Slope")?.value;
+    ok(typeof slope === "number" && Math.abs(slope - expected) < 1e-9, `pinned dataset ${yColumn}: ${slope}`);
+  }
+});
+
+check("prism-transform-input: nonlinear imports retain fixed parameters and reject missing dataset bindings", async () => {
+  const source = new URL("./testdata/prism/prism11-nonlinear-duplicate-y.prism", import.meta.url);
+  const zip = await JSZip.loadAsync(readFileSync(source));
+  const doc = JSON.parse(await zip.file("document.json")!.async("string"));
+  const uid = doc.sheets.analyses[0];
+  const path = `analyses/${uid}/parameters.json`;
+  const params = JSON.parse(await zip.file(path)!.async("string"));
+  params.content.model.equation.name = "Sigmoidal, 4PL, X is concentration";
+  params.content.model.constraints = { Bottom: { type: "CONST", value: 0 } };
+  zip.file(path, JSON.stringify(params));
+  const fitPath = `analyses/${uid}/sheet.json`;
+  const fit = JSON.parse(await zip.file(fitPath)!.async("string"));
+  fit.inputDataSets.push({ uid: "MISSING-DATASET", title: "Response" });
+  zip.file(fitPath, JSON.stringify(fit));
+  const result = await convertPrism(await zip.generateAsync({ type: "uint8array" }), "constrained.prism");
+  const nodes = result.prismIndex?.nonlinearNodesBySheetUid?.[uid] ?? [];
+  strictEqual(nodes.length, fit.inputDataSets.length - 1);
+  for (const id of nodes) {
+    deepStrictEqual((result.project.nodes[id].analysisParams as { fixed?: unknown }).fixed, { Bottom: 0 });
+  }
+  ok(result.report.issues.some((issue) => issue.message.includes("has no imported columns")));
+  const parsed = parseProjectFile(JSON.parse(serializeProjectFile(result.project)));
+  if ("error" in parsed) throw new Error(parsed.error);
+  deepStrictEqual((parsed.project.nodes[nodes[0]].analysisParams as { fixed?: unknown }).fixed, { Bottom: 0 });
+});
+
 check("TITER-588: .prism import restores the linked simple linear regression and recomputes Prism's fit", async () => {
   // Prism 11.2.0 writes SIMPLE_LINEAR_REGRESSION. Before the fix the
   // importer transferred the XY data but listed the analysis as

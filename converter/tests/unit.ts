@@ -749,7 +749,7 @@ section("H. analysis class × input state");
     format: "xy",
     dataFormat: "y_replicates",
     x: { title: "X", replicates: [1] },
-    sets: [{ title: "Control", replicates: [1, 2] }],
+    sets: [{ uid: "DATASET-CONTROL", title: "Control", replicates: [1, 2] }],
     csv: [
       ["0", "1", "2"],
       ["1", "3", "4"],
@@ -759,7 +759,7 @@ section("H. analysis class × input state");
     title,
     analysisClass: "NONLINEAR_REGRESSION",
     params: FOUR_PL,
-    inputDataSets: [{ title: "Control" }],
+    inputDataSets: [{ uid: "DATASET-CONTROL", title: "Control" }],
     ...extra,
   });
   // 4PL, one input dataset → one node, on the right table.
@@ -777,9 +777,17 @@ section("H. analysis class × input state");
   }
   // 4PL, two input datasets → two nodes.
   {
+    const table = baseTable();
+    table.sets.push({ uid: "DATASET-TREATED", title: "Treated", replicates: [1, 2] });
+    table.csv = [["0", "1", "2", "3", "4"], ["1", "5", "6", "7", "8"]];
     const result = await convertSpec({
-      tables: [baseTable()],
-      analyses: [fit("Fit", { inputDataSets: [{ title: "Control" }, { title: "Treated" }] })],
+      tables: [table],
+      analyses: [fit("Fit", {
+        inputDataSets: [
+          { uid: "DATASET-CONTROL", title: "Control" },
+          { uid: "DATASET-TREATED", title: "Treated" },
+        ],
+      })],
     });
     const nodes = Object.values(result.project.nodes).filter((n) => n.type === "analysis");
     const ok =

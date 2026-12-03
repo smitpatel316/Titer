@@ -163,6 +163,30 @@ async function verifyFile(fileName: string): Promise<void> {
   const json = async <T>(p: string): Promise<T> => JSON.parse((await text(p)) as string) as T;
   const doc = await json<DocJson>("document.json");
   const titles = doc.sheetAttributesMap ?? {};
+  const dataUids = doc.sheets?.data ?? [];
+  const originalData = new Set(dataUids);
+  const fitInputUids = new Set<string>();
+  const transformResultPaths: string[] = [];
+  for (const uid of doc.sheets?.analyses ?? []) {
+    const sheet = await json<{
+      analysisClass?: string;
+      inputSheets?: { uid: string }[];
+      resultSheets?: { uid: string }[];
+    }>(`analyses/${uid}/sheet.json`).catch(() => null);
+    if (sheet?.analysisClass === "TRNSFORM") {
+      for (const result of sheet.resultSheets ?? []) {
+        transformResultPaths.push(`analyses/${uid}/result_sheets/${result.uid}.json`);
+      }
+    } else if (sheet?.analysisClass === "NONLINEAR_REGRESSION" || sheet?.analysisClass === "SIMPLE_LINEAR_REGRESSION") {
+      const input = sheet.inputSheets?.[0]?.uid;
+      if (input && !originalData.has(input)) fitInputUids.add(input);
+    }
+  }
+  const transformedData = new Set<string>();
+  for (const path of transformResultPaths) {
+    const view = await json<{ dataSheet?: string }>(path).catch(() => null);
+    if (view?.dataSheet && fitInputUids.has(view.dataSheet)) transformedData.add(view.dataSheet);
+  }
 
   // File-level comma rule, from the file's own values (same rule as the
   // converter, read independently here): any parsed cell with 2+ comma
@@ -180,10 +204,11 @@ async function verifyFile(fileName: string): Promise<void> {
 
   // Load every data sheet's raw pieces.
   const sheets: SheetInfo[] = [];
-  for (const sheetUid of doc.sheets?.data ?? []) {
+  for (const sheetUid of [...dataUids, ...transformedData]) {
     const sheet = await json<{
       title?: string;
       table?: {
+        "@class"?: string;
         uid?: string;
         format?: string;
         dataFormat?: string;
@@ -192,9 +217,12 @@ async function verifyFile(fileName: string): Promise<void> {
         xDataSet?: string;
         rowTitlesDataSet?: string;
       };
-    }>(`data/sheets/${sheetUid}/sheet.json`);
-    const table = sheet.table;
+    }>(`data/sheets/${sheetUid}/sheet.json`).catch(() => null);
+    const table = sheet?.table;
     if (!table?.uid) continue;
+    const isTransform = transformedData.has(sheetUid);
+    if (isTransform && (table["@class"] !== "XYDataTable" || table.format !== "view" || !table.xDataSet)) continue;
+    const format = isTransform ? "xy" : table.format ?? "";
     const csvText = await text(`data/tables/${table.uid}/data.csv`);
     if (csvText === null) continue;
     let csv = parseCsv(csvText);
@@ -219,7 +247,7 @@ async function verifyFile(fileName: string): Promise<void> {
       ? await json<SetJson>(`data/sets/${table.xDataSet}.json`).catch(() => null)
       : null;
     const layoutInput = {
-      format: table.format ?? "",
+      format,
       dataFormat: table.dataFormat ?? "",
       replicatesCount: table.replicatesCount,
       hasTitleCol: table.rowTitlesDataSet != null,
@@ -232,8 +260,8 @@ async function verifyFile(fileName: string): Promise<void> {
     };
     sheets.push({
       uid: sheetUid,
-      title: plainTitle(sheet.title) || plainTitle(titles[sheetUid]?.title) || "Imported table",
-      format: table.format ?? "",
+      title: plainTitle(sheet?.title) || plainTitle(titles[sheetUid]?.title) || "Imported table",
+      format,
       dataFormat: table.dataFormat ?? "",
       replicatesCount: table.replicatesCount,
       tableUid: table.uid,
