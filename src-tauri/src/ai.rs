@@ -195,9 +195,13 @@ pub struct HostedRestore {
 
 #[tauri::command]
 pub async fn ai_restore_hosted(window: WebviewWindow) -> Result<Option<HostedRestore>, String> {
-    let mut windows = window_chats().lock().map_err(|_| "Could not restore the connection.".to_string())?;
-    if windows.hosted.contains_key(window.label()) {
-        return Ok(None);
+    {
+        // Scope the lock: the guard is not Send, so it must not be held
+        // across the catalog fetch below.
+        let windows = window_chats().lock().map_err(|_| "Could not restore the connection.".to_string())?;
+        if windows.hosted.contains_key(window.label()) {
+            return Ok(None);
+        }
     }
     let Some(record) = read_stored_connection(window.app_handle()) else { return Ok(None) };
     if window.app_handle().get_webview_window(window.label()).is_none() {
@@ -221,6 +225,7 @@ pub async fn ai_restore_hosted(window: WebviewWindow) -> Result<Option<HostedRes
         allow_hosted: record.allow_hosted,
         tools_models: tools_models.clone(),
     };
+    let mut windows = window_chats().lock().map_err(|_| "Could not restore the connection.".to_string())?;
     windows.hosted.insert(
         window.label().to_string(),
         HostedConnection {

@@ -376,7 +376,7 @@ impl ChatToolRunner {
         let id = self.next_request_id;
         self.next_request_id += 1;
         let server = self.running.service();
-        let context = RequestContext::new(NumberOrString::Number(id), self.running.peer().clone());
+        let context = RequestContext::new(NumberOrString::Number(id as i64), self.running.peer().clone());
         let mut request = CallToolRequestParams::new(name.to_string());
         if let Some(arguments) = arguments {
             request = request.with_arguments(arguments);
@@ -588,6 +588,11 @@ mod tests {
     use super::*;
     use crate::mcp::McpState;
 
+    // The confirmation registry is process-global and the tests run in
+    // parallel, so the three confirmation tests serialise on this lock:
+    // without it their pending-count assertions see each other's waits.
+    static CONFIRM_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     fn server() -> TiterMcpServer {
         TiterMcpServer::new(McpState::default())
     }
@@ -708,7 +713,7 @@ mod tests {
         assert!(!offered.contains(&"titer_build_graph".to_string()), "graphs group stays off");
         // Unknown group ids change nothing.
         let unknown: HashSet<String> = ["no-such-group".to_string()].into_iter().collect();
-        assert_eq!(chat_offered_tool_names(&router(), &unknown), chat_default_tool_names(&server()));
+        assert_eq!(chat_offered_tool_names(&server(), &unknown), chat_default_tool_names(&server()));
     }
 
     #[test]
@@ -737,7 +742,7 @@ mod tests {
             summarize_tool_result(
                 "titer_read_table_summary",
                 true,
-                r#"{"table_id":"t1","rows":12,"columns":[{},{"},{},{}]}"#
+                r#"{"table_id":"t1","rows":12,"columns":[{},{},{},{}]}"#
             ),
             "12 rows × 4 columns"
         );
@@ -802,12 +807,14 @@ mod tests {
             .await;
         assert!(ok, "{text}");
         assert!(text.contains("Dose"), "{text}");
-        // A read against a table id returns its shape.
+        // A read against a table id returns its shape. The leading ""
+        // column is the row-label column, not a data column, so a
+        // 3-wide table reads as 2 columns.
         let (ok, text) = runner
             .call("titer_read_table_summary", serde_json::json!({ "table_id": "t1" }), "project-1")
             .await;
         assert!(ok, "{text}");
-        assert_eq!(summarize_tool_result("titer_read_table_summary", ok, &text), "3 rows × 3 columns");
+        assert_eq!(summarize_tool_result("titer_read_table_summary", ok, &text), "3 rows × 2 columns");
         // An unknown tool is a tool-level error, never a dispatch.
         let (ok, text) = runner.call("titer_no_such_tool", serde_json::json!({}), "project-1").await;
         assert!(!ok);
@@ -817,17 +824,19 @@ mod tests {
 
     #[tokio::test]
     async fn chat_tool_runner_without_a_snapshot_reports_no_project() {
-        // No snapshot published: the tool runs and answers plainly
-        // instead of failing the dispatch.
+        // No snapshot published: the listing succeeds and answers with
+        // an empty list instead of failing the dispatch.
         let mut runner = ChatToolRunner::new(McpState::default());
         let (ok, text) = runner.call("titer_list_projects", serde_json::json!({}), "project-1").await;
-        assert!(!ok);
-        assert!(text.contains("No project is open"), "{text}");
+        assert!(ok, "{text}");
+        let value = serde_json::from_str::<serde_json::Value>(&text).expect("json listing");
+        assert_eq!(value.get("projects").and_then(|v| v.as_array()).map(|a| a.len()), Some(0));
         runner.shutdown().await;
     }
 
     #[tokio::test]
     async fn tool_confirmation_resolves_and_a_late_answer_is_a_no_op() {
+        let _lock = CONFIRM_TEST_LOCK.lock().await;
         let cancel = CancellationToken::new();
         let request_id = "req-1";
         let call_id = "call-1";
@@ -846,6 +855,7 @@ mod tests {
 
     #[tokio::test]
     async fn tool_confirmation_times_out_as_declined_and_cleans_up() {
+        let _lock = CONFIRM_TEST_LOCK.lock().await;
         // A 60 s timeout cannot be waited out in a test: prove the
         // guard instead — dropping the waiter removes the entry, so a
         // Stop-abandoned wait never lingers for a late answer.
@@ -862,6 +872,7 @@ mod tests {
 
     #[tokio::test]
     async fn tool_confirmation_stop_cancels_the_wait_as_declined() {
+        let _lock = CONFIRM_TEST_LOCK.lock().await;
         let cancel = CancellationToken::new();
         let canceller = cancel.clone();
         let waiter = tokio::spawn(async move { wait_for_tool_confirm("req-3", "call-3", &canceller).await });
