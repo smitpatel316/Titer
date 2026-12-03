@@ -2258,7 +2258,7 @@ export function useDocument() {
       // re-read their sources now that the project is in the store — a
       // source that can't be read is named in the Linked Data notice.
       if (target.filePath) {
-        const linkedLines = await checkLinkedData(parsed.project.nodes);
+        const linkedLines = await checkLinkedData(parsed.project.nodes, target.tabId);
         if (linkedLines.length) setLinkedNotice(linkedLines);
       }
       // A template that carries instructions (or a description) says so on
@@ -2414,6 +2414,8 @@ export function useDocument() {
   const revertToSaved = async (): Promise<void> => {
     const s = latest.current;
     const path = s.filePath;
+    const tabId = s.activeTabId;
+    const baseline = lastSavedTextByTab.current[tabId] ?? null;
     const handle = remoteRef.current;
     if (!s.isDirty) return;
     if (!path && !handle) return;
@@ -2431,11 +2433,12 @@ export function useDocument() {
       }
     }
     const name = path ? fileName(path) : handle ? fileName(handle.path) : untitled;
-    const externallyChanged = path !== null && diskChangedExternally(diskText, lastSavedTextRef.current);
+    const externallyChanged = path !== null && diskChangedExternally(diskText, baseline);
     const confirmed = externallyChanged
       ? await native.confirmRevert(revertExternalChangeTitle(name), revertExternalChangeDetail(name))
       : await native.confirmRevert(REVERT_CONFIRM_TITLE, REVERT_CONFIRM_DETAIL);
     if (!confirmed) return;
+    if (path && latest.current.getTabState(tabId)?.filePath !== path) return;
     // Whether the reload actually landed: `load` / `loadRemote` report
     // it, so a failed open never refreshes the baseline or the backup.
     // Reading the store here would lie — `latest.current` still holds
@@ -2443,12 +2446,12 @@ export function useDocument() {
     // the old `!after.isDirty` check saw the stale dirty flag and
     // skipped the backup refresh, leaving the discarded edits in the
     // backup file on disk.
-    const loaded = path ? await load(path, false) : handle ? await loadRemote(handle, { confirmed: true }) : false;
+    const loaded = path ? await load(path, false, tabId) : handle ? await loadRemote(handle, { confirmed: true }) : false;
     if (!loaded) return;
     // A snapshot still in flight owns the file first, like the close
     // path's delete does.
     try {
-      await backupFlightByTab.current[latest.current.activeTabId]?.catch(() => undefined);
+      await backupFlightByTab.current[tabId]?.catch(() => undefined);
     } catch {
       // Ignore: the backup is best-effort, never a revert failure.
     }
@@ -2458,9 +2461,9 @@ export function useDocument() {
     // the store still holds the discarded edits until the load commits,
     // so a snapshot from the store would offer them back on the next
     // launch.
-    const savedText = lastSavedTextRef.current;
+    const savedText = lastSavedTextByTab.current[tabId] ?? null;
     if (savedText !== null) {
-      await writeBackupSnapshot(undefined, savedText);
+      await writeBackupSnapshot(backupTargetForTab(tabId), savedText, tabId);
     } else {
       // Remote: no disk text — wait for the load to commit, then snapshot
       // the store, which by then holds the reverted project.
@@ -3005,7 +3008,10 @@ export function useDocument() {
    *  Only for a project opened from a local file, on desktop: the web
    *  build has no disk paths to re-read, and a remote project's paths name
    *  another machine's files. Returns the notice lines, if any. */
-  const checkLinkedData = async (nodes: Record<string, ProjectNode>): Promise<string[]> => {
+  const checkLinkedData = async (
+    nodes: Record<string, ProjectNode>,
+    tabId = latest.current.activeTabId,
+  ): Promise<string[]> => {
     if (!native.isNative) return [];
     const lines: string[] = [];
     for (const node of Object.values(nodes)) {
@@ -3017,7 +3023,10 @@ export function useDocument() {
       }
       try {
         const res = await refreshLinkedFromFile(node.data, node.tableType ?? "column");
-        if (res.changed) latest.current.updateTable(node.id, res.data, "Update Linked Data");
+        const current = latest.current.getTabState(tabId)?.nodes[node.id];
+        if (res.changed && current?.data === node.data) {
+          latest.current.updateTableInTab(tabId, node.id, res.data, "Update Linked Data");
+        }
       } catch (err) {
         lines.push(
           `• “${link.sourceName}” (${node.name}) couldn't be updated — ${err instanceof Error ? err.message : "the file couldn't be read."}`,

@@ -26,3 +26,15 @@ test("Save As marks the originating tab saved even when another tab is active", 
   await page.getByRole("button", { name: "Open Alpha" }).click();
   await expect(page.getByText("Alpha | /example/saved.hlx | clean")).toBeVisible();
 });
+
+test("Revert to Saved reloads only its originating tab", async ({ page }) => {
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Revert to Saved" }).click();
+  await expect(page.getByRole("button", { name: "Reading Alpha" })).toBeVisible();
+  await page.getByRole("button", { name: "Open Beta" }).click();
+  await page.getByRole("button", { name: "Reading Alpha" }).click();
+  await expect(page.getByText("Revert complete")).toBeVisible();
+  await expect(page.getByText("Beta | /example/Beta.hlx | edited")).toBeVisible();
+  await page.getByRole("button", { name: "Open Saved Alpha" }).click();
+  await expect(page.getByText("Saved Alpha | /example/Alpha.hlx | clean")).toBeVisible();
+});

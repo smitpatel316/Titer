@@ -2483,6 +2483,7 @@ interface ProjectActions {
   /** `label` names the edit for Undo ("Paste"); `move`: the columns or groups it renamed
    *  and the rows it moved, which the table's analyses and graphs then follow. */
   updateTable: (id: string, data: TableData, label: string, move?: TableMove) => void;
+  updateTableInTab: (tabId: string, id: string, data: TableData, label: string) => void;
   /** Remove one data set from a table (seq 309): `data` is the table after
    *  the removal, `setName` the removed set — the analyses that ran on it
    *  become orphaned, in the same undo step. */
@@ -2904,6 +2905,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       arrangeDrawingObjects: (nodeId, op, objectIds) =>
         dispatch({ type: "arrangeDrawingObjects", nodeId, op, objectIds }),
       updateTable: (id, data, label, move) => dispatch({ type: "updateTable", id, data, label, move }),
+      updateTableInTab: (tabId, id, data, label) =>
+        dispatch({ type: "applyToTab", tabId, action: { type: "updateTable", id, data, label } }),
       removeDataSet: (id, data, setName, label) => dispatch({ type: "removeDataSet", id, data, setName, label }),
       convertTableToNested: (id, spec) => {
         const node = activeNow().nodes[id];

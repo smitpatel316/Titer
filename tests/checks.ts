@@ -1588,6 +1588,13 @@ check("document-sweep: a local save keeps its tab across picker and disk awaits"
   ok(!save.includes("latest.current.markProjectSaved"), "a local save must not mark whichever tab happens to be active");
 });
 
+check("document-sweep: revert and linked refresh keep the original tab", () => {
+  const source = readFileSync("src/store/use-document.ts", "utf8");
+  ok(source.includes("await load(path, false, tabId)"), "revert must load into its source tab");
+  ok(source.includes("checkLinkedData(parsed.project.nodes, target.tabId)"), "background opens must refresh their own tables");
+  ok(source.includes('updateTableInTab(tabId, node.id, res.data, "Update Linked Data")'), "linked updates must target that tab");
+});
+
 check("tabs keep each workspace's state across switches, and closing one leaves the other intact", () => {
   let tabs = makeInitialTabsState();
   const alpha = tabs.activeId;
@@ -3332,7 +3339,7 @@ check("run-on-close scripts and Revert to Saved must not read the pre-dispatch s
     "loadRemote must return Promise<boolean>",
   );
   ok(
-    doc.includes("const loaded = path ? await load(path, false) : handle ? await loadRemote(handle, { confirmed: true }) : false;"),
+    doc.includes("const loaded = path ? await load(path, false, tabId) : handle ? await loadRemote(handle, { confirmed: true }) : false;"),
     "revertToSaved must use the load's boolean result",
   );
   ok(
@@ -3342,7 +3349,7 @@ check("run-on-close scripts and Revert to Saved must not read the pre-dispatch s
   // The backup after a revert is written from the disk text just loaded,
   // not from the store's pre-revert project.
   ok(
-    doc.includes("await writeBackupSnapshot(undefined, savedText);"),
+    doc.includes("await writeBackupSnapshot(backupTargetForTab(tabId), savedText, tabId);"),
     "revertToSaved must refresh the backup from the loaded disk text",
   );
 });
