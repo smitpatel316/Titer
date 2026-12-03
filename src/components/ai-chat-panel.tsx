@@ -23,7 +23,7 @@ import { ChatCircleDotsIcon, PaperclipIcon, PaperPlaneTiltIcon, StopIcon, TrashI
 import { Button, cn, IconButton, Input, Select } from "../ui/controls";
 import { AI_CHAT_PROVIDERS, type AiProviderId, type KeyPageAiProviderId } from "../lib/ai-providers";
 import { buildResultSnapshot, type ResultSnapshot } from "../lib/ai-chat-snapshot";
-import { OLLAMA_MIN_VERSION } from "../lib/ollama";
+import { OLLAMA_MIN_VERSION, type AiChatToolCall } from "../lib/ollama";
 import type { AiChatMessage } from "../lib/ai-chat-session";
 import { openLink } from "../native";
 import { useAiChat, type AiChatContextValue } from "../store/use-ai-chat";
@@ -115,7 +115,13 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
               {({ message }) => {
                 const original = getExternalStoreMessages<AiChatMessage>(message)[0];
                 return (
-                  <ChatMessage own={message.role === "user"} model={original?.model} stopped={original?.stopped} />
+                  <ChatMessage
+                    own={message.role === "user"}
+                    model={original?.model}
+                    stopped={original?.stopped}
+                    toolCalls={original?.toolCalls}
+                    onConfirm={(toolCallId, approved) => chat.confirmTool(toolCallId, approved)}
+                  />
                 );
               }}
             </ThreadPrimitive.Messages>
@@ -224,7 +230,19 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
   );
 }
 
-function ChatMessage({ own, model, stopped }: { own: boolean; model?: string; stopped?: boolean }) {
+function ChatMessage({
+  own,
+  model,
+  stopped,
+  toolCalls,
+  onConfirm,
+}: {
+  own: boolean;
+  model?: string;
+  stopped?: boolean;
+  toolCalls?: AiChatToolCall[];
+  onConfirm: (toolCallId: string, approved: boolean) => void;
+}) {
   return (
     <MessagePrimitive.Root className={cn("flex min-w-0 flex-col gap-1", own && "items-end")}>
       <span className="max-w-full truncate text-small text-secondary" title={own ? undefined : model}>
@@ -247,8 +265,52 @@ function ChatMessage({ own, model, stopped }: { own: boolean; model?: string; st
             ),
         }}
       />
+      {!own && toolCalls && toolCalls.length > 0 && (
+        <div className="flex min-w-0 flex-col gap-1" aria-label="Tool activity">
+          {toolCalls.map((call) => (
+            <ToolCallRow key={call.id} call={call} onConfirm={onConfirm} />
+          ))}
+        </div>
+      )}
       {stopped && <span className="text-small text-secondary">Stopped</span>}
     </MessagePrimitive.Root>
+  );
+}
+
+// One tool call inside an assistant reply: a compact activity row. While
+// it runs it shows an ellipsis; when it resolves, a ✓ with the one-line
+// outcome (or ✗ + the error). A gated call waits here for the user's
+// [Run] / [Cancel] — one decision per call, no "always allow". The raw
+// tool result never renders; the model summarises it in its reply text.
+function ToolCallRow({
+  call,
+  onConfirm,
+}: {
+  call: AiChatToolCall;
+  onConfirm: (toolCallId: string, approved: boolean) => void;
+}) {
+  const mark =
+    call.status === "done" ? "✓" : call.status === "error" ? "✗" : call.status === "awaiting-confirmation" ? "?" : "…";
+  return (
+    <div className="flex min-w-0 flex-col gap-1 rounded-md bg-control px-2 py-1.5">
+      <p className="min-w-0 text-small text-secondary [overflow-wrap:anywhere]">
+        <span aria-hidden="true">{mark} </span>
+        {call.summary}
+        {(call.status === "done" || call.status === "error") && call.resultSummary
+          ? ` — ${call.resultSummary}`
+          : ""}
+      </p>
+      {call.status === "awaiting-confirmation" && (
+        <div className="flex items-center gap-2">
+          <Button size="small" variant="accent" onClick={() => onConfirm(call.id, true)}>
+            Run
+          </Button>
+          <Button size="small" variant="ghost" onClick={() => onConfirm(call.id, false)}>
+            Cancel
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -368,6 +430,14 @@ function ProviderConnection({ chat, connected }: { chat: AiChatContextValue; con
     <header className="flex shrink-0 flex-col gap-2 border-b border-separator px-3 py-2">
       <div className="flex min-w-0 items-center gap-1">
         <h2 className="min-w-0 flex-1 truncate text-strong">AI Chat</h2>
+        {chat.toolsAvailable && (
+          <span
+            className="shrink-0 rounded-md bg-control px-1.5 py-0.5 text-small text-secondary"
+            title="This model can use Titer tools in chat"
+          >
+            Tools
+          </span>
+        )}
         <span className={cn("text-small text-secondary", !checking && "sr-only")} role="status">
           {checking ? "Connecting…" : connected ? (chat.version ? `Ollama ${chat.version} connected` : "Connected") : null}
         </span>
@@ -415,6 +485,9 @@ function ProviderConnection({ chat, connected }: { chat: AiChatContextValue; con
           )}
           {chat.provider === "openrouter" && chat.selectedModel === "openrouter/free" && (
             <p className="text-small text-secondary">The free router may choose a different model for each reply.</p>
+          )}
+          {chat.toolsModels !== null && chat.selectedModel !== null && !chat.toolsAvailable && (
+            <p className="text-small text-secondary">This model can’t use tools — replies are text only.</p>
           )}
           {chat.connection === "hosted" && (
             <label className="flex items-start gap-2 text-small">

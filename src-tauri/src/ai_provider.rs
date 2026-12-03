@@ -298,6 +298,36 @@ pub(crate) async fn validate_openrouter_key(base_url: &str, api_key: &str) -> Re
     }.into())
 }
 
+/// Which models on an OpenRouter-compatible catalog support tool
+/// calling, from the catalog's public `GET {base}models`
+/// (`supported_parameters` containing `"tools"`). Best-effort: any
+/// failure — unreachable, non-2xx, unparseable — returns `None`
+/// (unknown), never an error, so a catalog hiccup degrades the chat to
+/// plain text instead of breaking the connect. The catalog is public:
+/// no key is sent. Only OpenRouter gets this check (design §1): no
+/// other provider is added to chat tools without its own support check.
+pub(crate) async fn list_openrouter_tool_models(base_url: &str) -> Option<Vec<String>> {
+    let response = http_client(false).ok()?.get(format!("{base_url}models")).send().await.ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let catalog: serde_json::Value = response.json().await.ok()?;
+    let models = catalog.get("data")?.as_array()?;
+    let mut tools: Vec<String> = models
+        .iter()
+        .filter(|model| {
+            model
+                .get("supported_parameters")
+                .and_then(|params| params.as_array())
+                .is_some_and(|params| params.iter().any(|p| p.as_str() == Some("tools")))
+        })
+        .filter_map(|model| model.get("id")?.as_str().map(str::to_string))
+        .collect();
+    tools.sort();
+    tools.dedup();
+    Some(tools)
+}
+
 /// Translate the status code into a safe message. Provider bodies and
 /// headers may echo request data and never reach the renderer or logs.
 pub(crate) fn provider_error_message(error: &genai::Error, fallback: &str) -> String {
@@ -663,5 +693,43 @@ mod tests {
             server.abort();
             assert_eq!(text, "hello", "{provider:?}");
         }
+    }
+
+    /// The OpenRouter tool-capability check reads `supported_parameters`
+    /// from the public catalog: a model with `"tools"` is offered tools,
+    /// one without it (or without the field) is not, and any catalog
+    /// failure reads as unknown — never an error that breaks connect.
+    #[tokio::test]
+    async fn openrouter_tool_models_come_from_supported_parameters() {
+        let catalog = r#"{"data":[
+            {"id":"vendor/with-tools","supported_parameters":["temperature","tools","tool_choice"]},
+            {"id":"vendor/no-tools","supported_parameters":["temperature"]},
+            {"id":"vendor/no-field"},
+            {"id":"openrouter/free","supported_parameters":["tools"]}
+        ]}"#;
+        let router = Router::new().route(
+            "/models",
+            get(move || async move { ([(header::CONTENT_TYPE, "application/json")], catalog) }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let tools = list_openrouter_tool_models(&base).await.expect("catalog reads");
+        assert_eq!(tools, ["openrouter/free", "vendor/with-tools"]);
+        server.abort();
+
+        // A failing catalog is unknown, not an error: the chat still
+        // connects, just without tools.
+        let failing = Router::new().route(
+            "/models",
+            get(move || async move { (axum::http::StatusCode::INTERNAL_SERVER_ERROR, "boom") }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, failing).await.unwrap() });
+        assert_eq!(list_openrouter_tool_models(&base).await, None);
+        server.abort();
+        // An unreachable catalog is unknown the same way.
+        assert_eq!(list_openrouter_tool_models("http://127.0.0.1:1/").await, None);
     }
 }

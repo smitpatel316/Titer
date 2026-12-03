@@ -366,7 +366,7 @@ impl McpState {
     }
 
     /// The <app_data>/mcp directory, created (0700 on Unix) and remembered.
-    fn ensure_dir(&self, app: &AppHandle) -> Result<PathBuf, String> {
+    pub(crate) fn ensure_dir(&self, app: &AppHandle) -> Result<PathBuf, String> {
         let mut inner = self.lock();
         // The job queue emits to project windows, so it needs the handle:
         // remember it on every command that has one (mcp_set_enabled is
@@ -388,7 +388,7 @@ impl McpState {
         Ok(dir)
     }
 
-    fn dir(&self) -> Option<PathBuf> {
+    pub(crate) fn dir(&self) -> Option<PathBuf> {
         self.lock().dir.clone()
     }
 
@@ -616,6 +616,13 @@ impl McpState {
         // and take whatever is live then; the caller errors if it still
         // misses (a genuinely unknown id costs one bounded wait).
         self.await_settled_snapshot(id).await.unwrap_or(snap)
+    }
+
+    /// Test-only: seed a project snapshot so in-process dispatch tests
+    /// can run a tool against a project without a live window.
+    #[cfg(test)]
+    pub(crate) fn seed_snapshot_for_test(&self, label: &str, snapshot: serde_json::Value) {
+        self.lock().snapshots.insert(label.to_string(), snapshot);
     }
 
     /// The project a tool call addresses: the named window, or the most
@@ -2164,11 +2171,11 @@ pub async fn mcp_autostart_if_opted_in(app: AppHandle) {
 
 /// One allowlist group: the toggle the user sees in Settings → AI
 /// Connections, and the tools it unlocks.
-struct AllowlistGroup {
-    id: &'static str,
-    label: &'static str,
-    description: &'static str,
-    tools: &'static [&'static str],
+pub(crate) struct AllowlistGroup {
+    pub(crate) id: &'static str,
+    pub(crate) label: &'static str,
+    pub(crate) description: &'static str,
+    pub(crate) tools: &'static [&'static str],
 }
 
 /// The seven read-group tools, on by default — the five Phase 1 tools plus
@@ -2178,7 +2185,7 @@ struct AllowlistGroup {
 /// hardcoded list to go stale; the server-side default is seven.
 const ALLOWLIST_DEFAULT_GROUPS: &[&str] = &["read"];
 
-const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
+pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "read",
         label: "Read project data",
@@ -11837,6 +11844,13 @@ impl TiterMcpServer {
 }
 
 impl TiterMcpServer {
+    /// The router, for in-process dispatch from the AI chat backend:
+    /// the chat builds its tool list from `list_all()` and dispatches
+    /// via `call()` on the same router the MCP server uses — no HTTP.
+    pub(crate) fn tool_router(&self) -> &ToolRouter<Self> {
+        &self.tool_router
+    }
+
     pub fn new(state: McpState) -> Self {
         let mut tool_router = Self::tools();
         // The allowlist (contract §12) is NOT read here: `call_tool` and

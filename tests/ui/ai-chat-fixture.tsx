@@ -16,10 +16,15 @@ class MockAiTransport implements AiChatTransport {
     if (apiKey !== "test-only-key") throw new Error("Invalid test key");
     if (provider === "custom-openai") {
       if (endpoint !== "https://provider.example/v1" || model !== "acme-chat") throw new Error("Wrong connection");
-      return { models: [model], endpoint: endpoint + "/", model };
+      return { models: [model], endpoint: endpoint + "/", model, toolsModels: null };
     }
     const models = provider === "openrouter" ? ["openrouter/free", "fixture/paid-text"] : [`${provider}-text`];
-    return { models, endpoint: null, model: null };
+    return {
+      models,
+      endpoint: null,
+      model: null,
+      toolsModels: provider === "openrouter" ? ["openrouter/free"] : null,
+    };
   }
 
   async disconnectHosted(): Promise<void> {}
@@ -38,6 +43,7 @@ class MockAiTransport implements AiChatTransport {
       model: "openrouter/free",
       endpoint: null,
       allowHosted: mode === "consent",
+      toolsModels: ["openrouter/free"],
     };
   }
 
@@ -81,6 +87,7 @@ class MockAiTransport implements AiChatTransport {
           clearTimeout(timer);
           events.onCancelled();
         },
+        confirmTool: () => {},
       };
     }
     // Deliberately slow (and stopped by stop()), so the spec can Stop
@@ -105,6 +112,7 @@ class MockAiTransport implements AiChatTransport {
           for (const timer of timers) clearTimeout(timer);
           events.onCancelled();
         },
+        confirmTool: () => {},
       };
     }
     timers.push(setTimeout(() => events.onChunk("Partial "), 200));
@@ -116,6 +124,7 @@ class MockAiTransport implements AiChatTransport {
         for (const timer of timers) clearTimeout(timer);
         events.onCancelled();
       },
+      confirmTool: () => {},
     };
   }
 }
