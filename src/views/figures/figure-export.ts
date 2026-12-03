@@ -32,6 +32,7 @@ import { frozenFigureNodes } from "./panel-figure";
 import type { ExportFormat, Resolution } from "../graphs/graph-export";
 import { clipboardSupportsPdf, vectorClipboardItem, writeVectorToClipboard } from "../graphs/graph-export";
 import { buildOfficeDocument, officeDialogTitle, officeDisplayToColorMode, officeExtension, officeLinkName, type OfficeSendOptions, type OfficeTarget } from "../../lib/office-export";
+import { sanitizeExportAllStem } from "../../lib/export-all";
 import type { FigurePanel, ProjectNode } from "../../store/types";
 
 const EXTENSION: Record<ExportFormat, string> = { png: "png", jpeg: "jpg", svg: "svg", pdf: "pdf", tiff: "tiff", eps: "eps", bmp: "bmp" };
@@ -436,7 +437,10 @@ export async function saveFigureImage(
     }
     if (capped && capReason) await alert("Figure Too Large", `${capReason} Exporting at the largest fitting size.`, "warning");
     const ext = EXTENSION[format];
-    const fileName = `${name}.${ext}`;
+    // A file's name can't hold "/" (nor the Finder's ":"): a figure named
+    // "A / B" proposes "A - B" — the same stem sanitiser the graph export
+    // and Export All use, so one name proposes one file everywhere.
+    const fileName = `${sanitizeExportAllStem(name, "Figure")}.${ext}`;
     const path = await pickSavePath(
       "Export Figure",
       joinFilePath(lastFolder ?? "", fileName),
@@ -558,7 +562,9 @@ export async function sendFigureToOffice(
       };
       const doc = await buildOfficeDocument(target, officeImage);
       const ext = officeExtension(target);
-      const fileName = `${name}.${ext}`;
+      // Same stem sanitiser as the image export above: a figure named
+      // "A / B" proposes "A - B", not an invalid save path.
+      const fileName = `${sanitizeExportAllStem(name, "Figure")}.${ext}`;
       const path = await pickSavePath(
         title,
         joinFilePath(lastFolder ?? "", fileName),

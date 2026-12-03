@@ -301,6 +301,10 @@ export function resultTabs(result: AnyAnalysisResult): ResultTab[] {
   if (result.kmeansClusters && result.kmeansClusters.length > 0) push("kmeans-clusters", "Clusters", false);
   if (result.kmeansAssignments && result.kmeansAssignments.length > 0)
     push("kmeans-assignments", "Cluster assignments", true);
+  if (result.kmeansConsensusRecommendations && result.kmeansConsensusRecommendations.length > 0)
+    push("kmeans-consensus-recommendations", "Optimal number of clusters", false);
+  if (result.kmeansConsensus && result.kmeansConsensus.length > 0)
+    push("kmeans-consensus", "Consensus index values by k", false);
   if (result.hclustClusters && result.hclustClusters.length > 0) push("hclust-clusters", "Clusters", false);
   if (result.hclustAssignments && result.hclustAssignments.length > 0)
     push("hclust-assignments", "Cluster assignments", true);
@@ -1416,7 +1420,7 @@ export function AnalysisResultsView({
       )}
 
       {result.kmeansConsensusRecommendations && result.kmeansConsensusRecommendations.length > 0 && (
-        <Table
+        <Table tab="kmeans-consensus-recommendations"
           title="Optimal number of clusters — consensus of 17 indices"
           columns={[
             { label: "Index" },
@@ -1434,7 +1438,7 @@ export function AnalysisResultsView({
       )}
 
       {result.kmeansConsensus && result.kmeansConsensus.length > 0 && (
-        <Table
+        <Table tab="kmeans-consensus"
           title="Consensus index values by k"
           columns={[
             { label: "k", numeric: true },

@@ -948,6 +948,11 @@ export interface DrawingObject {
   fill?: string;
   /** Shapes/lines only: stroke width in px (default 1.5). */
   strokeWidth?: number;
+  /** Lines/arrows only: when true the diagonal falls (top-left to
+   *  bottom-right) instead of rising (bottom-left to top-right). Absent
+   *  means rising — objects saved before this field existed draw as
+   *  they always did, so no migration is needed. */
+  flip?: boolean;
   /** Pictures only: the image as a data URL (PNG/JPEG/GIF/WebP). */
   src?: string;
   /** Objects in a group share this id (Arrange > Group); omitted when ungrouped. */
