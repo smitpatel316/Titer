@@ -510,9 +510,13 @@ export function invertModel(
 // ── Plan 26: comparing models ────────────────────────────────────────────
 /** Nested model pairs (the simpler model is the complex one with parameters
  *  fixed): line ⊂ quadratic ⊂ cubic; the 3PLs ⊂ 4PL (HillSlope = ±1);
- *  4PL ⊂ 5PL (S = 1); 3PL ⊂ 5PL. Anything else (line vs hyperbola, 4PL vs
- *  hyperbola…) is not nested — the extra-sum-of-squares F test is invalid
- *  there, and only the AICc comparison is reported. */
+ *  4PL ⊂ 5PL (S = 1); 3PL ⊂ 5PL. The normalized 3PL/4PLs ⊂ the full
+ *  4PL/5PL (Bottom = 0, Top = 100 fixed; HillSlope = ±1 for the 3PLs;
+ *  S = 1 for the 5PLs), and Michaelis-Menten ⊂ allosteric sigmoidal
+ *  (h = 1). Anything else (line vs hyperbola, 4PL vs hyperbola, cross
+ *  x/logx pairs — different functions of X…) is not nested — the
+ *  extra-sum-of-squares F test is invalid there, and only the AICc
+ *  comparison is reported. */
 const NESTED_PAIRS: [NonlinearModel, NonlinearModel][] = [
   ["line", "quadratic"],
   ["line", "cubic"],
@@ -556,6 +560,34 @@ const NESTED_PAIRS: [NonlinearModel, NonlinearModel][] = [
   ["inhibitor-3pl-normalized-x", "inhibitor-4pl-normalized-x"],
   ["agonist-3pl-normalized-logx", "agonist-4pl-normalized-logx"],
   ["inhibitor-3pl-normalized-logx", "inhibitor-4pl-normalized-logx"],
+  // Sweep 76: the normalized 3PL/4PLs are nested in the FULL 4PL/5PLs
+  // (Bottom = 0, Top = 100 fixed; HillSlope = ±1 for the 3PLs; S = 1 for
+  // the 5PLs — at S = 1 the 5PL collapses to the 4PL). Same-curve family
+  // only: cross x/logx pairs are different functions of X and are NOT
+  // nested. There is no normalized 5PL, so no normalized-5PL pairs exist.
+  // The inhibitor x-models use the (x/IC50) form with HillSlope > 0 while
+  // FOUR_X uses (EC50/x) with HillSlope < 0 — the same curve, different
+  // parameterisation; the F test fits each model separately, so the
+  // parameter names need not match.
+  ["agonist-3pl-normalized-logx", "sigmoidal-4pl-logx"],
+  ["inhibitor-3pl-normalized-logx", "sigmoidal-4pl-logx"],
+  ["agonist-4pl-normalized-logx", "sigmoidal-4pl-logx"],
+  ["inhibitor-4pl-normalized-logx", "sigmoidal-4pl-logx"],
+  ["agonist-3pl-normalized-x", "sigmoidal-4pl-x"],
+  ["inhibitor-3pl-normalized-x", "sigmoidal-4pl-x"],
+  ["agonist-4pl-normalized-x", "sigmoidal-4pl-x"],
+  ["inhibitor-4pl-normalized-x", "sigmoidal-4pl-x"],
+  ["agonist-3pl-normalized-logx", "asymmetric-5pl-logx"],
+  ["inhibitor-3pl-normalized-logx", "asymmetric-5pl-logx"],
+  ["agonist-4pl-normalized-logx", "asymmetric-5pl-logx"],
+  ["inhibitor-4pl-normalized-logx", "asymmetric-5pl-logx"],
+  ["agonist-3pl-normalized-x", "asymmetric-5pl-x"],
+  ["inhibitor-3pl-normalized-x", "asymmetric-5pl-x"],
+  ["agonist-4pl-normalized-x", "asymmetric-5pl-x"],
+  ["inhibitor-4pl-normalized-x", "asymmetric-5pl-x"],
+  // Sweep 76: Michaelis-Menten ⊂ allosteric sigmoidal at h = 1
+  // (Vmax·x/(Km+x) vs Vmax·x^h/(Khalf^h+x^h); 2 vs 3 terms, dfn = 1).
+  ["michaelis-menten", "allosteric-sigmoidal"],
 ];
 export function nestedPair(
   a: NonlinearModel,
