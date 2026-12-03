@@ -1595,6 +1595,21 @@ check("document-sweep: revert and linked refresh keep the original tab", () => {
   ok(source.includes('updateTableInTab(tabId, node.id, res.data, "Update Linked Data")'), "linked updates must target that tab");
 });
 
+check("file-action-sweep: Save a Copy still serializes the tab that opened its picker", () => {
+  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  const saveCopy = doc.slice(doc.indexOf("const saveCopy = async"), doc.indexOf("const saveFamilyAs"));
+  ok(saveCopy.includes("const { activeTabId: tabId"), "capture the initiating tab before opening the picker");
+  ok(saveCopy.includes("latest.current.getTabState(tabId)"), "write the initiating tab's project");
+});
+
+check("file-action-sweep: a rename or move updates the initiating tab and its backup", () => {
+  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  const relocate = doc.slice(doc.indexOf("const relocateProjectFile = async"), doc.indexOf("// ── Autosave"));
+  ok(relocate.includes("latest.current.relocateProject(target, tabId)"), "commit the new path to the moved tab");
+  ok(relocate.includes("}, undefined, tabId)"), "back up the moved tab");
+  ok(relocate.includes("relocateProjectFile(tabId, target.path, filePath"), "pass the initiating tab through both entry points");
+});
+
 check("tabs keep each workspace's state across switches, and closing one leaves the other intact", () => {
   let tabs = makeInitialTabsState();
   const alpha = tabs.activeId;

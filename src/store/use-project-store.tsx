@@ -2557,7 +2557,7 @@ interface ProjectActions {
   markProjectSaved: (filePath: string | null, savedRevision: number) => void;
   /** The file moved on disk (seq 297): point the project at its new path,
    *  keeping the dirty flag and the revision as they are. */
-  relocateProject: (filePath: string) => void;
+  relocateProject: (filePath: string, tabId: string) => void;
   // --- TITER-468: tabs within one window ----------------------------------
   /** The active tab's project, by id (for a background save of an inactive
    *  tab, and for the tab bar's close handling). */
@@ -2973,7 +2973,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         dispatch({ type: "load", ...payload });
       },
       markProjectSaved: (filePath, savedRevision) => dispatch({ type: "markSaved", filePath, savedRevision }),
-      relocateProject: (filePath) => dispatch({ type: "relocate", filePath }),
+      relocateProject: (filePath, tabId) =>
+        dispatch({ type: "applyToTab", tabId, action: { type: "relocate", filePath } }),
       // TITER-468: tabs. `get` and the project actions above always land
       // on the active tab; these reach a named tab instead.
       getTabState: (tabId) => latest.current.tabs[tabId],

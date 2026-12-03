@@ -1046,6 +1046,7 @@ export function useDocument() {
   // `.hlx`, like Save As would after the prompt) and neither clears the
   // Prism-origin nudge — the next real Save still asks, as before.
   const saveCopy = async (): Promise<boolean> => {
+    const { activeTabId: tabId, filePath } = latest.current;
     const target = await native.pickSavePath(
       "Save a Copy",
       filePath ? `${fileTitle(filePath)} copy.${PROJECT_FILE_EXTENSION}` : `${untitled} copy.${PROJECT_FILE_EXTENSION}`,
@@ -1054,7 +1055,8 @@ export function useDocument() {
       defaultSaveFolder("projects", ""),
     );
     if (!target) return false;
-    const s = latest.current.get();
+    const s = latest.current.getTabState(tabId);
+    if (!s) return false;
     try {
       await native.writeFile(target, serializeProjectFile(s));
       addRecent({ kind: "local", path: target });
@@ -1111,28 +1113,31 @@ export function useDocument() {
    *  title, recents and backup follow. A failed move alerts and changes
    *  nothing. */
   const relocateProjectFile = async (
+    tabId: string,
     target: string,
     currentPath: string,
     alertTitle: string,
   ): Promise<boolean> => {
+    if (latest.current.getTabState(tabId)?.filePath !== currentPath) return false;
     try {
       await native.moveFile(currentPath, target);
     } catch (err) {
       await native.alert(alertTitle, err instanceof Error ? err.message : String(err), "error");
       return false;
     }
-    latest.current.relocateProject(target);
     forgetRecent({ kind: "local", path: currentPath });
     addRecent({ kind: "local", path: target });
-    // The backup follows the file: the old snapshot is deleted, so crash
-    // recovery never offers a project at a path that no longer exists, and
-    // a fresh one lands under the new identity (same shape as after Save As).
+    // Delete the old recovery snapshot now that the path has moved.
     void deleteBackupFor(backupIdentity({ filePath: currentPath }));
-    void writeBackupSnapshot({
-      identity: backupIdentity({ filePath: target }),
-      displayName: backupDisplayName({ filePath: target }),
-      sourcePath: target,
-    });
+    // A different project may have opened in the same tab during the move.
+    if (latest.current.getTabState(tabId)?.filePath === currentPath) {
+      latest.current.relocateProject(target, tabId);
+      void writeBackupSnapshot({
+        identity: backupIdentity({ filePath: target }),
+        displayName: backupDisplayName({ filePath: target }),
+        sourcePath: target,
+      }, undefined, tabId);
+    }
     return true;
   };
 
@@ -1140,7 +1145,7 @@ export function useDocument() {
    *  renamed in place and the project follows it. False when nothing
    *  moved (invalid name, same name, collision, or no saved file). */
   const renameProject = async (newName: string): Promise<boolean> => {
-    const { filePath } = latest.current;
+    const { activeTabId: tabId, filePath } = latest.current;
     if (!filePath || !native.isNative) return false;
     const target = renameTargetPath(filePath, newName);
     if (!target.ok) {
@@ -1148,13 +1153,13 @@ export function useDocument() {
       return false;
     }
     if (sameFilePath(target.path, filePath)) return true;
-    return relocateProjectFile(target.path, filePath, "Couldn't Rename Project");
+    return relocateProjectFile(tabId, target.path, filePath, "Couldn't Rename Project");
   };
 
   /** File ▸ Move To…: a folder picker, then the file moves there under its
    *  current name and the project follows it. */
   const moveProject = async (): Promise<boolean> => {
-    const { filePath } = latest.current;
+    const { activeTabId: tabId, filePath } = latest.current;
     if (!filePath || !native.isNative) return false;
     const folder = await native.pickFolder("Move Project To", parentDir(filePath));
     if (!folder) return false;
@@ -1164,7 +1169,7 @@ export function useDocument() {
       return false;
     }
     if (sameFilePath(target.path, filePath)) return true;
-    return relocateProjectFile(target.path, filePath, "Couldn't Move Project");
+    return relocateProjectFile(tabId, target.path, filePath, "Couldn't Move Project");
   };
 
   // ── Autosave (Plane seq 281) ───────────────────────────────────────────

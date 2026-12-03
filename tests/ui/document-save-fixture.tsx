@@ -73,6 +73,9 @@ function SaveFixture() {
       <button onClick={() => void document.save(true).then((ok) => setResult(ok ? "Save complete" : "Save failed"))}>
         Save As
       </button>
+      <button onClick={() => void document.saveCopy().then((ok) => setResult(ok ? "Copy complete" : "Copy failed"))}>
+        Save a Copy
+      </button>
       <button onClick={() => void document.revertToSaved().then(() => setResult("Revert complete"))}>
         Revert to Saved
       </button>

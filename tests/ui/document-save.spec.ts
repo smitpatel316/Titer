@@ -38,3 +38,15 @@ test("Revert to Saved reloads only its originating tab", async ({ page }) => {
   await page.getByRole("button", { name: "Open Saved Alpha" }).click();
   await expect(page.getByText("Saved Alpha | /example/Alpha.hlx | clean")).toBeVisible();
 });
+
+test("Save a Copy writes the originating project without modifying either tab", async ({ page }) => {
+  await page.getByRole("button", { name: "Save a Copy" }).click();
+  await page.getByRole("button", { name: "Open Beta" }).click();
+  await page.getByRole("button", { name: "Choosing save path" }).click();
+  await expect(page.getByRole("button", { name: "Writing Alpha" })).toBeVisible();
+  await page.getByRole("button", { name: "Writing Alpha" }).click();
+  await expect(page.getByText("Copy complete")).toBeVisible();
+  await expect(page.getByText("Beta | /example/Beta.hlx | edited")).toBeVisible();
+  await page.getByRole("button", { name: "Open Alpha" }).click();
+  await expect(page.getByText("Alpha | /example/Alpha.hlx | edited")).toBeVisible();
+});
