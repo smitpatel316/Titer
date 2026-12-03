@@ -59629,6 +59629,62 @@ check(
   }
 });
 
+// Sweep 75: the stripper had no regex-literal handling, so a quote or
+// `//` inside a regex opened a phantom string/comment that blanked a
+// real forbidden call — a false negative the stripper itself
+// introduced. The lexer now scans regex literals (left unblanked, like
+// code) when a `/` can open one.
+check(
+  "sweep-75: a quote or // inside a regex literal no longer hides a real forbidden call",
+  () => {
+    // (1) A `"` inside a regex must not open a phantom string that
+    // blanks the real eval() on the following line — and likewise `'`.
+    for (const code of [
+      'const m = s.match(/"/g);\nconst f = eval(code);',
+      "const m = s.match(/'/g);\nconst f = eval(code);",
+    ]) {
+      const hits = scanPluginJsCode(code, "index.js", ["read-table"]);
+      ok(
+        hits.some((f) => f.severity === "error" && f.pattern.includes("eval")),
+        `${code} must still trip: the quote lives inside a regex, not a string`,
+      );
+      strictEqual(hits[0]?.line, 2, "the real call must report line 2");
+    }
+    // (2) A `//` inside a URL regex must not open a phantom comment
+    // that blanks the real eval() on the same line; a `/*` inside a
+    // character class must not blank across lines either.
+    const urlHits = scanPluginJsCode("const u = /https?:\\/\\//; const f = eval(code);", "index.js", ["read-table"]);
+    ok(
+      urlHits.some((f) => f.severity === "error" && f.pattern.includes("eval")),
+      "eval() after a URL regex must still trip",
+    );
+    const classHits = scanPluginJsCode('const m = s.match(/[/*]/);\nconst f = eval(code);', "index.js", ["read-table"]);
+    ok(
+      classHits.some((f) => f.severity === "error" && f.pattern.includes("eval")),
+      "eval() after a regex containing /* must still trip",
+    );
+    // (3) Regexes are left unblanked, not stripped: a regex mentioning
+    // a forbidden call still trips.
+    for (const code of ["const re = /__TAURI_INTERNALS__/", "const re = /[eval(]/;"]) {
+      ok(scanPluginJsCode(code, "index.js", ["read-table"]).length > 0, `${code} must still trip`);
+    }
+    // Controls: division is still division, a comment after it is
+    // still blanked, and string blanking still works after a regex.
+    const divHits = scanPluginJsCode("const x = a / b;\nconst f = eval(code);", "index.js", ["read-table"]);
+    ok(divHits.some((f) => f.pattern.includes("eval")), "eval() after a division must still trip");
+    strictEqual(
+      scanPluginJsCode("const x = a / b; // eval(", "index.js", ["read-table"]).length,
+      0,
+      "a comment after a division is still a comment",
+    );
+    strictEqual(
+      scanPluginJsCode('const m = s.match(/"/g);\nconst note = "eval( here";', "index.js", ["read-table"]).length,
+      0,
+      "a mere mention in a string after a regex still passes",
+    );
+  },
+);
+
 check("m3 gates: child_process and direct fs access are caught", () => {
   const procHits = scanPluginJsCode('const cp = require("child_process");', "index.js", ["read-table"]);
   ok(procHits.some((f) => f.severity === "error" && f.pattern.includes("child_process")));

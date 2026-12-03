@@ -670,14 +670,90 @@ const JS_PATTERNS: JsPattern[] = [
  *  dispatcher's first argument). Everything else is replaced by spaces
  *  (never newlines).
  *
- *  Regex literals are NOT stripped: telling `/` division from a regex
- *  needs full expression context, so a regex that mentions a forbidden
- *  call still trips — the same as before, never a new miss. */
+ *  Regex literals are lexed, not stripped: a `/` that can open a regex
+ *  — previous significant token an operator, an opener, a keyword such
+ *  as `return`, or start of file (the standard division-vs-regex
+ *  heuristic) — is scanned as a literal, with `\` escapes and `[...]`
+ *  classes, so a quote or `//` inside it can no longer open a phantom
+ *  string or comment that blanks a real call; the literal itself is
+ *  left in place, so a regex that mentions a forbidden call still
+ *  trips, exactly as before. Known limit of the heuristic (it is not
+ *  full parsing): a `/` after `)`, `]`, or an operand is read as
+ *  division, so a regex statement starting there — `if (x) /re/.test(y)`
+ *  — can still mislex. */
 function stripJsStringsAndComments(code: string): string {
   const chars = code.split("");
   const n = chars.length;
   const blank = (from: number, to: number): void => {
     for (let i = from; i < to; i++) if (chars[i] !== "\n") chars[i] = " ";
+  };
+  // Previous-significant-token state for telling a regex literal from
+  // division (the standard heuristic): a `/` opens a regex when the
+  // previous significant token is an operator, an opener, a keyword
+  // after which an expression can start, or nothing at all — and is
+  // division after an operand (identifier, number, string/template/
+  // regex literal, `)`, `]`). The state is shared by the main loop and
+  // scanInterpolation, which lex the same code; a `${...}` resets it,
+  // since it opens a fresh expression.
+  const REGEX_AFTER_KEYWORDS = new Set([
+    "return", "typeof", "case", "delete", "void", "in", "of",
+    "instanceof", "new", "throw", "else", "do", "yield", "await",
+    "default",
+  ]);
+  let prevOperand = false;
+  let prevWord = "";
+  let curWord = "";
+  let wordIsProperty = false;
+  // The last significant token was an operand (a string, template or
+  // regex literal just ended): a `/` after it is division.
+  const noteOperand = (): void => {
+    prevOperand = true;
+    prevWord = "";
+    curWord = "";
+    wordIsProperty = false;
+  };
+  // Record one significant code character for the regex heuristic.
+  // Whitespace only ends a pending word; it never changes the token.
+  const noteCodeChar = (c: string, pos: number): void => {
+    if (/[A-Za-z0-9_$]/.test(c)) {
+      curWord += c;
+      return;
+    }
+    if (curWord) {
+      // A word just ended: it is an operand — unless it is a keyword
+      // the heuristic treats as an operator, or a property name after
+      // `.` (which is never a keyword: `obj.return / 2` is division).
+      prevWord = wordIsProperty ? "" : curWord;
+      wordIsProperty = false;
+      curWord = "";
+      prevOperand = true;
+      if (/\s/.test(c)) return;
+      prevWord = "";
+      prevOperand = c === ")" || c === "]";
+      if (c === ".") wordIsProperty = true;
+      return;
+    }
+    if (/\s/.test(c)) return;
+    prevWord = "";
+    // A `++` / `--` with no space between the signs is a postfix
+    // operator, so a `/` after it is division, not a regex.
+    if ((c === "+" || c === "-") && code[pos - 1] === c) {
+      prevOperand = true;
+      return;
+    }
+    prevOperand = c === ")" || c === "]";
+    if (c === ".") wordIsProperty = true;
+  };
+  // Can a `/` here open a regex literal? Finalizes any pending word
+  // first (a word may end right at the `/`: `return /re/`).
+  const regexCanStart = (): boolean => {
+    if (curWord) {
+      prevWord = wordIsProperty ? "" : curWord;
+      wordIsProperty = false;
+      curWord = "";
+      prevOperand = true;
+    }
+    return !prevOperand || REGEX_AFTER_KEYWORDS.has(prevWord);
   };
   // Is the string starting at `start` a module specifier — i.e. does the
   // code before it end with `require(`, `from`, or `import` / `import(`?
@@ -698,6 +774,7 @@ function stripJsStringsAndComments(code: string): string {
     }
     const end = j < n ? j + 1 : n;
     if (!isModuleSpecifier(start)) blank(start, end);
+    noteOperand();
     return end;
   };
   // A template literal starting just after its opening backtick: blank
@@ -714,6 +791,7 @@ function stripJsStringsAndComments(code: string): string {
       }
       if (c === "`") {
         blank(litStart, j);
+        noteOperand();
         return j + 1;
       }
       if (c === "$" && code[j + 1] === "{") {
@@ -725,39 +803,91 @@ function stripJsStringsAndComments(code: string): string {
       j++;
     }
     blank(litStart, n);
+    noteOperand();
     return n;
+  };
+  // A regex literal starting at `start`: scan it — `\` escapes and
+  // `[...]` classes included, so a quote, `//` or `/` inside the
+  // literal (or a class) can never open a phantom string or comment —
+  // and leave it UNblanked, so a regex mentioning a forbidden call
+  // still trips, exactly as before. Returns the index just past the
+  // closing `/` and its flags (or the newline / EOF for an unterminated
+  // literal, which real JS rejects outright — the scan just stops
+  // there, blanking nothing).
+  const scanRegex = (start: number): number => {
+    let j = start + 1;
+    let inClass = false;
+    while (j < n) {
+      const c = code[j];
+      if (c === "\\") {
+        j += 2;
+        continue;
+      }
+      if (c === "\n") break;
+      if (c === "[") inClass = true;
+      else if (c === "]") inClass = false;
+      else if (c === "/" && !inClass) {
+        j++;
+        while (j < n && /[A-Za-z]/.test(code[j])) j++;
+        noteOperand();
+        return j;
+      }
+      j++;
+    }
+    noteOperand();
+    return j;
   };
   // Code inside a `${...}` interpolation starting at `start`: lex it the
   // same way as top-level code (strings, comments and nested templates
   // stripped) and return the index just past the matching `}`.
   const scanInterpolation = (start: number): number => {
+    // A `${...}` opens a fresh expression: the previous significant
+    // token is nothing at all, so a `/` here can open a regex.
+    prevOperand = false;
+    prevWord = "";
+    curWord = "";
+    wordIsProperty = false;
     let j = start;
     let depth = 1;
     while (j < n) {
       const c = code[j];
       if (c === "{") {
         depth++;
+        noteCodeChar(c, j);
         j++;
         continue;
       }
       if (c === "}") {
         depth--;
+        if (depth === 0) {
+          j++;
+          return j;
+        }
+        noteCodeChar(c, j);
         j++;
-        if (depth === 0) return j;
         continue;
       }
-      if (c === "/" && code[j + 1] === "/") {
-        const s = j;
-        while (j < n && code[j] !== "\n") j++;
-        blank(s, j);
-        continue;
-      }
-      if (c === "/" && code[j + 1] === "*") {
-        const s = j;
-        j += 2;
-        while (j < n && !(code[j] === "*" && code[j + 1] === "/")) j++;
-        if (j < n) j += 2;
-        blank(s, j);
+      if (c === "/") {
+        if (code[j + 1] === "/") {
+          const s = j;
+          while (j < n && code[j] !== "\n") j++;
+          blank(s, j);
+          continue;
+        }
+        if (code[j + 1] === "*") {
+          const s = j;
+          j += 2;
+          while (j < n && !(code[j] === "*" && code[j + 1] === "/")) j++;
+          if (j < n) j += 2;
+          blank(s, j);
+          continue;
+        }
+        if (regexCanStart()) {
+          j = scanRegex(j);
+          continue;
+        }
+        noteCodeChar(c, j);
+        j++;
         continue;
       }
       if (c === '"' || c === "'") {
@@ -768,6 +898,7 @@ function stripJsStringsAndComments(code: string): string {
         j = scanTemplate(j + 1);
         continue;
       }
+      if (!/\s/.test(c)) noteCodeChar(c, j);
       j++;
     }
     return n;
@@ -776,18 +907,27 @@ function stripJsStringsAndComments(code: string): string {
   let i = 0;
   while (i < n) {
     const c = code[i];
-    if (c === "/" && code[i + 1] === "/") {
-      const start = i;
-      while (i < n && code[i] !== "\n") i++;
-      blank(start, i);
-      continue;
-    }
-    if (c === "/" && code[i + 1] === "*") {
-      const start = i;
-      i += 2;
-      while (i < n && !(code[i] === "*" && code[i + 1] === "/")) i++;
-      if (i < n) i += 2;
-      blank(start, i);
+    if (c === "/") {
+      if (code[i + 1] === "/") {
+        const start = i;
+        while (i < n && code[i] !== "\n") i++;
+        blank(start, i);
+        continue;
+      }
+      if (code[i + 1] === "*") {
+        const start = i;
+        i += 2;
+        while (i < n && !(code[i] === "*" && code[i + 1] === "/")) i++;
+        if (i < n) i += 2;
+        blank(start, i);
+        continue;
+      }
+      if (regexCanStart()) {
+        i = scanRegex(i);
+        continue;
+      }
+      noteCodeChar(c, i);
+      i++;
       continue;
     }
     if (c === '"' || c === "'") {
@@ -798,6 +938,7 @@ function stripJsStringsAndComments(code: string): string {
       i = scanTemplate(i + 1);
       continue;
     }
+    if (!/\s/.test(c)) noteCodeChar(c, i);
     i++;
   }
   return chars.join("");
