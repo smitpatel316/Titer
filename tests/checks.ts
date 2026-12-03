@@ -407,7 +407,7 @@ import {
 } from "../src/views/analyses/change-params";
 import { coxSurvivalColumns } from "../src/views/graphs/survival";
 import { checkNormality } from "../src/views/analyses/normality-check";
-import { addNote, applyDateAxis, applyNumberFormats, axesRangeInputs, baseLayout, centers, curveXs, errorOf, errors, fitLabels, groupedBarLayout, groupedScatterLayout, hasTableXAxis, heatmapLayout, jitter, labelOnAxes, legendRightMargin, legendWidthPx, logScaleOffered, movedText, numberTickformat, paintOf, perRowStats, perRowSummaryStats, rowValues, scatterOffsets, summaryErrorAt, summaryMeanColumn, textWidth, unlinkedAnalysisNote, vectorTraces, visibleOutline, whiskerBounds, withCaps, xErrorColumn, xyDrawn, xyLayout } from "../src/views/graphs/plot-helpers";
+import { addNote, applyDateAxis, applyNumberFormats, axesRangeInputs, baseLayout, centers, curveXs, errorOf, errors, fitLabels, groupedBarLayout, groupedScatterLayout, hasTableXAxis, heatmapLayout, jitter, labelOnAxes, legendRightMargin, legendWidthPx, logScaleOffered, movedText, numberTickformat, paintOf, perRowStats, perRowSummaryStats, rowValues, scatterOffsets, summaryErrorAt, summaryMeanColumn, textWidth, unlinkedAnalysisNote, vectorTraces, visibleOutline, whiskerBounds, withCaps, xErrorColumn, xyDrawn, xyLayout, rightYAxis } from "../src/views/graphs/plot-helpers";
 import {
   drawnKeys,
   drawnStyle,
@@ -462,6 +462,30 @@ import { createElement } from "react";
 import { Dialog } from "../src/ui/dialog";
 import { renderToStaticMarkup } from "react-dom/server";
 import { LettersFormatControls } from "../src/views/graphs/format-sections";
+// 2.0.19 F13 (Selected Text): the pure model, the selection store, the
+// canvas hit-test and the dialog.
+import {
+  applyTextStyle,
+  cleanTextStyle,
+  figureTextStyle,
+  fontOverrides,
+  graphTextStyle,
+  pressSelectsText,
+  readTextStyle,
+  resolveTextFont,
+  styledPlotlyText,
+  textStyleKey,
+  TEXT_FONT_FAMILIES,
+} from "../src/views/graphs/selected-text";
+import {
+  clearSelectedText,
+  closeSelectedTextDialog,
+  getSelectedText,
+  openSelectedTextDialog,
+  setSelectedText,
+} from "../src/store/selected-text";
+import { selectedTextUnder, textElementNode } from "../src/views/graphs/plotly";
+import { SelectedTextDialog } from "../src/views/graphs/selected-text-dialog";
 import { AnalysisResultsView, headline } from "../src/views/analyses/analysis-results-view";
 import { loadPrismSaveChoice, nextSaveAction } from "../src/lib/prism-nudge";
 import {
@@ -573,6 +597,7 @@ import {
   assignLabels,
   clampPanel,
   composeFigureSvg,
+  DEFAULT_LABEL_STYLE,
   duplicateLabels,
   FIGURE_ARRANGEMENT_PRESETS,
   FIGURE_IMAGE_MAX_DATA_URL,
@@ -22183,6 +22208,715 @@ check("seq 178 (.hlx): the letters options round-trip through a saved project", 
   strictEqual(kept.lettersSize, 20);
   strictEqual(kept.lettersColor, "#ff0000");
   strictEqual(kept.lettersFontAuto, true);
+});
+
+// ── 2.0.19 F13: Selected Text (Change > Selected Text…) ────────────────
+// Prism formats the text selected on a graph or figure — font family,
+// size, colour, bold / italic / underline — for that element only. Titer
+// had only the Format panel's title words plus one global font size, and
+// no way to pick a text element at all.
+
+// F13 (model): applying a text style touches only that element, and an
+// empty style clears its key instead of leaving a dead override behind.
+check("2.0.19 F13: applying a text style touches only that element, and an empty style clears it", () => {
+  const base = { ...newGraphOptions("individual"), title: "T", xLabel: "X" };
+  strictEqual(textStyleKey("title"), "titleStyle");
+  strictEqual(textStyleKey("note"), "noteStyle");
+  const styled = applyTextStyle(base, "title", { fontFamily: "Arial, sans-serif", bold: true });
+  deepStrictEqual(styled.titleStyle, { fontFamily: "Arial, sans-serif", bold: true });
+  strictEqual(styled.xLabelStyle, undefined);
+  strictEqual(styled.title, "T");
+  strictEqual(graphTextStyle(styled, "title")?.bold, true);
+  strictEqual(graphTextStyle(styled, "xLabel"), undefined);
+  const other = applyTextStyle(styled, "xLabel", { color: "#ff0000" });
+  deepStrictEqual(other.titleStyle, { fontFamily: "Arial, sans-serif", bold: true });
+  deepStrictEqual(other.xLabelStyle, { color: "#ff0000" });
+  const cleared = applyTextStyle(other, "title", {});
+  strictEqual("titleStyle" in cleared, false);
+  deepStrictEqual(cleared.xLabelStyle, { color: "#ff0000" });
+  strictEqual(cleanTextStyle({}), undefined);
+  deepStrictEqual(cleanTextStyle({ fontSize: 20 }), { fontSize: 20 });
+});
+
+// F13 (model): a text style read from a file keeps only well-formed
+// fields — a bogus family or colour drops on its own, an out-of-range
+// size clamps, never the whole style.
+check("2.0.19 F13: a text style read from a file keeps only well-formed fields", () => {
+  deepStrictEqual(
+    readTextStyle({ fontFamily: "Arial, sans-serif", fontSize: 20, color: "#ff0000", bold: true, italic: false }),
+    { fontFamily: "Arial, sans-serif", fontSize: 20, color: "#ff0000", bold: true, italic: false },
+  );
+  deepStrictEqual(readTextStyle({ fontFamily: "Comic Sans", fontSize: 200, color: "red", underline: "yes" }), { fontSize: 72 });
+  strictEqual(readTextStyle({ fontFamily: "No Such Face" }), undefined);
+  strictEqual(readTextStyle("bold"), undefined);
+  strictEqual(readTextStyle(null), undefined);
+  strictEqual(readTextStyle([]), undefined);
+  ok(TEXT_FONT_FAMILIES.some((f) => f.family === "Arial, sans-serif"), "the dialog lacks Arial");
+  ok(
+    TEXT_FONT_FAMILIES.some((f) => f.value === "default" && f.family === undefined),
+    "the dialog lacks the Default face",
+  );
+});
+
+// F13 (model): Plotly carries bold / italic / underline as markup in the
+// text itself (its `font` has no weight or slant); a plain style resolves
+// to the element's usual font, an unset one to no overrides at all.
+check("2.0.19 F13: bold and italic wrap the text in markup; a plain style resolves to the usual font", () => {
+  strictEqual(styledPlotlyText("Growth", undefined), "Growth");
+  strictEqual(styledPlotlyText("Growth", { bold: true }), "<b>Growth</b>");
+  strictEqual(styledPlotlyText("Growth", { italic: true, underline: true }), "<i><u>Growth</u></i>");
+  strictEqual(styledPlotlyText("Growth", { bold: true, italic: true, underline: true }), "<b><i><u>Growth</u></i></b>");
+  deepStrictEqual(resolveTextFont(undefined, { family: "Arial, sans-serif", size: 13, color: "#111111" }), {
+    family: "Arial, sans-serif",
+    size: 13,
+    color: "#111111",
+  });
+  deepStrictEqual(
+    resolveTextFont({ fontSize: 20, color: "#ff0000" }, { family: "Arial, sans-serif", size: 13, color: "#111111" }),
+    { family: "Arial, sans-serif", size: 20, color: "#ff0000" },
+  );
+  deepStrictEqual(fontOverrides(undefined), {});
+  deepStrictEqual(fontOverrides({ color: "#ff0000" }), { color: "#ff0000" });
+});
+
+// F13 (layout): a title style sets only the graph title's font — the axis
+// titles keep their words and their default font.
+check("2.0.19 F13: a title style sets only the graph title's font in the layout", () => {
+  type TitleLayout = {
+    title?: { text?: string; font?: { family?: string; size?: number; color?: string } };
+    xaxis?: { title?: { text?: string; font?: unknown } };
+    yaxis?: { title?: { text?: string; font?: unknown } };
+  };
+  const styled = baseLayout(
+    {
+      ...newGraphOptions("individual"),
+      title: "Growth",
+      xLabel: "Day",
+      yLabel: "Cells",
+      titleStyle: { fontFamily: "Arial, sans-serif", fontSize: 20, color: "#ff0000", bold: true },
+    },
+    ["A", "B"],
+  ) as TitleLayout;
+  strictEqual(styled.title?.text, "<b>Growth</b>");
+  strictEqual(styled.title?.font?.family, "Arial, sans-serif");
+  strictEqual(styled.title?.font?.size, 20);
+  strictEqual(styled.title?.font?.color, "#ff0000");
+  strictEqual(styled.xaxis?.title?.text, "Day");
+  strictEqual(styled.xaxis?.title?.font, undefined);
+  strictEqual(styled.yaxis?.title?.text, "Cells");
+  strictEqual(styled.yaxis?.title?.font, undefined);
+  // No style at all: the title keeps its plain text and its size-only font.
+  const plain = baseLayout({ ...newGraphOptions("individual"), title: "Growth" }, ["A"]) as TitleLayout;
+  strictEqual(plain.title?.text, "Growth");
+  strictEqual(plain.title?.font?.size, 16);
+  strictEqual(plain.title?.font?.family, undefined);
+  strictEqual(plain.title?.font?.color, undefined);
+});
+
+// F13 (layout): each axis title's style sets only its own axis.
+check("2.0.19 F13: an axis title style sets only its own axis in the layout", () => {
+  type AxisLayout = {
+    xaxis?: { title?: { text?: string; font?: { family?: string; size?: number; color?: string } } };
+    yaxis?: { title?: { text?: string; font?: { family?: string; size?: number; color?: string } } };
+  };
+  const styled = baseLayout(
+    {
+      ...newGraphOptions("individual"),
+      xLabel: "Day",
+      yLabel: "Cells",
+      xLabelStyle: { fontFamily: "Georgia, serif", italic: true },
+      yLabelStyle: { color: "#0000ff" },
+    },
+    ["A"],
+  ) as AxisLayout;
+  strictEqual(styled.xaxis?.title?.text, "<i>Day</i>");
+  strictEqual(styled.xaxis?.title?.font?.family, "Georgia, serif");
+  strictEqual(styled.xaxis?.title?.font?.color, undefined);
+  strictEqual(styled.yaxis?.title?.text, "Cells");
+  strictEqual(styled.yaxis?.title?.font?.color, "#0000ff");
+  strictEqual(styled.yaxis?.title?.font?.family, undefined);
+});
+
+// F13 (layout): a legend style sets only the legend's font.
+check("2.0.19 F13: a legend style sets only the legend's font in the layout", () => {
+  type LegendLayout = { legend?: { font?: { family?: string; size?: number; color?: string } } };
+  const styled = xyLayout(
+    { ...newGraphOptions("individual"), legendStyle: { fontFamily: "Verdana, sans-serif", fontSize: 11, color: "#112233" } },
+    "X",
+    2,
+    { seriesNames: ["A", "B"] },
+  ) as LegendLayout;
+  deepStrictEqual(styled.legend?.font, { family: "Verdana, sans-serif", size: 11, color: "#112233" });
+  const plain = xyLayout(newGraphOptions("individual"), "X", 2, { seriesNames: ["A", "B"] }) as LegendLayout;
+  strictEqual(plain.legend?.font, undefined);
+});
+
+// F13 (layout): the right Y axis title's style sets only that axis.
+check("2.0.19 F13: a right Y axis title style sets only that axis in the layout", () => {
+  type RightLayout = { title?: { text?: string; font?: { family?: string; size?: number; color?: string } } };
+  const styled = rightYAxis(
+    { ...newGraphOptions("individual"), y2Label: "Rate", y2LabelStyle: { color: "#00aa00", bold: true } },
+    "Rate",
+  ) as RightLayout;
+  strictEqual(styled.title?.text, "<b>Rate</b>");
+  strictEqual(styled.title?.font?.color, "#00aa00");
+  const plain = rightYAxis({ ...newGraphOptions("individual"), y2Label: "Rate" }, "Rate") as RightLayout;
+  strictEqual(plain.title?.text, "Rate");
+  strictEqual(plain.title?.font, undefined);
+});
+
+// F13 (layout): the fit note's style sets only the note annotation's font
+// and text.
+check("2.0.19 F13: a note style sets only the fit note's font in the layout", () => {
+  const styled: GraphFigure = { data: [], layout: {} };
+  addNote(styled, "y = x", {
+    ...newGraphOptions("individual"),
+    noteStyle: { fontFamily: "'Courier New', Courier, monospace", fontSize: 11, color: "#112233", bold: true },
+  });
+  const ann = (styled.layout.annotations as { text?: string; font?: { family?: string; size?: number; color?: string } }[])[0];
+  strictEqual(ann?.text, "<b>y = x</b>");
+  strictEqual(ann?.font?.family, "'Courier New', Courier, monospace");
+  strictEqual(ann?.font?.size, 11);
+  strictEqual(ann?.font?.color, "#112233");
+  const plain: GraphFigure = { data: [], layout: {} };
+  addNote(plain, "y = x", newGraphOptions("individual"));
+  const plainAnn = (plain.layout.annotations as { text?: string; font?: { family?: string; size?: number } }[])[0];
+  strictEqual(plainAnn?.text, "y = x");
+  strictEqual(plainAnn?.font?.size, 12);
+  strictEqual(plainAnn?.font?.family, undefined);
+});
+
+// F13 (.hlx): the graph's text styles survive a save/load round-trip.
+check("2.0.19 F13 (.hlx): a graph's text styles round-trip through a saved project", () => {
+  const graph: ProjectNode = {
+    id: "g1",
+    type: "graph",
+    name: "Columns",
+    parentId: "t1",
+    graphType: "individual",
+    graphOptions: {
+      ...newGraphOptions("individual"),
+      title: "Growth",
+      titleStyle: { fontFamily: "Arial, sans-serif", fontSize: 20, color: "#ff0000", bold: true },
+      xLabelStyle: { fontFamily: "Georgia, serif", italic: true },
+      legendStyle: { fontSize: 11, color: "#112233" },
+      noteStyle: { underline: true },
+    },
+  };
+  const table: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "Groups",
+    parentId: null,
+    tableType: "column",
+    data: { columns: ["Title", "A", "B", "C"], rows: [[null, "1", "2", "3"]] },
+  };
+  const payload: ProjectFilePayload = {
+    nodes: { t1: table, g1: graph },
+    rootOrder: ["t1"],
+    childOrder: { t1: ["g1"], g1: [] },
+    activeNodeId: "g1",
+  };
+  const roundTripped = read(serializeProjectFile(payload));
+  strictEqual(roundTripped.updated, false);
+  const kept = roundTripped.project.nodes.g1.graphOptions!;
+  deepStrictEqual(kept.titleStyle, { fontFamily: "Arial, sans-serif", fontSize: 20, color: "#ff0000", bold: true });
+  deepStrictEqual(kept.xLabelStyle, { fontFamily: "Georgia, serif", italic: true });
+  deepStrictEqual(kept.legendStyle, { fontSize: 11, color: "#112233" });
+  deepStrictEqual(kept.noteStyle, { underline: true });
+});
+
+// F13 (.hlx): the figure's text styles survive a save/load round-trip —
+// the figure title's own style, the shared label style, and one panel's
+// title style.
+check("2.0.19 F13 (.hlx): a figure's text styles round-trip through a saved project", () => {
+  const figure: ProjectNode = {
+    id: "f1",
+    type: "figure",
+    name: "Fig",
+    parentId: null,
+    panels: [
+      {
+        graphId: "",
+        kind: "blank",
+        label: "A",
+        title: "Panel",
+        titleStyle: { fontFamily: "Georgia, serif", color: "#990000", italic: true },
+        row: 0,
+        col: 0,
+        rowSpan: 1,
+        colSpan: 1,
+      },
+    ],
+    grid: { rows: 1, cols: 1 },
+    figureSize: { widthIn: 7, heightIn: 5 },
+    labelStyle: { ...DEFAULT_LABEL_STYLE, fontFamily: "Verdana, sans-serif", color: "#445566" },
+    figureTitle: "Figure",
+    figureTitleStyle: { fontFamily: "Arial, sans-serif", fontSize: 16, color: "#778899", italic: true },
+    sharedLegend: "none",
+    dpi: "600",
+  };
+  // A project file needs a readable data table (the reader rejects a
+  // table-less file), so the figure rides with a minimal one.
+  const table: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "Groups",
+    parentId: null,
+    tableType: "column",
+    data: { columns: ["Title", "A", "B", "C"], rows: [[null, "1", "2", "3"]] },
+  };
+  const payload: ProjectFilePayload = {
+    nodes: { t1: table, f1: figure },
+    rootOrder: ["t1", "f1"],
+    childOrder: { t1: [], f1: [] },
+    activeNodeId: "f1",
+  };
+  const roundTripped = read(serializeProjectFile(payload));
+  strictEqual(roundTripped.updated, false);
+  const kept = roundTripped.project.nodes.f1;
+  deepStrictEqual(kept.figureTitleStyle, { fontFamily: "Arial, sans-serif", fontSize: 16, color: "#778899", italic: true });
+  deepStrictEqual(kept.labelStyle, {
+    position: "top-left",
+    fontSizePt: 12,
+    bold: true,
+    fontFamily: "Verdana, sans-serif",
+    color: "#445566",
+  });
+  deepStrictEqual(kept.panels![0].titleStyle, { fontFamily: "Georgia, serif", color: "#990000", italic: true });
+});
+
+// F13 (figure): the composed SVG draws the figure title and the panel
+// labels/titles in their own styles.
+check("2.0.19 F13: the figure SVG draws the title and labels in their own styles", () => {
+  const { svg } = composeFigureSvg(
+    [],
+    {
+      panels: [
+        {
+          graphId: "",
+          kind: "blank",
+          label: "A",
+          title: "Panel",
+          titleStyle: { color: "#990000" },
+          row: 0,
+          col: 0,
+          rowSpan: 1,
+          colSpan: 1,
+        },
+      ],
+      grid: { rows: 1, cols: 1 },
+      figureSize: { widthIn: 7, heightIn: 5 },
+      labelStyle: { ...DEFAULT_LABEL_STYLE, fontFamily: "Georgia, serif", color: "#112233" },
+      figureTitle: "Figure",
+      figureTitleStyle: { fontFamily: "Arial, sans-serif", fontSize: 16, color: "#445566", italic: true },
+      sharedLegend: "none",
+    },
+  );
+  ok(svg.includes('font-family="Arial, sans-serif"'), "figure title lacks its family");
+  ok(svg.includes('font-size="16"'), "figure title lacks its size");
+  ok(svg.includes('fill="#445566"'), "figure title lacks its colour");
+  ok(svg.includes('font-style="italic"'), "figure title lacks its italic");
+  ok(svg.includes('font-family="Georgia, serif"'), "panel label lacks its family");
+  ok(svg.includes('fill="#112233"'), "panel label lacks its colour");
+  ok(svg.includes('fill="#990000"'), "panel title lacks its own colour");
+  const plain = composeFigureSvg([], {
+    panels: [],
+    grid: { rows: 1, cols: 1 },
+    figureSize: { widthIn: 7, heightIn: 5 },
+    labelStyle: { ...DEFAULT_LABEL_STYLE },
+    figureTitle: "Figure",
+    sharedLegend: "none",
+  }).svg;
+  ok(!plain.includes('fill="#445566"'), "plain figure title took a colour it was never given");
+  ok(!plain.includes('font-style="italic"'), "plain figure title took an italic it was never given");
+});
+
+// F13 (menu): Selected Text sits in the Graph and Figure menus on
+// Cmd+Shift+T — Cmd+T stays Change Parameters' , so the
+// dialog takes the Shift variant, which nothing else binds.
+check("2.0.19 F13: Selected Text is in the Graph and Figure menus on Cmd+Shift+T, not Cmd+T", () => {
+  const menu = readFileSync("src/app-menu.ts", "utf8");
+  ok(menu.includes('text: "Selected Text…"'), "no Selected Text menu item");
+  strictEqual(menu.split('text: "Selected Text…"').length - 1, 2, "Selected Text is not in both the Graph and Figure menus");
+  // Cmd+Shift+T is bound twice — once per menu — and to nothing else: each
+  // binding sits on a Selected Text item.
+  const binding = "CmdOrCtrl+Shift+T";
+  strictEqual(menu.split(binding).length - 1, 2, "Cmd+Shift+T is bound to something other than Selected Text");
+  for (let i = menu.indexOf(binding); i !== -1; i = menu.indexOf(binding, i + 1)) {
+    ok(menu.slice(Math.max(0, i - 400), i).includes("Selected Text"), "a Cmd+Shift+T binding is not on a Selected Text item");
+  }
+  ok(menu.includes('accelerator: "CmdOrCtrl+T"'), "Change Parameters lost Cmd+T");
+  ok(menu.includes("useSelectedText"), "the menu does not read the selected-text selection");
+});
+
+// F13 (selection): the store selects one text element, opens the dialog
+// for it, and clears — opening with nothing selected is a no-op.
+check("2.0.19 F13: the selected-text store selects, opens the dialog, and clears", () => {
+  try {
+    strictEqual(getSelectedText().selection, null);
+    strictEqual(getSelectedText().dialogOpen, false);
+    setSelectedText({ nodeId: "g1", kind: "graph", element: "title" });
+    deepStrictEqual(getSelectedText().selection, { nodeId: "g1", kind: "graph", element: "title" });
+    openSelectedTextDialog();
+    strictEqual(getSelectedText().dialogOpen, true);
+    closeSelectedTextDialog();
+    strictEqual(getSelectedText().dialogOpen, false);
+    setSelectedText({ nodeId: "f1", kind: "figure", element: "panelTitle", panelKey: "graph-g1" });
+    deepStrictEqual(getSelectedText().selection, { nodeId: "f1", kind: "figure", element: "panelTitle", panelKey: "graph-g1" });
+    clearSelectedText();
+    strictEqual(getSelectedText().selection, null);
+    openSelectedTextDialog();
+    strictEqual(getSelectedText().dialogOpen, false);
+  } finally {
+    clearSelectedText();
+  }
+});
+
+// F13 (canvas): click hit-testing maps a title, the legend and the note to
+// their text element — the right Y axis's title is the second `.g-ytitle`
+// Plotly draws.
+check("2.0.19 F13: click hit-testing maps a title, legend and note to their text element", () => {
+  // A minimal stand-in for the DOM: `closest`, `classList`, `getAttribute`
+  // and the plot's `querySelector(All)` — all the hit-test reads.
+  const g = globalThis as unknown as { Element?: unknown };
+  const prevElement = g.Element;
+  class FakeEl {
+    classes = new Set<string>();
+    attrs = new Map<string, string>();
+    parent: FakeEl | null = null;
+    children: FakeEl[] = [];
+    constructor(classes: string[] = []) {
+      classes.forEach((c) => this.classes.add(c));
+    }
+    get classList() {
+      return { contains: (c: string) => this.classes.has(c) };
+    }
+    getAttribute(name: string) {
+      return this.attrs.get(name) ?? null;
+    }
+    closest(sel: string): FakeEl | null {
+      const wants = sel.split(",").map((s) => s.trim().replace(/^\./, ""));
+      let el: FakeEl | null = this;
+      while (el) {
+        if (wants.some((w) => el!.classes.has(w))) return el;
+        el = el.parent;
+      }
+      return null;
+    }
+    querySelector(sel: string): FakeEl | null {
+      return this.querySelectorAll(sel)[0] ?? null;
+    }
+    querySelectorAll(sel: string): FakeEl[] {
+      const wants = sel.split(",").map((s) => s.trim().replace(/^\./, "").split("[")[0]);
+      const out: FakeEl[] = [];
+      const walk = (el: FakeEl) => {
+        for (const c of el.children) {
+          if (wants.some((w) => c.classes.has(w))) out.push(c);
+          walk(c);
+        }
+      };
+      walk(this);
+      return out;
+    }
+  }
+  try {
+    g.Element = FakeEl;
+    const childOf = (parent: FakeEl, classes: string[] = []) => {
+      const el = new FakeEl(classes);
+      el.parent = parent;
+      parent.children.push(el);
+      return el;
+    };
+    const plot = new FakeEl();
+    const gtitle = childOf(plot, ["g-gtitle"]);
+    const xtitle = childOf(plot, ["g-xtitle"]);
+    const ytitle1 = childOf(plot, ["g-ytitle"]);
+    const ytitle2 = childOf(plot, ["g-ytitle"]);
+    const legendEl = childOf(plot, ["legend"]);
+    const ann = childOf(plot, ["annotation"]);
+    ann.attrs.set("data-index", "0");
+    const plotEl = plot as unknown as Parameters<typeof selectedTextUnder>[0];
+    (plotEl as unknown as { layout: unknown }).layout = { annotations: [{ name: "note" }] };
+    const hit = (target: FakeEl) => selectedTextUnder(plotEl, target as unknown as EventTarget)?.element;
+    strictEqual(hit(childOf(gtitle)), "title");
+    strictEqual(hit(childOf(xtitle)), "xLabel");
+    strictEqual(hit(childOf(ytitle1)), "yLabel");
+    strictEqual(hit(childOf(ytitle2)), "y2Label");
+    strictEqual(hit(childOf(legendEl)), "legend");
+    strictEqual(hit(childOf(ann)), "note");
+    strictEqual(hit(new FakeEl()), undefined);
+    strictEqual(textElementNode(plotEl, "title"), gtitle);
+    strictEqual(textElementNode(plotEl, "y2Label"), ytitle2);
+    strictEqual(textElementNode(plotEl, "legend"), legendEl);
+    strictEqual(textElementNode(plotEl, "note"), ann);
+    // With one Y title there is no right axis to select.
+    const single = new FakeEl();
+    childOf(single, ["g-ytitle"]);
+    const singleEl = single as unknown as Parameters<typeof selectedTextUnder>[0];
+    (singleEl as unknown as { layout: unknown }).layout = { annotations: [] };
+    strictEqual(textElementNode(singleEl, "y2Label"), null);
+  } finally {
+    if (prevElement === undefined) delete g.Element;
+    else g.Element = prevElement;
+  }
+});
+
+// F13 (dialog): the dialog offers font, size, colour and emphasis for its
+// element; the legend's takes font, size and colour only.
+check("2.0.19 F13: the Selected Text dialog offers font, size, color and emphasis for its element", () => {
+  const html = renderToStaticMarkup(
+    createElement(SelectedTextDialog, {
+      label: "Graph title",
+      style: { fontFamily: "Arial, sans-serif", fontSize: 20, color: "#ff0000", bold: true },
+      sizeUnit: "px",
+      allowEmphasis: true,
+      onClose: () => {},
+      onDone: () => {},
+    }),
+  );
+  ok(html.includes("Selected Text — Graph title"), "dialog lacks its title");
+  for (const label of ["Font", "Font size (px)", "Color", "Bold", "Italic", "Underline", "Apply"]) {
+    ok(html.includes(label), `dialog lacks “${label}”`);
+  }
+  ok(html.includes('type="color"'), "dialog lacks the color picker");
+  const legend = renderToStaticMarkup(
+    createElement(SelectedTextDialog, {
+      label: "Legend",
+      style: undefined,
+      sizeUnit: "px",
+      allowEmphasis: false,
+      onClose: () => {},
+      onDone: () => {},
+    }),
+  );
+  ok(legend.includes("bold, italic and underline"), "legend dialog lacks the emphasis note");
+  ok(!legend.includes("Bold"), "legend dialog still offers Bold");
+});
+
+// ── 2.0.20 F13: Selected Text — the canvas wiring ────────────────────────
+// The 2.0.19 lane left the model, dialog, renderers and the 2.0.19 pins
+// above; the wiring lands here: click-to-select on the canvas, the dialog
+// mount, the store write, the figure side, and MCP.
+
+// F13 (wiring): a press on a text element selects it — unless it is already
+// the selection, when the press keeps its old meaning (type the title in
+// place, drag an axis title's gap).
+check("2.0.20 F13: a press selects a text element, unless it is already selected", () => {
+  strictEqual(pressSelectsText(null, "g1", "title"), true);
+  strictEqual(pressSelectsText({ nodeId: "g1", kind: "graph", element: "title" }, "g1", "title"), false);
+  strictEqual(pressSelectsText({ nodeId: "g1", kind: "graph", element: "title" }, "g1", "xLabel"), true);
+  strictEqual(pressSelectsText({ nodeId: "g2", kind: "graph", element: "title" }, "g1", "title"), true);
+  strictEqual(
+    pressSelectsText({ nodeId: "f1", kind: "figure", element: "figureTitle" }, "f1", "title"),
+    true,
+  );
+});
+
+// F13 (figure): the dialog reads the figure title's own style, the panel
+// labels' shared font fields, or one panel's title style.
+check("2.0.20 F13: the dialog reads a figure element's style", () => {
+  const node = {
+    figureTitleStyle: { fontFamily: "Arial, sans-serif", fontSize: 16 },
+    labelStyle: {
+      position: "top-left" as const,
+      fontSizePt: 12,
+      bold: true,
+      fontFamily: "Georgia, serif",
+      color: "#112233",
+    },
+  };
+  deepStrictEqual(figureTextStyle(node, "figureTitle"), { fontFamily: "Arial, sans-serif", fontSize: 16 });
+  deepStrictEqual(figureTextStyle(node, "labels"), { fontFamily: "Georgia, serif", color: "#112233" });
+  strictEqual(
+    figureTextStyle(
+      { labelStyle: { position: "top-left" as const, fontSizePt: 12, bold: true } },
+      "labels",
+    ),
+    undefined,
+  );
+  deepStrictEqual(
+    figureTextStyle(node, "panelTitle", { titleStyle: { color: "#990000", italic: true } }),
+    { color: "#990000", italic: true },
+  );
+  strictEqual(figureTextStyle(node, "panelTitle", undefined), undefined);
+  strictEqual(figureTextStyle(node, "panelTitle"), undefined);
+});
+
+// F13 (store): an updateFigure patch field set to undefined clears it —
+// the figure title's style emptied, the background cleared back to white —
+// instead of lingering as a dead key on the node (seq 375's rule, for
+// figures). Undo restores the cleared style.
+check("2.0.20 F13: updateFigure with an undefined field clears it, with Undo", () => {
+  let s = makeInitialState();
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "f9",
+      type: "figure",
+      name: "Figure",
+      parentId: null,
+      panels: [{ graphId: "", kind: "blank", label: "A", title: "", row: 0, col: 0, rowSpan: 1, colSpan: 1 }],
+      grid: { rows: 1, cols: 1 },
+      figureSize: { widthIn: 10, heightIn: 7.5 },
+      labelStyle: { position: "top-left", fontSizePt: 12, bold: true },
+      figureTitle: "Figure",
+      figureTitleStyle: { fontFamily: "Arial, sans-serif", fontSize: 16 },
+      figureBackground: "#e8e8e8",
+      sharedLegend: "none",
+      dpi: "600",
+    },
+  });
+  strictEqual(s.nodes.f9.figureTitleStyle?.fontSize, 16);
+  // The two clears are separate undo steps (their `at` stamps are far
+  // apart — consecutive figure edits within a second merge into one step).
+  s = reducer(s, { type: "updateFigure", id: "f9", patch: { figureTitleStyle: undefined }, at: 1000000 });
+  strictEqual("figureTitleStyle" in s.nodes.f9, false);
+  s = reducer(s, { type: "updateFigure", id: "f9", patch: { figureBackground: undefined }, at: 2000000 });
+  strictEqual("figureBackground" in s.nodes.f9, false);
+  s = reducer(s, { type: "undo" });
+  strictEqual(s.nodes.f9.figureBackground, "#e8e8e8");
+  strictEqual("figureTitleStyle" in s.nodes.f9, false);
+  s = reducer(s, { type: "undo" });
+  deepStrictEqual(s.nodes.f9.figureTitleStyle, { fontFamily: "Arial, sans-serif", fontSize: 16 });
+});
+
+// F13 (MCP): titer_update_graph takes a text style, clears it on an empty
+// object (no dead key left behind), and rejects a bogus style or key.
+check("2.0.20 F13: MCP update-graph takes a text style, clears it on {}, and rejects a bogus one", () => {
+  const nodes: Record<string, ProjectNode> = {
+    table_1: {
+      id: "table_1",
+      type: "table",
+      name: "T",
+      parentId: null,
+      tableType: "column",
+      data: {
+        columns: ["Title", "A", "B"],
+        rows: [
+          ["r1", "1", "1"],
+          ["r2", "2", "2"],
+        ],
+      },
+    },
+    graph_1: {
+      id: "graph_1",
+      type: "graph",
+      name: "G",
+      parentId: "table_1",
+      graphType: "mean-error",
+      graphOptions: {
+        ...newGraphOptions("mean-error"),
+        titleStyle: { fontFamily: "Arial, sans-serif", bold: true },
+      },
+    },
+  };
+  const state = { nodes, rootOrder: ["table_1"], childOrder: { table_1: ["graph_1"] }, activeNodeId: "table_1" };
+  const updated: { id: string; options: GraphOptions }[] = [];
+  const deps: GraphJobDeps = {
+    getState: () => state,
+    createGraph: () => "graph_2",
+    updateGraph: (id, options) => {
+      updated.push({ id, options });
+    },
+  };
+  const job = (jobId: string, options: unknown) => ({
+    job_id: jobId,
+    project_id: "project-1",
+    action: "update-graph",
+    args: { graph_id: "graph_1", options },
+    status: "queued" as const,
+  });
+  executeUpdateGraph(
+    job("job-f13-set", { titleStyle: { fontSize: 20, color: "#ff0000" }, xLabelStyle: { italic: true } }),
+    deps,
+  );
+  strictEqual(updated[0]?.id, "graph_1");
+  deepStrictEqual(updated[0]?.options.titleStyle, { fontSize: 20, color: "#ff0000" });
+  deepStrictEqual(updated[0]?.options.xLabelStyle, { italic: true });
+  executeUpdateGraph(job("job-f13-clear", { titleStyle: {} }), deps);
+  strictEqual("titleStyle" in (updated[1]?.options ?? {}), false);
+  throws(
+    () => executeUpdateGraph(job("job-f13-bad", { titleStyle: { fontFamily: "No Such Face" } }), deps),
+    /names no usable style/,
+  );
+  throws(
+    () => executeUpdateGraph(job("job-f13-bad-type", { titleStyle: "bold" }), deps),
+    /must be a text style object/,
+  );
+  throws(
+    () => executeUpdateGraph(job("job-f13-bad-key", { captionStyle: { bold: true } }), deps),
+    /unknown graph option/,
+  );
+});
+
+// F13 (MCP): titer_update_figure takes a figure title style, the labels'
+// font fields (null clears one), and a panel title style — and rejects a
+// bogus style or field.
+check("2.0.20 F13: MCP update-figure takes text styles, and rejects a bogus one", () => {
+  const before = figurePayload();
+  const nodes = { ...before.nodes };
+  const state = { nodes, rootOrder: before.rootOrder, childOrder: before.childOrder, activeNodeId: "f1" };
+  const applied: { id: string; patch: FigurePatch }[] = [];
+  const deps: GraphJobDeps = {
+    getState: () => state,
+    updateFigure: (id, patch) => {
+      applied.push({ id, patch });
+    },
+  };
+  const job = (jobId: string, layout: unknown) => ({
+    job_id: jobId,
+    project_id: "project-1",
+    action: "update-figure",
+    args: { figure_id: "f1", layout },
+    status: "queued" as const,
+  });
+  executeUpdateFigure(
+    job("job-f13-ok", {
+      figureTitle: "Figure",
+      figureTitleStyle: { fontFamily: "Arial, sans-serif", fontSize: 16, color: "#445566", italic: true },
+      labelStyle: { fontFamily: "Georgia, serif", color: "#112233" },
+      panels: [
+        { graphId: "g1", title: "Panel", titleStyle: { color: "#990000" }, row: 0, col: 0 },
+        { graphId: "g2", row: 0, col: 1 },
+      ],
+      grid: { rows: 1, cols: 2 },
+    }),
+    deps,
+  );
+  deepStrictEqual(applied[0]?.patch.figureTitleStyle, {
+    fontFamily: "Arial, sans-serif",
+    fontSize: 16,
+    color: "#445566",
+    italic: true,
+  });
+  deepStrictEqual(applied[0]?.patch.labelStyle, {
+    position: "top-left",
+    fontSizePt: 12,
+    bold: true,
+    fontFamily: "Georgia, serif",
+    color: "#112233",
+  });
+  deepStrictEqual(applied[0]?.patch.panels?.[0]?.titleStyle, { color: "#990000" });
+  strictEqual(applied[0]?.patch.panels?.[1]?.titleStyle, undefined);
+  // An empty title style clears it; a null label colour clears that field.
+  executeUpdateFigure(job("job-f13-clear", { figureTitleStyle: {} }), deps);
+  strictEqual(applied[1]?.patch.figureTitleStyle, undefined);
+  strictEqual("figureTitleStyle" in (applied[1]?.patch ?? {}), true);
+  executeUpdateFigure(job("job-f13-label-clear", { labelStyle: { color: null } }), deps);
+  strictEqual("color" in (applied[2]?.patch.labelStyle ?? {}), false);
+  throws(
+    () => executeUpdateFigure(job("job-f13-bad", { figureTitleStyle: { fontFamily: "No Such Face" } }), deps),
+    /names no usable style/,
+  );
+  throws(
+    () => executeUpdateFigure(job("job-f13-bad-label", { labelStyle: { color: "red" } }), deps),
+    /must be a #rrggbb colour/,
+  );
+  throws(
+    () => executeUpdateFigure(job("job-f13-bad-key", { captionStyle: { bold: true } }), deps),
+    /unknown layout field/,
+  );
 });
 
 // seq 178 (Format panel): the letters controls render — location,

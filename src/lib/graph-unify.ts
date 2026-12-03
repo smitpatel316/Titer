@@ -53,6 +53,14 @@ export const UNIFY_EXTRA_KEYS = [
   "lettersSize",
   "lettersColor",
   "lettersFontAuto",
+  // One text element's own style (2.0.19 F13): appearance, like the
+  // letters' font — a unified graph takes its members' text styles.
+  "titleStyle",
+  "xLabelStyle",
+  "yLabelStyle",
+  "y2LabelStyle",
+  "legendStyle",
+  "noteStyle",
   "lettersLocation",
   "lettersDirection",
   "lettersIdentifier",

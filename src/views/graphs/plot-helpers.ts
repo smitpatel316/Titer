@@ -12,7 +12,9 @@ import {
   type PointStyle,
   type RefLabelPlace,
   type SeriesStyle,
+  type TextStyle,
 } from "../../store/types";
+import { fontOverrides, styledPlotlyText } from "./selected-text";
 import { xyPoints, xyRows, type Column, type DataSet } from "../../lib/dataset";
 import { pointKeyOf } from "../../lib/columns";
 import type { GraphFigure } from ".";
@@ -398,8 +400,10 @@ export function addNote(fig: GraphFigure, text: string, options: GraphOptions) {
       arrowcolor: "rgba(0,0,0,0)",
       ax: options.note?.x ?? 0,
       ay: options.note?.y ?? 0,
-      text,
-      font: { color: INK, size: Math.max(options.fontSize - 1, 8) },
+      // A note style of its own (2.0.19 F13): its font, its emphasis in the text.
+      // Only the fields the style names — an unset style changes nothing.
+      text: styledPlotlyText(text, options.noteStyle),
+      font: { color: INK, size: Math.max(options.fontSize - 1, 8), ...fontOverrides(options.noteStyle) },
     },
   ];
 }
@@ -780,8 +784,10 @@ function chromeLayout(options: GraphOptions, rightMargin?: number): Record<strin
     ...(options.title
       ? {
           title: {
-            text: options.title,
-            font: { size: options.fontSize + 3 },
+            // A title style of its own (2.0.19 F13): its font overrides the
+            // size-only font, its emphasis wraps the text in markup.
+            text: styledPlotlyText(options.title, options.titleStyle),
+            font: { size: options.fontSize + 3, ...fontOverrides(options.titleStyle) },
             xref: "paper",
             x: 0.5,
             xanchor: "center",
@@ -791,11 +797,21 @@ function chromeLayout(options: GraphOptions, rightMargin?: number): Record<strin
   };
 }
 
-/** The legend, right of the plot, or where it was moved. */
-const legendOf = (options: GraphOptions) => ({ x: 1.02, y: 1, xanchor: "left", ...options.legend });
+/** The legend, right of the plot, or where it was moved — in the legend's
+ *  own font when it has one (2.0.19 F13); otherwise Plotly takes the
+ *  graph's font, as before. */
+const legendOf = (options: GraphOptions) => {
+  const font = fontOverrides(options.legendStyle);
+  return { x: 1.02, y: 1, xanchor: "left", ...(Object.keys(font).length ? { font } : {}), ...options.legend };
+};
 
-/** An axis's title, `gap` px from its tick labels; none without text. */
-const axisTitle = (text: string, gap: number) => (text ? { title: { text, standoff: gap } } : {});
+/** An axis's title, `gap` px from its tick labels; none without text. A
+ *  style of its own (2.0.19 F13) sets its font and wraps its emphasis. */
+const axisTitle = (text: string, gap: number, style?: TextStyle) => {
+  if (!text) return {};
+  const font = fontOverrides(style);
+  return { title: { text: styledPlotlyText(text, style), standoff: gap, ...(Object.keys(font).length ? { font } : {}) } };
+};
 
 /** Axis min/max/step config shared by every graph family/axis. Full explicit range when
  *  both bounds are set; otherwise let Plotly keep auto-scaling the unset side while
@@ -921,7 +937,7 @@ const valueXAxis = (options: GraphOptions, xName = "") => ({
   type: "linear",
   ...axisChrome(options, options.gridX),
   ...xAxisRange(options, undefined, options.gridX), // type "log" when X is on a log scale
-  ...axisTitle(options.xLabel || xName, options.xTitleGap),
+  ...axisTitle(options.xLabel || xName, options.xTitleGap, options.xLabelStyle),
 });
 
 /** A power's tick label: written out from 0.000001 to 1000000 while short (8 characters
@@ -1270,13 +1286,13 @@ export function baseLayout(
       // Symmetric half-unit padding so categories never hug the Y axis (uniform across graph types).
       range: [-0.5, names.length - 0.5],
       ...axisChrome(options, options.gridX),
-      ...axisTitle(options.xLabel, options.xTitleGap),
+      ...axisTitle(options.xLabel, options.xTitleGap, options.xLabelStyle),
     },
     yaxis: {
       // Gridlines only when the axis asks for them (off by default).
       ...axisChrome(options, options.gridY),
       ...yAxisRange(options, opts.zeroBase, options.gridY),
-      ...axisTitle(options.yLabel, options.yTitleGap),
+      ...axisTitle(options.yLabel, options.yTitleGap, options.yLabelStyle),
     },
   };
 }
@@ -1303,7 +1319,7 @@ export function heatmapLayout(options: GraphOptions, colNames: string[], rowName
       categoryarray: colNames,
       autotickangles: [0, 90],
       ...axisChrome(options, options.gridX),
-      ...axisTitle(options.xLabel, options.xTitleGap),
+      ...axisTitle(options.xLabel, options.xTitleGap, options.xLabelStyle),
     },
     yaxis: {
       type: "category",
@@ -1311,7 +1327,7 @@ export function heatmapLayout(options: GraphOptions, colNames: string[], rowName
       categoryarray: rowNames,
       autorange: "reversed",
       ...axisChrome(options, options.gridY),
-      ...axisTitle(options.yLabel, options.yTitleGap),
+      ...axisTitle(options.yLabel, options.yTitleGap, options.yLabelStyle),
     },
   };
 }
@@ -1335,7 +1351,7 @@ export function rightYAxis(options: GraphOptions, dataset: string, zeroBase?: bo
     side: "right",
     ...axisChrome(options),
     ...y2AxisRange(options, zeroBase),
-    ...axisTitle(options.y2Label || dataset, options.yTitleGap),
+    ...axisTitle(options.y2Label || dataset, options.yTitleGap, options.y2LabelStyle),
   };
 }
 
@@ -1357,12 +1373,12 @@ export function xyLayout(
       type: "linear",
       ...axisChrome(options, options.gridX),
       ...xAxisRange(options, undefined, options.gridX), // type "log" when X is on a log scale
-      ...axisTitle(options.xLabel || xName, options.xTitleGap),
+      ...axisTitle(options.xLabel || xName, options.xTitleGap, options.xLabelStyle),
     },
     yaxis: {
       ...axisChrome(options, options.gridY),
       ...yAxisRange(options, opts.zeroBase, options.gridY),
-      ...axisTitle(options.yLabel || (opts.yName ?? ""), options.yTitleGap),
+      ...axisTitle(options.yLabel || (opts.yName ?? ""), options.yTitleGap, options.yLabelStyle),
     },
     ...(opts.rightY ? { yaxis2: rightYAxis(options, opts.rightY, opts.zeroBase) } : {}),
   };
@@ -1698,7 +1714,7 @@ export function groupedBarLayout(
   const value = {
     ...axisChrome(options, valueGrid),
     ...yAxisRange(options, true, valueGrid),
-    ...axisTitle(options.yLabel, options.yTitleGap),
+    ...axisTitle(options.yLabel, options.yTitleGap, options.yLabelStyle),
   };
   // Numeric category positions (separated blocks, or interleaved positions
   // when points are overlaid on the bars) need explicit tick placement
@@ -1714,7 +1730,7 @@ export function groupedBarLayout(
         }
       : { type: "category", autotickangles: [0, 90] }),
     ...axisChrome(options, categoryGrid),
-    ...axisTitle(options.xLabel, options.xTitleGap),
+    ...axisTitle(options.xLabel, options.xTitleGap, options.xLabelStyle),
   };
   return {
     ...chromeLayout(options, seriesCount > 1 ? legendRightMargin(options, opts.seriesNames ?? []) : undefined),
@@ -1749,12 +1765,12 @@ export function groupedScatterLayout(
           range: positions ? positions.range : [-0.5, labels.length - 0.5],
           autotickangles: [0, 90],
           ...axisChrome(options, options.gridX),
-          ...axisTitle(options.xLabel, options.xTitleGap),
+          ...axisTitle(options.xLabel, options.xTitleGap, options.xLabelStyle),
         },
     yaxis: {
       ...axisChrome(options, options.gridY),
       ...yAxisRange(options, undefined, options.gridY),
-      ...axisTitle(options.yLabel, options.yTitleGap),
+      ...axisTitle(options.yLabel, options.yTitleGap, options.yLabelStyle),
     },
   };
 }

@@ -48,7 +48,7 @@ import { createSummaryTableNode } from "../flow/summary";
 import { DEFAULT_FIGURE_DPI, DEFAULT_FIGURE_SIZE, DEFAULT_LABEL_STYLE, newFigurePanels } from "../lib/figure";
 import { clearRegenPlans } from "../lib/prism-graph-regen";
 import { applyLayoutStyle, captureLayoutStyle, newLayoutId, uniqueLayoutName } from "../lib/saved-layouts";
-import type { FigureGrid, FigureLabelStyle, FigurePanel, FigureSize, Resolution, SharedLegend } from "./types";
+import type { FigureGrid, FigureLabelStyle, FigurePanel, FigureSize, Resolution, SharedLegend, TextStyle } from "./types";
 
 export type { ProjectNode } from "./types";
 
@@ -326,7 +326,9 @@ type Action =
         figureSize: FigureSize;
         labelStyle: FigureLabelStyle;
         figureTitle: string;
+        figureTitleStyle: TextStyle;
         sharedLegend: SharedLegend;
+        figureBackground: string;
         dpi: Resolution;
       }>;
       at: number;
@@ -1731,9 +1733,16 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
     case "updateFigure": {
       const node = state.nodes[action.id];
       if (!node || node.type !== "figure") return state;
+      // A patch field set to undefined clears it (the figure title's style
+      // emptied, the background cleared back to white) — it must not linger
+      // as a dead key on the node (seq 375's rule, applied to figures).
+      const next: ProjectNode = { ...node, ...action.patch };
+      const patch = action.patch as unknown as Record<string, unknown>;
+      const mutable = next as unknown as Record<string, unknown>;
+      for (const k of Object.keys(patch)) if (patch[k] === undefined) delete mutable[k];
       return {
         ...state,
-        nodes: { ...state.nodes, [action.id]: { ...node, ...action.patch } },
+        nodes: { ...state.nodes, [action.id]: next },
         isDirty: true,
       };
     }
@@ -2394,6 +2403,7 @@ interface ProjectActions {
       figureSize: FigureSize;
       labelStyle: FigureLabelStyle;
       figureTitle: string;
+      figureTitleStyle: TextStyle;
       sharedLegend: SharedLegend;
       figureBackground: string;
       dpi: Resolution;

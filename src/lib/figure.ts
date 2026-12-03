@@ -19,6 +19,7 @@ import {
   type ProjectNode,
   type Resolution,
   type SharedLegend,
+  type TextStyle,
 } from "../store/types";
 
 /** The figure's defaults (see the plan): US Letter landscape usable area,
@@ -603,6 +604,9 @@ export function composeFigureSvg(
     figureSize: FigureSize;
     labelStyle: FigureLabelStyle;
     figureTitle: string;
+    /** The figure title's own style (2.0.19 F13): omitted draws it in the
+     *  defaults (the label size + 4, bold, default font). */
+    figureTitleStyle?: TextStyle;
     sharedLegend: SharedLegend;
     figureBackground?: string;
   },
@@ -621,11 +625,25 @@ export function composeFigureSvg(
   // The figure's text face is the preferred default font (seq 225
   // remainder L3): Arial until the user picks another.
   const fontFamily = defaultFontFamily(loadDefaultFont());
+  // The labels' face, ink, slant and underline (2.0.19 F13): the label
+  // style's own, else the defaults above. A panel title takes its own
+  // style where it has one, else the label style.
+  const labelFamily = figure.labelStyle.fontFamily ?? fontFamily;
+  const labelFill = figure.labelStyle.color ? ` fill="${escapeXml(figure.labelStyle.color)}"` : "";
+  const labelSlant = figure.labelStyle.italic ? ' font-style="italic"' : "";
+  const labelDecoration = figure.labelStyle.underline ? ' text-decoration="underline"' : "";
+  const titleStyle = figure.figureTitleStyle;
+  const titleFamily = titleStyle?.fontFamily ?? fontFamily;
+  const titleSize = titleStyle?.fontSize ?? fontSizePt + 4;
+  const titleWeight = titleStyle?.bold === false ? "normal" : "bold";
+  const titleSlant = titleStyle?.italic ? ' font-style="italic"' : "";
+  const titleDecoration = titleStyle?.underline ? ' text-decoration="underline"' : "";
+  const titleFill = titleStyle?.color ? ` fill="${escapeXml(titleStyle.color)}"` : "";
   let missing = 0;
   const parts: string[] = [];
   if (figure.figureTitle)
     parts.push(
-      `<text x="${widthPt / 2}" y="${fontSizePt + 6}" text-anchor="middle" font-family="${fontFamily}" font-size="${fontSizePt + 4}" font-weight="bold">${escapeXml(figure.figureTitle)}</text>`,
+      `<text x="${widthPt / 2}" y="${fontSizePt + 6}" text-anchor="middle" font-family="${titleFamily}" font-size="${titleSize}" font-weight="${titleWeight}"${titleSlant}${titleDecoration}${titleFill}>${escapeXml(figure.figureTitle)}</text>`,
     );
   for (const panel of figure.panels) {
     const rect = rectOf.get(panel);
@@ -647,17 +665,27 @@ export function composeFigureSvg(
         );
       }
     }
-    // Every panel — graph, image or blank — keeps its label and title.
+    // Every panel — graph, image or blank — keeps its label and title, in
+    // the label style (2.0.19 F13); a panel title takes its own style
+    // where it has one.
     const labelX =
       position === "top-right" ? rect.x + rect.width - 6 : position === "above-panel" ? rect.x + rect.width / 2 : rect.x + 6;
     const anchor = position === "top-right" ? "end" : position === "above-panel" ? "middle" : "start";
     parts.push(
-      `<text x="${labelX}" y="${rect.y + fontSizePt + 2}" text-anchor="${anchor}" font-family="${fontFamily}" font-size="${fontSizePt}" font-weight="${fontWeight}">${escapeXml(panel.label)}</text>`,
+      `<text x="${labelX}" y="${rect.y + fontSizePt + 2}" text-anchor="${anchor}" font-family="${labelFamily}" font-size="${fontSizePt}" font-weight="${fontWeight}"${labelSlant}${labelDecoration}${labelFill}>${escapeXml(panel.label)}</text>`,
     );
-    if (panel.title)
+    if (panel.title) {
+      const t = panel.titleStyle;
+      const pFamily = t?.fontFamily ?? labelFamily;
+      const pSize = t?.fontSize ?? fontSizePt;
+      const pWeight = t?.bold !== undefined ? (t.bold ? "bold" : "normal") : fontWeight;
+      const pSlant = (t?.italic ?? figure.labelStyle.italic) ? ' font-style="italic"' : "";
+      const pDecoration = (t?.underline ?? figure.labelStyle.underline) ? ' text-decoration="underline"' : "";
+      const pFill = t?.color ? ` fill="${escapeXml(t.color)}"` : labelFill;
       parts.push(
-        `<text x="${rect.x + rect.width / 2}" y="${rect.y + fontSizePt * 2 + 8}" text-anchor="middle" font-family="${fontFamily}" font-size="${fontSizePt}" font-weight="${fontWeight}">${escapeXml(panel.title)}</text>`,
+        `<text x="${rect.x + rect.width / 2}" y="${rect.y + fontSizePt * 2 + 8}" text-anchor="middle" font-family="${pFamily}" font-size="${pSize}" font-weight="${pWeight}"${pSlant}${pDecoration}${pFill}>${escapeXml(panel.title)}</text>`,
       );
+    }
   }
   if (legendStrip && sharedEntries) {
     const swatch = 10;

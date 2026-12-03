@@ -55,6 +55,7 @@ import {
   Z_WITHIN,
 } from "../store/types";
 import { isCellBackgroundColor, parseResultCellBackgroundKey, type CellBackgroundColor } from "./cell-colors";
+import { readTextStyle } from "../views/graphs/selected-text";
 import { parseSavedLayouts } from "./saved-layouts";
 import { readFlowSample } from "../flow/sample";
 import {
@@ -276,7 +277,7 @@ const NODE_KEYS = Object.keys({
   analysisType: 1, analysisParams: 1, pluginAnalysisId: 1, pluginAnalysisParams: 1, cachedResult: 1, resultCellBackgrounds: 1, frozen: 1, orphaned: 1, sourceTableName: 1, orphanedDataSet: 1, graphType: 1, graphOptions: 1, unifyGroup: 1,
   sourceTableIds: 1,
   frozenData: 1, frozenDataByGraph: 1, frozenDataByTable: 1, drawingObjects: 1,
-  panels: 1, grid: 1, figureSize: 1, labelStyle: 1, figureTitle: 1, sharedLegend: 1, figureBackground: 1, dpi: 1,
+  panels: 1, grid: 1, figureSize: 1, labelStyle: 1, figureTitle: 1, figureTitleStyle: 1, sharedLegend: 1, figureBackground: 1, dpi: 1,
   info: 1, flowSample: 1, flowSourceSampleIds: 1,
 } satisfies Record<keyof ProjectNode, 1>);
 // prettier-ignore
@@ -305,6 +306,9 @@ const OPTIONAL_OPTIONS = {
   palette: "palette", series: "styles", points: "pointStyles", outlineColor: "color", pointOutlineColor: "color", errorColor: "color",
   legend: "place", note: "place", refLines: "refLines", drawings: "drawings", sets: "texts", sigShifts: "shifts",
   sigEnds: "boolean",
+  // One text element's own style (2.0.19 F13): the graph title's, each axis
+  // title's, the legend's, the fit note's.
+  titleStyle: "textStyle", xLabelStyle: "textStyle", yLabelStyle: "textStyle", y2LabelStyle: "textStyle", legendStyle: "textStyle", noteStyle: "textStyle",
   xNumberFormat: "numberFormat", yNumberFormat: "numberFormat", y2NumberFormat: "numberFormat",
 } as const satisfies Record<OptionalOption, keyof typeof READ_OPTION>;
 // A graph's links to its analyses (FF-F13): the graph options that name a
@@ -761,6 +765,7 @@ const READ_OPTION = {
   pointStyles: readPointStyles,
   place: readPlace,
   numberFormat: readNumberFormat,
+  textStyle: readTextStyle,
   // Numbers by name, the others left out.
   shifts: (v: unknown) =>
     isObj(v) ? Object.fromEntries(Object.entries(v).filter(([, n]) => isFiniteNumber(n))) : undefined,
@@ -1987,6 +1992,9 @@ function readFigure(
         label: typeof p.label === "string" ? (p.label as string) : "",
         labelManual: p.labelManual === true || undefined,
         title: typeof p.title === "string" ? (p.title as string) : "",
+        // This panel's title's own style (2.0.19 F13): omitted draws it in
+        // the figure's label style.
+        titleStyle: readTextStyle(p.titleStyle),
         row: n("row") ?? 0,
         col: n("col") ?? 0,
         rowSpan: Math.max(1, n("rowSpan") ?? 1),
@@ -2007,12 +2015,29 @@ function readFigure(
   const styleRaw = isObj(raw.labelStyle) ? raw.labelStyle : {};
   const position = oneOf(["top-left", "top-right", "above-panel"] as const, styleRaw.position) ?? "top-left";
   const fontSizePt = within(styleRaw.fontSizePt, { min: 8, max: 28 }) ?? DEFAULT_LABEL_STYLE.fontSizePt;
+  // The labels' face, ink, slant and underline (2.0.19 F13): only
+  // well-formed fields survive, as a text style reads them.
+  const labelFont = readTextStyle({
+    fontFamily: styleRaw.fontFamily,
+    color: styleRaw.color,
+    italic: styleRaw.italic,
+    underline: styleRaw.underline,
+  });
   return defined({
     panels: clamped,
     grid,
     figureSize: { widthIn, heightIn },
-    labelStyle: { position, fontSizePt, bold: styleRaw.bold !== false },
+    labelStyle: {
+      position,
+      fontSizePt,
+      bold: styleRaw.bold !== false,
+      ...(labelFont?.fontFamily ? { fontFamily: labelFont.fontFamily } : {}),
+      ...(labelFont?.color ? { color: labelFont.color } : {}),
+      ...(labelFont?.italic ? { italic: true } : {}),
+      ...(labelFont?.underline ? { underline: true } : {}),
+    },
     figureTitle: typeof raw.figureTitle === "string" ? raw.figureTitle : "",
+    figureTitleStyle: readTextStyle(raw.figureTitleStyle),
     sharedLegend: oneOf(["none", "shared"] as const, raw.sharedLegend) ?? "none",
     figureBackground: isHex(raw.figureBackground) ? (raw.figureBackground as string) : undefined,
     dpi: figureDpi(raw.dpi),

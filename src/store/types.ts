@@ -228,6 +228,33 @@ export interface AxisNumberFormat {
  * Display options for a graph node. A superset across the families — each graph
  * module reads only the fields it needs (keeps the store flat + easy to extend).
  */
+/** The style of one text element, as the Selected Text dialog (Change >
+ *  Selected Text…, 2.0.19 F13) sets it: the font family (undefined: the
+ *  graph's default font), the size in px on a graph / pt on a figure
+ *  (undefined: the element's usual size), the ink (undefined: the default
+ *  ink), and bold / italic / underline (undefined: off). Every field is
+ *  optional, so an element with no style set reads as the defaults — and a
+ *  style with every field cleared is not stored at all (see
+ *  `applyTextStyle`). */
+export interface TextStyle {
+  fontFamily?: string;
+  fontSize?: number;
+  color?: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+}
+
+/** The text elements of a graph the Selected Text dialog can format: the
+ *  graph title, the axis titles (the right Y axis's own), the legend, and
+ *  the fit note. */
+export type GraphTextElement = "title" | "xLabel" | "yLabel" | "y2Label" | "legend" | "note";
+
+/** The text elements of a figure the Selected Text dialog can format: the
+ *  figure title, the panel labels (one shared style), and one panel's own
+ *  title. */
+export type FigureTextElement = "figureTitle" | "labels" | "panelTitle";
+
 export interface GraphOptions {
   // Individual values
   bars: boolean; // draw a faint bar at the mean behind the points
@@ -552,6 +579,16 @@ export interface GraphOptions {
   // font size (px) for tick labels, axis titles, and the chart title.
   axisWidth: number;
   fontSize: number;
+  // One text element's own style (2.0.19 F13, Change > Selected Text…):
+  // the graph title's, each axis title's, the legend's, the fit note's.
+  // Omitted: the element draws in the defaults above. A style set on one
+  // element never moves another — the dialog writes one key at a time.
+  titleStyle?: TextStyle;
+  xLabelStyle?: TextStyle;
+  yLabelStyle?: TextStyle;
+  y2LabelStyle?: TextStyle;
+  legendStyle?: TextStyle;
+  noteStyle?: TextStyle;
   // Gridlines (Prism-style, per axis): none, at the major ticks only, or at the
   // major and minor ticks — light, so values can be read off a journal figure
   // without the lines competing with the data. Off by default: the minimalist
@@ -1242,6 +1279,9 @@ export interface ProjectNode {
   figureSize?: FigureSize;
   labelStyle?: FigureLabelStyle;
   figureTitle?: string;
+  /** The figure title's own style (2.0.19 F13, Change > Selected Text…):
+   *  omitted draws it in the defaults (the label size + 4, bold). */
+  figureTitleStyle?: TextStyle;
   sharedLegend?: SharedLegend;
   /** The page's background colour, as `#rrggbb` (white when absent): blank
    *  cells and the margins around panels show it, in the editor and on
@@ -1289,6 +1329,9 @@ export interface FigurePanel {
    *  panels move, instead of being reassigned in reading order. */
   labelManual?: boolean;
   title: string;
+  /** This panel's title's own style (2.0.19 F13, Change > Selected Text…):
+   *  omitted draws it in the figure's label style. */
+  titleStyle?: TextStyle;
   row: number;
   col: number;
   rowSpan: number;
@@ -1312,6 +1355,13 @@ export interface FigureLabelStyle {
   position: LabelPosition;
   fontSizePt: number;
   bold: boolean;
+  /** The labels' face and ink (2.0.19 F13, Change > Selected Text…):
+   *  omitted draws them in the default font and ink. */
+  fontFamily?: string;
+  color?: string;
+  /** Slant and underline for the labels (2.0.19 F13): omitted is off. */
+  italic?: boolean;
+  underline?: boolean;
 }
 
 /** Whether the figure draws one legend for all its panels, below the grid. */
