@@ -3,7 +3,7 @@
 // themselves are never listed — they live in the event store, and a sheet
 // that printed them would be a second copy of the data.
 import * as React from "react";
-import { Button, Input } from "../../ui/controls";
+import { Button } from "../../ui/controls";
 import { useProjectActions, useProjectStore } from "../../store/use-project-store";
 import type { ProjectNode } from "../../store/types";
 import { FLOW_GRAPH_OPTIONS } from "../graphs";
@@ -12,7 +12,7 @@ import { exportFcs, fcsExportFileName } from "../../flow/fcs-export";
 import { listSamples } from "../../flow/store";
 import { confirmDelete, pickSavePath } from "../../native";
 import { readFlowSample, type FlowPopulationRef, type FlowSampleRef } from "../../flow/sample";
-import { GatingTreePanel } from "../../flow/gating-panel";
+import { FlowGateEditor, GatingTreePanel } from "../../flow/gating-panel";
 import { createPopulation, deletePopulation, renamePopulation, reparentPopulation, setPopulationPredicate, validateGatingTree } from "../../flow/gating";
 
 export function SampleView({ node }: { node: ProjectNode }) {
@@ -117,16 +117,13 @@ function FlowSampleSheet({ nodeId, sample: ref }: { nodeId: string; sample: Flow
               }
             }}
           />
-          {selectedPopulation && (!selectedPopulation.predicate || selectedPopulation.predicate.kind === "range") && (
-            <RangeGateEditor
+          {selectedPopulation && (
+            <FlowGateEditor
               key={selectedPopulation.id + JSON.stringify(selectedPopulation.predicate)}
               parameters={ref.parameters}
               population={selectedPopulation}
-              onSave={(param, min, max) => editTree((tree) => setPopulationPredicate(
-                tree,
-                selectedPopulation.id,
-                { kind: "range", param, min, max },
-              ))}
+              populations={populations}
+              onSave={(predicate) => editTree((tree) => setPopulationPredicate(tree, selectedPopulation.id, predicate))}
             />
           )}
           {gateError && <p role="alert" className="text-regular text-support-orange">{gateError}</p>}
@@ -185,45 +182,5 @@ function FlowSampleSheet({ nodeId, sample: ref }: { nodeId: string; sample: Flow
         )}
       </div>
     </div>
-  );
-}
-
-function RangeGateEditor({ parameters, population, onSave }: {
-  parameters: FlowSampleRef["parameters"];
-  population: FlowPopulationRef;
-  onSave: (param: string, min: number | undefined, max: number | undefined) => void;
-}) {
-  const range = population.predicate?.kind === "range" ? population.predicate : undefined;
-  const [param, setParam] = React.useState(range?.param ?? parameters[0]?.name ?? "");
-  const [lower, setLower] = React.useState(range?.min?.toString() ?? "");
-  const [upper, setUpper] = React.useState(range?.max?.toString() ?? "");
-  const min = lower === "" ? undefined : Number(lower);
-  const max = upper === "" ? undefined : Number(upper);
-  const valid = parameters.some((parameter) => parameter.name === param)
-    && (min !== undefined || max !== undefined)
-    && (min === undefined || Number.isFinite(min))
-    && (max === undefined || Number.isFinite(max))
-    && (min === undefined || max === undefined || min < max);
-  return (
-    <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
-      event.preventDefault();
-      if (valid) onSave(param, min, max);
-    }}>
-      <label className="grid gap-1 text-small">
-        Gate parameter
-        <select value={param} onChange={(event) => setParam(event.target.value)}>
-          {parameters.map(({ name }) => <option key={name}>{name}</option>)}
-        </select>
-      </label>
-      <label className="grid w-24 gap-1 text-small">
-        Minimum
-        <Input type="number" step="any" value={lower} onChange={(event) => setLower(event.target.value)} />
-      </label>
-      <label className="grid w-24 gap-1 text-small">
-        Maximum
-        <Input type="number" step="any" value={upper} onChange={(event) => setUpper(event.target.value)} />
-      </label>
-      <Button type="submit" disabled={!valid}>Save range gate</Button>
-    </form>
   );
 }

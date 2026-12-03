@@ -12,7 +12,7 @@
 
 import * as React from "react";
 import { Button, Input } from "../ui/controls";
-import type { FlowPopulationPredicate, FlowPopulationRef } from "./sample";
+import { readFlowPredicate, type FlowPopulationPredicate, type FlowPopulationRef } from "./sample";
 
 export interface GatingTreePanelProps {
   /** The sample's populations, in tree order. */
@@ -52,8 +52,11 @@ function predicateLabel(predicate: FlowPopulationPredicate | undefined): string 
       return `polygon ${predicate.xParam} × ${predicate.yParam} (${predicate.vertices.length} vertices)`;
     case "ellipse":
       return `ellipse ${predicate.xParam} × ${predicate.yParam}`;
-    case "quadrant":
-      return `${predicate.quadrant} (${predicate.xParam} ≥ ${predicate.xThreshold}, ${predicate.yParam} ≥ ${predicate.yThreshold})`;
+    case "quadrant": {
+      const xOp = predicate.quadrant === "Q1" || predicate.quadrant === "Q4" ? "≥" : "<";
+      const yOp = predicate.quadrant === "Q1" || predicate.quadrant === "Q2" ? "≥" : "<";
+      return `${predicate.quadrant} (${predicate.xParam} ${xOp} ${predicate.xThreshold}, ${predicate.yParam} ${yOp} ${predicate.yThreshold})`;
+    }
     case "boolean":
       return `${predicate.op} (${predicate.populationIds.join(", ")})`;
   }
@@ -91,7 +94,11 @@ export function GatingTreePanel(props: GatingTreePanelProps): React.ReactElement
       {populations.length === 0 && <p className="text-secondary">Add a population to begin.</p>}
       <ul className="flex flex-col gap-2">
         {populations.map((pop) => (
-          <li key={pop.id} className="flex flex-wrap items-center gap-2" style={{ marginLeft: Math.min(depthOf(populations, pop.id), 8) * 12 }}>
+          <li
+            key={pop.id}
+            className="flex flex-wrap items-center gap-2"
+            style={{ marginLeft: Math.min(depthOf(populations, pop.id), 8) * 12 }}
+          >
             <button
               type="button"
               aria-pressed={selectedId === pop.id}
@@ -106,7 +113,11 @@ export function GatingTreePanel(props: GatingTreePanelProps): React.ReactElement
             </span>{" "}
             {renamingId === pop.id ? (
               <span>
-                <input value={renameDraft} onChange={(e) => setRenameDraft(e.target.value)} aria-label="Population name" />
+                <input
+                  value={renameDraft}
+                  onChange={(e) => setRenameDraft(e.target.value)}
+                  aria-label="Population name"
+                />
                 <button type="button" onClick={commitRename}>
                   Save
                 </button>
@@ -141,8 +152,18 @@ export function GatingTreePanel(props: GatingTreePanelProps): React.ReactElement
         ))}
       </ul>
       <div className="flex flex-wrap items-center gap-2">
-        <Input className="max-w-56" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="New population name" aria-label="New population name" />
-        <select value={newParentId} onChange={(e) => setNewParentId(e.target.value)} aria-label="Parent of the new population">
+        <Input
+          className="max-w-56"
+          value={newName}
+          onChange={(e) => setNewName(e.target.value)}
+          placeholder="New population name"
+          aria-label="New population name"
+        />
+        <select
+          value={newParentId}
+          onChange={(e) => setNewParentId(e.target.value)}
+          aria-label="Parent of the new population"
+        >
           <option value="">(root)</option>
           {populations.map((p) => (
             <option key={p.id} value={p.id}>
@@ -155,5 +176,207 @@ export function GatingTreePanel(props: GatingTreePanelProps): React.ReactElement
         </Button>
       </div>
     </section>
+  );
+}
+
+const GATE_SHAPES = [
+  ["range", "Range"],
+  ["rect", "Rectangle"],
+  ["polygon", "Polygon"],
+  ["ellipse", "Ellipse"],
+  ["quadrant", "Quadrant"],
+  ["boolean", "Boolean"],
+  ["all", "All events from parent"],
+] as const;
+
+type GateShape = (typeof GATE_SHAPES)[number][0];
+
+const NUMBER_FIELDS = {
+  range: [
+    ["min", "Minimum"],
+    ["max", "Maximum"],
+  ],
+  rect: [
+    ["xMin", "X minimum"],
+    ["xMax", "X maximum"],
+    ["yMin", "Y minimum"],
+    ["yMax", "Y maximum"],
+  ],
+  ellipse: [
+    ["cx", "Center X"],
+    ["cy", "Center Y"],
+    ["rx", "Radius X"],
+    ["ry", "Radius Y"],
+    ["rotation", "Rotation (degrees)"],
+  ],
+  quadrant: [
+    ["xThreshold", "X threshold"],
+    ["yThreshold", "Y threshold"],
+  ],
+  polygon: [],
+  boolean: [],
+  all: [],
+} as const;
+
+const usesAxes = (shape: GateShape) => shape !== "range" && shape !== "boolean" && shape !== "all";
+
+function parseVertices(input: string): number[][] {
+  return input
+    .trim()
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .trim()
+        .split(/\s*,\s*/)
+        .map((value) => (value === "" ? NaN : Number(value))),
+    );
+}
+
+export function FlowGateEditor({
+  parameters,
+  population,
+  populations,
+  onSave,
+}: {
+  parameters: readonly { name: string }[];
+  population: FlowPopulationRef;
+  populations: readonly FlowPopulationRef[];
+  onSave: (predicate: FlowPopulationPredicate | undefined) => void;
+}) {
+  const [shape, setShape] = React.useState<GateShape>(population.predicate?.kind ?? "range");
+  const [draft, setDraft] = React.useState<Record<string, string>>(() => ({
+    param: parameters[0]?.name ?? "",
+    xParam: parameters[0]?.name ?? "",
+    yParam: parameters[1]?.name ?? "",
+    op: "and",
+    quadrant: "Q1",
+    ...Object.fromEntries(
+      Object.entries(population.predicate ?? {}).flatMap(([key, value]) =>
+        typeof value === "string" || typeof value === "number" ? [[key, String(value)]] : [],
+      ),
+    ),
+  }));
+  const [vertices, setVertices] = React.useState(() =>
+    population.predicate?.kind === "polygon"
+      ? population.predicate.vertices.map(([x, y]) => `${x}, ${y}`).join("\n")
+      : "",
+  );
+  const [operands, setOperands] = React.useState(() =>
+    population.predicate?.kind === "boolean" ? population.predicate.populationIds : [],
+  );
+  const operandsAvailable = populations.filter(({ id }) => id !== population.id);
+  const set = (key: string, value: string) => setDraft((previous) => ({ ...previous, [key]: value }));
+  const fields = NUMBER_FIELDS[shape];
+  const numberOptions = Object.fromEntries(fields.map(([key]) => [key, draft[key] ? Number(draft[key]) : undefined]));
+  const predicate = readFlowPredicate({
+    ...draft,
+    ...numberOptions,
+    kind: shape,
+    vertices: shape === "polygon" ? parseVertices(vertices) : undefined,
+    populationIds: operands,
+  });
+  const validParameters = usesAxes(shape)
+    ? parameters.some(({ name }) => draft.xParam === name) && parameters.some(({ name }) => draft.yParam === name)
+    : shape !== "range" || parameters.some(({ name }) => draft.param === name);
+  const validRange =
+    shape !== "range" ||
+    (predicate?.kind === "range" &&
+      (predicate.min !== undefined || predicate.max !== undefined) &&
+      (predicate.min === undefined || predicate.max === undefined || predicate.min < predicate.max));
+  const valid = shape === "all" || (predicate !== undefined && validParameters && validRange);
+  const parameterPicker = (key: string, label: string) => (
+    <label className="grid gap-1 text-small">
+      {label}
+      <select value={draft[key]} onChange={(event) => set(key, event.currentTarget.value)}>
+        <option value="">Choose a parameter</option>
+        {parameters.map(({ name }) => (
+          <option key={name}>{name}</option>
+        ))}
+      </select>
+    </label>
+  );
+  return (
+    <form
+      className="flex flex-wrap items-end gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid) onSave(predicate);
+      }}
+    >
+      <label className="grid gap-1 text-small">
+        Gate shape
+        <select value={shape} onChange={(event) => setShape(event.currentTarget.value as GateShape)}>
+          {GATE_SHAPES.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {shape === "range" && parameterPicker("param", "Gate parameter")}
+      {usesAxes(shape) && (
+        <>
+          {parameterPicker("xParam", "X parameter")}
+          {parameterPicker("yParam", "Y parameter")}
+        </>
+      )}
+      {fields.map(([key, label]) => (
+        <label key={key} className="grid w-28 gap-1 text-small">
+          {label}
+          <Input
+            type="number"
+            step="any"
+            value={draft[key] ?? ""}
+            onChange={(event) => set(key, event.currentTarget.value)}
+          />
+        </label>
+      ))}
+      {shape === "polygon" && (
+        <label className="grid gap-1 text-small">
+          Vertices (x, y, one pair per line)
+          <textarea rows={4} value={vertices} onChange={(event) => setVertices(event.currentTarget.value)} />
+        </label>
+      )}
+      {shape === "quadrant" && (
+        <label className="grid gap-1 text-small">
+          Quadrant
+          <select value={draft.quadrant} onChange={(event) => set("quadrant", event.currentTarget.value)}>
+            {["Q1", "Q2", "Q3", "Q4"].map((value) => (
+              <option key={value}>{value}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      {shape === "boolean" && (
+        <fieldset className="flex flex-wrap gap-2">
+          <legend className="text-small">Combine populations</legend>
+          <select
+            aria-label="Boolean operation"
+            value={draft.op}
+            onChange={(event) => set("op", event.currentTarget.value)}
+          >
+            <option value="and">All of</option>
+            <option value="or">Any of</option>
+            <option value="not">Exclude</option>
+          </select>
+          {operandsAvailable.map(({ id, name }) => (
+            <label key={id} className="flex items-center gap-1 text-small">
+              <input
+                type="checkbox"
+                checked={operands.includes(id)}
+                onChange={(event) => {
+                  const checked = event.currentTarget.checked;
+                  setOperands((previous) => (checked ? [...previous, id] : previous.filter((value) => value !== id)));
+                }}
+              />
+              {name}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <Button type="submit" disabled={!valid}>
+        {shape === "range" ? "Save range gate" : "Save gate"}
+      </Button>
+    </form>
   );
 }

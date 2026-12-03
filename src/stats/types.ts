@@ -2208,8 +2208,7 @@ export interface ComparisonRow {
   t?: number | null;
   /** Its degrees of freedom (a t test's df; the rank tests have none). */
   df?: number | null;
-  /** The row's uncorrected P value — `p` is the multiplicity-corrected one
-   *  (multiple-t-tests only; the results view shows both when they differ). */
+  /** The row's uncorrected P value when the result also reports an adjusted value. */
   rawP?: number | null;
   /** Whether this row's (already multiplicity-corrected, where the analysis
    *  corrects) P value clears the analysis's significance threshold.
@@ -3017,6 +3016,8 @@ export interface AnalysisResult {
   /** Optional pairwise post-hoc comparisons table. */
   comparisons?: ComparisonRow[];
   comparisonsLabel?: string;
+  /** The adjusted comparison values are false-discovery q values. */
+  comparisonsQValues?: boolean;
   /** Optional correlation matrix (Multiple Variables correlation matrix). */
   matrix?: CorrelationMatrix;
   /** Optional ANOVA effect-size table (seq 161): one row per effect. */

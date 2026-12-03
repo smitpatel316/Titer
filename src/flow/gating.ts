@@ -185,10 +185,14 @@ export function deletePopulation(populations: readonly FlowPopulationRef[], id: 
 export function setPopulationPredicate(
   populations: readonly FlowPopulationRef[],
   id: string,
-  predicate: FlowPopulationPredicate,
+  predicate: FlowPopulationPredicate | undefined,
 ): FlowPopulationRef[] {
   if (!populations.some((p) => p.id === id)) throw new Error(`Unknown population "${id}".`);
-  return populations.map((p) => (p.id === id ? { ...p, predicate } : p));
+  return populations.map((p) => {
+    if (p.id !== id) return p;
+    const { predicate: _, ...population } = p;
+    return predicate ? { ...population, predicate } : population;
+  });
 }
 
 /** Validate a whole tree: unique ids, known parents, no cycles, boolean
@@ -206,17 +210,21 @@ export function validateGatingTree(populations: readonly FlowPopulationRef[]): v
       }
     }
   }
-  // Cycle check: walk every chain to a root; a chain that revisits a node
-  // is a cycle.
-  for (const pop of populations) {
-    const seen = new Set<string>();
-    let cur: FlowPopulationRef | undefined = pop;
-    while (cur) {
-      if (seen.has(cur.id)) throw new Error(`Gating cycle at population "${cur.name}".`);
-      seen.add(cur.id);
-      cur = cur.parentId === null ? undefined : byId.get(cur.parentId);
+  // Parent and boolean dependencies both participate in gate evaluation.
+  const complete = new Set<string>();
+  const visiting = new Set<string>();
+  const visit = (pop: FlowPopulationRef) => {
+    if (complete.has(pop.id)) return;
+    if (visiting.has(pop.id)) throw new Error(`Gating cycle at population "${pop.name}".`);
+    visiting.add(pop.id);
+    if (pop.parentId !== null) visit(byId.get(pop.parentId)!);
+    if (pop.predicate?.kind === "boolean") {
+      pop.predicate.populationIds.forEach((id) => visit(byId.get(id)!));
     }
-  }
+    visiting.delete(pop.id);
+    complete.add(pop.id);
+  };
+  populations.forEach(visit);
 }
 
 // ── Gating-ML 2.0 ──────────────────────────────────────────────────────

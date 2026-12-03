@@ -424,7 +424,7 @@ export function AnalysisResultsView({
   const withT = result.comparisons?.some((c) => c.t !== undefined) ?? false;
   const withDf = result.comparisons?.some((c) => c.df !== undefined) ?? false;
   const withAdjustedP =
-    result.comparisons?.some((c) => c.rawP !== undefined && c.rawP !== c.p) ?? false;
+    result.comparisonsQValues || (result.comparisons?.some((c) => c.rawP !== undefined && c.rawP !== c.p) ?? false);
   const withCorrCi = result.correlations?.some((c) => c.low !== undefined) ?? false;
   const showP = headlineP != null && !Number.isNaN(headlineP);
   const groups = result.groups;
@@ -834,8 +834,8 @@ export function AnalysisResultsView({
             ...(withT ? [{ label: "t", numeric: true }] : []),
             ...(withDf ? [{ label: "df", numeric: true }] : []),
             { label: "P value", numeric: true },
-            ...(withAdjustedP ? [{ label: "Adjusted P value", numeric: true }] : []),
-            ...(withSignificant ? [{ label: "Significant?" }] : []),
+            ...(withAdjustedP ? [{ label: result.comparisonsQValues ? "q value" : "Adjusted P value", numeric: true }] : []),
+            ...(withSignificant ? [{ label: result.comparisonsQValues ? "Discovery?" : "Significant?" }] : []),
           ]}
           rows={result.comparisons.map((c) => [
             c.group2 ? `${c.group1} vs. ${c.group2}` : c.group1,
@@ -848,7 +848,7 @@ export function AnalysisResultsView({
             // significance styling. Without a correction the two are the
             // same value, so only one P column shows.
             withAdjustedP ? pValue(c.rawP) : <P p={c.p} />,
-            ...(withAdjustedP ? [<P p={c.p} />] : []),
+            ...(withAdjustedP ? [result.comparisonsQValues ? pValue(c.p) : <P p={c.p} />] : []),
             ...(withSignificant ? [c.significant === undefined ? "—" : c.significant ? "Yes" : "No"] : []),
           ])}
         />

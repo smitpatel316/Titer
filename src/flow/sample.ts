@@ -188,7 +188,7 @@ function readTransforms(raw: unknown): FlowTransformRef[] | undefined {
  *  exactly one operand) and anything malformed is dropped, never trusted.
  *  The shapes are the v1 remainder contract's (§Gate predicate kinds):
  *  the gating lane defines them, the .wsp writer serializes them. */
-function readPredicate(raw: unknown): FlowPopulationPredicate | undefined {
+export function readFlowPredicate(raw: unknown): FlowPopulationPredicate | undefined {
   if (!isObj(raw)) return undefined;
   switch (raw.kind) {
     case "range": {
@@ -274,7 +274,7 @@ function readGating(raw: unknown): FlowGatingRef | undefined {
       name,
       parentId: p.parentId === null || typeof p.parentId === "string" ? (p.parentId as string | null) : null,
     };
-    const predicate = readPredicate(p.predicate);
+    const predicate = readFlowPredicate(p.predicate);
     if (predicate) population.predicate = predicate;
     populations.push(population);
   }

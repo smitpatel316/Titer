@@ -187,5 +187,6 @@ export async function runNestedAnova(
       (label ? `, followed by ${label}.` : `.`),
     comparisons,
     comparisonsLabel: label,
+    ...(method === "fdr" ? { comparisonsQValues: true } : {}),
   };
 }

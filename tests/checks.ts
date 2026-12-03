@@ -14824,6 +14824,14 @@ check("C3 nested comparisons use pooled subgroup means and the selected correcti
     if ("error" in outcome) throw new Error(outcome.error);
     strictEqual(outcome.comparisons?.length, wanted.length);
     outcome.comparisons?.forEach((row, i) => close(row.p, wanted[i]));
+    if (params.posthoc === "fdr") {
+      strictEqual(outcome.comparisonsQValues, true);
+      const cutoff = "fdrQ" in params ? params.fdrQ / 100 : 0.05;
+      outcome.comparisons?.forEach((row, i) => {
+        close(row.rawP ?? null, raw[i]);
+        strictEqual(row.significant, wanted[i] < cutoff);
+      });
+    }
   }
 });
 

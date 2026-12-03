@@ -27,7 +27,7 @@ function Fixture() {
             sourceKind: "fcs",
             name: "Flow fixture",
             eventCount: 3,
-            parameters: [{ name: "CD4" }],
+            parameters: [{ name: "CD4" }, { name: "CD8" }],
           },
         },
       },
