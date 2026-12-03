@@ -1,6 +1,8 @@
 // Whether a newer Titer is out, and installing it in place: the channel
 // manifest (src/lib/channel.ts) against this version. Checked quietly at
-// launch (at most once a day) and from Titer ▸ Check for Updates….
+// launch (at most once a day per version — a newer release than the one
+// already offered still prompts inside the day) and from
+// Titer ▸ Check for Updates….
 // "Update Now" downloads the release, checks it, swaps the app bundle in,
 // and relaunches; the second launch is quiet. On Linux, or when no
 // installable asset is published, the offer opens the releases page
@@ -29,11 +31,18 @@ import {
   openLink,
   quitApp,
 } from "./native";
-import { decideUpdate, fetchChannelManifest, isMacOs, lastChannelFetchError, lastChannelManifestWasCached, type ChannelManifest } from "./lib/channel";
+import { decideUpdate, fetchChannelManifest, isMacOs, lastChannelFetchError, lastChannelManifestWasCached, latestManifestVersion, type ChannelManifest } from "./lib/channel";
 import { isNewer, latestVersion } from "./lib/version";
 import { readStored, writeStored } from "./lib/stored";
 
 const CHECKED_KEY = "titer.updatesCheckedAt";
+/** The version the last completed check already surfaced: the version it
+ *  offered (accepted or dismissed), or the manifest's latest when it found
+ *  this install up to date. The daily throttle is version-aware against
+ *  it: the same version is not offered twice in a day, but a newer release
+ *  than this one still prompts (Dec 3 2026: a dismissed 2.0.18 offer
+ *  suppressed the 2.0.19/2.0.20 prompts for the whole 24 h window). */
+const OFFERED_KEY = "titer.updatesOfferedVersion";
 const DAY = 24 * 60 * 60 * 1000;
 
 /** The seams checkForUpdates runs through, so the tests can drive the
@@ -50,6 +59,12 @@ export interface UpdateDeps {
    *  not a verdict. Optional so older fakes keep compiling; absent
    *  means "not cached". */
   lastChannelManifestWasCached?: () => boolean;
+  /** Records the version a completed check surfaced, for the
+   *  version-aware daily throttle (OFFERED_KEY): the offered version
+   *  when an offer is made, the manifest's latest when the install is
+   *  up to date. Optional so older fakes keep compiling; absent means
+   *  "do not record". */
+  noteOfferedVersion?: (version: string) => void;
   latestVersion: () => Promise<unknown>;
   askToUpdate: (version: string, forced: boolean, installable: boolean, manualReason?: string) => Promise<boolean>;
   askToDownloadManually: (version: string, detail: string) => Promise<boolean>;
@@ -68,6 +83,7 @@ const defaultDeps: UpdateDeps = {
   fetchChannelManifest,
   lastChannelFetchError,
   lastChannelManifestWasCached,
+  noteOfferedVersion: (version) => writeStored(OFFERED_KEY, version),
   latestVersion,
   askToUpdate,
   askToDownloadManually,
@@ -139,7 +155,11 @@ async function runCheckForUpdates(quiet: boolean, deps: UpdateDeps): Promise<boo
       const reason = channelError
         ? `The update channel couldn't be reached (${channelError}), so Titer can't check for an in-place update.`
         : "The update channel couldn't be reached, so Titer can't check for an in-place update.";
-      if (await deps.askToUpdate(latest.replace(/^v/i, ""), false, false, reason)) deps.openLink("releases");
+      const offered = latest.replace(/^v/i, "");
+      // The fallback offer surfaces a version too: record it, so the
+      // daily throttle treats it like any other offer.
+      deps.noteOfferedVersion?.(offered);
+      if (await deps.askToUpdate(offered, false, false, reason)) deps.openLink("releases");
     } else if (!quiet) {
       await deps.alert("Titer is up to date", `Version ${current} is the latest.`, "info");
     }
@@ -158,6 +178,10 @@ async function runCheckForUpdates(quiet: boolean, deps: UpdateDeps): Promise<boo
 async function checkAgainstManifest(current: string, manifest: ChannelManifest, quiet: boolean, deps: UpdateDeps) {
   const state = decideUpdate(current, manifest, deps.isMacOs());
   if (state.kind === "quiet") {
+    // Up to date: the manifest's latest is the version this install
+    // already has. Record it, so a newer release inside the 24 h window
+    // still prompts instead of being throttled away unnoticed.
+    deps.noteOfferedVersion?.(latestManifestVersion(manifest, deps.isMacOs()));
     if (!quiet) await deps.alert("Titer is up to date", `Version ${current} is the latest.`, "info");
     return;
   }
@@ -165,6 +189,10 @@ async function checkAgainstManifest(current: string, manifest: ChannelManifest, 
     await deps.alert("Titer Updates Paused", state.message, "info");
     return;
   }
+  // The offer is made now, accepted or dismissed: record the version
+  // first, so the daily throttle knows this version was already surfaced
+  // and does not offer it again today — while a newer release still can.
+  deps.noteOfferedVersion?.(state.version);
   if (!(await deps.askToUpdate(state.version, state.kind === "forced", deps.isMacOs() && manifest.update !== undefined))) return;
   await installUpdate(state.version, manifest, state.kind === "forced", deps);
 }
@@ -237,19 +265,49 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
   }
 }
 
-/** The launch check, at most once a day. The key is written only after the
+/** The launch check, at most once a day per version. The key is written only after the
  *  check settles with a decision (CC-m8): writing it first suppressed the
  *  re-check for 24 h even when the check hung — and with the 10 s timeout
  *  a hung check now settles instead of hanging forever. A check that never
  *  reached a decision leaves the key alone, so the next launch tries again.
- *  `runCheck` is the seam the tests drive; production passes the real check. */
-/** The launch check, at most once a day, by the first window alone. In a window that
+ *  `runCheck` is the seam the tests drive; production passes the real check.
+ *  `fetchManifest` is the seam for the version-aware bypass below. */
+/** The launch check, at most once a day per version, by the first window alone. In a window that
  *  isn't native (the tests, the web preview) there is no first window to ask, so the
  *  day's key alone decides. */
-export async function checkForUpdatesDaily(runCheck: () => Promise<boolean> = () => checkForUpdates(true)) {
+export async function checkForUpdatesDaily(
+  runCheck: () => Promise<boolean> = () => checkForUpdates(true),
+  fetchManifest: () => Promise<ChannelManifest | null> = fetchChannelManifest,
+) {
   if (isNative && !(await firstLaunchCheck())) return;
   const last = readStored(CHECKED_KEY, (at) => (typeof at === "number" ? at : undefined)) ?? 0;
-  if (Date.now() - last < DAY) return;
+  if (Date.now() - last < DAY) {
+    // A check already ran today — but the throttle is version-aware, not
+    // just time-based (Dec 3 2026: a dismissed 2.0.18 offer suppressed the
+    // 2.0.19/2.0.20 prompts for the whole day). When the channel names a
+    // version newer than the one already surfaced, run the check again so
+    // it prompts; the same version stays throttled, no nagging. Nothing
+    // was ever surfaced (or updates are paused): nothing to compare
+    // against, stay quiet until tomorrow. A manifest fetch that fails, or
+    // answers nothing, decides nothing either — and a stale cached
+    // manifest (BUG-133) can only trigger a re-check that itself refuses
+    // to decide from stale bytes, so no prompt and no key write result.
+    // This costs one small manifest GET per launch while an offer is
+    // outstanding; the check itself still runs at most once a day per
+    // version.
+    const offered = readStored(OFFERED_KEY, (v) => (typeof v === "string" ? v : undefined));
+    if (!offered) return;
+    let manifest: ChannelManifest | null = null;
+    try {
+      manifest = await fetchManifest();
+    } catch {
+      return;
+    }
+    if (!manifest) return;
+    if (!isNewer(latestManifestVersion(manifest, isMacOs()), offered)) return;
+    // A newer version than the one already offered: fall through and run
+    // the check, which offers it.
+  }
   void runCheck().then(
     (completed) => {
       if (!completed) return;
