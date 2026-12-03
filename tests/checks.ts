@@ -66806,10 +66806,11 @@ check("2.0.20 chat tools: the backend contract is pinned in source (cap, exclusi
   ok(tools.includes("read_only_hint"), "the default set must be computed from the read-only annotations");
   ok(tools.includes('CHAT_EXCLUDED_FROM_DEFAULT: &[&str] = &["titer_send_feedback"]'), "send_feedback must be excluded from the default set");
   ok(tools.includes('obj.insert("project_id"'), "tool calls must be pinned to the chat window's project");
-  ok(tools.includes('"The user declined this action."'), "a decline must feed back verbatim");
   ok(tools.includes("pub const CHAT_TOOL_RESULT_TRUNCATE_CHARS: usize = 8000"), "tool results must truncate at 8k chars");
-  ok(!/always[-_ ]allow/i.test(tools), "there must be no always-allow path in the chat tools module");
+  ok(!/always_allow|allow_always/i.test(tools), "there must be no always-allow setting in the chat tools module");
+  ok(tools.includes('there is no "always allow"'), "the no-always-allow rule must be stated in the module");
   const aiRs = readFileSync("src-tauri/src/ai.rs", "utf8");
+  ok(aiRs.includes('"The user declined this action."'), "a decline must feed back verbatim");
   ok(aiRs.includes("pub fn ai_chat_tool_confirm"), "the confirm command must exist");
   ok(aiRs.includes("tool_call: Option<AiChatToolCallEvent>"), "the channel must carry tool_call events");
   ok(aiRs.includes("tool_confirm: Option<AiChatToolConfirmEvent>"), "the channel must carry tool_confirm events");
@@ -66818,12 +66819,12 @@ check("2.0.20 chat tools: the backend contract is pinned in source (cap, exclusi
   const panel = readFileSync("src/components/ai-chat-panel.tsx", "utf8");
   ok(panel.includes("function ToolCallRow"), "the panel must render tool-call rows");
   ok(panel.includes('"awaiting-confirmation"'), "the panel must show the awaiting-confirmation state");
-  ok(panel.includes(">Run<") && panel.includes(">Cancel<"), "a gated call must offer Run / Cancel");
+  ok(panel.includes("onConfirm(call.id, true)") && panel.includes("onConfirm(call.id, false)"), "a gated call must offer Run / Cancel");
   ok(panel.includes("This model can use Titer tools in chat"), "the panel must show the Tools indicator");
   ok(panel.includes("replies are text only"), "a model without tools must get the text-only note");
   const session = readFileSync("src/lib/ai-chat-session.ts", "utf8");
   ok(session.includes("confirmTool(toolCallId: string, approved: boolean)"), "the session must answer gated calls");
-  ok(session.includes("toolCalls: AiChatToolCall[]"), "assistant messages must carry their tool calls");
+  ok(session.includes("toolCalls?: AiChatToolCall[]"), "assistant messages must carry their tool calls");
 });
 
 // BUG-REPORT Round 2 #90: `ensurePackages` checked only `status ===
