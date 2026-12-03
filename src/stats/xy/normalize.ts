@@ -18,6 +18,7 @@
 // or a 0–100% scale whose 0% and 100% are equal (a zero range) — is left
 // blank (null) in the results and counted in `excluded`, never NaN or
 // Infinity, and the notes say why: Prism likewise leaves such values blank.
+import { maxOf, minOf } from "../../lib/summary";
 import type {
   AnalysisOutcome,
   NormalizedColumn,
@@ -91,7 +92,7 @@ function scaleEnd(
 ): { value: number } | { error: string } {
   switch (def) {
     case "smallest":
-      return { value: Math.min(...col.values) };
+      return { value: minOf(col.values) };
     case "first":
       return { value: col.values[0] };
     case "constant":
@@ -99,7 +100,7 @@ function scaleEnd(
         return { error: `Enter the constant value that is ${which}.` };
       return { value: constant };
     case "largest":
-      return { value: Math.max(...col.values) };
+      return { value: maxOf(col.values) };
     case "last":
       return { value: col.values[col.values.length - 1] };
     case "sum":
@@ -155,10 +156,10 @@ export async function runNormalize(
     if (shared) {
       ({ reference, description } = shared);
     } else if (method === "percent-of-largest") {
-      reference = Math.max(...col.values);
+      reference = maxOf(col.values);
       description = `Largest value: ${reference}`;
     } else if (method === "percent-of-smallest") {
-      reference = Math.min(...col.values);
+      reference = minOf(col.values);
       description = `Smallest value: ${reference}`;
     } else if (method === "percent-of-first") {
       reference = col.values[0];

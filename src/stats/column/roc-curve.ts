@@ -5,6 +5,7 @@
 // uses by default), truncated to [0, 1]; the optimal cutpoint maximises
 // Youden's J, ties broken toward the highest threshold. The graph reuses
 // `computeRocCurve` below, so its curve can never disagree with this runner.
+import { maxOf } from "../../lib/summary";
 import type { AnalysisOutcome, Column, RocParams, RocPoint, StatRow } from "../types";
 import { describe, missingColumn } from "./base";
 
@@ -38,7 +39,7 @@ export function distinctTruthValues(column: Column): string[] {
  *  number, lexicographically otherwise. */
 export function defaultPositive(values: string[]): string {
   const nums = values.map(Number);
-  if (nums.every(Number.isFinite)) return String(Math.max(...nums));
+  if (nums.every(Number.isFinite)) return String(maxOf(nums));
   return [...values].sort().at(-1)!;
 }
 

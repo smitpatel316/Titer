@@ -3,6 +3,7 @@
 // grows with the square root) and a fourth, optionally, its color — a gradient for
 // numbers, one palette color per distinct value for text (GraphPad FAQ 572).
 // A row drops when its size is not a positive number, and the figure says how many.
+import { maxOf } from "../../lib/summary";
 import type { GraphOptions } from "../../store/types";
 import type { GraphModule, GraphFigure } from ".";
 import type { Column } from "../../lib/dataset";
@@ -78,7 +79,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
   // Area ∝ value, so the diameter grows with its square root; the largest value
   // takes the max size, the smallest no less than 3 px. Without a size column
   // every bubble is the same, half the max — a scatter with uniform symbols.
-  const vmax = keptSizes.length ? Math.max(...keptSizes) : 0;
+  const vmax = keptSizes.length ? maxOf(keptSizes) : 0;
   for (const p of points) {
     p.size = sizeCol && vmax > 0 ? Math.max(BUBBLE_MIN_SIZE, maxSize * Math.sqrt(p.size / vmax)) : maxSize / 2;
   }

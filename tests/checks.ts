@@ -42494,6 +42494,72 @@ check("pretty breaks stay distinct at large magnitudes instead of collapsing to 
   ok(bins.every((b) => Number.isFinite(b.count) && Number.isFinite(b.relativeFrequency)));
 });
 
+check("line-audit: histogram bins cover all observations in a large column", () => {
+  const values = Array.from({ length: 200_000 }, (_, index) => index % 10);
+  const { bins } = computeFrequencyBins(values, { binMode: "width", binWidth: 1 });
+  strictEqual(bins.reduce((total, bin) => total + bin.count, 0), values.length);
+});
+
+check("line-audit: large columns still expose the frequency wizard", () => {
+  const data = readTable({ columns: ["Title", "A"], rows: Array.from({ length: 200_000 }, (_, index) => [null, String(index % 10)]) });
+  const questions = WIZARDS["frequency-distribution"]!.questions({ binMode: "width" }, data);
+  ok(questions.some((question) => question && question.id === "binWidth"));
+});
+
+check("line-audit: normalization works with a large column and a zero reference", async () => {
+  const { runNormalize } = await import("../src/stats/xy/normalize");
+  const values = Array<number>(200_000).fill(-1);
+  values[values.length - 1] = 0;
+  const column = { name: "A", cells: [], values, byRow: values, rows: values.map((_, row) => row) };
+  const result = await runNormalize([column], { normalizeMethod: "percent-of-largest" }, []);
+  if ("error" in result) throw new Error(result.error);
+  strictEqual(result.normalized?.[0]?.reference, 0);
+  strictEqual(result.normalized?.[0]?.rows.length, values.length);
+  strictEqual(result.normalized?.[0]?.rows.at(-1)?.normalized, null);
+});
+
+check("line-audit: large binding data reaches model validation", async () => {
+  const { runBindingSaturation } = await import("../src/stats/xy/binding");
+  const x = Array.from({ length: 200_000 }, (_, index) => index % 10);
+  const y = x.map(() => 0);
+  const rows = x.map((_, row) => row);
+  const result = await runBindingSaturation([
+    { name: "X", cells: [], values: x, byRow: x, rows },
+    { name: "Y", cells: [], values: y, byRow: y, rows },
+  ], { model: "one-site-total" });
+  deepStrictEqual(result, { error: "No positive binding values — Bmax cannot be estimated." });
+});
+
+check("line-audit: standard scatter offsets accept many distinct values", () => {
+  const values = Array.from({ length: 200_000 }, (_, index) => index);
+  values.push(0);
+  const offsets = scatterOffsets(values, "standard", 0);
+  strictEqual(offsets.length, values.length);
+  strictEqual(offsets[0], -0.15);
+  strictEqual(offsets.at(-1), 0.15);
+});
+
+check("line-audit: date axes use the full extent of large traces", () => {
+  const xaxis: Record<string, unknown> = { type: "linear" };
+  const fig = { data: [{ x: Array.from({ length: 200_000 }, (_, index) => index % 11) }], layout: { xaxis } };
+  applyDateAxis(fig, newGraphOptions("xy-scatter"), {
+    format: "date", conversion: { units: "days" }, zeroMs: Date.UTC(2024, 0, 16),
+  });
+  deepStrictEqual(xaxis.tickvals, [0, 2, 4, 6, 8, 10]);
+});
+
+check("line-audit: transposing a large ragged import preserves its last values", () => {
+  const rows = Array.from({ length: 200_000 }, () => ["1"]);
+  rows[rows.length - 1] = ["2", "3"];
+  const choices = defaultImportChoices();
+  choices.placement.arrangement = "transpose";
+  const result = applyImportPlacement(rows, choices);
+  strictEqual(result.rows.length, 2);
+  strictEqual(result.rows[0].length, rows.length);
+  deepStrictEqual(result.rows.map((row) => row.at(-1)), ["2", "3"]);
+  strictEqual(result.rows[1][0], "");
+});
+
 check("binCounts keeps a value exactly on the first edge at large magnitudes", () => {
   // fuzz = 1e-7 × median width is below half a ULP at 1e9, so the fuzzed
   // first edge rounds back to the edge itself; a strict `>` dropped the

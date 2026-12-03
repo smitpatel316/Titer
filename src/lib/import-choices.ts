@@ -539,9 +539,8 @@ export function applyImportPlacement(
 
   if (p.arrangement !== "maintain") {
     if (p.arrangement === "transpose") {
-      const width = Math.max(0, ...out.map((r) => r.length));
-      const padded = out.map((r) => [...r, ...Array<string>(Math.max(0, width - r.length)).fill("")]);
-      out = Array.from({ length: width }, (_, c) => padded.map((r) => r[c]));
+      const width = rows.reduce((max, row) => Math.max(max, row.length), 0);
+      out = Array.from({ length: width }, (_, col) => rows.map((row) => row[col] ?? ""));
       notes.push("Transposed: each row became a column.");
     } else {
       // Snake fill (Prism guide, "Placement tab"): the values are read

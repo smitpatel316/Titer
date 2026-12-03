@@ -16,6 +16,7 @@
 // parameter reports estimate + SE + t + p + Wald 95% CI (the shared
 // plan-09 plumbing — profile-likelihood confint() would be a cross-cutting
 // change to every nonlinear fit, not a plan-16 one).
+import { maxOf, minOf } from "../../lib/summary";
 import type {
   AnalysisOutcome,
   BindingKineticsModel,
@@ -94,12 +95,12 @@ function quantile(sorted: number[], p: number): number {
  *  two in sync, so the "Starting values" note always names what nls()
  *  actually started from. */
 function halfMaxKd(xs: number[], ys: number[]): number {
-  const maxX = Math.max(...xs);
+  const maxX = maxOf(xs);
   const fallback = maxX * 0.2;
   const pts = xs.map((x, i) => [x, ys[i]] as const).filter(([x]) => x > 0);
   if (pts.length < 2) return fallback;
   const ysPos = pts.map(([, y]) => y);
-  const ym = (Math.min(...ysPos) + Math.max(...ysPos)) / 2;
+  const ym = (minOf(ysPos) + maxOf(ysPos)) / 2;
   const byY = new Map<number, number[]>();
   for (const [x, y] of pts) {
     const arr = byY.get(y) ?? [];
@@ -124,7 +125,7 @@ function halfMaxKd(xs: number[], ys: number[]): number {
   if (logKd === undefined || !Number.isFinite(logKd)) return fallback;
   const kd0 = Math.exp(logKd);
   if (!Number.isFinite(kd0)) return fallback;
-  return Math.min(Math.max(kd0, Math.min(...pts.map(([x]) => x))), maxX);
+  return Math.min(Math.max(kd0, minOf(pts.map(([x]) => x))), maxX);
 }
 
 const HALF_LIFE = (k: string) => ({ label: "Half-life", expr: `ifelse(cf[["${k}"]]>0,log(2)/cf[["${k}"]],NA_real_)` });
@@ -198,10 +199,10 @@ function twoSeriesSaturationDef(
   ys: number[],
   kdStart?: number,
 ): GlobalModelDef {
-  const maxX = Math.max(...xs);
-  const minX = Math.min(...xs);
-  const maxY = Math.max(...ys);
-  const minY = Math.min(...ys);
+  const maxX = maxOf(xs);
+  const minX = minOf(xs);
+  const maxY = maxOf(ys);
+  const minY = minOf(ys);
   const ns0 = (0.2 * (maxY - minY)) / (maxX - minX);
   const evaluate: GlobalModelDef["evaluate"] = (coefficients, _s, i, x) =>
     evaluateBindingModel(model, coefficients, x, i === 0 ? "total" : "nonspecific");
@@ -446,10 +447,10 @@ function equation(
  *  spec's `start` list — recomputed here from the fitted points, so the note
  *  always names what nls() actually started from. */
 function saturationStarts(model: BindingSaturationModel, xs: number[], ys: number[]): string {
-  const maxX = Math.max(...xs);
-  const minX = Math.min(...xs);
-  const maxY = Math.max(...ys);
-  const minY = Math.min(...ys);
+  const maxX = maxOf(xs);
+  const minX = minOf(xs);
+  const maxY = maxOf(ys);
+  const minY = minOf(ys);
   const twoSite = isTwoSiteSaturation(model);
   if (twoSite) {
     const positive = [...xs].filter((x) => x > 0).sort((a, b) => a - b);
@@ -470,10 +471,10 @@ function kineticsStarts(
   ys: number[],
   atd?: { hotNM: number; time0: number },
 ): string {
-  const range = Math.max(...xs) - Math.min(...xs);
-  const yAtMinX = ys[xs.indexOf(Math.min(...xs))];
-  const yAtMaxX = ys[xs.indexOf(Math.max(...xs))];
-  const maxY = Math.max(...ys);
+  const range = maxOf(xs) - minOf(xs);
+  const yAtMinX = ys[xs.indexOf(minOf(xs))];
+  const yAtMaxX = ys[xs.indexOf(maxOf(xs))];
+  const maxY = maxOf(ys);
   switch (model) {
     case "association-one-phase":
       return `Starting values: Y0 = ${num(yAtMinX)}, Plateau = ${num(maxY)}, Kobs = ${num(0.5 / range)}.`;
@@ -495,9 +496,9 @@ function kineticsStarts(
           ? below[(below.length - 1) / 2]
           : (below[below.length / 2 - 1] + below[below.length / 2]) / 2;
       const positive = below.filter((x) => x > 0);
-      const medEff = Math.max(median, Math.min(...positive, atd!.time0 / 2));
+      const medEff = Math.max(median, Math.min(minOf(positive), atd!.time0 / 2));
       const kon0 = Math.min(Math.max((Math.LN2 / medEff - 0.5 / range) / (atd!.hotNM * 1e-9), 1e5), 1e10);
-      return `Starting values: Kon = ${num(kon0)}, Koff = ${num(0.5 / range)}, Bmax = ${num(maxY)}, NS = ${num(Math.min(...ys))}.`;
+      return `Starting values: Kon = ${num(kon0)}, Koff = ${num(0.5 / range)}, Bmax = ${num(maxY)}, NS = ${num(minOf(ys))}.`;
     }
   }
 }
@@ -549,8 +550,8 @@ export async function runBindingSaturation(
   // column order within a row), so the k-th point of each series at a joint
   // row pairs with the k-th point of the other. (Single-column sets: exactly
   // the old byRow behaviour.)
-  const xs: number[] = [];
-  const ys: number[] = [];
+  const xs = p2 ? [] : p1.x;
+  const ys = p2 ? [] : p1.y;
   let ys2: number[] | null = null;
   if (p2 && y2Col) {
     ys2 = [];
@@ -568,22 +569,19 @@ export async function runBindingSaturation(
         ys2.push(p2.y[idxs2[j]]);
       }
     }
-  } else {
-    xs.push(...p1.x);
-    ys.push(...p1.y);
   }
   const n = xs.length;
 
   if (xs.some((x) => x < 0)) return { error: "Concentrations can't be negative." };
   if (new Set(xs).size < 2) return { error: "Need at least two different concentrations to fit a saturation curve." };
-  if (Math.max(...xs) <= 0) return { error: "No positive concentration — Kd cannot be estimated." };
+  if (maxOf(xs) <= 0) return { error: "No positive concentration — Kd cannot be estimated." };
   if (twoSite && n < 10) return { error: `Two-site binding needs at least 10 points (${n} complete points provided).` };
   if (twoSeries && n < minPts) return { error: `Only ${n} rows are complete in both series; need at least ${minPts}.` };
   if (n < nParams + 1)
     return {
       error: `Not enough complete points (${n}) to fit this curve; need at least ${nParams + 1}.`,
     };
-  if (Math.max(...ys) <= 0) return { error: "No positive binding values — Bmax cannot be estimated." };
+  if (maxOf(ys) <= 0) return { error: "No positive binding values — Bmax cannot be estimated." };
 
   try {
     // The two-series fit stacks total first, then nonspecific — the
@@ -720,7 +718,7 @@ export async function runBindingKinetics(
   const n = xs.length;
 
   if (new Set(xs).size < 2) return { error: "Need at least two different times to fit a kinetics curve." };
-  if (Math.max(...xs) - Math.min(...xs) <= 0)
+  if (maxOf(xs) - minOf(xs) <= 0)
     return { error: "All times are equal — the rate constant cannot be estimated." };
   if (n < spec.terms.length + 1)
     return {
@@ -739,8 +737,8 @@ export async function runBindingKinetics(
     if (hotNM <= 0) return { error: "HotNM must be greater than 0." };
     if (time0 === undefined || !Number.isFinite(time0))
       return { error: "Time0 (time at which dissociation starts) is required for association-then-dissociation." };
-    const minX = Math.min(...xs);
-    const maxX = Math.max(...xs);
+    const minX = minOf(xs);
+    const maxX = maxOf(xs);
     const t0 = time0;
     if (t0 <= minX || t0 >= maxX || !xs.some((x) => x < t0) || !xs.some((x) => x > t0))
       return {

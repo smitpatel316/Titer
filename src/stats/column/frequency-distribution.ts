@@ -16,6 +16,7 @@
 // "width" steps by the chosen width from `startAt` (default: the data minimum)
 // until the maximum is covered; "count" splits the pretty-rounded range into
 // the requested number of equal bins, so the edges stay readable.
+import { maxOf, minOf } from "../../lib/summary";
 import type {
   AnalysisOutcome,
   Column,
@@ -97,8 +98,8 @@ function binEdges(values: number[], p: FrequencyDistributionParams): {
   binWidth: number;
   requestedBins?: number;
 } {
-  const min = Math.min(...values);
-  const max = Math.max(...values);
+  const min = minOf(values);
+  const max = maxOf(values);
   // m14 (v1.5.0): plan 06 caps the bin count at 100. Clamp here — inside
   // binEdges, shared by the runner and the histogram graph — so neither can
   // ever draw more than 100 bins from a hand-built request. The wizard
@@ -258,7 +259,7 @@ export async function runFrequencyDistribution(
     }
     if (
       p.binMode === "width" &&
-      (Math.max(...column.values) - Math.min(p.startAt ?? Infinity, Math.min(...column.values))) / p.binWidth! > 10000
+      (maxOf(column.values) - Math.min(p.startAt ?? Infinity, minOf(column.values))) / p.binWidth! > 10000
     ) {
       return { error: "Bin width is too small for this range (more than 10,000 bins)." };
     }
@@ -272,8 +273,8 @@ export async function runFrequencyDistribution(
       { label: `${column.name} — N`, value: values.length },
       { label: `${column.name} — Number of bins`, value: bins.bins.length },
       { label: `${column.name} — Bin width`, value: binWidth },
-      { label: `${column.name} — Minimum`, value: Math.min(...values) },
-      { label: `${column.name} — Maximum`, value: Math.max(...values) },
+      { label: `${column.name} — Minimum`, value: minOf(values) },
+      { label: `${column.name} — Maximum`, value: maxOf(values) },
     ];
   });
 
@@ -283,8 +284,8 @@ export async function runFrequencyDistribution(
       ? [`Requested ${requestedBins} bins; clamped to the plan maximum of 100.`]
       : []),
     ...perColumn.map(({ column, bins, binWidth, requestedBins, edges, skipped }) => {
-      const min = Math.min(...column.values);
-      const max = Math.max(...column.values);
+      const min = minOf(column.values);
+      const max = maxOf(column.values);
       const parts: string[] = [];
       if (min === max) {
         parts.push(`“${column.name}”: all values are ${fmt(min)}, so there is a single bin.`);

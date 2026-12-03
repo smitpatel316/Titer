@@ -6,6 +6,7 @@
 // The line is the existing linear-regression overlay (fitLinear in
 // regression-overlay.ts); with exactly two points the line through them
 // is exact (fitLinear needs ≥ 3).
+import { maxOf, minOf } from "../../lib/summary";
 import type { GraphOptions } from "../../store/types";
 import type { AnalysisResult, DoseResponseSpecialParams } from "../../stats/types";
 import type { GraphFigure, GraphModule } from ".";
@@ -100,7 +101,7 @@ export function addSchildPlot(
   // number: with no slope the points stand alone and the note says why.
   if (slope != null && intercept != null && Number.isFinite(slope) && Number.isFinite(intercept)) {
     const xs = points.map((p) => p.logB);
-    const [xMin, xMax] = [Math.min(...xs), Math.max(...xs)];
+    const [xMin, xMax] = [minOf(xs), maxOf(xs)];
     const pad = (xMax - xMin) * 0.1 || 0.5;
     traces.push({
       type: "scatter",

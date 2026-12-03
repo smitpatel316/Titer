@@ -10,6 +10,7 @@
 // say so). D is the largest absolute difference between the sample's
 // cumulative distribution and the reference's; R's P value is the
 // asymptotic Kolmogorov distribution, as in the two-sample test.
+import { maxOf, minOf } from "../../lib/summary";
 import type { OneSampleKsDistribution, OneSampleKsParams } from "../types";
 import { TAILS } from "../types";
 import { declareGroups, identical, pRow, rAlt, type ColumnTestSpec, type Group } from "./base";
@@ -113,7 +114,7 @@ const estimatedParams = (p: ResolvedOneSampleKsParams, g: Group): string => {
     case "exponential":
       return `rate ${1 / meanOf(g.values)}`;
     case "uniform":
-      return `from ${Math.min(...g.values)} to ${Math.max(...g.values)}`;
+      return `from ${minOf(g.values)} to ${maxOf(g.values)}`;
   }
 };
 

@@ -17,6 +17,7 @@
 // transducer constant (efficacy). A partial curve alone does not identify
 // Effectmax/KA/tau separately — only the joint fit with the full agonist
 // sharing Effectmax does — so there is no single-series operational model.
+import { maxOf, minOf } from "../../lib/summary";
 import type {
   AnalysisOutcome,
   Column,
@@ -126,8 +127,8 @@ interface SeriesFit {
  *  LogEC50 (median X) of the partial series, logtau start 0. */
 function modelDef(model: DoseResponseSpecialModel, series: SeriesFit[], fixHillSlope: boolean): GlobalModelDef {
   const pooledY = series.flatMap((s) => s.y);
-  const bottom0 = Math.min(...pooledY);
-  const top0 = Math.max(...pooledY);
+  const bottom0 = minOf(pooledY);
+  const top0 = maxOf(pooledY);
   const controlX = series[0].x;
   const logEC50_0 = median(controlX);
   const hill: GlobalModelDef["params"][number] = {
@@ -366,7 +367,7 @@ export async function runDoseResponseSpecial(
         };
       });
       notes.push(
-        `Starting values: Bottom = ${num(Math.min(...series.flatMap((s) => s.y)))}, Top = ${num(Math.max(...series.flatMap((s) => s.y)))}, HillSlope = 1, LogEC50 = median(X) per series.`,
+        `Starting values: Bottom = ${num(minOf(series.flatMap((s) => s.y)))}, Top = ${num(maxOf(series.flatMap((s) => s.y)))}, HillSlope = 1, LogEC50 = median(X) per series.`,
       );
     }
     if (isSchild) {
@@ -399,7 +400,7 @@ export async function runDoseResponseSpecial(
           notes.push("Schild slope ≠ 1 — antagonism may not be simply competitive; the pA2 is not a pKb.");
       }
       notes.push(
-        `Starting values: Bottom = ${num(Math.min(...series.flatMap((s) => s.y)))}, Top = ${num(Math.max(...series.flatMap((s) => s.y)))}, LogEC50 = ${num(median(series[0].x))}, HillSlope = ${fixHillSlope ? "1 (constrained)" : "1"}, pA2 = ${num(-Math.log10(median(series.map((s) => s.B).filter((b) => b > 0))))}${model === "schild" ? ", SchildSlope = 1" : ""}.`,
+        `Starting values: Bottom = ${num(minOf(series.flatMap((s) => s.y)))}, Top = ${num(maxOf(series.flatMap((s) => s.y)))}, LogEC50 = ${num(median(series[0].x))}, HillSlope = ${fixHillSlope ? "1 (constrained)" : "1"}, pA2 = ${num(-Math.log10(median(series.map((s) => s.B).filter((b) => b > 0))))}${model === "schild" ? ", SchildSlope = 1" : ""}.`,
       );
     }
     if (model === "operational-partial") {
@@ -416,7 +417,7 @@ export async function runDoseResponseSpecial(
         }),
       ];
       notes.push(
-        `Starting values: Basal = ${num(Math.min(...series.flatMap((s) => s.y)))}, Effectmax = ${num(Math.max(...series.flatMap((s) => s.y)))}, LogEC50 (full agonist) = ${num(median(series[0].x))}, n = 1, logKA = median(X) per partial agonist, logtau = 0.`,
+        `Starting values: Basal = ${num(minOf(series.flatMap((s) => s.y)))}, Effectmax = ${num(maxOf(series.flatMap((s) => s.y)))}, LogEC50 (full agonist) = ${num(median(series[0].x))}, n = 1, logKA = median(X) per partial agonist, logtau = 0.`,
       );
       // Identification warnings (notes, never errors).
       const effectmax = coefOf(coefficients, "Effectmax");

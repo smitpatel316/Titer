@@ -13,6 +13,7 @@
 // as a display Transform, never to estimate Km/Vmax, and Titer has no
 // transform infrastructure — a display-only LB graph, if ever added, must
 // be computed from this nls fit and must never run a linear regression.
+import { maxOf } from "../../lib/summary";
 import type {
   AnalysisOutcome,
   Column,
@@ -219,7 +220,7 @@ function globalStarts(
   zero: { x: number[]; y: number[] },
   nonzero: { x: number[]; y: number[]; I: number }[],
 ): { vmax: number; km: number; ki: number } {
-  const vmax = Math.max(...zero.y);
+  const vmax = maxOf(zero.y);
   const km = median(zero.x.filter((x) => x > 0));
   const nonzeroIs = nonzero.map((s) => s.I);
   let ki = median(nonzeroIs);
@@ -360,7 +361,7 @@ export async function runEnzymeInhibition(
   if (allX.some((x) => x < 0)) return { error: "Substrate concentrations cannot be negative." };
   if (!allX.some((x) => x > 0)) return { error: "No positive substrate concentration — Km cannot be estimated." };
   if (new Set(allX).size === 1) return { error: "All substrate concentrations are equal — Km cannot be estimated." };
-  if (Math.max(...zero.y) <= 0) return { error: "No positive velocities — Vmax cannot be estimated." };
+  if (maxOf(zero.y) <= 0) return { error: "No positive velocities — Vmax cannot be estimated." };
   // Km's start is the median positive X of the uninhibited series — a
   // control series measured only at X = 0 makes that median NaN, and the
   // fit then failed with the misleading "non-finite start value" (the
@@ -503,11 +504,11 @@ async function runMorrison(
   if (new Set(xs).size < 2)
     return { error: "Need at least two different inhibitor concentrations to fit the Morrison Ki." };
   if (n < 3) return { error: `Not enough complete points (${n}) to fit this curve; need at least 3.` };
-  if (Math.max(...ys) <= 0) return { error: "No positive velocities — v0 cannot be estimated." };
+  if (maxOf(ys) <= 0) return { error: "No positive velocities — v0 cannot be estimated." };
 
   // v0 ≈ max(Y) (the curve falls with It); Kiapp ≈ the It at which Y is
   // closest to v0/2, else the median positive It.
-  const v00 = Math.max(...ys);
+  const v00 = maxOf(ys);
   const positiveIt = xs.filter((x) => x > 0);
   let kiapp0 = median(positiveIt);
   let bestIt: number | null = null;

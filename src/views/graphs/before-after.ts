@@ -10,6 +10,7 @@
 // point overrides honoured); the lines are one dark colour — the subjects
 // are not series, so no series colour applies to a line. Optional
 // arrowheads point from the earlier to the later condition.
+import { maxOf, minOf } from "../../lib/summary";
 import type { GraphOptions } from "../../store/types";
 import type { GraphModule, GraphFigure } from ".";
 import { groupsOf, type Column } from "../../lib/dataset";
@@ -106,7 +107,7 @@ function arrowAnnotations(
   const plotW = Math.max(1, options.width - margin.l - margin.r);
   const plotH = Math.max(1, options.height - margin.t - margin.b);
   const ys = yValues.map((v) => onAxis(v, options.yScale)).filter((v) => Number.isFinite(v));
-  let [yLo, yHi] = ys.length ? [Math.min(...ys), Math.max(...ys)] : [0, 1];
+  let [yLo, yHi] = ys.length ? [minOf(ys), maxOf(ys)] : [0, 1];
   // Mirror `logAxis`: a bound at or below 0 has no place on a log axis and
   // counts as unset (log10(0) = −Infinity would make ySpan infinite and
   // flatten every arrow); on a linear axis every bound counts.
@@ -190,7 +191,7 @@ function subjectTraces(
     for (let k = 1; k < pts.length; k++) {
       segments.push({ x1: pts[k - 1].i, y1: pts[k - 1].v, x2: pts[k].i, y2: pts[k].v });
     }
-    yAll.push(...pts.map((p) => p.v));
+    for (const point of pts) yAll.push(point.v);
   }
   return { data, segments, yAll };
 }
@@ -241,7 +242,7 @@ function buildGroupedBeforeAfter(
 
   // Replicate j of each group in the same row is the same subject under each
   // group; a replicate missing from a group just drops out of that subject's line.
-  const reps = Math.max(0, ...groups.map((g) => g.columns.length));
+  const reps = Math.max(0, maxOf(groups.map((g) => g.columns.length)));
   for (let r = 0; r < rows; r++) {
     for (let j = 0; j < reps; j++) {
       const pts = groups.flatMap((g, gi) => {
@@ -269,7 +270,7 @@ function buildGroupedBeforeAfter(
           y2: pts[k].v,
         });
       }
-      yAll.push(...pts.map((p) => p.v));
+      for (const point of pts) yAll.push(point.v);
     }
   }
 
@@ -342,7 +343,7 @@ function buildMvBeforeAfterBarStrip(
   });
 
   const { data: subjects, segments, yAll } = subjectTraces(columns, options, paint, titles);
-  data.push(...subjects);
+  for (const subject of subjects) data.push(subject);
   names.forEach((name, i) => data.push(legendTrace(paint, name, i)));
 
   return {

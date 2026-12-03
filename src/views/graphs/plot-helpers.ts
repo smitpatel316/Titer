@@ -720,8 +720,13 @@ export function scatterOffsets(
     });
   }
   const counts = new Map<number, number>();
-  for (const v of values) if (v != null) counts.set(v, (counts.get(v) ?? 0) + 1);
-  const maxCount = Math.max(1, ...counts.values());
+  let maxCount = 1;
+  for (const value of values) {
+    if (value == null) continue;
+    const count = (counts.get(value) ?? 0) + 1;
+    counts.set(value, count);
+    maxCount = Math.max(maxCount, count);
+  }
   const seen = new Map<number, number>();
   return values.map((v) => {
     if (v == null) return 0;
@@ -1054,14 +1059,16 @@ export function applyDateAxis(fig: GraphFigure, options: GraphOptions, info: Dat
   ) {
     [lo, hi] = range;
   } else {
-    const xs: number[] = [];
+    lo = Infinity;
+    hi = -Infinity;
     for (const trace of fig.data as { x?: unknown }[]) {
       if (!Array.isArray(trace.x)) continue;
-      for (const v of trace.x) if (typeof v === "number" && Number.isFinite(v)) xs.push(v);
+      for (const value of trace.x) {
+        if (typeof value !== "number" || !Number.isFinite(value)) continue;
+        lo = Math.min(lo, value);
+        hi = Math.max(hi, value);
+      }
     }
-    if (xs.length === 0) return;
-    lo = Math.min(...xs);
-    hi = Math.max(...xs);
   }
   if (lo === undefined || hi === undefined || !Number.isFinite(lo) || !Number.isFinite(hi)) return;
   const ticks =

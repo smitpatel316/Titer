@@ -998,7 +998,7 @@ function sineWavelength(xs: number[], ys: number[]): number {
   const signs = ys.map((v) => Math.sign(v - meanY));
   let crossings = 0;
   for (let i = 1; i < signs.length; i++) if (signs[i] !== signs[i - 1]) crossings++;
-  return (2 * (Math.max(...xs) - Math.min(...xs))) / Math.max(1, crossings);
+  return (2 * (maxOf(xs) - minOf(xs))) / Math.max(1, crossings);
 }
 
 /** The data-driven starting values the R fit used, in the same terms as
@@ -1011,9 +1011,9 @@ function startingValues(
   ligandConcentration?: number,
   customParameters?: Record<string, number>,
 ): string {
-  const minY = Math.min(...ys);
-  const maxY = Math.max(...ys);
-  const yAtMinX = ys[xs.indexOf(Math.min(...xs))];
+  const minY = minOf(ys);
+  const maxY = maxOf(ys);
+  const yAtMinX = ys[xs.indexOf(minOf(xs))];
   const median = (v: number[]) => {
     const s = [...v].sort((a, b) => a - b);
     return s.length % 2 === 1 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
@@ -1050,13 +1050,13 @@ function startingValues(
       return `Starting values: Y0 = ${num(yAtMinX)}, K = 0.1.`;
     case "gaussian": {
       const xAtMaxY = xs[ys.indexOf(maxY)];
-      return `Starting values: Amplitude = ${num(maxY)}, Mean = ${num(xAtMaxY)}, SD = ${num((Math.max(...xs) - Math.min(...xs)) / 4)}.`;
+      return `Starting values: Amplitude = ${num(maxY)}, Mean = ${num(xAtMaxY)}, SD = ${num((maxOf(xs) - minOf(xs)) / 4)}.`;
     }
     case "boltzmann-sigmoid":
-      return `Starting values: Bottom = ${num(minY)}, Top = ${num(maxY)}, V50 = ${num(median(xs))}, Slope = ${num((Math.max(...xs) - Math.min(...xs)) / 4)}.`;
+      return `Starting values: Bottom = ${num(minY)}, Top = ${num(maxY)}, V50 = ${num(median(xs))}, Slope = ${num((maxOf(xs) - minOf(xs)) / 4)}.`;
     case "lorentzian": {
       const xAtMaxY = xs[ys.indexOf(maxY)];
-      return `Starting values: Amplitude = ${num(maxY)}, Center = ${num(xAtMaxY)}, Width = ${num((Math.max(...xs) - Math.min(...xs)) / 4)}.`;
+      return `Starting values: Amplitude = ${num(maxY)}, Center = ${num(xAtMaxY)}, Width = ${num((maxOf(xs) - minOf(xs)) / 4)}.`;
     }
     case "sine-wave": {
       // The R start counts the mean-crossings of the demeaned data (each
@@ -1066,12 +1066,12 @@ function startingValues(
       const signs = ys.map((v) => Math.sign(v - meanY));
       let crossings = 0;
       for (let i = 1; i < signs.length; i++) if (signs[i] !== signs[i - 1]) crossings++;
-      const wl = (2 * (Math.max(...xs) - Math.min(...xs))) / Math.max(1, crossings);
+      const wl = (2 * (maxOf(xs) - minOf(xs))) / Math.max(1, crossings);
       return `Starting values: Amplitude = ${num((maxY - minY) / 2)}, Wavelength = ${num(wl)}, PhaseShift = 0, Baseline = ${num(meanY)}.`;
     }
     case "sum-of-two-gaussians": {
       const xAtMaxY = xs[ys.indexOf(maxY)];
-      return `Starting values: Amplitude1 = ${num(maxY)}, Mean1 = ${num(xAtMaxY)}, SD1 = ${num((Math.max(...xs) - Math.min(...xs)) / 6)}, Amplitude2 = ${num(maxY / 2)}, Mean2 = ${num(median(xs))}, SD2 = ${num((Math.max(...xs) - Math.min(...xs)) / 6)}.`;
+      return `Starting values: Amplitude1 = ${num(maxY)}, Mean1 = ${num(xAtMaxY)}, SD1 = ${num((maxOf(xs) - minOf(xs)) / 6)}, Amplitude2 = ${num(maxY / 2)}, Mean2 = ${num(median(xs))}, SD2 = ${num((maxOf(xs) - minOf(xs)) / 6)}.`;
     }
     case "lognormal": {
       const xAtMaxY = xs[ys.indexOf(maxY)];
@@ -1079,12 +1079,12 @@ function startingValues(
     }
     case "cumulative-gaussian-percent":
     case "cumulative-gaussian-fraction":
-      return `Starting values: Mean = ${num(median(xs))}, SD = ${num((Math.max(...xs) - Math.min(...xs)) / 4)}.`;
+      return `Starting values: Mean = ${num(median(xs))}, SD = ${num((maxOf(xs) - minOf(xs)) / 4)}.`;
     case "cumulative-gaussian-counts":
-      return `Starting values: Mean = ${num(median(xs))}, SD = ${num((Math.max(...xs) - Math.min(...xs)) / 4)}, Total = ${num(maxY)}.`;
+      return `Starting values: Mean = ${num(median(xs))}, SD = ${num((maxOf(xs) - minOf(xs)) / 4)}, Total = ${num(maxY)}.`;
     case "sum-of-two-lorentzians": {
       const xAtMaxY = xs[ys.indexOf(maxY)];
-      return `Starting values: Amplitude1 = ${num(maxY)}, Center1 = ${num(xAtMaxY)}, Width1 = ${num((Math.max(...xs) - Math.min(...xs)) / 6)}, Amplitude2 = ${num(maxY / 2)}, Center2 = ${num(median(xs))}, Width2 = ${num((Math.max(...xs) - Math.min(...xs)) / 6)}.`;
+      return `Starting values: Amplitude1 = ${num(maxY)}, Center1 = ${num(xAtMaxY)}, Width1 = ${num((maxOf(xs) - minOf(xs)) / 6)}, Amplitude2 = ${num(maxY / 2)}, Center2 = ${num(median(xs))}, Width2 = ${num((maxOf(xs) - minOf(xs)) / 6)}.`;
     }
     case "standard-sine-wave": {
       const wl = sineWavelength(xs, ys);
@@ -1101,7 +1101,7 @@ function startingValues(
       const signs = ys.map((v) => Math.sign(v));
       let changes = 0;
       for (let i = 1; i < signs.length; i++) if (signs[i] !== signs[i - 1]) changes++;
-      const wl = (2 * (Math.max(...xs) - Math.min(...xs))) / Math.max(1, changes);
+      const wl = (2 * (maxOf(xs) - minOf(xs))) / Math.max(1, changes);
       return `Starting values: Amplitude = ${num(maxY)}, Wavelength = ${num(wl)}.`;
     }
     case "michaelis-menten":
@@ -1109,7 +1109,7 @@ function startingValues(
     case "allosteric-sigmoidal":
       return `Starting values: Vmax = ${num(maxY * 1.1)}, Khalf = ${num(median(xs.filter((x) => x > 0)))}, Hill slope = 1.`;
     case "substrate-inhibition":
-      return `Starting values: Vmax = ${num(maxY * 1.5)}, Km = ${num(median(xs.filter((x) => x > 0)))}, Ki = ${num(Math.max(...xs))}.`;
+      return `Starting values: Vmax = ${num(maxY * 1.5)}, Km = ${num(median(xs.filter((x) => x > 0)))}, Ki = ${num(maxOf(xs))}.`;
     // Binding competition (plan 28): the two-site starts are the half-medians
     // (high-affinity from the low-concentration half, low-affinity from the
     // high half, fraction 0.5); the homologous Bmax start rescales the span
@@ -1184,12 +1184,12 @@ function fitWarnings(model: NonlinearModel, coefficients: RegressionCoefficient[
         out.push("Fitted Hill slope ≤ 0 — the curve decreases, which contradicts the allosteric model.");
       if (xs && khalf != null && khalf > 0) {
         const positive = xs.filter((x) => x > 0);
-        if (Math.max(...xs) < khalf || Math.min(...positive) > khalf)
+        if (maxOf(xs) < khalf || minOf(positive) > khalf)
           out.push("The substrate range does not bracket Khalf — Khalf is imprecisely estimated.");
       }
     } else if (xs && km != null && km > 0) {
       const positive = xs.filter((x) => x > 0);
-      if (Math.max(...xs) < km || Math.min(...positive) > km)
+      if (maxOf(xs) < km || minOf(positive) > km)
         out.push("The substrate range does not bracket Km — Km is imprecisely estimated.");
     }
   }
@@ -3488,7 +3488,7 @@ async function assembleResult(
     extraNotes.push(sentence);
     if (x0 != null) {
       const sorted = [...new Set(first.xs)].sort((a, b) => a - b);
-      const spacing = Math.min(...sorted.slice(1).map((v, i) => v - sorted[i]));
+      const spacing = minOf(sorted.slice(1).map((v, i) => v - sorted[i]));
       if (x0 - sorted[0] <= spacing || sorted[sorted.length - 1] - x0 <= spacing)
         extraNotes.push("The breakpoint is at the edge of the data — the fit is effectively a single line.");
     }

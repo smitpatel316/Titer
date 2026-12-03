@@ -4,7 +4,7 @@
 import { clamp, GRAPH_LIMITS, type GraphOptions, type PointShape, type PointStyle } from "../../store/types";
 import { parsePointKey } from "../../lib/columns";
 import { colorscaleColor, hexOf, opacityOf } from "../../lib/palettes";
-import { extent, INK, plotAreaPx, pointName, textWidth } from "./plot-helpers";
+import { extent, INK, maxOf, minOf, plotAreaPx, pointName, textWidth } from "./plot-helpers";
 
 /** A trace of individual points, as `seriesPoints` (or the volcano) makes it: a style
  *  field is one value for all, or one per point. */
@@ -39,8 +39,8 @@ function drawnPoints(data: unknown[]) {
       ? (t.marker.color as number[])
       : null;
     const scale = values && t.marker?.colorscale?.length ? t.marker.colorscale : null;
-    const lo = t.marker?.cmin ?? (values?.length ? Math.min(...values) : 0);
-    const hi = t.marker?.cmax ?? (values?.length ? Math.max(...values) : 0);
+    const lo = t.marker?.cmin ?? (values?.length ? minOf(values) : 0);
+    const hi = t.marker?.cmax ?? (values?.length ? maxOf(values) : 0);
     const colorAt = (i: number) =>
       scale
         ? colorscaleColor(scale, values![i], lo, hi)

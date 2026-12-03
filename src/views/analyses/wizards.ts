@@ -2,6 +2,7 @@
 // step, each answer choosing the next question. A wizard only declares its questions
 // and how the answers make the test's params; analysis-wizard.tsx asks them.
 // A test without an entry here runs as soon as it is picked.
+import { maxOf, minOf } from "../../lib/summary";
 import { DOSE_MODELS, CONCENTRATION_UNITS, GOF_EXPECTED_MODES, MONTE_CARLO_REPEATS, MONTE_CARLO_TARGET_STATISTICS, MULTIFACTOR_MAX_FACTORS, NONLINEAR_MODELS, PAIR_CORRECTIONS, ROUT_Q, SELECT_TRANSFORM_KINDS, SELECT_TRANSFORM_NEEDS_K, fdrQError, isFdrPValueMethod, pValueAlphaError, routQError, type ConcentrationUnit, type KMeansParams, type LinearRegressionParams, type MonteCarloAnovaEffect, type MonteCarloParams, type MonteCarloSimulationDistribution, type MonteCarloStatistic, type MonteCarloTarget, type NonlinearModel, type PValueStackParams, type SelectTransformKind, type SelectTransformOperator } from "../../stats/types";
 import type { PlotFunctionExtra, PlotFunctionModel, TransformDataParams } from "../../stats/types";
 import {
@@ -1391,7 +1392,7 @@ const gaps = (table: Dataset, sets?: string[]) =>
 /** A contingency table's shape: columns, and the fewest complete rows among them. */
 const contingencyShape = (table: Dataset) => {
   const columns = table.numeric.filter((c) => c.values.some((v) => v !== null));
-  return [columns.length, Math.min(...columns.map((c) => c.byRow.filter((v) => v !== null).length))];
+  return [columns.length, minOf(columns.map((c) => c.byRow.filter((v) => v !== null).length))];
 };
 
 /** A column's observed mean and (sample, n − 1) SD — a Monte Carlo wizard's
@@ -2870,8 +2871,8 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       const dist = (a.distribution as string | undefined) ?? "normal";
       const from = (a.paramsFrom as string | undefined) ?? "estimated";
       const values = table.numeric[0]?.values ?? [];
-      const lo = values.length ? Math.min(...values) : 0;
-      const hi = values.length ? Math.max(...values) : 1;
+      const lo = values.length ? minOf(values) : 0;
+      const hi = values.length ? maxOf(values) : 1;
       return [
         ...someSets(table, 1),
         choice("distribution", "Which theoretical distribution should each data set be compared against?", [
@@ -2979,8 +2980,8 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       // Defaults from the first data column (the runner bins every column with
       // the same settings, so one column's scale is the honest starting point).
       const values = table.numeric[0]?.values ?? [];
-      const min = values.length ? Math.min(...values) : 0;
-      const max = values.length ? Math.max(...values) : 0;
+      const min = values.length ? minOf(values) : 0;
+      const max = values.length ? maxOf(values) : 0;
       const k = sturgesCount(Math.max(values.length, 2));
       const width = niceWidthUp((max - min) / k);
       const mode = a.binMode as string | undefined;
