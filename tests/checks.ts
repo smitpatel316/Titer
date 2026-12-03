@@ -18357,6 +18357,52 @@ check("only nested model pairs get the F test", () => {
   deepStrictEqual(nestedPair("agonist-4pl-normalized-logx", "agonist-3pl-normalized-logx"), { simpler: "agonist-3pl-normalized-logx", complex: "agonist-4pl-normalized-logx" });
   deepStrictEqual(nestedPair("inhibitor-3pl-normalized-logx", "inhibitor-4pl-normalized-logx"), { simpler: "inhibitor-3pl-normalized-logx", complex: "inhibitor-4pl-normalized-logx" });
   deepStrictEqual(nestedPair("inhibitor-4pl-normalized-logx", "inhibitor-3pl-normalized-logx"), { simpler: "inhibitor-3pl-normalized-logx", complex: "inhibitor-4pl-normalized-logx" });
+  // Sweep 76: the normalized 3PL/4PLs are nested in the FULL 4PL/5PLs
+  // (Bottom = 0, Top = 100 fixed; HillSlope = ±1 for the 3PLs; S = 1 for
+  // the 5PLs), and Michaelis-Menten is nested in allosteric sigmoidal
+  // (h = 1). The dfn compareModels reports is the |terms| difference
+  // (applyFitOptions leaves the spec unchanged with no fixed/bounded
+  // parameters), so the pins below assert both the pair and its dfn:
+  // normalized-3PL vs 4PL dfn 3, normalized-4PL vs 4PL dfn 2,
+  // normalized-3PL vs 5PL dfn 4, normalized-4PL vs 5PL dfn 3, MM vs
+  // allosteric dfn 1.
+  const dfn = (a: Parameters<typeof nestedPair>[0], b: Parameters<typeof nestedPair>[0]) =>
+    Math.abs(modelSpec(a).terms.length - modelSpec(b).terms.length);
+  const nested = (a: Parameters<typeof nestedPair>[0], b: Parameters<typeof nestedPair>[0], d: number) => {
+    const pair = nestedPair(a, b);
+    ok(pair !== null, `${a} vs ${b} must be a nested pair`);
+    strictEqual(dfn(a, b), d, `${a} vs ${b} must report dfn ${d}`);
+    return pair;
+  };
+  nested("agonist-3pl-normalized-logx", "sigmoidal-4pl-logx", 3);
+  nested("inhibitor-3pl-normalized-logx", "sigmoidal-4pl-logx", 3);
+  nested("agonist-3pl-normalized-x", "sigmoidal-4pl-x", 3);
+  nested("inhibitor-3pl-normalized-x", "sigmoidal-4pl-x", 3);
+  nested("agonist-4pl-normalized-logx", "sigmoidal-4pl-logx", 2);
+  nested("inhibitor-4pl-normalized-logx", "sigmoidal-4pl-logx", 2);
+  nested("agonist-4pl-normalized-x", "sigmoidal-4pl-x", 2);
+  nested("inhibitor-4pl-normalized-x", "sigmoidal-4pl-x", 2);
+  nested("agonist-3pl-normalized-logx", "asymmetric-5pl-logx", 4);
+  nested("inhibitor-3pl-normalized-logx", "asymmetric-5pl-logx", 4);
+  nested("agonist-3pl-normalized-x", "asymmetric-5pl-x", 4);
+  nested("inhibitor-3pl-normalized-x", "asymmetric-5pl-x", 4);
+  nested("agonist-4pl-normalized-logx", "asymmetric-5pl-logx", 3);
+  nested("inhibitor-4pl-normalized-logx", "asymmetric-5pl-logx", 3);
+  nested("agonist-4pl-normalized-x", "asymmetric-5pl-x", 3);
+  nested("inhibitor-4pl-normalized-x", "asymmetric-5pl-x", 3);
+  nested("michaelis-menten", "allosteric-sigmoidal", 1);
+  // The pairs are order-insensitive, and the simpler/complex roles hold
+  // whichever order the comparison is run in.
+  deepStrictEqual(nestedPair("sigmoidal-4pl-logx", "agonist-3pl-normalized-logx"), { simpler: "agonist-3pl-normalized-logx", complex: "sigmoidal-4pl-logx" });
+  deepStrictEqual(nestedPair("asymmetric-5pl-x", "inhibitor-4pl-normalized-x"), { simpler: "inhibitor-4pl-normalized-x", complex: "asymmetric-5pl-x" });
+  deepStrictEqual(nestedPair("allosteric-sigmoidal", "michaelis-menten"), { simpler: "michaelis-menten", complex: "allosteric-sigmoidal" });
+  // Cross x/logx pairs are genuinely not nested (different functions of
+  // X), and the deliberately-excluded one-phase ⊂ two-phase decay pair
+  // stays out (its extra parameter is unidentified at the boundary).
+  strictEqual(nestedPair("agonist-3pl-normalized-logx", "sigmoidal-4pl-x"), null);
+  strictEqual(nestedPair("agonist-3pl-normalized-x", "asymmetric-5pl-logx"), null);
+  strictEqual(nestedPair("agonist-3pl-normalized-logx", "agonist-4pl-normalized-x"), null);
+  strictEqual(nestedPair("one-phase-decay", "two-phase-decay"), null);
   ok(Math.abs((aicc(0.3112, 8, 2) ?? 0) - -19.5734) < 0.001);
   strictEqual(aicc(1, 4, 3), null);
 });
