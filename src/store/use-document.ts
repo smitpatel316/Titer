@@ -69,7 +69,7 @@ import { runProjectScriptText } from "../lib/script-effects";
 import type { ScriptDoc } from "../lib/prism-script";
 import type { ProjectScript } from "./types";
 import { openProjectsOrSay, sayGone } from "../menus";
-import { fileName, fileTitle, moveTargetPath, parentDir, renameTargetPath, sameFilePath } from "../lib/paths";
+import { fileName, fileTitle, moveTargetPath, parentDir, renameTargetPath, sameFilePath, sameFilePathCaseSensitive } from "../lib/paths";
 import { refreshLinkedFromFile } from "../views/tables/linked-data";
 import {
   diskChangedExternally,
@@ -1183,7 +1183,11 @@ export function useDocument() {
       await native.alert("Couldn't Rename Project", target.error, "error");
       return false;
     }
-    if (sameFilePath(target.path, filePath)) return true;
+    // Case-sensitive on purpose: a case-only rename (`data.hlx` →
+    // `Data.hlx`) is a real rename, not "the same file" — the
+    // case-insensitive `sameFilePath` guard used to swallow it and
+    // report success without ever moving the file.
+    if (sameFilePathCaseSensitive(target.path, filePath)) return true;
     return relocateProjectFile(tabId, target.path, filePath, "Couldn't Rename Project");
   };
 
