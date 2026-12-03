@@ -2,7 +2,7 @@
 
 With the FlowJo module enabled, open a sample and find **Gating tree**. Add
 a population, choose its parent, and select it to edit a one-parameter range.
-The lower and upper bounds are inclusive. Leave either field blank for an
+The lower bound is inclusive and the upper bound is exclusive. Leave either field blank for an
 open-ended range. A population with no predicate contains all events from
 its parent. Imported predicates can be inspected in the tree.
 

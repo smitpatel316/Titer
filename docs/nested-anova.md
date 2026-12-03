@@ -12,6 +12,10 @@ The false discovery rate methods are Benjamini–Hochberg,
 Benjamini–Krieger–Yekutieli (two-stage), and Benjamini–Yekutieli. The default
 is two-stage with Q at 5%.
 
+Changing Q changes which comparisons are discoveries. The reported q values
+express the threshold at which each comparison becomes a discovery.
+See the [GraphPad FDR method descriptions](https://www.graphpad.com/guides/prism/latest/statistics/stat_algorithms_for_controlling_the.htm).
+
 Through MCP, pass the same options to `titer_run_analysis` for
 `nested-anova`. Set `comparisonScope` to `control` with a `control` group
 name, or to `selected` with the group-pair keys in `compared`.

@@ -14812,7 +14812,10 @@ check("C3 nested comparisons use pooled subgroup means and the selected correcti
     [{ posthoc: "holm-sidak" }, [raw[0], 0.010275439317806723, 0.021755681682337658]],
     [{ posthoc: "fdr", fdrMethod: "bh" }, bh],
     [{ posthoc: "fdr", fdrMethod: "by" }, bh.map((p) => p * 11 / 6)],
-    [{ posthoc: "fdr", fdrMethod: "bky" }, bh.map((p) => p / 3)],
+    // BKY: the earliest stage-two thresholds in t = Q/(1+Q) are
+    // pAB/3, 3*pAC and pBC. Invert the threshold to show Q itself.
+    [{ posthoc: "fdr", fdrMethod: "bky" }, [0.022590943717636817, 0.010418257450893814, 0.01105861232020362]],
+    [{ posthoc: "fdr", fdrMethod: "bky", fdrQ: 1 }, [0.022590943717636817, 0.010418257450893814, 0.01105861232020362]],
     [{ posthoc: "bonferroni", comparisonScope: "control", control: "B" }, [2 * raw[0], 2 * raw[2]]],
     [{ posthoc: "bonferroni", comparisonScope: "selected", compared: [pairKey("C", "A")] }, [raw[1]]],
   ] as const;

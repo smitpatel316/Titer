@@ -6,6 +6,7 @@ import type { AnalysisOutcome, Column, ComparisonRow, NestedAnovaParams } from "
 import {
   adjustComparisonRows,
   adjustFdrComparisonRows,
+  adjustFdrPValues,
   comparedPairs,
   describe,
   groupsSetup,
@@ -19,6 +20,38 @@ import { evalNamedVector } from "../webr";
 import { droppedStatement, meansStatement, nestedMeans } from "./base";
 
 const DEFAULTS: NestedAnovaParams = { posthoc: "none" };
+
+/** Invert the two-stage step-up test to compute each comparison's q
+ *  value. The first-stage rejection count changes at the BH thresholds as
+ *  t = Q/(1+Q) grows. Within a stage where r hypotheses were rejected, the
+ *  rank-k comparison clears the second stage at p[k] * (m-r) / k.
+ */
+function adjustNestedBky(rows: ComparisonRow[]): ComparisonRow[] {
+  const sorted = rows
+    .flatMap(({ p }, index) => p === null ? [] : [{ p, index }])
+    .sort((first, second) => first.p - second.p);
+  const count = sorted.length;
+  const stageStarts = [0, ...adjustFdrPValues(sorted.map(({ p }) => p), "bh").map((p) => p ?? 1)];
+  const adjusted = rows.map((row) => ({ ...row }));
+  let smallest = 1;
+  // Step up over the ranks. A rank clears whenever it or a higher rank does.
+  for (let index = count - 1; index >= 0; index--) {
+    const { p, index: rowIndex } = sorted[index];
+    const perRank = p / (index + 1);
+    // Find the first stage that starts at or above this rank's threshold.
+    let low = 0;
+    let high = count;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (stageStarts[middle] >= perRank * (count - middle)) high = middle;
+      else low = middle + 1;
+    }
+    const threshold = Math.min(stageStarts[low], perRank * (count - low + 1));
+    smallest = Math.min(smallest, threshold < 0.5 ? threshold / (1 - threshold) : 1);
+    adjusted[rowIndex].p = smallest;
+  }
+  return adjusted;
+}
 
 export async function runNestedAnova(
   columns: Column[],
@@ -119,7 +152,15 @@ export async function runNestedAnova(
     : undefined;
   if (comparisons) {
     if (method === "sidak" || method === "holm-sidak") comparisons = adjustComparisonRows(comparisons, method);
-    if (method === "fdr") comparisons = adjustFdrComparisonRows(comparisons, fdrMethod, fdrQ);
+    if (method === "fdr") {
+      const raw = comparisons;
+      const corrected = fdrMethod === "bky" ? adjustNestedBky(raw) : adjustFdrComparisonRows(raw, fdrMethod);
+      comparisons = corrected.map((row, index) => ({
+        ...row,
+        rawP: raw[index].p,
+        significant: row.p !== null && row.p < fdrQ / 100,
+      }));
+    }
     if (method === "bonferroni") {
       const count = comparisons.filter(({ p }) => p !== null).length;
       comparisons = comparisons.map((row) => ({ ...row, p: row.p === null ? null : Math.min(1, count * row.p) }));

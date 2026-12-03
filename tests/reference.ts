@@ -8428,12 +8428,17 @@ async function disagreements(): Promise<string[]> {
     const kmIdent = await runAnalysis("k-means", kmeansIdentical, { clusters: 2, standardise: false });
     if (!("error" in kmIdent) || !kmIdent.error.includes("distinct"))
       out.push(`KMeans identical rows: ${"error" in kmIdent ? kmIdent.error : "ran without error"}, expected an error about distinct points`);
-    // The wizard asks for the cluster count then the standardisation, and
-    // finish makes the params (standardise defaults to yes).
+    // The fixed-k path stays available when consensus is off. Only
+    // opting into consensus asks for the candidate range.
     const kmWizard = WIZARDS["k-means"]!;
     const kmAsked = kmWizard.questions({}, readTable(kmeans)).flatMap((q) => (q ? [q.id] : []));
-    if (kmAsked.join(",") !== "clusters,standardise")
-      out.push(`KMeans wizard questions: ${kmAsked.join(",")}, expected clusters,standardise`);
+    const kmExpected = "clusters,standardise,determineClusters";
+    if (kmAsked.join(",") !== kmExpected)
+      out.push(`KMeans wizard questions: ${kmAsked.join(",")}, expected ${kmExpected}`);
+    const kmConsensusAsked = kmWizard.questions({ determineClusters: "yes" }, readTable(kmeans))
+      .flatMap((q) => (q ? [q.id] : []));
+    if (kmConsensusAsked.join(",") !== kmExpected + ",minClusters,maxClusters")
+      out.push(`KMeans consensus range questions: ${kmConsensusAsked.join(",")}`);
     if (
       JSON.stringify(kmWizard.finish({ clusters: 3, standardise: "no" }, readTable(kmeans))) !==
       JSON.stringify({ type: "k-means", params: { clusters: 3, standardise: false } })
