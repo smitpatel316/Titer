@@ -41,15 +41,22 @@ export const isDataFilePath = (path: string): boolean => {
 
 // ── Delimited text ───────────────────────────────────────────────────────
 
+const DELIMITER_CANDIDATES = [",", "\t", ";", "|"] as const;
+
 /** Parse delimited text into rows of cell strings. Quoted fields may hold
  *  the delimiter, quotes (doubled) and line breaks; CRLF, LF and lone CR
- *  all end a row. A leading byte-order mark is file encoding, not data.
+ *  all end a row. A quote in the middle of an unquoted field stays literal.
+ *  A leading byte-order mark is file encoding, not data.
  *  A trailing empty line is dropped; an empty field is "" (the caller
  *  turns "" into null). When the delimiter is " " (whitespace separation,
  *  a .dat/.prn table), a run of spaces/tabs is ONE separator and a run at
  *  the start of a row is spacing, not an empty first field — a quoted
  *  field still keeps its spaces. */
 export function parseDelimited(text: string, delimiter: string): string[][] {
+  return readDelimited(text, delimiter);
+}
+
+function readDelimited(text: string, delimiter: string, sampleSize?: number): string[][] {
   if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
   const rows: string[][] = [];
   let row: string[] = [];
@@ -63,10 +70,10 @@ export function parseDelimited(text: string, delimiter: string): string[][] {
   };
   const endRow = () => {
     endField();
-    rows.push(row);
+    if (sampleSize === undefined || row.some((cell) => cell.trim() !== "")) rows.push(row);
     row = [];
   };
-  while (i < n) {
+  while (i < n && (sampleSize === undefined || rows.length < sampleSize)) {
     const c = text[i];
     if (quoted) {
       if (c === '"') {
@@ -81,7 +88,10 @@ export function parseDelimited(text: string, delimiter: string): string[][] {
         field += c;
         i++;
       }
-    } else if (c === '"') {
+    } else if (c === '"' && (
+      field === "" || (sampleSize !== undefined && DELIMITER_CANDIDATES.some((candidate) => text[i - 1] === candidate))
+    )) {
+      // When sampling an unknown format, a quote may follow its real separator.
       quoted = true;
       i++;
     } else if (delimiter === " " && (c === " " || c === "\t")) {
@@ -107,13 +117,11 @@ export function parseDelimited(text: string, delimiter: string): string[][] {
     }
   }
   // Last row without a trailing newline.
-  if (field !== "" || row.length > 0) endRow();
+  if (i === n && (field !== "" || row.length > 0)) endRow();
   // A trailing all-empty row is only ever the file's final newline.
   while (rows.length && rows[rows.length - 1].every((c) => c === "")) rows.pop();
   return rows;
 }
-
-const DELIMITER_CANDIDATES = [",", "\t", ";", "|"] as const;
 
 /** Whether whitespace-split rows look like a data table: every body row
  *  (after a possible all-text header row) has ≥ 2 fields, and every field
@@ -128,8 +136,8 @@ const looksLikeNumericTable = (rows: string[][]): boolean => {
 };
 
 /** The delimiter a delimited file uses, read from its first lines: the one
- *  giving the most lines the same field count (≥ 2 fields). `preferred`
- *  breaks ties — tab for a .txt/.tsv file, comma for a .csv one. A file
+ *  giving the most complete records the same field count (≥ 2 fields).
+ *  On equal consistency, prefer more fields, then `preferred` — tab for a .txt/.tsv file, comma for a .csv one. A file
  *  with no delimiter at all is a single column (comma, by convention) —
  *  unless `allowWhitespace` and the lines read as a whitespace-separated
  *  numeric table (a .dat/.prn file), in which case runs of spaces/tabs
@@ -137,37 +145,28 @@ const looksLikeNumericTable = (rows: string[][]): boolean => {
  *  fallback: any consistent comma/tab/semicolon/pipe structure wins, so
  *  a tab-delimited file whose titles hold spaces never splits on them. */
 export function detectDelimiter(text: string, preferred: "," | "\t" = ",", allowWhitespace = false): string {
-  const lines = text
-    .split(/\r\n|\r|\n/)
-    .filter((l) => l.trim() !== "")
-    .slice(0, 10);
-  if (lines.length === 0) return preferred;
   const ordered = [preferred, ...DELIMITER_CANDIDATES.filter((d) => d !== preferred)];
   let best: string = preferred;
-  let bestScore = -1;
-  for (const d of ordered) {
-    const counts = lines.map((l) => parseDelimited(l, d)[0]?.length ?? 0);
-    const modal = counts.reduce(
-      (top, c) => (counts.filter((x) => x === c).length > counts.filter((x) => x === top).length ? c : top),
-      counts[0],
+  let bestCount = 0;
+  let bestWidth = 0;
+  for (const delimiter of ordered) {
+    const rows = readDelimited(text, delimiter, 10);
+    const frequencies = new Map<number, number>();
+    for (const row of rows) frequencies.set(row.length, (frequencies.get(row.length) ?? 0) + 1);
+    const modal = rows.reduce(
+      (width, row) => (frequencies.get(row.length) ?? 0) > (frequencies.get(width) ?? 0) ? row.length : width,
+      0,
     );
-    const consistent = counts.filter((c) => c === modal).length;
-    const score = modal >= 2 ? consistent * 10 + modal : 0;
-    if (score > bestScore) {
-      bestScore = score;
-      best = d;
+    const consistent = frequencies.get(modal) ?? 0;
+    if (modal >= 2 && (consistent > bestCount || (consistent === bestCount && modal > bestWidth))) {
+      bestCount = consistent;
+      bestWidth = modal;
+      best = delimiter;
     }
   }
-  if (allowWhitespace && bestScore <= 0) {
-    // parseDelimited returns rows; each sampled line is one row ([0]).
-    const wsRows = lines.map((l) => parseDelimited(l, " ")[0]?.filter((c) => c !== "") ?? []);
-    const counts = wsRows.map((r) => r.length);
-    const modal = counts.reduce(
-      (top, c) => (counts.filter((x) => x === c).length > counts.filter((x) => x === top).length ? c : top),
-      counts[0],
-    );
-    const consistent = counts.filter((c) => c === modal).length;
-    if (modal >= 2 && consistent === lines.length && looksLikeNumericTable(wsRows)) return " ";
+  if (allowWhitespace && bestCount === 0) {
+    const rows = readDelimited(text, " ", 10).map((row) => row.filter((cell) => cell !== ""));
+    if (rows.every((row) => row.length === rows[0]?.length) && looksLikeNumericTable(rows)) return " ";
   }
   return best;
 }

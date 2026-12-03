@@ -168,6 +168,8 @@ export function planExportAll(state: ExportAllState, options: PlanExportAllOptio
   checkIds(wantedFigures, "figure");
 
   const ext = EXPORT_ALL_EXTENSION[options.format];
+  // Reserve names portably across case-insensitive and normalization-insensitive disks.
+  const keyForName = (name: string) => name.normalize("NFC").toLowerCase();
   const used = new Set<string>();
   const items: ExportAllItem[] = [];
   const skipped: ExportAllSkipped[] = [];
@@ -188,11 +190,11 @@ export function planExportAll(state: ExportAllState, options: PlanExportAllOptio
     const stem = sanitizeExportAllStem(node.name, kind === "graph" ? "graph" : "figure");
     let fileName = `${stem}.${ext}`;
     let n = 2;
-    while (used.has(fileName)) {
+    while (used.has(keyForName(fileName))) {
       fileName = `${stem} (${n}).${ext}`;
       n++;
     }
-    used.add(fileName);
+    used.add(keyForName(fileName));
     items.push({ id: node.id, kind, name: node.name, fileName });
   }
   if (!items.length) {

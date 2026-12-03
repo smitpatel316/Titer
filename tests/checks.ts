@@ -701,6 +701,7 @@ import {
   linkedBlockOf,
   parseLinkedSource,
   readLinkedPaste,
+  refreshLinked,
   type LinkedPaste,
 } from "../src/lib/linked-paste";
 import { executeExportAllGraphs, runExportAllBatch, type ExportJobDeps } from "../src/store/mcp-export";
@@ -25598,6 +25599,18 @@ check("export-all skips a figure with no panels, and says so (seq 179)", () => {
   strictEqual(plan.skipped.length, 1);
   strictEqual(plan.skipped[0].id, "f2");
   ok(plan.skipped[0].reason.includes("no panels"), plan.skipped[0].reason);
+});
+
+check("data-sweep: batch export protects case-insensitive and Unicode-equivalent filenames", () => {
+  const names = ["Dose", "dose", "Café", "Cafe\u0301", "DOSE (2)"];
+  const nodes: Record<string, ProjectNode> = Object.fromEntries(names.map((name, index) => {
+    const id = String(index);
+    return [id, { id, type: "graph", name, parentId: null }];
+  }));
+  const plan = planExportAll({ nodes, rootOrder: Object.keys(nodes), childOrder: {} }, { format: "png" });
+  deepStrictEqual(plan.items.map(({ fileName }) => fileName), [
+    "Dose.png", "dose (2).png", "Café.png", "Cafe\u0301 (2).png", "DOSE (2) (2).png",
+  ]);
 });
 
 check("export-all gives same-named graphs different files, and sanitizes stems (seq 179)", () => {
@@ -51889,6 +51902,20 @@ check("import-155: the delimiter is detected — tab, semicolon and pipe", () =>
   strictEqual(detectDelimiter("only\none\ncolumn\n", ","), ",");
 });
 
+check("data-sweep: import detects delimiters from complete records and preserves literal quotes", async () => {
+  const note = ["first | detail | value", ...Array.from({ length: 10 }, () => "continued | detail | value")].join("\n");
+  const csv = `Sample;Note;Value\r\nA;"${note}";1\r\nB;7" probe;2\r\n`;
+  strictEqual(detectDelimiter(csv), ";");
+  deepStrictEqual(parseDelimited(csv, ";"), [
+    ["Sample", "Note", "Value"],
+    ["A", note, "1"],
+    ["B", '7" probe', "2"],
+  ]);
+  const imported = await importTabularFile("measurements.csv", csv);
+  deepStrictEqual(imported.data.rows, [["A", note, "1"], ["B", '7" probe', "2"]]);
+  deepStrictEqual(parseDelimited('A,7" probe\nB,2', ","), [["A", '7" probe'], ["B", "2"]]);
+});
+
 check("import-155: a header row becomes column names and the first text column becomes row titles", () => {
   const table = rowsToTable(
     [
@@ -54956,6 +54983,22 @@ check("linked-168: a refresh replaces changed values, leaves untouched cells alo
   // The current block reads back what the link covers.
   deepStrictEqual(linkedBlockOf(changed.data, linked168Link), [["1", "9"], ["3", "4"]]);
   ok(blocksEqual([["1", "2"]], [["1", "2"]]) && !blocksEqual([["1", "2"]], [["1", "9"]]), "block compare wrong");
+});
+
+check("data-sweep: refreshing a ragged linked source removes stale measurements", async () => {
+  const data: TableData = {
+    columns: ["Title", "A", "B", "C"],
+    rows: [["s1", "1", "2", "unlinked"], ["s2", "3", "4", "unlinked"]],
+    excluded: ["0,2", "1,2", "1,3"],
+    linkedPaste: linked168Link,
+  };
+  const result = await refreshLinked(data, linked168Link, "1,2\n3\n", "column");
+  strictEqual(result.changed, true);
+  deepStrictEqual(result.data.rows, [["s1", "1", "2", "unlinked"], ["s2", "3", null, "unlinked"]]);
+  deepStrictEqual(result.data.excluded, ["0,2", "1,3"]);
+  const repeated = await refreshLinked(result.data, linked168Link, "1,2\n3\n", "column");
+  strictEqual(repeated.changed, false);
+  strictEqual(repeated.data, result.data);
 });
 
 check("linked-168: a smaller source blanks the leftover linked cells; a larger one grows the table", () => {

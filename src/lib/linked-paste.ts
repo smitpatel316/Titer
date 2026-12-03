@@ -111,37 +111,35 @@ export function applyLinkedBlock(
   // A grouped table's written width is what it has room for, not the block's.
   const writtenCols = droppedColumns > 0 ? Math.max(0, data.columns.length - link.col) : blockWidth;
   let next = writeBlock(data, link.row, link.col, block, type);
-  // Blank what the source no longer covers: rows past the new block, and
-  // columns past its width, inside the old region only.
-  const blank = (r0: number, r1: number, c0: number, c1: number) => {
-    for (let r = r0; r <= r1; r++) {
-      const row = next.rows[r];
-      if (!row) continue;
-      const line = [...row];
-      for (let c = c0; c <= Math.min(c1, line.length - 1); c++) line[c] = null;
-      next = { ...next, rows: next.rows.map((old, i) => (i === r ? line : old)) };
-    }
-  };
-  if (block.length < link.rows) blank(link.row + block.length, link.row + link.rows - 1, link.col, link.col + link.cols - 1);
-  if (writtenCols < link.cols) {
-    blank(link.row, link.row + Math.min(block.length, link.rows) - 1, link.col + writtenCols, link.col + link.cols - 1);
-  }
-  // Clearing a cell drops its exclusion (writeBlock does that for the
-  // cells it wrote; the blanked leftovers need the same, or an empty cell
-  // keeps a phantom `*` — see table-data.ts #21).
-  const excluded = new Set(next.excluded);
-  let droppedExclusion = false;
-  for (let r = link.row; r < link.row + link.rows; r++) {
-    for (let c = link.col; c < link.col + link.cols; c++) {
-      if (next.rows[r]?.[c] == null && excluded.delete(`${r},${c}`)) droppedExclusion = true;
-    }
-  }
-  if (droppedExclusion) next = { ...next, excluded: excluded.size ? [...excluded] : undefined };
+  // Refreshes clear missing cells within the old link, including the
+  // unwritten end of a short row. A first paste keeps ordinary ragged-paste
+  // behavior so it does not clear cells outside the supplied source values.
+  const previous = data.linkedPaste;
+  const refresh = previous?.sourcePath === link.sourcePath && previous.row === link.row && previous.col === link.col;
+  const old = refresh ? previous : link;
+  const right = old.col + old.cols;
+  const bottom = old.row + old.rows;
+  const rows = next.rows.map((row, index) => {
+    if (index < link.row || index >= bottom) return row;
+    const sourceRow = block[index - link.row];
+    const supplied = sourceRow ? (refresh ? Math.min(sourceRow.length, writtenCols) : writtenCols) : 0;
+    const start = link.col + supplied;
+    const end = Math.min(right, row.length);
+    if (start >= end) return row;
+    return row.slice().fill(null, start, end);
+  });
+  // Blanked leftovers lose exclusions, as do blank cells handled by writeBlock.
+  const excluded = next.excluded?.filter((key) => {
+    const [row, col] = key.split(",").map(Number);
+    return !(row >= link.row && row < bottom && col >= link.col && col < right && rows[row]?.[col] == null);
+  });
+  next = { ...next, rows, excluded: excluded?.length ? excluded : undefined };
   const nextLink: LinkedPaste = { ...link, rows: block.length, cols: writtenCols };
   next = { ...next, linkedPaste: nextLink };
   const changed =
     JSON.stringify(next.rows) !== JSON.stringify(data.rows) ||
     JSON.stringify(next.columns) !== JSON.stringify(data.columns) ||
+    JSON.stringify(next.excluded) !== JSON.stringify(data.excluded) ||
     nextLink.rows !== link.rows ||
     nextLink.cols !== link.cols;
   return { data: changed ? next : data, changed, droppedColumns };
