@@ -257,3 +257,41 @@ test("AI Chat can select and send to a paid OpenRouter text model", async ({ pag
   await panel.getByRole("button", { name: "Send" }).click();
   await expect(panel.getByText("Partial more")).toBeVisible();
 });
+
+// The AI Chat sidebar stays docked and its composer stays reachable
+// after a long reply: the panel is a flex sibling the sheet reflows
+// around (Bug B), and the Send button stays above the status bar
+// (Bug A). Regression: WithInspector claimed `h-full` of main — the
+// TabBar + save strip's 76px — so a long reply's min-content let it
+// overflow the window by that much, pushing the composer under the
+// status bar. The AppShell fixture reproduces the app's height chain
+// (row + status bar, main with TabBar + save strip + WithInspector).
+test("AI Chat composer stays visible and the panel stays docked after a long reply", async ({ page }) => {
+  await page.setViewportSize({ width: 1120, height: 720 });
+  await page.goto("/tests/ui/ai-chat-appshell.html?reply=long&restore=consent");
+  // The region, not getByLabel: the panel header's "Hide AI Chat" button
+  // also matches that label and breaks strict mode on boundingBox().
+  const panel = page.getByRole("region", { name: "AI Chat" });
+  await panel.getByRole("textbox", { name: "Message", exact: true }).fill("What tools can you use?");
+  await expect(panel.getByRole("button", { name: "Send" })).toBeEnabled();
+  await panel.getByRole("button", { name: "Send" }).click();
+  // The long reply's last section: the stream is done.
+  await expect(panel.getByRole("heading", { name: "Utilities & Diagnostics", level: 3 })).toBeVisible();
+  await expect(panel.getByText("Ask me to run any of these")).toBeVisible();
+  // Bug A: the composer + Send stay inside the window, above the status bar.
+  // (Playwright boxes are x/y/width/height; bottom = y + height.)
+  await expect(panel.getByRole("button", { name: "Send" })).toBeInViewport();
+  const sendBox = await panel.getByRole("button", { name: "Send" }).boundingBox();
+  expect(sendBox).not.toBeNull();
+  expect(sendBox!.y + sendBox!.height).toBeLessThanOrEqual(720);
+  const panelBox = await panel.boundingBox();
+  expect(panelBox).not.toBeNull();
+  expect(panelBox!.y + panelBox!.height).toBeLessThanOrEqual(720);
+  // Bug B: the panel docks — the sheet ends where the panel begins.
+  const sheetBox = await page.getByTestId("sheet").boundingBox();
+  const asideBox = await page.locator("aside").boundingBox();
+  expect(sheetBox).not.toBeNull();
+  expect(asideBox).not.toBeNull();
+  expect(Math.abs(sheetBox!.x + sheetBox!.width - asideBox!.x)).toBeLessThanOrEqual(1);
+  expect(asideBox!.y + asideBox!.height).toBeLessThanOrEqual(720);
+});

@@ -5,12 +5,12 @@ import * as React from "react";
 import { Button, cn, IconButton, NumberInput, Switch } from "../ui/controls";
 import {
   CaretRightIcon,
-  ChatCircleIcon,
   MinusIcon,
   NoteBlankIcon,
   NoteIcon,
   PlusIcon,
   SlidersHorizontalIcon,
+  Sparkle,
 } from "@phosphor-icons/react";
 import { AiChatPanel } from "./ai-chat-panel";
 import { SidePanel, Toolbar } from "../ui/layout";
@@ -75,8 +75,14 @@ export function WithInspector({
   }, [setInspectorHere, setSettingsHere, hasSettings]);
   const shown: View = panel === "ai-chat" ? "ai-chat" : panel === "settings" && hasSettings ? "settings" : "notes";
   const buttons = <PanelButtons shown={open ? shown : null} hasNote={Boolean(node.notes)} hasSettings={hasSettings} />;
+  // `flex-1 min-h-0`, not `h-full`: this row fills the workspace left
+  // under the TabBar + save strip (76px). `h-full` claimed 100% of
+  // main instead, and only flex-shrink pulled it back to the workspace
+  // height — a long chat reply's min-content blocked that shrink, so the
+  // row overflowed main by 76px and pushed the composer (and the panel)
+  // under the status bar (AI Chat sidebar bugs, Dec 3 2026).
   return (
-    <div className="flex h-full">
+    <div className="flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
         <Toolbar
           title={title}
@@ -134,7 +140,7 @@ function PanelButtons({ shown, hasNote, hasSettings }: { shown: View | null; has
     <div className="flex gap-1">
       {button("notes", "Notes", hasNote ? <NoteIcon /> : <NoteBlankIcon />)}
       {button("settings", "Inspector", <SlidersHorizontalIcon />, hasSettings)}
-      {button("ai-chat", "AI Chat", <ChatCircleIcon />)}
+      {button("ai-chat", "AI Chat", <Sparkle />)}
     </div>
   );
 }

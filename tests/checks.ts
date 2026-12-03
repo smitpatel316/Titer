@@ -68966,6 +68966,28 @@ check("seq 462 katex: the AI Chat panel must not statically import .css; the KaT
   ok(styles.includes("@import \"katex/dist/katex.min.css\""), "styles.css must import the KaTeX stylesheet so math keeps its styling");
 });
 
+// AI Chat sidebar bugs (Dec 3 2026): WithInspector's root claimed
+// `h-full` — 100% of main — instead of filling the workspace left
+// under the TabBar + save strip. Only flex-shrink pulled it back, and
+// a long chat reply's min-content blocked that shrink, so the row
+// overflowed main by 76px and pushed the composer under the status
+// bar (Bug A) with the panel spilling past the window (Bug B). The
+// geometry itself is pinned in the Playwright suite
+// (ai-chat.spec.ts, "composer stays visible and the panel stays
+// docked after a long reply"); this pin keeps the root from regressing
+// to `h-full`.
+check("ai-chat sidebar: WithInspector fills the workspace with flex-1 min-h-0, never h-full of main", () => {
+  const inspector = readFileSync("src/components/inspector.tsx", "utf8");
+  ok(
+    inspector.includes('<div className="flex min-h-0 flex-1">'),
+    "WithInspector's root must be flex-1 min-h-0 (the workspace under the TabBar + save strip), not h-full of main",
+  );
+  ok(
+    !inspector.includes('<div className="flex h-full">'),
+    "WithInspector's root must not be h-full — it over-claims main's height by the TabBar + save strip (76px) and overflows under the status bar",
+  );
+});
+
 /** A scripted stand-in for the Rust `ai_*` commands. Every call is
  *  recorded, so a pin can assert that no traffic happened. */
 class MockAiTransport implements AiChatTransport {

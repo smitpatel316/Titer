@@ -19,7 +19,7 @@ import {
   ThreadPrimitive,
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
-import { ChatCircleDotsIcon, PaperclipIcon, PaperPlaneTiltIcon, StopIcon, TrashIcon } from "@phosphor-icons/react";
+import { PaperclipIcon, PaperPlaneTiltIcon, Sparkle, StopIcon, TrashIcon } from "@phosphor-icons/react";
 import { Button, cn, IconButton, Input, Select } from "../ui/controls";
 import { AI_CHAT_PROVIDERS, type AiProviderId, type KeyPageAiProviderId } from "../lib/ai-providers";
 import { buildResultSnapshot, type ResultSnapshot } from "../lib/ai-chat-snapshot";
@@ -104,7 +104,7 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
               <ThreadPrimitive.Empty>
                 <div className="m-auto flex max-w-56 flex-col items-center gap-2 py-3 text-center">
                   <span className="grid size-9 place-items-center rounded-xl bg-control text-accent">
-                    <ChatCircleDotsIcon className="size-5" aria-hidden="true" />
+                    <Sparkle className="size-5" aria-hidden="true" />
                   </span>
                   <p className="text-strong">Ask about your analysis</p>
                   <p className="text-small text-secondary">Type a question or attach a result summary for context.</p>
