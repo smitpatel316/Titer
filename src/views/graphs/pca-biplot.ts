@@ -8,7 +8,7 @@ import type { GraphOptions } from "../../store/types";
 import type { AnalysisResult } from "../../stats/types";
 import type { Column } from "../../lib/dataset";
 import { pointKeyOf } from "../../lib/columns";
-import { addNote, GUIDE, INK, type Paint, plotAreaPx, seriesPoints, XY_AXES, xyLayout } from "./plot-helpers";
+import { addNote, GUIDE, INK, maxOf, minOf, type Paint, plotAreaPx, seriesPoints, XY_AXES, xyLayout } from "./plot-helpers";
 import type { GraphFigure, GraphModule } from ".";
 
 /** The one series this graph draws, as the Series section names it. */
@@ -35,14 +35,10 @@ export function biplotArrowScale(
   x: number,
   y: number,
 ): number {
-  const maxScore = Math.max(
-    0,
-    ...scores.flatMap((s) => [Math.abs(s.scores[x - 1] ?? 0), Math.abs(s.scores[y - 1] ?? 0)]),
-  );
-  const maxLoading = Math.max(
-    0,
-    ...loadings.flatMap((l) => [Math.abs(l.loadings[x - 1] ?? 0), Math.abs(l.loadings[y - 1] ?? 0)]),
-  );
+  const maxAbs = (max: number, values: (number | null)[]) =>
+    Math.max(max, Math.abs(values[x - 1] ?? 0), Math.abs(values[y - 1] ?? 0));
+  const maxScore = scores.reduce((max, point) => maxAbs(max, point.scores), 0);
+  const maxLoading = loadings.reduce((max, variable) => maxAbs(max, variable.loadings), 0);
   return maxLoading > 0 ? maxScore / maxLoading : 0;
 }
 
@@ -92,7 +88,7 @@ export function addPcaBiplot(
   const labelH = Math.max(options.fontSize - 2, 8) + 4;
   const plotH = plotAreaPx(options).height;
   const yNums = ys.filter((v): v is number => v !== null);
-  const [yLo0, yHi0] = yNums.length ? [Math.min(...yNums), Math.max(...yNums)] : [0, 1];
+  const [yLo0, yHi0] = yNums.length ? [minOf(yNums), maxOf(yNums)] : [0, 1];
   const padY = (yHi0 - yLo0) * 0.05 || 1;
   const yLo = options.yMin ?? yLo0 - padY;
   const yHi = options.yMax ?? yHi0 + padY;

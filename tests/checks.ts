@@ -42548,6 +42548,35 @@ check("line-audit: date axes use the full extent of large traces", () => {
   deepStrictEqual(xaxis.tickvals, [0, 2, 4, 6, 8, 10]);
 });
 
+check("line-audit-extrema: unstacking many groups neither crashes nor floods the import preview", () => {
+  const choices = defaultImportChoices();
+  choices.filter.unstack = { groupCol: 1, dataCol: 2 };
+  const count = 200_000;
+  const input = Array.from({ length: count }, (_, index) => [`Group ${index}`, String(index)]);
+  const { rows, notes } = applyImportFilter(input, choices);
+  strictEqual(rows.length, 2);
+  strictEqual(rows[0].length, count);
+  strictEqual(rows[0].at(-1), "Group 199999");
+  strictEqual(rows[1].at(-1), "199999");
+  ok(notes[0].length < 512, "large group sets should still have a short summary");
+});
+
+check("line-audit-extrema: PCA biplot arrow scaling handles large score clouds", async () => {
+  const { biplotArrowScale } = await import("../src/views/graphs/pca-biplot");
+  const scores = Array.from({ length: 100_000 }, (_, index) => ({ scores: [-index, index % 10] }));
+  strictEqual(biplotArrowScale([{ loadings: [0.5, -0.25] }], scores, 1, 2), 199_998);
+});
+
+check("line-audit-extrema: the feedback server imports Tokio's owned notification future", () => {
+  const source = readFileSync("feedback-server/src/lib.rs", "utf8");
+  ok(source.includes("use tokio::sync::futures::OwnedNotified;"));
+});
+
+check("line-audit-extrema: linked import measures the block width without spreading rows", () => {
+  const source = readFileSync("src/store/use-document.ts", "utf8");
+  ok(source.includes("cols: block.reduce((width, row) => Math.max(width, row.length), 0)"));
+});
+
 check("line-audit-next: import filter keeps different out-of-range numeric strings distinct", () => {
   const choices = defaultImportChoices();
   choices.filter.skipWhere = { col: 1, op: "=", value: "1e999" };

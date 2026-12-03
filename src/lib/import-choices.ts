@@ -496,19 +496,25 @@ export function applyImportFilter(
     const { dataCol, groupCol } = f.unstack;
     const groups: string[] = [];
     const values = new Map<string, string[]>();
+    let height = 0;
     for (const row of out) {
       const g = row[groupCol - 1] ?? "";
-      if (!values.has(g)) {
+      let group = values.get(g);
+      if (!group) {
         groups.push(g);
-        values.set(g, []);
+        group = [];
+        values.set(g, group);
       }
-      values.get(g)!.push(row[dataCol - 1] ?? "");
+      group.push(row[dataCol - 1] ?? "");
+      height = Math.max(height, group.length);
     }
-    const height = Math.max(0, ...groups.map((g) => values.get(g)!.length));
     const unstacked: string[][] = [groups];
     for (let i = 0; i < height; i++) unstacked.push(groups.map((g) => values.get(g)![i] ?? ""));
+    const labels = groups.slice(0, 8).map((name) => `“${name.length <= 40 ? name : `${name.slice(0, 39)}…`}”`).join(", ");
+    const remaining = groups.length > 8 ? ` and ${groups.length - 8} more` : "";
     notes.push(
-      `Unstacked into ${groups.length} column${groups.length === 1 ? "" : "s"} by column ${groupCol} (groups ${groups.map((g) => `“${g}”`).join(", ")}).`,
+      `Unstacked into ${groups.length} column${groups.length === 1 ? "" : "s"} by column ${groupCol}` +
+      (labels ? ` (groups ${labels}${remaining}).` : "."),
     );
     out = unstacked;
   }

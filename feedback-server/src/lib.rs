@@ -49,7 +49,8 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-use tokio::sync::{Notify, OwnedNotified};
+use tokio::sync::futures::OwnedNotified;
+use tokio::sync::Notify;
 
 /// Default Plane issues endpoint (workspace `titer`, project id verified
 /// against the live API — the `...585414ae000e` id in older notes is wrong

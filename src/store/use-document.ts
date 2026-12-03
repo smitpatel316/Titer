@@ -2917,7 +2917,7 @@ export function useDocument() {
           row: insertion.r,
           col: insertion.c,
           rows: block.length,
-          cols: Math.max(0, ...block.map((r) => r.length)),
+          cols: block.reduce((width, row) => Math.max(width, row.length), 0),
           autoUpdate: choices.source.autoUpdate,
         };
         next = applyLinkedBlock(next, link, block, activeTable.type).data;
