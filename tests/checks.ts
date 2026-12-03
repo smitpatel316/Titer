@@ -338,7 +338,7 @@ import {
   previewUpdate,
   resized,
 } from "../src/views/graphs/drawings/drawings";
-import { datasetColumns, isGrouped, isNested, levelsOf, nestedGroupsOf, readTable, seriesOf, setColumns, splitXY, xyPoints, type Column, type Dataset } from "../src/lib/dataset";
+import { datasetColumns, isGrouped, isNested, levelsOf, nestedGroupsOf, readTable, seriesOf, setColumns, splitXY, xyPoints, xyProblem, type Column, type Dataset } from "../src/lib/dataset";
 import {
   convertXCell,
   displayXCell,
@@ -42506,6 +42506,42 @@ check("nonlinear-regression raw-title fix 2: a Dataset Manager reorder keeps eac
     5,
     "reloaded second fit slope after reorder",
   );
+});
+
+check("TITER-588 follow-up 4: a pin onto a _1 replicate errors when the bare dataset still exists", () => {
+  // xyDataSetAt's replicates branch returned the Name_1..n family whenever
+  // the pinned column was named `name_1`, without checking whether a column
+  // named exactly `name` still exists elsewhere — so a column insert/delete
+  // shifting a pin onto a same-base _1 column made xyProblem accept the fit
+  // and silently run it on the wrong dataset. The fix takes the replicates
+  // branch only when no column is named exactly `name`; otherwise the
+  // fallback names the set "name_1", fails the name check, and xyProblem
+  // reports the move.
+  const col = (name: string, values: number[]): Column => ({
+    name,
+    cells: values.map(String),
+    byRow: values,
+    values,
+    rows: values.map((_, i) => i),
+  });
+  // The trace: [X, Control, Control_1, Control_2], y="Control", yColumn=2 —
+  // the pin sits on Control_1 while bare Control still exists.
+  const shifted = [
+    col("X", [1, 2, 3]),
+    col("Control", [2, 4, 6]),
+    col("Control_1", [3, 6, 9]),
+    col("Control_2", [4, 8, 12]),
+  ];
+  const problem = xyProblem(shifted, "Control", 2);
+  ok(problem !== undefined, `expected a moved error, got ${problem}`);
+  ok(problem.includes("moved"), `moved error mentions the move: ${problem}`);
+  ok(problem.includes("Control_1"), `moved error names the column now in the slot: ${problem}`);
+  // The legitimate replicates case still resolves: a table with ONLY
+  // Control_1, Control_2 and no bare Control is the replicates family.
+  const replicates = [col("X", [1, 2, 3]), col("Control_1", [3, 6, 9]), col("Control_2", [4, 8, 12])];
+  strictEqual(xyProblem(replicates, "Control", 1), undefined, "replicates-only table still resolves");
+  // And a pin on the bare column itself is unaffected.
+  strictEqual(xyProblem(shifted, "Control", 1), undefined, "pin on the bare column still resolves");
 });
 
 check("nonlinear-regression raw-title fix 3: a Grid Delete Column orphans the fit on the deleted column and remaps the survivor, including reload", async () => {
