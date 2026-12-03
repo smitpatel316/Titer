@@ -8,7 +8,7 @@ import * as React from "react";
 import { closeAll, isMac, isNative, newProject, onFocusChange, setTheme, type Theme } from "./native";
 import { THEME_CHANGED_EVENT, THEME_KEY, loadTheme } from "./lib/theme";
 import { projectItems, separator as sep, setMenuBar } from "./menus";
-import { useProjectStore } from "./store/use-project-store";
+import { adjacentProjectTab, useProjectStore } from "./store/use-project-store";
 import { useLayout } from "./store/use-layout";
 import { useDrawingSelection } from "./store/drawing-selection";
 import { zoomActualSize, zoomFitNode, zoomInNode, zoomOutNode } from "./store/use-zoom";
@@ -121,6 +121,12 @@ export function useAppMenu(doc: DocumentActions) {
 
   const { activeTableId, activeNodeId, activeNode, isDirty, filePath, nodes, rootOrder, childOrder, recentNodeIds, undoName, redoName } =
     store;
+  const canCycleTabs = store.tabs.length > 1;
+  const cycleTab = (direction: "next" | "previous") => {
+    const current = latest.current.store;
+    const id = adjacentProjectTab(current.getTabEntries(), direction);
+    if (id) current.activateTab(id);
+  };
 
   // A text field being typed in has its own Undo, so the menu follows the focus.
   const [typing, setTyping] = React.useState(false);
@@ -353,6 +359,8 @@ export function useAppMenu(doc: DocumentActions) {
               openWelcome: () => latest.current.doc.openWelcome(),
             },
           ),
+          { text: "Next Tab", accelerator: "Ctrl+Tab", enabled: canCycleTabs, action: () => cycleTab("next") },
+          { text: "Previous Tab", accelerator: "Ctrl+Shift+Tab", enabled: canCycleTabs, action: () => cycleTab("previous") },
           // TITER-468: Cmd+N opens a tab now — a second window comes
           // from here instead.
           { text: "New Window", action: () => void newProject() },
@@ -379,6 +387,7 @@ export function useAppMenu(doc: DocumentActions) {
           sep,
           { text: "Save", accelerator: "CmdOrCtrl+S", enabled: isDirty, action: () => latest.current.doc.save() },
           { text: "Save As…", accelerator: "CmdOrCtrl+Shift+S", action: () => latest.current.doc.save(true) },
+          { text: "Duplicate", action: () => latest.current.store.openTab(true) },
           {
             // Revert to the last saved version (seq 306, Prism menus B11):
             // the unsaved changes go, the disk version comes back, the file
@@ -1039,6 +1048,7 @@ export function useAppMenu(doc: DocumentActions) {
   );
   }, [
     focused,
+    canCycleTabs,
     tableType,
     hasTable,
     flowOn,

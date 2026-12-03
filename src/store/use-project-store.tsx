@@ -40,6 +40,7 @@ import { repointCandidates } from "../lib/repoint-analysis";
 import { dependentAnalyses } from "../lib/dataset-manager";
 import { applyWand as planWand, type WandReport } from "../lib/wand";
 import type { CellBackgroundColor } from "../lib/cell-colors";
+import { galleryBatchDuplicate } from "../lib/gallery";
 import { cloneGraphPlan, type CloneOptions, type ClonePlan } from "../lib/clone-graph";
 import { propagateUnifyStyle, unifyGraphsPlan } from "../lib/graph-unify";
 import { createSampleNode, readFlowSample, type FlowCompensationRef, type FlowGatingRef, type FlowSampleRef, type FlowTransformRef } from "../flow/sample";
@@ -1945,6 +1946,7 @@ const UNDOABLE = new Set<Action["type"]>([
   "setResultCellBackground",
   "updateFlowSampleCompensation",
   "setFlowSampleTransform",
+  "setFlowSampleGating",
   "updateFigure",
   "applyScript",
   "reorderRoot",
@@ -2056,6 +2058,8 @@ function changeName(action: Action): string {
       return "Apply Compensation";
     case "setFlowSampleTransform":
       return "Transform Flow Parameter";
+    case "setFlowSampleGating":
+      return "Edit Gating Tree";
     case "updateFigure":
       return "Figure Change";
     case "applyScript":
@@ -2144,7 +2148,7 @@ export interface TabsState {
 export type TabsAction =
   /** A new blank tab, made active. `id` is minted by the caller (openTab),
    *  so the caller knows the tab before the load that fills it lands. */
-  | { type: "openTab"; id: string }
+  | { type: "openTab"; id: string; duplicate?: boolean }
   /** Close a tab. Closing the active tab activates its right neighbour,
    *  else its left one. Closing the last tab leaves a fresh blank tab —
    *  a window never has zero tabs. Unconditional: the caller (the tab
@@ -2186,12 +2190,69 @@ export function tabInfos(state: TabsState): ProjectTabInfo[] {
   });
 }
 
+/** The neighbouring project tab in display order. */
+export function adjacentProjectTab(
+  tabs: readonly Pick<ProjectTabInfo, "id" | "active">[],
+  direction: "next" | "previous",
+): string | undefined {
+  const index = tabs.findIndex((tab) => tab.active);
+  if (index < 0) return undefined;
+  const offset = direction === "next" ? 1 : -1;
+  return tabs[(index + offset + tabs.length) % tabs.length]?.id;
+}
+
+function duplicateProjectTab(source: ProjectState, tabId: string): ProjectState {
+  const copy = structuredClone({
+    nodes: source.nodes,
+    rootOrder: source.rootOrder,
+    childOrder: source.childOrder,
+    activeNodeId: source.activeNodeId,
+    scripts: source.scripts,
+    savedLayouts: source.savedLayouts,
+    fileUnknowns: source.fileUnknowns,
+    projectUnknowns: source.projectUnknowns,
+  });
+  // Results are cached by analysis id within a window, including across tabs.
+  const analysisIds = new Map<string, string>();
+  for (const node of Object.values(copy.nodes)) {
+    if (node.type !== "analysis") continue;
+    const id = uniqueNodeId(`${node.id}_${tabId}`, copy.nodes);
+    analysisIds.set(node.id, id);
+    delete copy.nodes[node.id];
+    node.id = id;
+    copy.nodes[id] = node;
+  }
+  const remap = (id: string) => analysisIds.get(id) ?? id;
+  for (const node of Object.values(copy.nodes)) {
+    const options = node.graphOptions;
+    if (!options) continue;
+    for (const key of GRAPH_ANALYSIS_ID_KEYS) {
+      const id = options[key];
+      if (typeof id === "string") options[key] = remap(id);
+    }
+    if (options.sigAnalysisIds) options.sigAnalysisIds = options.sigAnalysisIds.map(remap);
+  }
+  return reducer(makeInitialState(), {
+    type: "load",
+    ...copy,
+    rootOrder: copy.rootOrder.map(remap),
+    childOrder: Object.fromEntries(Object.entries(copy.childOrder).map(([id, children]) => [remap(id), children.map(remap)])),
+    activeNodeId: copy.activeNodeId && remap(copy.activeNodeId),
+    projectName: `${tabTitle(source)} copy`,
+    filePath: null,
+    edited: true,
+  });
+}
+
 export function tabsReducer(state: TabsState, action: Action | TabsAction): TabsState {
   switch (action.type) {
     case "openTab": {
       if (state.tabs[action.id]) return state;
       return {
-        tabs: { ...state.tabs, [action.id]: makeInitialState() },
+        tabs: {
+          ...state.tabs,
+          [action.id]: action.duplicate ? duplicateProjectTab(state.tabs[state.activeId], action.id) : makeInitialState(),
+        },
         order: [...state.order, action.id],
         activeId: action.id,
       };
@@ -2307,6 +2368,7 @@ interface ProjectActions {
    *  Returns the cloned graph's id; throws the plan's error when the
    *  graph (or its table) isn't there to clone. */
   cloneGraph: (graphId: string, options: CloneOptions) => string;
+  duplicateGalleryGraphs: (ids: string[]) => ReturnType<typeof galleryBatchDuplicate>;
   /** Merges another project's sheets into this one (File ▸ Merge, seq
    *  180): `mergeProjects` (src/lib/project-merge.ts) built the merged
    *  content; this applies it as one undo step. */
@@ -2471,9 +2533,9 @@ interface ProjectActions {
   getTabState: (tabId: string) => ProjectState | undefined;
   /** Every tab's id + title + path + dirty flag, in tab-bar order. */
   getTabEntries: () => ProjectTabInfo[];
-  /** Open a blank tab and make it active. Returns the new tab's id, so a
+  /** Open a blank or duplicate tab and make it active. Returns the new tab's id, so a
    *  load can be aimed at it before the next render. */
-  openTab: () => string;
+  openTab: (duplicate?: boolean) => string;
   /** Close a tab unconditionally (the caller asks about unsaved changes
    *  first). Closing the last tab leaves a fresh blank tab. */
   closeTab: (tabId: string) => void;
@@ -2734,6 +2796,11 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         });
         return result.report;
       },
+      duplicateGalleryGraphs: (ids) => {
+        const result = galleryBatchDuplicate(activeNow(), ids);
+        if ("plan" in result) dispatch({ type: "cloneGraph", plan: result.plan });
+        return result;
+      },
       cloneGraph: (graphId, options) => {
         const planned = cloneGraphPlan(activeNow(), graphId, options);
         if (!("plan" in planned)) throw new Error(planned.error);
@@ -2877,9 +2944,9 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       // on the active tab; these reach a named tab instead.
       getTabState: (tabId) => latest.current.tabs[tabId],
       getTabEntries: () => tabInfos(latest.current),
-      openTab: () => {
+      openTab: (duplicate) => {
         const id = newTabId();
-        dispatch({ type: "openTab", id });
+        dispatch({ type: "openTab", id, duplicate });
         return id;
       },
       closeTab: (tabId) => dispatch({ type: "closeTab", id: tabId }),

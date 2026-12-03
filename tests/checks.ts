@@ -50,7 +50,11 @@ import {
   type ChatMessage,
   type HostedRestore,
   type OllamaStatus,
+  type HostedConnect,
+  type HostedRestore,
 } from "../src/lib/ollama";
+import type { AiProviderId, HostedAiProviderId } from "../src/lib/ai-providers";
+import { checkProjectTabDuplicate, checkProjectTabCycling, checkAutomaticPrintHeader, checkClipboardOutputOptions } from "./parity-window";
 import { AiChatSession } from "../src/lib/ai-chat-session";
 import { applyWand, wandExamples, wandReportMessage } from "../src/lib/wand";
 import {
@@ -2084,7 +2088,7 @@ check("seq 468: the four MCP tab tools run the tab bar's store actions; close as
   const store = readFileSync("src/store/use-project-store.tsx", "utf8");
   for (const sig of [
     "getTabEntries: () => ProjectTabInfo[];",
-    "openTab: () => string;",
+    "openTab: (duplicate?: boolean) => string;",
     "closeTab: (tabId: string) => void;",
     "activateTab: (tabId: string) => void;",
   ])
@@ -14787,6 +14791,40 @@ check("nested ANOVA post-hoc diffs at 1e13 scale use the centered difference (BU
   }
 });
 
+check("B9 File Duplicate keeps both project windows open", checkProjectTabDuplicate);
+check("J4 project tabs cycle from the menu and MCP", checkProjectTabCycling);
+check("L9 print header can fill the file name, date and time", checkAutomaticPrintHeader);
+check("L10 clipboard output honors blanks, precision and background choices", checkClipboardOutputOptions);
+
+check("C3 nested comparisons use pooled subgroup means and the selected correction family", async () => {
+  const table: TableData = {
+    columns: ["Title", "A:S1:R1", "A:S2:R1", "B:S1:R1", "B:S2:R1", "C:S1:R1", "C:S2:R1"],
+    rows: [["r1", "1", "2", "3", "4", "7", "8"]],
+    groups: 3, subgroups: 2, replicates: 1,
+  };
+  // Closed-form two-sided Student t (df 3) with pooled MSE 0.5.
+  const raw = [0.06627560274152422, 0.003436945500561728, 0.01093765701162075];
+  const bh = [raw[0], 3 * raw[1], 1.5 * raw[2]];
+  const close = (actual: number | null, expected: number) =>
+    ok(actual !== null && Math.abs(actual - expected) < 1e-12, `got ${actual}, wanted ${expected}`);
+  const cases = [
+    [{ posthoc: "lsd" }, raw],
+    [{ posthoc: "sidak" }, [0.1859405543053363, 0.010275439317806723, 0.032455382509662956]],
+    [{ posthoc: "holm-sidak" }, [raw[0], 0.010275439317806723, 0.021755681682337658]],
+    [{ posthoc: "fdr", fdrMethod: "bh" }, bh],
+    [{ posthoc: "fdr", fdrMethod: "by" }, bh.map((p) => p * 11 / 6)],
+    [{ posthoc: "fdr", fdrMethod: "bky" }, bh.map((p) => p / 3)],
+    [{ posthoc: "bonferroni", comparisonScope: "control", control: "B" }, [2 * raw[0], 2 * raw[2]]],
+    [{ posthoc: "bonferroni", comparisonScope: "selected", compared: [pairKey("C", "A")] }, [raw[1]]],
+  ] as const;
+  for (const [params, wanted] of cases) {
+    const outcome = await runAnalysis("nested-anova", table, params as unknown as AnalysisParams);
+    if ("error" in outcome) throw new Error(outcome.error);
+    strictEqual(outcome.comparisons?.length, wanted.length);
+    outcome.comparisons?.forEach((row, i) => close(row.p, wanted[i]));
+  }
+});
+
 check("linear-regression with compareSlopes runs the slope/intercept comparison (MCP audit seq 292)", async () => {
   // The audit's bar: the comparison is a param in the linear-regression
   // schema, reachable via titer_run_analysis — not UI-only. Same fixture
@@ -24450,6 +24488,16 @@ check("titer_export_office takes insert, display and several ids through MCP (Of
   ok(mcp.includes('pub insert: Option<String>'), "the Rust tool must take insert");
   ok(mcp.includes('pub display: Option<String>'), "the Rust tool must take display");
   ok(mcp.includes("Keynote takes picture only"), "the Rust tool must refuse link/embed for Keynote");
+});
+
+check("seq 553 Keynote completion waits for osascript instead of inherited pipes", () => {
+  const shell = readFileSync("src-tauri/src/main.rs", "utf8");
+  for (const method of ["send_to_keynote_blocking", "send_images_to_keynote_blocking"]) {
+    const body = shell.slice(shell.indexOf(`fn ${method}(`));
+    const implementation = body.slice(0, body.indexOf("\n}"));
+    ok(implementation.includes("run_keynote_script(&applescript)"), `${method} needs the shared exit-status path`);
+    ok(!implementation.includes(".output()"), `${method} must not wait for pipe EOF`);
+  }
 });
 
 check("the shell has a send_images_to_keynote command for multi-graph sends (Keynote)", () => {
@@ -66100,13 +66148,17 @@ check("seq 462 katex: the AI Chat panel must not statically import .css; the KaT
 /** A scripted stand-in for the Rust `ai_*` commands. Every call is
  *  recorded, so a pin can assert that no traffic happened. */
 class MockAiTransport implements AiChatTransport {
-  async connectHosted(provider: "openai" | "anthropic" | "gemini", apiKey: string): Promise<string[]> {
+  async connectHosted(provider: HostedAiProviderId, apiKey: string, endpoint?: string, model?: string): Promise<HostedConnect> {
     this.calls.push(`connect:${provider}`);
     if (apiKey !== "test-key") throw new Error("credential must never reach the UI");
-    return [`${provider}-mock`];
+    return { models: [model ?? `${provider}-mock`], endpoint: endpoint ?? null, model: model ?? null };
   }
 
-  async disconnectHosted(provider: "openai" | "anthropic" | "gemini"): Promise<void> {
+  async restoreHosted(): Promise<HostedRestore | null> { return null; }
+  async setHostedConsent(): Promise<void> {}
+  async setHostedModel(): Promise<void> {}
+
+  async disconnectHosted(provider: HostedAiProviderId): Promise<void> {
     this.calls.push(`disconnect:${provider}`);
   }
 
@@ -66131,6 +66183,7 @@ class MockAiTransport implements AiChatTransport {
 
   lastProvider: string | null = null;
   lastAllowHosted: boolean | undefined;
+  lastEndpoint: string | undefined;
 
   calls: string[] = [];
   statusResult: OllamaStatus = { version: "0.40.14", cloudDisabled: true, cloudSource: "none" };
@@ -66163,15 +66216,17 @@ class MockAiTransport implements AiChatTransport {
   }
 
   async chat(
-    provider: "ollama-local" | "openai" | "anthropic" | "gemini",
+    provider: AiProviderId,
     model: string,
     messages: ChatMessage[],
     events: ChatEvents,
     allowHosted?: boolean,
+    endpoint?: string,
   ): Promise<ChatHandle> {
     this.calls.push("chat");
     this.lastProvider = provider;
     this.lastAllowHosted = allowHosted;
+    this.lastEndpoint = endpoint;
     this.lastChatModel = model;
     this.lastChatMessages = messages;
     this.capturedEvents = events;
@@ -66208,6 +66263,28 @@ async function connectMock(transport: MockAiTransport, model = "llama3.2:latest"
   session.selectModel(model);
   return session;
 }
+
+check("custom AI sends to the connected endpoint only after consent", async () => {
+  const transport = new MockAiTransport();
+  const session = mockAiSession(transport);
+  const endpoint = "https://api.example.invalid/v1/";
+  session.selectProvider("custom-openai");
+  await session.connect("test-key", endpoint, "acme-chat");
+  strictEqual(session.getSnapshot().endpoint, endpoint);
+  strictEqual(session.getSnapshot().selectedModel, "acme-chat");
+  await session.send("Summarize this.");
+  ok(!transport.calls.includes("chat"));
+  session.setAllowHosted(true);
+  await session.send("Summarize this.");
+  strictEqual(transport.lastEndpoint, endpoint);
+  strictEqual(transport.lastChatModel, "acme-chat");
+});
+
+check("Flow sample GUI records gating-tree edits in project history", () => {
+  ok(readFileSync("src/views/flow/sample-view.tsx", "utf8").includes("<GatingTreePanel"));
+  const store = readFileSync("src/store/use-project-store.tsx", "utf8");
+  ok(store.slice(store.indexOf("const UNDOABLE"), store.indexOf("const MUTATING")).includes('"setFlowSampleGating"'));
+});
 
 check("seq 462 cloud-disabled gate: verification fails when the status is missing or cloud is enabled", async () => {
   const missing = new MockAiTransport();

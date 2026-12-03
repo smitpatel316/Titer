@@ -34,6 +34,9 @@ export interface AiChatAttachment {
 export interface AiChatSnapshot {
   provider: AiProviderId;
   allowHosted: boolean;
+  /** The generic provider's connected base URL, if any — the
+   *  destination the consent names. Null for every other provider. */
+  endpoint: string | null;
   conversationEpoch: number;
   connection: AiChatConnection;
   version: string | null;
@@ -57,6 +60,13 @@ export class AiChatSession {
   private readonly transport: AiChatTransport;
   private provider: AiProviderId = "ollama-local";
   private allowHosted = false;
+  /** The base URL the generic provider connected with. Part of the
+   *  connection identity: a chat must present the same endpoint it
+   *  connected with, and switching providers drops it. */
+  private connectedEndpoint: string | null = null;
+  private restoreAttempted = false;
+  private restoreCancelled = false;
+  private restoredConsent: boolean | null = null;
   private conversationEpoch = 0;
   private readonly readPersistedModel: () => string | null;
   private readonly persistModel: (model: string | null) => void;
@@ -97,6 +107,7 @@ export class AiChatSession {
     return {
       provider: this.provider,
       allowHosted: this.allowHosted,
+      endpoint: this.connectedEndpoint,
       conversationEpoch: this.conversationEpoch,
       connection: this.connection,
       version: this.version,
@@ -123,13 +134,6 @@ export class AiChatSession {
     if (key === this.projectKey) return;
     this.projectKey = key;
     this.discardConversation();
-    // A project change discards the conversation — and with it the
-    // in-memory consent. But consent restored from secure storage
-    // belongs to the stored connection, not the old conversation, so
-    // it comes back with the connection; without this, opening the
-    // project on launch would wipe the restored consent state. A
-    // later toggle overwrites `restoredConsent`, and disconnect clears
-    // it, so this never resurrects a revoked choice.
     if (this.connection === "hosted" && this.restoredConsent !== null) {
       this.allowHosted = this.restoredConsent;
     }
@@ -145,93 +149,74 @@ export class AiChatSession {
 
   disconnect(): void {
     if (this.connection === "checking") return;
+    this.restoreCancelled = true;
     if (this.provider !== "ollama-local") {
       void this.transport.disconnectHosted(this.provider).catch(() => {
-        this.error = "Could not disconnect. Close this project window to clear the connection.";
+        this.error = "Could not remove the saved connection.";
         this.onChange();
       });
     }
+    this.connectedEndpoint = null;
+    this.restoredConsent = null;
     this.discardConversation();
     this.connection = "idle";
     this.version = null;
     this.verification = null;
     this.models = [];
     this.selectedModel = null;
-    this.restoredConsent = null;
     this.onChange();
   }
 
   setAllowHosted(allowed: boolean): void {
     if (this.connection !== "hosted" || this.pending) return;
     this.allowHosted = allowed;
-    // A user toggle supersedes the restored value — but only when
-    // there is one: if consent was restored from secure storage, the
-    // toggle updates that stored choice (so a later project change
-    // re-applies the latest choice for the restored connection); if
-    // consent was only ever granted in this session, there is nothing
-    // to carry over and the project change drops it.
     if (this.restoredConsent !== null) this.restoredConsent = allowed;
-    // Persist the choice so a relaunch restores the same consent
-    // state; the in-memory flag still gates every send, so a refused
-    // store only means the choice will not survive a restart.
     void this.transport.setHostedConsent(allowed).catch(() => undefined);
     this.onChange();
   }
 
-  /** Restore a hosted connection stored by an earlier session (2.0.18):
-   *  the backend re-seats the key from secure storage and reports
-   *  provider, models, model and consent — the key itself never comes
-   *  back. A no-op when nothing is stored, when a connection is
-   *  already live, or when restore already ran (StrictMode mounts
-   *  twice). History stays empty: only the connection restores. */
-  private restoreAttempted = false;
-  /** Consent as restored from secure storage, if any. Kept apart from
-   *  `allowHosted` so a project change — which discards the
-   *  conversation and its in-memory consent — can re-apply the stored
-   *  choice instead of silently dropping it. */
-  private restoredConsent: boolean | null = null;
-
+  /** Restore destination, consent and the selected model without giving the webview the API key. */
   async restoreHosted(): Promise<void> {
-    if (this.restoreAttempted || this.connection !== "idle" || this.pending) return;
+    if (this.restoreAttempted || this.restoreCancelled || this.connection !== "idle") return;
     this.restoreAttempted = true;
-    let restored;
     try {
-      restored = await this.transport.restoreHosted();
+      const saved = await this.transport.restoreHosted();
+      if (saved === null || this.restoreCancelled || this.connection !== "idle") return;
+      this.provider = saved.provider;
+      this.connectedEndpoint = saved.endpoint;
+      this.models = [...saved.models];
+      this.selectedModel = saved.model !== null && saved.models.includes(saved.model) ? saved.model : null;
+      this.allowHosted = saved.allowHosted;
+      this.restoredConsent = saved.allowHosted;
+      this.connection = "hosted";
+      this.error = null;
+      this.onChange();
     } catch {
-      return;
+      // The user can connect again when application-data storage is unavailable.
     }
-    if (restored === null || this.connection !== "idle") return;
-    this.provider = restored.provider;
-    this.models = [...restored.models];
-    this.selectedModel =
-      restored.model !== null && restored.models.includes(restored.model) ? restored.model : null;
-    this.allowHosted = restored.allowHosted;
-    this.restoredConsent = restored.allowHosted;
-    this.connection = "hosted";
-    this.error = null;
-    this.onChange();
   }
 
-  async connect(apiKey?: string): Promise<void> {
+  async connect(apiKey?: string, endpoint?: string, requestedModel?: string): Promise<void> {
     if (this.connection === "checking" || this.pending) return;
+    this.restoreCancelled = true;
     this.connection = "checking";
     this.error = null;
     this.onChange();
     if (this.provider !== "ollama-local") {
       try {
-        this.models = await this.transport.connectHosted(this.provider, apiKey ?? "");
+        const connected = await this.transport.connectHosted(this.provider, apiKey ?? "", endpoint, requestedModel);
+        this.models = connected.models;
+        this.connectedEndpoint = connected.endpoint;
+        this.selectedModel = connected.model;
         this.connection = "hosted";
-      } catch (error) {
-        // Never forward the transport's raw message: it may carry
-        // credential material (seq 462 no-leak pin), so it must never
-        // reach the UI. A bad key still fails here, visibly, at connect
-        // via GET /auth/key — the generic line tells the user to check
-        // the key, without echoing what the backend said.
+      } catch {
+        // Raw transport errors may include credential material.
         this.models = [];
+        this.connectedEndpoint = null;
+        this.selectedModel = null;
         this.connection = "idle";
         this.error = "Could not connect. Check the provider API key, API access, and connection.";
       }
-      this.selectedModel = null;
       this.onChange();
       return;
     }
@@ -257,9 +242,7 @@ export class AiChatSession {
     if (this.pending || (name !== null && !this.models.includes(name))) return;
     this.selectedModel = name;
     if (this.provider === "ollama-local") this.persistModel(name);
-    else if (this.connection === "hosted") {
-      void this.transport.setHostedModel(name).catch(() => undefined);
-    }
+    else void this.transport.setHostedModel(name).catch(() => undefined);
     this.onChange();
   }
 
@@ -290,7 +273,7 @@ export class AiChatSession {
       : verification !== null && canSend(verification, model, text, this.pending);
     if (!ready || model === null) {
       this.error = hosted
-        ? `Connect and allow sending to ${AI_CHAT_PROVIDERS[this.provider].destination} first.`
+        ? `Connect and allow sending to ${this.connectedEndpoint ?? AI_CHAT_PROVIDERS[this.provider].destination} first.`
         : "Connect to local Ollama and choose a model first.";
       this.onChange();
       return;
@@ -347,6 +330,7 @@ export class AiChatSession {
           },
         },
         hosted && this.allowHosted,
+        this.connectedEndpoint ?? undefined,
       );
     } catch {
       // The transport failed before the stream started: drop the empty

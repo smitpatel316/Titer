@@ -1,0 +1,25 @@
+{
+  "dependencies": {
+    "jszip": "^3.10.1"
+  },
+  "description": "Convert Prism .prism and Titer .hlx projects from the command line.",
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "tsx": "^4.23.15",
+    "typescript": "^5.5.3"
+  },
+  "license": "GPL-3.0-or-later",
+  "name": "titer-converter",
+  "private": true,
+  "scripts": {
+    "check": "tsc --noEmit -p tsconfig.json",
+    "convert": "node --import tsx src/cli.ts",
+    "verify": "node --import tsx tests/verify.ts",
+    "verify-corpus": "node --import tsx tests/verify-corpus.ts",
+    "make-synthetic": "node --import tsx tests/make-synthetic.ts",
+    "test": "node --import tsx tests/unit.ts && node --import tsx tests/unit-helpers.ts && node --import tsx tests/cli.ts",
+    "test:unit": "node --import tsx tests/unit.ts && node --import tsx tests/unit-helpers.ts"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}

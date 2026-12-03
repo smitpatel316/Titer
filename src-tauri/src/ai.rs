@@ -1,12 +1,13 @@
 // Native IPC and session ownership for the project-window AI sidebar.
 use crate::ai_provider::{
-    ai_client, chat_request, http_client, list_hosted_models, service_target, stream_error_message,
-    supported_ollama_version, validate_chat, validate_openrouter_key, AiProvider, ChatMessage, OLLAMA_BASE,
+    ai_client, chat_request, http_client, list_hosted_models, provider_error_message, service_target,
+    supported_ollama_version, validate_chat, validate_custom_endpoint, validate_openrouter_key, AiProvider, ChatMessage,
+    OLLAMA_BASE,
 };
 use futures_util::StreamExt;
 use genai::{
     chat::{ChatOptions, ChatStreamEvent, StreamChunk},
-    resolver::AuthData,
+    resolver::{AuthData, Endpoint},
     Client,
 };
 use serde::{Deserialize, Serialize};
@@ -21,8 +22,20 @@ use tokio_util::sync::CancellationToken;
 #[derive(Clone)]
 struct HostedConnection {
     provider: AiProvider,
+    /// The base URL the key was verified against. For named providers
+    /// the baked-in address; for the generic provider the validated
+    /// user URL. The connection is keyed by (provider, endpoint): a
+    /// chat must present the same endpoint it connected with.
+    endpoint: Endpoint,
     auth: AuthData,
     models: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct HostedConnect {
+    models: Vec<String>,
+    endpoint: Option<String>,
+    model: Option<String>,
 }
 
 struct ActiveChat {
@@ -43,13 +56,18 @@ impl WindowChats {
         provider: AiProvider,
         model: &str,
         allow_hosted: bool,
+        endpoint: &Endpoint,
     ) -> Result<AuthData, String> {
         if !allow_hosted {
             return Err("Allow this chat to send messages to the selected provider first.".into());
         }
         self.hosted
             .get(label)
-            .filter(|connection| connection.provider == provider && connection.models.iter().any(|name| name == model))
+            .filter(|connection| {
+                connection.provider == provider
+                    && connection.endpoint.base_url() == endpoint.base_url()
+                    && connection.models.iter().any(|name| name == model)
+            })
             .map(|connection| connection.auth.clone())
             .ok_or_else(|| "Reconnect and choose a model for this provider.".into())
     }
@@ -74,190 +92,172 @@ pub async fn ai_connect_hosted(
     window: WebviewWindow,
     provider: AiProvider,
     api_key: String,
-) -> Result<Vec<String>, String> {
+    endpoint: Option<String>,
+    model: Option<String>,
+) -> Result<HostedConnect, String> {
     let key = api_key.trim();
     if provider == AiProvider::Ollama || key.is_empty() || key.len() > 4096 || key.chars().any(char::is_whitespace) {
         return Err("Enter a valid provider API key.".into());
     }
-    let auth = AuthData::from_single(key);
-    // OpenRouter's model list is public, so it cannot prove the key is
-    // accepted — validate the key first, so a bad paste fails here with
-    // an invalid-key error instead of "Connected" + a failed stream.
-    if provider == AiProvider::OpenRouter {
-        validate_openrouter_key(provider.endpoint().base_url(), key).await?;
+    // The generic provider's URL is validated here, before any request
+    // goes to it; named providers always use their baked-in address.
+    let custom_endpoint = match endpoint {
+        Some(raw) => Some(validate_custom_endpoint(&raw)?),
+        None => None,
+    };
+    let resolved = provider.resolve_endpoint(custom_endpoint)?;
+    if let Some(model) = model.as_deref() {
+        if provider != AiProvider::Custom || !provider.is_text_model(model) {
+            return Err("Enter a valid text model ID for this endpoint.".into());
+        }
     }
-    let models = list_hosted_models(&ai_client(false)?, provider, provider.endpoint(), auth.clone()).await?;
+    if provider == AiProvider::OpenRouter {
+        validate_openrouter_key(resolved.base_url(), key).await?;
+    }
+    let auth = AuthData::from_single(key);
+    let models = list_hosted_models(&ai_client(false)?, provider, resolved.clone(), auth.clone()).await?;
+    if model.as_ref().is_some_and(|model| !models.contains(model)) {
+        return Err("The endpoint did not list that model. Check the model ID or leave it blank to list every model.".into());
+    }
+    let model = model.or_else(|| {
+        const DEFAULT_OPENROUTER_MODEL: &str = "nvidia/nemotron-3-ultra-550b-a55b:free";
+        (provider == AiProvider::OpenRouter && models.iter().any(|id| id == DEFAULT_OPENROUTER_MODEL))
+            .then(|| DEFAULT_OPENROUTER_MODEL.to_string())
+    });
+    let endpoint = endpoint_for_frontend(provider, &resolved);
     let mut windows = window_chats().lock().map_err(|_| "Could not save the connection.".to_string())?;
     if window.app_handle().get_webview_window(window.label()).is_none() {
         return Err("The project window closed.".into());
     }
-    windows.hosted.insert(window.label().to_string(), HostedConnection { provider, auth, models: models.clone() });
-    // Persist so the connection survives an app restart (2.0.18): plain
-    // JSON in the app-data dir (Smit, Dec 2 — the keychain-only store
-    // never landed a record on this build). The write is best-effort
-    // and logged: a failed write must not break a connect that already
-    // succeeded in memory, but it must not fail silently either.
+    windows.hosted.insert(
+        window.label().to_string(),
+        HostedConnection { provider, endpoint: resolved, auth, models: models.clone() },
+    );
     save_stored_connection(window.app_handle(), &StoredHostedConnection {
         version: 1,
         provider,
         api_key: key.to_string(),
+        endpoint: endpoint.clone(),
         models: models.clone(),
-        model: None,
+        model: model.clone(),
         allow_hosted: false,
     });
-    Ok(models)
+    Ok(HostedConnect { models, endpoint, model })
+}
+
+fn endpoint_for_frontend(provider: AiProvider, endpoint: &Endpoint) -> Option<String> {
+    (provider == AiProvider::Custom).then(|| endpoint.base_url().to_string())
 }
 
 #[tauri::command]
 pub fn ai_disconnect_hosted(window: WebviewWindow, provider: AiProvider) {
     if let Ok(mut windows) = window_chats().lock() {
         if windows.hosted.get(window.label()).is_some_and(|connection| connection.provider == provider) {
-            windows.hosted.remove(window.label());
+            if let Some(connection) = windows.hosted.remove(window.label()) {
+                if read_stored_connection(window.app_handle()).is_some_and(|record| record_matches_connection(&record, &connection)) {
+                    delete_stored_connection(window.app_handle());
+                }
+            }
         }
     }
-    // Disconnect forgets the connection everywhere, including the
-    // stored file — otherwise a relaunch would restore a connection
-    // the user explicitly ended.
-    delete_stored_connection(window.app_handle());
 }
 
-/// What `ai_restore_hosted` returns: everything the panel needs to show
-/// Connected, never the stored key — the frontend must never receive
-/// the key value back.
 #[derive(Serialize)]
 pub struct HostedRestore {
     provider: AiProvider,
     models: Vec<String>,
+    endpoint: Option<String>,
     model: Option<String>,
     allow_hosted: bool,
 }
 
-/// Restore the stored hosted connection into this window's memory, if
-/// one is stored and still validates. `None` when nothing is stored,
-/// or when the stored record no longer validates (a bad record is
-/// discarded so the panel falls back to the key form).
 #[tauri::command]
 pub fn ai_restore_hosted(window: WebviewWindow) -> Result<Option<HostedRestore>, String> {
+    let mut windows = window_chats().lock().map_err(|_| "Could not restore the connection.".to_string())?;
+    if windows.hosted.contains_key(window.label()) {
+        return Ok(None);
+    }
     let Some(record) = read_stored_connection(window.app_handle()) else { return Ok(None) };
     if window.app_handle().get_webview_window(window.label()).is_none() {
         return Err("The project window closed.".into());
     }
+    let endpoint = record.resolved_endpoint()?;
     let restore = HostedRestore {
         provider: record.provider,
         models: record.models.clone(),
-        model: record.model.clone(),
+        endpoint: record.endpoint,
+        model: record.model,
         allow_hosted: record.allow_hosted,
     };
-    if let Ok(mut windows) = window_chats().lock() {
-        windows.hosted.insert(
-            window.label().to_string(),
-            HostedConnection {
-                provider: record.provider,
-                auth: AuthData::from_single(&record.api_key),
-                models: record.models,
-            },
-        );
-    }
+    windows.hosted.insert(
+        window.label().to_string(),
+        HostedConnection {
+            provider: record.provider,
+            endpoint,
+            auth: AuthData::from_single(record.api_key),
+            models: record.models,
+        },
+    );
     Ok(Some(restore))
 }
 
-/// Persist the consent checkbox for the stored connection. A no-op
-/// when nothing is stored, or when this window has no hosted
-/// connection for the stored provider.
 #[tauri::command]
-pub fn ai_set_hosted_consent(window: WebviewWindow, allow_hosted: bool) -> Result<(), String> {
+pub fn ai_set_hosted_consent(window: WebviewWindow, allow_hosted: bool) {
     update_stored_connection(&window, |record| record.allow_hosted = allow_hosted);
-    Ok(())
 }
 
-/// Persist the selected model for the stored connection (`None`
-/// clears it). A model must be a supported text model for the
-/// provider and one of the models this window connected with; anything
-/// else is ignored so a stale selection can never be stored.
 #[tauri::command]
-pub fn ai_set_hosted_model(window: WebviewWindow, model: Option<String>) -> Result<(), String> {
-    update_stored_connection(&window, |record| match model {
-        None => record.model = None,
-        Some(model) => {
-            let valid = record.provider.is_text_model(&model)
-                && window_chats()
-                    .lock()
-                    .ok()
-                    .and_then(|windows| windows.hosted.get(window.label()).cloned())
-                    .is_some_and(|connection| {
-                        connection.provider == record.provider && connection.models.iter().any(|name| name == &model)
-                    });
-            if valid {
-                record.model = Some(model);
-            }
+pub fn ai_set_hosted_model(window: WebviewWindow, model: Option<String>) {
+    update_stored_connection(&window, |record| {
+        if model.as_ref().is_none_or(|model| record.models.contains(model)) {
+            record.model = model;
         }
     });
-    Ok(())
 }
 
-// ── Persisted hosted connection (2.0.18) ─────────────────────────────
-// The hosted connection used to live only in window memory, so quitting
-// the app dropped it and the key had to be re-pasted every launch. It
-// is now stored as plain JSON in the app-data dir
-// (`hosted-connection.json`, beside `mcp/`, `backups/` and
-// `.window-state.json`). Smit chose this store on Dec 2, 2026: the
-// keychain-only store (seq 465 R3 `plugin_secure_*`, service
-// `net.smitpatel.helix.plugin-storage`) never landed a record on this
-// build — the write failed silently and the connection was lost on
-// every relaunch — so the file is the store. The key is a free-tier
-// OpenRouter key with a $0 spending limit, and the file lives in the
-// user's own private app-data dir; that trade-off is his call. The key
-// never goes to localStorage, a log, or an error message, and the
-// restore command returns provider, models, model and consent — never
-// the key. Only this module ever reads the file.
-//
-// One record, not one per provider: the panel holds a single hosted
-// connection at a time, and connecting to another provider overwrites
-// it. Chat history stays session-only and is never persisted here.
-
-/// The hosted-connection file in the app-data dir (see above).
+// One hosted connection per installation, persisted in application data.
 const HOSTED_CONNECTION_FILE: &str = "hosted-connection.json";
 
-/// The stored hosted connection, as serialized in `hosted-connection.json`.
-#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[derive(Serialize, Deserialize, PartialEq)]
 struct StoredHostedConnection {
     version: u32,
     provider: AiProvider,
     api_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    endpoint: Option<String>,
     models: Vec<String>,
     model: Option<String>,
     allow_hosted: bool,
 }
 
-/// Serialize a stored connection. Pure, so the round-trip is testable
-/// without touching disk.
-fn encode_stored_connection(record: &StoredHostedConnection) -> String {
-    serde_json::to_string(record).unwrap_or_default()
+impl StoredHostedConnection {
+    fn resolved_endpoint(&self) -> Result<Endpoint, String> {
+        self.provider.resolve_endpoint(self.endpoint.as_deref().map(validate_custom_endpoint).transpose()?)
+    }
 }
 
-/// Parse and validate a stored connection. `None` for anything
-/// malformed, stale, or no longer a supported free-only text model —
-/// the caller discards such a record and falls back to the key form.
 fn decode_stored_connection(raw: &str) -> Option<StoredHostedConnection> {
     let record: StoredHostedConnection = serde_json::from_str(raw).ok()?;
+    let endpoint = record.resolved_endpoint().ok()?;
     if record.version != 1
+        || record.provider == AiProvider::Ollama
         || record.api_key.is_empty()
         || record.api_key.len() > 4096
         || record.api_key.chars().any(char::is_whitespace)
-        || record.provider == AiProvider::Ollama
+        || record.endpoint != endpoint_for_frontend(record.provider, &endpoint)
         || record.models.is_empty()
-        || !record.models.iter().all(|name| record.provider.is_text_model(name))
+        || !record.models.iter().all(|model| record.provider.is_text_model(model))
+        || record.model.as_ref().is_some_and(|model| !record.models.contains(model))
     {
         return None;
-    }
-    match &record.model {
-        Some(model) if !record.provider.is_text_model(model) || !record.models.contains(model) => return None,
-        _ => {}
     }
     Some(record)
 }
 
-/// Path of the hosted-connection file under an app-data dir.
+fn encode_stored_connection(record: &StoredHostedConnection) -> String {
+    serde_json::to_string(record).unwrap_or_default()
+}
+
 fn hosted_connection_path(app_data_dir: &Path) -> PathBuf {
     app_data_dir.join(HOSTED_CONNECTION_FILE)
 }
@@ -313,13 +313,37 @@ fn save_stored_connection_to(path: &Path, record: &StoredHostedConnection) -> bo
         }
     }
     let encoded = encode_stored_connection(record);
-    match crate::write_atomically(path, encoded.as_bytes()) {
+    match write_private_record(path, encoded.as_bytes()) {
         Ok(()) => true,
         Err(err) => {
             eprintln!("ai hosted connection: could not write {path:?}: {err}");
             false
         }
     }
+}
+
+fn write_private_record(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    #[cfg(unix)]
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let temporary = path.with_extension(format!("{}-{stamp}.tmp", std::process::id()));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.open(&temporary)?;
+    let result = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    let result = result.and_then(|()| std::fs::rename(&temporary, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    result
 }
 
 /// Delete the stored connection file. Best-effort.
@@ -334,23 +358,20 @@ fn delete_stored_connection_file(path: &Path) {
     let _ = std::fs::remove_file(path);
 }
 
-/// Apply a mutation to the stored record, if one is stored. The
-/// mutation runs only when this window holds a hosted connection for
-/// the stored provider, so a stale window can never rewrite a record
-/// that belongs to a newer connect.
+fn record_matches_connection(record: &StoredHostedConnection, connection: &HostedConnection) -> bool {
+    record.provider == connection.provider
+        && record.endpoint == endpoint_for_frontend(connection.provider, &connection.endpoint)
+        && connection.auth.single_key_value().is_ok_and(|key| key == record.api_key)
+}
+
 fn update_stored_connection(window: &WebviewWindow, mutate: impl FnOnce(&mut StoredHostedConnection)) {
+    let Ok(windows) = window_chats().lock() else { return };
+    let Some(connection) = windows.hosted.get(window.label()) else { return };
     let Some(mut record) = read_stored_connection(window.app_handle()) else { return };
-    let matches = window_chats().lock().map(|windows| {
-        windows
-            .hosted
-            .get(window.label())
-            .is_some_and(|connection| connection.provider == record.provider)
-    });
-    if !matches.unwrap_or(false) {
-        return;
+    if record_matches_connection(&record, connection) {
+        mutate(&mut record);
+        save_stored_connection(window.app_handle(), &record);
     }
-    mutate(&mut record);
-    save_stored_connection(window.app_handle(), &record);
 }
 
 /// What `GET /api/version` + `GET /api/status` report. `cloud_disabled`
@@ -492,9 +513,15 @@ pub async fn ai_chat_start(
     model: String,
     messages: Vec<ChatMessage>,
     allow_hosted: bool,
+    endpoint: Option<String>,
     on_event: Channel<AiChatChunk>,
 ) -> Result<(), String> {
     validate_chat(provider, &model, &messages)?;
+    let custom_endpoint = match endpoint {
+        Some(raw) => Some(validate_custom_endpoint(&raw)?),
+        None => None,
+    };
+    let resolved = provider.resolve_endpoint(custom_endpoint)?;
     let label = window.label().to_string();
     let cancel = CancellationToken::new();
     let auth = {
@@ -508,7 +535,7 @@ pub async fn ai_chat_start(
         let auth = if provider == AiProvider::Ollama {
             AuthData::None
         } else {
-            windows.hosted_auth(&label, provider, &model, allow_hosted)?
+            windows.hosted_auth(&label, provider, &model, allow_hosted, &resolved)?
         };
         windows.active.insert(label.clone(), ActiveChat { request_id: request_id.clone(), cancel: cancel.clone() });
         auth
@@ -518,7 +545,7 @@ pub async fn ai_chat_start(
         let outcome = tokio::select! {
             biased;
             _ = cancel.cancelled() => None,
-            result = stream_chat(client, provider, model, auth, messages, &on_event) => Some(result),
+            result = stream_chat(client, provider, model, auth, resolved, messages, &on_event) => Some(result),
         };
         if let Ok(mut windows) = window_chats().lock() {
             if windows.active.get(&label).is_some_and(|active| active.request_id == request_id) {
@@ -537,6 +564,7 @@ async fn stream_chat(
     provider: AiProvider,
     model: String,
     auth: AuthData,
+    endpoint: Endpoint,
     messages: Vec<ChatMessage>,
     channel: &Channel<AiChatChunk>,
 ) -> Result<(), String> {
@@ -559,14 +587,15 @@ async fn stream_chat(
     let options = ChatOptions::default().with_max_tokens(4096);
     let mut stream = client
         .exec_chat_stream(
-            service_target(provider, model, auth),
+            service_target(provider, model, auth, endpoint),
             request,
             (provider != AiProvider::Ollama).then_some(&options),
         )
         .await
-        .map_err(|err| {
-            stream_error_message(&err, "The provider could not start the reply. Check model access, billing, and connectivity.")
-        })?
+        .map_err(|err| provider_error_message(
+            &err,
+            "The provider could not start the reply. Check model access, billing, and connectivity.",
+        ))?
         .stream;
 
     while let Some(event) = stream.next().await {
@@ -577,7 +606,7 @@ async fn stream_chat(
                     .map_err(|_| "The chat window closed.".to_string())?;
             }
             Ok(ChatStreamEvent::End(_)) => return Ok(()),
-            Err(err) => return Err(stream_error_message(&err, "The provider interrupted the reply.")),
+            Err(err) => return Err(provider_error_message(&err, "The provider interrupted the reply.")),
             _ => {}
         }
     }
@@ -601,22 +630,42 @@ mod tests {
 
     #[test]
     fn hosted_credentials_are_window_and_provider_scoped_and_require_consent() {
+        let openai_endpoint = Endpoint::from_static("https://api.openai.com/v1/");
+        let other_endpoint = Endpoint::from_static("https://api.example.com/v1/");
         let mut windows = WindowChats::default();
         windows.hosted.insert(
             "project-1".into(),
             HostedConnection {
                 provider: AiProvider::OpenAi,
+                endpoint: openai_endpoint.clone(),
                 auth: AuthData::from_single("test-only"),
                 models: vec!["gpt-test".into()],
             },
         );
-        assert!(windows.hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", true).is_ok());
-        assert!(windows.hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", false).is_err());
-        assert!(windows.hosted_auth("project-2", AiProvider::OpenAi, "gpt-test", true).is_err());
-        assert!(windows.hosted_auth("project-1", AiProvider::OpenAi, "gpt-other", true).is_err());
-        assert!(windows.hosted_auth("project-1", AiProvider::Anthropic, "gpt-test", true).is_err());
+        assert!(windows
+            .hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", true, &openai_endpoint)
+            .is_ok());
+        assert!(windows
+            .hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", false, &openai_endpoint)
+            .is_err());
+        assert!(windows
+            .hosted_auth("project-2", AiProvider::OpenAi, "gpt-test", true, &openai_endpoint)
+            .is_err());
+        assert!(windows
+            .hosted_auth("project-1", AiProvider::OpenAi, "gpt-other", true, &openai_endpoint)
+            .is_err());
+        assert!(windows
+            .hosted_auth("project-1", AiProvider::Anthropic, "gpt-test", true, &openai_endpoint)
+            .is_err());
+        // Same provider and model, different endpoint: not the same
+        // connection — a chat must present the endpoint it connected with.
+        assert!(windows
+            .hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", true, &other_endpoint)
+            .is_err());
         windows.hosted.remove("project-1");
-        assert!(windows.hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", true).is_err());
+        assert!(windows
+            .hosted_auth("project-1", AiProvider::OpenAi, "gpt-test", true, &openai_endpoint)
+            .is_err());
     }
 
     fn stored_openrouter() -> StoredHostedConnection {
@@ -624,6 +673,7 @@ mod tests {
             version: 1,
             provider: AiProvider::OpenRouter,
             api_key: "test-only-key".into(),
+            endpoint: None,
             models: vec!["openrouter/free".into(), "vendor/model:free".into()],
             model: Some("openrouter/free".into()),
             allow_hosted: true,
@@ -634,7 +684,7 @@ mod tests {
     fn stored_connection_round_trips_through_the_file_format() {
         let record = stored_openrouter();
         let decoded = decode_stored_connection(&encode_stored_connection(&record)).expect("round-trip decodes");
-        assert_eq!(decoded, record);
+        assert!(decoded == record);
         // The encoded form carries the key (it is what the file
         // holds) — but nothing else in this module ever surfaces it.
         assert!(encode_stored_connection(&record).contains("test-only-key"));
@@ -665,7 +715,7 @@ mod tests {
         assert_eq!(parsed["model"], "openrouter/free");
         assert!(parsed["allow_hosted"].as_bool().unwrap());
         let restored = read_stored_connection_from(&path).expect("read restores the record");
-        assert_eq!(restored, record);
+        assert!(restored == record);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
@@ -698,12 +748,11 @@ mod tests {
 
     #[test]
     fn stored_connection_is_discarded_when_it_no_longer_validates() {
-        // A stored model that is no longer a supported free-only text
-        // model (paid OpenRouter model) discards the whole record.
+        // Paid OpenRouter text models survive a relaunch.
         let mut paid = stored_openrouter();
         paid.model = Some("vendor/model".into());
         paid.models = vec!["vendor/model".into()];
-        assert!(decode_stored_connection(&encode_stored_connection(&paid)).is_none());
+        assert!(decode_stored_connection(&encode_stored_connection(&paid)).is_some());
 
         // A model outside the stored model list is stale, not valid.
         let mut stale = stored_openrouter();

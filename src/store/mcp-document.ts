@@ -266,7 +266,7 @@ export async function executeSaveProject(
 export function importWarnings(report: ConvertReport): string[] {
   const warnings = report.issues.map((i) => i.message);
   if (report.analysesUnsupported.length) {
-    warnings.push(`Analyses not transferred (not yet supported in Titer): ${report.analysesUnsupported.join("; ")}`);
+    warnings.push(`Analyses not transferred: ${report.analysesUnsupported.join("; ")}`);
   }
   if (report.graphsNotTransferred) {
     warnings.push(

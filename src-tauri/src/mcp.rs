@@ -3843,13 +3843,15 @@ pub struct ListTabsArgs {
     pub project_id: Option<String>,
 }
 
-/// No arguments beyond the project: `titer_open_tab` opens a new blank
-/// tab in the window.
+/// Open a blank tab or duplicate the active project into a new tab.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct OpenTabArgs {
     /// Window label of the project ("project-1"); omit for the front project.
     #[serde(default)]
     pub project_id: Option<String>,
+    /// Set true to copy the active project into the new tab.
+    #[serde(default)]
+    pub duplicate_active: bool,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -3870,8 +3872,12 @@ pub struct ActivateTabArgs {
     /// Window label of the project ("project-1"); omit for the front project.
     #[serde(default)]
     pub project_id: Option<String>,
-    /// The tab's id, as shown by titer_list_tabs.
-    pub tab_id: String,
+    /// The tab's id, as shown by titer_list_tabs. Supply either this or direction.
+    #[serde(default)]
+    pub tab_id: Option<String>,
+    /// Cycle in tab-bar order: "next" or "previous". Supply either this or tab_id.
+    #[serde(default)]
+    pub direction: Option<String>,
 }
 
 /// A job's id, as returned by the tool that queued it.
@@ -9441,7 +9447,7 @@ impl TiterMcpServer {
     /// it lands in the active tab — or start a blank table there.
     #[tool(
         name = "titer_open_tab",
-        description = "Open a new blank tab and make it active. Returns the new tab's id and title. Open a project into it with titer_open_project — it lands in the active tab — or start a blank table there.",
+        description = "Open a new tab and make it active. Set duplicate_active to copy the active project into it. Otherwise the new tab is blank. Returns the new tab's id and title.",
         annotations(
             title = "Open tab",
             read_only_hint = false,
@@ -9451,10 +9457,11 @@ impl TiterMcpServer {
         )
     )]
     async fn open_tab(&self, Parameters(args): Parameters<OpenTabArgs>) -> Result<Json<serde_json::Value>, String> {
-        let call_args = serde_json::json!({ "project_id": args.project_id });
+        let call_args = serde_json::json!({ "project_id": args.project_id, "duplicate_active": args.duplicate_active });
         let result: Result<serde_json::Value, String> = async {
             let project_id = self.state.resolve_project(args.project_id.as_deref())?;
-            let job = self.state.enqueue_job(&project_id, "open-tab", serde_json::json!({}), serde_json::json!({}))?;
+            let job_args = serde_json::json!({ "duplicate_active": args.duplicate_active });
+            let job = self.state.enqueue_job(&project_id, "open-tab", job_args, serde_json::json!({}))?;
             let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
             if done.status == JobStatus::Done {
                 done.result.ok_or_else(|| "The tab open finished without reporting its tab.".to_string())
@@ -9532,12 +9539,12 @@ impl TiterMcpServer {
     /// Activating the tab that is already active is a no-op success.
     #[tool(
         name = "titer_activate_tab",
-        description = "Make a tab active: the tab bar, the sidebar and the next tool call's project switch to its project. Ask titer_list_tabs for the tab's id first.",
+        description = "Make a tab active: supply its tab_id from titer_list_tabs, or supply direction as next or previous to cycle through the open tabs.",
         annotations(
             title = "Activate tab",
             read_only_hint = false,
             destructive_hint = false,
-            idempotent_hint = true,
+            idempotent_hint = false,
             open_world_hint = false
         )
     )]
@@ -9545,10 +9552,10 @@ impl TiterMcpServer {
         &self,
         Parameters(args): Parameters<ActivateTabArgs>,
     ) -> Result<Json<serde_json::Value>, String> {
-        let call_args = serde_json::json!({ "project_id": args.project_id, "tab_id": args.tab_id });
+        let call_args = serde_json::json!({ "project_id": args.project_id, "tab_id": args.tab_id, "direction": args.direction });
         let result: Result<serde_json::Value, String> = async {
             let project_id = self.state.resolve_project(args.project_id.as_deref())?;
-            let job_args = serde_json::json!({ "tab_id": args.tab_id });
+            let job_args = serde_json::json!({ "tab_id": args.tab_id, "direction": args.direction });
             let job = self.state.enqueue_job(&project_id, "activate-tab", job_args, serde_json::json!({}))?;
             let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
             if done.status == JobStatus::Done {
@@ -16776,6 +16783,31 @@ mod tests {
         routed.sort_unstable();
         let grouped: Vec<String> = all.iter().map(|t| t.to_string()).collect();
         assert_eq!(routed, grouped, "router tools and allowlist groups disagree — an ungrouped tool is silently hidden");
+    }
+
+    #[tokio::test]
+    async fn chat_spike_can_call_the_read_only_tool_router_in_process() {
+        let (transport, _peer_io) = tokio::io::duplex(4096);
+        let running = rmcp::service::serve_directly::<RoleServer, _, _, _, _>(
+            TiterMcpServer::new(job_state()),
+            transport,
+            None,
+        );
+        let request = CallToolRequestParams::new("titer_list_projects");
+        let context = rmcp::service::RequestContext::new(
+            NumberOrString::Number(1),
+            running.peer().clone(),
+        );
+        let server = running.service();
+        let result = server
+            .tool_router
+            .call(ToolCallContext::new(server, request, context))
+            .await
+            .expect("the read-only tool is available in process");
+        let payload = serde_json::to_string(&result).expect("serializable tool result");
+        assert!(payload.contains("project-1"), "{payload}");
+        assert!(payload.contains("Dose-response fit"), "{payload}");
+        running.cancel().await.expect("stop the in-memory service");
     }
 
     #[test]

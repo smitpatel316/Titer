@@ -1111,7 +1111,6 @@ async fn send_images_to_keynote(images: Vec<KeynoteImage>, path: String) -> Resu
 
 #[cfg(target_os = "macos")]
 fn send_images_to_keynote_blocking(images: Vec<KeynoteImage>, path: &str) -> Result<String, String> {
-    use std::io::Write;
     if images.is_empty() {
         return Err("Send to Keynote needs at least one graph.".to_string());
     }
@@ -1130,33 +1129,11 @@ fn send_images_to_keynote_blocking(images: Vec<KeynoteImage>, path: &str) -> Res
         ));
     }
     let applescript = build_keynote_script_multi(&staged, path);
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let applescript_path = std::env::temp_dir().join(format!("titer-keynote-{stamp}.applescript"));
-    let out = (|| -> Result<std::process::Output, String> {
-        let mut file = std::fs::File::create(&applescript_path)
-            .map_err(|e| format!("Couldn't write the Keynote script: {e}"))?;
-        file.write_all(applescript.as_bytes())
-            .and_then(|()| file.sync_all())
-            .map_err(|e| format!("Couldn't write the Keynote script: {e}"))?;
-        drop(file);
-        std::process::Command::new("osascript")
-            .arg(&applescript_path)
-            .output()
-            .map_err(|e| format!("Couldn't run osascript (is Keynote installed?): {e}"))
-    })();
-    let _ = std::fs::remove_file(&applescript_path);
+    let outcome = run_keynote_script(&applescript);
     for png_path in &png_paths {
         let _ = std::fs::remove_file(png_path);
     }
-    let out = out?;
-    if !out.status.success() {
-        let detail = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("Keynote couldn't make the presentation: {}", detail.trim()));
-    }
-    Ok(path.to_string())
+    outcome.map(|()| path.to_owned())
 }
 /// Send to Keynote (seq 217): the shell builds the AppleScript itself
 /// from the values the page passes — the PNG's temp path, the .key
@@ -1192,7 +1169,6 @@ async fn send_to_keynote(png_path: String, path: String, title: String, width_pt
 
 #[cfg(target_os = "macos")]
 fn send_to_keynote_blocking(png_path: &str, path: &str, title: &str, width_pt: f64, height_pt: f64) -> Result<String, String> {
-    use std::io::Write;
     // The PNG is one this app wrote to its own temp dir, and the .key
     // destination is a file Titer may write — both gated before anything
     // runs, so a compromised page can't point Keynote at, or delete, an
@@ -1202,32 +1178,64 @@ fn send_to_keynote_blocking(png_path: &str, path: &str, title: &str, width_pt: f
     check_extension(path, &["key"])?;
     check_keynote_image_size(width_pt, height_pt)?;
     let applescript = build_keynote_script(&png_path.to_string_lossy(), path, title, width_pt, height_pt);
+    let outcome = run_keynote_script(&applescript);
+    let _ = std::fs::remove_file(&png_path);
+    outcome.map(|()| path.to_owned())
+}
+
+/// Wait for osascript's process status. A child it starts may keep inherited
+/// descriptors open after osascript exits, so do not use Command::output()
+/// (which also waits for stdout/stderr pipe EOF).
+#[cfg(target_os = "macos")]
+fn run_keynote_script(applescript: &str) -> Result<(), String> {
+    use std::io::{Read, Write};
+    use std::process::{Command, Stdio};
+
+    let dir = app_temp_dir()?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
+        .map(|duration| duration.as_nanos())
         .unwrap_or(0);
-    let applescript_path = std::env::temp_dir().join(format!("titer-keynote-{stamp}.applescript"));
-    // Write through a handle so a short write is retried, not silent.
-    let out = (|| -> Result<std::process::Output, String> {
-        let mut file = std::fs::File::create(&applescript_path)
-            .map_err(|e| format!("Couldn't write the Keynote script: {e}"))?;
-        file.write_all(applescript.as_bytes())
-            .and_then(|()| file.sync_all())
-            .map_err(|e| format!("Couldn't write the Keynote script: {e}"))?;
-        drop(file);
-        std::process::Command::new("osascript")
-            .arg(&applescript_path)
-            .output()
-            .map_err(|e| format!("Couldn't run osascript (is Keynote installed?): {e}"))
+    let script_path = dir.join(format!("titer-keynote-{stamp}.applescript"));
+    let error_path = dir.join(format!("titer-keynote-{stamp}.stderr"));
+    let mut script = fs::File::create_new(&script_path)
+        .map_err(|error| format!("Couldn't create the Keynote script: {error}"))?;
+    let outcome = (|| {
+        script
+            .write_all(applescript.as_bytes())
+            .and_then(|()| script.sync_all())
+            .map_err(|error| format!("Couldn't write the Keynote script: {error}"))?;
+        drop(script);
+        let error_file = fs::File::create_new(&error_path)
+            .map_err(|error| format!("Couldn't create the Keynote diagnostic file: {error}"))?;
+        let status = Command::new("/usr/bin/osascript")
+            .arg(&script_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(error_file)
+            .status();
+        let mut detail = Vec::new();
+        if status.as_ref().is_ok_and(|status| !status.success()) {
+            if let Ok(file) = fs::File::open(&error_path) {
+                let _ = file.take(8 * 1024).read_to_end(&mut detail);
+            }
+        }
+        let _ = fs::remove_file(&error_path);
+        let status = status
+            .map_err(|error| format!("Couldn't run osascript (is Keynote installed?): {error}"))?;
+        if status.success() {
+            return Ok(());
+        }
+        let detail = String::from_utf8_lossy(&detail);
+        let detail = detail.trim();
+        if detail.is_empty() {
+            Err(format!("Keynote couldn't make the presentation ({status})."))
+        } else {
+            Err(format!("Keynote couldn't make the presentation: {detail}"))
+        }
     })();
-    let _ = std::fs::remove_file(&applescript_path);
-    let _ = std::fs::remove_file(&png_path);
-    let out = out?;
-    if !out.status.success() {
-        let detail = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("Keynote couldn't make the presentation: {}", detail.trim()));
-    }
-    Ok(path.to_string())
+    let _ = fs::remove_file(&script_path);
+    outcome
 }
 
 /// Copy a PNG to the system clipboard (seq 296): the MCP copy tool's
@@ -2189,7 +2197,12 @@ fn open_link(link: String) {
         "openai-api-key" => c"https://platform.openai.com/api-keys",
         "anthropic-api-key" => c"https://platform.claude.com/settings/keys",
         "gemini-api-key" => c"https://aistudio.google.com/api-keys",
+        "muse-api-key" => c"https://dev.meta.ai/",
         "openrouter-api-key" => c"https://openrouter.ai/keys",
+        "deepseek-api-key" => c"https://platform.deepseek.com/api_keys",
+        "qwen-api-key" => c"https://bailian.console.aliyun.com/?tab=model#/api-key",
+        "kimi-api-key" => c"https://platform.moonshot.ai/console/api-keys",
+        "glm-api-key" => c"https://z.ai/manage-apikey/apikey-list",
         _ => return,
     };
     unsafe {
@@ -2419,7 +2432,12 @@ fn open_link(link: String) {
         "openai-api-key" => "https://platform.openai.com/api-keys",
         "anthropic-api-key" => "https://platform.claude.com/settings/keys",
         "gemini-api-key" => "https://aistudio.google.com/api-keys",
+        "muse-api-key" => "https://dev.meta.ai/",
         "openrouter-api-key" => "https://openrouter.ai/keys",
+        "deepseek-api-key" => "https://platform.deepseek.com/api_keys",
+        "qwen-api-key" => "https://bailian.console.aliyun.com/?tab=model#/api-key",
+        "kimi-api-key" => "https://platform.moonshot.ai/console/api-keys",
+        "glm-api-key" => "https://z.ai/manage-apikey/apikey-list",
         _ => return,
     };
     let _ = std::process::Command::new("xdg-open").arg(url).spawn();

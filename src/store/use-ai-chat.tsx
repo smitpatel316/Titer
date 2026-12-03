@@ -2,7 +2,7 @@
 // `AiChatSession` per project window, created on first render, fed by
 // the project store's identity so a project change discards the
 // conversation. The chosen Ollama model persists in localStorage; a
-// hosted connection persists in the OS keychain via the backend
+// hosted connection persists in the application-data directory via the backend
 // (2.0.18) and restores on mount — the conversation itself never
 // leaves memory.
 
@@ -14,7 +14,7 @@ import { TauriAiTransport } from "../native";
 import { useProjectStore } from "./use-project-store";
 
 export interface AiChatContextValue extends AiChatSnapshot {
-  connect: (apiKey?: string) => Promise<void>;
+  connect: (apiKey?: string, endpoint?: string, model?: string) => Promise<void>;
   disconnect: () => void;
   selectProvider: (provider: AiProviderId) => void;
   setAllowHosted: (allowed: boolean) => void;
@@ -68,7 +68,7 @@ export function AiChatProvider({ children, transport }: { children: React.ReactN
 
   const value: AiChatContextValue = {
     ...session.getSnapshot(),
-    connect: (apiKey) => session.connect(apiKey),
+    connect: (apiKey, endpoint, model) => session.connect(apiKey, endpoint, model),
     disconnect: () => session.disconnect(),
     selectProvider: (provider) => session.selectProvider(provider),
     setAllowHosted: (allowed) => session.setAllowHosted(allowed),

@@ -32,6 +32,7 @@ import type {
   ChatEvents,
   ChatHandle,
   ChatMessage,
+  HostedConnect,
   HostedRestore,
   OllamaStatus,
 } from "./lib/ollama";
@@ -881,7 +882,12 @@ export const openLink = (
     | "openai-api-key"
     | "anthropic-api-key"
     | "gemini-api-key"
-    | "openrouter-api-key",
+    | "muse-api-key"
+    | "openrouter-api-key"
+    | "deepseek-api-key"
+    | "qwen-api-key"
+    | "kimi-api-key"
+    | "glm-api-key",
 ) => void invoke("open_link", { link });
 
 /** The support mailbox (seq 453): opens the user's mail app addressed
@@ -909,8 +915,28 @@ export class TauriAiTransport implements AiChatTransport {
     return invoke<string[]>("ai_model_capabilities", { model });
   }
 
-  connectHosted(provider: HostedAiProviderId, apiKey: string): Promise<string[]> {
-    return invoke<string[]>("ai_connect_hosted", { provider, apiKey });
+  connectHosted(provider: HostedAiProviderId, apiKey: string, endpoint?: string, model?: string): Promise<HostedConnect> {
+    return invoke<HostedConnect>("ai_connect_hosted", { provider, apiKey, endpoint: endpoint ?? null, model: model ?? null });
+  }
+
+  async restoreHosted(): Promise<HostedRestore | null> {
+    const result = await invoke<(Omit<HostedRestore, "allowHosted"> & { allow_hosted: boolean }) | null>("ai_restore_hosted");
+    if (result === null) return null;
+    return {
+      provider: result.provider,
+      models: result.models,
+      endpoint: result.endpoint,
+      model: result.model,
+      allowHosted: result.allow_hosted,
+    };
+  }
+
+  setHostedConsent(allowed: boolean): Promise<void> {
+    return invoke<void>("ai_set_hosted_consent", { allowHosted: allowed });
+  }
+
+  setHostedModel(model: string | null): Promise<void> {
+    return invoke<void>("ai_set_hosted_model", { model });
   }
 
   disconnectHosted(provider: HostedAiProviderId): Promise<void> {
@@ -942,6 +968,7 @@ export class TauriAiTransport implements AiChatTransport {
     messages: ChatMessage[],
     events: ChatEvents,
     allowHosted = false,
+    endpoint?: string,
   ): Promise<ChatHandle> {
     const requestId = crypto.randomUUID();
     const channel = new Channel<{ content?: string; done: boolean; error?: string; cancelled: boolean }>();
@@ -955,7 +982,15 @@ export class TauriAiTransport implements AiChatTransport {
       else if (chunk.cancelled) events.onCancelled();
       else events.onDone();
     };
-    await invoke("ai_chat_start", { provider, requestId, model, messages, allowHosted, onEvent: channel });
+    await invoke("ai_chat_start", {
+      provider,
+      requestId,
+      model,
+      messages,
+      allowHosted,
+      endpoint: endpoint ?? null,
+      onEvent: channel,
+    });
     return {
       requestId,
       stop() {

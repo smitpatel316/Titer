@@ -21,7 +21,7 @@ import {
   executeSaveProject,
   type DocumentDeps,
 } from "./mcp-document";
-import type { ProjectTabInfo } from "./use-project-store";
+import { adjacentProjectTab, type ProjectTabInfo } from "./use-project-store";
 
 /** What one tab job reports: the tool's output. */
 export interface TabsJobOutcome {
@@ -34,8 +34,8 @@ export interface TabsJobOutcome {
 export interface TabsJobDeps {
   /** Every tab's id + title + path + dirty flag, in tab-bar order. */
   getTabEntries?: () => ProjectTabInfo[];
-  /** Open a blank tab and make it active. Returns the new tab's id. */
-  openTab?: () => string;
+  /** Open a blank tab or a copy of the active project. Returns the new tab's id. */
+  openTab?: (duplicate?: boolean) => string;
   /** Close a tab unconditionally (the caller asks about unsaved changes
    *  first — see `executeCloseTab`). Closing the last tab leaves a fresh
    *  blank tab. */
@@ -119,7 +119,11 @@ export function executeListTabs(job: McpJob, deps: TabsJobDeps): TabsJobOutcome 
  *  from the store action itself (minted before the dispatch), and the
  *  title is read back after the settle — a blank tab reads "Untitled". */
 export async function executeOpenTab(job: McpJob, deps: TabsJobDeps): Promise<TabsJobOutcome> {
-  const id = need(job, deps.openTab, "open a tab")();
+  const duplicate = job.args == null ? undefined : argsOf(job).duplicate_active;
+  if (duplicate !== undefined && typeof duplicate !== "boolean") {
+    throw jobErr(job, "“duplicate_active” must be a boolean.");
+  }
+  const id = need(job, deps.openTab, "open a tab")(duplicate === true);
   await deps.flush?.();
   const entries = listEntries(job, deps);
   const tab = reqTab(job, entries, id);
@@ -139,8 +143,18 @@ export async function executeOpenTab(job: McpJob, deps: TabsJobDeps): Promise<Ta
  *  the tab that is already active is a no-op success. */
 export async function executeActivateTab(job: McpJob, deps: TabsJobDeps): Promise<TabsJobOutcome> {
   const args = argsOf(job);
-  const tabId = reqStr(job, args, "tab_id");
+  const direction = optStr(job, args, "direction");
   const before = listEntries(job, deps);
+  let tabId: string;
+  if (direction === undefined) {
+    tabId = reqStr(job, args, "tab_id");
+  } else {
+    if (direction !== "next" && direction !== "previous") throw jobErr(job, "“direction” must be “next” or “previous”.");
+    if (args.tab_id != null) throw jobErr(job, "accepts either “tab_id” or “direction”.");
+    const adjacent = adjacentProjectTab(before, direction);
+    if (!adjacent) throw jobErr(job, "has no active tab.");
+    tabId = adjacent;
+  }
   const tab = reqTab(job, before, tabId);
   need(job, deps.activateTab, "activate a tab")(tabId);
   await deps.flush?.();

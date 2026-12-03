@@ -12,7 +12,7 @@ test("AI Chat connects, sends, streams a reply, and clears", async ({ page }) =>
   await expect(panel.getByRole("button", { name: "Connect to local Ollama" })).toBeVisible();
 
   await panel.getByRole("button", { name: "Connect to local Ollama" }).click();
-  const model = panel.getByLabel("Model");
+  const model = panel.getByLabel("Model", { exact: true });
   await expect(model).toBeVisible();
   await model.selectOption("llama3.2:latest");
   await expect(model).toHaveValue("llama3.2:latest");
@@ -32,7 +32,7 @@ test("AI Chat renders an assistant markdown reply, not raw markers", async ({ pa
   await page.goto("/tests/ui/ai-chat.html?reply=markdown");
   const panel = page.getByLabel("AI Chat");
   await panel.getByRole("button", { name: "Connect to local Ollama" }).click();
-  await panel.getByLabel("Model").selectOption("llama3.2:latest");
+  await panel.getByLabel("Model", { exact: true }).selectOption("llama3.2:latest");
 
   // The user message itself carries markdown markers and must stay
   // plain text.
@@ -60,7 +60,7 @@ test("AI Chat streams a markdown reply in chunks without breaking rendering", as
   await page.goto("/tests/ui/ai-chat.html?reply=markdown");
   const panel = page.getByLabel("AI Chat");
   await panel.getByRole("button", { name: "Connect to local Ollama" }).click();
-  await panel.getByLabel("Model").selectOption("llama3.2:latest");
+  await panel.getByLabel("Model", { exact: true }).selectOption("llama3.2:latest");
 
   await panel.getByLabel("Message").fill("What is the median?");
   await panel.getByRole("button", { name: "Send" }).click();
@@ -81,7 +81,7 @@ test("AI Chat streams a markdown reply in chunks without breaking rendering", as
 test("AI Chat stops a reply mid-stream and marks it stopped", async ({ page }) => {
   const panel = page.getByLabel("AI Chat");
   await panel.getByRole("button", { name: "Connect to local Ollama" }).click();
-  await panel.getByLabel("Model").selectOption("llama3.2:latest");
+  await panel.getByLabel("Model", { exact: true }).selectOption("llama3.2:latest");
 
   await panel.getByLabel("Message").fill("Tell me everything.");
   await panel.getByRole("button", { name: "Send" }).click();
@@ -94,7 +94,7 @@ test("AI Chat stops a reply mid-stream and marks it stopped", async ({ page }) =
 test("AI Chat previews the exact snapshot text and includes it explicitly", async ({ page }) => {
   const panel = page.getByLabel("AI Chat");
   await panel.getByRole("button", { name: "Connect to local Ollama" }).click();
-  await panel.getByLabel("Model").selectOption("llama3.2:latest");
+  await panel.getByLabel("Model", { exact: true }).selectOption("llama3.2:latest");
 
   const addResult = panel.getByRole("button", { name: "Add result summary" });
   await addResult.focus();
@@ -117,7 +117,12 @@ for (const [id, label, destination, model] of [
   ["openai", "OpenAI", "OpenAI API", "openai-text"],
   ["anthropic", "Anthropic", "Anthropic API", "anthropic-text"],
   ["gemini", "Google Gemini", "Gemini API", "gemini-text"],
-  ["openrouter", "OpenRouter", "OpenRouter and its model provider", "openrouter/free"],
+  ["openrouter", "OpenRouter", "OpenRouter API", "openrouter/free"],
+  ["deepseek", "DeepSeek", "DeepSeek API", "deepseek-text"],
+  ["qwen", "Qwen (Alibaba)", "Qwen API (Alibaba Cloud Model Studio)", "qwen-text"],
+  ["kimi", "Kimi (Moonshot)", "Moonshot API", "kimi-text"],
+  ["glm", "GLM (Zhipu)", "GLM API (Zhipu Z.ai)", "glm-text"],
+  ["muse", "Muse (Meta)", "Meta Model API", "muse-text"],
 ] as const) {
   test(`AI Chat connects to ${label}, requires consent, and streams the selected model`, async ({ page }) => {
     const panel = page.getByLabel("AI Chat");
@@ -219,4 +224,36 @@ test("AI Chat fits the inspector at a narrow width with a result preview open", 
   await expect(panel.getByRole("button", { name: "Include", exact: true })).toBeInViewport();
   await expect(panel.getByRole("button", { name: "Send" })).toBeInViewport();
   expect(await panel.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(220);
+});
+
+test("AI Chat confirms the canonical custom destination before sending", async ({ page }) => {
+  const panel = page.getByLabel("AI Chat");
+  await panel.getByRole("combobox", { name: "Provider", exact: true }).selectOption("custom-openai");
+  await panel.getByLabel("Custom (OpenAI-compatible) API key", { exact: true }).fill("test-only-key");
+  const connect = panel.getByRole("button", { name: "Connect", exact: true });
+  await expect(connect).toBeDisabled();
+  await panel.getByLabel("Base URL", { exact: true }).fill("https://provider.example/v1");
+  await panel.getByLabel("Model ID (optional)", { exact: true }).fill("acme-chat");
+  await connect.click();
+  await expect(panel.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("acme-chat");
+  await expect(panel.getByText(/To: https:\/\/provider\.example\/v1\//)).toBeVisible();
+  const consent = panel.getByRole("checkbox", { name: /Allow sending messages.*https:\/\/provider\.example\/v1\// });
+  await panel.getByRole("textbox", { name: "Message", exact: true }).fill("Summarize this.");
+  const send = panel.getByRole("button", { name: "Send" });
+  await expect(send).toBeDisabled();
+  await consent.check();
+  await send.click();
+  await expect(panel.getByText("Partial more")).toBeVisible();
+});
+
+test("AI Chat can select and send to a paid OpenRouter text model", async ({ page }) => {
+  const panel = page.getByLabel("AI Chat");
+  await panel.getByRole("combobox", { name: "Provider", exact: true }).selectOption("openrouter");
+  await panel.getByLabel("OpenRouter API key", { exact: true }).fill("test-only-key");
+  await panel.getByRole("button", { name: "Connect", exact: true }).click();
+  await panel.getByRole("combobox", { name: "Model", exact: true }).selectOption("fixture/paid-text");
+  await panel.getByRole("checkbox", { name: /Allow sending messages.*OpenRouter API/ }).check();
+  await panel.getByRole("textbox", { name: "Message", exact: true }).fill("Summarize this.");
+  await panel.getByRole("button", { name: "Send" }).click();
+  await expect(panel.getByText("Partial more")).toBeVisible();
 });

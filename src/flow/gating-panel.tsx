@@ -11,6 +11,7 @@
 // this panel is the tree side of the gating UI.
 
 import * as React from "react";
+import { Button, Input } from "../ui/controls";
 import type { FlowPopulationPredicate, FlowPopulationRef } from "./sample";
 
 export interface GatingTreePanelProps {
@@ -30,8 +31,10 @@ export interface GatingTreePanelProps {
 
 function depthOf(populations: readonly FlowPopulationRef[], id: string): number {
   let depth = 0;
+  const seen = new Set<string>([id]);
   let cur = populations.find((p) => p.id === id);
-  while (cur?.parentId !== null && cur?.parentId !== undefined) {
+  while (cur?.parentId != null && !seen.has(cur.parentId)) {
+    seen.add(cur.parentId);
     depth++;
     cur = populations.find((p) => p.id === cur!.parentId);
   }
@@ -73,7 +76,7 @@ export function GatingTreePanel(props: GatingTreePanelProps): React.ReactElement
   };
   const create = () => {
     if (!newName.trim()) return;
-    const id = `pop-${Date.now().toString(36)}`;
+    const id = `pop-${crypto.randomUUID()}`;
     onCreate?.({
       id,
       name: newName.trim(),
@@ -83,14 +86,15 @@ export function GatingTreePanel(props: GatingTreePanelProps): React.ReactElement
   };
 
   return (
-    <div className="gating-tree-panel">
-      <h3>Gating tree</h3>
-      {populations.length === 0 && <p>No populations yet — draw a gate on the plot to create one.</p>}
-      <ul>
+    <section className="flex flex-col gap-2" aria-label="Gating tree">
+      <h2 className="text-regular font-semibold">Gating tree</h2>
+      {populations.length === 0 && <p className="text-secondary">Add a population to begin.</p>}
+      <ul className="flex flex-col gap-2">
         {populations.map((pop) => (
-          <li key={pop.id} style={{ marginLeft: depthOf(populations, pop.id) * 16 }}>
+          <li key={pop.id} className="flex flex-wrap items-center gap-2" style={{ marginLeft: Math.min(depthOf(populations, pop.id), 8) * 12 }}>
             <button
               type="button"
+              aria-pressed={selectedId === pop.id}
               onClick={() => onSelect?.(pop.id)}
               style={{ fontWeight: selectedId === pop.id ? "bold" : "normal" }}
             >
@@ -112,10 +116,10 @@ export function GatingTreePanel(props: GatingTreePanelProps): React.ReactElement
                 Rename
               </button>
             )}{" "}
-            {pop.parentId !== null && (
-              <button type="button" onClick={() => onDelete?.(pop.id)}>
+            {onDelete && (
+              <Button size="small" onClick={() => onDelete(pop.id)}>
                 Delete
-              </button>
+              </Button>
             )}
             {populations.length > 1 && (
               <select
@@ -136,8 +140,8 @@ export function GatingTreePanel(props: GatingTreePanelProps): React.ReactElement
           </li>
         ))}
       </ul>
-      <div>
-        <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="New population name" aria-label="New population name" />
+      <div className="flex flex-wrap items-center gap-2">
+        <Input className="max-w-56" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="New population name" aria-label="New population name" />
         <select value={newParentId} onChange={(e) => setNewParentId(e.target.value)} aria-label="Parent of the new population">
           <option value="">(root)</option>
           {populations.map((p) => (
@@ -146,10 +150,10 @@ export function GatingTreePanel(props: GatingTreePanelProps): React.ReactElement
             </option>
           ))}
         </select>
-        <button type="button" onClick={create}>
+        <Button type="button" onClick={create} disabled={!newName.trim()}>
           Add population
-        </button>
+        </Button>
       </div>
-    </div>
+    </section>
   );
 }

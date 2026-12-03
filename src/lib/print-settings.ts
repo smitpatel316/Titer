@@ -20,6 +20,9 @@ export interface PrintSettings {
   columnTitles: boolean;
   /** A line printed at the top of every page (seq 225 remainder L9). */
   headerText: string;
+  headerFileName?: boolean;
+  headerDate?: boolean;
+  headerTime?: boolean;
 }
 
 export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
@@ -52,6 +55,9 @@ export function loadPrintSettings(): PrintSettings {
       gridLines: saved.gridLines === true,
       columnTitles: saved.columnTitles === false ? false : true,
       headerText: typeof saved.headerText === "string" ? saved.headerText : "",
+      ...(saved.headerFileName === true ? { headerFileName: true } : {}),
+      ...(saved.headerDate === true ? { headerDate: true } : {}),
+      ...(saved.headerTime === true ? { headerTime: true } : {}),
     };
   } catch {
     return DEFAULT_PRINT_SETTINGS;
@@ -71,7 +77,8 @@ export function savePrintSettings(settings: PrintSettings): void {
 /** The `@page` rule for these settings, plus the content scale for print —
  *  the shell injects it into a `<style>` element, so it applies to
  *  `window.print()` from anywhere (File ▸ Print, a script's Print). */
-export function printPageCss({ paperSize, orientation, marginMm, scale, gridLines, columnTitles, headerText }: PrintSettings): string {
+export function printPageCss(settings: PrintSettings, { fileName, date = new Date() }: { fileName?: string; date?: Date } = {}): string {
+  const { paperSize, orientation, marginMm, scale, gridLines, columnTitles, headerText } = settings;
   // The print options (seq 225 remainder L9): grid lines draw the data
   // grid's cell borders (the grid marks its cells `titer-grid-cell`),
   // column titles off hides the grid's header row (`titer-grid-header`),
@@ -94,7 +101,14 @@ export function printPageCss({ paperSize, orientation, marginMm, scale, gridLine
   const extra: string[] = [];
   if (gridLines) extra.push(".titer-grid-cell { border: 1px solid #999 !important; }");
   if (!columnTitles) extra.push(".titer-grid-header { display: none !important; }");
-  const headerLine = headerText.trim().replace(/[\r\n\f]+/g, " ").replace(/[\x00-\x08\x0b\x0e-\x1f\x7f]/g, "");
+  const headerParts = [headerText];
+  if (settings.headerFileName && fileName) headerParts.push(fileName);
+  if (settings.headerDate) headerParts.push(date.toLocaleDateString());
+  if (settings.headerTime) headerParts.push(date.toLocaleTimeString());
+  const headerLine = headerParts
+    .map((part) => part.replace(/[\r\n\f]+/g, " ").replace(/[\x00-\x08\x0b\x0e-\x1f\x7f]/g, "").trim())
+    .filter(Boolean)
+    .join(" · ");
   if (headerLine) {
     const text = headerLine.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
     extra.push(`body::before { content: "${text}"; display: block; font-size: 10pt; margin-bottom: 6pt; }`);

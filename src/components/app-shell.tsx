@@ -91,6 +91,8 @@ export function AppShell() {
   const { sidebar, gallery } = useLayout();
   const [fullscreen, setFullscreen] = React.useState(false);
   React.useEffect(() => onFullscreenChange(setFullscreen), []);
+  const printPath = documentActions.filePath ?? documentActions.remote?.path;
+  const printFileName = printPath ? fileName(printPath) : documentActions.title;
   // Seq 227: the `@page` rule for the print settings (paper, orientation,
   // margins, scale), injected once and re-injected whenever Preferences
   // changes them — File ▸ Print and a script's Print both print on it.
@@ -102,12 +104,16 @@ export function AppShell() {
         style.id = "titer-print-page";
         document.head.appendChild(style);
       }
-      style.textContent = printPageCss(loadPrintSettings());
+      style.textContent = printPageCss(loadPrintSettings(), { fileName: printFileName });
     };
     apply();
     window.addEventListener(PRINT_SETTINGS_CHANGED_EVENT, apply);
-    return () => window.removeEventListener(PRINT_SETTINGS_CHANGED_EVENT, apply);
-  }, []);
+    window.addEventListener("beforeprint", apply);
+    return () => {
+      window.removeEventListener(PRINT_SETTINGS_CHANGED_EVENT, apply);
+      window.removeEventListener("beforeprint", apply);
+    };
+  }, [printFileName]);
   const hidden = HIDDEN_SIDEBAR[fullscreen ? "fullscreen" : "window"];
   const { nodes, rootOrder, childOrder, selector, closeSelector, openSelector, createTable, createGraph, setActiveNode, isDirty, openTab } =
     useProjectStore();

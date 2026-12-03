@@ -535,6 +535,9 @@ export function defaultSaveFolder(kind: "projects" | "imports" | "exports", fall
 export interface ClipboardOptions {
   includeColumnTitles: boolean;
   includeRowTitles: boolean;
+  missingValue?: string;
+  shownDigits?: boolean;
+  includeBackgroundColors?: boolean;
 }
 
 export const DEFAULT_CLIPBOARD_OPTIONS: ClipboardOptions = {
@@ -557,6 +560,9 @@ export function loadClipboardOptions(): ClipboardOptions {
     return {
       includeColumnTitles: saved.includeColumnTitles === true,
       includeRowTitles: saved.includeRowTitles === true,
+      ...(typeof saved.missingValue === "string" && saved.missingValue ? { missingValue: saved.missingValue } : {}),
+      ...(saved.shownDigits === true ? { shownDigits: true } : {}),
+      ...(saved.includeBackgroundColors === true ? { includeBackgroundColors: true } : {}),
     };
   } catch {
     return DEFAULT_CLIPBOARD_OPTIONS;

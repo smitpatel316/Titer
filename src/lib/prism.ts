@@ -18,18 +18,7 @@
 //   2. Prism `survival` tables import as Titer tableType `"survival"` —
 //      as `.pzfx` import does, and as the analysis picker expects — not
 //      `"xy"` as the pre-rebase CLI wrote.
-// D1 (single converter source of truth, decided 2026-11-12): THIS file is
-// the canonical converter. The standalone CLI (`feat/prism-converter-cli`,
-// `converter/src/prism.ts`) still carries its own copy with the two deltas
-// above unapplied — it must be migrated to import this file (a Buffer IS a
-// Uint8Array, so the CLI can pass one straight through) and then
-// `converter/src/prism.ts` + `converter/src/csv.ts` deleted, with the
-// CLI's corpus tests (510/510) + synthetic (41/41) + unit (326) re-run
-// against this file. Until that migration lands, the two copies must not
-// drift: the two deltas are pinned by tests/prism.ts (the post-rebase
-// survival-type regression check), so a drift that touches them fails the
-// suite. This file is never edited from the CLI lane, and the CLI copy is
-// never edited from here.
+// The desktop importer and the standalone converter CLI share this file.
 //
 // The field-by-field mapping lives in the vault:
 //   ~/workspace/helix-vault/Research/Prism 10 to hlx mapping.md
@@ -1591,7 +1580,7 @@ export async function convertPrism(
       const equation = (params?.content?.model?.equation?.name ?? "").trim();
       const model = NONLINEAR_MODELS[equation];
       if (!model) {
-        report.analysesUnsupported.push(`${name} (nonlinear model “${equation}” — not yet supported in Titer)`);
+        report.analysesUnsupported.push(`${name} (nonlinear model “${equation}” — Prism import mapping unavailable)`);
         continue;
       }
       const inputs = sheet.inputDataSets ?? [];
@@ -1798,7 +1787,7 @@ export async function convertPrism(
       }
       await linkAnalysisResultDatasets(sheet, analysisUid, createdNodeIds);
     } else {
-      report.analysesUnsupported.push(`${name} (${analysisClass} — not yet supported in Titer)`);
+      report.analysesUnsupported.push(`${name} (${analysisClass || "unknown analysis class"} — Prism import mapping unavailable)`);
     }
   }
 
@@ -1858,7 +1847,7 @@ export function formatReport(report: ConvertReport): string {
     `Analyses transferred: ${report.analyses.length}${report.analyses.length ? " — " + report.analyses.join(", ") : ""}`,
   ];
   if (report.analysesUnsupported.length) {
-    lines.push(`Analyses not transferred (not yet supported in Titer): ${report.analysesUnsupported.join("; ")}`);
+    lines.push(`Analyses not transferred: ${report.analysesUnsupported.join("; ")}`);
   }
   if (report.graphsNotTransferred) {
     lines.push(

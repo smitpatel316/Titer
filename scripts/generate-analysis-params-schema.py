@@ -123,12 +123,9 @@ ENUM_OVERRIDES = {
     ("friedman", "posthoc"): ARRAYS["RANK_POSTHOCS"],
     ("rm-anova", "posthoc"): POSTHOCS,
     ("two-way-anova", "posthoc"): TWO_WAY_POSTHOCS,
-    # Three-way / nested / multifactor ANOVA runners refuse every posthoc but these
-    # (types.ts ThreeWayAnovaParams / NestedAnovaParams / MultifactorAnovaParams comments) —
-    # plus "none" (no posthoc), which all three accept: nested-anova's DEFAULTS
-    # is { posthoc: "none" } and multifactor-anova falls back with `?? "none"`.
     ("three-way-anova", "posthoc"): ARRAYS["THREE_WAY_POSTHOCS"],
-    ("nested-anova", "posthoc"): ["none", "tukey", "bonferroni"],
+    ("nested-anova", "posthoc"): POSTHOCS + ["fdr"],
+    ("nested-anova", "comparisonScope"): ["all", "control", "selected"],
     ("multifactor-anova", "posthoc"): ["none", "tukey", "bonferroni"],
     # The merged `correction` PARAMS list admits every family's values (seq
     # 193 widened it for multiple-t-tests), so each family's enum is narrowed

@@ -56,13 +56,14 @@ export interface ChatEvents {
   onCancelled(): void;
 }
 
-/** A hosted connection restored from secure storage: provider, models,
- *  selected model and consent — never the stored key. The key stays in
- *  the backend; the frontend only learns that a connection exists. */
-export interface HostedRestore {
-  provider: HostedAiProviderId;
+export interface HostedConnect {
   models: string[];
+  endpoint: string | null;
   model: string | null;
+}
+
+export interface HostedRestore extends HostedConnect {
+  provider: HostedAiProviderId;
   allowHosted: boolean;
 }
 
@@ -71,7 +72,12 @@ export interface AiChatTransport {
   status(provider: "ollama-local"): Promise<OllamaStatus>;
   tags(provider: "ollama-local"): Promise<string[]>;
   show(provider: "ollama-local", model: string): Promise<string[]>;
-  connectHosted(provider: HostedAiProviderId, apiKey: string): Promise<string[]>;
+  /** `endpoint` is the generic provider's base URL only; named
+   *  providers always use their baked-in address. */
+  connectHosted(provider: HostedAiProviderId, apiKey: string, endpoint?: string, model?: string): Promise<HostedConnect>;
+  restoreHosted(): Promise<HostedRestore | null>;
+  setHostedConsent(allowed: boolean): Promise<void>;
+  setHostedModel(model: string | null): Promise<void>;
   disconnectHosted(provider: HostedAiProviderId): Promise<void>;
   restoreHosted(): Promise<HostedRestore | null>;
   setHostedConsent(allowed: boolean): Promise<void>;
@@ -82,6 +88,7 @@ export interface AiChatTransport {
     messages: ChatMessage[],
     events: ChatEvents,
     allowHosted?: boolean,
+    endpoint?: string,
   ): Promise<ChatHandle>;
 }
 

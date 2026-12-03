@@ -374,3 +374,17 @@ when reporting import results.
   wipes; restart the session if the bus dies.
 - Memory is tight (~1–3 GB free); the release build peaks during linking.
   Don't run the build and the app side by side if the box is loaded.
+
+### Scoped development checks
+
+Run `npm run gate:scope -- --list` for the available legs. For example,
+`npm run gate:scope -- types workflows converter` runs those three legs and
+stops on the first failure. When a Cargo leg is selected, the runner checks
+that Cargo is available and runs the selected native checks first.
+`TITER_HEAVY_GATE_CLAIM` can point to a shared lock-directory path (with an
+existing parent) when multiple worktrees share a machine. All participating
+worktrees must use the same absolute path. An interrupted process may leave
+the claim behind. Remove it after confirming the native run has stopped.
+
+The scope command reports which selected legs passed. Run all release
+checks on the final release candidate.

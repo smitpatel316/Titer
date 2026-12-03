@@ -6,15 +6,20 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { AiChatPanel } from "../../src/components/ai-chat-panel";
 import type { AiProviderId, HostedAiProviderId } from "../../src/lib/ai-providers";
-import type { AiChatTransport, ChatEvents, ChatHandle, ChatMessage, HostedRestore, OllamaStatus } from "../../src/lib/ollama";
+import type { AiChatTransport, ChatEvents, ChatHandle, ChatMessage, HostedConnect, HostedRestore, OllamaStatus } from "../../src/lib/ollama";
 import { AiChatProvider } from "../../src/store/use-ai-chat";
 import { ProjectProvider, useProjectStore } from "../../src/store/use-project-store";
 import "../../src/styles.css";
 
 class MockAiTransport implements AiChatTransport {
-  async connectHosted(provider: HostedAiProviderId, apiKey: string): Promise<string[]> {
+  async connectHosted(provider: HostedAiProviderId, apiKey: string, endpoint?: string, model?: string): Promise<HostedConnect> {
     if (apiKey !== "test-only-key") throw new Error("Invalid test key");
-    return [provider === "openrouter" ? "openrouter/free" : `${provider}-text`];
+    if (provider === "custom-openai") {
+      if (endpoint !== "https://provider.example/v1" || model !== "acme-chat") throw new Error("Wrong connection");
+      return { models: [model], endpoint: endpoint + "/", model };
+    }
+    const models = provider === "openrouter" ? ["openrouter/free", "fixture/paid-text"] : [`${provider}-text`];
+    return { models, endpoint: null, model: null };
   }
 
   async disconnectHosted(): Promise<void> {}
@@ -31,6 +36,7 @@ class MockAiTransport implements AiChatTransport {
       provider: "openrouter",
       models: ["openrouter/free"],
       model: "openrouter/free",
+      endpoint: null,
       allowHosted: mode === "consent",
     };
   }
@@ -56,7 +62,12 @@ class MockAiTransport implements AiChatTransport {
     _model: string,
     _messages: ChatMessage[],
     events: ChatEvents,
+    allowHosted?: boolean,
+    endpoint?: string,
   ): Promise<ChatHandle> {
+    if (_provider === "custom-openai" && (endpoint !== "https://provider.example/v1/" || _model !== "acme-chat" || !allowHosted)) {
+      throw new Error("Wrong destination, model or consent for the custom chat request");
+    }
     // Regression probe (seq 2018): a message asking for the auth failure
     // surfaces the provider's auth error instead of a generic line.
     if (_messages.some((message) => message.content.includes("auth-failure"))) {

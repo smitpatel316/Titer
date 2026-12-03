@@ -22,17 +22,25 @@ synthetic data for release testing.
   WebUI are useful references for provider selection and connection states.
   Their standalone web-app deployments would add a server and a second user
   interface to maintain for this use case.
-- **Connection and model choice.** Keep verified local Ollama as the default.
-  Add OpenAI API, Anthropic API, Gemini API, and OpenRouter through the existing Rust genai
-  client. A user supplies their own provider API key and chooses from the
-  text models returned by that provider. API access and charges follow the
-  provider's terms. Consumer ChatGPT and Claude sessions and Antigravity
-  sign-in stay in their respective apps.
-- **Credentials and routing.** Keep hosted API keys in native memory for the
-  current project window. Closing the window, disconnecting, or switching
-  providers discards the key. Native commands use fixed service URLs and typed
-  provider IDs, disable proxies and redirects, and stream over a caller-scoped
-  Tauri channel. They preserve the existing local Ollama cloud-disabled gate.
+- **Connection and model choice.** Choose verified local Ollama, OpenAI,
+  Anthropic, Gemini, OpenRouter, DeepSeek, Qwen (Alibaba Model Studio), Kimi
+  (Moonshot), GLM (Zhipu Z.ai), or Muse (Meta Model API). Hosted providers use
+  a provider API key. Select a text model from the returned catalog. On
+  OpenRouter, both free and paid text models are eligible. Model access and
+  charges depend on your provider account. Consumer ChatGPT and Claude
+  sessions and Antigravity sign-in stay in their respective apps.
+- **Custom providers.** Select **Custom (OpenAI-compatible)** and enter the
+  provider's base URL and API key. For example, use
+  `https://api.example.com/v1/` if the provider documents that address as its
+  API base. You can also enter a model ID to select it at connect time.
+  Titer requires HTTPS for remote addresses and accepts HTTP for loopback
+  servers. The provider must expose a model list and streaming chat
+  completions.
+- **Credentials and routing.** Hosted connections, model selection, and consent
+  are saved in the native application-data directory. Disconnect to remove the saved
+  connection. Named providers use fixed destinations. The custom provider
+  displays the validated URL as the destination. Native requests disable
+  proxies and redirects and preserve the local Ollama cloud-disabled gate.
 - **Data and consent.** Hosted chat requires explicit consent before sending
   text or history to the named provider. An analysis attachment is a one-turn,
   user-previewed snapshot. Clearing the chat, opening a different project, or

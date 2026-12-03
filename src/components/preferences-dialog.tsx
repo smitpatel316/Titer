@@ -404,10 +404,21 @@ export function PreferencesDialog() {
                 onChange={(v) => changeClipboardOptions({ includeRowTitles: v })}
               />
             </label>
-            <p className="text-small text-secondary">
-              A table copy pastes as plain text; with titles on, the column names head the copied cells and the row
-              titles ride beside them.
-            </p>
+            <Field label="Copy missing values as">
+              <Input
+                value={clipboardOptions.missingValue ?? ""}
+                placeholder="Blank"
+                onChange={(e) => changeClipboardOptions({ missingValue: e.target.value })}
+              />
+            </Field>
+            <label className="flex items-center justify-between gap-4 text-regular">
+              Copy shown digits instead of all digits
+              <Checkbox checked={clipboardOptions.shownDigits === true} onChange={(v) => changeClipboardOptions({ shownDigits: v })} />
+            </label>
+            <label className="flex items-center justify-between gap-4 text-regular">
+              Include cell backgrounds in rich-text paste
+              <Checkbox checked={clipboardOptions.includeBackgroundColors === true} onChange={(v) => changeClipboardOptions({ includeBackgroundColors: v })} />
+            </label>
           </Section>
 
           <Section id="appearance" activeSection={section}>
@@ -876,6 +887,18 @@ export function PreferencesDialog() {
                 onChange={(e) => changePrint({ headerText: e.target.value })}
               />
             </Field>
+            <label className="flex items-center justify-between gap-4 text-regular">
+              Include file name in header
+              <Checkbox checked={print.headerFileName === true} onChange={(v) => changePrint({ headerFileName: v })} />
+            </label>
+            <label className="flex items-center justify-between gap-4 text-regular">
+              Include date in header
+              <Checkbox checked={print.headerDate === true} onChange={(v) => changePrint({ headerDate: v })} />
+            </label>
+            <label className="flex items-center justify-between gap-4 text-regular">
+              Include time in header
+              <Checkbox checked={print.headerTime === true} onChange={(v) => changePrint({ headerTime: v })} />
+            </label>
           </Section>
         </div>
       </div>

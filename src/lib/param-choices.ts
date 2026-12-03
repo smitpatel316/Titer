@@ -102,6 +102,6 @@ export const PARAM_CHOICES: Record<string, Record<string, readonly string[]>> = 
   "rm-anova": { posthoc: POSTHOCS },
   "two-way-anova": { posthoc: THREE_WAY_POSTHOCS }, // same nine as three-way (POSTHOCS + dunnett + games-howell + fdr)
   "three-way-anova": { posthoc: THREE_WAY_POSTHOCS },
-  "nested-anova": { posthoc: ["none", "tukey", "bonferroni"] },
+  "nested-anova": { posthoc: [...POSTHOCS, "fdr"], comparisonScope: ["all", "control", "selected"] },
   "multifactor-anova": { posthoc: ["none", "tukey", "bonferroni"] },
 };

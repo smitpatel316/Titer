@@ -1126,8 +1126,24 @@ export function answersFromParams(
     }
     case "nested-t-test":
       return setAnswers(p, "two");
-    case "nested-anova":
-      return { ...setAnswers(p, "some"), posthoc: storedString(p, "posthoc") ?? "none" };
+    case "nested-anova": {
+      const posthoc = storedString(p, "posthoc") ?? "none";
+      const out: Answers = { ...setAnswers(p, "some"), posthoc };
+      if (posthoc !== "none" && posthoc !== "tukey") {
+        out.comparisonScope = storedString(p, "comparisonScope") ?? "all";
+        if (out.comparisonScope === "control") out.control = storedString(p, "control") ?? "";
+        if (out.comparisonScope === "selected") {
+          const pairs = storedStrings(p, "compared") ?? [];
+          out.compared = pairLabels(storedStrings(p, "sets") ?? setNames(table))
+            .filter(({ key }) => pairs.includes(key)).map(({ label }) => label);
+        }
+      }
+      if (posthoc === "fdr") {
+        out.fdrMethod = storedString(p, "fdrMethod") ?? "bky";
+        out.fdrQ = storedNumber(p, "fdrQ") ?? 5;
+      }
+      return out;
+    }
     case "multiple-t-tests": {
       const gaussian = storedBool(p, "gaussian");
       const correction = storedString(p, "correction") ?? "holm-sidak";
@@ -1428,11 +1444,12 @@ const withSets = <P extends object>(a: Answers, params?: P) => {
 
 /** The FDR approach's follow-ups, asked when a post-hoc is the FDR approach:
  *  which method, and at which Q (%) a comparison counts as a discovery. */
-const fdrQuestions = (a: Answers): (Question | false)[] => [
+const fdrQuestions = (a: Answers, defaultMethod: "bh" | "bky" = "bh"): (Question | false)[] => [
   a.posthoc === "fdr" &&
     choice("fdrMethod", "Which false-discovery-rate method?", [
-      ["bh", "Benjamini-Hochberg (recommended)"],
-      ["bky", "Benjamini-Krieger-Yekutieli (two-stage — more power)"],
+      ...(defaultMethod === "bky"
+        ? [["bky", "Benjamini-Krieger-Yekutieli (two-stage, recommended)"], ["bh", "Benjamini-Hochberg"]]
+        : [["bh", "Benjamini-Hochberg (recommended)"], ["bky", "Benjamini-Krieger-Yekutieli (two-stage — more power)"]]) as [string, string][],
       ["by", "Benjamini-Yekutieli (valid under any dependence)"],
     ]),
   a.posthoc === "fdr" && {
@@ -1448,10 +1465,10 @@ const fdrQuestions = (a: Answers): (Question | false)[] => [
 ];
 
 /** The FDR approach's params, from its answers (the runner's defaults when unanswered). */
-const fdrParams = (a: Answers) =>
+const fdrParams = (a: Answers, defaultMethod: "bh" | "bky" = "bh") =>
   a.posthoc === "fdr"
     ? {
-        fdrMethod: (a.fdrMethod as "bh" | "bky" | "by" | undefined) ?? "bh",
+        fdrMethod: (a.fdrMethod as "bh" | "bky" | "by" | undefined) ?? defaultMethod,
         fdrQ: (a.fdrQ as number | undefined) ?? 5,
       }
     : {};
@@ -5490,18 +5507,47 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
   },
 
   "nested-anova": {
-    questions: (_, table) => [
-      ...someSets(table, 3),
-      choice("posthoc", "Compare each pair of groups?", [
-        ["none", "No — only the overall ANOVA"],
-        ["tukey", "Yes — Tukey's multiple comparisons test"],
-        ["bonferroni", "Yes — Bonferroni-corrected comparisons"],
-      ]),
-    ],
-    finish: (a) => ({
+    questions: (a, table) => {
+      const groups = chosenSets(a) ?? setNames(table);
+      return [
+        ...someSets(table, 3),
+        choice("posthoc", "Which multiple comparisons method?", [
+          ["none", "No — only the overall ANOVA"],
+          ["tukey", "Tukey's multiple comparisons test"],
+          ["bonferroni", "Bonferroni"],
+          ["sidak", "Šídák"],
+          ["holm-sidak", "Holm–Šídák"],
+          ["lsd", "Fisher's LSD (uncorrected)"],
+          ["fdr", "False discovery rate"],
+        ]),
+        Boolean(a.posthoc && a.posthoc !== "none" && a.posthoc !== "tukey") &&
+          choice("comparisonScope", "Which groups should be compared?", [
+            ["all", "All pairs of groups"],
+            ["control", "Each group vs. a control"],
+            ["selected", "Preselected pairs of groups"],
+          ]),
+        a.comparisonScope === "control" && choice("control", "Which group is the control?", names(groups)),
+        a.comparisonScope === "selected" && {
+          id: "compared",
+          ask: "Which pairs should be compared?",
+          kind: "names",
+          options: pairLabels(groups).map(({ label }) => label),
+          min: 1,
+        },
+        ...fdrQuestions(a, "bky"),
+      ];
+    },
+    finish: (a, table) => ({
       type: "nested-anova",
       params: withSets(a, {
         posthoc: (a.posthoc as NestedAnovaParams["posthoc"] | undefined) ?? "none",
+        ...(a.comparisonScope === "control" ? { comparisonScope: "control", control: a.control as string } : {}),
+        ...(a.comparisonScope === "selected" && Array.isArray(a.compared) ? {
+          comparisonScope: "selected",
+          compared: pairLabels(chosenSets(a) ?? setNames(table))
+            .filter(({ label }) => (a.compared as string[]).includes(label)).map(({ key }) => key),
+        } : {}),
+        ...fdrParams(a, "bky"),
       }),
     }),
   },

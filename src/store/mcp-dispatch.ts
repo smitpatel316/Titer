@@ -339,7 +339,7 @@ export interface JobDeps {
     deleteLayout: NonNullable<GraphJobDeps["deleteLayout"]>;
     /** Tabs (TITER-468, surfaced seq 468). */
     getTabEntries: () => ProjectTabInfo[];
-    openTab: () => string;
+    openTab: (duplicate?: boolean) => string;
     closeTab: (tabId: string) => void;
     activateTab: (tabId: string) => void;
   };

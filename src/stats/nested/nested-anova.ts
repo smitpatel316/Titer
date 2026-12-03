@@ -1,10 +1,12 @@
 // Nested one-way ANOVA — compares three or more groups by running a one-way
 // ANOVA on the subcolumn means (one value per animal/subject), as Prism does.
-// Post-hoc comparisons reuse the ANOVA post-hoc computation on those means
-// (Tukey via TukeyHSD, Bonferroni via pairwise.t.test). Bespoke runner (not
-// ColumnTestSpec): the data are subgroup means, not columns.
+// Post-hoc comparisons reuse the ANOVA computations on those subgroup means.
+import { FDR_METHODS, NESTED_ANOVA_POSTHOCS, fdrQError } from "../types";
 import type { AnalysisOutcome, Column, ComparisonRow, NestedAnovaParams } from "../types";
 import {
+  adjustComparisonRows,
+  adjustFdrComparisonRows,
+  comparedPairs,
   describe,
   groupsSetup,
   pairIndices,
@@ -22,19 +24,19 @@ export async function runNestedAnova(
   columns: Column[],
   params: NestedAnovaParams | undefined,
 ): Promise<AnalysisOutcome> {
-  // A partial params object still runs with the missing fields defaulted
-  // (BUG-REPORT #26): `params ?? DEFAULTS` only covered a wholly missing
-  // object, so `{}` left posthoc `undefined` and the run was refused.
-  const method = ({ ...DEFAULTS, ...params }).posthoc;
-  // POSTHOCS also carries the Šídák / Holm–Šídák / LSD options other ANOVAs
-  // offer — this runner only does Tukey and Bonferroni, so refuse those here
-  // rather than silently running Bonferroni under a Šídák label.
-  if (method !== "none" && method !== "tukey" && method !== "bonferroni") {
-    return {
-      error:
-        `“${method}” multiple comparisons are not available for nested one-way ANOVA — ` +
-        `choose Tukey or Bonferroni.`,
-    };
+  const method = params?.posthoc ?? DEFAULTS.posthoc;
+  if (!NESTED_ANOVA_POSTHOCS.includes(method)) {
+    return { error: `“${method}” multiple comparisons are not available for nested one-way ANOVA.` };
+  }
+  const scope = params?.comparisonScope ?? "all";
+  if (!["all", "control", "selected"].includes(scope)) return { error: "Unknown comparison scope." };
+  if (method === "tukey" && scope !== "all") return { error: "Tukey requires all pairs of groups." };
+  const fdrMethod = params?.fdrMethod ?? "bky";
+  const fdrQ = params?.fdrQ ?? 5;
+  if (method === "fdr") {
+    if (!FDR_METHODS.includes(fdrMethod)) return { error: "Unknown false-discovery-rate method." };
+    const error = fdrQError(fdrQ);
+    if (error) return { error };
   }
   const { groups, dropped } = nestedMeans(columns);
   if (groups.length < 3) {
@@ -57,6 +59,19 @@ export async function runNestedAnova(
     };
   }
   const asGroups = groups.map((g) => ({ name: g.name, values: g.means }));
+  let pairs = pairIndices(groups.length);
+  if (method !== "none" && scope === "control") {
+    const control = groups.findIndex((group) => group.name === params?.control);
+    if (control < 0) return { error: "Choose a control group included in the analysis." };
+    pairs = pairs.filter(([i, j]) => i === control || j === control);
+  }
+  if (method !== "none" && scope === "selected") {
+    if (!params?.compared?.length) return { error: "Choose at least one pair to compare." };
+    pairs = comparedPairs(groups, params.compared);
+    if (pairs.length !== new Set(params.compared).size) {
+      return { error: "Each selected comparison must identify a distinct pair of included groups." };
+    }
+  }
   // Centered first: aov's QR on values alike in their first digits (1000000000000.4…)
   // loses the differences between groups — at 1e13 scale the uncentered F reads
   // 69.119 against the exact 68.981. The centered fit is the same ANOVA
@@ -78,7 +93,7 @@ export async function runNestedAnova(
     const ph =
       method === "tukey"
         ? tukeyPosthocStatements(groups.length, "aov(I(v-mean(v))~gr)")
-        : pairwisePosthocStatements(groups.length, `pairwise.t.test(I(v-mean(v)),gr,p.adjust.method="bonferroni")$p.value`);
+        : pairwisePosthocStatements(groups.length, `pairwise.t.test(I(v-mean(v)),gr,p.adjust.method="none")$p.value`);
     code = `${setup};${ph.setup};c(${mainNames},${ph.assign})`;
   }
   const v = await evalNamedVector(code);
@@ -87,17 +102,29 @@ export async function runNestedAnova(
   // scale (~6.5e-4 off on nestedBig), while describe()'s diff(i, j) —
   // the difference of the grand-mean-centered means — is exact
   // (BUG-REPORT #114).
-  const pairs = pairIndices(groups.length);
   const { groups: described, diff } = await describe(asGroups, pairs);
-  const label = posthocOf({ posthoc: method });
-  const comparisons: ComparisonRow[] | undefined = label
+  const fdrNames = {
+    bh: "Benjamini-Hochberg",
+    bky: "Benjamini-Krieger-Yekutieli (two-stage)",
+    by: "Benjamini-Yekutieli",
+  };
+  const label = method === "fdr" ? `FDR approach (${fdrNames[fdrMethod]}, Q = ${fdrQ}%)` : posthocOf({ posthoc: method });
+  let comparisons: ComparisonRow[] | undefined = label
     ? pairs.map(([i, j]) => ({
         group1: described[i].name,
         group2: described[j].name,
         diff: diff(i, j),
-        p: v[`p_${i}_${j}`],
+        p: v[`p_${i}_${j}`] ?? null,
       }))
     : undefined;
+  if (comparisons) {
+    if (method === "sidak" || method === "holm-sidak") comparisons = adjustComparisonRows(comparisons, method);
+    if (method === "fdr") comparisons = adjustFdrComparisonRows(comparisons, fdrMethod, fdrQ);
+    if (method === "bonferroni") {
+      const count = comparisons.filter(({ p }) => p !== null).length;
+      comparisons = comparisons.map((row) => ({ ...row, p: row.p === null ? null : Math.min(1, count * row.p) }));
+    }
+  }
   return {
     testType: "nested-anova",
     stats: [

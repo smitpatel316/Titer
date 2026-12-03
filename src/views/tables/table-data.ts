@@ -11,12 +11,11 @@
 // store/references.ts.)
 import type { LinkedPaste, RowGroup, TableData, TableErrorFormat, TableType } from "../../store/types";
 import type { TableMove } from "../../store/references";
-import type { CellBackgroundColor } from "../../lib/cell-colors";
+import { CELL_BACKGROUND_HEX, cellBackgroundKey, isCellBackgroundColor, type CellBackgroundColor } from "../../lib/cell-colors";
 import { tableErrorFormat } from "../../store/types";
 import { isXColumnFormat, sameConversion, type XColumnFormat, type XConversion } from "../../lib/date-time";
 import { renameCalculatedReferences, renameCalculatedReferencesMany } from "../../lib/calcvars";
-import { normalizeDecimalInput, setDecimalPlaces, type DecimalSeparator } from "../../lib/decimal-format";
-import { parseCell } from "../../lib/numeric";
+import { formatDecimalCell, normalizeDecimalInput, setDecimalPlaces, type DecimalSeparator } from "../../lib/decimal-format";
 import { loadClipboardOptions, type ClipboardOptions } from "../../lib/preferences";
 import { seriesKeyOf, groupRuns } from "../../lib/columns";
 import { isGrouped, isNested, leadOf } from "../../lib/dataset";
@@ -1596,12 +1595,16 @@ export function copiedCellsFor(text: string, html: string | null): string | null
   return lastCopy.text === text && lastCopy.html === html ? lastCopy.cells : null;
 }
 
-/** Stored cells of `range` as tab-separated text, the format Excel and Numbers exchange.
- *  Values keep full precision — a decimal-places setting never rounds them — and
- *  numeric cells take the decimal separator. The clipboard options (seq 225
- *  remainder L10) add a header line of column titles above the cells, and the
- *  row titles beside them when the selection starts past column 0; both are
- *  off by default, so a plain call copies exactly as before. */
+/** The external clipboard representations share values and numeric formatting. */
+function clipboardCell(data: TableData, row: number, col: number, separator: DecimalSeparator, options: ClipboardOptions): string {
+  const value = data.rows[row]?.[col] ?? null;
+  if (col > 0 && (value === null || value === "")) return options.missingValue ?? "";
+  const places = options.shownDigits && col > 0 ? data.decimals?.[data.columns[col]] : undefined;
+  return formatDecimalCell(value, places, separator);
+}
+
+/** Stored cells of `range` as TSV. Clipboard preferences can add titles,
+ *  a missing-value marker and shown precision to the exported text. */
 export function toTSV(
   data: TableData,
   range: Range,
@@ -1609,10 +1612,7 @@ export function toTSV(
   options: ClipboardOptions = loadClipboardOptions(),
 ): string {
   const lines: string[] = [];
-  const quote = (shown: string) => (/[\t\n"]/.test(shown) ? `"${shown.replace(/"/g, '""')}"` : shown);
-  // Numeric cells take the decimal separator — the row-title cell (column 0)
-  // included (bug 129: it used to go out raw, disagreeing with toHTMLTable).
-  const shown = (v: string) => (v !== "" && separator === "," && parseCell(v) !== null ? v.replace(".", ",") : v);
+  const quote = (shown: string) => (/[\t\r\n"]/.test(shown) ? `"${shown.replace(/"/g, '""')}"` : shown);
   if (options.includeColumnTitles) {
     const head: string[] = [];
     for (let c = range.c0; c <= Math.min(range.c1, data.columns.length - 1); c++) {
@@ -1624,10 +1624,9 @@ export function toTSV(
   }
   for (let r = range.r0; r <= Math.min(range.r1, data.rows.length - 1); r++) {
     const cells: string[] = [];
-    if (options.includeRowTitles && range.c0 > 0) cells.push(quote(shown(data.rows[r]?.[0] ?? "")));
+    if (options.includeRowTitles && range.c0 > 0) cells.push(quote(clipboardCell(data, r, 0, separator, options)));
     for (let c = range.c0; c <= Math.min(range.c1, data.columns.length - 1); c++) {
-      const v = data.rows[r]?.[c] ?? "";
-      cells.push(quote(shown(v)));
+      cells.push(quote(clipboardCell(data, r, c, separator, options)));
     }
     lines.push(cells.join("\t"));
   }
@@ -1647,10 +1646,8 @@ function columnTitleForCopy(data: TableData, c: number, name: string): string {
  *  column-titles option on, the header row carries the copied columns'
  *  names, exactly as the grid shows them (a grouped sub-column shows only
  *  its part after the group prefix); with it off there is no header row
- *  (bug 129). The cells match the TSV form — full precision, decimal
- *  separator applied — and names and values are HTML-escaped. The
- *  plain-text TSV form stays the primary copy; this rides alongside it on
- *  the clipboard. */
+ *  (bug 129). The cells match the TSV values and can also carry cell
+ *  background colors. Names and values are HTML-escaped. */
 export function toHTMLTable(
   data: TableData,
   range: Range,
@@ -1658,11 +1655,12 @@ export function toHTMLTable(
   options: ClipboardOptions = loadClipboardOptions(),
 ): string {
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const shown = (v: string) => (v !== "" && separator === "," && parseCell(v) !== null ? v.replace(".", ",") : v);
+  const cell = (r: number, c: number) => {
+    const color = options.includeBackgroundColors ? data.cellBackgrounds?.[cellBackgroundKey(r, c)] : undefined;
+    const style = isCellBackgroundColor(color) ? ` style="background-color: ${CELL_BACKGROUND_HEX[color]}"` : "";
+    return `<td${style}>${esc(clipboardCell(data, r, c, separator, options))}</td>`;
+  };
   const c1 = Math.min(range.c1, data.columns.length - 1);
-  const nested = isNested(data);
-  const grouped = isGrouped(data) || nested;
-  const lead = leadOf(data);
   // The header row follows the column-titles option (bug 129): with it off
   // there is no <thead> at all, so an external paste gets no titles —
   // matching the TSV form, which omits the header line too. The row-titles
@@ -1673,15 +1671,13 @@ export function toHTMLTable(
   if (options.includeRowTitles && range.c0 > 0) head.push("<th></th>");
   for (let c = range.c0; c <= c1; c++) {
     const name = data.columns[c] ?? "";
-    const shownName =
-      grouped && c >= lead ? name.slice((nested ? name.lastIndexOf(":") : name.indexOf(":")) + 1) : name;
-    head.push(`<th>${esc(shownName)}</th>`);
+    head.push(`<th>${esc(columnTitleForCopy(data, c, name))}</th>`);
   }
   const rows: string[] = [];
   for (let r = range.r0; r <= Math.min(range.r1, data.rows.length - 1); r++) {
     const cells: string[] = [];
-    if (options.includeRowTitles && range.c0 > 0) cells.push(`<td>${esc(shown(data.rows[r]?.[0] ?? ""))}</td>`);
-    for (let c = range.c0; c <= c1; c++) cells.push(`<td>${esc(shown(data.rows[r]?.[c] ?? ""))}</td>`);
+    if (options.includeRowTitles && range.c0 > 0) cells.push(cell(r, 0));
+    for (let c = range.c0; c <= c1; c++) cells.push(cell(r, c));
     rows.push(`<tr>${cells.join("")}</tr>`);
   }
   const thead = options.includeColumnTitles ? `<thead><tr>${head.join("")}</tr></thead>` : "";

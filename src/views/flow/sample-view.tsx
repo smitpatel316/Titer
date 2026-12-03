@@ -3,40 +3,20 @@
 // themselves are never listed — they live in the event store, and a sheet
 // that printed them would be a second copy of the data.
 import * as React from "react";
-import { Button } from "../../ui/controls";
-import { useProjectActions } from "../../store/use-project-store";
+import { Button, Input } from "../../ui/controls";
+import { useProjectActions, useProjectStore } from "../../store/use-project-store";
 import type { ProjectNode } from "../../store/types";
 import { FLOW_GRAPH_OPTIONS } from "../graphs";
 import { isFlowEnabled, subscribeFlowEnabled } from "../../flow/feature-flag";
 import { exportFcs, fcsExportFileName } from "../../flow/fcs-export";
 import { listSamples } from "../../flow/store";
-import { pickSavePath } from "../../native";
-import { readFlowSample, type FlowPopulationPredicate } from "../../flow/sample";
-
-/** One gate, in words. */
-function describePredicate(p: FlowPopulationPredicate): string {
-  switch (p.kind) {
-    case "range":
-      return `${p.param} in [${p.min ?? "−∞"}, ${p.max ?? "∞"})`;
-    case "rect":
-      return `${p.xParam} × ${p.yParam} box [${p.xMin}, ${p.xMax}] × [${p.yMin}, ${p.yMax}]`;
-    case "polygon":
-      return `${p.xParam} × ${p.yParam} polygon (${p.vertices.length} vertices)`;
-    case "ellipse":
-      return `${p.xParam} × ${p.yParam} ellipse at (${p.cx}, ${p.cy})`;
-    case "quadrant":
-      return `${p.xParam} × ${p.yParam} ${p.quadrant}`;
-    case "boolean":
-      return `${p.op}(${p.populationIds.join(", ")})`;
-  }
-}
+import { confirmDelete, pickSavePath } from "../../native";
+import { readFlowSample, type FlowPopulationRef, type FlowSampleRef } from "../../flow/sample";
+import { GatingTreePanel } from "../../flow/gating-panel";
+import { createPopulation, deletePopulation, renamePopulation, reparentPopulation, setPopulationPredicate, validateGatingTree } from "../../flow/gating";
 
 export function SampleView({ node }: { node: ProjectNode }) {
-  const { createGraph, openSelector } = useProjectActions();
   const ref = readFlowSample(node.flowSample);
-  // The toggle lives in Preferences; read live, so a flip elsewhere is
-  // reflected here.
-  const flowOn = React.useSyncExternalStore(subscribeFlowEnabled, isFlowEnabled, isFlowEnabled);
   if (!ref) {
     return (
       <div className="flex flex-col gap-2 p-6">
@@ -45,12 +25,34 @@ export function SampleView({ node }: { node: ProjectNode }) {
       </div>
     );
   }
+  return <FlowSampleSheet key={node.id} nodeId={node.id} sample={ref} />;
+}
+
+function FlowSampleSheet({ nodeId, sample: ref }: { nodeId: string; sample: FlowSampleRef }) {
+  const { createGraph, openSelector, updateFlowSampleGating } = useProjectActions();
+  const { get } = useProjectStore();
+  const flowOn = React.useSyncExternalStore(subscribeFlowEnabled, isFlowEnabled, isFlowEnabled);
   const loaded = listSamples().includes(ref.sampleId);
   const populations = ref.gating?.populations ?? [];
   // FCS export (seq 635): the gated population to write, or the whole
   // sample — the file name follows the choice.
   const [exportPopulationId, setExportPopulationId] = React.useState("");
   const [exportNote, setExportNote] = React.useState<string | null>(null);
+  const [gateError, setGateError] = React.useState<string | null>(null);
+  const selectedPopulation = populations.find((population) => population.id === exportPopulationId);
+  const editTree = (change: (tree: readonly FlowPopulationRef[]) => FlowPopulationRef[]) => {
+    const current = readFlowSample(get().nodes[nodeId]?.flowSample);
+    if (!current) return;
+    try {
+      const next = change(current.gating?.populations ?? []);
+      validateGatingTree(next);
+      updateFlowSampleGating(nodeId, { populations: next });
+      setGateError(null);
+      if (!next.some((population) => population.id === exportPopulationId)) setExportPopulationId("");
+    } catch (error) {
+      setGateError(error instanceof Error ? error.message : String(error));
+    }
+  };
   const doExportFcs = async () => {
     const population = populations.find((p) => p.id === exportPopulationId) ?? null;
     const suggested = fcsExportFileName(ref.name, population?.name ?? null);
@@ -100,21 +102,36 @@ export function SampleView({ node }: { node: ProjectNode }) {
           ))}
         </div>
       </div>
-      <div className="flex flex-col gap-2">
-        <h2 className="text-regular font-semibold">Populations</h2>
-        {populations.length === 0 ? (
-          <p className="text-regular text-secondary">No gated populations yet — the whole sample is the root.</p>
-        ) : (
-          <div className="flex flex-col gap-1">
-            {populations.map((p) => (
-              <p key={p.id} className="text-regular">
-                {p.name}
-                {p.predicate ? <span className="text-secondary"> · {describePredicate(p.predicate)}</span> : null}
-              </p>
-            ))}
-          </div>
-        )}
-      </div>
+      {flowOn && (
+        <div className="flex flex-col gap-2">
+          <GatingTreePanel
+            populations={populations}
+            selectedId={exportPopulationId}
+            onSelect={setExportPopulationId}
+            onCreate={(population) => editTree((tree) => createPopulation(tree, population))}
+            onRename={(id, name) => editTree((tree) => renamePopulation(tree, id, name))}
+            onReparent={(id, parentId) => editTree((tree) => reparentPopulation(tree, id, parentId))}
+            onDelete={async (id) => {
+              if (await confirmDelete("Delete population?", "Its descendants will also be deleted.")) {
+                editTree((tree) => deletePopulation(tree, id));
+              }
+            }}
+          />
+          {selectedPopulation && (!selectedPopulation.predicate || selectedPopulation.predicate.kind === "range") && (
+            <RangeGateEditor
+              key={selectedPopulation.id + JSON.stringify(selectedPopulation.predicate)}
+              parameters={ref.parameters}
+              population={selectedPopulation}
+              onSave={(param, min, max) => editTree((tree) => setPopulationPredicate(
+                tree,
+                selectedPopulation.id,
+                { kind: "range", param, min, max },
+              ))}
+            />
+          )}
+          {gateError && <p role="alert" className="text-regular text-support-orange">{gateError}</p>}
+        </div>
+      )}
       <div className="flex flex-col gap-2">
         <h2 className="text-regular font-semibold">Export</h2>
         {flowOn ? (
@@ -122,7 +139,7 @@ export function SampleView({ node }: { node: ProjectNode }) {
             <div className="flex flex-wrap items-center gap-2">
               <select
                 className="text-regular"
-                value={exportPopulationId}
+                value={selectedPopulation?.id ?? ""}
                 onChange={(e) => setExportPopulationId(e.target.value)}
                 aria-label="Population to export"
               >
@@ -150,13 +167,13 @@ export function SampleView({ node }: { node: ProjectNode }) {
         {flowOn ? (
           <div className="flex flex-wrap gap-2">
             {FLOW_GRAPH_OPTIONS.map((o) => (
-              <Button key={o.value} variant="ghost" onClick={() => void createGraph(node.id, o.value)}>
+              <Button key={o.value} variant="ghost" onClick={() => void createGraph(nodeId, o.value)}>
                 {o.label}
               </Button>
             ))}
             <Button
               variant="ghost"
-              onClick={() => openSelector({ kind: "new-graph", tableId: node.id })}
+              onClick={() => openSelector({ kind: "new-graph", tableId: nodeId })}
             >
               New Graph…
             </Button>
@@ -168,5 +185,45 @@ export function SampleView({ node }: { node: ProjectNode }) {
         )}
       </div>
     </div>
+  );
+}
+
+function RangeGateEditor({ parameters, population, onSave }: {
+  parameters: FlowSampleRef["parameters"];
+  population: FlowPopulationRef;
+  onSave: (param: string, min: number | undefined, max: number | undefined) => void;
+}) {
+  const range = population.predicate?.kind === "range" ? population.predicate : undefined;
+  const [param, setParam] = React.useState(range?.param ?? parameters[0]?.name ?? "");
+  const [lower, setLower] = React.useState(range?.min?.toString() ?? "");
+  const [upper, setUpper] = React.useState(range?.max?.toString() ?? "");
+  const min = lower === "" ? undefined : Number(lower);
+  const max = upper === "" ? undefined : Number(upper);
+  const valid = parameters.some((parameter) => parameter.name === param)
+    && (min !== undefined || max !== undefined)
+    && (min === undefined || Number.isFinite(min))
+    && (max === undefined || Number.isFinite(max))
+    && (min === undefined || max === undefined || min < max);
+  return (
+    <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+      event.preventDefault();
+      if (valid) onSave(param, min, max);
+    }}>
+      <label className="grid gap-1 text-small">
+        Gate parameter
+        <select value={param} onChange={(event) => setParam(event.target.value)}>
+          {parameters.map(({ name }) => <option key={name}>{name}</option>)}
+        </select>
+      </label>
+      <label className="grid w-24 gap-1 text-small">
+        Minimum
+        <Input type="number" step="any" value={lower} onChange={(event) => setLower(event.target.value)} />
+      </label>
+      <label className="grid w-24 gap-1 text-small">
+        Maximum
+        <Input type="number" step="any" value={upper} onChange={(event) => setUpper(event.target.value)} />
+      </label>
+      <Button type="submit" disabled={!valid}>Save range gate</Button>
+    </form>
   );
 }

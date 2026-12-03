@@ -462,6 +462,7 @@ const PARAMS = {
   // The FDR approach after an ANOVA (seq 192): which method, and at which Q
   // (%) a comparison counts as a discovery — same 0.01–50 range as ROUT's Q.
   // `posthocScope` splits a three-way interaction term into simple effects.
+  comparisonScope: ["all", "control", "selected"],
   fdrMethod: FDR_METHODS, fdrQ: FDR_Q, posthocScope: THREE_WAY_POSTHOC_SCOPES,
   truth: "name", score: "name", positive: "name-or-number",
   time: "name", status: "name", covariates: "names", stratifyBy: "name", ties: ["efron", "breslow", "exact"], interval: ["wald", "profile"],
@@ -1314,7 +1315,7 @@ export const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey[]> = {
   "three-way-anova": ["posthoc", "posthocTerm", "effectSizes", "posthocScope", "control", "fdrMethod", "fdrQ", "sets"],
   "multiple-t-tests": ["paired", "gaussian", "pooledSd", "correction", "q", "sets"],
   "nested-t-test": ["sets"],
-  "nested-anova": ["posthoc", "sets"],
+  "nested-anova": ["posthoc", "sets", "comparisonScope", "control", "compared", "fdrMethod", "fdrQ"],
   "correlation-matrix": ["method", "effectSizes", "sets"],
   "multiple-regression": ["dependent", "predictors", "sets"],
   "multifactor-anova": ["response", "factors", "posthoc", "posthocTerm", "sets"],

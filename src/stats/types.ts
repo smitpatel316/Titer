@@ -1298,12 +1298,16 @@ export interface MultifactorAnovaParams {
   posthocTerm?: string;
 }
 
-/** Params for "nested-anova" on a Nested table: optional post-hoc pairwise
- *  comparisons between groups, on the subcolumn means — Tukey or Bonferroni only;
- *  the Šídák / Holm–Šídák / LSD options in POSTHOCS are not offered here, and the
- *  runner refuses them rather than silently running Bonferroni. */
+export const NESTED_ANOVA_POSTHOCS = [...POSTHOCS, "fdr"] as const;
+
+/** Post-hoc comparisons between groups on the subcolumn means. */
 export interface NestedAnovaParams {
-  posthoc: (typeof POSTHOCS)[number];
+  posthoc: (typeof NESTED_ANOVA_POSTHOCS)[number];
+  comparisonScope?: "all" | "control" | "selected";
+  control?: string;
+  compared?: string[];
+  fdrMethod?: (typeof FDR_METHODS)[number];
+  fdrQ?: number;
 }
 
 /** Params for "multiple-t-tests": a per-row t test (or Wilcoxon/Mann-Whitney)

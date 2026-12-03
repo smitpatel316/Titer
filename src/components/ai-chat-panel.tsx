@@ -21,7 +21,7 @@ import {
 } from "@assistant-ui/react";
 import { ChatCircleDotsIcon, PaperclipIcon, PaperPlaneTiltIcon, StopIcon, TrashIcon } from "@phosphor-icons/react";
 import { Button, cn, IconButton, Input, Select } from "../ui/controls";
-import { AI_CHAT_PROVIDERS, type AiProviderId, type HostedAiProviderId } from "../lib/ai-providers";
+import { AI_CHAT_PROVIDERS, type AiProviderId, type KeyPageAiProviderId } from "../lib/ai-providers";
 import { buildResultSnapshot, type ResultSnapshot } from "../lib/ai-chat-snapshot";
 import { OLLAMA_MIN_VERSION } from "../lib/ollama";
 import type { AiChatMessage } from "../lib/ai-chat-session";
@@ -57,6 +57,7 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
 
   const snapshot = activeNode && !chat.attachment && !preview ? buildResultSnapshot(activeNode) : null;
   const provider = AI_CHAT_PROVIDERS[chat.provider];
+  const destination = chat.endpoint ?? provider.destination;
   const connected = chat.connection === "local" || chat.connection === "hosted";
   const sendBlock = !connected
     ? "Connect a provider"
@@ -154,7 +155,7 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
               >
                 <p className="text-strong">Result summary</p>
                 <p className="text-small text-secondary">
-                  Include this text with your next message to {provider.destination}.
+                  Include this text with your next message to {destination}.
                 </p>
                 <pre className="max-h-28 overflow-y-auto rounded-md bg-control px-2 py-1.5 text-small whitespace-pre-wrap [overflow-wrap:anywhere] select-text">
                   {preview.text}
@@ -175,6 +176,9 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
                 </div>
               </div>
             ) : null}
+            {chat.provider === "custom-openai" && chat.endpoint && (
+              <p className="text-small text-secondary [overflow-wrap:anywhere]">To: {chat.endpoint}</p>
+            )}
             <ComposerPrimitive.Root className="flex min-w-0 flex-col rounded-lg border border-separator focus-within:border-accent">
               <ComposerPrimitive.Input
                 ref={composerInput}
@@ -322,7 +326,12 @@ const providerKeyLink = {
   anthropic: "anthropic-api-key",
   gemini: "gemini-api-key",
   openrouter: "openrouter-api-key",
-} as const satisfies Record<HostedAiProviderId, Parameters<typeof openLink>[0]>;
+  deepseek: "deepseek-api-key",
+  qwen: "qwen-api-key",
+  kimi: "kimi-api-key",
+  glm: "glm-api-key",
+  muse: "muse-api-key",
+} as const satisfies Record<KeyPageAiProviderId, Parameters<typeof openLink>[0]>;
 
 const providerOptions = Object.entries(AI_CHAT_PROVIDERS).map(([value, provider]) => ({
   value: value as AiProviderId,
@@ -340,10 +349,14 @@ const helpLink = "self-start text-small text-accent underline underline-offset-2
 
 function ProviderConnection({ chat, connected }: { chat: AiChatContextValue; connected: boolean }) {
   const [apiKey, setApiKey] = React.useState("");
+  const [endpoint, setEndpoint] = React.useState("");
+  const [modelId, setModelId] = React.useState("");
   const provider = AI_CHAT_PROVIDERS[chat.provider];
+  const custom = chat.provider === "custom-openai";
+  const destination = chat.endpoint ?? provider.destination;
   const local = chat.provider === "ollama-local";
   const checking = chat.connection === "checking";
-  const keyLink = chat.provider === "ollama-local" ? null : providerKeyLink[chat.provider];
+  const keyLink = chat.provider === "ollama-local" || chat.provider === "custom-openai" ? null : providerKeyLink[chat.provider];
   const localStatus =
     chat.connection === "unavailable" ||
     chat.connection === "cloud-enabled" ||
@@ -377,7 +390,12 @@ function ProviderConnection({ chat, connected }: { chat: AiChatContextValue; con
           value={chat.provider}
           options={providerOptions}
           disabled={checking || chat.pending}
-          onChange={chat.selectProvider}
+          onChange={(provider) => {
+            setApiKey("");
+            setEndpoint("");
+            setModelId("");
+            chat.selectProvider(provider);
+          }}
         />
       </label>
       {connected ? (
@@ -407,10 +425,7 @@ function ProviderConnection({ chat, connected }: { chat: AiChatContextValue; con
                 disabled={chat.pending}
                 onChange={(event) => chat.setAllowHosted(event.target.checked)}
               />
-              Allow sending messages and conversation history to {provider.destination}.{" "}
-              {chat.provider === "openrouter"
-                ? "Free models only. Provider privacy policies and limits apply."
-                : "API charges and provider privacy policies apply."}
+              Allow sending messages and conversation history to {destination}. API charges and provider privacy policies apply.
             </label>
           )}
           {chat.messages.length > 0 && (
@@ -435,11 +450,23 @@ function ProviderConnection({ chat, connected }: { chat: AiChatContextValue; con
           onSubmit={(event) => {
             event.preventDefault();
             const key = apiKey.trim();
-            if (!key || checking) return;
+            if (!key || checking || (custom && !endpoint.trim())) return;
             setApiKey("");
-            void chat.connect(key);
+            void chat.connect(key, custom ? endpoint.trim() : undefined, custom ? modelId.trim() || undefined : undefined);
           }}
         >
+          {custom && <>
+            <label className="flex flex-col gap-1 text-small">
+              Base URL
+              <Input type="url" autoComplete="off" spellCheck={false} placeholder="https://api.example.com/v1/"
+                value={endpoint} disabled={checking} onChange={(event) => setEndpoint(event.currentTarget.value)} />
+            </label>
+            <label className="flex flex-col gap-1 text-small">
+              Model ID (optional)
+              <Input autoComplete="off" spellCheck={false} value={modelId} disabled={checking}
+                onChange={(event) => setModelId(event.currentTarget.value)} />
+            </label>
+          </>}
           <div className="flex gap-2">
             <Input
               aria-label={`${provider.label} API key`}
@@ -451,7 +478,7 @@ function ProviderConnection({ chat, connected }: { chat: AiChatContextValue; con
               disabled={checking}
               onChange={(event) => setApiKey(event.target.value)}
             />
-            <Button type="submit" disabled={checking || !apiKey.trim()}>
+            <Button type="submit" disabled={checking || !apiKey.trim() || (custom && !endpoint.trim())}>
               Connect
             </Button>
           </div>
@@ -461,7 +488,7 @@ function ProviderConnection({ chat, connected }: { chat: AiChatContextValue; con
             </button>
           )}
           <p className="text-small text-secondary">
-            The key is stored in your OS keychain and reconnects automatically until you disconnect.
+            The key is saved in this app’s data folder so the connection can be restored when you reopen Titer.
           </p>
         </form>
       )}

@@ -2,10 +2,9 @@
 //
 // Display-only: a column's setting says how many decimals the grid shows
 // for its numbers; the stored values keep full precision, and the focused
-// cell expands to them. Analyses, graphs, export and copy always use the
-// full stored precision — only the rendered text is rounded, and only the
-// decimal separator (period/comma, a per-Mac preference) changes what
-// leaves the app as text.
+// cell expands to them. Analyses, graphs and export use full stored
+// precision. Clipboard text uses full precision by default and can use
+// the displayed decimal places when enabled in Preferences.
 //
 // The setting lives on the column, keyed by column name like `widths`, so
 // it follows a rename and goes with a deleted column, and survives a .hlx
