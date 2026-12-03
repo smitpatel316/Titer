@@ -365,12 +365,18 @@ impl ChatToolRunner {
     /// Dispatch one tool call and return (ok, result text). The call is
     /// pinned to the chat window's project: `project_id` is always the
     /// window label, so a tool never acts on a different open project.
+    /// Non-object arguments (a non-conforming model emission — every
+    /// tool schema declares type object) are replaced by the pin alone
+    /// rather than dispatched with no arguments, which would resolve
+    /// to the most recently published project instead of this window's.
     /// A tool-level error comes back as ok=false with the error text —
     /// a tool error never fails the whole reply.
     pub async fn call(&mut self, name: &str, args: serde_json::Value, window_label: &str) -> (bool, String) {
         let mut args = args;
         if let Some(obj) = args.as_object_mut() {
             obj.insert("project_id".to_string(), serde_json::Value::String(window_label.to_string()));
+        } else {
+            args = serde_json::json!({ "project_id": window_label });
         }
         let arguments = args.as_object().cloned();
         let id = self.next_request_id;
