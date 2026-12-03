@@ -301,8 +301,17 @@ export class AiChatSession {
       return;
     }
     const history: ChatMessage[] = this.messages
-      .filter((message) => message.content.length > 0)
-      .map(({ role, content }) => ({ role, content }));
+      .map((message) => {
+        // A tool-call-only reply has no text: the filter below would
+        // drop the whole turn, and the next request would hide that
+        // tools ran. Rebuild the turn from its activity rows — tool,
+        // summary, outcome — as bracketed assistant text instead.
+        if (message.content.length === 0 && (message.toolCalls?.length ?? 0) > 0) {
+          return { role: message.role, content: this.toolCallRecord(message.toolCalls ?? []) };
+        }
+        return { role: message.role, content: message.content };
+      })
+      .filter((message) => message.content.length > 0);
     const payload = buildChatPayload(model, history, text, this.attachment?.text ?? null, this.provider);
     this.attachment = null;
     const seq = ++this.requestSeq;
@@ -446,6 +455,20 @@ export class AiChatSession {
 
   private isCurrent(seq: number, key: string): boolean {
     return seq === this.activeRequest && key === this.projectKey;
+  }
+
+  /** A text record of a tool-call-only reply, for the next turn's
+   *  history: what ran and how it ended, from the activity rows. A
+   *  lossy paraphrase, not the structured tool history — that needs
+   *  the backend to own the transcript — but ordinary non-empty
+   *  assistant text, so every provider accepts it and the model sees
+   *  its prior tool use instead of a dropped turn. */
+  private toolCallRecord(calls: AiChatToolCall[]): string {
+    const rows = calls.map((call) => {
+      const outcome = call.resultSummary === undefined ? "" : `: ${call.resultSummary}`;
+      return `${call.name} — ${call.summary} (${call.status}${outcome})`;
+    });
+    return `[Used tools: ${rows.join("; ")}]`;
   }
 
   /** Replace the last assistant message's tool calls with the result of
