@@ -458,7 +458,10 @@ async function verifyFile(fileName: string): Promise<void> {
     }>(`analyses/${analysisUid}/sheet.json`).catch(() => null);
     if (!sheet) continue;
     const name = plainTitle(sheet.title) || plainTitle(titles[analysisUid]?.title) || "Imported analysis";
-    const params = await json<{ analysisClass?: string; content?: { model?: { equation?: { name?: string } } } }>(
+    const params = await json<{
+      analysisClass?: string;
+      content?: { model?: { equation?: { name?: string }; constraints?: Record<string, { type?: string; value?: number }> } };
+    }>(
       `analyses/${analysisUid}/parameters.json`,
     ).catch(() => null);
     const analysisClass = sheet.analysisClass ?? params?.analysisClass ?? "";
@@ -467,7 +470,10 @@ async function verifyFile(fileName: string): Promise<void> {
     const inputConverted = inputTable !== undefined && converted.includes(inputTable.title);
     if (analysisClass === "NONLINEAR_REGRESSION") {
       const equation = (params?.content?.model?.equation?.name ?? "").trim();
-      const model = NONLINEAR_MODEL_BY_EQUATION[equation];
+      const constraints = params?.content?.model?.constraints ?? {};
+      const origin = equation === "Line through point (X0, Y0)" &&
+        ["X0", "Y0"].every((axis) => constraints[axis]?.type === "CONST" && constraints[axis]?.value === 0);
+      const model = origin ? "line-through-origin" : NONLINEAR_MODEL_BY_EQUATION[equation];
       if (model !== undefined) {
         // A mapped equation converts onto its input table — one node per
         // input dataset, carrying the mapped Titer model.

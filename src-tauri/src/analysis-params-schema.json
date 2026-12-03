@@ -2007,14 +2007,14 @@
         "type": "object",
         "value_shape": "object mapping a column name to a number",
         "required": false,
-        "description": "Parameter name -> fixed value (the parameter is held constant, not fitted). nls models only."
+        "description": "Parameter name -> fixed value. Supported by nls models and a line through the origin."
       },
       {
         "name": "bounds",
         "type": "object",
-        "value_shape": "object mapping a name to a [low, high] number pair",
+        "value_shape": "object mapping a name to [low, high] bounds, with null for an open endpoint",
         "required": false,
-        "description": "Parameter name -> [lower, upper] bounds (nls models only, via algorithm=\"port\"). A parameter cannot be both fixed and bounded."
+        "description": "Parameter name -> [lower, upper] bounds (nls models only, via algorithm=\"port\"). A null endpoint is unbounded. A parameter cannot be both fixed and bounded."
       },
       {
         "name": "fixedConstants",

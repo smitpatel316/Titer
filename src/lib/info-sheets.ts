@@ -183,13 +183,13 @@ export function resolveAnalysisParams(
     }
     const boundsConstants = (p as { boundsConstants?: Record<string, [string, string]> }).boundsConstants;
     if (boundsConstants && Object.keys(boundsConstants).length) {
-      const bounds: Record<string, [number, number]> = {
-        ...(p.bounds as Record<string, [number, number]> | undefined),
+      const bounds: Record<string, [number | null, number | null]> = {
+        ...(p.bounds as Record<string, [number | null, number | null]> | undefined),
       };
       for (const [term, sides] of Object.entries(boundsConstants)) {
-        const lo = resolveBoundSide(sides[0], sheets);
+        const lo = sides[0] === "" ? { value: null } : resolveBoundSide(sides[0], sheets);
         if ("error" in lo) return fail(`Can't bound ${term}: ${lo.error}`);
-        const hi = resolveBoundSide(sides[1], sheets);
+        const hi = sides[1] === "" ? { value: null } : resolveBoundSide(sides[1], sheets);
         if ("error" in hi) return fail(`Can't bound ${term}: ${hi.error}`);
         bounds[term] = [lo.value, hi.value];
       }

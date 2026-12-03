@@ -41985,6 +41985,74 @@ check("prism-transform-input: a regression uses the saved Transform result rathe
   ok(!Object.values(orphan.project.nodes).some((n) => n.analysisType === "linear-regression"));
 });
 
+check("prism-remaining: one-sided fit bounds survive the project round trip and constrain the fit", async () => {
+  const checked = validateAnalysisParams("nonlinear-regression", {
+    model: "one-phase-decay", bounds: { K: [0, null], Plateau: [null, 2] },
+  });
+  deepStrictEqual(checked.errors, []);
+  deepStrictEqual((checked.params as { bounds?: unknown }).bounds, { K: [0, null], Plateau: [null, 2] });
+  const rejected = validateAnalysisParams("nonlinear-regression", { bounds: { K: [null, null] } });
+  ok(rejected.errors.length > 0);
+  const data: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: [0, 1, 2, 3, 4, 5].map((x) => [null, String(x), String(1 + 4 * Math.exp(-0.7 * x))]),
+  };
+  const parsed = parseProjectFile(JSON.parse(serializeProjectFile({
+    nodes: {
+      table: { id: "table", type: "table", name: "Decay", parentId: null, tableType: "xy", data },
+      fit: { id: "fit", type: "analysis", name: "Fit", parentId: "table", analysisType: "nonlinear-regression",
+        analysisParams: { model: "one-phase-decay", fixed: { Plateau: 1, Y0: 5 }, bounds: { K: [null, 0.3] } } },
+    },
+    rootOrder: ["table"], childOrder: { table: ["fit"] }, activeNodeId: "table",
+  })));
+  if ("error" in parsed) throw new Error(parsed.error);
+  const stored = parsed.project.nodes.fit.analysisParams as { bounds?: unknown };
+  deepStrictEqual(stored.bounds, { K: [null, 0.3] });
+  const result = await runAnalysis("nonlinear-regression", parsed.project.nodes.table.data!, parsed.project.nodes.fit.analysisParams);
+  if ("error" in result) throw new Error(result.error);
+  const k = result.coefficients?.find((coef) => coef.term === "K")?.estimate;
+  ok(typeof k === "number" && Math.abs(k - 0.3) < 1e-7, `expected upper-bound fit, got K=${k}`);
+});
+
+check("prism-remaining: a through-origin calibration can compare its fitted and fixed slopes", async () => {
+  const path = new URL("./testdata/prism/prism11-nonlinear-duplicate-y.prism", import.meta.url);
+  const zip = await JSZip.loadAsync(readFileSync(path));
+  const doc = JSON.parse(await zip.file("document.json")!.async("string"));
+  const uid = doc.sheets.analyses[0];
+  const file = `analyses/${uid}/parameters.json`;
+  const original = JSON.parse(await zip.file(file)!.async("string"));
+  const origin = {
+    equation: { name: "Line through point (X0, Y0)" },
+    constraints: { X0: { type: "CONST", value: 0 }, Y0: { type: "CONST", value: 0 } },
+  };
+  zip.file(file, JSON.stringify({
+    ...original,
+    content: {
+      ...original.content, model: origin, modelComparison: {
+        type: "CONSTRAINED_PARAMETER",
+        modelToCompare: { ...origin, constraints: { ...origin.constraints, Slope: { type: "CONST", value: 0 } } },
+      },
+    },
+  }));
+  const result = await convertPrism(await zip.generateAsync({ type: "uint8array" }), "calibration.prism");
+  const primary = result.prismIndex?.nonlinearNodesBySheetUid?.[uid]?.[0];
+  const alternative = result.prismIndex?.alternateNonlinearNodesBySheetUid?.[uid]?.[0];
+  ok(primary && alternative, "both calibration models should import");
+  const first = result.project.nodes[primary];
+  const second = result.project.nodes[alternative];
+  strictEqual(first.parentId, second.parentId);
+  deepStrictEqual(second.analysisParams, { ...first.analysisParams, fixed: { Slope: 0 } });
+  strictEqual((first.analysisParams as { model: string }).model, "line-through-origin");
+  const data = result.project.nodes[first.parentId!].data!;
+  const fitted = await runAnalysis("nonlinear-regression", data, first.analysisParams);
+  const fixed = await runAnalysis("nonlinear-regression", data, second.analysisParams);
+  if ("error" in fitted) throw new Error(fitted.error);
+  if ("error" in fixed) throw new Error(fixed.error);
+  ok((fitted.coefficients?.find((c) => c.term === "Slope")?.estimate ?? 0) > 0);
+  strictEqual(fixed.coefficients?.find((c) => c.term === "Slope")?.estimate, 0);
+  ok(fixed.notes?.includes("No parameters were estimated"));
+});
+
 check("prism-decay-start: a zero first response does not prevent a fixed-plateau decay fit", async () => {
   const xs = [0.25, 0.5, 0.75, 1, 1.25, 1.75, 3, 4, 5];
   const ys = [0, 0.96, 0.79, 0.62, 0, 0, 0, 0, 0];

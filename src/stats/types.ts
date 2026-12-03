@@ -882,11 +882,11 @@ export interface NonlinearRegressionParams {
   fitXMin?: number;
   /** The range's upper end: points with X > `fitXMax` are not fitted. */
   fitXMax?: number;
-  /** Parameter name -> fixed value (the parameter is held constant, not fitted). nls models only. */
+  /** Parameter name -> fixed value. Supported by nls models and a line through the origin. */
   fixed?: Record<string, number>;
   /** Parameter name -> [lower, upper] bounds (nls models only, via algorithm="port").
-   *  A parameter cannot be both fixed and bounded. */
-  bounds?: Record<string, [number, number]>;
+   *  A null endpoint is unbounded. A parameter cannot be both fixed and bounded. */
+  bounds?: Record<string, [number | null, number | null]>;
   /** Info-constant hooks for the above (the constant's name, not its value):
    *  `fixedConstants` resolves to `fixed`, `boundsConstants` — each side a
    *  plain number or a constant name — to `bounds`. Live: resolved in

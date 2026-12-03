@@ -237,6 +237,21 @@ Y0, K, and Plateau matched Prism within 0.00003 absolute. The two remaining
 decay failures had a constant response or only a single nonzero response
 followed by zeros.
 
+### Alternate-model recheck
+
+The importer now retains both models in Prism's saved constrained comparisons,
+including through-origin calibration lines and lines whose slopes were specified.
+The standalone analyses reproduce each model's fit. Prism's comparison-test
+statistics are not transferred. One-sided parameter bounds survive a project
+round trip and are applied during refitting.
+
+The corpus compared **1,200/1,200 values** across five files, including 134
+accepted by the residual-sum-of-squares comparison. Of the **72 alternate
+models**, 64 were compared and eight returned fit errors. The primary comparison
+reported 37 fit errors. One archive lacks the source table and all 20 datasets
+referenced by a single analysis. Three Survival analyses contain no saved
+results to compare.
+
 ### Suite totals after (g)
 
 `npm run check` clean; full `npm test` green (with

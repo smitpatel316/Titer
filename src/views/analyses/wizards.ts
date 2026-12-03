@@ -4726,7 +4726,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
               },
               {
                 id: `bound_${term}`,
-                ask: `Bound ${termLabel(term)}? Leave blank for unbounded, or enter “lower, upper”. (A bounded parameter is fitted within the bounds — either side can be a {{Constant name}} from an info sheet.)`,
+                ask: `Bound ${termLabel(term)}? Enter “lower, upper”. Leave either endpoint empty for a one-sided bound. Either side can use a {{Constant name}} from an info sheet.`,
                 kind: "text",
                 label: `${termLabel(term)} bounds [lower, upper] =`,
                 initial: "",
@@ -4847,7 +4847,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       // has no cross-question validation to refuse it here.
       const fixed: Record<string, number> = {};
       const fixedConstants: Record<string, string> = {};
-      const bounds: Record<string, [number, number]> = {};
+      const bounds: Record<string, [number | null, number | null]> = {};
       const boundsConstants: Record<string, [string, string]> = {};
       for (const term of terms) {
         const fixText = String(a[`fix_${term}`] ?? "").trim();
@@ -4861,15 +4861,17 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         if (boundText !== "") {
           const parts = boundText.split(",").map((p) => p.trim());
           if (parts.length === 2) {
-            const numeric = parts.map((p) => (constantRefName(p) ? undefined : Number(p)));
+            const numeric = parts.map((p) => (constantRefName(p) ? undefined : p === "" ? null : Number(p)));
             if (
               numeric[0] !== undefined &&
               numeric[1] !== undefined &&
-              Number.isFinite(numeric[0]) &&
-              Number.isFinite(numeric[1])
-            )
-              bounds[term] = [numeric[0], numeric[1]];
-            else boundsConstants[term] = [constantRefName(parts[0]) ?? parts[0], constantRefName(parts[1]) ?? parts[1]];
+              (numeric[0] === null || Number.isFinite(numeric[0])) &&
+              (numeric[1] === null || Number.isFinite(numeric[1]))
+            ) {
+              if (numeric[0] !== null || numeric[1] !== null) bounds[term] = [numeric[0], numeric[1]];
+            } else {
+              boundsConstants[term] = [constantRefName(parts[0]) ?? parts[0], constantRefName(parts[1]) ?? parts[1]];
+            }
           }
         }
       }

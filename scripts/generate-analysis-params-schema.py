@@ -652,7 +652,7 @@ KIND_TO_TYPE = {
     "name-or-number": ("string | number", None),
     "name-and-names": ("object", "object with { name: string, levels: string[] }"),
     "numbers-by-name": ("object", "object mapping a column name to a number"),
-    "number-pairs-by-name": ("object", "object mapping a name to a [low, high] number pair"),
+    "number-pairs-by-name": ("object", "object mapping a name to [low, high] bounds, with null for an open endpoint"),
     "texts-by-name": ("object", "object mapping a name to text"),
     "text-pairs-by-name": ("object", "object mapping a name to a [first, second] text pair"),
     "plot-curves": ("array", "list of { label: string, params: { <parameter name>: number } }"),

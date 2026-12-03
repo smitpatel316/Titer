@@ -31,7 +31,7 @@
 import JSZip from "jszip";
 import type { ProjectFilePayload } from "./project-file";
 import type { ProjectNode, TableData, TableType } from "../store/types";
-import type { NonlinearModel } from "../stats/types";
+import type { NonlinearModel, NonlinearRegressionParams } from "../stats/types";
 import { modelSpec } from "../stats/xy/nonlinear-fit";
 import { parseCsv } from "./prism-csv";
 import { parseDateCell, parseElapsedCell, prismDateTimeConversion, type XColumnFormat, type XConversion } from "./date-time";
@@ -108,6 +108,8 @@ export interface PrismIndex {
   analysisNodeByDatasetUid: Record<string, string>;
   /** Imported nonlinear fit nodes keyed by the owning Prism analysis sheet UID. */
   nonlinearNodesBySheetUid?: Record<string, string[]>;
+  /** Imported alternate models, kept separate from primary nodes and graph links. */
+  alternateNonlinearNodesBySheetUid?: Record<string, string[]>;
   /** Imported analysis node id, by fitted-line dataset uid — linked
    *  through the owning analysis's result sheet/table metadata (the
    *  "Line" result sheet's data sheet holds the line dataset), never
@@ -339,6 +341,45 @@ const DATAFORMAT_SUBCOLUMNS: Record<string, number> = {
   y_high_low: 3,
 };
 
+function readPrismFitModel(source: PrismFitModel | undefined): {
+  params: Pick<NonlinearRegressionParams, "model" | "fixed" | "bounds">;
+  unsupported: string[];
+} | undefined {
+  const equation = (source?.equation?.name ?? "").trim();
+  const constraints = source?.constraints ?? {};
+  const origin = equation === "Line through point (X0, Y0)" &&
+    ["X0", "Y0"].every((axis) => constraints[axis]?.type === "CONST" && constraints[axis]?.value === 0);
+  const model = origin ? "line-through-origin"
+    : Object.hasOwn(NONLINEAR_MODELS, equation) ? NONLINEAR_MODELS[equation] : undefined;
+  if (!model) return undefined;
+  const spec = modelSpec(model);
+  const fixed: Record<string, number> = {};
+  const bounds: NonNullable<NonlinearRegressionParams["bounds"]> = {};
+  const unsupported: string[] = [];
+  for (const [key, constraint] of Object.entries(constraints)) {
+    if (origin && (key === "X0" || key === "Y0")) continue;
+    let term = key;
+    if (key === "IC50" && spec.terms.includes("EC50")) term = "EC50";
+    if (key === "LogIC50" && spec.terms.includes("LogEC50")) term = "LogEC50";
+    const value = constraint?.value;
+    if (!spec.terms.includes(term) || typeof value !== "number" || !Number.isFinite(value)) {
+      unsupported.push(key);
+    } else if (constraint.type === "CONST" && (spec.kind === "nls" || model === "line-through-origin")) {
+      fixed[term] = value;
+    } else if (spec.kind === "nls" && constraint.type === "GREATER") {
+      bounds[term] = [value, null];
+    } else if (spec.kind === "nls" && constraint.type === "LESS") {
+      bounds[term] = [null, value];
+    } else {
+      unsupported.push(key);
+    }
+  }
+  return {
+    params: { model, ...(Object.keys(fixed).length ? { fixed } : {}), ...(Object.keys(bounds).length ? { bounds } : {}) },
+    unsupported,
+  };
+}
+
 /**
  * One entry of a Prism sheet's `inputDataSets`, in either encoding real
  * files use. Real Prism 11 writes GRAPH sheets' entries as BARE UID
@@ -378,17 +419,19 @@ interface PrismAnalysisView {
   dataSheet?: string;
 }
 
+interface PrismFitModel {
+  equation?: { name?: string };
+  /** Simple linear regression: force the line through a fixed point. */
+  constrainLineToFixedPoint?: boolean;
+  fixedPoint?: { x?: number; y?: number };
+  constraints?: Record<string, { type?: string; value?: number }>;
+}
+
 interface PrismAnalysisParameters {
   analysisClass?: string;
   content?: {
-    model?: {
-      equation?: { name?: string };
-      /** Simple linear regression: force the line through a fixed point. */
-      constrainLineToFixedPoint?: boolean;
-      fixedPoint?: { x?: number; y?: number };
-      constraints?: Record<string, { type?: string; value?: number }>;
-    };
-    modelComparison?: { type?: string };
+    model?: PrismFitModel;
+    modelComparison?: { type?: string; modelToCompare?: PrismFitModel };
     /** Simple linear regression: how replicates are handled ("AVERAGE", …). */
     data?: { handleReplicatesAs?: string };
     /** Simple linear regression: extra calculations. */
@@ -938,6 +981,8 @@ export async function convertPrism(
   };
   const nonlinearNodesBySheetUid: Record<string, string[]> = Object.create(null);
   prismIndex.nonlinearNodesBySheetUid = nonlinearNodesBySheetUid;
+  const alternateNonlinearNodesBySheetUid: Record<string, string[]> = Object.create(null);
+  prismIndex.alternateNonlinearNodesBySheetUid = alternateNonlinearNodesBySheetUid;
   // Input dataset uids fitted by more than one imported analysis (the
   // shared dataset-to-analysis map keeps only the last writer); folded
   // into prismIndex.multiFitDatasetUids at the end of the import.
@@ -1632,9 +1677,10 @@ export async function convertPrism(
     const analysisClass = sheet.analysisClass ?? params?.analysisClass ?? "";
 
     if (analysisClass === "NONLINEAR_REGRESSION") {
-      const equation = (params?.content?.model?.equation?.name ?? "").trim();
-      const model = Object.hasOwn(NONLINEAR_MODELS, equation) ? NONLINEAR_MODELS[equation] : undefined;
-      if (!model) {
+      const primaryModel = params?.content?.model;
+      const equation = (primaryModel?.equation?.name ?? "").trim();
+      const primary = readPrismFitModel(primaryModel);
+      if (!primary) {
         report.analysesUnsupported.push(`${name} (nonlinear model “${equation}” — Prism import mapping unavailable)`);
         continue;
       }
@@ -1646,37 +1692,28 @@ export async function convertPrism(
         });
         continue;
       }
-      const spec = modelSpec(model);
-      const fixed: Record<string, number> = {};
-      const unsupported: string[] = [];
-      for (const [key, constraint] of Object.entries(params?.content?.model?.constraints ?? {})) {
-        let term = key;
-        if (key === "IC50" && spec.terms.includes("EC50")) term = "EC50";
-        if (key === "LogIC50" && spec.terms.includes("LogEC50")) term = "LogEC50";
-        if (
-          spec.kind === "nls" && spec.terms.includes(term) && constraint?.type === "CONST" &&
-          typeof constraint.value === "number" && Number.isFinite(constraint.value)
-        ) {
-          fixed[term] = constraint.value;
-        } else {
-          unsupported.push(key);
-        }
-      }
-      if (unsupported.length) {
+      if (primary.unsupported.length) {
         issues.push({
           severity: "warning",
-          message: `Analysis “${name}”: constraints on ${unsupported.join(", ")} were not transferred. The refit may differ from Prism.`,
+          message: `Analysis “${name}”: constraints on ${primary.unsupported.join(", ")} were not transferred. The refit may differ from Prism.`,
         });
       }
-      const comparison = params?.content?.modelComparison?.type;
-      if (comparison && comparison !== "NO_COMPARISON") {
+      const comparison = params?.content?.modelComparison;
+      const alternate = comparison?.type === "CONSTRAINED_PARAMETER"
+        ? readPrismFitModel(comparison.modelToCompare) : undefined;
+      const alternateParams = alternate && !alternate.unsupported.length ? alternate.params : undefined;
+      if (comparison?.type && comparison.type !== "NO_COMPARISON") {
         issues.push({
           severity: "warning",
-          message: `Analysis “${name}”: the primary fit was imported. Prism’s model comparison was left out.`,
+          message: alternateParams
+            ? `Analysis “${name}”: the alternate model was imported as a separate analysis. Prism’s comparison test was left out.`
+            : `Analysis “${name}”: Prism’s alternate model and comparison test were left out.`,
         });
       }
       const createdNodeIds: string[] = [];
       nonlinearNodesBySheetUid[analysisUid] = createdNodeIds;
+      const alternateNodeIds: string[] = [];
+      if (alternateParams) alternateNonlinearNodesBySheetUid[analysisUid] = alternateNodeIds;
       const parentEntry = prismIndex.tables.find((t) => t.nodeId === parentId);
       for (const ds of inputs) {
         const dsUid = inputDatasetUid(ds);
@@ -1705,12 +1742,24 @@ export async function convertPrism(
           name: y ? `${name} (${y})` : name,
           parentId,
           analysisType: "nonlinear-regression",
-          analysisParams: { model, ...(y ? { y } : {}), yColumn, ...(Object.keys(fixed).length ? { fixed } : {}) },
+          analysisParams: { ...primary.params, ...(y ? { y } : {}), yColumn },
         };
         nodes[node.id] = node;
         childOrder[parentId].push(node.id);
         report.analyses.push(node.name);
         createdNodeIds.push(node.id);
+        if (alternateParams) {
+          const alternateNode: ProjectNode = {
+            ...node,
+            id: genId("analysis"),
+            name: `${node.name} — Alternate model`,
+            analysisParams: { ...alternateParams, ...(y ? { y } : {}), yColumn },
+          };
+          nodes[alternateNode.id] = alternateNode;
+          childOrder[parentId].push(alternateNode.id);
+          report.analyses.push(alternateNode.name);
+          alternateNodeIds.push(alternateNode.id);
+        }
         // The regen planner links a graph to this analysis by its input
         // dataset's uid — the graph's `inputDataSets` entry. When a
         // second analysis fits the same dataset the map keeps only the

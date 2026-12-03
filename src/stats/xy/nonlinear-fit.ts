@@ -2414,7 +2414,7 @@ function transformNlsCall(
       (builtinUpper && builtinUpper.length !== startVars.length))
   )
     throw new Error("Cannot parse the fit's bounds.");
-  const start = transformStart(rest.slice(0, startClose + 1), fixedByVar);
+  let start = transformStart(rest.slice(0, startClose + 1), fixedByVar);
   const boundNames = Object.keys(boundsByVar);
   const hasBounds = boundNames.length > 0 || builtinLower !== undefined || builtinUpper !== undefined;
   let args = "";
@@ -2424,16 +2424,21 @@ function transformNlsCall(
   if (hasBounds) {
     if (!remainingVars) throw new Error("Bounds need the parameter order.");
     const lower = remainingVars.map((v) => {
-      if (boundsByVar[v]) return rNum(boundsByVar[v][0]);
+      const value = boundsByVar[v]?.[0];
+      if (value !== undefined && Number.isFinite(value)) return rNum(value);
       const i = startVars?.indexOf(v) ?? -1;
       return i >= 0 && builtinLower ? builtinLower[i]! : "-Inf";
     });
     const upper = remainingVars.map((v) => {
-      if (boundsByVar[v]) return rNum(boundsByVar[v][1]);
+      const value = boundsByVar[v]?.[1];
+      if (value !== undefined && Number.isFinite(value)) return rNum(value);
       const i = startVars?.indexOf(v) ?? -1;
       return i >= 0 && builtinUpper ? builtinUpper[i]! : "Inf";
     });
     args += `,lower=c(${lower.join(",")}),upper=c(${upper.join(",")})`;
+    if (Object.values(boundsByVar).some(([lo, hi]) => !Number.isFinite(lo) || !Number.isFinite(hi))) {
+      start = `local({v<-unlist(${start});as.list(pmin(pmax(v,c(${lower.join(",")})),c(${upper.join(",")})))})`;
+    }
   }
   if (control) args += `,${control.trim()}`;
   return `${head}${expr},start=${start}${args})`;

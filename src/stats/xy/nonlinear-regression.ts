@@ -31,7 +31,7 @@ import {
   NONLINEAR_WEIGHT_SCHEMES,
   routQError,
 } from "../types";
-import { num } from "../../lib/format";
+import { lineEquation, num } from "../../lib/format";
 import { maxOf, minOf } from "../../lib/summary";
 import { pointKeyOf } from "../../lib/columns";
 import { datasetColumns, splitXY, xyDataSetAt, xyProblem } from "../../lib/dataset";
@@ -1824,6 +1824,11 @@ const fitRange = (params: NonlinearRegressionParams | undefined) =>
     ? { min: params?.fitXMin, max: params?.fitXMax }
     : undefined;
 
+const numericBounds = (bounds: NonlinearRegressionParams["bounds"]): Record<string, [number, number]> =>
+  Object.fromEntries(
+    Object.entries(bounds ?? {}).map(([name, [lo, hi]]) => [name, [lo ?? -Infinity, hi ?? Infinity]]),
+  );
+
 /** Seq 166: the Range-tab sentence for the notes — which X the fit kept,
  *  and how many points outside it were not fitted. */
 function rangeNotes(params: NonlinearRegressionParams | undefined, rangeExcluded: number): string {
@@ -1880,7 +1885,7 @@ async function runGlobalNonlinear(
   rout?: { q: number; titles: (string | null)[] },
 ): Promise<AnalysisOutcome> {
   const fixed = params?.fixed ?? {};
-  const bounds = params?.bounds ?? {};
+  const bounds = numericBounds(params?.bounds);
   // Seq 323: the stacked global fit honors the difficult-fit control
   // (validated in runNonlinearRegression before this branch is reached).
   const difficultFitHandling = params?.difficultFitHandling ?? "unstable";
@@ -2506,17 +2511,23 @@ export async function runNonlinearRegression(
   const weightsScheme = params?.weights ?? "none";
   const weightExponent = params?.weightExponent;
   const fixed = params?.fixed ?? {};
-  const bounds = params?.bounds ?? {};
+  const bounds = numericBounds(params?.bounds);
   const fixedNames = Object.keys(fixed);
   const boundNames = Object.keys(bounds);
+  const fixedOriginLine = model === "line-through-origin" && fixedNames.length === 1 &&
+    fixedNames[0] === "Slope" && boundNames.length === 0;
   for (const name of [...fixedNames, ...boundNames])
     if (!spec.terms.includes(name))
       return { error: `“${name}” is not a parameter of “${MODEL_LABEL[model]}”.` };
   for (const name of fixedNames)
     if (Object.hasOwn(bounds, name))
       return { error: `“${name}” cannot be both fixed and bounded — fix it or bound it, not both.` };
-  for (const [name, [lo, hi]] of Object.entries(bounds))
-    if (!(lo < hi)) return { error: `“${name}” bounds [${lo}, ${hi}]: the lower bound must be below the upper.` };
+  for (const [name, [lo, hi]] of Object.entries(params?.bounds ?? {})) {
+    if ((lo === null && hi === null) || (lo !== null && !Number.isFinite(lo)) || (hi !== null && !Number.isFinite(hi)))
+      return { error: `“${name}” needs a finite lower or upper bound.` };
+    if (!((lo ?? -Infinity) < (hi ?? Infinity)))
+      return { error: `“${name}” bounds [${lo}, ${hi}]: the lower bound must be below the upper.` };
+  }
   for (const [name, value] of Object.entries(fixed))
     if (!Number.isFinite(value)) return { error: `Fixed “${name}” must be a finite number.` };
   // Any ECx (upstream 1.1.0): a dose-response curve also reports its ECF
@@ -2604,7 +2615,7 @@ export async function runNonlinearRegression(
     return { error: "Weighting can't be combined with a global fit yet." };
   if (global && spec.kind === "lm")
     return { error: "Global fitting is only supported for nonlinear (nls) curves, not for line/polynomial fits." };
-  if ((fixedNames.length || boundNames.length) && spec.kind === "lm")
+  if ((fixedNames.length || boundNames.length) && spec.kind === "lm" && !fixedOriginLine)
     return { error: "Fixing or bounding parameters is only supported for nonlinear (nls) curves, not for line/polynomial fits." };
   if (comparingSets && (weightsScheme !== "none" || fixedNames.length || boundNames.length))
     return { error: "Weighting, fixed parameters and bounds can't be combined with comparing two data sets yet — fit each data set separately." };
@@ -2835,6 +2846,24 @@ export async function runNonlinearRegression(
 
   let first = prepareFit(columns, params?.y, model, fixedNames.length, spec, fitRange(params), params?.yColumn, replicates);
   if ("error" in first) return first;
+  if (fixedOriginLine) {
+    if (weightsScheme !== "none" || fitMethod !== "least-squares" || comparingModels || other ||
+        params?.interpolate || useRout || params?.ys?.length) {
+      return { error: "Evaluate the fixed line on its own with ordinary least squares." };
+    }
+    const slope = fixed.Slope;
+    const { xs, ys } = first;
+    const sse = ys.reduce((sum, y, i) => sum + (y - slope * xs[i]) ** 2, 0);
+    return {
+      testType: "nonlinear-regression",
+      subtitle: MODEL_LABEL[model],
+      stats: [{ label: "Sum of squares", value: sse }, { label: "Data points", value: xs.length }],
+      coefficients: [{ term: "Slope", estimate: slope, stdError: null, t: null, p: null, low: null, high: null }],
+      groups: [],
+      equation: lineEquation(slope, 0),
+      notes: "The line passes through the origin with the specified slope. No parameters were estimated.",
+    };
+  }
   // Weighting needs the fitted points (and, for 1/SD², their rows). Seq
   // 200: 1/Y^K takes its exponent; fitting means takes the fitted set's
   // own columns for the 1/SD² spread (not the whole table's).
@@ -3236,9 +3265,9 @@ function frameworkNotes(
           const est = coefOf(coefficients, n);
           const atBound =
             est != null &&
-            (Math.abs(est - lo) <= 1e-6 * Math.max(1, Math.abs(lo)) ||
-              Math.abs(est - hi) <= 1e-6 * Math.max(1, Math.abs(hi)));
-          return `${termLabel(n)} in [${num(lo)}, ${num(hi)}]${atBound ? " (fitted at its bound)" : ""}`;
+            ((lo !== null && Math.abs(est - lo) <= 1e-6 * Math.max(1, Math.abs(lo))) ||
+              (hi !== null && Math.abs(est - hi) <= 1e-6 * Math.max(1, Math.abs(hi))));
+          return `${termLabel(n)} in [${lo === null ? "−∞" : num(lo)}, ${hi === null ? "∞" : num(hi)}]${atBound ? " (fitted at its bound)" : ""}`;
         })
         .join(", ")}.`,
     );

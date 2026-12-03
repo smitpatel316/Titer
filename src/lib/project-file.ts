@@ -1128,7 +1128,8 @@ function readParam(kind: ParamKind, v: unknown, report?: (dropped: number) => vo
   if (kind === "number-pairs-by-name") {
     if (!isObj(v)) return undefined;
     const kept = Object.fromEntries(
-      Object.entries(v).filter(([, p]) => Array.isArray(p) && p.length === 2 && p.every(isFiniteNumber)),
+      Object.entries(v).filter(([, p]) =>
+        Array.isArray(p) && p.length === 2 && p.some(isFiniteNumber) && p.every((n) => n === null || isFiniteNumber(n))),
     );
     const dropped = Object.keys(v).length - Object.keys(kept).length;
     if (dropped) report?.(dropped);
@@ -1406,10 +1407,11 @@ function checkParamValue(kind: ParamKind, key: string, v: unknown): { value: unk
     if (
       isObj(v) &&
       Object.keys(v).length &&
-      Object.values(v).every((p) => Array.isArray(p) && p.length === 2 && p.every(isFiniteNumber))
+      Object.values(v).every((p) =>
+        Array.isArray(p) && p.length === 2 && p.some(isFiniteNumber) && p.every((n) => n === null || isFiniteNumber(n)))
     )
       return { value: v };
-    return bad("an object of [low, high] number pairs by name");
+    return bad("an object of [low, high] bounds by name, with null for an open endpoint");
   }
   if (kind === "texts-by-name") {
     if (isObj(v) && Object.keys(v).length && Object.values(v).every((s) => typeof s === "string")) return { value: v };

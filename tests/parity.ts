@@ -607,6 +607,9 @@ if (corpusDir) {
   let errorDatasets = 0;
   let noNodeDatasets = 0;
   let alternateFits = 0;
+  let alternateCompared = 0;
+  let alternateFitErrors = 0;
+  let noSavedResults = 0;
   const errorSamples: string[] = [];
   const failedSamples: string[] = [];
   for (const f of files) {
@@ -624,20 +627,19 @@ if (corpusDir) {
       let fileCompared = 0;
       for (const sp of sheetPaths) {
         const sheet = JSON.parse(await zip.files[sp].async("text"));
-        const uid = sp.split("/")[1].toUpperCase();
-        const resultsPath = resultsPaths.find((r) => r.toUpperCase().includes(uid));
+        const uid = sp.split("/")[1];
+        const resultsPath = resultsPaths.find((r) => r.toUpperCase().includes(uid.toUpperCase()));
         if (!resultsPath) continue;
         const results = JSON.parse(await zip.files[resultsPath].async("text"));
         if (sheet.analysisClass === "NONLINEAR_REGRESSION") {
-          const fitNodes = (prismIndex?.nonlinearNodesBySheetUid?.[sp.split("/")[1]] ?? []).map((id) => p.nodes[id]);
-          const table = prismIndex?.tables.find((entry) => entry.nodeId === fitNodes[0]?.parentId);
+          const primaryIds = prismIndex?.nonlinearNodesBySheetUid?.[uid] ?? [];
+          const alternateIds = prismIndex?.alternateNonlinearNodesBySheetUid?.[uid] ?? [];
+          const table = prismIndex?.tables.find((entry) => entry.nodeId === p.nodes[primaryIds[0]]?.parentId);
           for (const want of extractNonlinearExpected(results)) {
-            if (/^Model (?!1$)\d+$/.test(want.modelName)) {
-              alternateFits++;
-              continue;
-            }
+            const isAlternate = /^Model (?!1$)\d+$/.test(want.modelName);
+            const fitIds = !isAlternate ? primaryIds : want.modelName === "Model 2" ? alternateIds : [];
             const position = want.datasetUid ? table?.datasetColumnIndexes?.[want.datasetUid]?.[0] : undefined;
-            const matches = fitNodes.filter((n) => {
+            const matches = fitIds.map((id) => p.nodes[id]).filter((n) => {
               const params = n.analysisParams as NonlinearRegressionParams;
               return want.datasetUid ? position !== undefined && params.yColumn === position : params.y === want.dataset;
             });
@@ -646,19 +648,22 @@ if (corpusDir) {
               // No node: the analysis's input is not a data table (a
               // Transform sheet) or the model is not one Helix imports —
               // a coverage gap, counted here, not a number mismatch.
-              noNodeDatasets++;
+              if (isAlternate) alternateFits++;
+              else noNodeDatasets++;
               continue;
             }
             const parent = p.nodes[node.parentId ?? ""];
             const data = (parent?.type === "table" ? parent.data : undefined) as TableData | undefined;
             if (!data) {
-              noNodeDatasets++;
+              if (isAlternate) alternateFits++;
+              else noNodeDatasets++;
               continue;
             }
             const params = node.analysisParams as NonlinearRegressionParams;
             const result = await runAnalysis("nonlinear-regression", data, params);
             if ("error" in result) {
-              errorDatasets++;
+              if (isAlternate) alternateFitErrors++;
+              else errorDatasets++;
               if (errorSamples.length < 10)
                 errorSamples.push(`${f} ${sheet.title} (${want.dataset}): ${result.error.slice(0, 100)}`);
               continue;
@@ -676,7 +681,9 @@ if (corpusDir) {
               hill: slopeValue(result),
             };
             const c: Comparison = { compared: [], skipped: [] };
-            const vals: [string, number | null, number | null][] = [
+            const vals: [string, number | null, number | null][] = params.model === "line-through-origin"
+              ? [["Slope", want.params.Slope?.estimate ?? null, coefValue(result, "Slope")]]
+              : [
               ["Bottom", prismFit.bottom, helixFit.bottom],
               ["Top", prismFit.top, helixFit.top],
               ["IC50", prismFit.ic50, helixFit.ic50],
@@ -684,9 +691,10 @@ if (corpusDir) {
             ];
             for (const [, exp, act] of vals) {
               if (exp == null) continue;
-              c.compared.push(compareValue("corpus 4PL", exp, act, REL_FIT, "rel"));
+              c.compared.push(compareValue(exp === 0 ? "corpus fixed zero" : "corpus coefficient", exp, act, exp === 0 ? ABS_P : REL_FIT, exp === 0 ? "abs" : "rel"));
             }
             applyRssArbiter(c, data, params, prismFit, helixFit);
+            if (isAlternate && c.compared.length) alternateCompared++;
             for (const v of c.compared) {
               fileCompared++;
               if (v.pass) passedValues++;
@@ -698,10 +706,14 @@ if (corpusDir) {
           }
         } else if (sheet.analysisClass === "SURVIVAL") {
           const want = extractSurvivalExpected(results);
+          if (!want || [want.logrank.chi, want.logrank.p, want.mhHr].every((v) => v === null)) {
+            noSavedResults++;
+            continue;
+          }
           const node = pNodes.find(
             (n) => n.type === "analysis" && n.analysisType === "survival" && n.name === sheet.title,
           );
-          if (!node || !want) {
+          if (!node) {
             noNodeDatasets++;
             continue;
           }
@@ -757,7 +769,9 @@ if (corpusDir) {
     comparedFiles > 0 && passedValues === comparedValues,
     `${comparedValues} values across ${comparedFiles} files, ${passedValues} within tolerance (${arbiterPasses} via RSS arbiter), ` +
       `${skippedFiles} files skipped (no extractable supported analysis), ${errorDatasets} datasets errored in Helix where Prism fitted, ` +
-      `${noNodeDatasets} datasets in analyses Helix does not import, ${alternateFits} alternate-model fits outside the primary-fit comparison` +
+      `${noNodeDatasets} primary datasets without an import, ${alternateCompared} alternate fits compared, ` +
+      `${alternateFitErrors} alternate fit errors, ${alternateFits} alternate fits without an import, ` +
+      `${noSavedResults} survival analyses without saved results` +
       `${failedSamples.length ? ` — failures e.g. ${failedSamples.join(" | ")}` : ""}` +
       `${errorSamples.length ? ` — errors e.g. ${errorSamples.join(" | ")}` : ""}`,
   );
