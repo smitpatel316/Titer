@@ -17,7 +17,7 @@ import { decodePng, pdfEncode, renderRasterPdfPage } from "../../lib/raster-expo
 import { renderVectorPdfPage, svgToEps, svgToPdf, VectorExportError, type PdfPageFragment } from "../../lib/vector-export";
 import { buildGraphFigure } from "./graph-figure";
 import { renderFigureRaster, renderFigureSvg } from "../figures/figure-export";
-import { loadPlotly } from "./plotly";
+import { loadPlotly, normalizePlotlySvg } from "./plotly";
 import { withoutSelection } from "./selection";
 import { vectorTraces } from "./plot-helpers";
 import type { ExportFormat } from "../../lib/prism-script";
@@ -133,11 +133,15 @@ async function renderGraph(
   return withDrawnGraph(graph, nodes, layout, async (Plotly, figure, size) => {
     if (format === "svg") {
       const url = await Plotly.toImage(figure, { format, ...size, scale: 1 });
-      return { bytes: new Uint8Array(await (await fetch(url)).arrayBuffer()), vector: true };
+      // Plotly draws fresh random ids per render, and its root-tag
+      // attribute order flips run to run — normalize both in the exporter
+      // so the same graph exported twice is byte-identical
+      // (normalizePlotlySvg). Raster bytes carry no ids.
+      return { bytes: new TextEncoder().encode(normalizePlotlySvg(await (await fetch(url)).text())), vector: true };
     }
     if (format === "pdf" || format === "eps") {
       const url = await Plotly.toImage(figure, { format: "svg", ...size, scale: 1 });
-      const svg = new TextDecoder().decode(new Uint8Array(await (await fetch(url)).arrayBuffer()));
+      const svg = normalizePlotlySvg(new TextDecoder().decode(new Uint8Array(await (await fetch(url)).arrayBuffer())));
       if (format === "eps") return { bytes: svgToEps(svg), vector: true };
       try {
         return { bytes: svgToPdf(svg), vector: true };
@@ -266,7 +270,9 @@ export async function renderScriptGraphPage(
   }
   return withDrawnGraph(node, nodes, "white", async (Plotly, figure, size) => {
     const url = await Plotly.toImage(figure, { format: "svg", ...size, scale: 1 });
-    const svg = new TextDecoder().decode(new Uint8Array(await (await fetch(url)).arrayBuffer()));
+    // Same Plotly-id normalization as the single-export path above: the
+    // page's vector drawing must be deterministic per export.
+    const svg = normalizePlotlySvg(new TextDecoder().decode(new Uint8Array(await (await fetch(url)).arrayBuffer())));
     try {
       return { fragment: renderVectorPdfPage(svg), vector: true };
     } catch (err) {

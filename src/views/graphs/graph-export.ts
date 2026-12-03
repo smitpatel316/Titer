@@ -3,7 +3,7 @@ import { alert, copyPdfToClipboard, handoffPngToKeynote, isNative, pickSavePath,
 import { DEFAULT_LOCATIONS_CHANGED_EVENT, defaultSaveFolder } from "../../lib/preferences";
 import { isMacOs } from "../../lib/channel";
 import { buildOfficeDocument, officeDialogTitle, officeDisplayToColorMode, officeExtension, officeLinkName, pngSize, type OfficeSendOptions, type OfficeTarget } from "../../lib/office-export";
-import { loadPlotly } from "./plotly";
+import { loadPlotly, normalizePlotlySvg } from "./plotly";
 import { withoutSelection } from "./selection";
 import { vectorTraces } from "./plot-helpers";
 import { largestAt, PX_PER_INCH, withDpi } from "../../lib/image-dpi";
@@ -160,13 +160,17 @@ async function toImage(
   const Plotly = await loadPlotly();
   const url = await Plotly.toImage(figure, { format: drawnFormat, ...size, scale });
   const image = await (await fetch(url)).blob();
-  if (format === "svg") return { blob: image, vector: true };
+  // SVG only: Plotly draws fresh random ids per render, and its root-tag
+  // attribute order flips run to run — normalize both in the exporter so
+  // the same graph exported twice is byte-identical (normalizePlotlySvg).
+  // Raster bytes carry no ids, so PNG/JPEG pass through untouched.
+  if (format === "svg") return { blob: new Blob([normalizePlotlySvg(await image.text())], { type: image.type }), vector: true };
   // The blob's body reads once: take the bytes, derive the SVG text (vector
   // formats) and the PNG (raster formats) from them.
   const bytes = new Uint8Array(await image.arrayBuffer());
   if (format === "eps")
     return {
-      blob: new Blob([svgToEps(new TextDecoder().decode(bytes), { colorMode }) as BlobPart], {
+      blob: new Blob([svgToEps(normalizePlotlySvg(new TextDecoder().decode(bytes)), { colorMode }) as BlobPart], {
         type: "application/postscript",
       }),
       vector: true,
@@ -174,7 +178,7 @@ async function toImage(
   if (format === "pdf") {
     try {
       return {
-        blob: new Blob([svgToPdf(new TextDecoder().decode(bytes), { colorMode }) as BlobPart], { type: "application/pdf" }),
+        blob: new Blob([svgToPdf(normalizePlotlySvg(new TextDecoder().decode(bytes)), { colorMode }) as BlobPart], { type: "application/pdf" }),
         vector: true,
       };
     } catch (err) {

@@ -10,7 +10,7 @@ import {
   defaultSaveFolder,
   loadDefaultFont,
 } from "../../lib/preferences";
-import { loadPlotly } from "../graphs/plotly";
+import { loadPlotly, normalizePlotlySvg } from "../graphs/plotly";
 import { withoutSelection } from "../graphs/selection";
 import { vectorTraces } from "../graphs/plot-helpers";
 import { PX_PER_INCH, withDpi } from "../../lib/image-dpi";
@@ -339,12 +339,16 @@ export async function renderFigureSvg(
     figure.sharedLegend === "shared" ? sharedLegendCheck(g.panels, exportNodes) : { ok: false as const };
   const composed: { panel: FigurePanel; svg: string }[] = [];
   const panelOverlays: GraphOverlayStatus[][] = [];
-  for (const rect of g.rects) {
+  for (const [i, rect] of g.rects.entries()) {
     const graph = exportNodes[rect.panel.graphId];
     if (!graph) continue;
     const { image, overlays } = await panelImage(graph, exportNodes, { width: rect.width, height: rect.height }, "svg", dpi, legend.ok, colorMode, opts);
     panelOverlays.push(overlays);
-    if (image) composed.push({ panel: rect.panel, svg: await image.text() });
+    // Each panel gets its own id scope (`p0`, `p1`, …): the panels are
+    // composed into ONE svg, so normalizing every panel to the same token
+    // would make `url(#clip…)` resolve to the first panel's clip. The
+    // scope is the panel's grid position — deterministic for the figure.
+    if (image) composed.push({ panel: rect.panel, svg: normalizePlotlySvg(await image.text(), `p${i}`) });
   }
   const { svg, missing } = composeFigureSvg(composed, figureOf(figure), legend.ok ? legend.entries : undefined);
   // The composed SVG's own size, in points (see composeFigureSvg): the

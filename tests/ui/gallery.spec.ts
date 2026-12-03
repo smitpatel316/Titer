@@ -2,13 +2,25 @@ import { expect, test } from "@playwright/test";
 
 test("Gallery previews real graphs and edits a batch of selected graphs", async ({ page }) => {
   await page.goto("/tests/ui/gallery.html");
-  await expect(page.locator("img").first()).toHaveJSProperty("complete", true);
+  // Both thumbnail waits carry the raised timeout (see the poll below):
+  // under full-suite load the first thumbnail can take well over
+  // Playwright's default 5 s to appear at all.
+  await expect(page.locator("img").first()).toHaveJSProperty("complete", true, { timeout: 30000 });
+  // The thumbnail wait: the fixture mounts the real panel, whose module
+  // graph (stats index + webR) is slow to transform on a cold Vite server,
+  // so under full-suite load the first paint lands after Playwright's
+  // default 5 s expect timeout — the gallery passed 2/2 in isolation and
+  // failed 2/2 under load at this poll, a cold-server flake, not a
+  // feature bug. 30 s covers a cold transform; the global setup warms the
+  // server first, so a warm run never pays it.
   await expect
-    .poll(() =>
-      page
-        .locator("img")
-        .first()
-        .evaluate((image: HTMLImageElement) => image.naturalWidth),
+    .poll(
+      () =>
+        page
+          .locator("img")
+          .first()
+          .evaluate((image: HTMLImageElement) => image.naturalWidth),
+      { timeout: 30000 },
     )
     .toBeGreaterThan(0);
   await page.getByRole("checkbox", { name: "Select Graph one" }).check();

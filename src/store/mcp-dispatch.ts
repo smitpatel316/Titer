@@ -3211,6 +3211,14 @@ export function useMcpJobDispatcher() {
   const seenRef = React.useRef(new Set<string>());
   // The job executing now, if any — the cancel event's target.
   const runningRef = React.useRef<{ jobId: string; action: string } | null>(null);
+  // Jobs Rust cancelled after this window claimed them (2.0.20 E2E
+  // follow-up, state_q16_cancel_job): `take_jobs` claims a whole batch
+  // and marks every job Running up front, so a job claimed-but-not-yet-
+  // executing is already Running when its cancel lands — Rust sets it
+  // Cancelled and emits `mcp-cancel-job`, and the drain must not execute
+  // it when its turn comes. Job ids are unique, so the set never needs
+  // pruning within one window's lifetime.
+  const cancelledRef = React.useRef(new Set<string>());
 
   React.useEffect(() => {
     if (!isNative) return;
@@ -3237,6 +3245,13 @@ export function useMcpJobDispatcher() {
           for (const job of jobs) {
             if (stopped) return;
             if (seenRef.current.has(job.job_id)) continue;
+            // A claimed job cancelled while an earlier job in the batch
+            // was executing never runs: its cancel event arrived when
+            // `runningRef` still pointed at the earlier job, so the
+            // handler below could not stop it via `cancel_r` — this skip
+            // is what keeps its analysis uncomputed (Rust already holds
+            // it Cancelled, so no completion is reported for it).
+            if (cancelledRef.current.has(job.job_id)) continue;
             seenRef.current.add(job.job_id);
             runningRef.current = { jobId: job.job_id, action: job.action };
             // The revision before the job runs: the post-job publish waits
@@ -3304,8 +3319,15 @@ export function useMcpJobDispatcher() {
     // R work is live (serial dispatch), so dropping this window's waiting
     // requests drops that job's work and nothing else. The run's rejection
     // is reported as an error, which Rust discards — the job is already
-    // `cancelled` there.
+    // `cancelled` there. Every cancelled id is also recorded, not just
+    // the running one's: a claimed-but-not-yet-executing job's cancel
+    // arrives while `runningRef` points at an earlier job in the batch,
+    // and without the record the drain would execute it when its turn
+    // comes and publish a computed result for a cancelled job (the
+    // state_q16_cancel_job flake — cancel reported "cancelled" yet the
+    // queued analysis still computed).
     void onMcpCancelJob((jobId) => {
+      cancelledRef.current.add(jobId);
       const running = runningRef.current;
       if (running?.jobId === jobId && running.action === "run-analysis") {
         void cancelR();

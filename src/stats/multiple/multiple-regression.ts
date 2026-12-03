@@ -160,7 +160,17 @@ export async function runMultipleRegression(
     diagCode +
     `c(r2=s$r.squared,adjr2=s$adj.r.squared,aic=aic,aicc=aicc,ssr=ssr,sse=sse,` +
     `${vifAssigns},${cvAssigns},` +
-    `fstat=if(is.null(f)) NA else unname(f[1]),n=length(y),` +
+    // A perfect fit (R² = 1 exactly) makes summary()'s F infinite — and
+    // an infinite F never reaches a consumer: the webR boundary maps every
+    // non-finite value to null (`evalNamedVector`), and JSON has no
+    // Infinity, so the MCP layer would serialize it as null too (the Q65
+    // E2E case then sees F null, not F > 1e25). Cap an infinite F at the
+    // largest finite double instead: the value stays a JSON number, and
+    // "astronomically large" is the honest reading of a perfect fit's F
+    // (its finite magnitude is float noise — 9.17e30 on one run, 4.03e31
+    // on another). A NULL f (intercept-only fit) still reads NA, and a
+    // NaN F still reads NA via the boundary — only infinity is capped.
+    `fstat=if(is.null(f)) NA else if(is.infinite(unname(f[1]))) .Machine$double.xmax else unname(f[1]),n=length(y),` +
     `fp=if(is.null(f)) NA else unname(pf(f[1],f[2],f[3],lower.tail=FALSE)),` +
     `dw=dw,sw0=sw[1],sw1=sw[2],dpn=dpm[1],dpm2=dpm[2],dpm3=dpm[3],dpm4=dpm[4],` +
     `ad0=ad[1],ad1=ad[2],ks0=ks[1],ks1=ks[2],sp0=sp[1],sp1=sp[2],${residAssigns},` +

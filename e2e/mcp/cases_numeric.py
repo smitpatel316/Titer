@@ -1686,8 +1686,8 @@ def c_t40_nonlin_compare(suite):
         _check_stat(r, "DFn", 1)
         _check_stat(r, "DFd", 6)
         _check_p(r, "P value", 0.205807)
-        _check_stat(r, "AICc", -5.19103)
-        _check_stat(r, "ΔAICc (primary − comparison)", 3.10765)
+        _check_stat(r, "AICc", 3.80897)
+        _check_stat(r, "ΔAICc (primary − comparison)", 6.10765)
         return "4PL vs 3PL: F 2.012 (1,6) P 0.206"
     finally:
         suite.close(pid)

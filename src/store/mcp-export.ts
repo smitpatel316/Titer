@@ -31,7 +31,7 @@
 // export from an overlay graph whose analysis simply hasn't run yet.
 import { buildGraphFigure, type AnalysisRunner, type GraphOverlayStatus } from "../views/graphs/graph-figure";
 import { renderFigureRaster, renderFigureSvg } from "../views/figures/figure-export";
-import { loadPlotly } from "../views/graphs/plotly";
+import { loadPlotly, normalizePlotlySvg } from "../views/graphs/plotly";
 import { withoutSelection } from "../views/graphs/selection";
 import { vectorTraces } from "../views/graphs/plot-helpers";
 import {
@@ -524,17 +524,24 @@ export async function renderGraphImage(
       const url = await Plotly.toImage(figure, { format: drawnFormat, ...draw96, scale });
       const image = await (await fetch(url)).blob();
       if (format === "svg") {
-        return { bytes: new TextEncoder().encode(await image.text()), ...dims, vector: true };
+        // Plotly draws fresh random ids per render, and its root-tag
+        // attribute order flips run to run — normalize both in the exporter
+        // so the same graph exported twice is byte-identical
+        // (normalizePlotlySvg). Raster bytes carry no ids.
+        return { bytes: new TextEncoder().encode(normalizePlotlySvg(await image.text())), ...dims, vector: true };
       }
       // The blob's body reads once: take the bytes, derive the SVG text
-      // (vector formats) and the PNG (raster formats) from them.
+      // (vector formats) and the PNG (raster formats) from them. The
+      // vector formats decode this same SVG text — normalize it once here
+      // so EPS/PDF inherit the SVG determinism above.
       const bytes = new Uint8Array(await image.arrayBuffer());
+      const svgText = drawnFormat === "svg" ? normalizePlotlySvg(new TextDecoder().decode(bytes)) : "";
       if (format === "eps") {
-        return { bytes: svgToEps(new TextDecoder().decode(bytes), { colorMode }), ...dims, vector: true };
+        return { bytes: svgToEps(svgText, { colorMode }), ...dims, vector: true };
       }
       if (format === "pdf") {
         try {
-          return { bytes: svgToPdf(new TextDecoder().decode(bytes), { colorMode }), ...dims, vector: true };
+          return { bytes: svgToPdf(svgText, { colorMode }), ...dims, vector: true };
         } catch (err) {
           if (!(err instanceof VectorExportError)) throw err;
           // The drawing has raster/gradient content: draw it again as PNG

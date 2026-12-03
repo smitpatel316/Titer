@@ -7,6 +7,10 @@ export default defineConfig({
   // The fixture mounts the real panel, whose module graph (stats index +
   // webR) is slow to transform on a cold Vite server on this box.
   timeout: 60000,
+  // Warm the server before the suite (tests/ui/global-setup.ts): the first
+  // fixture load pays the slow transform once, up front, instead of inside
+  // a spec's expect timeout under full-suite load.
+  globalSetup: "./tests/ui/global-setup.ts",
   forbidOnly: !!process.env.CI,
   retries: 0,
   use: {
