@@ -44,7 +44,9 @@
 //   their slash-joined path from the sample root (FlowKit's convention).
 // * Compensation: one transforms:spilloverMatrix per compensated sample
 //   under <Matrices>; gate dimensions for compensated parameters carry
-//   the Comp- prefix (except FSC- / SSC- / Time), FlowKit's rule.
+//   the sample's spillover prefix (Comp- for the first compensated
+//   sample, Comp1-, Comp2-, … for later ones — the prefix its matrix was
+//   declared under), except FSC- / SSC- / Time, FlowKit's rule.
 // * Statistics ride on each Population as a `count` attribute plus a
 //   <Statistics> block (Count, % Parent / Grandparent / Total, and one
 //   "<param> <label>" row per parameter); the root population's count
@@ -122,14 +124,17 @@ function flowJoModDate(now = new Date()): string {
   return `${days[now.getDay()]} ${months[now.getMonth()]} ${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())} ${tz} ${now.getFullYear()}`;
 }
 
-/** FlowKit's rule: compensated dimensions carry the Comp- prefix, except
- *  scatter and Time channels, which FlowJo never compensates. */
+/** FlowKit's rule: compensated dimensions carry the sample's spillover
+ *  prefix (`Comp-` for the first compensated sample, `Comp1-`,
+ *  `Comp2-`, … for later ones — the same prefix its matrix is declared
+ *  under in <Matrices>), except scatter and Time channels, which
+ *  FlowJo never compensates. */
 function isScatterOrTime(param: string): boolean {
   return param.startsWith("FSC-") || param.startsWith("SSC-") || param.startsWith("Time");
 }
 
-function displayDimName(param: string, compensated: boolean): string {
-  return compensated && !isScatterOrTime(param) ? `Comp-${param}` : param;
+function displayDimName(param: string, compensated: boolean, compPrefix = "Comp-"): string {
+  return compensated && !isScatterOrTime(param) ? `${compPrefix}${param}` : param;
 }
 
 type XmlEl = (tag: string, attrs: string, depth: number, children?: () => void) => void;
@@ -238,7 +243,7 @@ function writeGateElement(
   state: SampleWriteState,
 ): void {
   const idAttrs = `gating:id="${gateId}"${parentGateId ? ` gating:parent_id="${parentGateId}"` : ""}`;
-  const dim = (param: string) => displayDimName(param, state.compensated);
+  const dim = (param: string) => displayDimName(param, state.compensated, state.compPrefix);
   switch (predicate.kind) {
     case "range":
       el("gating:RectangleGate", `eventsInside="1" ${idAttrs}`, depth, () => {
@@ -534,7 +539,7 @@ function writeSample(
           continue;
         }
         const names = [t.parameter];
-        if (compensated && !isScatterOrTime(t.parameter)) names.push(`Comp-${t.parameter}`);
+        if (compensated && !isScatterOrTime(t.parameter)) names.push(`${compPrefix}${t.parameter}`);
         for (const name of names) {
           switch (resolved.kind) {
             case "logicle":
