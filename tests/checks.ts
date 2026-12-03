@@ -53427,8 +53427,11 @@ check(
       deepStrictEqual(parsed.sheet.rows[0], ["12.5", "100", "-3.4"], `format ${code} read its numbers as dates`);
     }
     // Positive control: a real date format still converts the serial.
+    // Serial -3.4 lands on 1899-12-27, not 12-26: serial 0 is 1899-12-31
+    // (Dec-31 epoch for day < 60, per the serial-0 fix), so -3.4 days
+    // from Dec 31 is Dec 27 14:24.
     const dated = await parseXlsx(await xlsxWithFormat("yyyy-mm-dd"));
-    deepStrictEqual(dated.sheet.rows[0], ["1900-01-12 12:00", "1900-04-09", "1899-12-26 14:24"]);
+    deepStrictEqual(dated.sheet.rows[0], ["1900-01-12 12:00", "1900-04-09", "1899-12-27 14:24"]);
   },
 );
 
