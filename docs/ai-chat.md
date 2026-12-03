@@ -7,13 +7,13 @@ the model selected in the sidebar. It can explain pasted text or an explicitly
 included analysis summary. Replies are suggestions. The sidebar has no tools
 that edit projects or run analyses.
 
-## OpenRouter on the Mac
+## Connect OpenRouter
 
-Choose **View → AI Chat → OpenRouter**, connect with your own API key,
-and pick `openrouter/free` or a named `:free` model. The router can
-select different providers and models across turns. Titer sends messages
-and any explicitly included summary to OpenRouter for routing. Use public or
-synthetic data for release testing.
+Open **View → AI Chat**, select **OpenRouter**, and connect with your API
+key. Choose any text model your account can use. Titer selects
+`nvidia/nemotron-3-ultra-550b-a55b:free` when OpenRouter lists it. Choosing
+`openrouter/free` lets OpenRouter pick a free model for each request. Titer
+sends your messages and any summary you explicitly include to OpenRouter.
 
 ## Design
 
