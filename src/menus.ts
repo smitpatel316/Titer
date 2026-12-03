@@ -64,15 +64,17 @@ const showTips = () =>
 
 /** How to cite the app (Help ▸ How to Cite Titer, seq 432): Prism's entry
  *  shows its citation; Titer's shows its own — version, address, licence,
- *  and the Zenodo DOI for this version (seq 549 Phase 2). The DOI below is
- *  the version DOI for 2.0.19 — update it on every release; it must name the
- *  version above. Zenodo mints a fresh version DOI per release (2.0.19:
- *  10.5281/zenodo.24765317, minted 2026-12-03). The concept DOI (all
- *  versions) is 10.5281/zenodo.24569160. */
+ *  and the Zenodo DOI (seq 549 Phase 2). Until a release mints a version
+ *  DOI, the dialog names the concept DOI (all versions),
+ *  10.5281/zenodo.24569160, labelled as covering all versions — never a
+ *  version DOI from another release. Once a release mints its own version
+ *  DOI, name that DOI with its version instead (2.0.19's was
+ *  10.5281/zenodo.24765317, minted 2026-12-03); a version DOI must name
+ *  the version above, never a later one. */
 const showCitation = () =>
   alert(
     "How to Cite Titer",
-    `Titer ${version} (https://github.com/smitpatel316/Titer). DOI for this version: https://doi.org/10.5281/zenodo.24765317. Titer is free and open-source software under GPL-3.0, a modified fork of Helix by mickaphd. Cite the version you used and the address above.`,
+    `Titer ${version} (https://github.com/smitpatel316/Titer). DOI (all versions): https://doi.org/10.5281/zenodo.24569160. Titer is free and open-source software under GPL-3.0, a modified fork of Helix by mickaphd. Cite the version you used and the address above.`,
     "info",
   );
 

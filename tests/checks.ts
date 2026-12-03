@@ -48589,7 +48589,10 @@ check("the save prompt and converter offer .pzfx (item 104 Phase 2)", () => {
 // version when the native version lookup failed — "2.0.1" in the
 // converter dialog and use-document, "1.5.0" in mcp-document — so a saved
 // file could claim an ancient version. All three now fall back to
-// packageVersion (package.json). Pre-fix FAIL: the hardcoded literals are
+// packageVersion (package.json). Sweep 75: use-document's remote save was
+// a sixth site the baseline fix missed — it fell back to "1.0.7" (every
+// non-native remote save, and every native one whose lookup failed,
+// stamped the file as Titer 1.0.7). Pre-fix FAIL: the hardcoded literals are
 // present; post-fix PASS: none remain and every save path falls back to
 // packageVersion.
 check("save paths stamp packageVersion, never a hardcoded fallback version (sweep-baseline docs)", () => {
@@ -48602,12 +48605,24 @@ check("save paths stamp packageVersion, never a hardcoded fallback version (swee
     const text = readFileSync(join(root, rel), "utf8");
     ok(!text.includes('"2.0.1"'), `${rel} still falls back to hardcoded "2.0.1"`);
     ok(!text.includes('"1.5.0"'), `${rel} still falls back to hardcoded "1.5.0"`);
+    ok(!text.includes('"1.0.7"'), `${rel} still falls back to hardcoded "1.0.7"`);
     ok(
       text.includes('import { version as packageVersion } from "../../package.json"'),
       `${rel} must import packageVersion from package.json`,
     );
     ok(text.includes("catch(() => packageVersion)"), `${rel} must fall back to packageVersion`);
   }
+  // Per-save-site check (sweep 75): all six version sites in
+  // use-document.ts — saveAsPrism, saveAsPzfx, saveRemote, and the three
+  // later saves — must fall back to packageVersion; a single site
+  // reverting to a hardcoded literal fails here even though the
+  // file-level checks above would still pass on the other sites.
+  const useDocument = readFileSync(join(root, "src/store/use-document.ts"), "utf8");
+  strictEqual(
+    (useDocument.match(/catch\(\(\) => packageVersion\)/g) ?? []).length,
+    6,
+    "use-document.ts must have six packageVersion fallback sites (saveAsPrism, saveAsPzfx, saveRemote + 3)",
+  );
 });
 
 // Sweep-baseline S3: the remote picker re-fetched per folder with no
@@ -50044,25 +50059,39 @@ check("citation entry: .zenodo.json and CITATION.cff exist, parse, name Titer un
   );
 });
 
-// ── Citation Phase 2 (seq 549): the DOI minted with 2.0.19 ───────────────
-// Zenodo minted 10.5281/zenodo.24765317 for v2.0.19 on 2026-12-03 (a fresh
-// version DOI per release — 2.0.1's was 10.5281/zenodo.24569161); the concept
-// DOI (all versions) is 10.5281/zenodo.24569160. showCitation names the
-// version DOI for the running version, and the README carries the concept-DOI
-// badge plus the 2.0.1 DOI as its How to cite example. The showCitation DOI is
-// hardcoded per release — update it with every release (see the comment
-// above showCitation in src/menus.ts).
+// ── Citation Phase 2 (seq 549): the DOI shown in the dialog ─────────────
+// Zenodo mints a fresh version DOI per release (2.0.1's was
+// 10.5281/zenodo.24569161; 2.0.19's was 10.5281/zenodo.24765317, minted
+// 2026-12-03); the concept DOI (all versions) is 10.5281/zenodo.24569160.
+// Sweep 75: showCitation named the 2.0.19 version DOI next to the running
+// 2.0.20, which has no version DOI yet (it has not shipped). Until a
+// release mints one, the dialog names the concept DOI, labelled as covering
+// all versions — a version DOI must never be presented as "this version"
+// when it belongs to another version. The README carries the concept-DOI
+// badge plus the 2.0.1 DOI as its How to cite example.
 check("citation phase 2: showCitation and README carry the minted DOI (seq 549)", () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const menus = readFileSync(join(root, "src/menus.ts"), "utf8");
   const citation = menus.match(/const showCitation[\s\S]*?`([^`]*)`/)?.[1] ?? "";
   ok(
-    citation.includes("10.5281/zenodo.24765317"),
-    "showCitation must name the 2.0.19 version DOI",
+    citation.includes("10.5281/zenodo.24569160"),
+    "showCitation must name the concept DOI (all versions) until a version DOI is minted",
+  );
+  ok(
+    citation.includes("DOI (all versions)"),
+    "showCitation must label the concept DOI as covering all versions",
+  );
+  ok(
+    !citation.includes("10.5281/zenodo.24765317"),
+    "showCitation must not name the 2.0.19 version DOI next to another version",
   );
   ok(
     !citation.includes("10.5281/zenodo.24569161"),
     "showCitation must not still name the 2.0.1 version DOI next to the running version",
+  );
+  ok(
+    !citation.includes("DOI for this version"),
+    "showCitation must not present a DOI as 'this version' while no version DOI exists for the running version",
   );
   ok(
     citation.includes("github.com/smitpatel316/Titer"),
