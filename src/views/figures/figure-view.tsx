@@ -267,15 +267,25 @@ export function FigureView({ node }: { node: ProjectNode }) {
   const applyFigureText = (element: FigureTextElement, panelKeyValue: string | undefined, style: TextStyle) => {
     const cleaned = cleanTextStyle(style);
     if (element === "figureTitle") set({ figureTitleStyle: cleaned });
-    else if (element === "labels")
+    else if (element === "labels") {
+      // The labels' size lives in fontSizePt, not in a fontSize field:
+      // map the dialog's size onto it (clamped to the labels' 8–28 pt
+      // range, as the Labels section and the file reader do) and keep
+      // the stray fontSize key out of labelStyle — no renderer reads it
+      // and the file reader drops it, so a typed size silently reverted.
+      const { fontSize, ...rest } = cleaned ?? {};
       set({
         labelStyle: {
           position: labelStyle.position,
-          fontSizePt: labelStyle.fontSizePt,
+          fontSizePt:
+            fontSize !== undefined
+              ? Math.max(8, Math.min(28, Math.round(fontSize)))
+              : labelStyle.fontSizePt,
           bold: labelStyle.bold,
-          ...(cleaned ?? {}),
+          ...rest,
         },
       });
+    }
     else
       setPanels(
         panels.map((p) => {
