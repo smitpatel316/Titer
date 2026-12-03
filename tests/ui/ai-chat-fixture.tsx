@@ -11,7 +11,7 @@ import { AiChatProvider } from "../../src/store/use-ai-chat";
 import { ProjectProvider, useProjectStore } from "../../src/store/use-project-store";
 import "../../src/styles.css";
 
-class MockAiTransport implements AiChatTransport {
+export class MockAiTransport implements AiChatTransport {
   async connectHosted(provider: HostedAiProviderId, apiKey: string, endpoint?: string, model?: string): Promise<HostedConnect> {
     if (apiKey !== "test-only-key") throw new Error("Invalid test key");
     if (provider === "custom-openai") {
@@ -93,6 +93,28 @@ class MockAiTransport implements AiChatTransport {
     // Deliberately slow (and stopped by stop()), so the spec can Stop
     // the reply mid-stream even on a slow box.
     const timers: ReturnType<typeof setTimeout>[] = [];
+    if (new URLSearchParams(window.location.search).get("reply") === "long") {
+      // A long tools-catalog reply (the shape the assistant sends when
+      // asked what it can do): headings + lists, ~1500px tall at a
+      // 336px panel width — long enough that the message list must scroll
+      // inside the viewport, and the composer must stay pinned above the
+      // status bar. Used by the AppShell layout pin.
+      const chunks = [
+        "Here is what I can do in this project.\n\n### Project & Workspace Discovery\n\n- titer_cloud_metadata: project title, owner, and save state\n- titer_list_sheets: every table, graph, and analysis in the project\n- titer_open_sheet: jump to a sheet by name\n- titer_search_sheets: find a sheet by a word in its title\n\n### Table & Data Inspection\n\n- titer_table_summary: row and column counts, column types\n- titer_table_preview: the first rows of a table\n- titer_column_stats: mean, median, and spread for a column\n- titer_find_value: locate a value anywhere in a table\n\n### Analysis Operations\n\n- titer_run_analysis: run a t-test, ANOVA, or regression\n- titer_analysis_result: read back the result of an analysis\n- titer_fit_curve: fit a dose-response curve to XY data\n- titer_compare_groups: compare two or more groups\n\n### Graph & Figure Inspection\n\n- titer_graph_list: every graph in the project\n- titer_graph_data: the plotted points behind a graph\n- titer_export_graph: save a graph as an image\n\n### Flow Cytometry (FlowJo module, opt-in)\n\n- titer_flow_samples: list the samples in a FlowJo workspace\n- titer_flow_gates: the gates applied to a sample\n\n### Utilities & Diagnostics\n\n- titer_version: the Titer version and build\n- titer_health: whether the local engine is responding\n\nAsk me to run any of these, or tell me what you want to find out.",
+      ];
+      chunks.forEach((chunk, index) => {
+        timers.push(setTimeout(() => events.onChunk(chunk), 200 + index * 400));
+      });
+      timers.push(setTimeout(() => events.onDone(), 200 + chunks.length * 400));
+      return {
+        requestId: "smoke-long",
+        stop: () => {
+          for (const timer of timers) clearTimeout(timer);
+          events.onCancelled();
+        },
+        confirmTool: () => {},
+      };
+    }
     if (new URLSearchParams(window.location.search).get("reply") === "markdown") {
       // A markdown reply streamed in chunks that split mid-math and
       // mid-display-math, so the spec can check streaming never breaks
