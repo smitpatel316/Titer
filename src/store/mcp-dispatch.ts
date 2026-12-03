@@ -210,9 +210,11 @@ export interface JobDeps {
   /** Whether this job id has been cancelled (the hook passes a closure
    *  over `cancelledRef`; a harness driving `run-analysis` without a
    *  dispatcher omits it and nothing is ever cancelled). The
-   *  `run-analysis` branch checks it before publishing, so a run whose
-   *  cancel landed mid-flight discards its outcome instead of publishing
-   *  or caching a result for a cancelled job (state_q16_cancel_job). */
+   *  `run-analysis` branch checks it before publishing, and again after
+   *  the publish await before caching, so a run whose cancel landed
+   *  mid-flight — or mid-publish — discards its outcome instead of
+   *  publishing or caching a result for a cancelled job
+   *  (state_q16_cancel_job). */
   isJobCancelled?: (jobId: string) => boolean;
   /** Publish an analysis outcome for `titer_read_results` (default: the real one). */
   publishResult?: (analysisId: string, outcome: unknown) => void;
@@ -1349,6 +1351,14 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
           return { result: pluginOutcome, created: { analysis_id: analysisId } };
         }
         await (deps.publishResult ?? publishAnalysisResult)(analysisId, pluginOutcome);
+        // Re-check after the publish await: a cancel that landed while
+        // the publish was in flight must not re-cache the outcome the
+        // cancel handler just purged — the pre-publish check above
+        // cannot see it, and the cached copy would be republished by
+        // the snapshot and served for a cancelled job.
+        if (deps.isJobCancelled?.(job.job_id)) {
+          return { result: pluginOutcome, created: { analysis_id: analysisId } };
+        }
         if (!("error" in pluginOutcome)) deps.cacheAnalysisResult(analysisId, pluginOutcome);
         return { result: pluginOutcome, created: { analysis_id: analysisId } };
       }
@@ -1394,6 +1404,14 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       // this job reports done, or a follow-up `titer_read_results` can see
       // "not_computed" (v1.6 F7).
       await (deps.publishResult ?? publishAnalysisResult)(analysisId, outcome);
+      // Re-check after the publish await: a cancel that landed while
+      // the publish was in flight must not re-cache the outcome the
+      // cancel handler just purged — the pre-publish check above
+      // cannot see it, and the cached copy would be republished by
+      // the snapshot and served for a cancelled job.
+      if (deps.isJobCancelled?.(job.job_id)) {
+        return { result: outcome, created: { analysis_id: analysisId } };
+      }
       if (!("error" in outcome)) deps.cacheAnalysisResult(analysisId, outcome);
       return { result: outcome, created: { analysis_id: analysisId } };
     }
@@ -3373,8 +3391,11 @@ export function useMcpJobDispatcher() {
       // entry. Clear it and re-publish, so the next read is
       // `not_computed` (the revision wait first, as the drain does —
       // React may defer the commit past the dispatch). A run still in
-      // flight cannot re-cache the outcome afterwards: its
-      // `run-analysis` branch discards it when `isJobCancelled` says so.
+      // flight re-checks `isJobCancelled` after its publish await and
+      // skips the cache when cancelled, so it cannot re-cache the
+      // outcome afterwards: the purge sticks unless a fresh run for
+      // the same analysis is claimed later (which re-arms publishing
+      // in `take_jobs`).
       const analysisId = jobAnalysisRef.current.get(jobId);
       if (analysisId !== undefined) {
         const revBefore = getState().revision;
