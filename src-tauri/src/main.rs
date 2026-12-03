@@ -1063,6 +1063,16 @@ fn collision_error(to_path: &Path) -> String {
 /// the error returns — otherwise the file exists at both paths while
 /// the caller believes the move failed.
 fn move_file_cross_device(from_path: &Path, to_path: &Path) -> Result<(), String> {
+    // Fresh exists check, like the rename fallback above: a file created
+    // at the destination after the top-level check would otherwise be
+    // silently truncated by the copy — the exact outcome the hard_link
+    // path was added to make impossible. The check-then-copy window is
+    // narrowed to this call, but a destination created inside it still
+    // races us — std offers no no-replace copy, so this is the best the
+    // platform gives here.
+    if to_path.exists() {
+        return Err(collision_error(to_path));
+    }
     if let Err(e) = fs::copy(from_path, to_path) {
         let _ = fs::remove_file(to_path);
         return Err(e.to_string());
