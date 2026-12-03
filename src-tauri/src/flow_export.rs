@@ -22,7 +22,14 @@
 //! Format (FCS 3.1, `FCS3.1`):
 //! - HEADER, 58 bytes: version + 4 spaces, then TEXT / DATA / ANALYSIS
 //!   start/end as 8-char right-justified decimal offsets. ANALYSIS is
-//!   empty (0 / 0); TEXT starts at 58, right after the HEADER.
+//!   empty (0 / 0); TEXT starts at 58, right after the HEADER. An offset
+//!   past 99,999,999 cannot be written in 8 characters — the spec's
+//!   answer is 0 in the HEADER field, with TEXT carrying the real value
+//!   (`$BEGINDATA` / `$ENDDATA`); the reader trusts TEXT when a HEADER
+//!   offset is 0 (see `check_offsets` in `flow.rs`). A TEXT segment too
+//!   large for the HEADER refuses the export instead: unlike DATA, TEXT
+//!   has no TEXT keyword to fall back on, so a 0 there would leave no
+//!   way to locate TEXT at all.
 //! - TEXT: `/`-delimited keyword/value pairs (a `/` inside a value is
 //!   doubled), `$BYTEORD 4,3,2,1` (little-endian), `$DATATYPE F`
 //!   (float), `$MODE L` (list-mode), `$PAR`, `$TOT`, `$PnB 32`,
@@ -40,7 +47,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 use crate::flow_gating::{population_mask, GatePopulation};
-use crate::flow_store::FlowStore;
+use crate::flow_store::{FlowCompensationState, FlowStore};
 
 /// One exported parameter: the name ($PnN), the source full-scale range
 /// ($PnR) and the stain ($PnS) — the node's parameter metadata, in file
@@ -88,8 +95,17 @@ fn escape_value(value: &str) -> String {
 }
 
 /// One 8-char right-justified decimal offset field, as the HEADER holds.
+/// Offsets past 99,999,999 cannot be written in 8 characters — the
+/// spec's answer is 0, with TEXT carrying the real value (mirrors the
+/// `field` closure in `flow.rs` `rebuild_dataset`). Never emits more
+/// than 8 characters: a 9-char field would push TEXT off byte 58 and
+/// corrupt every offset after it.
 fn offset_field(value: usize) -> String {
-    format!("{:8}", value)
+    if value >= 100_000_000 {
+        "       0".to_string()
+    } else {
+        format!("{:8}", value)
+    }
 }
 
 /// Build one FCS 3.1 file's bytes from base columns: `params` (file
@@ -101,8 +117,12 @@ fn offset_field(value: usize) -> String {
 /// The values written are the caller's columns, as given — the writer
 /// never transforms: the command hands it the store's BASE columns
 /// (compensated when applied, else raw), never display-transformed
-/// values. Refuses empty parameters, ragged columns and a mask of the
-/// wrong length — never silently.
+/// values. Refuses empty parameters, ragged columns, a mask of the
+/// wrong length, and a TEXT segment too large for the 8-character
+/// HEADER field — never silently. A DATA segment past 99,999,999 bytes
+/// is written as 0 in the HEADER DATA fields, with TEXT's $BEGINDATA /
+/// $ENDDATA carrying the real offsets (the FCS-spec answer, which the
+/// reader implements).
 pub fn build_fcs_bytes(
     params: &[ExportParameter],
     columns: &[Vec<f32>],
@@ -179,6 +199,15 @@ pub fn build_fcs_bytes(
         data_end = next_end;
     }
     let text_end = HEADER_LEN + text.len() - 1;
+    // TEXT itself must be locatable from the HEADER: unlike DATA, its end
+    // has no TEXT keyword to fall back on ($ENDTEXT sits inside TEXT),
+    // so an end past 99,999,999 refuses the export rather than writing
+    // a 0 no reader could follow (mirrors `rebuild_dataset` in flow.rs).
+    if text_end >= 100_000_000 {
+        return Err(format!(
+            "An FCS export TEXT segment ends at byte {text_end}, which does not fit the 8-character HEADER field — refusing the export."
+        ));
+    }
 
     let mut out = Vec::with_capacity(HEADER_LEN + text.len() + data_len);
     out.extend_from_slice(b"FCS3.1    ");
@@ -346,13 +375,7 @@ pub fn flow_export_fcs(
         }
         None => (None, None),
     };
-    let spillover: Option<(Vec<String>, Vec<Vec<f64>>)> = match (&source_fluorochromes, &source_spillover) {
-        (Some(fluorochromes), Some(matrix)) => Some((fluorochromes.clone(), matrix.clone())),
-        (None, None) if compensation.applied => {
-            Some((compensation.fluorochromes.clone(), compensation.spillover.clone()))
-        }
-        _ => None,
-    };
+    let spillover = resolve_spillover(source_fluorochromes, source_spillover, &compensation)?;
     let spillover_ref = spillover
         .as_ref()
         .map(|(f, m)| (f.as_slice(), m.as_slice()));
@@ -387,6 +410,35 @@ pub fn flow_export_fcs(
         spillover: if spillover.is_some() { "preserved".to_string() } else { "none".to_string() },
         bytes: byte_len,
     })
+}
+
+/// Resolve which spillover matrix the export writes: the node's recorded
+/// source pair when both halves are supplied, else the store's applied
+/// compensation when one exists, else none. A half-supplied source pair
+/// (fluorochromes without a matrix, or a matrix without fluorochromes)
+/// refuses the export — silently dropping it while the summary reports
+/// `"none"` would misdescribe the file.
+fn resolve_spillover(
+    source_fluorochromes: Option<Vec<String>>,
+    source_spillover: Option<Vec<Vec<f64>>>,
+    compensation: &FlowCompensationState,
+) -> Result<Option<(Vec<String>, Vec<Vec<f64>>)>, String> {
+    match (source_fluorochromes, source_spillover) {
+        (Some(fluorochromes), Some(matrix)) => Ok(Some((fluorochromes, matrix))),
+        (None, None) if compensation.applied => Ok(Some((
+            compensation.fluorochromes.clone(),
+            compensation.spillover.clone(),
+        ))),
+        (None, None) => Ok(None),
+        (Some(_), None) => Err(
+            "An FCS export was given spillover fluorochromes without a spillover matrix — refusing the export rather than dropping the matrix."
+                .to_string(),
+        ),
+        (None, Some(_)) => Err(
+            "An FCS export was given a spillover matrix without fluorochromes — refusing the export rather than dropping the matrix."
+                .to_string(),
+        ),
+    }
 }
 
 /// The written path, with `.fcs` ensured when the basename carries no
@@ -516,6 +568,70 @@ mod tests {
         assert!(build_fcs_bytes(&golden_params(), &[vec![1.0], vec![1.0, 2.0], vec![1.0]], None, "x.fcs", None).is_err());
         assert!(build_fcs_bytes(&golden_params(), &golden_columns(), Some(&[true, false]), "x.fcs", None).is_err());
         assert!(build_fcs_bytes(&[], &[], None, "x.fcs", None).is_err());
+    }
+
+    /// H1: a HEADER offset field is exactly 8 characters — never 9. An
+    /// offset past 99,999,999 is written as 0 (the FCS-spec answer, with
+    /// TEXT carrying the real value), so the HEADER stays 58 bytes and
+    /// TEXT stays at byte 58 no matter how large the export.
+    #[test]
+    fn offset_field_never_exceeds_eight_chars() {
+        for value in [0, 58, 99_999_999, 100_000_000, 160_000_000] {
+            let field = offset_field(value);
+            assert_eq!(field.len(), 8, "offset {value} must fit one 8-char field");
+        }
+        assert_eq!(offset_field(99_999_999), "99999999");
+        assert_eq!(offset_field(100_000_000), "       0");
+        assert_eq!(offset_field(160_000_000), "       0");
+    }
+
+    /// H1, end to end: 1 parameter x 25,000,000 events = 100,000,000
+    /// bytes of DATA, so $ENDDATA lands past 99,999,999. The HEADER
+    /// DATA end field must be 0 while TEXT carries the real offset
+    /// (DATA start still fits, so it stays real) — and the HEADER must
+    /// still be exactly 58 bytes with TEXT at byte 58.
+    #[test]
+    fn build_fcs_bytes_large_data_offsets_carry_in_text() {
+        let params = vec![ExportParameter { name: "FSC-A".to_string(), range: Some(262144.0), stain: None }];
+        let bytes = build_fcs_bytes(&params, &[vec![0.0f32; 25_000_000]], None, "large.fcs", None).unwrap();
+        let field = |lo: usize, hi: usize| {
+            std::str::from_utf8(&bytes[lo..hi]).unwrap().trim().parse::<usize>().unwrap()
+        };
+        assert_eq!(field(10, 18), 58);
+        let text_end = field(18, 26);
+        let data_start = text_end + 1;
+        let data_end = data_start + 100_000_000 - 1;
+        assert!(data_end >= 100_000_000);
+        assert_eq!(field(26, 34), data_start, "HEADER DATA start still fits, so it stays real");
+        assert_eq!(field(34, 42), 0, "HEADER DATA end past 99,999,999 must be 0");
+        assert_eq!(bytes[58], b'/', "TEXT must still start at byte 58");
+        assert_eq!(bytes.len(), text_end + 1 + 100_000_000);
+        let text = text_of(&bytes);
+        assert!(text.contains(&format!("/$BEGINDATA/{data_start}/")), "TEXT $BEGINDATA must carry the real offset: {text}");
+        assert!(text.contains(&format!("/$ENDDATA/{data_end}/")), "TEXT $ENDDATA must carry the real offset: {text}");
+    }
+
+    /// L3: a half-supplied spillover pair refuses the export instead of
+    /// silently dropping the matrix while the summary reports "none".
+    /// Both halves preserve the matrix; neither half falls back to the
+    /// store's applied compensation, else none.
+    #[test]
+    fn resolve_spillover_refuses_a_half_supplied_pair() {
+        let applied = FlowCompensationState {
+            fluorochromes: vec!["CD4".to_string()],
+            spillover: vec![vec![1.0]],
+            inverse: vec![vec![1.0]],
+            source: "file".to_string(),
+            applied: true,
+        };
+        let unapplied = FlowCompensationState { applied: false, ..applied.clone() };
+        assert!(resolve_spillover(Some(vec!["A".to_string()]), Some(vec![vec![1.0]]), &unapplied)
+            .unwrap()
+            .is_some());
+        assert!(resolve_spillover(None, None, &applied).unwrap().is_some());
+        assert!(resolve_spillover(None, None, &unapplied).unwrap().is_none());
+        assert!(resolve_spillover(Some(vec!["A".to_string()]), None, &unapplied).is_err());
+        assert!(resolve_spillover(None, Some(vec![vec![1.0]]), &unapplied).is_err());
     }
 
     #[test]
