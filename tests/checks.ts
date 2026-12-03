@@ -47974,11 +47974,12 @@ check("citation entry: .zenodo.json and CITATION.cff exist, parse, name Titer un
   );
 });
 
-// ── Citation Phase 2 (seq 549): the DOI minted with 2.0.1 ───────────────
-// Zenodo minted 10.5281/zenodo.24569161 for v2.0.1 on 2026-11-26; the concept
+// ── Citation Phase 2 (seq 549): the DOI minted with 2.0.19 ───────────────
+// Zenodo minted 10.5281/zenodo.24765317 for v2.0.19 on 2026-12-03 (a fresh
+// version DOI per release — 2.0.1's was 10.5281/zenodo.24569161); the concept
 // DOI (all versions) is 10.5281/zenodo.24569160. showCitation names the
 // version DOI for the running version, and the README carries the concept-DOI
-// badge plus the version DOI in How to cite. The showCitation DOI is
+// badge plus the 2.0.1 DOI as its How to cite example. The showCitation DOI is
 // hardcoded per release — update it with every release (see the comment
 // above showCitation in src/menus.ts).
 check("citation phase 2: showCitation and README carry the minted DOI (seq 549)", () => {
@@ -47986,8 +47987,12 @@ check("citation phase 2: showCitation and README carry the minted DOI (seq 549)"
   const menus = readFileSync(join(root, "src/menus.ts"), "utf8");
   const citation = menus.match(/const showCitation[\s\S]*?`([^`]*)`/)?.[1] ?? "";
   ok(
-    citation.includes("10.5281/zenodo.24569161"),
-    "showCitation must name the version DOI",
+    citation.includes("10.5281/zenodo.24765317"),
+    "showCitation must name the 2.0.19 version DOI",
+  );
+  ok(
+    !citation.includes("10.5281/zenodo.24569161"),
+    "showCitation must not still name the 2.0.1 version DOI next to the running version",
   );
   ok(
     citation.includes("github.com/smitpatel316/Titer"),
@@ -48002,7 +48007,7 @@ check("citation phase 2: showCitation and README carry the minted DOI (seq 549)"
   );
   ok(
     readme.includes("10.5281/zenodo.24569161"),
-    "README How to cite must name the version DOI",
+    "README How to cite must name the 2.0.1 example DOI",
   );
   ok(
     !readme.includes("coming with the 2.0.1 release"),
