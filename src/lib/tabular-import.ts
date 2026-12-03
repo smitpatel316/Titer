@@ -257,7 +257,7 @@ export function excelSerialToIso(serial: number, date1904 = false): string {
   } else {
     const day = Math.floor(totalMinutes / (24 * 60));
     if (day === 60) return String(serial);
-    if (day >= 1 && day < 60) epoch = Date.UTC(1899, 11, 31);
+    if (day < 60) epoch = Date.UTC(1899, 11, 31);
   }
   const d = new Date(epoch + totalMinutes * 60_000);
   if (!Number.isFinite(d.getTime())) return String(serial);

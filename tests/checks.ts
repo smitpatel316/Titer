@@ -52319,6 +52319,8 @@ check("main-sweep: XLSX date imports honor the workbook date system", async () =
 });
 
 check("main-sweep: early Excel dates account for the phantom leap day in 1900", () => {
+  strictEqual(excelSerialToIso(0), "1899-12-31");
+  strictEqual(excelSerialToIso(0.5), "1899-12-31 12:00");
   strictEqual(excelSerialToIso(1), "1900-01-01");
   strictEqual(excelSerialToIso(59.5), "1900-02-28 12:00");
   strictEqual(excelSerialToIso(60), "60");
