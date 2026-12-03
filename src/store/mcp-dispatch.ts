@@ -207,6 +207,13 @@ export interface JobDeps {
   getState: () => DocumentState & { past?: { label: string }[]; future?: { label: string }[] };
   /** Keep a successful live run on its analysis node, as the analysis view does. */
   cacheAnalysisResult: (id: string, result: AnalysisResult | PluginAnalysisResult) => void;
+  /** Whether this job id has been cancelled (the hook passes a closure
+   *  over `cancelledRef`; a harness driving `run-analysis` without a
+   *  dispatcher omits it and nothing is ever cancelled). The
+   *  `run-analysis` branch checks it before publishing, so a run whose
+   *  cancel landed mid-flight discards its outcome instead of publishing
+   *  or caching a result for a cancelled job (state_q16_cancel_job). */
+  isJobCancelled?: (jobId: string) => boolean;
   /** Publish an analysis outcome for `titer_read_results` (default: the real one). */
   publishResult?: (analysisId: string, outcome: unknown) => void;
   /** Run an analysis (default: the real `runAnalysis`). */
@@ -1334,6 +1341,13 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
           pluginData,
           node.pluginAnalysisParams,
         );
+        // A cancel that landed mid-run discards the outcome: publishing
+        // or caching it would resurrect a result for a cancelled job
+        // (state_q16_cancel_job — Rust purges the session entry on
+        // cancel, and the drain's completion report is ignored there).
+        if (deps.isJobCancelled?.(job.job_id)) {
+          return { result: pluginOutcome, created: { analysis_id: analysisId } };
+        }
         await (deps.publishResult ?? publishAnalysisResult)(analysisId, pluginOutcome);
         if (!("error" in pluginOutcome)) deps.cacheAnalysisResult(analysisId, pluginOutcome);
         return { result: pluginOutcome, created: { analysis_id: analysisId } };
@@ -1369,6 +1383,13 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       const resolved = resolveAnalysisParams(storedParams, type, sheets);
       if ("error" in resolved) throw new Error(resolved.error);
       const outcome = await (deps.run ?? runAnalysis)(type, data, resolved.params);
+      // A cancel that landed mid-run discards the outcome: publishing or
+      // caching it would resurrect a result for a cancelled job
+      // (state_q16_cancel_job — Rust purges the session entry on cancel,
+      // and the drain's completion report is ignored there).
+      if (deps.isJobCancelled?.(job.job_id)) {
+        return { result: outcome, created: { analysis_id: analysisId } };
+      }
       // Await the publish: the result must be in the server's map before
       // this job reports done, or a follow-up `titer_read_results` can see
       // "not_computed" (v1.6 F7).
@@ -3163,6 +3184,7 @@ export function useMcpJobDispatcher() {
   // the effect below mounts once and never goes stale.
   const getState = store.get;
   const cacheAnalysisResult = actions.cacheAnalysisResult;
+  const clearCachedAnalysisResult = actions.clearCachedAnalysisResult;
   const createAnalysis = actions.createAnalysis;
   const createFlowSample = actions.createFlowSample;
   const updateFlowSampleCompensation = actions.updateFlowSampleCompensation;
@@ -3219,6 +3241,12 @@ export function useMcpJobDispatcher() {
   // it when its turn comes. Job ids are unique, so the set never needs
   // pruning within one window's lifetime.
   const cancelledRef = React.useRef(new Set<string>());
+  // The analysis each claimed `run-analysis` job runs, by job id — the
+  // cancel handler's purge key: the `mcp-cancel-job` event carries only
+  // the job id, and the drain is the one place that sees the job's args.
+  // Job ids are unique, so the map never needs pruning within one
+  // window's lifetime (same discipline as `cancelledRef` above).
+  const jobAnalysisRef = React.useRef(new Map<string, string>());
 
   React.useEffect(() => {
     if (!isNative) return;
@@ -3253,6 +3281,13 @@ export function useMcpJobDispatcher() {
             // it Cancelled, so no completion is reported for it).
             if (cancelledRef.current.has(job.job_id)) continue;
             seenRef.current.add(job.job_id);
+            // Record the run's analysis before it executes, so a cancel
+            // that lands mid-run can purge it (the event carries only
+            // the job id — see `jobAnalysisRef` above).
+            if (job.action === "run-analysis") {
+              const analysisId = (job.args as { analysis_id?: unknown } | null | undefined)?.analysis_id;
+              if (typeof analysisId === "string" && analysisId) jobAnalysisRef.current.set(job.job_id, analysisId);
+            }
             runningRef.current = { jobId: job.job_id, action: job.action };
             // The revision before the job runs: the post-job publish waits
             // for it to move, so the snapshot Rust gets is post-job even
@@ -3262,6 +3297,7 @@ export function useMcpJobDispatcher() {
               const { result, created } = await executeJob(job, {
                 getState,
                 cacheAnalysisResult,
+                isJobCancelled: (jobId) => cancelledRef.current.has(jobId),
                 createAnalysis,
                 createFlowSample,
                 updateFlowSampleCompensation,
@@ -3328,6 +3364,22 @@ export function useMcpJobDispatcher() {
     // queued analysis still computed).
     void onMcpCancelJob((jobId) => {
       cancelledRef.current.add(jobId);
+      // Retroactive purge (state_q16_cancel_job): the run may already
+      // have published its outcome — publish precedes the completion
+      // report, so a cancel that lands after the run still leaves a
+      // computed result on the node as `cachedResult`, which
+      // `titer_read_results` falls back to once Rust drops the session
+      // entry. Clear it and re-publish, so the next read is
+      // `not_computed` (the revision wait first, as the drain does —
+      // React may defer the commit past the dispatch). A run still in
+      // flight cannot re-cache the outcome afterwards: its
+      // `run-analysis` branch discards it when `isJobCancelled` says so.
+      const analysisId = jobAnalysisRef.current.get(jobId);
+      if (analysisId !== undefined) {
+        const revBefore = getState().revision;
+        clearCachedAnalysisResult(analysisId);
+        void flushUntilRevision(revBefore, 1000).then(() => publishMcpSnapshotNow(getState()));
+      }
       const running = runningRef.current;
       if (running?.jobId === jobId && running.action === "run-analysis") {
         void cancelR();

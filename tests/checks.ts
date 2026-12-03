@@ -47395,6 +47395,71 @@ check("a cancelled claimed-but-not-yet-executing job is skipped, not run (2.0.20
   ok(/const cancelledRef = React\.useRef\(new Set<string>\(\)\);/.test(dispatch), "the cancelled ids need a per-window set");
 });
 
+// 2.0.20 E2E follow-up (state_q16_cancel_job), retroactive purge +
+// hardening: the skip above only covers a cancel that lands BEFORE the
+// job executes. The q16 race is the other order — `titer_run_analysis`
+// awaits job creation behind job 1, so `run2` returns only after job 1
+// completes, and job 2 executes and publishes before the client's cancel
+// reaches Rust (job 1's monte-carlo repeats 20000 is invalid anyway, so
+// no slow job ever occupies the dispatcher). A cancel that lands after
+// the run must therefore purge the result retroactively, on both sides
+// of the bridge, and a run still in flight must discard its outcome
+// instead of publishing it. Pre-fix FAIL: `cancel_job` leaves the
+// session entry, the handler never clears `cachedResult`, and
+// `executeJob` publishes unconditionally. Post-fix PASS: all three
+// wirings below.
+check("a cancel purges an already-published run result, and a mid-flight run discards its outcome (2.0.20 follow-up, state_q16_cancel_job)", () => {
+  // Rust purge: `cancel_job` drops the session `results` entry for the
+  // cancelled run-analysis job's `analysis_id` — otherwise
+  // `titer_read_results` keeps serving the computed result for a job
+  // that reports "cancelled".
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const cancel = mcp.slice(mcp.indexOf("pub fn cancel_job"), mcp.indexOf("/// A job, by id, for `titer_read_job`"));
+  const cancelledAt = cancel.indexOf("job.status = JobStatus::Cancelled;");
+  ok(cancelledAt >= 0, "cancel_job must mark the job Cancelled");
+  const purgedAt = cancel.indexOf("inner.results.remove(&(job.project_id.clone(), analysis_id))");
+  ok(purgedAt > cancelledAt, "cancel_job must drop the session results entry on the transition to Cancelled");
+  ok(/if job\.action == "run-analysis"/.test(cancel), "the purge must be scoped to run-analysis jobs");
+  // Frontend purge: the `mcp-cancel-job` handler clears the node's
+  // `cachedResult` — the fallback `titer_read_results` serves once Rust
+  // drops the session entry — and re-publishes the snapshot, so the
+  // next read is `not_computed`. The event carries only the job id, so
+  // the drain must record each claimed run's analysis id first.
+  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  ok(
+    /jobAnalysisRef\.current\.set\(job\.job_id, analysisId\)/.test(dispatch),
+    "the drain must record each claimed run-analysis job's analysis id",
+  );
+  const handler = dispatch.slice(dispatch.indexOf("void onMcpCancelJob"), dispatch.indexOf("}).then((off) => {\n      offCancel = off;"));
+  ok(/jobAnalysisRef\.current\.get\(jobId\)/.test(handler), "the cancel handler must look up the cancelled job's analysis");
+  ok(/clearCachedAnalysisResult\(analysisId\)/.test(handler), "the cancel handler must clear the node's cachedResult");
+  const clearedAt = handler.indexOf("clearCachedAnalysisResult(analysisId)");
+  const republishedAt = handler.indexOf("publishMcpSnapshotNow(getState())");
+  ok(republishedAt > clearedAt, "the cancel handler must re-publish the snapshot after clearing the cached result");
+  const store = readFileSync("src/store/use-project-store.tsx", "utf8");
+  const clearCase = store.slice(store.indexOf('case "clearCachedAnalysisResult"'), store.indexOf('case "setAnalysisFrozen"'));
+  ok(/delete next\.cachedResult/.test(clearCase), "clearCachedAnalysisResult must drop cachedResult from the node");
+  ok(/node\.frozen/.test(clearCase), "clearCachedAnalysisResult must keep a frozen node's result");
+  // Hardening: `executeJob`'s `run-analysis` branch discards its
+  // outcome when the job was cancelled before publish — both the
+  // plugin path and the first-party path — so a run still in flight
+  // cannot re-cache what the handler just cleared.
+  ok(
+    /isJobCancelled\?: \(jobId: string\) => boolean;/.test(dispatch),
+    "JobDeps must carry isJobCancelled",
+  );
+  const runCase = dispatch.slice(dispatch.indexOf('case "run-analysis":'), dispatch.indexOf('case "freeze-analysis":'));
+  const cancelledChecks = runCase.match(/deps\.isJobCancelled\?\.\(job\.job_id\)/g) ?? [];
+  strictEqual(cancelledChecks.length, 2, "both run-analysis paths (plugin and first-party) must check isJobCancelled");
+  const firstCheck = runCase.indexOf("deps.isJobCancelled?.(job.job_id)");
+  const firstPublish = runCase.indexOf("publishResult ?? publishAnalysisResult");
+  ok(firstCheck >= 0 && firstCheck < firstPublish, "the isJobCancelled check must come before the publish");
+  ok(
+    /isJobCancelled: \(jobId\) => cancelledRef\.current\.has\(jobId\)/.test(dispatch),
+    "the drain must pass isJobCancelled over the cancelled ids",
+  );
+});
+
 // R3-02: resetR() used to leave installed packages marked "ready" while the
 // fresh engine's VFS was empty, so ensurePackages() became a permanent
 // no-op and the next package-backed analysis failed with `there is no

@@ -956,6 +956,21 @@ impl McpState {
             job.status = JobStatus::Cancelled;
             job.error = Some("Cancelled.".into());
             job.finished_ts = Some(now_ts());
+            // state_q16_cancel_job (retroactive purge): the frontend
+            // publishes the outcome before it reports completion, so a
+            // cancel that lands after the run executed but before the
+            // completion report would otherwise leave the computed
+            // result in the session map — `titer_read_results` would
+            // keep serving it for a job that reports "cancelled". Drop
+            // it with the cancel; the frontend's `mcp-cancel-job`
+            // handler clears the snapshot's `cachedResult` fallback the
+            // same way. Only the transition to Cancelled purges: a done
+            // job's cancel reports done and keeps its result.
+            if job.action == "run-analysis" {
+                if let Some(analysis_id) = job.analysis_id.clone() {
+                    inner.results.remove(&(job.project_id.clone(), analysis_id));
+                }
+            }
             (job.clone(), inner.app.clone(), was_running)
         };
         let mut sent = false;
@@ -14608,6 +14623,51 @@ mod tests {
         // Unknown job: plain error.
         assert!(state.cancel_job("job-99").is_err());
         assert!(state.read_job("job-99").is_none());
+    }
+
+    #[test]
+    fn job_cancel_purges_the_cancelled_runs_session_result() {
+        // state_q16_cancel_job: the frontend publishes the outcome
+        // before it reports completion, so a cancel that lands after
+        // the run executed but before the completion report must drop
+        // the session entry — otherwise `titer_read_results` keeps
+        // serving the computed result for a cancelled job. A done
+        // job's cancel reports done and keeps its result.
+        let state = job_state();
+        let run = state
+            .enqueue_job(
+                "project-1",
+                "run-analysis",
+                json!({ "analysis_id": "a1" }),
+                json!({ "analysis_id": "a1", "analysis_type": "anova" }),
+            )
+            .expect("enqueue");
+        state.take_jobs("project-1");
+        state.lock().results.insert(("project-1".to_string(), "a1".to_string()), json!({ "ok": true }));
+        let (cancelled, _) = state.cancel_job(&run.job_id).expect("cancel");
+        assert_eq!(cancelled.status, JobStatus::Cancelled);
+        assert!(!state.lock().results.contains_key(&("project-1".to_string(), "a1".to_string())));
+        // The fixture's a1 carries no cachedResult, so the read is
+        // `not_computed` once the session entry is gone.
+        let snap = state.snapshot_for("project-1").expect("fixture");
+        let results = state.lock().results.clone();
+        let read = read_results("project-1", &snap, &results, "a1").expect("read");
+        assert_eq!(read.get("status").and_then(|v| v.as_str()), Some("not_computed"));
+        // A done job's cancel reports done and keeps its result.
+        let done = state
+            .enqueue_job(
+                "project-1",
+                "run-analysis",
+                json!({ "analysis_id": "a1" }),
+                json!({ "analysis_id": "a1", "analysis_type": "anova" }),
+            )
+            .expect("enqueue");
+        state.take_jobs("project-1");
+        state.complete_job("project-1", &done.job_id, JobStatus::Done, None, None, None).expect("complete");
+        state.lock().results.insert(("project-1".to_string(), "a1".to_string()), json!({ "ok": true }));
+        let (reported, _) = state.cancel_job(&done.job_id).expect("cancel done");
+        assert_eq!(reported.status, JobStatus::Done);
+        assert!(state.lock().results.contains_key(&("project-1".to_string(), "a1".to_string())));
     }
 
     #[test]

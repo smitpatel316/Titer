@@ -204,6 +204,12 @@ type Action =
    *  orphaned sheet can show it. Not an Undo step (a snapshot, not an edit),
    *  but it does dirty the file — the result is saved with the node. */
   | { type: "cacheAnalysisResult"; id: string; result: AnalysisResult | PluginAnalysisResult }
+  /** Drop a run's cached result from its analysis node (state_q16_cancel_job:
+   *  a cancel that lands after the run published must purge the result, so
+   *  the analysis reads `not_computed` again). Not an Undo step. A frozen
+   *  node keeps its result by design — it cannot be running, so a cancel
+   *  never targets one. */
+  | { type: "clearCachedAnalysisResult"; id: string }
   /** Freeze (or unfreeze) a results sheet: frozen, it shows its cached
    *  result and stops auto-updating when the data change. */
   | { type: "setAnalysisFrozen"; id: string; frozen: boolean }
@@ -715,6 +721,17 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       return {
         ...state,
         nodes: { ...state.nodes, [action.id]: { ...node, cachedResult: action.result } },
+        isDirty: true,
+      };
+    }
+    case "clearCachedAnalysisResult": {
+      const node = state.nodes[action.id];
+      if (!node || node.type !== "analysis" || node.frozen || !node.cachedResult) return state;
+      const next = { ...node };
+      delete next.cachedResult;
+      return {
+        ...state,
+        nodes: { ...state.nodes, [action.id]: next },
         isDirty: true,
       };
     }
@@ -1966,7 +1983,7 @@ const UNDOABLE = new Set<Action["type"]>([
   "repointAnalysis",
   "changeGraphType",
 ]);
-const MUTATING = new Set<Action["type"]>([...UNDOABLE, "cacheAnalysisResult", "undo", "redo", "load"]);
+const MUTATING = new Set<Action["type"]>([...UNDOABLE, "cacheAnalysisResult", "clearCachedAnalysisResult", "undo", "redo", "load"]);
 
 /** What a change is called in the Edit menu ("Undo Rename"). */
 function changeName(action: Action): string {
@@ -2423,6 +2440,9 @@ interface ProjectActions {
   /** Keeps a successful live run on its analysis node, so a frozen or
    *  orphaned sheet can show it. */
   cacheAnalysisResult: (id: string, result: AnalysisResult | PluginAnalysisResult) => void;
+  /** Drops a run's cached result from its analysis node, so a cancelled
+   *  run reads `not_computed` again (state_q16_cancel_job). */
+  clearCachedAnalysisResult: (id: string) => void;
   /** Freeze (or unfreeze) a results sheet. Orphaned sheets can't freeze. */
   setAnalysisFrozen: (id: string, frozen: boolean) => void;
   /** Freeze (or unfreeze) a data table: frozen, it can't be edited. */
@@ -2865,6 +2885,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       renameNode: (id, name) => dispatch({ type: "rename", id, name }),
       removeNode: (id) => dispatch({ type: "remove", id }),
       cacheAnalysisResult: (id, result) => dispatch({ type: "cacheAnalysisResult", id, result }),
+      clearCachedAnalysisResult: (id) => dispatch({ type: "clearCachedAnalysisResult", id }),
       setAnalysisFrozen: (id, frozen) => dispatch({ type: "setAnalysisFrozen", id, frozen }),
       setTableFrozen: (id, frozen) => dispatch({ type: "setTableFrozen", id, frozen }),
       setAnalysisParams: (id, params, name?) =>
