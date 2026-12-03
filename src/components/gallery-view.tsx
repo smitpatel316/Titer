@@ -11,8 +11,15 @@ import { Button, Input, Select } from "../ui/controls";
 import { useProjectActions, useProjectStore } from "../store/use-project-store";
 import { useLayout } from "../store/use-layout";
 import {
-  applyGalleryPalette, applyGalleryResize, galleryBatchHighlight, galleryBatchPrint,
-  galleryBatchRename, galleryExportPlan, galleryItems, galleryThumbnail, type GalleryItem,
+  applyGalleryPalette,
+  applyGalleryResize,
+  galleryBatchHighlight,
+  galleryBatchPrint,
+  galleryBatchRename,
+  galleryExportPlan,
+  galleryItems,
+  galleryThumbnail,
+  type GalleryItem,
 } from "../lib/gallery";
 import { PALETTES } from "../lib/palettes";
 import { loadPrintSettings, printPageCss } from "../lib/print-settings";
@@ -35,8 +42,14 @@ const reason = (err: unknown) => (err instanceof Error ? err.message : String(er
 
 type GalleryNodes = Parameters<typeof galleryItems>[0];
 
-function GalleryThumbnail({ graph, nodes, rootOrder }: {
-  graph: GalleryNodes[string]; nodes: GalleryNodes; rootOrder: string[];
+function GalleryThumbnail({
+  graph,
+  nodes,
+  rootOrder,
+}: {
+  graph: GalleryNodes[string];
+  nodes: GalleryNodes;
+  rootOrder: string[];
 }) {
   const container = React.useRef<HTMLDivElement>(null);
   const [visible, setVisible] = React.useState(false);
@@ -55,26 +68,43 @@ function GalleryThumbnail({ graph, nodes, rootOrder }: {
     let url: string | undefined;
     const { width, height } = graphDrawSize(graph);
     const size = galleryThumbnail(width, height);
-    void renderGraphImage(graph, nodes, "png", "100", { width: size.widthPx, height: size.heightPx }, undefined, "color", rootOrder)
-      .then(({ bytes }) => {
+    void renderGraphImage(
+      graph,
+      nodes,
+      "png",
+      "100",
+      { width: size.widthPx, height: size.heightPx },
+      undefined,
+      "color",
+      rootOrder,
+    ).then(
+      ({ bytes }) => {
         if (cancelled) return;
         url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
         setImage(url);
-      }, () => {
+      },
+      () => {
         if (!cancelled) setImage(null);
-      });
+      },
+    );
     return () => {
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
   }, [graph, nodes, rootOrder, visible]);
-  return <div ref={container} className="mb-2 flex h-28 items-center justify-center overflow-hidden">
-    {image && <img src={image} alt="" className="max-h-full max-w-full object-contain" />}
-  </div>;
+  return (
+    <div ref={container} className="mb-2 flex h-28 items-center justify-center overflow-hidden">
+      {image && <img src={image} alt="" className="max-h-full max-w-full object-contain" />}
+    </div>
+  );
 }
 
 async function printGallery(items: GalleryItem[], nodes: GalleryNodes, rootOrder: string[], fileName?: string) {
-  const plan = galleryBatchPrint(items, items.map(({ id }) => id), loadPrintSettings());
+  const plan = galleryBatchPrint(
+    items,
+    items.map(({ id }) => id),
+    loadPrintSettings(),
+  );
   const body = document.createElement("section");
   body.className = "titer-gallery-print";
   const css = document.createElement("style");
@@ -96,7 +126,16 @@ async function printGallery(items: GalleryItem[], nodes: GalleryNodes, rootOrder
   try {
     for (const { id, name } of plan.items) {
       const graph = nodes[id];
-      const { bytes } = await renderGraphImage(graph, nodes, "png", "150", graphDrawSize(graph), undefined, "color", rootOrder);
+      const { bytes } = await renderGraphImage(
+        graph,
+        nodes,
+        "png",
+        "150",
+        graphDrawSize(graph),
+        undefined,
+        "color",
+        rootOrder,
+      );
       const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
       urls.push(url);
       const image = new Image();
@@ -169,13 +208,16 @@ export function GalleryView() {
         if (plan.skipped.length) throw new Error(plan.skipped.map(({ reason }) => reason).join(" "));
         for (const { id, name } of plan.renamed) actions.renameNode(id, name);
       } else if (operation === "resize" || operation === "palette") {
-        const changed = operation === "resize"
-          ? applyGalleryResize(nodes, ids, Number(width), Number(height))
-          : applyGalleryPalette(nodes, ids, palette);
-        actions.updateGraphs(ids.flatMap((id) => {
-          const options = changed.nodes[id]?.graphOptions;
-          return options ? [{ id, options }] : [];
-        }));
+        const changed =
+          operation === "resize"
+            ? applyGalleryResize(nodes, ids, Number(width), Number(height))
+            : applyGalleryPalette(nodes, ids, palette);
+        actions.updateGraphs(
+          ids.flatMap((id) => {
+            const options = changed.nodes[id]?.graphOptions;
+            return options ? [{ id, options }] : [];
+          }),
+        );
       } else if (operation === "highlight") {
         const chosen = highlight || null;
         const plan = galleryBatchHighlight(nodes, ids, chosen);
@@ -186,12 +228,20 @@ export function GalleryView() {
         if (typeof folder !== "string" || !folder) return;
         const result = await runExportAllBatch(
           { nodes, rootOrder, childOrder, activeNodeId },
-          { folder, format: plan.format, dpi: plan.dpi, includeFigures: false, graphIds: plan.items.map(({ id }) => id) },
+          {
+            folder,
+            format: plan.format,
+            dpi: plan.dpi,
+            includeFigures: false,
+            graphIds: plan.items.map(({ id }) => id),
+          },
           {},
         );
-        setFeedback(`Exported ${result.exported_count} of ${ids.length} graphs.${
-          result.failed.length ? " " + result.failed.map(({ name, error }) => `${name}: ${error}`).join(" ") : ""
-        }`);
+        setFeedback(
+          `Exported ${result.exported_count} of ${ids.length} graphs.${
+            result.failed.length ? " " + result.failed.map(({ name, error }) => `${name}: ${error}`).join(" ") : ""
+          }`,
+        );
       }
       setOperation(undefined);
     } catch (error) {
@@ -203,9 +253,13 @@ export function GalleryView() {
 
   const duplicate = () => {
     const result = actions.duplicateGalleryGraphs(ids);
-    setFeedback("error" in result ? result.error : `Duplicated ${result.duplicated.length} graphs.${
-      result.skipped.length ? " " + result.skipped.map(({ reason }) => reason).join(" ") : ""
-    }`);
+    setFeedback(
+      "error" in result
+        ? result.error
+        : `Duplicated ${result.duplicated.length} graphs.${
+            result.skipped.length ? " " + result.skipped.map(({ reason }) => reason).join(" ") : ""
+          }`,
+    );
   };
   const print = async () => {
     setBusy(true);
@@ -237,7 +291,11 @@ export function GalleryView() {
     const path = await pickSavePath(
       title,
       fileName,
-      target === "word" ? "Word Document" : target === "powerpoint" ? "PowerPoint Presentation" : "Keynote Presentation",
+      target === "word"
+        ? "Word Document"
+        : target === "powerpoint"
+          ? "PowerPoint Presentation"
+          : "Keynote Presentation",
       ext,
     );
     if (!path) return;
@@ -275,23 +333,50 @@ export function GalleryView() {
       <p className="mb-4 text-regular text-secondary">
         {items.length === 1 ? "1 graph" : `${items.length} graphs`} in this project.
       </p>
-      {feedback && <p className="mb-3 text-secondary" role="status">{feedback}</p>}
+      {feedback && (
+        <p className="mb-3 text-secondary" role="status">
+          {feedback}
+        </p>
+      )}
       {ids.length > 0 && (
         <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg bg-surface p-3 ring-1 ring-separator">
-          <span className="text-regular">
-            {ids.length} selected
-          </span>
-          <Button variant="ghost" onClick={() => { setSelected(new Set()); setOperation(undefined); }}>Clear</Button>
-          <Button disabled={busy} onClick={() => {
-            setNames(Object.fromEntries(selection.map(({ id, name }) => [id, name])));
-            setOperation("rename");
-          }}>Rename…</Button>
-          <Button disabled={busy} onClick={duplicate}>Duplicate</Button>
-          <Button disabled={busy} onClick={() => setOperation("resize")}>Resize…</Button>
-          <Button disabled={busy} onClick={() => setOperation("palette")}>Palette…</Button>
-          <Button disabled={busy} onClick={() => setOperation("highlight")}>Highlight…</Button>
-          <Button disabled={busy} onClick={() => void print()}>Print…</Button>
-          <Button disabled={busy} onClick={() => setOperation("export")}>Export…</Button>
+          <span className="text-regular">{ids.length} selected</span>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setSelected(new Set());
+              setOperation(undefined);
+            }}
+          >
+            Clear
+          </Button>
+          <Button
+            disabled={busy}
+            onClick={() => {
+              setNames(Object.fromEntries(selection.map(({ id, name }) => [id, name])));
+              setOperation("rename");
+            }}
+          >
+            Rename…
+          </Button>
+          <Button disabled={busy} onClick={duplicate}>
+            Duplicate
+          </Button>
+          <Button disabled={busy} onClick={() => setOperation("resize")}>
+            Resize…
+          </Button>
+          <Button disabled={busy} onClick={() => setOperation("palette")}>
+            Palette…
+          </Button>
+          <Button disabled={busy} onClick={() => setOperation("highlight")}>
+            Highlight…
+          </Button>
+          <Button disabled={busy} onClick={() => void print()}>
+            Print…
+          </Button>
+          <Button disabled={busy} onClick={() => setOperation("export")}>
+            Export…
+          </Button>
           <Select value={officeInsert} onChange={setOfficeInsert} options={OFFICE_INSERTS} />
           <Select value={officeDisplay} onChange={setOfficeDisplay} options={OFFICE_DISPLAYS} />
           <Button disabled={sending} onClick={() => void sendSelected("word")}>
@@ -308,29 +393,91 @@ export function GalleryView() {
         </div>
       )}
       {ids.length > 0 && operation && (
-        <form className="mb-4 flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void apply(); }}>
-          {operation === "rename" && selection.map(({ id, name }) =>
-            <label key={id} className="flex flex-col">{name}
-              <Input value={names[id] ?? ""} onChange={(event) => {
-                const value = event.currentTarget.value;
-                setNames((current) => ({ ...current, [id]: value }));
-              }} required />
+        <form
+          className="mb-4 flex flex-wrap items-end gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void apply();
+          }}
+        >
+          {operation === "rename" &&
+            selection.map(({ id, name }) => (
+              <label key={id} className="flex flex-col">
+                {name}
+                <Input
+                  value={names[id] ?? ""}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    setNames((current) => ({ ...current, [id]: value }));
+                  }}
+                  required
+                />
+              </label>
+            ))}
+          {operation === "resize" && (
+            <>
+              <label>
+                Width (px){" "}
+                <Input
+                  type="number"
+                  min={1}
+                  value={width}
+                  onChange={(event) => setWidth(event.currentTarget.value)}
+                  required
+                />
+              </label>
+              <label>
+                Height (px){" "}
+                <Input
+                  type="number"
+                  min={1}
+                  value={height}
+                  onChange={(event) => setHeight(event.currentTarget.value)}
+                  required
+                />
+              </label>
+            </>
+          )}
+          {operation === "palette" && (
+            <label>
+              Palette{" "}
+              <Select
+                value={palette}
+                onChange={setPalette}
+                options={PALETTES.map(({ name }) => ({ value: name, label: name }))}
+              />
             </label>
           )}
-          {operation === "resize" && <>
-            <label>Width (px) <Input type="number" min={1} value={width} onChange={(event) => setWidth(event.currentTarget.value)} required /></label>
-            <label>Height (px) <Input type="number" min={1} value={height} onChange={(event) => setHeight(event.currentTarget.value)} required /></label>
-          </>}
-          {operation === "palette" && <label>Palette <Select value={palette} onChange={setPalette}
-            options={PALETTES.map(({ name }) => ({ value: name, label: name }))} /></label>}
-          {operation === "highlight" && <label>Highlight <Select value={highlight} onChange={setHighlight}
-            options={[{ value: "", label: "None" }, ...SHEET_HIGHLIGHTS.map((color) => ({ value: color, label: color }))]} /></label>}
-          {operation === "export" && <>
-            <label>Format <Select value={format} onChange={setFormat} options={EXPORT_FORMATS} /></label>
-            <label>DPI <Select value={dpi} onChange={setDpi} options={RESOLUTIONS.map((value) => ({ value, label: value }))} /></label>
-          </>}
-          <Button type="submit" disabled={busy}>{operation === "export" ? "Choose Folder…" : "Apply"}</Button>
-          <Button type="button" variant="ghost" onClick={() => setOperation(undefined)}>Cancel</Button>
+          {operation === "highlight" && (
+            <label>
+              Highlight{" "}
+              <Select
+                value={highlight}
+                onChange={setHighlight}
+                options={[
+                  { value: "", label: "None" },
+                  ...SHEET_HIGHLIGHTS.map((color) => ({ value: color, label: color })),
+                ]}
+              />
+            </label>
+          )}
+          {operation === "export" && (
+            <>
+              <label>
+                Format <Select value={format} onChange={setFormat} options={EXPORT_FORMATS} />
+              </label>
+              <label>
+                DPI{" "}
+                <Select value={dpi} onChange={setDpi} options={RESOLUTIONS.map((value) => ({ value, label: value }))} />
+              </label>
+            </>
+          )}
+          <Button type="submit" disabled={busy}>
+            {operation === "export" ? "Choose Folder…" : "Apply"}
+          </Button>
+          <Button type="button" variant="ghost" onClick={() => setOperation(undefined)}>
+            Cancel
+          </Button>
         </form>
       )}
       {families.map((family) => (
@@ -338,30 +485,34 @@ export function GalleryView() {
           <h2 className="mb-2 text-strong">Family: {family.tableName}</h2>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
             {family.items.map((item) => (
-          <div
-            key={item.id}
-            className="relative rounded-lg bg-surface p-3 ring-1 ring-separator hover:ring-accent"
-            style={{ borderLeft: nodes[item.id]?.highlight ? `3px solid ${SHEET_HIGHLIGHT_STYLE[nodes[item.id].highlight!].swatch}` : undefined }}
-          >
-            <input
-              type="checkbox"
-              aria-label={`Select ${item.name}`}
-              checked={selected.has(item.id)}
-              onChange={() => toggle(item.id)}
-              className="absolute right-2 top-2"
-            />
-            <button
-              type="button"
-              onClick={() => open(item.id)}
-              onDoubleClick={() => open(item.id)}
-              className="block w-full pr-6 text-left"
-            >
-              <GalleryThumbnail graph={nodes[item.id]} nodes={nodes} rootOrder={rootOrder} />
-              <div className="truncate text-regular font-medium">{item.name}</div>
-              <div className="truncate text-small text-secondary">{item.graphLabel}</div>
-              <div className="truncate text-small text-secondary">from {item.tableName}</div>
-            </button>
-          </div>
+              <div
+                key={item.id}
+                className="relative rounded-lg bg-surface p-3 ring-1 ring-separator hover:ring-accent"
+                style={{
+                  borderLeft: nodes[item.id]?.highlight
+                    ? `3px solid ${SHEET_HIGHLIGHT_STYLE[nodes[item.id].highlight!].swatch}`
+                    : undefined,
+                }}
+              >
+                <input
+                  type="checkbox"
+                  aria-label={`Select ${item.name}`}
+                  checked={selected.has(item.id)}
+                  onChange={() => toggle(item.id)}
+                  className="absolute right-2 top-2"
+                />
+                <button
+                  type="button"
+                  onClick={() => open(item.id)}
+                  onDoubleClick={() => open(item.id)}
+                  className="block w-full pr-6 text-left"
+                >
+                  <GalleryThumbnail graph={nodes[item.id]} nodes={nodes} rootOrder={rootOrder} />
+                  <div className="truncate text-regular font-medium">{item.name}</div>
+                  <div className="truncate text-small text-secondary">{item.graphLabel}</div>
+                  <div className="truncate text-small text-secondary">from {item.tableName}</div>
+                </button>
+              </div>
             ))}
           </div>
         </section>

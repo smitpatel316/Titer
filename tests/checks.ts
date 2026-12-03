@@ -48,7 +48,6 @@ import {
   type ChatEvents,
   type ChatHandle,
   type ChatMessage,
-  type HostedRestore,
   type OllamaStatus,
   type HostedConnect,
   type HostedRestore,
@@ -24646,8 +24645,8 @@ check("the Office contract row names the insert and display choices (Office)", (
 
 check("the gallery offers a multi-select send to Office (Office)", () => {
   const src = readFileSync("src/components/gallery-view.tsx", "utf8");
-  ok(src.includes("Select ${item.name} to send"), "each gallery card must have a select checkbox");
-  ok(src.includes("selected.size"), "the gallery must show the send bar only when something is selected");
+  ok(src.includes("Select ${item.name}"), "each gallery card must have a select checkbox");
+  ok(src.includes("{ids.length > 0 && ("), "the gallery must show the send bar only when live cards are selected");
   ok(src.includes("runOfficeSendBatch"), "the gallery send must use the shared MCP core");
   ok(src.includes("Send to Word…") && src.includes("Send to PowerPoint…"), "the gallery must offer Word and PowerPoint");
   ok(src.includes("isMacOs()"), "the gallery must gate Send to Keynote on macOS");
@@ -56257,6 +56256,53 @@ check("seq 374: MCP set-decimal-places sets the places, clears to Default, and k
 // precedent at "export presets" above) so a missing src/plugins/ fails
 // these checks instead of the whole file.
 
+check("plugin author guide: documented ZIP installs and runs its analysis", async () => {
+  const guide = readFileSync("docs/plugin-author-guide.md", "utf8");
+  const manifest = guide.match(/```json\n([\s\S]+?)\n```/)?.[1];
+  ok(manifest, "the guide must contain a complete JSON plugin");
+  const { default: JSZip } = await import("jszip");
+  const zip = new JSZip();
+  zip.file("plugin.json", manifest);
+  zip.file("README.md", "# Example mean");
+  const { confirmEnable, disablePlugin, installPlugin, loadPluginFromZip, requestEnable } =
+    await import("../src/plugins/loader");
+  const { runPluginAnalysisOnTable } = await import("../src/plugins/registry");
+  const parsed = await loadPluginFromZip(await zip.generateAsync({ type: "uint8array" }), "example-mean.zip");
+  if ("errors" in parsed) throw new Error(parsed.errors.join("\n"));
+  const installed = installPlugin(parsed.package, [], { kind: "zip", name: "example-mean.zip" });
+  if ("errors" in installed) throw new Error(installed.errors.join("\n"));
+  const enabled = confirmEnable(requestEnable(installed.record), ["read-table"], "2.0.19");
+  try {
+    const outcome = await runPluginAnalysisOnTable("plugin:org.example.mean:mean", {
+      columns: ["Title", "A"], rows: [["", "2"], ["", "4"], ["", "6"]],
+    });
+    if ("error" in outcome) throw new Error(outcome.error);
+    strictEqual(outcome.stats[0]?.value, 4);
+  } finally {
+    disablePlugin(enabled);
+  }
+});
+
+check("seq 278 reports unmapped Prism analyses as transfer limitations", async () => {
+  const { buildPrism } = await import("../converter/tests/build-prism");
+  const { convertPrism, formatReport } = await import("../src/lib/prism");
+  const { importWarnings } = await import("../src/store/mcp-document");
+  const bytes = await buildPrism({
+    tables: [{ sheetTitle: "Measurements", format: "column", dataFormat: "y_replicates",
+      sets: [{ title: "Control", replicates: [1] }], csv: [["1"], ["2"]] }],
+    analyses: [{ title: "One-way ANOVA", analysisClass: "ONE_WAY_ANOVA" }],
+  });
+  const { report } = await convertPrism(bytes, "analysis.prism");
+  for (const message of [formatReport(report), ...importWarnings(report)]) {
+    if (!message.includes("ONE_WAY_ANOVA")) continue;
+    ok(message.includes("Analyses not transferred:"));
+    ok(message.includes("Prism import mapping unavailable"));
+    ok(!message.includes("not yet supported in Titer"));
+  }
+  strictEqual(report.analysesUnsupported.length, 1);
+  ok(importWarnings(report).some((message) => message.includes("ONE_WAY_ANOVA")));
+});
+
 check("plugin-sdk manifest: valid passes, invalid and unknown-permission rejected", async () => {
   const { validatePluginManifest, pluginIncompatibility } = await import("../src/plugins/index");
   const valid = {
@@ -66154,10 +66200,6 @@ class MockAiTransport implements AiChatTransport {
     return { models: [model ?? `${provider}-mock`], endpoint: endpoint ?? null, model: model ?? null };
   }
 
-  async restoreHosted(): Promise<HostedRestore | null> { return null; }
-  async setHostedConsent(): Promise<void> {}
-  async setHostedModel(): Promise<void> {}
-
   async disconnectHosted(provider: HostedAiProviderId): Promise<void> {
     this.calls.push(`disconnect:${provider}`);
   }
@@ -66522,6 +66564,7 @@ check("2.0.18 persist: a stored hosted connection restores with its consent and 
   const transport = new MockAiTransport();
   transport.restoreResult = {
     provider: "openai",
+    endpoint: null,
     models: ["openai-mock"],
     model: "openai-mock",
     allowHosted: true,
@@ -66565,7 +66608,7 @@ check("2.0.18 persist: a stored hosted connection restores with its consent and 
 
   // Without consent restored, Send stays blocked until the checkbox.
   const withheld = new MockAiTransport();
-  withheld.restoreResult = { provider: "openai", models: ["openai-mock"], model: "openai-mock", allowHosted: false };
+  withheld.restoreResult = { provider: "openai", endpoint: null, models: ["openai-mock"], model: "openai-mock", allowHosted: false };
   const gated = mockAiSession(withheld);
   await gated.restoreHosted();
   strictEqual(gated.getSnapshot().connection, "hosted");

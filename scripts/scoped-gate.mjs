@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, rmdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
@@ -32,6 +33,29 @@ function run(command, ...args) {
   if (result.status !== 0) throw new Error(`${command} exited with code ${result.status}`);
 }
 
+// Reuse results only for local, deterministic legs on an unchanged tree.
+const cacheable = new Set(["workflows", "converter"]);
+
+function cacheFor(names) {
+  const path = process.env.TITER_SCOPED_GATE_CACHE;
+  if (!path || !names.some((name) => cacheable.has(name))) return null;
+  const show = (...args) => spawnSync("git", args, { encoding: "utf8" });
+  const status = show("status", "--porcelain", "--untracked-files=all", "--", ".", ":(exclude)webr-repo");
+  const revision = show("rev-parse", "HEAD");
+  if (status.status !== 0 || status.stdout.trim() || revision.status !== 0) return null;
+  const installedLock = "node_modules/.package-lock.json";
+  if (!existsSync(installedLock)) return null;
+  // Bind receipts to npm's installed lock and the Node binary/runtime.
+  const fingerprint = createHash("sha256")
+    .update(revision.stdout)
+    .update(readFileSync(installedLock))
+    .update(JSON.stringify([process.execPath, process.version, process.platform, process.arch]))
+    .digest("hex");
+  const directory = resolve(path, fingerprint);
+  mkdirSync(directory, { recursive: true });
+  return directory;
+}
+
 function gate(requested) {
   if (!requested.length || requested.includes("--list")) {
     console.log("npm run gate:scope -- <leg> [<leg> …]");
@@ -48,9 +72,7 @@ function gate(requested) {
   const selected = [...new Set(requested)];
   const heavy = selected.filter((name) => native.includes(name));
   const order = [...heavy, ...selected.filter((name) => !native.includes(name))];
-  const lock = heavy.length && process.env.TITER_HEAVY_GATE_CLAIM
-    ? resolve(process.env.TITER_HEAVY_GATE_CLAIM)
-    : null;
+  const lock = heavy.length && process.env.TITER_HEAVY_GATE_CLAIM ? resolve(process.env.TITER_HEAVY_GATE_CLAIM) : null;
   if (heavy.length) run("cargo", "--version");
   if (lock) {
     try {
@@ -61,16 +83,26 @@ function gate(requested) {
     }
   }
   const completed = [];
+  const cached = [];
   try {
+    const cache = cacheFor(order);
     for (const name of order) {
+      const receipt = cache && cacheable.has(name) ? resolve(cache, name) : null;
+      if (receipt && existsSync(receipt)) {
+        console.log(`[gate] ${name} reused a passing result for this commit`);
+        cached.push(name);
+        continue;
+      }
       console.log(`\n[gate] ${name}`);
       run(...legs.get(name));
+      if (receipt) writeFileSync(receipt, "passed\n");
       completed.push(name);
     }
   } finally {
     if (lock) rmdirSync(lock);
     console.log(`[gate] Passed: ${completed.join(", ") || "none"}`);
-    const outstanding = order.filter((name) => !completed.includes(name));
+    if (cached.length) console.log(`[gate] Reused: ${cached.join(", ")}`);
+    const outstanding = order.filter((name) => !completed.includes(name) && !cached.includes(name));
     if (outstanding.length) console.error(`[gate] Did not pass: ${outstanding.join(", ")}`);
   }
 }

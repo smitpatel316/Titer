@@ -12,7 +12,7 @@ test("AI Chat connects, sends, streams a reply, and clears", async ({ page }) =>
   await expect(panel.getByRole("button", { name: "Connect to local Ollama" })).toBeVisible();
 
   await panel.getByRole("button", { name: "Connect to local Ollama" }).click();
-  const model = panel.getByLabel("Model", { exact: true });
+  const model = panel.getByRole("combobox", { name: "Model", exact: true });
   await expect(model).toBeVisible();
   await model.selectOption("llama3.2:latest");
   await expect(model).toHaveValue("llama3.2:latest");
@@ -32,7 +32,7 @@ test("AI Chat renders an assistant markdown reply, not raw markers", async ({ pa
   await page.goto("/tests/ui/ai-chat.html?reply=markdown");
   const panel = page.getByLabel("AI Chat");
   await panel.getByRole("button", { name: "Connect to local Ollama" }).click();
-  await panel.getByLabel("Model", { exact: true }).selectOption("llama3.2:latest");
+  await panel.getByRole("combobox", { name: "Model", exact: true }).selectOption("llama3.2:latest");
 
   // The user message itself carries markdown markers and must stay
   // plain text.
@@ -60,7 +60,7 @@ test("AI Chat streams a markdown reply in chunks without breaking rendering", as
   await page.goto("/tests/ui/ai-chat.html?reply=markdown");
   const panel = page.getByLabel("AI Chat");
   await panel.getByRole("button", { name: "Connect to local Ollama" }).click();
-  await panel.getByLabel("Model", { exact: true }).selectOption("llama3.2:latest");
+  await panel.getByRole("combobox", { name: "Model", exact: true }).selectOption("llama3.2:latest");
 
   await panel.getByLabel("Message").fill("What is the median?");
   await panel.getByRole("button", { name: "Send" }).click();
@@ -81,7 +81,7 @@ test("AI Chat streams a markdown reply in chunks without breaking rendering", as
 test("AI Chat stops a reply mid-stream and marks it stopped", async ({ page }) => {
   const panel = page.getByLabel("AI Chat");
   await panel.getByRole("button", { name: "Connect to local Ollama" }).click();
-  await panel.getByLabel("Model", { exact: true }).selectOption("llama3.2:latest");
+  await panel.getByRole("combobox", { name: "Model", exact: true }).selectOption("llama3.2:latest");
 
   await panel.getByLabel("Message").fill("Tell me everything.");
   await panel.getByRole("button", { name: "Send" }).click();
@@ -94,7 +94,7 @@ test("AI Chat stops a reply mid-stream and marks it stopped", async ({ page }) =
 test("AI Chat previews the exact snapshot text and includes it explicitly", async ({ page }) => {
   const panel = page.getByLabel("AI Chat");
   await panel.getByRole("button", { name: "Connect to local Ollama" }).click();
-  await panel.getByLabel("Model", { exact: true }).selectOption("llama3.2:latest");
+  await panel.getByRole("combobox", { name: "Model", exact: true }).selectOption("llama3.2:latest");
 
   const addResult = panel.getByRole("button", { name: "Add result summary" });
   await addResult.focus();

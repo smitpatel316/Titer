@@ -1135,7 +1135,8 @@ export function answersFromParams(
         if (out.comparisonScope === "selected") {
           const pairs = storedStrings(p, "compared") ?? [];
           out.compared = pairLabels(storedStrings(p, "sets") ?? setNames(table))
-            .filter(({ key }) => pairs.includes(key)).map(({ label }) => label);
+            .filter(({ key, reverseKey }) => pairs.includes(key) || pairs.includes(reverseKey))
+            .map(({ label }) => label);
         }
       }
       if (posthoc === "fdr") {
@@ -1374,7 +1375,11 @@ export const toggled = (options: string[], ticked: string[], name: string, on: b
 
 /** Every pair of `sets`, as a wizard lists it ("A vs. B") and as params keep it (`pairKey`). */
 const pairLabels = (sets: string[]) =>
-  pairIndices(sets.length).map(([i, j]) => ({ label: `${sets[i]} vs. ${sets[j]}`, key: pairKey(sets[i], sets[j]) }));
+  pairIndices(sets.length).map(([i, j]) => ({
+    label: `${sets[i]} vs. ${sets[j]}`,
+    key: pairKey(sets[i], sets[j]),
+    reverseKey: pairKey(sets[j], sets[i]),
+  }));
 
 /** Whether a post-hoc compares chosen pairs (Bonferroni, Šídák, Holm–Šídák, Fisher's LSD). */
 const isPairCorrection = (posthoc: unknown) => (PAIR_CORRECTIONS as readonly unknown[]).includes(posthoc);

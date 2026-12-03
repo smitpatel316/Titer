@@ -386,5 +386,10 @@ existing parent) when multiple worktrees share a machine. All participating
 worktrees must use the same absolute path. An interrupted process may leave
 the claim behind. Remove it after confirming the native run has stopped.
 
+For repeat local runs on a clean commit, set `TITER_SCOPED_GATE_CACHE`
+to an absolute cache directory. Workflow and converter test receipts are
+reused for the same commit, dependency installation, and Node runtime.
+Leave the variable unset for a fresh run.
+
 The scope command reports which selected legs passed. Run all release
 checks on the final release candidate.

@@ -15,6 +15,7 @@
     "sample": "node --import tsx tests/sample-project.ts",
     "test": "node --import tsx tests/checks.ts && node --import tsx tests/cloud.ts && node --import tsx tests/prism.ts && node --import tsx tests/prism-regen.ts && node --import tsx tests/prism-write.ts && node --import tsx tests/pzfx-write.ts && node --import tsx tests/reference.ts && node --import tsx tests/parity.ts && node --import tsx tests/packages.ts && node --import tsx tests/mcp-coverage-180.ts && node --import tsx tests/sample-size-power.ts && npm run test:workflows && npm run test:converter",
     "gate:scope": "node scripts/scoped-gate.mjs",
+    "test:e2e-conversion": "python3 -B e2e/mcp/suite.py --repo .",
     "test:converter": "npm --prefix converter test",
     "test:workflows": "node --import tsx tests/workflows.ts",
     "format": "prettier --write .",

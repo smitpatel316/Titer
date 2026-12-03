@@ -16804,6 +16804,9 @@ mod tests {
             .call(ToolCallContext::new(server, request, context))
             .await
             .expect("the read-only tool is available in process");
+        let CallToolResponse::Complete(result) = result else {
+            panic!("the read-only tool must return a complete result");
+        };
         let payload = serde_json::to_string(&result).expect("serializable tool result");
         assert!(payload.contains("project-1"), "{payload}");
         assert!(payload.contains("Dose-response fit"), "{payload}");

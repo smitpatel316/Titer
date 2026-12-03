@@ -37,7 +37,16 @@ function Fixture() {
       filePath: null,
     });
   }, [loadProject]);
-  return activeNode ? <><button onClick={undo}>Undo gate edit</button><SampleView node={activeNode} /></> : null;
+  return activeNode ? (
+    <>
+      <button onClick={undo}>Undo gate edit</button>
+      <SampleView node={activeNode} />
+    </>
+  ) : null;
 }
 
-createRoot(document.getElementById("root")!).render(<ProjectProvider><Fixture /></ProjectProvider>);
+createRoot(document.getElementById("root")!).render(
+  <ProjectProvider>
+    <Fixture />
+  </ProjectProvider>,
+);

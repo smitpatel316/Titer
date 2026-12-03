@@ -16,7 +16,9 @@ test("sample view creates, edits, reparents and undoes gates", async ({ page }) 
   await tree.getByRole("textbox", { name: "New population name" }).fill("Parent");
   await tree.getByRole("button", { name: "Add population" }).click();
   await tree.getByRole("combobox", { name: "Parent of CD4 high" }).selectOption({ label: "Parent" });
-  await expect(tree.getByRole("combobox", { name: "Parent of CD4 high" }).locator("option:checked")).toHaveText("Parent");
+  await expect(tree.getByRole("combobox", { name: "Parent of CD4 high" }).locator("option:checked")).toHaveText(
+    "Parent",
+  );
   await page.getByRole("button", { name: "Undo gate edit" }).click();
   await expect(tree.getByRole("combobox", { name: "Parent of CD4 high" })).toHaveValue("");
   await expect(tree.getByText("CD4 25–50")).toBeVisible();
