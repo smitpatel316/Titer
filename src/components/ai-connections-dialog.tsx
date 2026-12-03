@@ -398,18 +398,18 @@ export function AiConnectionsDialog() {
               <div className="flex min-h-9 items-center justify-between gap-3">
                 <div>
                   <p className="text-regular">Antigravity</p>
-                  <p className="text-small text-secondary">Set up the local connector.</p>
                 </div>
                 <Button
                   variant="accent"
                   className="shrink-0"
+                  aria-label="Connect to Antigravity"
                   disabled={busy || antigravityConsent}
                   onClick={() => {
                     setAntigravityMessage("");
                     setAntigravityConsent(true);
                   }}
                 >
-                  Connect to Antigravity
+                  Connect
                 </Button>
               </div>
               {antigravityConsent && (
@@ -461,7 +461,8 @@ export function AiConnectionsDialog() {
             <div>
               <Disclosure label="Permissions" summary={allowlist ? `${enabledTools} tools enabled` : undefined}>
                 <p className="text-small text-secondary">
-                  The default group reads project data. Enable additional groups for apps you trust.
+                  The default group has 7 tools that read project data. There are 26 read-only and 76 that can
+                  change data or run actions. Enable additional groups only for apps you trust.
                 </p>
                 {allowlist === null ? (
                   <p className="text-small text-secondary">Loading permissions…</p>
@@ -484,7 +485,7 @@ export function AiConnectionsDialog() {
 
               <Disclosure label="Manual setup" onClose={() => setVisibleToken(null)}>
                 <p className="text-small text-secondary">
-                  Use the local address and token for an HTTP client. Claude Desktop connects through the bundled stdio bridge.
+                  HTTP clients use the loopback address (127.0.0.1) and local token. Claude Desktop uses the bundled stdio bridge.
                 </p>
                 {endpoint && (
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -618,13 +619,6 @@ export function AiConnectionsDialog() {
               </Disclosure>
             </div>
           </div>
-          <p className="text-small text-secondary">
-            Local only: the server binds 127.0.0.1, needs the token above, and never sends data anywhere — except
-            feedback reports, and only when you turn sharing on above. By default your AI can only read your
-            project (7 read tools). The groups above unlock more — up to 102 tools, 26 read-only and 76 that
-            change your project: run an analysis, build a graph, export, save or delete. Only switch groups on
-            for an app you trust. It cannot change these settings.
-          </p>
           {error && <p role="alert" className="break-words text-regular text-red-600">{error}</p>}
         </>
       )}

@@ -1481,6 +1481,15 @@ check("ai-connections-audit: report sharing switches wait for the saved choices"
   ok(source.includes("disabled={busy || errorLogSharing === undefined}"));
 });
 
+check("ai-connections-copy: detailed permissions and loopback setup stay in their disclosures", () => {
+  const source = readFileSync("src/components/ai-connections-dialog.tsx", "utf8");
+  const permissions = source.match(/<Disclosure label="Permissions"[\s\S]*?<\/Disclosure>/)?.[0] ?? "";
+  const manualSetup = source.match(/<Disclosure label="Manual setup"[\s\S]*?<\/Disclosure>/)?.[0] ?? "";
+  ok(permissions.includes("26 read-only and 76 that"), "permission details belong with the tool groups");
+  ok(manualSetup.includes("127.0.0.1"), "local-address details belong with the token");
+  ok(!source.includes("never sends data anywhere"), "connected apps can read project data");
+});
+
 check("audit: print scale allows a draft before committing", () => {
   const dialog = readFileSync("src/components/preferences-dialog.tsx", "utf8");
   const scaleField = dialog.match(/<Field label="Scale \(\%\)">([\s\S]*?)<\/Field>/)?.[1] ?? "";
