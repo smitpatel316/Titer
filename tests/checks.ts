@@ -48537,23 +48537,73 @@ check("a cancel purges an already-published run result, and a mid-flight run dis
   ok(/delete next\.cachedResult/.test(clearCase), "clearCachedAnalysisResult must drop cachedResult from the node");
   ok(/node\.frozen/.test(clearCase), "clearCachedAnalysisResult must keep a frozen node's result");
   // Hardening: `executeJob`'s `run-analysis` branch discards its
-  // outcome when the job was cancelled before publish — both the
-  // plugin path and the first-party path — so a run still in flight
-  // cannot re-cache what the handler just cleared.
+  // outcome when the job was cancelled before publish, and re-checks
+  // after the publish await before caching (sweep-76: a cancel
+  // landing during the publish must not re-cache what the handler
+  // just cleared) — both the plugin path and the first-party path.
   ok(
     /isJobCancelled\?: \(jobId: string\) => boolean;/.test(dispatch),
     "JobDeps must carry isJobCancelled",
   );
   const runCase = dispatch.slice(dispatch.indexOf('case "run-analysis":'), dispatch.indexOf('case "freeze-analysis":'));
-  const cancelledChecks = runCase.match(/deps\.isJobCancelled\?\.\(job\.job_id\)/g) ?? [];
-  strictEqual(cancelledChecks.length, 2, "both run-analysis paths (plugin and first-party) must check isJobCancelled");
-  const firstCheck = runCase.indexOf("deps.isJobCancelled?.(job.job_id)");
-  const firstPublish = runCase.indexOf("publishResult ?? publishAnalysisResult");
-  ok(firstCheck >= 0 && firstCheck < firstPublish, "the isJobCancelled check must come before the publish");
+  const cancelledChecks = [...runCase.matchAll(/deps\.isJobCancelled\?\.\(job\.job_id\)/g)].map((m) => m.index!);
+  strictEqual(
+    cancelledChecks.length,
+    4,
+    "both run-analysis paths (plugin and first-party) must check isJobCancelled before AND after the publish",
+  );
+  const publishes = [...runCase.matchAll(/publishResult \?\? publishAnalysisResult/g)].map((m) => m.index!);
+  strictEqual(publishes.length, 2, "both run-analysis paths publish");
+  const caches = [...runCase.matchAll(/cacheAnalysisResult\(analysisId/g)].map((m) => m.index!);
+  strictEqual(caches.length, 2, "both run-analysis paths cache");
+  for (let i = 0; i < 2; i++) {
+    ok(
+      cancelledChecks[2 * i] < publishes[i] &&
+        publishes[i] < cancelledChecks[2 * i + 1] &&
+        cancelledChecks[2 * i + 1] < caches[i],
+      "each run-analysis path must check, publish, re-check, then cache",
+    );
+  }
   ok(
     /isJobCancelled: \(jobId\) => cancelledRef\.current\.has\(jobId\)/.test(dispatch),
     "the drain must pass isJobCancelled over the cancelled ids",
   );
+});
+
+// Sweep-76 tombstone gap (finding 1): the pre-publish
+// `isJobCancelled` check cannot see a cancel landing while the publish
+// await is in flight — without a re-check the cancelled outcome is
+// cached on the node, the snapshot republishes it, and
+// `titer_read_results` serves it via the `cachedResult` fallback. The
+// publish stub below flips cancellation mid-publish, deterministically:
+// no timing, no flakiness. Pre-fix FAIL: the cache spy is called once.
+// Post-fix PASS: the re-check after the publish await returns early
+// and never caches — while the no-cancel control still caches.
+check("MCP run-analysis does not cache an outcome whose cancel lands during the publish (sweep-76)", async () => {
+  const runWithCancelDuringPublish = async (cancelDuringPublish: boolean) => {
+    const { harness } = await rerunHarness();
+    const cached: unknown[] = [];
+    harness.deps.cacheAnalysisResult = (id, result) => {
+      cached.push([id, result]);
+    };
+    const cancelled = new Set<string>();
+    harness.deps.isJobCancelled = (jobId) => cancelled.has(jobId);
+    harness.deps.publishResult = () => {
+      if (cancelDuringPublish) cancelled.add("job-s76");
+    };
+    const done = await harness.run("job-s76", "run-analysis", { analysis_id: "a1" });
+    return { done, cached };
+  };
+  // Control: no cancel — the outcome is cached, as before.
+  const control = await runWithCancelDuringPublish(false);
+  strictEqual(control.cached.length, 1, "an uncancelled run still caches its outcome");
+  strictEqual((control.cached[0] as [string, unknown])[0], "a1");
+  // The race: cancel lands inside the publish — nothing is cached,
+  // and the job still resolves with the outcome (the drain reports
+  // the completion; Rust already holds the job Cancelled).
+  const raced = await runWithCancelDuringPublish(true);
+  strictEqual(raced.cached.length, 0, "a cancel landing during the publish must not re-cache the outcome");
+  strictEqual((raced.done.result as { stats: unknown[] }).stats.length, 0);
 });
 
 // Sweep-74 cancel-publish-race: the skip above only covers a cancel that
@@ -48567,7 +48617,7 @@ check("a cancel purges an already-published run result, and a mid-flight run dis
 // A cargo test driving cancel → publish → read would need a Tauri
 // window for `mcp_publish_result`, so this pins the wiring in source,
 // like the q16 check above; a fresh run for the same analysis clears
-// the tombstone on enqueue, and dropping the window clears its own.
+// the tombstone when it is claimed, and dropping the window clears its own.
 check("sweep-74 cancel-publish-race: a cancel tombstones the run so a late publish cannot resurrect it", () => {
   const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
   const cancel = mcp.slice(mcp.indexOf("pub fn cancel_job"), mcp.indexOf("/// A job, by id, for `titer_read_job`"));
@@ -48588,13 +48638,21 @@ check("sweep-74 cancel-publish-race: a cancel tombstones the run so a late publi
   const insertAt = publish.indexOf("inner.results.insert(key, outcome)");
   ok(insertAt > dropAt, "the tombstone check must come before the re-insert");
   ok(/return;\n    }\n    inner\.results\.insert/.test(publish), "a tombstoned publish must return without inserting");
-  // A fresh run for the same analysis re-arms publishing, and dropping
-  // the window clears its tombstones — otherwise the tombstone would
-  // swallow the next legitimate run.
-  const enqueue = mcp.slice(mcp.indexOf("pub fn enqueue_job"), mcp.indexOf("pub fn cancel_job"));
+  // A fresh run for the same analysis re-arms publishing — at claim
+  // time (`take_jobs`), not at enqueue (sweep-76: an enqueue-time
+  // clear lets a late publish from the cancelled run landing between
+  // the re-enqueue and the claim through as the new run's result) —
+  // and dropping the window clears its tombstones — otherwise the
+  // tombstone would swallow the next legitimate run.
+  const take = mcp.slice(mcp.indexOf("pub fn take_jobs"), mcp.indexOf("pub fn complete_job"));
   ok(
-    enqueue.includes("inner.cancelled_results.remove(&(project_id.to_string(), analysis_id.clone()))"),
-    "enqueue_job must clear the tombstone for a fresh run of the same analysis",
+    take.includes("inner.cancelled_results.remove(&(job.project_id.clone(), analysis_id.clone()))"),
+    "take_jobs must clear the tombstone for a claimed fresh run of the same analysis",
+  );
+  const enqueue = mcp.slice(mcp.indexOf("pub fn enqueue_job"), mcp.indexOf("pub fn take_jobs"));
+  ok(
+    !enqueue.includes("inner.cancelled_results.remove("),
+    "enqueue_job must not clear the tombstone — a late publish between enqueue and claim must still be dropped",
   );
   const dropWindow = mcp.slice(mcp.indexOf("pub fn drop_window"), mcp.indexOf("pub fn mcp_publish_snapshot"));
   ok(
