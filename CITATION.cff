@@ -4,8 +4,8 @@ title: "Titer"
 authors:
   - family-names: Patel
     given-names: Smit
-version: 2.0.20
-date-released: 2026-11-24
+version: 2.0.21
+date-released: 2026-12-03
 url: "https://github.com/smitpatel316/Titer"
 doi: 10.5281/zenodo.24569160
 license: GPL-3.0-or-later

@@ -38,6 +38,16 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.21",
+    title: "Titer 2.0.21 — Bug-sweep fixes and feedback fixes",
+    items: [
+      "Bug sweep: 37 fixes from a full code read — including an FCS export overflow for files over 100 MB, nested-ANOVA corrections, workflow replay now enforcing the recorded table shape, and safer atomic writes.",
+      "Feedback fixes: one-phase decay fits no longer blocked by a zero first response; Prism conversion keeps fits whose input had saved Transform data; regressions now use all replicates instead of only the first.",
+      "Import and export: linked-data refresh, CSV delimiter handling, and case-equivalent export filenames fixed; table data protected on import, link, and export.",
+      "Prism 11 parity stays at 451 of 470, with no LACKS items left.",
+    ],
+  },
+  {
     version: "2.0.20",
     title: "Titer 2.0.20 — Axis breaks, Plot a Function, and the MCP tool loop",
     items: [
