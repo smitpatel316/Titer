@@ -28,7 +28,7 @@
 //! - Non-finite values never pass a gate.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::flow_store::FlowStore;
 
@@ -298,14 +298,123 @@ impl<'a> Engine<'a> {
     }
 }
 
+/// Validate one population's shape — unknown parent, boolean arity and
+/// operator, polygon vertex count, quadrant name — before anything is
+/// resolved. `Engine::resolve` refuses some of these too, but only when
+/// an event is actually tested: `not` over zero ids panics on `refs[0]`
+/// instead, `not` over two ids silently uses only the first, and an
+/// unknown operator / quadrant / short polygon with an empty parent mask
+/// (or zero events) succeeds with a meaningless mask. Validation runs
+/// up front so a malformed tree is refused, never silently accepted.
+/// `by_id` is the tree the population belongs to; reference existence
+/// is left to `resolve`, which refuses unknown references before any
+/// event is tested.
+fn validate_population(
+    pop: &GatePopulation,
+    by_id: &HashMap<&str, &GatePopulation>,
+) -> Result<(), String> {
+    if let Some(parent) = &pop.parent_id {
+        if !by_id.contains_key(parent.as_str()) {
+            return Err(format!("Population \"{}\" has unknown parent \"{parent}\".", pop.name));
+        }
+    }
+    match &pop.predicate {
+        Some(GatePredicate::Boolean { op, population_ids }) => match op.as_str() {
+            "not" => {
+                if population_ids.len() != 1 {
+                    return Err(format!(
+                        "Population \"{}\" uses NOT over {} populations — NOT takes exactly one.",
+                        pop.name,
+                        population_ids.len()
+                    ));
+                }
+            }
+            "and" | "or" => {
+                if population_ids.len() < 2 {
+                    return Err(format!(
+                        "Population \"{}\" uses {op} over {} populations — AND / OR need at least two.",
+                        pop.name,
+                        population_ids.len()
+                    ));
+                }
+            }
+            other => {
+                return Err(format!("Unknown boolean operator \"{other}\" — expected and, or or not."));
+            }
+        },
+        Some(GatePredicate::Polygon { vertices, .. }) => {
+            if vertices.len() < 3 {
+                return Err(format!("Population \"{}\" has a polygon with fewer than 3 vertices.", pop.name));
+            }
+        }
+        Some(GatePredicate::Quadrant { quadrant, .. }) => {
+            if !matches!(quadrant.as_str(), "Q1" | "Q2" | "Q3" | "Q4") {
+                return Err(format!("Unknown quadrant \"{quadrant}\" — expected Q1, Q2, Q3 or Q4."));
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Validate every population of a whole tree, in input order — the
+/// pre-check `evaluate_gates` applies before resolving anything.
+fn validate_gating_tree(
+    populations: &[GatePopulation],
+    by_id: &HashMap<&str, &GatePopulation>,
+) -> Result<(), String> {
+    for pop in populations {
+        validate_population(pop, by_id)?;
+    }
+    Ok(())
+}
+
+/// Validate only the (sub)tree an export actually resolves: the
+/// population, its ancestors, and (for boolean gates) its references,
+/// transitively. An unrelated broken population elsewhere in the tree
+/// does not block the export. `seen` cuts cycles — `Engine::resolve`
+/// is the cycle guard and refuses them; validation must not loop first.
+/// Unknown ids are skipped here: `resolve` refuses them.
+fn validate_reachable_tree(
+    by_id: &HashMap<&str, &GatePopulation>,
+    population_id: &str,
+) -> Result<(), String> {
+    let mut stack = vec![population_id];
+    let mut seen: HashSet<&str> = HashSet::new();
+    while let Some(id) = stack.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        let Some(pop) = by_id.get(id) else {
+            continue;
+        };
+        validate_population(pop, by_id)?;
+        if let Some(parent) = &pop.parent_id {
+            stack.push(parent.as_str());
+        }
+        if let Some(GatePredicate::Boolean { population_ids, .. }) = &pop.predicate {
+            for ref_id in population_ids {
+                stack.push(ref_id.as_str());
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The membership mask of ONE population of a gating tree (seq 635,
 /// FCS export): `true` for the events the population selects, in event
 /// order. The mask is resolved through the same engine as
 /// `evaluate_gates` — over the store's READABLE columns, so a gate
 /// drawn on a logicle axis selects exactly the events the plot shows
 /// inside it — and an unknown population id is refused, never silently
-/// treated as the whole sample. `pub(crate)`: the export command
-/// (`flow_export.rs`) is the only caller, and the unit tests below.
+/// treated as the whole sample. The (sub)tree the export resolves is
+/// validated the same way `evaluate_gates` validates the whole tree
+/// (`validate_reachable_tree`): a malformed ancestor or boolean
+/// reference — `not` over ≠ 1 ids, an unknown operator, a short
+/// polygon, a bad quadrant — is refused with a clear error instead of
+/// panicking or silently exporting the wrong population. `pub(crate)`:
+/// the export command (`flow_export.rs`) is the only caller, and the
+/// unit tests below.
 pub fn population_mask(
     store: &FlowStore,
     sample_id: &str,
@@ -324,6 +433,7 @@ pub fn population_mask(
     let param_index: HashMap<&str, usize> =
         param_names.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect();
     let by_id: HashMap<&str, &GatePopulation> = populations.iter().map(|p| (p.id.as_str(), p)).collect();
+    validate_reachable_tree(&by_id, population_id)?;
     let mut engine = Engine { param_index, columns: &columns, event_count, by_id, masks: HashMap::new() };
     engine.resolve(population_id, &mut Vec::new())
 }
@@ -341,39 +451,11 @@ pub fn evaluate_gates(
     let (param_names, columns, event_count) = store.readable_columns(sample_id)?;
     let param_index: HashMap<&str, usize> = param_names.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect();
     let by_id: HashMap<&str, &GatePopulation> = populations.iter().map(|p| (p.id.as_str(), p)).collect();
-    for pop in populations {
-        if let Some(parent) = &pop.parent_id {
-            if !by_id.contains_key(parent.as_str()) {
-                return Err(format!("Population \"{}\" has unknown parent \"{parent}\".", pop.name));
-            }
-        }
-        if let Some(GatePredicate::Boolean { op, population_ids }) = &pop.predicate {
-            if op == "not" && population_ids.len() != 1 {
-                return Err(format!(
-                    "Population \"{}\" uses NOT over {} populations — NOT takes exactly one.",
-                    pop.name,
-                    population_ids.len()
-                ));
-            }
-            if (op == "and" || op == "or") && population_ids.len() < 2 {
-                return Err(format!(
-                    "Population \"{}\" uses {op} over {} populations — AND / OR need at least two.",
-                    pop.name,
-                    population_ids.len()
-                ));
-            }
-        }
-        if let Some(GatePredicate::Polygon { vertices, .. }) = &pop.predicate {
-            if vertices.len() < 3 {
-                return Err(format!("Population \"{}\" has a polygon with fewer than 3 vertices.", pop.name));
-            }
-        }
-        if let Some(GatePredicate::Quadrant { quadrant, .. }) = &pop.predicate {
-            if !matches!(quadrant.as_str(), "Q1" | "Q2" | "Q3" | "Q4") {
-                return Err(format!("Unknown quadrant \"{quadrant}\" — expected Q1, Q2, Q3 or Q4."));
-            }
-        }
-    }
+    // The same shape checks `population_mask` applies to the export
+    // subtree, over the whole tree here — plus the unknown-operator
+    // refusal neither path had up front (an unknown op only errored
+    // inside `resolve` when an event was actually tested).
+    validate_gating_tree(populations, &by_id)?;
     let mut engine = Engine { param_index, columns: &columns, event_count, by_id, masks: HashMap::new() };
     let root_count = event_count as f64;
     let mut out = Vec::with_capacity(populations.len());
@@ -670,6 +752,137 @@ mod tests {
         let mut bad = tree();
         bad[1].parent_id = Some("child".to_string());
         assert!(evaluate_gates(&store, "g1", &bad).is_err());
+        // Unknown boolean operator — refused up front by the shared
+        // validation, not only when an event is actually tested.
+        let mut bad = tree();
+        bad[6].predicate = Some(GatePredicate::Boolean { op: "xor".to_string(), population_ids: vec!["q2".to_string()] });
+        assert!(evaluate_gates(&store, "g1", &bad).is_err());
+        // AND over one id, OR over zero ids.
+        let mut bad = tree();
+        bad[6].predicate = Some(GatePredicate::Boolean { op: "and".to_string(), population_ids: vec!["q2".to_string()] });
+        assert!(evaluate_gates(&store, "g1", &bad).is_err());
+        let mut bad = tree();
+        bad[6].predicate = Some(GatePredicate::Boolean { op: "or".to_string(), population_ids: vec![] });
+        assert!(evaluate_gates(&store, "g1", &bad).is_err());
+        // Polygon with fewer than 3 vertices.
+        let mut bad = tree();
+        bad[2].predicate = Some(GatePredicate::Polygon {
+            x_param: "CD4".to_string(),
+            y_param: "CD8".to_string(),
+            vertices: vec![(1000.0, 0.0), (20000.0, 0.0)],
+        });
+        assert!(evaluate_gates(&store, "g1", &bad).is_err());
+        // Unknown quadrant.
+        let mut bad = tree();
+        bad[4].predicate = Some(GatePredicate::Quadrant {
+            x_param: "CD4".to_string(),
+            y_param: "CD8".to_string(),
+            x_threshold: 1000.0,
+            y_threshold: 1000.0,
+            quadrant: "Q5".to_string(),
+        });
+        assert!(evaluate_gates(&store, "g1", &bad).is_err());
+    }
+
+    #[test]
+    fn f3_population_mask_returns_the_hand_counted_mask() {
+        // The export path resolves the same mask the evaluate path
+        // counts: the rect takes events 1 and 3 (0-based), NOT Q2 takes
+        // the other four (0, 1, 3, 5 — the NaN event is not in Q2).
+        let store = sample_store();
+        let mask = population_mask(&store, "g1", &tree(), "rect").expect("rect mask resolves");
+        assert_eq!(mask, vec![false, true, false, true, false, false]);
+        let mask = population_mask(&store, "g1", &tree(), "notq2").expect("notq2 mask resolves");
+        assert_eq!(mask, vec![true, true, false, true, false, true]);
+    }
+
+    #[test]
+    fn f3_population_mask_refuses_malformed_trees() {
+        // The export path (`population_mask`, the only path
+        // `flow_export_fcs` uses) refuses the same malformed trees
+        // `f3_bad_trees_are_refused` pins on the evaluate path — a
+        // malformed tree stored in a project must refuse the export,
+        // never panic in the Tauri command or silently export the wrong
+        // population.
+        let store = sample_store();
+        // Unknown parent.
+        let mut bad = tree();
+        bad[1].parent_id = Some("nope".to_string());
+        assert!(population_mask(&store, "g1", &bad, "rect").is_err());
+        // Unknown boolean reference.
+        let mut bad = tree();
+        bad[6].predicate = Some(GatePredicate::Boolean { op: "not".to_string(), population_ids: vec!["nope".to_string()] });
+        assert!(population_mask(&store, "g1", &bad, "notq2").is_err());
+        // NOT over two ids — silently used only the first pre-fix.
+        let mut bad = tree();
+        bad[6].predicate = Some(GatePredicate::Boolean {
+            op: "not".to_string(),
+            population_ids: vec!["q1".to_string(), "q2".to_string()],
+        });
+        assert!(population_mask(&store, "g1", &bad, "notq2").is_err());
+        // NOT over zero ids — panicked on `refs[0]` pre-fix (index out
+        // of bounds inside the Tauri command).
+        let mut bad = tree();
+        bad[6].predicate = Some(GatePredicate::Boolean { op: "not".to_string(), population_ids: vec![] });
+        assert!(population_mask(&store, "g1", &bad, "notq2").is_err());
+        // AND over one id, OR over zero ids.
+        let mut bad = tree();
+        bad[6].predicate = Some(GatePredicate::Boolean { op: "and".to_string(), population_ids: vec!["q2".to_string()] });
+        assert!(population_mask(&store, "g1", &bad, "notq2").is_err());
+        let mut bad = tree();
+        bad[6].predicate = Some(GatePredicate::Boolean { op: "or".to_string(), population_ids: vec![] });
+        assert!(population_mask(&store, "g1", &bad, "notq2").is_err());
+        // Unknown boolean operator — passed pre-checks pre-fix and only
+        // errored if some event was actually tested.
+        let mut bad = tree();
+        bad[6].predicate = Some(GatePredicate::Boolean { op: "xor".to_string(), population_ids: vec!["q2".to_string()] });
+        assert!(population_mask(&store, "g1", &bad, "notq2").is_err());
+        // Polygon with fewer than 3 vertices.
+        let mut bad = tree();
+        bad[2].predicate = Some(GatePredicate::Polygon {
+            x_param: "CD4".to_string(),
+            y_param: "CD8".to_string(),
+            vertices: vec![(1000.0, 0.0), (20000.0, 0.0)],
+        });
+        assert!(population_mask(&store, "g1", &bad, "poly").is_err());
+        // Unknown quadrant.
+        let mut bad = tree();
+        bad[4].predicate = Some(GatePredicate::Quadrant {
+            x_param: "CD4".to_string(),
+            y_param: "CD8".to_string(),
+            x_threshold: 1000.0,
+            y_threshold: 1000.0,
+            quadrant: "Q5".to_string(),
+        });
+        assert!(population_mask(&store, "g1", &bad, "q1").is_err());
+        // A cycle: rect's parent becomes its own child.
+        let mut bad = tree();
+        bad[1].parent_id = Some("child".to_string());
+        assert!(population_mask(&store, "g1", &bad, "rect").is_err());
+        // Unknown sample / unknown population.
+        assert!(population_mask(&store, "missing", &tree(), "rect").is_err());
+        assert!(population_mask(&store, "g1", &tree(), "nope").is_err());
+        // Scoping: a broken population elsewhere in the tree does NOT
+        // block an export that never resolves it.
+        let mut broken_elsewhere = tree();
+        broken_elsewhere[2].predicate = Some(GatePredicate::Polygon {
+            x_param: "CD4".to_string(),
+            y_param: "CD8".to_string(),
+            vertices: vec![(1000.0, 0.0), (20000.0, 0.0)],
+        });
+        broken_elsewhere[6].predicate = Some(GatePredicate::Boolean {
+            op: "not".to_string(),
+            population_ids: vec!["q1".to_string(), "q2".to_string()],
+        });
+        assert!(population_mask(&store, "g1", &broken_elsewhere, "rect").is_ok());
+        // But a broken ancestor DOES block it.
+        let mut broken_ancestor = tree();
+        broken_ancestor[2].predicate = Some(GatePredicate::Polygon {
+            x_param: "CD4".to_string(),
+            y_param: "CD8".to_string(),
+            vertices: vec![(1000.0, 0.0), (20000.0, 0.0)],
+        });
+        assert!(population_mask(&store, "g1", &broken_ancestor, "poly").is_err());
     }
 
     #[test]
