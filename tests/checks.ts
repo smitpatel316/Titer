@@ -1417,12 +1417,22 @@ check("audit: shared dialogs reference their visible title and description", () 
 
 check("sweep-baseline: Return in a dialog textarea inserts a newline, it never fires the dialog's default action", () => {
   const dialog = readFileSync("src/ui/dialog.tsx", "utf8");
+  // The rebase onto main kept the fix in its refactored form: main's
+  // shouldRunDialogDefault exempts textareas via closest(), and the
+  // Dialog handler consults it before firing onReturn. (The batch's
+  // original pin asserted the literal `instanceof HTMLTextAreaElement`
+  // check it added; main's helper supersedes that spelling while the
+  // ui-sweep behavioral pin covers the runtime behavior.)
   ok(
-    dialog.includes("e.target instanceof HTMLTextAreaElement"),
-    "the dialog's Return handler must exempt textareas",
+    dialog.includes('event.target.closest("button, select, textarea, summary, a[href], [contenteditable]")'),
+    "the dialog's Return gate must exempt textareas",
   );
   ok(
-    dialog.indexOf("HTMLTextAreaElement") < dialog.indexOf("onReturn()"),
+    dialog.includes("!shouldRunDialogDefault({"),
+    "the dialog's Return handler must consult the default-action gate",
+  );
+  ok(
+    dialog.indexOf("!shouldRunDialogDefault({") < dialog.indexOf("onReturn();"),
     "the textarea exemption must come before the default action fires",
   );
   const script = readFileSync("src/components/script-dialog.tsx", "utf8");
