@@ -4415,7 +4415,17 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           : modelName === "homologous-competition-logx"
             ? "Kd"
             : "EC50";
-      // Plan 26: the weighting options (1/SD² only when the table has
+      // Seq 200: the fitted data set's replicate columns — the replicates
+      // question only shows when the fitted set has more than one (a
+      // Multiple Variables fit has no replicates, so it never shows there).
+      // 1/SD² is gated on the same count: the SD is taken over the fitted
+      // set's own replicates, so two distinct single-column Y sets are not
+      // replicates of each other and do not qualify.
+      const fittedSet = isMV
+        ? undefined
+        : splitXY(table.columns).ys.find((s) => s.name === ys[0]);
+      const fittedSetColumns = fittedSet?.columns.length ?? 0;
+      // Plan 26: the weighting options (1/SD² only when the fitted set has
       // replicates to take an SD over), the model comparison, the global
       // fit, and the parameter constraints. A Multiple Variables fit has no
       // replicates, so 1/SD² is not offered there.
@@ -4427,15 +4437,8 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         ["1/yk", "Weight by 1/Y^K (general weighting — choose the exponent K)"],
         ["1/x", "Weight by 1/X"],
         ["1/x2", "Weight by 1/X²"],
-        ...(!isMV && yNames(table).length > 1 ? [["1/sd2", "Weight by 1/SD² (needs replicates)"] as [string, string]] : []),
+        ...(!isMV && fittedSetColumns > 1 ? [["1/sd2", "Weight by 1/SD² (needs replicates)"] as [string, string]] : []),
       ];
-      // Seq 200: the fitted data set's replicate columns — the replicates
-      // question only shows when the fitted set has more than one (a
-      // Multiple Variables fit has no replicates, so it never shows there).
-      const fittedSet = isMV
-        ? undefined
-        : splitXY(table.columns).ys.find((s) => s.name === ys[0]);
-      const fittedSetColumns = fittedSet?.columns.length ?? 0;
       const terms = a.model
         ? a.model === "user-defined"
           ? (() => {
@@ -4645,14 +4648,21 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
               .filter(([m]) => m !== a.model && m !== "user-defined")
               .map(([m, label]): [string, string] => [m, `Also fit ${label}`]),
           ]),
+        // A global fit and a comparison cannot both be selected: the
+        // runner refuses that combination, so the global-fit questions
+        // hide once a data set is picked to compare with (compareWith
+        // unanswered — e.g. an "other" curve, which never offers it —
+        // still shows them). finish drops a stale globalY the same way.
         others.length > 0 &&
           a.model !== "user-defined" &&
+          (a.compareWith === undefined || a.compareWith === "none") &&
           choice("global", "Fit additional Y data sets together with shared parameters (a global fit)?", [
             ["no", "No — fit this data set alone"],
             ["yes", "Yes — fit them together"],
           ]),
         a.global === "yes" &&
-          others.length > 0 && {
+          others.length > 0 &&
+          (a.compareWith === undefined || a.compareWith === "none") && {
             id: "globalY",
             ask: "Which additional Y data sets should be fitted together?",
             kind: "names",
@@ -4660,6 +4670,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
             min: 1,
           },
         a.global === "yes" &&
+          (a.compareWith === undefined || a.compareWith === "none") &&
           ((a.globalY as string[] | undefined)?.length ?? 0) > 0 &&
           choice("shared", "Which parameters should be shared across the data sets?", [
             ["default", `The usual ones — the curve's midpoint and Hill slope (recommended)`],
@@ -4667,6 +4678,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
             ["custom", "Choose…"],
           ]),
         a.global === "yes" &&
+          (a.compareWith === undefined || a.compareWith === "none") &&
           a.shared === "custom" && {
             id: "sharedParams",
             ask: "Which parameters should be shared across the data sets?",
@@ -4770,7 +4782,8 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         a.compareModel !== undefined && a.compareModel !== "none"
           ? { compareModel: a.compareModel as NonlinearModel }
           : {};
-      const globalY = a.global === "yes" ? ((a.globalY as string[] | undefined) ?? []) : [];
+      const globalY =
+        a.global === "yes" && !compare.compareWith ? ((a.globalY as string[] | undefined) ?? []) : [];
       const global = globalY.length ? { globalY } : {};
       // v2 item 23: a user equation's terms are its parameters, not a curated model's.
       const terms =

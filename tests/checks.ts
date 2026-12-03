@@ -17805,6 +17805,36 @@ check("fitting a curve asks its kind, then its model, then what to compare", () 
   ok(asked({ ys: ["A"], kind: "other" }).some((q) => q.id === "rout"));
   ok(!asked({ ys: ["A"], kind: "dose", compareWith: "B" }).some((q) => q.id === "rout"));
   ok(asked({ ys: ["A"], kind: "dose", compareWith: "none" }).some((q) => q.id === "rout"));
+  // Sweep baseline W8b: a global fit and a comparison are mutually
+  // exclusive — once a data set is picked to compare with, the global-fit
+  // questions hide, and finish drops stale global answers (e.g. from
+  // going back and picking a comparison after answering global: "yes").
+  ok(!asked({ ys: ["A"], kind: "dose", compareWith: "B" }).some((q) => q.id === "global"));
+  ok(
+    !asked({ ys: ["A"], kind: "dose", compareWith: "B", global: "yes", globalY: ["B"] }).some(
+      (q) => q.id === "globalY" || q.id === "shared",
+    ),
+  );
+  ok(asked({ ys: ["A"], kind: "dose", compareWith: "none", global: "yes" }).some((q) => q.id === "globalY"));
+  deepStrictEqual(
+    wizard.finish(
+      {
+        ys: ["A"],
+        kind: "dose",
+        model: "sigmoidal-4pl-logx",
+        compareWith: "B",
+        compare: "ec50",
+        global: "yes",
+        globalY: ["B"],
+        shared: "all",
+      },
+      table,
+    ),
+    {
+      type: "nonlinear-regression",
+      params: { y: "A", model: "sigmoidal-4pl-logx", compareWith: "B", compare: "ec50" },
+    },
+  );
   deepStrictEqual(wizard.finish({ ys: ["A"], kind: "other", model: "line", rout: "yes" }, table).params, {
     y: "A",
     model: "line",
@@ -17884,7 +17914,7 @@ check("fitting a curve asks its kind, then its model, then what to compare", () 
 });
 
 // Plan 26: the nonlinear wizard's framework questions — weighting (1/SD²
-// only when the table has replicates), the model comparison (never the
+// only when the fitted set has replicates), the model comparison (never the
 // model itself), the global fit (opt-in, then which series and which
 // parameters), and the advanced fix/bounds fields — and what finish makes
 // of them.
@@ -17899,6 +17929,16 @@ check("the curve wizard asks about weighting, comparing models and global fits",
     return q?.kind === "choice" ? q.options.map((o) => o.value) : [];
   };
   const ids = (a: Record<string, string | string[]>, table: Dataset) => asked(a, table).map((q) => q.id);
+  // Sweep baseline W8a: 1/SD² is offered only when the fitted set itself
+  // has replicates. Two distinct single-column Y sets (A, B) are not
+  // replicates of each other, so it is not offered there — but a set with
+  // replicate sub-columns (A:Y1, A:Y2) does get it.
+  const replY = readTable({
+    columns: ["Title", "X", "A:Y1", "A:Y2"],
+    rows: [["", "1", "2", "3"]],
+    groups: 1,
+    replicates: 2,
+  });
   deepStrictEqual(options({ kind: "other", model: "line" }, twoY, "weights"), [
     "none",
     "1/y",
@@ -17906,9 +17946,9 @@ check("the curve wizard asks about weighting, comparing models and global fits",
     "1/yk",
     "1/x",
     "1/x2",
-    "1/sd2",
   ]);
   ok(!options({ kind: "other", model: "line" }, oneY, "weights").includes("1/sd2"));
+  ok(options({ kind: "other", model: "line" }, replY, "weights").includes("1/sd2"));
   ok(!options({ kind: "other", model: "line" }, twoY, "compareModel").includes("line"));
   ok(options({ kind: "other", model: "line" }, twoY, "compareModel").includes("quadratic"));
   // Plan 29: the completed lines & polynomials appear in the "other
