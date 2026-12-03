@@ -1282,7 +1282,7 @@ export const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey[]> = {
   "one-sample-t": ["hypotheticalValue", "tails", "gaussian", "lognormal", "effectSizes", "sets"],
   anova: ["posthoc", "equalSd", "control", "compared", "lognormal", "effectSizes", "trend", "sets"],
   "kruskal-wallis": ["posthoc", "sets"],
-  "rm-anova": ["posthoc", "sphericity", "compared", "mixed", "effectSizes", "sets"],
+  "rm-anova": ["posthoc", "sphericity", "compared", "mixed", "dfMethod", "effectSizes", "sets"],
   friedman: ["posthoc", "sets"],
   "mixed-effects": ["fixedFactors", "randomStructure", "subjectId", "subjectFactor", "interaction", "dfMethod", "sets"],
   "shapiro-wilk": ["test", "lognormal", "sets"],

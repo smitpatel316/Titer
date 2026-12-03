@@ -588,8 +588,10 @@ export interface RmAnovaParams {
   sphericity?: boolean;
   /** The pairs compared (`pairKey`), when not every pair. */
   compared?: string[];
-  /** A mixed-effects model (REML, Kenward-Roger), every value kept: subjects may miss some. */
+  /** A mixed-effects model (REML), every value kept: subjects may miss some. */
   mixed?: boolean;
+  /** Denominator degrees of freedom for the mixed-effects model. Defaults to Kenward-Roger. */
+  dfMethod?: MixedEffectsDfMethod;
   /** Include the effect-size table — eta squared, partial eta squared, Cohen's f, with the
    *  partial eta squared's 95% CI; false omits it. */
   effectSizes?: boolean;

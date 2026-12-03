@@ -468,11 +468,11 @@ const choice = (
 const dfMethodChoice = () =>
   choice(
     "dfMethod",
-    "How should the denominator degrees of freedom be calculated? The fit itself does not change — only the P values. Kenward-Roger is Prism's default and the most accurate; Satterthwaite matches R's lmerTest; Legacy is exact only when the data are complete and balanced.",
+    "How should the denominator degrees of freedom be calculated? Kenward-Roger also adjusts standard errors for small samples. Legacy is exact only for complete, balanced data.",
     [
-      ["kenward-roger", "Kenward-Roger — most accurate (Prism's default)"],
-      ["satterthwaite", "Satterthwaite — matches R lmerTest and emmeans"],
-      ["legacy", "Legacy — earlier Prism versions; exact only for complete, balanced data"],
+      ["kenward-roger", "Kenward-Roger (recommended)"],
+      ["satterthwaite", "Satterthwaite"],
+      ["legacy", "Legacy — complete, balanced data only"],
     ],
   );
 
@@ -840,6 +840,8 @@ export function answersFromParams(
       if (type === "rm-anova") {
         if (storedBool(p, "mixed")) {
           out.mixed = "yes";
+          const dfMethod = storedString(p, "dfMethod");
+          if (dfMethod) out.dfMethod = dfMethod;
         } else {
           // The mixed question is only asked when the table has gaps; with
           // gaps and "no", or without gaps, sphericity is the question.
@@ -2402,6 +2404,8 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       const nonParametric = paired ? "Friedman test" : "Kruskal-Wallis test";
       // Independent groups sampled from Gaussian distributions: equal SDs or not.
       const anova = !paired && a.gaussian === "yes";
+      const hasGaps = paired && a.gaussian === "yes" && gaps(table, chosenSets(a));
+      const mixed = paired && a.gaussian === "yes" && (a.mixed === "yes" || (hasGaps && a.mixed !== "no"));
       const posthocs: [string, string][] =
         a.gaussian !== "yes"
           ? [
@@ -2474,14 +2478,15 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           ),
         paired &&
           a.gaussian === "yes" &&
-          gaps(table, chosenSets(a)) &&
+          hasGaps &&
           choice("mixed", "Some subjects lack a value in some groups. How should they be handled?", [
             ["yes", "Fit a mixed-effects model, keeping every value (recommended)"],
             ["no", "Leave out those subjects: repeated-measures ANOVA of the complete ones"],
           ]),
+        mixed && dfMethodChoice(),
         paired &&
           a.gaussian === "yes" &&
-          !(gaps(table, chosenSets(a)) && a.mixed !== "no") &&
+          !mixed &&
           choice("sphericity", "Assume sphericity (equal variability of the differences between groups)?", [
             ["no", "No — Geisser-Greenhouse correction (recommended)"],
             ["yes", "Yes — no correction"],
@@ -2518,8 +2523,10 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         ...(a.trend === "yes" && a.posthoc === "none" ? { trend: true } : {}),
       };
       // A mixed-effects model assumes sphericity: it is asked of complete subjects alone.
-      const mixed = type === "rm-anova" && gaps(table, chosenSets(a)) && a.mixed !== "no";
-      const rm = type === "rm-anova" && (mixed ? { mixed: true } : { sphericity: a.sphericity === "yes" });
+      const mixed = type === "rm-anova" && (a.mixed === "yes" || (a.mixed !== "no" && gaps(table, chosenSets(a))));
+      const rm = type === "rm-anova" && (mixed
+        ? { mixed: true, ...(a.dfMethod !== undefined ? { dfMethod: dfMethodOf(a) } : {}) }
+        : { sphericity: a.sphericity === "yes" });
       // The pairs ticked, by their keys, when not every pair.
       const pairs = pairLabels(chosenSets(a) ?? setNames(table));
       const ticked = Array.isArray(a.compared)

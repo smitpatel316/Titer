@@ -8810,6 +8810,19 @@
     "value": 1.326752818
    },
    {
+    "label": "Matching likelihood ratio chi-square",
+    "value": 0.5570992208
+   },
+   {
+    "label": "Matching likelihood ratio df",
+    "value": 1
+   },
+   {
+    "label": "Matching likelihood ratio P value",
+    "value": 0.4554313774,
+    "p": true
+   },
+   {
     "label": "Model mean (Day 0)",
     "value": 10.44814325
    },
@@ -8848,7 +8861,7 @@
     "n": 6
    }
   ],
-  "notes": "Compares means across matched groups with a mixed-effects model: each subject's own level is a random effect, fitted by REML, so every value counts (18 values of 7 subjects, 3 missing). Assumes normal distributions and sphericity. The F test and the comparisons take the Kenward-Roger degrees of freedom; the comparisons are of the model's means.",
+  "notes": "Compares means across matched groups with a mixed-effects model: each subject's own level is a random effect, fitted by REML, so every value counts (18 values of 7 subjects, 3 missing). Assumes normal distributions and compound symmetry. The F test and comparisons use Kenward-Roger degrees of freedom. The matching test compares the REML fits with and without a subject random intercept.",
   "analyzed": {
    "sets": [
     {
@@ -8908,6 +8921,19 @@
     "value": 1.326752818
    },
    {
+    "label": "Matching likelihood ratio chi-square",
+    "value": 0.5570992208
+   },
+   {
+    "label": "Matching likelihood ratio df",
+    "value": 1
+   },
+   {
+    "label": "Matching likelihood ratio P value",
+    "value": 0.4554313774,
+    "p": true
+   },
+   {
     "label": "Model mean (Day 0)",
     "value": 10.44814325
    },
@@ -8946,7 +8972,7 @@
     "n": 6
    }
   ],
-  "notes": "Compares means across matched groups with a mixed-effects model: each subject's own level is a random effect, fitted by REML, so every value counts (18 values of 7 subjects, 3 missing). Assumes normal distributions and sphericity. The F test and the comparisons take the Kenward-Roger degrees of freedom; the comparisons are of the model's means.",
+  "notes": "Compares means across matched groups with a mixed-effects model: each subject's own level is a random effect, fitted by REML, so every value counts (18 values of 7 subjects, 3 missing). Assumes normal distributions and compound symmetry. The F test and comparisons use Kenward-Roger degrees of freedom. The matching test compares the REML fits with and without a subject random intercept.",
   "comparisons": [
    {
     "group1": "Day 0",
@@ -9033,6 +9059,19 @@
     "value": 1.326752818
    },
    {
+    "label": "Matching likelihood ratio chi-square",
+    "value": 0.5570992208
+   },
+   {
+    "label": "Matching likelihood ratio df",
+    "value": 1
+   },
+   {
+    "label": "Matching likelihood ratio P value",
+    "value": 0.4554313774,
+    "p": true
+   },
+   {
     "label": "Model mean (Day 0)",
     "value": 10.44814325
    },
@@ -9071,7 +9110,7 @@
     "n": 6
    }
   ],
-  "notes": "Compares means across matched groups with a mixed-effects model: each subject's own level is a random effect, fitted by REML, so every value counts (18 values of 7 subjects, 3 missing). Assumes normal distributions and sphericity. The F test and the comparisons take the Kenward-Roger degrees of freedom; the comparisons are of the model's means.",
+  "notes": "Compares means across matched groups with a mixed-effects model: each subject's own level is a random effect, fitted by REML, so every value counts (18 values of 7 subjects, 3 missing). Assumes normal distributions and compound symmetry. The F test and comparisons use Kenward-Roger degrees of freedom. The matching test compares the REML fits with and without a subject random intercept.",
   "comparisons": [
    {
     "group1": "Day 0",

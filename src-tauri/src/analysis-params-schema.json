@@ -2962,7 +2962,18 @@
         "name": "mixed",
         "type": "boolean",
         "required": false,
-        "description": "A mixed-effects model (REML, Kenward-Roger), every value kept: subjects may miss some."
+        "description": "A mixed-effects model (REML), every value kept: subjects may miss some."
+      },
+      {
+        "name": "dfMethod",
+        "type": "string",
+        "enum": [
+          "legacy",
+          "satterthwaite",
+          "kenward-roger"
+        ],
+        "required": false,
+        "description": "Denominator degrees of freedom for the mixed-effects model. Defaults to Kenward-Roger."
       },
       {
         "name": "effectSizes",

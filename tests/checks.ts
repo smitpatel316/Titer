@@ -32818,6 +32818,101 @@ check("the grouped mixed-effects wizard asks matchedness before the interaction,
   strictEqual((included.params as { interaction?: boolean }).interaction, true);
 });
 
+const prismOneWayMixed: TableData = {
+  columns: ["Title", "A", "B", "C"],
+  rows: [
+    [10, 12, 15], [13, 14, 16], [9, 13, 14], [15, 16, 21],
+    [12, null, 15], [14, 18, 19], [11, 14, 16],
+  ].map((row) => [null, ...row.map((value) => value === null ? null : String(value))]),
+};
+
+check("one-way-mixed-audit: Prism df methods and matching likelihood ratio", async () => {
+  for (const [dfMethod, label, expectedDf] of [
+    ["kenward-roger", "Kenward-Roger", 11.05],
+    ["satterthwaite", "Satterthwaite", 11.10],
+    ["legacy", "Legacy", 11],
+  ] as const) {
+    const params = { mixed: true, posthoc: "none", dfMethod } as const;
+    const out = await runAnalysis("rm-anova", prismOneWayMixed, params);
+    if ("error" in out) throw new Error(out.error);
+    const found = (name: string) => out.stats.find((stat) => stat.label === name)?.value;
+    const near = (name: string, expected: number, tolerance: number) => {
+      const value = found(name);
+      ok(typeof value === "number" && Math.abs(value - expected) < tolerance, `${name}: got ${value}, expected ${expected}`);
+    };
+    near("F", 40.37, 0.005);
+    near(`DFd (${label})`, expectedDf, 0.005);
+    near("Matching likelihood ratio chi-square", 14.08, 0.005);
+    strictEqual(found("Matching likelihood ratio df"), 1);
+    near("Matching likelihood ratio P value", 0.00017555, 1e-8);
+  }
+});
+
+check("one-way-mixed-audit: wizard keeps the mixed DF method across dispatch and edit", () => {
+  const table = readTable(prismOneWayMixed);
+  const wizard = WIZARDS["compare-many-groups"]!;
+  const answers = { paired: "paired", gaussian: "yes", posthoc: "none", dfMethod: "satterthwaite" };
+  const question = wizard.questions(answers, table).find((q) => q && q.id === "dfMethod");
+  ok(question && question.kind === "choice");
+  deepStrictEqual(question.options.map((option) => option.value), ["kenward-roger", "satterthwaite", "legacy"]);
+  const finished = wizard.finish(answers, table);
+  strictEqual(finished.type, "rm-anova");
+  deepStrictEqual(finished.params, { posthoc: "none", mixed: true, dfMethod: "satterthwaite" });
+  seq373RoundTrip("rm-anova", finished.params, table);
+  const complete = readTable({
+    ...prismOneWayMixed, rows: prismOneWayMixed.rows.filter((row) => row[2] !== null),
+  });
+  seq373RoundTrip("rm-anova", finished.params, complete);
+  deepStrictEqual(wizard.finish(answers, complete).params, { posthoc: "none", sphericity: false });
+});
+
+check("one-way-mixed-audit: all three methods agree on complete matched data", async () => {
+  const complete = { ...prismOneWayMixed, rows: prismOneWayMixed.rows.filter((row) => row[2] !== null) };
+  const ordinary = await runAnalysis("rm-anova", complete, { posthoc: "bonferroni", sphericity: true });
+  if ("error" in ordinary) throw new Error(ordinary.error);
+  for (const dfMethod of ["kenward-roger", "satterthwaite", "legacy"] as const) {
+    const mixed = await runAnalysis("rm-anova", complete, { posthoc: "bonferroni", mixed: true, dfMethod });
+    if ("error" in mixed) throw new Error(mixed.error);
+    for (const i of [0, 1, 2, 3]) {
+      ok(Math.abs(mixed.stats[i].value! - ordinary.stats[i].value!) < 1e-4, `${dfMethod}: ${mixed.stats[i].label}`);
+    }
+    strictEqual(mixed.comparisons?.length, ordinary.comparisons?.length);
+    for (const [i, pair] of (mixed.comparisons ?? []).entries()) {
+      const expected = ordinary.comparisons![i];
+      for (const key of ["p", "diff", "low", "high"] as const) {
+        ok(Math.abs(pair[key]! - expected[key]!) < 1e-4, `${dfMethod}: ${pair.group1} vs ${pair.group2} ${key}`);
+      }
+    }
+  }
+});
+
+check("one-way-mixed-audit: MCP exposes and forwards the selected denominator DF method", async () => {
+  const harness = mcpLaggingHarness(true);
+  const made = await harness.run("job-rm-table", "create-table", {
+    table_type: "column",
+    columns: prismOneWayMixed.columns,
+    rows: prismOneWayMixed.rows,
+  });
+  const { table_id: tableId } = made.result as { table_id: string };
+  harness.sync();
+  const received: unknown[] = [];
+  harness.deps.createAnalysis = (_parent, _type, params) => {
+    received.push(params);
+    return "analysis_rm";
+  };
+  const params = { mixed: true, posthoc: "none", dfMethod: "legacy" };
+  await harness.run("job-rm-legacy", "create-analysis", {
+    table_id: tableId, analysis_type: "rm-anova", params,
+  });
+  deepStrictEqual(received, [params]);
+  await rejects(harness.run("job-rm-invalid", "create-analysis", {
+    table_id: tableId, analysis_type: "rm-anova", params: { ...params, dfMethod: "bogus" },
+  }), /must be one of: legacy, satterthwaite, kenward-roger/);
+  const schema = JSON.parse(readFileSync("src-tauri/src/analysis-params-schema.json", "utf8"));
+  deepStrictEqual(schema["rm-anova"].params.find((p: { name: string }) => p.name === "dfMethod").enum,
+    ["legacy", "satterthwaite", "kenward-roger"]);
+});
+
 check("seq 181: the mixed-effects wizard offers the denominator-DF choice, and the choice survives validation", () => {
   // All three Prism methods, Kenward-Roger first — the first option is the
   // wizard's default, and Kenward-Roger is Prism's default.
