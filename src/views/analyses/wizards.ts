@@ -4128,6 +4128,13 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           label: "Equation",
           initial: "",
           placeholder: "e.g. Y = A*exp(-k*X) + C",
+          // H24: a `text` question without `parse` falls back to the
+          // comma-separated-numbers validator (parseUnknowns), which
+          // rejects every equation — validate with the equation parser.
+          parse: (text: string) => {
+            const parsed = parseUserEquation(text, { allowNoParams: true });
+            return "error" in parsed ? { error: parsed.error } : {};
+          },
         },
         {
           id: "xMin",

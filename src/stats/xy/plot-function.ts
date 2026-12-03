@@ -83,7 +83,9 @@ export function plotFunctionParams(model: PlotFunctionModel, customEquation?: st
   if (model === "gaussian") return [...GAUSSIAN_PARAMS];
   if (model === "user-defined") {
     if (!customEquation?.trim()) return [];
-    const parsed = parseUserEquation(customEquation);
+    // A plotted equation may be constants in X (`Y = 2*X+3`) — no
+    // parameters to ask for, not an error (H24).
+    const parsed = parseUserEquation(customEquation, { allowNoParams: true });
     return "error" in parsed ? [] : [...parsed.params];
   }
   const terms = modelSpec(model).terms;
@@ -238,7 +240,7 @@ export function evaluatePlotFunction(
     const z = (x - params.Mean) / sd;
     return params.Amplitude * Math.exp(-0.5 * z * z);
   }
-  if (model === "user-defined") return evaluateUserEquation(customEquation ?? "", params, x);
+  if (model === "user-defined") return evaluateUserEquation(customEquation ?? "", params, x, { allowNoParams: true });
   if (model === "normal-distribution") return normalPdf(x, params.Mean, params.SD);
   if (model === "t-distribution") return tPdf(x, params.DF);
   if (model === "f-distribution") return fPdf(x, params.DF1, params.DF2);
@@ -365,7 +367,7 @@ export async function runPlotFunction(
     userEquation = params.customEquation?.trim() ? params.customEquation.trim() : undefined;
     if (!userEquation)
       return { error: "Enter a user-defined equation first — for example “Y = A*exp(-k*X) + C”." };
-    const parsed = parseUserEquation(userEquation);
+    const parsed = parseUserEquation(userEquation, { allowNoParams: true });
     if ("error" in parsed) return { error: parsed.error };
     names = [...parsed.params];
   } else {
