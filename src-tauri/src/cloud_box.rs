@@ -43,6 +43,8 @@
 //   the file's `version_number` (+ sha1); this module translates it to the
 //   current etag with a metadata read at save time, so the upload itself
 //   stays conditional — no lost update between the check and the write.
+//   A missing etag refuses the save instead of sending an unconditional
+//   write (Box normally always returns one).
 // - Enterprise tenants may require a Box Admin to enable an unpublished
 //   OAuth app (UCSF check: settled by submitting the app, or one email
 //   from Mansi to UCSF IT). Code must not depend on the answer.
@@ -70,6 +72,10 @@ pub const BOX_SCOPE_READONLY: &str = "root_readonly";
 
 /// Direct-upload cap, bytes (Box: 50 MB). Upload sessions are a later slice.
 pub const BOX_DIRECT_UPLOAD_MAX: u64 = 50 * 1024 * 1024;
+
+/// Folder-listing page size, entries. Box caps a page at 1,000; `list()`
+/// pages through with `offset` instead of stopping there.
+const BOX_LIST_PAGE_SIZE: usize = 1000;
 
 /// Placeholder, NEVER a real client id. The real id comes from the Box app
 /// Smit's call creates (research §7 Q2), via BYO credentials or the broker.
@@ -278,6 +284,10 @@ struct BoxPathEntry {
 
 #[derive(Debug, Deserialize)]
 struct BoxListResponse {
+    /// Total entries in the folder, across all pages. Box returns it on
+    /// folder listings; upload answers reuse this struct and omit it.
+    #[serde(default)]
+    total_count: Option<u64>,
     entries: Vec<BoxItem>,
 }
 
@@ -887,6 +897,23 @@ impl BoxClient {
     }
 }
 
+/// The etag a version upload must send `If-Match` on. A forced overwrite
+/// sends none, by design. A non-forced upload with no etag is refused:
+/// Box normally always returns one, and without it the write would go
+/// out unconditional — a concurrent edit between the metadata read and
+/// the upload would be silently overwritten, the exact lost update the
+/// conditional upload exists to prevent.
+fn conditional_upload_etag(meta: &BoxItem, force: bool) -> Result<Option<String>, CloudError> {
+    if force {
+        return Ok(None);
+    }
+    meta.etag.clone().ok_or_else(|| {
+        CloudError::provider(
+            "Box didn't return a version tag for this file, so the save can't be checked against the current version. Re-download the file and try again.",
+        )
+    })
+}
+
 #[async_trait]
 impl CloudProvider for BoxClient {
     fn provider_id(&self) -> &'static str {
@@ -899,15 +926,39 @@ impl CloudProvider for BoxClient {
 
     async fn list(&self, folder_id: &str) -> Result<Vec<RemoteEntry>, CloudError> {
         let fields = "id,type,name,size,modified_at,sha1,etag,version_number,path_collection";
-        let response = self
-            .send_authed(|http, token| {
-                http.get(format!("{BOX_API}/folders/{folder_id}/items"))
-                    .query(&[("fields", fields), ("limit", "1000")])
-                    .bearer_auth(token)
-            })
-            .await?;
-        let list: BoxListResponse = self.json_or_error(response).await?;
-        Ok(list.entries.iter().map(BoxItem::to_entry).collect())
+        // Box caps a folder listing at 1,000 entries per page, so page
+        // through with `offset` until `total_count` is reached. A single
+        // page used to silently drop everything past the first 1,000 —
+        // files beyond the cap were invisible in the picker.
+        let mut entries = Vec::new();
+        let mut offset = 0usize;
+        loop {
+            let offset_param = offset.to_string();
+            let response = self
+                .send_authed(|http, token| {
+                    http.get(format!("{BOX_API}/folders/{folder_id}/items"))
+                        .query(&[("fields", fields), ("limit", "1000"), ("offset", offset_param.as_str())])
+                        .bearer_auth(token)
+                })
+                .await?;
+            let list: BoxListResponse = self.json_or_error(response).await?;
+            let page_len = list.entries.len();
+            entries.extend(list.entries.into_iter().map(BoxItem::to_entry));
+            offset += page_len;
+            // Stop when a page comes back short/empty (total_count
+            // absent, or the folder shrank under us) or when Box says
+            // the folder is fully fetched — never loop forever on a
+            // listing that keeps returning nothing new.
+            if page_len == 0 || page_len < BOX_LIST_PAGE_SIZE {
+                break;
+            }
+            if let Some(total) = list.total_count {
+                if offset as u64 >= total {
+                    break;
+                }
+            }
+        }
+        Ok(entries)
     }
 
     async fn download(&self, file_id: &str) -> Result<RemoteDownload, CloudError> {
@@ -978,7 +1029,9 @@ impl CloudProvider for BoxClient {
         // an overwrite the user explicitly chose). An UNKNOWN version
         // without force is refused as a conflict: the caller must
         // re-download and let the user choose, never silently clobber
-        // remote edits.
+        // remote edits. A MISSING etag without force is likewise refused
+        // (see `conditional_upload_etag`): without If-Match the write
+        // would be unconditional and a racing edit silently lost.
         let meta = self.get_item(file_id).await?;
         if !force {
             match expected_version {
@@ -992,7 +1045,7 @@ impl CloudProvider for BoxClient {
         let attributes = serde_json::json!({ "name": meta.name.clone() }).to_string();
         let owned_bytes = bytes.to_vec();
         let owned_name = meta.name.clone();
-        let etag = if force { None } else { meta.etag.clone() };
+        let etag = conditional_upload_etag(&meta, force)?;
         let response = self
             .send_authed(|http, token| {
                 // Rebuilt fresh on a retry: a multipart form can't be re-sent.
@@ -1564,5 +1617,62 @@ mod broker_tests {
         .await
         .expect_err("a fake code must fail");
         assert!(matches!(err, CloudError::Provider { .. }), "{err:?}");
+    }
+
+    /// M2: the folder listing carries `total_count`, which `list()` pages
+    /// against — without it a >1,000-item folder was silently truncated.
+    #[test]
+    fn list_response_carries_total_count() {
+        let parsed: BoxListResponse = serde_json::from_str(
+            r#"{"total_count": 2500, "entries": [{"id": "1", "type": "file", "name": "a.hlx"}]}"#,
+        )
+        .expect("list response must parse");
+        assert_eq!(parsed.total_count, Some(2500));
+        assert_eq!(parsed.entries.len(), 1);
+    }
+
+    /// M2: upload answers reuse `BoxListResponse` and carry no
+    /// `total_count` — the field must default, not fail the parse.
+    #[test]
+    fn list_response_without_total_count_still_parses() {
+        let parsed: BoxListResponse =
+            serde_json::from_str(r#"{"entries": [{"id": "1", "type": "file", "name": "a.hlx"}]}"#)
+                .expect("list response must parse");
+        assert_eq!(parsed.total_count, None);
+    }
+
+    fn box_item_with_etag(etag: Option<&str>) -> BoxItem {
+        BoxItem {
+            id: "123".into(),
+            kind: "file".into(),
+            name: "a.hlx".into(),
+            size: Some(10),
+            modified_at: None,
+            sha1: None,
+            etag: etag.map(str::to_string),
+            version_number: Some("1".into()),
+            path_collection: None,
+            parent: None,
+        }
+    }
+
+    /// L1: a non-forced upload with no etag is refused, never sent
+    /// unconditional — otherwise a racing edit is silently overwritten.
+    #[test]
+    fn conditional_upload_etag_refuses_a_missing_etag() {
+        let meta = box_item_with_etag(None);
+        let err = conditional_upload_etag(&meta, false).expect_err("a missing etag must refuse the upload");
+        assert!(matches!(err, CloudError::Provider { .. }), "{err:?}");
+    }
+
+    /// L1, other sides: an etag is passed through, and a forced
+    /// overwrite sends none by design.
+    #[test]
+    fn conditional_upload_etag_passes_an_etag_and_skips_on_force() {
+        let meta = box_item_with_etag(Some("3"));
+        assert_eq!(conditional_upload_etag(&meta, false).expect("etag present"), Some("3".to_string()));
+        assert_eq!(conditional_upload_etag(&meta, true).expect("force skips the check"), None);
+        let no_etag = box_item_with_etag(None);
+        assert_eq!(conditional_upload_etag(&no_etag, true).expect("force skips the check"), None);
     }
 }
