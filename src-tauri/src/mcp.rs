@@ -933,9 +933,12 @@ impl McpState {
     /// Cancel a job (the `titer_cancel_job` tool). A finished job reports
     /// its terminal status instead of erroring; a live one becomes
     /// `cancelled`, and a running one also gets an `mcp-cancel-job` event
-    /// in its window, so the frontend stops executing it (a run-analysis
-    /// job's cancel maps to the `cancel_r` path there). Returns the job
-    /// and whether a cancel event was sent.
+    /// in its window. Only a run-analysis job is actually interrupted by
+    /// that event (its cancel maps to the `cancel_r` path there); any other
+    /// running job ignores the event, runs to completion, and its effects
+    /// still land — the `cancelled` status here only records that the
+    /// cancel was asked for. Returns the job and whether a cancel event
+    /// was sent.
     pub fn cancel_job(&self, job_id: &str) -> Result<(Job, bool), String> {
         let (job, app, was_running) = {
             let mut inner = self.lock();
@@ -2157,10 +2160,12 @@ pub async fn mcp_autostart_if_opted_in(app: AppHandle) {
 // Groups, not 74 checkboxes: every tool belongs to exactly one group
 // (the unit test `allowlist_groups_cover_all_tools_once` pins the
 // inventory), so the enabled groups fully determine the advertised set.
-// The `destructive` group holds the two tools that delete data or run
-// arbitrary scripts (`titer_delete_node`, `titer_run_script`); table
-// writes and edits live in `tables`, closing in `project`, cloud
-// overwrites in `cloud` — each toggle grants only its own area.
+// The `destructive` group holds the two tools that delete a whole node
+// or run arbitrary scripts (`titer_delete_node`, `titer_run_script`);
+// deleting and overwriting also live elsewhere — `titer_delete_layout`
+// and `titer_delete_drawing_object` in `graphs`, closing in `project`
+// / `tabs`, cloud overwrites in `cloud` — each toggle grants only its
+// own area.
 
 /// One allowlist group: the toggle the user sees in Settings → AI
 /// Connections, and the tools it unlocks.
@@ -3421,7 +3426,9 @@ async fn import_prism_in_new_window(
 // stays human-only, Box BYO credentials are never tool arguments, and
 // there is no disconnect tool. The mock provider is the test provider —
 // the inventory's "only box is live" is about real providers, and §6
-// tests these nine tools against the mock.
+// tests these nine tools against the mock. `validate_cloud_provider`
+// below accepts it only in test builds, so a production server never
+// serves the mock through the MCP tools.
 
 /// The plain error every cloud tool returns when no account of that
 /// provider is connected (inventory §3.6, verbatim).
@@ -3429,7 +3436,13 @@ const CONNECT_BOX_MSG: &str = "Connect Box in Titer → Settings → Connected S
 
 fn validate_cloud_provider(provider: &str) -> Result<(), String> {
     match provider {
-        crate::cloud::PROVIDER_BOX | crate::cloud::PROVIDER_MOCK => Ok(()),
+        crate::cloud::PROVIDER_BOX => Ok(()),
+        // Test builds only: the mock is the in-memory fake §6 drives
+        // these tools against. A production server refuses it with the
+        // same plain error as any other unconnected provider, so the
+        // test double is never on the public tool surface.
+        #[cfg(test)]
+        crate::cloud::PROVIDER_MOCK => Ok(()),
         other => Err(format!("No {other} account is connected to Titer — only Box is live today.")),
     }
 }
@@ -4567,7 +4580,7 @@ pub struct RerunAnalysisArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct GetAnalysisParamsArgs {
-    /// One of the 56 analysis types — never "compare-many-groups" or
+    /// One of the 61 analysis types — never "compare-many-groups" or
     /// "interpolate" (pass a concrete type instead; see the tool text).
     pub analysis_type: String,
     /// Window label of the project ("project-1"); omit for the front project.
@@ -4677,7 +4690,7 @@ pub struct RepointAnalysisArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct CloudListArgs {
-    /// The provider: \"box\" (only Box is live today). \"mock\" is the test provider.
+    /// The provider: \"box\" (only Box is live today).
     pub provider: String,
     /// The account id, as shown by titer_cloud_status.
     pub account_id: String,
@@ -4689,7 +4702,7 @@ pub struct CloudListArgs {
 /// One remote file, by provider + account + file id.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct CloudFileArgs {
-    /// The provider: \"box\" (only Box is live today). \"mock\" is the test provider.
+    /// The provider: \"box\" (only Box is live today).
     pub provider: String,
     /// The account id, as shown by titer_cloud_status.
     pub account_id: String,
@@ -4699,7 +4712,7 @@ pub struct CloudFileArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct CloudUploadArgs {
-    /// The provider: \"box\" (only Box is live today). \"mock\" is the test provider.
+    /// The provider: \"box\" (only Box is live today).
     pub provider: String,
     /// The account id, as shown by titer_cloud_status.
     pub account_id: String,
@@ -4713,7 +4726,7 @@ pub struct CloudUploadArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct CloudUploadNewArgs {
-    /// The provider: \"box\" (only Box is live today). \"mock\" is the test provider.
+    /// The provider: \"box\" (only Box is live today).
     pub provider: String,
     /// The account id, as shown by titer_cloud_status.
     pub account_id: String,
@@ -4731,7 +4744,7 @@ pub struct CloudUploadNewArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct CloudCreateFolderArgs {
-    /// The provider: \"box\" (only Box is live today). \"mock\" is the test provider.
+    /// The provider: \"box\" (only Box is live today).
     pub provider: String,
     /// The account id, as shown by titer_cloud_status.
     pub account_id: String,
@@ -4744,7 +4757,7 @@ pub struct CloudCreateFolderArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct CloudMoveArgs {
-    /// The provider: \"box\" (only Box is live today). \"mock\" is the test provider.
+    /// The provider: \"box\" (only Box is live today).
     pub provider: String,
     /// The account id, as shown by titer_cloud_status.
     pub account_id: String,
@@ -5051,7 +5064,9 @@ pub struct SimulateDataArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct SampleSizePowerArgs {
-    /// Window label of the project ("project-1"); omit for the front project.
+    /// Window label of the project ("project-1"); omit for the front
+    /// project. A project must be open — the calculation runs as a job
+    /// in a project window.
     #[serde(default)]
     pub project_id: Option<String>,
     /// The test: one-sample-t, two-sample-t, welch-t, paired-t,
@@ -5338,7 +5353,7 @@ pub struct ExportOfficeArgs {
     pub figure_ids: Option<Vec<String>>,
     /// "word" | "powerpoint" | "keynote" (macOS only).
     pub target: String,
-    /// "150" | "300" | "600" | "900" | "1200". Omit for "300".
+    /// "100" | "150" | "300" | "600" | "900" | "1200". Omit for "300".
     #[serde(default)]
     pub dpi: Option<String>,
     /// How the picture goes in: "picture" | "embed" | "link". Omit for "picture".
@@ -5395,13 +5410,13 @@ pub struct ExportAllGraphsArgs {
     /// Window label of the project ("project-1"); omit for the front project.
     #[serde(default)]
     pub project_id: Option<String>,
-    /// "png" | "jpeg" | "svg" | "pdf" | "tiff". Omit when preset picks it.
+    /// "png" | "jpeg" | "svg" | "pdf" | "tiff" | "eps" | "bmp". Omit when preset picks it.
     #[serde(default)]
     pub format: Option<String>,
     /// "publication" (TIFF at 300 DPI) — picks the format and resolution together. Omit for none; an explicit format/dpi wins over the preset.
     #[serde(default)]
     pub preset: Option<String>,
-    /// "150" | "300" | "600" | "900" | "1200". Omit for "300".
+    /// "100" | "150" | "300" | "600" | "900" | "1200". Omit for "300".
     #[serde(default)]
     pub dpi: Option<String>,
     /// The folder to write into. Omit for the default folder (see above).
@@ -5857,11 +5872,13 @@ impl TiterMcpServer {
     }
 
     /// Cancel a dispatch job. A job already done reports `done` instead of
-    /// erroring; a running job is stopped in its window (a run-analysis
-    /// job's cancel maps to the `cancel_r` path there).
+    /// erroring; a running analysis is interrupted in its window (a
+    /// run-analysis job's cancel maps to the `cancel_r` path there), but
+    /// any other running job — an export, a table write, a script, a cloud
+    /// upload — runs to completion and its effects still land.
     #[tool(
         name = "titer_cancel_job",
-        description = "Cancel a dispatch job. A job already done reports done instead of erroring; a running job is stopped in its window.",
+        description = "Cancel a dispatch job. A job already done reports done instead of erroring; a running analysis is interrupted in its window, but any other running job (an export, a table write, a script, a cloud upload) runs to completion and its effects still land.",
         annotations(
             title = "Cancel job",
             read_only_hint = false,
@@ -6368,7 +6385,7 @@ impl TiterMcpServer {
     /// file as a link, or break that link.
     #[tool(
         name = "titer_edit_table",
-        description = "Edit a table with one grid-menu op: insert-rows, delete-rows, insert-columns, delete-columns, rename-column, rename-group, exclude-cells, include-cells, set-cell-background, freeze-title, convert-comma-decimals, set-summary-format, set-x-format, add-calculated-variable, set-calculated-variable, remove-calculated-variable, set-variable-type, set-level-order, set-decimal-places, paste-link, remove-link, generate-series or paste-transposed, add-data-set, reorder-data-set or remove-data-set. Rows and columns are 0-based; column 0 holds the row titles. set-cell-background { at_row, at_col, color } paints one cell with one of Prism's 8 cell colors (yellow, red, blue, green, purple, orange, tan, gray), or null to clear it; the value stays, and an empty cell or a row title can be painted too. The calculated-variable ops only work on Multiple Variables tables: add-calculated-variable { name, formula } makes a new column from a whole-variable formula (e.g. `=Dose * 2`), set-calculated-variable { name, formula } changes its formula, remove-calculated-variable { name } deletes it with its column. set-variable-type { column, variable_type } sets a Multiple Variables column's type by hand — categorical, continuous or label — and auto-detect never overwrites a hand-set type; read the types back from titer_list_tables' variable_type fields. set-level-order { column, level_order } sets a Multiple Variables categorical column's level order — its levels in display order, as a list of level names — and a new level typed into the column later appends at the end; read the order back from titer_list_tables' level_order fields. set-decimal-places { column, places } sets a data column's decimal places — 0–6, or null to clear back to Default (full precision); read the setting back from titer_list_tables' decimals fields. paste-transposed { rows, at_row, at_col } pastes the block with rows and columns swapped, as Edit ▸ Paste Transposed does. paste-link { source_path, row?, column?, auto_update? } pastes a data file (.csv, .tsv, .txt or .xlsx) as a link at (row, column) — the values land and stay linked, so titer_refresh_linked_data re-reads the file into the same region later; auto_update (default true) refreshes the link when the project opens. remove-link { } keeps the values and drops the link. generate-series { column, at, count, first, mode, step } fills a column with an arithmetic series (add step, default) or a geometric one (multiply by step): column defaults to the X column (1) on XY and Survival tables, at defaults to row 0, count to the table's stored rows, first to 0, step to 1; at most 10,000 values. set-summary-format { format } changes a grouped, xy or nested table's sub-column format between raw replicates and pre-calculated summaries (mean-sd-n, mean-sem-n, mean-sd, mean-sem, mean-cv-n, mean-cv, mean-plus-minus, mean-upper-lower, or replicates); values stay in their group's slot. set-x-format { x_format, x_units?, x_start_date?, x_day_first? } changes an XY table's X format between numbers, dates and elapsed times, with the unit dates/elapsed times convert to (seconds, minutes, hours, days, weeks or years; default days) and the start date dates count from (YYYY-MM-DD; default the earliest date in the column); x_day_first reads ambiguous slash dates day-first. The cells keep their typed text; a cell that can't be read shows \"?\" and counts as missing. add-data-set { } appends a new empty data set (a column, or a group on grouped / nested / XY-with-replicates tables). reorder-data-set { name, at } moves the named data set to data-set position at (0-based); graphs built from the table follow the new order. remove-data-set { name, confirm? } removes the named data set with its values — the last set is refused; when an analysis runs on the set the removal is refused until confirm: true is passed, and then that analysis becomes orphaned (frozen results, re-pointable).",
+        description = "Edit a table with one grid-menu op: insert-rows, delete-rows, insert-columns, delete-columns, rename-column, rename-group, exclude-cells, include-cells, set-cell-background, freeze-title, convert-comma-decimals, set-summary-format, set-x-format, add-calculated-variable, set-calculated-variable, remove-calculated-variable, set-variable-type, set-level-order, set-decimal-places, paste-link, remove-link, generate-series or paste-transposed, add-data-set, reorder-data-set or remove-data-set. Rows and columns are 0-based; column 0 holds the row titles. set-cell-background { at_row, at_col, color } paints one cell with one of Prism's 8 cell colors (yellow, red, blue, green, purple, orange, tan, gray), or null to clear it; the value stays, and an empty cell or a row title can be painted too. The calculated-variable ops only work on Multiple Variables tables: add-calculated-variable { name, formula } makes a new column from a whole-variable formula (e.g. `=Dose * 2`), set-calculated-variable { name, formula } changes its formula, remove-calculated-variable { name } deletes it with its column. set-variable-type { column, variable_type } sets a Multiple Variables column's type by hand — categorical, continuous or label — and auto-detect never overwrites a hand-set type; read the types back from titer_read_table_summary's variable_type fields. set-level-order { column, level_order } sets a Multiple Variables categorical column's level order — its levels in display order, as a list of level names — and a new level typed into the column later appends at the end; read the order back from titer_read_table_summary's level_order fields. set-decimal-places { column, places } sets a data column's decimal places — 0–6, or null to clear back to Default (full precision); read the setting back from titer_read_table_summary's decimals fields. paste-transposed { rows, at_row, at_col } pastes the block with rows and columns swapped, as Edit ▸ Paste Transposed does. paste-link { source_path, row?, column?, auto_update? } pastes a data file (.csv, .tsv, .txt or .xlsx) as a link at (row, column) — the values land and stay linked, so titer_refresh_linked_data re-reads the file into the same region later; auto_update (default true) refreshes the link when the project opens. remove-link { } keeps the values and drops the link. generate-series { column, at, count, first, mode, step } fills a column with an arithmetic series (add step, default) or a geometric one (multiply by step): column defaults to the X column (1) on XY and Survival tables, at defaults to row 0, count to the table's stored rows, first to 0, step to 1; at most 10,000 values. set-summary-format { format } changes a grouped, xy or nested table's sub-column format between raw replicates and pre-calculated summaries (mean-sd-n, mean-sem-n, mean-sd, mean-sem, mean-cv-n, mean-cv, mean-plus-minus, mean-upper-lower, or replicates); values stay in their group's slot. set-x-format { x_format, x_units?, x_start_date?, x_day_first? } changes an XY table's X format between numbers, dates and elapsed times, with the unit dates/elapsed times convert to (seconds, minutes, hours, days, weeks or years; default days) and the start date dates count from (YYYY-MM-DD; default the earliest date in the column); x_day_first reads ambiguous slash dates day-first. The cells keep their typed text; a cell that can't be read shows \"?\" and counts as missing. add-data-set { } appends a new empty data set (a column, or a group on grouped / nested / XY-with-replicates tables). reorder-data-set { name, at } moves the named data set to data-set position at (0-based); graphs built from the table follow the new order. remove-data-set { name, confirm? } removes the named data set with its values — the last set is refused; when an analysis runs on the set the removal is refused until confirm: true is passed, and then that analysis becomes orphaned (frozen results, re-pointable).",
         annotations(
             title = "Edit table",
             read_only_hint = false,
@@ -9357,7 +9374,7 @@ impl TiterMcpServer {
         annotations(
             title = "Delete layout",
             read_only_hint = false,
-            destructive_hint = false,
+            destructive_hint = true,
             idempotent_hint = true,
             open_world_hint = false
         )
@@ -10010,7 +10027,7 @@ impl TiterMcpServer {
         annotations(
             title = "Arrange drawing objects",
             read_only_hint = false,
-            destructive_hint = false,
+            destructive_hint = true,
             idempotent_hint = false,
             open_world_hint = false
         )
@@ -10347,7 +10364,9 @@ impl TiterMcpServer {
     /// subjects a test needs, how much power a sample size gives, or the
     /// smallest effect it can detect — the R pwr package's job, computed
     /// locally in the frontend (noncentral t / F / chi-square CDFs, no
-    /// server, no data table). test is one-sample-t, two-sample-t,
+    /// server, no data table). A project must be open: the calculation runs
+    /// as a job in a project window, so with no project open the tool errors
+    /// — the engine is the frontend's, and there is no Rust-side copy. test is one-sample-t, two-sample-t,
     /// welch-t, paired-t, one-way-anova, pearson-correlation,
     /// one-proportion or chi-square; solve_for is n, power or effect.
     /// n is per-group n for the t tests and ANOVA, plain n for
@@ -10365,7 +10384,7 @@ impl TiterMcpServer {
     /// dialog returns, from the same engine.
     #[tool(
         name = "titer_sample_size_power",
-        description = "Sample size & power: how many subjects a test needs, how much power a sample size gives, or the smallest effect it can detect (the R pwr package's job, computed locally, no data table). test is one-sample-t, two-sample-t, welch-t, paired-t, one-way-anova, pearson-correlation, one-proportion or chi-square; solve_for is n, power or effect. n is per-group n for the t tests and ANOVA, plain n for correlation / one proportion, total N for chi-square. effect is d (t tests), f (ANOVA), r (correlation), h (one proportion) or w (chi-square); a one-proportion effect can be given as p0/p1 instead. groups is the ANOVA group count k; chi_square_df is 1 for a 2x2 table, or categories gives the goodness-of-fit df; sd_ratio is the Welch SD ratio. alpha defaults to 0.05, alternative to two-sided.",
+        description = "Sample size & power: how many subjects a test needs, how much power a sample size gives, or the smallest effect it can detect (the R pwr package's job, computed locally, no data table). A project must be open (the calculation runs as a job in a project window). test is one-sample-t, two-sample-t, welch-t, paired-t, one-way-anova, pearson-correlation, one-proportion or chi-square; solve_for is n, power or effect. n is per-group n for the t tests and ANOVA, plain n for correlation / one proportion, total N for chi-square. effect is d (t tests), f (ANOVA), r (correlation), h (one proportion) or w (chi-square); a one-proportion effect can be given as p0/p1 instead. groups is the ANOVA group count k; chi_square_df is 1 for a 2x2 table, or categories gives the goodness-of-fit df; sd_ratio is the Welch SD ratio. alpha defaults to 0.05, alternative to two-sided.",
         annotations(
             title = "Sample size & power",
             read_only_hint = true,
@@ -11567,7 +11586,7 @@ impl TiterMcpServer {
     /// Keynote takes picture only.
     #[tool(
         name = "titer_export_office",
-        description = "Export graphs or figures to Word (.docx), PowerPoint (.pptx) or Keynote (.key, macOS only — the presentation is created in Keynote itself): the same PNG render at dpi 150/300/600/900/1200 (default 300), embedded at its physical size — the GUI's one-click Send to Office, driven headlessly. Exactly one of graph_id / figure_id / graph_ids / figure_ids; several ids send one document with one page/slide per graph. insert (picture|embed|link, default picture): embed adds the source tables as embedded files, link writes the PNG next to the document and references it. display (color|grayscale|bw, default color). Keynote takes picture only. path omitted = beside the project file, else <Documents>/Titer Exports.",
+        description = "Export graphs or figures to Word (.docx), PowerPoint (.pptx) or Keynote (.key, macOS only — the presentation is created in Keynote itself): the same PNG render at dpi 100/150/300/600/900/1200 (default 300), embedded at its physical size — the GUI's one-click Send to Office, driven headlessly. Exactly one of graph_id / figure_id / graph_ids / figure_ids; several ids send one document with one page/slide per graph. insert (picture|embed|link, default picture): embed adds the source tables as embedded files, link writes the PNG next to the document and references it. display (color|grayscale|bw, default color). Keynote takes picture only. path omitted = beside the project file, else <Documents>/Titer Exports.",
         annotations(
             title = "Export to Office",
             read_only_hint = false,
@@ -11637,7 +11656,7 @@ impl TiterMcpServer {
             let dpi = args.dpi.as_deref().unwrap_or("300");
             if !EXPORT_DPIS.contains(&dpi) {
                 return Err(format!(
-                    "Unknown resolution “{dpi}” — the resolutions are 150, 300, 600, 900, 1200 DPI."
+                    "Unknown resolution “{dpi}” — the resolutions are 100, 150, 300, 600, 900, 1200 DPI."
                 ));
             }
             let project_id = self.state.resolve_project(args.project_id.as_deref())?;
@@ -11763,7 +11782,7 @@ impl TiterMcpServer {
     /// error then names the job id to check with titer_read_job.
     #[tool(
         name = "titer_export_all_graphs",
-        description = "Export every graph and figure (layout) in the project, one image file each, into one folder: format png/jpeg/svg/pdf/tiff, dpi 150/300/600/900/1200 (default 300, ignored for SVG); preset publication = TIFF at 300 DPI (an explicit format/dpi wins over the preset). Rendered offscreen — nothing need be open on screen. folder omitted = a '<project-stem> Exports' folder beside the project file, else <Documents>/Titer Exports. include_graphs/include_figures default true; graph_ids/figure_ids export exactly those (when either list is given, only the listed items export). single_file = true with format pdf writes the batch as ONE multipage PDF (combined.pdf) instead of one file per sheet. Returns the folder, per-item paths, and skipped/failed lists — a figure with no panels is skipped, a failed render is reported per item and never stops the batch.",
+        description = "Export every graph and figure (layout) in the project, one image file each, into one folder: format png/jpeg/svg/pdf/tiff/eps/bmp, dpi 100/150/300/600/900/1200 (default 300, ignored for SVG/EPS/PDF); preset publication = TIFF at 300 DPI (an explicit format/dpi wins over the preset). Rendered offscreen — nothing need be open on screen. folder omitted = a '<project-stem> Exports' folder beside the project file, else <Documents>/Titer Exports. include_graphs/include_figures default true; graph_ids/figure_ids export exactly those (when either list is given, only the listed items export). single_file = true with format pdf writes the batch as ONE multipage PDF (combined.pdf) instead of one file per sheet. Returns the folder, per-item paths, and skipped/failed lists — a figure with no panels is skipped, a failed render is reported per item and never stops the batch.",
         annotations(
             title = "Export all graphs",
             read_only_hint = false,
@@ -11781,12 +11800,12 @@ impl TiterMcpServer {
             let (format, dpi) = resolve_export_preset(args.format.as_deref(), args.dpi.as_deref(), args.preset.as_deref())?;
             if !EXPORT_FORMATS.contains(&format.as_str()) {
                 return Err(format!(
-                    "Unknown export format “{format}” — the formats are png, jpeg, svg, pdf, tiff."
+                    "Unknown export format “{format}” — the formats are png, jpeg, svg, pdf, tiff, eps, bmp."
                 ));
             }
             if !EXPORT_DPIS.contains(&dpi.as_str()) {
                 return Err(format!(
-                    "Unknown resolution “{dpi}” — the resolutions are 150, 300, 600, 900, 1200 DPI."
+                    "Unknown resolution “{dpi}” — the resolutions are 100, 150, 300, 600, 900, 1200 DPI."
                 ));
             }
             let project_id = self.state.resolve_project(args.project_id.as_deref())?;
@@ -14742,6 +14761,17 @@ mod tests {
         let err = validate_analysis_type("no-such-test").expect_err("unknown type");
         assert!(err.contains("Unknown analysis type"), "{err}");
         assert!(err.contains("anova"), "{err}");
+    }
+
+    #[test]
+    fn validate_cloud_provider_accepts_box_and_mock_only_in_test_builds() {
+        assert!(validate_cloud_provider("box").is_ok(), "box");
+        // The mock is the test provider: this test build accepts it, so
+        // §6 can drive the nine cloud tools against the in-memory fake.
+        // A production build refuses it (see the #[cfg(test)] arm).
+        assert!(validate_cloud_provider("mock").is_ok(), "mock in test builds");
+        let err = validate_cloud_provider("dropbox").expect_err("unknown provider");
+        assert!(err.contains("only Box is live"), "{err}");
     }
 
     #[test]
