@@ -677,10 +677,17 @@ const JS_PATTERNS: JsPattern[] = [
  *  classes, so a quote or `//` inside it can no longer open a phantom
  *  string or comment that blanks a real call; the literal itself is
  *  left in place, so a regex that mentions a forbidden call still
- *  trips, exactly as before. Known limit of the heuristic (it is not
- *  full parsing): a `/` after `)`, `]`, or an operand is read as
- *  division, so a regex statement starting there — `if (x) /re/.test(y)`
- *  — can still mislex. */
+ *  trips, exactly as before. A `/` after `}` follows the brace: an
+ *  object literal (or destructuring pattern) makes it division, a
+ *  block makes it a possible regex — the lexer tracks `{`-kinds on a
+ *  stack, decided from the previous significant token — and a `/`
+ *  after a number ending in `.` (`1. / 2`) is division. Known limit
+ *  of the heuristic (it is not full parsing): a `/` after `)`, `]`,
+ *  or an operand is read as division, so a regex statement starting
+ *  there — `if (x) /re/.test(y)` — can still mislex, and the brace
+ *  decision is approximate where `:` is concerned (a block after `:`,
+ *  e.g. a switch `case 1: {}` or a label, is read as an object
+ *  literal, so a regex directly after its `}` is read as division). */
 function stripJsStringsAndComments(code: string): string {
   const chars = code.split("");
   const n = chars.length;
@@ -692,9 +699,12 @@ function stripJsStringsAndComments(code: string): string {
   // previous significant token is an operator, an opener, a keyword
   // after which an expression can start, or nothing at all — and is
   // division after an operand (identifier, number, string/template/
-  // regex literal, `)`, `]`). The state is shared by the main loop and
-  // scanInterpolation, which lex the same code; a `${...}` resets it,
-  // since it opens a fresh expression.
+  // regex literal, `)`, `]`, or the `}` of an object literal). The
+  // state is shared by the main loop and scanInterpolation, which lex
+  // the same code; a `${...}` resets the previous-token state, since
+  // it opens a fresh expression — but not the brace stack, whose
+  // entries inside an interpolation are balanced (depth-counted) and
+  // so push/pop on top of the outer entries.
   const REGEX_AFTER_KEYWORDS = new Set([
     "return", "typeof", "case", "delete", "void", "in", "of",
     "instanceof", "new", "throw", "else", "do", "yield", "await",
@@ -704,6 +714,58 @@ function stripJsStringsAndComments(code: string): string {
   let prevWord = "";
   let curWord = "";
   let wordIsProperty = false;
+  // Last significant punctuation character ("" when the last
+  // significant token was a word, an operand, or nothing at all),
+  // and a stack of `{`-kinds — true for an object literal (or a
+  // destructuring pattern, which behaves like one for the `/` after
+  // its `}`), false for a block / class body — for deciding whether
+  // the `/` after a `}` is division or a regex. `exprStart` is true
+  // only until the first significant token after a `${...}` reset:
+  // there a `{` with no previous token is an object literal (a fresh
+  // expression), while at the top level it is a block.
+  let prevPunct = "";
+  const braceStack: boolean[] = [];
+  let exprStart = false;
+  // Is the `{` at `pos` an object literal (or destructuring pattern)
+  // rather than a block / class body? Decided from the previous
+  // significant token: `word` is a word ending right at the `{`
+  // ("" when none), `wordIsProperty` whether that word is a property
+  // name after `.`. Expression positions (`= ( , : [` and operators,
+  // `return` and the other expression keywords) take an object;
+  // statement positions (`)` `;` `{` `}` start-of-file, `else`/`do`,
+  // other identifiers and keywords) take a block. `=>` is the one
+  // operator-looking case that takes a block (an arrow-function
+  // body), told apart from a comparison by the `=` directly before
+  // the `>`.
+  const isObjectBrace = (word: string, wordIsProperty: boolean, pos: number): boolean => {
+    const wordKind = (w: string): boolean | null => {
+      if (REGEX_AFTER_KEYWORDS.has(w)) return w !== "else" && w !== "do";
+      if (w === "let" || w === "const" || w === "var") return true;
+      return null; // identifier or other keyword: a block, decided below
+    };
+    if (word) {
+      if (wordIsProperty) return false;
+      return wordKind(word) ?? false;
+    }
+    if (prevWord) return wordKind(prevWord) ?? false;
+    if (prevPunct) {
+      if (prevPunct === ">") {
+        // Arrow body `() => {}` is a block; a comparison `a > {}`
+        // is an object literal on the right-hand side.
+        let k = pos - 1;
+        while (k >= 0 && /\s/.test(code[k])) k--;
+        if (code[k] === ">" && code[k - 1] === "=") return false;
+        return true;
+      }
+      if (prevPunct === "=" || prevPunct === "(" || prevPunct === "," || prevPunct === ":" || prevPunct === "[") return true;
+      if ("+-*/%!~&|^?<>".includes(prevPunct)) return true;
+      return false;
+    }
+    if (prevOperand) return false;
+    // No previous significant token: a block at the top level, but an
+    // object literal inside a `${...}` (a fresh expression).
+    return exprStart;
+  };
   // The last significant token was an operand (a string, template or
   // regex literal just ended): a `/` after it is division.
   const noteOperand = (): void => {
@@ -711,6 +773,8 @@ function stripJsStringsAndComments(code: string): string {
     prevWord = "";
     curWord = "";
     wordIsProperty = false;
+    prevPunct = "";
+    exprStart = false;
   };
   // Record one significant code character for the regex heuristic.
   // Whitespace only ends a pending word; it never changes the token.
@@ -719,10 +783,33 @@ function stripJsStringsAndComments(code: string): string {
       curWord += c;
       return;
     }
+    // A `{` opens an object literal or a block, and the matching `}`
+    // closes it: track the kind on a stack so the `/` after a `}` is
+    // division after an object literal and a possible regex after a
+    // block. The word ending at the brace (if any) is part of the
+    // decision — `return{` is an object, `else{` a block.
+    if (c === "{" || c === "}") {
+      const word = curWord;
+      const prop = wordIsProperty;
+      curWord = "";
+      wordIsProperty = false;
+      prevWord = "";
+      exprStart = false;
+      if (c === "{") {
+        braceStack.push(isObjectBrace(word, prop, pos));
+        prevOperand = false;
+        prevPunct = "{";
+      } else {
+        prevOperand = braceStack.pop() ?? false;
+        prevPunct = "}";
+      }
+      return;
+    }
     if (curWord) {
       // A word just ended: it is an operand — unless it is a keyword
       // the heuristic treats as an operator, or a property name after
       // `.` (which is never a keyword: `obj.return / 2` is division).
+      const endedWord = curWord;
       prevWord = wordIsProperty ? "" : curWord;
       wordIsProperty = false;
       curWord = "";
@@ -730,19 +817,36 @@ function stripJsStringsAndComments(code: string): string {
       if (/\s/.test(c)) return;
       prevWord = "";
       prevOperand = c === ")" || c === "]";
-      if (c === ".") wordIsProperty = true;
+      // The word ended at this punctuation: it is the previous
+      // significant token now (a nested `{a:1, b:{c:2}}` needs the
+      // `:` here, not the stale `{` from the outer literal).
+      prevPunct = c;
+      if (c === ".") {
+        wordIsProperty = true;
+        // A word of digits ending at `.` is a number literal with a
+        // trailing dot (`1.`), so the `/` after it is division.
+        if (/^\d+$/.test(endedWord)) prevOperand = true;
+      }
       return;
     }
     if (/\s/.test(c)) return;
+    // A `.` after a word of digits that ended at whitespace (`1 .`)
+    // is the same trailing-dot number literal.
+    const prev = prevWord;
     prevWord = "";
     // A `++` / `--` with no space between the signs is a postfix
     // operator, so a `/` after it is division, not a regex.
     if ((c === "+" || c === "-") && code[pos - 1] === c) {
       prevOperand = true;
+      prevPunct = c;
       return;
     }
     prevOperand = c === ")" || c === "]";
-    if (c === ".") wordIsProperty = true;
+    prevPunct = c;
+    if (c === ".") {
+      wordIsProperty = true;
+      if (/^\d+$/.test(prev)) prevOperand = true;
+    }
   };
   // Can a `/` here open a regex literal? Finalizes any pending word
   // first (a word may end right at the `/`: `return /re/`).
@@ -842,11 +946,16 @@ function stripJsStringsAndComments(code: string): string {
   // stripped) and return the index just past the matching `}`.
   const scanInterpolation = (start: number): number => {
     // A `${...}` opens a fresh expression: the previous significant
-    // token is nothing at all, so a `/` here can open a regex.
+    // token is nothing at all, so a `/` here can open a regex — and a
+    // `{` here is an object literal, not a block (see `exprStart`).
+    // The brace stack is NOT reset: braces inside the interpolation
+    // are balanced, so they push/pop on top of the outer entries.
     prevOperand = false;
     prevWord = "";
     curWord = "";
     wordIsProperty = false;
+    prevPunct = "";
+    exprStart = true;
     let j = start;
     let depth = 1;
     while (j < n) {

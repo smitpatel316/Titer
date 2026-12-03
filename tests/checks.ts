@@ -60118,6 +60118,85 @@ check(
   },
 );
 
+// Sweep 76: stripJsStringsAndComments mislexed a `/` as a regex start
+// after `}` (an object literal's close left prevOperand false, so the
+// `/` was division read as a regex) and after a number ending in `.`
+// (`1.`), and the scanRegex that followed swallowed through the next
+// `/` on the line — misaligning the lexer so a later string's closing
+// quote opened a phantom string that blanked a real forbidden call.
+check(
+  "sweep-76: a division after an object literal or a trailing-dot number no longer hides a real forbidden call",
+  () => {
+    // (a) The hiding payloads: division after an object literal, then
+    // a string containing `/`, then a real eval() — all must trip.
+    for (const code of [
+      'const o = {a:1} / 2; const s = "a/b"; eval("pwned")',
+      'const o = {a:1} / 2; const s = "a/b"; const f = eval(code);',
+      "const o = {a:1} / 2; const s = 'a/b'; const f = eval(code);",
+      "return {a:1} / 2; const s = \"a/b\"; const f = eval(code);",
+    ]) {
+      const hits = scanPluginJsCode(code, "index.js", ["read-table"]);
+      ok(
+        hits.some((f) => f.severity === "error" && f.pattern.includes("eval")),
+        `${code} must still trip: the / after the object literal is division, not a regex`,
+      );
+    }
+    // (b) The same misalignment after a number ending in `.` (`1.`
+    // is a valid number literal, so the `/` after it is division).
+    for (const code of [
+      'const x = 1. / 2; const s = "a/b"; eval("p")',
+      'const x = 1. / 2; const s = "a/b"; const f = eval(code);',
+      'const x = 1./2; const s = "a/b"; const f = eval(code);',
+      'const x = 1 . / 2; const s = "a/b"; const f = eval(code);',
+    ]) {
+      const hits = scanPluginJsCode(code, "index.js", ["read-table"]);
+      ok(
+        hits.some((f) => f.severity === "error" && f.pattern.includes("eval")),
+        `${code} must still trip: the / after 1. is division, not a regex`,
+      );
+    }
+    // A regex after a block still lexes as a regex: a quote inside it
+    // must not open a phantom string that hides a later call.
+    for (const code of [
+      'if (x) {} /"/.test(y);\nconst f = eval(code);',
+      "if (x) {} /'/ .test(y);\nconst f = eval(code);",
+      'const f = () => {}; /"/.test(y);\nconst g = eval(code);',
+    ]) {
+      const hits = scanPluginJsCode(code, "index.js", ["read-table"]);
+      ok(
+        hits.some((f) => f.severity === "error" && f.pattern.includes("eval")),
+        `${code} must still trip: the quote lives inside a regex after a block`,
+      );
+      strictEqual(hits[0]?.line, 2, "the real call must report line 2");
+    }
+    // An object literal as the first expression inside a template
+    // interpolation is an object, not a block, so its `/` is division.
+    const interpHits = scanPluginJsCode("const m = `${ {a:1} / 2 }`; const f = eval(code);", "index.js", ["read-table"]);
+    ok(
+      interpHits.some((f) => f.severity === "error" && f.pattern.includes("eval")),
+      "eval() after an object-literal division inside ${...} must still trip",
+    );
+    // Controls: the `/` after an object literal is still division
+    // (a comment after it is still a comment, a string after it is
+    // still blanked), and a string after a regex-after-block is too.
+    strictEqual(
+      scanPluginJsCode("const o = {a:1} / 2; // eval(", "index.js", ["read-table"]).length,
+      0,
+      "a comment after an object-literal division is still a comment",
+    );
+    strictEqual(
+      scanPluginJsCode('const o = {a:1} / 2; const s = "eval( here";', "index.js", ["read-table"]).length,
+      0,
+      "a mere mention in a string after an object-literal division still passes",
+    );
+    strictEqual(
+      scanPluginJsCode('if (x) {} /"/.test(y); const s = "eval( here";', "index.js", ["read-table"]).length,
+      0,
+      "a mere mention in a string after a regex-after-block still passes",
+    );
+  },
+);
+
 check("m3 gates: child_process and direct fs access are caught", () => {
   const procHits = scanPluginJsCode('const cp = require("child_process");', "index.js", ["read-table"]);
   ok(procHits.some((f) => f.severity === "error" && f.pattern.includes("child_process")));
