@@ -47417,7 +47417,7 @@ check("a cancel purges an already-published run result, and a mid-flight run dis
   const cancel = mcp.slice(mcp.indexOf("pub fn cancel_job"), mcp.indexOf("/// A job, by id, for `titer_read_job`"));
   const cancelledAt = cancel.indexOf("job.status = JobStatus::Cancelled;");
   ok(cancelledAt >= 0, "cancel_job must mark the job Cancelled");
-  const purgedAt = cancel.indexOf("inner.results.remove(&(job.project_id.clone(), analysis_id))");
+  const purgedAt = cancel.indexOf("inner.results.remove(&(project_id, analysis_id))");
   ok(purgedAt > cancelledAt, "cancel_job must drop the session results entry on the transition to Cancelled");
   ok(/if job\.action == "run-analysis"/.test(cancel), "the purge must be scoped to run-analysis jobs");
   // Frontend purge: the `mcp-cancel-job` handler clears the node's

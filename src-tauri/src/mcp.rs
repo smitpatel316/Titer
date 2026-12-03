@@ -965,13 +965,20 @@ impl McpState {
             // it with the cancel; the frontend's `mcp-cancel-job`
             // handler clears the snapshot's `cachedResult` fallback the
             // same way. Only the transition to Cancelled purges: a done
-            // job's cancel reports done and keeps its result.
-            if job.action == "run-analysis" {
-                if let Some(analysis_id) = job.analysis_id.clone() {
-                    inner.results.remove(&(job.project_id.clone(), analysis_id));
-                }
+            // job's cancel reports done and keeps its result. (The
+            // keys are lifted out first: `job` borrows the lock guard's
+            // jobs map through DerefMut, so the map remove below can
+            // only run once that borrow's last use is past.)
+            let purge: Option<(String, String)> = if job.action == "run-analysis" {
+                job.analysis_id.clone().map(|analysis_id| (job.project_id.clone(), analysis_id))
+            } else {
+                None
+            };
+            let out = (job.clone(), inner.app.clone(), was_running);
+            if let Some((project_id, analysis_id)) = purge {
+                inner.results.remove(&(project_id, analysis_id));
             }
-            (job.clone(), inner.app.clone(), was_running)
+            out
         };
         let mut sent = false;
         if was_running {
