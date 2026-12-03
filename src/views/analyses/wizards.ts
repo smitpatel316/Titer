@@ -197,6 +197,22 @@ export function parseOptionalNumber(text: string, label: string): { value?: numb
   return { value: v };
 }
 
+/** Parse an optional positive whole number (nonlinear regression's maximum
+ *  iterations): blank = default, otherwise a whole number of at least 1.
+ *  `value` is undefined when blank; `error` is set (and `value` undefined)
+ *  when the text is neither — the runner re-checks, so a bad value passed
+ *  straight to `runAnalysis` still fails clearly. */
+export function parseOptionalPositiveInteger(text: string, label: string): { value?: number; error?: string } {
+  const t = text.trim();
+  if (t === "") return {};
+  const v = Number(t);
+  if (!Number.isInteger(v) || v < 1)
+    return {
+      error: `“${t}” is not a whole number of at least 1 — enter a ${label}, or leave it blank.`,
+    };
+  return { value: v };
+}
+
 /** Parse optional bounds "lower, upper" (plan 26): blank = unbounded,
  *  otherwise two numbers with lower < upper. */
 export function parseOptionalBounds(text: string, label: string): { value?: [number, number]; error?: string } {
@@ -2730,6 +2746,9 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         initial: 0.05,
         min: 0.001,
         max: 0.5,
+        // min/max alone are only HTML attributes — the wizard's Next gate
+        // reads `validate`, so without this an out-of-range alpha sailed through.
+        validate: pValueAlphaError,
         step: 0.01,
       },
       a.method === "grubbs" &&
@@ -2920,6 +2939,13 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
             kind: "number",
             label: "Maximum",
             initial: hi,
+            // The runner refuses a maximum at or below the minimum — the
+            // wizard must too, before Run. `a.min` is the previous step's
+            // answer, so the closure reads it from the answers so far.
+            validate: (v) => {
+              const min = (a.min as number | undefined) ?? lo;
+              return v > min ? undefined : `The maximum (${v}) must be above the minimum (${min}).`;
+            },
           },
         choice("tails", "One-tailed or two-tailed P value?", [
           ["two-sided", "Two-tailed (recommended)"],
@@ -3832,6 +3858,10 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         kind: "number",
         label: "Ignore peaks smaller than ___% of the Y range =",
         initial: 0,
+        // The runner refuses anything outside 0–100 — the wizard must too,
+        // before Run, instead of leaving it to a runner error after Run.
+        validate: (v) =>
+          v >= 0 && v <= 100 ? undefined : "The percentage must be between 0 and 100.",
       },
       choice("peaksAboveBaselineOnly", "Only count peaks above the baseline?", [
         ["no", "No — area below the baseline counts as negative"],
@@ -3986,6 +4016,13 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           kind: "number",
           label: "High end of the range",
           initial: 100,
+          // The runner refuses a high end at or below the low end — the
+          // wizard must too, before Run. `a.low` is the previous step's
+          // answer, so the closure reads it from the answers so far.
+          validate: (v) => {
+            const low = (a.low as number | undefined) ?? 0;
+            return v > low ? undefined : `The high end (${v}) must be above the low end (${low}).`;
+          },
         },
       ];
     },
@@ -4113,6 +4150,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           kind: "number",
           label: "Starting X",
           initial: defMin,
+          validate: (v) => (Number.isFinite(v) ? undefined : "Enter a starting X value."),
         },
         {
           id: "xMax",
@@ -4120,6 +4158,14 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           kind: "number",
           label: "Ending X",
           initial: defMax,
+          // The runner refuses a starting X at or above the ending X — the
+          // wizard must too, before Run. `a.xMin` is the previous step's
+          // answer, so the closure reads it from the answers so far.
+          validate: (v) => {
+            if (!Number.isFinite(v)) return "Enter an ending X value.";
+            const xMin = (a.xMin as number | undefined) ?? defMin;
+            return v > xMin ? undefined : `The ending X (${v}) must be above the starting X (${xMin}).`;
+          },
         },
         {
           id: "segments",
@@ -4129,6 +4175,13 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           initial: PLOT_FUNCTION_SEGMENTS.default,
           min: PLOT_FUNCTION_SEGMENTS.min,
           max: PLOT_FUNCTION_SEGMENTS.max,
+          // min/max alone are only HTML attributes — the wizard's Next gate
+          // reads `validate`, so without this a fractional or out-of-range
+          // count sailed through to a runner error after Run.
+          validate: (v) =>
+            Number.isInteger(v) && v >= PLOT_FUNCTION_SEGMENTS.min && v <= PLOT_FUNCTION_SEGMENTS.max
+              ? undefined
+              : `The number of line segments must be a whole number from ${PLOT_FUNCTION_SEGMENTS.min} to ${PLOT_FUNCTION_SEGMENTS.max}.`,
         },
         choice("extra", "Plot anything alongside the function?", [
           ["none", "No — the function only"],
@@ -4144,6 +4197,13 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           initial: 1,
           min: 1,
           max: PLOT_FUNCTION_MAX_CURVES,
+          // min/max alone are only HTML attributes — the wizard's Next gate
+          // reads `validate`, so without this a fractional count silently
+          // floored via Array.from({ length: count }) in finish.
+          validate: (v) =>
+            Number.isInteger(v) && v >= 1 && v <= PLOT_FUNCTION_MAX_CURVES
+              ? undefined
+              : `The number of curves must be a whole number from 1 to ${PLOT_FUNCTION_MAX_CURVES}.`,
         },
         model === "homologous-competition-logx" && {
           id: "ligandConcentration",
@@ -4439,7 +4499,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           label: "Maximum iterations =",
           initial: "",
           placeholder: "e.g. 500",
-          parse: (text: string) => parseOptionalNumber(text, "maximum iterations"),
+          parse: (text: string) => parseOptionalPositiveInteger(text, "maximum iterations"),
         },
         // Seq 200 (Prism's Method tab): fit each replicate as its own
         // point, or the mean of the replicates at each X — only when the
@@ -4675,7 +4735,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         a.weights === "1/yk"
           ? parseRequiredPositive(String(a.weightExponent ?? ""), "weighting exponent K")
           : { value: undefined };
-      const maxIterations = parseOptionalNumber(String(a.maxIterations ?? ""), "maximum iterations");
+      const maxIterations = parseOptionalPositiveInteger(String(a.maxIterations ?? ""), "maximum iterations");
       const compareModel =
         a.compareModel !== undefined && a.compareModel !== "none"
           ? { compareModel: a.compareModel as NonlinearModel }
@@ -5246,7 +5306,10 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           method,
           ...(method === "lowess"
             ? { f: (a.f as number | undefined) ?? 2 / 3 }
-            : { spar: spar.error ? NaN : spar.value }),
+            // A bad spar never becomes NaN: the wizard's parse blocks Next
+            // while it errors, but finish() itself must not emit invalid
+            // params — an error falls back to automatic (null), as blank does.
+            : { spar: spar.error ? null : spar.value }),
         },
       };
     },
@@ -5915,6 +5978,13 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           initial: 1,
           min: 1,
           max: rowCount,
+          // min/max alone are only HTML attributes — the wizard's Create
+          // gate reads `validate`, so without this a fractional or
+          // out-of-range row sailed through to a runner error after Create.
+          validate: (v) =>
+            Number.isInteger(v) && v >= 1 && v <= rowCount
+              ? undefined
+              : `The first row must be a whole number between 1 and ${rowCount}.`,
         },
         a.rowScope === "range" && {
           id: "lastRow",
@@ -5924,6 +5994,15 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           initial: rowCount,
           min: 1,
           max: rowCount,
+          // The runner refuses a first row after the last row — the wizard
+          // must too, before Create. `a.firstRow` is the previous step's
+          // answer, so the closure reads it from the answers so far.
+          validate: (v) => {
+            const first = (a.firstRow as number | undefined) ?? 1;
+            return Number.isInteger(v) && v >= first && v <= rowCount
+              ? undefined
+              : `The last row must be a whole number from the first row (${first}) to ${rowCount}.`;
+          },
         },
         optional(
           "valueFilterVariable",
@@ -6202,7 +6281,9 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       ),
       // The range only appears once the option is on; the runner enforces
       // maxClusters ≥ minClusters + 2 (the difference-based indices need
-      // k−1 / k / k+1), so the max question only asks for at least 4.
+      // k−1 / k / k+1), so the max question enforces it too — `a.minClusters`
+      // is the previous step's answer, so the closure reads it from the
+      // answers so far.
       ...(a.determineClusters === "yes"
         ? [
             {
@@ -6222,8 +6303,12 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
               label: "Largest k to try",
               initial: 10,
               min: 4,
-              validate: (v: number) =>
-                Number.isInteger(v) && v >= 4 ? undefined : "Enter a whole number of clusters (at least 4).",
+              validate: (v: number) => {
+                const min = (a.minClusters as number | undefined) ?? 2;
+                return Number.isInteger(v) && v >= min + 2
+                  ? undefined
+                  : `Enter a whole number of clusters (at least ${min + 2} — 2 more than the smallest k).`;
+              },
             },
           ]
         : []),
