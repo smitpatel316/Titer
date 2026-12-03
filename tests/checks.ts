@@ -42953,6 +42953,22 @@ check("line-audit-extrema: PCA biplot arrow scaling handles large score clouds",
   strictEqual(biplotArrowScale([{ loadings: [0.5, -0.25] }], scores, 1, 2), 199_998);
 });
 
+check("line-audit-converter: excluded row indices must fit a safe integer", async () => {
+  const { parseExcludedRows } = await import("../src/lib/prism");
+  strictEqual(parseExcludedRows("9007199254740992"), null);
+  strictEqual(parseExcludedRows("9007199254740992~9007199254740992"), null);
+  deepStrictEqual(parseExcludedRows("9007199254740990~9007199254740991"), [9007199254740990, 9007199254740991]);
+});
+
+check("line-audit-converter: Prism dates preserve milliseconds and four-digit years", async () => {
+  const { parsePrismDate } = await import("../src/lib/prism");
+  strictEqual(parsePrismDate("2024-01-02 03:04:05.750"), Date.parse("2024-01-02T03:04:05.750Z"));
+  strictEqual(parsePrismDate("0050"), Date.parse("0050-01-01T00:00:00Z"));
+  strictEqual(parsePrismDate("0000-02-29"), Date.parse("0000-02-29T00:00:00Z"));
+  strictEqual(parsePrismDate("13/02/0050"), Date.parse("0050-02-13T00:00:00Z"));
+  strictEqual(parsePrismDate("0050-02-29"), null);
+});
+
 check("line-audit-extrema: the feedback server imports Tokio's owned notification future", () => {
   const source = readFileSync("feedback-server/src/lib.rs", "utf8");
   ok(source.includes("use tokio::sync::futures::OwnedNotified;"));

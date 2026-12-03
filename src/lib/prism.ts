@@ -242,16 +242,17 @@ export function replicateRangeProblems(set: PrismDataSet): string[] {
 
 /**
  * Parse a Prism `cellAttributes` `rows` value: a single row ("8") or an
- * inclusive range ("9~10"). Null when it doesn't parse, is reversed, or
- * spans an absurd range (a corrupt entry must never allocate a huge array).
+ * inclusive range ("9~10"). Reject unsafe indices, reversed ranges, and
+ * oversized ranges before allocating the result.
  */
 export function parseExcludedRows(value: string): number[] | null {
   const m = /^(\d+)(?:~(\d+))?$/.exec(value.trim());
   if (!m) return null;
   const a = Number(m[1]);
+  if (!Number.isSafeInteger(a)) return null;
   if (m[2] === undefined) return [a];
   const b = Number(m[2]);
-  if (b < a || b - a > 1_000_000) return null;
+  if (!Number.isSafeInteger(b) || b < a || b - a > 1_000_000) return null;
   const rows: number[] = [];
   for (let r = a; r <= b; r++) rows.push(r);
   return rows;
@@ -660,6 +661,15 @@ const plainMultiline = (value: unknown): string => {
   return typeof s === "string" ? s.replace(/\r\n?/g, "\n") : "";
 };
 
+function prismUtcDate(year: number, month: number, day: number): number | null {
+  const date = new Date(0);
+  // setUTCFullYear preserves years 0000–0099 as written in the file.
+  date.setUTCFullYear(year, month - 1, day);
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+    ? date.getTime()
+    : null;
+}
+
 /**
  * Parse a Prism date cell as UTC — one frame for every shape, so a
  * duration never depends on the machine's timezone. Prism writes naive
@@ -678,7 +688,7 @@ const plainMultiline = (value: unknown): string => {
 export function parsePrismDate(value: string | null): number | null {
   if (value === null || value === "") return null;
   const s = value.trim();
-  const iso = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?(?:[Zz])?$/.exec(s);
+  const iso = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?(?:[Zz])?$/.exec(s);
   if (iso) {
     const y = Number(iso[1]);
     const mo = Number(iso[2]);
@@ -686,25 +696,21 @@ export function parsePrismDate(value: string | null): number | null {
     const h = iso[4] === undefined ? 0 : Number(iso[4]);
     const mi = iso[5] === undefined ? 0 : Number(iso[5]);
     const sec = iso[6] === undefined ? 0 : Number(iso[6]);
-    if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || sec > 59) return null;
-    const ms = Date.UTC(y, mo - 1, d, h, mi, sec);
-    const back = new Date(ms);
-    if (back.getUTCFullYear() !== y || back.getUTCMonth() !== mo - 1 || back.getUTCDate() !== d) return null;
-    return ms;
+    if (h > 23 || mi > 59 || sec > 59) return null;
+    const date = prismUtcDate(y, mo, d);
+    if (date === null) return null;
+    const ms = Number((iso[7] ?? "").slice(0, 3).padEnd(3, "0"));
+    return date + ((h * 60 + mi) * 60 + sec) * 1000 + ms;
   }
   const yearOnly = /^(\d{4})$/.exec(s);
-  if (yearOnly) return Date.UTC(Number(yearOnly[1]), 0, 1);
+  if (yearOnly) return prismUtcDate(Number(yearOnly[1]), 1, 1);
   const slash = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
   if (slash) {
     const a = Number(slash[1]);
     const b = Number(slash[2]);
     const y = Number(slash[3]);
     const [mo, d] = a > 12 ? [b, a] : [a, b];
-    if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
-    const ms = Date.UTC(y, mo - 1, d);
-    const back = new Date(ms);
-    if (back.getUTCFullYear() !== y || back.getUTCMonth() !== mo - 1 || back.getUTCDate() !== d) return null;
-    return ms;
+    return prismUtcDate(y, mo, d);
   }
   return null;
 }

@@ -138,7 +138,7 @@ for (const [label, title, dataFormat, count, want] of [
 // treats a dataset with problems as unknown (see below). A helper that
 // silently counts 0 is fine; a converter that lays out on it is not.
 const repCases: [string, number][] = [
-  ["replicates array", replicateCount({ replicates: [1, 2, 3] }, {})],
+  ["replicates array", replicateCount({ replicates: [{}, {}, {}] }, {})],
   ["replicates empty", replicateCount({ replicates: [] }, {})],
   ["ranges 0~2", replicateCount({ "replicate ranges": [{ range: "0~2" }] }, {})],
   ["ranges single", replicateCount({ "replicate ranges": [{ range: "0" }] }, {})],
@@ -154,7 +154,7 @@ const repCases: [string, number][] = [
   ["nothing anywhere", replicateCount({}, {})],
   [
     "replicates beat ranges",
-    replicateCount({ replicates: [1], "replicate ranges": [{ range: "0~4" }] }, {}),
+    replicateCount({ replicates: [{}], "replicate ranges": [{ range: "0~4" }] }, {}),
   ],
 ];
 const repWant = [3, 0, 3, 1, 3, 2, 0, 0, 4, 0, 0, 1];
