@@ -53,17 +53,28 @@ export function RemotePickerDialog({
     }
   }, []);
 
+  // Guards a slow folder read against the user moving on meanwhile: fast
+  // navigation fires a read per folder, and the earlier read can resolve
+  // after the later one — without this the entries shown are the earlier
+  // folder's contents under the later folder's breadcrumbs. Same guard
+  // as welcome-dialog's `cloneRequest`.
+  const loadRequest = React.useRef(0);
+
   const loadFolder = React.useCallback(
     async (account: string, folder: string) => {
+      const request = ++loadRequest.current;
       setLoading(true);
       setError(null);
       try {
-        setEntries(await native.cloudList(provider, account, folder));
+        const entries = await native.cloudList(provider, account, folder);
+        if (loadRequest.current !== request) return; // the user moved on meanwhile
+        setEntries(entries);
       } catch (err) {
+        if (loadRequest.current !== request) return;
         setError(cloudErrorMessage(err));
         setEntries([]);
       } finally {
-        setLoading(false);
+        if (loadRequest.current === request) setLoading(false);
       }
     },
     [provider],

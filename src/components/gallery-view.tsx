@@ -21,6 +21,7 @@ import {
   type OfficeTarget,
 } from "../lib/office-export";
 import { runOfficeSendBatch } from "../store/mcp-export";
+import { sanitizeExportAllStem } from "../lib/export-all";
 import { alert, pickSavePath } from "../native";
 import { isMacOs } from "../lib/channel";
 
@@ -71,7 +72,9 @@ export function GalleryView() {
       );
     const ext = officeExtension(target);
     const first = items.find((item) => item.id === ids[0]);
-    const fileName = ids.length === 1 && first ? `${first.name}.${ext}` : `Gallery.${ext}`;
+    // A graph named "A / B" proposes "A - B", not an invalid save path —
+    // the same stem sanitiser the graph and figure exports use.
+    const fileName = ids.length === 1 && first ? `${sanitizeExportAllStem(first.name, "Graph")}.${ext}` : `Gallery.${ext}`;
     const path = await pickSavePath(
       title,
       fileName,

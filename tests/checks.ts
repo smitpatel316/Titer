@@ -600,7 +600,7 @@ import {
 } from "../src/lib/figure-drag";
 import { overlayReport, officeEmbedData } from "../src/store/mcp-export";
 import { createEvalDedupe, ensureSaveExtension, includeAppWindowList, windowMenuItems, type OpenProjectWindow } from "../src/native";
-import { defaultExportAllFolder, planExportAll } from "../src/lib/export-all";
+import { defaultExportAllFolder, planExportAll, sanitizeExportAllStem } from "../src/lib/export-all";
 import { engineStatusText, getEngineStatus, onEngineStatus, setEngineStatus } from "../src/stats/engine-status";
 import {
   OFFICE_DISPLAYS,
@@ -1555,6 +1555,33 @@ check("tabs keep each workspace's state across switches, and closing one leaves 
   strictEqual(tabs.tabs[beta].filePath, "/tmp/beta.hlx");
 });
 
+// Sweep-baseline F2: moveTab takes a post-removal index — the tab bar's
+// drop computes it from the insertion side, so the reducer's contract is
+// pinned here: the index is the tab's position in the order after it has
+// been removed.
+check("moveTab takes a post-removal index", () => {
+  let tabs = makeInitialTabsState();
+  const a = tabs.activeId;
+  tabs = tabsReducer(tabs, { type: "openTab", id: "tab-b" });
+  const b = tabs.activeId;
+  tabs = tabsReducer(tabs, { type: "openTab", id: "tab-c" });
+  const c = tabs.activeId;
+  tabs = tabsReducer(tabs, { type: "openTab", id: "tab-d" });
+  const d = tabs.activeId;
+  deepStrictEqual(tabs.order, [a, b, c, d]);
+  // Drag d left, dropping after b (pre-removal index 1): b is still at
+  // post-removal index 1, so "after b" is index 2.
+  tabs = tabsReducer(tabs, { type: "moveTab", id: d, toIndex: 2 });
+  deepStrictEqual(tabs.order, [a, b, d, c]);
+  // Drag a right, dropping before c (pre-removal index 3, post-removal
+  // index 2 once a is out): "before c" is index 2.
+  tabs = tabsReducer(tabs, { type: "moveTab", id: a, toIndex: 2 });
+  deepStrictEqual(tabs.order, [b, d, a, c]);
+  // Dropping past the last tab clamps to the end.
+  tabs = tabsReducer(tabs, { type: "moveTab", id: b, toIndex: 99 });
+  deepStrictEqual(tabs.order, [d, a, c, b]);
+});
+
 // TITER-468 (2.0.16): run-on-open scripts + remote opens into tabs.
 // (c) A load aimed at a background tab defers its run-on-open scripts
 // until that tab becomes active — then they run once. (d) A remote open
@@ -1706,8 +1733,20 @@ check("ui polish: tab bar uses Phosphor icons, a 20px close target, the accent i
   // Keyboard: tabs are reachable rows, Enter/Space activates.
   ok(tabBar.includes("tabIndex={0}"), "tabs are keyboard-reachable");
   ok(tabBar.includes('e.key === "Enter"'), "Enter activates a tab");
-  // The same handlers and the same moveTab call — no behavior change.
-  ok(tabBar.includes("actions.moveTab(dragId, index)"), "drop still calls moveTab with the same index");
+  // The drop lands on the side the insertion line promised
+  // (sweep-baseline F2): "after" inserts past the target, "before" just
+  // ahead of it — and moveTab takes a post-removal index, so a target
+  // right of the dragged tab has already shifted one slot left by the
+  // time it is removed.
+  ok(
+    tabBar.includes('actions.moveTab(dragId, position === "after" ? targetIdx + 1 : targetIdx)'),
+    "drop must honour the insertion side, not always insert at the target's index",
+  );
+  ok(
+    tabBar.includes("const targetIdx = from >= 0 && from < index ? index - 1 : index;"),
+    "a target right of the dragged tab must shift one slot after removal",
+  );
+  ok(!tabBar.includes("actions.moveTab(dragId, index)"), "drop must not pass the raw pre-removal index");
   ok(tabBar.includes("onRequestCloseTab(tab.id)"), "close still asks AppShell first");
 });
 
@@ -4825,6 +4864,77 @@ check("drawing objects: add, move, group, reorder and delete (seq 238)", () => {
   // Unknown node / object are no-ops.
   strictEqual(reducer(s, { type: "deleteDrawingObject", nodeId: "g1", objectId: "no-such-object" }), s);
   strictEqual(reducer(s, { type: "addDrawingObject", nodeId: "no-such-node", object: text }), s);
+});
+
+// Sweep-baseline F3: a line/arrow could only rise (bottom-left to
+// top-right) — the SVG endpoints were hardcoded, with no orientation in
+// the object model. A flipped line falls instead; objects saved before
+// the field existed have no value and keep rising, so no migration.
+// Pre-fix the reader drops `flip`, so the round-trip loses it.
+check("a flipped line/arrow falls, and the flip survives a save/load round-trip (sweep-baseline F3)", () => {
+  const graph: ProjectNode = {
+    id: "g1",
+    type: "graph",
+    name: "Individual values",
+    parentId: "t1",
+    graphType: "individual",
+    graphOptions: newGraphOptions("individual"),
+    drawingObjects: [
+      { id: "o1", kind: "line", x: 10, y: 10, width: 120, height: 40, color: "#000000", strokeWidth: 1.5, flip: true },
+      { id: "o2", kind: "arrow", x: 10, y: 60, width: 120, height: 40, color: "#000000", strokeWidth: 1.5 },
+    ],
+  };
+  const filePayload: ProjectFilePayload = {
+    nodes: { t1: table, g1: graph },
+    rootOrder: ["t1"],
+    childOrder: { t1: ["g1"] },
+    activeNodeId: "g1",
+  };
+  const roundTripped = read(serializeProjectFile(filePayload));
+  strictEqual(roundTripped.updated, false);
+  deepStrictEqual(
+    roundTripped.project.nodes.g1.drawingObjects?.map((o) => [o.id, o.flip]),
+    [
+      ["o1", true],
+      ["o2", undefined],
+    ],
+  );
+  // A second save of the round-tripped project is identical.
+  const again = read(serializeProjectFile(roundTripped.project));
+  deepStrictEqual(again.project.nodes, roundTripped.project.nodes);
+  // Flipping is a patch away, and the renderer draws the endpoints from it.
+  let s = makeInitialState();
+  const t1 = s.rootOrder[0];
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "g1",
+      type: "graph",
+      name: "Individual values",
+      parentId: t1,
+      graphType: "individual",
+      graphOptions: newGraphOptions("individual"),
+    },
+  });
+  const line: DrawingObject = {
+    id: "o1",
+    kind: "line",
+    x: 10,
+    y: 10,
+    width: 120,
+    height: 40,
+    color: "#000000",
+    strokeWidth: 1.5,
+  };
+  s = reducer(s, { type: "addDrawingObject", nodeId: "g1", object: line });
+  strictEqual(s.nodes.g1.drawingObjects?.[0].flip, undefined);
+  s = reducer(s, { type: "updateDrawingObject", nodeId: "g1", objectId: "o1", patch: { flip: true } });
+  strictEqual(s.nodes.g1.drawingObjects?.[0].flip, true);
+  s = reducer(s, { type: "updateDrawingObject", nodeId: "g1", objectId: "o1", patch: { flip: false } });
+  strictEqual(s.nodes.g1.drawingObjects?.[0].flip, false);
+  const layer = readFileSync("src/components/drawing-objects.tsx", "utf8");
+  ok(layer.includes("y1={object.flip ? 2 : height - 2}"), "line start does not follow the flip");
+  ok(layer.includes("y2={object.flip ? height - 2 : 2}"), "line end does not follow the flip");
 });
 
 // seq 236 + 237 + 238 through the MCP job queue: clone-analysis and
@@ -24698,6 +24808,29 @@ check("export-all gives same-named graphs different files, and sanitizes stems (
   );
 });
 
+// Sweep-baseline F1: figure and gallery exports built their save-path file
+// name from the node name, unsanitised — a figure named "A / B" proposed
+// an invalid path, while the graph export already replaced "/" and ":"
+// with "-". Both now use the shared stem sanitiser, so one name proposes
+// one file everywhere. Pre-fix the two call sites build `${name}.${ext}` raw.
+check("figure and gallery exports sanitise the file name like the graph export (sweep-baseline F1)", () => {
+  strictEqual(sanitizeExportAllStem("A / B", "Figure"), "A - B");
+  strictEqual(sanitizeExportAllStem("A: B", "Figure"), "A- B");
+  strictEqual(sanitizeExportAllStem("  ", "Figure"), "Figure");
+  const figureExport = readFileSync("src/views/figures/figure-export.ts", "utf8");
+  ok(!figureExport.includes("`${name}.${ext}`"), "figure export still builds the file name from the raw name");
+  ok(
+    figureExport.includes('`${sanitizeExportAllStem(name, "Figure")}.${ext}`'),
+    "figure export does not sanitise the file name",
+  );
+  const gallery = readFileSync("src/components/gallery-view.tsx", "utf8");
+  ok(!gallery.includes("`${first.name}.${ext}`"), "gallery send still builds the file name from the raw name");
+  ok(
+    gallery.includes('`${sanitizeExportAllStem(first.name, "Graph")}.${ext}`'),
+    "gallery send does not sanitise the file name",
+  );
+});
+
 check("export-all takes an explicit subset, and an unknown id is an error (seq 179)", () => {
   const payload = figurePayload();
   const subset = planExportAll(payload, { format: "svg", graphIds: ["g2"] });
@@ -35492,6 +35625,73 @@ check("analysis results tab strip renders tabs, hides curve/residual tabs, and m
   const singleHtml = renderToStaticMarkup(createElement(AnalysisResultsView, { result: single }));
   ok(!singleHtml.includes('role="tablist"'), "a single-table result must not render a tab strip");
   ok(singleHtml.includes("R squared"), "a single-table result must still render its table");
+});
+
+// Sweep-baseline R1: the two k-means consensus tables had no `tab`, so in
+// a multi-tab result they rendered in addition to the active tab — the
+// only tables in the file without one. They now have their own tabs, in
+// report order after the assignments table. Pre-fix the consensus tables
+// are in the markup even when another tab is active.
+check("k-means consensus tables have their own result tabs (sweep-baseline R1)", async () => {
+  const { resultTabs } = await import("../src/views/analyses/analysis-results-view");
+  const result = {
+    testType: "k-means",
+    stats: [],
+    groups: [],
+    notes: "",
+    kmeansClusters: [{ cluster: 1, centre: [], n: 5, withinSs: 1 }],
+    kmeansAssignments: [{ row: "Row 1", cluster: 1 }],
+    kmeansConsensusRecommendations: [{ index: "silhouette", recommendedK: 2, value: 0.5 }],
+    kmeansConsensus: [
+      {
+        k: 2,
+        withinSs: 1,
+        ballHall: null,
+        cIndex: null,
+        calinskiHarabasz: null,
+        daviesBouldin: null,
+        dunn: null,
+        frey: null,
+        gamma: null,
+        gap: null,
+        gapSe: null,
+        gplus: null,
+        hartigan: null,
+        krzanowskiLai: null,
+        mcclainRao: null,
+        pointBiserial: null,
+        ratkowsky: null,
+        silhouette: 0.5,
+        tau: null,
+        traceW: null,
+      },
+    ],
+  } as unknown as AnalysisResult;
+  deepStrictEqual(
+    resultTabs(result).map((t) => [t.id, t.title, t.graphable]),
+    [
+      ["kmeans-clusters", "Clusters", false],
+      ["kmeans-assignments", "Cluster assignments", true],
+      ["kmeans-consensus-recommendations", "Optimal number of clusters", false],
+      ["kmeans-consensus", "Consensus index values by k", false],
+    ],
+  );
+  // In the rendered view only the active tab's table is in the markup:
+  // the consensus tables no longer escape the tab.
+  const html = renderToStaticMarkup(createElement(AnalysisResultsView, { result }));
+  ok(html.includes('data-result-tab="kmeans-consensus"'), "strip is missing the consensus tab");
+  ok(
+    html.includes('data-result-tab="kmeans-consensus-recommendations"'),
+    "strip is missing the recommendations tab",
+  );
+  ok(html.includes("Within-cluster SS"), "the active tab's table is missing");
+  ok(
+    !html.includes("Optimal number of clusters — consensus of 17 indices"),
+    "the recommendations table rendered outside its tab",
+  );
+  // The consensus table's heading is also its tab title, so its absence
+  // is pinned on a column only the table has.
+  ok(!html.includes("Calinski–Harabasz"), "the consensus table rendered outside its tab");
 });
 
 // Keyboard cycling (seq 344): Ctrl+Tab / Ctrl+Shift+Tab cycles the tabs on
@@ -46552,6 +46752,21 @@ check("the save prompt and converter offer .pzfx (item 104 Phase 2)", () => {
   ok(
     useDocument.includes('endsWith(".pzfx")'),
     "use-document has no .pzfx save-back branch",
+  );
+});
+
+// Sweep-baseline S3: the remote picker re-fetched per folder with no
+// request guard, so a slow earlier read could resolve after a later one
+// and show the earlier folder's entries under the later folder's
+// breadcrumbs. The load now carries a request counter, like
+// welcome-dialog's `cloneRequest`, and a stale read writes nothing.
+check("remote picker drops a stale folder listing after fast navigation (sweep-baseline S3)", () => {
+  const picker = readFileSync("src/components/remote-picker.tsx", "utf8");
+  ok(picker.includes("const loadRequest = React.useRef(0);"), "folder load has no request counter");
+  ok(picker.includes("const request = ++loadRequest.current;"), "folder load does not stamp each request");
+  ok(
+    picker.includes("if (loadRequest.current !== request) return;"),
+    "a stale folder read still writes its entries",
   );
 });
 

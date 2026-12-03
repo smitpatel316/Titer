@@ -1648,6 +1648,10 @@ function validateDrawingObject(job: McpJob, raw: unknown): DrawingObject {
       throw jobErr(job, `“object.strokeWidth” must be a positive number.`);
     object.strokeWidth = raw.strokeWidth;
   }
+  if (raw.flip !== undefined) {
+    if (typeof raw.flip !== "boolean") throw jobErr(job, `“object.flip” must be a boolean.`);
+    if (raw.flip) object.flip = true;
+  }
   if (raw.src !== undefined) {
     if (typeof raw.src !== "string" || !raw.src.startsWith("data:image/") || raw.src.length * 0.75 > MAX_PICTURE_BYTES)
       throw jobErr(
@@ -1685,7 +1689,7 @@ export function executeAddDrawingObject(job: McpJob, deps: GraphJobDeps): GraphJ
 /** The patch fields `titer_update_drawing_object` accepts, and their
  *  validation — the same rules as the add, minus kind (which never
  *  changes) and id. */
-const DRAWING_PATCH_FIELDS = ["x", "y", "width", "height", "text", "fontSize", "color", "fill", "strokeWidth", "src", "groupId"] as const;
+const DRAWING_PATCH_FIELDS = ["x", "y", "width", "height", "text", "fontSize", "color", "fill", "strokeWidth", "flip", "src", "groupId"] as const;
 
 function validateDrawingPatch(job: McpJob, raw: unknown): Partial<Omit<DrawingObject, "id" | "kind">> {
   if (!isPlainObject(raw)) throw jobErr(job, `“patch” must be an object { ...fields to change }.`);

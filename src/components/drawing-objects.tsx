@@ -256,9 +256,9 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
                 </defs>
                 <line
                   x1={2}
-                  y1={height - 2}
+                  y1={object.flip ? 2 : height - 2}
                   x2={width - 2}
-                  y2={2}
+                  y2={object.flip ? height - 2 : 2}
                   stroke={object.color ?? "#000000"}
                   strokeWidth={object.strokeWidth ?? 1.5}
                   markerEnd={object.kind === "arrow" ? `url(#arrow-${object.id})` : undefined}

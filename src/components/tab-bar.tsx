@@ -37,9 +37,10 @@ export function TabBar({
 
   // The sidebar's Finder-style insertion line (project-sidebar's
   // dropClass), turned vertical for a horizontal bar: the line sits on
-  // the side the drop will land. It replaces the active tab's top accent
-  // line while dragging (one inset shadow wins), and the drop index is
-  // unchanged — the same moveTab call as before.
+  // the side the drop will land, and the drop lands there — the moveTab
+  // index honours `dropTarget.position`, the same before/after rule the
+  // sidebar's `move` uses. It replaces the active tab's top accent line
+  // while dragging (one inset shadow wins).
   const dropLineClass = (id: string): string => {
     if (dropTarget?.id !== id) return "";
     return dropTarget.position === "before"
@@ -99,7 +100,20 @@ export function TabBar({
               }}
               onDrop={(e) => {
                 e.preventDefault();
-                if (dragId && dragId !== tab.id) actions.moveTab(dragId, index);
+                if (dragId && dragId !== tab.id) {
+                  // The insertion line is drawn on the side the pointer is
+                  // on, so the drop lands there: "after" inserts past the
+                  // target, "before" just ahead of it (the sidebar's
+                  // `move` does the same). `moveTab` takes a post-removal
+                  // index, so a target right of the dragged tab has
+                  // already shifted one slot left by the time it is
+                  // removed — without that shift the tab lands one slot
+                  // from where the line promised.
+                  const from = tabs.findIndex((t) => t.id === dragId);
+                  const targetIdx = from >= 0 && from < index ? index - 1 : index;
+                  const position = dropTarget?.id === tab.id ? dropTarget.position : "before";
+                  actions.moveTab(dragId, position === "after" ? targetIdx + 1 : targetIdx);
+                }
                 setDragId(null);
                 setDropTarget(null);
               }}

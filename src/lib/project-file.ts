@@ -1924,6 +1924,9 @@ function readDrawingObjects(raw: unknown, label: string, issues: ProjectIssue[])
         color: typeof entry.color === "string" ? (entry.color as string) : undefined,
         fill: typeof entry.fill === "string" ? (entry.fill as string) : undefined,
         strokeWidth: isFiniteNumber(entry.strokeWidth) ? Math.max(0.5, entry.strokeWidth as number) : undefined,
+        // A flipped line/arrow falls; anything else (including objects
+        // saved before the field existed) rises, as before.
+        flip: entry.flip === true ? true : undefined,
         src: typeof entry.src === "string" ? (entry.src as string) : undefined,
         groupId: typeof entry.groupId === "string" && entry.groupId !== "" ? (entry.groupId as string) : undefined,
       }) as DrawingObject,
