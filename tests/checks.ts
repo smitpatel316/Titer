@@ -34,7 +34,7 @@ import {
 } from "../src/lib/revert";
 import { isQuitSaveAllowed, type QuitSaveState } from "../src/lib/quit-save";
 import { remoteOpenNeedsConfirm, shouldDeferRunOnOpen } from "../src/lib/tab-open";
-import { moveTargetPath, renameTargetPath } from "../src/lib/paths";
+import { fileName, moveTargetPath, parentDir, renameTargetPath } from "../src/lib/paths";
 import { extractFamily } from "../src/lib/family";
 import { invokeErrorMessage } from "../src/lib/invoke-error";
 // Seq 462: the local-only AI Chat panel — policy, session, snapshot.
@@ -4152,6 +4152,37 @@ check("Rename / Move To compute their targets and relocate keeps the dirty flag 
   strictEqual(relocatedDirty.filePath, "/Archive/Dose Response.hlx");
   strictEqual(relocatedDirty.isDirty, true);
   strictEqual(relocatedDirty.revision, edited.revision);
+});
+
+// Sweep baseline: the folder of a document path splits on both separators.
+// The Office linked send sliced on "/" only, so a Windows backslash path
+// ("C:\Users\alice\Desktop\Report.docx") gave a folder of
+// "C:\Users\alice\Desktop\Report.doc" and the linked PNGs went to a folder
+// that doesn't exist — after the .docx was already written. A bare file
+// name broke identically on any OS. parentDir / fileName now take the max
+// of both separators (the src/native.ts:195 pattern), and the Office
+// linked sends (MCP core plus the graph/figure GUI sends) use them.
+check("Office linked send: parentDir / fileName split on both / and \\ (sweep baseline)", () => {
+  // Windows backslash paths keep their real folder.
+  strictEqual(parentDir("C:\\Users\\alice\\Desktop\\Report.docx"), "C:\\Users\\alice\\Desktop");
+  strictEqual(fileName("C:\\Users\\alice\\Desktop\\Report.docx"), "Report.docx");
+  // A bare file name has no folder — the linked PNG writes beside it, not
+  // into a folder named after the file minus its last character.
+  strictEqual(parentDir("Report.docx"), "");
+  strictEqual(fileName("Report.docx"), "Report.docx");
+  // Forward-slash paths are unchanged.
+  strictEqual(parentDir("/Users/alice/Desktop/Report.docx"), "/Users/alice/Desktop");
+  strictEqual(fileName("/Users/alice/Desktop/Report.docx"), "Report.docx");
+  strictEqual(parentDir("/Research/Dose Response.hlx"), "/Research");
+  // Mixed separators take the last one of either kind (the kept separators
+  // stay as typed — only the split point moves).
+  strictEqual(parentDir("C:\\Users/alice/Desktop\\Report.docx"), "C:\\Users/alice/Desktop");
+  // The shared helpers flow through to rename targets on Windows paths too
+  // (the join itself stays "/" — renameTargetPath's existing separator).
+  deepStrictEqual(renameTargetPath("C:\\Research\\Dose Response.hlx", "Dose Response 2"), {
+    ok: true,
+    path: "C:\\Research/Dose Response 2.hlx",
+  });
 });
 
 // seq 307: Drag-and-drop a graph onto a figure/layout — the drop plan, and

@@ -75,6 +75,7 @@ import JSZip from "jszip";
 import { writePzfx } from "../lib/pzfx-write";
 import { version as appVersion } from "../../package.json";
 import { planExportAll, sanitizeExportAllStem, type ExportAllItem, type ExportAllKind } from "../lib/export-all";
+import { parentDir } from "../lib/paths";
 import {
   DEFAULT_GRAPH_OPTIONS,
   GRAPH_LIMITS,
@@ -1334,7 +1335,14 @@ export async function runOfficeSendBatch(
     await io.writeFile(docPath, doc);
     savedPath = docPath;
     if (insert === "link") {
-      const folder = docPath.slice(0, docPath.lastIndexOf("/"));
+      // The folder the document sits in, on either separator: docPath is
+      // OS-native (the Rust export_office resolves it with PathBuf), so a
+      // Windows "C:\...\Report.docx" has no "/" — slicing on "/" only
+      // returned the path minus its last character and the linked PNGs
+      // went to a "Report.doc" folder that doesn't exist. A bare file
+      // name has no folder, so the PNG writes beside it (the `folder ?`
+      // fallback below).
+      const folder = parentDir(docPath);
       const names = officeLinkedNames(images);
       for (let i = 0; i < images.length; i++) {
         const name = names[i];
