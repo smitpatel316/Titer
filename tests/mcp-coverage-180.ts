@@ -306,7 +306,7 @@ const invariants = new Map<string, { ok: boolean; detail: string }>();
   const groupedSet = new Set(grouped);
   invariants.set("allowlist", {
     ok:
-      allowlist.size === 12 &&
+      allowlist.size === 13 &&
       grouped.length === toolNames.size &&
       groupedSet.size === grouped.length &&
       [...toolNames].every((t) => groupedSet.has(t)) &&
@@ -782,7 +782,7 @@ const ROWS: Row[] = [
     item: "1.7.4 allowlist",
     title: "1.7.4 allowlist groups",
     status: "covered",
-    note: "12 groups covering all 102 tools exactly once; default = read group only.",
+    note: "13 groups covering all 102 tools exactly once; default = read group only.",
     checks: [{ kind: "invariant", name: "allowlist" }],
   },
   {
@@ -872,10 +872,10 @@ const ROWS: Row[] = [
     item: "1.7.x titer_send_feedback",
     title: "1.7.x titer_send_feedback",
     status: "covered",
-    note: "Registered tool, read_more group; server half posts to the feedback endpoint.",
+    note: "Registered tool, feedback group (not a read: it writes feedback.jsonl and posts to the feedback endpoint when sharing is on).",
     checks: [
       { kind: "tool", tool: "titer_send_feedback" },
-      { kind: "toolGroup", group: "read_more", tool: "titer_send_feedback" },
+      { kind: "toolGroup", group: "feedback", tool: "titer_send_feedback" },
     ],
   },
   {
