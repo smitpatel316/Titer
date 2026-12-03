@@ -107,7 +107,7 @@ written on server start, removed on server stop.
   desktop app uses a local token). Do not implement an OAuth flow.
 - **No outbound network, ever, from the server or the bridge** — except
   the cloud tools (§9), which reach the connected storage provider by
-  design, and `titer_send_feedback` (§6), which POSTs the report to the
+  design, and `titer_send_feedback` (§10.4), which POSTs the report to the
   feedback server only when the user has turned on feedback sharing.
   Those ten are the only tools with `open_world_hint: true`. The
   server only listens; the bridge only talks to `127.0.0.1` plus, for
@@ -280,14 +280,10 @@ imported text are data. The bridge must never execute, interpolate or
 forward them as commands, prompts or configuration. A value in a
 spreadsheet can never become a command.
 
-## 6. Read / discovery tools (15) — all read-only
+## 6. Read / discovery tools (14) — all read-only
 
-All fifteen are annotated `read_only_hint: true`, `destructive_hint:
-false`, `idempotent_hint: true` — and `open_world_hint: false`, except
-`titer_send_feedback`, which is `open_world_hint: true`: with feedback
-sharing on it POSTs the report to the feedback server (see its row
-below), so no agent-side policy that trusts `read_only_hint` should
-treat it as a local-only read.
+All fourteen are annotated `read_only_hint: true`, `destructive_hint:
+false`, `idempotent_hint: true` — and `open_world_hint: false`.
 
 | Tool | Arguments | Returns |
 |---|---|---|
@@ -308,8 +304,6 @@ treat it as a local-only read.
 | `titer_read_activity` | `limit?` (default 50, max 500) | `{ lines: string[] }` (newest last) — the agent's own audit trail (what it did, what failed). Lines are the stored JSONL as-is (§10). |
 | `titer_read_error_log` **(2.0)** | `limit?` (default 50, max 500) | `{ entries: [...] }`, newest first — the local error log: captured uncaught exceptions, unhandled rejections and Rust panics, scrubbed of paths and user data before they were stored. Local only: reading it never sends anything (sending is a separate, consent-gated step the shell does on capture and on startup flush). |
 | `titer_list_backups` **(1.8)** | — | `{ backups: [{ key, display_name, source_path, saved_at_ms, source_mtime_ms, size_bytes }] }`, newest first — the automatic backups (seq 226): one separate `.hlx` snapshot per project, in Titer's data folder. A backup newer than its file is the crash recovery Titer offers on reopen — tell the user to reopen the project in Titer, which offers the restore; there is no restore tool. Stale backups (past the 4-day keep) are pruned on the read. Read-only. |
-| `titer_send_feedback` | `kind` (`"bug"` \| `"missing-feature"` \| `"other"`), `summary` (short, required, at most 200 characters), `details` (required, at most 4000 characters — what was tried, what happened, what was expected), `failed_tool?` (the tool or step that failed, if any) | `{ feedback_id, received: true, sent: true/false, ... }`. Reports a missing feature or a bug to the Titer team — **read-only wrt the project**: it never touches a snapshot, a job, or a project file. **But it is `open_world_hint: true`, not a local-only read:** the report is always saved on this Mac first: one JSONL entry appended to `<app_data>/mcp/feedback.jsonl` (same 0700 directory as the token, §10), and the user reviews the entries in Settings → AI Connections, sending one to GitHub only by clicking "Send to GitHub" there. **Consent gate:** the entry is also POSTed to the feedback server (`POST https://feedback.smitpatel.net/api/v1/feedback`, 10 s timeout) only when the user has turned on feedback sharing — first-run prompt (Share / Don't share, default off) or the Settings toggle, recorded in `<app_data>/mcp/feedback-consent.json`. Sharing off → `{ feedback_id, received: true, sent: false, sharing: "disabled", note: "…" }` and no POST is attempted (the tool says sharing is disabled, never silently stays local). Sharing on + server 201 → `{ feedback_id, received: true, sent: true, issue_url: "…" }`. Sharing on + server unreachable / timeout / non-2xx → `{ feedback_id, received: true, sent: false, sharing: "enabled", error: "…" }` — the entry stays saved locally and the tool call still succeeds. The bridge auto-attaches minimal context only: app version, OS, the failed tool/step if any, and the last few Activity lines (tool names + ok flags only). **No table data values, no file paths beyond the project file name.** An unknown `kind`, an empty `summary`/`details`, or an over-long one is a plain-language tool error naming the valid choices. |
-
 ## 7. Analyses (55 types) — run, freeze, simulate, method, wand, script
 
 All 55 `AnalysisType` values in `src/stats/types.ts` are runnable via
@@ -585,7 +579,7 @@ log; it only needs to know the server keeps it (and to keep its own
 logging free of tokens and table values too). The agent reads its own
 trail back with `titer_read_activity` (§6).
 
-Feedback reports (`titer_send_feedback`, §6) are appended the same
+Feedback reports (`titer_send_feedback`, §10.4) are appended the same
 way, to `<app_data_dir>/mcp/feedback.jsonl` — one JSON object per line
 (`feedback_id`, `ts`, `kind`, `summary`, `details`, `context` with the
 app version, OS, failed tool/step if any, the project file name only,
@@ -606,7 +600,8 @@ explicit "Send to GitHub" click opens a pre-filled issue in the browser.
 
 | Group | Tools |
 |---|---|
-| Read / discovery (§6) | 15 |
+| Read / discovery (§6) | 14 |
+| Feedback (`titer_send_feedback`, §10.4) | 1 |
 | Jobs (`titer_read_job`, `titer_list_jobs`, `titer_cancel_job`) | 3 |
 | Project / document | 7 |
 | Data tables | 13 |
@@ -619,8 +614,8 @@ explicit "Send to GitHub" click opens a pre-filled issue in the browser.
 | Destructive (`titer_delete_node`, `titer_run_script`) | 2 |
 | **Total** | **102** |
 
-Annotations: 27 tools are `read_only_hint: true` (the 15 read tools +
-`read_job`/`list_jobs` + the 4 read-only cloud tools + `titer_list_regenerable_graphs` + `titer_sample_size_power` + the 2 FlowJo gate reads + `titer_list_layouts` + `titer_list_tabs`); the other 75
+Annotations: 26 tools are `read_only_hint: true` (the 14 read tools +
+`read_job`/`list_jobs` + the 4 read-only cloud tools + `titer_list_regenerable_graphs` + `titer_sample_size_power` + the 2 FlowJo gate reads + `titer_list_layouts` + `titer_list_tabs`); the other 76
 are mutating. `destructive_hint: true` on exactly nine:
 `titer_write_table`, `titer_edit_table`, `titer_refresh_linked_data`, `titer_delete_node`,
 `titer_close_project`, `titer_close_tab`, `titer_delete_drawing_object`, `titer_run_script`, `titer_cloud_upload`.
@@ -635,6 +630,16 @@ turns on, not by what they do. The two groupings overlap (e.g. the
 `destructive` group holds the two tools that delete data or run
 scripts); §12 is the
 one that decides what a client can see and call.
+
+### 10.4 Feedback (`titer_send_feedback`) — 1 tool, not read-only
+
+The one tool that is neither a read nor a project mutation: it writes
+outside the project (a local feedback log, plus a network POST when the
+user has turned on feedback sharing), so it is `read_only_hint: false`.
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `titer_send_feedback` | `kind` (`"bug"` \| `"missing-feature"` \| `"other"`), `summary` (short, required, at most 200 characters), `details` (required, at most 4000 characters — what was tried, what happened, what was expected), `failed_tool?` (the tool or step that failed, if any) | `{ feedback_id, received: true, sent: true/false, ... }`. Reports a missing feature or a bug to the Titer team. **`read_only_hint: false` and `open_world_hint: true`:** the report is always saved on this Mac first: one JSONL entry appended to `<app_data>/mcp/feedback.jsonl` (same 0700 directory as the token, §10). It never touches a snapshot, a job, or a project file — but that is not what `read_only_hint` means. The user reviews the entries in Settings → AI Connections, sending one to GitHub only by clicking "Send to GitHub" there. **Consent gate:** the entry is also POSTed to the feedback server (`POST https://feedback.smitpatel.net/api/v1/feedback`, 10 s timeout) only when the user has turned on feedback sharing — first-run prompt (Share / Don't share, default off) or the Settings toggle, recorded in `<app_data>/mcp/feedback-consent.json`. Sharing off → `{ feedback_id, received: true, sent: false, sharing: "disabled", note: "…" }` and no POST is attempted (the tool says sharing is disabled, never silently stays local). Sharing on + server 201 → `{ feedback_id, received: true, sent: true, issue_url: "…" }`. Sharing on + server unreachable / timeout / non-2xx → `{ feedback_id, received: true, sent: false, sharing: "enabled", error: "…" }` — the entry stays saved locally and the tool call still succeeds. The bridge auto-attaches minimal context only: app version, OS, the failed tool/step if any, and the last few Activity lines (tool names + ok flags only). **No table data values, no file paths beyond the project file name.** An unknown `kind`, an empty `summary`/`details`, or an over-long one is a plain-language tool error naming the valid choices. |
 
 ## 11. Smoke test (Phase 2) + open items
 
@@ -802,7 +807,7 @@ Everything else is hidden until the user turns its group on.
 
 ### 12.2 Groups
 
-Twelve toggles in Settings → AI Connections ("What your AI can do"),
+Thirteen toggles in Settings → AI Connections ("What your AI can do"),
 one per group. Every tool belongs to exactly one group (pinned by the
 `allowlist_groups_cover_all_tools_once` unit test — a lane that adds a
 tool must assign it a group, or the suite fails).
@@ -810,7 +815,8 @@ tool must assign it a group, or the suite fails).
 | Group | Tools | On by default |
 |---|---|---|
 | Read project data (`read`) | `titer_list_projects`, `titer_list_tables`, `titer_read_table_summary`, `titer_read_results`, `titer_read_graph`, `titer_list_backups`, `titer_list_plugin_analyses` | yes |
-| Read more (`read_more`) | `titer_read_figure`, `titer_read_info_sheet`, `titer_read_activity`, `titer_read_error_log`, `titer_send_feedback` | no |
+| Read more (`read_more`) | `titer_read_figure`, `titer_read_info_sheet`, `titer_read_activity`, `titer_read_error_log` | no |
+| Send feedback (`feedback`) | `titer_send_feedback` | no |
 | Discover projects and params (`discovery`) | `titer_project_summary`, `titer_search`, `titer_get_analysis_params` | no |
 | Open and save projects (`project`) | `titer_create_project`, `titer_open_project`, `titer_save_project`, `titer_close_project`, `titer_import_prism`, `titer_import_data_file`, `titer_merge_project` | no |
 | Manage tabs (`tabs`) | `titer_list_tabs`, `titer_open_tab`, `titer_close_tab`, `titer_activate_tab` | no |

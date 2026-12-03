@@ -2,9 +2,9 @@
 //
 // The Rust core runs an MCP server on 127.0.0.1 (Streamable HTTP, rmcp +
 // axum), OFF by default: it starts only when the user opts in via
-// Settings → AI connections. 102 tools: 27 read-only (list/read/job/
-// activity/error-log/cloud reads + feedback + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool + the two FlowJo gate reads + the seq 634 layout list + the seq 468 tab list)
-// and 75 mutating (incl. the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the seq 305 convert-nested-import tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool + the FlowJo export-flow-workspace tool + the FlowJo export-flow-fcs tool + the seq 430 copy-table tool + the seq 634 layout tools + the seq 633 unify-graphs tool + the seq 468 tab tools), via the L0 Rust→frontend dispatch + job queue —
+// Settings → AI connections. 102 tools: 26 read-only (list/read/job/
+// activity/error-log/cloud reads + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool + the two FlowJo gate reads + the seq 634 layout list + the seq 468 tab list)
+// and 76 mutating (incl. the feedback tool + the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the seq 305 convert-nested-import tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool + the FlowJo export-flow-workspace tool + the FlowJo export-flow-fcs tool + the seq 430 copy-table tool + the seq 634 layout tools + the seq 633 unify-graphs tool + the seq 468 tab tools), via the L0 Rust→frontend dispatch + job queue —
 // run-analysis, build-graph, export and cloud tools included (Phase 2).
 //
 // Why rmcp, not tauri-plugin-mcp-commands — see the lane log
@@ -2225,8 +2225,14 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "read_more",
         label: "Read more",
-        description: "Figures, info sheets, the activity and error logs, job status and feedback.",
-        tools: &["titer_read_figure", "titer_read_info_sheet", "titer_read_activity", "titer_read_error_log", "titer_send_feedback"],
+        description: "Figures, info sheets, the activity and error logs, and job status.",
+        tools: &["titer_read_figure", "titer_read_info_sheet", "titer_read_activity", "titer_read_error_log"],
+    },
+    AllowlistGroup {
+        id: "feedback",
+        label: "Send feedback",
+        description: "Report a missing feature or a bug to the Titer team. Not a read: the report is always saved on this Mac, and sent to the feedback server only when feedback sharing is on.",
+        tools: &["titer_send_feedback"],
     },
     AllowlistGroup {
         id: "discovery",
@@ -3746,13 +3752,16 @@ fn analysis_types_offered_on(table_type: &str) -> Vec<String> {
 }
 
 // ── The MCP server: tools ───────────────────────────────────────────────
-// Ten read-only tools: the five Phase 1 tools plus the 1.8 backup tool
-// (`titer_list_backups`), plus the four Phase 2
+// Nine read-only tools: the five Phase 1 tools plus the 1.8 backup tool
+// (`titer_list_backups`), plus the three Phase 2
 // read-only additions (titer_read_figure, titer_read_info_sheet,
-// titer_read_activity, titer_send_feedback). Every one is annotated
+// titer_read_activity). Every one is annotated
 // read_only_hint, and every call is written to the Activity log with an
 // args summary — never full table values, never the token.
-// (`titer_send_feedback` logs kind + feedback_id only: its details are
+// (`titer_send_feedback` is NOT one of them: it appends to
+// feedback.jsonl and, with sharing on, POSTs to the feedback server, so
+// its read_only_hint is false and it lives in its own allowlist
+// group. It logs kind + feedback_id only: its details are
 // the agent's words, not a summary, and may quote what it saw.)
 
 #[derive(Clone)]
@@ -6121,16 +6130,18 @@ impl TiterMcpServer {
     /// Context is auto-attached and minimal: app version, OS, the
     /// tool/step that failed if any, and the last few Activity lines
     /// (tool names + ok flags only). No table data values, no file
-    /// paths beyond the project file name. Read-only wrt the project:
-    /// it never touches a snapshot, a job, or a file the project owns
-    /// — but it is `open_world_hint: true`, not a local-only read:
-    /// with sharing on it POSTs the report to the feedback server.
+    /// paths beyond the project file name. Not read-only: every call
+    /// appends the report to `<app_data>/mcp/feedback.jsonl`, and it is
+    /// `open_world_hint: true`, not a local-only read: with sharing on
+    /// it POSTs the report to the feedback server. It never touches a
+    /// snapshot, a job, or a file the project owns — but that is not
+    /// what `read_only_hint` means, so it is annotated `false`.
     #[tool(
         name = "titer_send_feedback",
         description = "Report a missing feature or a bug to the Titer team (kind: \"bug\" | \"missing-feature\" | \"other\"; summary: one short line; details: what was tried, what happened, what was expected — no table data values). The report is always saved on this Mac for the user to review in Settings → AI Connections. If the user has turned on feedback sharing there, it is also POSTed over the network to the Titer team's feedback server (the report text only — no project data, no file contents, no personal info); if sharing is off, it stays on this Mac and nothing leaves the machine. Returns { feedback_id, received: true, sent: true/false, ... }.",
         annotations(
             title = "Send feedback",
-            read_only_hint = true,
+            read_only_hint = false,
             destructive_hint = false,
             idempotent_hint = false,
             open_world_hint = true
@@ -12261,7 +12272,7 @@ impl ServerHandler for TiterMcpServer {
                 It exposes up to 102 tools, gated by the allowlist in Settings → AI Connections \
                 (contract §12): by default only the 7 read tools below are enabled, and the user \
                 can enable more groups there — a tool that is not listed cannot be called. \
-                27 of the 102 are read-only and 75 change the open project. \
+                26 of the 102 are read-only and 76 change the open project. \
                 Read-only: titer_list_projects (projects, tables, analyses, graphs, figures, info sheets), \
                 titer_project_summary (the same discovery, as counts plus ids and names), \
                 titer_search (find a node by name), \
@@ -12276,15 +12287,14 @@ impl ServerHandler for TiterMcpServer {
                 titer_list_layouts (the project's saved graph layouts, with the style each carries), \
                 titer_list_tabs (the window's open tabs, with the active one), \
                 titer_sample_size_power (sample size & power math — pure computation, no data table), \
-                titer_send_feedback (report a missing feature or a bug — it saves the report on this \
-                Mac for the user to review, and sends it to the Titer team only if the user has turned on \
-                feedback sharing in Settings → AI Connections), \
                 titer_read_job, titer_list_jobs, titer_list_flow_gates, titer_apply_flow_gates, and the cloud reads titer_cloud_status, titer_cloud_list, \
                 titer_cloud_metadata, titer_cloud_revisions. \
                 Mutating tools change the project: create/open/save/import/close projects, open/close/switch tabs, create/write/edit/freeze/ \
                 duplicate/rename/delete/reorder tables, paste a file as a link, refresh linked data, undo/redo, run, re-run and freeze analyses, build/update/clone/unify \
                 graphs, save and apply graph layouts, make figures and info sheets, simulate data, apply methods and the wand, run scripts, \
-                export graphs/figures/tables, and use Box cloud storage. \
+                export graphs/figures/tables, and use Box cloud storage. titer_send_feedback is the one mutating tool that does not touch the project: \
+                it saves the report on this Mac for the user to review, and sends it to the Titer team only if the user has turned on \
+                feedback sharing in Settings → AI Connections. \
                 Most mutating tools answer directly (they wait up to 30 seconds, exports 120); \
                 titer_run_analysis returns immediately with a job_id — poll titer_read_job until it is done, \
                 then read the result with titer_read_results — unless await_result is set, in which case a \
@@ -17739,9 +17749,10 @@ mod tests {
             ])
         );
         // read_more on: the entry gains exactly the read_more tools —
-        // including titer_send_feedback (seq 540: the old hardcoded
-        // five-tool list forbade it in Antigravity while the server
-        // advertised it).
+        // four, not five: titer_send_feedback lives in its own `feedback`
+        // group now (seq 540: the old hardcoded five-tool list forbade it
+        // in Antigravity while the server advertised it — and it is not a
+        // read tool: it writes feedback.jsonl and POSTs with sharing on).
         let entry = expected_antigravity_entry(bridge, &allowed_for(&["read", "read_more"]));
         let tools: Vec<&str> = entry["enabledTools"]
             .as_array()
@@ -17749,8 +17760,18 @@ mod tests {
             .iter()
             .filter_map(|v| v.as_str())
             .collect();
+        assert!(!tools.contains(&"titer_send_feedback"), "feedback is not a read tool: {tools:?}");
+        assert_eq!(tools.len(), 11, "seven read + four read-more: {tools:?}");
+        // feedback group on: the entry gains exactly titer_send_feedback.
+        let entry = expected_antigravity_entry(bridge, &allowed_for(&["read", "feedback"]));
+        let tools: Vec<&str> = entry["enabledTools"]
+            .as_array()
+            .expect("enabledTools array")
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect();
         assert!(tools.contains(&"titer_send_feedback"), "feedback is in the entry: {tools:?}");
-        assert_eq!(tools.len(), 12, "seven read + five read-more: {tools:?}");
+        assert_eq!(tools.len(), 8, "seven read + feedback: {tools:?}");
         // All groups on: Antigravity gets everything the server offers —
         // all 102 tools, including the destructive ones (seq 540: the
         // allowlist is the only gate; the entry must not narrow it).

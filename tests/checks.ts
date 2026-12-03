@@ -64467,7 +64467,7 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 });
 
 // ── 2.0.8 item 2: MCP read-only/mutating split — the code annotations and
-// every user-facing count must agree (27 read-only, 75 mutating, 102 tools).
+// every user-facing count must agree (26 read-only, 76 mutating, 102 tools).
 // The code is the authority: a lane that flips a hint, adds a tool, or
 // renames one must update the header comment, the server instructions,
 // the Settings dialog, the README and docs/mcp-server-contract.md, or
@@ -64475,26 +64475,26 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 // while the code marked 23 — the header had counted refresh-linked-data
 // as read-only and sample-size-power as mutating, both backwards — and
 // the contract's §10 rollup still said 20 / 54 / 74 total.)
-check("mcp-readonly-split: 27 read-only / 75 mutating / 102 tools agree everywhere", () => {
+check("mcp-readonly-split: 26 read-only / 76 mutating / 102 tools agree everywhere", () => {
   const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
   const trueCount = (mcp.match(/read_only_hint = true/g) ?? []).length;
   const falseCount = (mcp.match(/read_only_hint = false/g) ?? []).length;
-  strictEqual(trueCount, 27, `mcp.rs must mark 27 tools read_only_hint = true, found ${trueCount}`);
-  strictEqual(falseCount, 75, `mcp.rs must mark 75 tools read_only_hint = false, found ${falseCount}`);
+  strictEqual(trueCount, 26, `mcp.rs must mark 26 tools read_only_hint = true, found ${trueCount}`);
+  strictEqual(falseCount, 76, `mcp.rs must mark 76 tools read_only_hint = false, found ${falseCount}`);
   strictEqual(trueCount + falseCount, 102, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
     9,
     "mcp.rs must mark 9 tools destructive_hint = true (incl. titer_refresh_linked_data and titer_close_tab)",
   );
-  // The 27 read-only tools, in definition order — a flip or a new tool
+  // The 26 read-only tools, in definition order — a flip or a new tool
   // fails here until the docs below are updated to match.
   const expectedReadOnly = [
     "titer_list_projects", "titer_project_summary", "titer_search",
     "titer_get_analysis_params", "titer_list_tables", "titer_read_table_summary",
     "titer_read_results", "titer_read_graph", "titer_read_job", "titer_list_jobs",
     "titer_read_figure", "titer_read_info_sheet", "titer_read_activity",
-    "titer_read_error_log", "titer_list_backups", "titer_send_feedback",
+    "titer_read_error_log", "titer_list_backups",
     "titer_list_flow_gates", "titer_apply_flow_gates",
     "titer_list_plugin_analyses", "titer_list_regenerable_graphs",
     "titer_list_layouts", "titer_list_tabs",
@@ -64509,16 +64509,16 @@ check("mcp-readonly-split: 27 read-only / 75 mutating / 102 tools agree everywhe
     ok(name, "every read_only_hint = true must sit in a named tool attribute");
     found.push(name!);
   }
-  deepStrictEqual(found, expectedReadOnly, "the read-only tool set must be exactly the 27 pinned here");
+  deepStrictEqual(found, expectedReadOnly, "the read-only tool set must be exactly the 26 pinned here");
   // Header comment + server instructions (both in mcp.rs).
-  ok(mcp.includes("102 tools: 27 read-only"), "mcp.rs header must say 102 tools: 27 read-only");
+  ok(mcp.includes("102 tools: 26 read-only"), "mcp.rs header must say 102 tools: 26 read-only");
   ok(
     mcp.includes("by default only the 7 read tools below are enabled"),
     "server instructions must say the default read group is 7 tools",
   );
   ok(
-    mcp.includes("27 of the 102 are read-only and 75 change the open project"),
-    "server instructions must say 27 of the 102 are read-only and 75 change the project",
+    mcp.includes("26 of the 102 are read-only and 76 change the open project"),
+    "server instructions must say 26 of the 102 are read-only and 76 change the project",
   );
   const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
   const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
@@ -64527,21 +64527,21 @@ check("mcp-readonly-split: 27 read-only / 75 mutating / 102 tools agree everywhe
     ok(instructions.includes(name), `server instructions must list read-only tool ${name}`);
   // Settings dialog + README.
   ok(
-    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("27 read-only and 75 that"),
-    "AI Connections dialog must say 27 read-only and 75 that change your project",
+    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("26 read-only and 76 that"),
+    "AI Connections dialog must say 26 read-only and 76 that change your project",
   );
   // The README and protocol advertise the tool inventory. The dialog reads
   // the live permission groups so its counts follow the native server.
   ok(
-    readFileSync("README.md", "utf8").includes("27 only read, 75 can change"),
-    "README must say 102 tools: 27 only read, 75 can change your project",
+    readFileSync("README.md", "utf8").includes("26 only read, 76 can change"),
+    "README must say 102 tools: 26 only read, 76 can change your project",
   );
   // Contract doc: §6 heading + row count, §10 rollup + annotations, §12 groups.
   const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
-  ok(contract.includes("## 6. Read / discovery tools (15)"), "contract §6 must cover 15 read tools");
-  ok(contract.includes("All fifteen are annotated"), "contract §6 intro must say fifteen");
+  ok(contract.includes("## 6. Read / discovery tools (14)"), "contract §6 must cover 14 read tools");
+  ok(contract.includes("All fourteen are annotated"), "contract §6 intro must say fourteen");
   ok(contract.includes("| **Total** | **102** |"), "contract §10 rollup must total 102");
-  ok(contract.includes("27 tools are `read_only_hint: true`"), "contract §10 must say 27 read-only");
+  ok(contract.includes("26 tools are `read_only_hint: true`"), "contract §10 must say 26 read-only");
   ok(contract.includes("exactly nine"), "contract §10 must say destructive_hint is on exactly nine");
   const destructiveAt = contract.indexOf("destructive_hint: true` on exactly nine");
   const destructive = contract.slice(
@@ -64550,10 +64550,26 @@ check("mcp-readonly-split: 27 read-only / 75 mutating / 102 tools agree everywhe
   );
   ok(destructive.includes("titer_refresh_linked_data"), "contract §10 must list titer_refresh_linked_data as destructive");
   ok(destructive.includes("titer_close_tab"), "contract §10 must list titer_close_tab as destructive");
-  ok(contract.includes("Twelve toggles"), "contract §12 must say twelve toggles");
+  ok(contract.includes("Thirteen toggles"), "contract §12 must say thirteen toggles");
   ok(
-    contract.includes("`titer_read_figure`, `titer_read_info_sheet`, `titer_read_activity`, `titer_read_error_log`, `titer_send_feedback`"),
-    "contract §12 read_more row must include titer_read_error_log",
+    contract.includes("`titer_read_figure`, `titer_read_info_sheet`, `titer_read_activity`, `titer_read_error_log`"),
+    "contract §12 read_more row must list the four read tools",
+  );
+  ok(
+    !contract.includes("`titer_read_error_log`, `titer_send_feedback`"),
+    "contract §12 read_more row must not include titer_send_feedback",
+  );
+  ok(
+    contract.includes("| Send feedback (`feedback`) | `titer_send_feedback` | no |"),
+    "contract §12 must have a feedback group holding only titer_send_feedback",
+  );
+  ok(
+    mcp.includes('id: "feedback"'),
+    "mcp.rs allowlist must have a feedback group",
+  );
+  ok(
+    mcp.includes("read_only_hint = false,\n            destructive_hint = false,\n            idempotent_hint = false,\n            open_world_hint = true"),
+    "mcp.rs must annotate titer_send_feedback read_only_hint = false, open_world_hint = true",
   );
 });
 
