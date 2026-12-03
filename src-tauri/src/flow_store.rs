@@ -497,60 +497,68 @@ impl FlowStore {
     ) -> Result<(usize, FlowParamStats, FlowParamStats), String> {
         let resolved = resolve_stored(spec)?;
         let mut inner = self.samples.lock().map_err(|_| "Flow store lock is poisoned.".to_string())?;
-        // Split borrows (see apply_compensation): `sample` borrows
-        // `samples` while `bytes` is a separate borrow (E0499).
-        let FlowStoreInner { samples, bytes, .. } = &mut *inner;
-        let Some(sample) = samples.get_mut(sample_id) else {
-            return Err(format!("flow store: sample “{sample_id}” is not loaded"));
-        };
-        let Some(index) = sample.param_names.iter().position(|n| n == param) else {
-            return Err(format!(
-                "flow store: sample “{sample_id}” has no parameter “{param}” (unknown parameter)"
-            ));
-        };
-        let before = param_stats(param, sample.base_column(index));
-        let column: Vec<f32> = sample
-            .base_column(index)
-            .iter()
-            .map(|v| {
-                if v.is_finite() {
-                    crate::flow_transform::transform_value(&resolved, *v as f64) as f32
-                } else {
-                    *v
-                }
-            })
-            .collect();
-        let after = param_stats(param, &column);
-        // The stored spec names the parameter it was applied to, whatever
-        // the caller put in `spec.param` — the record is the store's.
-        let mut stored = spec.clone();
-        stored.param = param.to_string();
-        match sample.transforms.iter().position(|t| t.param == param) {
-            Some(at) => {
-                sample.transforms[at] = stored;
-                if let Some(transformed) = &mut sample.transformed {
-                    transformed.columns[at] = column;
-                }
-            }
-            None => {
-                sample.transforms.push(stored);
-                match &mut sample.transformed {
-                    Some(transformed) => {
-                        transformed.params.push(param.to_string());
-                        transformed.columns.push(column);
+        let result = {
+            // Split borrows (see apply_compensation): `sample` borrows
+            // `samples` while `bytes` is a separate borrow (E0499).
+            let FlowStoreInner { samples, bytes, .. } = &mut *inner;
+            let Some(sample) = samples.get_mut(sample_id) else {
+                return Err(format!("flow store: sample “{sample_id}” is not loaded"));
+            };
+            let Some(index) = sample.param_names.iter().position(|n| n == param) else {
+                return Err(format!(
+                    "flow store: sample “{sample_id}” has no parameter “{param}” (unknown parameter)"
+                ));
+            };
+            let before = param_stats(param, sample.base_column(index));
+            let column: Vec<f32> = sample
+                .base_column(index)
+                .iter()
+                .map(|v| {
+                    if v.is_finite() {
+                        crate::flow_transform::transform_value(&resolved, *v as f64) as f32
+                    } else {
+                        *v
                     }
-                    None => {
-                        sample.transformed = Some(Transformed { params: vec![param.to_string()], columns: vec![column] });
+                })
+                .collect();
+            let after = param_stats(param, &column);
+            // The stored spec names the parameter it was applied to, whatever
+            // the caller put in `spec.param` — the record is the store's.
+            let mut stored = spec.clone();
+            stored.param = param.to_string();
+            match sample.transforms.iter().position(|t| t.param == param) {
+                Some(at) => {
+                    sample.transforms[at] = stored;
+                    if let Some(transformed) = &mut sample.transformed {
+                        transformed.columns[at] = column;
                     }
                 }
-                let new_bytes = sample.info.event_count as u64 * BYTES_PER_VALUE;
-                sample.info.bytes += new_bytes;
-                *bytes += new_bytes;
+                None => {
+                    sample.transforms.push(stored);
+                    match &mut sample.transformed {
+                        Some(transformed) => {
+                            transformed.params.push(param.to_string());
+                            transformed.columns.push(column);
+                        }
+                        None => {
+                            sample.transformed = Some(Transformed { params: vec![param.to_string()], columns: vec![column] });
+                        }
+                    }
+                    let new_bytes = sample.info.event_count as u64 * BYTES_PER_VALUE;
+                    sample.info.bytes += new_bytes;
+                    *bytes += new_bytes;
+                }
             }
-        }
-        let event_count = sample.info.event_count;
-        sample.last_used = Instant::now();
-        Ok((event_count, before, after))
+            let event_count = sample.info.event_count;
+            sample.last_used = Instant::now();
+            (event_count, before, after)
+        };
+        // A first transform per parameter charges a fresh transformed
+        // column on top of the raw columns, so run the same LRU eviction
+        // loop insert() and apply_compensation() run (#135) — never the
+        // sample just transformed.
+        inner.evict_lru_until_fit(sample_id);
+        Ok(result)
     }
 
     fn touch(&self, sample_id: &str) {
@@ -614,8 +622,17 @@ impl FlowStore {
 
     /// A sample's compensation state, or None when it isn't loaded.
     pub(crate) fn get_compensation(&self, sample_id: &str) -> Result<Option<FlowCompensationState>, String> {
-        let inner = self.samples.lock().map_err(|_| "Flow store lock is poisoned.".to_string())?;
-        Ok(inner.samples.get(sample_id).map(|s| s.compensation.clone()))
+        let state = {
+            let inner = self.samples.lock().map_err(|_| "Flow store lock is poisoned.".to_string())?;
+            inner.samples.get(sample_id).map(|s| s.compensation.clone())
+        };
+        // Every read refreshes the sample's recency (see the header
+        // contract): touch after the guard drops — touch locks
+        // internally, like flow_get_column does.
+        if state.is_some() {
+            self.touch(sample_id);
+        }
+        Ok(state)
     }
 
     /// The sample's READABLE columns (seq 450, F3): compensated +
@@ -628,18 +645,26 @@ impl FlowStore {
         &self,
         sample_id: &str,
     ) -> Result<(Vec<String>, Vec<Vec<f32>>, usize), String> {
-        let inner = self.samples.lock().map_err(|_| "Flow store lock is poisoned.".to_string())?;
-        let Some(sample) = inner.samples.get(sample_id) else {
-            return Err(format!("flow store: sample “{sample_id}” is not loaded"));
+        let result = {
+            let inner = self.samples.lock().map_err(|_| "Flow store lock is poisoned.".to_string())?;
+            let Some(sample) = inner.samples.get(sample_id) else {
+                return Err(format!("flow store: sample “{sample_id}” is not loaded"));
+            };
+            let event_count = sample.info.event_count;
+            let columns = sample
+                .param_names
+                .iter()
+                .enumerate()
+                .map(|(i, _)| sample.readable_column(i).to_vec())
+                .collect();
+            (sample.param_names.clone(), columns, event_count)
         };
-        let event_count = sample.info.event_count;
-        let columns = sample
-            .param_names
-            .iter()
-            .enumerate()
-            .map(|(i, _)| sample.readable_column(i).to_vec())
-            .collect();
-        Ok((sample.param_names.clone(), columns, event_count))
+        // Every read refreshes the sample's recency (see the header
+        // contract): touch after the guard drops — touch locks
+        // internally, like flow_get_column does — so a sample being
+        // actively gated is never the eviction victim.
+        self.touch(sample_id);
+        Ok(result)
     }
 
     /// The sample's EXPORT snapshot (seq 635, FCS export): the BASE
@@ -655,18 +680,26 @@ impl FlowStore {
         &self,
         sample_id: &str,
     ) -> Result<(Vec<String>, Vec<Vec<f32>>, usize, FlowCompensationState), String> {
-        let inner = self.samples.lock().map_err(|_| "Flow store lock is poisoned.".to_string())?;
-        let Some(sample) = inner.samples.get(sample_id) else {
-            return Err(format!("flow store: sample “{sample_id}” is not loaded"));
+        let result = {
+            let inner = self.samples.lock().map_err(|_| "Flow store lock is poisoned.".to_string())?;
+            let Some(sample) = inner.samples.get(sample_id) else {
+                return Err(format!("flow store: sample “{sample_id}” is not loaded"));
+            };
+            let event_count = sample.info.event_count;
+            let columns = sample
+                .param_names
+                .iter()
+                .enumerate()
+                .map(|(i, _)| sample.base_column(i).to_vec())
+                .collect();
+            (sample.param_names.clone(), columns, event_count, sample.compensation.clone())
         };
-        let event_count = sample.info.event_count;
-        let columns = sample
-            .param_names
-            .iter()
-            .enumerate()
-            .map(|(i, _)| sample.base_column(i).to_vec())
-            .collect();
-        Ok((sample.param_names.clone(), columns, event_count, sample.compensation.clone()))
+        // Every read refreshes the sample's recency (see the header
+        // contract): touch after the guard drops — touch locks
+        // internally, like flow_get_column does — so a sample being
+        // actively exported is never the eviction victim.
+        self.touch(sample_id);
+        Ok(result)
     }
 
     /// Drop a sample's compensated copy (readable columns revert to raw)
@@ -1508,6 +1541,29 @@ mod tests {
         assert!(!inner.samples.contains_key("a"), "LRU sample must be evicted: bytes={} budget=40", inner.bytes);
         assert!(inner.samples.contains_key("b"), "compensated sample must survive its own eviction");
         assert_eq!(inner.bytes, 40, "store must fit its budget after compensation");
+        assert_eq!(inner.samples.get("b").unwrap().info.bytes, 40);
+    }
+
+    #[test]
+    fn apply_transform_evicts_lru_samples_to_fit_budget() {
+        // Same hole #135 fixed for compensation, left open for
+        // transforms: apply_transform charges a fresh transformed
+        // column (event_count × 4 B) on top of the raw columns without
+        // the LRU eviction loop insert() runs, so the store could reach
+        // ~2x budget_bytes. Budget 40 B fits two 20 B samples;
+        // transforming one parameter of "b" (+20 B) must evict the LRU
+        // sample ("a") and leave the store at budget with "b" intact.
+        let store = FlowStore::with_budget(40);
+        for id in ["a", "b"] {
+            store
+                .insert(id, None, None, vec!["FSC-A".to_string()], vec![vec![1.0, 2.0, 3.0, 4.0, 5.0]])
+                .unwrap();
+        }
+        store.apply_transform("b", "FSC-A", &log_spec("FSC-A")).expect("apply succeeds");
+        let inner = store.samples.lock().unwrap();
+        assert!(!inner.samples.contains_key("a"), "LRU sample must be evicted: bytes={} budget=40", inner.bytes);
+        assert!(inner.samples.contains_key("b"), "transformed sample must survive its own eviction");
+        assert_eq!(inner.bytes, 40, "store must fit its budget after transform");
         assert_eq!(inner.samples.get("b").unwrap().info.bytes, 40);
     }
 
