@@ -94,6 +94,21 @@ pub fn backups_dir(data_dir: &Path) -> PathBuf {
     data_dir.join(BACKUP_DIR_NAME)
 }
 
+/// Hold this while inspecting or updating a snapshot pair. Several windows
+/// and app instances can share the same backup directory. The OS releases
+/// the lock when the file handle is closed, including after a crash.
+fn lock_store(dir: &Path) -> Result<fs::File, String> {
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join(".lock"))
+        .map_err(|e| e.to_string())?;
+    file.lock().map_err(|e| e.to_string())?;
+    Ok(file)
+}
+
 fn snapshot_path(dir: &Path, key: &str) -> PathBuf {
     dir.join(format!("{key}.hlx"))
 }
@@ -141,7 +156,7 @@ fn prune_backups(dir: &Path, now: u64) {
             // `write_backup` had just written, so no backup ever survived
             // to be listed or restored.
             if let Some(stem) = name.strip_suffix(".hlx") {
-                if !is_valid_key(stem) || !meta_path(dir, stem).exists() {
+                if is_valid_key(stem) && !meta_path(dir, stem).exists() {
                     let _ = fs::remove_file(entry.path());
                 }
             }
@@ -176,8 +191,8 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 /// Writes (or overwrites) the project's backup: the snapshot first, then
-/// its sidecar, both atomic, so a crash mid-write leaves either the old
-/// pair or the new pair, never half of one. Also prunes stale backups.
+/// its sidecar, each atomically. The store lock keeps other operations
+/// from seeing the pair mid-write. Also prunes stale backups.
 pub fn write_backup(
     data_dir: &Path,
     identity: &str,
@@ -187,6 +202,7 @@ pub fn write_backup(
 ) -> Result<BackupEntry, String> {
     let dir = backups_dir(data_dir);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let _store = lock_store(&dir)?;
     let key = backup_key(identity);
     let now = now_ms();
     write_atomic(&snapshot_path(&dir, &key), bytes)?;
@@ -215,6 +231,7 @@ pub fn list_backups(data_dir: &Path) -> Result<Vec<BackupEntry>, String> {
     if !dir.exists() {
         return Ok(Vec::new());
     }
+    let _store = lock_store(&dir)?;
     let now = now_ms();
     prune_backups(&dir, now);
     let mut entries = Vec::new();
@@ -242,6 +259,10 @@ pub fn list_backups(data_dir: &Path) -> Result<Vec<BackupEntry>, String> {
 /// the frontend offers only what this returns.
 pub fn backup_status(data_dir: &Path, identity: &str) -> Result<Option<BackupEntry>, String> {
     let dir = backups_dir(data_dir);
+    if !dir.exists() {
+        return Ok(None);
+    }
+    let _store = lock_store(&dir)?;
     let key = backup_key(identity);
     let Some(meta) = read_meta(&dir, &key) else {
         return Ok(None);
@@ -265,7 +286,9 @@ pub fn read_backup(data_dir: &Path, key: &str) -> Result<Vec<u8>, String> {
     if !is_valid_key(key) {
         return Err(format!("invalid backup key: {key}"));
     }
-    fs::read(snapshot_path(&backups_dir(data_dir), key)).map_err(|e| e.to_string())
+    let dir = backups_dir(data_dir);
+    let _store = lock_store(&dir)?;
+    fs::read(snapshot_path(&dir, key)).map_err(|e| e.to_string())
 }
 
 /// Deletes a project's backup (both files). Missing is fine — closing a
@@ -275,6 +298,10 @@ pub fn delete_backup(data_dir: &Path, key: &str) -> Result<(), String> {
         return Err(format!("invalid backup key: {key}"));
     }
     let dir = backups_dir(data_dir);
+    if !dir.exists() {
+        return Ok(());
+    }
+    let _store = lock_store(&dir)?;
     for path in [snapshot_path(&dir, key), meta_path(&dir, key)] {
         match fs::remove_file(&path) {
             Ok(()) => {}
@@ -407,6 +434,58 @@ mod tests {
         assert!(!meta_path(&dir, &stale_key).exists(), "the stale sidecar should be pruned");
         assert!(!snapshot_path(&dir, &orphan_key).exists(), "the orphan snapshot should be pruned");
         cleanup(&data);
+    }
+
+    #[test]
+    fn listing_waits_for_an_in_progress_backup_pair() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let data = scratch_dir();
+        let dir = backups_dir(&data);
+        fs::create_dir_all(&dir).expect("backups dir");
+        let lock = fs::OpenOptions::new().read(true).write(true).create_new(true)
+            .open(dir.join(".lock")).expect("lock file");
+        lock.lock().expect("writer lock");
+        let key = backup_key("untitled:in-flight");
+        fs::write(snapshot_path(&dir, &key), b"snapshot").expect("snapshot");
+
+        let (ready, started) = mpsc::channel();
+        let (result, finished) = mpsc::channel();
+        let reader = std::thread::spawn({
+            let data = data.clone();
+            move || {
+                ready.send(()).expect("started");
+                result.send(list_backups(&data)).expect("result");
+            }
+        });
+        started.recv().expect("reader started");
+        let early_result = finished.recv_timeout(Duration::from_millis(250));
+        let survived = snapshot_path(&dir, &key).exists();
+        let meta = BackupMeta { display_name: "In progress".into(), source_path: None, saved_at_ms: now_ms() };
+        fs::write(meta_path(&dir, &key), serde_json::to_vec(&meta).expect("meta JSON")).expect("sidecar");
+        drop(lock);
+        reader.join().expect("reader completed");
+        cleanup(&data);
+
+        assert!(survived, "a listing must not prune a snapshot while its writer holds the lock");
+        assert!(matches!(early_result, Err(mpsc::RecvTimeoutError::Timeout)), "the listing must wait for the writer");
+        let entries = finished.recv().expect("reader result").expect("list");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].key, key);
+    }
+
+    #[test]
+    fn listing_does_not_delete_non_backup_projects_in_the_backup_directory() {
+        let data = scratch_dir();
+        let dir = backups_dir(&data);
+        fs::create_dir_all(&dir).expect("backups dir");
+        let ordinary_file = dir.join("manually-saved-project.hlx");
+        fs::write(&ordinary_file, b"project").expect("write ordinary project");
+        assert!(list_backups(&data).expect("list").is_empty());
+        let survived = ordinary_file.is_file();
+        cleanup(&data);
+        assert!(survived);
     }
 
     #[test]

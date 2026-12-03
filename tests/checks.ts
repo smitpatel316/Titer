@@ -42554,6 +42554,17 @@ check("line-audit-next: import filter keeps different out-of-range numeric strin
   deepStrictEqual(applyImportFilter([["1e999"], ["2e999"], ["3"]], choices).rows, [["2e999"], ["3"]]);
 });
 
+check("line-audit-backup: native backup operations coordinate writes and pruning", () => {
+  const source = readFileSync("src-tauri/src/backup.rs", "utf8");
+  ok(source.includes("file.lock()"), "backup transactions need the store lock");
+  for (const method of ["write_backup", "list_backups", "backup_status", "read_backup", "delete_backup"]) {
+    const start = source.indexOf(`pub fn ${method}(`);
+    const body = source.slice(start, source.indexOf("\n}", start));
+    ok(body.includes("lock_store(&dir)?"), `${method} must take the same store lock`);
+  }
+  ok(!source.includes("!is_valid_key(stem) || !meta_path"), "leave unrelated files out of pruning");
+});
+
 check("line-audit-next: precision fixture generator imports the distribution functions it uses", () => {
   ok(readFileSync("probe/gen-data.py", "utf8").includes("from scipy import stats"));
 });
