@@ -1663,6 +1663,22 @@ check("file-action-sweep: a rename or move updates the initiating tab and its ba
   ok(relocate.includes("relocateProjectFile(tabId, target.path, filePath"), "pass the initiating tab through both entry points");
 });
 
+// Bug-sweep cycle 75: move_file_cross_device copied straight onto the
+// destination with no existence check, so a file created at to_path
+// after move_file_blocking's top-level exists() check was silently
+// truncated — the exact outcome the hard_link path was added to make
+// impossible. The copy arm needs the same fresh exists check the rename
+// fallback already has, returning the same collision error, with the
+// same honesty about the remaining check-then-copy window.
+check("sweep75: a cross-device move refuses a destination created after the top-level exists check", () => {
+  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  const start = mainRs.indexOf("fn move_file_cross_device(");
+  ok(start >= 0, "move_file_cross_device exists");
+  const body = mainRs.slice(start, mainRs.indexOf("\n}\n", start));
+  ok(body.includes("if to_path.exists()"), "the cross-device move must re-check the destination before copying");
+  ok(body.includes("return Err(collision_error(to_path));"), "a racing destination must be a collision error, never an overwrite");
+});
+
 check("tabs keep each workspace's state across switches, and closing one leaves the other intact", () => {
   let tabs = makeInitialTabsState();
   const alpha = tabs.activeId;
@@ -42980,6 +42996,31 @@ check("line-audit-backup: native backup operations coordinate writes and pruning
   ok(!source.includes("!is_valid_key(stem) || !meta_path"), "leave unrelated files out of pruning");
 });
 
+// Bug-sweep cycle 75: L5 hardened the directory sync, but backup
+// write_atomic and cloud write_cache_file wrote with a plain fs::write
+// and renamed without fsyncing the file bytes — a power cut after the
+// rename could leave the new file with unwritten/zero bytes under its
+// new name. Both must write via File::create + write_all + sync_all()
+// before the rename, mirroring main.rs write_atomically — including
+// the cloud sidecar, which is also a plain fs::write → rename.
+check("sweep75: backup and cloud-cache atomic writes fsync the bytes before the rename", () => {
+  const backup = readFileSync("src-tauri/src/backup.rs", "utf8");
+  const atomicStart = backup.indexOf("fn write_atomic(");
+  ok(atomicStart >= 0, "backup write_atomic exists");
+  const atomicBody = backup.slice(atomicStart, backup.indexOf("\n}\n", atomicStart));
+  ok(atomicBody.includes("file.sync_all()"), "backup write_atomic must fsync before the rename");
+  ok(atomicBody.includes("fs::File::create(&tmp)"), "backup write_atomic must write through a File, not fs::write");
+  ok(!atomicBody.includes("fs::write(&tmp"), "backup write_atomic must not use plain fs::write");
+  const cloud = readFileSync("src-tauri/src/cloud.rs", "utf8");
+  const cacheStart = cloud.indexOf("fn write_cache_file(");
+  ok(cacheStart >= 0, "cloud write_cache_file exists");
+  const cacheBody = cloud.slice(cacheStart, cloud.indexOf("\n}\n", cacheStart));
+  const syncs = [...cacheBody.matchAll(/\.sync_all\(\)/g)];
+  strictEqual(syncs.length, 2, `write_cache_file must fsync both the bytes and the sidecar before their renames (found ${syncs.length})`);
+  ok(!cacheBody.includes("std::fs::write(&tmp"), "write_cache_file must not use plain fs::write for the bytes");
+  ok(!cacheBody.includes("std::fs::write(&meta_tmp"), "write_cache_file must not use plain fs::write for the sidecar");
+});
+
 check("line-audit-next: precision fixture generator imports the distribution functions it uses", () => {
   ok(readFileSync("probe/gen-data.py", "utf8").includes("from scipy import stats"));
 });
@@ -62935,6 +62976,25 @@ check("flow-f1c: FCS 2.0–3.2 reader (flow-fcs 0.6.0) into the event store + ti
 
   // 8. Opt-in, off by default: the module stays off until the toggle.
   strictEqual(isFlowEnabled(), false);
+});
+
+// Bug-sweep cycle 75: the L9 disambiguation compared holder and path as
+// raw strings, so the same file reached as `./Sample 1.fcs`, through a
+// symlinked directory, or a case variant on case-insensitive APFS was
+// judged "provably a different file" and took `fcs-<stem>-2`, loading
+// duplicate data. The comparison must canonicalize both sides, falling
+// back to the raw strings only when canonicalization fails (an evicted
+// holder's file is gone) — the evicted-holder case still takes the
+// suffix path, and a genuine same-path re-import is still refused by
+// the duplicate guard downstream.
+check("sweep75: FCS re-import through a different path spelling is still the same file, not a -2 duplicate", () => {
+  const flowRs = readFileSync("src-tauri/src/flow.rs", "utf8");
+  const start = flowRs.indexOf("pub(crate) fn import_fcs_sample(");
+  ok(start >= 0, "import_fcs_sample exists");
+  const body = flowRs.slice(start, flowRs.indexOf("\n}\n", start));
+  ok(body.includes("std::fs::canonicalize(path)"), "the incoming path must be canonicalized before comparing");
+  ok(body.includes("std::fs::canonicalize(&holder)"), "the stored holder must be canonicalized before comparing");
+  ok(body.includes("holder == path"), "the raw-string comparison must stay as the fallback when canonicalization fails");
 });
 
 // ── BUG-REPORT #118 (Plane seq 595) ──────────────────────────────────────

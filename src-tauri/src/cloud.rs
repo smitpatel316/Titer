@@ -696,8 +696,17 @@ fn write_cache_file(path: &std::path::Path, bytes: &[u8], meta: &CacheMeta) -> R
     // Atomic, like local saves: a uniquely-named temp file renamed over
     // the cache copy (see `crate::write_atomically` — the old fixed
     // `<name>.tmp` let two concurrent cache writes truncate each other).
+    // The bytes are fsynced before the rename, so a power cut after it
+    // never leaves the new cache copy with unwritten/zero bytes.
     let tmp = crate::unique_tmp_path(path);
-    std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path)).map_err(|e| {
+    let write = || -> std::io::Result<()> {
+        let mut file = std::fs::File::create(&tmp)?;
+        std::io::Write::write_all(&mut file, bytes)?;
+        file.sync_all()?;
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    };
+    write().map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         CloudError::provider(format!("Couldn't write the cloud cache: {e}"))
     })?;
@@ -718,7 +727,16 @@ fn write_cache_file(path: &std::path::Path, bytes: &[u8], meta: &CacheMeta) -> R
     let sidecar_text = serde_json::to_string(&sidecar)
         .map_err(|e| CloudError::provider(format!("Couldn't write the cloud cache: {e}")))?;
     let meta_tmp = crate::unique_tmp_path(&meta_path);
-    std::fs::write(&meta_tmp, sidecar_text).and_then(|()| std::fs::rename(&meta_tmp, &meta_path)).map_err(|e| {
+    // Fsynced before its rename, like the bytes: a power cut after the
+    // rename must not leave the sidecar with unwritten/zero bytes.
+    let write_sidecar = || -> std::io::Result<()> {
+        let mut file = std::fs::File::create(&meta_tmp)?;
+        std::io::Write::write_all(&mut file, sidecar_text.as_bytes())?;
+        file.sync_all()?;
+        std::fs::rename(&meta_tmp, &meta_path)?;
+        Ok(())
+    };
+    write_sidecar().map_err(|e| {
         let _ = std::fs::remove_file(&meta_tmp);
         CloudError::provider(format!("Couldn't write the cloud cache: {e}"))
     })?;
