@@ -38,16 +38,19 @@ function adjustNestedBky(rows: ComparisonRow[]): ComparisonRow[] {
   for (let index = count - 1; index >= 0; index--) {
     const { p, index: rowIndex } = sorted[index];
     const perRank = p / (index + 1);
-    // Find the first stage that starts at or above this rank's threshold.
-    let low = 0;
-    let high = count;
-    while (low < high) {
-      const middle = Math.floor((low + high) / 2);
-      if (stageStarts[middle] >= perRank * (count - middle)) high = middle;
-      else low = middle + 1;
+    // Invert the two stages directly: with r stage-1 rejections the second
+    // stage is BH with m0 = max(m - r, 1) at level Q, and stage 1 rejects r
+    // only once Q reaches s_r / (1 - s_r), where s_r is the BH-adjusted p at
+    // rank r. The q value is the smallest Q over r >= 1 that clears both
+    // stages — both terms are in Q units, so no t = Q/(1+Q) conversion
+    // applies to the result.
+    let threshold = 1;
+    for (let r = 1; r <= count; r++) {
+      const stageStart = stageStarts[r];
+      const stage1Q = stageStart < 1 ? stageStart / (1 - stageStart) : Infinity;
+      threshold = Math.min(threshold, Math.max(stage1Q, perRank * Math.max(count - r, 1)));
     }
-    const threshold = Math.min(stageStarts[low], perRank * (count - low + 1));
-    smallest = Math.min(smallest, threshold < 0.5 ? threshold / (1 - threshold) : 1);
+    smallest = Math.min(smallest, threshold);
     adjusted[rowIndex].p = smallest;
   }
   return adjusted;
