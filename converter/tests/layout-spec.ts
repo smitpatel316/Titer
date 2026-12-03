@@ -4,7 +4,7 @@
 // This is the OTHER side of the M2 check: it implements the field-by-field
 // mapping from the vault spec (~/workspace/helix-vault/Research/Prism 10
 // to hlx mapping.md) straight from the raw files, separately from the
-// converter (converter/src/prism.ts). The verifiers (verify-corpus.ts,
+// converter (src/lib/prism.ts). The verifiers (verify-corpus.ts,
 // verify.ts) build their expectations from here — never from the
 // converter's own walk — so a converter bug that shifts a column shows
 // up as a mismatch instead of being agreed with.
@@ -132,9 +132,9 @@ export function daysBetween(start: string | null, end: string | null): string | 
 export const normalizeNumber = (value: string | null, thousandsMode: boolean): string | null => {
   if (value === null) return null;
   if (thousandsMode) {
-    return /^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(value) ? value.replace(/,/g, "") : value;
+    return /^[+-]?\d{1,3}(,\d{3})+(\.\d+)?([eE][+-]?\d+)?$/.test(value) ? value.replace(/,/g, "") : value;
   }
-  return /^-?\d+,\d+$/.test(value) ? value.replace(",", ".") : value;
+  return /^[+-]?\d+,\d+([eE][+-]?\d+)?$/.test(value) ? value.replace(",", ".") : value;
 };
 
 /** True when any parsed cell holds a number with 2+ comma digit-groups.
@@ -143,7 +143,7 @@ export const normalizeNumber = (value: string | null, thousandsMode: boolean): s
 export function detectThousandsMode(rows: string[][]): boolean {
   for (const row of rows) {
     for (const cell of row) {
-      if (/^-?\d{1,3}(,\d{3}){2,}(\.\d+)?$/.test(cell)) return true;
+      if (/^[+-]?\d{1,3}(,\d{3}){2,}(\.\d+)?([eE][+-]?\d+)?$/.test(cell)) return true;
     }
   }
   return false;
