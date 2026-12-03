@@ -11,7 +11,7 @@ sources of truth are listed at the bottom.
 Prism. Tauri 2 desktop app: React + TypeScript frontend, R 4.6 via webR
 (WebAssembly) for statistics, Plotly for graphs, Rust shell. Fork of
 mickaphd/Helix. Product name `Titer`, bundle ID `net.smitpatel.helix`,
-support email `smit@muse.ai`. Current version 2.0.9 (`package.json`).
+support email `smit@muse.ai`. Current version 2.0.19 (`package.json`).
 `main` is the releasable line — every release is Mac + Linux + Windows.
 
 Working model: fixes and features land in **batches**. One staging branch
@@ -26,7 +26,7 @@ rest re-gated — never waive a red gate.
 |---|---|
 | `src/` | Frontend: `stats/` (R runners + TS checks), `lib/` (`.pzfx`/`.prism` import, `.prism` writer, converter, `param-choices.ts`), `views/` (analyses, graphs), `plugins/` (plugin host: `host-fetch.ts`, `isolation.ts`, `registry.ts`), `store/`, `menus.ts` |
 | `src-tauri/` | Rust shell (`src/main.rs`, `tauri.conf.json`, `Cargo.toml`). Menu + file commands live here |
-| `tests/` | The suite: `checks.ts` (~1300 checks), `reference.ts` (552 expected values), `parity.ts`, `packages.ts`, `cloud.ts`, `prism.ts`, `prism-write.ts`, `pzfx-write.ts`, `sample-size-power.ts`, `mcp-coverage.ts`; fixtures in `tests/testdata/` |
+| `tests/` | The suite: `checks.ts` (1586 checks), `reference.ts` (553 expected values), `parity.ts`, `packages.ts`, `cloud.ts`, `prism.ts`, `prism-write.ts`, `pzfx-write.ts`, `sample-size-power.ts`, `mcp-coverage.ts`; fixtures in `tests/testdata/` |
 | `scripts/` | `setup-linux.sh` (Linux `-dev` deps), `build-webr-repo.sh` (bundled R packages), `build-mac-dmg.sh` (Mac DMG — run ON the Mac) |
 | `feedback-server/` | Rust service that files in-app feedback as Plane issues |
 | `broker/` | Box OAuth broker (BYO credentials now; broker next) |
@@ -127,7 +127,7 @@ rest re-gated — never waive a red gate.
 
 ## Feature areas (current state)
 
-- **Parity vs Prism:** 84.5% fully covered (397 of 470). The remainder
+- **Parity vs Prism:** 94.5% fully covered (444 of 470). The remainder
   is tracked in Plane; parity work builds in parallel with the rest.
 - **FlowJo:** opt-in module, off by default. F2a shipped 2.0.5, F2b +
   F2c shipped 2.0.6. v1 = FCS import → compensate → gate → stats →

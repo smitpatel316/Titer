@@ -38,6 +38,7 @@ import { formatWriteReport, writePrism, type PrismWriteResult } from "../lib/pri
 import { formatPzfxWriteReport, writePzfx } from "../lib/pzfx-write";
 import { serializeProjectFile } from "../lib/project-file";
 import { fileTitle } from "../lib/paths";
+import { version as packageVersion } from "../../package.json";
 
 type Direction = "prism-to-hlx" | "hlx-to-prism" | "hlx-to-pzfx";
 
@@ -152,7 +153,7 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
     setProgress(`Writing ${project.rootOrder.length} tables as .${format}…`);
     await paint();
     try {
-      const version = native.isNative ? await native.appVersion().catch(() => "2.0.1") : "2.0.1";
+      const version = native.isNative ? await native.appVersion().catch(() => packageVersion) : packageVersion;
       const payload = {
         nodes: project.nodes,
         rootOrder: project.rootOrder,
@@ -289,8 +290,9 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
       />
       {direction === "prism-to-hlx" ? (
         <p className="text-regular text-secondary">
-          Tables and the analyses Titer offers come across. Fitted results aren&apos;t carried — Titer recomputes every
-          analysis from the table when the file opens.
+          Tables and the analyses Titer offers come across. Graphs and layouts aren&apos;t transferred, but the auto-created
+          graphs can be rebuilt here (Regenerate graphs… on the done panel), and layouts re-created with the figure
+          builder. Fitted results aren&apos;t carried — Titer recomputes every analysis from the table when the file opens.
         </p>
       ) : direction === "hlx-to-prism" ? (
         <p className="text-regular text-secondary">

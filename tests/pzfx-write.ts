@@ -1,12 +1,12 @@
 // `.pzfx` writer tests — item 104 Phase 1 (mirror of tests/prism-write.ts
 // W1–W6, adapted to the .pzfx shape).
 //
-//   W1  round-trip .pzfx → .hlx → .pzfx → .hlx, cell-identical on all 10
+//   W1  round-trip .pzfx → .hlx → .pzfx → .hlx, cell-identical on all 12
 //       fixtures (values, row titles, column names/order, excluded cells,
 //       date X, X error series, summary subcolumn names) + synthetic
 //       round-trips for the shapes no fixture covers (X error, grouped
 //       replicates, XY summary, date X restored from row titles)
-//   W2  info sheets identical on the 8 fixtures that carry <Info>
+//   W2  info sheets identical on the 9 fixtures that carry <Info>
 //   W3  the written file is honestly Titer's: CreatedByProgram Titer +
 //       app version, fresh sequential Table0…/Info0… IDs, exactly one
 //       EMPTY <Template> element (BUG-21: Prism 11.2.0 shows its
