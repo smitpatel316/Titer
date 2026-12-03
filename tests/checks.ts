@@ -39318,6 +39318,41 @@ check("a cloned graph keeps a link to an analysis outside its family", () => {
   strictEqual(Object.values(planned.plan.nodes).filter((n) => n.name === "Far fit").length, 0);
 });
 
+check("sweep-76: cloning a graph clones its t-test analysis and re-points the t-test link", () => {
+  const ttest: ProjectNode = {
+    ...analysis,
+    id: "a2",
+    name: "T test",
+    parentId: "t1",
+    analysisType: "compare-two-groups",
+    analysisParams: {},
+  };
+  const linked: ProjectNode = {
+    ...graph,
+    graphOptions: { ...graph.graphOptions!, ttestAnalysisId: "a2" },
+  };
+  const s = reducer(makeInitialState(), {
+    type: "load",
+    nodes: { t1: table, a1: analysis, a2: ttest, g1: linked },
+    rootOrder: ["t1"],
+    childOrder: { t1: ["g1", "a1", "a2"] },
+    activeNodeId: "g1",
+    filePath: null,
+  });
+  const planned = cloneGraphPlan(s, "g1", KEEP_ALL, cloneIds());
+  ok("plan" in planned);
+  strictEqual(Object.keys(planned.plan.nodes).length, 4); // table, graph, regression, t-test
+  const clonedGraph = planned.plan.nodes.c4;
+  strictEqual(clonedGraph.graphOptions!.regAnalysisId, "c2");
+  strictEqual(clonedGraph.graphOptions!.ttestAnalysisId, "c3");
+  const clonedTtest = planned.plan.nodes.c3;
+  strictEqual(clonedTtest.name, "T test");
+  strictEqual(clonedTtest.analysisType, "compare-two-groups");
+  strictEqual(clonedTtest.parentId, "c1");
+  // The original keeps pointing at the original analysis.
+  strictEqual(s.nodes.g1.graphOptions!.ttestAnalysisId, "a2");
+});
+
 // ── Welcome Clone tab (seq 167 M4) ───────────────────────────────────────
 // Prism's Welcome dialog clones a graph from any open/recent/example file
 // into a new project. The tab's engine is `cloneGraphToNewProject`: the
@@ -70555,6 +70590,59 @@ check("sweep-74 workflow-replay: validateWorkflow rejects a graph link key outsi
   const clean = JSON.parse(JSON.stringify(withBogus)) as typeof withBogus;
   delete (clean.steps[2] as { links: Record<string, string> }).links.bogusField;
   strictEqual(validateWorkflow(clean).length, 0);
+});
+
+check("sweep-76 workflow-replay: validateWorkflow accepts t-test, MLR and hierarchical-clustering graph links", () => {
+  const withLink = (field: string) => ({
+    id: "w1",
+    name: "W",
+    steps: [
+      { kind: "import", id: "imp", tableType: "xy" },
+      {
+        kind: "analyze",
+        id: "a1",
+        table: { source: "import-step", stepId: "imp" },
+        analysisType: "linear-regression",
+        params: {},
+      },
+      {
+        kind: "graph",
+        id: "g1",
+        table: { source: "import-step", stepId: "imp" },
+        graphType: "xy-scatter",
+        options: {},
+        links: { [field]: "a1" },
+      },
+    ],
+  });
+  for (const field of ["ttestAnalysisId", "mlrAnalysisId", "hclustAnalysisId"]) {
+    strictEqual(validateWorkflow(withLink(field)).length, 0, `${field} passes: ${JSON.stringify(validateWorkflow(withLink(field)))}`);
+  }
+});
+
+check("sweep-76 workflow-replay: validateWorkflow rejects fractional or NaN import-shape counts", () => {
+  const withShape = (expectedShape: Record<string, unknown>) => ({
+    id: "w1",
+    name: "W",
+    steps: [{ kind: "import", id: "imp", tableType: "xy", expectedShape }],
+  });
+  for (const bad of [{ columns: 2.5 }, { columns: NaN }]) {
+    const issues = validateWorkflow(withShape(bad));
+    ok(
+      issues.some((i) => i.path === "steps[0].expectedShape" && i.message.includes("columns count of at least 1")),
+      JSON.stringify(issues),
+    );
+  }
+  for (const bad of [{ columns: 2, rows: -1 }, { columns: 2, rows: 1.5 }, { columns: 2, rows: NaN }]) {
+    const issues = validateWorkflow(withShape(bad));
+    ok(
+      issues.some((i) => i.path === "steps[0].expectedShape" && i.message.includes("rows count of at least 0")),
+      JSON.stringify(issues),
+    );
+  }
+  strictEqual(validateWorkflow(withShape({ columns: 2 })).length, 0, "columns alone passes");
+  strictEqual(validateWorkflow(withShape({ columns: 2, rows: 0 })).length, 0, "an empty table (0 rows) passes");
+  strictEqual(validateWorkflow(withShape({ columns: 2, rows: 3 })).length, 0, "whole-number rows pass");
 });
 
 check("sweep-74 workflow-replay: validateWorkflow rejects a y binding whose index is fractional or negative", () => {
