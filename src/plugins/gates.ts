@@ -650,6 +650,159 @@ const JS_PATTERNS: JsPattern[] = [
   },
 ];
 
+/** Strip JS/TS string literals and comments from `code`, returning a
+ *  string of the SAME length with newlines preserved — so every match
+ *  index and reported line number is unchanged. A gate pattern can then
+ *  never match inside a string or a comment: a plugin that merely
+ *  MENTIONS a forbidden call in a message, a note, or a comment used to
+ *  fail the gate (the same defect class the R scan fixed in the 2.0.17
+ *  L6 follow-ups with `stripRStringsAndComments`).
+ *
+ *  This is an exact lexer for JS/TS lexical structure, not a regex:
+ *  `'...'` / `"..."` (with `\` escapes), template literals (`` `...` ``
+ *  — the literal text is blanked but `${...}` interpolations are lexed
+ *  as code, since an interpolation CAN call a forbidden function), and
+ *  `//` / `/* ... *\/` comments. One kind of string is NOT blanked,
+ *  because its content IS the check: a module specifier — the argument
+ *  of `require(...)` / `import(...)`, or after `from` — since the
+ *  child_process / fs / http / @tauri-apps/api patterns match the
+ *  specifier itself (mirroring how the R stripper preserves a dynamic
+ *  dispatcher's first argument). Everything else is replaced by spaces
+ *  (never newlines).
+ *
+ *  Regex literals are NOT stripped: telling `/` division from a regex
+ *  needs full expression context, so a regex that mentions a forbidden
+ *  call still trips — the same as before, never a new miss. */
+function stripJsStringsAndComments(code: string): string {
+  const chars = code.split("");
+  const n = chars.length;
+  const blank = (from: number, to: number): void => {
+    for (let i = from; i < to; i++) if (chars[i] !== "\n") chars[i] = " ";
+  };
+  // Is the string starting at `start` a module specifier — i.e. does the
+  // code before it end with `require(`, `from`, or `import` / `import(`?
+  const isModuleSpecifier = (start: number): boolean =>
+    /(?:^|[^A-Za-z0-9_$])(?:require\s*\(|from|import(?:\s*\()?)$/.test(code.slice(0, start).replace(/\s+$/, ""));
+  // A quoted string starting at `start`: blank it (unless it is a module
+  // specifier) and return the index just past its closing quote.
+  const scanString = (start: number): number => {
+    const quote = code[start];
+    let j = start + 1;
+    while (j < n) {
+      if (code[j] === "\\") {
+        j += 2;
+        continue;
+      }
+      if (code[j] === quote) break;
+      j++;
+    }
+    const end = j < n ? j + 1 : n;
+    if (!isModuleSpecifier(start)) blank(start, end);
+    return end;
+  };
+  // A template literal starting just after its opening backtick: blank
+  // the literal text, lex `${...}` interpolations as code, and return the
+  // index just past the closing backtick (or n at EOF).
+  const scanTemplate = (start: number): number => {
+    let j = start;
+    let litStart = start;
+    while (j < n) {
+      const c = code[j];
+      if (c === "\\") {
+        j += 2;
+        continue;
+      }
+      if (c === "`") {
+        blank(litStart, j);
+        return j + 1;
+      }
+      if (c === "$" && code[j + 1] === "{") {
+        blank(litStart, j);
+        j = scanInterpolation(j + 2);
+        litStart = j;
+        continue;
+      }
+      j++;
+    }
+    blank(litStart, n);
+    return n;
+  };
+  // Code inside a `${...}` interpolation starting at `start`: lex it the
+  // same way as top-level code (strings, comments and nested templates
+  // stripped) and return the index just past the matching `}`.
+  const scanInterpolation = (start: number): number => {
+    let j = start;
+    let depth = 1;
+    while (j < n) {
+      const c = code[j];
+      if (c === "{") {
+        depth++;
+        j++;
+        continue;
+      }
+      if (c === "}") {
+        depth--;
+        j++;
+        if (depth === 0) return j;
+        continue;
+      }
+      if (c === "/" && code[j + 1] === "/") {
+        const s = j;
+        while (j < n && code[j] !== "\n") j++;
+        blank(s, j);
+        continue;
+      }
+      if (c === "/" && code[j + 1] === "*") {
+        const s = j;
+        j += 2;
+        while (j < n && !(code[j] === "*" && code[j + 1] === "/")) j++;
+        if (j < n) j += 2;
+        blank(s, j);
+        continue;
+      }
+      if (c === '"' || c === "'") {
+        j = scanString(j);
+        continue;
+      }
+      if (c === "`") {
+        j = scanTemplate(j + 1);
+        continue;
+      }
+      j++;
+    }
+    return n;
+  };
+
+  let i = 0;
+  while (i < n) {
+    const c = code[i];
+    if (c === "/" && code[i + 1] === "/") {
+      const start = i;
+      while (i < n && code[i] !== "\n") i++;
+      blank(start, i);
+      continue;
+    }
+    if (c === "/" && code[i + 1] === "*") {
+      const start = i;
+      i += 2;
+      while (i < n && !(code[i] === "*" && code[i + 1] === "/")) i++;
+      if (i < n) i += 2;
+      blank(start, i);
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      i = scanString(i);
+      continue;
+    }
+    if (c === "`") {
+      i = scanTemplate(i + 1);
+      continue;
+    }
+    i++;
+  }
+  return chars.join("");
+}
+
 /** The forbidden-pattern findings in JS/TS plugin code (empty: clean).
  *  Network findings are errors when the `network` permission is not
  *  declared, warnings when it is (the grant still happens at enable). */
@@ -660,8 +813,13 @@ export function scanPluginJsCode(
 ): GateFinding[] {
   const findings: GateFinding[] = [];
   const networkDeclared = declaredPermissions.includes("network");
+  // Strings and comments are stripped first (same length, newlines
+  // preserved), so a plugin that merely mentions a forbidden call in a
+  // message or a note no longer fails the gate — the R scan does the
+  // same (stripRStringsAndComments).
+  const stripped = stripJsStringsAndComments(code);
   for (const { pattern, name, message, network } of JS_PATTERNS) {
-    const match = pattern.exec(code);
+    const match = pattern.exec(stripped);
     if (!match) continue;
     if (network) {
       findings.push({
