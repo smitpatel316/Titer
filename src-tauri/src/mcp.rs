@@ -253,8 +253,10 @@ struct McpInner {
     /// `isJobCancelled` check but before its publish would otherwise
     /// purge nothing, and the publish would resurrect the cancelled
     /// run's numbers. `mcp_publish_result` skips tombstoned pairs.
-    /// Cleared when a fresh run for the same analysis is enqueued
-    /// (`enqueue_job`) — a new run re-arms publishing — and with the
+    /// Cleared when a fresh run for the same analysis is claimed
+    /// (`take_jobs`) — a new run re-arms publishing only once the
+    /// dispatcher has it in hand, so a stale publish landing between
+    /// the re-enqueue and the claim is still dropped — and with the
     /// window (`drop_window`). Same key type as `results`.
     cancelled_results: HashSet<(String, String)>,
     /// Pending jobs, by id ("job-1", …): the dispatch queue (L0, GAP-1).
@@ -861,12 +863,10 @@ impl McpState {
                 finished_ts: None,
             };
             inner.jobs.insert(job.job_id.clone(), job.clone());
-            // A fresh run for an analysis re-arms publishing it: clear
-            // any tombstone a cancelled earlier run left, so the new
-            // run's outcome is not dropped with the old one's.
-            if let Some(analysis_id) = &job.analysis_id {
-                inner.cancelled_results.remove(&(project_id.to_string(), analysis_id.clone()));
-            }
+            // No tombstone clear here: a fresh run re-arms publishing
+            // only when it is claimed (`take_jobs`), so a stale publish
+            // from the cancelled run landing between this enqueue and
+            // the claim is still dropped by the tombstone.
             (job, inner.app.clone())
         };
         // Best-effort wake-up: a window that missed the event still gets
@@ -882,7 +882,12 @@ impl McpState {
     /// it has never been handed, in creation order. Each is marked
     /// `running` + `dispatched` here, so a second take — a re-mounted
     /// dispatcher, a repeated wake-up — returns nothing for it. A job
-    /// cancelled meanwhile is skipped: it never executes.
+    /// cancelled meanwhile is skipped: it never executes. Claiming a
+    /// fresh run for an analysis also re-arms publishing it (clears the
+    /// `cancelled_results` tombstone a cancelled earlier run left) —
+    /// the re-arm lives here, not in `enqueue_job`, so a stale publish
+    /// from the cancelled run landing between the re-enqueue and this
+    /// claim is still dropped.
     pub fn take_jobs(&self, window_label: &str) -> Vec<Job> {
         let mut inner = self.lock();
         let mut jobs: Vec<Job> = inner
@@ -899,6 +904,22 @@ impl McpState {
             job.status = JobStatus::Running;
             job.started_ts = Some(now);
             inner.dispatched.insert(job.job_id.clone());
+            // A fresh run for an analysis re-arms publishing it: clear
+            // any tombstone a cancelled earlier run left, so the new
+            // run's outcome is not dropped with the old one's. The
+            // re-arm happens here, at claim — not at enqueue: a stale
+            // publish from the cancelled run landing between the
+            // re-enqueue and this claim is still dropped by the
+            // tombstone, where an enqueue-time clear would have let it
+            // through as the new run's result. (The residual window — a
+            // stale publish landing after the claim but before the new
+            // run publishes — is inherent to a (project, analysis)-keyed
+            // tombstone: the claim is the last point the queue can tell
+            // the new run from the old one, and the new run's own
+            // publish overwrites anything that lands there.)
+            if let Some(analysis_id) = &job.analysis_id {
+                inner.cancelled_results.remove(&(job.project_id.clone(), analysis_id.clone()));
+            }
             if let Some(stored) = inner.jobs.get_mut(&job.job_id) {
                 stored.status = JobStatus::Running;
                 stored.started_ts = Some(now);
@@ -1007,7 +1028,8 @@ impl McpState {
                 // otherwise purge nothing, and the in-flight publish
                 // would resurrect the cancelled run's outcome.
                 // `mcp_publish_result` drops tombstoned publishes; a
-                // fresh run for the same analysis clears it on enqueue.
+                // fresh run for the same analysis clears it when the
+                // run is claimed (`take_jobs`), not on enqueue.
                 inner.cancelled_results.insert((project_id, analysis_id));
             }
             out
@@ -14801,6 +14823,57 @@ mod tests {
         let (reported, _) = state.cancel_job(&done.job_id).expect("cancel done");
         assert_eq!(reported.status, JobStatus::Done);
         assert!(state.lock().results.contains_key(&("project-1".to_string(), "a1".to_string())));
+    }
+
+    #[test]
+    fn job_tombstone_rearms_at_claim_not_enqueue() {
+        // sweep-76: the tombstone a cancelled run leaves must survive
+        // the re-enqueue and clear only when the fresh run is claimed
+        // (`take_jobs`). Pre-fix FAIL: `enqueue_job` cleared it, so a
+        // late `mcp_publish_result` from the cancelled run landing
+        // after the re-enqueue but before the claim passed the
+        // `:3128` check and was stored as the new run's result.
+        // Post-fix PASS: the tombstone is still armed after the
+        // enqueue, and only the claim re-arms publishing — and a
+        // claimed-then-cancelled fresh run re-tombstones via
+        // `cancel_job`, so its own late publish is dropped too.
+        let state = job_state();
+        let run = state
+            .enqueue_job(
+                "project-1",
+                "run-analysis",
+                json!({ "analysis_id": "a1" }),
+                json!({ "analysis_id": "a1", "analysis_type": "anova" }),
+            )
+            .expect("enqueue");
+        state.take_jobs("project-1");
+        state.cancel_job(&run.job_id).expect("cancel");
+        let key = ("project-1".to_string(), "a1".to_string());
+        assert!(state.lock().cancelled_results.contains(&key), "cancel must tombstone the pair");
+        // The re-enqueue must NOT re-arm publishing yet.
+        let rerun = state
+            .enqueue_job(
+                "project-1",
+                "run-analysis",
+                json!({ "analysis_id": "a1" }),
+                json!({ "analysis_id": "a1", "analysis_type": "anova" }),
+            )
+            .expect("re-enqueue");
+        assert!(
+            state.lock().cancelled_results.contains(&key),
+            "the tombstone must survive the re-enqueue: a stale publish landing now is still dropped"
+        );
+        // Only the claim re-arms it.
+        let taken = state.take_jobs("project-1");
+        assert_eq!(taken.len(), 1, "only the fresh run is claimable");
+        assert_eq!(taken[0].job_id, rerun.job_id);
+        assert!(
+            !state.lock().cancelled_results.contains(&key),
+            "claiming the fresh run must re-arm publishing"
+        );
+        // And a claimed-then-cancelled fresh run re-tombstones.
+        state.cancel_job(&rerun.job_id).expect("cancel rerun");
+        assert!(state.lock().cancelled_results.contains(&key), "cancelling the claimed rerun must re-tombstone the pair");
     }
 
     #[test]
