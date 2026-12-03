@@ -981,6 +981,9 @@ fn move_file_blocking(from: &str, to: &str) -> Result<(), String> {
         return Err("The file couldn't be found. It may have been moved or deleted.".into());
     }
     if to_path.exists() {
+        if is_case_only_rename(from_path, to_path)? {
+            return fs::rename(from_path, to_path).map_err(|e| e.to_string());
+        }
         return Err(collision_error(to_path));
     }
     if !extensions_match(from_path, to_path) {
@@ -1022,6 +1025,29 @@ fn move_file_blocking(from: &str, to: &str) -> Result<(), String> {
             fs::rename(from_path, to_path).map_err(|e| e.to_string())
         }
     }
+}
+
+/// On a case-insensitive volume the requested spelling resolves to the
+/// source, even though there is no separate destination directory entry.
+fn is_case_only_rename(from: &Path, to: &Path) -> Result<bool, String> {
+    let (Some(parent), Some(source), Some(destination)) =
+        (from.parent(), from.file_name(), to.file_name())
+    else {
+        return Ok(false);
+    };
+    if to.parent() != Some(parent) || source == destination || !source.eq_ignore_ascii_case(destination) {
+        return Ok(false);
+    }
+    let directory = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
+    let mut found_source = false;
+    for entry in fs::read_dir(directory).map_err(|e| e.to_string())? {
+        let name = entry.map_err(|e| e.to_string())?.file_name();
+        if name == destination {
+            return Ok(false);
+        }
+        found_source |= name == source;
+    }
+    Ok(found_source)
 }
 
 /// The "name is taken" error for a move destination, shared by every
@@ -3292,7 +3318,11 @@ mod tests {
         fs::write(&from, b"mine").expect("fixture");
         let to = dir.join("Data.hlx");
         move_file_blocking(&from.to_string_lossy(), &to.to_string_lossy()).expect("case change should work");
-        assert!(!from.exists(), "the old path must be gone");
+        let names: Vec<_> = fs::read_dir(&dir)
+            .expect("list renamed file")
+            .map(|entry| entry.expect("directory entry").file_name())
+            .collect();
+        assert_eq!(names, [to.file_name().expect("destination name")]);
         assert_eq!(fs::read(&to).expect("moved file"), b"mine", "content must survive the move");
         let _ = fs::remove_dir_all(&dir);
     }
