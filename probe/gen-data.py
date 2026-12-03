@@ -12,6 +12,8 @@ exactly, so the TS side sees the identical doubles):
   Y (slope 2, +0) — parallel, distinct intercepts; C = 3*x + 1000 + noise
   (slope 3) — slopes differ. The A-vs-B and A-vs-C pairs pin compare-slopes.
 
+Requires mpmath and SciPy.
+
 Writes:
 - <worktree>/tests/testdata/precision-1e13.json  (tables for reference.ts)
 - <worktree>/probe/expected-precision.json       (mpmath exact values)
@@ -22,6 +24,7 @@ import sys
 from pathlib import Path
 
 import mpmath as mp
+from scipy import stats
 
 mp.mp.dps = 50
 WT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(".")

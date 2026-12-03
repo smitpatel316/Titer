@@ -42548,6 +42548,16 @@ check("line-audit: date axes use the full extent of large traces", () => {
   deepStrictEqual(xaxis.tickvals, [0, 2, 4, 6, 8, 10]);
 });
 
+check("line-audit-next: import filter keeps different out-of-range numeric strings distinct", () => {
+  const choices = defaultImportChoices();
+  choices.filter.skipWhere = { col: 1, op: "=", value: "1e999" };
+  deepStrictEqual(applyImportFilter([["1e999"], ["2e999"], ["3"]], choices).rows, [["2e999"], ["3"]]);
+});
+
+check("line-audit-next: precision fixture generator imports the distribution functions it uses", () => {
+  ok(readFileSync("probe/gen-data.py", "utf8").includes("from scipy import stats"));
+});
+
 check("line-audit: transposing a large ragged import preserves its last values", () => {
   const rows = Array.from({ length: 200_000 }, () => ["1"]);
   rows[rows.length - 1] = ["2", "3"];
@@ -54196,6 +54206,19 @@ const xyTable = (name: string, xs: number[], ys: Record<string, number[]>): Merg
     columns: ["Title", "X", ...Object.keys(ys)],
     rows: xs.map((x, r) => [`r${r + 1}`, String(x), ...Object.values(ys).map((v) => String(v[r] ?? ""))]),
   },
+});
+
+check("line-audit-next: large multi-table XY graphs keep both sources", () => {
+  const xs = Array.from({ length: 200_000 }, (_, index) => index);
+  const primary = xyTable("Assay 1", xs, { A: xs });
+  const secondary = xyTable("Assay 2", [1, xs.length], { B: [42, 43] });
+  const { dataset, problem } = mergeGraphTables(primary, [secondary]);
+  strictEqual(problem, undefined);
+  strictEqual(dataset.titles.length, xs.length + 1);
+  strictEqual(dataset.titles[1], "r2");
+  strictEqual(dataset.titles.at(-1), "r2");
+  deepStrictEqual(dataset.columns[2].values, [42, 43]);
+  deepStrictEqual(dataset.columns[2].rows, [1, xs.length]);
 });
 
 check("48: merging two Column tables concatenates their series, qualified by table name", () => {

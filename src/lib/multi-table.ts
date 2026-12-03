@@ -232,12 +232,12 @@ export function mergeGraphTables(primary: MergeInput, extras: MergeInput[]): Mer
   }
 
   const columns: Column[] = [];
-  const titles: (string | null)[] = [];
+  let titles: (string | null)[] = [];
   if (hasXColumn(primary.tableType)) {
     // Union the X values (sorted, duplicates kept by occurrence), then
     // re-index every Y column onto them.
     const union = unionX([primaryDs, ...extraDs]);
-    titles.push(...union.titles);
+    titles = union.titles;
     columns.push(unionXColumn(primaryDs.columns[0]?.name ?? "X", union));
     for (let s = 0; s < [primaryDs, ...extraDs].length; s++) {
       const ds = [primaryDs, ...extraDs][s];
@@ -293,7 +293,6 @@ function firstTitleMismatch(
  *  it was typed as, and the row title where it first appears. */
 interface UnionX {
   /** The union's values, sorted ascending, duplicates kept by occurrence. */
-  keys: string[];
   values: number[];
   /** The cell text of each union value (the first source's spelling). */
   cells: (string | null)[];
@@ -303,45 +302,36 @@ interface UnionX {
 }
 
 function unionX(datasets: Dataset[]): UnionX {
-  // Per source: each X row's key is its value + its occurrence count, so a
-  // repeated X keeps every one of its rows distinct.
-  const perSource: { key: string; value: number; row: number }[][] = datasets.map((ds) => {
-    const x = ds.columns[0];
-    const seen = new Map<number, number>();
-    return (x?.byRow ?? []).flatMap((v, row) => {
-      if (v == null) return [];
-      const occ = seen.get(v) ?? 0;
-      seen.set(v, occ + 1);
-      return [{ key: `${v}#${occ}`, value: v, row }];
-    });
-  });
-  const keys = [...new Set(perSource.flatMap((rows) => rows.map((r) => r.key)))];
-  keys.sort((a, b) => {
-    const [va, oa] = a.split("#").map(Number);
-    const [vb, ob] = b.split("#").map(Number);
-    return va - vb || oa - ob;
-  });
-  const values = keys.map((k) => Number(k.split("#")[0]));
-  const cells = keys.map((k) => {
-    for (let s = 0; s < datasets.length; s++) {
-      const hit = perSource[s].find((r) => r.key === k);
-      if (hit) return datasets[s].columns[0]?.cells[hit.row] ?? null;
+  // Index each source row by its X and occurrence, keeping the first
+  // source's spelling and row title for a value shared by several tables.
+  const entries = new Map<string, { key: string; value: number; occurrence: number; cell: string | null; title: string | null }>();
+  const perSource = datasets.map((dataset) => {
+    const x = dataset.columns[0];
+    const occurrences = new Map<number, number>();
+    const rowKeys = new Map<number, string>();
+    if (!x) return rowKeys;
+    for (const [row, value] of x.byRow.entries()) {
+      if (value == null) continue;
+      const occurrence = occurrences.get(value) ?? 0;
+      occurrences.set(value, occurrence + 1);
+      const key = `${value}#${occurrence}`;
+      rowKeys.set(row, key);
+      if (!entries.has(key)) {
+        entries.set(key, {
+          key, value, occurrence, cell: x.cells[row] ?? null, title: dataset.titles[row] ?? null,
+        });
+      }
     }
-    return null;
+    return rowKeys;
   });
-  const titles = keys.map((k) => {
-    for (let s = 0; s < datasets.length; s++) {
-      const hit = perSource[s].find((r) => r.key === k);
-      if (hit) return datasets[s].titles[hit.row] ?? null;
-    }
-    return null;
-  });
-  const rowsOf = perSource.map((rows) => {
-    const map = new Map<number, number>();
-    for (const r of rows) map.set(r.row, keys.indexOf(r.key));
-    return map;
-  });
-  return { keys, values, cells, titles, rowsOf };
+  const sorted = [...entries.values()].sort((a, b) => a.value - b.value || a.occurrence - b.occurrence);
+  const rowForKey = new Map(sorted.map(({ key }, row) => [key, row]));
+  return {
+    values: sorted.map((entry) => entry.value),
+    cells: sorted.map((entry) => entry.cell),
+    titles: sorted.map((entry) => entry.title),
+    rowsOf: perSource.map((rows) => new Map([...rows].map(([row, key]) => [row, rowForKey.get(key)!]))),
+  };
 }
 
 function unionXColumn(name: string, union: UnionX): Column {
@@ -357,8 +347,8 @@ function reindexedColumnAt(
   tableName: string,
   isPrimary: boolean,
 ): Column {
-  const cells: (string | null)[] = new Array(union.keys.length).fill(null);
-  const byRow: (number | null)[] = new Array(union.keys.length).fill(null);
+  const cells: (string | null)[] = new Array(union.values.length).fill(null);
+  const byRow: (number | null)[] = new Array(union.values.length).fill(null);
   const rowsOf = union.rowsOf[sourceIndex];
   for (const r of col.rows) {
     const merged = rowsOf.get(r);

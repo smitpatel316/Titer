@@ -50,6 +50,7 @@ import { detectDelimiter, parseDelimited } from "./tabular-import";
 import { applyFlowJoToRows, type FlowJoColumnRole, type FlowJoLayout } from "./flowjo-table";
 import { fileTitle } from "./paths";
 import { newConstantId } from "./info-sheets";
+import { parseCell } from "./numeric";
 import type { InfoSheetData } from "../store/types";
 
 /** The five tabs, in Prism's order. */
@@ -388,15 +389,12 @@ export function mergeImportedInfo(
 
 // ── Filter ───────────────────────────────────────────────────────────────
 
-const NUMERIC = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
-const asNumber = (s: string): number | null => (NUMERIC.test(s.trim()) ? Number(s.trim()) : null);
-
 /** Whether `cell` satisfies a skip condition: numbers compare as numbers,
  *  anything else as text ("=" is equality; ">" / "<" fall back to
  *  lexicographic order). */
 function satisfies(cell: string, cond: ImportSkipCondition): boolean {
-  const cellNum = asNumber(cell);
-  const valueNum = asNumber(cond.value);
+  const cellNum = parseCell(cell);
+  const valueNum = parseCell(cond.value);
   if (cellNum !== null && valueNum !== null) {
     if (cond.op === ">") return cellNum > valueNum;
     if (cond.op === "<") return cellNum < valueNum;
