@@ -40267,6 +40267,79 @@ check("the daily update check marks the day only after the check settles", async
   }
 });
 
+// ── Dec 3 2026: the daily update throttle was version-blind ─────────
+// A check that offered 2.0.18 and was dismissed stamped the day, and the
+// 2.0.19/2.0.20 releases inside the next 24 h never prompted at launch
+// (Smit had to check manually). The throttle now records the version it
+// surfaced and re-checks when the channel names a newer one.
+
+check("version-aware throttle: a completed check records the version it surfaced", async () => {
+  const noted: string[] = [];
+  const makeDeps = (manifest: ChannelManifest, current: string): UpdateDeps => {
+    const deps: UpdateDeps = {
+      isNative: true,
+      isMacOs: () => true,
+      appVersion: async () => current,
+      fetchChannelManifest: async () => manifest,
+      lastChannelFetchError: () => null,
+      latestVersion: async () => manifest.version,
+      // Dismissed: the offer was made and refused.
+      askToUpdate: async () => false,
+      askToDownloadManually: async () => false,
+      askToRetryUpdate: async () => false,
+      downloadUpdate: async () => "/tmp/Titer-update.zip",
+      applyUpdate: async () => "/tmp/Titer-update.zip",
+      openLink: () => undefined,
+      alert: async () => undefined,
+      quitApp: async () => undefined,
+    };
+    // The seam the fix records through. Assigned through a cast so the
+    // pin still compiles (and fails behaviourally, not at build time)
+    // against the pre-fix code, which has no such seam.
+    (deps as unknown as { noteOfferedVersion?: (v: string) => void }).noteOfferedVersion = (v) => void noted.push(v);
+    return deps;
+  };
+  // A dismissed offer is recorded: 2.0.17 is offered 2.0.20, says no.
+  strictEqual(await checkForUpdates(true, makeDeps({ version: "2.0.20" }, "2.0.17")), true);
+  deepStrictEqual(noted, ["2.0.20"], "a dismissed offer is recorded");
+  // An up-to-date check records the manifest's latest too, so a release
+  // inside the next 24 h still prompts.
+  noted.length = 0;
+  strictEqual(await checkForUpdates(true, makeDeps({ version: "2.0.20" }, "2.0.20")), true);
+  deepStrictEqual(noted, ["2.0.20"], "an up-to-date check records the latest seen");
+});
+
+check("version-aware throttle: the same offered version stays throttled, a newer one prompts inside 24h", async () => {
+  const stored: Record<string, string> = {};
+  const storage = {
+    getItem: (k: string) => stored[k] ?? null,
+    setItem: (k: string, v: string) => void (stored[k] = v),
+  };
+  Object.assign(globalThis, { localStorage: storage });
+  try {
+    // A check completed today and offered 2.0.18 (dismissed).
+    stored["titer.updatesCheckedAt"] = String(Date.now());
+    stored["titer.updatesOfferedVersion"] = JSON.stringify("2.0.18");
+    // The channel still names 2.0.18: the daily check does not run again.
+    let ran = false;
+    await checkForUpdatesDaily(
+      () => ((ran = true), Promise.resolve(true)),
+      async () => ({ version: "2.0.18" }),
+    );
+    strictEqual(ran, false, "the same version within 24h stays throttled");
+    // The channel now names 2.0.20: the daily check runs again and
+    // offers it — the Dec 3 2026 case (2.0.19/2.0.20 inside the window).
+    ran = false;
+    await checkForUpdatesDaily(
+      () => ((ran = true), Promise.resolve(true)),
+      async () => ({ version: "2.0.20" }),
+    );
+    strictEqual(ran, true, "a newer version bypasses the 24h throttle");
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+});
+
 check("the channel manifest is fetched through the shell, the GitHub fallback through the timed fetch", () => {
   const version = readFileSync(fileURLToPath(new URL("../src/lib/version.ts", import.meta.url)), "utf8");
   const channel = readFileSync(fileURLToPath(new URL("../src/lib/channel.ts", import.meta.url)), "utf8");

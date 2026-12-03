@@ -149,12 +149,20 @@ export async function fetchChannelManifest(
  *  sniff is only the default for callers with no platform of their own —
  *  `checkForUpdates` passes `deps.isMacOs()`, so a Mac build offers the
  *  Mac platform block even where the webview UA says otherwise. */
+/** The newest version the manifest names for this platform: the platform
+ *  block's latestVersion, else the manifest's top-level version. Shared
+ *  by decideUpdate and the version-aware daily throttle (updates.ts). */
+export function latestManifestVersion(manifest: ChannelManifest, isMac: boolean): string {
+  const platform = isMac ? manifest.startup?.platforms?.mac : manifest.startup?.platforms?.linux;
+  return platform?.latestVersion ?? manifest.version;
+}
+
 export function decideUpdate(current: string, manifest: ChannelManifest, isMac: boolean = isMacOs()): UpdateState {
   if (manifest.startup?.enabled === false) {
     return { kind: "disabled", message: manifest.startup.disabledMessage ?? "Titer updates are paused right now." };
   }
   const platform = isMac ? manifest.startup?.platforms?.mac : manifest.startup?.platforms?.linux;
-  const latest = platform?.latestVersion ?? manifest.version;
+  const latest = latestManifestVersion(manifest, isMac);
   if (!isNewer(latest, current)) return { kind: "quiet" };
   const min = platform?.minVersion ?? "0.0.0";
   if (isNewer(min, current)) return { kind: "forced", version: latest };
