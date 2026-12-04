@@ -3,17 +3,16 @@
 // Claude Desktop (and any stdio MCP client) launches this binary as a
 // subprocess and speaks newline-delimited JSON-RPC 2.0 over stdin/stdout.
 // Titer's MCP server speaks Streamable HTTP on 127.0.0.1 (see
-// docs/mcp-server-contract.md, owned by the v3/mcp-server lane). This bridge
+// `src-tauri/src/mcp.rs`). This bridge
 // translates between the two transports and nothing else: it forwards each
 // JSON-RPC message verbatim as one HTTP POST, and turns the HTTP reply back
 // into one JSON-RPC message per line on stdout. It never interprets tool
 // calls, results, or prompts, and it never touches the network beyond
 // loopback.
 //
-// Token discovery (the decision — see docs/stdio-bridge.md §2 for the full
-// reasoning): the app writes a discovery file, `<app_data_dir>/mcp/discovery.json`
-// (`{"endpoint", "token", "protocol_versions", ...}` — see
-// docs/mcp-server-contract.md §2, owned by the v3/mcp-server lane), atomically
+// Token discovery (the decision): the app writes a discovery file,
+// `<app_data_dir>/mcp/discovery.json`
+// (`{"endpoint", "token", "protocol_versions", ...}`), atomically
 // with mode 0600, when the user turns on AI connections in Settings; the
 // bridge reads it at startup. No token is ever baked into the .mcpb bundle or
 // into any AI client's config. `TITER_MCP_URL` / `TITER_MCP_TOKEN` /
@@ -53,8 +52,6 @@
 //
 // BUILD STATUS: built + verified in the v3/claude-desktop lane (cargo test,
 // smoke test against a contract-faithful fake server, mcpb validate/pack).
-// See docs/stdio-bridge.md §6 and
-// ~/workspace/.helix-mcp-claude-desktop/investigations.md.
 
 use reqwest::blocking::Client;
 use serde::Deserialize;
@@ -73,8 +70,7 @@ const APP_IDENTIFIER: &str = "net.smitpatel.helix";
 
 /// Name of the discovery-file directory inside the app-data directory, and
 /// of the file itself. Written by the app (v3/mcp-server lane); read by this
-/// bridge. Contract pinned in docs/mcp-server-contract.md §2 (the file is
-/// `<app_data>/mcp/discovery.json`). The `mcp/` subdir also holds the token
+/// bridge. The file is `<app_data>/mcp/discovery.json`. The `mcp/` subdir also holds the token
 /// file and the Activity log — all of them owner-only.
 const DISCOVERY_DIR: &str = "mcp";
 const DISCOVERY_FILE: &str = "discovery.json";
@@ -932,8 +928,8 @@ mod tests {
 
     #[test]
     fn discovery_parses_contract_shape() {
-        // The shape the server actually writes (docs/mcp-server-contract.md
-        // §2): <app_data>/mcp/discovery.json with `endpoint` +
+        // The shape the server actually writes:
+        // <app_data>/mcp/discovery.json with `endpoint` +
         // `protocol_versions`. The port below is arbitrary test data — the
         // real port always comes from the discovery file, never from a
         // constant in this crate.

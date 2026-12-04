@@ -2,7 +2,7 @@
 // decision logic for the save prompt, kept out of the React hook so it can
 // be tested headlessly.
 //
-// Rule (f.4, also in docs/open-format-nudge.md): prompt once per project;
+// Rule (f.4): prompt once per project;
 // respect "don't ask again" (stored in app settings — localStorage here,
 // never in the `.hlx` file); Prism save always one click away; no nagging,
 // no guilt copy. The prompt never blocks saving: Esc / Cancel still saves

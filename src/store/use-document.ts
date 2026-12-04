@@ -293,7 +293,7 @@ export function useDocument() {
   React.useEffect(() => report(), [title, filePath, remote, isDirty, blank]);
 
   // ── Open-format nudge (f) ─────────────────────────────────────────────
-  // The rule lives in docs/open-format-nudge.md: prompt once per project
+  // The rule (f.4): prompt once per project
   // when a Prism-origin project is saved; respect "don't ask again" (app
   // settings, never the file); Prism save always one click away.
   // `prismOrigin` is set by either Prism import and cleared when a `.hlx`

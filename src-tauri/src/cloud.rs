@@ -1,6 +1,4 @@
 // Cloud storage — the shared layer (v2 backlog item 75, Box first).
-// See docs/cloud-storage-box.md for the design, the Box PKCE verdict, and
-// what is still pending (build verification, manual provider checks).
 //
 // Rules this module enforces:
 // - All provider HTTP happens here, in Rust, never in the webview: the CSP
