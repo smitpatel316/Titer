@@ -19983,6 +19983,41 @@ check("seq 388 derived quantities name their source parameters", () => {
   deepStrictEqual(src(modelSpec("agonist-3pl-normalized-logx"), "Span"), []);
 });
 
+// Sweep cycle 77: two fitProblem gaps — a fixed Y0 with the earliest X at
+// 0 leaves K unbounded, and a fixed zero Hill slope with a fixed midpoint
+// leaves the two plateaus unidentifiable. Both used to report no problem.
+check("sweep-77 fitProblem flags fixed-Y0 decay at X = 0 and zero-slope plateaus", () => {
+  const decay = modelSpec("one-phase-decay").fitProblem!;
+  // Bug 1a: fixed Y0 with the earliest X at 0 — the curve equals Y0 at
+  // X = 0 for every K, so with the later responses at the plateau the
+  // error falls monotonically as K → ∞: no finite minimizer exists.
+  const noFiniteK = decay([0, 1, 2], [50, 5, 5], { fixed: { Y0: 50, Plateau: 5 } });
+  ok(noFiniteK?.includes("No finite decay rate"), `fixed-Y0 decay at X = 0 must report no finite K, got ${noFiniteK}`);
+  // Bug 1b: a single distinct X — Y0 and K trade off exactly.
+  const oneX = decay([1, 1, 1], [50, 50, 50], { fixed: { Plateau: 5 } });
+  ok(oneX?.includes("All X values are equal"), `single-X decay must report K unestimable, got ${oneX}`);
+  // Guards: a fixed Y0 still pins K when the earliest X is above 0, and
+  // a bounded Y0 keeps the old bail.
+  strictEqual(decay([1, 2, 3], [50, 5, 5], { fixed: { Y0: 50, Plateau: 5 } }), undefined);
+  strictEqual(decay([0, 1, 2], [50, 5, 5], { fixed: { Plateau: 5 }, bounds: { Y0: [0, 100] } }), undefined);
+  // Bug 2: fixed Hill slope 0 with a fixed midpoint and both plateaus
+  // free — the curve is the constant (Bottom+Top)/2, so the plateaus are
+  // not separately identifiable.
+  const sigmoid = modelSpec("sigmoidal-4pl-logx").fitProblem!;
+  const flat = sigmoid([0, 1, 2, 3], [10, 20, 30, 40], { fixed: { HillSlope: 0, LogEC50: 0 } });
+  ok(flat?.includes("cannot be determined separately"), `zero-slope 4PL with fixed midpoint must report the plateaus, got ${flat}`);
+  // Guards: a free midpoint is already reported by the existing path, and
+  // one fixed plateau leaves the other identifiable from the constant.
+  ok(
+    sigmoid([0, 1, 2, 3], [10, 20, 30, 40], { fixed: { HillSlope: 0 } })?.includes("cannot determine a midpoint"),
+    "free-midpoint zero slope must keep the midpoint message",
+  );
+  strictEqual(
+    sigmoid([0, 1, 2, 3], [10, 20, 30, 40], { fixed: { HillSlope: 0, LogEC50: 0, Top: 100 } }),
+    undefined,
+  );
+});
+
 check("seq 388 a derived row is flagged with its unstable sources", () => {
   const coef = (term: string): RegressionCoefficient => ({ term, estimate: 1, stdError: 1, t: 1, p: 0.5, low: 0, high: 2 });
   // LogEC50 badly scaled (cond 1e9): unstable; Top is not.
