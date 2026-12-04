@@ -12,7 +12,7 @@
 // R's `p.adjust` has no Holm–Šídák or BKY method).
 import type { AnalysisOutcome, Column, ComparedCell, MultipleTTestsParams } from "../types";
 import { MULTIPLE_T_TEST_CORRECTIONS } from "../types";
-import { adjustPValues, describe, rBool, rVec } from "../column/base";
+import { adjustBkyQValues, adjustPValues, describe, rBool, rVec } from "../column/base";
 import { evalNamedVector } from "../webr";
 import { groupRows, pairedGroupRows, rowName } from "./base";
 
@@ -65,17 +65,22 @@ const DEFAULTS: MultipleTTestsParams = {
  *    (`adjustPValues`); bonferroni: `min(1, m·p)`; holm: step-down
  *    `max over j ≤ i of (m−j+1)·p_(j)`; fdr (BH): `min over k ≥ i of
  *    p_(k)·m/k`; fdr-by: BH times the harmonic number H_m.
- *  - fdr-bky (Benjamini–Krieger–Yekutieli two-stage, at FDR level α = Q/100):
- *    stage 1 runs BH at α/(1+α) and counts its rejections r1; stage 2 runs
- *    BH at α·m/(m−r1). As adjusted P values: r1 = 0 rejects nothing, so the
- *    BH values are scaled up by (1+α) (nothing can clear α); 0 < r1 < m
- *    scales them by (m−r1)/m — flagging by adjusted P ≤ α is then exactly
- *    the stage-2 rejection; r1 = m rejects everything, so the BH values
- *    stand (all already clear α). */
+ *  - fdr-bky (Benjamini–Krieger–Yekutieli two-stage): the q-value is the
+ *    smallest level Q at which the two-stage procedure rejects the row —
+ *    the shared inversion (stage 1 rejects r at Q ≥ s_r/(1−s_r), where
+ *    s_r is the BH-adjusted P at rank r; stage 2 then needs p_(i)/i scaled
+ *    by max(m−r, 1), also converted to Q units) — so flagging by q ≤ Q is
+ *    exactly the stage-2 rejection at every Q, and the value does not
+ *    depend on the Q it is compared against. (The old form scaled the BH
+ *    values by (m−r1)/m and claimed flagging by adjusted P ≤ α was exactly
+ *    the stage-2 rejection — false: e.g. p = [0.01, 0.0325, 0.5, 0.5] at
+ *    Q = 5% was flagged a discovery, but stage 2 needs p_(2) ≤ 0.03175.) */
 export function adjustMultipleTTestPValues(
   ps: (number | null)[],
   correction: MultipleTTestCorrection,
-  q?: number,
+  // Unused: a BKY q-value is defined without a level (see the docstring
+  // above) — kept in the signature for the callers that pass the analysis Q.
+  _q?: number,
 ): (number | null)[] {
   // m is the count of non-null P values (R's p.adjust drops NAs).
   const m = ps.filter((p) => p != null).length;
@@ -89,7 +94,13 @@ export function adjustMultipleTTestPValues(
   const indexed = ps.map((p, i) => [p, i] as const).filter(([p]) => p != null);
   const sorted = [...indexed].sort((a, b) => a[0]! - b[0]!);
   const adjusted = new Map<number, number>();
-  if (correction === "holm") {
+  if (correction === "fdr-bky") {
+    // BKY q-values: the shared inversion of the two-stage procedure — a
+    // q-value, not a BH value scaled by the stage-1 outcome.
+    adjustBkyQValues(ps).forEach((v, i) => {
+      if (v != null) adjusted.set(i, v);
+    });
+  } else if (correction === "holm") {
     // Step-down: the i-th smallest P (i = 1…m) takes the max over j ≤ i.
     let runningMax = 0;
     sorted.forEach(([p, i], rank) => {
@@ -97,7 +108,7 @@ export function adjustMultipleTTestPValues(
       adjusted.set(i, runningMax);
     });
   } else {
-    // BH first (fdr, fdr-bky, fdr-by all start here): the i-th smallest P
+    // BH first (fdr, fdr-by start here): the i-th smallest P
     // takes the min over k ≥ i of p_(k)·m/k — walk down from the largest.
     const bh = new Map<number, number>();
     let runningMin = 1;
@@ -111,11 +122,6 @@ export function adjustMultipleTTestPValues(
     } else if (correction === "fdr-by") {
       const harmonic = Array.from({ length: m }, (_, i) => 1 / (i + 1)).reduce((a, b) => a + b, 0);
       for (const [i, v] of bh) adjusted.set(i, Math.min(1, v * harmonic));
-    } else {
-      const alpha = fdrQ(q) / 100;
-      const r1 = [...bh.values()].filter((v) => v <= alpha / (1 + alpha)).length;
-      const factor = r1 === 0 ? 1 + alpha : r1 === m ? 1 : (m - r1) / m;
-      for (const [i, v] of bh) adjusted.set(i, Math.min(1, v * factor));
     }
   }
   return ps.map((p, i) => (p == null ? null : adjusted.get(i) ?? null));
