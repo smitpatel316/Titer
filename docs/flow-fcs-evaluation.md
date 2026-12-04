@@ -223,6 +223,21 @@ returned `open_all` datasets=1. The walk is source-plausible but
 list and must re-run the harness against it before relying on
 `open_all`.
 
+**Addendum (2026-12-04, Titer seq 426 slice 1): the shopping-list item is
+closed.** A real multi-dataset file now exists in the repo —
+`tests/testdata/fcs/f1c-multi-dataset.fcs` (2 datasets chained by
+`$NEXTDATA`; dataset 2: `$PAR` 2, `$TOT` 3, events (7,9), (14,18),
+(21,27)) — and the import path takes a `dataset` index (default 0,
+`Fcs::open`; > 0, `Fcs::open_all`) through `read_fcs_sample` /
+`import_fcs_file` / `flow_import_fcs` / `titer_import_fcs` and the MCP
+`import-fcs` job. Dataset 1 imports as its own sample
+(`fcs-f1c-multi-dataset-ds2`, columns [7,14,21]/[9,18,27]); an
+out-of-range index is a clear error naming the count. Verified by
+`cargo test --locked` (321 passed, 0 failed, XPS) and the `flow-f1c-ds`
+pin in `tests/checks.ts`. The `coulter.lmd` `$NEXTDATA` walk itself is
+still unproven (that file fails before the walk, as above) — but
+`open_all` is now empirically exercised on a real chained file.
+
 ### 5. Non-conformant files — MIXED: tolerant where it warns, unsafe where it trusts
 The reader is built for the 211,359-file reality: TEXT parsing has a
 C1 fallback that re-parses with `Escaping::None` when an empty keyword
