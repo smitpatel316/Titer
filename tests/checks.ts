@@ -7403,6 +7403,69 @@ check("info-constant hooks resolve in nonlinear-regression params (R3 #22f)", ()
   ok("error" in bad && bad.error.includes("No info constant"), "missing hook errors, never guesses");
 });
 
+// Sweep 77: a both-blank hooked bound is unbounded, not [null, null] —
+// the fit runner rejects [null, null] ("needs a finite lower or upper
+// bound") and project-file validation drops the pair, so
+// resolveAnalysisParams omits the term, as the wizard omits a both-blank
+// numeric bound. A single-sided blank still resolves to a one-sided pair.
+check("info-constant hooks: both-blank bound is omitted, one-sided blank kept (sweep 77)", () => {
+  const nodes: Record<string, ProjectNode> = {
+    i1: {
+      id: "i1",
+      type: "info",
+      name: "Project info",
+      parentId: null,
+      info: {
+        constants: [
+          { id: "c2", name: "Lo", value: "0" },
+          { id: "c3", name: "Hi", value: "2" },
+        ],
+        notes: "",
+        linkedTableId: null,
+      },
+    },
+  };
+  const sheets = infoSheetsOf(nodes, ["i1"]);
+  const bothBlank = resolveAnalysisParams(
+    { model: "sigmoidal-4pl-logx", boundsConstants: { HillSlope: ["", ""] } },
+    "nonlinear-regression",
+    sheets,
+  );
+  ok(!("error" in bothBlank), "both-blank bound resolves without error");
+  if ("params" in bothBlank) {
+    const bounds = (bothBlank.params as { bounds?: Record<string, [number | null, number | null]> }).bounds;
+    ok(!bounds || !("HillSlope" in bounds), "both-blank term is omitted from bounds, never [null, null]");
+  }
+  // A stale numeric entry for the same term is cleared, not kept.
+  const stale = resolveAnalysisParams(
+    {
+      model: "sigmoidal-4pl-logx",
+      bounds: { HillSlope: [null, null] },
+      boundsConstants: { HillSlope: ["", ""] },
+    },
+    "nonlinear-regression",
+    sheets,
+  );
+  ok(!("error" in stale), "stale-entry case resolves without error");
+  if ("params" in stale) {
+    const bounds = (stale.params as { bounds?: Record<string, [number | null, number | null]> }).bounds;
+    ok(!bounds || !("HillSlope" in bounds), "stale [null, null] entry is dropped");
+  }
+  // Single-sided blanks still resolve to one-sided bounds.
+  const oneSided = resolveAnalysisParams(
+    { model: "sigmoidal-4pl-logx", boundsConstants: { HillSlope: ["", "Hi"] } },
+    "nonlinear-regression",
+    sheets,
+  );
+  ok(!("error" in oneSided), "one-sided blank resolves without error");
+  if ("params" in oneSided) {
+    deepStrictEqual(
+      (oneSided.params as { bounds?: Record<string, [number | null, number | null]> }).bounds?.HillSlope,
+      [null, 2],
+    );
+  }
+});
+
 // R3 #22g: transform constants (remove-baseline, normalize) resolve hooks.
 check("info-constant hooks resolve in transform constants (R3 #22g)", () => {
   const nodes: Record<string, ProjectNode> = {
