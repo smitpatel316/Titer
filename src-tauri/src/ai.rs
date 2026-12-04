@@ -289,7 +289,7 @@ impl StoredHostedConnection {
 }
 
 fn decode_stored_connection(raw: &str) -> Option<StoredHostedConnection> {
-    let record: StoredHostedConnection = serde_json::from_str(raw).ok()?;
+    let mut record: StoredHostedConnection = serde_json::from_str(raw).ok()?;
     let endpoint = record.resolved_endpoint().ok()?;
     if record.version != 1
         || record.provider == AiProvider::Ollama
@@ -297,11 +297,28 @@ fn decode_stored_connection(raw: &str) -> Option<StoredHostedConnection> {
         || record.api_key.len() > 4096
         || record.api_key.chars().any(char::is_whitespace)
         || record.endpoint != endpoint_for_frontend(record.provider, &endpoint)
-        || record.models.is_empty()
-        || !record.models.iter().all(|model| record.provider.is_text_model(model))
-        || record.model.as_ref().is_some_and(|model| !record.models.contains(model))
     {
         return None;
+    }
+    // Lenient model list (persist across updates, Smit Dec 4): the
+    // stored list is a snapshot of the provider's live catalog at
+    // connect time, and the text-model rules change between versions
+    // (2.0.18 admitted `:free` ids only; 2.0.20 widened OpenRouter to
+    // any `vendor/model` and added "realtime" to the blocklist). One
+    // stale entry used to discard the whole record — key included —
+    // so the first launch after an update silently lost a configured
+    // connection. Drop entries that no longer validate instead; the
+    // key, provider and consent survive, and the selected model drops
+    // to "none selected" when it is no longer listed rather than
+    // discarding the record. Only a record with no usable model left
+    // at all is still discarded (the next connect overwrites it).
+    let provider = record.provider;
+    record.models.retain(|model| provider.is_text_model(model));
+    if record.models.is_empty() {
+        return None;
+    }
+    if record.model.as_ref().is_some_and(|model| !record.models.contains(model)) {
+        record.model = None;
     }
     Some(record)
 }
@@ -1222,10 +1239,14 @@ mod tests {
         paid.models = vec!["vendor/model".into()];
         assert!(decode_stored_connection(&encode_stored_connection(&paid)).is_some());
 
-        // A model outside the stored model list is stale, not valid.
+        // A selected model outside the stored model list drops to
+        // "none selected" instead of discarding the record (persist
+        // across updates): the key, provider and consent survive.
         let mut stale = stored_openrouter();
         stale.model = Some("other/model:free".into());
-        assert!(decode_stored_connection(&encode_stored_connection(&stale)).is_none());
+        let decoded = decode_stored_connection(&encode_stored_connection(&stale)).expect("stale selection keeps the record");
+        assert_eq!(decoded.model, None);
+        assert_eq!(decoded.api_key, "test-only-key");
 
         // Ollama is never a hosted connection; a blank or whitespace
         // key, an empty model list, a wrong version, and malformed
@@ -1253,5 +1274,40 @@ mod tests {
         let decoded = decode_stored_connection(&encode_stored_connection(&no_consent)).expect("valid record");
         assert!(!decoded.allow_hosted);
         assert_eq!(decoded.model, None);
+    }
+
+    #[test]
+    fn stored_connection_survives_stale_model_entries() {
+        // Persist across updates (Smit, Dec 4): a stored catalog
+        // snapshot from an older version can hold entries the current
+        // text-model rules reject — a renamed/retired model, or one
+        // carrying a newly-blocked fragment ("realtime" joined the
+        // blocklist in 2.0.20). Pre-fix FAIL: the old all-or-nothing
+        // decode returned None for the whole record, so the first
+        // launch after the update silently lost the saved key and
+        // connection. The stale entries drop; the key, provider,
+        // consent and the still-valid selected model survive.
+        let mut snapshot = stored_openrouter();
+        snapshot.models = vec![
+            "openrouter/free".into(),
+            "vendor/realtime-model:free".into(),
+            "vendor/model:free".into(),
+        ];
+        snapshot.model = Some("openrouter/free".into());
+        let decoded = decode_stored_connection(&encode_stored_connection(&snapshot))
+            .expect("one stale entry must not discard the record");
+        assert_eq!(decoded.api_key, "test-only-key");
+        assert_eq!(decoded.provider, AiProvider::OpenRouter);
+        assert!(decoded.allow_hosted);
+        assert_eq!(decoded.models, vec!["openrouter/free".to_string(), "vendor/model:free".to_string()]);
+        assert_eq!(decoded.model, Some("openrouter/free".to_string()));
+
+        // When every stored model is stale, there is nothing to
+        // restore — the record is still discarded, and the next
+        // connect overwrites it.
+        let mut all_stale = stored_openrouter();
+        all_stale.models = vec!["vendor/realtime-model:free".into()];
+        all_stale.model = Some("vendor/realtime-model:free".into());
+        assert!(decode_stored_connection(&encode_stored_connection(&all_stale)).is_none());
     }
 }
