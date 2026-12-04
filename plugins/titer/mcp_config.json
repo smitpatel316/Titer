@@ -22,13 +22,11 @@
       "variables": [
         {
           "description": "The endpoint shown in Titer → Settings → AI connections while the server is on (usually http://127.0.0.1:18741/mcp). Copy it from Settings — do not guess the port.",
-          "link": "https://github.com/smitpatel316/Titer/blob/main/docs/antigravity.md",
           "name": "TITER_MCP_URL",
           "title": "Titer MCP endpoint"
         },
         {
           "description": "The local token shown in Titer → Settings → AI connections (Show → Copy). It stays valid until you regenerate it in Settings. Keep it private — never share it or commit it.",
-          "link": "https://github.com/smitpatel316/Titer/blob/main/docs/antigravity.md",
           "name": "TITER_MCP_TOKEN",
           "title": "Titer local token"
         }

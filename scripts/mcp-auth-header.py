@@ -11,7 +11,7 @@ unlike `bearer_token_env_var` it survives Titer's token rotation (a fresh
 token is generated only by Regenerate in Settings, while the server is
 stopped; re-enabling reuses the stored token). Stdlib only.
 
-Usage (see docs/codex.md):
+Usage:
 
     http_headers_helper = "python3 /path/to/titer/scripts/mcp-auth-header.py"
 

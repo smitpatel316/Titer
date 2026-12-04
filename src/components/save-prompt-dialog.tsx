@@ -3,7 +3,7 @@
 // open `.hlx` format (recommended), or save as Prism format (`.prism` for
 // Prism 10, `.pzfx` for Prism 5–9) — with a "remember my choice" checkbox.
 // The prompt never blocks saving: Esc / Cancel still saves in the current
-// format. The rule it follows lives in docs/open-format-nudge.md (f.4):
+// format. The rule it follows (f.4):
 // prompt once per project, respect "don't ask again" (app settings, never
 // the file), Prism save always one click away, no nagging, no guilt copy.
 import * as React from "react";
