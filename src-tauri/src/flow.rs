@@ -1420,6 +1420,7 @@ mod tests {
             &fixture("int-10_events_6_parameters.fcs"),
             Some("my-custom-sample".to_string()),
             Some("My Sample".to_string()),
+            0,
             &store,
         )
         .expect("the smoke fixture must import with an override");
@@ -1433,6 +1434,7 @@ mod tests {
             &fixture("int-10_events_6_parameters.fcs"),
             Some("   ".to_string()),
             None,
+            0,
             &blank,
         )
         .expect("the smoke fixture must import with a blank override");
