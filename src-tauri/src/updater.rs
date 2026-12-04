@@ -138,10 +138,17 @@ fn update_check_url() -> String {
 }
 
 /// True only for a semver-shaped version: a digits-and-dots core with an
-/// optional `-prerelease` (the repo ships `2.0.2-rc.1`-style versions),
-/// nothing else — no separator that could smuggle a second parameter
-/// into the query string.
+/// optional `-prerelease` (the repo ships `2.0.2-rc.1`-style versions)
+/// and an optional `+build` suffix (legal semver, and part of the Cargo
+/// version string `update_check_url` sends), nothing else — no separator
+/// that could smuggle a second parameter into the query string.
 fn is_semver_shape(version: &str) -> bool {
+    // Build metadata first: it follows the core and/or the prerelease
+    // (`2.0.22-rc.1+build.5`), and a `+` anywhere else is not legal.
+    let (version, build) = match version.split_once('+') {
+        Some((version, build)) => (version, Some(build)),
+        None => (version, None),
+    };
     let (core, pre) = match version.split_once('-') {
         Some((core, pre)) => (core, Some(pre)),
         None => (version, None),
@@ -153,6 +160,12 @@ fn is_semver_shape(version: &str) -> bool {
         && pre.map_or(true, |pre| {
             !pre.is_empty()
                 && pre
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+        })
+        && build.map_or(true, |build| {
+            !build.is_empty()
+                && build
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
         })
@@ -604,6 +617,51 @@ mod tests {
         )));
         assert!(is_manifest_fetch_url(&format!(
             "{}?p=windows&v=2.0.21-rc.1",
+            CHANNEL_MANIFEST_URL
+        )));
+    }
+
+    // Sweep cycle 77: `is_semver_shape` rejected `+build` metadata, so
+    // for a legal Cargo version carrying build metadata the updater
+    // refused its own URL — `update_check_url` builds
+    // `?v={CARGO_PKG_VERSION}` with the full version string, and
+    // `is_manifest_fetch_url` rejected it, breaking both the download
+    // path and the frontend startup check. Pre-fix FAIL: the `+build`
+    // URLs below were refused. The frontend already agrees: `isNewer`
+    // in `src/lib/version.ts` strips `+build` before comparing.
+    #[test]
+    fn is_manifest_fetch_url_accepts_build_metadata_versions() {
+        // The shape `update_check_url` would build for a `+build`
+        // version: the running version with build metadata appended.
+        let url = format!(
+            "{}?v={}+build&p=macos",
+            CHANNEL_MANIFEST_URL,
+            env!("CARGO_PKG_VERSION")
+        );
+        assert!(is_manifest_fetch_url(&url), "{url}");
+        assert!(is_semver_shape("2.0.22+build"));
+        assert!(is_semver_shape("2.0.22-rc.1+build.5"));
+        assert!(is_semver_shape("2.0.22+20261203"));
+        assert!(is_manifest_fetch_url(&format!(
+            "{}?v=2.0.22+build&p=macos",
+            CHANNEL_MANIFEST_URL
+        )));
+        assert!(is_manifest_fetch_url(&format!(
+            "{}?v=2.0.22-rc.1+build.5&p=linux",
+            CHANNEL_MANIFEST_URL
+        )));
+        // Malformed build metadata is still refused: empty, a second
+        // `+`, or a `&` smuggling a second parameter.
+        assert!(!is_semver_shape("2.0.22+"));
+        assert!(!is_semver_shape("2.0.22+build+more"));
+        assert!(!is_semver_shape("2.0.22++build"));
+        assert!(!is_semver_shape("+build"));
+        assert!(!is_manifest_fetch_url(&format!(
+            "{}?v=2.0.22+&p=macos",
+            CHANNEL_MANIFEST_URL
+        )));
+        assert!(!is_manifest_fetch_url(&format!(
+            "{}?v=2.0.22+build%26x=1&p=macos",
             CHANNEL_MANIFEST_URL
         )));
     }

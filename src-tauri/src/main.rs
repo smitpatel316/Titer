@@ -1054,11 +1054,14 @@ fn is_case_only_rename(from: &Path, to: &Path) -> Result<bool, String> {
 /// `eq_ignore_ascii_case` is ASCII-only, so a non-ASCII case-only
 /// rename (`café.hlx` → `CAFÉ.hlx`) was rejected as a collision on a
 /// case-insensitive volume. `str::to_lowercase` folds per character
-/// (`É` → `é`). Non-UTF-8 names fall back to exact bytes.
+/// (`É` → `é`). Non-UTF-8 names fall back to ASCII-only folding — the
+/// old `eq_ignore_ascii_case` behaviour — so an ASCII case-only rename
+/// of a non-UTF-8 name (`caf\xe9.hlx` → `CAF\xe9.hlx`) still counts;
+/// exact bytes would have regressed it to "already exists".
 fn names_equal_folded(a: &OsStr, b: &OsStr) -> bool {
     match (a.to_str(), b.to_str()) {
         (Some(a), Some(b)) => a.to_lowercase() == b.to_lowercase(),
-        _ => a == b,
+        _ => a.eq_ignore_ascii_case(b),
     }
 }
 
@@ -3357,6 +3360,39 @@ mod tests {
             .collect();
         assert_eq!(names, [to.file_name().expect("destination name")]);
         assert_eq!(fs::read(&to).expect("moved file"), b"mine", "content must survive the move");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // Sweep cycle 77: `names_equal_folded` fell back to exact bytes
+    // for non-UTF-8 names, regressing the ASCII case-only rename the
+    // old `eq_ignore_ascii_case` code allowed — `caf\xe9.hlx` →
+    // `CAF\xe9.hlx` was rejected as a collision ("already exists").
+    // Pre-fix FAIL: the folded check returned false for the pair
+    // below. Unix-only: non-UTF-8 file names cannot be spelled on
+    // Windows, and macOS names are UTF-8, so the gate run there is
+    // unaffected either way.
+    #[cfg(unix)]
+    #[test]
+    fn names_equal_folded_folds_ascii_case_for_non_utf8_names() {
+        use std::os::unix::ffi::OsStrExt;
+        let lower = OsStr::from_bytes(b"caf\xe9.hlx");
+        let upper = OsStr::from_bytes(b"CAF\xe9.hlx");
+        assert!(names_equal_folded(lower, upper));
+        assert!(names_equal_folded(upper, lower));
+        // The fallback is ASCII-only: different non-ASCII bytes are
+        // still different names, and a UTF-8 name never folds to a
+        // non-UTF-8 one.
+        assert!(!names_equal_folded(lower, OsStr::from_bytes(b"caf\xe8.hlx")));
+        assert!(!names_equal_folded(lower, OsStr::new("café.hlx")));
+        // End to end: the pair counts as a case-only rename when the
+        // source is on disk, so the move is not refused as a collision.
+        let dir = move_scratch_dir("non-utf8-case");
+        let from = dir.join(lower);
+        fs::write(&from, b"mine").expect("fixture");
+        assert!(
+            is_case_only_rename(&from, &dir.join(upper)).expect("rename check"),
+            "a non-UTF-8 ASCII case-only rename must be recognised"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
