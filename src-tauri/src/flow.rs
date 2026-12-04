@@ -1,7 +1,7 @@
 //! FlowJo track — FCS 2.0–3.2 reader (seq 443, F1c).
 //!
-//! Wires the ADOPTED `flow-fcs` 0.6.0 crate (see `docs/flow-fcs-evaluation.md`)
-//! into F1a's event store (`flow_store.rs`). One public entry point:
+//! Wires the ADOPTED `flow-fcs` 0.6.0 crate (verdict re-pinned in
+//! tests/checks.ts, flow-f0) into F1a's event store (`flow_store.rs`). One public entry point:
 //! `flow_import_fcs` (Tauri command) / `import_fcs_file` (plain function) —
 //! a real FCS file goes in, its events land in the store, and only a
 //! summary comes back (never event arrays).
@@ -1221,7 +1221,7 @@ mod tests {
     fn flow_fcs_smoke_opens_real_fcs_file() {
         // Gating-ML compliance fixture: FCS 3.0, big-endian int16,
         // 6 params, 10 events. Expected values re-derived in Python
-        // from the fixture bytes (docs/flow-fcs-evaluation.md).
+        // from the fixture bytes (re-derived in tests/checks.ts, flow-f0).
         let fcs = Fcs::open(&fixture("int-10_events_6_parameters.fcs"))
             .expect("flow-fcs must open the smoke fixture");
         assert_eq!(*fcs.get_number_of_parameters().expect("$PAR"), 6);

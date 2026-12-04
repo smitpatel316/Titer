@@ -1,6 +1,6 @@
 // Box provider (v2 backlog item 75, Box first). Custom App → User
-// Authentication (OAuth 2.0). See docs/cloud-storage-box.md for the full
-// design, the PKCE verdict, and the open decisions.
+// Authentication (OAuth 2.0). The PKCE verdict and open decisions are
+// recorded inline below.
 //
 // ── Box PKCE verdict (verified 2026-11-13, Box's own sources) ──────────
 // Box's authorization-server metadata

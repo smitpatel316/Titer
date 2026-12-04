@@ -4,7 +4,7 @@
 // 6 pypzfx fixtures in tests/testdata/, then runs the log-rank survival test
 // on the imported survival fixture. This is the fallback when the native
 // file-picker dialog cannot be automated headlessly; the GUI path itself is
-// verified separately under Xvfb (see DEV-SETUP.md).
+// verified separately under Xvfb.
 //
 // Run: node --import tsx tests/linux-smoke.ts
 import { existsSync, readFileSync, statSync } from "node:fs";
