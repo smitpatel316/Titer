@@ -241,9 +241,14 @@ followed by zeros.
 
 The importer now retains both models in Prism's saved constrained comparisons,
 including through-origin calibration lines and lines whose slopes were specified.
-The standalone analyses reproduce each model's fit. Prism's comparison-test
-statistics are not transferred. One-sided parameter bounds survive a project
-round trip and are applied during refitting.
+The standalone analyses reproduce each model's fit. One-sided parameter bounds
+survive a project round trip and are applied during refitting.
+
+Saved extra sum-of-squares F tests open in snapshot tables. The public archive
+recheck matched **72 comparison rows across seven tables**, including the
+archived F statistic, degrees of freedom, and p value for 69 performed tests.
+Three rows retained Prism’s convergence status and blank test statistics. The
+tables preserve the values in the archive and do not recalculate after edits.
 
 The corpus compared **1,200/1,200 values** across five files, including 134
 accepted by the residual-sum-of-squares comparison. Of the **72 alternate

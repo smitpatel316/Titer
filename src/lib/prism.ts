@@ -658,6 +658,50 @@ const NONLINEAR_MODELS: Record<string, NonlinearModel> = {
 
 const genId = (type: string) => `${type}_${Math.random().toString(36).slice(2, 10)}`;
 
+interface PrismSavedComparison {
+  content?: { modelComparison?: Record<string, {
+    id?: { col?: PrismInputDataSet }[];
+    value?: { fTest?: {
+      status?: string;
+      isRun?: boolean;
+      preferredModelName?: string;
+      summary?: { f?: number; dfNumerator?: number; dfDenominator?: number; pValue?: { value?: number } };
+    } };
+  } | null> };
+}
+
+function savedComparisonTable(results: PrismSavedComparison | null): TableData | undefined {
+  const statusLabels: Record<string, string> = {
+    CALCULATED: "Calculated",
+    SIMPLE_MODEL_FITS_BETTER: "Simpler model fits better",
+    COMPLETED_VS_NOT_CONVERGED: "One model did not converge",
+    NOT_CONVERGED_VS_NOT_CONVERGED: "Neither model converged",
+  };
+  const rows: TableData["rows"] = [];
+  const numericCell = (value: unknown) =>
+    typeof value === "number" && Number.isFinite(value) ? String(value) : null;
+  for (const row of Object.values(results?.content?.modelComparison ?? {})) {
+    const test = row?.value?.fTest;
+    const left = row?.id?.[0]?.col;
+    const right = row?.id?.[1]?.col;
+    const uid = inputDatasetUid(left);
+    if (!test || !uid || uid !== inputDatasetUid(right)) continue;
+    const label = typeof left === "string" ? left : plainTitle(left?.title) || uid;
+    const summary = test.isRun ? test.summary : undefined;
+    const status = typeof test.status === "string" && Object.hasOwn(statusLabels, test.status)
+      ? statusLabels[test.status]
+      : test.isRun ? "Calculated" : "Unavailable";
+    rows.push([
+      label, numericCell(summary?.f), numericCell(summary?.dfNumerator), numericCell(summary?.dfDenominator),
+      numericCell(summary?.pValue?.value), plainTitle(test.preferredModelName) || null, status,
+    ]);
+  }
+  return rows.length ? {
+    columns: ["Title", "F", "Numerator df", "Denominator df", "P value", "Preferred model", "Status"],
+    rows,
+  } : undefined;
+}
+
 /**
  * A Prism title as plain text. Usually a string — but Prism sometimes
  * writes a rich-text object `{ string, version, formatting }` (seen on
@@ -1703,12 +1747,29 @@ export async function convertPrism(
         ? readPrismFitModel(comparison.modelToCompare) : undefined;
       const alternateParams = alternate && !alternate.unsupported.length ? alternate.params : undefined;
       if (comparison?.type && comparison.type !== "NO_COMPARISON") {
-        issues.push({
-          severity: "warning",
-          message: alternateParams
-            ? `Analysis “${name}”: the alternate model was imported as a separate analysis. Prism’s comparison test was left out.`
-            : `Analysis “${name}”: Prism’s alternate model and comparison test were left out.`,
-        });
+        const data = comparison.type === "CONSTRAINED_PARAMETER"
+          ? savedComparisonTable(await readJson<PrismSavedComparison>(`analyses/${analysisUid}/results.json`))
+          : undefined;
+        if (data) {
+          const summary: ProjectNode = {
+            id: genId("table"),
+            type: "table",
+            name: `${name} — Saved Prism comparison`,
+            parentId: null,
+            tableType: "column",
+            data,
+            notes: "Extra sum-of-squares F test from the Prism archive. These saved results are a snapshot.",
+          };
+          nodes[summary.id] = summary;
+          rootOrder.push(summary.id);
+          childOrder[summary.id] = [];
+          report.tables.push(summary.name);
+        }
+        if (!alternateParams || !data) {
+          const missing = [!alternateParams ? "the alternate model" : "", !data ? "the comparison test" : ""]
+            .filter(Boolean).join(" and ");
+          issues.push({ severity: "warning", message: `Analysis “${name}”: Prism import omitted ${missing}.` });
+        }
       }
       const createdNodeIds: string[] = [];
       nonlinearNodesBySheetUid[analysisUid] = createdNodeIds;

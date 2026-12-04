@@ -42067,6 +42067,20 @@ check("prism-remaining: a through-origin calibration can compare its fitted and 
       },
     },
   }));
+  const sheet = JSON.parse(await zip.file(`analyses/${uid}/sheet.json`)!.async("string"));
+  const [firstDataset] = sheet.inputDataSets;
+  const source = JSON.parse(await zip.file(`data/sheets/${sheet.inputSheets[0].uid}/sheet.json`)!.async("string"));
+  const secondDataset = { uid: source.table.dataSets[1], title: "Control" };
+  zip.file(`analyses/${uid}/results.json`, JSON.stringify({ content: { modelComparison: {
+    calculated: { id: [{ col: firstDataset }, { col: firstDataset }], value: { fTest: {
+      status: "CALCULATED", isRun: true, preferredModelName: "Slope unconstrained",
+      summary: { f: 12, dfNumerator: 1, dfDenominator: 16, pValue: { value: 0.00317, state: "P_VALUE_EQUAL" } },
+    } } },
+    failed: { id: [{ col: secondDataset }, { col: secondDataset }], value: { fTest: {
+      status: "NOT_CONVERGED_VS_NOT_CONVERGED", isRun: false,
+    } } },
+    malformed: null,
+  } } }));
   const result = await convertPrism(await zip.generateAsync({ type: "uint8array" }), "calibration.prism");
   const primary = result.prismIndex?.nonlinearNodesBySheetUid?.[uid]?.[0];
   const alternative = result.prismIndex?.alternateNonlinearNodesBySheetUid?.[uid]?.[0];
@@ -42084,6 +42098,17 @@ check("prism-remaining: a through-origin calibration can compare its fitted and 
   ok((fitted.coefficients?.find((c) => c.term === "Slope")?.estimate ?? 0) > 0);
   strictEqual(fixed.coefficients?.find((c) => c.term === "Slope")?.estimate, 0);
   ok(fixed.notes?.includes("No parameters were estimated"));
+  const comparison = Object.values(result.project.nodes).find((node) => node.name.endsWith("— Saved Prism comparison"));
+  ok(comparison?.data, "saved comparison statistics should be accessible in a snapshot table");
+  deepStrictEqual(comparison.data.rows, [
+    [firstDataset.title, "12", "1", "16", "0.00317", "Slope unconstrained", "Calculated"],
+    [secondDataset.title, null, null, null, null, null, "Neither model converged"],
+  ]);
+  const roundTrip = parseProjectFile(JSON.parse(serializeProjectFile(result.project)));
+  if ("error" in roundTrip) throw new Error(roundTrip.error);
+  deepStrictEqual(roundTrip.project.nodes[comparison.id].data?.rows, comparison.data.rows);
+  ok(roundTrip.project.nodes[comparison.id].notes?.includes("from the Prism archive"));
+
 });
 
 check("prism-decay-start: a zero first response does not prevent a fixed-plateau decay fit", async () => {
