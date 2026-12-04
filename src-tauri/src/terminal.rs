@@ -141,7 +141,9 @@ fn resolve_shell() -> String {
 }
 
 /// Pure half of [`resolve_shell`], for the unit test: the same rule with
-/// the environment passed in.
+/// the environment passed in. The Windows COMSPEC preference is read
+/// from the environment in production and is not modeled here — this
+/// helper pins the fallback only, which is the part the tests cover.
 #[cfg(test)]
 fn resolve_shell_from(shell_env: Option<&str>) -> String {
     if let Some(shell) = shell_env {
@@ -149,11 +151,15 @@ fn resolve_shell_from(shell_env: Option<&str>) -> String {
             return shell.to_string();
         }
     }
+    #[cfg(target_os = "windows")]
+    {
+        "cmd.exe".to_string()
+    }
     #[cfg(target_os = "macos")]
     {
         "/bin/zsh".to_string()
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         "/bin/bash".to_string()
     }
@@ -409,11 +415,13 @@ mod tests {
     }
 
     #[test]
-    fn shell_fallback_is_zsh_on_macos_bash_elsewhere() {
+    fn shell_fallback_is_zsh_on_macos_cmd_on_windows_bash_elsewhere() {
         let fallback = resolve_shell_from(None);
         #[cfg(target_os = "macos")]
         assert_eq!(fallback, "/bin/zsh");
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "windows")]
+        assert_eq!(fallback, "cmd.exe");
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         assert_eq!(fallback, "/bin/bash");
     }
 
