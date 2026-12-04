@@ -67,7 +67,7 @@ import {
   type HostedRestore,
 } from "../src/lib/ollama";
 import type { AiProviderId, HostedAiProviderId } from "../src/lib/ai-providers";
-import { checkProjectTabDuplicate, checkProjectTabCycling, checkAutomaticPrintHeader, checkClipboardOutputOptions } from "./parity-window";
+import { checkProjectTabDuplicate, checkFileDuplicateToDisk, checkProjectTabCycling, checkAutomaticPrintHeader, checkClipboardOutputOptions } from "./parity-window";
 import { AiChatSession } from "../src/lib/ai-chat-session";
 import { applyWand, wandExamples, wandReportMessage } from "../src/lib/wand";
 import {
@@ -15324,6 +15324,7 @@ check("nested ANOVA post-hoc diffs at 1e13 scale use the centered difference (BU
 });
 
 check("B9 File Duplicate keeps both project windows open", checkProjectTabDuplicate);
+check("B9 File Duplicate writes the copy to disk and opens it in a new tab", checkFileDuplicateToDisk);
 check("J4 project tabs cycle from the menu and MCP", checkProjectTabCycling);
 check("L9 print header can fill the file name, date and time", checkAutomaticPrintHeader);
 check("L10 clipboard output honors blanks, precision and background choices", checkClipboardOutputOptions);
