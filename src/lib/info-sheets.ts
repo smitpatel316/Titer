@@ -191,6 +191,15 @@ export function resolveAnalysisParams(
         if ("error" in lo) return fail(`Can't bound ${term}: ${lo.error}`);
         const hi = sides[1] === "" ? { value: null } : resolveBoundSide(sides[1], sheets);
         if ("error" in hi) return fail(`Can't bound ${term}: ${hi.error}`);
+        if (lo.value === null && hi.value === null) {
+          // Both sides blank: no bound at all. The wizard omits a
+          // both-blank numeric bound the same way, and [null, null] is
+          // rejected downstream (the fit runner wants a finite lower or
+          // upper bound; project-file validation drops the pair), so
+          // never emit it — drop any stale entry for the term too.
+          delete bounds[term];
+          continue;
+        }
         bounds[term] = [lo.value, hi.value];
       }
       next.bounds = bounds;
