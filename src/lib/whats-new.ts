@@ -38,6 +38,15 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.22",
+    title: "Titer 2.0.22 — In-app terminal and the titer command tool",
+    items: [
+      "In-app terminal: a real interactive shell in a toggleable bottom dock — run commands without leaving Titer.",
+      "titer command tool: open, convert, and export files from the command line, with --version and --help.",
+      "Sweep fixes: corrected BKY q-values — the two-way ANOVA reference now reports 14 discoveries, not 15 — plus other fixes from the latest code read.",
+    ],
+  },
+  {
     version: "2.0.21",
     title: "Titer 2.0.21 — Bug-sweep fixes and feedback fixes",
     items: [
