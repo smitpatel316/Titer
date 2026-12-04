@@ -40501,6 +40501,55 @@ check("version-aware throttle: a completed check records the version it surfaced
   deepStrictEqual(noted, ["2.0.20"], "an up-to-date check records the latest seen");
 });
 
+// Cycle 77: while updates are paused, the version-aware bypass re-ran
+// the quiet launch check on every launch (the channel named 2.0.22,
+// newer than the 2.0.21 already offered) — and the disabled branch
+// alerted unconditionally without ever recording the manifest's latest,
+// so OFFERED_KEY never advanced and the "Titer Updates Paused" alert
+// fired on EVERY launch for the whole pause window. A paused check now
+// stays quiet on launch and records the manifest's latest, like an
+// offer: one paused alert per version per day.
+check("paused updates: a quiet launch check never alerts and records the manifest's latest as offered", async () => {
+  const alerts: string[] = [];
+  const noted: string[] = [];
+  const makeDeps = (manifest: ChannelManifest, current: string): UpdateDeps => {
+    const deps: UpdateDeps = {
+      isNative: true,
+      isMacOs: () => true,
+      appVersion: async () => current,
+      fetchChannelManifest: async () => manifest,
+      lastChannelFetchError: () => null,
+      latestVersion: async () => manifest.version,
+      askToUpdate: async () => false,
+      askToDownloadManually: async () => false,
+      askToRetryUpdate: async () => false,
+      downloadUpdate: async () => "/tmp/Titer-update.zip",
+      applyUpdate: async () => "/tmp/Titer-update.zip",
+      openLink: () => undefined,
+      alert: async (title) => void alerts.push(title),
+      quitApp: async () => undefined,
+    };
+    (deps as unknown as { noteOfferedVersion?: (v: string) => void }).noteOfferedVersion = (v) => void noted.push(v);
+    return deps;
+  };
+  // Paused, channel names 2.0.22, this install is 2.0.21: the quiet
+  // launch check stays silent — and records 2.0.22, so the bypass
+  // does not re-run it on the next launch.
+  const paused: ChannelManifest = {
+    version: "2.0.22",
+    startup: { enabled: false, disabledMessage: "Updates are paused while we fix a bad build." },
+  };
+  strictEqual(await checkForUpdates(true, makeDeps(paused, "2.0.21")), true);
+  deepStrictEqual(alerts, [], "a quiet launch check never shows the paused alert");
+  deepStrictEqual(noted, ["2.0.22"], "a paused check records the manifest's latest as offered");
+  // A manual check still tells the user updates are paused.
+  alerts.length = 0;
+  noted.length = 0;
+  strictEqual(await checkForUpdates(false, makeDeps(paused, "2.0.21")), true);
+  deepStrictEqual(alerts, ["Titer Updates Paused"], "a manual check still shows the paused alert");
+  deepStrictEqual(noted, ["2.0.22"], "a manual paused check records the latest too");
+});
+
 check("version-aware throttle: the same offered version stays throttled, a newer one prompts inside 24h", async () => {
   const stored: Record<string, string> = {};
   const storage = {
