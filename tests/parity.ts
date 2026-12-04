@@ -305,7 +305,7 @@ function statValue(result: Awaited<ReturnType<typeof runAnalysis>>, label: strin
 }
 
 // ── RSS arbiter (see the g.3 note above) ──────────────────────────────────
-// Totals for the final summary (VALIDATION.md reads them off the output).
+// Totals for the final summary.
 let arbiterPasses = 0;
 let arbiterFailures = 0;
 
@@ -601,8 +601,7 @@ if (corpusDir) {
   // Honest gaps, counted not skipped: a dataset Helix errors on where
   // Prism fitted is a parity gap, and a dataset in an analysis Helix
   // does not import (transform-input analyses) is a coverage gap. Both
-  // are reported here and named in VALIDATION.md — neither is silently
-  // passed. The gate itself passes on compared values only (see the
+  // are reported here — neither is silently passed. The gate itself passes on compared values only (see the
   // design note at the final check): a regression that newly errors a
   // previously passing dataset shows up as a changed count, and C-12
   // proves the gate catches a doctored value.
@@ -777,7 +776,7 @@ if (corpusDir) {
   // no-node datasets are gaps, not passes — but they are pre-existing
   // coverage limits (degenerate curves; transform-input analyses), not
   // regressions, so they do not fail the build; they are counted here
-  // and named in VALIDATION.md. A regression that breaks a previously
+  // and counted here. A regression that breaks a previously
   // passing value fails here (and C-12 proves the gate catches it).
   check(
     "g.5 corpus parity sweep",

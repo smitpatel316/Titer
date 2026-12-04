@@ -8,8 +8,7 @@
 // reports for the same values.
 //
 // FlowJo computes its statistics on 4096-binned values, so exact unbinned
-// statistics differ from FlowJo's in the last digits — the measured deltas
-// are in docs/flow-population-stats.md. Nothing here bins.
+// statistics differ from FlowJo's in the last digits. Nothing here bins.
 //
 // Frequencies: % parent is against the population's parent, % grandparent
 // against the grandparent (the root for a direct child of the root), %

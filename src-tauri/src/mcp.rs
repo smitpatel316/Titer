@@ -7,9 +7,7 @@
 // and 76 mutating (incl. the feedback tool + the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the seq 305 convert-nested-import tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool + the FlowJo export-flow-workspace tool + the FlowJo export-flow-fcs tool + the seq 430 copy-table tool + the seq 634 layout tools + the seq 633 unify-graphs tool + the seq 468 tab tools), via the L0 Rust→frontend dispatch + job queue —
 // run-analysis, build-graph, export and cloud tools included (Phase 2).
 //
-// Why rmcp, not tauri-plugin-mcp-commands — see the lane log
-// (~/workspace/.helix-v3-coord/v3-mcp-server.md) and
-// docs/mcp-server-contract.md. Short version: rmcp is the official Rust
+// Why rmcp, not tauri-plugin-mcp-commands — short version: rmcp is the official Rust
 // SDK (modelcontextprotocol/rust-sdk); the plugin is a young third-party
 // crate with an RC-pinned specta dependency and main-thread dispatch
 // verified on Windows only, and macOS is Titer's release platform.
@@ -28,8 +26,7 @@
 // if the analysis hasn't been run since Titer opened, it says so plainly
 // instead of inventing a result. Mutating tools go the other way: Rust
 // enqueues a dispatch job and the frontend dispatcher executes the store
-// call / run and reports completion back (the L0 job model — see
-// docs/mcp-server-contract.md §5). Only `titer_run_analysis` is
+// call / run and reports completion back (the L0 job model). Only `titer_run_analysis` is
 // async (its run is unbounded); the rest await the job (30 s, exports
 // 120 s) and answer directly.
 //
@@ -74,7 +71,7 @@ use tokio_util::sync::CancellationToken;
 const SUPPORTED_PROTOCOL_VERSIONS: &[ProtocolVersion] = &[ProtocolVersion::V_2025_11_25, ProtocolVersion::V_2025_06_18];
 
 /// Preferred listen ports, tried in order on 127.0.0.1; the first free one
-/// wins and is written to the discovery file (see docs/mcp-server-contract.md).
+/// wins and is written to the discovery file.
 const PORTS: &[u16] = &[18741, 18742, 18743, 18744, 18745, 18746, 18747, 18748, 18749, 18750];
 
 /// Prism's 8 cell background colors (seq 325): the names the TS side
@@ -141,8 +138,7 @@ const OPT_IN_FILE: &str = "mcp-opt-in.json";
 /// Same shape as the opt-in and feedback-consent records beside it, same
 /// 0700 directory, same owner-only (0600) file. Missing, unreadable, or
 /// malformed reads as the default — only the `read` group — so a fresh
-/// install advertises just the seven read-group tools
-/// (docs/mcp-server-contract.md §12).
+/// install advertises just the seven read-group tools.
 const ALLOWLIST_FILE: &str = "mcp-allowlist.json";
 
 /// The feedback server: `POST {this}` with one saved entry's JSON, and it
@@ -176,7 +172,7 @@ const FEEDBACK_CONTEXT_LINES: usize = 5;
 
 /// Length caps on a feedback report, so one call cannot grow the
 /// feedback file without bound. Over-long args are an error, never a
-/// silent truncation (see docs/mcp-server-contract.md §4).
+/// silent truncation.
 const MAX_FEEDBACK_SUMMARY_CHARS: usize = 200;
 const MAX_FEEDBACK_DETAILS_CHARS: usize = 4000;
 
@@ -2611,7 +2607,7 @@ fn antigravity_enabled_tools(allowed: &HashSet<String>) -> Vec<String> {
 }
 
 /// `timeoutSeconds` for the entry: 300 s, matching the bridge's per-request
-/// timeout (docs/antigravity.md).
+/// timeout (see `plugins/titer/mcp_config.json`).
 const ANTIGRAVITY_TIMEOUT_SECS: u64 = 300;
 
 /// Backup suffix for the previous Antigravity config: the entry is written

@@ -29,7 +29,7 @@
 </p>
 
 <p align="center">
-  <sub><a href="METHODS.md">Methods</a> &nbsp;·&nbsp; <a href="FILE-FORMAT.md">File format</a> &nbsp;·&nbsp; <a href="VALIDATION.md">Validation</a> &nbsp;·&nbsp; <a href="#how-to-cite-titer">Cite Titer</a></sub>
+  <sub><a href="#how-to-cite-titer">Cite Titer</a></sub>
 </p>
 
 <p align="center">
@@ -135,7 +135,7 @@ every test, fit, and model Prism lists has an equivalent here — and Titer adds
 its own, like K-means clustering. The numbers themselves are checked against
 Prism's own saved results and against reference values: the test suite runs 2565 checks
 (1726 checks, 30 Prism-format, 31 Prism-write, 553 reference results — all matching —
-5 parity, 220 package), and is green (see [VALIDATION.md](VALIDATION.md)).
+5 parity, 220 package), and is green.
 
 - **Guided:** an assistant asks which data sets to analyze, whether they are paired and whether they follow a
   normal distribution (or checks it for you), then runs the right test
@@ -191,7 +191,6 @@ Prism's own saved results and against reference values: the test suite runs 2565
 - **Beyond Prism:** plot-a-function, and row means/totals have no Prism
   equivalent
 
-How each analysis is computed and checked: **[METHODS.md](METHODS.md)**.
 
 </details>
 
@@ -287,9 +286,7 @@ without retyping data.
   and info sheets, but not graphs, layouts or fitted results. Written files open in real
   Prism 11.2.0 — the crash-causing omissions found in testing (notably the required
   `selectedCellsRange` on info sheets) are fixed. Prism coverage is 94.5% and climbing.
-- **Titer's own format** is plain JSON (`.hlx`), described in
-  [FILE-FORMAT.md](FILE-FORMAT.md), so your data are never locked in. Open methods: how
-  each analysis is computed and checked is in [METHODS.md](METHODS.md).
+- **Titer's own format** is plain JSON (`.hlx`), so your data are never locked in.
 
 ### Automation and organization
 
@@ -313,9 +310,7 @@ without retyping data.
   back at the next launch
 - **Notes and tags on everything:** a note on each table, analysis and graph, and the
   Finder's color tags to find them in a busy project, saved in the project
-- **Open projects:** a Titer file (`.hlx`) is plain JSON, described in
-  [FILE-FORMAT.md](FILE-FORMAT.md), so your data are never locked in
-- **Open methods:** how each analysis is computed and checked is in [METHODS.md](METHODS.md)
+- **Open projects:** a Titer file (`.hlx`) is plain JSON, so your data are never locked in
 
 > [!TIP]
 > **Try it:** Help › Sample Project opens a made-up study told as a paper's figures, from cells
@@ -350,7 +345,7 @@ asks whether to share feedback, and you can change that any time in Settings.
 Open **View → AI Chat** to ask about a result beside your project. For OpenRouter,
 use your own API key and select `openrouter/free` or a named free model. Titer
 asks for consent before sending chat history and lets you preview any analysis
-summary you choose to include. [AI Chat setup](docs/ai-chat.md)
+summary you choose to include.
 
 ## Use Titer with your AI assistant (MCP)
 
@@ -409,9 +404,7 @@ to a small server that runs only on your machine.
 
    Check it connected with `/mcps` or `opencode mcp list`.
 
-   **Codex and Google Antigravity** also connect — see [docs/codex.md](docs/codex.md) and
-   [docs/antigravity-setup.md](docs/antigravity-setup.md) for their setup
-   (deep reference: [docs/antigravity.md](docs/antigravity.md)).
+   **Codex and Google Antigravity** also connect to the same local MCP server.
 
 3. **Ask it things**, for example:
 
