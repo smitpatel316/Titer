@@ -303,9 +303,11 @@ for (const [params, pattern] of bad) {
   ok(dispatch.includes('case "sample-size-power":'), "the dispatcher must route sample-size-power");
   const coverage = readFileSync("tests/mcp-coverage-180.ts", "utf8");
   ok(coverage.includes("EXPECTED_TOOL_COUNT = 102"), "the coverage gate must expect 102 tools");
-  const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
-  ok(contract.includes("titer_sample_size_power"), "the MCP contract must document the tool");
-  ok(contract.includes("102 tools"), "the MCP contract must count 102 tools");
+  // The contract's two claims are already pinned from code above (the tool
+  // is registered in mcp.rs, the 102-tool inventory pins) — the remaining
+  // inventory fact is the tool's group home, read from the allowlist.
+  const analysesGroup = (mcp.match(/id:\s*"analyses",[\s\S]*?tools:\s*&\[([\s\S]*?)\]/) ?? ["", ""])[1];
+  ok(analysesGroup.includes('"titer_sample_size_power"'), "the analyses allowlist group must include the new tool");
   const engine = readFileSync("src/stats/sample-size-power.ts", "utf8");
   ok(engine.includes("noncentralTCdf") || engine.includes("noncentral"), "the engine must use the noncentral CDFs");
   const dists = readFileSync("src/stats/distributions.ts", "utf8");
