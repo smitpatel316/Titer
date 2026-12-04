@@ -60,6 +60,7 @@ import { isFlowEnabled } from "../flow/feature-flag";
 import { goToSheetEntries, linkedSheetIds } from "../lib/sheet-navigation";
 import { installPaneFocusCycling } from "../lib/pane-focus";
 import { StatusBar } from "./status-bar";
+import { TerminalPanel } from "./terminal-panel";
 
 // The traffic lights sit at x 20–80, centered in the 52 px toolbars (`trafficLightPosition`
 // in tauri.conf.json). With the sidebar hidden, its button follows them (or starts the
@@ -88,9 +89,23 @@ export function AppShell() {
   const { projectMerged, dismissProjectMerged } = documentActions;
   const { templateNotice, dismissTemplateNotice } = documentActions;
   const { linkedNotice, dismissLinkedNotice } = documentActions;
-  const { sidebar, gallery } = useLayout();
+  const { sidebar, gallery, terminal, terminalHeight, setLayout } = useLayout();
   const [fullscreen, setFullscreen] = React.useState(false);
   React.useEffect(() => onFullscreenChange(setFullscreen), []);
+  // 2.0.22: Ctrl+` (or Cmd+` on macOS) toggles the terminal dock, VS
+  // Code style. The View menu carries the same toggle without an
+  // accelerator — a backtick accelerator is not a safe native-menu
+  // string on every platform, so the shell owns the shortcut.
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "`") {
+        e.preventDefault();
+        setLayout({ terminal: !terminal });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [terminal, setLayout]);
   const printPath = documentActions.filePath ?? documentActions.remote?.path;
   const printFileName = printPath ? fileName(printPath) : documentActions.title;
   // Seq 227: the `@page` rule for the print settings (paper, orientation,
@@ -230,6 +245,19 @@ export function AppShell() {
         />
       </main>
       </div>
+
+      {/* The in-app terminal dock (2.0.22): the computer's CLI, one shell,
+          VS Code style. It mounts on first open and only hides after
+          that, so closing it keeps the session — reopening reattaches to
+          the same shell. The shell starts in the open project's folder,
+          home otherwise. */}
+      <TerminalPanel
+        open={terminal}
+        projectFilePath={documentActions.filePath ?? null}
+        height={terminalHeight}
+        onHeightChange={(terminalHeight) => setLayout({ terminalHeight })}
+        onClose={() => setLayout({ terminal: false })}
+      />
 
       {/* The status bar (seq 240 remainder O4): the bottom toolbar with the
           Link button that drops down the sheets linked to the current sheet. */}

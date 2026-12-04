@@ -62,6 +62,10 @@ mod ai;
 mod ai_chat_tools;
 mod ai_provider;
 
+// The in-app terminal's pty (2.0.22, Batch 2): human-driven only — not an
+// MCP tool, not callable from the AI chat.
+mod terminal;
+
 // ── Project windows ──────────────────────────────────────────────────────
 
 /// A project file for a window to open once its page is ready. `untitled`: shown as a
@@ -2822,6 +2826,7 @@ fn main() {
         .manage(cloud::MockProvider::new())
         .manage(flow_store::FlowStore::default())
         .manage(mcp::McpState::default())
+        .manage(terminal::TerminalState::default())
         .setup(|app| {
             // Opt-in anonymous error logging (seq 452): Rust panics are
             // appended to the local error log — local only, never sent
@@ -2958,6 +2963,11 @@ fn main() {
             ai::ai_chat_start,
             ai::ai_chat_stop,
             ai::ai_chat_tool_confirm,
+            terminal::terminal_spawn,
+            terminal::terminal_write,
+            terminal::terminal_resize,
+            terminal::terminal_kill,
+            terminal::terminal_status,
             ai_chat_tools::ai_chat_tools_settings,
             ai_chat_tools::ai_chat_tools_set_groups,
             flow_store::flow_load_sample,

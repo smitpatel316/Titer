@@ -5,6 +5,10 @@
    Node-based suite, which reaches the AI Chat panel via
    match-preview -> inspector, and Node/tsx cannot load `.css`. */
 @import "katex/dist/katex.min.css";
+/* xterm.js styling for the in-app terminal panel (2.0.22). Same rule as
+   KaTeX above: it lives here, NOT as an import in terminal-panel.tsx —
+   a static `.css` import in a component breaks the Node-based suite. */
+@import "@xterm/xterm/css/xterm.css";
 
 /* ── Design tokens ───────────────────────────────────────────────────── */
 

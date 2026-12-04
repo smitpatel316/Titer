@@ -37,6 +37,12 @@ async-trait = "0.1"
 # pin the exact version in Cargo.lock at the first build. No "transport-io":
 # stdio belongs to the bridge lane, not this server.
 rmcp = { version = "3.8", features = ["server", "macros", "transport-streamable-http-server"] }
+# In-app terminal (2.0.22, Batch 2): the standard pty crate — the backend
+# for the xterm.js panel. The shell plugin has no pty (no TTY semantics,
+# no Ctrl-C / job control), so it cannot drive a real terminal. Mac +
+# Linux via pty, Windows via ConPTY (portable-pty picks it itself).
+# Human-driven only: no MCP/AI-chat surface (see src/terminal.rs).
+portable-pty = "0.9"
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net", "io-util"] }
 tokio-util = "0.7"

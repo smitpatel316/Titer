@@ -5,15 +5,17 @@
 // with nothing under it yet), and the dropdown lists the linked sheets by
 // name — the same order Go to Linked Sheet (Cmd+L) cycles them.
 import * as React from "react";
-import { LinkIcon } from "@phosphor-icons/react";
+import { LinkIcon, TerminalIcon } from "@phosphor-icons/react";
 import { Button } from "../ui/controls";
 import { linkedSheetIds } from "../lib/sheet-navigation";
 import { popupMenu } from "../native";
 import { useProjectStore } from "../store/use-project-store";
+import { useLayout } from "../store/use-layout";
 import { NODE_NAMES } from "../store/types";
 
 export function StatusBar() {
   const { activeNode, nodes, childOrder, setActiveNode } = useProjectStore();
+  const { terminal, setLayout } = useLayout();
   const linked = activeNode ? linkedSheetIds(activeNode, nodes, childOrder) : [];
   const openLinked = (e: React.MouseEvent) => {
     if (!activeNode || linked.length === 0) return;
@@ -34,6 +36,19 @@ export function StatusBar() {
         {activeNode ? `${NODE_NAMES[activeNode.type]} — ${activeNode.name}` : "No sheet open"}
       </span>
       <span className="flex-1" />
+      {/* 2.0.22: the in-app terminal dock — the computer's CLI inside
+          Titer. Closing it only hides the panel; the shell keeps running. */}
+      <Button
+        variant="ghost"
+        size="small"
+        aria-label="Toggle terminal"
+        aria-pressed={terminal}
+        onClick={() => setLayout({ terminal: !terminal })}
+        title="Terminal (Ctrl+`)"
+      >
+        <TerminalIcon className="size-4" />
+        Terminal
+      </Button>
       <Button
         variant="ghost"
         size="small"

@@ -7,6 +7,8 @@ import { clamp, type Limits } from "./types";
 type Width = Limits & { initial: number };
 export const SIDEBAR_WIDTH: Width = { min: 180, max: 400, initial: 224 };
 export const INSPECTOR_WIDTH: Width = { min: 220, max: 480, initial: 256 };
+/** The in-app terminal dock (2.0.22): its height, clamped while dragging. */
+export const TERMINAL_HEIGHT: Width = { min: 120, max: 480, initial: 240 };
 // The least room left between the panels for the table, analysis or graph.
 const MIN_CONTENT = 360;
 
@@ -19,6 +21,11 @@ interface Layout {
   panel: "notes" | "settings" | "ai-chat";
   /** The Gallery view (seq 229): every graph on one sheet, instead of the active item. */
   gallery: boolean;
+  /** The in-app terminal dock (2.0.22): shown or not, and its height.
+   *  The dock keeps the session when hidden — closing it only hides the
+   *  panel, it never kills the shell. */
+  terminal: boolean;
+  terminalHeight: number;
 }
 
 const KEY = "titer.layout";
@@ -29,6 +36,8 @@ const INITIAL: Layout = {
   inspectorWidth: INSPECTOR_WIDTH.initial,
   panel: "settings",
   gallery: false,
+  terminal: false,
+  terminalHeight: TERMINAL_HEIGHT.initial,
 };
 
 export const clampWidth = (width: number, limits: Limits) => Math.round(clamp(width, limits));
@@ -47,6 +56,11 @@ function load(): Layout {
           : INITIAL.inspectorWidth,
       panel: saved.panel === "notes" ? "notes" : saved.panel === "ai-chat" ? "ai-chat" : "settings",
       gallery: saved.gallery === true,
+      terminal: saved.terminal === true,
+      terminalHeight:
+        typeof saved.terminalHeight === "number"
+          ? clampWidth(saved.terminalHeight, TERMINAL_HEIGHT)
+          : INITIAL.terminalHeight,
     };
   } catch {
     return INITIAL;

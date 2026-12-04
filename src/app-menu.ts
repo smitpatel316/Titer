@@ -77,7 +77,7 @@ export function useAppMenu(doc: DocumentActions) {
   // The text element selected on the canvas (2.0.20 F13): the Graph and
   // Figure menus' Selected Text… items read it to enable themselves.
   const selectedText = useSelectedText();
-  const { sidebar, inspector, panel, inspectorHere, settingsHere, gallery, setLayout, setOpenSections, setFoldedTables } =
+  const { sidebar, inspector, panel, inspectorHere, settingsHere, gallery, terminal, setLayout, setOpenSections, setFoldedTables } =
     useLayout();
   // What the right panel shows, if shown: the note, the settings where there are some, or the AI Chat panel (seq 462).
   const shown = !inspector ? null : panel === "ai-chat" ? "ai-chat" : panel === "settings" && settingsHere ? "settings" : "notes";
@@ -958,6 +958,13 @@ export function useAppMenu(doc: DocumentActions) {
             text: sidebar ? "Hide Sidebar" : "Show Sidebar",
             accelerator: "CmdOrCtrl+B",
             action: () => setLayout({ sidebar: !sidebar }),
+          },
+          // 2.0.22: the in-app terminal dock — the computer's CLI inside
+          // Titer. Closing it only hides the panel; the shell keeps
+          // running, so reopening reattaches to the same session.
+          {
+            text: terminal ? "Hide Terminal" : "Show Terminal",
+            action: () => setLayout({ terminal: !terminal }),
           },
           // Seq 229: the Gallery shows every graph on one sheet.
           {
