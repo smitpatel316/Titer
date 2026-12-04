@@ -58,7 +58,7 @@ gated events `[100, 10, 0.5, 300, 30, 2.5]` (events 0 and 2 of the
 
 - MCP: `titer_export_flow_fcs` (`project_id?`, `sample_id`,
   `population_id?`, `path?`) in the `flow` allowlist group (ninth
-  flow tool; 102 tools total). `population_id` omitted = the whole
+  flow tool; 103 tools total). `population_id` omitted = the whole
   sample; `path` omitted = beside the project file, else
   `<Documents>/Titer Exports`. Refuses while the flow toggle is off.
 - UI: the sample view offers "Export as FCS" (whole sample or one

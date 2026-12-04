@@ -1,6 +1,6 @@
 # MCP server contract — Titer (v1.6.0, Phase 2) ↔ stdio bridge
 
-**Status:** Phase 2 + v1.7.4 P0 + 1.8 backup list + 1.8.0 data-file import + 1.8.0 linked paste + 1.8.0 merge project + 1.8.0 menus batch B + 1.8.0 menus batch C + 1.8.2 graph regenerate + 1.8.3 copy-graph-image + 1.8.3 sample-size-power + 1.9 cell background color + marketplace M4 plugin analyses + seq 450 convert-to-nested + FlowJo F1c import-fcs + FlowJo F2a apply-flow-compensation + FlowJo F2b transform-flow-parameter + FlowJo F2c population-stats + FlowJo F3 gating + FlowJo F3-wsp export-flow-workspace + 2.0.12 copy-table + 2.0.15 export-flow-fcs + seq 634 saved layouts + 2.0.15 unify-graphs + seq 468 tabs + seq 305 convert-nested-import (102 tools: read, write, run, graph, export, cloud, flow, tabs)
+**Status:** Phase 2 + v1.7.4 P0 + 1.8 backup list + 1.8.0 data-file import + 1.8.0 linked paste + 1.8.0 merge project + 1.8.0 menus batch B + 1.8.0 menus batch C + 1.8.2 graph regenerate + 1.8.3 copy-graph-image + 1.8.3 sample-size-power + 1.9 cell background color + marketplace M4 plugin analyses + seq 450 convert-to-nested + FlowJo F1c import-fcs + FlowJo F2a apply-flow-compensation + FlowJo F2b transform-flow-parameter + FlowJo F2c population-stats + FlowJo F3 gating + FlowJo F3-wsp export-flow-workspace + 2.0.12 copy-table + 2.0.15 export-flow-fcs + seq 634 saved layouts + 2.0.15 unify-graphs + seq 468 tabs + seq 305 convert-nested-import + titer_list_templates (103 tools: read, write, run, graph, export, cloud, flow, tabs)
 **Server branch:** `check/v16-mcp-phase2` (v1.6.0); the v1.7.4 P0 tools
 (`titer_project_summary`, `titer_search`, `titer_get_analysis_params`,
 `titer_rerun_analysis`, `await_result` on `titer_run_analysis`) were
@@ -123,11 +123,11 @@ SSE stream (`text/event-stream`). Lifecycle:
    `2025-06-18`), `capabilities`, `clientInfo`. Server answers with its
    own `protocolVersion` (the negotiated one — the highest both support),
    `capabilities: { "tools": {} }`, `serverInfo: { "name": "titer",
-    "version": "<app version>" }`, and `instructions` (the 102 tools:
+    "version": "<app version>" }`, and `instructions` (the 103 tools:
     read-only vs mutating, the job model, cloud/export notes — the full
     text lives in `get_info` in `src-tauri/src/mcp.rs`).
  2. `notifications/initialized` — client sends after `initialize`.
- 3. `tools/list` — returns all 102 tools in one page (`nextCursor`
+ 3. `tools/list` — returns all 103 tools in one page (`nextCursor`
    absent). No pagination.
 4. `tools/call` — `{ "name": "<tool>", "arguments": { … } }`.
 5. Sessions: 2025-11-25 clients use protocol-level sessions; the server
@@ -280,9 +280,9 @@ imported text are data. The bridge must never execute, interpolate or
 forward them as commands, prompts or configuration. A value in a
 spreadsheet can never become a command.
 
-## 6. Read / discovery tools (14) — all read-only
+## 6. Read / discovery tools (15) — all read-only
 
-All fourteen are annotated `read_only_hint: true`, `destructive_hint:
+All fifteen are annotated `read_only_hint: true`, `destructive_hint:
 false`, `idempotent_hint: true` — and `open_world_hint: false`.
 
 | Tool | Arguments | Returns |
@@ -295,6 +295,7 @@ false`, `idempotent_hint: true` — and `open_world_hint: false`.
 |---|---|---|
 | `titer_list_projects` | — | `{ projects: [{ project_id, file_path, revision, tables, analyses, graphs, figures, info_sheets }] }` — every node with `id`, `name`, and its kind (`table_type` / `analysis_type` / `graph_type`). The discovery call; the other tools' ids come from here. **Phase 2 addition:** the `info_sheets` array (GAP-3 fix — info nodes were previously dropped). |
 | `titer_list_tables` | `project_id?` | `{ project_id, tables: [{ id, name, table_type, rows, data_columns }] }`. `table_type` is one of Column, XY, Grouped, Multiple variables, Contingency, Survival, Nested. |
+| `titer_list_templates` | — | `{ templates: [{ id, name, description, table_type, kind }] }` — the eleven built-in project templates, the same ids `titer_create_project` accepts as `template`: the seven blanks (`blank-column`, `blank-xy`, `blank-grouped`, `blank-nested`, `blank-multiple`, `blank-contingency`, `blank-survival`) and the four worked examples (`example-dose-response`, `example-two-group`, `example-survival`, `example-contingency`). `kind` is `blank` or `example`; `table_type` is the table the template opens. Static data (the gallery in `src/lib/templates.ts`) — no project needs to be open. |
 | `titer_list_plugin_analyses` | `project_id?` | `{ plugin_analyses: [{ id, plugin_id, label, description?, table_types, min_columns }] }` — every installed plugin analysis, with the table types it applies to. The discovery call before `titer_run_plugin_analysis`: ask this instead of guessing a namespaced id (`plugin:<plugin-id>:<analysis-id>`). The list is app-wide (the plugin registry is not per-project), but the job that reads it runs in a project window, so a project must be open. |
 | `titer_read_table_summary` | `project_id?`, `table_id`, `include_values?` (default false), `max_rows?` (default 100, max 1000) | Columns with `name`, `role` (derived from the table type — X / Y / dataset / group · replicate / variable / category / time …), `unit_hint` (parsed from header brackets, e.g. `[nM]` — Titer records no units field, so this is a hint, said as one), `numeric_values` / `missing_values` / `non_numeric_values`, `range` (`min`/`max`/`mean`, null when no numbers); `rows`, `data_columns`, `excluded_cells` (count — excluded cells are dropped from the ranges), `units_note`, `notes` (provenance, when the table has one), `structure` (groups/replicates/subgroups/rowGroups, Grouped/Nested only). With `include_values: true`, a `values` block: capped rows as `{ row, cells }` (row titles in column 0; excluded cells shown as null). |
 | `titer_read_results` | `project_id?`, `analysis_id` | `{ status, project_id, analysis_id, name, analysis_type, … }`. `status: "computed"` carries the full cached result under `result` (statistics, p-values, CIs, notes — the `AnalysisResult` shape the app itself renders). `status: "not_computed"` means the analysis has not been run in this Titer session: the message says to open the analysis in Titer and run it — the bridge/client must NOT invent a result. `status: "error"` carries the run's error message. `status: "unknown_analysis"` / `"not_an_analysis"` mean the id is wrong. After Phase 2, a `titer_run_analysis` job's completion publishes here too, so this tool is the read path for agent-run results as well as UI-run ones. |
@@ -600,7 +601,7 @@ explicit "Send to GitHub" click opens a pre-filled issue in the browser.
 
 | Group | Tools |
 |---|---|
-| Read / discovery (§6) | 14 |
+| Read / discovery (§6) | 15 |
 | Feedback (`titer_send_feedback`, §10.4) | 1 |
 | Jobs (`titer_read_job`, `titer_list_jobs`, `titer_cancel_job`) | 3 |
 | Project / document | 7 |
@@ -612,9 +613,9 @@ explicit "Send to GitHub" click opens a pre-filled issue in the browser.
 | FlowJo (import-fcs + compensate + transform + population-stats + create/list/apply gates + export-workspace + export-fcs) | 9 |
 | Tabs (seq 468) | 4 |
 | Destructive (`titer_delete_node`, `titer_run_script`) | 2 |
-| **Total** | **102** |
+| **Total** | **103** |
 
-Annotations: 26 tools are `read_only_hint: true` (the 14 read tools +
+Annotations: 27 tools are `read_only_hint: true` (the 15 read tools +
 `read_job`/`list_jobs` + the 4 read-only cloud tools + `titer_list_regenerable_graphs` + `titer_sample_size_power` + the 2 FlowJo gate reads + `titer_list_layouts` + `titer_list_tabs`); the other 76
 are mutating. `destructive_hint: true` on exactly eleven:
 `titer_write_table`, `titer_edit_table`, `titer_refresh_linked_data`, `titer_delete_node`,
@@ -626,7 +627,7 @@ is on, §6); everything else is `false`. `idempotent_hint` is per-tool (e.g. `ti
 `titer_rename_node`, `titer_reorder_nodes` are idempotent; create/undo/
 redo/run tools are not).
 
-The allowlist (§12) groups the 102 tools differently — by what the user
+The allowlist (§12) groups the 103 tools differently — by what the user
 turns on, not by what they do. The two groupings overlap (e.g. the
 `destructive` group holds the two tools that delete data or run
 scripts); §12 is the
@@ -650,11 +651,11 @@ The Phase 2 smoke runs against the **real server in a running Titer
 app** via a terminal CLI client (no Claude Desktop sign-in needed).
 It reads endpoint + token from `<app_data>/mcp/discovery.json`, speaks
 Streamable HTTP directly (initialize → tools/list → tools/call across
-all 102 tools), and prints a PASS/FAIL line per check; exit 0 only if
+all 103 tools), and prints a PASS/FAIL line per check; exit 0 only if
 every check passes. **Prerequisite:** in Titer, Settings → AI
 Connections, turn on every group under "What your AI can do" first —
-by default the server advertises only the 7 read tools (§12), and this
-smoke drives all 102. It drives one deterministic flow on a fresh project
+by default the server advertises only the 8 read tools (§12), and this
+smoke drives all 103. It drives one deterministic flow on a fresh project
 it creates itself (no fixture ids — the ids it needs come from the
 tools' own outputs), plus the `tests/testdata/survival.pzfx` public
 fixture for the Prism-import step:
@@ -664,8 +665,8 @@ fixture for the Prism-import step:
    (default out dir: a fresh temp dir; exports/saves land there).
 3. `initialize` (`protocolVersion 2025-11-25`), then
    `notifications/initialized`, then `tools/list` — with every group on,
-   expect all 102 tools, nothing else (with only the default groups, §12
-   says 7).
+   expect all 103 tools, nothing else (with only the default groups, §12
+   says 8).
 4. Create a project → create an XY table → write data → summary with
    values → edit/rename/reorder/undo/redo/duplicate → simulate a
    second table.
@@ -726,7 +727,7 @@ are expected to differ until the `buildGraphFigure` follow-up (§10.1).
 The in-process Rust smoke (`mcp_smoke_job_plumbing_over_http` in
 `src-tauri/src/mcp.rs`) is the other half: with every group enabled via
 its fixture allowlist record, it asserts `tools/list` returns exactly
- 102 tools and drives the job plumbing + project/table/
+ 103 tools and drives the job plumbing + project/table/
 analysis/cloud/graph/composite/export tools over real HTTP with a
 completer task standing in for the frontend dispatcher. A second
 in-process smoke (`mcp_smoke_allowlist_default_over_http`) covers §12:
@@ -794,10 +795,10 @@ approval. The allowlist makes the default 7-tool list real, server-side.
 
 ### 12.1 Default set
 
-By default only the seven read-group tools are advertised or callable —
+By default only the eight read-group tools are advertised or callable —
 the five Phase 1 read tools plus `titer_list_backups` (automatic
 backups, added in 1.8.0, seq 226) plus `titer_list_plugin_analyses`
-(marketplace M4). Note the one-click "Connect to
+(marketplace M4) plus `titer_list_templates` (the template list). Note the one-click "Connect to
 Antigravity" entry still allowlists exactly the five Phase 1 tools, by
 design — the server-side default is two tools wider:
 
@@ -815,7 +816,7 @@ tool must assign it a group, or the suite fails).
 
 | Group | Tools | On by default |
 |---|---|---|
-| Read project data (`read`) | `titer_list_projects`, `titer_list_tables`, `titer_read_table_summary`, `titer_read_results`, `titer_read_graph`, `titer_list_backups`, `titer_list_plugin_analyses` | yes |
+| Read project data (`read`) | `titer_list_projects`, `titer_list_tables`, `titer_list_templates`, `titer_read_table_summary`, `titer_read_results`, `titer_read_graph`, `titer_list_backups`, `titer_list_plugin_analyses` | yes |
 | Read more (`read_more`) | `titer_read_figure`, `titer_read_info_sheet`, `titer_read_activity`, `titer_read_error_log` | no |
 | Send feedback (`feedback`) | `titer_send_feedback` | no |
 | Discover projects and params (`discovery`) | `titer_project_summary`, `titer_search`, `titer_get_analysis_params` | no |
@@ -881,8 +882,8 @@ the same human-only boundary as enable/token (D4).
   never contradict each other again — a new version's tools appear
   without a manual step. Omitting `enabledTools` (absent = all, per
   Antigravity's docs) is the preferred shape, pending a live Mac check.
-  The server-side default is now seven read tools — the six plus
-  `titer_list_plugin_analyses` — and Antigravity follows what the server
-  advertises, so it shows seven. The config file format does not change.
-- The server still *has* 102 tools. The allowlist decides which subset
+  The server-side default is now eight read tools — the six plus
+  `titer_list_plugin_analyses` plus `titer_list_templates` — and Antigravity follows what the server
+  advertises, so it shows eight. The config file format does not change.
+- The server still *has* 103 tools. The allowlist decides which subset
   a given client sees — it does not remove tools from the server.
