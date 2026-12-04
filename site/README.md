@@ -1,0 +1,33 @@
+# Titer website — https://titer.smitpatel.net/
+
+`index.html` is the download page (Mac / Linux / Windows cards, hero, screenshots).
+It is the source of truth for the live site.
+
+## Edit + deploy
+
+1. Edit `index.html` directly. It is a single static file (images are embedded
+   as data URIs); there is no build step for day-to-day edits.
+2. Deploy from this file — do NOT deploy from the old local versioned dirs
+   (`~/workspace/helix-release/site-v*`, `~/.helix-*-release/site-v*`), which
+   are now just history:
+
+   `python3 ~/workspace/helix-release/deploy-site.py --file site/index.html --key index.html`
+
+   That rotates the ephemeral upload token, uploads to the R2 bucket root, and
+   verifies the live page matches this file.
+3. Never run a deploy while `publish-v1.1.py` is running — both rotate the same
+   shared upload token and will 403 each other.
+
+## Live vs this file
+
+Cloudflare injects two markers into the served HTML (a `cdn-cgi/content`
+anchor after `<body>` and a `__CF$cv$params` bot-management script before
+`</body>`), both with per-fetch tokens. The live page therefore never matches
+this file byte-for-byte; after stripping those two injections it must match
+exactly. `deploy-site.py` does that check automatically.
+
+## History
+
+This file was the `site-v2.0.22` build (deployed Dec 4, 2026 for the 2.0.22
+release: Mac + Linux + Windows all on 2.0.22). The one-off build script that
+produced it (`build-site-v222.py`) lives with that release's workdir, not here.
