@@ -797,6 +797,28 @@ const read = (text: string) => {
   return result;
 };
 
+// MCP registry helpers — the Rust server (src-tauri/src/mcp.rs) is the
+// authority for the tool inventory, so these read the counts, groups and
+// annotations from code instead of the prose contract doc (which went
+// stale: its §8.3 heading still said 22 tools while its own table and the
+// graphs group both list 23). Same group-regex shape as
+// tests/mcp-coverage-180.ts.
+const mcpAllowlistGroups = (mcp: string): Map<string, string[]> => {
+  const groups = new Map<string, string[]>();
+  for (const g of mcp.matchAll(/id:\s*"([a-z_]+)",[\s\S]*?tools:\s*&\[([\s\S]*?)\]/g))
+    groups.set(g[1], [...g[2].matchAll(/"([a-z0-9_]+)"/g)].map((m) => m[1]));
+  return groups;
+};
+const mcpToolAnnotations = (mcp: string, tool: string): string => {
+  const at = mcp.indexOf(`name = "${tool}"`);
+  ok(at >= 0, `mcp.rs must define ${tool}`);
+  const annAt = mcp.indexOf("annotations(", at);
+  ok(annAt >= 0, `mcp.rs must annotate ${tool}`);
+  const end = mcp.indexOf("\n        )", annAt);
+  ok(end >= 0, `mcp.rs annotations for ${tool} must close`);
+  return mcp.slice(annAt, end);
+};
+
 const table: ProjectNode = {
   id: "t1",
   type: "table",
@@ -2231,10 +2253,18 @@ check("seq 634: graph menu, graph view and dialog surface the saved layouts; the
   const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
   for (const action of ["list-layouts", "save-layout", "apply-layout", "rename-layout", "update-layout", "delete-layout"])
     ok(dispatch.includes(`case "${action}":`), `mcp-dispatch.ts must route ${action}`);
-  const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
-  ok(contract.includes("### 8.3 Graphs, figures, info sheets — 22 tools"), "contract §8.3 must count 22 graph tools");
+  // The §8.3 inventory lives in the graphs allowlist group now: 23 tools
+  // (the contract heading still said 22, but its own table already listed
+  // all 23 in this order — the count went stale when the group grew, so
+  // code is the authority and the pin counts the group, not the prose).
+  const graphsGroup = mcpAllowlistGroups(mcp).get("graphs") ?? [];
+  deepStrictEqual(
+    graphsGroup,
+    ["titer_build_graph", "titer_update_graph", "titer_clone_graph", "titer_unify_graphs", "titer_clone_figure", "titer_freeze_graph", "titer_freeze_figure", "titer_add_drawing_object", "titer_update_drawing_object", "titer_delete_drawing_object", "titer_arrange_drawing_objects", "titer_create_figure", "titer_update_figure", "titer_create_info_sheet", "titer_update_info_sheet", "titer_list_regenerable_graphs", "titer_regenerate_graphs", "titer_list_layouts", "titer_save_layout", "titer_apply_layout", "titer_rename_layout", "titer_update_layout", "titer_delete_layout"],
+    "the graphs allowlist group must hold exactly the 23 graph tools",
+  );
   for (const tool of ["titer_list_layouts", "titer_save_layout", "titer_apply_layout", "titer_rename_layout", "titer_update_layout", "titer_delete_layout"])
-    ok(contract.includes(`\`${tool}\``), `contract §8.3 must document ${tool}`);
+    ok(graphsGroup.includes(tool), `the graphs allowlist group must hold ${tool}`);
 
   // 3. The executors, driven against the real reducer: list → save →
   //    apply → rename → re-capture → delete, with the refusals.
@@ -2380,10 +2410,14 @@ check("seq 468: the four MCP tab tools run the tab bar's store actions; close as
   const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
   for (const action of ["list-tabs", "open-tab", "close-tab", "activate-tab"])
     ok(dispatch.includes(`case "${action}":`), `mcp-dispatch.ts must route ${action}`);
-  const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
-  for (const tool of ["titer_list_tabs", "titer_open_tab", "titer_close_tab", "titer_activate_tab"])
-    ok(contract.includes(`\`${tool}\``), `contract §8.1 must document ${tool}`);
-  ok(contract.includes("| Tabs (seq 468) | 4 |"), "contract §10.3 must roll up four tab tools");
+  // The §10.3 Tabs rollup lives in the tabs allowlist group now: exactly
+  // the four tab tools, in group order.
+  const tabsGroup = mcpAllowlistGroups(mcp).get("tabs") ?? [];
+  deepStrictEqual(
+    tabsGroup,
+    ["titer_list_tabs", "titer_open_tab", "titer_close_tab", "titer_activate_tab"],
+    "the tabs allowlist group must hold exactly the four tab tools",
+  );
 
   // 3. The executors, driven against the real tabs reducer: list →
   //    open → activate → close, with the dirty-tab save question.
@@ -3454,8 +3488,12 @@ check("seq 633: MCP unifies graphs to a source graph's style (titer_unify_graphs
   ok(dispatch.includes('case "unify-graphs":'), "the dispatcher must route unify-graphs");
   const coverage = readFileSync("tests/mcp-coverage-180.ts", "utf8");
   ok(coverage.includes('item: "633"'), "the coverage audit must carry a seq 633 row");
-  const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
-  ok(contract.includes("titer_unify_graphs"), "the MCP contract must document the tool");
+  // The tool's inventory home is the graphs allowlist group (what the
+  // contract row used to duplicate).
+  ok(
+    (mcpAllowlistGroups(mcp).get("graphs") ?? []).includes("titer_unify_graphs"),
+    "the graphs allowlist group must hold titer_unify_graphs",
+  );
 });
 
 // BUG-REPORT #19: `latest.current` only updates when React commits, so
@@ -26323,14 +26361,26 @@ check("the Office choices are remembered for the next send (Office)", () => {
   }
 });
 
-check("the Office contract row names the insert and display choices (Office)", () => {
-  const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
-  const row = contract.split("\n").find((line) => line.startsWith("| `titer_export_office` |"));
-  ok(row, "the contract must document titer_export_office");
-  ok(row!.includes("keynote"), "the contract must name the Keynote target");
-  ok(row!.includes("insert"), "the contract must name the insert choice");
-  ok(row!.includes("display"), "the contract must name the display choice");
-  ok(row!.includes("linked_files"), "the contract must name the linked sidecar report");
+check("the Office tool names the insert and display choices (Office)", () => {
+  // What the contract row used to say now comes from the tool itself: the
+  // Rust description names the Keynote target and the insert/display
+  // choices, the Args struct declares them, and the executor reports the
+  // linked sidecar files in its result.
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const toolAt = mcp.indexOf('name = "titer_export_office"');
+  ok(toolAt >= 0, "mcp.rs must define titer_export_office");
+  const desc = mcp.slice(toolAt, mcp.indexOf("annotations(", toolAt));
+  ok(desc.includes("Keynote"), "the export-office description must name the Keynote target");
+  ok(desc.includes("insert (picture|embed|link"), "the export-office description must name the insert choice");
+  ok(desc.includes("display (color|grayscale|bw"), "the export-office description must name the display choice");
+  ok(mcp.includes('/// "word" | "powerpoint" | "keynote" (macOS only).'), "ExportOfficeArgs must name the Keynote target");
+  ok(mcp.includes("pub insert: Option<String>"), "ExportOfficeArgs must declare insert");
+  ok(mcp.includes("pub display: Option<String>"), "ExportOfficeArgs must declare display");
+  const office = readFileSync("src/store/mcp-export.ts", "utf8");
+  ok(
+    office.includes("if (out.linkedFiles.length > 0) result.linked_files = out.linkedFiles;"),
+    "executeExportOffice must report the linked sidecar files as linked_files",
+  );
 });
 
 check("the gallery offers a multi-select send to Office (Office)", () => {
@@ -59646,10 +59696,34 @@ check("seq 374: MCP set-decimal-places sets the places, clears to Default, and k
 // precedent at "export presets" above) so a missing src/plugins/ fails
 // these checks instead of the whole file.
 
-check("plugin author guide: documented ZIP installs and runs its analysis", async () => {
-  const guide = readFileSync("docs/plugin-author-guide.md", "utf8");
-  const manifest = guide.match(/```json\n([\s\S]+?)\n```/)?.[1];
-  ok(manifest, "the guide must contain a complete JSON plugin");
+check("plugin example manifest: ZIP installs and runs its analysis", async () => {
+  // The example manifest below is the plugin author guide's example,
+  // copied verbatim into the test so the guide can go away without
+  // weakening this pin: same id, same minAppVersion (2.0.20 — one release
+  // back must stay incompatible), same R compute.
+  const manifest = `{
+  "id": "org.example.mean",
+  "name": "Example mean",
+  "version": "1.0.0",
+  "apiVersion": "3.0",
+  "minAppVersion": "2.0.20",
+  "author": "Example author",
+  "license": "GPL-3.0-or-later",
+  "permissions": ["read-table"],
+  "analyses": [
+    {
+      "id": "mean",
+      "label": "Example mean",
+      "description": "Mean of the first selected column.",
+      "notes": "The analysis computes the arithmetic mean.",
+      "tableTypes": ["column"],
+      "minColumns": 1,
+      "parameters": [],
+      "questions": [],
+      "compute": { "kind": "r", "code": "c(mean_value=mean(g0))" }
+    }
+  ]
+}`;
   const { default: JSZip } = await import("jszip");
   const zip = new JSZip();
   zip.file("plugin.json", manifest);
@@ -59663,22 +59737,22 @@ check("plugin author guide: documented ZIP installs and runs its analysis", asyn
   if ("errors" in installed) throw new Error(installed.errors.join("\n"));
   // The app version comes from package.json, not a literal: the 2.0.19
   // literal went stale on the 2.0.20 bump and the pin passed anyway.
-  // The guide's example declares minAppVersion of the current release,
+  // The example declares minAppVersion of the current release,
   // so a stale version is incompatible — that is what makes this pin
   // discriminate instead of passing on any version string.
   const appVersion = (JSON.parse(readFileSync("package.json", "utf8")) as { version: string }).version;
   const enabled = confirmEnable(requestEnable(installed.record), ["read-table"], appVersion);
-  // One release back is incompatible with the guide's example — checked
+  // One release back is incompatible with the example manifest — checked
   // through pluginIncompatibility directly, so the check asserts the
   // incompatibility decision itself instead of tripping over a second
   // confirmEnable re-registering the example's analysis.
   const { pluginIncompatibility } = await import("../src/plugins/manifest");
-  const guideManifest = JSON.parse(manifest);
-  strictEqual(pluginIncompatibility(guideManifest, appVersion), null, "the current release must be compatible");
+  const exampleManifest = JSON.parse(manifest);
+  strictEqual(pluginIncompatibility(exampleManifest, appVersion), null, "the current release must be compatible");
   strictEqual(
-    pluginIncompatibility(guideManifest, "2.0.19"),
+    pluginIncompatibility(exampleManifest, "2.0.19"),
     "“Example mean” needs Titer 2.0.20 or newer — this Titer is 2.0.19. It is disabled until you update Titer.",
-    "one release back must be incompatible with the guide's example",
+    "one release back must be incompatible with the example manifest",
   );
   try {
     const outcome = await runPluginAnalysisOnTable("plugin:org.example.mean:mean", {
@@ -66649,8 +66723,7 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 // every user-facing count must agree (26 read-only, 76 mutating, 102 tools).
 // The code is the authority: a lane that flips a hint, adds a tool, or
 // renames one must update the header comment, the server instructions,
-// the Settings dialog, the README and docs/mcp-server-contract.md, or
-// this pin fails. (History: the docs claimed 22 read-only / 62 mutating
+// the Settings dialog and the README, or this pin fails. (History: the docs claimed 22 read-only / 62 mutating
 // while the code marked 23 — the header had counted refresh-linked-data
 // as read-only and sample-size-power as mutating, both backwards — and
 // the contract's §10 rollup still said 20 / 54 / 74 total.)
@@ -66709,40 +66782,61 @@ check("mcp-readonly-split: 26 read-only / 76 mutating / 102 tools agree everywhe
     readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("26 read-only and 76 that"),
     "AI Connections dialog must say 26 read-only and 76 that change your project",
   );
-  // The README and protocol advertise the tool inventory. The dialog reads
+  // The README advertises the tool inventory. The dialog reads
   // the live permission groups so its counts follow the native server.
   ok(
     readFileSync("README.md", "utf8").includes("26 only read, 76 can change"),
     "README must say 102 tools: 26 only read, 76 can change your project",
   );
-  // Contract doc: §6 heading + row count, §10 rollup + annotations, §12 groups.
-  const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
-  ok(contract.includes("## 6. Read / discovery tools (14)"), "contract §6 must cover 14 read tools");
-  ok(contract.includes("All fourteen are annotated"), "contract §6 intro must say fourteen");
-  ok(contract.includes("| **Total** | **102** |"), "contract §10 rollup must total 102");
-  ok(contract.includes("26 tools are `read_only_hint: true`"), "contract §10 must say 26 read-only");
-  ok(contract.includes("exactly eleven"), "contract §10 must say destructive_hint is on exactly eleven");
-  const destructiveAt = contract.indexOf("destructive_hint: true` on exactly eleven");
-  const destructive = contract.slice(
-    destructiveAt,
-    contract.indexOf("`open_world_hint: true`", destructiveAt),
+  // Inventory (§6 / §10 / §12 in the old contract doc) now read from the
+  // allowlist groups and the per-tool annotations in mcp.rs — the same
+  // numbers, the same lists, no prose in between.
+  const groups = mcpAllowlistGroups(mcp);
+  strictEqual(groups.size, 13, `mcp.rs must declare thirteen allowlist groups, found ${groups.size}`);
+  deepStrictEqual(
+    [...groups.keys()],
+    ["read", "read_more", "feedback", "discovery", "project", "tabs", "tables", "analyses", "graphs", "export", "cloud", "destructive", "flow"],
+    "the thirteen allowlist groups must be exactly these, in order",
   );
-  ok(destructive.includes("titer_refresh_linked_data"), "contract §10 must list titer_refresh_linked_data as destructive");
-  ok(destructive.includes("titer_close_tab"), "contract §10 must list titer_close_tab as destructive");
-  ok(destructive.includes("titer_delete_layout"), "contract §10 must list titer_delete_layout as destructive");
-  ok(destructive.includes("titer_arrange_drawing_objects"), "contract §10 must list titer_arrange_drawing_objects as destructive");
-  ok(contract.includes("Thirteen toggles"), "contract §12 must say thirteen toggles");
-  ok(
-    contract.includes("`titer_read_figure`, `titer_read_info_sheet`, `titer_read_activity`, `titer_read_error_log`"),
-    "contract §12 read_more row must list the four read tools",
+  // §6: the fourteen read/discovery tools are the read (7) + read_more (4)
+  // + discovery (3) groups, and every one is annotated read-only,
+  // non-destructive, idempotent and closed-world.
+  const readFourteen = [
+    ...(groups.get("read") ?? []),
+    ...(groups.get("read_more") ?? []),
+    ...(groups.get("discovery") ?? []),
+  ];
+  strictEqual(readFourteen.length, 14, `the read/read_more/discovery groups must hold 14 tools, found ${readFourteen.length}`);
+  for (const tool of readFourteen) {
+    const ann = mcpToolAnnotations(mcp, tool);
+    ok(ann.includes("read_only_hint = true"), `${tool} must be annotated read_only_hint = true`);
+    ok(ann.includes("destructive_hint = false"), `${tool} must be annotated destructive_hint = false`);
+    ok(ann.includes("idempotent_hint = true"), `${tool} must be annotated idempotent_hint = true`);
+    ok(ann.includes("open_world_hint = false"), `${tool} must be annotated open_world_hint = false`);
+  }
+  // §10: the rollup totals are the counts already pinned above (26
+  // read-only, 76 mutating, 102 total, 11 destructive) — and the four
+  // destructive tools the rollup named must each carry the hint.
+  for (const tool of ["titer_refresh_linked_data", "titer_close_tab", "titer_delete_layout", "titer_arrange_drawing_objects"])
+    ok(
+      mcpToolAnnotations(mcp, tool).includes("destructive_hint = true"),
+      `${tool} must be annotated destructive_hint = true`,
+    );
+  // §12: the read_more group holds exactly the four read tools, and the
+  // feedback group holds only titer_send_feedback.
+  deepStrictEqual(
+    groups.get("read_more"),
+    ["titer_read_figure", "titer_read_info_sheet", "titer_read_activity", "titer_read_error_log"],
+    "the read_more group must hold exactly the four read tools",
   );
   ok(
-    !contract.includes("`titer_read_error_log`, `titer_send_feedback`"),
-    "contract §12 read_more row must not include titer_send_feedback",
+    !(groups.get("read_more") ?? []).includes("titer_send_feedback"),
+    "the read_more group must not include titer_send_feedback",
   );
-  ok(
-    contract.includes("| Send feedback (`feedback`) | `titer_send_feedback` | no |"),
-    "contract §12 must have a feedback group holding only titer_send_feedback",
+  deepStrictEqual(
+    groups.get("feedback"),
+    ["titer_send_feedback"],
+    "the feedback group must hold only titer_send_feedback",
   );
   ok(
     mcp.includes('id: "feedback"'),
@@ -66754,17 +66848,22 @@ check("mcp-readonly-split: 26 read-only / 76 mutating / 102 tools agree everywhe
   );
 });
 
-// Sweep-74 docs-pins: the contract's titer_merge_project row omitted
-// merged_samples although mcp-document.ts returns it — a client reading
-// only the contract would never ask for (or expect) the merged sample
-// count. The row and the implementation must agree.
-check("sweep-74 docs-pins: the contract's titer_merge_project row lists merged_samples, as the implementation returns it", () => {
-  const contract = readFileSync("docs/mcp-server-contract.md", "utf8");
-  const row = contract.split("\n").find((line) => line.includes("`titer_merge_project`"));
-  ok(row, "the contract must have a titer_merge_project row");
-  ok(row!.includes("merged_samples"), `the merge row must list merged_samples: ${row}`);
+// Sweep-74 docs-pins: the merge job's result must carry merged_samples —
+// the contract row used to be the only place a client could learn the
+// field existed, so the implementation's result shape is pinned here
+// instead, scoped to executeMergeProject (not a file-wide substring).
+check("sweep-74 docs-pins: the merge-project job result lists merged_samples, as the implementation returns it", () => {
   const doc = readFileSync("src/store/mcp-document.ts", "utf8");
-  ok(doc.includes("merged_samples: report.samples.length"), "mcp-document.ts must return merged_samples");
+  const fnAt = doc.indexOf("export async function executeMergeProject(");
+  ok(fnAt >= 0, "mcp-document.ts must define executeMergeProject");
+  const fnEnd = doc.indexOf("\nexport ", fnAt + 1);
+  const fn = fnEnd >= 0 ? doc.slice(fnAt, fnEnd) : doc.slice(fnAt);
+  ok(fn.includes("merged_samples: report.samples.length"), "executeMergeProject must return merged_samples");
+  ok(fn.includes("merged_tables: report.tables.length"), "executeMergeProject must return merged_tables");
+  ok(fn.includes("merged_analyses: report.analyses.length"), "executeMergeProject must return merged_analyses");
+  ok(fn.includes("merged_graphs: report.graphs.length"), "executeMergeProject must return merged_graphs");
+  ok(fn.includes("merged_figures: report.figures.length"), "executeMergeProject must return merged_figures");
+  ok(fn.includes("merged_info_sheets: report.infoSheets.length"), "executeMergeProject must return merged_info_sheets");
 });
 
 
