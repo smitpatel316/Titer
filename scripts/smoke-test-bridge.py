@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Smoke-test titer-stdio-bridge against a fake Streamable HTTP server that
-implements docs/mcp-server-contract.md faithfully enough to prove the pipe:
+implements the MCP contract faithfully enough to prove the pipe:
 
 - bearer auth (401 otherwise), MCP-Protocol-Version header sent on every
   POST by the bridge; the server 400s a header naming an unsupported
   revision, and 400s a request without an MCP Accept header. An absent
   version header is NOT a 400 (initialize negotiates in-body; later
-  requests fall back to the session version — contract §3).
+  requests fall back to the session version).
 - stateful sessions: initialize issues Mcp-Session-Id; later requests must
   echo it; DELETE closes the session
 - initialize -> tools/list (JSON) -> tools/call (SSE) with the five Phase 1
@@ -21,8 +21,8 @@ Usage:
 
 Exit 0 = all checks pass. Nothing here touches the real Titer app or its
 app-data dir: the discovery file lives in a temp dir and is passed to the
-bridge with --discovery. The live-server pass (contract §9 against the real
-app) is a separate, manual step — see docs/claude-desktop.md.
+bridge with --discovery. The live-server pass against the real app is a
+separate, manual step.
 """
 
 import http.server
