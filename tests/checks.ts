@@ -5,6 +5,7 @@
 // data asked, Undo, and the app's menus, recents and update check. `npm test` runs them.
 import { deepStrictEqual, ok, rejects, strictEqual, throws } from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -72134,6 +72135,110 @@ check("cli: human-driven only — no MCP tool or AI-chat path references the CLI
       ok(!source.includes(name), `${file} must not reference ${name}`);
     }
   }
+});
+
+// Seq 184 (2.0.24 candidate): L8 normalized screenshot comparator —
+// e2e/compare.py + e2e/mcp/cases_screenshot.py + qa/reference/*.
+// Rule (l8-compare.md §5, Smit's Nov 17 2026 call): similarity, never
+// byte-equality. PNG: same dims + DPI, >=95% pixels exactly identical,
+// 100% of differing px within 1 px of content, 0 isolated differing px,
+// mean abs RGB diff <= 8/255. SVG: after Plotly-id normalization,
+// identical element counts by tag + identical text nodes, every numeric
+// attribute within +/-15 px on the 640x460 canvas. File bytes are NEVER
+// compared (encoder differences make byte comparison meaningless).
+const seq184Root = fileURLToPath(new URL("../", import.meta.url));
+const seq184Py = (script: string, args: string[]) =>
+  spawnSync("python3", [join(seq184Root, script), ...args], { encoding: "utf8", timeout: 600_000 });
+
+check("seq184 comparator: e2e/compare.py exists and is stdlib-only, with the L8 thresholds pinned", () => {
+  const p = join(seq184Root, "e2e/compare.py");
+  ok(existsSync(p), "e2e/compare.py is missing — the L8 normalized comparator is not in the repo");
+  const src = readFileSync(p, "utf8");
+  ok(src.includes("PNG_MIN_IDENTICAL = 0.95"), "PNG >=95% identical threshold missing");
+  ok(src.includes("PNG_MAX_MEAN_ABS_RGB = 8.0"), "PNG mean abs RGB <= 8/255 threshold missing");
+  ok(src.includes("SVG_MAX_NUMERIC_DELTA = 15.0"), "SVG +/-15 px threshold missing");
+  ok(!src.includes("hashlib") && !src.includes("read_bytes"), "comparator must never compare file bytes");
+  const imports = [...src.matchAll(/^(?:import|from)\s+([a-z0-9_]+)/gm)].map((m) => m[1]);
+  const stdlib = new Set(["argparse", "json", "math", "os", "re", "struct", "sys", "xml", "zlib"]);
+  for (const mod of imports) ok(stdlib.has(mod), `compare.py imports non-stdlib module ${mod}`);
+});
+
+check("seq184 comparator: offline self-test pins pass — known-identical PASS, known-different FAIL", () => {
+  const dir = mkdtempSync(join(tmpdir(), "titer-seq184-selftest-"));
+  try {
+    const res = seq184Py("e2e/compare_selftest.py", ["--out-dir", dir]);
+    ok(!res.error, `compare_selftest.py did not run: ${res.error?.message ?? res.stderr ?? ""}`);
+    strictEqual(res.status, 0, `compare_selftest.py exit ${res.status}: ${res.stdout}\n${res.stderr}`);
+    const data = JSON.parse(readFileSync(join(dir, "compare-selftest.json"), "utf8")) as {
+      pins: { name: string; ok: boolean; detail: string }[];
+    };
+    ok(Array.isArray(data.pins) && data.pins.length >= 12, `expected >=12 pins, got ${data.pins?.length}`);
+    for (const pin of data.pins) ok(pin.ok, `pin ${pin.name} failed: ${pin.detail}`);
+    for (const name of ["l8_real_png_passes", "l8_real_svg_passes"]) {
+      ok(data.pins.some((pin) => pin.name === name), `real-pair pin ${name} did not run — is qa/reference/l8-survival committed?`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+check("seq184 comparator: committed Mac-vs-Linux survival pair PASSES the L8 rule, and an identical file passes", () => {
+  const ref = join(seq184Root, "qa/reference/l8-survival");
+  const png = seq184Py("e2e/compare.py", [join(ref, "mac.png"), join(ref, "linux.png"), "--json"]);
+  strictEqual(png.status, 0, `L8 PNG pair must PASS (exit 0), got ${png.status}: ${png.stdout}\n${png.stderr}`);
+  const pngRep = JSON.parse(png.stdout) as { pass: boolean; identical_pct: number; mean_abs_rgb: number };
+  ok(pngRep.pass === true, `L8 PNG report pass != true: ${png.stdout}`);
+  ok(pngRep.identical_pct >= 95 && pngRep.identical_pct <= 97,
+    `L8 PNG identical ${pngRep.identical_pct}% (L8 lane measured 95.804%)`);
+  ok(pngRep.mean_abs_rgb <= 8, `L8 PNG mean abs RGB ${pngRep.mean_abs_rgb} > 8/255`);
+  const svg = seq184Py("e2e/compare.py", [join(ref, "mac.svg"), join(ref, "linux.svg"), "--json"]);
+  strictEqual(svg.status, 0, `L8 SVG pair must PASS (exit 0), got ${svg.status}: ${svg.stdout}\n${svg.stderr}`);
+  const svgRep = JSON.parse(svg.stdout) as { pass: boolean; max_numeric_delta: number; text_nodes: number };
+  ok(svgRep.pass === true, `L8 SVG report pass != true: ${svg.stdout}`);
+  ok(svgRep.max_numeric_delta <= 15, `L8 SVG max numeric delta ${svgRep.max_numeric_delta} px > 15 px (L8 lane measured 13 px)`);
+  ok(svgRep.text_nodes === 46, `L8 SVG text nodes ${svgRep.text_nodes} (L8 lane measured 46)`);
+  const same = seq184Py("e2e/compare.py", [join(ref, "linux.png"), join(ref, "linux.png"), "--json"]);
+  strictEqual(same.status, 0, `identical file must PASS (exit 0), got ${same.status}`);
+});
+
+check("seq184 comparator: a known-different pair FAILS (q20 bars vs q31 points, exit 1)", () => {
+  const ref = join(seq184Root, "qa/reference");
+  const png = seq184Py("e2e/compare.py", [join(ref, "q20/linux.png"), join(ref, "q31/linux.png")]);
+  strictEqual(png.status, 1, `different graphs must FAIL with exit 1, got ${png.status}: ${png.stdout}\n${png.stderr}`);
+  const svg = seq184Py("e2e/compare.py", [join(ref, "q20/linux.svg"), join(ref, "q31/linux.svg")]);
+  strictEqual(svg.status, 1, `different SVGs must FAIL with exit 1, got ${svg.status}: ${svg.stdout}\n${svg.stderr}`);
+});
+
+check("seq184 harness: screenshot cases + runner exist and wire the L8 comparator", () => {
+  const casesPath = join(seq184Root, "e2e/mcp/cases_screenshot.py");
+  ok(existsSync(casesPath), "e2e/mcp/cases_screenshot.py is missing");
+  const cases = readFileSync(casesPath, "utf8");
+  ok(cases.includes("import compare as cmpmod"), "screenshot cases must use e2e/compare.py");
+  for (const name of ["l8_png", "l8_svg", "q20_clip", "q23_stats_overlay", "q31_dose_response",
+    "q38_graph_types", "q39_xy_graphs", "q61_individual_values", "l07_determinism"]) {
+    ok(cases.includes(`"${name}"`), `screenshot case ${name} missing from the registry`);
+  }
+  const runnerPath = join(seq184Root, "e2e/mcp/run-screenshot.sh");
+  ok(existsSync(runnerPath), "e2e/mcp/run-screenshot.sh is missing");
+  const runner = readFileSync(runnerPath, "utf8");
+  ok(runner.includes("cases_screenshot.py"), "runner must invoke cases_screenshot.py");
+  ok(runner.includes("--self-test"), "runner must support the offline --self-test mode");
+});
+
+check("seq184 references: qa/reference covers every screenshot case (Linux) + the l8-survival Mac pair", () => {
+  const ref = join(seq184Root, "qa/reference");
+  for (const c of ["q20", "q31", "q38-box", "q38-violin", "q38-individual", "q38-pie", "q38-donut",
+    "q39-scatter", "q39-bar", "q39-area", "q61"]) {
+    for (const ext of ["png", "svg"]) {
+      const p = join(ref, c, `linux.${ext}`);
+      ok(existsSync(p), `missing Linux reference ${p}`);
+      ok(statSync(p).size > 0, `empty Linux reference ${p}`);
+    }
+  }
+  for (const f of ["mac.png", "mac.svg", "linux.png", "linux.svg"]) {
+    ok(existsSync(join(ref, "l8-survival", f)), `missing l8-survival reference ${f}`);
+  }
+  ok(existsSync(join(ref, "REFERENCES.md")), "qa/reference/REFERENCES.md is missing");
 });
 
 let failed = 0;
