@@ -37,10 +37,10 @@ connecting, Titer offers an **Open Antigravity** button.
 ## Step 2 — See it in Antigravity
 
 - Open Antigravity (or, if it's already open, click **Refresh** under
-  **Installed MCP Servers**). `titer` shows up with **6 tools**.
+  **Installed MCP Servers**). `titer` shows up with **8 tools**.
 - Ask Gemini to work with Titer, e.g. **"List my Titer projects"**.
 
-The 6 are the read group — the default. The server has 58 tools in
+The 8 are the read group — the default. The server has 103 tools in
 total, but since the allowlist landed it only advertises the groups you
 have turned on (in 1.7.3 it advertised all 52 — that count is out of
 date; see the version note below).
@@ -54,7 +54,7 @@ it. A change applies the next time your AI app connects.
 
 | Group (Settings → AI Connections) | Tools | What it unlocks |
 |---|---|---|
-| Read project data (on by default) | 5 | List projects and tables; read summaries, results and graphs |
+| Read project data (on by default) | 8 | List projects and tables; read summaries, results and graphs |
 | Read more | 4 | Figures, info sheets, the activity log, job status and feedback |
 | Discover projects and params | 3 | Project summaries, search, an analysis type's valid params |
 | Open and save projects | 5 | Create, open, save, close and import projects |
@@ -82,7 +82,7 @@ button. Paste it into Gemini. In short, it tells Gemini:
 - Save only when you ask — nothing is saved until `titer_save_project` runs.
 - Everything is local: data never leaves this Mac.
 - If something is missing or broken, report it with `titer_send_feedback` instead of working around it silently.
-- Only the tool groups enabled in Settings → AI Connections are available — by default just the seven read tools. If a tool answers that it isn't enabled, Gemini should say which group to turn on instead of working around it.
+- Only the tool groups enabled in Settings → AI Connections are available — by default just the eight read tools. If a tool answers that it isn't enabled, Gemini should say which group to turn on instead of working around it.
 
 **The dialog is the source of truth for the prompt** — copy it from
 there rather than from an old copy of this doc. The prompt text itself
@@ -123,7 +123,7 @@ Then restart Antigravity (or open the MCP manager with `/mcp` and enable `titer`
 - **401 / unauthorized:** the token is wrong, or MCP is off in Titer. Check "Allow AI apps to connect" in Settings → AI Connections (since 1.7.3 it stays on once flipped). If you regenerated the token, re-copy it (manual path only — the one-click stdio entry never holds a token).
 - **Connection refused:** Titer isn't running, or it's on a different port. Check the endpoint in the AI Connections panel.
 - **Tools don't show up in Antigravity:** restart Antigravity after connecting, or click Refresh under Installed MCP Servers, then check `/mcp` — `titer` should be listed and enabled.
-- **A tool answers that it isn't enabled:** turn on the group it names in Settings → AI Connections — connected apps pick it up without a reconnect; if yours doesn't, reconnect it. By default only the seven read tools are on.
+- **A tool answers that it isn't enabled:** turn on the group it names in Settings → AI Connections — connected apps pick it up without a reconnect; if yours doesn't, reconnect it. By default only the eight read tools are on.
 - **A long analysis seems stuck:** it runs as a job. Ask Gemini to poll `titer_read_job` instead of starting it again.
 - **A result says `not_computed`:** the analysis hasn't been run in this Titer session. Run it in Titer (or ask Gemini to run it, with the Run analyses group on) — the agent must not invent a result.
 

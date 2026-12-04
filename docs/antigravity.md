@@ -195,10 +195,10 @@ exist — build it with `scripts/build-stdio-bridge.sh`.)
 ## Verify the connection
 
 1. In the App: **Customizations → Installed → MCP Servers** — the server
-   shows with a green status dot and “7 tools enabled” by default (the
-   seven read tools the server advertises by default — the five read tools
-   in the snippets above, plus `titer_list_backups` and
-   `titer_list_plugin_analyses`). The snippets also list
+   shows with a green status dot and “8 tools enabled” by default (the
+   eight read tools the server advertises by default — the five read tools
+   in the snippets above, plus `titer_list_backups`,
+   `titer_list_plugin_analyses` and `titer_list_templates`). The snippets also list
    `titer_send_feedback`, which Antigravity only sees once the Read more
    group is on in Titer Settings. Since 1.7.4 the server
    enforces the allowlist: Antigravity only ever sees the tools Titer
