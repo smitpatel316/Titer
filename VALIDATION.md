@@ -252,6 +252,16 @@ reported 37 fit errors. One archive lacks the source table and all 20 datasets
 referenced by a single analysis. Three Survival analyses contain no saved
 results to compare.
 
+### Four-parameter sigmoid retry recheck
+
+The solver recovers 18 additional fits (12 primary and six alternate) by trying
+multiple midpoint and slope starts after the usual least-squares attempts fail.
+A candidate that stops at the retry's numerical concentration floor is rejected.
+The corpus compared **1,272/1,272 values**, including 154 accepted by the
+residual-sum-of-squares comparison. It reported 25 primary and two alternate
+fit errors. The 20 missing-source datasets and the three Survival analyses
+without saved results remain outside the numeric comparison.
+
 ### Suite totals after (g)
 
 `npm run check` clean; full `npm test` green (with

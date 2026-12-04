@@ -18470,6 +18470,39 @@ check("only nested model pairs get the F test", () => {
 // forced Y = Bottom (or 0) at X = 0 in R even when HillSlope < 0, corrupting
 // falling-curve fits — the R guards are now sign-aware, matching TS
 // evaluate() (which returns the falling-curve limit Top at X = 0).
+// A public Prism corpus fit with a fixed Bottom and concentrations spanning
+// five decades. The median-dose starts stall although the curve is identifiable.
+check("4PL concentration retry recovers a fixed-bottom fit", async () => {
+  const xs = [5e-5, 1.25e-5, 3.33e-6, 8.33e-7, 2.08000001e-7, 4.17e-8, 1.249e-8, 2.08e-9, 7.29001e-10, 2.080001e-10];
+  const ys = [
+    0.7642375995101041, 0.5597060624617269, 0.18738518064911205, 0.029393753827311696, 0.012247397428046541,
+    -0.002449479485609308, 0.003674219228413962, 0.0061236987140232705, 0.02204531537048377, 0.011022657685241886,
+    0.6846295162278017, 0.44580526638089407, 0.2694427434170239, 0.05021432945499082, 0.012247397428046541,
+    0.012247397428046541, 0.014696876913655848, 0.004898958971218616, 0.014696876913655848, 0.017146356399265157,
+    0.8450704225352113, 0.4690753214941825, 0.23270055113288426, 0.03551745254133497, 0.0159216166564605,
+    -0.001224739742804654, 0.017146356399265157, 0.011022657685241886, 0.029393753827311696, 0.0061236987140232705,
+  ];
+  const result = await fitModelSpec([...xs, ...xs, ...xs], ys, modelSpec("sigmoidal-4pl-x"), "", (term) => term, {
+    fixed: { Bottom: 0 },
+  });
+  const residual = result.stats.find(({ label }) => label === "Sum of squares")?.value;
+  ok(residual != null && Math.abs(residual - 0.029115961896867354) < 1e-10, `Unexpected residual sum of squares: ${residual}`);
+});
+
+check("4PL concentration retry rejects a midpoint trapped at its numerical floor", async () => {
+  const xs = [5e-5, 1.25e-5, 4.17e-6, 8.33e-7, 2.08000001e-7, 5.21e-8, 1.21e-8, 3.13e-9, 5.22e-10, 1.83e-10];
+  const ys = [
+    7, 16, 13, 6, -2, 13, 7, 7, 5, 9,
+    7, 14, 10, -6, 9, -3, 10, 5, -3, 16,
+    4, 16, 4, 7, -6, 2, 3, -1, 9, 12,
+  ].map((value) => value * 0.001224739742804654);
+  await rejects(
+    fitModelSpec([...xs, ...xs, ...xs], ys, modelSpec("sigmoidal-4pl-x"), "", (term) => term, {
+      fixed: { Bottom: 0, Top: 1 },
+    }),
+  );
+});
+
 check("R2-36: raw-X sigmoidal R guards are sign-aware at X = 0 (falling curves tend to Top)", async () => {
   // TS/R agreement at X = 0 — evaluate() looks coefficients up by display
   // name ("Hill slope", not "HillSlope").
@@ -71393,6 +71426,7 @@ check("sweep-baseline: wizard number questions validate their ranges (W2-W11, W8
     undefined,
   );
 });
+
 
 let failed = 0;
 // CHECK=<substring> runs only the matching checks (e.g. CHECK=FL-rebrand

@@ -52,6 +52,7 @@ import {
   fitModelSpec,
   fitStatementsForSpec,
   fitSummaryStatements,
+  residualRetry,
   formulaExpr,
   formulaVariables,
   globalParamBounds,
@@ -1588,7 +1589,7 @@ function comparisonRCode(
   // retry converges (agonist-3pl-normalized-logx) used to fail the whole
   // comparison here.
   const setBlock = (xVar: string, yVar: string, prefix: string) =>
-    `x<-${xVar};y<-${yVar};${retryChain([spec.fit, ...(spec.retryFits ?? []).map((r) => r.fit)], fitSummaryStatements(spec))};` +
+    `x<-${xVar};y<-${yVar};${retryChain(spec)};` +
     `${prefix.replace(/_$/, "")}<-c(${fitEntries(spec, prefix)});`;
   return (
     `x0<-${rVec(s0.xs)};y0<-${rVec(s0.ys)};x1<-${rVec(s1.xs)};y1<-${rVec(s1.ys)};` +
@@ -1791,7 +1792,10 @@ async function compareModels(
  *  scope, so the assignments (m, s, co, cf, V, ...) persist; the fits
  *  are held as unevaluated expressions so no text escaping is needed.
  *  A succeeding primary is untouched — the loop breaks after it. */
-function retryChain(fits: string[], summary: string): string {
+function retryChain(spec: ModelSpec, weighted = false, ec50Lower?: number): string {
+  const fits = [spec.fit, ...(spec.retryFits ?? []).filter((r) => !r.compareResiduals).map((r) => r.fit)];
+  const rescue = residualRetry(spec, weighted, ec50Lower);
+  const summary = fitSummaryStatements(spec, weighted);
   // Each fit is braced inside expression(...): a fit that assigns a
   // helper first (a centered polynomial's `xm<-mean(x)`, a segmental
   // fit's `brk<-optimize(...)`) holds two statements, and a bare `;`
@@ -1802,6 +1806,7 @@ function retryChain(fits: string[], summary: string): string {
   return (
     `retryOk<-FALSE;retryErr<-NULL;` +
     `for(retryFit in expression(${braced})){retryOk<-tryCatch({eval(retryFit);${summary}TRUE},error=function(e){retryErr<<-e;FALSE});if(retryOk)break};` +
+    (rescue ? `if(!retryOk)retryOk<-tryCatch({${rescue.fit};${summary}TRUE},error=function(e)FALSE);` : "") +
     `if(!retryOk)stop(retryErr)`
   );
 }
@@ -3055,7 +3060,7 @@ export async function runNonlinearRegression(
     // inside the chain (retryChain takes it), so a summary/vcov failure
     // on a converged retry falls through to the next retry too.
     const rCode =
-      `x<-${rVec(first.xs)};y<-${rVec(first.ys)};${extraAssignments}${retryChain([effSpec.fit, ...(effSpec.retryFits ?? []).map((r) => r.fit)], fitSummaryStatements(effSpec, !!weights))};${R_INTERP}\n` +
+      `x<-${rVec(first.xs)};y<-${rVec(first.ys)};${extraAssignments}${retryChain(effSpec, !!weights, bounds?.EC50?.[0])};${R_INTERP}\n` +
       `ix<-interp(m,${rVec(unknownY)},${lo},${hi},${spec.positiveX || spec.nonNegativeX ? "TRUE" : "FALSE"})\n` +
       `${interpolationCode(effSpec, unknownY, lo, hi)}c(${fitEntries(effSpec)},${interpNames})`;
     try {

@@ -391,8 +391,9 @@ export interface ModelSpec {
    *  stalls) and the relaxed tolerance second (Linux 4PL fix: the
    *  textbook dose data converges only that way — port fails it with
    *  "singular convergence (7)"). Order matters: the first success wins.
-   *  Substrate inhibition retries once with its Ki start (plan 09). */
-  retryFits?: { fit: string; method: string }[];
+   *  Substrate inhibition retries once with its Ki start (plan 09).
+   *  The final sigmoid starts compete by residual sum of squares. */
+  retryFits?: { fit: string; method: string; compareResiduals?: true }[];
   /** A dose-response curve's formula (its right side) and midpoint, which
    *  comparing two curves shares (upstream 1.0.7). */
   dose?: { expr: string; midpoint: string };
@@ -424,6 +425,31 @@ const FOUR_LOG = "Bottom+(Top-Bottom)/(1+10^((LogEC50-x)*HillSlope))";
 // past the first takes Series 1's plateau at X = 0 (Round 2 Issue 86);
 // Bottom+(Top-Bottom)*ifelse(HillSlope<0,1,0) keeps length(g).
 const FOUR_X = "ifelse(x==0,(Bottom+(Top-Bottom)*ifelse(HillSlope<0,1,0)),Bottom+(Top-Bottom)/(1+(EC50/x)^HillSlope))";
+const CONCENTRATION_RETRY_FLOOR = "max(.Machine$double.xmin,min(x[x>0])*1e-6)";
+
+/** Try several midpoint starts only after the historical 4PL attempts fail.
+ *  Evaluate the equivalent curve with plogis to avoid overflowing powers. */
+function sigmoidRetries(raw: boolean): NonNullable<ModelSpec["retryFits"]> {
+  const expr = raw
+    ? "ifelse(x==0,ifelse(HillSlope<0,Top,Bottom),Bottom+(Top-Bottom)*plogis(HillSlope*(log(x)-log(EC50))))"
+    : "Bottom+(Top-Bottom)*plogis(log(10)*HillSlope*(x-LogEC50))";
+  const scale = raw ? "log(x[x>0])" : "x";
+  const response = raw ? "y[x>0]" : "y";
+  const centers = [
+    `(${scale})[which.min(abs(${response}-(min(y)+max(y))/2))]`,
+    ...[0.25, 0.5, 0.75].map((p) => `quantile(${scale},${p},names=FALSE)`),
+  ];
+  const sign = "if(y[which.max(x)]>=y[which.min(x)])1 else -1";
+  const lower = raw ? `,lower=c(-Inf,-Inf,${CONCENTRATION_RETRY_FLOOR},-Inf)` : "";
+  return [`(${sign})`, `-(${sign})`].flatMap((hill) =>
+    centers.map((center) => ({
+      fit: `m<-nls(y~${expr},start=list(Bottom=min(y),Top=max(y),${raw ? `EC50=exp(${center})` : `LogEC50=${center}`},HillSlope=${hill}),algorithm="port"${lower},control=nls.control(maxiter=300))`,
+      method: "alternate sigmoid starts",
+      compareResiduals: true,
+    })),
+  );
+}
+
 const nls200 = (expr: string, start: string) => `nls(y~${expr},start=${start},control=nls.control(maxiter=200))`;
 /** The 4PL retry (Linux 4PL fix): the same nls call with a relaxed
  *  convergence tolerance. On near-perfect sigmoids the default tol=1e-5
@@ -477,7 +503,7 @@ export function withNlsControl(spec: ModelSpec, control: NlsControl): ModelSpec 
   const rewrite = (fit: string): string =>
     fit
       .replaceAll("nls.control(maxiter=200,tol=1e-3", `nls.control(maxiter=${control.maxiter},tol=1e-3`)
-      .replaceAll("nls.control(maxiter=200)", `nls.control(maxiter=${control.maxiter}${tolPart})`)
+      .replaceAll(/nls\.control\(maxiter=(?:200|300)\)/g, `nls.control(maxiter=${control.maxiter}${tolPart})`)
       .replaceAll(
         'algorithm="port")',
         `algorithm="port",control=nls.control(maxiter=${control.maxiter}${tolPart}))`,
@@ -739,6 +765,7 @@ export function modelSpec(
             ),
             method: "analytic gradient",
           },
+          ...sigmoidRetries(false),
         ],
         terms: ["Bottom", "Top", "LogEC50", "HillSlope"],
         derived: [tenTo("EC50", "LogEC50"), span],
@@ -768,6 +795,7 @@ export function modelSpec(
             fit: `m<-${nls200Tol(FOUR_X, `list(Bottom=min(y),Top=max(y),EC50=median(x[x>0]),HillSlope=${SIGN})`)}`,
             method: "relaxed tolerance",
           },
+          ...sigmoidRetries(true),
         ],
         terms: ["Bottom", "Top", "EC50", "HillSlope"],
         derived: [span],
@@ -2363,6 +2391,7 @@ function transformNlsCall(
   fixedByVar: Record<string, number>,
   boundsByVar: Record<string, [number, number]>,
   remainingVars?: string[],
+  clipStart = false,
 ): string {
   const yAt = call.indexOf("y~");
   const startAt = call.indexOf(",start=", yAt);
@@ -2436,7 +2465,7 @@ function transformNlsCall(
       return i >= 0 && builtinUpper ? builtinUpper[i]! : "Inf";
     });
     args += `,lower=c(${lower.join(",")}),upper=c(${upper.join(",")})`;
-    if (Object.values(boundsByVar).some(([lo, hi]) => !Number.isFinite(lo) || !Number.isFinite(hi))) {
+    if (clipStart || Object.values(boundsByVar).some(([lo, hi]) => !Number.isFinite(lo) || !Number.isFinite(hi))) {
       start = `local({v<-unlist(${start});as.list(pmin(pmax(v,c(${lower.join(",")})),c(${upper.join(",")})))})`;
     }
   }
@@ -2490,8 +2519,8 @@ export function applyFitOptions(spec: ModelSpec, opts: FitOptions): AppliedFitOp
     ...(spec.retryFits
       ? {
           retryFits: spec.retryFits.map((r) => ({
-            fit: transformNlsCall(r.fit, fixedByVar, boundsByVar, remainingVars),
-            method: r.method,
+            ...r,
+            fit: transformNlsCall(r.fit, fixedByVar, boundsByVar, remainingVars, r.compareResiduals),
           })),
         }
       : {}),
@@ -3284,6 +3313,27 @@ function irlsLoop(
   );
 }
 
+/** Choose the converged sigmoid retry with the smallest residual sum of
+ *  squares. A concentration fit stuck at the numerical floor has not found
+ *  a midpoint. A user-supplied bound may legitimately constrain it. */
+export function residualRetry(spec: ModelSpec, weighted: boolean, ec50Lower?: number) {
+  const candidates = spec.retryFits?.filter((attempt) => attempt.compareResiduals);
+  if (!candidates?.length) return undefined;
+  const fits = candidates.map(({ fit }) => `{${fit}}`).join(",");
+  const rejectFloor = spec.terms.includes("EC50") && !Number.isFinite(ec50Lower)
+    ? `if(cf[["EC50"]]<=${CONCENTRATION_RETRY_FLOOR}*(1+sqrt(.Machine$double.eps)))stop("the midpoint reached the numerical bound");`
+    : "";
+  return {
+    fit:
+      `bestM<-NULL;bestSS<-Inf;` +
+      `for(candidate in expression(${fits})){` +
+      `ok<-tryCatch({eval(candidate);${fitSummaryStatements(spec, weighted)}${rejectFloor}is.finite(ss)},error=function(e)FALSE);` +
+      `if(ok&&ss<bestSS){bestM<-m;bestSS<-ss}};` +
+      `if(is.null(bestM))stop("no alternate sigmoid start converged to a usable fit");m<-bestM`,
+    method: candidates[0].method,
+  };
+}
+
 /** Fit a model spec (not necessarily one of the curated nonlinear models)
  *  and return its coefficients, derived quantities and goodness-of-fit rows —
  *  one R call per attempt: the primary, then each `retryFits` entry in
@@ -3324,7 +3374,9 @@ export async function fitModelSpec(
       : options?.weights
         ? applied
         : applyFitOptions(spec, { ...options, weights: [0] });
-  const attempts: ({ fit?: string; method?: string } | undefined)[] = [undefined, ...(eff.retryFits ?? [])];
+  const retries = (eff.retryFits ?? []).filter((attempt) => !attempt.compareResiduals);
+  const rescue = method === "least-squares" ? residualRetry(eff, weighted, options?.bounds?.EC50?.[0]) : undefined;
+  const attempts = [undefined, ...retries, ...(rescue ? [rescue] : [])];
   let lastErr: unknown;
   for (let j = 0; j < attempts.length; j++) {
     const attempt = attempts[j];
@@ -3384,7 +3436,7 @@ export async function fitModelSpec(
         ...(ambiguousParameters.length ? { ambiguousParameters } : {}),
       };
     } catch (err) {
-      lastErr = err;
+      if (!rescue || attempt !== rescue) lastErr = err;
     }
   }
   throw lastErr;
