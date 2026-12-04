@@ -1,5 +1,5 @@
-// The Titer project file (.hlx): plain JSON, described in FILE-FORMAT.md, so a
-// project is never locked into Titer.
+// The Titer project file (.hlx): plain JSON, so a project is never locked
+// into Titer.
 //
 // A file must keep opening across versions, in both directions:
 //   1. Fields are only ever added, never renamed or removed.

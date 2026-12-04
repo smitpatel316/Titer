@@ -28,7 +28,7 @@
 //   (version="20.0", flowJoVersion, curGroup), the Gating-ML namespace
 //   URIs and schemaLocation, Population count attributes.
 //
-// ── Mapping notes (see docs/flowjo-workspace.md for the full record) ────
+// ── Mapping notes ────
 // * Gate geometry is written in the sample's stored (compensated +
 //   transformed) space, as the gating lane evaluates it; FlowJo stores
 //   gate boundaries untransformed, so a consumer that re-applies the

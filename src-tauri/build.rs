@@ -11,7 +11,7 @@
 //! manual step (`scripts/build-stdio-bridge.sh`) that only the release
 //! scripts ran. The build script is the one hook every entry point goes
 //! through, so staging here makes a bare `cargo check` work with no manual
-//! step. See `docs/stdio-bridge.md` §5 note 7.
+//! step.
 //!
 //! Staleness / safety rules:
 //! - The staged binary is rebuilt from current bridge source whenever any

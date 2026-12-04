@@ -64548,8 +64548,8 @@ check("flow-f0: flow-fcs 0.6.0 pinned exact + logicle guard + smoke parse of a r
 
 check("flow-f1c: FCS 2.0–3.2 reader (flow-fcs 0.6.0) into the event store + titer_import_fcs, with the offset guard", () => {
   // Seq 443: the reader wiring the ADOPTED flow-fcs 0.6.0 crate into the
-  // F1a event store, implementing all six ADOPT conditions from
-  // docs/flow-fcs-evaluation.md. Pre-fix this fails: no reader, no
+  // F1a event store, implementing all six ADOPT conditions re-pinned in
+  // the flow-f0 check above. Pre-fix this fails: no reader, no
   // fixtures, no tool, no dispatch branch. The runtime behaviour is
   // covered by the Rust unit tests in src-tauri/src/flow.rs (real file
   // loads, guard refusals, normalisations); this pin re-derives the
