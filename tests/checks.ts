@@ -45,6 +45,7 @@ import {
   TERMINAL_OUTPUT_EVENT,
   TerminalSessionController,
   formatTerminalExit,
+  isCurrentTerminalEvent,
   resolveTerminalCwd,
   resolveTerminalShell,
   type TerminalSessionInfo,
@@ -71786,6 +71787,18 @@ check("terminal: Ctrl-C interrupts a running command", async () => {
   ok(session.getTranscript().includes("^C"), "the interrupt is echoed in the transcript");
   strictEqual(session.isExited(), false, "interrupting a command does not kill the shell");
   session.dispose();
+});
+
+check("terminal: events from a previous session are ignored until the new spawn answers (cycle 78)", () => {
+  // The restart race: between re-subscribing and the new spawn answering,
+  // the killed session's reader drains and its exit watcher fires — with
+  // the old id still current (and unknown ids accepted outright), those
+  // events landed on the fresh shell: a stale "Exited with code N" banner
+  // on a live shell, and the genuine later exit announcement suppressed.
+  // The guard only accepts an event once its session id is known and matches.
+  strictEqual(isCurrentTerminalEvent(null, 1), false, "no spawn answered yet: drop the event");
+  strictEqual(isCurrentTerminalEvent(1, 2), false, "a previous session's id: drop the event");
+  strictEqual(isCurrentTerminalEvent(1, 1), true, "the live session's id: accept the event");
 });
 
 check("terminal: the shell commands are registered in main.rs and the state is managed", () => {
