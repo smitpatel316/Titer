@@ -1702,7 +1702,7 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       // The Rust reader parses it into the event store; the executor
       // only adds the node and returns the summary (never event arrays).
       // Opt-in: the executor refuses while the flow toggle is off.
-      const args = (job.args ?? {}) as { path?: unknown; sample_id?: unknown; name?: unknown };
+      const args = (job.args ?? {}) as { path?: unknown; sample_id?: unknown; name?: unknown; dataset?: unknown };
       return executeImportFcs(toFlowDeps(deps), args, job.project_id);
     }
     case "apply-flow-compensation": {

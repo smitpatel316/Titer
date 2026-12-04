@@ -1424,7 +1424,7 @@ mod tests {
         // params and FSC-A/FSC-H must pass through bit-identical.
         let store = FlowStore::with_budget(1024 * 1024);
         let path = format!("{}/../tests/testdata/fcs/f2a-multi-type.fcs", env!("CARGO_MANIFEST_DIR"));
-        let summary = crate::flow::import_fcs_file(&path, Some("multi".to_string()), None, &store)
+        let summary = crate::flow::import_fcs_file(&path, Some("multi".to_string()), None, 0, &store)
             .expect("multi-type fixture imports");
         assert_eq!(summary.event_count, 4);
         let spill = summary.spillover.expect("fixture carries $SPILLOVER");

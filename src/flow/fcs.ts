@@ -44,6 +44,8 @@ export interface FcsImportSummary {
   name: string;
   sourcePath: string;
   version: string;
+  /** 0-based index of the dataset imported from the file's `$NEXTDATA` chain. */
+  dataset: number;
   eventCount: number;
   parameters: FcsImportParameter[];
   datasets: FcsImportDataset[];
@@ -55,19 +57,23 @@ export interface FcsImportSummary {
 }
 
 /** Import one FCS file into the Rust event store, via the Tauri command.
- *  `sampleId` / `name` override the derived defaults. The `@tauri-apps/api`
+ *  `sampleId` / `name` override the derived defaults; `dataset` is the
+ *  0-based index into the file's `$NEXTDATA` chain (omit for the first
+ *  dataset). The `@tauri-apps/api`
  *  import is dynamic so this module also loads in node (tests) and in
  *  plain web dev, where the command does not exist. */
 export async function importFcs(
   path: string,
   sampleId?: string,
   name?: string,
+  dataset?: number,
 ): Promise<FcsImportSummary> {
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<FcsImportSummary>("flow_import_fcs", {
     path,
     sampleId: sampleId ?? null,
     name: name ?? null,
+    dataset: dataset ?? null,
   });
 }
 
@@ -89,6 +95,7 @@ export function buildFlowSampleRef(summary: FcsImportSummary): FlowSampleRef {
       ...(p.bits > 0 ? { bits: p.bits } : {}),
     })),
     ...(summary.instrument ? { instrument: summary.instrument } : {}),
+    ...(summary.dataset > 0 ? { dataset: summary.dataset } : {}),
     ...(summary.spillover
       ? {
           compensation: {
