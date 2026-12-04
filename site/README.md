@@ -5,8 +5,12 @@ It is the source of truth for the live site.
 
 ## Edit + deploy
 
-1. Edit `index.html` directly. It is a single static file (images are embedded
-   as data URIs); there is no build step for day-to-day edits.
+1. Edit `index.html` directly. It is a single static file (no build step).
+   Since Dec 4, 2026 (Codex's "Simplify the Titer website for scientists",
+   main `670bb9f6`) it carries no embedded screenshots — 190 KB, no `<img>`
+   at all — and loads its fonts from Google Fonts. Per-file SHA-256 values
+   are NOT shown on the page itself; the page links to the GitHub release
+   ("Release notes and checksums") where they live.
 2. Deploy from this file — do NOT deploy from the old local versioned dirs
    (`~/workspace/helix-release/site-v*`, `~/.helix-*-release/site-v*`), which
    are now just history:
