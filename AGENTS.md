@@ -5,6 +5,9 @@ coordinators, or Codex). Do not guess paths or commands — they are listed
 here. If this file and a live claim disagree, the live state wins; the
 sources of truth are listed at the bottom.
 
+See the [development guide](DEVELOPMENT.md) for the setup, verification, and
+landing workflow.
+
 ## What this is
 
 **Titer** — free, open-source (GPL-3.0), local-only alternative to GraphPad

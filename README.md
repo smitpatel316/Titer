@@ -449,18 +449,8 @@ updates.
 
 ## Building from source
 
-You need [Node.js](https://nodejs.org) 24 or later, [Rust](https://rustup.rs), and the
-Xcode Command Line Tools (`xcode-select --install`).
-
-```bash
-npm ci            # install
-npm run dev       # run Titer with live reload
-npm test          # check every analysis and graph against their reference results
-npm run build     # build the Mac DMGs (only Apple Silicon is published since 1.3.0)
-```
-
-Building the Mac DMGs needs both Mac targets for Rust, once:
-`rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
+The [Titer development guide](DEVELOPMENT.md) covers platform setup, running
+the app from source, testing changes, and contributing to GitHub `main`.
 
 ## Clean-room note
 
