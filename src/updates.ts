@@ -186,7 +186,16 @@ async function checkAgainstManifest(current: string, manifest: ChannelManifest, 
     return;
   }
   if (state.kind === "disabled") {
-    await deps.alert("Titer Updates Paused", state.message, "info");
+    // Paused: record the manifest's latest as offered, so the
+    // version-aware daily throttle stops re-running the check on
+    // every launch while the pause holds — and stay quiet on the
+    // launch check, one paused alert per version per day, like an
+    // offer. (Cycle 77: the version-aware bypass re-runs the check
+    // whenever the channel names a newer version, and this branch
+    // alerted unconditionally without ever advancing OFFERED_KEY,
+    // so the alert fired on EVERY launch for the whole pause.)
+    deps.noteOfferedVersion?.(latestManifestVersion(manifest, deps.isMacOs()));
+    if (!quiet) await deps.alert("Titer Updates Paused", state.message, "info");
     return;
   }
   // The offer is made now, accepted or dismissed: record the version
