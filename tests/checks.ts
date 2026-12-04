@@ -64521,17 +64521,22 @@ check("flow-f1a: columnar event store loads synthetic FCS-like data, stats + sum
 
 // ── FlowJo track, seq 440 (F0) ────────────────────────────────────────────
 
-check("flow-f0: flow-fcs 0.6.0 evaluation verdict recorded + smoke parse of a real FCS file", () => {
+check("flow-f0: flow-fcs 0.6.0 pinned exact + logicle guard + smoke parse of a real FCS file", () => {
   // Seq 440: ADOPT-or-BUILD verdict for the `flow-fcs` crate as Titer's FCS
-  // reader, evaluated against a real-world public corpus (see
-  // docs/flow-fcs-evaluation.md). Pre-fix this fails: no verdict file, no
-  // fixtures, no wired dependency, no smoke test.
-  const evalPath = "docs/flow-fcs-evaluation.md";
-  ok(existsSync(evalPath), "docs/flow-fcs-evaluation.md must record the ADOPT-or-BUILD verdict");
-  const md = readFileSync(evalPath, "utf8");
-  ok(/^## Verdict: ADOPT$/m.test(md), "the verdict must be recorded as ADOPT (one line)");
-  ok(md.includes("flow-fcs 0.6.0"), "the verdict must name the evaluated version (0.6.0)");
-  ok(md.includes("logicle"), "the verdict must record the logicle/biexactness finding");
+  // reader, evaluated against a real-world public corpus. The verdict doc
+  // (docs/flow-fcs-evaluation.md) was deleted by the text-audit prune, so
+  // the verdict's behavioural content is re-pinned here from code: the
+  // exact version pin, the logicle guard, and the fixture expectations.
+  // Pre-fix this fails: no version pin, no fixtures, no wired dependency,
+  // no smoke test. Dropped as purely documentary: the "## Verdict: ADOPT"
+  // prose itself — the pins below are the behaviour the verdict recorded.
+  const cargo = readFileSync("src-tauri/Cargo.toml", "utf8");
+  ok(cargo.includes('flow-fcs = { version = "=0.6.0"'), "Cargo.toml must pin flow-fcs to exactly 0.6.0 (the evaluated version)");
+  const flowSrc = readFileSync("src-tauri/src/flow.rs", "utf8");
+  ok(flowSrc.includes("NEVER the crate's logicle/biexponential"), "flow.rs must record the ADOPT condition: never the crate's logicle/biexponential for display or gating");
+  ok(!/Biexponential\s*\(/.test(flowSrc), "flow.rs must not call the crate's Biexponential (the guard is not just a comment)");
+  const transformsSrc = readFileSync("src/flow/transforms.ts", "utf8");
+  ok(transformsSrc.includes("logicle") && transformsSrc.includes("GatingML 2.0"), "transforms.ts must implement the real Parks/Moore logicle (GatingML 2.0 definition), not the crate's biexponential");
 
   // The smoke fixture is a real FCS file (Gating-ML compliance corpus,
   // FCS 3.0, big-endian int16). Re-derive $PAR/$TOT/params from its own
@@ -64551,24 +64556,38 @@ check("flow-f0: flow-fcs 0.6.0 evaluation verdict recorded + smoke parse of a re
   strictEqual(kw["$TOT"], "10", "fixture $TOT must be 10");
   const params = [1, 2, 3, 4, 5, 6].map((n) => kw[`$P${n}N`]);
   deepStrictEqual(params, ["AS", "BS", "CS", "DS", "ES", "FS"], "fixture params must be AS..FS");
-  ok(
-    md.includes("int-10_events_6_parameters.fcs: FCS3.0, $PAR 6, $TOT 10, params AS/BS/CS/DS/ES/FS"),
-    "the verdict doc must record the smoke-parse expectation for the primary fixture",
-  );
+  // (Dropped: the verdict doc's copy of that expectation — the $PAR/$TOT/
+  // params assertions derived from the fixture bytes directly above are
+  // the same pin, from the file itself rather than from the doc.)
 
   // A $SPILLOVER fixture must be committed too (the compensation path is
-  // part of the ADOPT case), with its matrix recorded in the verdict doc.
+  // part of the ADOPT case). Re-pin its matrix from its own bytes, the
+  // same way the primary fixture is parsed above: a 3×3 matrix over
+  // FL1-A/FL2-A/FL3-A with 1.0 on the diagonal.
   ok(existsSync("tests/testdata/fcs/synth-spill.fcs"), "the $SPILLOVER fixture must be committed");
-  ok(md.includes("synth-spill.fcs"), "the verdict doc must record the $SPILLOVER fixture");
+  const spillBuf = readFileSync("tests/testdata/fcs/synth-spill.fcs");
+  const spillTextStart = parseInt(spillBuf.subarray(10, 18).toString("ascii").trim(), 10);
+  const spillTextEnd = parseInt(spillBuf.subarray(18, 26).toString("ascii").trim(), 10);
+  const spillDelim = String.fromCharCode(spillBuf[spillTextStart]);
+  const spillParts = spillBuf.subarray(spillTextStart, spillTextEnd + 1).toString("ascii").split(spillDelim);
+  const spillKw: Record<string, string> = {};
+  for (let i = 1; i + 1 < spillParts.length; i += 2) spillKw[spillParts[i]] = spillParts[i + 1];
+  const spill = (spillKw["$SPILLOVER"] ?? "").split(",");
+  strictEqual(spill[0], "3", "$SPILLOVER must declare 3 parameters");
+  deepStrictEqual(spill.slice(1, 4), ["FL1-A", "FL2-A", "FL3-A"], "$SPILLOVER must name FL1-A/FL2-A/FL3-A");
+  deepStrictEqual(
+    spill.slice(4).map(Number),
+    [1.0, 0.05, 0.01, 0.02, 1.0, 0.03, 0.0, 0.04, 1.0],
+    "$SPILLOVER must carry the 3×3 matrix with 1.0 on the diagonal",
+  );
 
   // ADOPT means wired in: the crate must be a declared dependency and a
-  // headless Rust smoke test must open the fixture and assert $PAR/$TOT.
-  const cargo = readFileSync("src-tauri/Cargo.toml", "utf8");
+  // headless Rust smoke test must open the fixture and assert $PAR/$TOT
+  // (Cargo.toml and flow.rs were already read at the top of this check).
   ok(cargo.includes('flow-fcs'), "src-tauri/Cargo.toml must declare the flow-fcs dependency");
-  const smoke = readFileSync("src-tauri/src/flow.rs", "utf8");
-  ok(smoke.includes("int-10_events_6_parameters.fcs"), "the Rust smoke test must open the fixture");
+  ok(flowSrc.includes("int-10_events_6_parameters.fcs"), "the Rust smoke test must open the fixture");
   ok(
-    smoke.includes("get_number_of_parameters") && smoke.includes("get_number_of_events"),
+    flowSrc.includes("get_number_of_parameters") && flowSrc.includes("get_number_of_events"),
     "the Rust smoke test must assert $PAR and $TOT",
   );
 });
@@ -66928,9 +66947,10 @@ check("audit-flow: top-level gated populations use all sample events as the deno
 check("flow-f2c: per-population stats match the independent Python reference on the fixture, predicates round-trip, and titer_flow_population_stats is wired", async () => {
   // Seq 449: per-population statistics (counts, frequencies, medians/MFIs,
   // geo-mean, CV, robust CV/SD, percentiles) for gated populations,
-  // differentially tested against FlowJo's known behaviour (see
-  // docs/flow-population-stats.md). Pre-fix this fails: no stats module, no
-  // predicate on the population ref, no executor, no MCP tool.
+  // differentially tested against FlowJo's known behaviour (FlowJo bins
+  // its statistics over 4096 bins; Titer computes exact unbinned values).
+  // Pre-fix this fails: no stats module, no predicate on the population
+  // ref, no executor, no MCP tool.
   const close = (got: number | null, want: number | null, what: string) => {
     if (got === null || want === null) {
       strictEqual(got, want, `${what} must agree on null`);
@@ -67101,12 +67121,51 @@ check("flow-f2c: per-population stats match the independent Python reference on 
   ok(mcp.includes('"titer_flow_population_stats"'), "mcp.rs must list the tool in the flow allowlist group");
   ok(/nine flow tools/.test(mcp), "the tools/list count comment must say nine flow tools");
 
-  // 6. The lane doc records the FlowJo differential-testing decision.
-  const docPath = "docs/flow-population-stats.md";
-  ok(existsSync(docPath), "docs/flow-population-stats.md must record the parity decision");
-  const doc = readFileSync(docPath, "utf8");
-  ok(doc.includes("4096"), "the lane doc must record FlowJo's 4096-bin computation");
-  ok(doc.toLowerCase().includes("binned"), "the lane doc must report the measured binned-vs-unbinned deltas");
+  // 6. The FlowJo differential-testing decision, re-pinned from code (the
+  //    lane doc was deleted by the text-audit prune). FlowJo computes its
+  //    statistics on 4096-binned values; Titer computes exact unbinned
+  //    statistics and bins nothing — stats.ts records both facts, and the
+  //    live recomputation below measures the binned-vs-unbinned deltas on
+  //    the same fixture instead of trusting the deleted doc's table:
+  //    medians agree well under 1%, means/SDs to ~0.001% (the doc's
+  //    measured worst median deviation was 0.16%).
+  ok(statsSrc.includes("4096"), "stats.ts must record FlowJo's 4096-bin computation");
+  ok(statsSrc.includes("Nothing here bins"), "stats.ts must record that Titer bins nothing");
+  // Live 4096-binned recomputation of the root CD4 column: split the
+  // parameter range into 4096 equal-width bins, take bin centers weighted
+  // by bin counts, and compare median/mean/SD against the unbinned stats
+  // already verified against the Python reference in §2 above.
+  const binStats = (values: Float32Array, bins: number) => {
+    let min = Infinity;
+    let max = -Infinity;
+    for (const v of values) {
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+    const width = (max - min) / bins;
+    const counts = new Array<number>(bins).fill(0);
+    for (const v of values) counts[Math.min(bins - 1, Math.floor((v - min) / width))]++;
+    const centers = counts.map((_, i) => min + (i + 0.5) * width);
+    const n = values.length;
+    const mean = centers.reduce((s, c, i) => s + c * counts[i], 0) / n;
+    const variance = centers.reduce((s, c, i) => s + (c - mean) ** 2 * counts[i], 0) / n;
+    let seen = 0;
+    let median = NaN;
+    for (let i = 0; i < bins; i++) {
+      seen += counts[i];
+      if (seen >= (n + 1) / 2) {
+        median = centers[i];
+        break;
+      }
+    }
+    return { median, mean, sd: Math.sqrt(variance) };
+  };
+  const rootCd4 = computed.find((p) => p.id === "root")!.params.find((p) => p.param === "CD4")!;
+  const binnedCd4 = binStats(columns[paramNames.indexOf("CD4")], 4096);
+  const relDiff = (got: number, want: number) => Math.abs(got - want) / Math.abs(want);
+  ok(relDiff(binnedCd4.median, rootCd4.median!) <= 0.005, `4096-binned median must agree with unbinned within 0.5% (got ${binnedCd4.median}, want ${rootCd4.median})`);
+  ok(relDiff(binnedCd4.mean, rootCd4.mean!) <= 0.0005, `4096-binned mean must agree with unbinned within 0.05% (got ${binnedCd4.mean}, want ${rootCd4.mean})`);
+  ok(relDiff(binnedCd4.sd, rootCd4.sd!) <= 0.0005, `4096-binned SD must agree with unbinned within 0.05% (got ${binnedCd4.sd}, want ${rootCd4.sd})`);
 });
 
 // ── FlowJo F3 (gating engine + UI + Gating-ML, seq 450) ─────────────────
@@ -67909,13 +67968,15 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   }
   strictEqual(isFlowEnabled(), false, "the pin must leave the flow toggle off");
 
-  // 9. The lane doc records the format decisions and the limits.
-  const docPath = "docs/flowjo-workspace.md";
-  ok(existsSync(docPath), "docs/flowjo-workspace.md must record the .wsp format decisions");
-  const doc = readFileSync(docPath, "utf8");
-  ok(doc.includes("CytoML") && doc.includes("FlowKit"), "the lane doc must name the community sources");
-  ok(doc.toLowerCase().includes("gating-ml 2.0") || doc.toLowerCase().includes("gatingml 2.0"), "the lane doc must name Gating-ML 2.0");
-  ok(doc.toLowerCase().includes("hyperlog"), "the lane doc must record the hyperlog limit");
+  // 9. The format decisions and the limits, re-pinned from the emitted
+  //    document (the lane doc was deleted by the text-audit prune). The
+  //    CytoML/FlowKit attribution was purely documentary — dropped: the
+  //    writer shape it evidenced is already pinned by the golden XML and
+  //    the geometry assertions above. Gating-ML 2.0 is pinned by the
+  //    namespaces the emitted .wsp actually declares; the hyperlog limit
+  //    is already pinned above (the warning + no hyperlog in the XML).
+  ok(xml.includes("http://www.isac-net.org/std/Gating-ML/v2.0/gating"), "the .wsp must declare the Gating-ML 2.0 gating namespace");
+  ok(xml.includes("http://www.isac-net.org/std/Gating-ML/v2.0/transformations"), "the .wsp must declare the Gating-ML 2.0 transformations namespace");
 });
 
 check("flow-f3-wsp: two compensated samples — the 2nd sample's gates and transforms use its Comp1- matrix prefix, not Comp-", async () => {
@@ -68250,15 +68311,12 @@ check("flow-fcs-export: gated population → new FCS — writer bytes round-trip
   ok(sampleView.includes("Export as FCS"), "sample-view.tsx must offer an FCS export");
   ok(sampleView.includes("exportFcs"), "sample-view.tsx must call the exportFcs invoke client");
 
-  // 7. The lane doc records the export decision and the round-trip
-  //    tolerance (exact in f32 — the writer emits f32 LE and the reader
-  //    decodes f32, so no epsilon is needed).
-  const docPath = "docs/flow-fcs-export.md";
-  ok(existsSync(docPath), "docs/flow-fcs-export.md must record the FCS export decisions");
-  const doc = readFileSync(docPath, "utf8");
-  ok(doc.includes("compensated"), "the lane doc must pin that exports are compensated-when-applied");
-  ok(doc.includes("display-transformed"), "the lane doc must pin that display transforms are never baked in");
-  ok(doc.includes("exact"), "the lane doc must pin the round-trip tolerance");
+  // 7. (Removed by the text-audit prune.) The lane doc's three pins were
+  //    duplicates of pins already in this check: compensated-when-applied
+  //    and never-display-transformed are pinned from flow_export.rs in
+  //    §1, and the exact f32 round-trip tolerance is pinned by the golden
+  //    parse-back in §3 (strictEqual/deepStrictEqual, no epsilon).
+  //    Nothing behavioural is lost by dropping the doc copy.
 });
 
 
