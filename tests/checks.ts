@@ -41964,6 +41964,47 @@ check("R2-60: .prism import refuses a malformed document.json with a plain error
   ok(/no data tables/.test((listErr as Error).message), "non-array sheets.data error is not the plain-language refusal");
 });
 
+check("decay plateau audit: a large fixed plateau still permits a small fitted decay", async () => {
+  const xs = [0.25, 0.5, 0.75, 1, 1.25, 1.75, 3, 4, 5];
+  const responses = [0, 0.96, 0.79, 0.62, 0, 0, 0, 0, 0];
+  const table: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: xs.map((x, i) => [null, String(x), String(10000 + responses[i]!)]),
+  };
+  const fit = await runAnalysis("nonlinear-regression", table, {
+    model: "one-phase-decay", fixed: { Plateau: 10000 }, bounds: { K: [0, null] },
+  });
+  if ("error" in fit) throw new Error(fit.error);
+  const rate = fit.coefficients?.find((coef) => coef.term === "K")?.estimate;
+  ok(rate != null && Math.abs(rate - 0.63503028) < 5e-5, `Unexpected decay rate: ${rate}`);
+});
+
+check("decay plateau audit: reports when the data cannot determine a finite rate", async () => {
+  const xs = [0.16666667, 0.48333333, 0.81666667, 1.13333333, 1.44166667, 1.75, 2.06666667, 4.10833333, 5.20833333];
+  const table = (responses: number[]): TableData => ({
+    columns: ["Title", "X", "Y"],
+    rows: xs.map((x, i) => [null, String(x), String(responses[i] ?? 0)]),
+  });
+  const params = { model: "one-phase-decay", fixed: { Plateau: 0 } } as const;
+  const flat = await runAnalysis("nonlinear-regression", table([]), params);
+  ok("error" in flat && /all responses equal the fixed plateau/i.test(flat.error));
+  const instant = table([0.005714286]);
+  const unlimited = await runAnalysis("nonlinear-regression", instant, { ...params, bounds: { K: [0, null] } });
+  ok("error" in unlimited && /no finite decay rate minimizes/i.test(unlimited.error));
+  const interpolation = await runAnalysis("nonlinear-regression", {
+    ...instant, rows: [...instant.rows, [null, null, "0.003"]],
+  }, { ...params, interpolate: true });
+  ok("error" in interpolation && /no finite decay rate minimizes/i.test(interpolation.error));
+  const cancelled = await runAnalysis("nonlinear-regression", {
+    ...instant, rows: [...instant.rows, [null, String(xs[0]), "-0.005714286"]],
+  }, params);
+  ok("error" in cancelled && /average to the fixed plateau/i.test(cancelled.error));
+  const limited = await runAnalysis("nonlinear-regression", instant, { ...params, bounds: { K: [0, 3] } });
+  if ("error" in limited) throw new Error(limited.error);
+  const rate = limited.coefficients?.find((coef) => coef.term === "K")?.estimate;
+  ok(rate != null && Math.abs(rate - 3) < 1e-7, `Expected the specified rate limit, got ${rate}`);
+});
+
 check("prism-transform-input: a regression uses the saved Transform result rather than its source table", async () => {
   const source = new URL("./testdata/prism/prism11-linear-regression.prism", import.meta.url);
   const zip = await JSZip.loadAsync(readFileSync(source));

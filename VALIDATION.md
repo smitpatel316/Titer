@@ -270,6 +270,19 @@ LS only” analysis. The archive's document index omits that analysis and the
 archive lacks all of its source observations. No primary datasets from
 listed nonlinear analyses were missing an import.
 
+### Fixed-plateau decay recheck
+
+The retry projects responses relative to the specified plateau and centers
+time for the starting calculation. On a 100-case grid of translated
+responses and rescaled times, 56 fits recovered the reference rate within
+`5e-5` on the original time scale, up from 43. All 43 previously passing
+cases still passed. The two remaining public one-phase decay cases now
+explain the fitted-rate limit directly: a response equal to the fixed plateau
+at every X leaves the rate undefined, and a response that differs only at
+the earliest X has no finite least-squares minimum with a free initial
+response and an unbounded rate.
+
+
 ### Suite totals after (g)
 
 `npm run check` clean; full `npm test` green (with

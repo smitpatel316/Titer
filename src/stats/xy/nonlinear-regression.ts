@@ -3041,6 +3041,8 @@ export async function runNonlinearRegression(
       };
     }
   } else if (unknowns.length) {
+    const problem = spec.fitProblem?.(first.xs, first.ys, fitOpts);
+    if (problem) return { error: problem };
     // The whole vectors go in, names intact: re-tagging one element
     // (`ix_0=ix[1]`) would paste R's names together ("ix_0.ix_0") and the
     // lookup below would find nothing — upstream passes `ix` whole and

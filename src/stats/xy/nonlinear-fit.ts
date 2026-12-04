@@ -356,6 +356,8 @@ export interface ModelSpec {
   fit: string;
   /** Coefficient display names, in the order lm/nls reports them (positional extraction). */
   terms: string[];
+  /** Detect data and constraints that cannot determine the fitted parameters. */
+  fitProblem?: (xs: number[], ys: number[], options: FitOptions) => string | undefined;
   /** Derived quantities computed from the fit's named coefficients (`cf[["Name"]]`). */
   derived?: Derived[];
   /** Log-X curves fit the points with X > 0 only (log(0) is undefined). */
@@ -1518,13 +1520,21 @@ export function modelSpec(
       // If the first response equals the plateau, the initial derivative
       // in K is zero. Project onto a trial decay to start away from that
       // singularity, using the observed X span to set the trial rate.
-      const retryStart =
+      const projectedStart =
+        "local({x0<-min(x);Plateau<-min(y);K<-1/diff(range(x));" +
+        "project<-function(p,k){e<-exp(-k*(x-x0));p+sum((y-p)*e)/sum(e^2)*exp(k*x0)};" +
+        "list(Y0=project(Plateau,K),Plateau=Plateau,K=K)})";
+      const legacyStart =
         "list(Y0=local({e<-exp(-x/diff(range(x)));sum(y*e)/sum(e^2)}),Plateau=min(y),K=1/diff(range(x)))";
       return {
         kind: "nls",
         fit: `m<-nls(y~${expr},start=list(Y0=y[which.min(x)],Plateau=min(y),K=0.5),algorithm="port")`,
-        retryFits: [{ fit: `m<-${nls200(expr, retryStart)}`, method: "range-scaled decay start" }],
+        retryFits: [
+          { fit: `m<-${nls200(expr, projectedStart)}`, method: "plateau-adjusted decay start" },
+          { fit: `m<-${nls200(expr, legacyStart)}`, method: "range-scaled decay start" },
+        ],
         terms: ["Y0", "Plateau", "K"],
+        fitProblem: onePhaseDecayProblem,
         derived: [
           overK("Half-life", "log(2)"),
           overK("Tau", "1"),
@@ -2233,6 +2243,24 @@ export interface FitOptions {
   /** How a difficult fit is handled (seq 323): identify unstable
    *  parameters (default) or report best-fit values no matter what. */
   difficultFitHandling?: NonlinearDifficultFitHandling;
+}
+
+function onePhaseDecayProblem(xs: number[], ys: number[], options: FitOptions): string | undefined {
+  if (!xs.length || Object.hasOwn(options.fixed ?? {}, "K")) return undefined;
+  const plateau = options.fixed?.Plateau;
+  if (plateau === undefined) return undefined;
+  const initial = options.fixed?.Y0;
+  if (initial === plateau) return "The fixed initial response equals the plateau, so the curve has no decay rate to estimate.";
+  if (initial !== undefined || options.bounds?.Y0) return undefined;
+  if (ys.every((y) => y === plateau)) return "All responses equal the fixed plateau, so the decay rate is undefined.";
+  if ((options.fitMethod ?? "least-squares") !== "least-squares" || Number.isFinite(options.bounds?.K?.[1])) return undefined;
+  const firstX = xs.reduce((min, x) => Math.min(min, x), Infinity);
+  // As K grows, the signal at the first X can be fitted while its
+  // contribution to every later X approaches zero.
+  if (!xs.some((x) => x > firstX) || xs.some((x, i) => x > firstX && ys[i] !== plateau)) return undefined;
+  const firstSignal = ys.reduce((sum, y, i) => xs[i] === firstX ? sum + (y - plateau) * (options.weights?.[i] ?? 1) : sum, 0);
+  if (firstSignal === 0) return "The responses at the earliest X average to the fixed plateau, so the decay rate is undefined.";
+  return "No finite decay rate minimizes the error. The response differs from the plateau only at the earliest X value.";
 }
 
 export interface AppliedFitOptions {
@@ -3350,6 +3378,8 @@ export async function fitModelSpec(
   labelTerm: (term: string) => string = (t) => t,
   options?: FitOptions,
 ): Promise<NonlinearFit> {
+  const problem = spec.fitProblem?.(xs, ys, options ?? {});
+  if (problem) throw new Error(problem);
   const method = options?.fitMethod ?? "least-squares";
   // A Poisson fit weights by 1/fitted, but a log-Y model's fitted values
   // are log(y_hat) — 1/log(y_hat) is not a Poisson weight (and goes
