@@ -1,6 +1,6 @@
 // MCP tools in the in-app AI chat (2.0.20).
 //
-// The chat backend offers a subset of the 102 MCP tools to the model and
+// The chat backend offers a subset of the 103 MCP tools to the model and
 // executes the model's calls in-process against the shared `McpState` —
 // no HTTP round-trip to the MCP server. The dispatch question from the
 // design (MCP-TOOLS-IN-CHAT-DESIGN.md §3, "the one implementation
@@ -218,6 +218,7 @@ pub fn summarize_tool_call(name: &str, args: &serde_json::Value) -> (String, Str
         "titer_list_tabs" => "List tabs".to_string(),
         "titer_list_jobs" => "List jobs".to_string(),
         "titer_list_backups" => "List backups".to_string(),
+        "titer_list_templates" => "List templates".to_string(),
         "titer_list_layouts" => "List layouts".to_string(),
         "titer_list_plugin_analyses" => "List plugin analyses".to_string(),
         "titer_list_flow_gates" => "List flow gates".to_string(),
@@ -610,7 +611,7 @@ mod tests {
         // read-only tool joins automatically — this pin fails loudly
         // when the set widens, so the widening is a decision, not an
         // accident. (Design §2 says 28; the source has 27 read-only
-        // tools, so the computed default is 29 — see the note on
+        // tools, so the computed default is 30 — see the note on
         // chat_default_tool_names.)
         let names = chat_default_tool_names(&server());
         assert_eq!(
@@ -631,6 +632,7 @@ mod tests {
                 "titer_list_regenerable_graphs",
                 "titer_list_tables",
                 "titer_list_tabs",
+                "titer_list_templates",
                 "titer_project_summary",
                 "titer_read_activity",
                 "titer_read_error_log",
@@ -651,18 +653,18 @@ mod tests {
 
     #[test]
     fn all_router_tools_convert_to_typed_genai_tools() {
-        // Every one of the 102 converts, and every converted schema is
+        // Every one of the 103 converts, and every converted schema is
         // a JSON object with type "object" — the MCP side already pins
         // the output schemas; this pins the input side the model sees.
         let tools = chat_tools_for_request(&server(), &HashSet::new());
-        assert_eq!(tools.len(), 29, "the default set converts whole");
+        assert_eq!(tools.len(), 30, "the default set converts whole");
         for tool in &tools {
             let schema = tool.schema.as_ref().expect("every tool carries a schema");
             assert_eq!(schema.get("type").and_then(|v| v.as_str()), Some("object"), "{}", tool.name);
         }
         // The full router converts too, not just the default set.
         let all = server().tool_router().list_all();
-        assert_eq!(all.len(), 102, "the router still carries 102 tools");
+        assert_eq!(all.len(), 103, "the router still carries 103 tools");
         for tool in &all {
             assert!(tool.input_schema.get("type").and_then(|v| v.as_str()) == Some("object"), "{}", tool.name);
         }
@@ -673,7 +675,7 @@ mod tests {
         let all_groups: HashSet<String> = ALLOWLIST_GROUPS.iter().map(|g| g.id.to_string()).collect();
         let offered = chat_offered_tool_names(&server(), &all_groups);
         assert!(!offered.contains(&"titer_run_script".to_string()), "run_script must never be offered");
-        assert_eq!(offered.len(), 101, "every other tool is offered with all groups on");
+        assert_eq!(offered.len(), 102, "every other tool is offered with all groups on");
         // And the default set never contains it either.
         assert!(!chat_default_tool_names(&server()).contains(&"titer_run_script".to_string()));
     }
