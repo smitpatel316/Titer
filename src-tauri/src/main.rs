@@ -8,7 +8,7 @@
 mod cloud;
 mod cloud_box;
 // FlowJo track, seq 440 (F0): FCS reading via the `flow-fcs` crate —
-// see src/flow.rs and docs/flow-fcs-evaluation.md. Test-only for now:
+// see src/flow.rs. Test-only for now:
 // the smoke test pins the ADOPT; Phase 1 owns the import surface.
 mod flow;
 // Automatic backup (Plane seq 226, 1.8.0): the separate-copy store — see
@@ -1855,8 +1855,8 @@ async fn backup_delete(app: AppHandle, key: String) -> Result<(), String> {
 // ── Cloud storage (v2 item 75, Box first) ─────────────────────────────────
 // The commands behind src/lib/cloud.ts. All provider HTTP and all tokens live
 // in Rust (cloud.rs / cloud_box.rs); the page only ever sees account identity,
-// folder listings, and file bytes — never a token. See
-// docs/cloud-storage-box.md for the design and the Box PKCE verdict.
+// folder listings, and file bytes — never a token. See cloud.rs /
+// cloud_box.rs for the design and the Box PKCE verdict.
 
 /// The connected accounts, as the page sees them: identity only, never
 /// tokens. Kept in Titer's data folder (`cloud-accounts.json`); the tokens
