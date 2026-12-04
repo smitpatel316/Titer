@@ -2227,7 +2227,13 @@ export function adjacentProjectTab(
   return tabs[(index + offset + tabs.length) % tabs.length]?.id;
 }
 
-function duplicateProjectTab(source: ProjectState, tabId: string): ProjectState {
+/** Build an independent copy of one tab's project (B9 File ▸ Duplicate):
+ *  deep-copied content, remapped analysis ids (results are cached by
+ *  analysis id within a window, including across tabs, so a copy that kept
+ *  the originals' ids would read the original's cached results), the
+ *  graph links re-pointed at the new ids, no file path, dirty. Exported
+ *  for File ▸ Duplicate's disk-copy flow (use-document) and its pin. */
+export function duplicateProjectTab(source: ProjectState, tabId: string): ProjectState {
   const copy = structuredClone({
     nodes: source.nodes,
     rootOrder: source.rootOrder,

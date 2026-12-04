@@ -390,8 +390,17 @@ export function useAppMenu(doc: DocumentActions) {
           },
           sep,
           { text: "Save", accelerator: "CmdOrCtrl+S", enabled: isDirty, action: () => latest.current.doc.save() },
-          { text: "Save As…", accelerator: "CmdOrCtrl+Shift+S", action: () => latest.current.doc.save(true) },
-          { text: "Duplicate", action: () => latest.current.store.openTab(true) },
+          // B9 (Prism Mac): Duplicate is Shift-Command-S; Save As moves to
+          // Option-Shift-Command-S on the Mac — Prism's own resolution
+          // (hold Option to reveal Save As). Off the Mac, Prism Windows
+          // has no Duplicate, so Save As keeps Ctrl+Shift+S and Duplicate
+          // has no accelerator.
+          { text: "Save As…", accelerator: isMac ? "CmdOrCtrl+Alt+Shift+S" : "CmdOrCtrl+Shift+S", action: () => latest.current.doc.save(true) },
+          {
+            text: "Duplicate",
+            ...(isMac ? { accelerator: "CmdOrCtrl+Shift+S" } : {}),
+            action: () => void latest.current.doc.duplicateProject(),
+          },
           {
             // Revert to the last saved version (seq 306, Prism menus B11):
             // the unsaved changes go, the disk version comes back, the file
