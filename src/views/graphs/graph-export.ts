@@ -114,12 +114,19 @@ type Size = { width: number; height: number };
 // the vector writers skip a transparent background instead of painting
 // white (see `paintOf` in vector-export.ts).
 const WHITE = { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" };
+/** A clear background: the paper and the plot area both transparent. */
+const CLEAR = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)" };
 
 /** The layout an export draws with: JPEG/BMP are drawn on white, every
  *  other format keeps the graph's own background (transparent when the
- *  graph is transparent). Pure, so the checks pin it without a DOM. */
-export function exportLayout(layout: object, format: ExportFormat): object {
-  return format === "jpeg" || format === "bmp" ? { ...layout, ...WHITE } : layout;
+ *  graph is transparent) — unless `transparentBackground` asks for a
+ *  clear background for this export only (seq 216 remainder, round 2:
+ *  Prism offers it for EPS/PDF/TIFF at export time; the graph's own
+ *  background is untouched, and JPEG/BMP stay white — they have no
+ *  transparency). Pure, so the checks pin it without a DOM. */
+export function exportLayout(layout: object, format: ExportFormat, transparentBackground = false): object {
+  if (format === "jpeg" || format === "bmp") return { ...layout, ...WHITE };
+  return transparentBackground ? { ...layout, ...CLEAR } : layout;
 }
 
 const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -147,6 +154,7 @@ async function toImage(
   dpi: Resolution,
   colorMode: ColorMode = "color",
   depth: ColorDepth = "24bit",
+  transparentBackground = false,
 ) {
   validateExportColorMode(format, colorMode);
   const drawn = el as HTMLElement & { data: unknown[]; layout: object };
@@ -154,7 +162,7 @@ async function toImage(
   // built from the PNG Plotly draws (it has no TIFF/BMP output).
   const drawnFormat =
     format === "eps" || format === "pdf" ? "svg" : format === "tiff" || format === "bmp" ? "png" : format;
-  const layout = exportLayout(drawn.layout, format);
+  const layout = exportLayout(drawn.layout, format, transparentBackground);
   const figure = recolorFigure({ data: vectorTraces(withoutSelection(drawn.data)), layout }, colorMode);
   const vector = format === "svg" || format === "eps" || format === "pdf";
   const scale = vector ? 1 : Number(dpi) / PX_PER_INCH;
@@ -171,7 +179,7 @@ async function toImage(
   const bytes = new Uint8Array(await image.arrayBuffer());
   if (format === "eps")
     return {
-      blob: new Blob([svgToEps(normalizePlotlySvg(new TextDecoder().decode(bytes)), { colorMode }) as BlobPart], {
+      blob: new Blob([svgToEps(normalizePlotlySvg(new TextDecoder().decode(bytes)), { colorMode, transparentBackground }) as BlobPart], {
         type: "application/postscript",
       }),
       vector: true,
@@ -179,7 +187,7 @@ async function toImage(
   if (format === "pdf") {
     try {
       return {
-        blob: new Blob([svgToPdf(normalizePlotlySvg(new TextDecoder().decode(bytes)), { colorMode }) as BlobPart], { type: "application/pdf" }),
+        blob: new Blob([svgToPdf(normalizePlotlySvg(new TextDecoder().decode(bytes)), { colorMode, transparentBackground }) as BlobPart], { type: "application/pdf" }),
         vector: true,
       };
     } catch (err) {
@@ -215,13 +223,14 @@ export async function saveGraphImage(
   name: string,
   colorMode: ColorMode = "color",
   depth: ColorDepth = "24bit",
+  transparentBackground = false,
 ) {
   // Vector formats are DPI-less (drawn at 96 DPI): no size cap.
   const vector = format === "svg" || format === "eps" || format === "pdf";
   const why = !vector && tooLarge(size, dpi);
   if (why) return alert("Couldn't Export the Graph", why, "error");
   try {
-    const { blob: image, vector: isVector } = await toImage(el, size, format, dpi, colorMode, depth);
+    const { blob: image, vector: isVector } = await toImage(el, size, format, dpi, colorMode, depth, transparentBackground);
     const ext = EXTENSION[format];
     // A file's name can't hold "/" (nor the Finder's ":"): a graph named "A / B" proposes "A - B".
     const fileName = `${name.replace(/[/:]/g, "-")}.${ext}`;
@@ -283,15 +292,15 @@ export function vectorClipboardItem(
  *  so a platform that takes the PDF type but refuses the write still
  *  leaves the PNG on the clipboard. Grayscale applies; CMYK and
  *  monochrome fall back to colour (the clipboard has neither form). */
-export async function copyGraphImage(el: HTMLElement, size: Size, dpi: Resolution, colorMode: ColorMode = "color") {
+export async function copyGraphImage(el: HTMLElement, size: Size, dpi: Resolution, colorMode: ColorMode = "color", transparentBackground = false) {
   const why = tooLarge(size, dpi);
   if (why) return void alert("Couldn't Copy the Graph", why, "error");
   const mode = colorMode === "cmyk" || colorMode === "monochrome" ? "color" : colorMode;
   // The PDF render always runs (seq 446): the native write takes it on
   // macOS, the webview write where supports() says so — the raster
   // fallback's size cap above still applies, the PNG is always drawn.
-  const pdf = toImage(el, size, "pdf", dpi, mode).then((out) => out.blob);
-  const png = toImage(el, size, "png", dpi, mode).then((out) => out.blob);
+  const pdf = toImage(el, size, "pdf", dpi, mode, "24bit", transparentBackground).then((out) => out.blob);
+  const png = toImage(el, size, "png", dpi, mode, "24bit", transparentBackground).then((out) => out.blob);
   if (await writeVectorToClipboard(pdf, png)) return;
   navigator.clipboard
     .write([new ClipboardItem(clipboardSupportsPdf() ? vectorClipboardItem(pdf, png) : { "image/png": png })])

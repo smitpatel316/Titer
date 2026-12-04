@@ -28792,9 +28792,11 @@ check("seq 569: Unicode minus exponents and chained _ runs", () => {
 const seq556Parent = (textAnchor: Presentation["textAnchor"]): Presentation => ({
   fill: "#000000",
   fillOpacity: 1,
+  fillAlpha: 1,
   stroke: undefined,
   strokeWidth: 1,
   strokeOpacity: 1,
+  strokeAlpha: 1,
   opacity: 1,
   fillRule: "nonzero",
   strokeDasharray: undefined,
@@ -29574,11 +29576,17 @@ check("seq 216 remainder: 8-bit TIFF is a paletted TIFF that re-expands exactly"
   strictEqual(tags.get(320)?.type, 3, "ColorMap is SHORT");
   strictEqual(tags.get(320)?.count, 768, "256 RGB entries");
   const cmapAt = tags.get(320)!.value;
-  deepStrictEqual(
-    [...Array.from({ length: 15 }, (_, i) => view.getUint16(cmapAt + i * 2, true))],
-    [65535, 0, 0, 0, 65535, 0, 0, 0, 65535, 65535, 65535, 65535, 0, 0, 0],
-    "ColorMap entries are the palette ×257",
-  );
+  // The ColorMap is planar (TIFF 6.0 §8, tag 320): all 256 reds, then
+  // greens, then blues — the old pin read it interleaved, which is how
+  // the wrong-colours bug shipped (seq 216 remainder, round 2). First-seen
+  // colours are red, green, blue, white, black, so the red plane starts
+  // [255, 0, 0, 255, 0], the green [0, 255, 0, 255, 0], the blue
+  // [0, 0, 255, 255, 0] (×257).
+  const plane = (channel: number) =>
+    Array.from({ length: 5 }, (_, i) => view.getUint16(cmapAt + (channel * 256 + i) * 2, true));
+  deepStrictEqual(plane(0), [65535, 0, 0, 65535, 0], "red plane: red, green, blue, white, black");
+  deepStrictEqual(plane(1), [0, 65535, 0, 65535, 0], "green plane");
+  deepStrictEqual(plane(2), [0, 0, 65535, 65535, 0], "blue plane");
   const strip = tiff.subarray(tags.get(273)!.value, tags.get(273)!.value + tags.get(279)!.value);
   deepStrictEqual(unpackPackBits(strip), [0, 1, 2, 3, 3, 2, 1, 0, 4, 0, 1, 2], "the strip is the indices");
   // Depth is ignored where it has no meaning: grayscale is 8-bit already.
@@ -29660,6 +29668,10 @@ check("seq 216 remainder: script RGBlow writes a paletted TIFF instead of upgrad
   strictEqual(tags.get(320)?.count, 768, "256-entry ColorMap");
   const cmapAt = tags.get(320)!.value;
   strictEqual(view.getUint16(cmapAt, true), 65535, "first palette entry is red");
+  // The script TIFF's ColorMap is planar too (seq 216 remainder, round 2):
+  // the green plane's second entry is the green entry's green (65535),
+  // which the old interleaved layout read as 0.
+  strictEqual(view.getUint16(cmapAt + (256 + 1) * 2, true), 65535, "green plane: second entry is green");
   const strip = tiff.subarray(tags.get(273)!.value, tags.get(273)!.value + tags.get(279)!.value);
   deepStrictEqual([...strip], [0, 1, 2, 3, 3, 2, 1, 0, 4, 0, 1, 2], "the strip is the raw indices");
 });
@@ -29733,6 +29745,207 @@ check("seq 216 remainder: a figure panel keeps a transparent graph's background 
     !panel.includes('drawnFormat === "jpeg" || format === "pdf" || format === "tiff" || format === "bmp"'),
     "panelImage no longer forces white for PDF/TIFF/BMP",
   );
+});
+
+// ── Seq 216 remainder, round 2: real-export proof + transparent EPS + copy as PDF ──
+// (a) The 8-bit TIFF ColorMap is planar by the TIFF spec (all 256 reds,
+// then greens, then blues) — the encoder wrote it interleaved, so a real
+// reader (PIL/Preview) showed wrong colours while the old pin, which
+// re-expanded through the in-memory palette, stayed green. The pins
+// below read the TIFF's own ColorMap planes back. (b) A per-export
+// "Transparent background" choice (Prism offers a clear background for
+// EPS/PDF/TIFF at export time): the graph's own background no longer has
+// to change to get a transparent EPS. (c) The export dialogs name the
+// vector-PDF copy for what it is. Each check failed on the e212f391
+// base and passes with the lane — except the monochrome proof pin
+// marked so, which passes before and after: it proves the existing
+// 1-bit encoder, not a fix. (The EPS flatten pin is a fix pin, not a
+// proof pin: on the base the rgba alpha was dropped, so the half-red
+// rect exported as opaque red.)
+
+/** The real-PNG fixture's pixels, row-major (tests/testdata/seq216-real.png):
+ *  8×6 RGBA, one row per PNG filter type (None/Sub/Up/Average/Paeth/None),
+ *  so decodePng is exercised on a real file, not synthetic RGBA. Row 3
+ *  carries two semi-transparent pixels; row 4 is an 8-colour gradient. */
+const seq216RealRgba = new Uint8Array([
+  255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255,
+  255, 255, 255, 255, 0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255, 0, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255,
+  0, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+  255, 0, 0, 128, 0, 0, 255, 128, 255, 255, 0, 255, 0, 255, 255, 255, 255, 0, 255, 255, 128, 128, 128, 255, 64, 64, 64, 255, 192, 192, 192, 255,
+  0, 255, 128, 255, 32, 223, 128, 255, 64, 191, 128, 255, 96, 159, 128, 255, 128, 127, 128, 255, 160, 95, 128, 255, 192, 63, 128, 255, 224, 31, 128, 255,
+  255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255,
+]);
+
+/** The fixture's pixels composited onto white, as RGB (the JPEG rule the
+ *  encoders share) — computed here from the decoded RGBA, not through the
+ *  encoder's own compositeOnWhite, so the comparison is independent. */
+const seq216RealRgb = (() => {
+  const out = new Uint8Array((seq216RealRgba.length / 4) * 3);
+  for (let p = 0; p < seq216RealRgba.length / 4; p++) {
+    const a = seq216RealRgba[p * 4 + 3]! / 255;
+    for (let c = 0; c < 3; c++) out[p * 3 + c] = Math.round(seq216RealRgba[p * 4 + c]! * a + 255 * (1 - a));
+  }
+  return out;
+})();
+
+check("seq 216 remainder (a): a real PNG decodes, and its 8-bit TIFF re-expands exactly through its own ColorMap", () => {
+  const png = readFileSync("tests/testdata/seq216-real.png", null);
+  ok(png.length > 0, "the fixture is a real file, not an empty stand-in");
+  const img = decodePng(new Uint8Array(png));
+  strictEqual(img.width, 8, "the fixture is 8 px wide");
+  strictEqual(img.height, 6, "the fixture is 6 px tall");
+  deepStrictEqual(img.rgba, seq216RealRgba, "every PNG filter type decodes to the fixture pixels");
+  const tiff = tiffEncode(img, 300, "color", "8bit");
+  ok(tiff.length > 0, "the TIFF is non-empty");
+  const { tags, view } = readTiffTags(tiff);
+  strictEqual(tags.get(262)?.value, 3, "Photometric: palette");
+  strictEqual(tags.get(277)?.value, 1, "1 sample per pixel");
+  strictEqual(tags.get(258)?.value, 8, "8 bits per sample");
+  strictEqual(tags.get(320)?.count, 768, "256-entry ColorMap");
+  const cmapAt = tags.get(320)!.value;
+  // The ColorMap is planar (TIFF 6.0 §8): all 256 reds, then greens, then
+  // blues — NOT the interleaved palette order. First-seen colours are
+  // red, green, blue, white, black, so each plane starts [255, 0, 0, 255, 0]
+  // in its own channel and 0 elsewhere.
+  const plane = (channel: number) =>
+    Array.from({ length: 5 }, (_, i) => view.getUint16(cmapAt + (channel * 256 + i) * 2, true));
+  deepStrictEqual(plane(0), [65535, 0, 0, 65535, 0], "red plane: red, green, blue, white, black");
+  deepStrictEqual(plane(1), [0, 65535, 0, 65535, 0], "green plane");
+  deepStrictEqual(plane(2), [0, 0, 65535, 65535, 0], "blue plane");
+  const strip = tiff.subarray(tags.get(273)!.value, tags.get(273)!.value + tags.get(279)!.value);
+  const indices = unpackPackBits(strip);
+  strictEqual(indices.length, 48, "one index per pixel");
+  // Re-expand through the TIFF's own ColorMap planes, not the encoder's
+  // in-memory palette: the file must stand alone in a real reader.
+  const expanded = new Uint8Array(48 * 3);
+  for (let p = 0; p < 48; p++) {
+    const idx = indices[p]!;
+    expanded[p * 3] = Math.round(view.getUint16(cmapAt + idx * 2, true) / 257);
+    expanded[p * 3 + 1] = Math.round(view.getUint16(cmapAt + (256 + idx) * 2, true) / 257);
+    expanded[p * 3 + 2] = Math.round(view.getUint16(cmapAt + (512 + idx) * 2, true) / 257);
+  }
+  deepStrictEqual(expanded, seq216RealRgb, "the TIFF's own ColorMap gives the exact pixels");
+});
+
+check("seq 216 remainder (a): a real PNG's monochrome TIFF is 1-bit packed at luma 128 — proof pin, passes before and after", () => {
+  const img = decodePng(new Uint8Array(readFileSync("tests/testdata/seq216-real.png", null)));
+  const tiff = tiffEncode(img, 300, "monochrome");
+  ok(tiff.length > 0, "the TIFF is non-empty");
+  const { tags } = readTiffTags(tiff);
+  strictEqual(tags.get(262)?.value, 1, "Photometric: BlackIsZero");
+  strictEqual(tags.get(277)?.value, 1, "1 sample per pixel");
+  strictEqual(tags.get(258)?.value, 1, "1 bit per sample");
+  ok(!tags.has(320), "no ColorMap for monochrome");
+  const strip = tiff.subarray(tags.get(273)!.value, tags.get(273)!.value + tags.get(279)!.value);
+  // Expected packed bytes, computed here from the composited pixels with
+  // the Rec. 601 luma threshold — not through the encoder's rgbToMonoBytes.
+  const expected: number[] = [];
+  for (let y = 0; y < 6; y++) {
+    let byte = 0;
+    for (let x = 0; x < 8; x++) {
+      const i = (y * 8 + x) * 3;
+      const luma = Math.round(0.299 * seq216RealRgb[i]! + 0.587 * seq216RealRgb[i + 1]! + 0.114 * seq216RealRgb[i + 2]!);
+      if (luma >= 128) byte |= 0x80 >> x;
+    }
+    expected.push(byte);
+  }
+  deepStrictEqual(unpackPackBits(strip), expected, "the strip is the thresholded rows");
+});
+
+check("seq 216 remainder (b): the export layout takes a transparent-background override, except where the format has none", () => {
+  const white = { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" };
+  const clear = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)" };
+  for (const format of ["eps", "pdf", "tiff", "png", "svg"] as const) {
+    deepStrictEqual(exportLayout(white, format, true), clear, `${format} goes transparent on request`);
+    deepStrictEqual(exportLayout(white, format), white, `${format} keeps white by default`);
+    strictEqual(exportLayout(clear, format), clear, `${format} keeps a transparent graph transparent`);
+  }
+  for (const format of ["jpeg", "bmp"] as const) {
+    deepStrictEqual(exportLayout(white, format, true), white, `${format} stays white — it has no transparency`);
+  }
+});
+
+check("seq 216 remainder (b): svgToEps/svgToPdf drop the full-canvas background rect on request, and keep it otherwise", () => {
+  const whiteSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><rect x="0" y="0" width="640" height="480" fill="#ffffff"/><path d="M80,420 L580,420" fill="none" stroke="#000000" stroke-width="1"/></svg>`;
+  // Plotly's paper rect rides inside a transform-less group (the bglayer
+  // shape): dropping it must not depend on it being a direct child.
+  const groupedSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><g><rect x="0" y="0" width="640" height="480" fill="#ffffff"/></g><path d="M80,420 L580,420" fill="none" stroke="#000000" stroke-width="1"/></svg>`;
+  for (const svg of [whiteSvg, groupedSvg]) {
+    const eps = new TextDecoder().decode(svgToEps(svg, { transparentBackground: true }));
+    ok(!eps.includes("1 1 1 setrgbcolor"), "transparent EPS paints no white background");
+    ok(eps.includes("0 0 0 setrgbcolor"), "transparent EPS still draws the black line");
+    const pdf = pdfContentStream(svgToPdf(svg, { transparentBackground: true }));
+    ok(!/(^|\n)1 1 1 rg(\n|$)/.test(pdf), "transparent PDF sets no white fill");
+    const epsWhite = new TextDecoder().decode(svgToEps(svg));
+    ok(epsWhite.includes("1 1 1 setrgbcolor"), "control: without the option the white background stays");
+  }
+  // A rect that does NOT cover the canvas is content, not background.
+  const plotSvg = whiteSvg.replace('width="640" height="480" fill="#ffffff"', 'width="500" height="400" fill="#ffffff"');
+  const epsPlot = new TextDecoder().decode(svgToEps(plotSvg, { transparentBackground: true }));
+  ok(epsPlot.includes("1 1 1 setrgbcolor"), "a smaller white rect is kept — only the full-canvas background goes");
+});
+
+check("seq 216 remainder (b): EPS flattens semi-transparent fills toward white — PostScript has no alpha", () => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><rect x="10" y="10" width="80" height="80" fill="rgba(255,0,0,0.5)"/></svg>`;
+  const eps = new TextDecoder().decode(svgToEps(svg));
+  ok(eps.includes("1 0.5 0.5 setrgbcolor"), "half-red flattens to pink on white, not to opaque red");
+  ok(!eps.includes("1 0 0 setrgbcolor"), "the unflattened red never appears");
+  // The stroke's own alpha flattens the same way.
+  const strokeSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><rect x="10" y="10" width="80" height="80" fill="none" stroke="rgba(0,0,255,0.5)" stroke-width="2"/></svg>`;
+  const strokeEps = new TextDecoder().decode(svgToEps(strokeSvg));
+  ok(strokeEps.includes("0.5 0.5 1 setrgbcolor"), "half-blue stroke flattens to pale blue, not to opaque blue");
+  // Colour alpha composes with fill-opacity (0.5 x 0.5 = 0.25).
+  const composedSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><rect x="10" y="10" width="80" height="80" fill="rgba(255,0,0,0.5)" fill-opacity="0.5"/></svg>`;
+  const composedEps = new TextDecoder().decode(svgToEps(composedSvg));
+  ok(composedEps.includes("1 0.75 0.75 setrgbcolor"), "half-red at half fill-opacity flattens to 0.25, not 0.5");
+  // An inherited fill's alpha counts once, not once per level.
+  const inheritSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><g fill="rgba(255,0,0,0.5)"><rect x="10" y="10" width="80" height="80"/></g></svg>`;
+  const inheritEps = new TextDecoder().decode(svgToEps(inheritSvg));
+  ok(inheritEps.includes("1 0.5 0.5 setrgbcolor"), "a fill inherited from <g> still flattens at 0.5");
+  ok(!inheritEps.includes("1 0.75 0.75 setrgbcolor"), "the inherited alpha is not counted twice");
+});
+
+check("seq 216 remainder (b): the graph Export section offers Transparent background, and Save/Copy carry it", () => {
+  const panel = readFileSync("src/views/graphs/format-panel.tsx", "utf8");
+  ok(panel.includes('label="Transparent background"'), "the toggle is labelled");
+  ok(panel.includes("exported.transparentBackground"), "the choice is carried in the export state");
+  ok(panel.includes("exported.format === \"eps\""), "the toggle is offered for EPS");
+  ok(panel.includes("flattened onto white"), "the toggle names the EPS alpha limitation");
+  ok(panel.includes("transparentBackground"), "Save passes the choice on");
+  const view = readFileSync("src/views/graphs/graph-view.tsx", "utf8");
+  ok(view.includes("transparentBackground"), "graph-view wires the choice to Save and Copy");
+  const exporter = readFileSync("src/views/graphs/graph-export.ts", "utf8");
+  ok(exporter.includes("transparentBackground"), "saveGraphImage/copyGraphImage take the choice");
+});
+
+check("seq 216 remainder (c): the export dialogs name the copy for what it is — a vector PDF", () => {
+  const panel = readFileSync("src/views/graphs/format-panel.tsx", "utf8");
+  ok(panel.includes("Copy as PDF"), "the graph Export section offers Copy as PDF");
+  const view = readFileSync("src/views/figures/figure-view.tsx", "utf8");
+  ok(view.includes("Copy Figure (PDF)"), "the figure Export section offers Copy Figure (PDF)");
+  ok(!view.includes("Copy Figure (PNG)"), "the stale PNG label is gone — the copy carries a vector PDF");
+});
+
+check("seq 216 remainder (b): MCP export-graph takes transparent_background, and refuses it where the format has none", async () => {
+  const { exportTransparentBackground } = await import("../src/store/mcp-export");
+  const job = (args: unknown): McpJob => ({ job_id: "j1", project_id: "p", action: "export-graph", args, status: "queued" });
+  strictEqual(exportTransparentBackground(job({}), {}, "eps"), false, "off by default");
+  strictEqual(exportTransparentBackground(job({ transparent_background: true }), { transparent_background: true }, "eps"), true);
+  strictEqual(exportTransparentBackground(job({ transparent_background: true }), { transparent_background: true }, "pdf"), true);
+  strictEqual(exportTransparentBackground(job({ transparent_background: true }), { transparent_background: true }, "tiff"), true);
+  throws(
+    () => exportTransparentBackground(job({ transparent_background: true }), { transparent_background: true }, "jpeg"),
+    /has no transparency/,
+  );
+  throws(
+    () => exportTransparentBackground(job({ transparent_background: true }), { transparent_background: true }, "bmp"),
+    /has no transparency/,
+  );
+  const exporter = readFileSync("src/store/mcp-export.ts", "utf8");
+  ok(exporter.includes("transparent_background"), "executeExportGraph reads the arg");
+  ok(exporter.includes("renderGraphImage(graph, state.nodes, format, dpi, size96, deps.run, colorMode, state.rootOrder, transparentBackground)"), "the arg reaches the renderer");
+  const rust = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  ok(rust.includes("transparent_background"), "the Rust tool declares the arg");
 });
 
 // ── TIFF discoverability (seq 290) ───────────────────────────────────────
