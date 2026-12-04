@@ -737,7 +737,7 @@ function stripJsStringsAndComments(code: string): string {
   // operator-looking case that takes a block (an arrow-function
   // body), told apart from a comparison by the `=` directly before
   // the `>`.
-  const isObjectBrace = (word: string, wordIsProperty: boolean, pos: number): boolean => {
+  const isObjectBrace = (word: string, wordIsProperty: boolean, pos: number, prevWordAtBrace: string, atExprStart: boolean): boolean => {
     const wordKind = (w: string): boolean | null => {
       if (REGEX_AFTER_KEYWORDS.has(w)) return w !== "else" && w !== "do";
       if (w === "let" || w === "const" || w === "var") return true;
@@ -747,7 +747,7 @@ function stripJsStringsAndComments(code: string): string {
       if (wordIsProperty) return false;
       return wordKind(word) ?? false;
     }
-    if (prevWord) return wordKind(prevWord) ?? false;
+    if (prevWordAtBrace) return wordKind(prevWordAtBrace) ?? false;
     if (prevPunct) {
       if (prevPunct === ">") {
         // Arrow body `() => {}` is a block; a comparison `a > {}`
@@ -764,7 +764,7 @@ function stripJsStringsAndComments(code: string): string {
     if (prevOperand) return false;
     // No previous significant token: a block at the top level, but an
     // object literal inside a `${...}` (a fresh expression).
-    return exprStart;
+    return atExprStart;
   };
   // The last significant token was an operand (a string, template or
   // regex literal just ended): a `/` after it is division.
@@ -791,12 +791,17 @@ function stripJsStringsAndComments(code: string): string {
     if (c === "{" || c === "}") {
       const word = curWord;
       const prop = wordIsProperty;
+      // Capture the decision inputs BEFORE clearing them: a `{` at the
+      // start of a `${...}` expression is an object literal, and
+      // isObjectBrace reads prevWord/exprStart to decide that.
+      const prev = prevWord;
+      const atStart = exprStart;
       curWord = "";
       wordIsProperty = false;
       prevWord = "";
       exprStart = false;
       if (c === "{") {
-        braceStack.push(isObjectBrace(word, prop, pos));
+        braceStack.push(isObjectBrace(word, prop, pos, prev, atStart));
         prevOperand = false;
         prevPunct = "{";
       } else {
