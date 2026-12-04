@@ -13,6 +13,7 @@
 // consent-checkbox fallback — the brief forbids it.
 
 import type { AiProviderId, HostedAiProviderId } from "./ai-providers";
+import type { AiChatThread } from "./ai-chat-threads";
 
 /** Earliest Ollama release verified to expose `GET /api/status` with the
  *  `cloud.disabled` field: 0.35.1, measured against a real server (Oct
@@ -120,6 +121,15 @@ export interface AiChatTransport {
   setHostedConsent(allowed: boolean): Promise<void>;
   setHostedModel(model: string | null): Promise<void>;
   disconnectHosted(provider: HostedAiProviderId): Promise<void>;
+  /** Message history (history lane): threads persist in the app-data
+   *  dir via the backend. `listThreads` returns the threads for one
+   *  project + provider, newest first; `saveThread` upserts one thread
+   *  (a thread with no messages is never saved); `deleteThread`
+   *  removes it. Storage is best-effort: a failed save must not break
+   *  chat, and a failed list reads as "no history". */
+  listThreads(projectKey: string, provider: AiProviderId): Promise<AiChatThread[]>;
+  saveThread(thread: AiChatThread): Promise<void>;
+  deleteThread(id: string): Promise<void>;
   chat(
     provider: AiProviderId,
     model: string,

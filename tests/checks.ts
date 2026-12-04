@@ -70,6 +70,12 @@ import {
 import type { AiProviderId, HostedAiProviderId } from "../src/lib/ai-providers";
 import { checkProjectTabDuplicate, checkFileDuplicateToDisk, checkProjectTabCycling, checkAutomaticPrintHeader, checkClipboardOutputOptions } from "./parity-window";
 import { AiChatSession } from "../src/lib/ai-chat-session";
+import {
+  chatContextBytes,
+  MAX_CHAT_CONTEXT_BYTES,
+  threadTitleFor,
+  type AiChatThread,
+} from "../src/lib/ai-chat-threads";
 import { applyWand, wandExamples, wandReportMessage } from "../src/lib/wand";
 import {
   TEMPLATE_FOLDERS_KEY,
@@ -70326,6 +70332,30 @@ class MockAiTransport implements AiChatTransport {
     return this.restoreResult;
   }
 
+  /** In-memory thread store, so pins can assert persistence without
+   *  the backend. Scoped like the real file: (projectKey, provider). */
+  storedThreads: AiChatThread[] = [];
+  listThrows = false;
+
+  async listThreads(projectKey: string, provider: AiProviderId): Promise<AiChatThread[]> {
+    this.calls.push(`list-threads:${projectKey}:${provider}`);
+    if (this.listThrows) throw new Error("storage unavailable");
+    return this.storedThreads
+      .filter((thread) => thread.projectKey === projectKey && thread.provider === provider)
+      .map((thread) => ({ ...thread, messages: [...thread.messages] }));
+  }
+
+  async saveThread(thread: AiChatThread): Promise<void> {
+    this.calls.push(`save-thread:${thread.id}`);
+    this.storedThreads = this.storedThreads.filter((stored) => stored.id !== thread.id);
+    this.storedThreads.push({ ...thread, messages: [...thread.messages] });
+  }
+
+  async deleteThread(id: string): Promise<void> {
+    this.calls.push(`delete-thread:${id}`);
+    this.storedThreads = this.storedThreads.filter((thread) => thread.id !== id);
+  }
+
   async setHostedConsent(allowed: boolean): Promise<void> {
     this.calls.push(`consent:${allowed}`);
     this.lastConsent = allowed;
@@ -70986,6 +71016,303 @@ check("2.0.20 chat tools: the backend contract is pinned in source (cap, exclusi
   const session = readFileSync("src/lib/ai-chat-session.ts", "utf8");
   ok(session.includes("confirmTool(toolCallId: string, approved: boolean)"), "the session must answer gated calls");
   ok(session.includes("toolCalls?: AiChatToolCall[]"), "assistant messages must carry their tool calls");
+});
+
+// AI Chat history (history lane): conversations persist per project +
+// provider as threads in the app-data dir, and the panel lists them.
+// Titles are deterministic from the first user message — no model call.
+check("ai-chat-history: thread titles come from the first user message, first line, capped at 48 chars", () => {
+  strictEqual(threadTitleFor("What is 17 × 19?"), "What is 17 × 19?");
+  strictEqual(threadTitleFor(""), "New chat");
+  strictEqual(threadTitleFor("   \n  "), "New chat");
+  strictEqual(threadTitleFor("First line\nsecond line"), "First line");
+  strictEqual(threadTitleFor("  spaced   out  words  "), "spaced out words");
+  strictEqual(threadTitleFor("a".repeat(48)), "a".repeat(48));
+  strictEqual(threadTitleFor("a".repeat(49)), `${"a".repeat(47)}…`);
+  strictEqual(threadTitleFor("a".repeat(60)).length, 48);
+});
+
+check("ai-chat-history: context bytes count UTF-8 content, and the attachment counts as the system message it becomes", () => {
+  strictEqual(MAX_CHAT_CONTEXT_BYTES, 128 * 1024);
+  strictEqual(chatContextBytes([{ content: "hello" }, { content: " world" }]), 11);
+  strictEqual(chatContextBytes([{ content: "é" }]), 2);
+  strictEqual(chatContextBytes([], null), 0);
+  strictEqual(
+    chatContextBytes([], "abc"),
+    chatContextBytes([{ content: "Result summary (read-only snapshot):\nabc" }]),
+  );
+  ok(chatContextBytes([{ content: "a" }], "b") > chatContextBytes([{ content: "a" }]), "attachment must add bytes");
+});
+
+// Saves are fire-and-forget through the session's queue: a pin must
+// let the queue drain before reading the mock's store.
+const flushSaves = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+async function connectHostedMock(transport: MockAiTransport): Promise<AiChatSession> {
+  const session = mockAiSession(transport);
+  session.selectProvider("openai");
+  await session.connect("test-key");
+  strictEqual(session.getSnapshot().connection, "hosted");
+  session.selectModel("openai-mock");
+  session.setAllowHosted(true);
+  return session;
+}
+
+check("ai-chat-history: a sent turn persists as a thread, listed with its title, and reloads on a fresh session", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  await session.send("What is 17 × 19?");
+  await flushSaves();
+  strictEqual(transport.storedThreads.length, 1);
+  const thread = transport.storedThreads[0];
+  strictEqual(thread.title, "What is 17 × 19?");
+  strictEqual(thread.projectKey, "untitled:t1");
+  strictEqual(thread.provider, "ollama-local");
+  strictEqual(thread.messages.length, 2);
+  strictEqual(thread.messages[0].content, "What is 17 × 19?");
+  strictEqual(thread.messages[1].content, "Hello there");
+  const snap = session.getSnapshot();
+  strictEqual(snap.threads.length, 1);
+  strictEqual(snap.threads[0].id, thread.id);
+  strictEqual(snap.threads[0].title, "What is 17 × 19?");
+  strictEqual(snap.activeThreadId, thread.id);
+
+  // A fresh session on the same store opens on the latest thread.
+  const fresh = mockAiSession(transport);
+  await fresh.loadThreads();
+  strictEqual(fresh.getSnapshot().messages.length, 2);
+  strictEqual(fresh.getSnapshot().messages[0].content, "What is 17 × 19?");
+  strictEqual(fresh.getSnapshot().activeThreadId, thread.id);
+});
+
+check("ai-chat-history: a failed list read is no history, not a broken chat", async () => {
+  const transport = new MockAiTransport();
+  transport.listThrows = true;
+  const session = await connectMock(transport);
+  await session.loadThreads();
+  strictEqual(session.getSnapshot().threads.length, 0);
+  await session.send("Still works?");
+  strictEqual(session.getSnapshot().messages.length, 2);
+});
+
+check("ai-chat-history: a failed reply still persists its user message", async () => {
+  const transport = new MockAiTransport();
+  transport.chatBehavior = "error";
+  const session = await connectMock(transport);
+  await session.send("Will this fail?");
+  ok(session.getSnapshot().error !== null, "the error must surface");
+  await flushSaves();
+  strictEqual(transport.storedThreads.length, 1);
+  strictEqual(transport.storedThreads[0].messages.length, 1);
+  strictEqual(transport.storedThreads[0].messages[0].content, "Will this fail?");
+});
+
+check("ai-chat-history: Clear starts a fresh thread and keeps the old one; switching restores it", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  await session.send("First question");
+  await flushSaves();
+  const firstId = session.getSnapshot().activeThreadId!;
+  session.clear();
+  strictEqual(session.getSnapshot().messages.length, 0);
+  strictEqual(session.getSnapshot().activeThreadId, null);
+  strictEqual(session.getSnapshot().threads.length, 1, "Clear must not delete the old thread");
+  await session.send("Second question");
+  await flushSaves();
+  strictEqual(session.getSnapshot().threads.length, 2);
+  const secondId = session.getSnapshot().activeThreadId!;
+  ok(firstId !== secondId, "the second thread must be a new id");
+
+  // Unknown ids are no-ops.
+  session.switchThread("no-such-thread");
+  strictEqual(session.getSnapshot().activeThreadId, secondId);
+  // Switching back restores the first thread's messages.
+  session.switchThread(firstId);
+  strictEqual(session.getSnapshot().activeThreadId, firstId);
+  strictEqual(session.getSnapshot().messages.length, 2);
+  strictEqual(session.getSnapshot().messages[0].content, "First question");
+  // Switching to the open thread is a no-op.
+  session.switchThread(firstId);
+  strictEqual(session.getSnapshot().messages[0].content, "First question");
+});
+
+check("ai-chat-history: switching threads is blocked while a reply is in flight", async () => {
+  const transport = new MockAiTransport();
+  transport.chatBehavior = "never";
+  const session = await connectMock(transport);
+  await session.send("First question");
+  await flushSaves();
+  const firstId = session.getSnapshot().activeThreadId!;
+  session.newThread();
+  await session.send("Second question");
+  const secondId = session.getSnapshot().activeThreadId!;
+  // A reply is in flight on the second thread: switching away would
+  // strand its chunks, so the switch is refused.
+  session.switchThread(firstId);
+  strictEqual(session.getSnapshot().activeThreadId, secondId);
+  transport.capturedEvents!.onDone();
+  session.switchThread(firstId);
+  strictEqual(session.getSnapshot().activeThreadId, firstId);
+});
+
+check("ai-chat-history: rename updates the title and persists it; blank or unknown renames are no-ops", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  await session.send("What is 17 × 19?");
+  await flushSaves();
+  const id = session.getSnapshot().activeThreadId!;
+  session.renameThread(id, "  Renamed title  ");
+  strictEqual(session.getSnapshot().threads[0].title, "Renamed title");
+  await flushSaves();
+  strictEqual(transport.storedThreads[0].title, "Renamed title");
+  session.renameThread(id, "   ");
+  strictEqual(session.getSnapshot().threads[0].title, "Renamed title");
+  session.renameThread("no-such-thread", "Other");
+  strictEqual(session.getSnapshot().threads.length, 1);
+});
+
+check("ai-chat-history: delete removes the thread; deleting the open thread starts fresh; a delete waits behind a queued save", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  await session.send("First question");
+  await flushSaves();
+  const firstId = session.getSnapshot().activeThreadId!;
+  await session.deleteThread("no-such-thread");
+  strictEqual(session.getSnapshot().threads.length, 1, "deleting an unknown id must change nothing");
+  await session.deleteThread(firstId);
+  strictEqual(transport.storedThreads.length, 0);
+  strictEqual(session.getSnapshot().threads.length, 0);
+  strictEqual(session.getSnapshot().messages.length, 0);
+  strictEqual(session.getSnapshot().activeThreadId, null);
+
+  // The race: a save still queued when the delete runs must not
+  // resurrect the thread in the file after the delete.
+  await session.send("Second question");
+  const secondId = session.getSnapshot().activeThreadId!;
+  await session.deleteThread(secondId);
+  strictEqual(transport.storedThreads.length, 0, "a queued save resurrected the deleted thread");
+  strictEqual(session.getSnapshot().threads.length, 0);
+});
+
+check("ai-chat-history: reload re-runs the last user turn without duplicating it", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  await session.send("What is 17 × 19?");
+  const userId = session.getSnapshot().messages[0].id;
+  await session.reload();
+  const snap = session.getSnapshot();
+  strictEqual(snap.messages.length, 2);
+  strictEqual(snap.messages.filter((message) => message.role === "user").length, 1);
+  strictEqual(snap.messages[0].id, userId, "reload must re-run the same user message, not append another");
+  strictEqual(snap.messages[0].content, "What is 17 × 19?");
+  strictEqual(snap.messages[1].content, "Hello there");
+
+  // No user message to re-run: a no-op, no traffic.
+  const fresh = mockAiSession(new MockAiTransport());
+  const callsBefore = transport.calls.filter((call) => call === "chat").length;
+  await fresh.reload();
+  strictEqual(transport.calls.filter((call) => call === "chat").length, callsBefore);
+
+  // While a reply is in flight: a no-op, not a second turn.
+  const busy = new MockAiTransport();
+  busy.chatBehavior = "never";
+  const busySession = await connectMock(busy);
+  await busySession.send("First question");
+  const busyCalls = busy.calls.filter((call) => call === "chat").length;
+  await busySession.reload();
+  strictEqual(busy.calls.filter((call) => call === "chat").length, busyCalls);
+  busy.capturedEvents!.onDone();
+});
+
+check("ai-chat-history: a provider switch saves the old scope and loads the new one; switching back restores", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  await session.send("Local question");
+  await flushSaves();
+  session.selectProvider("openai");
+  await flushSaves();
+  strictEqual(transport.storedThreads.length, 1, "the local thread must be saved before the switch");
+  strictEqual(transport.storedThreads[0].provider, "ollama-local");
+  strictEqual(session.getSnapshot().messages.length, 0, "the new provider starts with no visible conversation");
+  strictEqual(session.getSnapshot().threads.length, 0, "the new provider has no threads yet");
+  strictEqual(session.getSnapshot().activeThreadId, null);
+  // Back to local: the saved thread is the visible conversation again.
+  session.selectProvider("ollama-local");
+  await flushSaves();
+  strictEqual(session.getSnapshot().messages.length, 2);
+  strictEqual(session.getSnapshot().messages[0].content, "Local question");
+  strictEqual(session.getSnapshot().threads.length, 1);
+});
+
+check("ai-chat-history: a project change saves the old project and loads the new one; going back restores", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  await session.send("Project one question");
+  await flushSaves();
+  session.setProjectKey("untitled:t2");
+  await flushSaves();
+  strictEqual(transport.storedThreads.length, 1);
+  strictEqual(transport.storedThreads[0].projectKey, "untitled:t1");
+  strictEqual(session.getSnapshot().messages.length, 0);
+  strictEqual(session.getSnapshot().threads.length, 0);
+  session.setProjectKey("untitled:t1");
+  await flushSaves();
+  strictEqual(session.getSnapshot().messages.length, 2);
+  strictEqual(session.getSnapshot().messages[0].content, "Project one question");
+});
+
+check("ai-chat-history: disconnect keeps the visible conversation and persists it, and consent resets", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectHostedMock(transport);
+  await session.send("Hosted question");
+  await flushSaves();
+  strictEqual(session.getSnapshot().allowHosted, true);
+  session.disconnect();
+  await flushSaves();
+  const snap = session.getSnapshot();
+  strictEqual(snap.connection, "idle");
+  strictEqual(snap.allowHosted, false, "disconnect must ask for consent again on reconnect");
+  strictEqual(snap.messages.length, 2, "disconnect must no longer discard the conversation");
+  strictEqual(snap.messages[0].content, "Hosted question");
+  strictEqual(transport.storedThreads.length, 1, "disconnect must persist the visible thread");
+});
+
+check("ai-chat-history: the panel wires the thread list, Copy/Reload, the context indicator, and the New chat action", () => {
+  const panel = readFileSync("src/components/ai-chat-panel.tsx", "utf8");
+  ok(panel.includes("ThreadListPrimitive"), "the panel must render the library thread list");
+  ok(panel.includes("adapters: {") && panel.includes("threadList:"), "the runtime must get the thread-list adapter");
+  ok(panel.includes("onSwitchToThread") && panel.includes("onSwitchToNewThread"), "the adapter must switch threads");
+  ok(panel.includes("ActionBarPrimitive.Copy"), "assistant messages must offer Copy");
+  ok(panel.includes("ActionBarPrimitive.Reload"), "the last assistant message must offer Reload");
+  ok(panel.includes("onReload"), "the runtime must wire reload to the session");
+  ok(panel.includes("% full"), "the panel must show the context-usage indicator");
+  ok(panel.includes('aria-label="New chat"'), "Clear must be relabelled New chat");
+  ok(!panel.includes('aria-label="Clear chat"'), "no Clear chat label may remain");
+  ok(panel.includes("Conversations"), "the thread list must be labelled Conversations");
+  const session = readFileSync("src/lib/ai-chat-session.ts", "utf8");
+  ok(session.includes("async loadThreads()"), "the session must load threads");
+  ok(session.includes("switchThread(id: string)"), "the session must switch threads");
+  ok(session.includes("renameThread(id: string, title: string)"), "the session must rename threads");
+  ok(session.includes("async deleteThread(id: string)"), "the session must delete threads");
+  ok(session.includes("async reload()"), "the session must reload the last turn");
+  const store = readFileSync("src/store/use-ai-chat.tsx", "utf8");
+  ok(store.includes("restoreHosted().then(() => session.loadThreads())"), "threads must load after the hosted restore settles");
+  ok(store.includes("newThread: () => session.newThread()"), "the context must expose newThread");
+  ok(store.includes("switchThread: (id) => session.switchThread(id)"), "the context must expose switchThread");
+  ok(store.includes("reload: () => session.reload()"), "the context must expose reload");
+  const transport = readFileSync("src/lib/ollama.ts", "utf8");
+  ok(transport.includes("listThreads(projectKey: string, provider: AiProviderId)"), "the transport must list threads");
+  ok(transport.includes("saveThread(thread: AiChatThread)"), "the transport must save threads");
+  ok(transport.includes("deleteThread(id: string)"), "the transport must delete threads");
+  const rust = readFileSync("src-tauri/src/ai_chat_threads.rs", "utf8");
+  ok(rust.includes("pub fn ai_chat_list_threads"), "the backend must list threads");
+  ok(rust.includes("pub fn ai_chat_save_thread"), "the backend must save threads");
+  ok(rust.includes("pub fn ai_chat_delete_thread"), "the backend must delete threads");
+  ok(rust.includes("ai-chat-threads.json"), "threads must live in ai-chat-threads.json next to the connection file");
+  const main = readFileSync("src-tauri/src/main.rs", "utf8");
+  ok(main.includes("ai_chat_threads::ai_chat_list_threads"), "the list command must be registered");
+  ok(main.includes("ai_chat_threads::ai_chat_save_thread"), "the save command must be registered");
+  ok(main.includes("ai_chat_threads::ai_chat_delete_thread"), "the delete command must be registered");
 });
 
 // BUG-REPORT Round 2 #90: `ensurePackages` checked only `status ===
