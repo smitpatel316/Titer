@@ -114,7 +114,7 @@ export async function checkFileDuplicateToDisk() {
     tabId: copyId,
     action: { type: "updateTable", id: "table", data: { columns: ["Title", "A"], rows: [[null, "99"]] }, label: "Edit copy" },
   });
-  assert.equal(tabs.tabs[copyId].nodes.table.data.rows[0]?.[1], "99");
+  assert.equal(tabs.tabs[copyId].nodes.table.data?.rows[0]?.[1], "99");
   assert.equal(JSON.stringify(tabs.tabs[originalId].nodes.table.data), originalData);
   assert.equal(tabs.tabs[originalId], original);
   // Menu wiring (Prism Mac): Duplicate runs the disk-copy flow with
