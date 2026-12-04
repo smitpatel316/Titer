@@ -439,6 +439,12 @@ function sigmoidDesignProblem(xs: number[], options: FitOptions, raw: boolean): 
     return "The fixed plateaus are equal, so the responses cannot determine a midpoint or a slope.";
   if (fixed.HillSlope === 0 && free.includes(midpoint))
     return "The fixed Hill slope is zero, so the responses cannot determine a midpoint.";
+  // With a zero Hill slope the curve is the constant (Bottom+Top)/2, so
+  // with the midpoint fixed the two plateaus are not separately
+  // identifiable — only their mean is. (A free midpoint is already
+  // reported above, so this fires only when the midpoint is fixed.)
+  if (fixed.HillSlope === 0 && free.includes("Bottom") && free.includes("Top"))
+    return "The fixed Hill slope is zero, so the curve is constant — the two plateaus cannot be determined separately.";
   // Replicates at the same X contribute the same row direction to the
   // model Jacobian. With fixed plateaus, X = 0 has no free dimension.
   const positiveOnly = raw && fixedPlateaus;
@@ -2273,13 +2279,20 @@ function onePhaseDecayProblem(xs: number[], ys: number[], options: FitOptions): 
   if (plateau === undefined) return undefined;
   const initial = options.fixed?.Y0;
   if (initial === plateau) return "The fixed initial response equals the plateau, so the curve has no decay rate to estimate.";
-  if (initial !== undefined || options.bounds?.Y0) return undefined;
+  const firstX = xs.reduce((min, x) => Math.min(min, x), Infinity);
+  // A fixed Y0 pins K only through a point with X > 0: at X = 0 the curve
+  // equals Y0 for every K, so with the earliest X at zero a fixed Y0
+  // leaves K free to run to infinity. A bound on Y0 may still cap that
+  // compensation, so a bounded Y0 keeps bailing out here.
+  if ((initial !== undefined && firstX > 0) || options.bounds?.Y0) return undefined;
   if (ys.every((y) => y === plateau)) return "All responses equal the fixed plateau, so the decay rate is undefined.";
   if ((options.fitMethod ?? "least-squares") !== "least-squares" || Number.isFinite(options.bounds?.K?.[1])) return undefined;
-  const firstX = xs.reduce((min, x) => Math.min(min, x), Infinity);
+  // With a single distinct X, Y0 and K trade off exactly, so K cannot be
+  // estimated (and at X = 0 the curve equals Y0 for every K).
+  if (!xs.some((x) => x > firstX)) return "All X values are equal, so the decay rate cannot be estimated.";
   // As K grows, the signal at the first X can be fitted while its
   // contribution to every later X approaches zero.
-  if (!xs.some((x) => x > firstX) || xs.some((x, i) => x > firstX && ys[i] !== plateau)) return undefined;
+  if (xs.some((x, i) => x > firstX && ys[i] !== plateau)) return undefined;
   const firstSignal = ys.reduce((sum, y, i) => xs[i] === firstX ? sum + (y - plateau) * (options.weights?.[i] ?? 1) : sum, 0);
   if (firstSignal === 0) return "The responses at the earliest X average to the fixed plateau, so the decay rate is undefined.";
   return "No finite decay rate minimizes the error. The response differs from the plateau only at the earliest X value.";
