@@ -14,6 +14,16 @@ function coef(coefficients: RegressionCoefficient[], term: string): number {
   return coefficients.find((c) => c.term === term)?.estimate ?? NaN;
 }
 
+/** A dose ratio can overflow or underflow before applying a shallow slope. */
+function poweredDoseRatio(numerator: number, denominator: number, slope: number): number {
+  const ratio = numerator / denominator;
+  if ((ratio === 0 || ratio === Infinity) && numerator > 0 && denominator > 0 &&
+      Number.isFinite(numerator) && Number.isFinite(denominator)) {
+    return Math.exp(slope * (Math.log(numerator) - Math.log(denominator)));
+  }
+  return ratio ** slope;
+}
+
 /** The standard normal CDF Φ(z), by Simpson integration of the density
  *  from −10 (Φ(−10) ≈ 8e-24) — accurate to ~1e-10, where the
  *  Abramowitz–Stegun erf (|ε| < 1.5e-7) left the cumulative-Gaussian
@@ -101,7 +111,7 @@ export function evaluate(
     case "sigmoidal-4pl-logx":
       return bottom + rise / (1 + 10 ** ((c("LogEC50") - x) * hill));
     case "sigmoidal-4pl-x":
-      return bottom + rise / (1 + (c("EC50") / x) ** hill);
+      return bottom + rise / (1 + poweredDoseRatio(c("EC50"), x, hill));
     case "agonist-3pl-logx":
       return bottom + rise / (1 + 10 ** (c("LogEC50") - x));
     case "agonist-3pl-x":
@@ -123,7 +133,7 @@ export function evaluate(
       return 100 / (1 + c("EC50") / x);
     case "agonist-4pl-normalized-x":
       // B6 Stim #8.
-      return 100 / (1 + (c("EC50") / x) ** hill);
+      return 100 / (1 + poweredDoseRatio(c("EC50"), x, hill));
     case "inhibitor-3pl-normalized-logx":
       // B6 Inhib #3.
       return 100 / (1 + 10 ** (x - c("LogIC50")));
@@ -135,7 +145,7 @@ export function evaluate(
       return 100 / (1 + x / c("IC50"));
     case "inhibitor-4pl-normalized-x":
       // B6 Inhib #8: the (x/IC50) form falls with HillSlope > 0.
-      return 100 / (1 + (x / c("IC50")) ** hill);
+      return 100 / (1 + poweredDoseRatio(x, c("IC50"), hill));
     case "biphasic-logx": {
       // B6 Special logx #2.
       const span = c("Top") - c("Bottom");

@@ -429,6 +429,26 @@ const FOUR_LOG = "Bottom+(Top-Bottom)/(1+10^((LogEC50-x)*HillSlope))";
 const FOUR_X = "ifelse(x==0,(Bottom+(Top-Bottom)*ifelse(HillSlope<0,1,0)),Bottom+(Top-Bottom)/(1+(EC50/x)^HillSlope))";
 const CONCENTRATION_RETRY_FLOOR = "max(.Machine$double.xmin,min(x[x>0])*1e-6)";
 
+function sigmoidDesignProblem(xs: number[], options: FitOptions, raw: boolean): string | undefined {
+  const midpoint = raw ? "EC50" : "LogEC50";
+  const fixed = options.fixed ?? {};
+  const free = ["Bottom", "Top", midpoint, "HillSlope"].filter((term) => !Object.hasOwn(fixed, term));
+  if (!free.length) return undefined;
+  const fixedPlateaus = fixed.Bottom !== undefined && fixed.Top !== undefined;
+  if (fixedPlateaus && fixed.Bottom === fixed.Top)
+    return "The fixed plateaus are equal, so the responses cannot determine a midpoint or a slope.";
+  if (fixed.HillSlope === 0 && free.includes(midpoint))
+    return "The fixed Hill slope is zero, so the responses cannot determine a midpoint.";
+  // Replicates at the same X contribute the same row direction to the
+  // model Jacobian. With fixed plateaus, X = 0 has no free dimension.
+  const positiveOnly = raw && fixedPlateaus;
+  const count = new Set(positiveOnly ? xs.filter((x) => x > 0) : xs).size;
+  if (count >= free.length) return undefined;
+  const label = positiveOnly ? "positive X" : "X";
+  const parameters = free.length === 1 ? "parameter" : "parameters";
+  return `This sigmoid fit needs at least ${free.length} distinct ${label} ${free.length === 1 ? "value" : "values"} to estimate ${free.length} ${parameters}. The fitted data have ${count}.`;
+}
+
 /** Try several midpoint starts only after the historical 4PL attempts fail.
  *  Evaluate the equivalent curve with plogis to avoid overflowing powers. */
 function sigmoidRetries(raw: boolean): NonNullable<ModelSpec["retryFits"]> {
@@ -770,6 +790,7 @@ export function modelSpec(
           ...sigmoidRetries(false),
         ],
         terms: ["Bottom", "Top", "LogEC50", "HillSlope"],
+        fitProblem: (xs, _ys, opts) => sigmoidDesignProblem(xs, opts, false),
         derived: [tenTo("EC50", "LogEC50"), span],
         curveFn:
           'g<-function(xv,p) p[["Bottom"]]+(p[["Top"]]-p[["Bottom"]])/(1+10^((p[["LogEC50"]]-xv)*p[["HillSlope"]]))',
@@ -800,6 +821,7 @@ export function modelSpec(
           ...sigmoidRetries(true),
         ],
         terms: ["Bottom", "Top", "EC50", "HillSlope"],
+        fitProblem: (xs, _ys, opts) => sigmoidDesignProblem(xs, opts, true),
         derived: [span],
         nonNegativeX: true,
         curveFn:

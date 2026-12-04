@@ -1689,6 +1689,10 @@ async function compareModels(
   });
   // Seq 200: the comparison model takes the same convergence control as
   // the primary (the primary's spec was rewritten by the runner).
+  for (const fitSpec of [spec, specB]) {
+    const problem = fitSpec.fitProblem?.(first.xs, first.ys, { weights });
+    if (problem) return { error: problem };
+  }
   const controlB = nlsControlOf(params);
   const specBEff = controlB ? withNlsControl(specB, controlB) : specB;
   // Both fits take the weights (R3-12): the summary code already weighted
@@ -2749,6 +2753,8 @@ export async function runNonlinearRegression(
       // Seq 200: the pre-ROUT prep is the cleaned-data table's row source.
       multiPreRout.push(prep);
       if (useRout) {
+        const problem = spec.fitProblem?.(prep.xs, prep.ys, setFitOpts);
+        if (problem) return { error: `“${name}”: ${problem}` };
         let det: { out: boolean[] };
         try {
           det = await detectRoutOutliers(prep.xs, prep.ys, applied.spec, applied.extraAssignments, qPercent);
@@ -2919,6 +2925,8 @@ export async function runNonlinearRegression(
   const firstPreRout = first;
   let routOutliers: CurveOutlier[] = [];
   if (useRout) {
+    const problem = spec.fitProblem?.(first.xs, first.ys, fitOpts);
+    if (problem) return { error: problem };
     let det: { out: boolean[] };
     try {
       det = await detectRoutOutliers(first.xs, first.ys, effSpec, extraAssignments, qPercent);
@@ -3019,6 +3027,10 @@ export async function runNonlinearRegression(
   let retried: boolean | undefined;
   let retryMethod: string | undefined;
   if (other && second) {
+    for (const set of sets) {
+      const problem = spec.fitProblem?.(set.xs, set.ys, {});
+      if (problem) return { error: `“${set.name}”: ${problem}` };
+    }
     const rCode = comparisonRCode(spec, first, second, params.compare ?? "ec50");
     try {
       v = await evalNamedVector(rCode);

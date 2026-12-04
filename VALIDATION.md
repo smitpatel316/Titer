@@ -298,6 +298,28 @@ coefficients. All 15 exceeded Titer's instability threshold in the
 parameters of the imported model. The solver continues to report the 25
 remaining sigmoid fit errors.
 
+### Sigmoid design and fit settings recheck
+
+Three of the 25 public sigmoid failures have six observations at a single
+concentration. Titer now reports the number of distinct X levels required
+for these fits. For raw concentration with fixed top and bottom plateaus,
+a zero-dose control contributes no information about the two free shape
+parameters. Sixteen of the other 22 archived midpoints were outside the
+observed nonzero dose range. A 1,000-iteration trial recovered zero of the
+25 fits.
+
+Prism nonlinear imports now retain replicate averaging and enabled finite
+X limits. The import test verifies both models in a comparison and checks
+the fitted point count after reopening the Titer file. The public
+plasmin-activity archive's quadratic analysis retains its averaging option,
+and all 30 saved polynomial coefficients match to within `4e-12` absolute.
+
+The concentration-based 4PL graph evaluator now computes extreme dose ratios
+in log space when their direct quotient overflows or rounds to zero. The
+regression pins both directions of the extreme ratio and the normalized
+agonist and inhibitor overlays.
+
+
 
 
 ### Suite totals after (g)

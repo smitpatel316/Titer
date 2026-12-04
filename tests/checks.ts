@@ -41987,6 +41987,89 @@ check("R2-60: .prism import refuses a malformed document.json with a plain error
   ok(/no data tables/.test((listErr as Error).message), "non-array sheets.data error is not the plain-language refusal");
 });
 
+check("sigmoid audit: a fitted concentration curve retains the slope when a dose ratio overflows", () => {
+  const coef = (term: string, estimate: number): RegressionCoefficient => ({
+    term, estimate, stdError: null, t: null, p: null, low: null, high: null,
+  });
+  const hill = 0.001;
+  const extremeDose = 1e-320;
+  const midpoint = 1e10;
+  const logRatio = Math.log(midpoint) - Math.log(extremeDose);
+  const expected = 100 / (1 + Math.exp(hill * logRatio));
+  const coeffs = [coef("Bottom", 0), coef("Top", 100), coef("EC50", midpoint), coef("Hill slope", hill)];
+  ok(Math.abs(evaluateFittedCurve("sigmoidal-4pl-x", coeffs, extremeDose) - expected) < 1e-12);
+  const rise = [coef("EC50", midpoint), coef("Hill slope", hill)];
+  const fall = [coef("IC50", extremeDose), coef("Hill slope", hill)];
+  ok(Math.abs(evaluateFittedCurve("agonist-4pl-normalized-x", rise, extremeDose) - expected) < 1e-12);
+  ok(Math.abs(evaluateFittedCurve("inhibitor-4pl-normalized-x", fall, midpoint) - expected) < 1e-12);
+  ok(Math.abs(evaluateFittedCurve("sigmoidal-4pl-x", [
+    coef("Bottom", 0), coef("Top", 100), coef("EC50", extremeDose), coef("Hill slope", hill),
+  ], midpoint) - (100 - expected)) < 1e-12);
+});
+
+check("sigmoid audit: replicates cannot replace distinct dose levels", async () => {
+  const repeated: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: [0.33, 0.37, 0.41, 0.45, 0.43, 0.47].map((y) => [null, "1.67e-6", String(y)]),
+  };
+  const raw = { model: "sigmoidal-4pl-x", fixed: { Bottom: 0, Top: 1 } } as const;
+  const same = await runAnalysis("nonlinear-regression", repeated, raw);
+  ok("error" in same && /needs at least 2 distinct positive X values/.test(same.error), JSON.stringify(same));
+  const vehicle = await runAnalysis("nonlinear-regression", {
+    ...repeated, rows: [[null, "0", "0"], ...repeated.rows, [null, null, "0.5"]],
+  }, { ...raw, interpolate: true });
+  ok("error" in vehicle && /needs at least 2 distinct positive X values/.test(vehicle.error), JSON.stringify(vehicle));
+  const log = await runAnalysis("nonlinear-regression", {
+    ...repeated, rows: repeated.rows.map((row) => [row[0], "-6", row[2]]),
+  }, { model: "sigmoidal-4pl-logx" });
+  ok("error" in log && /needs at least 4 distinct X values/.test(log.error), JSON.stringify(log));
+  const estimable = await runAnalysis("nonlinear-regression", {
+    ...repeated, rows: [1e-7, 2e-7, 4e-7, 8e-7, 1.6e-6].map((x, i) => [
+      null, String(x), String(x / (x + 4e-7) + [0.002, -0.004, 0.003, -0.002, 0.001][i]!),
+    ]),
+  }, raw);
+  ok(!("error" in estimable), JSON.stringify(estimable));
+});
+
+check("sigmoid audit: Prism fit restores replicate means and the fitted X range", async () => {
+  const source = new URL("./testdata/prism/prism2R-demo_dataset.prism", import.meta.url);
+  const zip = await JSZip.loadAsync(readFileSync(source));
+  const doc = JSON.parse(await zip.file("document.json")!.async("string"));
+  const [uid] = doc.sheets.analyses;
+  const parameterPath = `analyses/${uid}/parameters.json`;
+  const original = JSON.parse(await zip.file(parameterPath)!.async("string"));
+  const model = { equation: { name: "Second order polynomial (quadratic)" } };
+  const range = { minX: { enabled: true, value: 6 }, maxX: { enabled: true, value: 48 } };
+  const importWithRange = async (dataRange: typeof range) => {
+    zip.file(parameterPath, JSON.stringify({
+      ...original, content: {
+        model, data: { handleReplicatesAs: "AVERAGE", range: dataRange },
+        modelComparison: { type: "CONSTRAINED_PARAMETER", modelToCompare: model },
+      },
+    }));
+    return convertPrism(await zip.generateAsync({ type: "uint8array" }), "replicate-means.prism");
+  };
+  const imported = await importWithRange(range);
+  const [primary] = imported.prismIndex?.nonlinearNodesBySheetUid?.[uid] ?? [];
+  const [alternate] = imported.prismIndex?.alternateNonlinearNodesBySheetUid?.[uid] ?? [];
+  ok(primary && alternate);
+  const stored = parseProjectFile(JSON.parse(serializeProjectFile(imported.project)));
+  if ("error" in stored) throw new Error(stored.error);
+  const fit = stored.project.nodes[primary];
+  const params = fit.analysisParams as NonlinearRegressionParams;
+  strictEqual(params.replicates, "means");
+  strictEqual(params.fitXMin, 6);
+  strictEqual(params.fitXMax, 48);
+  deepStrictEqual(stored.project.nodes[alternate].analysisParams, params);
+  const result = await runAnalysis("nonlinear-regression", stored.project.nodes[fit.parentId!].data!, params);
+  if ("error" in result) throw new Error(result.error);
+  strictEqual(result.fit?.rows.find((r) => r.label === "N")?.values?.[0], 4);
+  const invalid = await importWithRange({ ...range, minX: { enabled: true, value: 50 } });
+  ok(invalid.report.issues.some((issue) => /invalid fitted X range/i.test(issue.message)));
+  const invalidFit = Object.values(invalid.project.nodes).find((node) => node.analysisType === "nonlinear-regression");
+  strictEqual((invalidFit?.analysisParams as NonlinearRegressionParams).fitXMax, undefined);
+});
+
 check("decay plateau audit: a large fixed plateau still permits a small fitted decay", async () => {
   const xs = [0.25, 0.5, 0.75, 1, 1.25, 1.75, 3, 4, 5];
   const responses = [0, 0.96, 0.79, 0.62, 0, 0, 0, 0, 0];
@@ -42830,8 +42913,8 @@ check("nonlinear-regression raw-title fix: two same-titled Y datasets keep disti
   // `yColumn` (X is data column 0). The node names share the title too;
   // the label is not the identity.
   deepStrictEqual(table.data!.columns, ["Title", "X", "Response", "Response"]);
-  deepStrictEqual(analyses[0]!.analysisParams, { model: "line", y: "Response", yColumn: 1 });
-  deepStrictEqual(analyses[1]!.analysisParams, { model: "line", y: "Response", yColumn: 2 });
+  deepStrictEqual(analyses[0]!.analysisParams, { model: "line", replicates: "means", y: "Response", yColumn: 1 });
+  deepStrictEqual(analyses[1]!.analysisParams, { model: "line", replicates: "means", y: "Response", yColumn: 2 });
   strictEqual(analyses[0]!.name, "Nonlinear regression of Data 1 (Response)");
   strictEqual(analyses[1]!.name, "Nonlinear regression of Data 1 (Response)");
   ok(
@@ -42846,8 +42929,8 @@ check("nonlinear-regression raw-title fix: two same-titled Y datasets keep disti
   if (!reloadedTable || reloadedTable.type !== "table") throw new Error("no reloaded table node");
   const reloadedAnalyses = Object.values(parsed.project.nodes).filter((n) => n.type === "analysis");
   strictEqual(reloadedAnalyses.length, 2, `${reloadedAnalyses.length} reloaded analysis nodes`);
-  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { model: "line", y: "Response", yColumn: 1 });
-  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { model: "line", y: "Response", yColumn: 2 });
+  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { model: "line", replicates: "means", y: "Response", yColumn: 1 });
+  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { model: "line", replicates: "means", y: "Response", yColumn: 2 });
   strictEqual(
     Number((await slopeOf(reloadedAnalyses[0]!, reloadedTable.data!)).toFixed(3)),
     2.086,
@@ -42908,8 +42991,8 @@ check("nonlinear-regression raw-title fix 2: a Dataset Manager reorder keeps eac
   // — the params swap slots (the first fit's column moved 1 → 2, the
   // second's 2 → 1) while the slopes don't move.
   const followed = analyses.map((n) => followTable(n, { permuted: order! }, reordered.columns));
-  deepStrictEqual(followed[0]!.analysisParams, { model: "line", y: "Response", yColumn: 2 });
-  deepStrictEqual(followed[1]!.analysisParams, { model: "line", y: "Response", yColumn: 1 });
+  deepStrictEqual(followed[0]!.analysisParams, { model: "line", replicates: "means", y: "Response", yColumn: 2 });
+  deepStrictEqual(followed[1]!.analysisParams, { model: "line", replicates: "means", y: "Response", yColumn: 1 });
   strictEqual(Number((await slopeOf(followed[0]!, reordered)).toFixed(3)), 2.086, "followed first fit slope");
   strictEqual(Number((await slopeOf(followed[1]!, reordered)).toFixed(3)), 5, "followed second fit slope");
   // Reload: the followed binding survives the saved project, so both fits
@@ -42932,8 +43015,8 @@ check("nonlinear-regression raw-title fix 2: a Dataset Manager reorder keeps eac
   if (!reloadedTable || reloadedTable.type !== "table") throw new Error("no reloaded table node");
   const reloadedAnalyses = Object.values(reloaded.project.nodes).filter((n) => n.type === "analysis");
   strictEqual(reloadedAnalyses.length, 2, `${reloadedAnalyses.length} reloaded analysis nodes`);
-  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { model: "line", y: "Response", yColumn: 2 });
-  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { model: "line", y: "Response", yColumn: 1 });
+  deepStrictEqual(reloadedAnalyses[0]!.analysisParams, { model: "line", replicates: "means", y: "Response", yColumn: 2 });
+  deepStrictEqual(reloadedAnalyses[1]!.analysisParams, { model: "line", replicates: "means", y: "Response", yColumn: 1 });
   strictEqual(
     Number((await slopeOf(reloadedAnalyses[0]!, reloadedTable.data!)).toFixed(3)),
     2.086,
@@ -43033,7 +43116,7 @@ check("nonlinear-regression raw-title fix 3: a Grid Delete Column orphans the fi
   const unfollowedFirst = unfollowed.nodes[analyses[0]!.id];
   strictEqual(unfollowedFirst?.orphaned, undefined, "unfollowed first fit is not orphaned");
   strictEqual(unfollowedFirst?.parentId, table.id, "unfollowed first fit stays under the table");
-  deepStrictEqual(unfollowedFirst?.analysisParams, { model: "line", y: "Response", yColumn: 1 });
+  deepStrictEqual(unfollowedFirst?.analysisParams, { model: "line", replicates: "means", y: "Response", yColumn: 1 });
   strictEqual(
     Number((await slopeOf(unfollowedFirst!, deleted)).toFixed(3)),
     5,
@@ -43067,14 +43150,14 @@ check("nonlinear-regression raw-title fix 3: a Grid Delete Column orphans the fi
   strictEqual(orphaned?.parentId, null, "deleted first fit moves to the project root");
   strictEqual(orphaned?.orphanedDataSet, "Response", "orphaned first fit names the deleted set");
   strictEqual(orphaned?.sourceTableName, table.name, "orphaned first fit names its table");
-  deepStrictEqual(orphaned?.analysisParams, { model: "line", y: "Response", yColumn: 1 });
+  deepStrictEqual(orphaned?.analysisParams, { model: "line", replicates: "means", y: "Response", yColumn: 1 });
   deepStrictEqual(orphaned?.cachedResult, firstResult, "orphaned first fit keeps its frozen result");
   ok(!(after.childOrder[table.id] ?? []).includes(analyses[0]!.id), "orphaned fit leaves the table's child list");
   ok(after.rootOrder.includes(analyses[0]!.id), "orphaned fit joins the root order");
   const survivor = after.nodes[analyses[1]!.id];
   strictEqual(survivor?.orphaned, undefined, "surviving second fit is not orphaned");
   strictEqual(survivor?.parentId, table.id, "surviving second fit stays under the table");
-  deepStrictEqual(survivor?.analysisParams, { model: "line", y: "Response", yColumn: 1 });
+  deepStrictEqual(survivor?.analysisParams, { model: "line", replicates: "means", y: "Response", yColumn: 1 });
   strictEqual(survivor?.cachedResult, undefined, "surviving second fit's result is dropped for re-run");
   strictEqual(Number((await slopeOf(survivor!, deleted)).toFixed(3)), 5, "surviving second fit slope");
   // Reload: the orphaned binding and the remapped survivor both survive
@@ -43099,7 +43182,7 @@ check("nonlinear-regression raw-title fix 3: a Grid Delete Column orphans the fi
   strictEqual(reloadedOrphaned?.orphanedDataSet, "Response", "reloaded orphaned fit names the deleted set");
   strictEqual(reloadedOrphaned?.parentId, null, "reloaded orphaned fit stays at the project root");
   const reloadedSurvivor = reloadedAnalyses.find((n) => !n.orphaned);
-  deepStrictEqual(reloadedSurvivor?.analysisParams, { model: "line", y: "Response", yColumn: 1 });
+  deepStrictEqual(reloadedSurvivor?.analysisParams, { model: "line", replicates: "means", y: "Response", yColumn: 1 });
   strictEqual(
     Number((await slopeOf(reloadedSurvivor!, reloadedTable.data!)).toFixed(3)),
     5,

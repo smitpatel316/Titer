@@ -432,8 +432,13 @@ interface PrismAnalysisParameters {
   content?: {
     model?: PrismFitModel;
     modelComparison?: { type?: string; modelToCompare?: PrismFitModel };
-    /** Simple linear regression: how replicates are handled ("AVERAGE", …). */
-    data?: { handleReplicatesAs?: string };
+    data?: {
+      handleReplicatesAs?: string;
+      range?: {
+        minX?: { enabled?: boolean; value?: unknown };
+        maxX?: { enabled?: boolean; value?: unknown };
+      };
+    };
     /** Simple linear regression: extra calculations. */
     calc?: {
       xCI?: { enabled?: boolean; y?: number };
@@ -1771,6 +1776,22 @@ export async function convertPrism(
           issues.push({ severity: "warning", message: `Analysis “${name}”: Prism import omitted ${missing}.` });
         }
       }
+      const dataSettings = params?.content?.data;
+      const inputSettings: Pick<NonlinearRegressionParams, "replicates" | "fitXMin" | "fitXMax"> = {};
+      if (dataSettings?.handleReplicatesAs === "AVERAGE") inputSettings.replicates = "means";
+      const min = dataSettings?.range?.minX;
+      const max = dataSettings?.range?.maxX;
+      const lower = min?.enabled === true ? min.value : undefined;
+      const upper = max?.enabled === true ? max.value : undefined;
+      const finiteLower = typeof lower === "number" && Number.isFinite(lower);
+      const finiteUpper = typeof upper === "number" && Number.isFinite(upper);
+      if ((min?.enabled === true && !finiteLower) || (max?.enabled === true && !finiteUpper) ||
+          (finiteLower && finiteUpper && lower > upper)) {
+        issues.push({ severity: "warning", message: `Analysis “${name}”: the archive has an invalid fitted X range. Titer will fit the full range.` });
+      } else {
+        if (finiteLower) inputSettings.fitXMin = lower;
+        if (finiteUpper) inputSettings.fitXMax = upper;
+      }
       const createdNodeIds: string[] = [];
       nonlinearNodesBySheetUid[analysisUid] = createdNodeIds;
       const alternateNodeIds: string[] = [];
@@ -1803,7 +1824,7 @@ export async function convertPrism(
           name: y ? `${name} (${y})` : name,
           parentId,
           analysisType: "nonlinear-regression",
-          analysisParams: { ...primary.params, ...(y ? { y } : {}), yColumn },
+          analysisParams: { ...primary.params, ...inputSettings, ...(y ? { y } : {}), yColumn },
         };
         nodes[node.id] = node;
         childOrder[parentId].push(node.id);
@@ -1814,7 +1835,7 @@ export async function convertPrism(
             ...node,
             id: genId("analysis"),
             name: `${node.name} — Alternate model`,
-            analysisParams: { ...alternateParams, ...(y ? { y } : {}), yColumn },
+            analysisParams: { ...alternateParams, ...inputSettings, ...(y ? { y } : {}), yColumn },
           };
           nodes[alternateNode.id] = alternateNode;
           childOrder[parentId].push(alternateNode.id);
