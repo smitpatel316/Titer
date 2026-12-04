@@ -398,6 +398,7 @@ import { compareTwoGroupsSpec } from "../src/stats/column/compare-two-groups";
 import { kruskalWallisSpec } from "../src/stats/column/kruskal-wallis";
 import { anovaSpec } from "../src/stats/column/anova";
 import { dagostinoPearson } from "../src/stats/column/shapiro-wilk";
+import { resolveOneSampleKsParams } from "../src/stats/column/one-sample-ks";
 import { runRout } from "../src/stats/column/rout";
 import { adjustStackPValues, bkyTrueNullEstimate, fisherCombinedP, runPValueStack, stoufferCombinedP } from "../src/stats/column/p-values";
 import {
@@ -33090,6 +33091,53 @@ check("the one-sample KS wizard asks for the distribution and its parameters (se
     (read(JSON.stringify(bogus)).project.nodes.a1.analysisParams as { distribution?: string } | undefined)
       ?.distribution,
     undefined,
+  );
+});
+
+check("the one-sample KS runner refuses an unknown distribution, params source or tails instead of silently running as Normal (2.0.23)", async () => {
+  // The resolver's lenient fallbacks (unknown distribution → Normal, unknown
+  // paramsFrom → "estimated", unknown tails → two-sided) let a bad param sail
+  // through as the standard Normal test. The Shapiro–Wilk resolver's rule
+  // governs here too: a missing value takes its default (old saved analyses
+  // have no params), a value the test doesn't offer is refused, never
+  // silently run as something else.
+  const bad = (params: Record<string, unknown>) => params as never;
+  throws(
+    () =>
+      resolveOneSampleKsParams(
+        bad({ distribution: "weibull", paramsFrom: "specified", tails: "two-sided" }),
+      ),
+    /“weibull” is not a distribution/,
+  );
+  throws(
+    () =>
+      resolveOneSampleKsParams(
+        bad({ distribution: "normal", paramsFrom: "fitted", tails: "two-sided" }),
+      ),
+    /is not a parameter source/,
+  );
+  throws(
+    () =>
+      resolveOneSampleKsParams(
+        bad({ distribution: "normal", paramsFrom: "estimated", tails: "one-sided" }),
+      ),
+    /is not a tail/,
+  );
+  // Missing values still take the documented defaults — the wizard's
+  // unanswered run stays the standard Normal, estimated, two-tailed.
+  const d = resolveOneSampleKsParams(undefined);
+  strictEqual(d.distribution, "normal");
+  strictEqual(d.paramsFrom, "estimated");
+  strictEqual(d.tails, "two-sided");
+  // And the run itself refuses instead of returning Normal results.
+  const out = await runAnalysis(
+    "one-sample-ks",
+    treatments(["A"]),
+    bad({ distribution: "weibull", paramsFrom: "specified", tails: "two-sided" }),
+  );
+  ok(
+    "error" in out && out.error.includes("weibull"),
+    `bogus distribution must error, got ${JSON.stringify(out).slice(0, 200)}`,
   );
 });
 

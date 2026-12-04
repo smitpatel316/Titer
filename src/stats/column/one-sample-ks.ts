@@ -29,10 +29,13 @@ const DIST_LABEL: Record<OneSampleKsDistribution, string> = {
   uniform: "Uniform",
 };
 
-/** The params resolved: an unknown `distribution` falls back to Normal, an
- *  unknown `paramsFrom` to "estimated", unknown tails to two-sided, and each
- *  specified parameter to its standard value (Normal 0/1, Lognormal 0/1,
- *  Exponential rate 1, Uniform 0–1). */
+/** The params resolved: a missing `distribution`, `paramsFrom` or `tails`
+ *  takes its default (old saved analyses have no params); a value the test
+ *  doesn't offer is refused, never silently run as something else — the
+ *  Shapiro–Wilk resolver's rule (`resolveNormalityParams` in
+ *  shapiro-wilk.ts). Each specified parameter keeps its standard value when
+ *  absent (Normal 0/1, Lognormal 0/1, Exponential rate 1, Uniform 0–1); a
+ *  present one must be finite and in range, which `check` enforces. */
 export interface ResolvedOneSampleKsParams {
   distribution: OneSampleKsDistribution;
   paramsFrom: "specified" | "estimated";
@@ -47,11 +50,23 @@ export interface ResolvedOneSampleKsParams {
 }
 const DEFAULTS: OneSampleKsParams = { distribution: "normal", paramsFrom: "estimated", tails: "two-sided" };
 export const resolveOneSampleKsParams = (params: OneSampleKsParams | undefined): ResolvedOneSampleKsParams => {
+  if (params?.distribution !== undefined && !DISTRIBUTIONS.includes(params.distribution))
+    throw new Error(
+      `“${params.distribution}” is not a distribution for the one-sample Kolmogorov–Smirnov test — choose Normal, Lognormal, Exponential or Uniform.`,
+    );
+  if (params?.paramsFrom !== undefined && params.paramsFrom !== "specified" && params.paramsFrom !== "estimated")
+    throw new Error(
+      `“${params.paramsFrom}” is not a parameter source for the one-sample Kolmogorov–Smirnov test — choose “specified” (enter the parameters) or “estimated” (fit them to the sample).`,
+    );
+  if (params?.tails !== undefined && !(TAILS as readonly string[]).includes(params.tails))
+    throw new Error(
+      `“${params.tails}” is not a tail choice for the one-sample Kolmogorov–Smirnov test — choose “two-sided”, “less” or “greater”.`,
+    );
   const p = { ...DEFAULTS, ...params };
   return {
-    distribution: DISTRIBUTIONS.includes(p.distribution) ? p.distribution : "normal",
-    paramsFrom: p.paramsFrom === "specified" ? "specified" : "estimated",
-    tails: (TAILS as readonly string[]).includes(p.tails) ? p.tails : "two-sided",
+    distribution: p.distribution,
+    paramsFrom: p.paramsFrom,
+    tails: p.tails,
     mean: p.mean ?? 0,
     sd: p.sd ?? 1,
     meanlog: p.meanlog ?? 0,
