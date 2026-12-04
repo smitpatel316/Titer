@@ -64,6 +64,30 @@ const execFileAsync = promisify(execFile);
 /** Process name of the app as System Events sees it. */
 export const APP_NAME = process.env.TITER_APP_NAME ?? "Titer";
 
+/**
+ * PID scoping (Dec 4): System Events' processes.byName("Titer") is
+ * AMBIGUOUS when more than one Titer runs — Smit's installed session
+ * ("titer"), another lane's proof app, or a leaked app from a failed
+ * test all match, and AX ops then silently read the WRONG app (proven
+ * Dec 4: a readiness probe read a leaked app's empty webview for 130s
+ * while its own app was fine). When a target pid is set, every builder
+ * addresses that exact process by unixId instead of by name. The specs
+ * set it in launchApp and clear it in stopApp.
+ */
+let targetPid = null;
+export function setTargetPid(pid) {
+  targetPid = pid == null ? null : Number(pid);
+}
+export function getTargetPid() {
+  return targetPid;
+}
+/** JXA expression for the target process: by unixId when scoped, else by name. */
+export function procExpr(app) {
+  return targetPid === null
+    ? `se.processes.byName(${JSON.stringify(app)})`
+    : `se.processes.whose({unixId: ${targetPid}})[0]`;
+}
+
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function requireMac() {
@@ -158,7 +182,7 @@ export function buildListWindowsScript(app) {
     `var out = [];`,
     `try {`,
     `  var se = Application("System Events");`,
-    `  var proc = se.processes.byName(${JSON.stringify(app)});`,
+    `  var proc = ${procExpr(app)};`,
     `  var wins = proc.windows();`,
     `  for (var i = 0; i < wins.length; i++) {`,
     `    var w = wins[i];`,
@@ -191,7 +215,7 @@ export function buildMenuPathScript(app, path) {
   }
   const lines = [
     `var se = Application("System Events");`,
-    `var proc = se.processes.byName(${JSON.stringify(app)});`,
+    `var proc = ${procExpr(app)};`,
     `var bar = proc.menuBars[0].menuBarItems.byName(${JSON.stringify(path[0])});`,
     `bar.click();`,
   ];
@@ -211,7 +235,7 @@ export function buildMenuItemsScript(app, menu) {
     `var out = [];`,
     `try {`,
     `  var se = Application("System Events");`,
-    `  var proc = se.processes.byName(${JSON.stringify(app)});`,
+    `  var proc = ${procExpr(app)};`,
     `  var items = proc.menuBars[0].menuBarItems.byName(${JSON.stringify(menu)}).menus[0].menuItems();`,
     `  for (var i = 0; i < items.length; i++) {`,
     `    var title = ""; var enabled = false;`,
@@ -230,7 +254,7 @@ export function buildMenuItemEnabledScript(app, menu, item) {
     `var enabled = false;`,
     `try {`,
     `  var se = Application("System Events");`,
-    `  var proc = se.processes.byName(${JSON.stringify(app)});`,
+    `  var proc = ${procExpr(app)};`,
     `  enabled = proc.menuBars[0].menuBarItems.byName(${JSON.stringify(menu)}).menus[0].menuItems.byName(${JSON.stringify(item)}).enabled();`,
     `} catch (e) {}`,
     `JSON.stringify(!!enabled);`,
@@ -263,7 +287,7 @@ export function dialogButtonTitle(title, choice) {
 function findDialogFragment(app, title) {
   return [
     `var se = Application("System Events");`,
-    `var proc = se.processes.byName(${JSON.stringify(app)});`,
+    `var proc = ${procExpr(app)};`,
     `var found = null;`,
     `var wins = proc.windows();`,
     `for (var i = 0; i < wins.length && !found; i++) {`,
@@ -338,35 +362,138 @@ export function buildClickButtonScript(app, title, buttonTitle) {
 export function buildGeometryScript(app, windowIndex) {
   return [
     `var se = Application("System Events");`,
-    `var proc = se.processes.byName(${JSON.stringify(app)});`,
+    `var proc = ${procExpr(app)};`,
     `var w = proc.windows()[${windowIndex - 1}];`,
     `var pos = w.position(); var size = w.size();`,
     `JSON.stringify({ x: pos[0], y: pos[1], width: size[0], height: size[1] });`,
   ].join("\n");
 }
 
-/** JXA that raises a window (AXRaise, falling back to app activate). */
+/** JXA that raises a window (AXRaise). No Application().activate()
+ *  fallback: on the SSH device route that call HIDES the window of a
+ *  directly-spawned app (proven Dec 4 — the window leaves the AX tree
+ *  while the process lives on), so a failed raise is a no-op instead. */
 export function buildRaiseScript(app, windowIndex) {
   return [
     `var se = Application("System Events");`,
-    `var proc = se.processes.byName(${JSON.stringify(app)});`,
+    `var proc = ${procExpr(app)};`,
     `var w = proc.windows()[${windowIndex - 1}];`,
     `var raised = false;`,
     `try { var acts = w.actions.whose({name: "AXRaise"}); if (acts.length > 0) { acts[0].perform(); raised = true; } } catch (e) {}`,
-    `if (!raised) Application(${JSON.stringify(app)}).activate();`,
+    `JSON.stringify({ raised: raised });`,
   ].join("\n");
 }
 
-/** JXA that closes a window via its AX close button, else Cmd+W. */
+/** JXA that closes a window via its AX close button, else Cmd+W (no
+ *  Application().activate(): that call hides the window of a
+ *  directly-spawned app — proven Dec 4 — and the window is front after
+ *  activateApp's AXRaise, so the keystroke reaches it). */
 export function buildCloseWindowScript(app, windowIndex) {
   return [
     `var se = Application("System Events");`,
-    `var proc = se.processes.byName(${JSON.stringify(app)});`,
+    `var proc = ${procExpr(app)};`,
     `var w = proc.windows()[${windowIndex - 1}];`,
     `var closed = false;`,
     `try { var btns = w.buttons.whose({subrole: "AXCloseButton"}); if (btns.length > 0) { btns[0].click(); closed = true; } } catch (e) {}`,
-    `if (!closed) { Application(${JSON.stringify(app)}).activate(); delay(0.3); se.keystroke("w", {using: "command down"}); closed = true; }`,
+    `if (!closed) { se.keystroke("w", {using: "command down"}); closed = true; }`,
     `JSON.stringify({ closed: closed });`,
+  ].join("\n");
+}
+
+// ── Webview AX (seq 185) ────────────────────────────────────────────────
+// The controls the device-route GUI cases drive live INSIDE the WKWebView
+// — the AI Connections Switch (a checkbox), the gridlines Choice (buttons),
+// a section header — found by AX role + title on the FRONT window.
+// The plural collections do NOT reach webview content: w.buttons() and
+// webArea.buttons() return only the window's native buttons (the three
+// traffic lights — proven Dec 4: w.buttons().length is 3 on a mounted
+// app while the webview holds dozens). The only route System Events
+// offers into the webview is entireContents() — one native traversal
+// (98ms for 206 elements on the sample) — filtered in the loop by role +
+// title, reporting title + value + centre as JSON. The front window is
+// windows()[0] after activateApp(); the hidden engine window never takes
+// the front. A static text's title is empty, so the matcher falls back to
+// its value (the text itself). A hit with no position (off-screen element)
+// reports nulls — the caller treats that as not clickable.
+const AX_ROLES = {
+  checkbox: "AXCheckBox",
+  button: "AXButton",
+  staticText: "AXStaticText",
+  radioButton: "AXRadioButton",
+  textField: "AXTextField",
+  popUpButton: "AXPopUpButton",
+};
+
+function axRole(role) {
+  const r = AX_ROLES[role];
+  if (!r) {
+    throw new Error(
+      `mac-driver: unknown AX role ${JSON.stringify(role)} (use ${Object.keys(AX_ROLES).join(", ")})`,
+    );
+  }
+  return r;
+}
+
+// JXA fragment (shared by the AX list/click builders) that binds `hits`
+// to the front window's elements of one role whose title (or, for static
+// text, value) matches `title`, each as {el, title, value, x, y}.
+// Matching is EXACT by default: substring matching would conflate twins
+// ("Major" would also match "Major + minor"), and the click's nth-match
+// contract is only meaningful on exact titles. Pass exact=false for a
+// contains match.
+function axFindFragment(app, role, title, exact = true) {
+  const match = exact
+    ? `t === ${JSON.stringify(title)}`
+    : `t.indexOf(${JSON.stringify(title)}) !== -1`;
+  return [
+    `var se = Application("System Events");`,
+    `var proc = ${procExpr(app)};`,
+    `var w = proc.windows()[0];`,
+    `var els = w.entireContents();`,
+    `var hits = [];`,
+    `for (var i = 0; i < els.length; i++) {`,
+    `  var el = els[i];`,
+    `  var r = ""; try { r = el.role(); } catch (e) {}`,
+    `  if (r !== ${JSON.stringify(axRole(role))}) continue;`,
+    `  var t = ""; try { t = el.title(); } catch (e) {}`,
+    `  if (!t) { try { t = String(el.value()); } catch (e) {} }`,
+    `  if (!(${match})) continue;`,
+    `  var v = null; try { v = el.value(); } catch (e) {}`,
+    `  var x = null, y = null;`,
+    `  try { var p = el.position(); var s = el.size(); x = p[0] + s[0] / 2; y = p[1] + s[1] / 2; } catch (e) {}`,
+    `  hits.push({ el: el, title: t, value: v, x: x, y: y });`,
+    `}`,
+  ].join("\n");
+}
+
+/** JXA that lists one AX role's matches on the front window as JSON [{title, value, x, y}]. */
+export function buildAxListScript(app, role, title, exact = true) {
+  return [
+    axFindFragment(app, role, title, exact),
+    `var out = [];`,
+    `for (var k = 0; k < hits.length; k++) out.push({ title: hits[k].title, value: hits[k].value, x: hits[k].x, y: hits[k].y });`,
+    `JSON.stringify(out);`,
+  ].join("\n");
+}
+
+/**
+ * JXA that clicks the nth match (default 0) of one AX role on the front
+ * window and reports what it clicked as JSON {clicked, index, x, y}.
+ * The nth-match contract is what disambiguates twins: the X-gridlines
+ * "Major" is the first of the two "Major" buttons (X renders before Y),
+ * and the saved file — not the click — is the proof it was the right one.
+ * A miss reports the titles it did see, so a live failure names the real shape.
+ */
+export function buildAxClickScript(app, role, title, { index = 0, exact = true } = {}) {
+  if (!Number.isInteger(index) || index < 0) {
+    throw new Error(`mac-driver: AX click index must be a non-negative integer (got ${JSON.stringify(index)})`);
+  }
+  return [
+    axFindFragment(app, role, title, exact),
+    `if (hits.length <= ${index}) { var seen = []; for (var k = 0; k < els.length && seen.length < 10; k++) { try { var st = els[k].title(); if (st) seen.push(st); } catch (e) {} } throw new Error("mac-driver: no " + ${JSON.stringify(role)} + " titled " + ${JSON.stringify(title)} + " at index ${index} (found " + hits.length + "; saw: " + seen.join(" | ") + ")"); }`,
+    `var hit = hits[${index}];`,
+    `hit.el.click();`,
+    `JSON.stringify({ clicked: ${JSON.stringify(title)}, index: ${index}, x: hit.x, y: hit.y });`,
   ].join("\n");
 }
 
@@ -448,11 +575,26 @@ export async function activateWindow(wid) {
   await osascript(buildRaiseScript(APP_NAME, parseWid(wid).windowIndex));
 }
 
-/** Bring the app to the front; throws when it has no windows (not running). */
-export async function activateApp() {
-  const wins = await listWindows();
-  if (wins.length === 0) throw new Error("mac-driver: Titer has no windows — is the app running?");
-  await osascript(`Application(${JSON.stringify(APP_NAME)}).activate();`);
+/**
+ * Bring the app to the front; throws when it has no windows (not running).
+ * Polls, never a single probe: AX probes lie under load (a lone
+ * listWindows returned [] for a live app at load 20), so a first empty
+ * read waits and retries before concluding anything. Fronting is an
+ * AXRaise on the front window — never Application().activate(): on the
+ * SSH device route that call HIDES the window of a directly-spawned app
+ * (proven Dec 4 — the window leaves the AX tree while the process lives
+ * on, and every later probe sees nothing).
+ */
+export async function activateApp({ timeout = 20000, interval = 500 } = {}) {
+  const deadline = Date.now() + timeout;
+  let wins = [];
+  for (;;) {
+    wins = await listWindows();
+    if (wins.length > 0) break;
+    if (Date.now() > deadline) throw new Error("mac-driver: Titer has no windows — is the app running?");
+    await sleep(interval);
+  }
+  await activateWindow(wins[0].wid);
 }
 
 /** Close a window via its AX close button (Cmd+W fallback). */
@@ -563,10 +705,13 @@ export async function clickDialogButtonAt(title, fracX, { yFromBottom = 25 } = {
   );
 }
 
-/** PIDs of processes whose command line matches `pattern` (exact, no self-match). */
+/** PIDs of processes named exactly `pattern` (`pgrep -x`, not `-f`: a
+ *  cmdline match also hits shells whose command line merely mentions the
+ *  app — the lane's own ssh command — so waitForProcessGone could never
+ *  succeed while one existed. The app's process name is the app name. */
 export async function pidsFor(pattern) {
   try {
-    const { stdout } = await execFileAsync("pgrep", ["-f", pattern]);
+    const { stdout } = await execFileAsync("pgrep", ["-x", pattern]);
     return stdout.trim().split("\n").map((s) => s.trim()).filter(Boolean);
   } catch {
     return [];
@@ -578,6 +723,33 @@ export async function waitForProcessGone(pattern, { timeout = 20000, interval = 
   const deadline = Date.now() + timeout;
   for (;;) {
     if ((await pidsFor(pattern)).length === 0) return true;
+    if (Date.now() > deadline) return false;
+    await sleep(interval);
+  }
+}
+
+/** True while one exact pid is alive (a process.kill(pid, 0) probe). */
+export function pidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Wait for one exact pid to exit (a process.kill(pid, 0) probe); true when gone, false on timeout.
+ *  Prefer this over waitForProcessGone in the specs: the name check also
+ *  matches Smit's session and other lanes' apps, which must never gate
+ *  our own app's exit. */
+export async function waitForPidGone(pid, { timeout = 20000, interval = 500 } = {}) {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return true;
+    }
     if (Date.now() > deadline) return false;
     await sleep(interval);
   }
@@ -607,4 +779,50 @@ export async function menuItems(menu) {
 /** Whether one menu item is enabled. */
 export async function menuItemEnabled(menu, item) {
   return runJson(buildMenuItemEnabledScript(APP_NAME, menu, item));
+}
+
+// ── Webview AX (seq 185) ───────────────────────────────────────────────
+
+/** One AX role's matches on the front window: [{title, value, x, y}]. */
+export async function axList(role, title, { exact = true } = {}) {
+  return runJson(buildAxListScript(APP_NAME, role, title, exact));
+}
+
+/** Click the nth match of one AX role on the front window; reports what it clicked. */
+export async function axClick(role, title, { index = 0, exact = true } = {}) {
+  return runJson(buildAxClickScript(APP_NAME, role, title, { index, exact }));
+}
+
+/** The value of the nth match of one AX role (a checkbox reads 1/0). */
+export async function axValue(role, title, { index = 0, exact = true } = {}) {
+  const hits = await axList(role, title, { exact });
+  if (hits.length <= index) {
+    throw new Error(`mac-driver: no ${role} titled ${JSON.stringify(title)} at index ${index} (found ${hits.length})`);
+  }
+  return hits[index].value;
+}
+
+/** Whether any element of one AX role matches the title on the front window.
+ *  An osascript failure reads as "not there": the window may be gone (the
+ *  app's startup race drops it intermittently — Dec 4) or System Events
+ *  may be busy under load, and the callers that poll (waitForAx, the
+ *  first-run loop) must keep polling instead of throwing on a transient
+ *  miss. A bad role still fails fast — the builder throws before any
+ *  osascript runs. */
+export async function axExists(role, title, { exact = true } = {}) {
+  try {
+    return (await axList(role, title, { exact })).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** Poll until an AX element of one role matches the title; true when found. */
+export async function waitForAx(role, title, { timeout = 20000, interval = 500, exact = true } = {}) {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    if (await axExists(role, title, { exact })) return true;
+    if (Date.now() > deadline) return false;
+    await sleep(interval);
+  }
 }

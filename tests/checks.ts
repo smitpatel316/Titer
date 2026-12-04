@@ -63545,6 +63545,175 @@ check("mac-e2e-driver: macOS AppleScript driver mirrors the xdotool surface + na
   ok(mac.buildMenuPathScript("Titer", ["Help", 'Say "hi"']).includes('\\"hi\\"'), "quotes in a menu title are escaped");
 });
 
+// seq 185: the device-route Mac cases (quit dialogs, MCP toggle, gridlines)
+// need webview-AX ops the driver did not have — find/click/read a control
+// inside the WKWebView by its AX role + title (the Switch is a checkbox,
+// the gridlines Choice is buttons). The live specs run under node --test
+// on the Mac; these pins run anywhere and fail until the ops land.
+check("seq185: mac-driver webview-AX surface (find/click/read by role+title)", async () => {
+  const mac = await import("../e2e/specs/helpers/mac-driver");
+  for (const name of ["axList", "axClick", "axValue", "axExists", "buildAxListScript", "buildAxClickScript"]) {
+    strictEqual(typeof (mac as any)[name], "function", `mac-driver is missing ${name}`);
+  }
+  // The list builder enumerates the front window's entire contents (the
+  // only route into the webview — the plural collections return only the
+  // native traffic-light buttons, proven Dec 4) and matches by title
+  // (EXACT by default — "Major" must not match "Major + minor"), and
+  // reports each hit as JSON (title + value + centre) — one osascript
+  // call, one native traversal, never a JXA tree walk.
+  const list = mac.buildAxListScript("Titer", "checkbox", "Allow AI apps to connect");
+  ok(list.includes("entireContents"), "AX list enumerates the window's entire contents (the webview route)");
+  ok(list.includes("AXCheckBox"), "AX list filters by the checkbox role");
+  ok(list.includes("Allow AI apps to connect"), "AX list matches the toggle title");
+  ok(list.includes("JSON.stringify"), "AX list returns JSON");
+  ok(!list.includes(".click()"), "AX list never clicks");
+  ok(list.includes("t ==="), "AX list matches titles exactly by default");
+  ok(mac.buildAxListScript("Titer", "button", "Major", false).includes("indexOf"), "AX list takes substring matches when asked");
+  const btns = mac.buildAxListScript("Titer", "button", "Major");
+  ok(btns.includes("AXButton"), "AX list filters by the button role");
+  // The click builder finds the same way and clicks exactly one hit (the
+  // nth match — the X-gridlines Major is the first of the two).
+  const click = mac.buildAxClickScript("Titer", "button", "Major", { index: 0 });
+  ok(click.includes("entireContents"), "AX click enumerates the window's entire contents");
+  ok(click.includes(".click()"), "AX click clicks the matched element");
+  ok(click.includes("JSON.stringify"), "AX click returns JSON");
+  // Unknown roles fail loudly instead of probing the wrong collection.
+  let threw = false;
+  try {
+    mac.buildAxListScript("Titer", "slider", "x");
+  } catch {
+    threw = true;
+  }
+  ok(threw, "AX list rejects an unknown role");
+  // Two live-Mac bugs the lane found Dec 4 (seq 185 smoke): activateApp
+  // concluded from a single listWindows probe, which lies under load, and
+  // pidsFor used `pgrep -f`, which also matches shells whose command line
+  // merely mentions the app. Both are fixed in the driver — pinned here
+  // at the source, since neither is observable off macOS.
+  const driverSrc = readFileSync("e2e/specs/helpers/mac-driver.js", "utf8");
+  const activateBody = driverSrc.slice(driverSrc.indexOf("export async function activateApp"));
+  ok(activateBody.slice(0, 600).includes("deadline"), "activateApp polls for a window instead of trusting one probe");
+  ok(driverSrc.includes('execFileAsync("pgrep", ["-x", pattern])'), "pidsFor matches the process name exactly (pgrep -x), not the cmdline");
+  // Dec 4 live-Mac proof: Application().activate() HIDES the window of a
+  // directly-spawned app on the SSH device route (window leaves the AX
+  // tree, process lives on); AXRaise on the front window is safe.
+  ok(activateBody.slice(0, 900).includes("activateWindow"), "activateApp fronts the window with AXRaise, not Application().activate()");
+  ok(!activateBody.slice(0, 900).includes("Application("), "activateApp never calls Application().activate()");
+  const raiseStart = driverSrc.indexOf("export function buildRaiseScript");
+  const raiseEnd = driverSrc.indexOf("\n}\n", raiseStart) + 3;
+  const raiseBody = driverSrc.slice(raiseStart, raiseEnd);
+  ok(!raiseBody.includes(".activate()"), "buildRaiseScript has no Application().activate() fallback (System Events use is fine)");
+  // Dec 4 live-Mac proof: processes.byName("Titer") is ambiguous when
+  // Smit's session, another lane's app, or a leaked app also matches —
+  // AX ops silently read the wrong app. The driver scopes every builder
+  // to the launched pid (unixId), and the specs wait on that pid, not the name.
+  ok(driverSrc.includes("export function procExpr(app)"), "driver exposes procExpr for PID-scoped process lookup");
+  ok(driverSrc.includes("whose({unixId:"), "PID-scoped lookup addresses the process by unixId");
+  ok(driverSrc.includes("export function setTargetPid"), "driver exposes setTargetPid");
+  ok(driverSrc.includes("export async function waitForPidGone"), "driver exposes waitForPidGone");
+  ok(driverSrc.includes("export function pidAlive"), "driver exposes pidAlive");
+  for (const spec of ["mac-driver", "mac-quit-dialogs", "mac-mcp-toggle", "mac-gridlines"]) {
+    const src = readFileSync(`e2e/specs/${spec}.e2e.js`, "utf8");
+    ok(src.includes("mac.setTargetPid(appPid)"), `${spec} scopes AX to its launched pid`);
+    ok(src.includes("afterEach(async () => {"), `${spec} stops its app after EACH test (a mid-test failure must not leak an app)`);
+    ok(!src.includes('waitForProcessGone("Titer"'), `${spec} never waits on the bare process name`);
+  }
+  // Webview readiness: the window appears before React mounts, and a
+  // prompt check on an unmounted webview silently finds nothing.
+  for (const spec of ["mac-quit-dialogs", "mac-mcp-toggle", "mac-gridlines"]) {
+    const src = readFileSync(`e2e/specs/${spec}.e2e.js`, "utf8");
+    ok(src.includes('axExists("button", "Axes")'), `${spec} waits for the webview (Axes) before touching AX elements`);
+  }
+  // Dec 4 live-Mac proof: the plural collections (w.buttons()) return only
+  // the native traffic-light buttons — the webview is reachable only via
+  // entireContents(). And the app's startup race drops its window
+  // intermittently (appears, then leaves the AX tree while the process
+  // lives on) — the specs settle + relaunch instead of failing on it, and
+  // the first-run modals (which hide the rest of the page from AX while
+  // open) are dismissed in a poll loop, not a one-shot check.
+  ok(driverSrc.includes("w.entireContents()"), "AX fragment enumerates entireContents (the webview route)");
+  ok(!driverSrc.includes("w.${axCollection(role)}()"), "AX fragment no longer uses the plural collections");
+  const axExistsBody = driverSrc.slice(driverSrc.indexOf("export async function axExists"));
+  ok(axExistsBody.slice(0, 500).includes("catch") && axExistsBody.slice(0, 500).includes("return false"), "axExists reads a missing window as absent, not a throw");
+  const closeStart = driverSrc.indexOf("export function buildCloseWindowScript");
+  const closeEnd = driverSrc.indexOf("\n}\n", closeStart) + 3;
+  const closeBody = driverSrc.slice(closeStart, closeEnd);
+  ok(!closeBody.includes(".activate()"), "buildCloseWindowScript has no Application().activate() fallback");
+  for (const spec of ["mac-driver", "mac-quit-dialogs", "mac-mcp-toggle", "mac-gridlines"]) {
+    const src = readFileSync(`e2e/specs/${spec}.e2e.js`, "utf8");
+    ok(src.includes("no stable window"), `${spec} settles the launch (a dropped window relaunches, not fails)`);
+  }
+  for (const spec of ["mac-quit-dialogs", "mac-mcp-toggle", "mac-gridlines"]) {
+    const src = readFileSync(`e2e/specs/${spec}.e2e.js`, "utf8");
+    ok(src.includes("async function launchAndReady"), `${spec} launches + readies through one retrying entry point`);
+    ok(src.includes("window vanished while waiting for the webview"), `${spec} names a vanished window instead of a cryptic AX miss`);
+    ok(src.includes('axExists("button", "Don\'t share")'), `${spec} dismisses the first-run prompt in a poll loop`);
+  }
+});
+
+check("seq185: quit-dialog device spec drives the native save prompt", () => {
+  const spec = readFileSync("e2e/specs/mac-quit-dialogs.e2e.js", "utf8");
+  ok(spec.includes("./helpers/mac-driver.js"), "quit spec uses only the mac-driver");
+  ok(spec.includes('from "node:test"'), "quit spec imports describe/it from node:test (the runner injects no globals)");
+  ok(spec.includes("Do you want to save the changes you made to your project?"), "quit spec waits on the native save prompt");
+  ok(spec.includes("answerNativeDialog"), "quit spec answers the prompt by button title");
+  ok(spec.includes('"second"'), "quit spec answers Don't Save (second)");
+  ok(spec.includes('"third"'), "quit spec answers Cancel (third)");
+  ok(spec.includes("waitForPidGone"), "quit spec proves the process actually exits (pid-exact, not the bare name)");
+  ok(spec.includes("Quit Titer"), "quit spec quits through the app menu");
+  ok(spec.includes("SEQ185_PROFILE"), "quit spec runs against a disposable profile, never the live one");
+});
+
+check("seq185: MCP-toggle device spec proves the server on the wire", () => {
+  const spec = readFileSync("e2e/specs/mac-mcp-toggle.e2e.js", "utf8");
+  ok(spec.includes("./helpers/mac-driver.js"), "MCP spec uses only the mac-driver");
+  ok(spec.includes('from "node:test"'), "MCP spec imports describe/it from node:test (the runner injects no globals)");
+  ok(spec.includes("Allow AI apps to connect"), "MCP spec drives the AI Connections switch");
+  ok(spec.includes("AI Connections"), "MCP spec opens Settings → AI Connections");
+  ok(spec.includes("mcp-opt-in.json"), "MCP spec checks the persisted opt-in record");
+  ok(spec.includes("discovery.json"), "MCP spec checks the discovery file");
+  ok(spec.includes("18741"), "MCP spec probes the MCP listen ports");
+  ok(spec.includes("SEQ185_PROFILE"), "MCP spec runs against a disposable profile, never the live one");
+  // The contract the spec relies on, at the source: the listen ports, the
+  // file names, and the dialog label itself.
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  ok(mcp.includes("18741, 18742, 18743, 18744, 18745, 18746, 18747, 18748, 18749, 18750"), "MCP listens on 18741–18750");
+  ok(mcp.includes('const OPT_IN_FILE: &str = "mcp-opt-in.json"'), "MCP opt-in file is mcp-opt-in.json");
+  ok(mcp.includes('const DISCOVERY_FILE: &str = "discovery.json"'), "MCP discovery file is discovery.json");
+  const dialog = readFileSync("src/components/ai-connections-dialog.tsx", "utf8");
+  ok(dialog.includes('label="Allow AI apps to connect"'), "AI Connections dialog labels the MCP switch");
+  ok(dialog.includes("mcpSetEnabled"), "AI Connections switch calls mcpSetEnabled");
+});
+
+check("seq185: gridlines device spec proves the Format panel writes the file", () => {
+  const spec = readFileSync("e2e/specs/mac-gridlines.e2e.js", "utf8");
+  ok(spec.includes("./helpers/mac-driver.js"), "gridlines spec uses only the mac-driver");
+  ok(spec.includes('from "node:test"'), "gridlines spec imports describe/it from node:test (the runner injects no globals)");
+  ok(spec.includes("X gridlines"), "gridlines spec drives the X gridlines control");
+  ok(spec.includes('"Major"'), "gridlines spec picks Major");
+  ok(spec.includes("Axes"), "gridlines spec opens the Axes section first (collapsed by default)");
+  ok(spec.includes('clickMenuItem("File", "Save")'), "gridlines spec saves through the File menu");
+  ok(spec.includes("gridX"), "gridlines spec asserts the saved gridX");
+  ok(spec.includes("SEQ185_PROFILE"), "gridlines spec runs against a disposable profile, never the live one");
+  // The contract the spec relies on, at the source: the panel labels, the
+  // option values, and the file default.
+  const panel = readFileSync("src/views/graphs/format-panel.tsx", "utf8");
+  ok(panel.includes('label="X gridlines"'), "Format panel has an X gridlines control");
+  ok(panel.includes('label="Y gridlines"'), "Format panel has a Y gridlines control");
+  ok(panel.includes('{ value: "major", label: "Major" }'), "gridlines offer Major");
+  const types = readFileSync("src/store/types.ts", "utf8");
+  ok(types.includes('gridX: "none"'), "gridX defaults to none in a new graph");
+});
+
+check("seq185: device-route runner uses a disposable profile and never kills the live app", () => {
+  const runner = readFileSync("e2e/specs/run-mac-gui.sh", "utf8");
+  ok(runner.includes("pgrep -x Titer"), "runner refuses to run while any Titer is already up");
+  ok(runner.includes("SEQ185_PROFILE"), "runner launches the app under a disposable HOME profile");
+  ok(!/pkill -x Titer/.test(runner), "runner never pkill's Titer by name (that would kill Smit's session)");
+  ok(runner.includes("test-concurrency=1"), "runner runs the specs serially (one Titer at a time)");
+  ok(runner.includes("node --test"), "runner runs the specs under node --test (no wdio)");
+});
+
 // flow-f1b (seq 442): the density-plot viewer on synthetic fixture data,
 // through the store API contract only. Binning/KDE counts correct on the
 // fixture, downsample/cap behavior correct, graph modules registered, and
