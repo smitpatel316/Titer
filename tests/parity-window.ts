@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DEFAULT_PRINT_SETTINGS, printPageCss } from "../src/lib/print-settings";
+import { parseProjectText, serializeProjectFile } from "../src/lib/project-file";
 import { executeActivateTab, executeOpenTab, type TabsJobDeps } from "../src/store/mcp-tabs";
-import { DEFAULT_GRAPH_OPTIONS, type TableData } from "../src/store/types";
-import { makeInitialTabsState, tabInfos, tabsReducer } from "../src/store/use-project-store";
+import { type TableData } from "../src/store/types";
+import { newGraphOptions } from "../src/views/graphs";
+import { duplicateProjectTab, makeInitialTabsState, tabInfos, tabsReducer } from "../src/store/use-project-store";
 import { toHTMLTable, toTSV } from "../src/views/tables/table-data";
 
-export async function checkProjectTabDuplicate() {
+/** One table + one analysis + one graph linked to it, as a loaded tab. */
+function experimentTabs() {
   let tabs = makeInitialTabsState();
   const originalId = tabs.activeId;
   tabs = tabsReducer(tabs, {
@@ -15,11 +18,20 @@ export async function checkProjectTabDuplicate() {
     nodes: {
       table: { id: "table", type: "table", name: "Experiment", parentId: null, tableType: "column",
         data: { columns: ["Title", "A"], rows: [[null, "10"]] } },
-      analysis: { id: "analysis", type: "analysis", name: "Compare", parentId: "table" },
-      graph: { id: "graph", type: "graph", name: "Show", parentId: "table",
-        graphOptions: { ...DEFAULT_GRAPH_OPTIONS, sigAnalysisId: "analysis", sigAnalysisIds: ["analysis"] } },
+      analysis: { id: "analysis", type: "analysis", name: "Compare", parentId: "table", analysisType: "compare-two-groups" },
+      graph: { id: "graph", type: "graph", name: "Show", parentId: "table", graphType: "individual",
+        // newGraphOptions (not the bare defaults): a real graph carries its
+        // palette, so the written file re-opens unedited — the reader fills
+        // in a missing palette and marks the file updated.
+        graphOptions: { ...newGraphOptions("individual"), sigAnalysisId: "analysis", sigAnalysisIds: ["analysis"] } },
     },
   });
+  return { tabs, originalId };
+}
+
+export async function checkProjectTabDuplicate() {
+  const { tabs: initialTabs, originalId } = experimentTabs();
+  let tabs = initialTabs;
   const original = tabs.tabs[originalId];
   const deps: TabsJobDeps = {
     getTabEntries: () => tabInfos(tabs),
@@ -43,7 +55,74 @@ export async function checkProjectTabDuplicate() {
   assert.equal(tabs.tabs.copy.nodes.graph.graphOptions?.sigAnalysisId, analysisId);
   assert.deepEqual(tabs.tabs.copy.nodes.graph.graphOptions?.sigAnalysisIds, [analysisId]);
   assert.equal(original.nodes.graph.graphOptions?.sigAnalysisId, "analysis");
-  assert.match(readFileSync("src/app-menu.ts", "utf8"), /text: "Duplicate".*openTab\(true\)/);
+  assert.match(readFileSync("src/app-menu.ts", "utf8"), /text: "Duplicate",[\s\S]{0,200}?duplicateProject\(\)/);
+}
+
+/** B9 File ▸ Duplicate (Prism Mac): the copy is a real file on disk,
+ *  opened in a new tab — both tabs open, the original untouched, the copy
+ *  independent. The native picker and write are the GUI's; this pins the
+ *  state flow the dialog brackets: duplicate → serialize → parse the
+ *  written bytes back → load into the new tab at its path. Pre-fix FAIL:
+ *  the old menu cloned in memory only, so no file ever existed to parse
+ *  and no tab carried the copy's path. */
+export async function checkFileDuplicateToDisk() {
+  const { tabs: initialTabs, originalId } = experimentTabs();
+  let tabs = initialTabs;
+  const original = tabs.tabs[originalId];
+  assert.equal(original.filePath, "/projects/Experiment.hlx");
+  assert.equal(original.isDirty, false);
+  const originalData = JSON.stringify(original.nodes.table.data);
+
+  // The copy is what gets written: serialize it, parse the bytes back
+  // (the file on disk must be a valid project), and load the parsed
+  // project into the new tab at its path.
+  const copyId = "copy";
+  const copy = duplicateProjectTab(original, copyId);
+  const text = serializeProjectFile(copy);
+  const parsed = parseProjectText(text);
+  assert.ok(!("error" in parsed), `duplicate file must parse: ${"error" in parsed ? parsed.error : ""}`);
+  assert.equal(parsed.updated, false, "a just-written duplicate must open unedited");
+  assert.equal(parsed.project.projectName, "Experiment copy");
+  tabs = tabsReducer(tabs, { type: "openTab", id: copyId });
+  tabs = tabsReducer(tabs, {
+    type: "applyToTab",
+    tabId: copyId,
+    action: { type: "load", ...parsed.project, filePath: "/projects/Experiment copy.hlx", edited: false },
+  });
+  const copyTab = tabs.tabs[copyId];
+  assert.equal(copyTab.filePath, "/projects/Experiment copy.hlx");
+  assert.equal(copyTab.isDirty, false);
+  assert.equal(copyTab.projectName, "Experiment copy");
+  assert.deepEqual(copyTab.nodes.table.data, original.nodes.table.data);
+  assert.notEqual(copyTab.nodes.table.data, original.nodes.table.data);
+  // The file carries the remapped analysis ids, and the graph links
+  // re-point at them — the copy never reads the original's cached results.
+  const copyAnalysisId = copyTab.activeNodeId;
+  assert.ok(copyAnalysisId && copyAnalysisId !== "analysis");
+  assert.equal(copyTab.nodes[copyAnalysisId].type, "analysis");
+  assert.deepEqual(copyTab.childOrder.table, [copyAnalysisId, "graph"]);
+  assert.equal(copyTab.nodes.graph.graphOptions?.sigAnalysisId, copyAnalysisId);
+  assert.deepEqual(copyTab.nodes.graph.graphOptions?.sigAnalysisIds, [copyAnalysisId]);
+  assert.equal(original.nodes.graph.graphOptions?.sigAnalysisId, "analysis");
+  // The original tab is untouched: same state, same path, still clean.
+  assert.equal(tabs.tabs[originalId], original);
+  assert.equal(original.filePath, "/projects/Experiment.hlx");
+  assert.equal(original.isDirty, false);
+  // Independence: editing the copy's table leaves the original alone.
+  tabs = tabsReducer(tabs, {
+    type: "applyToTab",
+    tabId: copyId,
+    action: { type: "updateTable", id: "table", data: { columns: ["Title", "A"], rows: [[null, "99"]] }, label: "Edit copy" },
+  });
+  assert.equal(tabs.tabs[copyId].nodes.table.data.rows[0]?.[1], "99");
+  assert.equal(JSON.stringify(tabs.tabs[originalId].nodes.table.data), originalData);
+  assert.equal(tabs.tabs[originalId], original);
+  // Menu wiring (Prism Mac): Duplicate runs the disk-copy flow with
+  // Shift-Command-S; Save As moves to Option-Shift-Command-S on the Mac.
+  const menu = readFileSync("src/app-menu.ts", "utf8");
+  assert.match(menu, /text: "Duplicate",[\s\S]{0,200}?duplicateProject\(\)/);
+  assert.match(menu, /text: "Save As…", accelerator: isMac \? "CmdOrCtrl\+Alt\+Shift\+S" : "CmdOrCtrl\+Shift\+S"/);
+  assert.match(menu, /\.\.\.\(isMac \? \{ accelerator: "CmdOrCtrl\+Shift\+S" \} : \{\}\)/);
 }
 
 const job = (action: string, args: unknown) => ({
