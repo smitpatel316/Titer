@@ -374,7 +374,7 @@ fn save_stored_connection_to(path: &Path, record: &StoredHostedConnection) -> bo
     }
 }
 
-fn write_private_record(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_private_record(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     #[cfg(unix)]
     use std::os::unix::fs::OpenOptionsExt;

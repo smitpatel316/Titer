@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { AiChatPanel } from "../../src/components/ai-chat-panel";
 import type { AiProviderId, HostedAiProviderId } from "../../src/lib/ai-providers";
 import type { AiChatTransport, ChatEvents, ChatHandle, ChatMessage, HostedConnect, HostedRestore, OllamaStatus } from "../../src/lib/ollama";
+import type { AiChatThread } from "../../src/lib/ai-chat-threads";
 import { AiChatProvider } from "../../src/store/use-ai-chat";
 import { ProjectProvider, useProjectStore } from "../../src/store/use-project-store";
 import "../../src/styles.css";
@@ -50,6 +51,18 @@ export class MockAiTransport implements AiChatTransport {
   async setHostedConsent(): Promise<void> {}
 
   async setHostedModel(): Promise<void> {}
+
+  // History: the browser smoke has no durable store, so threads are
+  // empty — the panel still renders its Conversations list (empty)
+  // and the thread actions are no-ops. Real persistence is covered
+  // by the checks.ts pins and the Mac GUI proof.
+  async listThreads(): Promise<AiChatThread[]> {
+    return [];
+  }
+
+  async saveThread(): Promise<void> {}
+
+  async deleteThread(): Promise<void> {}
 
   async status(): Promise<OllamaStatus> {
     return { version: "0.40.14", cloudDisabled: true, cloudSource: "none" };

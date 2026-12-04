@@ -36,6 +36,7 @@ import type {
   HostedRestore,
   OllamaStatus,
 } from "./lib/ollama";
+import type { AiChatThread } from "./lib/ai-chat-threads";
 
 /** False when the UI runs in a plain browser (`npm run web`, for development) or in the tests. */
 export const isNative = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -953,6 +954,18 @@ export class TauriAiTransport implements AiChatTransport {
 
   disconnectHosted(provider: HostedAiProviderId): Promise<void> {
     return invoke<void>("ai_disconnect_hosted", { provider });
+  }
+
+  async listThreads(projectKey: string, provider: AiProviderId): Promise<AiChatThread[]> {
+    return invoke<AiChatThread[]>("ai_chat_list_threads", { projectKey, provider });
+  }
+
+  async saveThread(thread: AiChatThread): Promise<void> {
+    await invoke<boolean>("ai_chat_save_thread", { thread });
+  }
+
+  async deleteThread(id: string): Promise<void> {
+    await invoke<boolean>("ai_chat_delete_thread", { id });
   }
 
   async chat(

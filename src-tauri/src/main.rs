@@ -59,6 +59,7 @@ mod mcp;
 
 // Native transport for the read-only AI Chat panel.
 mod ai;
+mod ai_chat_threads;
 mod ai_chat_tools;
 mod ai_provider;
 
@@ -2966,6 +2967,9 @@ fn main() {
             ai::ai_chat_start,
             ai::ai_chat_stop,
             ai::ai_chat_tool_confirm,
+            ai_chat_threads::ai_chat_list_threads,
+            ai_chat_threads::ai_chat_save_thread,
+            ai_chat_threads::ai_chat_delete_thread,
             terminal::terminal_spawn,
             terminal::terminal_write,
             terminal::terminal_resize,
