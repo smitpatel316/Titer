@@ -2,7 +2,7 @@
 # Build titer-stdio-bridge and stage it where Tauri's externalBin expects it:
 #   src-tauri/binaries/titer-stdio-bridge-<target-triple>[.exe]
 # The bundler strips the triple suffix; the binary lands next to the app
-# binary (Contents/MacOS/ on macOS). See docs/stdio-bridge.md §5.
+# binary (Contents/MacOS/ on macOS).
 #
 # Usage:
 #   ./scripts/build-stdio-bridge.sh                  # host triple only

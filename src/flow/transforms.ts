@@ -5,7 +5,7 @@
 // the published math — never from decompiled FlowJo code, and never the
 // flow-fcs crate's biexponential, which F0 proved is arcsinh with the
 // width ignored (it diverges up to 0.25 of display scale from true W=0.5
-// logicle near zero; docs/flow-fcs-evaluation.md §9).
+// logicle near zero).
 //
 // ── Sources ─────────────────────────────────────────────────────────────
 // * logicle + Hyperlog: the GatingML 2.0 definitions (Parks et al. 2006).

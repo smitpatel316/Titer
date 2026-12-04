@@ -40,8 +40,7 @@
 //!   matrix, preserved verbatim, never the inverse).
 //! - DATA: float32 little-endian, event-major, one row per selected
 //!   event, in file parameter order. Values are exactly representable
-//!   in f32, so the round-trip is exact — no epsilon (see
-//!   `docs/flow-fcs-export.md`).
+//!   in f32, so the round-trip is exact — no epsilon.
 
 use serde::{Deserialize, Serialize};
 use std::path::Path;
