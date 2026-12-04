@@ -108,9 +108,11 @@ interface Props extends SectionContext {
   selection?: Selection;
   canExport: boolean;
   /** Save / copy at the export's final width (`widthIn` undefined = the
-   *  graph's own size). `depth` is the TIFF colour depth (seq 216). */
-  onSave: (format: ExportFormat, dpi: Resolution, colorMode: ColorMode, widthIn?: number, depth?: ColorDepth) => void;
-  onCopy: (dpi: Resolution, colorMode: ColorMode, widthIn?: number) => void;
+   *  graph's own size). `depth` is the TIFF colour depth (seq 216).
+   *  `transparentBackground` is the per-export clear background (seq 216
+   *  remainder, round 2): the graph's own background is untouched. */
+  onSave: (format: ExportFormat, dpi: Resolution, colorMode: ColorMode, widthIn?: number, depth?: ColorDepth, transparentBackground?: boolean) => void;
+  onCopy: (dpi: Resolution, colorMode: ColorMode, widthIn?: number, transparentBackground?: boolean) => void;
   /** The table's series, in order: each shown one takes its place's color. */
   allSeries: string[];
   /** Where a new reference line goes: the middle of the value axis as drawn. */
@@ -166,6 +168,10 @@ type ExportChoice = {
   /** The TIFF colour depth (seq 216 remainder): 24-bit RGB, or 8-bit
    *  indexed. Only a colour TIFF has a depth choice. */
   depth: ColorDepth;
+  /** A clear background for this export only (seq 216 remainder, round
+   *  2): Prism offers it for EPS/PDF/TIFF at export time, without
+   *  changing the graph's own background. */
+  transparentBackground: boolean;
   preset: "custom" | ExportPreset;
   /** The export's final width (seq 294): the graph's own size, a preset,
    *  or a custom value in inches or cm. */
@@ -181,6 +187,7 @@ function readExport(): ExportChoice {
       dpi: RESOLUTIONS.includes(saved.dpi) ? saved.dpi : "300",
       colorMode: COLOR_MODES.some((m) => m.value === saved.colorMode) ? saved.colorMode : "color",
       depth: COLOR_DEPTHS.some((d) => d.value === saved.depth) ? saved.depth : "24bit",
+      transparentBackground: saved.transparentBackground === true,
       preset: EXPORT_PRESETS.some((p) => p.value === saved.preset) ? saved.preset : "custom",
       size: EXPORT_SIZE_PRESETS.some((p) => p.value === saved.size) ? saved.size : "graph",
       customWidth:
@@ -193,6 +200,7 @@ function readExport(): ExportChoice {
       dpi: "300",
       colorMode: "color",
       depth: "24bit",
+      transparentBackground: false,
       preset: "custom",
       size: "graph",
       customUnit: "in",
@@ -792,6 +800,21 @@ export function FormatPanel(props: Props) {
             items={COLOR_DEPTHS}
           />
         )}
+        {(exported.format === "eps" || exported.format === "pdf" || exported.format === "tiff") && (
+          <>
+            <Toggle
+              label="Transparent background"
+              checked={exported.transparentBackground}
+              onChange={(transparentBackground) => chooseExport({ transparentBackground })}
+            />
+            {exported.transparentBackground && exported.format === "eps" && (
+              <p className="text-small text-secondary">
+                PostScript has no transparency: semi-transparent fills are flattened onto white in EPS — only the
+                background is transparent.
+              </p>
+            )}
+          </>
+        )}
         {exported.format !== "svg" && exported.format !== "eps" && exported.format !== "pdf" && (
           <Choice
             label="Resolution (DPI)"
@@ -837,6 +860,7 @@ export function FormatPanel(props: Props) {
                 exported.colorMode,
                 exportFinalWidthIn(exported.size, exported.customWidth, exported.customUnit),
                 exported.depth,
+                exported.transparentBackground,
               )
             }
           >
@@ -850,10 +874,11 @@ export function FormatPanel(props: Props) {
                 exported.dpi,
                 exported.colorMode,
                 exportFinalWidthIn(exported.size, exported.customWidth, exported.customUnit),
+                exported.transparentBackground,
               )
             }
           >
-            Copy
+            Copy as PDF
           </Button>
         </div>
         {props.onSendToOffice && (

@@ -867,7 +867,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
             disabled={!panels.length || exporting}
             onClick={() => copyFigureImage(node, nodes, dpi, colorMode, { rootOrder })}
           >
-            Copy Figure (PNG)
+            Copy Figure (PDF)
           </Button>
           <Field label="Insert as">
             <Segmented

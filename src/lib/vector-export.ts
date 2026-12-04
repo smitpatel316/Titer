@@ -406,9 +406,15 @@ export function parseSvg(svg: string): SvgNode {
 export type Presentation = {
   fill: string | undefined;
   fillOpacity: number;
+  /** The fill colour's own alpha (rgba()/8-digit hex), resolved at the
+   *  node that sets the colour — folded into the effective opacity by
+   *  the walker, so it is counted once and a child that replaces the
+   *  fill drops the parent's alpha. */
+  fillAlpha: number;
   stroke: string | undefined;
   strokeWidth: number;
   strokeOpacity: number;
+  strokeAlpha: number;
   opacity: number;
   fillRule: "nonzero" | "evenodd";
   strokeDasharray: number[] | undefined;
@@ -426,9 +432,11 @@ export type Presentation = {
 const DEFAULT_PRESENTATION: Presentation = {
   fill: "#000000",
   fillOpacity: 1,
+  fillAlpha: 1,
   stroke: undefined,
   strokeWidth: 1,
   strokeOpacity: 1,
+  strokeAlpha: 1,
   opacity: 1,
   fillRule: "nonzero",
   strokeDasharray: undefined,
@@ -516,9 +524,16 @@ function presentationOf(node: SvgNode, parent: Presentation): Presentation {
   return {
     fill: merged.fill !== undefined ? (merged.fill === "none" ? undefined : merged.fill) : parent.fill,
     fillOpacity: num(merged["fill-opacity"], parent.fillOpacity),
+    // A colour's own alpha is part of the paint's opacity: fold it in
+    // here, once, at the node that sets the colour. An inherited fill
+    // keeps the parent's alpha (no double count); a child that sets a
+    // new fill replaces it. Without this, paintOf drops the alpha and a
+    // semi-transparent fill renders opaque in EPS/PDF (seq 216).
+    fillAlpha: merged.fill !== undefined ? (parseColor(merged.fill)?.a ?? 1) : parent.fillAlpha,
     stroke: merged.stroke !== undefined ? (merged.stroke === "none" ? undefined : merged.stroke) : parent.stroke,
     strokeWidth: num(merged["stroke-width"], parent.strokeWidth),
     strokeOpacity: num(merged["stroke-opacity"], parent.strokeOpacity),
+    strokeAlpha: merged.stroke !== undefined ? (parseColor(merged.stroke)?.a ?? 1) : parent.strokeAlpha,
     // Group opacity composes: a child's opacity multiplies the parent's,
     // it does not replace it — a <g style="opacity: 0.4"> with a child at
     // opacity 1 renders at 0.4, not 1.
@@ -1285,7 +1300,7 @@ function walk(node: SvgNode, pres: Presentation, matrix: Matrix, state: WalkStat
               run.bold,
               "start",
               fill,
-              effOpacity * p.fillOpacity,
+              effOpacity * p.fillOpacity * p.fillAlpha,
             );
           }
         }
@@ -1306,11 +1321,11 @@ function walk(node: SvgNode, pres: Presentation, matrix: Matrix, state: WalkStat
         backend.drawPath(
           segs,
           fill,
-          effOpacity * p.fillOpacity,
+          effOpacity * p.fillOpacity * p.fillAlpha,
           p.fillRule,
           stroke,
           p.strokeWidth,
-          effOpacity * p.strokeOpacity,
+          effOpacity * p.strokeOpacity * p.strokeAlpha,
           p.strokeDasharray,
           p.strokeLinecap,
           p.strokeLinejoin,
@@ -1704,10 +1719,11 @@ export interface PdfPageFragment {
  *  (a figure SVG sized in points lands on a page of that size — see
  *  `svgSize`). Throws VectorExportError when the drawing has content the
  *  converter cannot draw (an image, a gradient), like `svgToPdf` does. */
-export function renderVectorPdfPage(svg: string, opts?: { colorMode?: ColorMode }): PdfPageFragment {
+export function renderVectorPdfPage(svg: string, opts?: { colorMode?: ColorMode; transparentBackground?: boolean }): PdfPageFragment {
   const colorMode = opts?.colorMode ?? "color";
   validateExportColorMode("pdf", colorMode);
   const { root, state, width, height } = prepare(svg);
+  if (opts?.transparentBackground) stripBackgroundRect(root, width, height);
   const backend = new PdfBackend();
   const wPt = (width * 72) / 96;
   const hPt = (height * 72) / 96;
@@ -1783,11 +1799,11 @@ export function assemblePdf(pages: PdfPageFragment[]): Uint8Array {
 }
 
 /** Several SVGs as one multipage vector PDF — one page per SVG, in order. */
-export function svgsToPdf(svgs: string[], opts?: { colorMode?: ColorMode }): Uint8Array {
+export function svgsToPdf(svgs: string[], opts?: { colorMode?: ColorMode; transparentBackground?: boolean }): Uint8Array {
   return assemblePdf(svgs.map((svg) => renderVectorPdfPage(svg, opts)));
 }
 
-export function svgToPdf(svg: string, opts?: { colorMode?: ColorMode }): Uint8Array {
+export function svgToPdf(svg: string, opts?: { colorMode?: ColorMode; transparentBackground?: boolean }): Uint8Array {
   return assemblePdf([renderVectorPdfPage(svg, opts)]);
 }
 
@@ -1973,10 +1989,40 @@ function psFontName(family: string, bold: boolean): string {
   }
 }
 
-export function svgToEps(svg: string, opts?: { colorMode?: ColorMode }): Uint8Array {
+/** Drop the background paint of an SVG: every full-canvas rect at the
+ *  root, or inside a transform-less group (Plotly's paper rect rides in
+ *  its bglayer group) — the paper background, and only it. A rect that
+ *  does not cover the canvas is content and stays. For the
+ *  transparent-background export (seq 216 remainder, round 2): the
+ *  layout override already makes Plotly draw a transparent rect, which
+ *  the painters skip; this covers raw-SVG callers whose rect is opaque.
+ *  It drops only the background — semi-transparent fills still flatten
+ *  toward white in EPS, because PostScript has no alpha. */
+function stripBackgroundRect(root: SvgNode, width: number, height: number): void {
+  const isBg = (node: SvgNode): boolean => {
+    if (node.tag !== "rect") return false;
+    const num = (v: string | undefined): number | null => (v === undefined ? null : parseLength(v));
+    const x = num(node.attrs.x);
+    const y = num(node.attrs.y);
+    const w = num(node.attrs.width);
+    const h = num(node.attrs.height);
+    return (x === null || x === 0) && (y === null || y === 0) && w === width && h === height;
+  };
+  const strip = (node: SvgNode): void => {
+    node.children = node.children.filter((child) => {
+      if (isBg(child)) return false;
+      if (child.tag === "g" && !child.attrs.transform) strip(child);
+      return true;
+    });
+  };
+  strip(root);
+}
+
+export function svgToEps(svg: string, opts?: { colorMode?: ColorMode; transparentBackground?: boolean }): Uint8Array {
   const colorMode = opts?.colorMode ?? "color";
   validateExportColorMode("eps", colorMode);
   const { root, state, width, height } = prepare(svg);
+  if (opts?.transparentBackground) stripBackgroundRect(root, width, height);
   const backend = new EpsBackend();
   const wPt = (width * 72) / 96;
   const hPt = (height * 72) / 96;
