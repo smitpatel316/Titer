@@ -279,19 +279,24 @@ test("AI Chat composer stays visible and the panel stays docked after a long rep
   await expect(panel.getByRole("heading", { name: "Utilities & Diagnostics", level: 3 })).toBeVisible();
   await expect(panel.getByText("Ask me to run any of these")).toBeVisible();
   // Bug A: the composer + Send stay inside the window, above the status bar.
-  // (Playwright boxes are x/y/width/height; bottom = y + height.)
+  // (Playwright boxes are x/y/width/height; bottom = y + height.) The
+  // viewport is 720 tall and the status bar is h-7 (28px), so the bar
+  // starts at y=692 — compare against its box, not the viewport bottom,
+  // or a composer ending at e.g. y=710 would overlap the bar and pass.
+  const statusBox = await page.getByTestId("statusbar").boundingBox();
+  expect(statusBox).not.toBeNull();
   await expect(panel.getByRole("button", { name: "Send" })).toBeInViewport();
   const sendBox = await panel.getByRole("button", { name: "Send" }).boundingBox();
   expect(sendBox).not.toBeNull();
-  expect(sendBox!.y + sendBox!.height).toBeLessThanOrEqual(720);
+  expect(sendBox!.y + sendBox!.height).toBeLessThanOrEqual(statusBox!.y);
   const panelBox = await panel.boundingBox();
   expect(panelBox).not.toBeNull();
-  expect(panelBox!.y + panelBox!.height).toBeLessThanOrEqual(720);
+  expect(panelBox!.y + panelBox!.height).toBeLessThanOrEqual(statusBox!.y);
   // Bug B: the panel docks — the sheet ends where the panel begins.
   const sheetBox = await page.getByTestId("sheet").boundingBox();
   const asideBox = await page.locator("aside").boundingBox();
   expect(sheetBox).not.toBeNull();
   expect(asideBox).not.toBeNull();
   expect(Math.abs(sheetBox!.x + sheetBox!.width - asideBox!.x)).toBeLessThanOrEqual(1);
-  expect(asideBox!.y + asideBox!.height).toBeLessThanOrEqual(720);
+  expect(asideBox!.y + asideBox!.height).toBeLessThanOrEqual(statusBox!.y);
 });

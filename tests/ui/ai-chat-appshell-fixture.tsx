@@ -1,10 +1,9 @@
 // The AI Chat panel inside the app's real height chain — AppShell's
 // flex column (row + status bar) holding main (TabBar + save strip +
 // Workspace/WithInspector), so a layout pin can catch the panel growing
-// past the window when a long reply arrives. The plain shell fixture
-// (ai-chat-shell-fixture) mounts WithInspector straight under the
-// viewport, where there is no TabBar/save strip for `h-full` to
-// over-claim — it cannot show this bug.
+// past the window when a long reply arrives. A plain shell mounting
+// WithInspector straight under the viewport, with no TabBar/save strip
+// for `h-full` to over-claim, cannot show this bug.
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { WithInspector } from "../../src/components/inspector";
