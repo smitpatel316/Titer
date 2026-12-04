@@ -2,8 +2,8 @@
 //
 // The Rust core runs an MCP server on 127.0.0.1 (Streamable HTTP, rmcp +
 // axum), OFF by default: it starts only when the user opts in via
-// Settings → AI connections. 102 tools: 26 read-only (list/read/job/
-// activity/error-log/cloud reads + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool + the two FlowJo gate reads + the seq 634 layout list + the seq 468 tab list)
+// Settings → AI connections. 103 tools: 27 read-only (list/read/job/
+// activity/error-log/cloud reads + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool + the two FlowJo gate reads + the seq 634 layout list + the seq 468 tab list + the template list)
 // and 76 mutating (incl. the feedback tool + the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the seq 305 convert-nested-import tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool + the FlowJo export-flow-workspace tool + the FlowJo export-flow-fcs tool + the seq 430 copy-table tool + the seq 634 layout tools + the seq 633 unify-graphs tool + the seq 468 tab tools), via the L0 Rust→frontend dispatch + job queue —
 // run-analysis, build-graph, export and cloud tools included (Phase 2).
 //
@@ -43,7 +43,7 @@
 //
 // BUILD VERIFICATION PENDING (v1 owns the box; no Rust toolchain here):
 // `cargo fmt --check`, `cargo test`, and a live smoke test against Claude
-// Code (initialize 2025-11-25, tools/list, tools/call on all 102 tools).
+// Code (initialize 2025-11-25, tools/list, tools/call on all 103 tools).
 // If rmcp 3.8.0 is not on the index at first build, fall back to 3.7 —
 // ServerConfig exists in both.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine as _};
@@ -141,7 +141,7 @@ const OPT_IN_FILE: &str = "mcp-opt-in.json";
 /// Same shape as the opt-in and feedback-consent records beside it, same
 /// 0700 directory, same owner-only (0600) file. Missing, unreadable, or
 /// malformed reads as the default — only the `read` group — so a fresh
-/// install advertises just the seven read-group tools
+/// install advertises just the eight read-group tools
 /// (docs/mcp-server-contract.md §12).
 const ALLOWLIST_FILE: &str = "mcp-allowlist.json";
 
@@ -2257,11 +2257,11 @@ pub(crate) struct AllowlistGroup {
     pub(crate) tools: &'static [&'static str],
 }
 
-/// The seven read-group tools, on by default — the five Phase 1 tools plus
+/// The eight read-group tools, on by default — the five Phase 1 tools plus
 /// `titer_list_backups` (seq 226) plus `titer_list_plugin_analyses`
-/// (marketplace M4). Note: the Antigravity entry below derives its
+/// (marketplace M4) plus `titer_list_templates`. Note: the Antigravity entry below derives its
 /// `enabledTools` from this allowlist (seq 540) — there is no separate
-/// hardcoded list to go stale; the server-side default is seven.
+/// hardcoded list to go stale; the server-side default is eight.
 const ALLOWLIST_DEFAULT_GROUPS: &[&str] = &["read"];
 
 pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
@@ -2277,6 +2277,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
             "titer_read_graph",
             "titer_list_backups",
             "titer_list_plugin_analyses",
+            "titer_list_templates",
         ],
     },
     AllowlistGroup {
@@ -2455,7 +2456,7 @@ fn allowed_tools(groups: &HashSet<String>) -> HashSet<String> {
 
 /// The enabled groups from the persisted record: the `groups` array, with
 /// unknown ids dropped. Missing, unreadable, or malformed reads as the
-/// default (only `read`) — a fresh install advertises just the seven
+/// default (only `read`) — a fresh install advertises just the eight
 /// read-group tools. An explicit empty array is honoured (nothing
 /// advertised); only a missing `groups` key falls back to the default.
 fn read_allowlist_groups(dir: &std::path::Path) -> HashSet<String> {
@@ -2493,7 +2494,7 @@ fn write_allowlist_file(dir: &std::path::Path, groups: &HashSet<String>) -> Resu
 
 /// The tools this server may advertise and run, from the persisted
 /// record. No `mcp/` directory yet (tests, or a server started before
-/// any Settings visit) reads as the default — only the seven read tools.
+/// any Settings visit) reads as the default — only the eight read tools.
 fn load_allowlist(state: &McpState) -> HashSet<String> {
     match state.dir() {
         Some(dir) => allowed_tools(&read_allowlist_groups(&dir)),
@@ -3311,7 +3312,7 @@ async fn auth_middleware(
 /// the corruption hits every tool that returns non-ASCII text, not just
 /// transform-concentrations. Appending `; charset=utf-8` here, the one
 /// shared path every MCP response flows through, fixes the echo for all
-/// 102 tools. Returns the new header value, or `None` when the type is
+/// 103 tools. Returns the new header value, or `None` when the type is
 /// already labelled or is not one of the textual MCP response types.
 fn utf8_charset(content_type: &str) -> Option<String> {
     let lower = content_type.to_ascii_lowercase();
@@ -3827,8 +3828,9 @@ fn analysis_types_offered_on(table_type: &str) -> Vec<String> {
 }
 
 // ── The MCP server: tools ───────────────────────────────────────────────
-// Nine read-only tools: the five Phase 1 tools plus the 1.8 backup tool
-// (`titer_list_backups`), plus the three Phase 2
+// Ten read-only tools: the five Phase 1 tools plus the 1.8 backup tool
+// (`titer_list_backups`), plus the template list
+// (`titer_list_templates`), plus the three Phase 2
 // read-only additions (titer_read_figure, titer_read_info_sheet,
 // titer_read_activity). Every one is annotated
 // read_only_hint, and every call is written to the Activity log with an
@@ -5556,10 +5558,31 @@ pub struct CreateProjectArgs {
     /// blank-column, blank-xy, blank-grouped, blank-nested,
     /// blank-multiple, blank-contingency, blank-survival,
     /// example-dose-response, example-two-group, example-survival or
-    /// example-contingency. Omit for a blank Column table.
+    /// example-contingency. Omit for a blank Column table. Call
+    /// `titer_list_templates` for the list with names and descriptions.
     #[serde(default)]
     pub template: Option<String>,
 }
+
+/// The built-in project templates, as `titer_list_templates` returns
+/// them: (id, name, description, table type, kind). The list mirrors
+/// `src/lib/templates.ts` (`TEMPLATES` — seven blanks, one per table
+/// type, + four worked examples); the same ids `titer_create_project`
+/// accepts as its `template` arg — keep the two in step when a
+/// template is added, renamed or dropped.
+const BUILTIN_TEMPLATES: &[(&str, &str, &str, &str, &str)] = &[
+    ("blank-column", "Blank Column table", "An empty Column table — one group per column, one row per replicate.", "column", "blank"),
+    ("blank-xy", "Blank XY table", "An empty XY table — X values in the first column, Y series after it.", "xy", "blank"),
+    ("blank-grouped", "Blank Grouped table", "An empty Grouped table — groups of replicate sub-columns.", "grouped", "blank"),
+    ("blank-nested", "Blank Nested table", "An empty Nested table — groups of subgroups of replicates.", "nested", "blank"),
+    ("blank-multiple", "Blank Multiple Variables table", "An empty Multiple Variables table — one variable per column, one subject per row.", "multiple", "blank"),
+    ("blank-contingency", "Blank Contingency table", "An empty Contingency table — row categories by outcome counts.", "contingency", "blank"),
+    ("blank-survival", "Blank Survival table", "An empty Survival table — one subject per row: its time, then 1 (event) or 0 (censored).", "survival", "blank"),
+    ("example-dose-response", "Dose–response", "An XY table with a dose–response curve — log dose against response — and its scatter graph.", "xy", "example"),
+    ("example-two-group", "Two-group comparison", "A Column table with Control and Treated measurements, and a mean-with-error-bars graph.", "column", "example"),
+    ("example-survival", "Survival (two groups)", "A Survival table with two groups' times and event codes, and its Kaplan–Meier curve.", "survival", "example"),
+    ("example-contingency", "Treatment outcome (2×2)", "A Contingency table of responders by treatment arm, and its grouped-bars graph.", "contingency", "example"),
+];
 
 #[tool_router(router = tools, vis = "pub")]
 impl TiterMcpServer {
@@ -5580,6 +5603,39 @@ impl TiterMcpServer {
         let out = project_listing(&self.state.snapshots());
         self.state.log_call("titer_list_projects", serde_json::json!({}), true, None);
         Ok(Json(out))
+    }
+
+    /// The built-in project templates — the ids `titer_create_project`
+    /// accepts as its `template` arg: seven blank tables (one per table
+    /// type) plus four worked examples with sample data and graphs.
+    /// No project needs to be open: the list is static, so the call
+    /// answers from the server alone.
+    #[tool(
+        name = "titer_list_templates",
+        description = "List the built-in project templates — the ids titer_create_project accepts as its template arg: seven blank tables (one per table type) plus four worked examples with sample data and graphs. Each entry carries its id, name, description, table type and kind (blank or example).",
+        annotations(
+            title = "List templates",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn list_templates(&self) -> Result<Json<serde_json::Value>, String> {
+        let templates: Vec<serde_json::Value> = BUILTIN_TEMPLATES
+            .iter()
+            .map(|(id, name, description, table_type, kind)| {
+                serde_json::json!({
+                    "id": id,
+                    "name": name,
+                    "description": description,
+                    "table_type": table_type,
+                    "kind": kind,
+                })
+            })
+            .collect();
+        self.state.log_call("titer_list_templates", serde_json::json!({}), true, None);
+        Ok(Json(serde_json::json!({ "templates": templates })))
     }
 
     /// The same discovery as `titer_list_projects`, as a compact digest:
@@ -11971,8 +12027,9 @@ impl TiterMcpServer {
         // `list_tools` read it live on every request, so a toggle change
         // in Settings takes effect for already-connected sessions too
         // (seq 540) — a fresh state with no `mcp/` directory yet reads as
-        // the default, only the seven read-group tools (the five Phase 1
-        // tools plus `titer_list_backups` plus `titer_list_plugin_analyses`).
+        // the default, only the eight read-group tools (the five Phase 1
+        // tools plus `titer_list_backups` plus `titer_list_plugin_analyses`
+        // plus `titer_list_templates`).
         // Inspector 2.13.0 discards tools whose outputSchema has no `type`
         // field: rmcp emits a bare `{"$schema": ...}` for the `Json<Value>`
         // returns, so `tools/list` prints `{"tools": []}` even though the
@@ -12350,11 +12407,12 @@ impl ServerHandler for TiterMcpServer {
             .with_server_info(Implementation::new("titer", env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "Titer is a local-only scientific data-analysis app (a GraphPad Prism alternative). \
-                It exposes up to 102 tools, gated by the allowlist in Settings → AI Connections \
-                (contract §12): by default only the 7 read tools below are enabled, and the user \
+                It exposes up to 103 tools, gated by the allowlist in Settings → AI Connections \
+                (contract §12): by default only the 8 read tools below are enabled, and the user \
                 can enable more groups there — a tool that is not listed cannot be called. \
-                26 of the 102 are read-only and 76 change the open project. \
+                27 of the 103 are read-only and 76 change the open project. \
                 Read-only: titer_list_projects (projects, tables, analyses, graphs, figures, info sheets), \
+                titer_list_templates (the built-in project templates — the ids titer_create_project accepts), \
                 titer_project_summary (the same discovery, as counts plus ids and names), \
                 titer_search (find a node by name), \
                 titer_get_analysis_params (the valid params for one analysis type — ask before running it), \
@@ -15192,7 +15250,7 @@ mod tests {
     async fn mcp_smoke_job_plumbing_over_http() {
         let state = job_state();
         // The allowlist gates tools/list and tools/call (contract §12):
-        // this test drives all 102 tools, so it enables every group first.
+        // this test drives all 103 tools, so it enables every group first.
         // The default-allowlist behaviour is covered by
         // `mcp_smoke_allowlist_default_over_http` below.
         let allowlist_dir = allowlist_scratch_dir(
@@ -15245,10 +15303,10 @@ mod tests {
             list["result"]["tools"].as_array().expect("tools").iter().filter_map(|t| t["name"].as_str()).collect();
         assert_eq!(
             names.len(),
-            102,
-            "seven read tools + five read-more tools + three discovery tools + seven project tools + four tab tools + twelve table tools + fourteen analysis tools (incl. three job tools) + twenty-three graph/figure/info-sheet/drawing/layout tools + seven export tools + nine cloud tools + two destructive tools + nine flow tools: {names:?}"
+            103,
+            "eight read tools + five read-more tools + three discovery tools + seven project tools + four tab tools + twelve table tools + fourteen analysis tools (incl. three job tools) + twenty-three graph/figure/info-sheet/drawing/layout tools + seven export tools + nine cloud tools + two destructive tools + nine flow tools: {names:?}"
         );
-        for name in ["titer_list_backups"] {
+        for name in ["titer_list_backups", "titer_list_templates"] {
             assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
         }
         for name in ["titer_repoint_analysis"] {
@@ -15375,6 +15433,47 @@ mod tests {
         ] {
             assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
         }
+
+        // titer_list_templates answers from the server alone (no project
+        // needs to be open): all eleven built-in templates, the same ids
+        // titer_create_project accepts.
+        let (templates, _) = mcp_post(
+            &client,
+            &url,
+            Some(&session),
+            tools_call(99, "titer_list_templates", json!({})),
+        )
+        .await;
+        assert_eq!(
+            templates["result"]["isError"], false,
+            "list_templates must succeed"
+        );
+        let listed_templates = call_text(&templates)["templates"].as_array().expect("templates").clone();
+        assert_eq!(listed_templates.len(), 11, "seven blanks + four examples: {listed_templates:?}");
+        let ids: Vec<&str> =
+            listed_templates.iter().filter_map(|t| t["id"].as_str()).collect();
+        for id in [
+            "blank-column",
+            "blank-xy",
+            "blank-grouped",
+            "blank-nested",
+            "blank-multiple",
+            "blank-contingency",
+            "blank-survival",
+            "example-dose-response",
+            "example-two-group",
+            "example-survival",
+            "example-contingency",
+        ] {
+            assert!(
+                ids.contains(&id),
+                "{id} missing from titer_list_templates: {ids:?}"
+            );
+        }
+        assert!(
+            listed_templates.iter().all(|t| t["kind"] == "blank" || t["kind"] == "example"),
+            "every template has kind blank or example: {listed_templates:?}"
+        );
 
         // create (via enqueue_job above) → read → list → cancel → read.
         let (read, _) =
@@ -16892,7 +16991,7 @@ mod tests {
     #[tokio::test]
     async fn mcp_smoke_allowlist_default_over_http() {
         // No `mcp/` directory at all: the default allowlist — exactly the
-        // seven read-group tools, nothing else. This is the audit's §5
+        // eight read-group tools, nothing else. This is the audit's §5
         // finding made into a test: the server must not advertise the
         // destructive tools (or `titer_run_script`) to a fresh client.
         let state = job_state();
@@ -16909,11 +17008,12 @@ mod tests {
                 "titer_list_plugin_analyses",
                 "titer_list_projects",
                 "titer_list_tables",
+                "titer_list_templates",
                 "titer_read_graph",
                 "titer_read_results",
                 "titer_read_table_summary",
             ],
-            "default tools/list is exactly the seven read-group tools: {names:?}"
+            "default tools/list is exactly the eight read-group tools: {names:?}"
         );
 
         // A disallowed call is rejected server-side with a message naming
@@ -16944,7 +17044,7 @@ mod tests {
         state.lock().dir = Some(dir.clone());
         let session2 = mcp_initialize(&client, &url).await;
         let names2 = mcp_list_tool_names(&client, &url, &session2).await;
-        assert_eq!(names2.len(), 9, "seven reads + two destructive tools: {names2:?}");
+        assert_eq!(names2.len(), 10, "eight reads + two destructive tools: {names2:?}");
         assert!(names2.contains(&"titer_delete_node".to_string()), "delete appears: {names2:?}");
         assert!(names2.contains(&"titer_run_script".to_string()), "script appears: {names2:?}");
 
@@ -16965,11 +17065,11 @@ mod tests {
             call_raw_text(&resp)
         );
 
-        // The first session follows the toggle too — it now lists 9, and
+        // The first session follows the toggle too — it now lists 10, and
         // the previously-rejected call passes the gate (seq 540: the
         // allowlist is live per request, not frozen per session).
         let names_again = mcp_list_tool_names(&client, &url, &session).await;
-        assert_eq!(names_again.len(), 9, "existing session follows the toggle: {names_again:?}");
+        assert_eq!(names_again.len(), 10, "existing session follows the toggle: {names_again:?}");
         let (resp, _) = mcp_post(
             &client,
             &url,
@@ -16983,6 +17083,32 @@ mod tests {
             "delete now passes the gate on the old session too: {}",
             call_raw_text(&resp)
         );
+
+        // Read group off: the new read tool is rejected server-side too —
+        // the gate is the allowlist, not the tool's own read-only hint, so
+        // a read tool in a disabled group answers "not enabled" and never
+        // runs.
+        let dir_none = allowlist_scratch_dir("none", &[]);
+        state.lock().dir = Some(dir_none.clone());
+        let session3 = mcp_initialize(&client, &url).await;
+        let names3 = mcp_list_tool_names(&client, &url, &session3).await;
+        assert!(names3.is_empty(), "nothing advertised with no group on: {names3:?}");
+        let (resp, _) = mcp_post(
+            &client,
+            &url,
+            Some(&session3),
+            tools_call(5, "titer_list_templates", json!({})),
+        )
+        .await;
+        assert_eq!(
+            resp["result"]["isError"], true,
+            "list_templates with read off must be rejected"
+        );
+        let text = call_raw_text(&resp);
+        assert!(text.contains("titer_list_templates"), "rejection names the tool: {text}");
+        assert!(text.contains("not enabled"), "rejection says it is not enabled: {text}");
+        assert!(text.contains("Read project data"), "rejection names the read group: {text}");
+        let _ = std::fs::remove_dir_all(&dir_none);
 
         cancel.cancel();
         server.abort();
@@ -17053,7 +17179,7 @@ mod tests {
 
     #[test]
     fn allowlist_groups_cover_all_tools_once() {
-        // The inventory pin: every tool in exactly one group, 102 total.
+        // The inventory pin: every tool in exactly one group, 103 total.
         // A lane that adds a tool must assign it a group here, or this
         // fails — an ungrouped tool would otherwise be silently hidden.
         // The count alone did not catch that (four tools shipped ungrouped
@@ -17061,7 +17187,7 @@ mod tests {
         // the part that actually catches it.
         let mut all: Vec<&str> = ALLOWLIST_GROUPS.iter().flat_map(|g| g.tools.iter().copied()).collect();
         all.sort_unstable();
-        assert_eq!(all.len(), 102, "tool inventory changed — assign the new tool a group: {all:?}");
+        assert_eq!(all.len(), 103, "tool inventory changed — assign the new tool a group: {all:?}");
         let mut deduped = all.clone();
         deduped.dedup();
         assert_eq!(deduped, all, "a tool is in two groups: {all:?}");
@@ -17105,7 +17231,7 @@ mod tests {
     }
 
     #[test]
-    fn allowlist_default_is_the_seven_read_tools() {
+    fn allowlist_default_is_the_eight_read_tools() {
         let groups: HashSet<String> = ALLOWLIST_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
         let tools = allowed_tools(&groups);
         let mut names: Vec<&str> = tools.iter().map(String::as_str).collect();
@@ -17117,6 +17243,7 @@ mod tests {
                 "titer_list_plugin_analyses",
                 "titer_list_projects",
                 "titer_list_tables",
+                "titer_list_templates",
                 "titer_read_graph",
                 "titer_read_results",
                 "titer_read_table_summary",
@@ -17215,7 +17342,7 @@ mod tests {
         // that (and the tool count) at the choke point.
         let server = TiterMcpServer::new(job_state());
         let tools = server.tool_router.list_all();
-        assert_eq!(tools.len(), 102, "tool count changed — update this pin");
+        assert_eq!(tools.len(), 103, "tool count changed — update this pin");
         for t in &tools {
             let schema = t
                 .output_schema
@@ -17931,7 +18058,7 @@ mod tests {
     #[test]
     fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
         let bridge = std::path::Path::new("/Applications/Titer.app/Contents/MacOS/titer-stdio-bridge");
-        // Default allowlist (read group only): exactly the seven read
+        // Default allowlist (read group only): exactly the eight read
         // tools — no titer_send_feedback, because the server does not
         // advertise it either.
         let entry = expected_antigravity_entry(bridge, &allowed_for(&["read"]));
@@ -17943,6 +18070,7 @@ mod tests {
                 "titer_list_plugin_analyses",
                 "titer_list_projects",
                 "titer_list_tables",
+                "titer_list_templates",
                 "titer_read_graph",
                 "titer_read_results",
                 "titer_read_table_summary"
@@ -17961,7 +18089,7 @@ mod tests {
             .filter_map(|v| v.as_str())
             .collect();
         assert!(!tools.contains(&"titer_send_feedback"), "feedback is not a read tool: {tools:?}");
-        assert_eq!(tools.len(), 11, "seven read + four read-more: {tools:?}");
+        assert_eq!(tools.len(), 12, "eight read + four read-more: {tools:?}");
         // feedback group on: the entry gains exactly titer_send_feedback.
         let entry = expected_antigravity_entry(bridge, &allowed_for(&["read", "feedback"]));
         let tools: Vec<&str> = entry["enabledTools"]
@@ -17971,9 +18099,9 @@ mod tests {
             .filter_map(|v| v.as_str())
             .collect();
         assert!(tools.contains(&"titer_send_feedback"), "feedback is in the entry: {tools:?}");
-        assert_eq!(tools.len(), 8, "seven read + feedback: {tools:?}");
+        assert_eq!(tools.len(), 9, "eight read + feedback: {tools:?}");
         // All groups on: Antigravity gets everything the server offers —
-        // all 102 tools, including the destructive ones (seq 540: the
+        // all 103 tools, including the destructive ones (seq 540: the
         // allowlist is the only gate; the entry must not narrow it).
         let all_groups: Vec<&str> = ALLOWLIST_GROUPS.iter().map(|g| g.id).collect();
         let entry = expected_antigravity_entry(bridge, &allowed_for(&all_groups));
@@ -17983,7 +18111,7 @@ mod tests {
             .iter()
             .filter_map(|v| v.as_str())
             .collect();
-        assert_eq!(tools.len(), 102, "all tools on by default: {tools:?}");
+        assert_eq!(tools.len(), 103, "all tools on by default: {tools:?}");
         assert!(tools.contains(&"titer_delete_node"), "destructive tools included: {tools:?}");
         assert!(tools.contains(&"titer_run_script"), "destructive tools included: {tools:?}");
         assert!(tools.contains(&"titer_send_feedback"), "feedback included: {tools:?}");
