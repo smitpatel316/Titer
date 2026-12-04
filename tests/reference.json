@@ -38703,7 +38703,7 @@
     "partialEta2Hi": 0.8405529993
    }
   ],
-  "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares). FDR approach (Benjamini-Krieger-Yekutieli (two-stage), Q = 10%): 15 of 15 comparisons are discoveries (adjusted P < 0.1). The P values are FDR-adjusted.",
+  "notes": "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares). FDR approach (Benjamini-Krieger-Yekutieli (two-stage), Q = 10%): 14 of 15 comparisons are discoveries (adjusted P < 0.1). The P values are FDR-adjusted.",
   "comparisons": [
    {
     "group1": "A (Day 1)",
@@ -38721,7 +38721,7 @@
     "diff": -3,
     "low": null,
     "high": null,
-    "p": 0.001291009758
+    "p": 0.002588703598
    },
    {
     "group1": "A (Day 1)",
@@ -38739,7 +38739,7 @@
     "diff": 1,
     "low": null,
     "high": null,
-    "p": 0.09356821588
+    "p": 0.1032269802
    },
    {
     "group1": "B (Day 1)",
@@ -38757,7 +38757,7 @@
     "diff": 4,
     "low": null,
     "high": null,
-    "p": 0.0001349328277
+    "p": 0.0004049624113
    },
    {
     "group1": "A (Day 2)",
@@ -38775,7 +38775,7 @@
     "diff": -5,
     "low": null,
     "high": null,
-    "p": 0.000003196852895
+    "p": 6.39374667e-6
    },
    {
     "group1": "A (Day 2)",
@@ -38793,7 +38793,7 @@
     "diff": 2,
     "low": null,
     "high": null,
-    "p": 0.01963026322
+    "p": 0.02002332639
    },
    {
     "group1": "B (Day 2)",
@@ -38811,7 +38811,7 @@
     "diff": 7,
     "low": null,
     "high": null,
-    "p": 1.462730128e-7
+    "p": 4.38819231e-7
    },
    {
     "group1": "A (Day 3)",
@@ -38829,7 +38829,7 @@
     "diff": -7.333333333,
     "low": null,
     "high": null,
-    "p": 3.433179978e-9
+    "p": 6.86636e-9
    },
    {
     "group1": "A (Day 3)",
@@ -38847,7 +38847,7 @@
     "diff": 3,
     "low": null,
     "high": null,
-    "p": 0.0008606731717
+    "p": 0.0008614145681
    },
    {
     "group1": "B (Day 3)",
@@ -38865,7 +38865,7 @@
     "diff": 10.33333333,
     "low": null,
     "high": null,
-    "p": 3.398189434e-12
+    "p": 1.01945683e-11
    },
    {
     "group1": "A (Day 4)",
@@ -38883,7 +38883,7 @@
     "diff": -9,
     "low": null,
     "high": null,
-    "p": 4.207998915e-11
+    "p": 8.415997834e-11
    },
    {
     "group1": "A (Day 4)",
@@ -38901,7 +38901,7 @@
     "diff": 5,
     "low": null,
     "high": null,
-    "p": 0.000002131235263
+    "p": 2.131239806e-6
    },
    {
     "group1": "B (Day 4)",
@@ -38919,7 +38919,7 @@
     "diff": 14,
     "low": null,
     "high": null,
-    "p": 1.731072753e-15
+    "p": 5.193218259e-15
    },
    {
     "group1": "A (Day 5)",
@@ -38937,7 +38937,7 @@
     "diff": -10.33333333,
     "low": null,
     "high": null,
-    "p": 1.699094717e-12
+    "p": 3.398189434e-12
    },
    {
     "group1": "A (Day 5)",
@@ -38955,7 +38955,7 @@
     "diff": 7.333333333,
     "low": null,
     "high": null,
-    "p": 2.288786652e-9
+    "p": 2.288786658e-9
    },
    {
     "group1": "B (Day 5)",
@@ -38973,7 +38973,7 @@
     "diff": 17.66666667,
     "low": null,
     "high": null,
-    "p": 3.639778547e-18
+    "p": 1.091933564e-17
    }
   ],
   "comparisonsLabel": "FDR approach (Benjamini-Krieger-Yekutieli (two-stage), Q = 10%) multiple comparisons (groups within each row, each row a family)",
@@ -46322,7 +46322,7 @@
     "rawP": 0.0002552167494,
     "t": -12.24744871,
     "df": 4,
-    "p": 0.0005104334989,
+    "p": 0.001277714217,
     "significant": true
    },
    {
@@ -46342,7 +46342,7 @@
     "rawP": 0.6366132443,
     "t": -0.5107539185,
     "df": 3.969981238,
-    "p": 0.2546452977,
+    "p": 0.1458988808,
     "significant": false
    },
    {
@@ -46362,7 +46362,7 @@
     "rawP": 0.0005391684349,
     "t": 12.7238448,
     "df": 3.412086244,
-    "p": 0.0005391684349,
+    "p": 0.001277714217,
     "significant": true
    },
    {
@@ -46382,7 +46382,7 @@
     "rawP": 0.07100162058,
     "t": -2.794782784,
     "df": 2.894291755,
-    "p": 0.03550081029,
+    "p": 0.0368075066,
     "significant": true
    },
    {
@@ -46402,7 +46402,7 @@
     "rawP": 0.002168963791,
     "t": -14.79782449,
     "df": 2.37010927,
-    "p": 0.00144597586,
+    "p": 0.002173678421,
     "significant": true
    }
   ],

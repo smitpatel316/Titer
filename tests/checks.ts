@@ -30119,12 +30119,25 @@ check("the FDR approach matches R's p.adjust (BH, BY); BKY beats BH (seq 192)", 
     const got = adjustFdrPValues(ps, "by")[i]!;
     ok(ref[key] != null && Math.abs(got - ref[key]!) < 1e-12, `BY #${i}: ${got}, R says ${ref[key]}`);
   }
-  // BKY by hand at Q = 5%: stage 1 (BH at 0.05/1.05) rejects only 0.01, so
-  // m0 = 2, and the step-up runs with m0 in place of m — 0.02, 0.04, 0.3333,
-  // each at or below BH's 0.03, 0.06, 0.5.
+  // BKY by hand (cycle 77): the q-value is the smallest Q at which the
+  // two-stage procedure rejects the hypothesis — 0.0309, 0.0417, 0.2. The
+  // old values (0.02, 0.04, 0.3333) were the stage-2 BH values at Q = 5%,
+  // not q-values: 0.02 would have claimed a discovery at any Q ≥ 2%, but
+  // the procedure needs Q ≥ 3.09% to reject 0.01. A q-value above BH's
+  // 0.03 for the smallest P is expected — stage 1 needs Q ≥ s_1/(1−s_1)
+  // before it can reject anything at all.
   deepStrictEqual(
     adjustFdrPValues(ps, "bky").map((p) => Number(p!.toFixed(4))),
-    [0.02, 0.04, 0.3333],
+    [0.0309, 0.0417, 0.2],
+  );
+  // Ten comparisons, one small P: the old code returned 0.05 for the 0.005
+  // and reported it significant at Q = 5.1%, but the procedure rejects
+  // nothing there — the true q-value is 0.0526, above 0.051.
+  deepStrictEqual(
+    adjustFdrPValues([0.005, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5], "bky", 5.1).map(
+      (p) => Number(p!.toFixed(4)),
+    ),
+    [0.0526, 0.8182, 0.8182, 0.8182, 0.8182, 0.8182, 0.8182, 0.8182, 0.8182, 0.8182],
   );
   // Nulls pass through, and the rows helper adjusts in place order — with
   // one null in three, BH uses m = 2 (R's p.adjust drops NAs): 0.01 → 0.02,
@@ -30258,9 +30271,11 @@ check("multiple-t-tests corrections match their hand-computed values", () => {
   deepStrictEqual(at4(adjustMultipleTTestPValues(ps, "fdr")), [0.04, 0.0533, 0.0533, 0.2]);
   // BY: BH times H_4 = 2.0833.
   deepStrictEqual(at4(adjustMultipleTTestPValues(ps, "fdr-by")), [0.0833, 0.1111, 0.1111, 0.4167]);
-  // BKY at Q = 5%: stage 1 (BH at 0.05/1.05) rejects 1 of 4, so the BH values
-  // scale by (4−1)/4 — more powerful than BH here (3 discoveries, not 1).
-  deepStrictEqual(at4(adjustMultipleTTestPValues(ps, "fdr-bky", 5)), [0.03, 0.04, 0.04, 0.15]);
+  // BKY at Q = 5% (cycle 77): the q-values are the inversion of the
+  // two-stage procedure — 0.0417 for the three small P values, 0.0563 for
+  // 0.20 — so 3 discoveries at Q = 5%, as before, but the old values
+  // (0.03, 0.04, 0.04, 0.15) were BH scaled by (4−1)/4, not q-values.
+  deepStrictEqual(at4(adjustMultipleTTestPValues(ps, "fdr-bky", 5)), [0.0417, 0.0417, 0.0417, 0.0563]);
   // Holm–Šídák / Šídák delegate to the shared adjustment.
   deepStrictEqual(
     adjustMultipleTTestPValues(ps, "holm-sidak"),
@@ -30272,14 +30287,16 @@ check("multiple-t-tests corrections match their hand-computed values", () => {
 });
 
 check("BKY falls back to no discoveries when stage 1 rejects nothing, and to all when it rejects everything", () => {
-  // Nothing small: BH is 0.8 throughout, stage 1 (BH ≤ 0.0476) rejects none,
-  // so the BH values scale UP by 1.05 — nothing can clear Q = 5%.
+  // Nothing small: no Q below 1 rejects anything, so every q-value is 1 —
+  // nothing can clear Q = 5%. (The old code returned 0.84, BH scaled up
+  // by 1.05 — a value that is not a q-value.)
   deepStrictEqual(
     adjustMultipleTTestPValues([0.5, 0.6, 0.7, 0.8], "fdr-bky", 5).map((p) => Number(p!.toFixed(4))),
-    [0.84, 0.84, 0.84, 0.84],
+    [1, 1, 1, 1],
   );
-  // Everything tiny: stage 1 rejects all 4, so the BH values stand and every
-  // row is a discovery at Q = 5%.
+  // Everything tiny: stage 1 rejects all 4 at any Q ≥ 0.004, so every
+  // row is a discovery at Q = 5% (q = 0.0040 at 4dp; the exact value is
+  // 0.004016…, the BH value pushed up by the stage-1 threshold).
   deepStrictEqual(
     adjustMultipleTTestPValues([0.001, 0.002, 0.003, 0.004], "fdr-bky", 5).map((p) => Number(p!.toFixed(4))),
     [0.004, 0.004, 0.004, 0.004],
@@ -30292,11 +30309,17 @@ check("multiple-t-tests adjustments exclude null rows from the family and pass t
   deepStrictEqual(adjustMultipleTTestPValues([null, 0.01], "bonferroni"), [null, 0.01]);
   deepStrictEqual(adjustMultipleTTestPValues([null, 0.01], "holm"), [null, 0.01]);
   deepStrictEqual(adjustMultipleTTestPValues([0.01, null], "fdr"), [0.01, null]);
-  // One comparison is the identity for every method.
-  for (const method of ["holm-sidak", "holm", "sidak", "bonferroni", "fdr", "fdr-bky", "fdr-by"] as const) {
+  // One comparison is the identity for every method except BKY: with m = 1
+  // the two-stage procedure rejects 0.04 only once Q ≥ 0.04/(1−0.04), so
+  // its q-value is 0.0417, not 0.04.
+  for (const method of ["holm-sidak", "holm", "sidak", "bonferroni", "fdr", "fdr-by"] as const) {
     const one = adjustMultipleTTestPValues([0.04], method, 5);
     ok(one.length === 1 && Math.abs(one[0]! - 0.04) < 1e-12, `${method} m=1: ${one[0]}`);
   }
+  deepStrictEqual(
+    adjustMultipleTTestPValues([0.04], "fdr-bky", 5).map((p) => Number(p!.toFixed(4))),
+    [0.0417],
+  );
 });
 
 // Cycle 28b: one null row in five (m = 4) — every correction pinned against
@@ -30312,8 +30335,10 @@ check("multiple-t-tests null-in-family pins match R p.adjust (cycle 28b)", () =>
   deepStrictEqual(at4(adjustMultipleTTestPValues(ps, "sidak")), [null, 0.64, 0.0769, 0.9877, 1]);
   deepStrictEqual(at4(adjustMultipleTTestPValues(ps, "fdr")), [null, 0.4508, 0.0792, 0.8889, 1]);
   deepStrictEqual(at4(adjustMultipleTTestPValues(ps, "fdr-by")), [null, 0.9392, 0.165, 1, 1]);
-  // BKY at Q = 5%: stage 1 rejects nothing, so the BH values scale up by 1.05.
-  deepStrictEqual(at4(adjustMultipleTTestPValues(ps, "fdr-bky", 5)), [null, 0.4733, 0.0832, 0.9333, 1]);
+  // BKY at Q = 5% (cycle 77): the q-values are the two-stage inversion —
+  // 0.0860 for the 0.019804, 0.5108 for the 0.225403 — not BH scaled up
+  // by 1.05 (the old [null, 0.4733, 0.0832, 0.9333, 1]).
+  deepStrictEqual(at4(adjustMultipleTTestPValues(ps, "fdr-bky", 5)), [null, 0.5108, 0.086, 0.8209, 1]);
 });
 
 // Cycle 29 / seq 311: the R-side `adj` in `R_ADJUST` counted NaN pairs in the
@@ -35692,7 +35717,7 @@ check("a stack of P values adjusts by every method and combines Fisher/Stouffer"
     holm: [0.005, 0.04, 0.06, 0.08, 0.5],
     "holm-sidak": [0.00499001, 0.03940399, 0.058808, 0.0784, 0.5],
     bh: [0.005, 0.025, 0.0333333333, 0.05, 0.5],
-    bky: [0.0021, 0.0105, 0.014, 0.021, 0.21],
+    bky: [0.0050251256, 0.0204081633, 0.0256410256, 0.0309278351, 0.1111111111],
     by: [0.0114166667, 0.0570833333, 0.0761111111, 0.1141666667, 1],
   };
   for (const method of methods) {
@@ -35776,11 +35801,34 @@ check("stack-of-P-values adjustments exclude null entries from the family", () =
   deepStrictEqual(at4(adjustStackPValues(ps, "holm")), [null, 0.03, 0.08, 0.5]);
   deepStrictEqual(at4(adjustStackPValues(ps, "holm-sidak")), [null, 0.0297, 0.0784, 0.5]);
   deepStrictEqual(at4(adjustStackPValues(ps, "bh")), [null, 0.03, 0.06, 0.5]);
-  deepStrictEqual(at4(adjustStackPValues(ps, "bky", 0.05)), [null, 0.021, 0.042, 0.35]);
+  deepStrictEqual(at4(adjustStackPValues(ps, "bky", 0.05)), [null, 0.0309, 0.0417, 0.2]);
   deepStrictEqual(at4(adjustStackPValues(ps, "by")), [null, 0.055, 0.11, 0.9167]);
   // BKY's true-null estimate counts the same m = 3: stage 1 rejects only
   // 0.01, so m₀ = 2 (m = 4 would give 3).
   strictEqual(bkyTrueNullEstimate(ps, 0.05), 2);
+});
+
+// Cycle 77: a BKY q-value is a property of the P values, not of the level
+// it is compared against — the old bkyAdjusted returned (1+q)·m₀·p/j, so
+// the same family got 0.0525 at Q = 5% and 0.0495 at Q = 10% for the
+// 0.005, flipping its significance. The true q-value is the single
+// number 0.0526 at either level.
+check("BKY q values do not depend on the chosen Q (cycle 77)", () => {
+  const ps = [0.005, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5];
+  const at5 = adjustStackPValues(ps, "bky", 0.05);
+  const at10 = adjustStackPValues(ps, "bky", 0.1);
+  deepStrictEqual(at5, at10);
+  deepStrictEqual(
+    at5.map((p) => Number(p!.toFixed(4))),
+    [0.0526, 0.8182, 0.8182, 0.8182, 0.8182, 0.8182, 0.8182, 0.8182, 0.8182, 0.8182],
+  );
+  // The multiple-t-tests counterexample: the old code flagged the 0.0325
+  // (adjusted 0.04875 ≤ 0.05) but stage 2 needs p_(2) ≤ 0.03175, so its
+  // true q-value is 0.0512 — not a discovery at Q = 5%.
+  deepStrictEqual(
+    adjustMultipleTTestPValues([0.01, 0.0325, 0.5, 0.5], "fdr-bky", 5).map((p) => Number(p!.toFixed(4))),
+    [0.0417, 0.0512, 0.3333, 0.3333],
+  );
 });
 
 check("the stack-of-P-values wizard asks for alpha or Q by method family", () => {

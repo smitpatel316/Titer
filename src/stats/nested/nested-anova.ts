@@ -4,9 +4,9 @@
 import { FDR_METHODS, NESTED_ANOVA_POSTHOCS, fdrQError } from "../types";
 import type { AnalysisOutcome, Column, ComparisonRow, NestedAnovaParams } from "../types";
 import {
+  adjustBkyQValues,
   adjustComparisonRows,
   adjustFdrComparisonRows,
-  adjustFdrPValues,
   comparedPairs,
   describe,
   groupsSetup,
@@ -21,43 +21,12 @@ import { droppedStatement, meansStatement, nestedMeans } from "./base";
 
 const DEFAULTS: NestedAnovaParams = { posthoc: "none" };
 
-/** Invert the two-stage step-up test to compute each comparison's q
- *  value. The first-stage rejection count changes at the BH thresholds as
- *  t = Q/(1+Q) grows. Within a stage where r hypotheses were rejected, the
- *  rank-k comparison clears the second stage at p[k] * (m-r) / k.
- */
+/** The nested ANOVA's BKY q-values: the shared two-stage inversion
+ *  (`adjustBkyQValues` in `../column/base`) — null P values pass through,
+ *  the rest come back in row order. */
 function adjustNestedBky(rows: ComparisonRow[]): ComparisonRow[] {
-  const sorted = rows
-    .flatMap(({ p }, index) => p === null ? [] : [{ p, index }])
-    .sort((first, second) => first.p - second.p);
-  const count = sorted.length;
-  const stageStarts = [0, ...adjustFdrPValues(sorted.map(({ p }) => p), "bh").map((p) => p ?? 1)];
-  const adjusted = rows.map((row) => ({ ...row }));
-  let smallest = 1;
-  // Step up over the ranks. A rank clears whenever it or a higher rank does.
-  for (let index = count - 1; index >= 0; index--) {
-    const { p, index: rowIndex } = sorted[index];
-    const perRank = p / (index + 1);
-    // Invert the two stages directly: with r stage-1 rejections the second
-    // stage is BH with m0 = max(m - r, 1) at level q* = q*m/((1+q)*m̂0), and
-    // stage 1 rejects r only once Q reaches s_r / (1 - s_r), where s_r is
-    // the BH-adjusted p at rank r. Both stages' thresholds start in
-    // t = Q/(1+Q) units, so BOTH terms need the /(1 - .) conversion to Q
-    // units: the stage-2 term is a/(1 - a) with a = perRank * max(m - r, 1),
-    // exactly like the stage-1 term. The q value is the smallest Q over
-    // r >= 1 that clears both stages.
-    let threshold = 1;
-    for (let r = 1; r <= count; r++) {
-      const stageStart = stageStarts[r];
-      const stage1Q = stageStart < 1 ? stageStart / (1 - stageStart) : Infinity;
-      const stage2A = perRank * Math.max(count - r, 1);
-      const stage2Q = stage2A < 1 ? stage2A / (1 - stage2A) : Infinity;
-      threshold = Math.min(threshold, Math.max(stage1Q, stage2Q));
-    }
-    smallest = Math.min(smallest, threshold);
-    adjusted[rowIndex].p = smallest;
-  }
-  return adjusted;
+  const adjusted = adjustBkyQValues(rows.map((row) => row.p));
+  return rows.map((row, i) => ({ ...row, p: adjusted[i] }));
 }
 
 export async function runNestedAnova(
