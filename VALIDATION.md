@@ -264,8 +264,11 @@ multiple midpoint and slope starts after the usual least-squares attempts fail.
 A candidate that stops at the retry's numerical concentration floor is rejected.
 The corpus compared **1,272/1,272 values**, including 154 accepted by the
 residual-sum-of-squares comparison. It reported 25 primary and two alternate
-fit errors. The 20 missing-source datasets and the three Survival analyses
-without saved results remain outside the numeric comparison.
+fit errors. The three Survival analyses without saved results remain outside the numeric
+comparison. The audit excludes 20 fit records from the unlisted “Nonlin fit of
+LS only” analysis. The archive's document index omits that analysis and the
+archive lacks all of its source observations. No primary datasets from
+listed nonlinear analyses were missing an import.
 
 ### Suite totals after (g)
 

@@ -606,6 +606,7 @@ if (corpusDir) {
   // proves the gate catches a doctored value.
   let errorDatasets = 0;
   let noNodeDatasets = 0;
+  let unlistedFits = 0;
   let alternateFits = 0;
   let alternateCompared = 0;
   let alternateFitErrors = 0;
@@ -622,6 +623,9 @@ if (corpusDir) {
         skippedFiles++;
         continue;
       }
+      const documentJson = zip.file("document.json");
+      const listed = documentJson ? JSON.parse(await documentJson.async("text"))?.sheets?.analyses : undefined;
+      const listedAnalyses = new Set<string>(Array.isArray(listed) ? listed : []);
       const { project: p, prismIndex } = await convertPrism(new Uint8Array(bytes), f);
       const pNodes = Object.values(p.nodes);
       let fileCompared = 0;
@@ -631,6 +635,10 @@ if (corpusDir) {
         const resultsPath = resultsPaths.find((r) => r.toUpperCase().includes(uid.toUpperCase()));
         if (!resultsPath) continue;
         const results = JSON.parse(await zip.files[resultsPath].async("text"));
+        if (!listedAnalyses.has(uid)) {
+          if (sheet.analysisClass === "NONLINEAR_REGRESSION") unlistedFits += extractNonlinearExpected(results).length;
+          continue;
+        }
         if (sheet.analysisClass === "NONLINEAR_REGRESSION") {
           const primaryIds = prismIndex?.nonlinearNodesBySheetUid?.[uid] ?? [];
           const alternateIds = prismIndex?.alternateNonlinearNodesBySheetUid?.[uid] ?? [];
@@ -769,7 +777,7 @@ if (corpusDir) {
     comparedFiles > 0 && passedValues === comparedValues,
     `${comparedValues} values across ${comparedFiles} files, ${passedValues} within tolerance (${arbiterPasses} via RSS arbiter), ` +
       `${skippedFiles} files skipped (no extractable supported analysis), ${errorDatasets} datasets errored in Helix where Prism fitted, ` +
-      `${noNodeDatasets} primary datasets without an import, ${alternateCompared} alternate fits compared, ` +
+      `${noNodeDatasets} listed primary datasets without an import, ${unlistedFits} unlisted fit records, ${alternateCompared} alternate fits compared, ` +
       `${alternateFitErrors} alternate fit errors, ${alternateFits} alternate fits without an import, ` +
       `${noSavedResults} survival analyses without saved results` +
       `${failedSamples.length ? ` — failures e.g. ${failedSamples.join(" | ")}` : ""}` +

@@ -30,6 +30,7 @@
 //       consumes never exceed the file's declared numberOfColumns
 //       (a shortfall is either warned about as extra columns, or the
 //       table is left out)
+//   C10 saved comparison tables match the F tests in results.json
 //
 // The expectation builder lives in tests/layout-spec.ts: the field-by-
 // field mapping from the vault spec, written separately from the
@@ -278,12 +279,53 @@ async function verifyFile(fileName: string): Promise<void> {
     });
   }
 
+  // A saved F test comes from results.json. Check those rows before
+  // comparing the remaining tables against the source sheets and CSVs.
+  const comparisonTables = new Set<string>();
+  let comparisonRows = 0;
+  const comparisonProblems: string[] = [];
+  for (const uid of doc.sheets?.analyses ?? []) {
+    const saved = await json<{ content?: { modelComparison?: Record<string, { value?: {
+      fTest?: {
+        isRun?: boolean;
+        summary?: { f?: number; dfNumerator?: number; dfDenominator?: number; pValue?: { value?: number } };
+      };
+    } }> } }>(`analyses/${uid}/results.json`).catch(() => null);
+    const records = Object.values(saved?.content?.modelComparison ?? {});
+    if (!records.length) continue;
+    const params = await json<{ content?: { modelComparison?: { type?: string } } }>(
+      `analyses/${uid}/parameters.json`,
+    ).catch(() => null);
+    if (params?.content?.modelComparison?.type !== "CONSTRAINED_PARAMETER") continue;
+    const sheet = await json<{ title?: string }>(`analyses/${uid}/sheet.json`).catch(() => null);
+    const name = plainTitle(sheet?.title) || plainTitle(titles[uid]?.title) || "Imported analysis";
+    const snapshot = `${name} — Saved Prism comparison`;
+    const table = Object.values(project.nodes).find((node) => node.type === "table" && node.name === snapshot);
+    const expected = records.map((row) => {
+      const test = row.value?.fTest;
+      const saved = test?.isRun ? test.summary : undefined;
+      return [saved?.f, saved?.dfNumerator, saved?.dfDenominator, saved?.pValue?.value]
+        .map((value) => typeof value === "number" ? String(value) : null);
+    });
+    const actual = table?.data?.rows.map((row) => row.slice(1, 5));
+    if (JSON.stringify(expected) !== JSON.stringify(actual) || !report.tables.includes(snapshot)) {
+      comparisonProblems.push(snapshot);
+    }
+    comparisonTables.add(snapshot);
+    comparisonRows += records.length;
+  }
+  if (comparisonRows) {
+    check(fileName, "C10 saved F tests", comparisonProblems.length === 0,
+      `${comparisonRows} rows from ${comparisonTables.size} analyses` +
+      (comparisonProblems.length ? `; changed or missing: ${comparisonProblems.join(" | ")}` : ""));
+  }
+
   // C2: converted tables are the sheets the layout says convert, in
   // document order; anything the layout refuses must be left out and
   // named in a warning — never silently dropped, never converted
   // against the layout.
   const expectedOrder = sheets.filter((s) => s.layout.convert).map((s) => s.title);
-  const converted = report.tables;
+  const converted = report.tables.filter((name) => !comparisonTables.has(name));
   let sub = 0;
   let orderOk = true;
   for (const name of converted) {
@@ -314,7 +356,7 @@ async function verifyFile(fileName: string): Promise<void> {
   // converter's walk — so a shifted column fails here as wrong values.
   const convertedNodes = project.rootOrder
     .map((id) => project.nodes[id])
-    .filter((n) => n.type === "table");
+    .filter((n) => n.type === "table" && !comparisonTables.has(n.name));
   let cells = 0;
   const bad: string[] = [];
   const usedSheets = new Set<string>();
