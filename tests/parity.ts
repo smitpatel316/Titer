@@ -33,7 +33,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import JSZip from "jszip";
-import { convertPrism } from "../src/lib/prism";
+import { archivedPrismFitProblem, convertPrism } from "../src/lib/prism";
 import { runAnalysis } from "../src/stats";
 import type { NonlinearRegressionParams } from "../src/stats/types";
 import { setPackageRepo, startR } from "../src/stats/webr";
@@ -184,6 +184,7 @@ interface NonlinearExpected {
   datasetUid?: string;
   model: string;
   modelName: string;
+  incomplete: boolean;
   params: Record<string, { estimate: number | null; se: number | null; ci: [number | null, number | null] }>;
 }
 
@@ -207,6 +208,7 @@ function extractNonlinearExpected(results: Json): NonlinearExpected[] {
       datasetUid,
       model: String(model.title ?? ""),
       modelName: String(model.name ?? ""),
+      incomplete: archivedPrismFitProblem(m.value.status) !== undefined,
       params,
     });
   }
@@ -607,6 +609,7 @@ if (corpusDir) {
   let errorDatasets = 0;
   let noNodeDatasets = 0;
   let unlistedFits = 0;
+  let incompletePrismFits = 0;
   let alternateFits = 0;
   let alternateCompared = 0;
   let alternateFitErrors = 0;
@@ -644,6 +647,10 @@ if (corpusDir) {
           const alternateIds = prismIndex?.alternateNonlinearNodesBySheetUid?.[uid] ?? [];
           const table = prismIndex?.tables.find((entry) => entry.nodeId === p.nodes[primaryIds[0]]?.parentId);
           for (const want of extractNonlinearExpected(results)) {
+            if (want.incomplete) {
+              incompletePrismFits++;
+              continue;
+            }
             const isAlternate = /^Model (?!1$)\d+$/.test(want.modelName);
             const fitIds = !isAlternate ? primaryIds : want.modelName === "Model 2" ? alternateIds : [];
             const position = want.datasetUid ? table?.datasetColumnIndexes?.[want.datasetUid]?.[0] : undefined;
@@ -777,7 +784,7 @@ if (corpusDir) {
     comparedFiles > 0 && passedValues === comparedValues,
     `${comparedValues} values across ${comparedFiles} files, ${passedValues} within tolerance (${arbiterPasses} via RSS arbiter), ` +
       `${skippedFiles} files skipped (no extractable supported analysis), ${errorDatasets} datasets errored in Helix where Prism fitted, ` +
-      `${noNodeDatasets} listed primary datasets without an import, ${unlistedFits} unlisted fit records, ${alternateCompared} alternate fits compared, ` +
+      `${noNodeDatasets} listed primary datasets without an import, ${unlistedFits} unlisted fit records, ${incompletePrismFits} incomplete Prism fits, ${alternateCompared} alternate fits compared, ` +
       `${alternateFitErrors} alternate fit errors, ${alternateFits} alternate fits without an import, ` +
       `${noSavedResults} survival analyses without saved results` +
       `${failedSamples.length ? ` — failures e.g. ${failedSamples.join(" | ")}` : ""}` +

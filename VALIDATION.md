@@ -319,6 +319,25 @@ in log space when their direct quotient overflows or rounds to zero. The
 regression pins both directions of the extreme ratio and the normalized
 agonist and inhibitor overlays.
 
+### Archived convergence and interpolation recheck
+
+Prism's archive includes numeric coefficients from interrupted and
+non-converged runs. The audit reports six such records separately from
+completed reference fits. Import identifies the affected dataset and model,
+and Titer can still refit the original observations.
+
+The remaining 22 sigmoid cases with multiple dose levels were checked by
+solving the plateaus conditionally and profiling the midpoint and slope.
+The search included the archived values as starting points and found
+matching residual errors in all 22. No matching candidate met Titer's
+parameter-stability threshold in the imported model's parameterization.
+
+Inverse predictions now compare signs directly when locating a crossing.
+The interpolation regressions recover X = 2.5 from responses of order
+`1e-180` and verify that confidence limits scale with X even when each
+root bracket is narrower than the default absolute tolerance.
+
+
 
 
 

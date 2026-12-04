@@ -1477,8 +1477,9 @@ function routNotes(q: number, outliers: CurveOutlier[], setNames: string[]): str
  *  uniroot tolerance is what pins the interpolated values.) */
 const R_INTERP =
   `interp<-function(m,yu,lo,hi,pos){fx<-function(x)as.numeric(predict(m,newdata=data.frame(x=x)))\n` +
-  `root<-function(v,a,b){g<-seq(a,b,length.out=401);d<-fx(g)-v;i<-which(d[-1]*d[-length(d)]<=0)[1]\n` +
-  `if(is.na(i))NA else if(d[i]==0)g[i] else uniroot(function(x)fx(x)-v,g[c(i,i+1)],tol=(b-a)*1e-12)$root}\n` +
+  `root<-function(v,a,b){g<-seq(a,b,length.out=401);d<-fx(g)-v;left<-d[-length(d)];right<-d[-1];\n` +
+  `i<-which((left<=0&right>=0)|(left>=0&right<=0))[1];\n` +
+  `if(is.na(i))NA else if(left[i]==0)g[i] else if(right[i]==0)g[i+1] else uniroot(function(x)fx(x)-v,g[c(i,i+1)],tol=(b-a)*1e-12)$root}\n` +
   `w<-hi-lo;x<-sapply(yu,function(v){r<-root(v,lo,hi)\n` +
   `if(is.na(r))r<-root(v,if(pos)lo/10 else lo-w,lo);if(is.na(r))r<-root(v,hi,if(pos)hi*10 else hi+w);r})\n` +
   `setNames(x,paste0("ix_",seq_along(x)-1))}`;
@@ -1524,6 +1525,8 @@ function interpolationCode(spec: ModelSpec, unknowns: number[], lo: number, hi: 
         `fg<-g(xg,cf);se_g<-sapply(xg,se);lo<-fg-tc*se_g;up<-fg+tc*se_g;` +
         `fu<-function(xv) f(xv)+tc*se(xv);` +
         `fl<-function(xv) f(xv)-tc*se(xv);`;
+  // Compare signs directly so tiny differences cannot underflow when multiplied.
+  // Refine inside brackets narrower than uniroot’s default absolute tolerance.
   // First root of h on the grid indices `idx`, scanning from the lowest X
   // upward and refined by uniroot — so a non-monotonic curve reports its
   // first crossing. NA when the curve (or band edge) never reaches the value
@@ -1532,7 +1535,11 @@ function interpolationCode(spec: ModelSpec, unknowns: number[], lo: number, hi: 
   // shares its boundary grid point with the middle range, so a crossing
   // straddling a boundary is not missed.
   const root =
-    `firstRoot<-function(vals,fn,idx){if(length(idx)<2) return(NA_real_);for(j in 1:(length(idx)-1)){i<-idx[j];k<-idx[j+1];a<-vals[i];b<-vals[k];if(is.na(a)||is.na(b)) next;if(a==0) return(xg[i]);if(a*b<0) return(uniroot(fn,c(xg[i],xg[k]))$root)};NA_real_};` +
+    `firstRoot<-function(vals,fn,idx){if(length(idx)<2)return(NA_real_);for(j in seq_len(length(idx)-1)){` +
+    `i<-idx[j];k<-idx[j+1];a<-vals[i];b<-vals[k];if(is.na(a)||is.na(b))next;` +
+    `if(a==0)return(xg[i]);if(b==0)return(xg[k]);if(sign(a)!=sign(b)){` +
+    `bracket<-c(xg[i],xg[k]);width<-diff(bracket);tol<-.Machine$double.eps^0.25;` +
+    `if(width<=tol)tol<-width*1e-8;return(uniroot(fn,bracket,tol=tol)$root)}};NA_real_};` +
     `rootIn<-function(vals,fn){im<-which(xg>=slo&xg<=shi);r<-firstRoot(vals,fn,im);if(is.na(r))r<-firstRoot(vals,fn,c(which(xg<slo),im[1]));if(is.na(r))r<-firstRoot(vals,fn,c(im[length(im)],which(xg>shi)));r};`;
   const loop =
     `xi<-rep(NA_real_,length(u));li<-rep(NA_real_,length(u));hi<-rep(NA_real_,length(u));` +

@@ -663,19 +663,32 @@ const NONLINEAR_MODELS: Record<string, NonlinearModel> = {
 
 const genId = (type: string) => `${type}_${Math.random().toString(36).slice(2, 10)}`;
 
-interface PrismSavedComparison {
-  content?: { modelComparison?: Record<string, {
-    id?: { col?: PrismInputDataSet }[];
-    value?: { fTest?: {
-      status?: string;
-      isRun?: boolean;
-      preferredModelName?: string;
-      summary?: { f?: number; dfNumerator?: number; dfDenominator?: number; pValue?: { value?: number } };
-    } };
-  } | null> };
+interface PrismSavedFitResults {
+  content?: {
+    models?: Record<string, {
+      id?: { col?: PrismInputDataSet; model?: { name?: string } };
+      value?: { status?: unknown };
+    } | null>;
+    modelComparison?: Record<string, {
+      id?: { col?: PrismInputDataSet }[];
+      value?: { fTest?: {
+        status?: string;
+        isRun?: boolean;
+        preferredModelName?: string;
+        summary?: { f?: number; dfNumerator?: number; dfDenominator?: number; pValue?: { value?: number } };
+      } };
+    } | null>;
+  };
 }
 
-function savedComparisonTable(results: PrismSavedComparison | null): TableData | undefined {
+/** A saved estimate can come from an optimizer that stopped before a fit completed. */
+export function archivedPrismFitProblem(status: unknown): string | undefined {
+  if (status === "INTERRUPTED") return "was interrupted";
+  if (status === "NOT_CONVERGED") return "failed to converge";
+  return undefined;
+}
+
+function savedComparisonTable(results: PrismSavedFitResults | null): TableData | undefined {
   const statusLabels: Record<string, string> = {
     CALCULATED: "Calculated",
     SIMPLE_MODEL_FITS_BETTER: "Simpler model fits better",
@@ -1747,13 +1760,26 @@ export async function convertPrism(
           message: `Analysis “${name}”: constraints on ${primary.unsupported.join(", ")} were not transferred. The refit may differ from Prism.`,
         });
       }
+      const saved = await readJson<PrismSavedFitResults>(`analyses/${analysisUid}/results.json`);
+      const incompleteFits = new Map<string, string>();
+      for (const record of Object.values(saved?.content?.models ?? {})) {
+        const problem = archivedPrismFitProblem(record?.value?.status);
+        const dataset = inputDatasetUid(record?.id?.col);
+        if (problem && dataset) {
+          incompleteFits.set(JSON.stringify([dataset, record?.id?.model?.name ?? "Model 1"]), problem);
+        }
+      }
+      const warnArchivedFit = (dataset: string | undefined, model: string, name: string) => {
+        const problem = incompleteFits.get(JSON.stringify([dataset, model]));
+        if (problem) issues.push({ severity: "warning", message: `Analysis “${name}”: the archived Prism fit ${problem}.` });
+      };
       const comparison = params?.content?.modelComparison;
       const alternate = comparison?.type === "CONSTRAINED_PARAMETER"
         ? readPrismFitModel(comparison.modelToCompare) : undefined;
       const alternateParams = alternate && !alternate.unsupported.length ? alternate.params : undefined;
       if (comparison?.type && comparison.type !== "NO_COMPARISON") {
         const data = comparison.type === "CONSTRAINED_PARAMETER"
-          ? savedComparisonTable(await readJson<PrismSavedComparison>(`analyses/${analysisUid}/results.json`))
+          ? savedComparisonTable(saved)
           : undefined;
         if (data) {
           const summary: ProjectNode = {
@@ -1830,6 +1856,7 @@ export async function convertPrism(
         childOrder[parentId].push(node.id);
         report.analyses.push(node.name);
         createdNodeIds.push(node.id);
+        warnArchivedFit(dsUid, "Model 1", node.name);
         if (alternateParams) {
           const alternateNode: ProjectNode = {
             ...node,
@@ -1841,6 +1868,7 @@ export async function convertPrism(
           childOrder[parentId].push(alternateNode.id);
           report.analyses.push(alternateNode.name);
           alternateNodeIds.push(alternateNode.id);
+          warnArchivedFit(dsUid, "Model 2", alternateNode.name);
         }
         // The regen planner links a graph to this analysis by its input
         // dataset's uid — the graph's `inputDataSets` entry. When a

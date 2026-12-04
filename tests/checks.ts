@@ -19010,6 +19010,39 @@ check("R2-39: ecx refuses two-site curves, homologous ECx uses LogKd, global mid
 // the residual-variance parameter (+1) from k; interpolationCode dropped
 // 95% CIs on tight positive-X ranges; multi-Y centered polynomials shared
 // only the first set's centeredX.
+check("interpolation closeout: tiny response differences still bracket a root", async () => {
+  const table: TableData = {
+    columns: ["Title", "X", "Y"],
+    rows: [0, 1, 2, 3, 4, 5].map((x) => [null, String(x), String((1 + 2 * x) * 1e-180)]),
+  };
+  table.rows.push(["Unknown", null, "6e-180"]);
+  const result = await runAnalysis("nonlinear-regression", table, { model: "line", interpolate: true });
+  if ("error" in result) throw new Error(result.error);
+  const x = result.interpolated?.[0]?.x;
+  ok(x != null && Math.abs(x - 2.5) < 1e-10, `Expected X = 2.5, got ${x}`);
+});
+
+check("interpolation closeout: confidence limits follow the scale of X", async () => {
+  const table = (scale: number): TableData => {
+    const rows = [0.17, 1.17, 2.4, 2.95, 4.08, 4.88, 6.09].map(
+      (y, i) => [null, String(i * scale), String(y)],
+    );
+    return { columns: ["Title", "X", "Y"], rows: [...rows, ["Unknown", null, "2.7"]] };
+  };
+  const interpolate = async (scale: number) => {
+    const out = await runAnalysis("nonlinear-regression", table(scale), { model: "line", interpolate: true });
+    if ("error" in out) throw new Error(out.error);
+    return out.interpolated?.[0];
+  };
+  const ordinary = await interpolate(1);
+  const small = await interpolate(1e-10);
+  for (const key of ["x", "low", "high"] as const) {
+    const a = ordinary?.[key];
+    const b = small?.[key];
+    ok(a != null && b != null && Math.abs(a - b / 1e-10) < 5e-5, `Expected ${key} = ${a} at ordinary scale, got ${b}`);
+  }
+});
+
 check("R2-62: AICc counts the residual variance; tight-range interpolation keeps its CIs; multi-Y centered polynomials centre per set", async () => {
   // (1) AICc uses k = p + 1, matching AIC(m) — in the enzyme derived row
   // and in the comparison R code.
@@ -42029,6 +42062,37 @@ check("sigmoid audit: replicates cannot replace distinct dose levels", async () 
     ]),
   }, raw);
   ok(!("error" in estimable), JSON.stringify(estimable));
+});
+
+check("Prism fit closeout: unfinished archived fits are disclosed while the data can refit", async () => {
+  const path = new URL("./testdata/prism/prism11-nonlinear-duplicate-y.prism", import.meta.url);
+  const zip = await JSZip.loadAsync(readFileSync(path));
+  const doc = JSON.parse(await zip.file("document.json")!.async("string"));
+  const [uid] = doc.sheets.analyses;
+  const sheet = JSON.parse(await zip.file(`analyses/${uid}/sheet.json`)!.async("string"));
+  const parametersPath = `analyses/${uid}/parameters.json`;
+  const parameters = JSON.parse(await zip.file(parametersPath)!.async("string"));
+  parameters.content.modelComparison = { type: "CONSTRAINED_PARAMETER", modelToCompare: parameters.content.model };
+  zip.file(parametersPath, JSON.stringify(parameters));
+  zip.file(`analyses/${uid}/results.json`, JSON.stringify({ content: { models: {
+    first: { id: { col: sheet.inputDataSets[0], model: { name: "Model 1" } }, value: { status: "INTERRUPTED" } },
+    second: { id: { col: sheet.inputDataSets[0], model: { name: "Model 2" } }, value: { status: "NOT_CONVERGED" } },
+    unrelated: { id: { col: { uid: "other" }, model: { name: "Model 1" } }, value: { status: "NOT_CONVERGED" } },
+  } } }));
+  const { project, report, prismIndex } = await convertPrism(
+    await zip.generateAsync({ type: "uint8array" }), "unfinished-fits.prism",
+  );
+  const primary = project.nodes[prismIndex!.nonlinearNodesBySheetUid![uid][0]];
+  const alternate = project.nodes[prismIndex!.alternateNonlinearNodesBySheetUid![uid][0]];
+  const archiveWarnings = report.issues.filter((issue) => issue.message.includes("archived Prism fit"));
+  deepStrictEqual(archiveWarnings.map((issue) => issue.message), [
+    `Analysis “${primary.name}”: the archived Prism fit was interrupted.`,
+    `Analysis “${alternate.name}”: the archived Prism fit failed to converge.`,
+  ]);
+  const fit = await runAnalysis("nonlinear-regression", project.nodes[primary.parentId!].data!, primary.analysisParams);
+  if ("error" in fit) throw new Error(fit.error);
+  const slope = fit.coefficients?.find((coef) => coef.term === "Slope")?.estimate;
+  ok(slope != null && Math.abs(slope - 2.086) < 0.001);
 });
 
 check("sigmoid audit: Prism fit restores replicate means and the fitted X range", async () => {
