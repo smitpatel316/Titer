@@ -19850,6 +19850,17 @@ check("seq 323 unstable-parameter detection on hand-built Hessians", () => {
   );
 });
 
+check("fit diagnostic scaling: condition numbers survive extreme Hessian units", () => {
+  const terms = ["A", "B"];
+  for (const scale of [1e-250, 1, 1e308]) {
+    const hessian = [[scale, 0.9 * scale], [0.9 * scale, scale]];
+    const result = identifyUnstableParameters(hessian, terms);
+    ok(Math.abs(result.condition - 19) < 1e-10, `Unexpected condition number at scale ${scale}: ${result.condition}`);
+    deepStrictEqual(result.unstable, []);
+  }
+  deepStrictEqual(identifyUnstableParameters([[1e-250, 0.999999999e-250], [0.999999999e-250, 1e-250]], terms).unstable, ["A"]);
+});
+
 // Seq 323: the Hessian condition is computed on the fit itself — a
 // well-determined 4PL stays far below the threshold, while a one-phase decay
 // spanning 1e5 → 1 with 1/Y² weights trips it (its Y0 is determined only by
@@ -20124,6 +20135,18 @@ check("seq 387 dependency from the covariance matrix and Hessian", () => {
   deepStrictEqual(parameterDependencies([[1]], [mk(1)], null), [null]);
   deepStrictEqual(parameterDependencies([[1]], [mk(0)], 1), [null]);
   deepStrictEqual(parameterDependencies([[0]], [mk(1)], 1), [null]);
+});
+
+check("fit diagnostic scaling: dependency keeps finite ratios before squaring", () => {
+  const coefficient = (stdError: number): RegressionCoefficient => ({
+    term: "P", estimate: 1, stdError, t: null, p: null, low: null, high: null,
+  });
+  for (const se of [1e-220, 1e220]) {
+    const [dep] = parameterDependencies([[16]], [coefficient(se)], 2 * se);
+    strictEqual(dep, 0.75);
+  }
+  const [dep] = parameterDependencies([[16]], [coefficient(8e307)], 4e307);
+  ok(dep != null && Math.abs(dep - 0.984375) < 1e-12);
 });
 
 // Seq 387: FAQ 931's worked example — a one-phase exponential decay

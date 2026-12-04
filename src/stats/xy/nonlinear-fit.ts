@@ -2854,7 +2854,10 @@ export const UNSTABLE_CONDITION_THRESHOLD = 10 / Math.sqrt(Number.EPSILON);
  *  same order as `values`. */
 function jacobiEigh(a: number[][]): { values: number[]; vectors: number[][] } {
   const n = a.length;
-  const d = a.map((row) => [...row]);
+  // Only eigenvalue ratios and eigenvectors are used. A common scale
+  // keeps the norm and rotations representable even at extreme units.
+  const scale = a.reduce((max, row) => row.reduce((m, x) => Math.max(m, Math.abs(x)), max), 0) || 1;
+  const d = a.map((row) => row.map((x) => x / scale));
   const v: number[][] = a.map((row, i) => row.map((_, j) => (i === j ? 1 : 0)));
   const frob = Math.sqrt(d.flat().reduce((s, x) => s + x * x, 0));
   if (frob === 0) return { values: d.map(() => 0), vectors: v };
@@ -3007,11 +3010,24 @@ export function parameterDependencies(
   syx: number | null,
 ): (number | null)[] {
   if (hessian === null || syx == null || !Number.isFinite(syx) || syx <= 0) return coefficients.map(() => null);
+  const minNormal = 2 ** -1022;
   return coefficients.map((c, i) => {
     const se = c.stdError;
     const hh = hessian[i]?.[i];
     if (se == null || !Number.isFinite(se) || se <= 0 || hh == null || !Number.isFinite(hh) || hh <= 0) return null;
-    return Math.min(1, Math.max(0, 1 - (syx * syx) / (se * se * hh)));
+    const residualVariance = syx * syx;
+    const parameterVariance = se * se;
+    const weightedVariance = parameterVariance * hh;
+    if (residualVariance >= minNormal && parameterVariance >= minNormal && weightedVariance >= minNormal &&
+        Number.isFinite(residualVariance) && Number.isFinite(weightedVariance)) {
+      return Math.min(1, Math.max(0, 1 - residualVariance / weightedVariance));
+    }
+    // The square can overflow or underflow even when the ratio is finite.
+    const scaledError = se * Math.sqrt(hh);
+    const ratio = scaledError >= minNormal && Number.isFinite(scaledError)
+      ? syx / scaledError
+      : Math.exp(Math.log(syx) - Math.log(se) - 0.5 * Math.log(hh));
+    return Math.max(0, 1 - ratio ** 2);
   });
 }
 

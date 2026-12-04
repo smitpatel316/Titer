@@ -282,6 +282,23 @@ at every X leaves the rate undefined, and a response that differs only at
 the earliest X has no finite least-squares minimum with a free initial
 response and an unbounded rate.
 
+### Difficult-fit diagnostics recheck
+
+The Hessian condition calculation now preserves the same condition number
+and unstable-parameter flags when all finite entries are rescaled. The
+regressions cover well-conditioned entries scaled by `1e-250` and `1e308`
+and a near-singular pair scaled by `1e-250`. When the intermediate variances would underflow or overflow, the parameter
+dependency calculation forms the residual-to-standard-error ratio first.
+The regressions include standard errors and residual scales whose squares
+underflow or overflow.
+
+An independent centered-coordinate sigmoid fit matched the saved residual
+sum of squares for 15 of the 22 remaining sigmoid fits with complete saved
+coefficients. All 15 exceeded Titer's instability threshold in the
+parameters of the imported model. The solver continues to report the 25
+remaining sigmoid fit errors.
+
+
 
 ### Suite totals after (g)
 
