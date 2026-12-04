@@ -110,6 +110,15 @@ export function createTauriTerminalTransport(): TerminalTransport {
   const window = getCurrentWebviewWindow();
   return {
     async spawn(cwd: string): Promise<TerminalSessionInfo> {
+      // A new spawn answers with a new id — until it does, no id is
+      // current, so a previous session's reader draining (or its exit
+      // watcher firing after a Restart kill) cannot land on the fresh
+      // shell (cycle 78: the old id stayed current across the spawn, so
+      // the killed shell's exit event wrote a stale "Exited with code N"
+      // banner onto the live shell). A reattach to a still-live session
+      // loses at most one invoke round-trip of output; the panel never
+      // reattaches without a kill first.
+      currentId = null;
       const info = await invoke<TerminalSessionInfo>("terminal_spawn", { cwd });
       currentId = info.id;
       return info;
@@ -127,7 +136,7 @@ export function createTauriTerminalTransport(): TerminalTransport {
       let unlisten: (() => void) | null = null;
       void window
         .listen<TerminalOutputPayload>(TERMINAL_OUTPUT_EVENT, (event) => {
-          if (currentId === null || event.payload.id === currentId) handler(event.payload.data);
+          if (isCurrentTerminalEvent(currentId, event.payload.id)) handler(event.payload.data);
         })
         .then((off) => void (unlisten = off));
       return () => void unlisten?.();
@@ -136,12 +145,20 @@ export function createTauriTerminalTransport(): TerminalTransport {
       let unlisten: (() => void) | null = null;
       void window
         .listen<TerminalExitPayload>(TERMINAL_EXITED_EVENT, (event) => {
-          if (currentId === null || event.payload.id === currentId) handler(event.payload.code);
+          if (isCurrentTerminalEvent(currentId, event.payload.id)) handler(event.payload.code);
         })
         .then((off) => void (unlisten = off));
       return () => void unlisten?.();
     },
   };
+}
+
+/** Whether a terminal event belongs to the live session: only once a spawn
+ *  has answered with an id, and only for that id. Events arriving before
+ *  the spawn answers — a previous session's reader draining after a
+ *  restart — are dropped, never shown on the fresh shell. */
+export function isCurrentTerminalEvent(currentId: number | null, eventId: number): boolean {
+  return currentId !== null && eventId === currentId;
 }
 
 /**
