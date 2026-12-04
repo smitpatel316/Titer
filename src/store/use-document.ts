@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useProjectStore, type ProjectNode } from "./use-project-store";
+import { useProjectStore, duplicateProjectTab, type ProjectNode } from "./use-project-store";
 import { parseProjectFile, parseProjectText, serializeProjectFile, PROJECT_FILE_EXTENSION, type ProjectFilePayload } from "../lib/project-file";
 import { extractFamily } from "../lib/family";
 import {
@@ -1111,6 +1111,61 @@ export function useDocument() {
       );
       return false;
     }
+  };
+
+  // ── File ▸ Duplicate (B9, Prism Mac) ─────────────────────────────────
+  // Prism Mac's File ▸ Duplicate (Shift-Command-S) makes a copy of the
+  // file — which you can name — and leaves both files open, so you can
+  // edit the copy while the original stays alone. The old Titer item only
+  // cloned the project into a new tab in memory: no file was ever written,
+  // so closing the tab without saving lost the copy. This writes the copy
+  // to disk first (same picker default as Save a Copy), then opens it in
+  // a new tab; the original tab is untouched (path, dirty flag, revision).
+  // A cancel, or a failed write, leaves no tab behind — the blank tab
+  // opened first is closed again, as a failed open does (openInNewTab).
+  const duplicateProject = async (): Promise<boolean> => {
+    const { activeTabId: sourceTabId, filePath } = latest.current;
+    const source = latest.current.getTabState(sourceTabId);
+    if (!source) return false;
+    const tabId = latest.current.openTab();
+    const copy = duplicateProjectTab(source, tabId);
+    const target = await native.pickSavePath(
+      "Duplicate",
+      filePath ? `${fileTitle(filePath)} copy.${PROJECT_FILE_EXTENSION}` : `${untitled} copy.${PROJECT_FILE_EXTENSION}`,
+      "Titer Project",
+      PROJECT_FILE_EXTENSION,
+      defaultSaveFolder("projects", ""),
+    );
+    if (!target) {
+      latest.current.closeTab(tabId);
+      return false;
+    }
+    try {
+      await native.writeFile(target, serializeProjectFile(copy));
+    } catch (err) {
+      await native.alert(
+        "Couldn't Duplicate Project",
+        `“${fileName(target)}” couldn't be saved there (${err}). Try another folder.`,
+        "error",
+      );
+      latest.current.closeTab(tabId);
+      return false;
+    }
+    addRecent({ kind: "local", path: target });
+    latest.current.loadProjectIntoTab(tabId, {
+      nodes: copy.nodes,
+      rootOrder: copy.rootOrder,
+      childOrder: copy.childOrder,
+      activeNodeId: copy.activeNodeId,
+      ...(copy.projectName ? { projectName: copy.projectName } : {}),
+      ...(copy.scripts?.length ? { scripts: copy.scripts } : {}),
+      ...(copy.savedLayouts?.length ? { savedLayouts: copy.savedLayouts } : {}),
+      ...(copy.fileUnknowns ? { fileUnknowns: copy.fileUnknowns } : {}),
+      ...(copy.projectUnknowns ? { projectUnknowns: copy.projectUnknowns } : {}),
+      filePath: target,
+      edited: false,
+    });
+    return true;
   };
 
   const saveFamilyAs = async (): Promise<boolean> => {
@@ -3583,6 +3638,7 @@ export function useDocument() {
     save,
     saveToPath,
     saveCopy,
+    duplicateProject,
     saveFamilyAs,
     renameProject,
     moveProject,
