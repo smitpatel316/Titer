@@ -14,7 +14,7 @@ import type {
   PValueStackParams,
 } from "../types";
 import { isFdrPValueMethod, P_VALUE_STACK_METHODS, pValueAlphaError, routQError } from "../types";
-import { adjustPValues } from "./base";
+import { adjustBkyQValues, adjustPValues } from "./base";
 import { qnorm } from "../../lib/normal";
 import { logGamma } from "../../lib/student-t";
 
@@ -150,33 +150,27 @@ export function bkyTrueNullEstimate(ps: (number | null)[], q: number): number {
   return m - bhAdjusted(ps).filter((v) => v != null && v <= qPrime).length;
 }
 
-/** Benjamini–Krieger–Yekutieli q values, in the order given: the stage-2 BH
- *  q values with m replaced by the estimated m₀ and the level rescaled —
- *  min over j ≥ i of (1+q)·m₀·p_(j)/j, capped at 1 — so a q value ≤ q marks
- *  exactly the stage-2 BH rejections at level q′·m/m₀. When m₀ = 0 (the
- *  stage-1 run rejected everything) every q value is 0. */
-function bkyAdjusted(ps: (number | null)[], q: number): (number | null)[] {
-  const m0 = bkyTrueNullEstimate(ps, q);
-  if (m0 === 0) return ps.map((p) => (p == null ? null : 0));
-  const indexed = ps.map((p, i) => [p, i] as const).filter(([p]) => p != null);
-  const sorted = [...indexed].sort((a, b) => a[0]! - b[0]!);
-  const out: (number | null)[] = ps.map(() => null);
-  let runningMin = Infinity;
-  for (let k = sorted.length - 1; k >= 0; k--) {
-    const [p, i] = sorted[k];
-    runningMin = Math.min(runningMin, ((1 + q) * m0 * p!) / (k + 1));
-    out[i] = Math.min(1, runningMin);
-  }
-  return ps.map((p, i) => (p == null ? null : out[i]));
+/** Benjamini–Krieger–Yekutieli q values, in the order given: the shared
+ *  inversion of the two-stage procedure (`adjustBkyQValues` in `./base`) —
+ *  the smallest level Q at which the procedure rejects the hypothesis. A
+ *  q-value does not depend on the level it is compared against, so there
+ *  is no Q parameter here (the old form returned (1+q)·m₀·p/j, which
+ *  changed with the chosen q and was not a q-value). When every P is a
+ *  discovery the q-values are still the inversion's — never forced to 0. */
+function bkyAdjusted(ps: (number | null)[]): (number | null)[] {
+  return adjustBkyQValues(ps);
 }
 
 /** Adjusted P values (FWER methods) or q values (FDR methods) for a stack of
- *  raw P values, in the order given. `q` is the FDR level as a fraction
- *  (BKY only — the other methods ignore it). Nulls pass through. */
+ *  raw P values, in the order given. `q` is the FDR level as a fraction —
+ *  kept in the signature for the callers that pass it, but no method's
+ *  values depend on it (a BKY q-value is defined without a level). Nulls
+ *  pass through. */
 export function adjustStackPValues(
   ps: (number | null)[],
   method: PValueStackMethod,
-  q = 0.05,
+  // Unused: see the docstring above.
+  _q = 0.05,
 ): (number | null)[] {
   // m is the count of non-null P values (R's p.adjust drops NAs).
   const m = ps.filter((p) => p != null).length;
@@ -192,7 +186,7 @@ export function adjustStackPValues(
     case "bh":
       return bhAdjusted(ps);
     case "bky":
-      return bkyAdjusted(ps, q);
+      return bkyAdjusted(ps);
     case "by": {
       const c = Array.from({ length: m }, (_, i) => 1 / (i + 1)).reduce((a, b) => a + b, 0);
       return bhAdjusted(ps).map((v) => (v == null ? null : Math.min(1, v * c)));
