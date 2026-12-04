@@ -60795,11 +60795,33 @@ check(
     }
     // An object literal as the first expression inside a template
     // interpolation is an object, not a block, so its `/` is division.
-    const interpHits = scanPluginJsCode("const m = `${ {a:1} / 2 }`; const f = eval(code);", "index.js", ["read-table"]);
-    ok(
-      interpHits.some((f) => f.severity === "error" && f.pattern.includes("eval")),
-      "eval() after an object-literal division inside ${...} must still trip",
-    );
+    // The `"a/b"` string is load-bearing: without it the payload trips
+    // whether or not the `{` is misclassified, so the pin would be
+    // vacuous — with it, a misclassified `{` lets scanRegex swallow
+    // through the `/` in the string and hide the real eval() to EOF.
+    for (const code of [
+      'const m = `${ {a:1} / 2 }`; const s = "a/b"; const f = eval(code);',
+      'const m = `${{a:1} / 2}`; const s = "a/b"; const f = eval(code);',
+    ]) {
+      const hits = scanPluginJsCode(code, "index.js", ["read-table"]);
+      ok(
+        hits.some((f) => f.severity === "error" && f.pattern.includes("eval")),
+        `${code} must still trip: the / after the object literal inside \${...} is division, not a regex`,
+      );
+    }
+    // Controls: the same tail after other object-literal spellings and
+    // after a plain division inside `${...}` must still trip too.
+    for (const code of [
+      'a >= {b:1} / 2; const s = "a/b"; const f = eval(code);',
+      'typeof {a:1} / 2; const s = "a/b"; const f = eval(code);',
+      'const m = `${ 1 / 2 }`; const s = "a/b"; const f = eval(code);',
+    ]) {
+      const hits = scanPluginJsCode(code, "index.js", ["read-table"]);
+      ok(
+        hits.some((f) => f.severity === "error" && f.pattern.includes("eval")),
+        `${code} must still trip`,
+      );
+    }
     // Controls: the `/` after an object literal is still division
     // (a comment after it is still a comment, a string after it is
     // still blanked), and a string after a regex-after-block is too.
