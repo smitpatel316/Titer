@@ -916,9 +916,17 @@ impl McpState {
             // run publishes — is inherent to a (project, analysis)-keyed
             // tombstone: the claim is the last point the queue can tell
             // the new run from the old one, and the new run's own
-            // publish overwrites anything that lands there.)
-            if let Some(analysis_id) = &job.analysis_id {
-                inner.cancelled_results.remove(&(job.project_id.clone(), analysis_id.clone()));
+            // publish overwrites anything that lands there.) Only a
+            // run-analysis claim re-arms: a non-run job (freeze/paint/
+            // set-params) for the same analysis must leave the tombstone
+            // armed, mirroring `cancel_job`, which only tombstones
+            // run-analysis jobs — otherwise the claim would let a stale
+            // publish from the cancelled run through as the analysis's
+            // result (sweep-77).
+            if job.action == "run-analysis" {
+                if let Some(analysis_id) = &job.analysis_id {
+                    inner.cancelled_results.remove(&(job.project_id.clone(), analysis_id.clone()));
+                }
             }
             if let Some(stored) = inner.jobs.get_mut(&job.job_id) {
                 stored.status = JobStatus::Running;
@@ -14874,6 +14882,45 @@ mod tests {
         // And a claimed-then-cancelled fresh run re-tombstones.
         state.cancel_job(&rerun.job_id).expect("cancel rerun");
         assert!(state.lock().cancelled_results.contains(&key), "cancelling the claimed rerun must re-tombstone the pair");
+        // sweep-77: claiming a NON-run job for the same analysis must
+        // NOT re-arm publishing — only a run-analysis claim clears the
+        // tombstone, mirroring `cancel_job`, which only tombstones
+        // run-analysis jobs. Pre-fix FAIL: the freeze claim cleared it,
+        // so a late `mcp_publish_result` from the cancelled run landing
+        // after the claim passed the `:3150` check and was stored as
+        // a1's result. Post-fix PASS: the tombstone survives the
+        // freeze claim, and a fresh run claim afterwards still re-arms.
+        let freeze = state
+            .enqueue_job(
+                "project-1",
+                "freeze-analysis",
+                json!({ "analysis_id": "a1", "frozen": true }),
+                json!({ "analysis_id": "a1" }),
+            )
+            .expect("enqueue freeze");
+        let taken = state.take_jobs("project-1");
+        assert_eq!(taken.len(), 1, "only the freeze job is claimable");
+        assert_eq!(taken[0].job_id, freeze.job_id);
+        assert!(
+            state.lock().cancelled_results.contains(&key),
+            "claiming a freeze-analysis job must leave the tombstone armed"
+        );
+        // And a fresh run claim after the freeze still re-arms.
+        let rerun2 = state
+            .enqueue_job(
+                "project-1",
+                "run-analysis",
+                json!({ "analysis_id": "a1" }),
+                json!({ "analysis_id": "a1", "analysis_type": "anova" }),
+            )
+            .expect("re-enqueue 2");
+        let taken = state.take_jobs("project-1");
+        assert_eq!(taken.len(), 1, "only the fresh run is claimable");
+        assert_eq!(taken[0].job_id, rerun2.job_id);
+        assert!(
+            !state.lock().cancelled_results.contains(&key),
+            "claiming the fresh run must still re-arm publishing after a non-run claim"
+        );
     }
 
     #[test]
