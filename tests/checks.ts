@@ -71825,6 +71825,100 @@ check("terminal: human-driven only — no MCP tool or AI-chat path references a 
   ok(!panel.includes("titer_run_script"), "the panel is not wired to titer_run_script");
 });
 
+// ── 2.0.22: `titer` command tool (follow-up, after the terminal) ──────────
+// The app binary is its own command tool, via the Tauri CLI plugin
+// (clap-based): `titer open` / `convert` / `export`, plus `--version` /
+// `--help` that print and exit 0 without opening a GUI. The plugin's
+// `plugins.cli` config in tauri.conf.json is the one source of truth for
+// the surface — the hand-rolled argv parsing it replaces
+// (`cli_project_files` / `open_cli_args`) is gone, so a bad path errors
+// instead of being silently skipped. The live behaviour (exit codes,
+// exact output, the convert round-trip) is proved by the Rust unit
+// tests in src-tauri/src/cli.rs and the Mac gate run of the built
+// binary; these pins lock the wiring and the validation rules.
+
+check("cli: the plugin is registered — Cargo.toml, plugins.cli config, cli:default permission", () => {
+  const cargo = readFileSync(fileURLToPath(new URL("../src-tauri/Cargo.toml", import.meta.url)), "utf8");
+  ok(cargo.includes('tauri-plugin-cli = "2"'), "Cargo.toml must register tauri-plugin-cli");
+  const conf = JSON.parse(readFileSync(fileURLToPath(new URL("../src-tauri/tauri.conf.json", import.meta.url)), "utf8")) as {
+    plugins?: { cli?: { description?: string; afterHelp?: string; args?: { name: string }[]; subcommands?: Record<string, { description?: string; args?: { name: string; takesValue?: boolean; multiple?: boolean; required?: boolean; index?: number; possibleValues?: string[] }[] }> } };
+  };
+  const cli = conf.plugins?.cli;
+  ok(cli, "tauri.conf.json must define plugins.cli");
+  ok(cli?.description?.includes("command line"), "the CLI config describes the command tool");
+  ok(cli?.afterHelp?.includes("Windows"), "the help text documents the Windows console limitation");
+  const sub = cli?.subcommands ?? {};
+  for (const name of ["open", "convert", "export"]) {
+    ok(sub[name], `plugins.cli must define the ${name} subcommand`);
+  }
+  const argNames = (args?: { name: string }[]) => (args ?? []).map((a) => a.name);
+  ok(argNames(sub.open?.args).includes("file"), "open takes a file argument");
+  ok(sub.open?.args?.find((a) => a.name === "file")?.multiple, "open accepts more than one file");
+  ok(sub.open?.args?.find((a) => a.name === "file")?.required, "open requires at least one file");
+  strictEqual(argNames(sub.convert?.args).join(","), "input,output", "convert takes input and output positionals");
+  ok(argNames(sub.export?.args).includes("project"), "export takes a project argument");
+  ok(argNames(sub.export?.args).includes("format"), "export takes a --format option");
+  ok(argNames(sub.export?.args).includes("table"), "export takes a --table option");
+  ok(argNames(sub.export?.args).includes("out"), "export takes an --out option");
+  strictEqual(sub.export?.args?.find((a) => a.name === "format")?.possibleValues?.join(","), "csv", "export --format only accepts csv today");
+  const caps = JSON.parse(readFileSync(fileURLToPath(new URL("../src-tauri/capabilities/default.json", import.meta.url)), "utf8")) as {
+    permissions?: string[];
+  };
+  ok(caps.permissions?.includes("cli:default"), "capabilities/default.json must grant cli:default");
+});
+
+check("cli: --version/--help print and exit 0 without a GUI — handled in setup before any window opens", () => {
+  const main = readFileSync(fileURLToPath(new URL("../src-tauri/src/main.rs", import.meta.url)), "utf8");
+  ok(main.includes(".plugin(tauri_plugin_cli::init())"), "main.rs must register the CLI plugin");
+  ok(main.includes("mod cli;"), "main.rs must declare the cli module");
+  ok(!main.includes("cli_project_files"), "the hand-rolled cli_project_files parser must be gone");
+  ok(!main.includes("open_cli_args"), "the hand-rolled open_cli_args path must be gone");
+  const setupCli = main.indexOf("cli::handle_cli(app.handle())");
+  ok(setupCli !== -1, "setup must dispatch the CLI first");
+  ok(setupCli < main.indexOf("restore_session(app.handle())"), "the CLI dispatch must run before restore_session opens any window");
+  const cli = readFileSync(fileURLToPath(new URL("../src-tauri/src/cli.rs", import.meta.url)), "utf8");
+  ok(cli.includes('arg_string(&matches, "help")'), "cli.rs must detect clap's help match");
+  ok(cli.includes('args.contains_key("version")'), "cli.rs must detect clap's version match");
+  ok(cli.includes("app.exit(0)"), "help/version must exit 0");
+  ok(cli.includes("CARGO_PKG_VERSION"), "the version printed comes from the crate version");
+});
+
+check("cli: open accepts .hlx and .pzt, rejects a missing file with a clear error", () => {
+  const cli = readFileSync(fileURLToPath(new URL("../src-tauri/src/cli.rs", import.meta.url)), "utf8");
+  ok(cli.includes("validate_open_path"), "open paths go through one validator");
+  ok(cli.includes('"hlx"'), "open accepts .hlx");
+  ok(cli.includes('"pzt"'), "open accepts .pzt");
+  ok(cli.includes("No file at"), "a missing file errors instead of being silently skipped");
+  ok(cli.includes("is not a .hlx or .pzt project file"), "an unsupported extension errors with the accepted list");
+  ok(cli.includes("Prism files"), "a Prism file is refused with the GUI import pointer, not opened as a project");
+});
+
+check("cli: convert round-trips a Titer project file, and refuses Prism formats with a clear error", () => {
+  const cli = readFileSync(fileURLToPath(new URL("../src-tauri/src/cli.rs", import.meta.url)), "utf8");
+  ok(cli.includes("fn convert_project_file"), "convert is one function in cli.rs");
+  ok(cli.includes('"app": "titer"') || cli.includes("\"app\""), "convert validates the file is a Titer project before copying");
+  ok(cli.includes("Cannot convert"), "a Prism file refused by convert says so plainly");
+  ok(cli.includes("Import Prism File"), "a Prism input is pointed at the GUI import");
+  ok(cli.includes("Save As"), "a Prism output is pointed at the GUI save");
+});
+
+check("cli: export writes one table as CSV, and names the tables when --table is missing or wrong", () => {
+  const cli = readFileSync(fileURLToPath(new URL("../src-tauri/src/cli.rs", import.meta.url)), "utf8");
+  ok(cli.includes("fn export_project_csv"), "export is one function in cli.rs");
+  ok(cli.includes("fn csv_escape"), "CSV output escapes fields by one rule");
+  ok(cli.includes("pick one with --table"), "several tables without --table lists them instead of guessing");
+  ok(cli.includes("No table named"), "an unknown --table names the tables that exist");
+});
+
+check("cli: human-driven only — no MCP tool or AI-chat path references the CLI module", () => {
+  for (const file of ["../src-tauri/src/mcp.rs", "../src-tauri/src/ai_chat_tools.rs"]) {
+    const source = readFileSync(fileURLToPath(new URL(file, import.meta.url)), "utf8");
+    for (const name of ["handle_cli", "convert_project_file", "export_project_csv", "validate_open_path", "cli::"]) {
+      ok(!source.includes(name), `${file} must not reference ${name}`);
+    }
+  }
+});
+
 let failed = 0;
 // CHECK=<substring> runs only the matching checks (e.g. CHECK=FL-rebrand
 // for the rebrand regression check alone, without the full suite).

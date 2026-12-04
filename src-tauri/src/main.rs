@@ -66,6 +66,12 @@ mod ai_provider;
 // MCP tool, not callable from the AI chat.
 mod terminal;
 
+// The `titer` command tool (2.0.22, follow-up): the app binary's own CLI
+// via the Tauri CLI plugin — `open` / `convert` / `export`, `--version` /
+// `--help`. Human-driven only, like the terminal: no MCP tool, no AI-chat
+// path. See src-tauri/src/cli.rs.
+mod cli;
+
 // ── Project windows ──────────────────────────────────────────────────────
 
 /// A project file for a window to open once its page is ready. `untitled`: shown as a
@@ -578,31 +584,15 @@ fn save_session(app: &AppHandle) {
     }
 }
 
-/// The `.hlx` project files among the command-line arguments (`titer
-/// file.hlx`): flags and anything that isn't an existing `.hlx` file are
-/// skipped, and paths are canonicalized so the window's stored path is
-/// absolute. The first argument is the program itself and is skipped.
-fn cli_project_files(args: impl Iterator<Item = String>) -> Vec<String> {
-    args.skip(1)
-        .filter(|arg| !arg.starts_with('-'))
-        .filter_map(|arg| {
-            let path = fs::canonicalize(&arg).ok()?;
-            let hlx =
-                path.extension().and_then(|ext| ext.to_str()).map(str::to_ascii_lowercase);
-            (hlx.as_deref() == Some("hlx") && path.is_file())
-                .then(|| path.to_string_lossy().into_owned())
-        })
-        .collect()
-}
-
-/// Opens the `.hlx` files passed on the command line, like the Finder's
-/// Opened event on macOS (which has no Linux twin — the argv was silently
-/// ignored, Q-77). Before restore_session, so a file the last session also
-/// held is opened once (`open` dedupes by path) and no blank window is made
-/// when a file was given.
-fn open_cli_args(app: &AppHandle) {
-    for path in cli_project_files(std::env::args()) {
-        let _ = open(app, None, Opening { path, untitled: false });
+/// The `.hlx` / `.pzt` project files from the command line (already
+/// validated by the CLI plugin — see `cli::validate_open_path`): opens
+/// them like the Finder's Opened event on macOS (which has no Linux twin
+/// — the argv was silently ignored, Q-77). Before restore_session, so a
+/// file the last session also held is opened once (`open` dedupes by
+/// path) and no blank window is made when a file was given.
+fn open_cli_files(app: &AppHandle, files: Vec<String>) {
+    for path in files {
+        let _ = open(app, None, opening_for(&path));
     }
 }
 
@@ -2814,6 +2804,7 @@ fn r_ready(app: AppHandle, engine: State<REngine>) {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_cli::init())
         .plugin(
             // All project windows share one remembered frame, which the first one opens in.
             tauri_plugin_window_state::Builder::default()
@@ -2828,6 +2819,15 @@ fn main() {
         .manage(mcp::McpState::default())
         .manage(terminal::TerminalState::default())
         .setup(|app| {
+            // The `titer` command tool (2.0.22): `--help` / `--version`
+            // print and exit, `convert` / `export` run headless — all
+            // before any window opens. A CLI exit returns here, so no
+            // session restore or MCP autostart ever runs for it; a GUI
+            // launch carries the validated files to open below.
+            let cli_files = match cli::handle_cli(app.handle()) {
+                cli::CliDecision::Exit => return Ok(()),
+                cli::CliDecision::Launch(files) => files,
+            };
             // Opt-in anonymous error logging (seq 452): Rust panics are
             // appended to the local error log — local only, never sent
             // from the hook; the next launch's flush sends them if the
@@ -2842,7 +2842,7 @@ fn main() {
             }
             ask_before_quitting(app.handle());
             show_menu_pictures();
-            open_cli_args(app.handle());
+            open_cli_files(app.handle(), cli_files);
             restore_session(app.handle());
             // MCP autostart: if the user previously opted in (persisted
             // `mcp-opt-in.json` in <app_data>/mcp), start the local AI
@@ -3231,39 +3231,10 @@ mod tests {
     }
 
     // ── Q-77: files passed on the command line ───────────────────────────
-    #[test]
-    fn cli_project_files_picks_hlx_and_canonicalizes() {
-        let hlx = fixture("bom.hlx");
-        let found = cli_project_files(["titer".into(), hlx.to_string_lossy().into_owned()].into_iter());
-        assert_eq!(found.len(), 1, "one .hlx arg should be picked: {found:?}");
-        assert_eq!(found[0], fs::canonicalize(&hlx).unwrap().to_string_lossy(), "path should be absolute");
-    }
-
-    #[test]
-    fn cli_project_files_skips_flags_non_hlx_and_missing() {
-        let hlx = fixture("bom.hlx").to_string_lossy().into_owned();
-        let pzfx = fixture("column.pzfx").to_string_lossy().into_owned();
-        let missing = fixture("no-such-file.hlx").to_string_lossy().into_owned();
-        let found = cli_project_files(
-            ["titer".into(), "--verbose".into(), "-x".into(), pzfx, missing, hlx].into_iter(),
-        );
-        assert_eq!(found.len(), 1, "only the existing .hlx should survive: {found:?}");
-    }
-
-    #[test]
-    fn cli_project_files_accepts_uppercase_hlx() {
-        // The .HLX file must live in a per-test temp dir, never next to the
-        // shared fixture: on a case-insensitive FS (APFS) `bom.HLX` IS
-        // `bom.hlx`, so the old copy-then-remove in the fixtures dir
-        // truncated/deleted the shared fixture out from under parallel
-        // tests (Mac flake: 1–3 failures).
-        let dir = move_scratch_dir("cli-upper");
-        let upper = dir.join("bom.HLX");
-        fs::copy(fixture("bom.hlx"), &upper).expect("fixture copy");
-        let found = cli_project_files(["titer".into(), upper.to_string_lossy().into_owned()].into_iter());
-        let _ = fs::remove_dir_all(&dir);
-        assert_eq!(found.len(), 1, ".HLX should be accepted: {found:?}");
-    }
+    // The hand-rolled parser is gone (2.0.22: the CLI plugin owns argv
+    // now) — its coverage lives in cli.rs: validate_open_path accepts
+    // .hlx/.pzt (any case), canonicalizes, and errors on a missing file
+    // or a wrong extension instead of silently skipping it.
 
     // seq 297: File ▸ Rename… / Move To… — the shell's move_file: the file
     // lands at the new path with its bytes intact, the old path is gone, a

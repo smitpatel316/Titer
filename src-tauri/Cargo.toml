@@ -11,6 +11,10 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["macos-private-api"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-window-state = "2"
+# The `titer` command tool (2.0.22): clap-based CLI parsing for the app
+# binary — see `plugins.cli` in tauri.conf.json and src/cli.rs. Needs
+# Rust >= 1.94 (Mac 1.99.1, XPS 1.100.0).
+tauri-plugin-cli = "2"
 percent-encoding = "2"
 base64 = "0.22"
 serde = { version = "1", features = ["derive"] }

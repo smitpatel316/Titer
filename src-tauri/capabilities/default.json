@@ -10,6 +10,7 @@
     "core:window:allow-destroy",
     "core:window:allow-hide",
     "core:window:allow-set-focus",
-    "dialog:default"
+    "dialog:default",
+    "cli:default"
   ]
 }

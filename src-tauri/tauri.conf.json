@@ -113,5 +113,82 @@
         }
       }
     }
+  },
+  "plugins": {
+    "cli": {
+      "description": "Titer's command line tool: open projects, convert project files, and export tables without opening the app.",
+      "afterHelp": "Note: on Windows, production apps cannot write back to the calling console, so --help and --version output may not appear there; use the app's Help menu instead.",
+      "args": [
+        {
+          "name": "file",
+          "description": "A .hlx project or .pzt template to open (same as `titer open`)",
+          "index": 1,
+          "takesValue": true,
+          "multiple": true
+        }
+      ],
+      "subcommands": {
+        "open": {
+          "description": "Open .hlx projects and .pzt templates in the app",
+          "args": [
+            {
+              "name": "file",
+              "description": "The .hlx project or .pzt template to open",
+              "index": 1,
+              "takesValue": true,
+              "multiple": true,
+              "required": true
+            }
+          ]
+        },
+        "convert": {
+          "description": "Convert a Titer project file between .hlx and .pzt",
+          "args": [
+            {
+              "name": "input",
+              "description": "The .hlx project or .pzt template to convert",
+              "index": 1,
+              "takesValue": true,
+              "required": true
+            },
+            {
+              "name": "output",
+              "description": "The .hlx project or .pzt template to write",
+              "index": 2,
+              "takesValue": true,
+              "required": true
+            }
+          ]
+        },
+        "export": {
+          "description": "Export one table of a Titer project file as CSV",
+          "args": [
+            {
+              "name": "project",
+              "description": "The .hlx project or .pzt template to export from",
+              "index": 1,
+              "takesValue": true,
+              "required": true
+            },
+            {
+              "name": "format",
+              "description": "The export format (csv only today)",
+              "takesValue": true,
+              "possibleValues": ["csv"]
+            },
+            {
+              "name": "table",
+              "description": "The table to export (required when the project has more than one)",
+              "takesValue": true
+            },
+            {
+              "name": "out",
+              "description": "Write the CSV to this file instead of printing it",
+              "takesValue": true
+            }
+          ]
+        }
+      }
+    }
   }
 }
