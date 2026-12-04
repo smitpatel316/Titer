@@ -443,6 +443,12 @@ mod tests {
         let mut cmd = CommandBuilder::new("echo");
         cmd.arg("hello-terminal");
         let mut child = pair.slave.spawn_command(cmd).expect("spawn echo");
+        // Drop our slave handle before reading: the child holds its own
+        // copy, and the master only sees EOF once every slave fd is
+        // closed. Without this the read below blocks forever on Linux,
+        // where the master never returns EOF/EIO while this process
+        // still holds the slave open.
+        drop(pair.slave);
         let mut reader = pair.master.try_clone_reader().expect("clone reader");
         let mut buf = [0u8; 256];
         let mut out = Vec::new();
