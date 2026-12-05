@@ -489,6 +489,31 @@ mod tests {
     }
 
     #[test]
+    fn stream_error_names_the_provider_cause() {
+        // Smit's Dec 5, 2026 case: OpenAI `gpt-6-luna`, prompt asked to
+        // list tools + analyze the open project; the reply died
+        // mid-stream with zero assistant text and the UI showed only
+        // the bare fallback "The provider interrupted the reply." The
+        // surfaced text must name the provider's own cause instead.
+        // (genai's OpenAI streamer unwraps the SSE `{"error": ...}`
+        // event, so the ChatResponse body is the inner error object.)
+        let model = ModelIden::new(AdapterKind::OpenAI, "gpt-6-luna");
+        let err = genai::Error::ChatResponse {
+            model_iden: model,
+            body: serde_json::json!({
+                "message": "The model `gpt-6-luna` does not exist.",
+                "type": "invalid_request_error",
+                "code": "model_not_found",
+            }),
+        };
+        let message = provider_error_message(&err, "The provider interrupted the reply.");
+        assert!(
+            message.contains("gpt-6-luna"),
+            "a mid-stream error must name the provider's cause, got: {message}"
+        );
+    }
+
+    #[test]
     fn custom_endpoint_validation_rejects_unsafe_urls_and_normalizes() {
         // Accepted, normalized to a trailing slash.
         assert_eq!(

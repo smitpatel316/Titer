@@ -70340,8 +70340,12 @@ class MockAiTransport implements AiChatTransport {
   tagList: string[] = ["llama3.2:latest"];
   capabilities: Record<string, string[]> = { "llama3.2:latest": ["completion"] };
   showThrows: string[] = [];
-  chatBehavior: "stream" | "error" | "never" | "empty" | "tool-only" = "stream";
+  chatBehavior: "stream" | "error" | "never" | "empty" | "tool-only" | "stream-error" = "stream";
   chatError = "The local model could not be reached.";
+  /** A mid-stream interruption that names its cause, as the backend
+   *  reports it after the Dec 5, 2026 fix (Smit's gpt-6-luna case):
+   *  the fixed fallback plus the provider's own error detail. */
+  streamError = "The provider interrupted the reply. (The model `gpt-6-luna` does not exist.)";
   confirmedTools: { requestId: string; toolCallId: string; approved: boolean }[] = [];
   lastChatModel: string | null = null;
   lastChatMessages: ChatMessage[] | null = null;
@@ -70394,6 +70398,11 @@ class MockAiTransport implements AiChatTransport {
       events.onToolCall({ id: "c1", name: "titer_list_projects", summary: "List projects" });
       events.onToolResult({ id: "c1", ok: true, summary: "3 projects" });
       events.onDone();
+    } else if (this.chatBehavior === "stream-error") {
+      // The provider interrupted the reply mid-stream, after some
+      // text arrived — Smit's Dec 5, 2026 gpt-6-luna case.
+      events.onChunk("Hello");
+      events.onError(this.streamError);
     }
     // "never": the stream stays open until stop() is called.
     return {
@@ -70699,6 +70708,23 @@ check("ai-chat empty reply: a tool-call-only reply still completes without an er
   strictEqual(snap.messages.length, 2);
   strictEqual(snap.messages[1].toolCalls?.length, 1);
   strictEqual(snap.messages[1].toolCalls?.[0].status, "done");
+});
+
+check("ai-chat stream error: a reply interrupted mid-stream surfaces the provider's cause, not just the fixed fallback", async () => {
+  const transport = new MockAiTransport();
+  transport.chatBehavior = "stream-error";
+  const session = await connectMock(transport);
+  await session.send("List the tools and analyze the project.");
+  const snap = session.getSnapshot();
+  strictEqual(snap.pending, false);
+  ok(snap.error !== null, "an interrupted reply sets an error");
+  ok(
+    snap.error.includes("gpt-6-luna"),
+    `the error names the provider's cause instead of only the fixed fallback, got: ${snap.error}`,
+  );
+  // Text that arrived before the interruption is kept, not dropped.
+  strictEqual(snap.messages.length, 2);
+  strictEqual(snap.messages[1].content, "Hello");
 });
 
 check("seq 462 hosted chat requires consent and never forwards another provider or project’s conversation", async () => {
