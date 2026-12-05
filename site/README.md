@@ -7,8 +7,9 @@ It is the source of truth for the live site.
 
 1. Edit `index.html` directly. It is a single static file (no build step).
    Since Dec 4, 2026 (Codex's "Simplify the Titer website for scientists",
-   main `670bb9f6`) it carries no embedded screenshots — 190 KB, no `<img>`
-   at all — and loads its fonts from Google Fonts. Per-file SHA-256 values
+   main `670bb9f6`) its two screenshots are small embedded webp images
+   (hero + figure, ~105 KB together) — 190 KB total, no external image
+   files — and it loads its fonts from Google Fonts. Per-file SHA-256 values
    are NOT shown on the page itself; the page links to the GitHub release
    ("Release notes and checksums") where they live.
 2. Deploy from this file — do NOT deploy from the old local versioned dirs
