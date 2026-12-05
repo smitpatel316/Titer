@@ -210,8 +210,7 @@ export function PluginIsolationWebview({ session, host }: { session: PluginWebvi
   }, []);
 
   return (
-    <div className="flex h-full flex-col gap-2">
-      <PluginIsolationNotice pluginName={session.pluginName} />
+    <div className="flex h-full flex-col">
       {frameState === "error" ? (
         <div role="alert" className="flex flex-col gap-2 rounded-md bg-control p-3">
           <p className="text-regular text-red-600">{frameError ?? "The plugin panel did not start."}</p>

@@ -28,7 +28,7 @@ import type { MarketplaceStore } from "../marketplace/store";
 import { buildPluginHostRouterFor, type PluginHostDeps, type PluginHostIdentity } from "./plugin-host";
 import type { PluginDispatchFn } from "./host-import";
 import { getPluginWebview, type PluginHostHandler } from "./isolation";
-import { PluginIsolationWebview } from "./isolation-view";
+import { PluginIsolationNotice, PluginIsolationWebview } from "./isolation-view";
 
 /** Resolve a table from the live store: the named table, or the active
  *  one when no id is given. Throws plainly when there is no table. */
@@ -231,8 +231,17 @@ export function PluginPanelDialog(): React.JSX.Element {
     <Dialog
       open={open}
       onClose={closeSelector}
+      dismissLabel="Close"
       title={record?.manifest.name ?? "Plugin panel"}
       description={record?.manifest.description}
+      start={session && (
+        <details className="max-w-[min(290px,100%)] text-small text-secondary">
+          <summary className="w-fit cursor-pointer rounded-sm py-1.5 hover:text-primary">Plugin safety</summary>
+          <div className="pt-1">
+            <PluginIsolationNotice />
+          </div>
+        </details>
+      )}
     >
       {loadError !== null ? (
         <p className="text-regular text-secondary">Could not load the plugin store: {loadError}</p>
@@ -248,7 +257,7 @@ export function PluginPanelDialog(): React.JSX.Element {
           and re-enable it from the marketplace to start the panel.
         </p>
       ) : (
-        <div className="h-[480px]">
+        <div className="h-[min(352px,60vh)]">
           <PluginIsolationWebview session={session} host={router} />
         </div>
       )}

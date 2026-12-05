@@ -65241,6 +65241,16 @@ check("plugin-isolation-r2 strictmode+csp: view owns no teardown; frame is a bun
   );
 });
 
+check("plugin panel keeps safety details in the dialog footer and caps frame height", () => {
+  const dialog = readFileSync("src/plugins/plugin-host-view.tsx", "utf8");
+  const frame = readFileSync("src/plugins/isolation-view.tsx", "utf8");
+  ok(/start=\{[\s\S]*?<details[\s\S]*?<summary[^>]*>Plugin safety<\/summary>[\s\S]*?<PluginIsolationNotice\b/.test(dialog),
+    "the footer must offer the full safety notice on demand");
+  ok(!frame.includes("<PluginIsolationNotice"), "the notice must not take space from the plugin frame");
+  ok(dialog.includes('dismissLabel="Close"'), "the dismissal label should describe closing the panel");
+  ok(/h-\[min\(\d+px,\d+vh\)\]/.test(dialog), "short windows need a viewport-relative height limit");
+});
+
 // ── TITER-598: plugin panel never renders — inline the bootstrap ──
 // On released Mac 2.0.11 the LabForge iframe mounted but stayed blank:
 // macOS WebKit blocks the external bootstrap — the sandboxed frame has
