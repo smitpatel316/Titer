@@ -6,6 +6,7 @@ import { AiChatProvider } from "./store/use-ai-chat";
 import { AppShell } from "./components/app-shell";
 import { connectR } from "./stats/webr";
 import { accentColor, cancelR, evalR, isNative, onEngineReset, onFocusChange, setSpinner } from "./native";
+import { detectTerminalPlatform } from "./lib/terminal";
 import { checkForUpdatesDaily } from "./updates";
 import { installErrorCapture, startStartupErrorFlush } from "./lib/error-log";
 import { getMarketplaceStore } from "./marketplace/wiring";
@@ -16,6 +17,11 @@ import "./styles.css";
 const syncAccent = () =>
   void accentColor().then((color) => color && document.documentElement.style.setProperty("--accent", color));
 onFocusChange((focused) => focused && syncAccent());
+
+// The OS on <html>: Windows gets an opaque page background (styles.css),
+// since it has no vibrancy backdrop for the translucent --bg to sit over.
+// Same best-effort UA check the terminal uses; harmless in a plain browser.
+document.documentElement.dataset.os = detectTerminalPlatform();
 
 // Analyses run in the app's one R, in the engine window (engine.ts). In a plain
 // browser (`npm run web`), this page starts its own R at the first analysis.
