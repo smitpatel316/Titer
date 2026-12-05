@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Titer usage dashboard</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --background: #fbfbf9;
+        --surface: #fff;
+        --ink: #17201e;
+        --muted: #45524e;
+        --border: #d7e1dd;
+        --accent: #0d655b;
+        --download: #485e9b;
+        --tint: #e7f1ef;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --background: #0c1211;
+          --surface: #131c1a;
+          --ink: #e8efec;
+          --muted: #a9bab4;
+          --border: #31413d;
+          --accent: #85d6c7;
+          --download: #aabaf7;
+          --tint: #16302c;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--background);
+        color: var(--ink);
+        font: 1rem/1.5 system-ui, sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      main { width: min(100% - 2rem, 64rem); margin: 0 auto; padding: 3rem 0; }
+      h1, h2, p { margin: 0; }
+      h1 { font: 500 clamp(2.5rem, 7vw, 4rem)/1.05 Georgia, serif; letter-spacing: -.045em; }
+      h2 { font-size: 1.15rem; font-weight: 650; }
+      a { color: var(--accent); text-underline-offset: .2em; }
+      .header, .section-heading, .legend {
+        display: flex;
+        align-items: start;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: .75rem 1.25rem;
+      }
+      .header { padding-bottom: 1.5rem; border-bottom: 1px solid var(--border); }
+      .meta, .note, .status, caption { color: var(--muted); font-size: .875rem; }
+      .meta, .note { margin-top: .45rem; }
+      .status { margin: 1rem 0; }
+      section { margin: 1.5rem 0; }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+        gap: .65rem;
+        margin: .85rem 0;
+      }
+      .card, .chart, .file-panel {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: .75rem;
+        padding: 1rem;
+      }
+      .card dd { margin: 0; }
+      .card strong { display: block; margin: .3rem 0; font-size: 1.8rem; line-height: 1.2; }
+      .chart { margin-top: .85rem; }
+      .legend { justify-content: start; font-size: .875rem; margin-bottom: .75rem; }
+      .legend span::before {
+        content: "";
+        display: inline-block;
+        width: .7rem;
+        height: .7rem;
+        margin-inline-end: .45rem;
+        border-radius: 2px;
+        background: var(--accent);
+      }
+      .legend .download::before { background: var(--download); }
+      .plot { display: flex; gap: .5rem; }
+      .axis, .bars { height: 9.5rem; }
+      .axis { display: flex; flex-direction: column; justify-content: space-between; color: var(--muted); font-size: .75rem; }
+      .plot-data { flex: 1; min-width: 0; }
+      .bars {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr);
+        border-block: 1px solid var(--border);
+        background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat;
+      }
+      .bar-group { display: flex; align-items: end; justify-content: center; gap: 9%; padding: 0 9%; }
+      .bar { background: var(--accent); width: 44%; max-width: 1.5rem; border-radius: 3px 3px 0 0; }
+      .bar.download { background: var(--download); }
+      .dates { display: flex; justify-content: space-between; color: var(--muted); font-size: .75rem; margin-top: .35rem; }
+      select, input::file-selector-button {
+        font: inherit;
+        color: var(--ink);
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: .4rem;
+        padding: .3rem .5rem;
+      }
+      select { margin-inline-start: .35rem; }
+      details { margin-top: 1rem; }
+      summary { cursor: pointer; width: fit-content; }
+      table { width: 100%; border-collapse: collapse; margin-top: .5rem; }
+      caption { text-align: start; margin-bottom: .5rem; }
+      th, td { padding: .45rem .2rem; border-bottom: 1px solid var(--border); text-align: end; }
+      th:first-child { text-align: start; }
+      tbody th { font-weight: 500; }
+      .usage { background: var(--tint); border-radius: .75rem; padding: 1rem; }
+      .usage .cards { margin-bottom: 0; }
+      .file-panel { margin-top: 1rem; }
+      .file-panel input { display: block; font: inherit; max-width: 100%; margin-top: .6rem; }
+      @media (max-width: 32rem) {
+        main { padding: 1.5rem 0; }
+        .usage .cards { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header class="header">
+        <div>
+          <h1>Titer usage dashboard</h1>
+          <p class="meta" id="source">Release traffic and active installs</p>
+        </div>
+        <a href="https://titer.smitpatel.net/">Titer home</a>
+      </header>
+      <p class="status" id="status" role="status"></p>
+      <noscript><p>Enable JavaScript to view the stats dashboard.</p></noscript>
+
+      <section class="usage" aria-labelledby="usage-title">
+        <h2 id="usage-title">Active installs</h2>
+        <p class="note">Awaiting opt-in usage reporting. Each metric counts participating installs that used Titer at least once in its window.</p>
+        <dl class="cards">
+          <div class="card"><dt>Daily active installs</dt><dd class="meta">1 complete UTC day</dd></div>
+          <div class="card"><dt>Weekly active installs</dt><dd class="meta">Rolling 7 days</dd></div>
+          <div class="card"><dt>Monthly active installs</dt><dd class="meta">Rolling 30 days</dd></div>
+        </dl>
+      </section>
+
+      <section aria-labelledby="traffic-title" id="traffic" hidden>
+        <div class="section-heading">
+          <div>
+            <h2 id="traffic-title">Release traffic</h2>
+            <p class="note" id="period"></p>
+          </div>
+          <label>Window
+            <select id="range">
+              <option value="7">7 days</option>
+              <option value="14">14 days</option>
+              <option value="30">30 days</option>
+            </select>
+          </label>
+        </div>
+        <dl class="cards">
+          <div class="card"><dt>Update checks</dt><dd><strong id="checks"></strong></dd></div>
+          <div class="card"><dt>Download requests</dt><dd><strong id="downloads"></strong></dd></div>
+        </dl>
+        <div class="chart" aria-hidden="true">
+          <div class="legend"><span>Update checks</span><span class="download">Download requests</span></div>
+          <div class="plot">
+            <div class="axis" id="axis"></div>
+            <div class="plot-data">
+              <div class="bars" id="bars"></div>
+              <div class="dates" id="dates"></div>
+            </div>
+          </div>
+        </div>
+        <details>
+          <summary>Daily request counts</summary>
+          <table>
+            <caption id="table-period"></caption>
+            <thead><tr><th scope="col">UTC date</th><th scope="col">Update checks</th><th scope="col">Downloads</th></tr></thead>
+            <tbody id="table-days"></tbody>
+          </table>
+        </details>
+        <p class="note">Release traffic uses server request counts. A zero means the feed recorded no requests for that day. The current UTC day is still in progress and is excluded.</p>
+      </section>
+
+      <details class="file-panel" id="file-panel">
+        <summary>Open a stats snapshot</summary>
+        <p class="note">Save the <a href="https://titer.smitpatel.net/_stats">stats JSON</a> and open it here. The file is read in this browser.</p>
+        <label for="file">Stats JSON file</label>
+        <input id="file" type="file" accept=".json,application/json" />
+      </details>
+    </main>
+    <script>
+      const byId = (id) => document.getElementById(id);
+      const formatCount = new Intl.NumberFormat("en");
+      const formatDay = new Intl.DateTimeFormat("en", {
+        month: "short", day: "numeric", timeZone: "UTC",
+      });
+      const formatGenerated = new Intl.DateTimeFormat("en", {
+        dateStyle: "medium", timeStyle: "short", timeZone: "UTC",
+      });
+      const dayMs = 86_400_000;
+      let stats;
+      let loadSequence = 0;
+
+      function readStats(data) {
+        const generated = new Date(data?.generatedAt);
+        if (!Number.isFinite(generated.getTime()) || !Array.isArray(data?.days)) {
+          throw new Error("Invalid stats response");
+        }
+        const completeDays = new Map();
+        const cutoff = generated.toISOString().slice(0, 10);
+        for (const entry of data.days) {
+          const date = entry?.date;
+          const checks = entry?.version?.hits;
+          const downloads = entry?.downloads?.hits;
+          if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+              ![checks, downloads].every((count) => Number.isSafeInteger(count) && count >= 0) ||
+              !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date ||
+              completeDays.has(date)) {
+            throw new Error("Invalid daily stats");
+          }
+          if (date < cutoff) completeDays.set(date, { checks, downloads });
+        }
+        return { generated, cutoff, completeDays };
+      }
+
+      function render() {
+        const windowDays = Number(byId("range").value);
+        const cutoffMs = Date.parse(stats.cutoff);
+        const dates = Array.from({ length: windowDays }, (_, index) =>
+          new Date(cutoffMs - (windowDays - index) * dayMs).toISOString().slice(0, 10),
+        );
+        const rows = dates.map((date) => ({ date, ...stats.completeDays.get(date) }));
+        const reported = rows.filter((row) => row.checks !== undefined);
+        const start = dates[0];
+        const end = dates.at(-1);
+        const period = `${start} to ${end} UTC · ${reported.length}/${windowDays} days reported`;
+        byId("period").textContent = period;
+        byId("table-period").textContent = period;
+        for (const metric of ["checks", "downloads"]) {
+          byId(metric).textContent = reported.length
+            ? formatCount.format(reported.reduce((total, day) => total + day[metric], 0))
+            : "Unavailable";
+        }
+        const peak = Math.max(0, ...reported.flatMap((day) => [day.checks, day.downloads]));
+        const max = Math.max(2, Math.ceil(peak / 2) * 2);
+        byId("axis").replaceChildren(...[max, max / 2, 0].map((value) => {
+          const label = document.createElement("span");
+          label.textContent = formatCount.format(value);
+          return label;
+        }));
+        byId("dates").replaceChildren(...[start, end].map((date) => {
+          const label = document.createElement("span");
+          label.textContent = formatDay.format(new Date(date));
+          return label;
+        }));
+        byId("bars").replaceChildren(...rows.map(({ date, checks, downloads }) => {
+          const group = document.createElement("div");
+          group.className = "bar-group";
+          group.title = checks === undefined
+            ? `${date} UTC · No data`
+            : `${date} UTC · ${formatCount.format(checks)} checks · ${formatCount.format(downloads)} downloads`;
+          for (const [value, className] of [[checks, "bar"], [downloads, "bar download"]]) {
+            const bar = document.createElement("span");
+            bar.className = className;
+            bar.style.height = `${((value ?? 0) / max) * 100}%`;
+            group.append(bar);
+          }
+          return group;
+        }));
+        byId("table-days").replaceChildren(...[...rows].reverse().map(({ date, checks, downloads }) => {
+          const row = document.createElement("tr");
+          const heading = document.createElement("th");
+          heading.scope = "row";
+          heading.textContent = date;
+          row.append(heading);
+          for (const count of [checks, downloads]) {
+            row.insertCell().textContent = count === undefined ? "No data" : formatCount.format(count);
+          }
+          return row;
+        }));
+      }
+
+      async function loadStats(read, label, errorMessage) {
+        const sequence = ++loadSequence;
+        byId("status").textContent = "Loading stats…";
+        try {
+          const next = readStats(await read());
+          if (sequence !== loadSequence) return;
+          stats = next;
+          render();
+          byId("traffic").hidden = false;
+          byId("source").textContent = `${label} · ${formatGenerated.format(stats.generated)} UTC`;
+          byId("status").textContent = "";
+        } catch {
+          if (sequence !== loadSequence) return;
+          byId("status").textContent = errorMessage;
+          byId("file-panel").open = true;
+        }
+      }
+
+      byId("range").addEventListener("change", render);
+      byId("file").addEventListener("change", async (event) => {
+        const file = event.target.files[0];
+        if (!file) return;
+        await loadStats(async () => JSON.parse(await file.text()), "Imported snapshot",
+          "Could not read that snapshot. Choose a JSON file from the stats endpoint.");
+        event.target.value = "";
+      });
+
+      if (location.protocol === "file:") {
+        byId("file-panel").open = true;
+      } else {
+        void loadStats(async () => {
+          const response = await fetch("/_stats", { cache: "no-store", credentials: "omit" });
+          if (!response.ok) throw new Error("Stats request failed");
+          return response.json();
+        }, "Stats feed", "The stats feed is unavailable. You can open a saved snapshot below.");
+      }
+    </script>
+  </body>
+</html>
