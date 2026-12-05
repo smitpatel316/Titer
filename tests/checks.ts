@@ -70969,6 +70969,7 @@ check("ai-chat-history: the panel wires the thread list, Copy/Reload, the contex
   ok(panel.includes("onReload"), "the runtime must wire reload to the session");
   ok(panel.includes("% full"), "the panel must show the context-usage indicator");
   ok(panel.includes('aria-label="New chat"'), "Clear must be relabelled New chat");
+  ok(panel.includes('aria-label="New conversation"'), "the thread-list New button must not share the Clear button's label");
   ok(!panel.includes('aria-label="Clear chat"'), "no Clear chat label may remain");
   ok(panel.includes("Conversations"), "the thread list must be labelled Conversations");
   const session = readFileSync("src/lib/ai-chat-session.ts", "utf8");

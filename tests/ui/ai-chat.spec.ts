@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/tests/ui/ai-chat.html");
 });
 
-test("AI Chat connects, sends, streams a reply, and clears", async ({ page }) => {
+test("AI Chat connects, sends, streams a reply, and starts a new chat", async ({ page }) => {
   const panel = page.getByLabel("AI Chat");
   await expect(panel.getByRole("button", { name: "Connect to local Ollama" })).toBeVisible();
 
@@ -23,9 +23,13 @@ test("AI Chat connects, sends, streams a reply, and clears", async ({ page }) =>
   await expect(panel.getByText("Partial more")).toBeVisible();
   await expect(panel.getByText("Verify AI replies against your results.")).toHaveCount(1);
 
-  await panel.getByRole("button", { name: "Clear chat" }).click();
+  await panel.getByRole("button", { name: "New chat" }).click();
   await expect(panel.getByText("What does this result mean?")).toBeHidden();
   await expect(panel.getByText("Partial more")).toBeHidden();
+  // The old conversation is kept, not deleted: it waits in the
+  // Conversations list under its first-message title.
+  await panel.getByRole("button", { name: /Conversations/ }).click();
+  await expect(panel.getByText("What does this result mean?")).toBeVisible();
 });
 
 test("AI Chat renders an assistant markdown reply, not raw markers", async ({ page }) => {
