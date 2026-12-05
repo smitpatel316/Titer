@@ -3384,16 +3384,22 @@ mod tests {
         // non-UTF-8 one.
         assert!(!names_equal_folded(lower, OsStr::from_bytes(b"caf\xe8.hlx")));
         assert!(!names_equal_folded(lower, OsStr::new("café.hlx")));
-        // End to end: the pair counts as a case-only rename when the
-        // source is on disk, so the move is not refused as a collision.
-        let dir = move_scratch_dir("non-utf8-case");
-        let from = dir.join(lower);
-        fs::write(&from, b"mine").expect("fixture");
-        assert!(
-            is_case_only_rename(&from, &dir.join(upper)).expect("rename check"),
-            "a non-UTF-8 ASCII case-only rename must be recognised"
-        );
-        let _ = fs::remove_dir_all(&dir);
+        // End to end (Linux only): the pair counts as a case-only rename
+        // when the source is on disk, so the move is not refused as a
+        // collision. macOS names are UTF-8 — APFS refuses a non-UTF-8
+        // name with EILSEQ, so the fixture cannot be spelled there and
+        // the write panics (Mac cargo test, Dec 4 2026). The pure
+        // folding assertions above still run on macOS.
+        if cfg!(target_os = "linux") {
+            let dir = move_scratch_dir("non-utf8-case");
+            let from = dir.join(lower);
+            fs::write(&from, b"mine").expect("fixture");
+            assert!(
+                is_case_only_rename(&from, &dir.join(upper)).expect("rename check"),
+                "a non-UTF-8 ASCII case-only rename must be recognised"
+            );
+            let _ = fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]
