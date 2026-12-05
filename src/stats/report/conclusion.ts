@@ -429,6 +429,193 @@ export function conclusionOf(
         ? `${found.reduce((a, g) => a + g.outliers, 0)} outlier${found.reduce((a, g) => a + g.outliers, 0) > 1 ? "s" : ""} found: ${found.map((g) => `${g.outliers} in ${q(g.group)}`).join(", ")}.`
         : "No outlier found.";
     }
+
+    // Guidance v1 (seq 94): the tests conclusionOf left without a plain-words
+    // reading. Each case reads only the stat labels its runner writes.
+    case "shapiro-wilk": {
+      const verdicts = result.groups
+        .map((g) => {
+          const pv = stat(`${g.name} — P value`);
+          if (pv == null) return "";
+          const logPv = stat(`${g.name} — log P value`);
+          if (!sig(pv)) return `${q(g.name)} looks Gaussian (${P(pv)}).`;
+          if (logPv != null && !sig(logPv))
+            return `${q(g.name)} does not look Gaussian, but looks lognormal — Gaussian after taking logs (${P(pv)}; log ${P(logPv)}).`;
+          return `${q(g.name)} does not look Gaussian (${P(pv)}).`;
+        })
+        .filter(Boolean);
+      if (!verdicts.length) return undefined;
+      return (
+        verdicts.join(" ") +
+        " A non-significant result doesn't prove the values are Gaussian, only that the data don't show otherwise."
+      );
+    }
+
+    case "kolmogorov-smirnov": {
+      const pv = stat("P value");
+      const d = stat("KS distance D");
+      if (!A || !B) return undefined;
+      return sig(pv)
+        ? `The distributions of ${q(A)} and ${q(B)} differ significantly — the largest gap between their cumulative distributions is ${num(d)} (${P(pv)}).`
+        : `The data don't show a difference between the distributions of ${q(A)} and ${q(B)} (largest gap ${num(d)}, ${P(pv)}). That doesn't prove they are the same.`;
+    }
+
+    case "binomial-test": {
+      const pv = stat("P value (two-tailed)");
+      const n = stat("Number of trials (n)");
+      const prop = statStarting("Observed proportion (");
+      const name = prop?.label.match(/“(.+)”/)?.[1];
+      if (!name || prop?.value == null) return undefined;
+      const k = stat(`Observed in “${name}”`);
+      const [lo, hi] = [stat("Observed proportion 95% CI lower"), stat("Observed proportion 95% CI upper")];
+      const p0 = (p?.expectedProportion as number | undefined) ?? 0.5;
+      const pct = num(p0 * 100);
+      return sig(pv)
+        ? `The observed proportion in ${q(name)} — ${num(k)} of ${num(n)} (${num(prop.value * 100)}%) — differs significantly from ${pct}% (${P(pv)}). It could be anywhere from ${num((lo ?? NaN) * 100)}% to ${num((hi ?? NaN) * 100)}% (95% CI).`
+        : `The observed proportion in ${q(name)} — ${num(k)} of ${num(n)} (${num(prop.value * 100)}%) — is consistent with ${pct}% (${P(pv)}).`;
+    }
+
+    case "chi-square-gof": {
+      const pv = stat("P value");
+      return sig(pv)
+        ? `The observed counts differ significantly from the expected proportions (${P(pv)}).`
+        : `The observed counts are consistent with the expected proportions (${P(pv)}).`;
+    }
+
+    case "mcnemar": {
+      const pv = stat("P value (McNemar's test)");
+      const or = stat("Odds ratio (paired, b/c)");
+      const [lo, hi] = [stat("Odds ratio (paired) 95% CI lower"), stat("Odds ratio (paired) 95% CI upper")];
+      const discordant = stat("Discordant pairs (b + c)");
+      return sig(pv)
+        ? `The paired proportions differ significantly (${P(pv)}): among the ${num(discordant)} pairs that changed, the odds of changing one way rather than the other are ${num(or)} (${ci(lo, hi)}).`
+        : `The data don't show a difference between the paired proportions (${P(pv)}). That doesn't prove they are the same.`;
+    }
+
+    case "bland-altman": {
+      const bias = stat("Bias (mean difference)");
+      const [lo, hi] = [stat("Lower limit of agreement"), stat("Upper limit of agreement")];
+      const n = stat("N (pairs)");
+      if (!A || !B || bias == null) return undefined;
+      if (bias === 0)
+        return `On average the two methods agree — no bias over the ${num(n)} pairs — but 95% of the differences still lie between ${num(lo)} and ${num(hi)} (the limits of agreement).`;
+      return `${q(A)} reads on average ${num(Math.abs(bias))} ${bias > 0 ? "higher" : "lower"} than ${q(B)} over the ${num(n)} pairs (the bias), and 95% of the differences lie between ${num(lo)} and ${num(hi)} (the limits of agreement).`;
+    }
+
+    case "roc-curve": {
+      const auc = stat("AUC");
+      const [lo, hi] = [stat("AUC 95% CI lower"), stat("AUC 95% CI upper")];
+      const cut = stat("Optimal cutpoint (Youden)");
+      const sens = stat("Sensitivity at cutpoint");
+      const spec = stat("Specificity at cutpoint");
+      if (auc == null) return undefined;
+      const band =
+        auc >= 0.9
+          ? "excellent"
+          : auc >= 0.8
+            ? "good"
+            : auc >= 0.7
+              ? "fair"
+              : auc >= 0.6
+                ? "poor"
+                : "little better than chance";
+      return (
+        `The score's discrimination is ${band} (AUC ${num(auc)}, ${ci(lo, hi)}).` +
+        (cut != null
+          ? ` At the best cutpoint (${num(cut)}), sensitivity is ${percent(sens)} and specificity ${percent(spec)}.`
+          : "")
+      );
+    }
+
+    case "compare-slopes": {
+      const pS = stat("P value (slopes differ)");
+      const pI = stat("P value (lines identical)");
+      const common = stat("Common slope");
+      const [lo, hi] = [stat("Common slope 95% CI lower"), stat("Common slope 95% CI upper")];
+      if (sig(pS))
+        return `The slopes differ significantly (${P(pS)}) — the lines are not parallel, so one line cannot describe all the data sets.${sig(pI) ? ` The lines also differ as a whole (${P(pI)}).` : ""}`;
+      if (sig(pI))
+        return `The slopes don't show a difference (${P(pS)}), but the lines are not identical (${P(pI)}) — they are parallel lines with different intercepts.`;
+      return `The data don't show that the slopes differ (${P(pS)}), and one line fits all the data sets (common slope ${num(common)}, ${ci(lo, hi)}).`;
+    }
+
+    case "deming-regression": {
+      const slope = stat("Slope");
+      const [sLo, sHi] = [stat("Slope 95% CI lower"), stat("Slope 95% CI upper")];
+      const intercept = stat("Y-intercept");
+      const [iLo, iHi] = [stat("Intercept 95% CI lower"), stat("Intercept 95% CI upper")];
+      if (slope == null) return undefined;
+      const noProp = sLo != null && sHi != null && sLo <= 1 && 1 <= sHi;
+      const noConst = iLo != null && iHi != null && iLo <= 0 && 0 <= iHi;
+      return (
+        `The Deming slope is ${num(slope)} (${ci(sLo, sHi)}) and the intercept ${num(intercept)} (${ci(iLo, iHi)}). ` +
+        (noProp && noConst
+          ? "The two methods agree: no proportional bias (the slope's interval covers 1) and no constant bias (the intercept's interval covers 0)."
+          : !noProp && !noConst
+            ? "The two methods disagree on both counts: a proportional bias (the slope's interval excludes 1) and a constant bias (the intercept's interval excludes 0)."
+            : !noProp
+              ? "There is a proportional bias (the slope's interval excludes 1), but no constant bias (the intercept's interval covers 0)."
+              : "There is a constant bias (the intercept's interval excludes 0), but no proportional bias (the slope's interval covers 1).")
+      );
+    }
+
+    case "three-way-anova": {
+      const TERM_NAMES: Record<string, string> = {
+        A: "factor A",
+        B: "factor B",
+        C: "factor C",
+        "A:B": "the A×B interaction",
+        "A:C": "the A×C interaction",
+        "B:C": "the B×C interaction",
+        "A:B:C": "the A×B×C interaction",
+      };
+      const terms = result.stats
+        .filter((s) => s.label.endsWith(" P value"))
+        .map((s) => ({ term: s.label.slice(0, -" P value".length), p: s.value }));
+      if (!terms.length) return undefined;
+      const yes = terms.filter((t) => sig(t.p));
+      const no = terms.filter((t) => !sig(t.p));
+      if (!yes.length) return "The data don't show that any factor or interaction affects the response.";
+      return (
+        `${list(yes.map((t) => TERM_NAMES[t.term] ?? t.term))} ${yes.length > 1 ? "affect" : "affects"} the response ` +
+        `(${yes.map((t) => P(t.p)).join(", ")}).` +
+        (no.length ? ` The data don't show an effect of ${list(no.map((t) => TERM_NAMES[t.term] ?? t.term))}.` : "")
+      );
+    }
+
+    case "nested-t-test": {
+      const pv = stat("P value");
+      const d = stat("Difference of means");
+      const [lo, hi] = [stat("95% CI lower"), stat("95% CI upper")];
+      if (!A || !B) return undefined;
+      return sig(pv)
+        ? `Averaging the subcolumns first (the nested design), ${q(A)}'s mean differs significantly from ${q(B)}'s by ${num(d)} (${ci(lo, hi)}, ${P(pv)}).`
+        : `Averaging the subcolumns first (the nested design), the data don't show a difference between the means of ${q(A)} and ${q(B)} (${P(pv)}). That doesn't prove they are equal.`;
+    }
+
+    case "nested-anova": {
+      const pv = stat("P value");
+      const k = stat("Groups");
+      return sig(pv)
+        ? `At least one of the ${num(k)} nested groups' means differs from the others (${P(pv)}).`
+        : `The data don't show a difference among the ${num(k)} nested groups (${P(pv)}). That doesn't prove they are alike.`;
+    }
+
+    case "cox-proportional-hazards": {
+      const lrP = stat("Likelihood ratio P value");
+      const conc = stat("Concordance");
+      const events = stat("Number of events");
+      if (lrP == null && conc == null) return undefined;
+      return (
+        (sig(lrP)
+          ? `Together, the covariates predict survival (${P(lrP)}).`
+          : `The data don't show that the covariates together predict survival (${P(lrP)}).`) +
+        (conc != null
+          ? ` The model discriminates the event times with concordance ${num(conc)} (0.5 is chance, 1 is perfect).`
+          : "") +
+        (events != null ? ` Based on ${num(events)} events.` : "")
+      );
+    }
   }
 }
 
