@@ -204,7 +204,12 @@ export function columnPoints(
   i: number,
   style: GraphOptions["scatterStyle"] = "classic",
 ) {
-  const offs = scatterOffsets(c.values, style, i);
+  // The classic jitter, with equal values stood side by side (upstream 1.1.3) —
+  // the other styles spread equal values their own way already.
+  const offs =
+    style === "classic"
+      ? sideBySide(c.values, scatterOffsets(c.values, style, i))
+      : scatterOffsets(c.values, style, i);
   return {
     type: "scatter",
     mode: "markers",
@@ -695,6 +700,22 @@ export const jitter = (col: number, i: number) => {
   return (s - Math.floor(s) - 0.5) * 0.3;
 };
 
+/** Where points at one place stand across it: each value its `jitters`' (within ± `half`),
+ *  except equal values, side by side, centered, about a point apart, so none hides another. */
+export function sideBySide(values: (number | null)[], jitters: number[], half = 0.15) {
+  const count = new Map<number, number>();
+  for (const v of values) if (v != null) count.set(v, (count.get(v) ?? 0) + 1);
+  const seen = new Map<number, number>();
+  return values.map((v, i) => {
+    if (v == null) return jitters[i];
+    const k = count.get(v)!;
+    if (k < 2) return jitters[i];
+    const j = seen.get(v) ?? 0;
+    seen.set(v, j + 1);
+    return (j - (k - 1) / 2) * Math.min(0.07, (2 * half) / (k - 1));
+  });
+}
+
 /** How far sideways each scatter point sits from its column/row, one offset
  *  per value (nulls get 0 — the caller never draws them). "classic" is the
  *  legacy `jitter` exactly (same seed and index, so existing graphs render
@@ -942,7 +963,7 @@ const valueXAxis = (options: GraphOptions, xName = "") => ({
   type: "linear",
   ...axisChrome(options, options.gridX),
   ...xAxisRange(options, undefined, options.gridX), // type "log" when X is on a log scale
-  ...axisTitle(options.xLabel || xName, options.xTitleGap, options.xLabelStyle),
+  ...axisTitle(titleOf(options, "x", xName), options.xTitleGap, options.xLabelStyle),
 });
 
 /** A power's tick label: written out from 0.000001 to 1000000 while short (8 characters
@@ -1163,6 +1184,72 @@ export const labelOnAxes = (
   y: onAxis(label.y, (horizontal ? scaled.x : scaled.y) ? (horizontal ? options.xScale : options.yScale) : "linear"),
 });
 
+/** Axis `k`'s title: the one typed, else `auto` (its column's name…); none once deleted. */
+export const titleOf = (options: GraphOptions, k: "x" | "y" | "y2", auto = "") =>
+  options.noTitles?.includes(k) ? "" : options[`${k}Label`] || auto;
+
+/** The options titling axis `k` with `text`, as typed in its field or on the plot:
+ *  emptied, the axis has no title, not even the one it has by default. */
+export function withTitle(options: GraphOptions, k: "x" | "y" | "y2", text: string): Partial<GraphOptions> {
+  const others = (options.noTitles ?? []).filter((a) => a !== k);
+  const noTitles = text ? others : [...others, k];
+  return { [`${k}Label`]: text, noTitles: noTitles.length ? noTitles : undefined };
+}
+
+/** A trace as `pointsOverAxes` reads it. */
+interface MarkersTrace {
+  type?: string;
+  mode?: string;
+  fill?: string;
+  x?: (number | null)[];
+  y?: (number | null)[];
+  xaxis?: string;
+  yaxis?: string;
+  cliponaxis?: boolean;
+}
+
+/** `fig` with its points drawn whole over the axes, as a figure shows them: a point at an
+ *  axis's end (100 on an axis to 100) or on an axis (0) is not cut in half, nor hidden
+ *  behind its line. Plotly cuts them at the plot's edge (`cliponaxis`) and draws the axes
+ *  over the traces; a graph of bars, areas or cells keeps its axes over them, its
+ *  baseline. A point beyond a range typed isn't drawn, as Plotly cut it away before. */
+export function pointsOverAxes(fig: { data: unknown[]; layout: Record<string, unknown> }) {
+  const traces = fig.data as MarkersTrace[];
+  // Where an axis's range ends, as its layout fixes it (in log10 on a log axis): none on its own.
+  const limits = (key: string) => {
+    const axis = fig.layout[key] as
+      | { range?: number[]; type?: string; autorangeoptions?: { minallowed?: number; maxallowed?: number } }
+      | undefined;
+    if (!axis) return undefined;
+    const [lo, hi] = axis.range ?? [axis.autorangeoptions?.minallowed, axis.autorangeoptions?.maxallowed];
+    if (lo == null && hi == null) return undefined;
+    const log = axis.type === "log";
+    return (v: number) => {
+      const at = log ? Math.log10(v) : v;
+      return (lo == null || at >= Math.min(lo, hi ?? lo)) && (hi == null || at <= Math.max(hi, lo ?? hi));
+    };
+  };
+  const axisKey = (ref: string | undefined, letter: "x" | "y") => `${letter}axis${(ref ?? letter).slice(1)}`;
+  fig.data = traces.map((t) => {
+    if (t.type !== "scatter" || !t.mode?.includes("markers")) return t;
+    const [inX, inY] = [limits(axisKey(t.xaxis, "x")), limits(axisKey(t.yaxis, "y"))];
+    const kept = (i: number) => {
+      const [x, y] = [t.x?.[i], t.y?.[i]];
+      return (x == null || !inX || inX(x)) && (y == null || !inY || inY(y));
+    };
+    const hidden = (t.y ?? []).some((_, i) => !kept(i));
+    return {
+      ...t,
+      cliponaxis: false,
+      ...(hidden && { y: t.y!.map((y, i) => (kept(i) ? y : null)) }),
+    };
+  });
+  const under = !traces.some((t) => t.type === "bar" || t.type === "heatmap" || (t.fill && t.fill !== "none"));
+  if (under)
+    for (const key of Object.keys(fig.layout))
+      if (/^[xy]axis\d*$/.test(key)) fig.layout[key] = { ...(fig.layout[key] as object), layer: "below traces" };
+}
+
 /** Where a box's whiskers end, and which values lie past them (Prism's whisker
  *  choices, FAQ 1481): min to max (no outliers), Tukey's 1.5×IQR fences — the
  *  whiskers end at an observed data point, values beyond are outliers — or a
@@ -1293,13 +1380,13 @@ export function baseLayout(
       // Symmetric half-unit padding so categories never hug the Y axis (uniform across graph types).
       range: [-0.5, names.length - 0.5],
       ...axisChrome(options, options.gridX),
-      ...axisTitle(options.xLabel, options.xTitleGap, options.xLabelStyle),
+      ...axisTitle(titleOf(options, "x"), options.xTitleGap, options.xLabelStyle),
     },
     yaxis: {
       // Gridlines only when the axis asks for them (off by default).
       ...axisChrome(options, options.gridY),
       ...yAxisRange(options, opts.zeroBase, options.gridY),
-      ...axisTitle(options.yLabel, options.yTitleGap, options.yLabelStyle),
+      ...axisTitle(titleOf(options, "y"), options.yTitleGap, options.yLabelStyle),
     },
   };
 }
@@ -1326,7 +1413,7 @@ export function heatmapLayout(options: GraphOptions, colNames: string[], rowName
       categoryarray: colNames,
       autotickangles: [0, 90],
       ...axisChrome(options, options.gridX),
-      ...axisTitle(options.xLabel, options.xTitleGap, options.xLabelStyle),
+      ...axisTitle(titleOf(options, "x"), options.xTitleGap, options.xLabelStyle),
     },
     yaxis: {
       type: "category",
@@ -1334,7 +1421,7 @@ export function heatmapLayout(options: GraphOptions, colNames: string[], rowName
       categoryarray: rowNames,
       autorange: "reversed",
       ...axisChrome(options, options.gridY),
-      ...axisTitle(options.yLabel, options.yTitleGap, options.yLabelStyle),
+      ...axisTitle(titleOf(options, "y"), options.yTitleGap, options.yLabelStyle),
     },
   };
 }
@@ -1358,7 +1445,7 @@ export function rightYAxis(options: GraphOptions, dataset: string, zeroBase?: bo
     side: "right",
     ...axisChrome(options),
     ...y2AxisRange(options, zeroBase),
-    ...axisTitle(options.y2Label || dataset, options.yTitleGap, options.y2LabelStyle),
+    ...axisTitle(titleOf(options, "y2", dataset), options.yTitleGap, options.y2LabelStyle),
   };
 }
 
@@ -1380,12 +1467,12 @@ export function xyLayout(
       type: "linear",
       ...axisChrome(options, options.gridX),
       ...xAxisRange(options, undefined, options.gridX), // type "log" when X is on a log scale
-      ...axisTitle(options.xLabel || xName, options.xTitleGap, options.xLabelStyle),
+      ...axisTitle(titleOf(options, "x", xName), options.xTitleGap, options.xLabelStyle),
     },
     yaxis: {
       ...axisChrome(options, options.gridY),
       ...yAxisRange(options, opts.zeroBase, options.gridY),
-      ...axisTitle(options.yLabel || (opts.yName ?? ""), options.yTitleGap, options.yLabelStyle),
+      ...axisTitle(titleOf(options, "y", opts.yName ?? ""), options.yTitleGap, options.yLabelStyle),
     },
     ...(opts.rightY ? { yaxis2: rightYAxis(options, opts.rightY, opts.zeroBase) } : {}),
   };
@@ -1731,7 +1818,7 @@ export function groupedBarLayout(
   const value = {
     ...axisChrome(options, valueGrid),
     ...yAxisRange(options, true, valueGrid),
-    ...axisTitle(options.yLabel, options.yTitleGap, options.yLabelStyle),
+    ...axisTitle(titleOf(options, "y"), options.yTitleGap, options.yLabelStyle),
   };
   // Numeric category positions (separated blocks, or interleaved positions
   // when points are overlaid on the bars) need explicit tick placement
@@ -1782,12 +1869,12 @@ export function groupedScatterLayout(
           range: positions ? positions.range : [-0.5, labels.length - 0.5],
           autotickangles: [0, 90],
           ...axisChrome(options, options.gridX),
-          ...axisTitle(options.xLabel, options.xTitleGap, options.xLabelStyle),
+          ...axisTitle(titleOf(options, "x"), options.xTitleGap, options.xLabelStyle),
         },
     yaxis: {
       ...axisChrome(options, options.gridY),
       ...yAxisRange(options, undefined, options.gridY),
-      ...axisTitle(options.yLabel, options.yTitleGap, options.yLabelStyle),
+      ...axisTitle(titleOf(options, "y"), options.yTitleGap, options.yLabelStyle),
     },
   };
 }

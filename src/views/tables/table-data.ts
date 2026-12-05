@@ -9,7 +9,7 @@
 // Excluded cells ("row,col" keys) follow the cells around: structural edits remap
 // them so they stay attached to their values. (Graphs follow on their own: see
 // store/references.ts.)
-import type { LinkedPaste, RowGroup, TableData, TableErrorFormat, TableType } from "../../store/types";
+import type { LinkedPaste, RowGroup, Summary, TableData, TableErrorFormat, TableType } from "../../store/types";
 import type { TableMove } from "../../store/references";
 import { CELL_BACKGROUND_HEX, cellBackgroundKey, isCellBackgroundColor, type CellBackgroundColor } from "../../lib/cell-colors";
 import { tableErrorFormat } from "../../store/types";
@@ -83,9 +83,25 @@ const subColumns = (keys: string[], replicates: number, format: SummaryFormat = 
   );
 };
 
-export function newGroupedTable(groups: number, replicates: number): TableData {
+/** The sub-columns of a data set of summaries, in their order. */
+export const summaryColumns = (summary: Summary) => ["Mean", summary === "sd" ? "SD" : "SEM", "N"];
+
+/** A new table of `groups` groups of sub-columns after `lead` (the Title, and an XY table's
+ *  X): `replicates` each, or a table of summaries' three. */
+export function newGroupedTable(groups: number, replicates: number, lead = ["Title"], summary?: Summary): TableData {
   const keys = Array.from({ length: groups }, (_, g) => columnLetter(g));
-  return { columns: ["Title", ...subColumns(keys, replicates)], rows: [], groups, replicates };
+  return {
+    // A table of summaries holds three sub-columns per data set (Mean, SD or
+    // SEM, N) — the grouped entry format of the same names.
+    columns: [
+      ...lead,
+      ...subColumns(keys, summary ? 3 : replicates, summary ? (summary === "sd" ? "mean-sd-n" : "mean-sem-n") : "replicates"),
+    ],
+    rows: [],
+    groups,
+    replicates: summary ? 3 : replicates,
+    ...(summary && { summary }),
+  };
 }
 
 /** A nested table's sub-column names: "A:S1:R1", "A:S1:R2"… for each group and
@@ -102,6 +118,10 @@ export function newNestedTable(groups: number, subgroups: number, replicates: nu
   const subs = Array.from({ length: subgroups }, (_, s) => `S${s + 1}`);
   return { columns: ["Title", ...nestedSubColumns(keys, subs, replicates)], rows: [], groups, subgroups, replicates };
 }
+
+/** How many rows a table holds at most: a Column table of summaries, one (each data set's
+ *  Mean, SD and N); others, any number. */
+export const rowLimit = (data: TableData, type: TableType) => (type === "column" && data.summary ? 1 : Infinity);
 
 // ── Annotation remapping ───────────────────────────────────────────────
 
@@ -125,7 +145,8 @@ function remapExcluded(data: TableData, fn: (r: number, c: number) => [number, n
  * With a comma decimal separator, a decimal comma typed or pasted ("1,5")
  * stores as its canonical point form ("1.5") — see decimal-format.ts.
  */
-export function writeBlock(data: TableData, r: number, c: number, block: Cell[][], type: TableType, separator: DecimalSeparator = "."): TableData {
+export function writeBlock(data: TableData, r: number, c: number, cells: Cell[][], type: TableType, separator: DecimalSeparator = "."): TableData {
+  const block = cells.slice(0, Math.max(0, rowLimit(data, type) - r));
   const blockWidth = block.reduce((w, row) => Math.max(w, row.length), 0);
   const needCols = isGrouped(data) || isNested(data) ? 0 : c + blockWidth - data.columns.length;
   const columns = needCols > 0 ? [...data.columns, ...freshColumnNames(data.columns, type, needCols)] : data.columns;
@@ -167,6 +188,12 @@ export const pasteOverflowAdvice = (type: TableType) =>
 /** How many of `block`'s columns, written from column `c`, a grouped or
  *  nested table has no room for (its columns come from its group
  *  structure: `writeBlock` adds none). */
+
+/** `block` turned over: its rows become columns and its columns rows (Paste Transposed). */
+export function transposed(block: Cell[][]): Cell[][] {
+  const width = block.reduce((w, row) => Math.max(w, row.length), 0);
+  return Array.from({ length: width }, (_, j) => block.map((row) => row[j] ?? null));
+}
 export function columnsBeyond(data: TableData, c: number, block: Cell[][]): number {
   const width = block.reduce((w, row) => Math.max(w, row.length), 0);
   return isGrouped(data) || isNested(data) ? Math.max(0, c + width - data.columns.length) : 0;
@@ -768,12 +795,16 @@ export function regroupTable(
   replicates: number,
   type: "grouped" | "xy" = "grouped",
 ): TableData {
-  // An XY table's X stays before its data sets.
+  // An XY table's X stays before its data sets; a table of summaries' have their three.
   const lead = type === "xy" ? 2 : 1;
+  const subs = data.summary ? 3 : replicates;
   const keys = groupRunKeys(data.columns, lead).slice(0, groups);
   // A new group takes the letter of its place (C for the third), or the next free one.
   for (let i = keys.length; keys.length < groups; i++) if (!keys.includes(columnLetter(i))) keys.push(columnLetter(i));
-  const columns = [...data.columns.slice(0, lead), ...subColumns(keys, replicates, summaryFormatOf(data))];
+  const columns = [
+    ...data.columns.slice(0, lead),
+    ...subColumns(keys, subs, data.summary ? (data.summary === "sd" ? "mean-sd-n" : "mean-sem-n") : summaryFormatOf(data)),
+  ];
   // Occurrence-aware mapping: the n-th column of a name maps to the n-th
   // column of that name in the old table (and back), so duplicate-named
   // groups keep their own values instead of both reading the first group's.
@@ -795,7 +826,7 @@ export function regroupTable(
     columns,
     rows: data.rows.map((row) => from.map((c) => (c < 0 ? null : (row[c] ?? null)))),
     groups,
-    replicates,
+    replicates: subs,
     excluded: remapExcluded(data, (r, c) => (to(c) < 0 ? null : [r, to(c)])),
     cellBackgrounds: remapCellBackgrounds(data, (r, c) => (to(c) < 0 ? null : [r, to(c)])),
     widths: widthsOf(data.widths, columns),
@@ -1086,8 +1117,13 @@ export function replicateXY(data: TableData, replicates: number): { data: TableD
 }
 
 /** Whether regrouping to these counts deletes a value (a group or sub-column beyond them holding one). */
-export function regroupLoses(data: TableData, groups: number, replicates: number): boolean {
-  return regroupDropped(data, groups, replicates).length > 0;
+export function regroupLoses(
+  data: TableData,
+  groups: number,
+  replicates: number,
+  type: "grouped" | "xy" = "grouped",
+): boolean {
+  return regroupDropped(data, groups, replicates, type).length > 0;
 }
 
 /** Changes how many groups, subgroups and replicates a nested table has. Every
@@ -1533,6 +1569,7 @@ export function findCells(data: TableData, query: string): { r: number; c: numbe
   );
   return found;
 }
+
 
 /** Sets column `c`'s width, or (undefined) lets it fit its content again. */
 export function setColumnWidth(data: TableData, c: number, width: number | undefined): TableData {

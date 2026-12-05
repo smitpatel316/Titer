@@ -9,10 +9,11 @@ import {
   type RowGroup,
   type TableData,
   type TableErrorFormat,
+  type TableType,
   type VariableType,
 } from "../../store/types";
 import type { TableMove } from "../../store/references";
-import { useProjectActions } from "../../store/use-project-store";
+import { useOutline, useProjectActions } from "../../store/use-project-store";
 import { Row, Section, Stepper, WithInspector } from "../../components/inspector";
 import { Button, Checkbox, IconButton, Input, NumberInput, RadioList, Segmented, Select } from "../../ui/controls";
 import { useLayout } from "../../store/use-layout";
@@ -66,7 +67,9 @@ import {
 } from "../../lib/variable-types";
 import { SUMMARY_FORMATS, summaryFormatOf, summarySubcolumns, type SummaryFormat } from "../../lib/summary-format";
 import { MAX_SERIES_VALUES, generateXSeries, validateSeriesSpec } from "../../lib/series";
+import { SUMMARY_NAMES } from "./table-detail";
 import { seriesKeyOf } from "../../lib/columns";
+import { transformSentence } from "../../lib/transform";
 import { alert, confirmDelete } from "../../native";
 import { refreshLinkedFromFile } from "./linked-data";
 import { DataSetsDialog } from "../../components/dataset-manager-dialog";
@@ -95,7 +98,30 @@ export function TableView({
     if (next !== data) updateTable(node.id, next, label, move);
   };
   const { setLayout } = useLayout();
-  const tag = TABLES[node.tableType ?? "column"].label + (node.frozen ? " · Frozen" : "");
+  const { tables } = useOutline();
+  const type = node.tableType ?? "column";
+  // What it is, and what a table of summaries holds on each row.
+  const tags = [TABLES[type].label, ...(data.summary ? [SUMMARY_NAMES[data.summary]] : []), ...(node.frozen ? ["Frozen"] : [])];
+  // A table computed from another says from which and how; its grid can't be typed in.
+  if (node.transform) {
+    const from = tables.find((t) => t.id === node.transform!.from)?.name ?? "";
+    return (
+      <WithInspector title={node.name} tags={tags} node={node}>
+        <p className="border-b border-separator px-4 py-2 text-small text-secondary">
+          {transformSentence(node.transform, type, from)}
+        </p>
+        <Grid
+          id={node.id}
+          data={data}
+          type={type}
+          update={update}
+          showGroups={() => {}}
+          showDataSets={() => {}}
+          locked
+        />
+      </WithInspector>
+    );
+  }
   // The freeze toggle, next to the floating-note button on every table kind
   // (seq 165 — the same snowflake the analysis view uses for its results).
   const actions = (
@@ -147,6 +173,7 @@ export function TableView({
   const [dataSetsOpen, setDataSetsOpen] = React.useState(false);
   const grid = (
     <Grid
+      id={node.id}
       data={data}
       type={node.tableType ?? "column"}
       update={update}
@@ -181,7 +208,7 @@ export function TableView({
     return (
       <WithInspector
         title={node.name}
-        tag={tag}
+        tags={tags}
         node={node}
         settings={
           <>
@@ -204,9 +231,18 @@ export function TableView({
     return (
       <WithInspector
         title={node.name}
-        tag={tag}
+        tags={tags}
         node={node}
-        settings={<FormatPanel data={data} update={update} />}
+        settings={
+          data.summary ? (
+            <>
+              <GroupsPanel data={data} update={update} type={type} />
+              <FormatPanel data={data} update={update} />
+            </>
+          ) : (
+            <FormatPanel data={data} update={update} />
+          )
+        }
         actions={actions}
       >
         {sheet}
@@ -217,7 +253,7 @@ export function TableView({
     return (
       <WithInspector
         title={node.name}
-        tag={tag}
+        tags={tags}
         node={node}
         settings={
           <>
@@ -231,10 +267,10 @@ export function TableView({
       </WithInspector>
     );
   }
-  if (!isGrouped(data) && !isNested(data)) {
+  if (!data.summary && !isGrouped(data) && !isNested(data)) {
     // No settings of its own: the right panel shows the table's note only.
     return (
-      <WithInspector title={node.name} tag={tag} node={node} actions={actions}>
+      <WithInspector title={node.name} tags={tags} node={node} actions={actions}>
         {sheet}
       </WithInspector>
     );
@@ -242,11 +278,11 @@ export function TableView({
   return (
     <WithInspector
       title={node.name}
-      tag={tag}
+      tags={tags}
       node={node}
       settings={
         <>
-          <GroupsPanel data={data} update={update} />
+          <GroupsPanel data={data} update={update} type={type} />
           <FormatPanel data={data} update={update} />
         </>
       }
@@ -907,22 +943,34 @@ function FunctionBrowser({
  *  A nested table's panel adds the subgroups level (add/remove subgroup within a
  *  group, add/remove group) and drops the row-groups editor — a nested table's
  *  rows carry no third factor. */
-function GroupsPanel({ data, update }: { data: TableData; update: (next: TableData, label: string) => void }) {
+function GroupsPanel({
+  data,
+  update,
+  type,
+}: {
+  data: TableData;
+  update: (next: TableData, label: string) => void;
+  type: TableType;
+}) {
   const groups = data.groups!;
   const replicates = data.replicates!;
+  // Its words: a Grouped table's groups, the other tables' data sets.
+  const [one, many, edit] =
+    type === "grouped" ? ["group", "Groups", "Change Groups"] : ["data set", "Data sets", "Change Data Sets"];
+  const lead = type === "xy" ? "xy" : "grouped";
   if (isNested(data)) {
     const subgroups = data.subgroups!;
     const renest = async (g: number, s: number, r: number) => {
       if (renestLoses(data, g, s, r)) {
         const [what, its] =
           g < groups
-            ? [`group “${seriesKeyOf(data.columns.at(-1)!)}”`, "Its"]
+            ? [`${one} “${seriesKeyOf(data.columns.at(-1)!)}”`, "Its"]
             : s < subgroups
               ? [`subgroup ${subgroups} of each group`, "Their"]
               : [`replicate ${replicates} of each subgroup`, "Their"];
         if (!(await confirmDelete(`Delete ${what}?`, `${its} values will be deleted too. You can undo this.`))) return;
       }
-      update(renestTable(data, g, s, r), "Change Groups");
+      update(renestTable(data, g, s, r), edit);
     };
     // The sub-columns' format, as on a grouped table: raw replicates, or
     // pre-calculated summaries (mean / SD or SEM / N…) entered instead of
@@ -987,14 +1035,14 @@ function GroupsPanel({ data, update }: { data: TableData; update: (next: TableDa
     );
   }
   const regroup = async (g: number, r: number) => {
-    if (regroupLoses(data, g, r)) {
+    if (regroupLoses(data, g, r, lead)) {
       const [what, its] =
         g < groups
-          ? [`group “${seriesKeyOf(data.columns.at(-1)!)}”`, "Its"]
+          ? [`${one} “${seriesKeyOf(data.columns.at(-1)!)}”`, "Its"]
           : [`sub-column ${replicates} of each group`, "Their"];
       if (!(await confirmDelete(`Delete ${what}?`, `${its} values will be deleted too. You can undo this.`))) return;
     }
-    update(regroupTable(data, g, r), "Change Groups");
+    update(regroupTable(data, g, r, lead), edit);
   };
   // The sub-columns' format: raw replicates, or pre-calculated summaries
   // (mean / SD or SEM / N…) entered instead of replicates. A summary format's
@@ -1022,9 +1070,9 @@ function GroupsPanel({ data, update }: { data: TableData; update: (next: TableDa
     update(applySummaryFormat(data, next), "Change Sub-column Format");
   };
   return (
-    <Section title="Groups" icon={<ColumnsIcon />}>
+    <Section title={many} icon={<ColumnsIcon />}>
       <Stepper
-        label="Groups"
+        label={many}
         value={groups}
         {...GROUPED_LIMITS.groups}
         step={1}
@@ -1038,15 +1086,20 @@ function GroupsPanel({ data, update }: { data: TableData; update: (next: TableDa
           options={SUMMARY_FORMATS.map((f) => ({ value: f.value, label: f.label }))}
         />
       </div>
-      <Stepper
-        label="Sub-columns"
-        value={replicates}
-        min={format === "replicates" ? GROUPED_LIMITS.replicates.min : formatWidth}
-        max={format === "replicates" ? GROUPED_LIMITS.replicates.max : formatWidth}
-        step={1}
-        onChange={(r) => void regroup(groups, r)}
-      />
-      <RowGroupsEditor data={data} update={update} />
+      {!data.summary && (
+        <>
+          <Stepper
+            label="Sub-columns"
+            help="How many replicate values each group holds at a row, side by side."
+            value={replicates}
+            min={format === "replicates" ? GROUPED_LIMITS.replicates.min : formatWidth}
+            max={format === "replicates" ? GROUPED_LIMITS.replicates.max : formatWidth}
+            step={1}
+            onChange={(r) => void regroup(groups, r)}
+          />
+          <RowGroupsEditor data={data} update={update} />
+        </>
+      )}
     </Section>
   );
 }
@@ -1176,6 +1229,7 @@ function ReplicatesPanel({
       </div>
       <Stepper
         label="Replicates"
+        help="How many Y values each data set holds at an X: 1, a column each; more, its replicates side by side."
         value={replicates}
         min={format === "replicates" ? GROUPED_LIMITS.replicates.min : formatWidth}
         max={format === "replicates" ? GROUPED_LIMITS.replicates.max : formatWidth}

@@ -160,7 +160,9 @@ export const GRAPH_CHOICES = {
   survivalMode: ["codes", "counts"],
   volcanoEffect: ["log2ratio", "difference"],
   volcanoSignificance: ["pvalue", "fdr"],
-  pointShape: ["circle", "square", "diamond", "triangle-up", "triangle-down"],
+  // prettier-ignore
+  pointShape: ["circle", "square", "diamond", "triangle-up", "triangle-down",
+    "circle-open-dot", "square-open-dot", "diamond-open-dot", "triangle-up-open-dot", "triangle-down-open-dot"],
   lineDash: ["solid", "dash", "dot", "dashdot"],
   errorDirection: ["both", "above"],
   background: ["white", "transparent"],
@@ -193,11 +195,14 @@ export const GRAPH_LIMITS = {
   pointOutline: { min: 0, max: 6 },
   lineWidth: { min: 0.5, max: 6 },
   errorWidth: { min: 0.5, max: 6 },
+  fitWidth: { min: 0.5, max: 6 },
+  bandFill: { min: 0, max: 1 },
   axisWidth: { min: 0.5, max: 6 },
   errorCaps: { min: 0, max: 20 },
   tickLength: { min: 0, max: 20 },
   xTitleGap: { min: 0, max: 40 },
   yTitleGap: { min: 0, max: 40 },
+  y2TitleGap: { min: 0, max: 40 },
   fontSize: { min: 8, max: 28 },
   /** A Compact Letter Display label's size, in px (Prism's CLD font size). */
   lettersSize: { min: 6, max: 36 },
@@ -360,6 +365,9 @@ export interface GraphOptions {
   // left. `rightYDataset` names the set (max one by construction); blank = off.
   rightYDataset?: string;
   y2Label?: string;
+  /** The axes ("x", "y", "y2") whose title was deleted: drawn untitled, even where an
+   *  axis is titled by default (its column's name…). */
+  noTitles?: string[];
   y2Scale: Choice<"y2Scale">;
   y2Min?: number;
   y2Max?: number;
@@ -604,12 +612,21 @@ export interface GraphOptions {
   // The space (px) between each axis title and its tick labels.
   xTitleGap: number;
   yTitleGap: number;
+  y2TitleGap: number;
   // Error bars, and the mean or median line drawn with them: thickness and cap width (px),
   // color (none: the series'), and whether they go both ways or only above (right).
   errorWidth: number;
   errorCaps: number;
   errorColor?: string;
   errorDirection: Choice<"errorDirection">;
+  // A regression's line or a fitted curve (Style ▸ Fit): thickness, dashes (none: a
+  // linear regression's dashed, a curve solid) and color (none: its data set's); its 95%
+  // band's fill and color (none: the line's).
+  fitWidth: number;
+  fitDash?: LineDash;
+  fitColor?: string;
+  bandFill: number;
+  bandColor?: string;
   // Appearance: thickness of every axis spine + its tick marks (px), and the base
   // font size (px) for tick labels, axis titles, and the chart title.
   axisWidth: number;
@@ -720,8 +737,11 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
   lineDash: "solid",
   xTitleGap: 12,
   yTitleGap: 2,
+  y2TitleGap: 2,
   errorWidth: 1.5,
   errorCaps: 6,
+  fitWidth: 1.5,
+  bandFill: 0.5,
   errorDirection: "both",
   background: "white",
   width: 640,
@@ -799,6 +819,10 @@ export interface GraphPalette {
 /** A point's shape (Plotly's symbol of the same name). */
 export type PointShape = Choice<"pointShape">;
 
+/** A shape drawn as a ring round a dot ("circle-open-dot"…); the shape it rings. */
+export const isDotted = (shape: PointShape) => shape.endsWith("-open-dot");
+export const undotted = (shape: PointShape) => shape.replace("-open-dot", "") as PointShape;
+
 /** A line's dashes (Plotly's dash of the same name). */
 export type LineDash = Choice<"lineDash">;
 
@@ -866,7 +890,7 @@ export const MAX_REF_LINES = 10;
  *  its annotations (an arrow, a text). Adding one: an entry here, its case in
  *  `views/graphs/drawings.ts`, its tool in the drawing bar. */
 export const DRAWING_KINDS = ["line", "arrow", "rect", "ellipse", "text"] as const;
-export type DrawingKind = (typeof DRAWING_KINDS)[number];
+type DrawingKind = (typeof DRAWING_KINDS)[number];
 
 /** A drawing on a graph, placed at values of its axes, so it follows their range and scale
  *  and the graph's size (a value on a log axis, never its log). */
@@ -1070,6 +1094,13 @@ export interface VariableTypeInfo {
   manual: boolean;
 }
 
+/** How a table of summaries is typed (Column, Grouped and XY tables, chosen as it is made):
+ *  each data set's Mean, then its SD or its SEM, then its N, on each row. */
+export const SUMMARIES = ["sd", "sem"] as const;
+export type Summary = (typeof SUMMARIES)[number];
+/** The tables that can hold summaries instead of values. */
+export const SUMMARY_TABLES: readonly TableType[] = ["column", "grouped", "xy"];
+
 export interface TableData {
   columns: string[];
   rows: (string | null)[][];
@@ -1133,6 +1164,10 @@ export interface TableData {
    *  Omitted (or empty) = no third factor; existing files read as before. Bands
    *  must tile the table's rows exactly (see the three-way ANOVA runner). */
   rowGroups?: RowGroup[];
+  /** A table of summaries: its data sets are groups of three sub-columns, "A:Mean", "A:SD"
+   *  (or "A:SEM") and "A:N"; a Column table's on one row. (Distinct from `summaryFormat`:
+   *  the grouped table's entry format for pre-calculated values.) */
+  summary?: Summary;
   /**
    * Prism-style excluded cells: `"row,col"` keys in full-grid coords (col 0 holds
    * the row titles and is never excluded). Excluded values stay in the table + the

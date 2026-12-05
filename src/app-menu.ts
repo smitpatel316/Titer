@@ -21,7 +21,7 @@ import { nestedImportShape } from "./views/tables/table-data";
 import { TABLE_DATA_EXPORT_FORMATS } from "./views/tables/table-data-export";
 import { analysisOptionsForTable, analysisOptionsKey } from "./views/analyses";
 import { pluginHasQuestions } from "./views/analyses/plugin-wizard";
-import { GRAPH_OPTIONS_BY_TABLE, FLOW_GRAPH_OPTIONS } from "./views/graphs";
+import { FLOW_GRAPH_OPTIONS, graphOptions } from "./views/graphs";
 import { isFlowEnabled, subscribeFlowEnabled } from "./flow/feature-flag";
 import { useStartAnalysis } from "./views/analyses/use-analysis-launcher";
 import { SECTIONS } from "./views/graphs/format-panel";
@@ -50,6 +50,7 @@ export type EditCommand =
   | "find-previous"
   | "paste-special"
   | "paste-transpose"
+  | "paste-transposed"
   | "paste-link"
   | "refresh-link"
   | "break-link";
@@ -68,6 +69,52 @@ function edit(command: EditCommand) {
   } else {
     window.dispatchEvent(new CustomEvent<EditCommand>("titer:edit", { detail: command }));
   }
+}
+
+// Edit ▸ Special Characters: superscripts and subscripts are Unicode's own characters
+// (mm³, CO₂), so they read the same everywhere (grid, menus, graphs, files); a character
+// without one stays as it is.
+const SUPERSCRIPTS = pairs(
+  "0123456789+-−=()abcdefghijklmnoprstuvwxyzABDEGHIJKLMNOPRTUVW",
+  "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁼⁽⁾ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻᴬᴮᴰᴱᴳᴴᴵᴶᴷᴸᴹᴺᴼᴾᴿᵀᵁⱽᵂ",
+);
+const SUBSCRIPTS = pairs("0123456789+-−=()aehijklmnoprstuvx", "₀₁₂₃₄₅₆₇₈₉₊₋₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ");
+function pairs(from: string, to: string): Record<string, string> {
+  const into = [...to];
+  return Object.fromEntries([...from].map((c, i) => [c, into[i]]));
+}
+// The Greek letters science writes most, then its symbols (µ, the micro sign units take),
+// each with its name.
+// prettier-ignore
+const GREEK = [
+  ["α", "Alpha"], ["β", "Beta"], ["γ", "Gamma"], ["δ", "Delta"], ["ε", "Epsilon"], ["η", "Eta"],
+  ["θ", "Theta"], ["κ", "Kappa"], ["λ", "Lambda"], ["π", "Pi"], ["ρ", "Rho"], ["σ", "Sigma"],
+  ["τ", "Tau"], ["φ", "Phi"], ["χ", "Chi"], ["ψ", "Psi"], ["ω", "Omega"],
+  null, ["Δ", "Capital Delta"], ["Σ", "Capital Sigma"], ["Ω", "Capital Omega"],
+] as const;
+// prettier-ignore
+const SYMBOLS = [
+  ["µ", "Micro"], ["±", "Plus or Minus"], ["×", "Times"], ["°", "Degree"],
+  ["≤", "Less Than or Equal To"], ["≥", "Greater Than or Equal To"],
+] as const;
+
+/** The text field typed in (a grid cell too: its idle field starts typing), if any. */
+const textField = () => {
+  const el = document.activeElement;
+  return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
+};
+/** Types `text` in the text field, as the keyboard would (its Undo, its edit). */
+const insert = (text: string) => textField() && document.execCommand("insertText", false, text);
+/** A menu line typing character `c`, named. */
+const character = ([c, name]: readonly [string, string]) => ({ text: `${c}\t${name}`, action: () => insert(c) });
+/** The selected characters as superscripts or subscripts, selected still. */
+function retype(map: Record<string, string>) {
+  const field = textField();
+  const [from, to] = [field?.selectionStart ?? 0, field?.selectionEnd ?? 0];
+  if (!field || from === to) return;
+  const text = [...field.value.slice(from, to)].map((c) => map[c] ?? c).join("");
+  document.execCommand("insertText", false, text);
+  field.setSelectionRange(from, from + text.length);
 }
 
 export function useAppMenu(doc: DocumentActions) {
@@ -144,6 +191,7 @@ export function useAppMenu(doc: DocumentActions) {
     };
   }, []);
   const tableType = activeTableId ? nodes[activeTableId]?.tableType : undefined;
+  const summary = activeTableId ? nodes[activeTableId]?.data?.summary : undefined;
   const hasTable = activeTableId !== null;
   // FlowJo (seq 450): the flow toggle, read live — the menu rebuilds when
   // it flips (it subscribes, so a Preferences toggle reaches the bar).
@@ -309,6 +357,26 @@ export function useAppMenu(doc: DocumentActions) {
       } catch {
         // No error surface from a menu: a failed draw leaves the table as it was.
       }
+    };
+
+    // Each menu duplicates what it makes, the item selected when it is of its kind: a table
+    // alone, or with its analyses and graphs.
+    const duplicateItem = (type: NodeType) => {
+      const enabled = activeNode?.type === type;
+      const duplicate = (withChildren: boolean) => () => {
+        const { activeNode, duplicateNode } = latest.current.store;
+        if (activeNode?.type === type) duplicateNode(activeNode.id, withChildren);
+      };
+      return type === "table"
+        ? {
+            text: `Duplicate ${NODE_NAMES.table}`,
+            enabled,
+            items: [
+              { text: "Table Only", action: duplicate(false) },
+              { text: "Table, Analyses and Graphs", action: duplicate(true) },
+            ],
+          }
+        : { text: `Duplicate ${NODE_NAMES[type]}`, enabled, action: duplicate(false) };
     };
 
     // Each menu deletes what it makes: the item selected, when it is of its kind (the last
@@ -510,6 +578,12 @@ export function useAppMenu(doc: DocumentActions) {
           { item: "Copy" },
           { item: "Paste" },
           {
+            text: "Paste Transposed",
+            accelerator: "CmdOrCtrl+T",
+            enabled: hasTable,
+            action: () => edit("paste-transposed"),
+          },
+          {
             // Linked paste (Prism 11, seq 168): paste a data file as a link
             // at the selection, so the table updates when the file changes.
             text: "Paste Link…",
@@ -577,12 +651,22 @@ export function useAppMenu(doc: DocumentActions) {
             action: () => edit("exclude"),
           },
           sep,
-          { text: "Find…", accelerator: "CmdOrCtrl+F", enabled: hasTable, action: () => edit("find") },
-          { text: "Find Next", accelerator: "CmdOrCtrl+G", enabled: hasTable, action: () => edit("find-next") },
+          {
+            text: "Special Characters",
+            items: [
+              { text: "Superscript", accelerator: "Ctrl+CmdOrCtrl+=", action: () => retype(SUPERSCRIPTS) },
+              { text: "Subscript", accelerator: "Ctrl+CmdOrCtrl+-", action: () => retype(SUBSCRIPTS) },
+              sep,
+              { text: "Greek Letters", items: GREEK.map((c) => (c ? character(c) : sep)) },
+              { text: "Symbols", items: SYMBOLS.map(character) },
+            ],
+          },
+          sep,
+          { text: "Find…", accelerator: "CmdOrCtrl+F", action: () => edit("find") },
+          { text: "Find Next", accelerator: "CmdOrCtrl+G", action: () => edit("find-next") },
           {
             text: "Find Previous",
             accelerator: "CmdOrCtrl+Shift+G",
-            enabled: hasTable,
             action: () => edit("find-previous"),
           },
           sep,
@@ -637,6 +721,7 @@ export function useAppMenu(doc: DocumentActions) {
             enabled: isNestedImport && !activeTableFrozen,
             action: run((l, id) => l.store.openSelector({ kind: "convert-nested-import", tableId: id })),
           },
+          duplicateItem("table"),
           deleteItem("table"),
         ],
       },
@@ -722,6 +807,7 @@ export function useAppMenu(doc: DocumentActions) {
             action: run((l, id) => l.startAnalysis(id, o.value)),
           })),
           sep,
+          duplicateItem("analysis"),
           deleteItem("analysis"),
         ],
       },
@@ -746,7 +832,7 @@ export function useAppMenu(doc: DocumentActions) {
             },
           },
           sep,
-          ...(tableType ? GRAPH_OPTIONS_BY_TABLE[tableType] : []).map((o) => ({
+          ...(tableType ? graphOptions(tableType, summary) : []).map((o) => ({
             text: o.label,
             action: run((l, id) => l.store.createGraph(id, o.value as GraphType)),
           })),
@@ -787,7 +873,7 @@ export function useAppMenu(doc: DocumentActions) {
             items: (activeSampleId && activeNode?.type === "graph" && activeNode.graphType?.startsWith("flow-")
               ? FLOW_GRAPH_OPTIONS
               : tableType
-                ? GRAPH_OPTIONS_BY_TABLE[tableType]
+                ? graphOptions(tableType, summary)
                 : []
             ).map((o) => ({
               text: o.label,
@@ -813,6 +899,7 @@ export function useAppMenu(doc: DocumentActions) {
             action: () => openSelectedTextDialog(),
           },
           sep,
+          duplicateItem("graph"),
           deleteItem("graph"),
         ],
       },
@@ -1086,6 +1173,7 @@ export function useAppMenu(doc: DocumentActions) {
     focused,
     canCycleTabs,
     tableType,
+    summary,
     hasTable,
     flowOn,
     activeSampleId,

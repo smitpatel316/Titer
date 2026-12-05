@@ -116,6 +116,7 @@ import {
   type TemplateInfo,
 } from "../src/lib/template";
 import { highlightStyle, searchProject } from "../src/lib/project-search";
+import { searchProject as searchAll } from "../src/lib/search";
 import {
   PANE_ORDER,
   PANE_RING_CLASS,
@@ -436,7 +437,7 @@ import {
 } from "../src/views/graphs/axis-breaks";
 import { runWorkflow, validateWorkflow, type Workflow, type WorkflowHost } from "../src/workflows";
 import { checkNormality } from "../src/views/analyses/normality-check";
-import { addNote, applyDateAxis, applyNumberFormats, axesRangeInputs, baseLayout, centers, curveXs, errorOf, errors, fitLabels, groupedBarLayout, groupedScatterLayout, hasTableXAxis, heatmapLayout, jitter, labelOnAxes, legendRightMargin, legendWidthPx, logScaleOffered, movedText, numberTickformat, paintOf, perRowStats, perRowSummaryStats, rowValues, scatterOffsets, summaryErrorAt, summaryMeanColumn, textWidth, unlinkedAnalysisNote, vectorTraces, visibleOutline, whiskerBounds, withCaps, xErrorColumn, xyDrawn, xyLayout, rightYAxis } from "../src/views/graphs/plot-helpers";
+import { addNote, applyDateAxis, applyNumberFormats, axesRangeInputs, baseLayout, centers, curveXs, errorOf, errors, fitLabels, groupedBarLayout, groupedScatterLayout, hasTableXAxis, heatmapLayout, jitter, labelOnAxes, legendRightMargin, legendWidthPx, logScaleOffered, movedText, numberTickformat, paintOf, perRowStats, perRowSummaryStats, rowValues, scatterOffsets, sideBySide, summaryErrorAt, summaryMeanColumn, textWidth, unlinkedAnalysisNote, titleOf, vectorTraces, visibleOutline, whiskerBounds, withCaps, withTitle, xErrorColumn, xyDrawn, xyLayout, rightYAxis } from "../src/views/graphs/plot-helpers";
 import {
   drawnKeys,
   drawnStyle,
@@ -9334,9 +9335,14 @@ check("the sidebar wires project search and sheet highlighting", () => {
   // and its results list, the highlight submenu on every sheet's menu, and
   // the dot + tint on a highlighted row.
   const sidebar = readFileSync("src/components/project-sidebar.tsx", "utf8");
-  ok(sidebar.includes('aria-label="Search project"'), "no project search box in the sidebar");
-  ok(sidebar.includes("searchProject("), "sidebar doesn't run the project search");
-  ok(sidebar.includes('aria-label="Project search results"'), "no search results list in the sidebar");
+  // Helix 1.1.3: the inline search box became the sidebar's ProjectSearch
+  // (⌘F, a field atop the sidebar) — the sidebar mounts it, and the
+  // component runs the project search and shows the results.
+  ok(sidebar.includes("<ProjectSearch"), "the sidebar doesn't mount the project search");
+  const search = readFileSync("src/components/project-search.tsx", "utf8");
+  ok(search.includes('aria-label="Search project"'), "no project search box in the sidebar");
+  ok(search.includes("searchProject("), "the search doesn't run the project search");
+  ok(search.includes('aria-label="Project search results"'), "no search results list in the sidebar");
   ok(sidebar.includes("Highlight Sheet"), "no Highlight Sheet menu in the sidebar");
   ok(sidebar.includes("SHEET_HIGHLIGHTS"), "highlight menu doesn't offer every color");
   ok(sidebar.includes("setSheetHighlight"), "highlight menu isn't wired to the store");
@@ -11933,14 +11939,16 @@ check("seq 214: grouped scatter and grouped box points follow the scatter style,
     dataset.titles,
   );
   deepStrictEqual(pointsOf(aligned).x, [0, 0, 0]);
-  // Classic: the legacy jitter (× 0.4, as grouped points are placed).
+  // Classic: the legacy jitter (× 0.4, as grouped points are placed) — except equal
+  // values, which stand side by side, centered (Helix 1.1.3): the two 10s at ±0.035,
+  // the lone 20 at its jitter.
   const classic = GRAPHS["grouped-scatter"].build(
     plotColumns(dataset, "grouped-scatter", base, "grouped"),
     base,
     paintOf(base, 1),
     dataset.titles,
   );
-  deepStrictEqual(pointsOf(classic).x, [0, 1, 2].map((ci) => jitter(0, ci) * 0.4));
+  deepStrictEqual(pointsOf(classic).x, [-0.035, 0.035, jitter(0, 2) * 0.4]);
   // Grouped box points, aligned: on the box's center line too.
   const boxOptions = { ...newGraphOptions("grouped-box"), showPoints: true, scatterStyle: "aligned" as const };
   const box = GRAPHS["grouped-box"].build(
@@ -72256,6 +72264,154 @@ check("cli: human-driven only — no MCP tool or AI-chat path references the CLI
       ok(!source.includes(name), `${file} must not reference ${name}`);
     }
   }
+});
+
+
+// Helix 1.1.3: a nonlinear regression on a table of summaries equals the same fit on the
+// values — the means, SDs and Ns carry the whole fit, never made-up values.
+check("a 4PL fit on a table of summaries equals the same fit on the values (1.1.3)", async () => {
+  const xs = [-9, -8.5, -8, -7.5, -7, -6.5, -6];
+  const curve = (x: number) => 4 + (100 - 4) / (1 + 10 ** ((x + 6.8) * 1.1));
+  const reps = xs.map((x) => [curve(x) + 1.7, curve(x) - 2.3, curve(x) + 0.6]);
+  const values: TableData = {
+    columns: ["Title", "log[Dose] (M)", "Drug:Y1", "Drug:Y2", "Drug:Y3"],
+    rows: xs.map((x, r) => [null, String(x), ...reps[r]!.map((v) => String(v.toFixed(1)))]),
+    groups: 1,
+    replicates: 3,
+  };
+  const summaries: TableData = {
+    columns: ["Title", "log[Dose] (M)", "Drug:Mean", "Drug:SD", "Drug:N"],
+    rows: xs.map((x, r) => {
+      const v = reps[r]!;
+      const m = v.reduce((a, b) => a + b, 0) / 3;
+      const sd = Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / 2);
+      return [null, String(x), m.toFixed(1), sd.toFixed(1), "3"];
+    }),
+    groups: 1,
+    replicates: 3,
+    summary: "sd",
+  };
+  const params = { model: "sigmoidal-4pl-logx" } as const;
+  const fromValues = await runAnalysis("nonlinear-regression", values, params);
+  const fromSummaries = await runAnalysis("nonlinear-regression", summaries, params);
+  if ("error" in fromValues) throw new Error(`fit on values failed: ${fromValues.error}`);
+  if ("error" in fromSummaries) throw new Error(`fit on summaries failed: ${fromSummaries.error}`);
+  // The same weighted least squares: every coefficient, the residual sum of squares, the
+  // degrees of freedom and N agree; R² agrees to the last digit.
+  const vc = fromValues.coefficients!;
+  const sc = fromSummaries.coefficients!;
+  strictEqual(sc.length, vc.length, "coefficient count");
+  for (const [a, b] of vc.map((c, i) => [c, sc[i]!] as const)) {
+    ok(
+      a.estimate !== null && b.estimate !== null && Math.abs(a.estimate - b.estimate) <= 1e-3 * Math.max(1, Math.abs(a.estimate)),
+      `${a.term}: ${a.estimate} vs ${b.estimate}`,
+    );
+  }
+  const statOf = (r: typeof fromValues, label: string) => r.stats.find((x) => x.label === label)?.value ?? null;
+  const rowOf = (r: typeof fromValues, label: string) => r.fit?.rows.find((x) => x.label === label)?.values?.[0] ?? null;
+  strictEqual(rowOf(fromSummaries, "N"), rowOf(fromValues, "N"), "N");
+  strictEqual(statOf(fromSummaries, "Degrees of freedom"), statOf(fromValues, "Degrees of freedom"), "df");
+  const ssV = statOf(fromValues, "Sum of squares") ?? 0;
+  const ssS = statOf(fromSummaries, "Sum of squares") ?? 0;
+  ok(Math.abs(ssS - ssV) <= 1e-6 * Math.max(1, ssV), `residual SS: ${ssS} vs ${ssV}`);
+  const r2V = rowOf(fromValues, "R squared") ?? 0;
+  const r2S = rowOf(fromSummaries, "R squared") ?? 0;
+  // R² agrees only loosely: the summaries' total sum of squares is the means', the values'
+  // one the values' — the within-group scatter is in the latter, not the former.
+  ok(Math.abs(r2S - r2V) <= 1e-3, `R²: ${r2S} vs ${r2V}`);
+  // Finding outliers needs the values themselves: a table of summaries refuses ROUT.
+  const rout = await runAnalysis("nonlinear-regression", summaries, { ...params, rout: true });
+  ok("error" in rout && rout.error.includes("values themselves"), `ROUT on summaries must refuse, got ${JSON.stringify(rout)}`);
+});
+
+// Helix 1.1.3: Paste Transposed writes what was copied turned over.
+check("Paste Transposed writes what was copied turned over: a column becomes a row, and back (1.1.3)", () => {
+  deepStrictEqual(
+    transposeBlock([
+      ["a", "1"],
+      ["b", "2"],
+      ["c", "3"],
+    ]),
+    [
+      ["a", "b", "c"],
+      ["1", "2", "3"],
+    ],
+  );
+  deepStrictEqual(transposeBlock(transposeBlock([["a", "1"], ["b", "2"]])), [["a", "1"], ["b", "2"]]);
+  deepStrictEqual(transposeBlock([["a"], ["b", "2", "3"]]), [["a", "b"], [null, "2"], [null, "3"]]);
+});
+
+// Helix 1.1.3: an axis titled by default shows its title until it is deleted.
+check("an axis titled by default shows its title until it is deleted (1.1.3)", () => {
+  const options = newGraphOptions("xy-scatter");
+  strictEqual(titleOf(options, "y", "Cell viability (%)"), "Cell viability (%)");
+  strictEqual(titleOf({ ...options, yLabel: "" }, "y", "Cell viability (%)"), "Cell viability (%)");
+  strictEqual(titleOf({ ...options, yLabel: "My title" }, "y", "Cell viability (%)"), "My title");
+  strictEqual(titleOf({ ...options, noTitles: ["y"] }, "y", "Cell viability (%)"), "");
+  deepStrictEqual(withTitle(options, "y", "Cell viability (%)"), { yLabel: "Cell viability (%)", noTitles: undefined });
+  deepStrictEqual(withTitle(options, "y", ""), { yLabel: "", noTitles: ["y"] });
+  deepStrictEqual(withTitle({ ...options, noTitles: ["y"] }, "y", "Cell viability (%)"), {
+    yLabel: "Cell viability (%)",
+    noTitles: undefined,
+  });
+});
+
+// Helix 1.1.3: one search for the whole project finds a node by its name, note or cell.
+check("one search finds a node by its name, note or cell (1.1.3)", () => {
+  const nodes = {
+    t1: { id: "t1", type: "table", name: "Cell viability", parentId: null, data: { columns: ["Title", "X", "Y"], rows: [[null, "1", "42"]] } },
+    a1: { id: "a1", type: "analysis", name: "4PL fit", parentId: "t1", notes: "PANC-1 partner lab" },
+    g1: { id: "g1", type: "graph", name: "Dose-response", parentId: "t1" },
+  } as unknown as Record<string, ProjectNode>;
+  ok(searchAll(nodes, ["t1", "a1", "g1"], "viability").some((h) => h.nodeId === "t1" && h.where === "Name"));
+  ok(searchAll(nodes, ["t1", "a1", "g1"], "PANC-1").some((h) => h.nodeId === "a1" && h.where === "Note"));
+  ok(searchAll(nodes, ["t1", "a1", "g1"], "42").some((h) => h.nodeId === "t1"));
+  deepStrictEqual(searchAll(nodes, ["t1", "a1", "g1"], "viability #g"), []);
+  ok(searchAll(nodes, ["t1", "a1", "g1"], "dose #g").some((h) => h.nodeId === "g1"));
+});
+
+// Helix 1.1.3: Duplicate a table (with its analyses and graphs), an analysis or a graph.
+check("Duplicate copies a table with its analyses and graphs, rewired to the copies (1.1.3)", () => {
+  const project = {
+    nodes: {
+      t1: { id: "t1", type: "table", name: "Cell viability", parentId: null, data: { columns: ["Title", "X", "Y"], rows: [[null, "1", "2"]] } },
+      a1: { id: "a1", type: "analysis", name: "4PL fit", parentId: "t1", analysisType: "nonlinear-regression", analysisParams: {} },
+      g1: { id: "g1", type: "graph", name: "Dose-response", parentId: "t1", graphOptions: { ...newGraphOptions("xy-scatter"), regAnalysisId: "a1" } },
+    },
+    rootOrder: ["t1"],
+    childOrder: { t1: ["a1", "g1"] },
+    activeNodeId: "t1",
+  };
+  const load = () =>
+    reducer(makeInitialState(), {
+      type: "load",
+      nodes: project.nodes as unknown as Record<string, ProjectNode>,
+      rootOrder: project.rootOrder,
+      childOrder: project.childOrder,
+      activeNodeId: project.activeNodeId,
+      filePath: null,
+    });
+  const duplicated = reducer(load(), { type: "duplicate", id: "t1", copies: { t1: "t2", a1: "a2", g1: "g2" } });
+  strictEqual(duplicated.nodes.t2?.name, "Cell viability copy");
+  deepStrictEqual(duplicated.rootOrder, ["t1", "t2"]);
+  deepStrictEqual(duplicated.childOrder.t2, ["a2", "g2"]);
+  strictEqual(duplicated.nodes.a2?.parentId, "t2");
+  strictEqual(duplicated.nodes.g2.graphOptions?.regAnalysisId, "a2", "the copied graph draws the copied fit");
+  strictEqual(duplicated.activeNodeId, "t2");
+  const again = reducer(duplicated, { type: "duplicate", id: "t1", copies: { t1: "t3" } });
+  strictEqual(again.nodes.t3?.name, "Cell viability copy 2");
+});
+
+
+// Helix 1.1.3: equal values stand side by side, centered; the others keep their jitter.
+check("equal values stand side by side, centered; the others keep their jitter (1.1.3)", () => {
+  const across = sideBySide([0, 5, 0, 0, 100, 100], [0.1, 0.11, 0.12, 0.13, 0.14, -0.1]);
+  deepStrictEqual(
+    across.map((d) => +d.toFixed(3)),
+    [-0.07, 0.11, 0, 0.07, -0.035, 0.035],
+  );
+  // Many stay within the place's room.
+  ok(sideBySide(Array(20).fill(1), Array(20).fill(0), 0.06).every((d) => Math.abs(d) <= 0.06 + 1e-12));
 });
 
 let failed = 0;

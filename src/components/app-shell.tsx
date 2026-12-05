@@ -10,6 +10,7 @@ import { useDocument } from "../store/use-document";
 import { useProjectStore } from "../store/use-project-store";
 import { useLayout } from "../store/use-layout";
 import { alert, onFullscreenChange } from "../native";
+import { SearchProvider } from "../store/use-search";
 import { UniversalModal } from "./universal-modal";
 import { Dialog } from "../ui/dialog";
 import { ConverterDialog } from "./converter-dialog";
@@ -41,7 +42,7 @@ import { CloudSettingsDialog } from "./cloud-settings";
 import { Button } from "../ui/controls";
 import { FloppyDiskIcon } from "@phosphor-icons/react";
 import { TABLE_TYPE_OPTIONS } from "../views/tables";
-import { TableDetail } from "../views/tables/table-detail";
+import { summaryOf, TableDetail, type Entry } from "../views/tables/table-detail";
 import { analysisOptionsForTable, isAnalysisOffered } from "../views/analyses";
 import { clearRecentAnalyses, loadRecentAnalyses, type RecentAnalysisEntry } from "../store/recent-analyses";
 import { AnalysisWizard } from "../views/analyses/analysis-wizard";
@@ -58,7 +59,7 @@ import { ScriptDialog } from "./script-dialog";
 import { PreferencesDialog } from "./preferences-dialog";
 import { PRINT_SETTINGS_CHANGED_EVENT, loadPrintSettings, printPageCss } from "../lib/print-settings";
 import { useStartAnalysis } from "../views/analyses/use-analysis-launcher";
-import { GRAPH_OPTIONS_BY_TABLE, FLOW_GRAPH_OPTIONS } from "../views/graphs";
+import { FLOW_GRAPH_OPTIONS, graphOptions as graphOptionsForTable } from "../views/graphs";
 import { isFlowEnabled } from "../flow/feature-flag";
 import { goToSheetEntries, linkedSheetIds } from "../lib/sheet-navigation";
 import { installPaneFocusCycling } from "../lib/pane-focus";
@@ -84,12 +85,12 @@ export function AppShell() {
   useMcpSnapshotPublisher();
   // v1.6.0 L0: this window runs the MCP jobs Rust queues for it.
   useMcpJobDispatcher();
-  const { projectUpdated, dismissProjectUpdated } = documentActions;
   const { prismImported, dismissPrismImported, dataImported, dismissDataImported } = documentActions;
   const { pendingImport, confirmImport, cancelImport } = documentActions;
   const { activeNode } = useProjectStore();
   const { prismSavedReport, dismissPrismSavedReport } = documentActions;
   const { projectMerged, dismissProjectMerged } = documentActions;
+  const { projectUpdated, dismissProjectUpdated } = documentActions;
   const { templateNotice, dismissTemplateNotice } = documentActions;
   const { linkedNotice, dismissLinkedNotice } = documentActions;
   const { sidebar, gallery, terminal, terminalHeight, setLayout } = useLayout();
@@ -142,13 +143,20 @@ export function AppShell() {
   // sample's flow graphs while FlowJo is on (seq 450) — off, a sample offers
   // no graph at all.
   const selectorTarget = selector && "tableId" in selector ? nodes[selector.tableId] : undefined;
+  const summary = selectorTarget?.data?.summary;
   const graphOptions =
     selectorTarget?.type === "sample"
       ? isFlowEnabled()
         ? FLOW_GRAPH_OPTIONS
         : []
-      : GRAPH_OPTIONS_BY_TABLE[tableType];
+      : graphOptionsForTable(tableType, summary);
   const tableData = selector && "tableId" in selector ? nodes[selector.tableId]?.data : undefined;
+  // What New Table's next table holds: values, or summaries (values again each time it opens).
+  const [entry, setEntry] = React.useState<Entry>("values");
+  const closeNewTable = () => {
+    setEntry("values");
+    closeSelector();
+  };
   // Recently-used analyses (seq 298): read fresh whenever the New Analysis
   // picker opens; the Clear link bumps the version to re-read after emptying.
   const [recentsVersion, setRecentsVersion] = React.useState(0);
@@ -185,7 +193,8 @@ export function AppShell() {
       : [];
 
   return (
-    <div className="flex h-full flex-col">
+    <SearchProvider>
+      <div className="flex h-full flex-col">
       <div className="flex min-h-0 flex-1">
       {!sidebar && <SidebarToggle className={`fixed top-3 z-10 print:hidden ${hidden.button}`} />}
       <ProjectSidebar />
@@ -266,18 +275,18 @@ export function AppShell() {
           Link button that drops down the sheets linked to the current sheet. */}
       <StatusBar />
 
-      <UniversalModal
-        open={selector?.kind === "new-table"}
-        title="New Table"
-        description="Choose a data table type."
-        options={TABLE_TYPE_OPTIONS}
-        detail={(type) => <TableDetail type={type} />}
-        onSelect={(type) => {
-          createTable(type);
-          closeSelector();
-        }}
-        onClose={closeSelector}
-      />
+        <UniversalModal
+          open={selector?.kind === "new-table"}
+          title="New Table"
+          description="Choose a data table type."
+          options={TABLE_TYPE_OPTIONS}
+          detail={(type) => <TableDetail type={type} entry={entry} onEntry={setEntry} />}
+          onSelect={(type) => {
+            createTable(type, summaryOf(type, entry));
+            closeNewTable();
+          }}
+          onClose={closeNewTable}
+        />
 
       <UniversalModal
         open={selector?.kind === "new-analysis"}
@@ -325,7 +334,7 @@ export function AppShell() {
         onClose={closeSelector}
       />
 
-      <AnalysisWizard />
+        <AnalysisWizard />
 
       <ReanalysisDialog />
 
@@ -662,6 +671,7 @@ export function AppShell() {
         }}
         onClose={closeSelector}
       />
-    </div>
+      </div>
+    </SearchProvider>
   );
 }

@@ -17,6 +17,7 @@ import {
   rowLabels,
   scatterOffsets,
   separatedPositions,
+  sideBySide,
   seriesPoints,
   whiskerBounds,
   type Paint,
@@ -40,18 +41,21 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
     const px: number[] = [];
     const keys: string[] = [];
     for (let r = 0; r < rows; r++) {
-      const offs = scatterOffsets(
-        g.columns.map((c) => c.byRow[r] ?? null),
-        options.scatterStyle,
-        gi,
-        r * 10,
-      );
+      // The classic jitter, with equal values stood side by side (upstream 1.1.3) —
+      // the other styles spread equal values their own way already. The offsets
+      // are in final units here (upstream's groupPoints scales its jitters by
+      // 0.4 before placing them), so the use below takes them as they are.
+      const values = g.columns.map((c) => c.byRow[r] ?? null);
+      const offs =
+        options.scatterStyle === "classic"
+          ? sideBySide(values, scatterOffsets(values, "classic", gi, r * 10).map((o) => o * 0.4), 0.06)
+          : scatterOffsets(values, options.scatterStyle, gi, r * 10).map((o) => o * 0.4);
       g.columns.forEach((c, ci) => {
         const v = c.byRow[r] ?? null;
         if (v == null) return;
         x.push(basePos(r));
         y.push(v);
-        px.push(basePos(r) + offs[ci] * 0.4);
+        px.push(basePos(r) + offs[ci]);
         keys.push(pointKeyOf(c.name, r));
       });
     }

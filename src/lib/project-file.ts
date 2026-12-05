@@ -53,6 +53,10 @@ import {
   type Transform,
   TRANSFORMS,
   Z_WITHIN,
+  SUMMARIES,
+  SUMMARY_TABLES,
+  isOneOf,
+  type TableType,
 } from "../store/types";
 import { isCellBackgroundColor, parseResultCellBackgroundKey, type CellBackgroundColor } from "./cell-colors";
 import { readTextStyle } from "../views/graphs/selected-text";
@@ -118,15 +122,15 @@ import { NAMED_COLORS, paletteNamed, savedPalette } from "./palettes";
 import { parseTemplateInfo, type TemplateInfo } from "./template";
 import { readInfoConstants } from "./info-sheets";
 import { TABLES } from "../views/tables";
-import { GRAPHS, GRAPH_OPTIONS_BY_TABLE } from "../views/graphs";
+import { GRAPHS, graphOptions } from "../views/graphs";
 import { sanitizeAxisBreak } from "../views/graphs/axis-breaks";
 import { ANALYSES } from "../stats";
 import { parsePluginAnalysisId, type PluginParamValues } from "../plugins";
 import { isGrouped, isNested } from "./dataset";
 import { isSummaryFormatValue, summarySubcolumns } from "./summary-format";
 import { isDateUnit, isoDateOf, parseDateCell, type XColumnFormat, type XConversion } from "./date-time";
-import { groupRuns } from "./columns";
-import { regroupDropped, regroupTable, renestDropped, renestTable } from "../views/tables/table-data";
+import { groupRuns, seriesKeyOf } from "./columns";
+import { regroupDropped, regroupTable, renestDropped, renestTable, summaryColumns } from "../views/tables/table-data";
 import { readCalculated, recomputeCalculated } from "./calcvars";
 import { readLevelOrder, readVariableTypes } from "./variable-types";
 import { readLinkedPaste } from "./linked-paste";
@@ -283,7 +287,7 @@ const NODE_KEYS = Object.keys({
 } satisfies Record<keyof ProjectNode, 1>);
 // prettier-ignore
 const DATA_KEYS = Object.keys({
-  columns: 1, rows: 1, groups: 1, replicates: 1, subgroups: 1, rowGroups: 1, excluded: 1, cellBackgrounds: 1,
+  columns: 1, rows: 1, groups: 1, replicates: 1, summary: 1, subgroups: 1, rowGroups: 1, excluded: 1, cellBackgrounds: 1,
   widths: 1, decimals: 1, freezeTitle: 1, notes: 1, summaryFormat: 1, errorFormat: 1, calculated: 1, linkedPaste: 1, simulation: 1, variableTypes: 1, labelVariable: 1, xFormat: 1, xConversion: 1, levelOrder: 1,
 } satisfies Record<keyof TableData, 1>);
 
@@ -305,6 +309,7 @@ const OPTIONAL_OPTIONS = {
   flowSampleId: "text", flowXParam: "text", flowYParam: "text", flowBins: "number", flowDownsampleCap: "number",
   flowPopulationId: "text", flowPopulationIds: "texts",
   palette: "palette", series: "styles", points: "pointStyles", outlineColor: "color", pointOutlineColor: "color", errorColor: "color",
+  fitColor: "color", bandColor: "color", fitDash: "dash", noTitles: "texts",
   legend: "place", note: "place", refLines: "refLines", drawings: "drawings", sets: "texts", sigShifts: "shifts",
   sigEnds: "boolean",
   // One text element's own style (2.0.19 F13): the graph title's, each axis
@@ -775,7 +780,9 @@ const READ_OPTION = {
   refLines: readRefLines,
   drawings: readDrawings,
   color: (v: unknown) => (isHex(v) ? v : undefined),
+  dash: (v: unknown) => (isIn(DASHES, v) ? v : undefined),
 };
+const DASHES = Object.fromEntries(GRAPH_CHOICES.lineDash.map((d) => [d, 1]));
 
 /** Colors a table kept for its graphs before Titer 1.0.3: its series' and its cells'. */
 type TableColors = { series?: Record<string, PaletteColor>; cells?: Record<string, PaletteColor> };
@@ -867,6 +874,22 @@ function readData(
     beyond += cells.slice(columns.length).filter((c) => c !== null).length;
     return cells.slice(0, columns.length);
   });
+  // Where the groups start: an XY table's X column comes first — unless the
+  // second column is itself a sub-column ("A:Y1"), i.e. grouped-shaped data
+  // (a hand-built or pre-1.0.9 file), whose groups start right after Title.
+  const lead = type === "xy" && !columns[1]?.includes(":") ? 2 : 1;
+  // A table of summaries: a Column, Grouped or XY table's data sets of Mean, SD (or SEM) and
+  // N, every column after the lead one of these ("A:Mean"…; one missing is put back below);
+  // else the table holds values, its columns as they are. A Column table's holds one row.
+  const kind = lower(d.summary);
+  const summary =
+    SUMMARY_TABLES.includes(type as TableType) &&
+    isOneOf(SUMMARIES, kind) &&
+    isCount(d.groups) &&
+    isCount(d.replicates) &&
+    columns.length > lead &&
+    columns.slice(lead).every((c) => summaryColumns(kind).some((sub) => c.endsWith(`:${sub}`)));
+  if (summary && type === "column") for (const row of rows.splice(1)) beyond += row.filter((c) => c !== null).length;
   const onCell = (k: unknown): k is string => {
     const [r, c] = typeof k === "string" && /^\d+,\d+$/.test(k) ? k.split(",").map(Number) : [Infinity];
     return r < rows.length && c < columns.length;
@@ -909,8 +932,10 @@ function readData(
   const linkedPaste = readLinkedPaste(d.linkedPaste);
   const linkedPasteDropped = d.linkedPaste !== undefined && linkedPaste === undefined;
   // Groups of sub-columns: a Grouped table's, a Nested table's, or an XY table's data sets of replicates (after X).
+  // Groups of sub-columns: a Grouped table's, an XY table's data sets of replicates (after
+  // X), a Nested table's, or a table of summaries'.
   const grouping =
-    (type === "grouped" || type === "xy" || type === "nested") && isCount(d.groups) && isCount(d.replicates);
+    summary || ((type === "grouped" || type === "xy" || type === "nested") && isCount(d.groups) && isCount(d.replicates));
   let data = defined({
     ...d,
     columns,
@@ -919,6 +944,7 @@ function readData(
     replicates: grouping ? d.replicates : undefined,
     subgroups: grouping && isCount(d.subgroups) ? d.subgroups : undefined,
     rowGroups: rowGroups.groups,
+    summary: summary ? kind : undefined,
     excluded: excluded.length ? excluded : undefined,
     cellBackgrounds: Object.keys(cellBackgrounds).length ? (cellBackgrounds as Record<string, CellBackgroundColor>) : undefined,
     widths: Object.keys(widths).length ? (widths as Record<string, number>) : undefined,
@@ -953,11 +979,7 @@ function readData(
     simulation: readSimulationSpec(d.simulation),
   } as TableData);
   const regroupDroppedNames: string[] = [];
-  // Where the groups start: an XY table's X column comes first — unless the
-  // second column is itself a sub-column ("A:Y1"), i.e. grouped-shaped data
-  // (a hand-built or pre-1.0.9 file), whose groups start right after Title.
-  const lead = type === "xy" && !columns[1]?.includes(":") ? 2 : 1;
-  const kind = lead === 2 ? "xy" : "grouped";
+  const tableKind = lead === 2 ? "xy" : "grouped";
   // A summary format survives only when it fits its columns: a known format,
   // whose width is the table's sub-column count, with every group's suffixes
   // in its order ("A:Mean", "A:SD", "A:N" — a nested table's "A:S1:Mean"…).
@@ -974,6 +996,15 @@ function readData(
         .slice(lead)
         .every((name, i) => name.slice(name.lastIndexOf(":") + 1) === subs[i % subs.length]);
     if (!fits) data = defined({ ...data, summaryFormat: undefined });
+  // A table of summaries' sub-columns are rebuilt from their names, so a missing
+  // one is put back empty (see FILE-FORMAT.md). Other tables keep the run-based
+  // rebuild below, which doesn't merge same-named groups.
+  if (summary && isGrouped(data) && columns.length > lead) {
+    const groups = [...new Set(columns.slice(lead).map(seriesKeyOf))];
+    const replicates = Math.max(...groups.map((g) => columns.slice(lead).filter((c) => seriesKeyOf(c) === g).length));
+    regroupDroppedNames.push(...regroupDropped(data, groups.length, replicates, tableKind));
+    data = defined(regroupTable(data, groups.length, replicates, type === "xy" ? "xy" : "grouped"));
+  }
   }
   if (isGrouped(data) && columns.length > lead) {
     // Groups are runs, not names: two same-named groups ("Group:Y1"… twice)
@@ -985,8 +1016,8 @@ function readData(
     const groups = runs.length;
     const replicates = Math.max(...runs.map((r) => r.columns.length));
     if (groups !== data.groups || replicates !== data.replicates) {
-      regroupDroppedNames.push(...regroupDropped(data, groups, replicates, kind));
-      data = defined(regroupTable(data, groups, replicates, kind));
+      regroupDroppedNames.push(...regroupDropped(data, groups, replicates, tableKind));
+      data = defined(regroupTable(data, groups, replicates, tableKind));
     }
   }
   if (isNested(data) && columns.length > 1) {
@@ -2719,9 +2750,13 @@ export function parseProjectFile(
       }
       pointsFromCells(node, tableColors[node.parentId!]?.cells);
     }
-    const tableType = nodeOf(node.parentId)?.tableType;
+    const table = nodeOf(node.parentId);
+    const tableType = table?.tableType;
     if (node.type !== "graph" || !node.graphType || !tableType) continue;
-    if (isIn(GRAPHS, node.graphType) && !GRAPH_OPTIONS_BY_TABLE[tableType].some((o) => o.value === node.graphType)) {
+    if (
+      isIn(GRAPHS, node.graphType) &&
+      !graphOptions(tableType, table!.data?.summary).some((o) => o.value === node.graphType)
+    ) {
       issues.push({
         severity: "warning",
         message: `Graph “${node.name}” isn't a chart Titer offers for a ${TABLES[tableType].label} table.`,

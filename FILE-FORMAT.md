@@ -148,6 +148,12 @@ and `tags` (Titer 1.7.0 and later): the Finder's tag colors it bears, among `"re
 - An XY table whose data sets hold replicates (1.0.9 and later) names them the same
   way after its X (`"Title", "X", "A:Y1", "A:Y2"…`), with `groups` (its data sets) and
   `replicates`; without them, each Y column is a data set of its own.
+- A table of summaries (Titer 2.0.24 and later: a Column, Grouped or XY table typed as each
+  data set's mean, SD or SEM, and N) has `summary`, `"sd"` or `"sem"`, and three sub-columns
+  per data set, in this order: `"A:Mean"`, `"A:SD"` (or `"A:SEM"`), `"A:N"`, with `groups`
+  (its data sets) and `replicates` 3. A Column table's are on its one row (a value on a row
+  beyond is left out); a Grouped or XY table's, on each row. A sub-column missing is put back
+  empty; a `summary` with a column named otherwise is dropped, and the table holds values.
 - A nested table names its sub-columns `<group>:<subgroup>:<replicate>` (`"A:S1:R1"`)
   and gives `groups`, `subgroups` (subgroups per group — each subgroup is one
   animal/subject) and `replicates` (replicate sub-columns per subgroup). Each
@@ -248,7 +254,8 @@ A graph's colors and style are its own:
 - `fill`: how opaque bars, boxes, violins and areas are, from 0 to 1; `pointFill`,
   points.
 - `pointSize` (2 to 20) and `pointOutline` (0 to 6), in pixels, and `pointShape`
-  (`"circle"`, `"square"`, `"diamond"`, `"triangle-up"`, `"triangle-down"`): every point of
+  (`"circle"`, `"square"`, `"diamond"`, `"triangle-up"`, `"triangle-down"`, or each as a
+  ring round a dot: `"circle-open-dot"`… `"triangle-down-open-dot"`): every point of
   the graph.
 - `outline` (in pixels, 0 to 6) and `outlineColor`: the outline of bars, boxes, violins,
   areas and pie slices; `pointOutlineColor`, of points. Without a color, an outline takes
@@ -259,6 +266,10 @@ A graph's colors and style are its own:
 - `errorWidth` (0.5 to 6) and `errorCaps` (0 to 20), in pixels, `errorColor` (none: each
   series' color) and `errorDirection` (`"both"` or `"above"`: up, or right on horizontal
   bars): error bars, and the mean or median line drawn with them.
+- `fitWidth` (0.5 to 6, pixels), `fitDash` (as `lineDash`; none: a linear regression's line
+  dashed, a curve solid) and `fitColor` (none: its data set's color), Titer 2.0.24 and later:
+  a regression's line or fitted curve; `bandFill` (0 to 1) and `bandColor` (none: the
+  line's color), its 95% band.
 - `legend` and `note`: texts moved by hand. The legend (or a heatmap's color legend),
   as a fraction of the plot area from its bottom-left corner; the note (a fit's
   equation), in pixels from the plot's top-left corner, `y` downward. Without them,
@@ -295,6 +306,15 @@ A graph's colors and style are its own:
 - `xScale`, `yScale` (Helix 1.0.9 and later): `"linear"`, `"log10"` or `"log2"`, each axis's
   scale (Y is the value axis; X only where it holds numbers). On a log axis, `xMin`/`yMin`
   and `xMax`/`yMax` are values above 0, and the step is not used.
+- `rightYDataset` (Titer 2.0.24 and later): the one data set drawn against a right Y axis,
+  by name, on the graphs that offer one (XY scatter or line, bars and area; connected lines);
+  without it, none. That axis has its own `y2Label` (its title; none: no title), `y2TitleGap`
+  (as `yTitleGap`), `y2Scale` (as `yScale`) and `y2Min`, `y2Max`, `y2Step` (as `yMin`…). An axis
+  holding a single data set is drawn in its color.
+- `noTitles` (Titer 2.0.24 and later): the axes (`"x"`, `"y"`, `"y2"`) whose title was
+  deleted, drawn without one. Otherwise an axis with no title typed (`xLabel`, `yLabel`,
+  `y2Label` empty) takes its default one where it has one: an XY graph's X its column's
+  name, its Y the name of its only data set.
 - `xMin`, `xMax`, `xStep`, `yMin`, `yMax`, `yStep`: each axis of values' range and the step
   between its ticks; without them, automatic. An axis of categories (columns, rows) takes
   none. On horizontal bars, the y keys are those of the value axis, though it is drawn

@@ -33,6 +33,9 @@ export interface Column {
    *  this column. Absent = Entry order (first appearance in the table),
    *  which is what `levelsOf` reads anyway. */
   levelOrder?: string[];
+  /** A table of summaries' data set (its means in `byRow`): the SD and N typed on each row,
+   *  an SD taken from a SEM (× √N) where N is typed. */
+  spread?: { sd: (number | null)[]; n: (number | null)[] };
 }
 
 export interface Dataset {
@@ -118,7 +121,7 @@ export function readTable(data: TableData): Dataset {
       const zero = format === "date" ? xZeroMs(xCells, conversion) : null;
       xByRow = xCells.map((cell) => convertXCell(cell, format, conversion, zero));
     }
-    const columns = data.columns.slice(1).map((name, i): Column => {
+    const read = data.columns.slice(1).map((name, i): Column => {
       const cells = data.rows.map((row, r) => (excluded.has(excludedKey(r, i + 1)) ? null : (row[i + 1] ?? null)));
       const byRow = i === 0 && xByRow !== null ? xByRow : cells.map(parseCell);
       const rows = byRow.flatMap((v, r) => (v == null ? [] : [r]));
@@ -139,6 +142,7 @@ export function readTable(data: TableData): Dataset {
         ...(levelOrder === undefined ? {} : { levelOrder }),
       };
     });
+    const columns = data.summary ? summarized(read, lead - 1, data.summary === "sem") : read;
     dataset = {
       titles: data.rows.map((row) => row[0] ?? null),
       columns,
@@ -156,6 +160,21 @@ export function readTable(data: TableData): Dataset {
     cache.set(data, dataset);
   }
   return dataset;
+}
+
+/** A table of summaries' columns: those before its data sets (`lead`), then each data set's
+ *  Mean, SD (or SEM) and N as one column of means named for it, its SD and N beside. */
+function summarized(columns: Column[], lead: number, sem: boolean): Column[] {
+  const sets: Column[] = [];
+  for (let i = lead; i + 2 < columns.length; i += 3) {
+    const [mean, spread, n] = columns.slice(i, i + 3);
+    const sd = spread.byRow.map((v, r) =>
+      !sem || v == null ? v : n.byRow[r] == null ? null : v * Math.sqrt(n.byRow[r]!),
+    );
+    const { set, ...means } = mean;
+    sets.push({ ...means, name: set!, spread: { sd, n: n.byRow } });
+  }
+  return [...columns.slice(0, lead), ...sets];
 }
 
 /** An XY table's X (its first data column, whatever its name; undefined while it

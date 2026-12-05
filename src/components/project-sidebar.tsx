@@ -2,16 +2,14 @@ import * as React from "react";
 import {
   ChartLineIcon,
   FlaskIcon,
-  GridNineIcon,
   InfoIcon,
   LayoutIcon,
-  MagnifyingGlassIcon,
   PlusCircleIcon,
   SidebarSimpleIcon,
   SigmaIcon,
-  XIcon,
 } from "@phosphor-icons/react";
 import { Button, IconButton } from "../ui/controls";
+import { NODE_ICONS, ProjectSearch } from "./project-search";
 import { SidePanel, SidebarItem } from "../ui/layout";
 import { popupMenu } from "../native";
 import { useOutline, useProjectActions, useProjectStore, type OutlineNode } from "../store/use-project-store";
@@ -24,7 +22,7 @@ import { changeParamsTargets } from "../views/analyses/change-params";
 import { NODE_NAMES, SHEET_HIGHLIGHTS, SHEET_HIGHLIGHT_STYLE, TAG_COLORS, type TagColor } from "../store/types";
 import { colorDot } from "../views/graphs/style-menus";
 import { titleCase } from "../lib/format";
-import { highlightStyle, searchProject, SEARCH_FIELD_LABELS } from "../lib/project-search";
+import { highlightStyle } from "../lib/project-search";
 import { clampWidth, SIDEBAR_WIDTH, useLayout } from "../store/use-layout";
 import {
   beginFigureDrag,
@@ -98,23 +96,9 @@ export function ProjectSidebar() {
   // which also covers a figure and the graphs it shows.
   const emphasized = new Set(activeNode ? familySheetIds(activeNode, nodes, childOrder) : []);
   const familyClass = (id: string) => (emphasized.has(id) ? "font-semibold" : "");
-  const { get, setActiveNode, renameNode, removeNode, duplicateFamily, openSelector, reorderTables, reorderChildren, createFigure, setSheetHighlight, createInfoSheet, setTags, createGraph, applyLayout } =
+  const { get, setActiveNode, renameNode, removeNode, duplicateNode, duplicateFamily, openSelector, reorderTables, reorderChildren, createFigure, setSheetHighlight, createInfoSheet, setTags, createGraph, applyLayout } =
     useProjectActions();
   const { sidebar, sidebarWidth, setLayout } = useLayout();
-
-  // Project search (v2 item 18): Prism's Navigator has a search box above it,
-  // searching every sheet's text. The results come from the project as it is
-  // now (the outline only redraws on names, order and selection, so the
-  // search reads the store directly); a click jumps to the sheet.
-  const [query, setQuery] = React.useState("");
-  const results = React.useMemo(() => {
-    if (!query.trim()) return [];
-    const s = get();
-    return searchProject(s.nodes, s.rootOrder, s.childOrder, query);
-    // The outline (tables, figures) changes on every rename, reorder and
-    // selection — enough to refresh the results while the user types.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, tables, figures]);
 
   const dragInfo = React.useRef<DragInfo | null>(null);
   const dropTargetRef = React.useRef<DropTarget | null>(null);
@@ -315,6 +299,13 @@ export function ProjectSidebar() {
       { text: "Rename", action: () => setRenaming(table.id) },
       tagsMenu(table),
       highlightMenu(table),
+      {
+        text: "Duplicate",
+        items: [
+          { text: "Table Only", action: () => duplicateNode(table.id) },
+          { text: "Table, Analyses and Graphs", action: () => duplicateNode(table.id, true) },
+        ],
+      },
       // The last table stays: a project is never empty.
       {
         text: `Delete ${NODE_NAMES.table}…`,
@@ -452,6 +443,8 @@ export function ProjectSidebar() {
       { text: "Rename", action: () => setRenaming(child.id) },
       tagsMenu(child),
       highlightMenu(child),
+      { text: "Duplicate", action: () => duplicateNode(child.id) },
+      { item: "Separator" },
       { text: `Delete ${NODE_NAMES[child.type]}…`, action: () => removeWithConfirm(child, removeNode) },
     ]);
   };
@@ -465,6 +458,7 @@ export function ProjectSidebar() {
       minWidth={SIDEBAR_WIDTH.min}
       onResize={(width, open) => setLayout({ sidebar: open, sidebarWidth: clampWidth(width, SIDEBAR_WIDTH) })}
       header={<SidebarToggle />}
+      scrolls={false}
       footer={
         <div className="flex flex-col">
           {/* The Family panel (seq 240 remainder G5): the sheets linked to
@@ -506,55 +500,7 @@ export function ProjectSidebar() {
         </div>
       }
     >
-      <div className="px-2 pt-1">
-        <div className="flex h-7 items-center gap-1.5 rounded-md bg-control px-2">
-          <MagnifyingGlassIcon className="size-4 shrink-0 text-secondary" />
-          <input
-            aria-label="Search project"
-            value={query}
-            onChange={(e) => setQuery(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") setQuery("");
-            }}
-            placeholder="Search project"
-            className="min-w-0 flex-1 bg-transparent text-regular outline-none placeholder:text-secondary"
-          />
-          {query !== "" && (
-            <IconButton aria-label="Clear search" onClick={() => setQuery("")}>
-              <XIcon className="size-4" />
-            </IconButton>
-          )}
-        </div>
-        {query.trim() !== "" && (
-          <div role="listbox" aria-label="Project search results" className="mt-1 max-h-56 overflow-y-auto">
-            {results.length === 0 ? (
-              <p className="px-2 py-1 text-regular text-secondary">No sheets match “{query.trim()}”.</p>
-            ) : (
-              results.map((r) => (
-                <button
-                  key={r.nodeId}
-                  type="button"
-                  role="option"
-                  aria-label={`Search result: ${r.nodeName}`}
-                  onClick={() => {
-                    if (r.parentId) setOpen(r.parentId, true);
-                    select(r.nodeId);
-                  }}
-                  className="flex w-full flex-col items-start rounded-md px-2 py-1 text-left hover:bg-control"
-                >
-                  <span className="w-full truncate text-regular">{r.nodeName}</span>
-                  <span className="w-full truncate text-small text-secondary">
-                    {r.parentName ? `${r.parentName} · ` : ""}
-                    {r.count} {r.count === 1 ? "match" : "matches"} ·{" "}
-                    {r.fields.map((f) => SEARCH_FIELD_LABELS[f]).join(", ")}
-                  </span>
-                  <span className="w-full truncate text-small text-secondary">“{r.snippet}”</span>
-                </button>
-              ))
-            )}
-          </div>
-        )}
-      </div>
+      <ProjectSearch done={() => listRef.current?.focus()}>
       <div
         ref={listRef}
         role="tree"
@@ -566,7 +512,7 @@ export function ProjectSidebar() {
         {tables.map((table) => (
           <SidebarItem
             key={table.id}
-            icon={<GridNineIcon className="size-4" />}
+            icon={NODE_ICONS.table}
             tags={table.tags?.map((c) => TAG_COLORS[c])}
             title={table.name}
             selected={activeNodeId === table.id}
@@ -587,9 +533,7 @@ export function ProjectSidebar() {
             {table.children.map((child) => (
               <SidebarItem
                 key={child.id}
-                icon={
-                  child.type === "analysis" ? <SigmaIcon className="size-4" /> : <ChartLineIcon className="size-4" />
-                }
+                icon={NODE_ICONS[child.type]}
                 tags={child.tags?.map((c) => TAG_COLORS[c])}
                 title={child.name}
                 selected={activeNodeId === child.id}
@@ -720,6 +664,7 @@ export function ProjectSidebar() {
           />
         ))}
       </div>
+      </ProjectSearch>
     </SidePanel>
   );
 }

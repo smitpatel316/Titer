@@ -175,6 +175,36 @@ Computed with R's survival package.
 | Pairwise comparisons (3 groups or more) | the same test on each pair | Holm, Benjamini-Hochberg or none. |
 | Cox proportional hazards regression | `coxph`, `cox.zph` | Efron's method for ties, Wald 95% CIs, likelihood ratio, Wald and score tests, concordance, and the proportional hazards test. A model that didn't converge says so. |
 
+## Tables of summaries
+
+A Column, Grouped or XY table can hold each data set as its mean, its SD or SEM, and its N,
+chosen when the table is made. An SD is taken from a SEM as SEM × √N; N must be a whole
+number of 2 or more (1 or more on an XY table, where a single value needs no SD). On a
+Column table of summaries, the tests that need nothing more are
+offered, each computed in R from these numbers by its textbook formulas, then reported as on
+values: descriptive statistics (N, mean, SD, SEM, the mean's t-based 95% CI); the unpaired
+t test and Welch's t test, with Cohen's d, Hedges' g and the F test of equal variances; the
+one-way ANOVA and Welch's ANOVA, with every comparison above. On a Grouped table of
+summaries, each cell (a group at a row) is its mean, SD and N: the ordinary two-way ANOVA
+(its sums of squares are computed from the cells' counts, means and scatter, as on values),
+with every comparison of the ordinary design, and unpaired multiple t tests (Welch's, or on
+one SD pooled across the rows). On an XY table of summaries, each data set is its mean, SD and
+N at each X: a regression or a curve fits the means, each weighted by its N, then adds the
+scatter around them, Σ (N − 1) × SD², to its sum of squares and Σ N − (the number of means) to
+its degrees of freedom, which gives exactly the fit of the values, each one a point (the same
+line or curve, standard errors, CIs, R², P values, derived values and interpolated unknowns).
+So are offered the linear regression (`lm`, weighted), Pearson's correlation of X and each Y
+data set (its P the slope's, its CI `cor.test`'s), the nonlinear regression with the
+comparison of two dose-response curves (`nls`, weighted), the interpolation of a standard
+curve, and the area under the curve (of the means); the regression line a graph draws is
+weighted the same way. Tests needing the values themselves (paired, repeated measures, rank,
+lognormal, Spearman's correlation, correlations of Y data sets with each other, outliers)
+aren't offered. Normality can't be tested on summaries; equal SDs are checked by Bartlett's
+test, from each SD and N. Checked: every test and comparison, from the means and SDs (or SEMs)
+and Ns of the reference Column, Grouped and XY tables (unbalanced, with replicates), gives the
+results of the same test on their values (to 1e-9; a curve to 1e-5, where `nls` stops
+converging: polished, both fits agree to 1e-9).
+
 ## Transformed tables
 
 Transform or Normalize makes a table computed from another, in TypeScript so it follows

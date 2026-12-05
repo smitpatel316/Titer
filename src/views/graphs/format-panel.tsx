@@ -438,7 +438,11 @@ export function FormatPanel(props: Props) {
               <TextRow
                 key={shown}
                 label={`${shown} axis title`}
-                value={options[`${keyOf(shown)}Label`]}
+                value={
+                  options.noTitles?.includes(keyOf(shown))
+                    ? ""
+                    : options[`${keyOf(shown)}Label`] || (props.drawnTitles?.[keyOf(shown)] ?? "")
+                }
                 onChange={(label) => set({ [`${keyOf(shown)}Label`]: label })}
               />
             ))}
@@ -636,7 +640,7 @@ export function FormatPanel(props: Props) {
             <>
               <TextRow
                 label="Right Y axis title"
-                value={options.y2Label ?? ""}
+                value={options.noTitles?.includes("y2") ? "" : options.y2Label || (props.drawnTitles?.y2 ?? "")}
                 onChange={(y2Label) => set({ y2Label })}
               />
               <Scale

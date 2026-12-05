@@ -21,6 +21,7 @@ import {
 } from "../../store/types";
 import type { BindingKineticsParams, BindingSaturationParams, DoseResponseSpecialParams, EnzymeInhibitionParams, LinearRegressionParams, SimpleLogisticRegressionParams, NonlinearRegressionParams, CoxPHParams, PoissonRegressionParams, DemingRegressionParams } from "../../stats/types";
 import { useProjectStore } from "../../store/use-project-store";
+import { useFound } from "../../store/use-search";
 import { useZoom, ZOOM_LIMITS } from "../../store/use-zoom";
 import { groupsOf, isGrouped, readTable, splitXY, xyProblem, type Column } from "../../lib/dataset";
 import { xZeroMs } from "../../lib/date-time";
@@ -46,7 +47,7 @@ import { coxSurvivalColumns } from "./survival";
 import { FormatPanel } from "./format-panel";
 import { copyGraphImage, drawSizeAtWidth, saveGraphImage, sendGraphToOffice } from "./graph-export";
 import { officeEmbedData } from "../../store/mcp-export";
-import { addNote, applyDateAxis, applyNumberFormats, fitLabels, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, refLineParts, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps } from "./plot-helpers";
+import { addNote, applyDateAxis, applyNumberFormats, fitLabels, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, pointsOverAxes, refLineParts, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps, withTitle } from "./plot-helpers";
 import { applyAxisBreaks } from "./axis-breaks";
 import { addLogisticCurve as addAnalysisLogisticCurve } from "./fitted-curve";
 import { useStartAnalysis } from "../analyses/use-analysis-launcher";
@@ -205,8 +206,16 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // its place in the list (never saved, as the points picked).
   const [tool, setTool] = React.useState<DrawTool>("select");
   const [chosen, setChosen] = React.useState<number | null>(null);
+  // A search result found here: its drawing picked.
+  useFound(node.id, (target) => {
+    if (!("drawing" in target)) return;
+    setTool("select");
+    setChosen(target.drawing);
+  });
   // Asks the style bar for the picked drawing's words (a text just placed, a double-click).
   const [typing, setTyping] = React.useState(0);
+  // The settings of an axis title as drawn: horizontal bars keep their value axis's in y.
+  const titleKey = (of: "x" | "y" | "y2") => (of === "y2" ? "y2" : settingsAxis(type, of));
   // The title being typed in place, if one is.
   const [titleTyping, setTitleTyping] = React.useState<TitleTyping | null>(null);
   // Selected Text (2.0.20 F13): the text element picked on this graph, if
@@ -225,6 +234,8 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // title field's — measured off the SVG node Plotly drew, after the draw
   // (the measurement effect sits below, past `box` and `zoom`).
   const [textSelBox, setTextSelBox] = React.useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  // Each axis's title as drawn (by its settings key), so Text shows a title given by default.
+  const [drawnTitles, setDrawnTitles] = React.useState<Partial<Record<"x" | "y" | "y2", string>>>({});
   // The element Plotly last drew the graph into, once it has.
   const [plotEl, setPlotEl] = React.useState<PlotElement | null>(null);
   // The drawings' texts as Plotly last drew them: their outline's size.
@@ -529,7 +540,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
   const firstSelected = selected.values().next().value;
   const firstStyle = firstSelected === undefined ? undefined : styleOf(firstSelected);
 
-  // The genes named in the Find gene field become the selection; returns the names no gene has.
+  // The genes named in the Find by name field become the selection; returns the names no gene has.
   const findGenes = (query: string) => {
     const { keys, missing } = genesNamed(volcanoColumns, buildOptions, query, dataset?.titles);
     setSelected(new Set(keys));
@@ -972,6 +983,15 @@ export function GraphView({ node }: { node: ProjectNode }) {
         const note = unlinkedAnalysisNote(t);
         if (note) addNote(fig, note, options);
       };
+      // Each axis's title as drawn, so Text shows a title given by default.
+      const titles = Object.fromEntries(
+        (["x", "y", "y2"] as const).map((of) => {
+          const axis = fig.layout[`${of === "y2" ? "yaxis2" : `${of}axis`}`] as
+            { title?: { text?: string } } | undefined;
+          return [titleKey(of), axis?.title?.text ?? ""];
+        }),
+      );
+      setDrawnTitles((was) => (JSON.stringify(was) === JSON.stringify(titles) ? was : titles));
       if (stars && (comparisons?.length ?? 0) > 0)
         addSignificance(fig, columns, type, options, comparisons ?? [], dataset?.titles);
       if (type === "xy-scatter" && curveParams) {
@@ -1073,6 +1093,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
         if (hclustResult) addGapPlot(fig, hclustResult, paint);
         else unlinked("gap-plot");
       }
+      pointsOverAxes(fig);
       // The points' names are part of the figure (the volcano places its own, among the
       // genes it names); the selection ring only of the view. Labels clamp to the plot
       // edge (G-F4): the geometry comes from the figure's own ranges and size.
@@ -1294,7 +1315,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
   return (
     <WithInspector
       title={node.name}
-      tag={titleCase(GRAPHS[type].label)}
+      tags={[titleCase(GRAPHS[type].label)]}
       node={node}
       actions={
         <>
@@ -1315,6 +1336,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
       settings={
         <FormatPanel
           graphId={node.id}
+          drawnTitles={drawnTitles}
           newLineAt={newLineAt}
           allSeries={allSeries}
           sets={choosable}
@@ -1499,11 +1521,12 @@ export function GraphView({ node }: { node: ProjectNode }) {
                           };
                           if (title.of === "plot") typeIn();
                           else {
-                            const gap = settingsAxis(type, title.of) === "x" ? "xTitleGap" : "yTitleGap";
+                            // The right Y title drags the Y title gap (it shares the Y settings).
+                            const gap = settingsAxis(type, title.of === "y2" ? "y" : title.of) === "x" ? "xTitleGap" : "yTitleGap";
                             dragTitleGap(
                               plotEl,
                               e,
-                              title.of,
+                              title.of === "y2" ? "y" : title.of,
                               options[gap],
                               GRAPH_LIMITS[gap],
                               zoom,
@@ -1556,8 +1579,8 @@ export function GraphView({ node }: { node: ProjectNode }) {
                       done={(text) => {
                         setTitleTyping(null);
                         if (text === null || text === titleTyping.text) return;
-                        const of = titleTyping.of === "plot" ? "plot" : settingsAxis(type, titleTyping.of);
-                        set(of === "plot" ? { title: text } : of === "x" ? { xLabel: text } : { yLabel: text });
+                        const of = titleTyping.of;
+                        set(of === "plot" ? { title: text } : withTitle(options, titleKey(of), text));
                       }}
                     />
                   )}

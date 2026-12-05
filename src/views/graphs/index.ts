@@ -7,6 +7,7 @@ import {
   hasXColumn,
   type GraphType,
   type GraphOptions,
+  type Summary,
   type TableData,
   type TableErrorFormat,
   type TableType,
@@ -132,6 +133,8 @@ export interface GraphModule {
   /** Its value axis lies across: the settings kept in the y keys are shown as X's, and
    *  the x keys' as Y's (horizontal bars). */
   horizontal?: true;
+  /** It can draw one data set against a right Y axis (`rightYDataset`, `withRightAxis`). */
+  rightAxis?: true;
   /** Its rows can stand at their titles' values, on a numeric X axis (`rowsAt`). */
   placesRows?: true;
   /** The palette a new graph of this type takes (Okabe-Ito when unset). */
@@ -554,3 +557,14 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
   // donut is Titer's pie variant, as on Column tables.
   "parts-of-whole": optionsFor(["pie", "donut", "pow-stacked"]),
 };
+
+/** The graphs of a table of summaries: those that draw each data set's mean and its error. */
+const SUMMARY_GRAPHS: Partial<Record<TableType, SelectorOption<GraphType>[]>> = {
+  column: [{ value: "mean-error", label: "Mean and Error" }], // no median: the mean typed
+  xy: optionsFor(["xy-scatter", "xy-bar", "xy-area"]),
+  grouped: optionsFor(["grouped-bars", "grouped-lines", "grouped-stacked", "grouped-hbars", "heatmap"]),
+};
+
+/** The graphs a table offers: its type's, or a table of summaries'. */
+export const graphOptions = (type: TableType, summary?: Summary) =>
+  (summary && SUMMARY_GRAPHS[type]) || GRAPH_OPTIONS_BY_TABLE[type];

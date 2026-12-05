@@ -5,7 +5,20 @@
 
 import { maxOf } from "../../lib/summary";
 import { pairKey } from "../../lib/columns";
-import type { TAILS, AnalysisType, AnalysisOutcome, Column, ComparisonRow, DifferenceResult, EffectSizeRow, GroupDescriptives, NormalityRow, StatRow } from "../types";
+import type {
+  CORRECTIONS,
+  TAILS,
+  AnalysisType,
+  AnalysisOutcome,
+  AnalysisResult,
+  Column,
+  ComparisonRow,
+  DifferenceResult,
+  EffectSizeRow,
+  GroupDescriptives,
+  NormalityRow,
+  StatRow,
+} from "../types";
 import { evalNamedVector } from "../webr";
 
 /** A group as a test sees it: a name and its numbers. */
@@ -13,6 +26,19 @@ export interface Group {
   name: string;
   values: number[];
 }
+
+/** A data set of a table of summaries: its mean (its one value), SD and N as typed. */
+export interface Summarized extends Group {
+  mean: number;
+  sd: number;
+  n: number;
+}
+
+/** A data set as one group: all its replicates' numbers. */
+export const asGroup = (set: { name: string; columns: Column[] }): Group => ({
+  name: set.name,
+  values: set.columns.flatMap((c) => c.values),
+});
 
 /** The columns holding at least one number, each an independent group. */
 export function dataGroups(columns: Column[]): Column[] {
@@ -120,6 +146,14 @@ export const missingColumn = (name: string) =>
 
 /** A P-value stat row (rendered with significance colour + stars). */
 export const pRow = (label: string, value: number | null): StatRow => ({ label, value, p: true });
+
+/** A correction across rows or pairs, as a result names it, and as R's `p.adjust` does. */
+export const CORRECTION_NAMES: Record<(typeof CORRECTIONS)[number], string> = {
+  holm: "Holm-corrected",
+  fdr: "FDR-corrected (Benjamini-Hochberg)",
+  none: "uncorrected",
+};
+export const rCorrection = (c: (typeof CORRECTIONS)[number]) => (c === "fdr" ? "BH" : c);
 
 /** R only understands `TRUE`/`FALSE` (uppercase) — JS's `${bool}` interpolates
  *  lowercase "true"/"false", which R reads as undefined variable names. */
@@ -500,6 +534,11 @@ export interface ColumnTestSpec<P = unknown> {
   parseGroups?: (columns: Column[], params: P | undefined) => Group[];
   /** R that ends in a `c(name=value, …)` named vector, given the parsed groups (g0, g1, … available). */
   rCode: (groups: Group[], params: P | undefined) => string;
+  /** The same test on a table of summaries (summaries.ts): R after each group's N, mean
+   *  and SD (`n`, `m`, `s`), ending as `rCode`'s; none (or these params: a paired or rank
+   *  test) needs the values themselves. `summaryCheck`: what those summaries lack for it. */
+  summaryCode?: (groups: Group[], params: P | undefined) => string | undefined;
+  summaryCheck?: (groups: Summarized[], params: P | undefined) => string | undefined;
   /** Map the marshalled R values (+ descriptives) into display rows. */
   rows: (v: Record<string, number | null>, groups: GroupDescriptives[], params: P | undefined) => StatRow[];
   /** The difference with its 95% CI the test estimates, for an estimation
@@ -584,10 +623,27 @@ export async function runColumnTest<P>(
   const lack = spec.checkGroups?.(groups, params);
   if (lack) return { error: lack };
   const v = await evalNamedVector(spec.rCode(groups, params));
-  // A post-hoc that ran gives every pair's P value as `p_i_j` (`pairIndices`).
+  const pairs = pairsOf(spec, groups, params);
+  return outcomeOf(spec, params, groups, columns, v, await describe(groups, pairs), pairs);
+}
+
+/** The pairs a test's post-hoc compares (none without one), each giving its P value as
+ *  `p_i_j` (`pairIndices`). */
+export const pairsOf = <P>(spec: ColumnTestSpec<P>, groups: { name: string }[], params: P | undefined) =>
+  spec.posthoc?.(params) ? (spec.pairs?.(groups as Group[], params) ?? pairIndices(groups.length)) : [];
+
+/** A column test's result once R has run (`v`): its rows, its groups as R described them,
+ *  and its post-hoc comparisons of `pairs`. */
+export function outcomeOf<P>(
+  spec: ColumnTestSpec<P>,
+  params: P | undefined,
+  groups: Group[],
+  columns: Column[],
+  v: Record<string, number | null>,
+  { groups: described, diff }: { groups: GroupDescriptives[]; diff: (i: number, j: number) => number | null },
+  pairs: [number, number][],
+): AnalysisResult {
   const posthoc = spec.posthoc?.(params);
-  const pairs = posthoc ? (spec.pairs?.(groups, params) ?? pairIndices(groups.length)) : [];
-  const { groups: described, diff } = await describe(groups, pairs);
   const raw = posthoc
     ? buildComparisons(groups, pairs, spec.ratios?.(params) ? (i, j) => v[`r_${i}_${j}`] ?? null : diff, v)
     : undefined;
@@ -627,6 +683,12 @@ export const identical = (values: number[]) => values.every((v) => v === values[
  *  measurement's. */
 const TYPED = 1e-13;
 const scaleOf = (values: number[]) => maxOf(values.map(Math.abs));
+
+/** R's difference of two measurements, with the same typed equality: differences
+ *  within tolerance read as 0, and equal-magnitude differences share one value. */
+export const R_DIFF =
+  "dif<-function(a,b){d<-a-b;t<-1e-13*max(abs(c(a,b)));d[abs(d)<=t]<-0;m<-abs(d);o<-order(m);" +
+  "k<-cumsum(c(TRUE,diff(m[o])>t));m[o]<-m[o][match(k,k)];sign(d)*m}";
 
 /** Whether the paired differences `a − b` are all the same (as typed)… */
 export function sameDifferences(a: number[], b: number[]): boolean {

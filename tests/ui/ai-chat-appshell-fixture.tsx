@@ -74,7 +74,7 @@ function AppShellEntryPoint() {
           <div data-testid="savestrip" className="flex h-10 shrink-0 items-center gap-2 border-b border-separator px-3">
             <span className="text-regular">Save</span>
           </div>
-          <WithInspector title="Data 1" tag="Column" node={SHEET_NODE}>
+          <WithInspector title="Data 1" tags={["Column"]} node={SHEET_NODE}>
             {/* A grid-like sheet: a flex column holding an absolute
                 scroller with wide content, the shape the real table
                 grid takes. */}
