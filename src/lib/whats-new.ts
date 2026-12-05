@@ -38,6 +38,15 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.24",
+    title: "Titer 2.0.24 — Windows black-window fix",
+    items: [
+      "Windows black-window fix: project windows now navigate on Windows — the navigation filter allows the Windows http://tauri.localhost origin, so the webview loads instead of sitting black on about:blank with no JS bridge.",
+      "Windows opaque window: project windows are opaque on Windows, so the desktop no longer shows through the page's semi-transparent background — macOS and Linux keep the frosted vibrancy look.",
+      "Prism 11 parity stays 452 of 470 — the fix changes no parity counts.",
+    ],
+  },
+  {
     version: "2.0.23",
     title: "Titer 2.0.23 — File > Duplicate, leaner agent docs, and sweep fixes",
     items: [
