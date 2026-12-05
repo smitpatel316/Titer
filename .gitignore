@@ -18,6 +18,8 @@ mcpb/server/
 
 # Linux dev/test run artefacts (logs, pid files, probe scripts)
 logs/
+# Seq 188 battery gate-slice output (default --out-dir of battery-run.sh).
+.battery-gate-slice/
 
 # Vendored webR package repo (plan 00): build artefact, not source — it is
 # 57 MB of .tgz files rebuilt by scripts/build-webr-repo.sh from the pinned

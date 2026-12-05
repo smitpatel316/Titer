@@ -1,0 +1,944 @@
+{
+ "files": [
+  {
+   "path": "test-corpus/1f-zenodo-16883557.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/20240619-collection-manuscript-endosymbioses-zenodo-12189101.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/3e-zenodo-16883557.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/4b-f-zenodo-16883557.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/CompetitionBinding.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/SaturationBinding.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/angley-summary-graph-zenodo-10616381.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/b-domain-paper-ic50-graphs-corrected-dilution-zenodo-17489262.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/b-domain-paper-serum-elisa-figures-compiled-zenodo-17489262.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/benoit-elife-19535-fig1-data1-v1.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/benoit-elife-19535-fig2-data1-v1.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/benoit-elife-19535-fig2-data3-v1.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/benoit-elife-19535-fig3-data4-v1.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/benoit-elife-19535-fig4-data1-v1.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/benoit-elife-19535-fig4-data2-v1.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/c2c12kd-transfer-zenodo-15723625.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/canna-cannb-senolytics-assay-zenodo-15875512.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/capsanoicids-241121-pn-zenodo-14204350.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/cdv-experiments-zenodo-8347134.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/cloud-verification-mdp-zenodo-17746477.prism",
+   "class": "reject"
+  },
+  {
+   "path": "test-corpus/demo_dataset.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/dilution-analysis-zenodo-22981103.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/dimensional-analysis-zenodo-8347134.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/dose-curve-zenodo-15257821.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/elisa-standard-curves-zenodo-21038547.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/empty.prism",
+   "class": "reject"
+  },
+  {
+   "path": "test-corpus/energy-system-zenodo-23184357.prism",
+   "class": "reject"
+  },
+  {
+   "path": "test-corpus/exponential_decay.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/fig-1d-e-and-fig-s1e-04-25-zenodo-15257821.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/fig-3c-right-zenodo-15257821.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/fig-3d-right-zenodo-15257821.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/fig-5c-fig-6b-and-figs6-zenodo-15257821.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/fig-7c-right-zenodo-15257821.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/fig-7d-zenodo-15257821.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/fig-7e-zenodo-15257821.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/fig-8a-zenodo-15257821.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/fig-s3b-zenodo-15257821.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/fig-s7b-zenodo-15257821.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/figure-1-zenodo-18623500.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/figure-2-analysis-file-zenodo-8356786.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/figure-2-zenodo-18623500.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/figure-3-analysis-file-zenodo-8356786.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/figure-3-zenodo-18623500.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/figure-4-analysis-file-zenodo-8356786.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/figure-4-zenodo-18623500.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/figure-4abc-zenodo-22933325.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/figure-5-zenodo-18623500.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/figure-5d-zenodo-22933325.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/figure-6-zenodo-18623500.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/figure-6d-zenodo-22933325.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/figure-7-zenodo-18623500.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/figure-s2-zenodo-18623500.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/figure-s3-zenodo-18623500.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/figure-s4-zenodo-18623500.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/figure-s5-zenodo-18623500.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/figure-s6-zenodo-18623500.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/figure-s7-zenodo-18623500.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/figure1-analysis-zenodo-8356786.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/graphpad-faq2104-mixed-effects.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/halo-data-graphs-zenodo-17583211.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/lymph-study-plasma-auc-zenodo-21936291.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/mefs-vps35-wt-and-d620n-with-chx-mg-132-pic-8-and-12-hrs-zenodo-8385479.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/no_analysis.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/one-phase-decay-zenodo-21936291.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/opossum-danielle-zenodo-15285264.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/oral-auc-unesterified-esterified-zenodo-21936291.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/peerj-19517-fig2d-gem-os.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/peerj-19517-fig3b.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/peerj-19517-fig3c.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/peerj-19517-fig3e.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/peerj-19517-fig3ef.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/peerj-19517-fig3g.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/peerj-19517-fig3i-cell.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/peerj-19517-fig3i-monoclonal.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/peerj-19517-fig3k.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/plasmin-activity-assay-curve-and-analysis-zenodo-21038547.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/prism-data-chinese-version-zenodo-10189403.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/prism-file-marelli-et-al-zenodo-20311470.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/prism2R-demo_dataset.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/prism2R-demo_dataset.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/pypzfx-column.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/pypzfx-column_cv.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/pypzfx-column_cvn.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/pypzfx-column_empty.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/pypzfx-column_hugetable.pzfx",
+   "class": "real",
+   "probe_only": true
+  },
+  {
+   "path": "test-corpus/pypzfx-column_low-high.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/pypzfx-column_sd.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/pypzfx-column_sdn.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/pypzfx-column_se.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/pypzfx-column_sen.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/pypzfx-column_unequal_lengths.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/pypzfx-column_upper-lower-limits.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/pypzfx-comma_decimal.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/pypzfx-contingency.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/pypzfx-empty.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/pypzfx-parts_of_whole.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/pypzfx-survival.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/pypzfx-x_date.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/pypzfx-x_error_y_sdn.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/pypzfx-x_y_no_rep.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/pypzfx-x_y_rep.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/pypzfx-x_y_with_strike.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/quantitation-of-gfp-lrrk2-and-tmem192-3ha-colocalisation-vps-zenodo-8385479.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/roth-reid2024-Figure1.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/roth-reid2024-Figure2.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/roth-reid2024-Figure3.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/roth-reid2024-Figure4.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/roth-reid2024-Figure5.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/roth-reid2024-Wheat_pheno_graphs.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/senolytics-25hc-zenodo-15875512.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/single-case-zenodo-10616381.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/sirna-pai-1-manuscript-data-zenodo-21038547.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/sup3b-zenodo-16883557.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/sup5a-zenodo-16883557.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/survival-zenodo-19717603.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/violin-plots-zenodo-16883557.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-10869788-fig-3ef-arid3b-op9-prism-1-14-15.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-11401472-figure_1ghi.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-11401472-figure_1j.pzfx",
+   "class": "real",
+   "probe_only": true
+  },
+  {
+   "path": "test-corpus/zenodo-11401472-figure_3cd.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-11401472-figure_3fg.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-11401472-figure_3h.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-11401472-figure_4c.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-11401472-figure_4e.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-11401472-figure_5bc.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-11401472-figure_5fg.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-12624293-full_quantifications.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-13864976-paper.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15082902-ca2-signalling-u937-mononcytes-barbadin-imaging-cf37a25ohc.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15082902-cpz-model-cd4-cell-icc-images-analysis.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15082902-cpz-model-cd4-cpz-in-vivo-pcr-dct.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15082902-cpz-model-cholesterol_central-cc-msi-analysis.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15082902-cpz-model-mouse-blood_biochemistry.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15082902-cpz-model-mouse-weight-blood-count.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15082902-cpz-qpcr-ebi2-ch25h-cyp7b1-hsd3b7-il6-il1b-tnfa-cytokines-tdag8-ogr1-gpr-piezo1.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15082902-slices-7alpha25ohc-lpc-remyelination-qpcr-cnpase-mbp-ebi2-ch25h-cyp7b1-hsd3b7.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15082902-slices-cf3_7alpha25ohc-cnpase-qpcr.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15082902-toxicity-study-cf3-7a-25ohc-blood-count.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15370974-file-s20-template-prism-file-for-data-simulation.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15477782-main-figure-1-key-data.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15477782-main-figure-2-key-data.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15477782-main-figure-3-key-data.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15477782-main-figure-4-key-data.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15477782-main-figure-5-key-data.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15477782-main-figure-6-key-data.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15829093-fig1-missense-variants-stat-graph.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15829093-fig3.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15829093-fig4.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15829093-fig5.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15875512-asc52telo-dqn-senolytics-assay.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15875512-cytotoxicity-dqn.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-15875512-huvec-dqn-senolytics-assay.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-18255034-employment-status.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-18255034-regression-and-correlations.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-19134076-data-figure-2-panel-b.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-19134076-data-figure-2-panel-f.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-19134076-data-figure-3-panel-f.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-19134076-data-figure-4-panel-b-d-and-f.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-19134076-data-figure-5-panel-b.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-19134076-data-figure-5-panel-c.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-19134076-data-supplementary-figure-2-panel-b.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-19134076-data-supplementary-figure-4.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-21343582-behavioral_locom.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-21343582-behavioral_nor_rr_task.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-21343582-behavioral_passive.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-22863198-fig1e_kovalidation.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-22863198-fig2d_cx43expression.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-22863198-fig2f-g_oarsi.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-22863198-fig3_histology.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-22863198-fig4_osteophytes.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-22863198-fig5_uct.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-22863198-fig6a_westernblot.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-22863198-fig6b-f_seahorse_mitostresstest_tc28a2_wt_vs_cx43ko.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-22863198-fig6g_atp_luminescence_tc28a2_wt_vs_cx43ko.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-22863198-fig6h_gja1_qpcr_metabolicstressconditions_tc28a2.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-22863198-supplement_figs1_kovalidation.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-22863198-supplement_figs2_histology.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-22863198-supplement_figs3_histology.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-22933325-figure-1d.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-22933325-figure-3b.pzfx",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-23478977-mea-figures-figure-1.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/zenodo-23478977-whole-cell-figure-2.prism",
+   "class": "real"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-column-nonparam-a.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-column-nonparam-a.pzfx",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-column-nonparam-b.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-column-nonparam-b.pzfx",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-column-paired-a.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-column-paired-a.pzfx",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-column-paired-b.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-column-paired-b.pzfx",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-contingency-a.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-contingency-a.pzfx",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-contingency-b.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-contingency-b.pzfx",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-edge-cases.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-edge-cases.pzfx",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-grouped-mixed-b.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-grouped-mixed-b.pzfx",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-grouped-threeway-a.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-grouped-threeway-a.pzfx",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-multiple-a.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-multiple-a.pzfx",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-multiple-b.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-multiple-b.pzfx",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-nested-a.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-nested-b.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-nested-c.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-nested-d.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-survival-cox-a.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-survival-cox-a.pzfx",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-survival-cox-b.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-survival-cox-b.pzfx",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-xy-binding-a.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-xy-binding-a.pzfx",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-xy-binding-b.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-xy-binding-b.pzfx",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-xy-enzyme-dose-a.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-xy-enzyme-dose-a.pzfx",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-xy-enzyme-dose-b.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-xy-enzyme-dose-b.pzfx",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-xy-methods-a.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-xy-methods-a.pzfx",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-xy-methods-b.prism",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/syn-xy-methods-b.pzfx",
+   "class": "synthetic"
+  },
+  {
+   "path": "test-corpus/synthetic/synthetic-comma-decimal.prism",
+   "class": "synthetic",
+   "probe_only": true
+  },
+  {
+   "path": "test-corpus/synthetic/synthetic-crlf-unicode.prism",
+   "class": "synthetic",
+   "probe_only": true
+  },
+  {
+   "path": "test-corpus/synthetic/synthetic-empty-table.prism",
+   "class": "synthetic",
+   "probe_only": true
+  },
+  {
+   "path": "test-corpus/synthetic/synthetic-graphs-only.prism",
+   "class": "synthetic",
+   "probe_only": true
+  },
+  {
+   "path": "test-corpus/synthetic/synthetic-missing-dataset.prism",
+   "class": "synthetic",
+   "probe_only": true
+  },
+  {
+   "path": "test-corpus/synthetic/synthetic-unknown-analysis.prism",
+   "class": "synthetic",
+   "probe_only": true
+  },
+  {
+   "path": "../tests/testdata/column_thousands.pzfx",
+   "class": "testdata"
+  },
+  {
+   "path": "../tests/testdata/twoway_empty_yformat.pzfx",
+   "class": "testdata"
+  },
+  {
+   "path": "../tests/testdata/x_date_row_titles.pzfx",
+   "class": "testdata"
+  }
+ ]
+}
