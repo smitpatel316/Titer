@@ -833,6 +833,21 @@ async fn stream_chat(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Error text for a stream round that ended without visible output, if
+/// any. `None` means the turn produced something the user can see —
+/// reply text or tool activity. A `Some` is the provider failure the
+/// user must be shown instead of a silent empty assistant bubble.
+fn empty_turn_error(produced_output: bool, dropped_tool_call: bool) -> Option<&'static str> {
+    if produced_output {
+        return None;
+    }
+    if dropped_tool_call {
+        Some("The model tried to use tools, but tools aren't available for this reply. Try again, or switch models.")
+    } else {
+        Some("The provider returned an empty reply. Try again, or switch models.")
+    }
+}
+
 async fn stream_chat_loop(
     client: &Client,
     provider: AiProvider,
@@ -906,8 +921,8 @@ async fn stream_chat_loop(
             .map(|calls| calls.iter().map(|call| (*call).clone()).collect())
             .unwrap_or_default();
         if calls.is_empty() {
-            if !produced_output {
-                return Err("The provider returned an empty reply. Try again, or switch models.".into());
+            if let Some(msg) = empty_turn_error(produced_output, false) {
+                return Err(msg.into());
             }
             return Ok(());
         }
@@ -916,11 +931,8 @@ async fn stream_chat_loop(
             // offered none: never execute. If the turn showed nothing
             // at all, that is a failure the user must see — not a
             // silent empty reply.
-            if !produced_output {
-                return Err(
-                    "The model tried to use tools, but tools aren't available for this reply. Try again, or switch models."
-                        .into(),
-                );
+            if let Some(msg) = empty_turn_error(produced_output, true) {
+                return Err(msg.into());
             }
             return Ok(());
         }
@@ -1280,5 +1292,23 @@ mod tests {
         let decoded = decode_stored_connection(&encode_stored_connection(&no_consent)).expect("valid record");
         assert!(!decoded.allow_hosted);
         assert_eq!(decoded.model, None);
+    }
+
+    #[test]
+    fn empty_turn_errors_when_nothing_was_shown() {
+        // Smit's Dec 4 case: the provider finished the turn with no
+        // text and no tool activity, and the empty reply was swallowed
+        // as a success. The user must see an error instead.
+        assert_eq!(
+            empty_turn_error(false, false),
+            Some("The provider returned an empty reply. Try again, or switch models.")
+        );
+        assert_eq!(
+            empty_turn_error(false, true),
+            Some("The model tried to use tools, but tools aren't available for this reply. Try again, or switch models.")
+        );
+        // A turn that showed text or tool activity is a success.
+        assert_eq!(empty_turn_error(true, false), None);
+        assert_eq!(empty_turn_error(true, true), None);
     }
 }
