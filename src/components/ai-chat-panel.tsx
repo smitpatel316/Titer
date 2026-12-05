@@ -373,7 +373,7 @@ function ChatThreadList({ chat }: { chat: AiChatContextValue }) {
           variant="ghost"
           onClick={() => chat.newThread()}
           disabled={chat.pending}
-          aria-label="New chat"
+          aria-label="New conversation"
         >
           <PlusIcon className="size-3.5" aria-hidden="true" /> New
         </Button>
