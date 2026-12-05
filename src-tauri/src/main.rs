@@ -177,8 +177,18 @@ fn new_window(app: &AppHandle, opening: Option<Opening>) -> tauri::Result<()> {
 /// so a link in a text a file brought (a graph's title…) neither takes the
 /// window elsewhere nor opens another. Extracted from the `on_navigation`
 /// closure in `build_window` so it can be unit-tested.
+///
+/// The app serves itself from `tauri://localhost` on macOS/Linux and from
+/// `http://tauri.localhost` on Windows/Android (wry's platform workaround;
+/// Tauri docs, "Webview Runtime"). The allowlist must name both origins: the
+/// old scheme-only check denied the Windows origin, so the initial navigation
+/// never happened and the webview sat on about:blank — a black window with no
+/// JS bridge. `useHttpsScheme` would serve it over https instead, so both
+/// are allowed; the host match is exact, so lookalikes stay denied.
 fn project_navigation_allowed(url: &tauri::Url) -> bool {
-    url.scheme() == "tauri" || (cfg!(debug_assertions) && url.host_str() == Some("localhost"))
+    url.scheme() == "tauri"
+        || (matches!(url.scheme(), "http" | "https") && url.host_str() == Some("tauri.localhost"))
+        || (cfg!(debug_assertions) && url.host_str() == Some("localhost"))
 }
 
 /// Builds the window `label` from the "project" template in tauri.conf.json.
