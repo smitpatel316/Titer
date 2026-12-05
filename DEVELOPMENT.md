@@ -7,9 +7,9 @@ ref for commit state, and the active Hatch queue for batch status.
 
 ## 1. Scope the change
 
-- Check the [GitHub issues](https://github.com/smitpatel316/Titer/issues) and
-  [active bug list](BUG-REPORT.md) for related work. If you have Hatch access, check Plane
-  and `~/workspace/helix-vault/Plans/Implementation/TRACKING.md` before starting. File new
+- Check the [GitHub issues](https://github.com/smitpatel316/Titer/issues) for related
+  work. If you have Hatch access, check Plane and
+  `~/workspace/helix-vault/Plans/Implementation/TRACKING.md` before starting. File new
   bug-sweep findings in Plane. Public contributors can use GitHub issues as described in
   [SUPPORT.md](SUPPORT.md).
 - Record the issue ID, reproduction, expected behavior, platforms, and affected entry
@@ -226,8 +226,8 @@ associated with your PR or candidate SHA before reporting their results.
    evidence that the intended change reached GitHub.
 4. After landing, fetch `origin/main`, check the remote SHA and landed diff, and update
    `TRACKING.md` for the affected plans or fixes. Put proof with the lane’s QA evidence and
-   keep temporary logs, screenshots, and private material out of Git. Atlas maintains
-   `BUG-REPORT.md` as the active bug list. Remove the lane worktree after verifying its HEAD
+   keep temporary logs, screenshots, and private material out of Git. Atlas files new
+   findings in Plane. Remove the lane worktree after verifying its HEAD
    is an ancestor of `origin/main` and its working tree is clean. If the change was
    squashed, verify the landed diff and coordinate cleanup for the original lane separately.
 
