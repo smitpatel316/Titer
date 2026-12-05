@@ -5,6 +5,7 @@
 // data asked, Undo, and the app's menus, recents and update check. `npm test` runs them.
 import { deepStrictEqual, ok, rejects, strictEqual, throws } from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -72191,6 +72192,158 @@ check("cli: human-driven only — no MCP tool or AI-chat path references the CLI
     for (const name of ["handle_cli", "convert_project_file", "export_project_csv", "validate_open_path", "cli::"]) {
       ok(!source.includes(name), `${file} must not reference ${name}`);
     }
+  }
+});
+
+// Seq 188: battery-driver adoption — the 233-file import → analyse →
+// export → re-import loop, wired into the repo as scripts/battery-driver.py
+// + tests/battery/*. The live loop needs a running Titer with MCP on, so
+// it is NOT a checks.ts case; these pins cover the pieces that are
+// testable in-process (manifest, plan, variant mapping, SSE decode,
+// verdict precedence, required-tools list). The driver is Python: the
+// pure-helper pins drive it through python3 (argv only, no shell).
+// python3 is already a repo dependency (e2e-conversion runs it from npm).
+function batteryDriverProbe(call: string, arg?: unknown): unknown {
+  const program = [
+    "import importlib.util, json, sys",
+    "spec = importlib.util.spec_from_file_location('battery_driver', 'scripts/battery-driver.py')",
+    "mod = importlib.util.module_from_spec(spec)",
+    "spec.loader.exec_module(mod)",
+    "arg = json.loads(sys.argv[2]) if len(sys.argv) > 2 else None",
+    "print(json.dumps(eval(sys.argv[1], {'m': mod, 'json': json, 'arg': arg})))",
+  ].join("\n");
+  const argv = ["-c", program, call];
+  if (arg !== undefined) argv.push(JSON.stringify(arg));
+  const out = execFileSync("python3", argv, { encoding: "utf8", timeout: 60000 });
+  return JSON.parse(out);
+}
+
+check("seq188 battery: manifest is well-formed and complete", () => {
+  const manifest = JSON.parse(readFileSync("tests/battery/files-manifest-233.json", "utf8"));
+  const files = manifest.files as { path: string; class: string; probe_only?: boolean }[];
+  strictEqual(files.length, 233, "manifest must list exactly 233 files");
+  const counts: Record<string, number> = {};
+  const basenames = new Set<string>();
+  for (const f of files) {
+    ok(f.path && f.class, `every manifest entry needs a path and a class: ${JSON.stringify(f)}`);
+    const base = f.path.split("/").pop()!;
+    ok(!basenames.has(base), `duplicate basename in manifest: ${base}`);
+    basenames.add(base);
+    counts[f.class] = (counts[f.class] ?? 0) + 1;
+  }
+  deepStrictEqual(counts, { real: 179, synthetic: 48, reject: 3, testdata: 3 });
+  const rejects = files.filter((f) => f.class === "reject").map((f) => f.path.split("/").pop()!).sort();
+  deepStrictEqual(rejects, [
+    "cloud-verification-mdp-zenodo-17746477.prism",
+    "empty.prism",
+    "energy-system-zenodo-23184357.prism",
+  ]);
+});
+
+check("seq188 battery: coverage plan covers the manifest", () => {
+  const plan = JSON.parse(readFileSync("tests/battery/coverage-plan.json", "utf8"));
+  const items = plan.items as Record<string, Record<string, string[]>>;
+  strictEqual(Object.keys(items).length, 56, "plan must carry 56 variants");
+  const manifest = JSON.parse(readFileSync("tests/battery/files-manifest-233.json", "utf8"));
+  const files = manifest.files as { path: string; class: string; probe_only?: boolean }[];
+  const manifestNames = new Set(files.map((f) => f.path.split("/").pop()!));
+  const planned = new Set<string>();
+  for (const [variant, info] of Object.entries(items)) {
+    for (const bucket of ["real", "synthetic"]) {
+      for (const f of info[bucket] ?? []) {
+        ok(manifestNames.has(f), `plan variant ${variant} lists ${f}, not in the manifest`);
+        planned.add(f);
+      }
+    }
+  }
+  for (const f of files) {
+    const base = f.path.split("/").pop()!;
+    if (f.class === "reject" || f.class === "testdata") continue; // import-stage files
+    if (f.probe_only) {
+      ok(!planned.has(base), `probe-only file ${base} must not appear in any variant`);
+    } else {
+      ok(planned.has(base), `manifest file ${base} appears in no plan variant`);
+    }
+  }
+});
+
+check("seq188 battery: variant mapping resolves", () => {
+  const cases: [string, [string, Record<string, unknown>]][] = [
+    ["compare-two-groups:welch-t", ["compare-two-groups", { paired: false, gaussian: true, equalVariance: false, ratio: false, tails: "two-sided" }]],
+    ["compare-two-groups:mann-whitney", ["compare-two-groups", { paired: false, gaussian: false, equalVariance: true, ratio: false, tails: "two-sided" }]],
+    ["binding-saturation:one-site-total", ["binding-saturation", { model: "one-site-total" }]],
+    ["dose-response-special:ec50-shift", ["dose-response-special", { model: "ec50-shift" }]],
+    ["anderson-darling", ["shapiro-wilk", { test: "anderson-darling" }]],
+    ["descriptive-statistics", ["descriptive-statistics", {}]],
+  ];
+  for (const [variant, want] of cases) {
+    deepStrictEqual(
+      batteryDriverProbe(`m.variant_to_call(${JSON.stringify(variant)})`),
+      want,
+      `variant ${variant} must resolve to ${JSON.stringify(want)}`,
+    );
+  }
+});
+
+check("seq188 battery: SSE decode keeps multi-byte characters intact", () => {
+  // U+2085 (subscript five) encodes as UTF-8 bytes E2 82 85 — the 0x85
+  // byte is what the old decode path (ISO-8859-1 + splitlines) chopped
+  // on, producing false FAIL-SNAPSHOT. The pure helper must return the
+  // JSON whole.
+  const body = `data: {"result": {"label": "ΔOD₅₉₅ (µM)", "n": 3}}\n\n`;
+  const parsed = batteryDriverProbe("m.parse_sse_text(arg)", body) as { result: { label: string; n: number } };
+  strictEqual(parsed.result.label, "ΔOD₅₉₅ (µM)");
+  strictEqual(parsed.result.n, 3);
+  const plain = batteryDriverProbe("m.parse_sse_text(arg)", `data: {"ok": true}\n\n`) as { ok: boolean };
+  strictEqual(plain.ok, true);
+});
+
+check("seq188 battery: verdict precedence", () => {
+  const base = {
+    analyses: { "descriptive-statistics": { ok: true } },
+    exports: { hlx: { ok: true }, pzfx: { ok: true }, prism: { ok: true } },
+    reimports: { hlx: { ok: true }, pzfx: { ok: true }, prism: { ok: true } },
+    bugs: [],
+    plan: ["descriptive-statistics"],
+  };
+  strictEqual(batteryDriverProbe("m.decide_verdict(arg)", base), "PASS");
+  strictEqual(
+    batteryDriverProbe("m.decide_verdict(arg)", {
+      ...base,
+      analyses: { "descriptive-statistics": { ok: false, error: "no candidate table" } },
+      plan: ["descriptive-statistics", "anova"],
+    }),
+    "PARTIAL",
+    "verified round-trip with zero analyses runnable is PARTIAL",
+  );
+  strictEqual(
+    batteryDriverProbe("m.decide_verdict(arg)", { ...base, bugs: [{ stage: "reimport-prism", error: "cells DIFFER" }] }),
+    "FAIL",
+    "any bug present is FAIL",
+  );
+  strictEqual(
+    batteryDriverProbe("m.decide_verdict(arg)", {
+      ...base,
+      analyses: { "descriptive-statistics": { ok: false, error: "no candidate table" } },
+      plan: ["descriptive-statistics"],
+    }),
+    "PASS",
+    "a probe-only file (plan is just descriptive-statistics) passes with zero analyses",
+  );
+});
+
+check("seq188 battery: required tools are all in the live smoke list", () => {
+  const driver = readFileSync("scripts/battery-driver.py", "utf8");
+  const requiredMatch = driver.match(/REQUIRED_TOOLS = \[([\s\S]*?)\]/);
+  ok(requiredMatch, "driver must declare REQUIRED_TOOLS");
+  const required = [...requiredMatch[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  ok(required.length >= 10, `battery needs at least its 10 required tools, got ${required.length}`);
+  const smoke = readFileSync("scripts/smoke-test-mcp-phase2.py", "utf8");
+  const smokeMatch = smoke.match(/EXPECTED_TOOLS = \[([\s\S]*?)\n\]/);
+  ok(smokeMatch, "smoke script must declare EXPECTED_TOOLS");
+  const listed = [...smokeMatch[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  for (const tool of required) {
+    ok(listed.includes(tool), `battery tool ${tool} is missing from the smoke EXPECTED_TOOLS list`);
   }
 });
 
