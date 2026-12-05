@@ -38,6 +38,17 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.23",
+    title: "Titer 2.0.23 — File > Duplicate, leaner agent docs, and sweep fixes",
+    items: [
+      "File > Duplicate: duplicate the open file to disk and open the copy in a new tab — Prism 11 parity is now 452 of 470, with no LACKS items left.",
+      "Leaner agent docs: the agent-facing docs are trimmed to the minimal set, so the in-app guidance stays short and current.",
+      "One-sample Kolmogorov–Smirnov test now refuses an unknown distribution or parameters instead of silently running as Normal.",
+      "Terminal Restart race fixed: a killed shell's drain and exit events can no longer land on the fresh shell as a stale \"Exited\" banner.",
+      "Sweep fixes: pins and docs corrections from the latest code read, including the wsp Comp1- prefix regression pin.",
+    ],
+  },
+  {
     version: "2.0.22",
     title: "Titer 2.0.22 — In-app terminal and the titer command tool",
     items: [
