@@ -368,22 +368,31 @@ class Runner:
             time.sleep(2)
 
     def wait_idle(self, pid, timeout_s=120):
-        """Wait until the project window has no Running job (big imports keep
-        finalizing after the import tool returns; starting an analysis
-        earlier gets 'Still waiting ... project window may be busy')."""
+        """Wait until the project window has no Running/Queued job (big
+        imports keep finalizing after the import tool returns; starting an
+        analysis earlier gets 'Still waiting ... project window may be
+        busy'). NOTE: titer_list_jobs returns lowercase statuses
+        ('running'/'queued'/'done') — a capitalized comparison never
+        matches and the wait silently returns at once."""
         deadline = time.time() + timeout_s
         while time.time() < deadline:
             try:
                 jobs = self.mcp.tool("titer_list_jobs", {"project_id": pid}).get("jobs", [])
             except Exception:
                 return
-            if not any(j.get("status") == "Running" for j in jobs):
+            if not any(str(j.get("status", "")).lower() in ("running", "queued") for j in jobs):
                 return
             time.sleep(2)
 
     def run_analysis_sync(self, pid, table_id, base, params, timeout_s=180):
-        # Retry once-per-few-seconds if the window is still busy with a
-        # previous job (import finalizing on big files).
+        # Retry if the window is still busy with a previous job (import
+        # finalizing on big files). DO NOT just sleep-and-recall: every
+        # titer_run_analysis call enqueues a NEW job and then errors
+        # "Still waiting on job <earlier> (status: Queued)" while any
+        # earlier job is live — recalling every 5 s enqueues a duplicate
+        # per retry and the busy window never clears (seq-188 file 135:
+        # jobs 9675-9699, one per retry, ~35 s apart, driver never
+        # receiving a job_id). Wait for the queue to drain first.
         last_err = None
         for _ in range(12):
             try:
@@ -395,7 +404,7 @@ class Runner:
             except Exception as e:
                 last_err = e
                 if "Still waiting" in str(e):
-                    time.sleep(5)
+                    self.wait_idle(pid, timeout_s=300)
                     continue
                 raise
         else:
