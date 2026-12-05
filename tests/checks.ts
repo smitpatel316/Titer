@@ -51296,6 +51296,30 @@ check("citation phase 2: showCitation and README carry the minted DOI (seq 549)"
   );
 });
 
+// site/README.md claimed the simplified page carried "no embedded
+// screenshots — 190 KB, no `<img>` at all", while index.html embeds two
+// webp screenshots (hero + figure, ~105 KB) plus the brand PNG. The README
+// must describe the images the page actually carries, and every image on
+// the page must have a source.
+check("the Titer site's images all have a source, and site/README.md describes them (2.0.23)", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const page = readFileSync(join(root, "site/index.html"), "utf8");
+  const imgs = page.match(/<img\b[^>]*>/g) ?? [];
+  ok(imgs.length > 0, "the site page must have images to check");
+  for (const img of imgs)
+    ok(img.includes("src="), `every site image needs a src, got ${img.slice(0, 80)}`);
+  ok(
+    (page.match(/data:image\/webp;base64,/g) ?? []).length === 2,
+    "the site page must carry its two screenshots as embedded webp images",
+  );
+  const siteReadme = readFileSync(join(root, "site/README.md"), "utf8");
+  ok(!siteReadme.includes("no `<img>` at all"), "site/README.md must not claim the page has no images");
+  ok(
+    siteReadme.includes("embedded webp"),
+    "site/README.md must say the screenshots are embedded webp images",
+  );
+});
+
 // ── Replicate pooling (prism-format-work (b)/(g)) ─────────────────────────
 // An imported Prism analysis names its Y data set ("Control"), not a column
 // — the fit pools the data set's replicate columns, as Prism does.
