@@ -2,6 +2,7 @@
 // R's where the result has one), how they are compared, and the table's data sets it left
 // out. Read from the result and the params, the same for every analysis.
 import type { Dataset } from "../../lib/dataset";
+import { andList } from "../../lib/format";
 import type { AnalysisParams, AnalysisResult, AnalysisType, Analyzed } from "../types";
 
 /** The analyses of a table with an X (its first data column): X is never one of its data sets. */
@@ -17,9 +18,6 @@ const ON_X = new Set<AnalysisType>([
 
 type Params = Record<string, unknown> | undefined;
 const quoted = (name: string) => `“${name}”`;
-/** “A”, “B” and “C”. */
-const and = (items: string[]) =>
-  items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : (items[0] ?? "");
 
 export function analyzedOf(
   type: AnalysisType,
@@ -145,7 +143,7 @@ export function analyzedOf(
         ...make(
           [dependent],
           "list",
-          `explained by ${and(predictors.map((g) => quoted(g.name)))}, on ${stat("Complete rows (n)")} complete rows`,
+          `explained by ${andList(predictors.map((g) => quoted(g.name)))}, on ${stat("Complete rows (n)")} complete rows`,
         ),
         left: all.filter((n) => !described.some((g) => g.name === n)),
       };
@@ -158,7 +156,7 @@ export function analyzedOf(
       return make(
         [{ name: response, n }],
         "list",
-        factors.length ? `by ${and(factors.map((f) => quoted(f)))}` : undefined,
+        factors.length ? `by ${andList(factors.map((f) => quoted(f)))}` : undefined,
       );
     }
     case "chi-square": {

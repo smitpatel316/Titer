@@ -78110,11 +78110,11 @@
      "#4"
     ],
     "text": [
-     "TP53<br>Log2 FC: 2.5<br>-log10(P): 4.00",
-     "MYC<br>Log2 FC: -1.8<br>-log10(P): 2.70",
-     "GAPDH<br>Log2 FC: 0.1<br>-log10(P): 0.10",
-     "EGFR<br>Log2 FC: 1.2<br>-log10(P): 1.52",
-     "ACTB<br>Log2 FC: -0.3<br>-log10(P): 0.30"
+     "TP53<br>Log2 FC: 2.5<br>-log10(P): 4",
+     "MYC<br>Log2 FC: -1.8<br>-log10(P): 2.699",
+     "GAPDH<br>Log2 FC: 0.1<br>-log10(P): 0.09691",
+     "EGFR<br>Log2 FC: 1.2<br>-log10(P): 1.523",
+     "ACTB<br>Log2 FC: -0.3<br>-log10(P): 0.301"
     ],
     "hoverinfo": "text",
     "showlegend": false
@@ -78345,11 +78345,11 @@
      "#4"
     ],
     "text": [
-     "TP53<br>Log2 FC: 2.5<br>-log10(P): 4.00",
-     "MYC<br>Log2 FC: -1.8<br>-log10(P): 2.70",
-     "GAPDH<br>Log2 FC: 0.1<br>-log10(P): 0.10",
-     "EGFR<br>Log2 FC: 1.2<br>-log10(P): 1.52",
-     "ACTB<br>Log2 FC: -0.3<br>-log10(P): 0.30"
+     "TP53<br>Log2 FC: 2.5<br>-log10(P): 4",
+     "MYC<br>Log2 FC: -1.8<br>-log10(P): 2.699",
+     "GAPDH<br>Log2 FC: 0.1<br>-log10(P): 0.09691",
+     "EGFR<br>Log2 FC: 1.2<br>-log10(P): 1.523",
+     "ACTB<br>Log2 FC: -0.3<br>-log10(P): 0.301"
     ],
     "hoverinfo": "text",
     "showlegend": false
@@ -78580,11 +78580,11 @@
      "#4"
     ],
     "text": [
-     "TP53<br>Log2 FC: 2.5<br>-log10 P: 4.00",
-     "MYC<br>Log2 FC: -1.8<br>-log10 P: 2.70",
-     "GAPDH<br>Log2 FC: 0.1<br>-log10 P: 0.10",
-     "EGFR<br>Log2 FC: 1.2<br>-log10 P: 1.52",
-     "ACTB<br>Log2 FC: -0.3<br>-log10 P: 0.30"
+     "TP53<br>Log2 FC: 2.5<br>-log10 P: 4",
+     "MYC<br>Log2 FC: -1.8<br>-log10 P: 2.699",
+     "GAPDH<br>Log2 FC: 0.1<br>-log10 P: 0.09691",
+     "EGFR<br>Log2 FC: 1.2<br>-log10 P: 1.523",
+     "ACTB<br>Log2 FC: -0.3<br>-log10 P: 0.301"
     ],
     "hoverinfo": "text",
     "showlegend": false

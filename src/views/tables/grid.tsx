@@ -61,6 +61,7 @@ import {
   loadSavedPasteSpecialOptions,
   parseTSV,
   parseTiterCells,
+  pasteOverflowAdvice,
   pasteSpecialBlock,
   pasteNames,
   plainPasteBlock,
@@ -808,7 +809,7 @@ export function Grid({
     if (beyond)
       void alert(
         "Some Values Weren't Pasted",
-        `${beyond === 1 ? "1 column" : `${beyond} columns`} didn't fit in the table. Add groups or sub-columns in the Groups panel, then paste again.`,
+        `${beyond === 1 ? "1 column" : `${beyond} columns`} didn't fit in the table. ${pasteOverflowAdvice(type)}`,
       );
     setSel({
       anchor: { r: range.r0, c: range.c0 },

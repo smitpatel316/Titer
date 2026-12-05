@@ -280,6 +280,7 @@ import {
   parseTSV,
   parseTiterCells,
   pasteNames,
+  pasteOverflowAdvice,
   pasteSpecialBlock,
   plainPasteBlock,
   permuteColumns,
@@ -514,7 +515,7 @@ import {
 } from "../src/store/selected-text";
 import { selectedTextUnder, textElementNode } from "../src/views/graphs/plotly";
 import { SelectedTextDialog } from "../src/views/graphs/selected-text-dialog";
-import { AnalysisResultsView, headline } from "../src/views/analyses/analysis-results-view";
+import { AnalysisResultsView, headline, verdict as normalityVerdict } from "../src/views/analyses/analysis-results-view";
 import { loadPrismSaveChoice, nextSaveAction } from "../src/lib/prism-nudge";
 import {
   BACKUP_DEFAULT_INTERVAL_MINUTES,
@@ -608,7 +609,7 @@ import {
   saveZoomResetOnSwitch,
   suggestSheetTitle,
 } from "../src/lib/preferences";
-import { formatExactP, num, pEquals, pText, pValue, placed, titleCase } from "../src/lib/format";
+import { formatExactP, isSignificant, num, pEquals, pText, pValue, placed, titleCase } from "../src/lib/format";
 import { loadRecents } from "../src/store/recents";
 import {
   MAX_RECENT_ANALYSES,
@@ -21641,6 +21642,24 @@ check("a paste wider than a grouped table says how many columns didn't fit", () 
   strictEqual(columnsBeyond({ columns: ["Title", "A"], rows: [] }, 1, [["1", "2", "3"]]), 0);
 });
 
+// Upstream 1.1.2: a paste that didn't fit names the panel that makes room —
+// an XY table's Replicates panel, any other table's Groups panel. (Before:
+// every table was told the Groups panel, which an XY table doesn't have.)
+check("a paste that didn't fit names the panel that makes room for its table", () => {
+  strictEqual(
+    pasteOverflowAdvice("xy"),
+    "Add data sets or replicates in the Replicates panel, then paste again.",
+  );
+  strictEqual(
+    pasteOverflowAdvice("column"),
+    "Add groups or sub-columns in the Groups panel, then paste again.",
+  );
+  strictEqual(
+    pasteOverflowAdvice("grouped"),
+    "Add groups or sub-columns in the Groups panel, then paste again.",
+  );
+});
+
 check("a paste wider than a Nested table says how many columns didn't fit (bugreport67)", () => {
   const nested = newNestedTable(2, 1, 2); // Title + 4 sub-columns
   strictEqual(columnsBeyond(nested, 3, [["1", "2", "3"]]), 1);
@@ -25326,6 +25345,19 @@ check("a volcano plots its first two columns of numbers and a P of 0 on top, nev
   strictEqual(cutoffAsP(cutoffOfP(0.001)), 0.001);
   // A graph of Helix 1.0.7 keeps its line where it was, 1.3: a P of 0.0501.
   strictEqual(cutoffAsP(1.3), 0.0501);
+});
+
+// Upstream 1.1.2: a volcano's hover shows its numbers as the results do —
+// 4 significant figures, e notation under 0.0001 — not the raw value or a
+// fixed 2 decimals. (Before: "LFC: 0.0000123" and "-log10(P): 3.00".)
+check("a volcano's hover shows its numbers as the results do", () => {
+  const columns = readTable({
+    columns: ["Title", "Gene", "LFC", "P"],
+    rows: [[null, "TINY", "0.0000123", "0.001"]],
+  }).columns;
+  const fig = GRAPHS.volcano.build(columns, volcanoOptions, paintOf(volcanoOptions, 2));
+  const [points] = fig.data as { text: string[] }[];
+  strictEqual(points.text[0], "TINY<br>LFC: 1.23e-5<br>-log10(P): 3");
 });
 
 check("a volcano gene is its row: its own style wins over up / down, and it can show its name", () => {
@@ -69743,6 +69775,38 @@ check("prefs-225-new-graph-defaults-style: a new graph takes the preferred symbo
   } finally {
     delete (globalThis as { localStorage?: unknown }).localStorage;
   }
+});
+
+// Upstream 1.1.2 (ported): numbers show 4 significant figures, those under
+// 0.0001 always in e notation — as one note may hold 0.0003551 and
+// 0.0000001559. The behaviour was already in Titer's num(); this ports
+// upstream's pin for it.
+check("numbers show 4 significant figures, those under 0.0001 always in e notation", () => {
+  deepStrictEqual([1.559e-7, 3.551e-6, 1.5e-7, -2e-5, 0.0003551, 0.0001, 123.456, 42, 0, null, Infinity].map(num), [
+    "1.559e-7",
+    "3.551e-6",
+    "1.5e-7",
+    "-2e-5",
+    "0.0003551",
+    "0.0001",
+    "123.5",
+    "42",
+    "0",
+    "—",
+    "∞",
+  ]);
+});
+
+// Upstream 1.1.2: a departure is P < 0.05, as everywhere — a P of exactly
+// 0.05 is not significant. The normality verdict and the "check with
+// Shapiro-Wilk" wizard both read it through isSignificant.
+check("a P of exactly 0.05 is not significant", () => {
+  strictEqual(isSignificant(0.05), false);
+  strictEqual(isSignificant(0.049), true);
+  strictEqual(isSignificant(null), false);
+  // The result view's verdict says so too: 0.05 is a Yes, below it a No.
+  strictEqual(normalityVerdict(0.05), "Yes");
+  ok(normalityVerdict(0.049) !== "Yes");
 });
 
 // Seq 225 remainder (L12, behavioral) — Prism's P-value format default

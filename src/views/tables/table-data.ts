@@ -157,6 +157,13 @@ export function writeBlock(data: TableData, r: number, c: number, block: Cell[][
   return { ...data, columns, rows, rowGroups, excluded: excluded.size ? [...excluded] : undefined };
 }
 
+/** Where a paste that didn't fit says to make room (upstream 1.1.2): an XY
+ *  table's Replicates panel, any other table's Groups panel. */
+export const pasteOverflowAdvice = (type: TableType) =>
+  type === "xy"
+    ? "Add data sets or replicates in the Replicates panel, then paste again."
+    : "Add groups or sub-columns in the Groups panel, then paste again.";
+
 /** How many of `block`'s columns, written from column `c`, a grouped or
  *  nested table has no room for (its columns come from its group
  *  structure: `writeBlock` adds none). */

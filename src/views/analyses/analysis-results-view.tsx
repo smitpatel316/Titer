@@ -27,8 +27,9 @@ function P({ p }: { p: number | null | undefined }) {
   );
 }
 
-/** Whether a normality test's P is consistent with the distribution: here a small P is a No. */
-const verdict = (p: number | null) => (p == null ? "—" : p > 0.05 ? "Yes" : <span className="text-secondary">No</span>);
+/** Whether a normality test's P is consistent with the distribution: here a significant P is a No. */
+export const verdict = (p: number | null) =>
+  p == null ? "—" : !isSignificant(p) ? "Yes" : <span className="text-secondary">No</span>;
 
 type Column = { label: string; numeric?: boolean };
 
