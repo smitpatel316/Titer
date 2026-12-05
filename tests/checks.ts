@@ -168,6 +168,7 @@ import { analyzedOf } from "../src/stats/report/analyzed";
 import { gamesHowellPairR } from "../src/stats/grouped/two-way-anova";
 import { checksOf } from "../src/stats/report/checks";
 import { conclusionOf } from "../src/stats/report/conclusion";
+import { GUIDANCE_QUESTIONS, recommendTests, type GuidanceAnswers } from "../src/lib/guidance";
 import { transformTable } from "../src/lib/transform";
 import {
   MAX_SERIES_VALUES,
@@ -72134,6 +72135,483 @@ check("cli: human-driven only — no MCP tool or AI-chat path references the CLI
       ok(!source.includes(name), `${file} must not reference ${name}`);
     }
   }
+});
+
+// Guidance v1 (seq 94): "which test should I run?" + result explanations.
+// The advisor must never recommend a test its answers contradict (a
+// categorical outcome never gets a means test; a paired design never gets
+// an independent-groups test), must point at the normality check first
+// whenever the distribution is unknown, and must only name analyses the
+// registry actually has. The conclusion cases fill the gaps conclusionOf
+// left undefined: normality, two-sample KS, binomial, chi-square
+// goodness-of-fit, McNemar, Bland-Altman, ROC, compare-slopes, Deming,
+// three-way ANOVA, nested tests, and Cox proportional-hazards.
+check("guidance v1 (seq 94): advisor recommendations + conclusion gaps", () => {
+  const group = (name: string, n = 10): GroupDescriptives => ({ name, mean: 1, sd: 1, sem: 0.3, median: 1, n });
+  const result = (over: Partial<AnalysisResult>): AnalysisResult => ({
+    testType: "correlation",
+    stats: [],
+    groups: [],
+    notes: "",
+    ...over,
+  });
+  const table = (over: Partial<Dataset>): Dataset => ({
+    titles: [],
+    columns: [],
+    numeric: [],
+    sets: [],
+    nested: [],
+    summary: "replicates",
+    ...over,
+  });
+  const primary = (a: GuidanceAnswers) => recommendTests(a)[0]?.analysis;
+  const primaryOf = (a: GuidanceAnswers) => recommendTests(a)[0];
+
+  // --- The advisor: canonical scenarios ---
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: 2, design: "independent", distribution: "gaussian" }),
+    "compare-two-groups",
+    "two independent groups, Gaussian: unpaired t test",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: 2, design: "paired", distribution: "gaussian" }),
+    "compare-two-groups",
+    "two paired groups: paired t test (same analysis, paired params)",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: 1, distribution: "gaussian" }),
+    "one-sample-t",
+    "one group vs a value: one-sample t test",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: "many", design: "independent", distribution: "gaussian" }),
+    "anova",
+    "many independent groups, Gaussian: one-way ANOVA",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: "many", design: "independent", distribution: "not-gaussian" }),
+    "kruskal-wallis",
+    "many independent groups, not Gaussian: Kruskal-Wallis",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: "many", design: "repeated", distribution: "gaussian" }),
+    "rm-anova",
+    "many repeated groups, Gaussian: repeated-measures ANOVA",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: "many", design: "repeated", distribution: "not-gaussian" }),
+    "friedman",
+    "many repeated groups, not Gaussian: Friedman",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: "many", factors: 2, distribution: "gaussian" }),
+    "two-way-anova",
+    "two factors: two-way ANOVA",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: "many", factors: 3, distribution: "gaussian" }),
+    "three-way-anova",
+    "three factors: three-way ANOVA",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "categorical", groups: 2, design: "independent" }),
+    "chi-square",
+    "two independent categorical groups: chi-square / Fisher",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "categorical", groups: 2, design: "paired" }),
+    "mcnemar",
+    "two paired categorical groups: McNemar",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "categorical", groups: 1, categories: 2 }),
+    "binomial-test",
+    "one group, two categories: binomial test",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "categorical", groups: 1, categories: "many" }),
+    "chi-square-gof",
+    "one group, many categories: chi-square goodness of fit",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "time-to-event", groups: 2 }),
+    "survival",
+    "time-to-event comparison: survival analysis",
+  );
+  strictEqual(
+    primary({ goal: "associate", outcome: "continuous" }),
+    "correlation",
+    "two continuous variables, association: correlation",
+  );
+  strictEqual(
+    primary({ goal: "predict", outcome: "continuous", predictors: 1 }),
+    "linear-regression",
+    "predict a continuous outcome, one predictor: linear regression",
+  );
+  strictEqual(
+    primary({ goal: "predict", outcome: "continuous", predictors: "many" }),
+    "multiple-regression",
+    "predict a continuous outcome, many predictors: multiple regression",
+  );
+  strictEqual(
+    primary({ goal: "predict", outcome: "continuous", predictors: 1, binaryOutcome: true }),
+    "simple-logistic-regression",
+    "predict a binary outcome, one predictor: simple logistic regression",
+  );
+  strictEqual(
+    primary({ goal: "predict", outcome: "count", predictors: "many" }),
+    "poisson-regression",
+    "predict counts: Poisson regression",
+  );
+  strictEqual(
+    primary({ goal: "predict", outcome: "time-to-event", predictors: "many" }),
+    "cox-proportional-hazards",
+    "predict time-to-event with covariates: Cox proportional-hazards",
+  );
+  strictEqual(
+    primary({ goal: "survival", outcome: "time-to-event", groups: 2 }),
+    "survival",
+    "survival goal: survival analysis first",
+  );
+  strictEqual(
+    primary({ goal: "distribution", outcome: "continuous", groups: 1 }),
+    "shapiro-wilk",
+    "distribution goal, one sample: normality test",
+  );
+  strictEqual(
+    primary({ goal: "distribution", outcome: "continuous", groups: 2 }),
+    "kolmogorov-smirnov",
+    "distribution goal, two samples: two-sample KS",
+  );
+  strictEqual(
+    primary({ goal: "curve", curveKind: "dose-response" }),
+    "nonlinear-regression",
+    "dose-response curve: nonlinear regression",
+  );
+  strictEqual(
+    primary({ goal: "curve", curveKind: "binding" }),
+    "binding-saturation",
+    "binding curve: saturation binding",
+  );
+  strictEqual(
+    primary({ goal: "curve", curveKind: "enzyme" }),
+    "enzyme-inhibition",
+    "enzyme inhibition: enzyme kinetics",
+  );
+  strictEqual(
+    primary({ goal: "reduce", outcome: "continuous" }),
+    "principal-component-analysis",
+    "reduce dimensions: PCA first",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: 2, design: "paired", methodComparison: true }),
+    "bland-altman",
+    "two methods on the same subjects: Bland-Altman, not a t test",
+  );
+  strictEqual(
+    primary({ goal: "associate", outcome: "continuous", binaryOutcome: true }),
+    "roc-curve",
+    "score separating two classes: ROC curve",
+  );
+
+  // --- The advisor: never contradicts its answers ---
+  const unknown = primaryOf({ goal: "compare", outcome: "continuous", groups: 2, design: "independent", distribution: "unknown" });
+  strictEqual(unknown?.checkFirst, "shapiro-wilk", "unknown distribution: check normality first");
+  strictEqual(unknown?.analysis, "compare-two-groups", "unknown distribution: still the t test, with the check first");
+  ok(
+    (unknown?.caveats ?? []).some((c) => c.includes("Kruskal") || c.includes("Mann-Whitney") || c.includes("rank")),
+    "unknown distribution: the non-parametric alternative is named",
+  );
+  const categorical = recommendTests({ goal: "compare", outcome: "categorical", groups: "many", design: "independent" });
+  for (const r of categorical)
+    ok(
+      !["anova", "compare-two-groups", "one-sample-t", "kruskal-wallis", "linear-regression"].includes(r.analysis),
+      `categorical outcome must never recommend a means test (got ${r.analysis})`,
+    );
+  const paired = recommendTests({ goal: "compare", outcome: "continuous", groups: 2, design: "paired", distribution: "gaussian" });
+  ok(
+    paired[0]?.why.includes("pair") || paired[0]?.why.includes("match"),
+    "paired design: the reason says why pairing matters",
+  );
+  // Every recommendation names a real analysis, and the question flow the
+  // future dialog renders covers every answer the engine reads.
+  for (const scenario of [
+    { goal: "compare", outcome: "continuous", groups: 2, design: "independent", distribution: "gaussian" },
+    { goal: "compare", outcome: "categorical", groups: "many", design: "independent" },
+    { goal: "predict", outcome: "count", predictors: "many" },
+    { goal: "curve", curveKind: "enzyme" },
+    { goal: "reduce", outcome: "continuous" },
+  ] as GuidanceAnswers[])
+    for (const r of recommendTests(scenario))
+      ok(r.analysis in ANALYSES, `recommendation ${r.analysis} must be a registered analysis`);
+  const questionIds = new Set(GUIDANCE_QUESTIONS.map((q) => q.id));
+  for (const id of ["goal", "outcome", "groups", "design", "factors", "distribution", "predictors", "curveKind"])
+    ok(questionIds.has(id), `guidance question flow must ask ${id}`);
+
+  // --- Conclusion gaps: one synthetic result per new case ---
+  // Normality: A looks Gaussian, B does not (and a non-significant result
+  // never claims proof).
+  const norm = conclusionOf(
+    "shapiro-wilk",
+    {} as AnalysisParams,
+    result({
+      testType: "shapiro-wilk",
+      groups: [group("Control"), group("Treated")],
+      stats: [
+        { label: "Control — P value", value: 0.4, p: true },
+        { label: "Treated — P value", value: 0.01, p: true },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(norm?.includes("“Control” looks Gaussian") && norm?.includes("“Treated” does not look Gaussian"), `normality conclusion: ${norm}`);
+  ok(norm?.includes("doesn't prove"), `normality conclusion must not claim proof: ${norm}`);
+  // Two-sample KS: the distributions differ.
+  const ks = conclusionOf(
+    "kolmogorov-smirnov",
+    {} as AnalysisParams,
+    result({
+      testType: "kolmogorov-smirnov",
+      groups: [group("A"), group("B")],
+      stats: [
+        { label: "KS distance D", value: 0.45 },
+        { label: "P value", value: 0.02, p: true },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(ks?.includes("differ significantly") && ks?.includes("0.45"), `KS conclusion: ${ks}`);
+  // Binomial: 14 of 20 in "Yes" vs 50% expected.
+  const bin = conclusionOf(
+    "binomial-test",
+    { expectedProportion: 0.5 } as AnalysisParams,
+    result({
+      testType: "binomial-test",
+      groups: [group("Yes")],
+      stats: [
+        { label: "Number of trials (n)", value: 20 },
+        { label: "Observed in “Yes”", value: 14 },
+        { label: "Observed proportion (“Yes”)", value: 0.7 },
+        { label: "P value (two-tailed)", value: 0.03, p: true },
+        { label: "Observed proportion 95% CI lower", value: 0.46 },
+        { label: "Observed proportion 95% CI upper", value: 0.88 },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(bin?.includes("differs significantly from 50%") && bin?.includes("14 of 20"), `binomial conclusion: ${bin}`);
+  // Chi-square goodness of fit: consistent with the expected proportions.
+  const gof = conclusionOf(
+    "chi-square-gof",
+    {} as AnalysisParams,
+    result({
+      testType: "chi-square-gof",
+      groups: [],
+      stats: [
+        { label: "Chi-square", value: 1.2 },
+        { label: "df", value: 2 },
+        { label: "P value", value: 0.55, p: true },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(gof?.includes("consistent with the expected proportions"), `gof conclusion: ${gof}`);
+  // McNemar: paired proportions differ, odds ratio with CI.
+  const mcn = conclusionOf(
+    "mcnemar",
+    {} as AnalysisParams,
+    result({
+      testType: "mcnemar",
+      groups: [],
+      stats: [
+        { label: "McNemar's chi-square", value: 6.1 },
+        { label: "P value (McNemar's test)", value: 0.01, p: true },
+        { label: "Discordant pairs (b + c)", value: 18 },
+        { label: "Odds ratio (paired, b/c)", value: 3 },
+        { label: "Odds ratio (paired) 95% CI lower", value: 1.2 },
+        { label: "Odds ratio (paired) 95% CI upper", value: 8.4 },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(mcn?.includes("differ") && mcn?.includes("3"), `McNemar conclusion: ${mcn}`);
+  // Bland-Altman: bias with sign, limits of agreement.
+  const ba = conclusionOf(
+    "bland-altman",
+    {} as AnalysisParams,
+    result({
+      testType: "bland-altman",
+      groups: [group("Method A"), group("Method B")],
+      stats: [
+        { label: "Bias (mean difference)", value: 0.5 },
+        { label: "SD of differences", value: 0.8 },
+        { label: "Lower limit of agreement", value: -1.1 },
+        { label: "Upper limit of agreement", value: 2.1 },
+        { label: "N (pairs)", value: 30 },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(ba?.includes("reads on average 0.5 higher") && ba?.includes("-1.1") && ba?.includes("2.1"), `Bland-Altman conclusion: ${ba}`);
+  // ROC: AUC 0.92 is excellent; AUC 0.55 is barely better than chance.
+  const rocGood = conclusionOf(
+    "roc-curve",
+    {} as AnalysisParams,
+    result({
+      testType: "roc-curve",
+      groups: [],
+      stats: [
+        { label: "AUC", value: 0.92 },
+        { label: "AUC 95% CI lower", value: 0.85 },
+        { label: "AUC 95% CI upper", value: 0.98 },
+        { label: "Optimal cutpoint (Youden)", value: 12.5 },
+        { label: "Sensitivity at cutpoint", value: 0.88 },
+        { label: "Specificity at cutpoint", value: 0.9 },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(rocGood?.includes("excellent") && rocGood?.includes("12.5"), `ROC conclusion (good): ${rocGood}`);
+  const rocPoor = conclusionOf(
+    "roc-curve",
+    {} as AnalysisParams,
+    result({
+      testType: "roc-curve",
+      groups: [],
+      stats: [
+        { label: "AUC", value: 0.55 },
+        { label: "AUC 95% CI lower", value: 0.42 },
+        { label: "AUC 95% CI upper", value: 0.68 },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(rocPoor?.includes("little better than chance"), `ROC conclusion (poor): ${rocPoor}`);
+  // Compare slopes: slopes differ; and the no-difference read.
+  const slopes = conclusionOf(
+    "compare-slopes",
+    {} as AnalysisParams,
+    result({
+      testType: "compare-slopes",
+      groups: [group("Drug"), group("Placebo")],
+      stats: [
+        { label: "P value (slopes differ)", value: 0.01, p: true },
+        { label: "P value (lines identical)", value: 0.001, p: true },
+        { label: "Common slope", value: 1.4 },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(slopes?.includes("slopes differ significantly"), `compare-slopes conclusion: ${slopes}`);
+  // Deming: slope CI covers 1 and intercept CI covers 0 — the methods agree.
+  const dem = conclusionOf(
+    "deming-regression",
+    {} as AnalysisParams,
+    result({
+      testType: "deming-regression",
+      groups: [],
+      stats: [
+        { label: "Slope", value: 1.02 },
+        { label: "Slope 95% CI lower", value: 0.98 },
+        { label: "Slope 95% CI upper", value: 1.06 },
+        { label: "Y-intercept", value: 0.1 },
+        { label: "Intercept 95% CI lower", value: -0.2 },
+        { label: "Intercept 95% CI upper", value: 0.4 },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(dem?.includes("agree") && dem?.includes("no proportional bias") && dem?.includes("no constant bias"), `Deming conclusion: ${dem}`);
+  // Three-way ANOVA: A and the A:B interaction matter; B does not.
+  const three = conclusionOf(
+    "three-way-anova",
+    {} as AnalysisParams,
+    result({
+      testType: "three-way-anova",
+      groups: [],
+      stats: [
+        { label: "A P value", value: 0.01, p: true },
+        { label: "B P value", value: 0.4, p: true },
+        { label: "C P value", value: 0.6, p: true },
+        { label: "A:B P value", value: 0.03, p: true },
+        { label: "A:C P value", value: 0.5, p: true },
+        { label: "B:C P value", value: 0.7, p: true },
+        { label: "A:B:C P value", value: 0.9, p: true },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(three?.includes("factor A") && three?.includes("A×B interaction") && three?.includes("factor B"), `three-way conclusion: ${three}`);
+  // Nested t test: the nested means differ, by the CI.
+  const nestedT = conclusionOf(
+    "nested-t-test",
+    {} as AnalysisParams,
+    result({
+      testType: "nested-t-test",
+      groups: [group("Control"), group("Treated")],
+      stats: [
+        { label: "t", value: 2.8 },
+        { label: "df", value: 10 },
+        { label: "P value", value: 0.02, p: true },
+        { label: "Mean (Control)", value: 10 },
+        { label: "Mean (Treated)", value: 13.5 },
+        { label: "Difference of means", value: 3.5 },
+        { label: "95% CI lower", value: 0.8 },
+        { label: "95% CI upper", value: 6.2 },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(nestedT?.includes("differs significantly") && nestedT?.includes("3.5"), `nested t conclusion: ${nestedT}`);
+  // Nested ANOVA: at least one nested group differs.
+  const nestedA = conclusionOf(
+    "nested-anova",
+    {} as AnalysisParams,
+    result({
+      testType: "nested-anova",
+      groups: [group("A"), group("B"), group("C")],
+      stats: [
+        { label: "F", value: 5.4 },
+        { label: "DFn", value: 2 },
+        { label: "DFd", value: 12 },
+        { label: "P value", value: 0.01, p: true },
+        { label: "Groups", value: 3 },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(nestedA?.includes("At least one") && nestedA?.includes("differs"), `nested ANOVA conclusion: ${nestedA}`);
+  // Cox proportional-hazards: the model matters, concordance says how well.
+  const coxPh = conclusionOf(
+    "cox-proportional-hazards",
+    {} as AnalysisParams,
+    result({
+      testType: "cox-proportional-hazards",
+      groups: [],
+      stats: [
+        { label: "Concordance", value: 0.78 },
+        { label: "Likelihood ratio P value", value: 0.001, p: true },
+        { label: "Number of events", value: 42 },
+        { label: "Number censored", value: 18 },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(coxPh?.includes("predict survival") && coxPh?.includes("0.78"), `Cox PH conclusion: ${coxPh}`);
 });
 
 let failed = 0;
