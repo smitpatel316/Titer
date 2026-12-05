@@ -2,7 +2,7 @@
 // the window, the project windows and what they open, and the menus. Everything else in
 // the app is plain web code.
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { AiProviderId, HostedAiProviderId } from "./lib/ai-providers";
+import type { AiChatEffort, AiProviderId, HostedAiProviderId } from "./lib/ai-providers";
 import { join } from "@tauri-apps/api/path";
 import { getCurrentWindow, LogicalPosition } from "@tauri-apps/api/window";
 import { WebviewWindow, getCurrentWebviewWindow, getAllWebviewWindows } from "@tauri-apps/api/webviewWindow";
@@ -962,6 +962,7 @@ export class TauriAiTransport implements AiChatTransport {
     events: ChatEvents,
     allowHosted = false,
     endpoint?: string,
+    effort?: AiChatEffort,
   ): Promise<ChatHandle> {
     const requestId = crypto.randomUUID();
     const channel = new Channel<{
@@ -993,6 +994,7 @@ export class TauriAiTransport implements AiChatTransport {
       messages,
       allowHosted,
       endpoint: endpoint ?? null,
+      effort: effort ?? null,
       onEvent: channel,
     });
     return {

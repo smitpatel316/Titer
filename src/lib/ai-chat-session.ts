@@ -1,6 +1,12 @@
 // One in-memory conversation per project window. Connection and consent
 // belong to the selected provider; provider changes never forward old turns.
-import { AI_CHAT_PROVIDERS, type AiProviderId } from "./ai-providers";
+import {
+  AI_CHAT_EFFORT_DEFAULT,
+  AI_CHAT_PROVIDERS,
+  modelSupportsEffort,
+  type AiChatEffort,
+  type AiProviderId,
+} from "./ai-providers";
 import {
   buildChatPayload,
   canSend,
@@ -46,6 +52,13 @@ export interface AiChatSnapshot {
   version: string | null;
   models: string[];
   selectedModel: string | null;
+  /** The effort level for the selected model (Medium when nothing was
+   *  remembered for this provider + model). Only meaningful when
+   *  `effortSupported` is true — the selector is hidden otherwise and
+   *  no effort is sent. */
+  effort: AiChatEffort;
+  /** The selected model offers an effort level (a reasoning model). */
+  effortSupported: boolean;
   /** The models known to support tool calling, or null when unknown
    *  (only OpenRouter gets the live catalog check; other hosted
    *  providers report nothing). Ollama always reports its list. */
@@ -63,6 +76,11 @@ export interface AiChatSessionOptions {
   projectKey: string;
   readPersistedModel: () => string | null;
   persistModel: (model: string | null) => void;
+  /** The effort remembered for one (provider, model), or null when
+   *  none was. Optional: a session without persistence always starts
+   *  at Medium. Mirrors the model persistence above. */
+  readPersistedEffort?: (provider: AiProviderId, model: string) => AiChatEffort | null;
+  persistEffort?: (provider: AiProviderId, model: string, effort: AiChatEffort) => void;
   onChange: () => void;
 }
 
@@ -80,6 +98,8 @@ export class AiChatSession {
   private conversationEpoch = 0;
   private readonly readPersistedModel: () => string | null;
   private readonly persistModel: (model: string | null) => void;
+  private readonly readPersistedEffort: (provider: AiProviderId, model: string) => AiChatEffort | null;
+  private readonly persistEffort: (provider: AiProviderId, model: string, effort: AiChatEffort) => void;
   private readonly onChange: () => void;
 
   private projectKey: string;
@@ -88,6 +108,7 @@ export class AiChatSession {
   private verification: OllamaVerification | null = null;
   private models: string[] = [];
   private selectedModel: string | null = null;
+  private effort: AiChatEffort = AI_CHAT_EFFORT_DEFAULT;
   private toolsModels: string[] | null = null;
   private messages: AiChatMessage[] = [];
   private attachment: AiChatAttachment | null = null;
@@ -104,6 +125,8 @@ export class AiChatSession {
     this.transport = transport;
     this.readPersistedModel = options.readPersistedModel;
     this.persistModel = options.persistModel;
+    this.readPersistedEffort = options.readPersistedEffort ?? (() => null);
+    this.persistEffort = options.persistEffort ?? (() => {});
     this.onChange = options.onChange;
     this.projectKey = options.projectKey;
   }
@@ -124,6 +147,9 @@ export class AiChatSession {
       version: this.version,
       models: [...this.models],
       selectedModel: this.selectedModel,
+      effort: this.effort,
+      effortSupported:
+        this.selectedModel !== null && modelSupportsEffort(this.provider, this.selectedModel),
       toolsModels: this.toolsModels === null ? null : [...this.toolsModels],
       toolsAvailable:
         this.selectedModel !== null &&
@@ -156,10 +182,21 @@ export class AiChatSession {
     this.onChange();
   }
 
+  /** The effort for the current (provider, model): the remembered
+   *  level, or Medium when none was stored. Runs whenever the model
+   *  changes, so each model keeps its own level. */
+  private resolveEffort(): void {
+    this.effort =
+      this.selectedModel !== null
+        ? (this.readPersistedEffort(this.provider, this.selectedModel) ?? AI_CHAT_EFFORT_DEFAULT)
+        : AI_CHAT_EFFORT_DEFAULT;
+  }
+
   selectProvider(provider: AiProviderId): void {
     if (provider === this.provider || this.connection === "checking") return;
     this.disconnect();
     this.provider = provider;
+    this.resolveEffort();
     this.onChange();
   }
 
@@ -181,6 +218,7 @@ export class AiChatSession {
     this.verification = null;
     this.models = [];
     this.selectedModel = null;
+    this.effort = AI_CHAT_EFFORT_DEFAULT;
     this.onChange();
   }
 
@@ -203,6 +241,7 @@ export class AiChatSession {
       this.connectedEndpoint = saved.endpoint;
       this.models = [...saved.models];
       this.selectedModel = saved.model !== null && saved.models.includes(saved.model) ? saved.model : null;
+      this.resolveEffort();
       this.toolsModels = saved.toolsModels;
       this.allowHosted = saved.allowHosted;
       this.restoredConsent = saved.allowHosted;
@@ -226,6 +265,7 @@ export class AiChatSession {
         this.models = connected.models;
         this.connectedEndpoint = connected.endpoint;
         this.selectedModel = connected.model;
+        this.resolveEffort();
         this.toolsModels = connected.toolsModels;
         this.connection = "hosted";
       } catch {
@@ -257,14 +297,26 @@ export class AiChatSession {
     this.toolsModels = verification.toolsModels;
     const remembered = this.readPersistedModel();
     this.selectedModel = remembered !== null && verification.models.includes(remembered) ? remembered : null;
+    this.resolveEffort();
     this.onChange();
   }
 
   selectModel(name: string | null): void {
     if (this.pending || (name !== null && !this.models.includes(name))) return;
     this.selectedModel = name;
+    this.resolveEffort();
     if (this.provider === "ollama-local") this.persistModel(name);
     else void this.transport.setHostedModel(name).catch(() => undefined);
+    this.onChange();
+  }
+
+  /** The Effort selector's choice: only for a model that offers an
+   *  effort level, and remembered per (provider, model). */
+  selectEffort(effort: AiChatEffort): void {
+    if (this.pending || this.selectedModel === null) return;
+    if (!modelSupportsEffort(this.provider, this.selectedModel)) return;
+    this.effort = effort;
+    this.persistEffort(this.provider, this.selectedModel, effort);
     this.onChange();
   }
 
@@ -326,6 +378,12 @@ export class AiChatSession {
     this.onChange();
     let handle: ChatHandle;
     try {
+      // The effort rides only when the model offers it — a
+      // non-reasoning model never sees the parameter.
+      const effort =
+        this.selectedModel !== null && modelSupportsEffort(this.provider, this.selectedModel)
+          ? this.effort
+          : undefined;
       handle = await this.transport.chat(
         this.provider,
         model,
@@ -388,6 +446,7 @@ export class AiChatSession {
         },
         hosted && this.allowHosted,
         this.connectedEndpoint ?? undefined,
+        effort,
       );
     } catch {
       // The transport failed before the stream started: drop the empty

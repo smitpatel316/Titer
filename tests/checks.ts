@@ -67,7 +67,7 @@ import {
   type HostedConnect,
   type HostedRestore,
 } from "../src/lib/ollama";
-import type { AiProviderId, HostedAiProviderId } from "../src/lib/ai-providers";
+import type { AiChatEffort, AiProviderId, HostedAiProviderId } from "../src/lib/ai-providers";
 import { checkProjectTabDuplicate, checkFileDuplicateToDisk, checkProjectTabCycling, checkAutomaticPrintHeader, checkClipboardOutputOptions } from "./parity-window";
 import { AiChatSession } from "../src/lib/ai-chat-session";
 import { applyWand, wandExamples, wandReportMessage } from "../src/lib/wand";
@@ -70344,6 +70344,7 @@ class MockAiTransport implements AiChatTransport {
   chatError = "The local model could not be reached.";
   confirmedTools: { requestId: string; toolCallId: string; approved: boolean }[] = [];
   lastChatModel: string | null = null;
+  lastChatEffort: string | null = null;
   lastChatMessages: ChatMessage[] | null = null;
   capturedEvents: ChatEvents | null = null;
   stopCalled = false;
@@ -70372,12 +70373,14 @@ class MockAiTransport implements AiChatTransport {
     events: ChatEvents,
     allowHosted?: boolean,
     endpoint?: string,
+    effort?: string,
   ): Promise<ChatHandle> {
     this.calls.push("chat");
     this.lastProvider = provider;
     this.lastAllowHosted = allowHosted;
     this.lastEndpoint = endpoint;
     this.lastChatModel = model;
+    this.lastChatEffort = effort ?? null;
     this.lastChatMessages = messages;
     this.capturedEvents = events;
     if (this.chatBehavior === "stream") {
@@ -70980,6 +70983,121 @@ check("2.0.20 chat tools: the backend contract is pinned in source (cap, exclusi
   const session = readFileSync("src/lib/ai-chat-session.ts", "utf8");
   ok(session.includes("confirmTool(toolCallId: string, approved: boolean)"), "the session must answer gated calls");
   ok(session.includes("toolCalls?: AiChatToolCall[]"), "assistant messages must carry their tool calls");
+});
+
+// AI Chat effort selector (2.0.23): reasoning models offer an effort
+// level (Low / Medium / High, default Medium) next to Provider/Model;
+// the selector is hidden for models that do not support it, the choice
+// persists per (provider, model), and the value reaches the request —
+// genai's ChatOptions.reasoning_effort becomes `reasoning_effort` in
+// the OpenAI chat-completions payload (verified against OpenAI's
+// reasoning guide: gpt-6-luna takes none/low/medium/high/xhigh/max,
+// default medium). A selector that never changes the call is not done,
+// so the behaviour half pins the value at the transport boundary and
+// the wire half in the Rust tests (ai_provider.rs).
+check("ai-chat effort selector: the panel renders an Effort selector gated on reasoning models, and the backend wires effort into the request", () => {
+  const panel = readFileSync("src/components/ai-chat-panel.tsx", "utf8");
+  ok(panel.includes("modelSupportsEffort"), "the panel must gate the selector on modelSupportsEffort");
+  ok(panel.includes("Effort"), "the panel must render an Effort selector");
+  ok(panel.includes("selectEffort"), "the panel must wire the selector to the session");
+  ok(panel.includes("AI_CHAT_EFFORTS"), "the selector must offer the Low / Medium / High levels");
+  const providers = readFileSync("src/lib/ai-providers.ts", "utf8");
+  ok(providers.includes("modelSupportsEffort"), "the effort gate must live with the provider list");
+  ok(providers.includes("gpt-6"), "the gate must recognise the gpt-6 reasoning family");
+  ok(providers.includes('low: "Low"') && providers.includes('medium: "Medium"') && providers.includes('high: "High"'), "the three levels must be labelled Low / Medium / High");
+  const session = readFileSync("src/lib/ai-chat-session.ts", "utf8");
+  ok(session.includes("selectEffort"), "the session must own the effort choice");
+  ok(session.includes("effortSupported"), "the snapshot must say whether the model offers effort");
+  ok(session.includes("readPersistedEffort"), "the effort choice must persist like the model choice");
+  const aiRs = readFileSync("src-tauri/src/ai.rs", "utf8");
+  ok(aiRs.includes("effort"), "ai_chat_start must accept an effort level");
+  ok(aiRs.includes("with_reasoning_effort"), "the request options must carry the effort into genai");
+  const providerRs = readFileSync("src-tauri/src/ai_provider.rs", "utf8");
+  ok(providerRs.includes("supports_reasoning_effort"), "the backend must gate effort on the model");
+  ok(providerRs.includes("parse_reasoning_effort"), "the backend must parse the effort value");
+});
+
+check("ai-chat effort selector: modelSupportsEffort admits reasoning models only", async () => {
+  const { modelSupportsEffort } = await import("../src/lib/ai-providers");
+  ok(typeof modelSupportsEffort === "function", "modelSupportsEffort must exist");
+  // OpenAI reasoning families, per OpenAI's reasoning guide.
+  strictEqual(modelSupportsEffort("openai", "gpt-6-luna"), true);
+  strictEqual(modelSupportsEffort("openai", "gpt-6-sol"), true);
+  strictEqual(modelSupportsEffort("openai", "gpt-6.1-terra"), true);
+  strictEqual(modelSupportsEffort("openai", "gpt-5"), true);
+  strictEqual(modelSupportsEffort("openai", "gpt-5-mini"), true);
+  strictEqual(modelSupportsEffort("openai", "o1"), true);
+  strictEqual(modelSupportsEffort("openai", "o3-mini"), true);
+  strictEqual(modelSupportsEffort("openai", "ft:gpt-6-luna"), true);
+  // Non-reasoning models never get the selector.
+  strictEqual(modelSupportsEffort("openai", "gpt-4o"), false);
+  strictEqual(modelSupportsEffort("openai", "gpt-4.1"), false);
+  strictEqual(modelSupportsEffort("anthropic", "claude-sonnet-4-5"), false);
+  strictEqual(modelSupportsEffort("gemini", "gemini-2.5-pro"), false);
+  strictEqual(modelSupportsEffort("ollama-local", "llama3.2:latest"), false);
+  strictEqual(modelSupportsEffort("deepseek", "deepseek-reasoner"), false);
+  // OpenRouter / custom ride the OpenAI adapter: the same name rule,
+  // namespaced by vendor for OpenRouter.
+  strictEqual(modelSupportsEffort("openrouter", "openai/gpt-6-luna"), true);
+  strictEqual(modelSupportsEffort("openrouter", "openai/gpt-4o"), false);
+  strictEqual(modelSupportsEffort("openrouter", "anthropic/claude-sonnet-4-5"), false);
+  strictEqual(modelSupportsEffort("custom-openai", "gpt-6-luna"), true);
+  strictEqual(modelSupportsEffort("custom-openai", "gpt-4o"), false);
+});
+
+check("ai-chat effort selector: the session sends the effort for reasoning models, omits it otherwise, and remembers it per (provider, model)", async () => {
+  const storedEfforts = new Map<string, AiChatEffort>();
+  const effortPersistence = {
+    readPersistedEffort: (provider: AiProviderId, model: string): AiChatEffort | null =>
+      storedEfforts.get(`${provider}::${model}`) ?? null,
+    persistEffort: (provider: AiProviderId, model: string, effort: AiChatEffort): void => {
+      storedEfforts.set(`${provider}::${model}`, effort);
+    },
+  };
+  const effortSession = (transport: MockAiTransport) =>
+    new AiChatSession(transport, {
+      projectKey: "untitled:t1",
+      readPersistedModel: () => null,
+      persistModel: () => {},
+      ...effortPersistence,
+      onChange: () => {},
+    });
+  const transport = new MockAiTransport();
+  const session = effortSession(transport);
+  session.selectProvider("openai");
+  await session.connect("test-key", undefined, "gpt-6-luna");
+  strictEqual(session.getSnapshot().connection, "hosted");
+  strictEqual(session.getSnapshot().selectedModel, "gpt-6-luna");
+  // Default Medium, selector offered.
+  strictEqual(session.getSnapshot().effortSupported, true);
+  strictEqual(session.getSnapshot().effort, "medium");
+  session.setAllowHosted(true);
+  session.selectEffort("high");
+  strictEqual(session.getSnapshot().effort, "high");
+  strictEqual(storedEfforts.get("openai::gpt-6-luna"), "high");
+  await session.send("Hello");
+  strictEqual(transport.lastChatEffort, "high", "the chosen effort must reach the transport call");
+  strictEqual(transport.lastChatModel, "gpt-6-luna");
+
+  // A non-reasoning model hides the selector and sends no effort —
+  // and the stored value for the reasoning model survives untouched.
+  const transport2 = new MockAiTransport();
+  const session2 = effortSession(transport2);
+  session2.selectProvider("openai");
+  await session2.connect("test-key", undefined, "gpt-4o");
+  strictEqual(session2.getSnapshot().effortSupported, false);
+  strictEqual(session2.getSnapshot().effort, "medium");
+  session2.setAllowHosted(true);
+  await session2.send("Hello again");
+  strictEqual(transport2.lastChatEffort, null, "a model without effort must send none");
+  strictEqual(storedEfforts.get("openai::gpt-6-luna"), "high");
+  // A fresh session on the reasoning model gets its own remembered
+  // effort back — the choice is per (provider, model), not global.
+  const transport3 = new MockAiTransport();
+  const session3 = effortSession(transport3);
+  session3.selectProvider("openai");
+  await session3.connect("test-key", undefined, "gpt-6-luna");
+  strictEqual(session3.getSnapshot().effort, "high");
 });
 
 // BUG-REPORT Round 2 #90: `ensurePackages` checked only `status ===

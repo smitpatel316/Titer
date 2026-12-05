@@ -6,13 +6,17 @@ use crate::ai_chat_tools::{
 };
 use crate::ai_provider::{
     ai_client, chat_request, http_client, list_hosted_models, list_openrouter_tool_models,
-    provider_error_message, service_target, supported_ollama_version, validate_chat,
-    validate_custom_endpoint, validate_openrouter_key, AiProvider, ChatMessage, OLLAMA_BASE,
+    parse_reasoning_effort, provider_error_message, service_target, supported_ollama_version,
+    validate_chat, validate_custom_endpoint, validate_openrouter_key, AiProvider, ChatMessage,
+    OLLAMA_BASE,
 };
 use crate::mcp::{McpState, TiterMcpServer};
 use futures_util::StreamExt;
 use genai::{
-    chat::{ChatMessage as GenaiChatMessage, ChatOptions, ChatStreamEvent, StreamChunk, ToolResponse},
+    chat::{
+        ChatMessage as GenaiChatMessage, ChatOptions, ChatStreamEvent, ReasoningEffort, StreamChunk,
+        ToolResponse,
+    },
     resolver::{AuthData, Endpoint},
     Client,
 };
@@ -666,9 +670,24 @@ pub async fn ai_chat_start(
     messages: Vec<ChatMessage>,
     allow_hosted: bool,
     endpoint: Option<String>,
+    effort: Option<String>,
     on_event: Channel<AiChatChunk>,
 ) -> Result<(), String> {
     validate_chat(provider, &model, &messages)?;
+    // The Effort selector's value: only Low / Medium / High, and only
+    // for a model that offers an effort level. Anything else is a
+    // caller error — a stale client must not silently change the call.
+    let effort = match effort.as_deref() {
+        None => None,
+        Some(value) => {
+            let parsed = parse_reasoning_effort(value)
+                .ok_or_else(|| "Choose an effort level of Low, Medium, or High.".to_string())?;
+            if !provider.supports_reasoning_effort(&model) {
+                return Err("This model does not offer an effort level.".to_string());
+            }
+            Some(parsed)
+        }
+    };
     let custom_endpoint = match endpoint {
         Some(raw) => Some(validate_custom_endpoint(&raw)?),
         None => None,
@@ -715,6 +734,7 @@ pub async fn ai_chat_start(
                 auth,
                 resolved,
                 messages,
+                effort,
                 &on_event,
                 mcp_state,
                 label.clone(),
@@ -753,6 +773,7 @@ async fn stream_chat(
     auth: AuthData,
     endpoint: Endpoint,
     mut messages: Vec<ChatMessage>,
+    effort: Option<ReasoningEffort>,
     channel: &Channel<AiChatChunk>,
     mcp_state: McpState,
     window_label: String,
@@ -803,7 +824,14 @@ async fn stream_chat(
             request = request.with_tools(tools);
         }
     }
-    let options = ChatOptions::default().with_max_tokens(4096);
+    let mut options = ChatOptions::default().with_max_tokens(4096);
+    // The Effort selector's value reaches the request here: genai
+    // turns it into `reasoning_effort` in the OpenAI chat-completions
+    // payload (see the wire test in ai_provider.rs). `None` sends no
+    // effort — the provider's own default applies.
+    if let Some(effort) = effort {
+        options = options.with_reasoning_effort(effort);
+    }
     let mut runner: Option<ChatToolRunner> = None;
     let mut tool_rounds = 0usize;
     let outcome = stream_chat_loop(
