@@ -371,6 +371,17 @@ export class AiChatSession {
           },
           onDone: () => {
             if (!this.isCurrent(seq, key)) return;
+            const last = this.messages[this.messages.length - 1];
+            if (last?.role === "assistant" && last.content === "" && (last.toolCalls?.length ?? 0) === 0) {
+              // The turn finished without showing the user anything —
+              // an empty provider reply, or a transport that ended
+              // without content. Never leave a bare model-only bubble:
+              // surface it as the error it is. (The backend returns
+              // the same message for its own empty turns; this covers
+              // transports that finish without content.)
+              this.finishRequest(seq, "The provider returned an empty reply. Try again, or switch models.");
+              return;
+            }
             this.finishRequest(seq, null);
           },
           onError: (message) => {
