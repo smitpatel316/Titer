@@ -806,14 +806,6 @@ async fn stream_chat(
     let options = ChatOptions::default().with_max_tokens(4096);
     let mut runner: Option<ChatToolRunner> = None;
     let mut tool_rounds = 0usize;
-    // Whether this turn has shown the user anything yet — reply text or
-    // tool activity. A turn that ends with neither is a provider
-    // failure, not a success: returning Ok would leave the user staring
-    // at an empty assistant bubble with no error (Dec 4, 2026: the
-    // provider answered "yes" with an empty reply, twice, and nothing
-    // surfaced). The session has the same guard for transports that
-    // finish without content; the backend is the first line.
-    let mut produced_output = false;
     let outcome = stream_chat_loop(
         &client,
         provider,
@@ -860,6 +852,14 @@ async fn stream_chat_loop(
     options: &ChatOptions,
     mcp_state: &McpState,
 ) -> Result<(), String> {
+    // Whether this turn has shown the user anything yet — reply text or
+    // tool activity. A turn that ends with neither is a provider failure,
+    // not a success: returning Ok would leave the user staring at an
+    // empty assistant bubble with no error (Dec 4, 2026: the provider
+    // answered "yes" with an empty reply, twice, and nothing surfaced).
+    // The session has the same guard for transports that finish without
+    // content; the backend is the first line.
+    let mut produced_output = false;
     loop {
         if cancel.is_cancelled() {
             return Ok(());
