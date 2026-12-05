@@ -173,6 +173,14 @@ fn new_window(app: &AppHandle, opening: Option<Opening>) -> tauri::Result<()> {
     build_window(app, label)
 }
 
+/// Whether a project window may navigate to `url`: only Titer's own origin,
+/// so a link in a text a file brought (a graph's title…) neither takes the
+/// window elsewhere nor opens another. Extracted from the `on_navigation`
+/// closure in `build_window` so it can be unit-tested.
+fn project_navigation_allowed(url: &tauri::Url) -> bool {
+    url.scheme() == "tauri" || (cfg!(debug_assertions) && url.host_str() == Some("localhost"))
+}
+
 /// Builds the window `label` from the "project" template in tauri.conf.json.
 fn build_window(app: &AppHandle, label: String) -> tauri::Result<()> {
     let template = app.config().app.windows.iter().find(|w| w.label == "project").expect("window template");
@@ -182,7 +190,7 @@ fn build_window(app: &AppHandle, label: String) -> tauri::Result<()> {
     // A project window only ever shows Titer: a link in a text a file brought (a graph's
     // title…) neither takes the window elsewhere nor opens another.
     let window = WebviewWindowBuilder::from_config(app, &config)?
-        .on_navigation(|url| url.scheme() == "tauri" || (cfg!(debug_assertions) && url.host_str() == Some("localhost")))
+        .on_navigation(project_navigation_allowed)
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .build()?;
     if let Some(front) = front {
@@ -3721,5 +3729,47 @@ mod tests {
     fn utf8_ptr_to_string_reads_a_valid_pointer() {
         let text = std::ffi::CString::new("pasted").expect("CString");
         assert_eq!(utf8_ptr_to_string(text.as_ptr()), Some("pasted".to_string()));
+    }
+
+    // ── Windows black window: project-window navigation allowlist ──────
+    // The app serves itself from `tauri://localhost` on macOS/Linux and from
+    // `http://tauri.localhost` on Windows/Android (wry's platform workaround;
+    // Tauri docs, "Webview Runtime": "wry uses http://tauri.localhost on
+    // Windows and Android and tauri://localhost elsewhere"). The old
+    // scheme-only check denied the Windows origin, so the initial navigation
+    // never happened and the webview sat on about:blank — a black window with
+    // no JS bridge (Dec 4, 2026: DevTools /json/list on the XPS showed the
+    // project window on about:blank while the engine window, which has no
+    // navigation filter, had loaded http://tauri.localhost/engine.html).
+    #[test]
+    fn project_navigation_allows_the_apps_own_origins() {
+        for good in [
+            "tauri://localhost/",
+            "tauri://localhost/index.html",
+            "http://tauri.localhost/",
+            "http://tauri.localhost/index.html",
+            "https://tauri.localhost/",
+        ] {
+            assert!(
+                project_navigation_allowed(&tauri::Url::parse(good).unwrap()),
+                "{good} is the app's own origin and must be allowed"
+            );
+        }
+    }
+
+    #[test]
+    fn project_navigation_denies_everything_else() {
+        for bad in [
+            "https://example.com/",
+            "http://tauri.localhost.evil.com/",
+            "http://evil-tauri.localhost/",
+            "https://tauri.localhost.attacker.dev/",
+            "file:///etc/passwd",
+        ] {
+            assert!(
+                !project_navigation_allowed(&tauri::Url::parse(bad).unwrap()),
+                "{bad} must be denied"
+            );
+        }
     }
 }
