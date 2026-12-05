@@ -61638,6 +61638,22 @@ function m2Listing(): MarketplaceListing {
   return listing;
 }
 
+check("marketplace fixture: the hello-analysis README the zip builder reads must exist and match the committed zips", async () => {
+  // scripts/build-marketplace-fixture.mjs rebuilds the bundled zips from
+  // src/marketplace/fixtures/hello-analysis/ (plugin.json + README.md);
+  // the text-audit prune deleted the README, so the script threw ENOENT
+  // before writing anything. The committed zips still carry the file, so
+  // regeneration must stay byte-identical: the source must match the zip.
+  ok(existsSync(`${M2_FIXTURES}/hello-analysis/plugin.json`), "the fixture source must keep plugin.json beside the README");
+  const source = readFileSync(`${M2_FIXTURES}/hello-analysis/README.md`, "utf8");
+  const { default: JSZip } = await import("jszip");
+  for (const name of ["hello-analysis-1.0.0.zip", "hello-analysis-1.1.0.zip"]) {
+    const zip = await JSZip.loadAsync(readFileSync(`${M2_FIXTURES}/${name}`));
+    strictEqual(await zip.file("README.md")!.async("string"), source,
+      `${name}'s README.md must match the fixture source, so rebuilding the zips changes nothing`);
+  }
+});
+
 async function m2Install(store: MarketplaceStore, listing: MarketplaceListing, version?: string) {
   const installed = await store.installListing(listing, version);
   if ("errors" in installed) throw new Error(`install failed: ${installed.errors.join(" ")}`);
