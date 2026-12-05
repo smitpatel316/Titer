@@ -103,10 +103,10 @@ rest re-gated — never waive a red gate.
 - **Fixes, not waivers.** If a fix fails verification, fix it; never
   waive a failing check to go green.
 - Bug sweeps run continuously (cycles in
-  `~/workspace/.helix-bugsweep/investigations.md`); `BUG-REPORT.md`
-  is the active bug list (Atlas owns it — fully-Fixed entries are
-  removed as fixes land). New findings get filed in Plane, never just
-  noted in a chat.
+  `~/workspace/.helix-bugsweep/investigations.md`); the bug ledger
+  `BUG-REPORT.md` was removed Dec 4, 2026 at 0 active (all 145 entries
+  fixed; audit logs kept in `~/workspace/.helix-bugsweep/bugreport/`).
+  New findings get filed in Plane, never just noted in a chat.
 - **MCP is in every lane's definition of done** where a feature has an
   MCP surface. The stdio bridge never filters `tools/list` — the
   server-side allowlist is the real gate. All tools are on by default
@@ -174,7 +174,8 @@ rest re-gated — never waive a red gate.
 - **Status truth:** `~/workspace/helix-vault/Plans/Implementation/TRACKING.md`
   — one row per plan/fix, updated on every landing. If it and a claim
   disagree, the file wins.
-- **Bug list:** `BUG-REPORT.md` (repo root, active-only).
+- **Bug list:** retired — `BUG-REPORT.md` removed Dec 4, 2026 at 0 active
+  (all 145 entries fixed); new findings go to Plane.
 - **Batch queues + gate logs:** `~/workspace/.helix-bugsweep/logs-2NN-batch/`
   (e.g. `2.0.9-queue.md`, `gate-summary.log`, `STATUS.md`).
 - **Sweep log:** `~/workspace/.helix-bugsweep/investigations.md`.
