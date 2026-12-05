@@ -806,6 +806,14 @@ async fn stream_chat(
     let options = ChatOptions::default().with_max_tokens(4096);
     let mut runner: Option<ChatToolRunner> = None;
     let mut tool_rounds = 0usize;
+    // Whether this turn has shown the user anything yet — reply text or
+    // tool activity. A turn that ends with neither is a provider
+    // failure, not a success: returning Ok would leave the user staring
+    // at an empty assistant bubble with no error (Dec 4, 2026: the
+    // provider answered "yes" with an empty reply, twice, and nothing
+    // surfaced). The session has the same guard for transports that
+    // finish without content; the backend is the first line.
+    let mut produced_output = false;
     let outcome = stream_chat_loop(
         &client,
         provider,
@@ -877,12 +885,16 @@ async fn stream_chat_loop(
                     channel
                         .send(AiChatChunk::text(content))
                         .map_err(|_| "The chat window closed.".to_string())?;
+                    produced_output = true;
                 }
                 Ok(ChatStreamEvent::End(stream_end)) => {
                     end = Some(stream_end);
                     break;
                 }
                 Err(err) => return Err(provider_error_message(&err, "The provider interrupted the reply.")),
+                // Start, Heartbeat, ReasoningChunk, ThoughtSignatureChunk,
+                // ToolCallChunk, and empty text chunks carry nothing the
+                // user sees; tool calls arrive captured at End.
                 _ => {}
             }
         }
@@ -894,11 +906,22 @@ async fn stream_chat_loop(
             .map(|calls| calls.iter().map(|call| (*call).clone()).collect())
             .unwrap_or_default();
         if calls.is_empty() {
+            if !produced_output {
+                return Err("The provider returned an empty reply. Try again, or switch models.".into());
+            }
             return Ok(());
         }
         if !offer_tools || *tool_rounds >= CHAT_TOOL_LOOP_CAP {
             // The cap is hit, or the model called tools on a turn that
-            // offered none: never execute, just end the reply.
+            // offered none: never execute. If the turn showed nothing
+            // at all, that is a failure the user must see — not a
+            // silent empty reply.
+            if !produced_output {
+                return Err(
+                    "The model tried to use tools, but tools aren't available for this reply. Try again, or switch models."
+                        .into(),
+                );
+            }
             return Ok(());
         }
         *tool_rounds += 1;
@@ -914,6 +937,10 @@ async fn stream_chat_loop(
             mcp_state,
         )
         .await?;
+        // Tool activity rows were emitted for these calls, so the turn
+        // has shown the user something even if the follow-up text
+        // comes back empty.
+        produced_output = true;
         // Append the assistant's tool-call turn + the tool results, and
         // re-stream. After the last allowed round the next stream goes
         // out without tools, so the model must answer in text.
