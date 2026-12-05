@@ -3049,7 +3049,7 @@ pub async fn mcp_connect_chatgpt(
         "Titer couldn't start its AI server — check Settings → AI Connections and try again.".to_string()
     })?;
     if !was_running {
-        state.log_event("chatgpt_connected", serde_json::json!({ "endpoint": endpoint }));
+        app.state::<McpState>().log_event("chatgpt_connected", serde_json::json!({ "endpoint": endpoint }));
     }
     Ok(McpChatGptConnect {
         outcome: if was_running { "already_connected" } else { "connected" }.into(),
