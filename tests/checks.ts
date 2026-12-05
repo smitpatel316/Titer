@@ -29128,6 +29128,17 @@ check("seq 488 (r2-30): multi-panel figure vector exports keep their configured 
   ok(figSrc.includes('width="${widthPt}pt"'), "composeFigureSvg emits its size with pt units");
 });
 
+check("upstream 1.1.4: a vector PDF names Titer in its /Creator Info dict", () => {
+  const pdf = new TextDecoder().decode(svgToPdf(seq216Svg));
+  const infoNum = pdf.match(/\/Info (\d+) 0 R/)?.[1];
+  ok(infoNum !== undefined, "the trailer points at an Info dict");
+  ok(pdf.includes(`/Creator (${SOFTWARE})`), "the PDF Info dict names the software that made it");
+  ok(
+    pdf.includes(`${infoNum} 0 obj\n<< /Creator (${SOFTWARE}) >>`),
+    "the Info object carries the Creator",
+  );
+});
+
 check("copy-431: graph/figure copy writes a vector PDF item with a PNG fallback", async () => {
   const { clipboardSupportsPdf, vectorClipboardItem } = await import("../src/views/graphs/graph-export");
   // The node harness has no ClipboardItem: the probe reports no PDF support.

@@ -50,6 +50,7 @@
 //   have no CMYK form — `validateExportColorMode` refuses them).
 
 import { deflate } from "pako";
+import { SOFTWARE } from "./image-stamp";
 
 export type ColorMode = "color" | "grayscale" | "cmyk" | "monochrome";
 
@@ -1758,6 +1759,13 @@ export function assemblePdf(pages: PdfPageFragment[]): Uint8Array {
       objects.push({ head: obj.head(resolve), stream });
     }
   });
+  // Every export names its software (upstream 1.1.4 stamps PNG/JPEG/TIFF/
+  // SVG; the vector PDF names Titer here, so a reader's Info panel agrees
+  // with the other formats). The Info dict carries no stream, so the
+  // content-stream layout the checks parse is untouched.
+  const creator = SOFTWARE.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+  objects.push({ head: `<< /Creator (${creator}) >>` });
+  const infoObj = objects.length; // 1-based object number of the Info dict
   const parts: Uint8Array[] = [new TextEncoder().encode("%PDF-1.4\n")];
   const offsets = [0];
   objects.forEach((obj, i) => {
@@ -1771,7 +1779,7 @@ export function assemblePdf(pages: PdfPageFragment[]): Uint8Array {
   const xrefAt = parts.reduce((n, p) => n + p.length, 0);
   let xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
   for (let i = 1; i <= objects.length; i++) xref += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
-  xref += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`;
+  xref += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Info ${infoObj} 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`;
   parts.push(new TextEncoder().encode(xref));
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
