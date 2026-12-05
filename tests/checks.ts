@@ -588,6 +588,15 @@ import { TABLES } from "../src/views/tables/index";
 import { UPDATE_CHECK_TIMEOUT_MS, fetchWithTimeout, isNewer, latestVersion } from "../src/lib/version";
 import { currentPlatform, decideUpdate, fetchChannelManifest, lastChannelFetchError, updateCheckUrl, type ChannelManifest } from "../src/lib/channel";
 import * as channelModule from "../src/lib/channel";
+// Seq 187: release/website/updater verification as E2E checks — the
+// pure verifiers the live release runner drives (tests/release-channel.ts).
+import {
+  verifyChannelManifest,
+  verifyGithubRelease,
+  verifySiteCards,
+  verifyUpdatePath,
+  type ReleaseExpectation,
+} from "../src/lib/release-verify";
 import { checkForUpdates, checkForUpdatesDaily, type UpdateDeps } from "../src/updates";
 import { graphAlertsFor, offScaleCount, tracesHaveErrorBars } from "../src/lib/graph-alerts";
 import {
@@ -40279,6 +40288,191 @@ check("a paused channel manifest disables updates", () => {
     startup: { enabled: false, disabledMessage: "Paused for the weekend." },
   };
   deepStrictEqual(decideUpdate("1.1.0", manifest), { kind: "disabled", message: "Paused for the weekend." });
+});
+
+// Seq 187: release/website/updater verification as E2E checks. Until
+// this lane the release cut verified itself only by hand — the
+// coordinator fetched version.json, eyeballed the site cards, and listed
+// the GitHub release (2.0.22: channel 2.0.22 build 48, Mac + Windows on
+// 2.0.22, Linux carried over on 2.0.21, 3 GitHub assets). The verifiers
+// below are the pure half: they take the live payloads as values, so the
+// gate can pin them with fixtures and the live runner
+// (tests/release-channel.ts) can drive them against the real channel,
+// site, and GitHub release after a cut. Pre-fix FAIL: src/lib/release-verify.ts
+// did not exist, so these pins failed to import at all.
+// Fixtures replay the live 2.0.22 state, verbatim where it matters
+// (manifest shas/sizes, card filenames/shas, GitHub asset sizes).
+const seq187Manifest: ChannelManifest = {
+  version: "2.0.22",
+  build: 48,
+  notes: "In-app terminal and the titer command tool",
+  released: "2026-12-04T11:14:09.892705+00:00",
+  update: {
+    url: "https://titer.smitpatel.net/downloads/Titer-2.0.22.zip",
+    sha256: "3010aeccc923892559e0249c5d640688f58ee578d281ec0e8a475f9a7790fe0f",
+    size: 144597602,
+  },
+  full: {
+    url: "https://titer.smitpatel.net/downloads/Titer-2.0.22-aarch64.dmg",
+    sha256: "e117523cf3d32bc3fd5d05ee35f3831684b7fe10e24ab3f3bac5845400943779",
+    size: 144958552,
+  },
+  fullZip: {
+    url: "https://titer.smitpatel.net/downloads/Titer-2.0.22.zip",
+    sha256: "3010aeccc923892559e0249c5d640688f58ee578d281ec0e8a475f9a7790fe0f",
+    size: 144597602,
+  },
+  startup: {
+    schema: 1,
+    enabled: true,
+    disabledMessage: "Titer updates are paused right now.",
+    message: "",
+    platforms: {
+      mac: {
+        latestVersion: "2.0.22",
+        latestBuild: 48,
+        minVersion: "1.0.0",
+        minBuild: 1,
+        updateUrl: "https://titer.smitpatel.net/downloads/Titer-2.0.22.zip",
+      },
+      linux: {
+        latestVersion: "2.0.21",
+        latestBuild: 47,
+        minVersion: "1.0.0",
+        minBuild: 1,
+        updateUrl: "https://titer.smitpatel.net/downloads/Titer-2.0.21-linux.AppImage",
+      },
+    },
+  },
+};
+const seq187Expected: ReleaseExpectation = {
+  version: "2.0.22",
+  build: 48,
+  linuxVersion: "2.0.21",
+  intelMacVersion: "1.2.0",
+  previousVersion: "2.0.21",
+  assetSha: {
+    "Titer-2.0.22.zip": "3010aeccc923892559e0249c5d640688f58ee578d281ec0e8a475f9a7790fe0f",
+    "Titer-2.0.22-aarch64.dmg": "e117523cf3d32bc3fd5d05ee35f3831684b7fe10e24ab3f3bac5845400943779",
+  },
+};
+const seq187SiteHtml = [
+  '<p class="hero-meta">Mac 2.0.22 · Linux 2.0.21 · Windows 2.0.22 · released December 4, 2026</p>',
+  '<p class="section-lede">The current release is <strong>v2.0.22 for Mac</strong> (Apple silicon) and <strong>v2.0.21 for Linux</strong> and <strong>v2.0.22 for Windows</strong>. Intel Macs are served by the last Intel build, <strong>v1.2.0</strong>.</p>',
+  '<article class="dl-card" data-arch="arm"><div class="dl-os">Mac — Apple Silicon</div><p class="dl-file">Titer-2.0.22-aarch64.dmg</p><div class="dl-btn"><a href="https://github.com/smitpatel316/Titer/releases/download/v2.0.22/Titer-2.0.22-aarch64.dmg">Download .dmg</a></div><div class="sha"><code>e117523cf3d32bc3fd5d05ee35f3831684b7fe10e24ab3f3bac5845400943779</code></div></article>',
+  '<article class="dl-card" data-arch="x64"><div class="dl-os">Mac — Intel</div><p class="dl-file">Titer-1.2.0-x64.dmg</p><div class="dl-btn"><a href="https://github.com/smitpatel316/Titer/releases/download/v1.2.0/Titer-1.2.0-x64.dmg">Download .dmg</a></div><div class="sha"><code>d8b6fcf88ffa52044279a2a8938b00f6821ca8c4abe35ef715c951ae36889456</code></div></article>',
+  '<article class="dl-card" data-arch="linux"><div class="dl-os">Linux</div><p class="dl-file">Titer-2.0.21-linux.AppImage</p><div class="dl-btn"><a href="https://github.com/smitpatel316/Titer/releases/download/v2.0.21/Titer-2.0.21-linux.AppImage">Download .AppImage</a></div><div class="sha"><code>c36cfdc380fdda2db5b433952151c288144aee03aa0f37731b549d0977740101</code></div></article>',
+  '<article class="dl-card" data-arch="windows"><div class="dl-os">Windows</div><p class="dl-file">Titer-2.0.22-windows-x64.exe</p><div class="dl-btn"><a href="https://github.com/smitpatel316/Titer/releases/download/v2.0.22/Titer-2.0.22-windows-x64.exe">Download .exe</a></div><div class="sha"><code>43ebf21c2656fb75dae747aaf5fc1396e488163a0c554fa8922b0e1a64a54195</code></div></article>',
+].join("\n");
+const seq187GithubRelease = {
+  tag_name: "v2.0.22",
+  draft: false,
+  prerelease: false,
+  assets: [
+    { name: "Titer-2.0.22-aarch64.dmg", size: 144958552 },
+    { name: "Titer-2.0.22-windows-x64.exe", size: 142895801 },
+    { name: "Titer-2.0.22.zip", size: 144597602 },
+  ],
+};
+
+check("release-verify: the channel manifest must name the release being cut, per platform", () => {
+  deepStrictEqual(verifyChannelManifest(seq187Manifest, seq187Expected), []);
+  // The manifest still names the previous release: the channel was not
+  // published (or the cut verified against a stale manifest).
+  const stale = { ...seq187Manifest, version: "2.0.21", build: 47 };
+  ok(verifyChannelManifest(stale, seq187Expected).some((i) => i.includes("2.0.21")), "a stale top-level version must be flagged");
+  // A build number that is not the one the publish step printed.
+  const wrongBuild = { ...seq187Manifest, build: 47 };
+  ok(verifyChannelManifest(wrongBuild, seq187Expected).some((i) => i.includes("build is 47")), "a wrong build must be flagged");
+  // Linux claimed at the new version when its AppImage never shipped:
+  // the split-ship carry-over is the exact state 2.0.22 shipped in.
+  const linuxBumped = {
+    ...seq187Manifest,
+    startup: {
+      ...seq187Manifest.startup,
+      platforms: {
+        ...seq187Manifest.startup?.platforms,
+        linux: { latestVersion: "2.0.22", latestBuild: 48, minVersion: "1.0.0", minBuild: 1 },
+      },
+    },
+  };
+  ok(verifyChannelManifest(linuxBumped, seq187Expected).some((i) => i.includes("linux")), "a Linux block that claims the unshipped version must be flagged");
+  // A malformed update asset: truncated hash, off-host URL, zero size.
+  const badHash = { ...seq187Manifest, update: { ...seq187Manifest.update!, sha256: "abcd", size: 144597602, url: seq187Manifest.update!.url } };
+  ok(verifyChannelManifest(badHash, seq187Expected).length > 0, "a truncated asset hash must be flagged");
+  const offHost = { ...seq187Manifest, update: { ...seq187Manifest.update!, url: "https://evil.com/downloads/Titer-2.0.22.zip" } };
+  ok(verifyChannelManifest(offHost, seq187Expected).some((i) => i.includes("evil.com")), "an off-host asset URL must be flagged");
+  const zeroSize = { ...seq187Manifest, update: { ...seq187Manifest.update!, size: 0 } };
+  ok(verifyChannelManifest(zeroSize, seq187Expected).length > 0, "a zero-size asset must be flagged");
+  // Updates paused: a release cut must not verify against a paused channel.
+  const paused = { ...seq187Manifest, startup: { ...seq187Manifest.startup, enabled: false } };
+  ok(verifyChannelManifest(paused, seq187Expected).some((i) => i.includes("paused")), "a paused channel must be flagged");
+});
+
+check("release-verify: site cards must show the right version per platform, with no stale references", () => {
+  deepStrictEqual(verifySiteCards(seq187SiteHtml, seq187Expected), []);
+  // A Linux card naming the new version's AppImage when Linux never
+  // shipped it: the stale reference 2.0.22's manual check caught by eye.
+  const linuxStale = seq187SiteHtml.replaceAll("Titer-2.0.21-linux.AppImage", "Titer-2.0.22-linux.AppImage").replaceAll("v2.0.21/Titer-2.0.22-linux", "v2.0.22/Titer-2.0.22-linux");
+  ok(verifySiteCards(linuxStale, seq187Expected).some((i) => i.includes("Linux")), "a Linux card on the unshipped version must be flagged");
+  // Hero meta disagreeing with the cards.
+  const heroStale = seq187SiteHtml.replace("Linux 2.0.21", "Linux 2.0.22");
+  ok(verifySiteCards(heroStale, seq187Expected).some((i) => i.includes("hero")), "a hero line naming the wrong Linux version must be flagged");
+  // A download link to an older release's artifact: stale, even though
+  // the card filename itself is right.
+  const oldLink = seq187SiteHtml.replace(
+    "https://github.com/smitpatel316/Titer/releases/download/v2.0.22/Titer-2.0.22-aarch64.dmg",
+    "https://github.com/smitpatel316/Titer/releases/download/v2.0.20/Titer-2.0.20-aarch64.dmg",
+  );
+  ok(verifySiteCards(oldLink, seq187Expected).some((i) => i.includes("2.0.20")), "a download link to an older release must be flagged");
+  // A card whose displayed sha disagrees with the manifest's sha for
+  // that file: the site and the channel must agree.
+  const shaMismatch = seq187SiteHtml.replace(
+    "e117523cf3d32bc3fd5d05ee35f3831684b7fe10e24ab3f3bac5845400943779",
+    "0000000000000000000000000000000000000000000000000000000000000000",
+  );
+  ok(verifySiteCards(shaMismatch, seq187Expected).some((i) => i.includes("sha256")), "a card sha that disagrees with the manifest must be flagged");
+  // A "Coming soon" placeholder where a download should be.
+  const comingSoon = seq187SiteHtml.replace("Titer-2.0.22-windows-x64.exe", "Coming soon");
+  ok(verifySiteCards(comingSoon, seq187Expected).some((i) => i.includes("Coming soon")), "a placeholder where a download belongs must be flagged");
+});
+
+check("release-verify: the GitHub release must exist with the expected assets", () => {
+  const assets = ["Titer-2.0.22-aarch64.dmg", "Titer-2.0.22.zip", "Titer-2.0.22-windows-x64.exe"];
+  deepStrictEqual(verifyGithubRelease(seq187GithubRelease, { ...seq187Expected, assets }), []);
+  // The zip never uploaded: the in-app updater's payload is missing.
+  const missingZip = { ...seq187GithubRelease, assets: seq187GithubRelease.assets.filter((a) => a.name !== "Titer-2.0.22.zip") };
+  ok(verifyGithubRelease(missingZip, { ...seq187Expected, assets }).some((i) => i.includes("Titer-2.0.22.zip")), "a missing asset must be flagged");
+  // Wrong tag: the release is not the one being cut.
+  const wrongTag = { ...seq187GithubRelease, tag_name: "v2.0.21" };
+  ok(verifyGithubRelease(wrongTag, { ...seq187Expected, assets }).some((i) => i.includes("v2.0.21")), "a wrong tag must be flagged");
+  // An asset from another version riding along: stale.
+  const staleAsset = { ...seq187GithubRelease, assets: [...seq187GithubRelease.assets, { name: "Titer-2.0.21-aarch64.dmg", size: 1 }] };
+  ok(verifyGithubRelease(staleAsset, { ...seq187Expected, assets }).some((i) => i.includes("2.0.21")), "an asset from another version must be flagged");
+  // A draft release is not a shipped release.
+  const draft = { ...seq187GithubRelease, draft: true };
+  ok(verifyGithubRelease(draft, { ...seq187Expected, assets }).some((i) => i.includes("draft")), "a draft release must be flagged");
+});
+
+check("release-verify: the in-app update path offers the new version to the old one and stays quiet on it", () => {
+  deepStrictEqual(verifyUpdatePath(seq187Manifest, seq187Expected), []);
+  // The channel was never published for this cut: a Mac on the previous
+  // version hears nothing, so the in-app update path is dead.
+  const unpublished = {
+    ...seq187Manifest,
+    version: "2.0.21",
+    startup: {
+      ...seq187Manifest.startup,
+      platforms: {
+        mac: { latestVersion: "2.0.21", latestBuild: 47, minVersion: "1.0.0", minBuild: 1 },
+        linux: { latestVersion: "2.0.21", latestBuild: 47, minVersion: "1.0.0", minBuild: 1 },
+      },
+    },
+  };
+  ok(verifyUpdatePath(unpublished, seq187Expected).some((i) => i.includes("2.0.21")), "an unpublished channel must not offer the update");
+  // A paused channel offers nothing to anyone.
+  const paused = { ...seq187Manifest, startup: { ...seq187Manifest.startup, enabled: false } };
+  ok(verifyUpdatePath(paused, seq187Expected).some((i) => i.includes("paused")), "a paused channel must be flagged");
 });
 
 // Nov 27 2026 (2.0.3): Check for Updates opened GitHub on every run.
