@@ -65369,6 +65369,12 @@ check("plugin panel keeps safety details in the dialog footer and caps frame hei
   ok(/h-\[min\(\d+px,\d+vh\)\]/.test(dialog), "short windows need a viewport-relative height limit");
 });
 
+check("dev docs never point at the retired bug ledger", () => {
+  const dev = readFileSync("DEVELOPMENT.md", "utf8");
+  ok(!dev.includes("BUG-REPORT.md"),
+    "BUG-REPORT.md was removed Dec 4, 2026 at 0 active — DEVELOPMENT.md must send readers to Plane, not a deleted file");
+});
+
 // ── TITER-598: plugin panel never renders — inline the bootstrap ──
 // On released Mac 2.0.11 the LabForge iframe mounted but stayed blank:
 // macOS WebKit blocks the external bootstrap — the sandboxed frame has

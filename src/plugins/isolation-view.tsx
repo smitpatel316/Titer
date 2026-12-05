@@ -35,7 +35,9 @@
 //
 // The honest line, in the only place it is written
 // (PLUGIN_SAFETY_NOTICE, isolation.ts): a capability boundary, not a
-// sandbox. This view renders that shared string, never its own copy.
+// sandbox. The notice component below renders that shared string, never
+// its own copy — the frame itself no longer shows it (the dialog footer
+// offers it on demand instead).
 
 import * as React from "react";
 import { Button } from "../ui/controls";
