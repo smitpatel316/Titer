@@ -14,8 +14,9 @@ In-repo adoption (seq 188, 2.0.24): this file is scripts/battery-driver.py.
 Changes vs the out-of-tree 1.6.2/1.7.1 driver it descends from:
   - the exact tool-count assert is a REQUIRED_TOOLS presence check (the
     count moves every release; the battery only needs its 10 tools);
-  - manifest paths are corpus-relative and resolved against --corpus-root
-    (the testdata entries are ../tests/testdata/... relative to it);
+  - manifest paths are relative to the corpus root — the directory
+    containing test-corpus/ (testdata entries are tests/testdata/...
+    under the same root) — and resolved against --corpus-root;
   - the SSE decode and the verdict decision are pure helpers
     (parse_sse_text, decide_verdict) so the checks.ts pins can drive them;
   - `requests` imports lazily, so importing this module for its pure
@@ -646,9 +647,9 @@ def main():
     ap.add_argument("--rerun-cap", type=int, default=3)
     ap.add_argument("--hlx-rerun-cap", type=int, default=6)
     ap.add_argument("--corpus-root", default=".",
-                    help="directory manifest paths resolve against (manifest paths are "
-                         "corpus-relative; absolute paths are used as-is; the testdata "
-                         "entries are ../tests/testdata/... relative to it)")
+                    help="directory manifest paths resolve against: the directory "
+                         "containing test-corpus/ (and tests/testdata/ for the 3 "
+                         "testdata entries); absolute manifest paths are used as-is")
     args = ap.parse_args()
 
     manifest = json.load(open(args.files))
