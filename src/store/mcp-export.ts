@@ -42,7 +42,7 @@ import {
   exportPreset,
   type ExportFormat,
 } from "../views/graphs/graph-export";
-import { largestAt, PX_PER_INCH, withDpi } from "../lib/image-dpi";
+import { largestAt, PX_PER_INCH, stamped } from "../lib/image-stamp";
 import { bmpEncode, decodePng, pdfEncode, renderRasterPdfPage, tiffEncode } from "../lib/raster-export";
 import {
   assemblePdf,
@@ -555,8 +555,8 @@ export async function renderGraphImage(
       }
       if (format === "bmp") return { bytes: bmpEncode(decodePng(bytes), Number(dpi)), ...dims, vector: false };
       if (format === "tiff") return { bytes: tiffEncode(decodePng(bytes), Number(dpi), colorMode), ...dims, vector: false };
-      const stamped = await withDpi(bytes, format as "png" | "jpeg", Number(dpi)).arrayBuffer();
-      return { bytes: new Uint8Array(stamped), ...dims, vector: false };
+      const bytesStamped = await stamped(bytes, format as "png" | "jpeg", Number(dpi)).arrayBuffer();
+      return { bytes: new Uint8Array(bytesStamped), ...dims, vector: false };
     },
   );
   return { ...value, overlays };

@@ -134,7 +134,7 @@ import { formatFigureLabels } from "../../lib/label-format";
 import { tooManyBins } from "../../lib/histogram";
 
 // WebGL's resolution, which Plotly takes up to 4. The zoom range lives in
-// the shared zoom store (src/store/use-zoom.tsx), 25 % to 400 % as in Pages.
+// the shared zoom store (src/store/use-zoom.tsx), 25 % to 800 % as in Pages.
 const GL_RATIO = { min: 1, max: 4 };
 
 type Size = { width: number; height: number };
@@ -453,6 +453,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
     log: logDrawn,
     fontSize: options.fontSize,
     sizes,
+    scale: 1 / zoom,
   });
   // What a graph can't draw, said in its Format panel: values at or under 0 on a log axis
   // (X: only a numeric one, an XY table's first column or the rows' values), a volcano's P
@@ -624,6 +625,13 @@ export function GraphView({ node }: { node: ProjectNode }) {
         clearSelection();
         clearSelectedText();
       } else if ((e.key === "Backspace" || e.key === "Delete") && !e.metaKey && !e.ctrlKey) deleteChosen();
+      else if (e.key.startsWith("Arrow") && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        // The arrow keys move the drawing picked by a px (⇧: 10); an arrow the sidebar
+        // took (it moves its selection) is its own.
+        const by = e.shiftKey ? 10 : 1;
+        const step = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] }[e.key]!;
+        if (edit.nudge(step[0], step[1])) e.preventDefault();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -1389,6 +1397,29 @@ export function GraphView({ node }: { node: ProjectNode }) {
               reset: () => styleSelected(selected, null),
             }
           }
+          drawings={{
+            drawings,
+            chosen,
+            choose: (k) => {
+              setTool("select");
+              setChosen(k);
+            },
+            editText: (k) => {
+              setTool("select");
+              setChosen(k);
+              setTyping((n) => n + 1);
+            },
+            remove: (ks) => {
+              set({ drawings: drawings.filter((_, i) => !ks.includes(i)) });
+              setChosen(null);
+            },
+            restack: (k, front) => {
+              const rest = drawings.filter((_, i) => i !== k);
+              set({ drawings: front ? [...rest, drawings[k]] : [drawings[k], ...rest] });
+              setChosen(front ? rest.length : 0);
+            },
+            setBehind: (k, on) => changeDrawing(k, { behind: on ? true : undefined }),
+          }}
           volcanoGroups={volcanoGroups}
           volcanoLeftOut={volcanoLeftOut}
           volcanoBelowZero={volcanoBelowZero}

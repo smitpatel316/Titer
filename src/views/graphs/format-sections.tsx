@@ -19,7 +19,7 @@ import {
 import { isSignificant, pStars } from "../../lib/format";
 import type { SummaryFormat } from "../../lib/summary-format";
 import { GRAPHS, variablePair } from ".";
-import { expandSigPairs, GROUPED_STARS, lettersComparisons, lettersFit, ranOn, sigAnalysisIdsOf, sigPairKey, sigPairSelected, starsFit, type SigComparison } from "./significance-overlay";
+import { expandSigPairs, GROUPED_STARS, labelSize, lettersComparisons, lettersFit, ranOn, sigAnalysisIdsOf, sigPairKey, sigPairSelected, starsFit, type SigComparison } from "./significance-overlay";
 import { cutoffAsP, cutoffOfP, volcanoAxes, volcanoPair } from "./volcano";
 import { paletteOf } from "../../lib/palettes";
 import { MAX_BINS } from "../../lib/histogram";
@@ -843,6 +843,22 @@ function MultiSignificanceControls({
           {options.sigDisplay !== "letters" && (
             <Toggle label="Bracket ends" checked={options.sigEnds ?? true} onChange={(sigEnds) => set({ sigEnds })} />
           )}
+          <Stepper
+            label="Label size (px)"
+            help="The size of the stars, P values or letters."
+            value={options.sigSize ?? labelSize(options.fontSize, options.sigDisplay === "stars")}
+            {...GRAPH_LIMITS.sigSize}
+            step={1}
+            onChange={(sigSize) => set({ sigSize })}
+          />
+          <Stepper
+            label="Label gap (px)"
+            help="How far the stars, P values or letters stand above their bracket (or their group); below 0, closer."
+            value={options.sigGap ?? 0}
+            {...GRAPH_LIMITS.sigGap}
+            step={1}
+            onChange={(sigGap) => set({ sigGap })}
+          />
           {comparisons === null ? (
             <p className="text-small text-secondary">Running the analyses…</p>
           ) : options.sigDisplay === "letters" ? (
@@ -939,6 +955,22 @@ function SignificanceControls({
           {options.sigDisplay !== "letters" && (
             <Toggle label="Bracket ends" checked={options.sigEnds ?? true} onChange={(sigEnds) => set({ sigEnds })} />
           )}
+          <Stepper
+            label="Label size (px)"
+            help="The size of the stars, P values or letters."
+            value={options.sigSize ?? labelSize(options.fontSize, options.sigDisplay === "stars")}
+            {...GRAPH_LIMITS.sigSize}
+            step={1}
+            onChange={(sigSize) => set({ sigSize })}
+          />
+          <Stepper
+            label="Label gap (px)"
+            help="How far the stars, P values or letters stand above their bracket (or their group); below 0, closer."
+            value={options.sigGap ?? 0}
+            {...GRAPH_LIMITS.sigGap}
+            step={1}
+            onChange={(sigGap) => set({ sigGap })}
+          />
           {comparisons === null ? (
             <p className="text-small text-secondary">Running the analysis…</p>
           ) : options.sigDisplay === "letters" ? (

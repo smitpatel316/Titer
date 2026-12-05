@@ -206,6 +206,8 @@ export const GRAPH_LIMITS = {
   fontSize: { min: 8, max: 28 },
   /** A Compact Letter Display label's size, in px (Prism's CLD font size). */
   lettersSize: { min: 6, max: 36 },
+  sigSize: { min: 8, max: 48 },
+  sigGap: { min: -40, max: 30 },
   volcanoLabelCount: { min: 0, max: 50 },
   volcanoFcThreshold: { min: 0, max: Infinity },
   volcanoPThreshold: { min: 0, max: Infinity },
@@ -418,7 +420,9 @@ export interface GraphOptions {
   // multiple t tests, one per copy table — and wins when non-empty. `sigPairs` are
   // the comparison keys (see significance-overlay) to draw; `sigDisplay`: star marks,
   // raw P values, or letters over every group (no brackets);
-  // `sigEnds`: a bracket's ends turned down to its two groups, or its bar alone.
+  // `sigEnds`: a bracket's ends turned down to its two groups, or its bar alone;
+  // `sigSize`: its stars', P values' or letters' size, px (none: from the graph's text,
+  // `labelSize`); `sigGap`: how far above its bar (or what a letter tops) they stand, px.
   sigAnalysisId?: string;
   sigAnalysisIds?: string[];
   sigPairs?: string[];
@@ -426,6 +430,8 @@ export interface GraphOptions {
   // Absent means ends on: a file from before brackets could lose them (and a
   // new graph) reads clean instead of "updated" for a key it never had.
   sigEnds?: boolean;
+  sigSize?: number;
+  sigGap?: number;
   // Compact Letter Display format (see GRAPH_CHOICES above for the option
   // sets): where the letters sit, their direction, their identifiers, their
   // font family, their size in px, their color, and whether the size is
@@ -914,10 +920,14 @@ export interface Drawing {
   text?: string;
   fontSize?: number;
   textColor?: string;
+  /** A line, rectangle or ellipse drawn under the graph's data (a graph's alone). */
+  behind?: boolean;
 }
 
 /** How many drawings a graph holds at most. */
 export const MAX_DRAWINGS = 200;
+/** A drawing's text size, px: up to a figure's panel letters and titles. */
+export const DRAWING_FONT_SIZE: Limits = { min: 8, max: 72 };
 
 export interface Place {
   x: number;

@@ -6,15 +6,24 @@
 import * as React from "react";
 import { flushSync } from "react-dom";
 import {
+  AlignCenterHorizontalSimpleIcon,
+  ChartBarHorizontalIcon,
+  ChartBarIcon,
+  ChartDonutIcon,
+  ChartLineDownIcon,
   ChartLineIcon,
+  ChartPieIcon,
+  ChartScatterIcon,
   FlaskIcon,
   FunnelSimpleIcon,
+  GridFourIcon,
   GridNineIcon,
   InfoIcon,
   LayoutIcon,
   MagnifyingGlassIcon,
   SigmaIcon,
   XCircleIcon,
+  type Icon,
 } from "@phosphor-icons/react";
 import { cn } from "../ui/controls";
 import { TagDots } from "../ui/layout";
@@ -29,6 +38,7 @@ import { titleCase } from "../lib/format";
 import { TAG_COLORS, type TagColor } from "../store/types";
 import type { EditCommand } from "../app-menu";
 import type { NodeType } from "../store/types";
+import type { GraphGlyph } from "../views/graphs";
 
 /** Each kind of item's icon, in its color: the sidebar's and the results'. */
 export const NODE_ICONS: Record<NodeType, React.ReactNode> = {
@@ -42,16 +52,53 @@ export const NODE_ICONS: Record<NodeType, React.ReactNode> = {
   sample: <FlaskIcon className="size-4 shrink-0" />,
 };
 
+const KIND_ICONS: Record<NodeType, Icon> = {
+  table: GridNineIcon,
+  analysis: SigmaIcon,
+  graph: ChartLineIcon,
+  figure: LayoutIcon,
+  info: InfoIcon,
+  sample: FlaskIcon,
+};
+// A graph's icon says what it draws.
+const GLYPH_ICONS: Record<GraphGlyph, Icon> = {
+  bars: ChartBarIcon,
+  hbars: ChartBarHorizontalIcon,
+  points: ChartScatterIcon,
+  lines: ChartLineIcon,
+  box: AlignCenterHorizontalSimpleIcon,
+  pie: ChartPieIcon,
+  donut: ChartDonutIcon,
+  cells: GridFourIcon,
+  survival: ChartLineDownIcon,
+};
+const COLOR: Partial<Record<NodeType, string>> = {
+  table: "text-table",
+  analysis: "text-analysis",
+  graph: "text-graph",
+  figure: "text-figure",
+  // Info sheets and samples keep the default color, as NODE_ICONS has them.
+};
+
+/** An item's icon, in its kind's color: the sidebar's and the results'. */
+export function NodeIcon({ type, glyph }: { type: NodeType; glyph?: GraphGlyph }) {
+  const Drawn = glyph ? GLYPH_ICONS[glyph] : KIND_ICONS[type];
+  return <Drawn className={cn("size-4 shrink-0", COLOR[type])} />;
+}
+
 /** The search field, then the results while it holds text, else `children` (the items).
  *  `done`: the search is closed, the keyboard back to the items. */
 export function ProjectSearch({ done, children }: { done: () => void; children: React.ReactNode }) {
   const { nodes, setActiveNode } = useProjectStore();
-  const { tables } = useOutline();
+  const { tables, figures } = useOutline();
   const { sidebar, setLayout } = useLayout();
   const [query, setQuery] = useSearch();
   const [current, setCurrent] = React.useState(-1);
   const field = React.useRef<HTMLInputElement>(null);
-  const order = React.useMemo(() => tables.flatMap((t) => [t.id, ...t.children.map((c) => c.id)]), [tables]);
+  const order = React.useMemo(
+    () => [...tables.flatMap((t) => [t.id, ...t.children.map((c) => c.id)]), ...figures.map((f) => f.id)],
+    [tables, figures],
+  );
   const hits = React.useMemo(() => searchProject(nodes, order, query), [nodes, order, query]);
 
   const focusField = () => setTimeout(() => field.current?.select()); // after the view shows
@@ -85,7 +132,7 @@ export function ProjectSearch({ done, children }: { done: () => void; children: 
       action: () => toggle(f),
     });
     void popupMenu([
-      ...(["t", "a", "g"] as const).map(item),
+      ...(["t", "a", "g", "f"] as const).map(item),
       separator,
       ...(["n", "c"] as const).map(item),
       separator,
@@ -163,6 +210,7 @@ export function ProjectSearch({ done, children }: { done: () => void; children: 
         {query.trim() ? (
           <Results
             tables={tables}
+            figures={figures}
             hits={hits}
             query={text}
             current={current}
@@ -184,11 +232,12 @@ type Outline = ReturnType<typeof useOutline>["tables"];
 type Item = Outline[number]["children"][number];
 
 /** The results in the shape of the items' tree: the tables, their analyses and graphs under
- *  them, each shown when it or what it holds has the text; under each item, a line per text
+ *  them, then the figures, each shown when it or what it holds has the text; under each item, a line per text
  *  found in it, and where. An item named with the text is a result itself; one shown only to
  *  place the others is gray. Every line opens what it shows. */
 function Results({
   tables,
+  figures,
   hits,
   query,
   current,
@@ -196,6 +245,7 @@ function Results({
   open,
 }: {
   tables: Outline;
+  figures: Item[];
   hits: Hit[];
   query: string;
   current: number;
@@ -230,7 +280,7 @@ function Results({
     const named = found.find((i) => hits[i].where === "Name");
     return [
       line(node.id, depth, named, () => (named === undefined ? open(node.id) : show(named)), [
-        <React.Fragment key="icon">{NODE_ICONS[node.type]}</React.Fragment>,
+        <NodeIcon key="icon" type={node.type} glyph={node.glyph} />,
         named === undefined ? (
           <span key="name" className="truncate text-secondary">
             {node.name}
@@ -272,6 +322,7 @@ function Results({
         if (!byItem.has(table.id) && !children.length) return [];
         return [...item(table, 0), ...children.flatMap((c) => item(c, 1))];
       })}
+      {figures.flatMap((figure) => (byItem.has(figure.id) ? item(figure, 0) : []))}
     </div>
   );
 }

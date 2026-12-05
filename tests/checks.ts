@@ -229,6 +229,7 @@ import {
 import JSZip from "jszip";
 import {
   DEFAULT_GRAPH_OPTIONS,
+  DRAWING_FONT_SIZE,
   GRAPH_CHOICES,
   GRAPH_LIMITS,
   SAME_AS_FILL,
@@ -339,7 +340,7 @@ import {
   withoutColors,
 } from "../src/lib/palettes";
 import { deletePalette, keepPalette, loadMyPalettes } from "../src/store/my-palettes";
-import { axisKind, GRAPHS, GRAPH_OPTIONS_BY_TABLE, graphSeriesDataset, newGraphOptions, plotColumns, type GraphFigure } from "../src/views/graphs";
+import { axisKind, GRAPHS, GRAPH_OPTIONS_BY_TABLE, graphGlyph, graphSeriesDataset, newGraphOptions, plotColumns, type GraphFigure } from "../src/views/graphs";
 import {
   drawingAt,
   drawingIndex,
@@ -353,6 +354,7 @@ import {
   previewUpdate,
   resized,
 } from "../src/views/graphs/drawings/drawings";
+import { drawingNames } from "../src/views/graphs/drawings-section";
 import { datasetColumns, isGrouped, isNested, levelsOf, nestedGroupsOf, readTable, seriesOf, setColumns, splitXY, xyPoints, xyProblem, type Column, type Dataset } from "../src/lib/dataset";
 import {
   convertXCell,
@@ -479,6 +481,7 @@ import type { OutlineNode } from "../src/store/use-project-store";
 import {
   addSignificance,
   compactLetters,
+  labelSize,
   deriveComparisons,
   expandSigPairs,
   lettersComparisons,
@@ -619,7 +622,7 @@ import {
   recordRecentAnalysis,
 } from "../src/store/recent-analyses";
 import { isAnalysisOffered } from "../src/views/analyses";
-import { largestAt, PX_PER_INCH, withDpi } from "../src/lib/image-dpi";
+import { largestAt, PX_PER_INCH, SOFTWARE, stamped, svgStamped } from "../src/lib/image-stamp";
 import { runScript, scriptImportFiles, type ScriptDoc } from "../src/lib/prism-script";
 import { encodeBmp, encodeTiff } from "../src/lib/tiff";
 import {
@@ -5428,17 +5431,17 @@ check("MCP drawing objects round-trip through the job queue (seq 238)", async ()
   );
 });
 
-// seq 239: manual zoom — the steps cover 25–400% in order, and values
+// seq 239: manual zoom — the steps cover 25–800% in order, and values
 // outside the range clamp to it.
-check("manual zoom steps through 25–400% and clamps outside it (seq 239)", () => {
+check("manual zoom steps through 25–800% and clamps outside it (seq 239, 1.1.4)", () => {
   strictEqual(ZOOM_LIMITS.min, 0.25);
-  strictEqual(ZOOM_LIMITS.max, 4);
+  strictEqual(ZOOM_LIMITS.max, 8);
   strictEqual(clampZoom(0.1), 0.25);
-  strictEqual(clampZoom(9), 4);
+  strictEqual(clampZoom(9), 8);
   strictEqual(clampZoom(1), 1);
   strictEqual(zoomInStep(1), 1.25);
   strictEqual(zoomOutStep(1), 0.75);
-  strictEqual(zoomInStep(4), 4);
+  strictEqual(zoomInStep(8), 8);
   strictEqual(zoomOutStep(0.25), 0.25);
   // Stepping from a fit lands on the next stop, not the fit itself.
   strictEqual(zoomInStep(0.8), 1);
@@ -5450,7 +5453,7 @@ check("manual zoom steps through 25–400% and clamps outside it (seq 239)", () 
     z = zoomInStep(z);
     seen.push(z);
   }
-  deepStrictEqual(seen, [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4]);
+  deepStrictEqual(seen, [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4, 5, 6, 8]);
 });
 // ── seq 240–244 (menus batch C) ──────────────────────────────────────────
 
@@ -9260,6 +9263,11 @@ check("project search finds a sheet by name, column, cell, note and floating not
   ok(searchProject(searched, rootOrder, childOrder, "control").some((m) => m.nodeId === "t1" && m.fields.includes("note")));
   // A floating note's text.
   ok(searchProject(searched, rootOrder, childOrder, "outlier").some((m) => m.nodeId === "t1" && m.fields.includes("floating note")));
+  // A figure's name.
+  const byFigure = searchProject(searched, rootOrder, childOrder, "summary");
+  strictEqual(byFigure.length, 1);
+  strictEqual(byFigure[0].nodeId, "f1");
+  ok(byFigure[0].fields.includes("name"));
   // A child sheet's name, in sidebar order after its table.
   const byChild = searchProject(searched, rootOrder, childOrder, "plot");
   strictEqual(byChild.length, 1);
@@ -9660,7 +9668,7 @@ check("drawings are read safely, each on its own, and saved as they are", () => 
   strictEqual(got[1].text, "Drug");
   strictEqual((got[2] as { note?: string }).note, "a field a newer Titer wrote");
   deepStrictEqual([got[3].x0, got[3].y1, got[3].width], [5, 8, 1.5]);
-  strictEqual(got[4].fontSize, GRAPH_LIMITS.fontSize.max);
+  strictEqual(got[4].fontSize, DRAWING_FONT_SIZE.max); // 99 → 72 (1.1.4)
   deepStrictEqual(got[5], {
     kind: "line",
     x0: 0,
@@ -9787,12 +9795,104 @@ check("a drawing is picked where it lies, dragged by as much as the pointer, res
   // Dragged: every place moved as much on screen (on a log axis too, the view's conversions).
   deepStrictEqual(moved(drawings[1], 20, -50, toPx, fromPx), { ...drawings[1], x0: 2, y0: 15, x1: 12, y1: 15 });
   deepStrictEqual(moved(drawings[3], 10, 0, toPx, fromPx), { ...drawings[3], x0: 6 });
+  // An arrow key: a px (⇧: 10), on a log axis as much on screen (10^(px / 100) a step here).
+  deepStrictEqual(moved(drawings[0], 1, 0, toPx, fromPx), { ...drawings[0], x0: 0.1, x1: 10.1 });
+  const logPx = (x: number, y: number) => ({ x: Math.log10(x) * 100, y });
+  const logFrom = (p: { x: number; y: number }) => ({ x: 10 ** (p.x / 100), y: p.y });
+  const nudged = moved({ ...drawings[0], x0: 10, x1: 100 }, 10, 0, logPx, logFrom);
+  // (to 6 significant figures, as everything placed by hand: a thousandth of a px)
+  strictEqual(Math.round((Math.log10(nudged.x0) * 100 - 100) * 1e3), 10e3);
+  strictEqual(Math.round((Math.log10(nudged.x1!) * 100 - 200) * 1e3), 10e3);
   // A line's two ends, a shape's four corners, a text none; a handle sets its two places.
   deepStrictEqual(
     drawings.map((d) => handlesOf(d).length),
     [4, 2, 4, 0, 4],
   );
   deepStrictEqual(resized(drawings[0], ["x1", "y0"], { x: 15, y: -2 }), { ...drawings[0], x1: 15, y0: -2 });
+});
+
+check("the Drawings section names each drawing by its words, else its kind and number (1.1.4)", () => {
+  const d = (kind: Drawing["kind"], text?: string): Drawing => ({
+    kind,
+    x0: 0,
+    y0: 0,
+    width: 1.5,
+    dash: "solid",
+    text,
+  });
+  deepStrictEqual(drawingNames([d("arrow"), d("rect", " Dosing "), d("arrow"), d("text", "p < 0.05"), d("rect")]), [
+    "Arrow 1",
+    "Dosing",
+    "Arrow 2",
+    "p < 0.05",
+    "Rectangle 2",
+  ]);
+});
+
+check("a shape behind the data lies under it, is picked by its outline alone, and is read as such (1.1.4)", () => {
+  const base = { width: 1, dash: "solid" } as const;
+  const rect: Drawing = { kind: "rect", x0: 0, y0: 0, x1: 10, y1: 10, ...base, behind: true };
+  const layers = (d: Drawing) => (drawingParts([d], { x: false, y: false }, 13).shapes[0] as { layer: string }).layer;
+  deepStrictEqual([layers(rect), layers({ ...rect, behind: undefined })], ["below", "above"]);
+  // Its inside left to the data's points; its outline picks it.
+  const toPx = (x: number, y: number) => ({ x: x * 10, y: y * 10 });
+  const at = (x: number, y: number) => drawingAt([rect], { x, y }, toPx, () => undefined);
+  deepStrictEqual([at(50, 50), at(2, 50), at(50, 98)], [undefined, 0, 0]);
+  // A text or an arrow can't lie under the data: a file saying so is put straight.
+  const file = {
+    app: "titer",
+    project: {
+      nodes: {
+        t1: { id: "t1", type: "table", name: "T", parentId: null, tableType: "xy", data: { columns: ["Title", "X", "Y1"], rows: [] } },
+        g1: {
+          id: "g1",
+          type: "graph",
+          name: "Plot",
+          parentId: "t1",
+          graphType: "xy-scatter",
+          graphOptions: {
+            drawings: [
+              rect,
+              { kind: "text", x0: 1, y0: 1, text: "A", ...base, behind: true },
+            ],
+          },
+        },
+      },
+    },
+  };
+  const got = read(JSON.stringify(file)).project.nodes.g1.graphOptions!.drawings!;
+  deepStrictEqual([got[0].behind, got[1].behind], [true, undefined]);
+});
+
+check("a rectangle or an ellipse may have no outline (filled alone); a line always shows (1.1.4)", () => {
+  const base = { x0: 0, y0: 0, x1: 1, y1: 1, width: 0, dash: "solid" };
+  const file = {
+    app: "titer",
+    project: {
+      nodes: {
+        t1: { id: "t1", type: "table", name: "T", parentId: null, tableType: "xy", data: { columns: ["Title", "X", "Y1"], rows: [] } },
+        g1: {
+          id: "g1",
+          type: "graph",
+          name: "Plot",
+          parentId: "t1",
+          graphType: "xy-scatter",
+          graphOptions: {
+            drawings: [
+              { kind: "rect", ...base, fill: "#56B4E9" },
+              { kind: "ellipse", ...base },
+              { kind: "line", ...base },
+            ],
+          },
+        },
+      },
+    },
+  };
+  const got = read(JSON.stringify(file)).project.nodes.g1.graphOptions!.drawings!;
+  deepStrictEqual(
+    got.map((d) => d.width),
+    [0, 0, GRAPH_LIMITS.lineWidth.min],
+  );
 });
 
 // Upstream 1.1.2: very small numbers in one notation, and hand-placed items kept short.
@@ -10022,6 +10122,8 @@ check("a file's choices and numbers stay within what Helix offers", () => {
     fontSize: 100,
     volcanoLabelCount: -5,
     barGap: 0.9,
+    sigSize: 500,
+    sigGap: -99,
     points: { "A#0": { size: 500, fill: 3, outline: 99 } },
   });
   nodes.a3 = {
@@ -10039,8 +10141,8 @@ check("a file's choices and numbers stay within what Helix offers", () => {
     [d.lineDash, d.pointShape, "above", d.background],
   );
   deepStrictEqual(
-    [o.pointSize, o.fill, o.outline, o.lineWidth, o.fontSize, o.volcanoLabelCount, o.barGap],
-    [20, 1, 0, 0.5, 28, 0, 0.5],
+    [o.pointSize, o.fill, o.outline, o.lineWidth, o.fontSize, o.volcanoLabelCount, o.barGap, o.sigSize, o.sigGap],
+    [20, 1, 0, 0.5, 28, 0, 0.5, 48, -40],
   );
   deepStrictEqual(o.points?.["A#0"], { size: 20, fill: 1, outline: 6 });
   // R2 M7: `method: "pearson"` is not an outliers method, so it falls back to ROUT.
@@ -22766,6 +22868,35 @@ check("on a log axis, the stars' brackets take values and their labels log10 val
   ok(Math.abs(label.y - Math.log10(bracket.y0)) < 0.05, "its label at the log10 of the bracket");
 });
 
+check("significance labels follow the graph's text size until a size is chosen, and stand higher by sigGap (1.1.4)", () => {
+  const labels = (sigDisplay: GraphOptions["sigDisplay"], fontSize: number, more: Partial<GraphOptions> = {}) => {
+    const f: GraphFigure = { data: [], layout: {} };
+    const options = { ...newGraphOptions("individual"), sigDisplay, fontSize, sigPairs: [pairKey("A", "C")], ...more };
+    addSignificance(f, readTable(treatments(["A", "B", "C"])).columns, "individual", options, [{ key: pairKey("A", "C"), group1: "A", group2: "C", p: 0.01 }]);
+    return f.layout.annotations as { font: { size: number }; yshift: number }[];
+  };
+  const sizes = (...args: Parameters<typeof labels>) => labels(...args).map((a) => a.font.size);
+  deepStrictEqual([labelSize(13, true), labelSize(20, false)], [23, 21]);
+  deepStrictEqual(
+    [sizes("stars", 13), sizes("stars", 20), sizes("pvalue", 20), sizes("letters", 20)[0]],
+    [[23], [36], [21], 14],
+  );
+  deepStrictEqual([sizes("stars", 13, { sigSize: 30 }), sizes("letters", 13, { sigSize: 30 })[0]], [[30], 30]);
+  deepStrictEqual([labels("stars", 13)[0].yshift, labels("pvalue", 13, { sigGap: -4 })[0].yshift], [0, -4]);
+});
+
+check("the sidebar's icon of a graph says what it draws (1.1.4)", () => {
+  strictEqual(graphGlyph("individual", {}), "points");
+  strictEqual(graphGlyph("individual", { bars: true }), "bars");
+  strictEqual(graphGlyph("mean-error", { shape: "line" }), "lines");
+  strictEqual(graphGlyph("xy-scatter", { xyStyle: "points+line" }), "lines");
+  strictEqual(graphGlyph("xy-scatter", {}), "points");
+  strictEqual(graphGlyph("grouped-hbars"), "hbars");
+  strictEqual(graphGlyph("box-violin"), "box");
+  strictEqual(graphGlyph("heatmap"), "cells");
+  for (const type of Object.keys(GRAPHS) as GraphType[]) ok(graphGlyph(type, newGraphOptions(type)), type);
+});
+
 check("a grouped-bars graph draws multiple-t-tests brackets when sigPairs names the pair (Mansi P0 #5)", () => {
   // Her graph set sigPairs: ["WT", "SKG"] — the two groups, not the per-row
   // comparison keys — and no bracket rendered. The pair's per-row comparisons
@@ -27980,11 +28111,15 @@ check("an exported image says its resolution, and none of the headers that say 7
     ...chunk("IDAT", [3]),
     ...chunk("IEND", []),
   ];
-  const out = new Uint8Array(await withDpi(new Uint8Array(png), "png", 300).arrayBuffer());
+  const out = new Uint8Array(await stamped(new Uint8Array(png), "png", 300).arrayBuffer());
   const names: string[] = [];
   for (let at = 8; at < out.length; at += 12 + out[at + 3])
     names.push(String.fromCharCode(...out.subarray(at + 4, at + 8)));
-  deepStrictEqual(names, ["IHDR", "pHYs", "IDAT", "IEND"]);
+  deepStrictEqual(names, ["IHDR", "pHYs", "tEXt", "IDAT", "IEND"]);
+  // Titer as its software: "Software", a 0, then its name and version.
+  const text = String.fromCharCode(...out.subarray(62, 62 + out[57]));
+  deepStrictEqual([text, SOFTWARE.startsWith("Titer 2.")], [`Software\0${SOFTWARE}`, true]);
+  strictEqual(new DataView(out.buffer).getUint32(62 + out[57]), crc32(out.subarray(58, 62 + out[57])));
   const phys = new DataView(out.buffer, 33);
   deepStrictEqual(
     [phys.getUint32(8), phys.getUint32(12), out[49], phys.getUint32(17)],
@@ -28003,7 +28138,13 @@ check("an exported image says its resolution, and none of the headers that say 7
     0xdb,
     9,
   ];
-  const jpg = [...new Uint8Array(await withDpi(new Uint8Array(jpeg), "jpeg", 300).arrayBuffer())];
+  const stampedJpg = [...new Uint8Array(await stamped(new Uint8Array(jpeg), "jpeg", 300).arrayBuffer())];
+  // Its Exif after the JFIF header: one tag, Software, saying Titer.
+  const exifLength = (stampedJpg[22] << 8) | stampedJpg[23];
+  const exif = stampedJpg.slice(20, 22 + exifLength);
+  deepStrictEqual([exif[0], exif[1], String.fromCharCode(...exif.slice(4, 8))], [0xff, 0xe1, "Exif"]);
+  deepStrictEqual(String.fromCharCode(...exif.slice(36, 36 + SOFTWARE.length)), SOFTWARE);
+  const jpg = [...stampedJpg.slice(0, 20), ...stampedJpg.slice(22 + exifLength)];
   deepStrictEqual(jpg, [
     0xff,
     0xd8,
@@ -28027,6 +28168,12 @@ check("an exported image says its resolution, and none of the headers that say 7
     0xdb,
     9,
   ]);
+});
+
+check("an SVG says Titer made it, in its metadata (1.1.4)", () => {
+  const svg = svgStamped('<svg xmlns="http://www.w3.org/2000/svg" width="10"><g/></svg>');
+  ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="10"><metadata>'));
+  ok(svg.includes(`xmp:CreatorTool="${SOFTWARE}"`) && svg.endsWith("<g/></svg>"));
 });
 
 // ── PDF / TIFF export (item 20) ──────────────────────────────────────────
@@ -28104,6 +28251,9 @@ check("TIFF export at 1200 DPI tags 1200 DPI and PackBits round-trips exactly (i
   strictEqual(tags.get(262)?.value, 2); // RGB
   strictEqual(tags.get(277)?.value, 3);
   strictEqual(tags.get(296)?.value, 2); // inch
+  // Titer as its software (tag 305: where its words lie, with their 0).
+  strictEqual(tags.get(305)?.type, 2);
+  strictEqual(String.fromCharCode(...tiff.subarray(tags.get(305)!.value, tags.get(305)!.value + SOFTWARE.length + 1)), `${SOFTWARE}\0`);
   for (const tag of [282, 283]) {
     const off = tags.get(tag)!.value;
     strictEqual(view.getUint32(off, true), 1200);
@@ -29642,6 +29792,9 @@ check("seq 216 remainder: script RGBlow writes a paletted TIFF instead of upgrad
   ok(!scriptLog(low).includes("exports as RGBhi"), scriptLog(low));
   const tiff = encodeTiff(fixtureRgba, 4, 3, { mode: "rgblow", dpi: 300 });
   const { tags, view } = readTiffTags(tiff);
+  // Titer as its software (tag 305: where its words lie, with their 0).
+  strictEqual(tags.get(305)?.type, 2, "Software is ASCII");
+  strictEqual(String.fromCharCode(...tiff.subarray(tags.get(305)!.value, tags.get(305)!.value + SOFTWARE.length + 1)), `${SOFTWARE}\0`);
   strictEqual(tags.get(262)?.value, 3, "Photometric: palette");
   strictEqual(tags.get(277)?.value, 1, "1 sample per pixel");
   strictEqual(tags.get(259)?.value, 1, "script TIFF is uncompressed");
@@ -40002,7 +40155,7 @@ check("the Match popup menu anchors on the button's live rect, clamped to the vi
 // why, and format-panel numbers with their units on shared stepper columns.
 check("Match copies significance brackets; export, dialog, updates and panel carry the 1.1.2 ports", () => {
   const significance = PROPERTIES.find((p) => p.id === "significance");
-  deepStrictEqual(significance?.keys, ["sigDisplay", "sigEnds"]);
+  deepStrictEqual(significance?.keys, ["sigDisplay", "sigEnds", "sigSize", "sigGap"]); // 1.1.4: Match copies the label size and gap too
   const readSource = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
   const graphExport = readSource("../src/views/graphs/graph-export.ts");
   strictEqual((graphExport.match(/name\.replace\(\/\[\/:]\/g, "-"/g) ?? []).length, 2);
@@ -72368,6 +72521,17 @@ check("one search finds a node by its name, note or cell (1.1.3)", () => {
   ok(searchAll(nodes, ["t1", "a1", "g1"], "42").some((h) => h.nodeId === "t1"));
   deepStrictEqual(searchAll(nodes, ["t1", "a1", "g1"], "viability #g"), []);
   ok(searchAll(nodes, ["t1", "a1", "g1"], "dose #g").some((h) => h.nodeId === "g1"));
+  // #f keeps figures alone, and alone lists them.
+  const figures = {
+    ...nodes,
+    f1: { id: "f1", type: "figure", name: "Summary figure", parentId: null },
+  } as unknown as Record<string, ProjectNode>;
+  ok(searchAll(figures, ["t1", "a1", "g1", "f1"], "summary #f").some((h) => h.nodeId === "f1"));
+  deepStrictEqual(searchAll(figures, ["t1", "a1", "g1", "f1"], "viability #f"), []);
+  deepStrictEqual(
+    searchAll(figures, ["t1", "a1", "g1", "f1"], "#f").map((h) => h.nodeId),
+    ["f1"],
+  );
 });
 
 // Helix 1.1.3: Duplicate a table (with its analyses and graphs), an analysis or a graph.

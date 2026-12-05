@@ -30,7 +30,7 @@ export interface Property {
 
 // prettier-ignore
 export const PROPERTIES: Property[] = [
-  { id: "significance", label: "Significance brackets", keys: ["sigDisplay", "sigEnds"] },
+  { id: "significance", label: "Significance brackets", keys: ["sigDisplay", "sigEnds", "sigSize", "sigGap"] },
   { id: "points", label: "Points", keys: ["pointSize", "pointShape", "pointFill", "pointOutline", "pointOutlineColor"] },
   { id: "shapes", label: "Fill and outline", keys: ["fill", "outline", "outlineColor", "barGap"] },
   { id: "lines", label: "Lines", keys: ["lineWidth", "lineDash"] },

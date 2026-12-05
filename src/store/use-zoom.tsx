@@ -1,18 +1,18 @@
 // Manual zoom (seq 239): one zoom per sheet (graph or figure), shared by
 // the view and the View ▸ Zoom menu. A sheet fits its pane until the user
 // zooms by hand (Ctrl+scroll, or the menu); Reset returns to the fit.
-// View-only: never saved, never undone. 25–400%, the range the graph's
+// View-only: never saved, never undone. 25–800%, the range the graph's
 // Ctrl+scroll zoom already used. The store lives outside React so the
 // native menu can zoom the active sheet without a render in between.
 import * as React from "react";
 import { clamp } from "./types";
 import { loadZoomResetOnSwitch } from "../lib/preferences";
 
-/** The manual zoom range, as a fraction (25–400%). */
-export const ZOOM_LIMITS = { min: 0.25, max: 4 };
+/** The manual zoom range, as a fraction (25–800%). */
+export const ZOOM_LIMITS = { min: 0.25, max: 8 };
 /** The stops Zoom In / Zoom Out step through (a fit is not a stop: the
  *  menu's Zoom In from a fit starts at the first stop above the fit). */
-const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4];
+const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4, 5, 6, 8];
 
 /** `z` inside the range. Pure, so checks.ts pins it. */
 export const clampZoom = (z: number) => clamp(z, ZOOM_LIMITS);

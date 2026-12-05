@@ -1,5 +1,5 @@
 // A graph's Format panel. Every graph has the same sections in the same order:
-// Statistics · Data · Style · Series · Selected points · Text · Axes · Export. A
+// Statistics · Data · Style · Series · Selected points · Drawings · Text · Axes · Export. A
 // section with nothing for this graph (or no point selected) is left out, the others
 // never move. Which sections are open is one
 // app-wide preference, kept across graphs and launches; Statistics starts open.
@@ -89,6 +89,7 @@ import {
 } from "../../lib/axis-dates";
 import { VOLCANO_SERIES } from "./volcano";
 import { MatchSection } from "./match-graph";
+import { DrawingsSection } from "./drawings-section";
 import { useLayout } from "../../store/use-layout";
 
 /** The points selected on the graph: how many, the first one's style (shown), whether
@@ -106,6 +107,8 @@ interface Props extends SectionContext {
   graphId: string;
   setSeriesStyle: (key: string, style: SeriesStyle) => void;
   selection?: Selection;
+  /** The graph's drawings, the one picked, and what the Drawings section does with them. */
+  drawings: Omit<React.ComponentProps<typeof DrawingsSection>, "collapsed" | "onToggle">;
   canExport: boolean;
   /** Save / copy at the export's final width (`widthIn` undefined = the
    *  graph's own size). `depth` is the TIFF colour depth (seq 216). */
@@ -158,7 +161,18 @@ const STYLE_OPTIONS: (keyof GraphOptions)[] = [
 const EXPORT_KEY = "titer.graph.export";
 
 /** The sections, in their one order (each shown only when it has something for the graph). */
-export const SECTIONS = ["Statistics", "Data", "Style", "Series", "Selected points", "Text", "Axes", "Match", "Export"];
+export const SECTIONS = [
+  "Statistics",
+  "Data",
+  "Style",
+  "Series",
+  "Selected points",
+  "Drawings",
+  "Text",
+  "Axes",
+  "Match",
+  "Export",
+];
 type ExportChoice = {
   format: ExportFormat;
   dpi: Resolution;
@@ -419,6 +433,8 @@ export function FormatPanel(props: Props) {
           />
         </Section>
       )}
+
+      <DrawingsSection {...props.drawings} {...fold("Drawings")} />
 
       <Section
         title="Text"

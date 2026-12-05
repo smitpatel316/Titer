@@ -1,4 +1,4 @@
-// The project in a window: its tables, analyses and graphs (`nodes`), their order in the
+// The project in a window: its tables, analyses, graphs and figures (`nodes`), their order in the
 // sidebar, the item shown, and project-wide Undo (the content before each change). A pure
 // reducer (`reducer`, driven directly by the tests) and three contexts, so a part redraws only
 // with what it reads: the whole project, its actions (which never change), or the outline.
@@ -37,7 +37,7 @@ import { resolveAnalysis, type PluginAnalysisResult, type PluginParamValues } fr
 import { TABLES } from "../views/tables";
 import type { TableDataFormat } from "../views/tables/table-data-export";
 import { convertColumnToNested, convertNestedImportToNested, type ConvertToNestedSpec } from "../views/tables/table-data";
-import { GRAPHS, GRAPH_OPTIONS_BY_TABLE, newGraphOptions } from "../views/graphs";
+import { GRAPHS, GRAPH_OPTIONS_BY_TABLE, graphGlyph, newGraphOptions, type GraphGlyph } from "../views/graphs";
 import { GRAPH_ANALYSIS_ID_KEYS, type TemplateKind } from "../lib/template";
 import { analysisTitle } from "../stats";
 import { growPoints, stylePoints } from "../views/graphs/selection";
@@ -121,7 +121,7 @@ export interface ForGraph {
 /** The project's content: what a file holds, and what Undo brings back. */
 interface Content {
   nodes: Record<string, ProjectNode>;
-  /** The tables, in sidebar order. */
+  /** The tables and figures, in sidebar order. */
   rootOrder: string[];
   /** Each table's analyses and graphs, in sidebar order. */
   childOrder: Record<string, string[]>;
@@ -741,6 +741,7 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       const placed = [...siblings.slice(0, after), id, ...siblings.slice(after)];
       if (pid !== null)
         return { ...state, nodes, childOrder: { ...state.childOrder, [pid]: placed }, activeNodeId: id, isDirty: true };
+      if (source.type !== "table") return { ...state, nodes, rootOrder: placed, activeNodeId: id, isDirty: true };
       // A table's analyses and graphs copied with it keep their names; its graphs draw the
       // copies' analyses (their stars, their fits), so of the copy's data.
       const children = (state.childOrder[source.id] ?? []).filter((c) => action.copies[c]);
@@ -2689,7 +2690,10 @@ interface ProjectContextValue extends ProjectActions {
 }
 
 /** An item as the sidebar shows it. */
-export type OutlineNode = Pick<ProjectNode, "id" | "type" | "name" | "parentId" | "highlight" | "tags" | "frozen">;
+export type OutlineNode = Pick<ProjectNode, "id" | "type" | "name" | "parentId" | "highlight" | "tags" | "frozen"> & {
+  /** A graph's: what it draws. */
+  glyph?: GraphGlyph;
+};
 /** What the sidebar shows: the tables in order, each with its analyses and graphs,
  *  then the flow samples in order, each with its flow graphs, then the info sheets,
  *  then the figures (project-root items, since a figure may span tables), then the
@@ -2703,7 +2707,7 @@ interface Outline {
   activeNodeId: string | null;
 }
 
-const outlineNode = ({ id, type, name, parentId, highlight, tags, frozen }: ProjectNode): OutlineNode => ({
+const outlineNode = ({ id, type, name, parentId, highlight, tags, frozen, graphType, graphOptions }: ProjectNode): OutlineNode => ({
   id,
   type,
   name,
@@ -2711,6 +2715,7 @@ const outlineNode = ({ id, type, name, parentId, highlight, tags, frozen }: Proj
   highlight,
   tags,
   frozen,
+  glyph: graphType && graphGlyph(graphType, graphOptions),
 });
 
 /** A table's analyses and graphs, in sidebar order. */
@@ -3167,5 +3172,5 @@ function useProjectContext<T>(context: React.Context<T | null>): T {
 export const useProjectStore = () => useProjectContext(ProjectContext);
 /** What changes the project, and a look at it: never redraws. */
 export const useProjectActions = () => useProjectContext(ActionsContext);
-/** The sidebar's outline: redraws when a name, the order or the selection changes. */
+/** The sidebar's outline: redraws when a name, the order, what a graph draws or the selection changes. */
 export const useOutline = () => useProjectContext(OutlineContext);

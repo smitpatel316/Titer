@@ -11,6 +11,7 @@
 import { boundedFlowCount } from "../flow/density";
 import {
   DEFAULT_GRAPH_OPTIONS,
+  DRAWING_FONT_SIZE,
   DRAWING_KINDS,
   DRAWING_OBJECT_KINDS,
   type Drawing,
@@ -304,7 +305,7 @@ type OptionalOption = Exclude<
 const OPTIONAL_OPTIONS = {
   yMin: "number", yMax: "number", yStep: "number", xMin: "number", xMax: "number", xStep: "number", y2Min: "number", y2Max: "number", y2Step: "number", binWidth: "number",
   yMinConstant: "text", yMaxConstant: "text", xMinConstant: "text", xMaxConstant: "text",
-  sigAnalysisId: "text", sigAnalysisIds: "texts", sigPairs: "texts", regAnalysisId: "text", demingAnalysisId: "text", coxAnalysisId: "text", ttestAnalysisId: "text", poissonAnalysisId: "text", mlrAnalysisId: "text", smoothAnalysisId: "text", pcaAnalysisId: "text", kmeansAnalysisId: "text", hclustAnalysisId: "text", monteCarloAnalysisId: "text", xVariable: "text", yVariable: "text", bubbleSizeVariable: "text", bubbleColorVariable: "text",
+  sigAnalysisId: "text", sigAnalysisIds: "texts", sigPairs: "texts", sigSize: "number", sigGap: "number", regAnalysisId: "text", demingAnalysisId: "text", coxAnalysisId: "text", ttestAnalysisId: "text", poissonAnalysisId: "text", mlrAnalysisId: "text", smoothAnalysisId: "text", pcaAnalysisId: "text", kmeansAnalysisId: "text", hclustAnalysisId: "text", monteCarloAnalysisId: "text", xVariable: "text", yVariable: "text", bubbleSizeVariable: "text", bubbleColorVariable: "text",
   volcanoX: "text", volcanoY: "text", volcanoLabel: "text", volcanoGroupA: "text", volcanoGroupB: "text", rightYDataset: "text", y2Label: "text",
   flowSampleId: "text", flowXParam: "text", flowYParam: "text", flowBins: "number", flowDownsampleCap: "number",
   flowPopulationId: "text", flowPopulationIds: "texts",
@@ -694,6 +695,9 @@ function readRefLines(v: unknown): RefLine[] | undefined {
   return out.length ? out : undefined;
 }
 
+// A rectangle's or an ellipse's outline may be 0 (filled alone).
+const fills = (kind: string | undefined) => kind === "rect" || kind === "ellipse";
+
 /** The drawings of a graph: each of a known kind, at finite places (a text's text, the ends
  *  or corners of the others), its style within the limits every line, fill and text takes;
  *  one that isn't is left out alone. What this version doesn't know of one is kept. */
@@ -704,7 +708,7 @@ function readDrawings(v: unknown): Drawing[] | undefined {
     .map((raw) => {
       // prettier-ignore
       const d = canonical(raw, [
-        "kind", "x0", "y0", "x1", "y1", "color", "width", "dash", "fill", "opacity", "text", "fontSize", "textColor",
+        "kind", "x0", "y0", "x1", "y1", "color", "width", "dash", "fill", "opacity", "text", "fontSize", "textColor", "behind",
       ]);
       const kind = oneOf(DRAWING_KINDS, d.kind);
       const text = typeof d.text === "string" && d.text ? d.text : undefined;
@@ -717,13 +721,15 @@ function readDrawings(v: unknown): Drawing[] | undefined {
         ...d,
         kind,
         color: isHex(d.color) ? d.color : undefined,
-        width: within(d.width, GRAPH_LIMITS.lineWidth) ?? 1.5,
+        // A rectangle or an ellipse may have no outline (filled alone); a line always shows.
+        width: within(d.width, { ...GRAPH_LIMITS.lineWidth, ...(fills(kind) && { min: 0 }) }) ?? 1.5,
         dash: oneOf(GRAPH_CHOICES.lineDash, d.dash) ?? "solid",
         fill: isHex(d.fill) ? d.fill : undefined,
         opacity: within(d.opacity, GRAPH_LIMITS.fill),
         text,
-        fontSize: within(d.fontSize, GRAPH_LIMITS.fontSize),
+        fontSize: within(d.fontSize, DRAWING_FONT_SIZE),
         textColor: isHex(d.textColor) ? d.textColor : undefined,
+        behind: d.behind === true && kind !== "text" && kind !== "arrow" ? true : undefined,
       }) as Drawing;
     })
     .filter((d): d is Drawing => d !== undefined)

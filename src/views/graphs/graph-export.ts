@@ -7,7 +7,7 @@ import { buildOfficeDocument, officeDialogTitle, officeDisplayToColorMode, offic
 import { loadPlotly, normalizePlotlySvg } from "./plotly";
 import { withoutSelection } from "./selection";
 import { vectorTraces } from "./plot-helpers";
-import { largestAt, PX_PER_INCH, withDpi } from "../../lib/image-dpi";
+import { largestAt, PX_PER_INCH, stamped, svgStamped } from "../../lib/image-stamp";
 import { bmpEncode, decodePng, pdfEncode, tiffEncode, type ColorDepth } from "../../lib/raster-export";
 import {
   recolorFigure,
@@ -165,7 +165,8 @@ async function toImage(
   // attribute order flips run to run — normalize both in the exporter so
   // the same graph exported twice is byte-identical (normalizePlotlySvg).
   // Raster bytes carry no ids, so PNG/JPEG pass through untouched.
-  if (format === "svg") return { blob: new Blob([normalizePlotlySvg(await image.text())], { type: image.type }), vector: true };
+  if (format === "svg")
+    return { blob: new Blob([svgStamped(normalizePlotlySvg(await image.text()))], { type: image.type }), vector: true };
   // The blob's body reads once: take the bytes, derive the SVG text (vector
   // formats) and the PNG (raster formats) from them.
   const bytes = new Uint8Array(await image.arrayBuffer());
@@ -204,7 +205,7 @@ async function toImage(
       blob: new Blob([bmpEncode(decodePng(bytes), Number(dpi)) as BlobPart], { type: "image/bmp" }),
       vector: false,
     };
-  return { blob: await withDpi(bytes, format as "png" | "jpeg", Number(dpi)), vector: false };
+  return { blob: await stamped(bytes, format as "png" | "jpeg", Number(dpi)), vector: false };
 }
 
 export async function saveGraphImage(

@@ -20,7 +20,7 @@
 // the full deferred list.
 
 import { DEFAULT_FIGURE_DPI, DEFAULT_FIGURE_SIZE, DEFAULT_LABEL_STYLE, figureLabel } from "./figure";
-import { largestAt } from "./image-dpi";
+import { largestAt } from "./image-stamp";
 import { PALETTES, savedPalette } from "./palettes";
 import { parseCsv } from "./prism-csv";
 import { recomputeCalculated } from "./calcvars";

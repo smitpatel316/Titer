@@ -1,15 +1,7 @@
 import * as React from "react";
-import {
-  ChartLineIcon,
-  FlaskIcon,
-  InfoIcon,
-  LayoutIcon,
-  PlusCircleIcon,
-  SidebarSimpleIcon,
-  SigmaIcon,
-} from "@phosphor-icons/react";
+import { PlusCircleIcon, SidebarSimpleIcon } from "@phosphor-icons/react";
 import { Button, IconButton } from "../ui/controls";
-import { NODE_ICONS, ProjectSearch } from "./project-search";
+import { NodeIcon, ProjectSearch } from "./project-search";
 import { SidePanel, SidebarItem } from "../ui/layout";
 import { popupMenu } from "../native";
 import { useOutline, useProjectActions, useProjectStore, type OutlineNode } from "../store/use-project-store";
@@ -205,6 +197,8 @@ export function ProjectSidebar() {
   // The table, analysis or graph whose name is edited in place; the sidebar keeps the
   // keyboard after.
   const [renaming, setRenaming] = React.useState<string | null>(null);
+  // A double-click renames, once its clicks have given the keyboard back to the list (`select`).
+  const renameAfterClick = (id: string) => setTimeout(() => setRenaming(id));
   // Every sheet's title, for the rename field's autocomplete (seq 225
   // remainder L5): the field completes the typed name from these.
   const sheetTitles = React.useMemo(
@@ -493,6 +487,10 @@ export function ProjectSidebar() {
             <PlusCircleIcon className="size-4" />
             New Table…
           </Button>
+          <Button variant="ghost" className="text-secondary" onClick={() => createFigure()}>
+            <PlusCircleIcon className="size-4" />
+            New Figure…
+          </Button>
           <Button variant="ghost" className="text-secondary" onClick={() => createInfoSheet()}>
             <PlusCircleIcon className="size-4" />
             New Info Sheet…
@@ -509,10 +507,11 @@ export function ProjectSidebar() {
         className="group px-2 pb-2 outline-none"
         onKeyDown={onKeyDown}
       >
+        <SectionTitle>Tables</SectionTitle>
         {tables.map((table) => (
           <SidebarItem
             key={table.id}
-            icon={NODE_ICONS.table}
+            icon={<NodeIcon type="table" />}
             tags={table.tags?.map((c) => TAG_COLORS[c])}
             title={table.name}
             selected={activeNodeId === table.id}
@@ -523,6 +522,7 @@ export function ProjectSidebar() {
             open={!collapsed.has(table.id)}
             onToggle={(all) => setOpen(table.id, collapsed.has(table.id), all)}
             onClick={() => select(table.id)}
+            onDoubleClick={() => renameAfterClick(table.id)}
             onContextMenu={(e) => {
               e.preventDefault();
               tableMenu(table);
@@ -533,7 +533,7 @@ export function ProjectSidebar() {
             {table.children.map((child) => (
               <SidebarItem
                 key={child.id}
-                icon={NODE_ICONS[child.type]}
+                icon={<NodeIcon type={child.type} glyph={child.glyph} />}
                 tags={child.tags?.map((c) => TAG_COLORS[c])}
                 title={child.name}
                 selected={activeNodeId === child.id}
@@ -542,6 +542,7 @@ export function ProjectSidebar() {
                 suggestions={sheetTitles}
                 onRename={(name) => rename(child, name)}
                 onClick={() => select(child.id)}
+                onDoubleClick={() => renameAfterClick(child.id)}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   childMenu(child);
@@ -562,7 +563,7 @@ export function ProjectSidebar() {
         {samples.map((sample) => (
           <SidebarItem
             key={sample.id}
-            icon={<FlaskIcon className="size-4" />}
+            icon={<NodeIcon type="sample" />}
             tags={sample.tags?.map((c) => TAG_COLORS[c])}
             title={sample.name}
             selected={activeNodeId === sample.id}
@@ -572,6 +573,7 @@ export function ProjectSidebar() {
             open={!collapsed.has(sample.id)}
             onToggle={(all) => setOpen(sample.id, collapsed.has(sample.id), all)}
             onClick={() => select(sample.id)}
+            onDoubleClick={() => renameAfterClick(sample.id)}
             onContextMenu={(e) => {
               e.preventDefault();
               sampleMenu(sample);
@@ -582,7 +584,7 @@ export function ProjectSidebar() {
             {sample.children.map((child) => (
               <SidebarItem
                 key={child.id}
-                icon={<ChartLineIcon className="size-4" />}
+                icon={<NodeIcon type={child.type} glyph={child.glyph} />}
                 tags={child.tags?.map((c) => TAG_COLORS[c])}
                 title={child.name}
                 selected={activeNodeId === child.id}
@@ -590,6 +592,7 @@ export function ProjectSidebar() {
                 renaming={renaming === child.id}
                 onRename={(name) => rename(child, name)}
                 onClick={() => select(child.id)}
+                onDoubleClick={() => renameAfterClick(child.id)}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   childMenu(child);
@@ -610,7 +613,7 @@ export function ProjectSidebar() {
         {infos.map((info) => (
           <SidebarItem
             key={info.id}
-            icon={<InfoIcon className="size-4" />}
+            icon={<NodeIcon type="info" />}
             tags={info.tags?.map((c) => TAG_COLORS[c])}
             title={info.name}
             selected={activeNodeId === info.id}
@@ -619,16 +622,18 @@ export function ProjectSidebar() {
             suggestions={sheetTitles}
             onRename={(name) => rename(info, name)}
             onClick={() => select(info.id)}
+            onDoubleClick={() => renameAfterClick(info.id)}
             onContextMenu={(e) => {
               e.preventDefault();
               childMenu(info);
             }}
           />
         ))}
+        {figures.length > 0 && <SectionTitle>Figures</SectionTitle>}
         {figures.map((figure) => (
           <SidebarItem
             key={figure.id}
-            icon={<LayoutIcon className="size-4" />}
+            icon={<NodeIcon type="figure" />}
             tags={figure.tags?.map((c) => TAG_COLORS[c])}
             title={figure.name}
             selected={activeNodeId === figure.id}
@@ -637,6 +642,7 @@ export function ProjectSidebar() {
             suggestions={sheetTitles}
             onRename={(name) => rename(figure, name)}
             onClick={() => select(figure.id)}
+            onDoubleClick={() => renameAfterClick(figure.id)}
             onContextMenu={(e) => {
               e.preventDefault();
               childMenu(figure);
@@ -647,7 +653,7 @@ export function ProjectSidebar() {
         {orphaned.map((orphan) => (
           <SidebarItem
             key={orphan.id}
-            icon={<SigmaIcon className="size-4" />}
+            icon={<NodeIcon type={orphan.type} />}
             tags={orphan.tags?.map((c) => TAG_COLORS[c])}
             title={orphan.name}
             suffix="(orphaned)"
@@ -657,6 +663,7 @@ export function ProjectSidebar() {
             suggestions={sheetTitles}
             onRename={(name) => rename(orphan, name)}
             onClick={() => select(orphan.id)}
+            onDoubleClick={() => renameAfterClick(orphan.id)}
             onContextMenu={(e) => {
               e.preventDefault();
               childMenu(orphan);
@@ -667,4 +674,9 @@ export function ProjectSidebar() {
       </ProjectSearch>
     </SidePanel>
   );
+}
+
+/** A heading of the sidebar's list, as the Finder's (Favorites, Locations). */
+function SectionTitle({ children }: { children: string }) {
+  return <div className="px-2 pt-3 pb-1 text-small-strong text-secondary select-none">{children}</div>;
 }

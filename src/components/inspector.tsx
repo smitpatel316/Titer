@@ -359,3 +359,33 @@ export function Stepper({
     </div>
   );
 }
+
+/** A row of a section's list (a graph's drawings): its icon, its name and
+ *  what follows (`after`), in the accent color when picked. A click picks it. */
+export function ItemRow({
+  icon,
+  name,
+  after,
+  picked,
+  ...props
+}: {
+  icon: React.ReactNode;
+  name: string;
+  after?: React.ReactNode;
+  picked: boolean;
+} & Pick<React.ComponentProps<"button">, "onClick" | "onDoubleClick" | "onContextMenu">) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left text-regular [&>svg]:size-4 [&>svg]:shrink-0",
+        picked ? "bg-accent text-white" : "hover:bg-control [&>svg]:text-secondary",
+      )}
+      {...props}
+    >
+      {icon}
+      <span className="min-w-0 flex-1 truncate">{name}</span>
+      {after}
+    </button>
+  );
+}

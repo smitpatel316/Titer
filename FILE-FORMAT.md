@@ -33,7 +33,7 @@ it: your data are never locked into Titer.
   "savedAt": "2026-09-24T12:00:00.000Z",
   "project": {
     "nodes": { "<id>": { … }, … },
-    "rootOrder": ["<table id>", …],
+    "rootOrder": ["<table or figure id>", …],
     "childOrder": { "<table id>": ["<analysis or graph id>", …] },
     "activeNodeId": "<id>"
   }
@@ -276,6 +276,9 @@ A graph's colors and style are its own:
   each sits in its usual place.
 - `sigEnds` (Titer 2.0.15 and later): `false` draws a significance bracket's bar alone, without
   its ends turned down to its two groups.
+- `sigSize` and `sigGap` (Titer 2.0.24 and later): the size of a graph's stars, P values or
+  letters, in px (8 to 48; none: from the graph's text size), and how far above their bracket
+  (or their group) they stand, in px (−40 to 30; none: 0).
 - `sigShifts` (Titer 2.0.15 and later): significance brackets moved by hand, up or down, by
   comparison (its two data sets' names joined by a NUL character, `"Control\u0000High"`):
   how far, in the brackets' own steps (1 is the gap Titer leaves under the lowest one), so a
@@ -292,15 +295,18 @@ A graph's colors and style are its own:
   `"top-left"`, `"bottom-right"` or `"bottom-left"`: above or below a horizontal line, at
   its right or left end; at the top or bottom of a vertical one, right or left of it). A
   line without a number is left out.
-- `drawings` (Titer 2.0.15 and later): what was drawn by hand on the plot, 200 at most, each
+- `drawings` (Titer 2.0.15 and later): what was drawn by hand on the plot, 200 at most, in the order drawn (the last over
+  the others), each
   with its `kind` (`"line"`, `"arrow"`, `"rect"`, `"ellipse"` or `"text"`) and its place at
   values of the axes (a value on a log axis, never its log): `x0`, `y0`, and `x1`, `y1` for
   a line's ends (an arrow's head at `x1`, `y1`) or a rectangle's or ellipse's opposite
-  corners. Its line: `color` (none: the axes' ink), `width` (0.5 to 6 pixels), `dash` (as a
+  corners. Its line: `color` (none: the axes' ink), `width` (0.5 to 6 pixels; from 0, no outline, for a rectangle or an ellipse), `dash` (as a
   series' `dash`; an arrow is always drawn solid); its fill: `fill` (none: none) and
   `opacity` (0 to 1); its `text` (along a line, inside a shape, or the text drawn),
-  `fontSize` (8 to 28, none: the graph's) and `textColor` (none: its line's). A drawing of an unknown kind, or without a place, is left
-  out alone.
+  `fontSize` (8 to 72, before Titer 2.0.24 28; none: the graph's) and `textColor` (none: its
+  line's); `behind` (Titer 2.0.24 and later, `true` or absent): a line, rectangle or ellipse drawn
+  under the graph's data. A drawing of an unknown kind, or without a place, is left out
+  alone.
 - `xTitleGap`, `yTitleGap`: the space in pixels between each axis title and its tick
   labels, 0 to 40.
 - `xScale`, `yScale` (Helix 1.0.9 and later): `"linear"`, `"log10"` or `"log2"`, each axis's

@@ -927,6 +927,7 @@ export function useAppMenu(doc: DocumentActions) {
             action: () => openSelectedTextDialog(),
           },
           sep,
+          duplicateItem("figure"),
           deleteItem("figure"),
         ],
       },
