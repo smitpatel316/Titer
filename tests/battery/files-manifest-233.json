@@ -929,15 +929,15 @@
    "probe_only": true
   },
   {
-   "path": "../tests/testdata/column_thousands.pzfx",
+   "path": "tests/testdata/column_thousands.pzfx",
    "class": "testdata"
   },
   {
-   "path": "../tests/testdata/twoway_empty_yformat.pzfx",
+   "path": "tests/testdata/twoway_empty_yformat.pzfx",
    "class": "testdata"
   },
   {
-   "path": "../tests/testdata/x_date_row_titles.pzfx",
+   "path": "tests/testdata/x_date_row_titles.pzfx",
    "class": "testdata"
   }
  ]

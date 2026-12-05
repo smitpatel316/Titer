@@ -7,7 +7,7 @@
 #   discovery.json is the running app's <app_data>/mcp/discovery.json
 #   (endpoint + token). The app must be running with MCP on.
 #   --corpus-root defaults to the repo root (the manifest paths are
-#   test-corpus/... relative to it, testdata ../tests/testdata/...).
+#   test-corpus/... and tests/testdata/... relative to it).
 #   --out-dir defaults to .battery-gate-slice/ (gitignored).
 # Exit 0 only if every slice file passed AND the per-file JSONL evidence
 # exists with verdict events.
