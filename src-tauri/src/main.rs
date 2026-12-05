@@ -199,10 +199,20 @@ fn build_window(app: &AppHandle, label: String) -> tauri::Result<()> {
     let config = WindowConfig { label, visible: front.is_none(), ..template.clone() };
     // A project window only ever shows Titer: a link in a text a file brought (a graph's
     // title…) neither takes the window elsewhere nor opens another.
-    let window = WebviewWindowBuilder::from_config(app, &config)?
+    let mut builder = WebviewWindowBuilder::from_config(app, &config)?
         .on_navigation(project_navigation_allowed)
-        .on_new_window(|_, _| NewWindowResponse::Deny)
-        .build()?;
+        .on_new_window(|_, _| NewWindowResponse::Deny);
+    // The project window is transparent for macOS vibrancy (windowEffects
+    // "sidebar" in tauri.conf.json), but Windows has no vibrancy backdrop:
+    // a transparent window there shows the desktop through the page's
+    // semi-transparent background — wry sets the WebView2 background to
+    // (0,0,0,0) when transparent. Opaque on Windows only; macOS/Linux keep
+    // the frosted look. (Tauri 2.12 WebviewWindowBuilder::transparent flips
+    // both the window and the webview.)
+    if cfg!(target_os = "windows") {
+        builder = builder.transparent(false);
+    }
+    let window = builder.build()?;
     if let Some(front) = front {
         // A front window still being made (Titer launched by opening a file) can't say
         // where it is yet: the new one then keeps the remembered frame.

@@ -45,6 +45,21 @@
   }
 }
 
+/* Windows has no vibrancy backdrop (the window is opaque there — see
+   build_window), so the page background must be opaque too: otherwise
+   dark mode's translucent black blends over the webview's white default
+   and reads gray. macOS keeps the translucent values over vibrancy.
+   `data-os` is set at startup in main.tsx (same best-effort UA check
+   the terminal uses). */
+:root[data-os="windows"] {
+  --bg: rgb(255 255 255);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-os="windows"] {
+    --bg: rgb(0 0 0);
+  }
+}
+
 @theme {
   --font-sans: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
 
