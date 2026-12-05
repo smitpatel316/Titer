@@ -2963,6 +2963,8 @@ fn main() {
             mcp::mcp_set_enabled,
             mcp::mcp_connect_antigravity,
             mcp::mcp_open_antigravity,
+            mcp::mcp_connect_chatgpt,
+            mcp::mcp_open_chatgpt,
             mcp::mcp_token,
             mcp::mcp_regenerate_token,
             mcp::mcp_claude_code_command,

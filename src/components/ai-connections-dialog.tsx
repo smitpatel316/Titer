@@ -12,12 +12,14 @@ import {
   mcpAllowlist,
   mcpClaudeCodeCommand,
   mcpConnectAntigravity,
+  mcpConnectChatGpt,
   mcpErrorLog,
   mcpErrorLogConsent,
   mcpFeedback,
   mcpFeedbackConsent,
   mcpFlushErrorLog,
   mcpOpenAntigravity,
+  mcpOpenChatGpt,
   mcpRegenerateToken,
   mcpSendSavedFeedback,
   mcpSetAllowlist,
@@ -33,7 +35,7 @@ import {
   type McpStatus,
 } from "../native";
 import { useProjectStore } from "../store/use-project-store";
-import { AI_STARTER_PROMPT, buildAntigravityConfig } from "../lib/ai-prompt";
+import { AI_STARTER_PROMPT, buildAntigravityConfig, buildChatGptSetupCard } from "../lib/ai-prompt";
 
 /** One Activity-log line, read for a person: "14:02 titer_read_tables ✓". */
 function activityLine(line: string): string {
@@ -148,10 +150,12 @@ export function AiConnectionsDialog() {
   const [flushMessage, setFlushMessage] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
-  const [copied, setCopied] = React.useState<"token" | "endpoint" | "command" | "antigravity" | "prompt" | null>(null);
+  const [copied, setCopied] = React.useState<"token" | "endpoint" | "command" | "antigravity" | "chatgpt" | "prompt" | null>(null);
   const [confirmRegen, setConfirmRegen] = React.useState(false);
   const [antigravityConsent, setAntigravityConsent] = React.useState(false);
   const [antigravityMessage, setAntigravityMessage] = React.useState("");
+  const [chatgptConsent, setChatgptConsent] = React.useState(false);
+  const [chatgptMessage, setChatgptMessage] = React.useState("");
 
   const refresh = React.useCallback(async () => {
     if (!isNative) return;
@@ -182,6 +186,8 @@ export function AiConnectionsDialog() {
     setErrorLogSharing(undefined);
     setAntigravityConsent(false);
     setAntigravityMessage("");
+    setChatgptConsent(false);
+    setChatgptMessage("");
     void refresh();
   }, [open, refresh]);
 
@@ -363,6 +369,41 @@ export function AiConnectionsDialog() {
     }
   };
 
+  /** One-click ChatGPT setup, after the consent panel: turns the server
+   *  on (persisted opt-in) and leaves the paste-ready details + the
+   *  Plugins page one tap away. Unlike Antigravity there is no config
+   *  file to write and no registration deep link — ChatGPT keeps its MCP
+   *  servers server-side — so the user still pastes the details into
+   *  Add → Connect to a custom MCP. The copy stays a real tap: starting
+   *  it after the native connect would leave the click gesture, and
+   *  WebKit can reject a clipboard write started outside one. */
+  const connectChatGpt = async () => {
+    setBusy(true);
+    try {
+      const result = await mcpConnectChatGpt();
+      setChatgptConsent(false);
+      setChatgptMessage(
+        result.outcome === "already_connected"
+          ? "Server already on — copy the server details and paste them into ChatGPT's Add → Connect to a custom MCP form."
+          : "Server on — copy the server details and paste them into ChatGPT's Add → Connect to a custom MCP form.",
+      );
+      setError("");
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openChatGpt = async () => {
+    try {
+      await mcpOpenChatGpt();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const endpoint = status?.running ? status.endpoint : null;
   const enabledTools = new Set(allowlist?.filter((group) => group.enabled).flatMap((group) => group.tools)).size;
 
@@ -452,10 +493,55 @@ export function AiConnectionsDialog() {
                   <p className="text-regular">ChatGPT</p>
                   <p className="text-small text-secondary">Connect through a Secure MCP Tunnel.</p>
                 </div>
-                <Button className="shrink-0" onClick={() => openLink("chatgpt-mcp-guide")}>
-                  Setup guide
-                </Button>
+                <div className="flex shrink-0 gap-2">
+                  <Button onClick={() => openLink("chatgpt-mcp-guide")}>
+                    Setup guide
+                  </Button>
+                  <Button
+                    variant="accent"
+                    aria-label="Connect to ChatGPT"
+                    disabled={busy || chatgptConsent}
+                    onClick={() => {
+                      setChatgptMessage("");
+                      setChatgptConsent(true);
+                    }}
+                  >
+                    Connect
+                  </Button>
+                </div>
               </div>
+              {chatgptConsent && (
+                <div className="flex flex-col gap-2 rounded-md bg-control p-3">
+                  <p className="text-small text-secondary">
+                    Titer will turn on the local server if needed. Then copy the server details
+                    and paste them into ChatGPT’s Add → Connect to a custom MCP form. ChatGPT
+                    can’t reach this Mac’s local address directly — for a private server, use
+                    OpenAI’s Secure MCP Tunnel (see Setup guide).
+                  </p>
+                  <div className="flex justify-end gap-2">
+                    <Button disabled={busy} onClick={() => setChatgptConsent(false)}>Cancel</Button>
+                    <Button variant="accent" disabled={busy} onClick={() => void connectChatGpt()}>
+                      Connect
+                    </Button>
+                  </div>
+                </div>
+              )}
+              {chatgptMessage && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <p role="status" className="text-small text-secondary">{chatgptMessage}</p>
+                  <Button
+                    className="shrink-0"
+                    disabled={busy || !endpoint}
+                    onClick={() => {
+                      if (!endpoint) return;
+                      void copy("chatgpt", async () => buildChatGptSetupCard(endpoint, await mcpToken()));
+                    }}
+                  >
+                    {copied === "chatgpt" ? "Copied" : "Copy server details"}
+                  </Button>
+                  <Button className="shrink-0" onClick={() => void openChatGpt()}>Open ChatGPT</Button>
+                </div>
+              )}
             </Section>
 
             <div>

@@ -71,3 +71,37 @@ export function buildAntigravityConfig(endpoint: string, token: string): string 
     2,
   );
 }
+
+/**
+ * The name ChatGPT's "Connect to a custom MCP" form wants for the bearer
+ * token env var. The form takes the var NAME (not the value): the user
+ * stores the token under this name, and the form's Bearer field
+ * references it. The card carries both — the name, then the value to
+ * store under it — so nothing has to be invented at paste time.
+ */
+export const CHATGPT_BEARER_ENV_VAR = "MCP_BEARER_TOKEN";
+
+/**
+ * The paste-ready ChatGPT server details: exactly what the "Connect to a
+ * custom MCP" form asks for — Name, Type (Streamable HTTP), URL, bearer
+ * token env var — with the LIVE endpoint and LIVE token filled in, no
+ * placeholders. Built in TS from existing dialog state; no new Rust
+ * commands. The token is a live secret: this string must only ever be
+ * copied to the clipboard from the dialog, never logged or displayed.
+ *
+ * Honest limit (verified on the ChatGPT macOS app v26.1201.41126): the
+ * endpoint is this Mac's loopback address, which ChatGPT's cloud can't
+ * reach directly. The card is the server's real address + token — the
+ * same values OpenAI's Secure MCP Tunnel client takes to forward it —
+ * not a claim that pasting it connects ChatGPT by itself. The dialog
+ * says so next to the Connect button.
+ */
+export function buildChatGptSetupCard(endpoint: string, token: string): string {
+  return [
+    "Name: Titer",
+    "Type: Streamable HTTP",
+    `URL: ${endpoint}`,
+    `Bearer token env var: ${CHATGPT_BEARER_ENV_VAR}`,
+    `${CHATGPT_BEARER_ENV_VAR}: ${token}`,
+  ].join("\n");
+}
