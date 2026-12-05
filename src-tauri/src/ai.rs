@@ -6,10 +6,10 @@ use crate::ai_chat_tools::{
 };
 use crate::ai_provider::{
     ai_client, chat_request, http_client, list_hosted_models, list_openrouter_tool_models,
-    provider_error_message, service_target, supported_ollama_version, validate_chat,
+    provider_error_message_with_detail, service_target, supported_ollama_version, validate_chat,
     validate_custom_endpoint, validate_openrouter_key, AiProvider, ChatMessage, OLLAMA_BASE,
 };
-use crate::mcp::{McpState, TiterMcpServer};
+use crate::mcp::{record_backend_error, McpState, TiterMcpServer};
 use futures_util::StreamExt;
 use genai::{
     chat::{ChatMessage as GenaiChatMessage, ChatOptions, ChatStreamEvent, StreamChunk, ToolResponse},
@@ -704,6 +704,11 @@ pub async fn ai_chat_start(
         (auth, hosted_tools_offered)
     };
     let client = ai_client(true);
+    // The stream-error log write needs the <app_data>/mcp dir, which
+    // is otherwise only set when MCP is enabled — make sure it exists
+    // for this chat even when MCP never was, so an interrupted reply
+    // is recorded (Dec 5, 2026: the interrupted turn left no trace).
+    let _ = mcp_state.ensure_dir(&window.app_handle());
     tauri::async_runtime::spawn(async move {
         let outcome = tokio::select! {
             biased;
@@ -887,10 +892,12 @@ async fn stream_chat_loop(
                 (provider != AiProvider::Ollama).then_some(options),
             )
             .await
-            .map_err(|err| provider_error_message(
-                &err,
-                "The provider could not start the reply. Check model access, billing, and connectivity.",
-            ))?
+            .map_err(|err| {
+                provider_error_message_with_detail(
+                    &err,
+                    "The provider could not start the reply. Check model access, billing, and connectivity.",
+                )
+            })?
             .stream;
 
         let mut end: Option<genai::chat::StreamEnd> = None;
@@ -906,7 +913,20 @@ async fn stream_chat_loop(
                     end = Some(stream_end);
                     break;
                 }
-                Err(err) => return Err(provider_error_message(&err, "The provider interrupted the reply.")),
+                Err(err) => {
+                    // Dec 5, 2026 (Smit: "see what went wrong here"):
+                    // the stream died with zero text and the UI showed
+                    // only the bare fallback, because the genai error's
+                    // own detail was discarded. Surface the cause, and
+                    // write the same sanitized text to the local error
+                    // log, so the next interruption names its cause
+                    // there too instead of leaving no trace.
+                    let message = provider_error_message_with_detail(&err, "The provider interrupted the reply.");
+                    if let Some(dir) = mcp_state.dir() {
+                        record_backend_error(&dir, "ai-chat", "provider-stream-error", &message, "ai-chat").await;
+                    }
+                    return Err(message);
+                }
                 // Start, Heartbeat, ReasoningChunk, ThoughtSignatureChunk,
                 // ToolCallChunk, and empty text chunks carry nothing the
                 // user sees; tool calls arrive captured at End.
