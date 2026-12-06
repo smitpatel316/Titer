@@ -71854,6 +71854,24 @@ check("2.0.18 persist: the hosted connection is stored as plain JSON in app data
   ok(aiRs.includes("could not write"), "ai.rs must log a failed hosted-connection write");
 });
 
+// Persist across updates (Smit, Dec 4): a stored hosted connection
+// must survive a version update even when its catalog snapshot holds
+// entries the new version's text-model rules reject — the Dec 3 loss
+// was a manual Disconnect by the proof lane, but the old all-or-nothing
+// decode would have dropped the whole record (key included) the same
+// way on the first launch after any rule change, with only a stderr
+// line as evidence. The decode now drops stale model entries instead
+// of discarding the record; the Rust unit test
+// stored_connection_survives_stale_model_entries is the behavioral
+// pin (pre-fix FAIL: the old decode returned None), this check pins
+// the shape so the lenient path cannot silently regress to a reject.
+check("persist across updates: a stored hosted connection survives stale model entries", () => {
+  const aiRs = readFileSync("src-tauri/src/ai.rs", "utf8");
+  ok(aiRs.includes("record.models.retain(|model| provider.is_text_model(model))"), "decode must drop stale model entries instead of discarding the record");
+  ok(aiRs.includes("stored_connection_survives_stale_model_entries"), "ai.rs must pin the stale-entry restore in a unit test");
+  ok(!aiRs.includes("|| !record.models.iter().all(|model| record.provider.is_text_model(model))"), "decode must not reject the whole record when one stored model no longer validates");
+});
+
 check("seq 462 storage: no transcript reaches project storage or logs", async () => {
   const transport = new MockAiTransport();
   const session = await connectMock(transport);
