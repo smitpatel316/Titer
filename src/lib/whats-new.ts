@@ -38,6 +38,18 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.25",
+    title: "Titer 2.0.25 — AI Chat history, effort selector, and FlowJo FCS import",
+    items: [
+      "AI Chat history: conversations persist per project and provider as threads in the app-data dir — switch, rename, delete, reload the last turn, and start a New chat from the thread list, with Copy on assistant messages and a context-usage indicator.",
+      "AI Chat effort selector: reasoning models offer an Effort level (Low / Medium / High, default Medium) next to Provider/Model; the choice persists per (provider, model) and reaches the request.",
+      "AI Chat stream errors now surface the provider's cause instead of a generic failure, so an interrupted reply says what happened.",
+      "ChatGPT one-click connect: connect ChatGPT from the AI connections dialog.",
+      "FlowJo FCS import: import FlowJo FCS files into a project, with the MCP description corrected to match.",
+      "Prism 11 parity stays 452 of 470 — this release changes no parity counts.",
+    ],
+  },
+  {
     version: "2.0.24",
     title: "Titer 2.0.24 — Windows black-window fix",
     items: [
