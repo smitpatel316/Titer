@@ -74877,7 +74877,7 @@ check("seq188 battery: APPLICABLE matches the analyses the app offers per table"
     const types: string[] = [];
     for (const [tableType, options] of Object.entries(ANALYSIS_OPTIONS_BY_TABLE)) {
       const expanded = options.flatMap((o) => META_ANALYSES[o.value as string] ?? [o.value as string]);
-      if (expanded.includes(base)) types.push(tableType);
+      if (expanded.includes(base as AnalysisType)) types.push(tableType);
     }
     return types.sort();
   };
