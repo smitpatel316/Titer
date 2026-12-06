@@ -7,9 +7,17 @@
 // leaves memory.
 
 import React from "react";
-import type { AiProviderId } from "../lib/ai-providers";
+import {
+  type AiChatEffort,
+  type AiProviderId,
+} from "../lib/ai-providers";
 import { AiChatSession, type AiChatAttachment, type AiChatSnapshot } from "../lib/ai-chat-session";
-import { AI_CHAT_MODEL_PREF_KEY, projectKeyFor, type AiChatTransport } from "../lib/ollama";
+import {
+  AI_CHAT_EFFORT_PREF_KEY,
+  AI_CHAT_MODEL_PREF_KEY,
+  projectKeyFor,
+  type AiChatTransport,
+} from "../lib/ollama";
 import { TauriAiTransport } from "../native";
 import { useProjectStore } from "./use-project-store";
 
@@ -19,6 +27,7 @@ export interface AiChatContextValue extends AiChatSnapshot {
   selectProvider: (provider: AiProviderId) => void;
   setAllowHosted: (allowed: boolean) => void;
   selectModel: (name: string | null) => void;
+  selectEffort: (effort: AiChatEffort) => void;
   send: (text: string) => Promise<void>;
   stop: () => void;
   clear: () => void;
@@ -29,6 +38,32 @@ export interface AiChatContextValue extends AiChatSnapshot {
 }
 
 const AiChatContext = React.createContext<AiChatContextValue | null>(null);
+
+/** The effort remembered for one (provider, model): a JSON map of
+ *  `"<provider>::<model>"` to the level, in localStorage. Best-effort
+ *  like the model preference — a blocked store must not break chat. */
+function readPersistedEffort(provider: AiProviderId, model: string): AiChatEffort | null {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(AI_CHAT_EFFORT_PREF_KEY) ?? "null");
+    if (typeof parsed !== "object" || parsed === null) return null;
+    const value = (parsed as Record<string, unknown>)[`${provider}::${model}`];
+    return value === "low" || value === "medium" || value === "high" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function persistEffort(provider: AiProviderId, model: string, effort: AiChatEffort): void {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(AI_CHAT_EFFORT_PREF_KEY) ?? "null");
+    const map: Record<string, string> =
+      typeof parsed === "object" && parsed !== null ? (parsed as Record<string, string>) : {};
+    map[`${provider}::${model}`] = effort;
+    window.localStorage.setItem(AI_CHAT_EFFORT_PREF_KEY, JSON.stringify(map));
+  } catch {
+    // Preferences are best-effort; a blocked store must not break chat.
+  }
+}
 
 /** Wraps a project window's content. `transport` is injectable for the
  *  browser UI smoke, which runs against a mock Ollama. */
@@ -54,6 +89,8 @@ export function AiChatProvider({ children, transport }: { children: React.ReactN
           // Preferences are best-effort; a blocked store must not break chat.
         }
       },
+      readPersistedEffort,
+      persistEffort,
       onChange: () => bump(),
     });
   }
@@ -75,6 +112,7 @@ export function AiChatProvider({ children, transport }: { children: React.ReactN
     selectProvider: (provider) => session.selectProvider(provider),
     setAllowHosted: (allowed) => session.setAllowHosted(allowed),
     selectModel: (name) => session.selectModel(name),
+    selectEffort: (effort) => session.selectEffort(effort),
     send: (text) => session.send(text),
     stop: () => session.stop(),
     clear: () => session.clear(),

@@ -2,7 +2,7 @@
 // synthetic HTTP protocol tests.
 use genai::{
     adapter::AdapterKind,
-    chat::{ChatMessage as GenaiMessage, ChatRequest},
+    chat::{ChatMessage as GenaiMessage, ChatRequest, ReasoningEffort},
     resolver::{AuthData, Endpoint},
     Client, ModelIden, ServiceTarget,
 };
@@ -158,6 +158,45 @@ impl AiProvider {
             // well-formed id that is not a non-text kind.
             Self::Custom => !blocked && !name.contains("::"),
         }
+    }
+
+    /// Whether the model offers a reasoning-effort level — the Effort
+    /// selector shows only then, and `ai_chat_start` only accepts an
+    /// effort for one. OpenAI reasoning families (gpt-5, gpt-6, the
+    /// o-series), verified against OpenAI's reasoning guide (gpt-6-luna
+    /// takes none/low/medium/high/xhigh/max, default medium). OpenRouter
+    /// rides the OpenAI adapter, so only its `openai/` vendor ids
+    /// qualify; the generic endpoint uses the same name rule. Every
+    /// other provider's reasoning control is a different parameter and
+    /// is out of scope here. Mirrors `modelSupportsEffort` in
+    /// `src/lib/ai-providers.ts` — keep the two in step.
+    pub(crate) fn supports_reasoning_effort(self, model: &str) -> bool {
+        fn reasoning_name(name: &str) -> bool {
+            let base = name.strip_prefix("ft:").unwrap_or(name);
+            base.starts_with("gpt-5")
+                || base.starts_with("gpt-6")
+                || (base.as_bytes().first() == Some(&b'o')
+                    && base.as_bytes().get(1).is_some_and(u8::is_ascii_digit))
+        }
+        match self {
+            Self::OpenAi | Self::Custom => reasoning_name(model),
+            Self::OpenRouter => model
+                .split_once('/')
+                .is_some_and(|(vendor, name)| vendor == "openai" && reasoning_name(name)),
+            _ => false,
+        }
+    }
+}
+
+/// Parse an effort level from the frontend (`"low" | "medium" |
+/// `"high"` — the three the panel offers). Anything else is a caller
+/// error, never silently coerced.
+pub(crate) fn parse_reasoning_effort(value: &str) -> Option<ReasoningEffort> {
+    match value {
+        "low" => Some(ReasoningEffort::Low),
+        "medium" => Some(ReasoningEffort::Medium),
+        "high" => Some(ReasoningEffort::High),
+        _ => None,
     }
 }
 
@@ -525,6 +564,105 @@ mod tests {
         assert!(supported_ollama_version("0.40.14-rc.1"));
         assert!(!supported_ollama_version("0.35.0"));
         assert!(!supported_ollama_version("unknown"));
+    }
+
+    #[test]
+    fn reasoning_effort_gate_admits_reasoning_models_only() {
+        // OpenAI reasoning families, per OpenAI's reasoning guide.
+        for model in ["gpt-6-luna", "gpt-6-sol", "gpt-6.1-terra", "gpt-5", "gpt-5-mini", "o1", "o3-mini", "ft:gpt-6-luna"] {
+            assert!(AiProvider::OpenAi.supports_reasoning_effort(model), "{model} must offer effort");
+            assert!(AiProvider::Custom.supports_reasoning_effort(model), "custom {model} must offer effort");
+        }
+        // Non-reasoning models never get the selector.
+        for model in ["gpt-4o", "gpt-4.1"] {
+            assert!(!AiProvider::OpenAi.supports_reasoning_effort(model), "{model} must not offer effort");
+        }
+        assert!(!AiProvider::Anthropic.supports_reasoning_effort("claude-sonnet-4-5"));
+        assert!(!AiProvider::Gemini.supports_reasoning_effort("gemini-2.5-pro"));
+        assert!(!AiProvider::Ollama.supports_reasoning_effort("llama3.2:latest"));
+        assert!(!AiProvider::DeepSeek.supports_reasoning_effort("deepseek-reasoner"));
+        // OpenRouter rides the OpenAI adapter: the same name rule,
+        // namespaced by vendor.
+        assert!(AiProvider::OpenRouter.supports_reasoning_effort("openai/gpt-6-luna"));
+        assert!(!AiProvider::OpenRouter.supports_reasoning_effort("openai/gpt-4o"));
+        assert!(!AiProvider::OpenRouter.supports_reasoning_effort("anthropic/claude-sonnet-4-5"));
+        assert!(!AiProvider::OpenRouter.supports_reasoning_effort("gpt-6-luna"));
+
+        // The panel's three levels parse; anything else is rejected,
+        // never silently coerced (no `none`/`xhigh`/`max` from the UI).
+        assert!(matches!(parse_reasoning_effort("low"), Some(ReasoningEffort::Low)));
+        assert!(matches!(parse_reasoning_effort("medium"), Some(ReasoningEffort::Medium)));
+        assert!(matches!(parse_reasoning_effort("high"), Some(ReasoningEffort::High)));
+        for bad in ["", "none", "xhigh", "max", "minimal", "HIGH", "low "] {
+            assert!(parse_reasoning_effort(bad).is_none(), "{bad:?} must not parse");
+        }
+    }
+
+    /// The wire proof for the effort selector: with
+    /// `ChatOptions::with_reasoning_effort(High)` the OpenAI adapter
+    /// puts `"reasoning_effort": "high"` in the chat-completions
+    /// payload; without it, the payload carries no such field (plain
+    /// `gpt-6-luna` infers nothing — genai only strips a trailing
+    /// `-low`/`-medium`/… suffix). The backend's `ai_chat_start`
+    /// builds exactly these options from the frontend's choice.
+    #[tokio::test]
+    async fn openai_reasoning_effort_reaches_the_chat_completions_payload() {
+        use std::sync::{Arc, Mutex};
+
+        async fn stream_once(effort: Option<ReasoningEffort>) -> Value {
+            let seen: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+            let captured = seen.clone();
+            let router = Router::new().route(
+                "/chat/completions",
+                post(move |request: Request| async move {
+                    let body = to_bytes(request.into_body(), 64 * 1024).await.unwrap();
+                    let payload: Value = serde_json::from_slice(&body).unwrap();
+                    captured.lock().unwrap().push(payload);
+                    (
+                        [(header::CONTENT_TYPE, "text/event-stream")],
+                        concat!(
+                            "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":null}]}\n\n",
+                            "data: [DONE]\n\n"
+                        ),
+                    )
+                }),
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let target = service_target(
+                AiProvider::OpenAi,
+                "gpt-6-luna".into(),
+                AuthData::from_single("test-only"),
+                Endpoint::from_owned(format!("http://{}/", listener.local_addr().unwrap())),
+            );
+            let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+            let client = ai_client(false).unwrap();
+            let mut options = ChatOptions::default().with_max_tokens(64);
+            if let Some(effort) = effort {
+                options = options.with_reasoning_effort(effort);
+            }
+            let mut stream = client
+                .exec_chat_stream(target, chat_request(vec![user("Synthetic question")]), Some(&options))
+                .await
+                .unwrap()
+                .stream;
+            let mut text = String::new();
+            while let Some(event) = stream.next().await {
+                if let ChatStreamEvent::Chunk(chunk) = event.unwrap() {
+                    text.push_str(&chunk.content);
+                }
+            }
+            server.abort();
+            assert_eq!(text, "hello");
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen.len(), 1, "exactly one chat request must go out");
+            seen[0].clone()
+        }
+
+        let payload = stream_once(Some(ReasoningEffort::High)).await;
+        assert_eq!(payload["model"], "gpt-6-luna");
+        assert_eq!(payload["reasoning_effort"], "high", "the chosen effort must reach the payload");
+        let payload = stream_once(None).await;
+        assert!(payload.get("reasoning_effort").is_none(), "no effort chosen means no effort sent");
     }
 
     #[tokio::test]

@@ -21,7 +21,14 @@ import {
 } from "@assistant-ui/react";
 import { PaperclipIcon, PaperPlaneTiltIcon, Sparkle, StopIcon, TrashIcon } from "@phosphor-icons/react";
 import { Button, cn, IconButton, Input, Select } from "../ui/controls";
-import { AI_CHAT_PROVIDERS, type AiProviderId, type KeyPageAiProviderId } from "../lib/ai-providers";
+import {
+  AI_CHAT_EFFORT_LABELS,
+  AI_CHAT_EFFORTS,
+  AI_CHAT_PROVIDERS,
+  modelSupportsEffort,
+  type AiProviderId,
+  type KeyPageAiProviderId,
+} from "../lib/ai-providers";
 import { buildResultSnapshot, type ResultSnapshot } from "../lib/ai-chat-snapshot";
 import { OLLAMA_MIN_VERSION, type AiChatToolCall } from "../lib/ollama";
 import type { AiChatMessage } from "../lib/ai-chat-session";
@@ -480,6 +487,17 @@ function ProviderConnection({ chat, connected }: { chat: AiChatContextValue; con
               onChange={(model) => chat.selectModel(model || null)}
             />
           </label>
+          {chat.selectedModel !== null && modelSupportsEffort(chat.provider, chat.selectedModel) && (
+            <label className={pickerRow}>
+              Effort
+              <Select
+                value={chat.effort}
+                options={AI_CHAT_EFFORTS.map((value) => ({ value, label: AI_CHAT_EFFORT_LABELS[value] }))}
+                disabled={chat.pending}
+                onChange={(effort) => chat.selectEffort(effort)}
+              />
+            </label>
+          )}
           {chat.models.length === 0 && (
             <p className="text-small text-secondary">No supported text models are available.</p>
           )}
