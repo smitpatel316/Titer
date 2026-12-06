@@ -6,11 +6,11 @@ use crate::ai_chat_tools::{
 };
 use crate::ai_provider::{
     ai_client, chat_request, http_client, list_hosted_models, list_openrouter_tool_models,
-    parse_reasoning_effort, provider_error_message, service_target, supported_ollama_version,
-    validate_chat, validate_custom_endpoint, validate_openrouter_key, AiProvider, ChatMessage,
-    OLLAMA_BASE,
+    parse_reasoning_effort, provider_error_message, provider_error_message_with_detail,
+    service_target, supported_ollama_version, validate_chat, validate_custom_endpoint,
+    validate_openrouter_key, AiProvider, ChatMessage, OLLAMA_BASE,
 };
-use crate::mcp::{McpState, TiterMcpServer};
+use crate::mcp::{record_backend_error, McpState, TiterMcpServer};
 use futures_util::StreamExt;
 use genai::{
     chat::{
@@ -723,6 +723,11 @@ pub async fn ai_chat_start(
         (auth, hosted_tools_offered)
     };
     let client = ai_client(true);
+    // The stream-error log write needs the <app_data>/mcp dir, which
+    // is otherwise only set when MCP is enabled — make sure it exists
+    // for this chat even when MCP never was, so an interrupted reply
+    // is recorded (Dec 5, 2026: the interrupted turn left no trace).
+    let _ = mcp_state.ensure_dir(&window.app_handle());
     tauri::async_runtime::spawn(async move {
         let outcome = tokio::select! {
             biased;
@@ -861,6 +866,21 @@ async fn stream_chat(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Error text for a stream round that ended without visible output, if
+/// any. `None` means the turn produced something the user can see —
+/// reply text or tool activity. A `Some` is the provider failure the
+/// user must be shown instead of a silent empty assistant bubble.
+fn empty_turn_error(produced_output: bool, dropped_tool_call: bool) -> Option<&'static str> {
+    if produced_output {
+        return None;
+    }
+    if dropped_tool_call {
+        Some("The model tried to use tools, but tools aren't available for this reply. Try again, or switch models.")
+    } else {
+        Some("The provider returned an empty reply. Try again, or switch models.")
+    }
+}
+
 async fn stream_chat_loop(
     client: &Client,
     provider: AiProvider,
@@ -880,6 +900,14 @@ async fn stream_chat_loop(
     options: &ChatOptions,
     mcp_state: &McpState,
 ) -> Result<(), String> {
+    // Whether this turn has shown the user anything yet — reply text or
+    // tool activity. A turn that ends with neither is a provider failure,
+    // not a success: returning Ok would leave the user staring at an
+    // empty assistant bubble with no error (Dec 4, 2026: the provider
+    // answered "yes" with an empty reply, twice, and nothing surfaced).
+    // The session has the same guard for transports that finish without
+    // content; the backend is the first line.
+    let mut produced_output = false;
     loop {
         if cancel.is_cancelled() {
             return Ok(());
@@ -892,10 +920,12 @@ async fn stream_chat_loop(
                 (provider != AiProvider::Ollama).then_some(options),
             )
             .await
-            .map_err(|err| provider_error_message(
-                &err,
-                "The provider could not start the reply. Check model access, billing, and connectivity.",
-            ))?
+            .map_err(|err| {
+                provider_error_message_with_detail(
+                    &err,
+                    "The provider could not start the reply. Check model access, billing, and connectivity.",
+                )
+            })?
             .stream;
 
         let mut end: Option<genai::chat::StreamEnd> = None;
@@ -905,12 +935,29 @@ async fn stream_chat_loop(
                     channel
                         .send(AiChatChunk::text(content))
                         .map_err(|_| "The chat window closed.".to_string())?;
+                    produced_output = true;
                 }
                 Ok(ChatStreamEvent::End(stream_end)) => {
                     end = Some(stream_end);
                     break;
                 }
-                Err(err) => return Err(provider_error_message(&err, "The provider interrupted the reply.")),
+                Err(err) => {
+                    // Dec 5, 2026 (Smit: "see what went wrong here"):
+                    // the stream died with zero text and the UI showed
+                    // only the bare fallback, because the genai error's
+                    // own detail was discarded. Surface the cause, and
+                    // write the same sanitized text to the local error
+                    // log, so the next interruption names its cause
+                    // there too instead of leaving no trace.
+                    let message = provider_error_message_with_detail(&err, "The provider interrupted the reply.");
+                    if let Some(dir) = mcp_state.dir() {
+                        record_backend_error(&dir, "ai-chat", "provider-stream-error", &message, "ai-chat").await;
+                    }
+                    return Err(message);
+                }
+                // Start, Heartbeat, ReasoningChunk, ThoughtSignatureChunk,
+                // ToolCallChunk, and empty text chunks carry nothing the
+                // user sees; tool calls arrive captured at End.
                 _ => {}
             }
         }
@@ -922,11 +969,19 @@ async fn stream_chat_loop(
             .map(|calls| calls.iter().map(|call| (*call).clone()).collect())
             .unwrap_or_default();
         if calls.is_empty() {
+            if let Some(msg) = empty_turn_error(produced_output, false) {
+                return Err(msg.into());
+            }
             return Ok(());
         }
         if !offer_tools || *tool_rounds >= CHAT_TOOL_LOOP_CAP {
             // The cap is hit, or the model called tools on a turn that
-            // offered none: never execute, just end the reply.
+            // offered none: never execute. If the turn showed nothing
+            // at all, that is a failure the user must see — not a
+            // silent empty reply.
+            if let Some(msg) = empty_turn_error(produced_output, true) {
+                return Err(msg.into());
+            }
             return Ok(());
         }
         *tool_rounds += 1;
@@ -942,6 +997,10 @@ async fn stream_chat_loop(
             mcp_state,
         )
         .await?;
+        // Tool activity rows were emitted for these calls, so the turn
+        // has shown the user something even if the follow-up text
+        // comes back empty.
+        produced_output = true;
         // Append the assistant's tool-call turn + the tool results, and
         // re-stream. After the last allowed round the next stream goes
         // out without tools, so the model must answer in text.
@@ -1281,5 +1340,23 @@ mod tests {
         let decoded = decode_stored_connection(&encode_stored_connection(&no_consent)).expect("valid record");
         assert!(!decoded.allow_hosted);
         assert_eq!(decoded.model, None);
+    }
+
+    #[test]
+    fn empty_turn_errors_when_nothing_was_shown() {
+        // Smit's Dec 4 case: the provider finished the turn with no
+        // text and no tool activity, and the empty reply was swallowed
+        // as a success. The user must see an error instead.
+        assert_eq!(
+            empty_turn_error(false, false),
+            Some("The provider returned an empty reply. Try again, or switch models.")
+        );
+        assert_eq!(
+            empty_turn_error(false, true),
+            Some("The model tried to use tools, but tools aren't available for this reply. Try again, or switch models.")
+        );
+        // A turn that showed text or tool activity is a success.
+        assert_eq!(empty_turn_error(true, false), None);
+        assert_eq!(empty_turn_error(true, true), None);
     }
 }

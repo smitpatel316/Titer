@@ -2055,6 +2055,38 @@ pub(crate) fn record_rust_panic(dir: &std::path::Path, info: &std::panic::PanicH
     })();
 }
 
+/// Append one backend-captured error to the local rotating error log
+/// (seq 452), scrubbed and truncated exactly like the `mcp_log_error`
+/// path. Local only — nothing is sent here; the next flush sends it if
+/// the user opted in to error-report sharing. Async, so it takes the
+/// flush lock instead of the panic hook's bounded sync retries: an
+/// append must never land while a flush is mid-POST (#72).
+/// Best-effort: every failure is swallowed, so logging can never fail
+/// the reply it describes.
+pub(crate) async fn record_backend_error(
+    dir: &std::path::Path,
+    kind: &str,
+    error_type: &str,
+    message: &str,
+    action: &str,
+) {
+    let _guard = ERROR_LOG_FLUSH_LOCK.lock().await;
+    let entry = ErrorLogEntry {
+        error_id: new_error_id(),
+        ts: now_ts(),
+        kind: truncate_chars(kind.trim(), MAX_ERROR_FIELD_CHARS),
+        error_type: truncate_chars(&scrub_error_text(error_type.trim()), MAX_ERROR_FIELD_CHARS),
+        message: truncate_chars(&scrub_error_text(message.trim()), MAX_ERROR_MESSAGE_CHARS),
+        stack: String::new(),
+        action: truncate_chars(&scrub_error_text(action.trim()), MAX_ERROR_FIELD_CHARS),
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        os: std::env::consts::OS.to_string(),
+        sent: false,
+        extended: None,
+    };
+    let _ = append_error_log_entry(dir, &entry);
+}
+
 /// Append one feedback entry to the local file (owner-only write is the
 /// caller's job on first creation; the file lives in the 0700 `mcp/`
 /// directory like its neighbours). Shared by the MCP tool and the direct

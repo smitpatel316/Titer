@@ -380,6 +380,100 @@ pub(crate) fn provider_error_message(error: &genai::Error, fallback: &str) -> St
     }.into()
 }
 
+/// The most the provider's own error says about a failed reply, in a
+/// form that is safe to show the user and to write to the local error
+/// log. Provider bodies and headers may echo request data, so this
+/// never returns a raw body, payload, or header: it extracts only the
+/// safe piece of each error shape — the error event's own message, a
+/// generation/stream cause, or the HTTP status line — and drops the
+/// rest. `None` means the error carries no safe detail (the bare
+/// fallback is all there is to say). Dec 5, 2026 (Smit: "see what went
+/// wrong here"): a mid-stream failure showed only the fixed fallback
+/// because the genai error's detail was discarded here.
+fn provider_error_detail(error: &genai::Error) -> Option<String> {
+    let detail = match error {
+        // The SSE error event. OpenAI's streamer unwraps
+        // `{"error": {...}}`, so the body IS the inner error object
+        // (`{"message", "type", "code"}`); Anthropic's keeps the
+        // `{"error": {"message", ...}}` nesting, and Bedrock's can
+        // be `{"error": "<text>"}`. Only the message string is
+        // taken — never the whole body.
+        genai::Error::ChatResponse { body, .. } => {
+            body.get("message")
+                .and_then(|m| m.as_str())
+                .or_else(|| body.get("error").and_then(|e| e.get("message")).and_then(|m| m.as_str()))
+                .or_else(|| body.get("error").and_then(|e| e.as_str()))
+                .map(str::to_string)?
+        }
+        // The generation failure carries the request payload and the
+        // response body alongside the cause: only the cause is safe.
+        genai::Error::ChatResponseGeneration { cause, .. } => cause.clone(),
+        genai::Error::WebStream { cause, .. } => cause.clone(),
+        genai::Error::HttpError { status, canonical_reason, .. } => {
+            format!("HTTP {status} {canonical_reason}")
+        }
+        genai::Error::StreamResponseNotSse { status, content_type, .. } => {
+            format!("HTTP {status}: the reply was not a stream ({content_type})")
+        }
+        genai::Error::WebModelCall { webc_error, .. }
+        | genai::Error::WebAdapterCall { webc_error, .. } => match webc_error {
+            // The webc Display embeds the response body; the status
+            // line is the safe part.
+            genai::webc::Error::ResponseFailedStatus { status, .. } => {
+                let reason = status.canonical_reason().unwrap_or_default();
+                if reason.is_empty() {
+                    format!("HTTP {status}")
+                } else {
+                    format!("HTTP {status} {reason}")
+                }
+            }
+            genai::webc::Error::Reqwest(err) => err.to_string(),
+            genai::webc::Error::JsonValueExt(err) => err.to_string(),
+            // ResponseFailedNotJson / ResponseFailedInvalidJson carry
+            // the body in the error: nothing safe to show.
+            _ => return None,
+        },
+        // Every other variant's Display carries no provider body or
+        // request payload (request validation, auth, stream parsing,
+        // client build, adapter support): the message itself is the
+        // cause.
+        other => other.to_string(),
+    };
+    Some(sanitize_error_detail(&detail))
+}
+
+/// Collapse a detail to one line and cap its length, so a long
+/// provider message cannot flood the chat error line or the log.
+fn sanitize_error_detail(detail: &str) -> String {
+    const MAX_DETAIL_CHARS: usize = 300;
+    let one_line: String = detail.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one_line.chars().count() <= MAX_DETAIL_CHARS {
+        one_line
+    } else {
+        let mut out: String = one_line.chars().take(MAX_DETAIL_CHARS).collect();
+        out.push('…');
+        out
+    }
+}
+
+/// The surfaced text for a failed reply: the status-mapped message (or
+/// the fallback) plus the provider's own cause, when the error carries
+/// one that is safe to show. A mapped status message already names the
+/// failure, so the bare "HTTP <status>" detail is not repeated onto it.
+pub(crate) fn provider_error_message_with_detail(error: &genai::Error, fallback: &str) -> String {
+    let base = provider_error_message(error, fallback);
+    let Some(detail) = provider_error_detail(error) else {
+        return base;
+    };
+    if base.contains(&detail) {
+        return base;
+    }
+    if base != fallback && detail.starts_with("HTTP ") {
+        return base;
+    }
+    format!("{base} ({detail})")
+}
+
 pub(crate) fn chat_request(messages: Vec<ChatMessage>) -> ChatRequest {
     ChatRequest::new(
         messages
@@ -525,6 +619,106 @@ mod tests {
         assert!(!AiProvider::Custom.is_text_model(""));
         assert!(!AiProvider::Custom.is_text_model("has space"));
         assert!(!AiProvider::Custom.is_text_model(&"x".repeat(161)));
+    }
+
+    #[test]
+    fn stream_error_names_the_provider_cause() {
+        // Smit's Dec 5, 2026 case: OpenAI `gpt-6-luna`, prompt asked to
+        // list tools + analyze the open project; the reply died
+        // mid-stream with zero assistant text and the UI showed only
+        // the bare fallback "The provider interrupted the reply." The
+        // surfaced text must name the provider's own cause instead.
+        // (genai's OpenAI streamer unwraps the SSE `{"error": ...}`
+        // event, so the ChatResponse body is the inner error object.)
+        let model = ModelIden::new(AdapterKind::OpenAI, "gpt-6-luna");
+        let err = genai::Error::ChatResponse {
+            model_iden: model.clone(),
+            body: serde_json::json!({
+                "message": "The model `gpt-6-luna` does not exist.",
+                "type": "invalid_request_error",
+                "code": "model_not_found",
+            }),
+        };
+        // The old path returned the bare fallback for this error (its
+        // status is None): that is the bug this pin records.
+        assert_eq!(
+            provider_error_message(&err, "The provider interrupted the reply."),
+            "The provider interrupted the reply."
+        );
+        let message = provider_error_message_with_detail(&err, "The provider interrupted the reply.");
+        assert!(message.contains("gpt-6-luna"), "a mid-stream error must name the provider's cause, got: {message}");
+        assert!(
+            message.starts_with("The provider interrupted the reply."),
+            "the cause appends to the fallback, got: {message}"
+        );
+
+        // Anthropic's error event keeps the `{"error": {"message"}}`
+        // nesting — the same cause must surface from there too.
+        let err = genai::Error::ChatResponse {
+            model_iden: model.clone(),
+            body: serde_json::json!({
+                "type": "error",
+                "error": { "type": "overloaded_error", "message": "Overloaded" },
+            }),
+        };
+        let message = provider_error_message_with_detail(&err, "The provider interrupted the reply.");
+        assert!(message.contains("Overloaded"), "Anthropic error message must surface, got: {message}");
+
+        // A generation failure carries the request payload and the
+        // response body next to the cause: only the cause may surface.
+        let err = genai::Error::ChatResponseGeneration {
+            model_iden: model.clone(),
+            request_payload: Box::new(serde_json::json!({"messages": [{"content": "SECRET-PROMPT"}]})),
+            response_body: Box::new(serde_json::json!({"secret": "SECRET-BODY"})),
+            cause: "connection reset".into(),
+        };
+        let message = provider_error_message_with_detail(&err, "The provider interrupted the reply.");
+        assert!(message.contains("connection reset"), "the cause must surface, got: {message}");
+        assert!(!message.contains("SECRET-PROMPT"), "request payload must never surface, got: {message}");
+        assert!(!message.contains("SECRET-BODY"), "response body must never surface, got: {message}");
+
+        // An unmapped HTTP status surfaces its status line, never the body.
+        let err = genai::Error::HttpError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            canonical_reason: "Internal Server Error".into(),
+            body: "SECRET-BODY".into(),
+            headers: Box::default(),
+        };
+        let message = provider_error_message_with_detail(&err, "The provider interrupted the reply.");
+        assert!(message.contains("HTTP 500"), "unmapped status must surface, got: {message}");
+        assert!(!message.contains("SECRET-BODY"), "provider body must never surface, got: {message}");
+
+        // A mapped status keeps its mapped message without a redundant
+        // "HTTP <status>" repeat.
+        let err = genai::Error::WebModelCall {
+            model_iden: model.clone(),
+            webc_error: genai::webc::Error::ResponseFailedStatus {
+                status: StatusCode::TOO_MANY_REQUESTS,
+                body: "SECRET-BODY".into(),
+                headers: Box::default(),
+            },
+        };
+        assert_eq!(
+            provider_error_message_with_detail(&err, "The provider interrupted the reply."),
+            "The provider rate-limited the request. Wait a moment and try again."
+        );
+        // ... while an unmapped one gains its status line.
+        let err = genai::Error::WebModelCall {
+            model_iden: model,
+            webc_error: genai::webc::Error::ResponseFailedStatus {
+                status: StatusCode::SERVICE_UNAVAILABLE,
+                body: "SECRET-BODY".into(),
+                headers: Box::default(),
+            },
+        };
+        let message = provider_error_message_with_detail(&err, "The provider interrupted the reply.");
+        assert!(message.contains("HTTP 503"), "unmapped webc status must surface, got: {message}");
+        assert!(!message.contains("SECRET-BODY"), "provider body must never surface, got: {message}");
+
+        // A plain genai failure with no provider body surfaces its own message.
+        let err = genai::Error::NoChatResponse { model_iden: ModelIden::new(AdapterKind::OpenAI, "gpt-6-luna") };
+        let message = provider_error_message_with_detail(&err, "The provider interrupted the reply.");
+        assert!(message.contains("No chat response"), "plain genai cause must surface, got: {message}");
     }
 
     #[test]

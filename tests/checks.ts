@@ -70582,8 +70582,12 @@ class MockAiTransport implements AiChatTransport {
   tagList: string[] = ["llama3.2:latest"];
   capabilities: Record<string, string[]> = { "llama3.2:latest": ["completion"] };
   showThrows: string[] = [];
-  chatBehavior: "stream" | "error" | "never" = "stream";
+  chatBehavior: "stream" | "error" | "never" | "empty" | "tool-only" | "stream-error" = "stream";
   chatError = "The local model could not be reached.";
+  /** A mid-stream interruption that names its cause, as the backend
+   *  reports it after the Dec 5, 2026 fix (Smit's gpt-6-luna case):
+   *  the fixed fallback plus the provider's own error detail. */
+  streamError = "The provider interrupted the reply. (The model `gpt-6-luna` does not exist.)";
   confirmedTools: { requestId: string; toolCallId: string; approved: boolean }[] = [];
   lastChatModel: string | null = null;
   lastChatEffort: string | null = null;
@@ -70631,6 +70635,19 @@ class MockAiTransport implements AiChatTransport {
       events.onDone();
     } else if (this.chatBehavior === "error") {
       events.onError(this.chatError);
+    } else if (this.chatBehavior === "empty") {
+      // The provider finished the turn without showing anything: no
+      // text chunks, no tool activity — Smit's Dec 4, 2026 "yes" twice.
+      events.onDone();
+    } else if (this.chatBehavior === "tool-only") {
+      events.onToolCall({ id: "c1", name: "titer_list_projects", summary: "List projects" });
+      events.onToolResult({ id: "c1", ok: true, summary: "3 projects" });
+      events.onDone();
+    } else if (this.chatBehavior === "stream-error") {
+      // The provider interrupted the reply mid-stream, after some
+      // text arrived — Smit's Dec 5, 2026 gpt-6-luna case.
+      events.onChunk("Hello");
+      events.onError(this.streamError);
     }
     // "never": the stream stays open until stop() is called.
     return {
@@ -70887,6 +70904,72 @@ check("seq 462 session: disconnect, timeout and malformed replies surface as gen
   strictEqual(snap.messages[0].role, "user");
   strictEqual(snap.error, "The local model could not be reached.");
   ok(!snap.error.includes("Will this fail?"), "message contents leaked into the error");
+});
+
+// Dec 4, 2026 (Smit, live Mac test + screenshot): the assistant asked
+// whether to run titer_list_projects, Smit answered "yes" twice, and
+// nothing happened either time — no tool ran, no reply appeared, only
+// the bare model line. The provider had finished both turns with no
+// text and no tool activity, and a successful empty turn left an empty
+// assistant message with no error. An empty turn is now an error, not
+// a success — at the backend (stream_chat_loop) and at the session
+// (onDone with an empty assistant message and no tool calls).
+check("ai-chat empty reply: a turn that finishes with no text and no tool activity surfaces an error, not an empty bubble", async () => {
+  const transport = new MockAiTransport();
+  transport.chatBehavior = "empty";
+  const session = await connectMock(transport);
+  await session.send("yes");
+  const snap = session.getSnapshot();
+  strictEqual(snap.pending, false);
+  strictEqual(snap.messages.length, 1, "an empty reply leaves no empty assistant turn");
+  strictEqual(snap.messages[0].role, "user");
+  ok(snap.error !== null, "an empty reply sets an error");
+  ok(snap.error.includes("empty reply"), "the error says the reply was empty");
+});
+
+check("ai-chat empty reply: same on the hosted path (OpenRouter), Smit's Dec 4 case", async () => {
+  const transport = new MockAiTransport();
+  transport.chatBehavior = "empty";
+  const session = mockAiSession(transport);
+  session.selectProvider("openrouter");
+  await session.connect("test-key");
+  session.selectModel("openrouter-mock");
+  session.setAllowHosted(true);
+  await session.send("yes");
+  const snap = session.getSnapshot();
+  strictEqual(snap.pending, false);
+  strictEqual(snap.messages.length, 1, "an empty hosted reply leaves no empty assistant turn");
+  ok(snap.error !== null && snap.error.includes("empty reply"), "an empty hosted reply sets an error");
+});
+
+check("ai-chat empty reply: a tool-call-only reply still completes without an error", async () => {
+  const transport = new MockAiTransport();
+  transport.chatBehavior = "tool-only";
+  const session = await connectMock(transport);
+  await session.send("List my projects.");
+  const snap = session.getSnapshot();
+  strictEqual(snap.pending, false);
+  strictEqual(snap.error, null, "a tool-call-only reply is not an error");
+  strictEqual(snap.messages.length, 2);
+  strictEqual(snap.messages[1].toolCalls?.length, 1);
+  strictEqual(snap.messages[1].toolCalls?.[0].status, "done");
+});
+
+check("ai-chat stream error: a reply interrupted mid-stream surfaces the provider's cause, not just the fixed fallback", async () => {
+  const transport = new MockAiTransport();
+  transport.chatBehavior = "stream-error";
+  const session = await connectMock(transport);
+  await session.send("List the tools and analyze the project.");
+  const snap = session.getSnapshot();
+  strictEqual(snap.pending, false);
+  ok(snap.error !== null, "an interrupted reply sets an error");
+  ok(
+    snap.error.includes("gpt-6-luna"),
+    `the error names the provider's cause instead of only the fixed fallback, got: ${snap.error}`,
+  );
+  // Text that arrived before the interruption is kept, not dropped.
+  strictEqual(snap.messages.length, 2);
+  strictEqual(snap.messages[1].content, "Hello");
 });
 
 check("seq 462 hosted chat requires consent and never forwards another provider or project’s conversation", async () => {
