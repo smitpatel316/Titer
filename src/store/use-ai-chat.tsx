@@ -1,10 +1,11 @@
 // The AI Chat session, as React state (Plane seq 462): one
 // `AiChatSession` per project window, created on first render, fed by
-// the project store's identity so a project change discards the
-// conversation. The chosen Ollama model persists in localStorage; a
-// hosted connection persists in the application-data directory via the backend
-// (2.0.18) and restores on mount — the conversation itself never
-// leaves memory.
+// the project store's identity so a project change saves the old
+// conversation and loads the new project's threads. The chosen Ollama
+// model persists in localStorage; a hosted connection persists in the
+// application-data directory via the backend (2.0.18) and restores on
+// mount; conversations persist per project + provider as threads in
+// `ai-chat-threads.json` next to it.
 
 import React from "react";
 import {
@@ -31,6 +32,16 @@ export interface AiChatContextValue extends AiChatSnapshot {
   send: (text: string) => Promise<void>;
   stop: () => void;
   clear: () => void;
+  /** Start a fresh thread; the old one stays in the list. */
+  newThread: () => void;
+  /** Switch to a stored thread by id. */
+  switchThread: (id: string) => void;
+  /** Rename a stored thread. */
+  renameThread: (id: string, title: string) => void;
+  /** Delete a stored thread. */
+  deleteThread: (id: string) => void;
+  /** Re-run the last user turn (drops the trailing assistant reply). */
+  reload: () => Promise<void>;
   includeAttachment: (attachment: AiChatAttachment) => void;
   removeAttachment: () => void;
   /** Answer a gated tool call in the reply in flight. */
@@ -101,8 +112,10 @@ export function AiChatProvider({ children, transport }: { children: React.ReactN
   // Restore a hosted connection stored by an earlier session, so the
   // panel shows Connected without re-pasting the key (2.0.18). Once,
   // on mount — the session itself guards against a second run.
+  // Threads load after the restore settles, so a restored hosted
+  // session opens on its latest conversation.
   React.useEffect(() => {
-    void session.restoreHosted();
+    void session.restoreHosted().then(() => session.loadThreads());
   }, [session]);
 
   const value: AiChatContextValue = {
@@ -116,6 +129,11 @@ export function AiChatProvider({ children, transport }: { children: React.ReactN
     send: (text) => session.send(text),
     stop: () => session.stop(),
     clear: () => session.clear(),
+    newThread: () => session.newThread(),
+    switchThread: (id) => session.switchThread(id),
+    renameThread: (id, title) => session.renameThread(id, title),
+    deleteThread: (id) => session.deleteThread(id),
+    reload: () => session.reload(),
     includeAttachment: (attachment) => session.includeAttachment(attachment),
     removeAttachment: () => session.removeAttachment(),
     confirmTool: (toolCallId, approved) => session.confirmTool(toolCallId, approved),
