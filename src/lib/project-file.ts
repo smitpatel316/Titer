@@ -2561,9 +2561,10 @@ function rescueDuplicateNodeIds(text: string): { text: string; renamed: { from: 
 /** Reads a `.hlx` file from its text, as `load` does — the same result as `parseProjectFile(JSON.parse(text))`, except a duplicated node id no longer drops a node silently (FF-F19): the later copy is kept under a renamed id and the open warns about it. */
 export function parseProjectText(
   text: string,
+  opts?: { allowEmpty?: boolean },
 ): { project: ProjectFilePayload; issues: ProjectIssue[]; updated: boolean } | { error: string } {
   const { text: rescued, renamed } = rescueDuplicateNodeIds(text);
-  const parsed = parseProjectFile(JSON.parse(rescued));
+  const parsed = parseProjectFile(JSON.parse(rescued), opts);
   if ("error" in parsed || renamed.length === 0) return parsed;
   const byFrom = new Map<string, string[]>();
   for (const { from, to } of renamed) byFrom.set(from, [...(byFrom.get(from) ?? []), to]);
@@ -2583,6 +2584,7 @@ export function parseProjectText(
  *  so saving it keeps the project as it is now. */
 export function parseProjectFile(
   raw: unknown,
+  opts?: { allowEmpty?: boolean },
 ): { project: ProjectFilePayload; issues: ProjectIssue[]; updated: boolean } | { error: string } {
   if (!isObj(raw)) return { error: "Not a valid Titer project file." };
   const file = canonical(raw, FILE_KEYS);
@@ -2664,6 +2666,23 @@ export function parseProjectFile(
     for (const key of LEGACY_DOSE_OPTIONS) delete (node.graphOptions as unknown as Obj)[key];
   }
   const ids = (v: unknown) => (Array.isArray(v) ? v.filter((id): id is string => typeof id === "string") : []);
+  // A genuinely empty project - a valid Titer file with no items at all -
+  // opens blank like a new window when the caller opts in (opening a file:
+  // it gets the new window default Table 1, so saving it and reopening
+  // round-trips). Merging never opts in: a merge with nothing to merge is
+  // an error (seq 180), not a blank table. A file that HAD items but none
+  // survived still errors below; its content was unreadable, not empty.
+  if (opts?.allowEmpty && Object.keys(nodes).length === 0 && skipped === 0) {
+    const blank: ProjectNode = {
+      id: `table_${Math.random().toString(36).slice(2, 10)}`,
+      type: "table",
+      name: "Table 1",
+      parentId: null,
+      tableType: "column",
+      data: TABLES.column.defaultData(),
+    };
+    nodes[blank.id] = blank;
+  }
   const tables = Object.values(nodes).filter((n) => n.type === "table");
   const orphans = Object.values(nodes).filter((n) => n.type === "analysis" && n.orphaned);
   const samples = Object.values(nodes).filter((n) => n.type === "sample");

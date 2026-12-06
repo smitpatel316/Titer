@@ -51895,6 +51895,69 @@ check("the CSP allows the LabForge origin, so the plugin fetch reaches the serve
   );
 });
 
+// ── Blocker-1 (2.0.25) pins ─────────────────────────────────────────────
+// The DEBUG binary loads its frontend from the Vite dev server
+// (src-tauri/tauri.conf.json build.devUrl http://localhost:1420) — never
+// from dist. With nothing on that port its webviews fail their main load
+// (-1004), every window stays black, no snapshot is ever published, and the
+// GUI E2E suite fails 100/102 (only tools_list + invalid_file_rejects pass,
+// neither needing a working window). The 2.0.24 GUI leg passed only because
+// a dev server was up; the 2.0.24 release-binary cut never needed one.
+// Pre-fix FAIL: scripts/mac-gate.sh did not exist / had no dev-server step
+// before the GUI E2E; the 2.0.25 gate script ran the suite with no server.
+// Static assertions: the suite cannot launch a GUI app from here.
+check("the Mac gate starts the Vite dev server before the GUI E2E, so the debug binary's webviews load (b1-gate-dev-server)", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const script = readFileSync(join(root, "scripts/mac-gate.sh"), "utf8");
+  const start = script.indexOf("node_modules/.bin/vite");
+  ok(start >= 0, "scripts/mac-gate.sh must start the Vite dev server");
+  const e2e = script.indexOf("e2e/mcp/suite.py");
+  ok(e2e > start, "scripts/mac-gate.sh must start the dev server before the GUI E2E suite runs");
+  ok(script.includes("localhost:1420"), "scripts/mac-gate.sh must wait for the dev server on :1420");
+});
+
+// The dev URL the debug binary loads must be the port the dev server serves:
+// if vite's port moves and tauri.conf.json does not follow, the debug binary
+// black-screens with no test catching it (same 100/102 failure as above).
+check("the debug binary's dev URL matches the Vite dev server port (b1-dev-url-port)", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const conf = JSON.parse(readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8")) as {
+    build: { devUrl: string };
+  };
+  const vite = readFileSync(join(root, "vite.config.ts"), "utf8");
+  const m = vite.match(/server:\s*\{\s*port:\s*(\d+)/);
+  ok(m, "vite.config.ts must declare server.port");
+  ok(
+    conf.build.devUrl === `http://localhost:${m[1]}`,
+    `tauri.conf.json devUrl (${conf.build.devUrl}) must match vite server.port (${m[1]})`,
+  );
+});
+
+// An empty project file opens blank, like a new window. The E2E cold-start
+// fixture tests/testdata/bom.hlx is a valid Titer file with no items at all
+// ({"app": "titer", "project": {"nodes": {}}}); the parser refused it
+// ("This project file has no readable data tables"), so the cold-start
+// window never loaded, state_q77_cli_arg failed, and the stale openError
+// then failed the roundtrip open too — 100/102 in the gate. A genuinely
+// empty project gets the new window's default Table 1; a file that HAD
+// items but none survived still errors. (The Rust reader strips the BOM
+// before the frontend sees it, so the pin strips it here too.)
+check("an empty project file opens blank with a Table 1, like a new window (b1-empty-project-opens)", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const text = readFileSync(join(root, "tests/testdata/bom.hlx"), "utf8").replace(/^﻿/, "");
+  const result = parseProjectText(text, { allowEmpty: true });
+  if ("error" in result) throw new Error(result.error);
+  const tables = Object.values(result.project.nodes).filter((n) => n.type === "table");
+  strictEqual(tables.length, 1);
+  strictEqual(tables[0].name, "Table 1");
+  strictEqual(result.project.rootOrder.length, 1);
+  strictEqual(result.project.activeNodeId, tables[0].id);
+  const dropped = parseProjectText(
+    JSON.stringify({ app: "titer", project: { nodes: { f1: { type: "figure", name: "Fig", panels: [] } } } }),
+  );
+  ok("error" in dropped && dropped.error.includes("no readable data tables"), "a file with items but no tables must still error");
+});
+
 // ── R3-17: the engine window can show dialogs ─────────────────────────────
 // With no project window open, the hidden engine window sets the menu bar
 // (engine.ts), so "Check for Updates…" and the missing-file alert
