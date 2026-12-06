@@ -68984,6 +68984,12 @@ check(
 );
 
 // ── LabForge R2 (seq 464): titer.importData end-to-end ────────────────────
+check("plugin-r2 import-data: the mounted host supplies the open project's actions", () => {
+  const host = readFileSync("src/plugins/plugin-host-view.tsx", "utf8");
+  const jobDeps = host.match(/const jobDeps: JobDeps = \{([\s\S]*?)\n\s*\};/)?.[1] ?? "";
+  ok(/^\s*actions,\s*$/m.test(jobDeps), "the mounted host must supply the project actions required by import-data-file");
+});
+
 // The labforge-r1 router check pins the routing with a stub dispatch; this
 // pin drives the real `import-data-file` job, so a plugin import-data call
 // lands data in a table — and proves malformed calls and ungranted plugins

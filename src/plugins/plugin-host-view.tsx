@@ -97,6 +97,7 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
       createPluginAnalysis,
       renameNode,
       setAnalysisParams,
+      actions,
       flush,
       flushUntilRevision,
     };
