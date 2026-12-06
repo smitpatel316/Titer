@@ -1701,7 +1701,8 @@ function rootViewBoxMatrix(root: SvgNode, width: number, height: number): Matrix
 // object 1 = catalog, 2 = page tree, then each page's objects in order.
 //
 // A vector page's objects are [page dict, content stream, CMap?]; a raster
-// page's are [page dict, image XObject, content stream] — the same order
+// page's are [page dict, image XObject, content stream] — plus an SMask
+// image when the raster page is transparent — the same order
 // `svgToPdf` / `pdfEncode` always emitted, so a one-page assembly is
 // byte-identical to those functions' old output.
 export interface PdfPageObject {

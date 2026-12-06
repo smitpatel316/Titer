@@ -837,7 +837,11 @@ struct StagedFcs {
 /// Parse + guard + (when needed) stage a file's bytes. A clean `.fcs`
 /// file comes back untouched (`staged: false`); anything needing a
 /// normalisation — or a non-`.fcs` name — comes back as rebuilt bytes.
-fn stage_fcs_bytes(original: &[u8], original_path: &Path) -> Result<StagedFcs, String> {
+/// `dataset` is the 0-based index being imported: the reported version is
+/// that dataset's HEADER version, not the file's first — a chained file's
+/// datasets can differ (coulter.lmd: ds1 FCS 2.0, ds2 FCS 3.0), and
+/// everything else in the summary already comes from the selected dataset.
+fn stage_fcs_bytes(original: &[u8], original_path: &Path, dataset: usize) -> Result<StagedFcs, String> {
     if original.len() < 58 {
         return Err(format!(
             "Not an FCS file: only {} bytes, an FCS HEADER alone is 58",
@@ -845,7 +849,10 @@ fn stage_fcs_bytes(original: &[u8], original_path: &Path) -> Result<StagedFcs, S
         ));
     }
     let datasets = inspect_chain(original)?;
-    let version = datasets[0].header.version.clone();
+    let version = datasets
+        .get(dataset)
+        .map(|d| d.header.version.clone())
+        .unwrap_or_else(|| datasets[0].header.version.clone());
     let has_nextdata = datasets.iter().any(|d| d.nextdata != 0);
     let extension_is_fcs = original_path
         .extension()
@@ -954,7 +961,7 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
         crate::flow_store::MAX_FLOW_FILE_BYTES,
         "FCS",
     )?;
-    let staged = stage_fcs_bytes(&original, original_path)?;
+    let staged = stage_fcs_bytes(&original, original_path, dataset)?;
     let open_path: PathBuf;
     let mut staged_file: Option<PathBuf> = None;
     if staged.staged {
@@ -1035,11 +1042,16 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
                 "Decoded {event_count} events but $TOT says {tot} — the file's event count disagrees with its data"
             ));
         }
-        let mut datasets = vec![FcsDatasetSummary { index: 0, parameters: par, events: event_count }];
+        // The whole list comes from the chain walk, for every index: the
+        // selected dataset's numbers used to seed index 0, so importing
+        // dataset 1 reported dataset 0 with dataset 1's numbers — and
+        // dataset 1's numbers twice. A file with no chain keeps the
+        // single entry from the import itself.
+        let mut datasets = Vec::new();
         if staged_has_nextdata {
             match Fcs::open_all(open_str) {
                 Ok(all) => {
-                    for (i, ds) in all.iter().enumerate().skip(1) {
+                    for (i, ds) in all.iter().enumerate() {
                         let p = ds.get_number_of_parameters().map(|v| *v).unwrap_or(0);
                         let e = ds.get_number_of_events().map(|v| *v).unwrap_or(0);
                         datasets.push(FcsDatasetSummary { index: i, parameters: p, events: e });
@@ -1049,8 +1061,11 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
                     warnings.push(format!(
                         "The file chains further datasets via $NEXTDATA, but they could not be read: {e:#} — only dataset {dataset} was imported"
                     ));
+                    datasets.push(FcsDatasetSummary { index: dataset, parameters: par, events: event_count });
                 }
             }
+        } else {
+            datasets.push(FcsDatasetSummary { index: 0, parameters: par, events: event_count });
         }
         // Spillover is REPORTED, never applied (condition 1: no transforms,
         // and compensation is a later lane's job).
@@ -1578,6 +1593,10 @@ mod tests {
         assert_eq!(sample.columns[0], vec![7.0, 14.0, 21.0]);
         assert_eq!(sample.columns[1], vec![9.0, 18.0, 27.0]);
         assert_eq!(sample.datasets.len(), 2);
+        // The summary lists every dataset from the chain walk — dataset
+        // 0 with its own numbers, not the selected dataset's.
+        assert_eq!(sample.datasets[0], FcsDatasetSummary { index: 0, parameters: 3, events: 4 });
+        assert_eq!(sample.datasets[1], FcsDatasetSummary { index: 1, parameters: 2, events: 3 });
         let store = FlowStore::with_budget(1024 * 1024);
         let summary = import_fcs_file(&path, None, None, 1, &store).expect("dataset 1 must import");
         assert_eq!(summary.dataset, 1);
@@ -1714,7 +1733,7 @@ mod tests {
     }
 
     fn bug123_stage(bytes: &[u8]) -> Result<StagedFcs, String> {
-        stage_fcs_bytes(bytes, Path::new("sample.lmd"))
+        stage_fcs_bytes(bytes, Path::new("sample.lmd"), 0)
     }
 
     #[test]
@@ -1860,7 +1879,7 @@ mod tests {
         let path = fixture("int-10_events_6_parameters.fcs");
         let original = std::fs::read(&path).expect("smoke fixture reads");
         let staged =
-            stage_fcs_bytes(&original, Path::new(&path)).expect("clean .fcs stages");
+            stage_fcs_bytes(&original, Path::new(&path), 0).expect("clean .fcs stages");
         assert!(!staged.staged, "a clean .fcs file needs no staging");
         assert!(
             staged.bytes.is_empty(),
@@ -1884,6 +1903,11 @@ mod tests {
         let sample = read_fcs_sample(&coulter, 0).expect("coulter.lmd must open after staging");
         assert_eq!(sample.event_count, 18110);
         assert_eq!(sample.datasets.len(), 2, "open_all must find both datasets");
+        assert_eq!(sample.version, "FCS2.0", "dataset 0 of coulter.lmd is FCS 2.0");
+        // The version is the selected dataset's, not the file's first:
+        // dataset 1 of the same file is FCS 3.0.
+        let second = read_fcs_sample(&coulter, 1).expect("coulter.lmd dataset 1 must open");
+        assert_eq!(second.version, "FCS3.0", "dataset 1 of coulter.lmd is FCS 3.0");
         assert_eq!(sample.columns[0][0], 59.0, "ds1 FS Lin[0] (flowio: 59)");
         assert_eq!(sample.columns[1][0], 128.0);
         assert_eq!(sample.columns[7][0], 510.0);
@@ -1896,7 +1920,7 @@ mod tests {
         // flowio (with the $PnR range mask applied): the raw I32 values
         // are garbage without it.
         let all_path = {
-            let staged = stage_fcs_bytes(&std::fs::read(&coulter).unwrap(), Path::new(&coulter))
+            let staged = stage_fcs_bytes(&std::fs::read(&coulter).unwrap(), Path::new(&coulter), 0)
                 .expect("coulter stages");
             write_staged_file(&staged.bytes, "coulter").expect("write staged coulter")
         };
@@ -2135,7 +2159,7 @@ mod tests {
         // staged file was corrupt.
         let original = std::fs::read(fixture("bug124-lowercase-staging.fcs"))
             .expect("staging fixture must read");
-        let staged = stage_fcs_bytes(&original, Path::new("sample.fcs"))
+        let staged = stage_fcs_bytes(&original, Path::new("sample.fcs"), 0)
             .expect("staging fixture must stage");
         assert!(staged.staged, "the short $BYTEORD must trigger a rebuild");
         let header = parse_header(&staged.bytes, 0).expect("staged HEADER must parse");

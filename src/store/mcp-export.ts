@@ -42,7 +42,7 @@ import {
   exportPreset,
   type ExportFormat,
 } from "../views/graphs/graph-export";
-import { largestAt, PX_PER_INCH, stamped } from "../lib/image-stamp";
+import { largestAt, PX_PER_INCH, stamped, svgStamped } from "../lib/image-stamp";
 import { bmpEncode, decodePng, pdfEncode, renderRasterPdfPage, tiffEncode } from "../lib/raster-export";
 import {
   assemblePdf,
@@ -541,7 +541,7 @@ export async function renderGraphImage(
         // attribute order flips run to run — normalize both in the exporter
         // so the same graph exported twice is byte-identical
         // (normalizePlotlySvg). Raster bytes carry no ids.
-        return { bytes: new TextEncoder().encode(normalizePlotlySvg(await image.text())), ...dims, vector: true };
+        return { bytes: new TextEncoder().encode(svgStamped(normalizePlotlySvg(await image.text()))), ...dims, vector: true };
       }
       // The blob's body reads once: take the bytes, derive the SVG text
       // (vector formats) and the PNG (raster formats) from them. The
@@ -562,11 +562,11 @@ export async function renderGraphImage(
           // dropped it.
           const pngUrl = await Plotly.toImage(figure, { format: "png", ...draw96, scale: Number(dpi) / PX_PER_INCH });
           const pngBytes = new Uint8Array(await (await (await fetch(pngUrl)).blob()).arrayBuffer());
-          return { bytes: pdfEncode(decodePng(pngBytes), Number(dpi), colorMode), ...dims, vector: false };
+          return { bytes: pdfEncode(decodePng(pngBytes), Number(dpi), colorMode, transparentBackground), ...dims, vector: false };
         }
       }
       if (format === "bmp") return { bytes: bmpEncode(decodePng(bytes), Number(dpi)), ...dims, vector: false };
-      if (format === "tiff") return { bytes: tiffEncode(decodePng(bytes), Number(dpi), colorMode), ...dims, vector: false };
+      if (format === "tiff") return { bytes: tiffEncode(decodePng(bytes), Number(dpi), colorMode, "24bit", transparentBackground), ...dims, vector: false };
       const bytesStamped = await stamped(bytes, format as "png" | "jpeg", Number(dpi)).arrayBuffer();
       return { bytes: new Uint8Array(bytesStamped), ...dims, vector: false };
     },
