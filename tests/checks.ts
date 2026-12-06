@@ -51884,6 +51884,10 @@ check("the release pipeline builds webr-repo/, and the CSP allows the CDN fallba
 // identically on 2.0.14 while curl from the Mac reached the Pi and the Pi
 // audit showed no pair request ever arrived. Same failure mode as the webR
 // CDN fallback pinned above. This pins the LabForge origin in connect-src.
+// 2.0.25: the managed staging origin labforge-staging.smitpatel.net joins
+// it — the live return-to-Titer proof pairs the plugin against the staging
+// server, and the same main-window fetch is CSP-blocked before any network
+// unless connect-src names the staging origin too. Both origins pinned.
 check("the CSP allows the LabForge origin, so the plugin fetch reaches the server (CSP-labforge)", () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const conf = JSON.parse(readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8")) as {
@@ -51892,6 +51896,10 @@ check("the CSP allows the LabForge origin, so the plugin fetch reaches the serve
   ok(
     conf.app.security.csp["connect-src"]?.includes("https://labforge.smitpatel.net"),
     "tauri.conf.json connect-src must include https://labforge.smitpatel.net",
+  );
+  ok(
+    conf.app.security.csp["connect-src"]?.includes("https://labforge-staging.smitpatel.net"),
+    "tauri.conf.json connect-src must include https://labforge-staging.smitpatel.net",
   );
 });
 
