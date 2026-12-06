@@ -11,7 +11,7 @@
 // is a script error there, never a silent shrink here — the cap is
 // re-checked anyway, as a safety net.
 import { DEFAULT_GRAPH_OPTIONS, type ProjectNode, type Resolution } from "../../store/types";
-import { largestAt, PX_PER_INCH, stamped } from "../../lib/image-stamp";
+import { largestAt, PX_PER_INCH, stamped, svgStamped } from "../../lib/image-stamp";
 import { encodeBmp, encodeTiff } from "../../lib/tiff";
 import { decodePng, pdfEncode, renderRasterPdfPage } from "../../lib/raster-export";
 import { renderVectorPdfPage, svgToEps, svgToPdf, VectorExportError, type PdfPageFragment } from "../../lib/vector-export";
@@ -137,7 +137,7 @@ async function renderGraph(
       // attribute order flips run to run — normalize both in the exporter
       // so the same graph exported twice is byte-identical
       // (normalizePlotlySvg). Raster bytes carry no ids.
-      return { bytes: new TextEncoder().encode(normalizePlotlySvg(await (await fetch(url)).text())), vector: true };
+      return { bytes: new TextEncoder().encode(svgStamped(normalizePlotlySvg(await (await fetch(url)).text()))), vector: true };
     }
     if (format === "pdf" || format === "eps") {
       const url = await Plotly.toImage(figure, { format: "svg", ...size, scale: 1 });
@@ -154,7 +154,7 @@ async function renderGraph(
         if (capWhy) throw new Error(capWhy);
         const pngUrl = await Plotly.toImage(figure, { format: "png", ...size, scale: dpi / PX_PER_INCH });
         const png = new Uint8Array(await (await fetch(pngUrl)).arrayBuffer());
-        return { bytes: pdfEncode(decodePng(png), dpi), vector: false };
+        return { bytes: pdfEncode(decodePng(png), dpi, "color", clear), vector: false };
       }
     }
     const scale = dpi / PX_PER_INCH;

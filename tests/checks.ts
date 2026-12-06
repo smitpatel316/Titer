@@ -30135,6 +30135,107 @@ check("seq 216 remainder (b): the export layout takes a transparent-background o
   }
 });
 
+// ── Sweep 85: transparent TIFF / raster PDF / SVG stamp ──────────────────
+// (1) A transparent TIFF kept no alpha: tiffEncode always composited onto
+// white, though the dialog and MCP offer a transparent TIFF. (2) A
+// raster-PDF fallback dropped a requested transparent background the same
+// way, while the vector PDF honoured it. (3) MCP and script SVG exports
+// returned the SVG without the Titer Software stamp the dialog path
+// applies. Each check below fails on the 4e6b6541 base and passes with
+// the lane.
+
+check("sweep 85: a transparent TIFF keeps its alpha channel (RGBA + ExtraSamples)", () => {
+  const img = decodePng(new Uint8Array(readFileSync("tests/testdata/seq216-real.png", null)));
+  const tiff = tiffEncode(img, 300, "color", "24bit", true);
+  const { tags, view } = readTiffTags(tiff);
+  strictEqual(tags.get(262)?.value, 2, "Photometric: RGB");
+  strictEqual(tags.get(277)?.value, 4, "4 samples per pixel");
+  strictEqual(tags.get(258)?.count, 4, "4 BitsPerSample entries");
+  const bpsAt = tags.get(258)!.value;
+  deepStrictEqual(
+    [0, 1, 2, 3].map((i) => view.getUint16(bpsAt + i * 2, true)),
+    [8, 8, 8, 8],
+    "8 bits per sample, alpha included",
+  );
+  strictEqual(tags.get(338)?.type, 3, "ExtraSamples is a SHORT");
+  strictEqual(tags.get(338)?.count, 1, "one ExtraSample");
+  strictEqual(tags.get(338)?.value, 1, "1 = unassociated alpha");
+  // The strip unpacks to the fixture's exact RGBA — the alpha survives,
+  // not a composite onto white.
+  const strip = tiff.subarray(tags.get(273)!.value, tags.get(273)!.value + tags.get(279)!.value);
+  deepStrictEqual(new Uint8Array(unpackPackBits(strip)), seq216RealRgba, "the strip is the raw RGBA");
+  // Control: without the flag the same image flattens onto white.
+  const white = tiffEncode(img, 300, "color", "24bit");
+  const whiteTags = readTiffTags(white).tags;
+  strictEqual(whiteTags.get(277)?.value, 3, "opaque TIFF: 3 samples per pixel");
+  ok(!whiteTags.has(338), "opaque TIFF: no ExtraSamples");
+  const whiteStrip = white.subarray(whiteTags.get(273)!.value, whiteTags.get(273)!.value + whiteTags.get(279)!.value);
+  deepStrictEqual(new Uint8Array(unpackPackBits(whiteStrip)), seq216RealRgb, "opaque TIFF: the strip is the composite");
+});
+
+check("sweep 85: a transparent raster PDF keeps its alpha as an SMask", () => {
+  const img = decodePng(new Uint8Array(readFileSync("tests/testdata/seq216-real.png", null)));
+  const pdf = pdfEncode(img, 96, "color", true);
+  const text = new TextDecoder().decode(pdf);
+  ok(text.startsWith("%PDF-1.4"), text.slice(0, 20));
+  ok(/\/SMask \d+ 0 R/.test(text), "the image names its soft mask");
+  ok(text.includes("/ColorSpace /DeviceGray"), "the mask is a grayscale image");
+  // Every stream, in file order: image, content, mask — the same
+  // byte-level scan pdfContentBytes uses (one stream per "stream" line).
+  const streams: Uint8Array[] = [];
+  const find = (needle: string, from = 0) => {
+    const nb = new TextEncoder().encode(needle);
+    outer: for (let i = from; i + nb.length <= pdf.length; i++) {
+      for (let j = 0; j < nb.length; j++) if (pdf[i + j] !== nb[j]) continue outer;
+      return i;
+    }
+    return -1;
+  };
+  let at = 0;
+  for (;;) {
+    const head = find("stream\n", at);
+    if (head < 0) break;
+    const start = head + "stream\n".length;
+    const end = find("\nendstream", start);
+    ok(end > start, "each stream is delimited");
+    streams.push(pdf.subarray(start, end));
+    at = end + 1;
+  }
+  strictEqual(streams.length, 3, "image + content + mask streams");
+  const rawRgb = new Uint8Array((seq216RealRgba.length / 4) * 3);
+  const alpha = new Uint8Array(seq216RealRgba.length / 4);
+  for (let p = 0; p < seq216RealRgba.length / 4; p++) {
+    rawRgb[p * 3] = seq216RealRgba[p * 4]!;
+    rawRgb[p * 3 + 1] = seq216RealRgba[p * 4 + 1]!;
+    rawRgb[p * 3 + 2] = seq216RealRgba[p * 4 + 2]!;
+    alpha[p] = seq216RealRgba[p * 4 + 3]!;
+  }
+  deepStrictEqual(new Uint8Array(inflateSync(streams[0]!)), rawRgb, "the image stream is the raw RGB, not composited");
+  deepStrictEqual(new Uint8Array(inflateSync(streams[2]!)), alpha, "the mask stream is the alpha channel");
+  // Control: without the flag the same image flattens onto white, no mask.
+  const white = pdfEncode(img, 96, "color");
+  ok(!new TextDecoder().decode(white).includes("/SMask"), "opaque PDF: no soft mask");
+  // A fully opaque image is byte-identical with the flag on or off.
+  deepStrictEqual(
+    pdfEncode({ width: 4, height: 3, rgba: fixtureRgba }, 96, "color", true),
+    pdfEncode({ width: 4, height: 3, rgba: fixtureRgba }, 96, "color"),
+    "opaque image: the flag changes nothing",
+  );
+});
+
+check("sweep 85: MCP and script SVG exports carry the Titer Software stamp", () => {
+  const mcp = readFileSync("src/store/mcp-export.ts", "utf8");
+  ok(
+    mcp.includes("svgStamped(normalizePlotlySvg(await image.text()))"),
+    "the MCP SVG export must stamp the SVG it returns",
+  );
+  const script = readFileSync("src/views/graphs/script-graph-export.ts", "utf8");
+  ok(
+    script.includes("svgStamped(normalizePlotlySvg(await (await fetch(url)).text()))"),
+    "the script SVG export must stamp the SVG it returns",
+  );
+});
+
 check("seq 216 remainder (b): svgToEps/svgToPdf drop the full-canvas background rect on request, and keep it otherwise", () => {
   const whiteSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><rect x="0" y="0" width="640" height="480" fill="#ffffff"/><path d="M80,420 L580,420" fill="none" stroke="#000000" stroke-width="1"/></svg>`;
   // Plotly's paper rect rides inside a transform-less group (the bglayer

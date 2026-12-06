@@ -107,7 +107,9 @@ if (typeof window !== "undefined")
 type Size = { width: number; height: number };
 
 // JPEG and BMP have no transparency: a transparent graph is drawn on
-// white for them (the TIFF encoder composites its PNG onto white too).
+// white for them (a transparent TIFF keeps its alpha channel instead —
+// see `tiffEncode`'s `transparent` flag — and a transparent raster PDF
+// keeps it as an SMask).
 // Every other format keeps the graph's own background, so a transparent
 // graph exports transparent — seq 216 remainder: on Prism Mac a clear
 // background is offered for EPS, PDF and TIFF as well as PNG/SVG, and
@@ -198,14 +200,14 @@ async function toImage(
       const pngUrl = await Plotly.toImage(figure, { format: "png", ...size, scale: Number(dpi) / PX_PER_INCH });
       const pngBytes = new Uint8Array(await (await (await fetch(pngUrl)).blob()).arrayBuffer());
       return {
-        blob: new Blob([pdfEncode(decodePng(pngBytes), Number(dpi), colorMode) as BlobPart], { type: "application/pdf" }),
+        blob: new Blob([pdfEncode(decodePng(pngBytes), Number(dpi), colorMode, transparentBackground) as BlobPart], { type: "application/pdf" }),
         vector: false,
       };
     }
   }
   if (format === "tiff")
     return {
-      blob: new Blob([tiffEncode(decodePng(bytes), Number(dpi), colorMode, depth) as BlobPart], { type: "image/tiff" }),
+      blob: new Blob([tiffEncode(decodePng(bytes), Number(dpi), colorMode, depth, transparentBackground) as BlobPart], { type: "image/tiff" }),
       vector: false,
     };
   if (format === "bmp")

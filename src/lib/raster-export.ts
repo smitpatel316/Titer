@@ -3,9 +3,11 @@
 // DOM, no Tauri, so the Node test suite drives it directly.
 // v1 is raster-only: a PDF embeds the graph as one image at its printed
 // size; a TIFF is the same raster with its DPI written in. Alpha is
-// composited onto white (the same rule as JPEG); no transparency, no CMYK.
+// composited onto white (the same rule as JPEG) except where the format
+// carries it: a transparent TIFF keeps an alpha channel (ExtraSamples),
+// and a transparent raster PDF keeps it as an SMask; no CMYK transparency.
 import { deflate, inflate } from "pako";
-import { assemblePdf, rgbToCmyk, type ColorMode, type PdfPageFragment } from "./vector-export";
+import { assemblePdf, rgbToCmyk, type ColorMode, type PdfPageFragment, type PdfPageObject } from "./vector-export";
 import { SOFTWARE } from "./image-stamp";
 
 export type RgbaImage = { width: number; height: number; rgba: Uint8Array };
@@ -294,6 +296,18 @@ export function compositeOnWhite({ width, height, rgba }: RgbaImage): Uint8Array
   return rgb;
 }
 
+/** RGB bytes of an RGBA image, alpha dropped — for an image whose alpha
+ *  rides separately, as a PDF SMask, instead of being composited away. */
+function rgbaToRgb({ width, height, rgba }: RgbaImage): Uint8Array {
+  const rgb = new Uint8Array(width * height * 3);
+  for (let p = 0; p < width * height; p++) {
+    rgb[p * 3] = rgba[p * 4]!;
+    rgb[p * 3 + 1] = rgba[p * 4 + 1]!;
+    rgb[p * 3 + 2] = rgba[p * 4 + 2]!;
+  }
+  return rgb;
+}
+
 /** PackBits (TIFF compression 32773): literal runs of up to 128 bytes, and
  *  repeats of 3+ identical bytes as one repeat packet. */
 export function packBits(data: Uint8Array): Uint8Array {
@@ -345,42 +359,51 @@ export function rgbToMonoBytes(rgb: Uint8Array, width: number, height: number): 
  *  monochrome is Photometric 1 with 1 bit per sample (packed rows),
  *  8-bit indexed is Photometric 3 with a 256-entry ColorMap. `depth`
  *  only applies to a colour TIFF — grayscale is 8-bit already, CMYK
- *  32-bit, monochrome 1-bit. */
+ *  32-bit, monochrome 1-bit. `transparent` keeps the alpha channel of
+ *  a 24-bit colour TIFF (SamplesPerPixel 4 + ExtraSamples tag 338, the
+ *  script TIFF's `clear` mode) instead of flattening onto white;
+ *  indexed, CMYK, grayscale and monochrome have no alpha channel to
+ *  keep, so they still composite onto white. */
 export function tiffEncode(
   image: RgbaImage,
   dpi: number,
   colorMode: ColorMode = "color",
   depth: ColorDepth = "24bit",
+  transparent = false,
 ): Uint8Array {
   const { width, height } = image;
+  const clear = transparent && colorMode === "color" && depth === "24bit";
   const rgb = compositeOnWhite(image);
   const indexed = depth === "8bit" && colorMode === "color";
   const palette = indexed ? quantizeRgbToPalette(rgb) : null;
-  const samples = colorMode === "cmyk" ? 4 : colorMode === "grayscale" || colorMode === "monochrome" || indexed ? 1 : 3;
+  const samples =
+    clear || colorMode === "cmyk" ? 4 : colorMode === "grayscale" || colorMode === "monochrome" || indexed ? 1 : 3;
   const photometric =
     colorMode === "cmyk" ? 5 : colorMode === "grayscale" || colorMode === "monochrome" ? 1 : indexed ? 3 : 2;
   const bits: number[] =
     colorMode === "monochrome"
       ? [1]
-      : colorMode === "cmyk"
+      : clear || colorMode === "cmyk"
         ? [8, 8, 8, 8]
         : colorMode === "grayscale" || indexed
           ? [8]
           : [8, 8, 8];
   const data =
-    colorMode === "cmyk"
-      ? rgbToCmykBytes(rgb)
-      : colorMode === "grayscale"
-        ? rgbToGrayBytes(rgb)
-        : colorMode === "monochrome"
-          ? rgbToMonoBytes(rgb, width, height)
-          : indexed
-            ? palette!.indices
-            : rgb;
+    clear
+      ? image.rgba
+      : colorMode === "cmyk"
+        ? rgbToCmykBytes(rgb)
+        : colorMode === "grayscale"
+          ? rgbToGrayBytes(rgb)
+          : colorMode === "monochrome"
+            ? rgbToMonoBytes(rgb, width, height)
+            : indexed
+              ? palette!.indices
+              : rgb;
   const strip = packBits(data);
   const software = [...SOFTWARE].map((c) => c.charCodeAt(0));
   software.push(0); // ASCII, NUL-terminated
-  const tagCount = indexed ? 14 : 13;
+  const tagCount = (indexed ? 14 : 13) + (clear ? 1 : 0);
   const bitsOffset = 8 + 2 + 12 * tagCount + 4; // header + IFD count + entries + next-IFD
   const xResOffset = bitsOffset + 8; // BitsPerSample needs 2 bytes/sample (4 max)
   const yResOffset = xResOffset + 8;
@@ -414,6 +437,7 @@ export function tiffEncode(
     [305, 2, software.length, softwareOffset], // Software, ASCII
   ];
   if (indexed) tags.push([320, 3, 768, cmapOffset]); // ColorMap: 256 RGB entries, 16-bit each
+  if (clear) tags.push([338, 3, 1, 1]); // ExtraSamples: 1 = unassociated alpha
   tags.forEach(([tag, type, count, value], i) => {
     const at = 10 + i * 12;
     set16(at, tag);
@@ -485,10 +509,29 @@ const fmtPt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(4).rep
  *  at the printed size (points = px × 72/dpi) — a sheet whose drawing the
  *  vector converter cannot draw becomes a raster page of a combined PDF
  *  instead of failing the whole file. Objects are [page dict, image
- *  XObject, content stream], the order `pdfEncode` always emitted. */
-export function renderRasterPdfPage(image: RgbaImage, dpi: number, colorMode: ColorMode = "color"): PdfPageFragment {
+ *  XObject, content stream], the order `pdfEncode` always emitted.
+ *  `transparent` keeps the alpha channel as an SMask (a DeviceGray
+ *  image of the alpha channel, a fourth object) instead of flattening
+ *  onto white — the vector PDF honours a transparent background, so the
+ *  raster fallback must too. A fully opaque image is unchanged (no
+ *  mask object, byte-identical output). */
+export function renderRasterPdfPage(
+  image: RgbaImage,
+  dpi: number,
+  colorMode: ColorMode = "color",
+  transparent = false,
+): PdfPageFragment {
   const { width, height } = image;
-  const rgb = compositeOnWhite(image);
+  let hasAlpha = false;
+  if (transparent) {
+    for (let p = 0; p < width * height; p++) {
+      if (image.rgba[p * 4 + 3]! < 255) {
+        hasAlpha = true;
+        break;
+      }
+    }
+  }
+  const rgb = hasAlpha ? rgbaToRgb(image) : compositeOnWhite(image);
   const data =
     colorMode === "cmyk" ? rgbToCmykBytes(rgb) : colorMode === "grayscale" ? rgbToGrayBytes(rgb) : rgb;
   const colorSpace =
@@ -497,27 +540,39 @@ export function renderRasterPdfPage(image: RgbaImage, dpi: number, colorMode: Co
   const pageWidth = fmtPt((width * 72) / dpi);
   const pageHeight = fmtPt((height * 72) / dpi);
   const content = `q ${pageWidth} 0 0 ${pageHeight} 0 0 cm /Im0 Do Q`;
+  const objects: PdfPageObject[] = [
+    {
+      head: (resolve) =>
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /XObject << /Im0 ${resolve(1)} 0 R >> >> /Contents ${resolve(2)} 0 R >>`,
+    },
+    {
+      head: (resolve) =>
+        `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /BitsPerComponent 8 /ColorSpace /${colorSpace} /Filter /FlateDecode /Length ${compressed.length}${hasAlpha ? ` /SMask ${resolve(3)} 0 R` : ""} >>`,
+      stream: compressed,
+    },
+    { head: () => `<< /Length ${content.length} >>`, stream: new TextEncoder().encode(content) },
+  ];
+  if (hasAlpha) {
+    const alpha = new Uint8Array(width * height);
+    for (let p = 0; p < width * height; p++) alpha[p] = image.rgba[p * 4 + 3]!;
+    const compressedAlpha = deflate(alpha);
+    objects.push({
+      head: () =>
+        `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /FlateDecode /Length ${compressedAlpha.length} >>`,
+      stream: compressedAlpha,
+    });
+  }
   return {
     widthPt: (width * 72) / dpi,
     heightPt: (height * 72) / dpi,
-    objects: [
-      {
-        head: (resolve) =>
-          `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /XObject << /Im0 ${resolve(1)} 0 R >> >> /Contents ${resolve(2)} 0 R >>`,
-      },
-      {
-        head: () =>
-          `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /BitsPerComponent 8 /ColorSpace /${colorSpace} /Filter /FlateDecode /Length ${compressed.length} >>`,
-        stream: compressed,
-      },
-      { head: () => `<< /Length ${content.length} >>`, stream: new TextEncoder().encode(content) },
-    ],
+    objects,
   };
 }
 
 /** A PDF 1.4 with one page at the graph's printed size (points = px × 72/dpi)
  *  and one FlateDecode image XObject — DeviceRGB by default, DeviceCMYK
- *  for "cmyk", DeviceGray for "grayscale". */
-export function pdfEncode(image: RgbaImage, dpi: number, colorMode: ColorMode = "color"): Uint8Array {
-  return assemblePdf([renderRasterPdfPage(image, dpi, colorMode)]);
+ *  for "cmyk", DeviceGray for "grayscale". `transparent` keeps the alpha
+ *  channel as an SMask instead of flattening onto white. */
+export function pdfEncode(image: RgbaImage, dpi: number, colorMode: ColorMode = "color", transparent = false): Uint8Array {
+  return assemblePdf([renderRasterPdfPage(image, dpi, colorMode, transparent)]);
 }
