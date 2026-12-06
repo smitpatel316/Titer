@@ -404,6 +404,15 @@ export function lettersAutoSize(nGroups: number): number {
   return nGroups <= 4 ? 14 : nGroups <= 8 ? 12 : nGroups <= 12 ? 10 : 8;
 }
 
+/** How many members the letters span — the count `lettersAutoSize` sizes
+ *  by: the distinct ends of every family's comparisons, as `lettersOverlay`
+ *  counts them. Callers pass the lettered comparisons (one analysis's — see
+ *  `lettersComparisons`), the same set the overlay sizes from. */
+export function lettersMemberCount(comparisons: SigComparison[]): number {
+  const families = [...familiesOf(comparisons).values()];
+  return new Set(families.flatMap((f) => [...new Set(f.flatMap(endsOf))])).size;
+}
+
 /** The direction the letters actually draw in: outside the graphing area
  *  only allows stacked (Prism's rule), and "auto" is horizontal above the
  *  data, stacked outside. */

@@ -202,7 +202,6 @@ export const GRAPH_LIMITS = {
   tickLength: { min: 0, max: 20 },
   xTitleGap: { min: 0, max: 40 },
   yTitleGap: { min: 0, max: 40 },
-  y2TitleGap: { min: 0, max: 40 },
   fontSize: { min: 8, max: 28 },
   /** A Compact Letter Display label's size, in px (Prism's CLD font size). */
   lettersSize: { min: 6, max: 36 },
@@ -618,7 +617,6 @@ export interface GraphOptions {
   // The space (px) between each axis title and its tick labels.
   xTitleGap: number;
   yTitleGap: number;
-  y2TitleGap: number;
   // Error bars, and the mean or median line drawn with them: thickness and cap width (px),
   // color (none: the series'), and whether they go both ways or only above (right).
   errorWidth: number;
@@ -743,7 +741,6 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
   lineDash: "solid",
   xTitleGap: 12,
   yTitleGap: 2,
-  y2TitleGap: 2,
   errorWidth: 1.5,
   errorCaps: 6,
   fitWidth: 1.5,
