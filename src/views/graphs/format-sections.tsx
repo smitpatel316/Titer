@@ -19,7 +19,7 @@ import {
 import { isSignificant, pStars } from "../../lib/format";
 import type { SummaryFormat } from "../../lib/summary-format";
 import { GRAPHS, variablePair } from ".";
-import { expandSigPairs, GROUPED_STARS, labelSize, lettersComparisons, lettersFit, ranOn, sigAnalysisIdsOf, sigPairKey, sigPairSelected, starsFit, type SigComparison } from "./significance-overlay";
+import { expandSigPairs, GROUPED_STARS, labelSize, lettersAutoSize, lettersComparisons, lettersFit, lettersMemberCount, ranOn, sigAnalysisIdsOf, sigPairKey, sigPairSelected, starsFit, type SigComparison } from "./significance-overlay";
 import { cutoffAsP, cutoffOfP, volcanoAxes, volcanoPair } from "./volcano";
 import { paletteOf } from "../../lib/palettes";
 import { MAX_BINS } from "../../lib/histogram";
@@ -846,7 +846,14 @@ function MultiSignificanceControls({
           <Stepper
             label="Label size (px)"
             help="The size of the stars, P values or letters."
-            value={options.sigSize ?? labelSize(options.fontSize, options.sigDisplay === "stars")}
+            value={
+              options.sigSize ??
+              (options.sigDisplay === "letters"
+                ? options.lettersFontAuto
+                  ? lettersAutoSize(lettersMemberCount(lettered))
+                  : (options.lettersSize ?? 14)
+                : labelSize(options.fontSize, options.sigDisplay === "stars"))
+            }
             {...GRAPH_LIMITS.sigSize}
             step={1}
             onChange={(sigSize) => set({ sigSize })}
@@ -958,7 +965,14 @@ function SignificanceControls({
           <Stepper
             label="Label size (px)"
             help="The size of the stars, P values or letters."
-            value={options.sigSize ?? labelSize(options.fontSize, options.sigDisplay === "stars")}
+            value={
+              options.sigSize ??
+              (options.sigDisplay === "letters"
+                ? options.lettersFontAuto
+                  ? lettersAutoSize(lettersMemberCount(lettersComparisons(comparisons ?? [])))
+                  : (options.lettersSize ?? 14)
+                : labelSize(options.fontSize, options.sigDisplay === "stars"))
+            }
             {...GRAPH_LIMITS.sigSize}
             step={1}
             onChange={(sigSize) => set({ sigSize })}

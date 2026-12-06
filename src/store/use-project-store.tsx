@@ -749,13 +749,29 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       for (const c of children) {
         const child = state.nodes[c];
         const o = child.graphOptions;
+        // Every analysis link re-points at the copied analysis (and the
+        // sigAnalysisIds array too) — the same remap `duplicateFamily`
+        // does — so the copy plots the copies' fits and stars, not the
+        // originals'. A link outside the copied family keeps pointing at
+        // the original, which still exists.
+        const next = o ? { ...o } : undefined;
+        if (next) {
+          const options = next as unknown as Record<string, unknown>;
+          for (const key of GRAPH_ANALYSIS_ID_KEYS) {
+            const v = options[key];
+            if (typeof v === "string") options[key] = copyOf(v);
+          }
+          if (Array.isArray(options.sigAnalysisIds)) {
+            options.sigAnalysisIds = (options.sigAnalysisIds as unknown[]).map((v) =>
+              typeof v === "string" ? copyOf(v) : v,
+            );
+          }
+        }
         nodes[action.copies[c]] = {
           ...child,
           id: action.copies[c],
           parentId: id,
-          ...(o && {
-            graphOptions: { ...o, sigAnalysisId: copyOf(o.sigAnalysisId), regAnalysisId: copyOf(o.regAnalysisId) },
-          }),
+          ...(next && { graphOptions: next }),
         };
       }
       return {

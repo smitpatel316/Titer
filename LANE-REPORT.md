@@ -9,7 +9,9 @@
   validate, editor, ELISA example) — not touched.
 - **Branch:** `fix/seq94-guidance-v1` off origin/main `46244181`
 - **Status:** implemented, verified (tsc clean, full `checks.ts`
-  1769/1769 green on Hatch). NOT merged. No Plane state changed.
+  1769/1769 green on Hatch). Merged to main via `5a0d86a0`
+  ("Staging: merge fix/seq94-guidance-v1 (2cc126c8) for 2.0.25").
+  No Plane state changed.
 
 ## Prior lane
 

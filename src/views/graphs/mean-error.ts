@@ -24,11 +24,11 @@ function build(
 ): GraphFigure {
   const shown =
     summary !== undefined && summary !== "replicates"
-      ? columns.filter((c) => c.name.slice(c.name.lastIndexOf(":") + 1) === "Mean")
+      ? columns.filter((c) => c.name.slice(c.name.lastIndexOf(":") + 1) === "Mean" || c.spread)
       : columns;
   const labels =
     summary !== undefined && summary !== "replicates"
-      ? shown.map((c) => c.name.slice(0, c.name.lastIndexOf(":")))
+      ? shown.map((c) => (c.spread ? c.name : c.name.slice(0, c.name.lastIndexOf(":"))))
       : shown.map((c) => c.name);
   const idx = shown.map((_, i) => i);
   const y = centers(shown, options.center, options.series);

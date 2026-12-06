@@ -323,7 +323,13 @@ import {
 import { resultCellBackgroundKey } from "../src/lib/cell-colors";
 import { flattenThreeWay, rowGroupBands } from "../src/stats/grouped/base";
 import { gridMenu } from "../src/views/tables/grid-menu";
-import { analysisOptionsForTable, analysisOptionsKey, analysisTypesOfferedForTable } from "../src/views/analyses";
+import {
+  ANALYSIS_OPTIONS_BY_TABLE,
+  META_ANALYSES,
+  analysisOptionsForTable,
+  analysisOptionsKey,
+  analysisTypesOfferedForTable,
+} from "../src/views/analyses";
 import { followTable, type TableMove } from "../src/store/references";
 import { isSummaryFormatValue, summaryFormatOf, summaryTableProblem } from "../src/lib/summary-format";
 import { tCrit95 } from "../src/lib/student-t";
@@ -493,8 +499,10 @@ import {
   labelSize,
   deriveComparisons,
   expandSigPairs,
+  lettersAutoSize,
   lettersComparisons,
   lettersFit,
+  lettersMemberCount,
   sigAnalysisIdsOf,
   sigPairKey,
   sigPairSelected,
@@ -9468,6 +9476,19 @@ check("the sidebar wires project search and sheet highlighting", () => {
   strictEqual(highlightStyle(undefined), null);
 });
 
+check("sweep 85: Edit ▸ Find reaches project search on the event the menu dispatches", () => {
+  // "helix:edit" was a rebrand leftover nothing dispatched: the menu emits
+  // "titer:edit", which the grid already listened to — so ⌘F always drove
+  // the grid's find and the sidebar search never heard it.
+  const search = readFileSync("src/components/project-search.tsx", "utf8");
+  ok(search.includes('addEventListener("titer:edit"'), "project search doesn't listen to the event the Edit menu dispatches");
+  ok(!search.includes("helix:edit"), "project search still listens to helix:edit, which nothing dispatches");
+  const menu = readFileSync("src/app-menu.ts", "utf8");
+  ok(menu.includes('CustomEvent<EditCommand>("titer:edit"'), "the Edit menu doesn't dispatch titer:edit");
+  // Ownership: while a table shows, the grid owns Find — the search yields.
+  ok(search.includes('activeNode?.type === "table"'), "project search doesn't yield Find to the grid while a table shows");
+});
+
 check("only the project is saved (no app state, no file path)", () => {
   const withState = { ...payload, filePath: "/Users/someone/secret.hlx", isDirty: true, activeNode: table };
   const file = JSON.parse(serializeProjectFile(withState));
@@ -10492,6 +10513,84 @@ check("seq 351: geometric mean center matches the hand-computed value", () => {
   ok(Math.abs(gm[0] - 4) < 1e-9, JSON.stringify(gm));
   deepStrictEqual(centers(cols, "mean"), [6.2]);
   deepStrictEqual(centers(cols, "median"), [4]);
+});
+
+check("sweep 85: a table of summaries graphs its typed SD/SEM, not a blank graph", () => {
+  // A table of summaries (Mean, SD, N per set) stores no `summaryFormat` —
+  // its format is its summary — so the builders must read it as one.
+  const sd = {
+    ...newGroupedTable(2, 3, ["Title"], "sd"),
+    rows: [
+      ["r1", "10", "2", "4", "20", "4", "9"],
+      ["r2", "12", "3", "4", "22", "6", "9"],
+    ],
+  };
+  strictEqual(summaryFormatOf(sd), "mean-sd-n");
+  const table = readTable(sd);
+  strictEqual(table.summary, "mean-sd-n");
+  const sets = table.sets;
+  // The sets collapse to one column each, the SD/N riding in `spread` —
+  // and the per-row stats read the typed error from there, as they do
+  // from named Mean/SD/N columns (A: mean 10, SD 2, N 4 → SEM 1).
+  deepStrictEqual(perRowSummaryStats(sets[0].columns, 2, "mean-sd-n", "sem"), {
+    center: [10, 12],
+    error: [1, 1.5],
+    errorMinus: null,
+  });
+  deepStrictEqual(perRowSummaryStats(sets[0].columns, 2, "mean-sd-n", "sd").error, [2, 3]);
+  deepStrictEqual(perRowSummaryStats(sets[1].columns, 2, "mean-sd-n", "sem").error, [4 / 3, 2]);
+  // SEM tables: the stored SEM converts to an SD via N (SEM 1, N 4 → SD 2).
+  const sem = {
+    ...newGroupedTable(1, 3, ["Title"], "sem"),
+    rows: [["r1", "10", "1", "4"]],
+  };
+  strictEqual(summaryFormatOf(sem), "mean-sem-n");
+  const semSets = readTable(sem).sets;
+  deepStrictEqual(perRowSummaryStats(semSets[0].columns, 1, "mean-sem-n", "sd"), {
+    center: [10],
+    error: [2],
+    errorMinus: null,
+  });
+  deepStrictEqual(perRowSummaryStats(semSets[0].columns, 1, "mean-sem-n", "sem").error, [1]);
+  // An XY table of summaries draws its points with the typed error.
+  const xy = {
+    ...newGroupedTable(1, 3, ["Title", "X"], "sd"),
+    rows: [
+      ["r1", "0", "10", "2", "4"],
+      ["r2", "1", "12", "3", "4"],
+    ],
+  };
+  const { x, ys } = splitXY(readTable(xy).columns);
+  deepStrictEqual(xyDrawn(x!, ys[0]!, { ...newGraphOptions("xy-scatter"), error: "sd" }, "mean-sd-n"), {
+    x: [0, 1],
+    y: [10, 12],
+    errors: [2, 3],
+  });
+  // And the Groups panel offers no format to pick while `summary` is set:
+  // the Sub-column format Select sits inside the `!data.summary` guard, so
+  // a table can no longer end up with `summary` set and a `summaryFormat`
+  // its collapsed columns can't satisfy (a graph that draws nothing).
+  const tableView = readFileSync("src/views/tables/table-view.tsx", "utf8");
+  ok(
+    /\{!data\.summary && \(\s*<>(?:(?!<\/>)[\s\S])*?Sub-column format/.test(tableView),
+    "the Sub-column format Select must sit inside the !data.summary guard",
+  );
+});
+
+check("sweep 85: summary descriptive statistics show N/Mean/SD/SEM and the 95% CI — no empty Sum row", () => {
+  // What `summaryDescriptives` returns for a table of summaries: the mean,
+  // SD, SEM and N as typed, the 95% CI — and no Sum, no median.
+  const result = {
+    testType: "descriptive-statistics",
+    stats: [],
+    groups: [{ name: "A", n: 4, mean: 10, sd: 2, sem: 1, median: null, ciLow: 6.81, ciHigh: 13.19 }],
+    notes: "",
+  } as unknown as AnalysisResult;
+  const html = renderToStaticMarkup(createElement(AnalysisResultsView, { result }));
+  for (const row of ["N", "Mean", "SD", "SEM", "95% CI of mean"])
+    ok(html.includes(`>${row}<`), `summary descriptives are missing the ${row} row`);
+  ok(html.includes("6.81 to 13.19"), "the computed 95% CI isn't shown");
+  ok(!html.includes(">Sum<"), "summary descriptives show an empty Sum row");
 });
 
 check("seq 351: geometric SD factor and geometric 95% CI match hand-computed values", () => {
@@ -23145,6 +23244,35 @@ check("seq 178: compactLetters assigns one letter per group when all pairs diffe
   strictEqual(overflow.get("G27"), "b1");
 });
 
+check("sweep 85: the Label size stepper's letters default is the drawn letters size", () => {
+  // Three groups, every pair compared: the letters span 3 members, so the
+  // automatic size is 14 — the size the overlay draws — not fontSize + 1.
+  const comparisons: SigComparison[] = [
+    { key: "a-b", group1: "A", group2: "B", p: 0.01 },
+    { key: "a-c", group1: "A", group2: "C", p: 0.4 },
+    { key: "b-c", group1: "B", group2: "C", p: 0.02 },
+  ];
+  strictEqual(lettersMemberCount(comparisons), 3);
+  strictEqual(lettersAutoSize(3), 14);
+  // Ten groups span 10 members: the automatic size drops to 10.
+  const ten = Array.from({ length: 10 }, (_, i) => `G${i}`);
+  const tenPairs = ten.flatMap((g, i) =>
+    ten.slice(i + 1).map((h) => ({ key: `${g}-${h}`, group1: g, group2: h, p: 0.01 })),
+  );
+  strictEqual(lettersMemberCount(tenPairs), 10);
+  strictEqual(lettersAutoSize(10), 10);
+  // And both Label size steppers show that size while letters are shown.
+  const sections = readFileSync("src/views/graphs/format-sections.tsx", "utf8");
+  ok(
+    sections.includes("lettersMemberCount(lettered)"),
+    "the multi-analysis Label size stepper doesn't default to the letters size",
+  );
+  ok(
+    sections.includes("lettersMemberCount(lettersComparisons(comparisons ?? []))"),
+    "the single-analysis Label size stepper doesn't default to the letters size",
+  );
+});
+
 // seq 178: the defaults reproduce today's rendering — above the data,
 // horizontal, lowercase, system font, 14 px, INK — so existing files and
 // the old pins keep their letters.
@@ -30133,6 +30261,109 @@ check("seq 216 remainder (b): the export layout takes a transparent-background o
   for (const format of ["jpeg", "bmp"] as const) {
     deepStrictEqual(exportLayout(white, format, true), white, `${format} stays white — it has no transparency`);
   }
+});
+
+// ── Sweep 85: transparent TIFF / raster PDF / SVG stamp ──────────────────
+// (1) A transparent TIFF kept no alpha: tiffEncode always composited onto
+// white, though the dialog and MCP offer a transparent TIFF. (2) A
+// raster-PDF fallback dropped a requested transparent background the same
+// way, while the vector PDF honoured it. (3) MCP and script SVG exports
+// returned the SVG without the Titer Software stamp the dialog path
+// applies. Each check below fails on the 4e6b6541 base and passes with
+// the lane.
+
+check("sweep 85: a transparent TIFF keeps its alpha channel (RGBA + ExtraSamples)", () => {
+  const img = decodePng(new Uint8Array(readFileSync("tests/testdata/seq216-real.png", null)));
+  const tiff = tiffEncode(img, 300, "color", "24bit", true);
+  const { tags, view } = readTiffTags(tiff);
+  strictEqual(tags.get(262)?.value, 2, "Photometric: RGB");
+  strictEqual(tags.get(277)?.value, 4, "4 samples per pixel");
+  strictEqual(tags.get(258)?.count, 4, "4 BitsPerSample entries");
+  const bpsAt = tags.get(258)!.value;
+  deepStrictEqual(
+    [0, 1, 2, 3].map((i) => view.getUint16(bpsAt + i * 2, true)),
+    [8, 8, 8, 8],
+    "8 bits per sample, alpha included",
+  );
+  strictEqual(tags.get(338)?.type, 3, "ExtraSamples is a SHORT");
+  strictEqual(tags.get(338)?.count, 1, "one ExtraSample");
+  strictEqual(tags.get(338)?.value, 1, "1 = unassociated alpha");
+  // The strip unpacks to the fixture's exact RGBA — the alpha survives,
+  // not a composite onto white.
+  const strip = tiff.subarray(tags.get(273)!.value, tags.get(273)!.value + tags.get(279)!.value);
+  deepStrictEqual(new Uint8Array(unpackPackBits(strip)), seq216RealRgba, "the strip is the raw RGBA");
+  // Control: without the flag the same image flattens onto white.
+  const white = tiffEncode(img, 300, "color", "24bit");
+  const whiteTags = readTiffTags(white).tags;
+  strictEqual(whiteTags.get(277)?.value, 3, "opaque TIFF: 3 samples per pixel");
+  ok(!whiteTags.has(338), "opaque TIFF: no ExtraSamples");
+  const whiteStrip = white.subarray(whiteTags.get(273)!.value, whiteTags.get(273)!.value + whiteTags.get(279)!.value);
+  deepStrictEqual(new Uint8Array(unpackPackBits(whiteStrip)), seq216RealRgb, "opaque TIFF: the strip is the composite");
+});
+
+check("sweep 85: a transparent raster PDF keeps its alpha as an SMask", () => {
+  const img = decodePng(new Uint8Array(readFileSync("tests/testdata/seq216-real.png", null)));
+  const pdf = pdfEncode(img, 96, "color", true);
+  const text = new TextDecoder().decode(pdf);
+  ok(text.startsWith("%PDF-1.4"), text.slice(0, 20));
+  ok(/\/SMask \d+ 0 R/.test(text), "the image names its soft mask");
+  ok(text.includes("/ColorSpace /DeviceGray"), "the mask is a grayscale image");
+  // Every stream, in file order: image, content, mask — the same
+  // byte-level scan pdfContentBytes uses (one stream per "stream" line).
+  // Delimit on "\nstream\n", not bare "stream\n": the latter also matches
+  // the tail of every "endstream" and invents a spurious 4th stream.
+  const streams: Uint8Array[] = [];
+  const find = (needle: string, from = 0) => {
+    const nb = new TextEncoder().encode(needle);
+    outer: for (let i = from; i + nb.length <= pdf.length; i++) {
+      for (let j = 0; j < nb.length; j++) if (pdf[i + j] !== nb[j]) continue outer;
+      return i;
+    }
+    return -1;
+  };
+  let at = 0;
+  for (;;) {
+    const head = find("\nstream\n", at);
+    if (head < 0) break;
+    const start = head + "\nstream\n".length;
+    const end = find("\nendstream", start);
+    ok(end > start, "each stream is delimited");
+    streams.push(pdf.subarray(start, end));
+    at = end + "\nendstream".length;
+  }
+  strictEqual(streams.length, 3, "image + content + mask streams");
+  const rawRgb = new Uint8Array((seq216RealRgba.length / 4) * 3);
+  const alpha = new Uint8Array(seq216RealRgba.length / 4);
+  for (let p = 0; p < seq216RealRgba.length / 4; p++) {
+    rawRgb[p * 3] = seq216RealRgba[p * 4]!;
+    rawRgb[p * 3 + 1] = seq216RealRgba[p * 4 + 1]!;
+    rawRgb[p * 3 + 2] = seq216RealRgba[p * 4 + 2]!;
+    alpha[p] = seq216RealRgba[p * 4 + 3]!;
+  }
+  deepStrictEqual(new Uint8Array(inflateSync(streams[0]!)), rawRgb, "the image stream is the raw RGB, not composited");
+  deepStrictEqual(new Uint8Array(inflateSync(streams[2]!)), alpha, "the mask stream is the alpha channel");
+  // Control: without the flag the same image flattens onto white, no mask.
+  const white = pdfEncode(img, 96, "color");
+  ok(!new TextDecoder().decode(white).includes("/SMask"), "opaque PDF: no soft mask");
+  // A fully opaque image is byte-identical with the flag on or off.
+  deepStrictEqual(
+    pdfEncode({ width: 4, height: 3, rgba: fixtureRgba }, 96, "color", true),
+    pdfEncode({ width: 4, height: 3, rgba: fixtureRgba }, 96, "color"),
+    "opaque image: the flag changes nothing",
+  );
+});
+
+check("sweep 85: MCP and script SVG exports carry the Titer Software stamp", () => {
+  const mcp = readFileSync("src/store/mcp-export.ts", "utf8");
+  ok(
+    mcp.includes("svgStamped(normalizePlotlySvg(await image.text()))"),
+    "the MCP SVG export must stamp the SVG it returns",
+  );
+  const script = readFileSync("src/views/graphs/script-graph-export.ts", "utf8");
+  ok(
+    script.includes("svgStamped(normalizePlotlySvg(await (await fetch(url)).text()))"),
+    "the script SVG export must stamp the SVG it returns",
+  );
 });
 
 check("seq 216 remainder (b): svgToEps/svgToPdf drop the full-canvas background rect on request, and keep it otherwise", () => {
@@ -40775,7 +41006,14 @@ check("a paused channel manifest disables updates", () => {
 // site, and GitHub release after a cut. Pre-fix FAIL: src/lib/release-verify.ts
 // did not exist, so these pins failed to import at all.
 // Fixtures replay the live 2.0.22 state, verbatim where it matters
-// (manifest shas/sizes, card filenames/shas, GitHub asset sizes).
+// (manifest shas/sizes, GitHub asset sizes). The site fixture replays
+// the SIMPLIFIED page (Dec 4, 670bb9f6) at 2.0.22 versions: an
+// `article.download-card` per platform (h3 label + "Download for …"
+// button whose href names the file), a `section-intro` naming only
+// the cut version with a release-notes link, and the pinned Intel
+// build in the install note. Per-file shas are NOT on the page
+// (site/README.md) — they live on the release page the intro links —
+// so the fixture carries none, and neither does the verifier check any.
 const seq187Manifest: ChannelManifest = {
   version: "2.0.22",
   build: 48,
@@ -40825,12 +41063,27 @@ const seq187Expected: ReleaseExpectation = {
   linuxVersion: "2.0.21",
   intelMacVersion: "1.2.0",
   previousVersion: "2.0.21",
-  assetSha: {
-    "Titer-2.0.22.zip": "3010aeccc923892559e0249c5d640688f58ee578d281ec0e8a475f9a7790fe0f",
-    "Titer-2.0.22-aarch64.dmg": "e117523cf3d32bc3fd5d05ee35f3831684b7fe10e24ab3f3bac5845400943779",
-  },
 };
 const seq187SiteHtml = [
+  '<section id="download" aria-labelledby="download-title">',
+  '<h2 id="download-title">Download Titer</h2>',
+  '<p class="section-intro">',
+  "Version 2.0.22 ·",
+  '<a href="https://github.com/smitpatel316/Titer/releases/tag/v2.0.22">Release notes and checksums</a>',
+  "</p>",
+  '<div class="downloads">',
+  '<article class="download-card"><h3>Mac</h3><p>Apple silicon (M1 or newer)<br />macOS 13.3 or later</p><a class="button" href="https://github.com/smitpatel316/Titer/releases/download/v2.0.22/Titer-2.0.22-aarch64.dmg">Download for Mac</a></article>',
+  '<article class="download-card"><h3>Windows</h3><p>Windows 10 or later<br />64-bit installer</p><a class="button" href="https://github.com/smitpatel316/Titer/releases/download/v2.0.22/Titer-2.0.22-windows-x64.exe">Download for Windows</a></article>',
+  '<article class="download-card"><h3>Linux</h3><p>Ubuntu 22.04 or later<br />AppImage</p><a class="button" href="https://github.com/smitpatel316/Titer/releases/download/v2.0.21/Titer-2.0.21-linux.AppImage">Download for Linux</a></article>',
+  "</div>",
+  '<div class="install-note"><p>Using an Intel Mac? <a href="https://github.com/smitpatel316/Titer/releases/download/v1.2.0/Titer-1.2.0-x64.dmg">Download the last Intel release (1.2.0)</a>.</p></div>',
+  "</section>",
+].join("\n");
+// The PRE-simplification page shape (hero-meta / section-lede /
+// dl-card with filenames + shas). The rewritten verifier must reject
+// it: the old anchors no longer exist on the live site, so a verifier
+// that still accepted this shape would be checking a page nobody ships.
+const seq187OldSiteHtml = [
   '<p class="hero-meta">Mac 2.0.22 · Linux 2.0.21 · Windows 2.0.22 · released December 4, 2026</p>',
   '<p class="section-lede">The current release is <strong>v2.0.22 for Mac</strong> (Apple silicon) and <strong>v2.0.21 for Linux</strong> and <strong>v2.0.22 for Windows</strong>. Intel Macs are served by the last Intel build, <strong>v1.2.0</strong>.</p>',
   '<article class="dl-card" data-arch="arm"><div class="dl-os">Mac — Apple Silicon</div><p class="dl-file">Titer-2.0.22-aarch64.dmg</p><div class="dl-btn"><a href="https://github.com/smitpatel316/Titer/releases/download/v2.0.22/Titer-2.0.22-aarch64.dmg">Download .dmg</a></div><div class="sha"><code>e117523cf3d32bc3fd5d05ee35f3831684b7fe10e24ab3f3bac5845400943779</code></div></article>',
@@ -40889,26 +41142,31 @@ check("release-verify: site cards must show the right version per platform, with
   // shipped it: the stale reference 2.0.22's manual check caught by eye.
   const linuxStale = seq187SiteHtml.replaceAll("Titer-2.0.21-linux.AppImage", "Titer-2.0.22-linux.AppImage").replaceAll("v2.0.21/Titer-2.0.22-linux", "v2.0.22/Titer-2.0.22-linux");
   ok(verifySiteCards(linuxStale, seq187Expected).some((i) => i.includes("Linux")), "a Linux card on the unshipped version must be flagged");
-  // Hero meta disagreeing with the cards.
-  const heroStale = seq187SiteHtml.replace("Linux 2.0.21", "Linux 2.0.22");
-  ok(verifySiteCards(heroStale, seq187Expected).some((i) => i.includes("hero")), "a hero line naming the wrong Linux version must be flagged");
+  // The download intro naming the wrong cut version.
+  const introStale = seq187SiteHtml.replace("Version 2.0.22", "Version 2.0.21");
+  ok(verifySiteCards(introStale, seq187Expected).some((i) => i.includes("intro")), "a download intro naming the wrong version must be flagged");
+  // The release-notes link pointing at the wrong tag: the shas live
+  // there, so a wrong tag is a wrong sha cross-check.
+  const notesStale = seq187SiteHtml.replace("releases/tag/v2.0.22", "releases/tag/v2.0.21");
+  ok(verifySiteCards(notesStale, seq187Expected).some((i) => i.includes("release-notes")), "a release-notes link to the wrong tag must be flagged");
+  // The Intel note linking a build that is not the pinned last one.
+  const intelStale = seq187SiteHtml.replace("v1.2.0/Titer-1.2.0-x64.dmg", "v1.1.0/Titer-1.1.0-x64.dmg");
+  ok(verifySiteCards(intelStale, seq187Expected).some((i) => i.includes("Intel")), "an Intel link that is not the pinned build must be flagged");
   // A download link to an older release's artifact: stale, even though
-  // the card filename itself is right.
+  // the card label itself is right.
   const oldLink = seq187SiteHtml.replace(
     "https://github.com/smitpatel316/Titer/releases/download/v2.0.22/Titer-2.0.22-aarch64.dmg",
     "https://github.com/smitpatel316/Titer/releases/download/v2.0.20/Titer-2.0.20-aarch64.dmg",
   );
   ok(verifySiteCards(oldLink, seq187Expected).some((i) => i.includes("2.0.20")), "a download link to an older release must be flagged");
-  // A card whose displayed sha disagrees with the manifest's sha for
-  // that file: the site and the channel must agree.
-  const shaMismatch = seq187SiteHtml.replace(
-    "e117523cf3d32bc3fd5d05ee35f3831684b7fe10e24ab3f3bac5845400943779",
-    "0000000000000000000000000000000000000000000000000000000000000000",
-  );
-  ok(verifySiteCards(shaMismatch, seq187Expected).some((i) => i.includes("sha256")), "a card sha that disagrees with the manifest must be flagged");
   // A "Coming soon" placeholder where a download should be.
-  const comingSoon = seq187SiteHtml.replace("Titer-2.0.22-windows-x64.exe", "Coming soon");
+  const comingSoon = seq187SiteHtml.replace("Download for Windows", "Coming soon");
   ok(verifySiteCards(comingSoon, seq187Expected).some((i) => i.includes("Coming soon")), "a placeholder where a download belongs must be flagged");
+  // The pre-simplification page shape must no longer verify: its
+  // anchors (hero-meta / section-lede / dl-card) do not exist on the
+  // live site, so a clean result here would mean the verifier is
+  // checking a page nobody ships (sweep 85).
+  ok(verifySiteCards(seq187OldSiteHtml, seq187Expected).length > 0, "the pre-simplification page shape must not verify");
 });
 
 check("release-verify: the GitHub release must exist with the expected assets", () => {
@@ -66765,41 +67023,41 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.0.25", "2.0.24", "2.0.23"],
+    ["2.0.26", "2.0.25", "2.0.24"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.0.25", "2.0.24", "2.0.23"],
+    ["2.0.26", "2.0.25", "2.0.24"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.0.25", "2.0.24", "2.0.23"],
+    ["2.0.26", "2.0.25", "2.0.24"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.0.25", "2.0.24", "2.0.23"],
+    ["2.0.26", "2.0.25", "2.0.24"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.0.25", "2.0.24", "2.0.23"],
+    ["2.0.26", "2.0.25", "2.0.24"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.25", "2.0.24", "2.0.23"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.25", "2.0.24", "2.0.23"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.25", "2.0.24", "2.0.23"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.25", "2.0.24", "2.0.23"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.25", "2.0.24", "2.0.23"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.25", "2.0.24", "2.0.23"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.25", "2.0.24", "2.0.23"], "prev 2.0.12 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.25")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.25"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.26", "2.0.25", "2.0.24"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.26", "2.0.25", "2.0.24"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.26", "2.0.25", "2.0.24"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.26", "2.0.25", "2.0.24"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.26", "2.0.25", "2.0.24"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.26", "2.0.25", "2.0.24"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.26", "2.0.25", "2.0.24"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.26")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.26"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.0.25"],
+    ["2.0.26"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -71348,8 +71606,11 @@ class MockAiTransport implements AiChatTransport {
     return { models: [model ?? `${provider}-mock`], endpoint: endpoint ?? null, model: model ?? null, toolsModels: this.toolsModelsResult };
   }
 
+  disconnectThrows = false;
+
   async disconnectHosted(provider: HostedAiProviderId): Promise<void> {
     this.calls.push(`disconnect:${provider}`);
+    if (this.disconnectThrows) throw new Error("could not remove the saved connection");
   }
 
   restoreResult: HostedRestore | null = null;
@@ -71374,15 +71635,22 @@ class MockAiTransport implements AiChatTransport {
       .map((thread) => ({ ...thread, messages: [...thread.messages] }));
   }
 
-  async saveThread(thread: AiChatThread): Promise<void> {
+  async saveThread(thread: AiChatThread): Promise<boolean> {
     this.calls.push(`save-thread:${thread.id}`);
     this.storedThreads = this.storedThreads.filter((stored) => stored.id !== thread.id);
     this.storedThreads.push({ ...thread, messages: [...thread.messages] });
+    return true;
   }
 
-  async deleteThread(id: string): Promise<void> {
+  /** Sweep-85: the backend reports whether the on-disk delete landed.
+   *  A `false` leaves the stored thread in place, like the real file. */
+  deleteResult = true;
+
+  async deleteThread(id: string): Promise<boolean> {
     this.calls.push(`delete-thread:${id}`);
+    if (!this.deleteResult) return false;
     this.storedThreads = this.storedThreads.filter((thread) => thread.id !== id);
+    return true;
   }
 
   async setHostedConsent(allowed: boolean): Promise<void> {
@@ -72069,6 +72337,100 @@ check("2.0.20 chat tools: a stopped reply keeps its completed tool calls", async
   strictEqual(snap.messages[1].stopped, true);
   strictEqual(snap.messages[1].toolCalls?.length, 1);
   strictEqual(snap.messages[1].toolCalls?.[0].status, "done");
+});
+
+// Sweep-85: a failed turn's error banner must not survive Disconnect
+// (or a provider switch, which disconnects first). The disconnect
+// failure itself can still set its own error afterwards.
+check("sweep-85 ai-chat: disconnect clears a stale error banner; a failed disconnect still reports its own error", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectHostedMock(transport);
+  transport.chatBehavior = "error";
+  await session.send("Summarize this.");
+  ok(session.getSnapshot().error !== null, "the failed turn must set an error first");
+  session.disconnect();
+  strictEqual(session.getSnapshot().error, null);
+  // A disconnect whose backend removal fails reports that failure,
+  // not the stale turn error.
+  const failing = new MockAiTransport();
+  failing.disconnectThrows = true;
+  const failingSession = await connectHostedMock(failing);
+  failing.chatBehavior = "error";
+  await failingSession.send("Summarize this.");
+  ok(failingSession.getSnapshot().error !== null, "the failed turn must set an error first");
+  failingSession.disconnect();
+  strictEqual(failingSession.getSnapshot().error, null);
+  await flushSaves();
+  strictEqual(failingSession.getSnapshot().error, "Could not remove the saved connection.");
+});
+
+// Sweep-85: Regenerate must not drop the last reply before checking
+// the turn can run — a disconnected Regenerate lost the reply and
+// only an error was left; a later reconnect + send persisted the
+// thread without it.
+check("sweep-85 ai-chat: a disconnected Regenerate keeps the last reply and only reports the error", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  await session.send("Hello");
+  strictEqual(session.getSnapshot().messages.length, 2);
+  // A connected Regenerate still re-runs the turn in place.
+  await session.reload();
+  strictEqual(session.getSnapshot().messages.length, 2);
+  strictEqual(session.getSnapshot().messages[1].content, "Hello there");
+  session.disconnect();
+  await session.reload();
+  const snap = session.getSnapshot();
+  strictEqual(snap.messages.length, 2);
+  strictEqual(snap.messages[1].content, "Hello there");
+  ok(snap.error !== null, "the not-ready reload must still report why it cannot run");
+});
+
+// Sweep-85: a tool call left mid-flight (gated, awaiting confirmation)
+// must not come back with dead Run/Cancel buttons on a restored
+// thread — the stop persists it as a terminal error instead.
+check("sweep-85 ai-chat: a gated tool call stopped mid-flight restores as an error, not dead Run/Cancel buttons", async () => {
+  const transport = new MockAiTransport();
+  transport.chatBehavior = "never";
+  const session = await connectMock(transport);
+  await session.send("What tables do I have?");
+  const events = transport.capturedEvents!;
+  events.onToolCall({ id: "call-1", name: "titer_list_tables", summary: "List tables" });
+  events.onToolConfirm({ id: "call-1", name: "titer_list_tables", summary: "List tables", args: "{}" });
+  strictEqual(session.getSnapshot().messages[1].toolCalls?.[0].status, "awaiting-confirmation");
+  session.stop();
+  events.onCancelled();
+  strictEqual(session.getSnapshot().messages[1].toolCalls?.[0].status, "error");
+  await flushSaves();
+  const stored = transport.storedThreads[0];
+  ok(stored, "the stopped turn must persist its thread");
+  strictEqual(stored.messages[1].toolCalls?.[0].status, "error");
+  strictEqual(stored.messages[1].toolCalls?.[0].resultSummary, "Stopped");
+  // A fresh session restoring that thread shows the same terminal row.
+  const restored = mockAiSession(transport);
+  await restored.loadThreads();
+  strictEqual(restored.getSnapshot().messages[1].toolCalls?.[0].status, "error");
+  strictEqual(restored.getSnapshot().messages[1].toolCalls?.[0].resultSummary, "Stopped");
+});
+
+// Sweep-85: the transport reports whether the on-disk delete landed;
+// a failed delete keeps the thread in the list instead of letting it
+// silently resurrect on the next load.
+check("sweep-85 ai-chat: a failed thread delete keeps the thread listed; a successful one removes it", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  await session.send("Hello");
+  await flushSaves();
+  const id = session.getSnapshot().activeThreadId!;
+  ok(session.getSnapshot().threads.some((t) => t.id === id), "the sent turn must list its thread");
+  transport.deleteResult = false;
+  await session.deleteThread(id);
+  ok(session.getSnapshot().threads.some((t) => t.id === id), "a failed delete must keep the thread listed");
+  strictEqual(session.getSnapshot().activeThreadId, id);
+  ok(transport.storedThreads.some((t) => t.id === id), "a failed delete must keep the stored thread");
+  transport.deleteResult = true;
+  await session.deleteThread(id);
+  ok(!session.getSnapshot().threads.some((t) => t.id === id), "a successful delete must remove the thread");
+  ok(!transport.storedThreads.some((t) => t.id === id), "a successful delete must remove the stored thread");
 });
 
 // 2.0.20 chat tools: tool support is gated per model, never assumed.
@@ -74098,6 +74460,10 @@ check("a 4PL fit on a table of summaries equals the same fit on the values (1.1.
   // Finding outliers needs the values themselves: a table of summaries refuses ROUT.
   const rout = await runAnalysis("nonlinear-regression", summaries, { ...params, rout: true });
   ok("error" in rout && rout.error.includes("values themselves"), `ROUT on summaries must refuse, got ${JSON.stringify(rout)}`);
+  // A log-Y curve fits log(Y) while the summaries' scatter is on the raw Y
+  // scale — the fit would mix scales in its sums of squares, so it refuses.
+  const logY = await runAnalysis("nonlinear-regression", summaries, { model: "semilog-y-log" });
+  ok("error" in logY && logY.error.includes("log-Y"), `log-Y on summaries must refuse, got ${JSON.stringify(logY)}`);
 });
 
 // Helix 1.1.3: Paste Transposed writes what was copied turned over.
@@ -74132,6 +74498,20 @@ check("an axis titled by default shows its title until it is deleted (1.1.3)", (
   });
 });
 
+check("sweep 85: typing an axis title in Format ▸ Text restores a title deleted on the plot", () => {
+  // The panel's Text rows used to store the label only, leaving `noTitles`
+  // set — the graph stayed untitled. They now go through `withTitle`, the
+  // same call the on-plot title typing makes — X, Y and Right Y alike.
+  const panel = readFileSync("src/views/graphs/format-panel.tsx", "utf8");
+  ok(panel.includes("withTitle(options, keyOf(shown), label)"), "the X/Y title rows don't clear noTitles when a title is typed");
+  ok(panel.includes('withTitle(options, "y2", y2Label)'), "the Right Y title row doesn't clear noTitles when a title is typed");
+  // The behavior itself: a deleted title comes back when typed.
+  const options = newGraphOptions("xy-scatter");
+  deepStrictEqual(withTitle({ ...options, noTitles: ["x"] }, "x", "Dose"), { xLabel: "Dose", noTitles: undefined });
+  const deleted = { ...options, noTitles: ["x"] };
+  strictEqual(titleOf({ ...deleted, ...withTitle(deleted, "x", "Dose") }, "x", ""), "Dose");
+});
+
 // Helix 1.1.3: one search for the whole project finds a node by its name, note or cell.
 check("one search finds a node by its name, note or cell (1.1.3)", () => {
   const nodes = {
@@ -74155,6 +74535,31 @@ check("one search finds a node by its name, note or cell (1.1.3)", () => {
     searchAll(figures, ["t1", "a1", "g1", "f1"], "#f").map((h) => h.nodeId),
     ["f1"],
   );
+});
+
+check("sweep 85: project search finds samples, info sheets and orphaned items — not just tables and figures", () => {
+  // The search engine covers any item once listed; the sidebar's order is
+  // what lists them — every item the sidebar shows, in its order.
+  const nodes = {
+    s1: { id: "s1", type: "sample", name: "Donor PBMC", parentId: null },
+    fg1: { id: "fg1", type: "graph", name: "CD4 plot", parentId: "s1" },
+    i1: { id: "i1", type: "info", name: "Protocol notes", parentId: null, notes: "staining day" },
+    o1: { id: "o1", type: "analysis", name: "Old t test", parentId: null, orphaned: true },
+  } as unknown as Record<string, ProjectNode>;
+  ok(searchAll(nodes, ["s1"], "PBMC").some((h) => h.nodeId === "s1" && h.where === "Name"));
+  ok(searchAll(nodes, ["s1", "fg1"], "CD4").some((h) => h.nodeId === "fg1"));
+  ok(searchAll(nodes, ["i1"], "Protocol").some((h) => h.nodeId === "i1" && h.where === "Name"));
+  ok(searchAll(nodes, ["i1"], "staining").some((h) => h.nodeId === "i1" && h.where === "Note"));
+  ok(searchAll(nodes, ["o1"], "Old t test").some((h) => h.nodeId === "o1" && h.where === "Name"));
+  // And the sidebar search actually lists them: its order and its results
+  // render every section the sidebar shows.
+  const search = readFileSync("src/components/project-search.tsx", "utf8");
+  ok(search.includes("samples.flatMap((s) => [s.id, ...s.children.map((c) => c.id)])"), "the search order leaves samples out");
+  ok(search.includes("infos.map((i) => i.id)"), "the search order leaves info sheets out");
+  ok(search.includes("orphaned.map((o) => o.id)"), "the search order leaves orphaned analyses out");
+  ok(search.includes("{samples.flatMap((sample) => {"), "the results don't render the samples section");
+  ok(search.includes("{infos.flatMap((info) =>"), "the results don't render the info sheets section");
+  ok(search.includes("{orphaned.flatMap((orphan) =>"), "the results don't render the orphaned section");
 });
 
 // Helix 1.1.3: Duplicate a table (with its analyses and graphs), an analysis or a graph.
@@ -74189,6 +74594,116 @@ check("Duplicate copies a table with its analyses and graphs, rewired to the cop
   strictEqual(again.nodes.t3?.name, "Cell viability copy 2");
 });
 
+// Sweep 85: Duplicate Table re-points a copied graph's EVERY analysis link
+// at the copied analyses — all twelve keys plus the sigAnalysisIds array —
+// the same remap `duplicateFamily` does. Before the fix only sigAnalysisId
+// and regAnalysisId moved, so a copied graph plotted the ORIGINAL table's
+// fits and stars for every other analysis kind.
+check("sweep 85: Duplicate re-points a copied graph's every analysis link at the copied analyses", () => {
+  let s = makeInitialState();
+  const t1 = s.rootOrder[0];
+  // A second table with its own analysis: a link to it is outside the
+  // duplicated family, so the copy must keep pointing at the original.
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "tx",
+      type: "table",
+      name: "Table 2",
+      parentId: null,
+      tableType: "column",
+      data: JSON.parse(JSON.stringify(s.nodes[t1].data)),
+    },
+  });
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "ax",
+      type: "analysis",
+      name: "Descriptive statistics",
+      parentId: "tx",
+      analysisType: "descriptive-statistics",
+      analysisParams: { columns: ["Y1"] } as AnalysisParams,
+    },
+  });
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "a1",
+      type: "analysis",
+      name: "Linear regression",
+      parentId: t1,
+      analysisType: "descriptive-statistics",
+      analysisParams: { columns: ["Y1"] } as AnalysisParams,
+    },
+  });
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "a2",
+      type: "analysis",
+      name: "t test",
+      parentId: t1,
+      analysisType: "descriptive-statistics",
+      analysisParams: { columns: ["Y1"] } as AnalysisParams,
+    },
+  });
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "g1",
+      type: "graph",
+      name: "XY scatter",
+      parentId: t1,
+      graphType: "individual",
+      graphOptions: {
+        ...newGraphOptions("individual"),
+        regAnalysisId: "a1",
+        sigAnalysisId: "a2",
+        sigAnalysisIds: ["a1", "a2"],
+        demingAnalysisId: "a1",
+        coxAnalysisId: "ax",
+        ttestAnalysisId: "a2",
+        poissonAnalysisId: "a1",
+        mlrAnalysisId: "a2",
+        pcaAnalysisId: "a1",
+        smoothAnalysisId: "a2",
+        kmeansAnalysisId: "a1",
+        hclustAnalysisId: "a2",
+        monteCarloAnalysisId: "a1",
+      },
+    },
+  });
+  const duplicated = reducer(s, {
+    type: "duplicate",
+    id: t1,
+    copies: { [t1]: "t1c", a1: "a1c", a2: "a2c", g1: "g1c" },
+  });
+  const copyId = duplicated.rootOrder[1];
+  const [copyA1, copyA2, copyG] = duplicated.childOrder[copyId].map((id) => duplicated.nodes[id]);
+  ok(copyA1.id !== "a1" && copyA2.id !== "a2" && copyG.id !== "g1", "the children get fresh ids");
+  const opts = copyG.graphOptions!;
+  // Every sibling link re-points at the cloned analysis, never the original.
+  strictEqual(opts.regAnalysisId, copyA1.id);
+  strictEqual(opts.sigAnalysisId, copyA2.id);
+  deepStrictEqual(opts.sigAnalysisIds, [copyA1.id, copyA2.id]);
+  strictEqual(opts.demingAnalysisId, copyA1.id);
+  strictEqual(opts.ttestAnalysisId, copyA2.id);
+  strictEqual(opts.poissonAnalysisId, copyA1.id);
+  strictEqual(opts.mlrAnalysisId, copyA2.id);
+  strictEqual(opts.pcaAnalysisId, copyA1.id);
+  strictEqual(opts.smoothAnalysisId, copyA2.id);
+  strictEqual(opts.kmeansAnalysisId, copyA1.id);
+  strictEqual(opts.hclustAnalysisId, copyA2.id);
+  strictEqual(opts.monteCarloAnalysisId, copyA1.id);
+  // A link outside the family was not cloned: it keeps pointing at the
+  // original analysis, which still exists — exactly as Clone Graph does.
+  strictEqual(opts.coxAnalysisId, "ax");
+  // The source family is untouched, links included.
+  strictEqual(s.nodes.g1.graphOptions?.regAnalysisId, "a1");
+  strictEqual(s.nodes.g1.graphOptions?.coxAnalysisId, "ax");
+  deepStrictEqual(s.nodes.g1.graphOptions?.sigAnalysisIds, ["a1", "a2"]);
+});
 
 // Helix 1.1.3: equal values stand side by side, centered; the others keep their jitter.
 check("equal values stand side by side, centered; the others keep their jitter (1.1.3)", () => {
@@ -74391,6 +74906,70 @@ check("guidance v1 (seq 94): advisor recommendations + conclusion gaps", () => {
       !["anova", "compare-two-groups", "one-sample-t", "kruskal-wallis", "linear-regression"].includes(r.analysis),
       `categorical outcome must never recommend a means test (got ${r.analysis})`,
     );
+  // Predict + a categorical outcome with more than two categories has no
+  // regression in Titer — it must return no recommendation, never OLS on
+  // category codes; a yes/no outcome still gets logistic regression.
+  strictEqual(
+    recommendTests({ goal: "predict", outcome: "categorical", binaryOutcome: false }).length,
+    0,
+    "predict + categorical (non-binary): no recommendation, not linear regression",
+  );
+  strictEqual(
+    recommendTests({ goal: "predict", outcome: "categorical" }).length,
+    0,
+    "predict + categorical (binaryOutcome unanswered): no recommendation",
+  );
+  strictEqual(
+    primary({ goal: "predict", outcome: "categorical", binaryOutcome: true }),
+    "simple-logistic-regression",
+    "predict + categorical + yes/no: logistic regression",
+  );
+  // Counts per sample are measurements, not contingency-table cells:
+  // compare + count goes to the means/rank path, never chi-square.
+  strictEqual(
+    primary({ goal: "compare", outcome: "count", groups: 2, design: "independent", distribution: "gaussian" }),
+    "compare-two-groups",
+    "compare counts per sample, two groups: t test, not chi-square",
+  );
+  const countMany = recommendTests({ goal: "compare", outcome: "count", groups: "many", design: "independent" });
+  for (const r of countMany)
+    ok(
+      !["chi-square", "chi-square-gof", "binomial-test", "mcnemar"].includes(r.analysis),
+      `per-sample counts must never get a contingency test (got ${r.analysis})`,
+    );
+  // Repeated measures with 2 or 3 factors keeps the two-/three-way pick
+  // but names the repeated-measures design and sphericity, not
+  // independent cells.
+  const rm2 = primaryOf({
+    goal: "compare",
+    outcome: "continuous",
+    groups: "many",
+    factors: 2,
+    design: "repeated",
+    distribution: "gaussian",
+  });
+  strictEqual(rm2?.analysis, "two-way-anova", "repeated + two factors: still two-way ANOVA");
+  ok(
+    (rm2?.caveats ?? []).some((c) => c.includes("repeated-measures") && c.includes("sphericity")),
+    "repeated + two factors: the caveat names the repeated-measures design and sphericity",
+  );
+  ok(
+    !(rm2?.caveats ?? []).some((c) => c.includes("similar SDs across cells")),
+    "repeated + two factors: no independent-cells SDs caveat",
+  );
+  const rm3 = primaryOf({
+    goal: "compare",
+    outcome: "continuous",
+    groups: "many",
+    factors: 3,
+    design: "repeated",
+    distribution: "gaussian",
+  });
+  strictEqual(rm3?.analysis, "three-way-anova", "repeated + three factors: still three-way ANOVA");
+  ok(
+    (rm3?.caveats ?? []).some((c) => c.includes("repeated-measures") && c.includes("sphericity")),
+    "repeated + three factors: the caveat names the repeated-measures design and sphericity",
+  );
   const paired = recommendTests({ goal: "compare", outcome: "continuous", groups: 2, design: "paired", distribution: "gaussian" });
   ok(
     paired[0]?.why.includes("pair") || paired[0]?.why.includes("match"),
@@ -74825,6 +75404,59 @@ check("seq188 battery: required tools are all in the live smoke list", () => {
   const listed = [...smokeMatch[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
   for (const tool of required) {
     ok(listed.includes(tool), `battery tool ${tool} is missing from the smoke EXPECTED_TOOLS list`);
+  }
+});
+
+check("seq188 battery: APPLICABLE matches the analyses the app offers per table", () => {
+  // Sweep 85: the driver's APPLICABLE table contradicted the picker
+  // gate (analysisTypesOfferedForTable in src/views/analyses):
+  // cox-proportional-hazards was only ever tried on survival tables,
+  // which never offer it, and extract-rearrange was tried on
+  // column/xy/grouped, which never offer it either — both recorded a
+  // permanent ok:false, indistinguishable from a real app failure. The
+  // table must be the inversion of ANALYSIS_OPTIONS_BY_TABLE with the
+  // meta entries (compare-many-groups, interpolate) expanded, as the
+  // MCP gate does. "transform" never reaches the gate (it makes a
+  // computed table), so it is excluded from the offered set here.
+  const driver = batteryDriverProbe("m.APPLICABLE") as Record<string, string[]>;
+  const offeredFor = (base: string): string[] => {
+    const types: string[] = [];
+    for (const [tableType, options] of Object.entries(ANALYSIS_OPTIONS_BY_TABLE)) {
+      const expanded = options.flatMap((o) => META_ANALYSES[o.value as string] ?? [o.value as string]);
+      if (expanded.includes(base as AnalysisType)) types.push(tableType);
+    }
+    return types.sort();
+  };
+  // Only the entries the sweep corrected are pinned exactly: the rest
+  // of the table is over-broad in places (harmless — the driver's
+  // "is not offered for" skip handles those), and pinning it exactly
+  // would freeze that slack.
+  for (const base of [
+    "cox-proportional-hazards",
+    "extract-rearrange",
+    "shapiro-wilk",
+    "outliers",
+    "compare-two-groups",
+    "nonlinear-regression",
+    "survival",
+    "monte-carlo",
+    "bland-altman",
+    "roc-curve",
+  ]) {
+    deepStrictEqual(
+      [...(driver[base] ?? [])].sort(),
+      offeredFor(base),
+      `driver APPLICABLE[${base}] must be the table types the app offers it on`,
+    );
+  }
+  // The normality aliases resolve onto shapiro-wilk (variant mapping),
+  // so they inherit its table types.
+  for (const alias of ["anderson-darling", "dagostino-pearson", "normality-kolmogorov-smirnov"]) {
+    deepStrictEqual(
+      (batteryDriverProbe(`m.variant_to_call(${JSON.stringify(alias)})`) as [string, Record<string, unknown>])[0],
+      "shapiro-wilk",
+      `${alias} must resolve onto shapiro-wilk`,
+    );
   }
 });
 

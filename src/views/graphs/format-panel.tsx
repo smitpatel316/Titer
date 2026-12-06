@@ -78,7 +78,7 @@ import {
   ThicknessRow,
   Toggle,
 } from "./panel-controls";
-import { axesRangeInputs, hasTableXAxis, logScaleOffered, rightYDataset } from "./plot-helpers";
+import { axesRangeInputs, hasTableXAxis, logScaleOffered, rightYDataset, withTitle } from "./plot-helpers";
 import { AXIS_BREAK_STYLES, axisBreakOffered, DEFAULT_AXIS_BREAK_GAP, MAX_AXIS_BREAK_GAP } from "./axis-breaks";
 import { dataControls, statisticsControls, styleControls, type SectionContext } from "./format-sections";
 import {
@@ -467,7 +467,9 @@ export function FormatPanel(props: Props) {
                     ? ""
                     : options[`${keyOf(shown)}Label`] || (props.drawnTitles?.[keyOf(shown)] ?? "")
                 }
-                onChange={(label) => set({ [`${keyOf(shown)}Label`]: label })}
+                // `withTitle`: typing a title restores one deleted on the
+                // plot — the label alone would stay hidden behind `noTitles`.
+                onChange={(label) => set(withTitle(options, keyOf(shown), label))}
               />
             ))}
             {(["X", "Y"] as const).map((shown) => (
@@ -665,7 +667,7 @@ export function FormatPanel(props: Props) {
               <TextRow
                 label="Right Y axis title"
                 value={options.noTitles?.includes("y2") ? "" : options.y2Label || (props.drawnTitles?.y2 ?? "")}
-                onChange={(y2Label) => set({ y2Label })}
+                onChange={(y2Label) => set(withTitle(options, "y2", y2Label))}
               />
               <Scale
                 axis="Right"

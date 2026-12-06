@@ -374,8 +374,12 @@ const DESCRIPTIVE_ROWS: [string, (g: GroupDescriptives) => React.ReactNode][] = 
   ["Maximum", (g) => num(g.max)],
   ["Range", (g) => num(g.range)],
 ];
-/** Those a table of summaries gives (no values: no order, no logarithms). */
-const SUMMARY_ROWS = DESCRIPTIVE_ROWS.slice(0, 5);
+/** Those a table of summaries gives (no values: no order, no logarithms) —
+ *  by label, not by position: the runner computes the 95% CI but never a
+ *  Sum, so a positional slice would show an empty Sum row and hide the CI. */
+const SUMMARY_ROWS = DESCRIPTIVE_ROWS.filter(([label]) =>
+  ["N", "Mean", "SD", "SEM", "95% CI of mean"].includes(label),
+);
 
 /** `onCreateTable` (the analysis view wires it to the store) adds the
  *  extracted table to the project — without it (tests, static renders) the

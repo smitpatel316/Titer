@@ -226,7 +226,7 @@ export function recommendTests(a: GuidanceAnswers): GuidanceRecommendation[] {
           caveats: ["Needs enough events per covariate (roughly 10) for stable estimates."],
         },
       ];
-    if (a.outcome === "categorical" || a.outcome === "count") {
+    if (a.outcome === "categorical") {
       if (groups === 1) {
         if (a.categories === 2)
           return [
@@ -314,7 +314,12 @@ export function recommendTests(a: GuidanceAnswers): GuidanceRecommendation[] {
           {
             analysis: "two-way-anova",
             why: "Two factors act at once, so a two-way ANOVA separates each factor's effect from their interaction — the interaction is the interesting question here.",
-            caveats: [GAUSSIAN + " within each cell, with similar SDs across cells."],
+            caveats:
+              design === "repeated"
+                ? [
+                    "The same subjects are measured under every combination — choose the repeated-measures design in the two-way ANOVA wizard; sphericity is assumed.",
+                  ]
+                : [GAUSSIAN + " within each cell, with similar SDs across cells."],
           },
           "rank-based",
           distribution,
@@ -326,9 +331,14 @@ export function recommendTests(a: GuidanceAnswers): GuidanceRecommendation[] {
           {
             analysis: "three-way-anova",
             why: "Three factors act at once, so a three-way ANOVA separates each factor's effect and all their interactions.",
-            caveats: [
-              GAUSSIAN + " within each cell, with similar SDs across cells; every combination needs replicates.",
-            ],
+            caveats:
+              design === "repeated"
+                ? [
+                    "The same subjects are measured under every combination, so this is a repeated-measures design — sphericity is assumed rather than independent cells with similar SDs.",
+                  ]
+                : [
+                    GAUSSIAN + " within each cell, with similar SDs across cells; every combination needs replicates.",
+                  ],
           },
           "rank-based",
           distribution,
@@ -459,6 +469,11 @@ export function recommendTests(a: GuidanceAnswers): GuidanceRecommendation[] {
           ],
         },
       ];
+    // A categorical outcome with more than two categories has no
+    // regression in Titer (no multinomial logistic) — returning linear
+    // regression would fit OLS to category codes, which is meaningless,
+    // so no recommendation is returned at all rather than a wrong one.
+    if (a.outcome === "categorical") return [];
     return [
       withUnknown(
         {

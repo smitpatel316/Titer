@@ -263,28 +263,33 @@ def param_attempts(variant, base, summary):
 
 # Table types each base analysis can plausibly run on (Prism semantics;
 # the driver tries candidate tables in import order until one succeeds).
+# Must stay the inversion of ANALYSIS_OPTIONS_BY_TABLE
+# (src/views/analyses/index.ts, meta entries compare-many-groups /
+# interpolate expanded) — the MCP gate (store/mcp-dispatch.ts) refuses
+# anything else, so a wrong entry records a permanent ok:false. The
+# checks.ts seq188 pin asserts the corrected entries against that table.
 APPLICABLE = {
     "descriptive-statistics": ["column", "multiple"],  # app offers it on column/multiple only — NOT xy/grouped (Mac heavy lane, Nov 17; overclaim wasted attempts, 0 analyses on xy/grouped-only files)
     "frequency-distribution": ["column", "grouped"],
-    "compare-two-groups": ["column"],
+    "compare-two-groups": ["column", "multiple"],
     "one-sample-t": ["column"],
     "anova": ["column"],
     "kruskal-wallis": ["column"],
     "rm-anova": ["column", "grouped"],
     "friedman": ["column"],
     "mixed-effects": ["grouped", "column"],
-    "shapiro-wilk": ["column", "grouped"],
+    "shapiro-wilk": ["column", "multiple"],
     "kolmogorov-smirnov": ["column"],
-    "outliers": ["column", "xy", "grouped"],
-    "monte-carlo": ["column", "xy"],
-    "bland-altman": ["column"],
-    "roc-curve": ["column"],
+    "outliers": ["column", "multiple"],
+    "monte-carlo": ["column", "xy", "grouped"],
+    "bland-altman": ["column", "xy"],
+    "roc-curve": ["column", "xy"],
     "correlation": ["xy", "multiple", "column"],
     "linear-regression": ["xy", "multiple"],
     "deming-regression": ["xy"],
     "simple-logistic-regression": ["xy"],
     "area-under-curve": ["xy"],
-    "nonlinear-regression": ["xy"],
+    "nonlinear-regression": ["xy", "multiple"],
     "dose-response-special": ["xy"],
     "binding-saturation": ["xy"],
     "binding-kinetics": ["xy"],
@@ -301,9 +306,9 @@ APPLICABLE = {
     "poisson-regression": ["multiple", "xy", "column"],
     "principal-component-analysis": ["multiple", "column"],
     "k-means": ["multiple", "column"],
-    "cox-proportional-hazards": ["survival"],
+    "cox-proportional-hazards": ["multiple"],
     "cox": ["survival"],
-    "survival": ["survival"],
+    "survival": ["survival", "multiple"],
     "chi-square": ["contingency"],
     "mcnemar": ["contingency"],
     "transform-data": ["column", "xy", "grouped"],
@@ -316,7 +321,7 @@ APPLICABLE = {
     "row-means-totals": ["column", "grouped"],
     "smooth-differentiate-integrate": ["xy"],
     "plot-function": ["xy"],
-    "extract-rearrange": ["column", "xy", "grouped"],
+    "extract-rearrange": ["multiple"],
 }
 
 # .pzfx / .prism writers FAIL the whole write on nested/multiple tables.
@@ -474,6 +479,8 @@ class Runner:
         if cls == "reject":
             verdict["verdict"] = "FAIL-REJECT-NOT-REJECTED"
             verdict["bugs"].append({"stage": "import", "error": "expected-reject file imported without error"})
+            self.log(slug, {"event": "verdict", "verdict": "FAIL-REJECT-NOT-REJECTED",
+                            "error": "expected-reject file imported without error"})
             self.close(pid)
             return verdict
         time.sleep(1)  # post-import settle (08fe68af visibility-lag race)
@@ -487,6 +494,8 @@ class Runner:
             # Log the snapshot exception in full instead of swallowing it
             # (re-run fix: a FAIL-SNAPSHOT must carry its cause in the JSONL).
             self.log(slug, {"event": "snapshot_error", "error": str(e)[:2000]})
+            self.log(slug, {"event": "verdict", "verdict": "FAIL-SNAPSHOT",
+                            "error": str(e)[:300]})
             self.close(pid)
             return verdict
         verdict["tables"] = {tid: {"name": s["name"], "type": s["type"],
@@ -603,6 +612,13 @@ class Runner:
             extra = [str(k) for k in by_key1 if k not in by_key0]
             if extra:
                 cell_detail["extra_tables"] = extra
+                # .hlx is Titer's own round-trip: the table set must be
+                # identical, so an invented/duplicated table fails the
+                # reimport. .pzfx/.prism go through the Prism importer,
+                # which may surface tables the export did not create —
+                # record those, but do not fail on them here.
+                if fmt == "hlx":
+                    cell_ok = False
             # re-run a sample of the analyses that ran the first time; compare hashes
             # (.hlx re-runs all; .pzfx/.prism re-run the first --rerun-cap, since
             # those formats promise tables (+params for .prism), not results)

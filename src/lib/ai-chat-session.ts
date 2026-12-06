@@ -247,7 +247,7 @@ export class AiChatSession {
     const renamed: AiChatThread = { ...thread, title: trimmed.slice(0, 200) };
     this.upsertThreadList(renamed);
     if (id === this.activeThreadId) this.threadTitle = renamed.title;
-    this.saveQueue = this.saveQueue.then(() => this.transport.saveThread(renamed)).catch(() => undefined);
+    this.saveQueue = this.saveQueue.then(() => this.transport.saveThread(renamed)).then(() => undefined).catch(() => undefined);
     this.onChange();
   }
 
@@ -258,11 +258,16 @@ export class AiChatSession {
   async deleteThread(id: string): Promise<void> {
     const pending = this.saveQueue.then(() => this.transport.deleteThread(id));
     this.saveQueue = pending.then(() => undefined).catch(() => undefined);
+    let deleted: boolean;
     try {
-      await pending;
+      deleted = await pending;
     } catch {
       return;
     }
+    // A failed on-disk delete must not drop the thread from the list:
+    // it would silently resurrect on the next loadThreads.
+    // (Sweep-85.)
+    if (!deleted) return;
     this.threads = this.threads.filter((t) => t.id !== id);
     if (id === this.activeThreadId) {
       this.discardConversation();
@@ -279,8 +284,10 @@ export class AiChatSession {
     if (this.pending) return;
     const lastUserIndex = this.messages.map((m) => m.role).lastIndexOf("user");
     if (lastUserIndex === -1) return;
-    this.messages = this.messages.slice(0, lastUserIndex + 1);
-    this.onChange();
+    // The trailing assistant reply is dropped inside startTurn, after
+    // the ready gate passes — slicing here would lose the reply when
+    // the turn cannot run (disconnected) and only an error is left.
+    // (Sweep-85.)
     await this.startTurn(this.messages[lastUserIndex].content, false);
   }
 
@@ -303,12 +310,33 @@ export class AiChatSession {
     };
   }
 
+  /** A tool call left mid-flight ("running" or "awaiting-confirmation")
+   *  has no live turn to finish it: on a stored thread its Run/Cancel
+   *  buttons are dead (confirmTool no-ops with no pending turn) and a
+   *  "running" row spins forever. Normalize both to a terminal error,
+   *  so a stopped or restored thread shows the outcome instead.
+   *  (Sweep-85.) */
+  private normalizeToolCalls(messages: AiChatMessage[]): AiChatMessage[] {
+    return messages.map((message) => {
+      if ((message.toolCalls?.length ?? 0) === 0) return message;
+      const toolCalls = message.toolCalls!.map((call) =>
+        call.status === "done" || call.status === "error"
+          ? call
+          : { ...call, status: "error" as const, resultSummary: call.resultSummary ?? "Stopped" },
+      );
+      return { ...message, toolCalls };
+    });
+  }
+
   /** Queue a save of the current thread. Fire-and-forget by design
    *  (storage is best-effort); the queue keeps saves ordered. */
   private persistCurrentThread(): void {
+    // Normalize first: the live messages stop showing dead Run/Cancel
+    // buttons the moment the turn ends, and the stored copy is clean.
+    this.messages = this.normalizeToolCalls(this.messages);
     const snapshot = this.currentThreadSnapshot();
     if (snapshot === null) return;
-    this.saveQueue = this.saveQueue.then(() => this.transport.saveThread(snapshot)).catch(() => undefined);
+    this.saveQueue = this.saveQueue.then(() => this.transport.saveThread(snapshot)).then(() => undefined).catch(() => undefined);
     // The list shows the thread immediately, even before the write lands.
     this.upsertThreadList(snapshot);
   }
@@ -322,7 +350,10 @@ export class AiChatSession {
 
   /** Make a stored thread the visible conversation. */
   private activateThread(thread: AiChatThread): void {
-    this.messages = [...thread.messages];
+    // Threads stored before the sweep-85 fix may still carry a
+    // mid-flight tool call; normalize on restore so its buttons never
+    // come back dead.
+    this.messages = this.normalizeToolCalls([...thread.messages]);
     this.activeThreadId = thread.id;
     this.threadTitle = thread.title;
     this.attachment = null;
@@ -387,6 +418,12 @@ export class AiChatSession {
 
   disconnect(): void {
     if (this.connection === "checking") return;
+    // The old error goes with the old connection: a failed turn's
+    // banner must not survive under a disconnected header, or follow
+    // a provider switch (selectProvider disconnects first). Cleared
+    // synchronously here so the async disconnectHosted failure below
+    // can still set its own error afterwards. (Sweep-85.)
+    this.error = null;
     this.restoreCancelled = true;
     if (this.provider !== "ollama-local") {
       void this.transport.disconnectHosted(this.provider).catch(() => {
@@ -568,6 +605,14 @@ export class AiChatSession {
         : "Connect to local Ollama and choose a model first.";
       this.onChange();
       return;
+    }
+    if (!appendUser) {
+      // A reload re-runs the last user turn: drop the trailing
+      // assistant reply now that the turn is known to run, so a
+      // not-ready reload never loses it. (Sweep-85.)
+      const lastUserIndex = this.messages.map((m) => m.role).lastIndexOf("user");
+      if (lastUserIndex === -1) return;
+      this.messages = this.messages.slice(0, lastUserIndex + 1);
     }
     // For a reload the last message IS the user turn being re-run, so
     // it leaves the history (it goes back in as the new turn's text).

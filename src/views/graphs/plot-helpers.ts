@@ -614,7 +614,9 @@ export function xyDrawn(
   // converted to the graph's error kind — averaging Mean/SD/N as replicates
   // would be silently wrong. This holds whatever `xyReplicates` says.
   if (summary !== "replicates") {
-    const meanCol = set.columns.find((c) => summarySuffix(c.name) === "Mean");
+    // A collapsed summary column is its set's Mean, its SD/N in `spread`.
+    const meanCol =
+      set.columns.find((c) => summarySuffix(c.name) === "Mean") ?? set.columns.find((c) => c.spread);
     if (!meanCol) return { x: [], y: [] };
     const rows = x.rows.filter((r) => meanCol.byRow[r] != null);
     const xErrs = xErrors(rows);
@@ -1582,13 +1584,33 @@ export function summaryErrorAt(
 ): { error: number | null; errorMinus: number | null } {
   const def = summaryFormatDef(format);
   const col = (suffix: string) => cols.find((c) => summarySuffix(c.name) === suffix);
-  const m = col("Mean")?.byRow[r] ?? null;
+  // A collapsed summary column (readTable's `summarized`): no Mean/SD/N
+  // siblings — its values are the means, its SD/N ride in `spread`
+  // (`spread.sd` is always an SD: `summarized` converts a stored SEM).
+  const spreadCol = col("Mean") ? undefined : cols.find((c) => c.spread);
+  const m = col("Mean")?.byRow[r] ?? spreadCol?.byRow[r] ?? null;
   if (m == null || error === "none") return { error: null, errorMinus: null };
   // Range, IQR and the geometric kinds need the raw replicates: a stored
   // Mean/SD/N cannot produce them, so there is no error bar — never a
   // guessed number (the same contract as a conversion that needs a missing N).
   if (error === "range" || error === "iqr" || error === "geosd" || error === "geoci")
     return { error: null, errorMinus: null };
+  if (spreadCol) {
+    const sd = spreadCol.spread!.sd[r] ?? null;
+    const n = spreadCol.spread!.n[r] ?? null;
+    const asSem = sd == null || n == null ? null : sd / Math.sqrt(n);
+    return {
+      error:
+        error === "sd"
+          ? sd
+          : error === "sem"
+            ? asSem
+            : n == null || n < 2 || asSem == null
+              ? null
+              : tCrit95(n - 1) * asSem,
+      errorMinus: null,
+    };
+  }
   const n = col("N")?.byRow[r] ?? null;
   if (def.errorKind === "plus-minus") {
     return { error: col("+error")?.byRow[r] ?? null, errorMinus: col("−error")?.byRow[r] ?? null };
@@ -1656,11 +1678,18 @@ export function perRowSummaryStats(
   if (meanCols.length > 1) {
     return perRowStats(meanCols, rows, "mean", error);
   }
+  // A collapsed summary column holds no "Mean" sibling: its values are the
+  // means. Several of them (a nested table's subgroups) pool as the stored
+  // Means do above — the nested pooling, applied to the collapsed columns.
+  const spreadCols = meanCols.length === 0 ? cols.filter((c) => c.spread) : [];
+  if (spreadCols.length > 1) {
+    return perRowStats(spreadCols, rows, "mean", error);
+  }
   const err: (number | null)[] | null = error === "none" ? null : [];
   const errMinus: (number | null)[] | null = error === "none" ? null : [];
   const center: (number | null)[] = [];
   for (let r = 0; r < rows; r++) {
-    const m = meanCols[0]?.byRow[r] ?? null;
+    const m = meanCols[0]?.byRow[r] ?? spreadCols[0]?.byRow[r] ?? null;
     center.push(m);
     if (!err || !errMinus) continue;
     const { error: e, errorMinus: em } = summaryErrorAt(cols, r, format, error);

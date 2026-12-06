@@ -89,15 +89,24 @@ export function NodeIcon({ type, glyph }: { type: NodeType; glyph?: GraphGlyph }
 /** The search field, then the results while it holds text, else `children` (the items).
  *  `done`: the search is closed, the keyboard back to the items. */
 export function ProjectSearch({ done, children }: { done: () => void; children: React.ReactNode }) {
-  const { nodes, setActiveNode } = useProjectStore();
-  const { tables, figures } = useOutline();
+  const { nodes, activeNode, setActiveNode } = useProjectStore();
+  const { tables, samples, infos, figures, orphaned } = useOutline();
   const { sidebar, setLayout } = useLayout();
   const [query, setQuery] = useSearch();
   const [current, setCurrent] = React.useState(-1);
   const field = React.useRef<HTMLInputElement>(null);
+  // The sidebar's order: the tables (+children), the samples (+ their
+  // flow-graph children), the info sheets, the figures, the orphaned
+  // analyses — every item the sidebar lists, so every item is findable.
   const order = React.useMemo(
-    () => [...tables.flatMap((t) => [t.id, ...t.children.map((c) => c.id)]), ...figures.map((f) => f.id)],
-    [tables, figures],
+    () => [
+      ...tables.flatMap((t) => [t.id, ...t.children.map((c) => c.id)]),
+      ...samples.flatMap((s) => [s.id, ...s.children.map((c) => c.id)]),
+      ...infos.map((i) => i.id),
+      ...figures.map((f) => f.id),
+      ...orphaned.map((o) => o.id),
+    ],
+    [tables, samples, infos, figures, orphaned],
   );
   const hits = React.useMemo(() => searchProject(nodes, order, query), [nodes, order, query]);
 
@@ -150,16 +159,21 @@ export function ProjectSearch({ done, children }: { done: () => void; children: 
   };
 
   // Edit ▸ Find, Find Next, Find Previous; the sidebar shows first when hidden.
+  // The menu dispatches "titer:edit" — the grid listens to it too, and owns
+  // Find while a table shows (its in-grid find bar); the search owns it
+  // otherwise — a sample, info sheet, figure, analysis or graph showing —
+  // and while the search field itself holds the keyboard.
   React.useEffect(() => {
     const onEdit = (e: Event) => {
       const cmd = (e as CustomEvent<EditCommand>).detail;
       if (!cmd.startsWith("find")) return;
+      if (activeNode?.type === "table" && document.activeElement !== field.current) return;
       if (!sidebar) flushSync(() => setLayout({ sidebar: true })); // a hidden sidebar takes no keyboard
       if (cmd === "find") focusField();
       else step(cmd === "find-next" ? 1 : -1);
     };
-    window.addEventListener("helix:edit", onEdit);
-    return () => window.removeEventListener("helix:edit", onEdit);
+    window.addEventListener("titer:edit", onEdit);
+    return () => window.removeEventListener("titer:edit", onEdit);
   });
 
   return (
@@ -210,7 +224,10 @@ export function ProjectSearch({ done, children }: { done: () => void; children: 
         {query.trim() ? (
           <Results
             tables={tables}
+            samples={samples}
+            infos={infos}
             figures={figures}
+            orphaned={orphaned}
             hits={hits}
             query={text}
             current={current}
@@ -232,12 +249,16 @@ type Outline = ReturnType<typeof useOutline>["tables"];
 type Item = Outline[number]["children"][number];
 
 /** The results in the shape of the items' tree: the tables, their analyses and graphs under
- *  them, then the figures, each shown when it or what it holds has the text; under each item, a line per text
+ *  them, then the samples with their flow graphs, the info sheets, the figures, and the
+ *  orphaned analyses, each shown when it or what it holds has the text; under each item, a line per text
  *  found in it, and where. An item named with the text is a result itself; one shown only to
  *  place the others is gray. Every line opens what it shows. */
 function Results({
   tables,
+  samples,
+  infos,
   figures,
+  orphaned,
   hits,
   query,
   current,
@@ -245,7 +266,10 @@ function Results({
   open,
 }: {
   tables: Outline;
+  samples: Outline;
+  infos: Item[];
   figures: Item[];
+  orphaned: Item[];
   hits: Hit[];
   query: string;
   current: number;
@@ -322,7 +346,14 @@ function Results({
         if (!byItem.has(table.id) && !children.length) return [];
         return [...item(table, 0), ...children.flatMap((c) => item(c, 1))];
       })}
+      {samples.flatMap((sample) => {
+        const children = sample.children.filter((c) => byItem.has(c.id));
+        if (!byItem.has(sample.id) && !children.length) return [];
+        return [...item(sample, 0), ...children.flatMap((c) => item(c, 1))];
+      })}
+      {infos.flatMap((info) => (byItem.has(info.id) ? item(info, 0) : []))}
       {figures.flatMap((figure) => (byItem.has(figure.id) ? item(figure, 0) : []))}
+      {orphaned.flatMap((orphan) => (byItem.has(orphan.id) ? item(orphan, 0) : []))}
     </div>
   );
 }
