@@ -71348,8 +71348,11 @@ class MockAiTransport implements AiChatTransport {
     return { models: [model ?? `${provider}-mock`], endpoint: endpoint ?? null, model: model ?? null, toolsModels: this.toolsModelsResult };
   }
 
+  disconnectThrows = false;
+
   async disconnectHosted(provider: HostedAiProviderId): Promise<void> {
     this.calls.push(`disconnect:${provider}`);
+    if (this.disconnectThrows) throw new Error("could not remove the saved connection");
   }
 
   restoreResult: HostedRestore | null = null;
@@ -71374,15 +71377,22 @@ class MockAiTransport implements AiChatTransport {
       .map((thread) => ({ ...thread, messages: [...thread.messages] }));
   }
 
-  async saveThread(thread: AiChatThread): Promise<void> {
+  async saveThread(thread: AiChatThread): Promise<boolean> {
     this.calls.push(`save-thread:${thread.id}`);
     this.storedThreads = this.storedThreads.filter((stored) => stored.id !== thread.id);
     this.storedThreads.push({ ...thread, messages: [...thread.messages] });
+    return true;
   }
 
-  async deleteThread(id: string): Promise<void> {
+  /** Sweep-85: the backend reports whether the on-disk delete landed.
+   *  A `false` leaves the stored thread in place, like the real file. */
+  deleteResult = true;
+
+  async deleteThread(id: string): Promise<boolean> {
     this.calls.push(`delete-thread:${id}`);
+    if (!this.deleteResult) return false;
     this.storedThreads = this.storedThreads.filter((thread) => thread.id !== id);
+    return true;
   }
 
   async setHostedConsent(allowed: boolean): Promise<void> {
@@ -72069,6 +72079,100 @@ check("2.0.20 chat tools: a stopped reply keeps its completed tool calls", async
   strictEqual(snap.messages[1].stopped, true);
   strictEqual(snap.messages[1].toolCalls?.length, 1);
   strictEqual(snap.messages[1].toolCalls?.[0].status, "done");
+});
+
+// Sweep-85: a failed turn's error banner must not survive Disconnect
+// (or a provider switch, which disconnects first). The disconnect
+// failure itself can still set its own error afterwards.
+check("sweep-85 ai-chat: disconnect clears a stale error banner; a failed disconnect still reports its own error", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectHostedMock(transport);
+  transport.chatBehavior = "error";
+  await session.send("Summarize this.");
+  ok(session.getSnapshot().error !== null, "the failed turn must set an error first");
+  session.disconnect();
+  strictEqual(session.getSnapshot().error, null);
+  // A disconnect whose backend removal fails reports that failure,
+  // not the stale turn error.
+  const failing = new MockAiTransport();
+  failing.disconnectThrows = true;
+  const failingSession = await connectHostedMock(failing);
+  failing.chatBehavior = "error";
+  await failingSession.send("Summarize this.");
+  ok(failingSession.getSnapshot().error !== null, "the failed turn must set an error first");
+  failingSession.disconnect();
+  strictEqual(failingSession.getSnapshot().error, null);
+  await flushSaves();
+  strictEqual(failingSession.getSnapshot().error, "Could not remove the saved connection.");
+});
+
+// Sweep-85: Regenerate must not drop the last reply before checking
+// the turn can run — a disconnected Regenerate lost the reply and
+// only an error was left; a later reconnect + send persisted the
+// thread without it.
+check("sweep-85 ai-chat: a disconnected Regenerate keeps the last reply and only reports the error", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  await session.send("Hello");
+  strictEqual(session.getSnapshot().messages.length, 2);
+  // A connected Regenerate still re-runs the turn in place.
+  await session.reload();
+  strictEqual(session.getSnapshot().messages.length, 2);
+  strictEqual(session.getSnapshot().messages[1].content, "Hello there");
+  session.disconnect();
+  await session.reload();
+  const snap = session.getSnapshot();
+  strictEqual(snap.messages.length, 2);
+  strictEqual(snap.messages[1].content, "Hello there");
+  ok(snap.error !== null, "the not-ready reload must still report why it cannot run");
+});
+
+// Sweep-85: a tool call left mid-flight (gated, awaiting confirmation)
+// must not come back with dead Run/Cancel buttons on a restored
+// thread — the stop persists it as a terminal error instead.
+check("sweep-85 ai-chat: a gated tool call stopped mid-flight restores as an error, not dead Run/Cancel buttons", async () => {
+  const transport = new MockAiTransport();
+  transport.chatBehavior = "never";
+  const session = await connectMock(transport);
+  await session.send("What tables do I have?");
+  const events = transport.capturedEvents!;
+  events.onToolCall({ id: "call-1", name: "titer_list_tables", summary: "List tables" });
+  events.onToolConfirm({ id: "call-1", name: "titer_list_tables", summary: "List tables", args: "{}" });
+  strictEqual(session.getSnapshot().messages[1].toolCalls?.[0].status, "awaiting-confirmation");
+  session.stop();
+  events.onCancelled();
+  strictEqual(session.getSnapshot().messages[1].toolCalls?.[0].status, "error");
+  await flushSaves();
+  const stored = transport.storedThreads[0];
+  ok(stored, "the stopped turn must persist its thread");
+  strictEqual(stored.messages[1].toolCalls?.[0].status, "error");
+  strictEqual(stored.messages[1].toolCalls?.[0].resultSummary, "Stopped");
+  // A fresh session restoring that thread shows the same terminal row.
+  const restored = mockAiSession(transport);
+  await restored.loadThreads();
+  strictEqual(restored.getSnapshot().messages[1].toolCalls?.[0].status, "error");
+  strictEqual(restored.getSnapshot().messages[1].toolCalls?.[0].resultSummary, "Stopped");
+});
+
+// Sweep-85: the transport reports whether the on-disk delete landed;
+// a failed delete keeps the thread in the list instead of letting it
+// silently resurrect on the next load.
+check("sweep-85 ai-chat: a failed thread delete keeps the thread listed; a successful one removes it", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  await session.send("Hello");
+  await flushSaves();
+  const id = session.getSnapshot().activeThreadId!;
+  ok(session.getSnapshot().threads.some((t) => t.id === id), "the sent turn must list its thread");
+  transport.deleteResult = false;
+  await session.deleteThread(id);
+  ok(session.getSnapshot().threads.some((t) => t.id === id), "a failed delete must keep the thread listed");
+  strictEqual(session.getSnapshot().activeThreadId, id);
+  ok(transport.storedThreads.some((t) => t.id === id), "a failed delete must keep the stored thread");
+  transport.deleteResult = true;
+  await session.deleteThread(id);
+  ok(!session.getSnapshot().threads.some((t) => t.id === id), "a successful delete must remove the thread");
+  ok(!transport.storedThreads.some((t) => t.id === id), "a successful delete must remove the stored thread");
 });
 
 // 2.0.20 chat tools: tool support is gated per model, never assumed.
