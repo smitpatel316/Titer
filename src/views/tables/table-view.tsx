@@ -1078,16 +1078,20 @@ function GroupsPanel({
         step={1}
         onChange={(g) => void regroup(g, replicates)}
       />
-      <div className="flex items-center justify-between">
-        <span className="text-small text-secondary">Sub-column format</span>
-        <Select
-          value={format}
-          onChange={(f) => void changeFormat(f)}
-          options={SUMMARY_FORMATS.map((f) => ({ value: f.value, label: f.label }))}
-        />
-      </div>
+      {/* A table of summaries has no sub-column format to pick: its
+        Mean/SD/N columns ARE its format, and picking another would leave
+        `summary` set with a format its collapsed columns can't satisfy —
+        a graph that draws nothing. */}
       {!data.summary && (
         <>
+          <div className="flex items-center justify-between">
+            <span className="text-small text-secondary">Sub-column format</span>
+            <Select
+              value={format}
+              onChange={(f) => void changeFormat(f)}
+              options={SUMMARY_FORMATS.map((f) => ({ value: f.value, label: f.label }))}
+            />
+          </div>
           <Stepper
             label="Sub-columns"
             help="How many replicate values each group holds at a row, side by side."
@@ -1219,14 +1223,18 @@ function ReplicatesPanel({
   };
   return (
     <Section title="Replicates" icon={<ColumnsIcon />}>
-      <div className="flex items-center justify-between">
-        <span className="text-small text-secondary">Sub-column format</span>
-        <Select
-          value={format}
-          onChange={(f) => void changeFormat(f)}
-          options={SUMMARY_FORMATS.map((f) => ({ value: f.value, label: f.label }))}
-        />
-      </div>
+      {/* As on a grouped table: a table of summaries has no sub-column
+        format to pick — its Mean/SD/N columns are its format. */}
+      {!data.summary && (
+        <div className="flex items-center justify-between">
+          <span className="text-small text-secondary">Sub-column format</span>
+          <Select
+            value={format}
+            onChange={(f) => void changeFormat(f)}
+            options={SUMMARY_FORMATS.map((f) => ({ value: f.value, label: f.label }))}
+          />
+        </div>
+      )}
       <Stepper
         label="Replicates"
         help="How many Y values each data set holds at an X: 1, a column each; more, its replicates side by side."

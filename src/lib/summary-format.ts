@@ -73,8 +73,14 @@ export const isSummaryFormatValue = (value: unknown): value is SummaryFormat =>
 /** A format's definition (replicates included). */
 export const summaryFormatDef = (format: SummaryFormat): SummaryFormatDef => BY_VALUE.get(format)!;
 
-/** A grouped table's sub-column format ("replicates" when it holds raw values). */
-export const summaryFormatOf = (data: TableData): SummaryFormat => data.summaryFormat ?? "replicates";
+/** A grouped table's sub-column format ("replicates" when it holds raw values).
+ *  A table of summaries (`data.summary`) never stores `summaryFormat` — its
+ *  format is its summary (SD → Mean, SD, N; SEM → Mean, SEM, N) — so the
+ *  builders, the mixing check and the replicate-test gates all read it as
+ *  the summary table it is, instead of mistaking it for replicates. */
+export const summaryFormatOf = (data: TableData): SummaryFormat =>
+  data.summaryFormat ??
+  (data.summary === "sd" ? "mean-sd-n" : data.summary === "sem" ? "mean-sem-n" : "replicates");
 
 /** Whether the table holds pre-calculated summaries instead of replicates. */
 export const isSummaryTable = (data: TableData): boolean => summaryFormatOf(data) !== "replicates";
@@ -98,6 +104,14 @@ export const REPLICATE_TESTS = [
 export const summaryTableProblem = (data: TableData, label: string): string | undefined => {
   if (!isSummaryTable(data)) return undefined;
   const format = summaryFormatDef(summaryFormatOf(data));
+  // A table of summaries holds no raw values to go back to: its sub-columns
+  // ARE the summaries, so there is no Replicates format to change back to.
+  if (data.summary) {
+    return (
+      `${label} needs raw replicate values, but this table holds ` +
+      `pre-calculated summaries (${format.label}) — it has no replicates to run on.`
+    );
+  }
   return (
     `${label} needs raw replicate values, but this table's sub-columns hold ` +
     `pre-calculated summaries (${format.label}). Change the sub-column format back to Replicates in the Groups panel (Show Inspector), then try again.`

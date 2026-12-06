@@ -493,8 +493,10 @@ import {
   labelSize,
   deriveComparisons,
   expandSigPairs,
+  lettersAutoSize,
   lettersComparisons,
   lettersFit,
+  lettersMemberCount,
   sigAnalysisIdsOf,
   sigPairKey,
   sigPairSelected,
@@ -9468,6 +9470,19 @@ check("the sidebar wires project search and sheet highlighting", () => {
   strictEqual(highlightStyle(undefined), null);
 });
 
+check("sweep 85: Edit ▸ Find reaches project search on the event the menu dispatches", () => {
+  // "helix:edit" was a rebrand leftover nothing dispatched: the menu emits
+  // "titer:edit", which the grid already listened to — so ⌘F always drove
+  // the grid's find and the sidebar search never heard it.
+  const search = readFileSync("src/components/project-search.tsx", "utf8");
+  ok(search.includes('addEventListener("titer:edit"'), "project search doesn't listen to the event the Edit menu dispatches");
+  ok(!search.includes("helix:edit"), "project search still listens to helix:edit, which nothing dispatches");
+  const menu = readFileSync("src/app-menu.ts", "utf8");
+  ok(menu.includes('CustomEvent<EditCommand>("titer:edit"'), "the Edit menu doesn't dispatch titer:edit");
+  // Ownership: while a table shows, the grid owns Find — the search yields.
+  ok(search.includes('activeNode?.type === "table"'), "project search doesn't yield Find to the grid while a table shows");
+});
+
 check("only the project is saved (no app state, no file path)", () => {
   const withState = { ...payload, filePath: "/Users/someone/secret.hlx", isDirty: true, activeNode: table };
   const file = JSON.parse(serializeProjectFile(withState));
@@ -10492,6 +10507,84 @@ check("seq 351: geometric mean center matches the hand-computed value", () => {
   ok(Math.abs(gm[0] - 4) < 1e-9, JSON.stringify(gm));
   deepStrictEqual(centers(cols, "mean"), [6.2]);
   deepStrictEqual(centers(cols, "median"), [4]);
+});
+
+check("sweep 85: a table of summaries graphs its typed SD/SEM, not a blank graph", () => {
+  // A table of summaries (Mean, SD, N per set) stores no `summaryFormat` —
+  // its format is its summary — so the builders must read it as one.
+  const sd = {
+    ...newGroupedTable(2, 3, ["Title"], "sd"),
+    rows: [
+      ["r1", "10", "2", "4", "20", "4", "9"],
+      ["r2", "12", "3", "4", "22", "6", "9"],
+    ],
+  };
+  strictEqual(summaryFormatOf(sd), "mean-sd-n");
+  const table = readTable(sd);
+  strictEqual(table.summary, "mean-sd-n");
+  const sets = table.sets;
+  // The sets collapse to one column each, the SD/N riding in `spread` —
+  // and the per-row stats read the typed error from there, as they do
+  // from named Mean/SD/N columns (A: mean 10, SD 2, N 4 → SEM 1).
+  deepStrictEqual(perRowSummaryStats(sets[0].columns, 2, "mean-sd-n", "sem"), {
+    center: [10, 12],
+    error: [1, 1.5],
+    errorMinus: null,
+  });
+  deepStrictEqual(perRowSummaryStats(sets[0].columns, 2, "mean-sd-n", "sd").error, [2, 3]);
+  deepStrictEqual(perRowSummaryStats(sets[1].columns, 2, "mean-sd-n", "sem").error, [4 / 3, 2]);
+  // SEM tables: the stored SEM converts to an SD via N (SEM 1, N 4 → SD 2).
+  const sem = {
+    ...newGroupedTable(1, 3, ["Title"], "sem"),
+    rows: [["r1", "10", "1", "4"]],
+  };
+  strictEqual(summaryFormatOf(sem), "mean-sem-n");
+  const semSets = readTable(sem).sets;
+  deepStrictEqual(perRowSummaryStats(semSets[0].columns, 1, "mean-sem-n", "sd"), {
+    center: [10],
+    error: [2],
+    errorMinus: null,
+  });
+  deepStrictEqual(perRowSummaryStats(semSets[0].columns, 1, "mean-sem-n", "sem").error, [1]);
+  // An XY table of summaries draws its points with the typed error.
+  const xy = {
+    ...newGroupedTable(1, 3, ["Title", "X"], "sd"),
+    rows: [
+      ["r1", "0", "10", "2", "4"],
+      ["r2", "1", "12", "3", "4"],
+    ],
+  };
+  const { x, ys } = splitXY(readTable(xy).columns);
+  deepStrictEqual(xyDrawn(x!, ys[0]!, { ...newGraphOptions("xy-scatter"), error: "sd" }, "mean-sd-n"), {
+    x: [0, 1],
+    y: [10, 12],
+    errors: [2, 3],
+  });
+  // And the Groups panel offers no format to pick while `summary` is set:
+  // the Sub-column format Select sits inside the `!data.summary` guard, so
+  // a table can no longer end up with `summary` set and a `summaryFormat`
+  // its collapsed columns can't satisfy (a graph that draws nothing).
+  const tableView = readFileSync("src/views/tables/table-view.tsx", "utf8");
+  ok(
+    /\{!data\.summary && \(\s*<>(?:(?!<\/>)[\s\S])*?Sub-column format/.test(tableView),
+    "the Sub-column format Select must sit inside the !data.summary guard",
+  );
+});
+
+check("sweep 85: summary descriptive statistics show N/Mean/SD/SEM and the 95% CI — no empty Sum row", () => {
+  // What `summaryDescriptives` returns for a table of summaries: the mean,
+  // SD, SEM and N as typed, the 95% CI — and no Sum, no median.
+  const result = {
+    testType: "descriptive-statistics",
+    stats: [],
+    groups: [{ name: "A", n: 4, mean: 10, sd: 2, sem: 1, median: null, ciLow: 6.81, ciHigh: 13.19 }],
+    notes: "",
+  } as unknown as AnalysisResult;
+  const html = renderToStaticMarkup(createElement(AnalysisResultsView, { result }));
+  for (const row of ["N", "Mean", "SD", "SEM", "95% CI of mean"])
+    ok(html.includes(`>${row}<`), `summary descriptives are missing the ${row} row`);
+  ok(html.includes("6.81 to 13.19"), "the computed 95% CI isn't shown");
+  ok(!html.includes(">Sum<"), "summary descriptives show an empty Sum row");
 });
 
 check("seq 351: geometric SD factor and geometric 95% CI match hand-computed values", () => {
@@ -23143,6 +23236,35 @@ check("seq 178: compactLetters assigns one letter per group when all pairs diffe
   strictEqual(overflow.get("G25"), "z");
   strictEqual(overflow.get("G26"), "a1");
   strictEqual(overflow.get("G27"), "b1");
+});
+
+check("sweep 85: the Label size stepper's letters default is the drawn letters size", () => {
+  // Three groups, every pair compared: the letters span 3 members, so the
+  // automatic size is 14 — the size the overlay draws — not fontSize + 1.
+  const comparisons: SigComparison[] = [
+    { key: "a-b", group1: "A", group2: "B", p: 0.01 },
+    { key: "a-c", group1: "A", group2: "C", p: 0.4 },
+    { key: "b-c", group1: "B", group2: "C", p: 0.02 },
+  ];
+  strictEqual(lettersMemberCount(comparisons), 3);
+  strictEqual(lettersAutoSize(3), 14);
+  // Ten groups span 10 members: the automatic size drops to 10.
+  const ten = Array.from({ length: 10 }, (_, i) => `G${i}`);
+  const tenPairs = ten.flatMap((g, i) =>
+    ten.slice(i + 1).map((h) => ({ key: `${g}-${h}`, group1: g, group2: h, p: 0.01 })),
+  );
+  strictEqual(lettersMemberCount(tenPairs), 10);
+  strictEqual(lettersAutoSize(10), 10);
+  // And both Label size steppers show that size while letters are shown.
+  const sections = readFileSync("src/views/graphs/format-sections.tsx", "utf8");
+  ok(
+    sections.includes("lettersMemberCount(lettered)"),
+    "the multi-analysis Label size stepper doesn't default to the letters size",
+  );
+  ok(
+    sections.includes("lettersMemberCount(lettersComparisons(comparisons ?? []))"),
+    "the single-analysis Label size stepper doesn't default to the letters size",
+  );
 });
 
 // seq 178: the defaults reproduce today's rendering — above the data,
@@ -74132,6 +74254,20 @@ check("an axis titled by default shows its title until it is deleted (1.1.3)", (
   });
 });
 
+check("sweep 85: typing an axis title in Format ▸ Text restores a title deleted on the plot", () => {
+  // The panel's Text rows used to store the label only, leaving `noTitles`
+  // set — the graph stayed untitled. They now go through `withTitle`, the
+  // same call the on-plot title typing makes — X, Y and Right Y alike.
+  const panel = readFileSync("src/views/graphs/format-panel.tsx", "utf8");
+  ok(panel.includes("withTitle(options, keyOf(shown), label)"), "the X/Y title rows don't clear noTitles when a title is typed");
+  ok(panel.includes('withTitle(options, "y2", y2Label)'), "the Right Y title row doesn't clear noTitles when a title is typed");
+  // The behavior itself: a deleted title comes back when typed.
+  const options = newGraphOptions("xy-scatter");
+  deepStrictEqual(withTitle({ ...options, noTitles: ["x"] }, "x", "Dose"), { xLabel: "Dose", noTitles: undefined });
+  const deleted = { ...options, noTitles: ["x"] };
+  strictEqual(titleOf({ ...deleted, ...withTitle(deleted, "x", "Dose") }, "x", ""), "Dose");
+});
+
 // Helix 1.1.3: one search for the whole project finds a node by its name, note or cell.
 check("one search finds a node by its name, note or cell (1.1.3)", () => {
   const nodes = {
@@ -74155,6 +74291,31 @@ check("one search finds a node by its name, note or cell (1.1.3)", () => {
     searchAll(figures, ["t1", "a1", "g1", "f1"], "#f").map((h) => h.nodeId),
     ["f1"],
   );
+});
+
+check("sweep 85: project search finds samples, info sheets and orphaned items — not just tables and figures", () => {
+  // The search engine covers any item once listed; the sidebar's order is
+  // what lists them — every item the sidebar shows, in its order.
+  const nodes = {
+    s1: { id: "s1", type: "sample", name: "Donor PBMC", parentId: null },
+    fg1: { id: "fg1", type: "graph", name: "CD4 plot", parentId: "s1" },
+    i1: { id: "i1", type: "info", name: "Protocol notes", parentId: null, notes: "staining day" },
+    o1: { id: "o1", type: "analysis", name: "Old t test", parentId: null, orphaned: true },
+  } as unknown as Record<string, ProjectNode>;
+  ok(searchAll(nodes, ["s1"], "PBMC").some((h) => h.nodeId === "s1" && h.where === "Name"));
+  ok(searchAll(nodes, ["s1", "fg1"], "CD4").some((h) => h.nodeId === "fg1"));
+  ok(searchAll(nodes, ["i1"], "Protocol").some((h) => h.nodeId === "i1" && h.where === "Name"));
+  ok(searchAll(nodes, ["i1"], "staining").some((h) => h.nodeId === "i1" && h.where === "Note"));
+  ok(searchAll(nodes, ["o1"], "Old t test").some((h) => h.nodeId === "o1" && h.where === "Name"));
+  // And the sidebar search actually lists them: its order and its results
+  // render every section the sidebar shows.
+  const search = readFileSync("src/components/project-search.tsx", "utf8");
+  ok(search.includes("samples.flatMap((s) => [s.id, ...s.children.map((c) => c.id)])"), "the search order leaves samples out");
+  ok(search.includes("infos.map((i) => i.id)"), "the search order leaves info sheets out");
+  ok(search.includes("orphaned.map((o) => o.id)"), "the search order leaves orphaned analyses out");
+  ok(search.includes("{samples.flatMap((sample) => {"), "the results don't render the samples section");
+  ok(search.includes("{infos.flatMap((info) =>"), "the results don't render the info sheets section");
+  ok(search.includes("{orphaned.flatMap((orphan) =>"), "the results don't render the orphaned section");
 });
 
 // Helix 1.1.3: Duplicate a table (with its analyses and graphs), an analysis or a graph.
@@ -74189,6 +74350,116 @@ check("Duplicate copies a table with its analyses and graphs, rewired to the cop
   strictEqual(again.nodes.t3?.name, "Cell viability copy 2");
 });
 
+// Sweep 85: Duplicate Table re-points a copied graph's EVERY analysis link
+// at the copied analyses — all twelve keys plus the sigAnalysisIds array —
+// the same remap `duplicateFamily` does. Before the fix only sigAnalysisId
+// and regAnalysisId moved, so a copied graph plotted the ORIGINAL table's
+// fits and stars for every other analysis kind.
+check("sweep 85: Duplicate re-points a copied graph's every analysis link at the copied analyses", () => {
+  let s = makeInitialState();
+  const t1 = s.rootOrder[0];
+  // A second table with its own analysis: a link to it is outside the
+  // duplicated family, so the copy must keep pointing at the original.
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "tx",
+      type: "table",
+      name: "Table 2",
+      parentId: null,
+      tableType: "column",
+      data: JSON.parse(JSON.stringify(s.nodes[t1].data)),
+    },
+  });
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "ax",
+      type: "analysis",
+      name: "Descriptive statistics",
+      parentId: "tx",
+      analysisType: "descriptive-statistics",
+      analysisParams: { columns: ["Y1"] } as AnalysisParams,
+    },
+  });
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "a1",
+      type: "analysis",
+      name: "Linear regression",
+      parentId: t1,
+      analysisType: "descriptive-statistics",
+      analysisParams: { columns: ["Y1"] } as AnalysisParams,
+    },
+  });
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "a2",
+      type: "analysis",
+      name: "t test",
+      parentId: t1,
+      analysisType: "descriptive-statistics",
+      analysisParams: { columns: ["Y1"] } as AnalysisParams,
+    },
+  });
+  s = reducer(s, {
+    type: "create",
+    node: {
+      id: "g1",
+      type: "graph",
+      name: "XY scatter",
+      parentId: t1,
+      graphType: "individual",
+      graphOptions: {
+        ...newGraphOptions("individual"),
+        regAnalysisId: "a1",
+        sigAnalysisId: "a2",
+        sigAnalysisIds: ["a1", "a2"],
+        demingAnalysisId: "a1",
+        coxAnalysisId: "ax",
+        ttestAnalysisId: "a2",
+        poissonAnalysisId: "a1",
+        mlrAnalysisId: "a2",
+        pcaAnalysisId: "a1",
+        smoothAnalysisId: "a2",
+        kmeansAnalysisId: "a1",
+        hclustAnalysisId: "a2",
+        monteCarloAnalysisId: "a1",
+      },
+    },
+  });
+  const duplicated = reducer(s, {
+    type: "duplicate",
+    id: t1,
+    copies: { [t1]: "t1c", a1: "a1c", a2: "a2c", g1: "g1c" },
+  });
+  const copyId = duplicated.rootOrder[1];
+  const [copyA1, copyA2, copyG] = duplicated.childOrder[copyId].map((id) => duplicated.nodes[id]);
+  ok(copyA1.id !== "a1" && copyA2.id !== "a2" && copyG.id !== "g1", "the children get fresh ids");
+  const opts = copyG.graphOptions!;
+  // Every sibling link re-points at the cloned analysis, never the original.
+  strictEqual(opts.regAnalysisId, copyA1.id);
+  strictEqual(opts.sigAnalysisId, copyA2.id);
+  deepStrictEqual(opts.sigAnalysisIds, [copyA1.id, copyA2.id]);
+  strictEqual(opts.demingAnalysisId, copyA1.id);
+  strictEqual(opts.ttestAnalysisId, copyA2.id);
+  strictEqual(opts.poissonAnalysisId, copyA1.id);
+  strictEqual(opts.mlrAnalysisId, copyA2.id);
+  strictEqual(opts.pcaAnalysisId, copyA1.id);
+  strictEqual(opts.smoothAnalysisId, copyA2.id);
+  strictEqual(opts.kmeansAnalysisId, copyA1.id);
+  strictEqual(opts.hclustAnalysisId, copyA2.id);
+  strictEqual(opts.monteCarloAnalysisId, copyA1.id);
+  // A link outside the family was not cloned: it keeps pointing at the
+  // original analysis, which still exists — exactly as Clone Graph does.
+  strictEqual(opts.coxAnalysisId, "ax");
+  // The source family is untouched, links included.
+  strictEqual(s.nodes.g1.graphOptions?.regAnalysisId, "a1");
+  strictEqual(s.nodes.g1.graphOptions?.coxAnalysisId, "ax");
+  deepStrictEqual(s.nodes.g1.graphOptions?.sigAnalysisIds, ["a1", "a2"]);
+});
 
 // Helix 1.1.3: equal values stand side by side, centered; the others keep their jitter.
 check("equal values stand side by side, centered; the others keep their jitter (1.1.3)", () => {
