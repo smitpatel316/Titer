@@ -380,13 +380,17 @@ export function exportPixelSize(
 }
 
 const WHITE = { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" };
+/** A clear background: the paper and the plot area both transparent. */
+const CLEAR = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)" };
 
 /** A graph drawn offscreen, handed to `fn` as the Plotly figure — the
  *  offscreen element lives only for the call. `whiteBg` draws the layout
  *  on white (the single-export path sets it for JPEG/BMP only, keeping
  *  the graph's own background otherwise — seq 216 remainder; the
- *  combined-PDF page always draws on white). `format` / `dpi` size the
- *  drawing, as the export does. */
+ *  combined-PDF page always draws on white). `transparentBg` draws it
+ *  clear instead (seq 216 remainder, round 2: the per-export transparent
+ *  background) — it never combines with `whiteBg`. `format` / `dpi`
+ *  size the drawing, as the export does. */
 async function withDrawnGraphImage<T>(
   graph: ProjectNode,
   nodes: Record<string, ProjectNode>,
@@ -397,6 +401,7 @@ async function withDrawnGraphImage<T>(
   colorMode: ColorMode,
   rootOrder: string[] | undefined,
   whiteBg: boolean,
+  transparentBg: boolean,
   fn: (
     Plotly: Awaited<ReturnType<typeof loadPlotly>>,
     figure: { data: unknown[]; layout: object },
@@ -419,7 +424,7 @@ async function withDrawnGraphImage<T>(
     const Plotly = await loadPlotly();
     await Plotly.react(el, fig.data, { ...fig.layout, ...draw96 }, { displayModeBar: false, scrollZoom: false, doubleClick: false });
     const drawn = el as unknown as { data: unknown[]; layout: object };
-    const layout = whiteBg ? { ...drawn.layout, ...WHITE } : drawn.layout;
+    const layout = transparentBg ? { ...drawn.layout, ...CLEAR } : whiteBg ? { ...drawn.layout, ...WHITE } : drawn.layout;
     const figure = recolorFigure({ data: vectorTraces(withoutSelection(drawn.data)), layout }, colorMode);
     return { value: await fn(Plotly, figure, draw96, dims), overlays };
   } finally {
@@ -450,6 +455,7 @@ async function renderGraphPage(
     colorMode,
     rootOrder,
     true,
+    false,
     async (Plotly, figure, draw96, dims) => {
       const url = await Plotly.toImage(figure, { format: "svg", ...draw96, scale: 1 });
       const svg = new TextDecoder().decode(new Uint8Array(await (await fetch(url)).arrayBuffer()));
@@ -494,6 +500,10 @@ export async function renderGraphImage(
   // the export jobs, which have the state. Without it a figure's info
   // constants resolve in node order, not the project's.
   rootOrder?: string[],
+  /** A clear background for this export only (seq 216 remainder, round
+   *  2) — the dialog's Transparent background, and the MCP
+   *  `transparent_background` arg. */
+  transparentBackground = false,
 ): Promise<{
   bytes: Uint8Array;
   widthPx: number;
@@ -506,7 +516,8 @@ export async function renderGraphImage(
   // EPS/PDF are drawn as SVG (Plotly has no EPS/PDF output); TIFF/BMP
   // are built from the PNG Plotly draws (it has no TIFF/BMP output).
   // JPEG and BMP are drawn on white; every other format keeps the
-  // graph's own background (seq 216 remainder).
+  // graph's own background (seq 216 remainder) — unless
+  // `transparentBackground` asks for a clear one for this export only.
   const whiteBg = format === "jpeg" || format === "bmp";
   const { value, overlays } = await withDrawnGraphImage(
     graph,
@@ -518,6 +529,7 @@ export async function renderGraphImage(
     colorMode,
     rootOrder,
     whiteBg,
+    transparentBackground,
     async (Plotly, figure, draw96, dims) => {
       const drawnFormat = format === "eps" || format === "pdf" ? "svg" : format === "tiff" || format === "bmp" ? "png" : format;
       const vector = format === "svg" || format === "eps" || format === "pdf";
@@ -538,11 +550,11 @@ export async function renderGraphImage(
       const bytes = new Uint8Array(await image.arrayBuffer());
       const svgText = drawnFormat === "svg" ? normalizePlotlySvg(new TextDecoder().decode(bytes)) : "";
       if (format === "eps") {
-        return { bytes: svgToEps(svgText, { colorMode }), ...dims, vector: true };
+        return { bytes: svgToEps(svgText, { colorMode, transparentBackground }), ...dims, vector: true };
       }
       if (format === "pdf") {
         try {
-          return { bytes: svgToPdf(svgText, { colorMode }), ...dims, vector: true };
+          return { bytes: svgToPdf(svgText, { colorMode, transparentBackground }), ...dims, vector: true };
         } catch (err) {
           if (!(err instanceof VectorExportError)) throw err;
           // The drawing has raster/gradient content: draw it again as PNG
@@ -569,13 +581,14 @@ export async function executeExportGraph(job: McpJob, deps: ExportJobDeps): Prom
   const args = argsOf(job);
   const graphId = reqStr(job, args, "graph_id");
   const { format, dpi, colorMode } = exportFormatDpi(job, args);
+  const transparentBackground = exportTransparentBackground(job, args, format);
   const path = reqStr(job, args, "path");
   const widthIn = optNum(job, args, "width_in");
   const heightIn = optNum(job, args, "height_in");
   const state = deps.getState();
   const graph = graphNode(job, state, graphId);
   const size96 = graphDrawSize(graph, widthIn, heightIn);
-  const out = await renderGraphImage(graph, state.nodes, format, dpi, size96, deps.run, colorMode, state.rootOrder);
+  const out = await renderGraphImage(graph, state.nodes, format, dpi, size96, deps.run, colorMode, state.rootOrder, transparentBackground);
   const ext = EXPORT_EXTENSION[format];
   const io = deps.io ?? defaultExportIo;
   await io.writeFile(ensureSaveExtension(path, ext), out.bytes);
@@ -585,6 +598,7 @@ export async function executeExportGraph(job: McpJob, deps: ExportJobDeps): Prom
     format,
     dpi,
     color_mode: colorMode,
+    transparent_background: transparentBackground,
     vector: out.vector,
     path,
     width_px: out.widthPx,
@@ -659,6 +673,26 @@ export function exportFormatDpi(
     throw jobErr(job, (err as Error).message);
   }
   return { format: formatRaw as ExportFormat, dpi: dpiRaw as Resolution, colorMode: colorModeRaw as ColorMode };
+}
+
+/** `transparent_background` for `export-graph` (seq 216 remainder,
+ *  round 2): a clear background for this export only, as the dialog
+ *  offers for EPS/PDF/TIFF — the graph's own background is untouched.
+ *  JPEG/BMP have no transparency, so the arg is refused there instead
+ *  of silently drawing white. */
+export function exportTransparentBackground(
+  job: McpJob,
+  args: Record<string, unknown>,
+  format: ExportFormat,
+): boolean {
+  const raw = optBool(job, args, "transparent_background");
+  if (!raw) return false;
+  if (format === "jpeg" || format === "bmp")
+    throw jobErr(
+      job,
+      `transparent_background has no meaning for ${format} — ${format} has no transparency. Choose eps, pdf, tiff, png or svg.`,
+    );
+  return true;
 }
 
 /** `export-figure`: render one figure offscreen and write the file —

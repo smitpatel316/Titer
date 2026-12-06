@@ -273,7 +273,18 @@ export function quantizeRgbToPalette(rgb: Uint8Array): { palette: Uint8Array; in
   return { palette, indices };
 }
 
-/** RGBA composited onto white, as RGB — the JPEG rule, shared by PDF/TIFF. */
+/** An interleaved 256-entry RGB palette as a TIFF ColorMap: the TIFF
+ *  spec (6.0 §8, tag 320) lays the map out planar — all 256 reds, then
+ *  greens, then blues — NOT in palette order. Writing it interleaved
+ *  (the old code) made every real reader show wrong colours while the
+ *  in-memory re-expansion stayed green (seq 216 remainder, round 2:
+ *  PIL read red/green/blue/white as red/black/black/black). */
+export function paletteToColorMap(palette: Uint8Array): number[] {
+  const out: number[] = [];
+  for (let c = 0; c < 3; c++)
+    for (let i = 0; i < 256; i++) out.push(palette[i * 3 + c]! * 257);
+  return out;
+}
 export function compositeOnWhite({ width, height, rgba }: RgbaImage): Uint8Array {
   const rgb = new Uint8Array(width * height * 3);
   for (let i = 0; i < width * height; i++) {
@@ -422,7 +433,10 @@ export function tiffEncode(
   set32(xResOffset + 4, 1);
   set32(yResOffset, dpi);
   set32(yResOffset + 4, 1);
-  if (indexed) for (let e = 0; e < 768; e++) set16(cmapOffset + e * 2, palette!.palette[e]! * 257);
+  if (indexed) {
+    const cmap = paletteToColorMap(palette!.palette);
+    for (let e = 0; e < 768; e++) set16(cmapOffset + e * 2, cmap[e]!);
+  }
   out.set(software, softwareOffset);
   out.set(strip, stripOffset);
   return out;

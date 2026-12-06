@@ -3,7 +3,7 @@
 // write PNG/JPEG/SVG, so a script's ExportTIF/ExportBMP encodes here from
 // the RGBA pixels a canvas read back (see script-graph-export.ts).
 
-import { quantizeRgbToPalette } from "./raster-export";
+import { quantizeRgbToPalette, paletteToColorMap } from "./raster-export";
 import { SOFTWARE } from "./image-stamp";
 
 export type TiffMode = "rgbhi" | "rgblow" | "gray" | "mono";
@@ -111,7 +111,7 @@ export function encodeTiff(
       tag: 320,
       type: 3,
       count: 768,
-      value: [...indexed.palette].map((v) => v * 257), // ColorMap: 256 RGB entries, 16-bit each
+      value: paletteToColorMap(indexed.palette), // ColorMap: 256 RGB entries, 16-bit each, planar (reds, greens, blues)
     });
   entries.sort((a, b) => a.tag - b.tag);
   const typeSize = (t: number) => ({ 1: 1, 2: 1, 3: 2, 4: 4, 5: 8 })[t] ?? 1;

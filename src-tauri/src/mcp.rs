@@ -5493,6 +5493,11 @@ pub struct ExportGraphArgs {
     /// The export height in inches. Omit to use the graph's saved height.
     #[serde(default)]
     pub height_in: Option<f64>,
+    /// Draw a clear (transparent) background for this export only (seq 216
+    /// remainder, round 2) — the graph's own background is untouched.
+    /// Omit for false. Refused for JPEG/BMP, which have no transparency.
+    #[serde(default)]
+    pub transparent_background: Option<bool>,
 }
 
 /// Export one figure as an image file, rendered offscreen from its
@@ -11565,7 +11570,7 @@ impl TiterMcpServer {
     /// TIFF at 300 DPI (an explicit format/dpi wins over the preset).
     #[tool(
         name = "titer_export_graph",
-        description = "Export one graph as an image file: format png/jpeg/svg/pdf/tiff/eps/bmp, dpi 100/150/300/600/900/1200 (default 300, ignored for SVG/EPS/PDF); preset publication = TIFF at 300 DPI (an explicit format/dpi wins over the preset). PDF is true vector (falls back to raster when the drawing has content that can't be vectorised); EPS is true vector. color_mode color/grayscale/cmyk/monochrome (default color; CMYK only for EPS/PDF/TIFF, monochrome only for TIFF, naive conversion, no ICC profile). Rendered offscreen — the graph need not be open on screen. path omitted = beside the project file, else <Documents>/Titer Exports. width_in/height_in override the graph's saved size in inches (one alone derives the other from the aspect ratio). Returns the written path, pixel size, vector flag, and capped/reason when the export was shrunk to the largest image Titer draws.",
+        description = "Export one graph as an image file: format png/jpeg/svg/pdf/tiff/eps/bmp, dpi 100/150/300/600/900/1200 (default 300, ignored for SVG/EPS/PDF); preset publication = TIFF at 300 DPI (an explicit format/dpi wins over the preset). PDF is true vector (falls back to raster when the drawing has content that can't be vectorised); EPS is true vector. color_mode color/grayscale/cmyk/monochrome (default color; CMYK only for EPS/PDF/TIFF, monochrome only for TIFF, naive conversion, no ICC profile). transparent_background (default false) draws a clear background for this export only — the graph's own background is untouched; refused for JPEG/BMP, which have no transparency. Rendered offscreen — the graph need not be open on screen. path omitted = beside the project file, else <Documents>/Titer Exports. width_in/height_in override the graph's saved size in inches (one alone derives the other from the aspect ratio). Returns the written path, pixel size, vector flag, and capped/reason when the export was shrunk to the largest image Titer draws.",
         annotations(
             title = "Export graph",
             read_only_hint = false,
@@ -11578,7 +11583,7 @@ impl TiterMcpServer {
         &self,
         Parameters(args): Parameters<ExportGraphArgs>,
     ) -> Result<Json<serde_json::Value>, String> {
-        let call_args = serde_json::json!({ "project_id": args.project_id, "graph_id": args.graph_id, "format": args.format, "preset": args.preset, "dpi": args.dpi, "color_mode": args.color_mode, "path": args.path });
+        let call_args = serde_json::json!({ "project_id": args.project_id, "graph_id": args.graph_id, "format": args.format, "preset": args.preset, "dpi": args.dpi, "color_mode": args.color_mode, "transparent_background": args.transparent_background, "path": args.path });
         let result: Result<serde_json::Value, String> = async {
             let (format, dpi) = resolve_export_preset(args.format.as_deref(), args.dpi.as_deref(), args.preset.as_deref())?;
             if !EXPORT_FORMATS.contains(&format.as_str()) {
@@ -11593,6 +11598,12 @@ impl TiterMcpServer {
             }
             let color_mode = args.color_mode.as_deref().unwrap_or("color");
             validate_color_mode(&format, color_mode)?;
+            let transparent_background = args.transparent_background.unwrap_or(false);
+            if transparent_background && (format == "jpeg" || format == "bmp") {
+                return Err(format!(
+                    "transparent_background has no meaning for {format} — {format} has no transparency. Choose eps, pdf, tiff, png or svg."
+                ));
+            }
             if let Some(w) = args.width_in {
                 if !(w > 0.0) {
                     return Err("width_in must be greater than 0.".to_string());
@@ -11613,6 +11624,9 @@ impl TiterMcpServer {
                     .into_owned(),
             };
             let mut job_args = serde_json::json!({ "graph_id": args.graph_id, "format": format, "dpi": dpi, "color_mode": color_mode, "path": path });
+            if transparent_background {
+                job_args["transparent_background"] = serde_json::json!(true);
+            }
             if let Some(w) = args.width_in {
                 job_args["width_in"] = serde_json::json!(w);
             }
