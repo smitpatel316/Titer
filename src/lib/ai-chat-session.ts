@@ -247,7 +247,7 @@ export class AiChatSession {
     const renamed: AiChatThread = { ...thread, title: trimmed.slice(0, 200) };
     this.upsertThreadList(renamed);
     if (id === this.activeThreadId) this.threadTitle = renamed.title;
-    this.saveQueue = this.saveQueue.then(() => this.transport.saveThread(renamed)).catch(() => undefined);
+    this.saveQueue = this.saveQueue.then(() => this.transport.saveThread(renamed)).then(() => undefined).catch(() => undefined);
     this.onChange();
   }
 
@@ -336,7 +336,7 @@ export class AiChatSession {
     this.messages = this.normalizeToolCalls(this.messages);
     const snapshot = this.currentThreadSnapshot();
     if (snapshot === null) return;
-    this.saveQueue = this.saveQueue.then(() => this.transport.saveThread(snapshot)).catch(() => undefined);
+    this.saveQueue = this.saveQueue.then(() => this.transport.saveThread(snapshot)).then(() => undefined).catch(() => undefined);
     // The list shows the thread immediately, even before the write lands.
     this.upsertThreadList(snapshot);
   }
