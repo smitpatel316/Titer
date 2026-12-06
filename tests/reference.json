@@ -9272,7 +9272,8 @@
    ],
    "how": "list",
    "left": []
-  }
+  },
+  "summary": "“Control” does not look Gaussian (P < 0.0001). “Low” looks Gaussian (P = 0.8677). “High” looks Gaussian (P = 0.9671). “Sparse” looks Gaussian (P = 0.9109). A non-significant result doesn't prove the values are Gaussian, only that the data don't show otherwise."
  },
  "shapiro-wilk normality {\"test\":\"shapiro-wilk\"}": {
   "testType": "shapiro-wilk",
@@ -9341,7 +9342,8 @@
    ],
    "how": "list",
    "left": []
-  }
+  },
+  "summary": "“A” looks Gaussian (P = 0.8273). “B” does not look Gaussian (P = 0.0001035). A non-significant result doesn't prove the values are Gaussian, only that the data don't show otherwise."
  },
  "shapiro-wilk normality {\"test\":\"dagostino-pearson\"}": {
   "testType": "shapiro-wilk",
@@ -9410,7 +9412,8 @@
    ],
    "how": "list",
    "left": []
-  }
+  },
+  "summary": "“A” looks Gaussian (P = 0.9247). “B” does not look Gaussian (P < 0.0001). A non-significant result doesn't prove the values are Gaussian, only that the data don't show otherwise."
  },
  "shapiro-wilk normality {\"test\":\"anderson-darling\"}": {
   "testType": "shapiro-wilk",
@@ -9479,7 +9482,8 @@
    ],
    "how": "list",
    "left": []
-  }
+  },
+  "summary": "“A” looks Gaussian (P = 0.6657). “B” does not look Gaussian (P < 0.0001). A non-significant result doesn't prove the values are Gaussian, only that the data don't show otherwise."
  },
  "shapiro-wilk normality {\"test\":\"kolmogorov-smirnov\"}": {
   "testType": "shapiro-wilk",
@@ -9548,7 +9552,8 @@
    ],
    "how": "list",
    "left": []
-  }
+  },
+  "summary": "“A” looks Gaussian (P = 0.8889). “B” does not look Gaussian (P = 0.02155). A non-significant result doesn't prove the values are Gaussian, only that the data don't show otherwise."
  },
  "shapiro-wilk normality {\"test\":\"shapiro-wilk\",\"lognormal\":true}": {
   "testType": "shapiro-wilk",
@@ -9633,7 +9638,8 @@
    ],
    "how": "list",
    "left": []
-  }
+  },
+  "summary": "“A” looks Gaussian (P = 0.8273). “B” does not look Gaussian, but looks lognormal — Gaussian after taking logs (P = 0.0001035; log P = 0.8678). A non-significant result doesn't prove the values are Gaussian, only that the data don't show otherwise."
  },
  "shapiro-wilk normality {\"test\":\"dagostino-pearson\",\"lognormal\":true}": {
   "testType": "shapiro-wilk",
@@ -9718,7 +9724,8 @@
    ],
    "how": "list",
    "left": []
-  }
+  },
+  "summary": "“A” looks Gaussian (P = 0.9247). “B” does not look Gaussian, but looks lognormal — Gaussian after taking logs (P < 0.0001; log P = 0.7287). A non-significant result doesn't prove the values are Gaussian, only that the data don't show otherwise."
  },
  "shapiro-wilk column {\"test\":\"dagostino-pearson\"}": {
   "testType": "shapiro-wilk",
@@ -9960,7 +9967,8 @@
    ],
    "how": "list",
    "left": []
-  }
+  },
+  "summary": "“Control” does not look Gaussian (P < 0.0001). A non-significant result doesn't prove the values are Gaussian, only that the data don't show otherwise."
  },
  "shapiro-wilk column {\"test\":\"kolmogorov-smirnov\"}": {
   "testType": "shapiro-wilk",
@@ -10081,7 +10089,8 @@
    ],
    "how": "list",
    "left": []
-  }
+  },
+  "summary": "“Control” looks Gaussian (P = 0.05734). “Low” looks Gaussian (P = 0.9688). “High” looks Gaussian (P = 0.9898). “Sparse” looks Gaussian (P = 0.9798). A non-significant result doesn't prove the values are Gaussian, only that the data don't show otherwise."
  },
  "shapiro-wilk normalityNonpositive {\"test\":\"shapiro-wilk\",\"lognormal\":true}": {
   "error": "Lognormality testing needs all values > 0 (log is undefined at or below zero) — “B” holds 0."
@@ -10126,7 +10135,8 @@
     "n": 8
    }
   ],
-  "notes": "D is the maximum absolute difference between the two cumulative distributions. To compare a sample against a theoretical distribution instead, use the one-sample Kolmogorov–Smirnov test."
+  "notes": "D is the maximum absolute difference between the two cumulative distributions. To compare a sample against a theoretical distribution instead, use the one-sample Kolmogorov–Smirnov test.",
+  "summary": "The distributions of “Control” and “Treated” differ significantly — the largest gap between their cumulative distributions is 1 (P = 0.0001554)."
  },
  "kolmogorov-smirnov ksSimilar {}": {
   "testType": "kolmogorov-smirnov",
@@ -10168,7 +10178,8 @@
     "n": 8
    }
   ],
-  "notes": "D is the maximum absolute difference between the two cumulative distributions. To compare a sample against a theoretical distribution instead, use the one-sample Kolmogorov–Smirnov test."
+  "notes": "D is the maximum absolute difference between the two cumulative distributions. To compare a sample against a theoretical distribution instead, use the one-sample Kolmogorov–Smirnov test.",
+  "summary": "The data don't show a difference between the distributions of “Control” and “Similar” (largest gap 0.25, P = 0.9801). That doesn't prove they are the same."
  },
  "kolmogorov-smirnov ksTies {}": {
   "testType": "kolmogorov-smirnov",
@@ -10210,7 +10221,8 @@
     "n": 8
    }
   ],
-  "notes": "D is the maximum absolute difference between the two cumulative distributions. Tied values present — P value is asymptotic, not exact. To compare a sample against a theoretical distribution instead, use the one-sample Kolmogorov–Smirnov test."
+  "notes": "D is the maximum absolute difference between the two cumulative distributions. Tied values present — P value is asymptotic, not exact. To compare a sample against a theoretical distribution instead, use the one-sample Kolmogorov–Smirnov test.",
+  "summary": "The data don't show a difference between the distributions of “A” and “B” (largest gap 0.125, P = 1). That doesn't prove they are the same."
  },
  "kolmogorov-smirnov ksIdentical {}": {
   "testType": "kolmogorov-smirnov",
@@ -10252,7 +10264,8 @@
     "n": 8
    }
   ],
-  "notes": "D is the maximum absolute difference between the two cumulative distributions. Tied values present — P value is asymptotic, not exact. To compare a sample against a theoretical distribution instead, use the one-sample Kolmogorov–Smirnov test."
+  "notes": "D is the maximum absolute difference between the two cumulative distributions. Tied values present — P value is asymptotic, not exact. To compare a sample against a theoretical distribution instead, use the one-sample Kolmogorov–Smirnov test.",
+  "summary": "The data don't show a difference between the distributions of “X” and “Y” (largest gap 0, P = 1). That doesn't prove they are the same."
  },
  "kolmogorov-smirnov ksTooFew {}": {
   "error": "Kolmogorov-Smirnov test needs two groups with at least 2 values each."
@@ -10297,7 +10310,8 @@
     "n": 7
    }
   ],
-  "notes": "D is the maximum absolute difference between the two cumulative distributions. Compares “Control” and “Low”, the first two columns with data; not included: “High”, “Sparse”. “Low”: 1 non-numeric cell ignored. To compare a sample against a theoretical distribution instead, use the one-sample Kolmogorov–Smirnov test."
+  "notes": "D is the maximum absolute difference between the two cumulative distributions. Compares “Control” and “Low”, the first two columns with data; not included: “High”, “Sparse”. “Low”: 1 non-numeric cell ignored. To compare a sample against a theoretical distribution instead, use the one-sample Kolmogorov–Smirnov test.",
+  "summary": "The distributions of “Control” and “Low” differ significantly — the largest gap between their cumulative distributions is 0.875 (P = 0.002486)."
  },
  "kolmogorov-smirnov column {\"sets\":[\"High\",\"Control\"]}": {
   "testType": "kolmogorov-smirnov",
@@ -10339,7 +10353,8 @@
     "n": 8
    }
   ],
-  "notes": "D is the maximum absolute difference between the two cumulative distributions. To compare a sample against a theoretical distribution instead, use the one-sample Kolmogorov–Smirnov test."
+  "notes": "D is the maximum absolute difference between the two cumulative distributions. To compare a sample against a theoretical distribution instead, use the one-sample Kolmogorov–Smirnov test.",
+  "summary": "The distributions of “High” and “Control” differ significantly — the largest gap between their cumulative distributions is 0.875 (P = 0.004662)."
  },
  "one-sample-ks ks1Normal {\"distribution\":\"normal\",\"paramsFrom\":\"specified\",\"mean\":0,\"sd\":1,\"tails\":\"two-sided\"}": {
   "testType": "one-sample-ks",
@@ -13041,7 +13056,8 @@
     "n": 10
    }
   ],
-  "notes": "Deming regression of “Y” on “X”, λ = 1 (equal error in X and Y). 95% confidence intervals are leave-one-out jackknife intervals. The ordinary least-squares fit is Y = 0.9685*X + 0.2933, for comparison — OLS assumes X is measured without error, so it attenuates the slope. If the slope CI excludes 1 there is proportional bias; if the intercept CI excludes 0 there is constant bias. Assumes the errors in X and Y are independent and roughly homoscedastic."
+  "notes": "Deming regression of “Y” on “X”, λ = 1 (equal error in X and Y). 95% confidence intervals are leave-one-out jackknife intervals. The ordinary least-squares fit is Y = 0.9685*X + 0.2933, for comparison — OLS assumes X is measured without error, so it attenuates the slope. If the slope CI excludes 1 there is proportional bias; if the intercept CI excludes 0 there is constant bias. Assumes the errors in X and Y are independent and roughly homoscedastic.",
+  "summary": "The Deming slope is 0.9764 (95% CI 0.8889 to 1.064) and the intercept 0.25 (95% CI -0.2501 to 0.7501). The two methods agree: no proportional bias (the slope's interval covers 1) and no constant bias (the intercept's interval covers 0)."
  },
  "deming-regression deming {\"y\":\"Y\",\"lambda\":0.25}": {
   "testType": "deming-regression",
@@ -13107,7 +13123,8 @@
     "n": 10
    }
   ],
-  "notes": "Deming regression of “Y” on “X”, λ = 0.25 (the error variance in Y is 0.25× that in X). 95% confidence intervals are leave-one-out jackknife intervals. The ordinary least-squares fit is Y = 0.9685*X + 0.2933, for comparison — OLS assumes X is measured without error, so it attenuates the slope. If the slope CI excludes 1 there is proportional bias; if the intercept CI excludes 0 there is constant bias. Assumes the errors in X and Y are independent and roughly homoscedastic."
+  "notes": "Deming regression of “Y” on “X”, λ = 0.25 (the error variance in Y is 0.25× that in X). 95% confidence intervals are leave-one-out jackknife intervals. The ordinary least-squares fit is Y = 0.9685*X + 0.2933, for comparison — OLS assumes X is measured without error, so it attenuates the slope. If the slope CI excludes 1 there is proportional bias; if the intercept CI excludes 0 there is constant bias. Assumes the errors in X and Y are independent and roughly homoscedastic.",
+  "summary": "The Deming slope is 0.9813 (95% CI 0.8924 to 1.07) and the intercept 0.2228 (95% CI -0.2853 to 0.7309). The two methods agree: no proportional bias (the slope's interval covers 1) and no constant bias (the intercept's interval covers 0)."
  },
  "deming-regression deming {\"y\":\"Y\",\"lambda\":0}": {
   "error": "The error variance ratio must be a finite number greater than 0."
@@ -13176,7 +13193,8 @@
     "n": 10
    }
   ],
-  "notes": "Deming regression of “Y” on “X”, λ = 1 (equal error in X and Y). 95% confidence intervals are leave-one-out jackknife intervals. The ordinary least-squares fit is Y = 2.001*X − 12310000000, for comparison — OLS assumes X is measured without error, so it attenuates the slope. If the slope CI excludes 1 there is proportional bias; if the intercept CI excludes 0 there is constant bias. Assumes the errors in X and Y are independent and roughly homoscedastic."
+  "notes": "Deming regression of “Y” on “X”, λ = 1 (equal error in X and Y). 95% confidence intervals are leave-one-out jackknife intervals. The ordinary least-squares fit is Y = 2.001*X − 12310000000, for comparison — OLS assumes X is measured without error, so it attenuates the slope. If the slope CI excludes 1 there is proportional bias; if the intercept CI excludes 0 there is constant bias. Assumes the errors in X and Y are independent and roughly homoscedastic.",
+  "summary": "The Deming slope is 2.004 (95% CI 1.952 to 2.056) and the intercept -39220000000 (95% CI -559800000000 to 481400000000). There is a proportional bias (the slope's interval excludes 1), but no constant bias (the intercept's interval covers 0)."
  },
  "deming-regression xyBig {\"y\":\"Y\",\"lambda\":0.25}": {
   "testType": "deming-regression",
@@ -13242,7 +13260,8 @@
     "n": 10
    }
   ],
-  "notes": "Deming regression of “Y” on “X”, λ = 0.25 (the error variance in Y is 0.25× that in X). 95% confidence intervals are leave-one-out jackknife intervals. The ordinary least-squares fit is Y = 2.001*X − 12310000000, for comparison — OLS assumes X is measured without error, so it attenuates the slope. If the slope CI excludes 1 there is proportional bias; if the intercept CI excludes 0 there is constant bias. Assumes the errors in X and Y are independent and roughly homoscedastic."
+  "notes": "Deming regression of “Y” on “X”, λ = 0.25 (the error variance in Y is 0.25× that in X). 95% confidence intervals are leave-one-out jackknife intervals. The ordinary least-squares fit is Y = 2.001*X − 12310000000, for comparison — OLS assumes X is measured without error, so it attenuates the slope. If the slope CI excludes 1 there is proportional bias; if the intercept CI excludes 0 there is constant bias. Assumes the errors in X and Y are independent and roughly homoscedastic.",
+  "summary": "The Deming slope is 2.004 (95% CI 1.952 to 2.056) and the intercept -43960000000 (95% CI -564700000000 to 476800000000). There is a proportional bias (the slope's interval excludes 1), but no constant bias (the intercept's interval covers 0)."
  },
  "deming-regression demingNoCovary {\"y\":\"Y\",\"lambda\":1}": {
   "error": "X and Y do not covary — Deming regression has no defined slope here"
@@ -33113,7 +33132,8 @@
     "n": 10
    }
   ],
-  "notes": "Difference is “Method A” − “Method B”. Uses complete rows only (every subject measured in every group). Limits of agreement are bias ± 1.96 × SD of the differences. The differences are assumed to be approximately normally distributed; run a Shapiro-Wilk normality test on the differences to check this."
+  "notes": "Difference is “Method A” − “Method B”. Uses complete rows only (every subject measured in every group). Limits of agreement are bias ± 1.96 × SD of the differences. The differences are assumed to be approximately normally distributed; run a Shapiro-Wilk normality test on the differences to check this.",
+  "summary": "“Method A” reads on average 0.36 lower than “Method B” over the 10 pairs (the bias), and 95% of the differences lie between -0.8507 and 0.1307 (the limits of agreement)."
  },
  "roc-curve rocTable {\"truth\":\"Truth\",\"score\":\"Score\",\"positive\":1}": {
   "testType": "roc-curve",
@@ -33290,7 +33310,8 @@
     "specificity": 0
    }
   ],
-  "notes": "“1” is the positive class (N = 10); “0” is negative (N = 10). AUC is the Mann-Whitney U statistic divided by the product of the class sizes — identical to the trapezoidal area under the empirical ROC curve. An AUC of 0.5 is chance; 1 is perfect separation. The 95% confidence interval is DeLong's (DeLong et al. 1988), truncated to [0, 1] — the upper limit hit 1 and was truncated. The optimal cutpoint maximises Youden's J (sensitivity + specificity − 1); among tied J values the highest threshold is reported. Tied scores count 0.5 in the AUC, and a threshold equal to a tied score classifies the whole tie as positive. Uses complete pairs only; no rows were left out."
+  "notes": "“1” is the positive class (N = 10); “0” is negative (N = 10). AUC is the Mann-Whitney U statistic divided by the product of the class sizes — identical to the trapezoidal area under the empirical ROC curve. An AUC of 0.5 is chance; 1 is perfect separation. The 95% confidence interval is DeLong's (DeLong et al. 1988), truncated to [0, 1] — the upper limit hit 1 and was truncated. The optimal cutpoint maximises Youden's J (sensitivity + specificity − 1); among tied J values the highest threshold is reported. Tied scores count 0.5 in the AUC, and a threshold equal to a tied score classifies the whole tie as positive. Uses complete pairs only; no rows were left out.",
+  "summary": "The score's discrimination is excellent (AUC 0.97, 95% CI 0.9108 to 1). At the best cutpoint (0.71), sensitivity is 80% and specificity 100%."
  },
  "roc-curve rocTable {}": {
   "testType": "roc-curve",
@@ -33467,7 +33488,8 @@
     "specificity": 0
    }
   ],
-  "notes": "“1” is the positive class (N = 10); “0” is negative (N = 10). AUC is the Mann-Whitney U statistic divided by the product of the class sizes — identical to the trapezoidal area under the empirical ROC curve. An AUC of 0.5 is chance; 1 is perfect separation. The 95% confidence interval is DeLong's (DeLong et al. 1988), truncated to [0, 1] — the upper limit hit 1 and was truncated. The optimal cutpoint maximises Youden's J (sensitivity + specificity − 1); among tied J values the highest threshold is reported. Tied scores count 0.5 in the AUC, and a threshold equal to a tied score classifies the whole tie as positive. Uses complete pairs only; no rows were left out."
+  "notes": "“1” is the positive class (N = 10); “0” is negative (N = 10). AUC is the Mann-Whitney U statistic divided by the product of the class sizes — identical to the trapezoidal area under the empirical ROC curve. An AUC of 0.5 is chance; 1 is perfect separation. The 95% confidence interval is DeLong's (DeLong et al. 1988), truncated to [0, 1] — the upper limit hit 1 and was truncated. The optimal cutpoint maximises Youden's J (sensitivity + specificity − 1); among tied J values the highest threshold is reported. Tied scores count 0.5 in the AUC, and a threshold equal to a tied score classifies the whole tie as positive. Uses complete pairs only; no rows were left out.",
+  "summary": "The score's discrimination is excellent (AUC 0.97, 95% CI 0.9108 to 1). At the best cutpoint (0.71), sensitivity is 80% and specificity 100%."
  },
  "roc-curve rocTableText {\"truth\":\"Truth\",\"score\":\"Score\",\"positive\":\"Diseased\"}": {
   "testType": "roc-curve",
@@ -33644,7 +33666,8 @@
     "specificity": 0
    }
   ],
-  "notes": "“Diseased” is the positive class (N = 10); “Healthy” is negative (N = 10). AUC is the Mann-Whitney U statistic divided by the product of the class sizes — identical to the trapezoidal area under the empirical ROC curve. An AUC of 0.5 is chance; 1 is perfect separation. The 95% confidence interval is DeLong's (DeLong et al. 1988), truncated to [0, 1] — the upper limit hit 1 and was truncated. The optimal cutpoint maximises Youden's J (sensitivity + specificity − 1); among tied J values the highest threshold is reported. Tied scores count 0.5 in the AUC, and a threshold equal to a tied score classifies the whole tie as positive. Uses complete pairs only; no rows were left out."
+  "notes": "“Diseased” is the positive class (N = 10); “Healthy” is negative (N = 10). AUC is the Mann-Whitney U statistic divided by the product of the class sizes — identical to the trapezoidal area under the empirical ROC curve. An AUC of 0.5 is chance; 1 is perfect separation. The 95% confidence interval is DeLong's (DeLong et al. 1988), truncated to [0, 1] — the upper limit hit 1 and was truncated. The optimal cutpoint maximises Youden's J (sensitivity + specificity − 1); among tied J values the highest threshold is reported. Tied scores count 0.5 in the AUC, and a threshold equal to a tied score classifies the whole tie as positive. Uses complete pairs only; no rows were left out.",
+  "summary": "The score's discrimination is excellent (AUC 0.97, 95% CI 0.9108 to 1). At the best cutpoint (0.71), sensitivity is 80% and specificity 100%."
  },
  "roc-curve rocTableSingle {\"truth\":\"Truth\",\"score\":\"Score\",\"positive\":1}": {
   "error": "The outcome column must have exactly two values (found 1)."
@@ -34673,7 +34696,8 @@
     "low": 0.8586702422,
     "high": 1.085690069
    }
-  ]
+  ],
+  "summary": "The data don't show that the covariates together predict survival (P = 0.2561). The model discriminates the event times with concordance 0.6526 (0.5 is chance, 1 is perfect). Based on 12 events."
  },
  "cox-proportional-hazards coxTable {}": {
   "testType": "cox-proportional-hazards",
@@ -34796,7 +34820,8 @@
     "low": 0.8586702422,
     "high": 1.085690069
    }
-  ]
+  ],
+  "summary": "The data don't show that the covariates together predict survival (P = 0.2561). The model discriminates the event times with concordance 0.6526 (0.5 is chance, 1 is perfect). Based on 12 events."
  },
  "cox-proportional-hazards coxTable {\"time\":\"Time\",\"status\":\"Status\",\"covariates\":[\"Trt\"]}": {
   "testType": "cox-proportional-hazards",
@@ -34901,7 +34926,8 @@
     "low": 0.1008672522,
     "high": 1.336826509
    }
-  ]
+  ],
+  "summary": "The data don't show that the covariates together predict survival (P = 0.1236). The model discriminates the event times with concordance 0.6211 (0.5 is chance, 1 is perfect). Based on 12 events."
  },
  "cox-proportional-hazards coxTable {\"time\":\"Time\",\"status\":\"Status\",\"covariates\":[\"Trt\",\"Age\"],\"ties\":\"breslow\"}": {
   "testType": "cox-proportional-hazards",
@@ -35024,7 +35050,8 @@
     "low": 0.8586702422,
     "high": 1.085690069
    }
-  ]
+  ],
+  "summary": "The data don't show that the covariates together predict survival (P = 0.2561). The model discriminates the event times with concordance 0.6526 (0.5 is chance, 1 is perfect). Based on 12 events."
  },
  "cox-proportional-hazards coxAllCensored {\"time\":\"Time\",\"status\":\"Status\",\"covariates\":[\"Trt\",\"Age\"]}": {
   "error": "Cox regression needs at least 2 events."
@@ -46904,7 +46931,8 @@
     "partialEta2Hi": 0.5241424911
    }
   ],
-  "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells."
+  "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells.",
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”."
  },
  "three-way-anova grouped3way {\"posthoc\":\"tukey\",\"posthocTerm\":\"A:B\"}": {
   "testType": "three-way-anova",
@@ -47133,7 +47161,8 @@
     "p": 1.039186404e-9
    }
   ],
-  "comparisonsLabel": "Tukey's multiple comparisons test (A:B cell means)"
+  "comparisonsLabel": "Tukey's multiple comparisons test (A:B cell means)",
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”."
  },
  "three-way-anova grouped3way {\"posthoc\":\"bonferroni\",\"posthocTerm\":\"A:B:C\"}": {
   "testType": "three-way-anova",
@@ -47538,7 +47567,8 @@
     "p": 0.06400198081
    }
   ],
-  "comparisonsLabel": "Bonferroni-corrected multiple comparisons test (A:B:C cell means)"
+  "comparisonsLabel": "Bonferroni-corrected multiple comparisons test (A:B:C cell means)",
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”."
  },
  "three-way-anova grouped3way {\"posthoc\":\"sidak\",\"posthocTerm\":\"A:B\"}": {
   "testType": "three-way-anova",
@@ -47767,7 +47797,8 @@
     "p": 1.102685943e-9
    }
   ],
-  "comparisonsLabel": "Šídák-corrected multiple comparisons test (A:B cell means)"
+  "comparisonsLabel": "Šídák-corrected multiple comparisons test (A:B cell means)",
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”."
  },
  "three-way-anova grouped3way {\"posthoc\":\"holm-sidak\",\"posthocTerm\":\"A\"}": {
   "testType": "three-way-anova",
@@ -47956,7 +47987,8 @@
     "p": 5.176955753e-9
    }
   ],
-  "comparisonsLabel": "Holm–Šídák multiple comparisons test (A means)"
+  "comparisonsLabel": "Holm–Šídák multiple comparisons test (A means)",
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”."
  },
  "three-way-anova grouped3way {\"posthoc\":\"lsd\",\"posthocTerm\":\"A:B:C\"}": {
   "testType": "three-way-anova",
@@ -48361,7 +48393,8 @@
     "p": 0.002285785029
    }
   ],
-  "comparisonsLabel": "Fisher's LSD (uncorrected) multiple comparisons test (A:B:C cell means)"
+  "comparisonsLabel": "Fisher's LSD (uncorrected) multiple comparisons test (A:B:C cell means)",
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”."
  },
  "three-way-anova grouped3way {\"posthoc\":\"dunnett\",\"posthocTerm\":\"A\",\"control\":\"Placebo\"}": {
   "testType": "three-way-anova",
@@ -48550,7 +48583,8 @@
     "p": 5.178777962e-9
    }
   ],
-  "comparisonsLabel": "Dunnett's (vs. Placebo) multiple comparisons test (A means)"
+  "comparisonsLabel": "Dunnett's (vs. Placebo) multiple comparisons test (A means)",
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”."
  },
  "three-way-anova grouped3way {\"posthoc\":\"games-howell\",\"posthocTerm\":\"A:B\"}": {
   "testType": "three-way-anova",
@@ -48779,7 +48813,8 @@
     "p": 0.02398590665
    }
   ],
-  "comparisonsLabel": "Games-Howell multiple comparisons test (A:B cell means)"
+  "comparisonsLabel": "Games-Howell multiple comparisons test (A:B cell means)",
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”."
  },
  "three-way-anova grouped3way {\"posthoc\":\"fdr\",\"posthocTerm\":\"A:B\"}": {
   "testType": "three-way-anova",
@@ -49008,7 +49043,8 @@
     "p": 5.513430691e-10
    }
   ],
-  "comparisonsLabel": "FDR approach (Benjamini-Hochberg, Q = 5%) multiple comparisons test (A:B cell means)"
+  "comparisonsLabel": "FDR approach (Benjamini-Hochberg, Q = 5%) multiple comparisons test (A:B cell means)",
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”."
  },
  "three-way-anova grouped3way {\"posthoc\":\"tukey\",\"posthocTerm\":\"A:B\",\"posthocScope\":\"simple\"}": {
   "testType": "three-way-anova",
@@ -49205,7 +49241,8 @@
     "p": 2.547559053e-9
    }
   ],
-  "comparisonsLabel": "Tukey's multiple comparisons test (simple effects (the first factor's levels within each B level))"
+  "comparisonsLabel": "Tukey's multiple comparisons test (simple effects (the first factor's levels within each B level))",
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”."
  },
  "three-way-anova grouped3way {\"posthoc\":\"dunnett\",\"posthocTerm\":\"A:B:C\",\"posthocScope\":\"simple\",\"control\":\"Placebo (Day 1)\"}": {
   "testType": "three-way-anova",
@@ -49434,7 +49471,8 @@
     "p": 0.00000640473982
    }
   ],
-  "comparisonsLabel": "Dunnett's (vs. Placebo (Day 1)) multiple comparisons test (simple effects (the first factor's levels within each C level))"
+  "comparisonsLabel": "Dunnett's (vs. Placebo (Day 1)) multiple comparisons test (simple effects (the first factor's levels within each C level))",
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”."
  },
  "two-way-anova grouped3way {\"design\":\"ordinary\",\"posthoc\":\"none\",\"posthocTarget\":\"groups\"}": {
   "testType": "two-way-anova",
@@ -49728,7 +49766,8 @@
     "partialEta2Hi": 0.2574410865
    }
   ],
-  "notes": "A = Group (A, B); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells."
+  "notes": "A = Group (A, B); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells.",
+  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction” and “the B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P = 0.01601, P = 0.00439). The data don't show an effect of “the A×C interaction” and “the A×B×C interaction”."
  },
  "three-way-anova grouped3wayEmpty {\"posthoc\":\"none\"}": {
   "error": "Every combination of the three factors needs at least one value. Drug × Day 2 × KO has no values."
@@ -51817,7 +51856,8 @@
     "n": 3
    }
   ],
-  "notes": "Ran on subcolumn means — one value per animal/subject, not the individual replicate values — for “Control” (3 subcolumns), “Treated” (3 subcolumns). Student's t test (equal variances assumed) comparing “Control” with “Treated”."
+  "notes": "Ran on subcolumn means — one value per animal/subject, not the individual replicate values — for “Control” (3 subcolumns), “Treated” (3 subcolumns). Student's t test (equal variances assumed) comparing “Control” with “Treated”.",
+  "summary": "Averaging the subcolumns first (the nested design), “Control”'s mean differs significantly from “Treated”'s by 4.667 (95% CI 2.597 to 6.736, P = 0.00332)."
  },
  "nested-anova nested3 {\"posthoc\":\"none\"}": {
   "testType": "nested-anova",
@@ -51886,7 +51926,8 @@
     "n": 3
    }
   ],
-  "notes": "Ran on subcolumn means — one value per animal/subject, not the individual replicate values — for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). One-way ANOVA on the subcolumn means, assuming normal distributions with equal variances."
+  "notes": "Ran on subcolumn means — one value per animal/subject, not the individual replicate values — for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). One-way ANOVA on the subcolumn means, assuming normal distributions with equal variances.",
+  "summary": "At least one of the 3 nested groups' means differs from the others (P = 0.0001041)."
  },
  "nested-anova nested3 {\"posthoc\":\"tukey\"}": {
   "testType": "nested-anova",
@@ -51976,7 +52017,8 @@
     "p": 0.004372300131
    }
   ],
-  "comparisonsLabel": "Tukey's multiple comparisons test"
+  "comparisonsLabel": "Tukey's multiple comparisons test",
+  "summary": "At least one of the 3 nested groups' means differs from the others (P = 0.0001041)."
  },
  "nested-anova nested3 {\"posthoc\":\"bonferroni\"}": {
   "testType": "nested-anova",
@@ -52066,7 +52108,8 @@
     "p": 0.005451646165
    }
   ],
-  "comparisonsLabel": "Bonferroni-corrected multiple comparisons"
+  "comparisonsLabel": "Bonferroni-corrected multiple comparisons",
+  "summary": "At least one of the 3 nested groups' means differs from the others (P = 0.0001041)."
  },
  "nested-anova nestedBig {\"posthoc\":\"none\"}": {
   "testType": "nested-anova",
@@ -52135,7 +52178,8 @@
     "n": 3
    }
   ],
-  "notes": "Ran on subcolumn means — one value per animal/subject, not the individual replicate values — for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). One-way ANOVA on the subcolumn means, assuming normal distributions with equal variances."
+  "notes": "Ran on subcolumn means — one value per animal/subject, not the individual replicate values — for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). One-way ANOVA on the subcolumn means, assuming normal distributions with equal variances.",
+  "summary": "At least one of the 3 nested groups' means differs from the others (P < 0.0001)."
  },
  "nested-anova nestedBig {\"posthoc\":\"tukey\"}": {
   "testType": "nested-anova",
@@ -52225,7 +52269,8 @@
     "p": 0.003982732802
    }
   ],
-  "comparisonsLabel": "Tukey's multiple comparisons test"
+  "comparisonsLabel": "Tukey's multiple comparisons test",
+  "summary": "At least one of the 3 nested groups' means differs from the others (P < 0.0001)."
  },
  "nested-anova nestedBig {\"posthoc\":\"bonferroni\"}": {
   "testType": "nested-anova",
@@ -52315,7 +52360,8 @@
     "p": 0.004960154227
    }
   ],
-  "comparisonsLabel": "Bonferroni-corrected multiple comparisons"
+  "comparisonsLabel": "Bonferroni-corrected multiple comparisons",
+  "summary": "At least one of the 3 nested groups' means differs from the others (P < 0.0001)."
  },
  "nested-t-test nested3 {}": {
   "error": "Nested t test needs exactly two groups — this table has 3."
@@ -52386,7 +52432,8 @@
     "n": 3
    }
   ],
-  "notes": "Ran on subcolumn means — one value per animal/subject, not the individual replicate values — for “Control” (2 subcolumns), “Treated” (3 subcolumns). Subgroup “Control:S2” had no values and was left out. Student's t test (equal variances assumed) comparing “Control” with “Treated”."
+  "notes": "Ran on subcolumn means — one value per animal/subject, not the individual replicate values — for “Control” (2 subcolumns), “Treated” (3 subcolumns). Subgroup “Control:S2” had no values and was left out. Student's t test (equal variances assumed) comparing “Control” with “Treated”.",
+  "summary": "Averaging the subcolumns first (the nested design), “Control”'s mean differs significantly from “Treated”'s by 5.333 (95% CI 3.964 to 6.703, P = 0.001132)."
  },
  "correlation-matrix multiple {\"method\":\"pearson\"}": {
   "testType": "correlation-matrix",
@@ -59441,7 +59488,8 @@
    ],
    "how": "list",
    "left": []
-  }
+  },
+  "summary": "“A” looks Gaussian (P = 0.85). A non-significant result doesn't prove the values are Gaussian, only that the data don't show otherwise."
  },
  "friedman sparse {\"posthoc\":\"none\"}": {
   "error": "This test needs at least 2 rows holding a value in every group; the table has 1."
@@ -59983,7 +60031,8 @@
    }
   ],
   "groups": [],
-  "notes": "McNemar's test for paired proportions (2×2, N = 66, 1 df). Prism does not offer this test — it is included because Prism's own guide directs matched-design users to it. Cells are paired outcomes, not independent groups: rows are the first measurement, columns the second — a = both yes (20), b = yes→no (12), c = no→yes (4), d = both no (30). Odds ratio (paired) = b/c."
+  "notes": "McNemar's test for paired proportions (2×2, N = 66, 1 df). Prism does not offer this test — it is included because Prism's own guide directs matched-design users to it. Cells are paired outcomes, not independent groups: rows are the first measurement, columns the second — a = both yes (20), b = yes→no (12), c = no→yes (4), d = both no (30). Odds ratio (paired) = b/c.",
+  "summary": "The data don't show a difference between the paired proportions (P = 0.08012). That doesn't prove they are the same."
  },
  "mcnemar mcnemarTable {\"continuityCorrection\":false}": {
   "testType": "mcnemar",
@@ -60021,7 +60070,8 @@
    }
   ],
   "groups": [],
-  "notes": "McNemar's test for paired proportions (2×2, N = 66, 1 df). Prism does not offer this test — it is included because Prism's own guide directs matched-design users to it. Cells are paired outcomes, not independent groups: rows are the first measurement, columns the second — a = both yes (20), b = yes→no (12), c = no→yes (4), d = both no (30). Odds ratio (paired) = b/c."
+  "notes": "McNemar's test for paired proportions (2×2, N = 66, 1 df). Prism does not offer this test — it is included because Prism's own guide directs matched-design users to it. Cells are paired outcomes, not independent groups: rows are the first measurement, columns the second — a = both yes (20), b = yes→no (12), c = no→yes (4), d = both no (30). Odds ratio (paired) = b/c.",
+  "summary": "The paired proportions differ significantly (P = 0.0455): among the 16 pairs that changed, the odds of changing one way rather than the other are 3 (95% CI 0.9092 to 12.76)."
  },
  "mcnemar contingency3 {}": {
   "error": "McNemar's test needs a 2 × 2 table of paired outcomes."
@@ -60089,7 +60139,8 @@
     "contribution": 0.1666666667
    }
   ],
-  "notes": "Chi-square goodness-of-fit test: the observed counts in “Rolls” (6 categories, N = 100) against the expected distribution, equal for every category (16.67 expected in each). The null hypothesis is that the observed counts were sampled from a population with the expected frequencies; a small P value is evidence they were not. Every category expects 5 or more, so the chi-square approximation is sound."
+  "notes": "Chi-square goodness-of-fit test: the observed counts in “Rolls” (6 categories, N = 100) against the expected distribution, equal for every category (16.67 expected in each). The null hypothesis is that the observed counts were sampled from a population with the expected frequencies; a small P value is evidence they were not. Every category expects 5 or more, so the chi-square approximation is sound.",
+  "summary": "The observed counts are consistent with the expected proportions (P = 0.9243)."
  },
  "chi-square-gof gofMendel {\"expectedMode\":\"counts\",\"expectedValues\":[312.75,104.25,104.25,34.75]}": {
   "testType": "chi-square-gof",
@@ -60136,7 +60187,8 @@
     "contribution": 0.2176258993
    }
   ],
-  "notes": "Chi-square goodness-of-fit test: the observed counts in “Peas” (4 categories, N = 556) against the expected distribution, as entered (expected counts). The null hypothesis is that the observed counts were sampled from a population with the expected frequencies; a small P value is evidence they were not. Every category expects 5 or more, so the chi-square approximation is sound."
+  "notes": "Chi-square goodness-of-fit test: the observed counts in “Peas” (4 categories, N = 556) against the expected distribution, as entered (expected counts). The null hypothesis is that the observed counts were sampled from a population with the expected frequencies; a small P value is evidence they were not. Every category expects 5 or more, so the chi-square approximation is sound.",
+  "summary": "The observed counts are consistent with the expected proportions (P = 0.9254)."
  },
  "chi-square-gof gofMendel {\"expectedMode\":\"percent\",\"expectedValues\":[56.25,18.75,18.75,6.25]}": {
   "testType": "chi-square-gof",
@@ -60183,7 +60235,8 @@
     "contribution": 0.2176258993
    }
   ],
-  "notes": "Chi-square goodness-of-fit test: the observed counts in “Peas” (4 categories, N = 556) against the expected distribution, as entered (expected percentages). The null hypothesis is that the observed counts were sampled from a population with the expected frequencies; a small P value is evidence they were not. Every category expects 5 or more, so the chi-square approximation is sound."
+  "notes": "Chi-square goodness-of-fit test: the observed counts in “Peas” (4 categories, N = 556) against the expected distribution, as entered (expected percentages). The null hypothesis is that the observed counts were sampled from a population with the expected frequencies; a small P value is evidence they were not. Every category expects 5 or more, so the chi-square approximation is sound.",
+  "summary": "The observed counts are consistent with the expected proportions (P = 0.9254)."
  },
  "chi-square-gof gofDie {\"expectedMode\":\"percent\",\"expectedValues\":[20,20,20,10,10,10]}": {
   "error": "The expected percentages add up to 90% — they must add up to 100%."
@@ -60233,7 +60286,8 @@
    }
   ],
   "groups": [],
-  "notes": "Binomial test (exact): 8 of 10 in “Heads” vs. 2 in “Tails”, against an expected proportion of 0.5 for “Heads” (5 expected). The two-tailed P value sums the probabilities of every outcome no more likely than the one observed. The 95% CI of the observed proportion is the exact (Clopper–Pearson) interval. A small P value is evidence the true proportion is not 0.5."
+  "notes": "Binomial test (exact): 8 of 10 in “Heads” vs. 2 in “Tails”, against an expected proportion of 0.5 for “Heads” (5 expected). The two-tailed P value sums the probabilities of every outcome no more likely than the one observed. The 95% CI of the observed proportion is the exact (Clopper–Pearson) interval. A small P value is evidence the true proportion is not 0.5.",
+  "summary": "The observed proportion in “Heads” — 8 of 10 (80%) — is consistent with 50% (P = 0.1094)."
  },
  "binomial-test binomCoin {\"expectedProportion\":0.6}": {
   "testType": "binomial-test",
@@ -60280,7 +60334,8 @@
    }
   ],
   "groups": [],
-  "notes": "Binomial test (exact): 8 of 10 in “Heads” vs. 2 in “Tails”, against an expected proportion of 0.6 for “Heads” (6 expected). The two-tailed P value sums the probabilities of every outcome no more likely than the one observed. The 95% CI of the observed proportion is the exact (Clopper–Pearson) interval. A small P value is evidence the true proportion is not 0.6."
+  "notes": "Binomial test (exact): 8 of 10 in “Heads” vs. 2 in “Tails”, against an expected proportion of 0.6 for “Heads” (6 expected). The two-tailed P value sums the probabilities of every outcome no more likely than the one observed. The 95% CI of the observed proportion is the exact (Clopper–Pearson) interval. A small P value is evidence the true proportion is not 0.6.",
+  "summary": "The observed proportion in “Heads” — 8 of 10 (80%) — is consistent with 60% (P = 0.3335)."
  },
  "binomial-test binomThree {}": {
   "error": "The binomial test needs exactly 2 categories (rows with a count) in “Counts”; it holds 3. With more than two, use the chi-square goodness-of-fit test."
