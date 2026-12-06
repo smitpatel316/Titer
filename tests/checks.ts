@@ -323,7 +323,13 @@ import {
 import { resultCellBackgroundKey } from "../src/lib/cell-colors";
 import { flattenThreeWay, rowGroupBands } from "../src/stats/grouped/base";
 import { gridMenu } from "../src/views/tables/grid-menu";
-import { analysisOptionsForTable, analysisOptionsKey, analysisTypesOfferedForTable } from "../src/views/analyses";
+import {
+  ANALYSIS_OPTIONS_BY_TABLE,
+  META_ANALYSES,
+  analysisOptionsForTable,
+  analysisOptionsKey,
+  analysisTypesOfferedForTable,
+} from "../src/views/analyses";
 import { followTable, type TableMove } from "../src/store/references";
 import { isSummaryFormatValue, summaryFormatOf, summaryTableProblem } from "../src/lib/summary-format";
 import { tCrit95 } from "../src/lib/student-t";
@@ -40876,7 +40882,14 @@ check("a paused channel manifest disables updates", () => {
 // site, and GitHub release after a cut. Pre-fix FAIL: src/lib/release-verify.ts
 // did not exist, so these pins failed to import at all.
 // Fixtures replay the live 2.0.22 state, verbatim where it matters
-// (manifest shas/sizes, card filenames/shas, GitHub asset sizes).
+// (manifest shas/sizes, GitHub asset sizes). The site fixture replays
+// the SIMPLIFIED page (Dec 4, 670bb9f6) at 2.0.22 versions: an
+// `article.download-card` per platform (h3 label + "Download for …"
+// button whose href names the file), a `section-intro` naming only
+// the cut version with a release-notes link, and the pinned Intel
+// build in the install note. Per-file shas are NOT on the page
+// (site/README.md) — they live on the release page the intro links —
+// so the fixture carries none, and neither does the verifier check any.
 const seq187Manifest: ChannelManifest = {
   version: "2.0.22",
   build: 48,
@@ -40926,12 +40939,27 @@ const seq187Expected: ReleaseExpectation = {
   linuxVersion: "2.0.21",
   intelMacVersion: "1.2.0",
   previousVersion: "2.0.21",
-  assetSha: {
-    "Titer-2.0.22.zip": "3010aeccc923892559e0249c5d640688f58ee578d281ec0e8a475f9a7790fe0f",
-    "Titer-2.0.22-aarch64.dmg": "e117523cf3d32bc3fd5d05ee35f3831684b7fe10e24ab3f3bac5845400943779",
-  },
 };
 const seq187SiteHtml = [
+  '<section id="download" aria-labelledby="download-title">',
+  '<h2 id="download-title">Download Titer</h2>',
+  '<p class="section-intro">',
+  "Version 2.0.22 ·",
+  '<a href="https://github.com/smitpatel316/Titer/releases/tag/v2.0.22">Release notes and checksums</a>',
+  "</p>",
+  '<div class="downloads">',
+  '<article class="download-card"><h3>Mac</h3><p>Apple silicon (M1 or newer)<br />macOS 13.3 or later</p><a class="button" href="https://github.com/smitpatel316/Titer/releases/download/v2.0.22/Titer-2.0.22-aarch64.dmg">Download for Mac</a></article>',
+  '<article class="download-card"><h3>Windows</h3><p>Windows 10 or later<br />64-bit installer</p><a class="button" href="https://github.com/smitpatel316/Titer/releases/download/v2.0.22/Titer-2.0.22-windows-x64.exe">Download for Windows</a></article>',
+  '<article class="download-card"><h3>Linux</h3><p>Ubuntu 22.04 or later<br />AppImage</p><a class="button" href="https://github.com/smitpatel316/Titer/releases/download/v2.0.21/Titer-2.0.21-linux.AppImage">Download for Linux</a></article>',
+  "</div>",
+  '<div class="install-note"><p>Using an Intel Mac? <a href="https://github.com/smitpatel316/Titer/releases/download/v1.2.0/Titer-1.2.0-x64.dmg">Download the last Intel release (1.2.0)</a>.</p></div>',
+  "</section>",
+].join("\n");
+// The PRE-simplification page shape (hero-meta / section-lede /
+// dl-card with filenames + shas). The rewritten verifier must reject
+// it: the old anchors no longer exist on the live site, so a verifier
+// that still accepted this shape would be checking a page nobody ships.
+const seq187OldSiteHtml = [
   '<p class="hero-meta">Mac 2.0.22 · Linux 2.0.21 · Windows 2.0.22 · released December 4, 2026</p>',
   '<p class="section-lede">The current release is <strong>v2.0.22 for Mac</strong> (Apple silicon) and <strong>v2.0.21 for Linux</strong> and <strong>v2.0.22 for Windows</strong>. Intel Macs are served by the last Intel build, <strong>v1.2.0</strong>.</p>',
   '<article class="dl-card" data-arch="arm"><div class="dl-os">Mac — Apple Silicon</div><p class="dl-file">Titer-2.0.22-aarch64.dmg</p><div class="dl-btn"><a href="https://github.com/smitpatel316/Titer/releases/download/v2.0.22/Titer-2.0.22-aarch64.dmg">Download .dmg</a></div><div class="sha"><code>e117523cf3d32bc3fd5d05ee35f3831684b7fe10e24ab3f3bac5845400943779</code></div></article>',
@@ -40990,26 +41018,31 @@ check("release-verify: site cards must show the right version per platform, with
   // shipped it: the stale reference 2.0.22's manual check caught by eye.
   const linuxStale = seq187SiteHtml.replaceAll("Titer-2.0.21-linux.AppImage", "Titer-2.0.22-linux.AppImage").replaceAll("v2.0.21/Titer-2.0.22-linux", "v2.0.22/Titer-2.0.22-linux");
   ok(verifySiteCards(linuxStale, seq187Expected).some((i) => i.includes("Linux")), "a Linux card on the unshipped version must be flagged");
-  // Hero meta disagreeing with the cards.
-  const heroStale = seq187SiteHtml.replace("Linux 2.0.21", "Linux 2.0.22");
-  ok(verifySiteCards(heroStale, seq187Expected).some((i) => i.includes("hero")), "a hero line naming the wrong Linux version must be flagged");
+  // The download intro naming the wrong cut version.
+  const introStale = seq187SiteHtml.replace("Version 2.0.22", "Version 2.0.21");
+  ok(verifySiteCards(introStale, seq187Expected).some((i) => i.includes("intro")), "a download intro naming the wrong version must be flagged");
+  // The release-notes link pointing at the wrong tag: the shas live
+  // there, so a wrong tag is a wrong sha cross-check.
+  const notesStale = seq187SiteHtml.replace("releases/tag/v2.0.22", "releases/tag/v2.0.21");
+  ok(verifySiteCards(notesStale, seq187Expected).some((i) => i.includes("release-notes")), "a release-notes link to the wrong tag must be flagged");
+  // The Intel note linking a build that is not the pinned last one.
+  const intelStale = seq187SiteHtml.replace("v1.2.0/Titer-1.2.0-x64.dmg", "v1.1.0/Titer-1.1.0-x64.dmg");
+  ok(verifySiteCards(intelStale, seq187Expected).some((i) => i.includes("Intel")), "an Intel link that is not the pinned build must be flagged");
   // A download link to an older release's artifact: stale, even though
-  // the card filename itself is right.
+  // the card label itself is right.
   const oldLink = seq187SiteHtml.replace(
     "https://github.com/smitpatel316/Titer/releases/download/v2.0.22/Titer-2.0.22-aarch64.dmg",
     "https://github.com/smitpatel316/Titer/releases/download/v2.0.20/Titer-2.0.20-aarch64.dmg",
   );
   ok(verifySiteCards(oldLink, seq187Expected).some((i) => i.includes("2.0.20")), "a download link to an older release must be flagged");
-  // A card whose displayed sha disagrees with the manifest's sha for
-  // that file: the site and the channel must agree.
-  const shaMismatch = seq187SiteHtml.replace(
-    "e117523cf3d32bc3fd5d05ee35f3831684b7fe10e24ab3f3bac5845400943779",
-    "0000000000000000000000000000000000000000000000000000000000000000",
-  );
-  ok(verifySiteCards(shaMismatch, seq187Expected).some((i) => i.includes("sha256")), "a card sha that disagrees with the manifest must be flagged");
   // A "Coming soon" placeholder where a download should be.
-  const comingSoon = seq187SiteHtml.replace("Titer-2.0.22-windows-x64.exe", "Coming soon");
+  const comingSoon = seq187SiteHtml.replace("Download for Windows", "Coming soon");
   ok(verifySiteCards(comingSoon, seq187Expected).some((i) => i.includes("Coming soon")), "a placeholder where a download belongs must be flagged");
+  // The pre-simplification page shape must no longer verify: its
+  // anchors (hero-meta / section-lede / dl-card) do not exist on the
+  // live site, so a clean result here would mean the verifier is
+  // checking a page nobody ships (sweep 85).
+  ok(verifySiteCards(seq187OldSiteHtml, seq187Expected).length > 0, "the pre-simplification page shape must not verify");
 });
 
 check("release-verify: the GitHub release must exist with the expected assets", () => {
@@ -75030,6 +75063,59 @@ check("seq188 battery: required tools are all in the live smoke list", () => {
   const listed = [...smokeMatch[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
   for (const tool of required) {
     ok(listed.includes(tool), `battery tool ${tool} is missing from the smoke EXPECTED_TOOLS list`);
+  }
+});
+
+check("seq188 battery: APPLICABLE matches the analyses the app offers per table", () => {
+  // Sweep 85: the driver's APPLICABLE table contradicted the picker
+  // gate (analysisTypesOfferedForTable in src/views/analyses):
+  // cox-proportional-hazards was only ever tried on survival tables,
+  // which never offer it, and extract-rearrange was tried on
+  // column/xy/grouped, which never offer it either — both recorded a
+  // permanent ok:false, indistinguishable from a real app failure. The
+  // table must be the inversion of ANALYSIS_OPTIONS_BY_TABLE with the
+  // meta entries (compare-many-groups, interpolate) expanded, as the
+  // MCP gate does. "transform" never reaches the gate (it makes a
+  // computed table), so it is excluded from the offered set here.
+  const driver = batteryDriverProbe("m.APPLICABLE") as Record<string, string[]>;
+  const offeredFor = (base: string): string[] => {
+    const types: string[] = [];
+    for (const [tableType, options] of Object.entries(ANALYSIS_OPTIONS_BY_TABLE)) {
+      const expanded = options.flatMap((o) => META_ANALYSES[o.value as string] ?? [o.value as string]);
+      if (expanded.includes(base as AnalysisType)) types.push(tableType);
+    }
+    return types.sort();
+  };
+  // Only the entries the sweep corrected are pinned exactly: the rest
+  // of the table is over-broad in places (harmless — the driver's
+  // "is not offered for" skip handles those), and pinning it exactly
+  // would freeze that slack.
+  for (const base of [
+    "cox-proportional-hazards",
+    "extract-rearrange",
+    "shapiro-wilk",
+    "outliers",
+    "compare-two-groups",
+    "nonlinear-regression",
+    "survival",
+    "monte-carlo",
+    "bland-altman",
+    "roc-curve",
+  ]) {
+    deepStrictEqual(
+      [...(driver[base] ?? [])].sort(),
+      offeredFor(base),
+      `driver APPLICABLE[${base}] must be the table types the app offers it on`,
+    );
+  }
+  // The normality aliases resolve onto shapiro-wilk (variant mapping),
+  // so they inherit its table types.
+  for (const alias of ["anderson-darling", "dagostino-pearson", "normality-kolmogorov-smirnov"]) {
+    deepStrictEqual(
+      (batteryDriverProbe(`m.variant_to_call(${JSON.stringify(alias)})`) as [string, Record<string, unknown>])[0],
+      "shapiro-wilk",
+      `${alias} must resolve onto shapiro-wilk`,
+    );
   }
 });
 
