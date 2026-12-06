@@ -2693,6 +2693,16 @@ export async function runNonlinearRegression(
     return { error: "Comparing models can't be combined with a table of summaries yet — fit each model on its own first." };
   if (summaries && params?.dontFit === true)
     return { error: "Plotting the initial-values curve isn't supported for a table of summaries — fit the curve instead." };
+  // A log-Y curve fits log(Y), so its residuals and total sum of squares
+  // are on the log scale — but a table of summaries' scatter, Σ(N−1)·SD²,
+  // is on the raw Y scale, and the summaries fit adds it to both (see
+  // fitSummaryStatements). Mixing the scales makes Sy.x, R² and every
+  // standard error wrong, so the combination is refused up front.
+  if (summaries && spec.logY)
+    return {
+      error:
+        "A log-Y curve can't be fitted on a table of summaries — the summaries' scatter is on the raw Y scale while the fit is on log(Y), so the sums of squares would mix scales. Fit the curve on the values themselves instead.",
+    };
   // ── Seq 200 validation: convergence + max iterations, 1/Y^K, replicates,
   // cleaned data, don't fit — all refused up front, plainly. ──
   const replicates = params?.replicates ?? "each";
