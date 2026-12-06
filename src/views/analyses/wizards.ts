@@ -716,6 +716,10 @@ const setAnswers = (p: StoredParams, mode: "some" | "two" | "one"): Answers => {
   return { sets };
 };
 
+/** A table of summaries: each data set's mean, SD and N, so no pairs, ranks or logarithms
+ *  (the tests then ask only what remains). */
+const ofSummaries = (table: Dataset) => table.columns.some((c) => c.spread);
+
 /** A stand-in table with one numeric column per data set the stored params
  *  name — enough for a wizard's questions to count the sets (`someSets`
  *  asks only above its minimum) when the real parent table isn't at hand.
@@ -1500,19 +1504,25 @@ const fdrParams = (a: Answers, defaultMethod: "bh" | "bky" = "bh") =>
 /** The questions a two-group test asks after its groups are chosen: Gaussian or not,
  *  how the groups are compared, and the tails — shared by the Column-table wizard and
  *  the Multiple Variables wizard, whose group questions differ. */
-const twoGroupsTail = (a: Answers, first = "Group 1", second = "Group 2"): (Question | false)[] => {
-  const gaussian = a.gaussian === "yes";
+/** The t-test tail questions (Gaussian, ratio/lognormal, variance, tails).
+ *  `summaries`: a table of summaries — Gaussian and paired questions are
+ *  skipped (a summary is Gaussian by construction, and has no pairs), but
+ *  the variance question still stands (Student's vs Welch's). */
+const twoGroupsTail = (a: Answers, first = "Group 1", second = "Group 2", summaries = false): (Question | false)[] => {
+  const gaussian = summaries || a.gaussian === "yes";
   return [
-    choice(
-      "gaussian",
-      GAUSSIAN,
-      [
-        ["yes", "Yes — use a parametric test"],
-        ["no", "No — use a non-parametric test"],
-      ],
-      true,
-    ),
+    !summaries &&
+      choice(
+        "gaussian",
+        GAUSSIAN,
+        [
+          ["yes", "Yes — use a parametric test"],
+          ["no", "No — use a non-parametric test"],
+        ],
+        true,
+      ),
     gaussian &&
+      !summaries &&
       (a.paired === "paired"
         ? choice("ratio", "How should the paired values be compared?", [
             ["diff", "Compute differences (paired t test)"],
@@ -2362,18 +2372,21 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           ...twoGroupsTail(a, paired ? first : g1, paired ? second : g2),
         ];
       }
+      const summaries = ofSummaries(table);
       return [
         ...twoSets(a, table),
-        choice("paired", PAIRED, [
-          ["unpaired", "Unpaired (independent groups)"],
-          ["paired", "Paired (matched samples)"],
-        ]),
-        ...twoGroupsTail(a, first, second),
+        !summaries &&
+          choice("paired", PAIRED, [
+            ["unpaired", "Unpaired (independent groups)"],
+            ["paired", "Paired (matched samples)"],
+          ]),
+        ...twoGroupsTail(a, first, second, summaries),
       ];
     },
     // An answer left from a question no longer asked (after Back) doesn't count.
-    finish: (a) => {
-      const [paired, gaussian] = [a.paired === "paired", a.gaussian === "yes"];
+    finish: (a, table) => {
+      const summaries = ofSummaries(table);
+      const [paired, gaussian] = [!summaries && a.paired === "paired", summaries || a.gaussian === "yes"];
       return {
         type: "compare-two-groups",
         params: withSets(a, {
@@ -2381,7 +2394,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           gaussian,
           equalVariance: a.variance !== "unequal",
           ratio: paired && gaussian && a.ratio === "ratio",
-          ...(!paired && gaussian && a.lognormal === "yes" ? { lognormal: true } : {}),
+          ...(!summaries && !paired && gaussian && a.lognormal === "yes" ? { lognormal: true } : {}),
           tails: a.tails as CompareTwoGroupsParams["tails"],
           ...(a.response !== undefined ? { response: a.response as string } : {}),
           ...(a.groupBy !== undefined ? { groupBy: a.groupBy as string } : {}),
@@ -2400,14 +2413,17 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
 
   "compare-many-groups": {
     questions: (a, table) => {
-      const paired = a.paired === "paired";
+      const summaries = ofSummaries(table);
+      const paired = !summaries && a.paired === "paired";
+      const gaussian = summaries || a.gaussian === "yes";
+      const lognormal = !summaries && a.lognormal === "yes";
       const nonParametric = paired ? "Friedman test" : "Kruskal-Wallis test";
       // Independent groups sampled from Gaussian distributions: equal SDs or not.
-      const anova = !paired && a.gaussian === "yes";
-      const hasGaps = paired && a.gaussian === "yes" && gaps(table, chosenSets(a));
-      const mixed = paired && a.gaussian === "yes" && (a.mixed === "yes" || (hasGaps && a.mixed !== "no"));
+      const anova = !paired && gaussian;
+      const hasGaps = paired && gaussian && gaps(table, chosenSets(a));
+      const mixed = paired && gaussian && (a.mixed === "yes" || (hasGaps && a.mixed !== "no"));
       const posthocs: [string, string][] =
-        a.gaussian !== "yes"
+        !gaussian
           ? [
               ["none", `No — only the overall ${nonParametric}`],
               ["dunn", "Yes — Dunn's multiple comparisons test (Bonferroni-corrected)"],
@@ -2442,20 +2458,23 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       const pairs = pairLabels(chosenSets(a) ?? setNames(table));
       return [
         ...someSets(table, 3),
-        choice("paired", PAIRED, [
-          ["unpaired", "Unpaired (independent groups)"],
-          ["paired", "Paired (matched / repeated-measures)"],
-        ]),
-        choice(
-          "gaussian",
-          GAUSSIAN,
-          [
-            ["yes", `Yes — ${paired ? "repeated-measures" : "one-way"} ANOVA (parametric)`],
-            ["no", `No — ${nonParametric} (non-parametric)`],
-          ],
-          true,
-        ),
+        !summaries &&
+          choice("paired", PAIRED, [
+            ["unpaired", "Unpaired (independent groups)"],
+            ["paired", "Paired (matched / repeated-measures)"],
+          ]),
+        !summaries &&
+          choice(
+            "gaussian",
+            GAUSSIAN,
+            [
+              ["yes", `Yes — ${paired ? "repeated-measures" : "one-way"} ANOVA (parametric)`],
+              ["no", `No — ${nonParametric} (non-parametric)`],
+            ],
+            true,
+          ),
         anova &&
+          !summaries &&
           choice("lognormal", "How should the groups be compared?", [
             ["no", "Compare means (one-way ANOVA)"],
             ["yes", "Compare geometric means (lognormal ANOVA) — for log-normal data"],
@@ -2463,9 +2482,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         anova &&
           choice(
             "equalSd",
-            a.lognormal === "yes"
-              ? "Assume the groups' logarithms have equal SDs?"
-              : "Assume the groups have equal SDs?",
+            lognormal ? "Assume the groups' logarithms have equal SDs?" : "Assume the groups have equal SDs?",
             [
               ["yes", a.lognormal === "yes" ? "Yes — lognormal one-way ANOVA" : "Yes — ordinary one-way ANOVA"],
               [
@@ -2514,11 +2531,13 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
       ];
     },
     finish: (a, table) => {
-      const paired = a.paired === "paired";
-      const type = a.gaussian === "yes" ? (paired ? "rm-anova" : "anova") : paired ? "friedman" : "kruskal-wallis";
+      const summaries = ofSummaries(table);
+      const paired = !summaries && a.paired === "paired";
+      const gaussian = summaries || a.gaussian === "yes";
+      const type = gaussian ? (paired ? "rm-anova" : "anova") : paired ? "friedman" : "kruskal-wallis";
       const anova = type === "anova" && {
         equalSd: a.equalSd !== "no",
-        ...(a.lognormal === "yes" ? { lognormal: true } : {}),
+        ...(!summaries && a.lognormal === "yes" ? { lognormal: true } : {}),
         ...(a.posthoc === "dunnett" ? { control: a.control as string } : {}),
         ...(a.trend === "yes" && a.posthoc === "none" ? { trend: true } : {}),
       };
@@ -3750,8 +3769,10 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
   },
 
   correlation: {
+    // A table of summaries: Pearson's r of X and each Y data set, the one it allows.
     questions: (a, table) => {
       const ys = yNames(table);
+      if (ofSummaries(table)) return [];
       // "Two chosen data sets" needs two Y series to choose from (M18):
       // with one Y it would ask for a second data set that does not exist.
       const modes: [string, string][] = [["x-vs-every-y", "X against every Y data set"]];
@@ -3777,8 +3798,8 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
     finish: (a) => ({
       type: "correlation",
       params: {
-        method: a.method as XYCorrelationParams["method"],
-        mode: a.mode as XYCorrelationParams["mode"],
+        method: (a.method ?? "pearson") as XYCorrelationParams["method"],
+        mode: (a.mode ?? "x-vs-every-y") as XYCorrelationParams["mode"],
         ...(a.mode === "two-datasets" ? { datasets: [a.first as string, a.second as string] as [string, string] } : {}),
       },
     }),
@@ -4642,8 +4663,9 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
             ["ec80", "EC80 (80%)"],
             ["ec90", "EC90 (90%)"],
           ]),
-        // Outliers are looked for in a curve fitted on its own, not in two compared.
-        (!dose || ys.length > 1 || others.length === 0 || a.compareWith === "none") &&
+        // Outliers are looked for among values, in a curve fitted on its own, not in two compared.
+        !ofSummaries(table) &&
+          (!dose || ys.length > 1 || others.length === 0 || a.compareWith === "none") &&
           choice("rout", "Identify outliers, points too far from the curve, and leave them out of the fit?", [
             ["no", "No — fit every point"],
             ["yes", "Yes — ROUT method (Q = 1%)"],
@@ -5465,39 +5487,44 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
 
   "two-way-anova": {
     // One value per cell: only the ordinary ANOVA, without comparisons (see two-way-anova.ts).
-    questions: (a, table) => [
+    questions: (a, table) => {
+      const summaries = ofSummaries(table);
+      const repl = summaries || replicated(table);
+      const design = summaries ? "ordinary" : a.design;
+      return [
       ...someSets(table, 2),
-      replicated(table) &&
+      repl &&
+        !summaries &&
         choice("design", "Which two-way ANOVA? Each compares the groups, the rows and their interaction.", [
           ["ordinary", "Ordinary two-way ANOVA (parametric)"],
           ["repeated-measures", "Repeated-measures (matched by row, parametric)"],
           ["nonparametric", "Scheirer-Ray-Hare test (non-parametric)"],
         ]),
-      replicated(table) &&
-        a.design === "repeated-measures" &&
+      repl &&
+          design === "repeated-measures" &&
         choice("sphericity", "Assume sphericity (equal variability of the differences between rows)?", [
           ["no", "No — Geisser-Greenhouse correction (recommended)"],
           ["yes", "Yes — no correction"],
         ]),
-      replicated(table) &&
-        a.design !== "nonparametric" &&
+      repl &&
+          design !== "nonparametric" &&
         choice("posthoc", "Run multiple comparisons? Only meaningful if the ANOVA is significant.", [
           ["none", "No — just the ANOVA table"],
           ["tukey", "Yes — Tukey's"],
-          ...(a.design === "repeated-measures"
+          ...(design === "repeated-measures"
             ? []
             : ([["dunnett", "Yes, each against a control — Dunnett's test"]] as [string, string][])),
           ["bonferroni", "Yes — Bonferroni"],
           ["sidak", "Yes — Šídák"],
           ["holm-sidak", "Yes — Holm–Šídák"],
           ["lsd", "Yes — Fisher's LSD (uncorrected)"],
-          ...(a.design === "repeated-measures"
+          ...(design === "repeated-measures"
             ? []
             : ([["games-howell", "Yes — Games-Howell test (without assuming equal SDs)"]] as [string, string][])),
           ["fdr", "Yes — False discovery rate (Benjamini-Hochberg)"],
         ]),
-      replicated(table) &&
-        a.design !== "nonparametric" &&
+      repl &&
+          design !== "nonparametric" &&
         a.posthoc !== undefined &&
         a.posthoc !== "none" &&
         choice("posthocTarget", "Compare which?", [
@@ -5506,7 +5533,7 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           // Cell and marginal-mean comparisons need the ordinary design's
           // pooled residual — a repeated-measures comparison has no single
           // error term for them (see two-way-anova.ts).
-          ...(a.design === "repeated-measures"
+          ...(design === "repeated-measures"
             ? []
             : ([
                 ["cells", "Every cell mean against every other"],
@@ -5525,18 +5552,22 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
               )
             : choice("control", "Which group is the control?", names(chosenSets(a) ?? setNames(table)))),
       ...fdrQuestions(a),
-    ],
-    finish: (a) => ({
-      type: "two-way-anova",
-      params: withSets(a, {
-        design: (a.design ?? "ordinary") as TwoWayAnovaParams["design"],
-        posthoc: (a.posthoc as TwoWayAnovaParams["posthoc"] | undefined) ?? "none",
-        posthocTarget: (a.posthocTarget as TwoWayAnovaParams["posthocTarget"] | undefined) ?? "groups",
-        ...(a.design === "repeated-measures" ? { sphericity: a.sphericity === "yes" } : {}),
-        ...(a.posthoc === "dunnett" ? { control: a.control as string } : {}),
-        ...fdrParams(a),
-      }),
-    }),
+      ];
+    },
+    finish: (a, table) => {
+      const design = (ofSummaries(table) ? "ordinary" : a.design) ?? "ordinary";
+      return {
+        type: "two-way-anova",
+        params: withSets(a, {
+          design: design as TwoWayAnovaParams["design"],
+          posthoc: (a.posthoc as TwoWayAnovaParams["posthoc"] | undefined) ?? "none",
+          posthocTarget: (a.posthocTarget as TwoWayAnovaParams["posthocTarget"] | undefined) ?? "groups",
+          ...(design === "repeated-measures" ? { sphericity: a.sphericity === "yes" } : {}),
+          ...(a.posthoc === "dunnett" ? { control: a.control as string } : {}),
+          ...fdrParams(a),
+        }),
+      };
+    },
     // The checklist follows the design: ordinary, repeated-measures, or rank-based.
     checklist: (a) =>
       CHECKLISTS[
@@ -5672,20 +5703,25 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
   },
 
   "multiple-t-tests": {
-    questions: (a, table) => [
+    // A table of summaries: unpaired t tests alone.
+    questions: (a, table) => {
+      const summaries = ofSummaries(table);
+      return [
       ...twoSets(a, table),
-      choice("paired", PAIRED, [
-        ["unpaired", "Unpaired (independent groups)"],
-        ["paired", "Paired (matched samples)"],
-      ]),
-      choice("gaussian", "Assume the data are sampled from a Gaussian (normal) distribution?", [
-        ["yes", "Yes — t test at each row (parametric)"],
-        [
-          "no",
-          `No — ${a.paired === "paired" ? "Wilcoxon signed-rank" : "Mann-Whitney"} test at each row (non-parametric)`,
-        ],
-      ]),
-      a.gaussian === "yes" &&
+      !summaries &&
+        choice("paired", PAIRED, [
+          ["unpaired", "Unpaired (independent groups)"],
+          ["paired", "Paired (matched samples)"],
+        ]),
+      !summaries &&
+        choice("gaussian", "Assume the data are sampled from a Gaussian (normal) distribution?", [
+          ["yes", "Yes — t test at each row (parametric)"],
+          [
+            "no",
+            `No — ${a.paired === "paired" ? "Wilcoxon signed-rank" : "Mann-Whitney"} test at each row (non-parametric)`,
+          ],
+        ]),
+      (summaries || a.gaussian === "yes") &&
         choice("pooled", "Assume every row has the same amount of scatter (SD)?", [
           ["no", "No — fit each row's SD independently (recommended)"],
           ["yes", "Yes — pool one shared SD across all rows"],
@@ -5714,13 +5750,17 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         validate: routQError,
         step: 0.5,
       },
-    ],
-    finish: (a) => ({
+      ];
+    },
+    finish: (a, table) => {
+      const summaries = ofSummaries(table);
+      const gaussian = summaries || a.gaussian === "yes";
+      return {
       type: "multiple-t-tests",
       params: withSets(a, {
-        paired: a.paired === "paired",
-        gaussian: a.gaussian === "yes",
-        pooledSd: a.gaussian === "yes" && a.pooled === "yes",
+        paired: !summaries && a.paired === "paired",
+        gaussian,
+        pooledSd: gaussian && a.pooled === "yes",
         correction: (a.correction as MultipleTTestsParams["correction"] | undefined) ?? "holm-sidak",
         // FDR params carry a q and the others don't, so each method's cached
         // results keep their existing keys (as outliers does for q/alpha).
@@ -5728,7 +5768,8 @@ export const WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           ? { q: (a.q as number | undefined) ?? 5 }
           : {}),
       }),
-    }),
+      };
+    },
     // The per-row test's assumptions are the two-group ones (the multiple-comparison
     // correction is already a wizard question, not a checklist item).
     // Unanswered, the first options (unpaired, Gaussian) give the unpaired t test.

@@ -7,7 +7,10 @@
 // and a frozen Title column are sticky, so macOS moves them together with the
 // cells, in the same frame.
 import * as React from "react";
-import { clamp, type TableData, type TableType } from "../../store/types";
+import { clamp, DEFAULT_GRAPH_OPTIONS, SAME_AS_FILL, type TableData, type TableType } from "../../store/types";
+import { useProjectActions } from "../../store/use-project-store";
+import { paletteOf } from "../../lib/palettes";
+import { pointStyleItems } from "../graphs/style-menus";
 import type { TableMove } from "../../store/references";
 import type { EditCommand } from "../../app-menu";
 import { parseCell } from "../../lib/numeric";
@@ -41,7 +44,10 @@ import { CreateSeriesDialog, type CreateSeriesTarget } from "../../components/cr
 import { ImportDialog } from "./import-dialog";
 import type { ImportChoices, ImportOffer } from "../../lib/import-choices";
 import { fillSeries, generateSeries, type SeriesSpec } from "../../lib/series";
-import { gridMenu, type MenuZone } from "./grid-menu";
+import { gridMenu, pointKeysIn, type MenuZone } from "./grid-menu";
+import { useFound, useSearch } from "../../store/use-search";
+import { parseQuery } from "../../lib/search";
+
 import {
   pasteLinkFromContent,
   pasteLinkFromPath,
@@ -61,6 +67,7 @@ import {
   loadSavedPasteSpecialOptions,
   parseTSV,
   parseTiterCells,
+  pasteOverflowAdvice,
   pasteSpecialBlock,
   pasteNames,
   plainPasteBlock,
@@ -68,6 +75,7 @@ import {
   renameColumn,
   renameGroup,
   renameSubgroup,
+  rowLimit,
   savePasteSpecialOptions,
   setColumnWidth,
   TITER_CELLS_MIME,
@@ -169,6 +177,8 @@ function columnAt(xs: number[], x: number): number {
 }
 
 interface GridProps {
+  /** Its table's id: a search result found in it is shown (`useFound`). */
+  id: string;
   data: TableData;
   type: TableType;
   /** `label` names the edit for Undo ("Paste"); `move`: the columns or groups it renamed
@@ -180,6 +190,9 @@ interface GridProps {
   showDataSets: () => void;
   /** The table is frozen: no editing until unfrozen (seq 165). */
   tableFrozen?: boolean;
+  /** Computed from another table: no editing until unlinked — except column
+   *  widths and Keep Visible, which are the view's own. */
+  locked?: boolean;
   /** A file offered to the Import dialog (seq 429): the grid shows the
    *  dialog over the live insertion point (`active`). Null when no import
    *  is in flight. */
@@ -193,10 +206,13 @@ interface GridProps {
   onChooseImportFile?: () => void;
 }
 
+const LAYOUT_EDITS = new Set(["Column Width", "Keep Visible"]);
+
 export function Grid({
+  id,
   data,
   type,
-  update,
+  update: edit,
   showGroups,
   showDataSets,
   tableFrozen,
@@ -204,7 +220,12 @@ export function Grid({
   onConfirmImport,
   onCancelImport,
   onChooseImportFile,
+  locked,
 }: GridProps) {
+  const { get, stylePoints } = useProjectActions();
+  const update: GridProps["update"] = (next, label, move) => {
+    if (!locked || LAYOUT_EDITS.has(label)) edit(next, label, move);
+  };
   const nested = isNested(data);
   const grouped = isGrouped(data) || nested;
   const replicates = data.replicates ?? 1;
@@ -226,7 +247,7 @@ export function Grid({
         : [...data.columns, ...freshColumnNames(data.columns, type, EXTRA_COLS)],
     [data.columns, grouped, nested, type],
   );
-  const nRows = data.rows.length + EXTRA_ROWS;
+  const nRows = Math.min(data.rows.length + EXTRA_ROWS, rowLimit(data, type));
   const nCols = headers.length;
   // A column being resized shows its new width live; the table stores it on release.
   const [resizing, setResizing] = React.useState<{ c: number; width: number } | null>(null);
@@ -242,7 +263,6 @@ export function Grid({
 
   const scrollerRef = React.useRef<HTMLDivElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
-  const findRef = React.useRef<HTMLInputElement>(null);
   const frozen = Boolean(data.freezeTitle);
   const [view, setView] = React.useState({ top: 0, left: 0, width: 800, height: 600 });
   const [sel, setSel] = React.useState<Selection>({ anchor: { r: 0, c: 1 }, focus: { r: 0, c: 1 } });
@@ -678,6 +698,7 @@ export function Grid({
       else if (cmd === "paste-transpose") void pasteTransposed();
       else if (cmd === "paste-special") void openPasteSpecial();
       else if (cmd === "fill-down") fillDown();
+      else if (cmd === "paste-transposed") void pasteTransposed();
       else if (cmd === "delete") clear(range);
       else if (cmd === "exclude") update(toggleExcluded(data, range), "Exclude / Include");
       else if (cmd === "paste-link") void pasteLink(range);
@@ -688,11 +709,17 @@ export function Grid({
     return () => window.removeEventListener("titer:edit", onEdit);
   });
 
+  // ── Search ───────────────────────────────────────────────────────────
+
+  // The cells holding the text searched (its filters aside) are marked.
+  const { text: searchText } = parseQuery(useSearch()[0]);
+
   // ── Find ─────────────────────────────────────────────────────────────
 
   const [query, setQuery] = React.useState<string | null>(null); // null: the find bar is closed
   const matches = React.useMemo(() => (query ? findCells(data, query) : []), [data, query]);
   const current = matches.findIndex((m) => m.r === active.r && m.c === active.c);
+  const findRef = React.useRef<HTMLInputElement>(null);
 
   const openFind = () => {
     setQuery(query ?? "");
@@ -713,6 +740,15 @@ export function Grid({
     setSel({ anchor: m, focus: m });
     reveal(m);
   };
+
+  // A search result found here: its cell (or column) selected and scrolled into view.
+  useFound(id, (target) => {
+    if (!("cell" in target)) return;
+    const { r, c } = target.cell;
+    finishEdit(false);
+    setSel({ anchor: { r, c }, focus: { r: target.column ? lastRow : r, c } });
+    reveal({ r, c });
+  });
 
   // ── Paste Special (seq 230, options seq 428) ─────────────────────────────
   // The clipboard the bar is offering, with its transpose choice and the two
@@ -805,10 +841,20 @@ export function Grid({
     if (opts?.manyDigits) next = clearDecimalsForRange(next, range.c0, block[0].length);
     update(next, label);
     const beyond = columnsBeyond(data, range.c0, block);
-    if (beyond)
+    // A table of summaries holds each data set on one row: rows past its
+    // limit don't fit, and are said so (a Column table of summaries holds
+    // each data set's on one row).
+    const below = range.r0 + block.length - rowLimit(data, type);
+    if (below > 0)
       void alert(
         "Some Values Weren't Pasted",
-        `${beyond === 1 ? "1 column" : `${beyond} columns`} didn't fit in the table. Add groups or sub-columns in the Groups panel, then paste again.`,
+        `${below === 1 ? "1 row" : `${below} rows`} didn't fit: a Column table of summaries holds ` +
+          "each data set's on one row.",
+      );
+    else if (beyond)
+      void alert(
+        "Some Values Weren't Pasted",
+        `${beyond === 1 ? "1 column" : `${beyond} columns`} didn't fit in the table. ${pasteOverflowAdvice(type)}`,
       );
     setSel({
       anchor: { r: range.r0, c: range.c0 },
@@ -918,8 +964,10 @@ export function Grid({
     dragSelect(e, { r, c: 0 }, (ev) => ({ r: cellAt(ev).r, c: lastCol }), { r, c: lastCol });
   };
 
-  const showMenu = (e: React.MouseEvent, zone: MenuZone) => {
+  const showMenu = async (e: React.MouseEvent, zone: MenuZone) => {
     e.preventDefault();
+    // Whether the clipboard holds values, for Paste Transposed: else nothing to offer.
+    const text = locked ? null : await clipboardText();
     // Right-clicking outside the selection selects what was clicked first.
     const p = cellAt(e);
     let g = range;
@@ -941,6 +989,7 @@ export function Grid({
         rename: startRename,
         renameGroup: startRenameGroup,
         pasteNames: pasteNamesAt,
+        pasteTransposed: text ? () => void pasteTransposed() : undefined,
         showGroups,
         showDataSets,
         tableFrozen,
@@ -948,6 +997,8 @@ export function Grid({
         refreshLink: () => void refreshLink(),
         breakLink,
         createSeries: (r) => setSeries({ c: r.c0, r: r.r0, count: r.r1 - r.r0 + 1 }),
+        locked,
+        pointStyle: pointStyleOf(g),
       }),
     );
   };
@@ -966,6 +1017,34 @@ export function Grid({
     if (!series) return;
     update(fillSeries(data, series.c, startRow, generateSeries(spec)), "Create Series");
     setSeries(null);
+  };
+
+  /** Point Style: the menu of a graph's selected points, for the points of the cells in
+   *  `g`, in every graph of the table (shown as the first graph draws the first one). */
+  const pointStyleOf = (g: Range) => {
+    const keys = pointKeysIn(data, type, g);
+    const { nodes, childOrder } = get();
+    const graph = (childOrder[id] ?? []).map((k) => nodes[k]).find((n) => n?.type === "graph");
+    if (!graph || !keys.length) return { text: "Point Style", enabled: false };
+    const options = { ...DEFAULT_GRAPH_OPTIONS, ...graph.graphOptions };
+    const own = options.points?.[keys[0]] ?? {};
+    const current = {
+      color: own.color ?? "",
+      shape: own.shape ?? options.pointShape,
+      size: own.size ?? options.pointSize,
+      fill: own.fill ?? options.pointFill,
+      outline: own.outline ?? options.pointOutline,
+      outlineColor: own.outlineColor ?? options.pointOutlineColor ?? SAME_AS_FILL,
+      label: own.label ?? false,
+    };
+    return {
+      text: "Point Style",
+      items: pointStyleItems(paletteOf(options), current, {
+        style: (style) => stylePoints(id, keys, style),
+        resize: (by) => stylePoints(id, keys, {}, by),
+        reset: () => stylePoints(id, keys, null),
+      }),
+    };
   };
 
   /** Drag a header's right edge to resize its column; double-click it to fit the content. */
@@ -1092,7 +1171,7 @@ export function Grid({
       data={data}
       excluded={excluded}
       cellBackgrounds={data.cellBackgrounds}
-      query={query}
+      query={query ?? searchText}
       xs={xs}
       r0={r0}
       r1={r1}
@@ -1445,7 +1524,7 @@ function Cells({
   separator: DecimalSeparator;
   active: Point;
 }) {
-  const found = query?.toLowerCase();
+  const found = (query ?? "").trim().toLowerCase();
   const cells: React.ReactNode[] = [];
   for (let r = r0; r <= r1; r++) {
     for (let c = c0; c <= c1; c++) {

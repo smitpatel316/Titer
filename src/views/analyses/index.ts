@@ -3,7 +3,7 @@
 
 import { ANALYSES } from "../../stats";
 import type { AnalysisPickerValue, AnalysisResult, AnalysisType } from "../../stats/types";
-import type { TableData, TableType } from "../../store/types";
+import type { Summary, TableData, TableType } from "../../store/types";
 import type { SelectorOption } from "../../components/universal-modal";
 import { groupsOf, readTable } from "../../lib/dataset";
 import { titleCase } from "../../lib/format";
@@ -141,6 +141,18 @@ export const ANALYSIS_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<Analysi
   "parts-of-whole": optionsFor(["fraction-of-total", "chi-square-gof", "binomial-test", "transform", "plot-function"]),
 };
 
+/** The tests computed exactly from each data set's mean, SD and N (stats/column/summaries.ts,
+ *  stats/xy/summaries.ts). */
+const SUMMARY_ANALYSES: Partial<Record<TableType, SelectorOption<AnalysisPickerValue>[]>> = {
+  column: optionsFor(["descriptive-statistics", "compare-two-groups", "compare-many-groups"]),
+  grouped: optionsFor(["two-way-anova", "multiple-t-tests"]),
+  xy: optionsFor(["correlation", "linear-regression", "area-under-curve", "nonlinear-regression", "interpolate"]),
+};
+
+/** The tests a table offers: its type's, or for a table of summaries those its summaries allow. */
+export const analysisOptions = (type: TableType, summary?: Summary) =>
+  summary ? (SUMMARY_ANALYSES[type] ?? []) : ANALYSIS_OPTIONS_BY_TABLE[type];
+
 /** Whether the table has the ≥ 2 row bands a three-way ANOVA needs. */
 export function hasRowGroups(data: TableData | undefined): boolean {
   return (data?.rowGroups?.length ?? 0) >= 2;
@@ -157,6 +169,9 @@ export function hasRowGroups(data: TableData | undefined): boolean {
  *  test). A disabled plugin's analyses are unregistered, so they vanish
  *  from the picker the moment the plugin is disabled. */
 export function analysisOptionsForTable(tableType: TableType, data?: TableData): SelectorOption<AnalysisPickerValue>[] {
+  // A table of summaries offers only the tests computed from means, SDs and Ns;
+  // the runners refuse the rest with a plain error either way.
+  if (data?.summary) return [...analysisOptions(tableType, data.summary), ...pluginAnalysisOptionsForTable(tableType)];
   const firstParty = ANALYSIS_OPTIONS_BY_TABLE[tableType].filter((o) => {
     if (o.value === "three-way-anova") return hasRowGroups(data);
     if (o.value === "nested-t-test") return data === undefined || countDataGroups(data) >= 2;

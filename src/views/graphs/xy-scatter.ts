@@ -72,7 +72,11 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
 
   const fig: GraphFigure = {
     data,
-    layout: xyLayout(options, xCol.name, ys.length, { seriesNames: ys.map((y) => y.name), rightY: right }),
+    layout: xyLayout(options, xCol.name, ys.length, {
+      seriesNames: ys.map((y) => y.name),
+      rightY: right,
+      yName: ys.length === 1 ? ys[0].name : "",
+    }),
   };
   if (stride > 1) {
     const shown = data.reduce((sum, t) => sum + (t.x?.length ?? 0), 0);

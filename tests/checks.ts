@@ -117,6 +117,7 @@ import {
   type TemplateInfo,
 } from "../src/lib/template";
 import { highlightStyle, searchProject } from "../src/lib/project-search";
+import { searchProject as searchAll } from "../src/lib/search";
 import {
   PANE_ORDER,
   PANE_RING_CLASS,
@@ -229,6 +230,7 @@ import {
 import JSZip from "jszip";
 import {
   DEFAULT_GRAPH_OPTIONS,
+  DRAWING_FONT_SIZE,
   GRAPH_CHOICES,
   GRAPH_LIMITS,
   SAME_AS_FILL,
@@ -281,6 +283,7 @@ import {
   parseTSV,
   parseTiterCells,
   pasteNames,
+  pasteOverflowAdvice,
   pasteSpecialBlock,
   plainPasteBlock,
   permuteColumns,
@@ -338,7 +341,7 @@ import {
   withoutColors,
 } from "../src/lib/palettes";
 import { deletePalette, keepPalette, loadMyPalettes } from "../src/store/my-palettes";
-import { axisKind, GRAPHS, GRAPH_OPTIONS_BY_TABLE, graphSeriesDataset, newGraphOptions, plotColumns, type GraphFigure } from "../src/views/graphs";
+import { axisKind, GRAPHS, GRAPH_OPTIONS_BY_TABLE, graphGlyph, graphSeriesDataset, newGraphOptions, plotColumns, type GraphFigure } from "../src/views/graphs";
 import {
   drawingAt,
   drawingIndex,
@@ -352,6 +355,7 @@ import {
   previewUpdate,
   resized,
 } from "../src/views/graphs/drawings/drawings";
+import { drawingNames } from "../src/views/graphs/drawings-section";
 import { datasetColumns, isGrouped, isNested, levelsOf, nestedGroupsOf, readTable, seriesOf, setColumns, splitXY, xyPoints, xyProblem, type Column, type Dataset } from "../src/lib/dataset";
 import {
   convertXCell,
@@ -436,7 +440,7 @@ import {
 } from "../src/views/graphs/axis-breaks";
 import { runWorkflow, validateWorkflow, type Workflow, type WorkflowHost } from "../src/workflows";
 import { checkNormality } from "../src/views/analyses/normality-check";
-import { addNote, applyDateAxis, applyNumberFormats, axesRangeInputs, baseLayout, centers, curveXs, errorOf, errors, fitLabels, groupedBarLayout, groupedScatterLayout, hasTableXAxis, heatmapLayout, jitter, labelOnAxes, legendRightMargin, legendWidthPx, logScaleOffered, movedText, numberTickformat, paintOf, perRowStats, perRowSummaryStats, rowValues, scatterOffsets, summaryErrorAt, summaryMeanColumn, textWidth, unlinkedAnalysisNote, vectorTraces, visibleOutline, whiskerBounds, withCaps, xErrorColumn, xyDrawn, xyLayout, rightYAxis } from "../src/views/graphs/plot-helpers";
+import { addNote, applyDateAxis, applyNumberFormats, axesRangeInputs, baseLayout, centers, curveXs, errorOf, errors, fitLabels, groupedBarLayout, groupedScatterLayout, hasTableXAxis, heatmapLayout, jitter, labelOnAxes, legendRightMargin, legendWidthPx, logScaleOffered, movedText, numberTickformat, paintOf, perRowStats, perRowSummaryStats, rowValues, scatterOffsets, sideBySide, summaryErrorAt, summaryMeanColumn, textWidth, unlinkedAnalysisNote, titleOf, vectorTraces, visibleOutline, whiskerBounds, withCaps, withTitle, xErrorColumn, xyDrawn, xyLayout, rightYAxis } from "../src/views/graphs/plot-helpers";
 import {
   drawnKeys,
   drawnStyle,
@@ -478,6 +482,7 @@ import type { OutlineNode } from "../src/store/use-project-store";
 import {
   addSignificance,
   compactLetters,
+  labelSize,
   deriveComparisons,
   expandSigPairs,
   lettersComparisons,
@@ -515,7 +520,7 @@ import {
 } from "../src/store/selected-text";
 import { selectedTextUnder, textElementNode } from "../src/views/graphs/plotly";
 import { SelectedTextDialog } from "../src/views/graphs/selected-text-dialog";
-import { AnalysisResultsView, headline } from "../src/views/analyses/analysis-results-view";
+import { AnalysisResultsView, headline, verdict as normalityVerdict } from "../src/views/analyses/analysis-results-view";
 import { loadPrismSaveChoice, nextSaveAction } from "../src/lib/prism-nudge";
 import {
   BACKUP_DEFAULT_INTERVAL_MINUTES,
@@ -609,7 +614,7 @@ import {
   saveZoomResetOnSwitch,
   suggestSheetTitle,
 } from "../src/lib/preferences";
-import { formatExactP, num, pEquals, pText, pValue, placed, titleCase } from "../src/lib/format";
+import { formatExactP, isSignificant, num, pEquals, pText, pValue, placed, titleCase } from "../src/lib/format";
 import { loadRecents } from "../src/store/recents";
 import {
   MAX_RECENT_ANALYSES,
@@ -618,7 +623,7 @@ import {
   recordRecentAnalysis,
 } from "../src/store/recent-analyses";
 import { isAnalysisOffered } from "../src/views/analyses";
-import { largestAt, PX_PER_INCH, withDpi } from "../src/lib/image-dpi";
+import { largestAt, PX_PER_INCH, SOFTWARE, stamped, svgStamped } from "../src/lib/image-stamp";
 import { runScript, scriptImportFiles, type ScriptDoc } from "../src/lib/prism-script";
 import { encodeBmp, encodeTiff } from "../src/lib/tiff";
 import {
@@ -5465,17 +5470,17 @@ check("MCP drawing objects round-trip through the job queue (seq 238)", async ()
   );
 });
 
-// seq 239: manual zoom — the steps cover 25–400% in order, and values
+// seq 239: manual zoom — the steps cover 25–800% in order, and values
 // outside the range clamp to it.
-check("manual zoom steps through 25–400% and clamps outside it (seq 239)", () => {
+check("manual zoom steps through 25–800% and clamps outside it (seq 239, 1.1.4)", () => {
   strictEqual(ZOOM_LIMITS.min, 0.25);
-  strictEqual(ZOOM_LIMITS.max, 4);
+  strictEqual(ZOOM_LIMITS.max, 8);
   strictEqual(clampZoom(0.1), 0.25);
-  strictEqual(clampZoom(9), 4);
+  strictEqual(clampZoom(9), 8);
   strictEqual(clampZoom(1), 1);
   strictEqual(zoomInStep(1), 1.25);
   strictEqual(zoomOutStep(1), 0.75);
-  strictEqual(zoomInStep(4), 4);
+  strictEqual(zoomInStep(8), 8);
   strictEqual(zoomOutStep(0.25), 0.25);
   // Stepping from a fit lands on the next stop, not the fit itself.
   strictEqual(zoomInStep(0.8), 1);
@@ -5487,7 +5492,7 @@ check("manual zoom steps through 25–400% and clamps outside it (seq 239)", () 
     z = zoomInStep(z);
     seen.push(z);
   }
-  deepStrictEqual(seen, [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4]);
+  deepStrictEqual(seen, [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4, 5, 6, 8]);
 });
 // ── seq 240–244 (menus batch C) ──────────────────────────────────────────
 
@@ -9297,6 +9302,11 @@ check("project search finds a sheet by name, column, cell, note and floating not
   ok(searchProject(searched, rootOrder, childOrder, "control").some((m) => m.nodeId === "t1" && m.fields.includes("note")));
   // A floating note's text.
   ok(searchProject(searched, rootOrder, childOrder, "outlier").some((m) => m.nodeId === "t1" && m.fields.includes("floating note")));
+  // A figure's name.
+  const byFigure = searchProject(searched, rootOrder, childOrder, "summary");
+  strictEqual(byFigure.length, 1);
+  strictEqual(byFigure[0].nodeId, "f1");
+  ok(byFigure[0].fields.includes("name"));
   // A child sheet's name, in sidebar order after its table.
   const byChild = searchProject(searched, rootOrder, childOrder, "plot");
   strictEqual(byChild.length, 1);
@@ -9372,9 +9382,14 @@ check("the sidebar wires project search and sheet highlighting", () => {
   // and its results list, the highlight submenu on every sheet's menu, and
   // the dot + tint on a highlighted row.
   const sidebar = readFileSync("src/components/project-sidebar.tsx", "utf8");
-  ok(sidebar.includes('aria-label="Search project"'), "no project search box in the sidebar");
-  ok(sidebar.includes("searchProject("), "sidebar doesn't run the project search");
-  ok(sidebar.includes('aria-label="Project search results"'), "no search results list in the sidebar");
+  // Helix 1.1.3: the inline search box became the sidebar's ProjectSearch
+  // (⌘F, a field atop the sidebar) — the sidebar mounts it, and the
+  // component runs the project search and shows the results.
+  ok(sidebar.includes("<ProjectSearch"), "the sidebar doesn't mount the project search");
+  const search = readFileSync("src/components/project-search.tsx", "utf8");
+  ok(search.includes('aria-label="Search project"'), "no project search box in the sidebar");
+  ok(search.includes("searchProject("), "the search doesn't run the project search");
+  ok(search.includes('aria-label="Project search results"'), "no search results list in the sidebar");
   ok(sidebar.includes("Highlight Sheet"), "no Highlight Sheet menu in the sidebar");
   ok(sidebar.includes("SHEET_HIGHLIGHTS"), "highlight menu doesn't offer every color");
   ok(sidebar.includes("setSheetHighlight"), "highlight menu isn't wired to the store");
@@ -9692,7 +9707,7 @@ check("drawings are read safely, each on its own, and saved as they are", () => 
   strictEqual(got[1].text, "Drug");
   strictEqual((got[2] as { note?: string }).note, "a field a newer Titer wrote");
   deepStrictEqual([got[3].x0, got[3].y1, got[3].width], [5, 8, 1.5]);
-  strictEqual(got[4].fontSize, GRAPH_LIMITS.fontSize.max);
+  strictEqual(got[4].fontSize, DRAWING_FONT_SIZE.max); // 99 → 72 (1.1.4)
   deepStrictEqual(got[5], {
     kind: "line",
     x0: 0,
@@ -9819,12 +9834,104 @@ check("a drawing is picked where it lies, dragged by as much as the pointer, res
   // Dragged: every place moved as much on screen (on a log axis too, the view's conversions).
   deepStrictEqual(moved(drawings[1], 20, -50, toPx, fromPx), { ...drawings[1], x0: 2, y0: 15, x1: 12, y1: 15 });
   deepStrictEqual(moved(drawings[3], 10, 0, toPx, fromPx), { ...drawings[3], x0: 6 });
+  // An arrow key: a px (⇧: 10), on a log axis as much on screen (10^(px / 100) a step here).
+  deepStrictEqual(moved(drawings[0], 1, 0, toPx, fromPx), { ...drawings[0], x0: 0.1, x1: 10.1 });
+  const logPx = (x: number, y: number) => ({ x: Math.log10(x) * 100, y });
+  const logFrom = (p: { x: number; y: number }) => ({ x: 10 ** (p.x / 100), y: p.y });
+  const nudged = moved({ ...drawings[0], x0: 10, x1: 100 }, 10, 0, logPx, logFrom);
+  // (to 6 significant figures, as everything placed by hand: a thousandth of a px)
+  strictEqual(Math.round((Math.log10(nudged.x0) * 100 - 100) * 1e3), 10e3);
+  strictEqual(Math.round((Math.log10(nudged.x1!) * 100 - 200) * 1e3), 10e3);
   // A line's two ends, a shape's four corners, a text none; a handle sets its two places.
   deepStrictEqual(
     drawings.map((d) => handlesOf(d).length),
     [4, 2, 4, 0, 4],
   );
   deepStrictEqual(resized(drawings[0], ["x1", "y0"], { x: 15, y: -2 }), { ...drawings[0], x1: 15, y0: -2 });
+});
+
+check("the Drawings section names each drawing by its words, else its kind and number (1.1.4)", () => {
+  const d = (kind: Drawing["kind"], text?: string): Drawing => ({
+    kind,
+    x0: 0,
+    y0: 0,
+    width: 1.5,
+    dash: "solid",
+    text,
+  });
+  deepStrictEqual(drawingNames([d("arrow"), d("rect", " Dosing "), d("arrow"), d("text", "p < 0.05"), d("rect")]), [
+    "Arrow 1",
+    "Dosing",
+    "Arrow 2",
+    "p < 0.05",
+    "Rectangle 2",
+  ]);
+});
+
+check("a shape behind the data lies under it, is picked by its outline alone, and is read as such (1.1.4)", () => {
+  const base = { width: 1, dash: "solid" } as const;
+  const rect: Drawing = { kind: "rect", x0: 0, y0: 0, x1: 10, y1: 10, ...base, behind: true };
+  const layers = (d: Drawing) => (drawingParts([d], { x: false, y: false }, 13).shapes[0] as { layer: string }).layer;
+  deepStrictEqual([layers(rect), layers({ ...rect, behind: undefined })], ["below", "above"]);
+  // Its inside left to the data's points; its outline picks it.
+  const toPx = (x: number, y: number) => ({ x: x * 10, y: y * 10 });
+  const at = (x: number, y: number) => drawingAt([rect], { x, y }, toPx, () => undefined);
+  deepStrictEqual([at(50, 50), at(2, 50), at(50, 98)], [undefined, 0, 0]);
+  // A text or an arrow can't lie under the data: a file saying so is put straight.
+  const file = {
+    app: "titer",
+    project: {
+      nodes: {
+        t1: { id: "t1", type: "table", name: "T", parentId: null, tableType: "xy", data: { columns: ["Title", "X", "Y1"], rows: [] } },
+        g1: {
+          id: "g1",
+          type: "graph",
+          name: "Plot",
+          parentId: "t1",
+          graphType: "xy-scatter",
+          graphOptions: {
+            drawings: [
+              rect,
+              { kind: "text", x0: 1, y0: 1, text: "A", ...base, behind: true },
+            ],
+          },
+        },
+      },
+    },
+  };
+  const got = read(JSON.stringify(file)).project.nodes.g1.graphOptions!.drawings!;
+  deepStrictEqual([got[0].behind, got[1].behind], [true, undefined]);
+});
+
+check("a rectangle or an ellipse may have no outline (filled alone); a line always shows (1.1.4)", () => {
+  const base = { x0: 0, y0: 0, x1: 1, y1: 1, width: 0, dash: "solid" };
+  const file = {
+    app: "titer",
+    project: {
+      nodes: {
+        t1: { id: "t1", type: "table", name: "T", parentId: null, tableType: "xy", data: { columns: ["Title", "X", "Y1"], rows: [] } },
+        g1: {
+          id: "g1",
+          type: "graph",
+          name: "Plot",
+          parentId: "t1",
+          graphType: "xy-scatter",
+          graphOptions: {
+            drawings: [
+              { kind: "rect", ...base, fill: "#56B4E9" },
+              { kind: "ellipse", ...base },
+              { kind: "line", ...base },
+            ],
+          },
+        },
+      },
+    },
+  };
+  const got = read(JSON.stringify(file)).project.nodes.g1.graphOptions!.drawings!;
+  deepStrictEqual(
+    got.map((d) => d.width),
+    [0, 0, GRAPH_LIMITS.lineWidth.min],
+  );
 });
 
 // Upstream 1.1.2: very small numbers in one notation, and hand-placed items kept short.
@@ -10054,6 +10161,8 @@ check("a file's choices and numbers stay within what Helix offers", () => {
     fontSize: 100,
     volcanoLabelCount: -5,
     barGap: 0.9,
+    sigSize: 500,
+    sigGap: -99,
     points: { "A#0": { size: 500, fill: 3, outline: 99 } },
   });
   nodes.a3 = {
@@ -10071,8 +10180,8 @@ check("a file's choices and numbers stay within what Helix offers", () => {
     [d.lineDash, d.pointShape, "above", d.background],
   );
   deepStrictEqual(
-    [o.pointSize, o.fill, o.outline, o.lineWidth, o.fontSize, o.volcanoLabelCount, o.barGap],
-    [20, 1, 0, 0.5, 28, 0, 0.5],
+    [o.pointSize, o.fill, o.outline, o.lineWidth, o.fontSize, o.volcanoLabelCount, o.barGap, o.sigSize, o.sigGap],
+    [20, 1, 0, 0.5, 28, 0, 0.5, 48, -40],
   );
   deepStrictEqual(o.points?.["A#0"], { size: 20, fill: 1, outline: 6 });
   // R2 M7: `method: "pearson"` is not an outliers method, so it falls back to ROUT.
@@ -11971,14 +12080,16 @@ check("seq 214: grouped scatter and grouped box points follow the scatter style,
     dataset.titles,
   );
   deepStrictEqual(pointsOf(aligned).x, [0, 0, 0]);
-  // Classic: the legacy jitter (× 0.4, as grouped points are placed).
+  // Classic: the legacy jitter (× 0.4, as grouped points are placed) — except equal
+  // values, which stand side by side, centered (Helix 1.1.3): the two 10s at ±0.035,
+  // the lone 20 at its jitter.
   const classic = GRAPHS["grouped-scatter"].build(
     plotColumns(dataset, "grouped-scatter", base, "grouped"),
     base,
     paintOf(base, 1),
     dataset.titles,
   );
-  deepStrictEqual(pointsOf(classic).x, [0, 1, 2].map((ci) => jitter(0, ci) * 0.4));
+  deepStrictEqual(pointsOf(classic).x, [-0.035, 0.035, jitter(0, 2) * 0.4]);
   // Grouped box points, aligned: on the box's center line too.
   const boxOptions = { ...newGraphOptions("grouped-box"), showPoints: true, scatterStyle: "aligned" as const };
   const box = GRAPHS["grouped-box"].build(
@@ -21681,6 +21792,24 @@ check("a paste wider than a grouped table says how many columns didn't fit", () 
   strictEqual(columnsBeyond({ columns: ["Title", "A"], rows: [] }, 1, [["1", "2", "3"]]), 0);
 });
 
+// Upstream 1.1.2: a paste that didn't fit names the panel that makes room —
+// an XY table's Replicates panel, any other table's Groups panel. (Before:
+// every table was told the Groups panel, which an XY table doesn't have.)
+check("a paste that didn't fit names the panel that makes room for its table", () => {
+  strictEqual(
+    pasteOverflowAdvice("xy"),
+    "Add data sets or replicates in the Replicates panel, then paste again.",
+  );
+  strictEqual(
+    pasteOverflowAdvice("column"),
+    "Add groups or sub-columns in the Groups panel, then paste again.",
+  );
+  strictEqual(
+    pasteOverflowAdvice("grouped"),
+    "Add groups or sub-columns in the Groups panel, then paste again.",
+  );
+});
+
 check("a paste wider than a Nested table says how many columns didn't fit (bugreport67)", () => {
   const nested = newNestedTable(2, 1, 2); // Title + 4 sub-columns
   strictEqual(columnsBeyond(nested, 3, [["1", "2", "3"]]), 1);
@@ -22777,6 +22906,35 @@ check("on a log axis, the stars' brackets take values and their labels log10 val
   const [label] = fig.layout.annotations as { y: number }[];
   ok(bracket.y0 > 4, "the bracket sits above the highest value, 4");
   ok(Math.abs(label.y - Math.log10(bracket.y0)) < 0.05, "its label at the log10 of the bracket");
+});
+
+check("significance labels follow the graph's text size until a size is chosen, and stand higher by sigGap (1.1.4)", () => {
+  const labels = (sigDisplay: GraphOptions["sigDisplay"], fontSize: number, more: Partial<GraphOptions> = {}) => {
+    const f: GraphFigure = { data: [], layout: {} };
+    const options = { ...newGraphOptions("individual"), sigDisplay, fontSize, sigPairs: [pairKey("A", "C")], ...more };
+    addSignificance(f, readTable(treatments(["A", "B", "C"])).columns, "individual", options, [{ key: pairKey("A", "C"), group1: "A", group2: "C", p: 0.01 }]);
+    return f.layout.annotations as { font: { size: number }; yshift: number }[];
+  };
+  const sizes = (...args: Parameters<typeof labels>) => labels(...args).map((a) => a.font.size);
+  deepStrictEqual([labelSize(13, true), labelSize(20, false)], [23, 21]);
+  deepStrictEqual(
+    [sizes("stars", 13), sizes("stars", 20), sizes("pvalue", 20), sizes("letters", 20)[0]],
+    [[23], [36], [21], 14],
+  );
+  deepStrictEqual([sizes("stars", 13, { sigSize: 30 }), sizes("letters", 13, { sigSize: 30 })[0]], [[30], 30]);
+  deepStrictEqual([labels("stars", 13)[0].yshift, labels("pvalue", 13, { sigGap: -4 })[0].yshift], [0, -4]);
+});
+
+check("the sidebar's icon of a graph says what it draws (1.1.4)", () => {
+  strictEqual(graphGlyph("individual", {}), "points");
+  strictEqual(graphGlyph("individual", { bars: true }), "bars");
+  strictEqual(graphGlyph("mean-error", { shape: "line" }), "lines");
+  strictEqual(graphGlyph("xy-scatter", { xyStyle: "points+line" }), "lines");
+  strictEqual(graphGlyph("xy-scatter", {}), "points");
+  strictEqual(graphGlyph("grouped-hbars"), "hbars");
+  strictEqual(graphGlyph("box-violin"), "box");
+  strictEqual(graphGlyph("heatmap"), "cells");
+  for (const type of Object.keys(GRAPHS) as GraphType[]) ok(graphGlyph(type, newGraphOptions(type)), type);
 });
 
 check("a grouped-bars graph draws multiple-t-tests brackets when sigPairs names the pair (Mansi P0 #5)", () => {
@@ -25366,6 +25524,19 @@ check("a volcano plots its first two columns of numbers and a P of 0 on top, nev
   strictEqual(cutoffAsP(cutoffOfP(0.001)), 0.001);
   // A graph of Helix 1.0.7 keeps its line where it was, 1.3: a P of 0.0501.
   strictEqual(cutoffAsP(1.3), 0.0501);
+});
+
+// Upstream 1.1.2: a volcano's hover shows its numbers as the results do —
+// 4 significant figures, e notation under 0.0001 — not the raw value or a
+// fixed 2 decimals. (Before: "LFC: 0.0000123" and "-log10(P): 3.00".)
+check("a volcano's hover shows its numbers as the results do", () => {
+  const columns = readTable({
+    columns: ["Title", "Gene", "LFC", "P"],
+    rows: [[null, "TINY", "0.0000123", "0.001"]],
+  }).columns;
+  const fig = GRAPHS.volcano.build(columns, volcanoOptions, paintOf(volcanoOptions, 2));
+  const [points] = fig.data as { text: string[] }[];
+  strictEqual(points.text[0], "TINY<br>LFC: 1.23e-5<br>-log10(P): 3");
 });
 
 check("a volcano gene is its row: its own style wins over up / down, and it can show its name", () => {
@@ -27992,11 +28163,15 @@ check("an exported image says its resolution, and none of the headers that say 7
     ...chunk("IDAT", [3]),
     ...chunk("IEND", []),
   ];
-  const out = new Uint8Array(await withDpi(new Uint8Array(png), "png", 300).arrayBuffer());
+  const out = new Uint8Array(await stamped(new Uint8Array(png), "png", 300).arrayBuffer());
   const names: string[] = [];
   for (let at = 8; at < out.length; at += 12 + out[at + 3])
     names.push(String.fromCharCode(...out.subarray(at + 4, at + 8)));
-  deepStrictEqual(names, ["IHDR", "pHYs", "IDAT", "IEND"]);
+  deepStrictEqual(names, ["IHDR", "pHYs", "tEXt", "IDAT", "IEND"]);
+  // Titer as its software: "Software", a 0, then its name and version.
+  const text = String.fromCharCode(...out.subarray(62, 62 + out[57]));
+  deepStrictEqual([text, SOFTWARE.startsWith("Titer 2.")], [`Software\0${SOFTWARE}`, true]);
+  strictEqual(new DataView(out.buffer).getUint32(62 + out[57]), crc32(out.subarray(58, 62 + out[57])));
   const phys = new DataView(out.buffer, 33);
   deepStrictEqual(
     [phys.getUint32(8), phys.getUint32(12), out[49], phys.getUint32(17)],
@@ -28015,7 +28190,13 @@ check("an exported image says its resolution, and none of the headers that say 7
     0xdb,
     9,
   ];
-  const jpg = [...new Uint8Array(await withDpi(new Uint8Array(jpeg), "jpeg", 300).arrayBuffer())];
+  const stampedJpg = [...new Uint8Array(await stamped(new Uint8Array(jpeg), "jpeg", 300).arrayBuffer())];
+  // Its Exif after the JFIF header: one tag, Software, saying Titer.
+  const exifLength = (stampedJpg[22] << 8) | stampedJpg[23];
+  const exif = stampedJpg.slice(20, 22 + exifLength);
+  deepStrictEqual([exif[0], exif[1], String.fromCharCode(...exif.slice(4, 8))], [0xff, 0xe1, "Exif"]);
+  deepStrictEqual(String.fromCharCode(...exif.slice(36, 36 + SOFTWARE.length)), SOFTWARE);
+  const jpg = [...stampedJpg.slice(0, 20), ...stampedJpg.slice(22 + exifLength)];
   deepStrictEqual(jpg, [
     0xff,
     0xd8,
@@ -28039,6 +28220,12 @@ check("an exported image says its resolution, and none of the headers that say 7
     0xdb,
     9,
   ]);
+});
+
+check("an SVG says Titer made it, in its metadata (1.1.4)", () => {
+  const svg = svgStamped('<svg xmlns="http://www.w3.org/2000/svg" width="10"><g/></svg>');
+  ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="10"><metadata>'));
+  ok(svg.includes(`xmp:CreatorTool="${SOFTWARE}"`) && svg.endsWith("<g/></svg>"));
 });
 
 // ── PDF / TIFF export (item 20) ──────────────────────────────────────────
@@ -28116,6 +28303,9 @@ check("TIFF export at 1200 DPI tags 1200 DPI and PackBits round-trips exactly (i
   strictEqual(tags.get(262)?.value, 2); // RGB
   strictEqual(tags.get(277)?.value, 3);
   strictEqual(tags.get(296)?.value, 2); // inch
+  // Titer as its software (tag 305: where its words lie, with their 0).
+  strictEqual(tags.get(305)?.type, 2);
+  strictEqual(String.fromCharCode(...tiff.subarray(tags.get(305)!.value, tags.get(305)!.value + SOFTWARE.length + 1)), `${SOFTWARE}\0`);
   for (const tag of [282, 283]) {
     const off = tags.get(tag)!.value;
     strictEqual(view.getUint32(off, true), 1200);
@@ -28990,6 +29180,17 @@ check("seq 488 (r2-30): multi-panel figure vector exports keep their configured 
   ok(figSrc.includes('width="${widthPt}pt"'), "composeFigureSvg emits its size with pt units");
 });
 
+check("upstream 1.1.4: a vector PDF names Titer in its /Creator Info dict", () => {
+  const pdf = new TextDecoder().decode(svgToPdf(seq216Svg));
+  const infoNum = pdf.match(/\/Info (\d+) 0 R/)?.[1];
+  ok(infoNum !== undefined, "the trailer points at an Info dict");
+  ok(pdf.includes(`/Creator (${SOFTWARE})`), "the PDF Info dict names the software that made it");
+  ok(
+    pdf.includes(`${infoNum} 0 obj\n<< /Creator (${SOFTWARE}) >>`),
+    "the Info object carries the Creator",
+  );
+});
+
 check("copy-431: graph/figure copy writes a vector PDF item with a PNG fallback", async () => {
   const { clipboardSupportsPdf, vectorClipboardItem } = await import("../src/views/graphs/graph-export");
   // The node harness has no ClipboardItem: the probe reports no PDF support.
@@ -29654,6 +29855,9 @@ check("seq 216 remainder: script RGBlow writes a paletted TIFF instead of upgrad
   ok(!scriptLog(low).includes("exports as RGBhi"), scriptLog(low));
   const tiff = encodeTiff(fixtureRgba, 4, 3, { mode: "rgblow", dpi: 300 });
   const { tags, view } = readTiffTags(tiff);
+  // Titer as its software (tag 305: where its words lie, with their 0).
+  strictEqual(tags.get(305)?.type, 2, "Software is ASCII");
+  strictEqual(String.fromCharCode(...tiff.subarray(tags.get(305)!.value, tags.get(305)!.value + SOFTWARE.length + 1)), `${SOFTWARE}\0`);
   strictEqual(tags.get(262)?.value, 3, "Photometric: palette");
   strictEqual(tags.get(277)?.value, 1, "1 sample per pixel");
   strictEqual(tags.get(259)?.value, 1, "script TIFF is uncompressed");
@@ -40014,7 +40218,7 @@ check("the Match popup menu anchors on the button's live rect, clamped to the vi
 // why, and format-panel numbers with their units on shared stepper columns.
 check("Match copies significance brackets; export, dialog, updates and panel carry the 1.1.2 ports", () => {
   const significance = PROPERTIES.find((p) => p.id === "significance");
-  deepStrictEqual(significance?.keys, ["sigDisplay", "sigEnds"]);
+  deepStrictEqual(significance?.keys, ["sigDisplay", "sigEnds", "sigSize", "sigGap"]); // 1.1.4: Match copies the label size and gap too
   const readSource = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
   const graphExport = readSource("../src/views/graphs/graph-export.ts");
   strictEqual((graphExport.match(/name\.replace\(\/\[\/:]\/g, "-"/g) ?? []).length, 2);
@@ -70005,6 +70209,38 @@ check("prefs-225-new-graph-defaults-style: a new graph takes the preferred symbo
   }
 });
 
+// Upstream 1.1.2 (ported): numbers show 4 significant figures, those under
+// 0.0001 always in e notation — as one note may hold 0.0003551 and
+// 0.0000001559. The behaviour was already in Titer's num(); this ports
+// upstream's pin for it.
+check("numbers show 4 significant figures, those under 0.0001 always in e notation", () => {
+  deepStrictEqual([1.559e-7, 3.551e-6, 1.5e-7, -2e-5, 0.0003551, 0.0001, 123.456, 42, 0, null, Infinity].map(num), [
+    "1.559e-7",
+    "3.551e-6",
+    "1.5e-7",
+    "-2e-5",
+    "0.0003551",
+    "0.0001",
+    "123.5",
+    "42",
+    "0",
+    "—",
+    "∞",
+  ]);
+});
+
+// Upstream 1.1.2: a departure is P < 0.05, as everywhere — a P of exactly
+// 0.05 is not significant. The normality verdict and the "check with
+// Shapiro-Wilk" wizard both read it through isSignificant.
+check("a P of exactly 0.05 is not significant", () => {
+  strictEqual(isSignificant(0.05), false);
+  strictEqual(isSignificant(0.049), true);
+  strictEqual(isSignificant(null), false);
+  // The result view's verdict says so too: 0.05 is a Yes, below it a No.
+  strictEqual(normalityVerdict(0.05), "Yes");
+  ok(normalityVerdict(0.049) !== "Yes");
+});
+
 // Seq 225 remainder (L12, behavioral) — Prism's P-value format default
 // covers how many decimal places an exact P value is written with, and a
 // value too small for those places goes scientific instead of reading as
@@ -72464,6 +72700,165 @@ check("cli: human-driven only — no MCP tool or AI-chat path references the CLI
       ok(!source.includes(name), `${file} must not reference ${name}`);
     }
   }
+});
+
+
+// Helix 1.1.3: a nonlinear regression on a table of summaries equals the same fit on the
+// values — the means, SDs and Ns carry the whole fit, never made-up values.
+check("a 4PL fit on a table of summaries equals the same fit on the values (1.1.3)", async () => {
+  const xs = [-9, -8.5, -8, -7.5, -7, -6.5, -6];
+  const curve = (x: number) => 4 + (100 - 4) / (1 + 10 ** ((x + 6.8) * 1.1));
+  const reps = xs.map((x) => [curve(x) + 1.7, curve(x) - 2.3, curve(x) + 0.6]);
+  const values: TableData = {
+    columns: ["Title", "log[Dose] (M)", "Drug:Y1", "Drug:Y2", "Drug:Y3"],
+    rows: xs.map((x, r) => [null, String(x), ...reps[r]!.map((v) => String(v.toFixed(1)))]),
+    groups: 1,
+    replicates: 3,
+  };
+  const summaries: TableData = {
+    columns: ["Title", "log[Dose] (M)", "Drug:Mean", "Drug:SD", "Drug:N"],
+    rows: xs.map((x, r) => {
+      const v = reps[r]!;
+      const m = v.reduce((a, b) => a + b, 0) / 3;
+      const sd = Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / 2);
+      return [null, String(x), m.toFixed(1), sd.toFixed(1), "3"];
+    }),
+    groups: 1,
+    replicates: 3,
+    summary: "sd",
+  };
+  const params = { model: "sigmoidal-4pl-logx" } as const;
+  const fromValues = await runAnalysis("nonlinear-regression", values, params);
+  const fromSummaries = await runAnalysis("nonlinear-regression", summaries, params);
+  if ("error" in fromValues) throw new Error(`fit on values failed: ${fromValues.error}`);
+  if ("error" in fromSummaries) throw new Error(`fit on summaries failed: ${fromSummaries.error}`);
+  // The same weighted least squares: every coefficient, the residual sum of squares, the
+  // degrees of freedom and N agree; R² agrees to the last digit.
+  const vc = fromValues.coefficients!;
+  const sc = fromSummaries.coefficients!;
+  strictEqual(sc.length, vc.length, "coefficient count");
+  for (const [a, b] of vc.map((c, i) => [c, sc[i]!] as const)) {
+    ok(
+      a.estimate !== null && b.estimate !== null && Math.abs(a.estimate - b.estimate) <= 1e-3 * Math.max(1, Math.abs(a.estimate)),
+      `${a.term}: ${a.estimate} vs ${b.estimate}`,
+    );
+  }
+  const statOf = (r: typeof fromValues, label: string) => r.stats.find((x) => x.label === label)?.value ?? null;
+  const rowOf = (r: typeof fromValues, label: string) => r.fit?.rows.find((x) => x.label === label)?.values?.[0] ?? null;
+  strictEqual(rowOf(fromSummaries, "N"), rowOf(fromValues, "N"), "N");
+  strictEqual(statOf(fromSummaries, "Degrees of freedom"), statOf(fromValues, "Degrees of freedom"), "df");
+  const ssV = statOf(fromValues, "Sum of squares") ?? 0;
+  const ssS = statOf(fromSummaries, "Sum of squares") ?? 0;
+  ok(Math.abs(ssS - ssV) <= 1e-6 * Math.max(1, ssV), `residual SS: ${ssS} vs ${ssV}`);
+  const r2V = rowOf(fromValues, "R squared") ?? 0;
+  const r2S = rowOf(fromSummaries, "R squared") ?? 0;
+  // R² agrees only loosely: the summaries' total sum of squares is the means', the values'
+  // one the values' — the within-group scatter is in the latter, not the former.
+  ok(Math.abs(r2S - r2V) <= 1e-3, `R²: ${r2S} vs ${r2V}`);
+  // Finding outliers needs the values themselves: a table of summaries refuses ROUT.
+  const rout = await runAnalysis("nonlinear-regression", summaries, { ...params, rout: true });
+  ok("error" in rout && rout.error.includes("values themselves"), `ROUT on summaries must refuse, got ${JSON.stringify(rout)}`);
+});
+
+// Helix 1.1.3: Paste Transposed writes what was copied turned over.
+check("Paste Transposed writes what was copied turned over: a column becomes a row, and back (1.1.3)", () => {
+  deepStrictEqual(
+    transposeBlock([
+      ["a", "1"],
+      ["b", "2"],
+      ["c", "3"],
+    ]),
+    [
+      ["a", "b", "c"],
+      ["1", "2", "3"],
+    ],
+  );
+  deepStrictEqual(transposeBlock(transposeBlock([["a", "1"], ["b", "2"]])), [["a", "1"], ["b", "2"]]);
+  deepStrictEqual(transposeBlock([["a"], ["b", "2", "3"]]), [["a", "b"], [null, "2"], [null, "3"]]);
+});
+
+// Helix 1.1.3: an axis titled by default shows its title until it is deleted.
+check("an axis titled by default shows its title until it is deleted (1.1.3)", () => {
+  const options = newGraphOptions("xy-scatter");
+  strictEqual(titleOf(options, "y", "Cell viability (%)"), "Cell viability (%)");
+  strictEqual(titleOf({ ...options, yLabel: "" }, "y", "Cell viability (%)"), "Cell viability (%)");
+  strictEqual(titleOf({ ...options, yLabel: "My title" }, "y", "Cell viability (%)"), "My title");
+  strictEqual(titleOf({ ...options, noTitles: ["y"] }, "y", "Cell viability (%)"), "");
+  deepStrictEqual(withTitle(options, "y", "Cell viability (%)"), { yLabel: "Cell viability (%)", noTitles: undefined });
+  deepStrictEqual(withTitle(options, "y", ""), { yLabel: "", noTitles: ["y"] });
+  deepStrictEqual(withTitle({ ...options, noTitles: ["y"] }, "y", "Cell viability (%)"), {
+    yLabel: "Cell viability (%)",
+    noTitles: undefined,
+  });
+});
+
+// Helix 1.1.3: one search for the whole project finds a node by its name, note or cell.
+check("one search finds a node by its name, note or cell (1.1.3)", () => {
+  const nodes = {
+    t1: { id: "t1", type: "table", name: "Cell viability", parentId: null, data: { columns: ["Title", "X", "Y"], rows: [[null, "1", "42"]] } },
+    a1: { id: "a1", type: "analysis", name: "4PL fit", parentId: "t1", notes: "PANC-1 partner lab" },
+    g1: { id: "g1", type: "graph", name: "Dose-response", parentId: "t1" },
+  } as unknown as Record<string, ProjectNode>;
+  ok(searchAll(nodes, ["t1", "a1", "g1"], "viability").some((h) => h.nodeId === "t1" && h.where === "Name"));
+  ok(searchAll(nodes, ["t1", "a1", "g1"], "PANC-1").some((h) => h.nodeId === "a1" && h.where === "Note"));
+  ok(searchAll(nodes, ["t1", "a1", "g1"], "42").some((h) => h.nodeId === "t1"));
+  deepStrictEqual(searchAll(nodes, ["t1", "a1", "g1"], "viability #g"), []);
+  ok(searchAll(nodes, ["t1", "a1", "g1"], "dose #g").some((h) => h.nodeId === "g1"));
+  // #f keeps figures alone, and alone lists them.
+  const figures = {
+    ...nodes,
+    f1: { id: "f1", type: "figure", name: "Summary figure", parentId: null },
+  } as unknown as Record<string, ProjectNode>;
+  ok(searchAll(figures, ["t1", "a1", "g1", "f1"], "summary #f").some((h) => h.nodeId === "f1"));
+  deepStrictEqual(searchAll(figures, ["t1", "a1", "g1", "f1"], "viability #f"), []);
+  deepStrictEqual(
+    searchAll(figures, ["t1", "a1", "g1", "f1"], "#f").map((h) => h.nodeId),
+    ["f1"],
+  );
+});
+
+// Helix 1.1.3: Duplicate a table (with its analyses and graphs), an analysis or a graph.
+check("Duplicate copies a table with its analyses and graphs, rewired to the copies (1.1.3)", () => {
+  const project = {
+    nodes: {
+      t1: { id: "t1", type: "table", name: "Cell viability", parentId: null, data: { columns: ["Title", "X", "Y"], rows: [[null, "1", "2"]] } },
+      a1: { id: "a1", type: "analysis", name: "4PL fit", parentId: "t1", analysisType: "nonlinear-regression", analysisParams: {} },
+      g1: { id: "g1", type: "graph", name: "Dose-response", parentId: "t1", graphOptions: { ...newGraphOptions("xy-scatter"), regAnalysisId: "a1" } },
+    },
+    rootOrder: ["t1"],
+    childOrder: { t1: ["a1", "g1"] },
+    activeNodeId: "t1",
+  };
+  const load = () =>
+    reducer(makeInitialState(), {
+      type: "load",
+      nodes: project.nodes as unknown as Record<string, ProjectNode>,
+      rootOrder: project.rootOrder,
+      childOrder: project.childOrder,
+      activeNodeId: project.activeNodeId,
+      filePath: null,
+    });
+  const duplicated = reducer(load(), { type: "duplicate", id: "t1", copies: { t1: "t2", a1: "a2", g1: "g2" } });
+  strictEqual(duplicated.nodes.t2?.name, "Cell viability copy");
+  deepStrictEqual(duplicated.rootOrder, ["t1", "t2"]);
+  deepStrictEqual(duplicated.childOrder.t2, ["a2", "g2"]);
+  strictEqual(duplicated.nodes.a2?.parentId, "t2");
+  strictEqual(duplicated.nodes.g2.graphOptions?.regAnalysisId, "a2", "the copied graph draws the copied fit");
+  strictEqual(duplicated.activeNodeId, "t2");
+  const again = reducer(duplicated, { type: "duplicate", id: "t1", copies: { t1: "t3" } });
+  strictEqual(again.nodes.t3?.name, "Cell viability copy 2");
+});
+
+
+// Helix 1.1.3: equal values stand side by side, centered; the others keep their jitter.
+check("equal values stand side by side, centered; the others keep their jitter (1.1.3)", () => {
+  const across = sideBySide([0, 5, 0, 0, 100, 100], [0.1, 0.11, 0.12, 0.13, 0.14, -0.1]);
+  deepStrictEqual(
+    across.map((d) => +d.toFixed(3)),
+    [-0.07, 0.11, 0, 0.07, -0.035, 0.035],
+  );
+  // Many stay within the place's room.
+  ok(sideBySide(Array(20).fill(1), Array(20).fill(0), 0.06).every((d) => Math.abs(d) <= 0.06 + 1e-12));
 });
 
 let failed = 0;

@@ -2,7 +2,9 @@
 // row position between a Grouped table's exactly-2 column-groups, corrected for
 // multiplicity across rows. Reuses the comparisons table (group1 = row label,
 // group2 left blank — the fixed group pair is stated once in comparisonsLabel).
-// `paired` pairs replicate columns by position between the 2 groups (needs
+// Multiple t tests (Prism-style): a t test (or Wilcoxon/Mann-Whitney) at every
+// row position between a Grouped table's exactly-2 column-groups, corrected for
+// multiplicity across rows. `paired` pairs replicate columns by position between the 2 groups (needs
 // column-identity alignment, unlike the independent per-row filtering `groupRows`
 // does for the unpaired case). `pooledSd` (parametric only) assumes one shared SD
 // across every row (pooled residual variance, like a single-error-term ANOVA)
@@ -10,11 +12,41 @@
 // the multiplicity correction across rows is TypeScript (`adjustMultipleTTestPValues`,
 // pure — the step-down / two-stage methods need the whole family sorted, and
 // R's `p.adjust` has no Holm–Šídák or BKY method).
-import type { AnalysisOutcome, Column, ComparedCell, MultipleTTestsParams } from "../types";
+// Unpaired t tests read each row's cells (`cellRows`: mean, variance and n, of its values or
+// a table of summaries' mean, SD and N), Welch's or on one SD pooled across every row
+// (`pooledSd`, a single error term) — the summary path, where there are no values to test.
+import type { AnalysisOutcome, Column, ComparedCell, GroupDescriptives, MultipleTTestsParams } from "../types";
 import { MULTIPLE_T_TEST_CORRECTIONS } from "../types";
-import { adjustBkyQValues, adjustPValues, describe, rBool, rVec } from "../column/base";
+import {
+  adjustBkyQValues,
+  adjustPValues,
+  describe,
+  rBool,
+  rVec,
+} from "../column/base";
+import { pooledGroups } from "../column/summaries";
 import { evalNamedVector } from "../webr";
-import { groupRows, pairedGroupRows, rowName } from "./base";
+import { cellRows, groupRows, pairedGroupRows, R_CELL, rowName } from "./base";
+
+/** What the tests at each row found, as a result. */
+interface Tested {
+  name1: string;
+  name2: string;
+  /** The rows tested, and those holding values left untested. */
+  testable: number[];
+  untested: number[];
+  /** R's `p_i` (raw), `d_i` (difference of means) per row tested — and, for a
+   *  Gaussian test on values, `t_i` / `df_i`. The correction across rows is
+   *  TypeScript (`adjustMultipleTTestPValues`); R's `p.adjust` has no
+   *  Holm–Šídák or BKY method. */
+  v: Record<string, number | null>;
+  groups: GroupDescriptives[];
+}
+
+/** R: each row's raw P value (`pr`) and difference of means (`diff(i)`, R of the
+ *  i-th row tested), as `p_i` / `d_i`. */
+const rawResults = (count: number, diff: (i: number) => string) =>
+  `c(${Array.from({ length: count }, (_, i) => `p_${i}=pr[${i + 1}],d_${i}=${diff(i)}`).join(",")})`;
 
 type MultipleTTestCorrection = (typeof MULTIPLE_T_TEST_CORRECTIONS)[number];
 
@@ -139,6 +171,121 @@ export async function runMultipleTTests(
   if (!MULTIPLE_T_TEST_CORRECTIONS.includes(params.correction)) {
     return { error: `Unknown multiple-t-tests correction "${params.correction}".` };
   }
+  const summaries = columns.some((c) => c.spread);
+  if (summaries && (params.paired || !params.gaussian))
+    return { error: "This test needs the values themselves: a table of summaries holds each cell's mean, SD and N." };
+  const tested = summaries ? await onCells(columns, params, titles) : await onValues(columns, params);
+  if ("error" in tested) return tested;
+  const { name1, name2, testable, untested, v, groups } = tested;
+  const pooled = params.gaussian && params.pooledSd;
+
+  const rawP = testable.map((_, i) => v[`p_${i}`] ?? null);
+  const adjustedP = adjustMultipleTTestPValues(rawP, params.correction, params.q);
+  const threshold = significanceThreshold(params.correction, params.q);
+  const significant = adjustedP.map((p) => p != null && p < threshold);
+  const comparisons = testable.map((r, i) => ({
+    group1: rowName(titles, r),
+    group2: "",
+    cells: [
+      { group: name1, row: r },
+      { group: name2, row: r },
+    ] as [ComparedCell, ComparedCell],
+    diff: v[`d_${i}`] ?? null,
+    // The uncorrected P beside the corrected one in `p` — the results view
+    // shows both when they differ (a correction was applied).
+    rawP: rawP[i],
+    // A t test's statistic and degrees of freedom — Welch's df differs row
+    // to row, the pooled path shares one df across rows; the rank tests
+    // have neither, so they leave both keys off.
+    ...(params.gaussian ? { t: v[`t_${i}`] ?? null, df: v[`df_${i}`] ?? null } : {}),
+    p: adjustedP[i],
+    significant: significant[i],
+  }));
+  const testLabel = params.gaussian
+    ? params.paired
+      ? `Paired t test${params.pooledSd ? " (pooled SD across rows)" : ""}`
+      : params.pooledSd
+        ? "Unpaired t test (pooled SD across rows)"
+        : "Welch's t test (no equal-SD assumption)"
+    : `${params.paired ? "Wilcoxon signed-rank" : "Mann-Whitney"} test`;
+  const correctionLabel =
+    CORRECTION_LABEL[params.correction] +
+    (isFdrCorrection(params.correction) ? `, Q = ${fdrQ(params.q)}%` : "");
+  // One unified untested note: rows left out for too few replicates, and rows
+  // whose test returned no p-value (no variation to test — a t test needs it).
+  const noPValueRows = params.gaussian && !pooled ? testable.filter((_, i) => comparisons[i].p == null) : [];
+  const untestedRows = [...untested, ...noPValueRows];
+  return {
+    testType: "multiple-t-tests",
+    subtitle: params.gaussian
+      ? "Multiple t tests"
+      : `Multiple ${params.paired ? "Wilcoxon signed-rank" : "Mann-Whitney"} tests`,
+    stats: [
+      { label: "Rows compared", value: testable.length },
+      {
+        label: isFdrCorrection(params.correction)
+          ? `Significant rows (adjusted P < ${fdrQ(params.q)}%)`
+          : "Significant rows (P < 0.05)",
+        value: significant.filter(Boolean).length,
+      },
+    ],
+    groups,
+    notes:
+      `${testLabel} at each row, ${correctionLabel} across rows.` +
+      (untestedRows.length
+        ? ` Not tested: ${untestedRows.map((r) => `“${rowName(titles, r)}”`).join(", ")} (fewer than 2 values in a group, or values that don't vary).`
+        : "") +
+      (summaries ? " Computed from each cell's mean, SD and N as typed." : ""),
+    comparisons,
+    comparisonsLabel: `Per-row comparisons (${name1} vs. ${name2})`,
+  };
+}
+
+/** Unpaired t tests from each row's two cells, `c(mean, variance, n)` in R: Welch's, as
+ *  t.test computes it, or each row's t on one SD pooled across the rows. */
+async function onCells(
+  columns: Column[],
+  params: MultipleTTestsParams,
+  titles: (string | null)[],
+): Promise<Tested | { error: string }> {
+  const cells = cellRows(columns, titles);
+  if (typeof cells === "string") return { error: cells };
+  if (cells.size !== 2) return { error: "Multiple t tests need exactly 2 column groups." };
+  const [[name1, rowsA], [name2, rowsB]] = [...cells];
+  const all = rowsA.map((_, r) => r);
+  const filled = all.filter((r) => rowsA[r] && rowsB[r] && rowsA[r].n > 1 && rowsB[r].n > 1);
+  if (filled.length === 0) return { error: "Each row needs at least 2 replicate values in both groups." };
+  // A row whose values don't vary can't be tested on its own scatter (pooled, the rows
+  // share theirs: it is the whole table's that must vary).
+  const varies = (r: number) => !(rowsA[r]!.flat && rowsB[r]!.flat);
+  if (params.pooledSd && !filled.some(varies))
+    return { error: "No row's values vary: there is no scatter to pool into a shared SD." };
+  const testable = params.pooledSd ? filled : filled.filter(varies);
+  if (testable.length === 0) return { error: "No row's values vary: there is no scatter to test." };
+  const untested = all.filter((r) => !testable.includes(r) && (rowsA[r] || rowsB[r]));
+  const v = await evalNamedVector(
+    `${R_CELL};A<-list(${testable.map((r) => rowsA[r]!.r).join(",")});B<-list(${testable.map((r) => rowsB[r]!.r).join(",")})\n` +
+      (params.pooledSd
+        ? "ss<-sum(mapply(function(a,b)(a[3]-1)*a[2]+(b[3]-1)*b[2],A,B));dfp<-sum(mapply(function(a,b)a[3]+b[3]-2,A,B))\n" +
+          "pr<-mapply(function(a,b)2*pt(-abs(a[1]-b[1])/sqrt(ss/dfp*(1/a[3]+1/b[3])),dfp),A,B)\n"
+        : "pr<-mapply(function(a,b){e<-a[2]/a[3]+b[2]/b[3];df<-e^2/((a[2]/a[3])^2/(a[3]-1)+(b[2]/b[3])^2/(b[3]-1))\n" +
+          "2*pt(-abs(a[1]-b[1])/sqrt(e),df)},A,B)\n") +
+      rawResults(testable.length, (i) => `A[[${i + 1}]][1]-B[[${i + 1}]][1]`),
+  );
+  const groupOf = (name: string, rows: typeof rowsA) => ({ name, cells: rows.flatMap((c) => (c ? [c.r] : [])) });
+  const groups = columns.some((c) => c.spread)
+    ? await pooledGroups([groupOf(name1, rowsA), groupOf(name2, rowsB)])
+    : (await describe([...groupRows(columns)].map(([name, rows]) => ({ name, values: rows.flat() })))).groups;
+  return { name1, name2, testable, untested, v, groups };
+}
+
+/** Paired t tests and the rank tests, and the unpaired Gaussian tests, on each
+ *  row's values: Titer's path (per-row t.test / wilcox.test in R, the correction
+ *  across rows in TypeScript). */
+async function onValues(
+  columns: Column[],
+  params: MultipleTTestsParams,
+): Promise<Tested | { error: string }> {
   let name1: string;
   let name2: string;
   let rowsA: number[][];
@@ -205,68 +352,11 @@ tv<-mapply(function(x,y)mean(x)-mean(y),A,B)/sqrt(ss/dfp*se2);dfv<-rep(dfp,lengt
   if (pooled && v.p_0 == null && testable.length) {
     return { error: "Not enough replicate values to pool a shared SD across rows." };
   }
-
-  const rawP = testable.map((_, i) => v[`p_${i}`] ?? null);
-  const adjustedP = adjustMultipleTTestPValues(rawP, params.correction, params.q);
-  const threshold = significanceThreshold(params.correction, params.q);
-  const significant = adjustedP.map((p) => p != null && p < threshold);
-  const comparisons = testable.map((r, i) => ({
-    group1: rowName(titles, r),
-    group2: "",
-    cells: [
-      { group: name1, row: r },
-      { group: name2, row: r },
-    ] as [ComparedCell, ComparedCell],
-    diff: v[`d_${i}`] ?? null,
-    // The uncorrected P beside the corrected one in `p` — the results view
-    // shows both when they differ (a correction was applied).
-    rawP: rawP[i],
-    // A t test's statistic and degrees of freedom — Welch's df differs row
-    // to row, the pooled path shares one df across rows; the rank tests
-    // have neither, so they leave both keys off.
-    ...(params.gaussian ? { t: v[`t_${i}`] ?? null, df: v[`df_${i}`] ?? null } : {}),
-    p: adjustedP[i],
-    significant: significant[i],
-  }));
-  const testLabel = params.gaussian
-    ? params.paired
-      ? `Paired t test${params.pooledSd ? " (pooled SD across rows)" : ""}`
-      : params.pooledSd
-        ? "Unpaired t test (pooled SD across rows)"
-        : "Welch's t test (no equal-SD assumption)"
-    : `${params.paired ? "Wilcoxon signed-rank" : "Mann-Whitney"} test`;
-  const correctionLabel =
-    CORRECTION_LABEL[params.correction] +
-    (isFdrCorrection(params.correction) ? `, Q = ${fdrQ(params.q)}%` : "");
-  // One unified untested note: rows left out for too few replicates, and rows
-  // whose test returned no p-value (no variation to test — a t test needs it).
-  const noPValueRows = params.gaussian && !pooled ? testable.filter((_, i) => comparisons[i].p == null) : [];
-  const untestedRows = [...droppedRows, ...noPValueRows];
-  return {
-    testType: "multiple-t-tests",
-    subtitle: params.gaussian
-      ? "Multiple t tests"
-      : `Multiple ${params.paired ? "Wilcoxon signed-rank" : "Mann-Whitney"} tests`,
-    stats: [
-      { label: "Rows compared", value: testable.length },
-      {
-        label: isFdrCorrection(params.correction)
-          ? `Significant rows (adjusted P < ${fdrQ(params.q)}%)`
-          : "Significant rows (P < 0.05)",
-        value: significant.filter(Boolean).length,
-      },
-    ],
-    groups: (
-      await describe([
-        { name: name1, values: rowsA.flat() },
-        { name: name2, values: rowsB.flat() },
-      ])
-    ).groups,
-    notes: `${testLabel} at each row, ${correctionLabel} across rows.` +
-      (untestedRows.length
-        ? ` Not tested: ${untestedRows.map((r) => `“${rowName(titles, r)}”`).join(", ")} (fewer than 2 values in a group, or values that don't vary).`
-        : ""),
-    comparisons,
-    comparisonsLabel: `Per-row comparisons (${name1} vs. ${name2})`,
-  };
+  const groups = (
+    await describe([
+      { name: name1, values: rowsA.flat() },
+      { name: name2, values: rowsB.flat() },
+    ])
+  ).groups;
+  return { name1, name2, testable, untested: droppedRows, v, groups };
 }

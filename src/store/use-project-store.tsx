@@ -1,3 +1,7 @@
+// The project in a window: its tables, analyses, graphs and figures (`nodes`), their order in the
+// sidebar, the item shown, and project-wide Undo (the content before each change). A pure
+// reducer (`reducer`, driven directly by the tests) and three contexts, so a part redraws only
+// with what it reads: the whole project, its actions (which never change), or the outline.
 import * as React from "react";
 
 import {
@@ -13,9 +17,11 @@ import {
   type SavedLayout,
   type SheetHighlight,
   type TableData,
+  type Summary,
   type TableType,
   type GraphType,
   type GraphOptions,
+  type PointStyle,
   type TagColor,
   type Transform,
 } from "./types";
@@ -31,9 +37,11 @@ import { resolveAnalysis, type PluginAnalysisResult, type PluginParamValues } fr
 import { TABLES } from "../views/tables";
 import type { TableDataFormat } from "../views/tables/table-data-export";
 import { convertColumnToNested, convertNestedImportToNested, type ConvertToNestedSpec } from "../views/tables/table-data";
-import { GRAPHS, GRAPH_OPTIONS_BY_TABLE, newGraphOptions } from "../views/graphs";
+import { GRAPHS, GRAPH_OPTIONS_BY_TABLE, graphGlyph, newGraphOptions, type GraphGlyph } from "../views/graphs";
 import { GRAPH_ANALYSIS_ID_KEYS, type TemplateKind } from "../lib/template";
 import { analysisTitle } from "../stats";
+import { growPoints, stylePoints } from "../views/graphs/selection";
+
 import { followTable, type TableMove } from "./references";
 import { pushHistory } from "../lib/sheet-navigation";
 import { repointCandidates } from "../lib/repoint-analysis";
@@ -113,7 +121,7 @@ export interface ForGraph {
 /** The project's content: what a file holds, and what Undo brings back. */
 interface Content {
   nodes: Record<string, ProjectNode>;
-  /** The tables, in sidebar order. */
+  /** The tables and figures, in sidebar order. */
   rootOrder: string[];
   /** Each table's analyses and graphs, in sidebar order. */
   childOrder: Record<string, string[]>;
@@ -243,7 +251,7 @@ type Action =
    *  and createTableWithData all share. `data`/`name` are the caller's
    *  (createTableWithData's filled data / base name); absent, the type's
    *  defaults and "Table". */
-  | { type: "createTable"; id: string; tableType: TableType; data?: TableData; name?: string }
+  | { type: "createTable"; id: string; tableType: TableType; data?: TableData; name?: string; summary?: Summary }
   /** A new data table with its first graph, as one change (seq 232): the
    *  graph is the first type the table offers, with its defaults. */
   | { type: "createTableWithGraph"; tableType: TableType }
@@ -270,6 +278,10 @@ type Action =
     }
   | { type: "deleteDrawingObject"; nodeId: string; objectId: string }
   | { type: "arrangeDrawingObjects"; nodeId: string; op: ArrangeOp; objectIds: string[] }
+  /** A copy of an item, after it: `copies` gives each item copied its copy's id (a table's
+   *  analyses and graphs too, when they are copied with it). */
+  | { type: "duplicate"; id: string; copies: Record<string, string> }
+
   /** `label` names the edit in the Edit menu; `move`: what it renamed or moved. */
   | { type: "updateTable"; id: string; data: TableData; label: string; move?: TableMove }
   /** Remove one data set from a table (seq 309): the table takes its new
@@ -287,6 +299,8 @@ type Action =
   /** A graph's extra source tables (#48): the ids, in order; empty clears
    *  them (the graph goes back to its primary table alone). */
   | { type: "setGraphSources"; id: string; sourceTableIds: string[]; at: number }
+  | { type: "stylePoints"; tableId: string; keys: string[]; style: PointStyle | null; by?: number }
+
   | { type: "setNotes"; id: string; notes: string; at: number }
   | { type: "setTags"; id: string; tags: TagColor[] }
   /** Replace the project's saved scripts (seq 228) — the Run Script
@@ -714,6 +728,45 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         state.activeNodeId && remove.has(state.activeNodeId) ? (rootOrder[0] ?? null) : state.activeNodeId;
       return { ...state, nodes, rootOrder, childOrder, activeNodeId, isDirty: true };
     }
+    case "duplicate": {
+      const source = state.nodes[action.id];
+      const id = action.copies[action.id];
+      if (!source || !id) return state;
+      const pid = source.parentId;
+      const siblings = pid === null ? state.rootOrder : (state.childOrder[pid] ?? []);
+      // "Tumor volume copy", "Tumor volume copy 2"…, as the Finder names copies.
+      const taken = siblings.map((s) => state.nodes[s]?.name ?? "");
+      const nodes = { ...state.nodes, [id]: { ...source, id, name: uniqueName(`${source.name} copy`, taken) } };
+      const after = siblings.indexOf(source.id) + 1;
+      const placed = [...siblings.slice(0, after), id, ...siblings.slice(after)];
+      if (pid !== null)
+        return { ...state, nodes, childOrder: { ...state.childOrder, [pid]: placed }, activeNodeId: id, isDirty: true };
+      if (source.type !== "table") return { ...state, nodes, rootOrder: placed, activeNodeId: id, isDirty: true };
+      // A table's analyses and graphs copied with it keep their names; its graphs draw the
+      // copies' analyses (their stars, their fits), so of the copy's data.
+      const children = (state.childOrder[source.id] ?? []).filter((c) => action.copies[c]);
+      const copyOf = (c: string | undefined) => (c === undefined ? undefined : (action.copies[c] ?? c));
+      for (const c of children) {
+        const child = state.nodes[c];
+        const o = child.graphOptions;
+        nodes[action.copies[c]] = {
+          ...child,
+          id: action.copies[c],
+          parentId: id,
+          ...(o && {
+            graphOptions: { ...o, sigAnalysisId: copyOf(o.sigAnalysisId), regAnalysisId: copyOf(o.regAnalysisId) },
+          }),
+        };
+      }
+      return {
+        ...state,
+        nodes,
+        rootOrder: placed,
+        childOrder: { ...state.childOrder, [id]: children.map((c) => action.copies[c]) },
+        activeNodeId: id,
+        isDirty: true,
+      };
+    }
     case "cacheAnalysisResult": {
       const node = state.nodes[action.id];
       if (!node || node.type !== "analysis" || node.frozen || node.orphaned) return state;
@@ -963,7 +1016,7 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         name: nextName(action.name ?? "Table", taken),
         parentId: null,
         tableType: action.tableType,
-        data: action.data ?? TABLES[action.tableType].defaultData(),
+        data: action.data ?? TABLES[action.tableType].defaultData(action.summary),
       };
       const nodes = { ...state.nodes, [action.id]: table };
       let infoId: string | null = null;
@@ -1595,6 +1648,20 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
         isDirty: true,
       };
     }
+    case "stylePoints": {
+      // The points of `keys` styled (or grown `by` pixels) in every graph of the table.
+      const graphs = (state.childOrder[action.tableId] ?? []).filter((id) => state.nodes[id]?.type === "graph");
+      if (!graphs.length || !action.keys.length) return state;
+      const nodes = { ...state.nodes };
+      for (const id of graphs) {
+        const options = { ...DEFAULT_GRAPH_OPTIONS, ...nodes[id].graphOptions };
+        const points = action.by
+          ? growPoints(options.points, action.keys, action.by, options.pointSize)
+          : stylePoints(options.points, action.keys, action.style);
+        nodes[id] = { ...nodes[id], graphOptions: { ...options, points } };
+      }
+      return { ...state, nodes, isDirty: true };
+    }
     case "setNotes": {
       const node = state.nodes[action.id];
       if (!node || (node.notes ?? "") === action.notes) return state;
@@ -1950,7 +2017,8 @@ const UNDOABLE = new Set<Action["type"]>([
   "addDrawingObject",
   "updateDrawingObject",
   "deleteDrawingObject",
-  "arrangeDrawingObjects",
+  "arrangeDrawingObjects",  "duplicate",
+
   "updateTable",
   "removeDataSet",
   "convertTableToNested",
@@ -1959,7 +2027,8 @@ const UNDOABLE = new Set<Action["type"]>([
   "updateGraphs",
   "unifyGraphs",
   "updateInfoSheet",
-  "updateFloatingNotes",
+  "updateFloatingNotes",  "stylePoints",
+
   "setNotes",
   "setTags",
   "setScripts",
@@ -2041,7 +2110,9 @@ function changeName(action: Action): string {
             ? "Duplicate Objects"
             : action.op === "delete"
               ? "Delete Objects"
-              : "Arrange Objects";
+              : "Arrange Objects";    case "duplicate":
+      return "Duplicate";
+
     case "updateTable":
       return action.label;
     case "removeDataSet":
@@ -2051,7 +2122,9 @@ function changeName(action: Action): string {
     case "updateGraph":
       return "Format Change";
     case "setGraphSources":
-      return "Source Tables";
+      return "Source Tables";    case "stylePoints":
+      return "Point Style";
+
     case "setNotes":
       return "Notes";
     case "setTags":
@@ -2341,7 +2414,8 @@ export function tabsReducer(state: TabsState, action: Action | TabsAction): Tabs
 interface ProjectActions {
   /** The project as it is now, for an action to look at (never to draw from). */
   get: () => ProjectState;
-  createTable: (tableType: TableType) => void;
+  /** A new table of `tableType`: of values, or of `summary`s. */
+  createTable: (tableType: TableType, summary?: Summary) => void;
   /** A table of simulated values (plan 22): created with its data already
    *  filled, not from a type's defaults — the reducer's "create" names it
    *  among the tables ("Simulated data 1", "Simulated data 2"…). */
@@ -2442,6 +2516,8 @@ interface ProjectActions {
   }) => void;
   setActiveNode: (id: string | null) => void;
   renameNode: (id: string, name: string) => void;
+  /** A copy of an item, right after it; a table's with its analyses and graphs if `withChildren`. */
+  duplicateNode: (id: string, withChildren?: boolean) => void;
   removeNode: (id: string) => void;
   /** Keeps a successful live run on its analysis node, so a frozen or
    *  orphaned sheet can show it. */
@@ -2464,9 +2540,6 @@ interface ProjectActions {
   duplicateFamily: (id: string) => void;
   /** A new data table with its first graph, as one undo step (seq 232). */
   createTableWithGraph: (tableType: TableType) => void;
-  /** Duplicates one sheet and nothing else (seq 236): the clone lands
-   *  right after its source; a table's children stay behind. */
-  duplicateNode: (id: string) => void;
   /** Freeze (or unfreeze) a graph or a figure (seq 237): freezing
    *  snapshots the parent tables' data, so the sheet draws the snapshot
    *  while the live data keep changing. */
@@ -2508,6 +2581,8 @@ interface ProjectActions {
    *  nested table. */
   convertNestedImportToNested: (id: string) => void;
   updateGraph: (id: string, options: GraphOptions) => void;
+  /** Styles the points of `keys` (or grows them `by` pixels) in every graph of table `tableId`. */
+  stylePoints: (tableId: string, keys: string[], style: PointStyle | null, by?: number) => void;
   /** An item's note (empty: none). */
   setNotes: (id: string, notes: string) => void;
   /** An item's tags (none: no tag). */
@@ -2621,7 +2696,10 @@ interface ProjectContextValue extends ProjectActions {
 }
 
 /** An item as the sidebar shows it. */
-export type OutlineNode = Pick<ProjectNode, "id" | "type" | "name" | "parentId" | "highlight" | "tags" | "frozen">;
+export type OutlineNode = Pick<ProjectNode, "id" | "type" | "name" | "parentId" | "highlight" | "tags" | "frozen"> & {
+  /** A graph's: what it draws. */
+  glyph?: GraphGlyph;
+};
 /** What the sidebar shows: the tables in order, each with its analyses and graphs,
  *  then the flow samples in order, each with its flow graphs, then the info sheets,
  *  then the figures (project-root items, since a figure may span tables), then the
@@ -2635,7 +2713,7 @@ interface Outline {
   activeNodeId: string | null;
 }
 
-const outlineNode = ({ id, type, name, parentId, highlight, tags, frozen }: ProjectNode): OutlineNode => ({
+const outlineNode = ({ id, type, name, parentId, highlight, tags, frozen, graphType, graphOptions }: ProjectNode): OutlineNode => ({
   id,
   type,
   name,
@@ -2643,6 +2721,7 @@ const outlineNode = ({ id, type, name, parentId, highlight, tags, frozen }: Proj
   highlight,
   tags,
   frozen,
+  glyph: graphType && graphGlyph(graphType, graphOptions),
 });
 
 /** A table's analyses and graphs, in sidebar order. */
@@ -2679,8 +2758,13 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     };
     return {
       get: () => activeNow(),
-      createTable: (tableType) =>
-        dispatch({ type: "createTable", id: genId("table"), tableType }),
+      createTable: (tableType, summary) =>
+        dispatch({
+          type: "createTable",
+          id: genId("table"),
+          tableType,
+          ...(summary !== undefined ? { summary } : {}),
+        }),
       createTableWithData,
       createSimulatedTable: (tableType, data) => createTableWithData(tableType, data, "Simulated data"),
       createTransformed: (from, how) => {
@@ -2902,7 +2986,11 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         dispatch({ type: "changeGraphType", id, graphType, ...(options ? { options } : {}) }),
       duplicateFamily: (id) => dispatch({ type: "duplicateFamily", id }),
       createTableWithGraph: (tableType) => dispatch({ type: "createTableWithGraph", tableType }),
-      duplicateNode: (id) => dispatch({ type: "duplicateNode", id }),
+      duplicateNode: (id, withChildren) => {
+        const { nodes, childOrder } = activeNow();
+        const copied = [id, ...(withChildren ? (childOrder[id] ?? []) : [])].filter((c) => nodes[c]);
+        dispatch({ type: "duplicate", id, copies: Object.fromEntries(copied.map((c) => [c, genId(nodes[c].type)])) });
+      },
       setGraphFrozen: (id, kind, frozen) => dispatch({ type: "setGraphFrozen", id, kind, frozen }),
       addDrawingObject: (nodeId, object) => dispatch({ type: "addDrawingObject", nodeId, object }),
       updateDrawingObject: (nodeId, objectId, patch) =>
@@ -2945,6 +3033,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         });
       },
       updateGraph: (id, options) => dispatch({ type: "updateGraph", id, options, at: Date.now() }),
+      stylePoints: (tableId, keys, style, by) => dispatch({ type: "stylePoints", tableId, keys, style, by }),
       setNotes: (id, notes) => dispatch({ type: "setNotes", id, notes, at: Date.now() }),
       setTags: (id, tags) => dispatch({ type: "setTags", id, tags }),
       setScripts: (scripts) => dispatch({ type: "setScripts", scripts }),
@@ -3089,5 +3178,5 @@ function useProjectContext<T>(context: React.Context<T | null>): T {
 export const useProjectStore = () => useProjectContext(ProjectContext);
 /** What changes the project, and a look at it: never redraws. */
 export const useProjectActions = () => useProjectContext(ActionsContext);
-/** The sidebar's outline: redraws when a name, the order or the selection changes. */
+/** The sidebar's outline: redraws when a name, the order, what a graph draws or the selection changes. */
 export const useOutline = () => useProjectContext(OutlineContext);

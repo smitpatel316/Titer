@@ -27,8 +27,9 @@ function P({ p }: { p: number | null | undefined }) {
   );
 }
 
-/** Whether a normality test's P is consistent with the distribution: here a small P is a No. */
-const verdict = (p: number | null) => (p == null ? "—" : p > 0.05 ? "Yes" : <span className="text-secondary">No</span>);
+/** Whether a normality test's P is consistent with the distribution: here a significant P is a No. */
+export const verdict = (p: number | null) =>
+  p == null ? "—" : !isSignificant(p) ? "Yes" : <span className="text-secondary">No</span>;
 
 type Column = { label: string; numeric?: boolean };
 
@@ -373,6 +374,8 @@ const DESCRIPTIVE_ROWS: [string, (g: GroupDescriptives) => React.ReactNode][] = 
   ["Maximum", (g) => num(g.max)],
   ["Range", (g) => num(g.range)],
 ];
+/** Those a table of summaries gives (no values: no order, no logarithms). */
+const SUMMARY_ROWS = DESCRIPTIVE_ROWS.slice(0, 5);
 
 /** `onCreateTable` (the analysis view wires it to the store) adds the
  *  extracted table to the project — without it (tests, static renders) the
@@ -415,6 +418,8 @@ export function AnalysisResultsView({
       window.removeEventListener(P_VALUE_DIGITS_CHANGED_EVENT, onPValue);
     };
   }, []);
+  // Computed from a table of summaries: each group's mean, SD and N, no median.
+  const fromSummaries = result.groups.length > 0 && result.groups.every((g) => g.median == null);
   // Comparisons of means give their 95% CI (adjusted as their P is); ranks don't.
   // Correlations give theirs once the correlation engine emits them.
   const withCi = result.comparisons?.some((c) => c.low !== undefined) ?? false;
@@ -432,8 +437,6 @@ export function AnalysisResultsView({
   const withCorrCi = result.correlations?.some((c) => c.low !== undefined) ?? false;
   const showP = headlineP != null && !Number.isNaN(headlineP);
   const groups = result.groups;
-  // The 95% CI and Min/Max/Range only come from the Descriptive statistics analysis.
-  const showCi = groups.some((g) => g.ciLow != null || g.ciHigh != null);
   // The coefficient 95% CIs come from the nonlinear-fit runner — other
   // runners leave them undefined, so the "95% CI" column only fills then.
   // A Cox regression (plan 10) also carries a hazard ratio per coefficient —
@@ -446,7 +449,6 @@ export function AnalysisResultsView({
   // (reportDependency) and at least one coefficient carries a value.
   const showDependency =
     result.showDependency === true && (result.coefficients ?? []).some((c) => c.dependency != null);
-  const showRange = groups.some((g) => g.min != null || g.max != null || g.range != null);
   const matrix = result.matrix;
   // Seq 344: a multi-table result shows one tab at a time. The tabs are
   // `resultTabs(result)`, in report order; the curve-coordinate and
@@ -1721,7 +1723,7 @@ export function AnalysisResultsView({
           <Table tab="descriptive-statistics"
             title="Descriptive statistics"
             columns={[{ label: "" }, ...groups.map((g) => ({ label: g.name, numeric: true }))]}
-            rows={DESCRIPTIVE_ROWS.map(([label, of]) => [label, ...groups.map(of)])}
+            rows={(fromSummaries ? SUMMARY_ROWS : DESCRIPTIVE_ROWS).map(([label, of]) => [label, ...groups.map(of)])}
           />
         ) : (
           <Table tab="descriptive-statistics"
@@ -1731,15 +1733,7 @@ export function AnalysisResultsView({
               { label: "Mean", numeric: true },
               { label: "SD", numeric: true },
               { label: "SEM", numeric: true },
-              ...(showCi ? [{ label: "95% CI of mean", numeric: true }] : []),
-              { label: "Median", numeric: true },
-              ...(showRange
-                ? [
-                    { label: "Min", numeric: true },
-                    { label: "Max", numeric: true },
-                    { label: "Range", numeric: true },
-                  ]
-                : []),
+              ...(fromSummaries ? [] : [{ label: "Median", numeric: true }]),
               { label: "N", numeric: true },
             ]}
             rows={groups.map((g) => [
@@ -1747,9 +1741,7 @@ export function AnalysisResultsView({
               num(g.mean),
               num(g.sd),
               num(g.sem),
-              ...(showCi ? [g.ciLow == null && g.ciHigh == null ? "—" : `${num(g.ciLow)} to ${num(g.ciHigh)}`] : []),
-              num(g.median),
-              ...(showRange ? [num(g.min), num(g.max), num(g.range)] : []),
+              ...(fromSummaries ? [] : [num(g.median)]),
               g.n,
             ])}
           />

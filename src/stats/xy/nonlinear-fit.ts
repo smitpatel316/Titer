@@ -2263,6 +2263,11 @@ function startVariables(expr: string): string[] | undefined {
  *  parameter bounds — all optional; absent means the historical fit. */
 export interface FitOptions {
   weights?: number[];
+  /** A table of summaries' scatter around its means, [Σ(N−1)·SD², ΣN − #means]:
+   *  the fit is weighted by N and its sum of squares / degrees of freedom gain
+   *  these (stats/xy/summaries.ts) — the fit on the means then equals the fit
+   *  on the values. Only with `weights` (the Ns) and least squares. */
+  summaryE?: [number, number];
   fixed?: Record<string, number>;
   bounds?: Record<string, [number, number]>;
   /** The fitting method (seq 200): least squares (default), robust (Tukey
@@ -3103,15 +3108,20 @@ export function applyAmbiguousFlags(
  *  (`V`), the t critical value (`q`) and a coefficient's 95% CI (`pci`) —
  *  everything the fit entries and the derived CIs need. Weighted fits use
  *  the weighted sums of squares (summary(lm)'s R² is the weighted one, so
- *  this matches it — verified in R). */
-export function fitSummaryStatements(spec: ModelSpec, weighted = false): string {
+ *  this matches it — verified in R). `e` is a table of summaries' scatter
+ *  around its means, [Σ(N−1)·SD², ΣN − #means]: the fit is weighted by N
+ *  and its sum of squares / degrees of freedom gain these, so the fit on
+ *  the means equals the fit on the values (upstream 1.1.3) — the covariance
+ *  is then the unscaled one times the adjusted SS/df. */
+export function fitSummaryStatements(spec: ModelSpec, weighted = false, e?: [number, number]): string {
   // R² for lm comes from summary(); for nls we compute it from residual/total SS.
   // (A weighted lm's R² is 1 − weighted SS / weighted SST, like an nls's.)
   // A log-Y model fits log(y), so its residuals are on the log scale — its
   // total SS must be too (Round 2 Issue 38): dividing log-scale SS by a
   // raw-Y SST gives an absurd negative R² on small-Y data.
-  const r2 = spec.kind === "lm" && !weighted ? "s$r.squared" : "1-ss/sst";
-  const ss = weighted ? "sum(w*residuals(m)^2)" : "sum(residuals(m)^2)";
+  const r2 = spec.kind === "lm" && !weighted ? "s$r.squared" : e ? `1-ss/(sst+${e[0]})` : "1-ss/sst";
+  const ss = weighted ? `sum(w*residuals(m)^2)${e ? `+${e[0]}` : ""}` : "sum(residuals(m)^2)";
+  const dfExpr = e ? `df.residual(m)+${e[1]}` : "df.residual(m)";
   const sst = spec.logY
     ? weighted
       ? "sum(w*(log(y)-sum(w*log(y))/sum(w))^2)"
@@ -3129,8 +3139,8 @@ export function fitSummaryStatements(spec: ModelSpec, weighted = false): string 
     spec.kind === "nls" ? `HG<-m$m$gradient();HH<-t(HG)%*%HG;` : "";
   return (
     `s<-summary(m);co<-s$coefficients;cf<-coef(m);` +
-    `df<-df.residual(m);ss<-${ss};sst<-${sst};r2<-${r2};syx<-sqrt(ss/df);` +
-    `V<-vcov(m);q<-qt(0.975,df);pci<-function(p)cf[[p]]+c(-1,1)*q*sqrt(V[p,p]);` +
+    `df<-${dfExpr};ss<-${ss};sst<-${sst};r2<-${r2};syx<-sqrt(ss/df);` +
+    `V<-${e ? `summary(m)$cov.unscaled*ss/df` : "vcov(m)"};q<-qt(0.975,df);pci<-function(p)cf[[p]]+c(-1,1)*q*sqrt(V[p,p]);` +
     hessian +
     // A function of the coefficients and its CI by the delta method (central differences).
     `dl<-function(f){e<-f(cf);g<-sapply(names(cf),function(p){h<-1e-6*max(1,abs(cf[[p]]));a<-cf;b<-cf;a[[p]]<-a[[p]]+h;b[[p]]<-b[[p]]-h;(f(a)-f(b))/(2*h)});` +
@@ -3153,10 +3163,11 @@ export function fitStatementsForSpec(
   fitOverride?: string,
   extraAssignments = "",
   weighted = false,
+  e?: [number, number],
 ): string {
   return (
     `x<-${rVec(xs)};y<-${rVec(ys)};${extraAssignments}${fitOverride ?? spec.fit};` +
-    fitSummaryStatements(spec, weighted)
+    fitSummaryStatements(spec, weighted, e)
   );
 }
 
@@ -3395,7 +3406,7 @@ function irlsLoop(
 /** Choose the converged sigmoid retry with the smallest residual sum of
  *  squares. A concentration fit stuck at the numerical floor has not found
  *  a midpoint. A user-supplied bound may legitimately constrain it. */
-export function residualRetry(spec: ModelSpec, weighted: boolean, ec50Lower?: number) {
+export function residualRetry(spec: ModelSpec, weighted: boolean, ec50Lower?: number, e?: [number, number]) {
   const candidates = spec.retryFits?.filter((attempt) => attempt.compareResiduals);
   if (!candidates?.length) return undefined;
   const fits = candidates.map(({ fit }) => `{${fit}}`).join(",");
@@ -3406,7 +3417,7 @@ export function residualRetry(spec: ModelSpec, weighted: boolean, ec50Lower?: nu
     fit:
       `bestM<-NULL;bestSS<-Inf;` +
       `for(candidate in expression(${fits})){` +
-      `ok<-tryCatch({eval(candidate);${fitSummaryStatements(spec, weighted)}${rejectFloor}is.finite(ss)},error=function(e)FALSE);` +
+      `ok<-tryCatch({eval(candidate);${fitSummaryStatements(spec, weighted, e)}${rejectFloor}is.finite(ss)},error=function(e)FALSE);` +
       `if(ok&&ss<bestSS){bestM<-m;bestSS<-ss}};` +
       `if(is.null(bestM))stop("no alternate sigmoid start converged to a usable fit");m<-bestM`,
     method: candidates[0].method,
@@ -3445,6 +3456,11 @@ export async function fitModelSpec(
   const eff = applied.spec;
   const extra = extraAssignments + applied.extraAssignments;
   const weighted = !!(options?.weights);
+  // A table of summaries is fitted by N-weighted least squares only: robust
+  // and Poisson refits need the values themselves.
+  const summaryE = options?.summaryE;
+  if (summaryE && method !== "least-squares")
+    throw new Error("Robust and Poisson fitting need the values themselves: a table of summaries holds each data set's mean, SD and N.");
   // The weights-reading variant of the spec: when the user weighted, the
   // effective spec already reads `w`; otherwise it is the same spec with
   // weights appended (the dummy vector's assignment is discarded — the
@@ -3456,14 +3472,14 @@ export async function fitModelSpec(
         ? applied
         : applyFitOptions(spec, { ...options, weights: [0] });
   const retries = (eff.retryFits ?? []).filter((attempt) => !attempt.compareResiduals);
-  const rescue = method === "least-squares" ? residualRetry(eff, weighted, options?.bounds?.EC50?.[0]) : undefined;
+  const rescue = method === "least-squares" ? residualRetry(eff, weighted, options?.bounds?.EC50?.[0], summaryE) : undefined;
   const attempts = [undefined, ...retries, ...(rescue ? [rescue] : [])];
   let lastErr: unknown;
   for (let j = 0; j < attempts.length; j++) {
     const attempt = attempts[j];
     let rCode: string;
     if (method === "least-squares") {
-      rCode = `${fitStatementsForSpec(xs, ys, eff, attempt?.fit, extra, weighted)}c(${fitEntries(eff)})`;
+      rCode = `${fitStatementsForSpec(xs, ys, eff, attempt?.fit, extra, weighted, summaryE)}c(${fitEntries(eff)})`;
     } else {
       const wSpec = appliedW!.spec;
       // Warm-start each IRLS refit from the previous round's coefficients
@@ -3484,7 +3500,10 @@ export async function fitModelSpec(
     }
     try {
       const v = await evalNamedVector(rCode);
-      const { coefficients, derived, stats, hessian } = parseFit(v, eff, xs.length, labelTerm);
+      // N is the values' count: the Ns' sum on a table of summaries, the
+      // points' count otherwise.
+      const n = summaryE ? options!.weights!.reduce((a, b) => a + b, 0) : xs.length;
+      const { coefficients, derived, stats, hessian } = parseFit(v, eff, n, labelTerm);
       // Seq 323: the unstable-parameter check, on by default — the
       // coefficients it flags carry `unstable: true` into the results.
       const { unstableParameters, condition } = applyUnstableFlags(

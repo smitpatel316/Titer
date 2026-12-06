@@ -1,5 +1,5 @@
 // Exporting a figure as one image: each panel is rendered through the
-// existing graph machinery (`loadPlotly`, `toImage` via Plotly, `withDpi`),
+// existing graph machinery (`loadPlotly`, `toImage` via Plotly, `stamped`),
 // then composited onto one canvas (PNG/JPEG) or embedded in one parent SVG
 // (SVG, staying vector). The figure is never rebuilt as a single Plotly
 // subplot figure — the per-graph renderers are not subplot-compatible.
@@ -14,7 +14,7 @@ import {
 import { loadPlotly, normalizePlotlySvg } from "../graphs/plotly";
 import { withoutSelection } from "../graphs/selection";
 import { vectorTraces } from "../graphs/plot-helpers";
-import { PX_PER_INCH, withDpi } from "../../lib/image-dpi";
+import { PX_PER_INCH, stamped, svgStamped } from "../../lib/image-stamp";
 import { bmpEncode, decodePng, pdfEncode, tiffEncode, type ColorDepth } from "../../lib/raster-export";
 import { recolorFigure, svgToEps, svgToPdf, VectorExportError, type ColorMode } from "../../lib/vector-export";
 import {
@@ -138,10 +138,13 @@ async function panelImage(
     const url = await Plotly.toImage(figure, { format: drawnFormat, ...plotSize, scale });
     const image = await (await fetch(url)).blob();
     // In the non-SVG branch `drawnFormat` is png|jpeg (pdf/tiff panels were
-    // drawn as PNG); name that so `withDpi`'s "png"|"jpeg" parameter accepts it.
+    // drawn as PNG); name that so `stamped`'s "png"|"jpeg" parameter accepts it.
     const rasterFormat: "png" | "jpeg" = drawnFormat === "jpeg" ? "jpeg" : "png";
     return {
-      image: format === "svg" ? image : withDpi(new Uint8Array(await image.arrayBuffer()), rasterFormat, Number(dpi)),
+      image:
+        format === "svg"
+          ? new Blob([svgStamped(await image.text())], { type: "image/svg+xml" })
+          : stamped(new Uint8Array(await image.arrayBuffer()), rasterFormat, Number(dpi)),
       overlays,
     };
   } finally {
@@ -303,16 +306,16 @@ export async function renderFigureRaster(
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Couldn't draw the figure."))), `image/${rasterFormat}`),
   );
   const png = new Uint8Array(await blob.arrayBuffer());
-  const stamped =
+  const encoded =
     format === "pdf"
       ? new Blob([pdfEncode(decodePng(png), Number(dpi), colorMode) as BlobPart], { type: "application/pdf" })
       : format === "tiff"
         ? new Blob([tiffEncode(decodePng(png), Number(dpi), colorMode, depth) as BlobPart], { type: "image/tiff" })
         : format === "bmp"
           ? new Blob([bmpEncode(decodePng(png), Number(dpi)) as BlobPart], { type: "image/bmp" })
-          : withDpi(png, rasterFormat, Number(dpi));
+          : stamped(png, rasterFormat, Number(dpi));
   return {
-    blob: stamped,
+    blob: encoded,
     missing: missing.length,
     capped: g.exported.capped,
     reason: g.exported.reason,

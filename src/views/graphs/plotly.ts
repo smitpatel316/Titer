@@ -77,7 +77,7 @@ export function normalizePlotlySvg(svg: string, uid = "000000"): string {
  *  ("legend.x"…), or every shape once one is drawn (`shapes`). */
 export type PlotMove = Record<string, unknown>;
 /** A point event: the points under the pointer, and the mouse event. */
-export interface PlotEvent {
+interface PlotEvent {
   points: { customdata?: unknown }[];
   event: MouseEvent;
 }
@@ -87,6 +87,7 @@ export type PlotElement = HTMLDivElement & {
   on(name: "plotly_relayout", handler: (moved: PlotMove) => void): void;
   on(name: "plotly_restyle", handler: (update: [PlotMove, number[]]) => void): void;
   on(name: string, handler: (e: PlotEvent) => void): void;
+  removeAllListeners(name: string): void;
 };
 
 /** An axis as Plotly drew it: its length in px, its range (log10 of the values on a log
@@ -169,11 +170,15 @@ export function textUnder(el: PlotElement, target: EventTarget): string | undefi
   return a ? (el.layout.annotations?.[Number(a.getAttribute("data-index"))]?.name ?? "") : undefined;
 }
 
+/** Which title: the graph's ("plot") or an axis's (as drawn). */
+export type TitleOf = "plot" | "x" | "y" | "y2";
+
 /** The title under `target`: the graph's ("plot") or an axis's (as drawn), and its element. */
-export function titleUnder(target: EventTarget): { of: "plot" | "x" | "y"; el: Element } | undefined {
-  const el = target instanceof Element ? target.closest(".g-gtitle, .g-xtitle, .g-ytitle") : null;
+export function titleUnder(target: EventTarget): { of: TitleOf; el: Element } | undefined {
+  const el = target instanceof Element ? target.closest(".g-gtitle, .g-xtitle, .g-ytitle, .g-y2title") : null;
   if (!el) return undefined;
-  return { of: el.classList.contains("g-gtitle") ? "plot" : el.classList.contains("g-xtitle") ? "x" : "y", el };
+  const of = (["g-gtitle", "g-xtitle", "g-ytitle", "g-y2title"] as const).find((c) => el.classList.contains(c))!;
+  return { of: ({ "g-gtitle": "plot", "g-xtitle": "x", "g-ytitle": "y", "g-y2title": "y2" } as const)[of], el };
 }
 
 // Selected Text (2.0.19 F13): the text element under `target`, for
@@ -231,8 +236,10 @@ export function textElementNode(el: PlotElement, element: GraphTextElement): Ele
 }
 
 /** Redraws the title of `axis` (as drawn) `gap` px from its tick labels. */
-export const setTitleGap = (el: HTMLElement, axis: "x" | "y", gap: number) =>
-  loadPlotly().then((Plotly) => Plotly.relayout(el, { [`${axis}axis.title.standoff`]: gap }));
+export const setTitleGap = (el: HTMLElement, axis: "x" | "y" | "y2", gap: number) =>
+  loadPlotly().then((Plotly) =>
+    Plotly.relayout(el, { [`${axis === "y2" ? "yaxis2" : `${axis}axis`}.title.standoff`]: gap }),
+  );
 
 /** The box of the text named `name` as Plotly drew it in `el`, its corners in px of the plot
  *  area (none if it isn't drawn). */

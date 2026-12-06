@@ -133,6 +133,20 @@ export function resizePoints(
   return Object.keys(next).length ? next : undefined;
 }
 
+/** `points` with each of `keys` made `by` pixels bigger (or smaller) than its own size,
+ *  else `size` (the graph's): how a table's menu resizes points it doesn't see drawn. */
+export function growPoints(
+  points: Record<string, PointStyle> | undefined,
+  keys: Iterable<string>,
+  by: number,
+  size: number,
+) {
+  const next = { ...points };
+  for (const key of keys)
+    next[key] = { ...next[key], size: clamp((next[key]?.size ?? size) + by, GRAPH_LIMITS.pointSize) };
+  return Object.keys(next).length ? next : undefined;
+}
+
 /** The plot geometry a label is clamped against: the axis ranges in data
  *  units and the plot area's size in px. */
 export interface LabelPlot {

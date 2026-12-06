@@ -6,8 +6,10 @@
 import type { AnalysisOutcome, Column } from "../types";
 import { dataGroups, describedBy, R_DESCRIBE, rVec } from "./base";
 import { evalNamedVector } from "../webr";
+import { declared, R_DESCRIBE_SUMMARIES, summarizedGroups } from "./summaries";
 
 export async function runDescriptiveStatistics(columns: Column[]): Promise<AnalysisOutcome> {
+  if (columns.some((c) => c.spread)) return summaryDescriptives(columns);
   const groups = dataGroups(columns);
   if (groups.length < 1) {
     return { error: "This needs at least 1 column containing numeric data." };
@@ -48,5 +50,24 @@ export async function runDescriptiveStatistics(columns: Column[]): Promise<Analy
       "Skewness is the moment coefficient m3/m2^1.5 and kurtosis is the excess m4/m2^2 − 3 (0 for a " +
       "normal distribution); both need at least 3 values and a non-constant column. " +
       "Columns with fewer than 2 values have no SD, SEM, CI or CV; the geometric mean needs every value above 0.",
+  };
+}
+
+/** A table of summaries' descriptives: each data set's N, mean, SD and SEM as typed, and
+ *  its mean's 95% CI. */
+async function summaryDescriptives(columns: Column[]): Promise<AnalysisOutcome> {
+  const groups = summarizedGroups(columns);
+  if (typeof groups === "string") return { error: groups };
+  if (!groups.length) return { error: "This needs at least 1 data set holding a mean." };
+  const v = await evalNamedVector(
+    `${declared(groups)};h<-qt(0.975,n-1)*s/sqrt(n);` +
+      `c(${R_DESCRIBE_SUMMARIES},setNames(c(m-h,m+h),paste0(rep(c("lo_","hi_"),each=length(n)),seq_along(n)-1)))`,
+  );
+  return {
+    testType: "descriptive-statistics",
+    stats: [],
+    groups: describedBy(v, groups).map((g, i) => ({ ...g, ciLow: v[`lo_${i}`] ?? null, ciHigh: v[`hi_${i}`] ?? null })),
+    notes:
+      "95% CI is the t-based confidence interval of the mean. Computed from each data set's mean, SD and N as typed.",
   };
 }

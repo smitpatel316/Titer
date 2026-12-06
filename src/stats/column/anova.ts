@@ -54,12 +54,20 @@ dun<-function(t,l,df){r<-lims(df);s<-(r[2]-r[1])/2*GL$x+(r[1]+r[2])/2;ws<-(r[2]-
 w<-Reduce("*",lapply(seq_along(l),function(i)pnorm(outer(abs(t)*s,l[i]*GH$x,"-")/q[i])-pnorm(outer(-abs(t)*s,l[i]*GH$x,"-")/q[i])))
 pmin(1,pmax(0,1-sum(ws*(w%*%GH$w))))}`;
 
+/** Dunnett's control is gone, or holds no data. */
+const noControl = (p: AnovaParams) =>
+  `The control group${p.control ? ` “${p.control}”` : ""} holds no data. Create this analysis again to choose another.`;
+
+/** Welch's ANOVA, Games-Howell and T3 weigh each group by its own variance. */
+const ownVariances = (p: AnovaParams) => welch(p) || p.posthoc === "games-howell" || p.posthoc === "t3";
+
 /** The control group's index among `groups`, if the params name one there. */
 const controlOf = (groups: Group[], p: AnovaParams | undefined) => groups.findIndex((g) => g.name === p?.control);
 
 /** The comparisons the params ask: R statements (`setup`), then each pair's P value as
- *  `p_i_j` (`values`, for the result's `c(…)`). */
-function comparisons(groups: Group[], p: AnovaParams): { setup: string; values: string } {
+ *  `p_i_j` (`values`, for the result's `c(…)`). `hsd`: TukeyHSD on the centered response
+ *  (values); false, the studentized range directly (summaries, no values to run it on). */
+function comparisons(groups: Group[], p: AnovaParams, hsd = true): { setup: string; values: string } {
   const k = groups.length;
   const at = (i: number) => i + 1;
   // Each pair's 95% CI: its difference ± the statistic at which its method's P is 0.05
@@ -69,6 +77,23 @@ function comparisons(groups: Group[], p: AnovaParams): { setup: string; values: 
   const diff = (i: number, j: number) => `m[${at(i)}]-m[${at(j)}]`;
   const pooledSetup = `${R_CRIT};mse<-a$"Mean Sq"[2];dfe<-a$Df[2]`;
   if (p.posthoc === "tukey") {
+    // TukeyHSD on the centered response (v0, defined in the setup): on the
+    // raw values its P values disagreed with the centered CIs — the same
+    // 13-digit loss the main aov was centered for. The shift cancels in
+    // every pairwise contrast, so the P values are unchanged, only precise.
+    // From summaries there are no values to run TukeyHSD on: the
+    // studentized range directly (`ptk`), as TukeyHSD computes it.
+    if (!hsd) {
+      return {
+        setup: `${pooledSetup};${R_PTUKEY};cv<-crit(function(x)ptk(x*sqrt(2),${k},dfe))`,
+        values: pairs
+          .flatMap(([i, j]) => [
+            `p_${i}_${j}=ptk(abs(${diff(i, j)})/${pooled(i, j)}*sqrt(2),${k},dfe)`,
+            ciAt(`${i}_${j}`, diff(i, j), pooled(i, j), "cv"),
+          ])
+          .join(","),
+      };
+    }
     // TukeyHSD on the centered response (v0, defined in the setup): on the
     // raw values its P values disagreed with the centered CIs — the same
     // 13-digit loss the main aov was centered for. The shift cancels in
@@ -153,16 +178,72 @@ function comparisons(groups: Group[], p: AnovaParams): { setup: string; values: 
   };
 }
 
+/** R: the one-way ANOVA after `setup`, which gives each group's N, mean and variance (`n`,
+ *  `m`, `s2`; of the logarithms for a lognormal ANOVA), the ANOVA's table (`a`, as aov's
+ *  summary) and, for Welch's, its test (`w`, as oneway.test's): from values or from summaries.
+ *  `centered`: the value path centers first (see rCode), so its `m` is centered, its
+ *  geometric means add the shift back, and Tukey runs as TukeyHSD; a summary setup gives
+ *  raw means, so its geometric means are exp(m) and Tukey is the studentized range. */
+function anovaFrom(setup: string, groups: Group[], params: AnovaParams | undefined, centered: boolean): string {
+  const p = { ...DEFAULTS, ...params };
+  const k = groups.length;
+  // Brown-Forsythe's F* (Brown and Forsythe, 1974): the between-group sum of squares
+  // over Σ(1 − n_i/N)·s_i², its denominator df from the weights c_i =
+  // (1 − n_i/N)·s_i² / Σ(1 − n_j/N)·s_j² — the second unequal-variance ANOVA Prism
+  // reports beside Welch's. (Not the Brown-Forsythe test of equal variances, which
+  // is an ANOVA of absolute deviations from the median.)
+  const bf = welch(p)
+    ? `;bfw<-(1-n/sum(n))*s2;bfF<-sum(n*(m-sum(n*m)/sum(n))^2)/sum(bfw);` +
+      `bfc<-bfw/sum(bfw);bfDf2<-1/sum(bfc^2/(n-1));bfP<-pf(bfF,${k - 1},bfDf2,lower.tail=FALSE)`
+    : "";
+  const main = welch(p)
+    ? `r<-c(F=unname(w$statistic),dfn=unname(w$parameter[1]),dfd=unname(w$parameter[2]),p=w$p.value,bfF=bfF,bfDfn=${k - 1},bfDfd=bfDf2,bfP=bfP)`
+    : // Partial eta squared (seq 161) equals eta squared here — one factor, so
+      // R² = η² = partial η² (Prism's ANOVA guide) — with its 95% CI from
+      // the F statistic's noncentrality (`etaCI`, N = total observations).
+      // Welch's has no sums-of-squares decomposition, so it reports none.
+      `ec<-etaCI(a$"F value"[1],a$Df[1],a$Df[2],sum(n));r<-c(F=a$"F value"[1],dfn=a$Df[1],dfd=a$Df[2],p=a$"Pr(>F)"[1],eta2=a$"Sum Sq"[1]/sum(a$"Sum Sq"),pLo=ec[1],pHi=ec[2],ssB=a$"Sum Sq"[1],ssE=a$"Sum Sq"[2]);r["f"]<-sqrt(r["eta2"]/(1-r["eta2"]))`;
+  // The test for linear trend (Prism's post test for trend; Sheskin, Altman): the
+  // columns are X = 1…k, equally spaced, and only the group means are fitted — a
+  // column with more values gets no more weight. Its linear component is the
+  // 1-df contrast SS_lin = (Σc_i·m_i)²/Σ(c_i²/n_i) on c_i = X_i − X̄, tested
+  // against the ordinary ANOVA's residual mean square; the slope is the
+  // unweighted least-squares slope of the means on X. The effect-size R² is
+  // SS_lin over the total sum of squares, the alerting R² over the between-group
+  // one; with four or more groups the rest of the between-group sum of squares
+  // tests the nonlinear trend.
+  const tr = trend(p)
+    ? `;cc<-(1:${k})-mean(1:${k});ssl<-(sum(cc*m))^2/sum(cc^2/n);mse<-a$"Sum Sq"[2]/a$Df[2];` +
+      `ssb<-a$"Sum Sq"[1];sst<-sum(a$"Sum Sq");` +
+      `tr<-c(trSlope=sum(cc*(m-mean(m)))/sum(cc^2),trR2eff=ssl/sst,` +
+      `trR2alert=if(ssb>0)ssl/ssb else NA,` +
+      `trPlin=pf(ssl/mse,1,a$Df[2],lower.tail=FALSE),` +
+      `trPnonlin=${k >= 4 ? `pf((max(0,ssb-ssl)/${k - 2})/mse,${k - 2},a$Df[2],lower.tail=FALSE)` : "NA"})`
+    : "";
+  // The group means above are centered on the value path (m + mean(v) is the raw mean, so
+  // the geometric means add the shift back); on summaries they are raw already.
+  const geometric = lognormal(p)
+    ? centered
+      ? `;r<-c(r,setNames(exp(m+mean(v)),paste0("gm",0:${groups.length - 1})))`
+      : `;r<-c(r,setNames(exp(m),paste0("gm",0:${groups.length - 1})))`
+    : "";
+  if (p.posthoc === "none") return `${setup}${bf};${main}${tr}${geometric};${trend(p) ? "c(r,tr)" : "r"}`;
+  const ph = comparisons(groups, p, centered);
+  if (!lognormal(p)) return `${setup}${bf};${main}${tr}\n${ph.setup}\nc(r,${ph.values}${trend(p) ? ",tr" : ""})`;
+  const ratios = anovaSpec.pairs!(groups, p).map(([i, j]) => `r_${i}_${j}=exp(m[${i + 1}]-m[${j + 1}])`);
+  return (
+    `${setup}${bf};${main}${tr}${geometric}\n${ph.setup}\nout<-c(r,${ph.values},${ratios.join(",")}${trend(p) ? ",tr" : ""});` +
+    `ci<-grep("^(lo|hi)_",names(out));out[ci]<-exp(out[ci]);out`
+  );
+}
+
 export const anovaSpec: ColumnTestSpec<AnovaParams> = {
   testType: "anova",
   minGroups: 3,
-  // Welch's ANOVA, Games-Howell and T3 weigh each group by its own variance.
   check: (columns, params) => {
     const p = { ...DEFAULTS, ...params };
     const groups = dataGroups(columns);
-    if (p.posthoc === "dunnett" && !groups.some((g) => g.name === p.control)) {
-      return `The control group${p.control ? ` “${p.control}”` : ""} holds no data. Create this analysis again to choose another.`;
-    }
+    if (p.posthoc === "dunnett" && !groups.some((g) => g.name === p.control)) return noControl(p);
     if (lognormal(p))
       for (const g of groups) {
         const v = g.values.find((v) => v <= 0);
@@ -212,7 +293,6 @@ export const anovaSpec: ColumnTestSpec<AnovaParams> = {
   // and each comparison's ratio of geometric means, its CI's bounds made ratios too.
   rCode: (groups, params) => {
     const p = { ...DEFAULTS, ...params };
-    const k = groups.length;
     const g = groups.map((_, i) => `g${i}`);
     const logs = lognormal(p) ? `;${g.map((x) => `${x}<-log(${x})`).join(";")};v<-log(v)` : "";
     const setup =
@@ -230,52 +310,20 @@ export const anovaSpec: ColumnTestSpec<AnovaParams> = {
       // centered response itself, for TukeyHSD below: its QR on the raw
       // values loses the group differences exactly as aov's did.
       `gm<-mean(v);v0<-v-gm;G<-lapply(G,function(x)x-gm);` +
-      `n<-lengths(G);m<-sapply(G,mean);s2<-sapply(G,var);a<-summary(aov(I(v-mean(v))~gr))[[1]]`;
-    // Brown-Forsythe's F* (Brown and Forsythe, 1974): the between-group sum of squares
-    // over Σ(1 − n_i/N)·s_i², its denominator df from the weights c_i =
-    // (1 − n_i/N)·s_i² / Σ(1 − n_j/N)·s_j² — the second unequal-variance ANOVA Prism
-    // reports beside Welch's. (Not the Brown-Forsythe test of equal variances, which
-    // is an ANOVA of absolute deviations from the median.) Computed before `main`,
-    // which reads it.
-    const bf = welch(p)
-      ? `;bfw<-(1-n/sum(n))*s2;bfF<-sum(n*(m-sum(n*m)/sum(n))^2)/sum(bfw);` +
-        `bfc<-bfw/sum(bfw);bfDf2<-1/sum(bfc^2/(n-1));bfP<-pf(bfF,${k - 1},bfDf2,lower.tail=FALSE)`
-      : "";
-    const main = welch(p)
-      ? `w<-oneway.test(I(v-mean(v))~gr,var.equal=FALSE);r<-c(F=unname(w$statistic),dfn=unname(w$parameter[1]),dfd=unname(w$parameter[2]),p=w$p.value,bfF=bfF,bfDfn=${k - 1},bfDfd=bfDf2,bfP=bfP)`
-      : // Partial eta squared (seq 161) equals eta squared here — one factor, so
-        // R² = η² = partial η² (Prism's ANOVA guide) — with its 95% CI from
-        // the F statistic's noncentrality (`etaCI`, N = total observations).
-        // Welch's has no sums-of-squares decomposition, so it reports none.
-        `ec<-etaCI(a$"F value"[1],a$Df[1],a$Df[2],sum(n));r<-c(F=a$"F value"[1],dfn=a$Df[1],dfd=a$Df[2],p=a$"Pr(>F)"[1],eta2=a$"Sum Sq"[1]/sum(a$"Sum Sq"),pLo=ec[1],pHi=ec[2],ssB=a$"Sum Sq"[1],ssE=a$"Sum Sq"[2]);r["f"]<-sqrt(r["eta2"]/(1-r["eta2"]))`;
-    // The test for linear trend (Prism's post test for trend; Sheskin, Altman): the
-    // columns are X = 1…k, equally spaced, and only the group means are fitted — a
-    // column with more values gets no more weight. Its linear component is the
-    // 1-df contrast SS_lin = (Σc_i·m_i)²/Σ(c_i²/n_i) on c_i = X_i − X̄, tested
-    // against the ordinary ANOVA's residual mean square; the slope is the
-    // unweighted least-squares slope of the means on X. The effect-size R² is
-    // SS_lin over the total sum of squares, the alerting R² over the between-group
-    // one; with four or more groups the rest of the between-group sum of squares
-    // tests the nonlinear trend.
-    const tr = trend(p)
-      ? `;cc<-(1:${k})-mean(1:${k});ssl<-(sum(cc*m))^2/sum(cc^2/n);mse<-a$"Sum Sq"[2]/a$Df[2];` +
-        `ssb<-a$"Sum Sq"[1];sst<-sum(a$"Sum Sq");` +
-        `tr<-c(trSlope=sum(cc*(m-mean(m)))/sum(cc^2),trR2eff=ssl/sst,` +
-        `trR2alert=if(ssb>0)ssl/ssb else NA,` +
-        `trPlin=pf(ssl/mse,1,a$Df[2],lower.tail=FALSE),` +
-        `trPnonlin=${k >= 4 ? `pf((max(0,ssb-ssl)/${k - 2})/mse,${k - 2},a$Df[2],lower.tail=FALSE)` : "NA"})`
-      : "";
-    // The group means above are centered (m + mean(v) is the raw mean, so
-    // the geometric means add the shift back).
-    const geometric = lognormal(p) ? `;r<-c(r,setNames(exp(m+mean(v)),paste0("gm",0:${groups.length - 1})))` : "";
-    if (p.posthoc === "none") return `${setup}${bf};${main}${tr}${geometric};${trend(p) ? "c(r,tr)" : "r"}`;
-    const ph = comparisons(groups, p);
-    if (!lognormal(p)) return `${setup}${bf};${main}${tr}\n${ph.setup}\nc(r,${ph.values}${trend(p) ? ",tr" : ""})`;
-    const ratios = anovaSpec.pairs!(groups, p).map(([i, j]) => `r_${i}_${j}=exp(m[${i + 1}]-m[${j + 1}])`);
-    return (
-      `${setup}${bf};${main}${tr}${geometric}\n${ph.setup}\nout<-c(r,${ph.values},${ratios.join(",")}${trend(p) ? ",tr" : ""});` +
-      `ci<-grep("^(lo|hi)_",names(out));out[ci]<-exp(out[ci]);out`
-    );
+      `n<-lengths(G);m<-sapply(G,mean);s2<-sapply(G,var);a<-summary(aov(I(v-mean(v))~gr))[[1]]` +
+      (welch(p) ? ";w<-oneway.test(I(v-mean(v))~gr,var.equal=FALSE)" : "");
+    return anovaFrom(setup, groups, p, true);
+  },
+  // From summaries: every ANOVA but the lognormal one, which needs each value's logarithm.
+  summaryCode: (groups, params) =>
+    lognormal(params)
+      ? undefined
+      : anovaFrom(`${R_EFFECT_CI};s2<-s^2;a<-sa()${welch(params) ? ";w<-wsum()" : ""}`, groups, params, false),
+  summaryCheck: (groups, params) => {
+    const p = { ...DEFAULTS, ...params };
+    if (p.posthoc === "dunnett" && !groups.some((g) => g.name === p.control)) return noControl(p);
+    const flat = ownVariances(p) && groups.find((g) => g.sd === 0);
+    if (flat) return `“${flat.name}”'s SD is 0: this test needs some scatter in each group.`;
   },
   rows: (v, groups, params) => [
     ...(welch(params)

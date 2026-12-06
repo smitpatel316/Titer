@@ -5,7 +5,7 @@
 // Pure logic (no React, no Plotly): the editor and the exporter both build on
 // these functions, and the tests drive them directly.
 
-import { largestAt, PX_PER_INCH } from "./image-dpi";
+import { largestAt, PX_PER_INCH } from "./image-stamp";
 import { defaultFontFamily, loadDefaultFont, loadMeasurementUnit } from "./preferences";
 import { graphSeries } from "../views/graphs";
 import { paintOf } from "../views/graphs/plot-helpers";

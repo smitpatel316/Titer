@@ -242,6 +242,27 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
       return `${both} each hold one value repeated: the t test needs some scatter in a group.`;
   },
   rCode: (groups, params) => rCode(groups, withDefaults(params)),
+  // From summaries: the unpaired t tests alone, which need no more. The same
+  // keys as the value path (Cohen's d, Hedges' g, Glass's Δ, each with its
+  // noncentrality CI): from the means, SDs and Ns alone (`n`, `m`, `s`, as
+  // `runOnSummaries` declares them).
+  summaryCode: (_, params) => {
+    const p = params ?? DEFAULTS;
+    if (p.paired || !p.gaussian || p.lognormal) return undefined;
+    return (
+      `tt<-tsum(${rBool(p.equalVariance)},"${rAlt(p.tails)}");vt<-vsum();${R_HEDGES};${R_EFFECT_CI};` +
+      `n0<-n[1];n1<-n[2];d<-(m[1]-m[2])/sqrt(sum((n-1)*s^2)/(sum(n)-2));` +
+      `sp<-sqrt(sum((n-1)*s^2)/(sum(n)-2));sc<-s[2];gl<-if(sc>0)(m[1]-m[2])/sc else NA;` +
+      `tc<-if("${rAlt(p.tails)}"=="two.sided")tci(tt$statistic,tt$parameter)else tci1(tt$statistic,tt$parameter,"${rAlt(p.tails)}");` +
+      `s<-sqrt(1/n0+1/n1);dLo=tc[1]*s;dHi=tc[2]*s;rs<-if(sc>0)sp/sc else NA;` +
+      `c(t=unname(tt$statistic),df=unname(tt$parameter),p=tt$p.value,` +
+      `md=unname(tt$estimate[1]-tt$estimate[2]),ci_lo=tt$conf.int[1],ci_hi=tt$conf.int[2],` +
+      `r2=unname(tt$statistic^2/(tt$statistic^2+tt$parameter)),` +
+      `d=d,g=d*J(sum(n)-2),gl=gl,` +
+      `dLo=dLo,dHi=dHi,gLo=dLo*J(sum(n)-2),gHi=dHi*J(sum(n)-2),glLo=dLo*rs,glHi=dHi*rs,` +
+      `F=unname(vt$statistic),Fdfn=unname(vt$parameter[1]),Fdfd=unname(vt$parameter[2]),Fp=vt$p.value)`
+    );
+  },
   rows: (v, groups, params) => {
     const p = withDefaults(params);
     if (!p.gaussian) {
