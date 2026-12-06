@@ -30310,6 +30310,8 @@ check("sweep 85: a transparent raster PDF keeps its alpha as an SMask", () => {
   ok(text.includes("/ColorSpace /DeviceGray"), "the mask is a grayscale image");
   // Every stream, in file order: image, content, mask — the same
   // byte-level scan pdfContentBytes uses (one stream per "stream" line).
+  // Delimit on "\nstream\n", not bare "stream\n": the latter also matches
+  // the tail of every "endstream" and invents a spurious 4th stream.
   const streams: Uint8Array[] = [];
   const find = (needle: string, from = 0) => {
     const nb = new TextEncoder().encode(needle);
@@ -30321,13 +30323,13 @@ check("sweep 85: a transparent raster PDF keeps its alpha as an SMask", () => {
   };
   let at = 0;
   for (;;) {
-    const head = find("stream\n", at);
+    const head = find("\nstream\n", at);
     if (head < 0) break;
-    const start = head + "stream\n".length;
+    const start = head + "\nstream\n".length;
     const end = find("\nendstream", start);
     ok(end > start, "each stream is delimited");
     streams.push(pdf.subarray(start, end));
-    at = end + 1;
+    at = end + "\nendstream".length;
   }
   strictEqual(streams.length, 3, "image + content + mask streams");
   const rawRgb = new Uint8Array((seq216RealRgba.length / 4) * 3);
@@ -67021,41 +67023,41 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.0.25", "2.0.24", "2.0.23"],
+    ["2.0.26", "2.0.25", "2.0.24"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.0.25", "2.0.24", "2.0.23"],
+    ["2.0.26", "2.0.25", "2.0.24"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.0.25", "2.0.24", "2.0.23"],
+    ["2.0.26", "2.0.25", "2.0.24"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.0.25", "2.0.24", "2.0.23"],
+    ["2.0.26", "2.0.25", "2.0.24"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.0.25", "2.0.24", "2.0.23"],
+    ["2.0.26", "2.0.25", "2.0.24"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.25", "2.0.24", "2.0.23"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.25", "2.0.24", "2.0.23"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.25", "2.0.24", "2.0.23"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.25", "2.0.24", "2.0.23"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.25", "2.0.24", "2.0.23"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.25", "2.0.24", "2.0.23"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.25", "2.0.24", "2.0.23"], "prev 2.0.12 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.25")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.25"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.26", "2.0.25", "2.0.24"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.26", "2.0.25", "2.0.24"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.26", "2.0.25", "2.0.24"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.26", "2.0.25", "2.0.24"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.26", "2.0.25", "2.0.24"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.26", "2.0.25", "2.0.24"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.26", "2.0.25", "2.0.24"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.26")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.26"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.0.25"],
+    ["2.0.26"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
