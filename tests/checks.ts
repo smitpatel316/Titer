@@ -64530,6 +64530,7 @@ check("flow-f3-plots: gated density/contour/dot/pseudocolor + overlaid per-popul
     name: "Mirror",
     sourcePath: "mirror.fcs",
     version: "3.0",
+    dataset: 0,
     eventCount: 20000,
     parameters: FLOW_FIXTURE_PARAMS.map((name) => ({ name, bits: 32, range: 262144 })),
     datasets: [{ index: 0, parameters: 4, events: 20000 }],
@@ -64944,6 +64945,130 @@ check("flow-f1c: FCS 2.0–3.2 reader (flow-fcs 0.6.0) into the event store + ti
   strictEqual(isFlowEnabled(), false);
 });
 
+// ── FlowJo track, seq 426 slice 1 ────────────────────────────────────────
+// The F1c reader (seq 443) loads only the first dataset of a $NEXTDATA
+// chain and reports the rest — a chained file's later datasets could be
+// seen but never imported. Pre-fix this fails: no dataset surface on the
+// reader, the command, the MCP tool, or the TS executor. The runtime
+// behaviour is covered by the Rust unit tests in src-tauri/src/flow.rs
+// (dataset-1 load, out-of-range refusal); this pin re-derives the second
+// dataset's ground truth from the fixture bytes and pins the wiring.
+check("flow-f1c-ds: chained-dataset ($NEXTDATA) import — dataset 1 imports as its own sample", async () => {
+  const fcsDir = "tests/testdata/fcs";
+  const buf = readFileSync(`${fcsDir}/f1c-multi-dataset.fcs`);
+  // 1. Ground truth, re-derived from the fixture bytes: dataset 2 starts
+  // at $NEXTDATA 411; its HEADER is dataset-relative (TEXT 58..309,
+  // DATA 310..333), so its DATA sits at absolute bytes 721..744.
+  const base = 411;
+  const num = (lo: number, hi: number) => parseInt(buf.subarray(base + lo, base + hi).toString("ascii").trim(), 10);
+  strictEqual(buf.subarray(base, base + 6).toString("ascii"), "FCS3.0", "dataset 2 must carry its own FCS3.0 HEADER");
+  strictEqual(num(10, 18), 58, "dataset 2 TEXT must start at 58 (dataset-relative)");
+  strictEqual(num(26, 34), 310, "dataset 2 DATA must start at 310 (dataset-relative)");
+  strictEqual(num(34, 42), 333, "dataset 2 DATA must end at 333 (dataset-relative)");
+  const textStart = base + num(10, 18);
+  const textEnd = base + num(18, 26);
+  const delim = String.fromCharCode(buf[textStart]);
+  const parts = buf.subarray(textStart, textEnd + 1).toString("ascii").split(delim);
+  const kw: Record<string, string> = {};
+  for (let i = 1; i + 1 < parts.length; i += 2) kw[parts[i]] = parts[i + 1];
+  strictEqual(kw["$PAR"], "2", "dataset 2 $PAR must be 2");
+  strictEqual(kw["$TOT"], "3", "dataset 2 $TOT must be 3");
+  strictEqual(kw["$P1N"], "FSC-A", "dataset 2 $P1N must be FSC-A");
+  strictEqual(kw["$P2N"], "SSC-A", "dataset 2 $P2N must be SSC-A");
+  strictEqual(kw["$DATATYPE"], "F", "dataset 2 must be float data");
+  strictEqual(kw["$NEXTDATA"], "0", "dataset 2 must end the chain");
+  const dataAt = base + num(26, 34);
+  deepStrictEqual(
+    [buf.readFloatLE(dataAt), buf.readFloatLE(dataAt + 4), buf.readFloatLE(dataAt + 8), buf.readFloatLE(dataAt + 12), buf.readFloatLE(dataAt + 16), buf.readFloatLE(dataAt + 20)],
+    [7, 9, 14, 18, 21, 27],
+    "dataset 2 events must be (7,9), (14,18), (21,27)",
+  );
+
+  // 2. The Rust reader takes a dataset index and reports which dataset
+  // it imported (0-based; the default import is dataset 0).
+  const reader = readFileSync("src-tauri/src/flow.rs", "utf8");
+  ok(reader.includes("fn read_fcs_sample(path: &str, dataset: usize)"), "flow.rs read_fcs_sample must take a dataset index");
+  ok(reader.includes("pub dataset: usize"), "FcsImportSummary must report the imported dataset index");
+  ok(reader.includes("dataset: Option<usize>"), "flow_import_fcs must accept an optional dataset");
+  ok(reader.includes("f1c_multi_dataset_second_dataset_imports"), "the Rust tests must import dataset 1 of the multi-dataset fixture");
+  ok(reader.includes("f1c_multi_dataset_index_out_of_range_is_a_clear_error"), "the Rust tests must refuse an out-of-range dataset index clearly");
+
+  // 3. The MCP slice: titer_import_fcs takes an optional dataset, and the
+  // job carries it to the TS executor.
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  ok(mcp.includes("pub dataset: Option<usize>"), "mcp.rs ImportFcsArgs must define an optional dataset");
+  ok(mcp.includes('"dataset": args.dataset'), "mcp.rs must pass the dataset into the import-fcs job");
+
+  // 4. The TS side: import client + executor + dispatch branch + sample
+  // reference all carry the dataset.
+  const fcs = readFileSync("src/flow/fcs.ts", "utf8");
+  ok(fcs.includes("dataset: number"), "FcsImportSummary must carry the imported dataset index");
+  ok(fcs.includes("dataset?: number"), "src/flow/fcs.ts importFcs must accept an optional dataset");
+  ok(fcs.includes("dataset: dataset ?? null"), "importFcs must pass the dataset to the flow_import_fcs command");
+  const mcpFlow = readFileSync("src/store/mcp-flow.ts", "utf8");
+  ok(mcpFlow.includes("dataset?: unknown"), "ImportFcsJobArgs must accept a dataset");
+  ok(mcpFlow.includes("importer(path, sampleId, name, dataset)"), "executeImportFcs must pass the dataset to the importer");
+  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  ok(dispatch.includes("dataset?: unknown"), "mcp-dispatch.ts must pass a dataset through the import-fcs branch");
+  const sample = readFileSync("src/flow/sample.ts", "utf8");
+  ok(sample.includes("dataset?: number"), "FlowSampleRef must record which dataset of a chained file it came from");
+
+  // 5. Behaviour: the executor passes dataset 1 through to the importer,
+  // reports it in the result, and records it on the created sample node.
+  const flowMod = await import("../src/store/mcp-flow");
+  const flowIndex = await import("../src/flow/index");
+  const summary: FcsImportSummary = {
+    sampleId: "flow-f1c-ds2",
+    name: "Multi ds2",
+    sourcePath: "multi.fcs",
+    version: "3.0",
+    dataset: 1,
+    eventCount: 3,
+    parameters: [
+      { name: "FSC-A", bits: 32, range: 262144 },
+      { name: "SSC-A", bits: 32, range: 262144 },
+    ],
+    datasets: [
+      { index: 0, parameters: 3, events: 4 },
+      { index: 1, parameters: 2, events: 3 },
+    ],
+    normalisations: [],
+    warnings: [],
+    store: { sampleId: "flow-f1c-ds2", name: "Multi ds2", eventCount: 3, parameterCount: 2, bytes: 24 },
+  };
+  const nodes: Record<string, ProjectNode> = {};
+  let revision = 1;
+  let seenDataset: number | undefined;
+  const deps = {
+    getState: () =>
+      ({ nodes, rootOrder: [], childOrder: {}, activeNodeId: null, revision, projectName: "flow-f1c-ds pin" }) as unknown as DocumentState,
+    flowStore: new InMemoryFlowStore({ budgetBytes: 1024 * 1024 * 1024 }),
+    importFcs: async (_path: string, sampleId?: string, _name?: string, dataset?: number) => {
+      seenDataset = dataset;
+      return { ...summary, sampleId: sampleId ?? summary.sampleId };
+    },
+    createFlowSample: (sampleRef: FlowSampleRef) => {
+      const id = sampleRef.sampleId;
+      nodes[id] = createSampleNode(id, sampleRef.name, sampleRef);
+      revision++;
+      return id;
+    },
+  };
+  flowIndex.setFlowEnabled(true);
+  try {
+    const out = await flowMod.executeImportFcs(deps, { path: "multi.fcs", sample_id: "flow-f1c-ds2", dataset: 1 }, "project-1");
+    strictEqual(seenDataset, 1, "the executor must pass dataset 1 to the importer");
+    strictEqual((out.result as { dataset: number }).dataset, 1, "the import result must report dataset 1");
+    strictEqual(
+      (nodes["flow-f1c-ds2"] as unknown as { flowSample?: { dataset?: number } }).flowSample?.dataset,
+      1,
+      "the created sample node must record dataset 1",
+    );
+  } finally {
+    flowIndex.setFlowEnabled(false);
+  }
+});
+
 // Bug-sweep cycle 75: the L9 disambiguation compared holder and path as
 // raw strings, so the same file reached as `./Sample 1.fcs`, through a
 // symlinked directory, or a case variant on case-insensitive APFS was
@@ -65003,6 +65128,7 @@ check("flow-118: one persisted flow flag — enabling via src/flow/index.ts enab
       name: "Flow 118",
       sourcePath: "tests/testdata/fcs/f1c-f32-3.2.fcs",
       version: "3.2",
+      dataset: 0,
       eventCount: 4,
       parameters: [
         { name: "FSC-A", bits: 32, range: 262144 },
@@ -65053,7 +65179,7 @@ check("audit-flow: MCP imports use unique default IDs and reject IDs already in 
       importFcs: async (path: string, sampleId = "fcs-tube"): Promise<FcsImportSummary> => {
         requestedIds.push(sampleId);
         return {
-          sampleId, name: "Tube", sourcePath: path, version: "3.2", eventCount: 1,
+          sampleId, name: "Tube", sourcePath: path, version: "3.2", dataset: 0, eventCount: 1,
           parameters: [{ name: "CD4", range: 1024, bits: 16 }], datasets: [],
           warnings: [], normalisations: [],
           store: { sampleId, name: "Tube", eventCount: 1, parameterCount: 1, bytes: 4 },
@@ -70450,6 +70576,7 @@ check("flow-608: Preferences offers a FlowJo switch that turns the module on and
     name: "Flow 608",
     sourcePath: "tests/testdata/fcs/f1c-f32-3.2.fcs",
     version: "3.2",
+    dataset: 0,
     eventCount: 4,
     parameters: [
       { name: "FSC-A", bits: 32, range: 262144 },

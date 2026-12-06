@@ -4134,6 +4134,10 @@ pub struct ImportFcsArgs {
     /// The new sample's name. Omit to name it for the file.
     #[serde(default)]
     pub name: Option<String>,
+    /// 0-based index of the dataset to import from a `$NEXTDATA` chain.
+    /// Omit for the first dataset (0).
+    #[serde(default)]
+    pub dataset: Option<usize>,
 }
 
 /// Apply a spillover (compensation) matrix to a flow sample's stored
@@ -7748,7 +7752,7 @@ impl TiterMcpServer {
     /// for the file (or `name`); omit `sample_id` to generate a unique ID.
     #[tool(
         name = "titer_import_fcs",
-        description = "Import an FCS file (2.0-3.2) as a new flow sample in the open project (FlowJo module, opt-in — off by default). The reader parses it into the event store and the frontend adds the sample node. The result is a summary only (event count, parameter names, spillover presence, normalisations, warnings) — never event arrays. The sample is named for the file (or name); omit sample_id to generate a unique ID.",
+        description = "Import an FCS file (2.0-3.2) as a new flow sample in the open project (FlowJo module, opt-in — off by default). The reader parses it into the event store and the frontend adds the sample node. The result is a summary only (event count, parameter names, spillover presence, normalisations, warnings) — never event arrays. The sample is named for the file (or name); omit sample_id to generate a unique ID. For a multi-dataset ($NEXTDATA) file, dataset selects the 0-based dataset to import (omit for the first dataset); a later dataset imports as its own sample.",
         annotations(
             title = "Import FCS file",
             read_only_hint = false,
@@ -7763,7 +7767,7 @@ impl TiterMcpServer {
     ) -> Result<Json<serde_json::Value>, String> {
         let snapshots = self.state.snapshots();
         let last = self.state.lock().last_published.clone();
-        let log_args = serde_json::json!({ "project_id": args.project_id, "path": args.path, "sample_id": args.sample_id, "name": args.name });
+        let log_args = serde_json::json!({ "project_id": args.project_id, "path": args.path, "sample_id": args.sample_id, "name": args.name, "dataset": args.dataset });
         let outcome: Result<serde_json::Value, String> = async {
             if let Some(name) = &args.name {
                 if name.trim().is_empty() {
@@ -7788,7 +7792,7 @@ impl TiterMcpServer {
                 return Err(format!("No file at “{}” — check the path and ask again.", args.path));
             }
             let (id, _snap) = McpState::pick_snapshot(&snapshots, &last, args.project_id.as_deref())?;
-            self.run_table_job(&id, "import-fcs", serde_json::json!({ "path": args.path, "sample_id": args.sample_id, "name": args.name }))
+            self.run_table_job(&id, "import-fcs", serde_json::json!({ "path": args.path, "sample_id": args.sample_id, "name": args.name, "dataset": args.dataset }))
                 .await
         }
         .await;
@@ -15719,6 +15723,37 @@ mod tests {
         assert_eq!(call_text(&imported_fcs)["event_count"], 4);
         assert_eq!(call_text(&imported_fcs)["version"], "FCS3.2");
         let _ = std::fs::remove_file("/tmp/titer-mcp-import.fcs");
+        // import-fcs dataset (seq 426 slice 1): a $NEXTDATA file's second
+        // dataset is requested by index; the job carries the dataset
+        // through to the frontend, which imports it as its own sample.
+        std::fs::copy("../tests/testdata/fcs/f1c-multi-dataset.fcs", "/tmp/titer-mcp-import-ds.fcs").expect("multi-dataset fixture");
+        let importer_ds = state.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            for job in importer_ds.take_jobs("project-1") {
+                assert_eq!(job.action, "import-fcs");
+                assert_eq!(job.args["dataset"], 1, "the import-fcs job must carry the requested dataset");
+                let _ = importer_ds.complete_job(
+                    "project-1",
+                    &job.job_id,
+                    JobStatus::Done,
+                    Some(json!({ "project_id": "project-1", "sample_id": "fcs-f1c-multi-dataset-ds2", "name": "f1c-multi-dataset", "source_path": "/tmp/titer-mcp-import-ds.fcs", "version": "FCS3.0", "dataset": 1, "event_count": 3, "parameters": ["FSC-A", "SSC-A"], "datasets": [{ "index": 0, "parameters": 3, "events": 4 }, { "index": 1, "parameters": 2, "events": 3 }], "has_spillover": false, "normalisations": [], "warnings": [] })),
+                    None,
+                    None,
+                );
+            }
+        });
+        let (imported_ds, _) = mcp_post(
+            &client,
+            &url,
+            Some(&session),
+            tools_call(108, "titer_import_fcs", json!({ "path": "/tmp/titer-mcp-import-ds.fcs", "dataset": 1 })),
+        )
+        .await;
+        assert_eq!(call_text(&imported_ds)["sample_id"], "fcs-f1c-multi-dataset-ds2");
+        assert_eq!(call_text(&imported_ds)["dataset"], 1);
+        assert_eq!(call_text(&imported_ds)["event_count"], 3);
+        let _ = std::fs::remove_file("/tmp/titer-mcp-import-ds.fcs");
         // BUG-REPORT #125: `titer_import_fcs` refuses URLs outright — the
         // path is never fetched, never enqueued. Pre-fix FAIL: a URL falls
         // through to the generic "No file at" refusal.
