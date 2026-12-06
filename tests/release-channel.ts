@@ -199,15 +199,14 @@ if (flags.has("--expect-x64-dmg")) {
   );
 }
 
-// (b) Site cards — fetched live, cross-checked against the manifest.
+// (b) Site cards — fetched live, checked against the cut. (The page
+// shows no per-file shas — those live on the release page the intro
+// links — so there is no manifest sha to cross-check here.)
 section(`site (${siteUrl})`);
 const siteHtml = curlText(siteUrl);
-const assetSha: Record<string, string> = {};
-if (manifest.update) assetSha[`Titer-${version}.zip`] = manifest.update.sha256;
-if (manifest.full) assetSha[`Titer-${expected.macVersion ?? version}-aarch64.dmg`] = manifest.full.sha256;
 report(
   `site cards show Mac ${expected.macVersion ?? version} · Linux ${expected.linuxVersion ?? version} · Windows ${expected.windowsVersion ?? version}, no stale references`,
-  verifySiteCards(siteHtml, { ...expected, assetSha }),
+  verifySiteCards(siteHtml, expected),
 );
 
 // (c) GitHub release — read-only `gh api`, falling back to the public API.

@@ -36,10 +36,6 @@ export interface ReleaseExpectation {
   /** The version the in-app updater must offer an upgrade from, e.g.
    *  "2.0.21" for the 2.0.22 cut. Skips the offer check when omitted. */
   previousVersion?: string;
-  /** Known sha256 per download filename (from the channel manifest),
-   *  for cross-checking the sha the site card displays. Only files
-   *  present in the map are checked. */
-  assetSha?: Record<string, string>;
 }
 
 export function expectedMacVersion(expected: ReleaseExpectation): string {
@@ -136,34 +132,36 @@ interface SiteCard {
   label: string;
   file: string | null;
   href: string | null;
-  sha: string | null;
 }
 
-/** The download cards (`article.dl-card`) on the site, in page order. */
+/** The download cards (`article.download-card`) on the site, in page
+ *  order. The simplified site (Dec 4, 670bb9f6) names no filenames and
+ *  shows no shas: each card is an `<h3>` label plus a "Download for …"
+ *  button, so the filename is read off the button's download href. */
 export function parseSiteCards(html: string): SiteCard[] {
   const cards: SiteCard[] = [];
-  for (const match of html.matchAll(/<article class="dl-card"[^>]*>([\s\S]*?)<\/article>/g)) {
+  for (const match of html.matchAll(/<article class="download-card"[^>]*>([\s\S]*?)<\/article>/g)) {
     const body = match[1];
-    // The OS label carries an inline SVG icon before the text — strip
-    // tags and collapse whitespace instead of regexing for the text
-    // after a `>`, which only works when an icon is present.
-    const osBlock = body.match(/<div class="dl-os">([\s\S]*?)<\/div>/)?.[1] ?? "";
-    const label = osBlock.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-    const file = body.match(/<p class="dl-file">([^<]+)<\/p>/)?.[1]?.trim() ?? null;
-    const href = body.match(/<a href="([^"]+)"[^>]*>Download/)?.[1] ?? null;
-    const sha = body.match(/<code>([0-9a-fA-F]{64})<\/code>/)?.[1] ?? null;
-    cards.push({ label, file, href, sha });
+    const label = body.match(/<h3>([^<]+)<\/h3>/)?.[1]?.trim() ?? "";
+    const href = body.match(/<a[^>]*href="([^"]+)"[^>]*>Download/)?.[1] ?? null;
+    const file = href?.split("/").pop() ?? null;
+    cards.push({ label, file, href });
   }
   return cards;
 }
 
 /** (b) The site shows the right version per platform, with no stale
  *  references. Anchors are the structured bits the manual check read:
- *  the hero line, the download lede, and the download cards (filename,
- *  download link, displayed sha). Prose is deliberately not checked —
- *  the page legitimately mentions older versions in its history ("2.0.0
- *  is our public launch", "What's new since 1.9.0") — so staleness is
- *  judged only on download filenames and download links. */
+ *  the download intro ("Version X" + the release-notes link) and the
+ *  download cards (label + download link, whose filename names the
+ *  version). The simplified page (Dec 4, 670bb9f6) shows no
+ *  per-platform versions in prose and no per-file shas — site/README.md:
+ *  "Per-file SHA-256 values are NOT shown on the page itself" — so the
+ *  sha cross-check lives with the release-notes link: the intro must
+ *  link the tag for the version being cut, where the shas live. Prose
+ *  is deliberately not checked — the page legitimately mentions older
+ *  versions in its history ("2.0.0 is our public launch") — so
+ *  staleness is judged only on download filenames and links. */
 export function verifySiteCards(html: string, expected: ReleaseExpectation): string[] {
   const issues: string[] = [];
   const mac = expectedMacVersion(expected);
@@ -171,53 +169,33 @@ export function verifySiteCards(html: string, expected: ReleaseExpectation): str
   const windows = expectedWindowsVersion(expected);
   const allowed = new Set([mac, linux, windows, expected.intelMacVersion].filter((v): v is string => v !== undefined));
 
-  // The hero line: "Mac 2.0.22 · Linux 2.0.21 · Windows 2.0.22 · ...".
-  const hero = html.match(/<p class="hero-meta">([\s\S]*?)<\/p>/)?.[1];
-  if (!hero) {
-    issues.push("site has no hero-meta line to check versions against");
+  // The download intro: "Version X · Release notes and checksums".
+  // It names the single current version (the cut) even when a
+  // platform lags — the per-platform versions live on the cards.
+  const intro = html.match(/<p class="section-intro">([\s\S]*?)<\/p>/)?.[1];
+  if (!intro) {
+    issues.push("site has no download intro to check the version against");
   } else {
-    const text = hero.replace(/<[^>]+>/g, " ");
-    for (const [platform, version] of [
-      ["Mac", mac],
-      ["Linux", linux],
-      ["Windows", windows],
-    ] as const) {
-      if (!new RegExp(`${platform} ${version.replace(/\./g, "\\.")}(?!\\d)`).test(text)) {
-        issues.push(`site hero line does not show ${platform} ${version}`);
-      }
+    const text = intro.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    if (!new RegExp(`Version ${expected.version.replace(/\./g, "\\.")}(?!\\d)`).test(text)) {
+      issues.push(`site download intro does not name Version ${expected.version}`);
+    }
+    const notesHref = intro.match(/<a[^>]*href="([^"]+)"[^>]*>Release notes/)?.[1];
+    if (!notesHref) {
+      issues.push("site download intro has no release-notes link to check the shas against");
+    } else if (!notesHref.includes(`/releases/tag/v${expected.version}`)) {
+      issues.push(`site release-notes link points at ${notesHref}, expected the v${expected.version} tag (where the shas live)`);
     }
   }
 
-  // The download lede: "v2.0.22 for Mac ... v2.0.21 for Linux ...".
-  const lede = html.match(/<p class="section-lede">([\s\S]*?)<\/p>/)?.[1];
-  if (!lede) {
-    issues.push("site has no download lede to check versions against");
-  } else {
-    const text = lede.replace(/<[^>]+>/g, " ");
-    for (const [platform, version] of [
-      ["Mac", mac],
-      ["Linux", linux],
-      ["Windows", windows],
-    ] as const) {
-      if (!new RegExp(`v${version.replace(/\./g, "\\.")} for ${platform}`).test(text)) {
-        issues.push(`site download lede does not show v${version} for ${platform}`);
-      }
-    }
-    if (expected.intelMacVersion && !text.includes(`v${expected.intelMacVersion}`)) {
-      issues.push(`site download lede does not name the pinned Intel build v${expected.intelMacVersion}`);
-    }
-  }
-
-  // The cards: one per platform, filename + link + sha each.
+  // The cards: one per platform, label + download link whose filename
+  // names the platform's version.
   const cards = parseSiteCards(html);
-  const expectedCards: { match: RegExp; file: string; platform: string }[] = [
-    { match: /Mac — Apple Silicon/, file: `Titer-${mac}-aarch64.dmg`, platform: "Mac" },
-    { match: /Linux/, file: `Titer-${linux}-linux.AppImage`, platform: "Linux" },
-    { match: /Windows/, file: `Titer-${windows}-windows-x64.exe`, platform: "Windows" },
+  const expectedCards: { match: RegExp; file: string; platform: string; version: string }[] = [
+    { match: /^Mac$/, file: `Titer-${mac}-aarch64.dmg`, platform: "Mac", version: mac },
+    { match: /^Windows$/, file: `Titer-${windows}-windows-x64.exe`, platform: "Windows", version: windows },
+    { match: /^Linux$/, file: `Titer-${linux}-linux.AppImage`, platform: "Linux", version: linux },
   ];
-  if (expected.intelMacVersion) {
-    expectedCards.push({ match: /Mac — Intel/, file: `Titer-${expected.intelMacVersion}-x64.dmg`, platform: "Intel Mac" });
-  }
   for (const want of expectedCards) {
     const card = cards.find((c) => want.match.test(c.label));
     if (!card) {
@@ -225,20 +203,22 @@ export function verifySiteCards(html: string, expected: ReleaseExpectation): str
       continue;
     }
     if (card.file !== want.file) {
-      issues.push(`site ${want.platform} card names ${card.file ?? "no file"}, expected ${want.file}`);
+      issues.push(`site ${want.platform} card links ${card.file ?? "no file"}, expected ${want.file}`);
     }
-    if (card.href && !card.href.includes(`/releases/download/v${want.file.split("-")[1]}/${want.file}`)) {
+    if (card.href && !card.href.includes(`/releases/download/v${want.version}/${want.file}`)) {
       issues.push(`site ${want.platform} card links ${card.href}, expected a download of ${want.file}`);
     }
     if (!card.href) {
       issues.push(`site ${want.platform} card has no download link`);
     }
-    const knownSha = expected.assetSha?.[want.file];
-    if (knownSha && card.sha && card.sha.toLowerCase() !== knownSha.toLowerCase()) {
-      issues.push(`site ${want.platform} card sha256 ${card.sha} disagrees with the manifest's ${knownSha} for ${want.file}`);
-    }
-    if (knownSha && !card.sha) {
-      issues.push(`site ${want.platform} card shows no sha256 for ${want.file}`);
+  }
+
+  // The pinned last Intel build: the install note links it, never the
+  // current version.
+  if (expected.intelMacVersion) {
+    const intelFile = `Titer-${expected.intelMacVersion}-x64.dmg`;
+    if (!html.includes(`/releases/download/v${expected.intelMacVersion}/${intelFile}`)) {
+      issues.push(`site does not link the pinned Intel build ${intelFile}`);
     }
   }
 
