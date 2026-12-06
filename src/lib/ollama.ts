@@ -131,11 +131,14 @@ export interface AiChatTransport {
    *  dir via the backend. `listThreads` returns the threads for one
    *  project + provider, newest first; `saveThread` upserts one thread
    *  (a thread with no messages is never saved); `deleteThread`
-   *  removes it. Storage is best-effort: a failed save must not break
-   *  chat, and a failed list reads as "no history". */
+   *  removes it. Both report whether the on-disk write landed:
+   *  storage is best-effort, so a failed save must not break chat
+   *  (the caller keeps the in-memory thread working), but a failed
+   *  delete must not drop the thread from the list — it would
+   *  resurrect on the next load. A failed list reads as "no history". */
   listThreads(projectKey: string, provider: AiProviderId): Promise<AiChatThread[]>;
-  saveThread(thread: AiChatThread): Promise<void>;
-  deleteThread(id: string): Promise<void>;
+  saveThread(thread: AiChatThread): Promise<boolean>;
+  deleteThread(id: string): Promise<boolean>;
   chat(
     provider: AiProviderId,
     model: string,

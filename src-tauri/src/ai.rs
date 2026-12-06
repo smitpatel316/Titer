@@ -898,6 +898,18 @@ fn empty_turn_error(produced_output: bool, dropped_tool_call: bool) -> Option<&'
     }
 }
 
+/// Write one sanitized stream failure to the local error log, so a
+/// turn that dies before or without mid-stream text still leaves a
+/// trace. The mid-stream arm already records; start failures, early
+/// closes, and empty replies must leave the same trace instead of
+/// nothing (Dec 6, 2026: the Dec 5 ensure_dir fix only made the
+/// mid-stream write possible).
+async fn record_chat_stream_error(mcp_state: &McpState, message: &str) {
+    if let Some(dir) = mcp_state.dir() {
+        record_backend_error(&dir, "ai-chat", "provider-stream-error", message, "ai-chat").await;
+    }
+}
+
 async fn stream_chat_loop(
     client: &Client,
     provider: AiProvider,
@@ -930,20 +942,24 @@ async fn stream_chat_loop(
             return Ok(());
         }
         let target = service_target(provider, model.clone(), auth.clone(), endpoint.clone());
-        let mut stream = client
+        let mut stream = match client
             .exec_chat_stream(
                 target,
                 request.clone(),
                 (provider != AiProvider::Ollama).then_some(options),
             )
             .await
-            .map_err(|err| {
-                provider_error_message_with_detail(
+        {
+            Ok(stream) => stream.stream,
+            Err(err) => {
+                let message = provider_error_message_with_detail(
                     &err,
                     "The provider could not start the reply. Check model access, billing, and connectivity.",
-                )
-            })?
-            .stream;
+                );
+                record_chat_stream_error(mcp_state, &message).await;
+                return Err(message);
+            }
+        };
 
         let mut end: Option<genai::chat::StreamEnd> = None;
         while let Some(event) = stream.next().await {
@@ -967,9 +983,7 @@ async fn stream_chat_loop(
                     // log, so the next interruption names its cause
                     // there too instead of leaving no trace.
                     let message = provider_error_message_with_detail(&err, "The provider interrupted the reply.");
-                    if let Some(dir) = mcp_state.dir() {
-                        record_backend_error(&dir, "ai-chat", "provider-stream-error", &message, "ai-chat").await;
-                    }
+                    record_chat_stream_error(mcp_state, &message).await;
                     return Err(message);
                 }
                 // Start, Heartbeat, ReasoningChunk, ThoughtSignatureChunk,
@@ -979,7 +993,9 @@ async fn stream_chat_loop(
             }
         }
         let Some(end) = end else {
-            return Err("The provider closed the reply early.".into());
+            let message = "The provider closed the reply early.";
+            record_chat_stream_error(mcp_state, message).await;
+            return Err(message.into());
         };
         let calls: Vec<genai::chat::ToolCall> = end
             .captured_tool_calls()
@@ -987,6 +1003,7 @@ async fn stream_chat_loop(
             .unwrap_or_default();
         if calls.is_empty() {
             if let Some(msg) = empty_turn_error(produced_output, false) {
+                record_chat_stream_error(mcp_state, msg).await;
                 return Err(msg.into());
             }
             return Ok(());
@@ -997,6 +1014,7 @@ async fn stream_chat_loop(
             // at all, that is a failure the user must see — not a
             // silent empty reply.
             if let Some(msg) = empty_turn_error(produced_output, true) {
+                record_chat_stream_error(mcp_state, msg).await;
                 return Err(msg.into());
             }
             return Ok(());

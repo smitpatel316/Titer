@@ -979,12 +979,12 @@ export class TauriAiTransport implements AiChatTransport {
     return invoke<AiChatThread[]>("ai_chat_list_threads", { projectKey, provider });
   }
 
-  async saveThread(thread: AiChatThread): Promise<void> {
-    await invoke<boolean>("ai_chat_save_thread", { thread });
+  async saveThread(thread: AiChatThread): Promise<boolean> {
+    return invoke<boolean>("ai_chat_save_thread", { thread });
   }
 
-  async deleteThread(id: string): Promise<void> {
-    await invoke<boolean>("ai_chat_delete_thread", { id });
+  async deleteThread(id: string): Promise<boolean> {
+    return invoke<boolean>("ai_chat_delete_thread", { id });
   }
 
   async chat(

@@ -60,9 +60,13 @@ export class MockAiTransport implements AiChatTransport {
     return [];
   }
 
-  async saveThread(): Promise<void> {}
+  async saveThread(): Promise<boolean> {
+    return true;
+  }
 
-  async deleteThread(): Promise<void> {}
+  async deleteThread(): Promise<boolean> {
+    return true;
+  }
 
   async status(): Promise<OllamaStatus> {
     return { version: "0.40.14", cloudDisabled: true, cloudSource: "none" };
