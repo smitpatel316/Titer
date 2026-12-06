@@ -38,6 +38,18 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.26",
+    title: "Titer 2.0.26 — Sweep 85 fixes: AI Chat, export, guidance, and graphs",
+    items: [
+      "AI Chat fixes: stale errors no longer linger, reload no longer drops the last turn, dead tool buttons work, stream errors are logged, and a failed thread delete is no longer silent.",
+      "Export fixes: transparent TIFF, raster-PDF SMask, SVG stamp, and chained-FCS summary/version handling.",
+      "Release and site verifier fixes, plus battery APPLICABLE and verdict gaps closed.",
+      "Stats guidance fixes: log-Y fits are refused on summary tables, and guidance predict/compare routing is corrected.",
+      "UI/Graphs fixes: summary-table error bars, search, Find, Duplicate, axis titles, summary descriptives, letters size, and y2TitleGap.",
+      "Prism 11 parity stays 452 of 470 — this release changes no parity counts.",
+    ],
+  },
+  {
     version: "2.0.25",
     title: "Titer 2.0.25 — AI Chat history, effort selector, and FlowJo FCS import",
     items: [
