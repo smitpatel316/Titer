@@ -64945,6 +64945,28 @@ check("flow-f1c: FCS 2.0–3.2 reader (flow-fcs 0.6.0) into the event store + ti
   strictEqual(isFlowEnabled(), false);
 });
 
+// ── FlowJo MCP group description ──────────────────────────────────────────
+// The flow allowlist group's Settings description must read like the other
+// groups' — one short, plain, user-facing sentence, no seq numbers, no
+// internal references, no opt-in boilerplate (the toggle UI already says
+// that). Pre-fix this fails: the shipped text is 87 words and names
+// internal seq numbers. The longest other group description is 23 words
+// (graphs); feedback's 34-word second sentence is a privacy nuance, not
+// the pattern, so the cap is 23.
+check("flow-mcp-desc: the FlowJo group description is concise and user-facing", () => {
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const match = mcp.match(/id: "flow",\n\s*label: "Flow cytometry \(FlowJo\)",\n\s*description: "([^"]*)"/);
+  ok(match !== null, "mcp.rs must define the flow group with a description");
+  const desc = match![1];
+  const words = desc.split(/\s+/).filter(Boolean).length;
+  ok(words <= 23, `the flow group description must be concise like the other groups (<= 23 words, the graphs group): ${words} words`);
+  ok(!/seq\s+\d/.test(desc), "the flow group description must not name internal seq numbers");
+  ok(!desc.includes("opt-in") && !desc.includes("off by default"), "the flow group description must not restate the toggle default");
+  for (const word of ["FCS", "compensate", "gate", "statistics", "FlowJo"]) {
+    ok(desc.includes(word), `the flow group description must still say it does ${word}`);
+  }
+});
+
 // ── FlowJo track, seq 426 slice 1 ────────────────────────────────────────
 // The F1c reader (seq 443) loads only the first dataset of a $NEXTDATA
 // chain and reports the rest — a chained file's later datasets could be

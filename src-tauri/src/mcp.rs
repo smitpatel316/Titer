@@ -2470,7 +2470,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "flow",
         label: "Flow cytometry (FlowJo)",
-        description: "Import FCS files as flow samples, apply spillover compensation, compute per-population statistics, apply display transforms, create, list and apply gates on their parameters, export samples as a FlowJo v10 workspace, and export a gated population (or a whole sample) as a new FCS file (FlowJo module, seq 443 + 447 + 448 + 449 + 450 + F3-wsp + seq 635). The module is opt-in — off by default — so these tools only run when the flow toggle is on, even when this group is enabled.",
+        description: "Import FCS files as flow samples, compensate spillover, transform and gate populations, compute statistics, and export FlowJo workspaces and FCS files.",
         tools: &["titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace", "titer_export_flow_fcs"],
     },
 ];
