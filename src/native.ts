@@ -436,6 +436,25 @@ export interface McpAntigravityConnect {
 export const mcpConnectAntigravity = () => invoke<McpAntigravityConnect>("mcp_connect_antigravity");
 /** Brings Antigravity forward (macOS) so the user can Refresh its MCP servers. */
 export const mcpOpenAntigravity = () => invoke<void>("mcp_open_antigravity");
+/** What connecting to ChatGPT did: `connected` (server turned on) or
+ *  `already_connected` (the server was already on — nothing touched),
+ *  plus the live endpoint for the paste-ready details and the Plugins
+ *  page the dialog opens. No token here: the dialog fetches it through
+ *  `mcpToken` when copying, like the existing copy actions. */
+export interface McpChatGptConnect {
+  outcome: "connected" | "already_connected";
+  endpoint: string;
+  plugins_url: string;
+}
+/** One-click ChatGPT setup: turns the MCP server on (persisted opt-in)
+ *  and returns the live endpoint. ChatGPT has no local config file to
+ *  write and no registration deep link, so the dialog still needs the
+ *  user to paste the details into Add → Connect to a custom MCP — this
+ *  only does the part Titer can do. */
+export const mcpConnectChatGpt = () => invoke<McpChatGptConnect>("mcp_connect_chatgpt");
+/** Opens ChatGPT's Plugins page — in the ChatGPT app when installed,
+ *  else in the default browser. Returns where it opened. */
+export const mcpOpenChatGpt = () => invoke<{ opened_in: "app" | "browser" }>("mcp_open_chatgpt");
 /** The local bearer token, for Settings to show (never for an agent). */
 export const mcpToken = () => invoke<string>("mcp_token");
 /** Rotates the token; only while the server is stopped. */

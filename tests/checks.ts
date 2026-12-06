@@ -1518,6 +1518,55 @@ check("ai-connections-copy: detailed permissions and loopback setup stay in thei
   ok(!source.includes("never sends data anywhere"), "connected apps can read project data");
 });
 
+// ChatGPT one-click (2.0.24): there is no true one-click registration —
+// the ChatGPT macOS app (v26.1201.41126) keeps MCP servers server-side
+// (~/Library/Application Support/OpenAI/ holds only Codex), declares no
+// chatgpt:// scheme, and its deep-link parser only opens the Plugins page
+// or an already-installed plugin's MCP app. So the one click does what
+// can be done here — starts the server, copies the paste-ready details,
+// opens the Plugins page — and the dialog says plainly that ChatGPT
+// can't reach this Mac's local address directly (Secure MCP Tunnel is
+// the private route). The pin fails on pre-fix code (no ChatGPT connect
+// command, no setup card, no Connect control) and passes on the fix.
+check("chatgpt-oneclick: one click starts the server, copies the paste-ready details, and opens the Plugins page", () => {
+  const settings = readFileSync("src/components/ai-connections-dialog.tsx", "utf8");
+  ok(settings.includes("mcpConnectChatGpt"), "the ChatGPT row connects through the shell");
+  ok(settings.includes("mcpOpenChatGpt"), "the ChatGPT row opens ChatGPT through the shell");
+  ok(settings.includes("buildChatGptSetupCard"), "the ChatGPT row copies the paste-ready details");
+  ok(settings.includes("Connect to ChatGPT"), "the ChatGPT row has a Connect control like Antigravity");
+  ok(settings.includes("Secure MCP Tunnel"), "the row names the private route");
+  ok(settings.includes("can’t reach this Mac’s local address"), "the consent says the loopback address isn't directly reachable");
+  ok(settings.includes('openLink("chatgpt-mcp-guide")'), "the Setup guide stays as the fallback");
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  ok(mcp.includes("mcp_connect_chatgpt"), "the shell exposes the ChatGPT connect command");
+  ok(mcp.includes("mcp_open_chatgpt"), "the shell exposes the ChatGPT open command");
+  ok(mcp.includes("https://chatgpt.com/plugins"), "the shell opens the Plugins page");
+  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  ok(mainRs.includes("mcp_connect_chatgpt,"), "main.rs registers mcp_connect_chatgpt");
+  ok(mainRs.includes("mcp_open_chatgpt,"), "main.rs registers mcp_open_chatgpt");
+  const native = readFileSync("src/native.ts", "utf8");
+  ok(native.includes("mcp_connect_chatgpt"), "the bridge exposes the ChatGPT connect command");
+  ok(native.includes("mcp_open_chatgpt"), "the bridge exposes the ChatGPT open command");
+});
+
+// The setup card is exactly what ChatGPT's "Connect to a custom MCP"
+// form asks for: Name, Type (Streamable HTTP), URL, and the bearer
+// token env var — the var name the form wants plus the value to store
+// under it. Nothing else, no other secret.
+check("chatgpt-oneclick-card: the setup card carries exactly the Add-form fields", async () => {
+  const { buildChatGptSetupCard } = await import("../src/lib/ai-prompt");
+  strictEqual(
+    buildChatGptSetupCard("http://127.0.0.1:18741/mcp", "tok-123"),
+    [
+      "Name: Titer",
+      "Type: Streamable HTTP",
+      "URL: http://127.0.0.1:18741/mcp",
+      "Bearer token env var: MCP_BEARER_TOKEN",
+      "MCP_BEARER_TOKEN: tok-123",
+    ].join("\n"),
+  );
+});
+
 check("audit: print scale allows a draft before committing", () => {
   const dialog = readFileSync("src/components/preferences-dialog.tsx", "utf8");
   const scaleField = dialog.match(/<Field label="Scale \(\%\)">([\s\S]*?)<\/Field>/)?.[1] ?? "";

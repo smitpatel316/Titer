@@ -3028,6 +3028,119 @@ pub fn mcp_open_antigravity() -> Result<(), String> {
     }
 }
 
+/// ── "Connect to ChatGPT" (one-click setup, as far as ChatGPT allows) ──
+// Unlike Antigravity, ChatGPT has no local config file Titer can write:
+// the ChatGPT macOS app (v26.1201.41126, verified Dec 5 2026) keeps its
+// MCP servers server-side — ~/Library/Application Support/OpenAI/ holds
+// only Codex — declares no `chatgpt://` URL scheme (only `codex`, `http`,
+// `https`), and its deep-link parser only opens the Plugins page
+// (`https://chatgpt.com/plugins`, via the applinks association) or an
+// ALREADY-INSTALLED plugin's MCP app (`codex://plugins/<id>/app/<tool>`).
+// There is no deep link that opens "Connect to a custom MCP" with a
+// prefilled Name/URL/token, and no config file to write — so a true
+// one-click registration like Antigravity's is impossible, and this
+// command does not pretend otherwise. What one click does: turn the
+// local server on (persisted opt-in, same as Antigravity), and hand the
+// dialog the live endpoint + the Plugins page. The dialog then offers
+// the paste-ready details (Name / Streamable HTTP / URL / bearer token)
+// and opens the Plugins page, where the user adds the server. The
+// Setup guide stays as the fallback: the loopback endpoint isn't
+// reachable from ChatGPT's cloud, so a private server needs OpenAI's
+// Secure MCP Tunnel (or a public HTTPS endpoint) in between.
+
+/// ChatGPT's Plugins page: the page whose Add button opens "Connect to a
+/// custom MCP". Verified route into the app: the app claims
+/// `applinks:chatgpt.com`, and its deep-link parser maps this URL to the
+/// in-app Plugins page (kind "plugins").
+const CHATGPT_PLUGINS_URL: &str = "https://chatgpt.com/plugins";
+
+/// What `mcp_connect_chatgpt` did: `connected` (server turned on) or
+/// `already_connected` (the server was already on — nothing touched),
+/// plus the live endpoint and the Plugins page for the dialog.
+#[derive(Serialize)]
+pub struct McpChatGptConnect {
+    outcome: String,
+    endpoint: String,
+    plugins_url: String,
+}
+
+/// One-click ChatGPT setup (AI Connections → "Connect to ChatGPT", after
+/// the consent dialog): turns the local server on (persisting the opt-in,
+/// so it stays on across restarts) when it isn't already running, and
+/// returns the live endpoint for the paste-ready details. No token in
+/// the return: the dialog fetches it through `mcp_token` when copying,
+/// like the existing copy actions.
+#[tauri::command]
+pub async fn mcp_connect_chatgpt(
+    app: AppHandle,
+    state: State<'_, McpState>,
+) -> Result<McpChatGptConnect, String> {
+    let was_running = state.lock().server.is_some();
+    let status = mcp_set_enabled(app.clone(), state, true).await?;
+    let endpoint = status.endpoint.ok_or_else(|| {
+        "Titer couldn't start its AI server — check Settings → AI Connections and try again.".to_string()
+    })?;
+    if !was_running {
+        app.state::<McpState>().log_event("chatgpt_connected", serde_json::json!({ "endpoint": endpoint }));
+    }
+    Ok(McpChatGptConnect {
+        outcome: if was_running { "already_connected" } else { "connected" }.into(),
+        endpoint,
+        plugins_url: CHATGPT_PLUGINS_URL.into(),
+    })
+}
+
+/// Where `mcp_open_chatgpt` opened the Plugins page: the ChatGPT app, or
+/// the default browser when the app isn't installed.
+#[derive(Serialize)]
+pub struct McpOpenChatGpt {
+    opened_in: String,
+}
+
+/// Opens ChatGPT's Plugins page — the page whose Add button opens
+/// "Connect to a custom MCP" — in the ChatGPT app when it is installed,
+/// else in the default browser (the web Plugins page is where the Secure
+/// MCP Tunnel connection method lives, so the browser landing still
+/// completes the flow). macOS-only, like `mcp_open_antigravity`: other
+/// platforms get the URL in the error and open it themselves.
+#[tauri::command]
+pub fn mcp_open_chatgpt() -> Result<McpOpenChatGpt, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let app_status = std::process::Command::new("open")
+            .arg("-a")
+            .arg("ChatGPT")
+            .arg(CHATGPT_PLUGINS_URL)
+            .status();
+        match app_status {
+            Ok(status) if status.success() => Ok(McpOpenChatGpt { opened_in: "app".into() }),
+            _ => {
+                let browser_status = std::process::Command::new("open")
+                    .arg(CHATGPT_PLUGINS_URL)
+                    .status()
+                    .map_err(|e| {
+                        format!(
+                            "Titer couldn't open ChatGPT ({e}). Open {CHATGPT_PLUGINS_URL} yourself and choose Add → Connect to a custom MCP."
+                        )
+                    })?;
+                if browser_status.success() {
+                    Ok(McpOpenChatGpt { opened_in: "browser".into() })
+                } else {
+                    Err(format!(
+                        "ChatGPT isn't installed on this Mac, and the Plugins page couldn't be opened — open {CHATGPT_PLUGINS_URL} yourself and choose Add → Connect to a custom MCP."
+                    ))
+                }
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err(format!(
+            "Opening ChatGPT from Titer is macOS-only. Open {CHATGPT_PLUGINS_URL} yourself and choose Add → Connect to a custom MCP."
+        ))
+    }
+}
+
 /// The feedback endpoint in effect: the env override first, then the
 /// compiled-in URL. Tests set the env var to a mock server.
 fn feedback_server_url() -> String {
@@ -18312,6 +18425,14 @@ mod tests {
         assert_eq!(back["mcpServers"]["titer"], entry);
         assert!(!dir.join("mcp_config.json.titer-bak").exists(), "no backup when there was no file");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn chatgpt_plugins_url_is_the_plugins_page() {
+        // The open-ChatGPT command navigates to the Plugins page — the
+        // page whose Add button opens "Connect to a custom MCP". It must
+        // stay the /plugins page, not the docs or the marketing site.
+        assert_eq!(CHATGPT_PLUGINS_URL, "https://chatgpt.com/plugins");
     }
 
     #[test]
