@@ -1,8 +1,8 @@
 # Titer development guide
 
 Use this guide to take a Titer change from an issue to GitHub `main`. Read
-[AGENTS.md](AGENTS.md) for repository rules and [DEV-SETUP.md](DEV-SETUP.md) for Hatch setup
-and native test details. Use the checked-out scripts and workflows for commands, the GitHub
+[AGENTS.md](AGENTS.md) for repository rules. Hatch setup is covered in §2 below and
+verification in §4. Use the checked-out scripts and workflows for commands, the GitHub
 ref for commit state, and the active Hatch queue for batch status.
 
 ## 1. Scope the change
@@ -28,7 +28,7 @@ ref for commit state, and the active Hatch queue for batch status.
 Use Node.js 24 or newer, npm, stable Rust via rustup, Git, Bash, Python 3, and `curl`. On
 macOS, install the Xcode Command Line Tools with `xcode-select --install` if needed. On
 supported Debian or Ubuntu environments, run `sudo bash scripts/setup-linux.sh` on a fresh
-box and after every Hatch container replacement. See [Hatch setup](DEV-SETUP.md) for
+box and after every Hatch container replacement. See [`scripts/setup-linux.sh`](scripts/setup-linux.sh) for
 `APT_UPDATE=1`, package locks, and GUI dependencies. For Windows packaging, follow the
 toolchain and webR preparation in the [Release workflow](.github/workflows/release.yml).
 
@@ -86,18 +86,18 @@ areas.
 | Analysis, parameters, or graphs | [`src/stats/`](src/stats/), [`src/views/analyses/`](src/views/analyses/), [`src/views/graphs/`](src/views/graphs/), [`src/lib/param-choices.ts`](src/lib/param-choices.ts) | Numeric or graph reference results, edge cases, and parity evidence. Check how the renderer, stored parameters, and MCP reach the same operation. |
 | State, persistence, or import/export | [`src/store/`](src/store/), [`src/lib/project-file.ts`](src/lib/project-file.ts), the Prism/PZFX readers and writers in [`src/lib/`](src/lib/), [`converter/`](converter/) | Open a public fixture, exercise the change, save and reopen. Check preserved data and settings, older files, malformed input, and the converter when it shares the code. |
 | Native menus, dialogs, commands, or packaging | [`src/menus.ts`](src/menus.ts), [`src-tauri/src/`](src-tauri/src/), [`tauri.conf.json`](src-tauri/tauri.conf.json), [`capabilities/`](src-tauri/capabilities/) | Cargo verdict and, for user-facing behavior, a native run on the affected platform. Check platform conditionals and Tauri permissions. |
-| MCP | [`src-tauri/src/mcp.rs`](src-tauri/src/mcp.rs), [`src/store/mcp-dispatch.ts`](src/store/mcp-dispatch.ts), [`src-tauri/mcp-bridge/`](src-tauri/mcp-bridge/) | Tool discovery and invocation over the affected transport, schema validation, allowlist behavior, and state or output read-back. See the [server contract](docs/mcp-server-contract.md) and [bridge design](docs/stdio-bridge.md). |
-| Flow cytometry and FlowJo | [`src/flow/`](src/flow/), `src-tauri/src/flow*.rs`, [workspace bridge](docs/flowjo-workspace.md) | Use public or synthetic FCS/workspace fixtures. Check the opt-in path, stored gates or transforms, and the import/export path you touched. |
-| Workflows, plugins, or marketplace | [`src/workflows/`](src/workflows/), [`src/plugins/`](src/plugins/), [`src/marketplace/`](src/marketplace/) | Exercise saved workflows or plugin fixtures, permissions and isolation when affected, and the normal install or execution route. See the [plugin author guide](docs/plugin-author-guide.md). |
-| Connected services | [`broker/`](broker/), [`feedback-server/`](feedback-server/), [Box integration](docs/cloud-storage-box.md), [AI Chat](docs/ai-chat.md) | Use a local fixture or test service and check failure behavior through the app. Keep credentials, tokens, and private data out of fixtures and logs. |
+| MCP | [`src-tauri/src/mcp.rs`](src-tauri/src/mcp.rs), [`src/store/mcp-dispatch.ts`](src/store/mcp-dispatch.ts), [`src-tauri/mcp-bridge/`](src-tauri/mcp-bridge/) | Tool discovery and invocation over the affected transport, schema validation, allowlist behavior, and state or output read-back. See the server ([`src-tauri/src/mcp.rs`](src-tauri/src/mcp.rs)) and the bridge ([`src-tauri/mcp-bridge/src/main.rs`](src-tauri/mcp-bridge/src/main.rs)). |
+| Flow cytometry and FlowJo | [`src/flow/`](src/flow/), `src-tauri/src/flow*.rs`, the workspace writer ([`src/flow/workspace.ts`](src/flow/workspace.ts)) | Use public or synthetic FCS/workspace fixtures. Check the opt-in path, stored gates or transforms, and the import/export path you touched. |
+| Workflows, plugins, or marketplace | [`src/workflows/`](src/workflows/), [`src/plugins/`](src/plugins/), [`src/marketplace/`](src/marketplace/) | Exercise saved workflows or plugin fixtures, permissions and isolation when affected, and the normal install or execution route. See the [example plugin](src/plugins/examples/hello-analysis/). |
+| Connected services | [`broker/`](broker/), [`feedback-server/`](feedback-server/), Box integration ([`src-tauri/src/cloud_box.rs`](src-tauri/src/cloud_box.rs)), AI Chat ([`src/components/ai-chat-panel.tsx`](src/components/ai-chat-panel.tsx)) | Use a local fixture or test service and check failure behavior through the app. Keep credentials, tokens, and private data out of fixtures and logs. |
 
 For changes that affect computed results, document the expected values, their source, and
-the comparison tolerance. See [METHODS.md](METHODS.md) and [VALIDATION.md](VALIDATION.md).
-For persistence changes, consult [FILE-FORMAT.md](FILE-FORMAT.md) and check rereads where
+the comparison tolerance. See the reference pins in [`tests/checks.ts`](tests/checks.ts) and [`tests/reference.json`](tests/reference.json).
+For persistence changes, consult [`src/lib/project-file.ts`](src/lib/project-file.ts) and check rereads where
 data was originally written by an older version.
 
 If you change save prompts or file format choices, review the
-[open-format decision](docs/open-format-nudge.md) and preserve the user’s ability to choose
+[open-format rule](src/lib/prism-nudge.ts) and preserve the user’s ability to choose
 the format directly.
 
 MCP coverage is part of the definition of done when a feature has an MCP surface. Keep the
@@ -131,10 +131,10 @@ candidate.
 | --- | --- |
 | TypeScript or shared behavior | `npm run check` and `npm test`. The root [`package.json`](package.json) is the current suite inventory, including workflow and converter tests. |
 | Numeric results, algorithms, or plots | `npm run gate:scope -- reference parity packages sample-size`. For an intentional change, review the numeric diff and independently check expected values before running `node --import tsx tests/reference.ts --update` with the bundled webR repo present. Rerun the reference leg after reviewing the updated [`tests/reference.json`](tests/reference.json). |
-| File formats or converter | `npm run gate:scope -- prism prism-regen prism-write pzfx-write converter`. Use the [conversion E2E suite](e2e/mcp/README.md) when the desktop/MCP round trip changes. For standalone converter development, use `npm --prefix converter ci` and `npm --prefix converter test`. |
+| File formats or converter | `npm run gate:scope -- prism prism-regen prism-write pzfx-write converter`. Use the [conversion E2E suite](e2e/mcp/) when the desktop/MCP round trip changes. For standalone converter development, use `npm --prefix converter ci` and `npm --prefix converter test`. |
 | Renderer interactions | `npx playwright install --only-shell chromium`, then `npm run test:ui`. Use `--with-deps` on Linux if needed. Playwright starts Vite and writes failure traces and screenshots to `test-results/`. |
 | Rust or the bridge | Run Cargo checks and tests with the committed lockfiles. If the bridge changes, test its standalone crate and the affected server/bridge operation. Use the Hatch wrapper below on Hatch. |
-| MCP tools or dispatch | `npm run gate:scope -- mcp-coverage checks`, plus live `tools/list` and tool calls on a disposable app profile. Check allowlisted and denied behavior when authorization changes. Follow the [conversion E2E setup](e2e/mcp/README.md) or [bridge smoke instructions](src-tauri/mcp-bridge/README.md) for the applicable route. |
+| MCP tools or dispatch | `npm run gate:scope -- mcp-coverage checks`, plus live `tools/list` and tool calls on a disposable app profile. Check allowlisted and denied behavior when authorization changes. Follow the [conversion E2E setup](e2e/mcp/) or [bridge smoke script](scripts/smoke-test-bridge.py) for the applicable route. |
 
 On a Mac or another native development machine outside Hatch, use these from the repository
 root. Run the first two for the app crate and the third when working on the bridge.
@@ -167,8 +167,8 @@ differ, if anything. Record the source SHA and verdict.
 - For Linux GUI proof, use `npm run build:linux` in the coordinated build window. It
   prepares webR and the sidecar before Tauri embeds the renderer. A plain Cargo release
   build can launch a black webview. Record the binary path, size, and SHA-256 and verify
-  them before launch. The native display, window manager, and D-Bus session are described in
-  [the Hatch Xvfb instructions](DEV-SETUP.md#running-the-app-headless-under-xvfb).
+  them before launch. The native display needs an Xvfb session with a window manager and
+  a D-Bus session on Hatch.
 - On macOS, use the device route for GUI proofs on Smit’s Mac. Keep testing in the
   background and stop if Smit starts using the device. On a dedicated clean Mac build
   checkout, fetch and sync to the exact candidate. Follow the Mac build runbook and avoid

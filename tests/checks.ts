@@ -66254,6 +66254,43 @@ check("dev docs never point at the retired bug ledger", () => {
     "BUG-REPORT.md was removed Dec 4, 2026 at 0 active — DEVELOPMENT.md must send readers to Plane, not a deleted file");
 });
 
+check("prune: dev docs never point at the deleted agent-facing docs", () => {
+  // The text-audit prune (Dec 4, 2026) deleted 41 agent-facing docs; the
+  // follow-up fixed README.md's dead links but missed DEVELOPMENT.md's
+  // sixteen, the site footer's one, and the converter test comments' two.
+  // The paths below are the deleted docs those files used to point at —
+  // none of them may appear in a live pointer again. (REBASE-LOG.md and
+  // the qa/ logs keep historical mentions; checks.ts's own flow-f0
+  // comment and build.rs's runtime string name deleted docs deliberately
+  // and are out of scope here.)
+  const pruned = [
+    "DEV-SETUP.md",
+    "FILE-FORMAT.md",
+    "METHODS.md",
+    "VALIDATION.md",
+    "docs/ai-chat.md",
+    "docs/cloud-storage-box.md",
+    "docs/flowjo-workspace.md",
+    "docs/mcp-server-contract.md",
+    "docs/open-format-nudge.md",
+    "docs/plugin-author-guide.md",
+    "docs/stdio-bridge.md",
+    "e2e/mcp/README.md",
+    "src-tauri/mcp-bridge/README.md",
+  ];
+  for (const file of ["DEVELOPMENT.md", "README.md", "AGENTS.md", "site/index.html"]) {
+    const text = readFileSync(file, "utf8");
+    for (const dead of pruned)
+      ok(!text.includes(dead), `${file} must not point at deleted ${dead}`);
+  }
+  // The converter test comments pointed at converter/README.md by prose
+  // ("the README's ... note") rather than by path — the note went away
+  // with the file, so the parenthetical must go too.
+  const unit = readFileSync("converter/tests/unit.ts", "utf8");
+  ok(!unit.includes('README\'s "Regression verification" note'),
+    "converter/tests/unit.ts must not point at converter/README.md's deleted Regression verification note");
+});
+
 // ── TITER-598: plugin panel never renders — inline the bootstrap ──
 // On released Mac 2.0.11 the LabForge iframe mounted but stayed blank:
 // macOS WebKit blocks the external bootstrap — the sandboxed frame has

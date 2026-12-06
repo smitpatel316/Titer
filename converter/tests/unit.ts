@@ -28,8 +28,7 @@
 // parseProjectFile, so a case that converts but produces a .hlx Titer
 // itself rejects still fails here. The four regression tests from the
 // 2026-11-10 corpus bugs (commit 13c75c2) are named REGRESSION R1–R4;
-// they were run against the pre-fix converter and fail there (see the
-// README's "Regression verification" note). Section M holds the
+// they were run against the pre-fix converter and fail there. Section M holds the
 // regression tests from the 2026-11-10 read-only review sweep (B1/B2/B3
 // blockers, M1/M3/M4/M5, m1/m6) — same rule: each was run against the
 // pre-fix converter and fails there (the M1 DST cases only under a
@@ -1181,8 +1180,7 @@ section("L. CSV text shape");
 }
 
 // ── M. Review regression tests (2026-11-10 read-only sweep) ─────────────
-// Each case was run against the pre-fix converter and fails there (see
-// the README's "Regression verification" note); the DST survival cases
+// Each case was run against the pre-fix converter and fails there; the DST survival cases
 // only fail on the old code under a non-UTC timezone, so run the suite
 // with TZ=America/Los_Angeles for those.
 section("M. review regressions (B1/B2/B3/M1/M3/M4/M5/m6)");
