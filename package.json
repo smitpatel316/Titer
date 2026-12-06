@@ -18,6 +18,7 @@
     "test:e2e-conversion": "python3 -B e2e/mcp/suite.py --repo .",
     "test:converter": "npm --prefix converter test",
     "test:workflows": "node --import tsx tests/workflows.ts",
+    "test:release-channel": "node --import tsx tests/release-channel.ts",
     "format": "prettier --write .",
     "test:ui": "playwright test"
   },
