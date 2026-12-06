@@ -74098,6 +74098,10 @@ check("a 4PL fit on a table of summaries equals the same fit on the values (1.1.
   // Finding outliers needs the values themselves: a table of summaries refuses ROUT.
   const rout = await runAnalysis("nonlinear-regression", summaries, { ...params, rout: true });
   ok("error" in rout && rout.error.includes("values themselves"), `ROUT on summaries must refuse, got ${JSON.stringify(rout)}`);
+  // A log-Y curve fits log(Y) while the summaries' scatter is on the raw Y
+  // scale — the fit would mix scales in its sums of squares, so it refuses.
+  const logY = await runAnalysis("nonlinear-regression", summaries, { model: "semilog-y-log" });
+  ok("error" in logY && logY.error.includes("log-Y"), `log-Y on summaries must refuse, got ${JSON.stringify(logY)}`);
 });
 
 // Helix 1.1.3: Paste Transposed writes what was copied turned over.
@@ -74391,6 +74395,70 @@ check("guidance v1 (seq 94): advisor recommendations + conclusion gaps", () => {
       !["anova", "compare-two-groups", "one-sample-t", "kruskal-wallis", "linear-regression"].includes(r.analysis),
       `categorical outcome must never recommend a means test (got ${r.analysis})`,
     );
+  // Predict + a categorical outcome with more than two categories has no
+  // regression in Titer — it must return no recommendation, never OLS on
+  // category codes; a yes/no outcome still gets logistic regression.
+  strictEqual(
+    recommendTests({ goal: "predict", outcome: "categorical", binaryOutcome: false }).length,
+    0,
+    "predict + categorical (non-binary): no recommendation, not linear regression",
+  );
+  strictEqual(
+    recommendTests({ goal: "predict", outcome: "categorical" }).length,
+    0,
+    "predict + categorical (binaryOutcome unanswered): no recommendation",
+  );
+  strictEqual(
+    primary({ goal: "predict", outcome: "categorical", binaryOutcome: true }),
+    "simple-logistic-regression",
+    "predict + categorical + yes/no: logistic regression",
+  );
+  // Counts per sample are measurements, not contingency-table cells:
+  // compare + count goes to the means/rank path, never chi-square.
+  strictEqual(
+    primary({ goal: "compare", outcome: "count", groups: 2, design: "independent", distribution: "gaussian" }),
+    "compare-two-groups",
+    "compare counts per sample, two groups: t test, not chi-square",
+  );
+  const countMany = recommendTests({ goal: "compare", outcome: "count", groups: "many", design: "independent" });
+  for (const r of countMany)
+    ok(
+      !["chi-square", "chi-square-gof", "binomial-test", "mcnemar"].includes(r.analysis),
+      `per-sample counts must never get a contingency test (got ${r.analysis})`,
+    );
+  // Repeated measures with 2 or 3 factors keeps the two-/three-way pick
+  // but names the repeated-measures design and sphericity, not
+  // independent cells.
+  const rm2 = primaryOf({
+    goal: "compare",
+    outcome: "continuous",
+    groups: "many",
+    factors: 2,
+    design: "repeated",
+    distribution: "gaussian",
+  });
+  strictEqual(rm2?.analysis, "two-way-anova", "repeated + two factors: still two-way ANOVA");
+  ok(
+    (rm2?.caveats ?? []).some((c) => c.includes("repeated-measures") && c.includes("sphericity")),
+    "repeated + two factors: the caveat names the repeated-measures design and sphericity",
+  );
+  ok(
+    !(rm2?.caveats ?? []).some((c) => c.includes("similar SDs across cells")),
+    "repeated + two factors: no independent-cells SDs caveat",
+  );
+  const rm3 = primaryOf({
+    goal: "compare",
+    outcome: "continuous",
+    groups: "many",
+    factors: 3,
+    design: "repeated",
+    distribution: "gaussian",
+  });
+  strictEqual(rm3?.analysis, "three-way-anova", "repeated + three factors: still three-way ANOVA");
+  ok(
+    (rm3?.caveats ?? []).some((c) => c.includes("repeated-measures") && c.includes("sphericity")),
+    "repeated + three factors: the caveat names the repeated-measures design and sphericity",
+  );
   const paired = recommendTests({ goal: "compare", outcome: "continuous", groups: 2, design: "paired", distribution: "gaussian" });
   ok(
     paired[0]?.why.includes("pair") || paired[0]?.why.includes("match"),
