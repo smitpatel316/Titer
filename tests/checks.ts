@@ -42514,6 +42514,68 @@ check("R2-60: .prism import bounds content.json numberOfRows — huge declaratio
   );
 });
 
+// Seq 289: .prism export gives every analysis sheet a distinct fenID.
+// Dec 4, 2026, live Prism 11.2.0 proof: a file with 2+ multiple-t-tests
+// analyses all at fenID 0 SIGABRTs (uncaught ObjC exception) within ~1 s
+// of View → Go to Section → Results — reproduced 4/4 (the 5-analysis file
+// 3x, the unpaired+paired pair 1x); each analysis alone computes VALID,
+// and the same 5 analyses with distinct fenIDs 2–6 open clean. Real Prism
+// files never duplicate fenIDs (fenID is sheet position, not class).
+// Pre-fix every analysis sheet was fenID 0 (NLREG) / 2 (survival) / 0 (MTT).
+check("seq 289: .prism export gives every analysis sheet a distinct fenID", async () => {
+  const table: ProjectNode = {
+    id: "t_panel",
+    type: "table",
+    name: "Panel",
+    parentId: null,
+    tableType: "grouped",
+    data: {
+      columns: ["Title", "WT:Y1", "WT:Y2", "WT:Y3", "SKG:Y1", "SKG:Y2", "SKG:Y3"],
+      rows: [
+        ["Row1", "1.2", "1.1", "1.3", "2.1", "2.0", "2.2"],
+        ["Row2", "0.8", "0.9", "0.7", "1.5", "1.6", "1.4"],
+        ["Row3", "3.0", "3.1", "2.9", "3.2", "3.3", "3.1"],
+      ],
+      groups: 2,
+      replicates: 3,
+    },
+  };
+  const welch: ProjectNode = {
+    id: "a_welch",
+    type: "analysis",
+    name: "WT unpaired t-test",
+    parentId: "t_panel",
+    analysisType: "multiple-t-tests",
+    analysisParams: { paired: false, gaussian: true, pooledSd: false, correction: "holm" },
+  };
+  const paired: ProjectNode = {
+    id: "a_paired",
+    type: "analysis",
+    name: "WT paired t-test",
+    parentId: "t_panel",
+    analysisType: "multiple-t-tests",
+    analysisParams: { paired: true, gaussian: true, pooledSd: false, correction: "fdr" },
+  };
+  const project: ProjectFilePayload = {
+    nodes: { t_panel: table, a_welch: welch, a_paired: paired },
+    rootOrder: ["t_panel"],
+    childOrder: { t_panel: ["a_welch", "a_paired"] },
+    activeNodeId: "t_panel",
+  };
+  const { bytes } = await writePrism(project, "2.0.22");
+  const zip = await JSZip.loadAsync(bytes);
+  const fenIDs: number[] = [];
+  for (const name of Object.keys(zip.files)) {
+    if (/^analyses\/[^/]+\/sheet\.json$/.test(name)) {
+      const sheet = JSON.parse(await zip.file(name)!.async("string")) as { fenID?: unknown; title?: string };
+      ok(typeof sheet.fenID === "number", `${sheet.title ?? name}: fenID missing`);
+      fenIDs.push(sheet.fenID as number);
+    }
+  }
+  strictEqual(fenIDs.length, 2);
+  strictEqual(new Set(fenIDs).size, fenIDs.length, `duplicate analysis fenIDs: ${fenIDs.join(", ")}`);
+});
+
 // ── BUG-60 (Medium, Prism .prism Import — write side): `prism-write`
 // stack overflow on large row counts ──────────────────────────────────
 // prism-write.ts spread the per-row `occupied` set into

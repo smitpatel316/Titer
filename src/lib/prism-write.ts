@@ -844,6 +844,25 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
   // names are collected here and disclosed as one warning each below.
   const holmSidakWritten: string[] = [];
   const bkyWritten: string[] = [];
+  // Seq 289: every analysis sheet gets a DISTINCT fenID, allocated here.
+  // fenID is sheet position, not class (real Prism files never duplicate
+  // one) — and Prism 11.2.0 SIGABRTs (uncaught ObjC exception) on Results
+  // navigation when 2+ multiple-t-tests analyses share fenID 0 (Dec 4,
+  // 2026, live proof: the 5-analysis file crashed 3/3, the unpaired+paired
+  // pair 1x, each analysis alone computes VALID, and the same 5 analyses
+  // with distinct fenIDs 2–6 open clean). Data sheets take 0..n-1 and info
+  // sheets 0, 2, 4, …, so analyses take the smallest integers neither uses.
+  const infoNodes = project.rootOrder.map((id) => project.nodes[id]).filter((n) => n?.type === "info");
+  const usedFenIDs = new Set<number>();
+  for (let i = 0; i < dataSheetUids.length; i++) usedFenIDs.add(i);
+  infoNodes.forEach((_n, i) => usedFenIDs.add(i * 2));
+  let nextFenID = 0;
+  const allocAnalysisFenID = () => {
+    while (usedFenIDs.has(nextFenID)) nextFenID++;
+    const fenID = nextFenID++;
+    usedFenIDs.add(fenID);
+    return fenID;
+  };
   for (const table of tables) {
     const info = tableInfo.get(table.id);
     if (!info) continue;
@@ -898,10 +917,10 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           analysisClass: "NONLINEAR_REGRESSION",
           // Identity fields Prism requires on an analysis sheet (seq 247,
           // L1/L2): without uid/fenID/$id/minRequiredVersion the file
-          // SIGSEGVs on load. Values are verbatim from a real NLREG sheet
-          // (fenID 0, MRV 8.2.0.0).
+          // SIGSEGVs on load. MRV is verbatim from a real NLREG sheet
+          // (8.2.0.0); fenID is allocated distinct per analysis (seq 289).
           uid: analysisUid,
-          fenID: 0,
+          fenID: allocAnalysisFenID(),
           $id: "analyses/sheet.schema.json",
           minRequiredVersion: { major: 8, minor: 2, subminor: 0, build: 0 },
           title: baseName,
@@ -959,9 +978,10 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           "@class": "AnalysisSheet",
           analysisClass: "SURVIVAL",
           // Identity fields, verbatim from a real survival sheet
-          // (fenID 2, MRV 0.0.0.0) — see the NLREG note above (seq 247).
+          // (MRV 0.0.0.0) — see the NLREG note above (seq 247); fenID is
+          // allocated distinct per analysis (seq 289).
           uid: analysisUid,
-          fenID: 2,
+          fenID: allocAnalysisFenID(),
           $id: "analyses/sheet.schema.json",
           minRequiredVersion: { major: 0, minor: 0, subminor: 0, build: 0 },
           title: node.name,
@@ -1076,11 +1096,13 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           analysisClass: "MULTIPLE_TWO_SAMPLE_TESTS",
           // Identity fields, as NLREG (seq 247): fenID has no per-class
           // constant in real MTT files (18, 17, 24, 25, 19, 53, 54, 39,
-          // 38, 1, 9 — sheet position, not class), so 0 like NLREG;
+          // 38, 1, 9 — sheet position, not class), so it is allocated
+          // distinct per analysis (seq 289 — sharing fenID 0 across 2+
+          // analyses crashes Prism 11.2.0 on Results navigation);
           // minRequiredVersion 10.0.0.0 is the majority observed value
           // (8 of 11 real files; the rest 9.0.0.0).
           uid: analysisUid,
-          fenID: 0,
+          fenID: allocAnalysisFenID(),
           $id: "analyses/sheet.schema.json",
           minRequiredVersion: { major: 10, minor: 0, subminor: 0, build: 0 },
           title: node.name,
@@ -1174,7 +1196,6 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
   // alone is sufficient: a selectedCellsRange-only variant opens clean,
   // while uiState-only still crashes. Value is the real-Prism default.
   const infoUids: string[] = [];
-  const infoNodes = project.rootOrder.map((id) => project.nodes[id]).filter((n) => n?.type === "info");
   for (const [infoIdx, infoNode] of infoNodes.entries()) {
     const infoUid = crypto.randomUUID().toUpperCase();
     infoUids.push(infoUid);
