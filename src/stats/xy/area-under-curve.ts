@@ -3,7 +3,8 @@
 // Peak options (Prism's AUC dialog): ignore peaks smaller than a % of the Y range, and
 // count only peaks above the baseline (area below it ignored, not negative).
 import type { AnalysisOutcome, AreaUnderCurveParams, AreaUnderCurveRow, Column } from "../types";
-import { describe, rVec } from "../column/base";
+import { rVec } from "../column/base";
+import { describeXY } from "./summaries";
 import { splitXY, xyProblem, xyRows } from "../../lib/dataset";
 import { evalNamedVector } from "../webr";
 
@@ -20,13 +21,13 @@ export async function runAreaUnderCurve(
   const { x: xCol, ys: yCols } = splitXY(columns);
   if (!xCol || yCols.length < 1) return { error: xyProblem(columns)! };
 
-  // Each series' points sorted by X, a row's replicates as their mean (by R); heights from
-  // the baseline, so area below it is negative — unless peaks-above-baseline-only clips
-  // heights at 0 first. A peak is a maximal run of points above the baseline; a run whose
-  // highest point is under `ignorePeaksBelow`% of the series' Y range (max − min of the
-  // per-X means) has its heights zeroed, so it contributes no area. The threshold is 0
-  // when the option is off, and a run's height is always > 0, so nothing is ever ignored
-  // then. The function returns c(area, ignored-peaks) per series.
+  // Each series' points sorted by X, a row's replicates as their mean (by R; a table of
+  // summaries' mean as typed); heights from the baseline, so area below it is negative —
+  // unless peaks-above-baseline-only clips heights at 0 first. A peak is a maximal run of
+  // points above the baseline; a run whose highest point is under `ignorePeaksBelow`% of the
+  // series' Y range (max − min of the per-X means) has its heights zeroed, so it contributes
+  // no area. The threshold is 0 when the option is off, and a run's height is always > 0, so
+  // nothing is ever ignored then. The function returns c(area, ignored-peaks) per series.
   const rows = yCols.map((y) => xyRows(xCol, y));
   const means = (values: number[][]) => `sapply(list(${values.map(rVec).join(",")}),mean)`;
   const v = await evalNamedVector(
@@ -56,9 +57,7 @@ export async function runAreaUnderCurve(
     testType: "area-under-curve",
     subtitle: `Area under the curve (trapezoidal rule, baseline Y = ${baseline})`,
     stats: [],
-    groups: (
-      await describe([xCol, ...yCols.map((y) => ({ name: y.name, values: y.columns.flatMap((c) => c.values) }))])
-    ).groups,
+    groups: await describeXY(xCol, yCols),
     notes:
       `Trapezoidal-rule area under the curve for each Y data set vs. X, measured from a baseline of Y = ${baseline}. ` +
       (aboveOnly

@@ -46,7 +46,7 @@ export interface FlowJobDeps {
   /** The event store the stats job reads (seq 449; default: the live store). */
   flowStore?: FlowEventStore;
   /** The importer (default: the real `flow_import_fcs` Tauri command). */
-  importFcs?: (path: string, sampleId?: string, name?: string) => Promise<FcsImportSummary>;
+  importFcs?: (path: string, sampleId?: string, name?: string, dataset?: number) => Promise<FcsImportSummary>;
   /** Apply a spillover matrix in the event store (seq 447; default: the
    *  real store — the Rust store in the app, in-memory in a harness). */
   applyCompensation?: (sampleId: string, input: ApplyCompensationInput) => Promise<FlowCompensationState>;
@@ -91,6 +91,7 @@ export interface ImportFcsJobArgs {
   path?: unknown;
   sample_id?: unknown;
   name?: unknown;
+  dataset?: unknown;
 }
 
 function optString(value: unknown, name: string): string | undefined {
@@ -177,13 +178,17 @@ export async function executeImportFcs(
   ensureAvailable(sampleId);
   const name = optString(args.name, "name");
   if (name !== undefined && !name.trim()) throw new Error("The sample name must not be empty.");
+  const dataset = optNumber(args.dataset, "dataset");
+  if (dataset !== undefined && (!Number.isInteger(dataset) || dataset < 0)) {
+    throw new Error('Job argument "dataset" must be a non-negative integer (0-based $NEXTDATA index).');
+  }
   const create =
     deps.createFlowSample ??
     (() => {
       throw new Error("This window can't create a flow sample (no createFlowSample).");
     });
   const importer = deps.importFcs ?? importFcs;
-  const summary = await importer(path, sampleId, name);
+  const summary = await importer(path, sampleId, name, dataset);
   const ref = buildFlowSampleRef(summary);
   ensureAvailable(ref.sampleId);
   const beforeRevision = deps.getState().revision;
@@ -207,6 +212,7 @@ export async function executeImportFcs(
       name: created.name,
       source_path: summary.sourcePath,
       version: summary.version,
+      dataset: summary.dataset,
       event_count: summary.eventCount,
       parameters: summary.parameters.map((p) => p.name),
       datasets: summary.datasets,

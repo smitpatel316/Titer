@@ -104,10 +104,13 @@ pub struct FcsImportSummary {
     pub source_path: String,
     /// FCS version string, e.g. "FCS3.0".
     pub version: String,
-    /// Events loaded into the store (first dataset only).
+    /// The 0-based index of the dataset imported from the file's
+    /// `$NEXTDATA` chain (0 for a single-dataset file).
+    pub dataset: usize,
+    /// Events loaded into the store (the selected dataset).
     pub event_count: usize,
     pub parameters: Vec<FcsParameterMeta>,
-    /// Every dataset in the `$NEXTDATA` chain (the import loads the first).
+    /// Every dataset in the `$NEXTDATA` chain (the import loads the selected one).
     pub datasets: Vec<FcsDatasetSummary>,
     /// The file's spillover matrix, when it carries one (not applied).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -129,6 +132,8 @@ pub struct FcsImportSummary {
 #[derive(Debug)]
 struct ReadFcsSample {
     version: String,
+    /// The 0-based `$NEXTDATA` dataset index these columns came from.
+    dataset: usize,
     name: String,
     instrument: Option<String>,
     parameters: Vec<FcsParameterMeta>,
@@ -933,9 +938,13 @@ fn keyword<'a>(fcs: &'a Fcs, key: &str) -> Option<String> {
     fcs.get_keyword_string_value(key).ok().map(|v| v.into_owned())
 }
 
-/// Open a (possibly staged) FCS file and extract its first dataset's
-/// columns plus the metadata the import summary carries.
-fn read_fcs_sample(path: &str) -> Result<ReadFcsSample, String> {
+/// Open a (possibly staged) FCS file and extract one dataset's columns
+/// plus the metadata the import summary carries. `dataset` is the
+/// 0-based index into the file's `$NEXTDATA` chain (0 = the first
+/// dataset, the default); a chained file's later datasets are opened via
+/// the crate's `open_all`, so their parameters, events and spillover all
+/// come from the selected dataset, never from the first one.
+fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> {
     let original_path = Path::new(path);
     if !original_path.is_file() {
         return Err(format!("No file at “{path}” — check the path and ask again."));
@@ -967,8 +976,22 @@ fn read_fcs_sample(path: &str) -> Result<ReadFcsSample, String> {
     let staged_has_nextdata = staged.has_nextdata;
     // The crate mmaps the file; drop it before removing a staged copy.
     let read = (|| -> Result<ReadFcsSample, String> {
-        let fcs = Fcs::open(open_str)
-            .map_err(|e| format!("Cannot open FCS file “{path}”: {e:#}"))?;
+        // Dataset 0 keeps the cheaper single open; a later dataset needs
+        // the chain walk, which also counts the datasets for the
+        // out-of-range error below.
+        let fcs = if dataset == 0 {
+            Fcs::open(open_str).map_err(|e| format!("Cannot open FCS file “{path}”: {e:#}"))?
+        } else {
+            let all = Fcs::open_all(open_str)
+                .map_err(|e| format!("Cannot open FCS file “{path}”: {e:#}"))?;
+            let count = all.len();
+            all.into_iter().nth(dataset).ok_or_else(|| {
+                format!(
+                    "FCS file “{path}” has {count} dataset{s} in its $NEXTDATA chain, so dataset {dataset} does not exist — pass a dataset index below {count}",
+                    s = if count == 1 { "" } else { "s" }
+                )
+            })?
+        };
         let par = *fcs
             .get_number_of_parameters()
             .map_err(|e| format!("Cannot read $PAR from “{path}”: {e:#}"))?;
@@ -1024,7 +1047,7 @@ fn read_fcs_sample(path: &str) -> Result<ReadFcsSample, String> {
                 }
                 Err(e) => {
                     warnings.push(format!(
-                        "The file chains further datasets via $NEXTDATA, but they could not be read: {e:#} — only the first dataset was imported"
+                        "The file chains further datasets via $NEXTDATA, but they could not be read: {e:#} — only dataset {dataset} was imported"
                     ));
                 }
             }
@@ -1061,6 +1084,7 @@ fn read_fcs_sample(path: &str) -> Result<ReadFcsSample, String> {
             .unwrap_or_else(|| "FCS sample".to_string());
         Ok(ReadFcsSample {
             version: staged_version,
+            dataset,
             name,
             instrument: keyword(&fcs, "$CYT").filter(|s| !s.is_empty()),
             parameters,
@@ -1079,15 +1103,17 @@ fn read_fcs_sample(path: &str) -> Result<ReadFcsSample, String> {
 }
 
 /// Import one FCS file into the event store: parse it (staging +
-/// guarding as above), load its first dataset's columns, and return the
-/// summary. `sample_id` / `name` override the derived defaults.
+/// guarding as above), load the selected dataset's columns, and return
+/// the summary. `sample_id` / `name` override the derived defaults;
+/// `dataset` is the 0-based index into the file's `$NEXTDATA` chain.
 pub fn import_fcs_file(
     path: &str,
     sample_id: Option<String>,
     name: Option<String>,
+    dataset: usize,
     store: &FlowStore,
 ) -> Result<FcsImportSummary, String> {
-    let sample = read_fcs_sample(path)?;
+    let sample = read_fcs_sample(path, dataset)?;
     import_fcs_sample(sample, path, sample_id, name, store)
 }
 
@@ -1121,7 +1147,17 @@ pub(crate) fn import_fcs_sample(
         // loading duplicate data. When either side fails to
         // canonicalize (an evicted holder's file is gone), the raw
         // strings decide, as before.
-        let base = default_sample_id(Path::new(path));
+        //
+        // A chained file's datasets are distinct samples, so a later
+        // dataset's default id carries its 1-based dataset number:
+        // dataset 0 keeps the bare `fcs-<stem>` and dataset 1 takes
+        // `fcs-<stem>-ds2` instead of colliding with it (or with the
+        // `-2` counter suffix below).
+        let base = if sample.dataset == 0 {
+            default_sample_id(Path::new(path))
+        } else {
+            format!("{}-ds{}", default_sample_id(Path::new(path)), sample.dataset + 1)
+        };
         let canonical_path = std::fs::canonicalize(path).ok();
         let mut candidate = base.clone();
         let mut suffix = 2;
@@ -1151,6 +1187,7 @@ pub(crate) fn import_fcs_sample(
         name: display_name,
         source_path: path.to_string(),
         version: sample.version,
+        dataset: sample.dataset,
         event_count: sample.event_count,
         parameters: sample.parameters,
         datasets: sample.datasets,
@@ -1178,9 +1215,11 @@ pub async fn flow_import_fcs(
     path: String,
     sample_id: Option<String>,
     name: Option<String>,
+    dataset: Option<usize>,
 ) -> Result<FcsImportSummary, String> {
     let read_path = path.clone();
-    let sample = tokio::task::spawn_blocking(move || read_fcs_sample(&read_path))
+    let dataset = dataset.unwrap_or(0);
+    let sample = tokio::task::spawn_blocking(move || read_fcs_sample(&read_path, dataset))
         .await
         .map_err(|e| e.to_string())??;
     import_fcs_sample(sample, &path, sample_id, name, &state)
@@ -1292,7 +1331,7 @@ mod tests {
     #[test]
     fn f1c_real_file_loads_into_the_store() {
         let store = FlowStore::with_budget(1024 * 1024);
-        let summary = import_fcs_file(&fixture("int-10_events_6_parameters.fcs"), None, None, &store)
+        let summary = import_fcs_file(&fixture("int-10_events_6_parameters.fcs"), None, None, 0, &store)
             .expect("the smoke fixture must import");
         assert_eq!(summary.event_count, 10);
         assert_eq!(summary.version, "FCS3.0");
@@ -1310,7 +1349,7 @@ mod tests {
         // The decoded columns match the independent Python decode of the
         // same fixture bytes (first event 10, 20, 30, 40, 50, 60; DATA is
         // interleaved per event, so the AS column strides by 6).
-        let sample = read_fcs_sample(&fixture("int-10_events_6_parameters.fcs"))
+        let sample = read_fcs_sample(&fixture("int-10_events_6_parameters.fcs"), 0)
             .expect("the smoke fixture must read");
         assert_eq!(
             sample.columns[0],
@@ -1324,9 +1363,9 @@ mod tests {
         let store = FlowStore::with_budget(1024 * 1024);
         let id = "same-sample";
         let path = fixture("int-10_events_6_parameters.fcs");
-        import_fcs_file(&path, Some(id.into()), Some("First".into()), &store)
+        import_fcs_file(&path, Some(id.into()), Some("First".into()), 0, &store)
             .expect("first import succeeds");
-        let duplicate = import_fcs_file(&path, Some(id.into()), Some("Second".into()), &store);
+        let duplicate = import_fcs_file(&path, Some(id.into()), Some("Second".into()), 0, &store);
         assert!(duplicate.unwrap_err().contains("already loaded"));
     }
 
@@ -1346,12 +1385,12 @@ mod tests {
         std::fs::copy(&fixture_path, &first).expect("first copy");
         std::fs::copy(&fixture_path, &second).expect("second copy");
         let store = FlowStore::with_budget(1024 * 1024);
-        let one = import_fcs_file(&first.to_string_lossy(), None, None, &store).expect("first import succeeds");
+        let one = import_fcs_file(&first.to_string_lossy(), None, None, 0, &store).expect("first import succeeds");
         assert_eq!(one.sample_id, "fcs-Sample-1");
-        let two = import_fcs_file(&second.to_string_lossy(), None, None, &store).expect("second import succeeds");
+        let two = import_fcs_file(&second.to_string_lossy(), None, None, 0, &store).expect("second import succeeds");
         assert_eq!(two.sample_id, "fcs-Sample-1-2");
         assert_ne!(one.sample_id, two.sample_id, "distinct files must never share an id");
-        let again = import_fcs_file(&first.to_string_lossy(), None, None, &store);
+        let again = import_fcs_file(&first.to_string_lossy(), None, None, 0, &store);
         assert!(again.unwrap_err().contains("already loaded"), "the same file is still refused on re-import");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1361,10 +1400,10 @@ mod tests {
         let store = FlowStore::with_budget(240);
         let path = fixture("int-10_events_6_parameters.fcs");
         for id in ["first", "second"] {
-            import_fcs_file(&path, Some(id.into()), None, &store)
+            import_fcs_file(&path, Some(id.into()), None, 0, &store)
                 .expect("distinct IDs can be imported");
         }
-        let duplicate = import_fcs_file(&path, Some("first".into()), None, &store);
+        let duplicate = import_fcs_file(&path, Some("first".into()), None, 0, &store);
         assert!(duplicate.unwrap_err().contains("already imported"));
     }
 
@@ -1381,6 +1420,7 @@ mod tests {
             &fixture("int-10_events_6_parameters.fcs"),
             Some("my-custom-sample".to_string()),
             Some("My Sample".to_string()),
+            0,
             &store,
         )
         .expect("the smoke fixture must import with an override");
@@ -1394,6 +1434,7 @@ mod tests {
             &fixture("int-10_events_6_parameters.fcs"),
             Some("   ".to_string()),
             None,
+            0,
             &blank,
         )
         .expect("the smoke fixture must import with a blank override");
@@ -1405,7 +1446,7 @@ mod tests {
         // Condition 6: HEADER DATA start 5555 vs TEXT $BEGINDATA 6081.
         // The crate alone opens this file and returns garbage (first event
         // 12332 instead of 49135); the reader must refuse it outright.
-        let err = read_fcs_sample(&fixture("f1c-offset-discrepancy.fcs"))
+        let err = read_fcs_sample(&fixture("f1c-offset-discrepancy.fcs"), 0)
             .expect_err("the offset-discrepancy fixture must be refused");
         assert!(err.contains("disagrees"), "refusal must name the disagreement: {err}");
         assert!(err.contains("5555") && err.contains("6081"), "refusal must name both offsets: {err}");
@@ -1415,7 +1456,7 @@ mod tests {
     fn f1c_short_byteord_is_normalised() {
         // Condition 5: $BYTEORD "2,1" (short big-endian form) opens and
         // decodes exactly like the full "4,3,2,1" original.
-        let sample = read_fcs_sample(&fixture("f1c-short-byteord.fcs"))
+        let sample = read_fcs_sample(&fixture("f1c-short-byteord.fcs"), 0)
             .expect("short $BYTEORD must be normalised, not rejected");
         assert_eq!(sample.event_count, 10);
         assert_eq!(sample.columns[0][0], 10.0);
@@ -1438,7 +1479,7 @@ mod tests {
         // leaves data_start unshifted, so every event misdecodes.
         // FS = [100, 200, 300, 400], SS = [1000, 2000, 3000, 4000],
         // int16 LE, interleaved per event.
-        let sample = read_fcs_sample(&fixture("bug134-exclusive-text-end.fcs"))
+        let sample = read_fcs_sample(&fixture("bug134-exclusive-text-end.fcs"), 0)
             .expect("exclusive text_end == data_start must stage and open");
         assert_eq!(sample.version, "FCS3.1");
         assert_eq!(sample.event_count, 4);
@@ -1455,7 +1496,7 @@ mod tests {
     fn f1c_blank_analysis_offsets_are_normalised() {
         // Blank (space-filled) HEADER ANALYSIS offsets: FCS §3.8 allows
         // them; the crate's header parser fails on them.
-        let sample = read_fcs_sample(&fixture("f1c-blank-analysis.fcs"))
+        let sample = read_fcs_sample(&fixture("f1c-blank-analysis.fcs"), 0)
             .expect("blank ANALYSIS offsets must be treated as 0");
         assert_eq!(sample.event_count, 10);
         assert_eq!(sample.columns[0][0], 10.0);
@@ -1469,7 +1510,7 @@ mod tests {
     #[test]
     fn f1c_bare_spill_is_normalised_to_spill() {
         // A bare legacy SPILL keyword (no `$`) must be found as spillover.
-        let sample = read_fcs_sample(&fixture("f1c-bare-spill.fcs"))
+        let sample = read_fcs_sample(&fixture("f1c-bare-spill.fcs"), 0)
             .expect("bare SPILL must be normalised to $SPILL");
         let spill = sample.spillover.expect("spillover must be reported");
         assert_eq!((spill.rows, spill.cols), (3, 3));
@@ -1486,7 +1527,7 @@ mod tests {
     #[test]
     fn f1c_comp_spelling_is_found() {
         // The $COMP spelling (no public file found; synthetic fixture).
-        let sample = read_fcs_sample(&fixture("f1c-comp.fcs")).expect("$COMP file must open");
+        let sample = read_fcs_sample(&fixture("f1c-comp.fcs"), 0).expect("$COMP file must open");
         let spill = sample.spillover.expect("$COMP spillover must be reported");
         assert_eq!((spill.rows, spill.cols), (3, 3));
         assert_eq!(spill.matrix[0][1], 0.05);
@@ -1497,7 +1538,7 @@ mod tests {
         // No real public FCS 3.2 file was found; this synthetic file pins
         // the 3.2 version string + decode path.
         let sample =
-            read_fcs_sample(&fixture("f1c-f32-3.2.fcs")).expect("FCS 3.2 file must open");
+            read_fcs_sample(&fixture("f1c-f32-3.2.fcs"), 0).expect("FCS 3.2 file must open");
         assert_eq!(sample.version, "FCS3.2");
         assert_eq!(sample.event_count, 4);
         assert_eq!(sample.columns[0], vec![10.0, 20.0, 30.0, 40.0]);
@@ -1508,7 +1549,7 @@ mod tests {
     fn f1c_multi_dataset_reports_two_datasets() {
         // $NEXTDATA chain: ds1 (3 params, 4 events) + ds2 (2 params, 3
         // events). The import loads the first dataset; both are reported.
-        let sample = read_fcs_sample(&fixture("f1c-multi-dataset.fcs"))
+        let sample = read_fcs_sample(&fixture("f1c-multi-dataset.fcs"), 0)
             .expect("multi-dataset file must open");
         assert_eq!(sample.event_count, 4);
         assert_eq!(sample.columns[0], vec![100.0, 200.0, 300.0, 400.0]);
@@ -1518,14 +1559,63 @@ mod tests {
     }
 
     #[test]
+    fn f1c_multi_dataset_second_dataset_imports() {
+        // Seq 426 slice 1: a chained file's later datasets are importable,
+        // not just reported. Dataset 1 is 2 params (FSC-A/SSC-A), 3
+        // events (7,9), (14,18), (21,27) — decoded independently from
+        // the fixture bytes (see the flow-f1c-ds pin in tests/checks.ts).
+        // Its columns, spillover and name all come from dataset 1, and
+        // its default id carries the 1-based dataset number so it never
+        // collides with dataset 0's bare `fcs-<stem>` id.
+        let path = fixture("f1c-multi-dataset.fcs");
+        let sample = read_fcs_sample(&path, 1).expect("dataset 1 must read");
+        assert_eq!(sample.dataset, 1);
+        assert_eq!(sample.event_count, 3);
+        assert_eq!(
+            sample.parameters.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            vec!["FSC-A", "SSC-A"]
+        );
+        assert_eq!(sample.columns[0], vec![7.0, 14.0, 21.0]);
+        assert_eq!(sample.columns[1], vec![9.0, 18.0, 27.0]);
+        assert_eq!(sample.datasets.len(), 2);
+        let store = FlowStore::with_budget(1024 * 1024);
+        let summary = import_fcs_file(&path, None, None, 1, &store).expect("dataset 1 must import");
+        assert_eq!(summary.dataset, 1);
+        assert_eq!(summary.event_count, 3);
+        assert_eq!(summary.sample_id, "fcs-f1c-multi-dataset-ds2");
+        assert_eq!(summary.store.event_count, 3);
+        assert_eq!(summary.store.parameter_count, 2);
+        // Dataset 0 of the same file still imports under the bare id.
+        let first = import_fcs_file(&path, None, None, 0, &store).expect("dataset 0 must import");
+        assert_eq!(first.dataset, 0);
+        assert_eq!(first.sample_id, "fcs-f1c-multi-dataset");
+        assert_eq!(first.event_count, 4);
+    }
+
+    #[test]
+    fn f1c_multi_dataset_index_out_of_range_is_a_clear_error() {
+        // A dataset index past the end of the chain is refused naming
+        // both the count and the requested index — never a panic, never
+        // a silent fallback to dataset 0.
+        let err = read_fcs_sample(&fixture("f1c-multi-dataset.fcs"), 2)
+            .expect_err("dataset 2 of a 2-dataset file must be refused");
+        assert!(err.contains("2 datasets"), "refusal must name the dataset count: {err}");
+        assert!(err.contains("dataset 2"), "refusal must name the requested index: {err}");
+        let single = read_fcs_sample(&fixture("f1c-f32-3.2.fcs"), 1)
+            .expect_err("dataset 1 of a single-dataset file must be refused");
+        assert!(single.contains("1 dataset"), "refusal must name the dataset count: {single}");
+        assert!(single.contains("dataset 1"), "refusal must name the requested index: {single}");
+    }
+
+    #[test]
     fn f1c_unsupported_types_are_refused_clearly() {
         // Condition 3: 24-bit int and ASCII data get a clear "unsupported"
         // error naming the keyword — never a crash, never a misread.
-        let err24 = read_fcs_sample(&fixture("f1c-i24.fcs"))
+        let err24 = read_fcs_sample(&fixture("f1c-i24.fcs"), 0)
             .expect_err("24-bit int data must be refused");
         assert!(err24.contains("unsupported"), "24-bit refusal must say unsupported: {err24}");
         assert!(err24.contains("$P1B") || err24.contains("$PnB"), "24-bit refusal must name $PnB: {err24}");
-        let err_ascii = read_fcs_sample(&fixture("f1c-ascii.fcs"))
+        let err_ascii = read_fcs_sample(&fixture("f1c-ascii.fcs"), 0)
             .expect_err("ASCII data must be refused");
         assert!(err_ascii.contains("unsupported"), "ASCII refusal must say unsupported: {err_ascii}");
         assert!(err_ascii.contains("$DATATYPE"), "ASCII refusal must name $DATATYPE: {err_ascii}");
@@ -1543,7 +1633,7 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("stage dir");
         let staged = dir.join("sample.LMD");
         std::fs::copy(fixture("int-10_events_6_parameters.fcs"), &staged).expect("copy fixture");
-        let sample = read_fcs_sample(staged.to_str().unwrap()).expect(".LMD file must open via staging");
+        let sample = read_fcs_sample(staged.to_str().unwrap(), 0).expect(".LMD file must open via staging");
         assert_eq!(sample.event_count, 10);
         assert_eq!(sample.columns[0][0], 10.0);
         assert!(
@@ -1556,7 +1646,7 @@ mod tests {
 
     #[test]
     fn f1c_missing_file_is_a_clear_error() {
-        let err = read_fcs_sample("/tmp/titer-f1c-no-such-file.fcs")
+        let err = read_fcs_sample("/tmp/titer-f1c-no-such-file.fcs", 0)
             .expect_err("a missing file must fail");
         assert!(err.contains("No file at"), "missing file must say so: {err}");
     }
@@ -1791,7 +1881,7 @@ mod tests {
         // Multi-dataset + short $BYTEORD + blank ANALYSIS offsets, all in
         // one real file: ds1 (FCS 2.0, 8 params, 18110 events) + ds2
         // (FCS 3.0, 8 params, 18110 events).
-        let sample = read_fcs_sample(&coulter).expect("coulter.lmd must open after staging");
+        let sample = read_fcs_sample(&coulter, 0).expect("coulter.lmd must open after staging");
         assert_eq!(sample.event_count, 18110);
         assert_eq!(sample.datasets.len(), 2, "open_all must find both datasets");
         assert_eq!(sample.columns[0][0], 59.0, "ds1 FS Lin[0] (flowio: 59)");
@@ -1821,7 +1911,7 @@ mod tests {
 
         // The other new corpus file: BD Accuri, FCS 3.1, BE I32, $SPILLOVER 8x8.
         let b01 = corpus("B01 KC-A-W---91-US.fcs").expect("B01 in corpus");
-        let b01_sample = read_fcs_sample(&b01).expect("B01 must open");
+        let b01_sample = read_fcs_sample(&b01, 0).expect("B01 must open");
         assert_eq!(b01_sample.event_count, 1589);
         assert_eq!(b01_sample.parameters.len(), 14);
         assert_eq!(b01_sample.columns[0][0], 7955.0, "B01 FSC-A[0] (flowio: 7955)");
@@ -1831,7 +1921,7 @@ mod tests {
 
         // The stop-offset discrepancy file is refused like the start one.
         let stop = corpus("data_stop_offset_discrepancy_example.fcs").expect("stop file in corpus");
-        let err = read_fcs_sample(&stop).expect_err("stop-offset discrepancy must be refused");
+        let err = read_fcs_sample(&stop, 0).expect_err("stop-offset discrepancy must be refused");
         assert!(err.contains("disagrees"), "stop refusal must name the disagreement: {err}");
     }
 
@@ -1935,7 +2025,7 @@ mod tests {
 
     #[test]
     fn bug124_lowercase_offset_discrepancy_file_is_refused() {
-        let err = read_fcs_sample(&fixture("bug124-lowercase-offset-discrepancy.fcs"))
+        let err = read_fcs_sample(&fixture("bug124-lowercase-offset-discrepancy.fcs"), 0)
             .expect_err("lowercase offset-discrepancy fixture must be refused");
         assert!(err.contains("disagrees"), "refusal must name the disagreement: {err}");
         assert!(

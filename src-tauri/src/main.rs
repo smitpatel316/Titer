@@ -59,6 +59,7 @@ mod mcp;
 
 // Native transport for the read-only AI Chat panel.
 mod ai;
+mod ai_chat_threads;
 mod ai_chat_tools;
 mod ai_provider;
 
@@ -2963,6 +2964,8 @@ fn main() {
             mcp::mcp_set_enabled,
             mcp::mcp_connect_antigravity,
             mcp::mcp_open_antigravity,
+            mcp::mcp_connect_chatgpt,
+            mcp::mcp_open_chatgpt,
             mcp::mcp_token,
             mcp::mcp_regenerate_token,
             mcp::mcp_claude_code_command,
@@ -2994,6 +2997,9 @@ fn main() {
             ai::ai_chat_start,
             ai::ai_chat_stop,
             ai::ai_chat_tool_confirm,
+            ai_chat_threads::ai_chat_list_threads,
+            ai_chat_threads::ai_chat_save_thread,
+            ai_chat_threads::ai_chat_delete_thread,
             terminal::terminal_spawn,
             terminal::terminal_write,
             terminal::terminal_resize,
@@ -3397,8 +3403,12 @@ mod tests {
     // `CAF\xe9.hlx` was rejected as a collision ("already exists").
     // Pre-fix FAIL: the folded check returned false for the pair
     // below. Unix-only: non-UTF-8 file names cannot be spelled on
-    // Windows, and macOS names are UTF-8, so the gate run there is
-    // unaffected either way.
+    // Windows. This leg is pure `OsStr` logic — no file ever touches
+    // the disk — so it runs on macOS too. The on-disk leg lives in
+    // the test below, gated off macOS: APFS rejects non-UTF-8 names
+    // with EILSEQ, so `fs::write` of `caf\xe9.hlx` fails there.
+    // (The original comment claimed the macOS gate was "unaffected
+    // either way" — wrong: the on-disk leg failed the Mac suite.)
     #[cfg(unix)]
     #[test]
     fn names_equal_folded_folds_ascii_case_for_non_utf8_names() {
@@ -3412,8 +3422,20 @@ mod tests {
         // non-UTF-8 one.
         assert!(!names_equal_folded(lower, OsStr::from_bytes(b"caf\xe8.hlx")));
         assert!(!names_equal_folded(lower, OsStr::new("café.hlx")));
-        // End to end: the pair counts as a case-only rename when the
-        // source is on disk, so the move is not refused as a collision.
+    }
+
+    // On-disk leg of the sweep-77 test above: the pair counts as a
+    // case-only rename when the source is on disk, so the move is not
+    // refused as a collision. Not macOS: APFS rejects non-UTF-8 file
+    // names (EILSEQ on create), so there is no on-disk non-UTF-8 name
+    // to rename there — the folding itself is covered by the pure
+    // test above on every Unix, and this leg runs on Linux.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn is_case_only_rename_recognises_non_utf8_case_only_rename() {
+        use std::os::unix::ffi::OsStrExt;
+        let lower = OsStr::from_bytes(b"caf\xe9.hlx");
+        let upper = OsStr::from_bytes(b"CAF\xe9.hlx");
         let dir = move_scratch_dir("non-utf8-case");
         let from = dir.join(lower);
         fs::write(&from, b"mine").expect("fixture");

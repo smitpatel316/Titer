@@ -2,13 +2,14 @@
 // the window, the project windows and what they open, and the menus. Everything else in
 // the app is plain web code.
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { AiProviderId, HostedAiProviderId } from "./lib/ai-providers";
+import type { AiChatEffort, AiProviderId, HostedAiProviderId } from "./lib/ai-providers";
 import { join } from "@tauri-apps/api/path";
 import { getCurrentWindow, LogicalPosition } from "@tauri-apps/api/window";
 import { WebviewWindow, getCurrentWebviewWindow, getAllWebviewWindows } from "@tauri-apps/api/webviewWindow";
 import { getVersion, setTheme as setAppTheme } from "@tauri-apps/api/app";
 import { Image } from "@tauri-apps/api/image";
-import { Menu, Submenu, type MenuOptions } from "@tauri-apps/api/menu";
+import { CheckMenuItem, Menu, Submenu, type MenuOptions } from "@tauri-apps/api/menu";
+import { emit, listen } from "@tauri-apps/api/event";
 import { message, open, save } from "@tauri-apps/plugin-dialog";
 import type { RVector } from "./stats/webr";
 import { cancelActiveEvals, interruptR, resetR, type EngineBootStatus } from "./stats/webr";
@@ -36,6 +37,7 @@ import type {
   HostedRestore,
   OllamaStatus,
 } from "./lib/ollama";
+import type { AiChatThread } from "./lib/ai-chat-threads";
 
 /** False when the UI runs in a plain browser (`npm run web`, for development) or in the tests. */
 export const isNative = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -434,6 +436,25 @@ export interface McpAntigravityConnect {
 export const mcpConnectAntigravity = () => invoke<McpAntigravityConnect>("mcp_connect_antigravity");
 /** Brings Antigravity forward (macOS) so the user can Refresh its MCP servers. */
 export const mcpOpenAntigravity = () => invoke<void>("mcp_open_antigravity");
+/** What connecting to ChatGPT did: `connected` (server turned on) or
+ *  `already_connected` (the server was already on — nothing touched),
+ *  plus the live endpoint for the paste-ready details and the Plugins
+ *  page the dialog opens. No token here: the dialog fetches it through
+ *  `mcpToken` when copying, like the existing copy actions. */
+export interface McpChatGptConnect {
+  outcome: "connected" | "already_connected";
+  endpoint: string;
+  plugins_url: string;
+}
+/** One-click ChatGPT setup: turns the MCP server on (persisted opt-in)
+ *  and returns the live endpoint. ChatGPT has no local config file to
+ *  write and no registration deep link, so the dialog still needs the
+ *  user to paste the details into Add → Connect to a custom MCP — this
+ *  only does the part Titer can do. */
+export const mcpConnectChatGpt = () => invoke<McpChatGptConnect>("mcp_connect_chatgpt");
+/** Opens ChatGPT's Plugins page — in the ChatGPT app when installed,
+ *  else in the default browser. Returns where it opened. */
+export const mcpOpenChatGpt = () => invoke<{ opened_in: "app" | "browser" }>("mcp_open_chatgpt");
 /** The local bearer token, for Settings to show (never for an agent). */
 export const mcpToken = () => invoke<string>("mcp_token");
 /** Rotates the token; only while the server is stopped. */
@@ -784,8 +805,7 @@ export async function onEngineBootStatus(handler: (status: EngineBootStatus) => 
  *  its unsaved changes (the dot in the close button), and whether it is blank. */
 export function setDocument(title: string, path: string | null, edited: boolean, blank: boolean) {
   if (!isNative) return;
-  void win().setTitle(title);
-  void invoke("set_document", { path, edited, blank });
+  void invoke("set_document", { title, path, edited, blank });
 }
 
 /** Recent projects (newest first), also listed by macOS in the Dock icon's menu. */
@@ -955,6 +975,18 @@ export class TauriAiTransport implements AiChatTransport {
     return invoke<void>("ai_disconnect_hosted", { provider });
   }
 
+  async listThreads(projectKey: string, provider: AiProviderId): Promise<AiChatThread[]> {
+    return invoke<AiChatThread[]>("ai_chat_list_threads", { projectKey, provider });
+  }
+
+  async saveThread(thread: AiChatThread): Promise<void> {
+    await invoke<boolean>("ai_chat_save_thread", { thread });
+  }
+
+  async deleteThread(id: string): Promise<void> {
+    await invoke<boolean>("ai_chat_delete_thread", { id });
+  }
+
   async chat(
     provider: AiProviderId,
     model: string,
@@ -962,6 +994,7 @@ export class TauriAiTransport implements AiChatTransport {
     events: ChatEvents,
     allowHosted = false,
     endpoint?: string,
+    effort?: AiChatEffort,
   ): Promise<ChatHandle> {
     const requestId = crypto.randomUUID();
     const channel = new Channel<{
@@ -993,6 +1026,7 @@ export class TauriAiTransport implements AiChatTransport {
       messages,
       allowHosted,
       endpoint: endpoint ?? null,
+      effort: effort ?? null,
       onEvent: channel,
     });
     return {
@@ -1384,12 +1418,84 @@ export function onOpenInTab(handler: (opening: Opening) => void) {
 
 export type MenuItems = NonNullable<MenuOptions["items"]>;
 
-// Menus made here live in the shell until closed, even once replaced: each one is
-// closed when it's done with, or they would pile up until Titer quits.
-let menuBar: (Menu | Submenu)[] = [];
-// One menu bar is installed at a time, in the order asked: an earlier one, slower to
-// build, never ends up over a later one.
-let installing: Promise<void> = Promise.resolve();
+// The menu bar is made once, then changed in place: macOS redraws it, a flash across the
+// screen, only when the menus themselves are replaced, as when another window (or the
+// engine) set its own, which it tells every window. A menu whose items keep their kinds
+// and order gets its items' words, states and shortcuts set one by one; one whose items
+// changed gets them anew. An item's action is found by its place at the moment it is
+// chosen, so it is always the latest.
+type Spec = {
+  text?: string;
+  item?: unknown;
+  items?: Spec[];
+  action?: () => void;
+  enabled?: boolean;
+  checked?: boolean;
+  accelerator?: string;
+};
+type Live = { menu: Menu; specs: Spec[]; shown: boolean };
+let live: Live | null = null;
+const MENU_BAR = "menu-bar";
+if (isNative)
+  void listen<string>(MENU_BAR, ({ payload }) => {
+    if (live && payload !== win().label) live.shown = false;
+  });
+const actions = new Map<string, () => void>();
+// One menu bar is set at a time, in the order asked: an earlier one, slower, never ends up
+// over a later one. Context menus wait their turn too: while one is open Tauri holds its
+// menus' lock, so a menu bar changed then would wait on it forever (Helix hung).
+let menuWork: Promise<void> = Promise.resolve();
+const inTurn = (work: () => Promise<void>) => (menuWork = menuWork.then(work, work));
+
+/** What can't change in place: its kind, its predefined item, its items' shapes. */
+const shape = (s: Spec): string =>
+  s.item !== undefined
+    ? `item ${JSON.stringify(s.item)} ${s.text ?? ""}`
+    : s.items
+      ? `menu(${s.items.map(shape).join(",")})`
+      : s.checked === undefined
+        ? "text"
+        : "check";
+const sameShapes = (a: Spec[], b: Spec[]) => a.length === b.length && a.every((s, i) => shape(s) === shape(b[i]));
+
+/** `items` as made, their actions found at `path` when chosen. */
+const routed = (items: Spec[], path: string): Spec[] =>
+  items.map((s, i) => {
+    const at = `${path}/${i}`;
+    if (s.items) return { ...s, items: routed(s.items, at) };
+    return s.action ? { ...s, action: () => actions.get(at)?.() } : s;
+  });
+function keepActions(items: Spec[], path: string) {
+  items.forEach((s, i) => {
+    if (s.items) keepActions(s.items, `${path}/${i}`);
+    else if (s.action) actions.set(`${path}/${i}`, s.action);
+  });
+}
+
+/** Menu `menu`, showing `before`, made to show `after`. */
+async function update(menu: Menu | Submenu, before: Spec[], after: Spec[], path: string) {
+  if (!sameShapes(before, after)) {
+    for (const old of await menu.items()) {
+      await menu.remove(old);
+      void old.close();
+    }
+    return menu.append(routed(after, path) as never);
+  }
+  const items = await menu.items();
+  for (const [i, s] of after.entries()) {
+    const was = before[i];
+    const item = items[i] as Submenu & CheckMenuItem;
+    if (s.item !== undefined) continue;
+    if (s.text !== was.text) await item.setText(s.text ?? "");
+    if ((s.enabled ?? true) !== (was.enabled ?? true)) await item.setEnabled(s.enabled ?? true);
+    if (s.items) await update(item, was.items!, s.items, `${path}/${i}`);
+    else {
+      if (s.checked !== undefined && s.checked !== was.checked) await item.setChecked(s.checked);
+      if (s.accelerator !== was.accelerator) await item.setAccelerator(s.accelerator ?? null);
+    }
+  }
+}
+
 
 /** One open project window, for the Window menu's list (seq 299). */
 export type OpenProjectWindow = {
@@ -1455,7 +1561,9 @@ export function includeAppWindowList(isMacOs: boolean): boolean {
 /** Installs the app's menu bar: `menus`, then Window (Minimize / Maximize /
  *  BringAllToFront, plus the open-project list from seq 299 — on Linux and
  *  Windows only; on macOS the list is AppKit's, seq 396) and Help, which
- *  macOS fills with its menu search. */
+ *  macOS fills with its menu search. The bar is made once, then changed in
+ *  place where its items keep their kinds and order (see `update`), so macOS
+ *  doesn't redraw it — a flash across the screen — on every install. */
 export function installMenuBar(menus: MenuItems, windowItems: MenuItems, helpItems: MenuItems): Promise<void> {
   if (!isNative) return Promise.resolve();
   const install = async () => {
@@ -1467,23 +1575,36 @@ export function installMenuBar(menus: MenuItems, windowItems: MenuItems, helpIte
     // its own working list anyway — building the app's too would duplicate
     // every project and leave dead entries in the menu.
     const open = includeAppWindowList(isMac) ? await openProjectWindows() : [];
-    const windows = await Submenu.new({
-      text: "Window",
-      items: [
-        ...windowItems,
-        ...windowMenuItems(open, (label) => void WebviewWindow.getByLabel(label).then((w) => w?.setFocus())),
-      ],
-    });
-    const help = await Submenu.new({ text: "Help", items: helpItems });
-    const menu = await Menu.new({ items: [...menus, windows, help] });
+    const specs: Spec[] = [
+      ...(menus as Spec[]),
+      {
+        text: "Window",
+        items: [
+          ...(windowItems as Spec[]),
+          ...(windowMenuItems(open, (label) => void WebviewWindow.getByLabel(label).then((w) => w?.setFocus())) as Spec[]),
+        ],
+      },
+      { text: "Help", items: helpItems as Spec[] },
+    ];
+    actions.clear();
+    keepActions(specs, "");
+    const titles = (all: Spec[]) => all.map((s) => s.text).join("\n");
+    if (live?.shown && titles(live.specs) === titles(specs)) {
+      const menus = await live.menu.items();
+      for (const [i, s] of specs.entries()) await update(menus[i] as Submenu, live.specs[i].items!, s.items!, `/${i}`);
+      live.specs = specs;
+      return;
+    }
+    const menu = await Menu.new({ items: routed(specs, "") as never });
     await menu.setAsAppMenu();
+    const [windows, help] = (await menu.items()).slice(-2) as Submenu[];
     await windows.setAsWindowsMenuForNSApp();
     await help.setAsHelpMenuForNSApp();
-    const replaced = menuBar;
-    menuBar = [menu, windows, help];
-    for (const old of replaced) void old.close();
+    void live?.menu.close();
+    live = { menu, specs, shown: true };
+    void emit(MENU_BAR, win().label);
   };
-  return (installing = installing.then(install, install));
+  return inTurn(install);
 }
 
 /** A menu item's picture: RGBA pixels, shown 18 points high (36 pixels on Retina). */
@@ -1538,12 +1659,14 @@ export async function popupMenu(items: PopupItem[], event?: { clientX: number; c
       }),
     ) as Promise<MenuItems>;
   };
-  const menu = await Menu.new({ items: await withImages(items) });
-  if (event) {
-    const x = Math.min(Math.max(event.clientX, 0), window.innerWidth - 1);
-    const y = Math.min(Math.max(event.clientY, 0), window.innerHeight - 1);
-    await menu.popup(new LogicalPosition(x, y), getCurrentWindow());
-  } else await menu.popup();
-  await menu.close();
-  for (const image of images) void image.close();
+  return inTurn(async () => {
+    const menu = await Menu.new({ items: await withImages(items) });
+    if (event) {
+      const x = Math.min(Math.max(event.clientX, 0), window.innerWidth - 1);
+      const y = Math.min(Math.max(event.clientY, 0), window.innerHeight - 1);
+      await menu.popup(new LogicalPosition(x, y), getCurrentWindow());
+    } else await menu.popup();
+    await menu.close();
+    for (const image of images) void image.close();
+  });
 }

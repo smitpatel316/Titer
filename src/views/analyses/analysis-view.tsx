@@ -155,12 +155,12 @@ export function AnalysisView({ node }: { node: ProjectNode }) {
   return (
     <WithInspector
       title={node.name}
-      tag={
-        (node.pluginAnalysisId
+      tags={[
+        node.pluginAnalysisId
           ? (resolveAnalysis(node.pluginAnalysisId)?.label ?? node.pluginAnalysisId)
-          : titleCase(ANALYSES[node.analysisType!].kind?.(node.analysisParams) ?? ANALYSES[node.analysisType!].label)) +
-        (node.frozen ? " · Frozen" : node.orphaned ? " · Orphaned" : "")
-      }
+          : titleCase(ANALYSES[node.analysisType!].kind?.(node.analysisParams) ?? ANALYSES[node.analysisType!].label),
+        ...(node.frozen ? ["Frozen"] : node.orphaned ? ["Orphaned"] : []),
+      ]}
       node={node}
       actions={
         <>

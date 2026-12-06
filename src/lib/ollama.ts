@@ -12,7 +12,8 @@
 // any unverifiable model all block Send. There is deliberately no
 // consent-checkbox fallback — the brief forbids it.
 
-import type { AiProviderId, HostedAiProviderId } from "./ai-providers";
+import type { AiChatEffort, AiProviderId, HostedAiProviderId } from "./ai-providers";
+import type { AiChatThread } from "./ai-chat-threads";
 
 /** Earliest Ollama release verified to expose `GET /api/status` with the
  *  `cloud.disabled` field: 0.35.1, measured against a real server (Oct
@@ -24,6 +25,12 @@ export const OLLAMA_MIN_VERSION = "0.35.1";
 /** Where the chosen model is remembered: local UI preference only, never
  *  in a project file. */
 export const AI_CHAT_MODEL_PREF_KEY = "titer.ai-chat.model";
+
+/** Where effort choices are remembered: a JSON map of
+ *  `"<provider>::<model>"` to `"low" | "medium" | "high"`, local UI
+ *  preference only, never in a project file. One entry per (provider,
+ *  model) — switching models restores each model's own level. */
+export const AI_CHAT_EFFORT_PREF_KEY = "titer.ai-chat.effort";
 
 export interface OllamaStatus {
   version: string;
@@ -120,6 +127,15 @@ export interface AiChatTransport {
   setHostedConsent(allowed: boolean): Promise<void>;
   setHostedModel(model: string | null): Promise<void>;
   disconnectHosted(provider: HostedAiProviderId): Promise<void>;
+  /** Message history (history lane): threads persist in the app-data
+   *  dir via the backend. `listThreads` returns the threads for one
+   *  project + provider, newest first; `saveThread` upserts one thread
+   *  (a thread with no messages is never saved); `deleteThread`
+   *  removes it. Storage is best-effort: a failed save must not break
+   *  chat, and a failed list reads as "no history". */
+  listThreads(projectKey: string, provider: AiProviderId): Promise<AiChatThread[]>;
+  saveThread(thread: AiChatThread): Promise<void>;
+  deleteThread(id: string): Promise<void>;
   chat(
     provider: AiProviderId,
     model: string,
@@ -127,6 +143,9 @@ export interface AiChatTransport {
     events: ChatEvents,
     allowHosted?: boolean,
     endpoint?: string,
+    /** Sent only when the model offers an effort level; undefined
+     *  otherwise, so a non-reasoning model never sees the parameter. */
+    effort?: AiChatEffort,
   ): Promise<ChatHandle>;
 }
 

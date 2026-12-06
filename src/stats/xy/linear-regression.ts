@@ -2,28 +2,52 @@
 // table's X, or two variables of a Multiple Variables table (`x`, `y`). Optionally forces the line through the origin (intercept = 0);
 // reports 95% confidence intervals for the slope and intercept alongside the fit, plus
 // their standard errors, the X-intercept with its Fieller 95% CI, the residual SD (Sy.x),
-// and the F test for slope ≠ 0 (TITER-601).
+// and the F test for slope ≠ 0 (TITER-601); on a table of summaries, of the means
+// weighted by their N, the scatter around them added, which gives the values' line.
 import type { AnalysisOutcome, Column, FitRow, LinearRegressionParams, NonlinearWeightScheme, StatRow } from "../types";
-import { describe, identical, pRow, rVec, type ColumnTestSpec, type Group } from "../column/base";
+import { describe, identical, outcomeOf, pRow, rBool, rVec, type ColumnTestSpec, type Group } from "../column/base";
 import { evalNamedVector } from "../webr";
-import { pairUp, splitXY, xyDataSetAt, xyPoints, xyProblem } from "../../lib/dataset";
+import { pairUp, splitXY, xyDataSetAt, xyPoints, xyProblem, type DataSet } from "../../lib/dataset";
+import { describePoints, describeXY, rWeights, weightsOf, type Weights } from "./summaries";
 import { lineEquation } from "../../lib/format";
 
 const DEFAULTS: LinearRegressionParams = { forceOrigin: false };
 
-/** What X and Y lack for a line, or nothing. Exported for "compare-slopes",
- *  whose every set must make a line before the lines can be compared. */
-export function lineProblem(x: Group, y: Group, origin: boolean): string | undefined {
+/** R: `line(x, y, origin, w, e)`, the least-squares line and its 95% CIs; on a table of
+ *  summaries, of the means weighted by their N (`w`), the scatter around them added (`e`:
+ *  xy/summaries.ts), which gives the values' line. X and Y are centered first (the same line,
+ *  its intercept then taken back to X = 0 with its exact SE: the centered intercept and the
+ *  slope are uncorrelated), so values far from 0 for their spread (dates in seconds,
+ *  1000000000000.4…) lose no precision in lm's QR. r is Pearson's, from the same sums. The
+ *  vector also carries the spec's richer results (TITER-601): the slope and intercept SEs,
+ *  the residual SD, the F test for slope ≠ 0, and the X-intercept with its Fieller 95% CI
+ *  (b and the slope are correlated, Cov = −mx·Var(slope)). */
+export const R_LINE = `line<-function(x,y,origin,w=rep(1,length(y)),e=c(0,0)){
+if(origin){m<-lm(y~x+0,weights=w);ty<-sum(w*y^2)+e[1]}else{mx<-sum(w*x)/sum(w);my<-sum(w*y)/sum(w);m<-lm(I(y-my)~I(x-mx),weights=w);ty<-sum(w*(y-my)^2)+e[1]}
+ss<-deviance(m)+e[1];df<-df.residual(m)+e[2];V<-summary(m)$cov.unscaled*ss/df;q<-qt(0.975,df);cf<-coef(m);k<-length(cf)
+a<-cf[[k]];sa<-sqrt(V[k,k]);v<-c(slope=a,slopeSe=sa,slo=a-q*sa,shi=a+q*sa,b=0,blo=NA,bhi=NA,r=NA,r2=1-ss/ty,p=2*pt(-abs(a/sa),df),n=sum(w),residSd=sqrt(ss/df),fStat=(a/sa)^2,fDf=df,fP=2*pt(-abs(a/sa),df),xIntercept=0)
+if(!origin){b<-cf[[1]]+my-a*mx;sb<-sqrt(V[1,1]+mx^2*V[2,2]);v[c("b","blo","bhi","interceptSe")]<-c(b,b-q*sb,b+q*sb,sb)
+va<-V[2,2];vb<-sb^2;cv<--mx*va;xi<-if(a==0)NA else -b/a;fA<-a^2-q^2*va;fB<-2*(a*b-q^2*cv);fC<-b^2-q^2*vb;fD<-fB^2-4*fA*fC
+v[c("xIntercept","xInterceptCiLo","xInterceptCiHi")]<-c(xi,if(fA>0&&fD>=0)(-fB-sqrt(fD))/(2*fA) else NA,if(fA>0&&fD>=0)(-fB+sqrt(fD))/(2*fA) else NA)
+v[["r"]]<-sum(w*(x-mx)*(y-my))/sqrt(sum(w*(x-mx)^2)*ty)};v}`;
+
+/** What X and Y lack for a line, or nothing (`weights`: Y's means'; their values may vary
+ *  around equal means). Exported for "compare-slopes", whose every set must make a line
+ *  before the lines can be compared. */
+export function lineProblem(x: Group, y: Group, origin: boolean, weights?: Weights): string | undefined {
   const need = origin ? 2 : 3;
-  if (y.values.length < need) return `“${y.name}” needs at least ${need} points to be regressed on X.`;
+  const count = weights ? weights.w.reduce((a, b) => a + b, 0) : y.values.length;
+  if (count < need) return `“${y.name}” needs at least ${need} ${weights ? "values" : "points"} to be regressed on X.`;
+  const scatter = (weights?.e[0] ?? 0) > 0;
   // Through the origin, a line needs one X other than 0; else, two different Xs and a Y that changes.
   if (origin) {
     if (x.values.every((v) => v === 0)) return `“${x.name}” holds only 0s: a line through the origin needs another X.`;
-    if (y.values.every((v) => v === 0)) return `“${y.name}” holds only 0s: there is nothing to regress on “${x.name}”.`;
+    if (y.values.every((v) => v === 0) && !scatter)
+      return `“${y.name}” holds only 0s: there is nothing to regress on “${x.name}”.`;
     return undefined;
   }
   if (identical(x.values)) return `“${x.name}”'s values are all identical: a line needs X values that differ.`;
-  if (identical(y.values))
+  if (identical(y.values) && !scatter)
     return `“${y.name}”'s values are all identical: there is no change in it to regress on “${x.name}”.`;
 }
 
@@ -75,6 +99,15 @@ export function pickXY(columns: Column[], params: LinearRegressionParams | undef
       ]
     : [];
 }
+
+/** R regressing `y` on `x` (on a table of summaries, their means weighted: `weights`), ending
+ *  in the spec's named results — the same rich set the values path returns (TITER-601). */
+const lineCode = (x: number[], y: number[], origin: boolean, weights?: Weights) =>
+  `${R_LINE};v<-line(${rVec(x)},${rVec(y)},${rBool(origin)}${rWeights(weights)});` +
+  `c(slope=v[["slope"]],slopeSe=v[["slopeSe"]],intercept=v[["b"]],interceptSe=v[["interceptSe"]],r=v[["r"]],r2=v[["r2"]],p=v[["p"]],` +
+  `slopeCiLo=v[["slo"]],slopeCiHi=v[["shi"]],interceptCiLo=v[["blo"]],interceptCiHi=v[["bhi"]],` +
+  `xIntercept=v[["xIntercept"]],xInterceptCiLo=v[["xInterceptCiLo"]],xInterceptCiHi=v[["xInterceptCiHi"]],` +
+  `residSd=v[["residSd"]],fStat=v[["fStat"]],fDf=v[["fDf"]],fP=v[["fP"]])`;
 
 export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
   testType: "linear-regression",
@@ -224,26 +257,65 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
     v.slope == null ? undefined : lineEquation(v.slope, (params ?? DEFAULTS).forceOrigin ? 0 : v.intercept),
 };
 
+/** An XY table's X and the Y data sets named, each one's points (and their weights, on a
+ *  table of summaries); else what one lacks for a line. */
+function lines(columns: Column[], names: (string | undefined)[], origin: boolean) {
+  const { x, ys } = splitXY(columns);
+  const sets = names.map((name) => (name === undefined ? ys[0] : ys.find((s) => s.name === name)));
+  const lacking = sets.findIndex((s) => !s);
+  if (!x || lacking >= 0) return xyProblem(columns, names[Math.max(0, lacking)])!;
+  const fits = [];
+  for (const set of sets as DataSet[]) {
+    const points = xyPoints(x, set);
+    const weights = weightsOf(set, x, points.rows);
+    if (typeof weights === "string") return weights;
+    const problem = lineProblem(
+      { name: x.name, values: points.x },
+      { name: set.name, values: points.y },
+      origin,
+      weights,
+    );
+    if (problem) return problem;
+    fits.push({ set, points, weights });
+  }
+  return { x, fits };
+}
+
+/** One Y data set of an XY table of summaries regressed on X: what the spec gives on values. */
+export async function runLineOfSummaries(
+  columns: Column[],
+  params: LinearRegressionParams | undefined,
+): Promise<AnalysisOutcome> {
+  const origin = (params ?? DEFAULTS).forceOrigin;
+  const read = lines(columns, [params?.y], origin);
+  if (typeof read === "string") return { error: read };
+  const { set, points, weights } = read.fits[0];
+  const groups = [
+    { name: read.x.name, values: points.x },
+    { name: set.name, values: points.y },
+  ];
+  const v = await evalNamedVector(lineCode(points.x, points.y, origin, weights));
+  const described = await describePoints(read.x, points.x, set, points.rows, weights!);
+  return outcomeOf(linearRegressionSpec, params, groups, columns, v, { groups: described, diff: () => null }, []);
+}
+
 /** Several Y data sets of an XY table, each regressed on X on its own (each replicate a
- *  point): their best-fit values side by side, every number R's. */
+ *  point, or each mean weighted by its N): their best-fit values side by side, every number R's. */
 export async function runLinearRegressions(
   columns: Column[],
   params: LinearRegressionParams & { ys: string[] },
 ): Promise<AnalysisOutcome> {
-  const { x, ys } = splitXY(columns);
-  const sets = params.ys.map((name) => ys.find((s) => s.name === name));
-  const lacking = params.ys.find((_, i) => !sets[i]);
-  if (!x || lacking !== undefined) return { error: xyProblem(columns, lacking)! };
-  const points = sets.map((s) => xyPoints(x, s!));
   const origin = params.forceOrigin;
-  for (const [i, p] of points.entries()) {
-    const problem = lineProblem({ name: x.name, values: p.x }, { name: sets[i]!.name, values: p.y }, origin);
-    if (problem) return { error: problem };
-  }
   // The multi-Y path never passes through the spec's check(), so weight
   // validity is checked here, per set on the paired points — the same
   // rules as the single-Y check, naming the set that fails them.
   const weights = params.weights ?? "none";
+  const summaries = columns.some((c) => c.spread);
+  if (summaries && weights !== "none")
+    return {
+      error:
+        "Weighting by 1/Y, 1/Y², 1/X or 1/X² doesn't combine with a table of summaries: each mean is already weighted by its N.",
+    };
   if ((weights as string) === "1/sd2")
     return {
       error:
@@ -254,9 +326,12 @@ export async function runLinearRegressions(
       error:
         "Weighting by 1/Y^K needs the exponent K, which linear regression doesn't fit — use nonlinear regression with the same weighting.",
     };
+  const read = lines(columns, params.ys, origin);
+  if (typeof read === "string") return { error: read };
+  const { x, fits } = read;
   if (weights !== "none") {
-    for (let i = 0; i < sets.length; i++) {
-      const p = points[i];
+    for (let i = 0; i < fits.length; i++) {
+      const p = fits[i].points;
       const bad =
         (weights === "1/y" && p.y.some((v) => v <= 0)) ||
         (weights === "1/y2" && p.y.some((v) => v === 0)) ||
@@ -271,13 +346,15 @@ export async function runLinearRegressions(
             : weights === "1/x"
               ? "Weighting by 1/X needs all X > 0 — some fitted X are ≤ 0."
               : "Weighting by 1/X² needs X ≠ 0 — some fitted X are 0.";
-      return { error: `“${sets[i]!.name}”: ${need}` };
+      return { error: `“${fits[i].set.name}”: ${need}` };
     }
   }
   // Weights are per set: 1/Y and 1/Y² read that set's own Y (1/X and 1/X²
   // read the shared X), so the w vector is built inside each set's R code.
   // Each set's fit is centered (or scaled, through the origin) exactly as
   // the single-Y rCode above — same weighted means, same back-transform.
+  // On a table of summaries, instead, each set's means are regressed
+  // weighted by their N with the scatter around them added (`R_LINE`).
   const wAssign = weights === "none" ? "" : `w<-${WEIGHT_R[weights]};`;
   const wArg = weights === "none" ? "" : ",weights=w";
   const meanOf = (v: string) => (weights === "none" ? `mean(${v})` : `weighted.mean(${v},w)`);
@@ -298,8 +375,17 @@ export async function runLinearRegressions(
     );
   };
   const v = await evalNamedVector(
-    points.map(fitCode).join(";") + `;c(${points.map((_, i) => `setNames(v${i},paste0(names(v${i}),"_${i}"))`).join(",")})`,
+    (summaries
+      ? `${R_LINE};` +
+        fits
+          .map(
+            ({ points: p, weights: w }, i) => `v${i}<-line(${rVec(p.x)},${rVec(p.y)},${rBool(origin)}${rWeights(w)})`,
+          )
+          .join(";")
+      : fits.map((f, i) => fitCode(f.points, i)).join(";")) +
+      `;c(${fits.map((_, i) => `setNames(v${i},paste0(names(v${i}),"_${i}"))`).join(",")})`,
   );
+  const sets = fits.map((f) => f.set);
   const of = (key: string) => sets.map((_, i) => v[`${key}_${i}`] ?? null);
   const range = (lo: string, hi: string) =>
     sets.map((_, i): [number | null, number | null] => [v[`${lo}_${i}`] ?? null, v[`${hi}_${i}`] ?? null]);
@@ -319,9 +405,11 @@ export async function runLinearRegressions(
     testType: "linear-regression",
     subtitle: origin ? "Simple linear regression (through origin)" : "Simple linear regression",
     stats: [],
-    fit: { sets: sets.map((s) => s!.name), rows },
-    groups: (await describe([x, ...sets.map((s) => ({ name: s!.name, values: s!.columns.flatMap((c) => c.values) }))]))
-      .groups,
+    fit: { sets: sets.map((s) => s.name), rows },
+    groups: summaries
+      ? await describeXY(x, sets)
+      : (await describe([x, ...sets.map((s) => ({ name: s.name, values: s.columns.flatMap((c) => c.values) }))]))
+          .groups,
     notes:
       `Ordinary least-squares linear regression of each Y data set on “${x.name}”, each on its own` +
       `${origin ? ", forced through the origin" : ""}. ` +

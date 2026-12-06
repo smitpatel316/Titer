@@ -3,7 +3,8 @@
 // write PNG/JPEG/SVG, so a script's ExportTIF/ExportBMP encodes here from
 // the RGBA pixels a canvas read back (see script-graph-export.ts).
 
-import { quantizeRgbToPalette } from "./raster-export";
+import { quantizeRgbToPalette, paletteToColorMap } from "./raster-export";
+import { SOFTWARE } from "./image-stamp";
 
 export type TiffMode = "rgbhi" | "rgblow" | "gray" | "mono";
 
@@ -102,6 +103,7 @@ export function encodeTiff(
     { tag: 283, type: 5, count: 1, value: [dpi, 1] }, // YResolution
     { tag: 284, type: 3, count: 1, value: 1 }, // chunky
     { tag: 296, type: 3, count: 1, value: 2 }, // inch
+    { tag: 305, type: 2, count: SOFTWARE.length + 1, value: [...SOFTWARE].map((c) => c.charCodeAt(0)) }, // Software, ASCII
   ];
   if (clear && mode === "rgbhi") entries.push({ tag: 338, type: 3, count: 1, value: 1 }); // unassociated alpha
   if (indexed)
@@ -109,7 +111,7 @@ export function encodeTiff(
       tag: 320,
       type: 3,
       count: 768,
-      value: [...indexed.palette].map((v) => v * 257), // ColorMap: 256 RGB entries, 16-bit each
+      value: paletteToColorMap(indexed.palette), // ColorMap: 256 RGB entries, 16-bit each, planar (reds, greens, blues)
     });
   entries.sort((a, b) => a.tag - b.tag);
   const typeSize = (t: number) => ({ 1: 1, 2: 1, 3: 2, 4: 4, 5: 8 })[t] ?? 1;
@@ -134,7 +136,10 @@ export function encodeTiff(
   out.set(u16(entries.length), ifdOffset);
   const writeValue = (at: number, e: (typeof placed)[number]) => {
     const v = e.value;
-    if (e.type === 3) {
+    if (e.type === 2) {
+      const bytes = [...(v as number[]), 0];
+      bytes.forEach((b, i) => (out[at + i] = b));
+    } else if (e.type === 3) {
       const list = Array.isArray(v) ? v : [v];
       list.forEach((n, i) => out.set(u16(n as number), at + i * 2));
     } else if (e.type === 4) {

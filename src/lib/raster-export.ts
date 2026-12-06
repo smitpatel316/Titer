@@ -6,6 +6,7 @@
 // composited onto white (the same rule as JPEG); no transparency, no CMYK.
 import { deflate, inflate } from "pako";
 import { assemblePdf, rgbToCmyk, type ColorMode, type PdfPageFragment } from "./vector-export";
+import { SOFTWARE } from "./image-stamp";
 
 export type RgbaImage = { width: number; height: number; rgba: Uint8Array };
 
@@ -272,7 +273,18 @@ export function quantizeRgbToPalette(rgb: Uint8Array): { palette: Uint8Array; in
   return { palette, indices };
 }
 
-/** RGBA composited onto white, as RGB — the JPEG rule, shared by PDF/TIFF. */
+/** An interleaved 256-entry RGB palette as a TIFF ColorMap: the TIFF
+ *  spec (6.0 §8, tag 320) lays the map out planar — all 256 reds, then
+ *  greens, then blues — NOT in palette order. Writing it interleaved
+ *  (the old code) made every real reader show wrong colours while the
+ *  in-memory re-expansion stayed green (seq 216 remainder, round 2:
+ *  PIL read red/green/blue/white as red/black/black/black). */
+export function paletteToColorMap(palette: Uint8Array): number[] {
+  const out: number[] = [];
+  for (let c = 0; c < 3; c++)
+    for (let i = 0; i < 256; i++) out.push(palette[i * 3 + c]! * 257);
+  return out;
+}
 export function compositeOnWhite({ width, height, rgba }: RgbaImage): Uint8Array {
   const rgb = new Uint8Array(width * height * 3);
   for (let i = 0; i < width * height; i++) {
@@ -366,12 +378,15 @@ export function tiffEncode(
             ? palette!.indices
             : rgb;
   const strip = packBits(data);
-  const tagCount = indexed ? 13 : 12;
+  const software = [...SOFTWARE].map((c) => c.charCodeAt(0));
+  software.push(0); // ASCII, NUL-terminated
+  const tagCount = indexed ? 14 : 13;
   const bitsOffset = 8 + 2 + 12 * tagCount + 4; // header + IFD count + entries + next-IFD
   const xResOffset = bitsOffset + 8; // BitsPerSample needs 2 bytes/sample (4 max)
   const yResOffset = xResOffset + 8;
   const cmapOffset = yResOffset + 8; // ColorMap: 768 SHORTs, 16-bit each
-  const stripOffset = indexed ? cmapOffset + 1536 : yResOffset + 8;
+  const softwareOffset = indexed ? cmapOffset + 1536 : yResOffset + 8;
+  const stripOffset = softwareOffset + software.length;
   const total = stripOffset + strip.length;
   const out = new Uint8Array(total);
   const view = new DataView(out.buffer);
@@ -396,6 +411,7 @@ export function tiffEncode(
     [282, 5, 1, xResOffset], // XResolution
     [283, 5, 1, yResOffset], // YResolution
     [296, 3, 1, 2], // ResolutionUnit: inch
+    [305, 2, software.length, softwareOffset], // Software, ASCII
   ];
   if (indexed) tags.push([320, 3, 768, cmapOffset]); // ColorMap: 256 RGB entries, 16-bit each
   tags.forEach(([tag, type, count, value], i) => {
@@ -417,7 +433,11 @@ export function tiffEncode(
   set32(xResOffset + 4, 1);
   set32(yResOffset, dpi);
   set32(yResOffset + 4, 1);
-  if (indexed) for (let e = 0; e < 768; e++) set16(cmapOffset + e * 2, palette!.palette[e]! * 257);
+  if (indexed) {
+    const cmap = paletteToColorMap(palette!.palette);
+    for (let e = 0; e < 768; e++) set16(cmapOffset + e * 2, cmap[e]!);
+  }
+  out.set(software, softwareOffset);
   out.set(strip, stripOffset);
   return out;
 }

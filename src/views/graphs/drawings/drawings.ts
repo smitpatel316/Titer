@@ -7,7 +7,7 @@ import type { Drawing, GraphOptions } from "../../../store/types";
 import { addToLayout, type GraphFigure } from "..";
 import { withOpacity } from "../../../lib/palettes";
 import { placed } from "../../../lib/format";
-import { FONT, INK } from "../plot-helpers";
+import { graphFontFamily, INK } from "../plot-helpers";
 
 
 /** Which of the plot's axes, as drawn, are on a log scale. */
@@ -35,14 +35,14 @@ export function drawingParts(
 ): { shapes: unknown[]; annotations: unknown[] } {
   const ax = (v: number) => (log.x ? Math.log10(v) : v);
   const ay = (v: number) => (log.y ? Math.log10(v) : v);
-  const font = (d: Drawing) => ({ family: FONT, size: d.fontSize ?? fontSize, color: d.textColor ?? d.color ?? INK });
+  const font = (d: Drawing) => ({ family: graphFontFamily(), size: d.fontSize ?? fontSize, color: d.textColor ?? d.color ?? INK });
   const line = (d: Drawing) => ({ color: d.color ?? INK, width: d.width, dash: d.dash });
   const label = (d: Drawing) => (d.text ? { label: { text: d.text, font: font(d) } } : {});
   const shapes: unknown[] = [];
   const annotations: unknown[] = [];
   drawings.forEach((d, i) => {
     const name = drawingName(first + i);
-    const at = { xref: "x", yref: "y", name, layer: "above" };
+    const at = { xref: "x", yref: "y", name, layer: d.behind ? "below" : "above" };
     const corners = { x0: d.x0, y0: d.y0, x1: d.x1, y1: d.y1 };
     switch (d.kind) {
       case "line":
@@ -161,15 +161,16 @@ export function previewUpdate(
 /** A place on the plot area, in its px; and the conversions from values of the axes to px
  *  and back, which the view gives (Plotly knows them once it has drawn). */
 export type Px = { x: number; y: number };
-export type ToPx = (x: number, y: number) => Px;
-export type FromPx = (p: Px) => { x: number; y: number };
+type ToPx = (x: number, y: number) => Px;
+type FromPx = (p: Px) => { x: number; y: number };
 
 /** How near a line a press picks it, in px. */
 const NEAR = 6;
 
 /** The drawing a press at `at` picks, the last drawn first: inside a rectangle or an
- *  ellipse, near a line or an arrow, inside a text's box (`textBox`: its corners in px, as
- *  Plotly drew it). */
+ *  ellipse (near its outline when it is behind the data, whose points inside stay
+ *  pickable), near a line or an arrow, inside a text's box (`textBox`: its corners in px,
+ *  as Plotly drew it). */
 export function drawingAt(
   drawings: Drawing[],
   at: Px,
@@ -192,12 +193,12 @@ export function drawingAt(
       continue;
     }
     const [cx, cy] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
-    const [rx, ry] = [Math.abs(b.x - a.x) / 2 + NEAR, Math.abs(b.y - a.y) / 2 + NEAR];
-    const hit =
-      d.kind === "rect"
-        ? Math.abs(at.x - cx) <= rx && Math.abs(at.y - cy) <= ry
-        : ((at.x - cx) / rx) ** 2 + ((at.y - cy) / ry) ** 2 <= 1;
-    if (hit) return i;
+    const inside = (by: number) => {
+      const [rx, ry] = [Math.abs(b.x - a.x) / 2 + by, Math.abs(b.y - a.y) / 2 + by];
+      if (d.kind === "rect") return Math.abs(at.x - cx) <= rx && Math.abs(at.y - cy) <= ry;
+      return rx > 0 && ry > 0 && ((at.x - cx) / rx) ** 2 + ((at.y - cy) / ry) ** 2 <= 1;
+    };
+    if (inside(NEAR) && !(d.behind && inside(-NEAR))) return i;
   }
   return undefined;
 }

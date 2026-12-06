@@ -5,6 +5,7 @@
 // data asked, Undo, and the app's menus, recents and update check. `npm test` runs them.
 import { deepStrictEqual, ok, rejects, strictEqual, throws } from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -67,9 +68,15 @@ import {
   type HostedConnect,
   type HostedRestore,
 } from "../src/lib/ollama";
-import type { AiProviderId, HostedAiProviderId } from "../src/lib/ai-providers";
+import type { AiChatEffort, AiProviderId, HostedAiProviderId } from "../src/lib/ai-providers";
 import { checkProjectTabDuplicate, checkFileDuplicateToDisk, checkProjectTabCycling, checkAutomaticPrintHeader, checkClipboardOutputOptions } from "./parity-window";
 import { AiChatSession } from "../src/lib/ai-chat-session";
+import {
+  chatContextBytes,
+  MAX_CHAT_CONTEXT_BYTES,
+  threadTitleFor,
+  type AiChatThread,
+} from "../src/lib/ai-chat-threads";
 import { applyWand, wandExamples, wandReportMessage } from "../src/lib/wand";
 import {
   TEMPLATE_FOLDERS_KEY,
@@ -117,6 +124,7 @@ import {
   type TemplateInfo,
 } from "../src/lib/template";
 import { highlightStyle, searchProject } from "../src/lib/project-search";
+import { searchProject as searchAll } from "../src/lib/search";
 import {
   PANE_ORDER,
   PANE_RING_CLASS,
@@ -169,6 +177,7 @@ import { analyzedOf } from "../src/stats/report/analyzed";
 import { gamesHowellPairR } from "../src/stats/grouped/two-way-anova";
 import { checksOf } from "../src/stats/report/checks";
 import { conclusionOf } from "../src/stats/report/conclusion";
+import { GUIDANCE_QUESTIONS, recommendTests, type GuidanceAnswers } from "../src/lib/guidance";
 import { transformTable } from "../src/lib/transform";
 import {
   MAX_SERIES_VALUES,
@@ -229,6 +238,7 @@ import {
 import JSZip from "jszip";
 import {
   DEFAULT_GRAPH_OPTIONS,
+  DRAWING_FONT_SIZE,
   GRAPH_CHOICES,
   GRAPH_LIMITS,
   SAME_AS_FILL,
@@ -281,6 +291,7 @@ import {
   parseTSV,
   parseTiterCells,
   pasteNames,
+  pasteOverflowAdvice,
   pasteSpecialBlock,
   plainPasteBlock,
   permuteColumns,
@@ -338,7 +349,7 @@ import {
   withoutColors,
 } from "../src/lib/palettes";
 import { deletePalette, keepPalette, loadMyPalettes } from "../src/store/my-palettes";
-import { axisKind, GRAPHS, GRAPH_OPTIONS_BY_TABLE, graphSeriesDataset, newGraphOptions, plotColumns, type GraphFigure } from "../src/views/graphs";
+import { axisKind, GRAPHS, GRAPH_OPTIONS_BY_TABLE, graphGlyph, graphSeriesDataset, newGraphOptions, plotColumns, type GraphFigure } from "../src/views/graphs";
 import {
   drawingAt,
   drawingIndex,
@@ -352,6 +363,7 @@ import {
   previewUpdate,
   resized,
 } from "../src/views/graphs/drawings/drawings";
+import { drawingNames } from "../src/views/graphs/drawings-section";
 import { datasetColumns, isGrouped, isNested, levelsOf, nestedGroupsOf, readTable, seriesOf, setColumns, splitXY, xyPoints, xyProblem, type Column, type Dataset } from "../src/lib/dataset";
 import {
   convertXCell,
@@ -436,7 +448,7 @@ import {
 } from "../src/views/graphs/axis-breaks";
 import { runWorkflow, validateWorkflow, type Workflow, type WorkflowHost } from "../src/workflows";
 import { checkNormality } from "../src/views/analyses/normality-check";
-import { addNote, applyDateAxis, applyNumberFormats, axesRangeInputs, baseLayout, centers, curveXs, errorOf, errors, fitLabels, groupedBarLayout, groupedScatterLayout, hasTableXAxis, heatmapLayout, jitter, labelOnAxes, legendRightMargin, legendWidthPx, logScaleOffered, movedText, numberTickformat, paintOf, perRowStats, perRowSummaryStats, rowValues, scatterOffsets, summaryErrorAt, summaryMeanColumn, textWidth, unlinkedAnalysisNote, vectorTraces, visibleOutline, whiskerBounds, withCaps, xErrorColumn, xyDrawn, xyLayout, rightYAxis } from "../src/views/graphs/plot-helpers";
+import { addNote, applyDateAxis, applyNumberFormats, axesRangeInputs, baseLayout, centers, curveXs, errorOf, errors, fitLabels, groupedBarLayout, groupedScatterLayout, hasTableXAxis, heatmapLayout, jitter, labelOnAxes, legendRightMargin, legendWidthPx, logScaleOffered, movedText, numberTickformat, paintOf, perRowStats, perRowSummaryStats, rowValues, scatterOffsets, sideBySide, summaryErrorAt, summaryMeanColumn, textWidth, unlinkedAnalysisNote, titleOf, vectorTraces, visibleOutline, whiskerBounds, withCaps, withTitle, xErrorColumn, xyDrawn, xyLayout, rightYAxis } from "../src/views/graphs/plot-helpers";
 import {
   drawnKeys,
   drawnStyle,
@@ -478,6 +490,7 @@ import type { OutlineNode } from "../src/store/use-project-store";
 import {
   addSignificance,
   compactLetters,
+  labelSize,
   deriveComparisons,
   expandSigPairs,
   lettersComparisons,
@@ -515,7 +528,7 @@ import {
 } from "../src/store/selected-text";
 import { selectedTextUnder, textElementNode } from "../src/views/graphs/plotly";
 import { SelectedTextDialog } from "../src/views/graphs/selected-text-dialog";
-import { AnalysisResultsView, headline } from "../src/views/analyses/analysis-results-view";
+import { AnalysisResultsView, headline, verdict as normalityVerdict } from "../src/views/analyses/analysis-results-view";
 import { loadPrismSaveChoice, nextSaveAction } from "../src/lib/prism-nudge";
 import {
   BACKUP_DEFAULT_INTERVAL_MINUTES,
@@ -588,6 +601,15 @@ import { TABLES } from "../src/views/tables/index";
 import { UPDATE_CHECK_TIMEOUT_MS, fetchWithTimeout, isNewer, latestVersion } from "../src/lib/version";
 import { currentPlatform, decideUpdate, fetchChannelManifest, lastChannelFetchError, updateCheckUrl, type ChannelManifest } from "../src/lib/channel";
 import * as channelModule from "../src/lib/channel";
+// Seq 187: release/website/updater verification as E2E checks — the
+// pure verifiers the live release runner drives (tests/release-channel.ts).
+import {
+  verifyChannelManifest,
+  verifyGithubRelease,
+  verifySiteCards,
+  verifyUpdatePath,
+  type ReleaseExpectation,
+} from "../src/lib/release-verify";
 import { checkForUpdates, checkForUpdatesDaily, type UpdateDeps } from "../src/updates";
 import { graphAlertsFor, offScaleCount, tracesHaveErrorBars } from "../src/lib/graph-alerts";
 import {
@@ -609,7 +631,7 @@ import {
   saveZoomResetOnSwitch,
   suggestSheetTitle,
 } from "../src/lib/preferences";
-import { formatExactP, num, pEquals, pText, pValue, placed, titleCase } from "../src/lib/format";
+import { formatExactP, isSignificant, num, pEquals, pText, pValue, placed, titleCase } from "../src/lib/format";
 import { loadRecents } from "../src/store/recents";
 import {
   MAX_RECENT_ANALYSES,
@@ -618,7 +640,7 @@ import {
   recordRecentAnalysis,
 } from "../src/store/recent-analyses";
 import { isAnalysisOffered } from "../src/views/analyses";
-import { largestAt, PX_PER_INCH, withDpi } from "../src/lib/image-dpi";
+import { largestAt, PX_PER_INCH, SOFTWARE, stamped, svgStamped } from "../src/lib/image-stamp";
 import { runScript, scriptImportFiles, type ScriptDoc } from "../src/lib/prism-script";
 import { encodeBmp, encodeTiff } from "../src/lib/tiff";
 import {
@@ -1505,6 +1527,55 @@ check("ai-connections-copy: detailed permissions and loopback setup stay in thei
   ok(permissions.includes("26 read-only and 76 that"), "permission details belong with the tool groups");
   ok(manualSetup.includes("127.0.0.1"), "local-address details belong with the token");
   ok(!source.includes("never sends data anywhere"), "connected apps can read project data");
+});
+
+// ChatGPT one-click (2.0.24): there is no true one-click registration —
+// the ChatGPT macOS app (v26.1201.41126) keeps MCP servers server-side
+// (~/Library/Application Support/OpenAI/ holds only Codex), declares no
+// chatgpt:// scheme, and its deep-link parser only opens the Plugins page
+// or an already-installed plugin's MCP app. So the one click does what
+// can be done here — starts the server, copies the paste-ready details,
+// opens the Plugins page — and the dialog says plainly that ChatGPT
+// can't reach this Mac's local address directly (Secure MCP Tunnel is
+// the private route). The pin fails on pre-fix code (no ChatGPT connect
+// command, no setup card, no Connect control) and passes on the fix.
+check("chatgpt-oneclick: one click starts the server, copies the paste-ready details, and opens the Plugins page", () => {
+  const settings = readFileSync("src/components/ai-connections-dialog.tsx", "utf8");
+  ok(settings.includes("mcpConnectChatGpt"), "the ChatGPT row connects through the shell");
+  ok(settings.includes("mcpOpenChatGpt"), "the ChatGPT row opens ChatGPT through the shell");
+  ok(settings.includes("buildChatGptSetupCard"), "the ChatGPT row copies the paste-ready details");
+  ok(settings.includes("Connect to ChatGPT"), "the ChatGPT row has a Connect control like Antigravity");
+  ok(settings.includes("Secure MCP Tunnel"), "the row names the private route");
+  ok(settings.includes("can’t reach this Mac’s local address"), "the consent says the loopback address isn't directly reachable");
+  ok(settings.includes('openLink("chatgpt-mcp-guide")'), "the Setup guide stays as the fallback");
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  ok(mcp.includes("mcp_connect_chatgpt"), "the shell exposes the ChatGPT connect command");
+  ok(mcp.includes("mcp_open_chatgpt"), "the shell exposes the ChatGPT open command");
+  ok(mcp.includes("https://chatgpt.com/plugins"), "the shell opens the Plugins page");
+  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  ok(mainRs.includes("mcp_connect_chatgpt,"), "main.rs registers mcp_connect_chatgpt");
+  ok(mainRs.includes("mcp_open_chatgpt,"), "main.rs registers mcp_open_chatgpt");
+  const native = readFileSync("src/native.ts", "utf8");
+  ok(native.includes("mcp_connect_chatgpt"), "the bridge exposes the ChatGPT connect command");
+  ok(native.includes("mcp_open_chatgpt"), "the bridge exposes the ChatGPT open command");
+});
+
+// The setup card is exactly what ChatGPT's "Connect to a custom MCP"
+// form asks for: Name, Type (Streamable HTTP), URL, and the bearer
+// token env var — the var name the form wants plus the value to store
+// under it. Nothing else, no other secret.
+check("chatgpt-oneclick-card: the setup card carries exactly the Add-form fields", async () => {
+  const { buildChatGptSetupCard } = await import("../src/lib/ai-prompt");
+  strictEqual(
+    buildChatGptSetupCard("http://127.0.0.1:18741/mcp", "tok-123"),
+    [
+      "Name: Titer",
+      "Type: Streamable HTTP",
+      "URL: http://127.0.0.1:18741/mcp",
+      "Bearer token env var: MCP_BEARER_TOKEN",
+      "MCP_BEARER_TOKEN: tok-123",
+    ].join("\n"),
+  );
 });
 
 check("audit: print scale allows a draft before committing", () => {
@@ -5465,17 +5536,17 @@ check("MCP drawing objects round-trip through the job queue (seq 238)", async ()
   );
 });
 
-// seq 239: manual zoom — the steps cover 25–400% in order, and values
+// seq 239: manual zoom — the steps cover 25–800% in order, and values
 // outside the range clamp to it.
-check("manual zoom steps through 25–400% and clamps outside it (seq 239)", () => {
+check("manual zoom steps through 25–800% and clamps outside it (seq 239, 1.1.4)", () => {
   strictEqual(ZOOM_LIMITS.min, 0.25);
-  strictEqual(ZOOM_LIMITS.max, 4);
+  strictEqual(ZOOM_LIMITS.max, 8);
   strictEqual(clampZoom(0.1), 0.25);
-  strictEqual(clampZoom(9), 4);
+  strictEqual(clampZoom(9), 8);
   strictEqual(clampZoom(1), 1);
   strictEqual(zoomInStep(1), 1.25);
   strictEqual(zoomOutStep(1), 0.75);
-  strictEqual(zoomInStep(4), 4);
+  strictEqual(zoomInStep(8), 8);
   strictEqual(zoomOutStep(0.25), 0.25);
   // Stepping from a fit lands on the next stop, not the fit itself.
   strictEqual(zoomInStep(0.8), 1);
@@ -5487,7 +5558,7 @@ check("manual zoom steps through 25–400% and clamps outside it (seq 239)", () 
     z = zoomInStep(z);
     seen.push(z);
   }
-  deepStrictEqual(seen, [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4]);
+  deepStrictEqual(seen, [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4, 5, 6, 8]);
 });
 // ── seq 240–244 (menus batch C) ──────────────────────────────────────────
 
@@ -9297,6 +9368,11 @@ check("project search finds a sheet by name, column, cell, note and floating not
   ok(searchProject(searched, rootOrder, childOrder, "control").some((m) => m.nodeId === "t1" && m.fields.includes("note")));
   // A floating note's text.
   ok(searchProject(searched, rootOrder, childOrder, "outlier").some((m) => m.nodeId === "t1" && m.fields.includes("floating note")));
+  // A figure's name.
+  const byFigure = searchProject(searched, rootOrder, childOrder, "summary");
+  strictEqual(byFigure.length, 1);
+  strictEqual(byFigure[0].nodeId, "f1");
+  ok(byFigure[0].fields.includes("name"));
   // A child sheet's name, in sidebar order after its table.
   const byChild = searchProject(searched, rootOrder, childOrder, "plot");
   strictEqual(byChild.length, 1);
@@ -9372,9 +9448,14 @@ check("the sidebar wires project search and sheet highlighting", () => {
   // and its results list, the highlight submenu on every sheet's menu, and
   // the dot + tint on a highlighted row.
   const sidebar = readFileSync("src/components/project-sidebar.tsx", "utf8");
-  ok(sidebar.includes('aria-label="Search project"'), "no project search box in the sidebar");
-  ok(sidebar.includes("searchProject("), "sidebar doesn't run the project search");
-  ok(sidebar.includes('aria-label="Project search results"'), "no search results list in the sidebar");
+  // Helix 1.1.3: the inline search box became the sidebar's ProjectSearch
+  // (⌘F, a field atop the sidebar) — the sidebar mounts it, and the
+  // component runs the project search and shows the results.
+  ok(sidebar.includes("<ProjectSearch"), "the sidebar doesn't mount the project search");
+  const search = readFileSync("src/components/project-search.tsx", "utf8");
+  ok(search.includes('aria-label="Search project"'), "no project search box in the sidebar");
+  ok(search.includes("searchProject("), "the search doesn't run the project search");
+  ok(search.includes('aria-label="Project search results"'), "no search results list in the sidebar");
   ok(sidebar.includes("Highlight Sheet"), "no Highlight Sheet menu in the sidebar");
   ok(sidebar.includes("SHEET_HIGHLIGHTS"), "highlight menu doesn't offer every color");
   ok(sidebar.includes("setSheetHighlight"), "highlight menu isn't wired to the store");
@@ -9692,7 +9773,7 @@ check("drawings are read safely, each on its own, and saved as they are", () => 
   strictEqual(got[1].text, "Drug");
   strictEqual((got[2] as { note?: string }).note, "a field a newer Titer wrote");
   deepStrictEqual([got[3].x0, got[3].y1, got[3].width], [5, 8, 1.5]);
-  strictEqual(got[4].fontSize, GRAPH_LIMITS.fontSize.max);
+  strictEqual(got[4].fontSize, DRAWING_FONT_SIZE.max); // 99 → 72 (1.1.4)
   deepStrictEqual(got[5], {
     kind: "line",
     x0: 0,
@@ -9819,12 +9900,104 @@ check("a drawing is picked where it lies, dragged by as much as the pointer, res
   // Dragged: every place moved as much on screen (on a log axis too, the view's conversions).
   deepStrictEqual(moved(drawings[1], 20, -50, toPx, fromPx), { ...drawings[1], x0: 2, y0: 15, x1: 12, y1: 15 });
   deepStrictEqual(moved(drawings[3], 10, 0, toPx, fromPx), { ...drawings[3], x0: 6 });
+  // An arrow key: a px (⇧: 10), on a log axis as much on screen (10^(px / 100) a step here).
+  deepStrictEqual(moved(drawings[0], 1, 0, toPx, fromPx), { ...drawings[0], x0: 0.1, x1: 10.1 });
+  const logPx = (x: number, y: number) => ({ x: Math.log10(x) * 100, y });
+  const logFrom = (p: { x: number; y: number }) => ({ x: 10 ** (p.x / 100), y: p.y });
+  const nudged = moved({ ...drawings[0], x0: 10, x1: 100 }, 10, 0, logPx, logFrom);
+  // (to 6 significant figures, as everything placed by hand: a thousandth of a px)
+  strictEqual(Math.round((Math.log10(nudged.x0) * 100 - 100) * 1e3), 10e3);
+  strictEqual(Math.round((Math.log10(nudged.x1!) * 100 - 200) * 1e3), 10e3);
   // A line's two ends, a shape's four corners, a text none; a handle sets its two places.
   deepStrictEqual(
     drawings.map((d) => handlesOf(d).length),
     [4, 2, 4, 0, 4],
   );
   deepStrictEqual(resized(drawings[0], ["x1", "y0"], { x: 15, y: -2 }), { ...drawings[0], x1: 15, y0: -2 });
+});
+
+check("the Drawings section names each drawing by its words, else its kind and number (1.1.4)", () => {
+  const d = (kind: Drawing["kind"], text?: string): Drawing => ({
+    kind,
+    x0: 0,
+    y0: 0,
+    width: 1.5,
+    dash: "solid",
+    text,
+  });
+  deepStrictEqual(drawingNames([d("arrow"), d("rect", " Dosing "), d("arrow"), d("text", "p < 0.05"), d("rect")]), [
+    "Arrow 1",
+    "Dosing",
+    "Arrow 2",
+    "p < 0.05",
+    "Rectangle 2",
+  ]);
+});
+
+check("a shape behind the data lies under it, is picked by its outline alone, and is read as such (1.1.4)", () => {
+  const base = { width: 1, dash: "solid" } as const;
+  const rect: Drawing = { kind: "rect", x0: 0, y0: 0, x1: 10, y1: 10, ...base, behind: true };
+  const layers = (d: Drawing) => (drawingParts([d], { x: false, y: false }, 13).shapes[0] as { layer: string }).layer;
+  deepStrictEqual([layers(rect), layers({ ...rect, behind: undefined })], ["below", "above"]);
+  // Its inside left to the data's points; its outline picks it.
+  const toPx = (x: number, y: number) => ({ x: x * 10, y: y * 10 });
+  const at = (x: number, y: number) => drawingAt([rect], { x, y }, toPx, () => undefined);
+  deepStrictEqual([at(50, 50), at(2, 50), at(50, 98)], [undefined, 0, 0]);
+  // A text or an arrow can't lie under the data: a file saying so is put straight.
+  const file = {
+    app: "titer",
+    project: {
+      nodes: {
+        t1: { id: "t1", type: "table", name: "T", parentId: null, tableType: "xy", data: { columns: ["Title", "X", "Y1"], rows: [] } },
+        g1: {
+          id: "g1",
+          type: "graph",
+          name: "Plot",
+          parentId: "t1",
+          graphType: "xy-scatter",
+          graphOptions: {
+            drawings: [
+              rect,
+              { kind: "text", x0: 1, y0: 1, text: "A", ...base, behind: true },
+            ],
+          },
+        },
+      },
+    },
+  };
+  const got = read(JSON.stringify(file)).project.nodes.g1.graphOptions!.drawings!;
+  deepStrictEqual([got[0].behind, got[1].behind], [true, undefined]);
+});
+
+check("a rectangle or an ellipse may have no outline (filled alone); a line always shows (1.1.4)", () => {
+  const base = { x0: 0, y0: 0, x1: 1, y1: 1, width: 0, dash: "solid" };
+  const file = {
+    app: "titer",
+    project: {
+      nodes: {
+        t1: { id: "t1", type: "table", name: "T", parentId: null, tableType: "xy", data: { columns: ["Title", "X", "Y1"], rows: [] } },
+        g1: {
+          id: "g1",
+          type: "graph",
+          name: "Plot",
+          parentId: "t1",
+          graphType: "xy-scatter",
+          graphOptions: {
+            drawings: [
+              { kind: "rect", ...base, fill: "#56B4E9" },
+              { kind: "ellipse", ...base },
+              { kind: "line", ...base },
+            ],
+          },
+        },
+      },
+    },
+  };
+  const got = read(JSON.stringify(file)).project.nodes.g1.graphOptions!.drawings!;
+  deepStrictEqual(
+    got.map((d) => d.width),
+    [0, 0, GRAPH_LIMITS.lineWidth.min],
+  );
 });
 
 // Upstream 1.1.2: very small numbers in one notation, and hand-placed items kept short.
@@ -10054,6 +10227,8 @@ check("a file's choices and numbers stay within what Helix offers", () => {
     fontSize: 100,
     volcanoLabelCount: -5,
     barGap: 0.9,
+    sigSize: 500,
+    sigGap: -99,
     points: { "A#0": { size: 500, fill: 3, outline: 99 } },
   });
   nodes.a3 = {
@@ -10071,8 +10246,8 @@ check("a file's choices and numbers stay within what Helix offers", () => {
     [d.lineDash, d.pointShape, "above", d.background],
   );
   deepStrictEqual(
-    [o.pointSize, o.fill, o.outline, o.lineWidth, o.fontSize, o.volcanoLabelCount, o.barGap],
-    [20, 1, 0, 0.5, 28, 0, 0.5],
+    [o.pointSize, o.fill, o.outline, o.lineWidth, o.fontSize, o.volcanoLabelCount, o.barGap, o.sigSize, o.sigGap],
+    [20, 1, 0, 0.5, 28, 0, 0.5, 48, -40],
   );
   deepStrictEqual(o.points?.["A#0"], { size: 20, fill: 1, outline: 6 });
   // R2 M7: `method: "pearson"` is not an outliers method, so it falls back to ROUT.
@@ -11971,14 +12146,16 @@ check("seq 214: grouped scatter and grouped box points follow the scatter style,
     dataset.titles,
   );
   deepStrictEqual(pointsOf(aligned).x, [0, 0, 0]);
-  // Classic: the legacy jitter (× 0.4, as grouped points are placed).
+  // Classic: the legacy jitter (× 0.4, as grouped points are placed) — except equal
+  // values, which stand side by side, centered (Helix 1.1.3): the two 10s at ±0.035,
+  // the lone 20 at its jitter.
   const classic = GRAPHS["grouped-scatter"].build(
     plotColumns(dataset, "grouped-scatter", base, "grouped"),
     base,
     paintOf(base, 1),
     dataset.titles,
   );
-  deepStrictEqual(pointsOf(classic).x, [0, 1, 2].map((ci) => jitter(0, ci) * 0.4));
+  deepStrictEqual(pointsOf(classic).x, [-0.035, 0.035, jitter(0, 2) * 0.4]);
   // Grouped box points, aligned: on the box's center line too.
   const boxOptions = { ...newGraphOptions("grouped-box"), showPoints: true, scatterStyle: "aligned" as const };
   const box = GRAPHS["grouped-box"].build(
@@ -21681,6 +21858,24 @@ check("a paste wider than a grouped table says how many columns didn't fit", () 
   strictEqual(columnsBeyond({ columns: ["Title", "A"], rows: [] }, 1, [["1", "2", "3"]]), 0);
 });
 
+// Upstream 1.1.2: a paste that didn't fit names the panel that makes room —
+// an XY table's Replicates panel, any other table's Groups panel. (Before:
+// every table was told the Groups panel, which an XY table doesn't have.)
+check("a paste that didn't fit names the panel that makes room for its table", () => {
+  strictEqual(
+    pasteOverflowAdvice("xy"),
+    "Add data sets or replicates in the Replicates panel, then paste again.",
+  );
+  strictEqual(
+    pasteOverflowAdvice("column"),
+    "Add groups or sub-columns in the Groups panel, then paste again.",
+  );
+  strictEqual(
+    pasteOverflowAdvice("grouped"),
+    "Add groups or sub-columns in the Groups panel, then paste again.",
+  );
+});
+
 check("a paste wider than a Nested table says how many columns didn't fit (bugreport67)", () => {
   const nested = newNestedTable(2, 1, 2); // Title + 4 sub-columns
   strictEqual(columnsBeyond(nested, 3, [["1", "2", "3"]]), 1);
@@ -22777,6 +22972,35 @@ check("on a log axis, the stars' brackets take values and their labels log10 val
   const [label] = fig.layout.annotations as { y: number }[];
   ok(bracket.y0 > 4, "the bracket sits above the highest value, 4");
   ok(Math.abs(label.y - Math.log10(bracket.y0)) < 0.05, "its label at the log10 of the bracket");
+});
+
+check("significance labels follow the graph's text size until a size is chosen, and stand higher by sigGap (1.1.4)", () => {
+  const labels = (sigDisplay: GraphOptions["sigDisplay"], fontSize: number, more: Partial<GraphOptions> = {}) => {
+    const f: GraphFigure = { data: [], layout: {} };
+    const options = { ...newGraphOptions("individual"), sigDisplay, fontSize, sigPairs: [pairKey("A", "C")], ...more };
+    addSignificance(f, readTable(treatments(["A", "B", "C"])).columns, "individual", options, [{ key: pairKey("A", "C"), group1: "A", group2: "C", p: 0.01 }]);
+    return f.layout.annotations as { font: { size: number }; yshift: number }[];
+  };
+  const sizes = (...args: Parameters<typeof labels>) => labels(...args).map((a) => a.font.size);
+  deepStrictEqual([labelSize(13, true), labelSize(20, false)], [23, 21]);
+  deepStrictEqual(
+    [sizes("stars", 13), sizes("stars", 20), sizes("pvalue", 20), sizes("letters", 20)[0]],
+    [[23], [36], [21], 14],
+  );
+  deepStrictEqual([sizes("stars", 13, { sigSize: 30 }), sizes("letters", 13, { sigSize: 30 })[0]], [[30], 30]);
+  deepStrictEqual([labels("stars", 13)[0].yshift, labels("pvalue", 13, { sigGap: -4 })[0].yshift], [0, -4]);
+});
+
+check("the sidebar's icon of a graph says what it draws (1.1.4)", () => {
+  strictEqual(graphGlyph("individual", {}), "points");
+  strictEqual(graphGlyph("individual", { bars: true }), "bars");
+  strictEqual(graphGlyph("mean-error", { shape: "line" }), "lines");
+  strictEqual(graphGlyph("xy-scatter", { xyStyle: "points+line" }), "lines");
+  strictEqual(graphGlyph("xy-scatter", {}), "points");
+  strictEqual(graphGlyph("grouped-hbars"), "hbars");
+  strictEqual(graphGlyph("box-violin"), "box");
+  strictEqual(graphGlyph("heatmap"), "cells");
+  for (const type of Object.keys(GRAPHS) as GraphType[]) ok(graphGlyph(type, newGraphOptions(type)), type);
 });
 
 check("a grouped-bars graph draws multiple-t-tests brackets when sigPairs names the pair (Mansi P0 #5)", () => {
@@ -25366,6 +25590,19 @@ check("a volcano plots its first two columns of numbers and a P of 0 on top, nev
   strictEqual(cutoffAsP(cutoffOfP(0.001)), 0.001);
   // A graph of Helix 1.0.7 keeps its line where it was, 1.3: a P of 0.0501.
   strictEqual(cutoffAsP(1.3), 0.0501);
+});
+
+// Upstream 1.1.2: a volcano's hover shows its numbers as the results do —
+// 4 significant figures, e notation under 0.0001 — not the raw value or a
+// fixed 2 decimals. (Before: "LFC: 0.0000123" and "-log10(P): 3.00".)
+check("a volcano's hover shows its numbers as the results do", () => {
+  const columns = readTable({
+    columns: ["Title", "Gene", "LFC", "P"],
+    rows: [[null, "TINY", "0.0000123", "0.001"]],
+  }).columns;
+  const fig = GRAPHS.volcano.build(columns, volcanoOptions, paintOf(volcanoOptions, 2));
+  const [points] = fig.data as { text: string[] }[];
+  strictEqual(points.text[0], "TINY<br>LFC: 1.23e-5<br>-log10(P): 3");
 });
 
 check("a volcano gene is its row: its own style wins over up / down, and it can show its name", () => {
@@ -27992,11 +28229,15 @@ check("an exported image says its resolution, and none of the headers that say 7
     ...chunk("IDAT", [3]),
     ...chunk("IEND", []),
   ];
-  const out = new Uint8Array(await withDpi(new Uint8Array(png), "png", 300).arrayBuffer());
+  const out = new Uint8Array(await stamped(new Uint8Array(png), "png", 300).arrayBuffer());
   const names: string[] = [];
   for (let at = 8; at < out.length; at += 12 + out[at + 3])
     names.push(String.fromCharCode(...out.subarray(at + 4, at + 8)));
-  deepStrictEqual(names, ["IHDR", "pHYs", "IDAT", "IEND"]);
+  deepStrictEqual(names, ["IHDR", "pHYs", "tEXt", "IDAT", "IEND"]);
+  // Titer as its software: "Software", a 0, then its name and version.
+  const text = String.fromCharCode(...out.subarray(62, 62 + out[57]));
+  deepStrictEqual([text, SOFTWARE.startsWith("Titer 2.")], [`Software\0${SOFTWARE}`, true]);
+  strictEqual(new DataView(out.buffer).getUint32(62 + out[57]), crc32(out.subarray(58, 62 + out[57])));
   const phys = new DataView(out.buffer, 33);
   deepStrictEqual(
     [phys.getUint32(8), phys.getUint32(12), out[49], phys.getUint32(17)],
@@ -28015,7 +28256,13 @@ check("an exported image says its resolution, and none of the headers that say 7
     0xdb,
     9,
   ];
-  const jpg = [...new Uint8Array(await withDpi(new Uint8Array(jpeg), "jpeg", 300).arrayBuffer())];
+  const stampedJpg = [...new Uint8Array(await stamped(new Uint8Array(jpeg), "jpeg", 300).arrayBuffer())];
+  // Its Exif after the JFIF header: one tag, Software, saying Titer.
+  const exifLength = (stampedJpg[22] << 8) | stampedJpg[23];
+  const exif = stampedJpg.slice(20, 22 + exifLength);
+  deepStrictEqual([exif[0], exif[1], String.fromCharCode(...exif.slice(4, 8))], [0xff, 0xe1, "Exif"]);
+  deepStrictEqual(String.fromCharCode(...exif.slice(36, 36 + SOFTWARE.length)), SOFTWARE);
+  const jpg = [...stampedJpg.slice(0, 20), ...stampedJpg.slice(22 + exifLength)];
   deepStrictEqual(jpg, [
     0xff,
     0xd8,
@@ -28039,6 +28286,12 @@ check("an exported image says its resolution, and none of the headers that say 7
     0xdb,
     9,
   ]);
+});
+
+check("an SVG says Titer made it, in its metadata (1.1.4)", () => {
+  const svg = svgStamped('<svg xmlns="http://www.w3.org/2000/svg" width="10"><g/></svg>');
+  ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="10"><metadata>'));
+  ok(svg.includes(`xmp:CreatorTool="${SOFTWARE}"`) && svg.endsWith("<g/></svg>"));
 });
 
 // ── PDF / TIFF export (item 20) ──────────────────────────────────────────
@@ -28116,6 +28369,9 @@ check("TIFF export at 1200 DPI tags 1200 DPI and PackBits round-trips exactly (i
   strictEqual(tags.get(262)?.value, 2); // RGB
   strictEqual(tags.get(277)?.value, 3);
   strictEqual(tags.get(296)?.value, 2); // inch
+  // Titer as its software (tag 305: where its words lie, with their 0).
+  strictEqual(tags.get(305)?.type, 2);
+  strictEqual(String.fromCharCode(...tiff.subarray(tags.get(305)!.value, tags.get(305)!.value + SOFTWARE.length + 1)), `${SOFTWARE}\0`);
   for (const tag of [282, 283]) {
     const off = tags.get(tag)!.value;
     strictEqual(view.getUint32(off, true), 1200);
@@ -28792,9 +29048,11 @@ check("seq 569: Unicode minus exponents and chained _ runs", () => {
 const seq556Parent = (textAnchor: Presentation["textAnchor"]): Presentation => ({
   fill: "#000000",
   fillOpacity: 1,
+  fillAlpha: 1,
   stroke: undefined,
   strokeWidth: 1,
   strokeOpacity: 1,
+  strokeAlpha: 1,
   opacity: 1,
   fillRule: "nonzero",
   strokeDasharray: undefined,
@@ -28988,6 +29246,17 @@ check("seq 488 (r2-30): multi-panel figure vector exports keep their configured 
   ok(new TextDecoder().decode(svgToPdf(seq216Svg)).includes("/MediaBox [0 0 480 360]"), "unitless px SVGs still convert at 72/96");
   const figSrc = readFileSync("src/lib/figure.ts", "utf8");
   ok(figSrc.includes('width="${widthPt}pt"'), "composeFigureSvg emits its size with pt units");
+});
+
+check("upstream 1.1.4: a vector PDF names Titer in its /Creator Info dict", () => {
+  const pdf = new TextDecoder().decode(svgToPdf(seq216Svg));
+  const infoNum = pdf.match(/\/Info (\d+) 0 R/)?.[1];
+  ok(infoNum !== undefined, "the trailer points at an Info dict");
+  ok(pdf.includes(`/Creator (${SOFTWARE})`), "the PDF Info dict names the software that made it");
+  ok(
+    pdf.includes(`${infoNum} 0 obj\n<< /Creator (${SOFTWARE}) >>`),
+    "the Info object carries the Creator",
+  );
 });
 
 check("copy-431: graph/figure copy writes a vector PDF item with a PNG fallback", async () => {
@@ -29574,11 +29843,17 @@ check("seq 216 remainder: 8-bit TIFF is a paletted TIFF that re-expands exactly"
   strictEqual(tags.get(320)?.type, 3, "ColorMap is SHORT");
   strictEqual(tags.get(320)?.count, 768, "256 RGB entries");
   const cmapAt = tags.get(320)!.value;
-  deepStrictEqual(
-    [...Array.from({ length: 15 }, (_, i) => view.getUint16(cmapAt + i * 2, true))],
-    [65535, 0, 0, 0, 65535, 0, 0, 0, 65535, 65535, 65535, 65535, 0, 0, 0],
-    "ColorMap entries are the palette ×257",
-  );
+  // The ColorMap is planar (TIFF 6.0 §8, tag 320): all 256 reds, then
+  // greens, then blues — the old pin read it interleaved, which is how
+  // the wrong-colours bug shipped (seq 216 remainder, round 2). First-seen
+  // colours are red, green, blue, white, black, so the red plane starts
+  // [255, 0, 0, 255, 0], the green [0, 255, 0, 255, 0], the blue
+  // [0, 0, 255, 255, 0] (×257).
+  const plane = (channel: number) =>
+    Array.from({ length: 5 }, (_, i) => view.getUint16(cmapAt + (channel * 256 + i) * 2, true));
+  deepStrictEqual(plane(0), [65535, 0, 0, 65535, 0], "red plane: red, green, blue, white, black");
+  deepStrictEqual(plane(1), [0, 65535, 0, 65535, 0], "green plane");
+  deepStrictEqual(plane(2), [0, 0, 65535, 65535, 0], "blue plane");
   const strip = tiff.subarray(tags.get(273)!.value, tags.get(273)!.value + tags.get(279)!.value);
   deepStrictEqual(unpackPackBits(strip), [0, 1, 2, 3, 3, 2, 1, 0, 4, 0, 1, 2], "the strip is the indices");
   // Depth is ignored where it has no meaning: grayscale is 8-bit already.
@@ -29654,12 +29929,19 @@ check("seq 216 remainder: script RGBlow writes a paletted TIFF instead of upgrad
   ok(!scriptLog(low).includes("exports as RGBhi"), scriptLog(low));
   const tiff = encodeTiff(fixtureRgba, 4, 3, { mode: "rgblow", dpi: 300 });
   const { tags, view } = readTiffTags(tiff);
+  // Titer as its software (tag 305: where its words lie, with their 0).
+  strictEqual(tags.get(305)?.type, 2, "Software is ASCII");
+  strictEqual(String.fromCharCode(...tiff.subarray(tags.get(305)!.value, tags.get(305)!.value + SOFTWARE.length + 1)), `${SOFTWARE}\0`);
   strictEqual(tags.get(262)?.value, 3, "Photometric: palette");
   strictEqual(tags.get(277)?.value, 1, "1 sample per pixel");
   strictEqual(tags.get(259)?.value, 1, "script TIFF is uncompressed");
   strictEqual(tags.get(320)?.count, 768, "256-entry ColorMap");
   const cmapAt = tags.get(320)!.value;
   strictEqual(view.getUint16(cmapAt, true), 65535, "first palette entry is red");
+  // The script TIFF's ColorMap is planar too (seq 216 remainder, round 2):
+  // the green plane's second entry is the green entry's green (65535),
+  // which the old interleaved layout read as 0.
+  strictEqual(view.getUint16(cmapAt + (256 + 1) * 2, true), 65535, "green plane: second entry is green");
   const strip = tiff.subarray(tags.get(273)!.value, tags.get(273)!.value + tags.get(279)!.value);
   deepStrictEqual([...strip], [0, 1, 2, 3, 3, 2, 1, 0, 4, 0, 1, 2], "the strip is the raw indices");
 });
@@ -29733,6 +30015,207 @@ check("seq 216 remainder: a figure panel keeps a transparent graph's background 
     !panel.includes('drawnFormat === "jpeg" || format === "pdf" || format === "tiff" || format === "bmp"'),
     "panelImage no longer forces white for PDF/TIFF/BMP",
   );
+});
+
+// ── Seq 216 remainder, round 2: real-export proof + transparent EPS + copy as PDF ──
+// (a) The 8-bit TIFF ColorMap is planar by the TIFF spec (all 256 reds,
+// then greens, then blues) — the encoder wrote it interleaved, so a real
+// reader (PIL/Preview) showed wrong colours while the old pin, which
+// re-expanded through the in-memory palette, stayed green. The pins
+// below read the TIFF's own ColorMap planes back. (b) A per-export
+// "Transparent background" choice (Prism offers a clear background for
+// EPS/PDF/TIFF at export time): the graph's own background no longer has
+// to change to get a transparent EPS. (c) The export dialogs name the
+// vector-PDF copy for what it is. Each check failed on the e212f391
+// base and passes with the lane — except the monochrome proof pin
+// marked so, which passes before and after: it proves the existing
+// 1-bit encoder, not a fix. (The EPS flatten pin is a fix pin, not a
+// proof pin: on the base the rgba alpha was dropped, so the half-red
+// rect exported as opaque red.)
+
+/** The real-PNG fixture's pixels, row-major (tests/testdata/seq216-real.png):
+ *  8×6 RGBA, one row per PNG filter type (None/Sub/Up/Average/Paeth/None),
+ *  so decodePng is exercised on a real file, not synthetic RGBA. Row 3
+ *  carries two semi-transparent pixels; row 4 is an 8-colour gradient. */
+const seq216RealRgba = new Uint8Array([
+  255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255,
+  255, 255, 255, 255, 0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255, 0, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255,
+  0, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+  255, 0, 0, 128, 0, 0, 255, 128, 255, 255, 0, 255, 0, 255, 255, 255, 255, 0, 255, 255, 128, 128, 128, 255, 64, 64, 64, 255, 192, 192, 192, 255,
+  0, 255, 128, 255, 32, 223, 128, 255, 64, 191, 128, 255, 96, 159, 128, 255, 128, 127, 128, 255, 160, 95, 128, 255, 192, 63, 128, 255, 224, 31, 128, 255,
+  255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255,
+]);
+
+/** The fixture's pixels composited onto white, as RGB (the JPEG rule the
+ *  encoders share) — computed here from the decoded RGBA, not through the
+ *  encoder's own compositeOnWhite, so the comparison is independent. */
+const seq216RealRgb = (() => {
+  const out = new Uint8Array((seq216RealRgba.length / 4) * 3);
+  for (let p = 0; p < seq216RealRgba.length / 4; p++) {
+    const a = seq216RealRgba[p * 4 + 3]! / 255;
+    for (let c = 0; c < 3; c++) out[p * 3 + c] = Math.round(seq216RealRgba[p * 4 + c]! * a + 255 * (1 - a));
+  }
+  return out;
+})();
+
+check("seq 216 remainder (a): a real PNG decodes, and its 8-bit TIFF re-expands exactly through its own ColorMap", () => {
+  const png = readFileSync("tests/testdata/seq216-real.png", null);
+  ok(png.length > 0, "the fixture is a real file, not an empty stand-in");
+  const img = decodePng(new Uint8Array(png));
+  strictEqual(img.width, 8, "the fixture is 8 px wide");
+  strictEqual(img.height, 6, "the fixture is 6 px tall");
+  deepStrictEqual(img.rgba, seq216RealRgba, "every PNG filter type decodes to the fixture pixels");
+  const tiff = tiffEncode(img, 300, "color", "8bit");
+  ok(tiff.length > 0, "the TIFF is non-empty");
+  const { tags, view } = readTiffTags(tiff);
+  strictEqual(tags.get(262)?.value, 3, "Photometric: palette");
+  strictEqual(tags.get(277)?.value, 1, "1 sample per pixel");
+  strictEqual(tags.get(258)?.value, 8, "8 bits per sample");
+  strictEqual(tags.get(320)?.count, 768, "256-entry ColorMap");
+  const cmapAt = tags.get(320)!.value;
+  // The ColorMap is planar (TIFF 6.0 §8): all 256 reds, then greens, then
+  // blues — NOT the interleaved palette order. First-seen colours are
+  // red, green, blue, white, black, so each plane starts [255, 0, 0, 255, 0]
+  // in its own channel and 0 elsewhere.
+  const plane = (channel: number) =>
+    Array.from({ length: 5 }, (_, i) => view.getUint16(cmapAt + (channel * 256 + i) * 2, true));
+  deepStrictEqual(plane(0), [65535, 0, 0, 65535, 0], "red plane: red, green, blue, white, black");
+  deepStrictEqual(plane(1), [0, 65535, 0, 65535, 0], "green plane");
+  deepStrictEqual(plane(2), [0, 0, 65535, 65535, 0], "blue plane");
+  const strip = tiff.subarray(tags.get(273)!.value, tags.get(273)!.value + tags.get(279)!.value);
+  const indices = unpackPackBits(strip);
+  strictEqual(indices.length, 48, "one index per pixel");
+  // Re-expand through the TIFF's own ColorMap planes, not the encoder's
+  // in-memory palette: the file must stand alone in a real reader.
+  const expanded = new Uint8Array(48 * 3);
+  for (let p = 0; p < 48; p++) {
+    const idx = indices[p]!;
+    expanded[p * 3] = Math.round(view.getUint16(cmapAt + idx * 2, true) / 257);
+    expanded[p * 3 + 1] = Math.round(view.getUint16(cmapAt + (256 + idx) * 2, true) / 257);
+    expanded[p * 3 + 2] = Math.round(view.getUint16(cmapAt + (512 + idx) * 2, true) / 257);
+  }
+  deepStrictEqual(expanded, seq216RealRgb, "the TIFF's own ColorMap gives the exact pixels");
+});
+
+check("seq 216 remainder (a): a real PNG's monochrome TIFF is 1-bit packed at luma 128 — proof pin, passes before and after", () => {
+  const img = decodePng(new Uint8Array(readFileSync("tests/testdata/seq216-real.png", null)));
+  const tiff = tiffEncode(img, 300, "monochrome");
+  ok(tiff.length > 0, "the TIFF is non-empty");
+  const { tags } = readTiffTags(tiff);
+  strictEqual(tags.get(262)?.value, 1, "Photometric: BlackIsZero");
+  strictEqual(tags.get(277)?.value, 1, "1 sample per pixel");
+  strictEqual(tags.get(258)?.value, 1, "1 bit per sample");
+  ok(!tags.has(320), "no ColorMap for monochrome");
+  const strip = tiff.subarray(tags.get(273)!.value, tags.get(273)!.value + tags.get(279)!.value);
+  // Expected packed bytes, computed here from the composited pixels with
+  // the Rec. 601 luma threshold — not through the encoder's rgbToMonoBytes.
+  const expected: number[] = [];
+  for (let y = 0; y < 6; y++) {
+    let byte = 0;
+    for (let x = 0; x < 8; x++) {
+      const i = (y * 8 + x) * 3;
+      const luma = Math.round(0.299 * seq216RealRgb[i]! + 0.587 * seq216RealRgb[i + 1]! + 0.114 * seq216RealRgb[i + 2]!);
+      if (luma >= 128) byte |= 0x80 >> x;
+    }
+    expected.push(byte);
+  }
+  deepStrictEqual(unpackPackBits(strip), expected, "the strip is the thresholded rows");
+});
+
+check("seq 216 remainder (b): the export layout takes a transparent-background override, except where the format has none", () => {
+  const white = { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff" };
+  const clear = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)" };
+  for (const format of ["eps", "pdf", "tiff", "png", "svg"] as const) {
+    deepStrictEqual(exportLayout(white, format, true), clear, `${format} goes transparent on request`);
+    deepStrictEqual(exportLayout(white, format), white, `${format} keeps white by default`);
+    strictEqual(exportLayout(clear, format), clear, `${format} keeps a transparent graph transparent`);
+  }
+  for (const format of ["jpeg", "bmp"] as const) {
+    deepStrictEqual(exportLayout(white, format, true), white, `${format} stays white — it has no transparency`);
+  }
+});
+
+check("seq 216 remainder (b): svgToEps/svgToPdf drop the full-canvas background rect on request, and keep it otherwise", () => {
+  const whiteSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><rect x="0" y="0" width="640" height="480" fill="#ffffff"/><path d="M80,420 L580,420" fill="none" stroke="#000000" stroke-width="1"/></svg>`;
+  // Plotly's paper rect rides inside a transform-less group (the bglayer
+  // shape): dropping it must not depend on it being a direct child.
+  const groupedSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><g><rect x="0" y="0" width="640" height="480" fill="#ffffff"/></g><path d="M80,420 L580,420" fill="none" stroke="#000000" stroke-width="1"/></svg>`;
+  for (const svg of [whiteSvg, groupedSvg]) {
+    const eps = new TextDecoder().decode(svgToEps(svg, { transparentBackground: true }));
+    ok(!eps.includes("1 1 1 setrgbcolor"), "transparent EPS paints no white background");
+    ok(eps.includes("0 0 0 setrgbcolor"), "transparent EPS still draws the black line");
+    const pdf = pdfContentStream(svgToPdf(svg, { transparentBackground: true }));
+    ok(!/(^|\n)1 1 1 rg(\n|$)/.test(pdf), "transparent PDF sets no white fill");
+    const epsWhite = new TextDecoder().decode(svgToEps(svg));
+    ok(epsWhite.includes("1 1 1 setrgbcolor"), "control: without the option the white background stays");
+  }
+  // A rect that does NOT cover the canvas is content, not background.
+  const plotSvg = whiteSvg.replace('width="640" height="480" fill="#ffffff"', 'width="500" height="400" fill="#ffffff"');
+  const epsPlot = new TextDecoder().decode(svgToEps(plotSvg, { transparentBackground: true }));
+  ok(epsPlot.includes("1 1 1 setrgbcolor"), "a smaller white rect is kept — only the full-canvas background goes");
+});
+
+check("seq 216 remainder (b): EPS flattens semi-transparent fills toward white — PostScript has no alpha", () => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><rect x="10" y="10" width="80" height="80" fill="rgba(255,0,0,0.5)"/></svg>`;
+  const eps = new TextDecoder().decode(svgToEps(svg));
+  ok(eps.includes("1 0.5 0.5 setrgbcolor"), "half-red flattens to pink on white, not to opaque red");
+  ok(!eps.includes("1 0 0 setrgbcolor"), "the unflattened red never appears");
+  // The stroke's own alpha flattens the same way.
+  const strokeSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><rect x="10" y="10" width="80" height="80" fill="none" stroke="rgba(0,0,255,0.5)" stroke-width="2"/></svg>`;
+  const strokeEps = new TextDecoder().decode(svgToEps(strokeSvg));
+  ok(strokeEps.includes("0.5 0.5 1 setrgbcolor"), "half-blue stroke flattens to pale blue, not to opaque blue");
+  // Colour alpha composes with fill-opacity (0.5 x 0.5 = 0.25).
+  const composedSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><rect x="10" y="10" width="80" height="80" fill="rgba(255,0,0,0.5)" fill-opacity="0.5"/></svg>`;
+  const composedEps = new TextDecoder().decode(svgToEps(composedSvg));
+  ok(composedEps.includes("1 0.75 0.75 setrgbcolor"), "half-red at half fill-opacity flattens to 0.25, not 0.5");
+  // An inherited fill's alpha counts once, not once per level.
+  const inheritSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><g fill="rgba(255,0,0,0.5)"><rect x="10" y="10" width="80" height="80"/></g></svg>`;
+  const inheritEps = new TextDecoder().decode(svgToEps(inheritSvg));
+  ok(inheritEps.includes("1 0.5 0.5 setrgbcolor"), "a fill inherited from <g> still flattens at 0.5");
+  ok(!inheritEps.includes("1 0.75 0.75 setrgbcolor"), "the inherited alpha is not counted twice");
+});
+
+check("seq 216 remainder (b): the graph Export section offers Transparent background, and Save/Copy carry it", () => {
+  const panel = readFileSync("src/views/graphs/format-panel.tsx", "utf8");
+  ok(panel.includes('label="Transparent background"'), "the toggle is labelled");
+  ok(panel.includes("exported.transparentBackground"), "the choice is carried in the export state");
+  ok(panel.includes("exported.format === \"eps\""), "the toggle is offered for EPS");
+  ok(panel.includes("flattened onto white"), "the toggle names the EPS alpha limitation");
+  ok(panel.includes("transparentBackground"), "Save passes the choice on");
+  const view = readFileSync("src/views/graphs/graph-view.tsx", "utf8");
+  ok(view.includes("transparentBackground"), "graph-view wires the choice to Save and Copy");
+  const exporter = readFileSync("src/views/graphs/graph-export.ts", "utf8");
+  ok(exporter.includes("transparentBackground"), "saveGraphImage/copyGraphImage take the choice");
+});
+
+check("seq 216 remainder (c): the export dialogs name the copy for what it is — a vector PDF", () => {
+  const panel = readFileSync("src/views/graphs/format-panel.tsx", "utf8");
+  ok(panel.includes("Copy as PDF"), "the graph Export section offers Copy as PDF");
+  const view = readFileSync("src/views/figures/figure-view.tsx", "utf8");
+  ok(view.includes("Copy Figure (PDF)"), "the figure Export section offers Copy Figure (PDF)");
+  ok(!view.includes("Copy Figure (PNG)"), "the stale PNG label is gone — the copy carries a vector PDF");
+});
+
+check("seq 216 remainder (b): MCP export-graph takes transparent_background, and refuses it where the format has none", async () => {
+  const { exportTransparentBackground } = await import("../src/store/mcp-export");
+  const job = (args: unknown): McpJob => ({ job_id: "j1", project_id: "p", action: "export-graph", args, status: "queued" });
+  strictEqual(exportTransparentBackground(job({}), {}, "eps"), false, "off by default");
+  strictEqual(exportTransparentBackground(job({ transparent_background: true }), { transparent_background: true }, "eps"), true);
+  strictEqual(exportTransparentBackground(job({ transparent_background: true }), { transparent_background: true }, "pdf"), true);
+  strictEqual(exportTransparentBackground(job({ transparent_background: true }), { transparent_background: true }, "tiff"), true);
+  throws(
+    () => exportTransparentBackground(job({ transparent_background: true }), { transparent_background: true }, "jpeg"),
+    /has no transparency/,
+  );
+  throws(
+    () => exportTransparentBackground(job({ transparent_background: true }), { transparent_background: true }, "bmp"),
+    /has no transparency/,
+  );
+  const exporter = readFileSync("src/store/mcp-export.ts", "utf8");
+  ok(exporter.includes("transparent_background"), "executeExportGraph reads the arg");
+  ok(exporter.includes("renderGraphImage(graph, state.nodes, format, dpi, size96, deps.run, colorMode, state.rootOrder, transparentBackground)"), "the arg reaches the renderer");
+  const rust = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  ok(rust.includes("transparent_background"), "the Rust tool declares the arg");
 });
 
 // ── TIFF discoverability (seq 290) ───────────────────────────────────────
@@ -40014,7 +40497,7 @@ check("the Match popup menu anchors on the button's live rect, clamped to the vi
 // why, and format-panel numbers with their units on shared stepper columns.
 check("Match copies significance brackets; export, dialog, updates and panel carry the 1.1.2 ports", () => {
   const significance = PROPERTIES.find((p) => p.id === "significance");
-  deepStrictEqual(significance?.keys, ["sigDisplay", "sigEnds"]);
+  deepStrictEqual(significance?.keys, ["sigDisplay", "sigEnds", "sigSize", "sigGap"]); // 1.1.4: Match copies the label size and gap too
   const readSource = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
   const graphExport = readSource("../src/views/graphs/graph-export.ts");
   strictEqual((graphExport.match(/name\.replace\(\/\[\/:]\/g, "-"/g) ?? []).length, 2);
@@ -40279,6 +40762,191 @@ check("a paused channel manifest disables updates", () => {
     startup: { enabled: false, disabledMessage: "Paused for the weekend." },
   };
   deepStrictEqual(decideUpdate("1.1.0", manifest), { kind: "disabled", message: "Paused for the weekend." });
+});
+
+// Seq 187: release/website/updater verification as E2E checks. Until
+// this lane the release cut verified itself only by hand — the
+// coordinator fetched version.json, eyeballed the site cards, and listed
+// the GitHub release (2.0.22: channel 2.0.22 build 48, Mac + Windows on
+// 2.0.22, Linux carried over on 2.0.21, 3 GitHub assets). The verifiers
+// below are the pure half: they take the live payloads as values, so the
+// gate can pin them with fixtures and the live runner
+// (tests/release-channel.ts) can drive them against the real channel,
+// site, and GitHub release after a cut. Pre-fix FAIL: src/lib/release-verify.ts
+// did not exist, so these pins failed to import at all.
+// Fixtures replay the live 2.0.22 state, verbatim where it matters
+// (manifest shas/sizes, card filenames/shas, GitHub asset sizes).
+const seq187Manifest: ChannelManifest = {
+  version: "2.0.22",
+  build: 48,
+  notes: "In-app terminal and the titer command tool",
+  released: "2026-12-04T11:14:09.892705+00:00",
+  update: {
+    url: "https://titer.smitpatel.net/downloads/Titer-2.0.22.zip",
+    sha256: "3010aeccc923892559e0249c5d640688f58ee578d281ec0e8a475f9a7790fe0f",
+    size: 144597602,
+  },
+  full: {
+    url: "https://titer.smitpatel.net/downloads/Titer-2.0.22-aarch64.dmg",
+    sha256: "e117523cf3d32bc3fd5d05ee35f3831684b7fe10e24ab3f3bac5845400943779",
+    size: 144958552,
+  },
+  fullZip: {
+    url: "https://titer.smitpatel.net/downloads/Titer-2.0.22.zip",
+    sha256: "3010aeccc923892559e0249c5d640688f58ee578d281ec0e8a475f9a7790fe0f",
+    size: 144597602,
+  },
+  startup: {
+    schema: 1,
+    enabled: true,
+    disabledMessage: "Titer updates are paused right now.",
+    message: "",
+    platforms: {
+      mac: {
+        latestVersion: "2.0.22",
+        latestBuild: 48,
+        minVersion: "1.0.0",
+        minBuild: 1,
+        updateUrl: "https://titer.smitpatel.net/downloads/Titer-2.0.22.zip",
+      },
+      linux: {
+        latestVersion: "2.0.21",
+        latestBuild: 47,
+        minVersion: "1.0.0",
+        minBuild: 1,
+        updateUrl: "https://titer.smitpatel.net/downloads/Titer-2.0.21-linux.AppImage",
+      },
+    },
+  },
+};
+const seq187Expected: ReleaseExpectation = {
+  version: "2.0.22",
+  build: 48,
+  linuxVersion: "2.0.21",
+  intelMacVersion: "1.2.0",
+  previousVersion: "2.0.21",
+  assetSha: {
+    "Titer-2.0.22.zip": "3010aeccc923892559e0249c5d640688f58ee578d281ec0e8a475f9a7790fe0f",
+    "Titer-2.0.22-aarch64.dmg": "e117523cf3d32bc3fd5d05ee35f3831684b7fe10e24ab3f3bac5845400943779",
+  },
+};
+const seq187SiteHtml = [
+  '<p class="hero-meta">Mac 2.0.22 · Linux 2.0.21 · Windows 2.0.22 · released December 4, 2026</p>',
+  '<p class="section-lede">The current release is <strong>v2.0.22 for Mac</strong> (Apple silicon) and <strong>v2.0.21 for Linux</strong> and <strong>v2.0.22 for Windows</strong>. Intel Macs are served by the last Intel build, <strong>v1.2.0</strong>.</p>',
+  '<article class="dl-card" data-arch="arm"><div class="dl-os">Mac — Apple Silicon</div><p class="dl-file">Titer-2.0.22-aarch64.dmg</p><div class="dl-btn"><a href="https://github.com/smitpatel316/Titer/releases/download/v2.0.22/Titer-2.0.22-aarch64.dmg">Download .dmg</a></div><div class="sha"><code>e117523cf3d32bc3fd5d05ee35f3831684b7fe10e24ab3f3bac5845400943779</code></div></article>',
+  '<article class="dl-card" data-arch="x64"><div class="dl-os">Mac — Intel</div><p class="dl-file">Titer-1.2.0-x64.dmg</p><div class="dl-btn"><a href="https://github.com/smitpatel316/Titer/releases/download/v1.2.0/Titer-1.2.0-x64.dmg">Download .dmg</a></div><div class="sha"><code>d8b6fcf88ffa52044279a2a8938b00f6821ca8c4abe35ef715c951ae36889456</code></div></article>',
+  '<article class="dl-card" data-arch="linux"><div class="dl-os">Linux</div><p class="dl-file">Titer-2.0.21-linux.AppImage</p><div class="dl-btn"><a href="https://github.com/smitpatel316/Titer/releases/download/v2.0.21/Titer-2.0.21-linux.AppImage">Download .AppImage</a></div><div class="sha"><code>c36cfdc380fdda2db5b433952151c288144aee03aa0f37731b549d0977740101</code></div></article>',
+  '<article class="dl-card" data-arch="windows"><div class="dl-os">Windows</div><p class="dl-file">Titer-2.0.22-windows-x64.exe</p><div class="dl-btn"><a href="https://github.com/smitpatel316/Titer/releases/download/v2.0.22/Titer-2.0.22-windows-x64.exe">Download .exe</a></div><div class="sha"><code>43ebf21c2656fb75dae747aaf5fc1396e488163a0c554fa8922b0e1a64a54195</code></div></article>',
+].join("\n");
+const seq187GithubRelease = {
+  tag_name: "v2.0.22",
+  draft: false,
+  prerelease: false,
+  assets: [
+    { name: "Titer-2.0.22-aarch64.dmg", size: 144958552 },
+    { name: "Titer-2.0.22-windows-x64.exe", size: 142895801 },
+    { name: "Titer-2.0.22.zip", size: 144597602 },
+  ],
+};
+
+check("release-verify: the channel manifest must name the release being cut, per platform", () => {
+  deepStrictEqual(verifyChannelManifest(seq187Manifest, seq187Expected), []);
+  // The manifest still names the previous release: the channel was not
+  // published (or the cut verified against a stale manifest).
+  const stale = { ...seq187Manifest, version: "2.0.21", build: 47 };
+  ok(verifyChannelManifest(stale, seq187Expected).some((i) => i.includes("2.0.21")), "a stale top-level version must be flagged");
+  // A build number that is not the one the publish step printed.
+  const wrongBuild = { ...seq187Manifest, build: 47 };
+  ok(verifyChannelManifest(wrongBuild, seq187Expected).some((i) => i.includes("build is 47")), "a wrong build must be flagged");
+  // Linux claimed at the new version when its AppImage never shipped:
+  // the split-ship carry-over is the exact state 2.0.22 shipped in.
+  const linuxBumped = {
+    ...seq187Manifest,
+    startup: {
+      ...seq187Manifest.startup,
+      platforms: {
+        ...seq187Manifest.startup?.platforms,
+        linux: { latestVersion: "2.0.22", latestBuild: 48, minVersion: "1.0.0", minBuild: 1 },
+      },
+    },
+  };
+  ok(verifyChannelManifest(linuxBumped, seq187Expected).some((i) => i.includes("linux")), "a Linux block that claims the unshipped version must be flagged");
+  // A malformed update asset: truncated hash, off-host URL, zero size.
+  const badHash = { ...seq187Manifest, update: { ...seq187Manifest.update!, sha256: "abcd", size: 144597602, url: seq187Manifest.update!.url } };
+  ok(verifyChannelManifest(badHash, seq187Expected).length > 0, "a truncated asset hash must be flagged");
+  const offHost = { ...seq187Manifest, update: { ...seq187Manifest.update!, url: "https://evil.com/downloads/Titer-2.0.22.zip" } };
+  ok(verifyChannelManifest(offHost, seq187Expected).some((i) => i.includes("evil.com")), "an off-host asset URL must be flagged");
+  const zeroSize = { ...seq187Manifest, update: { ...seq187Manifest.update!, size: 0 } };
+  ok(verifyChannelManifest(zeroSize, seq187Expected).length > 0, "a zero-size asset must be flagged");
+  // Updates paused: a release cut must not verify against a paused channel.
+  const paused = { ...seq187Manifest, startup: { ...seq187Manifest.startup, enabled: false } };
+  ok(verifyChannelManifest(paused, seq187Expected).some((i) => i.includes("paused")), "a paused channel must be flagged");
+});
+
+check("release-verify: site cards must show the right version per platform, with no stale references", () => {
+  deepStrictEqual(verifySiteCards(seq187SiteHtml, seq187Expected), []);
+  // A Linux card naming the new version's AppImage when Linux never
+  // shipped it: the stale reference 2.0.22's manual check caught by eye.
+  const linuxStale = seq187SiteHtml.replaceAll("Titer-2.0.21-linux.AppImage", "Titer-2.0.22-linux.AppImage").replaceAll("v2.0.21/Titer-2.0.22-linux", "v2.0.22/Titer-2.0.22-linux");
+  ok(verifySiteCards(linuxStale, seq187Expected).some((i) => i.includes("Linux")), "a Linux card on the unshipped version must be flagged");
+  // Hero meta disagreeing with the cards.
+  const heroStale = seq187SiteHtml.replace("Linux 2.0.21", "Linux 2.0.22");
+  ok(verifySiteCards(heroStale, seq187Expected).some((i) => i.includes("hero")), "a hero line naming the wrong Linux version must be flagged");
+  // A download link to an older release's artifact: stale, even though
+  // the card filename itself is right.
+  const oldLink = seq187SiteHtml.replace(
+    "https://github.com/smitpatel316/Titer/releases/download/v2.0.22/Titer-2.0.22-aarch64.dmg",
+    "https://github.com/smitpatel316/Titer/releases/download/v2.0.20/Titer-2.0.20-aarch64.dmg",
+  );
+  ok(verifySiteCards(oldLink, seq187Expected).some((i) => i.includes("2.0.20")), "a download link to an older release must be flagged");
+  // A card whose displayed sha disagrees with the manifest's sha for
+  // that file: the site and the channel must agree.
+  const shaMismatch = seq187SiteHtml.replace(
+    "e117523cf3d32bc3fd5d05ee35f3831684b7fe10e24ab3f3bac5845400943779",
+    "0000000000000000000000000000000000000000000000000000000000000000",
+  );
+  ok(verifySiteCards(shaMismatch, seq187Expected).some((i) => i.includes("sha256")), "a card sha that disagrees with the manifest must be flagged");
+  // A "Coming soon" placeholder where a download should be.
+  const comingSoon = seq187SiteHtml.replace("Titer-2.0.22-windows-x64.exe", "Coming soon");
+  ok(verifySiteCards(comingSoon, seq187Expected).some((i) => i.includes("Coming soon")), "a placeholder where a download belongs must be flagged");
+});
+
+check("release-verify: the GitHub release must exist with the expected assets", () => {
+  const assets = ["Titer-2.0.22-aarch64.dmg", "Titer-2.0.22.zip", "Titer-2.0.22-windows-x64.exe"];
+  deepStrictEqual(verifyGithubRelease(seq187GithubRelease, { ...seq187Expected, assets }), []);
+  // The zip never uploaded: the in-app updater's payload is missing.
+  const missingZip = { ...seq187GithubRelease, assets: seq187GithubRelease.assets.filter((a) => a.name !== "Titer-2.0.22.zip") };
+  ok(verifyGithubRelease(missingZip, { ...seq187Expected, assets }).some((i) => i.includes("Titer-2.0.22.zip")), "a missing asset must be flagged");
+  // Wrong tag: the release is not the one being cut.
+  const wrongTag = { ...seq187GithubRelease, tag_name: "v2.0.21" };
+  ok(verifyGithubRelease(wrongTag, { ...seq187Expected, assets }).some((i) => i.includes("v2.0.21")), "a wrong tag must be flagged");
+  // An asset from another version riding along: stale.
+  const staleAsset = { ...seq187GithubRelease, assets: [...seq187GithubRelease.assets, { name: "Titer-2.0.21-aarch64.dmg", size: 1 }] };
+  ok(verifyGithubRelease(staleAsset, { ...seq187Expected, assets }).some((i) => i.includes("2.0.21")), "an asset from another version must be flagged");
+  // A draft release is not a shipped release.
+  const draft = { ...seq187GithubRelease, draft: true };
+  ok(verifyGithubRelease(draft, { ...seq187Expected, assets }).some((i) => i.includes("draft")), "a draft release must be flagged");
+});
+
+check("release-verify: the in-app update path offers the new version to the old one and stays quiet on it", () => {
+  deepStrictEqual(verifyUpdatePath(seq187Manifest, seq187Expected), []);
+  // The channel was never published for this cut: a Mac on the previous
+  // version hears nothing, so the in-app update path is dead.
+  const unpublished = {
+    ...seq187Manifest,
+    version: "2.0.21",
+    startup: {
+      ...seq187Manifest.startup,
+      platforms: {
+        mac: { latestVersion: "2.0.21", latestBuild: 47, minVersion: "1.0.0", minBuild: 1 },
+        linux: { latestVersion: "2.0.21", latestBuild: 47, minVersion: "1.0.0", minBuild: 1 },
+      },
+    },
+  };
+  ok(verifyUpdatePath(unpublished, seq187Expected).some((i) => i.includes("2.0.21")), "an unpublished channel must not offer the update");
+  // A paused channel offers nothing to anyone.
+  const paused = { ...seq187Manifest, startup: { ...seq187Manifest.startup, enabled: false } };
+  ok(verifyUpdatePath(paused, seq187Expected).some((i) => i.includes("paused")), "a paused channel must be flagged");
 });
 
 // Nov 27 2026 (2.0.3): Check for Updates opened GitHub on every run.
@@ -42253,6 +42921,68 @@ check("R2-60: .prism import bounds content.json numberOfRows — huge declaratio
     negativeResult.report.issues.some((i) => i.message.includes("not a usable count")),
     "no ignored-declaration warning for the negative count",
   );
+});
+
+// Seq 289: .prism export gives every analysis sheet a distinct fenID.
+// Dec 4, 2026, live Prism 11.2.0 proof: a file with 2+ multiple-t-tests
+// analyses all at fenID 0 SIGABRTs (uncaught ObjC exception) within ~1 s
+// of View → Go to Section → Results — reproduced 4/4 (the 5-analysis file
+// 3x, the unpaired+paired pair 1x); each analysis alone computes VALID,
+// and the same 5 analyses with distinct fenIDs 2–6 open clean. Real Prism
+// files never duplicate fenIDs (fenID is sheet position, not class).
+// Pre-fix every analysis sheet was fenID 0 (NLREG) / 2 (survival) / 0 (MTT).
+check("seq 289: .prism export gives every analysis sheet a distinct fenID", async () => {
+  const table: ProjectNode = {
+    id: "t_panel",
+    type: "table",
+    name: "Panel",
+    parentId: null,
+    tableType: "grouped",
+    data: {
+      columns: ["Title", "WT:Y1", "WT:Y2", "WT:Y3", "SKG:Y1", "SKG:Y2", "SKG:Y3"],
+      rows: [
+        ["Row1", "1.2", "1.1", "1.3", "2.1", "2.0", "2.2"],
+        ["Row2", "0.8", "0.9", "0.7", "1.5", "1.6", "1.4"],
+        ["Row3", "3.0", "3.1", "2.9", "3.2", "3.3", "3.1"],
+      ],
+      groups: 2,
+      replicates: 3,
+    },
+  };
+  const welch: ProjectNode = {
+    id: "a_welch",
+    type: "analysis",
+    name: "WT unpaired t-test",
+    parentId: "t_panel",
+    analysisType: "multiple-t-tests",
+    analysisParams: { paired: false, gaussian: true, pooledSd: false, correction: "holm" },
+  };
+  const paired: ProjectNode = {
+    id: "a_paired",
+    type: "analysis",
+    name: "WT paired t-test",
+    parentId: "t_panel",
+    analysisType: "multiple-t-tests",
+    analysisParams: { paired: true, gaussian: true, pooledSd: false, correction: "fdr" },
+  };
+  const project: ProjectFilePayload = {
+    nodes: { t_panel: table, a_welch: welch, a_paired: paired },
+    rootOrder: ["t_panel"],
+    childOrder: { t_panel: ["a_welch", "a_paired"] },
+    activeNodeId: "t_panel",
+  };
+  const { bytes } = await writePrism(project, "2.0.22");
+  const zip = await JSZip.loadAsync(bytes);
+  const fenIDs: number[] = [];
+  for (const name of Object.keys(zip.files)) {
+    if (/^analyses\/[^/]+\/sheet\.json$/.test(name)) {
+      const sheet = JSON.parse(await zip.file(name)!.async("string")) as { fenID?: unknown; title?: string };
+      ok(typeof sheet.fenID === "number", `${sheet.title ?? name}: fenID missing`);
+      fenIDs.push(sheet.fenID as number);
+    }
+  }
+  strictEqual(fenIDs.length, 2);
+  strictEqual(new Set(fenIDs).size, fenIDs.length, `duplicate analysis fenIDs: ${fenIDs.join(", ")}`);
 });
 
 // ── BUG-60 (Medium, Prism .prism Import — write side): `prism-write`
@@ -51154,6 +51884,10 @@ check("the release pipeline builds webr-repo/, and the CSP allows the CDN fallba
 // identically on 2.0.14 while curl from the Mac reached the Pi and the Pi
 // audit showed no pair request ever arrived. Same failure mode as the webR
 // CDN fallback pinned above. This pins the LabForge origin in connect-src.
+// 2.0.25: the managed staging origin labforge-staging.smitpatel.net joins
+// it — the live return-to-Titer proof pairs the plugin against the staging
+// server, and the same main-window fetch is CSP-blocked before any network
+// unless connect-src names the staging origin too. Both origins pinned.
 check("the CSP allows the LabForge origin, so the plugin fetch reaches the server (CSP-labforge)", () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const conf = JSON.parse(readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8")) as {
@@ -51163,6 +51897,73 @@ check("the CSP allows the LabForge origin, so the plugin fetch reaches the serve
     conf.app.security.csp["connect-src"]?.includes("https://labforge.smitpatel.net"),
     "tauri.conf.json connect-src must include https://labforge.smitpatel.net",
   );
+  ok(
+    conf.app.security.csp["connect-src"]?.includes("https://labforge-staging.smitpatel.net"),
+    "tauri.conf.json connect-src must include https://labforge-staging.smitpatel.net",
+  );
+});
+
+// ── Blocker-1 (2.0.25) pins ─────────────────────────────────────────────
+// The DEBUG binary loads its frontend from the Vite dev server
+// (src-tauri/tauri.conf.json build.devUrl http://localhost:1420) — never
+// from dist. With nothing on that port its webviews fail their main load
+// (-1004), every window stays black, no snapshot is ever published, and the
+// GUI E2E suite fails 100/102 (only tools_list + invalid_file_rejects pass,
+// neither needing a working window). The 2.0.24 GUI leg passed only because
+// a dev server was up; the 2.0.24 release-binary cut never needed one.
+// Pre-fix FAIL: scripts/mac-gate.sh did not exist / had no dev-server step
+// before the GUI E2E; the 2.0.25 gate script ran the suite with no server.
+// Static assertions: the suite cannot launch a GUI app from here.
+check("the Mac gate starts the Vite dev server before the GUI E2E, so the debug binary's webviews load (b1-gate-dev-server)", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const script = readFileSync(join(root, "scripts/mac-gate.sh"), "utf8");
+  const start = script.indexOf("node_modules/.bin/vite");
+  ok(start >= 0, "scripts/mac-gate.sh must start the Vite dev server");
+  const e2e = script.indexOf("e2e/mcp/suite.py");
+  ok(e2e > start, "scripts/mac-gate.sh must start the dev server before the GUI E2E suite runs");
+  ok(script.includes("localhost:1420"), "scripts/mac-gate.sh must wait for the dev server on :1420");
+});
+
+// The dev URL the debug binary loads must be the port the dev server serves:
+// if vite's port moves and tauri.conf.json does not follow, the debug binary
+// black-screens with no test catching it (same 100/102 failure as above).
+check("the debug binary's dev URL matches the Vite dev server port (b1-dev-url-port)", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const conf = JSON.parse(readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8")) as {
+    build: { devUrl: string };
+  };
+  const vite = readFileSync(join(root, "vite.config.ts"), "utf8");
+  const m = vite.match(/server:\s*\{\s*port:\s*(\d+)/);
+  ok(m, "vite.config.ts must declare server.port");
+  ok(
+    conf.build.devUrl === `http://localhost:${m[1]}`,
+    `tauri.conf.json devUrl (${conf.build.devUrl}) must match vite server.port (${m[1]})`,
+  );
+});
+
+// An empty project file opens blank, like a new window. The E2E cold-start
+// fixture tests/testdata/bom.hlx is a valid Titer file with no items at all
+// ({"app": "titer", "project": {"nodes": {}}}); the parser refused it
+// ("This project file has no readable data tables"), so the cold-start
+// window never loaded, state_q77_cli_arg failed, and the stale openError
+// then failed the roundtrip open too — 100/102 in the gate. A genuinely
+// empty project gets the new window's default Table 1; a file that HAD
+// items but none survived still errors. (The Rust reader strips the BOM
+// before the frontend sees it, so the pin strips it here too.)
+check("an empty project file opens blank with a Table 1, like a new window (b1-empty-project-opens)", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const text = readFileSync(join(root, "tests/testdata/bom.hlx"), "utf8").replace(/^﻿/, "");
+  const result = parseProjectText(text, { allowEmpty: true });
+  if ("error" in result) throw new Error(result.error);
+  const tables = Object.values(result.project.nodes).filter((n) => n.type === "table");
+  strictEqual(tables.length, 1);
+  strictEqual(tables[0].name, "Table 1");
+  strictEqual(result.project.rootOrder.length, 1);
+  strictEqual(result.project.activeNodeId, tables[0].id);
+  const dropped = parseProjectText(
+    JSON.stringify({ app: "titer", project: { nodes: { f1: { type: "figure", name: "Fig", panels: [] } } } }),
+  );
+  ok("error" in dropped && dropped.error.includes("no readable data tables"), "a file with items but no tables must still error");
 });
 
 // ── R3-17: the engine window can show dialogs ─────────────────────────────
@@ -61639,6 +62440,22 @@ function m2Listing(): MarketplaceListing {
   return listing;
 }
 
+check("marketplace fixture: the hello-analysis README the zip builder reads must exist and match the committed zips", async () => {
+  // scripts/build-marketplace-fixture.mjs rebuilds the bundled zips from
+  // src/marketplace/fixtures/hello-analysis/ (plugin.json + README.md);
+  // the text-audit prune deleted the README, so the script threw ENOENT
+  // before writing anything. The committed zips still carry the file, so
+  // regeneration must stay byte-identical: the source must match the zip.
+  ok(existsSync(`${M2_FIXTURES}/hello-analysis/plugin.json`), "the fixture source must keep plugin.json beside the README");
+  const source = readFileSync(`${M2_FIXTURES}/hello-analysis/README.md`, "utf8");
+  const { default: JSZip } = await import("jszip");
+  for (const name of ["hello-analysis-1.0.0.zip", "hello-analysis-1.1.0.zip"]) {
+    const zip = await JSZip.loadAsync(readFileSync(`${M2_FIXTURES}/${name}`));
+    strictEqual(await zip.file("README.md")!.async("string"), source,
+      `${name}'s README.md must match the fixture source, so rebuilding the zips changes nothing`);
+  }
+});
+
 async function m2Install(store: MarketplaceStore, listing: MarketplaceListing, version?: string) {
   const installed = await store.installListing(listing, version);
   if ("errors" in installed) throw new Error(`install failed: ${installed.errors.join(" ")}`);
@@ -64326,6 +65143,7 @@ check("flow-f3-plots: gated density/contour/dot/pseudocolor + overlaid per-popul
     name: "Mirror",
     sourcePath: "mirror.fcs",
     version: "3.0",
+    dataset: 0,
     eventCount: 20000,
     parameters: FLOW_FIXTURE_PARAMS.map((name) => ({ name, bits: 32, range: 262144 })),
     datasets: [{ index: 0, parameters: 4, events: 20000 }],
@@ -64740,6 +65558,152 @@ check("flow-f1c: FCS 2.0–3.2 reader (flow-fcs 0.6.0) into the event store + ti
   strictEqual(isFlowEnabled(), false);
 });
 
+// ── FlowJo MCP group description ──────────────────────────────────────────
+// The flow allowlist group's Settings description must read like the other
+// groups' — one short, plain, user-facing sentence, no seq numbers, no
+// internal references, no opt-in boilerplate (the toggle UI already says
+// that). Pre-fix this fails: the shipped text is 87 words and names
+// internal seq numbers. The longest other group description is 23 words
+// (graphs); feedback's 34-word second sentence is a privacy nuance, not
+// the pattern, so the cap is 23.
+check("flow-mcp-desc: the FlowJo group description is concise and user-facing", () => {
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const match = mcp.match(/id: "flow",\n\s*label: "Flow cytometry \(FlowJo\)",\n\s*description: "([^"]*)"/);
+  ok(match !== null, "mcp.rs must define the flow group with a description");
+  const desc = match![1];
+  const words = desc.split(/\s+/).filter(Boolean).length;
+  ok(words <= 23, `the flow group description must be concise like the other groups (<= 23 words, the graphs group): ${words} words`);
+  ok(!/seq\s+\d/.test(desc), "the flow group description must not name internal seq numbers");
+  ok(!desc.includes("opt-in") && !desc.includes("off by default"), "the flow group description must not restate the toggle default");
+  for (const word of ["FCS", "compensate", "gate", "statistics", "FlowJo"]) {
+    ok(desc.includes(word), `the flow group description must still say it does ${word}`);
+  }
+});
+
+// ── FlowJo track, seq 426 slice 1 ────────────────────────────────────────
+// The F1c reader (seq 443) loads only the first dataset of a $NEXTDATA
+// chain and reports the rest — a chained file's later datasets could be
+// seen but never imported. Pre-fix this fails: no dataset surface on the
+// reader, the command, the MCP tool, or the TS executor. The runtime
+// behaviour is covered by the Rust unit tests in src-tauri/src/flow.rs
+// (dataset-1 load, out-of-range refusal); this pin re-derives the second
+// dataset's ground truth from the fixture bytes and pins the wiring.
+check("flow-f1c-ds: chained-dataset ($NEXTDATA) import — dataset 1 imports as its own sample", async () => {
+  const fcsDir = "tests/testdata/fcs";
+  const buf = readFileSync(`${fcsDir}/f1c-multi-dataset.fcs`);
+  // 1. Ground truth, re-derived from the fixture bytes: dataset 2 starts
+  // at $NEXTDATA 411; its HEADER is dataset-relative (TEXT 58..309,
+  // DATA 310..333), so its DATA sits at absolute bytes 721..744.
+  const base = 411;
+  const num = (lo: number, hi: number) => parseInt(buf.subarray(base + lo, base + hi).toString("ascii").trim(), 10);
+  strictEqual(buf.subarray(base, base + 6).toString("ascii"), "FCS3.0", "dataset 2 must carry its own FCS3.0 HEADER");
+  strictEqual(num(10, 18), 58, "dataset 2 TEXT must start at 58 (dataset-relative)");
+  strictEqual(num(26, 34), 310, "dataset 2 DATA must start at 310 (dataset-relative)");
+  strictEqual(num(34, 42), 333, "dataset 2 DATA must end at 333 (dataset-relative)");
+  const textStart = base + num(10, 18);
+  const textEnd = base + num(18, 26);
+  const delim = String.fromCharCode(buf[textStart]);
+  const parts = buf.subarray(textStart, textEnd + 1).toString("ascii").split(delim);
+  const kw: Record<string, string> = {};
+  for (let i = 1; i + 1 < parts.length; i += 2) kw[parts[i]] = parts[i + 1];
+  strictEqual(kw["$PAR"], "2", "dataset 2 $PAR must be 2");
+  strictEqual(kw["$TOT"], "3", "dataset 2 $TOT must be 3");
+  strictEqual(kw["$P1N"], "FSC-A", "dataset 2 $P1N must be FSC-A");
+  strictEqual(kw["$P2N"], "SSC-A", "dataset 2 $P2N must be SSC-A");
+  strictEqual(kw["$DATATYPE"], "F", "dataset 2 must be float data");
+  strictEqual(kw["$NEXTDATA"], "0", "dataset 2 must end the chain");
+  const dataAt = base + num(26, 34);
+  deepStrictEqual(
+    [buf.readFloatLE(dataAt), buf.readFloatLE(dataAt + 4), buf.readFloatLE(dataAt + 8), buf.readFloatLE(dataAt + 12), buf.readFloatLE(dataAt + 16), buf.readFloatLE(dataAt + 20)],
+    [7, 9, 14, 18, 21, 27],
+    "dataset 2 events must be (7,9), (14,18), (21,27)",
+  );
+
+  // 2. The Rust reader takes a dataset index and reports which dataset
+  // it imported (0-based; the default import is dataset 0).
+  const reader = readFileSync("src-tauri/src/flow.rs", "utf8");
+  ok(reader.includes("fn read_fcs_sample(path: &str, dataset: usize)"), "flow.rs read_fcs_sample must take a dataset index");
+  ok(reader.includes("pub dataset: usize"), "FcsImportSummary must report the imported dataset index");
+  ok(reader.includes("dataset: Option<usize>"), "flow_import_fcs must accept an optional dataset");
+  ok(reader.includes("f1c_multi_dataset_second_dataset_imports"), "the Rust tests must import dataset 1 of the multi-dataset fixture");
+  ok(reader.includes("f1c_multi_dataset_index_out_of_range_is_a_clear_error"), "the Rust tests must refuse an out-of-range dataset index clearly");
+
+  // 3. The MCP slice: titer_import_fcs takes an optional dataset, and the
+  // job carries it to the TS executor.
+  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  ok(mcp.includes("pub dataset: Option<usize>"), "mcp.rs ImportFcsArgs must define an optional dataset");
+  ok(mcp.includes('"dataset": args.dataset'), "mcp.rs must pass the dataset into the import-fcs job");
+
+  // 4. The TS side: import client + executor + dispatch branch + sample
+  // reference all carry the dataset.
+  const fcs = readFileSync("src/flow/fcs.ts", "utf8");
+  ok(fcs.includes("dataset: number"), "FcsImportSummary must carry the imported dataset index");
+  ok(fcs.includes("dataset?: number"), "src/flow/fcs.ts importFcs must accept an optional dataset");
+  ok(fcs.includes("dataset: dataset ?? null"), "importFcs must pass the dataset to the flow_import_fcs command");
+  const mcpFlow = readFileSync("src/store/mcp-flow.ts", "utf8");
+  ok(mcpFlow.includes("dataset?: unknown"), "ImportFcsJobArgs must accept a dataset");
+  ok(mcpFlow.includes("importer(path, sampleId, name, dataset)"), "executeImportFcs must pass the dataset to the importer");
+  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  ok(dispatch.includes("dataset?: unknown"), "mcp-dispatch.ts must pass a dataset through the import-fcs branch");
+  const sample = readFileSync("src/flow/sample.ts", "utf8");
+  ok(sample.includes("dataset?: number"), "FlowSampleRef must record which dataset of a chained file it came from");
+
+  // 5. Behaviour: the executor passes dataset 1 through to the importer,
+  // reports it in the result, and records it on the created sample node.
+  const flowMod = await import("../src/store/mcp-flow");
+  const flowIndex = await import("../src/flow/index");
+  const summary: FcsImportSummary = {
+    sampleId: "flow-f1c-ds2",
+    name: "Multi ds2",
+    sourcePath: "multi.fcs",
+    version: "3.0",
+    dataset: 1,
+    eventCount: 3,
+    parameters: [
+      { name: "FSC-A", bits: 32, range: 262144 },
+      { name: "SSC-A", bits: 32, range: 262144 },
+    ],
+    datasets: [
+      { index: 0, parameters: 3, events: 4 },
+      { index: 1, parameters: 2, events: 3 },
+    ],
+    normalisations: [],
+    warnings: [],
+    store: { sampleId: "flow-f1c-ds2", name: "Multi ds2", eventCount: 3, parameterCount: 2, bytes: 24 },
+  };
+  const nodes: Record<string, ProjectNode> = {};
+  let revision = 1;
+  let seenDataset: number | undefined;
+  const deps = {
+    getState: () =>
+      ({ nodes, rootOrder: [], childOrder: {}, activeNodeId: null, revision, projectName: "flow-f1c-ds pin" }) as unknown as DocumentState,
+    flowStore: new InMemoryFlowStore({ budgetBytes: 1024 * 1024 * 1024 }),
+    importFcs: async (_path: string, sampleId?: string, _name?: string, dataset?: number) => {
+      seenDataset = dataset;
+      return { ...summary, sampleId: sampleId ?? summary.sampleId };
+    },
+    createFlowSample: (sampleRef: FlowSampleRef) => {
+      const id = sampleRef.sampleId;
+      nodes[id] = createSampleNode(id, sampleRef.name, sampleRef);
+      revision++;
+      return id;
+    },
+  };
+  flowIndex.setFlowEnabled(true);
+  try {
+    const out = await flowMod.executeImportFcs(deps, { path: "multi.fcs", sample_id: "flow-f1c-ds2", dataset: 1 }, "project-1");
+    strictEqual(seenDataset, 1, "the executor must pass dataset 1 to the importer");
+    strictEqual((out.result as { dataset: number }).dataset, 1, "the import result must report dataset 1");
+    strictEqual(
+      (nodes["flow-f1c-ds2"] as unknown as { flowSample?: { dataset?: number } }).flowSample?.dataset,
+      1,
+      "the created sample node must record dataset 1",
+    );
+  } finally {
+    flowIndex.setFlowEnabled(false);
+  }
+});
+
 // Bug-sweep cycle 75: the L9 disambiguation compared holder and path as
 // raw strings, so the same file reached as `./Sample 1.fcs`, through a
 // symlinked directory, or a case variant on case-insensitive APFS was
@@ -64799,6 +65763,7 @@ check("flow-118: one persisted flow flag — enabling via src/flow/index.ts enab
       name: "Flow 118",
       sourcePath: "tests/testdata/fcs/f1c-f32-3.2.fcs",
       version: "3.2",
+      dataset: 0,
       eventCount: 4,
       parameters: [
         { name: "FSC-A", bits: 32, range: 262144 },
@@ -64849,7 +65814,7 @@ check("audit-flow: MCP imports use unique default IDs and reject IDs already in 
       importFcs: async (path: string, sampleId = "fcs-tube"): Promise<FcsImportSummary> => {
         requestedIds.push(sampleId);
         return {
-          sampleId, name: "Tube", sourcePath: path, version: "3.2", eventCount: 1,
+          sampleId, name: "Tube", sourcePath: path, version: "3.2", dataset: 0, eventCount: 1,
           parameters: [{ name: "CD4", range: 1024, bits: 16 }], datasets: [],
           warnings: [], normalisations: [],
           store: { sampleId, name: "Tube", eventCount: 1, parameterCount: 1, bytes: 4 },
@@ -65376,6 +66341,43 @@ check("dev docs never point at the retired bug ledger", () => {
     "BUG-REPORT.md was removed Dec 4, 2026 at 0 active — DEVELOPMENT.md must send readers to Plane, not a deleted file");
 });
 
+check("prune: dev docs never point at the deleted agent-facing docs", () => {
+  // The text-audit prune (Dec 4, 2026) deleted 41 agent-facing docs; the
+  // follow-up fixed README.md's dead links but missed DEVELOPMENT.md's
+  // sixteen, the site footer's one, and the converter test comments' two.
+  // The paths below are the deleted docs those files used to point at —
+  // none of them may appear in a live pointer again. (REBASE-LOG.md and
+  // the qa/ logs keep historical mentions; checks.ts's own flow-f0
+  // comment and build.rs's runtime string name deleted docs deliberately
+  // and are out of scope here.)
+  const pruned = [
+    "DEV-SETUP.md",
+    "FILE-FORMAT.md",
+    "METHODS.md",
+    "VALIDATION.md",
+    "docs/ai-chat.md",
+    "docs/cloud-storage-box.md",
+    "docs/flowjo-workspace.md",
+    "docs/mcp-server-contract.md",
+    "docs/open-format-nudge.md",
+    "docs/plugin-author-guide.md",
+    "docs/stdio-bridge.md",
+    "e2e/mcp/README.md",
+    "src-tauri/mcp-bridge/README.md",
+  ];
+  for (const file of ["DEVELOPMENT.md", "README.md", "AGENTS.md", "site/index.html"]) {
+    const text = readFileSync(file, "utf8");
+    for (const dead of pruned)
+      ok(!text.includes(dead), `${file} must not point at deleted ${dead}`);
+  }
+  // The converter test comments pointed at converter/README.md by prose
+  // ("the README's ... note") rather than by path — the note went away
+  // with the file, so the parenthetical must go too.
+  const unit = readFileSync("converter/tests/unit.ts", "utf8");
+  ok(!unit.includes('README\'s "Regression verification" note'),
+    "converter/tests/unit.ts must not point at converter/README.md's deleted Regression verification note");
+});
+
 // ── TITER-598: plugin panel never renders — inline the bootstrap ──
 // On released Mac 2.0.11 the LabForge iframe mounted but stayed blank:
 // macOS WebKit blocks the external bootstrap — the sandboxed frame has
@@ -65763,41 +66765,41 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.0.24", "2.0.23", "2.0.22"],
+    ["2.0.25", "2.0.24", "2.0.23"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.0.24", "2.0.23", "2.0.22"],
+    ["2.0.25", "2.0.24", "2.0.23"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.0.24", "2.0.23", "2.0.22"],
+    ["2.0.25", "2.0.24", "2.0.23"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.0.24", "2.0.23", "2.0.22"],
+    ["2.0.25", "2.0.24", "2.0.23"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.0.24", "2.0.23", "2.0.22"],
+    ["2.0.25", "2.0.24", "2.0.23"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.24", "2.0.23", "2.0.22"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.24", "2.0.23", "2.0.22"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.24", "2.0.23", "2.0.22"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.24", "2.0.23", "2.0.22"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.24", "2.0.23", "2.0.22"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.24", "2.0.23", "2.0.22"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.24", "2.0.23", "2.0.22"], "prev 2.0.12 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.24")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.24"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.25", "2.0.24", "2.0.23"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.25", "2.0.24", "2.0.23"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.25", "2.0.24", "2.0.23"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.25", "2.0.24", "2.0.23"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.25", "2.0.24", "2.0.23"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.25", "2.0.24", "2.0.23"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.25", "2.0.24", "2.0.23"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.25")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.25"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.0.24"],
+    ["2.0.25"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -70005,6 +71007,38 @@ check("prefs-225-new-graph-defaults-style: a new graph takes the preferred symbo
   }
 });
 
+// Upstream 1.1.2 (ported): numbers show 4 significant figures, those under
+// 0.0001 always in e notation — as one note may hold 0.0003551 and
+// 0.0000001559. The behaviour was already in Titer's num(); this ports
+// upstream's pin for it.
+check("numbers show 4 significant figures, those under 0.0001 always in e notation", () => {
+  deepStrictEqual([1.559e-7, 3.551e-6, 1.5e-7, -2e-5, 0.0003551, 0.0001, 123.456, 42, 0, null, Infinity].map(num), [
+    "1.559e-7",
+    "3.551e-6",
+    "1.5e-7",
+    "-2e-5",
+    "0.0003551",
+    "0.0001",
+    "123.5",
+    "42",
+    "0",
+    "—",
+    "∞",
+  ]);
+});
+
+// Upstream 1.1.2: a departure is P < 0.05, as everywhere — a P of exactly
+// 0.05 is not significant. The normality verdict and the "check with
+// Shapiro-Wilk" wizard both read it through isSignificant.
+check("a P of exactly 0.05 is not significant", () => {
+  strictEqual(isSignificant(0.05), false);
+  strictEqual(isSignificant(0.049), true);
+  strictEqual(isSignificant(null), false);
+  // The result view's verdict says so too: 0.05 is a Yes, below it a No.
+  strictEqual(normalityVerdict(0.05), "Yes");
+  ok(normalityVerdict(0.049) !== "Yes");
+});
+
 // Seq 225 remainder (L12, behavioral) — Prism's P-value format default
 // covers how many decimal places an exact P value is written with, and a
 // value too small for those places goes scientific instead of reading as
@@ -70214,6 +71248,7 @@ check("flow-608: Preferences offers a FlowJo switch that turns the module on and
     name: "Flow 608",
     sourcePath: "tests/testdata/fcs/f1c-f32-3.2.fcs",
     version: "3.2",
+    dataset: 0,
     eventCount: 4,
     parameters: [
       { name: "FSC-A", bits: 32, range: 262144 },
@@ -70326,6 +71361,30 @@ class MockAiTransport implements AiChatTransport {
     return this.restoreResult;
   }
 
+  /** In-memory thread store, so pins can assert persistence without
+   *  the backend. Scoped like the real file: (projectKey, provider). */
+  storedThreads: AiChatThread[] = [];
+  listThrows = false;
+
+  async listThreads(projectKey: string, provider: AiProviderId): Promise<AiChatThread[]> {
+    this.calls.push(`list-threads:${projectKey}:${provider}`);
+    if (this.listThrows) throw new Error("storage unavailable");
+    return this.storedThreads
+      .filter((thread) => thread.projectKey === projectKey && thread.provider === provider)
+      .map((thread) => ({ ...thread, messages: [...thread.messages] }));
+  }
+
+  async saveThread(thread: AiChatThread): Promise<void> {
+    this.calls.push(`save-thread:${thread.id}`);
+    this.storedThreads = this.storedThreads.filter((stored) => stored.id !== thread.id);
+    this.storedThreads.push({ ...thread, messages: [...thread.messages] });
+  }
+
+  async deleteThread(id: string): Promise<void> {
+    this.calls.push(`delete-thread:${id}`);
+    this.storedThreads = this.storedThreads.filter((thread) => thread.id !== id);
+  }
+
   async setHostedConsent(allowed: boolean): Promise<void> {
     this.calls.push(`consent:${allowed}`);
     this.lastConsent = allowed;
@@ -70346,10 +71405,15 @@ class MockAiTransport implements AiChatTransport {
   tagList: string[] = ["llama3.2:latest"];
   capabilities: Record<string, string[]> = { "llama3.2:latest": ["completion"] };
   showThrows: string[] = [];
-  chatBehavior: "stream" | "error" | "never" = "stream";
+  chatBehavior: "stream" | "error" | "never" | "empty" | "tool-only" | "stream-error" = "stream";
   chatError = "The local model could not be reached.";
+  /** A mid-stream interruption that names its cause, as the backend
+   *  reports it after the Dec 5, 2026 fix (Smit's gpt-6-luna case):
+   *  the fixed fallback plus the provider's own error detail. */
+  streamError = "The provider interrupted the reply. (The model `gpt-6-luna` does not exist.)";
   confirmedTools: { requestId: string; toolCallId: string; approved: boolean }[] = [];
   lastChatModel: string | null = null;
+  lastChatEffort: string | null = null;
   lastChatMessages: ChatMessage[] | null = null;
   capturedEvents: ChatEvents | null = null;
   stopCalled = false;
@@ -70378,12 +71442,14 @@ class MockAiTransport implements AiChatTransport {
     events: ChatEvents,
     allowHosted?: boolean,
     endpoint?: string,
+    effort?: string,
   ): Promise<ChatHandle> {
     this.calls.push("chat");
     this.lastProvider = provider;
     this.lastAllowHosted = allowHosted;
     this.lastEndpoint = endpoint;
     this.lastChatModel = model;
+    this.lastChatEffort = effort ?? null;
     this.lastChatMessages = messages;
     this.capturedEvents = events;
     if (this.chatBehavior === "stream") {
@@ -70392,6 +71458,19 @@ class MockAiTransport implements AiChatTransport {
       events.onDone();
     } else if (this.chatBehavior === "error") {
       events.onError(this.chatError);
+    } else if (this.chatBehavior === "empty") {
+      // The provider finished the turn without showing anything: no
+      // text chunks, no tool activity — Smit's Dec 4, 2026 "yes" twice.
+      events.onDone();
+    } else if (this.chatBehavior === "tool-only") {
+      events.onToolCall({ id: "c1", name: "titer_list_projects", summary: "List projects" });
+      events.onToolResult({ id: "c1", ok: true, summary: "3 projects" });
+      events.onDone();
+    } else if (this.chatBehavior === "stream-error") {
+      // The provider interrupted the reply mid-stream, after some
+      // text arrived — Smit's Dec 5, 2026 gpt-6-luna case.
+      events.onChunk("Hello");
+      events.onError(this.streamError);
     }
     // "never": the stream stays open until stop() is called.
     return {
@@ -70650,6 +71729,72 @@ check("seq 462 session: disconnect, timeout and malformed replies surface as gen
   ok(!snap.error.includes("Will this fail?"), "message contents leaked into the error");
 });
 
+// Dec 4, 2026 (Smit, live Mac test + screenshot): the assistant asked
+// whether to run titer_list_projects, Smit answered "yes" twice, and
+// nothing happened either time — no tool ran, no reply appeared, only
+// the bare model line. The provider had finished both turns with no
+// text and no tool activity, and a successful empty turn left an empty
+// assistant message with no error. An empty turn is now an error, not
+// a success — at the backend (stream_chat_loop) and at the session
+// (onDone with an empty assistant message and no tool calls).
+check("ai-chat empty reply: a turn that finishes with no text and no tool activity surfaces an error, not an empty bubble", async () => {
+  const transport = new MockAiTransport();
+  transport.chatBehavior = "empty";
+  const session = await connectMock(transport);
+  await session.send("yes");
+  const snap = session.getSnapshot();
+  strictEqual(snap.pending, false);
+  strictEqual(snap.messages.length, 1, "an empty reply leaves no empty assistant turn");
+  strictEqual(snap.messages[0].role, "user");
+  ok(snap.error !== null, "an empty reply sets an error");
+  ok(snap.error.includes("empty reply"), "the error says the reply was empty");
+});
+
+check("ai-chat empty reply: same on the hosted path (OpenRouter), Smit's Dec 4 case", async () => {
+  const transport = new MockAiTransport();
+  transport.chatBehavior = "empty";
+  const session = mockAiSession(transport);
+  session.selectProvider("openrouter");
+  await session.connect("test-key");
+  session.selectModel("openrouter-mock");
+  session.setAllowHosted(true);
+  await session.send("yes");
+  const snap = session.getSnapshot();
+  strictEqual(snap.pending, false);
+  strictEqual(snap.messages.length, 1, "an empty hosted reply leaves no empty assistant turn");
+  ok(snap.error !== null && snap.error.includes("empty reply"), "an empty hosted reply sets an error");
+});
+
+check("ai-chat empty reply: a tool-call-only reply still completes without an error", async () => {
+  const transport = new MockAiTransport();
+  transport.chatBehavior = "tool-only";
+  const session = await connectMock(transport);
+  await session.send("List my projects.");
+  const snap = session.getSnapshot();
+  strictEqual(snap.pending, false);
+  strictEqual(snap.error, null, "a tool-call-only reply is not an error");
+  strictEqual(snap.messages.length, 2);
+  strictEqual(snap.messages[1].toolCalls?.length, 1);
+  strictEqual(snap.messages[1].toolCalls?.[0].status, "done");
+});
+
+check("ai-chat stream error: a reply interrupted mid-stream surfaces the provider's cause, not just the fixed fallback", async () => {
+  const transport = new MockAiTransport();
+  transport.chatBehavior = "stream-error";
+  const session = await connectMock(transport);
+  await session.send("List the tools and analyze the project.");
+  const snap = session.getSnapshot();
+  strictEqual(snap.pending, false);
+  ok(snap.error !== null, "an interrupted reply sets an error");
+  ok(
+    snap.error.includes("gpt-6-luna"),
+    `the error names the provider's cause instead of only the fixed fallback, got: ${snap.error}`,
+  );
+  // Text that arrived before the interruption is kept, not dropped.
+  strictEqual(snap.messages.length, 2);
+  strictEqual(snap.messages[1].content, "Hello");
+});
+
 check("seq 462 hosted chat requires consent and never forwards another provider or project’s conversation", async () => {
   const transport = new MockAiTransport();
   const session = await connectMock(transport);
@@ -70778,6 +71923,24 @@ check("2.0.18 persist: the hosted connection is stored as plain JSON in app data
   ok(!aiRs.includes("plugin_secure_delete"), "ai.rs must not delete the hosted connection via the keychain");
   // The save is logged, never swallowed silently.
   ok(aiRs.includes("could not write"), "ai.rs must log a failed hosted-connection write");
+});
+
+// Persist across updates (Smit, Dec 4): a stored hosted connection
+// must survive a version update even when its catalog snapshot holds
+// entries the new version's text-model rules reject — the Dec 3 loss
+// was a manual Disconnect by the proof lane, but the old all-or-nothing
+// decode would have dropped the whole record (key included) the same
+// way on the first launch after any rule change, with only a stderr
+// line as evidence. The decode now drops stale model entries instead
+// of discarding the record; the Rust unit test
+// stored_connection_survives_stale_model_entries is the behavioral
+// pin (pre-fix FAIL: the old decode returned None), this check pins
+// the shape so the lenient path cannot silently regress to a reject.
+check("persist across updates: a stored hosted connection survives stale model entries", () => {
+  const aiRs = readFileSync("src-tauri/src/ai.rs", "utf8");
+  ok(aiRs.includes("record.models.retain(|model| provider.is_text_model(model))"), "decode must drop stale model entries instead of discarding the record");
+  ok(aiRs.includes("stored_connection_survives_stale_model_entries"), "ai.rs must pin the stale-entry restore in a unit test");
+  ok(!aiRs.includes("|| !record.models.iter().all(|model| record.provider.is_text_model(model))"), "decode must not reject the whole record when one stored model no longer validates");
 });
 
 check("seq 462 storage: no transcript reaches project storage or logs", async () => {
@@ -70986,6 +72149,419 @@ check("2.0.20 chat tools: the backend contract is pinned in source (cap, exclusi
   const session = readFileSync("src/lib/ai-chat-session.ts", "utf8");
   ok(session.includes("confirmTool(toolCallId: string, approved: boolean)"), "the session must answer gated calls");
   ok(session.includes("toolCalls?: AiChatToolCall[]"), "assistant messages must carry their tool calls");
+});
+
+// AI Chat effort selector (2.0.23): reasoning models offer an effort
+// level (Low / Medium / High, default Medium) next to Provider/Model;
+// the selector is hidden for models that do not support it, the choice
+// persists per (provider, model), and the value reaches the request —
+// genai's ChatOptions.reasoning_effort becomes `reasoning_effort` in
+// the OpenAI chat-completions payload (verified against OpenAI's
+// reasoning guide: gpt-6-luna takes none/low/medium/high/xhigh/max,
+// default medium). A selector that never changes the call is not done,
+// so the behaviour half pins the value at the transport boundary and
+// the wire half in the Rust tests (ai_provider.rs).
+check("ai-chat effort selector: the panel renders an Effort selector gated on reasoning models, and the backend wires effort into the request", () => {
+  const panel = readFileSync("src/components/ai-chat-panel.tsx", "utf8");
+  ok(panel.includes("modelSupportsEffort"), "the panel must gate the selector on modelSupportsEffort");
+  ok(panel.includes("Effort"), "the panel must render an Effort selector");
+  ok(panel.includes("selectEffort"), "the panel must wire the selector to the session");
+  ok(panel.includes("AI_CHAT_EFFORTS"), "the selector must offer the Low / Medium / High levels");
+  const providers = readFileSync("src/lib/ai-providers.ts", "utf8");
+  ok(providers.includes("modelSupportsEffort"), "the effort gate must live with the provider list");
+  ok(providers.includes("gpt-6"), "the gate must recognise the gpt-6 reasoning family");
+  ok(providers.includes('low: "Low"') && providers.includes('medium: "Medium"') && providers.includes('high: "High"'), "the three levels must be labelled Low / Medium / High");
+  const session = readFileSync("src/lib/ai-chat-session.ts", "utf8");
+  ok(session.includes("selectEffort"), "the session must own the effort choice");
+  ok(session.includes("effortSupported"), "the snapshot must say whether the model offers effort");
+  ok(session.includes("readPersistedEffort"), "the effort choice must persist like the model choice");
+  const aiRs = readFileSync("src-tauri/src/ai.rs", "utf8");
+  ok(aiRs.includes("effort"), "ai_chat_start must accept an effort level");
+  ok(aiRs.includes("with_reasoning_effort"), "the request options must carry the effort into genai");
+  const providerRs = readFileSync("src-tauri/src/ai_provider.rs", "utf8");
+  ok(providerRs.includes("supports_reasoning_effort"), "the backend must gate effort on the model");
+  ok(providerRs.includes("parse_reasoning_effort"), "the backend must parse the effort value");
+});
+
+check("ai-chat effort selector: modelSupportsEffort admits reasoning models only", async () => {
+  const { modelSupportsEffort } = await import("../src/lib/ai-providers");
+  ok(typeof modelSupportsEffort === "function", "modelSupportsEffort must exist");
+  // OpenAI reasoning families, per OpenAI's reasoning guide.
+  strictEqual(modelSupportsEffort("openai", "gpt-6-luna"), true);
+  strictEqual(modelSupportsEffort("openai", "gpt-6-sol"), true);
+  strictEqual(modelSupportsEffort("openai", "gpt-6.1-terra"), true);
+  strictEqual(modelSupportsEffort("openai", "gpt-5"), true);
+  strictEqual(modelSupportsEffort("openai", "gpt-5-mini"), true);
+  strictEqual(modelSupportsEffort("openai", "o1"), true);
+  strictEqual(modelSupportsEffort("openai", "o3-mini"), true);
+  strictEqual(modelSupportsEffort("openai", "ft:gpt-6-luna"), true);
+  // Non-reasoning models never get the selector.
+  strictEqual(modelSupportsEffort("openai", "gpt-4o"), false);
+  strictEqual(modelSupportsEffort("openai", "gpt-4.1"), false);
+  strictEqual(modelSupportsEffort("anthropic", "claude-sonnet-4-5"), false);
+  strictEqual(modelSupportsEffort("gemini", "gemini-2.5-pro"), false);
+  strictEqual(modelSupportsEffort("ollama-local", "llama3.2:latest"), false);
+  strictEqual(modelSupportsEffort("deepseek", "deepseek-reasoner"), false);
+  // OpenRouter / custom ride the OpenAI adapter: the same name rule,
+  // namespaced by vendor for OpenRouter.
+  strictEqual(modelSupportsEffort("openrouter", "openai/gpt-6-luna"), true);
+  strictEqual(modelSupportsEffort("openrouter", "openai/gpt-4o"), false);
+  strictEqual(modelSupportsEffort("openrouter", "anthropic/claude-sonnet-4-5"), false);
+  strictEqual(modelSupportsEffort("custom-openai", "gpt-6-luna"), true);
+  strictEqual(modelSupportsEffort("custom-openai", "gpt-4o"), false);
+});
+
+check("ai-chat effort selector: the session sends the effort for reasoning models, omits it otherwise, and remembers it per (provider, model)", async () => {
+  const storedEfforts = new Map<string, AiChatEffort>();
+  const effortPersistence = {
+    readPersistedEffort: (provider: AiProviderId, model: string): AiChatEffort | null =>
+      storedEfforts.get(`${provider}::${model}`) ?? null,
+    persistEffort: (provider: AiProviderId, model: string, effort: AiChatEffort): void => {
+      storedEfforts.set(`${provider}::${model}`, effort);
+    },
+  };
+  const effortSession = (transport: MockAiTransport) =>
+    new AiChatSession(transport, {
+      projectKey: "untitled:t1",
+      readPersistedModel: () => null,
+      persistModel: () => {},
+      ...effortPersistence,
+      onChange: () => {},
+    });
+  const transport = new MockAiTransport();
+  const session = effortSession(transport);
+  session.selectProvider("openai");
+  await session.connect("test-key", undefined, "gpt-6-luna");
+  strictEqual(session.getSnapshot().connection, "hosted");
+  strictEqual(session.getSnapshot().selectedModel, "gpt-6-luna");
+  // Default Medium, selector offered.
+  strictEqual(session.getSnapshot().effortSupported, true);
+  strictEqual(session.getSnapshot().effort, "medium");
+  session.setAllowHosted(true);
+  session.selectEffort("high");
+  strictEqual(session.getSnapshot().effort, "high");
+  strictEqual(storedEfforts.get("openai::gpt-6-luna"), "high");
+  await session.send("Hello");
+  strictEqual(transport.lastChatEffort, "high", "the chosen effort must reach the transport call");
+  strictEqual(transport.lastChatModel, "gpt-6-luna");
+
+  // A non-reasoning model hides the selector and sends no effort —
+  // and the stored value for the reasoning model survives untouched.
+  const transport2 = new MockAiTransport();
+  const session2 = effortSession(transport2);
+  session2.selectProvider("openai");
+  await session2.connect("test-key", undefined, "gpt-4o");
+  strictEqual(session2.getSnapshot().effortSupported, false);
+  strictEqual(session2.getSnapshot().effort, "medium");
+  session2.setAllowHosted(true);
+  await session2.send("Hello again");
+  strictEqual(transport2.lastChatEffort, null, "a model without effort must send none");
+  strictEqual(storedEfforts.get("openai::gpt-6-luna"), "high");
+  // A fresh session on the reasoning model gets its own remembered
+  // effort back — the choice is per (provider, model), not global.
+  const transport3 = new MockAiTransport();
+  const session3 = effortSession(transport3);
+  session3.selectProvider("openai");
+  await session3.connect("test-key", undefined, "gpt-6-luna");
+  strictEqual(session3.getSnapshot().effort, "high");
+});
+
+// AI Chat history (history lane): conversations persist per project +
+// provider as threads in the app-data dir, and the panel lists them.
+// Titles are deterministic from the first user message — no model call.
+check("ai-chat-history: thread titles come from the first user message, first line, capped at 48 chars", () => {
+  strictEqual(threadTitleFor("What is 17 × 19?"), "What is 17 × 19?");
+  strictEqual(threadTitleFor(""), "New chat");
+  strictEqual(threadTitleFor("   \n  "), "New chat");
+  strictEqual(threadTitleFor("First line\nsecond line"), "First line");
+  strictEqual(threadTitleFor("  spaced   out  words  "), "spaced out words");
+  strictEqual(threadTitleFor("a".repeat(48)), "a".repeat(48));
+  strictEqual(threadTitleFor("a".repeat(49)), `${"a".repeat(47)}…`);
+  strictEqual(threadTitleFor("a".repeat(60)).length, 48);
+});
+
+check("ai-chat-history: context bytes count UTF-8 content, and the attachment counts as the system message it becomes", () => {
+  strictEqual(MAX_CHAT_CONTEXT_BYTES, 128 * 1024);
+  strictEqual(chatContextBytes([{ content: "hello" }, { content: " world" }]), 11);
+  strictEqual(chatContextBytes([{ content: "é" }]), 2);
+  strictEqual(chatContextBytes([], null), 0);
+  strictEqual(
+    chatContextBytes([], "abc"),
+    chatContextBytes([{ content: "Result summary (read-only snapshot):\nabc" }]),
+  );
+  ok(chatContextBytes([{ content: "a" }], "b") > chatContextBytes([{ content: "a" }]), "attachment must add bytes");
+});
+
+// Saves are fire-and-forget through the session's queue: a pin must
+// let the queue drain before reading the mock's store.
+const flushSaves = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+async function connectHostedMock(transport: MockAiTransport): Promise<AiChatSession> {
+  const session = mockAiSession(transport);
+  session.selectProvider("openai");
+  await session.connect("test-key");
+  strictEqual(session.getSnapshot().connection, "hosted");
+  session.selectModel("openai-mock");
+  session.setAllowHosted(true);
+  return session;
+}
+
+check("ai-chat-history: a sent turn persists as a thread, listed with its title, and reloads on a fresh session", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  await session.send("What is 17 × 19?");
+  await flushSaves();
+  strictEqual(transport.storedThreads.length, 1);
+  const thread = transport.storedThreads[0];
+  strictEqual(thread.title, "What is 17 × 19?");
+  strictEqual(thread.projectKey, "untitled:t1");
+  strictEqual(thread.provider, "ollama-local");
+  strictEqual(thread.messages.length, 2);
+  strictEqual(thread.messages[0].content, "What is 17 × 19?");
+  strictEqual(thread.messages[1].content, "Hello there");
+  const snap = session.getSnapshot();
+  strictEqual(snap.threads.length, 1);
+  strictEqual(snap.threads[0].id, thread.id);
+  strictEqual(snap.threads[0].title, "What is 17 × 19?");
+  strictEqual(snap.activeThreadId, thread.id);
+
+  // A fresh session on the same store opens on the latest thread.
+  const fresh = mockAiSession(transport);
+  await fresh.loadThreads();
+  strictEqual(fresh.getSnapshot().messages.length, 2);
+  strictEqual(fresh.getSnapshot().messages[0].content, "What is 17 × 19?");
+  strictEqual(fresh.getSnapshot().activeThreadId, thread.id);
+});
+
+check("ai-chat-history: a failed list read is no history, not a broken chat", async () => {
+  const transport = new MockAiTransport();
+  transport.listThrows = true;
+  const session = await connectMock(transport);
+  await session.loadThreads();
+  strictEqual(session.getSnapshot().threads.length, 0);
+  await session.send("Still works?");
+  strictEqual(session.getSnapshot().messages.length, 2);
+});
+
+check("ai-chat-history: a failed reply still persists its user message", async () => {
+  const transport = new MockAiTransport();
+  transport.chatBehavior = "error";
+  const session = await connectMock(transport);
+  await session.send("Will this fail?");
+  ok(session.getSnapshot().error !== null, "the error must surface");
+  await flushSaves();
+  strictEqual(transport.storedThreads.length, 1);
+  strictEqual(transport.storedThreads[0].messages.length, 1);
+  strictEqual(transport.storedThreads[0].messages[0].content, "Will this fail?");
+});
+
+check("ai-chat-history: Clear starts a fresh thread and keeps the old one; switching restores it", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  await session.send("First question");
+  await flushSaves();
+  const firstId = session.getSnapshot().activeThreadId!;
+  session.clear();
+  strictEqual(session.getSnapshot().messages.length, 0);
+  strictEqual(session.getSnapshot().activeThreadId, null);
+  strictEqual(session.getSnapshot().threads.length, 1, "Clear must not delete the old thread");
+  await session.send("Second question");
+  await flushSaves();
+  strictEqual(session.getSnapshot().threads.length, 2);
+  const secondId = session.getSnapshot().activeThreadId!;
+  ok(firstId !== secondId, "the second thread must be a new id");
+
+  // Unknown ids are no-ops.
+  session.switchThread("no-such-thread");
+  strictEqual(session.getSnapshot().activeThreadId, secondId);
+  // Switching back restores the first thread's messages.
+  session.switchThread(firstId);
+  strictEqual(session.getSnapshot().activeThreadId, firstId);
+  strictEqual(session.getSnapshot().messages.length, 2);
+  strictEqual(session.getSnapshot().messages[0].content, "First question");
+  // Switching to the open thread is a no-op.
+  session.switchThread(firstId);
+  strictEqual(session.getSnapshot().messages[0].content, "First question");
+});
+
+check("ai-chat-history: switching threads is blocked while a reply is in flight", async () => {
+  const transport = new MockAiTransport();
+  transport.chatBehavior = "never";
+  const session = await connectMock(transport);
+  await session.send("First question");
+  await flushSaves();
+  const firstId = session.getSnapshot().activeThreadId!;
+  session.newThread();
+  await session.send("Second question");
+  const secondId = session.getSnapshot().activeThreadId!;
+  // A reply is in flight on the second thread: switching away would
+  // strand its chunks, so the switch is refused.
+  session.switchThread(firstId);
+  strictEqual(session.getSnapshot().activeThreadId, secondId);
+  transport.capturedEvents!.onDone();
+  session.switchThread(firstId);
+  strictEqual(session.getSnapshot().activeThreadId, firstId);
+});
+
+check("ai-chat-history: rename updates the title and persists it; blank or unknown renames are no-ops", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  await session.send("What is 17 × 19?");
+  await flushSaves();
+  const id = session.getSnapshot().activeThreadId!;
+  session.renameThread(id, "  Renamed title  ");
+  strictEqual(session.getSnapshot().threads[0].title, "Renamed title");
+  await flushSaves();
+  strictEqual(transport.storedThreads[0].title, "Renamed title");
+  session.renameThread(id, "   ");
+  strictEqual(session.getSnapshot().threads[0].title, "Renamed title");
+  session.renameThread("no-such-thread", "Other");
+  strictEqual(session.getSnapshot().threads.length, 1);
+});
+
+check("ai-chat-history: delete removes the thread; deleting the open thread starts fresh; a delete waits behind a queued save", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  await session.send("First question");
+  await flushSaves();
+  const firstId = session.getSnapshot().activeThreadId!;
+  await session.deleteThread("no-such-thread");
+  strictEqual(session.getSnapshot().threads.length, 1, "deleting an unknown id must change nothing");
+  await session.deleteThread(firstId);
+  strictEqual(transport.storedThreads.length, 0);
+  strictEqual(session.getSnapshot().threads.length, 0);
+  strictEqual(session.getSnapshot().messages.length, 0);
+  strictEqual(session.getSnapshot().activeThreadId, null);
+
+  // The race: a save still queued when the delete runs must not
+  // resurrect the thread in the file after the delete.
+  await session.send("Second question");
+  const secondId = session.getSnapshot().activeThreadId!;
+  await session.deleteThread(secondId);
+  strictEqual(transport.storedThreads.length, 0, "a queued save resurrected the deleted thread");
+  strictEqual(session.getSnapshot().threads.length, 0);
+});
+
+check("ai-chat-history: reload re-runs the last user turn without duplicating it", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  await session.send("What is 17 × 19?");
+  const userId = session.getSnapshot().messages[0].id;
+  await session.reload();
+  const snap = session.getSnapshot();
+  strictEqual(snap.messages.length, 2);
+  strictEqual(snap.messages.filter((message) => message.role === "user").length, 1);
+  strictEqual(snap.messages[0].id, userId, "reload must re-run the same user message, not append another");
+  strictEqual(snap.messages[0].content, "What is 17 × 19?");
+  strictEqual(snap.messages[1].content, "Hello there");
+
+  // No user message to re-run: a no-op, no traffic.
+  const fresh = mockAiSession(new MockAiTransport());
+  const callsBefore = transport.calls.filter((call) => call === "chat").length;
+  await fresh.reload();
+  strictEqual(transport.calls.filter((call) => call === "chat").length, callsBefore);
+
+  // While a reply is in flight: a no-op, not a second turn.
+  const busy = new MockAiTransport();
+  busy.chatBehavior = "never";
+  const busySession = await connectMock(busy);
+  await busySession.send("First question");
+  const busyCalls = busy.calls.filter((call) => call === "chat").length;
+  await busySession.reload();
+  strictEqual(busy.calls.filter((call) => call === "chat").length, busyCalls);
+  busy.capturedEvents!.onDone();
+});
+
+check("ai-chat-history: a provider switch saves the old scope and loads the new one; switching back restores", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  await session.send("Local question");
+  await flushSaves();
+  session.selectProvider("openai");
+  await flushSaves();
+  strictEqual(transport.storedThreads.length, 1, "the local thread must be saved before the switch");
+  strictEqual(transport.storedThreads[0].provider, "ollama-local");
+  strictEqual(session.getSnapshot().messages.length, 0, "the new provider starts with no visible conversation");
+  strictEqual(session.getSnapshot().threads.length, 0, "the new provider has no threads yet");
+  strictEqual(session.getSnapshot().activeThreadId, null);
+  // Back to local: the saved thread is the visible conversation again.
+  session.selectProvider("ollama-local");
+  await flushSaves();
+  strictEqual(session.getSnapshot().messages.length, 2);
+  strictEqual(session.getSnapshot().messages[0].content, "Local question");
+  strictEqual(session.getSnapshot().threads.length, 1);
+});
+
+check("ai-chat-history: a project change saves the old project and loads the new one; going back restores", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectMock(transport);
+  await session.send("Project one question");
+  await flushSaves();
+  session.setProjectKey("untitled:t2");
+  await flushSaves();
+  strictEqual(transport.storedThreads.length, 1);
+  strictEqual(transport.storedThreads[0].projectKey, "untitled:t1");
+  strictEqual(session.getSnapshot().messages.length, 0);
+  strictEqual(session.getSnapshot().threads.length, 0);
+  session.setProjectKey("untitled:t1");
+  await flushSaves();
+  strictEqual(session.getSnapshot().messages.length, 2);
+  strictEqual(session.getSnapshot().messages[0].content, "Project one question");
+});
+
+check("ai-chat-history: disconnect keeps the visible conversation and persists it, and consent resets", async () => {
+  const transport = new MockAiTransport();
+  const session = await connectHostedMock(transport);
+  await session.send("Hosted question");
+  await flushSaves();
+  strictEqual(session.getSnapshot().allowHosted, true);
+  session.disconnect();
+  await flushSaves();
+  const snap = session.getSnapshot();
+  strictEqual(snap.connection, "idle");
+  strictEqual(snap.allowHosted, false, "disconnect must ask for consent again on reconnect");
+  strictEqual(snap.messages.length, 2, "disconnect must no longer discard the conversation");
+  strictEqual(snap.messages[0].content, "Hosted question");
+  strictEqual(transport.storedThreads.length, 1, "disconnect must persist the visible thread");
+});
+
+check("ai-chat-history: the panel wires the thread list, Copy/Reload, the context indicator, and the New chat action", () => {
+  const panel = readFileSync("src/components/ai-chat-panel.tsx", "utf8");
+  ok(panel.includes("ThreadListPrimitive"), "the panel must render the library thread list");
+  ok(panel.includes("adapters: {") && panel.includes("threadList:"), "the runtime must get the thread-list adapter");
+  ok(panel.includes("onSwitchToThread") && panel.includes("onSwitchToNewThread"), "the adapter must switch threads");
+  ok(panel.includes("ActionBarPrimitive.Copy"), "assistant messages must offer Copy");
+  ok(panel.includes("ActionBarPrimitive.Reload"), "the last assistant message must offer Reload");
+  ok(panel.includes("onReload"), "the runtime must wire reload to the session");
+  ok(panel.includes("% full"), "the panel must show the context-usage indicator");
+  ok(panel.includes('aria-label="New chat"'), "Clear must be relabelled New chat");
+  ok(panel.includes('aria-label="New conversation"'), "the thread-list New button must not share the Clear button's label");
+  ok(!panel.includes('aria-label="Clear chat"'), "no Clear chat label may remain");
+  ok(panel.includes("Conversations"), "the thread list must be labelled Conversations");
+  const session = readFileSync("src/lib/ai-chat-session.ts", "utf8");
+  ok(session.includes("async loadThreads()"), "the session must load threads");
+  ok(session.includes("switchThread(id: string)"), "the session must switch threads");
+  ok(session.includes("renameThread(id: string, title: string)"), "the session must rename threads");
+  ok(session.includes("async deleteThread(id: string)"), "the session must delete threads");
+  ok(session.includes("async reload()"), "the session must reload the last turn");
+  const store = readFileSync("src/store/use-ai-chat.tsx", "utf8");
+  ok(store.includes("restoreHosted().then(() => session.loadThreads())"), "threads must load after the hosted restore settles");
+  ok(store.includes("newThread: () => session.newThread()"), "the context must expose newThread");
+  ok(store.includes("switchThread: (id) => session.switchThread(id)"), "the context must expose switchThread");
+  ok(store.includes("reload: () => session.reload()"), "the context must expose reload");
+  const transport = readFileSync("src/lib/ollama.ts", "utf8");
+  ok(transport.includes("listThreads(projectKey: string, provider: AiProviderId)"), "the transport must list threads");
+  ok(transport.includes("saveThread(thread: AiChatThread)"), "the transport must save threads");
+  ok(transport.includes("deleteThread(id: string)"), "the transport must delete threads");
+  const rust = readFileSync("src-tauri/src/ai_chat_threads.rs", "utf8");
+  ok(rust.includes("pub fn ai_chat_list_threads"), "the backend must list threads");
+  ok(rust.includes("pub fn ai_chat_save_thread"), "the backend must save threads");
+  ok(rust.includes("pub fn ai_chat_delete_thread"), "the backend must delete threads");
+  ok(rust.includes("ai-chat-threads.json"), "threads must live in ai-chat-threads.json next to the connection file");
+  const main = readFileSync("src-tauri/src/main.rs", "utf8");
+  ok(main.includes("ai_chat_threads::ai_chat_list_threads"), "the list command must be registered");
+  ok(main.includes("ai_chat_threads::ai_chat_save_thread"), "the save command must be registered");
+  ok(main.includes("ai_chat_threads::ai_chat_delete_thread"), "the delete command must be registered");
 });
 
 // BUG-REPORT Round 2 #90: `ensurePackages` checked only `status ===
@@ -72463,6 +74039,792 @@ check("cli: human-driven only — no MCP tool or AI-chat path references the CLI
     for (const name of ["handle_cli", "convert_project_file", "export_project_csv", "validate_open_path", "cli::"]) {
       ok(!source.includes(name), `${file} must not reference ${name}`);
     }
+  }
+});
+
+
+// Helix 1.1.3: a nonlinear regression on a table of summaries equals the same fit on the
+// values — the means, SDs and Ns carry the whole fit, never made-up values.
+check("a 4PL fit on a table of summaries equals the same fit on the values (1.1.3)", async () => {
+  const xs = [-9, -8.5, -8, -7.5, -7, -6.5, -6];
+  const curve = (x: number) => 4 + (100 - 4) / (1 + 10 ** ((x + 6.8) * 1.1));
+  const reps = xs.map((x) => [curve(x) + 1.7, curve(x) - 2.3, curve(x) + 0.6]);
+  const values: TableData = {
+    columns: ["Title", "log[Dose] (M)", "Drug:Y1", "Drug:Y2", "Drug:Y3"],
+    rows: xs.map((x, r) => [null, String(x), ...reps[r]!.map((v) => String(v.toFixed(1)))]),
+    groups: 1,
+    replicates: 3,
+  };
+  const summaries: TableData = {
+    columns: ["Title", "log[Dose] (M)", "Drug:Mean", "Drug:SD", "Drug:N"],
+    rows: xs.map((x, r) => {
+      const v = reps[r]!;
+      const m = v.reduce((a, b) => a + b, 0) / 3;
+      const sd = Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / 2);
+      return [null, String(x), m.toFixed(1), sd.toFixed(1), "3"];
+    }),
+    groups: 1,
+    replicates: 3,
+    summary: "sd",
+  };
+  const params = { model: "sigmoidal-4pl-logx" } as const;
+  const fromValues = await runAnalysis("nonlinear-regression", values, params);
+  const fromSummaries = await runAnalysis("nonlinear-regression", summaries, params);
+  if ("error" in fromValues) throw new Error(`fit on values failed: ${fromValues.error}`);
+  if ("error" in fromSummaries) throw new Error(`fit on summaries failed: ${fromSummaries.error}`);
+  // The same weighted least squares: every coefficient, the residual sum of squares, the
+  // degrees of freedom and N agree; R² agrees to the last digit.
+  const vc = fromValues.coefficients!;
+  const sc = fromSummaries.coefficients!;
+  strictEqual(sc.length, vc.length, "coefficient count");
+  for (const [a, b] of vc.map((c, i) => [c, sc[i]!] as const)) {
+    ok(
+      a.estimate !== null && b.estimate !== null && Math.abs(a.estimate - b.estimate) <= 1e-3 * Math.max(1, Math.abs(a.estimate)),
+      `${a.term}: ${a.estimate} vs ${b.estimate}`,
+    );
+  }
+  const statOf = (r: typeof fromValues, label: string) => r.stats.find((x) => x.label === label)?.value ?? null;
+  const rowOf = (r: typeof fromValues, label: string) => r.fit?.rows.find((x) => x.label === label)?.values?.[0] ?? null;
+  strictEqual(rowOf(fromSummaries, "N"), rowOf(fromValues, "N"), "N");
+  strictEqual(statOf(fromSummaries, "Degrees of freedom"), statOf(fromValues, "Degrees of freedom"), "df");
+  const ssV = statOf(fromValues, "Sum of squares") ?? 0;
+  const ssS = statOf(fromSummaries, "Sum of squares") ?? 0;
+  ok(Math.abs(ssS - ssV) <= 1e-6 * Math.max(1, ssV), `residual SS: ${ssS} vs ${ssV}`);
+  const r2V = rowOf(fromValues, "R squared") ?? 0;
+  const r2S = rowOf(fromSummaries, "R squared") ?? 0;
+  // R² agrees only loosely: the summaries' total sum of squares is the means', the values'
+  // one the values' — the within-group scatter is in the latter, not the former.
+  ok(Math.abs(r2S - r2V) <= 1e-3, `R²: ${r2S} vs ${r2V}`);
+  // Finding outliers needs the values themselves: a table of summaries refuses ROUT.
+  const rout = await runAnalysis("nonlinear-regression", summaries, { ...params, rout: true });
+  ok("error" in rout && rout.error.includes("values themselves"), `ROUT on summaries must refuse, got ${JSON.stringify(rout)}`);
+});
+
+// Helix 1.1.3: Paste Transposed writes what was copied turned over.
+check("Paste Transposed writes what was copied turned over: a column becomes a row, and back (1.1.3)", () => {
+  deepStrictEqual(
+    transposeBlock([
+      ["a", "1"],
+      ["b", "2"],
+      ["c", "3"],
+    ]),
+    [
+      ["a", "b", "c"],
+      ["1", "2", "3"],
+    ],
+  );
+  deepStrictEqual(transposeBlock(transposeBlock([["a", "1"], ["b", "2"]])), [["a", "1"], ["b", "2"]]);
+  deepStrictEqual(transposeBlock([["a"], ["b", "2", "3"]]), [["a", "b"], [null, "2"], [null, "3"]]);
+});
+
+// Helix 1.1.3: an axis titled by default shows its title until it is deleted.
+check("an axis titled by default shows its title until it is deleted (1.1.3)", () => {
+  const options = newGraphOptions("xy-scatter");
+  strictEqual(titleOf(options, "y", "Cell viability (%)"), "Cell viability (%)");
+  strictEqual(titleOf({ ...options, yLabel: "" }, "y", "Cell viability (%)"), "Cell viability (%)");
+  strictEqual(titleOf({ ...options, yLabel: "My title" }, "y", "Cell viability (%)"), "My title");
+  strictEqual(titleOf({ ...options, noTitles: ["y"] }, "y", "Cell viability (%)"), "");
+  deepStrictEqual(withTitle(options, "y", "Cell viability (%)"), { yLabel: "Cell viability (%)", noTitles: undefined });
+  deepStrictEqual(withTitle(options, "y", ""), { yLabel: "", noTitles: ["y"] });
+  deepStrictEqual(withTitle({ ...options, noTitles: ["y"] }, "y", "Cell viability (%)"), {
+    yLabel: "Cell viability (%)",
+    noTitles: undefined,
+  });
+});
+
+// Helix 1.1.3: one search for the whole project finds a node by its name, note or cell.
+check("one search finds a node by its name, note or cell (1.1.3)", () => {
+  const nodes = {
+    t1: { id: "t1", type: "table", name: "Cell viability", parentId: null, data: { columns: ["Title", "X", "Y"], rows: [[null, "1", "42"]] } },
+    a1: { id: "a1", type: "analysis", name: "4PL fit", parentId: "t1", notes: "PANC-1 partner lab" },
+    g1: { id: "g1", type: "graph", name: "Dose-response", parentId: "t1" },
+  } as unknown as Record<string, ProjectNode>;
+  ok(searchAll(nodes, ["t1", "a1", "g1"], "viability").some((h) => h.nodeId === "t1" && h.where === "Name"));
+  ok(searchAll(nodes, ["t1", "a1", "g1"], "PANC-1").some((h) => h.nodeId === "a1" && h.where === "Note"));
+  ok(searchAll(nodes, ["t1", "a1", "g1"], "42").some((h) => h.nodeId === "t1"));
+  deepStrictEqual(searchAll(nodes, ["t1", "a1", "g1"], "viability #g"), []);
+  ok(searchAll(nodes, ["t1", "a1", "g1"], "dose #g").some((h) => h.nodeId === "g1"));
+  // #f keeps figures alone, and alone lists them.
+  const figures = {
+    ...nodes,
+    f1: { id: "f1", type: "figure", name: "Summary figure", parentId: null },
+  } as unknown as Record<string, ProjectNode>;
+  ok(searchAll(figures, ["t1", "a1", "g1", "f1"], "summary #f").some((h) => h.nodeId === "f1"));
+  deepStrictEqual(searchAll(figures, ["t1", "a1", "g1", "f1"], "viability #f"), []);
+  deepStrictEqual(
+    searchAll(figures, ["t1", "a1", "g1", "f1"], "#f").map((h) => h.nodeId),
+    ["f1"],
+  );
+});
+
+// Helix 1.1.3: Duplicate a table (with its analyses and graphs), an analysis or a graph.
+check("Duplicate copies a table with its analyses and graphs, rewired to the copies (1.1.3)", () => {
+  const project = {
+    nodes: {
+      t1: { id: "t1", type: "table", name: "Cell viability", parentId: null, data: { columns: ["Title", "X", "Y"], rows: [[null, "1", "2"]] } },
+      a1: { id: "a1", type: "analysis", name: "4PL fit", parentId: "t1", analysisType: "nonlinear-regression", analysisParams: {} },
+      g1: { id: "g1", type: "graph", name: "Dose-response", parentId: "t1", graphOptions: { ...newGraphOptions("xy-scatter"), regAnalysisId: "a1" } },
+    },
+    rootOrder: ["t1"],
+    childOrder: { t1: ["a1", "g1"] },
+    activeNodeId: "t1",
+  };
+  const load = () =>
+    reducer(makeInitialState(), {
+      type: "load",
+      nodes: project.nodes as unknown as Record<string, ProjectNode>,
+      rootOrder: project.rootOrder,
+      childOrder: project.childOrder,
+      activeNodeId: project.activeNodeId,
+      filePath: null,
+    });
+  const duplicated = reducer(load(), { type: "duplicate", id: "t1", copies: { t1: "t2", a1: "a2", g1: "g2" } });
+  strictEqual(duplicated.nodes.t2?.name, "Cell viability copy");
+  deepStrictEqual(duplicated.rootOrder, ["t1", "t2"]);
+  deepStrictEqual(duplicated.childOrder.t2, ["a2", "g2"]);
+  strictEqual(duplicated.nodes.a2?.parentId, "t2");
+  strictEqual(duplicated.nodes.g2.graphOptions?.regAnalysisId, "a2", "the copied graph draws the copied fit");
+  strictEqual(duplicated.activeNodeId, "t2");
+  const again = reducer(duplicated, { type: "duplicate", id: "t1", copies: { t1: "t3" } });
+  strictEqual(again.nodes.t3?.name, "Cell viability copy 2");
+});
+
+
+// Helix 1.1.3: equal values stand side by side, centered; the others keep their jitter.
+check("equal values stand side by side, centered; the others keep their jitter (1.1.3)", () => {
+  const across = sideBySide([0, 5, 0, 0, 100, 100], [0.1, 0.11, 0.12, 0.13, 0.14, -0.1]);
+  deepStrictEqual(
+    across.map((d) => +d.toFixed(3)),
+    [-0.07, 0.11, 0, 0.07, -0.035, 0.035],
+  );
+  // Many stay within the place's room.
+  ok(sideBySide(Array(20).fill(1), Array(20).fill(0), 0.06).every((d) => Math.abs(d) <= 0.06 + 1e-12));
+});
+// Guidance v1 (seq 94): "which test should I run?" + result explanations.
+// The advisor must never recommend a test its answers contradict (a
+// categorical outcome never gets a means test; a paired design never gets
+// an independent-groups test), must point at the normality check first
+// whenever the distribution is unknown, and must only name analyses the
+// registry actually has. The conclusion cases fill the gaps conclusionOf
+// left undefined: normality, two-sample KS, binomial, chi-square
+// goodness-of-fit, McNemar, Bland-Altman, ROC, compare-slopes, Deming,
+// three-way ANOVA, nested tests, and Cox proportional-hazards.
+check("guidance v1 (seq 94): advisor recommendations + conclusion gaps", () => {
+  const group = (name: string, n = 10): GroupDescriptives => ({ name, mean: 1, sd: 1, sem: 0.3, median: 1, n });
+  const result = (over: Partial<AnalysisResult>): AnalysisResult => ({
+    testType: "correlation",
+    stats: [],
+    groups: [],
+    notes: "",
+    ...over,
+  });
+  const table = (over: Partial<Dataset>): Dataset => ({
+    titles: [],
+    columns: [],
+    numeric: [],
+    sets: [],
+    nested: [],
+    summary: "replicates",
+    ...over,
+  });
+  const primary = (a: GuidanceAnswers) => recommendTests(a)[0]?.analysis;
+  const primaryOf = (a: GuidanceAnswers) => recommendTests(a)[0];
+
+  // --- The advisor: canonical scenarios ---
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: 2, design: "independent", distribution: "gaussian" }),
+    "compare-two-groups",
+    "two independent groups, Gaussian: unpaired t test",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: 2, design: "paired", distribution: "gaussian" }),
+    "compare-two-groups",
+    "two paired groups: paired t test (same analysis, paired params)",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: 1, distribution: "gaussian" }),
+    "one-sample-t",
+    "one group vs a value: one-sample t test",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: "many", design: "independent", distribution: "gaussian" }),
+    "anova",
+    "many independent groups, Gaussian: one-way ANOVA",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: "many", design: "independent", distribution: "not-gaussian" }),
+    "kruskal-wallis",
+    "many independent groups, not Gaussian: Kruskal-Wallis",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: "many", design: "repeated", distribution: "gaussian" }),
+    "rm-anova",
+    "many repeated groups, Gaussian: repeated-measures ANOVA",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: "many", design: "repeated", distribution: "not-gaussian" }),
+    "friedman",
+    "many repeated groups, not Gaussian: Friedman",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: "many", factors: 2, distribution: "gaussian" }),
+    "two-way-anova",
+    "two factors: two-way ANOVA",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: "many", factors: 3, distribution: "gaussian" }),
+    "three-way-anova",
+    "three factors: three-way ANOVA",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "categorical", groups: 2, design: "independent" }),
+    "chi-square",
+    "two independent categorical groups: chi-square / Fisher",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "categorical", groups: 2, design: "paired" }),
+    "mcnemar",
+    "two paired categorical groups: McNemar",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "categorical", groups: 1, categories: 2 }),
+    "binomial-test",
+    "one group, two categories: binomial test",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "categorical", groups: 1, categories: "many" }),
+    "chi-square-gof",
+    "one group, many categories: chi-square goodness of fit",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "time-to-event", groups: 2 }),
+    "survival",
+    "time-to-event comparison: survival analysis",
+  );
+  strictEqual(
+    primary({ goal: "associate", outcome: "continuous" }),
+    "correlation",
+    "two continuous variables, association: correlation",
+  );
+  strictEqual(
+    primary({ goal: "predict", outcome: "continuous", predictors: 1 }),
+    "linear-regression",
+    "predict a continuous outcome, one predictor: linear regression",
+  );
+  strictEqual(
+    primary({ goal: "predict", outcome: "continuous", predictors: "many" }),
+    "multiple-regression",
+    "predict a continuous outcome, many predictors: multiple regression",
+  );
+  strictEqual(
+    primary({ goal: "predict", outcome: "continuous", predictors: 1, binaryOutcome: true }),
+    "simple-logistic-regression",
+    "predict a binary outcome, one predictor: simple logistic regression",
+  );
+  strictEqual(
+    primary({ goal: "predict", outcome: "count", predictors: "many" }),
+    "poisson-regression",
+    "predict counts: Poisson regression",
+  );
+  strictEqual(
+    primary({ goal: "predict", outcome: "time-to-event", predictors: "many" }),
+    "cox-proportional-hazards",
+    "predict time-to-event with covariates: Cox proportional-hazards",
+  );
+  strictEqual(
+    primary({ goal: "survival", outcome: "time-to-event", groups: 2 }),
+    "survival",
+    "survival goal: survival analysis first",
+  );
+  strictEqual(
+    primary({ goal: "distribution", outcome: "continuous", groups: 1 }),
+    "shapiro-wilk",
+    "distribution goal, one sample: normality test",
+  );
+  strictEqual(
+    primary({ goal: "distribution", outcome: "continuous", groups: 2 }),
+    "kolmogorov-smirnov",
+    "distribution goal, two samples: two-sample KS",
+  );
+  strictEqual(
+    primary({ goal: "curve", curveKind: "dose-response" }),
+    "nonlinear-regression",
+    "dose-response curve: nonlinear regression",
+  );
+  strictEqual(
+    primary({ goal: "curve", curveKind: "binding" }),
+    "binding-saturation",
+    "binding curve: saturation binding",
+  );
+  strictEqual(
+    primary({ goal: "curve", curveKind: "enzyme" }),
+    "enzyme-inhibition",
+    "enzyme inhibition: enzyme kinetics",
+  );
+  strictEqual(
+    primary({ goal: "reduce", outcome: "continuous" }),
+    "principal-component-analysis",
+    "reduce dimensions: PCA first",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: 2, design: "paired", methodComparison: true }),
+    "bland-altman",
+    "two methods on the same subjects: Bland-Altman, not a t test",
+  );
+  strictEqual(
+    primary({ goal: "associate", outcome: "continuous", binaryOutcome: true }),
+    "roc-curve",
+    "score separating two classes: ROC curve",
+  );
+
+  // --- The advisor: never contradicts its answers ---
+  const unknown = primaryOf({ goal: "compare", outcome: "continuous", groups: 2, design: "independent", distribution: "unknown" });
+  strictEqual(unknown?.checkFirst, "shapiro-wilk", "unknown distribution: check normality first");
+  strictEqual(unknown?.analysis, "compare-two-groups", "unknown distribution: still the t test, with the check first");
+  ok(
+    (unknown?.caveats ?? []).some((c) => c.includes("Kruskal") || c.includes("Mann-Whitney") || c.includes("rank")),
+    "unknown distribution: the non-parametric alternative is named",
+  );
+  const categorical = recommendTests({ goal: "compare", outcome: "categorical", groups: "many", design: "independent" });
+  for (const r of categorical)
+    ok(
+      !["anova", "compare-two-groups", "one-sample-t", "kruskal-wallis", "linear-regression"].includes(r.analysis),
+      `categorical outcome must never recommend a means test (got ${r.analysis})`,
+    );
+  const paired = recommendTests({ goal: "compare", outcome: "continuous", groups: 2, design: "paired", distribution: "gaussian" });
+  ok(
+    paired[0]?.why.includes("pair") || paired[0]?.why.includes("match"),
+    "paired design: the reason says why pairing matters",
+  );
+  // Every recommendation names a real analysis, and the question flow the
+  // future dialog renders covers every answer the engine reads.
+  for (const scenario of [
+    { goal: "compare", outcome: "continuous", groups: 2, design: "independent", distribution: "gaussian" },
+    { goal: "compare", outcome: "categorical", groups: "many", design: "independent" },
+    { goal: "predict", outcome: "count", predictors: "many" },
+    { goal: "curve", curveKind: "enzyme" },
+    { goal: "reduce", outcome: "continuous" },
+  ] as GuidanceAnswers[])
+    for (const r of recommendTests(scenario))
+      ok(r.analysis in ANALYSES, `recommendation ${r.analysis} must be a registered analysis`);
+  const questionIds = new Set(GUIDANCE_QUESTIONS.map((q) => q.id));
+  for (const id of ["goal", "outcome", "groups", "design", "factors", "distribution", "predictors", "curveKind"])
+    ok(questionIds.has(id), `guidance question flow must ask ${id}`);
+
+  // --- Conclusion gaps: one synthetic result per new case ---
+  // Normality: A looks Gaussian, B does not (and a non-significant result
+  // never claims proof).
+  const norm = conclusionOf(
+    "shapiro-wilk",
+    {} as AnalysisParams,
+    result({
+      testType: "shapiro-wilk",
+      groups: [group("Control"), group("Treated")],
+      stats: [
+        { label: "Control — P value", value: 0.4, p: true },
+        { label: "Treated — P value", value: 0.01, p: true },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(norm?.includes("“Control” looks Gaussian") && norm?.includes("“Treated” does not look Gaussian"), `normality conclusion: ${norm}`);
+  ok(norm?.includes("doesn't prove"), `normality conclusion must not claim proof: ${norm}`);
+  // Two-sample KS: the distributions differ.
+  const ks = conclusionOf(
+    "kolmogorov-smirnov",
+    {} as AnalysisParams,
+    result({
+      testType: "kolmogorov-smirnov",
+      groups: [group("A"), group("B")],
+      stats: [
+        { label: "KS distance D", value: 0.45 },
+        { label: "P value", value: 0.02, p: true },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(ks?.includes("differ significantly") && ks?.includes("0.45"), `KS conclusion: ${ks}`);
+  // Binomial: 14 of 20 in "Yes" vs 50% expected.
+  const bin = conclusionOf(
+    "binomial-test",
+    { expectedProportion: 0.5 } as AnalysisParams,
+    result({
+      testType: "binomial-test",
+      groups: [group("Yes")],
+      stats: [
+        { label: "Number of trials (n)", value: 20 },
+        { label: "Observed in “Yes”", value: 14 },
+        { label: "Observed proportion (“Yes”)", value: 0.7 },
+        { label: "P value (two-tailed)", value: 0.03, p: true },
+        { label: "Observed proportion 95% CI lower", value: 0.46 },
+        { label: "Observed proportion 95% CI upper", value: 0.88 },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(bin?.includes("differs significantly from 50%") && bin?.includes("14 of 20"), `binomial conclusion: ${bin}`);
+  // Chi-square goodness of fit: consistent with the expected proportions.
+  const gof = conclusionOf(
+    "chi-square-gof",
+    {} as AnalysisParams,
+    result({
+      testType: "chi-square-gof",
+      groups: [],
+      stats: [
+        { label: "Chi-square", value: 1.2 },
+        { label: "df", value: 2 },
+        { label: "P value", value: 0.55, p: true },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(gof?.includes("consistent with the expected proportions"), `gof conclusion: ${gof}`);
+  // McNemar: paired proportions differ, odds ratio with CI.
+  const mcn = conclusionOf(
+    "mcnemar",
+    {} as AnalysisParams,
+    result({
+      testType: "mcnemar",
+      groups: [],
+      stats: [
+        { label: "McNemar's chi-square", value: 6.1 },
+        { label: "P value (McNemar's test)", value: 0.01, p: true },
+        { label: "Discordant pairs (b + c)", value: 18 },
+        { label: "Odds ratio (paired, b/c)", value: 3 },
+        { label: "Odds ratio (paired) 95% CI lower", value: 1.2 },
+        { label: "Odds ratio (paired) 95% CI upper", value: 8.4 },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(mcn?.includes("differ") && mcn?.includes("3"), `McNemar conclusion: ${mcn}`);
+  // Bland-Altman: bias with sign, limits of agreement.
+  const ba = conclusionOf(
+    "bland-altman",
+    {} as AnalysisParams,
+    result({
+      testType: "bland-altman",
+      groups: [group("Method A"), group("Method B")],
+      stats: [
+        { label: "Bias (mean difference)", value: 0.5 },
+        { label: "SD of differences", value: 0.8 },
+        { label: "Lower limit of agreement", value: -1.1 },
+        { label: "Upper limit of agreement", value: 2.1 },
+        { label: "N (pairs)", value: 30 },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(ba?.includes("reads on average 0.5 higher") && ba?.includes("-1.1") && ba?.includes("2.1"), `Bland-Altman conclusion: ${ba}`);
+  // ROC: AUC 0.92 is excellent; AUC 0.55 is barely better than chance.
+  const rocGood = conclusionOf(
+    "roc-curve",
+    {} as AnalysisParams,
+    result({
+      testType: "roc-curve",
+      groups: [],
+      stats: [
+        { label: "AUC", value: 0.92 },
+        { label: "AUC 95% CI lower", value: 0.85 },
+        { label: "AUC 95% CI upper", value: 0.98 },
+        { label: "Optimal cutpoint (Youden)", value: 12.5 },
+        { label: "Sensitivity at cutpoint", value: 0.88 },
+        { label: "Specificity at cutpoint", value: 0.9 },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(rocGood?.includes("excellent") && rocGood?.includes("12.5"), `ROC conclusion (good): ${rocGood}`);
+  const rocPoor = conclusionOf(
+    "roc-curve",
+    {} as AnalysisParams,
+    result({
+      testType: "roc-curve",
+      groups: [],
+      stats: [
+        { label: "AUC", value: 0.55 },
+        { label: "AUC 95% CI lower", value: 0.42 },
+        { label: "AUC 95% CI upper", value: 0.68 },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(rocPoor?.includes("little better than chance"), `ROC conclusion (poor): ${rocPoor}`);
+  // Compare slopes: slopes differ; and the no-difference read.
+  const slopes = conclusionOf(
+    "compare-slopes",
+    {} as AnalysisParams,
+    result({
+      testType: "compare-slopes",
+      groups: [group("Drug"), group("Placebo")],
+      stats: [
+        { label: "P value (slopes differ)", value: 0.01, p: true },
+        { label: "P value (lines identical)", value: 0.001, p: true },
+        { label: "Common slope", value: 1.4 },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(slopes?.includes("slopes differ significantly"), `compare-slopes conclusion: ${slopes}`);
+  // Deming: slope CI covers 1 and intercept CI covers 0 — the methods agree.
+  const dem = conclusionOf(
+    "deming-regression",
+    {} as AnalysisParams,
+    result({
+      testType: "deming-regression",
+      groups: [],
+      stats: [
+        { label: "Slope", value: 1.02 },
+        { label: "Slope 95% CI lower", value: 0.98 },
+        { label: "Slope 95% CI upper", value: 1.06 },
+        { label: "Y-intercept", value: 0.1 },
+        { label: "Intercept 95% CI lower", value: -0.2 },
+        { label: "Intercept 95% CI upper", value: 0.4 },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(dem?.includes("agree") && dem?.includes("no proportional bias") && dem?.includes("no constant bias"), `Deming conclusion: ${dem}`);
+  // Three-way ANOVA: A and the A:B interaction matter; B does not.
+  const three = conclusionOf(
+    "three-way-anova",
+    {} as AnalysisParams,
+    result({
+      testType: "three-way-anova",
+      groups: [],
+      stats: [
+        { label: "A P value", value: 0.01, p: true },
+        { label: "B P value", value: 0.4, p: true },
+        { label: "C P value", value: 0.6, p: true },
+        { label: "A:B P value", value: 0.03, p: true },
+        { label: "A:C P value", value: 0.5, p: true },
+        { label: "B:C P value", value: 0.7, p: true },
+        { label: "A:B:C P value", value: 0.9, p: true },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(three?.includes("factor A") && three?.includes("A×B interaction") && three?.includes("factor B"), `three-way conclusion: ${three}`);
+  // Nested t test: the nested means differ, by the CI.
+  const nestedT = conclusionOf(
+    "nested-t-test",
+    {} as AnalysisParams,
+    result({
+      testType: "nested-t-test",
+      groups: [group("Control"), group("Treated")],
+      stats: [
+        { label: "t", value: 2.8 },
+        { label: "df", value: 10 },
+        { label: "P value", value: 0.02, p: true },
+        { label: "Mean (Control)", value: 10 },
+        { label: "Mean (Treated)", value: 13.5 },
+        { label: "Difference of means", value: 3.5 },
+        { label: "95% CI lower", value: 0.8 },
+        { label: "95% CI upper", value: 6.2 },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(nestedT?.includes("differs significantly") && nestedT?.includes("3.5"), `nested t conclusion: ${nestedT}`);
+  // Nested ANOVA: at least one nested group differs.
+  const nestedA = conclusionOf(
+    "nested-anova",
+    {} as AnalysisParams,
+    result({
+      testType: "nested-anova",
+      groups: [group("A"), group("B"), group("C")],
+      stats: [
+        { label: "F", value: 5.4 },
+        { label: "DFn", value: 2 },
+        { label: "DFd", value: 12 },
+        { label: "P value", value: 0.01, p: true },
+        { label: "Groups", value: 3 },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(nestedA?.includes("At least one") && nestedA?.includes("differs"), `nested ANOVA conclusion: ${nestedA}`);
+  // Cox proportional-hazards: the model matters, concordance says how well.
+  const coxPh = conclusionOf(
+    "cox-proportional-hazards",
+    {} as AnalysisParams,
+    result({
+      testType: "cox-proportional-hazards",
+      groups: [],
+      stats: [
+        { label: "Concordance", value: 0.78 },
+        { label: "Likelihood ratio P value", value: 0.001, p: true },
+        { label: "Number of events", value: 42 },
+        { label: "Number censored", value: 18 },
+      ],
+    }),
+    undefined,
+    table({}),
+  );
+  ok(coxPh?.includes("predict survival") && coxPh?.includes("0.78"), `Cox PH conclusion: ${coxPh}`);
+});
+// Seq 188: battery-driver adoption — the 233-file import → analyse →
+// export → re-import loop, wired into the repo as scripts/battery-driver.py
+// + tests/battery/*. The live loop needs a running Titer with MCP on, so
+// it is NOT a checks.ts case; these pins cover the pieces that are
+// testable in-process (manifest, plan, variant mapping, SSE decode,
+// verdict precedence, required-tools list). The driver is Python: the
+// pure-helper pins drive it through python3 (argv only, no shell).
+// python3 is already a repo dependency (e2e-conversion runs it from npm).
+function batteryDriverProbe(call: string, arg?: unknown): unknown {
+  const program = [
+    "import importlib.util, json, sys",
+    "spec = importlib.util.spec_from_file_location('battery_driver', 'scripts/battery-driver.py')",
+    "mod = importlib.util.module_from_spec(spec)",
+    "spec.loader.exec_module(mod)",
+    "arg = json.loads(sys.argv[2]) if len(sys.argv) > 2 else None",
+    "print(json.dumps(eval(sys.argv[1], {'m': mod, 'json': json, 'arg': arg})))",
+  ].join("\n");
+  const argv = ["-c", program, call];
+  if (arg !== undefined) argv.push(JSON.stringify(arg));
+  const out = execFileSync("python3", argv, { encoding: "utf8", timeout: 60000 });
+  return JSON.parse(out);
+}
+
+check("seq188 battery: manifest is well-formed and complete", () => {
+  const manifest = JSON.parse(readFileSync("tests/battery/files-manifest-233.json", "utf8"));
+  const files = manifest.files as { path: string; class: string; probe_only?: boolean }[];
+  strictEqual(files.length, 233, "manifest must list exactly 233 files");
+  const counts: Record<string, number> = {};
+  const basenames = new Set<string>();
+  for (const f of files) {
+    ok(f.path && f.class, `every manifest entry needs a path and a class: ${JSON.stringify(f)}`);
+    const base = f.path.split("/").pop()!;
+    ok(!basenames.has(base), `duplicate basename in manifest: ${base}`);
+    basenames.add(base);
+    counts[f.class] = (counts[f.class] ?? 0) + 1;
+  }
+  deepStrictEqual(counts, { real: 179, synthetic: 48, reject: 3, testdata: 3 });
+  const rejects = files.filter((f) => f.class === "reject").map((f) => f.path.split("/").pop()!).sort();
+  deepStrictEqual(rejects, [
+    "cloud-verification-mdp-zenodo-17746477.prism",
+    "empty.prism",
+    "energy-system-zenodo-23184357.prism",
+  ]);
+});
+
+check("seq188 battery: coverage plan covers the manifest", () => {
+  const plan = JSON.parse(readFileSync("tests/battery/coverage-plan.json", "utf8"));
+  const items = plan.items as Record<string, Record<string, string[]>>;
+  strictEqual(Object.keys(items).length, 56, "plan must carry 56 variants");
+  const manifest = JSON.parse(readFileSync("tests/battery/files-manifest-233.json", "utf8"));
+  const files = manifest.files as { path: string; class: string; probe_only?: boolean }[];
+  const manifestNames = new Set(files.map((f) => f.path.split("/").pop()!));
+  const planned = new Set<string>();
+  for (const [variant, info] of Object.entries(items)) {
+    for (const bucket of ["real", "synthetic"]) {
+      for (const f of info[bucket] ?? []) {
+        ok(manifestNames.has(f), `plan variant ${variant} lists ${f}, not in the manifest`);
+        planned.add(f);
+      }
+    }
+  }
+  for (const f of files) {
+    const base = f.path.split("/").pop()!;
+    if (f.class === "reject" || f.class === "testdata") continue; // import-stage files
+    if (f.probe_only) {
+      ok(!planned.has(base), `probe-only file ${base} must not appear in any variant`);
+    } else {
+      ok(planned.has(base), `manifest file ${base} appears in no plan variant`);
+    }
+  }
+});
+
+check("seq188 battery: variant mapping resolves", () => {
+  const cases: [string, [string, Record<string, unknown>]][] = [
+    ["compare-two-groups:welch-t", ["compare-two-groups", { paired: false, gaussian: true, equalVariance: false, ratio: false, tails: "two-sided" }]],
+    ["compare-two-groups:mann-whitney", ["compare-two-groups", { paired: false, gaussian: false, equalVariance: true, ratio: false, tails: "two-sided" }]],
+    ["binding-saturation:one-site-total", ["binding-saturation", { model: "one-site-total" }]],
+    ["dose-response-special:ec50-shift", ["dose-response-special", { model: "ec50-shift" }]],
+    ["anderson-darling", ["shapiro-wilk", { test: "anderson-darling" }]],
+    ["descriptive-statistics", ["descriptive-statistics", {}]],
+  ];
+  for (const [variant, want] of cases) {
+    deepStrictEqual(
+      batteryDriverProbe(`m.variant_to_call(${JSON.stringify(variant)})`),
+      want,
+      `variant ${variant} must resolve to ${JSON.stringify(want)}`,
+    );
+  }
+});
+
+check("seq188 battery: SSE decode keeps multi-byte characters intact", () => {
+  // U+2085 (subscript five) encodes as UTF-8 bytes E2 82 85 — the 0x85
+  // byte is what the old decode path (ISO-8859-1 + splitlines) chopped
+  // on, producing false FAIL-SNAPSHOT. The pure helper must return the
+  // JSON whole.
+  const body = `data: {"result": {"label": "ΔOD₅₉₅ (µM)", "n": 3}}\n\n`;
+  const parsed = batteryDriverProbe("m.parse_sse_text(arg)", body) as { result: { label: string; n: number } };
+  strictEqual(parsed.result.label, "ΔOD₅₉₅ (µM)");
+  strictEqual(parsed.result.n, 3);
+  const plain = batteryDriverProbe("m.parse_sse_text(arg)", `data: {"ok": true}\n\n`) as { ok: boolean };
+  strictEqual(plain.ok, true);
+});
+
+check("seq188 battery: verdict precedence", () => {
+  const base = {
+    analyses: { "descriptive-statistics": { ok: true } },
+    exports: { hlx: { ok: true }, pzfx: { ok: true }, prism: { ok: true } },
+    reimports: { hlx: { ok: true }, pzfx: { ok: true }, prism: { ok: true } },
+    bugs: [],
+    plan: ["descriptive-statistics"],
+  };
+  strictEqual(batteryDriverProbe("m.decide_verdict(arg)", base), "PASS");
+  strictEqual(
+    batteryDriverProbe("m.decide_verdict(arg)", {
+      ...base,
+      analyses: { "descriptive-statistics": { ok: false, error: "no candidate table" } },
+      plan: ["descriptive-statistics", "anova"],
+    }),
+    "PARTIAL",
+    "verified round-trip with zero analyses runnable is PARTIAL",
+  );
+  strictEqual(
+    batteryDriverProbe("m.decide_verdict(arg)", { ...base, bugs: [{ stage: "reimport-prism", error: "cells DIFFER" }] }),
+    "FAIL",
+    "any bug present is FAIL",
+  );
+  strictEqual(
+    batteryDriverProbe("m.decide_verdict(arg)", {
+      ...base,
+      analyses: { "descriptive-statistics": { ok: false, error: "no candidate table" } },
+      plan: ["descriptive-statistics"],
+    }),
+    "PASS",
+    "a probe-only file (plan is just descriptive-statistics) passes with zero analyses",
+  );
+});
+
+check("seq188 battery: required tools are all in the live smoke list", () => {
+  const driver = readFileSync("scripts/battery-driver.py", "utf8");
+  const requiredMatch = driver.match(/REQUIRED_TOOLS = \[([\s\S]*?)\]/);
+  ok(requiredMatch, "driver must declare REQUIRED_TOOLS");
+  const required = [...requiredMatch[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  ok(required.length >= 10, `battery needs at least its 10 required tools, got ${required.length}`);
+  const smoke = readFileSync("scripts/smoke-test-mcp-phase2.py", "utf8");
+  const smokeMatch = smoke.match(/EXPECTED_TOOLS = \[([\s\S]*?)\n\]/);
+  ok(smokeMatch, "smoke script must declare EXPECTED_TOOLS");
+  const listed = [...smokeMatch[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  for (const tool of required) {
+    ok(listed.includes(tool), `battery tool ${tool} is missing from the smoke EXPECTED_TOOLS list`);
   }
 });
 

@@ -6,13 +6,17 @@ use crate::ai_chat_tools::{
 };
 use crate::ai_provider::{
     ai_client, chat_request, http_client, list_hosted_models, list_openrouter_tool_models,
-    provider_error_message, service_target, supported_ollama_version, validate_chat,
-    validate_custom_endpoint, validate_openrouter_key, AiProvider, ChatMessage, OLLAMA_BASE,
+    parse_reasoning_effort, provider_error_message, provider_error_message_with_detail,
+    service_target, supported_ollama_version, validate_chat, validate_custom_endpoint,
+    validate_openrouter_key, AiProvider, ChatMessage, OLLAMA_BASE,
 };
-use crate::mcp::{McpState, TiterMcpServer};
+use crate::mcp::{record_backend_error, McpState, TiterMcpServer};
 use futures_util::StreamExt;
 use genai::{
-    chat::{ChatMessage as GenaiChatMessage, ChatOptions, ChatStreamEvent, StreamChunk, ToolResponse},
+    chat::{
+        ChatMessage as GenaiChatMessage, ChatOptions, ChatStreamEvent, ReasoningEffort, StreamChunk,
+        ToolResponse,
+    },
     resolver::{AuthData, Endpoint},
     Client,
 };
@@ -289,7 +293,7 @@ impl StoredHostedConnection {
 }
 
 fn decode_stored_connection(raw: &str) -> Option<StoredHostedConnection> {
-    let record: StoredHostedConnection = serde_json::from_str(raw).ok()?;
+    let mut record: StoredHostedConnection = serde_json::from_str(raw).ok()?;
     let endpoint = record.resolved_endpoint().ok()?;
     if record.version != 1
         || record.provider == AiProvider::Ollama
@@ -297,11 +301,28 @@ fn decode_stored_connection(raw: &str) -> Option<StoredHostedConnection> {
         || record.api_key.len() > 4096
         || record.api_key.chars().any(char::is_whitespace)
         || record.endpoint != endpoint_for_frontend(record.provider, &endpoint)
-        || record.models.is_empty()
-        || !record.models.iter().all(|model| record.provider.is_text_model(model))
-        || record.model.as_ref().is_some_and(|model| !record.models.contains(model))
     {
         return None;
+    }
+    // Lenient model list (persist across updates, Smit Dec 4): the
+    // stored list is a snapshot of the provider's live catalog at
+    // connect time, and the text-model rules change between versions
+    // (2.0.18 admitted `:free` ids only; 2.0.20 widened OpenRouter to
+    // any `vendor/model` and added "realtime" to the blocklist). One
+    // stale entry used to discard the whole record — key included —
+    // so the first launch after an update silently lost a configured
+    // connection. Drop entries that no longer validate instead; the
+    // key, provider and consent survive, and the selected model drops
+    // to "none selected" when it is no longer listed rather than
+    // discarding the record. Only a record with no usable model left
+    // at all is still discarded (the next connect overwrites it).
+    let provider = record.provider;
+    record.models.retain(|model| provider.is_text_model(model));
+    if record.models.is_empty() {
+        return None;
+    }
+    if record.model.as_ref().is_some_and(|model| !record.models.contains(model)) {
+        record.model = None;
     }
     Some(record)
 }
@@ -374,7 +395,7 @@ fn save_stored_connection_to(path: &Path, record: &StoredHostedConnection) -> bo
     }
 }
 
-fn write_private_record(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_private_record(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     #[cfg(unix)]
     use std::os::unix::fs::OpenOptionsExt;
@@ -666,9 +687,24 @@ pub async fn ai_chat_start(
     messages: Vec<ChatMessage>,
     allow_hosted: bool,
     endpoint: Option<String>,
+    effort: Option<String>,
     on_event: Channel<AiChatChunk>,
 ) -> Result<(), String> {
     validate_chat(provider, &model, &messages)?;
+    // The Effort selector's value: only Low / Medium / High, and only
+    // for a model that offers an effort level. Anything else is a
+    // caller error — a stale client must not silently change the call.
+    let effort = match effort.as_deref() {
+        None => None,
+        Some(value) => {
+            let parsed = parse_reasoning_effort(value)
+                .ok_or_else(|| "Choose an effort level of Low, Medium, or High.".to_string())?;
+            if !provider.supports_reasoning_effort(&model) {
+                return Err("This model does not offer an effort level.".to_string());
+            }
+            Some(parsed)
+        }
+    };
     let custom_endpoint = match endpoint {
         Some(raw) => Some(validate_custom_endpoint(&raw)?),
         None => None,
@@ -704,6 +740,11 @@ pub async fn ai_chat_start(
         (auth, hosted_tools_offered)
     };
     let client = ai_client(true);
+    // The stream-error log write needs the <app_data>/mcp dir, which
+    // is otherwise only set when MCP is enabled — make sure it exists
+    // for this chat even when MCP never was, so an interrupted reply
+    // is recorded (Dec 5, 2026: the interrupted turn left no trace).
+    let _ = mcp_state.ensure_dir(&window.app_handle());
     tauri::async_runtime::spawn(async move {
         let outcome = tokio::select! {
             biased;
@@ -715,6 +756,7 @@ pub async fn ai_chat_start(
                 auth,
                 resolved,
                 messages,
+                effort,
                 &on_event,
                 mcp_state,
                 label.clone(),
@@ -753,6 +795,7 @@ async fn stream_chat(
     auth: AuthData,
     endpoint: Endpoint,
     mut messages: Vec<ChatMessage>,
+    effort: Option<ReasoningEffort>,
     channel: &Channel<AiChatChunk>,
     mcp_state: McpState,
     window_label: String,
@@ -803,7 +846,14 @@ async fn stream_chat(
             request = request.with_tools(tools);
         }
     }
-    let options = ChatOptions::default().with_max_tokens(4096);
+    let mut options = ChatOptions::default().with_max_tokens(4096);
+    // The Effort selector's value reaches the request here: genai
+    // turns it into `reasoning_effort` in the OpenAI chat-completions
+    // payload (see the wire test in ai_provider.rs). `None` sends no
+    // effort — the provider's own default applies.
+    if let Some(effort) = effort {
+        options = options.with_reasoning_effort(effort);
+    }
     let mut runner: Option<ChatToolRunner> = None;
     let mut tool_rounds = 0usize;
     let outcome = stream_chat_loop(
@@ -833,6 +883,21 @@ async fn stream_chat(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Error text for a stream round that ended without visible output, if
+/// any. `None` means the turn produced something the user can see —
+/// reply text or tool activity. A `Some` is the provider failure the
+/// user must be shown instead of a silent empty assistant bubble.
+fn empty_turn_error(produced_output: bool, dropped_tool_call: bool) -> Option<&'static str> {
+    if produced_output {
+        return None;
+    }
+    if dropped_tool_call {
+        Some("The model tried to use tools, but tools aren't available for this reply. Try again, or switch models.")
+    } else {
+        Some("The provider returned an empty reply. Try again, or switch models.")
+    }
+}
+
 async fn stream_chat_loop(
     client: &Client,
     provider: AiProvider,
@@ -852,6 +917,14 @@ async fn stream_chat_loop(
     options: &ChatOptions,
     mcp_state: &McpState,
 ) -> Result<(), String> {
+    // Whether this turn has shown the user anything yet — reply text or
+    // tool activity. A turn that ends with neither is a provider failure,
+    // not a success: returning Ok would leave the user staring at an
+    // empty assistant bubble with no error (Dec 4, 2026: the provider
+    // answered "yes" with an empty reply, twice, and nothing surfaced).
+    // The session has the same guard for transports that finish without
+    // content; the backend is the first line.
+    let mut produced_output = false;
     loop {
         if cancel.is_cancelled() {
             return Ok(());
@@ -864,10 +937,12 @@ async fn stream_chat_loop(
                 (provider != AiProvider::Ollama).then_some(options),
             )
             .await
-            .map_err(|err| provider_error_message(
-                &err,
-                "The provider could not start the reply. Check model access, billing, and connectivity.",
-            ))?
+            .map_err(|err| {
+                provider_error_message_with_detail(
+                    &err,
+                    "The provider could not start the reply. Check model access, billing, and connectivity.",
+                )
+            })?
             .stream;
 
         let mut end: Option<genai::chat::StreamEnd> = None;
@@ -877,12 +952,29 @@ async fn stream_chat_loop(
                     channel
                         .send(AiChatChunk::text(content))
                         .map_err(|_| "The chat window closed.".to_string())?;
+                    produced_output = true;
                 }
                 Ok(ChatStreamEvent::End(stream_end)) => {
                     end = Some(stream_end);
                     break;
                 }
-                Err(err) => return Err(provider_error_message(&err, "The provider interrupted the reply.")),
+                Err(err) => {
+                    // Dec 5, 2026 (Smit: "see what went wrong here"):
+                    // the stream died with zero text and the UI showed
+                    // only the bare fallback, because the genai error's
+                    // own detail was discarded. Surface the cause, and
+                    // write the same sanitized text to the local error
+                    // log, so the next interruption names its cause
+                    // there too instead of leaving no trace.
+                    let message = provider_error_message_with_detail(&err, "The provider interrupted the reply.");
+                    if let Some(dir) = mcp_state.dir() {
+                        record_backend_error(&dir, "ai-chat", "provider-stream-error", &message, "ai-chat").await;
+                    }
+                    return Err(message);
+                }
+                // Start, Heartbeat, ReasoningChunk, ThoughtSignatureChunk,
+                // ToolCallChunk, and empty text chunks carry nothing the
+                // user sees; tool calls arrive captured at End.
                 _ => {}
             }
         }
@@ -894,11 +986,19 @@ async fn stream_chat_loop(
             .map(|calls| calls.iter().map(|call| (*call).clone()).collect())
             .unwrap_or_default();
         if calls.is_empty() {
+            if let Some(msg) = empty_turn_error(produced_output, false) {
+                return Err(msg.into());
+            }
             return Ok(());
         }
         if !offer_tools || *tool_rounds >= CHAT_TOOL_LOOP_CAP {
             // The cap is hit, or the model called tools on a turn that
-            // offered none: never execute, just end the reply.
+            // offered none: never execute. If the turn showed nothing
+            // at all, that is a failure the user must see — not a
+            // silent empty reply.
+            if let Some(msg) = empty_turn_error(produced_output, true) {
+                return Err(msg.into());
+            }
             return Ok(());
         }
         *tool_rounds += 1;
@@ -914,6 +1014,10 @@ async fn stream_chat_loop(
             mcp_state,
         )
         .await?;
+        // Tool activity rows were emitted for these calls, so the turn
+        // has shown the user something even if the follow-up text
+        // comes back empty.
+        produced_output = true;
         // Append the assistant's tool-call turn + the tool results, and
         // re-stream. After the last allowed round the next stream goes
         // out without tools, so the model must answer in text.
@@ -1222,10 +1326,14 @@ mod tests {
         paid.models = vec!["vendor/model".into()];
         assert!(decode_stored_connection(&encode_stored_connection(&paid)).is_some());
 
-        // A model outside the stored model list is stale, not valid.
+        // A selected model outside the stored model list drops to
+        // "none selected" instead of discarding the record (persist
+        // across updates): the key, provider and consent survive.
         let mut stale = stored_openrouter();
         stale.model = Some("other/model:free".into());
-        assert!(decode_stored_connection(&encode_stored_connection(&stale)).is_none());
+        let decoded = decode_stored_connection(&encode_stored_connection(&stale)).expect("stale selection keeps the record");
+        assert_eq!(decoded.model, None);
+        assert_eq!(decoded.api_key, "test-only-key");
 
         // Ollama is never a hosted connection; a blank or whitespace
         // key, an empty model list, a wrong version, and malformed
@@ -1253,5 +1361,58 @@ mod tests {
         let decoded = decode_stored_connection(&encode_stored_connection(&no_consent)).expect("valid record");
         assert!(!decoded.allow_hosted);
         assert_eq!(decoded.model, None);
+    }
+
+    #[test]
+    fn empty_turn_errors_when_nothing_was_shown() {
+        // Smit's Dec 4 case: the provider finished the turn with no
+        // text and no tool activity, and the empty reply was swallowed
+        // as a success. The user must see an error instead.
+        assert_eq!(
+            empty_turn_error(false, false),
+            Some("The provider returned an empty reply. Try again, or switch models.")
+        );
+        assert_eq!(
+            empty_turn_error(false, true),
+            Some("The model tried to use tools, but tools aren't available for this reply. Try again, or switch models.")
+        );
+        // A turn that showed text or tool activity is a success.
+        assert_eq!(empty_turn_error(true, false), None);
+        assert_eq!(empty_turn_error(true, true), None);
+    }
+
+    #[test]
+    fn stored_connection_survives_stale_model_entries() {
+        // Persist across updates (Smit, Dec 4): a stored catalog
+        // snapshot from an older version can hold entries the current
+        // text-model rules reject — a renamed/retired model, or one
+        // carrying a newly-blocked fragment ("realtime" joined the
+        // blocklist in 2.0.20). Pre-fix FAIL: the old all-or-nothing
+        // decode returned None for the whole record, so the first
+        // launch after the update silently lost the saved key and
+        // connection. The stale entries drop; the key, provider,
+        // consent and the still-valid selected model survive.
+        let mut snapshot = stored_openrouter();
+        snapshot.models = vec![
+            "openrouter/free".into(),
+            "vendor/realtime-model:free".into(),
+            "vendor/model:free".into(),
+        ];
+        snapshot.model = Some("openrouter/free".into());
+        let decoded = decode_stored_connection(&encode_stored_connection(&snapshot))
+            .expect("one stale entry must not discard the record");
+        assert_eq!(decoded.api_key, "test-only-key");
+        assert_eq!(decoded.provider, AiProvider::OpenRouter);
+        assert!(decoded.allow_hosted);
+        assert_eq!(decoded.models, vec!["openrouter/free".to_string(), "vendor/model:free".to_string()]);
+        assert_eq!(decoded.model, Some("openrouter/free".to_string()));
+
+        // When every stored model is stale, there is nothing to
+        // restore — the record is still discarded, and the next
+        // connect overwrites it.
+        let mut all_stale = stored_openrouter();
+        all_stale.models = vec!["vendor/realtime-model:free".into()];
+        all_stale.model = Some("vendor/realtime-model:free".into());
+        assert!(decode_stored_connection(&encode_stored_connection(&all_stale)).is_none());
     }
 }

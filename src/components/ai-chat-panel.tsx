@@ -11,18 +11,39 @@ import remarkMath from "remark-math";
 // module breaks the Node-based suite (tests/checks.ts reaches this panel
 // via match-preview -> inspector, and Node/tsx cannot load `.css`).
 import {
+  ActionBarPrimitive,
   AssistantRuntimeProvider,
   bindExternalStoreMessage,
   ComposerPrimitive,
   getExternalStoreMessages,
   MessagePrimitive,
+  ThreadListItemPrimitive,
+  ThreadListPrimitive,
   ThreadPrimitive,
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
-import { PaperclipIcon, PaperPlaneTiltIcon, Sparkle, StopIcon, TrashIcon } from "@phosphor-icons/react";
+import {
+  ArrowClockwiseIcon,
+  CopyIcon,
+  PaperclipIcon,
+  PaperPlaneTiltIcon,
+  PencilSimpleIcon,
+  PlusIcon,
+  Sparkle,
+  StopIcon,
+  TrashIcon,
+} from "@phosphor-icons/react";
 import { Button, cn, IconButton, Input, Select } from "../ui/controls";
-import { AI_CHAT_PROVIDERS, type AiProviderId, type KeyPageAiProviderId } from "../lib/ai-providers";
+import {
+  AI_CHAT_EFFORT_LABELS,
+  AI_CHAT_EFFORTS,
+  AI_CHAT_PROVIDERS,
+  modelSupportsEffort,
+  type AiProviderId,
+  type KeyPageAiProviderId,
+} from "../lib/ai-providers";
 import { buildResultSnapshot, type ResultSnapshot } from "../lib/ai-chat-snapshot";
+import { chatContextBytes, MAX_CHAT_CONTEXT_BYTES } from "../lib/ai-chat-threads";
 import { OLLAMA_MIN_VERSION, type AiChatToolCall } from "../lib/ollama";
 import type { AiChatMessage } from "../lib/ai-chat-session";
 import { openLink } from "../native";
@@ -67,14 +88,32 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
         ? "Allow sending to start chatting"
         : null;
 
+  // The backend caps a conversation at 128 KB; warn once the open
+  // thread is three-quarters there, so a long thread gets a new chat
+  // before the next send fails with "Start a new chat".
+  const contextRatio =
+    chatContextBytes(chat.messages, chat.attachment?.text ?? null) / MAX_CHAT_CONTEXT_BYTES;
+  const lastAssistantId = [...chat.messages].reverse().find((message) => message.role === "assistant")?.id;
+
   // assistant-ui renders the thread and composer; the session is the
   // store. `convertMessage` binds the session's message object to the
   // converted one, so the message components can read session-only
-  // state (the stopped flag) back out of it.
+  // state (the stopped flag) back out of it. The thread list adapter
+  // is the session's stored threads: switching, renaming, and
+  // deleting a thread all go through the session.
   const runtime = useExternalStoreRuntime<AiChatMessage>({
     messages: chat.messages,
     isRunning: chat.pending,
     isSendDisabled: sendBlock !== null,
+    adapters: {
+      threadList: {
+        threads: chat.threads.map((thread) => ({ status: "regular" as const, id: thread.id, title: thread.title })),
+        onSwitchToThread: (id) => chat.switchThread(id),
+        onSwitchToNewThread: () => chat.newThread(),
+        onRename: (id, title) => chat.renameThread(id, title),
+        onDelete: (id) => chat.deleteThread(id),
+      },
+    },
     onNew: async (message) => {
       const text = message.content
         .filter((part): part is { readonly type: "text"; readonly text: string } => part.type === "text")
@@ -82,6 +121,9 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
         .join("");
       if (text.trim() === "") return;
       await chat.send(text);
+    },
+    onReload: async () => {
+      await chat.reload();
     },
     onCancel: async () => {
       chat.stop();
@@ -98,6 +140,7 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
       <ProviderConnection chat={chat} connected={connected} />
 
       <AssistantRuntimeProvider runtime={runtime}>
+        <ChatThreadList chat={chat} />
         <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col">
           <ThreadPrimitive.Viewport className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-3">
             {!preview && (
@@ -120,6 +163,7 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
                     model={original?.model}
                     stopped={original?.stopped}
                     toolCalls={original?.toolCalls}
+                    canReload={original?.id === lastAssistantId && !chat.pending}
                     onConfirm={(toolCallId, approved) => chat.confirmTool(toolCallId, approved)}
                   />
                 );
@@ -185,6 +229,11 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
             {chat.provider === "custom-openai" && chat.endpoint && (
               <p className="text-small text-secondary [overflow-wrap:anywhere]">To: {chat.endpoint}</p>
             )}
+            {contextRatio >= 0.75 && (
+              <p className="text-small text-secondary">
+                Context {Math.round(contextRatio * 100)}% full — start a new chat before it fills.
+              </p>
+            )}
             <ComposerPrimitive.Root className="flex min-w-0 flex-col rounded-lg border border-separator focus-within:border-accent">
               <ComposerPrimitive.Input
                 ref={composerInput}
@@ -235,12 +284,14 @@ function ChatMessage({
   model,
   stopped,
   toolCalls,
+  canReload,
   onConfirm,
 }: {
   own: boolean;
   model?: string;
   stopped?: boolean;
   toolCalls?: AiChatToolCall[];
+  canReload?: boolean;
   onConfirm: (toolCallId: string, approved: boolean) => void;
 }) {
   return (
@@ -273,7 +324,133 @@ function ChatMessage({
         </div>
       )}
       {stopped && <span className="text-small text-secondary">Stopped</span>}
+      {!own && (
+        <ActionBarPrimitive.Root className="flex items-center gap-0.5">
+          <ActionBarPrimitive.Copy
+            className="grid size-6 place-items-center rounded-md text-secondary hover:bg-control hover:text-strong disabled:opacity-40"
+            aria-label="Copy reply"
+            title="Copy reply"
+          >
+            <CopyIcon className="size-3.5" aria-hidden="true" />
+          </ActionBarPrimitive.Copy>
+          {canReload && (
+            <ActionBarPrimitive.Reload
+              className="grid size-6 place-items-center rounded-md text-secondary hover:bg-control hover:text-strong disabled:opacity-40"
+              aria-label="Regenerate reply"
+              title="Regenerate reply"
+            >
+              <ArrowClockwiseIcon className="size-3.5" aria-hidden="true" />
+            </ActionBarPrimitive.Reload>
+          )}
+        </ActionBarPrimitive.Root>
+      )}
     </MessagePrimitive.Root>
+  );
+}
+
+// The saved conversations for this project + provider, above the open
+// thread. Collapsed by default so the list never crowds the chat; the
+// New button starts a fresh thread and keeps the old one. Rename is a
+// custom inline edit — the library has no rename primitive in 0.15.38 —
+// committed on Enter or blur, cancelled on Escape.
+function ChatThreadList({ chat }: { chat: AiChatContextValue }) {
+  const [open, setOpen] = React.useState(false);
+  const [renamingId, setRenamingId] = React.useState<string | null>(null);
+  const [draft, setDraft] = React.useState("");
+  const activeId = chat.activeThreadId;
+
+  const commitRename = (id: string) => {
+    setRenamingId(null);
+    chat.renameThread(id, draft);
+  };
+
+  return (
+    <ThreadListPrimitive.Root className="flex shrink-0 flex-col border-b border-separator">
+      <div className="flex min-w-0 items-center gap-1 px-3 py-1.5">
+        <button
+          type="button"
+          className="min-w-0 flex-1 truncate text-left text-small text-secondary hover:text-strong"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+        >
+          Conversations{chat.threads.length > 0 ? ` (${chat.threads.length})` : ""}
+        </button>
+        <Button
+          size="small"
+          variant="ghost"
+          onClick={() => chat.newThread()}
+          disabled={chat.pending}
+          aria-label="New conversation"
+        >
+          <PlusIcon className="size-3.5" aria-hidden="true" /> New
+        </Button>
+      </div>
+      {open && chat.threads.length > 0 && (
+        <div className="max-h-40 overflow-y-auto px-1 pb-1" role="list" aria-label="Saved conversations">
+          <ThreadListPrimitive.Items>
+            {({ threadListItem }) => {
+              const id = threadListItem.id;
+              const title = threadListItem.title ?? "New chat";
+              const active = id === activeId;
+              if (renamingId === id) {
+                return (
+                  <div key={id} className="flex min-w-0 items-center gap-1 rounded-md bg-control px-2 py-1">
+                    <Input
+                      autoFocus
+                      aria-label="Rename conversation"
+                      value={draft}
+                      onChange={(event) => setDraft(event.currentTarget.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") commitRename(id);
+                        if (event.key === "Escape") setRenamingId(null);
+                      }}
+                      onBlur={() => commitRename(id)}
+                    />
+                  </div>
+                );
+              }
+              return (
+                <ThreadListItemPrimitive.Root
+                  key={id}
+                  className={cn(
+                    "group flex min-w-0 items-center gap-0.5 rounded-md px-2 py-1",
+                    active && "bg-control",
+                  )}
+                  role="listitem"
+                >
+                  <ThreadListItemPrimitive.Trigger
+                    className="min-w-0 flex-1 truncate text-left text-small hover:text-strong"
+                    title={title}
+                  >
+                    <ThreadListItemPrimitive.Title fallback="New chat" />
+                  </ThreadListItemPrimitive.Trigger>
+                  <button
+                    type="button"
+                    className="grid size-6 shrink-0 place-items-center rounded-md text-secondary opacity-0 hover:bg-control hover:text-strong focus-visible:opacity-100 group-hover:opacity-100"
+                    aria-label={`Rename ${title}`}
+                    title="Rename"
+                    disabled={chat.pending}
+                    onClick={() => {
+                      setDraft(title);
+                      setRenamingId(id);
+                    }}
+                  >
+                    <PencilSimpleIcon className="size-3.5" aria-hidden="true" />
+                  </button>
+                  <ThreadListItemPrimitive.Delete
+                    className="grid size-6 shrink-0 place-items-center rounded-md text-secondary opacity-0 hover:bg-control hover:text-strong focus-visible:opacity-100 group-hover:opacity-100"
+                    aria-label={`Delete ${title}`}
+                    title="Delete"
+                  >
+                    <TrashIcon className="size-3.5" aria-hidden="true" />
+                  </ThreadListItemPrimitive.Delete>
+                </ThreadListItemPrimitive.Root>
+              );
+            }}
+          </ThreadListPrimitive.Items>
+        </div>
+      )}
+    </ThreadListPrimitive.Root>
   );
 }
 
@@ -449,7 +626,8 @@ function ProviderConnection({ chat, connected }: { chat: AiChatContextValue; con
         <IconButton
           disabled={chat.messages.length === 0 && chat.attachment === null}
           onClick={chat.clear}
-          aria-label="Clear chat"
+          aria-label="New chat"
+          title="New chat"
         >
           <TrashIcon aria-hidden="true" />
         </IconButton>
@@ -480,6 +658,17 @@ function ProviderConnection({ chat, connected }: { chat: AiChatContextValue; con
               onChange={(model) => chat.selectModel(model || null)}
             />
           </label>
+          {chat.selectedModel !== null && modelSupportsEffort(chat.provider, chat.selectedModel) && (
+            <label className={pickerRow}>
+              Effort
+              <Select
+                value={chat.effort}
+                options={AI_CHAT_EFFORTS.map((value) => ({ value, label: AI_CHAT_EFFORT_LABELS[value] }))}
+                disabled={chat.pending}
+                onChange={(effort) => chat.selectEffort(effort)}
+              />
+            </label>
+          )}
           {chat.models.length === 0 && (
             <p className="text-small text-secondary">No supported text models are available.</p>
           )}
@@ -502,7 +691,7 @@ function ProviderConnection({ chat, connected }: { chat: AiChatContextValue; con
             </label>
           )}
           {chat.messages.length > 0 && (
-            <p className="text-small text-secondary">Switching providers clears this chat.</p>
+            <p className="text-small text-secondary">Switching providers opens that provider’s saved conversations.</p>
           )}
         </>
       ) : local ? (

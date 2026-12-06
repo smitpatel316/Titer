@@ -34,8 +34,9 @@ import {
 import { lineEquation, num } from "../../lib/format";
 import { maxOf, minOf } from "../../lib/summary";
 import { pointKeyOf } from "../../lib/columns";
-import { datasetColumns, splitXY, xyDataSetAt, xyProblem } from "../../lib/dataset";
+import { datasetColumns, splitXY, xyDataSetAt, xyProblem, type DataSet } from "../../lib/dataset";
 import { evalNamedVector, type RVector } from "../webr";
+import { describeXY, weightsOf, type Weights } from "./summaries";
 import { rowName } from "../grouped/base";
 import {
   ENZYME_MODELS,
@@ -1497,7 +1498,7 @@ const R_INTERP =
  *  `inc` is read off the finite curve values on [`slo`, `shi`]: a NaN at a
  *  grid end (a curve undefined there) used to make `inc` NA and crash R on
  *  `if (inc)` (R3-10). */
-function interpolationCode(spec: ModelSpec, unknowns: number[], lo: number, hi: number): string {
+function interpolationCode(spec: ModelSpec, unknowns: number[], lo: number, hi: number, e?: [number, number]): string {
   const u = `u<-c(${unknowns.join(",")});slo<-${lo};shi<-${hi};`;
   const w = hi - lo;
   const [gLo, gHi] = spec.positiveX || spec.nonNegativeX ? [lo / 10, hi * 10] : [lo - w, hi + w];
@@ -1517,7 +1518,10 @@ function interpolationCode(spec: ModelSpec, unknowns: number[], lo: number, hi: 
         `fl<-function(xv) as.numeric(predict(m,newdata=data.frame(x=xv),interval="confidence")[,"lwr"]);`
       : `${spec.curveFn};` +
         `f<-function(xv) g(xv,cf);` +
-        `V<-vcov(m);tc<-qt(0.975,df);np<-length(cf);` +
+        // On a table of summaries V already holds the scatter-adjusted
+        // covariance (the fit's summary statements assigned it); vcov(m)
+        // would overwrite it with the unadjusted one.
+        `${e ? "" : "V<-vcov(m);"}tc<-qt(0.975,df);np<-length(cf);` +
         // Numeric gradient of the curve w.r.t. its parameters (central
         // differences), then the delta-method standard error of the fit.
         `gr<-function(xv){h<-1e-6*pmax(1,abs(cf));sapply(seq_along(cf),function(j){e<-numeric(np);e[j]<-h[j];(g(xv,cf+e)-g(xv,cf-e))/(2*h[j])})};` +
@@ -1567,8 +1571,15 @@ function comparisonRCode(
   s0: { xs: number[]; ys: number[] },
   s1: { xs: number[]; ys: number[] },
   compare: "ec50" | "all",
+  w0?: Weights,
+  w1?: Weights,
 ): string {
   const { expr, midpoint } = spec.dose!;
+  // On a table of summaries each set is fitted on its means, weighted by
+  // its N, with its scatter added to the sums of squares and degrees of
+  // freedom (upstream 1.1.3) — the reduced fit pools both sets' weights.
+  const weighted = !!(w0 && w1);
+  const effSpec = weighted ? applyFitOptions(spec, { weights: [0] }).spec : spec;
   // Every parameter but the shared midpoint, one per data set (`g`).
   const own = spec.terms.filter((t) => t !== midpoint);
   const indexed = own.reduce((e, t) => e.replace(new RegExp(`\\b${t}\\b`, "g"), `${t}[g]`), expr);
@@ -1584,25 +1595,33 @@ function comparisonRCode(
   // may converge only from there); the best of the fits that converge is kept.
   const reduced =
     compare === "all"
-      ? `x<-c(x0,x1);y<-c(y0,y1);${spec.fit}`
-      : `x<-c(x0,x1);y<-c(y0,y1);g<-rep(1:2,c(length(x0),length(x1)));c0<-coef(m0);c1<-coef(m1)\n` +
+      ? `x<-c(x0,x1);y<-c(y0,y1);${weighted ? "w<-c(w0,w1);" : ""}${effSpec.fit}`
+      : `x<-c(x0,x1);y<-c(y0,y1);${weighted ? "w<-c(w0,w1);" : ""}g<-rep(1:2,c(length(x0),length(x1)));c0<-coef(m0);c1<-coef(m1)\n` +
         `ms<-lapply(c(mean(c(c0[["${midpoint}"]],c1[["${midpoint}"]])),c0[["${midpoint}"]],c1[["${midpoint}"]]),` +
-        `function(s)tryCatch(nls(y~${indexed},start=list(${start}),control=nls.control(maxiter=200)),error=function(e)tryCatch(nls(y~${indexed},start=list(${start}),control=nls.control(maxiter=200,tol=1e-3)),error=function(e2)NULL)))\n` +
+        `function(s)tryCatch(nls(y~${indexed},${weighted ? "weights=w," : ""}start=list(${start}),control=nls.control(maxiter=200)),error=function(e)tryCatch(nls(y~${indexed},${weighted ? "weights=w," : ""}start=list(${start}),control=nls.control(maxiter=200,tol=1e-3)),error=function(e2)NULL)))\n` +
         `ms<-Filter(Negate(is.null),ms);if(!length(ms))stop("no fit with a shared midpoint")\n` +
-        `m<-ms[[which.min(sapply(ms,function(f)sum(residuals(f)^2)))]]`;
+        `m<-ms[[which.min(sapply(ms,function(f)${weighted ? "sum(w*residuals(f)^2)" : "sum(residuals(f)^2)"}))]]`;
   // One set's fit, captured with its prefix (`a`/`b`) before the next fit overwrites `m`.
   // Each set runs the spec's retry ladder (retryChain), not just the
   // primary — a model whose primary stalls on a noiseless curve but whose
   // retry converges (agonist-3pl-normalized-logx) used to fail the whole
   // comparison here.
-  const setBlock = (xVar: string, yVar: string, prefix: string) =>
-    `x<-${xVar};y<-${yVar};${retryChain(spec)};` +
-    `${prefix.replace(/_$/, "")}<-c(${fitEntries(spec, prefix)});`;
+  const setBlock = (xVar: string, yVar: string, prefix: string, w?: Weights) =>
+    `x<-${xVar};y<-${yVar};${w ? `w<-${rVec(w.w)};` : ""}${retryChain(effSpec, weighted, undefined, w?.e)};` +
+    `${prefix.replace(/_$/, "")}<-c(${fitEntries(effSpec, prefix)});`;
+  // The F test's sums of squares and degrees of freedom carry each set's
+  // scatter (a weighted residual sum plus its e, per set).
+  const ssf = weighted
+    ? `ssf<-sum(w0*residuals(m0)^2)+${w0!.e[0]}+sum(w1*residuals(m1)^2)+${w1!.e[0]};dff<-df.residual(m0)+${w0!.e[1]}+df.residual(m1)+${w1!.e[1]}`
+    : `ssf<-sum(residuals(m0)^2)+sum(residuals(m1)^2);dff<-df.residual(m0)+df.residual(m1)`;
+  const ssr = weighted
+    ? `ssr<-sum(w*residuals(m)^2)+${w0!.e[0] + w1!.e[0]};dfr<-df.residual(m)+${w0!.e[1] + w1!.e[1]}`
+    : `ssr<-sum(residuals(m)^2);dfr<-df.residual(m)`;
   return (
     `x0<-${rVec(s0.xs)};y0<-${rVec(s0.ys)};x1<-${rVec(s1.xs)};y1<-${rVec(s1.ys)};` +
-    `${setBlock("x0", "y0", "a_")}m0<-m;${setBlock("x1", "y1", "b_")}m1<-m;${reduced}\n` +
-    `ssf<-sum(residuals(m0)^2)+sum(residuals(m1)^2);dff<-df.residual(m0)+df.residual(m1)\n` +
-    `ssr<-sum(residuals(m)^2);dfr<-df.residual(m);Fc<-((ssr-ssf)/(dfr-dff))/(ssf/dff)\n` +
+    `${weighted ? `w0<-${rVec(w0!.w)};w1<-${rVec(w1!.w)};` : ""}` +
+    `${setBlock("x0", "y0", "a_", w0)}m0<-m;${setBlock("x1", "y1", "b_", w1)}m1<-m;${reduced}\n` +
+    `${ssf}\n${ssr};Fc<-((ssr-ssf)/(dfr-dff))/(ssf/dff)\n` +
     `c(a,b,F=Fc,dfn=dfr-dff,dfd=dff,p=pf(Fc,dfr-dff,dff,lower.tail=FALSE))`
   );
 }
@@ -1803,10 +1822,10 @@ async function compareModels(
  *  scope, so the assignments (m, s, co, cf, V, ...) persist; the fits
  *  are held as unevaluated expressions so no text escaping is needed.
  *  A succeeding primary is untouched — the loop breaks after it. */
-function retryChain(spec: ModelSpec, weighted = false, ec50Lower?: number): string {
+function retryChain(spec: ModelSpec, weighted = false, ec50Lower?: number, e?: [number, number]): string {
   const fits = [spec.fit, ...(spec.retryFits ?? []).filter((r) => !r.compareResiduals).map((r) => r.fit)];
-  const rescue = residualRetry(spec, weighted, ec50Lower);
-  const summary = fitSummaryStatements(spec, weighted);
+  const rescue = residualRetry(spec, weighted, ec50Lower, e);
+  const summary = fitSummaryStatements(spec, weighted, e);
   // Each fit is braced inside expression(...): a fit that assigns a
   // helper first (a centered polynomial's `xm<-mean(x)`, a segmental
   // fit's `brk<-optimize(...)`) holds two statements, and a bare `;`
@@ -2430,6 +2449,17 @@ async function dontFitParsed(
   return { coefficients, derived: derivedRows, stats };
 }
 
+/** A fitted set's summary weights (its means' Ns + scatter), else what it
+ *  lacks; none for a data set of values (the caller only asks on a table of
+ *  summaries, so none is a plain error there, not a silent unweighted fit). */
+function summaryWeights(set: DataSet, x: Column, rows: number[]): Weights | { error: string } {
+  const w = weightsOf(set, x, rows);
+  if (typeof w === "string") return { error: w };
+  if (!w) return { error: `“${set.name}” holds summaries but no usable mean, SD and N at every fitted X — a fit needs them.` };
+  return w;
+}
+
+
 export async function runNonlinearRegression(
   columnsIn: Column[],
   params: NonlinearRegressionParams | undefined,
@@ -2635,6 +2665,34 @@ export async function runNonlinearRegression(
     return { error: "Fixing or bounding parameters is only supported for nonlinear (nls) curves, not for line/polynomial fits." };
   if (comparingSets && (weightsScheme !== "none" || fixedNames.length || boundNames.length))
     return { error: "Weighting, fixed parameters and bounds can't be combined with comparing two data sets yet — fit each data set separately." };
+  // ── Upstream 1.1.3: tables of summaries ──
+  // A table can hold each data set's mean, SD (or SEM) and N: the fit runs
+  // on the means, each weighted by its N, with the scatter around them
+  // added to its sum of squares and degrees of freedom
+  // (stats/xy/summaries.ts) — what the same test gives on the values.
+  // ROUT needs the values themselves, and so do the robust/Poisson methods,
+  // the "don't fit" initial-values curve and the global / model-comparison
+  // paths (Titer-only fits with no upstream summary form); a user's own
+  // weights would fight the Ns.
+  const summaries = columns.some((c) => c.spread);
+  if (summaries && useRout)
+    return {
+      error:
+        "Finding outliers needs the values themselves: a table of summaries holds each data set's mean, SD and N.",
+    };
+  if (summaries && fitMethod !== "least-squares")
+    return {
+      error:
+        "Robust and Poisson fitting need the values themselves: a table of summaries holds each data set's mean, SD and N.",
+    };
+  if (summaries && weightsScheme !== "none")
+    return { error: "Weighting can't be combined with a table of summaries — its means are already weighted by their N." };
+  if (summaries && global)
+    return { error: "A global fit can't be combined with a table of summaries yet — fit each data set on its own first." };
+  if (summaries && comparingModels)
+    return { error: "Comparing models can't be combined with a table of summaries yet — fit each model on its own first." };
+  if (summaries && params?.dontFit === true)
+    return { error: "Plotting the initial-values curve isn't supported for a table of summaries — fit the curve instead." };
   // ── Seq 200 validation: convergence + max iterations, 1/Y^K, replicates,
   // cleaned data, don't fit — all refused up front, plainly. ──
   const replicates = params?.replicates ?? "each";
@@ -2744,8 +2802,13 @@ export async function runNonlinearRegression(
       const setCols = datasetColumns(yColsAll, name);
       const wr = computeWeights(weightsScheme, prep, yColsAll, weightExponent, replicates === "means" ? setCols : undefined);
       if ("error" in wr) return wr;
+      // A table of summaries fits its means, each weighted by its N.
+      const set = yCols.find((s) => s.name === name);
+      const sw = summaries && set ? summaryWeights(set, xCol, prep.rows) : undefined;
+      if (sw && "error" in sw) return sw;
+      if (summaries && !sw) return { error: `No data set “${name}” to fit.` };
       let setFitOpts: FitOptions = {
-        ...(wr.weights ? { weights: wr.weights } : {}),
+        ...(sw ? { weights: sw.w, summaryE: sw.e } : wr.weights ? { weights: wr.weights } : {}),
         ...(fixedNames.length ? { fixed } : {}),
         ...(boundNames.length ? { bounds } : {}),
         ...(fitMethod !== "least-squares" ? { fitMethod } : {}),
@@ -2855,6 +2918,9 @@ export async function runNonlinearRegression(
       cleanedData && useRout
         ? { table: cleanedDataTable(xCol, multiPreRout, new Set(routOutliers.map((o) => o.key)), titles) }
         : undefined,
+      summaries
+        ? params.ys!.map((n) => yCols.find((s) => s.name === n)).filter((d): d is DataSet => !!d)
+        : undefined,
     );
   }
 
@@ -2905,6 +2971,19 @@ export async function runNonlinearRegression(
     ...(fitMethod !== "least-squares" ? { fitMethod } : {}),
     ...(difficultFitHandling !== "unstable" ? { difficultFitHandling } : {}),
   };
+  // A table of summaries fits its means, each weighted by its N.
+  let summaryE: [number, number] | undefined;
+  if (summaries) {
+    // Hoisted: `first` is reassigned by ROUT below, so a closure over it
+    // loses the error narrowing.
+    const firstName = first.yCol.name;
+    const firstSet = yCols.find((s) => s.name === firstName);
+    const sw = firstSet ? summaryWeights(firstSet, xCol, first.rows) : { error: `No data set “${firstName}” to fit.` };
+    if ("error" in sw) return sw;
+    weights = sw.w;
+    summaryE = sw.e;
+    fitOpts = { ...fitOpts, weights, summaryE };
+  }
   let effSpec: ModelSpec;
   let extraAssignments = "";
   try {
@@ -2997,6 +3076,10 @@ export async function runNonlinearRegression(
     { name: first.yCol.name, xs: first.xs, ys: first.ys },
     ...(second && other ? [{ name: params.compareWith!, xs: second.xs, ys: second.ys }] : []),
   ];
+  // The fitted sets, for the groups' descriptives on a table of summaries.
+  const summarySets = summaries
+    ? sets.map((s) => yCols.find((d) => d.name === s.name)).filter((d): d is DataSet => !!d)
+    : undefined;
 
   // The unknowns: the rows holding a Y but no X. A log X's is given as a concentration too.
   // The fitted data set's columns (its replicates, when it has them): an
@@ -3033,12 +3116,26 @@ export async function runNonlinearRegression(
   let v: RVector;
   let retried: boolean | undefined;
   let retryMethod: string | undefined;
+  // A comparison's sets' summary weights (set below, read by the parse).
+  let sw0: Weights | undefined;
+  let sw1: Weights | undefined;
   if (other && second) {
     for (const set of sets) {
       const problem = spec.fitProblem?.(set.xs, set.ys, {});
       if (problem) return { error: `“${set.name}”: ${problem}` };
     }
-    const rCode = comparisonRCode(spec, first, second, params.compare ?? "ec50");
+    // A table of summaries compares its means, each weighted by its N.
+    if (summaries) {
+      const set0 = yCols.find((s) => s.name === first.yCol.name);
+      const w0r = set0 ? summaryWeights(set0, xCol, first.rows) : { error: `No data set “${first.yCol.name}” to fit.` };
+      if ("error" in w0r) return w0r;
+      sw0 = w0r;
+      const set1 = yCols.find((s) => s.name === params.compareWith);
+      const w1r = set1 ? summaryWeights(set1, xCol, second.rows) : { error: `No data set “${params.compareWith}” to fit.` };
+      if ("error" in w1r) return w1r;
+      sw1 = w1r;
+    }
+    const rCode = comparisonRCode(spec, first, second, params.compare ?? "ec50", sw0, sw1);
     try {
       v = await evalNamedVector(rCode);
     } catch (err) {
@@ -3081,9 +3178,9 @@ export async function runNonlinearRegression(
     // inside the chain (retryChain takes it), so a summary/vcov failure
     // on a converged retry falls through to the next retry too.
     const rCode =
-      `x<-${rVec(first.xs)};y<-${rVec(first.ys)};${extraAssignments}${retryChain(effSpec, !!weights, bounds?.EC50?.[0])};${R_INTERP}\n` +
+      `x<-${rVec(first.xs)};y<-${rVec(first.ys)};${extraAssignments}${retryChain(effSpec, !!weights, bounds?.EC50?.[0], summaryE)};${R_INTERP}\n` +
       `ix<-interp(m,${rVec(unknownY)},${lo},${hi},${spec.positiveX || spec.nonNegativeX ? "TRUE" : "FALSE"})\n` +
-      `${interpolationCode(effSpec, unknownY, lo, hi)}c(${fitEntries(effSpec)},${interpNames})`;
+      `${interpolationCode(effSpec, unknownY, lo, hi, summaryE)}c(${fitEntries(effSpec)},${interpNames})`;
     try {
       v = await evalNamedVector(rCode);
     } catch (err) {
@@ -3120,6 +3217,7 @@ export async function runNonlinearRegression(
         rout,
         sets.length > 1,
         cleanedTable,
+        summarySets,
       );
     }
     try {
@@ -3141,7 +3239,7 @@ export async function runNonlinearRegression(
       // One R call already ran; reuse its entries by re-reading them out of
       // the same shape — simplest is to keep the parsed fit and build the
       // result from it (no second R call).
-      return assembleResult(model, spec, xCol, pooledY, other, sets, [fitted], [], [], titles, { ...first, rangeExcluded: first.rangeExcluded + secondRangeExcluded }, fitted.retried, fitted.retryMethod, params, [], "", false, rout, sets.length > 1, cleanedTable);
+      return assembleResult(model, spec, xCol, pooledY, other, sets, [fitted], [], [], titles, { ...first, rangeExcluded: first.rangeExcluded + secondRangeExcluded }, fitted.retried, fitted.retryMethod, params, [], "", false, rout, sets.length > 1, cleanedTable, summarySets);
     } catch (err) {
       if (isTwoSiteCompetition(model)) return twoSiteError;
       return fitError(err, model);
@@ -3153,7 +3251,9 @@ export async function runNonlinearRegression(
   // before the set-prefixing below, which renames the terms).
   const prefix = other ? ["a_", "b_"] : [""];
   const parsed = sets.map((s, i) => {
-    const p = parseFit(v, other ? spec : effSpec, s.xs.length, labelFor(model), prefix[i]);
+    // N is the values' count: the Ns' sum on a table of summaries.
+    const n = summaries ? (other ? (i === 0 ? sw0!.w : sw1!.w).reduce((a, b) => a + b, 0) : weights!.reduce((a, b) => a + b, 0)) : s.xs.length;
+    const p = parseFit(v, other ? spec : effSpec, n, labelFor(model), prefix[i]);
     const { condition } = applyUnstableFlags(
       p.coefficients,
       p.hessian,
@@ -3219,7 +3319,7 @@ export async function runNonlinearRegression(
       high: inverted ? null : high,
     };
   });
-  return assembleResult(model, spec, xCol, pooledY, other, sets, parsed, interpolated, v, titles, { ...first, rangeExcluded: first.rangeExcluded + secondRangeExcluded }, retried, retryMethod, params, [], "", invertedCI, rout, sets.length > 1, cleanedTable);
+  return assembleResult(model, spec, xCol, pooledY, other, sets, parsed, interpolated, v, titles, { ...first, rangeExcluded: first.rangeExcluded + secondRangeExcluded }, retried, retryMethod, params, [], "", invertedCI, rout, sets.length > 1, cleanedTable, summarySets);
 }
 
 /** The notes' weighting / fixed-parameter / bounds sentences (plan 26): a
@@ -3404,6 +3504,9 @@ async function assembleResult(
   /** The cleaned-data table (seq 200, ROUT + cleanedData): the fitted data
    *  with ROUT's outliers removed — attached to the result as-is. */
   cleanedData?: { table: TableData },
+  /** The fitted data sets, on a table of summaries: the groups' descriptives
+   *  are then the values', pooled over each set's means, SDs and Ns. */
+  summarySets?: DataSet[],
 ): Promise<AnalysisOutcome> {
   const other = comparison;
   // Seq 201: a centered polynomial's center is the mean of the fitted X's
@@ -3625,8 +3728,11 @@ async function assembleResult(
     extraNotes.push(...fitWarnings(model, coefficients, first.xs));
   }
   // The groups describe the fitted columns (the Y column's descriptives
-  // include the unknown rows, as upstream's do).
-  const groups = (await describe([xCol, yCol, ...(otherCol ? [otherCol] : [])])).groups;
+  // include the unknown rows, as upstream's do) — on a table of summaries,
+  // the values' descriptives, pooled over each set's means, SDs and Ns.
+  const groups = summarySets
+    ? await describeXY(xCol, summarySets)
+    : (await describe([xCol, yCol, ...(otherCol ? [otherCol] : [])])).groups;
   return {
     testType: "nonlinear-regression",
     subtitle: MODEL_LABEL[model],

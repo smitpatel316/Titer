@@ -2,7 +2,7 @@
 // synthetic HTTP protocol tests.
 use genai::{
     adapter::AdapterKind,
-    chat::{ChatMessage as GenaiMessage, ChatRequest},
+    chat::{ChatMessage as GenaiMessage, ChatRequest, ReasoningEffort},
     resolver::{AuthData, Endpoint},
     Client, ModelIden, ServiceTarget,
 };
@@ -158,6 +158,45 @@ impl AiProvider {
             // well-formed id that is not a non-text kind.
             Self::Custom => !blocked && !name.contains("::"),
         }
+    }
+
+    /// Whether the model offers a reasoning-effort level — the Effort
+    /// selector shows only then, and `ai_chat_start` only accepts an
+    /// effort for one. OpenAI reasoning families (gpt-5, gpt-6, the
+    /// o-series), verified against OpenAI's reasoning guide (gpt-6-luna
+    /// takes none/low/medium/high/xhigh/max, default medium). OpenRouter
+    /// rides the OpenAI adapter, so only its `openai/` vendor ids
+    /// qualify; the generic endpoint uses the same name rule. Every
+    /// other provider's reasoning control is a different parameter and
+    /// is out of scope here. Mirrors `modelSupportsEffort` in
+    /// `src/lib/ai-providers.ts` — keep the two in step.
+    pub(crate) fn supports_reasoning_effort(self, model: &str) -> bool {
+        fn reasoning_name(name: &str) -> bool {
+            let base = name.strip_prefix("ft:").unwrap_or(name);
+            base.starts_with("gpt-5")
+                || base.starts_with("gpt-6")
+                || (base.as_bytes().first() == Some(&b'o')
+                    && base.as_bytes().get(1).is_some_and(u8::is_ascii_digit))
+        }
+        match self {
+            Self::OpenAi | Self::Custom => reasoning_name(model),
+            Self::OpenRouter => model
+                .split_once('/')
+                .is_some_and(|(vendor, name)| vendor == "openai" && reasoning_name(name)),
+            _ => false,
+        }
+    }
+}
+
+/// Parse an effort level from the frontend (`"low" | "medium" |
+/// `"high"` — the three the panel offers). Anything else is a caller
+/// error, never silently coerced.
+pub(crate) fn parse_reasoning_effort(value: &str) -> Option<ReasoningEffort> {
+    match value {
+        "low" => Some(ReasoningEffort::Low),
+        "medium" => Some(ReasoningEffort::Medium),
+        "high" => Some(ReasoningEffort::High),
+        _ => None,
     }
 }
 
@@ -341,6 +380,100 @@ pub(crate) fn provider_error_message(error: &genai::Error, fallback: &str) -> St
     }.into()
 }
 
+/// The most the provider's own error says about a failed reply, in a
+/// form that is safe to show the user and to write to the local error
+/// log. Provider bodies and headers may echo request data, so this
+/// never returns a raw body, payload, or header: it extracts only the
+/// safe piece of each error shape — the error event's own message, a
+/// generation/stream cause, or the HTTP status line — and drops the
+/// rest. `None` means the error carries no safe detail (the bare
+/// fallback is all there is to say). Dec 5, 2026 (Smit: "see what went
+/// wrong here"): a mid-stream failure showed only the fixed fallback
+/// because the genai error's detail was discarded here.
+fn provider_error_detail(error: &genai::Error) -> Option<String> {
+    let detail = match error {
+        // The SSE error event. OpenAI's streamer unwraps
+        // `{"error": {...}}`, so the body IS the inner error object
+        // (`{"message", "type", "code"}`); Anthropic's keeps the
+        // `{"error": {"message", ...}}` nesting, and Bedrock's can
+        // be `{"error": "<text>"}`. Only the message string is
+        // taken — never the whole body.
+        genai::Error::ChatResponse { body, .. } => {
+            body.get("message")
+                .and_then(|m| m.as_str())
+                .or_else(|| body.get("error").and_then(|e| e.get("message")).and_then(|m| m.as_str()))
+                .or_else(|| body.get("error").and_then(|e| e.as_str()))
+                .map(str::to_string)?
+        }
+        // The generation failure carries the request payload and the
+        // response body alongside the cause: only the cause is safe.
+        genai::Error::ChatResponseGeneration { cause, .. } => cause.clone(),
+        genai::Error::WebStream { cause, .. } => cause.clone(),
+        genai::Error::HttpError { status, canonical_reason, .. } => {
+            format!("HTTP {status} {canonical_reason}")
+        }
+        genai::Error::StreamResponseNotSse { status, content_type, .. } => {
+            format!("HTTP {status}: the reply was not a stream ({content_type})")
+        }
+        genai::Error::WebModelCall { webc_error, .. }
+        | genai::Error::WebAdapterCall { webc_error, .. } => match webc_error {
+            // The webc Display embeds the response body; the status
+            // line is the safe part.
+            genai::webc::Error::ResponseFailedStatus { status, .. } => {
+                let reason = status.canonical_reason().unwrap_or_default();
+                if reason.is_empty() {
+                    format!("HTTP {status}")
+                } else {
+                    format!("HTTP {status} {reason}")
+                }
+            }
+            genai::webc::Error::Reqwest(err) => err.to_string(),
+            genai::webc::Error::JsonValueExt(err) => err.to_string(),
+            // ResponseFailedNotJson / ResponseFailedInvalidJson carry
+            // the body in the error: nothing safe to show.
+            _ => return None,
+        },
+        // Every other variant's Display carries no provider body or
+        // request payload (request validation, auth, stream parsing,
+        // client build, adapter support): the message itself is the
+        // cause.
+        other => other.to_string(),
+    };
+    Some(sanitize_error_detail(&detail))
+}
+
+/// Collapse a detail to one line and cap its length, so a long
+/// provider message cannot flood the chat error line or the log.
+fn sanitize_error_detail(detail: &str) -> String {
+    const MAX_DETAIL_CHARS: usize = 300;
+    let one_line: String = detail.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one_line.chars().count() <= MAX_DETAIL_CHARS {
+        one_line
+    } else {
+        let mut out: String = one_line.chars().take(MAX_DETAIL_CHARS).collect();
+        out.push('…');
+        out
+    }
+}
+
+/// The surfaced text for a failed reply: the status-mapped message (or
+/// the fallback) plus the provider's own cause, when the error carries
+/// one that is safe to show. A mapped status message already names the
+/// failure, so the bare "HTTP <status>" detail is not repeated onto it.
+pub(crate) fn provider_error_message_with_detail(error: &genai::Error, fallback: &str) -> String {
+    let base = provider_error_message(error, fallback);
+    let Some(detail) = provider_error_detail(error) else {
+        return base;
+    };
+    if base.contains(&detail) {
+        return base;
+    }
+    if base != fallback && detail.starts_with("HTTP ") {
+        return base;
+    }
+    format!("{base} ({detail})")
+}
+
 pub(crate) fn chat_request(messages: Vec<ChatMessage>) -> ChatRequest {
     ChatRequest::new(
         messages
@@ -489,6 +622,106 @@ mod tests {
     }
 
     #[test]
+    fn stream_error_names_the_provider_cause() {
+        // Smit's Dec 5, 2026 case: OpenAI `gpt-6-luna`, prompt asked to
+        // list tools + analyze the open project; the reply died
+        // mid-stream with zero assistant text and the UI showed only
+        // the bare fallback "The provider interrupted the reply." The
+        // surfaced text must name the provider's own cause instead.
+        // (genai's OpenAI streamer unwraps the SSE `{"error": ...}`
+        // event, so the ChatResponse body is the inner error object.)
+        let model = ModelIden::new(AdapterKind::OpenAI, "gpt-6-luna");
+        let err = genai::Error::ChatResponse {
+            model_iden: model.clone(),
+            body: serde_json::json!({
+                "message": "The model `gpt-6-luna` does not exist.",
+                "type": "invalid_request_error",
+                "code": "model_not_found",
+            }),
+        };
+        // The old path returned the bare fallback for this error (its
+        // status is None): that is the bug this pin records.
+        assert_eq!(
+            provider_error_message(&err, "The provider interrupted the reply."),
+            "The provider interrupted the reply."
+        );
+        let message = provider_error_message_with_detail(&err, "The provider interrupted the reply.");
+        assert!(message.contains("gpt-6-luna"), "a mid-stream error must name the provider's cause, got: {message}");
+        assert!(
+            message.starts_with("The provider interrupted the reply."),
+            "the cause appends to the fallback, got: {message}"
+        );
+
+        // Anthropic's error event keeps the `{"error": {"message"}}`
+        // nesting — the same cause must surface from there too.
+        let err = genai::Error::ChatResponse {
+            model_iden: model.clone(),
+            body: serde_json::json!({
+                "type": "error",
+                "error": { "type": "overloaded_error", "message": "Overloaded" },
+            }),
+        };
+        let message = provider_error_message_with_detail(&err, "The provider interrupted the reply.");
+        assert!(message.contains("Overloaded"), "Anthropic error message must surface, got: {message}");
+
+        // A generation failure carries the request payload and the
+        // response body next to the cause: only the cause may surface.
+        let err = genai::Error::ChatResponseGeneration {
+            model_iden: model.clone(),
+            request_payload: Box::new(serde_json::json!({"messages": [{"content": "SECRET-PROMPT"}]})),
+            response_body: Box::new(serde_json::json!({"secret": "SECRET-BODY"})),
+            cause: "connection reset".into(),
+        };
+        let message = provider_error_message_with_detail(&err, "The provider interrupted the reply.");
+        assert!(message.contains("connection reset"), "the cause must surface, got: {message}");
+        assert!(!message.contains("SECRET-PROMPT"), "request payload must never surface, got: {message}");
+        assert!(!message.contains("SECRET-BODY"), "response body must never surface, got: {message}");
+
+        // An unmapped HTTP status surfaces its status line, never the body.
+        let err = genai::Error::HttpError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            canonical_reason: "Internal Server Error".into(),
+            body: "SECRET-BODY".into(),
+            headers: Box::default(),
+        };
+        let message = provider_error_message_with_detail(&err, "The provider interrupted the reply.");
+        assert!(message.contains("HTTP 500"), "unmapped status must surface, got: {message}");
+        assert!(!message.contains("SECRET-BODY"), "provider body must never surface, got: {message}");
+
+        // A mapped status keeps its mapped message without a redundant
+        // "HTTP <status>" repeat.
+        let err = genai::Error::WebModelCall {
+            model_iden: model.clone(),
+            webc_error: genai::webc::Error::ResponseFailedStatus {
+                status: StatusCode::TOO_MANY_REQUESTS,
+                body: "SECRET-BODY".into(),
+                headers: Box::default(),
+            },
+        };
+        assert_eq!(
+            provider_error_message_with_detail(&err, "The provider interrupted the reply."),
+            "The provider rate-limited the request. Wait a moment and try again."
+        );
+        // ... while an unmapped one gains its status line.
+        let err = genai::Error::WebModelCall {
+            model_iden: model,
+            webc_error: genai::webc::Error::ResponseFailedStatus {
+                status: StatusCode::SERVICE_UNAVAILABLE,
+                body: "SECRET-BODY".into(),
+                headers: Box::default(),
+            },
+        };
+        let message = provider_error_message_with_detail(&err, "The provider interrupted the reply.");
+        assert!(message.contains("HTTP 503"), "unmapped webc status must surface, got: {message}");
+        assert!(!message.contains("SECRET-BODY"), "provider body must never surface, got: {message}");
+
+        // A plain genai failure with no provider body surfaces its own message.
+        let err = genai::Error::NoChatResponse { model_iden: ModelIden::new(AdapterKind::OpenAI, "gpt-6-luna") };
+        let message = provider_error_message_with_detail(&err, "The provider interrupted the reply.");
+        assert!(message.contains("No chat response"), "plain genai cause must surface, got: {message}");
+    }
+
+    #[test]
     fn custom_endpoint_validation_rejects_unsafe_urls_and_normalizes() {
         // Accepted, normalized to a trailing slash.
         assert_eq!(
@@ -525,6 +758,105 @@ mod tests {
         assert!(supported_ollama_version("0.40.14-rc.1"));
         assert!(!supported_ollama_version("0.35.0"));
         assert!(!supported_ollama_version("unknown"));
+    }
+
+    #[test]
+    fn reasoning_effort_gate_admits_reasoning_models_only() {
+        // OpenAI reasoning families, per OpenAI's reasoning guide.
+        for model in ["gpt-6-luna", "gpt-6-sol", "gpt-6.1-terra", "gpt-5", "gpt-5-mini", "o1", "o3-mini", "ft:gpt-6-luna"] {
+            assert!(AiProvider::OpenAi.supports_reasoning_effort(model), "{model} must offer effort");
+            assert!(AiProvider::Custom.supports_reasoning_effort(model), "custom {model} must offer effort");
+        }
+        // Non-reasoning models never get the selector.
+        for model in ["gpt-4o", "gpt-4.1"] {
+            assert!(!AiProvider::OpenAi.supports_reasoning_effort(model), "{model} must not offer effort");
+        }
+        assert!(!AiProvider::Anthropic.supports_reasoning_effort("claude-sonnet-4-5"));
+        assert!(!AiProvider::Gemini.supports_reasoning_effort("gemini-2.5-pro"));
+        assert!(!AiProvider::Ollama.supports_reasoning_effort("llama3.2:latest"));
+        assert!(!AiProvider::DeepSeek.supports_reasoning_effort("deepseek-reasoner"));
+        // OpenRouter rides the OpenAI adapter: the same name rule,
+        // namespaced by vendor.
+        assert!(AiProvider::OpenRouter.supports_reasoning_effort("openai/gpt-6-luna"));
+        assert!(!AiProvider::OpenRouter.supports_reasoning_effort("openai/gpt-4o"));
+        assert!(!AiProvider::OpenRouter.supports_reasoning_effort("anthropic/claude-sonnet-4-5"));
+        assert!(!AiProvider::OpenRouter.supports_reasoning_effort("gpt-6-luna"));
+
+        // The panel's three levels parse; anything else is rejected,
+        // never silently coerced (no `none`/`xhigh`/`max` from the UI).
+        assert!(matches!(parse_reasoning_effort("low"), Some(ReasoningEffort::Low)));
+        assert!(matches!(parse_reasoning_effort("medium"), Some(ReasoningEffort::Medium)));
+        assert!(matches!(parse_reasoning_effort("high"), Some(ReasoningEffort::High)));
+        for bad in ["", "none", "xhigh", "max", "minimal", "HIGH", "low "] {
+            assert!(parse_reasoning_effort(bad).is_none(), "{bad:?} must not parse");
+        }
+    }
+
+    /// The wire proof for the effort selector: with
+    /// `ChatOptions::with_reasoning_effort(High)` the OpenAI adapter
+    /// puts `"reasoning_effort": "high"` in the chat-completions
+    /// payload; without it, the payload carries no such field (plain
+    /// `gpt-6-luna` infers nothing — genai only strips a trailing
+    /// `-low`/`-medium`/… suffix). The backend's `ai_chat_start`
+    /// builds exactly these options from the frontend's choice.
+    #[tokio::test]
+    async fn openai_reasoning_effort_reaches_the_chat_completions_payload() {
+        use std::sync::{Arc, Mutex};
+
+        async fn stream_once(effort: Option<ReasoningEffort>) -> Value {
+            let seen: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+            let captured = seen.clone();
+            let router = Router::new().route(
+                "/chat/completions",
+                post(move |request: Request| async move {
+                    let body = to_bytes(request.into_body(), 64 * 1024).await.unwrap();
+                    let payload: Value = serde_json::from_slice(&body).unwrap();
+                    captured.lock().unwrap().push(payload);
+                    (
+                        [(header::CONTENT_TYPE, "text/event-stream")],
+                        concat!(
+                            "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":null}]}\n\n",
+                            "data: [DONE]\n\n"
+                        ),
+                    )
+                }),
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let target = service_target(
+                AiProvider::OpenAi,
+                "gpt-6-luna".into(),
+                AuthData::from_single("test-only"),
+                Endpoint::from_owned(format!("http://{}/", listener.local_addr().unwrap())),
+            );
+            let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+            let client = ai_client(false).unwrap();
+            let mut options = ChatOptions::default().with_max_tokens(64);
+            if let Some(effort) = effort {
+                options = options.with_reasoning_effort(effort);
+            }
+            let mut stream = client
+                .exec_chat_stream(target, chat_request(vec![user("Synthetic question")]), Some(&options))
+                .await
+                .unwrap()
+                .stream;
+            let mut text = String::new();
+            while let Some(event) = stream.next().await {
+                if let ChatStreamEvent::Chunk(chunk) = event.unwrap() {
+                    text.push_str(&chunk.content);
+                }
+            }
+            server.abort();
+            assert_eq!(text, "hello");
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen.len(), 1, "exactly one chat request must go out");
+            seen[0].clone()
+        }
+
+        let payload = stream_once(Some(ReasoningEffort::High)).await;
+        assert_eq!(payload["model"], "gpt-6-luna");
+        assert_eq!(payload["reasoning_effort"], "high", "the chosen effort must reach the payload");
+        let payload = stream_once(None).await;
+        assert!(payload.get("reasoning_effort").is_none(), "no effort chosen means no effort sent");
     }
 
     #[tokio::test]

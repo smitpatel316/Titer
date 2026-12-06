@@ -2055,6 +2055,38 @@ pub(crate) fn record_rust_panic(dir: &std::path::Path, info: &std::panic::PanicH
     })();
 }
 
+/// Append one backend-captured error to the local rotating error log
+/// (seq 452), scrubbed and truncated exactly like the `mcp_log_error`
+/// path. Local only — nothing is sent here; the next flush sends it if
+/// the user opted in to error-report sharing. Async, so it takes the
+/// flush lock instead of the panic hook's bounded sync retries: an
+/// append must never land while a flush is mid-POST (#72).
+/// Best-effort: every failure is swallowed, so logging can never fail
+/// the reply it describes.
+pub(crate) async fn record_backend_error(
+    dir: &std::path::Path,
+    kind: &str,
+    error_type: &str,
+    message: &str,
+    action: &str,
+) {
+    let _guard = ERROR_LOG_FLUSH_LOCK.lock().await;
+    let entry = ErrorLogEntry {
+        error_id: new_error_id(),
+        ts: now_ts(),
+        kind: truncate_chars(kind.trim(), MAX_ERROR_FIELD_CHARS),
+        error_type: truncate_chars(&scrub_error_text(error_type.trim()), MAX_ERROR_FIELD_CHARS),
+        message: truncate_chars(&scrub_error_text(message.trim()), MAX_ERROR_MESSAGE_CHARS),
+        stack: String::new(),
+        action: truncate_chars(&scrub_error_text(action.trim()), MAX_ERROR_FIELD_CHARS),
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        os: std::env::consts::OS.to_string(),
+        sent: false,
+        extended: None,
+    };
+    let _ = append_error_log_entry(dir, &entry);
+}
+
 /// Append one feedback entry to the local file (owner-only write is the
 /// caller's job on first creation; the file lives in the 0700 `mcp/`
 /// directory like its neighbours). Shared by the MCP tool and the direct
@@ -2438,7 +2470,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "flow",
         label: "Flow cytometry (FlowJo)",
-        description: "Import FCS files as flow samples, apply spillover compensation, compute per-population statistics, apply display transforms, create, list and apply gates on their parameters, export samples as a FlowJo v10 workspace, and export a gated population (or a whole sample) as a new FCS file (FlowJo module, seq 443 + 447 + 448 + 449 + 450 + F3-wsp + seq 635). The module is opt-in — off by default — so these tools only run when the flow toggle is on, even when this group is enabled.",
+        description: "Import FCS files as flow samples, compensate spillover, transform and gate populations, compute statistics, and export FlowJo workspaces and FCS files.",
         tools: &["titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace", "titer_export_flow_fcs"],
     },
 ];
@@ -2993,6 +3025,119 @@ pub fn mcp_open_antigravity() -> Result<(), String> {
     #[cfg(not(target_os = "macos"))]
     {
         Err("Opening Antigravity from Titer is macOS-only.".into())
+    }
+}
+
+/// ── "Connect to ChatGPT" (one-click setup, as far as ChatGPT allows) ──
+// Unlike Antigravity, ChatGPT has no local config file Titer can write:
+// the ChatGPT macOS app (v26.1201.41126, verified Dec 5 2026) keeps its
+// MCP servers server-side — ~/Library/Application Support/OpenAI/ holds
+// only Codex — declares no `chatgpt://` URL scheme (only `codex`, `http`,
+// `https`), and its deep-link parser only opens the Plugins page
+// (`https://chatgpt.com/plugins`, via the applinks association) or an
+// ALREADY-INSTALLED plugin's MCP app (`codex://plugins/<id>/app/<tool>`).
+// There is no deep link that opens "Connect to a custom MCP" with a
+// prefilled Name/URL/token, and no config file to write — so a true
+// one-click registration like Antigravity's is impossible, and this
+// command does not pretend otherwise. What one click does: turn the
+// local server on (persisted opt-in, same as Antigravity), and hand the
+// dialog the live endpoint + the Plugins page. The dialog then offers
+// the paste-ready details (Name / Streamable HTTP / URL / bearer token)
+// and opens the Plugins page, where the user adds the server. The
+// Setup guide stays as the fallback: the loopback endpoint isn't
+// reachable from ChatGPT's cloud, so a private server needs OpenAI's
+// Secure MCP Tunnel (or a public HTTPS endpoint) in between.
+
+/// ChatGPT's Plugins page: the page whose Add button opens "Connect to a
+/// custom MCP". Verified route into the app: the app claims
+/// `applinks:chatgpt.com`, and its deep-link parser maps this URL to the
+/// in-app Plugins page (kind "plugins").
+const CHATGPT_PLUGINS_URL: &str = "https://chatgpt.com/plugins";
+
+/// What `mcp_connect_chatgpt` did: `connected` (server turned on) or
+/// `already_connected` (the server was already on — nothing touched),
+/// plus the live endpoint and the Plugins page for the dialog.
+#[derive(Serialize)]
+pub struct McpChatGptConnect {
+    outcome: String,
+    endpoint: String,
+    plugins_url: String,
+}
+
+/// One-click ChatGPT setup (AI Connections → "Connect to ChatGPT", after
+/// the consent dialog): turns the local server on (persisting the opt-in,
+/// so it stays on across restarts) when it isn't already running, and
+/// returns the live endpoint for the paste-ready details. No token in
+/// the return: the dialog fetches it through `mcp_token` when copying,
+/// like the existing copy actions.
+#[tauri::command]
+pub async fn mcp_connect_chatgpt(
+    app: AppHandle,
+    state: State<'_, McpState>,
+) -> Result<McpChatGptConnect, String> {
+    let was_running = state.lock().server.is_some();
+    let status = mcp_set_enabled(app.clone(), state, true).await?;
+    let endpoint = status.endpoint.ok_or_else(|| {
+        "Titer couldn't start its AI server — check Settings → AI Connections and try again.".to_string()
+    })?;
+    if !was_running {
+        app.state::<McpState>().log_event("chatgpt_connected", serde_json::json!({ "endpoint": endpoint }));
+    }
+    Ok(McpChatGptConnect {
+        outcome: if was_running { "already_connected" } else { "connected" }.into(),
+        endpoint,
+        plugins_url: CHATGPT_PLUGINS_URL.into(),
+    })
+}
+
+/// Where `mcp_open_chatgpt` opened the Plugins page: the ChatGPT app, or
+/// the default browser when the app isn't installed.
+#[derive(Serialize)]
+pub struct McpOpenChatGpt {
+    opened_in: String,
+}
+
+/// Opens ChatGPT's Plugins page — the page whose Add button opens
+/// "Connect to a custom MCP" — in the ChatGPT app when it is installed,
+/// else in the default browser (the web Plugins page is where the Secure
+/// MCP Tunnel connection method lives, so the browser landing still
+/// completes the flow). macOS-only, like `mcp_open_antigravity`: other
+/// platforms get the URL in the error and open it themselves.
+#[tauri::command]
+pub fn mcp_open_chatgpt() -> Result<McpOpenChatGpt, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let app_status = std::process::Command::new("open")
+            .arg("-a")
+            .arg("ChatGPT")
+            .arg(CHATGPT_PLUGINS_URL)
+            .status();
+        match app_status {
+            Ok(status) if status.success() => Ok(McpOpenChatGpt { opened_in: "app".into() }),
+            _ => {
+                let browser_status = std::process::Command::new("open")
+                    .arg(CHATGPT_PLUGINS_URL)
+                    .status()
+                    .map_err(|e| {
+                        format!(
+                            "Titer couldn't open ChatGPT ({e}). Open {CHATGPT_PLUGINS_URL} yourself and choose Add → Connect to a custom MCP."
+                        )
+                    })?;
+                if browser_status.success() {
+                    Ok(McpOpenChatGpt { opened_in: "browser".into() })
+                } else {
+                    Err(format!(
+                        "ChatGPT isn't installed on this Mac, and the Plugins page couldn't be opened — open {CHATGPT_PLUGINS_URL} yourself and choose Add → Connect to a custom MCP."
+                    ))
+                }
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err(format!(
+            "Opening ChatGPT from Titer is macOS-only. Open {CHATGPT_PLUGINS_URL} yourself and choose Add → Connect to a custom MCP."
+        ))
     }
 }
 
@@ -4102,6 +4247,10 @@ pub struct ImportFcsArgs {
     /// The new sample's name. Omit to name it for the file.
     #[serde(default)]
     pub name: Option<String>,
+    /// 0-based index of the dataset to import from a `$NEXTDATA` chain.
+    /// Omit for the first dataset (0).
+    #[serde(default)]
+    pub dataset: Option<usize>,
 }
 
 /// Apply a spillover (compensation) matrix to a flow sample's stored
@@ -5344,6 +5493,11 @@ pub struct ExportGraphArgs {
     /// The export height in inches. Omit to use the graph's saved height.
     #[serde(default)]
     pub height_in: Option<f64>,
+    /// Draw a clear (transparent) background for this export only (seq 216
+    /// remainder, round 2) — the graph's own background is untouched.
+    /// Omit for false. Refused for JPEG/BMP, which have no transparency.
+    #[serde(default)]
+    pub transparent_background: Option<bool>,
 }
 
 /// Export one figure as an image file, rendered offscreen from its
@@ -7716,7 +7870,7 @@ impl TiterMcpServer {
     /// for the file (or `name`); omit `sample_id` to generate a unique ID.
     #[tool(
         name = "titer_import_fcs",
-        description = "Import an FCS file (2.0-3.2) as a new flow sample in the open project (FlowJo module, opt-in — off by default). The reader parses it into the event store and the frontend adds the sample node. The result is a summary only (event count, parameter names, spillover presence, normalisations, warnings) — never event arrays. The sample is named for the file (or name); omit sample_id to generate a unique ID.",
+        description = "Import an FCS file (2.0-3.2) as a new flow sample in the open project (FlowJo module, opt-in — off by default). The reader parses it into the event store and the frontend adds the sample node. The result is a summary only (event count, parameter names, spillover presence, normalisations, warnings) — never event arrays. The sample is named for the file (or name); omit sample_id to generate a unique ID. For a multi-dataset ($NEXTDATA) file, dataset selects the 0-based dataset to import (omit for the first dataset); a later dataset imports as its own sample.",
         annotations(
             title = "Import FCS file",
             read_only_hint = false,
@@ -7731,7 +7885,7 @@ impl TiterMcpServer {
     ) -> Result<Json<serde_json::Value>, String> {
         let snapshots = self.state.snapshots();
         let last = self.state.lock().last_published.clone();
-        let log_args = serde_json::json!({ "project_id": args.project_id, "path": args.path, "sample_id": args.sample_id, "name": args.name });
+        let log_args = serde_json::json!({ "project_id": args.project_id, "path": args.path, "sample_id": args.sample_id, "name": args.name, "dataset": args.dataset });
         let outcome: Result<serde_json::Value, String> = async {
             if let Some(name) = &args.name {
                 if name.trim().is_empty() {
@@ -7756,7 +7910,7 @@ impl TiterMcpServer {
                 return Err(format!("No file at “{}” — check the path and ask again.", args.path));
             }
             let (id, _snap) = McpState::pick_snapshot(&snapshots, &last, args.project_id.as_deref())?;
-            self.run_table_job(&id, "import-fcs", serde_json::json!({ "path": args.path, "sample_id": args.sample_id, "name": args.name }))
+            self.run_table_job(&id, "import-fcs", serde_json::json!({ "path": args.path, "sample_id": args.sample_id, "name": args.name, "dataset": args.dataset }))
                 .await
         }
         .await;
@@ -11416,7 +11570,7 @@ impl TiterMcpServer {
     /// TIFF at 300 DPI (an explicit format/dpi wins over the preset).
     #[tool(
         name = "titer_export_graph",
-        description = "Export one graph as an image file: format png/jpeg/svg/pdf/tiff/eps/bmp, dpi 100/150/300/600/900/1200 (default 300, ignored for SVG/EPS/PDF); preset publication = TIFF at 300 DPI (an explicit format/dpi wins over the preset). PDF is true vector (falls back to raster when the drawing has content that can't be vectorised); EPS is true vector. color_mode color/grayscale/cmyk/monochrome (default color; CMYK only for EPS/PDF/TIFF, monochrome only for TIFF, naive conversion, no ICC profile). Rendered offscreen — the graph need not be open on screen. path omitted = beside the project file, else <Documents>/Titer Exports. width_in/height_in override the graph's saved size in inches (one alone derives the other from the aspect ratio). Returns the written path, pixel size, vector flag, and capped/reason when the export was shrunk to the largest image Titer draws.",
+        description = "Export one graph as an image file: format png/jpeg/svg/pdf/tiff/eps/bmp, dpi 100/150/300/600/900/1200 (default 300, ignored for SVG/EPS/PDF); preset publication = TIFF at 300 DPI (an explicit format/dpi wins over the preset). PDF is true vector (falls back to raster when the drawing has content that can't be vectorised); EPS is true vector. color_mode color/grayscale/cmyk/monochrome (default color; CMYK only for EPS/PDF/TIFF, monochrome only for TIFF, naive conversion, no ICC profile). transparent_background (default false) draws a clear background for this export only — the graph's own background is untouched; refused for JPEG/BMP, which have no transparency. Rendered offscreen — the graph need not be open on screen. path omitted = beside the project file, else <Documents>/Titer Exports. width_in/height_in override the graph's saved size in inches (one alone derives the other from the aspect ratio). Returns the written path, pixel size, vector flag, and capped/reason when the export was shrunk to the largest image Titer draws.",
         annotations(
             title = "Export graph",
             read_only_hint = false,
@@ -11429,7 +11583,7 @@ impl TiterMcpServer {
         &self,
         Parameters(args): Parameters<ExportGraphArgs>,
     ) -> Result<Json<serde_json::Value>, String> {
-        let call_args = serde_json::json!({ "project_id": args.project_id, "graph_id": args.graph_id, "format": args.format, "preset": args.preset, "dpi": args.dpi, "color_mode": args.color_mode, "path": args.path });
+        let call_args = serde_json::json!({ "project_id": args.project_id, "graph_id": args.graph_id, "format": args.format, "preset": args.preset, "dpi": args.dpi, "color_mode": args.color_mode, "transparent_background": args.transparent_background, "path": args.path });
         let result: Result<serde_json::Value, String> = async {
             let (format, dpi) = resolve_export_preset(args.format.as_deref(), args.dpi.as_deref(), args.preset.as_deref())?;
             if !EXPORT_FORMATS.contains(&format.as_str()) {
@@ -11444,6 +11598,12 @@ impl TiterMcpServer {
             }
             let color_mode = args.color_mode.as_deref().unwrap_or("color");
             validate_color_mode(&format, color_mode)?;
+            let transparent_background = args.transparent_background.unwrap_or(false);
+            if transparent_background && (format == "jpeg" || format == "bmp") {
+                return Err(format!(
+                    "transparent_background has no meaning for {format} — {format} has no transparency. Choose eps, pdf, tiff, png or svg."
+                ));
+            }
             if let Some(w) = args.width_in {
                 if !(w > 0.0) {
                     return Err("width_in must be greater than 0.".to_string());
@@ -11464,6 +11624,9 @@ impl TiterMcpServer {
                     .into_owned(),
             };
             let mut job_args = serde_json::json!({ "graph_id": args.graph_id, "format": format, "dpi": dpi, "color_mode": color_mode, "path": path });
+            if transparent_background {
+                job_args["transparent_background"] = serde_json::json!(true);
+            }
             if let Some(w) = args.width_in {
                 job_args["width_in"] = serde_json::json!(w);
             }
@@ -15687,6 +15850,37 @@ mod tests {
         assert_eq!(call_text(&imported_fcs)["event_count"], 4);
         assert_eq!(call_text(&imported_fcs)["version"], "FCS3.2");
         let _ = std::fs::remove_file("/tmp/titer-mcp-import.fcs");
+        // import-fcs dataset (seq 426 slice 1): a $NEXTDATA file's second
+        // dataset is requested by index; the job carries the dataset
+        // through to the frontend, which imports it as its own sample.
+        std::fs::copy("../tests/testdata/fcs/f1c-multi-dataset.fcs", "/tmp/titer-mcp-import-ds.fcs").expect("multi-dataset fixture");
+        let importer_ds = state.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            for job in importer_ds.take_jobs("project-1") {
+                assert_eq!(job.action, "import-fcs");
+                assert_eq!(job.args["dataset"], 1, "the import-fcs job must carry the requested dataset");
+                let _ = importer_ds.complete_job(
+                    "project-1",
+                    &job.job_id,
+                    JobStatus::Done,
+                    Some(json!({ "project_id": "project-1", "sample_id": "fcs-f1c-multi-dataset-ds2", "name": "f1c-multi-dataset", "source_path": "/tmp/titer-mcp-import-ds.fcs", "version": "FCS3.0", "dataset": 1, "event_count": 3, "parameters": ["FSC-A", "SSC-A"], "datasets": [{ "index": 0, "parameters": 3, "events": 4 }, { "index": 1, "parameters": 2, "events": 3 }], "has_spillover": false, "normalisations": [], "warnings": [] })),
+                    None,
+                    None,
+                );
+            }
+        });
+        let (imported_ds, _) = mcp_post(
+            &client,
+            &url,
+            Some(&session),
+            tools_call(108, "titer_import_fcs", json!({ "path": "/tmp/titer-mcp-import-ds.fcs", "dataset": 1 })),
+        )
+        .await;
+        assert_eq!(call_text(&imported_ds)["sample_id"], "fcs-f1c-multi-dataset-ds2");
+        assert_eq!(call_text(&imported_ds)["dataset"], 1);
+        assert_eq!(call_text(&imported_ds)["event_count"], 3);
+        let _ = std::fs::remove_file("/tmp/titer-mcp-import-ds.fcs");
         // BUG-REPORT #125: `titer_import_fcs` refuses URLs outright — the
         // path is never fetched, never enqueued. Pre-fix FAIL: a URL falls
         // through to the generic "No file at" refusal.
@@ -18245,6 +18439,14 @@ mod tests {
         assert_eq!(back["mcpServers"]["titer"], entry);
         assert!(!dir.join("mcp_config.json.titer-bak").exists(), "no backup when there was no file");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn chatgpt_plugins_url_is_the_plugins_page() {
+        // The open-ChatGPT command navigates to the Plugins page — the
+        // page whose Add button opens "Connect to a custom MCP". It must
+        // stay the /plugins page, not the docs or the marketing site.
+        assert_eq!(CHATGPT_PLUGINS_URL, "https://chatgpt.com/plugins");
     }
 
     #[test]

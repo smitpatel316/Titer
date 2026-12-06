@@ -46,7 +46,7 @@ export function InfoSheetView({ node }: { node: ProjectNode }) {
 
   return (
     <>
-      <Toolbar title={node.name} tag={tag} actions={<AddFloatingNoteButton node={node} />} />
+      <Toolbar title={node.name} tags={[tag]} actions={<AddFloatingNoteButton node={node} />} />
       <div className="relative min-h-0 flex-1 overflow-auto p-4">
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <label className="text-small text-secondary" htmlFor="info-link">

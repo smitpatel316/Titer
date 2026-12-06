@@ -103,6 +103,9 @@ export interface FlowSampleRef {
   sourceKind: "fcs" | "sidecar";
   /** Display name — usually the FCS $FIL keyword or the file name. */
   name: string;
+  /** 0-based index of the dataset this sample came from, in a
+   *  multi-dataset (`$NEXTDATA`) file — omitted for the first dataset. */
+  dataset?: number;
   /** Event count ($TOT), as the file reports it. */
   eventCount: number;
   /** The parameters, in file order ($P1N…$PnN). */
@@ -300,6 +303,7 @@ export function readFlowSample(raw: unknown): FlowSampleRef | null {
     "sourcePath",
     "sourceKind",
     "name",
+    "dataset",
     "eventCount",
     "parameters",
     "instrument",
@@ -315,6 +319,10 @@ export function readFlowSample(raw: unknown): FlowSampleRef | null {
     sourcePath: typeof raw.sourcePath === "string" ? raw.sourcePath : "",
     sourceKind: oneOf(["fcs", "sidecar"] as const, raw.sourceKind) ?? "fcs",
     name: typeof raw.name === "string" && raw.name !== "" ? raw.name : sampleId,
+    dataset:
+      isFiniteNumber(raw.dataset) && (raw.dataset as number) >= 0
+        ? Math.floor(raw.dataset as number)
+        : undefined,
     eventCount:
       isFiniteNumber(raw.eventCount) && (raw.eventCount as number) >= 0 ? Math.floor(raw.eventCount as number) : 0,
     parameters,

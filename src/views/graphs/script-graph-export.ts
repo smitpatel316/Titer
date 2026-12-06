@@ -11,7 +11,7 @@
 // is a script error there, never a silent shrink here — the cap is
 // re-checked anyway, as a safety net.
 import { DEFAULT_GRAPH_OPTIONS, type ProjectNode, type Resolution } from "../../store/types";
-import { largestAt, PX_PER_INCH, withDpi } from "../../lib/image-dpi";
+import { largestAt, PX_PER_INCH, stamped } from "../../lib/image-stamp";
 import { encodeBmp, encodeTiff } from "../../lib/tiff";
 import { decodePng, pdfEncode, renderRasterPdfPage } from "../../lib/raster-export";
 import { renderVectorPdfPage, svgToEps, svgToPdf, VectorExportError, type PdfPageFragment } from "../../lib/vector-export";
@@ -165,7 +165,7 @@ async function renderGraph(
     });
     const png = new Uint8Array(await (await fetch(url)).arrayBuffer());
     if (format === "png" || format === "jpeg")
-      return { bytes: new Uint8Array(await withDpi(png, format, dpi).arrayBuffer()), vector: false };
+      return { bytes: new Uint8Array(await stamped(png, format, dpi).arrayBuffer()), vector: false };
     const { rgba, width, height } = await pngToRgba(png);
     return {
       bytes:

@@ -19,6 +19,7 @@ import type { GraphOptions } from "../../store/types";
 import type { GraphModule, GraphFigure } from ".";
 import type { Column } from "../../lib/dataset";
 import { extent, GUIDE, pointName, textWidth, xyLayout, type Paint } from "./plot-helpers";
+import { num } from "../../lib/format";
 import { withOpacity } from "../../lib/palettes";
 import { pointKeyOf } from "../../lib/columns";
 
@@ -171,7 +172,7 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
       fill: own?.fill ?? options.pointFill,
       outline: own?.outline ?? paint.outline,
       outlineColor: paint.outlineColor(color, own?.outlineColor),
-      hover: `${name ? name + "<br>" : ""}${xName}: ${xv}<br>${yIsP && held === 0 ? `${yName}: 0` : `${yTitle}: ${yv.toFixed(2)}`}`,
+      hover: `${name ? name + "<br>" : ""}${xName}: ${num(xv)}<br>${yIsP && held === 0 ? `${yName}: 0` : `${yTitle}: ${num(yv)}`}`,
       own: !!own,
     });
     if (own?.label) named.push({ key, x: xv, y: yv, text: name || `Row ${r + 1}` });

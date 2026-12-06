@@ -6,7 +6,7 @@ import { alert } from "../../native";
 import { runAnalysis } from "../../stats";
 import type { AnalysisOutcome } from "../../stats/types";
 import { cancelActiveEvals } from "../../stats/webr";
-import { pText } from "../../lib/format";
+import { isSignificant, pText } from "../../lib/format";
 import type { TableData } from "../../store/types";
 
 /**
@@ -54,7 +54,9 @@ export async function checkNormality(
     await alert("Couldn't Run the Shapiro-Wilk Test", summary, "error");
     return null;
   }
-  const gaussian = tested.every((p) => p > 0.05);
+  // A departure is a significant P (under 0.05), as everywhere: a P of
+  // exactly 0.05 is consistent (upstream 1.1.2).
+  const gaussian = tested.every((p) => !isSignificant(p));
   await alert(
     gaussian ? "Consistent with a Normal Distribution" : "Not Consistent with a Normal Distribution",
     `Shapiro-Wilk test\n${summary}`,

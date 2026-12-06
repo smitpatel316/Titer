@@ -1,6 +1,13 @@
 // One in-memory conversation per project window. Connection and consent
 // belong to the selected provider; provider changes never forward old turns.
-import { AI_CHAT_PROVIDERS, type AiProviderId } from "./ai-providers";
+import {
+  AI_CHAT_EFFORT_DEFAULT,
+  AI_CHAT_PROVIDERS,
+  modelSupportsEffort,
+  type AiChatEffort,
+  type AiProviderId,
+} from "./ai-providers";
+import { threadTitleFor, type AiChatThread, type AiChatThreadMeta } from "./ai-chat-threads";
 import {
   buildChatPayload,
   canSend,
@@ -46,6 +53,13 @@ export interface AiChatSnapshot {
   version: string | null;
   models: string[];
   selectedModel: string | null;
+  /** The effort level for the selected model (Medium when nothing was
+   *  remembered for this provider + model). Only meaningful when
+   *  `effortSupported` is true — the selector is hidden otherwise and
+   *  no effort is sent. */
+  effort: AiChatEffort;
+  /** The selected model offers an effort level (a reasoning model). */
+  effortSupported: boolean;
   /** The models known to support tool calling, or null when unknown
    *  (only OpenRouter gets the live catalog check; other hosted
    *  providers report nothing). Ollama always reports its list. */
@@ -56,6 +70,12 @@ export interface AiChatSnapshot {
   attachment: AiChatAttachment | null;
   pending: boolean;
   error: string | null;
+  /** Threads for this project + provider, newest first — metadata
+   *  only, never message bodies. Empty until loadThreads resolves. */
+  threads: AiChatThreadMeta[];
+  /** The thread the visible messages belong to, or null before the
+   *  first send (an empty thread is never persisted). */
+  activeThreadId: string | null;
 }
 
 export interface AiChatSessionOptions {
@@ -63,6 +83,11 @@ export interface AiChatSessionOptions {
   projectKey: string;
   readPersistedModel: () => string | null;
   persistModel: (model: string | null) => void;
+  /** The effort remembered for one (provider, model), or null when
+   *  none was. Optional: a session without persistence always starts
+   *  at Medium. Mirrors the model persistence above. */
+  readPersistedEffort?: (provider: AiProviderId, model: string) => AiChatEffort | null;
+  persistEffort?: (provider: AiProviderId, model: string, effort: AiChatEffort) => void;
   onChange: () => void;
 }
 
@@ -80,6 +105,8 @@ export class AiChatSession {
   private conversationEpoch = 0;
   private readonly readPersistedModel: () => string | null;
   private readonly persistModel: (model: string | null) => void;
+  private readonly readPersistedEffort: (provider: AiProviderId, model: string) => AiChatEffort | null;
+  private readonly persistEffort: (provider: AiProviderId, model: string, effort: AiChatEffort) => void;
   private readonly onChange: () => void;
 
   private projectKey: string;
@@ -88,11 +115,20 @@ export class AiChatSession {
   private verification: OllamaVerification | null = null;
   private models: string[] = [];
   private selectedModel: string | null = null;
+  private effort: AiChatEffort = AI_CHAT_EFFORT_DEFAULT;
   private toolsModels: string[] | null = null;
   private messages: AiChatMessage[] = [];
   private attachment: AiChatAttachment | null = null;
   private pending = false;
   private error: string | null = null;
+  /** Threads for this project + provider, newest first. The session
+   *  is the store of record; the backend file is the durable copy. */
+  private threads: AiChatThread[] = [];
+  private activeThreadId: string | null = null;
+  private threadTitle: string | null = null;
+  /** Saves serialize through this chain: a thread switch must never
+   *  let an older save overwrite a newer one. */
+  private saveQueue: Promise<void> = Promise.resolve();
   private requestSeq = 0;
   private activeRequest = 0;
   private activeHandle: ChatHandle | null = null;
@@ -104,6 +140,8 @@ export class AiChatSession {
     this.transport = transport;
     this.readPersistedModel = options.readPersistedModel;
     this.persistModel = options.persistModel;
+    this.readPersistedEffort = options.readPersistedEffort ?? (() => null);
+    this.persistEffort = options.persistEffort ?? (() => {});
     this.onChange = options.onChange;
     this.projectKey = options.projectKey;
   }
@@ -124,6 +162,9 @@ export class AiChatSession {
       version: this.version,
       models: [...this.models],
       selectedModel: this.selectedModel,
+      effort: this.effort,
+      effortSupported:
+        this.selectedModel !== null && modelSupportsEffort(this.provider, this.selectedModel),
       toolsModels: this.toolsModels === null ? null : [...this.toolsModels],
       toolsAvailable:
         this.selectedModel !== null &&
@@ -139,7 +180,162 @@ export class AiChatSession {
       attachment: this.attachment ? { ...this.attachment } : null,
       pending: this.pending,
       error: this.error,
+      threads: this.threads.map((thread) => ({
+        id: thread.id,
+        title: thread.title,
+        updatedAt: thread.updatedAt,
+      })),
+      activeThreadId: this.activeThreadId,
     };
+  }
+
+  /** Load this project + provider's threads from storage. Idempotent
+   *  per scope: a load that resolves after the scope moved is dropped.
+   *  Activates the most recently updated thread with messages, if any;
+   *  an empty list leaves a fresh (unpersisted) thread. Best-effort:
+   *  a failed list reads as "no history". */
+  async loadThreads(): Promise<void> {
+    const key = this.projectKey;
+    const provider = this.provider;
+    let threads: AiChatThread[];
+    try {
+      threads = await this.transport.listThreads(key, provider);
+    } catch {
+      threads = [];
+    }
+    if (key !== this.projectKey || provider !== this.provider) return;
+    this.threads = [...threads].sort((a, b) => b.updatedAt - a.updatedAt);
+    const latest = this.threads.find((thread) => thread.messages.length > 0);
+    if (latest !== undefined && this.messages.length === 0 && !this.pending) {
+      this.activateThread(latest);
+    }
+    this.onChange();
+  }
+
+  /** Start a fresh thread. The old one stays in the list. Consent
+   *  resets, as it does on Clear today: a new conversation asks again. */
+  newThread(): void {
+    this.persistCurrentThread();
+    this.discardConversation();
+    this.activeThreadId = null;
+    this.threadTitle = null;
+    this.onChange();
+  }
+
+  /** Switch to a stored thread. A no-op for an unknown id, or while a
+   *  reply is in flight (its chunks belong to the open thread).
+   *  Consent carries across threads: same provider, same session. */
+  switchThread(id: string): void {
+    if (id === this.activeThreadId || this.pending) return;
+    const thread = this.threads.find((t) => t.id === id);
+    if (thread === undefined) return;
+    const consent = this.allowHosted;
+    this.persistCurrentThread();
+    this.discardConversation();
+    this.activateThread(thread);
+    this.allowHosted = consent;
+    this.onChange();
+  }
+
+  /** Rename a thread in the list. A no-op for an unknown id or a
+   *  blank title. */
+  renameThread(id: string, title: string): void {
+    const trimmed = title.trim();
+    if (trimmed.length === 0) return;
+    const thread = this.threads.find((t) => t.id === id);
+    if (thread === undefined) return;
+    const renamed: AiChatThread = { ...thread, title: trimmed.slice(0, 200) };
+    this.upsertThreadList(renamed);
+    if (id === this.activeThreadId) this.threadTitle = renamed.title;
+    this.saveQueue = this.saveQueue.then(() => this.transport.saveThread(renamed)).catch(() => undefined);
+    this.onChange();
+  }
+
+  /** Delete a thread. Deleting the visible thread starts a fresh one.
+   *  The delete waits behind queued saves: a save for this thread
+   *  still in flight must land first, or it would resurrect the
+   *  thread in the file after the delete. */
+  async deleteThread(id: string): Promise<void> {
+    const pending = this.saveQueue.then(() => this.transport.deleteThread(id));
+    this.saveQueue = pending.then(() => undefined).catch(() => undefined);
+    try {
+      await pending;
+    } catch {
+      return;
+    }
+    this.threads = this.threads.filter((t) => t.id !== id);
+    if (id === this.activeThreadId) {
+      this.discardConversation();
+      this.activeThreadId = null;
+      this.threadTitle = null;
+    }
+    this.onChange();
+  }
+
+  /** Regenerate the last reply: drop the trailing assistant message
+   *  and re-run the last user turn. A no-op while a reply is in
+   *  flight or with no user message to regenerate from. */
+  async reload(): Promise<void> {
+    if (this.pending) return;
+    const lastUserIndex = this.messages.map((m) => m.role).lastIndexOf("user");
+    if (lastUserIndex === -1) return;
+    this.messages = this.messages.slice(0, lastUserIndex + 1);
+    this.onChange();
+    await this.startTurn(this.messages[lastUserIndex].content, false);
+  }
+
+  /** The thread the visible messages belong to, as a storable record.
+   *  Null before the first send — an empty thread is never persisted. */
+  private currentThreadSnapshot(): AiChatThread | null {
+    if (this.messages.length === 0 || this.activeThreadId === null) return null;
+    const existing = this.threads.find((t) => t.id === this.activeThreadId);
+    return {
+      id: this.activeThreadId,
+      title: this.threadTitle ?? threadTitleFor(this.messages.find((m) => m.role === "user")?.content ?? ""),
+      projectKey: this.projectKey,
+      provider: this.provider,
+      model: this.selectedModel,
+      createdAt: existing?.createdAt ?? Date.now(),
+      updatedAt: Date.now(),
+      // A copy: the session replaces this array on every chunk, and
+      // the queued save must keep the turn it was taken from.
+      messages: [...this.messages],
+    };
+  }
+
+  /** Queue a save of the current thread. Fire-and-forget by design
+   *  (storage is best-effort); the queue keeps saves ordered. */
+  private persistCurrentThread(): void {
+    const snapshot = this.currentThreadSnapshot();
+    if (snapshot === null) return;
+    this.saveQueue = this.saveQueue.then(() => this.transport.saveThread(snapshot)).catch(() => undefined);
+    // The list shows the thread immediately, even before the write lands.
+    this.upsertThreadList(snapshot);
+  }
+
+  private upsertThreadList(thread: AiChatThread): void {
+    const copy: AiChatThread = { ...thread, messages: [...thread.messages] };
+    const index = this.threads.findIndex((t) => t.id === thread.id);
+    const rest = index === -1 ? this.threads : [...this.threads.slice(0, index), ...this.threads.slice(index + 1)];
+    this.threads = [copy, ...rest].sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  /** Make a stored thread the visible conversation. */
+  private activateThread(thread: AiChatThread): void {
+    this.messages = [...thread.messages];
+    this.activeThreadId = thread.id;
+    this.threadTitle = thread.title;
+    this.attachment = null;
+    this.resyncMessageSeq();
+  }
+
+  /** Message ids stay unique across restores: the next new message
+   *  must not reuse an id the restored thread already carries. */
+  private resyncMessageSeq(): void {
+    for (const message of this.messages) {
+      const match = /^msg-(\d+)$/.exec(message.id);
+      if (match !== null) this.messageSeq = Math.max(this.messageSeq, Number(match[1]));
+    }
   }
 
   /** The project changed (or the window opened a different one): the
@@ -148,18 +344,44 @@ export class AiChatSession {
    *  and are dropped, never shown. */
   setProjectKey(key: string): void {
     if (key === this.projectKey) return;
+    this.persistCurrentThread();
     this.projectKey = key;
     this.discardConversation();
+    this.activeThreadId = null;
+    this.threadTitle = null;
+    this.threads = [];
     if (this.connection === "hosted" && this.restoredConsent !== null) {
       this.allowHosted = this.restoredConsent;
     }
+    void this.loadThreads();
     this.onChange();
+  }
+
+  /** The effort for the current (provider, model): the remembered
+   *  level, or Medium when none was stored. Runs whenever the model
+   *  changes, so each model keeps its own level. */
+  private resolveEffort(): void {
+    this.effort =
+      this.selectedModel !== null
+        ? (this.readPersistedEffort(this.provider, this.selectedModel) ?? AI_CHAT_EFFORT_DEFAULT)
+        : AI_CHAT_EFFORT_DEFAULT;
   }
 
   selectProvider(provider: AiProviderId): void {
     if (provider === this.provider || this.connection === "checking") return;
     this.disconnect();
     this.provider = provider;
+    this.resolveEffort();
+    // A new provider starts a fresh thread: provider changes never
+    // forward old turns. The old thread is saved, and the new
+    // provider's threads load below.
+    this.messages = [];
+    this.attachment = null;
+    this.activeThreadId = null;
+    this.threadTitle = null;
+    this.threads = [];
+    this.conversationEpoch++;
+    void this.loadThreads();
     this.onChange();
   }
 
@@ -175,13 +397,38 @@ export class AiChatSession {
     this.connectedEndpoint = null;
     this.restoredConsent = null;
     this.toolsModels = null;
-    this.discardConversation();
+    // The conversation stays visible: it is a stored thread now.
+    // A reply in flight is stopped first, its partial reply kept and
+    // marked stopped, exactly as Stop does.
+    if (this.pending) {
+      const last = this.messages[this.messages.length - 1];
+      if (last?.role === "assistant") {
+        this.messages = [...this.messages.slice(0, -1), { ...last, stopped: true }];
+      }
+    }
+    this.resetTurnState();
+    this.persistCurrentThread();
+    // Consent resets on disconnect, as it does today: a reconnect
+    // asks again before anything is sent.
+    this.allowHosted = false;
     this.connection = "idle";
     this.version = null;
     this.verification = null;
     this.models = [];
     this.selectedModel = null;
+    this.effort = AI_CHAT_EFFORT_DEFAULT;
     this.onChange();
+  }
+
+  /** Stop any reply in flight and clear the turn state, without
+   *  touching the messages (disconnect keeps the visible thread). */
+  private resetTurnState(): void {
+    const handle = this.activeHandle;
+    this.activeRequest = 0;
+    this.activeHandle = null;
+    this.pending = false;
+    this.stopRequested = false;
+    handle?.stop();
   }
 
   setAllowHosted(allowed: boolean): void {
@@ -203,6 +450,7 @@ export class AiChatSession {
       this.connectedEndpoint = saved.endpoint;
       this.models = [...saved.models];
       this.selectedModel = saved.model !== null && saved.models.includes(saved.model) ? saved.model : null;
+      this.resolveEffort();
       this.toolsModels = saved.toolsModels;
       this.allowHosted = saved.allowHosted;
       this.restoredConsent = saved.allowHosted;
@@ -226,6 +474,7 @@ export class AiChatSession {
         this.models = connected.models;
         this.connectedEndpoint = connected.endpoint;
         this.selectedModel = connected.model;
+        this.resolveEffort();
         this.toolsModels = connected.toolsModels;
         this.connection = "hosted";
       } catch {
@@ -257,14 +506,26 @@ export class AiChatSession {
     this.toolsModels = verification.toolsModels;
     const remembered = this.readPersistedModel();
     this.selectedModel = remembered !== null && verification.models.includes(remembered) ? remembered : null;
+    this.resolveEffort();
     this.onChange();
   }
 
   selectModel(name: string | null): void {
     if (this.pending || (name !== null && !this.models.includes(name))) return;
     this.selectedModel = name;
+    this.resolveEffort();
     if (this.provider === "ollama-local") this.persistModel(name);
     else void this.transport.setHostedModel(name).catch(() => undefined);
+    this.onChange();
+  }
+
+  /** The Effort selector's choice: only for a model that offers an
+   *  effort level, and remembered per (provider, model). */
+  selectEffort(effort: AiChatEffort): void {
+    if (this.pending || this.selectedModel === null) return;
+    if (!modelSupportsEffort(this.provider, this.selectedModel)) return;
+    this.effort = effort;
+    this.persistEffort(this.provider, this.selectedModel, effort);
     this.onChange();
   }
 
@@ -283,6 +544,14 @@ export class AiChatSession {
    *  reply is in flight. */
   async send(text: string): Promise<void> {
     if (this.pending) return;
+    await this.startTurn(text, true);
+  }
+
+  /** Run one turn: the ready gate, the payload, then the stream.
+   *  `appendUser` is true for a fresh send (the user message is
+   *  appended) and false for a reload (it is already the last message
+   *  and is re-run in place, never duplicated). */
+  private async startTurn(text: string, appendUser: boolean): Promise<void> {
     const verification = this.verification;
     const model = this.selectedModel;
     const hosted = this.provider !== "ollama-local";
@@ -300,7 +569,10 @@ export class AiChatSession {
       this.onChange();
       return;
     }
-    const history: ChatMessage[] = this.messages
+    // For a reload the last message IS the user turn being re-run, so
+    // it leaves the history (it goes back in as the new turn's text).
+    const historySource = appendUser ? this.messages : this.messages.slice(0, -1);
+    const history: ChatMessage[] = historySource
       .map((message) => {
         // A tool-call-only reply has no text: the filter below would
         // drop the whole turn, and the next request would hide that
@@ -319,13 +591,29 @@ export class AiChatSession {
     this.activeRequest = seq;
     this.pending = true;
     this.error = null;
-    const userMessage = this.nextMessage("user");
-    userMessage.content = text;
     const assistantMessage: AiChatMessage = { ...this.nextMessage("assistant"), model, toolCalls: [] };
-    this.messages = [...this.messages, userMessage, assistantMessage];
+    if (appendUser) {
+      // The thread starts with its first user message: id + title now,
+      // so the turn that follows is saved under it.
+      if (this.activeThreadId === null) {
+        this.activeThreadId = crypto.randomUUID();
+        this.threadTitle = threadTitleFor(text);
+      }
+      const userMessage = this.nextMessage("user");
+      userMessage.content = text;
+      this.messages = [...this.messages, userMessage, assistantMessage];
+    } else {
+      this.messages = [...this.messages, assistantMessage];
+    }
     this.onChange();
     let handle: ChatHandle;
     try {
+      // The effort rides only when the model offers it — a
+      // non-reasoning model never sees the parameter.
+      const effort =
+        this.selectedModel !== null && modelSupportsEffort(this.provider, this.selectedModel)
+          ? this.effort
+          : undefined;
       handle = await this.transport.chat(
         this.provider,
         model,
@@ -371,6 +659,17 @@ export class AiChatSession {
           },
           onDone: () => {
             if (!this.isCurrent(seq, key)) return;
+            const last = this.messages[this.messages.length - 1];
+            if (last?.role === "assistant" && last.content === "" && (last.toolCalls?.length ?? 0) === 0) {
+              // The turn finished without showing the user anything —
+              // an empty provider reply, or a transport that ended
+              // without content. Never leave a bare model-only bubble:
+              // surface it as the error it is. (The backend returns
+              // the same message for its own empty turns; this covers
+              // transports that finish without content.)
+              this.finishRequest(seq, "The provider returned an empty reply. Try again, or switch models.");
+              return;
+            }
             this.finishRequest(seq, null);
           },
           onError: (message) => {
@@ -388,6 +687,7 @@ export class AiChatSession {
         },
         hosted && this.allowHosted,
         this.connectedEndpoint ?? undefined,
+        effort,
       );
     } catch {
       // The transport failed before the stream started: drop the empty
@@ -432,11 +732,12 @@ export class AiChatSession {
     this.activeHandle.stop();
   }
 
-  /** Clear the conversation. The attachment goes with it — an included
-   *  snapshot is part of the conversation it was sent in. */
+  /** Clear the conversation: start a fresh thread. The attachment goes
+   *  with it — an included snapshot is part of the conversation it was
+   *  sent in — and the old thread stays in the list; clearing deletes
+   *  nothing. */
   clear(): void {
-    this.discardConversation();
-    this.onChange();
+    this.newThread();
   }
 
   private discardConversation(): void {
@@ -495,6 +796,9 @@ export class AiChatSession {
       }
       this.error = error;
     }
+    // The thread is stored now that its latest turn is complete.
+    // Errors persist too: the user message and its failure stay.
+    this.persistCurrentThread();
     this.onChange();
   }
 }

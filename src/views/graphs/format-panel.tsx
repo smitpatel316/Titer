@@ -1,5 +1,5 @@
 // A graph's Format panel. Every graph has the same sections in the same order:
-// Statistics · Data · Style · Series · Selected points · Text · Axes · Export. A
+// Statistics · Data · Style · Series · Selected points · Drawings · Text · Axes · Export. A
 // section with nothing for this graph (or no point selected) is left out, the others
 // never move. Which sections are open is one
 // app-wide preference, kept across graphs and launches; Statistics starts open.
@@ -89,6 +89,7 @@ import {
 } from "../../lib/axis-dates";
 import { VOLCANO_SERIES } from "./volcano";
 import { MatchSection } from "./match-graph";
+import { DrawingsSection } from "./drawings-section";
 import { useLayout } from "../../store/use-layout";
 
 /** The points selected on the graph: how many, the first one's style (shown), whether
@@ -106,11 +107,15 @@ interface Props extends SectionContext {
   graphId: string;
   setSeriesStyle: (key: string, style: SeriesStyle) => void;
   selection?: Selection;
+  /** The graph's drawings, the one picked, and what the Drawings section does with them. */
+  drawings: Omit<React.ComponentProps<typeof DrawingsSection>, "collapsed" | "onToggle">;
   canExport: boolean;
   /** Save / copy at the export's final width (`widthIn` undefined = the
-   *  graph's own size). `depth` is the TIFF colour depth (seq 216). */
-  onSave: (format: ExportFormat, dpi: Resolution, colorMode: ColorMode, widthIn?: number, depth?: ColorDepth) => void;
-  onCopy: (dpi: Resolution, colorMode: ColorMode, widthIn?: number) => void;
+   *  graph's own size). `depth` is the TIFF colour depth (seq 216).
+   *  `transparentBackground` is the per-export clear background (seq 216
+   *  remainder, round 2): the graph's own background is untouched. */
+  onSave: (format: ExportFormat, dpi: Resolution, colorMode: ColorMode, widthIn?: number, depth?: ColorDepth, transparentBackground?: boolean) => void;
+  onCopy: (dpi: Resolution, colorMode: ColorMode, widthIn?: number, transparentBackground?: boolean) => void;
   /** The table's series, in order: each shown one takes its place's color. */
   allSeries: string[];
   /** Where a new reference line goes: the middle of the value axis as drawn. */
@@ -158,7 +163,18 @@ const STYLE_OPTIONS: (keyof GraphOptions)[] = [
 const EXPORT_KEY = "titer.graph.export";
 
 /** The sections, in their one order (each shown only when it has something for the graph). */
-export const SECTIONS = ["Statistics", "Data", "Style", "Series", "Selected points", "Text", "Axes", "Match", "Export"];
+export const SECTIONS = [
+  "Statistics",
+  "Data",
+  "Style",
+  "Series",
+  "Selected points",
+  "Drawings",
+  "Text",
+  "Axes",
+  "Match",
+  "Export",
+];
 type ExportChoice = {
   format: ExportFormat;
   dpi: Resolution;
@@ -166,6 +182,10 @@ type ExportChoice = {
   /** The TIFF colour depth (seq 216 remainder): 24-bit RGB, or 8-bit
    *  indexed. Only a colour TIFF has a depth choice. */
   depth: ColorDepth;
+  /** A clear background for this export only (seq 216 remainder, round
+   *  2): Prism offers it for EPS/PDF/TIFF at export time, without
+   *  changing the graph's own background. */
+  transparentBackground: boolean;
   preset: "custom" | ExportPreset;
   /** The export's final width (seq 294): the graph's own size, a preset,
    *  or a custom value in inches or cm. */
@@ -181,6 +201,7 @@ function readExport(): ExportChoice {
       dpi: RESOLUTIONS.includes(saved.dpi) ? saved.dpi : "300",
       colorMode: COLOR_MODES.some((m) => m.value === saved.colorMode) ? saved.colorMode : "color",
       depth: COLOR_DEPTHS.some((d) => d.value === saved.depth) ? saved.depth : "24bit",
+      transparentBackground: saved.transparentBackground === true,
       preset: EXPORT_PRESETS.some((p) => p.value === saved.preset) ? saved.preset : "custom",
       size: EXPORT_SIZE_PRESETS.some((p) => p.value === saved.size) ? saved.size : "graph",
       customWidth:
@@ -193,6 +214,7 @@ function readExport(): ExportChoice {
       dpi: "300",
       colorMode: "color",
       depth: "24bit",
+      transparentBackground: false,
       preset: "custom",
       size: "graph",
       customUnit: "in",
@@ -420,6 +442,8 @@ export function FormatPanel(props: Props) {
         </Section>
       )}
 
+      <DrawingsSection {...props.drawings} {...fold("Drawings")} />
+
       <Section
         title="Text"
         icon={<TextTIcon />}
@@ -438,7 +462,11 @@ export function FormatPanel(props: Props) {
               <TextRow
                 key={shown}
                 label={`${shown} axis title`}
-                value={options[`${keyOf(shown)}Label`]}
+                value={
+                  options.noTitles?.includes(keyOf(shown))
+                    ? ""
+                    : options[`${keyOf(shown)}Label`] || (props.drawnTitles?.[keyOf(shown)] ?? "")
+                }
                 onChange={(label) => set({ [`${keyOf(shown)}Label`]: label })}
               />
             ))}
@@ -636,7 +664,7 @@ export function FormatPanel(props: Props) {
             <>
               <TextRow
                 label="Right Y axis title"
-                value={options.y2Label ?? ""}
+                value={options.noTitles?.includes("y2") ? "" : options.y2Label || (props.drawnTitles?.y2 ?? "")}
                 onChange={(y2Label) => set({ y2Label })}
               />
               <Scale
@@ -792,6 +820,21 @@ export function FormatPanel(props: Props) {
             items={COLOR_DEPTHS}
           />
         )}
+        {(exported.format === "eps" || exported.format === "pdf" || exported.format === "tiff") && (
+          <>
+            <Toggle
+              label="Transparent background"
+              checked={exported.transparentBackground}
+              onChange={(transparentBackground) => chooseExport({ transparentBackground })}
+            />
+            {exported.transparentBackground && exported.format === "eps" && (
+              <p className="text-small text-secondary">
+                PostScript has no transparency: semi-transparent fills are flattened onto white in EPS — only the
+                background is transparent.
+              </p>
+            )}
+          </>
+        )}
         {exported.format !== "svg" && exported.format !== "eps" && exported.format !== "pdf" && (
           <Choice
             label="Resolution (DPI)"
@@ -837,6 +880,7 @@ export function FormatPanel(props: Props) {
                 exported.colorMode,
                 exportFinalWidthIn(exported.size, exported.customWidth, exported.customUnit),
                 exported.depth,
+                exported.transparentBackground,
               )
             }
           >
@@ -850,10 +894,11 @@ export function FormatPanel(props: Props) {
                 exported.dpi,
                 exported.colorMode,
                 exportFinalWidthIn(exported.size, exported.customWidth, exported.customUnit),
+                exported.transparentBackground,
               )
             }
           >
-            Copy
+            Copy as PDF
           </Button>
         </div>
         {props.onSendToOffice && (

@@ -867,7 +867,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
             disabled={!panels.length || exporting}
             onClick={() => copyFigureImage(node, nodes, dpi, colorMode, { rootOrder })}
           >
-            Copy Figure (PNG)
+            Copy Figure (PDF)
           </Button>
           <Field label="Insert as">
             <Segmented
@@ -928,7 +928,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
   );
 
   return (
-    <WithInspector title={node.name} tag="Figure" node={node} settings={inspector}>
+    <WithInspector title={node.name} tags={["Figure"]} node={node} settings={inspector}>
       <div className="relative min-h-0 flex-1">
         <div
           ref={canvasRef}

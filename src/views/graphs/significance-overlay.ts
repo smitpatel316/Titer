@@ -184,6 +184,14 @@ const spotKey = (group: string, row: number) => `${group}\u0000${row}`;
  *  aren't both drawn, or with no P value, are skipped. On a log Y axis the spacing is
  *  reckoned in log10, so it looks the same at any height: shapes take values, texts the
  *  log10 of them (`onAxis`). */
+/** How a comparison's label is drawn: its size as chosen, else from the graph's text; how far
+ *  above where it stands, in px (`yshift`: the same on any scale). */
+type Label = { size?: number; gap: number; fontSize: number };
+
+/** The size of a comparison's label until one is chosen, following the graph's text (Text ▸
+ *  Size): its letters or P value a point above it, its stars, small glyphs, 1.8 times it. */
+export const labelSize = (fontSize: number, stars: boolean) => (stars ? Math.round(fontSize * 1.8) : fontSize + 1);
+
 function significanceOverlay(
   spots: Spot[],
   comparisons: (SigComparison & { ends: [string, string] })[],
@@ -191,6 +199,7 @@ function significanceOverlay(
   scale: GraphOptions["yScale"],
   local: boolean,
   ends: boolean,
+  label: Label,
   shifts: GraphOptions["sigShifts"] = {},
 ): { shapes: unknown[]; annotations: unknown[]; top: number; topMargin?: number } {
   const log = scale !== "linear";
@@ -282,13 +291,14 @@ function significanceOverlay(
       xref: "x",
       yref: "y",
       x: (c.lo + c.hi) / 2,
-      // Stars are drawn larger to match the P-value text and sit snug on the
+      // Stars, small glyphs, are drawn larger than the graph's text and sit snug on the
       // bracket; the P-value label keeps a hair of breathing room.
       y: yL + unit * (stars ? 0.02 : 0.08),
       text: stars ? pStars(c.p) : display === "pvalue-eq" ? pEquals(c.p) : pText(c.p),
       showarrow: false,
       yanchor: "bottom",
-      font: { color: INK, size: stars ? 19 : 14 },
+      yshift: label.gap,
+      font: { color: INK, size: label.size ?? labelSize(label.fontSize, stars) },
     });
     top = Math.max(top, yL + unit * 1.6); // headroom for the bracket + its label
   }
@@ -432,7 +442,7 @@ function lettersOverlay(
     const identifier = options.lettersIdentifier ?? "lower";
     const families = [...familiesOf(comparisons).values()];
     const memberCount = new Set(families.flatMap((f) => [...new Set(f.flatMap(endsOf))])).size;
-    const size = options.lettersFontAuto ? lettersAutoSize(memberCount) : (options.lettersSize ?? 14);
+    const size = options.sigSize ?? (options.lettersFontAuto ? lettersAutoSize(memberCount) : (options.lettersSize ?? 14));
     const font = { family: lettersFontFamily(options.lettersFont), color: options.lettersColor ?? INK, size };
     const outside = location === "outside";
     // Outside, the rows stack in paper coordinates above the plot (the
@@ -462,6 +472,7 @@ function lettersOverlay(
               showarrow: false,
               xanchor: "center",
               yanchor: "bottom",
+              yshift: options.sigGap ?? 0,
               font,
             });
             continue;
@@ -477,6 +488,7 @@ function lettersOverlay(
             showarrow: false,
             xanchor: "center",
             yanchor: "bottom",
+            yshift: options.sigGap ?? 0,
             ...(direction === "vertical-up" ? { textangle: 90 } : direction === "vertical-down" ? { textangle: -90 } : {}),
             font,
           });
@@ -548,6 +560,7 @@ export function addSignificance(
   titles?: (string | null)[],
 ) {
   const letters = options.sigDisplay === "letters";
+  const label = { size: options.sigSize, gap: options.sigGap ?? 0, fontSize: options.fontSize };
   // Letters need every pair of ONE analysis (see lettersFit): with several
   // sources, only the first one's comparisons letter the graph — the rest
   // still draw their brackets, below.
@@ -572,6 +585,7 @@ export function addSignificance(
         options.yScale,
         grouped,
         options.sigEnds ?? true,
+        label,
         options.sigShifts ?? {},
       );
   fig.layout.shapes = [...((fig.layout.shapes as unknown[]) ?? []), ...overlay.shapes];

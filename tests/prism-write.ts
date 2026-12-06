@@ -767,6 +767,7 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
   let w13Nlreg = 0;
   let w13Survival = 0;
   let w13Mtt = 0;
+  const w13FenIDs = new Set<number>();
   for (const p of Object.keys(w13Zip.files)) {
     if (!p.startsWith("analyses/") || !p.endsWith("/sheet.json") || w13Zip.files[p].dir) continue;
     const dirUid = p.split("/")[1];
@@ -794,7 +795,12 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     else if (sheet.analysisClass === "SURVIVAL") w13Survival++;
     else if (isMtt) w13Mtt++;
     if (sheet.uid !== dirUid) w13Problems.push(`${dirUid}: sheet uid ${sheet.uid ?? "?"} != dir`);
-    if (sheet.fenID !== (isNlreg || isMtt ? 0 : 2)) w13Problems.push(`${dirUid}: fenID ${sheet.fenID ?? "?"}`);
+    // Seq 289: fenID is sheet position, not a per-class constant — every
+    // analysis sheet gets a distinct one (2+ MTT analyses sharing fenID 0
+    // crash Prism 11.2.0 on Results navigation, live-proven Dec 4, 2026).
+    if (typeof sheet.fenID !== "number") w13Problems.push(`${dirUid}: fenID ${JSON.stringify(sheet.fenID)}`);
+    else if (w13FenIDs.has(sheet.fenID)) w13Problems.push(`${dirUid}: duplicate fenID ${sheet.fenID}`);
+    else w13FenIDs.add(sheet.fenID);
     if (sheet.$id !== "analyses/sheet.schema.json") w13Problems.push(`${dirUid}: sheet $id ${sheet.$id ?? "?"}`);
     const mrv = sheet.minRequiredVersion;
     const wantMrv = isNlreg ? "8.2.0.0" : isMtt ? "10.0.0.0" : "0.0.0.0";
@@ -1199,6 +1205,7 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     if (sheet.title) mttByTitle.set(sheet.title, { dirUid, sheet, params, constants });
   }
   const mttProblems: string[] = [];
+  const mttFenIDs = new Set<number>();
   const expectMtt = (
     name: string,
     test: string,
@@ -1215,7 +1222,11 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     if (sheet.uid !== dirUid) mttProblems.push(`${name}: sheet uid ${sheet.uid ?? "?"} != dir ${dirUid}`);
     if (sheet.analysisClass !== "MULTIPLE_TWO_SAMPLE_TESTS")
       mttProblems.push(`${name}: class ${sheet.analysisClass ?? "?"}`);
-    if (sheet.fenID !== 0) mttProblems.push(`${name}: fenID ${sheet.fenID ?? "?"}`);
+    // Seq 289: analysis fenIDs are allocated distinct (sharing fenID 0
+    // across 2+ analyses crashes Prism 11.2.0 on Results navigation).
+    if (typeof sheet.fenID !== "number") mttProblems.push(`${name}: fenID ${JSON.stringify(sheet.fenID)}`);
+    else if (mttFenIDs.has(sheet.fenID)) mttProblems.push(`${name}: duplicate fenID ${sheet.fenID}`);
+    else mttFenIDs.add(sheet.fenID);
     if (sheet.$id !== "analyses/sheet.schema.json") mttProblems.push(`${name}: sheet $id ${sheet.$id ?? "?"}`);
     const mrv = sheet.minRequiredVersion;
     if (`${mrv?.major}.${mrv?.minor}.${mrv?.subminor}.${mrv?.build}` !== "10.0.0.0")

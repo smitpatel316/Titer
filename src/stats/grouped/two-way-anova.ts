@@ -50,8 +50,18 @@ import {
   type FdrMethod,
 } from "../column/base";
 import { evalNamedVector } from "../webr";
+import { pooledGroups, R_POOL } from "../column/summaries";
 import { R_MAXIMUM_T } from "../column/anova";
-import { completeSubjects, flattenGrouped, flattenRepeated, groupRows, rowName } from "./base";
+import {
+  cellRows,
+  completeSubjects,
+  flattenGrouped,
+  flattenRepeated,
+  groupRows,
+  R_CELL,
+  rowName,
+  type Cell,
+} from "./base";
 
 /** Short heading for a post-hoc method in a two-way comparisons label. */
 const POSTHOC_LABEL_SHORT: Record<string, string> = {
@@ -167,8 +177,40 @@ export const gamesHowellPairR = (a: number[], b: number[], means: number) =>
   `w<-(va+vb)^2/(va^2/(length(a)-1)+vb^2/(length(b)-1));t<-d/s;h<-crit(function(x)ptk(x*sqrt(2),${means},w))*s;` +
   `c(d,ptk(abs(t)*sqrt(2),${means},w),d-h,d+h)}`;
 
+/** Each group's values, in the order the groups come. */
+const byGroup = (values: number[], group: string[]) =>
+  [...new Set(group)].map((name) => ({ name, values: values.filter((_, i) => group[i] === name) }));
+
+/** A summary cell's mean, off its `c(mean, variance, n)` R (undefined for a cell of values). */
+const cellMean = (cell: Cell): number | undefined => {
+  const m = /^c\(([^,]+),/.exec(cell.r);
+  return m ? Number(m[1]) : undefined;
+};
+
+/** One cell pooling several: its values pooled where there are some, else its
+ *  mean, variance and n pooled by R's `pool` (`R_POOL`, re-expressed as a
+ *  `c(mean, variance, n)` cell by `poolCell`); flat when the pool has no
+ *  scatter — every member flat with one mean. */
+const pooledCell = (members: (Cell | null)[]): Cell | null => {
+  const present = members.filter((c): c is Cell => c != null);
+  if (!present.length) return null;
+  const values = present.every((c) => c.values) ? present.flatMap((c) => c.values!) : undefined;
+  const flat = values
+    ? values.length < 2 || identical(values)
+    : present.every((c) => c.flat) && present.every((c) => cellMean(c) === cellMean(present[0]));
+  return {
+    r: `poolCell(list(${present.map((c) => c.r).join(",")}))`,
+    n: present.reduce((s, c) => s + c.n, 0),
+    flat,
+    ...(values ? { values } : {}),
+  };
+};
+
+/** R: `poolCell(C)`, the cells `C` pooled as one `c(mean, variance, n)` cell. */
+const R_POOL_CELL = "poolCell<-function(C){p<-pool(C);c(p[2],p[3]^2,p[1])}";
+
 async function runPosthoc(
-  columns: Column[],
+  rows: Map<string, (Cell | null)[]>,
   method: OrdinaryMethod,
   target: "groups" | "rows" | "cells" | "group-means" | "row-means",
   mse: number | null,
@@ -178,7 +220,6 @@ async function runPosthoc(
   fdr?: { method: FdrMethod; q: number },
 ): Promise<ComparisonRow[] | { error: string } | undefined> {
   if (mse == null || dfResid == null) return undefined;
-  const rows = groupRows(columns);
   const names = [...rows.keys()];
   const rowCount = rows.get(names[0])?.length ?? 0;
   const rowLabels = Array.from({ length: rowCount }, (_, r) => rowName(titles, r));
@@ -188,7 +229,7 @@ async function runPosthoc(
     target === "cells"
       ? names.flatMap((name) =>
           rowLabels.flatMap((label, r) =>
-            rows.get(name)![r].length > 0 ? [{ group: name, row: r, label: `${name} (${label})` }] : [],
+            rows.get(name)![r] != null ? [{ group: name, row: r, label: `${name} (${label})` }] : [],
           ),
         )
       : [];
@@ -211,17 +252,17 @@ async function runPosthoc(
     label1: string;
     label2: string;
     at?: [ComparedCell, ComparedCell];
-    a: number[];
-    b: number[];
+    a: Cell;
+    b: Cell;
     means: number;
     family: number;
   }[] = [];
   if (target === "groups") {
     for (let r = 0; r < rowCount; r++) {
-      const means = names.filter((name) => rows.get(name)![r].length > 0).length;
+      const means = names.filter((name) => rows.get(name)![r]).length;
       for (const [i, j] of familyPairs(names.length, controlAt)) {
         const [a, b] = [rows.get(names[i])![r], rows.get(names[j])![r]];
-        if (a.length && b.length)
+        if (a && b)
           cells.push({
             label1: `${names[i]} (${rowName(titles, r)})`,
             label2: `${names[j]} (${rowName(titles, r)})`,
@@ -239,10 +280,10 @@ async function runPosthoc(
   } else if (target === "rows") {
     for (const name of names) {
       const rowsForGroup = rows.get(name)!;
-      const means = rowsForGroup.filter((v) => v.length > 0).length;
+      const means = rowsForGroup.filter(Boolean).length;
       for (const [i, j] of familyPairs(rowCount, controlAt)) {
         const [a, b] = [rowsForGroup[i], rowsForGroup[j]];
-        if (a.length && b.length)
+        if (a && b)
           cells.push({
             label1: `${rowName(titles, i)} (${name})`,
             label2: `${rowName(titles, j)} (${name})`,
@@ -263,51 +304,53 @@ async function runPosthoc(
     for (const [i, j] of familyPairs(cellList.length, controlAt)) {
       const [ci, cj] = [cellList[i], cellList[j]];
       const [a, b] = [rows.get(ci.group)![ci.row], rows.get(cj.group)![cj.row]];
-      cells.push({
-        label1: ci.label,
-        label2: cj.label,
-        at: [
-          { group: ci.group, row: ci.row },
-          { group: cj.group, row: cj.row },
-        ],
-        a,
-        b,
-        means: cellList.length,
-        family: 0,
-      });
+      if (a && b)
+        cells.push({
+          label1: ci.label,
+          label2: cj.label,
+          at: [
+            { group: ci.group, row: ci.row },
+            { group: cj.group, row: cj.row },
+          ],
+          a,
+          b,
+          means: cellList.length,
+          family: 0,
+        });
     }
   } else if (target === "group-means") {
     // The marginal group means (main effect of the groups): each group's values
     // pooled over rows, one family. No single cell to draw a bracket on.
-    const present = names.filter((name) => rows.get(name)!.some((v) => v.length > 0));
+    const present = names.filter((name) => rows.get(name)!.some((v) => v != null));
     const controlPresent = method === "dunnett" ? present.indexOf(control ?? "") : undefined;
     if (controlPresent === -1)
       return { error: `The control group “${control}” holds no data. Create this analysis again to choose another.` };
     for (const [i, j] of familyPairs(present.length, controlPresent)) {
-      const [a, b] = [present[i], present[j]].map((name) => rows.get(name)!.flat());
-      cells.push({ label1: present[i], label2: present[j], a, b, means: present.length, family: 0 });
+      const [a, b] = [present[i], present[j]].map((name) => pooledCell(rows.get(name)!));
+      if (a && b) cells.push({ label1: present[i], label2: present[j], a, b, means: present.length, family: 0 });
     }
   } else {
     // The marginal row means (main effect of the rows): each row's values pooled
     // over groups, one family.
-    const present = rowLabels.filter((_, r) => names.some((name) => rows.get(name)![r].length > 0));
+    const present = rowLabels.filter((_, r) => names.some((name) => rows.get(name)![r] != null));
     const presentRows = present.map((label) => rowLabels.indexOf(label));
     const controlPresent = method === "dunnett" ? present.indexOf(control ?? "") : undefined;
     if (controlPresent === -1)
       return { error: `The control row “${control}” holds no data. Create this analysis again to choose another.` };
     for (const [i, j] of familyPairs(present.length, controlPresent)) {
       const [ri, rj] = [presentRows[i], presentRows[j]];
-      const atRow = (r: number) => names.flatMap((name) => rows.get(name)![r]);
-      cells.push({ label1: present[i], label2: present[j], a: atRow(ri), b: atRow(rj), means: present.length, family: 0 });
+      const atRow = (r: number) => pooledCell(names.map((name) => rows.get(name)![r]));
+      const [a, b] = [atRow(ri), atRow(rj)];
+      if (a && b)
+        cells.push({ label1: present[i], label2: present[j], a, b, means: present.length, family: 0 });
     }
   }
   if (cells.length === 0) return undefined;
   if (method === "games-howell") {
-    const flat = cells.flatMap((c) => [c.a, c.b]).find((v) => v.length < 2 || identical(v));
-    if (flat)
+    if (cells.some((c) => c.a.flat || c.b.flat))
       return {
         error:
-          "Games-Howell compares each cell on its own scatter: every cell compared needs 2 values or more that vary.",
+          "Games-Howell compares each cell on its own scatter: every cell compared needs 2 values or more that vary (an SD above 0).",
       };
   }
   // In R: each pair's difference of means, its t (on the ANOVA's mean square, or for
@@ -325,8 +368,14 @@ async function runPosthoc(
   // pair is built by gamesHowellPairR with each cell centered by its own
   // origin instead.
   const df = String(dfResid);
+  // A pair's difference on the ANOVA's mean square: from its cells' values
+  // where there are some (centered by a common origin first, BUG-REPORT
+  // #112), else from their mean, variance and n (`Cell.r` — a table of
+  // summaries has no values to center).
   const pooled = (c: (typeof cells)[number]) =>
-    `{a<-${rVec(c.a)};b<-${rVec(c.b)};m0<-a[1];a<-a-m0;b<-b-m0;d<-mean(a)-mean(b);s<-sqrt(${mse}*(1/length(a)+1/length(b)));t<-d/s;`;
+    c.a.values && c.b.values
+      ? `{a<-${rVec(c.a.values)};b<-${rVec(c.b.values)};m0<-a[1];a<-a-m0;b<-b-m0;d<-mean(a)-mean(b);s<-sqrt(${mse}*(1/length(a)+1/length(b)));t<-d/s;`
+      : `{a<-${c.a.r};b<-${c.b.r};d<-a[1]-b[1];s<-sqrt(${mse}*(1/a[3]+1/b[3]));t<-d/s;`;
   // Dunnett: each family's weights (√(n / (n + n of its control))) and critical value, once.
   const families = [...new Set(cells.map((c) => c.family))];
   const dunnett =
@@ -336,7 +385,7 @@ async function runPosthoc(
           .map((f) => {
             const own = cells.filter((c) => c.family === f);
             return (
-              `l${f}<-sqrt(c(${own.map((c) => c.a.length).join(",")})/(c(${own.map((c) => c.a.length).join(",")})+${own[0].b.length}));` +
+              `l${f}<-sqrt(c(${own.map((c) => c.a.n).join(",")})/(c(${own.map((c) => c.a.n).join(",")})+${own[0].b.n}));` +
               `cv${f}<-crit(function(x)dun(x,l${f},${df}),qt(1-0.025/c(1,${own.length}),${df}))`
             );
           })
@@ -347,11 +396,15 @@ async function runPosthoc(
     method === "dunnett"
       ? `${pooled(c)}h<-cv${c.family}*s;c(d,dun(t,l${c.family},${df}),d-h,d+h)}`
       : method === "games-howell"
-        ? gamesHowellPairR(c.a, c.b, c.means)
+        ? c.a.values && c.b.values
+          ? gamesHowellPairR(c.a.values, c.b.values, c.means)
+          : `{a<-${c.a.r};b<-${c.b.r};d<-a[1]-b[1];va<-a[2]/a[3];vb<-b[2]/b[3];s<-sqrt(va+vb);` +
+            `w<-(va+vb)^2/(va^2/(a[3]-1)+vb^2/(b[3]-1));t<-d/s;h<-crit(function(x)ptk(x*sqrt(2),${c.means},w))*s;` +
+            `c(d,ptk(abs(t)*sqrt(2),${c.means},w),d-h,d+h)}`
         : `${pooled(c)}h<-crit(function(x)${ciP(rMethodOf(method) as Method, c.means, df)})*s;c(d,${pOf(rMethodOf(method) as Method, "t", c.means, df)},d-h,d+h)}`,
   );
   const v = await evalNamedVector(
-    `${R_PTUKEY};${R_CRIT};${R_ADJUST};${dunnett}c(${byFamily(
+    `${R_CELL};${R_POOL};${R_POOL_CELL};${R_PTUKEY};${R_CRIT};${R_ADJUST};${dunnett}c(${byFamily(
       parts,
       cells.map((c) => c.family),
       rMethodOf(method),
@@ -464,6 +517,8 @@ const R_FLAT = (resid: string) => `${resid}<=1e-20*sum((v-mean(v))^2)`;
  *  `tw(v, g, r, inter)`: each effect's sum of squares, Type III (every cell filled: a main
  *  effect tests its unweighted means, the interaction what the additive model leaves),
  *  or, without the interaction, the additive model's (Type II = III); the residual's, its df.
+ *  `tws(n, mu, e, N)`: the same table from summaries — the cells' counts `n`, means `mu`,
+ *  the residual sum of squares `e` and the number of values `N`, no values to tabulate.
  *  `tw1(v, g, r)`: each effect's sum of squares, Type I sequential (Group first, then Row,
  *  then Interaction) — the Scheirer-Ray-Hare reference (rcompanion): the Group term is the
  *  one-way SS of the count-weighted group means, the Row term what the additive model adds
@@ -476,11 +531,11 @@ const R_FLAT = (resid: string) => `${resid}<=1e-20*sum((v-mean(v))^2)`;
 export const R_TWO_WAY = `add2<-function(n,mu){G<-nrow(n);ng<-rowSums(n);nr<-colSums(n);mu[n==0]<-0;W<-n%*%diag(1/nr,length(nr))
 S<-diag(ng,G)-W%*%t(n);b<-rowSums(n*mu)-W%*%colSums(n*mu);q<-qr(S[-1,-1,drop=FALSE])
 if(q$rank<G-1)return(NA);a<-c(0,qr.coef(q,b[-1]));be<-colSums(n*(mu-a))/nr;sum(n*(mu-outer(a,be,"+"))^2)}
-tw<-function(v,g,r,inter){n<-unclass(table(g,r));mu<-tapply(v,list(g,r),mean);G<-nrow(n);R<-ncol(n)
-one<-function(m,w){W<-1/w;sum(W*(m-sum(W*m)/sum(W))^2)}
-if(inter)return(c(g=one(rowMeans(mu),rowSums(1/n)/R^2),r=one(colMeans(mu),colSums(1/n)/G^2),i=add2(n,mu),
-e=sum((v-mu[cbind(as.integer(g),as.integer(r))])^2),dfe=length(v)-G*R))
-e<-add2(n,mu);c(g=sum((v-ave(v,r))^2)-e,r=sum((v-ave(v,g))^2)-e,e=e,dfe=length(v)-G-R+1)}
+tws<-function(n,mu,e,N){G<-nrow(n);R<-ncol(n);one<-function(m,w){W<-1/w;sum(W*(m-sum(W*m)/sum(W))^2)}
+c(g=one(rowMeans(mu),rowSums(1/n)/R^2),r=one(colMeans(mu),colSums(1/n)/G^2),i=add2(n,mu),e=e,dfe=N-G*R)}
+tw<-function(v,g,r,inter){n<-unclass(table(g,r));mu<-tapply(v,list(g,r),mean)
+if(inter)return(tws(n,mu,sum((v-mu[cbind(as.integer(g),as.integer(r))])^2),length(v)))
+e<-add2(n,mu);c(g=sum((v-ave(v,r))^2)-e,r=sum((v-ave(v,g))^2)-e,e=e,dfe=length(v)-nrow(n)-ncol(n)+1)}
 tw1<-function(v,g,r){n<-unclass(table(g,r));mu<-tapply(v,list(g,r),mean);mu[n==0]<-0;m<-mean(v)
 gm<-rowSums(n*mu)/rowSums(n);sg<-sum(rowSums(n)*(gm-m)^2);sc<-sum(n*(mu-m)^2);si<-add2(n,mu)
 c(g=sg,r=sc-si-sg,i=si)}
@@ -637,7 +692,7 @@ async function runRepeatedMeasures(
       ? ((await runPosthoc(
           // The subjects the ANOVA kept: comparisons are of the same means.
           // Dunnett / Games-Howell are refused for repeated measures before dispatch.
-          completeSubjects(columns).subjects,
+          cellRows(completeSubjects(columns).subjects) as Map<string, (Cell | null)[]>,
           params.posthoc as OrdinaryMethod,
           params.posthocTarget as "groups" | "rows",
           mse ?? null,
@@ -758,9 +813,13 @@ export async function runTwoWayAnova(
         "each group, every cell mean, group means or row means.",
     };
   }
+  // A table of summaries: each cell's mean, SD and N, no subjects nor ranks.
+  const summaries = columns.some((c) => c.spread);
+  if (summaries && (params.design === "repeated-measures" || params.design === "nonparametric"))
+    return { error: "This test needs the values themselves: a table of summaries holds each cell's mean, SD and N." };
   // One value per cell (a group at a row): the interaction can't be told from scatter, so
   // only the ordinary ANOVA runs, without it (as Prism does).
-  const replicated = [...groupRows(columns).values()].some((rows) => rows.some((cell) => cell.length > 1));
+  const replicated = summaries || [...groupRows(columns).values()].some((rows) => rows.some((cell) => cell.length > 1));
   if (!replicated && params.design !== "ordinary") {
     return { error: "With one value per cell (no replicates), only the ordinary two-way ANOVA can run." };
   }
@@ -770,31 +829,44 @@ export async function runTwoWayAnova(
     return runRepeatedMeasures(columns, params, titles);
   }
 
+  const cells = cellRows(columns, titles);
+  if (typeof cells === "string") return { error: cells };
   const { values, group, row } = flattenGrouped(columns);
-  if (new Set(group).size < 2 || new Set(row).size < 2) {
+  // The groups and rows holding data.
+  const groupNames = [...cells.keys()].filter((g) => cells.get(g)!.some(Boolean));
+  const rowIndex = [...(cells.values().next().value ?? []).keys()].filter((r) =>
+    groupNames.some((g) => cells.get(g)![r]),
+  );
+  if (groupNames.length < 2 || rowIndex.length < 2) {
     return { error: "Two-way ANOVA needs at least 2 column groups and 2 rows of numeric data." };
   }
   // With the interaction, each group's mean at each row is a parameter: a group without a
   // value at a row leaves the effects undefined (Type III).
-  const groupNames = [...new Set(group)];
-  const rowKeys = [...new Set(row)];
   if (replicated) {
     for (const g of groupNames)
-      for (const r of rowKeys)
-        if (!values.some((_, i) => group[i] === g && row[i] === r))
+      for (const r of rowIndex)
+        if (!cells.get(g)![r])
           return {
             error:
-              `“${g}” has no value at row “${rowName(titles, Number(r.slice(1)) - 1)}”: two-way ANOVA needs ` +
+              `“${g}” has no value at row “${rowName(titles, r)}”: two-way ANOVA needs ` +
               "each group to hold a value in each row.",
           };
   }
-  const parameters = replicated ? groupNames.length * rowKeys.length : groupNames.length + rowKeys.length - 1;
-  if (values.length <= parameters) {
+  const parameters = replicated ? groupNames.length * rowIndex.length : groupNames.length + rowIndex.length - 1;
+  if (!summaries && values.length <= parameters) {
     return {
       error: `Two-way ANOVA needs more values than its ${parameters} means and effects: the table holds ${values.length}.`,
     };
   }
-  if (identical(values)) return { error: NOTHING_VARIES };
+  if (!summaries && identical(values)) return { error: NOTHING_VARIES };
+  // The design in R: its values, or its cells' counts `n`, means `mu` and residual sum of
+  // squares `e` (`tws`); the numbers of groups `G` and rows `R`, the total sum of squares.
+  const designCells = groupNames.flatMap((g) => rowIndex.map((r) => cells.get(g)![r]!.r));
+  const setup = summaries
+    ? `${R_EFFECT_CI};C<-list(${designCells.join(",")});x<-matrix(unlist(C),3);G<-${groupNames.length};R<-${rowIndex.length};` +
+      "n<-matrix(x[3,],G,byrow=TRUE);mu<-matrix(x[1,],G,byrow=TRUE);N<-sum(n);e<-sum((n-1)*matrix(x[2,],G,byrow=TRUE));" +
+      "tot<-e+sum(n*(mu-sum(n*mu)/N)^2)"
+    : `${R_EFFECT_CI};v<-${rVec(values)};v<-v-mean(v);g<-${rFactor(group)};r<-${rFactor(row)};G<-nlevels(g);R<-nlevels(r);N<-length(v);tot<-sum((v-mean(v))^2)`;
   const nonparametric = params.design === "nonparametric";
   // Centered first (cf. commit 2db68ed1 for the one-way ANOVA): the Type III
   // sums of squares are differences of cell means, and on values alike in
@@ -803,7 +875,6 @@ export async function runTwoWayAnova(
   // (values within a factor of 2 of their mean), and the mean's own rounding
   // is a common shift that cancels in every difference of means. The ranks
   // in the nonparametric path are unchanged by centering.
-  const setup = `${R_EFFECT_CI};v<-${rVec(values)};v<-v-mean(v);g<-${rFactor(group)};r<-${rFactor(row)}`;
   const rCode = nonparametric
     ? // Each effect's Type I sequential sum of squares on the ranks (the Scheirer-Ray-Hare
       // reference: Group first, then Row, then Interaction — NOT Type III, which gives a
@@ -819,11 +890,11 @@ export async function runTwoWayAnova(
       // with its 95% CI from the F statistic's noncentrality (`etaCI`,
       // N = total observations); the sums of squares ride along for eta
       // squared (SS_effect / SS_total) and Cohen's f.
-      `${setup};${R_TWO_WAY};s<-tw(v,g,r,${replicated ? "TRUE" : "FALSE"});` +
-      `if(is.na(s[["e"]]))c(apart=1) else if(${R_FLAT('s[["e"]]')})c(flat=1) else{` +
-      `dfr<-s[["dfe"]];mse<-s[["e"]]/dfr;d<-c(nlevels(g)-1,nlevels(r)-1);d[3]<-d[1]*d[2];` +
+      `${setup};${R_TWO_WAY};s<-${summaries ? "tws(n,mu,e,N)" : `tw(v,g,r,${replicated ? "TRUE" : "FALSE"})`};` +
+      `if(is.na(s[["e"]]))c(apart=1) else if(s[["e"]]<=1e-20*tot)c(flat=1) else{` +
+      `dfr<-s[["dfe"]];mse<-s[["e"]]/dfr;d<-c(G-1,R-1);d[3]<-d[1]*d[2];` +
       `f<-s[c("g","r"${replicated ? ',"i"' : ""})]/d[1:${replicated ? 3 : 2}]/mse;p<-pf(f,d[seq_along(f)],dfr,lower.tail=FALSE);` +
-      `ec<-t(sapply(seq_along(f),function(k)etaCI(f[k],d[k],dfr,length(v))));` +
+      `ec<-t(sapply(seq_along(f),function(k)etaCI(f[k],d[k],dfr,N)));` +
       `c(gS=f[[1]],gDf=d[1],gP=p[[1]],rS=f[[2]],rDf=d[2],rP=p[[2]],` +
       (replicated ? `iS=f[[3]],iDf=d[3],iP=p[[3]],` : "") +
       `dfResid=dfr,mse=mse,gSS=s[["g"]],rSS=s[["r"]],eSS=s[["e"]],` +
@@ -862,13 +933,13 @@ export async function runTwoWayAnova(
           effectSizeRow("Row", v.rSS, v.eSS, ssTotal, v.rLo, v.rHi),
           ...(replicated ? [effectSizeRow("Interaction", v.iSS, v.eSS, ssTotal, v.iLo, v.iHi)] : []),
         ];
-  const { groups } = await describe(
-    [...new Set(group)].map((name) => ({ name, values: values.filter((_, i) => group[i] === name) })),
-  );
+  const groups = summaries
+    ? await pooledGroups(groupNames.map((name) => ({ name, cells: rowIndex.map((r) => cells.get(name)![r]!.r) })))
+    : (await describe(byGroup(values, group))).groups;
   const posthoc =
     replicated && !nonparametric && params.posthoc !== "none"
       ? await runPosthoc(
-          columns,
+          cells,
           params.posthoc as OrdinaryMethod,
           params.posthocTarget,
           v.mse,
@@ -892,7 +963,8 @@ export async function runTwoWayAnova(
       (nonparametric
         ? "Non-parametric two-way analysis (rank-based); no normality assumption."
         : replicated
-          ? "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares)."
+          ? "Compares group and row-position effects, plus their interaction; assumes normal distributions with equal variances (Type III sums of squares)." +
+            (summaries ? " Computed from each cell's mean, SD and N as typed." : "")
           : "One value per cell (no replicates): the interaction can't be told apart from random scatter, so the model " +
             "assumes there is none and tests the group and row effects only; if there is an interaction, their P values " +
             "mean little. Comparisons within rows or groups need replicates. Assumes normal distributions with equal variances.") +
