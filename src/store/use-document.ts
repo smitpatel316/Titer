@@ -2303,7 +2303,9 @@ export function useDocument() {
       // Read from the text, not `JSON.parse` + `parseProjectFile`: a duplicated
       // node id is last-wins in `JSON.parse`, so the text-level read (FF-F19)
       // is what keeps the later copy instead of dropping it silently.
-      const parsed = parseProjectText(text);
+      // Opening a file: a genuinely empty project opens blank (the parser
+      // seeds the new window's Table 1); merging never opts in (seq 180).
+      const parsed = parseProjectText(text, { allowEmpty: true });
       if ("error" in parsed) {
         // The MCP server reads this from the snapshot: the same message the
         // GUI shows, so `titer_open_project` errors instead of reporting
