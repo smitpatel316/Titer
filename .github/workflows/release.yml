@@ -27,7 +27,7 @@ jobs:
     uses: ./.github/workflows/ui-smoke.yml
 
   check:
-    runs-on: macos-latest
+    runs-on: macos-13
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -46,7 +46,7 @@ jobs:
 
   build:
     needs: [check, ui-smoke]
-    runs-on: macos-latest
+    runs-on: macos-13
     strategy:
       max-parallel: 1 # keep the two Mac builds from racing each other
       matrix:
