@@ -487,7 +487,7 @@ check("W3 written file identity (all fixtures)", () => {
   }
 });
 
-check("W3 grouped summary writes TwoWay+SDN (reads back as Column)", () => {
+check("W3 grouped summary writes TwoWay+SDN (reads back as Grouped, #675)", () => {
   const project = syntheticProject(
     {
       table_1: {
@@ -515,8 +515,8 @@ check("W3 grouped summary writes TwoWay+SDN (reads back as Column)", () => {
   ok(xml.includes('YFormat="SDN"'), "YFormat=SDN");
   ok(!xml.includes("Replicates="), "no Replicates attr for a summary table");
   ok(
-    written.report.issues.some((i) => i.message.includes("Grouped summary") && i.message.includes("Column")),
-    "report warns the table reads back as Column",
+    written.report.issues.some((i) => i.message.includes("Grouped summary") && i.message.includes("reads back as a Grouped")),
+    "report says the table reads back as a Grouped summary table",
   );
 });
 
@@ -797,8 +797,9 @@ check("W15g grouped table mixing summary and replicate groups splits (seq 163)",
   const tables = tablesOf(back.project);
   const sdn = tables.find((t) => t.name === "Grouped mixed (SDN)");
   const reps = tables.find((t) => t.name === "Grouped mixed (replicates)");
-  strictEqual(sdn?.tableType, "column", "summary split reads back as Column");
-  strictEqual(JSON.stringify(sdn?.data?.columns), JSON.stringify(["Title", "A_MEAN", "A_SD", "A_N"]), "SDN columns");
+  strictEqual(sdn?.tableType, "grouped", "summary split reads back as Grouped (#675: it is a grouped summary table, not a Column one)");
+  strictEqual(sdn?.data?.summaryFormat, "mean-sd-n", "summary split keeps its format");
+  strictEqual(JSON.stringify(sdn?.data?.columns), JSON.stringify(["Title", "A:Mean", "A:SD", "A:N"]), "SDN columns");
   strictEqual(JSON.stringify(sdn?.data?.rows), JSON.stringify([[null, "1", "2", "3"]]), "SDN values");
   strictEqual(reps?.tableType, "grouped", "replicates split stays Grouped");
   strictEqual(JSON.stringify(reps?.data?.columns), JSON.stringify(["Title", "B:Y1", "B:Y2"]), "replicates columns");

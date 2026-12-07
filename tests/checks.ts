@@ -42261,12 +42261,99 @@ check(".pzfx import keeps a struck-through date X value excluded in its date col
   deepStrictEqual(node.data!.excluded, ["1,2"]);
 });
 
-check(".pzfx import names summary subcolumns and warns they aren't replicates", () => {
+check(".pzfx import reads a TwoWay summary table as a grouped summary table (#675)", () => {
+  // column_sdn.pzfx is a real Prism 7 file: TwoWay, YFormat SDN, two
+  // YColumns ("A", "B") of 3 subcolumns each — in Prism a grouped table
+  // whose subcolumns are Mean/SD/N. Before the fix it imported as a
+  // Column table (A_MEAN/A_SD/A_N…), so a .pzfx round-trip demoted every
+  // grouped summary table to Column (seq-188 battery: 15 tables in
+  // roth-reid2024-Figure4 alone, plus Data 23 and Fig.1P). It now imports
+  // as Grouped with summaryFormat, the same shape the .prism importer
+  // produces — and the summaryFormat gates (summary-format.ts) keep
+  // replicate-needing tests off it, so the means are never analysed as
+  // raw replicates. The FF-F7 guard below still holds for an EMPTY
+  // YFormat, where the format is unknown.
   const { imported, table } = importedTable("column_sdn");
-  strictEqual(table.tableType, "column");
-  deepStrictEqual(table.data!.columns, ["Title", "A_MEAN", "A_SD", "A_N", "B_MEAN", "B_SD", "B_N"]);
+  strictEqual(table.tableType, "grouped");
+  strictEqual(table.data!.summaryFormat, "mean-sd-n");
+  strictEqual(table.data!.groups, 2);
+  strictEqual(table.data!.replicates, 3);
+  deepStrictEqual(table.data!.columns, ["Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N"]);
   deepStrictEqual(table.data!.rows[0], [null, "100", "10", "2", "10", "1", "10"]);
+  strictEqual(table.data!.errorFormat, "sd");
   ok(imported.issues.some((i) => i.message.includes("not raw replicates")), "warns about summaries");
+  // The eighth summary shape: upper-lower-limits is its own format
+  // (mean-upper-lower), not mean-plus-minus — the same distinction the
+  // .prism importer draws between y_high_low and y_plus_minus.
+  const ull = parsePzfx(
+    `<?xml version="1.0" encoding="UTF-8"?><GraphPadPrismFile PrismXMLVersion="5.00">` +
+      `<Table ID="Table0" XFormat="none" YFormat="upper-lower-limits" TableType="TwoWay" EVFormat="AsteriskAfterNumber">` +
+      `<Title>Data 1</Title>` +
+      `<YColumn Width="89" Decimals="0" Subcolumns="3"><Title>A</Title>` +
+      `<Subcolumn><d>100.</d></Subcolumn><Subcolumn><d>120.</d></Subcolumn><Subcolumn><d>80.</d></Subcolumn>` +
+      `</YColumn></Table></GraphPadPrismFile>`,
+  );
+  const ullNode = ull.project.nodes[ull.project.rootOrder[0]];
+  if (!ullNode || ullNode.type !== "table") throw new Error("upper-lower-limits: no table node");
+  strictEqual(ullNode.tableType, "grouped");
+  strictEqual(ullNode.data!.summaryFormat, "mean-upper-lower");
+  deepStrictEqual(ullNode.data!.columns, ["Title", "A:Mean", "A:Upper limit", "A:Lower limit"]);
+  // A group whose width doesn't match the YFormat's shape is malformed:
+  // it stays a Column table, never a mislabelled grouped one.
+  const ragged = parsePzfx(
+    `<?xml version="1.0" encoding="UTF-8"?><GraphPadPrismFile PrismXMLVersion="5.00">` +
+      `<Table ID="Table0" XFormat="none" YFormat="SDN" TableType="TwoWay" EVFormat="AsteriskAfterNumber">` +
+      `<Title>Data 1</Title>` +
+      `<YColumn Width="89" Decimals="0" Subcolumns="3"><Title>A</Title>` +
+      `<Subcolumn><d>100.</d></Subcolumn><Subcolumn><d>10.</d></Subcolumn><Subcolumn><d>2.</d></Subcolumn>` +
+      `</YColumn><YColumn Width="89" Decimals="0" Subcolumns="2"><Title>B</Title>` +
+      `<Subcolumn><d>10.</d></Subcolumn><Subcolumn><d>1.</d></Subcolumn>` +
+      `</YColumn></Table></GraphPadPrismFile>`,
+  );
+  const raggedNode = ragged.project.nodes[ragged.project.rootOrder[0]];
+  if (!raggedNode || raggedNode.type !== "table") throw new Error("ragged SDN: no table node");
+  strictEqual(raggedNode.tableType, "column");
+  strictEqual(raggedNode.data!.summaryFormat, undefined);
+});
+
+check(".pzfx grouped summary round-trips as grouped (#675)", () => {
+  // The writer's half of #675: a grouped summary table writes as TwoWay
+  // + its YFormat, and now reads back as the same grouped summary table
+  // — type, column names, values and summaryFormat all identical.
+  const project: ProjectFilePayload = {
+    nodes: {
+      t1: {
+        id: "t1",
+        type: "table",
+        name: "Grouped summary",
+        parentId: null,
+        tableType: "grouped",
+        data: {
+          columns: ["Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N"],
+          rows: [
+            ["r1", "10", "2", "5", "20", "3", "5"],
+            ["r2", "11", "2", "5", "21", "3", "5"],
+          ],
+          groups: 2,
+          replicates: 3,
+          summaryFormat: "mean-sd-n",
+          // The importer re-derives this from the SDN YFormat on the way
+          // back, so it is part of the round-tripped data.
+          errorFormat: "sd",
+        },
+      },
+    },
+    rootOrder: ["t1"],
+    childOrder: { t1: [] },
+    activeNodeId: "t1",
+  };
+  const back = parsePzfx(new TextDecoder().decode(writePzfx(project, "2.0.31-test").bytes));
+  strictEqual(back.tables.length, 1);
+  const node = back.project.nodes[back.project.rootOrder[0]];
+  if (!node || node.type !== "table") throw new Error("round-trip: no table node");
+  strictEqual(node.tableType, "grouped");
+  strictEqual(node.data!.summaryFormat, "mean-sd-n");
+  deepStrictEqual(node.data, project.nodes.t1.data);
 });
 
 check(".pzfx import records a summary table's error format from its YFormat", () => {
@@ -43041,6 +43128,82 @@ check("R2-26: .prism export groups native XY colon subcolumns (replicates + summ
     .filter((n) => n?.type === "table");
   deepStrictEqual(backTables[0]?.data?.columns, ["Title", "X", "A_1", "A_2"]);
   deepStrictEqual(backTables[1]?.data?.columns, ["Title", "X", "A_MEAN", "A_SD", "A_N"]);
+});
+
+check("#675: a grouped mean-upper-lower table keeps its format through a .prism round-trip", async () => {
+  // The .prism half of #675: real Prism files declare this shape
+  // dataFormat y_high_low (roth-reid2024-Figure4: BackTransformedMeans*),
+  // but the writer collapsed it to y_plus_minus, so the reimport came
+  // back mean-plus-minus with "+error"/"−error" labels — the battery's
+  // .prism DIFFERS on BackTransformedMeansPGPR and
+  // BackTransformedMeansPGPROrdered (values identical, labels drifted).
+  // The writer now emits y_high_low for mean-upper-lower, which the
+  // importer already maps back to mean-upper-lower.
+  const ulTable = (id: string, name: string): ProjectNode => ({
+    id,
+    type: "table",
+    name,
+    parentId: null,
+    tableType: "grouped",
+    data: {
+      columns: ["Title", "A:Mean", "A:Upper limit", "A:Lower limit", "B:Mean", "B:Upper limit", "B:Lower limit"],
+      rows: [
+        ["r1", "10", "12", "8", "20", "24", "16"],
+        ["r2", "11", "13", "9", "21", "25", "17"],
+      ],
+      groups: 2,
+      replicates: 3,
+      summaryFormat: "mean-upper-lower",
+    },
+  });
+  const project: ProjectFilePayload = {
+    nodes: { t_ul: ulTable("t_ul", "Upper lower") },
+    rootOrder: ["t_ul"],
+    childOrder: { t_ul: [] },
+    activeNodeId: "t_ul",
+  };
+  const back = await convertPrism((await writePrism(project, "2.0.31-test")).bytes, "r2-675-ul.prism");
+  const backTables = back.project.rootOrder
+    .map((id) => back.project.nodes[id])
+    .filter((n) => n?.type === "table");
+  strictEqual(backTables.length, 1);
+  strictEqual(backTables[0]?.tableType, "grouped");
+  strictEqual(backTables[0]?.data?.summaryFormat, "mean-upper-lower");
+  deepStrictEqual(backTables[0]?.data?.columns, [
+    "Title",
+    "A:Mean",
+    "A:Upper limit",
+    "A:Lower limit",
+    "B:Mean",
+    "B:Upper limit",
+    "B:Lower limit",
+  ]);
+  deepStrictEqual(backTables[0]?.data?.rows, [
+    ["r1", "10", "12", "8", "20", "24", "16"],
+    ["r2", "11", "13", "9", "21", "25", "17"],
+  ]);
+  // And the sibling shape is untouched: mean-plus-minus still writes
+  // y_plus_minus and reads back as mean-plus-minus.
+  const pmTable = ulTable("t_pm", "Plus minus");
+  pmTable.data!.columns = ["Title", "A:Mean", "A:+error", "A:−error"];
+  pmTable.data!.rows = [
+    ["r1", "10", "2", "1"],
+    ["r2", "11", "2", "1"],
+  ];
+  pmTable.data!.groups = 1;
+  pmTable.data!.summaryFormat = "mean-plus-minus";
+  const pmProject: ProjectFilePayload = {
+    nodes: { t_pm: pmTable },
+    rootOrder: ["t_pm"],
+    childOrder: { t_pm: [] },
+    activeNodeId: "t_pm",
+  };
+  const pmBack = await convertPrism((await writePrism(pmProject, "2.0.31-test")).bytes, "r2-675-pm.prism");
+  const pmBackTables = pmBack.project.rootOrder
+    .map((id) => pmBack.project.nodes[id])
+    .filter((n) => n?.type === "table");
+  strictEqual(pmBackTables[0]?.data?.summaryFormat, "mean-plus-minus");
+  deepStrictEqual(pmBackTables[0]?.data?.columns, ["Title", "A:Mean", "A:+error", "A:−error"]);
 });
 
 check("R2-26: .pzfx export groups native XY colon subcolumns into one YColumn per dataset", async () => {
@@ -75332,7 +75495,7 @@ check("seq188 battery: manifest is well-formed and complete", () => {
 check("seq188 battery: coverage plan covers the manifest", () => {
   const plan = JSON.parse(readFileSync("tests/battery/coverage-plan.json", "utf8"));
   const items = plan.items as Record<string, Record<string, string[]>>;
-  strictEqual(Object.keys(items).length, 56, "plan must carry 56 variants");
+  strictEqual(Object.keys(items).length, 57, "plan must carry 57 variants");
   const manifest = JSON.parse(readFileSync("tests/battery/files-manifest-233.json", "utf8"));
   const files = manifest.files as { path: string; class: string; probe_only?: boolean }[];
   const manifestNames = new Set(files.map((f) => f.path.split("/").pop()!));
@@ -75353,6 +75516,40 @@ check("seq188 battery: coverage plan covers the manifest", () => {
     } else {
       ok(planned.has(base), `manifest file ${base} appears in no plan variant`);
     }
+  }
+});
+
+check("seq188 battery: parts-of-whole files have a runnable plan variant (#676)", () => {
+  // Seq 197 typed pie-chart tables parts-of-whole instead of column, but
+  // no plan variant applied to that type — the battery ran 0 analyses on
+  // all three files and landed them PARTIAL (0/9, 0/9, 0/11). The fix is
+  // plan-side, not a retype: the app offers fraction-of-total on
+  // parts-of-whole tables (its home analysis — each value as a share of
+  // its column), it runs with the driver's default {} params, and the
+  // driver now lists parts-of-whole among its applicable types. So these
+  // three files are planned under fraction-of-total.
+  const plan = JSON.parse(readFileSync("tests/battery/coverage-plan.json", "utf8"));
+  const items = plan.items as Record<string, { real?: string[]; synthetic?: string[]; total_files?: number }>;
+  const files = ["pypzfx-parts_of_whole.pzfx", "roth-reid2024-Figure3.prism", "roth-reid2024-Figure5.pzfx"];
+  const fot = items["fraction-of-total"];
+  ok(fot, "plan must carry a fraction-of-total variant");
+  deepStrictEqual(fot.real, files, "fraction-of-total plans the three parts-of-whole files, in manifest order");
+  strictEqual(fot.total_files, 3, "fraction-of-total total_files counts its files");
+  const offered = analysisTypesOfferedForTable("parts-of-whole");
+  ok(offered.includes("fraction-of-total"), "the app offers fraction-of-total on Parts of Whole tables");
+  const applicable = batteryDriverProbe("m.APPLICABLE['fraction-of-total']") as string[];
+  ok(
+    applicable.includes("parts-of-whole"),
+    `the driver must apply fraction-of-total to parts-of-whole tables (got: ${applicable.join(", ")})`,
+  );
+  for (const f of files) {
+    const planned = Object.entries(items)
+      .filter(([, info]) => (info.real ?? []).includes(f) || (info.synthetic ?? []).includes(f))
+      .map(([variant]) => variant);
+    ok(
+      planned.some((v) => offered.includes(v as (typeof offered)[number])),
+      `${f} must be planned under a variant the app offers on Parts of Whole (planned: ${planned.join(", ")})`,
+    );
   }
 });
 

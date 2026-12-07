@@ -10,13 +10,17 @@
 // What maps where (Prism `TableType` → Titer table):
 //   OneWay      → Column    (each Y column is a group)
 //   TwoWay      → Grouped   when the Y values are replicates (groups = Y columns,
-//                 replicates = subcolumns); otherwise Column, with the summary
-//                 subcolumns named (MEAN, SD, N…) and a warning — summary values
-//                 are not raw replicates, so they must not be analysed as if they were.
-//                 An empty or missing YFormat is never assumed to be replicates:
-//                 it imports as Column with a warning (FF-F7 — a mean/SD/N table
-//                 with no YFormat would otherwise be analysed as raw replicates,
-//                 giving wrong F/p/N).
+//                 replicates = subcolumns), AND when the YFormat names a
+//                 summary format (SDN/SEN/CVN/SD/SE/CV/low-high/
+//                 upper-lower-limits — groups = Y columns, subcolumns =
+//                 the format's Mean/SD/N… labels, recorded as summaryFormat
+//                 so replicate-needing tests stay gated, exactly as the
+//                 .prism importer does; #675). Otherwise Column, with the
+//                 summary subcolumns named (MEAN, SD, N…) and a warning —
+//                 an empty or missing YFormat is never assumed to be
+//                 either: it imports as Column with a warning (FF-F7 — a
+//                 mean/SD/N table with no YFormat would otherwise be
+//                 analysed as raw replicates, giving wrong F/p/N).
 //   XY          → XY        (X, then one Y series per subcolumn)
 //   Survival    → Survival  (X = time, Y = event codes 1/0 per group; the survival
 //                 graph and the survival analysis apply to it)
@@ -57,6 +61,7 @@
 import type { ProjectFilePayload } from "./project-file";
 import type { ProjectNode, TableData, TableErrorFormat, TableType } from "../store/types";
 import { newConstantId, readInfoConstants } from "./info-sheets";
+import { summaryFormatDef, type SummaryFormat } from "./summary-format";
 
 export interface PzfxIssue {
   severity: "error" | "warning";
@@ -312,6 +317,26 @@ const SUBCOLUMN_SUFFIXES: Record<string, string[]> = {
   "upper-lower-limits": ["_MEAN", "_UPPERLIMIT", "_LOWERLIMIT"],
 };
 
+/** A TwoWay table's YFormat → the grouped summary format it is, when the
+ *  table is a grouped summary table (#675). The mirror of
+ *  GROUPED_SUMMARY_YFORMAT in src/lib/pzfx-write.ts (which writes a
+ *  grouped summary table as TwoWay + this YFormat) and of
+ *  SUMMARY_FORMAT_BY_PRISM_DATAFORMAT in src/lib/prism.ts (which reads the
+ *  same shapes from a .prism file) — the three maps must agree, or a
+ *  round-trip changes the format. "low-high" and "upper-lower-limits"
+ *  are distinct formats (mean-plus-minus vs mean-upper-lower), as
+ *  y_plus_minus and y_high_low are in .prism. */
+const GROUPED_SUMMARY_YFORMAT: Record<string, SummaryFormat> = {
+  SDN: "mean-sd-n",
+  SEN: "mean-sem-n",
+  CVN: "mean-cv-n",
+  SD: "mean-sd",
+  SE: "mean-sem",
+  CV: "mean-cv",
+  "low-high": "mean-plus-minus",
+  "upper-lower-limits": "mean-upper-lower",
+};
+
 /** A `<d>` value that proves the file's decimal separator is a comma: a comma
  *  decimal whose fraction is not exactly three digits (`0,5`, `3,75`,
  *  `0,9375`), or a comma decimal with an exponent (`4,096e+007`). A `N,NNN`
@@ -506,6 +531,10 @@ function importTable(table: XmlNode, issues: PzfxIssue[], groupingSeparators: bo
   let titerType: TableType;
   let groups: number | undefined;
   let replicates: number | undefined;
+  /** The grouped summary format, when the table is a grouped summary table
+   *  (TwoWay + a summary YFormat, #675) — recorded so the replicate-needing
+   *  tests stay gated, as the .prism importer records it. */
+  let summaryFormat: SummaryFormat | undefined;
   /** The table's error format, from its YFormat: a summary table's error
    *  subcolumns are SD (SDN/SD) or SEM (SEN/SE); a replicates table carries
    *  no entered error values, so it records none (reads as SEM). */
@@ -517,6 +546,20 @@ function importTable(table: XmlNode, issues: PzfxIssue[], groupingSeparators: bo
   // and a group comparison would treat the means as raw values (FF-F7).
   const isGroupedReplicates =
     tableType === "TwoWay" && yFormat === "replicates";
+  // A TwoWay table whose YFormat names a summary format IS a grouped
+  // summary table in Prism (groups = Y columns, subcolumns = the format's
+  // labels): it imports as Grouped with that summaryFormat, the same shape
+  // the .prism importer produces — never demoted to Column (#675: a .pzfx
+  // round-trip used to lose 15 grouped tables in roth-reid2024-Figure4
+  // alone). Only when every group holds exactly the format's width: a
+  // group of any other width is malformed, and falls through to the Column
+  // branch below instead of being mislabelled as summaries.
+  const groupedSummaryFormat: SummaryFormat | undefined =
+    tableType === "TwoWay" ? GROUPED_SUMMARY_YFORMAT[yFormat] : undefined;
+  const isGroupedSummary =
+    groupedSummaryFormat !== undefined &&
+    yColumns.length > 0 &&
+    yColumns.every((y) => y.subcolumns.length === summaryFormatDef(groupedSummaryFormat).subcolumns.length);
   if (tableType === "OneWay" || tableType === "PartsOfWhole" || tableType === "Contingency") {
     // A Parts-of-Whole table keeps its type (seq 197): its rows are
     // mutually exclusive categories and its columns data sets — importing it
@@ -557,6 +600,29 @@ function importTable(table: XmlNode, issues: PzfxIssue[], groupingSeparators: bo
       while (subs.length < reps) subs.push(emptySubcolumn());
       subs.forEach((sub, i) => pushColumn(`${group}:Y${i + 1}`, sub));
     });
+  } else if (tableType === "TwoWay" && isGroupedSummary) {
+    // A grouped summary table: the groups are the Y columns and the
+    // subcolumns are the format's labels ("Group:Mean", "Group:SD",
+    // "Group:N") — the same column names the .prism importer produces, so
+    // the .pzfx writer reads them back as the same format (shapeOf in
+    // src/lib/pzfx-write.ts matches these labels). The summaryFormat is
+    // recorded, so the replicate-needing tests stay gated (summaryFormatOf
+    // / summaryTableProblem) and the means are never analysed as raw
+    // replicates — the safety the old Column demotion was for, kept
+    // without losing the grouping. The group name is colon-sanitized the
+    // same way as the replicates branch above.
+    titerType = "grouped";
+    const labels = summaryFormatDef(groupedSummaryFormat!).subcolumns;
+    groups = yColumns.length;
+    replicates = labels.length;
+    summaryFormat = groupedSummaryFormat;
+    yColumns.forEach((y) => {
+      const group = (y.title === "" ? "Group" : y.title).replace(/:/g, "-");
+      y.subcolumns.forEach((sub, i) => pushColumn(`${group}:${labels[i]}`, sub));
+    });
+    warnings.push(
+      `${displayName}: the values are summaries (${yFormat}), not raw replicates — don't run group comparisons on them as if they were.`,
+    );
   } else if (tableType === "TwoWay") {
     // Summary values (mean, SD, N…) — not raw replicates. Keep them, named, and
     // say so: running a group comparison on them as if they were replicates
@@ -658,6 +724,7 @@ function importTable(table: XmlNode, issues: PzfxIssue[], groupingSeparators: bo
       ...columns.map((c) => c.values[r] ?? null),
     ]),
     ...(groups !== undefined && replicates !== undefined ? { groups, replicates } : {}),
+    ...(summaryFormat !== undefined ? { summaryFormat } : {}),
     // The table's error format, from its YFormat: a summary table's error
     // subcolumns are SD (SDN/SD) or SEM (SEN/SE); a replicates table carries
     // no entered error values, so it records none (reads as SEM).

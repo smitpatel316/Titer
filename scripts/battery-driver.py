@@ -317,7 +317,7 @@ APPLICABLE = {
     "normalize": ["column", "xy", "grouped"],
     "transpose": ["column", "xy", "grouped"],
     "prune-rows": ["column", "xy", "grouped"],
-    "fraction-of-total": ["column", "grouped"],
+    "fraction-of-total": ["column", "grouped", "parts-of-whole"],  # #676: the app offers it on Parts of Whole (its home analysis), so the pie-chart tables' plan variant applies there
     "row-means-totals": ["column", "grouped"],
     "smooth-differentiate-integrate": ["xy"],
     "plot-function": ["xy"],
