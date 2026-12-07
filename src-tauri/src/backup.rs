@@ -141,6 +141,25 @@ fn entry_from_meta(dir: &Path, key: &str, meta: &BackupMeta) -> BackupEntry {
     }
 }
 
+/// True when `name` is a leftover temp from this module's own `write_atomic`:
+/// `<16-hex key>.hlx.tmp-<pid>-<counter>` (or the `.json` sidecar's temp) —
+/// the exact shape `crate::unique_tmp_path` produces. Anything else that
+/// merely contains `.tmp-` is an unrelated file and is never pruned.
+fn is_managed_temp_name(name: &str) -> bool {
+    let Some((base, suffix)) = name.split_once(".tmp-") else { return false };
+    let Some(key) = base.strip_suffix(".hlx").or_else(|| base.strip_suffix(".json")) else {
+        return false;
+    };
+    if !is_valid_key(key) {
+        return false;
+    }
+    let Some((pid, counter)) = suffix.split_once('-') else { return false };
+    !pid.is_empty()
+        && pid.bytes().all(|b| b.is_ascii_digit())
+        && !counter.is_empty()
+        && counter.bytes().all(|b| b.is_ascii_digit())
+}
+
 /// Drops what can no longer be offered: snapshots older than 4 days (with
 /// their sidecars), and snapshot files with no sidecar — a crash between
 /// the snapshot write and the sidecar write leaves an incomplete pair, and
@@ -159,7 +178,7 @@ fn prune_backups(dir: &Path, now: u64) {
                 if is_valid_key(stem) && !meta_path(dir, stem).exists() {
                     let _ = fs::remove_file(entry.path());
                 }
-            } else if name.contains(".tmp-") {
+            } else if is_managed_temp_name(&name) {
                 // A leftover temp from a crashed `write_atomic`: the
                 // unique temp name (`<name>.tmp-<pid>-<n>`) is never
                 // reused, so nothing will ever rename it into place.
@@ -509,6 +528,44 @@ mod tests {
         let survived = ordinary_file.is_file();
         cleanup(&data);
         assert!(survived);
+    }
+
+    #[test]
+    fn managed_temp_name_matches_only_this_modules_temps() {
+        let key = backup_key("file:/Temp.hlx");
+        assert!(is_managed_temp_name(&format!("{key}.hlx.tmp-12345-0")), "a snapshot temp is managed");
+        assert!(is_managed_temp_name(&format!("{key}.json.tmp-12345-7")), "a sidecar temp is managed");
+        assert!(!is_managed_temp_name("manually-saved-project.hlx.tmp-12345-0"), "an ordinary .hlx temp is not managed");
+        assert!(!is_managed_temp_name("field-notes.tmp-20261207.prism"), "a .tmp- date in an ordinary name is not a temp");
+        assert!(!is_managed_temp_name("notes.tmp-3"), "a bare .tmp- suffix is not a temp");
+        assert!(!is_managed_temp_name(&format!("{key}.hlx.tmp-abc-0")), "a non-numeric pid is not a temp");
+        assert!(!is_managed_temp_name(&format!("{key}.hlx.tmp-12345")), "a temp with no counter is not a temp");
+        assert!(!is_managed_temp_name(&format!("{key}.prism.tmp-12345-0")), "a non-backup extension is not a temp");
+    }
+
+    #[test]
+    fn prune_leaves_unrelated_files_that_merely_contain_tmp() {
+        let data = scratch_dir();
+        let dir = backups_dir(&data);
+        fs::create_dir_all(&dir).expect("backups dir");
+        // Ordinary files that merely contain ".tmp-" — the old prune
+        // deleted anything with that substring in its name.
+        let prism_file = dir.join("field-notes.tmp-20261207.prism");
+        fs::write(&prism_file, b"project").expect("write ordinary prism file");
+        let plain_file = dir.join("notes.tmp-3");
+        fs::write(&plain_file, b"notes").expect("write ordinary file");
+        // A genuine leftover temp from this module is still pruned.
+        let key = backup_key("file:/Crashed.hlx");
+        let stale_tmp = dir.join(format!("{key}.hlx.tmp-{}-0", std::process::id()));
+        fs::write(&stale_tmp, b"partial").expect("stale temp");
+        assert!(list_backups(&data).expect("list").is_empty());
+        let prism_survived = prism_file.is_file();
+        let plain_survived = plain_file.is_file();
+        let temp_pruned = !stale_tmp.exists();
+        cleanup(&data);
+        assert!(prism_survived, "pruning must not delete an ordinary .prism file that contains .tmp-");
+        assert!(plain_survived, "pruning must not delete an unrelated file that contains .tmp-");
+        assert!(temp_pruned, "a genuine leftover managed temp must still be pruned");
     }
 
     #[test]

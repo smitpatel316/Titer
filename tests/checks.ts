@@ -45340,6 +45340,14 @@ check("line-audit-backup: native backup operations coordinate writes and pruning
   ok(!source.includes("!is_valid_key(stem) || !meta_path"), "leave unrelated files out of pruning");
 });
 
+check("backup-659: pruning deletes only managed temp leftovers, never unrelated .tmp- files", () => {
+  const source = readFileSync("src-tauri/src/backup.rs", "utf8");
+  ok(!source.includes('name.contains(".tmp-")'), "pruning must not match any file merely containing .tmp-");
+  ok(source.includes("is_managed_temp_name(&name)"), "the prune temp branch must use the managed-temp gate");
+  ok(source.includes("fn is_managed_temp_name"), "the managed-temp gate must exist");
+  ok(source.includes('base.strip_suffix(".hlx").or_else(|| base.strip_suffix(".json"))'), "a managed temp belongs to a snapshot or its sidecar");
+});
+
 // Bug-sweep cycle 75: L5 hardened the directory sync, but backup
 // write_atomic and cloud write_cache_file wrote with a plain fs::write
 // and renamed without fsyncing the file bytes — a power cut after the
