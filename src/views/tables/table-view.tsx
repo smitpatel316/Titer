@@ -13,7 +13,7 @@ import {
   type VariableType,
 } from "../../store/types";
 import type { TableMove } from "../../store/references";
-import { useOutline, useProjectActions } from "../../store/use-project-store";
+import { useOutline, useProjectActions, useProjectStore } from "../../store/use-project-store";
 import { Row, Section, Stepper, WithInspector } from "../../components/inspector";
 import { Button, Checkbox, IconButton, Input, NumberInput, RadioList, Segmented, Select } from "../../ui/controls";
 import { useLayout } from "../../store/use-layout";
@@ -93,7 +93,15 @@ export function TableView({
   onChooseImportFile?: () => void;
 }) {
   const data = node.data!;
-  const { updateTable, setTableFrozen } = useProjectActions();
+  // #654 (2.0.31 tab-targeting): the manual refresh reads its source file
+  // asynchronously — capture the originating tab up front, and land the
+  // update in that tab only, skipping it when the table changed meanwhile
+  // (same guard as the auto-update path in `checkLinkedData`). The old
+  // `updateTable` wrote into whichever tab was active when the read
+  // returned, so a copy of the project in another tab — same table id —
+  // took the refresh instead.
+  const { updateTable, updateTableInTab, getTabState, setTableFrozen } = useProjectActions();
+  const { activeTabId } = useProjectStore();
   const update = (next: TableData, label: string, move?: TableMove) => {
     if (next !== data) updateTable(node.id, next, label, move);
   };
@@ -141,9 +149,17 @@ export function TableView({
   // and Update / Break Link beside it (the same actions as Edit ▸ Update
   // Linked Data / Break Link and the grid menu's).
   const refreshLink = async () => {
+    // #654 (2.0.31 tab-targeting): same binding as the grid's refresh
+    // below — capture the originating tab, write through updateTableInTab,
+    // skip when the table changed while the source read was in flight.
+    const tabId = activeTabId;
+    const before = data;
     try {
       const res = await refreshLinkedFromFile(data, node.tableType ?? "column");
-      if (res.changed) update(res.data, "Update Linked Data");
+      if (!res.changed) return;
+      const current = getTabState(tabId)?.nodes[node.id];
+      if (current?.data !== before) return;
+      updateTableInTab(tabId, node.id, res.data, "Update Linked Data");
     } catch (err) {
       await alert(
         "Couldn't Update Linked Data",

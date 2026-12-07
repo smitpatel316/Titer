@@ -8,7 +8,7 @@
 // cells, in the same frame.
 import * as React from "react";
 import { clamp, DEFAULT_GRAPH_OPTIONS, SAME_AS_FILL, type TableData, type TableType } from "../../store/types";
-import { useProjectActions } from "../../store/use-project-store";
+import { useProjectActions, useProjectStore } from "../../store/use-project-store";
 import { paletteOf } from "../../lib/palettes";
 import { pointStyleItems } from "../graphs/style-menus";
 import type { TableMove } from "../../store/references";
@@ -222,7 +222,8 @@ export function Grid({
   onChooseImportFile,
   locked,
 }: GridProps) {
-  const { get, stylePoints } = useProjectActions();
+  const { get, stylePoints, getTabState, updateTableInTab } = useProjectActions();
+  const { activeTabId } = useProjectStore();
   const update: GridProps["update"] = (next, label, move) => {
     if (!locked || LAYOUT_EDITS.has(label)) edit(next, label, move);
   };
@@ -611,10 +612,23 @@ export function Grid({
     }
   };
   const refreshLink = async () => {
+    // #654 (2.0.31 tab-targeting): the source read awaits — capture the
+    // originating tab up front, and land the update in that tab only,
+    // skipping it when the table changed meanwhile (same guard as the
+    // auto-update path in `checkLinkedData`). The old `update` wrote into
+    // whichever tab was active when the read returned, so a copy of the
+    // project in another tab — same table id — took the refresh instead.
+    // A computed-from-another table stays locked: `update` is a no-op
+    // there, so the targeted write is too.
+    const tabId = activeTabId;
+    const before = data;
     try {
       const res = await refreshLinkedFromFile(data, type);
       if (!res.changed) return;
-      update(res.data, "Update Linked Data");
+      if (locked) return;
+      const current = getTabState(tabId)?.nodes[id];
+      if (current?.data !== before) return;
+      updateTableInTab(tabId, id, res.data, "Update Linked Data");
       if (res.droppedColumns)
         await alert(
           "Some Values Weren't Updated",

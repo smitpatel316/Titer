@@ -1786,6 +1786,31 @@ check("file-action-sweep: a rename or move updates the initiating tab and its ba
   ok(relocate.includes("relocateProjectFile(tabId, target.path, filePath"), "pass the initiating tab through both entry points");
 });
 
+// 2.0.31 tab-targeting (#654 remainder): the auto-update path on open was
+// bound to its tab, but the manual refresh — Edit ▸ Update Linked Data, the
+// grid menu, the table's Update Now button — still wrote through the
+// active tab's updateTable after the source read returned, so a copy of
+// the project in another tab (same table id) took the refresh. Both manual
+// paths capture the originating tab and write through updateTableInTab,
+// skipping the update when the table changed while the read was in flight.
+check("file-action-sweep: a manual linked refresh lands in its originating tab", () => {
+  const view = readFileSync("src/views/tables/table-view.tsx", "utf8");
+  const grid = readFileSync("src/views/tables/grid.tsx", "utf8");
+  for (const [name, source, end] of [
+    ["table view", view, "const linkedBar"],
+    ["grid", grid, "const breakLink"],
+  ] as const) {
+    const refresh = source.slice(source.indexOf("const refreshLink = async"), source.indexOf(end));
+    ok(refresh.includes("const tabId = activeTabId"), `${name}: capture the initiating tab before reading`);
+    ok(
+      refresh.includes('updateTableInTab(tabId, '),
+      `${name}: write the refresh into the originating tab`,
+    );
+    ok(refresh.includes("current?.data !== before"), `${name}: skip the refresh when the table changed meanwhile`);
+    ok(!refresh.includes("update(res.data"), `${name}: never write the refresh through the active tab`);
+  }
+});
+
 // Bug-sweep cycle 75: move_file_cross_device copied straight onto the
 // destination with no existence check, so a file created at to_path
 // after move_file_blocking's top-level exists() check was silently

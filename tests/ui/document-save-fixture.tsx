@@ -1,3 +1,6 @@
+// The Tauri mock MUST load first (see tauri-internals-mock.ts): the app's
+// `native` module reads `isNative` once at load time.
+import { setTauriInvokeHandler } from "./tauri-internals-mock";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { serializeProjectFile } from "../../src/lib/project-file";
@@ -16,29 +19,49 @@ const savedFile = () => serializeProjectFile({
   projectName: "Saved Alpha",
 });
 
-Object.defineProperty(window, "__TAURI_INTERNALS__", {
-  value: {
-    invoke: (command: string, args: Uint8Array) => {
-      if (command === "plugin:dialog|save") {
-        return new Promise<string>((resolve) => {
-          reportPending({ label: "Choosing save path", finish: () => resolve("/example/saved.hlx") });
-        });
-      }
-      if (command === "read_text") {
-        if (++reads === 1) return Promise.resolve(savedFile());
-        return new Promise<string>((resolve) => {
-          reportPending({ label: "Reading Alpha", finish: () => resolve(savedFile()) });
-        });
-      }
-      if (command === "write_file") {
-        const text = new TextDecoder().decode(args);
-        return new Promise<void>((resolve) => {
-          reportPending({ label: text.includes("Alpha") ? "Writing Alpha" : "Writing Beta", finish: resolve });
-        });
-      }
-      return Promise.reject(new Error(`Unexpected native command: ${command}`));
-    },
-  },
+setTauriInvokeHandler((command: string, args?: unknown) => {
+  if (command === "plugin:dialog|save") {
+    return new Promise<string>((resolve) => {
+      reportPending({ label: "Choosing save path", finish: () => resolve("/example/saved.hlx") });
+    });
+  }
+  if (command === "plugin:dialog|open") {
+    return new Promise<string>((resolve) => {
+      reportPending({ label: "Choosing move folder", finish: () => resolve("/example/moved") });
+    });
+  }
+  if (command === "plugin:dialog|message") {
+    // The Revert confirm's OK button reads "Revert"; alerts ignore the answer.
+    return Promise.resolve("Revert");
+  }
+  if (command === "plugin:app|version") return Promise.resolve("2.0.30");
+  if (command === "plugin:event|listen") return Promise.resolve(1);
+  if (command === "plugin:event|unlisten") return Promise.resolve(undefined);
+  // Mount-time bookkeeping with no fixture-visible effect.
+  if (command === "set_recent_documents") return Promise.resolve(undefined);
+  if (command === "set_document") return Promise.resolve(undefined);
+  if (command === "take_opening") return Promise.resolve(null);
+  if (command === "plugin:window|is_focused") return Promise.resolve(true);
+  if (command === "move_file") {
+    return new Promise<void>((resolve) => {
+      reportPending({ label: "Moving Alpha", finish: resolve });
+    });
+  }
+  if (command === "backup_status") return Promise.resolve(null);
+  if (command === "backup_write") return Promise.resolve({ key: "backup" });
+  if (command === "read_text") {
+    if (++reads === 1) return Promise.resolve(savedFile());
+    return new Promise<string>((resolve) => {
+      reportPending({ label: "Reading Alpha", finish: () => resolve(savedFile()) });
+    });
+  }
+  if (command === "write_file") {
+    const text = new TextDecoder().decode(args as Uint8Array);
+    return new Promise<void>((resolve) => {
+      reportPending({ label: text.includes("Alpha") ? "Writing Alpha" : "Writing Beta", finish: resolve });
+    });
+  }
+  return Promise.reject(new Error(`Unexpected native command: ${command}`));
 });
 
 const project = (name: string) => ({
@@ -66,7 +89,7 @@ function SaveFixture() {
       <button onClick={setup}>Set up projects</button>
       {store.tabs.map((tab) => (
         <button key={tab.id} onClick={() => store.activateTab(tab.id)}>
-          Open {store.getTabState(tab.id)?.projectName ?? "tab"}
+          Open {tab.title}
         </button>
       ))}
       <p>{store.projectName} | {store.filePath} | {store.isDirty ? "edited" : "clean"}</p>
@@ -78,6 +101,12 @@ function SaveFixture() {
       </button>
       <button onClick={() => void document.revertToSaved().then(() => setResult("Revert complete"))}>
         Revert to Saved
+      </button>
+      <button onClick={() => void document.moveProject().then((ok) => setResult(ok ? "Move complete" : "Move failed"))}>
+        Move To
+      </button>
+      <button onClick={() => void document.renameProject("Alpha2").then((ok) => setResult(ok ? "Rename complete" : "Rename failed"))}>
+        Rename
       </button>
       {pending && (
         <button onClick={() => { setPending(null); pending.finish(); }}>{pending.label}</button>

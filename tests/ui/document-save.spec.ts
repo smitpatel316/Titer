@@ -50,3 +50,26 @@ test("Save a Copy writes the originating project without modifying either tab", 
   await page.getByRole("button", { name: "Open Alpha" }).click();
   await expect(page.getByText("Alpha | /example/Alpha.hlx | edited")).toBeVisible();
 });
+
+test("Move To retargets only its originating tab", async ({ page }) => {
+  await page.getByRole("button", { name: "Move To" }).click();
+  await page.getByRole("button", { name: "Open Beta" }).click();
+  await page.getByRole("button", { name: "Choosing move folder" }).click();
+  await expect(page.getByRole("button", { name: "Moving Alpha" })).toBeVisible();
+  await page.getByRole("button", { name: "Moving Alpha" }).click();
+  await expect(page.getByText("Move complete")).toBeVisible();
+  await expect(page.getByText("Beta | /example/Beta.hlx | edited")).toBeVisible();
+  await page.getByRole("button", { name: "Open Alpha" }).click();
+  await expect(page.getByText("Alpha | /example/moved/Alpha.hlx | edited")).toBeVisible();
+});
+
+test("Rename retargets only its originating tab", async ({ page }) => {
+  await page.getByRole("button", { name: "Rename" }).click();
+  await page.getByRole("button", { name: "Open Beta" }).click();
+  await expect(page.getByRole("button", { name: "Moving Alpha" })).toBeVisible();
+  await page.getByRole("button", { name: "Moving Alpha" }).click();
+  await expect(page.getByText("Rename complete")).toBeVisible();
+  await expect(page.getByText("Beta | /example/Beta.hlx | edited")).toBeVisible();
+  await page.getByRole("button", { name: "Open Alpha" }).click();
+  await expect(page.getByText("Alpha | /example/Alpha2.hlx | edited")).toBeVisible();
+});
