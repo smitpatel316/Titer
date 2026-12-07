@@ -48,6 +48,14 @@ jobs:
       # both, matching Hatch (lxml) + Mac (xmllint).
       - name: Install XSD validators for pzfx-write (W6)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq python3-lxml libxml2-utils
+      # Probe: print exactly which validator the suite will see, so a
+      # W6 failure is diagnosable from the log (lxml import, libxml2
+      # version, and a direct validate run on one fixture).
+      - name: Probe XSD validator for pzfx-write (W6)
+        run: |
+          python3 --version
+          python3 -c "from lxml import etree; print('lxml', etree.LXML_VERSION, 'libxml2', etree.LIBXML_COMPILED_VERSION)"
+          python3 tests/validate-pzfx.py tests/testdata/Prism8XMLSchema-stripped.xsd < tests/testdata/column.pzfx || echo "probe-validate rc=$?"
       - run: npm test
 
   build:
