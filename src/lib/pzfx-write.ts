@@ -25,7 +25,9 @@
 //   column     → OneWay, one YColumn per dataset (replicates regrouped from
 //                 `T_1…T_n` names; summary suffixes → summary YFormats)
 //   grouped    → TwoWay, one YColumn per group (replicates; summaries keep
-//                 their YFormat and read back as Column — warned, not hidden)
+//                 their YFormat and read back as Grouped summary tables —
+//                 the importer maps a summary YFormat back to its
+//                 summaryFormat, #675)
 //   xy         → XY, X + Y datasets (X error as a second X subcolumn,
 //                 date X via XAdvancedColumn)
 //   survival   → Survival, X = time, one YColumn per group
@@ -443,7 +445,7 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
           replicates = undefined;
           issues.push({
             severity: "warning",
-            message: `${partDisplayName} is a grouped summary table; .pzfx stores it as TwoWay with YFormat ${part.label}, which Titer reads back as a Column table — the values are identical, only the table type changes.`,
+            message: `${partDisplayName} is a grouped summary table; .pzfx stores it as TwoWay with YFormat ${part.label}, which Titer reads back as a Grouped summary table — the values and the table type are preserved.`,
           });
         } else {
           yFormat = "replicates";

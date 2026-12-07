@@ -27,10 +27,16 @@ export type SummaryFormat =
   | "mean-upper-lower";
 
 /** One format: its label for the Groups panel, its sub-column headers in
- *  order, and the `.prism` dataFormat the writer emits for it
- *  (see src/lib/prism-write.ts — `y_high_low` shares the importer's column
- *  names with `y_plus_minus`, so the writer emits `y_plus_minus` for both,
- *  as it already does for the `_MEAN/_PLUSERROR/_MINUSERROR` suffixes). */
+ *  order, and the `.prism` dataFormat the writer emits for it. y_high_low
+ *  and y_plus_minus share the importer's non-grouped column names
+ *  (_MEAN/_PLUSERROR/_MINUSERROR), but they are DISTINCT formats for
+ *  grouped tables — the importer maps y_high_low to mean-upper-lower and
+ *  y_plus_minus to mean-plus-minus — so the writer must emit y_high_low
+ *  for mean-upper-lower, or a .prism round-trip relabels it
+ *  mean-plus-minus (#675: BackTransformedMeans* in
+ *  roth-reid2024-Figure4). Real Prism files declare y_high_low for this
+ *  shape (that file's own dataFormat), so the emission is verified, not
+ *  guessed. */
 export interface SummaryFormatDef {
   value: SummaryFormat;
   label: string;
@@ -60,7 +66,7 @@ export const SUMMARY_FORMATS: SummaryFormatDef[] = [
     label: "Mean, upper limit, lower limit",
     subcolumns: ["Mean", "Upper limit", "Lower limit"],
     errorKind: "upper-lower",
-    dataFormat: "y_plus_minus",
+    dataFormat: "y_high_low",
   },
 ];
 

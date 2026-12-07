@@ -2920,6 +2920,15 @@
     "syn-contingency-b.pzfx"
    ],
    "total_files": 4
+  },
+  "fraction-of-total": {
+   "real": [
+    "pypzfx-parts_of_whole.pzfx",
+    "roth-reid2024-Figure3.prism",
+    "roth-reid2024-Figure5.pzfx"
+   ],
+   "synthetic": [],
+   "total_files": 3
   }
  }
 }
