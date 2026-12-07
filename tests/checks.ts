@@ -10577,6 +10577,35 @@ check("sweep 85: a table of summaries graphs its typed SD/SEM, not a blank graph
   );
 });
 
+check("sweep 88: the nested Groups panel offers no sub-column format to pick on a table of summaries", () => {
+  // Sweep 85 guarded the grouped and XY Sub-column format Selects but
+  // missed the nested one (same panel, same bug class): a nested table of
+  // summaries — reachable via a .hlx file whose loader keeps both
+  // `subgroups` and `summary` — would let the format be picked while
+  // `summary` stays set, leaving collapsed columns that can't satisfy it
+  // (a graph that draws nothing). The sweep-85 regex only matches the
+  // FIRST guarded Select, so it is blind to this one: pin the nested
+  // site itself — the first "Sub-column format" label in the file, in
+  // the nested branch — inside its own `!data.summary` guard.
+  const tableView = readFileSync("src/views/tables/table-view.tsx", "utf8");
+  const labels = [...tableView.matchAll(/Sub-column format/g)].map((m) => m.index!);
+  strictEqual(labels.length, 3, "expected three Sub-column format Selects (nested, grouped, XY)");
+  // The nested Select is the first label in the file; the `!data.summary`
+  // guard opening after its Section must open before it.
+  const first = labels[0]!;
+  const before = tableView.slice(0, first);
+  const guard = before.lastIndexOf("{!data.summary && (");
+  const section = before.lastIndexOf("<Section");
+  ok(guard > section, "the nested Sub-column format Select must sit inside a !data.summary guard");
+  // And all three Selects are guarded, not just the first two the
+  // sweep-85 regex could see.
+  strictEqual(
+    (tableView.match(/\{!data\.summary && \(/g) ?? []).length,
+    3,
+    "expected three !data.summary guards, one per Sub-column format Select",
+  );
+});
+
 check("sweep 85: summary descriptive statistics show N/Mean/SD/SEM and the 95% CI — no empty Sum row", () => {
   // What `summaryDescriptives` returns for a table of summaries: the mean,
   // SD, SEM and N as typed, the 95% CI — and no Sum, no median.
