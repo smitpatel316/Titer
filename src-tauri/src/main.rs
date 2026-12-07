@@ -1454,7 +1454,7 @@ async fn copy_png_to_clipboard(png_path: String) -> Result<(), String> {
 
 #[cfg(target_os = "macos")]
 fn copy_png_to_clipboard_blocking(png_path: &str) -> Result<(), String> {
-    use std::io::Write;
+    use std::io::{Read, Write};
     // The PNG is one this app wrote to its own temp dir
     // (canonicalize_in_temp_dir resolves symlinks and confines it under
     // temp_dir) — a compromised page can't point the clipboard at, or
@@ -1468,7 +1468,13 @@ fn copy_png_to_clipboard_blocking(png_path: &str) -> Result<(), String> {
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let script_path = std::env::temp_dir().join(format!("titer-clipboard-{stamp}.applescript"));
-    let out = (|| -> Result<std::process::Output, String> {
+    let error_path = std::env::temp_dir().join(format!("titer-clipboard-{stamp}.stderr"));
+    // Seq 553: wait for osascript's process status, not for its pipes
+    // to close — see run_keynote_script. Command::output() waits for
+    // stdout/stderr pipe EOF, which never comes while a child osascript
+    // starts keeps an inherited descriptor open, so the invoke never
+    // resolves and the copy job wedges "running" after osascript exits.
+    let outcome = (|| -> Result<(), String> {
         let mut script_file = std::fs::File::create(&script_path)
             .map_err(|e| format!("Couldn't write the clipboard script: {e}"))?;
         script_file
@@ -1476,19 +1482,36 @@ fn copy_png_to_clipboard_blocking(png_path: &str) -> Result<(), String> {
             .and_then(|()| script_file.sync_all())
             .map_err(|e| format!("Couldn't write the clipboard script: {e}"))?;
         drop(script_file);
-        std::process::Command::new("osascript")
+        let error_file = fs::File::create_new(&error_path)
+            .map_err(|error| format!("Couldn't create the clipboard diagnostic file: {error}"))?;
+        let status = std::process::Command::new("osascript")
             .arg(&script_path)
-            .output()
-            .map_err(|e| format!("Couldn't run osascript: {e}"))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(error_file)
+            .status();
+        let mut detail = Vec::new();
+        if status.as_ref().is_ok_and(|status| !status.success()) {
+            if let Ok(file) = fs::File::open(&error_path) {
+                let _ = file.take(8 * 1024).read_to_end(&mut detail);
+            }
+        }
+        let _ = fs::remove_file(&error_path);
+        let status = status.map_err(|e| format!("Couldn't run osascript: {e}"))?;
+        if status.success() {
+            return Ok(());
+        }
+        let detail = String::from_utf8_lossy(&detail);
+        let detail = detail.trim();
+        if detail.is_empty() {
+            Err(format!("Couldn't put the image on the clipboard ({status})."))
+        } else {
+            Err(format!("Couldn't put the image on the clipboard: {detail}"))
+        }
     })();
     let _ = std::fs::remove_file(&script_path);
     let _ = std::fs::remove_file(&png_path);
-    let out = out?;
-    if !out.status.success() {
-        let detail = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("Couldn't put the image on the clipboard: {}", detail.trim()));
-    }
-    Ok(())
+    outcome
 }
 
 /// Copy a vector PDF plus its PNG fallback to the system clipboard
@@ -1679,7 +1702,7 @@ async fn copy_table_to_clipboard(tsv_path: String, html_path: String) -> Result<
 
 #[cfg(target_os = "macos")]
 fn copy_table_to_clipboard_blocking(tsv_path: &str, html_path: &str) -> Result<(), String> {
-    use std::io::Write;
+    use std::io::{Read, Write};
     // Both files are ones this app wrote to its own temp dir
     // (canonicalize_in_temp_dir resolves symlinks and confines them
     // under temp_dir) — a compromised page can't point the clipboard at,
@@ -1694,7 +1717,13 @@ fn copy_table_to_clipboard_blocking(tsv_path: &str, html_path: &str) -> Result<(
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let script_path = std::env::temp_dir().join(format!("titer-clipboard-table-{stamp}.js"));
-    let out = (|| -> Result<std::process::Output, String> {
+    let error_path = std::env::temp_dir().join(format!("titer-clipboard-table-{stamp}.stderr"));
+    // Seq 553: wait for osascript's process status, not for its pipes
+    // to close — see run_keynote_script. Command::output() waits for
+    // stdout/stderr pipe EOF, which never comes while a child osascript
+    // starts keeps an inherited descriptor open, so the invoke never
+    // resolves and the copy job wedges "running" after osascript exits.
+    let outcome = (|| -> Result<(), String> {
         let mut script_file = std::fs::File::create(&script_path)
             .map_err(|e| format!("Couldn't write the clipboard script: {e}"))?;
         script_file
@@ -1702,22 +1731,39 @@ fn copy_table_to_clipboard_blocking(tsv_path: &str, html_path: &str) -> Result<(
             .and_then(|()| script_file.sync_all())
             .map_err(|e| format!("Couldn't write the clipboard script: {e}"))?;
         drop(script_file);
-        std::process::Command::new("osascript")
+        let error_file = fs::File::create_new(&error_path)
+            .map_err(|error| format!("Couldn't create the clipboard diagnostic file: {error}"))?;
+        let status = std::process::Command::new("osascript")
             .arg("-l")
             .arg("JavaScript")
             .arg(&script_path)
-            .output()
-            .map_err(|e| format!("Couldn't run osascript: {e}"))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(error_file)
+            .status();
+        let mut detail = Vec::new();
+        if status.as_ref().is_ok_and(|status| !status.success()) {
+            if let Ok(file) = fs::File::open(&error_path) {
+                let _ = file.take(8 * 1024).read_to_end(&mut detail);
+            }
+        }
+        let _ = fs::remove_file(&error_path);
+        let status = status.map_err(|e| format!("Couldn't run osascript: {e}"))?;
+        if status.success() {
+            return Ok(());
+        }
+        let detail = String::from_utf8_lossy(&detail);
+        let detail = detail.trim();
+        if detail.is_empty() {
+            Err(format!("Couldn't put the table on the clipboard ({status})."))
+        } else {
+            Err(format!("Couldn't put the table on the clipboard: {detail}"))
+        }
     })();
     let _ = std::fs::remove_file(&script_path);
     let _ = std::fs::remove_file(&tsv_path);
     let _ = std::fs::remove_file(&html_path);
-    let out = out?;
-    if !out.status.success() {
-        let detail = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("Couldn't put the table on the clipboard: {}", detail.trim()));
-    }
-    Ok(())
+    outcome
 }
 
 /// The clipboard's text, HTML and internal-payload forms, for Paste Special

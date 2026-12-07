@@ -26151,6 +26151,50 @@ check("seq 553: the Keynote handoff waits for osascript to exit, not for its pip
   strictEqual(calls, 2, `both send_to_keynote paths must use run_keynote_script, found ${calls}`);
 });
 
+// Seq 553 (remainder): the same wedge lived on in the two job-backed
+// clipboard handoffs. A copy-graph-image job writes its PNG via
+// copyPngToClipboard and a copy-table job via copyTableToClipboard, and
+// both Rust sides used Command::output() — so a copy job whose osascript
+// had exited wedged "running" exactly like the Keynote export did, and
+// blocked the serial drain behind it. Both blocking fns must wait for
+// osascript's process status instead, with stdin/stdout nulled and
+// stderr to a file, like run_keynote_script. (copy_pdf_to_clipboard is
+// GUI-only — no job record to wedge — so it stays out of this pin; the
+// same fix applies if it ever gains a job path.)
+check("seq 553: the clipboard copy jobs wait for osascript to exit, not for its pipes to close", () => {
+  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  const exportTs = readFileSync("src/store/mcp-export.ts", "utf8");
+  const nativeTs = readFileSync("src/native.ts", "utf8");
+  // The jobs reach these Rust fns: the copy jobs' default clipboard IO
+  // writes the PNG / table through the native handoffs below.
+  ok(
+    exportTs.includes("writePng: (bytes) => copyPngToClipboard(bytes)"),
+    "the copy-graph-image job must write its PNG via copyPngToClipboard",
+  );
+  ok(
+    exportTs.includes("writeTable: (tsv, html) => copyTableToClipboard(tsv, html)"),
+    "the copy-table job must write its table via copyTableToClipboard",
+  );
+  ok(
+    nativeTs.includes('invoke<void>("copy_png_to_clipboard"'),
+    "copyPngToClipboard must invoke the copy_png_to_clipboard command",
+  );
+  ok(
+    nativeTs.includes('invoke<void>("copy_table_to_clipboard"'),
+    "copyTableToClipboard must invoke the copy_table_to_clipboard command",
+  );
+  for (const fnName of ["copy_png_to_clipboard_blocking", "copy_table_to_clipboard_blocking"]) {
+    const fnAt = mainRs.indexOf(`fn ${fnName}(`);
+    ok(fnAt !== -1, `main.rs must define ${fnName}`);
+    const body = mainRs.slice(fnAt, mainRs.indexOf("\n}\n", fnAt));
+    ok(body.length > 0, `${fnName} must have a body to inspect`);
+    ok(body.includes(".status()"), `${fnName} must wait with .status()`);
+    ok(!body.includes(".output()"), `${fnName} must not use .output()`);
+    ok(body.includes("Stdio::null()"), `${fnName} must null osascript's stdin/stdout, not pipe them`);
+    ok(body.includes("stderr(error_file)"), `${fnName} must send osascript's stderr to a file, not a pipe`);
+  }
+});
+
 // Seq 551 (P0 velocity): scoped gates, Cargo fail-fast, a shared build claim,
 // and local test caching — the four pieces, each pinned to the script that
 // provides it, so a future edit dropping one fails here instead of silently
