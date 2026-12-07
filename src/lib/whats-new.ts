@@ -38,6 +38,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.28",
+    title: "Titer 2.0.28 — Maintenance release: bug sweep clean, no user-visible changes",
+    items: [
+      "Bug sweep clean: the latest code-reading sweep found no confirmed bugs, so this release ships no user-visible changes.",
+      "Prism 11 parity stays 452 of 470 — this release changes no parity counts.",
+    ],
+  },
+  {
     version: "2.0.27",
     title: "Titer 2.0.27 — Sweep 88 fix: nested Groups panel sub-column format guard",
     items: [
