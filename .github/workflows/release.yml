@@ -48,11 +48,19 @@ jobs:
       # both, matching Hatch (lxml) + Mac (xmllint).
       - name: Install XSD validators for pzfx-write (W6)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq python3-lxml libxml2-utils
-      # Probe: print exactly which validator the suite will see, so a
-      # W6 failure is diagnosable from the log (lxml import, libxml2
-      # version, and a direct validate run on one fixture).
-      - name: Probe XSD validator for pzfx-write (W6)
+      # The runner image's default python3 is 3.14 with lxml 6 /
+      # libxml2 2.15, whose stricter parser refuses this XSD
+      # (non-deterministic content model, complexType 'd'). The apt
+      # python3-lxml above lands on the SYSTEM python3.12, which has
+      # lxml 5.2.1 + libxml2 2.9.14 — the exact Hatch config the gate
+      # verifies with. Shim python3 to 3.12 for the rest of the job
+      # (GITHUB_PATH persists it to npm test), then probe the validator.
+      - name: Use system python3.12 + probe XSD validator (pzfx W6)
         run: |
+          mkdir -p "$HOME/.local/bin"
+          ln -sf /usr/bin/python3.12 "$HOME/.local/bin/python3"
+          export PATH="$HOME/.local/bin:$PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           python3 --version
           python3 -c "from lxml import etree; print('lxml', etree.LXML_VERSION, 'libxml2', etree.LIBXML_COMPILED_VERSION)"
           python3 tests/validate-pzfx.py tests/testdata/Prism8XMLSchema-stripped.xsd < tests/testdata/column.pzfx || echo "probe-validate rc=$?"
