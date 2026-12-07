@@ -535,8 +535,14 @@ mod tests {
         let key = backup_key("file:/Temp.hlx");
         assert!(is_managed_temp_name(&format!("{key}.hlx.tmp-12345-0")), "a snapshot temp is managed");
         assert!(is_managed_temp_name(&format!("{key}.json.tmp-12345-7")), "a sidecar temp is managed");
-        assert!(!is_managed_temp_name("manually-saved-project.hlx.tmp-12345-0"), "an ordinary .hlx temp is not managed");
-        assert!(!is_managed_temp_name("field-notes.tmp-20261207.prism"), "a .tmp- date in an ordinary name is not a temp");
+        assert!(
+            !is_managed_temp_name("manually-saved-project.hlx.tmp-12345-0"),
+            "an ordinary .hlx temp is not managed"
+        );
+        assert!(
+            !is_managed_temp_name("field-notes.tmp-20261207.prism"),
+            "a .tmp- date in an ordinary name is not a temp"
+        );
         assert!(!is_managed_temp_name("notes.tmp-3"), "a bare .tmp- suffix is not a temp");
         assert!(!is_managed_temp_name(&format!("{key}.hlx.tmp-abc-0")), "a non-numeric pid is not a temp");
         assert!(!is_managed_temp_name(&format!("{key}.hlx.tmp-12345")), "a temp with no counter is not a temp");
