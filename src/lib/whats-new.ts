@@ -38,6 +38,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.27",
+    title: "Titer 2.0.27 — Sweep 88 fix: nested Groups panel sub-column format guard",
+    items: [
+      "Tables fix: on a table of summaries, the nested Groups panel no longer offers a sub-column format to pick — the format Select is guarded the same way the grouped and XY panels already were.",
+      "Prism 11 parity stays 452 of 470 — this release changes no parity counts.",
+    ],
+  },
+  {
     version: "2.0.26",
     title: "Titer 2.0.26 — Sweep 85 fixes: AI Chat, export, guidance, and graphs",
     items: [

@@ -1015,22 +1015,32 @@ function GroupsPanel({
           pinned to it (min = max = its width, so both buttons disable) —
           and narrowing to a shorter format asks first when a sub-column
           past its width holds values. */}
-        <div className="flex items-center justify-between">
-          <span className="text-small text-secondary">Sub-column format</span>
-          <Select
-            value={format}
-            onChange={(f) => void changeFormat(f)}
-            options={SUMMARY_FORMATS.map((f) => ({ value: f.value, label: f.label }))}
-          />
-        </div>
-        <Stepper
-          label="Replicates"
-          value={replicates}
-          min={format === "replicates" ? GROUPED_LIMITS.nested.replicates.min : formatWidth}
-          max={format === "replicates" ? GROUPED_LIMITS.nested.replicates.max : formatWidth}
-          step={1}
-          onChange={(r) => void renest(groups, subgroups, r)}
-        />
+        {/* As on a grouped table: a table of summaries has no sub-column
+          format to pick — its Mean/SD/N columns ARE its format, and picking
+          another would leave `summary` set with a format its collapsed
+          columns can't satisfy (a graph that draws nothing). (Sweep-88:
+          the sweep-85 guard covered the grouped and XY Selects but missed
+          this nested one.) */}
+        {!data.summary && (
+          <>
+            <div className="flex items-center justify-between">
+              <span className="text-small text-secondary">Sub-column format</span>
+              <Select
+                value={format}
+                onChange={(f) => void changeFormat(f)}
+                options={SUMMARY_FORMATS.map((f) => ({ value: f.value, label: f.label }))}
+              />
+            </div>
+            <Stepper
+              label="Replicates"
+              value={replicates}
+              min={format === "replicates" ? GROUPED_LIMITS.nested.replicates.min : formatWidth}
+              max={format === "replicates" ? GROUPED_LIMITS.nested.replicates.max : formatWidth}
+              step={1}
+              onChange={(r) => void renest(groups, subgroups, r)}
+            />
+          </>
+        )}
       </Section>
     );
   }
