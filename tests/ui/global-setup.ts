@@ -27,6 +27,13 @@ export default async function globalSetup(config: FullConfig) {
     );
     // eslint-disable-next-line no-console
     console.log("globalSetup: Vite server warmed (gallery thumbnail painted).");
+    // Same for the grid-a11y fixture (#604): its TableView module graph
+    // (store + table-view + grid) is a second cold transform, and under
+    // full-suite load it outran the spec's grid poll the same way.
+    await page.goto(`${baseURL}/tests/ui/grid-a11y.html`);
+    await page.waitForFunction(() => document.querySelector('[role="grid"]') !== null, { timeout: 120000 });
+    // eslint-disable-next-line no-console
+    console.log("globalSetup: Vite server warmed (grid-a11y grid rendered).");
   } catch (err) {
     // eslint-disable-next-line no-console
     console.warn(

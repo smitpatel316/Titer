@@ -40,4 +40,12 @@ function setWindowlessMenuBar() {
   const local = recents.filter((e): e is Extract<RecentEntry, { kind: "local" }> => e.kind === "local");
   void setMenuBar([{ text: "File", items: projectItems(local, forgetRecent, () => keepRecents([])) }], [], false);
 }
+// The windowless menu is installed at startup too, not only when the last
+// project window closes: "no-windows" fires only on a destroy transition,
+// never at launch, so without this the app shows Tauri's default menu
+// from launch until the first project window opens — with no
+// "Check for Updates…" anywhere, and no manual re-trigger around the
+// launch-check throttle (2.0.32, missing menu item). A project window
+// that opens replaces this bar with its own when it gains focus.
+setWindowlessMenuBar();
 onNoWindows(setWindowlessMenuBar);

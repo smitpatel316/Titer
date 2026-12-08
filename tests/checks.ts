@@ -1188,6 +1188,33 @@ check("paste-439: Paste Special reads the clipboard natively, not via the webvie
   );
 });
 
+// ── Grid accessibility (#604) ─────────────────────────────────────────────
+// Observed in the 2.0.10 browser preview: an empty XY table's Title, X, Y1
+// and remaining headers appear as generic text, and the editable sheet
+// exposes no grid or table role, no column headers, and no grid cells — a
+// screen reader sees a flat pile of divs. The shared virtualized grid must
+// expose itself as a grid (with its row/column counts, so the virtualized
+// rows beyond the viewport are still announced as existing), its headers
+// as column headers, its row numbers as row headers, every rendered cell
+// as a grid cell with its row/column position, and the active cell (the one
+// the keyboard moves and types into) via aria-activedescendant, so arrow
+// keys and PageUp/PageDown across virtualization boundaries keep the
+// screen reader on the cell that actually has the focus.
+check("grid-a11y-604: data grid exposes grid role, headers, cells and active cell to screen readers", () => {
+  const grid = readFileSync("src/views/tables/grid.tsx", "utf8");
+  ok(grid.includes('role="grid"'), "the grid container must carry role=grid");
+  ok(grid.includes("aria-rowcount"), "the grid must announce its total row count (aria-rowcount)");
+  ok(grid.includes("aria-colcount"), "the grid must announce its total column count (aria-colcount)");
+  ok(grid.includes('role="columnheader"'), "column headers must carry role=columnheader");
+  ok(grid.includes('role="rowheader"'), "row numbers must carry role=rowheader");
+  ok(grid.includes('role="row"'), "grid rows must carry role=row");
+  ok(grid.includes('role="gridcell"'), "data cells must carry role=gridcell");
+  ok(grid.includes("aria-rowindex"), "rows and cells must announce their row position (aria-rowindex)");
+  ok(grid.includes("aria-colindex"), "headers and cells must announce their column position (aria-colindex)");
+  ok(grid.includes("aria-activedescendant"), "the grid must expose its active cell via aria-activedescendant");
+  ok(grid.includes("aria-selected"), "grid cells must announce whether they are selected (aria-selected)");
+});
+
 check("paste-444: the native clipboard read must ask pbpaste for public.html, not html", () => {
   // The post-1.9.0 Mac proof batch showed Paste Special's "Paste as many
   // digits as possible" never fires: read_clipboard_formats asked for the
@@ -13219,11 +13246,31 @@ check("seq 333: decimal places round the grid display, keep full precision every
   } finally {
     delete (globalThis as { localStorage?: unknown }).localStorage;
   }
-  // The UI wiring: the grid formats its cells (focused cell full digits),
-  // the menu offers the control off contingency/survival tables, and
-  // Preferences holds the separator.
+  // The UI wiring: the grid formats its cells through cellText (seq 333,
+  // #604 refactor): the parent computes each cell's shown text from the
+  // table data — its per-column decimals — and the focused flag, so the
+  // focused cell keeps full digits and every other cell rounds to its
+  // column's setting. The editing input shows the focused cell at full
+  // digits the same way.
   const gridSrc = readFileSync("src/views/tables/grid.tsx", "utf8");
-  ok(/decimals=\{data\.decimals\}/.test(gridSrc), "grid doesn't pass the decimal settings to its cells");
+  ok(
+    /function cellText\(data: TableData, r: number, c: number, separator: DecimalSeparator, focused: boolean\)/.test(
+      gridSrc,
+    ),
+    "grid has no cellText helper taking the table data and the focused flag",
+  );
+  ok(
+    /displayCellValue\(value, c >= 1 \? data\.decimals\?\.\[data\.columns\[c\]\]/.test(gridSrc),
+    "grid doesn't route the per-column decimal settings into its cell formatter",
+  );
+  ok(
+    /cellText\(data, r, c, separator, r === active\.r && c === active\.c\)/.test(gridSrc),
+    "grid doesn't format its rendered cells through cellText with the focused flag",
+  );
+  ok(
+    /cellText\(data, inputAt\.r, inputAt\.c, separator, true\)/.test(gridSrc),
+    "grid's editing input doesn't show the focused cell at full digits",
+  );
   ok(/active=\{active\}/.test(gridSrc), "grid doesn't tell its cells which one is focused");
   ok(/displayCellValue\(/.test(gridSrc), "grid doesn't format cells by decimal places");
   const menuSrc = readFileSync("src/views/tables/grid-menu.ts", "utf8");
@@ -26181,15 +26228,18 @@ check("seq 553: the Keynote handoff waits for osascript to exit, not for its pip
 // copyPngToClipboard and a copy-table job via copyTableToClipboard, and
 // both Rust sides used Command::output() — so a copy job whose osascript
 // had exited wedged "running" exactly like the Keynote export did, and
-// blocked the serial drain behind it. Both blocking fns must wait for
-// osascript's process status instead, with stdin/stdout nulled and
-// stderr to a file, like run_keynote_script. (copy_pdf_to_clipboard is
-// GUI-only — no job record to wedge — so it stays out of this pin; the
-// same fix applies if it ever gains a job path.)
+// blocked the serial drain behind it. The PDF graph copy had the same
+// wedge in its own Rust fn (copy_pdf_to_clipboard_blocking): it is
+// GUI-only — no job record to wedge — but the wedged invoke never
+// resolves, so Copy Graph hung forever with no feedback and no webview
+// fallback. All three blocking fns must wait for osascript's process
+// status instead, with stdin/stdout nulled and stderr to a file, like
+// run_keynote_script.
 check("seq 553: the clipboard copy jobs wait for osascript to exit, not for its pipes to close", () => {
   const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
   const exportTs = readFileSync("src/store/mcp-export.ts", "utf8");
   const nativeTs = readFileSync("src/native.ts", "utf8");
+  const graphExportTs = readFileSync("src/views/graphs/graph-export.ts", "utf8");
   // The jobs reach these Rust fns: the copy jobs' default clipboard IO
   // writes the PNG / table through the native handoffs below.
   ok(
@@ -26208,7 +26258,18 @@ check("seq 553: the clipboard copy jobs wait for osascript to exit, not for its 
     nativeTs.includes('invoke<void>("copy_table_to_clipboard"'),
     "copyTableToClipboard must invoke the copy_table_to_clipboard command",
   );
-  for (const fnName of ["copy_png_to_clipboard_blocking", "copy_table_to_clipboard_blocking"]) {
+  // The GUI graph copy reaches the PDF fn: writeVectorToClipboard in
+  // graph-export.ts awaits copyPdfToClipboard with no timeout, so a
+  // wedged invoke hangs Copy Graph forever.
+  ok(
+    graphExportTs.includes("await copyPdfToClipboard("),
+    "the graph copy must write its PDF + PNG via copyPdfToClipboard",
+  );
+  ok(
+    nativeTs.includes('invoke<void>("copy_pdf_to_clipboard"'),
+    "copyPdfToClipboard must invoke the copy_pdf_to_clipboard command",
+  );
+  for (const fnName of ["copy_png_to_clipboard_blocking", "copy_table_to_clipboard_blocking", "copy_pdf_to_clipboard_blocking"]) {
     const fnAt = mainRs.indexOf(`fn ${fnName}(`);
     ok(fnAt !== -1, `main.rs must define ${fnName}`);
     const body = mainRs.slice(fnAt, mainRs.indexOf("\n}\n", fnAt));
@@ -29862,6 +29923,37 @@ check("updater-46: auto-updater resolves the artifact from the channel manifest 
   // which function answers, never what it is asked.
   ok(updatesSrc.includes("await deps.downloadUpdate()"), "installUpdate downloads with no caller-supplied asset fields");
   ok(updatesSrc.includes("manifest.update"), "installUpdate still refuses when the manifest names no installable asset");
+});
+check("updater-2.0.32: the swap helper waits out a slow quit instead of deleting the staged bundle", () => {
+  const updater = readFileSync("src-tauri/src/updater.rs", "utf8");
+  // 2.0.32: the 2.0.25 → 2.0.31 in-place proof quit behind the
+  // unsaved-changes save dialog, so the old 60 s cap expired and the
+  // helper deleted the verified staged bundle and gave up — the update
+  // never applied. Pre-fix FAIL: the wait carried `-lt 60` and a
+  // timeout branch `rm -rf`'d the stage. The wait is now unbounded
+  // (no counter, no cap) and nothing removes the stage before the
+  // swap; the stage is removed exactly once, after the swap + relaunch.
+  const helperStart = updater.indexOf("fn swap_helper_script");
+  ok(helperStart >= 0, "the swap helper script is built by swap_helper_script");
+  const helperBody = updater.slice(helperStart, updater.indexOf("\n}\n", helperStart));
+  ok(helperBody.includes("while kill -0 {pid} 2>/dev/null; do sleep 1; done"), "the helper waits for the app PID with no time cap");
+  ok(!helperBody.includes("-lt"), "no wait cap remains in the helper");
+  ok(!helperBody.includes("exit 0"), "no timeout branch abandons the update");
+  strictEqual((helperBody.match(/rm -rf \{stage\}/g) ?? []).length, 1, "the stage is removed exactly once, after the swap");
+  // The backup lifecycle is unchanged: the old bundle is kept aside
+  // until the new one is in place, and restored if the new bundle
+  // cannot be moved in. (The helper script is a Rust string literal,
+  // so the shell quotes appear backslash-escaped in this source.)
+  ok(helperBody.includes('mv \\"$OLD\\" \\"$BACKUP\\" || exit 1'), "the old bundle is moved aside before the swap");
+  ok(helperBody.includes('mv \\"$BACKUP\\" \\"$OLD\\"; exit 1'), "a failed move-in restores the old bundle");
+  ok(helperBody.includes('open \\"$OLD\\"'), "the new app is opened after the swap");
+  // The apply path still builds the helper through the extracted
+  // function — no second inline copy of the wait to drift.
+  const applyStart = updater.indexOf("fn apply_update_sync");
+  ok(applyStart >= 0, "apply_update_sync exists");
+  const applyBody = updater.slice(applyStart, updater.indexOf("\n}\n", applyStart));
+  ok(applyBody.includes("swap_helper_script("), "apply_update_sync builds the helper via swap_helper_script");
+  ok(!applyBody.includes("kill -0"), "the wait lives only in swap_helper_script");
 });
 check("r2-65: UI/menu minor defects — single Grubbs' table, single Fill Down, no shortcut collision, fresh Change Parameters… state", () => {
   const results = readFileSync("src/views/analyses/analysis-results-view.tsx", "utf8");
@@ -52526,6 +52618,57 @@ check("the engine window grants dialog:default, so Check for Updates and missing
   ok(menus.includes("sayGone"), "the windowless menu bar must report a missing recent file");
 });
 
+// ── 2.0.32: the windowless menu is installed at startup, and a failed
+// menu install is loud ─────────────────────────────────────────────────
+// The shipped 2.0.25/2.0.31 showed Tauri's default menu with no project
+// window open — no "Check for Updates…", so with the 24 h launch-check
+// throttle there was no manual re-trigger at all. Root cause: the
+// windowless menu was installed only from the "no-windows" event, which
+// fires solely on a destroy transition and never at launch (main.rs),
+// so from launch until the first project window opened the app showed
+// the default menu. A second gap: installMenuBar's callers fire and
+// forget, and the engine window has no error capture, so a failing
+// install vanished silently. This pins (a) the startup install,
+// (b) the Check-for-Updates item still being the 2nd Titer item and
+// wired to the update check, and (c) install failures being logged.
+check("the engine installs the windowless menu at startup and a failed menu install is logged (2.0.32 menu item)", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const engine = readFileSync(join(root, "src/engine.ts"), "utf8");
+  // A top-level call — column 0, not the indented self-call inside
+  // keepRecents and not the onNoWindows registration. Pre-fix the
+  // windowless menu was installed only via onNoWindows(...), which
+  // never fires at launch.
+  ok(
+    /^setWindowlessMenuBar\(\);$/m.test(engine),
+    "src/engine.ts must install the windowless menu at startup (a top-level setWindowlessMenuBar() call), not only via onNoWindows",
+  );
+  ok(
+    engine.includes("onNoWindows(setWindowlessMenuBar)"),
+    "src/engine.ts must still reinstall the windowless menu when the last project window closes",
+  );
+  const menus = readFileSync(join(root, "src/menus.ts"), "utf8");
+  const about = menus.indexOf('"About Titer"');
+  const checkForUpdates = menus.indexOf('"Check for Updates…"');
+  const services = menus.indexOf('"Services"');
+  ok(
+    about !== -1 && checkForUpdates !== -1 && services !== -1,
+    "src/menus.ts must build About Titer, Check for Updates… and Services in the Titer menu",
+  );
+  ok(
+    about < checkForUpdates && checkForUpdates < services,
+    "Check for Updates… must be the 2nd Titer menu item, between About Titer and Services",
+  );
+  ok(
+    menus.includes("action: () => void checkForUpdates()"),
+    "the Check for Updates… item must trigger the update check",
+  );
+  const native = readFileSync(join(root, "src/native.ts"), "utf8");
+  ok(
+    native.includes("installMenuBar failed"),
+    "src/native.ts must log a failed menu install instead of letting it vanish silently",
+  );
+});
+
 // ── R3-27: linux-smoke boots webR; the Mac DMG script reads its version ───
 // BUG-REPORT #27, two legs. (a) build-mac-dmg.sh hardcoded 1.0.6 while the
 // project was 1.0.7 — already fixed by the rebrand (Batch D), which reads
@@ -54882,6 +55025,44 @@ check("script: ExportPDF / ExportEPS / ExportAllPDF write vector PDF/EPS through
   ok(effects.includes("raster PDF"), "a raster-fallback PDF must warn in the script log");
   ok(effects.includes("sheetName"), "a failed batch sheet must be named in the log");
   ok(effects.includes("batch continues"), "a failed batch sheet must not abort the batch");
+});
+
+// Data-sweep residual (#648, script side): the GUI/MCP batch planner
+// (planExportAll) reserves case-folded, NFC-normalised file names, but
+// the script's ExportAllPDF folder mode kept its own raw reservation —
+// graphs "Dose" and "dose" planned "Dose.pdf" + "dose.pdf", the same
+// file on a case-insensitive disk, and "Café" (composed) vs "Café"
+// (decomposed) likewise. The script planner must reserve the same
+// folded keys, so one batch never overwrites its own earlier file.
+// Displayed sheet names are untouched — only the file names gain suffixes.
+check("data-sweep: script ExportAllPDF folder mode protects case-insensitive and Unicode-equivalent filenames (#648 residual)", () => {
+  const names = ["Dose", "dose", "Café", "Café", "DOSE (2)"];
+  const doc = scriptDoc();
+  doc.nodes.g1 = { ...scriptGraph(), name: "Dose" };
+  const ids = ["g1"];
+  names.slice(1).forEach((name, index) => {
+    const id = `g${index + 2}`;
+    doc.nodes[id] = { ...scriptGraph(), id, name };
+    ids.push(id);
+  });
+  doc.childOrder.t1 = ids;
+  const run = runScript(doc, 'SetPath "/tmp/out"\nExportAllPDF');
+  strictEqual(run.stopped, false, scriptLog(run));
+  deepStrictEqual(
+    run.effects.map((e) => (e.type === "export-graph" ? e.path : "")),
+    [
+      "/tmp/out/Dose.pdf",
+      "/tmp/out/dose (2).pdf",
+      "/tmp/out/Café.pdf",
+      "/tmp/out/Café (2).pdf",
+      "/tmp/out/DOSE (2) (2).pdf",
+    ],
+  );
+  // The sheet names shown to the user keep their original spelling.
+  deepStrictEqual(
+    run.effects.map((e) => (e.type === "export-graph" ? e.sheetName : "")),
+    names,
+  );
 });
 
 // Seq 600: Prism Mac's PDF "All to one file" — one multipage PDF for the
@@ -60691,6 +60872,34 @@ check("seq 390: the Prism 8 .pzfx schema itself has no level-order field", () =>
   ok(/MultipleVariables/.test(xsd), "sanity: the schema does know MV tables (ExtTableType)");
 });
 
+check("seq 605: complex type d carries no wildcard overlapping its FormattedText base", () => {
+  // libxml2 >= 2.14 refuses to compile the Prism 8 schema: type d extends
+  // FormattedText — whose choice already matches the named formatting
+  // elements (B, I, TextAlign, ...) — and adds a ##targetNamespace
+  // wildcard, which re-matches those same elements, so the content model
+  // is non-deterministic (UPA violation, "complex type 'd': The content
+  // model is not determinist", line 272). Under that libxml2 every W6
+  // validation failed while reporting the exports invalid. The wildcard
+  // is now ##other, so it can only match foreign-namespaced extension
+  // content. The other five ##targetNamespace wildcards (HelpTopic,
+  // DefGraphButton, Title, Name, Value) are the sole content particle of
+  // an xs:anyType restriction, so they overlap nothing and stay as-is —
+  // if this count moves, the schema changed shape and the investigation
+  // re-opens; it is not a pin to waive past.
+  const xsd = readFileSync("tests/testdata/Prism8XMLSchema-stripped.xsd", "utf8");
+  const dType = xsd.match(/<xs:complexType name="d"[\s\S]*?<\/xs:complexType>/);
+  ok(dType, "complex type d exists in the schema");
+  ok(!/##targetNamespace/.test(dType[0]), "type d must not carry a ##targetNamespace wildcard");
+  ok(/##other/.test(dType[0]), "type d's wildcard is ##other (foreign content only)");
+  // Count the namespace="..." attribute form, not bare mentions (the
+  // seq 605 comment above type d discusses ##targetNamespace in prose).
+  strictEqual(
+    (xsd.match(/namespace="##targetNamespace"/g) ?? []).length,
+    5,
+    "exactly the five non-overlapping ##targetNamespace wildcards remain",
+  );
+});
+
 // ── seq 391: Hanes-Woolf + Lineweaver-Burk missing from the transform
 // schema enums ─────────────────────────────────────────────────────────
 // The seq 381 (Hanes-Woolf) and seq 384 (Lineweaver-Burk) lanes
@@ -62999,21 +63208,32 @@ async function m2EntryPluginZip(
   entrySource = "window.titer && window.titer.call(\"titer.readTable\", {});",
   // Seq 463: a panel-only plugin declares no analyses at all (the real
   // LabForge plugin is one) — `analyses: []` builds exactly that shape.
-  opts: { analyses?: unknown[]; permissions?: string[]; networkHosts?: string[] } = {},
+  opts: {
+    analyses?: unknown[];
+    permissions?: string[];
+    networkHosts?: string[];
+    /** Override the fixture identity (default: the hello-panel fixture). */
+    id?: string;
+    name?: string;
+    version?: string;
+    /** Override the entry file name (default "entry.js"). */
+    entryFile?: string;
+  } = {},
 ): Promise<{ bytes: Uint8Array; sha256: string; source: string }> {
   const zip = new JSZip();
+  const entryFile = opts.entryFile ?? "entry.js";
   zip.file(
     "plugin.json",
     JSON.stringify({
-      id: "example.hello-panel",
-      name: "Hello Panel",
-      version: "1.0.0",
+      id: opts.id ?? "example.hello-panel",
+      name: opts.name ?? "Hello Panel",
+      version: opts.version ?? "1.0.0",
       apiVersion: "3.0",
       author: "Titer example author",
       license: "MIT",
       description: "The smallest panel plugin: one analysis plus an entry file.",
       permissions: opts.permissions ?? ["read-table"],
-      entry: "entry.js",
+      entry: entryFile,
       ...(opts.networkHosts !== undefined ? { networkHosts: opts.networkHosts } : {}),
       analyses: opts.analyses ?? [
         {
@@ -63030,7 +63250,7 @@ async function m2EntryPluginZip(
       ],
     }),
   );
-  zip.file("entry.js", entrySource);
+  zip.file(entryFile, entrySource);
   zip.file("README.md", "# Hello Panel\n");
   const bytes = new Uint8Array(await zip.generateAsync({ type: "uint8array" }));
   return { bytes, sha256: await sha256Hex(bytes), source: entrySource };
@@ -64127,6 +64347,182 @@ check("plugin-panel-598-heal: a pre-2.0.10 record without a persisted entry sour
   }
   teardownAllPluginWebviews();
   clearPluginRegistry();
+});
+
+// Seq 598 remainder (2.0.32, Plane #598): the heal pin above loads the
+// live index by hand before recovering — but the real app never does.
+// wiring.ts loads the BUNDLED SAMPLE index first (so the store works
+// offline; it lists only the hello-analysis sample), and the live index
+// is only fetched by the marketplace dialog's manual Refresh button.
+// After a restart, a legacy 2.0.9 record's plugin is therefore NOT in
+// the loaded index, and relaunchPanelFrame gave up without ever asking
+// the network ("not in the loaded marketplace index") — the panel stayed
+// empty and the dialog told the user to reinstall. The fix fetches the
+// live index once and retries when the listing (or its version entry)
+// is missing from the loaded index. Pre-fix this pin fails at the
+// recovery assertion: the store never fetches, and no frame starts.
+check("plugin-panel-598-heal-refresh: a legacy record recovers its panel on Open even when only the bundled sample index is loaded", async () => {
+  const { clearPluginRegistry, getPluginWebview, isPluginWebviewRunning, teardownAllPluginWebviews } =
+    await import("../src/plugins/index");
+  const port = await m2RealLoaderPort();
+  clearPluginRegistry();
+  teardownAllPluginWebviews();
+  // The LabForge shape: panel-only (no analyses), entry "index.js", the
+  // four permissions, the LabForge network host — the shape the real
+  // titer.labforge 0.1.1 zip has. The entry source carries the form
+  // strings the LabForge E2E looks for in the panel.
+  const entrySource =
+    "const form = ['Pairing code', 'LabForge server address', 'Your user ID', 'Submit run', 'Experiment name'];\n" +
+    "window.titer && window.titer.call(\"titer.readTable\", {});";
+  const built = await m2EntryPluginZip(entrySource, {
+    id: "titer.labforge",
+    name: "LabForge",
+    version: "0.1.1",
+    entryFile: "index.js",
+    analyses: [],
+    permissions: ["network", "read-table", "save-file", "open-link"],
+    networkHosts: ["https://labforge.smitpatel.net"],
+  });
+  const downloadUrl =
+    "https://raw.githubusercontent.com/smitpatel316/titer-marketplace/main/plugins/titer.labforge/0.1.1/labforge-0.1.1.zip";
+  const listing: MarketplaceListing = {
+    id: "titer.labforge",
+    name: "LabForge",
+    version: "0.1.1",
+    apiVersion: "3.0",
+    author: "LabForge",
+    license: "Proprietary — LabForge commercial licence",
+    description: "Connect Titer to your lab's LabForge server.",
+    downloadUrl,
+    sha256: built.sha256,
+    readme:
+      "https://raw.githubusercontent.com/smitpatel316/titer-marketplace/main/plugins/titer.labforge/0.1.1/README.md",
+    screenshots: [],
+    versions: [
+      {
+        version: "0.1.1",
+        publishedAt: "2026-11-28T00:00:00Z",
+        changelog: "First release.",
+        downloadUrl,
+        sha256: built.sha256,
+      },
+    ],
+  };
+  const liveIndexJson = JSON.stringify({
+    formatVersion: 1,
+    listings: [listing],
+    updatedAt: "2026-12-06T12:03:05Z",
+  });
+  // Seed the record exactly as 2.0.9 stored it: enabled, entry named,
+  // no entrySource persisted.
+  const seedLegacy = async (storage: ReturnType<typeof createMemoryStorage>) => {
+    const parsed = await port.loadPluginFromZip(built.bytes, "labforge-0.1.1.zip");
+    if ("errors" in parsed) throw new Error(`labforge fixture failed to parse: ${parsed.errors.join(" ")}`);
+    storage.setItem(
+      MARKETPLACE_INSTALLED_KEY,
+      JSON.stringify([
+        {
+          manifest: parsed.package.manifest,
+          analyses: parsed.package.analyses,
+          status: "enabled",
+          installedAt: new Date(M2_NOW).toISOString(),
+          grantedPermissions: ["network", "read-table", "save-file", "open-link"],
+          source: { kind: "zip", name: "titer.labforge-0.1.1.zip" },
+        },
+      ]),
+    );
+  };
+  // (a) Online: the store holds only the bundled sample index (as wiring
+  // builds it) — Open must fetch the live index once and recover.
+  {
+    const storage = createMemoryStorage();
+    await seedLegacy(storage);
+    let fetchTextCalls = 0;
+    let fetchBytesCalls = 0;
+    const store = new MarketplaceStore(
+      m2StoreDeps({
+        loader: port,
+        storage,
+        fetchText: async () => {
+          fetchTextCalls++;
+          return liveIndexJson;
+        },
+        fetchBytes: async () => {
+          fetchBytesCalls++;
+          return built.bytes;
+        },
+        appVersion: "2.0.31",
+      }),
+    );
+    store.loadIndexFromText(JSON.stringify(m2SampleIndex()));
+    strictEqual(store.getInstalled("titer.labforge")?.status, "enabled");
+    strictEqual(
+      store.getInstalled("titer.labforge")?.entrySource,
+      undefined,
+      "the seeded legacy record must carry no entry source",
+    );
+    strictEqual(
+      isPluginWebviewRunning("titer.labforge"),
+      false,
+      "a legacy record has no source to relaunch from on restart",
+    );
+    const recovered = await store.relaunchPanelFrame("titer.labforge");
+    ok("session" in recovered, `recovery failed: ${JSON.stringify(recovered)}`);
+    if ("session" in recovered) {
+      strictEqual(recovered.session.source, built.source, "the recovered frame must run the entry source");
+    }
+    strictEqual(fetchTextCalls, 1, "recovery must fetch the live index exactly once");
+    strictEqual(fetchBytesCalls, 1, "recovery must re-download the plugin exactly once");
+    strictEqual(isPluginWebviewRunning("titer.labforge"), true, "recovery must start the frame");
+    strictEqual(
+      getPluginWebview("titer.labforge")?.source,
+      built.source,
+      "the recovered frame must run the entry source",
+    );
+    strictEqual(
+      store.getInstalled("titer.labforge")?.entrySource,
+      built.source,
+      "recovery must persist the entry source on the record",
+    );
+    const persisted = JSON.parse(storage.getItem(MARKETPLACE_INSTALLED_KEY) ?? "[]") as { entrySource?: string }[];
+    strictEqual(persisted[0]?.entrySource, built.source, "the recovered source must be in storage");
+    teardownAllPluginWebviews();
+    clearPluginRegistry();
+  }
+  // (b) Offline: the refresh fails, and the recovery reports the index
+  // failure plainly instead of crashing or downloading anything.
+  {
+    const storage = createMemoryStorage();
+    await seedLegacy(storage);
+    let fetchBytesCalls = 0;
+    const store = new MarketplaceStore(
+      m2StoreDeps({
+        loader: port,
+        storage,
+        fetchText: async () => {
+          throw new Error("offline");
+        },
+        fetchBytes: async () => {
+          fetchBytesCalls++;
+          return built.bytes;
+        },
+        appVersion: "2.0.31",
+      }),
+    );
+    store.loadIndexFromText(JSON.stringify(m2SampleIndex()));
+    const recovered = await store.relaunchPanelFrame("titer.labforge");
+    ok("error" in recovered, "an offline recovery must report an error, not a session");
+    if ("error" in recovered) {
+      ok(
+        recovered.error.includes("marketplace index could not be loaded"),
+        `the error must name the index load failure (got: ${recovered.error})`,
+      );
+    }
+    strictEqual(fetchBytesCalls, 0, "an offline recovery must not download anything");
+    strictEqual(isPluginWebviewRunning("titer.labforge"), false, "an offline recovery starts no frame");
+    teardownAllPluginWebviews();
+    clearPluginRegistry();
+  }
 });
 
 // Seq 598, persistence cap: the record lives in localStorage, whose
@@ -67292,41 +67688,41 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.0.31", "2.0.30", "2.0.29"],
+    ["2.0.32", "2.0.31", "2.0.30"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.0.31", "2.0.30", "2.0.29"],
+    ["2.0.32", "2.0.31", "2.0.30"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.0.31", "2.0.30", "2.0.29"],
+    ["2.0.32", "2.0.31", "2.0.30"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.0.31", "2.0.30", "2.0.29"],
+    ["2.0.32", "2.0.31", "2.0.30"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.0.31", "2.0.30", "2.0.29"],
+    ["2.0.32", "2.0.31", "2.0.30"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.31", "2.0.30", "2.0.29"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.31", "2.0.30", "2.0.29"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.31", "2.0.30", "2.0.29"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.31", "2.0.30", "2.0.29"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.31", "2.0.30", "2.0.29"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.31", "2.0.30", "2.0.29"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.31", "2.0.30", "2.0.29"], "prev 2.0.12 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.31")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.31"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.32", "2.0.31", "2.0.30"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.32", "2.0.31", "2.0.30"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.32", "2.0.31", "2.0.30"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.32", "2.0.31", "2.0.30"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.32", "2.0.31", "2.0.30"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.32", "2.0.31", "2.0.30"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.32", "2.0.31", "2.0.30"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.32")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.32"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.0.31"],
+    ["2.0.32"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -73354,22 +73750,88 @@ check("r2-90 closeout webr: ensurePackages reinstalls after resetR idles its bat
 // 11.5 GB peak (OOM-killed) on Hatch/XPS. After the fix, resetR() closes
 // the worker, so the cycles stay flat. The pin leaves a live engine with
 // survival ready, as before.
+//
+// Hardened Dec 2026 (2.0.32): the old pin asserted RSS growth < 400 MB over
+// 3 cycles, but RSS is a noisy proxy for what the pin guards — lane E's
+// probes measured single-cycle RSS swings of +213/+43/+28/−15/+278/+117 MB
+// and a 3-cycle delta of +341 MB that passed by only 59 MB, while a 6-cycle
+// probe ended below its cycle-1 peak (no monotonic trend). The pin now
+// asserts the thing itself on Linux, where it is observable: the process
+// thread count (/proc/self/status — webR runs its engine in a worker
+// thread, 13 live / 12 idle on Hatch, flat across cycles). A leaked worker
+// is +1 thread per cycle, so the live-count spread over the cycles must
+// stay ≤ 1 and the count must drop by one within 5 s of each resetR. RSS
+// stays only as a backstop (macOS has no /proc, so the Mac gate relies on
+// it): after a settle + forced GC, < 600 MB over the 3 cycles, a line the
+// measured noise stays well inside. The pin still fails if a worker is
+// left alive — verified by neutering close() in a scratch copy (see the
+// lane report): the live counts ratchet 13, 14, 15, 16 and the drop poll
+// times out.
+const threadCount = (): number | null => {
+  try {
+    const m = /^Threads:\s*(\d+)$/m.exec(readFileSync("/proc/self/status", "utf8"));
+    return m ? Number(m[1]) : null;
+  } catch {
+    return null;
+  }
+};
+
 check("webr: resetR terminates the abandoned engine (no worker/RSS ratchet)", async () => {
   const baseUrl = fileURLToPath(new URL("../node_modules/webr/dist/", import.meta.url));
   await startR(baseUrl);
   await ensurePackages(["survival"]);
   await evalNamedVector("c(a=1)");
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  // Settle before the baseline read, so the baseline and the final read are
+  // taken at the same point in the cycle; gc() is a no-op unless node runs
+  // with --expose-gc.
+  await sleep(500);
+  (globalThis as { gc?: () => void }).gc?.();
+  const liveThreads = threadCount();
   const base = process.memoryUsage().rss;
+  const liveCounts: number[] = liveThreads === null ? [] : [liveThreads];
   for (let i = 0; i < 3; i++) {
     resetR();
+    // The abandoned worker's thread must actually go away, not just stop
+    // being referenced: poll for the drop (close() terminates it; on a
+    // loaded box the reap can lag the call by ~200 ms). A worker left alive
+    // never drops, so this fails the leak directly instead of waiting for
+    // RSS to ratchet up. Off Linux there is no thread count to watch, so
+    // the RSS backstop below is the only guard there.
+    if (liveThreads !== null) {
+      const want = liveThreads - 1;
+      let dropped = false;
+      for (let waited = 0; waited < 5000; waited += 50) {
+        if ((threadCount() ?? liveThreads) <= want) {
+          dropped = true;
+          break;
+        }
+        await sleep(50);
+      }
+      ok(
+        dropped,
+        `resetR cycle ${i + 1} left the abandoned engine's worker thread alive (still ${liveThreads} threads 5 s after the reset)`,
+      );
+    }
     await startR(baseUrl);
     await ensurePackages(["survival"]);
     await evalNamedVector("c(a=1)");
+    const t = threadCount();
+    if (t !== null) liveCounts.push(t);
   }
+  await sleep(500);
+  (globalThis as { gc?: () => void }).gc?.();
   const end = process.memoryUsage().rss;
   const grewMB = Math.round((end - base) / 1048576);
+  if (liveCounts.length > 1) {
+    const spread = Math.max(...liveCounts) - Math.min(...liveCounts);
+    ok(
+      spread <= 1,
+      `worker thread count ratcheted across reset/reboot cycles (live counts ${liveCounts.join(", ")}) — the abandoned engines are leaking their workers`,
+    );
+  }
   ok(
-    end - base < 400_000_000,
+    end - base < 600_000_000,
     `3 reset/reboot cycles grew RSS by ${grewMB} MB (base ${Math.round(base / 1048576)} MB, end ${Math.round(end / 1048576)} MB) — the abandoned engines are leaking their workers`,
   );
 });
@@ -74635,6 +75097,35 @@ check("cli: --version/--help print and exit 0 without a GUI — handled in setup
   ok(cli.includes('args.contains_key("version")'), "cli.rs must detect clap's version match");
   ok(cli.includes("app.exit(0)"), "help/version must exit 0");
   ok(cli.includes("CARGO_PKG_VERSION"), "the version printed comes from the crate version");
+});
+
+// ── Plane #677 (2.0.32): SSH-launched app window vanishes ───────────────
+
+// #677: an SSH-launched process runs in a non-GUI Mach bootstrap namespace,
+// so its windows never register with the window server and the app runs
+// windowless. No code can re-assert the window, so setup fails loudly
+// instead: after the CLI dispatch (headless commands keep working over SSH),
+// before any window opens or session restores, the session gate refuses a
+// GUI launch with no graphic access and exits 3 with relaunch guidance.
+check("cli: #677 — a GUI launch without a GUI session fails loudly (exit 3) instead of running windowless", () => {
+  const main = readFileSync(fileURLToPath(new URL("../src-tauri/src/main.rs", import.meta.url)), "utf8");
+  ok(main.includes("mod session_gate;"), "main.rs must declare the session_gate module");
+  const gate = main.indexOf("session_gate::check_gui_session()");
+  ok(gate !== -1, "setup must call the session gate");
+  const setupCli = main.indexOf("cli::handle_cli(app.handle())");
+  ok(setupCli !== -1 && gate > setupCli, "the session gate must run after the CLI dispatch, so headless commands keep working over SSH");
+  ok(gate < main.indexOf("restore_session(app.handle())"), "the session gate must run before restore_session opens any window");
+  ok(gate < main.indexOf("open_cli_files(app.handle()"), "the session gate must run before open_cli_files opens any window");
+  ok(main.includes("session_gate::SessionGate::NoGui"), "setup must act on the gate's NoGui verdict");
+  ok(main.includes("exit(3)"), "a refused GUI launch must exit 3");
+  ok(main.includes("NO_GUI_SESSION_MESSAGE"), "the refusal must print the relaunch guidance");
+  const gateRs = readFileSync(fileURLToPath(new URL("../src-tauri/src/session_gate.rs", import.meta.url)), "utf8");
+  ok(gateRs.includes("SessionGetInfo"), "the gate must probe the session via SessionGetInfo");
+  ok(gateRs.includes("0x0010"), "the gate must check the sessionHasGraphicAccess bit");
+  ok(gateRs.includes("SSH_CLIENT") && gateRs.includes("SSH_CONNECTION") && gateRs.includes("SSH_TTY"), "the gate must fall back to the SSH env signal when the probe errors");
+  ok(gateRs.includes("fail open") || gateRs.includes("Fail open"), "the gate must fail open so a probe failure never blocks a legit GUI launch");
+  ok(gateRs.includes("open /Applications/Titer.app"), "the guidance must name the GUI relaunch path");
+  ok(gateRs.includes("titer convert"), "the guidance must say headless convert/export still work over SSH");
 });
 
 check("cli: open accepts .hlx and .pzt, rejects a missing file with a clear error", () => {

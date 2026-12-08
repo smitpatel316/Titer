@@ -73,6 +73,11 @@ mod terminal;
 // path. See src-tauri/src/cli.rs.
 mod cli;
 
+// Plane #677 (2.0.32): fail loudly when a GUI launch has no GUI session
+// (e.g. launched directly over SSH) instead of running windowless — see
+// src-tauri/src/session_gate.rs.
+mod session_gate;
+
 // ── Project windows ──────────────────────────────────────────────────────
 
 /// A project file for a window to open once its page is ready. `untitled`: shown as a
@@ -1558,7 +1563,7 @@ async fn copy_pdf_to_clipboard(pdf_path: String, png_path: String) -> Result<(),
 
 #[cfg(target_os = "macos")]
 fn copy_pdf_to_clipboard_blocking(pdf_path: &str, png_path: &str) -> Result<(), String> {
-    use std::io::Write;
+    use std::io::{Read, Write};
     // Both files are ones this app wrote to its own temp dir
     // (canonicalize_in_temp_dir resolves symlinks and confines them
     // under temp_dir) — a compromised page can't point the clipboard at,
@@ -1571,6 +1576,7 @@ fn copy_pdf_to_clipboard_blocking(pdf_path: &str, png_path: &str) -> Result<(), 
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let script_path = std::env::temp_dir().join(format!("titer-clipboard-pdf-{stamp}.js"));
+    let error_path = std::env::temp_dir().join(format!("titer-clipboard-pdf-{stamp}.stderr"));
     // The canonicalized paths are JSON-escaped into the script, so a
     // stray quote or backslash in a temp path can never break out of the
     // string literal.
@@ -1619,7 +1625,12 @@ fn copy_pdf_to_clipboard_blocking(pdf_path: &str, png_path: &str) -> Result<(), 
         item.setDataForType(pngData, 'public.png');\n\
         if (!pb.writeObjects($([item]))) throw new Error('Could not write the PDF and PNG to the clipboard');\n"
     );
-    let out = (|| -> Result<std::process::Output, String> {
+    // Seq 553: wait for osascript's process status, not for its pipes
+    // to close — see run_keynote_script. Command::output() waits for
+    // stdout/stderr pipe EOF, which never comes while a child osascript
+    // starts keeps an inherited descriptor open, so the invoke never
+    // resolves and the graph copy hangs forever after osascript exits.
+    let outcome = (|| -> Result<(), String> {
         let mut script_file = std::fs::File::create(&script_path)
             .map_err(|e| format!("Couldn't write the clipboard script: {e}"))?;
         script_file
@@ -1627,22 +1638,39 @@ fn copy_pdf_to_clipboard_blocking(pdf_path: &str, png_path: &str) -> Result<(), 
             .and_then(|()| script_file.sync_all())
             .map_err(|e| format!("Couldn't write the clipboard script: {e}"))?;
         drop(script_file);
-        std::process::Command::new("osascript")
+        let error_file = fs::File::create_new(&error_path)
+            .map_err(|error| format!("Couldn't create the clipboard diagnostic file: {error}"))?;
+        let status = std::process::Command::new("osascript")
             .arg("-l")
             .arg("JavaScript")
             .arg(&script_path)
-            .output()
-            .map_err(|e| format!("Couldn't run osascript: {e}"))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(error_file)
+            .status();
+        let mut detail = Vec::new();
+        if status.as_ref().is_ok_and(|status| !status.success()) {
+            if let Ok(file) = fs::File::open(&error_path) {
+                let _ = file.take(8 * 1024).read_to_end(&mut detail);
+            }
+        }
+        let _ = fs::remove_file(&error_path);
+        let status = status.map_err(|e| format!("Couldn't run osascript: {e}"))?;
+        if status.success() {
+            return Ok(());
+        }
+        let detail = String::from_utf8_lossy(&detail);
+        let detail = detail.trim();
+        if detail.is_empty() {
+            Err(format!("Couldn't put the PDF on the clipboard ({status})."))
+        } else {
+            Err(format!("Couldn't put the PDF on the clipboard: {detail}"))
+        }
     })();
     let _ = std::fs::remove_file(&script_path);
     let _ = std::fs::remove_file(&pdf_path);
     let _ = std::fs::remove_file(&png_path);
-    let out = out?;
-    if !out.status.success() {
-        let detail = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("Couldn't put the PDF on the clipboard: {}", detail.trim()));
-    }
-    Ok(())
+    outcome
 }
 
 /// The JXA script that puts a table on the pasteboard (seq 430, Prism
@@ -2906,6 +2934,18 @@ fn main() {
                 cli::CliDecision::Exit => return Ok(()),
                 cli::CliDecision::Launch(files) => files,
             };
+            // Plane #677 (2.0.32): a GUI launch without a GUI session —
+            // the SSH-launched case — can never show a window (its
+            // NSWindows never register with the window server), so fail
+            // loudly here instead of running windowless. Runs after the
+            // CLI dispatch, so headless `convert` / `export` / `--version`
+            // over SSH keep working; exits 3 with guidance, before any
+            // window opens or session restores.
+            if let session_gate::SessionGate::NoGui = session_gate::check_gui_session() {
+                eprintln!("{}", session_gate::NO_GUI_SESSION_MESSAGE);
+                app.handle().exit(3);
+                return Ok(());
+            }
             // Opt-in anonymous error logging (seq 452): Rust panics are
             // appended to the local error log — local only, never sent
             // from the hook; the next launch's flush sends them if the

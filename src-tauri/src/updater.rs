@@ -447,6 +447,48 @@ pub async fn apply_update(path: String, version: String) -> Result<String, Strin
         .map_err(|e| e.to_string())?
 }
 
+/// Builds the detached swap helper's script: wait for the app PID to
+/// exit, then move the old bundle aside, move the new one in, and open
+/// it. Pure string building, so tests can drive it without a bundle
+/// or a quit.
+///
+/// The wait is UNBOUNDED on purpose — 2.0.32, the 2.0.25 → 2.0.31
+/// in-place proof: the quit took minutes behind the unsaved-changes
+/// save dialog, the old 60 s cap expired, and the helper deleted the
+/// verified staged bundle and gave up, so the update never applied.
+/// A quit's length is user-driven (save dialogs, unsaved work, the
+/// user walking away), so any fixed cap can be exceeded; the helper is
+/// detached with stdio closed, so waiting costs one sleeping shell
+/// and nothing user-visible. A cancelled quit is safe either way: the
+/// swap only runs after the PID exits, so a live app never has its
+/// bundle moved under it — and when the user eventually quits, the
+/// accepted update applies then instead of being silently abandoned.
+/// There is deliberately no timeout branch and no cleanup of the
+/// stage before the swap: deleting a good staged bundle just because
+/// the quit was slow is the bug. The backup lifecycle is unchanged:
+/// the old bundle is kept aside until the new one is in place, and
+/// restored if the new bundle cannot be moved in.
+#[cfg(target_os = "macos")]
+fn swap_helper_script(pid: u32, stage: &Path, bundle: &Path, new_bundle: &Path) -> String {
+    format!(
+        "#!/bin/sh\n\
+         # Titer update helper: swap the bundle once the old app has exited.\n\
+         while kill -0 {pid} 2>/dev/null; do sleep 1; done\n\
+         OLD={bundle}\n\
+         BACKUP=\"$OLD.titer-update-backup\"\n\
+         rm -rf \"$BACKUP\"\n\
+         mv \"$OLD\" \"$BACKUP\" || exit 1\n\
+         if ! mv {new_bundle} \"$OLD\"; then mv \"$BACKUP\" \"$OLD\"; exit 1; fi\n\
+         rm -rf \"$BACKUP\"\n\
+         open \"$OLD\"\n\
+         rm -rf {stage}\n",
+        pid = pid,
+        stage = sh_quote(stage),
+        bundle = sh_quote(bundle),
+        new_bundle = sh_quote(new_bundle),
+    )
+}
+
 #[cfg(target_os = "macos")]
 fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     use std::os::unix::fs::PermissionsExt;
@@ -506,29 +548,11 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
             return Err(format!("update is stamped {}, not {version}", stamp.trim()));
         }
         // The swap runs in a helper after this process exits: a running app
-        // cannot move its own bundle. The helper waits for our PID (60 s, so
-        // a quit the user cancelled just abandons the swap), moves the old
-        // bundle aside, moves the new one in, and opens it.
+        // cannot move its own bundle. The helper waits for our PID with no
+        // time cap (see swap_helper_script), moves the old bundle aside,
+        // moves the new one in, and opens it.
         let helper = stage.join("swap.sh");
-        let script = format!(
-            "#!/bin/sh\n\
-             # Titer update helper: swap the bundle once the old app has exited.\n\
-             n=0\n\
-             while kill -0 {pid} 2>/dev/null && [ \"$n\" -lt 60 ]; do sleep 1; n=$((n + 1)); done\n\
-             if kill -0 {pid} 2>/dev/null; then rm -rf {stage}; exit 0; fi\n\
-             OLD={bundle}\n\
-             BACKUP=\"$OLD.titer-update-backup\"\n\
-             rm -rf \"$BACKUP\"\n\
-             mv \"$OLD\" \"$BACKUP\" || exit 1\n\
-             if ! mv {new_bundle} \"$OLD\"; then mv \"$BACKUP\" \"$OLD\"; exit 1; fi\n\
-             rm -rf \"$BACKUP\"\n\
-             open \"$OLD\"\n\
-             rm -rf {stage}\n",
-            pid = std::process::id(),
-            stage = sh_quote(&stage),
-            bundle = sh_quote(&bundle),
-            new_bundle = sh_quote(&new_bundle),
-        );
+        let script = swap_helper_script(std::process::id(), &stage, &bundle, &new_bundle);
         std::fs::write(&helper, script).map_err(|e| format!("couldn't write the update helper: {e}"))?;
         std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755))
             .map_err(|e| format!("couldn't make the update helper executable: {e}"))?;
@@ -854,5 +878,51 @@ mod tests {
         // A missing file is refused, never treated as an empty match.
         assert!(verify_downloaded_asset(dir.join("missing.zip").to_str().unwrap(), 0, &sha).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // 2.0.32 updater bug: the swap helper waited at most 60 s for the
+    // app PID, then DELETED the verified staged bundle and gave up. The
+    // 2.0.25 → 2.0.31 in-place proof quit behind the unsaved-changes
+    // save dialog, so the 60 s expired and the update never applied.
+    // Pre-fix FAIL: the script carried the `-lt 60` cap and the
+    // timeout `rm -rf` of the stage. The wait is now unbounded and
+    // there is no timeout cleanup at all — a slow quit delays the
+    // swap, never abandons it. The backup lifecycle is unchanged: the
+    // old bundle is kept aside until the new one is in place, and
+    // restored if the new bundle cannot be moved in.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn swap_helper_waits_for_a_slow_quit_without_abandoning_the_stage() {
+        let stage = Path::new("/tmp/titer-update-2.0.32-abcdefghijklmnop");
+        let bundle = Path::new("/Applications/Titer.app");
+        let new_bundle = stage.join("Titer.app");
+        let script = swap_helper_script(12345, stage, bundle, &new_bundle);
+        // Unbounded wait for the app PID: no counter, no cap.
+        assert!(
+            script.contains("while kill -0 12345 2>/dev/null; do sleep 1; done"),
+            "{script}"
+        );
+        assert!(!script.contains("-lt"), "{script}");
+        // No timeout branch: nothing exits early, and the stage is
+        // removed exactly once — after the swap and the relaunch.
+        assert!(!script.contains("exit 0"), "{script}");
+        assert_eq!(
+            script
+                .matches("rm -rf \"/tmp/titer-update-2.0.32-abcdefghijklmnop\"")
+                .count(),
+            1,
+            "{script}"
+        );
+        // Backup lifecycle unchanged: the old bundle is moved aside,
+        // restored if the new bundle cannot be moved in, and removed
+        // only after a good swap; the new app is opened.
+        assert!(script.contains("mv \"$OLD\" \"$BACKUP\" || exit 1"), "{script}");
+        assert!(
+            script.contains(
+                "if ! mv \"/tmp/titer-update-2.0.32-abcdefghijklmnop/Titer.app\" \"$OLD\"; then mv \"$BACKUP\" \"$OLD\"; exit 1; fi"
+            ),
+            "{script}"
+        );
+        assert!(script.contains("open \"$OLD\""), "{script}");
     }
 }
