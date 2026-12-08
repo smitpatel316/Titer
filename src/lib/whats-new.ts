@@ -38,6 +38,17 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.31",
+    title: "Titer 2.0.31 — Importer, backup, clipboard, and linked-refresh fixes",
+    items: [
+      "Importer: grouped summary tables stay grouped on .pzfx import, and parts-of-whole files now plan a fraction-of-total variant.",
+      "Backups: cleanup no longer deletes unrelated .tmp- files — only managed temporary names are pruned.",
+      "Clipboard: copy jobs now wait for osascript to exit instead of its pipes, fixing the Keynote handoff wedge.",
+      "Linked data: a manual refresh is now bound to its own tab, and table move/rename is pinned to the right tab.",
+      "Prism 11 parity stays 452 of 470 — this release changes no parity counts.",
+    ],
+  },
+  {
     version: "2.0.30",
     title: "Titer 2.0.30 — Maintenance release: bug sweep clean, no user-visible changes",
     items: [

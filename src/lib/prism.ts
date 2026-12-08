@@ -469,8 +469,8 @@ const SUBCOLUMN_SUFFIXES: Record<string, string[] | null> = {
 /** Prism dataFormat → Titer summary format, for grouped import: the
  *  labels a summary table's subcolumns carry ("Mean"/"SD"/"N" …). Only
  *  summary formats are here — y_replicates / y_single have no summary
- *  format — and y_high_low is its own format (upper/lower limits), even
- *  though the writer emits y_plus_minus for both. */
+ *  format — and y_high_low is its own format (upper/lower limits): the
+ *  writer emits y_high_low for it, never y_plus_minus (#675). */
 const SUMMARY_FORMAT_BY_PRISM_DATAFORMAT: Record<string, SummaryFormat> = {
   y_sd_n: "mean-sd-n",
   y_se_n: "mean-sem-n",

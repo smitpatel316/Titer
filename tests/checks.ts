@@ -1786,6 +1786,31 @@ check("file-action-sweep: a rename or move updates the initiating tab and its ba
   ok(relocate.includes("relocateProjectFile(tabId, target.path, filePath"), "pass the initiating tab through both entry points");
 });
 
+// 2.0.31 tab-targeting (#654 remainder): the auto-update path on open was
+// bound to its tab, but the manual refresh — Edit ▸ Update Linked Data, the
+// grid menu, the table's Update Now button — still wrote through the
+// active tab's updateTable after the source read returned, so a copy of
+// the project in another tab (same table id) took the refresh. Both manual
+// paths capture the originating tab and write through updateTableInTab,
+// skipping the update when the table changed while the read was in flight.
+check("file-action-sweep: a manual linked refresh lands in its originating tab", () => {
+  const view = readFileSync("src/views/tables/table-view.tsx", "utf8");
+  const grid = readFileSync("src/views/tables/grid.tsx", "utf8");
+  for (const [name, source, end] of [
+    ["table view", view, "const linkedBar"],
+    ["grid", grid, "const breakLink"],
+  ] as const) {
+    const refresh = source.slice(source.indexOf("const refreshLink = async"), source.indexOf(end));
+    ok(refresh.includes("const tabId = activeTabId"), `${name}: capture the initiating tab before reading`);
+    ok(
+      refresh.includes('updateTableInTab(tabId, '),
+      `${name}: write the refresh into the originating tab`,
+    );
+    ok(refresh.includes("current?.data !== before"), `${name}: skip the refresh when the table changed meanwhile`);
+    ok(!refresh.includes("update(res.data"), `${name}: never write the refresh through the active tab`);
+  }
+});
+
 // Bug-sweep cycle 75: move_file_cross_device copied straight onto the
 // destination with no existence check, so a file created at to_path
 // after move_file_blocking's top-level exists() check was silently
@@ -26151,6 +26176,50 @@ check("seq 553: the Keynote handoff waits for osascript to exit, not for its pip
   strictEqual(calls, 2, `both send_to_keynote paths must use run_keynote_script, found ${calls}`);
 });
 
+// Seq 553 (remainder): the same wedge lived on in the two job-backed
+// clipboard handoffs. A copy-graph-image job writes its PNG via
+// copyPngToClipboard and a copy-table job via copyTableToClipboard, and
+// both Rust sides used Command::output() — so a copy job whose osascript
+// had exited wedged "running" exactly like the Keynote export did, and
+// blocked the serial drain behind it. Both blocking fns must wait for
+// osascript's process status instead, with stdin/stdout nulled and
+// stderr to a file, like run_keynote_script. (copy_pdf_to_clipboard is
+// GUI-only — no job record to wedge — so it stays out of this pin; the
+// same fix applies if it ever gains a job path.)
+check("seq 553: the clipboard copy jobs wait for osascript to exit, not for its pipes to close", () => {
+  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  const exportTs = readFileSync("src/store/mcp-export.ts", "utf8");
+  const nativeTs = readFileSync("src/native.ts", "utf8");
+  // The jobs reach these Rust fns: the copy jobs' default clipboard IO
+  // writes the PNG / table through the native handoffs below.
+  ok(
+    exportTs.includes("writePng: (bytes) => copyPngToClipboard(bytes)"),
+    "the copy-graph-image job must write its PNG via copyPngToClipboard",
+  );
+  ok(
+    exportTs.includes("writeTable: (tsv, html) => copyTableToClipboard(tsv, html)"),
+    "the copy-table job must write its table via copyTableToClipboard",
+  );
+  ok(
+    nativeTs.includes('invoke<void>("copy_png_to_clipboard"'),
+    "copyPngToClipboard must invoke the copy_png_to_clipboard command",
+  );
+  ok(
+    nativeTs.includes('invoke<void>("copy_table_to_clipboard"'),
+    "copyTableToClipboard must invoke the copy_table_to_clipboard command",
+  );
+  for (const fnName of ["copy_png_to_clipboard_blocking", "copy_table_to_clipboard_blocking"]) {
+    const fnAt = mainRs.indexOf(`fn ${fnName}(`);
+    ok(fnAt !== -1, `main.rs must define ${fnName}`);
+    const body = mainRs.slice(fnAt, mainRs.indexOf("\n}\n", fnAt));
+    ok(body.length > 0, `${fnName} must have a body to inspect`);
+    ok(body.includes(".status()"), `${fnName} must wait with .status()`);
+    ok(!body.includes(".output()"), `${fnName} must not use .output()`);
+    ok(body.includes("Stdio::null()"), `${fnName} must null osascript's stdin/stdout, not pipe them`);
+    ok(body.includes("stderr(error_file)"), `${fnName} must send osascript's stderr to a file, not a pipe`);
+  }
+});
+
 // Seq 551 (P0 velocity): scoped gates, Cargo fail-fast, a shared build claim,
 // and local test caching — the four pieces, each pinned to the script that
 // provides it, so a future edit dropping one fails here instead of silently
@@ -42261,12 +42330,99 @@ check(".pzfx import keeps a struck-through date X value excluded in its date col
   deepStrictEqual(node.data!.excluded, ["1,2"]);
 });
 
-check(".pzfx import names summary subcolumns and warns they aren't replicates", () => {
+check(".pzfx import reads a TwoWay summary table as a grouped summary table (#675)", () => {
+  // column_sdn.pzfx is a real Prism 7 file: TwoWay, YFormat SDN, two
+  // YColumns ("A", "B") of 3 subcolumns each — in Prism a grouped table
+  // whose subcolumns are Mean/SD/N. Before the fix it imported as a
+  // Column table (A_MEAN/A_SD/A_N…), so a .pzfx round-trip demoted every
+  // grouped summary table to Column (seq-188 battery: 15 tables in
+  // roth-reid2024-Figure4 alone, plus Data 23 and Fig.1P). It now imports
+  // as Grouped with summaryFormat, the same shape the .prism importer
+  // produces — and the summaryFormat gates (summary-format.ts) keep
+  // replicate-needing tests off it, so the means are never analysed as
+  // raw replicates. The FF-F7 guard below still holds for an EMPTY
+  // YFormat, where the format is unknown.
   const { imported, table } = importedTable("column_sdn");
-  strictEqual(table.tableType, "column");
-  deepStrictEqual(table.data!.columns, ["Title", "A_MEAN", "A_SD", "A_N", "B_MEAN", "B_SD", "B_N"]);
+  strictEqual(table.tableType, "grouped");
+  strictEqual(table.data!.summaryFormat, "mean-sd-n");
+  strictEqual(table.data!.groups, 2);
+  strictEqual(table.data!.replicates, 3);
+  deepStrictEqual(table.data!.columns, ["Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N"]);
   deepStrictEqual(table.data!.rows[0], [null, "100", "10", "2", "10", "1", "10"]);
+  strictEqual(table.data!.errorFormat, "sd");
   ok(imported.issues.some((i) => i.message.includes("not raw replicates")), "warns about summaries");
+  // The eighth summary shape: upper-lower-limits is its own format
+  // (mean-upper-lower), not mean-plus-minus — the same distinction the
+  // .prism importer draws between y_high_low and y_plus_minus.
+  const ull = parsePzfx(
+    `<?xml version="1.0" encoding="UTF-8"?><GraphPadPrismFile PrismXMLVersion="5.00">` +
+      `<Table ID="Table0" XFormat="none" YFormat="upper-lower-limits" TableType="TwoWay" EVFormat="AsteriskAfterNumber">` +
+      `<Title>Data 1</Title>` +
+      `<YColumn Width="89" Decimals="0" Subcolumns="3"><Title>A</Title>` +
+      `<Subcolumn><d>100.</d></Subcolumn><Subcolumn><d>120.</d></Subcolumn><Subcolumn><d>80.</d></Subcolumn>` +
+      `</YColumn></Table></GraphPadPrismFile>`,
+  );
+  const ullNode = ull.project.nodes[ull.project.rootOrder[0]];
+  if (!ullNode || ullNode.type !== "table") throw new Error("upper-lower-limits: no table node");
+  strictEqual(ullNode.tableType, "grouped");
+  strictEqual(ullNode.data!.summaryFormat, "mean-upper-lower");
+  deepStrictEqual(ullNode.data!.columns, ["Title", "A:Mean", "A:Upper limit", "A:Lower limit"]);
+  // A group whose width doesn't match the YFormat's shape is malformed:
+  // it stays a Column table, never a mislabelled grouped one.
+  const ragged = parsePzfx(
+    `<?xml version="1.0" encoding="UTF-8"?><GraphPadPrismFile PrismXMLVersion="5.00">` +
+      `<Table ID="Table0" XFormat="none" YFormat="SDN" TableType="TwoWay" EVFormat="AsteriskAfterNumber">` +
+      `<Title>Data 1</Title>` +
+      `<YColumn Width="89" Decimals="0" Subcolumns="3"><Title>A</Title>` +
+      `<Subcolumn><d>100.</d></Subcolumn><Subcolumn><d>10.</d></Subcolumn><Subcolumn><d>2.</d></Subcolumn>` +
+      `</YColumn><YColumn Width="89" Decimals="0" Subcolumns="2"><Title>B</Title>` +
+      `<Subcolumn><d>10.</d></Subcolumn><Subcolumn><d>1.</d></Subcolumn>` +
+      `</YColumn></Table></GraphPadPrismFile>`,
+  );
+  const raggedNode = ragged.project.nodes[ragged.project.rootOrder[0]];
+  if (!raggedNode || raggedNode.type !== "table") throw new Error("ragged SDN: no table node");
+  strictEqual(raggedNode.tableType, "column");
+  strictEqual(raggedNode.data!.summaryFormat, undefined);
+});
+
+check(".pzfx grouped summary round-trips as grouped (#675)", () => {
+  // The writer's half of #675: a grouped summary table writes as TwoWay
+  // + its YFormat, and now reads back as the same grouped summary table
+  // — type, column names, values and summaryFormat all identical.
+  const project: ProjectFilePayload = {
+    nodes: {
+      t1: {
+        id: "t1",
+        type: "table",
+        name: "Grouped summary",
+        parentId: null,
+        tableType: "grouped",
+        data: {
+          columns: ["Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N"],
+          rows: [
+            ["r1", "10", "2", "5", "20", "3", "5"],
+            ["r2", "11", "2", "5", "21", "3", "5"],
+          ],
+          groups: 2,
+          replicates: 3,
+          summaryFormat: "mean-sd-n",
+          // The importer re-derives this from the SDN YFormat on the way
+          // back, so it is part of the round-tripped data.
+          errorFormat: "sd",
+        },
+      },
+    },
+    rootOrder: ["t1"],
+    childOrder: { t1: [] },
+    activeNodeId: "t1",
+  };
+  const back = parsePzfx(new TextDecoder().decode(writePzfx(project, "2.0.31-test").bytes));
+  strictEqual(back.tables.length, 1);
+  const node = back.project.nodes[back.project.rootOrder[0]];
+  if (!node || node.type !== "table") throw new Error("round-trip: no table node");
+  strictEqual(node.tableType, "grouped");
+  strictEqual(node.data!.summaryFormat, "mean-sd-n");
+  deepStrictEqual(node.data, project.nodes.t1.data);
 });
 
 check(".pzfx import records a summary table's error format from its YFormat", () => {
@@ -43041,6 +43197,82 @@ check("R2-26: .prism export groups native XY colon subcolumns (replicates + summ
     .filter((n) => n?.type === "table");
   deepStrictEqual(backTables[0]?.data?.columns, ["Title", "X", "A_1", "A_2"]);
   deepStrictEqual(backTables[1]?.data?.columns, ["Title", "X", "A_MEAN", "A_SD", "A_N"]);
+});
+
+check("#675: a grouped mean-upper-lower table keeps its format through a .prism round-trip", async () => {
+  // The .prism half of #675: real Prism files declare this shape
+  // dataFormat y_high_low (roth-reid2024-Figure4: BackTransformedMeans*),
+  // but the writer collapsed it to y_plus_minus, so the reimport came
+  // back mean-plus-minus with "+error"/"−error" labels — the battery's
+  // .prism DIFFERS on BackTransformedMeansPGPR and
+  // BackTransformedMeansPGPROrdered (values identical, labels drifted).
+  // The writer now emits y_high_low for mean-upper-lower, which the
+  // importer already maps back to mean-upper-lower.
+  const ulTable = (id: string, name: string): ProjectNode => ({
+    id,
+    type: "table",
+    name,
+    parentId: null,
+    tableType: "grouped",
+    data: {
+      columns: ["Title", "A:Mean", "A:Upper limit", "A:Lower limit", "B:Mean", "B:Upper limit", "B:Lower limit"],
+      rows: [
+        ["r1", "10", "12", "8", "20", "24", "16"],
+        ["r2", "11", "13", "9", "21", "25", "17"],
+      ],
+      groups: 2,
+      replicates: 3,
+      summaryFormat: "mean-upper-lower",
+    },
+  });
+  const project: ProjectFilePayload = {
+    nodes: { t_ul: ulTable("t_ul", "Upper lower") },
+    rootOrder: ["t_ul"],
+    childOrder: { t_ul: [] },
+    activeNodeId: "t_ul",
+  };
+  const back = await convertPrism((await writePrism(project, "2.0.31-test")).bytes, "r2-675-ul.prism");
+  const backTables = back.project.rootOrder
+    .map((id) => back.project.nodes[id])
+    .filter((n) => n?.type === "table");
+  strictEqual(backTables.length, 1);
+  strictEqual(backTables[0]?.tableType, "grouped");
+  strictEqual(backTables[0]?.data?.summaryFormat, "mean-upper-lower");
+  deepStrictEqual(backTables[0]?.data?.columns, [
+    "Title",
+    "A:Mean",
+    "A:Upper limit",
+    "A:Lower limit",
+    "B:Mean",
+    "B:Upper limit",
+    "B:Lower limit",
+  ]);
+  deepStrictEqual(backTables[0]?.data?.rows, [
+    ["r1", "10", "12", "8", "20", "24", "16"],
+    ["r2", "11", "13", "9", "21", "25", "17"],
+  ]);
+  // And the sibling shape is untouched: mean-plus-minus still writes
+  // y_plus_minus and reads back as mean-plus-minus.
+  const pmTable = ulTable("t_pm", "Plus minus");
+  pmTable.data!.columns = ["Title", "A:Mean", "A:+error", "A:−error"];
+  pmTable.data!.rows = [
+    ["r1", "10", "2", "1"],
+    ["r2", "11", "2", "1"],
+  ];
+  pmTable.data!.groups = 1;
+  pmTable.data!.summaryFormat = "mean-plus-minus";
+  const pmProject: ProjectFilePayload = {
+    nodes: { t_pm: pmTable },
+    rootOrder: ["t_pm"],
+    childOrder: { t_pm: [] },
+    activeNodeId: "t_pm",
+  };
+  const pmBack = await convertPrism((await writePrism(pmProject, "2.0.31-test")).bytes, "r2-675-pm.prism");
+  const pmBackTables = pmBack.project.rootOrder
+    .map((id) => pmBack.project.nodes[id])
+    .filter((n) => n?.type === "table");
+  strictEqual(pmBackTables[0]?.data?.summaryFormat, "mean-plus-minus");
+  deepStrictEqual(pmBackTables[0]?.data?.columns, ["Title", "A:Mean", "A:+error", "A:−error"]);
 });
 
 check("R2-26: .pzfx export groups native XY colon subcolumns into one YColumn per dataset", async () => {
@@ -45338,6 +45570,14 @@ check("line-audit-backup: native backup operations coordinate writes and pruning
     ok(body.includes("lock_store(&dir)?"), `${method} must take the same store lock`);
   }
   ok(!source.includes("!is_valid_key(stem) || !meta_path"), "leave unrelated files out of pruning");
+});
+
+check("backup-659: pruning deletes only managed temp leftovers, never unrelated .tmp- files", () => {
+  const source = readFileSync("src-tauri/src/backup.rs", "utf8");
+  ok(!source.includes('name.contains(".tmp-")'), "pruning must not match any file merely containing .tmp-");
+  ok(source.includes("is_managed_temp_name(&name)"), "the prune temp branch must use the managed-temp gate");
+  ok(source.includes("fn is_managed_temp_name"), "the managed-temp gate must exist");
+  ok(source.includes('base.strip_suffix(".hlx").or_else(|| base.strip_suffix(".json"))'), "a managed temp belongs to a snapshot or its sidecar");
 });
 
 // Bug-sweep cycle 75: L5 hardened the directory sync, but backup
@@ -67052,41 +67292,41 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.0.30", "2.0.29", "2.0.28"],
+    ["2.0.31", "2.0.30", "2.0.29"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.0.30", "2.0.29", "2.0.28"],
+    ["2.0.31", "2.0.30", "2.0.29"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.0.30", "2.0.29", "2.0.28"],
+    ["2.0.31", "2.0.30", "2.0.29"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.0.30", "2.0.29", "2.0.28"],
+    ["2.0.31", "2.0.30", "2.0.29"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.0.30", "2.0.29", "2.0.28"],
+    ["2.0.31", "2.0.30", "2.0.29"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.30", "2.0.29", "2.0.28"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.30", "2.0.29", "2.0.28"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.30", "2.0.29", "2.0.28"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.30", "2.0.29", "2.0.28"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.30", "2.0.29", "2.0.28"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.30", "2.0.29", "2.0.28"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.30", "2.0.29", "2.0.28"], "prev 2.0.12 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.30")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.30"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.31", "2.0.30", "2.0.29"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.31", "2.0.30", "2.0.29"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.31", "2.0.30", "2.0.29"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.31", "2.0.30", "2.0.29"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.31", "2.0.30", "2.0.29"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.31", "2.0.30", "2.0.29"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.31", "2.0.30", "2.0.29"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.31")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.31"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.0.30"],
+    ["2.0.31"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -75332,7 +75572,7 @@ check("seq188 battery: manifest is well-formed and complete", () => {
 check("seq188 battery: coverage plan covers the manifest", () => {
   const plan = JSON.parse(readFileSync("tests/battery/coverage-plan.json", "utf8"));
   const items = plan.items as Record<string, Record<string, string[]>>;
-  strictEqual(Object.keys(items).length, 56, "plan must carry 56 variants");
+  strictEqual(Object.keys(items).length, 57, "plan must carry 57 variants");
   const manifest = JSON.parse(readFileSync("tests/battery/files-manifest-233.json", "utf8"));
   const files = manifest.files as { path: string; class: string; probe_only?: boolean }[];
   const manifestNames = new Set(files.map((f) => f.path.split("/").pop()!));
@@ -75353,6 +75593,40 @@ check("seq188 battery: coverage plan covers the manifest", () => {
     } else {
       ok(planned.has(base), `manifest file ${base} appears in no plan variant`);
     }
+  }
+});
+
+check("seq188 battery: parts-of-whole files have a runnable plan variant (#676)", () => {
+  // Seq 197 typed pie-chart tables parts-of-whole instead of column, but
+  // no plan variant applied to that type — the battery ran 0 analyses on
+  // all three files and landed them PARTIAL (0/9, 0/9, 0/11). The fix is
+  // plan-side, not a retype: the app offers fraction-of-total on
+  // parts-of-whole tables (its home analysis — each value as a share of
+  // its column), it runs with the driver's default {} params, and the
+  // driver now lists parts-of-whole among its applicable types. So these
+  // three files are planned under fraction-of-total.
+  const plan = JSON.parse(readFileSync("tests/battery/coverage-plan.json", "utf8"));
+  const items = plan.items as Record<string, { real?: string[]; synthetic?: string[]; total_files?: number }>;
+  const files = ["pypzfx-parts_of_whole.pzfx", "roth-reid2024-Figure3.prism", "roth-reid2024-Figure5.pzfx"];
+  const fot = items["fraction-of-total"];
+  ok(fot, "plan must carry a fraction-of-total variant");
+  deepStrictEqual(fot.real, files, "fraction-of-total plans the three parts-of-whole files, in manifest order");
+  strictEqual(fot.total_files, 3, "fraction-of-total total_files counts its files");
+  const offered = analysisTypesOfferedForTable("parts-of-whole");
+  ok(offered.includes("fraction-of-total"), "the app offers fraction-of-total on Parts of Whole tables");
+  const applicable = batteryDriverProbe("m.APPLICABLE['fraction-of-total']") as string[];
+  ok(
+    applicable.includes("parts-of-whole"),
+    `the driver must apply fraction-of-total to parts-of-whole tables (got: ${applicable.join(", ")})`,
+  );
+  for (const f of files) {
+    const planned = Object.entries(items)
+      .filter(([, info]) => (info.real ?? []).includes(f) || (info.synthetic ?? []).includes(f))
+      .map(([variant]) => variant);
+    ok(
+      planned.some((v) => offered.includes(v as (typeof offered)[number])),
+      `${f} must be planned under a variant the app offers on Parts of Whole (planned: ${planned.join(", ")})`,
+    );
   }
 });
 
