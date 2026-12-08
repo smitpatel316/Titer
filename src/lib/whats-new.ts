@@ -38,6 +38,15 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.33",
+    title: "Titer 2.0.33 — Broken-axis graph fix",
+    items: [
+      "Broken-axis graphs: text, brackets, and drawings placed on a broken-axis graph now store data coordinates — previously display coordinates were stored as data, so placements landed in the wrong spot.",
+      "Bug sweep cycle 98 clean: the latest code-reading sweep found no confirmed bugs.",
+      "Prism 11 parity stays 452 of 470 — this release changes no parity counts.",
+    ],
+  },
+  {
     version: "2.0.32",
     title: "Titer 2.0.32 — Accessibility, updater, and export fixes",
     items: [
