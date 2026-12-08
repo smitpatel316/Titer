@@ -451,6 +451,7 @@ import {
   DEFAULT_AXIS_BREAK_GAP,
   resolveAxisBreak,
   sanitizeAxisBreak,
+  type AppliedAxisBreaks,
 } from "../src/views/graphs/axis-breaks";
 import { runWorkflow, validateWorkflow, type Workflow, type WorkflowHost } from "../src/workflows";
 import { checkNormality } from "../src/views/analyses/normality-check";
@@ -74401,6 +74402,40 @@ check("B17: the display map compresses each segment onto its share of [0, 1] and
   nearBreak(display.clamp(900), 1, "clamp above the last segment");
 });
 
+// The display map inverts: a display place reads back as the data value
+// there, so a click on a broken axis places text at data, not display,
+// coordinates; a display over the gap snaps to its nearest edge.
+check("B17: the display map inverts back to the data, and a display in the gap snaps to its nearest edge", () => {
+  const resolved = resolveAxisBreak(
+    { segments: 2, style: "|", gapPercent: 5, ranges: [{ min: 0, max: 50 }, { min: 500, max: 800 }] },
+    undefined, undefined, undefined, 0, 800,
+  )!;
+  const display = axisBreakDisplay(resolved);
+  // Round-trip per segment, ends included: inverse(map(v)) is v again.
+  for (const v of [0, 10, 25, 50, 500, 600, 700, 800])
+    nearBreak(display.inverse(display.map(v)!)!, v, `inverse(map(${v}))`);
+  // The gap runs 0.1357…–0.1857… in display: a display inside it snaps
+  // to its nearest edge, by display distance.
+  strictEqual(display.inverse(0.15), 50, "inside the gap, nearer the lower edge");
+  strictEqual(display.inverse(0.17), 500, "inside the gap, nearer the upper edge");
+  // Outside [0, 1] the outer ends.
+  strictEqual(display.inverse(0), 0, "the display start is the first segment's foot");
+  strictEqual(display.inverse(1), 800, "the display end is the last segment's head");
+  strictEqual(display.inverse(-0.2), 0, "below the axis clamps to the first segment");
+  strictEqual(display.inverse(1.5), 800, "above the axis clamps to the last segment");
+  // Three segments round-trip the same way, gap edges included.
+  const three = axisBreakDisplay(
+    resolveAxisBreak(
+      { segments: 3, style: "|", gapPercent: 6, ranges: [{ min: 0, max: 10 }, { min: 20, max: 30 }, { min: 40, max: 50 }] },
+      undefined, undefined, undefined, 0, 50,
+    )!,
+  );
+  for (const v of [0, 5, 10, 20, 25, 30, 40, 45, 50])
+    nearBreak(three.inverse(three.map(v)!)!, v, `three-segment inverse(map(${v}))`);
+  strictEqual(three.inverse(three.gaps[1].start + 0.001), 30, "inside the second gap, nearer the lower edge");
+  strictEqual(three.inverse(three.gaps[1].end - 0.001), 40, "inside the second gap, nearer the upper edge");
+});
+
 check("B17: the break ticks are each segment's step grid plus its ends, in display coordinates", () => {
   const resolved = resolveAxisBreak(
     { segments: 2, style: "|", gapPercent: 5, ranges: [{ min: 0, max: 50, step: 10 }, { min: 500, max: 800, step: 100 }] },
@@ -74428,6 +74463,10 @@ check("B17: a break is offered on a numeric value axis only — never a categori
   strictEqual(axisBreakOffered(undefined), false, "no axis at all");
 });
 
+// applyAxisBreaks returns the applied flags plus the display maps for the
+// axes that drew: the flags compare by value, the maps (functions) by presence.
+const appliedFlags = (applied: AppliedAxisBreaks) => ({ x: applied.x, y: applied.y, y2: applied.y2 });
+
 check("B17: applyAxisBreaks remaps a scatter's values, hides the gap point, and marks the break", () => {
   const fig: GraphFigure = {
     data: [
@@ -74441,7 +74480,10 @@ check("B17: applyAxisBreaks remaps a scatter's values, hides the gap point, and 
     layout: { xaxis: { type: "linear" }, yaxis: { type: "linear" }, plot_bgcolor: "#ffffff" },
   };
   const applied = applyAxisBreaks(fig, { ...newGraphOptions("xy-scatter"), yBreak: { ...twoSegBreak } });
-  deepStrictEqual(applied, { x: false, y: true, y2: false });
+  deepStrictEqual(appliedFlags(applied), { x: false, y: true, y2: false });
+  ok(applied.displays.y !== undefined, "the drawn Y break keeps its display map");
+  strictEqual(applied.displays.x, undefined, "no X break drew, so no X map");
+  strictEqual(applied.displays.y2, undefined, "no right-Y break drew, so no Y2 map");
   const trace = fig.data[0] as { y: unknown[]; error_y: { array: number[]; arrayminus: number[] } };
   nearBreak(trace.y[0] as number, 0.027142857142857142, "y 10 remapped");
   strictEqual(trace.y[1], null, "y 300 in the gap is hidden");
@@ -74498,7 +74540,7 @@ check("B17: applyAxisBreaks leaves a log axis, a category axis and a histogram's
     data: [{ type: "scatter", x: [1, 2], y: [10, 700] }],
     layout: { xaxis: { type: "linear" }, yaxis: { type: "log" } },
   };
-  deepStrictEqual(applyAxisBreaks(logFig, { ...newGraphOptions("xy-scatter"), yScale: "log10", yBreak: { ...twoSegBreak } }), {
+  deepStrictEqual(appliedFlags(applyAxisBreaks(logFig, { ...newGraphOptions("xy-scatter"), yScale: "log10", yBreak: { ...twoSegBreak } })), {
     x: false,
     y: false,
     y2: false,
@@ -74508,7 +74550,7 @@ check("B17: applyAxisBreaks leaves a log axis, a category axis and a histogram's
     data: [{ type: "bar", x: [0, 1], y: [10, 20] }],
     layout: { xaxis: { type: "category" }, yaxis: { type: "linear" } },
   };
-  deepStrictEqual(applyAxisBreaks(catFig, { ...newGraphOptions("individual"), xBreak: { ...twoSegBreak } }), {
+  deepStrictEqual(appliedFlags(applyAxisBreaks(catFig, { ...newGraphOptions("individual"), xBreak: { ...twoSegBreak } })), {
     x: false,
     y: false,
     y2: false,
@@ -74517,7 +74559,7 @@ check("B17: applyAxisBreaks leaves a log axis, a category axis and a histogram's
     data: [{ type: "histogram", x: [1, 2, 3, 4] }],
     layout: { xaxis: { type: "linear" }, yaxis: { type: "linear" } },
   };
-  deepStrictEqual(applyAxisBreaks(histFig, { ...newGraphOptions("histogram"), xBreak: { ...twoSegBreak } }), {
+  deepStrictEqual(appliedFlags(applyAxisBreaks(histFig, { ...newGraphOptions("histogram"), xBreak: { ...twoSegBreak } })), {
     x: false,
     y: false,
     y2: false,
@@ -74528,10 +74570,12 @@ check("B17: applyAxisBreaks leaves a log axis, a category axis and a histogram's
     layout: { xaxis: { type: "linear" }, yaxis: { type: "linear" }, plot_bgcolor: "#ffffff" },
   };
   deepStrictEqual(
-    applyAxisBreaks(threeFig, {
-      ...newGraphOptions("xy-scatter"),
-      yBreak: { segments: 3, style: "/", gapPercent: 6, ranges: [{ min: 0, max: 10 }, { min: 20, max: 30 }, { min: 40, max: 50 }] },
-    }),
+    appliedFlags(
+      applyAxisBreaks(threeFig, {
+        ...newGraphOptions("xy-scatter"),
+        yBreak: { segments: 3, style: "/", gapPercent: 6, ranges: [{ min: 0, max: 10 }, { min: 20, max: 30 }, { min: 40, max: 50 }] },
+      }),
+    ),
     { x: false, y: true, y2: false },
   );
   strictEqual((threeFig.layout.shapes as unknown[]).length, 6, "two masks + four slash glyphs (one per spine per gap)");
@@ -74716,7 +74760,7 @@ check("sweep-74 axis-breaks: applyAxisBreaks clamps an all-negative bar's defaul
     ...newGraphOptions("xy-scatter"),
     yBreak: { segments: 2, style: "|", gapPercent: 5, ranges: [{ min: -50, max: -40 }, { min: -20, max: -5 }] },
   });
-  deepStrictEqual(applied, { x: false, y: true, y2: false });
+  deepStrictEqual(appliedFlags(applied), { x: false, y: true, y2: false });
   // No explicit base: the bar starts at data 0's display place — 0 sits
   // above every segment, so it clamps to the display end (1), not the
   // first segment's foot (0), which is where the pre-fix code left it
@@ -74751,8 +74795,12 @@ check("sweep-74 axis-breaks: a reversed axis resolves ascending with reversed: t
     yMin: 800,
     yMax: 0,
   });
-  deepStrictEqual(applied, { x: false, y: true, y2: false });
+  deepStrictEqual(appliedFlags(applied), { x: false, y: true, y2: false });
   deepStrictEqual((fig.layout.yaxis as Record<string, unknown>).range, [1, 0]);
+  // The reversed axis inverts the same way: the display coordinates run
+  // [0, 1] either way, the reversal living in the range, not the map.
+  for (const v of [0, 10, 50, 500, 700, 800])
+    nearBreak(applied.displays.y!.inverse(applied.displays.y!.map(v)!)!, v, `reversed inverse(map(${v}))`);
 });
 
 check("B17: SetAxisLimits with a segment argument breaks the axis instead of logging that segments aren't a Titer concept", () => {

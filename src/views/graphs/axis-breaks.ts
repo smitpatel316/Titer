@@ -183,10 +183,15 @@ export function resolveAxisBreak(
 /** The display mapping for a resolved break: each segment's data range
  *  onto its share of [0, 1], gaps of `gapPercent`% split evenly between
  *  the breaks. `map` is null in an omitted range; `clamp` snaps a value
- *  to the nearest segment edge instead. */
+ *  to the nearest segment edge instead. `inverse` is the way back:
+ *  display [0, 1] to data, a display in a gap snapping to its nearest
+ *  edge (by display distance; a tie goes to the upper edge, as `clamp`
+ *  does), outside [0, 1] clamping to the outer ends — so a pointer's
+ *  display place always reads back as a data value. */
 export interface AxisBreakDisplay {
   map: (v: number) => number | null;
   clamp: (v: number) => number;
+  inverse: (d: number) => number;
   gaps: { start: number; end: number }[];
 }
 
@@ -223,7 +228,27 @@ export function axisBreakDisplay(resolved: ResolvedAxisBreak): AxisBreakDisplay 
     }
     return 0;
   };
-  return { map, clamp, gaps };
+  // The inverse of `map`: a display in a segment reads back as the data
+  // value there (round-tripping `map` per segment); a display in a gap
+  // snaps to its nearest edge, so a pointer over the mask band still
+  // lands on a real data value; outside [0, 1] the outer ends. The
+  // reversal of a reversed axis lives in the axis's range ([1, 0]),
+  // not in the display coordinates, so the inverse needs no flag for it.
+  const inverse = (d: number): number => {
+    if (!Number.isFinite(d)) return NaN;
+    if (d <= 0) return resolved.segments[0].min;
+    if (d >= 1) return resolved.segments.at(-1)!.max;
+    for (let i = 0; i < resolved.segments.length; i++) {
+      if (d >= starts[i] && d <= ends[i])
+        return resolved.segments[i].min + ((d - starts[i]) / (ends[i] - starts[i])) * spans[i];
+    }
+    for (let i = 0; i < gaps.length; i++) {
+      if (d > gaps[i].start && d < gaps[i].end)
+        return d - gaps[i].start < gaps[i].end - d ? resolved.segments[i].max : resolved.segments[i + 1].min;
+    }
+    return resolved.segments[0].min;
+  };
+  return { map, clamp, inverse, gaps };
 }
 
 /** The most ticks one segment's step grid may draw: past this the grid
@@ -425,11 +450,23 @@ function breakShapes(
   return shapes;
 }
 
-/** Which logical axes got a break drawn. */
+/** The display map (with its inverse) for each physical axis that drew
+ *  a break — keyed by the physical axis, so the view hands them straight
+ *  to the pixel/value conversions, which work in physical coordinates.
+ *  A horizontal graph's swap lives here: physical X carries the logical
+ *  Y break (and physical Y the logical X), so the map on "x" is the
+ *  logical Y break's, and no caller swaps. */
+export type AxisBreakDisplays = { x?: AxisBreakDisplay; y?: AxisBreakDisplay; y2?: AxisBreakDisplay };
+
+/** Which logical axes got a break drawn, and the display maps for the
+ *  physical axes that drew one — the view keeps the maps to convert
+ *  pointer places back to data (text, drawings, brackets), and the
+ *  headless paths ignore them. */
 export interface AppliedAxisBreaks {
   x: boolean;
   y: boolean;
   y2: boolean;
+  displays: AxisBreakDisplays;
 }
 
 /** Draw each configured break on a built figure, in place (like
@@ -439,13 +476,14 @@ export interface AppliedAxisBreaks {
  *  physical ones (a horizontal bar's value axis is its logical Y, drawn
  *  across). A break that can't be drawn — log scale, category/date axis,
  *  an unsupported trace on the axis, unresolvable ranges — leaves that
- *  axis whole. Returns which logical axes drew. */
+ *  axis whole. Returns which logical axes drew, and the display maps
+ *  (with inverses) for the physical axes that did. */
 export function applyAxisBreaks(
   fig: GraphFigure,
   options: GraphOptions,
   horizontal = false,
 ): AppliedAxisBreaks {
-  const applied: AppliedAxisBreaks = { x: false, y: false, y2: false };
+  const applied: AppliedAxisBreaks = { x: false, y: false, y2: false, displays: {} };
   const layout = fig.layout;
   const background =
     (typeof layout.plot_bgcolor === "string" && layout.plot_bgcolor) ||
@@ -506,6 +544,7 @@ export function applyAxisBreaks(
     );
     if (!resolved) continue;
     const display = axisBreakDisplay(resolved);
+    applied.displays[key] = display;
     const ticks = axisBreakTicks(resolved);
     // The display/data ratio per segment, for scaling a bar's explicit
     // data-unit width (an unset width is Plotly's own, from the remapped

@@ -5,6 +5,7 @@
 // is a case here.
 import type { Drawing, GraphOptions } from "../../../store/types";
 import { addToLayout, type GraphFigure } from "..";
+import type { AxisBreakDisplay } from "../axis-breaks";
 import { withOpacity } from "../../../lib/palettes";
 import { placed } from "../../../lib/format";
 import { graphFontFamily, INK } from "../plot-helpers";
@@ -259,12 +260,27 @@ const NEW_DRAWING = { width: 1.5, dash: "solid" } as const;
 /** A shape as Plotly reports it once drawn, at values of the axes. */
 export type PlotShape = { type?: string; x0?: number; y0?: number; x1?: number; y1?: number };
 
-/** The drawing a shape just drawn with `tool` makes; none when it has no place. */
-export function drawingOf(tool: DrawTool, shape: PlotShape): Drawing | undefined {
+/** The drawing a shape just drawn with `tool` makes; none when it has no place. The shape's
+ *  places are display coordinates (the axes as drawn), so with a break's maps they read
+ *  back through the inverse — a shape drawn over the gap snaps to its nearest edge — and
+ *  without one they stand as they are. */
+export function drawingOf(
+  tool: DrawTool,
+  shape: PlotShape,
+  maps?: { x?: AxisBreakDisplay; y?: AxisBreakDisplay },
+): Drawing | undefined {
   if (tool === "select" || tool === "text") return undefined;
   const { x0, y0, x1, y1 } = shape;
   if (![x0, y0, x1, y1].every((v) => typeof v === "number" && Number.isFinite(v))) return undefined;
-  return { kind: tool, x0: placed(x0!), y0: placed(y0!), x1: placed(x1!), y1: placed(y1!), ...NEW_DRAWING };
+  const back = (v: number, map?: AxisBreakDisplay) => (map ? map.inverse(v) : v);
+  return {
+    kind: tool,
+    x0: placed(back(x0!, maps?.x)),
+    y0: placed(back(y0!, maps?.y)),
+    x1: placed(back(x1!, maps?.x)),
+    y1: placed(back(y1!, maps?.y)),
+    ...NEW_DRAWING,
+  };
 }
 
 /** A text placed at (x, y), in the axes' values, its words then typed in its style bar. */

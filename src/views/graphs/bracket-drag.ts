@@ -40,8 +40,19 @@ export function bracketAt(el: PlotElement, clientX: number, clientY: number): st
 
 /** Follows the pointer from a press on bracket `key`: Plotly redraws it as it goes (the Y
  *  axis kept as drawn), and on release `commit` takes how far it went, in the brackets'
- *  stacking units (its text's `unit`). A press that doesn't move changes nothing. */
-export function dragBracket(el: PlotElement, e: React.MouseEvent, key: string, commit: (shift: number) => void) {
+ *  stacking units (its text's `unit`). A press that doesn't move changes nothing.
+ *
+ *  The drag itself moves in display coordinates (the axis as drawn); the commit converts
+ *  the display shift back to data at the bracket's place — `inverse` is the broken Y
+ *  axis's display→data map, identity when no break drew — so a bracket dragged across a
+ *  break moves by the data it actually crossed, not the display distance. */
+export function dragBracket(
+  el: PlotElement,
+  e: React.MouseEvent,
+  key: string,
+  commit: (shift: number) => void,
+  inverse: (d: number) => number = (d) => d,
+) {
   const ya = drawnLayout(el)?.yaxis;
   if (!ya?.range || !ya._length) return;
   const range = [...ya.range];
@@ -71,7 +82,13 @@ export function dragBracket(el: PlotElement, e: React.MouseEvent, key: string, c
       void loadPlotly().then((Plotly) => Plotly.relayout(el, update));
     },
     (cancelled) => {
-      if (!cancelled && shift !== 0) commit(placed(shift / unit));
+      if (cancelled || shift === 0) return;
+      // The bracket's place as drawn (display coordinates — the figure
+      // remapped it), so the display shift reads back as the data shift
+      // at that place: inverse(y + shift) − inverse(y). Without a break
+      // the inverse is the identity and this is the shift itself.
+      const at = from.lines[0]?.y0 ?? from.texts[0]?.y ?? 0;
+      commit(placed((inverse(at + shift) - inverse(at)) / unit));
     },
   );
 }
