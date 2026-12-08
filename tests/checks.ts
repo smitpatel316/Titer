@@ -73354,22 +73354,88 @@ check("r2-90 closeout webr: ensurePackages reinstalls after resetR idles its bat
 // 11.5 GB peak (OOM-killed) on Hatch/XPS. After the fix, resetR() closes
 // the worker, so the cycles stay flat. The pin leaves a live engine with
 // survival ready, as before.
+//
+// Hardened Dec 2026 (2.0.32): the old pin asserted RSS growth < 400 MB over
+// 3 cycles, but RSS is a noisy proxy for what the pin guards — lane E's
+// probes measured single-cycle RSS swings of +213/+43/+28/−15/+278/+117 MB
+// and a 3-cycle delta of +341 MB that passed by only 59 MB, while a 6-cycle
+// probe ended below its cycle-1 peak (no monotonic trend). The pin now
+// asserts the thing itself on Linux, where it is observable: the process
+// thread count (/proc/self/status — webR runs its engine in a worker
+// thread, 13 live / 12 idle on Hatch, flat across cycles). A leaked worker
+// is +1 thread per cycle, so the live-count spread over the cycles must
+// stay ≤ 1 and the count must drop by one within 5 s of each resetR. RSS
+// stays only as a backstop (macOS has no /proc, so the Mac gate relies on
+// it): after a settle + forced GC, < 600 MB over the 3 cycles, a line the
+// measured noise stays well inside. The pin still fails if a worker is
+// left alive — verified by neutering close() in a scratch copy (see the
+// lane report): the live counts ratchet 13, 14, 15, 16 and the drop poll
+// times out.
+const threadCount = (): number | null => {
+  try {
+    const m = /^Threads:\s*(\d+)$/m.exec(readFileSync("/proc/self/status", "utf8"));
+    return m ? Number(m[1]) : null;
+  } catch {
+    return null;
+  }
+};
+
 check("webr: resetR terminates the abandoned engine (no worker/RSS ratchet)", async () => {
   const baseUrl = fileURLToPath(new URL("../node_modules/webr/dist/", import.meta.url));
   await startR(baseUrl);
   await ensurePackages(["survival"]);
   await evalNamedVector("c(a=1)");
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  // Settle before the baseline read, so the baseline and the final read are
+  // taken at the same point in the cycle; gc() is a no-op unless node runs
+  // with --expose-gc.
+  await sleep(500);
+  (globalThis as { gc?: () => void }).gc?.();
+  const liveThreads = threadCount();
   const base = process.memoryUsage().rss;
+  const liveCounts: number[] = liveThreads === null ? [] : [liveThreads];
   for (let i = 0; i < 3; i++) {
     resetR();
+    // The abandoned worker's thread must actually go away, not just stop
+    // being referenced: poll for the drop (close() terminates it; on a
+    // loaded box the reap can lag the call by ~200 ms). A worker left alive
+    // never drops, so this fails the leak directly instead of waiting for
+    // RSS to ratchet up. Off Linux there is no thread count to watch, so
+    // the RSS backstop below is the only guard there.
+    if (liveThreads !== null) {
+      const want = liveThreads - 1;
+      let dropped = false;
+      for (let waited = 0; waited < 5000; waited += 50) {
+        if ((threadCount() ?? liveThreads) <= want) {
+          dropped = true;
+          break;
+        }
+        await sleep(50);
+      }
+      ok(
+        dropped,
+        `resetR cycle ${i + 1} left the abandoned engine's worker thread alive (still ${liveThreads} threads 5 s after the reset)`,
+      );
+    }
     await startR(baseUrl);
     await ensurePackages(["survival"]);
     await evalNamedVector("c(a=1)");
+    const t = threadCount();
+    if (t !== null) liveCounts.push(t);
   }
+  await sleep(500);
+  (globalThis as { gc?: () => void }).gc?.();
   const end = process.memoryUsage().rss;
   const grewMB = Math.round((end - base) / 1048576);
+  if (liveCounts.length > 1) {
+    const spread = Math.max(...liveCounts) - Math.min(...liveCounts);
+    ok(
+      spread <= 1,
+      `worker thread count ratcheted across reset/reboot cycles (live counts ${liveCounts.join(", ")}) — the abandoned engines are leaking their workers`,
+    );
+  }
   ok(
-    end - base < 400_000_000,
+    end - base < 600_000_000,
     `3 reset/reboot cycles grew RSS by ${grewMB} MB (base ${Math.round(base / 1048576)} MB, end ${Math.round(end / 1048576)} MB) — the abandoned engines are leaking their workers`,
   );
 });
