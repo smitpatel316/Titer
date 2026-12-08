@@ -13246,11 +13246,31 @@ check("seq 333: decimal places round the grid display, keep full precision every
   } finally {
     delete (globalThis as { localStorage?: unknown }).localStorage;
   }
-  // The UI wiring: the grid formats its cells (focused cell full digits),
-  // the menu offers the control off contingency/survival tables, and
-  // Preferences holds the separator.
+  // The UI wiring: the grid formats its cells through cellText (seq 333,
+  // #604 refactor): the parent computes each cell's shown text from the
+  // table data — its per-column decimals — and the focused flag, so the
+  // focused cell keeps full digits and every other cell rounds to its
+  // column's setting. The editing input shows the focused cell at full
+  // digits the same way.
   const gridSrc = readFileSync("src/views/tables/grid.tsx", "utf8");
-  ok(/decimals=\{data\.decimals\}/.test(gridSrc), "grid doesn't pass the decimal settings to its cells");
+  ok(
+    /function cellText\(data: TableData, r: number, c: number, separator: DecimalSeparator, focused: boolean\)/.test(
+      gridSrc,
+    ),
+    "grid has no cellText helper taking the table data and the focused flag",
+  );
+  ok(
+    /displayCellValue\(value, c >= 1 \? data\.decimals\?\.\[data\.columns\[c\]\]/.test(gridSrc),
+    "grid doesn't route the per-column decimal settings into its cell formatter",
+  );
+  ok(
+    /cellText\(data, r, c, separator, r === active\.r && c === active\.c\)/.test(gridSrc),
+    "grid doesn't format its rendered cells through cellText with the focused flag",
+  );
+  ok(
+    /cellText\(data, inputAt\.r, inputAt\.c, separator, true\)/.test(gridSrc),
+    "grid's editing input doesn't show the focused cell at full digits",
+  );
   ok(/active=\{active\}/.test(gridSrc), "grid doesn't tell its cells which one is focused");
   ok(/displayCellValue\(/.test(gridSrc), "grid doesn't format cells by decimal places");
   const menuSrc = readFileSync("src/views/tables/grid-menu.ts", "utf8");
