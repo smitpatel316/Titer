@@ -26208,15 +26208,18 @@ check("seq 553: the Keynote handoff waits for osascript to exit, not for its pip
 // copyPngToClipboard and a copy-table job via copyTableToClipboard, and
 // both Rust sides used Command::output() — so a copy job whose osascript
 // had exited wedged "running" exactly like the Keynote export did, and
-// blocked the serial drain behind it. Both blocking fns must wait for
-// osascript's process status instead, with stdin/stdout nulled and
-// stderr to a file, like run_keynote_script. (copy_pdf_to_clipboard is
-// GUI-only — no job record to wedge — so it stays out of this pin; the
-// same fix applies if it ever gains a job path.)
+// blocked the serial drain behind it. The PDF graph copy had the same
+// wedge in its own Rust fn (copy_pdf_to_clipboard_blocking): it is
+// GUI-only — no job record to wedge — but the wedged invoke never
+// resolves, so Copy Graph hung forever with no feedback and no webview
+// fallback. All three blocking fns must wait for osascript's process
+// status instead, with stdin/stdout nulled and stderr to a file, like
+// run_keynote_script.
 check("seq 553: the clipboard copy jobs wait for osascript to exit, not for its pipes to close", () => {
   const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
   const exportTs = readFileSync("src/store/mcp-export.ts", "utf8");
   const nativeTs = readFileSync("src/native.ts", "utf8");
+  const graphExportTs = readFileSync("src/views/graphs/graph-export.ts", "utf8");
   // The jobs reach these Rust fns: the copy jobs' default clipboard IO
   // writes the PNG / table through the native handoffs below.
   ok(
@@ -26235,7 +26238,18 @@ check("seq 553: the clipboard copy jobs wait for osascript to exit, not for its 
     nativeTs.includes('invoke<void>("copy_table_to_clipboard"'),
     "copyTableToClipboard must invoke the copy_table_to_clipboard command",
   );
-  for (const fnName of ["copy_png_to_clipboard_blocking", "copy_table_to_clipboard_blocking"]) {
+  // The GUI graph copy reaches the PDF fn: writeVectorToClipboard in
+  // graph-export.ts awaits copyPdfToClipboard with no timeout, so a
+  // wedged invoke hangs Copy Graph forever.
+  ok(
+    graphExportTs.includes("await copyPdfToClipboard("),
+    "the graph copy must write its PDF + PNG via copyPdfToClipboard",
+  );
+  ok(
+    nativeTs.includes('invoke<void>("copy_pdf_to_clipboard"'),
+    "copyPdfToClipboard must invoke the copy_pdf_to_clipboard command",
+  );
+  for (const fnName of ["copy_png_to_clipboard_blocking", "copy_table_to_clipboard_blocking", "copy_pdf_to_clipboard_blocking"]) {
     const fnAt = mainRs.indexOf(`fn ${fnName}(`);
     ok(fnAt !== -1, `main.rs must define ${fnName}`);
     const body = mainRs.slice(fnAt, mainRs.indexOf("\n}\n", fnAt));
