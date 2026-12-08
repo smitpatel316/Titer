@@ -38,6 +38,17 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.32",
+    title: "Titer 2.0.32 — Accessibility, updater, and export fixes",
+    items: [
+      "Accessibility: the data grid now exposes cells, headers, and the active cell to screen readers.",
+      "Updater: the swap helper waits out a slow quit instead of deleting the staged update.",
+      "Exports: batch PDF export protects case-equivalent filenames, and the Prism 8 schema validates under newer libxml.",
+      "Plugins: a LabForge panel recovers on Open after restart, and an SSH launch now fails loudly with guidance instead of running windowless.",
+      "Prism 11 parity stays 452 of 470 — this release changes no parity counts.",
+    ],
+  },
+  {
     version: "2.0.31",
     title: "Titer 2.0.31 — Importer, backup, clipboard, and linked-refresh fixes",
     items: [
