@@ -60691,6 +60691,34 @@ check("seq 390: the Prism 8 .pzfx schema itself has no level-order field", () =>
   ok(/MultipleVariables/.test(xsd), "sanity: the schema does know MV tables (ExtTableType)");
 });
 
+check("seq 605: complex type d carries no wildcard overlapping its FormattedText base", () => {
+  // libxml2 >= 2.14 refuses to compile the Prism 8 schema: type d extends
+  // FormattedText — whose choice already matches the named formatting
+  // elements (B, I, TextAlign, ...) — and adds a ##targetNamespace
+  // wildcard, which re-matches those same elements, so the content model
+  // is non-deterministic (UPA violation, "complex type 'd': The content
+  // model is not determinist", line 272). Under that libxml2 every W6
+  // validation failed while reporting the exports invalid. The wildcard
+  // is now ##other, so it can only match foreign-namespaced extension
+  // content. The other five ##targetNamespace wildcards (HelpTopic,
+  // DefGraphButton, Title, Name, Value) are the sole content particle of
+  // an xs:anyType restriction, so they overlap nothing and stay as-is —
+  // if this count moves, the schema changed shape and the investigation
+  // re-opens; it is not a pin to waive past.
+  const xsd = readFileSync("tests/testdata/Prism8XMLSchema-stripped.xsd", "utf8");
+  const dType = xsd.match(/<xs:complexType name="d"[\s\S]*?<\/xs:complexType>/);
+  ok(dType, "complex type d exists in the schema");
+  ok(!/##targetNamespace/.test(dType[0]), "type d must not carry a ##targetNamespace wildcard");
+  ok(/##other/.test(dType[0]), "type d's wildcard is ##other (foreign content only)");
+  // Count the namespace="..." attribute form, not bare mentions (the
+  // seq 605 comment above type d discusses ##targetNamespace in prose).
+  strictEqual(
+    (xsd.match(/namespace="##targetNamespace"/g) ?? []).length,
+    5,
+    "exactly the five non-overlapping ##targetNamespace wildcards remain",
+  );
+});
+
 // ── seq 391: Hanes-Woolf + Lineweaver-Burk missing from the transform
 // schema enums ─────────────────────────────────────────────────────────
 // The seq 381 (Hanes-Woolf) and seq 384 (Lineweaver-Burk) lanes

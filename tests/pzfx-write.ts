@@ -120,7 +120,14 @@ function structuralCheck(xml: string): { ok: boolean; detail: string } {
   const fail = (why: string) => ({ ok: false, detail: why });
   if (!xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>')) return fail("missing XML declaration");
   if (!xml.includes('<GraphPadPrismFile PrismXMLVersion="5.00">')) return fail("missing root / PrismXMLVersion");
-  const order = ["<Created>", "<InfoSequence>", "<Info ", "<TableSequence>", "<Table ", "<Template"] as const;
+  const order = ["<Created", "<InfoSequence", "<Info ", "<TableSequence", "<Table ", "<Template"] as const;
+  // InfoSequence / Info are optional (a project without info sheets has
+  // neither); the rest are always written. Seq 605: the tags are matched
+  // WITHOUT a closing ">" — the writer emits <TableSequence Selected="1">,
+  // so "<TableSequence>" never matched and every file fell through to
+  // this "out of place" failure; and an absent optional tag used to trip
+  // the order check with indexOf's -1 instead of being skipped.
+  const optional = new Set(["<InfoSequence", "<Info "]);
   let last = -1;
   for (const tag of order) {
     // A <HugeTable> sits where a <Table> would: take the earlier of the two.
@@ -133,8 +140,11 @@ function structuralCheck(xml: string): { ok: boolean; detail: string } {
             }),
           )
         : xml.indexOf(tag);
-    if (at === Number.POSITIVE_INFINITY) continue;
-    if (at < last) return fail(`element order: ${tag} out of place`);
+    if (at < 0 || at === Number.POSITIVE_INFINITY) {
+      if (optional.has(tag)) continue;
+      return fail(`missing ${tag.trimEnd()}>`);
+    }
+    if (at < last) return fail(`element order: ${tag.trimEnd()} out of place`);
     last = at;
   }
   // BUG-21: exactly one <Template>, and it must be the EMPTY element —
@@ -169,6 +179,33 @@ function structuralCheck(xml: string): { ok: boolean; detail: string } {
   return { ok: true, detail: "structural content-model check" };
 }
 
+/** Interpret one validate-pzfx.py verdict. Returns null when there is no
+ * validator verdict at all (MECHANISM none) so the caller falls back to
+ * the structural check. Seq 605: a schema-compilation failure
+ * (SCHEMA_ERROR) is its own outcome — valid: false with mechanism
+ * "schema-error" and a detail that says the SCHEMA did not compile, so a
+ * broken schema can never read as an invalid export (or vice versa). */
+function interpretValidatorOutput(stdout: string): { valid: boolean; mechanism: string; detail: string } | null {
+  const lines = stdout.split("\n");
+  const mechanism = (lines[0]?.replace("MECHANISM ", "") ?? "none").trim();
+  const result = (lines[1]?.replace("RESULT ", "") ?? "").trim();
+  const detail = lines.slice(2).join("\n").trim().slice(0, 200);
+  // Empty or malformed output is no verdict at all — a validator that
+  // printed nothing (or only half a verdict) must fall back to the
+  // structural check, never report the export invalid with an empty
+  // mechanism. (A stub python3 exiting without output used to produce
+  // exactly that: valid: false, mechanism: "", detail: "".)
+  if (!mechanism || mechanism === "none" || !result) return null;
+  if (mechanism === "schema-error" || result === "SCHEMA_ERROR") {
+    return {
+      valid: false,
+      mechanism: "schema-error",
+      detail: `SCHEMA DID NOT COMPILE (not an invalid export): ${detail || result}`,
+    };
+  }
+  return { valid: result === "VALID", mechanism, detail: detail || result };
+}
+
 function validateXml(xml: string): { valid: boolean; mechanism: string; detail: string } {
   const res = spawnSync("python3", [VALIDATOR, XSD], { input: xml, encoding: "utf8" });
   if (res.error) {
@@ -180,20 +217,18 @@ function validateXml(xml: string): { valid: boolean; mechanism: string; detail: 
     mechanisms.add("structural-fallback");
     return { valid: s.ok, mechanism: "structural-fallback", detail: s.detail };
   }
-  const lines = (res.stdout ?? "").split("\n");
-  const mechanism = (lines[0]?.replace("MECHANISM ", "") ?? "none").trim();
-  const result = (lines[1]?.replace("RESULT ", "") ?? "").trim();
-  mechanisms.add(mechanism);
-  if (mechanism === "none") {
+  const interpreted = interpretValidatorOutput(res.stdout ?? "");
+  if (interpreted === null) {
     if (!warnedNoValidator) {
       warnedNoValidator = true;
       console.log("WARNING: no XSD validator available (no lxml, no xmllint) — W6 falls back to the TS structural check");
     }
     const s = structuralCheck(xml);
+    mechanisms.add("structural-fallback");
     return { valid: s.ok, mechanism: "structural-fallback", detail: s.detail };
   }
-  const detail = lines.slice(2).join("\n").trim().slice(0, 200);
-  return { valid: result === "VALID", mechanism, detail: detail || result };
+  mechanisms.add(interpreted.mechanism);
+  return interpreted;
 }
 
 // ── W1 — round-trip tables, cell-identical ─────────────────────────────
@@ -893,8 +928,50 @@ check("W6 XSD validation — minimal file", () => {
 check("W6 negative control — Prism's own twoway_empty_yformat FAILS the XSD", () => {
   // The structural fallback catches this too (it flags YFormat=""), so the
   // control holds on every machine — it proves the check isn't vacuous.
+  // Seq 605: a schema-compilation failure must NOT satisfy the control —
+  // "the schema wouldn't compile" proves nothing about this file.
   const res = validateXml(fixtureXml("twoway_empty_yformat"));
+  ok(res.mechanism !== "schema-error", `cannot prove the control fails — the schema did not compile (${res.detail})`);
   ok(!res.valid, `source twoway_empty_yformat must fail (${res.mechanism}: ${res.detail || "VALID"})`);
+});
+
+check("W6 (seq 605): validation reports a real verdict, never a schema-compilation failure", () => {
+  // Pre-fix this failed on any machine whose lxml links libxml2 >= 2.14
+  // (schema-error: complex type d is non-deterministic) while passing
+  // vacuously on libxml2 2.9 — the seq 605 pin in tests/checks.ts is the
+  // environment-independent half; this is the behavioural half.
+  const res = validateXml(xmlOf(writePzfx(minimalProject, APP_VERSION)));
+  ok(res.mechanism !== "schema-error", `schema did not compile under the active validator: ${res.detail}`);
+  ok(res.valid, `minimal: ${res.mechanism} says ${res.detail || "INVALID"}`);
+});
+
+check("W6 (seq 605): a schema-compilation failure is reported as schema-error, not as an invalid export", () => {
+  // Pins the interpretValidatorOutput distinction directly, with
+  // synthetic validator output, so it holds on every machine regardless
+  // of which libxml2 is installed: SCHEMA_ERROR maps to mechanism
+  // "schema-error" and a detail that names the schema, while a real
+  // INVALID verdict keeps its validator mechanism and its own detail.
+  const schemaErr = interpretValidatorOutput(
+    "MECHANISM schema-error\nRESULT SCHEMA_ERROR\ncomplex type 'd': The content model is not determinist.",
+  );
+  ok(schemaErr !== null, "schema-error output interprets to a verdict");
+  strictEqual(schemaErr.mechanism, "schema-error");
+  strictEqual(schemaErr.valid, false);
+  ok(schemaErr.detail.startsWith("SCHEMA DID NOT COMPILE"), `detail names the schema: ${schemaErr.detail}`);
+  const invalid = interpretValidatorOutput(
+    "MECHANISM lxml\nRESULT INVALID\nElement 'Table', attribute 'YFormat': '' is not a valid value.",
+  );
+  ok(invalid !== null, "invalid output interprets to a verdict");
+  strictEqual(invalid.mechanism, "lxml");
+  strictEqual(invalid.valid, false);
+  ok(!invalid.detail.startsWith("SCHEMA DID NOT COMPILE"), "an invalid export is not blamed on the schema");
+  const valid = interpretValidatorOutput("MECHANISM lxml\nRESULT VALID\n");
+  ok(valid !== null, "valid output interprets to a verdict");
+  strictEqual(valid.mechanism, "lxml");
+  strictEqual(valid.valid, true);
+  strictEqual(interpretValidatorOutput("MECHANISM none\nRESULT INVALID\n"), null, "no validator means no verdict (structural fallback)");
+  strictEqual(interpretValidatorOutput(""), null, "empty validator output is no verdict, not an invalid export");
+  strictEqual(interpretValidatorOutput("MECHANISM lxml\n"), null, "a half-printed verdict is no verdict");
 });
 
 console.log(`\nXSD validation ran via: ${[...mechanisms].join(", ") || "none"}`);
