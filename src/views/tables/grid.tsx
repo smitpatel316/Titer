@@ -6,6 +6,20 @@
 // Layout: everything lives in one scroller. The column headers, the row numbers
 // and a frozen Title column are sticky, so macOS moves them together with the
 // cells, in the same frame.
+//
+// Accessibility (#604): the grid exposes itself as an ARIA grid — role=grid
+// with its row/column counts, column headers, row headers, and every
+// rendered cell as a gridcell with its row/column position — and the active
+// cell (the one the keyboard moves and types into) via aria-activedescendant
+// on the input that holds the focus. Positions are counted over the DATA
+// rows and columns only: data row r is aria-rowindex r+1 and data column c
+// is aria-colindex c+1, matching the row numbers the sighted user sees and
+// the input's "column, row N" label; the header row itself is not counted,
+// so aria-rowcount is the data-row count. Only the visible window is in
+// the DOM (virtualization), so a screen reader learns the full size from
+// aria-rowcount/aria-colcount and meets each row as it is scrolled into
+// view; the frozen Title pane renders its own row wrappers for the same
+// rows, so a rowindex appears once per pane, never twice in one pane.
 import * as React from "react";
 import { clamp, DEFAULT_GRAPH_OPTIONS, SAME_AS_FILL, type TableData, type TableType } from "../../store/types";
 import { useProjectActions, useProjectStore } from "../../store/use-project-store";
@@ -143,6 +157,22 @@ function columnWidths(data: TableData, headers: string[]): number[] {
   return headers.map((header, c) => data.widths?.[data.columns[c]] ?? fitWidth(sample, c, header));
 }
 
+/** What one cell shows, as the cell itself (and a screen reader) reads it:
+ *  a date/elapsed X cell that can't be read shows "?" (seq 332) — the
+ *  original text stays in the cell, so editing it starts from what was typed;
+ *  the focused cell shows its full stored digits, not the rounded display. */
+function cellText(data: TableData, r: number, c: number, separator: DecimalSeparator, focused: boolean): string {
+  const value = data.rows[r]?.[c] ?? null;
+  return c === 1 && (data.xFormat === "date" || data.xFormat === "elapsed")
+    ? displayXCell(value, data.xFormat, data.xConversion)
+    : displayCellValue(value, c >= 1 ? data.decimals?.[data.columns[c]] : undefined, separator, focused);
+}
+
+/** The DOM id of one cell's gridcell, so the input's aria-activedescendant
+ *  can point at the active cell. Prefixed with the table id: two tables
+ *  in two tabs render the same rows, and ids must stay unique. */
+const cellId = (tableId: string, r: number, c: number) => `grid-cell-${tableId}-${r}-${c}`;
+
 // ── Selection ──────────────────────────────────────────────────────────
 
 type Point = { r: number; c: number };
@@ -179,6 +209,8 @@ function columnAt(xs: number[], x: number): number {
 interface GridProps {
   /** Its table's id: a search result found in it is shown (`useFound`). */
   id: string;
+  /** Its table's name, for the grid's accessible name (#604). */
+  label?: string;
   data: TableData;
   type: TableType;
   /** `label` names the edit for Undo ("Paste"); `move`: the columns or groups it renamed
@@ -210,6 +242,7 @@ const LAYOUT_EDITS = new Set(["Column Width", "Keep Visible"]);
 
 export function Grid({
   id,
+  label,
   data,
   type,
   update: edit,
@@ -1117,6 +1150,13 @@ export function Grid({
   );
   const cellEditing = editing?.kind === "cell" ? editing : null;
   const inputAt = cellEditing ?? active;
+  // The active cell's accessible name, for the input that holds the
+  // keyboard focus: its column, its row, and what it holds — a screen
+  // reader otherwise announces only the coordinates, never the value.
+  // While editing the name is coordinates only, and the input's own
+  // value is what gets read as it is typed.
+  const activeShown = cellEditing ? "" : cellText(data, inputAt.r, inputAt.c, separator, true);
+  const activeCellLabel = `${headers[inputAt.c] ?? ""}, row ${inputAt.r + 1}${cellEditing ? "" : activeShown ? `, ${activeShown}` : ", empty"}`;
 
   /** The levels offered while typing a category: the active cell's column,
    *  when it is a categorical column of a Multiple Variables table and the
@@ -1151,6 +1191,8 @@ export function Grid({
   const headerCell = (c: number) => (
     <div
       key={c}
+      role="columnheader"
+      aria-colindex={c + 1}
       className={cn(
         "absolute flex items-center justify-center border-r border-b border-separator px-2 text-secondary",
         selectedCols(c) && "bg-control text-primary",
@@ -1192,9 +1234,16 @@ export function Grid({
       c0={from}
       c1={to}
       origin={origin}
-      decimals={data.decimals}
       separator={separator}
       active={active}
+      tableId={id}
+      // The selection's edges as numbers, not the range object: a fresh
+      // object identity every render would make Cells redraw on every
+      // keystroke, and typing must not redraw the cells (#604).
+      selR0={range.r0}
+      selR1={range.r1}
+      selC0={range.c0}
+      selC1={range.c1}
     />
   );
 
@@ -1211,7 +1260,14 @@ export function Grid({
     <input
       ref={inputRef}
       autoFocus
-      aria-label={`${headers[inputAt.c] ?? ""}, row ${inputAt.r + 1}`}
+      aria-label={activeCellLabel}
+      // The active cell, for a screen reader that follows the grid:
+      // arrow keys and PageUp/PageDown move this to the cell the
+      // keyboard just landed on, even across a virtualization boundary
+      // (the cell is rendered before the move is announced, because
+      // reveal() scrolls it into the window first). Dropped while
+      // editing, so the editor's own value is what gets read.
+      aria-activedescendant={cellEditing ? undefined : cellId(id, inputAt.r, inputAt.c)}
       value={cellEditing?.value ?? ""}
       data-grid-idle={cellEditing ? undefined : ""}
       style={box(inputAt.c, inputAt.r * ROW_H, ROW_H)}
@@ -1289,12 +1345,21 @@ export function Grid({
       onMouseDown={(e) => e.target instanceof HTMLInputElement || e.preventDefault()}
     >
       <div ref={scrollerRef} className="absolute inset-0 overflow-auto overscroll-none" onScroll={syncView}>
-        <div style={{ width: GUTTER_W + totalW, height: headH + tableH }}>
+        <div
+          style={{ width: GUTTER_W + totalW, height: headH + tableH }}
+          role="grid"
+          aria-label={label ? `Data table: ${label}` : "Data table"}
+          aria-rowcount={nRows}
+          aria-colcount={nCols}
+          aria-multiselectable="true"
+        >
           {/* Headers: stuck to the top. */}
-          <div className="titer-grid-header sticky top-0 z-20 flex" style={{ height: headH }}>
+          <div className="titer-grid-header sticky top-0 z-20 flex" style={{ height: headH }} role="row">
             <div
               className="sticky left-0 z-10 shrink-0 border-r border-b border-separator bg-surface"
               style={{ width: GUTTER_W }}
+              role="columnheader"
+              aria-label="Select all"
               onPointerDown={(e) =>
                 dragSelect(e, { r: 0, c: 0 }, () => ({ r: lastRow, c: lastCol }), { r: lastRow, c: lastCol })
               }
@@ -1320,6 +1385,9 @@ export function Grid({
                   ) : (
                     <div
                       key={g}
+                      role="columnheader"
+                      aria-colindex={lo + 1}
+                      aria-colspan={hi - lo + 1}
                       className={cn(
                         "absolute truncate border-r border-b border-separator px-2 text-center leading-[26px]",
                         selectedCols(lo) && selectedCols(hi) && "bg-control font-medium",
@@ -1346,6 +1414,9 @@ export function Grid({
                   ) : (
                     <div
                       key={gs}
+                      role="columnheader"
+                      aria-colindex={lo + 1}
+                      aria-colspan={hi - lo + 1}
                       className={cn(
                         "absolute truncate border-r border-b border-separator px-2 text-center leading-[26px]",
                         selectedCols(lo) && selectedCols(hi) && "bg-control font-medium",
@@ -1372,6 +1443,9 @@ export function Grid({
               {rows.map((r) => (
                 <div
                   key={r}
+                  role="rowheader"
+                  aria-rowindex={r + 1}
+                  aria-label={`Row ${r + 1}`}
                   className={cn(
                     "absolute inset-x-0 border-r border-b border-separator text-center leading-[24px] text-secondary tabular-nums",
                     selectedRow(r) && "bg-control text-primary",
@@ -1508,7 +1582,10 @@ export function Grid({
 /** The cells of rows r0–r1 and columns c0–c1, laid out from column `origin`'s left edge.
  *  Apart from the grid, so moving the selection or typing in a cell redraws none of them.
  *  A column's decimal-places setting rounds what a cell shows — except the
- *  focused cell, which shows the full stored digits (seq 333). */
+ *  focused cell, which shows the full stored digits (seq 333).
+ *  Each row is a role=row with its cells as gridcells carrying their row/column
+ *  position and whether they are selected (#604) — the row wrappers are
+ *  absolutely positioned, so the layout is the flat one the grid always had. */
 function Cells({
   data,
   excluded,
@@ -1520,9 +1597,13 @@ function Cells({
   c0,
   c1,
   origin,
-  decimals,
   separator,
   active,
+  tableId,
+  selR0,
+  selR1,
+  selC0,
+  selC1,
 }: {
   data: TableData;
   excluded: Set<string>;
@@ -1534,31 +1615,31 @@ function Cells({
   c0: number;
   c1: number;
   origin: number;
-  decimals?: Record<string, number>;
   separator: DecimalSeparator;
   active: Point;
+  tableId: string;
+  selR0: number;
+  selR1: number;
+  selC0: number;
+  selC1: number;
 }) {
   const found = (query ?? "").trim().toLowerCase();
-  const cells: React.ReactNode[] = [];
+  const rows: React.ReactNode[] = [];
   for (let r = r0; r <= r1; r++) {
+    const cells: React.ReactNode[] = [];
     for (let c = c0; c <= c1; c++) {
       const value = data.rows[r]?.[c];
-      // A date/elapsed X cell that can't be read shows "?" (seq 332) — the
-      // original text stays in the cell, so editing it starts from what was typed.
-      const shown =
-        c === 1 && (data.xFormat === "date" || data.xFormat === "elapsed")
-          ? displayXCell(value ?? null, data.xFormat, data.xConversion)
-          : displayCellValue(
-              value ?? null,
-              c >= 1 ? decimals?.[data.columns[c]] : undefined,
-              separator,
-              r === active.r && c === active.c,
-            );
+      const shown = cellText(data, r, c, separator, r === active.r && c === active.c);
       const isHit = Boolean(found && value?.toLowerCase().includes(found));
       const tint = cellBackgrounds?.[`${r},${c}`];
       cells.push(
         <div
           key={`${r}:${c}`}
+          id={cellId(tableId, r, c)}
+          role="gridcell"
+          aria-rowindex={r + 1}
+          aria-colindex={c + 1}
+          aria-selected={r >= selR0 && r <= selR1 && c >= selC0 && c <= selC1}
           className={cn(
             "titer-grid-cell absolute truncate border-r border-b border-separator px-1.5 leading-[24px]",
             value && parseCell(value) !== null && "text-right tabular-nums",
@@ -1567,7 +1648,7 @@ function Cells({
           )}
           style={{
             left: xs[c] - xs[origin],
-            top: r * ROW_H,
+            top: 0,
             width: xs[c + 1] - xs[c],
             height: ROW_H,
             // A painted cell keeps its tint; a search hit still shows
@@ -1579,6 +1660,17 @@ function Cells({
         </div>,
       );
     }
+    rows.push(
+      <div
+        key={r}
+        role="row"
+        aria-rowindex={r + 1}
+        className="absolute"
+        style={{ top: r * ROW_H, left: 0, height: ROW_H, width: xs[c1 + 1] - xs[origin] }}
+      >
+        {cells}
+      </div>,
+    );
   }
-  return cells;
+  return rows;
 }

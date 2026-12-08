@@ -120,6 +120,7 @@ export function TableView({
         </p>
         <Grid
           id={node.id}
+          label={node.name}
           data={data}
           type={type}
           update={update}
@@ -190,6 +191,7 @@ export function TableView({
   const grid = (
     <Grid
       id={node.id}
+      label={node.name}
       data={data}
       type={node.tableType ?? "column"}
       update={update}

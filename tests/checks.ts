@@ -1188,6 +1188,33 @@ check("paste-439: Paste Special reads the clipboard natively, not via the webvie
   );
 });
 
+// ── Grid accessibility (#604) ─────────────────────────────────────────────
+// Observed in the 2.0.10 browser preview: an empty XY table's Title, X, Y1
+// and remaining headers appear as generic text, and the editable sheet
+// exposes no grid or table role, no column headers, and no grid cells — a
+// screen reader sees a flat pile of divs. The shared virtualized grid must
+// expose itself as a grid (with its row/column counts, so the virtualized
+// rows beyond the viewport are still announced as existing), its headers
+// as column headers, its row numbers as row headers, every rendered cell
+// as a grid cell with its row/column position, and the active cell (the one
+// the keyboard moves and types into) via aria-activedescendant, so arrow
+// keys and PageUp/PageDown across virtualization boundaries keep the
+// screen reader on the cell that actually has the focus.
+check("grid-a11y-604: data grid exposes grid role, headers, cells and active cell to screen readers", () => {
+  const grid = readFileSync("src/views/tables/grid.tsx", "utf8");
+  ok(grid.includes('role="grid"'), "the grid container must carry role=grid");
+  ok(grid.includes("aria-rowcount"), "the grid must announce its total row count (aria-rowcount)");
+  ok(grid.includes("aria-colcount"), "the grid must announce its total column count (aria-colcount)");
+  ok(grid.includes('role="columnheader"'), "column headers must carry role=columnheader");
+  ok(grid.includes('role="rowheader"'), "row numbers must carry role=rowheader");
+  ok(grid.includes('role="row"'), "grid rows must carry role=row");
+  ok(grid.includes('role="gridcell"'), "data cells must carry role=gridcell");
+  ok(grid.includes("aria-rowindex"), "rows and cells must announce their row position (aria-rowindex)");
+  ok(grid.includes("aria-colindex"), "headers and cells must announce their column position (aria-colindex)");
+  ok(grid.includes("aria-activedescendant"), "the grid must expose its active cell via aria-activedescendant");
+  ok(grid.includes("aria-selected"), "grid cells must announce whether they are selected (aria-selected)");
+});
+
 check("paste-444: the native clipboard read must ask pbpaste for public.html, not html", () => {
   // The post-1.9.0 Mac proof batch showed Paste Special's "Paste as many
   // digits as possible" never fires: read_clipboard_formats asked for the
