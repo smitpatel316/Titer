@@ -365,6 +365,15 @@ export class MarketplaceStore {
    * installed version is no longer listed, or that cannot be
    * re-downloaded (offline), stays frameless — the dialog says so and
    * the user reinstalls.
+   *
+   * The index used is the loaded one — or the live index, fetched once
+   * when the listing (or its version entry) is missing from the loaded
+   * index (seq 598 remainder, 2.0.32): wiring loads the bundled sample
+   * index first so the store works offline, and it lists only the
+   * sample plugin, so without this refresh a legacy record's plugin
+   * was never in the loaded index and the recovery gave up without
+   * ever asking the network. The refresh happens at most once per
+   * call; a failed refresh reports exactly like a missing index.
    */
   async relaunchPanelFrame(id: string): Promise<{ session: PluginWebviewSession } | { error: string }> {
     const record = this.requireInstalled(id);
@@ -383,23 +392,44 @@ export class MarketplaceStore {
     if (record.manifest.entry === undefined) {
       return { error: `“${record.manifest.name}” has no panel — it ships no entry file.` };
     }
-    if (!this.index) {
+    // Fetch the live index at most once: when the store has no index at
+    // all, and when the listing (or its version entry) is missing from
+    // the loaded index. A failed fetch reports the index load failure;
+    // a listing still missing after the refresh reports as not listed.
+    let refreshed = false;
+    const refreshIndexOnce = async (): Promise<string | null> => {
+      if (refreshed) return null;
+      refreshed = true;
       const fetched = await this.fetchIndex();
       if ("errors" in fetched) {
-        return {
-          error:
-            `Could not recover “${record.manifest.name}”’s panel: the marketplace index could not be loaded ` +
-            `(${fetched.errors.join(" ")}). Reinstall the plugin to restore its panel.`,
-        };
+        return (
+          `Could not recover “${record.manifest.name}”’s panel: the marketplace index could not be loaded ` +
+          `(${fetched.errors.join(" ")}). Reinstall the plugin to restore its panel.`
+        );
       }
+      return null;
+    };
+    if (!this.index) {
+      const loadError = await refreshIndexOnce();
+      if (loadError !== null) return { error: loadError };
     }
-    const listing = this.index?.listings.find((l) => l.id === id);
+    let listing = this.index?.listings.find((l) => l.id === id);
+    if (!listing) {
+      const loadError = await refreshIndexOnce();
+      if (loadError !== null) return { error: loadError };
+      listing = this.index?.listings.find((l) => l.id === id);
+    }
     if (!listing) {
       return {
         error: `Could not recover “${record.manifest.name}”’s panel: it is not in the loaded marketplace index. Reinstall the plugin to restore its panel.`,
       };
     }
-    const entry = listingVersionEntry(listing, record.manifest.version);
+    let entry = listingVersionEntry(listing, record.manifest.version);
+    if (!entry) {
+      const loadError = await refreshIndexOnce();
+      if (loadError !== null) return { error: loadError };
+      entry = listingVersionEntry(listing, record.manifest.version);
+    }
     if (!entry) {
       return {
         error: `Could not recover “${record.manifest.name}”’s panel: version ${record.manifest.version} is no longer listed. Reinstall the plugin to restore its panel.`,
