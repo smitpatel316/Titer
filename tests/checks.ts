@@ -54884,6 +54884,44 @@ check("script: ExportPDF / ExportEPS / ExportAllPDF write vector PDF/EPS through
   ok(effects.includes("batch continues"), "a failed batch sheet must not abort the batch");
 });
 
+// Data-sweep residual (#648, script side): the GUI/MCP batch planner
+// (planExportAll) reserves case-folded, NFC-normalised file names, but
+// the script's ExportAllPDF folder mode kept its own raw reservation —
+// graphs "Dose" and "dose" planned "Dose.pdf" + "dose.pdf", the same
+// file on a case-insensitive disk, and "Café" (composed) vs "Café"
+// (decomposed) likewise. The script planner must reserve the same
+// folded keys, so one batch never overwrites its own earlier file.
+// Displayed sheet names are untouched — only the file names gain suffixes.
+check("data-sweep: script ExportAllPDF folder mode protects case-insensitive and Unicode-equivalent filenames (#648 residual)", () => {
+  const names = ["Dose", "dose", "Café", "Café", "DOSE (2)"];
+  const doc = scriptDoc();
+  doc.nodes.g1 = { ...scriptGraph(), name: "Dose" };
+  const ids = ["g1"];
+  names.slice(1).forEach((name, index) => {
+    const id = `g${index + 2}`;
+    doc.nodes[id] = { ...scriptGraph(), id, name };
+    ids.push(id);
+  });
+  doc.childOrder.t1 = ids;
+  const run = runScript(doc, 'SetPath "/tmp/out"\nExportAllPDF');
+  strictEqual(run.stopped, false, scriptLog(run));
+  deepStrictEqual(
+    run.effects.map((e) => (e.type === "export-graph" ? e.path : "")),
+    [
+      "/tmp/out/Dose.pdf",
+      "/tmp/out/dose (2).pdf",
+      "/tmp/out/Café.pdf",
+      "/tmp/out/Café (2).pdf",
+      "/tmp/out/DOSE (2) (2).pdf",
+    ],
+  );
+  // The sheet names shown to the user keep their original spelling.
+  deepStrictEqual(
+    run.effects.map((e) => (e.type === "export-graph" ? e.sheetName : "")),
+    names,
+  );
+});
+
 // Seq 600: Prism Mac's PDF "All to one file" — one multipage PDF for the
 // selected graphs and layouts, in sidebar order, each page at its own
 // physical size, vector where the drawing allows it. The script side:

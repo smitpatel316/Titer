@@ -1321,17 +1321,22 @@ function execCommand(st: Extract<Statement, { kind: "command" }>, ctx: Ctx) {
         return;
       }
       const folder = target;
+      // Reserve names portably across case-insensitive and
+      // normalization-insensitive disks, like planExportAll does: the
+      // displayed sheet name keeps its spelling, but "Dose" and "dose"
+      // (or "Café" composed vs decomposed) must not plan the same file.
+      const keyForName = (name: string) => name.normalize("NFC").toLowerCase();
       const used = new Set<string>();
       for (const sheet of sheets) {
         const sheetNode = ctx.doc.nodes[sheet.id]!;
         const stem = sanitizeSheetStem(sheetNode.name, sheet.kind === "graph" ? "graph" : "figure");
         let fileName = `${stem}.pdf`;
         let n = 2;
-        while (used.has(fileName)) {
+        while (used.has(keyForName(fileName))) {
           fileName = `${stem} (${n}).pdf`;
           n++;
         }
-        used.add(fileName);
+        used.add(keyForName(fileName));
         ctx.effects.push({
           type: "export-graph",
           graphId: sheet.id,
