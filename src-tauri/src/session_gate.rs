@@ -47,7 +47,10 @@ pub fn ssh_env_present<'a>(present_vars: impl IntoIterator<Item = &'a str>) -> b
 }
 
 /// The live version of [`ssh_env_present`]: which of the SSH markers are
-/// set in this process's environment.
+/// set in this process's environment. macOS-only — the only caller is the
+/// macOS probe path, so other platforms must not even compile it (an
+/// unused function would warn on every Linux build).
+#[cfg(target_os = "macos")]
 pub fn ssh_env_present_live() -> bool {
     ssh_env_present(SSH_ENV_VARS.iter().copied().filter(|name| std::env::var_os(name).is_some()))
 }
