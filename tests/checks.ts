@@ -29863,6 +29863,37 @@ check("updater-46: auto-updater resolves the artifact from the channel manifest 
   ok(updatesSrc.includes("await deps.downloadUpdate()"), "installUpdate downloads with no caller-supplied asset fields");
   ok(updatesSrc.includes("manifest.update"), "installUpdate still refuses when the manifest names no installable asset");
 });
+check("updater-2.0.32: the swap helper waits out a slow quit instead of deleting the staged bundle", () => {
+  const updater = readFileSync("src-tauri/src/updater.rs", "utf8");
+  // 2.0.32: the 2.0.25 → 2.0.31 in-place proof quit behind the
+  // unsaved-changes save dialog, so the old 60 s cap expired and the
+  // helper deleted the verified staged bundle and gave up — the update
+  // never applied. Pre-fix FAIL: the wait carried `-lt 60` and a
+  // timeout branch `rm -rf`'d the stage. The wait is now unbounded
+  // (no counter, no cap) and nothing removes the stage before the
+  // swap; the stage is removed exactly once, after the swap + relaunch.
+  const helperStart = updater.indexOf("fn swap_helper_script");
+  ok(helperStart >= 0, "the swap helper script is built by swap_helper_script");
+  const helperBody = updater.slice(helperStart, updater.indexOf("\n}\n", helperStart));
+  ok(helperBody.includes("while kill -0 {pid} 2>/dev/null; do sleep 1; done"), "the helper waits for the app PID with no time cap");
+  ok(!helperBody.includes("-lt"), "no wait cap remains in the helper");
+  ok(!helperBody.includes("exit 0"), "no timeout branch abandons the update");
+  strictEqual((helperBody.match(/rm -rf \{stage\}/g) ?? []).length, 1, "the stage is removed exactly once, after the swap");
+  // The backup lifecycle is unchanged: the old bundle is kept aside
+  // until the new one is in place, and restored if the new bundle
+  // cannot be moved in. (The helper script is a Rust string literal,
+  // so the shell quotes appear backslash-escaped in this source.)
+  ok(helperBody.includes('mv \\"$OLD\\" \\"$BACKUP\\" || exit 1'), "the old bundle is moved aside before the swap");
+  ok(helperBody.includes('mv \\"$BACKUP\\" \\"$OLD\\"; exit 1'), "a failed move-in restores the old bundle");
+  ok(helperBody.includes('open \\"$OLD\\"'), "the new app is opened after the swap");
+  // The apply path still builds the helper through the extracted
+  // function — no second inline copy of the wait to drift.
+  const applyStart = updater.indexOf("fn apply_update_sync");
+  ok(applyStart >= 0, "apply_update_sync exists");
+  const applyBody = updater.slice(applyStart, updater.indexOf("\n}\n", applyStart));
+  ok(applyBody.includes("swap_helper_script("), "apply_update_sync builds the helper via swap_helper_script");
+  ok(!applyBody.includes("kill -0"), "the wait lives only in swap_helper_script");
+});
 check("r2-65: UI/menu minor defects — single Grubbs' table, single Fill Down, no shortcut collision, fresh Change Parameters… state", () => {
   const results = readFileSync("src/views/analyses/analysis-results-view.tsx", "utf8");
   const menu = readFileSync("src/app-menu.ts", "utf8");
