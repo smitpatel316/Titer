@@ -1567,44 +1567,59 @@ export function includeAppWindowList(isMacOs: boolean): boolean {
 export function installMenuBar(menus: MenuItems, windowItems: MenuItems, helpItems: MenuItems): Promise<void> {
   if (!isNative) return Promise.resolve();
   const install = async () => {
-    // The open-project list (seq 299): every project window by file name,
-    // frontmost checkmarked, picking one focuses it. The menu is rebuilt
-    // whenever the window in front changes, so the list follows windows
-    // opening and closing. On macOS the list is AppKit's, not the app's
-    // (seq 396): the app's entries there never focus, and AppKit appends
-    // its own working list anyway — building the app's too would duplicate
-    // every project and leave dead entries in the menu.
-    const open = includeAppWindowList(isMac) ? await openProjectWindows() : [];
-    const specs: Spec[] = [
-      ...(menus as Spec[]),
-      {
-        text: "Window",
-        items: [
-          ...(windowItems as Spec[]),
-          ...(windowMenuItems(open, (label) => void WebviewWindow.getByLabel(label).then((w) => w?.setFocus())) as Spec[]),
-        ],
-      },
-      { text: "Help", items: helpItems as Spec[] },
-    ];
-    actions.clear();
-    keepActions(specs, "");
-    const titles = (all: Spec[]) => all.map((s) => s.text).join("\n");
-    if (live?.shown && titles(live.specs) === titles(specs)) {
-      const menus = await live.menu.items();
-      for (const [i, s] of specs.entries()) await update(menus[i] as Submenu, live.specs[i].items!, s.items!, `/${i}`);
-      live.specs = specs;
-      return;
+    try {
+      await installMenuBarInner(menus, windowItems, helpItems);
+    } catch (err) {
+      // A failed install leaves the app on Tauri's default menu — no
+      // custom menus, no "Check for Updates…" — and the callers fire
+      // and forget (`void setMenuBar(…)`), so without this the failure
+      // is silent in the engine window, which has no error capture.
+      // The rejection still propagates: a project window's
+      // unhandled-rejection capture logs it in the local error log.
+      console.error(`[menu] installMenuBar failed in ${win().label}:`, err);
+      throw err;
     }
-    const menu = await Menu.new({ items: routed(specs, "") as never });
-    await menu.setAsAppMenu();
-    const [windows, help] = (await menu.items()).slice(-2) as Submenu[];
-    await windows.setAsWindowsMenuForNSApp();
-    await help.setAsHelpMenuForNSApp();
-    void live?.menu.close();
-    live = { menu, specs, shown: true };
-    void emit(MENU_BAR, win().label);
   };
   return inTurn(install);
+}
+
+async function installMenuBarInner(menus: MenuItems, windowItems: MenuItems, helpItems: MenuItems): Promise<void> {
+  // The open-project list (seq 299): every project window by file name,
+  // frontmost checkmarked, picking one focuses it. The menu is rebuilt
+  // whenever the window in front changes, so the list follows windows
+  // opening and closing. On macOS the list is AppKit's, not the app's
+  // (seq 396): the app's entries there never focus, and AppKit appends
+  // its own working list anyway — building the app's too would duplicate
+  // every project and leave dead entries in the menu.
+  const open = includeAppWindowList(isMac) ? await openProjectWindows() : [];
+  const specs: Spec[] = [
+    ...(menus as Spec[]),
+    {
+      text: "Window",
+      items: [
+        ...(windowItems as Spec[]),
+        ...(windowMenuItems(open, (label) => void WebviewWindow.getByLabel(label).then((w) => w?.setFocus())) as Spec[]),
+      ],
+    },
+    { text: "Help", items: helpItems as Spec[] },
+  ];
+  actions.clear();
+  keepActions(specs, "");
+  const titles = (all: Spec[]) => all.map((s) => s.text).join("\n");
+  if (live?.shown && titles(live.specs) === titles(specs)) {
+    const menus = await live.menu.items();
+    for (const [i, s] of specs.entries()) await update(menus[i] as Submenu, live.specs[i].items!, s.items!, `/${i}`);
+    live.specs = specs;
+    return;
+  }
+  const menu = await Menu.new({ items: routed(specs, "") as never });
+  await menu.setAsAppMenu();
+  const [windows, help] = (await menu.items()).slice(-2) as Submenu[];
+  await windows.setAsWindowsMenuForNSApp();
+  await help.setAsHelpMenuForNSApp();
+  void live?.menu.close();
+  live = { menu, specs, shown: true };
+  void emit(MENU_BAR, win().label);
 }
 
 /** A menu item's picture: RGBA pixels, shown 18 points high (36 pixels on Retina). */

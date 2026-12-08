@@ -52598,6 +52598,57 @@ check("the engine window grants dialog:default, so Check for Updates and missing
   ok(menus.includes("sayGone"), "the windowless menu bar must report a missing recent file");
 });
 
+// ── 2.0.32: the windowless menu is installed at startup, and a failed
+// menu install is loud ─────────────────────────────────────────────────
+// The shipped 2.0.25/2.0.31 showed Tauri's default menu with no project
+// window open — no "Check for Updates…", so with the 24 h launch-check
+// throttle there was no manual re-trigger at all. Root cause: the
+// windowless menu was installed only from the "no-windows" event, which
+// fires solely on a destroy transition and never at launch (main.rs),
+// so from launch until the first project window opened the app showed
+// the default menu. A second gap: installMenuBar's callers fire and
+// forget, and the engine window has no error capture, so a failing
+// install vanished silently. This pins (a) the startup install,
+// (b) the Check-for-Updates item still being the 2nd Titer item and
+// wired to the update check, and (c) install failures being logged.
+check("the engine installs the windowless menu at startup and a failed menu install is logged (2.0.32 menu item)", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const engine = readFileSync(join(root, "src/engine.ts"), "utf8");
+  // A top-level call — column 0, not the indented self-call inside
+  // keepRecents and not the onNoWindows registration. Pre-fix the
+  // windowless menu was installed only via onNoWindows(...), which
+  // never fires at launch.
+  ok(
+    /^setWindowlessMenuBar\(\);$/m.test(engine),
+    "src/engine.ts must install the windowless menu at startup (a top-level setWindowlessMenuBar() call), not only via onNoWindows",
+  );
+  ok(
+    engine.includes("onNoWindows(setWindowlessMenuBar)"),
+    "src/engine.ts must still reinstall the windowless menu when the last project window closes",
+  );
+  const menus = readFileSync(join(root, "src/menus.ts"), "utf8");
+  const about = menus.indexOf('"About Titer"');
+  const checkForUpdates = menus.indexOf('"Check for Updates…"');
+  const services = menus.indexOf('"Services"');
+  ok(
+    about !== -1 && checkForUpdates !== -1 && services !== -1,
+    "src/menus.ts must build About Titer, Check for Updates… and Services in the Titer menu",
+  );
+  ok(
+    about < checkForUpdates && checkForUpdates < services,
+    "Check for Updates… must be the 2nd Titer menu item, between About Titer and Services",
+  );
+  ok(
+    menus.includes("action: () => void checkForUpdates()"),
+    "the Check for Updates… item must trigger the update check",
+  );
+  const native = readFileSync(join(root, "src/native.ts"), "utf8");
+  ok(
+    native.includes("installMenuBar failed"),
+    "src/native.ts must log a failed menu install instead of letting it vanish silently",
+  );
+});
+
 // ── R3-27: linux-smoke boots webR; the Mac DMG script reads its version ───
 // BUG-REPORT #27, two legs. (a) build-mac-dmg.sh hardcoded 1.0.6 while the
 // project was 1.0.7 — already fixed by the rebrand (Batch D), which reads
