@@ -74637,6 +74637,35 @@ check("cli: --version/--help print and exit 0 without a GUI — handled in setup
   ok(cli.includes("CARGO_PKG_VERSION"), "the version printed comes from the crate version");
 });
 
+// ── Plane #677 (2.0.32): SSH-launched app window vanishes ───────────────
+
+// #677: an SSH-launched process runs in a non-GUI Mach bootstrap namespace,
+// so its windows never register with the window server and the app runs
+// windowless. No code can re-assert the window, so setup fails loudly
+// instead: after the CLI dispatch (headless commands keep working over SSH),
+// before any window opens or session restores, the session gate refuses a
+// GUI launch with no graphic access and exits 3 with relaunch guidance.
+check("cli: #677 — a GUI launch without a GUI session fails loudly (exit 3) instead of running windowless", () => {
+  const main = readFileSync(fileURLToPath(new URL("../src-tauri/src/main.rs", import.meta.url)), "utf8");
+  ok(main.includes("mod session_gate;"), "main.rs must declare the session_gate module");
+  const gate = main.indexOf("session_gate::check_gui_session()");
+  ok(gate !== -1, "setup must call the session gate");
+  const setupCli = main.indexOf("cli::handle_cli(app.handle())");
+  ok(setupCli !== -1 && gate > setupCli, "the session gate must run after the CLI dispatch, so headless commands keep working over SSH");
+  ok(gate < main.indexOf("restore_session(app.handle())"), "the session gate must run before restore_session opens any window");
+  ok(gate < main.indexOf("open_cli_files(app.handle()"), "the session gate must run before open_cli_files opens any window");
+  ok(main.includes("session_gate::SessionGate::NoGui"), "setup must act on the gate's NoGui verdict");
+  ok(main.includes("exit(3)"), "a refused GUI launch must exit 3");
+  ok(main.includes("NO_GUI_SESSION_MESSAGE"), "the refusal must print the relaunch guidance");
+  const gateRs = readFileSync(fileURLToPath(new URL("../src-tauri/src/session_gate.rs", import.meta.url)), "utf8");
+  ok(gateRs.includes("SessionGetInfo"), "the gate must probe the session via SessionGetInfo");
+  ok(gateRs.includes("0x0010"), "the gate must check the sessionHasGraphicAccess bit");
+  ok(gateRs.includes("SSH_CLIENT") && gateRs.includes("SSH_CONNECTION") && gateRs.includes("SSH_TTY"), "the gate must fall back to the SSH env signal when the probe errors");
+  ok(gateRs.includes("fail open") || gateRs.includes("Fail open"), "the gate must fail open so a probe failure never blocks a legit GUI launch");
+  ok(gateRs.includes("open /Applications/Titer.app"), "the guidance must name the GUI relaunch path");
+  ok(gateRs.includes("titer convert"), "the guidance must say headless convert/export still work over SSH");
+});
+
 check("cli: open accepts .hlx and .pzt, rejects a missing file with a clear error", () => {
   const cli = readFileSync(fileURLToPath(new URL("../src-tauri/src/cli.rs", import.meta.url)), "utf8");
   ok(cli.includes("validate_open_path"), "open paths go through one validator");

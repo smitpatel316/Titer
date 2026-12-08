@@ -73,6 +73,11 @@ mod terminal;
 // path. See src-tauri/src/cli.rs.
 mod cli;
 
+// Plane #677 (2.0.32): fail loudly when a GUI launch has no GUI session
+// (e.g. launched directly over SSH) instead of running windowless — see
+// src-tauri/src/session_gate.rs.
+mod session_gate;
+
 // ── Project windows ──────────────────────────────────────────────────────
 
 /// A project file for a window to open once its page is ready. `untitled`: shown as a
@@ -2906,6 +2911,18 @@ fn main() {
                 cli::CliDecision::Exit => return Ok(()),
                 cli::CliDecision::Launch(files) => files,
             };
+            // Plane #677 (2.0.32): a GUI launch without a GUI session —
+            // the SSH-launched case — can never show a window (its
+            // NSWindows never register with the window server), so fail
+            // loudly here instead of running windowless. Runs after the
+            // CLI dispatch, so headless `convert` / `export` / `--version`
+            // over SSH keep working; exits 3 with guidance, before any
+            // window opens or session restores.
+            if let session_gate::SessionGate::NoGui = session_gate::check_gui_session() {
+                eprintln!("{}", session_gate::NO_GUI_SESSION_MESSAGE);
+                app.handle().exit(3);
+                return Ok(());
+            }
             // Opt-in anonymous error logging (seq 452): Rust panics are
             // appended to the local error log — local only, never sent
             // from the hook; the next launch's flush sends them if the
