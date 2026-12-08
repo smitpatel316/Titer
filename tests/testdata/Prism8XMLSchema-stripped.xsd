@@ -269,11 +269,26 @@
     <xs:attribute name="HighlightColor" type="xs:string" use="optional"/>
   </xs:complexType>
 
+  <!-- seq 605: the wildcard below is ##other, not ##targetNamespace.
+       Type d extends FormattedText, whose choice already matches the
+       named formatting elements (B, I, TextAlign, ...) in the target
+       namespace — in this stripped copy, in no namespace. An
+       ##targetNamespace wildcard here re-matches those same elements,
+       so the effective content model is non-deterministic (UPA
+       violation): libxml2 >= 2.14 refuses to compile the schema
+       ("complex type 'd': The content model is not determinist",
+       line 272) while 2.9.x accepts it. ##other keeps the wildcard's
+       intent — foreign-namespaced extension content inside a cell —
+       without overlapping the base type's own elements, so the schema
+       compiles under both. The other ##targetNamespace wildcards
+       (HelpTopic, DefGraphButton, Title, Name, Value) are the sole
+       content particle of an xs:anyType restriction, so they overlap
+       nothing and stay as-is. -->
   <xs:complexType name="d" mixed="true">
     <xs:complexContent>
       <xs:extension base="FormattedText">
         <xs:sequence minOccurs="0" maxOccurs="unbounded">
-          <xs:any namespace="##targetNamespace" processContents="lax"/>
+          <xs:any namespace="##other" processContents="lax"/>
         </xs:sequence>
         <xs:attribute name="Excluded" type="xs:boolean" default="0"/>
       </xs:extension>
