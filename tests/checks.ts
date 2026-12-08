@@ -62999,21 +62999,32 @@ async function m2EntryPluginZip(
   entrySource = "window.titer && window.titer.call(\"titer.readTable\", {});",
   // Seq 463: a panel-only plugin declares no analyses at all (the real
   // LabForge plugin is one) — `analyses: []` builds exactly that shape.
-  opts: { analyses?: unknown[]; permissions?: string[]; networkHosts?: string[] } = {},
+  opts: {
+    analyses?: unknown[];
+    permissions?: string[];
+    networkHosts?: string[];
+    /** Override the fixture identity (default: the hello-panel fixture). */
+    id?: string;
+    name?: string;
+    version?: string;
+    /** Override the entry file name (default "entry.js"). */
+    entryFile?: string;
+  } = {},
 ): Promise<{ bytes: Uint8Array; sha256: string; source: string }> {
   const zip = new JSZip();
+  const entryFile = opts.entryFile ?? "entry.js";
   zip.file(
     "plugin.json",
     JSON.stringify({
-      id: "example.hello-panel",
-      name: "Hello Panel",
-      version: "1.0.0",
+      id: opts.id ?? "example.hello-panel",
+      name: opts.name ?? "Hello Panel",
+      version: opts.version ?? "1.0.0",
       apiVersion: "3.0",
       author: "Titer example author",
       license: "MIT",
       description: "The smallest panel plugin: one analysis plus an entry file.",
       permissions: opts.permissions ?? ["read-table"],
-      entry: "entry.js",
+      entry: entryFile,
       ...(opts.networkHosts !== undefined ? { networkHosts: opts.networkHosts } : {}),
       analyses: opts.analyses ?? [
         {
@@ -63030,7 +63041,7 @@ async function m2EntryPluginZip(
       ],
     }),
   );
-  zip.file("entry.js", entrySource);
+  zip.file(entryFile, entrySource);
   zip.file("README.md", "# Hello Panel\n");
   const bytes = new Uint8Array(await zip.generateAsync({ type: "uint8array" }));
   return { bytes, sha256: await sha256Hex(bytes), source: entrySource };
@@ -64127,6 +64138,182 @@ check("plugin-panel-598-heal: a pre-2.0.10 record without a persisted entry sour
   }
   teardownAllPluginWebviews();
   clearPluginRegistry();
+});
+
+// Seq 598 remainder (2.0.32, Plane #598): the heal pin above loads the
+// live index by hand before recovering — but the real app never does.
+// wiring.ts loads the BUNDLED SAMPLE index first (so the store works
+// offline; it lists only the hello-analysis sample), and the live index
+// is only fetched by the marketplace dialog's manual Refresh button.
+// After a restart, a legacy 2.0.9 record's plugin is therefore NOT in
+// the loaded index, and relaunchPanelFrame gave up without ever asking
+// the network ("not in the loaded marketplace index") — the panel stayed
+// empty and the dialog told the user to reinstall. The fix fetches the
+// live index once and retries when the listing (or its version entry)
+// is missing from the loaded index. Pre-fix this pin fails at the
+// recovery assertion: the store never fetches, and no frame starts.
+check("plugin-panel-598-heal-refresh: a legacy record recovers its panel on Open even when only the bundled sample index is loaded", async () => {
+  const { clearPluginRegistry, getPluginWebview, isPluginWebviewRunning, teardownAllPluginWebviews } =
+    await import("../src/plugins/index");
+  const port = await m2RealLoaderPort();
+  clearPluginRegistry();
+  teardownAllPluginWebviews();
+  // The LabForge shape: panel-only (no analyses), entry "index.js", the
+  // four permissions, the LabForge network host — the shape the real
+  // titer.labforge 0.1.1 zip has. The entry source carries the form
+  // strings the LabForge E2E looks for in the panel.
+  const entrySource =
+    "const form = ['Pairing code', 'LabForge server address', 'Your user ID', 'Submit run', 'Experiment name'];\n" +
+    "window.titer && window.titer.call(\"titer.readTable\", {});";
+  const built = await m2EntryPluginZip(entrySource, {
+    id: "titer.labforge",
+    name: "LabForge",
+    version: "0.1.1",
+    entryFile: "index.js",
+    analyses: [],
+    permissions: ["network", "read-table", "save-file", "open-link"],
+    networkHosts: ["https://labforge.smitpatel.net"],
+  });
+  const downloadUrl =
+    "https://raw.githubusercontent.com/smitpatel316/titer-marketplace/main/plugins/titer.labforge/0.1.1/labforge-0.1.1.zip";
+  const listing: MarketplaceListing = {
+    id: "titer.labforge",
+    name: "LabForge",
+    version: "0.1.1",
+    apiVersion: "3.0",
+    author: "LabForge",
+    license: "Proprietary — LabForge commercial licence",
+    description: "Connect Titer to your lab's LabForge server.",
+    downloadUrl,
+    sha256: built.sha256,
+    readme:
+      "https://raw.githubusercontent.com/smitpatel316/titer-marketplace/main/plugins/titer.labforge/0.1.1/README.md",
+    screenshots: [],
+    versions: [
+      {
+        version: "0.1.1",
+        publishedAt: "2026-11-28T00:00:00Z",
+        changelog: "First release.",
+        downloadUrl,
+        sha256: built.sha256,
+      },
+    ],
+  };
+  const liveIndexJson = JSON.stringify({
+    formatVersion: 1,
+    listings: [listing],
+    updatedAt: "2026-12-06T12:03:05Z",
+  });
+  // Seed the record exactly as 2.0.9 stored it: enabled, entry named,
+  // no entrySource persisted.
+  const seedLegacy = async (storage: ReturnType<typeof createMemoryStorage>) => {
+    const parsed = await port.loadPluginFromZip(built.bytes, "labforge-0.1.1.zip");
+    if ("errors" in parsed) throw new Error(`labforge fixture failed to parse: ${parsed.errors.join(" ")}`);
+    storage.setItem(
+      MARKETPLACE_INSTALLED_KEY,
+      JSON.stringify([
+        {
+          manifest: parsed.package.manifest,
+          analyses: parsed.package.analyses,
+          status: "enabled",
+          installedAt: new Date(M2_NOW).toISOString(),
+          grantedPermissions: ["network", "read-table", "save-file", "open-link"],
+          source: { kind: "zip", name: "titer.labforge-0.1.1.zip" },
+        },
+      ]),
+    );
+  };
+  // (a) Online: the store holds only the bundled sample index (as wiring
+  // builds it) — Open must fetch the live index once and recover.
+  {
+    const storage = createMemoryStorage();
+    await seedLegacy(storage);
+    let fetchTextCalls = 0;
+    let fetchBytesCalls = 0;
+    const store = new MarketplaceStore(
+      m2StoreDeps({
+        loader: port,
+        storage,
+        fetchText: async () => {
+          fetchTextCalls++;
+          return liveIndexJson;
+        },
+        fetchBytes: async () => {
+          fetchBytesCalls++;
+          return built.bytes;
+        },
+        appVersion: "2.0.31",
+      }),
+    );
+    store.loadIndexFromText(JSON.stringify(m2SampleIndex()));
+    strictEqual(store.getInstalled("titer.labforge")?.status, "enabled");
+    strictEqual(
+      store.getInstalled("titer.labforge")?.entrySource,
+      undefined,
+      "the seeded legacy record must carry no entry source",
+    );
+    strictEqual(
+      isPluginWebviewRunning("titer.labforge"),
+      false,
+      "a legacy record has no source to relaunch from on restart",
+    );
+    const recovered = await store.relaunchPanelFrame("titer.labforge");
+    ok("session" in recovered, `recovery failed: ${JSON.stringify(recovered)}`);
+    if ("session" in recovered) {
+      strictEqual(recovered.session.source, built.source, "the recovered frame must run the entry source");
+    }
+    strictEqual(fetchTextCalls, 1, "recovery must fetch the live index exactly once");
+    strictEqual(fetchBytesCalls, 1, "recovery must re-download the plugin exactly once");
+    strictEqual(isPluginWebviewRunning("titer.labforge"), true, "recovery must start the frame");
+    strictEqual(
+      getPluginWebview("titer.labforge")?.source,
+      built.source,
+      "the recovered frame must run the entry source",
+    );
+    strictEqual(
+      store.getInstalled("titer.labforge")?.entrySource,
+      built.source,
+      "recovery must persist the entry source on the record",
+    );
+    const persisted = JSON.parse(storage.getItem(MARKETPLACE_INSTALLED_KEY) ?? "[]") as { entrySource?: string }[];
+    strictEqual(persisted[0]?.entrySource, built.source, "the recovered source must be in storage");
+    teardownAllPluginWebviews();
+    clearPluginRegistry();
+  }
+  // (b) Offline: the refresh fails, and the recovery reports the index
+  // failure plainly instead of crashing or downloading anything.
+  {
+    const storage = createMemoryStorage();
+    await seedLegacy(storage);
+    let fetchBytesCalls = 0;
+    const store = new MarketplaceStore(
+      m2StoreDeps({
+        loader: port,
+        storage,
+        fetchText: async () => {
+          throw new Error("offline");
+        },
+        fetchBytes: async () => {
+          fetchBytesCalls++;
+          return built.bytes;
+        },
+        appVersion: "2.0.31",
+      }),
+    );
+    store.loadIndexFromText(JSON.stringify(m2SampleIndex()));
+    const recovered = await store.relaunchPanelFrame("titer.labforge");
+    ok("error" in recovered, "an offline recovery must report an error, not a session");
+    if ("error" in recovered) {
+      ok(
+        recovered.error.includes("marketplace index could not be loaded"),
+        `the error must name the index load failure (got: ${recovered.error})`,
+      );
+    }
+    strictEqual(fetchBytesCalls, 0, "an offline recovery must not download anything");
+    strictEqual(isPluginWebviewRunning("titer.labforge"), false, "an offline recovery starts no frame");
+    teardownAllPluginWebviews();
+    clearPluginRegistry();
+  }
 });
 
 // Seq 598, persistence cap: the record lives in localStorage, whose
