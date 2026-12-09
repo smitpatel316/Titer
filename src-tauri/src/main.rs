@@ -654,7 +654,9 @@ fn decode_session_paths(text: &str) -> Option<Vec<String>> {
         if end > bytes.len() {
             return None;
         }
-        paths.push(text[start..end].to_string());
+        // Fallible slicing (B-45/F4): a corrupt length landing
+        // mid-UTF-8-char must return None (malformed input), not panic.
+        paths.push(text.get(start..end)?.to_string());
         at = end;
     }
     Some(paths)
@@ -977,15 +979,56 @@ fn read_data_text_with_bom(path: String, allowed: &[&str]) -> Result<String, Str
     read_file_text(&path, allowed, true)
 }
 
-fn read_file_text(path: &str, allowed: &[&str], fallback_decode: bool) -> Result<String, String> {
-    let canonical = canonical_checked_path(path, allowed)?;
-    let bytes = fs::read(&canonical).map_err(|e| {
+/// B-61 (F2): the read-stage cap — the same 64 MiB as `MAX_IMPORT_CHARS`
+/// in `src/lib/tabular-import.ts`. That cap sits in the JS parser, after
+/// the bytes are already in memory; the shell refuses oversized files
+/// BEFORE allocating, so a multi-GB file is a clean error, not an OOM at
+/// `fs::read`. Bytes, not chars: a 64 MiB byte file decodes to at most
+/// 64 M chars, so nothing the JS parser would accept is refused here.
+const MAX_READ_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Read a file's bytes, refusing anything over `MAX_READ_BYTES` before
+/// allocating for it (B-61/F2). The length comes from the file's metadata,
+/// so a multi-GB file is refused at `stat`; the read itself is also
+/// bounded with `take`, so a file that grows between the stat and the
+/// read can't OOM the shell either. The error mirrors the JS import cap's
+/// wording (`MAX_IMPORT_CHARS` in `src/lib/tabular-import.ts`), so the
+/// page reports an oversized file instead of the app dying. A missing
+/// file stays "not found: <path>" (the page tells it apart from a
+/// refusal — see `isGoneReadError` in `src/store/use-document.ts`).
+fn read_capped_bytes(canonical: &Path, display: &str) -> Result<Vec<u8>, String> {
+    use std::io::Read as _; // `take` below
+    let file = fs::File::open(canonical).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
-            format!("not found: {path}")
+            format!("not found: {display}")
         } else {
             e.to_string()
         }
     })?;
+    let len = file.metadata().map_err(|e| e.to_string())?.len();
+    if len > MAX_READ_BYTES {
+        return Err(oversize_read_error());
+    }
+    // Bound the read itself: a file that grows after the stat above
+    // still can't make this allocate past the cap (+1, to detect it).
+    let mut capped = file.take(MAX_READ_BYTES + 1);
+    let mut bytes = Vec::with_capacity(len as usize);
+    std::io::Read::read_to_end(&mut capped, &mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_READ_BYTES {
+        return Err(oversize_read_error());
+    }
+    Ok(bytes)
+}
+
+/// The oversize refusal, in the JS import cap's shape
+/// (`MAX_IMPORT_CHARS` in `src/lib/tabular-import.ts`).
+fn oversize_read_error() -> String {
+    format!("This file is too large to read — over {MAX_READ_BYTES} bytes. Split it or trim it, then try again.")
+}
+
+fn read_file_text(path: &str, allowed: &[&str], fallback_decode: bool) -> Result<String, String> {
+    let canonical = canonical_checked_path(path, allowed)?;
+    let bytes = read_capped_bytes(&canonical, path)?;
     if fallback_decode {
         return Ok(decode_data_bytes(bytes));
     }
@@ -1027,7 +1070,7 @@ async fn read_prism_text(path: String) -> Result<String, String> {
 async fn read_prism_bytes(path: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
         let canonical = canonical_checked_path(&path, &["prism", "pzf"])?;
-        fs::read(canonical).map(|bytes| BASE64.encode(bytes)).map_err(|e| e.to_string())
+        read_capped_bytes(&canonical, &path).map(|bytes| BASE64.encode(bytes))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1052,7 +1095,7 @@ async fn read_data_text(path: String) -> Result<String, String> {
 async fn read_data_bytes(path: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
         let canonical = canonical_checked_path(&path, &["xlsx"])?;
-        fs::read(canonical).map(|bytes| BASE64.encode(bytes)).map_err(|e| e.to_string())
+        read_capped_bytes(&canonical, &path).map(|bytes| BASE64.encode(bytes))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -3541,6 +3584,21 @@ mod tests {
         assert!(session_paths("").is_empty());
     }
 
+    // ── B-45/F4: a corrupt length landing mid-UTF-8-char is malformed ──
+    // `decode_session_paths` must return None, not panic, when the length
+    // lands inside a multi-byte char — its doc promises None for
+    // malformed input. "1:é.hlx": the length says 1 byte, so the slice
+    // would end after the first byte of 'é' (0xC3), mid-char.
+    #[test]
+    fn decode_session_paths_returns_none_for_a_length_landing_mid_char() {
+        assert_eq!(decode_session_paths("1:é.hlx"), None);
+        // A corrupt length past the end is malformed too, not a panic.
+        assert_eq!(decode_session_paths("99:é.hlx"), None);
+        // And a valid multi-byte path still round-trips.
+        let paths = vec!["/tmp/é.hlx".to_string(), "/tmp/plain.hlx".to_string()];
+        assert_eq!(decode_session_paths(&encode_session_paths(&paths)), Some(paths));
+    }
+
     #[test]
     fn canonical_checked_path_refuses_a_csv_link_to_another_extension() {
         let dir = move_scratch_dir("canonical-checked");
@@ -3608,6 +3666,66 @@ mod tests {
             .await
             .expect_err(".pzfx is not a bytes format");
         assert!(err.contains("can't access"), "{err}");
+    }
+
+    // ── B-61/F2: the read-stage cap refuses oversized files at stat ────
+    // A sparse file reports its logical size in metadata without the
+    // bytes existing on disk, so the oversize refusal is exercised
+    // without writing 64 MiB.
+    fn sparse_file(dir: &Path, name: &str, len: u64) -> PathBuf {
+        let path = dir.join(name);
+        let file = fs::File::create(&path).expect("sparse fixture");
+        file.set_len(len).expect("sparse fixture size");
+        path
+    }
+
+    #[test]
+    fn read_capped_bytes_refuses_oversize_and_accepts_under_cap() {
+        let dir = move_scratch_dir("read-cap");
+        let big = sparse_file(&dir, "big.csv", MAX_READ_BYTES + 1);
+        let err = read_capped_bytes(&big, "big.csv").expect_err("over-cap file must be refused");
+        assert!(err.contains("too large"), "refusal must say so: {err}");
+        let at_cap = sparse_file(&dir, "at-cap.csv", MAX_READ_BYTES);
+        assert!(read_capped_bytes(&at_cap, "at-cap.csv").is_ok(), "exactly at the cap reads");
+        let small = dir.join("small.csv");
+        fs::write(&small, b"a,b\n1,2").expect("fixture");
+        assert_eq!(read_capped_bytes(&small, "small.csv").expect("small file reads"), b"a,b\n1,2");
+        let missing = dir.join("no-such.csv");
+        let err = read_capped_bytes(&missing, "no-such.csv").expect_err("missing file errors");
+        assert!(err.starts_with("not found:"), "missing file must say so: {err}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_file_text_refuses_an_oversize_csv() {
+        let dir = move_scratch_dir("read-cap-text");
+        let big = sparse_file(&dir, "big.csv", MAX_READ_BYTES + 1);
+        let err = read_data_text_with_bom(big.to_string_lossy().into_owned(), &["csv", "tsv", "txt", "dat", "prn"])
+            .expect_err("over-cap .csv must be refused before reading");
+        assert!(err.contains("too large"), "refusal must say so: {err}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn read_prism_bytes_refuses_an_oversize_prism() {
+        let dir = move_scratch_dir("read-cap-prism");
+        let big = sparse_file(&dir, "big.prism", MAX_READ_BYTES + 1);
+        let err = read_prism_bytes(big.to_string_lossy().into_owned())
+            .await
+            .expect_err("over-cap .prism must be refused before reading");
+        assert!(err.contains("too large"), "refusal must say so: {err}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn read_data_bytes_refuses_an_oversize_xlsx() {
+        let dir = move_scratch_dir("read-cap-xlsx");
+        let big = sparse_file(&dir, "big.xlsx", MAX_READ_BYTES + 1);
+        let err = read_data_bytes(big.to_string_lossy().into_owned())
+            .await
+            .expect_err("over-cap .xlsx must be refused before reading");
+        assert!(err.contains("too large"), "refusal must say so: {err}");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     // ── CC-m6: r_ready must not re-send an in-flight evaluation ──────────
