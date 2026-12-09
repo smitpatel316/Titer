@@ -55638,13 +55638,23 @@ check("export B-32: formula-leading cells are neutralized in CSV/TXT and script 
   if (effect?.type !== "write-text-file") throw new Error("expected a text file effect");
   ok(effect.text.includes("'=2+5"), `script CSV formula cell not neutralized: ${effect.text}`);
   ok(!effect.text.includes(",=2+5"), "bare formula cell reached the script CSV");
+  // Sweep 105: a bare CR inside a cell (reachable via a quoted CSV field)
+  // must be quoted on script export too, like the table exporter — else
+  // the row splits open on the CR.
+  const docCr = scriptDoc();
+  docCr.nodes.t1.data!.rows[0]![1] = "a\rb";
+  const scriptedCr = runScript(docCr, 'SetPath "/tmp/out"\nExportTable "t2.csv"');
+  strictEqual(scriptedCr.stopped, false);
+  const effectCr = scriptedCr.effects[0];
+  if (effectCr?.type !== "write-text-file") throw new Error("expected a text file effect");
+  ok(effectCr.text.includes('"a\rb"'), `script CSV must quote a bare CR: ${JSON.stringify(effectCr.text)}`);
 });
 
 // B-65: numeric cells are written as numbers in .xlsx (<v>, no t attr) so
 // spreadsheets can sum them; text — and a leading-zero ID — stay inlineStr.
 check("export B-65: XLSX numeric cells are numbers, not inlineStr text", async () => {
   const bytes = await tableToXlsx(
-    { columns: ["Title", "A", "B"], rows: [["r1", "1.5", "0123"], ["r2", "-2", "x"]] },
+    { columns: ["Title", "A", "B"], rows: [["r1", "1.5", "0123"], ["r2", "-2", "x"], ["r3", "12345678901234567890", "y"]] },
     "Test",
   );
   const zip = await JSZip.loadAsync(bytes);
@@ -55652,11 +55662,15 @@ check("export B-65: XLSX numeric cells are numbers, not inlineStr text", async (
   ok(sheetXml.includes('<c r="B2"><v>1.5</v></c>'), `numeric cell not a number cell: ${sheetXml}`);
   ok(sheetXml.includes('<c r="B3"><v>-2</v></c>'), `negative cell not a number cell: ${sheetXml}`);
   ok(sheetXml.includes('<c r="C2" t="inlineStr">'), "leading-zero ID must stay text");
+  // Sweep 105: Excel keeps at most 15 significant digits — a 20-digit ID
+  // would lose its exact digits as a double, so it stays text too.
+  ok(sheetXml.includes('<c r="B4" t="inlineStr">'), `20-digit ID must stay text: ${sheetXml}`);
   ok(!sheetXml.includes('<c r="B2" t="inlineStr">'), "numeric cell still inlineStr");
   deepStrictEqual((await parseXlsx(bytes)).sheet.rows, [
     ["Title", "A", "B"],
     ["r1", "1.5", "0123"],
     ["r2", "-2", "x"],
+    ["r3", "12345678901234567890", "y"],
   ]);
 });
 
