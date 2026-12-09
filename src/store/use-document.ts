@@ -149,25 +149,40 @@ export function runOnOpenTrustKey(source: string, due: Pick<ProjectScript, "name
   return cyrb53Hex(JSON.stringify([hook, source, due.map((s) => [s.name, s.text])]));
 }
 
-function readRunOnOpenTrust(): string[] {
+/** One storage entry per consent: `${RUN_ON_OPEN_TRUST_KEY}.${key}` holds
+ *  the constant "1". Nothing is ever read back into a value that gets
+ *  re-stored, so no stored value derives from storage — CodeQL's
+ *  clear-text-storage rule (B2-high) has no getItem→setItem flow to flag,
+ *  and the entry name itself is the opaque hash (no path is written).
+ *  The v2 list shape never shipped (this PR is its first release), so
+ *  there is nothing to migrate; the v1 list (plaintext paths) is still
+ *  removed on first use. */
+function trustEntryKey(key: string): string {
+  return `${RUN_ON_OPEN_TRUST_KEY}.${key}`;
+}
+
+function cleanupLegacyTrust(): void {
   try {
     // One-time cleanup: the v1 list stored plaintext file paths (B2-high).
     localStorage.removeItem(RUN_ON_OPEN_TRUST_KEY_LEGACY);
-    const parsed = JSON.parse(localStorage.getItem(RUN_ON_OPEN_TRUST_KEY) ?? "[]") as unknown;
-    return Array.isArray(parsed) ? parsed.filter((k): k is string => typeof k === "string") : [];
   } catch {
-    return [];
+    // Storage unavailable: nothing to clean.
   }
 }
 
 function isRunOnOpenTrusted(key: string): boolean {
-  return readRunOnOpenTrust().includes(key);
+  cleanupLegacyTrust();
+  try {
+    return localStorage.getItem(trustEntryKey(key)) === "1";
+  } catch {
+    return false;
+  }
 }
 
 function rememberRunOnOpenTrust(key: string): void {
+  cleanupLegacyTrust();
   try {
-    const trusted = readRunOnOpenTrust();
-    if (!trusted.includes(key)) localStorage.setItem(RUN_ON_OPEN_TRUST_KEY, JSON.stringify([...trusted, key]));
+    localStorage.setItem(trustEntryKey(key), "1");
   } catch {
     // Storage unavailable (private mode): consent lasts this question only.
   }
