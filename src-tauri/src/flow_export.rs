@@ -44,6 +44,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use tauri::Manager;
 
 use crate::flow_gating::{population_mask, GatePopulation};
 use crate::flow_store::{FlowCompensationState, FlowStore};
@@ -333,9 +334,45 @@ fn render_pairs(pairs: &[(String, String)]) -> Vec<u8> {
 /// when absent, an applied compensation in the store supplies it.
 /// `name` is the $FIL value; omitted it is the written file's name.
 /// Returns the written path and the counts only — never event arrays.
+/// B-19: async on the blocking pool (seq 248 pattern, as
+/// `flow_import_fcs` in flow.rs) — building the whole FCS bytes and
+/// the `write_atomically`+`sync_all` write ran on the sync main
+/// thread and parked it on a large export's I/O. The store is reached
+/// through the moved `AppHandle` inside the blocking closure, so no
+/// `State` borrow crosses the pool.
 #[tauri::command]
-pub fn flow_export_fcs(
-    state: tauri::State<'_, FlowStore>,
+pub async fn flow_export_fcs(
+    app: tauri::AppHandle,
+    sample_id: String,
+    population_id: Option<String>,
+    populations: Vec<GatePopulation>,
+    path: String,
+    name: Option<String>,
+    parameters: Vec<ExportParameter>,
+    source_fluorochromes: Option<Vec<String>>,
+    source_spillover: Option<Vec<Vec<f64>>>,
+) -> Result<FlowFcsExportSummary, String> {
+    tokio::task::spawn_blocking(move || {
+        let store = app.state::<FlowStore>();
+        flow_export_fcs_blocking(
+            &store,
+            sample_id,
+            population_id,
+            populations,
+            path,
+            name,
+            parameters,
+            source_fluorochromes,
+            source_spillover,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The export itself, on a blocking-pool thread (see the command above).
+fn flow_export_fcs_blocking(
+    store: &FlowStore,
     sample_id: String,
     population_id: Option<String>,
     populations: Vec<GatePopulation>,
@@ -349,7 +386,7 @@ pub fn flow_export_fcs(
         return Err("The export path must not be empty.".to_string());
     }
     let path = ensure_fcs_extension(&path);
-    let (param_names, base_columns, event_count, compensation) = state.export_snapshot(&sample_id)?;
+    let (param_names, base_columns, event_count, compensation) = store.export_snapshot(&sample_id)?;
     let params: Vec<ExportParameter> = if parameters.is_empty() {
         param_names
             .iter()
@@ -368,7 +405,7 @@ pub fn flow_export_fcs(
     };
     let (mask, population_name) = match &population_id {
         Some(id) => {
-            let mask = population_mask(&state, &sample_id, &populations, id)?;
+            let mask = population_mask(store, &sample_id, &populations, id)?;
             let name = populations.iter().find(|p| p.id == *id).map(|p| p.name.clone());
             (Some(mask), name)
         }

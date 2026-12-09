@@ -342,14 +342,30 @@ fn spawn_exit_watcher(
 
 /// Keystrokes (including the typed command and Ctrl-C) go to the pty
 /// as-is — the line discipline turns the Ctrl-C byte into SIGINT.
+///
+/// B-26: async on the blocking pool (seq 248 pattern, as `read_text` in
+/// main.rs) — a sync command's `write_all` blocks when the shell has
+/// stopped (Ctrl-Z) or is not reading and the pty buffer fills, and
+/// sync commands run on the macOS main thread, wedging the whole app.
+/// Only the writer `Arc` is taken out here (a brief lock); the blocking
+/// write+flush runs on a blocking-pool thread, so a stalled shell parks
+/// that thread, never the main thread. Writes from one panel still
+/// serialize on the writer lock.
 #[tauri::command]
-pub fn terminal_write(state: State<TerminalState>, data: String) -> Result<(), String> {
-    let guard = state.inner.lock().map_err(|e| e.to_string())?;
-    let session = guard.as_ref().ok_or("no terminal session")?;
-    let mut writer = session.writer.lock().map_err(|e| e.to_string())?;
-    writer.write_all(data.as_bytes()).map_err(|e| e.to_string())?;
-    writer.flush().map_err(|e| e.to_string())?;
-    Ok(())
+pub async fn terminal_write(state: State<'_, TerminalState>, data: String) -> Result<(), String> {
+    let writer = {
+        let guard = state.inner.lock().map_err(|e| e.to_string())?;
+        let session = guard.as_ref().ok_or("no terminal session")?;
+        Arc::clone(&session.writer)
+    };
+    tokio::task::spawn_blocking(move || {
+        let mut writer = writer.lock().map_err(|e| e.to_string())?;
+        writer.write_all(data.as_bytes()).map_err(|e| e.to_string())?;
+        writer.flush().map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The panel's fitted size, in cells.

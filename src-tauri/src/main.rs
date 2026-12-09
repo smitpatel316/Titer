@@ -246,6 +246,19 @@ fn opening_for(path: &str) -> Opening {
     Opening { path: path.into(), untitled }
 }
 
+/// B-21: the identity key for already-open dedupe — the canonical path
+/// (symlinks resolved) case-folded, so the same file reached through a
+/// symlink or a case variant (`/link/x.hlx` vs `~/x.hlx` on
+/// case-insensitive APFS) is recognised as one file, not opened twice.
+/// A path that cannot be canonicalized (gone since) falls back to its
+/// case-folded spelling.
+fn project_path_key(path: &str) -> String {
+    match fs::canonicalize(path) {
+        Ok(canonical) => canonical.to_string_lossy().to_lowercase(),
+        Err(_) => path.to_lowercase(),
+    }
+}
+
 /// Opens `opening` in the window `into` if that one is blank, in a new tab of
 /// that window if it already holds a project (TITER-468), else as described on `Projects`.
 /// Returns the window's label — the MCP server's `titer_open_project` needs it
@@ -254,7 +267,11 @@ fn open(app: &AppHandle, into: Option<String>, opening: Opening) -> tauri::Resul
     let state = app.state::<Projects>();
     let mut projects = state.0.lock().unwrap();
     let path = opening.file();
-    if let Some((label, _)) = projects.documents.iter().find(|(_, d)| path.is_some() && d.path.as_ref() == path) {
+    let path_key = path.map(|p| project_path_key(p));
+    if let Some((label, _)) = projects.documents.iter().find(|(_, d)| {
+        path_key.is_some()
+            && d.path.as_ref().is_some_and(|held| project_path_key(held) == path_key.as_deref().unwrap())
+    }) {
         // Open already: its window comes forward, or, still being made, shows itself.
         let label = label.clone();
         return app
@@ -581,6 +598,11 @@ fn close_all(app: AppHandle) {
 /// A close-all in flight is abandoned first — the quit takes over the sequence.
 #[tauri::command]
 fn quit_app(app: AppHandle) {
+    // B-23: save the session here too — this is every platform's quit
+    // entry (the macOS quit hook also saves, same as before), so
+    // Linux/Windows restore their open projects at the next launch
+    // instead of always starting blank.
+    save_session(&app);
     {
         let state = app.state::<Projects>();
         let mut projects = state.0.lock().unwrap();
@@ -597,24 +619,72 @@ fn quit_app(app: AppHandle) {
 // The project files still open when Titer quits, reopened at the next launch, each
 // in its window (as Pages does). A project closed before quitting doesn't come back.
 
-/// One path per line, in Titer's data folder.
+/// The open-projects session file, in Titer's data folder.
 fn session_file(app: &AppHandle) -> Option<std::path::PathBuf> {
     app.path().app_data_dir().ok().map(|dir| dir.join("open-projects"))
 }
 
-// Only called by the macOS quit hook; on Linux there is no quit hook, so allow
-// the dead-code warning there rather than deleting shared session code.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+/// B-45: the session format is length-prefixed — `<byte-len>:<path>`
+/// repeated, no separators — so a path containing a newline (or a
+/// colon) survives the round trip instead of being split in two at
+/// restore. Paths are UTF-8 (they arrive as Rust `String`s), and the
+/// length counts bytes, so the parser slices on byte boundaries.
+fn encode_session_paths(paths: &[String]) -> String {
+    let mut text = String::new();
+    for path in paths {
+        text.push_str(&path.len().to_string());
+        text.push(':');
+        text.push_str(path);
+    }
+    text
+}
+
+/// Parse `encode_session_paths` output. Returns None when the text is
+/// not in that format (an older newline-joined session file, or a
+/// truncated write), so the caller can fall back to the old lines.
+fn decode_session_paths(text: &str) -> Option<Vec<String>> {
+    let bytes = text.as_bytes();
+    let mut paths = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        let colon = bytes[at..].iter().position(|b| *b == b':')? + at;
+        let len: usize = text[at..colon].parse().ok()?;
+        let start = colon + 1;
+        let end = start.checked_add(len)?;
+        if end > bytes.len() {
+            return None;
+        }
+        paths.push(text[start..end].to_string());
+        at = end;
+    }
+    Some(paths)
+}
+
+/// The session's paths: the length-prefixed format above, with the
+/// pre-B-45 newline-joined format (one path per line) still read for
+/// sessions written by older builds.
+fn session_paths(text: &str) -> Vec<String> {
+    decode_session_paths(text)
+        .unwrap_or_else(|| text.lines().map(str::to_string).collect())
+}
+
+// Called by the macOS quit hook and by `quit_app` (B-23: every platform's
+// quit, so Linux/Windows restore the session too, not just macOS).
 fn save_session(app: &AppHandle) {
-    let state = app.state::<Projects>();
-    let projects = state.0.lock().unwrap();
-    let mut open: Vec<_> = projects.documents.iter().filter_map(|(label, d)| Some((label, d.path.as_ref()?))).collect();
-    // In the order they were opened: "project-2" before "project-10".
-    open.sort_by_key(|(label, _)| label.trim_start_matches("project-").parse::<u32>().unwrap_or(0));
-    let text = open.iter().map(|(_, path)| path.as_str()).collect::<Vec<_>>().join("\n");
+    let text = {
+        let state = app.state::<Projects>();
+        let projects = state.0.lock().unwrap();
+        let mut open: Vec<_> = projects.documents.iter().filter_map(|(label, d)| Some((label, d.path.as_ref()?))).collect();
+        // In the order they were opened: "project-2" before "project-10".
+        open.sort_by_key(|(label, _)| label.trim_start_matches("project-").parse::<u32>().unwrap_or(0));
+        let paths: Vec<String> = open.iter().map(|(_, path)| path.to_string()).collect();
+        encode_session_paths(&paths)
+    };
     if let Some(file) = session_file(app) {
         let _ = file.parent().map(fs::create_dir_all);
-        let _ = fs::write(file, text);
+        // B-45: atomic write (temp + rename + sync, via `write_atomically`)
+        // so a crash/power loss mid-write never truncates the session.
+        let _ = write_atomically(&file, text.as_bytes());
     }
 }
 
@@ -635,8 +705,8 @@ fn open_cli_files(app: &AppHandle, files: Vec<String>) {
 /// isn't opened twice. A project that can't be reopened never stops Titer.
 fn restore_session(app: &AppHandle) {
     let text = session_file(app).and_then(|file| fs::read_to_string(file).ok()).unwrap_or_default();
-    for path in text.lines().filter(|path| Path::new(path).is_file()) {
-        let _ = open(app, None, opening_for(path));
+    for path in session_paths(&text).into_iter().filter(|path| Path::new(path).is_file()) {
+        let _ = open(app, None, opening_for(&path));
     }
     let opened = !app.state::<Projects>().0.lock().unwrap().documents.is_empty();
     if !opened && front_window(app).is_none() {
@@ -796,15 +866,129 @@ fn canonicalize_in_temp_dir(path: &str, allowed: &[&str]) -> Result<PathBuf, Str
 //
 // Sync helper: the `read_text` / `read_prism_text` commands below run it on
 // a blocking-pool thread (seq 248), so the tests call this directly.
+/// B-46: the canonical path for a read command, with the extension
+/// allowlist checked on the GIVEN path and on the canonical
+/// (symlink-resolved) target — a `.csv` link to a differently-extensioned
+/// file must not slip past the allowlist just because its link name
+/// looks right (mirrors `check_openable_file`). A missing file with a
+/// good extension is "not found: <path>" (the page tells it apart from
+/// a refusal); a missing file with a bad extension is the refusal, as
+/// before.
+fn canonical_checked_path(path: &str, allowed: &[&str]) -> Result<PathBuf, String> {
+    match fs::canonicalize(path) {
+        Ok(canonical) => {
+            check_extension(path, allowed)?;
+            check_extension(&canonical.to_string_lossy(), allowed)?;
+            Ok(canonical)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            check_extension(path, allowed)?;
+            Err(format!("not found: {path}"))
+        }
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Decode UTF-16LE/BE bytes (a BOM marks the byte order; without one,
+/// the second byte of each pair being NUL for printable ASCII is the
+/// usual Excel/instrument shape, so LE is tried when the odd bytes are
+/// mostly NUL). Unpaired surrogates become U+FFFD.
+fn decode_utf16_fallback(bytes: &[u8]) -> String {
+    let (body, little_endian) = if bytes.starts_with(&[0xff, 0xfe]) {
+        (&bytes[2..], true)
+    } else if bytes.starts_with(&[0xfe, 0xff]) {
+        (&bytes[2..], false)
+    } else if bytes.len() >= 2 && bytes.len().is_multiple_of(2) {
+        let odd_nuls = bytes[1..].iter().step_by(2).filter(|b| **b == 0).count();
+        let even_nuls = bytes[..].iter().step_by(2).filter(|b| **b == 0).count();
+        // No BOM: LE when the high bytes are the NULs, BE when the low
+        // bytes are. Anything else is not confidently UTF-16.
+        let pairs = bytes.len() / 2;
+        if odd_nuls * 2 > pairs && even_nuls == 0 {
+            (bytes, true)
+        } else if even_nuls * 2 > pairs && odd_nuls == 0 {
+            (bytes, false)
+        } else {
+            (bytes, true)
+        }
+    } else {
+        (bytes, true)
+    };
+    let units: Vec<u16> = body
+        .chunks_exact(2)
+        .map(|pair| if little_endian { u16::from_le_bytes([pair[0], pair[1]]) } else { u16::from_be_bytes([pair[0], pair[1]]) })
+        .collect();
+    char::decode_utf16(units).map(|r| r.unwrap_or(char::REPLACEMENT_CHARACTER)).collect()
+}
+
+/// B-22: decode data-file bytes — strict UTF-8 first (UTF-8 BOM
+/// stripped), then UTF-16LE/BE (BOM or the no-BOM Excel shape), then
+/// windows-1252 (the single-byte encoding Excel/instruments write for
+/// µ, é, °…; the same fallback `src/lib/pzf.ts` uses). Bytes that are
+/// UTF-8 never reach the fallbacks, so valid UTF-8 is unaffected.
+fn decode_data_bytes(bytes: Vec<u8>) -> String {
+    let bytes = match String::from_utf8(bytes) {
+        Ok(text) => return text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned(),
+        Err(err) => err.into_bytes(),
+    };
+    if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) || looks_like_utf16(&bytes) {
+        return decode_utf16_fallback(&bytes);
+    }
+    bytes.iter().map(|&b| windows_1252_char(b)).collect()
+}
+
+/// Whether BOM-less bytes have the UTF-16 shape (even length, NUL high
+/// bytes on one side of every pair, printable lows on the other).
+fn looks_like_utf16(bytes: &[u8]) -> bool {
+    if bytes.len() < 4 || !bytes.len().is_multiple_of(2) {
+        return false;
+    }
+    let pairs = bytes.len() / 2;
+    let odd_nuls = bytes[1..].iter().step_by(2).filter(|b| **b == 0).count();
+    let even_nuls = bytes.iter().step_by(2).filter(|b| **b == 0).count();
+    (odd_nuls == pairs && even_nuls == 0) || (even_nuls == pairs && odd_nuls == 0)
+}
+
+/// One windows-1252 byte as a char: ASCII and Latin-1 identity, with
+/// the 0x80–0x9F range mapped to its punctuation/printable code points
+/// (the five undefined slots map to the C1 controls, as browsers do).
+fn windows_1252_char(byte: u8) -> char {
+    const HIGH: [char; 32] = [
+        '\u{20ac}', '\u{0081}', '\u{201a}', '\u{0192}', '\u{201e}', '\u{2026}', '\u{2020}', '\u{2021}',
+        '\u{02c6}', '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{008d}', '\u{017d}', '\u{008f}',
+        '\u{0090}', '\u{2018}', '\u{2019}', '\u{201c}', '\u{201d}', '\u{2022}', '\u{2013}', '\u{2014}',
+        '\u{02dc}', '\u{2122}', '\u{0161}', '\u{203a}', '\u{0153}', '\u{009d}', '\u{017e}', '\u{0178}',
+    ];
+    if (0x80..0xa0).contains(&byte) {
+        HIGH[(byte - 0x80) as usize]
+    } else {
+        byte as char
+    }
+}
+
 fn read_text_with_bom(path: String, allowed: &[&str]) -> Result<String, String> {
-    check_extension(&path, allowed)?;
-    let bytes = fs::read(&path).map_err(|e| {
+    read_file_text(&path, allowed, false)
+}
+
+/// A data file's text (B-22): like `read_text_with_bom`, but a
+/// non-UTF-8 data file (windows-1252, UTF-16) is decoded instead of
+/// refused — project/Prism files keep the strict UTF-8 rule above.
+fn read_data_text_with_bom(path: String, allowed: &[&str]) -> Result<String, String> {
+    read_file_text(&path, allowed, true)
+}
+
+fn read_file_text(path: &str, allowed: &[&str], fallback_decode: bool) -> Result<String, String> {
+    let canonical = canonical_checked_path(path, allowed)?;
+    let bytes = fs::read(&canonical).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             format!("not found: {path}")
         } else {
             e.to_string()
         }
     })?;
+    if fallback_decode {
+        return Ok(decode_data_bytes(bytes));
+    }
     let text = String::from_utf8(bytes).map_err(|_| format!("not UTF-8: {path}"))?;
     Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned())
 }
@@ -842,8 +1026,8 @@ async fn read_prism_text(path: String) -> Result<String, String> {
 #[tauri::command]
 async fn read_prism_bytes(path: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
-        check_extension(&path, &["prism", "pzf"])?;
-        fs::read(path).map(|bytes| BASE64.encode(bytes)).map_err(|e| e.to_string())
+        let canonical = canonical_checked_path(&path, &["prism", "pzf"])?;
+        fs::read(canonical).map(|bytes| BASE64.encode(bytes)).map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -855,7 +1039,7 @@ async fn read_prism_bytes(path: String) -> Result<String, String> {
 /// `read_text` (seq 248): a TCC-blocked read must never park the main thread.
 #[tauri::command]
 async fn read_data_text(path: String) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || read_text_with_bom(path, &["csv", "tsv", "txt", "dat", "prn"]))
+    tokio::task::spawn_blocking(move || read_data_text_with_bom(path, &["csv", "tsv", "txt", "dat", "prn"]))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -867,8 +1051,8 @@ async fn read_data_text(path: String) -> Result<String, String> {
 #[tauri::command]
 async fn read_data_bytes(path: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
-        check_extension(&path, &["xlsx"])?;
-        fs::read(path).map(|bytes| BASE64.encode(bytes)).map_err(|e| e.to_string())
+        let canonical = canonical_checked_path(&path, &["xlsx"])?;
+        fs::read(canonical).map(|bytes| BASE64.encode(bytes)).map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1373,6 +1557,23 @@ fn send_to_keynote_blocking(png_path: &str, path: &str, title: &str, width_pt: f
     outcome.map(|()| path.to_owned())
 }
 
+/// B-47: a private temp file for a clipboard script — created with
+/// `create_new` (never truncating a planted file) at mode 0600 on Unix,
+/// like the Keynote path's `app_temp_dir` + `create_new` discipline, so
+/// another local user on a shared /tmp can neither read the script
+/// (it can carry full TSV/HTML) nor swap it before osascript runs it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn create_private_temp_file(path: &Path) -> Result<fs::File, String> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path).map_err(|e| format!("Couldn't create the clipboard script: {e}"))
+}
+
 /// Wait for osascript's process status. A child it starts may keep inherited
 /// descriptors open after osascript exits, so do not use Command::output()
 /// (which also waits for stdout/stderr pipe EOF).
@@ -1472,16 +1673,16 @@ fn copy_png_to_clipboard_blocking(png_path: &str) -> Result<(), String> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let script_path = std::env::temp_dir().join(format!("titer-clipboard-{stamp}.applescript"));
-    let error_path = std::env::temp_dir().join(format!("titer-clipboard-{stamp}.stderr"));
+    let dir = app_temp_dir()?;
+    let script_path = dir.join(format!("titer-clipboard-{stamp}.applescript"));
+    let error_path = dir.join(format!("titer-clipboard-{stamp}.stderr"));
     // Seq 553: wait for osascript's process status, not for its pipes
     // to close — see run_keynote_script. Command::output() waits for
     // stdout/stderr pipe EOF, which never comes while a child osascript
     // starts keeps an inherited descriptor open, so the invoke never
     // resolves and the copy job wedges "running" after osascript exits.
     let outcome = (|| -> Result<(), String> {
-        let mut script_file = std::fs::File::create(&script_path)
-            .map_err(|e| format!("Couldn't write the clipboard script: {e}"))?;
+        let mut script_file = create_private_temp_file(&script_path)?;
         script_file
             .write_all(script.as_bytes())
             .and_then(|()| script_file.sync_all())
@@ -1575,8 +1776,9 @@ fn copy_pdf_to_clipboard_blocking(pdf_path: &str, png_path: &str) -> Result<(), 
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let script_path = std::env::temp_dir().join(format!("titer-clipboard-pdf-{stamp}.js"));
-    let error_path = std::env::temp_dir().join(format!("titer-clipboard-pdf-{stamp}.stderr"));
+    let dir = app_temp_dir()?;
+    let script_path = dir.join(format!("titer-clipboard-pdf-{stamp}.js"));
+    let error_path = dir.join(format!("titer-clipboard-pdf-{stamp}.stderr"));
     // The canonicalized paths are JSON-escaped into the script, so a
     // stray quote or backslash in a temp path can never break out of the
     // string literal.
@@ -1631,8 +1833,7 @@ fn copy_pdf_to_clipboard_blocking(pdf_path: &str, png_path: &str) -> Result<(), 
     // starts keeps an inherited descriptor open, so the invoke never
     // resolves and the graph copy hangs forever after osascript exits.
     let outcome = (|| -> Result<(), String> {
-        let mut script_file = std::fs::File::create(&script_path)
-            .map_err(|e| format!("Couldn't write the clipboard script: {e}"))?;
+        let mut script_file = create_private_temp_file(&script_path)?;
         script_file
             .write_all(script.as_bytes())
             .and_then(|()| script_file.sync_all())
@@ -1744,16 +1945,16 @@ fn copy_table_to_clipboard_blocking(tsv_path: &str, html_path: &str) -> Result<(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let script_path = std::env::temp_dir().join(format!("titer-clipboard-table-{stamp}.js"));
-    let error_path = std::env::temp_dir().join(format!("titer-clipboard-table-{stamp}.stderr"));
+    let dir = app_temp_dir()?;
+    let script_path = dir.join(format!("titer-clipboard-table-{stamp}.js"));
+    let error_path = dir.join(format!("titer-clipboard-table-{stamp}.stderr"));
     // Seq 553: wait for osascript's process status, not for its pipes
     // to close — see run_keynote_script. Command::output() waits for
     // stdout/stderr pipe EOF, which never comes while a child osascript
     // starts keeps an inherited descriptor open, so the invoke never
     // resolves and the copy job wedges "running" after osascript exits.
     let outcome = (|| -> Result<(), String> {
-        let mut script_file = std::fs::File::create(&script_path)
-            .map_err(|e| format!("Couldn't write the clipboard script: {e}"))?;
+        let mut script_file = create_private_temp_file(&script_path)?;
         script_file
             .write_all(script.as_bytes())
             .and_then(|()| script_file.sync_all())
@@ -2699,7 +2900,15 @@ fn open_link(link: String) {
         "glm-api-key" => "https://z.ai/manage-apikey/apikey-list",
         _ => return,
     };
-    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    // B-24: Windows has no `xdg-open` — `explorer` (the same opener
+    // `open_file` uses there) takes the URL as one argv element.
+    #[cfg(target_os = "windows")]
+    let spawned = std::process::Command::new("explorer").arg(url).spawn();
+    #[cfg(not(target_os = "windows"))]
+    let spawned = std::process::Command::new("xdg-open").arg(url).spawn();
+    if let Ok(child) = spawned {
+        reap_detached(child);
+    }
 }
 
 /// Linux: the support mailbox (seq 453) — same fixed `mailto:` as macOS.
@@ -2707,7 +2916,14 @@ fn open_link(link: String) {
 #[tauri::command]
 fn open_support_email() {
     let url = format!("mailto:smit@muse.ai?subject=Titer%20{}%20support", env!("CARGO_PKG_VERSION"));
-    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    // B-24: `explorer` on Windows (no `xdg-open` there), as in `open_link`.
+    #[cfg(target_os = "windows")]
+    let spawned = std::process::Command::new("explorer").arg(url).spawn();
+    #[cfg(not(target_os = "windows"))]
+    let spawned = std::process::Command::new("xdg-open").arg(url).spawn();
+    if let Ok(child) = spawned {
+        reap_detached(child);
+    }
 }
 
 /// Linux: the same file opener as on macOS, via xdg-open (Windows:
@@ -2814,7 +3030,13 @@ async fn eval_r(app: AppHandle, window: WebviewWindow, engine: State<'_, REngine
 }
 
 #[tauri::command]
-fn r_result(engine: State<REngine>, id: u64, values: Option<HashMap<String, Option<f64>>>, error: Option<String>) {
+fn r_result(window: WebviewWindow, engine: State<REngine>, id: u64, values: Option<HashMap<String, Option<f64>>>, error: Option<String>) {
+    // B-10: only the engine window may deliver a result — a project window
+    // guessing a sequential id must not feed fabricated values to another
+    // window's waiting `eval_r` (same caller check as `cancel_r`).
+    if window.label() != "engine" {
+        return;
+    }
     let mut requests = engine.0.lock().unwrap();
     if let Some((_, _, sender)) = requests.waiting.remove(&id) {
         requests.sent.remove(&id);
@@ -2876,7 +3098,13 @@ fn cancel_r(app: AppHandle, window: WebviewWindow, engine: State<'_, REngine>) {
 /// attaching and `r_ready` is queued once and re-sent once, never twice
 /// (R3-03).
 #[tauri::command]
-fn r_starting(engine: State<REngine>) {
+fn r_starting(window: WebviewWindow, engine: State<REngine>) {
+    // B-25: only the engine window may announce a restart — any other
+    // window clearing the sent set makes the next `r_ready` re-run
+    // already-running R code.
+    if window.label() != "engine" {
+        return;
+    }
     let mut requests = engine.0.lock().unwrap();
     // R3-03: the engine is not ready for direct sends until it says so
     // (r_ready) — clear the flag here so a request arriving mid-reload is
@@ -2888,7 +3116,13 @@ fn r_starting(engine: State<REngine>) {
 }
 
 #[tauri::command]
-fn r_ready(app: AppHandle, engine: State<REngine>) {
+fn r_ready(app: AppHandle, window: WebviewWindow, engine: State<REngine>) {
+    // B-25: only the engine window may announce readiness — any other
+    // window doing so broadcasts `r-reset`, voiding every window's
+    // installed-package state.
+    if window.label() != "engine" {
+        return;
+    }
     let mut requests = engine.0.lock().unwrap();
     requests.ready = true;
     // The engine window (re)started, so its R is fresh with an empty VFS:
@@ -3270,6 +3504,71 @@ mod tests {
             .expect_err("non-UTF-8 file should error");
         assert!(!unreadable.starts_with("not found:"), "unreadable file is not missing: {unreadable}");
         assert!(unreadable.contains("UTF-8"), "unreadable file must say it isn't UTF-8: {unreadable}");
+    }
+
+    // ── B-22/B-45/B-46 ───────────────────────────────────────────────
+    #[test]
+    fn decode_data_bytes_falls_back_to_windows_1252_and_utf16() {
+        // Windows-1252: µ (0xB5), é (0xE9), ° (0xB0), € (0x80).
+        assert_eq!(decode_data_bytes(b"a\xb5b\xe9 \xb0 \x80".to_vec()), "aµb\u{e9} \u{b0} \u{20ac}");
+        // UTF-16LE with BOM.
+        let le: Vec<u8> = "a,b\n1,2".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        let mut with_bom = vec![0xff, 0xfe];
+        with_bom.extend(le);
+        assert_eq!(decode_data_bytes(with_bom), "a,b\n1,2");
+        // UTF-16BE with BOM.
+        let be: Vec<u8> = "x\ty".encode_utf16().flat_map(|u| u.to_be_bytes()).collect();
+        let mut with_bom_be = vec![0xfe, 0xff];
+        with_bom_be.extend(be);
+        assert_eq!(decode_data_bytes(with_bom_be), "x\ty");
+        // Valid UTF-8 (with BOM) is unchanged apart from the BOM strip.
+        assert_eq!(decode_data_bytes("\u{feff}héllobackend".as_bytes().to_vec()), "héllobackend");
+    }
+
+    #[test]
+    fn session_paths_round_trip_newlines_and_read_the_old_format() {
+        let paths = vec![
+            "/tmp/with\nnewline.hlx".to_string(),
+            "/tmp/with:colon.hlx".to_string(),
+            "C:\\data\\plain.hlx".to_string(),
+        ];
+        assert_eq!(session_paths(&encode_session_paths(&paths)), paths);
+        // Pre-B-45 files were one path per line.
+        assert_eq!(
+            session_paths("/tmp/a.hlx\n/tmp/b.hlx"),
+            vec!["/tmp/a.hlx".to_string(), "/tmp/b.hlx".to_string()]
+        );
+        assert!(session_paths("").is_empty());
+    }
+
+    #[test]
+    fn canonical_checked_path_refuses_a_csv_link_to_another_extension() {
+        let dir = move_scratch_dir("canonical-checked");
+        let target = dir.join("secret.command");
+        fs::write(&target, b"x").expect("fixture");
+        let link = dir.join("data.csv");
+        std::os::unix::fs::symlink(&target, &link).expect("symlink");
+        let err = canonical_checked_path(&link.to_string_lossy(), &["csv", "txt"])
+            .expect_err("a .csv link to a .command must be refused");
+        assert!(err.contains("can't access"), "{err}");
+        // A link whose target keeps an allowed extension passes.
+        let good_target = dir.join("real.csv");
+        fs::write(&good_target, b"a,b").expect("fixture");
+        let good_link = dir.join("link.csv");
+        std::os::unix::fs::symlink(&good_target, &good_link).expect("symlink");
+        assert!(canonical_checked_path(&good_link.to_string_lossy(), &["csv"]).is_ok());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn project_path_key_matches_symlink_and_case_variant() {
+        let dir = move_scratch_dir("path-key");
+        let target = dir.join("Results.HLX");
+        fs::write(&target, b"{}").expect("fixture");
+        let link = dir.join("link.hlx");
+        std::os::unix::fs::symlink(&target, &link).expect("symlink");
+        assert_eq!(project_path_key(&link.to_string_lossy()), project_path_key(&target.to_string_lossy()));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
