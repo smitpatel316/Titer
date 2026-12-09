@@ -94,6 +94,21 @@ jobs:
       # the Mac/Linux builds need. Clippy runs without -D warnings: the
       # tree carries pre-existing warnings (B-2), and this gate is for
       # errors/regressions, not a style sweep.
+      # B-7 cargo test compiles the Tauri shell (glib-sys et al.), which
+      # needs the Linux system libraries — same list as the linux job /
+      # scripts/setup-linux.sh. Only needed because this dispatch branch
+      # runs check on ubuntu-24.04 instead of macos-latest.
+      - name: Install Tauri Linux dependencies (cargo test needs glib)
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            build-essential pkg-config \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            libxdo-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
