@@ -2697,6 +2697,15 @@ export function useDocument() {
         await native.alert("Couldn't Open Project", prismFileOpenMessage(fileName(path)), "error");
         return false;
       }
+      // F2: refused for size, not damage — say so. The file stays in Open
+      // Recent, like any other unreadable-but-present file.
+      const oversize = oversizeReadMessage(err, fileName(path));
+      if (oversize) {
+        latest.current.setOpenError(oversize);
+        await publishMcpSnapshotNow({ ...latest.current.get(), openError: oversize });
+        await native.alert("Couldn't Open Project", `${oversize} It stays in Open Recent.`, "error");
+        return false;
+      }
       latest.current.setOpenError(
         `“${fileName(path)}” couldn't be read. It may be damaged, or in an encoding Titer can't read.`,
       );
@@ -2891,9 +2900,9 @@ export function useDocument() {
       let bytes: Uint8Array;
       try {
         bytes = await native.readPrismBytes(path);
-      } catch {
+      } catch (err) {
         report();
-        return native.alert("Couldn't Import File", `“${fileName(path)}” couldn't be read.`, "error");
+        return native.alert("Couldn't Import File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
       }
       // A local import starts an untitled local project: the remote handle
       // goes, even if the window held a remote file.
@@ -2904,9 +2913,9 @@ export function useDocument() {
       let bytes: Uint8Array;
       try {
         bytes = await native.readPrismBytes(path);
-      } catch {
+      } catch (err) {
         report();
-        return native.alert("Couldn't Import File", `“${fileName(path)}” couldn't be read.`, "error");
+        return native.alert("Couldn't Import File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
       }
       if (await importPzfBytes(bytes, fileTitle(path))) setRemote(null);
       return;
@@ -2914,9 +2923,9 @@ export function useDocument() {
     let text: string;
     try {
       text = await native.readPrismText(path);
-    } catch {
+    } catch (err) {
       report();
-      return native.alert("Couldn't Import File", `“${fileName(path)}” couldn't be read.`, "error");
+      return native.alert("Couldn't Import File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
     }
     if (await importPrismText(text, fileTitle(path))) setRemote(null);
   };
@@ -3101,9 +3110,9 @@ export function useDocument() {
       let text: string;
       try {
         text = await native.readPrismText(path);
-      } catch {
+      } catch (err) {
         report();
-        return native.alert("Couldn't Merge File", `“${fileName(path)}” couldn't be read.`, "error");
+        return native.alert("Couldn't Merge File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
       }
       const imported = parsePzfx(text);
       if (imported.tables.length === 0) {
@@ -3122,6 +3131,8 @@ export function useDocument() {
     } catch (err) {
       report();
       if (isGoneReadError(err)) return sayGone(path);
+      const oversize = oversizeReadMessage(err, fileName(path));
+      if (oversize) return native.alert("Couldn't Merge File", oversize, "error");
       return native.alert(
         "Couldn't Merge File",
         `“${fileName(path)}” couldn't be read. It may be damaged, or in an encoding Titer can't read.`,
@@ -3442,18 +3453,18 @@ export function useDocument() {
       let bytes: Uint8Array;
       try {
         bytes = await native.readDataBytes(path);
-      } catch {
+      } catch (err) {
         report();
-        return native.alert("Couldn't Import File", `“${fileName(path)}” couldn't be read.`, "error");
+        return native.alert("Couldn't Import File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
       }
       return importDataContent(path, bytes, path);
     }
     let text: string;
     try {
       text = await native.readDataText(path);
-    } catch {
+    } catch (err) {
       report();
-      return native.alert("Couldn't Import File", `“${fileName(path)}” couldn't be read.`, "error");
+      return native.alert("Couldn't Import File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
     }
     return importDataContent(path, text, path);
   };
@@ -3957,6 +3968,19 @@ export function prismDropSkippedMessage(firstName: string, skippedNames: string[
 export function isGoneReadError(err: unknown): boolean {
   const message = typeof err === "string" ? err : err instanceof Error ? err.message : "";
   return message.startsWith("not found:");
+}
+
+/** (F2) The read-stage oversize refusal, as a user-facing message: the
+ *  shell's 64 MiB read cap (MAX_READ_BYTES in src-tauri/src/main.rs)
+ *  rejects with "This file is too large to read …". Returns the refusal
+ *  in plain words for the named file, or null when the error is anything
+ *  else — callers then fall back to their generic "couldn't be read"
+ *  alert. Tauri rejects the invoke with the plain string, so both a
+ *  string and an Error are accepted. Pure, so checks.ts pins it. */
+export function oversizeReadMessage(err: unknown, name: string): string | null {
+  const message = typeof err === "string" ? err : err instanceof Error ? err.message : "";
+  if (!message.includes("too large to read")) return null;
+  return `“${name}” is too large to read (over 64 MiB). Split it or trim it, then try again.`;
 }
 
 /** (FF-F15) What a Prism file opened directly — double-clicked in the Finder,
