@@ -108,29 +108,51 @@ const isPrismFile = (path: string) => {
 };
 
 // ── Run-on-open consent (B-14) ───────────────────────────────────────────
-// A project's saved run-on-open scripts (seq 228) are an intentional
-// feature for files the user has confirmed, but executing a script from a
-// file that was just handed to Titer — one that can write to absolute
-// paths — must not happen silently. The first time a file's run-on-open
-// scripts are due, the user is asked (Run / Cancel); confirming remembers
-// that exact file + script set, so a confirmed file keeps the feature on
-// later opens, while changing a script (or the file) asks again. Declining
-// remembers nothing, so the next open asks again too.
-const RUN_ON_OPEN_TRUST_KEY = "titer.runOnOpenTrusted.v1";
+// A project's saved run-on-open / run-on-close scripts (seq 228) are an
+// intentional feature for files the user has confirmed, but executing a
+// script from a file that was just handed to Titer — one that can write
+// to absolute paths — must not happen silently. The first time a file's
+// scripts for a hook are due, the user is asked (Run / Cancel);
+// confirming remembers that exact file + hook + script set, so a
+// confirmed file keeps the feature on later opens/closes, while changing
+// a script (or the file) asks again. Declining remembers nothing, so the
+// next open/close asks again too.
+const RUN_ON_OPEN_TRUST_KEY = "titer.runOnOpenTrusted.v2";
+const RUN_ON_OPEN_TRUST_KEY_LEGACY = "titer.runOnOpenTrusted.v1";
 
-/** The trust identity of one file's due scripts: the source it came from
- *  plus a hash of the scripts' names and texts, so editing a script back
- *  into the file voids the earlier consent. The hash only detects change;
- *  it is not a signature. */
-function runOnOpenTrustKey(source: string, due: Pick<ProjectScript, "name" | "text">[]): string {
-  const material = JSON.stringify(due.map((s) => [s.name, s.text]));
-  let hash = 5381;
-  for (let i = 0; i < material.length; i++) hash = ((hash * 33) ^ material.charCodeAt(i)) >>> 0;
-  return `${source}\n${hash.toString(16)}`;
+/** 64-bit cyrb53 (N1): two 32-bit halves, hex-joined — an opaque
+ *  16-hex-digit identity. Non-cryptographic: it only detects a change in
+ *  the consented material, it is not a signature. */
+function cyrb53Hex(input: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507);
+  h1 ^= Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507);
+  h2 ^= Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${(h2 >>> 0).toString(16).padStart(8, "0")}${(h1 >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+/** The trust identity of one file's due scripts for one hook: an opaque
+ *  hash of the source it came from plus the scripts' names and texts, so
+ *  editing a script back into the file voids the earlier consent — and
+ *  consent for run-on-open never authorizes run-on-close (the hook is
+ *  part of the hashed material). The stored key reveals nothing about
+ *  the file (B2-high): no path is written to storage. The hash only
+ *  detects change; it is not a signature. */
+function runOnOpenTrustKey(source: string, due: Pick<ProjectScript, "name" | "text">[], hook: "runOnOpen" | "runOnClose"): string {
+  return cyrb53Hex(JSON.stringify([hook, source, due.map((s) => [s.name, s.text])]));
 }
 
 function readRunOnOpenTrust(): string[] {
   try {
+    // One-time cleanup: the v1 list stored plaintext file paths (B2-high).
+    localStorage.removeItem(RUN_ON_OPEN_TRUST_KEY_LEGACY);
     const parsed = JSON.parse(localStorage.getItem(RUN_ON_OPEN_TRUST_KEY) ?? "[]") as unknown;
     return Array.isArray(parsed) ? parsed.filter((k): k is string => typeof k === "string") : [];
   } catch {
@@ -391,8 +413,10 @@ export function useDocument() {
   // One save flight per tab at a time: a manual save pressed while an
   // autosave write is in flight waits its turn instead of racing it, so an
   // older autosave snapshot can never land after (and overwrite) a newer
-  // manual save. Each flight re-reads its tab's state only when it runs,
-  // so a queued flight writes the then-current project, never a stale one.
+  // manual save — up to the manual-save bound in `save()`, after which a
+  // manual save runs anyway rather than hanging behind a stuck flight.
+  // Each flight re-reads its tab's state only when it runs, so a queued
+  // flight writes the then-current project, never a stale one.
   const saveQueueByTab = React.useRef<Record<string, Promise<unknown> | null>>({});
   const enqueueTabSave = <T,>(tabId: string, flight: () => Promise<T>): Promise<T> => {
     const prev = saveQueueByTab.current[tabId] ?? Promise.resolve();
@@ -928,13 +952,61 @@ export function useDocument() {
     void loadRemote(makeRemoteHandle(entry.provider, entry.accountId, entry.fileId, entry.path, null));
   };
 
+  /** A manual save must never wait indefinitely behind a background
+   *  flight (B-66 queue, blocker B1): a hung/slow autosave write would
+   *  hang Save As with no picker and no indication. A manual save races
+   *  its queue turn against this bound, then runs even if the turn never
+   *  comes; the queued turn is then skipped, so the save runs exactly
+   *  once, and the queue slot is cleared so later saves are not chained
+   *  behind the stuck flight. A turn that already started is left to
+   *  finish — the bound covers the wait for the turn, not the save
+   *  itself. Silent saves keep strict queueing: they must never overtake
+   *  a manual save's snapshot. */
+  const MANUAL_SAVE_QUEUE_BOUND_MS = 5000;
+
   /** Every save — manual, autosave, quit-save — takes its tab's place in
    *  the queue above (B-66), so flights for one tab land in the order they
    *  were asked for and each snapshots the project as it stands when its
-   *  turn comes. The tab is the one active when the save was asked for. */
+   *  turn comes — except a manual save past the bound above, which runs
+   *  rather than hanging behind a stuck background flight. The tab is the
+   *  one active when the save was asked for. */
   const save = async (saveAs = false, options?: { silent?: boolean }): Promise<boolean> => {
     const tabId = latest.current.activeTabId;
-    return enqueueTabSave(tabId, () => saveDirect(saveAs, options, tabId));
+    if (options?.silent) return enqueueTabSave(tabId, () => saveDirect(saveAs, options, tabId));
+    let done = false;
+    let started = false;
+    let superseded = false;
+    const queued = enqueueTabSave(tabId, async () => {
+      started = true;
+      if (superseded) return false;
+      const result = await saveDirect(saveAs, options, tabId);
+      done = true;
+      return result;
+    });
+    void queued.then(
+      () => {
+        done = true;
+      },
+      () => {
+        done = true;
+      },
+    );
+    const bound = new Promise<boolean>((resolve) => {
+      setTimeout(() => {
+        void (async () => {
+          if (done || started) return;
+          superseded = true;
+          done = true;
+          if (saveQueueByTab.current[tabId] === queued) saveQueueByTab.current[tabId] = null;
+          try {
+            resolve(await saveDirect(saveAs, options, tabId));
+          } catch {
+            resolve(false);
+          }
+        })();
+      }, MANUAL_SAVE_QUEUE_BOUND_MS);
+    });
+    return Promise.race([queued, bound]);
   };
 
   /** `silent` is for background saves (autosave, quit-save): they write the
@@ -2062,7 +2134,7 @@ export function useDocument() {
         childOrder: state.childOrder,
         activeNodeId: state.activeNodeId,
         projectName: state.projectName,
-      });
+      }, tab.filePath ?? tab.projectName);
       if (!run.ok) {
         // The close is off and the tab stays active: its deferred
         // run-on-open is due now.
@@ -2156,18 +2228,26 @@ export function useDocument() {
     }
   };
 
-  /** B-14: consent for this file's run-on-open scripts, asked once per
-   *  file + script set (see the trust helpers at the top of this file).
-   *  The caller passes the file the scripts came from as `source`; a
-   *  confirmed file runs its scripts on later opens without asking. */
-  const confirmRunOnOpen = async (source: string | undefined, due: ProjectScript[], doc: ScriptDoc): Promise<boolean> => {
-    const trustKey = runOnOpenTrustKey(source ?? doc.projectName ?? "this project", due);
+  /** B-14: consent for this file's saved scripts for one hook, asked once
+   *  per file + hook + script set (see the trust helpers at the top of
+   *  this file). The caller passes the file the scripts came from as
+   *  `source`; a confirmed file runs its scripts on later opens/closes
+   *  without asking. Declining remembers nothing, so the next open/close
+   *  asks again too. */
+  const confirmRunScripts = async (
+    hook: "runOnOpen" | "runOnClose",
+    source: string | undefined,
+    due: ProjectScript[],
+    doc: ScriptDoc,
+  ): Promise<boolean> => {
+    const trustKey = runOnOpenTrustKey(source ?? doc.projectName ?? "this project", due, hook);
     if (isRunOnOpenTrusted(trustKey)) return true;
     const name = source ? fileName(source) : (doc.projectName ?? "this project");
     const names = due.map((s) => `“${s.name}”`).join(", ");
+    const when = hook === "runOnOpen" ? "when it opens" : "when it closes";
     const run = await native.confirmRun(
-      `Run scripts in “${name}”?`,
-      `This project has ${due.length === 1 ? "a script" : `${due.length} scripts`} set to run automatically when it opens: ${names}. A script can change this project and write files. Run ${due.length === 1 ? "it" : "them"} now?`,
+      hook === "runOnOpen" ? `Run scripts in “${name}”?` : `Run scripts when closing “${name}”?`,
+      `This project has ${due.length === 1 ? "a script" : `${due.length} scripts`} set to run automatically ${when}: ${names}. A script can change this project and write files. Run ${due.length === 1 ? "it" : "them"} now?`,
     );
     if (run) rememberRunOnOpenTrust(trustKey);
     return run;
@@ -2193,11 +2273,10 @@ export function useDocument() {
   ): Promise<{ ok: boolean; changed: boolean; doc: ScriptDoc }> => {
     const due = (scripts ?? []).filter((s) => s[hook]);
     if (!due.length) return { ok: true, changed: false, doc };
-    // B-14: run-on-open scripts execute only with the user's consent for
-    // this file (run-on-close scripts are the user's own project's, run
-    // from a close they asked for — never gated). Declining skips them;
-    // the project itself still opens.
-    if (hook === "runOnOpen" && due.length > 0 && !(await confirmRunOnOpen(source, due, doc))) {
+    // B-14 (F1): saved scripts execute only with the user's consent for
+    // this file + hook — run-on-open on open, run-on-close on close.
+    // Declining skips them; the project itself still opens / closes.
+    if (due.length > 0 && !(await confirmRunScripts(hook, source, due, doc))) {
       return { ok: true, changed: false, doc };
     }
     let current = doc;
@@ -2321,7 +2400,7 @@ export function useDocument() {
         childOrder: state.childOrder,
         activeNodeId: state.activeNodeId,
         projectName: state.projectName,
-      });
+      }, latest.current.filePath ?? state.projectName);
       if (!run.ok) return false;
       // The quit-save decision, read fresh at each check: `scriptChanged`
       // is `run.changed` — a script change whose commit is still in flight
@@ -2388,7 +2467,7 @@ export function useDocument() {
             childOrder: tabState.childOrder,
             activeNodeId: tabState.activeNodeId,
             projectName: tabState.projectName,
-          });
+          }, s.filePath ?? tabState.projectName);
           if (!run.ok) {
             latest.current.activateTab(quitTabId);
             return false;
