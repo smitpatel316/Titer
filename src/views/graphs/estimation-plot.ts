@@ -147,6 +147,10 @@ export function addEstimationPlot(
       delete yaxis.minor;
       delete yaxis.range;
       delete yaxis.autorange;
+      // The log axis's single typed bound rides `autorangeoptions` in log10
+      // units; left behind on the linear ln axis it would clamp the range at
+      // that log10 value instead of ln(bound) — cleared with the range above.
+      delete yaxis.autorangeoptions;
     }
     if (!options.yLabel) yaxis.title = { text: "Log value", standoff: options.yTitleGap };
   }

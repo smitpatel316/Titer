@@ -914,6 +914,34 @@ const cappedDeclaredCount = (value: unknown): number | undefined => {
  *  throws. Exported so the graph-regen planner can share the one JSZip
  *  instance `convertPrism` already opened — the source is never unzipped
  *  twice. */
+/** The largest decompressed size one ZIP entry may reach on import. A
+ *  crafted .prism entry can decompress to gigabytes from a few KB
+ *  compressed; reading it whole would OOM the webview mid-import. JSZip
+ *  records each entry's declared uncompressed size (`_data`), so the cap
+ *  is checked before decompression and again on the bytes read. Mirrors
+ *  `MAX_ZIP_ENTRY_BYTES` in tabular-import.ts (the .xlsx reader) — the
+ *  converter shares this file standalone, so the cap lives in both. */
+export const MAX_PRISM_ZIP_ENTRY_BYTES = 256 * 1024 * 1024;
+
+/** One ZIP part as text, or null when absent. Throws when the entry's
+ *  declared (or actual) decompressed size passes the cap. Exported for
+ *  the graph-regen planner, which reads sidecar JSON from the same ZIP. */
+export async function readZipTextCapped(zip: JSZip, path: string): Promise<string | null> {
+  const file = zip.file(path);
+  if (!file) return null;
+  const declared = (file as { _data?: { uncompressedSize?: unknown } })._data?.uncompressedSize;
+  if (typeof declared === "number" && declared > MAX_PRISM_ZIP_ENTRY_BYTES)
+    throw new Error(
+      `This file holds a part (“${path}”) that expands past ${Math.round(MAX_PRISM_ZIP_ENTRY_BYTES / (1024 * 1024))} MB — refusing to read it.`,
+    );
+  const bytes = await file.async("uint8array");
+  if (bytes.byteLength > MAX_PRISM_ZIP_ENTRY_BYTES)
+    throw new Error(
+      `This file holds a part (“${path}”) that expands past ${Math.round(MAX_PRISM_ZIP_ENTRY_BYTES / (1024 * 1024))} MB — refusing to read it.`,
+    );
+  return new TextDecoder().decode(bytes);
+}
+
 export async function loadPrismZip(data: Uint8Array, sourceName: string): Promise<JSZip> {
   try {
     return await JSZip.loadAsync(data);
@@ -932,10 +960,7 @@ export async function convertPrism(
 ): Promise<ConvertResult> {
   const issues: ConvertIssue[] = [];
   const zip = preloadedZip ?? (await loadPrismZip(data, sourceName));
-  const readText = async (path: string): Promise<string | null> => {
-    const file = zip.file(path);
-    return file ? file.async("string") : null;
-  };
+  const readText = (path: string): Promise<string | null> => readZipTextCapped(zip, path);
   const readJson = async <T>(path: string): Promise<T | null> => {
     const text = await readText(path);
     if (text === null) return null;
@@ -1121,9 +1146,7 @@ export async function convertPrism(
   let thousandsExample = "";
   for (const path of Object.keys(zip.files)) {
     if (!/^data\/tables\/[^/]+\/data\.csv$/.test(path)) continue;
-    const csvFile = zip.file(path);
-    if (!csvFile) continue;
-    const rows = parseCsv(await csvFile.async("string"));
+    const rows = parseCsv((await readZipTextCapped(zip, path)) ?? "");
     for (const row of rows) {
       for (const cell of row) {
         if (/^[+-]?\d{1,3}(,\d{3}){2,}(\.\d+)?([eE][+-]?\d+)?$/.test(cell)) {

@@ -258,6 +258,37 @@ export function saveGraphAlerts(on: boolean): void {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(GRAPH_ALERTS_CHANGED_EVENT));
 }
 
+// ── Automatic Update Check ───────────────────────────────────────────────
+
+/** The localStorage key for the automatic (launch) update check. */
+export const AUTO_UPDATE_CHECK_KEY = "titer.auto-update-check";
+
+/** The event the Preferences dialog dispatches after changing it, so any
+ *  reader re-reads it at once. */
+export const AUTO_UPDATE_CHECK_CHANGED_EVENT = "titer:auto-update-check-changed";
+
+/** Whether Titer checks for updates on its own at launch — true when
+ *  nothing (or nothing usable) is stored, so today's behaviour is
+ *  unchanged until the user opts out. A manual Check for Updates… is
+ *  never blocked by this. Never throws. */
+export function loadAutoUpdateCheck(): boolean {
+  try {
+    return localStorage.getItem(AUTO_UPDATE_CHECK_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+/** Persist the preference and tell readers to re-read it. */
+export function saveAutoUpdateCheck(on: boolean): void {
+  try {
+    localStorage.setItem(AUTO_UPDATE_CHECK_KEY, on ? "1" : "0");
+  } catch {
+    // Not kept: the next launch still checks automatically.
+  }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(AUTO_UPDATE_CHECK_CHANGED_EVENT));
+}
+
 // ── New Graph Defaults (L11) ─────────────────────────────────────────────
 
 /** What a new graph starts with: points shown, the error-bar style, and

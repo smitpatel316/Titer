@@ -830,9 +830,14 @@ const stateOf = (name: string): PackageState =>
 
 /** The repo installs read from: the bundled repo by default. Tests point it
  *  at a localhost server for the same directory. `null` means webR's default
- *  (the CDN repo root). Never a user-supplied URL. */
+ *  (the CDN repo root). Never a user-supplied URL. The CDN fallback is OFF
+ *  by default (B-64): a bundled-repo failure must fail loudly rather than
+ *  silently install whatever "latest" the CDN now serves. A caller may opt
+ *  in explicitly, and even then a CDN install is accepted only at the exact
+ *  version pinned in `PACKAGE_REGISTRY` (see `installBatch`). Tests set
+ *  this explicitly (false, with a localhost bundled repo). */
 let repoUrl: string = BUNDLED_REPO_URL;
-let allowCdnFallback = true;
+let allowCdnFallback = false;
 
 export function setPackageRepo(url: string | null, opts?: { allowCdnFallback?: boolean }) {
   repoUrl = url ?? CDN_REPO_URL;
@@ -1235,10 +1240,14 @@ function claimEvalWithBudget(names: string[], budgetMs: number, reclaim?: Map<st
  *
  * Installs run through the same `evalNamedVector` path analyses use, so in a
  * project window they execute in the engine window, exactly like R code.
- * Installs read from the bundled repo; on a network/unreachable error they
- * fall back once to the CDN (unless disabled) — a package missing from the
- * bundled repo is a build error and never falls back, so versions cannot
- * drift silently.
+ * Installs read from the bundled repo; they do NOT fall back to the CDN by
+ * default (B-64) — a bundled-repo failure surfaces loudly instead of
+ * silently installing an unpinned CDN "latest". Only when a caller has
+ * explicitly opted in (`setPackageRepo(..., { allowCdnFallback: true })`)
+ * does a network/unreachable error fall back once to the CDN, and even
+ * then a CDN copy is accepted only at the registry-pinned version. A
+ * package missing from the bundled repo is a build error and never falls
+ * back, so versions cannot drift silently.
  *
  * Two project windows share the one engine, so before starting a batch the
  * caller claims the missing packages in the engine's R (M16): a package
@@ -1545,7 +1554,13 @@ async function installBatch(
     const code =
       `webr::install(c(${names.map((n) => JSON.stringify(n)).join(",")})` +
       `${repos === null ? "" : `, repos=${JSON.stringify(repos)}`}, quiet=TRUE);` +
-      `c(${names.map((n) => `${JSON.stringify(n)}=as.numeric(requireNamespace(${JSON.stringify(n)}, quietly=TRUE))`).join(",")})`;
+      `c(${names
+        .map(
+          (n) =>
+            `${JSON.stringify(n)}=as.numeric(requireNamespace(${JSON.stringify(n)}, quietly=TRUE)),` +
+            `${JSON.stringify(`${n}_pin`)}=as.numeric(requireNamespace(${JSON.stringify(n)}, quietly=TRUE)&&packageVersion(${JSON.stringify(n)})==package_version(${JSON.stringify(registryByName.get(n)!.version)}))`,
+        )
+        .join(",")})`;
     try {
       // The install eval carries the install budget (BUG-REPORT #26): the
       // default EVAL_TIMEOUT_MS (300 s) used to abort installs before
@@ -1553,6 +1568,23 @@ async function installBatch(
       // misread the EvalTimeoutError as "install-failed".
       const loaded = await evalNamedVector(code, { timeoutMs });
       const unloaded = names.filter((n) => loaded[n] !== 1);
+      if (!unloaded.length && source === "cdn") {
+        // B-64: a CDN install serves "latest" — accept it only at the exact
+        // registry-pinned version. Anything else fails loudly (and is NOT
+        // marked ready at the wrong version) instead of drifting silently
+        // away from the parity-pinned registry.
+        const unpinned = names.filter((n) => loaded[`${n}_pin`] !== 1);
+        if (unpinned.length) {
+          lastError = new PackageError(
+            "install-failed",
+            unpinned.join(", "),
+            `${unpinned.map((n) => `“${n}”`).join(", ")} could not be installed at the pinned version ` +
+              `${unpinned.map((n) => `${n} ${registryByName.get(n)!.version}`).join(", ")} from the download repository — ` +
+              `refusing an unpinned copy. The analyses that need ${unpinned.length > 1 ? "them" : "it"} cannot run until it is available at that version.`,
+          );
+          break;
+        }
+      }
       if (!unloaded.length) {
         // Evicted while this install was running (B2): the retry owns these
         // packages now — write nothing, even on success.

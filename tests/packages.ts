@@ -6,8 +6,10 @@
 // never the CDN — on Hatch the WASM side cannot reach the internet at all
 // (its network stack bypasses the egress proxy), so the bundled path is the
 // only one provable here, and it is the shipping path. If webr-repo/ was not
-// built yet, the file prints a warning and skips (never silently passes):
-// run scripts/build-webr-repo.sh first.
+// built yet, the file FAILS (B-35: it used to exit 0, so the whole P-01..P-11
+// suite passed vacuously on a fresh checkout): run
+// scripts/build-webr-repo.sh first. The only skip is the explicit opt-in
+// TITER_ALLOW_MISSING_WEBR_REPO=1, which prints a SKIP banner.
 //
 // Expected values were measured in this same webR (R 4.6.0, webR 0.6.0) —
 // see the per-test provenance comments. Where WebR disagreed with the plan's
@@ -59,10 +61,16 @@ const relClose = (got: number | null | undefined, want: number, rel: number, lab
 
 const manifestPath = `${REPO_DIR}/MANIFEST.json`;
 if (!existsSync(manifestPath)) {
-  console.log(
-    "⚠ webr-repo/ is not built — package tests skipped. Run scripts/build-webr-repo.sh, then re-run npm test.",
+  if (process.env.TITER_ALLOW_MISSING_WEBR_REPO === "1") {
+    console.log(
+      "SKIP (explicit TITER_ALLOW_MISSING_WEBR_REPO=1) webr-repo/ is not built — package tests P-01..P-11 DID NOT RUN. Run scripts/build-webr-repo.sh, then re-run npm test.",
+    );
+    process.exit(0);
+  }
+  console.error(
+    "✗ FAIL webr-repo/ is not built — package tests P-01..P-11 cannot run (B-35: no vacuous green). Run scripts/build-webr-repo.sh, then re-run npm test. Set TITER_ALLOW_MISSING_WEBR_REPO=1 only for an explicit, labelled skip.",
   );
-  process.exit(0);
+  process.exit(1);
 }
 const buildManifest = JSON.parse(readFileSync(`${ROOT}scripts/webr-repo-manifest.json`, "utf8")) as {
   webr: string;

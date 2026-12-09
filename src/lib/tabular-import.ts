@@ -43,6 +43,22 @@ export const isDataFilePath = (path: string): boolean => {
 
 const DELIMITER_CANDIDATES = [",", "\t", ";", "|"] as const;
 
+/** A cell written with a decimal comma ("1,5", "1.234,5") rather than a
+ *  decimal point, as locale exports (and Titer's own comma-decimal CSV
+ *  export) write it. `1,234` alone is left alone: three digits after the
+ *  comma read as a thousands group ("1,234" = 1234), not a fraction. */
+const DECIMAL_COMMA = /^[+-]?(?:\d{1,3}(?:\.\d{3})+,\d+|\d+,\d+)(?:[eE][+-]?\d+)?$/;
+const AMBIGUOUS_THOUSANDS = /^[+-]?\d{1,3},\d{3}$/;
+
+/** `cell` with its decimal comma read as a decimal point, or `cell`
+ *  unchanged when it isn't a decimal-comma number (see DECIMAL_COMMA). */
+const decimalCommaToPoint = (cell: string): string => {
+  const t = cell.trim();
+  if (!DECIMAL_COMMA.test(t) || AMBIGUOUS_THOUSANDS.test(t)) return cell;
+  const normalized = t.replace(/\.(?=\d{3}(?:\.|,))/g, "").replace(",", ".");
+  return parseCell(normalized) === null ? cell : normalized;
+};
+
 /** Parse delimited text into rows of cell strings. Quoted fields may hold
  *  the delimiter, quotes (doubled) and line breaks; CRLF, LF and lone CR
  *  all end a row. A quote in the middle of an unquoted field stays literal.
@@ -57,6 +73,13 @@ export function parseDelimited(text: string, delimiter: string): string[][] {
 }
 
 function readDelimited(text: string, delimiter: string, sampleSize?: number): string[][] {
+  // Refuse an oversized file before parsing it into rows: the row/column
+  // caps in rowsToTable only run after the whole text is parsed in memory,
+  // so a multi-gigabyte file would freeze or OOM the webview first.
+  if (text.length > MAX_IMPORT_CHARS)
+    throw new Error(
+      `This file is too large to import — over ${MAX_IMPORT_CHARS.toLocaleString()} characters. Split it or trim it, then try again.`,
+    );
   if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
   const rows: string[][] = [];
   let row: string[] = [];
@@ -116,6 +139,13 @@ function readDelimited(text: string, delimiter: string, sampleSize?: number): st
       i++;
     }
   }
+  // A quote that never closes would silently merge every remaining row
+  // into one cell — refuse the file instead (a sampling parse may end
+  // mid-quote legitimately, so only a full parse at end-of-text throws).
+  if (quoted && i === n && sampleSize === undefined)
+    throw new Error(
+      "This file has an unterminated quoted field — a quote opens and never closes, so the remaining rows would merge into one cell. Fix the quote, then try again.",
+    );
   // Last row without a trailing newline.
   if (i === n && (field !== "" || row.length > 0)) endRow();
   // A trailing all-empty row is only ever the file's final newline.
@@ -158,6 +188,22 @@ export function detectDelimiter(text: string, preferred: "," | "\t" = ",", allow
       0,
     );
     const consistent = frequencies.get(modal) ?? 0;
+    // A comma in a single-column tab file ("1,5" in a .tsv) is a decimal
+    // comma, not a separator: splitting on it would widen every data row
+    // past the one-field header. When the preferred delimiter reads every
+    // sampled row as one field and the comma-split rows rejoin into
+    // decimal-comma numbers, the comma is not a delimiter here.
+    if (delimiter === "," && preferred !== "," && modal >= 2) {
+      const preferredRows = readDelimited(text, preferred, 10);
+      const singleColumn = preferredRows.length >= 2 && preferredRows.every((r) => r.length === 1);
+      const decimalRows = rows.filter((r) => r.length === modal);
+      if (
+        singleColumn &&
+        decimalRows.length > 0 &&
+        decimalRows.every((r) => decimalCommaToPoint(r.join(",")) !== r.join(","))
+      )
+        continue;
+    }
     if (modal >= 2 && (consistent > bestCount || (consistent === bestCount && modal > bestWidth))) {
       bestCount = consistent;
       bestWidth = modal;
@@ -247,24 +293,52 @@ const isDateFormatCode = (code: string): boolean => {
 };
 
 /** An Excel date serial as an ISO date ("2026-01-09", or "2026-01-09 14:30"
- *  when it carries a time). Keep the raw serial for Excel's fictitious
- *  February 29, 1900 and values outside the supported Date range. */
+ *  when it carries a time, with ":45" seconds when it carries those too —
+ *  rounding to whole minutes used to drop up to 30 seconds). Keep the raw
+ *  serial for Excel's fictitious February 29, 1900 and values outside the
+ *  supported Date range. */
 export function excelSerialToIso(serial: number, date1904 = false): string {
-  const totalMinutes = Math.round(serial * 24 * 60);
+  const totalSeconds = Math.round(serial * 24 * 60 * 60);
   let epoch = Date.UTC(1899, 11, 30);
   if (date1904) {
     epoch = Date.UTC(1904, 0, 1);
   } else {
-    const day = Math.floor(totalMinutes / (24 * 60));
+    const day = Math.floor(totalSeconds / (24 * 60 * 60));
     if (day === 60) return String(serial);
     if (day < 60) epoch = Date.UTC(1899, 11, 31);
   }
-  const d = new Date(epoch + totalMinutes * 60_000);
+  const d = new Date(epoch + totalSeconds * 1000);
   if (!Number.isFinite(d.getTime())) return String(serial);
   const pad = (n: number) => String(n).padStart(2, "0");
   const date = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
-  if (totalMinutes % (24 * 60) === 0) return date;
-  return `${date} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+  if (totalSeconds % (24 * 60 * 60) === 0) return date;
+  const time = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+  return d.getUTCSeconds() === 0 ? `${date} ${time}` : `${date} ${time}:${pad(d.getUTCSeconds())}`;
+}
+
+/** The largest decompressed size one ZIP entry may reach on import. A
+ *  crafted .xlsx/.prism entry can decompress to gigabytes from a few KB
+ *  compressed; reading it whole would OOM the webview mid-import. JSZip
+ *  records each entry's declared uncompressed size (`_data`), so the cap
+ *  is checked before decompression and again on the bytes read. */
+export const MAX_ZIP_ENTRY_BYTES = 256 * 1024 * 1024;
+
+/** One ZIP part as text, or null when absent. Throws when the entry's
+ *  declared (or actual) decompressed size passes MAX_ZIP_ENTRY_BYTES. */
+export async function readZipPartText(zip: JSZip, path: string): Promise<string | null> {
+  const file = zip.file(path);
+  if (!file) return null;
+  const declared = (file as { _data?: { uncompressedSize?: unknown } })._data?.uncompressedSize;
+  if (typeof declared === "number" && declared > MAX_ZIP_ENTRY_BYTES)
+    throw new Error(
+      `This file holds a part (“${path}”) that expands past ${Math.round(MAX_ZIP_ENTRY_BYTES / (1024 * 1024))} MB — refusing to read it.`,
+    );
+  const bytes = await file.async("uint8array");
+  if (bytes.byteLength > MAX_ZIP_ENTRY_BYTES)
+    throw new Error(
+      `This file holds a part (“${path}”) that expands past ${Math.round(MAX_ZIP_ENTRY_BYTES / (1024 * 1024))} MB — refusing to read it.`,
+    );
+  return new TextDecoder().decode(bytes);
 }
 
 export interface XlsxSheet {
@@ -289,10 +363,7 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   } catch {
     throw new Error("This file isn't a valid .xlsx workbook.");
   }
-  const readPart = async (path: string): Promise<string | null> => {
-    const file = zip.file(path);
-    return file ? file.async("string") : null;
-  };
+  const readPart = (path: string): Promise<string | null> => readZipPartText(zip, path);
   const workbook = await readPart("xl/workbook.xml");
   if (workbook === null) throw new Error("This file isn't a valid .xlsx workbook — it has no workbook.");
   const properties = /<workbookPr\b([^>]*?)\/?>/.exec(workbook)?.[1] ?? "";
@@ -485,6 +556,9 @@ export interface TabularTable {
  *  and the MCP result both carry the notes), never silently. */
 export const MAX_IMPORT_ROWS = 1_000_000;
 export const MAX_IMPORT_COLUMNS = 2_048;
+/** The largest delimited-text input parsed at all (characters): past this
+ *  the file is refused before `parseDelimited` builds its rows in memory. */
+export const MAX_IMPORT_CHARS = 64 * 1024 * 1024;
 
 /** A column name as the grid can hold it: trimmed, no ":" (which would
  *  split it into a group), no line breaks. */
@@ -577,6 +651,24 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
     grid = grid.map((r) => r.slice(0, MAX_IMPORT_COLUMNS));
     width = MAX_IMPORT_COLUMNS;
   }
+
+  // Decimal commas ("1,5" from a semicolon locale file, a tab file, or
+  // Titer's own comma-decimal CSV export): read them as decimal points
+  // before any judgement below, or the values stay text `parseCell`
+  // rejects — the header row then reads as data and no column is numeric.
+  // The conversion is named in the notes, like every other judgement call.
+  let decimalCommaCells = 0;
+  grid = grid.map((r) =>
+    r.map((c) => {
+      const converted = decimalCommaToPoint(c);
+      if (converted !== c) decimalCommaCells++;
+      return converted;
+    }),
+  );
+  if (decimalCommaCells > 0)
+    notes.push(
+      `${decimalCommaCells} cell${decimalCommaCells === 1 ? "" : "s"} used a decimal comma and ${decimalCommaCells === 1 ? "was" : "were"} read as a decimal point.`,
+    );
 
   // A header row: every non-empty cell text (no numbers — a blank cell is
   // a trailing delimiter, not data) with at least one number below it. A

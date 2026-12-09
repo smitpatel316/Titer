@@ -159,19 +159,24 @@ export function parseElapsedCell(text: string | null): number | null {
   if (text === null) return null;
   const s = text.trim();
   if (s === "") return null;
-  if (/^\d+(\.\d+)?$/.test(s)) return Number(s);
+  if (/^\d+(\.\d+)?$/.test(s)) {
+    const n = Number(s);
+    return Number.isFinite(n) ? n : null;
+  }
   let m = /^(\d+):(\d{1,2}):(\d{1,2}(?:\.\d+)?)$/.exec(s);
   if (m) {
     const minutes = Number(m[2]);
     const seconds = Number(m[3]);
     if (minutes >= 60 || seconds >= 60) return null;
-    return Number(m[1]) * 3600 + minutes * 60 + seconds;
+    const total = Number(m[1]) * 3600 + minutes * 60 + seconds;
+    return Number.isFinite(total) ? total : null;
   }
   m = /^(\d+):(\d{1,2}(?:\.\d+)?)$/.exec(s);
   if (m) {
     const seconds = Number(m[2]);
     if (seconds >= 60) return null;
-    return Number(m[1]) * 60 + seconds;
+    const total = Number(m[1]) * 60 + seconds;
+    return Number.isFinite(total) ? total : null;
   }
   return null;
 }

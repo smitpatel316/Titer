@@ -278,6 +278,11 @@ const HOSTED_CONNECTION_FILE: &str = "hosted-connection.json";
 struct StoredHostedConnection {
     version: u32,
     provider: AiProvider,
+    /// The hosted API key. `skip_serializing`: the on-disk record
+    /// never carries it (B-44) — the key lives in the OS keychain
+    /// (see `save_api_key_to_keychain`). Still deserialized so a
+    /// legacy file written before the keychain move migrates on read.
+    #[serde(default, skip_serializing)]
     api_key: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     endpoint: Option<String>,
@@ -295,9 +300,11 @@ impl StoredHostedConnection {
 fn decode_stored_connection(raw: &str) -> Option<StoredHostedConnection> {
     let mut record: StoredHostedConnection = serde_json::from_str(raw).ok()?;
     let endpoint = record.resolved_endpoint().ok()?;
+    // An empty api_key is a metadata-only record (the key itself is
+    // in the OS keychain, B-44); `read_stored_connection` fills it in
+    // and treats a record that stays keyless as absent.
     if record.version != 1
         || record.provider == AiProvider::Ollama
-        || record.api_key.is_empty()
         || record.api_key.len() > 4096
         || record.api_key.chars().any(char::is_whitespace)
         || record.endpoint != endpoint_for_frontend(record.provider, &endpoint)
@@ -342,13 +349,90 @@ fn stored_connection_path(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|dir| hosted_connection_path(&dir))
 }
 
-/// Read the stored connection from disk. `None` when no file is stored
-/// or it no longer validates. A malformed file is left in place (and
-/// logged) so the failure stays diagnosable; the next connect
-/// overwrites it. Never logs the file's contents — it holds the key.
+/// The OS-keychain entry holding the hosted API key (one per
+/// installation, like the single stored connection). Same pattern as
+/// the cloud tokens in `cloud.rs`, under this app's own service name.
+const HOSTED_KEYCHAIN_SERVICE: &str = "net.smitpatel.helix.ai-hosted";
+const HOSTED_KEYCHAIN_ACCOUNT: &str = "api-key";
+
+fn hosted_keychain_entry() -> Result<keyring::Entry, String> {
+    keyring::Entry::new(HOSTED_KEYCHAIN_SERVICE, HOSTED_KEYCHAIN_ACCOUNT)
+        .map_err(|_| "the OS keychain refused".to_string())
+}
+
+/// Store the hosted API key in the OS keychain. The key never goes to
+/// disk in any other form (B-44).
+fn save_api_key_to_keychain(api_key: &str) -> Result<(), String> {
+    hosted_keychain_entry()?.set_password(api_key).map_err(|_| "the OS keychain refused".to_string())
+}
+
+/// The hosted API key from the OS keychain. `None` when nothing is
+/// stored there or the keychain refused — the caller treats both as
+/// "no usable key". Never logs the key.
+fn load_api_key_from_keychain() -> Option<String> {
+    match hosted_keychain_entry().ok()?.get_password() {
+        Ok(key) => Some(key),
+        Err(keyring::Error::NoEntry) => None,
+        Err(_) => {
+            eprintln!("ai hosted connection: the OS keychain refused to read the API key");
+            None
+        }
+    }
+}
+
+/// Delete the hosted API key from the OS keychain. Best-effort.
+fn delete_api_key_from_keychain() {
+    if let Ok(entry) = hosted_keychain_entry() {
+        let _ = entry.delete_credential();
+    }
+}
+
+fn is_valid_api_key(key: &str) -> bool {
+    !key.is_empty() && key.len() <= 4096 && !key.chars().any(char::is_whitespace)
+}
+
+/// Fill a decoded record's key from the keychain when the file itself
+/// carries none. A legacy file that still holds its key wins (its
+/// connect is the later write); a record with no usable key anywhere
+/// is absent. Pure over its inputs, so the migration is testable
+/// without a keychain.
+fn resolve_stored_key(
+    mut record: StoredHostedConnection,
+    keychain_key: Option<String>,
+) -> Option<StoredHostedConnection> {
+    if record.api_key.is_empty() {
+        record.api_key = keychain_key.filter(|key| is_valid_api_key(key))?;
+    }
+    if is_valid_api_key(&record.api_key) {
+        Some(record)
+    } else {
+        None
+    }
+}
+
+/// Read the stored connection: the metadata file plus the API key
+/// from the OS keychain. `None` when no file is stored, it no longer
+/// validates, or no usable key can be found. A malformed file is left
+/// in place (and logged) so the failure stays diagnosable; the next
+/// connect overwrites it. A legacy file that still holds its key
+/// migrates on read: the key moves to the keychain and the file is
+/// rewritten without it. Never logs the file's contents or the key.
 fn read_stored_connection(app: &AppHandle) -> Option<StoredHostedConnection> {
     let path = stored_connection_path(app)?;
-    read_stored_connection_from(&path)
+    let record = read_stored_connection_from(&path)?;
+    let had_legacy_key = !record.api_key.is_empty();
+    let resolved = resolve_stored_key(record, load_api_key_from_keychain())?;
+    if had_legacy_key {
+        match save_api_key_to_keychain(&resolved.api_key) {
+            Ok(()) => {
+                save_stored_connection_to(&path, &resolved);
+            }
+            Err(_) => {
+                eprintln!("ai hosted connection: could not move the stored API key into the OS keychain; leaving the legacy file in place");
+            }
+        }
+    }
+    Some(resolved)
 }
 
 /// Read + validate a stored connection from a file path. Pure over the
@@ -364,11 +448,19 @@ fn read_stored_connection_from(path: &Path) -> Option<StoredHostedConnection> {
     }
 }
 
-/// Write the stored connection to disk (atomic: temp file + rename, so
+/// Persist the stored connection: the API key goes to the OS
+/// keychain (B-44), the rest to disk (atomic: temp file + rename, so
 /// a kill mid-write never leaves a torn record). Best-effort: `false`
-/// when the write failed, so callers can keep the in-memory connection
-/// working — but the failure is logged, never swallowed silently.
+/// when either write failed, so callers can keep the in-memory
+/// connection working — but the failure is logged, never swallowed
+/// silently. If the keychain refuses, nothing is written to disk:
+/// persisting the metadata without its key would only restore as
+/// absent, and the key never falls back to plaintext.
 fn save_stored_connection(app: &AppHandle, record: &StoredHostedConnection) -> bool {
+    if let Err(err) = save_api_key_to_keychain(&record.api_key) {
+        eprintln!("ai hosted connection: could not save the API key to the OS keychain ({err}); connection not persisted");
+        return false;
+    }
     let Some(path) = stored_connection_path(app) else {
         eprintln!("ai hosted connection: could not resolve the app-data dir; connection not persisted");
         return false;
@@ -419,11 +511,13 @@ pub(crate) fn write_private_record(path: &Path, bytes: &[u8]) -> std::io::Result
     result
 }
 
-/// Delete the stored connection file. Best-effort.
+/// Delete the stored connection: the metadata file and the keychain
+/// entry. Best-effort.
 fn delete_stored_connection(app: &AppHandle) {
     if let Some(path) = stored_connection_path(app) {
         delete_stored_connection_file(&path);
     }
+    delete_api_key_from_keychain();
 }
 
 /// Delete a stored-connection file. Best-effort.
@@ -1274,10 +1368,44 @@ mod tests {
     fn stored_connection_round_trips_through_the_file_format() {
         let record = stored_openrouter();
         let decoded = decode_stored_connection(&encode_stored_connection(&record)).expect("round-trip decodes");
-        assert!(decoded == record);
-        // The encoded form carries the key (it is what the file
-        // holds) — but nothing else in this module ever surfaces it.
-        assert!(encode_stored_connection(&record).contains("test-only-key"));
+        // The file format is metadata-only (B-44): the key lives in
+        // the OS keychain, so the encoded form must never carry it,
+        // and a decoded record starts keyless until the keychain
+        // fills it in (`resolve_stored_key`).
+        assert_eq!(decoded.api_key, "");
+        assert!(!encode_stored_connection(&record).contains("test-only-key"));
+        let mut expected = stored_openrouter();
+        expected.api_key = String::new();
+        assert!(decoded == expected);
+    }
+
+    #[test]
+    fn stored_key_resolves_from_keychain_or_legacy_file() {
+        // Metadata-only record + keychain key: the keychain fills it.
+        let mut meta = stored_openrouter();
+        meta.api_key = String::new();
+        let resolved = resolve_stored_key(meta, Some("keychain-key".into())).expect("keychain key resolves");
+        assert_eq!(resolved.api_key, "keychain-key");
+        // Metadata-only record, no key anywhere: absent.
+        let mut meta = stored_openrouter();
+        meta.api_key = String::new();
+        assert!(resolve_stored_key(meta, None).is_none());
+        // An unusable keychain key (whitespace) does not resolve.
+        let mut meta = stored_openrouter();
+        meta.api_key = String::new();
+        assert!(resolve_stored_key(meta, Some("has space".into())).is_none());
+        // A legacy file key wins over the keychain (its connect was
+        // the later write); it migrates on read.
+        let legacy = stored_openrouter();
+        let resolved = resolve_stored_key(legacy, Some("older-keychain-key".into())).expect("legacy key resolves");
+        assert_eq!(resolved.api_key, "test-only-key");
+        // A legacy-format JSON file (key inline, pre-B-44) still decodes.
+        let legacy_json = serde_json::json!({
+            "version": 1, "provider": "openrouter", "api_key": "test-only-key",
+            "models": ["openrouter/free"], "model": "openrouter/free", "allow_hosted": true,
+        })
+        .to_string();
+        assert_eq!(decode_stored_connection(&legacy_json).expect("legacy decodes").api_key, "test-only-key");
     }
 
     /// A scratch app-data dir for the file-store tests. Unique per
@@ -1291,21 +1419,24 @@ mod tests {
 
     #[test]
     fn stored_connection_persists_to_a_file_and_restores() {
-        // The pin for the Dec 2 persistence failure: the keychain-only
-        // store never landed a record, so the connection was lost on
-        // every relaunch. The file store must round-trip — write at
-        // connect, read at restore — and the file must exist and parse.
+        // The file store must round-trip the metadata — write at
+        // connect, read at restore — and the file must exist and
+        // parse. The API key is never in the file (B-44); it round-
+        // trips through the OS keychain instead.
         let path = temp_hosted_connection_path("round-trip");
         let record = stored_openrouter();
         assert!(save_stored_connection_to(&path, &record));
         assert!(path.exists(), "the file must exist after save");
-        let parsed: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&path).expect("file reads")).expect("file parses");
+        let raw = std::fs::read_to_string(&path).expect("file reads");
+        assert!(!raw.contains("test-only-key"), "the file must never hold the API key");
+        let parsed: serde_json::Value = serde_json::from_str(&raw).expect("file parses");
         assert_eq!(parsed["provider"], "openrouter");
         assert_eq!(parsed["model"], "openrouter/free");
         assert!(parsed["allow_hosted"].as_bool().unwrap());
         let restored = read_stored_connection_from(&path).expect("read restores the record");
-        assert!(restored == record);
+        let mut expected = stored_openrouter();
+        expected.api_key = String::new();
+        assert!(restored == expected);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
@@ -1351,17 +1482,23 @@ mod tests {
         stale.model = Some("other/model:free".into());
         let decoded = decode_stored_connection(&encode_stored_connection(&stale)).expect("stale selection keeps the record");
         assert_eq!(decoded.model, None);
-        assert_eq!(decoded.api_key, "test-only-key");
+        // The key itself is in the keychain (B-44); resolving the
+        // decoded metadata against it restores the full record.
+        let resolved = resolve_stored_key(decoded, Some("test-only-key".into())).expect("keychain key resolves");
+        assert_eq!(resolved.api_key, "test-only-key");
 
-        // Ollama is never a hosted connection; a blank or whitespace
-        // key, an empty model list, a wrong version, and malformed
-        // JSON are all discarded the same way.
+        // Ollama is never a hosted connection; a whitespace key, an
+        // empty model list, a wrong version, and malformed JSON are
+        // all discarded the same way.
         let mut local = stored_openrouter();
         local.provider = AiProvider::Ollama;
         assert!(decode_stored_connection(&encode_stored_connection(&local)).is_none());
-        let mut blank_key = stored_openrouter();
-        blank_key.api_key = "has space".into();
-        assert!(decode_stored_connection(&encode_stored_connection(&blank_key)).is_none());
+        let blank_key_json = serde_json::json!({
+            "version": 1, "provider": "openrouter", "api_key": "has space",
+            "models": ["openrouter/free"], "model": serde_json::Value::Null, "allow_hosted": true,
+        })
+        .to_string();
+        assert!(decode_stored_connection(&blank_key_json).is_none());
         let mut no_models = stored_openrouter();
         no_models.models = vec![];
         no_models.model = None;
@@ -1419,6 +1556,9 @@ mod tests {
         snapshot.model = Some("openrouter/free".into());
         let decoded = decode_stored_connection(&encode_stored_connection(&snapshot))
             .expect("one stale entry must not discard the record");
+        // The key is in the keychain (B-44); metadata + keychain key
+        // is the full restored record.
+        let decoded = resolve_stored_key(decoded, Some("test-only-key".into())).expect("keychain key resolves");
         assert_eq!(decoded.api_key, "test-only-key");
         assert_eq!(decoded.provider, AiProvider::OpenRouter);
         assert!(decoded.allow_hosted);

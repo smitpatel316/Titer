@@ -677,6 +677,38 @@ impl FlowStore {
         Ok(result)
     }
 
+    /// Only the named READABLE columns (B-20): cloned out under one
+    /// brief lock, with the event count — names the sample does not
+    /// have are skipped (the gating engine refuses them itself, with
+    /// its own error). The gating engine asks only for the parameters
+    /// its predicates reference, so a gate edit on a 40-parameter
+    /// sample no longer clones every column under the store lock;
+    /// `readable_columns` above still serves callers that need all.
+    /// `pub(crate)`: the engine is the only caller.
+    pub(crate) fn readable_named_columns(
+        &self,
+        sample_id: &str,
+        names: &[String],
+    ) -> Result<(HashMap<String, Vec<f32>>, usize), String> {
+        let result = {
+            let inner = self.samples.lock().map_err(|_| "Flow store lock is poisoned.".to_string())?;
+            let Some(sample) = inner.samples.get(sample_id) else {
+                return Err(format!("flow store: sample “{sample_id}” is not loaded"));
+            };
+            let mut columns = HashMap::with_capacity(names.len());
+            for name in names {
+                if let Some(at) = sample.param_names.iter().position(|n| n == name) {
+                    columns.entry(name.clone()).or_insert_with(|| sample.readable_column(at).to_vec());
+                }
+            }
+            (columns, sample.info.event_count)
+        };
+        // Touch after the guard drops, as `readable_columns` does: an
+        // actively gated sample is never the eviction victim.
+        self.touch(sample_id);
+        Ok(result)
+    }
+
     /// The sample's EXPORT snapshot (seq 635, FCS export): the BASE
     /// columns — compensated when a matrix is applied, else raw — cloned
     /// out with the parameter names, the event count and the compensation

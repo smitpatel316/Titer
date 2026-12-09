@@ -106,7 +106,11 @@ export function buildPanelFigure(
   const options = resolveGraphOptions({ ...DEFAULT_GRAPH_OPTIONS, ...graph.graphOptions }, sheets);
   const columns = plotColumns(dataset, graph.graphType, options, parent.tableType);
   if (!columns.some((c) => c.values.length > 0)) return null;
-  const paint = paintOf(options, graphSeriesDataset(graph.graphType, dataset, parent.tableType, options).length);
+  // The series order goes to `paintOf` as the graph view passes it
+  // (graph-view.tsx), so a subset series keeps its table-place color here
+  // instead of taking the first drawn series' color.
+  const seriesOrder = graphSeriesDataset(graph.graphType, dataset, parent.tableType, options);
+  const paint = paintOf(options, seriesOrder.length, seriesOrder);
   const fig = GRAPHS[graph.graphType].build(columns, options, paint, dataset.titles);
   applyNumberFormats(fig, options);
   applyAxisBreaks(fig, options, GRAPHS[graph.graphType].horizontal);

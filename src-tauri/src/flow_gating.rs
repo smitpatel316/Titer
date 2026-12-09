@@ -30,6 +30,8 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
+use tauri::Manager;
+
 use crate::flow_store::FlowStore;
 
 /// One population predicate, as the frontend sends it (camelCase JSON,
@@ -140,9 +142,11 @@ pub fn point_in_polygon(x: f64, y: f64, vertices: &[(f64, f64)]) -> bool {
     inside
 }
 
+/// B-20: the engine holds only the columns its predicates reference
+/// (cloned by `FlowStore::readable_named_columns`), keyed by parameter
+/// name — never every column of the sample.
 struct Engine<'a> {
-    param_index: HashMap<&'a str, usize>,
-    columns: &'a [Vec<f32>],
+    columns: HashMap<String, Vec<f32>>,
     event_count: usize,
     by_id: HashMap<&'a str, &'a GatePopulation>,
     masks: HashMap<String, Vec<bool>>,
@@ -150,10 +154,10 @@ struct Engine<'a> {
 
 impl<'a> Engine<'a> {
     fn column(&self, name: &str) -> Result<&[f32], String> {
-        let Some(&at) = self.param_index.get(name) else {
-            return Err(format!("Population gates on unknown parameter \"{name}\"."));
-        };
-        Ok(&self.columns[at])
+        match self.columns.get(name) {
+            Some(column) => Ok(column),
+            None => Err(format!("Population gates on unknown parameter \"{name}\".")),
+        }
     }
 
     /// One event against a non-boolean predicate, on the readable columns.
@@ -401,6 +405,71 @@ fn validate_reachable_tree(
     Ok(())
 }
 
+/// B-20: the parameter names one predicate reads (deduped, in first-use
+/// order). Boolean predicates read no column directly.
+fn predicate_params(predicate: &GatePredicate, out: &mut Vec<String>) {
+    let push = |name: &str, out: &mut Vec<String>| {
+        if !out.iter().any(|n| n == name) {
+            out.push(name.to_string());
+        }
+    };
+    match predicate {
+        GatePredicate::Range { param, .. } => push(param, out),
+        GatePredicate::Rect { x_param, y_param, .. }
+        | GatePredicate::Polygon { x_param, y_param, .. }
+        | GatePredicate::Ellipse { x_param, y_param, .. }
+        | GatePredicate::Quadrant { x_param, y_param, .. } => {
+            push(x_param, out);
+            push(y_param, out);
+        }
+        GatePredicate::Boolean { .. } => {}
+    }
+}
+
+/// B-20: every parameter the (sub)tree rooted at `population_id` reads —
+/// the population, its ancestors, and (for boolean gates) its
+/// references, transitively. Unknown ids contribute nothing (the caller
+/// validates / resolves them). Cycles are cut by `seen`.
+fn reachable_params(
+    by_id: &HashMap<&str, &GatePopulation>,
+    population_id: &str,
+) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut stack = vec![population_id];
+    let mut seen: HashSet<&str> = HashSet::new();
+    while let Some(id) = stack.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        let Some(pop) = by_id.get(id) else {
+            continue;
+        };
+        if let Some(predicate) = &pop.predicate {
+            predicate_params(predicate, &mut out);
+        }
+        if let Some(parent) = &pop.parent_id {
+            stack.push(parent.as_str());
+        }
+        if let Some(GatePredicate::Boolean { population_ids, .. }) = &pop.predicate {
+            for ref_id in population_ids {
+                stack.push(ref_id.as_str());
+            }
+        }
+    }
+    out
+}
+
+/// B-20: every parameter any population in the tree reads.
+fn tree_params(populations: &[GatePopulation]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for pop in populations {
+        if let Some(predicate) = &pop.predicate {
+            predicate_params(predicate, &mut out);
+        }
+    }
+    out
+}
+
 /// The membership mask of ONE population of a gating tree (seq 635,
 /// FCS export): `true` for the events the population selects, in event
 /// order. The mask is resolved through the same engine as
@@ -429,12 +498,13 @@ pub fn population_mask(
     // and (for boolean gates) its references, with the same cycle /
     // unknown-parent / malformed-gate refusals — an unrelated broken
     // population elsewhere in the tree does not block this export.
-    let (param_names, columns, event_count) = store.readable_columns(sample_id)?;
-    let param_index: HashMap<&str, usize> =
-        param_names.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect();
     let by_id: HashMap<&str, &GatePopulation> = populations.iter().map(|p| (p.id.as_str(), p)).collect();
     validate_reachable_tree(&by_id, population_id)?;
-    let mut engine = Engine { param_index, columns: &columns, event_count, by_id, masks: HashMap::new() };
+    // B-20: clone only the columns this (sub)tree reads, not every
+    // parameter of the sample, under the store lock.
+    let names = reachable_params(&by_id, population_id);
+    let (columns, event_count) = store.readable_named_columns(sample_id, &names)?;
+    let mut engine = Engine { columns, event_count, by_id, masks: HashMap::new() };
     engine.resolve(population_id, &mut Vec::new())
 }
 
@@ -448,15 +518,17 @@ pub fn evaluate_gates(
     sample_id: &str,
     populations: &[GatePopulation],
 ) -> Result<Vec<GateEvaluation>, String> {
-    let (param_names, columns, event_count) = store.readable_columns(sample_id)?;
-    let param_index: HashMap<&str, usize> = param_names.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect();
     let by_id: HashMap<&str, &GatePopulation> = populations.iter().map(|p| (p.id.as_str(), p)).collect();
     // The same shape checks `population_mask` applies to the export
     // subtree, over the whole tree here — plus the unknown-operator
     // refusal neither path had up front (an unknown op only errored
     // inside `resolve` when an event was actually tested).
     validate_gating_tree(populations, &by_id)?;
-    let mut engine = Engine { param_index, columns: &columns, event_count, by_id, masks: HashMap::new() };
+    // B-20: clone only the columns the tree's predicates reference,
+    // not every parameter of the sample, under the store lock.
+    let names = tree_params(populations);
+    let (columns, event_count) = store.readable_named_columns(sample_id, &names)?;
+    let mut engine = Engine { columns, event_count, by_id, masks: HashMap::new() };
     let root_count = event_count as f64;
     let mut out = Vec::with_capacity(populations.len());
     for pop in populations {
@@ -485,13 +557,24 @@ pub fn evaluate_gates(
 
 /// Tauri command: evaluate a gating tree over a loaded sample. The
 /// result is per-population counts only — never event arrays.
+///
+/// B-20: async on the blocking pool (seq 248 pattern, as
+/// `flow_import_fcs` in flow.rs) — the O(populations × events) mask
+/// work ran on the sync main thread and froze the app per gate edit.
+/// The store is reached through the moved `AppHandle` inside the
+/// blocking closure, so no `State` borrow crosses the pool.
 #[tauri::command]
-pub fn flow_evaluate_gates(
-    state: tauri::State<'_, FlowStore>,
+pub async fn flow_evaluate_gates(
+    app: tauri::AppHandle,
     sample_id: String,
     populations: Vec<GatePopulation>,
 ) -> Result<Vec<GateEvaluation>, String> {
-    evaluate_gates(&state, &sample_id, &populations)
+    tokio::task::spawn_blocking(move || {
+        let store = app.state::<FlowStore>();
+        evaluate_gates(&store, &sample_id, &populations)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

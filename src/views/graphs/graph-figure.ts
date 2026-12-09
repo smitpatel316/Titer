@@ -72,6 +72,7 @@ import type {
   SimpleLogisticRegressionParams,
 } from "../../stats/types";
 import {
+  axisKind,
   choosableSets,
   GRAPHS,
   graphHasValueAxis,
@@ -118,13 +119,16 @@ import {
   applyDateAxis,
   applyNumberFormats,
   hasTableXAxis,
-  onAxis,
+  labelOnAxes,
   paintOf,
+  pointsOverAxes,
   refLineParts,
+  rowValues,
   unlinkedAnalysisNote,
   withCaps,
   type Paint,
 } from "./plot-helpers";
+import { addDrawings } from "./drawings/drawings";
 import { applyAxisBreaks } from "./axis-breaks";
 
 /** Run an analysis: `runAnalysis` by default; a test harness injects a
@@ -883,10 +887,26 @@ export async function buildGraphFigure(
     }
   }
 
+  // Points whole over the axes, as the view draws them: a point exactly on
+  // a typed axis bound must not be clipped at the plot edge in an export.
+  pointsOverAxes(fig);
+  // The axes as drawn, as the view resolves them — which of them is a value
+  // scale (so a category axis stays linear even with a stale stored log
+  // scale on it) and which lie on a log scale (for the drawings' texts).
+  const rowsAt = GRAPHS[type].placesRows ? rowValues(columns, dataset.titles) : undefined;
+  const atValues = !!rowsAt;
+  const scaled = {
+    x: axisKind(type, options, "x", atValues) === "scale",
+    y: axisKind(type, options, "y", atValues) === "scale",
+  };
+  const axes = GRAPHS[type].axes(options, atValues);
+  const logKeys = { x: scaled.x && options.xScale !== "linear", y: scaled.y && options.yScale !== "linear" };
+  const logDrawn = horizontal ? { x: logKeys.y, y: logKeys.x } : logKeys;
   // The points' names are part of the figure (the volcano places its own,
   // among the genes it names); the selection ring only of the view. Labels
   // clamp to the plot edge (G-F4): the geometry comes from the figure's own
-  // ranges and size — as in the graph view.
+  // ranges and size — as in the graph view. `labelOnAxes` is the view's own
+  // transform, so a category axis is never log-transformed here.
   const labels =
     family === "volcano"
       ? []
@@ -896,21 +916,16 @@ export async function buildGraphFigure(
           dataset.rowLabels ?? dataset.titles,
           options.fontSize,
           labelPlotGeometry(fig.data, fig.layout, options),
-        ).map((label) => ({
-          ...label,
-          // A text sits at the log10 of its place on a log axis — on a
-          // horizontal graph that axis lies across (option y → physical x),
-          // so the value scale transforms label.x and the category axis
-          // leaves label.y linear (BUG-REPORT #101, seq 573).
-          x: family === "xy" ? onAxis(label.x, options.xScale) : horizontal ? onAxis(label.x, options.yScale) : label.x,
-          y: horizontal ? onAxis(label.y, options.xScale) : onAxis(label.y, options.yScale),
-        }));
+        ).map((label) => labelOnAxes(label, scaled, options, !!horizontal));
   if (labels.length) fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...labels];
   if (graphHasValueAxis(type, buildOptions) && options.refLines?.length) {
-    const { shapes, annotations } = refLineParts(buildOptions, type === "grouped-hbars");
+    const { shapes, annotations } = refLineParts(buildOptions, type === "grouped-hbars", type);
     fig.layout.shapes = [...((fig.layout.shapes as unknown[]) ?? []), ...shapes];
     fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...annotations];
   }
+  // What was drawn by hand, over everything else, as the view draws it — an
+  // export that dropped the drawings showed a different graph than the screen.
+  if (axes.x || axes.y) addDrawings(fig, options, logDrawn);
   // B17: the breaks draw last, over the base chart and every overlay, so
   // the traces, brackets, curves and reference lines all remap together.
   applyAxisBreaks(fig, buildOptions, horizontal);

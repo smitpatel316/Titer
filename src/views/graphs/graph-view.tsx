@@ -1117,7 +1117,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
             ).map((label) => labelOnAxes(label, scaled, options, !!horizontal));
       addToLayout(fig, { annotations: labels });
       if (graphHasValueAxis(type, options, atValues) && options.refLines?.length)
-        addToLayout(fig, refLineParts(options, !!horizontal));
+        addToLayout(fig, refLineParts(options, !!horizontal, type));
       // What was drawn by hand, over everything else, on a graph with axes.
       if (axes.x || axes.y) addDrawings(fig, options, logDrawn);
       // B17: the breaks draw last, over the base chart and every overlay, so
@@ -1257,6 +1257,32 @@ export function GraphView({ node }: { node: ProjectNode }) {
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onUp);
+  };
+
+  // The same resize from the keyboard, for the focusable slider zones below:
+  // arrows step the size (Shift for 1 px), clamped to the same limits a drag
+  // keeps — so the zones earn their `slider` role instead of only inviting a pointer.
+  const onResizeKey = (axis: "x" | "y") => (e: React.KeyboardEvent) => {
+    const step = e.shiftKey ? 1 : 10;
+    const delta =
+      axis === "x"
+        ? e.key === "ArrowRight"
+          ? step
+          : e.key === "ArrowLeft"
+            ? -step
+            : 0
+        : e.key === "ArrowUp"
+          ? step
+          : e.key === "ArrowDown"
+            ? -step
+            : 0;
+    if (!delta) return;
+    e.preventDefault();
+    set(
+      axis === "x"
+        ? { width: clamp(size.width + delta, GRAPH_LIMITS.width) }
+        : { height: clamp(size.height + delta, GRAPH_LIMITS.height) },
+    );
   };
 
   const box = drag ?? size;
@@ -1647,18 +1673,32 @@ export function GraphView({ node }: { node: ProjectNode }) {
                   {/* Invisible grab zones on the axes: the cursor is the only hint. */}
                   <div
                     onPointerDown={(e) => onResize(e, "x")}
+                    onKeyDown={onResizeKey("x")}
+                    tabIndex={0}
                     role="slider"
                     aria-label="Resize width"
-                    title="Drag the X axis to resize"
-                    className="absolute z-10 cursor-ew-resize rounded-full hover:bg-accent/10"
+                    aria-orientation="horizontal"
+                    aria-valuemin={GRAPH_LIMITS.width.min}
+                    aria-valuemax={GRAPH_LIMITS.width.max}
+                    aria-valuenow={Math.round(box.width)}
+                    aria-valuetext={`${Math.round(box.width)} pixels`}
+                    title="Drag the X axis to resize, or use the arrow keys"
+                    className="absolute z-10 cursor-ew-resize rounded-full hover:bg-accent/10 focus-visible:bg-accent/20 focus-visible:outline-none"
                     style={{ left: m.l, right: m.r, bottom: m.b - 7, height: 14 }}
                   />
                   <div
                     onPointerDown={(e) => onResize(e, "y")}
+                    onKeyDown={onResizeKey("y")}
+                    tabIndex={0}
                     role="slider"
                     aria-label="Resize height"
-                    title="Drag the Y axis to resize"
-                    className="absolute z-10 cursor-ns-resize rounded-full hover:bg-accent/10"
+                    aria-orientation="vertical"
+                    aria-valuemin={GRAPH_LIMITS.height.min}
+                    aria-valuemax={GRAPH_LIMITS.height.max}
+                    aria-valuenow={Math.round(box.height)}
+                    aria-valuetext={`${Math.round(box.height)} pixels`}
+                    title="Drag the Y axis to resize, or use the arrow keys"
+                    className="absolute z-10 cursor-ns-resize rounded-full hover:bg-accent/10 focus-visible:bg-accent/20 focus-visible:outline-none"
                     style={{ left: m.l - 7, width: 14, top: m.t, bottom: m.b }}
                   />
                   {/* Its size, under it and unscaled, live while an axis is dragged. */}

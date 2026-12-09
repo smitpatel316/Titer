@@ -1331,14 +1331,26 @@ function labelAt(place: RefLabelPlace, at: number, vertical: boolean) {
       };
 }
 
+/** Graph types whose builder forces the value axis linear whatever the stored
+ *  scale says (see `logScaleOffered`): a residuals plot's Y crosses zero, a
+ *  stacked bar's slice heights are values, a scree plot's percentages and a
+ *  silhouette width cross zero. A stale saved `yScale: "log10"` on one of
+ *  these (Match Graph, MCP, an older file) must not filter its reference
+ *  lines or log-place their labels on the linear axis actually drawn. */
+const FORCED_LINEAR_VALUE_AXIS: readonly GraphType[] = ["grouped-stacked", "residuals", "scree-plot", "silhouette-plot"];
+
 /** Reference lines across the plot at values of its value axis (Y; X when `horizontal`):
  *  Plotly shapes at their values, their texts at their end, at the log10 of the value on a
- *  log axis (`onAxis`); a value a log axis can't show (0 and under) isn't drawn. */
+ *  log axis (`onAxis`); a value a log axis can't show (0 and under) isn't drawn. `graphType`
+ *  names the builder-forced scale when the stored one was overridden (above). */
 export function refLineParts(
   options: GraphOptions,
   horizontal: boolean,
+  graphType?: GraphType,
 ): { shapes: unknown[]; annotations: unknown[] } {
-  const lines = (options.refLines ?? []).filter((l) => options.yScale === "linear" || l.value > 0);
+  const yScale =
+    graphType !== undefined && FORCED_LINEAR_VALUE_AXIS.includes(graphType) ? "linear" : options.yScale;
+  const lines = (options.refLines ?? []).filter((l) => yScale === "linear" || l.value > 0);
   const [value, across] = horizontal ? (["x", "y"] as const) : (["y", "x"] as const);
   return {
     shapes: lines.map((l) => ({
@@ -1360,7 +1372,7 @@ export function refLineParts(
         font: { family: graphFontFamily(), size: options.fontSize, color: l.color ?? INK },
         [`${across}ref`]: "paper",
         [`${value}ref`]: value,
-        ...labelAt(l.labelPlace ?? "top-right", onAxis(l.value, options.yScale), horizontal),
+        ...labelAt(l.labelPlace ?? "top-right", onAxis(l.value, yScale), horizontal),
       })),
   };
 }

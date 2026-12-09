@@ -38,36 +38,43 @@ VERSION=$(node -p "require('./package.json').version" 2>/dev/null || echo "?")
 echo "VERSION=$VERSION"
 git status --porcelain | head -5; echo "STATUS_EXIT=$?"
 
+# B-9: leg failures must make the gate exit non-zero. Legs keep running so
+# the log shows every verdict, but each leg's exit code is recorded in
+# FAIL and the script exits 1 at the end if any leg failed. (Early
+# HEAD/cd failures above already exit non-zero directly.)
+FAIL=0
+leg_fail() { if [ "$1" -ne 0 ]; then FAIL=1; echo "LEG_FAILED recorded (code $1)"; fi; }
+
 # --- 1. npm ci ---
-npm ci > "$WT/mac-npm-ci.log" 2>&1; echo "NPM_CI_EXIT=$?"
+npm ci > "$WT/mac-npm-ci.log" 2>&1; ec=$?; echo "NPM_CI_EXIT=$ec"; leg_fail "$ec"
 tail -3 "$WT/mac-npm-ci.log"
 
 # --- 2. cargo check (src-tauri) ---
-cargo check --locked --manifest-path src-tauri/Cargo.toml > "$WT/mac-cargo-check.log" 2>&1; echo "MAC_CARGO_CHECK_EXIT=$?"
+cargo check --locked --manifest-path src-tauri/Cargo.toml > "$WT/mac-cargo-check.log" 2>&1; ec=$?; echo "MAC_CARGO_CHECK_EXIT=$ec"; leg_fail "$ec"
 tail -3 "$WT/mac-cargo-check.log"
 
 # --- 3. cargo test (src-tauri) ---
-cargo test --locked --manifest-path src-tauri/Cargo.toml > "$WT/mac-cargo.log" 2>&1; echo "MAC_CARGO_TEST_EXIT=$?"
+cargo test --locked --manifest-path src-tauri/Cargo.toml > "$WT/mac-cargo.log" 2>&1; ec=$?; echo "MAC_CARGO_TEST_EXIT=$ec"; leg_fail "$ec"
 grep -E "test result:" "$WT/mac-cargo.log" | tail -5
 grep -E "^test .* FAILED|failures:" "$WT/mac-cargo.log" | head -10 || true
 df -h / | tail -1
 
 # --- 3b. cargo test (mcp-bridge) ---
-cargo test --locked --manifest-path src-tauri/mcp-bridge/Cargo.toml > "$WT/mac-cargo-mcpbridge.log" 2>&1; echo "MAC_MCPBRIDGE_TEST_EXIT=$?"
+cargo test --locked --manifest-path src-tauri/mcp-bridge/Cargo.toml > "$WT/mac-cargo-mcpbridge.log" 2>&1; ec=$?; echo "MAC_MCPBRIDGE_TEST_EXIT=$ec"; leg_fail "$ec"
 grep -E "test result:" "$WT/mac-cargo-mcpbridge.log" | tail -3
 
 # --- 4. vite build (frontend for the debug binary) ---
-npx vite build > "$WT/mac-vite-build.log" 2>&1; echo "VITE_BUILD_EXIT=$?"
+npx vite build > "$WT/mac-vite-build.log" 2>&1; ec=$?; echo "VITE_BUILD_EXIT=$ec"; leg_fail "$ec"
 tail -3 "$WT/mac-vite-build.log"
 df -h / | tail -1
 
 # --- 5. debug build (for the GUI E2E wrapper) ---
-cargo build --locked --manifest-path src-tauri/Cargo.toml > "$WT/mac-debug-build.log" 2>&1; echo "MAC_DEBUG_BUILD_EXIT=$?"
+cargo build --locked --manifest-path src-tauri/Cargo.toml > "$WT/mac-debug-build.log" 2>&1; ec=$?; echo "MAC_DEBUG_BUILD_EXIT=$ec"; leg_fail "$ec"
 ls -la "$WT/src-tauri/target/debug/titer" 2>&1
 df -h / | tail -1
 
 # --- 6. Playwright (Vite server only) ---
-npx playwright test > "$WT/mac-playwright.log" 2>&1; echo "PLAYWRIGHT_EXIT=$?"
+npx playwright test > "$WT/mac-playwright.log" 2>&1; ec=$?; echo "PLAYWRIGHT_EXIT=$ec"; leg_fail "$ec"
 tail -5 "$WT/mac-playwright.log"
 
 # --- 7. GUI E2E MCP suite (wrapper .app + open; NEVER from SSH) ---
@@ -99,7 +106,7 @@ C_EOF
     -e "s|WT_LOG_PLACEHOLDER|$WT/e2e-app-gui.log|" \
     -e "s|WT_BIN_PLACEHOLDER|$WT/src-tauri/target/debug/titer|" \
     "$WT/titer-e2e.c"
-  cc -O2 -o "$WT/TiterE2E.app/Contents/MacOS/titer-e2e" "$WT/titer-e2e.c" && echo "WRAPPER_BUILD_OK" || echo "WRAPPER_BUILD_FAIL"
+  cc -O2 -o "$WT/TiterE2E.app/Contents/MacOS/titer-e2e" "$WT/titer-e2e.c" && echo "WRAPPER_BUILD_OK" || { echo "WRAPPER_BUILD_FAIL"; leg_fail 1; }
   cat > "$WT/TiterE2E.app/Contents/Info.plist" <<PLIST_EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -134,7 +141,7 @@ PLIST_EOF
   if [ "$VITE_UP" != "1" ]; then
     echo "VITE_DEV_SERVER_DOWN — skipping GUI E2E (debug binary cannot render without it)"
     kill "$VITE_PID" 2>/dev/null || true
-    echo "E2E_GUI_EXIT=NO_DEV_SERVER"
+    echo "E2E_GUI_EXIT=NO_DEV_SERVER"; leg_fail 1
   else
   echo "launch file: $LAUNCH"
   open "$WT/TiterE2E.app"
@@ -147,10 +154,10 @@ PLIST_EOF
     echo "waiting 20s for the cold-start file open to land before the suite"
     sleep 20
     DISCOVERY="$APPDATA/mcp/discovery.json"
-    TITER_E2E_EXPECT_LAUNCH_FILE="$LAUNCH" /opt/homebrew/bin/python3 -B e2e/mcp/suite.py --repo . --profile "$PROFILE" --discovery "$DISCOVERY" --out-dir "$WT/e2e-out-gui" > "$WT/e2e-suite-gui.log" 2>&1; echo "E2E_GUI_EXIT=$?"
+    TITER_E2E_EXPECT_LAUNCH_FILE="$LAUNCH" /opt/homebrew/bin/python3 -B e2e/mcp/suite.py --repo . --profile "$PROFILE" --discovery "$DISCOVERY" --out-dir "$WT/e2e-out-gui" > "$WT/e2e-suite-gui.log" 2>&1; ec=$?; echo "E2E_GUI_EXIT=$ec"; leg_fail "$ec"
     tail -3 "$WT/e2e-suite-gui.log"
   else
-    echo "NO DISCOVERY AFTER 180s"
+    echo "NO DISCOVERY AFTER 180s"; leg_fail 1
     tail -20 "$WT/e2e-app-gui.log" 2>/dev/null || echo "(no app log)"
     echo "E2E_GUI_EXIT=NO_DISCOVERY"
   fi
@@ -166,7 +173,7 @@ PLIST_EOF
   kill "$VITE_PID" 2>/dev/null && echo "VITE_DEV_SERVER_STOPPED pid=$VITE_PID" || true
   fi
 else
-  echo "E2E_GUI_EXIT=SKIPPED_NO_DEBUG_BINARY"
+  echo "E2E_GUI_EXIT=SKIPPED_NO_DEBUG_BINARY"; leg_fail 1
 fi
 df -h / | tail -1
 
@@ -174,44 +181,113 @@ df -h / | tail -1
 FREE_GB=$(df -g / | tail -1 | awk '{print $4}')
 echo "free Gi before DMG build: $FREE_GB"
 if [ "$FREE_GB" -ge 5 ]; then
-  ./scripts/build-webr-repo.sh > "$WT/mac-webr-repo.log" 2>&1; echo "WEBR_REPO_EXIT=$?"
+  ./scripts/build-webr-repo.sh > "$WT/mac-webr-repo.log" 2>&1; ec=$?; echo "WEBR_REPO_EXIT=$ec"; leg_fail "$ec"
   tail -3 "$WT/mac-webr-repo.log"
-  ./scripts/build-stdio-bridge.sh --target aarch64-apple-darwin > "$WT/mac-stdio-bridge.log" 2>&1; echo "STDIO_BRIDGE_EXIT=$?"
+  ./scripts/build-stdio-bridge.sh --target aarch64-apple-darwin > "$WT/mac-stdio-bridge.log" 2>&1; ec=$?; echo "STDIO_BRIDGE_EXIT=$ec"; leg_fail "$ec"
   tail -3 "$WT/mac-stdio-bridge.log"
-  npx tauri build --target aarch64-apple-darwin > "$WT/mac-dmg.log" 2>&1; echo "DMG_BUILD_EXIT=$?"
+  npx tauri build --target aarch64-apple-darwin > "$WT/mac-dmg.log" 2>&1; ec=$?; echo "DMG_BUILD_EXIT=$ec"; leg_fail "$ec"
   DMG="$WT/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/Titer_${VERSION}_aarch64.dmg"
   ls -la "$DMG" 2>&1
-  [ -f "$DMG" ] && hdiutil verify "$DMG" && shasum -a 256 "$DMG" | tee "$WT/mac-dmg.sha256"
+  if [ -f "$DMG" ] && hdiutil verify "$DMG"; then
+    shasum -a 256 "$DMG" | tee "$WT/mac-dmg.sha256"
+  else
+    echo "DMG_VERIFY_FAIL (missing or hdiutil verify failed: $DMG)"; leg_fail 1
+  fi
   # --- DMG launch proof (isolated copy, GUI session, never /Applications) ---
   # NOTE: the proof app runs under Smit's real HOME (open(1) does not forward
-  # env), so it overwrites his live profile's mcp/discovery.json — the gate
-  # must restore it afterwards (see GATE verdict 2.0.25). A disposable HOME
-  # needs a wrapper .app like the E2E step's; not done here.
+  # env), so it overwrites his live profile's mcp/discovery.json. B-17:
+  # back that file up before the launch and restore it right after the
+  # proof app stops (below) — previously it was clobbered and never
+  # restored. A disposable HOME needs a wrapper .app like the E2E step's;
+  # not done here, so backup/restore is the guard.
   if [ -f "$DMG" ]; then
     PROOF_DIR="$HOME/titer-2025-gate-dmg-proof"
     rm -rf "$PROOF_DIR"; mkdir -p "$PROOF_DIR"
-    hdiutil attach "$DMG" -nobrowse -readonly > "$WT/mac-dmg-mount.log" 2>&1; echo "DMG_MOUNT_EXIT=$?"
+    hdiutil attach "$DMG" -nobrowse -readonly > "$WT/mac-dmg-mount.log" 2>&1; ec=$?; echo "DMG_MOUNT_EXIT=$ec"; leg_fail "$ec"
     MOUNT=$(awk -F'\t' '/\/Volumes\//{print $NF}' "$WT/mac-dmg-mount.log" | head -1)
     echo "mount: ${MOUNT:-unknown}"
-    [ -n "$MOUNT" ] && ditto "$MOUNT/Titer.app" "$PROOF_DIR/Titer.app" && echo "PROOF_COPY_OK" || echo "PROOF_COPY_FAIL"
+    [ -n "$MOUNT" ] && ditto "$MOUNT/Titer.app" "$PROOF_DIR/Titer.app" && echo "PROOF_COPY_OK" || { echo "PROOF_COPY_FAIL"; leg_fail 1; }
     hdiutil detach "$MOUNT" 2>/dev/null || true
     /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$PROOF_DIR/Titer.app/Contents/Info.plist" 2>&1
     SMIT_PID_BEFORE=$(ps -ax -o pid=,command= | grep -F "/Applications/Titer.app/Contents/MacOS/Titer" | grep -v grep | awk '{print $1}' | head -1)
     echo "smit app pid before proof launch: ${SMIT_PID_BEFORE:-not-running}"
-    open "$PROOF_DIR/Titer.app"
-    sleep 25
-    PROOF_PID=$(ps -ax -o pid=,command= | grep -F "titer-2025-gate-dmg-proof/Titer.app/Contents/MacOS/Titer" | grep -v grep | awk '{print $1}' | head -1)
-    echo "proof app pid: ${PROOF_PID:-NOT_RUNNING}"
-    [ -n "$PROOF_PID" ] && echo "DMG_LAUNCH_PROOF=PASS pid=$PROOF_PID" || echo "DMG_LAUNCH_PROOF=FAIL"
-    SMIT_PID_AFTER=$(ps -ax -o pid=,command= | grep -F "/Applications/Titer.app/Contents/MacOS/Titer" | grep -v grep | awk '{print $1}' | head -1)
-    echo "smit app pid after proof launch: ${SMIT_PID_AFTER:-not-running} (before: ${SMIT_PID_BEFORE:-not-running})"
-    [ -n "$PROOF_PID" ] && kill "$PROOF_PID" 2>/dev/null && echo "PROOF_APP_STOPPED pid=$PROOF_PID" || true
-    sleep 3
-    ps -ax -o pid=,command= | grep -F "titer-2025-gate-dmg-proof/Titer.app/Contents/MacOS/Titer" | grep -v grep | head -2 || echo "NO_PROOF_APP_RUNNING_AT_END"
+    # B-17 backup: snapshot the live discovery.json (or record its
+    # absence) before the proof launch overwrites it.
+    LIVE_DISCOVERY="$HOME/Library/Application Support/net.smitpatel.helix/mcp/discovery.json"
+    PROOF_BACKUP="$WT/mac-dmg-proof-discovery-backup.json"
+    PROOF_BACKUP_PRESENT=0
+    PROOF_BACKUP_FAILED=0
+    rm -f "$PROOF_BACKUP"
+    if [ -f "$LIVE_DISCOVERY" ]; then
+      if cp "$LIVE_DISCOVERY" "$PROOF_BACKUP"; then
+        PROOF_BACKUP_PRESENT=1
+        echo "LIVE_PROFILE_BACKED_UP $LIVE_DISCOVERY"
+      else
+        PROOF_BACKUP_FAILED=1
+        echo "LIVE_PROFILE_BACKUP_FAIL $LIVE_DISCOVERY"
+      fi
+    else
+      echo "LIVE_PROFILE_ABSENT_BEFORE_PROOF $LIVE_DISCOVERY"
+    fi
+    # F5: a failed backup is NOT "absent before" — the live file exists
+    # but there is no copy to restore from. Abort this leg now, before
+    # the proof app can clobber the live profile, and leave the live
+    # file untouched.
+    if [ "$PROOF_BACKUP_FAILED" = "1" ]; then
+      echo "DMG_PROOF_ABORTED backup failed, live profile untouched"
+      leg_fail 1
+    else
+      open "$PROOF_DIR/Titer.app"
+      sleep 25
+      PROOF_PID=$(ps -ax -o pid=,command= | grep -F "titer-2025-gate-dmg-proof/Titer.app/Contents/MacOS/Titer" | grep -v grep | awk '{print $1}' | head -1)
+      echo "proof app pid: ${PROOF_PID:-NOT_RUNNING}"
+      [ -n "$PROOF_PID" ] && echo "DMG_LAUNCH_PROOF=PASS pid=$PROOF_PID" || { echo "DMG_LAUNCH_PROOF=FAIL"; leg_fail 1; }
+      SMIT_PID_AFTER=$(ps -ax -o pid=,command= | grep -F "/Applications/Titer.app/Contents/MacOS/Titer" | grep -v grep | awk '{print $1}' | head -1)
+      echo "smit app pid after proof launch: ${SMIT_PID_AFTER:-not-running} (before: ${SMIT_PID_BEFORE:-not-running})"
+      [ -n "$PROOF_PID" ] && kill "$PROOF_PID" 2>/dev/null && echo "PROOF_APP_STOPPED pid=$PROOF_PID" || true
+      sleep 3
+      # F5: a kill + fixed sleep is not proof the app exited — wait until
+      # the proof PID is actually gone before touching the live profile,
+      # or the app can rewrite discovery.json after the restore.
+      PROOF_GONE=0
+      if [ -n "$PROOF_PID" ]; then
+        for i in $(seq 1 10); do
+          kill -0 "$PROOF_PID" 2>/dev/null || { PROOF_GONE=1; break; }
+          sleep 1
+        done
+        [ "$PROOF_GONE" = "1" ] && echo "PROOF_APP_EXITED pid=$PROOF_PID" || echo "PROOF_APP_STILL_RUNNING pid=$PROOF_PID after 10s"
+      else
+        PROOF_GONE=1
+      fi
+      ps -ax -o pid=,command= | grep -F "titer-2025-gate-dmg-proof/Titer.app/Contents/MacOS/Titer" | grep -v grep | head -2 || echo "NO_PROOF_APP_RUNNING_AT_END"
+      # B-17 restore: put the live discovery.json back exactly as it was
+      # before the proof launch (or remove the proof's file if there was
+      # none), so the gate never leaves Smit's live profile clobbered.
+      # F5: never restore while the proof app is still alive — abort the
+      # leg instead and leave the live file as-is (the backup at
+      # $PROOF_BACKUP still exists for a manual restore).
+      if [ "$PROOF_GONE" != "1" ]; then
+        echo "DMG_PROOF_ABORTED proof app still alive, live profile left as-is (backup: $PROOF_BACKUP)"
+        leg_fail 1
+      elif [ "$PROOF_BACKUP_PRESENT" = "1" ]; then
+        mkdir -p "$(dirname "$LIVE_DISCOVERY")" && cp "$PROOF_BACKUP" "$LIVE_DISCOVERY" && echo "LIVE_PROFILE_RESTORED $LIVE_DISCOVERY" || { echo "LIVE_PROFILE_RESTORE_FAIL backup=$PROOF_BACKUP"; leg_fail 1; }
+      else
+        rm -f "$LIVE_DISCOVERY" && echo "LIVE_PROFILE_ABSENT_RESTORED (removed proof discovery.json)"
+      fi
+    fi
   fi
 else
-  echo "DMG_BUILD_EXIT=SKIPPED_LOW_DISK free=${FREE_GB}Gi"
+  echo "DMG_BUILD_EXIT=SKIPPED_LOW_DISK free=${FREE_GB}Gi"; leg_fail 1
 fi
 df -h / | tail -1
 ps aux | grep -F "/Applications/Titer.app" | grep -v grep | awk '{print "SMIT-TITER-FINAL pid="$2}' || true
 echo "MAC-GATE-END $(date -u +%FT%TZ)"
+# B-9: exit non-zero when any leg failed (the log above still prints in
+# full). Without this the script always exited 0 and an automated
+# staging-tip verdict read green on cargo/Playwright/DMG failures.
+if [ "$FAIL" -ne 0 ]; then
+  echo "MAC-GATE-VERDICT=FAIL"
+  exit 1
+fi
+echo "MAC-GATE-VERDICT=PASS"
+exit 0

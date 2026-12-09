@@ -90,7 +90,7 @@ The **Open Anyway** button only appears after a blocked launch attempt, and only
 
 This is a first-open step for macOS 13.3 (Ventura) and later, the minimum Titer supports — you may need to repeat it after an update. Only do it for the official download (the releases page or titer.smitpatel.net); never override macOS security for a copy from anywhere else.
 
-The last published [Intel Mac DMG](https://github.com/smitpatel316/Titer/releases/download/v1.2.0/Titer-1.2.0-x64.dmg) is v1.2.0.
+The last published [Intel Mac DMG](https://github.com/smitpatel316/Titer/releases/download/v2.0.32/Titer-2.0.32-x64.dmg) is v2.0.32.
 
 When a new version is out, Titer tells you (Titer › Check for Updates…). On a Mac
 it downloads, verifies and installs the update for you, then relaunches with your

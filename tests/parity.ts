@@ -789,8 +789,32 @@ if (corpusDir) {
       `${failedSamples.length ? ` — failures e.g. ${failedSamples.join(" | ")}` : ""}` +
       `${errorSamples.length ? ` — errors e.g. ${errorSamples.join(" | ")}` : ""}`,
   );
+} else if (process.env.TITER_ALLOW_MISSING_CORPUS === "1") {
+  // Explicit, labelled skip only (B-36): a caller may opt out, but the
+  // output must say the corpus sweep DID NOT RUN.
+  console.log(
+    "SKIP (explicit TITER_ALLOW_MISSING_CORPUS=1) g.5 corpus parity sweep DID NOT RUN — PRISM_TEST_CORPUS_PRISM10 not set. " +
+      "Set it to the public corpus dir to run the sweep.",
+  );
+  check(
+    "g.5 corpus parity sweep (explicit skip)",
+    true,
+    "TITER_ALLOW_MISSING_CORPUS=1 — sweep did not run by explicit opt-in",
+  );
 } else {
-  console.log("g.5 corpus parity sweep — PRISM_TEST_CORPUS_PRISM10 not set, skipped");
+  // B-36: with the env unset this sweep used to skip GREEN on every tag,
+  // so only the 4 demo files under tests/testdata/prism/ were ever
+  // compared in CI. Fail loudly instead: point the env at the public
+  // corpus, or take the explicit labelled skip above.
+  console.log(
+    "✗ g.5 corpus parity sweep DID NOT RUN — PRISM_TEST_CORPUS_PRISM10 not set (B-36). " +
+      "Set it to the public corpus dir, or set TITER_ALLOW_MISSING_CORPUS=1 for an explicit labelled skip.",
+  );
+  check(
+    "g.5 corpus parity sweep",
+    false,
+    "PRISM_TEST_CORPUS_PRISM10 not set — corpus sweep did not run; only demo-file parity was exercised",
+  );
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);

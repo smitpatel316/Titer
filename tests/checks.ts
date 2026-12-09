@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as vm from "node:vm";
-import { cancelActiveEvals, connectR, disconnectR, EvalCancelledError, ensurePackages, evalNamedVector, getEngineBootStatus, onEngineBootStatus, packageDiagnostics, packageStatus, resetR, setPackageRepo, startR, type EngineBootStatus, type RVector } from "../src/stats/webr";
+import { BUNDLED_REPO_URL, cancelActiveEvals, connectR, disconnectR, EvalCancelledError, ensurePackages, evalNamedVector, getEngineBootStatus, onEngineBootStatus, packageDiagnostics, packageRepoSource, packageStatus, resetR, setPackageRepo, startR, type EngineBootStatus, type RVector } from "../src/stats/webr";
 import {
   createEvalQueue,
   getRQueueSnapshot,
@@ -561,12 +561,13 @@ import {
   recoverySheetKeyAction,
 } from "../src/components/backup-recovery-dialog";
 import type { BackupEntry } from "../src/native";
-import { convertPrism } from "../src/lib/prism";
+import { convertPrism, readZipTextCapped } from "../src/lib/prism";
+import { parseCsv } from "../src/lib/prism-csv";
 import { parseCell } from "../src/lib/numeric";
 import { yieldToPaint } from "../src/lib/yield-to-paint";
 import { fitWidths, fitZoom } from "../src/store/use-layout";
 import { clampZoom, applyZoomOnSwitch, setZoomExplicit, setZoomFit, zoomInStep, zoomOutStep, zoomValue, ZOOM_LIMITS } from "../src/store/use-zoom";
-import { isGoneReadError, prismDropSkippedMessage, prismFileOpenMessage, prismSaveReportLines } from "../src/store/use-document";
+import { isGoneReadError, oversizeReadMessage, prismDropSkippedMessage, prismFileOpenMessage, prismSaveReportLines, runOnOpenTrustKey } from "../src/store/use-document";
 import { cloneGraphPlan, cloneGraphToNewProject, DEFAULT_CLONE_OPTIONS, listClonableGraphs, type CloneOptions } from "../src/lib/clone-graph";
 import { computeGroupedDEG } from "../src/lib/deg";
 import { binCounts, binEdges } from "../src/lib/histogram";
@@ -625,12 +626,14 @@ import {
   DEFAULT_NEW_GRAPH_DEFAULTS,
   lengthInUnit,
   lengthToInches,
+  loadAutoUpdateCheck,
   loadDefaultLocations,
   loadMeasurementUnit,
   loadNewGraphDefaults,
   loadPValueDigits,
   loadZoomResetOnSwitch,
   MEASUREMENT_UNIT_KEY,
+  saveAutoUpdateCheck,
   saveDefaultFont,
   saveDefaultLocations,
   saveNewGraphDefaults,
@@ -709,8 +712,10 @@ import {
   type OfficeTarget,
 } from "../src/lib/office-export";
 import {
+  MAX_IMPORT_CHARS,
   MAX_IMPORT_COLUMNS,
   MAX_IMPORT_ROWS,
+  MAX_ZIP_ENTRY_BYTES,
   detectDelimiter,
   excelSerialToIso,
   importTabularFile,
@@ -718,6 +723,7 @@ import {
   mergeIntoTable,
   parseDelimited,
   parseXlsx,
+  readZipPartText,
   rowsToTable,
 } from "../src/lib/tabular-import";
 import {
@@ -1118,6 +1124,32 @@ check("paste-d12: Paste Special options are remembered defaults and govern plain
   ok(gridD12.includes("Restore original defaults"), "Paste Special must offer Prism's restore-defaults control");
   ok(gridD12.includes("savePasteSpecialOptions("), "Paste Special must save the options when asked");
   ok(gridD12.includes("clearSavedPasteSpecialOptions()"), "Paste Special must clear the saved options on restore");
+});
+
+// B-62: the automatic launch update check has an opt-out — on by default
+// (today's behaviour unchanged), off when the user turns it off, and a
+// manual Check for Updates… is never blocked by it (updates.ts gates only
+// the daily check on this preference).
+check("B-62: the automatic update check is on by default and honours the opt-out", () => {
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  };
+  try {
+    strictEqual(loadAutoUpdateCheck(), true, "nothing stored: the check runs");
+    saveAutoUpdateCheck(false);
+    strictEqual(loadAutoUpdateCheck(), false, "opted out: the check must not run");
+    saveAutoUpdateCheck(true);
+    strictEqual(loadAutoUpdateCheck(), true, "opted back in: the check runs again");
+    store.set("titer.auto-update-check", "garbage");
+    strictEqual(loadAutoUpdateCheck(), true, "an unusable value reads as on");
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+  // Without storage at all the check still runs — never throws.
+  strictEqual(loadAutoUpdateCheck(), true);
 });
 
 check("sweep-baseline: parseTSV keeps a quoted cell's spaces and still trims an unquoted one", () => {
@@ -17328,6 +17360,40 @@ check("three-way ANOVA: full post-hoc suite, simple effects and FDR (seq 192)", 
     ok(got != null && Math.abs(got - want) < 1e-12, `A:B pair ${k}: ${got}, R says ${want}`);
   }
   ok(fdr.notes.includes("FDR approach"), `notes must name the FDR approach, got: ${fdr.notes}`);
+});
+
+// B-30: three-way ANOVA Tukey comparison P at residual df = 1 — the
+// runner allows dfResid = 1, but R's ptukey(q, k, 1) is NaN, so every
+// Tukey P came back null although the CI path already used the ptk
+// wrapper. The post-hoc now routes through ptk too. The design is 2×2×2
+// with N = 9: seven cells hold one value, one cell holds two, so the
+// residual df is exactly 1.
+check("B-30: three-way ANOVA Tukey P is finite at residual df = 1", async () => {
+  const data: TableData = {
+    columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+    rows: [
+      ["Day 1", "10", "10.5", "11", null],
+      ["Day 2", "14", null, "19", null],
+      ["Day 1", "11", null, "13", null],
+      ["Day 2", "12", null, "15", null],
+    ],
+    groups: 2,
+    replicates: 2,
+    rowGroups: [
+      { name: "WT", count: 2 },
+      { name: "KO", count: 2 },
+    ],
+  };
+  const out = await runAnalysis("three-way-anova", data, {
+    posthoc: "tukey",
+    posthocTerm: "A",
+  } as AnalysisParams);
+  if ("error" in out) throw new Error(`three-way ANOVA should run, got ${out.error}`);
+  const dfd = out.stats.find((s) => s.label === "DFd (residual)")?.value;
+  strictEqual(dfd, 1, `residual df must be 1, got ${dfd}`);
+  strictEqual(out.comparisons?.length, 1, "one A pair");
+  const pair = out.comparisons![0];
+  ok(pair.p !== null && Number.isFinite(pair.p), `Tukey P at df = 1 must be finite, got ${pair.p}`);
 });
 
 // BUG-REPORT #113 (seq 585) — three-way ANOVA post-hoc at 1e13 scale: commit
@@ -40040,6 +40106,78 @@ check("freezing a results sheet keeps its cached result and stops it caching new
   strictEqual(s.nodes[analysis.id].frozen, undefined);
 });
 
+// B-56: a sheet rename into a name a sibling already has is refused —
+// two tables sharing a name would collide in the qualified series names
+// their graphs use (the sidebar refuses it too, so the clash stays visible
+// while editing). Imported duplicates are untouched: only a rename into one
+// is refused.
+check("a rename into a duplicate sibling name is refused (B-56)", () => {
+  // Load the two tables verbatim (create would re-name a root table via
+  // nextName, so it cannot stage the pair).
+  const t1: ProjectNode = {
+    id: "t1",
+    type: "table",
+    name: "Table 1",
+    parentId: null,
+    tableType: "column",
+    data: { columns: ["Title", "A"], rows: [[null, "1"]] },
+  };
+  const t2: ProjectNode = {
+    id: "t2",
+    type: "table",
+    name: "Assay",
+    parentId: null,
+    tableType: "column",
+    data: { columns: ["Title", "A"], rows: [[null, "2"]] },
+  };
+  const s = reducer(makeInitialState(), {
+    type: "load",
+    nodes: { t1, t2 },
+    rootOrder: ["t1", "t2"],
+    childOrder: { t1: [], t2: [] },
+    activeNodeId: "t1",
+    filePath: null,
+  });
+  strictEqual(s.nodes.t2.name, "Assay");
+  const refused = reducer(s, { type: "rename", id: "t2", name: "Table 1" });
+  strictEqual(refused, s, "renaming into a sibling's name must leave the state untouched");
+  strictEqual(refused.nodes.t2.name, "Assay");
+  const okRename = reducer(s, { type: "rename", id: "t2", name: "Assay Two" });
+  strictEqual(okRename.nodes.t2.name, "Assay Two");
+});
+
+// B-33: a row-band edit stales a cached analysis result — the row-group
+// bands are a grouped table's third factor, so changing them (without
+// touching rows or columns) must drop the saved result, like any other
+// value edit. Before this fix the reducer's value check omitted rowGroups,
+// so the sheet (and titer_read_results) kept serving pre-edit numbers.
+check("a row-group band edit drops a cached analysis result (B-33)", () => {
+  let s = makeInitialState();
+  const tableId = s.rootOrder[0];
+  s = reducer(s, { type: "create", node: { ...analysis, parentId: tableId, cachedResult: frozenResult } });
+  const data = s.nodes[tableId].data!;
+  // A row-groups-only edit: same rows and columns, new bands.
+  const regrouped: TableData = {
+    ...data,
+    rowGroups: [
+      { name: "WT", count: 1 },
+      { name: "KO", count: 1 },
+    ],
+  };
+  s = reducer(s, { type: "updateTable", id: tableId, data: regrouped, label: "Groups" });
+  strictEqual(
+    s.nodes[analysis.id].cachedResult,
+    undefined,
+    "cached result must drop when the row bands change",
+  );
+  // Control: an updateTable that changes nothing keeps the saved result.
+  let t = makeInitialState();
+  const tid = t.rootOrder[0];
+  t = reducer(t, { type: "create", node: { ...analysis, parentId: tid, cachedResult: frozenResult } });
+  t = reducer(t, { type: "updateTable", id: tid, data: t.nodes[tid].data!, label: "Typing" });
+  deepStrictEqual(t.nodes[analysis.id].cachedResult, frozenResult);
+});
+
 check("freezing a data table blocks edits until unfrozen (seq 165)", () => {
   let s = makeInitialState();
   const tableId = s.rootOrder[0];
@@ -51275,6 +51413,70 @@ check("a directly-opened Prism file is pointed at Import / Convert (FF-F15)", ()
   );
 });
 
+// ── F2 (PR #8 follow-up): the read-stage oversize refusal, surfaced ──────
+// The shell caps reads at 64 MiB (MAX_READ_BYTES, src-tauri/src/main.rs)
+// and rejects with "This file is too large to read …". The helper turns
+// that refusal into plain words for the named file, and stays silent for
+// every other read failure — callers then fall back to their generic
+// "couldn't be read" alert.
+check("only a too-large read gets the oversize message (F2)", () => {
+  const oversize = "This file is too large to read — over 67108864 bytes. Split it or trim it, then try again.";
+  strictEqual(
+    oversizeReadMessage(oversize, "huge.csv"),
+    "“huge.csv” is too large to read (over 64 MiB). Split it or trim it, then try again.",
+  );
+  strictEqual(
+    oversizeReadMessage(new Error(oversize), "huge.csv"),
+    "“huge.csv” is too large to read (over 64 MiB). Split it or trim it, then try again.",
+  );
+  strictEqual(oversizeReadMessage("not found: /tmp/no-such.hlx", "a.hlx"), null);
+  strictEqual(oversizeReadMessage("not UTF-8: /tmp/latin1.hlx", "a.hlx"), null);
+  strictEqual(oversizeReadMessage(new Error("Permission denied (os error 13)"), "a.hlx"), null);
+  strictEqual(oversizeReadMessage(undefined, "a.hlx"), null);
+  strictEqual(oversizeReadMessage(42, "a.hlx"), null);
+});
+
+// ── B2/N1 + F1 (PR #8 follow-ups): the run-on-open/close trust key ───────
+// The stored trust list holds only this opaque 16-hex-digit hash — no
+// plaintext path (B2-high, CodeQL) — of the hook + source + script names
+// and texts. The same file + scripts under a different hook hash
+// differently, so consent for run-on-open never authorizes run-on-close
+// (F1); editing a script (or the file) voids the earlier consent.
+check("run-on-open/close trust keys are opaque, hook-scoped and change-sensitive (B2/N1, F1)", () => {
+  const scripts = [{ name: "Morning", text: "RecalcAll" }];
+  const open = runOnOpenTrustKey("/Users/smit/secret project.hlx", scripts, "runOnOpen");
+  const close = runOnOpenTrustKey("/Users/smit/secret project.hlx", scripts, "runOnClose");
+  // Deterministic: the same consent material always re-derives the same key.
+  strictEqual(runOnOpenTrustKey("/Users/smit/secret project.hlx", scripts, "runOnOpen"), open);
+  // Opaque: 16 hex digits, and nothing of the path survives in it.
+  ok(/^[0-9a-f]{16}$/.test(open), `trust key must be 16 hex digits, got ${open}`);
+  ok(
+    !open.includes("/") && !open.includes(".hlx") && !open.includes("secret"),
+    "trust key must not leak the path",
+  );
+  // Hook-scoped: consent for one hook does not authorize the other (F1).
+  ok(open !== close, "run-on-open consent must not authorize run-on-close");
+  ok(/^[0-9a-f]{16}$/.test(close), `close key must be 16 hex digits, got ${close}`);
+  // Change-sensitive: a different file, or an edited script, voids consent.
+  ok(
+    runOnOpenTrustKey("/Users/smit/other.hlx", scripts, "runOnOpen") !== open,
+    "a different file must hash differently",
+  );
+  ok(
+    runOnOpenTrustKey(
+      "/Users/smit/secret project.hlx",
+      [{ name: "Morning", text: "RecalcAll\nSave" }],
+      "runOnOpen",
+    ) !== open,
+    "an edited script must hash differently",
+  );
+  ok(
+    runOnOpenTrustKey("/Users/smit/secret project.hlx", [{ name: "Evening", text: "RecalcAll" }], "runOnOpen") !==
+      open,
+    "a renamed script must hash differently",
+  );
+});
+
 // ── Mansi P0 #3: a .prism save shows the write report, never drops it silently ──
 // The report used to be computed by writePrism and thrown away at every save
 // path — 29 dropped multiple-t-tests and the graphs warning never reached
@@ -55407,6 +55609,80 @@ check("script: ExportTable writes the current table, and ALL writes every table"
   );
 });
 
+// B-32: a cell a spreadsheet would run as a formula (=, @, or a non-numeric
+// +/− lead) is written with a leading apostrophe in CSV/TXT exports —
+// through both the table exporter and a prism-script ExportTable — while
+// a plain signed number stays a number.
+check("export B-32: formula-leading cells are neutralized in CSV/TXT and script export", () => {
+  const data = {
+    columns: ["Title", "A"],
+    rows: [
+      ["x", "=2+5"],
+      ["y", "@SUM(A1:A2)"],
+      ["z", "-1.5"],
+      ["w", "+cmd"],
+      ["v", " =HYPERLINK(\"http://x\")"],
+      ["u", "-2+5"],
+    ],
+  };
+  strictEqual(
+    tableToCsv(data),
+    "Title,A\nx,'=2+5\ny,'@SUM(A1:A2)\nz,-1.5\nw,'+cmd\nv,\"' =HYPERLINK(\"\"http://x\"\")\"\nu,'-2+5",
+  );
+  ok(tableToTxt(data).includes("x\t'=2+5"), "TXT formula cell not neutralized");
+  const doc = scriptDoc();
+  doc.nodes.t1.data!.rows[0]![1] = "=2+5";
+  const scripted = runScript(doc, 'SetPath "/tmp/out"\nExportTable "t.csv"');
+  strictEqual(scripted.stopped, false);
+  const effect = scripted.effects[0];
+  if (effect?.type !== "write-text-file") throw new Error("expected a text file effect");
+  ok(effect.text.includes("'=2+5"), `script CSV formula cell not neutralized: ${effect.text}`);
+  ok(!effect.text.includes(",=2+5"), "bare formula cell reached the script CSV");
+});
+
+// B-65: numeric cells are written as numbers in .xlsx (<v>, no t attr) so
+// spreadsheets can sum them; text — and a leading-zero ID — stay inlineStr.
+check("export B-65: XLSX numeric cells are numbers, not inlineStr text", async () => {
+  const bytes = await tableToXlsx(
+    { columns: ["Title", "A", "B"], rows: [["r1", "1.5", "0123"], ["r2", "-2", "x"]] },
+    "Test",
+  );
+  const zip = await JSZip.loadAsync(bytes);
+  const sheetXml = await zip.file("xl/worksheets/sheet1.xml")!.async("string");
+  ok(sheetXml.includes('<c r="B2"><v>1.5</v></c>'), `numeric cell not a number cell: ${sheetXml}`);
+  ok(sheetXml.includes('<c r="B3"><v>-2</v></c>'), `negative cell not a number cell: ${sheetXml}`);
+  ok(sheetXml.includes('<c r="C2" t="inlineStr">'), "leading-zero ID must stay text");
+  ok(!sheetXml.includes('<c r="B2" t="inlineStr">'), "numeric cell still inlineStr");
+  deepStrictEqual((await parseXlsx(bytes)).sheet.rows, [
+    ["Title", "A", "B"],
+    ["r1", "1.5", "0123"],
+    ["r2", "-2", "x"],
+  ]);
+});
+
+// F7 (B-65 follow-up): with a comma decimal separator, "1,234" is a
+// thousands group, not the fraction 1.234 — the import side reads it as
+// 1234, so the export must not write it as the number 1.234 either. A
+// genuine decimal comma ("1,5") still converts to 1.5.
+check("export F7: a thousands-grouped cell stays text in .xlsx with a comma separator", async () => {
+  const bytes = await tableToXlsx(
+    { columns: ["Title", "A"], rows: [["r1", "1,234"], ["r2", "1,5"], ["r3", "12,345,678"]] },
+    "Test",
+    ",",
+  );
+  const zip = await JSZip.loadAsync(bytes);
+  const sheetXml = await zip.file("xl/worksheets/sheet1.xml")!.async("string");
+  ok(sheetXml.includes('<c r="B2" t="inlineStr">'), `"1,234" must stay text: ${sheetXml}`);
+  ok(sheetXml.includes('<c r="B3"><v>1.5</v></c>'), `"1,5" must still convert to 1.5: ${sheetXml}`);
+  ok(sheetXml.includes('<c r="B4" t="inlineStr">'), `"12,345,678" must stay text: ${sheetXml}`);
+  deepStrictEqual((await parseXlsx(bytes)).sheet.rows, [
+    ["Title", "A"],
+    ["r1", "1,234"],
+    ["r2", "1.5"],
+    ["r3", "12,345,678"],
+  ]);
+});
+
 check("script: Copy and Paste move a table's grid", () => {
   const doc = scriptDoc();
   doc.nodes.t2 = {
@@ -55681,6 +55957,78 @@ check("import-155: a single-column file imports as one data column, and a semico
     [null, "1", "2"],
     [null, "3", "4"],
   ]);
+});
+
+// B-11/B-12: a decimal comma is not a delimiter, and a decimal-comma value
+// is a number. A .tsv whose single column holds "1,5" must not split into
+// two columns, and a semicolon .csv (or Titer's own comma-decimal export
+// re-imported) must keep its header and numeric types.
+check("import B-11/B-12: decimal-comma values stay one numeric column (tsv, semicolon csv, own export)", async () => {
+  strictEqual(detectDelimiter("Value\n1,5\n2,75\n", "\t"), "\t");
+  const tsv = await importTabularFile("values.tsv", "Value\n1,5\n2,75\n");
+  deepStrictEqual(tsv.data.columns, ["Title", "Value"]);
+  deepStrictEqual(tsv.data.rows, [
+    [null, "1.5"],
+    [null, "2.75"],
+  ]);
+  ok(tsv.notes.some((n) => n.includes("decimal comma")), "decimal-comma note missing");
+  const semi = await importTabularFile("euro.csv", "Group;Value\nA;1,5\nB;2,75\n");
+  deepStrictEqual(semi.data.columns, ["Title", "Value"]);
+  deepStrictEqual(semi.data.rows, [
+    ["A", "1.5"],
+    ["B", "2.75"],
+  ]);
+  ok(semi.notes.some((n) => n.includes("first row was read as column names")), "header reading lost");
+  const own = tableToCsv({ columns: ["Title", "A", "B"], rows: [["r1", "1.23456", "2.5"], ["r2", "3.14159", "4"]] }, ",");
+  const reimported = await importTabularFile("own.csv", own);
+  deepStrictEqual(reimported.data.rows, [
+    ["r1", "1.23456", "2.5"],
+    ["r2", "3.14159", "4"],
+  ]);
+  // A thousands-shaped "1,234" is left as the text it was written as.
+  const thousands = rowsToTable([["A", "B"], ["x", "1,234"], ["y", "5"]], "t.csv");
+  strictEqual(thousands.data.rows[0]?.[1], "1,234");
+});
+
+// B-60: an unterminated quote refuses the file instead of silently merging
+// every remaining row into one cell. B-61: oversized text is refused
+// before it is parsed into rows.
+check("import B-60/B-61: unterminated quote errors, oversized input refused before parse", () => {
+  throws(() => parseDelimited('A,B\n"1,2\n3,4\n', ","), /unterminated quoted field/);
+  throws(() => parseDelimited("x".repeat(MAX_IMPORT_CHARS + 1), ","), /too large to import/);
+});
+
+// B-27: a quote mid-field is literal text in a Prism data.csv — it must
+// not switch the parser into quoted mode and swallow the rest of the file.
+check("prism-csv B-27: a mid-field quote stays literal", () => {
+  deepStrictEqual(parseCsv('A,6",5\nB,2\nC,3'), [
+    ["A", '6"', "5"],
+    ["B", "2"],
+    ["C", "3"],
+  ]);
+  deepStrictEqual(parseCsv('a"b,c\n"d,e",f'), [
+    ['a"b', "c"],
+    ["d,e", "f"],
+  ]);
+});
+
+// B-29: Excel serials keep their seconds (2025-01-01 14:30:45, not 14:31).
+check("import B-29: Excel serials keep seconds", () => {
+  strictEqual(excelSerialToIso(45658 + (14 * 3600 + 30 * 60 + 45) / 86400), "2025-01-01 14:30:45");
+  strictEqual(excelSerialToIso(45658 + 30 / 86400), "2025-01-01 00:00:30");
+});
+
+// B-28: a ZIP entry whose declared decompressed size passes the cap is
+// refused before it is read (the real file here is tiny; the declared
+// size is forged past the cap, which is exactly what JSZip checks first).
+check("import B-28: oversized ZIP entries are refused before decompression", async () => {
+  const zip = new JSZip();
+  zip.file("xl/workbook.xml", "<workbook/>");
+  const loaded = await JSZip.loadAsync(await zip.generateAsync({ type: "uint8array" }));
+  const file = loaded.file("xl/workbook.xml") as unknown as { _data: { uncompressedSize: number } };
+  file._data.uncompressedSize = MAX_ZIP_ENTRY_BYTES + 1;
+  await rejects(readZipPartText(loaded, "xl/workbook.xml"), /expands past/);
+  await rejects(readZipTextCapped(loaded, "xl/workbook.xml"), /expands past/);
 });
 
 // Seq 606: a Time first column now makes an XY table (time-course read) —
@@ -59442,6 +59790,28 @@ check("seq 332: elapsed hh:mm:ss parses and converts; unparseable elapsed shows 
   deepStrictEqual(readTable(data).columns[0].values, [90, 45.5, 120]);
 });
 
+// B-57: a negative elapsed duration carries one leading sign over its
+// absolute components — flooring each component separately garbled it
+// ("-1:-1:-30" for -30 minutes).
+// B-58: an elapsed cell that parses to Infinity (a ~400-digit number, or
+// huge h:mm:ss hours) is missing, like parseCell treats 1e999 — it must
+// never survive into dataset values and break every analysis with
+// c(Infinity).
+check("B-57/B-58: negative elapsed ticks carry one sign; unrepresentable elapsed cells are missing", () => {
+  strictEqual(formatElapsedTick(-1800, "h:mm:ss"), "-0:30:00");
+  strictEqual(formatElapsedTick(-90, "h:mm"), "-0:01");
+  strictEqual(formatElapsedTick(-3661.5, "h:mm:ss.ms"), "-1:01:01.500");
+  strictEqual(formatElapsedTick(90, "h:mm:ss"), "0:01:30");
+  strictEqual(parseElapsedCell("9".repeat(400)), null);
+  strictEqual(parseElapsedCell(`${"9".repeat(400)}.5`), null);
+  strictEqual(parseElapsedCell(`${"9".repeat(309)}:00:00`), null);
+  strictEqual(parseElapsedCell(`${"9".repeat(309)}:00`), null);
+  // Large but representable values still parse — only the unrepresentable
+  // ones become missing.
+  strictEqual(parseElapsedCell("9999999999"), 9999999999);
+  strictEqual(parseElapsedCell("1000000:00:00"), 3600000000);
+});
+
 check("seq 332: slash dates honor the day-first preference; a first component over 12 is always the day", () => {
   strictEqual(parseDateCell("03/04/2024", false), Date.UTC(2024, 2, 4));
   strictEqual(parseDateCell("03/04/2024", true), Date.UTC(2024, 3, 3));
@@ -60147,6 +60517,67 @@ check("seq 392: etaCI returns a null CI for a null F statistic", async () => {
   const v = await evalNamedVector(`${R_EFFECT_CI};c(lo=etaCI(NA,1,4,8)[1],hi=etaCI(NA,1,4,8)[2])`);
   strictEqual(v.lo, null, "etaCI(NA) lower is null");
   strictEqual(v.hi, null, "etaCI(NA) upper is null");
+});
+
+// B-63: tci/tci1 (Cohen's d / Hedges' g CIs) no longer bracket the
+// noncentrality search at a fixed [-200, 200] — like fci/xci, the bracket
+// doubles from the observed t until it covers the root. At |t| >= ~154 the
+// old bracket returned null bounds while d itself was finite.
+check("B-63: tci returns finite Cohen's d CIs for large |t|", async () => {
+  const v = await evalNamedVector(
+    `${R_EFFECT_CI};c(lo154=tci(154,18)[1],hi154=tci(154,18)[2],lo1000=tci(1000,18)[1],hi1000=tci(1000,18)[2],lo2=tci(2,18)[1],hi2=tci(2,18)[2])`,
+  );
+  for (const [lo, hi, t] of [
+    [v.lo154, v.hi154, 154],
+    [v.lo1000, v.hi1000, 1000],
+    [v.lo2, v.hi2, 2],
+  ] as const) {
+    ok(lo !== null && hi !== null, `tci(${t},18) must not be null, got [${lo}, ${hi}]`);
+    ok(lo < t && t < hi, `tci(${t},18) must bracket ${t}, got [${lo}, ${hi}]`);
+  }
+});
+
+// B-64: webR package installs do NOT fall back to the CDN by default — a
+// bundled-repo failure must fail loudly rather than silently install
+// whatever "latest" the CDN now serves. A caller may opt in explicitly,
+// and even then a CDN copy is accepted only at the registry-pinned
+// version. This pins the default; the opt-in path is exercised by the
+// repo-server setup at the end of this file.
+check("B-64: the CDN package fallback is off by default", () => {
+  strictEqual(
+    packageRepoSource().allowCdnFallback,
+    false,
+    "a bundled-repo failure must fail loudly, not silently install CDN latest",
+  );
+});
+
+// B-31: multifactor ANOVA Tukey comparison P at residual df = 1 — the
+// runner allows dfResid = 1, but R's ptukey(q, k, 1) is NaN, so every
+// Tukey P came back null although the CI path already used the ptk
+// wrapper. The post-hoc now routes through ptk too.
+check("B-31: multifactor ANOVA Tukey P is finite at residual df = 1", async () => {
+  // 2×2 design, N = 5: four cells, one residual degree of freedom.
+  const data: TableData = refreshVariableTypes({
+    columns: ["Title", "Y", "Fertilizer", "Watering"],
+    rows: [
+      ["1", "0", "Low", "Low"],
+      ["2", "2", "Low", "Low"],
+      ["3", "2", "Low", "High"],
+      ["4", "4", "High", "Low"],
+      ["5", "6", "High", "High"],
+    ],
+  });
+  const out = await runAnalysis("multifactor-anova", data, {
+    response: "Y",
+    factors: ["Fertilizer", "Watering"],
+    posthoc: "tukey",
+    posthocTerm: "Fertilizer",
+  });
+  if ("error" in out) throw new Error(`multifactor ANOVA should run, got ${out.error}`);
+  strictEqual(out.comparisons?.length, 1, "one Fertilizer pair");
+  const pair = out.comparisons![0];
+  ok(pair.p !== null && Number.isFinite(pair.p), `Tukey P at df = 1 must be finite, got ${pair.p}`);
+  ok(pair.diff !== null && Math.abs(pair.diff - (4 / 3 - 5)) < 1e-9, `diff: got ${pair.diff}, want ${4 / 3 - 5}`);
 });
 
 check("seq 379: a label variable is refused as an extract-rearrange grouping / factor", async () => {
@@ -66898,7 +67329,10 @@ check("flow-210-116: Flow Tauri invoke keys are camelCase, matching the Rust com
     for (const m of src.matchAll(/#\[tauri::command\]\s*pub (?:async )?fn (\w+)\(([^)]*)\)/g)) {
       const keys = splitTopLevel(m[2])
         .map((p) => p.trim().split(":")[0]?.trim() ?? "")
-        .filter((p) => /^[a-z_][a-z0-9_]*$/.test(p) && p !== "state")
+        // Tauri injects these itself — State, AppHandle and the calling
+        // window are never wire keys (B-20 added `app` to
+        // flow_evaluate_gates, which the JS client rightly never sends).
+        .filter((p) => /^[a-z_][a-z0-9_]*$/.test(p) && p !== "state" && p !== "app" && p !== "window")
         .map(toCamel);
       expected.set(m[1], [...keys].sort());
     }
@@ -71468,7 +71902,14 @@ if (existsSync(`${REPO_DIR}MANIFEST.json`)) {
     allowCdnFallback: false,
   });
 } else {
-  console.log("⚠ webr-repo/ is not built — package-dependent checks will use the CDN. Run scripts/build-webr-repo.sh, then re-run npm test.");
+  // B-1 fold-in: never silently fall back to the unpinned CDN when the
+  // bundled repo is absent (the old line announced a CDN run and 38
+  // package-dependent checks then failed or drifted against whatever
+  // repo.r-wasm.org served that day). Point installs at the bundled
+  // path with the CDN fallback OFF, so a missing webr-repo/ fails
+  // loudly at install time instead of passing against the wrong packages.
+  setPackageRepo(BUNDLED_REPO_URL, { allowCdnFallback: false });
+  console.log("⚠ webr-repo/ is not built — CDN fallback DISABLED (B-1): package-dependent checks will FAIL until you run scripts/build-webr-repo.sh, then re-run npm test.");
 }
 await startR(fileURLToPath(new URL("../node_modules/webr/dist/", import.meta.url)));
 
@@ -76257,8 +76698,26 @@ check("seq188 battery: APPLICABLE matches the analyses the app offers per table"
 let failed = 0;
 // CHECK=<substring> runs only the matching checks (e.g. CHECK=FL-rebrand
 // for the rebrand regression check alone, without the full suite).
+// B-72: a filtered run must not read as a full-suite pass. `npm test`
+// chains this file with &&, so a stray CHECK in the environment used to
+// turn the whole test command into a subset run that exited 0. A filter
+// now prints a loud banner and exits non-zero (including a filter that
+// matches zero checks) unless the caller explicitly opts in with
+// TITER_ALLOW_CHECK_FILTER=1 for a labelled iteration run.
 const only = process.env.CHECK;
+const filterAllowed = process.env.TITER_ALLOW_CHECK_FILTER === "1";
 const selected = only ? checks.filter(([name]) => name.includes(only)) : checks;
+if (only) {
+  console.log(
+    filterAllowed
+      ? `SKIP-LABEL (explicit TITER_ALLOW_CHECK_FILTER=1) CHECK=${JSON.stringify(only)} subset run: ${selected.length} of ${checks.length} checks selected — this is NOT a full-suite pass.`
+      : `⚠ FILTERED RUN CHECK=${JSON.stringify(only)}: ${selected.length} of ${checks.length} checks selected — this subset run will exit non-zero and must never stand in for npm test (B-72). Unset CHECK for a full run, or set TITER_ALLOW_CHECK_FILTER=1 for a labelled iteration run.`,
+  );
+  if (selected.length === 0) {
+    failed++;
+    console.log(`✗ CHECK=${JSON.stringify(only)} matched zero checks — refusing to pass vacuously (B-72).`);
+  }
+}
 for (const [name, fn] of selected) {
   try {
     await fn();
@@ -76268,6 +76727,10 @@ for (const [name, fn] of selected) {
   }
 }
 console.log(failed ? `${failed} of ${selected.length} checks failed.` : `All ${selected.length} checks pass.`);
+if (only && !filterAllowed) {
+  console.log("✗ Filtered (CHECK=...) run — subset result, NOT a full-suite pass; exiting non-zero (B-72).");
+  failed++;
+}
 process.exitCode = failed ? 1 : 0;
 // Shut down the repo server and exit explicitly (same as reference.ts /
 // packages.ts): otherwise the listening server + webR workers keep the

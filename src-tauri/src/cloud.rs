@@ -413,9 +413,13 @@ fn open_browser_url_allowlisted(url: &str) -> Result<(), CloudError> {
 
 #[cfg(not(target_os = "macos"))]
 fn open_browser_url_allowlisted(url: &str) -> Result<(), CloudError> {
-    std::process::Command::new("xdg-open")
-        .arg(url)
-        .spawn()
+    // B-24: Windows has no `xdg-open` — `explorer` (the opener `open_file`
+    // in main.rs uses there) takes the URL as one argv element.
+    #[cfg(target_os = "windows")]
+    let spawned = std::process::Command::new("explorer").arg(url).spawn();
+    #[cfg(not(target_os = "windows"))]
+    let spawned = std::process::Command::new("xdg-open").arg(url).spawn();
+    spawned
         .map(|_| ())
         .map_err(|e| CloudError::provider(format!("Couldn't open the system browser: {e}")))
 }

@@ -207,7 +207,17 @@ export function ProjectSidebar() {
     [tables, infos, figures, orphaned],
   );
   const rename = (node: OutlineNode, name: string) => {
-    if (name.trim() && name.trim() !== node.name) renameNode(node.id, name.trim());
+    const trimmed = name.trim();
+    // Refuse a duplicate sibling name here too (the rename reducer
+    // refuses it as well): keep editing so the clash is visible.
+    const siblingTaken =
+      !!trimmed &&
+      trimmed !== node.name &&
+      Object.values(nodes).some(
+        (n) => n.id !== node.id && (n.parentId ?? null) === (node.parentId ?? null) && n.name === trimmed,
+      );
+    if (siblingTaken) return;
+    if (trimmed && trimmed !== node.name) renameNode(node.id, trimmed);
     setRenaming(null);
     listRef.current?.focus();
   };

@@ -5,12 +5,23 @@
 //
 // Usage (repo root): npx tsx work/repro-bug4-7.ts
 // Exits 0 when every check passes, 1 otherwise.
+//
+// Inputs (env overrides win over the repo-relative defaults):
+//   TITER_REPRO_RUNS   battery runs dir holding slice*/exports/*.pzfx
+//                      (default: <repo>/work/repro-runs)
+//   TITER_REPRO_CORPUS Prism corpus dir holding the original .prism files
+//                      (default: $PRISM_TEST_CORPUS_PRISM10, else
+//                      <repo>/test-corpus)
 import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parsePzfx } from "../src/lib/pzfx";
 import { convertPrism } from "../src/lib/prism";
 
-const RUNS = "/home/hatch/workspace/.helix-owed-items/battery-full-loop/work/runs";
-const CORPUS = "/home/hatch/workspace/helix/test-corpus";
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const RUNS = process.env.TITER_REPRO_RUNS ?? join(REPO_ROOT, "work", "repro-runs");
+const CORPUS = process.env.TITER_REPRO_CORPUS ?? process.env.PRISM_TEST_CORPUS_PRISM10 ?? join(REPO_ROOT, "test-corpus");
 
 let failures = 0;
 const check = (label: string, ok: boolean, detail: string) => {
@@ -35,6 +46,16 @@ async function prismTable(prismPath: string, table: string) {
 }
 
 async function main() {
+  for (const [name, dir] of [
+    ["TITER_REPRO_RUNS", RUNS],
+    ["TITER_REPRO_CORPUS", CORPUS],
+  ] as const) {
+    if (!existsSync(dir)) {
+      throw new Error(
+        `missing ${name} input dir: ${dir} — set ${name} to the battery runs / Prism corpus dir (see header)`,
+      );
+    }
+  }
   // 1. BUG-4 core: c2c12kd-transfer, table `C2C12 Post Copy-2` has TWO
   // columns named `MitoFactory`; the file holds `MitoFactory` 9x, no `MitoFactory 2`.
   {

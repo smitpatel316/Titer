@@ -586,7 +586,18 @@ function resolveFilePath(
   return `${ctx.path.replace(/\/$/, "")}/${name}`;
 }
 
-const csvField = (v: string) => (/[",\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v);
+// Formula-leading values open as live formulas in a spreadsheet, so they
+// are neutralized with a leading apostrophe (Excel's text marker) —
+// except a plain signed number ("-1.5"), which stays a number. Mirrors
+// `neutralizeFormula` in store/mcp-export.ts; keep the two in step.
+const csvField = (v: string) => {
+  const trimmed = v.replace(/^[ \t]+/, "");
+  const first = trimmed[0];
+  const numeric = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed.replace(",", "."));
+  const safe =
+    first === "=" || first === "@" || ((first === "+" || first === "-") && !numeric) ? `'${v}` : v;
+  return /[",\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+};
 
 /** A sheet name as a file stem: path separators, Windows-illegal and
  *  control characters become `-`, leading/trailing dots and spaces go,

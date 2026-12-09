@@ -1,6 +1,13 @@
 # Verifies a release tag builds: pushing a version tag (v1.1.0) runs the
-# checks, then builds the two DMGs (Apple Silicon, Intel) on GitHub's Macs
-# and the Windows NSIS installer on GitHub's Windows runner.
+# checks (JS tests AND cargo test/clippy, so a Rust logic regression fails
+# the tag check instead of shipping behind a green build), then builds the
+# two DMGs (Apple Silicon, Intel) on GitHub's Macs, the Windows NSIS
+# installer on GitHub's Windows runner, and the Linux AppImage on an Ubuntu
+# runner (B-6: Linux previously had no CI job at all).
+# The check and build jobs also run on pull requests (F8), so the CI
+# claims in a PR body have CI backing. No job here creates a release,
+# writes the channel manifest, or deploys the site, so a pull_request
+# run cannot publish anything.
 # This is a BUILD CHECK ONLY — it creates no release and uploads no assets
 # to any release. The Windows installer is kept as a workflow artifact;
 # the release coordinator downloads it and uploads it to the GitHub
@@ -14,12 +21,15 @@
 # which failed every build because the updater plugin config doesn't exist.)
 # Windows is download-only (Smit, Nov 23): no Windows testing or proof
 # gate, and a Windows build failure never gates a Mac release — the Mac
-# jobs run independently of the windows job.
+# jobs run independently of the windows job. Linux likewise never gates
+# Mac (AGENTS.md split-ship): the linux job runs after the shared checks
+# but the Mac build job does not need it.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  pull_request: # F8: check + linux (and the other build jobs) run on PRs
   workflow_dispatch: # manual run (e.g. to verify a workflow fix) without pushing a tag
 
 jobs:
@@ -27,6 +37,9 @@ jobs:
     uses: ./.github/workflows/ui-smoke.yml
 
   check:
+    # B2: least-privilege token — checkout + npm/cargo only, no writes.
+    permissions:
+      contents: read
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
@@ -43,8 +56,23 @@ jobs:
       - run: ./scripts/build-webr-repo.sh
       - run: npm run check
       - run: npm test
+      # B-7: Rust regressions that still compile were invisible to the tag
+      # check (this job was JS-only). cargo test fails the check job, which
+      # the Mac/Linux builds need. Clippy runs without -D warnings: the
+      # tree carries pre-existing warnings (B-2), and this gate is for
+      # errors/regressions, not a style sweep.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml
 
   build:
+    # B2: least-privilege token — checkout + tauri build only. The
+    # GITHUB_TOKEN passed to tauri-action is unused in build-only mode
+    # (no release config), so no write scope is needed.
+    permissions:
+      contents: read
     needs: [check, ui-smoke]
     runs-on: macos-latest
     strategy:
@@ -88,6 +116,11 @@ jobs:
     # ships unsigned, same as the DMGs. Runs independently of the Mac
     # build job, so a Windows failure never gates a Mac release.
     needs: [check, ui-smoke]
+    # B2: least-privilege token — checkout + build, plus actions: write
+    # for the upload-artifact step below.
+    permissions:
+      contents: read
+      actions: write
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -148,4 +181,56 @@ jobs:
         with:
           name: titer-windows-installer
           path: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          if-no-files-found: error
+
+  linux:
+    # B-6: Linux previously had no job here — JS tests ran only on macOS
+    # (ui-smoke's ubuntu Playwright run never runs npm test), so Linux
+    # AppImage/webkit breakage surfaced only at manual build. This job
+    # runs the JS suite AND builds the AppImage on Ubuntu. Like windows,
+    # it needs the shared checks but the Mac build does not need it, so a
+    # Linux failure never gates a Mac release (split-ship).
+    needs: [check, ui-smoke]
+    # B2: least-privilege token — checkout + build, plus actions: write
+    # for the upload-artifact step below. (CodeQL flagged this job for
+    # having no permissions block at all.)
+    permissions:
+      contents: read
+      actions: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      # System libraries a Tauri Linux build needs (same list as
+      # scripts/setup-linux.sh, minus the Hatch-container specifics).
+      - name: Install Tauri Linux dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            build-essential pkg-config \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            libxdo-dev
+      - run: npm ci
+      # Same as the check job: build the vendored repo before npm test or
+      # the package/reference legs fail loudly (B-35/B-37).
+      - run: ./scripts/build-webr-repo.sh
+      - run: npm run check
+      - run: npm test
+      # Build only — no release is created here (see the header comment).
+      # build-linux-appimage.sh stages the stdio-bridge, builds the
+      # AppImage, and refuses a stale artifact from a previous run (B-8).
+      - name: Build Linux AppImage
+        run: ./scripts/build-linux-appimage.sh "$RUNNER_TEMP/titer-linux-out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: titer-linux-appimage
+          path: ${{ runner.temp }}/titer-linux-out/*.AppImage
           if-no-files-found: error

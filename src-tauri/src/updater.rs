@@ -232,7 +232,10 @@ fn fetch_channel_manifest_sync(url: String) -> Result<String, String> {
     if !is_manifest_fetch_url(&url) {
         return Err("the channel manifest lives at titer.smitpatel.net".to_string());
     }
-    run("curl", &["-fsSL", "--max-time", "10", url.as_str()])
+    run(
+        "curl",
+        &["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--max-time", "10", url.as_str()],
+    )
 }
 
 /// The channel host: the only host the updater ever fetches from. The

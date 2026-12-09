@@ -114,6 +114,12 @@ function decodeEntities(s: string): string {
   });
 }
 
+/** Real .pzfx nesting is a handful of levels (root → table → column →
+ *  subcolumn → value, plus inline title formatting); a crafted file
+ *  nested tens of thousands deep would overflow the recursive reader
+ *  (and rawChildText below) with a stack-overflow RangeError. */
+const MAX_XML_DEPTH = 200;
+
 function parseXml(text: string): XmlNode {
   let i = 0;
   const n = text.length;
@@ -138,7 +144,8 @@ function parseXml(text: string): XmlNode {
       } else break;
     }
   };
-  const parseElement = (): XmlNode => {
+  const parseElement = (depth = 0): XmlNode => {
+    if (depth > MAX_XML_DEPTH) fail(`XML nested deeper than ${MAX_XML_DEPTH} levels`);
     // At `<`.
     if (text[i] !== "<") fail("expected an element");
     i++;
@@ -208,7 +215,7 @@ function parseXml(text: string): XmlNode {
         segments.push(cdata);
         i = end + 3;
       } else if (text[i] === "<") {
-        const child = parseElement();
+        const child = parseElement(depth + 1);
         children.push(child);
         segments.push(child);
       } else {

@@ -107,6 +107,87 @@ const isPrismFile = (path: string) => {
   return lower.endsWith(".prism") || lower.endsWith(".pzfx") || lower.endsWith(".pzf");
 };
 
+// ── Run-on-open consent (B-14) ───────────────────────────────────────────
+// A project's saved run-on-open / run-on-close scripts (seq 228) are an
+// intentional feature for files the user has confirmed, but executing a
+// script from a file that was just handed to Titer — one that can write
+// to absolute paths — must not happen silently. The first time a file's
+// scripts for a hook are due, the user is asked (Run / Cancel);
+// confirming remembers that exact file + hook + script set, so a
+// confirmed file keeps the feature on later opens/closes, while changing
+// a script (or the file) asks again. Declining remembers nothing, so the
+// next open/close asks again too.
+const RUN_ON_OPEN_TRUST_KEY = "titer.runOnOpenTrusted.v2";
+const RUN_ON_OPEN_TRUST_KEY_LEGACY = "titer.runOnOpenTrusted.v1";
+
+/** 64-bit cyrb53 (N1): two 32-bit halves, hex-joined — an opaque
+ *  16-hex-digit identity. Non-cryptographic: it only detects a change in
+ *  the consented material, it is not a signature. */
+function cyrb53Hex(input: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507);
+  h1 ^= Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507);
+  h2 ^= Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${(h2 >>> 0).toString(16).padStart(8, "0")}${(h1 >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+/** The trust identity of one file's due scripts for one hook: an opaque
+ *  hash of the source it came from plus the scripts' names and texts, so
+ *  editing a script back into the file voids the earlier consent — and
+ *  consent for run-on-open never authorizes run-on-close (the hook is
+ *  part of the hashed material). The stored key reveals nothing about
+ *  the file (B2-high): no path is written to storage. The hash only
+ *  detects change; it is not a signature. */
+export function runOnOpenTrustKey(source: string, due: Pick<ProjectScript, "name" | "text">[], hook: "runOnOpen" | "runOnClose"): string {
+  return cyrb53Hex(JSON.stringify([hook, source, due.map((s) => [s.name, s.text])]));
+}
+
+/** One storage entry per consent: `${RUN_ON_OPEN_TRUST_KEY}.${key}` holds
+ *  the constant "1". Nothing is ever read back into a value that gets
+ *  re-stored, so no stored value derives from storage — CodeQL's
+ *  clear-text-storage rule (B2-high) has no getItem→setItem flow to flag,
+ *  and the entry name itself is the opaque hash (no path is written).
+ *  The v2 list shape never shipped (this PR is its first release), so
+ *  there is nothing to migrate; the v1 list (plaintext paths) is still
+ *  removed on first use. */
+function trustEntryKey(key: string): string {
+  return `${RUN_ON_OPEN_TRUST_KEY}.${key}`;
+}
+
+function cleanupLegacyTrust(): void {
+  try {
+    // One-time cleanup: the v1 list stored plaintext file paths (B2-high).
+    localStorage.removeItem(RUN_ON_OPEN_TRUST_KEY_LEGACY);
+  } catch {
+    // Storage unavailable: nothing to clean.
+  }
+}
+
+function isRunOnOpenTrusted(key: string): boolean {
+  cleanupLegacyTrust();
+  try {
+    return localStorage.getItem(trustEntryKey(key)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function rememberRunOnOpenTrust(key: string): void {
+  cleanupLegacyTrust();
+  try {
+    localStorage.setItem(trustEntryKey(key), "1");
+  } catch {
+    // Storage unavailable (private mode): consent lasts this question only.
+  }
+}
+
 /**
  * The window's project, from opening to saving: what the shell gives it to open (a
  * file, the sample, a project still open when Titer last quit), files dropped on it,
@@ -341,6 +422,45 @@ export function useDocument() {
     setSavedBaseline(baseline, tabId);
     remoteByTab.current[tabId] = null;
     if (tabId === document.activeTabId) setRemote(null);
+  };
+
+  // ── Save serialization (B-66) ──────────────────────────────────────────
+  // One save flight per tab at a time: a manual save pressed while an
+  // autosave write is in flight waits its turn instead of racing it, so an
+  // older autosave snapshot can never land after (and overwrite) a newer
+  // manual save — up to the manual-save bound in `save()`, after which a
+  // manual save runs anyway rather than hanging behind a stuck flight.
+  // Each flight re-reads its tab's state only when it runs, so a queued
+  // flight writes the then-current project, never a stale one.
+  const saveQueueByTab = React.useRef<Record<string, Promise<unknown> | null>>({});
+  const enqueueTabSave = <T,>(tabId: string, flight: () => Promise<T>): Promise<T> => {
+    const prev = saveQueueByTab.current[tabId] ?? Promise.resolve();
+    const run = prev.catch(() => undefined).then(flight);
+    saveQueueByTab.current[tabId] = run;
+    void run.catch(() => undefined).then(() => {
+      if (saveQueueByTab.current[tabId] === run) saveQueueByTab.current[tabId] = null;
+    });
+    return run;
+  };
+
+  /** B-13: whether `target` — this tab's own file, the one its revert
+   *  baseline describes — was changed on disk since this window last read
+   *  or wrote it (the same comparison `revertToSaved` makes). Only ever
+   *  true against a text baseline: a `.prism` / `.pzfx` or remote tab has
+   *  none (`null`), and an unreadable disk claims no change — the write
+   *  itself reports a real failure, and recreating a deleted file on save
+   *  is the user's call to make in the save path, not a conflict. */
+  const localFileChangedExternally = async (tabId: string, target: string): Promise<boolean> => {
+    const baseline = lastSavedTextByTab.current[tabId] ?? null;
+    if (baseline === null) return false;
+    if (latest.current.getTabState(tabId)?.filePath !== target) return false;
+    let diskText: string | null = null;
+    try {
+      diskText = await native.readText(target);
+    } catch {
+      return false;
+    }
+    return diskChangedExternally(diskText, baseline);
   };
 
   /** The save prompt's answer: remember it if asked, close the dialog, and
@@ -847,15 +967,78 @@ export function useDocument() {
     void loadRemote(makeRemoteHandle(entry.provider, entry.accountId, entry.fileId, entry.path, null));
   };
 
+  /** A manual save must never wait indefinitely behind a background
+   *  flight (B-66 queue, blocker B1): a hung/slow autosave write would
+   *  hang Save As with no picker and no indication. A manual save races
+   *  its queue turn against this bound, then runs even if the turn never
+   *  comes; the queued turn is then skipped, so the save runs exactly
+   *  once, and the queue slot is cleared so later saves are not chained
+   *  behind the stuck flight. A turn that already started is left to
+   *  finish — the bound covers the wait for the turn, not the save
+   *  itself. Silent saves keep strict queueing: they must never overtake
+   *  a manual save's snapshot. */
+  const MANUAL_SAVE_QUEUE_BOUND_MS = 5000;
+
+  /** Every save — manual, autosave, quit-save — takes its tab's place in
+   *  the queue above (B-66), so flights for one tab land in the order they
+   *  were asked for and each snapshots the project as it stands when its
+   *  turn comes — except a manual save past the bound above, which runs
+   *  rather than hanging behind a stuck background flight. The tab is the
+   *  one active when the save was asked for. */
+  const save = async (saveAs = false, options?: { silent?: boolean }): Promise<boolean> => {
+    const tabId = latest.current.activeTabId;
+    if (options?.silent) return enqueueTabSave(tabId, () => saveDirect(saveAs, options, tabId));
+    let done = false;
+    let started = false;
+    let superseded = false;
+    const queued = enqueueTabSave(tabId, async () => {
+      started = true;
+      if (superseded) return false;
+      const result = await saveDirect(saveAs, options, tabId);
+      done = true;
+      return result;
+    });
+    void queued.then(
+      () => {
+        done = true;
+      },
+      () => {
+        done = true;
+      },
+    );
+    const bound = new Promise<boolean>((resolve) => {
+      setTimeout(() => {
+        void (async () => {
+          if (done || started) return;
+          superseded = true;
+          done = true;
+          if (saveQueueByTab.current[tabId] === queued) saveQueueByTab.current[tabId] = null;
+          try {
+            resolve(await saveDirect(saveAs, options, tabId));
+          } catch {
+            resolve(false);
+          }
+        })();
+      }, MANUAL_SAVE_QUEUE_BOUND_MS);
+    });
+    return Promise.race([queued, bound]);
+  };
+
   /** `silent` is for background saves (autosave, quit-save): they write the
    *  file but never pop the .prism write-report dialog — a dialog every
    *  10 s, or one that blocks quitting, would be worse than the silence it
    *  replaced. A manual save always shows the report. */
-  const save = async (saveAs = false, options?: { silent?: boolean }): Promise<boolean> => {
-    const tabId = latest.current.activeTabId;
+  const saveDirect = async (
+    saveAs: boolean,
+    options: { silent?: boolean } | undefined,
+    tabId: string,
+  ): Promise<boolean> => {
     // A remote file saves back to the cloud — unless Save As, which saves a
     // local copy instead (the project then lives on local disk).
     if (remoteRef.current && !saveAs) {
+      // A queued flight whose tab is no longer active must not save the
+      // newly active tab's project to this tab's remote file (B-66 queue).
+      if (tabId !== latest.current.activeTabId) return false;
       const ok = await saveRemote(remoteRef.current, options?.silent);
       // Prism: the backup is rewritten on every save, so it is never older
       // than the project file.
@@ -961,6 +1144,21 @@ export function useDocument() {
     // The exact text written: the revert baseline (seq 306) — the file on
     // disk holds this text until something else rewrites it.
     const text = serializeProjectFile(s);
+    // B-13: never silently overwrite a version another program wrote over
+    // ours since the baseline. A manual save asks first (Replace writes
+    // anyway, and the baseline then follows); a silent autosave/quit-save
+    // refuses instead — it must never prompt — leaving the project dirty
+    // for the manual save (or the close prompt) to decide.
+    const changedExternally = await localFileChangedExternally(tabId, target);
+    if (changedExternally) {
+      if (options?.silent) return false;
+      const name = fileName(target);
+      const overwrite = await native.confirmReplace(
+        `“${name}” Changed on Disk`,
+        `“${name}” was changed by another program since you opened it. Saving now will overwrite that version with your changes here.`,
+      );
+      if (!overwrite) return false;
+    }
     try {
       await native.writeFile(target, text);
       recordLocalSave(tabId, target, revision, text);
@@ -1055,11 +1253,14 @@ export function useDocument() {
    *  go. No prompts, no alerts — a failure just leaves the tab dirty for
    *  the quit prompt. The backup snapshot is rewritten from the tab's own
    *  text, like a save does. */
-  const saveTabSilent = async (tabId: string): Promise<boolean> => {
+  const saveTabSilentDirect = async (tabId: string): Promise<boolean> => {
     const tab = latest.current.getTabState(tabId);
     if (!tab || !tab.isDirty) return false;
     const path = tab.filePath;
     if (!path || path.toLowerCase().endsWith(".prism") || path.toLowerCase().endsWith(".pzfx")) return false;
+    // B-13: a background tab's autosave refuses over an external change
+    // rather than overwriting it — silently, like every autosave here.
+    if (await localFileChangedExternally(tabId, path)) return false;
     const text = serializeProjectFile(tab);
     try {
       await native.writeFile(path, text);
@@ -1078,6 +1279,11 @@ export function useDocument() {
     );
     return true;
   };
+
+  /** The inactive-tab autosave takes the same per-tab queue as every
+   *  other save (B-66), so it cannot race the active tab's saves. */
+  const saveTabSilent = async (tabId: string): Promise<boolean> =>
+    enqueueTabSave(tabId, () => saveTabSilentDirect(tabId));
 
   // ── Save a Copy / Save Family As (seq 233/234) ───────────────────────
   // Both write a `.hlx` file and leave this window exactly as it was: the
@@ -1943,7 +2149,7 @@ export function useDocument() {
         childOrder: state.childOrder,
         activeNodeId: state.activeNodeId,
         projectName: state.projectName,
-      });
+      }, tab.filePath ?? tab.projectName);
       if (!run.ok) {
         // The close is off and the tab stays active: its deferred
         // run-on-open is due now.
@@ -1961,6 +2167,7 @@ export function useDocument() {
     pendingRunOnOpen.current.delete(tabId);
     transientTabs.current.delete(tabId);
     delete lastSavedTextByTab.current[tabId];
+    saveQueueByTab.current[tabId] = null;
     delete remoteByTab.current[tabId];
     delete lastBackupRevisionByTab.current[tabId];
     await deleteBackupForTab(tabId);
@@ -2036,6 +2243,31 @@ export function useDocument() {
     }
   };
 
+  /** B-14: consent for this file's saved scripts for one hook, asked once
+   *  per file + hook + script set (see the trust helpers at the top of
+   *  this file). The caller passes the file the scripts came from as
+   *  `source`; a confirmed file runs its scripts on later opens/closes
+   *  without asking. Declining remembers nothing, so the next open/close
+   *  asks again too. */
+  const confirmRunScripts = async (
+    hook: "runOnOpen" | "runOnClose",
+    source: string | undefined,
+    due: ProjectScript[],
+    doc: ScriptDoc,
+  ): Promise<boolean> => {
+    const trustKey = runOnOpenTrustKey(source ?? doc.projectName ?? "this project", due, hook);
+    if (isRunOnOpenTrusted(trustKey)) return true;
+    const name = source ? fileName(source) : (doc.projectName ?? "this project");
+    const names = due.map((s) => `“${s.name}”`).join(", ");
+    const when = hook === "runOnOpen" ? "when it opens" : "when it closes";
+    const run = await native.confirmRun(
+      hook === "runOnOpen" ? `Run scripts in “${name}”?` : `Run scripts when closing “${name}”?`,
+      `This project has ${due.length === 1 ? "a script" : `${due.length} scripts`} set to run automatically ${when}: ${names}. A script can change this project and write files. Run ${due.length === 1 ? "it" : "them"} now?`,
+    );
+    if (run) rememberRunOnOpenTrust(trustKey);
+    return run;
+  };
+
   /** Run the project's saved scripts for a hook (seq 228): on open, after
    *  the project loads; on close, before the save question. Each script runs
    *  through the same engine + effects as the dialog's Run, in the order the
@@ -2052,9 +2284,16 @@ export function useDocument() {
     scripts: ProjectScript[] | undefined,
     hook: "runOnOpen" | "runOnClose",
     doc: ScriptDoc,
+    source?: string,
   ): Promise<{ ok: boolean; changed: boolean; doc: ScriptDoc }> => {
     const due = (scripts ?? []).filter((s) => s[hook]);
     if (!due.length) return { ok: true, changed: false, doc };
+    // B-14 (F1): saved scripts execute only with the user's consent for
+    // this file + hook — run-on-open on open, run-on-close on close.
+    // Declining skips them; the project itself still opens / closes.
+    if (due.length > 0 && !(await confirmRunScripts(hook, source, due, doc))) {
+      return { ok: true, changed: false, doc };
+    }
     let current = doc;
     let ok = true;
     let changed = false;
@@ -2119,7 +2358,7 @@ export function useDocument() {
       childOrder: tab.childOrder,
       activeNodeId: tab.activeNodeId,
       projectName: tab.projectName,
-    });
+    }, tab.filePath ?? remoteByTab.current[tabId]?.path ?? tab.projectName);
   };
   React.useEffect(() => {
     const tabId = store.activeTabId;
@@ -2176,7 +2415,7 @@ export function useDocument() {
         childOrder: state.childOrder,
         activeNodeId: state.activeNodeId,
         projectName: state.projectName,
-      });
+      }, latest.current.filePath ?? state.projectName);
       if (!run.ok) return false;
       // The quit-save decision, read fresh at each check: `scriptChanged`
       // is `run.changed` — a script change whose commit is still in flight
@@ -2243,7 +2482,7 @@ export function useDocument() {
             childOrder: tabState.childOrder,
             activeNodeId: tabState.activeNodeId,
             projectName: tabState.projectName,
-          });
+          }, s.filePath ?? tabState.projectName);
           if (!run.ok) {
             latest.current.activateTab(quitTabId);
             return false;
@@ -2358,13 +2597,18 @@ export function useDocument() {
       if (target.tabId !== undefined && shouldDeferRunOnOpen(target.tabId, latest.current.activeTabId)) {
         pendingRunOnOpen.current.add(target.tabId);
       } else {
-        await runSavedScripts(parsed.project.scripts, "runOnOpen", {
-          nodes: parsed.project.nodes,
-          rootOrder: parsed.project.rootOrder,
-          childOrder: parsed.project.childOrder,
-          activeNodeId: parsed.project.activeNodeId,
-          projectName: parsed.project.projectName,
-        });
+        await runSavedScripts(
+          parsed.project.scripts,
+          "runOnOpen",
+          {
+            nodes: parsed.project.nodes,
+            rootOrder: parsed.project.rootOrder,
+            childOrder: parsed.project.childOrder,
+            activeNodeId: parsed.project.activeNodeId,
+            projectName: parsed.project.projectName,
+          },
+          target.filePath ?? target.displayName,
+        );
       }
       // Linked paste (seq 168): a local project's auto-updating links
       // re-read their sources now that the project is in the store — a
@@ -2466,6 +2710,15 @@ export function useDocument() {
         latest.current.setOpenError(prismFileOpenMessage(fileName(path)));
         await publishMcpSnapshotNow({ ...latest.current.get(), openError: prismFileOpenMessage(fileName(path)) });
         await native.alert("Couldn't Open Project", prismFileOpenMessage(fileName(path)), "error");
+        return false;
+      }
+      // F2: refused for size, not damage — say so. The file stays in Open
+      // Recent, like any other unreadable-but-present file.
+      const oversize = oversizeReadMessage(err, fileName(path));
+      if (oversize) {
+        latest.current.setOpenError(oversize);
+        await publishMcpSnapshotNow({ ...latest.current.get(), openError: oversize });
+        await native.alert("Couldn't Open Project", `${oversize} It stays in Open Recent.`, "error");
         return false;
       }
       latest.current.setOpenError(
@@ -2662,9 +2915,9 @@ export function useDocument() {
       let bytes: Uint8Array;
       try {
         bytes = await native.readPrismBytes(path);
-      } catch {
+      } catch (err) {
         report();
-        return native.alert("Couldn't Import File", `“${fileName(path)}” couldn't be read.`, "error");
+        return native.alert("Couldn't Import File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
       }
       // A local import starts an untitled local project: the remote handle
       // goes, even if the window held a remote file.
@@ -2675,9 +2928,9 @@ export function useDocument() {
       let bytes: Uint8Array;
       try {
         bytes = await native.readPrismBytes(path);
-      } catch {
+      } catch (err) {
         report();
-        return native.alert("Couldn't Import File", `“${fileName(path)}” couldn't be read.`, "error");
+        return native.alert("Couldn't Import File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
       }
       if (await importPzfBytes(bytes, fileTitle(path))) setRemote(null);
       return;
@@ -2685,9 +2938,9 @@ export function useDocument() {
     let text: string;
     try {
       text = await native.readPrismText(path);
-    } catch {
+    } catch (err) {
       report();
-      return native.alert("Couldn't Import File", `“${fileName(path)}” couldn't be read.`, "error");
+      return native.alert("Couldn't Import File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
     }
     if (await importPrismText(text, fileTitle(path))) setRemote(null);
   };
@@ -2872,9 +3125,9 @@ export function useDocument() {
       let text: string;
       try {
         text = await native.readPrismText(path);
-      } catch {
+      } catch (err) {
         report();
-        return native.alert("Couldn't Merge File", `“${fileName(path)}” couldn't be read.`, "error");
+        return native.alert("Couldn't Merge File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
       }
       const imported = parsePzfx(text);
       if (imported.tables.length === 0) {
@@ -2893,6 +3146,8 @@ export function useDocument() {
     } catch (err) {
       report();
       if (isGoneReadError(err)) return sayGone(path);
+      const oversize = oversizeReadMessage(err, fileName(path));
+      if (oversize) return native.alert("Couldn't Merge File", oversize, "error");
       return native.alert(
         "Couldn't Merge File",
         `“${fileName(path)}” couldn't be read. It may be damaged, or in an encoding Titer can't read.`,
@@ -3213,18 +3468,18 @@ export function useDocument() {
       let bytes: Uint8Array;
       try {
         bytes = await native.readDataBytes(path);
-      } catch {
+      } catch (err) {
         report();
-        return native.alert("Couldn't Import File", `“${fileName(path)}” couldn't be read.`, "error");
+        return native.alert("Couldn't Import File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
       }
       return importDataContent(path, bytes, path);
     }
     let text: string;
     try {
       text = await native.readDataText(path);
-    } catch {
+    } catch (err) {
       report();
-      return native.alert("Couldn't Import File", `“${fileName(path)}” couldn't be read.`, "error");
+      return native.alert("Couldn't Import File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
     }
     return importDataContent(path, text, path);
   };
@@ -3728,6 +3983,19 @@ export function prismDropSkippedMessage(firstName: string, skippedNames: string[
 export function isGoneReadError(err: unknown): boolean {
   const message = typeof err === "string" ? err : err instanceof Error ? err.message : "";
   return message.startsWith("not found:");
+}
+
+/** (F2) The read-stage oversize refusal, as a user-facing message: the
+ *  shell's 64 MiB read cap (MAX_READ_BYTES in src-tauri/src/main.rs)
+ *  rejects with "This file is too large to read …". Returns the refusal
+ *  in plain words for the named file, or null when the error is anything
+ *  else — callers then fall back to their generic "couldn't be read"
+ *  alert. Tauri rejects the invoke with the plain string, so both a
+ *  string and an Error are accepted. Pure, so checks.ts pins it. */
+export function oversizeReadMessage(err: unknown, name: string): string | null {
+  const message = typeof err === "string" ? err : err instanceof Error ? err.message : "";
+  if (!message.includes("too large to read")) return null;
+  return `“${name}” is too large to read (over 64 MiB). Split it or trim it, then try again.`;
 }
 
 /** (FF-F15) What a Prism file opened directly — double-clicked in the Finder,
