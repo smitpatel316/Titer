@@ -41,6 +41,12 @@ jobs:
     permissions:
       contents: read
     runs-on: macos-latest
+    # Sweep 105 (B-36 wiring): the public-corpus parity sweep fails
+    # loudly when PRISM_TEST_CORPUS_PRISM10 is unset, and GitHub
+    # runners never have the corpus — take the explicit labelled skip
+    # (parity.ts prints DID NOT RUN) so the tag check stays green.
+    env:
+      TITER_ALLOW_MISSING_CORPUS: "1"
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -198,6 +204,11 @@ jobs:
       contents: read
       actions: write
     runs-on: ubuntu-latest
+    # Sweep 105 (B-36 wiring): same labelled corpus skip as the check
+    # job — this job also runs `npm test`, so it fails the same way
+    # without it.
+    env:
+      TITER_ALLOW_MISSING_CORPUS: "1"
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

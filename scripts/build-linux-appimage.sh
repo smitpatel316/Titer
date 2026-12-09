@@ -56,7 +56,12 @@ ls -lh "src-tauri/binaries/titer-stdio-bridge-$HOST_TRIPLE"
 # start and only trust an AppImage newer than it. A failed tauri build used
 # to fall through to `ls -t` and copy out a previous run's stale AppImage
 # as this run's artifact, exiting 0.
-STAMP="$(mktemp /tmp/titer-appimage-start.XXXXXX)"
+# Sweep 105: the stamp lives under the repo, not /tmp — /tmp gets wiped
+# mid-session here, and `[ A -nt B ]` is true when B is gone, so a wiped
+# stamp would make every freshness check pass vacuously. The EXIT trap
+# removes it on every exit path.
+STAMP="$(mktemp "$ROOT/.titer-appimage-start.XXXXXX")"
+trap 'rm -f "$STAMP"' EXIT
 echo "=== tauri build --bundles appimage ==="
 TAURI_EXIT=0
 npx tauri build --bundles appimage || TAURI_EXIT=$?
@@ -65,13 +70,20 @@ BUNDLE_DIR="$ROOT/src-tauri/target/release/bundle/appimage"
 BUILT="$(ls -t "$BUNDLE_DIR"/*.AppImage 2>/dev/null | head -1 || true)"
 if [ -n "$BUILT" ] && [ ! "$BUILT" -nt "$STAMP" ]; then
   echo "=== ignoring stale AppImage $BUILT (older than this build's start) ==="
-  rm -f "$BUILT"
+  # Sweep 105: do not delete the stale artifact — a failed build must not
+  # destroy the previous good AppImage. Clearing BUILT is enough to force
+  # the fallback below.
   BUILT=""
 fi
 if [ -z "$BUILT" ]; then
   echo "=== tauri bundling produced no AppImage — manual linuxdeploy fallback ==="
-  APPDIR="$(ls -d "$BUNDLE_DIR"/*.AppDir 2>/dev/null | head -1 || true)"
+  # Sweep 105: newest AppDir first, and it must be newer than this run's
+  # start — the old alphabetical pick could hand linuxdeploy a stale
+  # AppDir from a previous run, which then wrote a fresh-looking
+  # AppImage from stale content and passed the check below.
+  APPDIR="$(ls -dt "$BUNDLE_DIR"/*.AppDir 2>/dev/null | head -1 || true)"
   [ -n "$APPDIR" ] || { echo "ERROR: no AppDir under $BUNDLE_DIR" >&2; ls -la "$BUNDLE_DIR" >&2 || true; exit 1; }
+  [ "$APPDIR" -nt "$STAMP" ] || { echo "ERROR: newest AppDir $APPDIR is stale (older than this build's start) — refusing to package it" >&2; exit 1; }
   command -v linuxdeploy >/dev/null || { echo "ERROR: linuxdeploy not on PATH (needed for the manual fallback)" >&2; exit 1; }
   ( cd "$BUNDLE_DIR" && linuxdeploy --appdir "$APPDIR" --plugin gtk --plugin gstreamer --output appimage )
   BUILT="$(ls -t "$BUNDLE_DIR"/*.AppImage 2>/dev/null | head -1 || true)"

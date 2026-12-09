@@ -60574,6 +60574,11 @@ check("B-31: multifactor ANOVA Tukey P is finite at residual df = 1", async () =
     posthocTerm: "Fertilizer",
   });
   if ("error" in out) throw new Error(`multifactor ANOVA should run, got ${out.error}`);
+  // Sweep 105: like B-30, pin the residual df itself — without it the
+  // design could drift off df = 1 and the pin would still pass without
+  // exercising the ptk-at-df-1 path.
+  const dfd = out.stats.find((s) => s.label === "DFd (residual)")?.value;
+  strictEqual(dfd, 1, `residual df must be 1, got ${dfd}`);
   strictEqual(out.comparisons?.length, 1, "one Fertilizer pair");
   const pair = out.comparisons![0];
   ok(pair.p !== null && Number.isFinite(pair.p), `Tukey P at df = 1 must be finite, got ${pair.p}`);
