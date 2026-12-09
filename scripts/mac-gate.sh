@@ -216,29 +216,64 @@ if [ "$FREE_GB" -ge 5 ]; then
     LIVE_DISCOVERY="$HOME/Library/Application Support/net.smitpatel.helix/mcp/discovery.json"
     PROOF_BACKUP="$WT/mac-dmg-proof-discovery-backup.json"
     PROOF_BACKUP_PRESENT=0
+    PROOF_BACKUP_FAILED=0
     rm -f "$PROOF_BACKUP"
     if [ -f "$LIVE_DISCOVERY" ]; then
-      cp "$LIVE_DISCOVERY" "$PROOF_BACKUP" && PROOF_BACKUP_PRESENT=1 && echo "LIVE_PROFILE_BACKED_UP $LIVE_DISCOVERY" || echo "LIVE_PROFILE_BACKUP_FAIL"
+      if cp "$LIVE_DISCOVERY" "$PROOF_BACKUP"; then
+        PROOF_BACKUP_PRESENT=1
+        echo "LIVE_PROFILE_BACKED_UP $LIVE_DISCOVERY"
+      else
+        PROOF_BACKUP_FAILED=1
+        echo "LIVE_PROFILE_BACKUP_FAIL $LIVE_DISCOVERY"
+      fi
     else
       echo "LIVE_PROFILE_ABSENT_BEFORE_PROOF $LIVE_DISCOVERY"
     fi
-    open "$PROOF_DIR/Titer.app"
-    sleep 25
-    PROOF_PID=$(ps -ax -o pid=,command= | grep -F "titer-2025-gate-dmg-proof/Titer.app/Contents/MacOS/Titer" | grep -v grep | awk '{print $1}' | head -1)
-    echo "proof app pid: ${PROOF_PID:-NOT_RUNNING}"
-    [ -n "$PROOF_PID" ] && echo "DMG_LAUNCH_PROOF=PASS pid=$PROOF_PID" || { echo "DMG_LAUNCH_PROOF=FAIL"; leg_fail 1; }
-    SMIT_PID_AFTER=$(ps -ax -o pid=,command= | grep -F "/Applications/Titer.app/Contents/MacOS/Titer" | grep -v grep | awk '{print $1}' | head -1)
-    echo "smit app pid after proof launch: ${SMIT_PID_AFTER:-not-running} (before: ${SMIT_PID_BEFORE:-not-running})"
-    [ -n "$PROOF_PID" ] && kill "$PROOF_PID" 2>/dev/null && echo "PROOF_APP_STOPPED pid=$PROOF_PID" || true
-    sleep 3
-    ps -ax -o pid=,command= | grep -F "titer-2025-gate-dmg-proof/Titer.app/Contents/MacOS/Titer" | grep -v grep | head -2 || echo "NO_PROOF_APP_RUNNING_AT_END"
-    # B-17 restore: put the live discovery.json back exactly as it was
-    # before the proof launch (or remove the proof's file if there was
-    # none), so the gate never leaves Smit's live profile clobbered.
-    if [ "$PROOF_BACKUP_PRESENT" = "1" ]; then
-      mkdir -p "$(dirname "$LIVE_DISCOVERY")" && cp "$PROOF_BACKUP" "$LIVE_DISCOVERY" && echo "LIVE_PROFILE_RESTORED $LIVE_DISCOVERY" || { echo "LIVE_PROFILE_RESTORE_FAIL backup=$PROOF_BACKUP"; leg_fail 1; }
+    # F5: a failed backup is NOT "absent before" — the live file exists
+    # but there is no copy to restore from. Abort this leg now, before
+    # the proof app can clobber the live profile, and leave the live
+    # file untouched.
+    if [ "$PROOF_BACKUP_FAILED" = "1" ]; then
+      echo "DMG_PROOF_ABORTED backup failed, live profile untouched"
+      leg_fail 1
     else
-      rm -f "$LIVE_DISCOVERY" && echo "LIVE_PROFILE_ABSENT_RESTORED (removed proof discovery.json)"
+      open "$PROOF_DIR/Titer.app"
+      sleep 25
+      PROOF_PID=$(ps -ax -o pid=,command= | grep -F "titer-2025-gate-dmg-proof/Titer.app/Contents/MacOS/Titer" | grep -v grep | awk '{print $1}' | head -1)
+      echo "proof app pid: ${PROOF_PID:-NOT_RUNNING}"
+      [ -n "$PROOF_PID" ] && echo "DMG_LAUNCH_PROOF=PASS pid=$PROOF_PID" || { echo "DMG_LAUNCH_PROOF=FAIL"; leg_fail 1; }
+      SMIT_PID_AFTER=$(ps -ax -o pid=,command= | grep -F "/Applications/Titer.app/Contents/MacOS/Titer" | grep -v grep | awk '{print $1}' | head -1)
+      echo "smit app pid after proof launch: ${SMIT_PID_AFTER:-not-running} (before: ${SMIT_PID_BEFORE:-not-running})"
+      [ -n "$PROOF_PID" ] && kill "$PROOF_PID" 2>/dev/null && echo "PROOF_APP_STOPPED pid=$PROOF_PID" || true
+      sleep 3
+      # F5: a kill + fixed sleep is not proof the app exited — wait until
+      # the proof PID is actually gone before touching the live profile,
+      # or the app can rewrite discovery.json after the restore.
+      PROOF_GONE=0
+      if [ -n "$PROOF_PID" ]; then
+        for i in $(seq 1 10); do
+          kill -0 "$PROOF_PID" 2>/dev/null || { PROOF_GONE=1; break; }
+          sleep 1
+        done
+        [ "$PROOF_GONE" = "1" ] && echo "PROOF_APP_EXITED pid=$PROOF_PID" || echo "PROOF_APP_STILL_RUNNING pid=$PROOF_PID after 10s"
+      else
+        PROOF_GONE=1
+      fi
+      ps -ax -o pid=,command= | grep -F "titer-2025-gate-dmg-proof/Titer.app/Contents/MacOS/Titer" | grep -v grep | head -2 || echo "NO_PROOF_APP_RUNNING_AT_END"
+      # B-17 restore: put the live discovery.json back exactly as it was
+      # before the proof launch (or remove the proof's file if there was
+      # none), so the gate never leaves Smit's live profile clobbered.
+      # F5: never restore while the proof app is still alive — abort the
+      # leg instead and leave the live file as-is (the backup at
+      # $PROOF_BACKUP still exists for a manual restore).
+      if [ "$PROOF_GONE" != "1" ]; then
+        echo "DMG_PROOF_ABORTED proof app still alive, live profile left as-is (backup: $PROOF_BACKUP)"
+        leg_fail 1
+      elif [ "$PROOF_BACKUP_PRESENT" = "1" ]; then
+        mkdir -p "$(dirname "$LIVE_DISCOVERY")" && cp "$PROOF_BACKUP" "$LIVE_DISCOVERY" && echo "LIVE_PROFILE_RESTORED $LIVE_DISCOVERY" || { echo "LIVE_PROFILE_RESTORE_FAIL backup=$PROOF_BACKUP"; leg_fail 1; }
+      else
+        rm -f "$LIVE_DISCOVERY" && echo "LIVE_PROFILE_ABSENT_RESTORED (removed proof discovery.json)"
+      fi
     fi
   fi
 else

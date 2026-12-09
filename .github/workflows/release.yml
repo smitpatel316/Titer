@@ -4,6 +4,10 @@
 # two DMGs (Apple Silicon, Intel) on GitHub's Macs, the Windows NSIS
 # installer on GitHub's Windows runner, and the Linux AppImage on an Ubuntu
 # runner (B-6: Linux previously had no CI job at all).
+# The check and build jobs also run on pull requests (F8), so the CI
+# claims in a PR body have CI backing. No job here creates a release,
+# writes the channel manifest, or deploys the site, so a pull_request
+# run cannot publish anything.
 # This is a BUILD CHECK ONLY — it creates no release and uploads no assets
 # to any release. The Windows installer is kept as a workflow artifact;
 # the release coordinator downloads it and uploads it to the GitHub
@@ -25,6 +29,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  pull_request: # F8: check + linux (and the other build jobs) run on PRs
   workflow_dispatch: # manual run (e.g. to verify a workflow fix) without pushing a tag
 
 jobs:
@@ -32,6 +37,9 @@ jobs:
     uses: ./.github/workflows/ui-smoke.yml
 
   check:
+    # B2: least-privilege token — checkout + npm/cargo only, no writes.
+    permissions:
+      contents: read
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
@@ -60,6 +68,11 @@ jobs:
       - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml
 
   build:
+    # B2: least-privilege token — checkout + tauri build only. The
+    # GITHUB_TOKEN passed to tauri-action is unused in build-only mode
+    # (no release config), so no write scope is needed.
+    permissions:
+      contents: read
     needs: [check, ui-smoke]
     runs-on: macos-latest
     strategy:
@@ -103,6 +116,11 @@ jobs:
     # ships unsigned, same as the DMGs. Runs independently of the Mac
     # build job, so a Windows failure never gates a Mac release.
     needs: [check, ui-smoke]
+    # B2: least-privilege token — checkout + build, plus actions: write
+    # for the upload-artifact step below.
+    permissions:
+      contents: read
+      actions: write
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -173,6 +191,12 @@ jobs:
     # it needs the shared checks but the Mac build does not need it, so a
     # Linux failure never gates a Mac release (split-ship).
     needs: [check, ui-smoke]
+    # B2: least-privilege token — checkout + build, plus actions: write
+    # for the upload-artifact step below. (CodeQL flagged this job for
+    # having no permissions block at all.)
+    permissions:
+      contents: read
+      actions: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
