@@ -89,10 +89,15 @@ export function formatDateTick(ms: number, format: DateDisplayFormat): string {
  *  is a duration, never a clock time — "h" is hours with up to 2 decimals. */
 export function formatElapsedTick(seconds: number, format: ElapsedDisplayFormat): string {
   const totalMs = Math.round(seconds * 1000);
-  const h = Math.floor(totalMs / 3600000);
-  const m = Math.floor((totalMs % 3600000) / 60000);
-  const s = Math.floor((totalMs % 60000) / 1000);
-  const ms = totalMs % 1000;
+  // A negative duration (a manually set axis minimum below zero) carries one
+  // leading sign over its absolute components — flooring each component of a
+  // negative total separately garbles it (`-1:-1:-30` for -30 minutes).
+  const sign = totalMs < 0 ? "-" : "";
+  const absMs = Math.abs(totalMs);
+  const h = Math.floor(absMs / 3600000);
+  const m = Math.floor((absMs % 3600000) / 60000);
+  const s = Math.floor((absMs % 60000) / 1000);
+  const ms = absMs % 1000;
   const pad2 = (n: number) => String(n).padStart(2, "0");
   switch (format) {
     case "h": {
@@ -100,11 +105,11 @@ export function formatElapsedTick(seconds: number, format: ElapsedDisplayFormat)
       return Number.isInteger(hours) ? String(hours) : String(Number(hours.toFixed(2)));
     }
     case "h:mm":
-      return `${h}:${pad2(m)}`;
+      return `${sign}${h}:${pad2(m)}`;
     case "h:mm:ss":
-      return `${h}:${pad2(m)}:${pad2(s)}`;
+      return `${sign}${h}:${pad2(m)}:${pad2(s)}`;
     case "h:mm:ss.ms":
-      return `${h}:${pad2(m)}:${pad2(s)}.${String(ms).padStart(3, "0")}`;
+      return `${sign}${h}:${pad2(m)}:${pad2(s)}.${String(ms).padStart(3, "0")}`;
   }
 }
 
