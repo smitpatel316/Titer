@@ -40,7 +40,12 @@ jobs:
     # B2: least-privilege token — checkout + npm/cargo only, no writes.
     permissions:
       contents: read
-    runs-on: macos-latest
+    # ubuntu-24.04, NOT ubuntu-latest: ubuntu-latest now ships
+    # python3.14/lxml 6/libxml2 2.15, whose strict parser refuses
+    # the Prism XSD (non-deterministic content model) and breaks
+    # the pzfx-write W6 suite. 24.04 has python3.12 + apt lxml
+    # 5.2.1 + libxml2 2.9.14 — the Hatch config the gate verifies.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -55,6 +60,28 @@ jobs:
       # already on disk, so re-running is cheap.
       - run: ./scripts/build-webr-repo.sh
       - run: npm run check
+      # The pzfx-write suite (W6) validates .pzfx against the Prism XSD
+      # via lxml (preferred) or xmllint; stock ubuntu runners have
+      # neither, and the TS structural fallback false-fails. Install
+      # both, matching Hatch (lxml) + Mac (xmllint).
+      - name: Install XSD validators for pzfx-write (W6)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq python3-lxml libxml2-utils
+      # The runner image's default python3 is 3.14 with lxml 6 /
+      # libxml2 2.15, whose stricter parser refuses this XSD
+      # (non-deterministic content model, complexType 'd'). The apt
+      # python3-lxml above lands on the SYSTEM python3.12, which has
+      # lxml 5.2.1 + libxml2 2.9.14 — the exact Hatch config the gate
+      # verifies with. Shim python3 to 3.12 for the rest of the job
+      # (GITHUB_PATH persists it to npm test), then probe the validator.
+      - name: Use system python3.12 + probe XSD validator (pzfx W6)
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          ln -sf /usr/bin/python3.12 "$HOME/.local/bin/python3"
+          export PATH="$HOME/.local/bin:$PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          python3 --version
+          python3 -c "from lxml import etree; print('lxml', etree.LXML_VERSION, 'libxml2', etree.LIBXML_COMPILED_VERSION)"
+          python3 tests/validate-pzfx.py tests/testdata/Prism8XMLSchema-stripped.xsd < tests/testdata/column.pzfx || echo "probe-validate rc=$?"
       - run: npm test
       # B-7: Rust regressions that still compile were invisible to the tag
       # check (this job was JS-only). cargo test fails the check job, which
