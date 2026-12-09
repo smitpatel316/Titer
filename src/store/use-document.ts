@@ -145,7 +145,7 @@ function cyrb53Hex(input: string): string {
  *  part of the hashed material). The stored key reveals nothing about
  *  the file (B2-high): no path is written to storage. The hash only
  *  detects change; it is not a signature. */
-function runOnOpenTrustKey(source: string, due: Pick<ProjectScript, "name" | "text">[], hook: "runOnOpen" | "runOnClose"): string {
+export function runOnOpenTrustKey(source: string, due: Pick<ProjectScript, "name" | "text">[], hook: "runOnOpen" | "runOnClose"): string {
   return cyrb53Hex(JSON.stringify([hook, source, due.map((s) => [s.name, s.text])]));
 }
 
