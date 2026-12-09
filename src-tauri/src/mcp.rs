@@ -4473,7 +4473,7 @@ pub struct CreateTableArgs {
     /// Window label of the project ("project-1"); omit for the front project.
     #[serde(default)]
     pub project_id: Option<String>,
-    /// The table type: column, xy, grouped, nested, multiple, contingency or survival.
+    /// The table type: column, xy, grouped, nested, multiple, contingency, survival or parts-of-whole.
     pub table_type: String,
     /// The table's name; omit for the app's default ("Table", numbered).
     #[serde(default)]
@@ -5481,7 +5481,7 @@ pub struct ExportGraphArgs {
     /// "100" | "150" | "300" | "600" | "900" | "1200". Omit for "300".
     #[serde(default)]
     pub dpi: Option<String>,
-    /// "color" | "grayscale" | "cmyk". Omit for "color". CMYK only for EPS, PDF and TIFF (naive conversion, no ICC profile).
+    /// "color" | "grayscale" | "cmyk" | "monochrome". Omit for "color". CMYK only for EPS, PDF and TIFF (naive conversion, no ICC profile); monochrome only for TIFF.
     #[serde(default)]
     pub color_mode: Option<String>,
     /// Where to write the file. Omit for the default path (see above).
@@ -5523,7 +5523,7 @@ pub struct ExportFigureArgs {
     /// "100" | "150" | "300" | "600" | "900" | "1200". Omit for "300".
     #[serde(default)]
     pub dpi: Option<String>,
-    /// "color" | "grayscale" | "cmyk". Omit for "color". CMYK only for EPS, PDF and TIFF (naive conversion, no ICC profile).
+    /// "color" | "grayscale" | "cmyk" | "monochrome". Omit for "color". CMYK only for EPS, PDF and TIFF (naive conversion, no ICC profile); monochrome only for TIFF.
     #[serde(default)]
     pub color_mode: Option<String>,
     /// Where to write the file. Omit for the default path (see above).
@@ -5562,8 +5562,9 @@ pub struct CopyGraphImageArgs {
     /// "100" | "150" | "300" | "600" | "900" | "1200". Omit for "300".
     #[serde(default)]
     pub dpi: Option<String>,
-    /// "color" | "grayscale" | "cmyk". Omit for "color". CMYK falls back
-    /// to colour (the clipboard has no CMYK form, as the UI copy does).
+    /// "color" | "grayscale" | "cmyk" | "monochrome". Omit for "color".
+    /// CMYK and monochrome fall back to colour (the clipboard has no
+    /// CMYK or monochrome form, as the UI copy does).
     #[serde(default)]
     pub color_mode: Option<String>,
 }
@@ -6113,7 +6114,7 @@ impl TiterMcpServer {
                 None => last.clone(),
             };
             let jobs = self.state.list_jobs(project.as_deref());
-            if project.is_some() && jobs.is_empty() && !snapshots.contains_key(project.as_deref().unwrap()) {
+            if project.is_some() && !snapshots.contains_key(project.as_deref().unwrap()) {
                 return Err(format!(
                     "No open project with id “{}”. Ask titer_list_projects for the open projects.",
                     project.unwrap()
@@ -6323,20 +6324,18 @@ impl TiterMcpServer {
         Parameters(_args): Parameters<BackupListArgs>,
     ) -> Result<Json<serde_json::Value>, String> {
         let Some(mcp_dir) = self.state.dir() else {
-            return Err(
-                "Backups couldn't be listed — the MCP directory isn't available. Turn the server off and on again in Settings → AI Connections."
-                    .into(),
-            );
+            let e = "Backups couldn't be listed — the MCP directory isn't available. Turn the server off and on again in Settings → AI Connections.".to_string();
+            self.state.log_call("titer_list_backups", serde_json::json!({}), false, Some(&e));
+            return Err(e);
         };
         // Backups live in <app_data>/backups, beside <app_data>/mcp — the
         // Tauri commands in main.rs write them there. state.dir() is the
         // mcp directory itself, so step up one level: listing the mcp
         // directory would always come back empty.
         let Some(dir) = mcp_dir.parent().map(|p| p.to_path_buf()) else {
-            return Err(
-                "Backups couldn't be listed — the MCP directory has no parent folder. Turn the server off and on again in Settings → AI Connections."
-                    .into(),
-            );
+            let e = "Backups couldn't be listed — the MCP directory has no parent folder. Turn the server off and on again in Settings → AI Connections.".to_string();
+            self.state.log_call("titer_list_backups", serde_json::json!({}), false, Some(&e));
+            return Err(e);
         };
         match crate::backup::list_backups(&dir) {
             Ok(backups) => {
@@ -6389,36 +6388,42 @@ impl TiterMcpServer {
         Parameters(args): Parameters<FeedbackArgs>,
     ) -> Result<Json<serde_json::Value>, String> {
         let kind = args.kind.trim();
+        // Every early failure is Activity-logged (kind only, never the
+        // summary/details text), like the success path below.
+        let fail = |e: String| -> String {
+            self.state.log_call("titer_send_feedback", serde_json::json!({ "kind": kind }), false, Some(&e));
+            e
+        };
         if !matches!(kind, "bug" | "missing-feature" | "other") {
-            return Err("kind must be one of \"bug\", \"missing-feature\", \"other\".".into());
+            return Err(fail("kind must be one of \"bug\", \"missing-feature\", \"other\".".into()));
         }
         let summary = args.summary.trim();
         if summary.is_empty() {
-            return Err("summary is required — one short line saying what is missing or broken.".into());
+            return Err(fail("summary is required — one short line saying what is missing or broken.".into()));
         }
         if summary.chars().count() > MAX_FEEDBACK_SUMMARY_CHARS {
-            return Err(format!(
+            return Err(fail(format!(
                 "summary is too long ({0} characters) — keep it to {1} characters or fewer.",
                 summary.chars().count(),
                 MAX_FEEDBACK_SUMMARY_CHARS
-            ));
+            )));
         }
         let details = args.details.trim();
         if details.is_empty() {
-            return Err("details is required — say what was tried, what happened, and what was expected.".into());
+            return Err(fail("details is required — say what was tried, what happened, and what was expected.".into()));
         }
         if details.chars().count() > MAX_FEEDBACK_DETAILS_CHARS {
-            return Err(format!(
+            return Err(fail(format!(
                 "details is too long ({0} characters) — keep it to {1} characters or fewer.",
                 details.chars().count(),
                 MAX_FEEDBACK_DETAILS_CHARS
-            ));
+            )));
         }
         let Some(dir) = self.state.dir() else {
-            return Err(
+            return Err(fail(
                 "Feedback couldn't be saved — the MCP directory isn't available. Turn the server off and on again in Settings → AI Connections."
                     .into(),
-            );
+            ));
         };
         let failed_tool = args.failed_tool.as_deref().map(str::trim).filter(|t| !t.is_empty());
         let mut context = serde_json::json!({
@@ -6441,7 +6446,9 @@ impl TiterMcpServer {
             "details": details,
             "context": context,
         });
-        append_feedback_entry(&dir, &entry)?;
+        if let Err(e) = append_feedback_entry(&dir, &entry) {
+            return Err(fail(e));
+        }
         // Log kind + id only — the details are the agent's words, not a
         // summary, and may quote what it saw.
         self.state.log_call(
@@ -11347,6 +11354,9 @@ impl TiterMcpServer {
             "name": args.name,
         });
         let result: Result<serde_json::Value, String> = async {
+            if args.name.trim().is_empty() {
+                return Err("Enter a name for the new folder — it can't be empty.".to_string());
+            }
             validate_cloud_provider(&args.provider)?;
             let app = app_handle_or_err(&self.state)?;
             require_cloud_account(&app, &args.provider, &args.account_id)?;
@@ -12464,31 +12474,36 @@ fn sanitize_export_stem(name: &str, fallback: &str) -> String {
 }
 
 /// The path with the format extension ensured: an extensionless name
-/// gets `.${ext}`; a name that already ends in a recognized extension
-/// is left alone — either the target extension itself, or any extension
-/// `write_file` accepts (so a user who typed "figure.jpg" for a PNG
-/// export keeps what they typed, and a Keynote ".key" path is not
-/// doubled). A trailing dot-segment that is neither ("Fig 1.2", whose
+/// gets `.${ext}`. A name already ending in the target extension (or
+/// its alias — ".jpeg" for "jpg", ".tif" for "tiff") is left alone. A
+/// name ending in a different extension `write_file` accepts has that
+/// suffix replaced with the target extension, so the bytes written
+/// always match the name ("figure.jpg" for a PNG export becomes
+/// "figure.png", never PNG bytes in a ".jpg" file). A trailing
+/// dot-segment that is no recognized extension ("Fig 1.2", whose
 /// "2" is no extension) gains `.${ext}` instead of being mistaken for
-/// one. The basename is split on both '/' and '\\', so a dot in a
+/// one. The basename is split on both '/' and '\', so a dot in a
 /// Windows parent directory ("C:\Users\alice.smith\Desktop\plot") is
 /// not mistaken for the file's extension.
 fn ensure_export_extension(path: &str, ext: &str) -> String {
     let base = path.rsplit(|c| c == '/' || c == '\\').next().unwrap_or(path);
-    let has_ext = base
-        .rfind('.')
-        .filter(|&dot| dot > 0 && dot < base.len() - 1)
-        .is_some_and(|dot| {
-            let suffix = &base[dot + 1..];
-            let lower = suffix.to_ascii_lowercase();
-            suffix.eq_ignore_ascii_case(ext)
-                || crate::WRITE_FILE_EXTENSIONS.contains(&lower.as_str())
-        });
-    if has_ext {
-        path.to_string()
-    } else {
-        format!("{}.{}", path.trim_end_matches('.'), ext)
+    let base_offset = path.len() - base.len();
+    let dot_in_base = base.rfind('.').filter(|&dot| dot > 0 && dot < base.len() - 1);
+    if let Some(dot) = dot_in_base {
+        let suffix = &base[dot + 1..];
+        let lower = suffix.to_ascii_lowercase();
+        let is_alias = (ext == "jpg" && lower == "jpeg")
+            || (ext == "jpeg" && lower == "jpg")
+            || (ext == "tiff" && lower == "tif")
+            || (ext == "tif" && lower == "tiff");
+        if suffix.eq_ignore_ascii_case(ext) || is_alias {
+            return path.to_string();
+        }
+        if crate::WRITE_FILE_EXTENSIONS.contains(&lower.as_str()) {
+            return format!("{}.{}", &path[..base_offset + dot], ext);
+        }
     }
+    format!("{}.{}", path.trim_end_matches('.'), ext)
 }
 
 #[tool_handler(router = self.tool_router)]
@@ -18450,6 +18465,21 @@ mod tests {
     }
 
     #[test]
+    fn arg_schemas_name_every_accepted_table_type_and_color_mode() {
+        // B-48/B-49: the handlers accept parts-of-whole and monochrome,
+        // so the generated input schemas must say so.
+        let schema_text = serde_json::to_string(&schemars::schema_for!(CreateTableArgs)).expect("schema serializes");
+        assert!(schema_text.contains("parts-of-whole"), "create-table schema omits parts-of-whole: {schema_text}");
+        for args in [
+            serde_json::to_string(&schemars::schema_for!(ExportGraphArgs)).expect("schema serializes"),
+            serde_json::to_string(&schemars::schema_for!(ExportFigureArgs)).expect("schema serializes"),
+            serde_json::to_string(&schemars::schema_for!(CopyGraphImageArgs)).expect("schema serializes"),
+        ] {
+            assert!(args.contains("monochrome"), "color_mode schema omits monochrome: {args}");
+        }
+    }
+
+    #[test]
     fn export_extension_is_appended_when_the_dot_is_not_a_real_extension() {
         // Issue 48: "Fig 1.2" has no real extension — its "2" is not one.
         assert_eq!(ensure_export_extension("/tmp/Fig 1.2", "png"), "/tmp/Fig 1.2.png");
@@ -18459,9 +18489,14 @@ mod tests {
             ensure_export_extension("C:\\Users\\alice.smith\\Desktop\\plot", "png"),
             "C:\\Users\\alice.smith\\Desktop\\plot.png"
         );
-        // Controls: the target extension, and any writable extension, stay.
+        // Controls: the target extension (and its aliases) stay.
         assert_eq!(ensure_export_extension("/tmp/fig.png", "png"), "/tmp/fig.png");
-        assert_eq!(ensure_export_extension("/tmp/figure.jpg", "png"), "/tmp/figure.jpg");
+        assert_eq!(ensure_export_extension("/tmp/figure.jpeg", "jpg"), "/tmp/figure.jpeg");
+        assert_eq!(ensure_export_extension("/tmp/figure.tif", "tiff"), "/tmp/figure.tif");
+        // A mismatched writable extension is corrected to the target, so
+        // PNG bytes never land in a ".jpg"-named file (B-54).
+        assert_eq!(ensure_export_extension("/tmp/figure.jpg", "png"), "/tmp/figure.png");
+        assert_eq!(ensure_export_extension("/tmp/figure.docx", "png"), "/tmp/figure.png");
         assert_eq!(ensure_export_extension("/tmp/Talk.key", "key"), "/tmp/Talk.key");
         assert_eq!(ensure_export_extension("/tmp/fig", "png"), "/tmp/fig.png");
         assert_eq!(ensure_export_extension("/tmp/figure.", "png"), "/tmp/figure.png");
