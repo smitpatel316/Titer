@@ -1,6 +1,12 @@
 // Plotly, loaded on the first graph shown rather than at startup. The full
 // `dist-min` build includes WebGL traces (`scattergl`) for large scatter plots (volcano).
 import type { GraphTextElement } from "../../store/types";
+import type { AxisBreakDisplay } from "./axis-breaks";
+
+/** The display maps for the physical axes that drew a break, as
+ *  `applyAxisBreaks` returns them — the conversions below take them so a
+ *  pointer's place reads back in data, not display, coordinates. */
+export type BreakMaps = { x?: AxisBreakDisplay; y?: AxisBreakDisplay };
 
 type Plotly = {
   react: (el: HTMLElement, data: unknown[], layout: object, config: object) => Promise<unknown>;
@@ -142,23 +148,40 @@ export function plotPixel(el: HTMLElement, clientX: number, clientY: number, ins
 const lin = (axis: DrawnAxis, v: number) => (axis.type === "log" ? Math.log10(v) : v);
 const value = (axis: DrawnAxis, l: number) => (axis.type === "log" ? 10 ** l : l);
 
-/** Where values (x, y) of its axes stand on the plot area `el` drew, in its px. */
-export function pixelOf(el: HTMLElement, x: number, y: number): Px {
+/** Where values (x, y) of its axes stand on the plot area `el` drew, in its px. With a
+ *  break's map for an axis, the values first go through the forward map (a value in the
+ *  omitted range snaps to its nearest edge, as the figure's own shapes do) — never on a
+ *  log axis, where no break ever draws. */
+export function pixelOf(el: HTMLElement, x: number, y: number, maps?: BreakMaps): Px {
   const { xaxis: xa, yaxis: ya } = drawnLayout(el) ?? {};
-  return xa?.l2p && ya?.l2p ? { x: xa.l2p(lin(xa, x)), y: ya.l2p(lin(ya, y)) } : { x: NaN, y: NaN };
+  const at = (axis: DrawnAxis | undefined, v: number, map?: AxisBreakDisplay) =>
+    axis?.l2p ? axis.l2p(map && axis.type !== "log" ? (map.map(v) ?? map.clamp(v)) : lin(axis, v)) : NaN;
+  return { x: at(xa, x, maps?.x), y: at(ya, y, maps?.y) };
 }
 
-/** The values of its axes at a place of the plot area `el` drew, in its px. */
-export function valuesOf(el: HTMLElement, p: Px): { x: number; y: number } {
+/** The values of its axes at a place of the plot area `el` drew, in its px. With a break's
+ *  map for an axis, the display place reads back through the inverse (a place over the gap
+ *  snaps to its nearest edge) — never on a log axis, where no break ever draws. */
+export function valuesOf(el: HTMLElement, p: Px, maps?: BreakMaps): { x: number; y: number } {
   const { xaxis: xa, yaxis: ya } = drawnLayout(el) ?? {};
-  return xa?.p2l && ya?.p2l ? { x: value(xa, xa.p2l(p.x)), y: value(ya, ya.p2l(p.y)) } : { x: NaN, y: NaN };
+  const at = (axis: DrawnAxis | undefined, px: number, map?: AxisBreakDisplay) => {
+    if (!axis?.p2l) return NaN;
+    const d = axis.p2l(px);
+    return map && axis.type !== "log" ? map.inverse(d) : value(axis, d);
+  };
+  return { x: at(xa, p.x, maps?.x), y: at(ya, p.y, maps?.y) };
 }
 
 /** The place under a point of the screen, at values of the axes `el` drew; none outside its
  *  plot area. */
-export function valuesAt(el: HTMLElement, clientX: number, clientY: number): { x: number; y: number } | undefined {
+export function valuesAt(
+  el: HTMLElement,
+  clientX: number,
+  clientY: number,
+  maps?: BreakMaps,
+): { x: number; y: number } | undefined {
   const p = plotPixel(el, clientX, clientY);
-  return p && valuesOf(el, p);
+  return p && valuesOf(el, p, maps);
 }
 
 /** The name of the text under `target` that Plotly moves itself: "legend" for the legend or

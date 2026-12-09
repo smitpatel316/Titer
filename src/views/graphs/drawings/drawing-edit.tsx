@@ -8,7 +8,7 @@ import { HandleDot, PickedBox } from "../../../ui/picked";
 import * as React from "react";
 import type { Drawing } from "../../../store/types";
 import { trackPointer } from "../../../ui/pointer";
-import { loadPlotly, pixelOf, plotPixel, textBox, textUnder, valuesOf, type PlotElement } from "../plotly";
+import { loadPlotly, pixelOf, plotPixel, textBox, textUnder, valuesOf, type BreakMaps, type PlotElement } from "../plotly";
 import {
   drawingAt,
   drawingName,
@@ -43,6 +43,9 @@ interface Props {
   sizes: Record<number, Size>;
   /** A px of the screen, in px of the plot (the view's zoom): the outline keeps its size on screen. */
   scale: number;
+  /** The broken axes' display maps, as the plot last drew them — a ref, read at event time,
+   *  so a drag converts through the break that is actually drawn, not the one rendered with. */
+  breaks?: React.RefObject<BreakMaps>;
 }
 
 /** A text's width and height, in px. */
@@ -73,6 +76,7 @@ export function useDrawingEdit({
   fontSize,
   sizes,
   scale,
+  breaks,
 }: Props) {
   // The drawing as the drag has it so far (none outside a drag).
   const [draft, setDraft] = React.useState<{ k: number; d: Drawing } | null>(null);
@@ -80,7 +84,7 @@ export function useDrawingEdit({
   const press = (e: React.MouseEvent): boolean => {
     const start = el && plotPixel(el, e.clientX, e.clientY);
     if (!el || !start) return false;
-    const toPx = (x: number, y: number) => pixelOf(el, x, y);
+    const toPx = (x: number, y: number) => pixelOf(el, x, y, breaks?.current);
     // A handle of the drawing picked first, then any drawing.
     const picked = chosen === null ? undefined : drawings[chosen];
     const handle =
@@ -108,7 +112,7 @@ export function useDrawingEdit({
    *  it as it goes; a press that never went `DRAG` px is a click, which picks it. */
   const drag = (el: PlotElement, k: number, start: Px, handle: Handle | undefined) => {
     const from = drawings[k];
-    const toPx = (x: number, y: number) => pixelOf(el, x, y);
+    const toPx = (x: number, y: number) => pixelOf(el, x, y, breaks?.current);
     let now = from;
     let dragging = false;
     let frame = 0;
@@ -118,8 +122,8 @@ export function useDrawingEdit({
       dragging ||= Math.hypot(p.x - start.x, p.y - start.y) > DRAG;
       if (!dragging) return;
       now = handle
-        ? resized(from, handle, valuesOf(el, p))
-        : moved(from, p.x - start.x, p.y - start.y, toPx, (q) => valuesOf(el, q));
+        ? resized(from, handle, valuesOf(el, p, breaks?.current))
+        : moved(from, p.x - start.x, p.y - start.y, toPx, (q) => valuesOf(el, q, breaks?.current));
       setDraft({ k, d: now });
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(
@@ -141,8 +145,8 @@ export function useDrawingEdit({
       drawings[chosen],
       dx,
       dy,
-      (x, y) => pixelOf(el, x, y),
-      (q) => valuesOf(el, q),
+      (x, y) => pixelOf(el, x, y, breaks?.current),
+      (q) => valuesOf(el, q, breaks?.current),
     );
     commit(drawings.map((d, i) => (i === chosen ? by : d)));
     return true;
@@ -150,19 +154,19 @@ export function useDrawingEdit({
 
   const k = draft?.k ?? chosen;
   const d = draft?.d ?? (k === null ? undefined : drawings[k]);
-  const overlay = el && d && k !== null ? <Outline el={el} d={d} size={sizes[k]} scale={scale} /> : null;
+  const overlay = el && d && k !== null ? <Outline el={el} d={d} size={sizes[k]} scale={scale} breaks={breaks?.current} /> : null;
   return { press, nudge, overlay };
 }
 
 /** The picked drawing's outline in the accent color, and its handles: a line's ends, a
  *  shape's corners; a text's box, at its place (`size`: as Plotly drew it). In px of the
  *  plot area. */
-function Outline({ el, d, size = [0, 0], scale }: { el: PlotElement; d: Drawing; size?: Size; scale: number }) {
-  const handles = handlesOf(d).map((h) => pixelOf(el, d[h[0]]!, d[h[1]]!));
+function Outline({ el, d, size = [0, 0], scale, breaks }: { el: PlotElement; d: Drawing; size?: Size; scale: number; breaks?: BreakMaps }) {
+  const handles = handlesOf(d).map((h) => pixelOf(el, d[h[0]]!, d[h[1]]!, breaks));
   const line = d.kind === "line" || d.kind === "arrow";
   let box: [number, number, number, number];
   if (d.kind === "text") {
-    const c = pixelOf(el, d.x0, d.y0);
+    const c = pixelOf(el, d.x0, d.y0, breaks);
     const [w, h] = [size[0] / 2, size[1] / 2];
     box = [c.x - w, c.y - h, c.x + w, c.y + h];
   } else {

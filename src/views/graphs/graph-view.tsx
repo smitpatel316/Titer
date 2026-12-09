@@ -48,7 +48,7 @@ import { FormatPanel } from "./format-panel";
 import { copyGraphImage, drawSizeAtWidth, saveGraphImage, sendGraphToOffice } from "./graph-export";
 import { officeEmbedData } from "../../store/mcp-export";
 import { addNote, applyDateAxis, applyNumberFormats, fitLabels, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, pointsOverAxes, refLineParts, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps, withTitle } from "./plot-helpers";
-import { applyAxisBreaks } from "./axis-breaks";
+import { applyAxisBreaks, type AxisBreakDisplays } from "./axis-breaks";
 import { addLogisticCurve as addAnalysisLogisticCurve } from "./fitted-curve";
 import { useStartAnalysis } from "../analyses/use-analysis-launcher";
 import {
@@ -442,6 +442,11 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // Which axes, as drawn, are on a log scale (horizontal bars draw their y keys across).
   const logKeys = { x: scaled.x && options.xScale !== "linear", y: scaled.y && options.yScale !== "linear" };
   const logDrawn = horizontal ? { x: logKeys.y, y: logKeys.x } : logKeys;
+  // The broken axes' display maps, as the plot last drew them: the plot
+  // effect fills this as it applies the breaks, and the pointer handlers
+  // (text placement, drawing edits, bracket drags, draw tools) read it
+  // to convert display places back to data. Empty while no break drew.
+  const breaksRef = React.useRef<AxisBreakDisplays>({});
   // Drawings picked, moved and resized with the pointer in hand.
   const edit = useDrawingEdit({
     el: plotEl,
@@ -454,6 +459,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
     fontSize: options.fontSize,
     sizes,
     scale: 1 / zoom,
+    breaks: breaksRef,
   });
   // What a graph can't draw, said in its Format panel: values at or under 0 on a log axis
   // (X: only a numeric one, an XY table's first column or the rows' values), a volcano's P
@@ -585,7 +591,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
     onPlotMove.current = (moved, names) => {
       if (Array.isArray(moved.shapes)) {
         const shape = moved.shapes.at(-1) as { type?: string; x0?: number; y0?: number; x1?: number; y1?: number } | undefined;
-        const drawing = shape && drawingOf(tool, shape);
+        const drawing = shape && drawingOf(tool, shape, breaksRef.current);
         if (drawing) set({ drawings: [...drawings, drawing] });
         setTool("select");
         return;
@@ -1124,8 +1130,11 @@ export function GraphView({ node }: { node: ProjectNode }) {
       // the traces, brackets, curves, reference lines and drawings all
       // remap together (the selection ring below reads the remapped data).
       // `buildOptions` carries the info-constant hooks resolved, as the
-      // number formats above do.
-      applyAxisBreaks(fig, buildOptions, !!horizontal);
+      // number formats above do. The returned display maps are kept for
+      // the pointer handlers: without them a click would store a display
+      // coordinate as data. Keyed by physical axis — a horizontal graph's
+      // swap is already in them (physical X carries the logical Y break).
+      breaksRef.current = applyAxisBreaks(fig, buildOptions, !!horizontal).displays;
       const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent");
       const ring = selectionRing(fig.data, selected, accent);
       // A graph of individual points picks them by dragging a rectangle, always: Plotly's
@@ -1217,6 +1226,8 @@ export function GraphView({ node }: { node: ProjectNode }) {
     if (hasData) return;
     const el = plottedRef.current;
     plottedRef.current = null;
+    // No plot drawn: no break maps either, so a later plot never inherits a stale one.
+    breaksRef.current = {};
     if (el) void loadPlotly().then((Plotly) => Plotly.purge(el));
   }, [hasData]);
   React.useEffect(
@@ -1542,8 +1553,12 @@ export function GraphView({ node }: { node: ProjectNode }) {
                         const bracket = plotEl && bracketAt(plotEl, e.clientX, e.clientY);
                         if (bracket) {
                           const shifts = options.sigShifts ?? {};
-                          dragBracket(plotEl, e, bracket, (d) =>
-                            set({ sigShifts: { ...shifts, [bracket]: placed((shifts[bracket] ?? 0) + d) } }),
+                          dragBracket(
+                            plotEl,
+                            e,
+                            bracket,
+                            (d) => set({ sigShifts: { ...shifts, [bracket]: placed((shifts[bracket] ?? 0) + d) } }),
+                            breaksRef.current.y?.inverse,
                           );
                           taken.current = true;
                           e.preventDefault();
@@ -1603,7 +1618,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
                         // With the text tool, a click places a text there, picked, its words to
                         // be typed; with the pointer, a click on nothing clears the points and
                         // the drawing picked.
-                        const at = tool === "text" && plotEl && valuesAt(plotEl, e.clientX, e.clientY);
+                        const at = tool === "text" && plotEl && valuesAt(plotEl, e.clientX, e.clientY, breaksRef.current);
                         if (at) {
                           set({ drawings: [...drawings, newText(at.x, at.y)] });
                           setChosen(drawings.length);
