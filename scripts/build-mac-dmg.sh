@@ -95,6 +95,13 @@ for TARGET in $TARGETS; do
     # so the next run (and the source folder) stays tidy.
     find "$BUNDLE" -name 'rw.*.dmg' -delete || true
     [ -f "$BUNDLE/dmg/$DMG_NAME" ] || { echo "ERROR: no DMG produced for $TARGET" >&2; exit 1; }
+    # B-43: the manual path used to stop at existence — a corrupt/truncated
+    # DMG from a failed bundle_dmg.sh run (its failure is swallowed by
+    # `|| true` above) passed as this run's build. Verify integrity and
+    # freshness on this path too, exactly like the Tauri-success branch.
+    [ "$BUNDLE/dmg/$DMG_NAME" -nt "$STAMP" ] || { echo "ERROR: manual DMG $DMG_NAME is stale (older than this build's start) — refusing to accept it" >&2; rm -f "$STAMP"; exit 1; }
+    echo "=== $TARGET: verifying manual DMG $DMG_NAME ==="
+    hdiutil verify "$BUNDLE/dmg/$DMG_NAME"
   fi
   # License audit (2026-11-10): every distributed copy must carry the GPL
   # text. Tauri's bundle.resources copies LICENSE + THIRD-PARTY-NOTICES.md

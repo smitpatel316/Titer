@@ -52,11 +52,22 @@ HOST_TRIPLE="$(rustc --print host-tuple)"
 [ -f "src-tauri/binaries/titer-stdio-bridge-$HOST_TRIPLE" ] || { echo "ERROR: stdio-bridge for $HOST_TRIPLE not staged" >&2; exit 1; }
 ls -lh "src-tauri/binaries/titer-stdio-bridge-$HOST_TRIPLE"
 
+# Freshness stamp (B-8, same guard as build-mac-dmg.sh): record the build
+# start and only trust an AppImage newer than it. A failed tauri build used
+# to fall through to `ls -t` and copy out a previous run's stale AppImage
+# as this run's artifact, exiting 0.
+STAMP="$(mktemp /tmp/titer-appimage-start.XXXXXX)"
 echo "=== tauri build --bundles appimage ==="
-npx tauri build --bundles appimage || true
+TAURI_EXIT=0
+npx tauri build --bundles appimage || TAURI_EXIT=$?
 
 BUNDLE_DIR="$ROOT/src-tauri/target/release/bundle/appimage"
 BUILT="$(ls -t "$BUNDLE_DIR"/*.AppImage 2>/dev/null | head -1 || true)"
+if [ -n "$BUILT" ] && [ ! "$BUILT" -nt "$STAMP" ]; then
+  echo "=== ignoring stale AppImage $BUILT (older than this build's start) ==="
+  rm -f "$BUILT"
+  BUILT=""
+fi
 if [ -z "$BUILT" ]; then
   echo "=== tauri bundling produced no AppImage — manual linuxdeploy fallback ==="
   APPDIR="$(ls -d "$BUNDLE_DIR"/*.AppDir 2>/dev/null | head -1 || true)"
@@ -66,6 +77,13 @@ if [ -z "$BUILT" ]; then
   BUILT="$(ls -t "$BUNDLE_DIR"/*.AppImage 2>/dev/null | head -1 || true)"
   [ -n "$BUILT" ] || { echo "ERROR: manual linuxdeploy produced no AppImage" >&2; exit 1; }
 fi
+
+# Never accept a stale AppImage (B-8): whichever path produced it, it must
+# be newer than this run's build start. (The fallback above only runs when
+# no fresh AppImage exists, and linuxdeploy just wrote its output, so a
+# stale pick here means the fallback silently produced nothing new.)
+[ "$BUILT" -nt "$STAMP" ] || { echo "ERROR: AppImage $BUILT is stale (older than this build's start; tauri exit $TAURI_EXIT) — refusing to stage it" >&2; rm -f "$STAMP"; exit 1; }
+rm -f "$STAMP"
 
 echo "=== AppImage: $BUILT ==="
 ls -lh "$BUILT"

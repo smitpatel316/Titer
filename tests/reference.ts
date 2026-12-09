@@ -50,10 +50,16 @@ import { sampleProject } from "./sample-project";
 // package installs from the BUNDLED repo (webr-repo/, served on localhost),
 // never the CDN — on Hatch the WASM side cannot reach the internet at all,
 // so the bundled path is the only one provable here, and it is the shipping
-// path. If webr-repo/ was not built yet, the Cox cases are skipped (never
-// silently passed): run scripts/build-webr-repo.sh first.
+// path. If webr-repo/ was not built yet, the Cox and mixed-effects cases
+// cannot run and the run FAILS (B-37: they used to be dropped from both
+// sides and the suite exited 0, so two analysis families were unverified
+// yet green): run scripts/build-webr-repo.sh first. The only skip is the
+// explicit opt-in TITER_ALLOW_MISSING_WEBR_REPO=1, labelled in the output.
 const REPO_DIR = fileURLToPath(new URL("../webr-repo/", import.meta.url));
 const repoReady = existsSync(`${REPO_DIR}MANIFEST.json`);
+// B-37: a missing bundled repo must not read as coverage. Unless the
+// caller explicitly opts into a labelled skip, the final verdict is 1.
+const missingRepoFail = !repoReady && process.env.TITER_ALLOW_MISSING_WEBR_REPO !== "1";
 if (repoReady) {
   const repoServer = createServer((req, res) => {
     const path = decodeURIComponent(req.url!.split("?")[0]).replace(/^\/+/, "");
@@ -71,7 +77,11 @@ if (repoReady) {
     allowCdnFallback: false,
   });
 } else {
-  console.log("⚠ webr-repo/ is not built — Cox cases skipped. Run scripts/build-webr-repo.sh, then re-run npm test.");
+  console.log(
+    missingRepoFail
+      ? "✗ webr-repo/ is not built — Cox and mixed-effects cases DID NOT RUN and this run will FAIL (B-37). Run scripts/build-webr-repo.sh, then re-run npm test."
+      : "SKIP (explicit TITER_ALLOW_MISSING_WEBR_REPO=1) webr-repo/ is not built — Cox and mixed-effects cases skipped. Run scripts/build-webr-repo.sh, then re-run npm test.",
+  );
 }
 
 // ── Tables ───────────────────────────────────────────────────────────────
@@ -11306,6 +11316,14 @@ const broken = await sampleFailures();
 for (const d of disagree) console.log(`✗ Engines disagree. ${d}`);
 for (const b of broken) console.log(`✗ Sample project. ${b}`);
 if (process.argv.includes("--update")) {
+  if (missingRepoFail) {
+    // B-37: refuse to rewrite reference.json from a run that never
+    // exercised the Cox/mixed-effects cases — the update would silently
+    // drop their pins.
+    console.error("✗ FAIL --update refused: webr-repo/ is not built, so Cox and mixed-effects results are missing. Run scripts/build-webr-repo.sh first.");
+    process.exitCode = 1;
+    process.exit();
+  }
   writeFileSync(file, JSON.stringify(actual, null, 1) + "\n");
   console.log(`Reference updated: ${Object.keys(actual).length} results.`);
 } else {
@@ -11325,6 +11343,11 @@ if (process.argv.includes("--update")) {
   console.log(
     changed.length ? `${changed.length} of ${keys.size} results changed.` : `All ${keys.size} results match.`,
   );
-  process.exitCode = changed.length || disagree.length || broken.length ? 1 : 0;
+  if (missingRepoFail) {
+    console.error(
+      "✗ FAIL Cox and mixed-effects cases did not run (webr-repo/ absent) — this result does NOT cover them (B-37). Run scripts/build-webr-repo.sh, then re-run npm test.",
+    );
+  }
+  process.exitCode = changed.length || disagree.length || broken.length || missingRepoFail ? 1 : 0;
 }
 process.exit();

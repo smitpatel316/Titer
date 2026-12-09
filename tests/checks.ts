@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as vm from "node:vm";
-import { cancelActiveEvals, connectR, disconnectR, EvalCancelledError, ensurePackages, evalNamedVector, getEngineBootStatus, onEngineBootStatus, packageDiagnostics, packageStatus, resetR, setPackageRepo, startR, type EngineBootStatus, type RVector } from "../src/stats/webr";
+import { BUNDLED_REPO_URL, cancelActiveEvals, connectR, disconnectR, EvalCancelledError, ensurePackages, evalNamedVector, getEngineBootStatus, onEngineBootStatus, packageDiagnostics, packageStatus, resetR, setPackageRepo, startR, type EngineBootStatus, type RVector } from "../src/stats/webr";
 import {
   createEvalQueue,
   getRQueueSnapshot,
@@ -71468,7 +71468,14 @@ if (existsSync(`${REPO_DIR}MANIFEST.json`)) {
     allowCdnFallback: false,
   });
 } else {
-  console.log("⚠ webr-repo/ is not built — package-dependent checks will use the CDN. Run scripts/build-webr-repo.sh, then re-run npm test.");
+  // B-1 fold-in: never silently fall back to the unpinned CDN when the
+  // bundled repo is absent (the old line announced a CDN run and 38
+  // package-dependent checks then failed or drifted against whatever
+  // repo.r-wasm.org served that day). Point installs at the bundled
+  // path with the CDN fallback OFF, so a missing webr-repo/ fails
+  // loudly at install time instead of passing against the wrong packages.
+  setPackageRepo(BUNDLED_REPO_URL, { allowCdnFallback: false });
+  console.log("⚠ webr-repo/ is not built — CDN fallback DISABLED (B-1): package-dependent checks will FAIL until you run scripts/build-webr-repo.sh, then re-run npm test.");
 }
 await startR(fileURLToPath(new URL("../node_modules/webr/dist/", import.meta.url)));
 
@@ -76257,8 +76264,26 @@ check("seq188 battery: APPLICABLE matches the analyses the app offers per table"
 let failed = 0;
 // CHECK=<substring> runs only the matching checks (e.g. CHECK=FL-rebrand
 // for the rebrand regression check alone, without the full suite).
+// B-72: a filtered run must not read as a full-suite pass. `npm test`
+// chains this file with &&, so a stray CHECK in the environment used to
+// turn the whole test command into a subset run that exited 0. A filter
+// now prints a loud banner and exits non-zero (including a filter that
+// matches zero checks) unless the caller explicitly opts in with
+// TITER_ALLOW_CHECK_FILTER=1 for a labelled iteration run.
 const only = process.env.CHECK;
+const filterAllowed = process.env.TITER_ALLOW_CHECK_FILTER === "1";
 const selected = only ? checks.filter(([name]) => name.includes(only)) : checks;
+if (only) {
+  console.log(
+    filterAllowed
+      ? `SKIP-LABEL (explicit TITER_ALLOW_CHECK_FILTER=1) CHECK=${JSON.stringify(only)} subset run: ${selected.length} of ${checks.length} checks selected — this is NOT a full-suite pass.`
+      : `⚠ FILTERED RUN CHECK=${JSON.stringify(only)}: ${selected.length} of ${checks.length} checks selected — this subset run will exit non-zero and must never stand in for npm test (B-72). Unset CHECK for a full run, or set TITER_ALLOW_CHECK_FILTER=1 for a labelled iteration run.`,
+  );
+  if (selected.length === 0) {
+    failed++;
+    console.log(`✗ CHECK=${JSON.stringify(only)} matched zero checks — refusing to pass vacuously (B-72).`);
+  }
+}
 for (const [name, fn] of selected) {
   try {
     await fn();
@@ -76268,6 +76293,10 @@ for (const [name, fn] of selected) {
   }
 }
 console.log(failed ? `${failed} of ${selected.length} checks failed.` : `All ${selected.length} checks pass.`);
+if (only && !filterAllowed) {
+  console.log("✗ Filtered (CHECK=...) run — subset result, NOT a full-suite pass; exiting non-zero (B-72).");
+  failed++;
+}
 process.exitCode = failed ? 1 : 0;
 // Shut down the repo server and exit explicitly (same as reference.ts /
 // packages.ts): otherwise the listening server + webR workers keep the

@@ -286,13 +286,20 @@ def verify_stored(token, key, size, sha=None):
 
 
 def get_current_manifest(manifest_key):
+    """Return the live manifest, or None only when it does not exist yet
+    (HTTP 404 — a first publish). Any other failure raises (B-18): the
+    caller used to treat a transient GET/parse failure as "no manifest"
+    and reset build/minVersion/minBuild to defaults, publishing a build
+    number LOWER than clients already updated to. Abort instead."""
     st, body = http("GET", f"{CHANNEL_BASE}/{manifest_key}", timeout=30)
-    if st != 200:
+    if st == 404:
         return None
+    if st != 200:
+        raise RuntimeError(f"GET {manifest_key}: HTTP {st} {body[:200]!r}")
     try:
         return json.loads(body)
-    except Exception:
-        return None
+    except Exception as e:
+        raise RuntimeError(f"GET {manifest_key}: unparseable manifest ({e})") from e
 
 
 def main():
@@ -347,7 +354,13 @@ def main():
                       "size": size, "sha256": sha256_file(path)})
 
     # --- manifest (built before uploading; written LAST) ---
-    current = get_current_manifest(manifest_key)
+    try:
+        current = get_current_manifest(manifest_key)
+    except RuntimeError as e:
+        # B-18: abort BEFORE anything is uploaded rather than publish a
+        # manifest whose build/minVersion reset to defaults.
+        print(f"ERROR: could not read the current manifest — aborting before upload: {e}")
+        return 2
     prev_startup = (current or {}).get("startup") or {}
     prev_plats = prev_startup.get("platforms") or {}
     if args.staging:
