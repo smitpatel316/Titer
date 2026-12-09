@@ -7,13 +7,13 @@
 // squares, like the two/three-way ANOVAs: sum-to-zero contrasts + drop1 over
 // the full scope, with each term's F/Df/P/SS pulled out by matching drop1's row
 // names (never by assumed row index). Post-hoc Tukey/Bonferroni on one chosen
-// term reuses the pooled-MSE + ptukey technique from the three-way ANOVA's
+// term reuses the pooled-MSE + ptk technique from the three-way ANOVA's
 // runPosthoc (q = sqrt(2)*|t|, t from the pooled-MSE two-sample statistic).
 // No TukeyHSD call.
 import type { AnalysisOutcome, ComparisonRow, MultifactorAnovaParams } from "../types";
 import { MULTIFACTOR_MAX_FACTORS } from "../types";
 import { orderLevels, type Column } from "../../lib/dataset";
-import { ciRows, dataGroups, describe, missingColumn, pairIndices, pRow, R_EFFECT_CI, rStr, rVec } from "../column/base";
+import { ciRows, dataGroups, describe, missingColumn, pairIndices, pRow, R_EFFECT_CI, R_PTUKEY, rStr, rVec } from "../column/base";
 import { labelPredictorError } from "./predictors";
 import { evalNamedVector } from "../webr";
 import { mean, sd } from "../../lib/summary";
@@ -123,7 +123,7 @@ async function runPosthoc(
   const m = pairs.length;
   const rCode =
     method === "tukey"
-      ? `c(${pairs.map((c, k) => `p${k}=1-ptukey(${Math.abs(c.t) * Math.SQRT2},${nmeans},${dfResid})`).join(",")})`
+      ? `${R_PTUKEY};c(${pairs.map((c, k) => `p${k}=ptk(${Math.abs(c.t) * Math.SQRT2},${nmeans},${dfResid})`).join(",")})`
       : `c(${pairs.map((c, k) => `p${k}=pmin(1,${m}*2*pt(${-Math.abs(c.t)},${dfResid}))`).join(",")})`;
   const v = await evalNamedVector(rCode);
   return pairs.map((c, k) => ({ group1: c.label1, group2: c.label2, diff: c.diff, p: v[`p${k}`] ?? null }));

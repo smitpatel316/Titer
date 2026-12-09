@@ -764,8 +764,9 @@ export const R_HEDGES = "J<-function(df)if(df<2)NA else exp(lgamma(df/2)-lgamma(
  *  effectsize::F_to_eta2(15, df = 1, df_error = 60): 90% CI [0.067, 0.336]
  *  vs the package's published [0.07, 0.34]. NA on failure, never an error. */
 export const R_EFFECT_CI = `
-tci<-function(t,df){if(!is.finite(t))return(c(NA,NA));c(tryCatch(uniroot(function(n)pt(t,df,n)-0.975,c(-200,200),tol=1e-8)$root,error=function(e)NA),tryCatch(uniroot(function(n)pt(t,df,n)-0.025,c(-200,200),tol=1e-8)$root,error=function(e)NA))}
-tci1<-function(t,df,side){if(!is.finite(t))return(c(NA,NA));if(side=="greater")c(tryCatch(uniroot(function(n)pt(t,df,n)-0.95,c(-200,200),tol=1e-8)$root,error=function(e)NA),NA)else c(NA,tryCatch(uniroot(function(n)pt(t,df,n)-0.05,c(-200,200),tol=1e-8)$root,error=function(e)NA))}
+troot<-function(t,df,p){g<-function(n)pt(t,df,n)-p;b<-10;lo<-t-b;hi<-t+b;while((g(lo)<0||g(hi)>0)&&is.finite(lo)&&is.finite(hi)){b<-b*2;lo<-t-b;hi<-t+b;if(b>1e12)return(NA)};tryCatch(uniroot(g,c(lo,hi),tol=1e-8)$root,error=function(e)NA)}
+tci<-function(t,df){if(!is.finite(t))return(c(NA,NA));c(troot(t,df,0.975),troot(t,df,0.025))}
+tci1<-function(t,df,side){if(!is.finite(t))return(c(NA,NA));if(side=="greater")c(troot(t,df,0.95),NA)else c(NA,troot(t,df,0.05))}
 fci<-function(F,d1,d2){if(!is.finite(F))return(c(NA,NA));g<-function(n,p)pf(F,d1,d2,n)-p;hi<-if(g(0,0.025)<0)0 else{b<-10;while(g(b,0.025)>0)b<-b*2;tryCatch(uniroot(function(n)g(n,0.025),c(0,b),tol=1e-8)$root,error=function(e)NA)};lo<-if(g(0,0.975)<0)0 else{b<-10;while(g(b,0.975)>0)b<-b*2;tryCatch(uniroot(function(n)g(n,0.975),c(0,b),tol=1e-8)$root,error=function(e)NA)};c(lo,hi)}
 xci<-function(x,df){if(!is.finite(x))return(c(NA,NA));g<-function(n,p)pchisq(x,df,n)-p;hi<-if(g(0,0.025)<0)0 else{b<-10;while(g(b,0.025)>0)b<-b*2;tryCatch(uniroot(function(n)g(n,0.025),c(0,b),tol=1e-8)$root,error=function(e)NA)};lo<-if(g(0,0.975)<0)0 else{b<-10;while(g(b,0.975)>0)b<-b*2;tryCatch(uniroot(function(n)g(n,0.975),c(0,b),tol=1e-8)$root,error=function(e)NA)};c(lo,hi)}
 etaCI<-function(F,d1,d2,N){e<-fci(F,d1,d2);e/(e+N)}`;

@@ -58,7 +58,7 @@ const familyPairs = (count: number, control?: number): [number, number][] =>
  *  step-down and FDR adjustments run afterwards, in TypeScript). */
 const pExpr = (method: ThreeWayMethod, t: string, means: number, df: string, m: number, l?: string) =>
   method === "tukey"
-    ? `1-ptukey(${t}*sqrt(2),${means},${df})`
+    ? `ptk(${t}*sqrt(2),${means},${df})`
     : method === "dunnett"
       ? `dun(${t},${l},${df})`
       : method === "games-howell"
