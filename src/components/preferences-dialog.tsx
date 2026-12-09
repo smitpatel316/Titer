@@ -31,6 +31,7 @@ import { loadCategoryAutocomplete, saveCategoryAutocomplete } from "../lib/categ
 import { isFlowEnabled, setFlowEnabled, subscribeFlowEnabled } from "../flow/feature-flag";
 import {
   loadAutoCreateInfo,
+  loadAutoUpdateCheck,
   loadAutocompleteTitles,
   loadClipboardOptions,
   loadDefaultFont,
@@ -44,6 +45,7 @@ import {
   loadPValueFormat,
   loadZoomResetOnSwitch,
   saveAutoCreateInfo,
+  saveAutoUpdateCheck,
   saveAutocompleteTitles,
   saveClipboardOptions,
   saveDefaultFont,
@@ -105,6 +107,7 @@ export function PreferencesDialog() {
   const section = open ? (selector.section ?? "general") : "general";
 
   const [autosave, setAutosave] = React.useState(isAutosaveEnabled);
+  const [autoUpdateCheck, setAutoUpdateCheck] = React.useState(loadAutoUpdateCheck);
   const [zoomResetOnSwitch, setZoomResetOnSwitch] = React.useState(loadZoomResetOnSwitch);
   const [theme, setThemeState] = React.useState<Theme>(loadTheme);
   const [print, setPrint] = React.useState<PrintSettings>(loadPrintSettings);
@@ -138,6 +141,7 @@ export function PreferencesDialog() {
   React.useEffect(() => {
     if (!open) return;
     setAutosave(isAutosaveEnabled());
+    setAutoUpdateCheck(loadAutoUpdateCheck());
     setZoomResetOnSwitch(loadZoomResetOnSwitch());
     setThemeState(loadTheme());
     setPrint(loadPrintSettings());
@@ -300,6 +304,20 @@ export function PreferencesDialog() {
               {autosave
                 ? `Saves ${AUTOSAVE_DEBOUNCE_MS / 1000} seconds after you stop editing.`
                 : "Off — remember to save (⌘S) or your changes are lost when the window closes."}
+            </p>
+            <label className="flex items-center justify-between gap-4 text-regular">
+              Check for updates automatically
+              <Checkbox
+                checked={autoUpdateCheck}
+                onChange={(v) => {
+                  setAutoUpdateCheck(v);
+                  saveAutoUpdateCheck(v);
+                }}
+              />
+            </label>
+            <p className="text-small text-secondary">
+              On — Titer quietly checks once a day whether a newer version is out. Off — no automatic check and no
+              network request; Check for Updates… in the Titer menu still works whenever you ask.
             </p>
             <label className="flex items-center justify-between gap-4 text-regular">
               Create an Info sheet with each new data table

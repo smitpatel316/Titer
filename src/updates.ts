@@ -34,6 +34,7 @@ import {
 import { decideUpdate, fetchChannelManifest, isMacOs, lastChannelFetchError, lastChannelManifestWasCached, latestManifestVersion, type ChannelManifest } from "./lib/channel";
 import { isNewer, latestVersion } from "./lib/version";
 import { readStored, writeStored } from "./lib/stored";
+import { loadAutoUpdateCheck } from "./lib/preferences";
 
 const CHECKED_KEY = "titer.updatesCheckedAt";
 /** The version the last completed check already surfaced: the version it
@@ -288,6 +289,10 @@ export async function checkForUpdatesDaily(
   runCheck: () => Promise<boolean> = () => checkForUpdates(true),
   fetchManifest: () => Promise<ChannelManifest | null> = fetchChannelManifest,
 ) {
+  // Opt-out (Preferences ▸ General): no automatic check, no fetch at
+  // all — not even the version-aware manifest probe below. A manual
+  // Check for Updates… calls checkForUpdates directly and still runs.
+  if (!loadAutoUpdateCheck()) return;
   if (isNative && !(await firstLaunchCheck())) return;
   const last = readStored(CHECKED_KEY, (at) => (typeof at === "number" ? at : undefined)) ?? 0;
   if (Date.now() - last < DAY) {

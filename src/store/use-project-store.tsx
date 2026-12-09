@@ -629,6 +629,14 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
     case "rename": {
       const node = state.nodes[action.id];
       if (!node || node.name === action.name) return state;
+      // No duplicate sibling names (as renameColumn refuses a duplicate
+      // column name): two tables sharing a name would collide in the
+      // qualified series names their graphs use. Imported duplicates
+      // are untouched — this only refuses a rename into one.
+      const siblingTaken = Object.values(state.nodes).some(
+        (n) => n.id !== action.id && (n.parentId ?? null) === (node.parentId ?? null) && n.name === action.name,
+      );
+      if (siblingTaken) return state;
       const nodes = { ...state.nodes, [action.id]: { ...node, name: action.name } };
       if (node.type === "table") {
         // A source table's name is baked into the qualified series names
