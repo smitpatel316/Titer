@@ -1134,7 +1134,10 @@ export function ImportDialog({
           </div>
           <div className="flex gap-2">
             <Button onClick={onCancel}>Cancel</Button>
-            <Button variant="accent" onClick={confirm}>
+            {/* Sweep 105: with an unparseable file the button used to stay
+                enabled and silently do nothing (confirm() returns early
+                on parseError) — disable it so the dead click is gone. */}
+            <Button variant="accent" onClick={confirm} disabled={!!parseError}>
               Import
             </Button>
           </div>
