@@ -247,16 +247,32 @@ fn opening_for(path: &str) -> Opening {
 }
 
 /// B-21: the identity key for already-open dedupe — the canonical path
-/// (symlinks resolved) case-folded, so the same file reached through a
-/// symlink or a case variant (`/link/x.hlx` vs `~/x.hlx` on
-/// case-insensitive APFS) is recognised as one file, not opened twice.
+/// (symlinks resolved), case-folded only on case-insensitive filesystems
+/// (macOS APFS, Windows NTFS), so the same file reached through a
+/// symlink or a case variant (`/link/x.hlx` vs `~/x.hlx`) is recognised
+/// as one file, not opened twice. On Linux the fold is skipped: the
+/// filesystem is case-sensitive, so folding would merge distinct files
+/// that differ only by case (`Results.hlx` vs `results.hlx`) and the
+/// second could never be opened while the first is.
 /// A path that cannot be canonicalized (gone since) falls back to its
-/// case-folded spelling.
+/// (folded, where applicable) spelling.
 fn project_path_key(path: &str) -> String {
     match fs::canonicalize(path) {
-        Ok(canonical) => canonical.to_string_lossy().to_lowercase(),
-        Err(_) => path.to_lowercase(),
+        Ok(canonical) => fold_path_key(canonical.to_string_lossy().into_owned()),
+        Err(_) => fold_path_key(path.to_string()),
     }
+}
+
+/// Case-fold a project identity key only where the filesystem is
+/// case-insensitive; on Linux the spelling is kept as-is (sweep 105).
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn fold_path_key(key: String) -> String {
+    key.to_lowercase()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn fold_path_key(key: String) -> String {
+    key
 }
 
 /// Opens `opening` in the window `into` if that one is blank, in a new tab of
@@ -3626,6 +3642,25 @@ mod tests {
         let link = dir.join("link.hlx");
         std::os::unix::fs::symlink(&target, &link).expect("symlink");
         assert_eq!(project_path_key(&link.to_string_lossy()), project_path_key(&target.to_string_lossy()));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // Sweep 105: on a case-sensitive filesystem (Linux) two files that
+    // differ only by case are distinct projects — the key must not fold
+    // them together. (On macOS/Windows the fold is correct and this
+    // spelling pair is one file, so the test is Linux-only.)
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[test]
+    fn project_path_key_keeps_case_variants_distinct_on_linux() {
+        let dir = move_scratch_dir("path-key-case");
+        let upper = dir.join("Results.HLX");
+        let lower = dir.join("results.hlx");
+        fs::write(&upper, b"{}").expect("fixture");
+        fs::write(&lower, b"{}").expect("fixture");
+        assert_ne!(
+            project_path_key(&upper.to_string_lossy()),
+            project_path_key(&lower.to_string_lossy())
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
