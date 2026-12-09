@@ -25,9 +25,33 @@ func usageError(_ message: String) -> Never {
 let args = CommandLine.arguments
 guard args.count >= 2 else { usageError("missing fixture directory argument") }
 let fixture = URL(fileURLWithPath: args[1])
-let appConfig = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: "src-tauri/tauri.conf.json"))) as! [String: Any]
-let security = (appConfig["app"] as! [String: Any])["security"] as! [String: Any]
-let directives = security["csp"] as! [String: String]
+// The config lives at the repo root — resolve it from the script's own
+// location (qa/labforge-598/, two levels below the root), not from the
+// process working directory, so the probe runs from anywhere.
+let scriptDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().standardizedFileURL
+let configURL = scriptDir
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .appendingPathComponent("src-tauri/tauri.conf.json")
+let appConfig: [String: Any]
+do {
+    let configData = try Data(contentsOf: configURL)
+    guard let parsed = try JSONSerialization.jsonObject(with: configData) as? [String: Any] else {
+        usageError("\(configURL.path) is not a JSON object")
+    }
+    appConfig = parsed
+} catch {
+    usageError("cannot read \(configURL.path): \(error)")
+}
+guard let app = appConfig["app"] as? [String: Any] else {
+    usageError("\(configURL.path) has no \"app\" object")
+}
+guard let security = app["security"] as? [String: Any] else {
+    usageError("\(configURL.path) has no \"app.security\" object")
+}
+guard let directives = security["csp"] as? [String: String] else {
+    usageError("\(configURL.path) has no \"app.security.csp\" string map")
+}
 let mainCSP = directives.sorted(by: { $0.key < $1.key }).map { "\($0.key) \($0.value)" }.joined(separator: "; ")
 let mode = args.count > 2 ? args[2] : "header"
 guard mode == "header" || mode == "control" || mode == "hash" || mode == "modified" else {

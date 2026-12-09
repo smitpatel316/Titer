@@ -1794,6 +1794,14 @@ export async function tableToXlsx(
   // text — as a number it would lose its leading zero (export-164).
   const numericText = (cell: string): string | null => {
     const t = cell.trim();
+    // F7 (B-65 follow-up): with a comma decimal separator, "1,234" is
+    // ambiguous — the import side (`decimalCommaToPoint` in
+    // tabular-import.ts) reads it as a thousands group (1234), not the
+    // fraction 1.234. Do not coerce it to a number here either: the
+    // comma-to-point replace below would write the text cell as the
+    // number 1.234 in the .xlsx. A genuine decimal comma ("1,5" → 1.5)
+    // still converts — only a thousands-grouped form stays text.
+    if (separator === "," && /^[+-]?\d{1,3}(,\d{3})+$/.test(t)) return null;
     const dot = separator === "," ? t.replace(",", ".") : t;
     if (parseCell(dot) === null) return null;
     if (/^[+-]?0\d/.test(dot)) return null;
