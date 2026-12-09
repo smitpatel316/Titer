@@ -83,6 +83,12 @@ jobs:
           python3 -c "from lxml import etree; print('lxml', etree.LXML_VERSION, 'libxml2', etree.LIBXML_COMPILED_VERSION)"
           python3 tests/validate-pzfx.py tests/testdata/Prism8XMLSchema-stripped.xsd < tests/testdata/column.pzfx || echo "probe-validate rc=$?"
       - run: npm test
+        # CI-only (dispatch branch, never merged): the public Prism corpus
+        # lives on Hatch, not on GitHub runners. B-36 made a missing corpus
+        # FAIL instead of skipping green; take the test's own explicit
+        # labelled skip — parity was verified in the 2.0.33 gate on Hatch.
+        env:
+          TITER_ALLOW_MISSING_CORPUS: "1"
       # B-7: Rust regressions that still compile were invisible to the tag
       # check (this job was JS-only). cargo test fails the check job, which
       # the Mac/Linux builds need. Clippy runs without -D warnings: the
