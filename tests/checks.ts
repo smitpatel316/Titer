@@ -561,7 +561,8 @@ import {
   recoverySheetKeyAction,
 } from "../src/components/backup-recovery-dialog";
 import type { BackupEntry } from "../src/native";
-import { convertPrism } from "../src/lib/prism";
+import { convertPrism, readZipTextCapped } from "../src/lib/prism";
+import { parseCsv } from "../src/lib/prism-csv";
 import { parseCell } from "../src/lib/numeric";
 import { yieldToPaint } from "../src/lib/yield-to-paint";
 import { fitWidths, fitZoom } from "../src/store/use-layout";
@@ -709,8 +710,10 @@ import {
   type OfficeTarget,
 } from "../src/lib/office-export";
 import {
+  MAX_IMPORT_CHARS,
   MAX_IMPORT_COLUMNS,
   MAX_IMPORT_ROWS,
+  MAX_ZIP_ENTRY_BYTES,
   detectDelimiter,
   excelSerialToIso,
   importTabularFile,
@@ -718,6 +721,7 @@ import {
   mergeIntoTable,
   parseDelimited,
   parseXlsx,
+  readZipPartText,
   rowsToTable,
 } from "../src/lib/tabular-import";
 import {
@@ -55407,6 +55411,57 @@ check("script: ExportTable writes the current table, and ALL writes every table"
   );
 });
 
+// B-32: a cell a spreadsheet would run as a formula (=, @, or a non-numeric
+// +/− lead) is written with a leading apostrophe in CSV/TXT exports —
+// through both the table exporter and a prism-script ExportTable — while
+// a plain signed number stays a number.
+check("export B-32: formula-leading cells are neutralized in CSV/TXT and script export", () => {
+  const data = {
+    columns: ["Title", "A"],
+    rows: [
+      ["x", "=2+5"],
+      ["y", "@SUM(A1:A2)"],
+      ["z", "-1.5"],
+      ["w", "+cmd"],
+      ["v", " =HYPERLINK(\"http://x\")"],
+      ["u", "-2+5"],
+    ],
+  };
+  strictEqual(
+    tableToCsv(data),
+    "Title,A\nx,'=2+5\ny,'@SUM(A1:A2)\nz,-1.5\nw,'+cmd\nv,\"' =HYPERLINK(\"\"http://x\"\")\"\nu,'-2+5",
+  );
+  ok(tableToTxt(data).includes("x\t'=2+5"), "TXT formula cell not neutralized");
+  const doc = scriptDoc();
+  doc.nodes.t1.data!.rows[0]![1] = "=2+5";
+  const scripted = runScript(doc, 'SetPath "/tmp/out"\nExportTable "t.csv"');
+  strictEqual(scripted.stopped, false);
+  const effect = scripted.effects[0];
+  if (effect?.type !== "write-text-file") throw new Error("expected a text file effect");
+  ok(effect.text.includes("'=2+5"), `script CSV formula cell not neutralized: ${effect.text}`);
+  ok(!effect.text.includes(",=2+5"), "bare formula cell reached the script CSV");
+});
+
+// B-65: numeric cells are written as numbers in .xlsx (<v>, no t attr) so
+// spreadsheets can sum them; text — and a leading-zero ID — stay inlineStr.
+check("export B-65: XLSX numeric cells are numbers, not inlineStr text", async () => {
+  const bytes = await tableToXlsx(
+    { columns: ["Title", "A", "B"], rows: [["r1", "1.5", "0123"], ["r2", "-2", "x"]] },
+    "Test",
+  );
+  const zip = await JSZip.loadAsync(bytes);
+  const sheetXml = await zip.file("xl/worksheets/sheet1.xml")!.async("string");
+  ok(sheetXml.includes('<c r="B2"><v>1.5</v></c>'), `numeric cell not a number cell: ${sheetXml}`);
+  ok(sheetXml.includes('<c r="B3"><v>-2</v></c>'), `negative cell not a number cell: ${sheetXml}`);
+  ok(sheetXml.includes('<c r="C2" t="inlineStr">'), "leading-zero ID must stay text");
+  ok(!sheetXml.includes('<c r="B2" t="inlineStr">'), "numeric cell still inlineStr");
+  deepStrictEqual((await parseXlsx(bytes)).sheet.rows, [
+    ["Title", "A", "B"],
+    ["r1", "1.5", "0123"],
+    ["r2", "-2", "x"],
+  ]);
+});
+
 check("script: Copy and Paste move a table's grid", () => {
   const doc = scriptDoc();
   doc.nodes.t2 = {
@@ -55681,6 +55736,78 @@ check("import-155: a single-column file imports as one data column, and a semico
     [null, "1", "2"],
     [null, "3", "4"],
   ]);
+});
+
+// B-11/B-12: a decimal comma is not a delimiter, and a decimal-comma value
+// is a number. A .tsv whose single column holds "1,5" must not split into
+// two columns, and a semicolon .csv (or Titer's own comma-decimal export
+// re-imported) must keep its header and numeric types.
+check("import B-11/B-12: decimal-comma values stay one numeric column (tsv, semicolon csv, own export)", async () => {
+  strictEqual(detectDelimiter("Value\n1,5\n2,75\n", "\t"), "\t");
+  const tsv = await importTabularFile("values.tsv", "Value\n1,5\n2,75\n");
+  deepStrictEqual(tsv.data.columns, ["Title", "Value"]);
+  deepStrictEqual(tsv.data.rows, [
+    [null, "1.5"],
+    [null, "2.75"],
+  ]);
+  ok(tsv.notes.some((n) => n.includes("decimal comma")), "decimal-comma note missing");
+  const semi = await importTabularFile("euro.csv", "Group;Value\nA;1,5\nB;2,75\n");
+  deepStrictEqual(semi.data.columns, ["Title", "Value"]);
+  deepStrictEqual(semi.data.rows, [
+    ["A", "1.5"],
+    ["B", "2.75"],
+  ]);
+  ok(semi.notes.some((n) => n.includes("first row was read as column names")), "header reading lost");
+  const own = tableToCsv({ columns: ["Title", "A", "B"], rows: [["r1", "1.23456", "2.5"], ["r2", "3.14159", "4"]] }, ",");
+  const reimported = await importTabularFile("own.csv", own);
+  deepStrictEqual(reimported.data.rows, [
+    ["r1", "1.23456", "2.5"],
+    ["r2", "3.14159", "4"],
+  ]);
+  // A thousands-shaped "1,234" is left as the text it was written as.
+  const thousands = rowsToTable([["A", "B"], ["x", "1,234"], ["y", "5"]], "t.csv");
+  strictEqual(thousands.data.rows[0]?.[1], "1,234");
+});
+
+// B-60: an unterminated quote refuses the file instead of silently merging
+// every remaining row into one cell. B-61: oversized text is refused
+// before it is parsed into rows.
+check("import B-60/B-61: unterminated quote errors, oversized input refused before parse", () => {
+  throws(() => parseDelimited('A,B\n"1,2\n3,4\n', ","), /unterminated quoted field/);
+  throws(() => parseDelimited("x".repeat(MAX_IMPORT_CHARS + 1), ","), /too large to import/);
+});
+
+// B-27: a quote mid-field is literal text in a Prism data.csv — it must
+// not switch the parser into quoted mode and swallow the rest of the file.
+check("prism-csv B-27: a mid-field quote stays literal", () => {
+  deepStrictEqual(parseCsv('A,6",5\nB,2\nC,3'), [
+    ["A", '6"', "5"],
+    ["B", "2"],
+    ["C", "3"],
+  ]);
+  deepStrictEqual(parseCsv('a"b,c\n"d,e",f'), [
+    ['a"b', "c"],
+    ["d,e", "f"],
+  ]);
+});
+
+// B-29: Excel serials keep their seconds (2025-01-01 14:30:45, not 14:31).
+check("import B-29: Excel serials keep seconds", () => {
+  strictEqual(excelSerialToIso(45658 + (14 * 3600 + 30 * 60 + 45) / 86400), "2025-01-01 14:30:45");
+  strictEqual(excelSerialToIso(45658 + 30 / 86400), "2025-01-01 00:00:30");
+});
+
+// B-28: a ZIP entry whose declared decompressed size passes the cap is
+// refused before it is read (the real file here is tiny; the declared
+// size is forged past the cap, which is exactly what JSZip checks first).
+check("import B-28: oversized ZIP entries are refused before decompression", async () => {
+  const zip = new JSZip();
+  zip.file("xl/workbook.xml", "<workbook/>");
+  const loaded = await JSZip.loadAsync(await zip.generateAsync({ type: "uint8array" }));
+  const file = loaded.file("xl/workbook.xml") as unknown as { _data: { uncompressedSize: number } };
+  file._data.uncompressedSize = MAX_ZIP_ENTRY_BYTES + 1;
+  await rejects(readZipPartText(loaded, "xl/workbook.xml"), /expands past/);
+  await rejects(readZipTextCapped(loaded, "xl/workbook.xml"), /expands past/);
 });
 
 // Seq 606: a Time first column now makes an XY table (time-course read) —

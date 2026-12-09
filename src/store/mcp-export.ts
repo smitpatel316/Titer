@@ -1693,16 +1693,37 @@ export function tableTextRows(
   );
 }
 
+/** A cell that a spreadsheet would run as a formula when the export is
+ *  opened: after any leading spaces/tabs it starts with `=`, `@`, or a
+ *  `+`/`-` that does not make it a plain number (`-1.5` stays a number;
+ *  `=2+5`, `@SUM(…)`, `+cmd`, `-2+5` do not). Such cells get a leading
+ *  apostrophe, which Excel/Sheets read as a text marker — the value shows
+ *  without it and never executes. Mirrored in prism-script.ts's csvField. */
+const neutralizeFormula = (cell: string): string => {
+  const trimmed = cell.replace(/^[ \t]+/, "");
+  if (trimmed === "") return cell;
+  const first = trimmed[0];
+  if (first === "=" || first === "@") return `'${cell}`;
+  if (first === "+" || first === "-") {
+    const numeric = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed.replace(",", "."));
+    if (!numeric) return `'${cell}`;
+  }
+  return cell;
+};
+
 /** One CSV field: quoted (with doubled quotes) when it holds a comma,
- *  a quote, or a line break. */
+ *  a quote, or a line break. Formula-leading values are neutralized
+ *  first (see neutralizeFormula). */
 export function csvField(cell: string): string {
-  return /[",\n\r]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell;
+  const safe = neutralizeFormula(cell);
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
 /** One TXT field (tab-separated): quoted when it holds a tab, a quote,
- *  or a line break. */
+ *  or a line break. Formula-leading values are neutralized first. */
 export function txtField(cell: string): string {
-  return /[\t"\n\r]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell;
+  const safe = neutralizeFormula(cell);
+  return /[\t"\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
 /** The table as CSV text (one row per line, CRLF-free). Numeric cells take
@@ -1753,9 +1774,10 @@ export function sheetName(name: string): string {
 }
 
 /** The table as a minimal .xlsx workbook (JSZip + inline strings, the
- *  same hand-built pattern as `office-export.ts`): one sheet, every
- *  cell an inline string, empty cells omitted (sparse). Opens in
- *  Excel, LibreOffice and Sheets. */
+ *  same hand-built pattern as `office-export.ts`): one sheet, numeric
+ *  cells written as numbers (`<v>`, so Excel SUM/charts/statistics see
+ *  them) and the rest as inline strings, empty cells omitted (sparse).
+ *  Opens in Excel, LibreOffice and Sheets. */
 export async function tableToXlsx(
   data: TableData,
   name: string,
@@ -1765,12 +1787,26 @@ export async function tableToXlsx(
   const header = data.columns.length ? data.columns : ["Title"];
   const rows = tableTextRows(data, separator, options.excludedValues ?? "blank");
   const out = options.includeColumnTitles === false ? rows : [header, ...rows];
+  // A numeric cell is written as a number, not text, so spreadsheets can
+  // sum and chart it. The text rows carry the requested decimal separator;
+  // OOXML numbers always use a point, so a comma-decimal row ("1,5") is
+  // normalized back here. A leading-zero integer ("0123", an ID) stays
+  // text — as a number it would lose its leading zero (export-164).
+  const numericText = (cell: string): string | null => {
+    const t = cell.trim();
+    const dot = separator === "," ? t.replace(",", ".") : t;
+    if (parseCell(dot) === null) return null;
+    if (/^[+-]?0\d/.test(dot)) return null;
+    return dot;
+  };
   const sheetRows = out
     .map((row, r) => {
       const cells = row
         .map((cell, c) => {
           if (cell === "") return "";
           const ref = `${colLetter(c)}${r + 1}`;
+          const num = numericText(cell);
+          if (num !== null) return `<c r="${ref}"><v>${num}</v></c>`;
           return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(cell)}</t></is></c>`;
         })
         .join("");

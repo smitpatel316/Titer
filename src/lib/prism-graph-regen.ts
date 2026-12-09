@@ -35,7 +35,7 @@
 import type JSZip from "jszip";
 import { GRAPH_OPTIONS_BY_TABLE, newGraphOptions } from "../views/graphs";
 import { remapGraphOptions } from "./template";
-import { inputDatasetUid, plainTitle, replicateCount, replicateRangeProblems, resolveDataFormat } from "./prism";
+import { inputDatasetUid, plainTitle, readZipTextCapped, replicateCount, replicateRangeProblems, resolveDataFormat } from "./prism";
 import type { ConvertResult, PrismInputDataSet, PrismTableIndexEntry } from "./prism";
 import type { PzfxImport } from "./pzfx";
 import type { GraphOptions, GraphType, ProjectNode, TableErrorFormat } from "../store/types";
@@ -260,10 +260,9 @@ const isFittedLineDataset = (set: PrismDataSetJson): boolean =>
 
 /** Read one JSON file from the ZIP, or null when it is missing or isn't valid JSON. */
 async function readZipJson<T>(zip: JSZip, path: string): Promise<T | null> {
-  const file = zip.file(path);
-  if (!file) return null;
   try {
-    return JSON.parse(await file.async("string")) as T;
+    const text = await readZipTextCapped(zip, path);
+    return text === null ? null : (JSON.parse(text) as T);
   } catch {
     return null;
   }

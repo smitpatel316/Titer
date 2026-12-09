@@ -2,7 +2,8 @@
 // Prism's data.csv files are plain comma-separated values; row titles can
 // contain commas, so a naive split would break. No dependency.
 
-/** Parse CSV text into rows of cell strings. A trailing empty line is dropped;
+/** Parse CSV text into rows of cell strings. A quote mid-field stays literal.
+ *  A trailing empty line is dropped;
  *  an empty field is "" (the caller turns "" into null). A leading byte-order
  *  mark is file encoding, not data — it is stripped, so the first cell of
  *  the first row never carries a stray "\uFEFF". */
@@ -38,7 +39,10 @@ export function parseCsv(text: string): string[][] {
         field += c;
         i++;
       }
-    } else if (c === '"') {
+    } else if (c === '"' && field === "") {
+      // A quote opens a quoted field only at its start; mid-field it is
+      // literal text (`6",5`, `a"b`) — entering quoted mode there would
+      // swallow the rest of the file into one cell.
       quoted = true;
       i++;
     } else if (c === ",") {
