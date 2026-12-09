@@ -246,10 +246,15 @@ export function ImportDialog({
     // and its mapping proposed up front — the user accepts or edits it
     // in the View tab. The mapping is per-file, never a saved default.
     if (!isXlsx && offer.text !== null) {
-      const { dataRows } = extractInfoSections(parseImportText(offer.text, ext, base), base);
-      const detected = detectFlowJoTable(dataRows);
-      if (detected.isFlowJo) {
-        base.flowJo = { enabled: true, layout: detected.layout, columns: detected.mapping.columns };
+      try {
+        const { dataRows } = extractInfoSections(parseImportText(offer.text, ext, base), base);
+        const detected = detectFlowJoTable(dataRows);
+        if (detected.isFlowJo) {
+          base.flowJo = { enabled: true, layout: detected.layout, columns: detected.mapping.columns };
+        }
+      } catch {
+        // Unparseable file (e.g. unterminated quote): the dialog shows
+        // the parse error below instead of crashing on open.
       }
     }
     return base;
@@ -270,12 +275,18 @@ export function ImportDialog({
   // The file as the Source tab reads it, with the <Info> / <Notes>
   // sections taken out — the View tab shows what will be filtered
   // and placed, not the raw bytes.
-  const rawRows = React.useMemo(() => {
-    if (offer.xlsxRows) return offer.xlsxRows;
-    if (offer.text === null) return [];
-    const { dataRows } = extractInfoSections(parseImportText(offer.text, ext, choices), choices);
-    return dataRows;
+  const parsedRows = React.useMemo(() => {
+    if (offer.xlsxRows) return { dataRows: offer.xlsxRows, error: null as string | null };
+    if (offer.text === null) return { dataRows: [] as string[][], error: null as string | null };
+    try {
+      const { dataRows } = extractInfoSections(parseImportText(offer.text, ext, choices), choices);
+      return { dataRows, error: null as string | null };
+    } catch (err) {
+      return { dataRows: [] as string[][], error: err instanceof Error ? err.message : String(err) };
+    }
   }, [offer, ext, choices]);
+  const rawRows = parsedRows.dataRows;
+  const parseError = parsedRows.error;
   // A FlowJo stats table (TITER-460), detected from the file itself —
   // the panel in the View tab edits this, and the preview below shows
   // the mapped rows the import will place.
@@ -305,6 +316,7 @@ export function ImportDialog({
     }));
 
   const confirm = () => {
+    if (parseError) return;
     if (saveAsDefault) saveImportChoices(choices);
     const p = choices.placement;
     // No table is active (a graph, analysis, or the Gallery is showing):
@@ -401,6 +413,7 @@ export function ImportDialog({
             Import and Paste Special Choices
           </h2>
           <p className="text-regular text-secondary">File: {fileLabel}</p>
+          {parseError && <p className="text-regular text-red-600">Couldn't import this file: {parseError}</p>}
         </div>
 
         <div className="mt-4 flex gap-1 border-b border-separator" role="tablist">
