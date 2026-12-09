@@ -454,7 +454,7 @@ import {
 } from "../src/views/graphs/axis-breaks";
 import { runWorkflow, validateWorkflow, type Workflow, type WorkflowHost } from "../src/workflows";
 import { checkNormality } from "../src/views/analyses/normality-check";
-import { addNote, applyDateAxis, applyNumberFormats, axesRangeInputs, baseLayout, centers, curveXs, errorOf, errors, fitLabels, groupedBarLayout, groupedScatterLayout, hasTableXAxis, heatmapLayout, jitter, labelOnAxes, legendRightMargin, legendWidthPx, logScaleOffered, movedText, numberTickformat, paintOf, perRowStats, perRowSummaryStats, rowValues, scatterOffsets, sideBySide, summaryErrorAt, summaryMeanColumn, textWidth, unlinkedAnalysisNote, titleOf, vectorTraces, visibleOutline, whiskerBounds, withCaps, withTitle, xErrorColumn, xyDrawn, xyLayout, rightYAxis } from "../src/views/graphs/plot-helpers";
+import { addNote, applyDateAxis, applyNumberFormats, axesRangeInputs, baseLayout, centers, curveXs, errorOf, errors, fitLabels, groupedBarLayout, groupedScatterLayout, hasTableXAxis, heatmapLayout, jitter, labelOnAxes, legendRightMargin, legendWidthPx, logScaleOffered, movedText, numberTickformat, paintOf, perRowStats, perRowSummaryStats, refLineParts, rowValues, scatterOffsets, sideBySide, summaryErrorAt, summaryMeanColumn, textWidth, unlinkedAnalysisNote, titleOf, vectorTraces, visibleOutline, whiskerBounds, withCaps, withTitle, xErrorColumn, xyDrawn, xyLayout, rightYAxis } from "../src/views/graphs/plot-helpers";
 import {
   drawnKeys,
   drawnStyle,
@@ -55607,6 +55607,28 @@ check("script: ExportTable writes the current table, and ALL writes every table"
     all.effects.map((e) => (e.type === "write-text-file" ? e.path : "")),
     ["/tmp/out/Data 1.csv", "/tmp/out/Second.csv"],
   );
+});
+
+// Sweep 105 (B-71 follow-up): roc-curve, qq-plot and forest-plot force
+// the value axis linear in their builders, so a stale saved yScale
+// "log10" must not filter their reference lines or log-place their
+// labels — the same hole B-71 closed for the first four forced-linear
+// types. A ref line at 0 is drawn, and its label sits at 0 in data
+// units, not log10(0) = -Infinity.
+check("graphs B-71 follow-up: roc/qq/forest ref lines survive a stale log10 yScale", () => {
+  for (const type of ["roc-curve", "qq-plot", "forest-plot"] as const) {
+    const opts = { yScale: "log10", refLines: [{ value: 0, label: "zero" }] } as Parameters<
+      typeof refLineParts
+    >[0];
+    const { shapes, annotations } = refLineParts(opts, false, type);
+    strictEqual(shapes.length, 1, `${type}: a ref line at 0 must be drawn on the forced-linear axis`);
+    strictEqual(annotations.length, 1, `${type}: the 0-line label must be drawn`);
+    strictEqual(
+      (annotations[0] as { y?: number }).y,
+      0,
+      `${type}: the 0-line label must sit at 0, not log10(0)`,
+    );
+  }
 });
 
 // B-32: a cell a spreadsheet would run as a formula (=, @, or a non-numeric
