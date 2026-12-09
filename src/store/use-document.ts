@@ -107,6 +107,50 @@ const isPrismFile = (path: string) => {
   return lower.endsWith(".prism") || lower.endsWith(".pzfx") || lower.endsWith(".pzf");
 };
 
+// ── Run-on-open consent (B-14) ───────────────────────────────────────────
+// A project's saved run-on-open scripts (seq 228) are an intentional
+// feature for files the user has confirmed, but executing a script from a
+// file that was just handed to Titer — one that can write to absolute
+// paths — must not happen silently. The first time a file's run-on-open
+// scripts are due, the user is asked (Run / Cancel); confirming remembers
+// that exact file + script set, so a confirmed file keeps the feature on
+// later opens, while changing a script (or the file) asks again. Declining
+// remembers nothing, so the next open asks again too.
+const RUN_ON_OPEN_TRUST_KEY = "titer.runOnOpenTrusted.v1";
+
+/** The trust identity of one file's due scripts: the source it came from
+ *  plus a hash of the scripts' names and texts, so editing a script back
+ *  into the file voids the earlier consent. The hash only detects change;
+ *  it is not a signature. */
+function runOnOpenTrustKey(source: string, due: Pick<ProjectScript, "name" | "text">[]): string {
+  const material = JSON.stringify(due.map((s) => [s.name, s.text]));
+  let hash = 5381;
+  for (let i = 0; i < material.length; i++) hash = ((hash * 33) ^ material.charCodeAt(i)) >>> 0;
+  return `${source}\n${hash.toString(16)}`;
+}
+
+function readRunOnOpenTrust(): string[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(RUN_ON_OPEN_TRUST_KEY) ?? "[]") as unknown;
+    return Array.isArray(parsed) ? parsed.filter((k): k is string => typeof k === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function isRunOnOpenTrusted(key: string): boolean {
+  return readRunOnOpenTrust().includes(key);
+}
+
+function rememberRunOnOpenTrust(key: string): void {
+  try {
+    const trusted = readRunOnOpenTrust();
+    if (!trusted.includes(key)) localStorage.setItem(RUN_ON_OPEN_TRUST_KEY, JSON.stringify([...trusted, key]));
+  } catch {
+    // Storage unavailable (private mode): consent lasts this question only.
+  }
+}
+
 /**
  * The window's project, from opening to saving: what the shell gives it to open (a
  * file, the sample, a project still open when Titer last quit), files dropped on it,
@@ -341,6 +385,43 @@ export function useDocument() {
     setSavedBaseline(baseline, tabId);
     remoteByTab.current[tabId] = null;
     if (tabId === document.activeTabId) setRemote(null);
+  };
+
+  // ── Save serialization (B-66) ──────────────────────────────────────────
+  // One save flight per tab at a time: a manual save pressed while an
+  // autosave write is in flight waits its turn instead of racing it, so an
+  // older autosave snapshot can never land after (and overwrite) a newer
+  // manual save. Each flight re-reads its tab's state only when it runs,
+  // so a queued flight writes the then-current project, never a stale one.
+  const saveQueueByTab = React.useRef<Record<string, Promise<unknown> | null>>({});
+  const enqueueTabSave = <T,>(tabId: string, flight: () => Promise<T>): Promise<T> => {
+    const prev = saveQueueByTab.current[tabId] ?? Promise.resolve();
+    const run = prev.catch(() => undefined).then(flight);
+    saveQueueByTab.current[tabId] = run;
+    void run.catch(() => undefined).then(() => {
+      if (saveQueueByTab.current[tabId] === run) saveQueueByTab.current[tabId] = null;
+    });
+    return run;
+  };
+
+  /** B-13: whether `target` — this tab's own file, the one its revert
+   *  baseline describes — was changed on disk since this window last read
+   *  or wrote it (the same comparison `revertToSaved` makes). Only ever
+   *  true against a text baseline: a `.prism` / `.pzfx` or remote tab has
+   *  none (`null`), and an unreadable disk claims no change — the write
+   *  itself reports a real failure, and recreating a deleted file on save
+   *  is the user's call to make in the save path, not a conflict. */
+  const localFileChangedExternally = async (tabId: string, target: string): Promise<boolean> => {
+    const baseline = lastSavedTextByTab.current[tabId] ?? null;
+    if (baseline === null) return false;
+    if (latest.current.getTabState(tabId)?.filePath !== target) return false;
+    let diskText: string | null = null;
+    try {
+      diskText = await native.readText(target);
+    } catch {
+      return false;
+    }
+    return diskChangedExternally(diskText, baseline);
   };
 
   /** The save prompt's answer: remember it if asked, close the dialog, and
@@ -847,15 +928,30 @@ export function useDocument() {
     void loadRemote(makeRemoteHandle(entry.provider, entry.accountId, entry.fileId, entry.path, null));
   };
 
+  /** Every save — manual, autosave, quit-save — takes its tab's place in
+   *  the queue above (B-66), so flights for one tab land in the order they
+   *  were asked for and each snapshots the project as it stands when its
+   *  turn comes. The tab is the one active when the save was asked for. */
+  const save = async (saveAs = false, options?: { silent?: boolean }): Promise<boolean> => {
+    const tabId = latest.current.activeTabId;
+    return enqueueTabSave(tabId, () => saveDirect(saveAs, options, tabId));
+  };
+
   /** `silent` is for background saves (autosave, quit-save): they write the
    *  file but never pop the .prism write-report dialog — a dialog every
    *  10 s, or one that blocks quitting, would be worse than the silence it
    *  replaced. A manual save always shows the report. */
-  const save = async (saveAs = false, options?: { silent?: boolean }): Promise<boolean> => {
-    const tabId = latest.current.activeTabId;
+  const saveDirect = async (
+    saveAs: boolean,
+    options: { silent?: boolean } | undefined,
+    tabId: string,
+  ): Promise<boolean> => {
     // A remote file saves back to the cloud — unless Save As, which saves a
     // local copy instead (the project then lives on local disk).
     if (remoteRef.current && !saveAs) {
+      // A queued flight whose tab is no longer active must not save the
+      // newly active tab's project to this tab's remote file (B-66 queue).
+      if (tabId !== latest.current.activeTabId) return false;
       const ok = await saveRemote(remoteRef.current, options?.silent);
       // Prism: the backup is rewritten on every save, so it is never older
       // than the project file.
@@ -961,6 +1057,21 @@ export function useDocument() {
     // The exact text written: the revert baseline (seq 306) — the file on
     // disk holds this text until something else rewrites it.
     const text = serializeProjectFile(s);
+    // B-13: never silently overwrite a version another program wrote over
+    // ours since the baseline. A manual save asks first (Replace writes
+    // anyway, and the baseline then follows); a silent autosave/quit-save
+    // refuses instead — it must never prompt — leaving the project dirty
+    // for the manual save (or the close prompt) to decide.
+    const changedExternally = await localFileChangedExternally(tabId, target);
+    if (changedExternally) {
+      if (options?.silent) return false;
+      const name = fileName(target);
+      const overwrite = await native.confirmReplace(
+        `“${name}” Changed on Disk`,
+        `“${name}” was changed by another program since you opened it. Saving now will overwrite that version with your changes here.`,
+      );
+      if (!overwrite) return false;
+    }
     try {
       await native.writeFile(target, text);
       recordLocalSave(tabId, target, revision, text);
@@ -1055,11 +1166,14 @@ export function useDocument() {
    *  go. No prompts, no alerts — a failure just leaves the tab dirty for
    *  the quit prompt. The backup snapshot is rewritten from the tab's own
    *  text, like a save does. */
-  const saveTabSilent = async (tabId: string): Promise<boolean> => {
+  const saveTabSilentDirect = async (tabId: string): Promise<boolean> => {
     const tab = latest.current.getTabState(tabId);
     if (!tab || !tab.isDirty) return false;
     const path = tab.filePath;
     if (!path || path.toLowerCase().endsWith(".prism") || path.toLowerCase().endsWith(".pzfx")) return false;
+    // B-13: a background tab's autosave refuses over an external change
+    // rather than overwriting it — silently, like every autosave here.
+    if (await localFileChangedExternally(tabId, path)) return false;
     const text = serializeProjectFile(tab);
     try {
       await native.writeFile(path, text);
@@ -1078,6 +1192,11 @@ export function useDocument() {
     );
     return true;
   };
+
+  /** The inactive-tab autosave takes the same per-tab queue as every
+   *  other save (B-66), so it cannot race the active tab's saves. */
+  const saveTabSilent = async (tabId: string): Promise<boolean> =>
+    enqueueTabSave(tabId, () => saveTabSilentDirect(tabId));
 
   // ── Save a Copy / Save Family As (seq 233/234) ───────────────────────
   // Both write a `.hlx` file and leave this window exactly as it was: the
@@ -1961,6 +2080,7 @@ export function useDocument() {
     pendingRunOnOpen.current.delete(tabId);
     transientTabs.current.delete(tabId);
     delete lastSavedTextByTab.current[tabId];
+    saveQueueByTab.current[tabId] = null;
     delete remoteByTab.current[tabId];
     delete lastBackupRevisionByTab.current[tabId];
     await deleteBackupForTab(tabId);
@@ -2036,6 +2156,23 @@ export function useDocument() {
     }
   };
 
+  /** B-14: consent for this file's run-on-open scripts, asked once per
+   *  file + script set (see the trust helpers at the top of this file).
+   *  The caller passes the file the scripts came from as `source`; a
+   *  confirmed file runs its scripts on later opens without asking. */
+  const confirmRunOnOpen = async (source: string | undefined, due: ProjectScript[], doc: ScriptDoc): Promise<boolean> => {
+    const trustKey = runOnOpenTrustKey(source ?? doc.projectName ?? "this project", due);
+    if (isRunOnOpenTrusted(trustKey)) return true;
+    const name = source ? fileName(source) : (doc.projectName ?? "this project");
+    const names = due.map((s) => `“${s.name}”`).join(", ");
+    const run = await native.confirmRun(
+      `Run scripts in “${name}”?`,
+      `This project has ${due.length === 1 ? "a script" : `${due.length} scripts`} set to run automatically when it opens: ${names}. A script can change this project and write files. Run ${due.length === 1 ? "it" : "them"} now?`,
+    );
+    if (run) rememberRunOnOpenTrust(trustKey);
+    return run;
+  };
+
   /** Run the project's saved scripts for a hook (seq 228): on open, after
    *  the project loads; on close, before the save question. Each script runs
    *  through the same engine + effects as the dialog's Run, in the order the
@@ -2052,9 +2189,17 @@ export function useDocument() {
     scripts: ProjectScript[] | undefined,
     hook: "runOnOpen" | "runOnClose",
     doc: ScriptDoc,
+    source?: string,
   ): Promise<{ ok: boolean; changed: boolean; doc: ScriptDoc }> => {
     const due = (scripts ?? []).filter((s) => s[hook]);
     if (!due.length) return { ok: true, changed: false, doc };
+    // B-14: run-on-open scripts execute only with the user's consent for
+    // this file (run-on-close scripts are the user's own project's, run
+    // from a close they asked for — never gated). Declining skips them;
+    // the project itself still opens.
+    if (hook === "runOnOpen" && due.length > 0 && !(await confirmRunOnOpen(source, due, doc))) {
+      return { ok: true, changed: false, doc };
+    }
     let current = doc;
     let ok = true;
     let changed = false;
@@ -2119,7 +2264,7 @@ export function useDocument() {
       childOrder: tab.childOrder,
       activeNodeId: tab.activeNodeId,
       projectName: tab.projectName,
-    });
+    }, tab.filePath ?? remoteByTab.current[tabId]?.path ?? tab.projectName);
   };
   React.useEffect(() => {
     const tabId = store.activeTabId;
@@ -2358,13 +2503,18 @@ export function useDocument() {
       if (target.tabId !== undefined && shouldDeferRunOnOpen(target.tabId, latest.current.activeTabId)) {
         pendingRunOnOpen.current.add(target.tabId);
       } else {
-        await runSavedScripts(parsed.project.scripts, "runOnOpen", {
-          nodes: parsed.project.nodes,
-          rootOrder: parsed.project.rootOrder,
-          childOrder: parsed.project.childOrder,
-          activeNodeId: parsed.project.activeNodeId,
-          projectName: parsed.project.projectName,
-        });
+        await runSavedScripts(
+          parsed.project.scripts,
+          "runOnOpen",
+          {
+            nodes: parsed.project.nodes,
+            rootOrder: parsed.project.rootOrder,
+            childOrder: parsed.project.childOrder,
+            activeNodeId: parsed.project.activeNodeId,
+            projectName: parsed.project.projectName,
+          },
+          target.filePath ?? target.displayName,
+        );
       }
       // Linked paste (seq 168): a local project's auto-updating links
       // re-read their sources now that the project is in the store — a

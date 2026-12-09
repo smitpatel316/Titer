@@ -1376,11 +1376,13 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
         }
         // Its values changed, not only a column's width: the tables computed from it follow.
         const old = before.data;
-        const same = (k: "rows" | "columns" | "excluded" | "cellBackgrounds" | "groups" | "replicates") => old?.[k] === data[k];
+        const same = (k: "rows" | "columns" | "excluded" | "cellBackgrounds" | "groups" | "replicates" | "rowGroups") =>
+          old?.[k] === data[k];
         // Issue 33 remainder: a metadata-only edit stales the old numbers
         // too — the X conversion is what an XY analysis reads, a hand-set
         // variable type decides how a column is analysed, a level order
-        // feeds the analysis — but none of them moves `rows` or `columns`,
+        // feeds the analysis, and the row-group bands are a grouped
+        // table's third factor — but none of them moves `rows` or `columns`,
         // so the value check above passes them by. Compare by value: the
         // refreshes above return the same object when nothing moved, so a
         // changed value here is a real edit.
@@ -1393,6 +1395,7 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
           same("cellBackgrounds") &&
           same("groups") &&
           same("replicates") &&
+          same("rowGroups") &&
           sameMeta("xFormat") &&
           sameMeta("xConversion") &&
           sameMeta("variableTypes") &&

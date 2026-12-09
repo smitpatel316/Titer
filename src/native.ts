@@ -93,6 +93,15 @@ export async function confirmReplace(title: string, detail: string): Promise<boo
   return answer === "Replace" || answer === "Ok";
 }
 
+/** A Run / Cancel confirmation (B-14): consent before a project file's
+ *  saved run-on-open scripts execute. The caller passes the title and
+ *  detail — what will run, named — and only an explicit Run consents. */
+export async function confirmRun(title: string, detail: string): Promise<boolean> {
+  if (!isNative) return window.confirm(`${title}\n\n${detail}`);
+  const answer = await message(detail, { title, kind: "warning", buttons: { ok: "Run", cancel: "Cancel" } });
+  return answer === "Run" || answer === "Ok";
+}
+
 /** An Update Now / Later prompt for a newer version of Titer. `forced`:
  *  no Later — the channel says this version must not run, so the dialog
  *  has only Update Now. `installable`: false on a platform with no
