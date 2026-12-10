@@ -1336,8 +1336,18 @@ function labelAt(place: RefLabelPlace, at: number, vertical: boolean) {
  *  stacked bar's slice heights are values, a scree plot's percentages and a
  *  silhouette width cross zero. A stale saved `yScale: "log10"` on one of
  *  these (Match Graph, MCP, an older file) must not filter its reference
- *  lines or log-place their labels on the linear axis actually drawn. */
-const FORCED_LINEAR_VALUE_AXIS: readonly GraphType[] = ["grouped-stacked", "residuals", "scree-plot", "silhouette-plot"];
+ *  lines or log-place their labels on the linear axis actually drawn.
+ *  Sweep 105: roc-curve, qq-plot and forest-plot force linear too
+ *  (roc-curve.ts, qq-plot.ts, forest-plot.ts) and were missing here. */
+const FORCED_LINEAR_VALUE_AXIS: readonly GraphType[] = [
+  "grouped-stacked",
+  "residuals",
+  "scree-plot",
+  "silhouette-plot",
+  "roc-curve",
+  "qq-plot",
+  "forest-plot",
+];
 
 /** Reference lines across the plot at values of its value axis (Y; X when `horizontal`):
  *  Plotly shapes at their values, their texts at their end, at the log10 of the value on a
