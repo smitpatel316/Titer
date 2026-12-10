@@ -562,7 +562,8 @@ import {
   recoverySheetKeyAction,
 } from "../src/components/backup-recovery-dialog";
 import type { BackupEntry } from "../src/native";
-import { convertPrism, readZipTextCapped } from "../src/lib/prism";
+import { convertPrism, readZipTextCapped, type ConvertResult } from "../src/lib/prism";
+import { planGraphRegeneration } from "../src/lib/prism-graph-regen";
 import { parseCsv } from "../src/lib/prism-csv";
 import { parseCell } from "../src/lib/numeric";
 import { yieldToPaint } from "../src/lib/yield-to-paint";
@@ -1822,6 +1823,69 @@ check("document-sweep: a local save keeps its tab across picker and disk awaits"
   ok(save.includes("latest.current.getTabState(tabId)"), "serialize the initiating tab");
   ok(save.includes("recordLocalSave(tabId, target, revision, text)"), "commit the path and revision to the initiating tab");
   ok(!save.includes("latest.current.markProjectSaved"), "a local save must not mark whichever tab happens to be active");
+});
+
+// Sweep 105 (save-guards, B-66 escape hatch): when the 5 s queue bound
+// fired, the slot was cleared to null and the escape saveDirect ran as a
+// bare promise, so a save pressed while it wrote started immediately and
+// raced it (an older snapshot landing last). The escape flight now takes
+// the queue slot, so later saves wait behind it.
+check("sweep-105 save-guards: the B-66 bound escape flight takes the queue slot", () => {
+  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  const save = doc.slice(doc.indexOf("const save = async"), doc.indexOf("const saveTabSilent"));
+  ok(save.includes("const escape = (async () => {"), "the bound escape hatch never builds a tracked flight");
+  ok(save.includes("saveQueueByTab.current[tabId] = escape;"), "the escape flight never takes the queue slot");
+  ok(save.includes("resolve(await escape);"), "the manual save never waits on the escape flight");
+});
+
+// Sweep 105 (save-guards, B-66 remote mirror case): a queued save for a
+// remote tab, after switching to a local tab, skipped the remoteRef guard
+// (remoteRef is the active tab's handle) and fell into the local path,
+// popping a Save picker for a tab whose filePath is null — and a picked
+// path silently detached the tab from the cloud. Non-Save-As flights for
+// a non-active remote tab are refused.
+check("sweep-105 save-guards: a queued save for a non-active remote tab is refused, not run down the local path", () => {
+  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  ok(
+    doc.includes("if (!saveAs && tabId !== latest.current.activeTabId && remoteByTab.current[tabId]) return false;"),
+    "saveDirect never refuses a non-Save-As flight for a non-active remote tab",
+  );
+});
+
+// Sweep 105 (save-guards, B-14/B2 run-on-close trust): run-on-close trust
+// omitted the remote path at both close sites, so close consent for remote
+// files was keyed by project name alone — two different remote files with
+// the same name shared one key, the leak the trust key was built to
+// prevent. Both sites key by the remote path, like runOnOpen does.
+check("sweep-105 save-guards: run-on-close trust keys by the remote path at both close sites", () => {
+  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  ok(
+    doc.includes("}, tab.filePath ?? remoteByTab.current[tabId]?.path ?? tab.projectName);"),
+    "closeTab's run-on-close never keys trust by the remote path",
+  );
+  ok(
+    doc.includes("}, s.filePath ?? remoteByTab.current[entry.id]?.path ?? tabState.projectName);"),
+    "the quit loop's run-on-close never keys trust by the remote path",
+  );
+});
+
+// Sweep 105 (save-guards, B-66/B-13 script SaveAs): saveToPath wrote
+// directly with no queue and no external-change check, racing an
+// in-flight save and silently overwriting a file another program changed.
+// It now goes through enqueueTabSave, and the .hlx path refuses (by
+// throwing, so the script log reports it) over an external change, like
+// saveDirect.
+check("sweep-105 save-guards: script SaveAs goes through the save queue and refuses over an external change", () => {
+  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  ok(
+    doc.includes("return enqueueTabSave(tabId, () => saveToPathDirect(tabId, path));"),
+    "script SaveAs never takes its tab's place in the save queue",
+  );
+  const direct = doc.slice(doc.indexOf("const saveToPathDirect = async"), doc.indexOf("const saveCopy = async"));
+  ok(
+    direct.includes("if (await localFileChangedExternally(tabId, path))"),
+    "script SaveAs never checks for an external change before writing",
+  );
 });
 
 check("document-sweep: revert and linked refresh keep the original tab", () => {
@@ -56068,6 +56132,30 @@ check("import B-28: oversized ZIP entries are refused before decompression", asy
   await rejects(readZipTextCapped(loaded, "xl/workbook.xml"), /expands past/);
 });
 
+// Sweep 105 (export, ZIP-cap sub-fix): readZipJson in prism-graph-regen.ts
+// used to swallow readZipTextCapped's oversize throw in a catch-all, so an
+// over-cap sidecar JSON read as missing and planGraphRegeneration planned
+// nothing instead of refusing — the opposite of the B-28 intent, and
+// inconsistent with convertPrism's readJson, which lets the cap throw
+// propagate. The refusal must now propagate out of the planner.
+check("sweep-105 export: an over-cap sidecar JSON refuses the graph-regen plan instead of reading as missing", async () => {
+  const zip = new JSZip();
+  zip.file("document.json", JSON.stringify({ sheets: { graphs: ["g1"] } }));
+  const loaded = await JSZip.loadAsync(await zip.generateAsync({ type: "uint8array" }));
+  const file = loaded.file("document.json") as unknown as { _data: { uncompressedSize: number } };
+  file._data.uncompressedSize = MAX_ZIP_ENTRY_BYTES + 1;
+  const converted = {
+    prismIndex: {
+      tables: [],
+      analysisNodeByDatasetUid: {},
+      analysisNodeByLineDatasetUid: {},
+      ambiguousLineDatasetUids: [],
+      multiFitDatasetUids: [],
+    },
+  } as unknown as ConvertResult;
+  await rejects(planGraphRegeneration(loaded, converted), /expands past/);
+});
+
 // Seq 606: a Time first column now makes an XY table (time-course read) —
 // the "anything else" case moved to Dose.
 check("import-155: a first column headed X or Time makes an XY table; anything else is a Column table", () => {
@@ -57561,6 +57649,25 @@ check("import-476: ImportDialog creates a new table with no insertion point, Ent
       fromRowChoices,
     ).rows.length,
     4,
+  );
+});
+
+// Sweep 105 (import-button): the dialog showed the parse error line, but
+// the Import button stayed enabled — and clicking it silently did nothing,
+// because confirm() returns early on parseError. The button must be
+// disabled while the file has a parse error, so the dead click is gone.
+check("sweep-105 import-button: the Import button is disabled while the file has a parse error", () => {
+  const dialog = readFileSync("src/views/tables/import-dialog.tsx", "utf8");
+  const buttonStart = dialog.indexOf("onClick={confirm}");
+  ok(buttonStart !== -1, "ImportDialog lost its Import button");
+  const buttonTag = dialog.slice(buttonStart, dialog.indexOf(">", buttonStart));
+  ok(buttonTag.includes("disabled={!!parseError}"), "the Import button is not disabled on parseError");
+  // The reason the disabled state matters: confirm() bails on parseError.
+  const confirmStart = dialog.indexOf("const confirm = () => {");
+  ok(confirmStart !== -1, "ImportDialog lost its confirm()");
+  ok(
+    dialog.slice(confirmStart, confirmStart + 200).includes("if (parseError) return;"),
+    "confirm() no longer returns early on parseError",
   );
 });
 
@@ -60620,6 +60727,30 @@ check("B-31: multifactor ANOVA Tukey P is finite at residual df = 1", async () =
   const pair = out.comparisons![0];
   ok(pair.p !== null && Number.isFinite(pair.p), `Tukey P at df = 1 must be finite, got ${pair.p}`);
   ok(pair.diff !== null && Math.abs(pair.diff - (4 / 3 - 5)) < 1e-9, `diff: got ${pair.diff}, want ${4 / 3 - 5}`);
+});
+
+// Sweep 105 (ci-pins-docs, B-36 wiring): parity.ts fails loudly without
+// the corpus, but release.yml never set PRISM_TEST_CORPUS_PRISM10 or the
+// labelled skip — the tag check and the linux job would fail at the parity
+// leg on every tag/PR. Both jobs that run `npm test` must carry the
+// explicit labelled skip (TITER_ALLOW_MISSING_CORPUS=1); GitHub runners
+// never have the corpus. Pre-fix this fails: neither job sets the env.
+check("sweep-105 ci-pins-docs: release.yml sets the labelled corpus skip on the check and linux jobs", () => {
+  const yml = readFileSync(".github/workflows/release.yml", "utf8");
+  const jobBlock = (name: string): string => {
+    const start = yml.indexOf(`\n  ${name}:\n`);
+    ok(start !== -1, `release.yml lost its ${name} job`);
+    const rest = yml.slice(start + 1);
+    const next = rest.search(/\n  [a-z][a-z0-9-]*:\n/);
+    return next === -1 ? rest : rest.slice(0, next);
+  };
+  for (const job of ["check", "linux"]) {
+    const block = jobBlock(job);
+    ok(
+      block.includes('TITER_ALLOW_MISSING_CORPUS: "1"'),
+      `release.yml ${job} job never sets TITER_ALLOW_MISSING_CORPUS — the parity leg fails without the corpus`,
+    );
+  }
 });
 
 check("seq 379: a label variable is refused as an extract-rearrange grouping / factor", async () => {
