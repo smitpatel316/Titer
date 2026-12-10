@@ -73815,6 +73815,57 @@ check("2.0.20 chat tools: the backend contract is pinned in source (cap, exclusi
   ok(session.includes("toolCalls?: AiChatToolCall[]"), "assistant messages must carry their tool calls");
 });
 
+// seq 683 (2.0.35): the in-app chat's Tier 3/4 groups need a Settings
+// surface. The backend already had it — `ai_chat_tools_settings` /
+// `ai_chat_tools_set_groups` (chat-tools.json, read live per turn) — but
+// no frontend ever called them, so the chat was stuck on the 29-tool
+// default set and no Tier 3/4 tool could ever be enabled. The surface
+// lives in Settings → AI Connections, beside the external-MCP
+// Permissions toggles: the same groups, a separate record, and only the
+// groups that add a tool beyond the default set get a toggle (a toggle
+// that changes nothing is not a toggle).
+check("seq 683: Settings → AI Connections offers the chat's Tier 3/4 tool groups (wired to the chat-tools record)", () => {
+  const native = readFileSync("src/native.ts", "utf8");
+  ok(native.includes('invoke<AiChatToolSettings>("ai_chat_tools_settings")'), "native.ts must read the chat tool settings");
+  ok(native.includes('invoke<AiChatToolSettings>("ai_chat_tools_set_groups"'), "native.ts must record the chat tool groups");
+  ok(native.includes("interface AiChatToolSettings"), "native.ts must type the chat tool settings");
+  ok(native.includes("default_tools: string[]"), "the settings type must carry the always-on default set");
+  const main = readFileSync("src-tauri/src/main.rs", "utf8");
+  ok(main.includes("ai_chat_tools::ai_chat_tools_settings"), "the settings command must be registered");
+  ok(main.includes("ai_chat_tools::ai_chat_tools_set_groups"), "the set-groups command must be registered");
+  const dialog = readFileSync("src/components/ai-connections-dialog.tsx", "utf8");
+  ok(dialog.includes("In-app chat tools"), "the dialog must render an in-app chat tools section");
+  ok(dialog.includes("aiChatToolsSettings") && dialog.includes("aiChatToolsSetGroups"), "the dialog must wire the section to the chat-tools commands");
+  ok(dialog.includes("chatGroupsAddingTools"), "the dialog must hide groups that add no tool beyond the default set");
+  ok(dialog.includes("toggleChatToolGroup"), "the dialog must toggle chat groups like it toggles the allowlist");
+  ok(dialog.includes("still asks you first") || dialog.includes("still ask"), "the copy must say gated calls still ask first");
+});
+
+check("seq 683: chatGroupsAddingTools hides groups whose tools are all already in the chat's default set", async () => {
+  const { chatGroupsAddingTools } = await import("../src/lib/ai-chat-tool-groups");
+  const group = (id: string, tools: string[]) => ({ id, label: id, description: "", tools, enabled: false });
+  const defaults = ["titer_list_projects", "titer_read_results", "titer_run_analysis"];
+  deepStrictEqual(
+    chatGroupsAddingTools(
+      [
+        group("read", ["titer_list_projects", "titer_read_results"]),
+        group("analyses", ["titer_run_analysis", "titer_freeze_analysis"]),
+        group("feedback", ["titer_send_feedback"]),
+        group("export", ["titer_export_graph"]),
+      ],
+      defaults,
+    ).map((g) => g.id),
+    ["analyses", "feedback", "export"],
+    "only groups adding a tool beyond the default set get a toggle",
+  );
+  deepStrictEqual(chatGroupsAddingTools([], defaults), [], "no groups in, no toggles out");
+  deepStrictEqual(
+    chatGroupsAddingTools([group("read", ["titer_list_projects"])], []).map((g) => g.id),
+    ["read"],
+    "with an empty default set every group adds a tool",
+  );
+});
+
 // AI Chat effort selector (2.0.23): reasoning models offer an effort
 // level (Low / Medium / High, default Medium) next to Provider/Model;
 // the selector is hidden for models that do not support it, the choice
