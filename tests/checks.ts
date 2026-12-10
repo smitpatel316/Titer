@@ -1249,6 +1249,59 @@ check("grid-a11y-604: data grid exposes grid role, headers, cells and active cel
   ok(grid.includes("aria-selected"), "grid cells must announce whether they are selected (aria-selected)");
 });
 
+// ── Grid accessibility, frozen Title pane (seq 687) ─────────────────────
+// With the Title column frozen, each data row had THREE elements claiming
+// its aria-rowindex — the gutter rowheader, the frozen-pane row wrapper
+// and the main-pane row wrapper — and the gutter rowheaders sat outside
+// any role=row, so a screen reader heard the same row position three
+// times and met rowheaders with no owning row. The restructure gives the
+// rowindex to exactly one element per data row — the main pane's row
+// wrapper — while the frozen pane's row wrapper keeps role=row (its Title
+// gridcell still needs an owning row) but claims no index, and each
+// gutter rowheader sits inside its own role=row with no index of its own
+// (the number still reaches the screen reader as the rowheader's
+// accessible name, "Row N"). Gridcells still carry aria-rowindex per
+// column: that is the standard virtualized-grid pattern (#604), not a
+// duplicate row claim — the uniqueness rule here is over row-level
+// elements (role=row / role=rowheader), which the Playwright spec
+// (tests/ui/grid-a11y.spec.ts, frozen test) checks in the live DOM.
+check("grid-a11y-687: frozen Title pane must not duplicate aria-rowindex across panes", () => {
+  const grid = readFileSync("src/views/tables/grid.tsx", "utf8");
+  // The gutter rowheader must not claim a rowindex: pre-fix its JSX block
+  // read role="rowheader" then aria-rowindex on the next line.
+  ok(
+    !/role="rowheader"\s*\n\s*aria-rowindex/.test(grid),
+    "gutter rowheaders must not claim aria-rowindex (the main-pane row owns each row's index)",
+  );
+  // ...but the rowheader must keep its "Row N" name, so the number is
+  // still announced without an index claim.
+  ok(
+    grid.includes("aria-label={`Row ${r + 1}`}"),
+    "gutter rowheaders must keep their Row N accessible name",
+  );
+  // Each gutter rowheader must sit inside a role=row: the gutter block
+  // (between the "Row numbers" comment and the frozen pane that follows
+  // it — the search starts at the comment, since "{frozen && (" also
+  // appears earlier, in the header) must contain a role=row wrapper,
+  // which it did not pre-fix.
+  const gutterStart = grid.indexOf("Row numbers (stuck to the left)");
+  const gutter = grid.slice(gutterStart, grid.indexOf("{frozen && (", gutterStart));
+  ok(gutter.includes('role="row"'), "each gutter rowheader must sit inside a role=row");
+  // The row wrapper's rowindex must be conditional on owning it: pre-fix
+  // it was an unconditional aria-rowindex={r + 1} on every pane's rows.
+  ok(
+    grid.includes("aria-rowindex={ownsRowindex ? r + 1 : undefined}"),
+    "a pane's row wrapper must claim aria-rowindex only when it owns the row's index",
+  );
+  // The frozen pane renders its rows as a non-owner, the main pane as the
+  // owner — pre-fix both calls passed no ownership flag at all.
+  ok(grid.includes("cells(0, 0, 0, false)"), "the frozen pane must render its rows without claiming aria-rowindex");
+  ok(
+    grid.includes("cells(Math.max(c0, first), c1, first, true)"),
+    "the main pane must own each row's aria-rowindex",
+  );
+});
+
 check("paste-444: the native clipboard read must ask pbpaste for public.html, not html", () => {
   // The post-1.9.0 Mac proof batch showed Paste Special's "Paste as many
   // digits as possible" never fires: read_clipboard_formats asked for the
