@@ -56032,6 +56032,29 @@ check("import B-28: oversized ZIP entries are refused before decompression", asy
   await rejects(readZipTextCapped(loaded, "xl/workbook.xml"), /expands past/);
 });
 
+// F3 (seq 689): B-28 only proves the declared-size fast path — a header
+// that LIES low sails past it, and the old code then decompressed the
+// whole entry before refusing (a 257 MiB entry behind a forged
+// `uncompressedSize: 1024` took RSS 120 MiB → 383 MiB). The readers now
+// stream with a running cap, so the same forgery is refused mid-inflate:
+// a 64 MiB bomb behind a 1 KiB declaration, read against a 1 MiB test
+// cap, must be refused — and the process must not grow by anything like
+// the bomb (under half of it, with wide margin: the old code grew by the
+// 64 MiB buffer plus the decoded string, ~190 MiB).
+check("import F3: forged-size ZIP entry is refused mid-stream, without fully decompressing", async () => {
+  const zip = new JSZip();
+  zip.file("xl/workbook.xml", "0".repeat(64 * 1024 * 1024));
+  const loaded = await JSZip.loadAsync(await zip.generateAsync({ type: "uint8array" }));
+  const file = loaded.file("xl/workbook.xml") as unknown as { _data: { uncompressedSize: number } };
+  file._data.uncompressedSize = 1024;
+  const testCap = 1024 * 1024;
+  const before = process.memoryUsage().rss;
+  await rejects(readZipPartText(loaded, "xl/workbook.xml", testCap), /expands past/);
+  await rejects(readZipTextCapped(loaded, "xl/workbook.xml", testCap), /expands past/);
+  const growthMiB = (process.memoryUsage().rss - before) / (1024 * 1024);
+  ok(growthMiB < 32, `forged-size bomb grew RSS by ${growthMiB.toFixed(1)} MiB — the cap did not stop decompression`);
+});
+
 // Seq 606: a Time first column now makes an XY table (time-course read) —
 // the "anything else" case moved to Dose.
 check("import-155: a first column headed X or Time makes an XY table; anything else is a Column table", () => {

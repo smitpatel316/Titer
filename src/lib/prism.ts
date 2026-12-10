@@ -29,6 +29,7 @@
 // The source file is only ever read, never written.
 
 import JSZip from "jszip";
+import { readZipEntryTextCapped, ZipEntryTooLargeError } from "./zip-capped";
 import type { ProjectFilePayload } from "./project-file";
 import type { ProjectNode, TableData, TableType } from "../store/types";
 import type { NonlinearModel, NonlinearRegressionParams } from "../stats/types";
@@ -916,30 +917,35 @@ const cappedDeclaredCount = (value: unknown): number | undefined => {
  *  twice. */
 /** The largest decompressed size one ZIP entry may reach on import. A
  *  crafted .prism entry can decompress to gigabytes from a few KB
- *  compressed; reading it whole would OOM the webview mid-import. JSZip
- *  records each entry's declared uncompressed size (`_data`), so the cap
- *  is checked before decompression and again on the bytes read. Mirrors
+ *  compressed; reading it whole would OOM the webview mid-import. The cap
+ *  is enforced by streaming (`readZipEntryTextCapped` in zip-capped.ts):
+ *  the declared size is only a fast path — the stream refuses the moment
+ *  the running decompressed byte count passes the cap, so a forged header
+ *  cannot drive unbounded decompression (F3, seq 689). Mirrors
  *  `MAX_ZIP_ENTRY_BYTES` in tabular-import.ts (the .xlsx reader) — the
  *  converter shares this file standalone, so the cap lives in both. */
 export const MAX_PRISM_ZIP_ENTRY_BYTES = 256 * 1024 * 1024;
 
 /** One ZIP part as text, or null when absent. Throws when the entry's
- *  declared (or actual) decompressed size passes the cap. Exported for
- *  the graph-regen planner, which reads sidecar JSON from the same ZIP. */
-export async function readZipTextCapped(zip: JSZip, path: string): Promise<string | null> {
-  const file = zip.file(path);
-  if (!file) return null;
-  const declared = (file as { _data?: { uncompressedSize?: unknown } })._data?.uncompressedSize;
-  if (typeof declared === "number" && declared > MAX_PRISM_ZIP_ENTRY_BYTES)
-    throw new Error(
-      `This file holds a part (“${path}”) that expands past ${Math.round(MAX_PRISM_ZIP_ENTRY_BYTES / (1024 * 1024))} MB — refusing to read it.`,
-    );
-  const bytes = await file.async("uint8array");
-  if (bytes.byteLength > MAX_PRISM_ZIP_ENTRY_BYTES)
-    throw new Error(
-      `This file holds a part (“${path}”) that expands past ${Math.round(MAX_PRISM_ZIP_ENTRY_BYTES / (1024 * 1024))} MB — refusing to read it.`,
-    );
-  return new TextDecoder().decode(bytes);
+ *  declared (or actual, streamed) decompressed size passes `maxBytes`
+ *  (default MAX_PRISM_ZIP_ENTRY_BYTES). Exported for the graph-regen
+ *  planner, which reads sidecar JSON from the same ZIP. The `maxBytes`
+ *  parameter exists for the tests, so a zip bomb can be proved refused
+ *  without a 256 MiB fixture. */
+export async function readZipTextCapped(
+  zip: JSZip,
+  path: string,
+  maxBytes: number = MAX_PRISM_ZIP_ENTRY_BYTES,
+): Promise<string | null> {
+  try {
+    return await readZipEntryTextCapped(zip, path, maxBytes);
+  } catch (err) {
+    if (err instanceof ZipEntryTooLargeError)
+      throw new Error(
+        `This file holds a part (“${path}”) that expands past ${Math.round(maxBytes / (1024 * 1024))} MB — refusing to read it.`,
+      );
+    throw err;
+  }
 }
 
 export async function loadPrismZip(data: Uint8Array, sourceName: string): Promise<JSZip> {
