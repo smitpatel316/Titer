@@ -18,8 +18,12 @@
 // so aria-rowcount is the data-row count. Only the visible window is in
 // the DOM (virtualization), so a screen reader learns the full size from
 // aria-rowcount/aria-colcount and meets each row as it is scrolled into
-// view; the frozen Title pane renders its own row wrappers for the same
-// rows, so a rowindex appears once per pane, never twice in one pane.
+// view. The frozen Title pane renders its own row wrappers for the same
+// rows, but only the main pane's row claims the rowindex (seq 687): the
+// frozen pane's row wrapper and the gutter rowheaders claim none, so each
+// data row's aria-rowindex appears exactly once at row level. Gridcells
+// still carry aria-rowindex per column — the standard virtualized-grid
+// pattern — but no row-level element repeats it.
 import * as React from "react";
 import { clamp, DEFAULT_GRAPH_OPTIONS, SAME_AS_FILL, type TableData, type TableType } from "../../store/types";
 import { useProjectActions, useProjectStore } from "../../store/use-project-store";
@@ -1222,7 +1226,11 @@ export function Grid({
     </div>
   );
 
-  const cells = (from: number, to: number, origin: number) => (
+  // A pane's rows claim the rowindex only when the pane owns it (seq 687):
+  // the main pane owns every data row's index; the frozen pane's rows keep
+  // role=row (their Title gridcell still needs an owning row) but claim no
+  // index, so a screen reader hears each row position exactly once.
+  const cells = (from: number, to: number, origin: number, ownsRowindex: boolean) => (
     <Cells
       data={data}
       excluded={excluded}
@@ -1234,6 +1242,7 @@ export function Grid({
       c0={from}
       c1={to}
       origin={origin}
+      ownsRowindex={ownsRowindex}
       separator={separator}
       active={active}
       tableId={id}
@@ -1441,20 +1450,26 @@ export function Grid({
           <div className="flex">
             <div className="sticky left-0 z-10 shrink-0 bg-surface" style={{ width: GUTTER_W, height: tableH }}>
               {rows.map((r) => (
-                <div
-                  key={r}
-                  role="rowheader"
-                  aria-rowindex={r + 1}
-                  aria-label={`Row ${r + 1}`}
-                  className={cn(
-                    "absolute inset-x-0 border-r border-b border-separator text-center leading-[24px] text-secondary tabular-nums",
-                    selectedRow(r) && "bg-control text-primary",
-                  )}
-                  style={{ top: r * ROW_H, height: ROW_H }}
-                  onPointerDown={onRowDown}
-                  onContextMenu={(e) => showMenu(e, "row")}
-                >
-                  {r + 1}
+                // Seq 687: the rowheader sits inside its own role=row (a
+                // rowheader outside a row is not owned by any row) and
+                // claims no rowindex — the main pane's row owns the
+                // row's index. The number still reaches a screen reader
+                // as the rowheader's accessible name, "Row N". The
+                // wrapper carries the positioning the rowheader used to,
+                // so the layout is pixel-identical.
+                <div key={r} role="row" className="absolute inset-x-0" style={{ top: r * ROW_H, height: ROW_H }}>
+                  <div
+                    role="rowheader"
+                    aria-label={`Row ${r + 1}`}
+                    className={cn(
+                      "h-full border-r border-b border-separator text-center leading-[24px] text-secondary tabular-nums",
+                      selectedRow(r) && "bg-control text-primary",
+                    )}
+                    onPointerDown={onRowDown}
+                    onContextMenu={(e) => showMenu(e, "row")}
+                  >
+                    {r + 1}
+                  </div>
                 </div>
               ))}
             </div>
@@ -1464,12 +1479,12 @@ export function Grid({
                 style={{ left: GUTTER_W, width: widths[0], height: tableH }}
                 {...cellEvents}
               >
-                {cells(0, 0, 0)}
+                {cells(0, 0, 0, false)}
                 {overlays(true)}
               </div>
             )}
             <div className="relative shrink-0" style={{ width: mainW, height: tableH }} {...cellEvents}>
-              {cells(Math.max(c0, first), c1, first)}
+              {cells(Math.max(c0, first), c1, first, true)}
               {overlays(false)}
             </div>
           </div>
@@ -1585,7 +1600,9 @@ export function Grid({
  *  focused cell, which shows the full stored digits (seq 333).
  *  Each row is a role=row with its cells as gridcells carrying their row/column
  *  position and whether they are selected (#604) — the row wrappers are
- *  absolutely positioned, so the layout is the flat one the grid always had. */
+ *  absolutely positioned, so the layout is the flat one the grid always had.
+ *  A row wrapper claims aria-rowindex only when its pane owns the row's
+ *  index (seq 687): the main pane owns it, the frozen pane's rows do not. */
 function Cells({
   data,
   excluded,
@@ -1597,6 +1614,7 @@ function Cells({
   c0,
   c1,
   origin,
+  ownsRowindex,
   separator,
   active,
   tableId,
@@ -1615,6 +1633,7 @@ function Cells({
   c0: number;
   c1: number;
   origin: number;
+  ownsRowindex: boolean;
   separator: DecimalSeparator;
   active: Point;
   tableId: string;
@@ -1664,7 +1683,7 @@ function Cells({
       <div
         key={r}
         role="row"
-        aria-rowindex={r + 1}
+        aria-rowindex={ownsRowindex ? r + 1 : undefined}
         className="absolute"
         style={{ top: r * ROW_H, left: 0, height: ROW_H, width: xs[c1 + 1] - xs[origin] }}
       >

@@ -511,6 +511,35 @@ export const mcpAllowlist = () => invoke<McpAllowlistGroup[]>("mcp_allowlist");
 export const mcpSetAllowlist = (groups: string[]) =>
   invoke<McpAllowlistGroup[]>("mcp_set_allowlist", { groups });
 
+/** One chat-tool group as Settings shows it, with its current on/off
+ *  state for the in-app AI chat (seq 683). Same groups as the
+ *  external-MCP allowlist above, but a separate record: the chat's
+ *  Tier 3/4 enablement lives in `chat-tools.json`, not the allowlist. */
+export interface AiChatToolGroup {
+  id: string;
+  label: string;
+  description: string;
+  tools: string[];
+  enabled: boolean;
+}
+
+/** The chat tool settings: the groups with their on/off state, and the
+ *  default set the model always gets (Tier 1 reads + Tier 2 analysis
+ *  runs) whether or not any group is on. */
+export interface AiChatToolSettings {
+  groups: AiChatToolGroup[];
+  default_tools: string[];
+}
+
+/** The chat tool settings (Settings → AI Connections, seq 683). */
+export const aiChatToolsSettings = () => invoke<AiChatToolSettings>("ai_chat_tools_settings");
+
+/** Records the enabled chat-tool groups (Settings → AI Connections).
+ *  Takes effect on the next chat turn: the loop reads the record live
+ *  per turn. Returns the settings now in effect. */
+export const aiChatToolsSetGroups = (groups: string[]) =>
+  invoke<AiChatToolSettings>("ai_chat_tools_set_groups", { groups });
+
 /** The user's feedback-sharing choice, if they have made one: `true` Share,
  *  `false` Don't share, `null` never asked (fresh install or upgrade — the
  *  first-run prompt shows). Lives in the app-data `mcp/` folder, so it

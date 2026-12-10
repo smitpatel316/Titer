@@ -7,6 +7,8 @@ import { CaretRightIcon } from "@phosphor-icons/react";
 import { Dialog } from "../ui/dialog";
 import { Button, Input, Switch } from "../ui/controls";
 import {
+  aiChatToolsSetGroups,
+  aiChatToolsSettings,
   isNative,
   mcpActivity,
   mcpAllowlist,
@@ -29,11 +31,13 @@ import {
   mcpStatus,
   mcpToken,
   openLink,
+  type AiChatToolSettings,
   type ErrorLogEntry,
   type FeedbackEntry,
   type McpAllowlistGroup,
   type McpStatus,
 } from "../native";
+import { chatGroupsAddingTools } from "../lib/ai-chat-tool-groups";
 import { useProjectStore } from "../store/use-project-store";
 import { AI_STARTER_PROMPT, buildAntigravityConfig, buildChatGptSetupCard } from "../lib/ai-prompt";
 
@@ -145,6 +149,7 @@ export function AiConnectionsDialog() {
   const [errorLog, setErrorLog] = React.useState<ErrorLogEntry[]>([]);
   const [errorLogSharing, setErrorLogSharing] = React.useState<boolean | null>();
   const [allowlist, setAllowlist] = React.useState<McpAllowlistGroup[] | null>(null);
+  const [chatTools, setChatTools] = React.useState<AiChatToolSettings | null>(null);
   const [copiedFeedback, setCopiedFeedback] = React.useState<string | null>(null);
   const [sentFeedback, setSentFeedback] = React.useState<string[]>([]);
   const [flushMessage, setFlushMessage] = React.useState("");
@@ -164,6 +169,7 @@ export function AiConnectionsDialog() {
       setError("");
       await Promise.all([
         mcpAllowlist().then(setAllowlist),
+        aiChatToolsSettings().then(setChatTools),
         mcpActivity(10).then(setActivity),
         mcpFeedback().then(setFeedback),
         mcpFeedbackConsent().then(setFeedbackSharing),
@@ -320,6 +326,24 @@ export function AiConnectionsDialog() {
     }
   };
 
+  /** Save the in-app chat's tool groups (seq 683): a separate record
+   *  from the allowlist above — what the chat may do, not what external
+   *  AI apps may do. Takes effect on the next chat turn. */
+  const toggleChatToolGroup = async (id: string, enabled: boolean) => {
+    if (!chatTools) return;
+    setBusy(true);
+    try {
+      const groups = enabled
+        ? [...new Set([...chatTools.groups.filter((g) => g.enabled).map((g) => g.id), id])]
+        : chatTools.groups.filter((g) => g.enabled && g.id !== id).map((g) => g.id);
+      setChatTools(await aiChatToolsSetGroups(groups));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const regenerate = async () => {
     if (!confirmRegen) {
       setConfirmRegen(true);
@@ -406,6 +430,11 @@ export function AiConnectionsDialog() {
 
   const endpoint = status?.running ? status.endpoint : null;
   const enabledTools = new Set(allowlist?.filter((group) => group.enabled).flatMap((group) => group.tools)).size;
+  // Only the chat groups that add a tool beyond the default set get a
+  // toggle (seq 683): read-only groups are already always available to
+  // the chat, so listing them would offer a toggle that changes nothing.
+  const chatGroups = chatTools ? chatGroupsAddingTools(chatTools.groups, chatTools.default_tools) : [];
+  const enabledChatGroups = chatGroups.filter((group) => group.enabled).length;
 
   return (
     <Dialog
@@ -566,6 +595,39 @@ export function AiConnectionsDialog() {
                       </div>
                     ))}
                   </div>
+                )}
+              </Disclosure>
+
+              <Disclosure
+                label="In-app chat tools"
+                summary={chatTools ? `${enabledChatGroups} of ${chatGroups.length} groups on` : undefined}
+              >
+                {chatTools === null ? (
+                  <p className="text-small text-secondary">Loading chat tools…</p>
+                ) : (
+                  <>
+                    <p className="text-small text-secondary">
+                      The chat can always read data and run analyses ({chatTools.default_tools.length} tools).
+                      These groups let it also change things. Every change still asks you first — turning a
+                      group on never lets the chat act on its own.
+                    </p>
+                    <p className="text-small text-secondary">
+                      Groups that only read data are not listed — the chat can already use those tools.
+                    </p>
+                    <div className="flex flex-col gap-1 divide-y divide-separator">
+                      {chatGroups.map((group) => (
+                        <div key={group.id} className="py-1">
+                          <ToggleRow
+                            label={group.label}
+                            description={group.description}
+                            checked={group.enabled}
+                            disabled={busy}
+                            onChange={(enabled) => void toggleChatToolGroup(group.id, enabled)}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </>
                 )}
               </Disclosure>
 
