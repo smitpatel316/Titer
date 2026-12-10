@@ -5,7 +5,7 @@ use crate::ai_chat_tools::{
     wait_for_tool_confirm, ChatToolRunner, ChatToolTier, CHAT_TOOL_LOOP_CAP,
 };
 use crate::ai_provider::{
-    ai_client, chat_request, http_client, list_hosted_models, list_openrouter_tool_models,
+    ai_client, chat_request, http_client, list_hosted_models, list_hosted_tool_models,
     parse_reasoning_effort, provider_error_message, provider_error_message_with_detail,
     service_target, supported_ollama_version, validate_chat, validate_custom_endpoint,
     validate_openrouter_key, AiProvider, ChatMessage, OLLAMA_BASE,
@@ -40,9 +40,10 @@ struct HostedConnection {
     auth: AuthData,
     models: Vec<String>,
     /// The models the provider reports as tool-capable (`None` =
-    /// unknown: only OpenRouter gets the live check, and a failed
-    /// lookup reads as unknown rather than breaking the connect).
-    /// The chat offers tools only when the selected model is in here.
+    /// unknown: OpenRouter and Anthropic get a live per-provider
+    /// check, and a failed lookup reads as unknown rather than
+    /// breaking the connect). The chat offers tools only when the
+    /// selected model is in here.
     tools_models: Option<Vec<String>>,
 }
 
@@ -140,15 +141,13 @@ pub async fn ai_connect_hosted(
         (provider == AiProvider::OpenRouter && models.iter().any(|id| id == DEFAULT_OPENROUTER_MODEL))
             .then(|| DEFAULT_OPENROUTER_MODEL.to_string())
     });
-    // Tool support is gated per model (design §1): OpenRouter reports it
-    // live from its public catalog; any other provider reads as unknown
-    // (no tools) until its own check lands. A failed lookup degrades to
-    // plain text — it never breaks the connect.
-    let tools_models = if provider == AiProvider::OpenRouter {
-        list_openrouter_tool_models(resolved.base_url()).await
-    } else {
-        None
-    };
+    // Tool support is gated per model (design §1): the dispatcher
+    // runs the provider's own live check (OpenRouter's public
+    // catalog, Anthropic's authenticated models list); any other
+    // provider reads as unknown (no tools) until its own check lands.
+    // A failed lookup degrades to plain text — it never breaks the
+    // connect.
+    let tools_models = list_hosted_tool_models(provider, resolved.base_url(), key).await;
     let endpoint = endpoint_for_frontend(provider, &resolved);
     let mut windows = window_chats().lock().map_err(|_| "Could not save the connection.".to_string())?;
     if window.app_handle().get_webview_window(window.label()).is_none() {
@@ -230,11 +229,7 @@ pub async fn ai_restore_hosted(window: WebviewWindow) -> Result<Option<HostedRes
     // change); re-check it on restore, same as at connect. A failed
     // lookup reads as unknown — the connection still restores, just
     // without tools until the next connect.
-    let tools_models = if record.provider == AiProvider::OpenRouter {
-        list_openrouter_tool_models(endpoint.base_url()).await
-    } else {
-        None
-    };
+    let tools_models = list_hosted_tool_models(record.provider, endpoint.base_url(), &record.api_key).await;
     let restore = HostedRestore {
         provider: record.provider,
         models: record.models.clone(),
