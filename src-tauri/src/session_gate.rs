@@ -186,6 +186,15 @@ mod tests {
         assert_eq!(decide_gui_session(None, false), SessionGate::Gui);
     }
 
+    // macOS-only gate: the live SessionGetInfo probe decides, and a
+    // headless host (GitHub's macOS runners run outside any Aqua
+    // session) correctly reports NoGui — so this assertion can only
+    // hold on a non-macOS host or a Mac in a GUI session. The probe's
+    // discrimination is proven live on the Mac, not here — see the
+    // #677 Mac validation in the release record. Dispatch-branch
+    // CI fix only (2.0.34 tag run: this test failed on macos-latest
+    // while the gate Mac's GUI-session run passed it).
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn check_gui_session_is_a_noop_off_macos() {
         // The gate is macOS-only: on this (Linux) build host it must let
