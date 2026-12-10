@@ -16,7 +16,10 @@ permissions:
 jobs:
   renderer:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # 2.0.34 tag run: `npx playwright install --with-deps` alone ran past
+    # the old 10-minute job timeout (cold-runner apt is slow) — CI-only
+    # headroom, no test change. Dispatch branch only, never merged.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
