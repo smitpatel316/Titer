@@ -979,12 +979,12 @@ export function useDocument() {
    *  a manual save's snapshot. */
   const MANUAL_SAVE_QUEUE_BOUND_MS = 5000;
 
-  /** Every save — manual, autosave, quit-save — takes its tab's place in
-   *  the queue above (B-66), so flights for one tab land in the order they
-   *  were asked for and each snapshots the project as it stands when its
-   *  turn comes — except a manual save past the bound above, which runs
-   *  rather than hanging behind a stuck background flight. The tab is the
-   *  one active when the save was asked for. */
+  /** Every save — manual, autosave, quit-save, script SaveAs — takes its
+   *  tab's place in the queue above (B-66), so flights for one tab land in
+   *  the order they were asked for and each snapshots the project as it
+   *  stands when its turn comes — except a manual save past the bound
+   *  above, which runs rather than hanging behind a stuck background
+   *  flight. The tab is the one active when the save was asked for. */
   const save = async (saveAs = false, options?: { silent?: boolean }): Promise<boolean> => {
     const tabId = latest.current.activeTabId;
     if (options?.silent) return enqueueTabSave(tabId, () => saveDirect(saveAs, options, tabId));
@@ -1012,12 +1012,24 @@ export function useDocument() {
           if (done || started) return;
           superseded = true;
           done = true;
-          if (saveQueueByTab.current[tabId] === queued) saveQueueByTab.current[tabId] = null;
-          try {
-            resolve(await saveDirect(saveAs, options, tabId));
-          } catch {
-            resolve(false);
-          }
+          // Sweep 105 (B-66): the escape-hatch flight takes the queue
+          // slot instead of clearing it — a save asked while it runs
+          // waits behind it, so no third flight can land concurrently
+          // and overwrite it with an older snapshot. (It still runs
+          // concurrently with the stuck flight that tripped the bound;
+          // the bound only covers the wait for the turn, not the save.)
+          const escape = (async () => {
+            try {
+              return await saveDirect(saveAs, options, tabId);
+            } catch {
+              return false;
+            }
+          })();
+          saveQueueByTab.current[tabId] = escape;
+          void escape.catch(() => undefined).then(() => {
+            if (saveQueueByTab.current[tabId] === escape) saveQueueByTab.current[tabId] = null;
+          });
+          resolve(await escape);
         })();
       }, MANUAL_SAVE_QUEUE_BOUND_MS);
     });
@@ -1033,6 +1045,13 @@ export function useDocument() {
     options: { silent?: boolean } | undefined,
     tabId: string,
   ): Promise<boolean> => {
+    // Sweep 105 (B-66): a queued flight for a remote tab must not run
+    // after the user switched to a local tab — remoteRef is the ACTIVE
+    // tab's handle, so the guard below is skipped and the flight would
+    // fall into the local path and pop a Save picker for the remote tab
+    // (whose filePath is null). Non-Save-As only: an explicit Save As
+    // for a remote tab is meant to go local.
+    if (!saveAs && tabId !== latest.current.activeTabId && remoteByTab.current[tabId]) return false;
     // A remote file saves back to the cloud — unless Save As, which saves a
     // local copy instead (the project then lives on local disk).
     if (remoteRef.current && !saveAs) {
@@ -1195,7 +1214,15 @@ export function useDocument() {
    *  prompt is skipped by design: the script already chose. Throws on
    *  failure — the script log reports it — instead of alerting. */
   const saveToPath = async (path: string): Promise<void> => {
+    // Sweep 105 (B-66/B-13): a script SaveAs is a save like any other —
+    // it takes its tab's place in the queue instead of racing an
+    // in-flight save, and the B-13 external-change guard applies below.
+    // The tab is the one active when the script asked.
     const tabId = latest.current.activeTabId;
+    return enqueueTabSave(tabId, () => saveToPathDirect(tabId, path));
+  };
+
+  const saveToPathDirect = async (tabId: string, path: string): Promise<void> => {
     const s = latest.current.getTabState(tabId);
     if (!s) throw new Error("The project tab is closed.");
     const revision = s.revision;
@@ -1224,6 +1251,15 @@ export function useDocument() {
         // The exact text written: the revert baseline (seq 306) — the file on
         // disk holds this text until something else rewrites it.
         const text = serializeProjectFile(s);
+        // B-13 (sweep 105): same external-change guard as saveDirect —
+        // a script SaveAs must not silently overwrite a file another
+        // program changed. Refuse by throwing: the script log reports
+        // it, and a script must never prompt. (.prism/.pzfx have no
+        // text baseline, so the guard never fires for them, by design.)
+        if (await localFileChangedExternally(tabId, path))
+          throw new Error(
+            `“${fileName(path)}” was changed by another program since you opened it — refusing to overwrite it.`,
+          );
         await native.writeFile(path, text);
         recordLocalSave(tabId, path, revision, text);
         addRecent({ kind: "local", path });
@@ -2149,7 +2185,7 @@ export function useDocument() {
         childOrder: state.childOrder,
         activeNodeId: state.activeNodeId,
         projectName: state.projectName,
-      }, tab.filePath ?? tab.projectName);
+      }, tab.filePath ?? remoteByTab.current[tabId]?.path ?? tab.projectName);
       if (!run.ok) {
         // The close is off and the tab stays active: its deferred
         // run-on-open is due now.
@@ -2482,7 +2518,7 @@ export function useDocument() {
             childOrder: tabState.childOrder,
             activeNodeId: tabState.activeNodeId,
             projectName: tabState.projectName,
-          }, s.filePath ?? tabState.projectName);
+          }, s.filePath ?? remoteByTab.current[entry.id]?.path ?? tabState.projectName);
           if (!run.ok) {
             latest.current.activateTab(quitTabId);
             return false;

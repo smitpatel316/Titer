@@ -1805,6 +1805,10 @@ export async function tableToXlsx(
     const dot = separator === "," ? t.replace(",", ".") : t;
     if (parseCell(dot) === null) return null;
     if (/^[+-]?0\d/.test(dot)) return null;
+    // Sweep 105: Excel keeps at most 15 significant digits — an integer
+    // with more digits (a long ID, an account number) would lose its
+    // exact digits as a double, so it stays text.
+    if (/^[+-]?\d+$/.test(dot) && dot.replace(/^[+-]?/, "").length > 15) return null;
     return dot;
   };
   const sheetRows = out

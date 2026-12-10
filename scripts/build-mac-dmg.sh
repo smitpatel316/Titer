@@ -55,7 +55,12 @@ for TARGET in $TARGETS; do
   # left in bundle/dmg/ by a previous lane — which was then installed by
   # mistake. Record the build start and only trust a DMG (or .app) newer
   # than it; anything older is stale and must never pass as this run's build.
-  STAMP="$(mktemp /tmp/titer-build-start.XXXXXX)"
+  # Sweep 105: the stamp lives under the repo, not /tmp — /tmp gets wiped
+  # mid-session here, and `[ A -nt B ]` is true when B is gone, so a wiped
+  # stamp would make every freshness check below pass vacuously. The EXIT
+  # trap removes it on every exit path.
+  STAMP="$(mktemp "$ROOT/.titer-build-start.XXXXXX")"
+  trap 'rm -f "$STAMP"' EXIT
   TAURI_EXIT=0
   npx tauri build --target "$TARGET" || TAURI_EXIT=$?
   BUNDLE="src-tauri/target/$TARGET/release/bundle"

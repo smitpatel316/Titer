@@ -14,8 +14,8 @@ use crate::mcp::{record_backend_error, McpState, TiterMcpServer};
 use futures_util::StreamExt;
 use genai::{
     chat::{
-        ChatMessage as GenaiChatMessage, ChatOptions, ChatStreamEvent, ReasoningEffort, StreamChunk,
-        ToolResponse,
+        ChatMessage as GenaiChatMessage, ChatOptions, ChatStreamEvent, MessageContent,
+        ReasoningEffort, StreamChunk, ToolChunk, ToolResponse,
     },
     resolver::{AuthData, Endpoint},
     Client,
@@ -940,7 +940,15 @@ async fn stream_chat(
             request = request.with_tools(tools);
         }
     }
-    let mut options = ChatOptions::default().with_max_tokens(4096);
+    let mut options = ChatOptions::default()
+        .with_max_tokens(4096)
+        // genai only captures streamed tool calls into `End` when the
+        // request asks for it, and the app never did — so `End` was
+        // empty for every provider. Asking here makes the `End`
+        // capture complete (Ollama accumulates per-line calls,
+        // OpenAI accumulates deltas); the loop also keeps the
+        // streamed `ToolCallChunk` events as a fallback (seq 688).
+        .with_capture_tool_calls(true);
     // The Effort selector's value reaches the request here: genai
     // turns it into `reasoning_effort` in the OpenAI chat-completions
     // payload (see the wire test in ai_provider.rs). `None` sends no
@@ -974,6 +982,35 @@ async fn stream_chat(
         runner.shutdown().await;
     }
     outcome
+}
+
+/// Merge the tool calls seen as `ToolCallChunk` events during the
+/// stream with the calls captured at `End`. `End` wins for any call
+/// it also carries (it holds the accumulated complete call); a
+/// streamed call `End` never mentions is kept — that is the seq 688
+/// shape, where the call arrives in a non-final chunk and the final
+/// chunk is empty. A streamed call whose function `End` already lists
+/// under another id is the same call re-identified mid-stream (a
+/// provider that omits the id on early deltas), not a second call.
+fn merge_streamed_tool_calls(
+    streamed: Vec<genai::chat::ToolCall>,
+    end: &genai::chat::StreamEnd,
+) -> Vec<genai::chat::ToolCall> {
+    let mut calls = streamed;
+    if let Some(end_calls) = end.captured_tool_calls() {
+        let end_names: std::collections::HashSet<&str> = end_calls.iter().map(|call| call.fn_name.as_str()).collect();
+        calls.retain(|call| {
+            !end_names.contains(call.fn_name.as_str())
+                || end_calls.iter().any(|end_call| end_call.call_id == call.call_id)
+        });
+        for call in end_calls {
+            match calls.iter_mut().find(|existing| existing.call_id == call.call_id) {
+                Some(existing) => *existing = (*call).clone(),
+                None => calls.push((*call).clone()),
+            }
+        }
+    }
+    calls
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1036,11 +1073,18 @@ async fn stream_chat_loop(
             return Ok(());
         }
         let target = service_target(provider, model.clone(), auth.clone(), endpoint.clone());
+        // Ollama gets a capture-only options value: the shared
+        // options' `max_tokens` would cap Ollama replies
+        // (`num_predict`) and its effort would flip `think`, neither
+        // of which this fix changes. Capture is what matters here —
+        // without it genai's Ollama streamer drops the per-line tool
+        // calls instead of accumulating them into `End`.
+        let ollama_options = ChatOptions::default().with_capture_tool_calls(true);
         let mut stream = match client
             .exec_chat_stream(
                 target,
                 request.clone(),
-                (provider != AiProvider::Ollama).then_some(options),
+                Some(if provider == AiProvider::Ollama { &ollama_options } else { options }),
             )
             .await
         {
@@ -1055,6 +1099,14 @@ async fn stream_chat_loop(
             }
         };
 
+        // Tool calls the model streamed in non-final chunks. Ollama
+        // emits a whole tool call per NDJSON line and leaves the final
+        // done chunk's `tool_calls` empty (seq 688: qwen2.5:7b put the
+        // `titer_list_tables` call in chunk 1 of 2), so `End` alone
+        // loses the call; keep the streamed calls and let the `End`
+        // capture win for any call it also carries (OpenAI-style
+        // deltas arrive partial per chunk and complete only at `End`).
+        let mut streamed_calls: Vec<genai::chat::ToolCall> = Vec::new();
         let mut end: Option<genai::chat::StreamEnd> = None;
         while let Some(event) = stream.next().await {
             match event {
@@ -1063,6 +1115,14 @@ async fn stream_chat_loop(
                         .send(AiChatChunk::text(content))
                         .map_err(|_| "The chat window closed.".to_string())?;
                     produced_output = true;
+                }
+                Ok(ChatStreamEvent::ToolCallChunk(ToolChunk { tool_call })) => {
+                    // Latest wins per call id: a later chunk for the
+                    // same call carries the accumulated arguments.
+                    match streamed_calls.iter_mut().find(|call| call.call_id == tool_call.call_id) {
+                        Some(existing) => *existing = tool_call,
+                        None => streamed_calls.push(tool_call),
+                    }
                 }
                 Ok(ChatStreamEvent::End(stream_end)) => {
                     end = Some(stream_end);
@@ -1080,21 +1140,28 @@ async fn stream_chat_loop(
                     record_chat_stream_error(mcp_state, &message).await;
                     return Err(message);
                 }
-                // Start, Heartbeat, ReasoningChunk, ThoughtSignatureChunk,
-                // ToolCallChunk, and empty text chunks carry nothing the
-                // user sees; tool calls arrive captured at End.
+                // Start, Heartbeat, ReasoningChunk,
+                // ThoughtSignatureChunk, and empty text chunks carry
+                // nothing the user sees.
                 _ => {}
             }
         }
-        let Some(end) = end else {
+        let Some(mut end) = end else {
             let message = "The provider closed the reply early.";
             record_chat_stream_error(mcp_state, message).await;
             return Err(message.into());
         };
-        let calls: Vec<genai::chat::ToolCall> = end
-            .captured_tool_calls()
-            .map(|calls| calls.iter().map(|call| (*call).clone()).collect())
-            .unwrap_or_default();
+        let calls = merge_streamed_tool_calls(streamed_calls, &end);
+        // The calls arrived in non-final chunks while `End` captured
+        // none of them: backfill the `End` capture so the follow-up
+        // request's assistant tool-use turn (built from `End` below)
+        // carries them — otherwise the tool response would be
+        // orphaned in the follow-up request.
+        if !calls.is_empty() && end.captured_tool_calls().is_none_or(|captured| captured.is_empty()) {
+            let mut content = end.captured_content.take().unwrap_or_default();
+            content.extend(MessageContent::from_tool_calls(calls.clone()));
+            end.captured_content = Some(content);
+        }
         if calls.is_empty() {
             if let Some(msg) = empty_turn_error(produced_output, false) {
                 record_chat_stream_error(mcp_state, msg).await;
@@ -1572,5 +1639,157 @@ mod tests {
         all_stale.models = vec!["vendor/realtime-model:free".into()];
         all_stale.model = Some("vendor/realtime-model:free".into());
         assert!(decode_stored_connection(&encode_stored_connection(&all_stale)).is_none());
+    }
+
+    /// Plane seq 688 (#678): Ollama streams the tool call in a
+    /// NON-final chunk (chunk 1 of 2; the final done chunk carries
+    /// `tool_calls: []`) while the app captured tool calls only from
+    /// `End.captured_tool_calls()`. The synthetic server below replays
+    /// the exact qwen2.5:7b shape from the Dec 8 proof. Pre-fix FAIL:
+    /// the loop saw no call, reported an empty reply, and no tool
+    /// activity ever reached the channel. Post-fix the streamed call
+    /// is captured, dispatched, and the turn completes.
+    #[tokio::test]
+    async fn ollama_tool_call_in_non_final_chunk_reaches_execute() {
+        use axum::{extract::Request, http::header, routing::post, Router};
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+
+        let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let captured = seen.clone();
+        let channel = Channel::<AiChatChunk>::new(move |body| {
+            if let tauri::ipc::InvokeResponseBody::Json(json) = body {
+                captured.lock().unwrap().push(json);
+            }
+            Ok(())
+        });
+        // First chat request: the tool call in chunk 1, done in
+        // chunk 2. Follow-up request after the tool result: plain
+        // text, so the turn can finish.
+        let requests = Arc::new(AtomicUsize::new(0));
+        let router = Router::new().route(
+            "/api/chat",
+            post(move |_request: Request| async move {
+                let n = requests.fetch_add(1, Ordering::SeqCst);
+                let body = if n == 0 {
+                    concat!(
+                        "{\"model\":\"qwen2.5:7b\",\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"call_3c4d9eux\",\"function\":{\"name\":\"titer_list_tables\",\"arguments\":{}}}]},\"done\":false}\n",
+                        "{\"model\":\"qwen2.5:7b\",\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[]},\"done\":true,\"done_reason\":\"stop\"}\n",
+                    )
+                } else {
+                    concat!(
+                        "{\"model\":\"qwen2.5:7b\",\"message\":{\"role\":\"assistant\",\"content\":\"Here are the tables in this project.\"},\"done\":false}\n",
+                        "{\"model\":\"qwen2.5:7b\",\"message\":{\"role\":\"assistant\",\"content\":\"\"},\"done\":true,\"done_reason\":\"stop\"}\n",
+                    )
+                };
+                ([(header::CONTENT_TYPE, "application/x-ndjson")], body)
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = Endpoint::from_owned(format!("http://{}/", listener.local_addr().unwrap()));
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+        let client = ai_client(false).unwrap();
+        let mut request = chat_request(vec![ChatMessage {
+            role: "user".into(),
+            content: "Please use your tools to list the tables in this project, then tell me the table names.".into(),
+        }]);
+        let mut runner: Option<ChatToolRunner> = None;
+        let mut tool_rounds = 0usize;
+        let options = ChatOptions::default().with_max_tokens(4096);
+        let outcome = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            stream_chat_loop(
+                &client,
+                AiProvider::Ollama,
+                "qwen2.5:7b".into(),
+                AuthData::from_single("test-only"),
+                endpoint,
+                &channel,
+                "test-window",
+                "test-request",
+                &CancellationToken::new(),
+                true,
+                &HashMap::new(),
+                &std::collections::HashSet::new(),
+                &mut request,
+                &mut runner,
+                &mut tool_rounds,
+                &options,
+                &McpState::default(),
+            ),
+        )
+        .await
+        .expect("the loop must finish");
+        server.abort();
+
+        assert!(outcome.is_ok(), "the turn must complete, got {outcome:?}");
+        let seen = seen.lock().unwrap().join(" ");
+        assert!(
+            seen.contains("titer_list_tables"),
+            "the streamed tool call must reach the channel, saw: {seen}"
+        );
+    }
+
+    fn merge_test_call(id: &str, name: &str, args: serde_json::Value) -> genai::chat::ToolCall {
+        genai::chat::ToolCall { call_id: id.into(), fn_name: name.into(), fn_arguments: args, thought_signatures: None }
+    }
+
+    fn merge_test_end(calls: Vec<genai::chat::ToolCall>) -> genai::chat::StreamEnd {
+        genai::chat::StreamEnd {
+            captured_content: Some(MessageContent::from_tool_calls(calls)),
+            ..Default::default()
+        }
+    }
+
+    /// The merge behind the seq 688 fix: a streamed call `End`
+    /// never mentions is kept, and `End` wins for a call it also
+    /// carries (its arguments are the accumulated complete ones).
+    #[test]
+    fn merge_streamed_tool_calls_keeps_calls_end_missed_and_prefers_end() {
+        let streamed = vec![
+            merge_test_call("call_a", "get_weather", serde_json::json!({"city": "Par"})),
+            merge_test_call("call_b", "get_time", serde_json::json!({})),
+        ];
+        let end = merge_test_end(vec![
+            merge_test_call("call_a", "get_weather", serde_json::json!({"city": "Paris"})),
+            merge_test_call("call_c", "get_date", serde_json::json!({})),
+        ]);
+        let merged = merge_streamed_tool_calls(streamed, &end);
+        assert_eq!(merged.len(), 3);
+        assert_eq!(merged[0].call_id, "call_a");
+        assert_eq!(merged[0].fn_arguments, serde_json::json!({"city": "Paris"}));
+        assert_eq!(merged[1].call_id, "call_b");
+        assert_eq!(merged[2].call_id, "call_c");
+    }
+
+    /// A streamed call whose function `End` lists under another id
+    /// is the same call re-identified mid-stream (a provider that
+    /// omits the id on early deltas), not a second call to execute.
+    #[test]
+    fn merge_streamed_tool_calls_drops_streamed_alias_of_end_call() {
+        let streamed = vec![merge_test_call("call_0", "get_weather", serde_json::json!({"city": "Par"}))];
+        let end = merge_test_end(vec![merge_test_call(
+            "call_abc",
+            "get_weather",
+            serde_json::json!({"city": "Paris"}),
+        )]);
+        let merged = merge_streamed_tool_calls(streamed, &end);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].call_id, "call_abc");
+        assert_eq!(merged[0].fn_arguments, serde_json::json!({"city": "Paris"}));
+    }
+
+    /// With no `End` capture at all, every streamed call survives —
+    /// the Ollama shape before capture is enabled.
+    #[test]
+    fn merge_streamed_tool_calls_keeps_everything_when_end_captured_nothing() {
+        let streamed = vec![merge_test_call("call_3c4d9eux", "titer_list_tables", serde_json::json!({}))];
+        let end = genai::chat::StreamEnd::default();
+        let merged = merge_streamed_tool_calls(streamed, &end);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].call_id, "call_3c4d9eux");
     }
 }

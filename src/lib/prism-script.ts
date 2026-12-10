@@ -596,7 +596,10 @@ const csvField = (v: string) => {
   const numeric = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed.replace(",", "."));
   const safe =
     first === "=" || first === "@" || ((first === "+" || first === "-") && !numeric) ? `'${v}` : v;
-  return /[",\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+  // Sweep 105: quote on a bare CR too, like the table exporter's csvField
+  // — a quoted CSV field can put one in a cell, and an unquoted CR splits
+  // the row open (with a formula-lead landing at the row start).
+  return /[",\n\r]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 };
 
 /** A sheet name as a file stem: path separators, Windows-illegal and

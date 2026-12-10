@@ -247,16 +247,32 @@ fn opening_for(path: &str) -> Opening {
 }
 
 /// B-21: the identity key for already-open dedupe — the canonical path
-/// (symlinks resolved) case-folded, so the same file reached through a
-/// symlink or a case variant (`/link/x.hlx` vs `~/x.hlx` on
-/// case-insensitive APFS) is recognised as one file, not opened twice.
+/// (symlinks resolved), case-folded only on case-insensitive filesystems
+/// (macOS APFS, Windows NTFS), so the same file reached through a
+/// symlink or a case variant (`/link/x.hlx` vs `~/x.hlx`) is recognised
+/// as one file, not opened twice. On Linux the fold is skipped: the
+/// filesystem is case-sensitive, so folding would merge distinct files
+/// that differ only by case (`Results.hlx` vs `results.hlx`) and the
+/// second could never be opened while the first is.
 /// A path that cannot be canonicalized (gone since) falls back to its
-/// case-folded spelling.
+/// (folded, where applicable) spelling.
 fn project_path_key(path: &str) -> String {
     match fs::canonicalize(path) {
-        Ok(canonical) => canonical.to_string_lossy().to_lowercase(),
-        Err(_) => path.to_lowercase(),
+        Ok(canonical) => fold_path_key(canonical.to_string_lossy().into_owned()),
+        Err(_) => fold_path_key(path.to_string()),
     }
+}
+
+/// Case-fold a project identity key only where the filesystem is
+/// case-insensitive; on Linux the spelling is kept as-is (sweep 105).
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn fold_path_key(key: String) -> String {
+    key.to_lowercase()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn fold_path_key(key: String) -> String {
+    key
 }
 
 /// Opens `opening` in the window `into` if that one is blank, in a new tab of
@@ -940,7 +956,12 @@ fn decode_data_bytes(bytes: Vec<u8>) -> String {
 }
 
 /// Whether BOM-less bytes have the UTF-16 shape (even length, NUL high
-/// bytes on one side of every pair, printable lows on the other).
+/// bytes on one side of most pairs, printable lows on the other).
+/// Sweep 105: the majority rule, matching `decode_utf16_fallback`'s own
+/// no-BOM test — the old all-pairs strictness contradicted the decoder,
+/// so its majority branch was unreachable and BOM-less UTF-16 with any
+/// character above U+00FF (e.g. €, high byte 0x20) fell through to
+/// windows-1252 as garbage with embedded NULs.
 fn looks_like_utf16(bytes: &[u8]) -> bool {
     if bytes.len() < 4 || !bytes.len().is_multiple_of(2) {
         return false;
@@ -948,7 +969,7 @@ fn looks_like_utf16(bytes: &[u8]) -> bool {
     let pairs = bytes.len() / 2;
     let odd_nuls = bytes[1..].iter().step_by(2).filter(|b| **b == 0).count();
     let even_nuls = bytes.iter().step_by(2).filter(|b| **b == 0).count();
-    (odd_nuls == pairs && even_nuls == 0) || (even_nuls == pairs && odd_nuls == 0)
+    (odd_nuls * 2 > pairs && even_nuls == 0) || (even_nuls * 2 > pairs && odd_nuls == 0)
 }
 
 /// One windows-1252 byte as a char: ASCII and Latin-1 identity, with
@@ -3564,6 +3585,13 @@ mod tests {
         let mut with_bom_be = vec![0xfe, 0xff];
         with_bom_be.extend(be);
         assert_eq!(decode_data_bytes(with_bom_be), "x\ty");
+        // BOM-less UTF-16 with a character above U+00FF (sweep 105):
+        // the € high byte is not NUL, so the old all-pairs gate
+        // misrouted this to windows-1252.
+        let le_nobom: Vec<u8> = "a€b".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        assert_eq!(decode_data_bytes(le_nobom), "a€b");
+        let be_nobom: Vec<u8> = "a€b".encode_utf16().flat_map(|u| u.to_be_bytes()).collect();
+        assert_eq!(decode_data_bytes(be_nobom), "a€b");
         // Valid UTF-8 (with BOM) is unchanged apart from the BOM strip.
         assert_eq!(decode_data_bytes("\u{feff}héllobackend".as_bytes().to_vec()), "héllobackend");
     }
@@ -3626,6 +3654,25 @@ mod tests {
         let link = dir.join("link.hlx");
         std::os::unix::fs::symlink(&target, &link).expect("symlink");
         assert_eq!(project_path_key(&link.to_string_lossy()), project_path_key(&target.to_string_lossy()));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // Sweep 105: on a case-sensitive filesystem (Linux) two files that
+    // differ only by case are distinct projects — the key must not fold
+    // them together. (On macOS/Windows the fold is correct and this
+    // spelling pair is one file, so the test is Linux-only.)
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[test]
+    fn project_path_key_keeps_case_variants_distinct_on_linux() {
+        let dir = move_scratch_dir("path-key-case");
+        let upper = dir.join("Results.HLX");
+        let lower = dir.join("results.hlx");
+        fs::write(&upper, b"{}").expect("fixture");
+        fs::write(&lower, b"{}").expect("fixture");
+        assert_ne!(
+            project_path_key(&upper.to_string_lossy()),
+            project_path_key(&lower.to_string_lossy())
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
