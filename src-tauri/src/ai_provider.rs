@@ -122,7 +122,7 @@ impl AiProvider {
         let blocked = NON_TEXT.iter().any(|part| name.contains(part));
         match self {
             Self::Ollama => !matches!(name.rsplit(':').next(), Some(tag) if tag == "cloud" || tag.ends_with("-cloud")),
-            Self::Anthropic => name.starts_with("claude-"),
+            Self::Anthropic => name.starts_with("claude-") && !blocked,
             Self::OpenAi => {
                 (name.starts_with("gpt-")
                     || name.starts_with("ft:gpt-")
@@ -343,8 +343,9 @@ pub(crate) async fn validate_openrouter_key(base_url: &str, api_key: &str) -> Re
 /// failure — unreachable, non-2xx, unparseable — returns `None`
 /// (unknown), never an error, so a catalog hiccup degrades the chat to
 /// plain text instead of breaking the connect. The catalog is public:
-/// no key is sent. Only OpenRouter gets this check (design §1): no
-/// other provider is added to chat tools without its own support check.
+/// no key is sent. Reached through `list_hosted_tool_models` (design
+/// §1): no provider is added to chat tools without its own support
+/// check.
 pub(crate) async fn list_openrouter_tool_models(base_url: &str) -> Option<Vec<String>> {
     let response = http_client(false).ok()?.get(format!("{base_url}models")).send().await.ok()?;
     if !response.status().is_success() {
@@ -365,6 +366,61 @@ pub(crate) async fn list_openrouter_tool_models(base_url: &str) -> Option<Vec<St
     tools.sort();
     tools.dedup();
     Some(tools)
+}
+
+/// Which models on Anthropic's catalog support tool calling, from the
+/// authenticated `GET {base}models`. The catalog carries no
+/// `supported_parameters` field, so the check is the list itself:
+/// tool use is generally available across every current Claude model
+/// (Anthropic, May 2024), so every listed text model is tool-capable
+/// and anything the text filter drops is not. The API requires the
+/// key in `x-api-key` (not Bearer) and the `anthropic-version`
+/// header on every request — without the version header the request
+/// is rejected even with a valid key. Best-effort like the OpenRouter
+/// check: any failure returns `None` (unknown), never an error. The
+/// key goes only to the provider's own models endpoint.
+pub(crate) async fn list_anthropic_tool_models(base_url: &str, api_key: &str) -> Option<Vec<String>> {
+    let response = http_client(false)
+        .ok()?
+        .get(format!("{base_url}models"))
+        .header("x-api-key", api_key)
+        .header("anthropic-version", "2023-06-01")
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let catalog: serde_json::Value = response.json().await.ok()?;
+    let models = catalog.get("data")?.as_array()?;
+    let mut tools: Vec<String> = models
+        .iter()
+        .filter_map(|model| model.get("id")?.as_str())
+        .filter(|id| AiProvider::Anthropic.is_text_model(id))
+        .map(str::to_string)
+        .collect();
+    tools.sort();
+    tools.dedup();
+    Some(tools)
+}
+
+/// The per-provider tool-capability check behind `ai_connect_hosted`
+/// and `ai_restore_hosted`: which of the provider's listed models the
+/// chat may offer tools on (`None` = unknown, so the chat is
+/// text-only). OpenRouter reads its public catalog; Anthropic reads
+/// its authenticated models list; any other provider reads as unknown
+/// until its own check lands — a provider is never added to chat
+/// tools without one (design §1).
+pub(crate) async fn list_hosted_tool_models(
+    provider: AiProvider,
+    base_url: &str,
+    api_key: &str,
+) -> Option<Vec<String>> {
+    match provider {
+        AiProvider::OpenRouter => list_openrouter_tool_models(base_url).await,
+        AiProvider::Anthropic => list_anthropic_tool_models(base_url, api_key).await,
+        _ => None,
+    }
 }
 
 /// Translate the status code into a safe message. Provider bodies and
@@ -606,6 +662,12 @@ mod tests {
         assert!(AiProvider::Glm.is_text_model("glm-test"));
         assert!(!AiProvider::Glm.is_text_model("qwen-test"));
         assert!(!AiProvider::Glm.is_text_model("glm-tts"));
+        assert!(AiProvider::Anthropic.is_text_model("claude-sonnet-4-5"));
+        assert!(!AiProvider::Anthropic.is_text_model("gpt-test"));
+        // The shared non-text blocklist applies to Anthropic too (seq
+        // 684): a `claude-` id that names a non-text kind is not a
+        // text model, so the tool check never offers tools on it.
+        assert!(!AiProvider::Anthropic.is_text_model("claude-embedding"));
         assert!(AiProvider::Muse.is_text_model("muse-spark-1.3"));
         assert!(AiProvider::Muse.is_text_model("muse-wonder-1.0"));
         assert!(AiProvider::Muse.is_text_model("muse-spark-1.2-contributor"));
@@ -1063,5 +1125,87 @@ mod tests {
         server.abort();
         // An unreachable catalog is unknown the same way.
         assert_eq!(list_openrouter_tool_models("http://127.0.0.1:1/").await, None);
+    }
+
+    /// The Anthropic tool-capability check (seq 684): the catalog has
+    /// no `supported_parameters`, so the listed text models are the
+    /// tool models — tool use is generally available across every
+    /// current Claude model. The request must carry the key as
+    /// `x-api-key` and the `anthropic-version` header the API requires
+    /// on every request; a missing version header is rejected even
+    /// with a valid key. Any catalog failure reads as unknown, never
+    /// an error that breaks connect.
+    #[tokio::test]
+    async fn anthropic_tool_models_come_from_the_models_list() {
+        let catalog = r#"{"data":[
+            {"id":"claude-sonnet-4-5","created_at":"2025-09-29T00:00:00Z","display_name":"Claude Sonnet 4.5","type":"model"},
+            {"id":"claude-haiku-4-5-20251001","created_at":"2025-10-01T00:00:00Z","display_name":"Claude Haiku 4.5","type":"model"},
+            {"id":"claude-sonnet-4-5"},
+            {"id":"gpt-test"},
+            {"id":"claude-embedding"}
+        ],"has_more":false,"first_id":"claude-sonnet-4-5","last_id":"claude-embedding"}"#;
+        let router = Router::new().route(
+            "/models",
+            get(move |request: Request| async move {
+                // The two headers the Anthropic API insists on — the
+                // ones most people get wrong on their first attempt.
+                assert_eq!(request.headers()["x-api-key"], "test-only");
+                assert_eq!(request.headers()["anthropic-version"], "2023-06-01");
+                ([(header::CONTENT_TYPE, "application/json")], catalog)
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let tools = list_anthropic_tool_models(&base, "test-only").await.expect("catalog reads");
+        assert_eq!(tools, ["claude-haiku-4-5-20251001", "claude-sonnet-4-5"]);
+        server.abort();
+
+        // A failing catalog is unknown, not an error: the chat still
+        // connects, just without tools.
+        let failing = Router::new().route(
+            "/models",
+            get(move || async move { (axum::http::StatusCode::UNAUTHORIZED, "bad key") }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, failing).await.unwrap() });
+        assert_eq!(list_anthropic_tool_models(&base, "test-only").await, None);
+        server.abort();
+        // An unreachable catalog is unknown the same way.
+        assert_eq!(list_anthropic_tool_models("http://127.0.0.1:1/", "test-only").await, None);
+    }
+
+    /// The dispatcher behind connect/restore: OpenRouter keeps its
+    /// public-catalog check, Anthropic gets the authenticated models
+    /// list, and a provider with no check of its own reads as unknown
+    /// without ever touching the network.
+    #[tokio::test]
+    async fn hosted_tool_models_dispatch_per_provider() {
+        let catalog = r#"{"data":[
+            {"id":"claude-sonnet-4-5"},
+            {"id":"gpt-test"}
+        ],"has_more":false}"#;
+        let router = Router::new().route(
+            "/models",
+            get(move |request: Request| async move {
+                assert_eq!(request.headers()["x-api-key"], "test-only");
+                ([(header::CONTENT_TYPE, "application/json")], catalog)
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        assert_eq!(
+            list_hosted_tool_models(AiProvider::Anthropic, &base, "test-only").await,
+            Some(vec!["claude-sonnet-4-5".to_string()])
+        );
+        server.abort();
+        // No check exists for DeepSeek yet: unknown, with no request
+        // made — an unreachable base must still answer at once.
+        assert_eq!(
+            list_hosted_tool_models(AiProvider::DeepSeek, "http://127.0.0.1:1/", "test-only").await,
+            None
+        );
     }
 }
