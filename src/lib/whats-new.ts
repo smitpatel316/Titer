@@ -38,6 +38,16 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.34",
+    title: "Titer 2.0.34 — AI chat, ZIP safety, and sweep fixes",
+    items: [
+      "AI chat with Ollama: tool calls streamed by Ollama are now captured — previously the app missed them and reported an empty reply.",
+      "ZIP safety: entries whose declared size lies are now refused mid-stream instead of being fully decompressed first.",
+      "Bug sweep cycle 105: 16 bugs fixed — case-sensitive paths on Linux, the UTF-16 import gate, forced-linear axes on three plot types, the Import button, save guards, export fixes, and CI parity pins.",
+      "Prism 11 parity stays 452 of 470 — this release changes no parity counts.",
+    ],
+  },
+  {
     version: "2.0.33",
     title: "Titer 2.0.33 — Broken-axis graph fix",
     items: [
