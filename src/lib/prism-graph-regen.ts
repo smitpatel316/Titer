@@ -258,11 +258,16 @@ interface PrismDataSetJson {
 const isFittedLineDataset = (set: PrismDataSetJson): boolean =>
   (set.attributes ?? []).includes("DS_ATTR_LINE");
 
-/** Read one JSON file from the ZIP, or null when it is missing or isn't valid JSON. */
+/** Read one JSON file from the ZIP, or null when it is missing or isn't valid JSON.
+ *  Sweep 105: the cap refusal is NOT swallowed here — readZipTextCapped
+ *  throws past the cap, and that must propagate like convertPrism's
+ *  readJson lets it, not report the file as missing JSON. Only a JSON
+ *  parse failure returns null. */
 async function readZipJson<T>(zip: JSZip, path: string): Promise<T | null> {
+  const text = await readZipTextCapped(zip, path);
+  if (text === null) return null;
   try {
-    const text = await readZipTextCapped(zip, path);
-    return text === null ? null : (JSON.parse(text) as T);
+    return JSON.parse(text) as T;
   } catch {
     return null;
   }
