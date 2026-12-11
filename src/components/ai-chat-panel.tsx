@@ -47,7 +47,7 @@ import { buildResultSnapshot, type ResultSnapshot } from "../lib/ai-chat-snapsho
 import { chatContextBytes, MAX_CHAT_CONTEXT_BYTES } from "../lib/ai-chat-threads";
 import { OLLAMA_MIN_VERSION, type AiChatToolCall } from "../lib/ollama";
 import type { AiChatMessage } from "../lib/ai-chat-session";
-import { openLink } from "../native";
+import { confirmDelete, openLink } from "../native";
 import { useAiChat, type AiChatContextValue } from "../store/use-ai-chat";
 import { useProjectStore } from "../store/use-project-store";
 
@@ -112,7 +112,13 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
         onSwitchToThread: (id) => chat.switchThread(id),
         onSwitchToNewThread: () => chat.newThread(),
         onRename: (id, title) => chat.renameThread(id, title),
-        onDelete: (id) => chat.deleteThread(id),
+        // Deleting a stored conversation has no undo, so it asks
+        // first, like every other delete in the app (seq 698).
+        onDelete: async (id) => {
+          const title = chat.threads.find((thread) => thread.id === id)?.title ?? "New chat";
+          if (await confirmDelete(`Delete “${title}”?`, "This conversation will be deleted. You can't undo this."))
+            chat.deleteThread(id);
+        },
       },
     },
     onNew: async (message) => {
