@@ -62,7 +62,7 @@
 
 import type { FlowPopulationPredicate, FlowPopulationRef, FlowSampleRef } from "./sample";
 import type { PopulationStats } from "./stats";
-import { invertTransformValue, resolveTransform, type ResolvedTransform } from "./transforms";
+import { invertTransformValue, resolveTransform, type ResolvedFlowTransform } from "./transforms";
 
 /** FlowJo v10 workspace version, as the `version` attribute reads. */
 export const FLOW_WORKSPACE_VERSION = "20.0";
@@ -168,7 +168,7 @@ type GateId = string;
 
 interface SampleWriteState {
   sample: FlowSampleRef;
-  transformsByParam: Map<string, ResolvedTransform>;
+  transformsByParam: Map<string, ResolvedFlowTransform>;
   matrixId: string | null;
   statsById: Map<string, PopulationStats>;
   compensated: boolean;
@@ -600,7 +600,7 @@ function writeSample(
     list.push(pop);
     childrenByParent.set(pop.parentId, list);
   }
-  const transformsByParam = new Map<string, ResolvedTransform>();
+  const transformsByParam = new Map<string, ResolvedFlowTransform>();
   for (const t of sample.transforms ?? []) {
     try {
       transformsByParam.set(t.parameter, resolveTransform(t.kind, t.params ?? {}));

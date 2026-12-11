@@ -1562,8 +1562,11 @@ mod tests {
         // The #117 repro, on the Rust store: compensate with the
         // non-identity spill matrix, then transform FL1-A with log —
         // the readable column must be log(COMPENSATED), the before stats
-        // must describe the compensated input (mean 219.00506, not raw
-        // 250), and the raw columns must be untouched. Pre-fix the
+        // must describe the compensated input (mean 240.82789, not raw
+        // 250: compensated FL1-A = 0.9633116 x [100,200,300,400] under
+        // the seq-711 orientation, raw row-vector x inv(S); 219.00506
+        // was the transposed-orientation mean), and the raw columns
+        // must be untouched. Pre-fix the
         // transform rewrote the raw column in place: getColumn kept
         // returning the untransformed compensated values and the raw
         // data was permanently overwritten.
@@ -1576,12 +1579,12 @@ mod tests {
             .apply_transform("spill", "FL1-A", &log_spec("FL1-A"))
             .expect("transform applies");
         assert_eq!(events, 4);
-        assert!((before.mean.unwrap() - 219.00506).abs() < 1e-3, "before must be the compensated mean: {:?}", before.mean);
-        assert!((after.mean.unwrap() - 0.30423).abs() < 1e-3, "after must be the log mean: {:?}", after.mean);
+        assert!((before.mean.unwrap() - 240.82789).abs() < 1e-3, "before must be the compensated mean: {:?}", before.mean);
+        assert!((after.mean.unwrap() - 0.31340).abs() < 1e-3, "after must be the log mean: {:?}", after.mean);
         let inner = store.samples.lock().unwrap();
         let sample = inner.samples.get("spill").unwrap();
-        close(sample.readable_column(0)[0], 0.22755, "transformed FL1-A event 0");
-        close(sample.readable_column(0)[3], 0.36134, "transformed FL1-A event 3");
+        close(sample.readable_column(0)[0], 0.23672, "transformed FL1-A event 0");
+        close(sample.readable_column(0)[3], 0.37051, "transformed FL1-A event 3");
         // The raw columns are untouched, and the transformed copy is
         // charged on top of raw + compensated (4 × 3 × 4 B each).
         assert_eq!(sample.columns[0], vec![100.0, 200.0, 300.0, 400.0]);
@@ -1594,13 +1597,15 @@ mod tests {
         store.apply_transform("spill", "FL1-A", &log_spec("FL1-A")).expect("re-apply applies");
         let inner = store.samples.lock().unwrap();
         let sample = inner.samples.get("spill").unwrap();
-        close(sample.readable_column(0)[0], 0.22755, "re-applied FL1-A event 0");
+        close(sample.readable_column(0)[0], 0.23672, "re-applied FL1-A event 0");
         drop(inner);
         // Re-applying compensation with an edited matrix recomputes the
-        // transform from the NEW compensated base (M2: FL1-A = raw FL1-A
-        // − 0.1 × raw FL2-A = [80, 160, 240, 320]). Pre-fix the raw
-        // column already held log(compensated), so the re-compensation
-        // read 0.22755 − 0.1 × 200 < 0 and floored to 0.
+        // transform from the NEW compensated base. M2: FL1-A spills 10%
+        // into the FL2-A detector (row = source), so compensated =
+        // raw x inv(M2) leaves FL1-A unchanged and FL2-A = raw FL2-A
+        // − 0.1 × raw FL1-A = [190, 380, 570, 760]. Pre-fix the raw
+        // FL1-A column already held log(compensated) (~0.23672), so
+        // FL2-A would have read ~199.98, not 190.
         store
             .apply_compensation(
                 "spill",
@@ -1611,12 +1616,12 @@ mod tests {
             .expect("re-apply succeeds");
         let inner = store.samples.lock().unwrap();
         let sample = inner.samples.get("spill").unwrap();
-        close(sample.readable_column(0)[0], 0.21879, "re-compensated FL1-A event 0");
-        close(sample.readable_column(1)[0], 200.0, "re-compensated FL2-A event 0");
+        close(sample.readable_column(0)[0], 0.24032, "re-compensated FL1-A event 0");
+        close(sample.readable_column(1)[0], 190.0, "re-compensated FL2-A event 0");
         drop(inner);
         // Clearing compensation recomputes the transform from RAW
         // (log(100) ~ 0.24032) — pre-fix it returned the baked
-        // log(compensated) value 0.22755.
+        // log(compensated) value 0.23672.
         assert!(store.clear_compensation("spill").expect("clear succeeds"));
         let inner = store.samples.lock().unwrap();
         let sample = inner.samples.get("spill").unwrap();

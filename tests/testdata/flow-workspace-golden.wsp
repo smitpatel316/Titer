@@ -62,7 +62,7 @@
           <Population name="CD4+" annotation="" owningGroup="All Samples" expanded="1" count="6000">
             <Gate gating:id="ID11">
               <gating:RectangleGate eventsInside="1" gating:id="ID11">
-                <gating:dimension gating:min="546.1295579083862">
+                <gating:dimension gating:min="1000.0000002661852">
                   <data-type:fcs-dimension data-type:name="CD4"/>
                 </gating:dimension>
               </gating:RectangleGate>
@@ -239,7 +239,7 @@
                 <gating:dimension gating:min="30000" gating:max="80000">
                   <data-type:fcs-dimension data-type:name="FSC-A"/>
                 </gating:dimension>
-                <gating:dimension gating:min="82897.21150426181" gating:max="208228.38081150834">
+                <gating:dimension gating:min="9999.999996584376" gating:max="39999.999992972436">
                   <data-type:fcs-dimension data-type:name="SSC-A"/>
                 </gating:dimension>
               </gating:RectangleGate>
