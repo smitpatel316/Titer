@@ -30,6 +30,7 @@
 /// <reference types="node" />
 import { createServer } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { resolve } from "node:path";
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import JSZip from "jszip";
@@ -91,8 +92,10 @@ let repoServer: ReturnType<typeof createServer> | undefined;
 if (repoReady) {
   repoServer = createServer((req, res) => {
     const path = decodeURIComponent(req.url!.split("?")[0]).replace(/^\/+/, "");
-    const file = `${REPO_DIR}${path}`;
-    if (!path || !existsSync(file) || !statSync(file).isFile()) {
+    // Confine to the bundled repo: a crafted `../` in the request path must
+    // not escape REPO_DIR (the resolve + prefix check is the barrier).
+    const file = resolve(REPO_DIR, path);
+    if (!path || !file.startsWith(REPO_DIR) || !existsSync(file) || !statSync(file).isFile()) {
       res.writeHead(404);
       res.end();
       return;
