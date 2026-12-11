@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, s
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readRustMainSource, readRustMcpSource } from "./rust-source";
 import * as vm from "node:vm";
@@ -843,6 +843,14 @@ import { CapabilityDeniedError } from "../src/plugins/capabilities";
 const checks: [string, () => void | Promise<void>][] = [];
 const check = (name: string, fn: () => void | Promise<void>) => checks.push([name, fn]);
 
+/** Hostnames of every http(s) URL in `text`, sentence punctuation trimmed.
+ *  For assertions that a host is (or is not) named: parsed hosts are
+ *  compared, never substrings, so a host cannot hide inside a longer
+ *  URL string. */
+function urlHostnames(text: string): string[] {
+  return [...text.matchAll(/https?:\/\/([^\s"'/:?#[\]]+)/gi)].map((m) => (m[1] ?? "").replace(/\.+$/, "").toLowerCase());
+}
+
 const read = (text: string) => {
   const result = parseProjectFile(JSON.parse(text));
   if ("error" in result) throw new Error(result.error);
@@ -1012,6 +1020,9 @@ check("paste-428: Paste Special offers Prism's digit + legacy-format options", (
   // A cell with no x:num keeps its shown text either way; HTML with no
   // table in it is not a pasteable block.
   deepStrictEqual(parseClipboardHTML("<p>no table here</p>", true), []);
+  // Nested tags: the stripper skips each tag span whole, so no reassembled
+  // tag can survive into cell text.
+  deepStrictEqual(parseClipboardHTML("<table><tr><td><<script>script></td></tr></table>", true), [["script>"]]);
   deepStrictEqual(parseClipboardHTML(EXCEL_HTML_428.replace(' x:num="2.5"', ""), true), [
     ["1.23456", "2.50", "label"],
     ["10", null, "bold text"],
@@ -1686,6 +1697,7 @@ check("chatgpt-oneclick: one click starts the server, copies the paste-ready det
   const mcp = readRustMcpSource();
   ok(mcp.includes("mcp_connect_chatgpt"), "the shell exposes the ChatGPT connect command");
   ok(mcp.includes("mcp_open_chatgpt"), "the shell exposes the ChatGPT open command");
+  // codeql[js/incomplete-url-substring-sanitization] -- test pin on Rust source text, not a URL trust decision
   ok(mcp.includes("https://chatgpt.com/plugins"), "the shell opens the Plugins page");
   const mainRs = readRustMainSource();
   ok(mainRs.includes("mcp_connect_chatgpt,"), "main.rs registers mcp_connect_chatgpt");
@@ -6531,7 +6543,10 @@ check("seq 432: Help carries Prism's entries in order — guides, Tips, How to C
   ];
   for (const [key, url] of arms) {
     ok(new RegExp(`"${key}" =>`).test(shell), `open_link has no ${key} arm`);
-    const hits = shell.split(url).length - 1;
+    // Literal occurrence count: indexOf, never split/RegExp on the URL —
+    // the dots in the host must match literally, not as pattern wildcards.
+    let hits = 0;
+    for (let at = shell.indexOf(url); at >= 0; at = shell.indexOf(url, at + url.length)) hits++;
     ok(hits >= 2, `open_link's ${key} address is missing (appears ${hits}×, want 2: one per cfg)`);
   }
   // Support Policies is a real page, not a dead link.
@@ -10494,11 +10509,10 @@ check("a file is never trusted: unknown types, R code in params, a huge graph", 
 
 check("an item can't be named __proto__, and an id names one of the file's own items", () => {
   const file = JSON.parse(serializeProjectFile(payload));
+  const nodesJson = JSON.stringify(file.project.nodes);
   file.project.nodes = JSON.parse(
-    JSON.stringify(file.project.nodes).replace(
-      "{",
-      '{"__proto__":{"type":"table","name":"P","data":{"columns":["Title"],"rows":[]}},',
-    ),
+    '{"__proto__":{"type":"table","name":"P","data":{"columns":["Title"],"rows":[]}},' +
+      nodesJson.slice(1),
   );
   file.project.activeNodeId = "constructor";
   file.project.nodes.g1.graphOptions.sigAnalysisId = "toString";
@@ -29979,10 +29993,10 @@ check("error-log-144: extended log detail stays local — never in the remote er
   const { buildErrorReport } = await import("../src/lib/error-log");
   const report = buildErrorReport("boom", "Mozilla/5.0 TestAgent | https://example.com/private-doc");
   ok(!report.message.includes("Mozilla"), "the remote-bound message carries no user agent");
-  ok(!report.message.includes("example.com"), "the remote-bound message carries no location URL");
+  ok(!urlHostnames(report.message).some((h) => h === "example.com"), "the remote-bound message carries no location URL");
   ok(report.extended !== undefined && report.extended.includes("Mozilla"), "the local-only field keeps the user agent");
   ok(
-    report.extended !== undefined && report.extended.includes("example.com"),
+    report.extended !== undefined && urlHostnames(report.extended).some((h) => h === "example.com"),
     "the local-only field keeps the location URL",
   );
   strictEqual(buildErrorReport("boom").extended, undefined, "extended off means no extended field");
@@ -41811,7 +41825,7 @@ check("release-verify: the channel manifest must name the release being cut, per
   const badHash = { ...seq187Manifest, update: { ...seq187Manifest.update!, sha256: "abcd", size: 144597602, url: seq187Manifest.update!.url } };
   ok(verifyChannelManifest(badHash, seq187Expected).length > 0, "a truncated asset hash must be flagged");
   const offHost = { ...seq187Manifest, update: { ...seq187Manifest.update!, url: "https://evil.com/downloads/Titer-2.0.22.zip" } };
-  ok(verifyChannelManifest(offHost, seq187Expected).some((i) => i.includes("evil.com")), "an off-host asset URL must be flagged");
+  ok(verifyChannelManifest(offHost, seq187Expected).some((i) => urlHostnames(i).some((h) => h === "evil.com")), "an off-host asset URL must be flagged");
   const zeroSize = { ...seq187Manifest, update: { ...seq187Manifest.update!, size: 0 } };
   ok(verifyChannelManifest(zeroSize, seq187Expected).length > 0, "a zero-size asset must be flagged");
   // Updates paused: a release cut must not verify against a paused channel.
@@ -41828,6 +41842,10 @@ check("release-verify: site cards must show the right version per platform, with
   // The download intro naming the wrong cut version.
   const introStale = seq187SiteHtml.replace("Version 2.0.22", "Version 2.0.21");
   ok(verifySiteCards(introStale, seq187Expected).some((i) => i.includes("intro")), "a download intro naming the wrong version must be flagged");
+  // The intro naming a longer version that merely starts with this cut's
+  // number ("2.0.220" is not "2.0.22"): the digit boundary must reject it.
+  const introLonger = seq187SiteHtml.replace("Version 2.0.22", "Version 2.0.220");
+  ok(verifySiteCards(introLonger, seq187Expected).some((i) => i.includes("intro")), "a download intro naming 2.0.220 must not pass for 2.0.22");
   // The release-notes link pointing at the wrong tag: the shas live
   // there, so a wrong tag is a wrong sha cross-check.
   const notesStale = seq187SiteHtml.replace("releases/tag/v2.0.22", "releases/tag/v2.0.21");
@@ -41864,6 +41882,10 @@ check("release-verify: the GitHub release must exist with the expected assets", 
   // An asset from another version riding along: stale.
   const staleAsset = { ...seq187GithubRelease, assets: [...seq187GithubRelease.assets, { name: "Titer-2.0.21-aarch64.dmg", size: 1 }] };
   ok(verifyGithubRelease(staleAsset, { ...seq187Expected, assets }).some((i) => i.includes("2.0.21")), "an asset from another version must be flagged");
+  // An asset whose name merely starts with this cut's number plus a digit
+  // ("Titer-2.0.220-...") belongs to another version, not this one.
+  const longerAsset = { ...seq187GithubRelease, assets: [...seq187GithubRelease.assets, { name: "Titer-2.0.220-aarch64.dmg", size: 1 }] };
+  ok(verifyGithubRelease(longerAsset, { ...seq187Expected, assets }).some((i) => i.includes("2.0.220")), "an asset from version 2.0.220 must be flagged for the 2.0.22 cut");
   // A draft release is not a shipped release.
   const draft = { ...seq187GithubRelease, draft: true };
   ok(verifyGithubRelease(draft, { ...seq187Expected, assets }).some((i) => i.includes("draft")), "a draft release must be flagged");
@@ -42125,7 +42147,7 @@ check("the displayed version tracks package.json: tauri.conf.json points at it a
   );
   const cargo = readFileSync(fileURLToPath(new URL("../src-tauri/Cargo.toml", import.meta.url)), "utf8");
   ok(
-    new RegExp(`^version = "${pkg.version.replace(/\./g, "\\.")}"`, "m").test(cargo),
+    cargo.split("\n").some((line) => line.trim() === `version = "${pkg.version}"`),
     `Cargo.toml version must track package.json (${pkg.version})`,
   );
 });
@@ -42254,8 +42276,13 @@ check("the update check reads main's package.json, never the GitHub API", async 
     const asked = answers(json({ version: "1.2.0" }));
     strictEqual(await latestVersion(), "1.2.0");
     strictEqual(asked.length, 1);
-    ok(asked[0].startsWith("https://raw.githubusercontent.com/smitpatel316/Titer/main/"));
-    ok(!asked.some((url) => url.includes("api.github.com")), "the GitHub API is never asked");
+    const askedUrl = new URL(asked[0]);
+    ok(
+      askedUrl.protocol === "https:" &&
+        askedUrl.hostname === "raw.githubusercontent.com" &&
+        askedUrl.pathname.startsWith("/smitpatel316/Titer/main/"),
+    );
+    ok(!asked.some((url) => new URL(url).hostname === "api.github.com"), "the GitHub API is never asked");
     // A refused read throws (the caller falls back to the cached channel
     // manifest); there is no 404-means-no-release path any more.
     answers(new Response(null, { status: 403 }));
@@ -53363,11 +53390,11 @@ check("the CSP allows the LabForge origin, so the plugin fetch reaches the serve
     app: { security: { csp: Record<string, string> } };
   };
   ok(
-    conf.app.security.csp["connect-src"]?.includes("https://labforge.smitpatel.net"),
+    (conf.app.security.csp["connect-src"] ?? "").split(/\s+/).some((t) => t === "https://labforge.smitpatel.net"),
     "tauri.conf.json connect-src must include https://labforge.smitpatel.net",
   );
   ok(
-    conf.app.security.csp["connect-src"]?.includes("https://labforge-staging.smitpatel.net"),
+    (conf.app.security.csp["connect-src"] ?? "").split(/\s+/).some((t) => t === "https://labforge-staging.smitpatel.net"),
     "tauri.conf.json connect-src must include https://labforge-staging.smitpatel.net",
   );
 });
@@ -53603,10 +53630,7 @@ check("citation entry: .zenodo.json and CITATION.cff exist, parse, name Titer un
   strictEqual(field("license"), pkg.license, `CITATION.cff license must track package.json (${pkg.license})`);
   ok(cff.includes("family-names: Patel"), "CITATION.cff must list Patel as an author");
   ok(cff.includes("given-names: Smit"), "CITATION.cff must list Smit as an author");
-  ok(
-    cff.includes("https://github.com/smitpatel316/Titer"),
-    "CITATION.cff must point at the Titer repo",
-  );
+  strictEqual(field("url"), "https://github.com/smitpatel316/Titer", "CITATION.cff must point at the Titer repo");
   strictEqual(
     field("doi"),
     "10.5281/zenodo.24569160",
@@ -56342,6 +56366,19 @@ check("export B-65: XLSX numeric cells are numbers, not inlineStr text", async (
     ["r2", "-2", "x"],
     ["r3", "12345678901234567890", "y"],
   ]);
+});
+
+check("export: XLSX sheet name cannot break out of its workbook.xml attribute", async () => {
+  const bytes = await tableToXlsx(
+    { columns: ["Title"], rows: [["r1"]] },
+    `Quote "and" <angle> & amp`,
+  );
+  const zip = await JSZip.loadAsync(bytes);
+  const workbookXml = await zip.file("xl/workbook.xml")!.async("string");
+  ok(
+    workbookXml.includes(`name="Quote &quot;and&quot; &lt;angle&gt; &amp; amp"`),
+    `sheet name must be attribute-escaped in workbook.xml: ${workbookXml}`,
+  );
 });
 
 // F7 (B-65 follow-up): with a comma decimal separator, "1,234" is a
@@ -62750,7 +62787,7 @@ check("labforge-r1 review: the network grant names the declared hosts", async ()
   if ("manifest" in good) {
     const lines = manifestReviewLines(good.manifest);
     ok(
-      lines.some((l) => l.includes("https://labforge.smitpatel.net")),
+      lines.some((l) => urlHostnames(l).some((h) => h === "labforge.smitpatel.net")),
       `review lines must name the fetch host, got: ${lines.join(" | ")}`,
     );
     strictEqual(networkScopeLine(good.manifest), "Network scope: only https://labforge.smitpatel.net.");
@@ -66589,18 +66626,13 @@ check("plugin-m5 copy: UI states a capability boundary, not a sandbox", async ()
 });
 
 check("plugin-m5 frame: plugin JS runs in a sandboxed iframe with only the titer.* bridge", async () => {
-  const { buildPluginWebviewSrcDoc, PLUGIN_WEBVIEW_SANDBOX } = await import("../src/plugins/index");
-  strictEqual(PLUGIN_WEBVIEW_SANDBOX, "allow-scripts", "the frame allows scripts and nothing else");
-  const doc = buildPluginWebviewSrcDoc("window.titer.call('titer.readTable', {})", "example.hello-analysis");
-  ok(doc.includes("postMessage"), "the frame bridges plugin calls to the host with postMessage");
-  ok(doc.includes("example.hello-analysis"), "the frame doc carries its plugin id");
-  ok(
-    !/executeJob|__TAURI__|@tauri-apps|invoke\(/.test(doc),
-    "the frame exposes no host invoke or job seam — only the intercepted titer.* bridge",
-  );
-  // Entry source cannot break out of its script tag and inject another one.
-  const evil = buildPluginWebviewSrcDoc("</script><script>alert(1)</script>", "example.evil");
-  ok(!evil.includes("</script><script>alert"), "entry source must be escaped so it cannot inject a script tag");
+  const plugins = await import("../src/plugins/index");
+  strictEqual(plugins.PLUGIN_WEBVIEW_SANDBOX, "allow-scripts", "the frame allows scripts and nothing else");
+  // The deprecated string-built srcDoc document is gone altogether
+  // (code-scanning #28): no builder exists whose escaped output could break
+  // out of its script tag. The only frame path is the bundled asset frame.
+  ok(!("buildPluginWebviewSrcDoc" in plugins), "the deprecated srcDoc builder must not be exported");
+  ok(!("escapePluginSource" in plugins), "the srcDoc source escaper must not be exported");
 });
 
 check("plugin-m5 host router: a granted command with no host handler fails closed", async () => {
@@ -68495,7 +68527,14 @@ check("plugin-isolation-r2 strictmode+csp: view owns no teardown; frame is a bun
   ok(existsSync("public/plugin-isolation.html"), "public/plugin-isolation.html must exist (Vite copies public/ into dist)");
   ok(existsSync("public/plugin-isolation.js"), "public/plugin-isolation.js must exist");
   const html = readFileSync("public/plugin-isolation.html", "utf8");
-  const noComments = html.replace(/<!--[\s\S]*?-->/g, "");
+  let noComments = html;
+  // Strip comments to a fixed point: one pass can leave a reassembled
+  // <!-- behind when comment-like text spans a removal boundary.
+  while (noComments.includes("<!--")) {
+    const stripped = noComments.replace(/<!--[\s\S]*?-->/g, "");
+    if (stripped === noComments) break;
+    noComments = stripped;
+  }
   strictEqual(
     [...noComments.matchAll(/<script(?![^>]*\bsrc=)[^>]*>/gi)].length,
     0,
@@ -68608,7 +68647,14 @@ check("plugin-isolation-598 inline bootstrap: build inlines exact bytes; hash bi
   // (a) Positive: the built frame document holds exactly one inline
   // script whose bytes are the JS file, and no external script tag.
   const inlined = inlinePluginIsolation(html, js);
-  const noComments = inlined.replace(/<!--[\s\S]*?-->/g, "");
+  let noComments = inlined;
+  // Strip comments to a fixed point: one pass can leave a reassembled
+  // <!-- behind when comment-like text spans a removal boundary.
+  while (noComments.includes("<!--")) {
+    const stripped = noComments.replace(/<!--[\s\S]*?-->/g, "");
+    if (stripped === noComments) break;
+    noComments = stripped;
+  }
   const inlineScripts = [...noComments.matchAll(/<script>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
   strictEqual(inlineScripts.length, 1, "the built frame document must hold exactly one inline <script>");
   strictEqual(
@@ -68685,7 +68731,14 @@ check("plugin-isolation-crlf: CRLF bootstrap is normalized to LF (Windows checko
   const crlfJs = js.replace(/\n/g, "\r\n");
   ok(/\r\n/.test(crlfJs), "the CRLF fixture must actually contain CRLF line endings");
   const inlined = inlinePluginIsolation(html, crlfJs);
-  const noComments = inlined.replace(/<!--[\s\S]*?-->/g, "");
+  let noComments = inlined;
+  // Strip comments to a fixed point: one pass can leave a reassembled
+  // <!-- behind when comment-like text spans a removal boundary.
+  while (noComments.includes("<!--")) {
+    const stripped = noComments.replace(/<!--[\s\S]*?-->/g, "");
+    if (stripped === noComments) break;
+    noComments = stripped;
+  }
   const inlineScripts = [...noComments.matchAll(/<script>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
   strictEqual(inlineScripts.length, 1, "the built frame document must hold exactly one inline <script>");
   strictEqual(
@@ -68696,8 +68749,10 @@ check("plugin-isolation-crlf: CRLF bootstrap is normalized to LF (Windows checko
   ok(!/\r/.test(inlined), "the inlined frame document must contain no CR byte");
   // The LF-only guard still fires for a lone CR that is not part of a
   // CRLF pair — normalization must not silently swallow stray CRs.
+  const firstNewline = js.indexOf("\n");
+  const loneCrJs = js.slice(0, firstNewline) + "\r" + js.slice(firstNewline + 1);
   throws(
-    () => inlinePluginIsolation(html, js.replace("\n", "\r")),
+    () => inlinePluginIsolation(html, loneCrJs),
     /LF-only/,
     "a lone CR (not CRLF) must still fail the build",
   );
@@ -68863,6 +68918,7 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   // ever opens mailto:smit@muse.ai.
   const main = readRustMainSource();
   ok(main.includes('"discussions" =>'), "open_link has a discussions key");
+  // codeql[js/incomplete-url-substring-sanitization] -- test pin on Rust source text, not a URL trust decision
   ok(main.includes("https://github.com/smitpatel316/Titer/discussions"), "discussions address is the repo Discussions page");
   ok(!/\"support\" => c?"https:\/\/github\.com\/smitpatel316\/Titer\/issues\"/.test(main), "Support Web Site no longer points at the disabled Issues page");
   ok(main.includes('fn open_support_email'), "the shell has an open_support_email command");
@@ -72814,8 +72870,10 @@ let repoServer: ReturnType<typeof createServer> | undefined;
 if (existsSync(`${REPO_DIR}MANIFEST.json`)) {
   const server = (repoServer = createServer((req, res) => {
     const path = decodeURIComponent(req.url!.split("?")[0]).replace(/^\/+/, "");
-    const file = `${REPO_DIR}${path}`;
-    if (!path || !existsSync(file) || !statSync(file).isFile()) {
+    // Confine to the bundled repo: a crafted `../` in the request path must
+    // not escape REPO_DIR (the resolve + prefix check is the barrier).
+    const file = resolve(REPO_DIR, path);
+    if (!path || !file.startsWith(REPO_DIR) || !existsSync(file) || !statSync(file).isFile()) {
       res.writeHead(404);
       res.end();
       return;

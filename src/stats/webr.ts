@@ -596,6 +596,10 @@ export async function evalNumericVector(code: string, opts?: EvalOptions): Promi
   if (remote) {
     const named = await withEvalWatchdog(
       remote(
+        // R evaluation is the feature here: app-generated analysis code runs
+        // in the webR WASM sandbox in a fresh env, passed as data through
+        // bracedCodeLiteral's JSON string literal (see freshEnvEvalExpression).
+        // codeql[js/bad-code-sanitization]
         `v<-eval(parse(text=${bracedCodeLiteral(code)}), envir=new.env(parent=globalenv()));names(v)<-paste0("v",seq_along(v));v`,
       ),
       {

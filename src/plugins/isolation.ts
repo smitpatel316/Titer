@@ -501,68 +501,7 @@ export function createPluginHostRouter(handlers: PluginHostHandlers): PluginHost
 }
 
 // ── The frame document ───────────────────────────────────────────────────
-
-/** Escape entry source so it cannot break out of its `<script>` tag in
- *  the frame document and inject a second script. */
-export function escapePluginSource(source: string): string {
-  return source.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--");
-}
-
-/**
- * Build the frame document: the bridge first, then the plugin's entry
- * source. The bridge exposes `window.titer` — `call` plus one method
- * per command in the closed catalogue — and every method only posts
- * the call to the host, where `interceptPluginCall` inspects it. The
- * frame exposes no host seam: no Tauri bridge, no dispatch seam, no
- * direct file or network access — a call that is not in the catalogue
- * has no method and no path to the host.
- *
- * @deprecated The release CSP blocks inline `<script>`s, so a `srcDoc`
- * document built by this function never runs in production (seq 475).
- * Kept only for the M5 pin and any existing importers — new code must
- * use the bundled asset (`PLUGIN_WEBVIEW_FRAME_URL`) plus
- * `buildPluginWebviewInit`. Do not render its output in an iframe.
- */
-export function buildPluginWebviewSrcDoc(source: string, pluginId: string): string {
-  const methods = KNOWN_COMMANDS.map((c) => {
-    const name = c.slice("titer.".length);
-    return `    ${name}: function (args) { return call(${JSON.stringify(c)}, args); },`;
-  }).join("\n");
-  const bridge = [
-    "<script>",
-    "(function (pluginId) {",
-    "  var nextId = 0;",
-    "  var pending = {};",
-    "  function call(command, args) {",
-    "    return new Promise(function (resolve, reject) {",
-    "      var id = ++nextId;",
-    "      pending[id] = { resolve: resolve, reject: reject };",
-    "      window.parent.postMessage({ type: \"titer-plugin-call\", pluginId: pluginId, command: command, args: args || null, id: id }, \"*\");",
-    "    });",
-    "  }",
-    "  window.addEventListener(\"message\", function (event) {",
-    "    var data = event.data || {};",
-    "    if (data.type !== \"titer-plugin-result\" || data.pluginId !== pluginId) return;",
-    "    var p = pending[data.id];",
-    "    if (!p) return;",
-    "    delete pending[data.id];",
-    "    if (data.ok) p.resolve(data.result); else p.reject(new Error(data.error || \"Plugin call failed.\"));",
-    "  });",
-    "  window.titer = {",
-    "    call: call,",
-    methods,
-    "  };",
-    `})(${JSON.stringify(pluginId)});`,
-    "</script>",
-  ].join("\n");
-  return (
-    "<!doctype html>\n" +
-    `<!-- ${PLUGIN_SAFETY_NOTICE} -->\n` +
-    "<html><head><meta charset=\"utf-8\"></head><body>\n" +
-    bridge +
-    "\n<script>\n" +
-    escapePluginSource(source) +
-    "\n</script>\n" +
-    "</body></html>"
-  );
-}
+// There is no string-built srcDoc frame document: the deprecated
+// buildPluginWebviewSrcDoc was removed (code-scanning #28). The only frame
+// path is the bundled asset (PLUGIN_WEBVIEW_FRAME_URL) plus
+// buildPluginWebviewInit, hashed and authorized by the host.

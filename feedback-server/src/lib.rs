@@ -547,6 +547,7 @@ impl DedupeSet {
 /// One feedback report, the JSONL entry shape `titer_send_feedback`
 /// writes. `context` defaults to an empty object when absent.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FeedbackRequest {
     pub feedback_id: String,
     pub ts: u64,
@@ -763,6 +764,9 @@ async fn submit_feedback(
     if body.len() > MAX_BODY_BYTES {
         return bad_request("body_too_large").into_response();
     }
+    // codeql[rust/unsafe-deserialization] -- the body is size-capped above
+    // (MAX_BODY_BYTES), parsed into the typed FeedbackRequest with unknown
+    // fields rejected, and every field is validated before any use.
     let req: FeedbackRequest = match serde_json::from_slice(&body) {
         Ok(req) => req,
         Err(_) => return bad_request("invalid_json").into_response(),
@@ -1682,6 +1686,18 @@ mod tests {
         bad.context = serde_json::json!({});
         bad.kind = "wish".to_string();
         assert!(validate_feedback(&bad).is_err());
+    }
+
+    #[test]
+    fn request_json_rejects_unknown_fields() {
+        let ok: Result<FeedbackRequest, _> = serde_json::from_slice(
+            br#"{"feedback_id":"fb-1","ts":1,"kind":"bug","summary":"s","details":"d","context":{}}"#,
+        );
+        assert!(ok.is_ok());
+        let smuggled: Result<FeedbackRequest, _> = serde_json::from_slice(
+            br#"{"feedback_id":"fb-1","ts":1,"kind":"bug","summary":"s","details":"d","context":{},"admin":true}"#,
+        );
+        assert!(smuggled.is_err());
     }
 
     /// In-process smoke check of the router without a socket (used by the

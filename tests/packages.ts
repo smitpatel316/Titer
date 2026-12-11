@@ -18,6 +18,7 @@
 import { createServer } from "node:http";
 import type { ServerResponse } from "node:http";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   ensurePackages,
@@ -156,14 +157,18 @@ const server = createServer((req, res) => {
     return;
   }
   const path = decodeURIComponent(req.url!.split("?")[0]).replace(/^\/+/, "");
-  const file = `${REPO_DIR}/${path}`;
-  if (!path || !existsSync(file) || !statSync(file).isFile()) {
+  // Confine to the bundled repo: a crafted `../` in the request path must
+  // not escape REPO_DIR (the resolve + prefix check is the barrier).
+  const file = resolve(REPO_DIR, path);
+  if (!path || !file.startsWith(`${REPO_DIR}${sep}`) || !existsSync(file) || !statSync(file).isFile()) {
     res.writeHead(404);
     res.end();
     return;
   }
   if (path.endsWith(".tgz")) {
-    const name = path.split("/").pop()!.replace(/_.*\.tgz$/, "");
+    const base = path.split("/").pop()!;
+    const underscore = base.indexOf("_");
+    const name = base.endsWith(".tgz") && underscore >= 0 ? base.slice(0, underscore) : base;
     tgzDownloads.set(name, (tgzDownloads.get(name) ?? 0) + 1);
   }
   const ext = path.slice(path.lastIndexOf("."));

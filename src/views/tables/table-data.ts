@@ -1863,10 +1863,34 @@ function decodeHtmlEntities(s: string): string {
     .replace(/&amp;/gi, "&");
 }
 
+/** Strip tags by scanning: copy text spans, skip each `<...>` span whole
+ *  (never copying its interior), so no tag — nested or reassembled across a
+ *  removed span — can survive into the output. A `<` with no closing `>`
+ *  is literal text and stays, matching the old regex's behaviour. */
+function stripTags(s: string): string {
+  let out = "";
+  let i = 0;
+  while (i < s.length) {
+    const lt = s.indexOf("<", i);
+    if (lt < 0) {
+      out += s.slice(i);
+      break;
+    }
+    const gt = s.indexOf(">", lt + 1);
+    if (gt < 0) {
+      out += s.slice(i);
+      break;
+    }
+    out += s.slice(i, lt);
+    i = gt + 1;
+  }
+  return out;
+}
+
 /** One HTML table cell as a stored cell: inner tags stripped (`<br>` keeps a
  *  line break, as parseTSV's quoted cells do), entities decoded, blank → null. */
 function htmlCellText(inner: string): string | null {
-  const text = decodeHtmlEntities(inner.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]*>/g, "")).trim();
+  const text = decodeHtmlEntities(stripTags(inner.replace(/<br\s*\/?>/gi, "\n"))).trim();
   return text === "" ? null : text;
 }
 
