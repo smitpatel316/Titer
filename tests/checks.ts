@@ -66931,10 +66931,13 @@ check("flow-f1b: density-plot viewer (dot / density / contour / pseudocolor / hi
 check("flow-f3-plots: gated density/contour/dot/pseudocolor + overlaid per-population histograms, via the UI path and MCP", async () => {
   // The gating tree: one population per predicate kind in the contract —
   // range, rect, quadrant, boolean, polygon, ellipse — over the fixture's
-  // CD4+ cluster (6000 events) and its CD8- rest (14000).
+  // CD4+ cluster (6000 events) and its CD8- rest (14000). Predicates here
+  // are DATA space: the fixture columns are raw (no transform applied), so
+  // the CD4+ bound is 1000 data units — not logicle(1000)=0.4543375762,
+  // which is the readable-space bound the .wsp pin samples carry.
   const pops: FlowPopulationRef[] = [
     { id: "root", name: "All events", parentId: null },
-    { id: "cd4pos", name: "CD4+", parentId: "root", predicate: { kind: "range", param: "CD4", min: 0.3905196399 } },
+    { id: "cd4pos", name: "CD4+", parentId: "root", predicate: { kind: "range", param: "CD4", min: 1000 } },
     { id: "cd4neg", name: "CD4-", parentId: "root", predicate: { kind: "range", param: "CD4", max: 1000 } },
     { id: "cd8neg", name: "CD8-", parentId: "root", predicate: { kind: "range", param: "CD8", max: 1000 } },
     { id: "cd4pos_cd8neg", name: "CD4+ CD8-", parentId: "cd4pos", predicate: { kind: "range", param: "CD8", max: 1000 } },
@@ -69886,17 +69889,24 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 
   // 1. Transform AFTER compensation: the readable column must be the
   // log of the COMPENSATED values, and the before stats must describe
-  // the compensated input (mean 219.00506), not the raw input (250).
+  // the compensated input, not the raw input (mean 250). Derivation
+  // (seq 711 orientation: compensated = raw row-vector x inv(S), rows =
+  // source fluorochromes): event 0 = [100,200,300] x inv(S) =
+  // [96.33116, 183.44211, 293.53343]; events scale linearly, so the
+  // compensated FL1-A column is 0.9633116 x [100,200,300,400], mean
+  // 240.82789. (219.00506 was the transposed-orientation mean,
+  // inv(S) x raw.) Log display y = (log10(x/262144) + 4.5) / 4.5 gives
+  // [0.23672, 0.30361, 0.34274, 0.37051], mean 0.31340.
   const logRef = { parameter: "FL1-A", kind: "log" as const, params: { T: 262144, M: 4.5, base: 10 } };
   const result = await store.applyTransform("spill117", "FL1-A", logRef);
-  ok(Math.abs((result.before.mean ?? 0) - 219.00506) < 1e-3, `before.mean must be the compensated mean 219.00506 (got ${result.before.mean})`);
-  ok(Math.abs((result.after.mean ?? 0) - 0.30423) < 1e-3, `after.mean must be the log mean 0.30423 (got ${result.after.mean})`);
+  ok(Math.abs((result.before.mean ?? 0) - 240.82789) < 1e-3, `before.mean must be the compensated mean 240.82789 (got ${result.before.mean})`);
+  ok(Math.abs((result.after.mean ?? 0) - 0.31340) < 1e-3, `after.mean must be the log mean 0.31340 (got ${result.after.mean})`);
   const shown = await store.getColumn("spill117", "FL1-A");
-  for (const [i, want] of [0.22755, 0.29445, 0.33358, 0.36134].entries()) {
+  for (const [i, want] of [0.23672, 0.30361, 0.34274, 0.37051].entries()) {
     ok(Math.abs(shown![i] - want) < 1e-3, `transformed FL1-A event ${i} must be log(compensated) ~${want} (got ${shown![i]})`);
   }
   const stats = await store.sampleStats("spill117");
-  ok(Math.abs((stats!.params[0].mean ?? 0) - 0.30423) < 1e-3, `sampleStats must describe the transformed column (got ${stats!.params[0].mean})`);
+  ok(Math.abs((stats!.params[0].mean ?? 0) - 0.31340) < 1e-3, `sampleStats must describe the transformed column (got ${stats!.params[0].mean})`);
   // An untransformed fluorochrome still reads its compensated column.
   ok(Math.abs((await store.getColumn("spill117", "FL2-A"))![0] - 183.44211) < 1e-3, "FL2-A must still read compensated while FL1-A is transformed");
 
@@ -69904,13 +69914,16 @@ check("flow-117: applyTransform after compensation transforms the compensated co
   // must NOT compose (log(log(x)) would pile at the floor).
   await store.applyTransform("spill117", "FL1-A", logRef);
   const again = await store.getColumn("spill117", "FL1-A");
-  ok(Math.abs(again![0] - 0.22755) < 1e-3, `re-applying log must recompute from base, not compose (got ${again![0]})`);
+  ok(Math.abs(again![0] - 0.23672) < 1e-3, `re-applying log must recompute from base, not compose (got ${again![0]})`);
 
   // 3. Raw stays immutable: re-applying compensation with an edited
-  // matrix recomputes the transform from the NEW compensated base
-  // (M2: FL1-A = raw FL1-A − 0.1 × raw FL2-A = [80, 160, 240, 320]).
-  // Pre-fix the raw column already held log(compensated), so the
-  // re-compensation read 0.22755 − 0.1 × 200 < 0 and floored to 0.
+  // matrix recomputes the transform from the NEW compensated base.
+  // M2 says FL1-A spills 10% into the FL2-A detector (row = source), so
+  // compensated = raw x inv(M2): FL1-A is unchanged [100,200,300,400]
+  // and FL2-A = raw FL2-A − 0.1 × raw FL1-A = [190, 380, 570, 760].
+  // Pre-fix the raw FL1-A column already held log(compensated)
+  // (~0.23672), so FL2-A would have read 200 − 0.1 × 0.23672 ≈ 199.98,
+  // not 190.
   await store.applyCompensation("spill117", {
     fluorochromes: fluor,
     matrix: [
@@ -69921,12 +69934,12 @@ check("flow-117: applyTransform after compensation transforms the compensated co
     source: "manual",
   });
   const recomp = await store.getColumn("spill117", "FL1-A");
-  ok(Math.abs(recomp![0] - 0.21879) < 1e-3, `after re-compensation FL1-A event 0 must be log(80) ~0.21879 (got ${recomp![0]})`);
-  ok(Math.abs((await store.getColumn("spill117", "FL2-A"))![0] - 200) < 1e-3, "FL2-A must read the re-compensated column");
+  ok(Math.abs(recomp![0] - 0.24032) < 1e-3, `after re-compensation FL1-A event 0 must be log(100) ~0.24032 (got ${recomp![0]})`);
+  ok(Math.abs((await store.getColumn("spill117", "FL2-A"))![0] - 190) < 1e-3, "FL2-A must read the re-compensated column (200 − 0.1 × 100)");
 
   // 4. Clearing compensation recomputes the transform from RAW
   // (log(100) ~ 0.24032) — pre-fix it returned the baked log(comp)
-  // value 0.22755, because the raw column had been overwritten.
+  // value 0.23672, because the raw column had been overwritten.
   await store.clearCompensation("spill117");
   const cleared = await store.getColumn("spill117", "FL1-A");
   ok(Math.abs(cleared![0] - 0.24032) < 1e-3, `after clear FL1-A event 0 must be log(raw 100) ~0.24032 (got ${cleared![0]})`);
@@ -70759,7 +70772,12 @@ function flowWspPinSamples(): { sampleA: FlowSampleRef; sampleB: FlowSampleRef }
     gating: {
       populations: [
         { id: "root", name: "All events", parentId: null },
-        { id: "cd4pos", name: "CD4+", parentId: "root", predicate: { kind: "range", param: "CD4", min: 1000 } },
+        // Readable (display) space: logicle(1000) = 0.4543375762 for
+        // T=262144/W=0.5/M=4.5/A=0 (GatingML goldens,
+        // tests/testdata/flow/transform-goldens.json). The .wsp writer
+        // inverse-transforms gate bounds to data space (~1000); a
+        // data-space 1000 here inverse-transforms to Infinity.
+        { id: "cd4pos", name: "CD4+", parentId: "root", predicate: { kind: "range", param: "CD4", min: 0.4543375762 } },
         {
           id: "cd4pos_cd8neg",
           name: "CD4+ CD8-",
@@ -70797,7 +70815,10 @@ function flowWspPinSamples(): { sampleA: FlowSampleRef; sampleB: FlowSampleRef }
           id: "lymph",
           name: "Lymph",
           parentId: "root",
-          predicate: { kind: "rect", xParam: "FSC-A", yParam: "SSC-A", xMin: 30000 / 262144, xMax: 80000 / 262144, yMin: 0.8888888889, yMax: 0.9777777778 },
+          // Readable space: FSC-A linear x/T; SSC-A log
+          // y = (log10(x/262144) + 4.5) / 4.5, so 10000 -> 0.6847689062
+          // and 40000 -> 0.8185600154.
+          predicate: { kind: "rect", xParam: "FSC-A", yParam: "SSC-A", xMin: 30000 / 262144, xMax: 80000 / 262144, yMin: 0.6847689062, yMax: 0.8185600154 },
         },
         {
           id: "cd4poly",
@@ -70846,6 +70867,8 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   const { sampleA, sampleB } = flowWspPinSamples();
   const paramNames = [...FLOW_FIXTURE_PARAMS];
   const { columns } = generateFixtureSample();
+  // Stats run on the RAW fixture columns, so the readable-space CD4+
+  // bound (logicle(1000)) is restated in data space (1000) here.
   const statsPopsA = sampleA.gating!.populations.map((p) =>
     p.id === "cd4pos" ? { ...p, predicate: { kind: "range" as const, param: "CD4", min: 1000 } } : p,
   );
@@ -70976,6 +70999,7 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   // is inverse-transformed through CD4's logicle before writing.
   const xfMod = await import("../src/flow/transforms");
   const cd4Logicle = xfMod.resolveTransform("logicle", { T: 262144, W: 0.5, M: 4.5, A: 0 });
+  ok(Math.abs(xfMod.invertTransformValue(cd4Logicle, 0.4543375762) - 1000) < 1, "the pin's readable bound must be logicle(1000)");
   ok(Math.abs(Number(wspChildren(cd4Gate, "dimension")[0].attrs["gating:min"]) - 1000) < 1, "the range gate min must inverse-transform to ~1000 data units");
   ok(!("gating:max" in wspChildren(cd4Gate, "dimension")[0].attrs), "an open-ended range gate must carry no max");
   const cd4Stats = new Map(wspChildren(wspChild(cd4pos, "Statistics")!, "Statistic").map((s) => [s.attrs.name, s.attrs.value]));
@@ -71256,7 +71280,7 @@ check("flow-f3-wsp: two compensated samples — the 2nd sample's gates and trans
     gating: {
       populations: [
         { id: "root", name: "All events", parentId: null },
-        { id: "cd4pos", name: "CD4+", parentId: "root", predicate: { kind: "range", param: "CD4", min: 1000 } },
+        { id: "cd4pos", name: "CD4+", parentId: "root", predicate: { kind: "range", param: "CD4", min: 0.4543375762 } }, // readable space: logicle(1000), see flowWspPinSamples
       ],
     },
   });
@@ -71321,7 +71345,7 @@ check("flow-f3-wsp: two compensated samples — the 2nd sample's gates and trans
     gating: {
       populations: [
         { id: "root", name: "All events", parentId: null },
-        { id: "cd4pos", name: "CD4+", parentId: "root", predicate: { kind: "range", param: "CD4", min: 1000 } },
+        { id: "cd4pos", name: "CD4+", parentId: "root", predicate: { kind: "range", param: "CD4", min: 0.4543375762 } }, // readable space: logicle(1000), see flowWspPinSamples
       ],
     },
   });
