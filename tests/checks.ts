@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, s
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readRustMainSource, readRustMcpSource } from "./rust-source";
 import * as vm from "node:vm";
@@ -72165,8 +72165,10 @@ let repoServer: ReturnType<typeof createServer> | undefined;
 if (existsSync(`${REPO_DIR}MANIFEST.json`)) {
   const server = (repoServer = createServer((req, res) => {
     const path = decodeURIComponent(req.url!.split("?")[0]).replace(/^\/+/, "");
-    const file = `${REPO_DIR}${path}`;
-    if (!path || !existsSync(file) || !statSync(file).isFile()) {
+    // Confine to the bundled repo: a crafted `../` in the request path must
+    // not escape REPO_DIR (the resolve + prefix check is the barrier).
+    const file = resolve(REPO_DIR, path);
+    if (!path || !file.startsWith(REPO_DIR) || !existsSync(file) || !statSync(file).isFile()) {
       res.writeHead(404);
       res.end();
       return;
