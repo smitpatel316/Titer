@@ -52,6 +52,7 @@ import { SimulateDataDialog } from "./simulate-data-dialog";
 import { ConvertToNestedDialog } from "./convert-to-nested-dialog";
 import { ConvertNestedImportDialog } from "./convert-nested-import-dialog";
 import { SampleSizePowerDialog } from "./sample-size-power-dialog";
+import { TestAdvisorDialog } from "./test-advisor-dialog";
 import { CloneGraphDialog } from "./clone-graph-dialog";
 import { SavedLayoutsDialog } from "./saved-layouts-dialog";
 import { RegenerateGraphsDialog } from "./regenerate-graphs-dialog";
@@ -138,11 +139,12 @@ export function AppShell() {
     useProjectStore();
   const startAnalysis = useStartAnalysis();
   // The New Analysis / New Graph pickers list what fits the target table's type.
-  const tableType = selector && "tableId" in selector ? (nodes[selector.tableId]?.tableType ?? "column") : "column";
+  const selectorTableId = selector && "tableId" in selector ? selector.tableId : undefined;
+  const selectorTarget = selectorTableId ? nodes[selectorTableId] : undefined;
+  const tableType = selectorTarget?.tableType ?? "column";
   // The New Graph picker lists what fits its target: a table's graphs, or a
   // sample's flow graphs while FlowJo is on (seq 450) — off, a sample offers
   // no graph at all.
-  const selectorTarget = selector && "tableId" in selector ? nodes[selector.tableId] : undefined;
   const summary = selectorTarget?.data?.summary;
   const graphOptions =
     selectorTarget?.type === "sample"
@@ -150,7 +152,7 @@ export function AppShell() {
         ? FLOW_GRAPH_OPTIONS
         : []
       : graphOptionsForTable(tableType, summary);
-  const tableData = selector && "tableId" in selector ? nodes[selector.tableId]?.data : undefined;
+  const tableData = selectorTarget?.data;
   // What New Table's next table holds: values, or summaries (values again each time it opens).
   const [entry, setEntry] = React.useState<Entry>("values");
   const closeNewTable = () => {
@@ -293,37 +295,52 @@ export function AppShell() {
         title="New Analysis"
         description="Choose a statistical test."
         header={
-          recentAnalyses.length > 0 ? (
-            <section aria-label="Recently used">
-              <p className="text-strong">Recently used</p>
-              <ul className="-mx-2 mt-1 flex flex-col gap-0.5">
-                {recentAnalyses.map((entry) => (
-                  <li key={entry.type}>
-                    <button
-                      type="button"
-                      className="w-full rounded-md px-2 py-1.5 text-left text-regular outline-none focus:bg-accent focus:text-white"
-                      onClick={() => onRecentAnalysis(entry)}
-                    >
-                      {entry.label}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              <div className="mt-1 flex justify-end">
-                <button
-                  type="button"
-                  className="text-small text-secondary underline outline-none hover:text-primary focus:text-primary"
-                  onClick={() => {
-                    clearRecentAnalyses();
-                    setRecentsVersion((v) => v + 1);
-                  }}
-                >
-                  Clear
-                </button>
-              </div>
-              <div className="mt-3 border-t border-separator" />
-            </section>
-          ) : undefined
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2 rounded-md border border-separator bg-surface px-2.5 py-1.5">
+              <span className="text-small text-secondary">Not sure which test fits your data?</span>
+              <Button
+                size="small"
+                onClick={() => {
+                  if (selector?.kind === "new-analysis") {
+                    openSelector({ kind: "test-advisor", tableId: selector.tableId });
+                  }
+                }}
+              >
+                Which test should I run?…
+              </Button>
+            </div>
+            {recentAnalyses.length > 0 && (
+              <section aria-label="Recently used">
+                <p className="text-strong">Recently used</p>
+                <ul className="-mx-2 mt-1 flex flex-col gap-0.5">
+                  {recentAnalyses.map((entry) => (
+                    <li key={entry.type}>
+                      <button
+                        type="button"
+                        className="w-full rounded-md px-2 py-1.5 text-left text-regular outline-none focus:bg-accent focus:text-white"
+                        onClick={() => onRecentAnalysis(entry)}
+                      >
+                        {entry.label}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-1 flex justify-end">
+                  <button
+                    type="button"
+                    className="text-small text-secondary underline outline-none hover:text-primary focus:text-primary"
+                    onClick={() => {
+                      clearRecentAnalyses();
+                      setRecentsVersion((v) => v + 1);
+                    }}
+                  >
+                    Clear
+                  </button>
+                </div>
+                <div className="mt-3 border-t border-separator" />
+              </section>
+            )}
+          </div>
         }
         options={analysisOptionsForTable(tableType, tableData)}
         onSelect={(type) => {
@@ -347,6 +364,8 @@ export function AppShell() {
       <ConvertNestedImportDialog />
 
       <SampleSizePowerDialog />
+
+      <TestAdvisorDialog />
 
       <CloneGraphDialog />
 

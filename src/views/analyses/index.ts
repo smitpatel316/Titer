@@ -257,3 +257,18 @@ export function countDataGroups(data: TableData | undefined): number {
   if (!data) return 0;
   return groupsOf(readTable(data).numeric).length;
 }
+
+/** The New Analysis picker / launcher value for a concrete `AnalysisType`. */
+export function pickerValueForAnalysis(type: AnalysisType): AnalysisPickerValue {
+  for (const [meta, members] of Object.entries(META_ANALYSES)) {
+    if (members.includes(type)) return meta as AnalysisPickerValue;
+  }
+  return type;
+}
+
+/** The table types whose New Analysis picker offers `type`. */
+export function tableTypesSupportingAnalysis(type: AnalysisType): TableType[] {
+  return (Object.keys(ANALYSIS_OPTIONS_BY_TABLE) as TableType[]).filter((t) =>
+    analysisTypesOfferedForTable(t).includes(type),
+  );
+}

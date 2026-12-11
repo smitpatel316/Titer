@@ -178,7 +178,14 @@ import { analyzedOf } from "../src/stats/report/analyzed";
 import { gamesHowellPairR } from "../src/stats/grouped/two-way-anova";
 import { checksOf } from "../src/stats/report/checks";
 import { conclusionOf } from "../src/stats/report/conclusion";
-import { GUIDANCE_QUESTIONS, recommendTests, type GuidanceAnswers } from "../src/lib/guidance";
+import {
+  GUIDANCE_QUESTIONS,
+  pruneGuidanceAnswers,
+  recommendTests,
+  visibleGuidanceQuestions,
+  type GuidanceAnswers,
+} from "../src/lib/guidance";
+import { pickerValueForAnalysis, tableTypesSupportingAnalysis } from "../src/views/analyses";
 import { transformTable } from "../src/lib/transform";
 import {
   MAX_SERIES_VALUES,
@@ -77083,6 +77090,95 @@ check("seq188 battery: APPLICABLE matches the analyses the app offers per table"
       `${alias} must resolve onto shapiro-wilk`,
     );
   }
+});
+
+check("test-advisor: guided statistical test advisor UI wired to guidance.ts, menu, New Analysis picker, and launcher", () => {
+  deepStrictEqual(
+    visibleGuidanceQuestions({}).map((q) => q.id),
+    ["goal"],
+    "only the goal question appears before a goal is chosen",
+  );
+  deepStrictEqual(
+    visibleGuidanceQuestions({ goal: "compare", outcome: "continuous", groups: 2 }).map((q) => q.id),
+    ["goal", "outcome", "groups", "methodComparison", "design", "distribution"],
+    "compare two continuous groups walks through method comparison, design, and distribution",
+  );
+  deepStrictEqual(
+    visibleGuidanceQuestions({ goal: "compare", outcome: "continuous", groups: 2, methodComparison: true }).map((q) => q.id),
+    ["goal", "outcome", "groups", "methodComparison"],
+    "method comparison hides design and distribution questions once selected",
+  );
+  deepStrictEqual(
+    visibleGuidanceQuestions({ goal: "compare", outcome: "continuous", groups: "many" }).map((q) => q.id),
+    ["goal", "outcome", "groups", "factors", "design", "distribution"],
+  );
+  deepStrictEqual(
+    visibleGuidanceQuestions({ goal: "compare", outcome: "categorical", groups: 1 }).map((q) => q.id),
+    ["goal", "outcome", "groups", "categories"],
+  );
+  deepStrictEqual(
+    visibleGuidanceQuestions({ goal: "compare", outcome: "time-to-event" }).map((q) => q.id),
+    ["goal", "outcome"],
+  );
+  deepStrictEqual(
+    visibleGuidanceQuestions({ goal: "associate" }).map((q) => q.id),
+    ["goal", "methodComparison", "binaryOutcome"],
+  );
+  deepStrictEqual(
+    visibleGuidanceQuestions({ goal: "predict", outcome: "categorical", binaryOutcome: false }).map((q) => q.id),
+    ["goal", "outcome", "binaryOutcome"],
+  );
+  deepStrictEqual(
+    visibleGuidanceQuestions({ goal: "curve" }).map((q) => q.id),
+    ["goal", "curveKind"],
+  );
+  for (const goal of ["survival", "distribution", "reduce"] as const) {
+    ok(visibleGuidanceQuestions({ goal }).some((q) => q.id === "goal"));
+  }
+  const pruned = pruneGuidanceAnswers({
+    goal: "curve",
+    curveKind: "dose-response",
+    outcome: "continuous",
+    groups: 2,
+    distribution: "gaussian",
+  });
+  deepStrictEqual(pruned, { goal: "curve", curveKind: "dose-response" }, "switching goal prunes stale branch answers");
+
+  strictEqual(pickerValueForAnalysis("anova"), "compare-many-groups");
+  strictEqual(pickerValueForAnalysis("kruskal-wallis"), "compare-many-groups");
+  strictEqual(pickerValueForAnalysis("rm-anova"), "compare-many-groups");
+  strictEqual(pickerValueForAnalysis("friedman"), "compare-many-groups");
+  strictEqual(pickerValueForAnalysis("survival"), "survival");
+  ok(tableTypesSupportingAnalysis("survival").includes("survival"));
+  ok(tableTypesSupportingAnalysis("survival").includes("multiple"));
+  ok(tableTypesSupportingAnalysis("chi-square").includes("contingency"));
+
+  const dialog = readFileSync("src/components/test-advisor-dialog.tsx", "utf8");
+  ok(dialog.includes("visibleGuidanceQuestions"), "advisor dialog uses branch question helper");
+  ok(dialog.includes("recommendTests"), "advisor dialog uses guidance decision engine");
+  ok(dialog.includes("pickerValueForAnalysis"), "advisor dialog launches through analysis picker mapping");
+  ok(dialog.includes("useStartAnalysis"), "advisor dialog opens analysis wizard / runs test via useStartAnalysis");
+
+  const menu = readFileSync("src/app-menu.ts", "utf8");
+  ok(menu.includes("Which test should I run?"), "Analyze menu exposes the test advisor");
+  ok(menu.includes('kind: "test-advisor"'), "Analyze menu opens the test-advisor selector");
+
+  const shell = readFileSync("src/components/app-shell.tsx", "utf8");
+  ok(shell.includes("<TestAdvisorDialog />"), "app shell mounts TestAdvisorDialog");
+  ok(shell.includes('kind: "test-advisor"'), "New Analysis modal offers Which test should I run shortcut");
+
+  const store = readFileSync("src/store/use-project-store.tsx", "utf8");
+  ok(store.includes('{ kind: "test-advisor"; tableId?: string }'), "store Selector includes test-advisor");
+});
+
+check("ai-chat-tools-openai-gemini: OpenAI and Google Gemini hosted tool checks dispatch through list_hosted_tool_models", () => {
+  const providerRs = readFileSync("src-tauri/src/ai_provider.rs", "utf8");
+  ok(providerRs.includes("AiProvider::OpenAi => list_openai_tool_models"), "OpenAI tool support dispatches through list_hosted_tool_models");
+  ok(providerRs.includes("AiProvider::Gemini => list_gemini_tool_models"), "Gemini tool support dispatches through list_hosted_tool_models");
+  ok(providerRs.includes("bearer_auth(api_key)"), "OpenAI tool lookup authenticates with Bearer token");
+  ok(providerRs.includes('"x-goog-api-key"'), "Gemini tool lookup authenticates with x-goog-api-key");
+  ok(providerRs.includes("openai_tool_models_come_from_the_models_list"), "OpenAI tool check has mock HTTP unit tests");
+  ok(providerRs.includes("gemini_tool_models_come_from_the_models_list"), "Gemini tool check has mock HTTP unit tests");
 });
 
 let failed = 0;

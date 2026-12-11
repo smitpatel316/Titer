@@ -86,6 +86,8 @@ type Selector =
   // Sample size & power (seq 207): a guided calculator with no table and
   // no project — the selector carries no table id by design.
   | { kind: "sample-size-power" }
+  // Guided statistical test advisor ("Which test should I run?").
+  | { kind: "test-advisor"; tableId?: string }
   | { kind: "go-to-sheet" }
   // Seq 240 remainder (O4): the sheets linked to the active one, picked
   // from the Linked Sheets button (View ▸ Go to Linked Sheet cycles them).

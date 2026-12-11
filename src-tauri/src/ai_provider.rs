@@ -404,13 +404,88 @@ pub(crate) async fn list_anthropic_tool_models(base_url: &str, api_key: &str) ->
     Some(tools)
 }
 
+/// Whether an OpenAI text model belongs to the legacy families that do not
+/// accept function/tool calls (`gpt-3.5-turbo-instruct`, `o1-mini`, `o1-preview`).
+fn is_legacy_non_tool_openai_model(id: &str) -> bool {
+    let base = id.strip_prefix("ft:").unwrap_or(id);
+    base.starts_with("gpt-3.5-turbo-instruct")
+        || base.starts_with("o1-mini")
+        || base.starts_with("o1-preview")
+}
+
+/// Which models on OpenAI's catalog support tool calling, from the
+/// authenticated `GET {base}models` (`Authorization: Bearer <key>`). Keeps every
+/// text model except the few legacy non-tool families (`o1-mini`, `o1-preview`,
+/// `gpt-3.5-turbo-instruct`). Best-effort: any failure returns `None` (unknown)
+/// so a catalog hiccup degrades gracefully to plain text instead of breaking connect.
+pub(crate) async fn list_openai_tool_models(base_url: &str, api_key: &str) -> Option<Vec<String>> {
+    let response = http_client(false)
+        .ok()?
+        .get(format!("{base_url}models"))
+        .bearer_auth(api_key)
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let catalog: serde_json::Value = response.json().await.ok()?;
+    let models = catalog.get("data")?.as_array()?;
+    let mut tools: Vec<String> = models
+        .iter()
+        .filter_map(|model| model.get("id")?.as_str())
+        .filter(|id| AiProvider::OpenAi.is_text_model(id) && !is_legacy_non_tool_openai_model(id))
+        .map(str::to_string)
+        .collect();
+    tools.sort();
+    tools.dedup();
+    Some(tools)
+}
+
+/// Which models on Google Gemini's catalog support tool calling, from the
+/// authenticated `GET {base}models` (`x-goog-api-key: <key>`). Requires
+/// `generateContent` when `supportedGenerationMethods` is listed, filters to
+/// text Gemini models, and excludes deprecated `gemini-1.0` variants.
+pub(crate) async fn list_gemini_tool_models(base_url: &str, api_key: &str) -> Option<Vec<String>> {
+    let response = http_client(false)
+        .ok()?
+        .get(format!("{base_url}models"))
+        .header("x-goog-api-key", api_key)
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let catalog: serde_json::Value = response.json().await.ok()?;
+    let models = catalog.get("models")?.as_array()?;
+    let mut tools: Vec<String> = models
+        .iter()
+        .filter(|model| {
+            model
+                .get("supportedGenerationMethods")
+                .and_then(|methods| methods.as_array())
+                .is_none_or(|methods| methods.iter().any(|m| m.as_str() == Some("generateContent")))
+        })
+        .filter_map(|model| {
+            let raw = model.get("name")?.as_str()?;
+            Some(raw.strip_prefix("models/").unwrap_or(raw))
+        })
+        .filter(|id| AiProvider::Gemini.is_text_model(id) && !id.starts_with("gemini-1.0"))
+        .map(str::to_string)
+        .collect();
+    tools.sort();
+    tools.dedup();
+    Some(tools)
+}
+
 /// The per-provider tool-capability check behind `ai_connect_hosted`
 /// and `ai_restore_hosted`: which of the provider's listed models the
 /// chat may offer tools on (`None` = unknown, so the chat is
-/// text-only). OpenRouter reads its public catalog; Anthropic reads
-/// its authenticated models list; any other provider reads as unknown
-/// until its own check lands — a provider is never added to chat
-/// tools without one (design §1).
+/// text-only). OpenRouter reads its public catalog; Anthropic, OpenAI,
+/// and Google Gemini read their authenticated models lists; any other
+/// provider reads as unknown until its own check lands — a provider is
+/// never added to chat tools without one (design §1).
 pub(crate) async fn list_hosted_tool_models(
     provider: AiProvider,
     base_url: &str,
@@ -419,6 +494,8 @@ pub(crate) async fn list_hosted_tool_models(
     match provider {
         AiProvider::OpenRouter => list_openrouter_tool_models(base_url).await,
         AiProvider::Anthropic => list_anthropic_tool_models(base_url, api_key).await,
+        AiProvider::OpenAi => list_openai_tool_models(base_url, api_key).await,
+        AiProvider::Gemini => list_gemini_tool_models(base_url, api_key).await,
         _ => None,
     }
 }
@@ -1201,11 +1278,126 @@ mod tests {
             Some(vec!["claude-sonnet-4-5".to_string()])
         );
         server.abort();
+
+        let openai_catalog = r#"{"data":[{"id":"gpt-4o"},{"id":"gpt-5"},{"id":"o1-mini"}]}"#;
+        let openai_router = Router::new().route(
+            "/models",
+            get(move |request: Request| async move {
+                assert_eq!(request.headers()["authorization"], "Bearer test-only");
+                ([(header::CONTENT_TYPE, "application/json")], openai_catalog)
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, openai_router).await.unwrap() });
+        assert_eq!(
+            list_hosted_tool_models(AiProvider::OpenAi, &base, "test-only").await,
+            Some(vec!["gpt-4o".to_string(), "gpt-5".to_string()])
+        );
+        server.abort();
+
+        let gemini_catalog = r#"{"models":[
+            {"name":"models/gemini-2.5-pro","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/gemini-embedding-001","supportedGenerationMethods":["embedContent"]}
+        ]}"#;
+        let gemini_router = Router::new().route(
+            "/models",
+            get(move |request: Request| async move {
+                assert_eq!(request.headers()["x-goog-api-key"], "test-only");
+                ([(header::CONTENT_TYPE, "application/json")], gemini_catalog)
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, gemini_router).await.unwrap() });
+        assert_eq!(
+            list_hosted_tool_models(AiProvider::Gemini, &base, "test-only").await,
+            Some(vec!["gemini-2.5-pro".to_string()])
+        );
+        server.abort();
+
         // No check exists for DeepSeek yet: unknown, with no request
         // made — an unreachable base must still answer at once.
         assert_eq!(
             list_hosted_tool_models(AiProvider::DeepSeek, "http://127.0.0.1:1/", "test-only").await,
             None
         );
+    }
+
+    #[tokio::test]
+    async fn openai_tool_models_come_from_the_models_list() {
+        let catalog = r#"{"data":[
+            {"id":"gpt-4o"},
+            {"id":"gpt-5"},
+            {"id":"o3-mini"},
+            {"id":"ft:gpt-4o:lab"},
+            {"id":"gpt-4o"},
+            {"id":"gpt-realtime"},
+            {"id":"gpt-3.5-turbo-instruct"},
+            {"id":"o1-mini"},
+            {"id":"o1-preview-2024-09-12"},
+            {"id":"claude-sonnet-4-5"}
+        ]}"#;
+        let router = Router::new().route(
+            "/models",
+            get(move |request: Request| async move {
+                assert_eq!(request.headers()["authorization"], "Bearer test-only");
+                ([(header::CONTENT_TYPE, "application/json")], catalog)
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let tools = list_openai_tool_models(&base, "test-only").await.expect("catalog reads");
+        assert_eq!(tools, ["ft:gpt-4o:lab", "gpt-4o", "gpt-5", "o3-mini"]);
+        server.abort();
+
+        let failing = Router::new().route(
+            "/models",
+            get(move || async move { (axum::http::StatusCode::UNAUTHORIZED, "bad key") }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, failing).await.unwrap() });
+        assert_eq!(list_openai_tool_models(&base, "test-only").await, None);
+        server.abort();
+        assert_eq!(list_openai_tool_models("http://127.0.0.1:1/", "test-only").await, None);
+    }
+
+    #[tokio::test]
+    async fn gemini_tool_models_come_from_the_models_list() {
+        let catalog = r#"{"models":[
+            {"name":"models/gemini-2.5-pro","supportedGenerationMethods":["generateContent","countTokens"]},
+            {"name":"models/gemini-2.5-flash","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/gemini-2.5-pro","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/gemini-embedding-001","supportedGenerationMethods":["embedContent"]},
+            {"name":"models/gemini-2.0-flash-live","supportedGenerationMethods":["bidiGenerateContent"]},
+            {"name":"models/gemini-1.0-pro","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/gemini-2.5-flash-nogenerate","supportedGenerationMethods":["countTokens"]}
+        ]}"#;
+        let router = Router::new().route(
+            "/models",
+            get(move |request: Request| async move {
+                assert_eq!(request.headers()["x-goog-api-key"], "test-only");
+                ([(header::CONTENT_TYPE, "application/json")], catalog)
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let tools = list_gemini_tool_models(&base, "test-only").await.expect("catalog reads");
+        assert_eq!(tools, ["gemini-2.5-flash", "gemini-2.5-pro"]);
+        server.abort();
+
+        let failing = Router::new().route(
+            "/models",
+            get(move || async move { (axum::http::StatusCode::UNAUTHORIZED, "bad key") }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, failing).await.unwrap() });
+        assert_eq!(list_gemini_tool_models(&base, "test-only").await, None);
+        server.abort();
+        assert_eq!(list_gemini_tool_models("http://127.0.0.1:1/", "test-only").await, None);
     }
 }
