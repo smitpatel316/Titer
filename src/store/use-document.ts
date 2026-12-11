@@ -3139,7 +3139,7 @@ export function useDocument() {
   const importPzfBytes = async (data: Uint8Array, name: string): Promise<boolean> =>
     loadImportedProject(parsePzf(data), name);
 
-  const importPrismFile = async (path: string) => {
+  const importPrismFile = async (path: string): Promise<void> => {
     if (path.toLowerCase().endsWith(".prism")) {
       let bytes: Uint8Array;
       try {
@@ -3716,7 +3716,7 @@ export function useDocument() {
   };
 
   /** Imports a data file at `path` (a dropped file, or the picker). */
-  const importDataFile = async (path: string) => {
+  const importDataFile = async (path: string): Promise<void> => {
     if (path.toLowerCase().endsWith(".xlsx")) {
       let bytes: Uint8Array;
       try {
