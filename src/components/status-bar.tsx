@@ -12,10 +12,18 @@ import { popupMenu } from "../native";
 import { useProjectStore } from "../store/use-project-store";
 import { useLayout } from "../store/use-layout";
 import { NODE_NAMES } from "../store/types";
+import { getUpdateStatus, subscribeUpdateStatus } from "../lib/update-status";
 
 export function StatusBar() {
   const { activeNode, nodes, childOrder, setActiveNode } = useProjectStore();
   const { terminal, setLayout } = useLayout();
+  // Seq 692: the in-place update's download runs under this
+  // non-modal status instead of minutes of silence after Update Now.
+  const updateStatus = React.useSyncExternalStore(
+    subscribeUpdateStatus,
+    getUpdateStatus,
+    getUpdateStatus,
+  );
   const linked = activeNode ? linkedSheetIds(activeNode, nodes, childOrder) : [];
   const openLinked = (e: React.MouseEvent) => {
     if (!activeNode || linked.length === 0) return;
@@ -35,6 +43,11 @@ export function StatusBar() {
       <span className="truncate">
         {activeNode ? `${NODE_NAMES[activeNode.type]} — ${activeNode.name}` : "No sheet open"}
       </span>
+      {updateStatus && (
+        <span role="status" className="truncate">
+          {updateStatus}
+        </span>
+      )}
       <span className="flex-1" />
       {/* 2.0.22: the in-app terminal dock — the computer's CLI inside
           Titer. Closing it only hides the panel; the shell keeps running. */}
