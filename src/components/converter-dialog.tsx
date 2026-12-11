@@ -38,6 +38,7 @@ import { formatWriteReport, writePrism, type PrismWriteResult } from "../lib/pri
 import { formatPzfxWriteReport, writePzfx } from "../lib/pzfx-write";
 import { serializeProjectFile } from "../lib/project-file";
 import { fileTitle } from "../lib/paths";
+import { tccImportRecourse, withGuiReadTimeout } from "../lib/tcc-import";
 import { version as packageVersion } from "../../package.json";
 
 type Direction = "prism-to-hlx" | "hlx-to-prism" | "hlx-to-pzfx";
@@ -64,6 +65,9 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
   const [direction, setDirection] = React.useState<Direction>("prism-to-hlx");
   const [progress, setProgress] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  // Seq 279: the error is a TCC-protected-folder refusal — offer the
+  // Privacy Settings pane beside it, not just the generic wording.
+  const [privacyRecourse, setPrivacyRecourse] = React.useState(false);
   const [done, setDone] = React.useState<Done | null>(null);
   const [copied, setCopied] = React.useState(false);
   const open = selector?.kind === "converter";
@@ -74,6 +78,7 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
     setDirection("prism-to-hlx");
     setProgress(null);
     setError(null);
+    setPrivacyRecourse(false);
     setDone(null);
     setCopied(false);
   }, [open]);
@@ -87,6 +92,7 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
 
   const convertPrismFile = async (data: Uint8Array, name: string) => {
     setError(null);
+    setPrivacyRecourse(false);
     setDone(null);
     setProgress(`Reading tables from “${name}”…`);
     await paint();
@@ -124,9 +130,14 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
         off();
         if (!path) return;
         try {
-          await convertPrismFile(await native.readPrismBytes(path), fileTitle(path));
-        } catch {
-          setError(`“${path}” couldn't be read.`);
+          await convertPrismFile(
+            await withGuiReadTimeout(() => native.readPrismBytes(path), path),
+            fileTitle(path),
+          );
+        } catch (err) {
+          const recourse = tccImportRecourse(path, err, native.isMac);
+          setPrivacyRecourse(recourse !== null);
+          setError(recourse?.message ?? `“${path}” couldn't be read.`);
         }
       });
       await native.choosePrismFile(defaultSaveFolder("projects", ""));
@@ -280,6 +291,7 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
         onChange={(v) => {
           setDirection(v);
           setError(null);
+          setPrivacyRecourse(false);
           setDone(null);
         }}
         options={[
@@ -308,6 +320,13 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
       )}
       {progress && <p className="text-regular">{progress}</p>}
       {error && <p className="text-regular text-red-600">{error}</p>}
+      {error && privacyRecourse && (
+        <div className="flex gap-2">
+          <Button onClick={() => native.openLink("macos-privacy-files-and-folders")}>
+            Open Privacy Settings
+          </Button>
+        </div>
+      )}
       {done && (
         <div className="flex flex-col gap-2">
           <pre className="max-h-64 overflow-auto rounded-md bg-control p-3 text-small whitespace-pre-wrap">
