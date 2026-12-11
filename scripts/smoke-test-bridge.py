@@ -28,6 +28,7 @@ separate, manual step.
 import http.server
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -109,12 +110,23 @@ class FakeMcp(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    @staticmethod
+    def _safe_session_header(session):
+        # Only server-minted session ids (sess-<n>) may be echoed into a
+        # response header. The echoed value can arrive via the request's
+        # Mcp-Session-Id header, so anything else — CR/LF included — is
+        # dropped instead of written. Response-splitting guard.
+        if session and re.fullmatch(r"sess-\d+", session):
+            return session
+        return None
+
     def _send_json(self, payload, session=None, status=200):
         body = json.dumps(payload).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
-        if session:
-            self.send_header("Mcp-Session-Id", session)
+        safe_session = self._safe_session_header(session)
+        if safe_session:
+            self.send_header("Mcp-Session-Id", safe_session)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -123,8 +135,9 @@ class FakeMcp(http.server.BaseHTTPRequestHandler):
         body = ("event: message\ndata: " + json.dumps(payload) + "\n\n").encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
-        if session:
-            self.send_header("Mcp-Session-Id", session)
+        safe_session = self._safe_session_header(session)
+        if safe_session:
+            self.send_header("Mcp-Session-Id", safe_session)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
