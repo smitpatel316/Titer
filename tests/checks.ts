@@ -2254,8 +2254,19 @@ check("a remote open asks before replacing a dirty active tab", () => {
     doc.includes("if (!(await confirmDiscard())) return false;"),
     "a remote open the user won't discard must stop before downloading",
   );
+  // Seq 694 hoisted the active-tab capture to resolveConflict's entry
+  // (copy/overwrite clear that tab's save failure), so reload passes the
+  // captured tabId instead of re-reading latest.current.activeTabId.
+  // The capture is synchronous, before any await, while the modal is
+  // still up — same tab, and confirmed still passes, so no second ask.
   ok(
-    doc.includes("await loadRemote(pending.handle, { confirmed: true }, latest.current.activeTabId);"),
+    doc.includes(
+      "const resolveConflict = async (choice: \"copy\" | \"reload\" | \"overwrite\" | \"cancel\"): Promise<void> => {\n    const pending = conflict;\n    const tabId = latest.current.activeTabId;",
+    ),
+    "the conflict dialog must capture the conflicted tab synchronously at entry",
+  );
+  ok(
+    doc.includes("await loadRemote(pending.handle, { confirmed: true }, tabId);"),
     "the conflict dialog's reload already asked, so it must pass confirmed",
   );
   ok(
