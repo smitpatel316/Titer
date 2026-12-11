@@ -18,7 +18,9 @@ jobs:
     runs-on: ubuntu-latest
     # 2.0.34 tag run: `npx playwright install --with-deps` alone ran past
     # the old 10-minute job timeout (cold-runner apt is slow) — CI-only
-    # headroom, no test change. Dispatch branch only, never merged.
+    # headroom, no test change. Standing timeout on main (sweep 110:
+    # the "dispatch branch only, never merged" note was stale once the
+    # fix merged).
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4

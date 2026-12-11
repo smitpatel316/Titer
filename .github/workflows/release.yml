@@ -42,9 +42,10 @@ jobs:
       contents: read
     # 2.0.34 dispatch: macos-latest (macOS 26 pool) would not acquire a
     # runner in 4 straight attempts ("not acquired by Runner of type
-    # hosted even after multiple attempts", ~15 min each) — pin the
-    # check job to the mature macos-15 pool for this dispatch run only.
-    # Dispatch branch only, never merged.
+    # hosted even after multiple attempts", ~15 min each) — the check
+    # job is pinned to the mature macos-15 pool until the macOS 26 pool
+    # proves reliable. Standing pin on main (sweep 110: the "dispatch
+    # run only, never merged" note was stale once the fix merged).
     runs-on: macos-15
     # Sweep 105 (B-36 wiring): the public-corpus parity sweep fails
     # loudly when PRISM_TEST_CORPUS_PRISM10 is unset, and GitHub
