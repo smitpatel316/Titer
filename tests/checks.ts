@@ -60765,6 +60765,30 @@ check("B-63: tci returns finite Cohen's d CIs for large |t|", async () => {
   }
 });
 
+// Seq 699: troot's bracket search ran outside any tryCatch, so a NaN
+// from pt() made the while condition NA and errored the whole analysis
+// instead of degrading the effect-size CI bound to NA (the R_EFFECT_CI
+// contract). A probe over extreme t/df/ncp grids (t to 1e308, df 0.5 to
+// 1e100) found no NaN from pt() for valid df, but pt() is NaN at df <= 0
+// and NA at df = NA — the guard must cover those too. The ordinary path
+// is pinned by inversion: pt at the returned bounds is the target tail
+// probability (uniroot tol 1e-8, asserted to 1e-6).
+check("seq 699: tci degrades to NA bounds when pt returns NaN", async () => {
+  const v = await evalNamedVector(
+    `${R_EFFECT_CI};suppressWarnings(c(lo0=tci(2,0)[1],hi0=tci(2,0)[2],loNA=tci(2,NA)[1],hiNA=tci(2,NA)[2],` +
+      `g=tci1(2,0,"greater")[1],l=tci1(2,0,"less")[2],` +
+      `plo=pt(2,18,tci(2,18)[1]),phi=pt(2,18,tci(2,18)[2])))`,
+  );
+  strictEqual(v.lo0, null, "tci(2,0) lower is null, not an error");
+  strictEqual(v.hi0, null, "tci(2,0) upper is null, not an error");
+  strictEqual(v.loNA, null, "tci(2,NA) lower is null, not an error");
+  strictEqual(v.hiNA, null, "tci(2,NA) upper is null, not an error");
+  strictEqual(v.g, null, "tci1 greater at df 0 is null, not an error");
+  strictEqual(v.l, null, "tci1 less at df 0 is null, not an error");
+  ok(v.plo !== null && Math.abs(v.plo - 0.975) < 1e-6, `pt at lower bound is 0.975, got ${v.plo}`);
+  ok(v.phi !== null && Math.abs(v.phi - 0.025) < 1e-6, `pt at upper bound is 0.025, got ${v.phi}`);
+});
+
 // B-64: webR package installs do NOT fall back to the CDN by default — a
 // bundled-repo failure must fail loudly rather than silently install
 // whatever "latest" the CDN now serves. A caller may opt in explicitly,
