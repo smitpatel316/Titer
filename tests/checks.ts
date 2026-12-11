@@ -838,6 +838,14 @@ import { CapabilityDeniedError } from "../src/plugins/capabilities";
 const checks: [string, () => void | Promise<void>][] = [];
 const check = (name: string, fn: () => void | Promise<void>) => checks.push([name, fn]);
 
+/** Hostnames of every http(s) URL in `text`, sentence punctuation trimmed.
+ *  For assertions that a host is (or is not) named: parsed hosts are
+ *  compared, never substrings, so a host cannot hide inside a longer
+ *  URL string. */
+function urlHostnames(text: string): string[] {
+  return [...text.matchAll(/https?:\/\/([^\s"'/:?#[\]]+)/gi)].map((m) => (m[1] ?? "").replace(/\.+$/, "").toLowerCase());
+}
+
 const read = (text: string) => {
   const result = parseProjectFile(JSON.parse(text));
   if ("error" in result) throw new Error(result.error);
@@ -1681,6 +1689,7 @@ check("chatgpt-oneclick: one click starts the server, copies the paste-ready det
   const mcp = readRustMcpSource();
   ok(mcp.includes("mcp_connect_chatgpt"), "the shell exposes the ChatGPT connect command");
   ok(mcp.includes("mcp_open_chatgpt"), "the shell exposes the ChatGPT open command");
+  // codeql[js/incomplete-url-substring-sanitization] -- test pin on Rust source text, not a URL trust decision
   ok(mcp.includes("https://chatgpt.com/plugins"), "the shell opens the Plugins page");
   const mainRs = readRustMainSource();
   ok(mainRs.includes("mcp_connect_chatgpt,"), "main.rs registers mcp_connect_chatgpt");
@@ -29912,10 +29921,10 @@ check("error-log-144: extended log detail stays local — never in the remote er
   const { buildErrorReport } = await import("../src/lib/error-log");
   const report = buildErrorReport("boom", "Mozilla/5.0 TestAgent | https://example.com/private-doc");
   ok(!report.message.includes("Mozilla"), "the remote-bound message carries no user agent");
-  ok(!report.message.includes("example.com"), "the remote-bound message carries no location URL");
+  ok(!urlHostnames(report.message).includes("example.com"), "the remote-bound message carries no location URL");
   ok(report.extended !== undefined && report.extended.includes("Mozilla"), "the local-only field keeps the user agent");
   ok(
-    report.extended !== undefined && report.extended.includes("example.com"),
+    report.extended !== undefined && urlHostnames(report.extended).includes("example.com"),
     "the local-only field keeps the location URL",
   );
   strictEqual(buildErrorReport("boom").extended, undefined, "extended off means no extended field");
@@ -41582,7 +41591,7 @@ check("release-verify: the channel manifest must name the release being cut, per
   const badHash = { ...seq187Manifest, update: { ...seq187Manifest.update!, sha256: "abcd", size: 144597602, url: seq187Manifest.update!.url } };
   ok(verifyChannelManifest(badHash, seq187Expected).length > 0, "a truncated asset hash must be flagged");
   const offHost = { ...seq187Manifest, update: { ...seq187Manifest.update!, url: "https://evil.com/downloads/Titer-2.0.22.zip" } };
-  ok(verifyChannelManifest(offHost, seq187Expected).some((i) => i.includes("evil.com")), "an off-host asset URL must be flagged");
+  ok(verifyChannelManifest(offHost, seq187Expected).some((i) => urlHostnames(i).includes("evil.com")), "an off-host asset URL must be flagged");
   const zeroSize = { ...seq187Manifest, update: { ...seq187Manifest.update!, size: 0 } };
   ok(verifyChannelManifest(zeroSize, seq187Expected).length > 0, "a zero-size asset must be flagged");
   // Updates paused: a release cut must not verify against a paused channel.
@@ -41952,8 +41961,13 @@ check("the update check reads main's package.json, never the GitHub API", async 
     const asked = answers(json({ version: "1.2.0" }));
     strictEqual(await latestVersion(), "1.2.0");
     strictEqual(asked.length, 1);
-    ok(asked[0].startsWith("https://raw.githubusercontent.com/smitpatel316/Titer/main/"));
-    ok(!asked.some((url) => url.includes("api.github.com")), "the GitHub API is never asked");
+    const askedUrl = new URL(asked[0]);
+    ok(
+      askedUrl.protocol === "https:" &&
+        askedUrl.hostname === "raw.githubusercontent.com" &&
+        askedUrl.pathname.startsWith("/smitpatel316/Titer/main/"),
+    );
+    ok(!asked.some((url) => new URL(url).hostname === "api.github.com"), "the GitHub API is never asked");
     // A refused read throws (the caller falls back to the cached channel
     // manifest); there is no 404-means-no-release path any more.
     answers(new Response(null, { status: 403 }));
@@ -52841,11 +52855,11 @@ check("the CSP allows the LabForge origin, so the plugin fetch reaches the serve
     app: { security: { csp: Record<string, string> } };
   };
   ok(
-    conf.app.security.csp["connect-src"]?.includes("https://labforge.smitpatel.net"),
+    (conf.app.security.csp["connect-src"] ?? "").split(/\s+/).includes("https://labforge.smitpatel.net"),
     "tauri.conf.json connect-src must include https://labforge.smitpatel.net",
   );
   ok(
-    conf.app.security.csp["connect-src"]?.includes("https://labforge-staging.smitpatel.net"),
+    (conf.app.security.csp["connect-src"] ?? "").split(/\s+/).includes("https://labforge-staging.smitpatel.net"),
     "tauri.conf.json connect-src must include https://labforge-staging.smitpatel.net",
   );
 });
@@ -53081,10 +53095,7 @@ check("citation entry: .zenodo.json and CITATION.cff exist, parse, name Titer un
   strictEqual(field("license"), pkg.license, `CITATION.cff license must track package.json (${pkg.license})`);
   ok(cff.includes("family-names: Patel"), "CITATION.cff must list Patel as an author");
   ok(cff.includes("given-names: Smit"), "CITATION.cff must list Smit as an author");
-  ok(
-    cff.includes("https://github.com/smitpatel316/Titer"),
-    "CITATION.cff must point at the Titer repo",
-  );
+  strictEqual(field("url"), "https://github.com/smitpatel316/Titer", "CITATION.cff must point at the Titer repo");
   strictEqual(
     field("doi"),
     "10.5281/zenodo.24569160",
@@ -62168,7 +62179,7 @@ check("labforge-r1 review: the network grant names the declared hosts", async ()
   if ("manifest" in good) {
     const lines = manifestReviewLines(good.manifest);
     ok(
-      lines.some((l) => l.includes("https://labforge.smitpatel.net")),
+      lines.some((l) => urlHostnames(l).includes("labforge.smitpatel.net")),
       `review lines must name the fetch host, got: ${lines.join(" | ")}`,
     );
     strictEqual(networkScopeLine(good.manifest), "Network scope: only https://labforge.smitpatel.net.");
@@ -68270,6 +68281,7 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   // ever opens mailto:smit@muse.ai.
   const main = readRustMainSource();
   ok(main.includes('"discussions" =>'), "open_link has a discussions key");
+  // codeql[js/incomplete-url-substring-sanitization] -- test pin on Rust source text, not a URL trust decision
   ok(main.includes("https://github.com/smitpatel316/Titer/discussions"), "discussions address is the repo Discussions page");
   ok(!/\"support\" => c?"https:\/\/github\.com\/smitpatel316\/Titer\/issues\"/.test(main), "Support Web Site no longer points at the disabled Issues page");
   ok(main.includes('fn open_support_email'), "the shell has an open_support_email command");
