@@ -569,7 +569,7 @@ import { parseCell } from "../src/lib/numeric";
 import { yieldToPaint } from "../src/lib/yield-to-paint";
 import { fitWidths, fitZoom } from "../src/store/use-layout";
 import { clampZoom, applyZoomOnSwitch, setZoomExplicit, setZoomFit, zoomInStep, zoomOutStep, zoomValue, ZOOM_LIMITS } from "../src/store/use-zoom";
-import { isGoneReadError, oversizeReadMessage, prismDropSkippedMessage, prismFileOpenMessage, prismSaveReportLines, runOnOpenTrustKey } from "../src/store/use-document";
+import { chainSaveEscapeFlight, isGoneReadError, oversizeReadMessage, prismDropSkippedMessage, prismFileOpenMessage, prismSaveReportLines, runOnOpenTrustKey } from "../src/store/use-document";
 import { cloneGraphPlan, cloneGraphToNewProject, DEFAULT_CLONE_OPTIONS, listClonableGraphs, type CloneOptions } from "../src/lib/clone-graph";
 import { computeGroupedDEG } from "../src/lib/deg";
 import { binCounts, binEdges } from "../src/lib/histogram";
@@ -1886,9 +1886,60 @@ check("document-sweep: a local save keeps its tab across picker and disk awaits"
 check("sweep-105 save-guards: the B-66 bound escape flight takes the queue slot", () => {
   const doc = readFileSync("src/store/use-document.ts", "utf8");
   const save = doc.slice(doc.indexOf("const save = async"), doc.indexOf("const saveTabSilent"));
-  ok(save.includes("const escape = (async () => {"), "the bound escape hatch never builds a tracked flight");
+  ok(save.includes("const escape = chainSaveEscapeFlight("), "the bound escape hatch never builds a tracked flight");
   ok(save.includes("saveQueueByTab.current[tabId] = escape;"), "the escape flight never takes the queue slot");
   ok(save.includes("resolve(await escape);"), "the manual save never waits on the escape flight");
+});
+
+// Seq 695 (save queue double-escape race): a manual save whose 5 s bound
+// trips while an earlier escape flight is still writing started a SECOND
+// escape concurrently — both wrote the same file and the older snapshot
+// could land last. Escape flights now serialize against each other: the
+// second bound-trip waits on the running escape, then writes its own
+// (then-current) snapshot, never concurrently with it.
+check("seq 695 save-guards: a second bound escape waits on the running escape instead of writing concurrently", async () => {
+  // Behavioral pin with a controllable fake first escape flight.
+  let releaseFirst!: () => void;
+  const firstEscape = new Promise<boolean>((resolve) => {
+    releaseFirst = () => resolve(true);
+  });
+  let secondStarted = false;
+  const second = chainSaveEscapeFlight(firstEscape, async () => {
+    secondStarted = true;
+    return true;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  strictEqual(secondStarted, false, "the second escape started writing while the first escape was still in flight");
+  releaseFirst();
+  strictEqual(await second, true, "the second escape never ran after the first escape settled");
+  strictEqual(secondStarted, true, "the second escape never wrote after waiting on the first");
+  // A failed prior escape must not strand the next one.
+  let afterFailureRan = false;
+  strictEqual(
+    await chainSaveEscapeFlight(Promise.reject(new Error("escape failed")), async () => {
+      afterFailureRan = true;
+      return false;
+    }),
+    false,
+  );
+  strictEqual(afterFailureRan, true, "a rejected prior escape stranded the next escape flight");
+  // No prior escape: the flight runs at once (the common first escape).
+  let immediateRan = false;
+  const immediate = chainSaveEscapeFlight(null, async () => {
+    immediateRan = true;
+    return true;
+  });
+  strictEqual(immediateRan, true, "a first escape flight was deferred behind nothing");
+  strictEqual(await immediate, true);
+  // Wiring: save()'s bound handler chains on the tab's tracked escape
+  // flight and records its own flight there for the next bound-trip.
+  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  const save = doc.slice(doc.indexOf("const save = async"), doc.indexOf("const saveTabSilent"));
+  ok(
+    save.includes("chainSaveEscapeFlight(escapeFlightByTab.current[tabId] ?? null,"),
+    "the bound escape never chains on the tab's running escape flight",
+  );
+  ok(save.includes("escapeFlightByTab.current[tabId] = escape;"), "the escape flight is never tracked for the next bound-trip");
 });
 
 // Sweep 105 (save-guards, B-66 remote mirror case): a queued save for a
