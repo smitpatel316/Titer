@@ -74373,6 +74373,34 @@ check("ai-chat-history: the panel wires the thread list, Copy/Reload, the contex
   ok(main.includes("ai_chat_threads::ai_chat_delete_thread"), "the delete command must be registered");
 });
 
+// Seq 698: deleting a stored conversation is destructive and has no
+// undo, so the thread-list delete must ask first, like every other
+// delete in the app (confirmDelete); and the header New chat button,
+// which keeps the old thread, must not wear the trash icon. The
+// native dialog itself can't run headlessly, so this pins the wiring:
+// the adapter's onDelete awaits confirmDelete and only then deletes.
+check("seq-698 ai-chat: thread delete asks for confirmation; New chat uses a non-destructive icon", () => {
+  const panel = readFileSync("src/components/ai-chat-panel.tsx", "utf8");
+  ok(
+    /import \{[^}]*\bconfirmDelete\b[^}]*\} from "\.\.\/native";/.test(panel),
+    "the panel must import confirmDelete from native",
+  );
+  ok(
+    !panel.includes("onDelete: (id) => chat.deleteThread(id)"),
+    "the thread-list delete must not wire straight to deleteThread",
+  );
+  const onDelete = panel.slice(panel.indexOf("onDelete:"), panel.indexOf("onDelete:") + 500);
+  ok(onDelete.includes("await confirmDelete("), "onDelete must await confirmDelete");
+  ok(
+    onDelete.indexOf("await confirmDelete(") < onDelete.indexOf("chat.deleteThread(id)"),
+    "confirmation must come before the delete",
+  );
+  const newChat = panel.slice(panel.indexOf('aria-label="New chat"'), panel.indexOf('aria-label="New chat"') + 200);
+  ok(newChat.includes("<PlusIcon"), "New chat must use the plus icon");
+  ok(!newChat.includes("<TrashIcon"), "New chat must not use the trash icon");
+  ok(panel.includes("<TrashIcon"), "the thread delete button keeps the trash icon");
+});
+
 // BUG-REPORT Round 2 #90: `ensurePackages` checked only `status ===
 // "failed"` after awaiting a joined in-flight batch, so an evicted joined
 // batch settling while a retry had flipped the packages back to "loading"
