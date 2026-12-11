@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Workspace version="20.0" modDate="Mon Jan 05 12:00:00 PST 2026" flowJoVersion="10.6.2" curGroup="All Samples" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:gating="http://www.isac-net.org/std/Gating-ML/v2.0/gating" xmlns:transforms="http://www.isac-net.org/std/Gating-ML/v2.0/transformations" xmlns:data-type="http://www.isac-net.org/std/Gating-ML/v2.0/datatypes" xsi:schemaLocation="http://www.isac-net.org/std/Gating-ML/v2.0/gating http://www.isac-net.org/std/Gating-ML/v2.0/gating/Gating-ML.v2.0.xsd http://www.isac-net.org/std/Gating-ML/v2.0/transformations http://www.isac-net.org/std/Gating-ML/v2.0/gating/Transformations.v2.0.xsd http://www.isac-net.org/std/Gating-ML/v2.0/datatypes http://www.isac-net.org/std/Gating-ML/v2.0/gating/DataTypes.v2.0.xsd">
   <Matrices>
-    <transforms:spilloverMatrix spectral="0" prefix="Comp-" name="Comp-2" version="FlowJo-10.6.2" suffix="">
+    <transforms:spilloverMatrix transforms:id="00000000-0000-4000-8000-000000000002" spectral="0" prefix="Comp-" name="Comp-2" version="FlowJo-10.6.2" suffix="">
       <data-type:parameters>
         <data-type:parameter data-type:name="CD4" userProvidedCompInfix="Comp-CD4"/>
         <data-type:parameter data-type:name="CD8" userProvidedCompInfix="Comp-CD8"/>
@@ -16,6 +16,19 @@
       </transforms:spillover>
     </transforms:spilloverMatrix>
   </Matrices>
+  <Cytometers>
+    <Cytometer name="Titer" cyt="" useTransform="1" transformType="BIEX">
+      <TransformStore>
+        <MatrixID matrixId="00000000-0000-4000-8000-000000000002">
+          <Transforms>
+            <transforms:linear transforms:minRange="0" transforms:maxRange="262144" gain="1">
+              <data-type:parameter data-type:name="FSC-A"/>
+            </transforms:linear>
+          </Transforms>
+        </MatrixID>
+      </TransformStore>
+    </Cytometer>
+  </Cytometers>
   <Groups>
     <GroupNode name="All Samples" annotation="" owningGroup="All Samples">
       <Group name="All Samples">
@@ -49,7 +62,7 @@
           <Population name="CD4+" annotation="" owningGroup="All Samples" expanded="1" count="6000">
             <Gate gating:id="ID11">
               <gating:RectangleGate eventsInside="1" gating:id="ID11">
-                <gating:dimension gating:min="1000">
+                <gating:dimension gating:min="546.1295579083862">
                   <data-type:fcs-dimension data-type:name="CD4"/>
                 </gating:dimension>
               </gating:RectangleGate>
@@ -187,8 +200,22 @@
     </Sample>
     <Sample>
       <DataSet uri="file:fixture-b.fcs" sampleID="2"/>
+      <transforms:spilloverMatrix transforms:id="00000000-0000-4000-8000-000000000002" spectral="0" prefix="Comp-" name="Comp-2" version="FlowJo-10.6.2" suffix="">
+        <data-type:parameters>
+          <data-type:parameter data-type:name="CD4" userProvidedCompInfix="Comp-CD4"/>
+          <data-type:parameter data-type:name="CD8" userProvidedCompInfix="Comp-CD8"/>
+        </data-type:parameters>
+        <transforms:spillover data-type:parameter="CD4" userProvidedCompInfix="Comp-CD4">
+          <transforms:coefficient data-type:parameter="CD4" transforms:value="1"/>
+          <transforms:coefficient data-type:parameter="CD8" transforms:value="0.05"/>
+        </transforms:spillover>
+        <transforms:spillover data-type:parameter="CD8" userProvidedCompInfix="Comp-CD8">
+          <transforms:coefficient data-type:parameter="CD4" transforms:value="0.02"/>
+          <transforms:coefficient data-type:parameter="CD8" transforms:value="1"/>
+        </transforms:spillover>
+      </transforms:spilloverMatrix>
       <Transformations>
-        <transforms:linear transforms:minRange="0" transforms:maxRange="262144">
+        <transforms:linear transforms:minRange="0" transforms:maxRange="262144" gain="1">
           <data-type:parameter data-type:name="FSC-A"/>
         </transforms:linear>
         <transforms:log transforms:offset="0" transforms:decades="4.5">
@@ -212,7 +239,7 @@
                 <gating:dimension gating:min="30000" gating:max="80000">
                   <data-type:fcs-dimension data-type:name="FSC-A"/>
                 </gating:dimension>
-                <gating:dimension gating:min="10000" gating:max="40000">
+                <gating:dimension gating:min="82897.21150426181" gating:max="208228.38081150834">
                   <data-type:fcs-dimension data-type:name="SSC-A"/>
                 </gating:dimension>
               </gating:RectangleGate>
