@@ -6,6 +6,7 @@
 /// <reference types="node" />
 import { createServer } from "node:http";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runAnalysis } from "../src/stats";
 import { pairKey } from "../src/lib/columns";
@@ -63,8 +64,10 @@ const missingRepoFail = !repoReady && process.env.TITER_ALLOW_MISSING_WEBR_REPO 
 if (repoReady) {
   const repoServer = createServer((req, res) => {
     const path = decodeURIComponent(req.url!.split("?")[0]).replace(/^\/+/, "");
-    const file = `${REPO_DIR}${path}`;
-    if (!path || !existsSync(file) || !statSync(file).isFile()) {
+    // Confine to the bundled repo: a crafted `../` in the request path must
+    // not escape REPO_DIR (the resolve + prefix check is the barrier).
+    const file = resolve(REPO_DIR, path);
+    if (!path || !file.startsWith(REPO_DIR) || !existsSync(file) || !statSync(file).isFile()) {
       res.writeHead(404);
       res.end();
       return;
