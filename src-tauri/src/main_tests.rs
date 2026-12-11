@@ -84,7 +84,10 @@ fn read_text_marks_a_prism_container_template() {
     // .pzt/.pzm name are marked for the page's clear message, while
     // the same bytes as .hlx and a Titer JSON .pzt are untouched.
     let dir = move_scratch_dir("prism-template");
-    let zip = b"PK\x03\x04\x14\x00\x06\x00\x08\x00".to_vec();
+    // The trailing \xff\xfe\x80\x81 matter: the bare ZIP header bytes
+    // are all < 0x80, hence valid UTF-8, so the .hlx leg below would
+    // read successfully instead of hitting the generic UTF-8 refusal.
+    let zip = b"PK\x03\x04\x14\x00\x06\x00\x08\x00\xff\xfe\x80\x81".to_vec();
     for name in ["prism.pzt", "prism.pzm"] {
         let path = dir.join(name);
         fs::write(&path, &zip).expect("fixture write");

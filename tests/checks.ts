@@ -30178,16 +30178,43 @@ check("updater-2.0.32: the swap helper waits out a slow quit instead of deleting
   // unsaved-changes save dialog, so the old 60 s cap expired and the
   // helper deleted the verified staged bundle and gave up — the update
   // never applied. Pre-fix FAIL: the wait carried `-lt 60` and a
-  // timeout branch `rm -rf`'d the stage. The wait is now unbounded
-  // (no counter, no cap) and nothing removes the stage before the
-  // swap; the stage is removed exactly once, after the swap + relaunch.
+  // timeout branch `rm -rf`'d the stage. The wait is unbounded
+  // (no counter, no cap): while the still-wanted marker is present
+  // the helper waits however long the quit takes. Seq 692 added the
+  // one legitimate pre-swap cleanup — after the PID exits, a missing
+  // marker means the quit was cancelled (cancel_quit removed it), so
+  // the helper removes the stage and exits instead of swapping a
+  // bundle nobody asked for anymore. That marker-gone branch is the
+  // cancelled-quit path, NOT a timeout: it can only run after the
+  // unbounded wait completes, never during it. A reintroduced
+  // timeout-abandon (a cap on the wait, or an exit/stage-removal
+  // reachable while the app is still running) must fail this pin.
   const helperStart = updater.indexOf("fn swap_helper_script");
   ok(helperStart >= 0, "the swap helper script is built by swap_helper_script");
   const helperBody = updater.slice(helperStart, updater.indexOf("\n}\n", helperStart));
-  ok(helperBody.includes("while kill -0 {pid} 2>/dev/null; do sleep 1; done"), "the helper waits for the app PID with no time cap");
+  const waitLine = "while kill -0 {pid} 2>/dev/null; do sleep 1; done";
+  ok(helperBody.includes(waitLine), "the helper waits for the app PID with no time cap");
   ok(!helperBody.includes("-lt"), "no wait cap remains in the helper");
-  ok(!helperBody.includes("exit 0"), "no timeout branch abandons the update");
-  strictEqual((helperBody.match(/rm -rf \{stage\}/g) ?? []).length, 1, "the stage is removed exactly once, after the swap");
+  // The cancelled-quit branch, exactly: marker gone → clean the stage
+  // and exit. It is the ONLY `exit 0` in the helper, and it sits
+  // strictly after the wait loop and before the swap — so no elapsed
+  // time can reach it while the app is alive.
+  const cancelLine = "if [ ! -f {marker} ]; then rm -rf {stage}; exit 0; fi";
+  ok(helperBody.includes(cancelLine), "a cancelled quit (marker gone) cleans the stage and exits");
+  strictEqual((helperBody.match(/exit 0/g) ?? []).length, 1, "the cancelled-quit branch is the only exit 0 — no timeout branch abandons the update");
+  ok(
+    helperBody.indexOf(waitLine) < helperBody.indexOf(cancelLine),
+    "the marker is only checked after the unbounded wait completes, never during it",
+  );
+  ok(
+    helperBody.indexOf(cancelLine) < helperBody.indexOf('mv \\"$OLD\\" \\"$BACKUP\\"'),
+    "the cancelled-quit cleanup runs before any bundle is moved",
+  );
+  ok(helperBody.includes("marker = sh_quote(&armed_marker_path(stage))"), "the marker checked is the armed still-wanted marker");
+  // The stage is removed exactly twice: the cancelled-quit cleanup
+  // above, and once after the swap + relaunch. Any third removal —
+  // e.g. a timeout branch deleting the stage mid-wait — fails here.
+  strictEqual((helperBody.match(/rm -rf \{stage\}/g) ?? []).length, 2, "the stage is removed only on cancelled quit and after the swap");
   // The backup lifecycle is unchanged: the old bundle is kept aside
   // until the new one is in place, and restored if the new bundle
   // cannot be moved in. (The helper script is a Rust string literal,
@@ -51903,7 +51930,9 @@ check("seq 279: protected-folder import failure offers Privacy-settings recourse
   ok(useDocument.includes('openLink("macos-privacy-files-and-folders")'), "recourse cannot open Privacy Settings");
   const nativeTs = readFileSync(join(root, "src/native.ts"), "utf8");
   ok(nativeTs.includes("askTccRecourse") && nativeTs.includes("Open Privacy Settings"), "native recourse dialog is missing");
-  const mainRs = readFileSync(join(root, "src-tauri/src/main.rs"), "utf8");
+  // The open_link arm lives in platform.rs since main's module split;
+  // readRustMainSource() concatenates main.rs + its submodules.
+  const mainRs = readRustMainSource();
   ok(mainRs.includes("Privacy_FilesAndFolders"), "shell does not open the Files and Folders pane");
 });
 
@@ -52689,9 +52718,13 @@ check("a Prism-native .pzt/.pzm is detected by content and explained (seq 702)",
   ok(mcpDispatch.includes("foreignTemplateMessage("), "MCP apply-method should explain a Prism .pzm");
   const dialog = readFileSync(join(root, "src/components/template-dialog.tsx"), "utf8");
   ok(dialog.includes("templateExportWarning("), "the save dialog should warn Prism can't read it");
-  const shell = readFileSync(join(root, "src-tauri/src/main.rs"), "utf8");
+  // The read-time marker lives in file_io.rs since main's module
+  // split; readRustMainSource() concatenates main.rs + its submodules.
+  const shell = readRustMainSource();
   ok(shell.includes("prism-template:"), "the shell should mark a Prism-container .pzt/.pzm at read time");
-  const mcp = readFileSync(join(root, "src-tauri/src/mcp.rs"), "utf8");
+  // The MCP marker likewise moved into mcp/args.rs in the module
+  // split; readRustMcpSource() concatenates mcp.rs + its submodules.
+  const mcp = readRustMcpSource();
   ok(mcp.includes("GraphPad Prism method file"), "MCP apply-method should name a Prism .pzm at read time");
   const cli = readFileSync(join(root, "src-tauri/src/cli.rs"), "utf8");
   ok(cli.includes("GraphPad Prism template"), "the CLI should name a Prism .pzt instead of a generic refusal");
