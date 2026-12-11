@@ -157,13 +157,13 @@ fn is_semver_shape(version: &str) -> bool {
         && core
             .split('.')
             .all(|segment| !segment.is_empty() && segment.bytes().all(|b| b.is_ascii_digit()))
-        && pre.map_or(true, |pre| {
+        && pre.is_none_or(|pre| {
             !pre.is_empty()
                 && pre
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
         })
-        && build.map_or(true, |build| {
+        && build.is_none_or(|build| {
             !build.is_empty()
                 && build
                     .bytes()

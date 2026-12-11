@@ -303,21 +303,6 @@ export const minOf = (v: number[]): number => v.reduce((a, b) => Math.min(a, b),
 /** Largest value (a loop, safe for any number of points). */
 export const maxOf = (v: number[]): number => v.reduce((a, b) => Math.max(a, b), -Infinity);
 
-/** Pairs in ascending X order, so a connecting line (or the area beneath it)
- *  follows the data's trend instead of the table's row order: unsorted X
- *  draws a zigzag / self-overlapping fill, and disagrees in shape with the
- *  fitted overlays, which are plotted on a sorted grid. `rows`, when given,
- *  is permuted with the pairs, so point keys stay on their own points.
- *  The sort is stable, so equal X values keep their table order. */
-export function sortPairsByX(
-  x: number[],
-  y: number[],
-  rows: number[] = x.map((_, i) => i),
-): { x: number[]; y: number[]; rows: number[] } {
-  const order = x.map((_, i) => i).sort((a, b) => x[a] - x[b]);
-  return { x: order.map((i) => x[i]), y: order.map((i) => y[i]), rows: order.map((i) => rows[i]) };
-}
-
 /** The graphs' font. */
 export const FONT = "system-ui, -apple-system, sans-serif";
 
@@ -1767,19 +1752,6 @@ interface CategoryPositions {
   tickvals: number[];
   ticktext: string[];
   range: [number, number];
-}
-
-/** Category positions for the "Interleaved" arrangement: each group at its
- *  offset within every row's slot (`groupOffset`), so a bar, a box and a
- *  point of the same group and row share one place — a point overlaid on a
- *  bar sits on its own bar. Ticks are the row labels, one per row. */
-export function interleavedPositions(groups: number, labels: string[]): CategoryPositions {
-  return {
-    posOf: (g, r) => r + groupOffset(g, groups),
-    tickvals: labels.map((_, i) => i),
-    ticktext: labels,
-    range: [-0.5, labels.length - 0.5],
-  };
 }
 
 /** A grouped bar's width and center within its row's slot, matching what

@@ -162,27 +162,65 @@ export function AiConnectionsDialog() {
   const [chatgptConsent, setChatgptConsent] = React.useState(false);
   const [chatgptMessage, setChatgptMessage] = React.useState("");
 
+  const openRef = React.useRef(false);
+  const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const feedbackCopyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearCopyTimers = React.useCallback(() => {
+    if (copyTimerRef.current !== null) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    if (feedbackCopyTimerRef.current !== null) {
+      clearTimeout(feedbackCopyTimerRef.current);
+      feedbackCopyTimerRef.current = null;
+    }
+  }, []);
+
   const refresh = React.useCallback(async () => {
     if (!isNative) return;
     try {
-      setStatus(await mcpStatus());
+      const nextStatus = await mcpStatus();
+      if (!openRef.current) return;
+      setStatus(nextStatus);
       setError("");
-      await Promise.all([
-        mcpAllowlist().then(setAllowlist),
-        aiChatToolsSettings().then(setChatTools),
-        mcpActivity(10).then(setActivity),
-        mcpFeedback().then(setFeedback),
-        mcpFeedbackConsent().then(setFeedbackSharing),
-        mcpErrorLog().then(setErrorLog),
-        mcpErrorLogConsent().then(setErrorLogSharing),
+      const [
+        nextAllowlist,
+        nextChatTools,
+        nextActivity,
+        nextFeedback,
+        nextFeedbackSharing,
+        nextErrorLog,
+        nextErrorLogSharing,
+      ] = await Promise.all([
+        mcpAllowlist(),
+        aiChatToolsSettings(),
+        mcpActivity(10),
+        mcpFeedback(),
+        mcpFeedbackConsent(),
+        mcpErrorLog(),
+        mcpErrorLogConsent(),
       ]);
+      if (!openRef.current) return;
+      setAllowlist(nextAllowlist);
+      setChatTools(nextChatTools);
+      setActivity(nextActivity);
+      setFeedback(nextFeedback);
+      setFeedbackSharing(nextFeedbackSharing);
+      setErrorLog(nextErrorLog);
+      setErrorLogSharing(nextErrorLogSharing);
     } catch (err) {
+      if (!openRef.current) return;
       setError(err instanceof Error ? err.message : String(err));
     }
   }, []);
 
   React.useEffect(() => {
-    if (!open) return;
+    openRef.current = open;
+    if (!open) {
+      clearCopyTimers();
+      return;
+    }
     setVisibleToken(null);
     setConfirmRegen(false);
     setCopied(null);
@@ -195,7 +233,11 @@ export function AiConnectionsDialog() {
     setChatgptConsent(false);
     setChatgptMessage("");
     void refresh();
-  }, [open, refresh]);
+    return () => {
+      openRef.current = false;
+      clearCopyTimers();
+    };
+  }, [open, refresh, clearCopyTimers]);
 
   const copy = async (what: NonNullable<typeof copied>, getText: () => string | Promise<string>) => {
     try {
@@ -209,29 +251,40 @@ export function AiConnectionsDialog() {
       } else {
         await navigator.clipboard.writeText(await content);
       }
+      if (!openRef.current) return;
       setError("");
       setCopied(what);
-      setTimeout(() => setCopied((c) => (c === what ? null : c)), 2000);
+      if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        if (openRef.current) setCopied((c) => (c === what ? null : c));
+      }, 2000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (openRef.current) setError(err instanceof Error ? err.message : String(err));
     }
   };
 
   const toggleToken = async () => {
     try {
-      setVisibleToken(visibleToken === null ? await mcpToken() : null);
+      const next = visibleToken === null ? await mcpToken() : null;
+      if (openRef.current) setVisibleToken(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (openRef.current) setError(err instanceof Error ? err.message : String(err));
     }
   };
 
   const copyFeedback = async (entry: FeedbackEntry) => {
     try {
       await navigator.clipboard.writeText(feedbackText(entry));
+      if (!openRef.current) return;
       setCopiedFeedback(entry.feedback_id);
-      setTimeout(() => setCopiedFeedback((c) => (c === entry.feedback_id ? null : c)), 2000);
+      if (feedbackCopyTimerRef.current !== null) clearTimeout(feedbackCopyTimerRef.current);
+      feedbackCopyTimerRef.current = setTimeout(() => {
+        feedbackCopyTimerRef.current = null;
+        if (openRef.current) setCopiedFeedback((c) => (c === entry.feedback_id ? null : c));
+      }, 2000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (openRef.current) setError(err instanceof Error ? err.message : String(err));
     }
   };
 

@@ -193,3 +193,14 @@ async function reportError(kind: ErrorKind, errorType: string, message: string, 
     // and a failed report is not itself reported (no infinite loop).
   }
 }
+
+/** Log a caught failure locally to the console with paths scrubbed so
+ *  diagnostic trails are never silently swallowed. Never throws. */
+export function logDiagnostic(context: string, err: unknown): void {
+  try {
+    const raw = err instanceof Error ? err.message : String(err);
+    console.warn(`[titer/${context}]`, scrubErrorText(raw));
+  } catch {
+    // Diagnostic logging must never throw.
+  }
+}

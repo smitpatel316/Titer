@@ -15,6 +15,7 @@ import { Button, Checkbox, Field, Select } from "../ui/controls";
 import { Dialog } from "../ui/dialog";
 import { useProjectStore } from "../store/use-project-store";
 import { loadDecimalSeparator, type DecimalSeparator } from "../lib/decimal-format";
+import { logDiagnostic } from "../lib/error-log";
 import {
   DECIMAL_SEPARATOR_OPTIONS,
   defaultTableDataExportIo,
@@ -32,18 +33,21 @@ export function TableDataExportDialog() {
   const [decimalSeparator, setDecimalSeparator] = React.useState<DecimalSeparator>(".");
   const [includeColumnTitles, setIncludeColumnTitles] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
   const open = selector?.kind === "export-table-data";
+  const initialFormat = open ? selector.format : "csv";
 
   // A fresh dialog every time it opens: the menu's format, the stored
   // separator, and the defaults (blank excluded values, titles on).
   React.useEffect(() => {
     if (!open) return;
-    setFormat(selector.format);
+    setFormat(initialFormat);
     setExcludedValues("blank");
     setDecimalSeparator(loadDecimalSeparator());
     setIncludeColumnTitles(true);
     setBusy(false);
-  }, [open]);
+    setError(null);
+  }, [open, initialFormat]);
 
   if (!open) return null;
 
@@ -53,6 +57,7 @@ export function TableDataExportDialog() {
   const exportNow = async () => {
     if (busy) return;
     setBusy(true);
+    setError(null);
     try {
       const written = await exportTableData(table, format, defaultTableDataExportIo, {
         excludedValues,
@@ -60,6 +65,9 @@ export function TableDataExportDialog() {
         includeColumnTitles,
       });
       if (written) closeSelector();
+    } catch (err) {
+      logDiagnostic("table-data-export", err);
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
@@ -83,7 +91,10 @@ export function TableDataExportDialog() {
           <Select
             value={format}
             disabled={busy}
-            onChange={(v) => setFormat(v)}
+            onChange={(v) => {
+              setFormat(v);
+              setError(null);
+            }}
             options={TABLE_DATA_EXPORT_FORMATS.map((f) => ({ value: f.value, label: f.label }))}
           />
         </Field>
@@ -110,6 +121,11 @@ export function TableDataExportDialog() {
               Include column titles
             </label>
           </fieldset>
+        )}
+        {error && (
+          <p role="alert" className="text-regular text-red-700 dark:text-red-400">
+            {error}
+          </p>
         )}
       </div>
     </Dialog>

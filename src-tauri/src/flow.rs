@@ -248,12 +248,14 @@ fn parse_header(bytes: &[u8], base: usize) -> Result<HeaderView, String> {
 
 /// Parse a TEXT segment: the delimiter is its first byte; a doubled
 /// delimiter inside a value is a literal delimiter, not a separator.
+type ParsedTextSegment = (u8, Vec<(String, String)>, usize);
+
 fn parse_text(
     bytes: &[u8],
     base: usize,
     text_start: usize,
     text_end: usize,
-) -> Result<(u8, Vec<(String, String)>, usize), String> {
+) -> Result<ParsedTextSegment, String> {
     let start = base.checked_add(text_start).ok_or("TEXT offset overflow")?;
     let end = base.checked_add(text_end).ok_or("TEXT offset overflow")?;
     if start >= bytes.len() || end >= bytes.len() || start > end {
@@ -306,14 +308,14 @@ fn parse_text(
         return Err("Malformed TEXT segment: it must start and end with its delimiter".to_string());
     }
     let body = &tokens[..tokens.len() - 1];
-    if body.len() % 2 != 0 {
+    if !body.len().is_multiple_of(2) {
         return Err(format!(
             "Malformed TEXT segment: {} keyword/value tokens is odd — a keyword has no value",
             body.len()
         ));
     }
     let mut pairs = Vec::with_capacity(body.len() / 2);
-    for chunk in body.chunks_exact(2) {
+    for chunk in body.as_chunks::<2>().0 {
         pairs.push((
             String::from_utf8_lossy(&chunk[0]).into_owned(),
             String::from_utf8_lossy(&chunk[1]).into_owned(),
@@ -543,7 +545,7 @@ fn inspect_chain(bytes: &[u8]) -> Result<Vec<DatasetInfo>, String> {
         // BUG-REPORT #123: the next dataset must start strictly after
         // this dataset's TEXT ends — otherwise rebuild_dataset splices
         // TEXT into a span that ends before TEXT does and panics.
-        if base.checked_add(header.text_end).map_or(true, |end| end >= span_end) {
+        if base.checked_add(header.text_end).is_none_or(|end| end >= span_end) {
             return Err(format!(
                 "$NEXTDATA {nextdata} from the dataset at byte {base} points to byte {span_end}, \
                  at or before its TEXT end {} — refusing a malformed file",
@@ -639,7 +641,7 @@ fn rebuild_dataset(bytes: &[u8], info: &DatasetInfo) -> Result<(Vec<u8>, Vec<Str
             .text_end
             .checked_add(1)
             .zip(info.span_end.checked_sub(info.base))
-            .map_or(true, |(text_to, span_len)| text_to > span_len)
+            .is_none_or(|(text_to, span_len)| text_to > span_len)
     {
         return Err(
             "Dataset TEXT range runs past the end of its dataset span — refusing to stage"
@@ -862,9 +864,9 @@ fn stage_fcs_bytes(original: &[u8], original_path: &Path, dataset: usize) -> Res
     let mut normalisations: Vec<String> = Vec::new();
     let mut needs_rebuild = !extension_is_fcs;
     if !extension_is_fcs {
-        normalisations.push(format!(
-            "Staged under a .fcs name (the file's own extension is not .fcs, which the reader requires)"
-        ));
+        normalisations.push(
+            "Staged under a .fcs name (the file's own extension is not .fcs, which the reader requires)".to_string(),
+        );
     }
     for info in &datasets {
         if !info.header.blank_fields.is_empty() {
@@ -941,7 +943,7 @@ fn default_sample_id(path: &Path) -> String {
     id
 }
 
-fn keyword<'a>(fcs: &'a Fcs, key: &str) -> Option<String> {
+fn keyword(fcs: &Fcs, key: &str) -> Option<String> {
     fcs.get_keyword_string_value(key).ok().map(|v| v.into_owned())
 }
 
@@ -1052,8 +1054,8 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
             match Fcs::open_all(open_str) {
                 Ok(all) => {
                     for (i, ds) in all.iter().enumerate() {
-                        let p = ds.get_number_of_parameters().map(|v| *v).unwrap_or(0);
-                        let e = ds.get_number_of_events().map(|v| *v).unwrap_or(0);
+                        let p = ds.get_number_of_parameters().copied().unwrap_or(0);
+                        let e = ds.get_number_of_events().copied().unwrap_or(0);
                         datasets.push(FcsDatasetSummary { index: i, parameters: p, events: e });
                     }
                 }
@@ -1121,6 +1123,7 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
 /// guarding as above), load the selected dataset's columns, and return
 /// the summary. `sample_id` / `name` override the derived defaults;
 /// `dataset` is the 0-based index into the file's `$NEXTDATA` chain.
+#[cfg(test)]
 pub fn import_fcs_file(
     path: &str,
     sample_id: Option<String>,
@@ -1136,7 +1139,7 @@ pub fn import_fcs_file(
 /// import summary. Split out of `import_fcs_file` so the async command
 /// can parse on the blocking pool and insert afterwards — the insert
 /// itself does no I/O, just a lock + memcpys.
-pub(crate) fn import_fcs_sample(
+fn import_fcs_sample(
     sample: ReadFcsSample,
     path: &str,
     sample_id: Option<String>,

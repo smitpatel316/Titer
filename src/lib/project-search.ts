@@ -9,14 +9,6 @@ import { SHEET_HIGHLIGHT_STYLE } from "../store/types";
 
 /** Where a hit was found, as the results list names it. */
 export type SearchField = "name" | "column" | "row title" | "cell" | "note" | "floating note";
-export const SEARCH_FIELD_LABELS: Record<SearchField, string> = {
-  name: "name",
-  column: "column names",
-  "row title": "row titles",
-  cell: "cells",
-  note: "notes",
-  "floating note": "floating notes",
-};
 
 /** One sheet that matched, in sidebar order: its first hit as the snippet,
  *  every field that matched, and how many hits it holds in all. */

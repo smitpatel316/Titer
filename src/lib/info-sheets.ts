@@ -75,13 +75,6 @@ export function constantRefName(text: string): string | null {
 /** True when the text is exactly one `{{Name}}` reference. */
 export const isConstantRef = (text: string): boolean => constantRefName(text) !== null;
 
-/** All `{{Name}}` references in a text, in order. */
-export function constantRefsIn(text: string): string[] {
-  const names: string[] = [];
-  for (const m of text.matchAll(/\{\{\s*([^}]+?)\s*\}\}/g)) names.push(m[1].trim());
-  return names;
-}
-
 /** A constant's value by name (first sheet wins, case-insensitive); undefined when no sheet has it. */
 export function lookupConstant(sheets: ProjectNode[], name: string): string | undefined {
   const want = name.trim().toLowerCase();

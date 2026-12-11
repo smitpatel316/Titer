@@ -42,17 +42,21 @@ export function FeedbackConsentDialog() {
   // While open, re-check: another window may have answered meanwhile.
   React.useEffect(() => {
     if (!open) return;
+    let cancelled = false;
     const timer = setInterval(() => {
       void (async () => {
         try {
-          if ((await mcpFeedbackConsent()) !== null) setOpen(false);
+          if ((await mcpFeedbackConsent()) !== null && !cancelled) setOpen(false);
         } catch {
           // Keep asking.
         }
       })();
     }, 2000);
-    return () => clearInterval(timer);
-  }, [open ]);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [open]);
 
   const choose = async (sharing: boolean) => {
     setBusy(true);

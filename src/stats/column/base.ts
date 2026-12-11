@@ -153,7 +153,6 @@ export const CORRECTION_NAMES: Record<(typeof CORRECTIONS)[number], string> = {
   fdr: "FDR-corrected (Benjamini-Hochberg)",
   none: "uncorrected",
 };
-export const rCorrection = (c: (typeof CORRECTIONS)[number]) => (c === "fdr" ? "BH" : c);
 
 /** R only understands `TRUE`/`FALSE` (uppercase) — JS's `${bool}` interpolates
  *  lowercase "true"/"false", which R reads as undefined variable names. */
@@ -683,12 +682,6 @@ export const identical = (values: number[]) => values.every((v) => v === values[
  *  measurement's. */
 const TYPED = 1e-13;
 const scaleOf = (values: number[]) => maxOf(values.map(Math.abs));
-
-/** R's difference of two measurements, with the same typed equality: differences
- *  within tolerance read as 0, and equal-magnitude differences share one value. */
-export const R_DIFF =
-  "dif<-function(a,b){d<-a-b;t<-1e-13*max(abs(c(a,b)));d[abs(d)<=t]<-0;m<-abs(d);o<-order(m);" +
-  "k<-cumsum(c(TRUE,diff(m[o])>t));m[o]<-m[o][match(k,k)];sign(d)*m}";
 
 /** Whether the paired differences `a − b` are all the same (as typed)… */
 export function sameDifferences(a: number[], b: number[]): boolean {

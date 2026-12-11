@@ -133,7 +133,7 @@ fn read_threads_from(path: &Path) -> Vec<StoredThread> {
             thread
         })
         .collect();
-    threads.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    threads.sort_by_key(|t| std::cmp::Reverse(t.updated_at));
     threads.truncate(MAX_THREADS);
     threads
 }
@@ -148,7 +148,7 @@ fn upsert_thread(threads: &mut Vec<StoredThread>, thread: StoredThread) {
     }
     threads.retain(|stored| stored.id != thread.id);
     threads.push(thread);
-    threads.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    threads.sort_by_key(|t| std::cmp::Reverse(t.updated_at));
     threads.truncate(MAX_THREADS);
 }
 
@@ -183,7 +183,7 @@ fn save_threads_to(path: &Path, threads: &[StoredThread]) -> bool {
             thread
         })
         .collect();
-    normalized.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    normalized.sort_by_key(|t| std::cmp::Reverse(t.updated_at));
     normalized.truncate(MAX_THREADS);
     let encoded = serde_json::to_string(&normalized).unwrap_or_default();
     match write_private_record(path, encoded.as_bytes()) {

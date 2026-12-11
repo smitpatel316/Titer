@@ -372,7 +372,7 @@ enum OpenOutcome {
 
 impl McpState {
     fn lock(&self) -> std::sync::MutexGuard<'_, McpInner> {
-        self.inner.lock().unwrap()
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// The <app_data>/mcp directory, created (0700 on Unix) and remembered.
@@ -392,7 +392,9 @@ impl McpState {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
+            if let Err(e) = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)) {
+                eprintln!("titer-mcp: failed to set directory permissions on {}: {e}", dir.display());
+            }
         }
         inner.dir = Some(dir.clone());
         Ok(dir)
@@ -425,7 +427,9 @@ impl McpState {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+            if let Err(e) = fs::set_permissions(&path, fs::Permissions::from_mode(0o600)) {
+                eprintln!("titer-mcp: failed to set file permissions on {}: {e}", path.display());
+            }
         }
         inner.token = Some(token.clone());
         Ok(token)
@@ -443,8 +447,13 @@ impl McpState {
         }
         let line = serde_json::to_string(&entry).unwrap_or_default();
         use std::io::Write;
-        if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(dir.join(ACTIVITY_FILE)) {
-            let _ = writeln!(file, "{line}");
+        match fs::OpenOptions::new().create(true).append(true).open(dir.join(ACTIVITY_FILE)) {
+            Ok(mut file) => {
+                if let Err(e) = writeln!(file, "{line}") {
+                    eprintln!("titer-mcp: failed to write activity log: {e}");
+                }
+            }
+            Err(e) => eprintln!("titer-mcp: failed to open activity log: {e}"),
         }
     }
 
@@ -512,8 +521,13 @@ impl McpState {
         let entry = serde_json::json!({ "ts": ts, "event": event, "detail": detail });
         let line = serde_json::to_string(&entry).unwrap_or_default();
         use std::io::Write;
-        if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(dir.join(ACTIVITY_FILE)) {
-            let _ = writeln!(file, "{line}");
+        match fs::OpenOptions::new().create(true).append(true).open(dir.join(ACTIVITY_FILE)) {
+            Ok(mut file) => {
+                if let Err(e) = writeln!(file, "{line}") {
+                    eprintln!("titer-mcp: failed to write activity log: {e}");
+                }
+            }
+            Err(e) => eprintln!("titer-mcp: failed to open activity log: {e}"),
         }
     }
 
@@ -1441,7 +1455,7 @@ pub fn mcp_feedback(app: AppHandle, state: State<McpState>) -> Result<Vec<Feedba
             })
         })
         .collect();
-    entries.sort_by(|a, b| b.ts.cmp(&a.ts));
+    entries.sort_by_key(|e| std::cmp::Reverse(e.ts));
     Ok(entries)
 }
 
@@ -1738,7 +1752,7 @@ pub fn mcp_set_error_log_consent(app: AppHandle, state: State<McpState>, sharing
 pub fn mcp_error_log(app: AppHandle, state: State<McpState>) -> Result<Vec<ErrorLogEntry>, String> {
     let dir = state.ensure_dir(&app)?;
     let mut entries = error_log_entries(&dir);
-    entries.sort_by(|a, b| b.ts.cmp(&a.ts));
+    entries.sort_by_key(|e| std::cmp::Reverse(e.ts));
     Ok(entries)
 }
 
@@ -1867,6 +1881,7 @@ async fn log_error_entry(
 /// never fails the call (the entry is saved locally and retried by the
 /// next flush).
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn mcp_log_error(
     app: AppHandle,
     state: State<'_, McpState>,
@@ -2025,34 +2040,31 @@ fn append_error_log_entry_from_sync(dir: &std::path::Path, entry: &ErrorLogEntry
 /// entry is sent on the next launch by `mcp_flush_error_log`, if the
 /// user opted in to error-report sharing.
 pub(crate) fn record_rust_panic(dir: &std::path::Path, info: &std::panic::PanicHookInfo<'_>) {
-    let _ = (|| -> Result<(), ()> {
-        let message = if let Some(s) = info.payload().downcast_ref::<&str>() {
-            (*s).to_string()
-        } else if let Some(s) = info.payload().downcast_ref::<String>() {
-            s.clone()
-        } else {
-            "panic (no message)".to_string()
-        };
-        let location = info
-            .location()
-            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
-            .unwrap_or_default();
-        let entry = ErrorLogEntry {
-            error_id: new_error_id(),
-            ts: now_ts(),
-            kind: "rust-panic".to_string(),
-            error_type: "panic".to_string(),
-            message: truncate_chars(&scrub_error_text(&message), MAX_ERROR_MESSAGE_CHARS),
-            stack: truncate_chars(&scrub_error_text(&location), MAX_ERROR_STACK_CHARS),
-            action: String::new(),
-            app_version: env!("CARGO_PKG_VERSION").to_string(),
-            os: std::env::consts::OS.to_string(),
-            sent: false,
-            extended: None,
-        };
-        append_error_log_entry_from_sync(dir, &entry);
-        Ok(())
-    })();
+    let message = if let Some(s) = info.payload().downcast_ref::<&str>() {
+        (*s).to_string()
+    } else if let Some(s) = info.payload().downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "panic (no message)".to_string()
+    };
+    let location = info
+        .location()
+        .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+        .unwrap_or_default();
+    let entry = ErrorLogEntry {
+        error_id: new_error_id(),
+        ts: now_ts(),
+        kind: "rust-panic".to_string(),
+        error_type: "panic".to_string(),
+        message: truncate_chars(&scrub_error_text(&message), MAX_ERROR_MESSAGE_CHARS),
+        stack: truncate_chars(&scrub_error_text(&location), MAX_ERROR_STACK_CHARS),
+        action: String::new(),
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        os: std::env::consts::OS.to_string(),
+        sent: false,
+        extended: None,
+    };
+    append_error_log_entry_from_sync(dir, &entry);
 }
 
 /// Append one backend-captured error to the local rotating error log
@@ -3028,7 +3040,7 @@ pub fn mcp_open_antigravity() -> Result<(), String> {
     }
 }
 
-/// ── "Connect to ChatGPT" (one-click setup, as far as ChatGPT allows) ──
+// ── "Connect to ChatGPT" (one-click setup, as far as ChatGPT allows) ──
 // Unlike Antigravity, ChatGPT has no local config file Titer can write:
 // the ChatGPT macOS app (v26.1201.41126, verified Dec 5 2026) keeps its
 // MCP servers server-side — ~/Library/Application Support/OpenAI/ holds
@@ -4360,9 +4372,9 @@ pub struct ListFlowGatesArgs {
 }
 
 /// Apply a flow sample's gating tree (FlowJo module, seq 450): evaluate
-/// every population over the event store's readable columns (compensated
-/// + transformed — the same values the plot shows) and return
-/// per-population counts and frequencies — never event arrays.
+/// every population over the event store's readable columns (compensated and
+/// transformed — the same values the plot shows) and return per-population
+/// counts and frequencies — never event arrays.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ApplyFlowGatesArgs {
     /// Window label of the project ("project-1"); omit for the front project.
@@ -5420,7 +5432,7 @@ fn simulate_int(value: &serde_json::Value, name: &str) -> Result<i64, String> {
         return Ok(n);
     }
     if let Some(n) = value.as_u64() {
-        return Ok(i64::try_from(n).map_err(|_| format!("“{name}” is too large."))?);
+        return i64::try_from(n).map_err(|_| format!("“{name}” is too large."));
     }
     Err(format!("“{name}” must be a whole number, not {value}."))
 }
@@ -6114,11 +6126,12 @@ impl TiterMcpServer {
                 None => last.clone(),
             };
             let jobs = self.state.list_jobs(project.as_deref());
-            if project.is_some() && !snapshots.contains_key(project.as_deref().unwrap()) {
-                return Err(format!(
-                    "No open project with id “{}”. Ask titer_list_projects for the open projects.",
-                    project.unwrap()
-                ));
+            if let Some(ref pid) = project {
+                if !snapshots.contains_key(pid) {
+                    return Err(format!(
+                        "No open project with id “{pid}”. Ask titer_list_projects for the open projects."
+                    ));
+                }
             }
             Ok::<_, String>(serde_json::json!({
                 "jobs": jobs.iter().map(job_summary).collect::<Vec<_>>(),
@@ -6285,7 +6298,7 @@ impl TiterMcpServer {
             .dir()
             .map(|dir| {
                 let mut entries = error_log_entries(&dir);
-                entries.sort_by(|a, b| b.ts.cmp(&a.ts));
+                entries.sort_by_key(|e| std::cmp::Reverse(e.ts));
                 entries
                     .into_iter()
                     .take(limit as usize)
@@ -11615,13 +11628,13 @@ impl TiterMcpServer {
                 ));
             }
             if let Some(w) = args.width_in {
-                if !(w > 0.0) {
-                    return Err("width_in must be greater than 0.".to_string());
+                if !w.is_finite() || w <= 0.0 {
+                    return Err("width_in must be greater than 0 and finite.".to_string());
                 }
             }
             if let Some(h) = args.height_in {
-                if !(h > 0.0) {
-                    return Err("height_in must be greater than 0.".to_string());
+                if !h.is_finite() || h <= 0.0 {
+                    return Err("height_in must be greater than 0 and finite.".to_string());
                 }
             }
             let project_id = self.state.resolve_project(args.project_id.as_deref())?;
@@ -11699,13 +11712,13 @@ impl TiterMcpServer {
             let color_mode = args.color_mode.as_deref().unwrap_or("color");
             validate_color_mode(&format, color_mode)?;
             if let Some(w) = args.width_in {
-                if !(w > 0.0) {
-                    return Err("width_in must be greater than 0.".to_string());
+                if !w.is_finite() || w <= 0.0 {
+                    return Err("width_in must be greater than 0 and finite.".to_string());
                 }
             }
             if let Some(h) = args.height_in {
-                if !(h > 0.0) {
-                    return Err("height_in must be greater than 0.".to_string());
+                if !h.is_finite() || h <= 0.0 {
+                    return Err("height_in must be greater than 0 and finite.".to_string());
                 }
             }
             let project_id = self.state.resolve_project(args.project_id.as_deref())?;
@@ -12486,7 +12499,7 @@ fn sanitize_export_stem(name: &str, fallback: &str) -> String {
 /// Windows parent directory ("C:\Users\alice.smith\Desktop\plot") is
 /// not mistaken for the file's extension.
 fn ensure_export_extension(path: &str, ext: &str) -> String {
-    let base = path.rsplit(|c| c == '/' || c == '\\').next().unwrap_or(path);
+    let base = path.rsplit(['/', '\\']).next().unwrap_or(path);
     let base_offset = path.len() - base.len();
     let dot_in_base = base.rfind('.').filter(|&dot| dot > 0 && dot < base.len() - 1);
     if let Some(dot) = dot_in_base {
@@ -12872,15 +12885,15 @@ fn place_listing_entry(
 /// come in its `childOrder`. A node missing from the order lists (a
 /// snapshot that predates it, or a repair) still appears, appended in
 /// name order, so nothing is ever dropped from the listing.
-fn project_buckets(
-    snap: &serde_json::Value,
-) -> (
+type ProjectBuckets = (
     Vec<serde_json::Value>,
     Vec<serde_json::Value>,
     Vec<serde_json::Value>,
     Vec<serde_json::Value>,
     Vec<serde_json::Value>,
-) {
+);
+
+fn project_buckets(snap: &serde_json::Value) -> ProjectBuckets {
     let nodes = nodes_of(snap);
     let mut tables = Vec::new();
     let mut analyses = Vec::new();

@@ -30,7 +30,7 @@
 // (`formula: "A + B"`); the grid and the panel display them with it.
 import { readTable } from "./dataset";
 import { qnorm } from "./normal";
-import { formatCellNumber, parseCell } from "./numeric";
+import { formatCellNumber } from "./numeric";
 import { maxOf, mean, median, minOf, sd, sem } from "./summary";
 import type { CalculatedVariable, TableData } from "../store/types";
 import type { CellBackgroundColor } from "./cell-colors";
@@ -1898,6 +1898,3 @@ export const isFormulaText = (value: string): boolean => value.startsWith("=") &
 /** A cell's text as a formula (without its leading `=`), for the grid's
  *  `=` gesture. */
 export const formulaOfText = (value: string): string => value.slice(1).trim();
-
-/** The number a cell holds, for the checks: `parseCell` is the table's own rule. */
-export const cellNumber = (value: string | null): number | null => parseCell(value);

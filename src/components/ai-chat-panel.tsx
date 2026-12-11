@@ -24,6 +24,7 @@ import {
 } from "@assistant-ui/react";
 import {
   ArrowClockwiseIcon,
+  CheckIcon,
   CopyIcon,
   PaperclipIcon,
   PaperPlaneTiltIcon,
@@ -294,6 +295,22 @@ function ChatMessage({
   canReload?: boolean;
   onConfirm: (toolCallId: string, approved: boolean) => void;
 }) {
+  const [copied, setCopied] = React.useState(false);
+  const copyTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(
+    () => () => {
+      if (copyTimer.current !== null) clearTimeout(copyTimer.current);
+    },
+    [],
+  );
+  const markCopied = () => {
+    setCopied(true);
+    if (copyTimer.current !== null) clearTimeout(copyTimer.current);
+    copyTimer.current = setTimeout(() => {
+      copyTimer.current = null;
+      setCopied(false);
+    }, 2000);
+  };
   return (
     <MessagePrimitive.Root className={cn("flex min-w-0 flex-col gap-1", own && "items-end")}>
       <span className="max-w-full truncate text-small text-secondary" title={own ? undefined : model}>
@@ -327,11 +344,16 @@ function ChatMessage({
       {!own && (
         <ActionBarPrimitive.Root className="flex items-center gap-0.5">
           <ActionBarPrimitive.Copy
+            onClick={markCopied}
             className="grid size-6 place-items-center rounded-md text-secondary hover:bg-control hover:text-strong disabled:opacity-40"
-            aria-label="Copy reply"
-            title="Copy reply"
+            aria-label={copied ? "Copied" : "Copy reply"}
+            title={copied ? "Copied" : "Copy reply"}
           >
-            <CopyIcon className="size-3.5" aria-hidden="true" />
+            {copied ? (
+              <CheckIcon className="size-3.5 text-accent" aria-hidden="true" />
+            ) : (
+              <CopyIcon className="size-3.5" aria-hidden="true" />
+            )}
           </ActionBarPrimitive.Copy>
           {canReload && (
             <ActionBarPrimitive.Reload
@@ -624,12 +646,12 @@ function ProviderConnection({ chat, connected }: { chat: AiChatContextValue; con
           </Button>
         )}
         <IconButton
-          disabled={chat.messages.length === 0 && chat.attachment === null}
+          disabled={chat.pending || (chat.messages.length === 0 && chat.attachment === null)}
           onClick={chat.clear}
           aria-label="New chat"
           title="New chat"
         >
-          <TrashIcon aria-hidden="true" />
+          <PlusIcon aria-hidden="true" />
         </IconButton>
       </div>
       <label className={pickerRow}>

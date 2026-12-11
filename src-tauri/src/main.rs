@@ -104,6 +104,12 @@ struct Document {
 #[derive(Default)]
 struct Projects(Mutex<ProjectWindows>);
 
+impl Projects {
+    fn lock(&self) -> std::sync::MutexGuard<'_, ProjectWindows> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
 #[derive(Default)]
 struct ProjectWindows {
     count: u32,
@@ -175,7 +181,7 @@ fn front_window(app: &AppHandle) -> Option<WebviewWindow> {
 
 /// Opens a project window; blank unless it has something to open.
 fn new_window(app: &AppHandle, opening: Option<Opening>) -> tauri::Result<()> {
-    let label = app.state::<Projects>().0.lock().unwrap().reserve(opening);
+    let label = app.state::<Projects>().lock().reserve(opening);
     build_window(app, label)
 }
 
@@ -281,12 +287,13 @@ fn fold_path_key(key: String) -> String {
 /// (v1.6.0 L2); the UI callers ignore it.
 fn open(app: &AppHandle, into: Option<String>, opening: Opening) -> tauri::Result<String> {
     let state = app.state::<Projects>();
-    let mut projects = state.0.lock().unwrap();
+    let mut projects = state.lock();
     let path = opening.file();
     let path_key = path.map(|p| project_path_key(p));
     if let Some((label, _)) = projects.documents.iter().find(|(_, d)| {
-        path_key.is_some()
-            && d.path.as_ref().is_some_and(|held| project_path_key(held) == path_key.as_deref().unwrap())
+        path_key
+            .as_deref()
+            .is_some_and(|key| d.path.as_ref().is_some_and(|held| project_path_key(held) == key))
     }) {
         // Open already: its window comes forward, or, still being made, shows itself.
         let label = label.clone();
@@ -323,7 +330,7 @@ fn open(app: &AppHandle, into: Option<String>, opening: Opening) -> tauri::Resul
 
 #[tauri::command]
 fn take_opening(window: WebviewWindow, projects: State<Projects>) -> Option<Opening> {
-    projects.0.lock().unwrap().openings.remove(window.label())
+    projects.lock().openings.remove(window.label())
 }
 
 /// Whether this window was made by File ▸ New Project / New Window (seq 167
@@ -331,7 +338,7 @@ fn take_opening(window: WebviewWindow, projects: State<Projects>) -> Option<Open
 /// answers false, and a window the shell never stamped answers false.
 #[tauri::command]
 fn take_new_project_window(window: WebviewWindow, projects: State<Projects>) -> bool {
-    projects.0.lock().unwrap().new_project_windows.remove(window.label())
+    projects.lock().new_project_windows.remove(window.label())
 }
 
 /// The window's project file, its unsaved-changes dot (in the close button), and
@@ -349,7 +356,7 @@ fn set_document(window: WebviewWindow, projects: State<Projects>, path: Option<S
     }
     #[cfg(not(target_os = "macos"))]
     let _ = edited; // no close-button dot on Linux; kept for the Mac signature
-    let mut projects = projects.0.lock().unwrap();
+    let mut projects = projects.lock();
     if !projects.openings.contains_key(window.label()) {
         projects.documents.insert(window.label().into(), Document { path, blank });
     }
@@ -404,7 +411,7 @@ async fn new_project(app: AppHandle) -> Result<(), String> {
         // Bind the state first: locking off the temporary drops it while
         // the guard still borrows it (E0716) — as `open` does.
         let state = app.state::<Projects>();
-        let mut projects = state.0.lock().unwrap();
+        let mut projects = state.lock();
         let label = projects.reserve(None);
         projects.new_project_windows.insert(label.clone());
         label
@@ -506,7 +513,7 @@ fn close_next_project_window(app: &AppHandle) -> bool {
     // and a `cancel_quit` that landed after the quit was marked must stop
     // the sequence before another window is asked.
     let state = app.state::<Projects>();
-    let mut projects = state.0.lock().unwrap();
+    let mut projects = state.lock();
     if !projects.quitting || projects.quit_closing.is_some() {
         return false;
     }
@@ -532,7 +539,7 @@ fn close_next_for_close_all(app: &AppHandle) -> bool {
     // that landed after the close-all was marked must stop the sequence
     // before another window is asked.
     let state = app.state::<Projects>();
-    let mut projects = state.0.lock().unwrap();
+    let mut projects = state.lock();
     if !projects.closing_all || projects.close_all_closing.is_some() {
         return false;
     }
@@ -580,7 +587,7 @@ fn choose_merge_file(app: AppHandle, window: WebviewWindow) {
 /// The same cancel stops a close-all in flight, so the rest stay open.
 #[tauri::command]
 fn cancel_quit(projects: State<Projects>) {
-    let mut projects = projects.0.lock().unwrap();
+    let mut projects = projects.lock();
     projects.quitting = false;
     projects.quit_closing = None;
     projects.closing_all = false;
@@ -597,7 +604,7 @@ fn cancel_quit(projects: State<Projects>) {
 fn close_all(app: AppHandle) {
     {
         let state = app.state::<Projects>();
-        let mut projects = state.0.lock().unwrap();
+        let mut projects = state.lock();
         if projects.quitting {
             return;
         }
@@ -621,7 +628,7 @@ fn quit_app(app: AppHandle) {
     save_session(&app);
     {
         let state = app.state::<Projects>();
-        let mut projects = state.0.lock().unwrap();
+        let mut projects = state.lock();
         projects.closing_all = false;
         projects.close_all_closing = None;
         projects.quitting = true;
@@ -691,7 +698,7 @@ fn session_paths(text: &str) -> Vec<String> {
 fn save_session(app: &AppHandle) {
     let text = {
         let state = app.state::<Projects>();
-        let projects = state.0.lock().unwrap();
+        let projects = state.lock();
         let mut open: Vec<_> = projects.documents.iter().filter_map(|(label, d)| Some((label, d.path.as_ref()?))).collect();
         // In the order they were opened: "project-2" before "project-10".
         open.sort_by_key(|(label, _)| label.trim_start_matches("project-").parse::<u32>().unwrap_or(0));
@@ -699,10 +706,16 @@ fn save_session(app: &AppHandle) {
         encode_session_paths(&paths)
     };
     if let Some(file) = session_file(app) {
-        let _ = file.parent().map(fs::create_dir_all);
+        if let Some(parent) = file.parent() {
+            if let Err(e) = fs::create_dir_all(parent) {
+                eprintln!("titer: failed to create session directory: {e}");
+            }
+        }
         // B-45: atomic write (temp + rename + sync, via `write_atomically`)
         // so a crash/power loss mid-write never truncates the session.
-        let _ = write_atomically(&file, text.as_bytes());
+        if let Err(e) = write_atomically(&file, text.as_bytes()) {
+            eprintln!("titer: failed to save session: {e}");
+        }
     }
 }
 
@@ -726,7 +739,7 @@ fn restore_session(app: &AppHandle) {
     for path in session_paths(&text).into_iter().filter(|path| Path::new(path).is_file()) {
         let _ = open(app, None, opening_for(&path));
     }
-    let opened = !app.state::<Projects>().0.lock().unwrap().documents.is_empty();
+    let opened = !app.state::<Projects>().lock().documents.is_empty();
     if !opened && front_window(app).is_none() {
         let _ = new_window(app, None);
     }
@@ -933,7 +946,9 @@ fn decode_utf16_fallback(bytes: &[u8]) -> String {
         (bytes, true)
     };
     let units: Vec<u16> = body
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| if little_endian { u16::from_le_bytes([pair[0], pair[1]]) } else { u16::from_be_bytes([pair[0], pair[1]]) })
         .collect();
     char::decode_utf16(units).map(|r| r.unwrap_or(char::REPLACEMENT_CHARACTER)).collect()
@@ -2249,7 +2264,7 @@ fn save_cloud_registry(app: &AppHandle, accounts: &[cloud::CloudAccount]) -> Res
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent).map_err(|e| cloud::CloudError::provider(e.to_string()))?;
     }
-    write_atomically(&file, text.as_bytes()).map_err(|e| cloud::CloudError::provider(e))
+    write_atomically(&file, text.as_bytes()).map_err(cloud::CloudError::provider)
 }
 
 /// "Always use my own Box app" (Settings → Connected Storage): a persisted
@@ -2278,7 +2293,7 @@ fn save_box_prefer_byo(app: &AppHandle, prefer_byo: bool) -> Result<(), cloud::C
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent).map_err(|e| cloud::CloudError::provider(e.to_string()))?;
     }
-    write_atomically(&file, text.as_bytes()).map_err(|e| cloud::CloudError::provider(e))
+    write_atomically(&file, text.as_bytes()).map_err(cloud::CloudError::provider)
 }
 
 fn decode_base64(base64: &str) -> Result<Vec<u8>, cloud::CloudError> {
@@ -2478,6 +2493,7 @@ async fn cloud_read_cache(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn cloud_upload(
     app: AppHandle,
     mock: tauri::State<'_, cloud::MockProvider>,
@@ -2835,7 +2851,7 @@ fn ask_before_quitting_macos(app: &AppHandle) {
         // the sequence (see `quit_app`).
         {
             let state = app.state::<Projects>();
-            let mut projects = state.0.lock().unwrap();
+            let mut projects = state.lock();
             projects.closing_all = false;
             projects.close_all_closing = None;
             projects.quitting = true;
@@ -3027,6 +3043,12 @@ type RResult = Result<HashMap<String, Option<f64>>, String>;
 #[derive(Default)]
 struct REngine(Mutex<Requests>);
 
+impl REngine {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Requests> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
 #[derive(Default)]
 struct Requests {
     ready: bool,
@@ -3081,11 +3103,13 @@ impl Requests {
 async fn eval_r(app: AppHandle, window: WebviewWindow, engine: State<'_, REngine>, code: String) -> RResult {
     let (sender, mut receiver) = channel(1);
     {
-        let mut requests = engine.0.lock().unwrap();
+        let mut requests = engine.lock();
         requests.next_id += 1;
         let id = requests.next_id;
         if requests.ready {
-            let _ = app.emit_to("engine", "r-eval", (id, &code));
+            if let Err(e) = app.emit_to("engine", "r-eval", (id, &code)) {
+                eprintln!("titer: failed to emit r-eval: {e}");
+            }
             requests.sent.insert(id);
         }
         requests.waiting.insert(id, (code, window.label().to_string(), sender));
@@ -3101,7 +3125,7 @@ fn r_result(window: WebviewWindow, engine: State<REngine>, id: u64, values: Opti
     if window.label() != "engine" {
         return;
     }
-    let mut requests = engine.0.lock().unwrap();
+    let mut requests = engine.lock();
     if let Some((_, _, sender)) = requests.waiting.remove(&id) {
         requests.sent.remove(&id);
         let _ = sender.try_send(values.ok_or_else(|| error.unwrap_or_default()));
@@ -3121,7 +3145,7 @@ fn r_result(window: WebviewWindow, engine: State<REngine>, id: u64, values: Opti
 fn cancel_r(app: AppHandle, window: WebviewWindow, engine: State<'_, REngine>) {
     let caller = window.label().to_string();
     if caller == "engine" {
-        let mut requests = engine.0.lock().unwrap();
+        let mut requests = engine.lock();
         requests.waiting.clear();
         requests.sent.clear();
         // The engine is about to reload, so it is not ready for direct
@@ -3130,11 +3154,13 @@ fn cancel_r(app: AppHandle, window: WebviewWindow, engine: State<'_, REngine>) {
         // stale `true` it was emitted straight away and then re-sent,
         // reaching the engine twice.
         requests.ready = false;
-        let _ = app.emit_to("engine", "r-interrupt", ());
+        if let Err(e) = app.emit_to("engine", "r-interrupt", ()) {
+            eprintln!("titer: failed to emit r-interrupt: {e}");
+        }
         return;
     }
     let dropped: Vec<u64> = {
-        let mut requests = engine.0.lock().unwrap();
+        let mut requests = engine.lock();
         let mut dropped = Vec::new();
         requests.waiting.retain(|id, (_, owner, _)| {
             if *owner == caller {
@@ -3150,7 +3176,9 @@ fn cancel_r(app: AppHandle, window: WebviewWindow, engine: State<'_, REngine>) {
         dropped
     };
     if !dropped.is_empty() {
-        let _ = app.emit_to("engine", "r-cancel", dropped);
+        if let Err(e) = app.emit_to("engine", "r-cancel", dropped) {
+            eprintln!("titer: failed to emit r-cancel: {e}");
+        }
     }
 }
 
@@ -3169,7 +3197,7 @@ fn r_starting(window: WebviewWindow, engine: State<REngine>) {
     if window.label() != "engine" {
         return;
     }
-    let mut requests = engine.0.lock().unwrap();
+    let mut requests = engine.lock();
     // R3-03: the engine is not ready for direct sends until it says so
     // (r_ready) — clear the flag here so a request arriving mid-reload is
     // queued once and re-sent once, never twice. mark_starting() clears it
@@ -3187,7 +3215,7 @@ fn r_ready(app: AppHandle, window: WebviewWindow, engine: State<REngine>) {
     if window.label() != "engine" {
         return;
     }
-    let mut requests = engine.0.lock().unwrap();
+    let mut requests = engine.lock();
     requests.ready = true;
     // The engine window (re)started, so its R is fresh with an empty VFS:
     // every project window's installed-package state is void with it
@@ -3195,13 +3223,17 @@ fn r_ready(app: AppHandle, window: WebviewWindow, engine: State<REngine>) {
     // window re-runs an analysis against the stale "ready" state and fails
     // with `there is no package called '…'`. Harmless on the first boot,
     // when no window has installed anything yet.
-    let _ = app.emit("r-reset", ());
+    if let Err(e) = app.emit("r-reset", ()) {
+        eprintln!("titer: failed to emit r-reset: {e}");
+    }
     // Only the requests this engine incarnation has never seen: one
     // already sent directly by `eval_r` and executing in the engine is
     // not sent again (CC-m6) — a second `r_ready` for the same
     // incarnation re-sends nothing.
     for (id, code) in requests.take_unsent() {
-        let _ = app.emit_to("engine", "r-eval", (id, &code));
+        if let Err(e) = app.emit_to("engine", "r-eval", (id, &code)) {
+            eprintln!("titer: failed to emit r-eval on r_ready: {e}");
+        }
     }
 }
 
@@ -3426,7 +3458,7 @@ fn main() {
             RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if is_project(&label) => {
                 ai::forget_window(&label);
                 let state = app.state::<Projects>();
-                let mut projects = state.0.lock().unwrap();
+                let mut projects = state.lock();
                 projects.documents.remove(&label);
                 projects.openings.remove(&label);
                 projects.new_project_windows.remove(&label);
@@ -3459,10 +3491,12 @@ fn main() {
                         // The last window of a close-all is gone: the
                         // sequence ends (Titer stays open, unlike a quit).
                         if closing_all {
-                            app.state::<Projects>().0.lock().unwrap().closing_all = false;
+                            app.state::<Projects>().lock().closing_all = false;
                         }
                         // Titer stays open: the engine window sets the menu bar for no window.
-                        let _ = app.emit_to("engine", "no-windows", ());
+                        if let Err(e) = app.emit_to("engine", "no-windows", ()) {
+                            eprintln!("titer: failed to emit no-windows: {e}");
+                        }
                     }
                 } else if advance {
                     // The quit's current window is gone: ask the next one.

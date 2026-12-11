@@ -152,6 +152,10 @@ pub struct FlowSampleStats {
     pub params: Vec<FlowParamStats>,
 }
 
+pub(crate) type FlowExportSnapshot = (Vec<String>, Vec<Vec<f32>>, usize, FlowCompensationState);
+#[cfg(test)]
+type ReadableColumns = (Vec<String>, Vec<Vec<f32>>, usize);
+
 /// A loaded sample, as the store reports it: identity + metadata only.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -651,10 +655,11 @@ impl FlowStore {
     /// (`flow_gating.rs`) evaluates on these, never on raw columns, so a
     /// gate drawn on a logicle axis selects exactly the events the plot
     /// shows inside it. `pub(crate)`: the engine is the only caller.
+    #[cfg(test)]
     pub(crate) fn readable_columns(
         &self,
         sample_id: &str,
-    ) -> Result<(Vec<String>, Vec<Vec<f32>>, usize), String> {
+    ) -> Result<ReadableColumns, String> {
         let result = {
             let inner = self.samples.lock().map_err(|_| "Flow store lock is poisoned.".to_string())?;
             let Some(sample) = inner.samples.get(sample_id) else {
@@ -721,7 +726,7 @@ impl FlowStore {
     pub(crate) fn export_snapshot(
         &self,
         sample_id: &str,
-    ) -> Result<(Vec<String>, Vec<Vec<f32>>, usize, FlowCompensationState), String> {
+    ) -> Result<FlowExportSnapshot, String> {
         let result = {
             let inner = self.samples.lock().map_err(|_| "Flow store lock is poisoned.".to_string())?;
             let Some(sample) = inner.samples.get(sample_id) else {
@@ -809,8 +814,8 @@ fn invert_matrix(matrix: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, String> {
             aug.swap(col, pivot);
         }
         let divisor = aug[col][col];
-        for j in 0..2 * n {
-            aug[col][j] /= divisor;
+        for cell in &mut aug[col] {
+            *cell /= divisor;
         }
         for r in 0..n {
             if r == col {
@@ -820,8 +825,15 @@ fn invert_matrix(matrix: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, String> {
             if factor == 0.0 {
                 continue;
             }
-            for j in 0..2 * n {
-                aug[r][j] -= factor * aug[col][j];
+            let (pivot_row, target_row) = if col < r {
+                let (head, tail) = aug.split_at_mut(r);
+                (&head[col], &mut tail[0])
+            } else {
+                let (head, tail) = aug.split_at_mut(col);
+                (&tail[0], &mut head[r])
+            };
+            for (dst, src) in target_row.iter_mut().zip(pivot_row.iter()) {
+                *dst -= factor * *src;
             }
         }
     }
@@ -1001,8 +1013,8 @@ fn parse_sidecar(bytes: &[u8], param_count: usize) -> Result<Vec<Vec<f32>>, Stri
     // 32-bit targets (and on 64-bit for 2^31 x 2^31 x 4), passing a
     // 12-byte header as a valid multi-gigabyte sidecar.
     let overflow_err = || "sidecar dimensions overflow the file size: refusing an oversized sidecar".to_string();
-    let data_bytes = file_params.checked_mul(event_count).and_then(|n| n.checked_mul(4)).ok_or_else(&overflow_err)?;
-    let expected = SIDECAR_HEADER_LEN.checked_add(data_bytes).ok_or_else(&overflow_err)?;
+    let data_bytes = file_params.checked_mul(event_count).and_then(|n| n.checked_mul(4)).ok_or_else(overflow_err)?;
+    let expected = SIDECAR_HEADER_LEN.checked_add(data_bytes).ok_or_else(overflow_err)?;
     if bytes.len() != expected {
         return Err(format!(
             "file is {} bytes, expected {expected} for {file_params} parameters × {event_count} events",
@@ -1012,12 +1024,12 @@ fn parse_sidecar(bytes: &[u8], param_count: usize) -> Result<Vec<Vec<f32>>, Stri
     let mut columns = Vec::with_capacity(file_params);
     for p in 0..file_params {
         let start = SIDECAR_HEADER_LEN
-            .checked_add(p.checked_mul(event_count).and_then(|n| n.checked_mul(4)).ok_or_else(&overflow_err)?)
-            .ok_or_else(&overflow_err)?;
+            .checked_add(p.checked_mul(event_count).and_then(|n| n.checked_mul(4)).ok_or_else(overflow_err)?)
+            .ok_or_else(overflow_err)?;
         let mut column = Vec::with_capacity(event_count);
         for i in 0..event_count {
-            let at = start.checked_add(i.checked_mul(4).ok_or_else(&overflow_err)?).ok_or_else(&overflow_err)?;
-            let end = at.checked_add(4).ok_or_else(&overflow_err)?;
+            let at = start.checked_add(i.checked_mul(4).ok_or_else(overflow_err)?).ok_or_else(overflow_err)?;
+            let end = at.checked_add(4).ok_or_else(overflow_err)?;
             column.push(f32::from_le_bytes(bytes[at..end].try_into().unwrap()));
         }
         columns.push(column);

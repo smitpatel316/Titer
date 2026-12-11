@@ -299,7 +299,6 @@ export const TRANSFORM_ARITHMETIC_FUNCTIONS = [
   "k-minus-y",
   "k-divided-by-y",
 ] as const;
-export type TransformArithmeticFunction = (typeof TRANSFORM_ARITHMETIC_FUNCTIONS)[number];
 /** The Transform functions that need a constant K (seq 205 arithmetic plus
  *  seq 341: Y^K, rounding to K digits, Y+Random's noise SD). */
 export const TRANSFORM_K_FUNCTIONS = [
@@ -308,7 +307,6 @@ export const TRANSFORM_K_FUNCTIONS = [
   "round-k",
   "y-plus-random",
 ] as const;
-export type TransformKFunction = (typeof TRANSFORM_K_FUNCTIONS)[number];
 /** The cross-column Transform functions (seq 341): they read the paired X
  *  value for each Y value (TransformDataParams.x names the X column). */
 export const TRANSFORM_CROSS_FUNCTIONS = [
@@ -322,11 +320,9 @@ export const TRANSFORM_CROSS_FUNCTIONS = [
   "hanes-woolf",
   "scatchard",
 ] as const;
-export type TransformCrossFunction = (typeof TRANSFORM_CROSS_FUNCTIONS)[number];
 /** The column Transform functions (seq 341): they read the whole column, not
  *  one value at a time — rank and zscore need the column's other values. */
 export const TRANSFORM_COLUMN_FUNCTIONS = ["rank", "zscore"] as const;
-export type TransformColumnFunction = (typeof TRANSFORM_COLUMN_FUNCTIONS)[number];
 /** How error bars on a mean±SD/SEM table are handled (seq 341): transform
  *  the mean only (error bars and N pass through unchanged), erase the error
  *  bars, or convert them to 95% CIs first and transform both ends. */
@@ -1437,10 +1433,6 @@ export interface SplineLowessParams {
  *  integral). */
 export const SMOOTH_DIFF_INT_OPERATIONS = ["smooth", "first-derivative", "second-derivative", "integral"] as const;
 export type SmoothDifferentiateIntegrateOperation = (typeof SMOOTH_DIFF_INT_OPERATIONS)[number];
-/** Savitzky–Golay window sizes (Prism's classic neighbour counts) and
- *  polynomial orders. */
-export const SMOOTH_WINDOWS = [5, 9, 13] as const;
-export const SMOOTH_ORDERS = [2, 3] as const;
 
 /** Params for "smooth-differentiate-integrate" (XY table): which operation
  *  to run on the chosen Y data sets, and the Savitzky–Golay settings

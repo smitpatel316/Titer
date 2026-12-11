@@ -27,7 +27,7 @@ use rmcp::{
 use serde::Serialize;
 use std::{
     collections::{HashMap, HashSet},
-    path::PathBuf,
+    path::Path,
     sync::{Mutex, OnceLock},
     time::Duration,
 };
@@ -409,9 +409,10 @@ impl ChatToolRunner {
 /// The backend inserts a sender when it asks, the frontend answers via
 /// `ai_chat_tool_confirm`, and a Drop guard below removes the entry
 /// when the wait ends any other way (timeout, Stop, task dropped).
-fn tool_confirmations() -> &'static Mutex<HashMap<(String, String), oneshot::Sender<bool>>> {
-    static CONFIRMATIONS: OnceLock<Mutex<HashMap<(String, String), oneshot::Sender<bool>>>> =
-        OnceLock::new();
+type PendingConfirmations = Mutex<HashMap<(String, String), oneshot::Sender<bool>>>;
+
+fn tool_confirmations() -> &'static PendingConfirmations {
+    static CONFIRMATIONS: OnceLock<PendingConfirmations> = OnceLock::new();
     CONFIRMATIONS.get_or_init(Default::default)
 }
 
@@ -477,7 +478,7 @@ fn pending_confirmations() -> usize {
 /// with unknown ids dropped. Missing, unreadable, or malformed reads as
 /// empty — nothing beyond the default set is offered until the user
 /// enables a group in Settings.
-fn read_chat_tool_groups(dir: &PathBuf) -> HashSet<String> {
+fn read_chat_tool_groups(dir: &Path) -> HashSet<String> {
     let Ok(text) = std::fs::read_to_string(dir.join(CHAT_TOOLS_FILE)) else {
         return HashSet::new();
     };
@@ -495,7 +496,7 @@ fn read_chat_tool_groups(dir: &PathBuf) -> HashSet<String> {
         .collect()
 }
 
-fn write_chat_tool_groups(dir: &PathBuf, groups: &HashSet<String>) -> Result<(), String> {
+fn write_chat_tool_groups(dir: &Path, groups: &HashSet<String>) -> Result<(), String> {
     let mut sorted: Vec<&String> = groups.iter().collect();
     sorted.sort();
     let ts = std::time::SystemTime::now()

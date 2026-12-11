@@ -24,10 +24,6 @@ export const DATE_DISPLAY_FORMATS = [
   "01/16/2004",
 ] as const;
 export type DateDisplayFormat = (typeof DATE_DISPLAY_FORMATS)[number];
-export const isDateDisplayFormat = (v: unknown): v is DateDisplayFormat =>
-  typeof v === "string" && (DATE_DISPLAY_FORMATS as readonly string[]).includes(v);
-/** Prism's own date shape (also what .pzfx writes) — the default. */
-export const DEFAULT_DATE_DISPLAY_FORMAT: DateDisplayFormat = "16-jan-2004";
 /** The panel label for each stored key. */
 export const DATE_DISPLAY_FORMAT_LABELS: Record<DateDisplayFormat, string> = {
   "16-jan-2004": "16-Jan-2004",
@@ -43,9 +39,6 @@ export const DATE_DISPLAY_FORMAT_LABELS: Record<DateDisplayFormat, string> = {
 /** The elapsed display formats (Prism's Elapsed Time scale). */
 export const ELAPSED_DISPLAY_FORMATS = ["h", "h:mm", "h:mm:ss", "h:mm:ss.ms"] as const;
 export type ElapsedDisplayFormat = (typeof ELAPSED_DISPLAY_FORMATS)[number];
-export const isElapsedDisplayFormat = (v: unknown): v is ElapsedDisplayFormat =>
-  typeof v === "string" && (ELAPSED_DISPLAY_FORMATS as readonly string[]).includes(v);
-export const DEFAULT_ELAPSED_DISPLAY_FORMAT: ElapsedDisplayFormat = "h:mm:ss";
 /** The panel label for each stored key. */
 export const ELAPSED_DISPLAY_FORMAT_LABELS: Record<ElapsedDisplayFormat, string> = {
   h: "Hours",

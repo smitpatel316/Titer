@@ -3347,12 +3347,16 @@ export function useMcpJobDispatcher() {
               await publishMcpSnapshotNow(getState());
               // A completion report is always sent; Rust ignores it for a
               // job that is already terminal (a cancel that landed first).
-              await mcpCompleteJob(job.job_id, "done", result, undefined, created).catch(() => {});
+              await mcpCompleteJob(job.job_id, "done", result, undefined, created).catch((err) => {
+                console.warn("[titer/mcp-dispatch] mcpCompleteJob failed:", job.job_id, err);
+              });
             } catch (err: unknown) {
               const message = err instanceof Error ? err.message : String(err);
               await flushUntilRevision(revBefore, 1000);
               await publishMcpSnapshotNow(getState());
-              await mcpCompleteJob(job.job_id, "error", undefined, message, undefined).catch(() => {});
+              await mcpCompleteJob(job.job_id, "error", undefined, message, undefined).catch((reportErr) => {
+                console.warn("[titer/mcp-dispatch] mcpCompleteJob failed:", job.job_id, reportErr);
+              });
             } finally {
               if (runningRef.current?.jobId === job.job_id) runningRef.current = null;
             }

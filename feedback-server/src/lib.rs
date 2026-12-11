@@ -224,6 +224,12 @@ impl Bucket {
     }
 }
 
+impl Default for RateLimiter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl RateLimiter {
     pub fn new() -> Self {
         Self {
@@ -254,18 +260,13 @@ impl RateLimiter {
             .retain(|_, b| now.duration_since(b.last) < PER_IP_IDLE_EVICT);
         // Peek at the per-IP bucket before spending anything.
         if let Some(bucket) = inner.per_ip.get(&ip) {
-            if let Err(wait) = bucket.peek_take(RATE_BURST, RATE_REFILL_PER_HOUR, now) {
-                return Err(wait);
-            }
+            bucket.peek_take(RATE_BURST, RATE_REFILL_PER_HOUR, now)?;
         }
         // Then peek at the global bucket: a globally-capped request
         // must not burn a per-IP token either.
-        if let Err(wait) = inner
+        inner
             .global
-            .peek_take(GLOBAL_BURST, GLOBAL_REFILL_PER_HOUR, now)
-        {
-            return Err(wait);
-        }
+            .peek_take(GLOBAL_BURST, GLOBAL_REFILL_PER_HOUR, now)?;
         // Both buckets admit the request: consume one token from each.
         // Both peeks just passed under this lock, so neither take can
         // fail.
@@ -376,6 +377,12 @@ pub struct InFlightGuard {
 impl Drop for InFlightGuard {
     fn drop(&mut self) {
         self.dedupe.release_if_mine(&self.feedback_id, &self.notify);
+    }
+}
+
+impl Default for DedupeSet {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -647,11 +654,11 @@ pub fn validate_feedback(req: &FeedbackRequest) -> Result<(), &'static str> {
         return Err("invalid_kind");
     }
     let summary_len = req.summary.chars().count();
-    if summary_len < 1 || summary_len > MAX_SUMMARY_CHARS {
+    if !(1..=MAX_SUMMARY_CHARS).contains(&summary_len) {
         return Err("invalid_summary");
     }
     let details_len = req.details.chars().count();
-    if details_len < 1 || details_len > MAX_DETAILS_CHARS {
+    if !(1..=MAX_DETAILS_CHARS).contains(&details_len) {
         return Err("invalid_details");
     }
     match &req.context {

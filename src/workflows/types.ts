@@ -22,7 +22,7 @@
 // tools) — this lane builds the engine only, no MCP tools.
 
 import type { AnalysisParams, AnalysisType } from "../stats/types";
-import type { GraphOptions, GraphType, Resolution, TableData, TableType } from "../store/types";
+import type { GraphOptions, GraphType, Resolution, TableType } from "../store/types";
 
 /** The workflow file format: JSON, one workflow per file. */
 export const WORKFLOW_FILE_KIND = "titer-workflow" as const;
@@ -308,7 +308,3 @@ export const WORKFLOW_TABLE_TYPES: TableType[] = [
   "contingency",
   "survival",
 ];
-
-/** A run input: a table's data. Its table type comes from the import step
- *  that consumes it — the data itself carries none (see store/types.ts). */
-export type WorkflowInput = TableData;

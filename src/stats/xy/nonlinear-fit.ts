@@ -3542,18 +3542,6 @@ export async function fitModelSpec(
   throw lastErr;
 }
 
-/** Fit the curve and return its coefficients, derived quantities and
- *  goodness-of-fit rows — one R call per attempt (the primary, then each
- *  retry in order). */
-export async function fitNonlinearModel(
-  xs: number[],
-  ys: number[],
-  model: NonlinearModel,
-  labelTerm: (term: string) => string = (t) => t,
-): Promise<NonlinearFit> {
-  return fitModelSpec(xs, ys, modelSpec(model), "", labelTerm);
-}
-
 /** The nls non-convergence message, shared by both runners — it names the
  *  model, so a failure on an exponential curve says which one. */
 export function fitError(err: unknown, model?: NonlinearModel): AnalysisOutcome {

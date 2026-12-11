@@ -145,25 +145,6 @@ pub struct RemoteEntry {
     pub parent_id: Option<String>,
 }
 
-impl RemoteEntry {
-    pub fn file(id: impl Into<String>, name: impl Into<String>, path: impl Into<String>) -> Self {
-        RemoteEntry {
-            id: id.into(),
-            kind: "file".into(),
-            name: name.into(),
-            path: path.into(),
-            size: None,
-            modified_at: None,
-            version: None,
-            sha1: None,
-            parent_id: None,
-        }
-    }
-    pub fn folder(id: impl Into<String>, name: impl Into<String>, path: impl Into<String>) -> Self {
-        RemoteEntry { kind: "folder".into(), ..RemoteEntry::file(id, name, path) }
-    }
-}
-
 /// One revision of a remote file.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -200,9 +181,6 @@ pub struct CloudAccount {
 /// retry-safe: a 401 refreshes once (inside the provider) and retries.
 #[async_trait]
 pub trait CloudProvider: Send + Sync {
-    fn provider_id(&self) -> &'static str;
-    /// The account this client acts as (login + display name).
-    fn account(&self) -> &CloudAccount;
     /// The entries of a folder (`"0"` is the Box root). `.hlx` / `.prism`
     /// filtering happens in the picker, not here.
     async fn list(&self, folder_id: &str) -> Result<Vec<RemoteEntry>, CloudError>;
@@ -347,15 +325,6 @@ pub fn load_byo_credentials(provider: &str) -> Result<Option<ByoCredentials>, Cl
             .map_err(|_| CloudError::provider("The saved Box credentials are damaged. Re-enter them in Settings.")),
         Err(CloudError::NotAuthenticated { .. }) => Ok(None),
         Err(e) => Err(e),
-    }
-}
-
-pub fn delete_byo_credentials(provider: &str) -> Result<(), CloudError> {
-    match keychain_entry(&credentials_account(provider))
-        .and_then(|entry| entry.delete_credential().map_err(keychain_error))
-    {
-        Err(CloudError::NotAuthenticated { .. }) => Ok(()),
-        other => other,
     }
 }
 
@@ -508,7 +477,7 @@ fn handle_loopback_connection(stream: &mut TcpStream, expected_state: &str) -> O
         let _ = stream.write_all(response.as_bytes());
         return None;
     }
-    let query = path.splitn(2, '?').nth(1).unwrap_or("");
+    let query = path.split_once('?').map_or("", |x| x.1);
     let params: HashMap<String, String> = query
         .split('&')
         .filter_map(|pair| {
@@ -815,7 +784,6 @@ struct MockInner {
 #[derive(Debug, Clone)]
 pub struct MockProvider {
     inner: std::sync::Arc<std::sync::Mutex<MockInner>>,
-    account: CloudAccount,
 }
 
 impl MockProvider {
@@ -834,23 +802,17 @@ impl MockProvider {
         );
         MockProvider {
             inner: std::sync::Arc::new(std::sync::Mutex::new(MockInner { files, next_id: 1, offline: false })),
-            account: CloudAccount {
-                provider: PROVIDER_MOCK.into(),
-                id: "mock-user".into(),
-                login: "mock@example.com".into(),
-                name: "Mock User".into(),
-            },
         }
     }
 
     /// Test/QA only: makes every operation fail as if the network were gone.
     pub fn set_offline(&self, offline: bool) {
-        self.inner.lock().expect("mock lock").offline = offline;
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).offline = offline;
     }
 
     /// Test/QA only: empties the mock back to just the root folder.
     pub fn reset(&self) {
-        let mut inner = self.inner.lock().expect("mock lock");
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.files.retain(|id, _| id == "0");
         inner.next_id = 1;
         inner.offline = false;
@@ -890,16 +852,8 @@ impl MockProvider {
 
 #[async_trait]
 impl CloudProvider for MockProvider {
-    fn provider_id(&self) -> &'static str {
-        PROVIDER_MOCK
-    }
-
-    fn account(&self) -> &CloudAccount {
-        &self.account
-    }
-
     async fn list(&self, folder_id: &str) -> Result<Vec<RemoteEntry>, CloudError> {
-        let inner = self.inner.lock().expect("mock lock");
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         Self::check_offline(&inner)?;
         if !inner.files.contains_key(folder_id) {
             return Err(CloudError::NotFound { message: "That folder is no longer in the cloud account.".into() });
@@ -910,12 +864,12 @@ impl CloudProvider for MockProvider {
             .filter(|(_, f)| f.parent == folder_id && !f.name.is_empty())
             .map(|(id, _)| Self::entry_of(&inner, id))
             .collect::<Result<_, _>>()?;
-        entries.sort_by(|a, b| (a.kind.clone(), a.name.clone()).cmp(&(b.kind.clone(), b.name.clone())));
+        entries.sort_by_key(|e| (e.kind.clone(), e.name.clone()));
         Ok(entries)
     }
 
     async fn download(&self, file_id: &str) -> Result<RemoteDownload, CloudError> {
-        let inner = self.inner.lock().expect("mock lock");
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         Self::check_offline(&inner)?;
         let file = inner
             .files
@@ -934,7 +888,7 @@ impl CloudProvider for MockProvider {
     }
 
     async fn upload_new(&self, folder_id: &str, name: &str, bytes: &[u8]) -> Result<RemoteEntry, CloudError> {
-        let mut inner = self.inner.lock().expect("mock lock");
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         Self::check_offline(&inner)?;
         if !inner.files.contains_key(folder_id) {
             return Err(CloudError::NotFound { message: "That folder is no longer in the cloud account.".into() });
@@ -966,7 +920,7 @@ impl CloudProvider for MockProvider {
     }
 
     async fn create_folder(&self, parent_id: &str, name: &str) -> Result<RemoteEntry, CloudError> {
-        let mut inner = self.inner.lock().expect("mock lock");
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         Self::check_offline(&inner)?;
         if !inner.files.contains_key(parent_id) {
             return Err(CloudError::NotFound { message: "That folder is no longer in the cloud account.".into() });
@@ -988,7 +942,7 @@ impl CloudProvider for MockProvider {
     }
 
     async fn move_item(&self, file_id: &str, new_parent_id: &str, _is_folder: bool) -> Result<RemoteEntry, CloudError> {
-        let mut inner = self.inner.lock().expect("mock lock");
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         Self::check_offline(&inner)?;
         if !inner.files.contains_key(file_id) || !inner.files.contains_key(new_parent_id) {
             return Err(CloudError::NotFound {
@@ -1000,13 +954,13 @@ impl CloudProvider for MockProvider {
     }
 
     async fn get_metadata(&self, file_id: &str) -> Result<RemoteEntry, CloudError> {
-        let inner = self.inner.lock().expect("mock lock");
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         Self::check_offline(&inner)?;
         Self::entry_of(&inner, file_id)
     }
 
     async fn list_revisions(&self, file_id: &str) -> Result<Vec<RemoteVersion>, CloudError> {
-        let inner = self.inner.lock().expect("mock lock");
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         Self::check_offline(&inner)?;
         let file = inner
             .files
@@ -1037,7 +991,7 @@ impl MockProvider {
         expected_version: Option<&str>,
         force: bool,
     ) -> Result<RemoteVersion, CloudError> {
-        let mut inner = self.inner.lock().expect("mock lock");
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         Self::check_offline(&inner)?;
         let file = inner
             .files
@@ -1082,8 +1036,9 @@ impl MockProvider {
 
     /// A second writer, for conflict tests: bumps the version out from under
     /// the first holder, the way another machine editing the same file does.
+    #[cfg(test)]
     pub fn mock_remote_edit(&self, file_id: &str, bytes: &[u8]) -> Result<(), CloudError> {
-        let mut inner = self.inner.lock().expect("mock lock");
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         Self::check_offline(&inner)?;
         let file = inner
             .files
@@ -1167,10 +1122,7 @@ pub fn plugin_secure_get(plugin_id: String, key: String) -> Result<Option<String
     if !plugin_secure_valid_id(&plugin_id) || !plugin_secure_valid_key(&key) {
         return Err("Secure storage needs a valid plugin id and key.".to_string());
     }
-    let entry = match plugin_secure_entry(&plugin_id, &key) {
-        Ok(entry) => entry,
-        Err(err) => return Err(err),
-    };
+    let entry = plugin_secure_entry(&plugin_id, &key)?;
     match entry.get_password() {
         Ok(value) => Ok(Some(value)),
         Err(keyring::Error::NoEntry) => Ok(None),
@@ -1185,10 +1137,7 @@ pub fn plugin_secure_delete(plugin_id: String, key: String) -> Result<bool, Stri
     if !plugin_secure_valid_id(&plugin_id) || !plugin_secure_valid_key(&key) {
         return Err("Secure storage needs a valid plugin id and key.".to_string());
     }
-    let entry = match plugin_secure_entry(&plugin_id, &key) {
-        Ok(entry) => entry,
-        Err(err) => return Err(err),
-    };
+    let entry = plugin_secure_entry(&plugin_id, &key)?;
     match entry.delete_credential() {
         Ok(()) => Ok(true),
         Err(keyring::Error::NoEntry) => Ok(false),

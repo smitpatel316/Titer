@@ -73,9 +73,6 @@ export const handleLabel = (handle: FileHandle): string =>
 export const handleDisplayPath = (handle: FileHandle): string =>
   handle.kind === "local" ? handle.path : `${PROVIDER_NAMES[handle.provider]}:${handle.path}`;
 
-export const isRemote = (handle: FileHandle | null | undefined): handle is Extract<FileHandle, { kind: "remote" }> =>
-  !!handle && handle.kind === "remote";
-
 /** One file or folder in a provider account, as the remote picker sees it. */
 export interface RemoteEntry {
   id: string;
@@ -203,20 +200,6 @@ export const base64ToBytes = (base64: string): Uint8Array => {
 // behaviour, atomic write included). Remote handles go through the Rust
 // provider client, which downloads to / uploads from the local cache copy.
 
-/** Reads a `.hlx` file's text, local or remote. */
-export async function readFileText(handle: FileHandle): Promise<string> {
-  if (handle.kind === "local") return native.readText(handle.path);
-  const downloaded = await native.cloudDownload(handle.provider, handle.accountId, handle.fileId);
-  return new TextDecoder().decode(base64ToBytes(downloaded.base64));
-}
-
-/** Reads a file's bytes (`.prism` is a ZIP), local or remote. */
-export async function readFileBytes(handle: FileHandle): Promise<Uint8Array> {
-  if (handle.kind === "local") return native.readPrismBytes(handle.path);
-  const downloaded = await native.cloudDownload(handle.provider, handle.accountId, handle.fileId);
-  return base64ToBytes(downloaded.base64);
-}
-
 /** Writes bytes, local or remote. Remote writes are conditional on
  *  `expectedVersion` (the version seen at open/last-save) when given;
  *  `null` means "overwrite anyway" — the conflict dialog's explicit third
@@ -248,12 +231,6 @@ export async function writeFile(
     expected,
     expectedVersion === null,
   );
-}
-
-/** The cache copy of a remote file, for opening while offline. */
-export async function readCachedFile(handle: Extract<FileHandle, { kind: "remote" }>): Promise<Uint8Array> {
-  const cached = await readCachedDownload(handle);
-  return base64ToBytes(cached.base64);
 }
 
 /** The cache copy with its version metadata: an offline-opened file keeps

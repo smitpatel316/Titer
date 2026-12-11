@@ -214,21 +214,6 @@ export function parseOptionalPositiveInteger(text: string, label: string): { val
   return { value: v };
 }
 
-/** Parse optional bounds "lower, upper" (plan 26): blank = unbounded,
- *  otherwise two numbers with lower < upper. */
-export function parseOptionalBounds(text: string, label: string): { value?: [number, number]; error?: string } {
-  const t = text.trim();
-  if (t === "") return {};
-  const parts = t.split(",").map((p) => p.trim());
-  if (parts.length !== 2)
-    return { error: `Enter ${label} bounds as “lower, upper” (e.g. “0, 2”), or leave it blank for unbounded.` };
-  const [lo, hi] = parts.map(Number);
-  if (!Number.isFinite(lo) || !Number.isFinite(hi))
-    return { error: `“${t}” is not two numbers — enter bounds as “lower, upper”, or leave it blank.` };
-  if (lo >= hi) return { error: `The lower bound (${lo}) must be below the upper bound (${hi}).` };
-  return { value: [lo, hi] };
-}
-
 /** A `{{Name}}` reference is valid wherever a number is asked — an
  *  info-constant hook. The wizard stores the raw text and `finish` separates
  *  hooks from numbers, so a hooked value resolves live at run time. Blank

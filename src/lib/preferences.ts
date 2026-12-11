@@ -167,12 +167,6 @@ export function saveMeasurementUnit(unit: MeasurementUnit): void {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(MEASUREMENT_UNIT_CHANGED_EVENT));
 }
 
-/** An inches length in the preferred unit: "8.5 in", or "21.6 cm". */
-export function formatLength(inches: number, unit: MeasurementUnit = loadMeasurementUnit()): string {
-  if (unit === "cm") return `${(inches * 2.54).toFixed(1).replace(/\.0$/, "")} cm`;
-  return `${inches.toFixed(2).replace(/\.?0+$/, "")} in`;
-}
-
 /** An inches length as the number the size fields show in the preferred
  *  unit: 8.5 in shows as 8.5, or as 21.6 in cm. Pure. */
 export function lengthInUnit(inches: number, unit: MeasurementUnit): number {

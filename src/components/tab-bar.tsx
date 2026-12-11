@@ -31,9 +31,17 @@ export function TabBar({
   const actions = useProjectActions();
   const [dragId, setDragId] = React.useState<string | null>(null);
   const [dropTarget, setDropTarget] = React.useState<{ id: string; position: "before" | "after" } | null>(null);
+  const tabRefs = React.useRef<Record<string, HTMLDivElement | null>>({});
 
   const tabs = store.tabs;
   const activeTabId = store.activeTabId;
+
+  const focusAndActivate = (targetIndex: number) => {
+    const target = tabs[targetIndex];
+    if (!target) return;
+    if (target.id !== activeTabId) actions.activateTab(target.id);
+    tabRefs.current[target.id]?.focus();
+  };
 
   // The sidebar's Finder-style insertion line (project-sidebar's
   // dropClass), turned vertical for a horizontal bar: the line sits on
@@ -62,6 +70,10 @@ export function TabBar({
           return (
             <div
               key={tab.id}
+              ref={(el) => {
+                if (el) tabRefs.current[tab.id] = el;
+                else delete tabRefs.current[tab.id];
+              }}
               role="tab"
               aria-selected={active}
               tabIndex={0}
@@ -72,6 +84,18 @@ export function TabBar({
                 if ((e.key === "Enter" || e.key === " ") && !active) {
                   e.preventDefault();
                   actions.activateTab(tab.id);
+                } else if (e.key === "ArrowRight" && tabs.length > 1) {
+                  e.preventDefault();
+                  focusAndActivate((index + 1) % tabs.length);
+                } else if (e.key === "ArrowLeft" && tabs.length > 1) {
+                  e.preventDefault();
+                  focusAndActivate((index - 1 + tabs.length) % tabs.length);
+                } else if (e.key === "Home" && tabs.length > 0) {
+                  e.preventDefault();
+                  focusAndActivate(0);
+                } else if (e.key === "End" && tabs.length > 0) {
+                  e.preventDefault();
+                  focusAndActivate(tabs.length - 1);
                 }
               }}
               draggable

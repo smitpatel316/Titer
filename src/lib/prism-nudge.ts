@@ -36,17 +36,6 @@ export function savePrismSaveChoice(choice: PrismSaveChoice): void {
   }
 }
 
-/** Forget the remembered choice (used by tests; there is no user-facing
- *  reset — the choice is a deliberate "don't ask again"). */
-export function clearPrismSaveChoice(): void {
-  try {
-    if (typeof localStorage === "undefined") return;
-    localStorage.removeItem(CHOICE_KEY);
-  } catch {
-    // Ignore.
-  }
-}
-
 export interface SavePromptState {
   /** The project came from a Prism file (.prism, .pzfx or .pzf import). */
   prismOrigin: boolean;

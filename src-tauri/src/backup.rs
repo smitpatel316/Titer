@@ -287,7 +287,7 @@ pub fn list_backups(data_dir: &Path) -> Result<Vec<BackupEntry>, String> {
             entries.push(entry_from_meta(&dir, stem, &meta));
         }
     }
-    entries.sort_by(|a, b| b.saved_at_ms.cmp(&a.saved_at_ms));
+    entries.sort_by_key(|e| std::cmp::Reverse(e.saved_at_ms));
     Ok(entries)
 }
 

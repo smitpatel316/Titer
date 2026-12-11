@@ -288,9 +288,9 @@ impl<'a> Engine<'a> {
                     }
                 }
                 _ => {
-                    for event in 0..self.event_count {
-                        if mask[event] && !self.test(predicate, event)? {
-                            mask[event] = false;
+                    for (event, keep) in mask.iter_mut().enumerate() {
+                        if *keep && !self.test(predicate, event)? {
+                            *keep = false;
                         }
                     }
                 }
@@ -346,15 +346,11 @@ fn validate_population(
                 return Err(format!("Unknown boolean operator \"{other}\" — expected and, or or not."));
             }
         },
-        Some(GatePredicate::Polygon { vertices, .. }) => {
-            if vertices.len() < 3 {
-                return Err(format!("Population \"{}\" has a polygon with fewer than 3 vertices.", pop.name));
-            }
+        Some(GatePredicate::Polygon { vertices, .. }) if vertices.len() < 3 => {
+            return Err(format!("Population \"{}\" has a polygon with fewer than 3 vertices.", pop.name));
         }
-        Some(GatePredicate::Quadrant { quadrant, .. }) => {
-            if !matches!(quadrant.as_str(), "Q1" | "Q2" | "Q3" | "Q4") {
-                return Err(format!("Unknown quadrant \"{quadrant}\" — expected Q1, Q2, Q3 or Q4."));
-            }
+        Some(GatePredicate::Quadrant { quadrant, .. }) if !matches!(quadrant.as_str(), "Q1" | "Q2" | "Q3" | "Q4") => {
+            return Err(format!("Unknown quadrant \"{quadrant}\" — expected Q1, Q2, Q3 or Q4."));
         }
         _ => {}
     }

@@ -49,7 +49,9 @@ export function publishMcpSnapshotNow(
     "filePath" | "revision" | "isDirty" | "nodes" | "rootOrder" | "childOrder" | "activeNodeId" | "openError" | "scripts"
   >,
 ) {
-  return mcpPublishSnapshot(snapshotPayload(s)).catch(() => {});
+  return mcpPublishSnapshot(snapshotPayload(s)).catch((err) => {
+    console.warn("[titer/mcp-publish] publish failed:", err);
+  });
 }
 
 export function useMcpSnapshotPublisher() {
@@ -61,7 +63,9 @@ export function useMcpSnapshotPublisher() {
     if (!isNative) return;
     const timer = setTimeout(() => {
       const s = store.get();
-      void mcpPublishSnapshot(snapshotPayload(s)).catch(() => {});
+      void mcpPublishSnapshot(snapshotPayload(s)).catch((err) => {
+        console.warn("[titer/mcp-publish] publish failed:", err);
+      });
     }, 500);
     return () => clearTimeout(timer);
   }, [store]);
@@ -69,7 +73,9 @@ export function useMcpSnapshotPublisher() {
   React.useEffect(
     () => () => {
       if (!isNative) return;
-      void mcpPublishSnapshot({ closed: true }).catch(() => {});
+      void mcpPublishSnapshot({ closed: true }).catch((err) => {
+        console.warn("[titer/mcp-publish] publish failed:", err);
+      });
     },
     [],
   );
@@ -83,5 +89,7 @@ export function useMcpSnapshotPublisher() {
  *  done (v1.6 F7). Never rejects. */
 export function publishAnalysisResult(analysisId: string, outcome: unknown) {
   if (!isNative) return Promise.resolve();
-  return mcpPublishResult(analysisId, outcome).catch(() => {});
+  return mcpPublishResult(analysisId, outcome).catch((err) => {
+    console.warn("[titer/mcp-publish] publish failed:", err);
+  });
 }

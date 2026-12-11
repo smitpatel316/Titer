@@ -68,7 +68,6 @@ const BOX_UPLOAD_API: &str = "https://upload.box.com/api/2.0";
 /// described (open/edit/save anywhere the user can); `root_readonly` is the
 /// read-only shape, used only if a read-only mode is ever offered.
 pub const BOX_SCOPE_READWRITE: &str = "root_readwrite";
-pub const BOX_SCOPE_READONLY: &str = "root_readonly";
 
 /// Direct-upload cap, bytes (Box: 50 MB). Upload sessions are a later slice.
 pub const BOX_DIRECT_UPLOAD_MAX: u64 = 50 * 1024 * 1024;
@@ -386,7 +385,7 @@ static BOX_CLIENTS: std::sync::OnceLock<
 /// client, so token refreshes serialize instead of racing.
 pub fn cached_box_client(account_id: &str, login: &str, name: &str) -> Result<std::sync::Arc<BoxClient>, CloudError> {
     let clients = BOX_CLIENTS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
-    let mut guard = clients.lock().expect("box client cache lock");
+    let mut guard = clients.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(client) = guard.get(account_id) {
         return Ok(std::sync::Arc::clone(client));
     }
@@ -664,7 +663,7 @@ impl BoxClient {
         if let Some(access) = self.fresh_access_token() {
             return Ok(access);
         }
-        let snapshot = self.tokens.lock().expect("box token lock").clone();
+        let snapshot = self.tokens.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let refresh_token = snapshot.refresh_token.ok_or_else(|| CloudError::NotAuthenticated {
             message: "The Box sign-in expired. Reconnect Box to keep working on remote files.".into(),
         })?;
@@ -677,14 +676,14 @@ impl BoxClient {
             issued_via_broker: snapshot.issued_via_broker,
         };
         save_tokens("box", &self.account.id, &stored)?;
-        *self.tokens.lock().expect("box token lock") = stored.clone();
+        *self.tokens.lock().unwrap_or_else(|e| e.into_inner()) = stored.clone();
         Ok(stored.access_token)
     }
 
     /// The live access token when it has more than 2 minutes left, else
     /// `None` (a refresh is due). Short-held lock, never across an await.
     fn fresh_access_token(&self) -> Option<String> {
-        let tokens = self.tokens.lock().expect("box token lock");
+        let tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
         if tokens.expires_at_unix - now_unix() > 120 {
             Some(tokens.access_token.clone())
         } else {
@@ -736,7 +735,7 @@ impl BoxClient {
     /// so tests can point at a mock broker without touching process env.
     async fn revoke_broker_issued(&self, broker_url: Option<String>) -> Result<(), CloudError> {
         let (access, refresh) = {
-            let tokens = self.tokens.lock().expect("box token lock");
+            let tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
             (tokens.access_token.clone(), tokens.refresh_token.clone())
         };
         let token = refresh.as_deref().unwrap_or(&access);
@@ -789,7 +788,7 @@ impl BoxClient {
     /// already refreshed — the stored pair is fresh and untouched, so the
     /// caller's next `access_token()` returns it without refreshing.
     fn expire_token_if_current(&self, failing_token: &str) -> bool {
-        let mut tokens = self.tokens.lock().expect("box token lock");
+        let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
         if tokens.access_token == failing_token {
             tokens.expires_at_unix = 0;
             true
@@ -814,7 +813,7 @@ impl BoxClient {
         G: FnOnce() -> Result<(), CloudError> + Send,
     {
         let (access, refresh, issued_via_broker) = {
-            let tokens = self.tokens.lock().expect("box token lock");
+            let tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
             (tokens.access_token.clone(), tokens.refresh_token.clone(), tokens.issued_via_broker)
         };
         // Broker-issued tokens: revoked at Box through the broker
@@ -929,14 +928,6 @@ fn conditional_upload_etag(meta: &BoxItem, force: bool) -> Result<Option<String>
 
 #[async_trait]
 impl CloudProvider for BoxClient {
-    fn provider_id(&self) -> &'static str {
-        "box"
-    }
-
-    fn account(&self) -> &CloudAccount {
-        &self.account
-    }
-
     async fn list(&self, folder_id: &str) -> Result<Vec<RemoteEntry>, CloudError> {
         let fields = "id,type,name,size,modified_at,sha1,etag,version_number,path_collection";
         // Box caps a folder listing at 1,000 entries per page, so page
@@ -1535,12 +1526,12 @@ mod broker_tests {
         let client = byo_issued_client();
         let fresh_expiry = now_unix() + 3600;
         {
-            let mut tokens = client.tokens.lock().expect("box token lock");
+            let mut tokens = client.tokens.lock().unwrap_or_else(|e| e.into_inner());
             tokens.access_token = "FRESH-ACCESS".into();
             tokens.expires_at_unix = fresh_expiry;
         }
         assert!(!client.expire_token_if_current("STALE-ACCESS"));
-        let tokens = client.tokens.lock().expect("box token lock");
+        let tokens = client.tokens.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(tokens.access_token, "FRESH-ACCESS");
         assert_eq!(tokens.expires_at_unix, fresh_expiry);
     }
@@ -1551,7 +1542,7 @@ mod broker_tests {
     fn expire_token_if_current_expires_the_failing_token() {
         let client = byo_issued_client();
         assert!(client.expire_token_if_current("ACCESS-1"));
-        let tokens = client.tokens.lock().expect("box token lock");
+        let tokens = client.tokens.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(tokens.expires_at_unix, 0);
     }
 

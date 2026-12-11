@@ -341,6 +341,7 @@ fn render_pairs(pairs: &[(String, String)]) -> Vec<u8> {
 /// through the moved `AppHandle` inside the blocking closure, so no
 /// `State` borrow crosses the pool.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn flow_export_fcs(
     app: tauri::AppHandle,
     sample_id: String,
@@ -371,6 +372,7 @@ pub async fn flow_export_fcs(
 }
 
 /// The export itself, on a blocking-pool thread (see the command above).
+#[allow(clippy::too_many_arguments)]
 fn flow_export_fcs_blocking(
     store: &FlowStore,
     sample_id: String,
@@ -454,11 +456,13 @@ fn flow_export_fcs_blocking(
 /// (fluorochromes without a matrix, or a matrix without fluorochromes)
 /// refuses the export — silently dropping it while the summary reports
 /// `"none"` would misdescribe the file.
+type ResolvedSpillover = (Vec<String>, Vec<Vec<f64>>);
+
 fn resolve_spillover(
     source_fluorochromes: Option<Vec<String>>,
     source_spillover: Option<Vec<Vec<f64>>>,
     compensation: &FlowCompensationState,
-) -> Result<Option<(Vec<String>, Vec<Vec<f64>>)>, String> {
+) -> Result<Option<ResolvedSpillover>, String> {
     match (source_fluorochromes, source_spillover) {
         (Some(fluorochromes), Some(matrix)) => Ok(Some((fluorochromes, matrix))),
         (None, None) if compensation.applied => Ok(Some((
@@ -480,7 +484,7 @@ fn resolve_spillover(
 /// The written path, with `.fcs` ensured when the basename carries no
 /// extension (mirrors `ensure_export_extension` in mcp.rs for "fcs").
 fn ensure_fcs_extension(path: &str) -> String {
-    let base = path.rsplit(|c| c == '/' || c == '\\').next().unwrap_or(path);
+    let base = path.rsplit(['/', '\\']).next().unwrap_or(path);
     let has_ext = base
         .rfind('.')
         .filter(|&dot| dot > 0 && dot < base.len() - 1)

@@ -65,6 +65,7 @@ import { defaultSaveFolder } from "../lib/preferences";
 import { consumeMcpCloseAllowance } from "./mcp-document";
 import { importWarnings } from "./mcp-document";
 import { publishMcpSnapshotNow } from "./mcp-publish";
+import { logDiagnostic } from "../lib/error-log";
 import { runProjectScriptText } from "../lib/script-effects";
 import type { ScriptDoc } from "../lib/prism-script";
 import type { ProjectScript } from "./types";
@@ -496,6 +497,7 @@ export function useDocument() {
         version,
       ));
     } catch (err) {
+      logDiagnostic("save-prism", err);
       await native.alert(
         "Couldn't Save as Prism",
         err instanceof Error ? err.message : "This project couldn't be written as .prism.",
@@ -513,6 +515,7 @@ export function useDocument() {
       setPrismSavedReport(prismSaveReportLines(report, fileName(target)));
       return true;
     } catch (err) {
+      logDiagnostic("save-prism", err);
       const name = fileName(target);
       await native.alert(
         "Couldn't Save Project",
@@ -543,6 +546,7 @@ export function useDocument() {
         )
       ).bytes;
     } catch (err) {
+      logDiagnostic("save-pzfx", err);
       await native.alert(
         "Couldn't Save as .pzfx",
         err instanceof Error ? err.message : "This project couldn't be written as .pzfx.",
@@ -558,6 +562,7 @@ export function useDocument() {
       addRecent({ kind: "local", path: target });
       return true;
     } catch (err) {
+      logDiagnostic("save-pzfx", err);
       const name = fileName(target);
       await native.alert(
         "Couldn't Save Project",
@@ -601,6 +606,7 @@ export function useDocument() {
         bytes = new TextEncoder().encode(serializeProjectFile(s));
       }
     } catch (err) {
+      logDiagnostic("save-project", err);
       await native.alert(
         "Couldn't Save Project",
         err instanceof Error ? err.message : "This project couldn't be written.",
@@ -1086,6 +1092,7 @@ export function useDocument() {
         if (!options?.silent) setPrismSavedReport(prismSaveReportLines(report, fileName(filePath)));
         return true;
       } catch (err) {
+        logDiagnostic("save-prism", err);
         await native.alert(
           "Couldn't Save Project",
           err instanceof Error ? err.message : "This project couldn't be written as .prism.",
@@ -1111,6 +1118,7 @@ export function useDocument() {
         void writeBackupSnapshot(backupTargetForTab(tabId), undefined, tabId);
         return true;
       } catch (err) {
+        logDiagnostic("save-pzfx", err);
         await native.alert(
           "Couldn't Save Project",
           err instanceof Error ? err.message : "This project couldn't be written as .pzfx.",
@@ -1346,6 +1354,7 @@ export function useDocument() {
       addRecent({ kind: "local", path: target });
       return true;
     } catch (err) {
+      logDiagnostic("save-copy", err);
       await native.alert(
         "Couldn't Save a Copy",
         `“${fileName(target)}” couldn't be saved there (${err}). Try another folder.`,
@@ -1385,6 +1394,7 @@ export function useDocument() {
     try {
       await native.writeFile(target, serializeProjectFile(copy));
     } catch (err) {
+      logDiagnostic("duplicate-project", err);
       await native.alert(
         "Couldn't Duplicate Project",
         `“${fileName(target)}” couldn't be saved there (${err}). Try another folder.`,
@@ -1432,6 +1442,7 @@ export function useDocument() {
       addRecent({ kind: "local", path: target });
       return true;
     } catch (err) {
+      logDiagnostic("save-family", err);
       await native.alert(
         "Couldn't Save Family",
         `“${fileName(target)}” couldn't be saved there (${err}). Try another folder.`,
@@ -1832,7 +1843,8 @@ export function useDocument() {
         const base64 = bytesToBase64(new TextEncoder().encode(text));
         await native.backupWrite(target.identity, target.displayName, target.sourcePath, base64);
         return true;
-      } catch {
+      } catch (err) {
+        logDiagnostic("backup-write", err);
         return false;
       }
     }
@@ -1844,7 +1856,8 @@ export function useDocument() {
       await native.backupWrite(target.identity, target.displayName, target.sourcePath, base64);
       lastBackupRevisionByTab.current[tabId] = revision;
       return true;
-    } catch {
+    } catch (err) {
+      logDiagnostic("backup-write", err);
       return false;
     }
   };
@@ -1864,7 +1877,8 @@ export function useDocument() {
       await native.backupWrite(target.identity, target.displayName, target.sourcePath, base64);
       lastBackupRevisionByTab.current[tabId] = tab.revision;
       return true;
-    } catch {
+    } catch (err) {
+      logDiagnostic("backup-write", err);
       return false;
     }
   };
@@ -2053,7 +2067,8 @@ export function useDocument() {
     let text: string;
     try {
       text = new TextDecoder().decode(base64ToBytes(await native.backupRead(found.entry.key)));
-    } catch {
+    } catch (err) {
+      logDiagnostic("backup-corrupt", err);
       // Unreadable: the backup is useless — drop it rather than offering
       // a broken file on every launch.
       try {
@@ -2114,6 +2129,7 @@ export function useDocument() {
       try {
         await native.writeFile(target, text);
       } catch (err) {
+        logDiagnostic("save-template", err);
         await native.alert(
           "Couldn't Save Template",
           `“${fileName(target)}” couldn't be saved there (${err}). Try another folder.`,
@@ -3582,7 +3598,8 @@ export function useDocument() {
     let parsed;
     try {
       parsed = parseProjectText(text);
-    } catch {
+    } catch (err) {
+      logDiagnostic("apply-method", err);
       await native.alert("Couldn't Apply Method", `“${name}” couldn't be read as a method file.`, "error");
       return;
     }
@@ -3645,7 +3662,8 @@ export function useDocument() {
     let text: string;
     try {
       text = await native.readText(path);
-    } catch {
+    } catch (err) {
+      logDiagnostic("apply-method", err);
       return native.alert("Couldn't Apply Method", `“${fileName(path)}” couldn't be read.`, "error");
     }
     await applyMethodText(text, fileTitle(path));

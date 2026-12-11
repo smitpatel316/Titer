@@ -29,24 +29,33 @@ export function CloudSettingsDialog({ onClose }: { onClose: () => void }) {
   const [notice, setNotice] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
+  const activeRef = React.useRef(false);
+
   const refresh = React.useCallback(async () => {
     if (!native.isNative) return;
     setLoading(true);
     try {
-      setStatus(await native.cloudStatus());
+      const next = await native.cloudStatus();
+      if (!activeRef.current) return;
+      setStatus(next);
     } catch (err) {
+      if (!activeRef.current) return;
       setError(cloudErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (activeRef.current) setLoading(false);
     }
   }, []);
 
   React.useEffect(() => {
+    activeRef.current = open;
     if (open) {
       setNotice(null);
       setError(null);
       void refresh();
     }
+    return () => {
+      activeRef.current = false;
+    };
   }, [open, refresh]);
 
   if (!open) return null;
