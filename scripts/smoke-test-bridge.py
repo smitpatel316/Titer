@@ -116,8 +116,11 @@ class FakeMcp(http.server.BaseHTTPRequestHandler):
         # response header. The echoed value can arrive via the request's
         # Mcp-Session-Id header, so anything else — CR/LF included — is
         # dropped instead of written. Response-splitting guard.
-        if session and re.fullmatch(r"sess-\d+", session):
-            return session
+        match = re.fullmatch(r"sess-(\d+)", session) if session else None
+        if match:
+            # Reconstruct from the parsed number so the header value is
+            # server-built, never the request-supplied string itself.
+            return f"sess-{int(match.group(1))}"
         return None
 
     def _send_json(self, payload, session=None, status=200):
