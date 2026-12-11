@@ -66031,18 +66031,13 @@ check("plugin-m5 copy: UI states a capability boundary, not a sandbox", async ()
 });
 
 check("plugin-m5 frame: plugin JS runs in a sandboxed iframe with only the titer.* bridge", async () => {
-  const { buildPluginWebviewSrcDoc, PLUGIN_WEBVIEW_SANDBOX } = await import("../src/plugins/index");
-  strictEqual(PLUGIN_WEBVIEW_SANDBOX, "allow-scripts", "the frame allows scripts and nothing else");
-  const doc = buildPluginWebviewSrcDoc("window.titer.call('titer.readTable', {})", "example.hello-analysis");
-  ok(doc.includes("postMessage"), "the frame bridges plugin calls to the host with postMessage");
-  ok(doc.includes("example.hello-analysis"), "the frame doc carries its plugin id");
-  ok(
-    !/executeJob|__TAURI__|@tauri-apps|invoke\(/.test(doc),
-    "the frame exposes no host invoke or job seam — only the intercepted titer.* bridge",
-  );
-  // Entry source cannot break out of its script tag and inject another one.
-  const evil = buildPluginWebviewSrcDoc("</script><script>alert(1)</script>", "example.evil");
-  ok(!evil.includes("</script><script>alert"), "entry source must be escaped so it cannot inject a script tag");
+  const plugins = await import("../src/plugins/index");
+  strictEqual(plugins.PLUGIN_WEBVIEW_SANDBOX, "allow-scripts", "the frame allows scripts and nothing else");
+  // The deprecated string-built srcDoc document is gone altogether
+  // (code-scanning #28): no builder exists whose escaped output could break
+  // out of its script tag. The only frame path is the bundled asset frame.
+  ok(!("buildPluginWebviewSrcDoc" in plugins), "the deprecated srcDoc builder must not be exported");
+  ok(!("escapePluginSource" in plugins), "the srcDoc source escaper must not be exported");
 });
 
 check("plugin-m5 host router: a granted command with no host handler fails closed", async () => {
