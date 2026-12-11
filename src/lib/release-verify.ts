@@ -177,7 +177,19 @@ export function verifySiteCards(html: string, expected: ReleaseExpectation): str
     issues.push("site has no download intro to check the version against");
   } else {
     const text = intro.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-    if (!new RegExp(`Version ${expected.version.replace(/\./g, "\\.")}(?!\\d)`).test(text)) {
+    // The intro must name this exact version: "Version 2.0.220" does not
+    // count for cut 2.0.22. Plain substring search (no RegExp built from
+    // the version string) with the same digit-boundary rule.
+    const needle = `Version ${expected.version}`;
+    let named = false;
+    for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + 1)) {
+      const next = text[at + needle.length];
+      if (next === undefined || next < "0" || next > "9") {
+        named = true;
+        break;
+      }
+    }
+    if (!named) {
       issues.push(`site download intro does not name Version ${expected.version}`);
     }
     const notesHref = intro.match(/<a[^>]*href="([^"]+)"[^>]*>Release notes/)?.[1];
@@ -279,7 +291,8 @@ export function verifyGithubRelease(
   for (const asset of release.assets) {
     // This version's assets are Titer-<version>-... — except the zip,
     // which is Titer-<version>.zip (no dash before the extension).
-    if (!new RegExp(`^Titer-${expected.version.replace(/\./g, "\\.")}(?:-|\\.)`).test(asset.name)) {
+    const prefix = `Titer-${expected.version}`;
+    if (!asset.name.startsWith(`${prefix}-`) && !asset.name.startsWith(`${prefix}.`)) {
       issues.push(`GitHub release carries an asset from another version: ${asset.name}`);
     }
   }

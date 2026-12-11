@@ -41599,6 +41599,10 @@ check("release-verify: site cards must show the right version per platform, with
   // The download intro naming the wrong cut version.
   const introStale = seq187SiteHtml.replace("Version 2.0.22", "Version 2.0.21");
   ok(verifySiteCards(introStale, seq187Expected).some((i) => i.includes("intro")), "a download intro naming the wrong version must be flagged");
+  // The intro naming a longer version that merely starts with this cut's
+  // number ("2.0.220" is not "2.0.22"): the digit boundary must reject it.
+  const introLonger = seq187SiteHtml.replace("Version 2.0.22", "Version 2.0.220");
+  ok(verifySiteCards(introLonger, seq187Expected).some((i) => i.includes("intro")), "a download intro naming 2.0.220 must not pass for 2.0.22");
   // The release-notes link pointing at the wrong tag: the shas live
   // there, so a wrong tag is a wrong sha cross-check.
   const notesStale = seq187SiteHtml.replace("releases/tag/v2.0.22", "releases/tag/v2.0.21");
@@ -41635,6 +41639,10 @@ check("release-verify: the GitHub release must exist with the expected assets", 
   // An asset from another version riding along: stale.
   const staleAsset = { ...seq187GithubRelease, assets: [...seq187GithubRelease.assets, { name: "Titer-2.0.21-aarch64.dmg", size: 1 }] };
   ok(verifyGithubRelease(staleAsset, { ...seq187Expected, assets }).some((i) => i.includes("2.0.21")), "an asset from another version must be flagged");
+  // An asset whose name merely starts with this cut's number plus a digit
+  // ("Titer-2.0.220-...") belongs to another version, not this one.
+  const longerAsset = { ...seq187GithubRelease, assets: [...seq187GithubRelease.assets, { name: "Titer-2.0.220-aarch64.dmg", size: 1 }] };
+  ok(verifyGithubRelease(longerAsset, { ...seq187Expected, assets }).some((i) => i.includes("2.0.220")), "an asset from version 2.0.220 must be flagged for the 2.0.22 cut");
   // A draft release is not a shipped release.
   const draft = { ...seq187GithubRelease, draft: true };
   ok(verifyGithubRelease(draft, { ...seq187Expected, assets }).some((i) => i.includes("draft")), "a draft release must be flagged");
