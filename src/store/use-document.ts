@@ -215,6 +215,22 @@ function rememberRunOnOpenTrust(key: string): void {
   }
 }
 
+/** Seq 695 (save queue double-escape race): run one manual-save escape
+ *  flight (the flight `save()` starts when its queue wait passes the
+ *  bound) serialized against the tab's previous escape flight. A second
+ *  bound-trip while the first escape is still writing must wait for it
+ *  and only then write — two escapes writing the same file concurrently
+ *  let the older snapshot land last. A settled or failed prior escape
+ *  never strands the next flight; with no prior escape the flight runs
+ *  at once. */
+export function chainSaveEscapeFlight<T>(
+  priorEscape: Promise<unknown> | null | undefined,
+  flight: () => Promise<T>,
+): Promise<T> {
+  if (!priorEscape) return flight();
+  return priorEscape.catch(() => undefined).then(flight);
+}
+
 /**
  * The window's project, from opening to saving: what the shell gives it to open (a
  * file, the sample, a project still open when Titer last quit), files dropped on it,
@@ -478,6 +494,12 @@ export function useDocument() {
   // Each flight re-reads its tab's state only when it runs, so a queued
   // flight writes the then-current project, never a stale one.
   const saveQueueByTab = React.useRef<Record<string, Promise<unknown> | null>>({});
+  // Seq 695: the tab's running bound-escape flight, if any. A later
+  // manual save queues behind it in the slot above, but its own bound
+  // can trip while the escape still writes — the second escape chains
+  // on this flight (chainSaveEscapeFlight) instead of writing the same
+  // file concurrently with the first.
+  const escapeFlightByTab = React.useRef<Record<string, Promise<boolean> | null>>({});
   const enqueueTabSave = <T,>(tabId: string, flight: () => Promise<T>): Promise<T> => {
     const prev = saveQueueByTab.current[tabId] ?? Promise.resolve();
     const run = prev.catch(() => undefined).then(flight);
@@ -1080,16 +1102,22 @@ export function useDocument() {
           // and overwrite it with an older snapshot. (It still runs
           // concurrently with the stuck flight that tripped the bound;
           // the bound only covers the wait for the turn, not the save.)
-          const escape = (async () => {
+          // Seq 695: that waiting save's own bound can trip while this
+          // escape still writes, so escapes also serialize against each
+          // other — this flight chains on the tab's running escape and
+          // writes only after it settles, never concurrently with it.
+          const escape = chainSaveEscapeFlight(escapeFlightByTab.current[tabId] ?? null, async () => {
             try {
               return await saveDirect(saveAs, options, tabId);
             } catch {
               return false;
             }
-          })();
+          });
+          escapeFlightByTab.current[tabId] = escape;
           saveQueueByTab.current[tabId] = escape;
           void escape.catch(() => undefined).then(() => {
             if (saveQueueByTab.current[tabId] === escape) saveQueueByTab.current[tabId] = null;
+            if (escapeFlightByTab.current[tabId] === escape) escapeFlightByTab.current[tabId] = null;
           });
           resolve(await escape);
         })();
