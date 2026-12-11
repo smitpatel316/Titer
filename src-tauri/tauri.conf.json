@@ -161,7 +161,7 @@
           ]
         },
         "export": {
-          "description": "Export one table of a Titer project file as CSV",
+          "description": "Export tables of a Titer project file (CSV, TSV, or JSON)",
           "args": [
             {
               "name": "project",
@@ -172,9 +172,9 @@
             },
             {
               "name": "format",
-              "description": "The export format (csv only today)",
+              "description": "The export format (csv, tsv, or json)",
               "takesValue": true,
-              "possibleValues": ["csv"]
+              "possibleValues": ["csv", "tsv", "json"]
             },
             {
               "name": "table",
@@ -182,8 +182,13 @@
               "takesValue": true
             },
             {
+              "name": "all",
+              "description": "Export every table in the project into the --out directory",
+              "takesValue": false
+            },
+            {
               "name": "out",
-              "description": "Write the CSV to this file instead of printing it",
+              "description": "Write output to this file (or directory when --all is set) instead of printing",
               "takesValue": true
             }
           ]

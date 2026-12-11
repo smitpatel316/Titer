@@ -80,6 +80,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readRustMcpSource } from "./rust-source";
+import { readMcpDispatchSource } from "./ts-source";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel: string): string => readFileSync(join(REPO, rel), "utf8");
@@ -109,7 +110,7 @@ const schema = JSON.parse(read("src-tauri/src/analysis-params-schema.json")) as 
   string,
   { params?: { name: string; enum?: string[] }[] }
 >;
-const mcpDispatch = read("src/store/mcp-dispatch.ts");
+const mcpDispatch = readMcpDispatchSource(REPO);
 const mcpDocument = read("src/store/mcp-document.ts");
 const sigOverlay = read("src/views/graphs/significance-overlay.ts");
 const selection = read("src/views/graphs/selection.ts");

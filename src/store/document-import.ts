@@ -1,0 +1,1012 @@
+// Project & data import, merge, method application, template apply, and graph cloning helpers for useDocument.
+import * as React from "react";
+import { useProjectStore, type ProjectNode } from "./use-project-store";
+import { parseProjectFile, parseProjectText, type ProjectFilePayload } from "../lib/project-file";
+import {
+  extractMethod,
+  foreignTemplateMessage,
+  formatMethodReport,
+  isTemplatePath,
+  METHOD_FILE_EXTENSION,
+  methodForTable,
+  prismTemplateReadMessage,
+  remapGraphOptions,
+} from "../lib/template";
+import { planTemplateApply, projectFromTemplate, templateById } from "../lib/templates";
+import {
+  cloneGraphToNewProject,
+  listClonableGraphs,
+  type ClonableGraph,
+  type CloneOptions,
+  type CloneSource,
+} from "../lib/clone-graph";
+import { parsePzfx, type PzfxImport } from "../lib/pzfx";
+import { parsePzf } from "../lib/pzf";
+import { formatMergeReport, mergeProjects } from "../lib/project-merge";
+import { convertPrism, formatReport, loadPrismZip } from "../lib/prism";
+import { planGraphRegeneration, planPzfxGraphs, regenPlanCounts, type GraphPlan } from "../lib/prism-graph-regen";
+import { parseXlsx, rowsToTable } from "../lib/tabular-import";
+import {
+  computeImport,
+  dataColumnLetter,
+  mergeImportedInfo,
+  resolveImportTableName,
+  resolveInfoImportTarget,
+  type ImportChoices,
+  type ImportOffer,
+} from "../lib/import-choices";
+import { applyLinkedBlock, linkedPasteKindOf, type LinkedPaste } from "../lib/linked-paste";
+import { columnsBeyond, writeBlock } from "../views/tables/table-data";
+import { infoSheetsOf } from "../lib/info-sheets";
+import * as native from "../native";
+import { defaultSaveFolder } from "../lib/preferences";
+import { clearSaveFailure } from "../lib/save-status";
+import { withGuiReadTimeout } from "../lib/tcc-import";
+import { importWarnings } from "./mcp-document";
+import { logDiagnostic } from "../lib/error-log";
+import { sayGone } from "../menus";
+import { fileName, fileTitle, sameFilePath } from "../lib/paths";
+
+import type { FileHandle } from "../lib/cloud";
+import { alertImportReadFailure, isGoneReadError } from "./document-helpers";
+
+export interface DocumentImportContext {
+  latest: React.MutableRefObject<ReturnType<typeof useProjectStore>>;
+  prismOrigin: React.MutableRefObject<boolean>;
+  prompted: React.MutableRefObject<boolean>;
+  pendingImportRef: React.MutableRefObject<ImportOffer | null>;
+  report: () => void;
+  confirmDiscard: () => Promise<boolean>;
+  setUntitled: (name: string) => void;
+  setRemote: (handle: Extract<FileHandle, { kind: "remote" }> | null) => void;
+  setPrismImported: (lines: string[] | null) => void;
+  setDataImported: (lines: string[] | null) => void;
+  setPendingImport: (offer: ImportOffer | null) => void;
+  setProjectMerged: (lines: string[] | null) => void;
+  recordRegenPlans: (plans: GraphPlan[]) => void;
+}
+
+export function createDocumentImportActions(ctx: DocumentImportContext) {
+  const {
+    latest,
+    prismOrigin,
+    prompted,
+    pendingImportRef,
+    report,
+    confirmDiscard,
+    setUntitled,
+    setRemote,
+    setPrismImported,
+    setDataImported,
+    setPendingImport,
+    setProjectMerged,
+    recordRegenPlans,
+  } = ctx;
+
+  /** Loads an imported .pzfx/.pzf project into the untitled state. */
+  const loadImportedProject = async (imported: PzfxImport, name: string): Promise<boolean> => {
+    if (imported.tables.length === 0) {
+      report();
+      await native.alert(
+        "Couldn't Import File",
+        imported.issues.map((i) => i.message).join("\n") || "No tables in this file could be imported.",
+        "error",
+      );
+      return false;
+    }
+    if (!(await confirmDiscard())) return false;
+    prismOrigin.current = true;
+    prompted.current = false;
+    latest.current.loadProject({ ...imported.project, filePath: null, edited: true });
+    clearSaveFailure(latest.current.activeTabId); // seq 694: new project, no carried-over episode
+    setUntitled(name);
+    // The .pzfx heuristic plans (one per imported table, rules H1–H6) —
+    // recorded before the report, so the dialog's button can see them.
+    const plans = planPzfxGraphs(imported);
+    imported.graphPlans = plans;
+    recordRegenPlans(plans);
+    const lines = [
+      `Imported ${imported.tables.length} table${imported.tables.length === 1 ? "" : "s"} from “${name}”:`,
+      ...imported.tables.map((t) => `• ${t}`),
+      ...(imported.infoSheets.length
+        ? [
+            `Imported ${imported.infoSheets.length} info sheet${imported.infoSheets.length === 1 ? "" : "s"}:`,
+            ...imported.infoSheets.map((t) => `• ${t}`),
+          ]
+        : []),
+    ];
+    if (imported.issues.length > 0) {
+      lines.push("", "Notes:", ...imported.issues.slice(0, 12).map((i) => `• ${i.message}`));
+      if (imported.issues.length > 12) lines.push(`…and ${imported.issues.length - 12} more.`);
+    }
+    if (plans.some((p) => p.reconstructible)) {
+      lines.push(
+        "",
+        "Graphs weren't in this file — “Regenerate graphs…” can rebuild one per imported table (guessed from the table — Prism's graph type isn't in the file).",
+      );
+    }
+    // In-app, not native.alert: the native alert's OK button could not dismiss
+    // it on macOS (v1.6.0 Mac proof) — see the `prismImported` state above.
+    setPrismImported([...lines, "", "Save the project to keep it as a Titer project."]);
+    return true;
+  };
+
+  /** Imports a Prism `.pzfx` file as a new untitled project (File ▸ Import Prism File…,
+   *  or a dropped file). Analyses and graphs aren't in the file — only its data tables —
+   *  so the imported project opens edited: saving keeps it as a Titer project. */
+  const importPrismText = async (text: string, name: string): Promise<boolean> =>
+    loadImportedProject(parsePzfx(text), name);
+
+  /** Imports a Prism `.pzf` file (the legacy binary format Prism 4/5 wrote)
+   *  as a new untitled project — same report shape as `.pzfx`. Tables import
+   *  as Column (the format records no table type); analyses, graphs and
+   *  layouts don't come across, and the report says so. */
+  const importPzfBytes = async (data: Uint8Array, name: string): Promise<boolean> =>
+    loadImportedProject(parsePzf(data), name);
+
+  const importPrismFile = async (path: string): Promise<void> => {
+    if (path.toLowerCase().endsWith(".prism")) {
+      let bytes: Uint8Array;
+      try {
+        bytes = await withGuiReadTimeout(() => native.readPrismBytes(path), path);
+      } catch (err) {
+        report();
+        return alertImportReadFailure("Couldn't Import File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+          importPrismFile(path),
+        );
+      }
+      // A local import starts an untitled local project: the remote handle
+      // goes, even if the window held a remote file.
+      if (await importPrismBytes(bytes, fileTitle(path))) setRemote(null);
+      return;
+    }
+    if (path.toLowerCase().endsWith(".pzf")) {
+      let bytes: Uint8Array;
+      try {
+        bytes = await withGuiReadTimeout(() => native.readPrismBytes(path), path);
+      } catch (err) {
+        report();
+        return alertImportReadFailure("Couldn't Import File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+          importPrismFile(path),
+        );
+      }
+      if (await importPzfBytes(bytes, fileTitle(path))) setRemote(null);
+      return;
+    }
+    let text: string;
+    try {
+      text = await withGuiReadTimeout(() => native.readPrismText(path), path);
+    } catch (err) {
+      report();
+      return alertImportReadFailure("Couldn't Import File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+        importPrismFile(path),
+      );
+    }
+    if (await importPrismText(text, fileTitle(path))) setRemote(null);
+  };
+
+  /** Imports a Prism `.prism` file (Prism 10's ZIP format) as a new untitled
+   *  project. Tables and the analyses Titer offers come across; graphs and
+   *  layouts don't — Prism stores them in a binary format it doesn't
+   *  document — and fitted results aren't carried: Titer recomputes every
+   *  analysis from the table when the file opens. The transfer report says
+   *  exactly what came across and what didn't, in plain language. Returns
+   *  true when the project loaded (false when the user cancelled or the
+   *  file couldn't convert), so a remote open knows whether to keep its
+   *  handle. */
+  const importPrismBytes = async (data: Uint8Array, name: string): Promise<boolean> => {
+    let converted;
+    try {
+      // One unzip for the import and the regen planning: the planner
+      // shares this JSZip instance (never unzips twice).
+      const zip = await loadPrismZip(data, name);
+      converted = await convertPrism(data, name, zip);
+      converted.graphPlans = await planGraphRegeneration(zip, converted);
+    } catch (err) {
+      report();
+      await native.alert(
+        "Couldn't Import File",
+        err instanceof Error ? err.message : "This file couldn't be imported.",
+        "error",
+      );
+      return false;
+    }
+    if (!(await confirmDiscard())) return false;
+    prismOrigin.current = true;
+    prompted.current = false;
+    latest.current.loadProject({ ...converted.project, filePath: null, edited: true });
+    clearSaveFailure(latest.current.activeTabId); // seq 694: new project, no carried-over episode
+    setUntitled(name);
+    // The sidecar plans — recorded before the report, so the dialog's
+    // button can see them and `formatReport` can point at them.
+    const plans = converted.graphPlans ?? [];
+    recordRegenPlans(plans);
+    converted.report.regenerableGraphs = regenPlanCounts(plans).regenerable;
+    // In-app, not native.alert: the native alert's OK button could not dismiss
+    // it on macOS (v1.6.0 Mac proof) — see the `prismImported` state above.
+    setPrismImported([
+      ...formatReport(converted.report).split("\n"),
+      "",
+      "Save the project to keep it as a Titer project.",
+    ]);
+    return true;
+  };
+
+  /** File ▸ Import Prism File…: pick a Prism file (`.pzfx`, `.prism` or `.pzf`) and import it. In the web build
+   *  (no native shell) the pick is a file input instead. */
+  const importPrism = async () => {
+    if (native.isNative) {
+      // Listen first, then open the panel: the shell emits
+      // "prism-file-picked" (path, or null on Cancel) when the user picks.
+      // The old sync invoke blocked the main thread and deadlocked the
+      // picker (Nov 9, macOS + Linux).
+      const off = await native.onPrismFilePicked((path) => {
+        off();
+        if (path) void importPrismFile(path);
+      });
+      await native.choosePrismFile(defaultSaveFolder("projects", ""));
+      return;
+    }
+    const picked = await new Promise<{ name: string; data: ArrayBuffer | string } | null>((resolve) => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = ".pzfx,.prism,.pzf";
+      input.onchange = () => {
+        const file = input.files?.[0];
+        if (!file) return resolve(null);
+        const reader = new FileReader();
+        reader.onload = () => resolve({ name: file.name, data: reader.result as ArrayBuffer | string });
+        reader.onerror = () => resolve(null);
+        // A `.prism` file is a ZIP and a `.pzf` file is binary: read bytes, not text.
+        if (file.name.toLowerCase().endsWith(".prism") || file.name.toLowerCase().endsWith(".pzf")) reader.readAsArrayBuffer(file);
+        else reader.readAsText(file);
+      };
+      input.click();
+    });
+    if (!picked) return;
+    if (typeof picked.data !== "string") {
+      const bytes = new Uint8Array(picked.data);
+      if (picked.name.toLowerCase().endsWith(".pzf")) {
+        if (await importPzfBytes(bytes, picked.name.replace(/\.pzf$/i, ""))) setRemote(null);
+      } else if (await importPrismBytes(bytes, picked.name.replace(/\.prism$/i, ""))) setRemote(null);
+    } else {
+      if (await importPrismText(picked.data, "Prism import")) setRemote(null);
+    }
+  };
+
+  /** Appends `incoming`'s sheets to this project (File ▸ Merge, seq 180):
+   *  `mergeProjects` builds the merged content — every incoming sheet
+   *  renamed with Prism's asterisk, links remapped — and the store's
+   *  `mergeProject` applies it as one undo step. The current project's
+   *  sheets, names and active sheet are untouched. `warnings` (a Prism
+   *  conversion's issues, a `.hlx` read's repairs) ride along in the
+   *  notice, after the merge report. */
+  const mergeProjectContent = (
+    incoming: {
+      nodes: Record<string, ProjectNode>;
+      rootOrder: string[];
+      childOrder: Record<string, string[]>;
+      activeNodeId: string | null;
+    },
+    sourceName: string,
+    warnings: string[] = [],
+    sourceProjectPath?: string,
+  ): void => {
+    // A converted Prism file can come back with no sheets at all (the .hlx
+    // and .pzfx readers refuse empties themselves, in `mergeProjectFile`):
+    // nothing to merge is an alert, not a "Merged 0 sheets" notice.
+    if (Object.keys(incoming.nodes).length === 0) {
+      report();
+      void native.alert("Nothing to Merge", `“${sourceName}” has no sheets to merge.`, "error");
+      return;
+    }
+    const s = latest.current.get();
+    const merged = mergeProjects(
+      { nodes: s.nodes, rootOrder: s.rootOrder, childOrder: s.childOrder, activeNodeId: s.activeNodeId },
+      incoming,
+      sourceName,
+      sourceProjectPath,
+    );
+    latest.current.mergeProject({
+      nodes: merged.nodes,
+      rootOrder: merged.rootOrder,
+      childOrder: merged.childOrder,
+      activeNodeId: merged.activeNodeId,
+    });
+    const lines = formatMergeReport(merged.report).split("\n");
+    if (warnings.length > 0) {
+      lines.push("", "Notes:", ...warnings.slice(0, 12).map((w) => `• ${w}`));
+      if (warnings.length > 12) lines.push(`…and ${warnings.length - 12} more.`);
+    }
+    // In-app, not native.alert: the native alert's OK button could not
+    // dismiss it on macOS (v1.6.0 Mac proof) — see `prismImported` above.
+    setProjectMerged(lines);
+  };
+
+  /** Merges the project file at `path` into this one. A `.hlx` / `.pzt`
+   *  file merges as a project; a `.prism` / `.pzfx` file is converted
+   *  first, then merged — the same converters File ▸ Import Prism File
+   *  uses. A file that can't be read or parsed says why, and nothing
+   *  merges. */
+  const mergeProjectFile = async (path: string): Promise<void> => {
+    // Prism's rule: the file to merge "must not be open" — merging this
+    // window's own file would duplicate every sheet under an asterisk.
+    const open = latest.current.get().filePath;
+    if (open && sameFilePath(open, path)) {
+      report();
+      return native.alert(
+        "Already Open",
+        `“${fileName(path)}” is already open in this window — merge a file that isn't open.`,
+        "error",
+      );
+    }
+    const name = fileTitle(path);
+    if (path.toLowerCase().endsWith(".prism")) {
+      let bytes: Uint8Array;
+      try {
+        bytes = await withGuiReadTimeout(() => native.readPrismBytes(path), path);
+      } catch (err) {
+        report();
+        return alertImportReadFailure("Couldn't Merge File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+          mergeProjectFile(path),
+        );
+      }
+      let converted;
+      try {
+        converted = await convertPrism(bytes, name);
+      } catch (err) {
+        report();
+        return native.alert(
+          "Couldn't Merge File",
+          err instanceof Error ? err.message : "This file couldn't be imported.",
+          "error",
+        );
+      }
+      return mergeProjectContent(converted.project, name, importWarnings(converted.report));
+    }
+    if (path.toLowerCase().endsWith(".pzfx")) {
+      let text: string;
+      try {
+        text = await withGuiReadTimeout(() => native.readPrismText(path), path);
+      } catch (err) {
+        report();
+        return alertImportReadFailure("Couldn't Merge File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+          mergeProjectFile(path),
+        );
+      }
+      const imported = parsePzfx(text);
+      if (imported.tables.length === 0) {
+        report();
+        return native.alert(
+          "Couldn't Merge File",
+          imported.issues.map((i) => i.message).join("\n") || "No tables in this file could be imported.",
+          "error",
+        );
+      }
+      return mergeProjectContent(imported.project, name, imported.issues.map((i) => i.message));
+    }
+    let text: string;
+    try {
+      text = await withGuiReadTimeout(() => native.readText(path), path);
+    } catch (err) {
+      report();
+      if (isGoneReadError(err)) return sayGone(path);
+      // Seq 702: a Prism-native .pzt, marked by the shell at read time.
+      const prismTemplate = prismTemplateReadMessage(err, fileName(path));
+      if (prismTemplate) return native.alert("Couldn't Merge File", prismTemplate, "error");
+      return alertImportReadFailure(
+        "Couldn't Merge File",
+        path,
+        err,
+        `“${fileName(path)}” couldn't be read. It may be damaged, or in an encoding Titer can't read.`,
+        () => mergeProjectFile(path),
+      );
+    }
+    // Seq 702: a foreign .pzt (Prism's, or not a Titer envelope at all)
+    // is explained by content, not parsed into a generic failure.
+    const foreign = isTemplatePath(path) ? foreignTemplateMessage(fileName(path), text) : null;
+    if (foreign) {
+      report();
+      return native.alert("Couldn't Merge File", foreign, "error");
+    }
+    let parsed;
+    try {
+      parsed = parseProjectText(text);
+    } catch {
+      report();
+      return native.alert("Couldn't Merge File", "This file is damaged or isn't a valid Titer project.", "error");
+    }
+    if ("error" in parsed) {
+      report();
+      return native.alert("Couldn't Merge File", parsed.error, "error");
+    }
+    return mergeProjectContent(parsed.project, name, parsed.issues.map((i) => i.message), path);
+  };
+
+  /** File ▸ Merge…: pick a project file (`.hlx`, `.pzt`, `.prism` or
+   *  `.pzfx`) and merge it into this project. In the web build (no native
+   *  shell) the pick is a file input instead. */
+  const mergeProject = async (): Promise<void> => {
+    if (native.isNative) {
+      // Listen first, then open the panel: the shell emits
+      // "merge-file-picked" (path, or null on Cancel) when the user picks.
+      // The old sync invoke blocked the main thread and deadlocked the
+      // picker (Nov 9, macOS + Linux).
+      const off = await native.onMergeFilePicked((path) => {
+        off();
+        if (path) void mergeProjectFile(path);
+      });
+      await native.chooseMergeFile();
+      return;
+    }
+    const picked = await new Promise<{ name: string; data: ArrayBuffer | string } | null>((resolve) => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = ".hlx,.pzt,.prism,.pzfx";
+      input.onchange = () => {
+        const file = input.files?.[0];
+        if (!file) return resolve(null);
+        const reader = new FileReader();
+        reader.onload = () => resolve({ name: file.name, data: reader.result as ArrayBuffer | string });
+        reader.onerror = () => resolve(null);
+        if (file.name.toLowerCase().endsWith(".prism")) reader.readAsArrayBuffer(file);
+        else reader.readAsText(file);
+      };
+      input.click();
+    });
+    if (!picked) return;
+    const name = picked.name.replace(/\.(hlx|pzt|prism|pzfx)$/i, "");
+    if (typeof picked.data !== "string") {
+      let converted;
+      try {
+        converted = await convertPrism(new Uint8Array(picked.data), name);
+      } catch (err) {
+        return native.alert(
+          "Couldn't Merge File",
+          err instanceof Error ? err.message : "This file couldn't be imported.",
+          "error",
+        );
+      }
+      return mergeProjectContent(converted.project, name, importWarnings(converted.report));
+    }
+    if (picked.name.toLowerCase().endsWith(".pzfx")) {
+      const imported = parsePzfx(picked.data);
+      if (imported.tables.length === 0) {
+        return native.alert(
+          "Couldn't Merge File",
+          imported.issues.map((i) => i.message).join("\n") || "No tables in this file could be imported.",
+          "error",
+        );
+      }
+      return mergeProjectContent(imported.project, name, imported.issues.map((i) => i.message));
+    }
+    // Seq 702: a foreign .pzt is explained by content (see mergeProjectFile).
+    const foreign = isTemplatePath(picked.name) ? foreignTemplateMessage(picked.name, picked.data) : null;
+    if (foreign) return native.alert("Couldn't Merge File", foreign, "error");
+    let parsed;
+    try {
+      parsed = parseProjectText(picked.data);
+    } catch {
+      return native.alert("Couldn't Merge File", "This file is damaged or isn't a valid Titer project.", "error");
+    }
+    if ("error" in parsed) return native.alert("Couldn't Merge File", parsed.error, "error");
+    return mergeProjectContent(parsed.project, name, parsed.issues.map((i) => i.message));
+  };
+
+  /** The dialog's Import button (seq 429): runs the confirmed choices over
+   *  the offered file and places the result. Into the active table, the
+   *  values land raw at the insertion point, as Prism does — no header
+   *  interpretation, and the table is renamed when the Placement tab asked
+   *  for it (the walk2 import renamed its table "import-test"). As a new
+   *  table, the header reading applies and the table takes the chosen
+   *  name. A link stores the source on the table either way, so Update
+   *  Linked Data can refresh it. Info constants and notes go to the
+   *  sheet the "Import into:" popup named — a new info sheet linked to
+   *  the table, or the chosen existing one, merged in (seq 451). A choices
+   *  combination that leaves nothing to import says so and leaves the
+   *  dialog open, so the user can loosen the filter instead of starting
+   *  over. */
+  const confirmImport = async (
+    choices: ImportChoices,
+    insertion: { r: number; c: number } | null,
+  ): Promise<void> => {
+    const offer = pendingImportRef.current;
+    if (!offer) return;
+    let computed;
+    try {
+      computed = computeImport(offer, choices);
+    } catch (err) {
+      report();
+      await native.alert(
+        "Couldn't Import File",
+        err instanceof Error ? err.message : "This file couldn't be imported.",
+        "error",
+      );
+      return;
+    }
+    const p = choices.placement;
+    const tableName = resolveImportTableName(choices, offer.name, computed.rows);
+    const lines: string[] = [];
+    let tableId: string | null = null;
+    const activeId = latest.current.activeTableId;
+    const active = activeId ? latest.current.nodes[activeId] : undefined;
+    const activeTable =
+      activeId && active?.type === "table" && active.data && active.tableType
+        ? { id: activeId, data: active.data, type: active.tableType, name: active.name }
+        : undefined;
+
+    if (p.target === "insert" && activeTable && insertion) {
+      const block = computed.rows.map((row) => row.map((c) => (c === "" ? null : c)));
+      const dropped = columnsBeyond(activeTable.data, insertion.c, block);
+      let next = activeTable.data;
+      if (choices.source.link) {
+        const link: LinkedPaste = {
+          sourcePath: offer.path ?? offer.name,
+          sourceName: fileName(offer.name),
+          kind: linkedPasteKindOf(offer.name),
+          row: insertion.r,
+          col: insertion.c,
+          rows: block.length,
+          cols: block.reduce((width, row) => Math.max(width, row.length), 0),
+          autoUpdate: choices.source.autoUpdate,
+        };
+        next = applyLinkedBlock(next, link, block, activeTable.type).data;
+      } else {
+        next = writeBlock(next, insertion.r, insertion.c, block, activeTable.type);
+      }
+      latest.current.updateTable(activeTable.id, next, "Import");
+      tableId = activeTable.id;
+      if (tableName !== "") latest.current.renameNode(activeTable.id, tableName);
+      lines.push(
+        `Added ${computed.rows.length} row${computed.rows.length === 1 ? "" : "s"} from “${offer.name}” to “${tableName === "" ? activeTable.name : tableName}” at row ${insertion.r + 1}, column ${insertion.c <= 0 ? "A" : dataColumnLetter(insertion.c - 1)}.`,
+      );
+      if (dropped > 0)
+        lines.push(
+          `${dropped} column${dropped === 1 ? "" : "s"} didn't fit in the table. Add groups or sub-columns in the Groups panel, then import again.`,
+        );
+    } else {
+      // A new table: the header reading applies (or the Placement tab's
+      // override), and it takes the chosen name — the file name when
+      // renaming is off, as an import always did.
+      const header =
+        p.columnTitles === "firstRow" ? true : p.columnTitles === "none" ? false : undefined;
+      const table = rowsToTable(computed.rows, offer.name, header);
+      const name = tableName === "" ? fileTitle(offer.name) : tableName;
+      let data = table.data;
+      if (choices.source.link) {
+        data = {
+          ...data,
+          linkedPaste: {
+            sourcePath: offer.path ?? offer.name,
+            sourceName: fileName(offer.name),
+            kind: linkedPasteKindOf(offer.name),
+            row: 0,
+            col: 1,
+            rows: data.rows.length,
+            cols: data.columns.length - 1,
+            autoUpdate: choices.source.autoUpdate,
+          },
+        };
+      }
+      tableId = latest.current.createTableWithData(table.tableType, data, name);
+      lines.push(
+        `Imported ${computed.rows.length} row${computed.rows.length === 1 ? "" : "s"} × ${table.data.columns.length - 1} column${table.data.columns.length - 1 === 1 ? "" : "s"} from “${offer.name}” as a new table “${name}”.`,
+      );
+      if (offer.otherSheets.length > 0)
+        lines.push(
+          `Sheet “${offer.sheetName ?? "Sheet1"}” was imported; ${offer.otherSheets.length} other sheet${offer.otherSheets.length === 1 ? "" : "s"} (${offer.otherSheets.map((s) => `“${s}”`).join(", ")}) ${offer.otherSheets.length === 1 ? "was" : "were"} not imported — one file makes one table.`,
+        );
+    }
+    if (offer.parseNotes) lines.push(...offer.parseNotes.map((n) => `• ${n}`));
+    if (computed.infoConstants.length > 0 || computed.notesText !== "") {
+      if (tableId) {
+        // The Info & Notes tab's "Import into:" popup (seq 451): a new
+        // info sheet linked to the table, or the chosen existing sheet
+        // (merged in — a same-named constant takes the imported value).
+        // A choice naming a sheet that no longer exists falls back to new.
+        const s = latest.current.get();
+        const sheets = infoSheetsOf(s.nodes, s.rootOrder);
+        const target = resolveInfoImportTarget(choices.info.importInto, sheets);
+        if (target === "new") {
+          const infoId = latest.current.createInfoSheet(tableId);
+          latest.current.updateInfoSheet(infoId, {
+            ...mergeImportedInfo(null, computed.infoConstants, computed.notesText),
+            linkedTableId: tableId,
+          });
+          lines.push(
+            `Imported ${computed.infoConstants.length} info constant${computed.infoConstants.length === 1 ? "" : "s"} and notes into a new info sheet.`,
+          );
+        } else {
+          const sheet = sheets.find((n) => n.id === target);
+          if (sheet?.info) {
+            latest.current.updateInfoSheet(
+              target,
+              mergeImportedInfo(sheet.info, computed.infoConstants, computed.notesText),
+            );
+            lines.push(
+              `Imported ${computed.infoConstants.length} info constant${computed.infoConstants.length === 1 ? "" : "s"} and notes into info sheet “${sheet.name}”.`,
+            );
+          }
+        }
+      }
+    }
+    lines.push(...computed.notes.map((n) => `• ${n}`));
+    setPendingImport(null);
+    if (lines.length > 1 || computed.notes.length > 0) setDataImported(lines);
+  };
+
+
+  const importDataContent = async (
+    name: string,
+    content: string | Uint8Array,
+    path: string | null = null,
+  ): Promise<void> => {
+    const ext = name.toLowerCase().split(".").pop() ?? "";
+    if (ext === "xlsx") {
+      if (typeof content === "string") {
+        report();
+        await native.alert("Couldn't Import File", `“${name}” couldn't be read as an .xlsx file.`, "error");
+        return;
+      }
+      let parsed;
+      try {
+        parsed = await parseXlsx(content);
+      } catch (err) {
+        report();
+        await native.alert(
+          "Couldn't Import File",
+          err instanceof Error ? err.message : "This file couldn't be imported.",
+          "error",
+        );
+        return;
+      }
+      setPendingImport({
+        name,
+        path,
+        text: null,
+        xlsxRows: parsed.sheet.rows,
+        sheetName: parsed.sheet.name,
+        otherSheets: parsed.otherSheets,
+        parseNotes: parsed.notes,
+      });
+      return;
+    }
+    if (typeof content !== "string") {
+      report();
+      await native.alert("Couldn't Import File", `“${name}” couldn't be read as a text file.`, "error");
+      return;
+    }
+    setPendingImport({ name, path, text: content, xlsxRows: null, sheetName: null, otherSheets: [] });
+  };
+
+  /** Imports a data file at `path` (a dropped file, or the picker). */
+  const importDataFile = async (path: string): Promise<void> => {
+    if (path.toLowerCase().endsWith(".xlsx")) {
+      let bytes: Uint8Array;
+      try {
+        bytes = await withGuiReadTimeout(() => native.readDataBytes(path), path);
+      } catch (err) {
+        report();
+        return alertImportReadFailure("Couldn't Import File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+          importDataFile(path),
+        );
+      }
+      return importDataContent(path, bytes, path);
+    }
+    let text: string;
+    try {
+      text = await withGuiReadTimeout(() => native.readDataText(path), path);
+    } catch (err) {
+      report();
+      return alertImportReadFailure("Couldn't Import File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+        importDataFile(path),
+      );
+    }
+    return importDataContent(path, text, path);
+  };
+
+  /** File ▸ Import Data File…: pick a data file (`.csv`, `.tsv`, `.txt`,
+   *  `.dat`, `.prn` or `.xlsx`) and import it as a table. In the web build (no native
+   *  shell) the pick is a file input instead. */
+  const importData = async () => {
+    if (native.isNative) {
+      // Listen first, then open the panel: the shell emits
+      // "data-file-picked" (path, or null on Cancel) when the user picks.
+      const off = await native.onDataFilePicked((path) => {
+        off();
+        if (path) void importDataFile(path);
+      });
+      await native.chooseDataFile(defaultSaveFolder("imports", ""));
+      return;
+    }
+    const picked = await new Promise<{ name: string; data: ArrayBuffer | string } | null>((resolve) => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = ".csv,.tsv,.txt,.dat,.prn,.xlsx";
+      input.onchange = () => {
+        const file = input.files?.[0];
+        if (!file) return resolve(null);
+        const reader = new FileReader();
+        reader.onload = () => resolve({ name: file.name, data: reader.result as ArrayBuffer | string });
+        reader.onerror = () => resolve(null);
+        // An `.xlsx` file is a ZIP: read bytes, not text.
+        if (file.name.toLowerCase().endsWith(".xlsx")) reader.readAsArrayBuffer(file);
+        else reader.readAsText(file);
+      };
+      input.click();
+    });
+    if (!picked) return;
+    if (typeof picked.data !== "string") await importDataContent(picked.name, new Uint8Array(picked.data));
+    else await importDataContent(picked.name, picked.data);
+  };
+
+  /** Applies a method file's text to the active table (plan 38): clones its
+   *  first table's analyses + graphs — only what that table offers — then
+   *  reports what was applied and what was skipped. A graph keeps its link
+   *  to a cloned analysis (remapped to the new id); a link to an analysis
+   *  that wasn't cloned is dropped and named, and the graph is still applied. */
+  const applyMethodText = async (text: string, name: string): Promise<void> => {
+    const tableId = latest.current.activeTableId;
+    const table = tableId ? latest.current.nodes[tableId] : undefined;
+    if (!tableId || !table || table.type !== "table") {
+      await native.alert(
+        "Apply Method",
+        "Open a data table first, then apply a method to it.",
+        "error",
+      );
+      return;
+    }
+    if (!table.tableType) {
+      await native.alert(
+        "Couldn't Apply Method",
+        "The active table has no type, so nothing can be applied to it.",
+        "error",
+      );
+      return;
+    }
+    // Seq 702: a Prism-native .pzm (or any non-Titer content) is
+    // explained by content. `name` arrives extension-less; the message
+    // names the file as the user knows it.
+    const foreign = foreignTemplateMessage(
+      name.toLowerCase().endsWith(`.${METHOD_FILE_EXTENSION}`) ? name : `${name}.${METHOD_FILE_EXTENSION}`,
+      text,
+    );
+    if (foreign) {
+      await native.alert("Couldn't Apply Method", foreign, "error");
+      return;
+    }
+    let parsed;
+    try {
+      parsed = parseProjectText(text);
+    } catch (err) {
+      logDiagnostic("apply-method", err);
+      await native.alert("Couldn't Apply Method", `“${name}” couldn't be read as a method file.`, "error");
+      return;
+    }
+    if ("error" in parsed) {
+      await native.alert("Couldn't Apply Method", parsed.error, "error");
+      return;
+    }
+    const method = extractMethod(parsed.project);
+    if (!method || (method.analyses.length === 0 && method.graphs.length === 0)) {
+      await native.alert(
+        "Couldn't Apply Method",
+        `“${name}” has no analyses or graphs to apply.`,
+        "error",
+      );
+      return;
+    }
+    const kept = methodForTable(method, table.tableType, table.data);
+    if (kept.analyses.length === 0 && kept.graphs.length === 0) {
+      await native.alert(
+        "Nothing to Apply",
+        formatMethodReport({
+          methodName: name,
+          tableName: table.name,
+          appliedAnalyses: [],
+          appliedGraphs: [],
+          skipped: kept.skipped,
+        }),
+        "info",
+      );
+      return;
+    }
+    // Analyses first (their new ids), then graphs with links remapped.
+    const idMap: Record<string, string> = {};
+    const appliedAnalyses: { name: string }[] = [];
+    for (const a of kept.analyses) {
+      idMap[a.id] = latest.current.createAnalysis(tableId, a.analysisType, a.analysisParams);
+      appliedAnalyses.push({ name: a.name });
+    }
+    const appliedGraphs: { name: string }[] = [];
+    const droppedLinks: string[] = [];
+    for (const g of kept.graphs) {
+      const { options, dropped } = remapGraphOptions(g.graphOptions, idMap);
+      latest.current.createGraph(tableId, g.graphType, options);
+      appliedGraphs.push({ name: g.name });
+      for (const key of dropped) droppedLinks.push(`• ${g.name} — dropped its link to an analysis that wasn't applied (${key}).`);
+    }
+    let report = formatMethodReport({
+      methodName: name,
+      tableName: table.name,
+      appliedAnalyses,
+      appliedGraphs,
+      skipped: kept.skipped,
+    });
+    if (droppedLinks.length) report += `\n\nDropped links:\n${droppedLinks.join("\n")}`;
+    await native.alert("Method Applied", report, "info");
+  };
+
+  /** Applies a `.pzm` file at `path` to the active table (a dropped method file). */
+  const applyMethodFile = async (path: string): Promise<void> => {
+    let text: string;
+    try {
+      text = await withGuiReadTimeout(() => native.readText(path), path);
+    } catch (err) {
+      logDiagnostic("apply-method", err);
+      // Seq 702: a Prism-native .pzm, marked by the shell at read time.
+      const prismTemplate = prismTemplateReadMessage(err, fileName(path));
+      if (prismTemplate) return native.alert("Couldn't Apply Method", prismTemplate, "error");
+      return alertImportReadFailure("Couldn't Apply Method", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+        applyMethodFile(path),
+      );
+    }
+    await applyMethodText(text, fileTitle(path));
+  };
+
+  /** Analysis ▸ Apply Method… (plan 38): pick a `.pzm` file (native open
+   *  panel, non-blocking event pattern like `choosePrismFile` — a blocking
+   *  picker deadlocked the app Nov 9) and apply it to the active table. In
+   *  the web build (no native shell) the pick is a file input instead. */
+  const applyMethod = async (): Promise<void> => {
+    if (native.isNative) {
+      // Listen first, then open the panel: the shell emits
+      // "method-file-picked" (path, or null on Cancel) when the user picks.
+      const off = await native.onMethodFilePicked((path) => {
+        off();
+        if (path) void applyMethodFile(path);
+      });
+      await native.chooseMethodFile();
+      return;
+    }
+    const picked = await new Promise<{ name: string; data: string } | null>((resolve) => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = ".pzm";
+      input.onchange = () => {
+        const file = input.files?.[0];
+        if (!file) return resolve(null);
+        const reader = new FileReader();
+        reader.onload = () => resolve({ name: file.name, data: reader.result as string });
+        reader.onerror = () => resolve(null);
+        reader.readAsText(file);
+      };
+      input.click();
+    });
+    if (!picked) return;
+    await applyMethodText(picked.data, picked.name.replace(/\.pzm$/i, ""));
+  };
+
+  /** Start from a built-in template (Welcome dialog / File ▸ Welcome…): the
+   *  plan replaces the fresh window's untouched table and adds one anywhere
+   *  else, then opens the template's graphs under the new table. An unknown
+   *  id says so instead of opening a blank table. */
+  const applyTemplate = (templateId: string) => {
+    const template = templateById(templateId);
+    if (!template) {
+      void native.alert("Couldn't Open Template", `There's no built-in template “${templateId}”.`, "error");
+      return;
+    }
+    const s = latest.current.get();
+    const plan = planTemplateApply(template, {
+      nodes: s.nodes,
+      rootOrder: s.rootOrder,
+      childOrder: s.childOrder,
+    });
+    if (plan.replaceTableId) latest.current.removeNode(plan.replaceTableId);
+    const tableId = latest.current.createTableWithData(plan.table.tableType, plan.table.data, plan.table.name);
+    for (const g of plan.graphs) latest.current.createGraph(tableId, g.graphType, g.options);
+  };
+
+  /** Reads a project file's text and parses it, for the Welcome Clone tab:
+   *  the graphs it holds, without opening it. A file that is gone,
+   *  unreadable or not a Titer project says so in plain language. */
+  const readCloneSource = async (path: string): Promise<{ project: ProjectFilePayload } | { error: string }> => {
+    let text: string;
+    try {
+      text = await native.readText(path);
+    } catch (err) {
+      // Seq 702: a Prism-native .pzt in Recents, marked at read time.
+      const prismTemplate = prismTemplateReadMessage(err, fileName(path));
+      if (prismTemplate) return { error: prismTemplate };
+      return { error: `“${fileName(path)}” couldn't be read. It may have been moved or deleted.` };
+    }
+    // Seq 702: a foreign .pzt is explained by content, not as a
+    // generic not-a-project failure.
+    const foreign = isTemplatePath(path) ? foreignTemplateMessage(fileName(path), text) : null;
+    if (foreign) return { error: foreign };
+    let raw: unknown;
+    try {
+      raw = JSON.parse(text);
+    } catch {
+      return { error: `“${fileName(path)}” isn't a Titer project file.` };
+    }
+    const parsed = parseProjectFile(raw);
+    if ("error" in parsed) return { error: parsed.error };
+    return { project: parsed.project };
+  };
+
+  /** The graphs a recent file holds, for the Welcome dialog's Clone tab. */
+  const listRecentGraphs = async (path: string): Promise<ClonableGraph[] | { error: string }> => {
+    const read = await readCloneSource(path);
+    if ("error" in read) return read;
+    return listClonableGraphs(read.project);
+  };
+
+  /** Clone a graph into a whole new project (seq 167 M4 — the Welcome
+   *  dialog's Clone tab): resolve the source, build the cloned family, and
+   *  load it untitled. Replacing the project asks first when the current
+   *  one has unsaved changes, exactly as opening a file does. */
+  const cloneGraphFrom = async (source: CloneSource, options: CloneOptions): Promise<void> => {
+    let content: {
+      nodes: Record<string, ProjectNode>;
+      rootOrder: string[];
+      childOrder: Record<string, string[]>;
+    };
+    let graphId: string;
+    if (source.kind === "current") {
+      content = latest.current.get();
+      graphId = source.graphId;
+    } else if (source.kind === "recent") {
+      const read = await readCloneSource(source.path);
+      if ("error" in read) {
+        void native.alert("Couldn't Clone Graph", read.error, "error");
+        return;
+      }
+      content = read.project;
+      graphId = source.graphId;
+    } else {
+      const template = templateById(source.templateId);
+      if (!template) {
+        void native.alert("Couldn't Clone Graph", `There's no built-in template “${source.templateId}”.`, "error");
+        return;
+      }
+      content = projectFromTemplate(template);
+      const found = listClonableGraphs(content).find((g) => g.graphType === source.graphType);
+      if (!found) {
+        void native.alert(
+          "Couldn't Clone Graph",
+          `The “${template.name}” example has no graph of that type to clone.`,
+          "error",
+        );
+        return;
+      }
+      graphId = found.id;
+    }
+    const cloned = cloneGraphToNewProject(content, graphId, options);
+    if ("error" in cloned) {
+      void native.alert("Couldn't Clone Graph", cloned.error, "error");
+      return;
+    }
+    if (!(await confirmDiscard())) return;
+    latest.current.loadProject({ ...cloned.project, filePath: null, edited: true });
+    clearSaveFailure(latest.current.activeTabId); // seq 694: new project, no carried-over episode
+  };
+
+
+  return {
+    importPrismText,
+    importPrismBytes,
+    importPrismFile,
+    importPrism,
+    mergeProject,
+    confirmImport,
+    importDataFile,
+    importData,
+    applyMethodFile,
+    applyMethod,
+    applyTemplate,
+    listRecentGraphs,
+    cloneGraphFrom,
+  };
+}

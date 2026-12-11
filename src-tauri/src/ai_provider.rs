@@ -413,12 +413,17 @@ fn is_legacy_non_tool_openai_model(id: &str) -> bool {
         || base.starts_with("o1-preview")
 }
 
-/// Which models on OpenAI's catalog support tool calling, from the
-/// authenticated `GET {base}models` (`Authorization: Bearer <key>`). Keeps every
-/// text model except the few legacy non-tool families (`o1-mini`, `o1-preview`,
-/// `gpt-3.5-turbo-instruct`). Best-effort: any failure returns `None` (unknown)
-/// so a catalog hiccup degrades gracefully to plain text instead of breaking connect.
-pub(crate) async fn list_openai_tool_models(base_url: &str, api_key: &str) -> Option<Vec<String>> {
+/// Which models on an OpenAI-compatible catalog support tool calling, from
+/// the authenticated `GET {base}models` (`Authorization: Bearer <key>`). Keeps
+/// text models for the requested provider (excluding OpenAI's legacy non-tool
+/// families `o1-mini`, `o1-preview`, `gpt-3.5-turbo-instruct`). Best-effort:
+/// any failure returns `None` (unknown) so a catalog hiccup degrades
+/// gracefully to plain text instead of breaking connect.
+pub(crate) async fn list_openai_compat_tool_models(
+    provider: AiProvider,
+    base_url: &str,
+    api_key: &str,
+) -> Option<Vec<String>> {
     let response = http_client(false)
         .ok()?
         .get(format!("{base_url}models"))
@@ -434,12 +439,19 @@ pub(crate) async fn list_openai_tool_models(base_url: &str, api_key: &str) -> Op
     let mut tools: Vec<String> = models
         .iter()
         .filter_map(|model| model.get("id")?.as_str())
-        .filter(|id| AiProvider::OpenAi.is_text_model(id) && !is_legacy_non_tool_openai_model(id))
+        .filter(|id| {
+            provider.is_text_model(id)
+                && !(provider == AiProvider::OpenAi && is_legacy_non_tool_openai_model(id))
+        })
         .map(str::to_string)
         .collect();
     tools.sort();
     tools.dedup();
     Some(tools)
+}
+
+pub(crate) async fn list_openai_tool_models(base_url: &str, api_key: &str) -> Option<Vec<String>> {
+    list_openai_compat_tool_models(AiProvider::OpenAi, base_url, api_key).await
 }
 
 /// Which models on Google Gemini's catalog support tool calling, from the
@@ -483,9 +495,9 @@ pub(crate) async fn list_gemini_tool_models(base_url: &str, api_key: &str) -> Op
 /// and `ai_restore_hosted`: which of the provider's listed models the
 /// chat may offer tools on (`None` = unknown, so the chat is
 /// text-only). OpenRouter reads its public catalog; Anthropic, OpenAI,
-/// and Google Gemini read their authenticated models lists; any other
-/// provider reads as unknown until its own check lands — a provider is
-/// never added to chat tools without one (design §1).
+/// Google Gemini, and OpenAI-compatible text catalogs (DeepSeek, Qwen,
+/// Kimi, GLM, Muse) read their authenticated models lists; Custom
+/// endpoints read as unknown until probed/explicitly checked.
 pub(crate) async fn list_hosted_tool_models(
     provider: AiProvider,
     base_url: &str,
@@ -496,7 +508,12 @@ pub(crate) async fn list_hosted_tool_models(
         AiProvider::Anthropic => list_anthropic_tool_models(base_url, api_key).await,
         AiProvider::OpenAi => list_openai_tool_models(base_url, api_key).await,
         AiProvider::Gemini => list_gemini_tool_models(base_url, api_key).await,
-        _ => None,
+        AiProvider::DeepSeek
+        | AiProvider::Qwen
+        | AiProvider::Kimi
+        | AiProvider::Glm
+        | AiProvider::Muse => list_openai_compat_tool_models(provider, base_url, api_key).await,
+        AiProvider::Ollama | AiProvider::Custom => None,
     }
 }
 
@@ -1316,10 +1333,10 @@ mod tests {
         );
         server.abort();
 
-        // No check exists for DeepSeek yet: unknown, with no request
-        // made — an unreachable base must still answer at once.
+        // Custom endpoints remain unknown (`None`) with no request made — an
+        // unreachable base must still answer at once.
         assert_eq!(
-            list_hosted_tool_models(AiProvider::DeepSeek, "http://127.0.0.1:1/", "test-only").await,
+            list_hosted_tool_models(AiProvider::Custom, "http://127.0.0.1:1/", "test-only").await,
             None
         );
     }
@@ -1399,5 +1416,60 @@ mod tests {
         assert_eq!(list_gemini_tool_models(&base, "test-only").await, None);
         server.abort();
         assert_eq!(list_gemini_tool_models("http://127.0.0.1:1/", "test-only").await, None);
+    }
+
+    #[tokio::test]
+    async fn openai_compat_providers_tool_models_dispatch() {
+        let cases: &[(AiProvider, &str, &[&str])] = &[
+            (
+                AiProvider::DeepSeek,
+                r#"{"data":[{"id":"deepseek-chat"},{"id":"deepseek-reasoner"},{"id":"deepseek-embedding"},{"id":"gpt-4o"}]}"#,
+                &["deepseek-chat", "deepseek-reasoner"],
+            ),
+            (
+                AiProvider::Qwen,
+                r#"{"data":[{"id":"qwen-plus"},{"id":"qwen-max"},{"id":"qwen-audio-turbo"}]}"#,
+                &["qwen-max", "qwen-plus"],
+            ),
+            (
+                AiProvider::Kimi,
+                r#"{"data":[{"id":"kimi-k2"},{"id":"moonshot-v1-8k"},{"id":"kimi-tts"}]}"#,
+                &["kimi-k2", "moonshot-v1-8k"],
+            ),
+            (
+                AiProvider::Glm,
+                r#"{"data":[{"id":"glm-4-plus"},{"id":"glm-4-tts"}]}"#,
+                &["glm-4-plus"],
+            ),
+            (
+                AiProvider::Muse,
+                r#"{"data":[{"id":"muse-wonder"},{"id":"muse-transcribe"}]}"#,
+                &["muse-wonder"],
+            ),
+        ];
+
+        for &(provider, catalog, expected) in cases {
+            let body = catalog.to_string();
+            let router = Router::new().route(
+                "/models",
+                get(move |request: Request| {
+                    let body = body.clone();
+                    async move {
+                        assert_eq!(request.headers()["authorization"], "Bearer test-only");
+                        ([(header::CONTENT_TYPE, "application/json")], body)
+                    }
+                }),
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = format!("http://{}/", listener.local_addr().unwrap());
+            let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+            let tools = list_hosted_tool_models(provider, &base, "test-only")
+                .await
+                .expect("catalog reads");
+            let want: Vec<String> = expected.iter().map(|s| (*s).to_string()).collect();
+            assert_eq!(tools, want, "provider {provider:?}");
+            server.abort();
+            assert_eq!(list_hosted_tool_models(provider, "http://127.0.0.1:1/", "test-only").await, None);
+        }
     }
 }

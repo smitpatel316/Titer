@@ -16,6 +16,7 @@
 import { ok, rejects, strictEqual, throws } from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { readRustMcpSource } from "./rust-source";
+import { readMcpDispatchSource } from "./ts-source";
 import {
   centralChiSquareCdf,
   centralFCdf,
@@ -300,7 +301,7 @@ for (const [params, pattern] of bad) {
   ok(mcp.includes("assert_eq!(all.len(), 102,"), "the inventory pin must count 102 tools");
   ok(mcp.includes("assert_eq!(tools.len(), 102,"), "the tool-count pin must count 102 tools");
   ok(mcp.includes("fourteen analysis tools (incl. three job tools)"), "the smoke-test breakdown must count fourteen analysis tools");
-  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  const dispatch = readMcpDispatchSource();
   ok(dispatch.includes('case "sample-size-power":'), "the dispatcher must route sample-size-power");
   const coverage = readFileSync("tests/mcp-coverage-180.ts", "utf8");
   ok(coverage.includes("EXPECTED_TOOL_COUNT = 102"), "the coverage gate must expect 102 tools");

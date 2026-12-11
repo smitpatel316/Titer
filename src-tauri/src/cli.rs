@@ -32,8 +32,9 @@
 //! The same note is in the config's `afterHelp`, so it shows in the
 //! help text itself.
 
+use std::collections::HashSet;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tauri::AppHandle;
 use tauri_plugin_cli::{ArgData, CliExt, Matches};
 
@@ -54,6 +55,14 @@ fn arg_string(matches: &Matches, name: &str) -> Option<String> {
         .get(name)
         .and_then(|a: &ArgData| a.value.as_str())
         .map(str::to_owned)
+}
+
+fn arg_bool(matches: &Matches, name: &str) -> bool {
+    matches
+        .args
+        .get(name)
+        .and_then(|a: &ArgData| a.value.as_bool())
+        .unwrap_or(false)
 }
 
 fn arg_strings(matches: &Matches, name: &str) -> Vec<String> {
@@ -139,29 +148,52 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
             let format = arg_string(sub, "format").unwrap_or_else(|| "csv".into());
             let table = arg_string(sub, "table");
             let out = arg_string(sub, "out");
-            match export_project_csv(&project, table.as_deref(), &format) {
-                Ok((name, csv)) => {
-                    match out {
-                        Some(path) => {
-                            if let Err(err) = fs::write(&path, csv.as_bytes()) {
-                                eprintln!("titer: couldn't write {path}: {err}");
-                                app.exit(1);
-                            } else {
-                                println!("Exported table \"{name}\" to {path}");
+            if arg_bool(sub, "all") {
+                match export_all_project_tables(
+                    &project,
+                    &format,
+                    table.as_deref(),
+                    out.as_deref(),
+                ) {
+                    Ok(paths) => {
+                        println!(
+                            "Exported {} table(s) to {}",
+                            paths.len(),
+                            out.as_deref().unwrap_or_default()
+                        );
+                        app.exit(0);
+                    }
+                    Err(err) => {
+                        eprintln!("titer: {err}");
+                        app.exit(1);
+                    }
+                }
+                CliDecision::Exit
+            } else {
+                match export_project_csv(&project, table.as_deref(), &format) {
+                    Ok((name, text)) => {
+                        match out {
+                            Some(path) => {
+                                if let Err(err) = fs::write(&path, text.as_bytes()) {
+                                    eprintln!("titer: couldn't write {path}: {err}");
+                                    app.exit(1);
+                                } else {
+                                    println!("Exported table \"{name}\" to {path}");
+                                    app.exit(0);
+                                }
+                            }
+                            None => {
+                                print!("{text}");
                                 app.exit(0);
                             }
                         }
-                        None => {
-                            print!("{csv}");
-                            app.exit(0);
-                        }
+                        CliDecision::Exit
                     }
-                    CliDecision::Exit
-                }
-                Err(err) => {
-                    eprintln!("titer: {err}");
-                    app.exit(1);
-                    CliDecision::Exit
+                    Err(err) => {
+                        eprintln!("titer: {err}");
+                        app.exit(1);
+                        CliDecision::Exit
+                    }
                 }
             }
         }
@@ -297,6 +329,139 @@ pub fn csv_escape(field: &str) -> String {
     }
 }
 
+/// One TSV field: quoted (with doubled quotes) when it holds a tab, quote, or line break.
+pub fn tsv_escape(field: &str) -> String {
+    if field.contains('\t') || field.contains('"') || field.contains('\n') || field.contains('\r') {
+        format!("\"{}\"", field.replace('"', "\"\""))
+    } else {
+        field.to_string()
+    }
+}
+
+fn validate_export_format(format: &str) -> Result<(), String> {
+    match format {
+        "csv" | "tsv" | "json" => Ok(()),
+        other => Err(format!(
+            "Unknown export format \"{other}\" — expected \"csv\", \"tsv\", or \"json\"."
+        )),
+    }
+}
+
+fn read_validated_project_tables(project: &str) -> Result<(serde_json::Value, String), String> {
+    let ext = extension_of(project);
+    if ext == "prism" || ext == "pzfx" || ext == "pzf" {
+        return Err(format!(
+            "\"{project}\" is a Prism file — export it from the app (File > Import Prism File first), not from the command line."
+        ));
+    }
+    if ext != "hlx" && ext != "pzt" {
+        return Err(format!(
+            "\"{project}\" is not a .hlx or .pzt project file — export reads .hlx projects and .pzt templates."
+        ));
+    }
+    let (_, value) = read_project_file(project)?;
+    Ok((value, ext))
+}
+
+fn format_delimited_table(
+    columns: &[String],
+    rows: &[Vec<Option<String>>],
+    delimiter: &str,
+    escape: fn(&str) -> String,
+) -> String {
+    let mut out = String::new();
+    out.push_str(
+        &columns
+            .iter()
+            .map(|c| escape(c))
+            .collect::<Vec<_>>()
+            .join(delimiter),
+    );
+    out.push('\n');
+    for row in rows {
+        out.push_str(
+            &row.iter()
+                .map(|cell| escape(cell.as_deref().unwrap_or("")))
+                .collect::<Vec<_>>()
+                .join(delimiter),
+        );
+        out.push('\n');
+    }
+    out
+}
+
+fn format_table_export(
+    name: &str,
+    data: &serde_json::Value,
+    format: &str,
+) -> Result<String, String> {
+    let columns: Vec<String> = data
+        .get("columns")
+        .and_then(|c| c.as_array())
+        .map(|cols| {
+            cols.iter()
+                .map(|c| c.as_str().unwrap_or_default().to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    let rows: Vec<Vec<Option<String>>> = data
+        .get("rows")
+        .and_then(|r| r.as_array())
+        .map(|rows| {
+            rows.iter()
+                .map(|row| {
+                    row.as_array()
+                        .map(|cells| {
+                            cells
+                                .iter()
+                                .map(|cell| match cell {
+                                    serde_json::Value::Null => None,
+                                    serde_json::Value::String(s) => Some(s.clone()),
+                                    other => Some(other.to_string()),
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default()
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    match format {
+        "csv" => Ok(format_delimited_table(&columns, &rows, ",", csv_escape)),
+        "tsv" => Ok(format_delimited_table(&columns, &rows, "\t", tsv_escape)),
+        "json" => {
+            let payload = serde_json::json!({
+                "table": name,
+                "columns": columns,
+                "rows": rows,
+            });
+            let mut pretty = serde_json::to_string_pretty(&payload)
+                .map_err(|err| format!("Couldn't serialize \"{name}\" as JSON: {err}"))?;
+            pretty.push('\n');
+            Ok(pretty)
+        }
+        other => Err(format!(
+            "Unknown export format \"{other}\" — expected \"csv\", \"tsv\", or \"json\"."
+        )),
+    }
+}
+
+fn sanitize_table_filename(name: &str) -> String {
+    let sanitized: String = name
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0'..='\x1f' => '_',
+            other => other,
+        })
+        .collect();
+    let trimmed = sanitized.trim().trim_matches('.');
+    if trimmed.is_empty() {
+        "table".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 /// The table nodes of a parsed project: (name, data) in file order.
 /// A node counts as a table when its `type` is `table` and its `data`
 /// holds `columns` and `rows`.
@@ -332,31 +497,18 @@ fn table_names(tables: &[(String, &serde_json::Value)]) -> String {
         .join(", ")
 }
 
-/// Exports one table of a Titer project file as CSV (the only format
-/// today): the header is the table's `columns`, then one line per `row`
-/// — a missing cell is empty. With several tables and no `--table` the
-/// choice is refused, with the names listed, instead of guessing.
-/// Returns the table's name and the CSV text.
+/// Exports one table of a Titer project file as CSV, TSV, or JSON: the
+/// header is the table's `columns`, then one line per `row` — a missing
+/// cell is empty. With several tables and no `--table` the choice is
+/// refused, with the names listed, instead of guessing.
+/// Returns the table's name and the formatted text.
 pub fn export_project_csv(
     project: &str,
     table: Option<&str>,
     format: &str,
 ) -> Result<(String, String), String> {
-    if format != "csv" {
-        return Err(format!("Unknown export format \"{format}\" — only \"csv\" is supported."));
-    }
-    let ext = extension_of(project);
-    if ext == "prism" || ext == "pzfx" || ext == "pzf" {
-        return Err(format!(
-            "\"{project}\" is a Prism file — export it from the app (File > Import Prism File first), not from the command line."
-        ));
-    }
-    if ext != "hlx" && ext != "pzt" {
-        return Err(format!(
-            "\"{project}\" is not a .hlx or .pzt project file — export reads .hlx projects and .pzt templates."
-        ));
-    }
-    let (_, value) = read_project_file(project)?;
+    validate_export_format(format)?;
+    let (value, _) = read_validated_project_tables(project)?;
     let tables = project_tables(&value);
     if tables.is_empty() {
         return Err(format!("No tables in \"{project}\" — nothing to export."));
@@ -382,50 +534,52 @@ pub fn export_project_csv(
             &tables[0]
         }
     };
-    let columns: Vec<String> = data
-        .get("columns")
-        .and_then(|c| c.as_array())
-        .map(|cols| {
-            cols.iter()
-                .map(|c| c.as_str().unwrap_or_default().to_string())
-                .collect()
-        })
-        .unwrap_or_default();
-    let mut csv = String::new();
-    csv.push_str(
-        &columns
-            .iter()
-            .map(|c| csv_escape(c))
-            .collect::<Vec<_>>()
-            .join(","),
-    );
-    csv.push('\n');
-    if let Some(rows) = data.get("rows").and_then(|r| r.as_array()) {
-        for row in rows {
-            let cells: Vec<String> = row
-                .as_array()
-                .map(|cells| {
-                    cells
-                        .iter()
-                        .map(|cell| match cell {
-                            serde_json::Value::Null => String::new(),
-                            serde_json::Value::String(s) => s.clone(),
-                            other => other.to_string(),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            csv.push_str(
-                &cells
-                    .iter()
-                    .map(|c| csv_escape(c))
-                    .collect::<Vec<_>>()
-                    .join(","),
-            );
-            csv.push('\n');
-        }
+    let text = format_table_export(name, data, format)?;
+    Ok((name.clone(), text))
+}
+
+/// Exports every table of a Titer project file into `out_dir` using the
+/// chosen format (`csv`, `tsv`, or `json`), sanitizing filenames and
+/// suffixing `-2`, `-3`, … on duplicate sanitized stems.
+pub fn export_all_project_tables(
+    project: &str,
+    format: &str,
+    table: Option<&str>,
+    out_dir: Option<&str>,
+) -> Result<Vec<PathBuf>, String> {
+    if table.is_some() {
+        return Err("Cannot combine --all with --table — omit --table to export every table.".into());
     }
-    Ok((name.clone(), csv))
+    let dir_str = out_dir
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Exporting all tables with --all requires --out <directory>.".to_string())?;
+    validate_export_format(format)?;
+    let (value, _) = read_validated_project_tables(project)?;
+    let tables = project_tables(&value);
+    if tables.is_empty() {
+        return Err(format!("No tables in \"{project}\" — nothing to export."));
+    }
+    let out_path = Path::new(dir_str);
+    fs::create_dir_all(out_path)
+        .map_err(|err| format!("Couldn't create the export directory \"{dir_str}\": {err}"))?;
+    let mut used_stems: HashSet<String> = HashSet::new();
+    let mut written = Vec::with_capacity(tables.len());
+    for (name, data) in &tables {
+        let base = sanitize_table_filename(name);
+        let mut stem = base.clone();
+        let mut suffix = 2usize;
+        while !used_stems.insert(stem.to_ascii_lowercase()) {
+            stem = format!("{base}-{suffix}");
+            suffix += 1;
+        }
+        let file_path = out_path.join(format!("{stem}.{format}"));
+        let content = format_table_export(name, data, format)?;
+        fs::write(&file_path, content.as_bytes())
+            .map_err(|err| format!("Couldn't write \"{}\": {err}", file_path.display()))?;
+        written.push(file_path);
+    }
+    Ok(written)
 }
 
 #[cfg(test)]
@@ -621,14 +775,80 @@ mod tests {
         assert!(err.contains("No table named \"Gamma\""), "the error names the missing table: {err}");
         assert!(err.contains("\"Alpha\""), "the error lists the tables: {err}");
         let err = export_project_csv(&path.to_string_lossy(), Some("Alpha"), "pdf")
-            .expect_err("a non-csv format must error");
-        assert!(err.contains("only \"csv\" is supported"), "the error names the supported format: {err}");
+            .expect_err("an unsupported format must error");
+        assert!(
+            err.contains("expected \"csv\", \"tsv\", or \"json\""),
+            "the error names the supported formats: {err}"
+        );
         let (name, csv) = export_project_csv(&path.to_string_lossy(), Some("Beta"), "csv").expect("named export");
         assert_eq!((name.as_str(), csv.as_str()), ("Beta", "X\n2\n"));
         let empty = write_project(&dir, "empty.hlx", &[]);
         let err = export_project_csv(&empty.to_string_lossy(), None, "csv")
             .expect_err("a project with no tables must error");
         assert!(err.contains("No tables"), "the error says there is nothing to export: {err}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn export_writes_tsv_and_json_formats() {
+        let dir = cli_scratch_dir("tsv-json");
+        let path = write_project(
+            &dir,
+            "one.hlx",
+            &[("Dose Curve", &["Title", "X", "Y"], &[&["ctrl", "1\t2", "9.5"]])],
+        );
+        let (name, tsv) = export_project_csv(&path.to_string_lossy(), None, "tsv").expect("tsv export");
+        assert_eq!(name, "Dose Curve");
+        assert_eq!(tsv, "Title\tX\tY\nctrl\t\"1\t2\"\t9.5\n");
+
+        let (name, json) = export_project_csv(&path.to_string_lossy(), None, "json").expect("json export");
+        assert_eq!(name, "Dose Curve");
+        let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid json");
+        assert_eq!(parsed["table"], "Dose Curve");
+        assert_eq!(parsed["columns"], serde_json::json!(["Title", "X", "Y"]));
+        assert_eq!(parsed["rows"][0][2], "9.5");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn export_all_tables_writes_sanitized_and_deduplicated_files() {
+        let dir = cli_scratch_dir("all");
+        let path = write_project(
+            &dir,
+            "multi.hlx",
+            &[
+                ("A/B", &["X"], &[&["1"]]),
+                ("A:B", &["X"], &[&["2"]]),
+                ("Summary", &["X", "Y"], &[&["3", "4"]]),
+            ],
+        );
+        let out_dir = dir.join("out");
+        let written = export_all_project_tables(
+            &path.to_string_lossy(),
+            "tsv",
+            None,
+            Some(&out_dir.to_string_lossy()),
+        )
+        .expect("export --all tsv");
+        assert_eq!(written.len(), 3);
+        let names: Vec<String> = written
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert!(names.contains(&"A_B.tsv".to_string()), "first sanitized: {names:?}");
+        assert!(names.contains(&"A_B-2.tsv".to_string()), "deduped second: {names:?}");
+        assert!(names.contains(&"Summary.tsv".to_string()), "third table: {names:?}");
+        let err = export_all_project_tables(
+            &path.to_string_lossy(),
+            "json",
+            Some("Summary"),
+            Some(&out_dir.to_string_lossy()),
+        )
+        .expect_err("--all with --table must error");
+        assert!(err.contains("--table"), "{err}");
+        let err = export_all_project_tables(&path.to_string_lossy(), "json", None, None)
+            .expect_err("--all without --out must error");
+        assert!(err.contains("--out"), "{err}");
         let _ = fs::remove_dir_all(&dir);
     }
 }

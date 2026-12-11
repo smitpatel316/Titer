@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readRustMainSource, readRustMcpSource } from "./rust-source";
+import { readMcpDispatchSource, readNonlinearRegressionSource, readUseDocumentSource } from "./ts-source";
 import * as vm from "node:vm";
 import { BUNDLED_REPO_URL, cancelActiveEvals, connectR, disconnectR, EvalCancelledError, ensurePackages, evalNamedVector, getEngineBootStatus, onEngineBootStatus, packageDiagnostics, packageRepoSource, packageStatus, resetR, setPackageRepo, startR, type EngineBootStatus, type RVector } from "../src/stats/webr";
 import {
@@ -1895,7 +1896,7 @@ check("editing the saved scripts is one undo step, and a script run keeps them",
 // intact and active. Pre-fix this fails at the import: the tab state and
 // its reducer do not exist.
 check("document-sweep: a local save keeps its tab across picker and disk awaits", () => {
-  const source = readFileSync("src/store/use-document.ts", "utf8");
+  const source = readUseDocumentSource();
   const save = source.slice(source.indexOf("const save = async"), source.indexOf("const saveTabSilent"));
   ok(save.includes("const tabId = latest.current.activeTabId"), "capture the initiating tab before waiting");
   ok(save.includes("latest.current.getTabState(tabId)"), "serialize the initiating tab");
@@ -1909,7 +1910,7 @@ check("document-sweep: a local save keeps its tab across picker and disk awaits"
 // raced it (an older snapshot landing last). The escape flight now takes
 // the queue slot, so later saves wait behind it.
 check("sweep-105 save-guards: the B-66 bound escape flight takes the queue slot", () => {
-  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  const doc = readUseDocumentSource();
   const save = doc.slice(doc.indexOf("const save = async"), doc.indexOf("const saveTabSilent"));
   ok(save.includes("const escape = chainSaveEscapeFlight("), "the bound escape hatch never builds a tracked flight");
   ok(save.includes("saveQueueByTab.current[tabId] = escape;"), "the escape flight never takes the queue slot");
@@ -1974,7 +1975,7 @@ check("seq 695 save-guards: a second bound escape waits on the running escape in
 // path silently detached the tab from the cloud. Non-Save-As flights for
 // a non-active remote tab are refused.
 check("sweep-105 save-guards: a queued save for a non-active remote tab is refused, not run down the local path", () => {
-  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  const doc = readUseDocumentSource();
   ok(
     doc.includes("if (!saveAs && tabId !== latest.current.activeTabId && remoteByTab.current[tabId]) return false;"),
     "saveDirect never refuses a non-Save-As flight for a non-active remote tab",
@@ -1987,7 +1988,7 @@ check("sweep-105 save-guards: a queued save for a non-active remote tab is refus
 // the same name shared one key, the leak the trust key was built to
 // prevent. Both sites key by the remote path, like runOnOpen does.
 check("sweep-105 save-guards: run-on-close trust keys by the remote path at both close sites", () => {
-  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  const doc = readUseDocumentSource();
   ok(
     doc.includes("}, tab.filePath ?? remoteByTab.current[tabId]?.path ?? tab.projectName);"),
     "closeTab's run-on-close never keys trust by the remote path",
@@ -2005,7 +2006,7 @@ check("sweep-105 save-guards: run-on-close trust keys by the remote path at both
 // throwing, so the script log reports it) over an external change, like
 // saveDirect.
 check("sweep-105 save-guards: script SaveAs goes through the save queue and refuses over an external change", () => {
-  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  const doc = readUseDocumentSource();
   ok(
     doc.includes("return enqueueTabSave(tabId, () => saveToPathDirect(tabId, path));"),
     "script SaveAs never takes its tab's place in the save queue",
@@ -2018,21 +2019,21 @@ check("sweep-105 save-guards: script SaveAs goes through the save queue and refu
 });
 
 check("document-sweep: revert and linked refresh keep the original tab", () => {
-  const source = readFileSync("src/store/use-document.ts", "utf8");
+  const source = readUseDocumentSource();
   ok(source.includes("await load(path, false, tabId)"), "revert must load into its source tab");
   ok(source.includes("checkLinkedData(parsed.project.nodes, target.tabId)"), "background opens must refresh their own tables");
   ok(source.includes('updateTableInTab(tabId, node.id, res.data, "Update Linked Data")'), "linked updates must target that tab");
 });
 
 check("file-action-sweep: Save a Copy still serializes the tab that opened its picker", () => {
-  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  const doc = readUseDocumentSource();
   const saveCopy = doc.slice(doc.indexOf("const saveCopy = async"), doc.indexOf("const saveFamilyAs"));
   ok(saveCopy.includes("const { activeTabId: tabId"), "capture the initiating tab before opening the picker");
   ok(saveCopy.includes("latest.current.getTabState(tabId)"), "write the initiating tab's project");
 });
 
 check("file-action-sweep: a rename or move updates the initiating tab and its backup", () => {
-  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  const doc = readUseDocumentSource();
   const relocate = doc.slice(doc.indexOf("const relocateProjectFile = async"), doc.indexOf("// ── Autosave"));
   ok(relocate.includes("latest.current.relocateProject(target, tabId)"), "commit the new path to the moved tab");
   ok(relocate.includes("}, undefined, tabId)"), "back up the moved tab");
@@ -2194,7 +2195,7 @@ check("run-on-open scripts defer on a background-tab load until that tab becomes
   // The close/quit machinery's transient activations must not run them:
   // closeTab and the quit loop mark the tab transient first, and a tab
   // a cancelled close leaves open runs its deferred scripts right there.
-  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  const doc = readUseDocumentSource();
   ok(
     doc.includes("shouldDeferRunOnOpen(target.tabId, latest.current.activeTabId)"),
     "applyProjectText must ask whether the load's tab is in the background",
@@ -2251,7 +2252,7 @@ check("a remote open asks before replacing a dirty active tab", () => {
   );
   // The wiring: loadRemote asks up front — before any download — and
   // the two callers that already asked pass confirmed.
-  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  const doc = readUseDocumentSource();
   ok(
     doc.includes("const loadRemote = async (handle: RemoteHandle, opts?: { confirmed?: boolean }, tabId?: string): Promise<boolean>"),
     "loadRemote must take the already-confirmed flag",
@@ -2298,7 +2299,7 @@ check("a remote open asks before replacing a dirty active tab", () => {
 // The `.prism` / `.pzfx` branches keep their own rename (adjacent /
 // pre-existing, not this delta).
 check("a background tab-aimed remote .hlx load must not rename the active tab", () => {
-  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  const doc = readUseDocumentSource();
   ok(
     doc.includes(
       "const setUntitledForTarget = () => {\n      if (!tabId || tabId === latest.current.activeTabId) setUntitled(fileTitle(handle.path));\n    };",
@@ -2619,7 +2620,7 @@ check("seq 634: graph menu, graph view and dialog surface the saved layouts; the
   const graphs = readFileSync("src/store/mcp-graphs.ts", "utf8");
   for (const fn of ["executeListLayouts", "executeSaveLayout", "executeApplyLayout", "executeRenameLayout", "executeUpdateLayout", "executeDeleteLayout"])
     ok(graphs.includes(`export function ${fn}`), `mcp-graphs.ts must execute ${fn}`);
-  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  const dispatch = readMcpDispatchSource();
   for (const action of ["list-layouts", "save-layout", "apply-layout", "rename-layout", "update-layout", "delete-layout"])
     ok(dispatch.includes(`case "${action}":`), `mcp-dispatch.ts must route ${action}`);
   // The §8.3 inventory lives in the graphs allowlist group now: 23 tools
@@ -2776,7 +2777,7 @@ check("seq 468: the four MCP tab tools run the tab bar's store actions; close as
   const tabsMod = readFileSync("src/store/mcp-tabs.ts", "utf8");
   for (const fn of ["executeListTabs", "executeOpenTab", "executeCloseTab", "executeActivateTab"])
     ok(tabsMod.includes(`export function ${fn}`) || tabsMod.includes(`export async function ${fn}`), `mcp-tabs.ts must execute ${fn}`);
-  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  const dispatch = readMcpDispatchSource();
   for (const action of ["list-tabs", "open-tab", "close-tab", "activate-tab"])
     ok(dispatch.includes(`case "${action}":`), `mcp-dispatch.ts must route ${action}`);
   // The §10.3 Tabs rollup lives in the tabs allowlist group now: exactly
@@ -3853,7 +3854,7 @@ check("seq 633: MCP unifies graphs to a source graph's style (titer_unify_graphs
   ok(mcp.includes("pub struct UnifyGraphsArgs"), "Rust must take unify-graphs args");
   ok(mcp.includes('"unify-graphs"'), "Rust must enqueue the unify-graphs job");
   ok(mcp.includes('"titer_unify_graphs",'), "the graphs allowlist group must include the new tool");
-  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  const dispatch = readMcpDispatchSource();
   ok(dispatch.includes('case "unify-graphs":'), "the dispatcher must route unify-graphs");
   const coverage = readFileSync("tests/mcp-coverage-180.ts", "utf8");
   ok(coverage.includes('item: "633"'), "the coverage audit must carry a seq 633 row");
@@ -3874,7 +3875,7 @@ check("seq 633: MCP unifies graphs to a source graph's style (titer_unify_graphs
 // scripted project and waits for its commit, the loaders report whether
 // the project landed, and Revert trusts that — never the stale store.
 check("run-on-close scripts and Revert to Saved must not read the pre-dispatch store", () => {
-  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  const doc = readUseDocumentSource();
   // runSavedScripts returns the scripted project instead of leaving the
   // caller to read `latest.current`, and waits for each dispatch to
   // commit before the caller reads the store.
@@ -3946,7 +3947,7 @@ check("quit-save after a run-on-close script edit saves exactly once (BUG-REPORT
   // must drop the script change — pre-fix it re-ran the same `quitSaveAllowed()`
   // closure, which OR'd `run.changed` again and unconditionally triggered
   // the redundant second write.
-  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  const doc = readUseDocumentSource();
   ok(
     doc.includes("if (isQuitSaveAllowed(quitSaveState(), false)) {"),
     "post-settle re-check must call the quit-save decision with includeScriptChange: false",
@@ -4740,7 +4741,7 @@ check("Rename… treats a case-only rename as a real rename, not the same file (
   // And the guard site itself: renameProject uses the case-sensitive
   // comparison, while moveProject (which cannot change case) keeps the
   // case-insensitive one.
-  const store = readFileSync("src/store/use-document.ts", "utf8");
+  const store = readUseDocumentSource();
   const rename = store.slice(store.indexOf("const renameProject"), store.indexOf("const moveProject"));
   ok(rename.includes("if (sameFilePathCaseSensitive(target.path, filePath)) return true;"), "renameProject must guard with the case-sensitive comparison");
   ok(!rename.includes("if (sameFilePath(target.path, filePath)) return true;"), "renameProject must not use the case-insensitive guard");
@@ -9345,7 +9346,7 @@ check("seq 373 follow-up: Apply renames the analysis node to match the new param
 // orphan was rfd's NSAlert lingering, which Linux never reproduces — the Mac
 // retest (open an older .hlx, dismiss, assert no AXDialog remains) still stands.
 check("an updated project is announced in-app, never through the native dialog", () => {
-  const document = readFileSync("src/store/use-document.ts", "utf8");
+  const document = readUseDocumentSource();
   ok(!/native\.alert\([^;]*"Project Updated"/.test(document), "load() must not route the notice through native.alert");
   ok(document.includes("setProjectUpdated(true)"), "load() raises the in-app notice");
   const shell = readFileSync("src/components/app-shell.tsx", "utf8");
@@ -9362,7 +9363,7 @@ check("an updated project is announced in-app, never through the native dialog",
 // Linux never reproduces the rfd sheet failure — the Mac re-proof (import,
 // dismiss with OK, assert no stuck window) still stands.
 check("a Prism import is announced in-app, never through the native dialog", () => {
-  const document = readFileSync("src/store/use-document.ts", "utf8");
+  const document = readUseDocumentSource();
   ok(
     !/native\.alert\([^;]*"Prism File Imported"/.test(document),
     "importPrismText/importPrismBytes must not route the notice through native.alert",
@@ -14369,7 +14370,7 @@ check("Create Series is wired into the grid menu, the X panel and titer_edit_tab
   ok(/CreateSeriesDialog/.test(grid), "grid doesn't open the Create Series dialog");
   const view = readFileSync("src/views/tables/table-view.tsx", "utf8");
   ok(/XSeriesPanel|Generate X|generateXSeries/.test(view), "table view has no X-as-series panel");
-  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  const dispatch = readMcpDispatchSource();
   ok(/generate-series/.test(dispatch), "mcp-dispatch doesn't handle generate-series");
   const mcp = readRustMcpSource();
   ok(/generate-series/.test(mcp), "titer_edit_table doesn't document generate-series");
@@ -19765,7 +19766,7 @@ check("R2-39: ecx refuses two-site curves, homologous ECx uses LogKd, global mid
   // The global fit labels a shared midpoint by its own name: the mapping
   // lives in midpointLabel, wired at both row sites, and the blanket
   // "EC50" line is gone.
-  const reg = readFileSync("src/stats/xy/nonlinear-regression.ts", "utf8");
+  const reg = readNonlinearRegressionSource();
   ok(!reg.includes('const label = midpoint === "LogIC50" ? "IC50" : "EC50";'), "blanket EC50 label must be gone");
   ok(reg.includes('case "LogIC50Hi":') && reg.includes('"IC50 (high affinity)"'), "LogIC50Hi must map to IC50 (high affinity)");
   ok(reg.includes('case "LogKd":') && reg.includes('"Kd"'), "LogKd must map to Kd");
@@ -19815,7 +19816,7 @@ check("R2-62: AICc counts the residual variance; tight-range interpolation keeps
   // and in the comparison R code.
   const enzyme = readFileSync("src/stats/xy/enzyme-inhibition.ts", "utf8");
   ok(enzyme.includes("2*(length(cf)+1)*(length(cf)+2)/(length(y)-length(cf)-2)"), "enzyme AICc must use k = p + 1");
-  const reg = readFileSync("src/stats/xy/nonlinear-regression.ts", "utf8");
+  const reg = readNonlinearRegressionSource();
   ok(reg.includes("specA.terms.length + 1") && reg.includes("specB.terms.length + 1"), "compareModels AICc must use k = p + 1");
   // Behaviour: a line-vs-quadratic comparison's reported AICc matches the
   // TS aicc() with k = p + 1 from the returned sums of squares.
@@ -27991,7 +27992,7 @@ check("seq 173: a headless PCA biplot draws its scores, and the export reports i
   );
   ok(exporter.includes("...overlayReport(out.overlays)"), "export-graph must report its overlays");
   ok(exporter.includes("...overlayReport(overlays)"), "export-figure/office must report their overlays");
-  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  const dispatch = readMcpDispatchSource();
   ok(dispatch.includes("run: deps.run ?? runAnalysis,"), "the dispatcher must pass its run to the export jobs");
   const figureExporter = readFileSync("src/views/figures/figure-export.ts", "utf8");
   ok(
@@ -31375,7 +31376,7 @@ check("seq 296: MCP copies a graph/figure image to the clipboard at the requeste
   ok(mcp.includes("pub struct CopyGraphImageArgs"), "Rust must take copy-graph-image args");
   ok(mcp.includes('"copy-graph-image"'), "Rust must enqueue the copy-graph-image job");
   ok(mcp.includes('"titer_copy_graph_image",'), "the export allowlist group must include the new tool");
-  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  const dispatch = readMcpDispatchSource();
   ok(dispatch.includes('case "copy-graph-image":'), "the dispatcher must route copy-graph-image");
   const coverage = readFileSync("tests/mcp-coverage-180.ts", "utf8");
   ok(coverage.includes('item: "296"'), "the coverage audit must carry a seq 296 row");
@@ -31501,7 +31502,7 @@ check("seq 430: MCP copies a table to the clipboard as a real HTML table (titer_
     ok(mcp.includes("pub struct CopyTableArgs"), "Rust must take copy-table args");
     ok(mcp.includes('"copy-table"'), "Rust must enqueue the copy-table job");
     ok(mcp.includes('"titer_copy_table",'), "the export allowlist group must include the new tool");
-    const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+    const dispatch = readMcpDispatchSource();
     ok(dispatch.includes('case "copy-table":'), "the dispatcher must route copy-table");
     const coverage = readFileSync("tests/mcp-coverage-180.ts", "utf8");
     ok(coverage.includes('item: "430"'), "the coverage audit must carry a seq 430 row");
@@ -46236,7 +46237,7 @@ check("line-audit-extrema: the feedback server imports Tokio's owned notificatio
 });
 
 check("line-audit-extrema: linked import measures the block width without spreading rows", () => {
-  const source = readFileSync("src/store/use-document.ts", "utf8");
+  const source = readUseDocumentSource();
   ok(source.includes("cols: block.reduce((width, row) => Math.max(width, row.length), 0)"));
 });
 
@@ -51358,7 +51359,7 @@ check("a cancel drops only its own window's requests, and the engine dequeues th
 // before executing them. The live race needs two windows and the MCP
 // server, so this pins the wiring in source, like the FL-F14 check above.
 check("a cancelled claimed-but-not-yet-executing job is skipped, not run (2.0.20 follow-up, state_q16_cancel_job)", () => {
-  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  const dispatch = readMcpDispatchSource();
   const addAt = dispatch.indexOf("cancelledRef.current.add(jobId)");
   ok(addAt >= 0, "the cancel handler must record every cancelled job id");
   const runningAt = dispatch.indexOf("running?.jobId === jobId");
@@ -51400,7 +51401,7 @@ check("a cancel purges an already-published run result, and a mid-flight run dis
   // drops the session entry — and re-publishes the snapshot, so the
   // next read is `not_computed`. The event carries only the job id, so
   // the drain must record each claimed run's analysis id first.
-  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  const dispatch = readMcpDispatchSource();
   ok(
     /jobAnalysisRef\.current\.set\(job\.job_id, analysisId\)/.test(dispatch),
     "the drain must record each claimed run-analysis job's analysis id",
@@ -51424,7 +51425,10 @@ check("a cancel purges an already-published run result, and a mid-flight run dis
     /isJobCancelled\?: \(jobId: string\) => boolean;/.test(dispatch),
     "JobDeps must carry isJobCancelled",
   );
-  const runCase = dispatch.slice(dispatch.indexOf('case "run-analysis":'), dispatch.indexOf('case "freeze-analysis":'));
+  const runCase = dispatch.slice(
+    dispatch.indexOf("async function executeRunAnalysis("),
+    dispatch.indexOf("async function executeFreezeAnalysis("),
+  );
   const cancelledChecks = [...runCase.matchAll(/deps\.isJobCancelled\?\.\(job\.job_id\)/g)].map((m) => m.index!);
   strictEqual(
     cancelledChecks.length,
@@ -51753,7 +51757,7 @@ check("the save prompt and converter offer .pzfx (item 104 Phase 2)", () => {
   ok(converter.includes("formatPzfxWriteReport"), "converter doesn't surface the .pzfx transfer report");
   const picker = readFileSync(join(root, "src/components/remote-picker.tsx"), "utf8");
   ok(picker.includes('.pzfx'), "remote picker doesn't open .pzfx files");
-  const useDocument = readFileSync(join(root, "src/store/use-document.ts"), "utf8");
+  const useDocument = readUseDocumentSource(root);
   ok(useDocument.includes("saveAsPzfx"), "use-document has no saveAsPzfx");
   ok(
     useDocument.includes('endsWith(".pzfx")'),
@@ -51843,7 +51847,7 @@ check("only a missing file counts as gone (FF-F11)", () => {
   // `load` only drops a really-gone file from Recents; an unreadable one
   // stays, and says it couldn't be read.
   const root = fileURLToPath(new URL("../", import.meta.url));
-  const useDocument = readFileSync(join(root, "src/store/use-document.ts"), "utf8");
+  const useDocument = readUseDocumentSource(root);
   ok(
     useDocument.includes("isGoneReadError(err)") && useDocument.includes("It stays in Open Recent"),
     "load should only drop a really-gone file from Recents; an unreadable one stays",
@@ -51861,7 +51865,7 @@ check("a directly-opened Prism file is pointed at Import / Convert (FF-F15)", ()
     "Titer can't open “a.prism” directly — it's a Prism file, not a Titer project. Use File ▸ Import Prism File… to open it, or File ▸ Convert… to convert it to a Titer project.",
   );
   const root = fileURLToPath(new URL("../", import.meta.url));
-  const useDocument = readFileSync(join(root, "src/store/use-document.ts"), "utf8");
+  const useDocument = readUseDocumentSource(root);
   ok(
     useDocument.includes('if (isPrismFile(path))') && useDocument.includes("prismFileOpenMessage(fileName(path))"),
     "load should route a Prism file to the Import/Convert message, not sayGone",
@@ -52075,7 +52079,7 @@ check("a .prism save shows the write report (Mansi P0 #3)", () => {
   // Wiring: every .prism save path surfaces the report, and only a manual
   // save does — the background paths pass silent.
   const root = fileURLToPath(new URL("../", import.meta.url));
-  const useDocument = readFileSync(join(root, "src/store/use-document.ts"), "utf8");
+  const useDocument = readUseDocumentSource(root);
   ok(useDocument.includes("setPrismSavedReport(prismSaveReportLines(report, fileName(target)))"), "saveAsPrism doesn't show the write report");
   ok(
     useDocument.includes("if (!options?.silent) setPrismSavedReport(prismSaveReportLines(report, fileName(filePath)))"),
@@ -52510,7 +52514,7 @@ check("prism-format surface strings say Titer, not Helix (FL-rebrand)", () => {
   }
   const savePrompt = readFileSync(join(root, "src/components/save-prompt-dialog.tsx"), "utf8");
   ok(savePrompt.includes("Save it as the open Titer format"), "save prompt is missing the Titer format string");
-  const useDocument = readFileSync(join(root, "src/store/use-document.ts"), "utf8");
+  const useDocument = readUseDocumentSource(root);
   ok(
     useDocument.includes("Save the project to keep it as a Titer project."),
     "import alert is missing the Titer project string",
@@ -53051,7 +53055,7 @@ check("seq 167 B1: a Cmd+N window shows Welcome like a first window, other fresh
   strictEqual(shouldShowWelcomeOnNewWindow("false", false, false, true), false);
   strictEqual(shouldShowWelcomeOnNewWindow("true", true, false, true), false);
   // And the shell actually wires the stamp into the auto-show decision.
-  const useDocument = readFileSync("src/store/use-document.ts", "utf8");
+  const useDocument = readUseDocumentSource();
   ok(/shouldShowWelcomeOnNewWindow\(/.test(useDocument), "auto-show never reads the Cmd+N stamp");
   ok(/takeNewProjectWindow\(\)/.test(useDocument), "auto-show never takes the Cmd+N stamp");
 });
@@ -53165,7 +53169,7 @@ check("seq 454: Help re-opens the startup guide, and it waits behind the Welcome
   const tipsAt = menus.indexOf(`{ text: "Titer Tips"`);
   const extraAt = menus.indexOf("...extraHelpItems");
   ok(tipsAt > -1 && extraAt > tipsAt, "extra Help items do not land after Titer Tips");
-  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  const doc = readUseDocumentSource();
   ok(doc.includes("guideOpen") && doc.includes("openGuide") && doc.includes("closeGuide"), "use-document has no guide open state");
   ok(doc.includes("shouldShowGuide"), "the guide auto-show never checks the seen record");
   const effect = doc.slice(doc.indexOf("guideDecided"));
@@ -53223,7 +53227,7 @@ check("bugfix br-71-77-78-79: startup guide mailto, key hijack, windowless Help,
   ok(escapeAt > dialogAt, "the guide's <dialog> guard does not run before its Escape handling");
   // #77 + #79: the auto-show defers while a top-layer dialog is open and
   // never fires over a file that opened into this window.
-  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  const doc = readUseDocumentSource();
   const effect = doc.slice(doc.indexOf("guideDecided"));
   ok(effect.includes('document.querySelector("dialog[open]")'), "the guide auto-show never waits for an open top-layer <dialog>");
   ok(effect.includes("!openedFile.current"), "the guide auto-show guard omits !openedFile.current");
@@ -57337,7 +57341,7 @@ check("import-567b: a self-closing <si /> or <si foo=\"1\"/> keeps later shared 
 check("import-155: the menu, picker, reader and drop route the new file types", () => {
   const menu = readFileSync("src/app-menu.ts", "utf8");
   ok(menu.includes("Import Data File…"), "File menu has no Import Data File… item");
-  const document = readFileSync("src/store/use-document.ts", "utf8");
+  const document = readUseDocumentSource();
   ok(document.includes("importDataFile"), "use-document has no data-file import");
   ok(document.includes("onDataFilePicked"), "use-document never listens for the data-file pick");
   ok(document.includes("isDataFilePath"), "dropped data files are not routed");
@@ -57428,11 +57432,11 @@ check("import-427: .dat and .prn files import as delimited text tables", async (
   ]);
   // The whole import path names the new types: web picker, native panel
   // + text reader, and the MCP import gate.
-  const document = readFileSync("src/store/use-document.ts", "utf8");
+  const document = readUseDocumentSource();
   ok(document.includes(".dat") && document.includes(".prn"), "web picker accept list misses .dat/.prn");
   const shell = readRustMainSource();
   ok(shell.includes('"dat"') && shell.includes('"prn"'), "native panel / text reader misses .dat/.prn");
-  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  const dispatch = readMcpDispatchSource();
   ok(dispatch.includes('ext !== "dat"') && dispatch.includes('ext !== "prn"'), "MCP import gate misses .dat/.prn");
 });
 
@@ -57478,9 +57482,9 @@ check("import-602: tabular import takes 2,048 columns and a million rows, and th
   );
   // No silent loss: the truncation note reaches the UI notice and the MCP
   // import result — both carry the importer's notes.
-  const document = readFileSync("src/store/use-document.ts", "utf8");
+  const document = readUseDocumentSource();
   ok(document.includes("computed.notes"), "UI import notice drops the importer notes");
-  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  const dispatch = readMcpDispatchSource();
   ok(dispatch.includes("notes: table.notes"), "MCP import-data-file drops the importer notes");
 });
 
@@ -57843,7 +57847,7 @@ check("import-429: the 5-tab Import dialog's choices parse, filter and place as 
   // And the store offers the parsed file to it, then applies the confirmed
   // choices; the grid shows it over the live insertion point, the shell
   // when no table is active.
-  const document = readFileSync("src/store/use-document.ts", "utf8");
+  const document = readUseDocumentSource();
   ok(document.includes("pendingImport"), "use-document never offers the parsed file to the dialog");
   ok(document.includes("confirmImport"), "use-document never applies the confirmed import choices");
   ok(document.includes("computeImport"), "use-document never runs the choices pipeline");
@@ -58136,7 +58140,7 @@ check("import-451b: the dead import prompt is gone (askImportTarget removed)", (
   const native = readFileSync("src/native.ts", "utf8");
   ok(!native.includes("askImportTarget"), "native still exports the uncalled askImportTarget");
   ok(!native.includes("importDataTable"), "native still names importDataTable");
-  const document = readFileSync("src/store/use-document.ts", "utf8");
+  const document = readUseDocumentSource();
   ok(!document.includes("askImportTarget"), "use-document still calls askImportTarget");
   ok(document.includes("confirmImport"), "the dialog's confirmImport is the import path");
 });
@@ -58220,7 +58224,7 @@ check("import-451d: Info & Notes imports into the sheet the popup names", () => 
   const dialog = readFileSync("src/views/tables/import-dialog.tsx", "utf8");
   ok(dialog.includes("Import into:"), "Info & Notes tab has no Import into popup");
   ok(dialog.includes("New info sheet"), "popup offers no new sheet");
-  const document = readFileSync("src/store/use-document.ts", "utf8");
+  const document = readUseDocumentSource();
   ok(document.includes("resolveInfoImportTarget"), "confirmImport never resolves the Import into choice");
   ok(document.includes("mergeImportedInfo"), "confirmImport never merges into the chosen sheet");
 });
@@ -58424,7 +58428,7 @@ check("seq 226: a backup is offered only when it is newer than the saved file", 
 });
 
 check("seq 226: the backup engine, settings, dialog and shell commands are wired", () => {
-  const document = readFileSync("src/store/use-document.ts", "utf8");
+  const document = readUseDocumentSource();
   ok(document.includes("attemptBackup"), "use-document has no backup attempt");
   ok(document.includes("backupTimer") || document.includes("backup timer"), "use-document has no backup timer");
   ok(document.includes("isBackupOnSheetSwitch"), "sheet-switch backup is not gated on its setting");
@@ -58498,7 +58502,7 @@ check("seq 468: untitled backup ids are minted per tab, not per window", () => {
 });
 
 check("seq 468: the backup timer, revision and delete are scoped per tab", () => {
-  const document = readFileSync("src/store/use-document.ts", "utf8");
+  const document = readUseDocumentSource();
   // The untitled id is no longer the bare window label: the first untitled
   // tab keeps the label key (so a crash leftover is still found by the
   // window that reopens under it), later tabs take a per-tab scope.
@@ -58538,7 +58542,7 @@ check("seq 468: the backup timer, revision and delete are scoped per tab", () =>
 });
 
 check("seq 468: each closing tab runs its own run-on-close scripts", () => {
-  const document = readFileSync("src/store/use-document.ts", "utf8");
+  const document = readUseDocumentSource();
   // Single-tab close: the closing tab's scripts run while it is active,
   // before the save question — and a stopped script calls the close off.
   const closeStart = document.indexOf("const closeTab = async");
@@ -58626,7 +58630,7 @@ check("seq 397: the recovery sheet's keys keep, restore, or do nothing — never
 });
 
 check("seq 397: offering recovery closes Welcome, so no top-layer dialog can hide the sheet", () => {
-  const document = readFileSync("src/store/use-document.ts", "utf8");
+  const document = readUseDocumentSource();
   const offer = document.indexOf("setBackupRecovery({ identity: backupId, entry })");
   ok(offer > 0, "use-document offers the recovery from the backup check");
   const closeBefore = document.lastIndexOf("setWelcomeOpen(false)", offer);
@@ -60067,7 +60071,7 @@ check("linked-168: the menu, the grid commands and the refresh-on-open hook are 
   const grid = readFileSync("src/views/tables/grid.tsx", "utf8");
   ok(grid.includes("paste-link"), "grid never handles the paste-link command");
   ok(grid.includes("refresh-link"), "grid never handles the refresh-link command");
-  const document = readFileSync("src/store/use-document.ts", "utf8");
+  const document = readUseDocumentSource();
   ok(document.includes("linkedPaste") || document.includes("checkLinked"), "use-document never checks links on open");
   const shell = readFileSync("src/components/app-shell.tsx", "utf8");
   ok(shell.includes("Linked Data"), "the shell mounts no linked-data notice");
@@ -67777,7 +67781,7 @@ check("flow-f1c: FCS 2.0–3.2 reader (flow-fcs 0.6.0) into the event store + ti
   ok(fcs.includes("importFcs") && fcs.includes("flow_import_fcs"), "src/flow/fcs.ts must invoke the flow_import_fcs command");
   ok(fcs.includes("buildFlowSampleRef"), "src/flow/fcs.ts must build the sample node reference from the summary");
   ok(readFileSync("src/store/mcp-flow.ts", "utf8").includes("executeImportFcs"), "src/store/mcp-flow.ts must execute the import-fcs job");
-  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  const dispatch = readMcpDispatchSource();
   ok(dispatch.includes('case "import-fcs"'), "mcp-dispatch.ts must have the import-fcs branch");
   ok(dispatch.includes("createFlowSample"), "mcp-dispatch.ts must pass createFlowSample to the job");
   ok(readFileSync("src/store/use-project-store.tsx", "utf8").includes("createFlowSample"), "the store must provide a createFlowSample action");
@@ -67871,7 +67875,7 @@ check("flow-f1c-ds: chained-dataset ($NEXTDATA) import — dataset 1 imports as 
   const mcpFlow = readFileSync("src/store/mcp-flow.ts", "utf8");
   ok(mcpFlow.includes("dataset?: unknown"), "ImportFcsJobArgs must accept a dataset");
   ok(mcpFlow.includes("importer(path, sampleId, name, dataset)"), "executeImportFcs must pass the dataset to the importer");
-  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  const dispatch = readMcpDispatchSource();
   ok(dispatch.includes("dataset?: unknown"), "mcp-dispatch.ts must pass a dataset through the import-fcs branch");
   const sample = readFileSync("src/flow/sample.ts", "utf8");
   ok(sample.includes("dataset?: number"), "FlowSampleRef must record which dataset of a chained file it came from");
@@ -68472,7 +68476,7 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   ok(mcp.includes("102 tools"), "mcp.rs header must count 102 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305");
   const mcpFlow = readFileSync("src/store/mcp-flow.ts", "utf8");
   ok(mcpFlow.includes("executeApplyFlowCompensation"), "src/store/mcp-flow.ts must execute the apply-flow-compensation job");
-  const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  const dispatch = readMcpDispatchSource();
   ok(dispatch.includes('case "apply-flow-compensation"'), "mcp-dispatch.ts must have the apply-flow-compensation branch");
   ok(dispatch.includes("updateFlowSampleCompensation"), "mcp-dispatch.ts must pass updateFlowSampleCompensation to the job");
   ok(
@@ -69544,7 +69548,7 @@ check(
     // the offline cache stored bytes only, so an offline-opened file saved
     // with no version and silently clobbered remote edits.
     const cloud = readFileSync("src/lib/cloud.ts", "utf8");
-    const doc = readFileSync("src/store/use-document.ts", "utf8");
+    const doc = readUseDocumentSource();
     const cloudRs = readFileSync("src-tauri/src/cloud.rs", "utf8");
     const boxRs = readFileSync("src-tauri/src/cloud_box.rs", "utf8");
     ok(
@@ -69685,7 +69689,7 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   ok(readFileSync("src/flow/store.ts", "utf8").includes("applyTransform"), "src/flow/store.ts must expose applyTransform on the store");
   ok(readFileSync("src/flow/viewer.ts", "utf8").includes("xTransform"), "src/flow/viewer.ts must take a display transform per axis");
   ok(readFileSync("src/store/mcp-flow.ts", "utf8").includes("executeTransformFlowParameter"), "src/store/mcp-flow.ts must execute the transform-flow-parameter job");
-  ok(readFileSync("src/store/mcp-dispatch.ts", "utf8").includes('case "transform-flow-parameter"'), "mcp-dispatch.ts must have the transform-flow-parameter branch");
+  ok(readMcpDispatchSource().includes('case "transform-flow-parameter"'), "mcp-dispatch.ts must have the transform-flow-parameter branch");
   ok(readFileSync("src/store/use-project-store.tsx", "utf8").includes("updateFlowSampleTransforms"), "the store must provide an updateFlowSampleTransforms action");
 
   // 2. Differential vs the goldens: the TS math against the Python
@@ -70293,7 +70297,7 @@ check("flow-f2c: per-population stats match the independent Python reference on 
   ok(sampleSrc.includes('"range"'), "the predicate kind must be a 1-D range gate");
   const flowSrc = readFileSync("src/store/mcp-flow.ts", "utf8");
   ok(flowSrc.includes("executePopulationStats"), "src/store/mcp-flow.ts must execute the flow-population-stats job");
-  const dispatchSrc = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+  const dispatchSrc = readMcpDispatchSource();
   ok(dispatchSrc.includes('case "flow-population-stats"'), "mcp-dispatch.ts must have the flow-population-stats branch");
   ok(dispatchSrc.includes("createFlowStatsTable"), "mcp-dispatch.ts must pass createFlowStatsTable to the job");
   ok(readFileSync("src/store/use-project-store.tsx", "utf8").includes("createFlowStatsTable"), "the store must provide a createFlowStatsTable action");
@@ -71265,7 +71269,7 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   ok(readRustMainSource().includes('"wsp"'), "the write_file allowlist must include .wsp");
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeExportFlowWorkspace === "function", "src/store/mcp-flow.ts must export executeExportFlowWorkspace");
-  ok(readFileSync("src/store/mcp-dispatch.ts", "utf8").includes('case "export-flow-workspace"'), "mcp-dispatch.ts must have the export-flow-workspace branch");
+  ok(readMcpDispatchSource().includes('case "export-flow-workspace"'), "mcp-dispatch.ts must have the export-flow-workspace branch");
 
   // 8. The executor, with injected deps: refusal while off, the file
   //    written through the injected IO while on, stats for the range-gated
@@ -71575,7 +71579,7 @@ check("flow-fcs-export: gated population → new FCS — writer bytes round-trip
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeExportFlowFcs === "function", "src/store/mcp-flow.ts must export executeExportFlowFcs");
   ok(
-    readFileSync("src/store/mcp-dispatch.ts", "utf8").includes('case "export-flow-fcs"'),
+    readMcpDispatchSource().includes('case "export-flow-fcs"'),
     "mcp-dispatch.ts must have the export-flow-fcs branch",
   );
 
@@ -73455,7 +73459,7 @@ check("prefs-225-file-locations-imports: the imports folder is stored and the im
   const native = readFileSync("src/native.ts", "utf8");
   ok(native.includes("chooseDataFile = (folder"), "data-file picker takes no starting folder");
   ok(native.includes("choosePrismFile = (folder"), "Prism-file picker takes no starting folder");
-  const document = readFileSync("src/store/use-document.ts", "utf8");
+  const document = readUseDocumentSource();
   ok(document.includes('chooseDataFile(defaultSaveFolder("imports"'), "data import never starts in the imports folder");
   ok(document.includes('choosePrismFile(defaultSaveFolder("projects"'), "Prism import never starts in the projects folder");
   const shell = readRustMainSource();
@@ -76718,7 +76722,8 @@ check("cli: the plugin is registered — Cargo.toml, plugins.cli config, cli:def
   ok(argNames(sub.export?.args).includes("format"), "export takes a --format option");
   ok(argNames(sub.export?.args).includes("table"), "export takes a --table option");
   ok(argNames(sub.export?.args).includes("out"), "export takes an --out option");
-  strictEqual(sub.export?.args?.find((a) => a.name === "format")?.possibleValues?.join(","), "csv", "export --format only accepts csv today");
+  ok(argNames(sub.export?.args).includes("all"), "export takes an --all flag");
+  strictEqual(sub.export?.args?.find((a) => a.name === "format")?.possibleValues?.join(","), "csv,tsv,json", "export --format accepts csv, tsv, and json");
   const caps = JSON.parse(readFileSync(fileURLToPath(new URL("../src-tauri/capabilities/default.json", import.meta.url)), "utf8")) as {
     permissions?: string[];
   };
@@ -76789,10 +76794,12 @@ check("cli: convert round-trips a Titer project file, and refuses Prism formats 
   ok(cli.includes("Save As"), "a Prism output is pointed at the GUI save");
 });
 
-check("cli: export writes one table as CSV, and names the tables when --table is missing or wrong", () => {
+check("cli: export writes CSV/TSV/JSON and supports --all directory export, and names tables when --table is missing or wrong", () => {
   const cli = readFileSync(fileURLToPath(new URL("../src-tauri/src/cli.rs", import.meta.url)), "utf8");
   ok(cli.includes("fn export_project_csv"), "export is one function in cli.rs");
+  ok(cli.includes("fn export_all_project_tables"), "cli.rs must support exporting all tables into a directory");
   ok(cli.includes("fn csv_escape"), "CSV output escapes fields by one rule");
+  ok(cli.includes("fn tsv_escape"), "TSV output escapes fields by one rule");
   ok(cli.includes("pick one with --table"), "several tables without --table lists them instead of guessing");
   ok(cli.includes("No table named"), "an unknown --table names the tables that exist");
 });
@@ -78086,14 +78093,19 @@ check("test-advisor: guided statistical test advisor UI wired to guidance.ts, me
   ok(store.includes('{ kind: "test-advisor"; tableId?: string }'), "store Selector includes test-advisor");
 });
 
-check("ai-chat-tools-openai-gemini: OpenAI and Google Gemini hosted tool checks dispatch through list_hosted_tool_models", () => {
+check("ai-chat-tools-openai-gemini: OpenAI, Google Gemini, and OpenAI-compat hosted tool checks dispatch through list_hosted_tool_models", () => {
   const providerRs = readFileSync("src-tauri/src/ai_provider.rs", "utf8");
+  ok(providerRs.includes("list_openai_compat_tool_models("), "OpenAI-compatible providers share list_openai_compat_tool_models");
   ok(providerRs.includes("AiProvider::OpenAi => list_openai_tool_models"), "OpenAI tool support dispatches through list_hosted_tool_models");
   ok(providerRs.includes("AiProvider::Gemini => list_gemini_tool_models"), "Gemini tool support dispatches through list_hosted_tool_models");
+  for (const p of ["DeepSeek", "Qwen", "Kimi", "Glm", "Muse"]) {
+    ok(providerRs.includes(`AiProvider::${p}`), `${p} must dispatch through list_hosted_tool_models`);
+  }
   ok(providerRs.includes("bearer_auth(api_key)"), "OpenAI tool lookup authenticates with Bearer token");
   ok(providerRs.includes('"x-goog-api-key"'), "Gemini tool lookup authenticates with x-goog-api-key");
   ok(providerRs.includes("openai_tool_models_come_from_the_models_list"), "OpenAI tool check has mock HTTP unit tests");
   ok(providerRs.includes("gemini_tool_models_come_from_the_models_list"), "Gemini tool check has mock HTTP unit tests");
+  ok(providerRs.includes("openai_compat_providers_tool_models_dispatch"), "OpenAI-compatible providers have mock HTTP unit tests");
 });
 
 let failed = 0;
