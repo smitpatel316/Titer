@@ -42,9 +42,9 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
     title: "Titer 2.0.35 — MCP settings, Anthropic tools, and accessibility fixes",
     items: [
       "AI Connections settings: in-app chat tools are now grouped into 10 toggles — turn whole tool groups on or off instead of all or nothing.",
-      "AI chat with Anthropic: models reached directly through Anthropic now support tool calls, matching the Ollama and OpenAI paths.",
+      "AI chat with Anthropic: models reached directly through Anthropic now support tool calls, matching the Ollama and OpenRouter paths.",
       "Accessibility: the Frozen Title pane now reports the correct row index to screen readers, so VoiceOver navigation matches the visible table.",
-      "CI: the macOS session-gate test is now correctly skipped off macOS, so release builds no longer fail on headless runners.",
+      "CI: the macOS session-gate test is now correctly skipped on macOS, so release builds no longer fail on headless runners.",
     ],
   },
   {
