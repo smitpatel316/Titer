@@ -5461,6 +5461,17 @@ fn read_method_file(path: &str) -> Result<String, String> {
             e.to_string()
         }
     })?;
+    // Seq 702: a Prism-native .pzm is a binary Prism project, not text —
+    // name it by its container magic, with the way in, instead of a
+    // generic encoding refusal.
+    if crate::is_prism_container(&bytes) {
+        return Err(format!(
+            "“{path}” is a GraphPad Prism method file — Prism and Titer both use the .pzm extension, \
+             but the files aren't interchangeable, and Titer can't apply Prism method files yet. \
+             To bring its contents into Titer, open it in Prism, save the project as a .prism file, \
+             then import that with titer_import_prism."
+        ));
+    }
     let text =
         String::from_utf8(bytes).map_err(|_| format!("“{path}” is not UTF-8 text — a .pzm method file is text."))?;
     Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned())

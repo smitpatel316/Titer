@@ -1062,11 +1062,34 @@ fn oversize_read_error() -> String {
     format!("This file is too large to read — over {MAX_READ_BYTES} bytes. Split it or trim it, then try again.")
 }
 
+/// Seq 702: a Prism-native project container's magic — a Prism 10+
+/// project is a ZIP (the `.prism` reader's format), older Prism binary
+/// files are OLE2 compound files. Titer's own `.pzt`/`.pzm` are JSON
+/// text and never start with either.
+pub(crate) fn is_prism_container(bytes: &[u8]) -> bool {
+    const ZIP_MAGICS: [&[u8]; 3] = [b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"];
+    const OLE2_MAGIC: &[u8] = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1";
+    ZIP_MAGICS.iter().any(|magic| bytes.starts_with(magic)) || bytes.starts_with(OLE2_MAGIC)
+}
+
 fn read_file_text(path: &str, allowed: &[&str], fallback_decode: bool) -> Result<String, String> {
     let canonical = canonical_checked_path(path, allowed)?;
     let bytes = read_capped_bytes(&canonical, path)?;
     if fallback_decode {
         return Ok(decode_data_bytes(bytes));
+    }
+    // Seq 702: a Prism-native `.pzt`/`.pzm` is binary, so it can never
+    // reach the page as text to be explained there. Mark it by content
+    // (the container magic, not the extension alone); the page turns
+    // the marker into the clear message (`prismTemplateReadMessage` in
+    // src/lib/template.ts).
+    let ext = canonical
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if (ext == "pzt" || ext == "pzm") && is_prism_container(&bytes) {
+        return Err(format!("prism-template: {path}"));
     }
     let text = String::from_utf8(bytes).map_err(|_| format!("not UTF-8: {path}"))?;
     Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned())
@@ -3602,6 +3625,35 @@ mod tests {
             .expect_err("non-UTF-8 file should error");
         assert!(!unreadable.starts_with("not found:"), "unreadable file is not missing: {unreadable}");
         assert!(unreadable.contains("UTF-8"), "unreadable file must say it isn't UTF-8: {unreadable}");
+    }
+
+    #[test]
+    fn read_text_marks_a_prism_container_template() {
+        // Seq 702: synthetic Prism-container bytes (ZIP magic + filler;
+        // no Prism-authored .pzt fixture exists yet, seq 701) under a
+        // .pzt/.pzm name are marked for the page's clear message, while
+        // the same bytes as .hlx and a Titer JSON .pzt are untouched.
+        let dir = move_scratch_dir("prism-template");
+        let zip = b"PK\x03\x04\x14\x00\x06\x00\x08\x00".to_vec();
+        for name in ["prism.pzt", "prism.pzm"] {
+            let path = dir.join(name);
+            fs::write(&path, &zip).expect("fixture write");
+            let err = read_text_with_bom(path.to_string_lossy().into_owned(), &["hlx", "pzt", "pzm"])
+                .expect_err("a Prism container must not read as text");
+            assert!(err.starts_with("prism-template:"), "{name} must be marked: {err}");
+        }
+        let hlx = dir.join("prism.hlx");
+        fs::write(&hlx, &zip).expect("fixture write");
+        let err = read_text_with_bom(hlx.to_string_lossy().into_owned(), &["hlx", "pzt", "pzm"])
+            .expect_err("binary .hlx must not read as text");
+        assert!(err.contains("UTF-8"), "a binary .hlx keeps the generic refusal: {err}");
+        let own = dir.join("titer.pzt");
+        fs::write(&own, br#"{"app":"titer","project":{}}"#).expect("fixture write");
+        assert!(
+            read_text_with_bom(own.to_string_lossy().into_owned(), &["hlx", "pzt", "pzm"]).is_ok(),
+            "Titer's own .pzt envelope reads as before"
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 
     // ── B-22/B-45/B-46 ───────────────────────────────────────────────

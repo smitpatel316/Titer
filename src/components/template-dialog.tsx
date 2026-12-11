@@ -9,7 +9,13 @@ import * as React from "react";
 import { Button } from "../ui/controls";
 import { Dialog } from "../ui/dialog";
 import { useProjectStore } from "../store/use-project-store";
-import { TEMPLATE_NAME_MAX, TEMPLATE_TEXT_MAX, type TemplateInfo, type TemplateKind } from "../lib/template";
+import {
+  TEMPLATE_NAME_MAX,
+  TEMPLATE_TEXT_MAX,
+  templateExportWarning,
+  type TemplateInfo,
+  type TemplateKind,
+} from "../lib/template";
 
 const FIELD = "w-full rounded-md bg-control px-2 py-1.5 text-regular outline-none focus:ring-2 focus:ring-accent";
 
@@ -62,7 +68,7 @@ export function TemplateDialog({
       open
       onClose={closeSelector}
       title={`Save As ${label}`}
-      description={`Save this project as a ${label.toLowerCase()} file, with its analyses and graphs, to reuse on new data. The name below is shown when the ${label.toLowerCase()} is opened — it is not the file name; the save panel asks where to put the file.`}
+      description={`Save this project as a ${label.toLowerCase()} file, with its analyses and graphs, to reuse on new data. The name below is shown when the ${label.toLowerCase()} is opened — it is not the file name; the save panel asks where to put the file. ${templateExportWarning(kind)}`}
       footer={
         <Button variant="accent" onClick={save}>
           Save {label}

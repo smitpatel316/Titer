@@ -54,6 +54,116 @@ const textField = (v: unknown, max: number): string | undefined => {
   return text === "" ? undefined : text;
 };
 
+// ── Prism-native .pzt/.pzm detection (seq 702) ──────────────────────────
+// Prism's .pzt/.pzm are native Prism projects opened as templates/methods;
+// Titer's reuse the extensions for a JSON project envelope. Same name,
+// incompatible contents — so opening one of Prism's must say what it is
+// and what to do instead, not "damaged". Detection is by content, never
+// extension alone: a Prism 10+ project is a ZIP (the .prism reader's
+// format, src/lib/prism.ts) and older Prism binary files are OLE2
+// compound files, so either magic at the head is a Prism container.
+// Anything else that isn't a Titer envelope (`app: "titer"`/`"helix"`
+// JSON — even with a broken project inside, which the reader's own
+// errors cover) is foreign too, but only hedged: it may be Prism-made
+// in a container this doesn't know, or simply damaged. No Prism-authored
+// .pzt/.pzm fixture exists yet (seq 701), so the container magics are
+// from the .prism format knowledge in-repo, not a captured template.
+
+/** What a `.pzt`/`.pzm` file's content is, when it isn't Titer's. */
+export type ForeignTemplate = "prism-container" | "not-titer";
+
+const ZIP_MAGICS = [
+  [0x50, 0x4b, 0x03, 0x04], // local file header
+  [0x50, 0x4b, 0x05, 0x06], // empty archive
+  [0x50, 0x4b, 0x07, 0x08], // spanned archive
+];
+const OLE2_MAGIC = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+
+const startsWithMagic = (head: readonly number[], magic: readonly number[]) =>
+  magic.every((byte, i) => head[i] === byte);
+
+/** Classify a `.pzt`/`.pzm` file's content: null when it is a Titer
+ *  envelope (it opens, or fails with the reader's own specific error),
+ *  else what foreign thing it is. Accepts the file's text (the open
+ *  path's shape; a binary file read as text still leads with its ZIP
+ *  signature) or its raw bytes. */
+export function detectForeignTemplate(content: string | Uint8Array): ForeignTemplate | null {
+  let text: string;
+  if (typeof content === "string") {
+    text = content.replace(/^\uFEFF/, "");
+    const head = [...text.slice(0, 8)].map((c) => c.charCodeAt(0));
+    if (ZIP_MAGICS.some((magic) => startsWithMagic(head, magic)) || startsWithMagic(head, OLE2_MAGIC))
+      return "prism-container";
+  } else {
+    const head = [...content.slice(0, 8)];
+    if (ZIP_MAGICS.some((magic) => startsWithMagic(head, magic)) || startsWithMagic(head, OLE2_MAGIC))
+      return "prism-container";
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(content).replace(/^\uFEFF/, "");
+    } catch {
+      return "not-titer";
+    }
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return "not-titer";
+  }
+  if (isObj(parsed) && typeof parsed.app === "string" && ["titer", "helix"].includes(parsed.app.toLowerCase()))
+    return null;
+  return "not-titer";
+}
+
+/** The clear message for a foreign `.pzt`/`.pzm`: what it is, that Titer
+ *  can't open Prism templates/methods yet, and the way in (Prism saves
+ *  it as `.prism`, Titer imports that). `name` is the file's display
+ *  name, extension included — it picks template vs method wording. */
+export function foreignTemplateMessage(name: string, content: string | Uint8Array): string | null {
+  const detection = detectForeignTemplate(content);
+  if (!detection) return null;
+  const method = isMethodPath(name);
+  const noun = method ? "method" : "template";
+  const remedy =
+    `To bring its contents into Titer, open it in Prism, save the project as a .prism file, ` +
+    `then use File ▸ Import Prism File… here.`;
+  if (detection === "prism-container")
+    return (
+      `“${name}” is a GraphPad Prism ${noun} file — Prism and Titer both use the .${method ? "pzm" : "pzt"} ` +
+      `extension, but the files aren't interchangeable, and Titer can't ${method ? "apply Prism method files" : "open Prism templates"} yet. ${remedy}`
+    );
+  return (
+    `“${name}” isn't a Titer ${noun} file — it doesn't hold a Titer project. ` +
+    `If it came from GraphPad Prism, Titer can't ${method ? "apply Prism method files" : "open Prism templates"} yet. ${remedy} ` +
+    `If Titer wrote it, the file may be damaged.`
+  );
+}
+
+/** The shell refuses a binary `.pzt`/`.pzm` at read time — the bytes
+ *  never reach the page as text — marking a Prism container with a
+ *  `prism-template:` prefix (src-tauri/src/main.rs). This turns that
+ *  marker into the same clear message; any other read failure returns
+ *  null and keeps its generic wording. */
+export function prismTemplateReadMessage(err: unknown, name: string): string | null {
+  const message = typeof err === "string" ? err : err instanceof Error ? err.message : "";
+  if (!message.startsWith("prism-template:")) return null;
+  // The marker already proved the container magic; feed the detector
+  // that magic so the wording has one source.
+  return foreignTemplateMessage(name, new Uint8Array(ZIP_MAGICS[0]));
+}
+
+/** The export-side warning (Save As Template/Example/Method): a Titer
+ *  `.pzt`/`.pzm` carries Prism's extension but not its format, so Prism
+ *  can't open it — say so before the file is shared as if it could. */
+export function templateExportWarning(kind: TemplateKind): string {
+  const ext = kind === "method" ? METHOD_FILE_EXTENSION : TEMPLATE_FILE_EXTENSION;
+  const noun = kind === "method" ? "method" : kind;
+  return (
+    `Prism can't open this file: Titer's .${ext} ${noun} files use Prism's extension but not its format, ` +
+    `so share it with Titer users only. To share with Prism, save the project as .prism instead.`
+  );
+}
+
 /** The `template` envelope block, forgivingly: a missing or broken block is
  *  not an error — the file still opens as a project (a `.pzt` without
  *  metadata is an informal template, as in Prism: "you can rename any Prism
