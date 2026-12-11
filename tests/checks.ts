@@ -42142,6 +42142,20 @@ check("bugfix-br-105: a release outranks its own pre-release, and the seen recor
     ["2.0.3", "2.0.2"],
     "an uppercase-V seen record is read, not treated as no record",
   );
+  // Seq 700: the one-step upgrade — seen the previous version, only the
+  // current entry shows. The assertions above are all two-step (or
+  // capped); without this, an off-by-one that re-showed the seen entry
+  // (or hid the new one) on the common every-release path passed.
+  deepStrictEqual(
+    filterWhatsNewEntries(fiveEntries, "2.0.2").map((e) => e.version),
+    ["2.0.3"],
+    "seen the previous version: only the current entry shows",
+  );
+  deepStrictEqual(
+    visibleWhatsNewEntries(WHAT_S_NEW[1]?.version).map((e) => e.version),
+    [WHAT_S_NEW[0]?.version],
+    "one-step upgrade on the real entries: only the current entry shows",
+  );
 });
 
 // BR-108: closing the What's New dialog overwrote titer.whats-new-seen
@@ -61321,6 +61335,42 @@ check("sweep-105 ci-pins-docs: release.yml sets the labelled corpus skip on the 
     ok(
       block.includes('TITER_ALLOW_MISSING_CORPUS: "1"'),
       `release.yml ${job} job never sets TITER_ALLOW_MISSING_CORPUS — the parity leg fails without the corpus`,
+    );
+  }
+});
+
+// Seq 700 (test truthfulness + hygiene): silent-drift traps, pinned
+// together. (1) tests/prism.ts P14 used to log-and-pass when
+// PRISM_TEST_CORPUS_PRISM10 was unset — the same silent green B-36 fixed
+// in parity.ts; it must fail loudly, or take the explicit labelled skip
+// (TITER_ALLOW_MISSING_CORPUS=1, which release.yml already sets) counted
+// as skipped in the summary. (2) The grid-a11y fixtures mocked
+// plugin:app|version as a hardcoded "2.0.31" — derive it from
+// package.json so fixtures cannot drift from the release. (3)
+// AUTO_UPDATE_CHECK_CHANGED_EVENT had a dispatcher and no listener (the
+// launch check reads the preference directly) — removed, not wired.
+// (4) ssh_env_present / decide_gui_session are macOS-or-test only; without
+// cfg attributes every Linux/Windows build warned dead-code.
+check("seq 700: test hygiene — loud corpus skip, derived fixture version, no dead event, cfg-gated session helpers", () => {
+  const prism = readFileSync("tests/prism.ts", "utf8");
+  ok(prism.includes("P14 corpus sweep DID NOT RUN"), "prism.ts P14 skip must be unmissable (DID NOT RUN)");
+  ok(prism.includes("TITER_ALLOW_MISSING_CORPUS"), "prism.ts P14 must honour the explicit labelled skip");
+  ok(!prism.includes("PRISM_TEST_CORPUS_PRISM10 not set, skipped"), "prism.ts must not log-and-pass the P14 skip");
+  ok(/skipped/.test(prism.slice(prism.lastIndexOf("checks passed"))), "prism.ts summary must count skipped checks");
+  for (const fixture of ["tests/ui/grid-a11y-fixture.tsx", "tests/ui/grid-a11y-frozen-fixture.tsx"]) {
+    const src = readFileSync(fixture, "utf8");
+    ok(src.includes('from "../../package.json"'), `${fixture} must derive the mocked app version from package.json`);
+    ok(!/plugin:app\|version"\) return Promise\.resolve\("/.test(src), `${fixture} must not hardcode the mocked app version`);
+  }
+  const prefs = readFileSync("src/lib/preferences.ts", "utf8");
+  ok(!prefs.includes("AUTO_UPDATE_CHECK_CHANGED_EVENT"), "the dead auto-update-check event must stay removed");
+  const gate = readFileSync("src-tauri/src/session_gate.rs", "utf8");
+  for (const fn of ["ssh_env_present", "decide_gui_session"]) {
+    const at = gate.indexOf(`pub fn ${fn}`);
+    ok(at !== -1, `session_gate.rs lost ${fn}`);
+    ok(
+      gate.slice(Math.max(0, at - 200), at).includes('#[cfg(any(target_os = "macos", test))]'),
+      `${fn} must be cfg-gated to macOS-or-test so non-macOS builds do not warn dead-code`,
     );
   }
 });

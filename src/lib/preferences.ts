@@ -257,10 +257,6 @@ export function saveGraphAlerts(on: boolean): void {
 /** The localStorage key for the automatic (launch) update check. */
 export const AUTO_UPDATE_CHECK_KEY = "titer.auto-update-check";
 
-/** The event the Preferences dialog dispatches after changing it, so any
- *  reader re-reads it at once. */
-export const AUTO_UPDATE_CHECK_CHANGED_EVENT = "titer:auto-update-check-changed";
-
 /** Whether Titer checks for updates on its own at launch — true when
  *  nothing (or nothing usable) is stored, so today's behaviour is
  *  unchanged until the user opts out. A manual Check for Updates… is
@@ -273,14 +269,15 @@ export function loadAutoUpdateCheck(): boolean {
   }
 }
 
-/** Persist the preference and tell readers to re-read it. */
+/** Persist the preference. No change event (seq 700): the only reader is
+ *  the launch check, which reads the preference directly
+ *  (src/updates.ts), so a dispatched event had no listener. */
 export function saveAutoUpdateCheck(on: boolean): void {
   try {
     localStorage.setItem(AUTO_UPDATE_CHECK_KEY, on ? "1" : "0");
   } catch {
     // Not kept: the next launch still checks automatically.
   }
-  if (typeof window !== "undefined") window.dispatchEvent(new Event(AUTO_UPDATE_CHECK_CHANGED_EVENT));
 }
 
 // ── New Graph Defaults (L11) ─────────────────────────────────────────────

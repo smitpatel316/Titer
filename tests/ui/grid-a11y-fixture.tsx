@@ -3,6 +3,9 @@
 // 200 stored rows, so keyboard navigation crosses virtualization
 // boundaries (viewport shows ~23 rows).
 import { setTauriInvokeHandler } from "./tauri-internals-mock";
+// Seq 700: derive the mocked app version from package.json so the
+// fixture cannot drift from the release it verifies.
+import { version } from "../../package.json";
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { ProjectProvider, useProjectStore } from "../../src/store/use-project-store";
@@ -12,7 +15,7 @@ import { TableView } from "../../src/views/tables/table-view";
 import "../../src/styles.css";
 
 setTauriInvokeHandler((command: string) => {
-  if (command === "plugin:app|version") return Promise.resolve("2.0.31");
+  if (command === "plugin:app|version") return Promise.resolve(version);
   if (command === "plugin:dialog|message") return Promise.resolve("Ok");
   return Promise.resolve(undefined);
 });
