@@ -71,6 +71,7 @@ import type { ScriptDoc } from "../lib/prism-script";
 import type { ProjectScript } from "./types";
 import { openProjectsOrSay, sayGone } from "../menus";
 import { fileName, fileTitle, moveTargetPath, parentDir, renameTargetPath, sameFilePath, sameFilePathCaseSensitive } from "../lib/paths";
+import { tccImportRecourse, withGuiReadTimeout } from "../lib/tcc-import";
 import { refreshLinkedFromFile } from "../views/tables/linked-data";
 import {
   diskChangedExternally,
@@ -107,6 +108,30 @@ const isPrismFile = (path: string) => {
   const lower = path.toLowerCase();
   return lower.endsWith(".prism") || lower.endsWith(".pzfx") || lower.endsWith(".pzf");
 };
+
+/** A GUI import/merge/method read failed (seq 279): a permission refusal
+ *  or timeout from a macOS TCC-protected folder (Documents, Desktop,
+ *  Downloads) gets the recourse dialog — explain the privacy permission,
+ *  offer Open Privacy Settings (the shell's fixed Files-and-Folders
+ *  pane) or Try Again, which re-runs the whole import — instead of the
+ *  generic alert whose only recourse was moving the file by hand. Every
+ *  other failure keeps its existing wording: the oversize refusal when
+ *  that is what happened, else the caller's `fallback`. */
+async function alertImportReadFailure(
+  title: string,
+  path: string,
+  err: unknown,
+  fallback: string,
+  retry: () => Promise<unknown> | unknown,
+): Promise<void> {
+  const recourse = tccImportRecourse(path, err, native.isMac);
+  if (!recourse) {
+    return native.alert(title, oversizeReadMessage(err, fileName(path)) ?? fallback, "error");
+  }
+  const choice = await native.askTccRecourse(title, recourse.message);
+  if (choice === "settings") native.openLink("macos-privacy-files-and-folders");
+  else if (choice === "retry") await retry();
+}
 
 // ── Run-on-open consent (B-14) ───────────────────────────────────────────
 // A project's saved run-on-open / run-on-close scripts (seq 228) are an
@@ -2739,7 +2764,10 @@ export function useDocument() {
     openedFile.current = true;
     let text: string;
     try {
-      text = await native.readText(path);
+      // Seq 279: bounded like the GUI imports — an unanswered TCC prompt
+      // for a project in Documents/Desktop/Downloads must not leave the
+      // open waiting forever; the recourse below offers Settings/Retry.
+      text = await withGuiReadTimeout(() => native.readText(path), path);
     } catch (err) {
       report();
       // Only a file that is really gone leaves Open Recent (FF-F11): a file
@@ -2771,6 +2799,18 @@ export function useDocument() {
         latest.current.setOpenError(oversize);
         await publishMcpSnapshotNow({ ...latest.current.get(), openError: oversize });
         await native.alert("Couldn't Open Project", `${oversize} It stays in Open Recent.`, "error");
+        return false;
+      }
+      // Seq 279: a TCC permission refusal / timeout from Documents,
+      // Desktop or Downloads — the file stays in Open Recent, and the
+      // recourse offers Privacy Settings or an immediate retry.
+      const recourse = tccImportRecourse(path, err, native.isMac);
+      if (recourse) {
+        latest.current.setOpenError(recourse.message);
+        await publishMcpSnapshotNow({ ...latest.current.get(), openError: recourse.message });
+        const choice = await native.askTccRecourse("Couldn't Open Project", recourse.message);
+        if (choice === "settings") native.openLink("macos-privacy-files-and-folders");
+        else if (choice === "retry") return load(path, untitled, tabId);
         return false;
       }
       latest.current.setOpenError(
@@ -2966,10 +3006,12 @@ export function useDocument() {
     if (path.toLowerCase().endsWith(".prism")) {
       let bytes: Uint8Array;
       try {
-        bytes = await native.readPrismBytes(path);
+        bytes = await withGuiReadTimeout(() => native.readPrismBytes(path), path);
       } catch (err) {
         report();
-        return native.alert("Couldn't Import File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
+        return alertImportReadFailure("Couldn't Import File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+          importPrismFile(path),
+        );
       }
       // A local import starts an untitled local project: the remote handle
       // goes, even if the window held a remote file.
@@ -2979,20 +3021,24 @@ export function useDocument() {
     if (path.toLowerCase().endsWith(".pzf")) {
       let bytes: Uint8Array;
       try {
-        bytes = await native.readPrismBytes(path);
+        bytes = await withGuiReadTimeout(() => native.readPrismBytes(path), path);
       } catch (err) {
         report();
-        return native.alert("Couldn't Import File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
+        return alertImportReadFailure("Couldn't Import File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+          importPrismFile(path),
+        );
       }
       if (await importPzfBytes(bytes, fileTitle(path))) setRemote(null);
       return;
     }
     let text: string;
     try {
-      text = await native.readPrismText(path);
+      text = await withGuiReadTimeout(() => native.readPrismText(path), path);
     } catch (err) {
       report();
-      return native.alert("Couldn't Import File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
+      return alertImportReadFailure("Couldn't Import File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+        importPrismFile(path),
+      );
     }
     if (await importPrismText(text, fileTitle(path))) setRemote(null);
   };
@@ -3155,10 +3201,12 @@ export function useDocument() {
     if (path.toLowerCase().endsWith(".prism")) {
       let bytes: Uint8Array;
       try {
-        bytes = await native.readPrismBytes(path);
-      } catch {
+        bytes = await withGuiReadTimeout(() => native.readPrismBytes(path), path);
+      } catch (err) {
         report();
-        return native.alert("Couldn't Merge File", `“${fileName(path)}” couldn't be read.`, "error");
+        return alertImportReadFailure("Couldn't Merge File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+          mergeProjectFile(path),
+        );
       }
       let converted;
       try {
@@ -3176,10 +3224,12 @@ export function useDocument() {
     if (path.toLowerCase().endsWith(".pzfx")) {
       let text: string;
       try {
-        text = await native.readPrismText(path);
+        text = await withGuiReadTimeout(() => native.readPrismText(path), path);
       } catch (err) {
         report();
-        return native.alert("Couldn't Merge File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
+        return alertImportReadFailure("Couldn't Merge File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+          mergeProjectFile(path),
+        );
       }
       const imported = parsePzfx(text);
       if (imported.tables.length === 0) {
@@ -3194,16 +3244,16 @@ export function useDocument() {
     }
     let text: string;
     try {
-      text = await native.readText(path);
+      text = await withGuiReadTimeout(() => native.readText(path), path);
     } catch (err) {
       report();
       if (isGoneReadError(err)) return sayGone(path);
-      const oversize = oversizeReadMessage(err, fileName(path));
-      if (oversize) return native.alert("Couldn't Merge File", oversize, "error");
-      return native.alert(
+      return alertImportReadFailure(
         "Couldn't Merge File",
+        path,
+        err,
         `“${fileName(path)}” couldn't be read. It may be damaged, or in an encoding Titer can't read.`,
-        "error",
+        () => mergeProjectFile(path),
       );
     }
     let parsed;
@@ -3519,19 +3569,23 @@ export function useDocument() {
     if (path.toLowerCase().endsWith(".xlsx")) {
       let bytes: Uint8Array;
       try {
-        bytes = await native.readDataBytes(path);
+        bytes = await withGuiReadTimeout(() => native.readDataBytes(path), path);
       } catch (err) {
         report();
-        return native.alert("Couldn't Import File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
+        return alertImportReadFailure("Couldn't Import File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+          importDataFile(path),
+        );
       }
       return importDataContent(path, bytes, path);
     }
     let text: string;
     try {
-      text = await native.readDataText(path);
+      text = await withGuiReadTimeout(() => native.readDataText(path), path);
     } catch (err) {
       report();
-      return native.alert("Couldn't Import File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
+      return alertImportReadFailure("Couldn't Import File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+        importDataFile(path),
+      );
     }
     return importDataContent(path, text, path);
   };
@@ -3661,10 +3715,12 @@ export function useDocument() {
   const applyMethodFile = async (path: string): Promise<void> => {
     let text: string;
     try {
-      text = await native.readText(path);
+      text = await withGuiReadTimeout(() => native.readText(path), path);
     } catch (err) {
       logDiagnostic("apply-method", err);
-      return native.alert("Couldn't Apply Method", `“${fileName(path)}” couldn't be read.`, "error");
+      return alertImportReadFailure("Couldn't Apply Method", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+        applyMethodFile(path),
+      );
     }
     await applyMethodText(text, fileTitle(path));
   };
