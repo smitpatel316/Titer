@@ -34,6 +34,10 @@ on:
 
 jobs:
   ui-smoke:
+    # Least-privilege token for the reusable workflow call (every other
+    # job below already declares its own permissions).
+    permissions:
+      contents: read
     uses: ./.github/workflows/ui-smoke.yml
 
   check:
