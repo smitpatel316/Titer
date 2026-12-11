@@ -40,12 +40,12 @@ jobs:
     # B2: least-privilege token — checkout + npm/cargo only, no writes.
     permissions:
       contents: read
-    # 2.0.34 dispatch: macos-latest (macOS 26 pool) would not acquire a
-    # runner in 4 straight attempts ("not acquired by Runner of type
-    # hosted even after multiple attempts", ~15 min each) — pin the
-    # check job to the mature macos-15 pool for this dispatch run only.
-    # Dispatch branch only, never merged.
-    runs-on: macos-15
+    # 2.0.35 dispatch #2: macos-15 would not acquire a runner in 2
+    # straight attempts (tag run 48676472469 + dispatch 48679093701 —
+    # "not acquired by Runner of type hosted", ~15 min each) — try the
+    # macos-14 pool for this dispatch run only. Dispatch branch only,
+    # never merged.
+    runs-on: macos-14
     # Sweep 105 (B-36 wiring): the public-corpus parity sweep fails
     # loudly when PRISM_TEST_CORPUS_PRISM10 is unset, and GitHub
     # runners never have the corpus — take the explicit labelled skip
