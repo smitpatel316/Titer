@@ -73870,6 +73870,41 @@ check("2.0.20 chat tools: the backend contract is pinned in source (cap, exclusi
   ok(session.includes("toolCalls?: AiChatToolCall[]"), "assistant messages must carry their tool calls");
 });
 
+// seq 691: identical tool calls in one round collapse to a single
+// execution (the Dec 10 proof emitted titer_send_feedback 5x and four
+// confirmations timed out), a confirmation timeout / Stop must not be
+// reported to the model as a decline, and the confirm row surfaces the
+// 60 s deadline the backend enforces.
+check("seq 691: duplicate tool calls collapse, timeout is not a decline, confirm deadline is surfaced", async () => {
+  const aiRs = readFileSync("src-tauri/src/ai.rs", "utf8");
+  ok(aiRs.includes("dedupe_key"), "execute_tool_calls must key duplicates by name + arguments");
+  ok(aiRs.includes("was not run again"), "a duplicate must tell the model it was not run again");
+  ok(aiRs.includes("did not respond within"), "a confirm timeout must feed back as a timeout, not a decline");
+  ok(aiRs.includes("stopped the reply before deciding"), "Stop during a confirm must feed back as stopped, not declined");
+  const tools = readFileSync("src-tauri/src/ai_chat_tools.rs", "utf8");
+  ok(tools.includes("ToolConfirmOutcome"), "wait_for_tool_confirm must distinguish approved/declined/timed-out/stopped");
+  ok(aiRs.includes("timeout_secs"), "the confirm event must carry the deadline to the frontend");
+  const panel = readFileSync("src/components/ai-chat-panel.tsx", "utf8");
+  ok(panel.includes("confirmDeadlineAt"), "the confirm row must render the deadline countdown");
+  // Behaviour: the session stamps the deadline from the confirm event
+  // and clears it when the call resolves.
+  const transport = new MockAiTransport();
+  transport.chatBehavior = "never";
+  const session = await connectMock(transport);
+  await session.send("Send feedback");
+  const events = transport.capturedEvents!;
+  events.onToolCall({ id: "call-1", name: "titer_send_feedback", summary: "send feedback" });
+  const before = Date.now();
+  events.onToolConfirm({ id: "call-1", name: "titer_send_feedback", summary: "send feedback", args: "", timeout_secs: 60 });
+  const call = session.getSnapshot().messages[1].toolCalls?.[0];
+  strictEqual(call?.status, "awaiting-confirmation");
+  ok(typeof call?.confirmDeadlineAt === "number", "the awaiting call must carry its confirm deadline");
+  ok(call!.confirmDeadlineAt! >= before + 59_000 && call!.confirmDeadlineAt! <= Date.now() + 60_000,
+    `deadline must be ~60 s out, got ${call?.confirmDeadlineAt}`);
+  events.onToolResult({ id: "call-1", ok: false, summary: "Timed out (60s)" });
+  strictEqual(session.getSnapshot().messages[1].toolCalls?.[0].confirmDeadlineAt, undefined);
+});
+
 // seq 683 (2.0.35): the in-app chat's Tier 3/4 groups need a Settings
 // surface. The backend already had it — `ai_chat_tools_settings` /
 // `ai_chat_tools_set_groups` (chat-tools.json, read live per turn) — but

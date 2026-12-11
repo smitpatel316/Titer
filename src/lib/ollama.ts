@@ -57,6 +57,10 @@ export interface AiChatToolCall {
   summary: string;
   status: "running" | "awaiting-confirmation" | "done" | "error";
   resultSummary?: string;
+  /** Epoch ms by which a gated call must be answered or it is not
+   *  run (seq 691). Set while "awaiting-confirmation", cleared when
+   *  the call resolves; the confirm row counts it down. */
+  confirmDeadlineAt?: number;
 }
 
 /** The tool events a chat turn emits, alongside text chunks. */
@@ -77,6 +81,10 @@ export interface AiChatToolConfirmEvent {
   name: string;
   summary: string;
   args: string;
+  /** Seconds to answer before the call is not run (backend-enforced,
+   *  seq 691). Optional so older transports/mocks still type-check;
+   *  the session falls back to the backend's 60 s. */
+  timeout_secs?: number;
 }
 
 export type OllamaVerification =

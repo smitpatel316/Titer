@@ -42,7 +42,10 @@ pub const CHAT_TOOL_LOOP_CAP: usize = 5;
 /// the model — a full table dump must never blow up the context.
 pub const CHAT_TOOL_RESULT_TRUNCATE_CHARS: usize = 8000;
 
-/// A gated call the user never answers counts as declined after this long.
+/// A gated call the user never answers is not run after this long. A
+/// timeout is not a decline (seq 691): the model is told the user did
+/// not respond, so it never reports "you declined" for a call nobody
+/// saw. The confirm row shows this deadline counting down.
 pub const CHAT_TOOL_CONFIRM_TIMEOUT_SECS: u64 = 60;
 
 /// The three analysis-run tools: in the default set, but every call is
@@ -321,6 +324,50 @@ pub fn truncate_tool_result(text: &str) -> String {
     }
 }
 
+/// Identity of a tool call within one round, for duplicate collapse
+/// (seq 691): the tool name plus its arguments with object keys sorted
+/// recursively, so two emissions of the same call key alike even if a
+/// provider serialises the argument object in a different key order.
+/// Distinct call ids with identical name + arguments are one logical
+/// call — the Dec 10 proof emitted `titer_send_feedback` five times
+/// and each copy asked (and timed out) separately.
+pub fn tool_call_dedupe_key(name: &str, args: &serde_json::Value) -> String {
+    fn canonical(value: &serde_json::Value, out: &mut String) {
+        match value {
+            serde_json::Value::Object(map) => {
+                let mut keys: Vec<&String> = map.keys().collect();
+                keys.sort();
+                out.push('{');
+                for (i, key) in keys.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    out.push_str(&serde_json::to_string(key).unwrap_or_default());
+                    out.push(':');
+                    canonical(&map[*key], out);
+                }
+                out.push('}');
+            }
+            serde_json::Value::Array(items) => {
+                out.push('[');
+                for (i, item) in items.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    canonical(item, out);
+                }
+                out.push(']');
+            }
+            other => out.push_str(&other.to_string()),
+        }
+    }
+    let mut key = String::with_capacity(name.len() + 64);
+    key.push_str(name);
+    key.push('\u{0}');
+    canonical(args, &mut key);
+    key
+}
+
 /// The text of a tool result: its text blocks joined, falling back to
 /// the structured content when a tool returns no text.
 fn tool_result_text(result: &rmcp::model::CallToolResult) -> String {
@@ -428,14 +475,41 @@ impl Drop for ConfirmGuard {
     }
 }
 
-/// Ask the frontend for a gated call's decision and wait for it: true
-/// means Run, false means Cancel. Unanswered after the timeout, or Stop
-/// pressed while waiting, counts as declined.
+/// How a gated call's confirmation wait ended (seq 691). Only
+/// `Declined` is the user saying no: a timeout means nobody answered
+/// and Stop means the reply was abandoned, and the model must be told
+/// which — collapsing all three into "declined" made it report "you
+/// declined to share" after a call the user had approved once and
+/// never saw again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolConfirmOutcome {
+    Approved,
+    Declined,
+    TimedOut,
+    Stopped,
+}
+
+/// Ask the frontend for a gated call's decision and wait for it.
 pub async fn wait_for_tool_confirm(
     request_id: &str,
     tool_call_id: &str,
     cancel: &CancellationToken,
-) -> bool {
+) -> ToolConfirmOutcome {
+    wait_for_tool_confirm_with_timeout(
+        request_id,
+        tool_call_id,
+        cancel,
+        Duration::from_secs(CHAT_TOOL_CONFIRM_TIMEOUT_SECS),
+    )
+    .await
+}
+
+async fn wait_for_tool_confirm_with_timeout(
+    request_id: &str,
+    tool_call_id: &str,
+    cancel: &CancellationToken,
+    timeout: Duration,
+) -> ToolConfirmOutcome {
     let (tx, rx) = oneshot::channel();
     let key = (request_id.to_string(), tool_call_id.to_string());
     if let Ok(mut confirmations) = tool_confirmations().lock() {
@@ -447,9 +521,15 @@ pub async fn wait_for_tool_confirm(
     let _guard = ConfirmGuard { key };
     tokio::select! {
         biased;
-        _ = cancel.cancelled() => false,
-        result = tokio::time::timeout(Duration::from_secs(CHAT_TOOL_CONFIRM_TIMEOUT_SECS), rx) => {
-            result.ok().and_then(|r| r.ok()).unwrap_or(false)
+        _ = cancel.cancelled() => ToolConfirmOutcome::Stopped,
+        result = tokio::time::timeout(timeout, rx) => {
+            match result {
+                Ok(Ok(true)) => ToolConfirmOutcome::Approved,
+                // An explicit Cancel, or the sender dropped without an
+                // answer: the wait was answered "no" either way.
+                Ok(_) => ToolConfirmOutcome::Declined,
+                Err(_) => ToolConfirmOutcome::TimedOut,
+            }
         }
     }
 }
@@ -853,7 +933,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(pending_confirmations(), 1);
         resolve_tool_confirm(request_id, call_id, true);
-        assert!(waiter.await.expect("waiter joins"));
+        assert_eq!(waiter.await.expect("waiter joins"), ToolConfirmOutcome::Approved);
         assert_eq!(pending_confirmations(), 0);
         // A second answer for the same call is a no-op, not a panic.
         resolve_tool_confirm(request_id, call_id, false);
@@ -861,14 +941,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tool_confirmation_times_out_as_declined_and_cleans_up() {
+    async fn tool_confirmation_times_out_as_timed_out_not_declined_and_cleans_up() {
         let _lock = CONFIRM_TEST_LOCK.lock().await;
-        // A 60 s timeout cannot be waited out in a test: prove the
-        // guard instead — dropping the waiter removes the entry, so a
-        // Stop-abandoned wait never lingers for a late answer.
+        // Seq 691: an unanswered confirm is TimedOut, never Declined —
+        // the model must not report a decline nobody made. The 60 s
+        // production wait is shortened here via the timeout parameter.
+        let cancel = CancellationToken::new();
+        let waiter = tokio::spawn(async move {
+            wait_for_tool_confirm_with_timeout("req-2", "call-2", &cancel, Duration::from_millis(50)).await
+        });
+        assert_eq!(waiter.await.expect("waiter joins"), ToolConfirmOutcome::TimedOut);
+        assert_eq!(pending_confirmations(), 0, "the timed-out wait must not linger");
+        // A late answer after the timeout is a no-op.
+        resolve_tool_confirm("req-2", "call-2", true);
+        assert_eq!(pending_confirmations(), 0);
+        // Dropping a waiter (task abandoned) also removes the entry.
         let cancel = CancellationToken::new();
         let waiter =
-            tokio::spawn(async move { wait_for_tool_confirm("req-2", "call-2", &cancel).await });
+            tokio::spawn(async move { wait_for_tool_confirm("req-2b", "call-2b", &cancel).await });
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(pending_confirmations(), 1);
         waiter.abort();
@@ -878,15 +968,67 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tool_confirmation_stop_cancels_the_wait_as_declined() {
+    async fn tool_confirmation_explicit_cancel_is_declined() {
+        let _lock = CONFIRM_TEST_LOCK.lock().await;
+        let cancel = CancellationToken::new();
+        let waiter = tokio::spawn(async move { wait_for_tool_confirm("req-4", "call-4", &cancel).await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        resolve_tool_confirm("req-4", "call-4", false);
+        assert_eq!(waiter.await.expect("waiter joins"), ToolConfirmOutcome::Declined);
+        assert_eq!(pending_confirmations(), 0);
+    }
+
+    #[tokio::test]
+    async fn tool_confirmation_stop_cancels_the_wait_as_stopped_not_declined() {
         let _lock = CONFIRM_TEST_LOCK.lock().await;
         let cancel = CancellationToken::new();
         let canceller = cancel.clone();
         let waiter = tokio::spawn(async move { wait_for_tool_confirm("req-3", "call-3", &canceller).await });
         tokio::time::sleep(Duration::from_millis(100)).await;
         cancel.cancel();
-        assert!(!waiter.await.expect("waiter joins"), "Stop must decline the wait");
+        assert_eq!(
+            waiter.await.expect("waiter joins"),
+            ToolConfirmOutcome::Stopped,
+            "Stop must end the wait as stopped, not declined"
+        );
         assert_eq!(pending_confirmations(), 0);
+    }
+
+    #[test]
+    fn tool_call_dedupe_key_collapses_identical_calls_only() {
+        // Seq 691: five emissions of the same call (distinct call ids,
+        // same name + arguments) are one logical call. Key order in
+        // the arguments object must not matter; different arguments,
+        // different tools, and different array order must.
+        let a = tool_call_dedupe_key(
+            "titer_send_feedback",
+            &serde_json::json!({ "summary": "hi", "detail": { "x": 1, "y": [1, 2] } }),
+        );
+        let b = tool_call_dedupe_key(
+            "titer_send_feedback",
+            &serde_json::json!({ "detail": { "y": [1, 2], "x": 1 }, "summary": "hi" }),
+        );
+        assert_eq!(a, b, "same name + arguments collapse regardless of key order");
+        let other_args = tool_call_dedupe_key(
+            "titer_send_feedback",
+            &serde_json::json!({ "summary": "different", "detail": { "x": 1, "y": [1, 2] } }),
+        );
+        assert_ne!(a, other_args, "different arguments are a different call");
+        let other_tool = tool_call_dedupe_key(
+            "titer_list_tables",
+            &serde_json::json!({ "summary": "hi", "detail": { "x": 1, "y": [1, 2] } }),
+        );
+        assert_ne!(a, other_tool, "a different tool is a different call");
+        let reordered_array = tool_call_dedupe_key(
+            "titer_send_feedback",
+            &serde_json::json!({ "summary": "hi", "detail": { "x": 1, "y": [2, 1] } }),
+        );
+        assert_ne!(a, reordered_array, "array order is significant");
+        assert_eq!(
+            tool_call_dedupe_key("titer_list_tables", &serde_json::json!({})),
+            tool_call_dedupe_key("titer_list_tables", &serde_json::json!({})),
+            "argument-free duplicates collapse too"
+        );
     }
 
     #[test]
