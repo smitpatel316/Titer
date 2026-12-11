@@ -55822,6 +55822,19 @@ check("export B-65: XLSX numeric cells are numbers, not inlineStr text", async (
   ]);
 });
 
+check("export: XLSX sheet name cannot break out of its workbook.xml attribute", async () => {
+  const bytes = await tableToXlsx(
+    { columns: ["Title"], rows: [["r1"]] },
+    `Quote "and" <angle> & amp`,
+  );
+  const zip = await JSZip.loadAsync(bytes);
+  const workbookXml = await zip.file("xl/workbook.xml")!.async("string");
+  ok(
+    workbookXml.includes(`name="Quote &quot;and&quot; &lt;angle&gt; &amp; amp"`),
+    `sheet name must be attribute-escaped in workbook.xml: ${workbookXml}`,
+  );
+});
+
 // F7 (B-65 follow-up): with a comma decimal separator, "1,234" is a
 // thousands group, not the fraction 1.234 — the import side reads it as
 // 1234, so the export must not write it as the number 1.234 either. A
