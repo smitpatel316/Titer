@@ -734,7 +734,10 @@ export function Grid({
       const isFind = cmd.startsWith("find");
       if (editing && !isFind) return;
       if (isFind) finishEdit(false);
-      if (cmd === "find") query === null ? openFind() : closeFind();
+      if (cmd === "find") {
+        if (query === null) openFind();
+        else closeFind();
+      }
       else if (cmd === "find-next") findStep(1);
       else if (cmd === "find-previous") findStep(-1);
       else if (cmd === "select-all") setSel({ anchor: { r: 0, c: 0 }, focus: { r: lastRow, c: lastCol } });

@@ -586,3 +586,105 @@ export function recommendTests(a: GuidanceAnswers): GuidanceRecommendation[] {
     },
   ];
 }
+
+const QUESTION_BY_ID: Record<string, GuidanceQuestion> = Object.fromEntries(
+  GUIDANCE_QUESTIONS.map((q) => [q.id, q]),
+);
+
+const questionWithOptions = (
+  id: string,
+  allowedValues?: ReadonlyArray<string | number | boolean>,
+): GuidanceQuestion => {
+  const base = QUESTION_BY_ID[id];
+  if (!allowedValues) return base;
+  return { ...base, options: base.options.filter((o) => allowedValues.includes(o.value)) };
+};
+
+/** Ordered question IDs relevant to the user's current branch. */
+export function visibleGuidanceQuestions(answers: Partial<GuidanceAnswers>): GuidanceQuestion[] {
+  const out: GuidanceQuestion[] = [questionWithOptions("goal")];
+  const { goal } = answers;
+  if (!goal) return out;
+
+  if (goal === "compare") {
+    out.push(questionWithOptions("outcome"));
+    const outcome = answers.outcome ?? "continuous";
+    if (outcome === "continuous") {
+      out.push(questionWithOptions("groups"));
+      const groups = answers.groups ?? 2;
+      if (groups === 2) {
+        out.push(questionWithOptions("methodComparison"));
+        if (!answers.methodComparison) {
+          out.push(questionWithOptions("design", ["independent", "paired"]));
+          out.push(questionWithOptions("distribution"));
+        }
+      } else if (groups === "many") {
+        out.push(questionWithOptions("factors"));
+        out.push(questionWithOptions("design", ["independent", "repeated"]));
+        out.push(questionWithOptions("distribution"));
+      } else {
+        out.push(questionWithOptions("distribution"));
+      }
+    } else if (outcome === "categorical") {
+      out.push(questionWithOptions("groups"));
+      const groups = answers.groups ?? 2;
+      if (groups === 1) {
+        out.push(questionWithOptions("categories"));
+      } else if (groups === 2) {
+        out.push(questionWithOptions("design", ["independent", "paired"]));
+      }
+    } else if (outcome === "count") {
+      out.push(questionWithOptions("groups"));
+    }
+    return out;
+  }
+
+  if (goal === "associate") {
+    out.push(questionWithOptions("methodComparison"));
+    if (!answers.methodComparison) {
+      out.push(questionWithOptions("binaryOutcome"));
+    }
+    return out;
+  }
+
+  if (goal === "predict") {
+    out.push(questionWithOptions("outcome"));
+    const outcome = answers.outcome ?? "continuous";
+    if (outcome === "categorical") {
+      out.push(questionWithOptions("binaryOutcome"));
+      if (answers.binaryOutcome !== false) {
+        out.push(questionWithOptions("predictors"));
+      }
+    } else if (outcome === "continuous") {
+      out.push(questionWithOptions("predictors"));
+      out.push(questionWithOptions("distribution"));
+    } else if (outcome === "count") {
+      out.push(questionWithOptions("predictors"));
+    }
+    return out;
+  }
+
+  if (goal === "distribution") {
+    out.push(questionWithOptions("groups", [1, 2]));
+    return out;
+  }
+
+  if (goal === "curve") {
+    out.push(questionWithOptions("curveKind"));
+    return out;
+  }
+
+  return out;
+}
+
+/** Drop answers belonging to questions that are no longer visible in the active branch. */
+export function pruneGuidanceAnswers(next: Partial<GuidanceAnswers>): Partial<GuidanceAnswers> {
+  const visible = new Set(visibleGuidanceQuestions(next).map((q) => q.id));
+  const out: Partial<GuidanceAnswers> = {};
+  for (const [key, value] of Object.entries(next) as [keyof GuidanceAnswers, unknown][]) {
+    if (visible.has(key) && value !== undefined) {
+      (out as Record<string, unknown>)[key] = value;
+    }
+  }
+  return out;
+}

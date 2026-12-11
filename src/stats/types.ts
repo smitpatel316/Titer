@@ -389,7 +389,7 @@ export const POSTHOC_TARGETS = ["groups", "rows", "cells", "group-means", "row-m
  *  each against a control (Dunnett) or every pair without equal SDs (Games-Howell); or the
  *  FDR approach instead of a family-wise correction (raw P values, Benjamini-Hochberg /
  *  Benjamini-Krieger-Yekutieli / Benjamini-Yekutieli adjusted, discoveries at Q%). */
-const TWO_WAY_POSTHOCS = [...POSTHOCS, "dunnett", "games-howell", "fdr"] as const;
+export const TWO_WAY_POSTHOCS = [...POSTHOCS, "dunnett", "games-howell", "fdr"] as const;
 /** The terms a three-way ANOVA's post-hoc can follow up (one term only). */
 export const THREE_WAY_TERMS = ["A", "B", "C", "A:B", "A:C", "B:C", "A:B:C"] as const;
 /** A three-way ANOVA's comparisons: the full FWER suite (Tukey, Bonferroni,

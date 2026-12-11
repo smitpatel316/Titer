@@ -791,6 +791,17 @@ export function useAppMenu(doc: DocumentActions) {
             action: () => latest.current.store.openSelector({ kind: "sample-size-power" }),
           },
           {
+            text: "Which test should I run?…",
+            action: () => {
+              const s = latest.current.store;
+              const candidateId = s.activeNode?.type === "table" ? s.activeNode.id : s.activeNode?.parentId ?? undefined;
+              s.openSelector({
+                kind: "test-advisor",
+                tableId: candidateId && s.nodes[candidateId]?.type === "table" ? candidateId : undefined,
+              });
+            },
+          },
+          {
             // Wand (plan 37): analyze + graph this table like another table.
             text: "Use Wand…",
             enabled: hasTable && wandAvailable,

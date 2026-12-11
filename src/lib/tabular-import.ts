@@ -744,7 +744,7 @@ export function rowsToTable(rows: string[][], source: string, header?: boolean, 
   // A trailing unit in parens/brackets is not part of the name ("Time (s)"
   // is a time column; "Time" on its own is too).
   const firstHeaderBase = firstHeader
-    .replace(/\s*[\(\[].*?[\)\]]\s*$/, "")
+    .replace(/\s*[([].*?[\])]\s*$/, "")
     .trim()
     .toLowerCase();
   const isXHeader = firstHeader.toLowerCase() === "x";

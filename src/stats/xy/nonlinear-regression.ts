@@ -1953,7 +1953,7 @@ async function runGlobalNonlinear(
   // constrained fit, then left out of the stacked fit — the singles below
   // and the global fit both run on the kept points. A global fit refuses
   // weighting, so the detection spec carries fixed/bounds only.
-  let routOutliers: CurveOutlier[] = [];
+  const routOutliers: CurveOutlier[] = [];
   if (rout) {
     let effSpec: ModelSpec;
     try {
@@ -2048,7 +2048,7 @@ async function runGlobalNonlinear(
       // them to this series' display terms before evaluating.
       const perSeries: RegressionCoefficient[] = [];
       for (const c of coefficients) {
-        const m = c.term.match(/^([^\[]+)\[(.*)\]$/);
+        const m = c.term.match(/^([^[]+)\[(.*)\]$/);
         if (m) {
           if (m[2] === series.name)
             perSeries.push({ ...c, term: termLabel(termOfVar.get(m[1]) ?? m[1]) });
@@ -2175,7 +2175,7 @@ async function runGlobalNonlinear(
   // Rename the coefficients to display terms: shared plain, per-series as
   // "Top (Treated)".
   const coefficients = result.coefficients.map((c) => {
-    const m = c.term.match(/^([^\[]+)\[(.*)\]$/);
+    const m = c.term.match(/^([^[]+)\[(.*)\]$/);
     if (m) return { ...c, term: `${termLabel(termOfVar.get(m[1]) ?? m[1])} (${m[2]})` };
     return { ...c, term: termLabel(termOfVar.get(c.term) ?? c.term) };
   });
@@ -2797,7 +2797,7 @@ export async function runNonlinearRegression(
       hessianCondition?: number;
     }[] = [];
     const multiYCols: Column[] = [];
-    let routOutliers: CurveOutlier[] = [];
+    const routOutliers: CurveOutlier[] = [];
     let anyRetried = false;
     let retryMethod: string | undefined;
     let multiRangeExcluded = 0;
@@ -3019,7 +3019,7 @@ export async function runNonlinearRegression(
   // the effective spec rebuilt on them. Seq 200: the pre-ROUT prep is the
   // cleaned-data table's row source.
   const firstPreRout = first;
-  let routOutliers: CurveOutlier[] = [];
+  const routOutliers: CurveOutlier[] = [];
   if (useRout) {
     const problem = spec.fitProblem?.(first.xs, first.ys, fitOpts);
     if (problem) return { error: problem };

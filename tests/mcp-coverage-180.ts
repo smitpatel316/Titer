@@ -79,6 +79,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readRustMcpSource } from "./rust-source";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel: string): string => readFileSync(join(REPO, rel), "utf8");
@@ -99,7 +100,7 @@ const readDirRecursive = (rel: string): string => {
 };
 
 // ── Sources (read once) ──────────────────────────────────────────────────
-const mcpRs = read("src-tauri/src/mcp.rs");
+const mcpRs = readRustMcpSource(REPO);
 const statsTypes = read("src/stats/types.ts");
 const storeTypes = read("src/store/types.ts");
 const analysesIndex = read("src/views/analyses/index.ts");

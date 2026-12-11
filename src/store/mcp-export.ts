@@ -296,6 +296,7 @@ export const EXPORT_EXTENSION: Record<ExportFormat, string> = {
  *  keep the two in step.) */
 export function sanitizeFileStem(name: string, fallback: string): string {
   const stem = name
+    // eslint-disable-next-line no-control-regex -- intentional ASCII control-character sanitizer
     .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, "-")
     .replace(/\s+/g, " ")
     .trim()
@@ -346,7 +347,7 @@ export function graphDrawSize(
     return checkedSize(width, height);
   }
   let width = widthIn !== undefined ? Math.round(widthIn * PX_PER_INCH) : saved.width;
-  let height = heightIn !== undefined ? Math.round(heightIn * PX_PER_INCH) : saved.height;
+  const height = heightIn !== undefined ? Math.round(heightIn * PX_PER_INCH) : saved.height;
   if (heightIn !== undefined && widthIn === undefined) width = Math.round((height * saved.width) / saved.height);
   return checkedSize(width, height);
 }
@@ -1773,7 +1774,7 @@ export function colLetter(n: number): string {
 /** A sheet name Excel accepts: the table name without `[]:*?/\`,
  *  at most 31 characters. */
 export function sheetName(name: string): string {
-  const clean = name.replace(/[\[\]:*?/\\]/g, "").trim();
+  const clean = name.replace(/[[\]:*?/\\]/g, "").trim();
   return clean ? clean.slice(0, 31) : "Table";
 }
 

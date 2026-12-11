@@ -130,7 +130,7 @@ pub struct FcsImportSummary {
 
 /// A parsed FCS file, columns extracted and ready to load into the store.
 #[derive(Debug)]
-struct ReadFcsSample {
+pub(crate) struct ReadFcsSample {
     version: String,
     /// The 0-based `$NEXTDATA` dataset index these columns came from.
     dataset: usize,
@@ -1139,7 +1139,7 @@ pub fn import_fcs_file(
 /// import summary. Split out of `import_fcs_file` so the async command
 /// can parse on the blocking pool and insert afterwards — the insert
 /// itself does no I/O, just a lock + memcpys.
-fn import_fcs_sample(
+pub(crate) fn import_fcs_sample(
     sample: ReadFcsSample,
     path: &str,
     sample_id: Option<String>,

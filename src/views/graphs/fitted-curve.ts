@@ -260,11 +260,6 @@ export function evaluate(
         c("B0") + c("B1") * xc + c("B2") * xc ** 2 + c("B3") * xc ** 3 + c("B4") * xc ** 4 + c("B5") * xc ** 5 +
         c("B6") * xc ** 6
       );
-    case "sextic":
-      // B6 §Polynomial #11: one degree higher again.
-      return (
-        c("B0") + c("B1") * x + c("B2") * x ** 2 + c("B3") * x ** 3 + c("B4") * x ** 4 + c("B5") * x ** 5 + c("B6") * x ** 6
-      );
     case "centered-first":
     case "centered-second":
     case "centered-third":

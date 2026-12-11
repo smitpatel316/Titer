@@ -1,0 +1,569 @@
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use std::{
+    ffi::OsStr,
+    fs,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+};
+use tauri::ipc::{InvokeBody, Request};
+
+// ── Files ────────────────────────────────────────────────────────────────
+
+/// Only the file types Titer actually reads or writes, so even a compromised
+/// page can't touch anything else on disk.
+pub(crate) fn check_extension(path: &str, allowed: &[&str]) -> Result<(), String> {
+    let ext = Path::new(path).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    match ext {
+        Some(ext) if allowed.contains(&ext.as_str()) => Ok(()),
+        _ => Err(format!("Titer can't access {path}")),
+    }
+}
+
+
+/// A file's text, with a leading UTF-8 BOM stripped (FF-F11): a BOM `.hlx`
+/// used to fail JSON parsing as "damaged", and a non-UTF-8 file used to fail
+/// `read_to_string` with the same bare I/O error as a missing file — so the
+/// page misreported it as "gone" and dropped it from Open Recent. The error
+/// says what went wrong instead: a missing file is "not found:", a file that
+/// exists but isn't UTF-8 is "not UTF-8:" — the page tells them apart by the
+/// prefix, and only a missing file leaves Open Recent.
+//
+// Sync helper: the `read_text` / `read_prism_text` commands below run it on
+// a blocking-pool thread (seq 248), so the tests call this directly.
+/// B-46: the canonical path for a read command, with the extension
+/// allowlist checked on the GIVEN path and on the canonical
+/// (symlink-resolved) target — a `.csv` link to a differently-extensioned
+/// file must not slip past the allowlist just because its link name
+/// looks right (mirrors `check_openable_file`). A missing file with a
+/// good extension is "not found: <path>" (the page tells it apart from
+/// a refusal); a missing file with a bad extension is the refusal, as
+/// before.
+pub(crate) fn canonical_checked_path(path: &str, allowed: &[&str]) -> Result<PathBuf, String> {
+    match fs::canonicalize(path) {
+        Ok(canonical) => {
+            check_extension(path, allowed)?;
+            check_extension(&canonical.to_string_lossy(), allowed)?;
+            Ok(canonical)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            check_extension(path, allowed)?;
+            Err(format!("not found: {path}"))
+        }
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Decode UTF-16LE/BE bytes (a BOM marks the byte order; without one,
+/// the second byte of each pair being NUL for printable ASCII is the
+/// usual Excel/instrument shape, so LE is tried when the odd bytes are
+/// mostly NUL). Unpaired surrogates become U+FFFD.
+pub(crate) fn decode_utf16_fallback(bytes: &[u8]) -> String {
+    let (body, little_endian) = if bytes.starts_with(&[0xff, 0xfe]) {
+        (&bytes[2..], true)
+    } else if bytes.starts_with(&[0xfe, 0xff]) {
+        (&bytes[2..], false)
+    } else if bytes.len() >= 2 && bytes.len().is_multiple_of(2) {
+        let odd_nuls = bytes[1..].iter().step_by(2).filter(|b| **b == 0).count();
+        let even_nuls = bytes[..].iter().step_by(2).filter(|b| **b == 0).count();
+        // No BOM: LE when the high bytes are the NULs, BE when the low
+        // bytes are. Anything else is not confidently UTF-16.
+        let pairs = bytes.len() / 2;
+        if odd_nuls * 2 > pairs && even_nuls == 0 {
+            (bytes, true)
+        } else if even_nuls * 2 > pairs && odd_nuls == 0 {
+            (bytes, false)
+        } else {
+            (bytes, true)
+        }
+    } else {
+        (bytes, true)
+    };
+    let units: Vec<u16> = body
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| if little_endian { u16::from_le_bytes([pair[0], pair[1]]) } else { u16::from_be_bytes([pair[0], pair[1]]) })
+        .collect();
+    char::decode_utf16(units).map(|r| r.unwrap_or(char::REPLACEMENT_CHARACTER)).collect()
+}
+
+/// B-22: decode data-file bytes — strict UTF-8 first (UTF-8 BOM
+/// stripped), then UTF-16LE/BE (BOM or the no-BOM Excel shape), then
+/// windows-1252 (the single-byte encoding Excel/instruments write for
+/// µ, é, °…; the same fallback `src/lib/pzf.ts` uses). Bytes that are
+/// UTF-8 never reach the fallbacks, so valid UTF-8 is unaffected.
+pub(crate) fn decode_data_bytes(bytes: Vec<u8>) -> String {
+    let bytes = match String::from_utf8(bytes) {
+        Ok(text) => return text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned(),
+        Err(err) => err.into_bytes(),
+    };
+    if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) || looks_like_utf16(&bytes) {
+        return decode_utf16_fallback(&bytes);
+    }
+    bytes.iter().map(|&b| windows_1252_char(b)).collect()
+}
+
+/// Whether BOM-less bytes have the UTF-16 shape (even length, NUL high
+/// bytes on one side of most pairs, printable lows on the other).
+/// Sweep 105: the majority rule, matching `decode_utf16_fallback`'s own
+/// no-BOM test — the old all-pairs strictness contradicted the decoder,
+/// so its majority branch was unreachable and BOM-less UTF-16 with any
+/// character above U+00FF (e.g. €, high byte 0x20) fell through to
+/// windows-1252 as garbage with embedded NULs.
+pub(crate) fn looks_like_utf16(bytes: &[u8]) -> bool {
+    if bytes.len() < 4 || !bytes.len().is_multiple_of(2) {
+        return false;
+    }
+    let pairs = bytes.len() / 2;
+    let odd_nuls = bytes[1..].iter().step_by(2).filter(|b| **b == 0).count();
+    let even_nuls = bytes.iter().step_by(2).filter(|b| **b == 0).count();
+    (odd_nuls * 2 > pairs && even_nuls == 0) || (even_nuls * 2 > pairs && odd_nuls == 0)
+}
+
+/// One windows-1252 byte as a char: ASCII and Latin-1 identity, with
+/// the 0x80–0x9F range mapped to its punctuation/printable code points
+/// (the five undefined slots map to the C1 controls, as browsers do).
+pub(crate) fn windows_1252_char(byte: u8) -> char {
+    const HIGH: [char; 32] = [
+        '\u{20ac}', '\u{0081}', '\u{201a}', '\u{0192}', '\u{201e}', '\u{2026}', '\u{2020}', '\u{2021}',
+        '\u{02c6}', '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{008d}', '\u{017d}', '\u{008f}',
+        '\u{0090}', '\u{2018}', '\u{2019}', '\u{201c}', '\u{201d}', '\u{2022}', '\u{2013}', '\u{2014}',
+        '\u{02dc}', '\u{2122}', '\u{0161}', '\u{203a}', '\u{0153}', '\u{009d}', '\u{017e}', '\u{0178}',
+    ];
+    if (0x80..0xa0).contains(&byte) {
+        HIGH[(byte - 0x80) as usize]
+    } else {
+        byte as char
+    }
+}
+
+pub(crate) fn read_text_with_bom(path: String, allowed: &[&str]) -> Result<String, String> {
+    read_file_text(&path, allowed, false)
+}
+
+/// A data file's text (B-22): like `read_text_with_bom`, but a
+/// non-UTF-8 data file (windows-1252, UTF-16) is decoded instead of
+/// refused — project/Prism files keep the strict UTF-8 rule above.
+pub(crate) fn read_data_text_with_bom(path: String, allowed: &[&str]) -> Result<String, String> {
+    read_file_text(&path, allowed, true)
+}
+
+/// B-61 (F2): the read-stage cap — the same 64 MiB as `MAX_IMPORT_CHARS`
+/// in `src/lib/tabular-import.ts`. That cap sits in the JS parser, after
+/// the bytes are already in memory; the shell refuses oversized files
+/// BEFORE allocating, so a multi-GB file is a clean error, not an OOM at
+/// `fs::read`. Bytes, not chars: a 64 MiB byte file decodes to at most
+/// 64 M chars, so nothing the JS parser would accept is refused here.
+pub(crate) const MAX_READ_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Read a file's bytes, refusing anything over `MAX_READ_BYTES` before
+/// allocating for it (B-61/F2). The length comes from the file's metadata,
+/// so a multi-GB file is refused at `stat`; the read itself is also
+/// bounded with `take`, so a file that grows between the stat and the
+/// read can't OOM the shell either. The error mirrors the JS import cap's
+/// wording (`MAX_IMPORT_CHARS` in `src/lib/tabular-import.ts`), so the
+/// page reports an oversized file instead of the app dying. A missing
+/// file stays "not found: <path>" (the page tells it apart from a
+/// refusal — see `isGoneReadError` in `src/store/use-document.ts`).
+pub(crate) fn read_capped_bytes(canonical: &Path, display: &str) -> Result<Vec<u8>, String> {
+    use std::io::Read as _; // `take` below
+    let file = fs::File::open(canonical).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            format!("not found: {display}")
+        } else {
+            e.to_string()
+        }
+    })?;
+    let len = file.metadata().map_err(|e| e.to_string())?.len();
+    if len > MAX_READ_BYTES {
+        return Err(oversize_read_error());
+    }
+    // Bound the read itself: a file that grows after the stat above
+    // still can't make this allocate past the cap (+1, to detect it).
+    let mut capped = file.take(MAX_READ_BYTES + 1);
+    let mut bytes = Vec::with_capacity(len as usize);
+    std::io::Read::read_to_end(&mut capped, &mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_READ_BYTES {
+        return Err(oversize_read_error());
+    }
+    Ok(bytes)
+}
+
+/// The oversize refusal, in the JS import cap's shape
+/// (`MAX_IMPORT_CHARS` in `src/lib/tabular-import.ts`).
+pub(crate) fn oversize_read_error() -> String {
+    format!("This file is too large to read — over {MAX_READ_BYTES} bytes. Split it or trim it, then try again.")
+}
+
+/// Seq 702: a Prism-native project container's magic — a Prism 10+
+/// project is a ZIP (the `.prism` reader's format), older Prism binary
+/// files are OLE2 compound files. Titer's own `.pzt`/`.pzm` are JSON
+/// text and never start with either.
+pub(crate) fn is_prism_container(bytes: &[u8]) -> bool {
+    const ZIP_MAGICS: [&[u8]; 3] = [b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"];
+    const OLE2_MAGIC: &[u8] = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1";
+    ZIP_MAGICS.iter().any(|magic| bytes.starts_with(magic)) || bytes.starts_with(OLE2_MAGIC)
+}
+
+pub(crate) fn read_file_text(path: &str, allowed: &[&str], fallback_decode: bool) -> Result<String, String> {
+    let canonical = canonical_checked_path(path, allowed)?;
+    let bytes = read_capped_bytes(&canonical, path)?;
+    if fallback_decode {
+        return Ok(decode_data_bytes(bytes));
+    }
+    // Seq 702: a Prism-native `.pzt`/`.pzm` is binary, so it can never
+    // reach the page as text to be explained there. Mark it by content
+    // (the container magic, not the extension alone); the page turns
+    // the marker into the clear message (`prismTemplateReadMessage` in
+    // src/lib/template.ts).
+    let ext = canonical
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if (ext == "pzt" || ext == "pzm") && is_prism_container(&bytes) {
+        return Err(format!("prism-template: {path}"));
+    }
+    let text = String::from_utf8(bytes).map_err(|_| format!("not UTF-8: {path}"))?;
+    Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned())
+}
+
+/// Reads a project file's text off the main thread (seq 248): a sync
+/// command runs on macOS's main thread via the WKWebView URL-scheme
+/// handler, and the first read of a file under ~/Documents (or
+/// ~/Desktop, ~/Downloads) blocks in `open()` on a TCC consent prompt
+/// until the user answers — parking the main thread and wedging the whole
+/// app (no windows, no job claims, 0% CPU). `spawn_blocking` parks a
+/// blocking-pool thread instead; the app stays responsive.
+#[tauri::command]
+pub(crate) async fn read_text(path: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || read_text_with_bom(path, &["hlx", "pzt", "pzm"]))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// A Prism `.pzfx` file's text, for import. Only `.pzfx` — project files
+/// (`.hlx`, `.pzt`, `.pzm`) go through `read_text`. Async, like
+/// `read_text` (seq 248): a TCC-blocked read must never park the main thread.
+#[tauri::command]
+pub(crate) async fn read_prism_text(path: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || read_text_with_bom(path, &["pzfx"]))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// A Prism `.prism` or `.pzf` file's bytes, for import — a `.prism` file is
+/// a ZIP and a `.pzf` file is binary, so text won't do for either. Base64,
+/// not a JSON number array: a 40 MB file would be a 40 M-number array the
+/// webview would have to parse one number at a time.
+/// Async, like `read_text` (seq 248): a TCC-blocked read must never park
+/// the main thread.
+#[tauri::command]
+pub(crate) async fn read_prism_bytes(path: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let canonical = canonical_checked_path(&path, &["prism", "pzf"])?;
+        read_capped_bytes(&canonical, &path).map(|bytes| BASE64.encode(bytes))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// A data file's (`.csv`, `.tsv`, `.txt`, `.dat`, `.prn`) text, for import. Only those —
+/// `.xlsx` goes through `read_data_bytes` (a ZIP, so text won't do), and
+/// project files (`.hlx`, `.pzt`, `.pzm`) through `read_text`. Async, like
+/// `read_text` (seq 248): a TCC-blocked read must never park the main thread.
+#[tauri::command]
+pub(crate) async fn read_data_text(path: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || read_data_text_with_bom(path, &["csv", "tsv", "txt", "dat", "prn"]))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// A data file's (`.xlsx`) bytes, for import. Base64, like
+/// `read_prism_bytes`: a JSON number array would make the webview parse a
+/// large file one number at a time. Async, like `read_text` (seq 248): a
+/// TCC-blocked read must never park the main thread.
+#[tauri::command]
+pub(crate) async fn read_data_bytes(path: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let canonical = canonical_checked_path(&path, &["xlsx"])?;
+        read_capped_bytes(&canonical, &path).map(|bytes| BASE64.encode(bytes))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Extensions `write_file` may write: every format the app saves or
+/// exports, including the table-export formats the MCP tools advertise
+/// (csv/xlsx/txt/xml). A format missing here fails at the gate before its
+/// writer runs (v1.6 BUG D: xlsx was missing, so every xlsx export failed).
+pub(crate) const WRITE_FILE_EXTENSIONS: &[&str] = &[
+    "hlx", "prism", "pzt", "pzm", "pzfx", "png", "jpg", "jpeg", "svg", "pdf", "tif", "tiff", "bmp", "eps", "csv", "txt", "xlsx",
+    "xml", "docx", "pptx", "wsp", "fcs",
+];
+
+/// Writes the raw request body to the (URL-encoded) `path` header, atomically.
+/// Async (seq 248): a save into ~/Documents, ~/Desktop or ~/Downloads can
+/// block in `open()` on a macOS TCC consent prompt, which would park the
+/// main thread if this were a sync command — so the write runs on a
+/// blocking-pool thread. Only the header/body are read here (no I/O).
+#[tauri::command]
+pub(crate) async fn write_file(request: Request<'_>) -> Result<(), String> {
+    let header = request.headers().get("path").and_then(|v| v.to_str().ok()).ok_or("missing path")?;
+    let path = percent_encoding::percent_decode_str(header).decode_utf8().map_err(|e| e.to_string())?.into_owned();
+    check_extension(&path, WRITE_FILE_EXTENSIONS)?;
+    let InvokeBody::Raw(data) = request.body() else { return Err("expected raw bytes".into()) };
+    let data = data.clone();
+    tokio::task::spawn_blocking(move || write_atomically(Path::new(&path), &data))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// A temp file renamed over `path`, so a save is never left half-written: its bytes are
+/// on the disk (`sync_all`, a full flush on macOS) before the name points at them, and the
+/// parent directory is synced too, so the rename itself — not just the bytes — survives
+/// a power cut. The temp name is unique per write (pid + counter): two concurrent saves
+/// to the same path used to share one `<name>.tmp` file, and `File::create` truncates —
+/// so an autosave racing a manual save could interleave bytes before the rename.
+/// `pub(crate)`: the FCS export command (`flow_export.rs`) writes through it too, and
+/// `backup` / `cloud` share the temp-name and dir-sync helpers below.
+pub(crate) fn write_atomically(path: &Path, data: &[u8]) -> Result<(), String> {
+    let tmp = unique_tmp_path(path);
+    let write = || -> std::io::Result<()> {
+        let mut file = fs::File::create(&tmp)?;
+        std::io::Write::write_all(&mut file, data)?;
+        file.sync_all()?;
+        fs::rename(&tmp, path)?;
+        sync_parent_dir(path);
+        Ok(())
+    };
+    write().map_err(|e| {
+        let _ = fs::remove_file(&tmp); // a failed save leaves nothing behind
+        e.to_string()
+    })
+}
+
+/// Counter for `unique_tmp_path`: process-wide, so no two atomic writes —
+/// even on different threads — ever share a temp name.
+static ATOMIC_WRITE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// A temp path beside `path` that no other write can share: `<name>.tmp-<pid>-<n>`.
+/// Same directory as the target, so the rename stays atomic; the pid + counter
+/// suffix is what keeps concurrent writes to one path from truncating each
+/// other's temp file (the old fixed `<name>.tmp` did exactly that).
+pub(crate) fn unique_tmp_path(path: &Path) -> PathBuf {
+    let n = ATOMIC_WRITE_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    path.with_file_name(format!("{name}.tmp-{}-{n}", std::process::id()))
+}
+
+/// Best-effort fsync of the directory holding `path`: without it, the file
+/// data is durable but the rename itself may not be, and a power cut right
+/// after can leave the old name (or no name) in place. Unix only — opening
+/// a directory to fsync it is not a thing on Windows, where the rename is
+/// journaled instead. Never fails the caller: durability is best-effort
+/// here, the write itself already succeeded.
+pub(crate) fn sync_parent_dir(path: &Path) {
+    #[cfg(unix)]
+    if let Some(parent) = path.parent() {
+        if let Ok(dir) = fs::File::open(parent) {
+            let _ = dir.sync_all();
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
+/// Moves a project file on disk: File ▸ Rename… (same folder) and Move To…
+/// (a new folder) share it. The destination must not exist — a collision is
+/// an error, never an overwrite — and the source must exist. The format
+/// never changes with the name: the destination keeps the source's
+/// extension. A cross-device move (another volume) falls back to copy +
+/// delete, since rename(2) can't cross devices. Async, on the blocking
+/// pool (same class as seq 248's `write_file`: a move into ~/Documents or
+/// ~/Desktop can block on a macOS TCC consent prompt).
+#[tauri::command]
+pub(crate) async fn move_file(from: String, to: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || move_file_blocking(&from, &to))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Lists the `.pzt` template files directly inside a folder (seq 167
+/// remainder, M6): the Welcome dialog's shared-template gallery. Only the
+/// folder itself — never its subfolders — and only `.pzt` files, in name
+/// order. A missing or unreadable folder is an error, never a silent
+/// empty gallery. Async, on the blocking pool (seq 248's class: a read
+/// under ~/Documents or ~/Desktop can block on a macOS TCC consent prompt).
+#[tauri::command]
+pub(crate) async fn list_template_files(path: String) -> Result<Vec<String>, String> {
+    tokio::task::spawn_blocking(move || {
+        let mut files = Vec::new();
+        let entries = fs::read_dir(&path).map_err(|e| e.to_string())?;
+        for entry in entries {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let file_type = entry.file_type().map_err(|e| e.to_string())?;
+            if !file_type.is_file() {
+                continue;
+            }
+            let file_path = entry.path();
+            if file_path.extension().map(|ext| ext.eq_ignore_ascii_case("pzt")).unwrap_or(false) {
+                files.push(file_path.to_string_lossy().into_owned());
+            }
+        }
+        files.sort();
+        Ok(files)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+pub(crate) fn move_file_blocking(from: &str, to: &str) -> Result<(), String> {
+    // Gated like every other file command: only a file type Titer itself
+    // reads or writes may move — the extension-equality check below then
+    // keeps the format across the rename.
+    check_extension(from, WRITE_FILE_EXTENSIONS)?;
+    let from_path = Path::new(from);
+    let to_path = Path::new(to);
+    if !from_path.exists() {
+        return Err("The file couldn't be found. It may have been moved or deleted.".into());
+    }
+    if to_path.exists() {
+        if is_case_only_rename(from_path, to_path)? {
+            return fs::rename(from_path, to_path).map_err(|e| e.to_string());
+        }
+        return Err(collision_error(to_path));
+    }
+    if !extensions_match(from_path, to_path) {
+        return Err("The file keeps its extension — renaming never changes the format.".into());
+    }
+    // No-overwrite, decided by the kernel where possible: `hard_link`
+    // fails with AlreadyExists when the destination exists instead of
+    // overwriting it — `rename(2)` would clobber a file created after
+    // the exists() check above, so the check alone can never hold the
+    // "a collision is an error, never an overwrite" contract. Same
+    // filesystem only; a cross-device link fails with CrossesDevices
+    // and falls through to copy + delete below.
+    match fs::hard_link(from_path, to_path) {
+        Ok(()) => {
+            // The file now exists at both paths; if removing the old
+            // name fails, the new link goes away too (best effort) so a
+            // failed move never leaves a duplicate behind.
+            if let Err(e) = fs::remove_file(from_path) {
+                let _ = fs::remove_file(to_path);
+                return Err(e.to_string());
+            }
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(collision_error(to_path)),
+        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
+            move_file_cross_device(from_path, to_path)
+        }
+        Err(_) => {
+            // Filesystems that refuse hard links outright (some network
+            // / FAT volumes, or a hardened kernel's protected-hardlink
+            // rule): fall back to rename after a fresh exists check.
+            // The check-then-rename window is narrowed to this call,
+            // but on Unix rename(2) still overwrites a destination
+            // created inside it — std offers no no-replace rename, so
+            // this is the best the platform gives here.
+            if to_path.exists() {
+                return Err(collision_error(to_path));
+            }
+            fs::rename(from_path, to_path).map_err(|e| e.to_string())
+        }
+    }
+}
+
+/// On a case-insensitive volume the requested spelling resolves to the
+/// source, even though there is no separate destination directory entry.
+pub(crate) fn is_case_only_rename(from: &Path, to: &Path) -> Result<bool, String> {
+    let (Some(parent), Some(source), Some(destination)) =
+        (from.parent(), from.file_name(), to.file_name())
+    else {
+        return Ok(false);
+    };
+    if to.parent() != Some(parent) || source == destination || !names_equal_folded(source, destination) {
+        return Ok(false);
+    }
+    let directory = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
+    let mut found_source = false;
+    for entry in fs::read_dir(directory).map_err(|e| e.to_string())? {
+        let name = entry.map_err(|e| e.to_string())?.file_name();
+        // Exact match only: a distinct file spelled exactly like the
+        // destination is still a real collision, even though a
+        // differently-cased spelling of the source is not.
+        if name == destination {
+            return Ok(false);
+        }
+        // Folded: `from` may arrive spelled with different case than the
+        // on-disk entry, and that must not defeat a legitimate rename.
+        found_source |= names_equal_folded(&name, source);
+    }
+    Ok(found_source)
+}
+
+/// Case-insensitive file-name comparison with full Unicode folding:
+/// `eq_ignore_ascii_case` is ASCII-only, so a non-ASCII case-only
+/// rename (`café.hlx` → `CAFÉ.hlx`) was rejected as a collision on a
+/// case-insensitive volume. `str::to_lowercase` folds per character
+/// (`É` → `é`). Non-UTF-8 names fall back to ASCII-only folding — the
+/// old `eq_ignore_ascii_case` behaviour — so an ASCII case-only rename
+/// of a non-UTF-8 name (`caf\xe9.hlx` → `CAF\xe9.hlx`) still counts;
+/// exact bytes would have regressed it to "already exists".
+pub(crate) fn names_equal_folded(a: &OsStr, b: &OsStr) -> bool {
+    match (a.to_str(), b.to_str()) {
+        (Some(a), Some(b)) => a.to_lowercase() == b.to_lowercase(),
+        _ => a.eq_ignore_ascii_case(b),
+    }
+}
+
+/// The "name is taken" error for a move destination, shared by every
+/// collision return so the wording stays identical.
+pub(crate) fn collision_error(to_path: &Path) -> String {
+    let name = to_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    format!("A file named “{name}” already exists there. Choose a different name.")
+}
+
+/// Cross-device move: copy + delete, since rename(2) can't cross
+/// devices. If the copy fails partway, or the delete of the source
+/// fails, the copied destination is removed again (best effort) before
+/// the error returns — otherwise the file exists at both paths while
+/// the caller believes the move failed.
+pub(crate) fn move_file_cross_device(from_path: &Path, to_path: &Path) -> Result<(), String> {
+    // Fresh exists check, like the rename fallback above: a file created
+    // at the destination after the top-level check would otherwise be
+    // silently truncated by the copy — the exact outcome the hard_link
+    // path was added to make impossible. The check-then-copy window is
+    // narrowed to this call, but a destination created inside it still
+    // races us — std offers no no-replace copy, so this is the best the
+    // platform gives here.
+    if to_path.exists() {
+        return Err(collision_error(to_path));
+    }
+    if let Err(e) = fs::copy(from_path, to_path) {
+        let _ = fs::remove_file(to_path);
+        return Err(e.to_string());
+    }
+    if let Err(e) = fs::remove_file(from_path) {
+        let _ = fs::remove_file(to_path);
+        return Err(e.to_string());
+    }
+    Ok(())
+}
+
+/// The source and destination extensions, equal ignoring ASCII case:
+/// `Data.HLX` → `Data.hlx` keeps the format, and `check_extension`
+/// lowercases too, so the rename must not be stricter than the gate.
+/// Non-UTF-8 names fall back to exact bytes.
+pub(crate) fn extensions_match(from_path: &Path, to_path: &Path) -> bool {
+    match (from_path.extension(), to_path.extension()) {
+        (Some(a), Some(b)) => match (a.to_str(), b.to_str()) {
+            (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+            _ => a == b,
+        },
+        (None, None) => true,
+        _ => false,
+    }
+}
+

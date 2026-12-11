@@ -178,6 +178,7 @@ export interface OfficeImage {
  *  `sanitizeExportAllStem` (export-all.ts) — keep the two in step. */
 function sanitizeStem(name: string, fallback: string): string {
   const stem = name
+    // eslint-disable-next-line no-control-regex -- intentional ASCII control-character sanitizer
     .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, "-")
     .replace(/\s+/g, " ")
     .trim()

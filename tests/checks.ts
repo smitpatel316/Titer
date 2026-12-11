@@ -10,6 +10,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readRustMainSource, readRustMcpSource } from "./rust-source";
 import * as vm from "node:vm";
 import { BUNDLED_REPO_URL, cancelActiveEvals, connectR, disconnectR, EvalCancelledError, ensurePackages, evalNamedVector, getEngineBootStatus, onEngineBootStatus, packageDiagnostics, packageRepoSource, packageStatus, resetR, setPackageRepo, startR, type EngineBootStatus, type RVector } from "../src/stats/webr";
 import {
@@ -181,7 +182,14 @@ import { analyzedOf } from "../src/stats/report/analyzed";
 import { gamesHowellPairR } from "../src/stats/grouped/two-way-anova";
 import { checksOf } from "../src/stats/report/checks";
 import { conclusionOf } from "../src/stats/report/conclusion";
-import { GUIDANCE_QUESTIONS, recommendTests, type GuidanceAnswers } from "../src/lib/guidance";
+import {
+  GUIDANCE_QUESTIONS,
+  pruneGuidanceAnswers,
+  recommendTests,
+  visibleGuidanceQuestions,
+  type GuidanceAnswers,
+} from "../src/lib/guidance";
+import { pickerValueForAnalysis, tableTypesSupportingAnalysis } from "../src/views/analyses";
 import { transformTable } from "../src/lib/transform";
 import {
   MAX_SERIES_VALUES,
@@ -1173,7 +1181,7 @@ check("paste-439: Paste Special reads the clipboard natively, not via the webvie
   // action never gives the page any — so the read can never succeed from
   // that entry point, for real users as well as synthetic input. The fix
   // is a Rust-side read (seq 439), mirroring the seq 296 write workaround.
-  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  const mainRs = readRustMainSource();
   ok(mainRs.includes("read_clipboard_formats"), "main.rs must define the read_clipboard_formats command");
   ok(
     mainRs.includes("fn read_clipboard_formats") && mainRs.includes("#[tauri::command]"),
@@ -1316,7 +1324,7 @@ check("paste-444: the native clipboard read must ask pbpaste for public.html, no
   // UTI `public.html` returns the real HTML table. The bare name must not
   // come back: a future edit reintroducing it would silently break the
   // digits option again with no error anywhere.
-  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  const mainRs = readRustMainSource();
   ok(
     mainRs.includes('"-Prefer", "public.html"'),
     "read_clipboard_formats must request the HTML flavour as public.html",
@@ -1675,11 +1683,11 @@ check("chatgpt-oneclick: one click starts the server, copies the paste-ready det
   ok(settings.includes("Secure MCP Tunnel"), "the row names the private route");
   ok(settings.includes("can’t reach this Mac’s local address"), "the consent says the loopback address isn't directly reachable");
   ok(settings.includes('openLink("chatgpt-mcp-guide")'), "the Setup guide stays as the fallback");
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   ok(mcp.includes("mcp_connect_chatgpt"), "the shell exposes the ChatGPT connect command");
   ok(mcp.includes("mcp_open_chatgpt"), "the shell exposes the ChatGPT open command");
   ok(mcp.includes("https://chatgpt.com/plugins"), "the shell opens the Plugins page");
-  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  const mainRs = readRustMainSource();
   ok(mainRs.includes("mcp_connect_chatgpt,"), "main.rs registers mcp_connect_chatgpt");
   ok(mainRs.includes("mcp_open_chatgpt,"), "main.rs registers mcp_open_chatgpt");
   const native = readFileSync("src/native.ts", "utf8");
@@ -2052,7 +2060,7 @@ check("file-action-sweep: a manual linked refresh lands in its originating tab",
 // fallback already has, returning the same collision error, with the
 // same honesty about the remaining check-then-copy window.
 check("sweep75: a cross-device move refuses a destination created after the top-level exists check", () => {
-  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  const mainRs = readRustMainSource();
   const start = mainRs.indexOf("fn move_file_cross_device(");
   ok(start >= 0, "move_file_cross_device exists");
   const body = mainRs.slice(start, mainRs.indexOf("\n}\n", start));
@@ -2575,7 +2583,7 @@ check("seq 634: graph menu, graph view and dialog surface the saved layouts; the
   //    allowlist group (graphs — the list stays out of the default read
   //    set, like titer_list_regenerable_graphs), six executors, six
   //    dispatch branches, and the contract's §8.3 table.
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   for (const tool of ["titer_list_layouts", "titer_save_layout", "titer_apply_layout", "titer_rename_layout", "titer_update_layout", "titer_delete_layout"]) {
     ok(mcp.includes(`name = "${tool}"`), `mcp.rs must define ${tool}`);
     ok(mcp.includes(`"${tool}",`), `the graphs allowlist group must hold ${tool}`);
@@ -2733,7 +2741,7 @@ check("seq 468: the four MCP tab tools run the tab bar's store actions; close as
   //    one allowlist group (tabs — the list stays out of the default
   //    read set), four executors, four dispatch branches, and the
   //    contract's §8.1 table + §10.3 rollup.
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   for (const tool of ["titer_list_tabs", "titer_open_tab", "titer_close_tab", "titer_activate_tab"]) {
     ok(mcp.includes(`name = "${tool}"`), `mcp.rs must define ${tool}`);
     ok(mcp.includes(`"${tool}",`), `the tabs allowlist group must hold ${tool}`);
@@ -3817,7 +3825,7 @@ check("seq 633: MCP unifies graphs to a source graph's style (titer_unify_graphs
 
   // The wiring: the tool is registered in Rust (graphs group), the
   // dispatcher has the branch, and the coverage audit covers seq 633.
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   ok(mcp.includes('name = "titer_unify_graphs"'), "Rust must register titer_unify_graphs");
   ok(mcp.includes("pub struct UnifyGraphsArgs"), "Rust must take unify-graphs args");
   ok(mcp.includes('"unify-graphs"'), "Rust must enqueue the unify-graphs job");
@@ -6452,7 +6460,7 @@ check("seq 241: Help offers the User Guide (F1) and the shell opens only the fix
   for (const key of ["github", "releases", "coffee", "guide", "curve-fitting", "statistics", "support", "support-policies", "site"]) {
     ok(openLinkDecl.includes(`"${key}"`), `openLink doesn't take a ${key} link`);
   }
-  const shell = readFileSync("src-tauri/src/main.rs", "utf8");
+  const shell = readRustMainSource();
   const guideUrls = shell.match(/"https:\/\/github\.com\/smitpatel316\/Titer"/g) ?? [];
   ok(guideUrls.length >= 4, `open_link's guide arm is missing (exact repo URL appears ${guideUrls.length}×, want 4: github + guide in both cfgs)`);
   ok(/"guide" =>/.test(shell), "open_link has no guide arm");
@@ -6500,7 +6508,7 @@ check("seq 432: Help carries Prism's entries in order — guides, Tips, How to C
   for (const key of ["curve-fitting", "statistics", "support", "support-policies", "discussions", "site", "releases-list"]) {
     ok(openLinkDecl.includes(`"${key}"`), `openLink doesn't take the new Help destination ${key}`);
   }
-  const shell = readFileSync("src-tauri/src/main.rs", "utf8");
+  const shell = readRustMainSource();
   const arms: [string, string][] = [
     ["curve-fitting", "https://www.graphpad.com/guides/prism/latest/curve-fitting/"],
     ["statistics", "https://www.graphpad.com/guides/prism/latest/statistics/"],
@@ -13737,7 +13745,7 @@ check("bug-129: clipboard title options don't corrupt in-app paste", () => {
     nativeSrc.includes("cells: string | null") && nativeSrc.includes('"read_clipboard_formats"'),
     "native read doesn't return the internal payload",
   );
-  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  const mainRs = readRustMainSource();
   ok(
     mainRs.includes('flavour(&["-Prefer", "application/x-titer-cells"])'),
     "shell doesn't read the internal flavour with pbpaste -Prefer",
@@ -14338,7 +14346,7 @@ check("Create Series is wired into the grid menu, the X panel and titer_edit_tab
   ok(/XSeriesPanel|Generate X|generateXSeries/.test(view), "table view has no X-as-series panel");
   const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
   ok(/generate-series/.test(dispatch), "mcp-dispatch doesn't handle generate-series");
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   ok(/generate-series/.test(mcp), "titer_edit_table doesn't document generate-series");
   ok(/first/.test(mcp) && /step/.test(mcp), "titer_edit_table has no series first/step args");
 });
@@ -26444,7 +26452,7 @@ check("a Keynote export is not a file build — it is made in Keynote itself (Ke
 // open. The shell must wait for osascript's process status instead, with
 // stdin/stdout nulled and stderr to a file, on both send paths.
 check("seq 553: the Keynote handoff waits for osascript to exit, not for its pipes to close", () => {
-  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  const mainRs = readRustMainSource();
   const fnAt = mainRs.indexOf("fn run_keynote_script(");
   ok(fnAt !== -1, "main.rs must define run_keynote_script");
   const body = mainRs.slice(fnAt, mainRs.indexOf("\n}\n", fnAt));
@@ -26476,7 +26484,7 @@ check("seq 553: the Keynote handoff waits for osascript to exit, not for its pip
 // status instead, with stdin/stdout nulled and stderr to a file, like
 // run_keynote_script.
 check("seq 553: the clipboard copy jobs wait for osascript to exit, not for its pipes to close", () => {
-  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  const mainRs = readRustMainSource();
   const exportTs = readFileSync("src/store/mcp-export.ts", "utf8");
   const nativeTs = readFileSync("src/native.ts", "utf8");
   const graphExportTs = readFileSync("src/views/graphs/graph-export.ts", "utf8");
@@ -26703,7 +26711,7 @@ check("titer_export_office accepts the keynote target through MCP (Keynote)", ()
     exporter.includes("needs macOS with Keynote installed"),
     "executeExportOffice must refuse keynote off macOS",
   );
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   ok(mcp.includes('target != "keynote"'), "the Rust tool must accept the keynote target");
   ok(
     mcp.includes("the targets are word, powerpoint and keynote."),
@@ -26713,7 +26721,7 @@ check("titer_export_office accepts the keynote target through MCP (Keynote)", ()
 });
 
 check("the shell has a send_to_keynote command driving osascript on macOS (Keynote)", () => {
-  const main = readFileSync("src-tauri/src/main.rs", "utf8");
+  const main = readRustMainSource();
   ok(main.includes("fn send_to_keynote"), "main.rs must define send_to_keynote");
   ok(main.includes('Command::new("osascript")'), "send_to_keynote must drive Keynote through osascript");
   ok(
@@ -26975,7 +26983,7 @@ check("titer_export_office takes insert, display and several ids through MCP (Of
   ok(exporter.includes("buildOfficeDocumentMulti"), "executeExportOffice must build a multi-image document");
   ok(exporter.includes("officeEmbedData"), "executeExportOffice must embed the source data");
   ok(exporter.includes("runOfficeSendBatch"), "the GUI's gallery send must share the MCP core");
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   ok(mcp.includes("pub graph_ids: Option<Vec<String>>"), "the Rust tool must take graph_ids");
   ok(mcp.includes("pub figure_ids: Option<Vec<String>>"), "the Rust tool must take figure_ids");
   ok(mcp.includes('pub insert: Option<String>'), "the Rust tool must take insert");
@@ -26984,7 +26992,7 @@ check("titer_export_office takes insert, display and several ids through MCP (Of
 });
 
 check("seq 553 Keynote completion waits for osascript instead of inherited pipes", () => {
-  const shell = readFileSync("src-tauri/src/main.rs", "utf8");
+  const shell = readRustMainSource();
   for (const method of ["send_to_keynote_blocking", "send_images_to_keynote_blocking"]) {
     const body = shell.slice(shell.indexOf(`fn ${method}(`));
     const implementation = body.slice(0, body.indexOf("\n}"));
@@ -26994,7 +27002,7 @@ check("seq 553 Keynote completion waits for osascript instead of inherited pipes
 });
 
 check("the shell has a send_images_to_keynote command for multi-graph sends (Keynote)", () => {
-  const main = readFileSync("src-tauri/src/main.rs", "utf8");
+  const main = readRustMainSource();
   ok(main.includes("fn send_images_to_keynote"), "main.rs must define send_images_to_keynote");
   ok(main.includes("fn build_keynote_script_multi"), "main.rs must build the multi-slide script itself");
   ok(main.includes("send_images_to_keynote,"), "send_images_to_keynote must be registered in invoke_handler");
@@ -27132,7 +27140,7 @@ check("the Office tool names the insert and display choices (Office)", () => {
   // Rust description names the Keynote target and the insert/display
   // choices, the Args struct declares them, and the executor reports the
   // linked sidecar files in its result.
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   const toolAt = mcp.indexOf('name = "titer_export_office"');
   ok(toolAt >= 0, "mcp.rs must define titer_export_office");
   const desc = mcp.slice(toolAt, mcp.indexOf("annotations(", toolAt));
@@ -27179,7 +27187,7 @@ function writeFileAllowlist(main: string): string {
 // can't be exercised in this TS harness, so the pin reads the allowlist
 // directly (same static-read shape as the figure-export pins below).
 check("the Tauri write path allows .docx and .pptx exports (Office)", () => {
-  const main = readFileSync("src-tauri/src/main.rs", "utf8");
+  const main = readRustMainSource();
   const allowlist = writeFileAllowlist(main);
   ok(allowlist.includes('"docx"'), `write_file allowlist must include "docx": [${allowlist}]`);
   ok(allowlist.includes('"pptx"'), `write_file allowlist must include "pptx": [${allowlist}]`);
@@ -27192,7 +27200,7 @@ check("the Tauri write path allows .docx and .pptx exports (Office)", () => {
 // extension-specific: a .hlx save to the same folder PASSES. Same class
 // as the .docx/.pptx pin above and the .pdf/.tif/.tiff pin below.
 check("the Tauri write path allows .pzfx saves (pzfx-write)", () => {
-  const main = readFileSync("src-tauri/src/main.rs", "utf8");
+  const main = readRustMainSource();
   const allowlist = writeFileAllowlist(main);
   ok(allowlist.includes('"pzfx"'), `write_file allowlist must include "pzfx": [${allowlist}]`);
 });
@@ -28958,7 +28966,7 @@ check("the export dialogs offer PDF/TIFF and 900/1200 DPI (item 20)", () => {
 // deliberately NOT added here — no 1.3.0 write path writes them, they belong
 // to the unmerged prism-scripts branch and the v1.4.0 merge reconciles.
 check("export: the Tauri write path allows .pdf/.tif/.tiff graph exports", () => {
-  const main = readFileSync("src-tauri/src/main.rs", "utf8");
+  const main = readRustMainSource();
   const allowed = writeFileAllowlist(main);
   ok(allowed !== "", "write_file must gate on a check_extension allowlist");
   for (const ext of ["pdf", "tif", "tiff", "eps"]) {
@@ -29012,7 +29020,7 @@ check("seq 216: the export dialogs offer EPS/BMP and 100 DPI (formats + resoluti
 });
 
 check("seq 216: MCP advertises EPS/BMP, 100 DPI and color_mode (Rust pins)", () => {
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   for (const fmt of ["eps", "bmp"]) {
     ok(mcp.includes(`"${fmt}"`), `EXPORT_FORMATS must include ${fmt}`);
     ok(mcp.includes(`"${fmt}" => "${fmt}"`), `export_extension must map ${fmt}`);
@@ -29021,7 +29029,7 @@ check("seq 216: MCP advertises EPS/BMP, 100 DPI and color_mode (Rust pins)", () 
   ok(mcp.includes("color_mode"), "export tools must take a color_mode arg");
   ok(mcp.includes("format png/jpeg/svg/pdf/tiff/eps/bmp"), "export descriptions must list eps/bmp");
   ok(mcp.includes("dpi 100/150/300/600/900/1200"), "export descriptions must list 100 DPI");
-  const main = readFileSync("src-tauri/src/main.rs", "utf8");
+  const main = readRustMainSource();
   const allowed = writeFileAllowlist(main);
   for (const ext of ["eps", "bmp"]) {
     ok(new RegExp(`"${ext}"`).test(allowed), `write_file allowlist must include .${ext}`);
@@ -29845,7 +29853,7 @@ check("copy-446: graph/figure copy writes the vector PDF natively on macOS", asy
     "the PDF promise is still usable after the refused native write",
   );
   // The native command + wrapper exist (the pre-fix tree has neither).
-  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  const mainRs = readRustMainSource();
   ok(mainRs.includes("copy_pdf_to_clipboard"), "the shell has a copy_pdf_to_clipboard command");
   ok(mainRs.includes("com.adobe.pdf"), "the shell writes the PDF flavour to the pasteboard");
   ok(mainRs.includes("public.png"), "the shell writes the PNG fallback alongside it");
@@ -29909,7 +29917,7 @@ check("error-log-452: opt-in anonymous error logging via the feedback channel", 
   ok(nativeSrc.includes('"mcp_log_error"'), "the bridge invokes the mcp_log_error command");
   // The shell: scrub + local rotating log + consent-gated send through the
   // existing feedback endpoint, plus the MCP read tool.
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   ok(mcp.includes("ERROR_LOG_FILE"), "the shell owns an error-log file");
   ok(mcp.includes("fn scrub_error_text"), "the shell scrubs again before storing or sending");
   ok(mcp.includes("fn error_log_sharing_enabled"), "sending is gated on the error-log consent");
@@ -29932,7 +29940,7 @@ check("error-log-452: opt-in anonymous error logging via the feedback channel", 
   const settingsSrc = readFileSync("src/components/ai-connections-dialog.tsx", "utf8");
   ok(settingsSrc.includes("mcpErrorLogConsent") || settingsSrc.includes("errorLogSharing"), "Settings shows the error-log sharing toggle");
   // Rust-side panics are caught by a hook installed at startup.
-  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  const mainRs = readRustMainSource();
   ok(mainRs.includes("set_hook"), "main.rs installs a panic hook");
   ok(mainRs.includes("mcp_log_error,"), "main.rs registers mcp_log_error");
   ok(mainRs.includes("mcp_flush_error_log,"), "main.rs registers mcp_flush_error_log");
@@ -29973,7 +29981,7 @@ check("error-log-144: extended log detail stays local — never in the remote er
   ok(logSrc.includes("extended,"), "reportError passes the extended detail as its own field");
   // The shell: a separate local-only field, stripped from the remote
   // payload and the dedup key, never read by error_feedback_entry.
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   ok(mcp.includes("pub extended: Option<String>"), "ErrorLogEntry carries the extended detail as its own field");
   ok(mcp.includes("fn message_without_extended"), "the shell strips inline [extended] lines before sending");
   ok(!mcp.includes("entry.extended"), "the shell never reads the extended field into a remote payload");
@@ -29993,7 +30001,7 @@ check("error-log-144: extended log detail stays local — never in the remote er
 // error_report_flush_keeps_failed_entries_unsent,
 // ui_feedback_entry_shares_text_only) exercise the behaviour.
 check("error-report-70-72-76: independent error sharing, no startup race, honest send errors, text-only UI feedback", () => {
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   // #70: the error send posts directly — it never consults the
   // feedback-sharing gate, so error reports send with feedback
   // sharing off (the old delegation returned sent: 0, no POST).
@@ -30060,7 +30068,7 @@ check("error-report-70-72-76: independent error sharing, no startup race, honest
 // function so the seq 296 PNG-only helper (a single item, correctly
 // list-free) cannot satisfy it.
 check("copy-68-75: graph/figure copy writes one multi-flavour pasteboard item, and a failed read throws before the clipboard is cleared", () => {
-  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  const mainRs = readRustMainSource();
   const start = mainRs.indexOf("fn copy_pdf_to_clipboard_blocking");
   ok(start >= 0, "copy_pdf_to_clipboard_blocking exists");
   const body = mainRs.slice(start, mainRs.indexOf("\n}\n", start));
@@ -30152,7 +30160,7 @@ check("updater-46: auto-updater resolves the artifact from the channel manifest 
   ok(applyBody.includes("path_is_within"), "apply_update only accepts the file download_update wrote");
   ok(applyBody.includes("PlistBuddy"), "the 1.0.4 version-stamp guard still stands");
   // Registration + frontend contract.
-  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  const mainRs = readRustMainSource();
   ok(mainRs.includes("updater::download_update,"), "download_update is registered");
   ok(mainRs.includes("updater::apply_update,"), "apply_update is registered");
   const nativeSrc = readFileSync("src/native.ts", "utf8");
@@ -31007,7 +31015,7 @@ check("seq 216 remainder (b): MCP export-graph takes transparent_background, and
   const exporter = readFileSync("src/store/mcp-export.ts", "utf8");
   ok(exporter.includes("transparent_background"), "executeExportGraph reads the arg");
   ok(exporter.includes("renderGraphImage(graph, state.nodes, format, dpi, size96, deps.run, colorMode, state.rootOrder, transparentBackground)"), "the arg reaches the renderer");
-  const rust = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const rust = readRustMcpSource();
   ok(rust.includes("transparent_background"), "the Rust tool declares the arg");
 });
 
@@ -31073,7 +31081,7 @@ check("seq 290: MCP export accepts a preset — publication is TIFF at 300 DPI, 
 });
 
 check("seq 290: MCP advertises the publication preset on the export tools (Rust pins)", () => {
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   ok(mcp.includes("preset publication = TIFF at 300 DPI"), "export descriptions must name what the preset picks");
   ok(mcp.includes("export_preset"), "Rust must resolve the preset to a format + resolution");
   for (const args of ["ExportGraphArgs", "ExportFigureArgs", "ExportAllGraphsArgs"]) {
@@ -31186,7 +31194,7 @@ check("seq 294: the graph Export section offers a Size (final width) control wit
 });
 
 check("seq 294: MCP titer_export_graph takes width_in (Rust pins) and the dispatcher threads it", () => {
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   ok(mcp.includes("pub width_in: Option<f64>"), "ExportGraphArgs must take width_in");
   ok(
     mcp.includes("width_in/height_in override the graph's saved size in inches"),
@@ -31310,7 +31318,7 @@ check("seq 296: MCP copies a graph/figure image to the clipboard at the requeste
 
   // The wiring: the tool is registered in Rust (export group), the
   // dispatcher has the branch, and the coverage audit covers seq 296.
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   ok(mcp.includes('name = "titer_copy_graph_image"'), "Rust must register titer_copy_graph_image");
   ok(mcp.includes("pub struct CopyGraphImageArgs"), "Rust must take copy-graph-image args");
   ok(mcp.includes('"copy-graph-image"'), "Rust must enqueue the copy-graph-image job");
@@ -31328,7 +31336,7 @@ check("seq 296: MCP copies a graph/figure image to the clipboard at the requeste
   const native = readFileSync("src/native.ts", "utf8");
   ok(native.includes('invoke<void>("copy_png_to_clipboard"'), "native.ts must invoke copy_png_to_clipboard");
   ok(native.includes("titer-clipboard-"), "native.ts must stage the PNG in a temp file for the shell");
-  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  const mainRs = readRustMainSource();
   ok(mainRs.includes("async fn copy_png_to_clipboard(png_path: String)"), "main.rs must define the copy_png_to_clipboard command");
   ok(mainRs.includes("copy_png_to_clipboard,"), "main.rs must register copy_png_to_clipboard in the invoke handler");
   ok(mainRs.includes("«class PNGf»"), "the shell must put the PNG on the pasteboard as PNGf");
@@ -31436,7 +31444,7 @@ check("seq 430: MCP copies a table to the clipboard as a real HTML table (titer_
 
     // The wiring: the tool is registered in Rust (export group), the
     // dispatcher has the branch, and the coverage audit covers seq 430.
-    const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+    const mcp = readRustMcpSource();
     ok(mcp.includes('name = "titer_copy_table"'), "Rust must register titer_copy_table");
     ok(mcp.includes("pub struct CopyTableArgs"), "Rust must take copy-table args");
     ok(mcp.includes('"copy-table"'), "Rust must enqueue the copy-table job");
@@ -31453,7 +31461,7 @@ check("seq 430: MCP copies a table to the clipboard as a real HTML table (titer_
     // registered in main.rs.
     const native = readFileSync("src/native.ts", "utf8");
     ok(native.includes('invoke<void>("copy_table_to_clipboard"'), "native.ts must invoke copy_table_to_clipboard");
-    const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+    const mainRs = readRustMainSource();
     ok(mainRs.includes("async fn copy_table_to_clipboard(tsv_path: String, html_path: String)"), "main.rs must define the copy_table_to_clipboard command");
     ok(mainRs.includes("copy_table_to_clipboard,"), "main.rs must register copy_table_to_clipboard in the invoke handler");
     ok(mainRs.includes("'public.utf8-plain-text'"), "the shell must put the TSV on the pasteboard as plain text");
@@ -41380,7 +41388,7 @@ check("Match copies significance brackets; export, dialog, updates and panel car
   const native = readSource("../src/native.ts");
   ok(native.includes('export const firstLaunchCheck = () => (isNative ? invoke<boolean>("first_launch_check")'));
   ok(native.includes('export type OpenFailure = { kind: "gone"; path: string } | { kind: "failed"; message: string };'));
-  const mainRs = readSource("../src-tauri/src/main.rs");
+  const mainRs = readRustMainSource();
   ok(mainRs.includes("pub enum OpenFailure {"));
   ok(mainRs.includes("fn first_launch_check() -> bool {"));
   ok(mainRs.includes("first_launch_check,"));
@@ -42405,7 +42413,7 @@ check("the channel manifest is fetched through the shell, the GitHub fallback th
   const version = readFileSync(fileURLToPath(new URL("../src/lib/version.ts", import.meta.url)), "utf8");
   const channel = readFileSync(fileURLToPath(new URL("../src/lib/channel.ts", import.meta.url)), "utf8");
   const native = readFileSync(fileURLToPath(new URL("../src/native.ts", import.meta.url)), "utf8");
-  const main = readFileSync(fileURLToPath(new URL("../src-tauri/src/main.rs", import.meta.url)), "utf8");
+  const main = readRustMainSource();
   // The GitHub fallback still goes through the timed webview fetch (that
   // host sends Access-Control-Allow-Origin, so the webview fetch works).
   ok(version.includes("await fetchWithTimeout(MAIN_PACKAGE)"));
@@ -51245,7 +51253,7 @@ check("the engine window answers R requests through the FIFO, and publishes its 
 });
 
 check("a cancel drops only its own window's requests, and the engine dequeues them (FL-F14)", () => {
-  const main = readFileSync("src-tauri/src/main.rs", "utf8");
+  const main = readRustMainSource();
   ok(/emit_to\("engine", "r-cancel"/.test(main), "cancel_r must tell the engine which requests were dropped");
   ok(/waiting\.retain/.test(main), "cancel_r must drop only the calling window's waiting requests");
   ok(
@@ -51301,7 +51309,7 @@ check("a cancel purges an already-published run result, and a mid-flight run dis
   // cancelled run-analysis job's `analysis_id` — otherwise
   // `titer_read_results` keeps serving the computed result for a job
   // that reports "cancelled".
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   const cancel = mcp.slice(mcp.indexOf("pub fn cancel_job"), mcp.indexOf("/// A job, by id, for `titer_read_job`"));
   const cancelledAt = cancel.indexOf("job.status = JobStatus::Cancelled;");
   ok(cancelledAt >= 0, "cancel_job must mark the job Cancelled");
@@ -51411,7 +51419,7 @@ check("MCP run-analysis does not cache an outcome whose cancel lands during the 
 // like the q16 check above; a fresh run for the same analysis clears
 // the tombstone when it is claimed, and dropping the window clears its own.
 check("sweep-74 cancel-publish-race: a cancel tombstones the run so a late publish cannot resurrect it", () => {
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   const cancel = mcp.slice(mcp.indexOf("pub fn cancel_job"), mcp.indexOf("/// A job, by id, for `titer_read_job`"));
   // The tombstone is recorded on the purge, even when no result has
   // been published yet — that is exactly the check→publish race. The
@@ -51463,7 +51471,7 @@ check("an engine restart clears package states, so the next analysis reinstalls 
   // The broadcast wiring: the shell tells every window the engine
   // (re)started, project windows listen for it, and the listener clears
   // the states through resetR.
-  const main = readFileSync("src-tauri/src/main.rs", "utf8");
+  const main = readRustMainSource();
   ok(/app\.emit\("r-reset", \(\)\)/.test(main), "r_ready must broadcast the engine restart");
   const native = readFileSync("src/native.ts", "utf8");
   ok(/listen\("r-reset"/.test(native), "project windows must listen for the engine restart");
@@ -51590,7 +51598,7 @@ check("a cancel in the engine escalates through the watchdog, and a mid-reload r
   // The wiring, leg (b): the shell clears `ready` when the engine reloads
   // and when it (re)starts, and serveR announces the (re)start before its
   // listeners attach.
-  const main = readFileSync("src-tauri/src/main.rs", "utf8");
+  const main = readRustMainSource();
   ok(/fn r_starting/.test(main), "the shell must expose r_starting");
   ok(/r_starting,/.test(main), "r_starting must be registered as a command");
   const cancelR = main.slice(main.indexOf("fn cancel_r"), main.indexOf("fn r_starting"));
@@ -52992,7 +53000,7 @@ check("seq 167 B1: Cmd+N in a project window opens a tab and routes through Welc
   deepStrictEqual(calls, ["openTab"]);
   // And the shell actually stamps a Cmd+N window (the engine-window path):
   // new_project holds the stamp, the frontend takes it, and the command is registered.
-  const main = readFileSync("src-tauri/src/main.rs", "utf8");
+  const main = readRustMainSource();
   ok(/new_project_windows\.insert/.test(main), "new_project never stamps the window");
   ok(/fn take_new_project_window/.test(main), "no take_new_project_window command");
   ok(/take_new_project_window,/.test(main), "take_new_project_window is never registered");
@@ -54910,7 +54918,7 @@ check("descriptive statistics reports sum, moment skewness and excess kurtosis, 
 // instead of failing silently on the Mac.
 check("cloud invokes send camelCase arg keys, matching the Rust command params (broker IPC)", () => {
   const native = readFileSync("src/native.ts", "utf8");
-  const main = readFileSync("src-tauri/src/main.rs", "utf8");
+  const main = readRustMainSource();
   // Every multi-word key the cloud wrappers must send, and the Rust param
   // it maps from (snake_case in Rust, camelCase over IPC).
   const expected: [string, string][] = [
@@ -56009,7 +56017,7 @@ check("TITER-600: Export All offers one multipage PDF (plan + dialog + MCP)", as
   ok(dialog.includes("All to one file"), "the dialog must offer All to one file");
   ok(dialog.includes("combinedFileName"), "the dialog must name the combined file");
   // The MCP tool takes it.
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   ok(mcp.includes("single_file"), "titer_export_all_graphs must take single_file");
   // And the batch writes exactly one file.
   const { renderVectorPdfPage } = await import("../src/lib/vector-export");
@@ -56073,7 +56081,7 @@ check("TITER-600: Export All offers one multipage PDF (plan + dialog + MCP)", as
 // worked, isolating it to this allowlist. Same class as the send-office
 // .docx/.pptx pin on its own branch.
 check("script: the Tauri write path allows .tif/.tiff/.bmp/.csv/.txt script exports", () => {
-  const main = readFileSync("src-tauri/src/main.rs", "utf8");
+  const main = readRustMainSource();
   const allowed = writeFileAllowlist(main);
   ok(allowed !== "", "write_file must gate on a check_extension allowlist");
   for (const ext of ["tif", "tiff", "bmp", "csv", "txt"]) {
@@ -57246,7 +57254,7 @@ check("import-155: the menu, picker, reader and drop route the new file types", 
   const bridge = readFileSync("src/native.ts", "utf8");
   ok(bridge.includes("chooseDataFile"), "native bridge has no data-file picker");
   ok(bridge.includes("readDataBytes"), "native bridge has no .xlsx reader");
-  const rust = readFileSync("src-tauri/src/main.rs", "utf8");
+  const rust = readRustMainSource();
   ok(rust.includes("choose_data_file"), "shell has no data-file picker command");
   ok(rust.includes("read_data_text"), "shell has no data-text reader command");
   ok(rust.includes("read_data_bytes"), "shell has no data-bytes reader command");
@@ -57327,7 +57335,7 @@ check("import-427: .dat and .prn files import as delimited text tables", async (
   // + text reader, and the MCP import gate.
   const document = readFileSync("src/store/use-document.ts", "utf8");
   ok(document.includes(".dat") && document.includes(".prn"), "web picker accept list misses .dat/.prn");
-  const shell = readFileSync("src-tauri/src/main.rs", "utf8");
+  const shell = readRustMainSource();
   ok(shell.includes('"dat"') && shell.includes('"prn"'), "native panel / text reader misses .dat/.prn");
   const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
   ok(dispatch.includes('ext !== "dat"') && dispatch.includes('ext !== "prn"'), "MCP import gate misses .dat/.prn");
@@ -58043,7 +58051,7 @@ check("import-451b: the dead import prompt is gone (askImportTarget removed)", (
 // The shell opens the file in its default app; the web build has no path,
 // so both buttons are disabled there.
 check("import-451c: the Import dialog's Open File buttons open the source file", () => {
-  const shell = readFileSync("src-tauri/src/main.rs", "utf8");
+  const shell = readRustMainSource();
   ok(shell.includes("fn open_file"), "shell has no open_file command");
   ok(shell.includes("open_file,"), "open_file is not registered in the invoke handler");
   ok(shell.includes('Command::new("open")'), "macOS opener is not `open`");
@@ -58338,14 +58346,14 @@ check("seq 226: the backup engine, settings, dialog and shell commands are wired
   const shell = readFileSync("src/components/app-shell.tsx", "utf8");
   ok(shell.includes("BackupRecoveryDialog"), "the shell mounts no backup recovery dialog");
   ok(shell.includes("backupRecovery"), "the shell reads no recovery state");
-  const rust = readFileSync("src-tauri/src/main.rs", "utf8");
+  const rust = readRustMainSource();
   ok(rust.includes("backup_write"), "shell has no backup write command");
   ok(rust.includes("backup_list"), "shell has no backup list command");
   ok(rust.includes("backup_read"), "shell has no backup read command");
   ok(rust.includes("backup_delete"), "shell has no backup delete command");
   ok(rust.includes("backup_status"), "shell has no backup status command");
   ok(rust.includes("mod backup;"), "the backup module is not wired into the shell");
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   ok(mcp.includes('"titer_list_backups"'), "the MCP server has no list-backups tool");
   // The list tool reads the app-data store (<app_data>/backups), not the
   // MCP directory (<app_data>/mcp): state.dir() is the mcp dir, so the
@@ -59411,10 +59419,10 @@ check("export-164: the MCP export job writes Prism XML too", async () => {
   // The Rust side admits the format: the tool validates it, the tool
   // description advertises it, and the write gate accepts the extension
   // (v1.6 BUG D: a format missing from the gate failed every export).
-  const rust = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const rust = readRustMcpSource();
   ok(rust.includes('const TABLE_DATA_FORMATS: &[&str] = &["csv", "xlsx", "txt", "xml"]'), "Rust format list has no xml");
   ok(rust.includes("Prism XML"), "Rust tool description never mentions Prism XML");
-  const shell = readFileSync("src-tauri/src/main.rs", "utf8");
+  const shell = readRustMainSource();
   ok(shell.includes('"xml"'), "write-file gate has no xml extension");
 });
 
@@ -61219,6 +61227,30 @@ check("B-63: tci returns finite Cohen's d CIs for large |t|", async () => {
     ok(lo !== null && hi !== null, `tci(${t},18) must not be null, got [${lo}, ${hi}]`);
     ok(lo < t && t < hi, `tci(${t},18) must bracket ${t}, got [${lo}, ${hi}]`);
   }
+});
+
+// Seq 699: troot's bracket search ran outside any tryCatch, so a NaN
+// from pt() made the while condition NA and errored the whole analysis
+// instead of degrading the effect-size CI bound to NA (the R_EFFECT_CI
+// contract). A probe over extreme t/df/ncp grids (t to 1e308, df 0.5 to
+// 1e100) found no NaN from pt() for valid df, but pt() is NaN at df <= 0
+// and NA at df = NA — the guard must cover those too. The ordinary path
+// is pinned by inversion: pt at the returned bounds is the target tail
+// probability (uniroot tol 1e-8, asserted to 1e-6).
+check("seq 699: tci degrades to NA bounds when pt returns NaN", async () => {
+  const v = await evalNamedVector(
+    `${R_EFFECT_CI};suppressWarnings(c(lo0=tci(2,0)[1],hi0=tci(2,0)[2],loNA=tci(2,NA)[1],hiNA=tci(2,NA)[2],` +
+      `g=tci1(2,0,"greater")[1],l=tci1(2,0,"less")[2],` +
+      `plo=pt(2,18,tci(2,18)[1]),phi=pt(2,18,tci(2,18)[2])))`,
+  );
+  strictEqual(v.lo0, null, "tci(2,0) lower is null, not an error");
+  strictEqual(v.hi0, null, "tci(2,0) upper is null, not an error");
+  strictEqual(v.loNA, null, "tci(2,NA) lower is null, not an error");
+  strictEqual(v.hiNA, null, "tci(2,NA) upper is null, not an error");
+  strictEqual(v.g, null, "tci1 greater at df 0 is null, not an error");
+  strictEqual(v.l, null, "tci1 less at df 0 is null, not an error");
+  ok(v.plo !== null && Math.abs(v.plo - 0.975) < 1e-6, `pt at lower bound is 0.975, got ${v.plo}`);
+  ok(v.phi !== null && Math.abs(v.phi - 0.025) < 1e-6, `pt at upper bound is 0.025, got ${v.phi}`);
 });
 
 // B-64: webR package installs do NOT fall back to the CDN by default — a
@@ -67263,7 +67295,7 @@ check("flow-f3-plots: gated density/contour/dot/pseudocolor + overlaid per-popul
   ok(readFileSync("src/components/preferences-dialog.tsx", "utf8").includes("FlowJo (flow cytometry)"), "Preferences must carry the FlowJo toggle");
   ok(readFileSync("src/components/app-shell.tsx", "utf8").includes("FLOW_GRAPH_OPTIONS"), "the New Graph picker must offer flow graphs on a sample");
   ok(readFileSync("src/views/graphs/graph-figure.ts", "utf8").includes("isFlowGraphType"), "the export builder must branch for flow graphs");
-  const mcpRs = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcpRs = readRustMcpSource();
   ok(mcpRs.includes("A flow graph (flow-dot, flow-density, flow-contour, flow-pseudocolor, flow-histogram)"), "mcp.rs must describe flow graphs on titer_build_graph");
 });
 
@@ -67600,11 +67632,11 @@ check("flow-f1c: FCS 2.0–3.2 reader (flow-fcs 0.6.0) into the event store + ti
   ok(reader.includes("f1c-offset-discrepancy.fcs"), "the Rust tests must refuse the offset-discrepancy fixture");
   ok(reader.includes("f1c-f32-3.2.fcs"), "the Rust tests must load the FCS 3.2 fixture");
   ok(reader.includes("coulter"), "the Rust tests must spot-check the real coulter.lmd corpus file");
-  ok(readFileSync("src-tauri/src/main.rs", "utf8").includes("flow::flow_import_fcs"), "main.rs must register flow_import_fcs");
+  ok(readRustMainSource().includes("flow::flow_import_fcs"), "main.rs must register flow_import_fcs");
 
   // 6. The MCP slice: titer_import_fcs + the flow allowlist group, off by
   // default (not in the default read set).
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   ok(mcp.includes("titer_import_fcs"), "mcp.rs must define the titer_import_fcs tool");
   ok(mcp.includes("ImportFcsArgs"), "mcp.rs must define the ImportFcsArgs schema");
   ok(mcp.includes("import-fcs"), "mcp.rs must dispatch the import-fcs job action");
@@ -67634,7 +67666,7 @@ check("flow-f1c: FCS 2.0–3.2 reader (flow-fcs 0.6.0) into the event store + ti
 // (graphs); feedback's 34-word second sentence is a privacy nuance, not
 // the pattern, so the cap is 23.
 check("flow-mcp-desc: the FlowJo group description is concise and user-facing", () => {
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   const match = mcp.match(/id: "flow",\n\s*label: "Flow cytometry \(FlowJo\)",\n\s*description: "([^"]*)"/);
   ok(match !== null, "mcp.rs must define the flow group with a description");
   const desc = match![1];
@@ -67697,7 +67729,7 @@ check("flow-f1c-ds: chained-dataset ($NEXTDATA) import — dataset 1 imports as 
 
   // 3. The MCP slice: titer_import_fcs takes an optional dataset, and the
   // job carries it to the TS executor.
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   ok(mcp.includes("pub dataset: Option<usize>"), "mcp.rs ImportFcsArgs must define an optional dataset");
   ok(mcp.includes('"dataset": args.dataset'), "mcp.rs must pass the dataset into the import-fcs job");
 
@@ -68298,13 +68330,13 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   ok(flowStore.includes("flow_clear_compensation"), "flow_store.rs must expose the flow_clear_compensation command");
   ok(flowStore.includes("f2a-multi-type.fcs"), "the Rust tests must load the multi-type fixture");
   ok(flowStore.includes("96.331"), "the Rust tests must assert the 96.33116 oracle value");
-  const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+  const mainRs = readRustMainSource();
   ok(mainRs.includes("flow_store::flow_apply_compensation"), "main.rs must register flow_apply_compensation");
   ok(mainRs.includes("flow_store::flow_clear_compensation"), "main.rs must register flow_clear_compensation");
 
   // 8. The MCP slice: titer_apply_flow_compensation + the flow group,
   //    the TS executor + dispatch branch + node update, 102 tools.
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   ok(mcp.includes("titer_apply_flow_compensation"), "mcp.rs must define the titer_apply_flow_compensation tool");
   ok(mcp.includes("ApplyFlowCompensationArgs"), "mcp.rs must define the ApplyFlowCompensationArgs schema");
   ok(mcp.includes("apply-flow-compensation"), "mcp.rs must dispatch the apply-flow-compensation job action");
@@ -68732,7 +68764,7 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   // (b) Shell fixed addresses: Discussions URL exists; Support Web Site
   // points at the site (the /issues page is off); the mail command only
   // ever opens mailto:smit@muse.ai.
-  const main = readFileSync("src-tauri/src/main.rs", "utf8");
+  const main = readRustMainSource();
   ok(main.includes('"discussions" =>'), "open_link has a discussions key");
   ok(main.includes("https://github.com/smitpatel316/Titer/discussions"), "discussions address is the repo Discussions page");
   ok(!/\"support\" => c?"https:\/\/github\.com\/smitpatel316\/Titer\/issues\"/.test(main), "Support Web Site no longer points at the disabled Issues page");
@@ -68744,7 +68776,7 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   // and the panic hook — the two lanes converge on these exact names
   // at merge. The offer signal is unsent entries (sent: false), not
   // a crash marker: sharing off or a failed send leaves the same trace.
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   ok(mcp.includes('ERROR_LOG_FILE'), "the shell owns the shared error-log file constant");
   ok(mcp.includes("fn scrub_error_text"), "the shell scrubs error text before storing or sending");
   ok(mcp.includes("fn error_log_sharing_enabled"), "sending is gated on the error-log consent");
@@ -69422,7 +69454,7 @@ check(
     // and the loser deleted the winner's fresh pair; a disconnect whose
     // tokens were already gone returned before removing the registry entry.
     const boxRs = readFileSync("src-tauri/src/cloud_box.rs", "utf8");
-    const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
+    const mainRs = readRustMainSource();
     const provider = rustFnBody(mainRs, "fn cloud_provider(");
     ok(
       provider.includes("Mutex") ||
@@ -69496,7 +69528,7 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   ok(existsSync("src/flow/transforms.ts"), "src/flow/transforms.ts must hold the transform math");
   ok(existsSync("src-tauri/src/flow_transform.rs"), "src-tauri/src/flow_transform.rs must hold the Rust math + command");
   ok(existsSync("tests/testdata/flow/transform-goldens.json"), "the golden fixture must be committed under tests/testdata/flow/");
-  ok(readFileSync("src-tauri/src/main.rs", "utf8").includes("flow_transform::flow_apply_transform"), "main.rs must register flow_apply_transform");
+  ok(readRustMainSource().includes("flow_transform::flow_apply_transform"), "main.rs must register flow_apply_transform");
   ok(readFileSync("src/flow/store.ts", "utf8").includes("applyTransform"), "src/flow/store.ts must expose applyTransform on the store");
   ok(readFileSync("src/flow/viewer.ts", "utf8").includes("xTransform"), "src/flow/viewer.ts must take a display transform per axis");
   ok(readFileSync("src/store/mcp-flow.ts", "utf8").includes("executeTransformFlowParameter"), "src/store/mcp-flow.ts must execute the transform-flow-parameter job");
@@ -69633,7 +69665,7 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   // 7. The MCP slice: titer_transform_flow_parameter + the flow allowlist
   // group, off by default (not in the default read set); the tool count
   // moves 82 → 84 in the coverage pin.
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   ok(mcp.includes("titer_transform_flow_parameter"), "mcp.rs must define the titer_transform_flow_parameter tool");
   ok(mcp.includes("TransformFlowParameterArgs"), "mcp.rs must define the TransformFlowParameterArgs schema");
   ok(mcp.includes('"transform-flow-parameter"'), "mcp.rs must dispatch the transform-flow-parameter job action");
@@ -69866,7 +69898,7 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 // as read-only and sample-size-power as mutating, both backwards — and
 // the contract's §10 rollup still said 20 / 54 / 74 total.)
 check("mcp-readonly-split: 26 read-only / 76 mutating / 102 tools agree everywhere", () => {
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   const trueCount = (mcp.match(/read_only_hint = true/g) ?? []).length;
   const falseCount = (mcp.match(/read_only_hint = false/g) ?? []).length;
   strictEqual(trueCount, 26, `mcp.rs must mark 26 tools read_only_hint = true, found ${trueCount}`);
@@ -69877,8 +69909,9 @@ check("mcp-readonly-split: 26 read-only / 76 mutating / 102 tools agree everywhe
     11,
     "mcp.rs must mark 11 tools destructive_hint = true (incl. titer_refresh_linked_data, titer_close_tab, titer_delete_layout and titer_arrange_drawing_objects)",
   );
-  // The 26 read-only tools, in definition order — a flip or a new tool
-  // fails here until the docs below are updated to match.
+  // The 26 read-only tools — a flip, rename, or new tool fails here
+  // until the docs below are updated to match. (Sorted so modularizing
+  // `mcp.rs` into domain submodules doesn't break set equality.)
   const expectedReadOnly = [
     "titer_list_projects", "titer_project_summary", "titer_search",
     "titer_get_analysis_params", "titer_list_tables", "titer_read_table_summary",
@@ -69899,7 +69932,7 @@ check("mcp-readonly-split: 26 read-only / 76 mutating / 102 tools agree everywhe
     ok(name, "every read_only_hint = true must sit in a named tool attribute");
     found.push(name!);
   }
-  deepStrictEqual(found, expectedReadOnly, "the read-only tool set must be exactly the 26 pinned here");
+  deepStrictEqual([...found].sort(), [...expectedReadOnly].sort(), "the read-only tool set must be exactly the 26 pinned here");
   // Header comment + server instructions (both in mcp.rs).
   ok(mcp.includes("102 tools: 26 read-only"), "mcp.rs header must say 102 tools: 26 read-only");
   ok(
@@ -70249,7 +70282,7 @@ check("flow-f2c: per-population stats match the independent Python reference on 
   strictEqual(isFlowEnabled(), false, "the pin must leave the flow toggle off");
 
   // 5. The MCP slice: titer_flow_population_stats + the flow allowlist group.
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   ok(mcp.includes("titer_flow_population_stats"), "mcp.rs must define the titer_flow_population_stats tool");
   ok(mcp.includes("PopulationStatsArgs"), "mcp.rs must define the PopulationStatsArgs schema");
   ok(mcp.includes("flow-population-stats"), "mcp.rs must dispatch the flow-population-stats job action");
@@ -70342,7 +70375,7 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
   ok(existsSync("src-tauri/src/flow_gating.rs"), "src-tauri/src/flow_gating.rs must exist (Rust gating engine)");
   const rustSrc = readFileSync("src-tauri/src/flow_gating.rs", "utf8");
   ok(rustSrc.includes("flow_evaluate_gates"), "flow_gating.rs must expose the flow_evaluate_gates Tauri command");
-  ok(readFileSync("src-tauri/src/main.rs", "utf8").includes("flow_gating::flow_evaluate_gates"), "main.rs must register flow_evaluate_gates");
+  ok(readRustMainSource().includes("flow_gating::flow_evaluate_gates"), "main.rs must register flow_evaluate_gates");
   const sampleSrc = readFileSync("src/flow/sample.ts", "utf8");
   for (const kind of ["rect", "polygon", "ellipse", "quadrant", "boolean"]) {
     ok(sampleSrc.includes(`"${kind}"`), `FlowPopulationPredicate must include the ${kind} kind`);
@@ -70514,7 +70547,7 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
   storeMod.setFlowStoreBackend(new storeMod.InMemoryFlowStore());
 
   // 8. The MCP slice: three gating tools in the flow allowlist group.
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   for (const tool of ["titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates"]) {
     ok(mcp.includes(tool), `mcp.rs must define the ${tool} tool`);
   }
@@ -71046,7 +71079,7 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
 
   // 7. The MCP slice: titer_export_flow_workspace + the flow allowlist
   //    group (now five tools), the executor, and the dispatch branch.
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   ok(mcp.includes("titer_export_flow_workspace"), "mcp.rs must define the titer_export_flow_workspace tool");
   ok(mcp.includes("ExportFlowWorkspaceArgs"), "mcp.rs must define the ExportFlowWorkspaceArgs schema");
   ok(mcp.includes('"export-flow-workspace"'), "mcp.rs must dispatch the export-flow-workspace job action");
@@ -71055,7 +71088,7 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
     "the flow allowlist group must hold all nine flow tools",
   );
   ok(/nine flow tools/.test(mcp), "the tools/list count comment must say nine flow tools");
-  ok(readFileSync("src-tauri/src/main.rs", "utf8").includes('"wsp"'), "the write_file allowlist must include .wsp");
+  ok(readRustMainSource().includes('"wsp"'), "the write_file allowlist must include .wsp");
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeExportFlowWorkspace === "function", "src/store/mcp-flow.ts must export executeExportFlowWorkspace");
   ok(readFileSync("src/store/mcp-dispatch.ts", "utf8").includes('case "export-flow-workspace"'), "mcp-dispatch.ts must have the export-flow-workspace branch");
@@ -71338,7 +71371,7 @@ check("flow-fcs-export: gated population → new FCS — writer bytes round-trip
   ok(writer.includes("$SPILLOVER"), "flow_export.rs must write the $SPILLOVER keyword");
   ok(writer.includes("flow_export_fcs"), "flow_export.rs must define the flow_export_fcs command");
   ok(
-    readFileSync("src-tauri/src/main.rs", "utf8").includes("flow_export::flow_export_fcs"),
+    readRustMainSource().includes("flow_export::flow_export_fcs"),
     "main.rs must register flow_export_fcs",
   );
   ok(
@@ -71352,7 +71385,7 @@ check("flow-fcs-export: gated population → new FCS — writer bytes round-trip
 
   // 2. The MCP slice: titer_export_flow_fcs + the flow allowlist group
   //    (now nine tools), the executor, and the dispatch branch.
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   ok(mcp.includes("titer_export_flow_fcs"), "mcp.rs must define the titer_export_flow_fcs tool");
   ok(mcp.includes("ExportFlowFcsArgs"), "mcp.rs must define the ExportFlowFcsArgs schema");
   ok(mcp.includes('"export-flow-fcs"'), "mcp.rs must dispatch the export-flow-fcs job action");
@@ -73249,7 +73282,7 @@ check("prefs-225-file-locations-imports: the imports folder is stored and the im
   const document = readFileSync("src/store/use-document.ts", "utf8");
   ok(document.includes('chooseDataFile(defaultSaveFolder("imports"'), "data import never starts in the imports folder");
   ok(document.includes('choosePrismFile(defaultSaveFolder("projects"'), "Prism import never starts in the projects folder");
-  const shell = readFileSync("src-tauri/src/main.rs", "utf8");
+  const shell = readRustMainSource();
   ok(shell.includes("choose_data_file(app: AppHandle, window: WebviewWindow, folder: Option<String>)"), "shell data-file picker takes no folder");
   ok(shell.includes("choose_prism_file(app: AppHandle, window: WebviewWindow, folder: Option<String>)"), "shell Prism-file picker takes no folder");
   ok(shell.includes("set_directory(folder)"), "shell pickers never start in the preferred folder");
@@ -74446,7 +74479,7 @@ check("seq 683: Settings → AI Connections offers the chat's Tier 3/4 tool grou
   ok(native.includes('invoke<AiChatToolSettings>("ai_chat_tools_set_groups"'), "native.ts must record the chat tool groups");
   ok(native.includes("interface AiChatToolSettings"), "native.ts must type the chat tool settings");
   ok(native.includes("default_tools: string[]"), "the settings type must carry the always-on default set");
-  const main = readFileSync("src-tauri/src/main.rs", "utf8");
+  const main = readRustMainSource();
   ok(main.includes("ai_chat_tools::ai_chat_tools_settings"), "the settings command must be registered");
   ok(main.includes("ai_chat_tools::ai_chat_tools_set_groups"), "the set-groups command must be registered");
   const dialog = readFileSync("src/components/ai-connections-dialog.tsx", "utf8");
@@ -74943,7 +74976,7 @@ check("ai-chat-history: the panel wires the thread list, Copy/Reload, the contex
   ok(rust.includes("pub fn ai_chat_save_thread"), "the backend must save threads");
   ok(rust.includes("pub fn ai_chat_delete_thread"), "the backend must delete threads");
   ok(rust.includes("ai-chat-threads.json"), "threads must live in ai-chat-threads.json next to the connection file");
-  const main = readFileSync("src-tauri/src/main.rs", "utf8");
+  const main = readRustMainSource();
   ok(main.includes("ai_chat_threads::ai_chat_list_threads"), "the list command must be registered");
   ok(main.includes("ai_chat_threads::ai_chat_save_thread"), "the save command must be registered");
   ok(main.includes("ai_chat_threads::ai_chat_delete_thread"), "the delete command must be registered");
@@ -76438,7 +76471,7 @@ check("terminal: events from a previous session are ignored until the new spawn 
 });
 
 check("terminal: the shell commands are registered in main.rs and the state is managed", () => {
-  const main = readFileSync(fileURLToPath(new URL("../src-tauri/src/main.rs", import.meta.url)), "utf8");
+  const main = readRustMainSource();
   ok(main.includes("mod terminal;"), "the terminal module is declared");
   for (const command of [
     "terminal::terminal_spawn",
@@ -76461,7 +76494,7 @@ check("terminal: human-driven only — no MCP tool or AI-chat path references a 
   // job retention), so the boundary is pinned on the command names, not
   // the bare word.
   for (const file of ["../src-tauri/src/mcp.rs", "../src-tauri/src/ai_chat_tools.rs"]) {
-    const source = readFileSync(fileURLToPath(new URL(file, import.meta.url)), "utf8");
+    const source = file === "../src-tauri/src/mcp.rs" ? readRustMcpSource() : readFileSync(fileURLToPath(new URL(file, import.meta.url)), "utf8");
     for (const name of ["terminal_spawn", "terminal_write", "terminal_resize", "terminal_kill", "terminal_status"]) {
       ok(!source.includes(name), `${file} must not reference ${name}`);
     }
@@ -76517,7 +76550,7 @@ check("cli: the plugin is registered — Cargo.toml, plugins.cli config, cli:def
 });
 
 check("cli: --version/--help print and exit 0 without a GUI — handled in setup before any window opens", () => {
-  const main = readFileSync(fileURLToPath(new URL("../src-tauri/src/main.rs", import.meta.url)), "utf8");
+  const main = readRustMainSource();
   ok(main.includes(".plugin(tauri_plugin_cli::init())"), "main.rs must register the CLI plugin");
   ok(main.includes("mod cli;"), "main.rs must declare the cli module");
   ok(!main.includes("cli_project_files"), "the hand-rolled cli_project_files parser must be gone");
@@ -76541,7 +76574,7 @@ check("cli: --version/--help print and exit 0 without a GUI — handled in setup
 // before any window opens or session restores, the session gate refuses a
 // GUI launch with no graphic access and exits 3 with relaunch guidance.
 check("cli: #677 — a GUI launch without a GUI session fails loudly (exit 3) instead of running windowless", () => {
-  const main = readFileSync(fileURLToPath(new URL("../src-tauri/src/main.rs", import.meta.url)), "utf8");
+  const main = readRustMainSource();
   ok(main.includes("mod session_gate;"), "main.rs must declare the session_gate module");
   const gate = main.indexOf("session_gate::check_gui_session()");
   ok(gate !== -1, "setup must call the session gate");
@@ -76590,7 +76623,7 @@ check("cli: export writes one table as CSV, and names the tables when --table is
 
 check("cli: human-driven only — no MCP tool or AI-chat path references the CLI module", () => {
   for (const file of ["../src-tauri/src/mcp.rs", "../src-tauri/src/ai_chat_tools.rs"]) {
-    const source = readFileSync(fileURLToPath(new URL(file, import.meta.url)), "utf8");
+    const source = file === "../src-tauri/src/mcp.rs" ? readRustMcpSource() : readFileSync(fileURLToPath(new URL(file, import.meta.url)), "utf8");
     for (const name of ["handle_cli", "convert_project_file", "export_project_csv", "validate_open_path", "cli::"]) {
       ok(!source.includes(name), `${file} must not reference ${name}`);
     }
@@ -77796,6 +77829,95 @@ check("launch dialog queue (seq 693): every auto-show surface goes through the q
   // Consent semantics preserved: no onClose, so Esc still does nothing —
   // the queue sequences presentation, it never dismisses consent.
   ok(!consent.includes("onClose"), "consent still has no dismiss path");
+});
+
+check("test-advisor: guided statistical test advisor UI wired to guidance.ts, menu, New Analysis picker, and launcher", () => {
+  deepStrictEqual(
+    visibleGuidanceQuestions({}).map((q) => q.id),
+    ["goal"],
+    "only the goal question appears before a goal is chosen",
+  );
+  deepStrictEqual(
+    visibleGuidanceQuestions({ goal: "compare", outcome: "continuous", groups: 2 }).map((q) => q.id),
+    ["goal", "outcome", "groups", "methodComparison", "design", "distribution"],
+    "compare two continuous groups walks through method comparison, design, and distribution",
+  );
+  deepStrictEqual(
+    visibleGuidanceQuestions({ goal: "compare", outcome: "continuous", groups: 2, methodComparison: true }).map((q) => q.id),
+    ["goal", "outcome", "groups", "methodComparison"],
+    "method comparison hides design and distribution questions once selected",
+  );
+  deepStrictEqual(
+    visibleGuidanceQuestions({ goal: "compare", outcome: "continuous", groups: "many" }).map((q) => q.id),
+    ["goal", "outcome", "groups", "factors", "design", "distribution"],
+  );
+  deepStrictEqual(
+    visibleGuidanceQuestions({ goal: "compare", outcome: "categorical", groups: 1 }).map((q) => q.id),
+    ["goal", "outcome", "groups", "categories"],
+  );
+  deepStrictEqual(
+    visibleGuidanceQuestions({ goal: "compare", outcome: "time-to-event" }).map((q) => q.id),
+    ["goal", "outcome"],
+  );
+  deepStrictEqual(
+    visibleGuidanceQuestions({ goal: "associate" }).map((q) => q.id),
+    ["goal", "methodComparison", "binaryOutcome"],
+  );
+  deepStrictEqual(
+    visibleGuidanceQuestions({ goal: "predict", outcome: "categorical", binaryOutcome: false }).map((q) => q.id),
+    ["goal", "outcome", "binaryOutcome"],
+  );
+  deepStrictEqual(
+    visibleGuidanceQuestions({ goal: "curve" }).map((q) => q.id),
+    ["goal", "curveKind"],
+  );
+  for (const goal of ["survival", "distribution", "reduce"] as const) {
+    ok(visibleGuidanceQuestions({ goal }).some((q) => q.id === "goal"));
+  }
+  const pruned = pruneGuidanceAnswers({
+    goal: "curve",
+    curveKind: "dose-response",
+    outcome: "continuous",
+    groups: 2,
+    distribution: "gaussian",
+  });
+  deepStrictEqual(pruned, { goal: "curve", curveKind: "dose-response" }, "switching goal prunes stale branch answers");
+
+  strictEqual(pickerValueForAnalysis("anova"), "compare-many-groups");
+  strictEqual(pickerValueForAnalysis("kruskal-wallis"), "compare-many-groups");
+  strictEqual(pickerValueForAnalysis("rm-anova"), "compare-many-groups");
+  strictEqual(pickerValueForAnalysis("friedman"), "compare-many-groups");
+  strictEqual(pickerValueForAnalysis("survival"), "survival");
+  ok(tableTypesSupportingAnalysis("survival").includes("survival"));
+  ok(tableTypesSupportingAnalysis("survival").includes("multiple"));
+  ok(tableTypesSupportingAnalysis("chi-square").includes("contingency"));
+
+  const dialog = readFileSync("src/components/test-advisor-dialog.tsx", "utf8");
+  ok(dialog.includes("visibleGuidanceQuestions"), "advisor dialog uses branch question helper");
+  ok(dialog.includes("recommendTests"), "advisor dialog uses guidance decision engine");
+  ok(dialog.includes("pickerValueForAnalysis"), "advisor dialog launches through analysis picker mapping");
+  ok(dialog.includes("useStartAnalysis"), "advisor dialog opens analysis wizard / runs test via useStartAnalysis");
+
+  const menu = readFileSync("src/app-menu.ts", "utf8");
+  ok(menu.includes("Which test should I run?"), "Analyze menu exposes the test advisor");
+  ok(menu.includes('kind: "test-advisor"'), "Analyze menu opens the test-advisor selector");
+
+  const shell = readFileSync("src/components/app-shell.tsx", "utf8");
+  ok(shell.includes("<TestAdvisorDialog />"), "app shell mounts TestAdvisorDialog");
+  ok(shell.includes('kind: "test-advisor"'), "New Analysis modal offers Which test should I run shortcut");
+
+  const store = readFileSync("src/store/use-project-store.tsx", "utf8");
+  ok(store.includes('{ kind: "test-advisor"; tableId?: string }'), "store Selector includes test-advisor");
+});
+
+check("ai-chat-tools-openai-gemini: OpenAI and Google Gemini hosted tool checks dispatch through list_hosted_tool_models", () => {
+  const providerRs = readFileSync("src-tauri/src/ai_provider.rs", "utf8");
+  ok(providerRs.includes("AiProvider::OpenAi => list_openai_tool_models"), "OpenAI tool support dispatches through list_hosted_tool_models");
+  ok(providerRs.includes("AiProvider::Gemini => list_gemini_tool_models"), "Gemini tool support dispatches through list_hosted_tool_models");
+  ok(providerRs.includes("bearer_auth(api_key)"), "OpenAI tool lookup authenticates with Bearer token");
+  ok(providerRs.includes('"x-goog-api-key"'), "Gemini tool lookup authenticates with x-goog-api-key");
+  ok(providerRs.includes("openai_tool_models_come_from_the_models_list"), "OpenAI tool check has mock HTTP unit tests");
+  ok(providerRs.includes("gemini_tool_models_come_from_the_models_list"), "Gemini tool check has mock HTTP unit tests");
 });
 
 let failed = 0;

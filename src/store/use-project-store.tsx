@@ -86,6 +86,8 @@ type Selector =
   // Sample size & power (seq 207): a guided calculator with no table and
   // no project — the selector carries no table id by design.
   | { kind: "sample-size-power" }
+  // Guided statistical test advisor ("Which test should I run?").
+  | { kind: "test-advisor"; tableId?: string }
   | { kind: "go-to-sheet" }
   // Seq 240 remainder (O4): the sheets linked to the active one, picked
   // from the Linked Sheets button (View ▸ Go to Linked Sheet cycles them).
@@ -983,7 +985,7 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         // dangling links. A link to an analysis outside this family was
         // not cloned, so it keeps pointing at the original: the analysis
         // still exists, exactly as Clone Graph does.
-        let graphOptions = child.graphOptions
+        const graphOptions = child.graphOptions
           ? JSON.parse(JSON.stringify(child.graphOptions))
           : undefined;
         if (graphOptions) {

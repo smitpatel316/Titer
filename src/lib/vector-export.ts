@@ -826,7 +826,7 @@ function arcToCubics(
   const v1y = (y1p - cyp) / ryS;
   const v2x = (-x1p - cxp) / rxS;
   const v2y = (-y1p - cyp) / ryS;
-  let start = angle(1, 0, v1x, v1y);
+  const start = angle(1, 0, v1x, v1y);
   let delta = angle(v1x, v1y, v2x, v2y);
   if (!sweep && delta > 0) delta -= 2 * Math.PI;
   if (sweep && delta < 0) delta += 2 * Math.PI;

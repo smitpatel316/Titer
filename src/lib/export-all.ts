@@ -92,6 +92,7 @@ export const EXPORT_ALL_EXTENSION: Record<ExportFormat, string> = {
  *  the three in step.) */
 export function sanitizeExportAllStem(name: string, fallback: string): string {
   const stem = name
+    // eslint-disable-next-line no-control-regex -- intentional ASCII control-character sanitizer
     .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, "-")
     .replace(/\s+/g, " ")
     .trim()
