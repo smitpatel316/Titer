@@ -10427,11 +10427,10 @@ check("a file is never trusted: unknown types, R code in params, a huge graph", 
 
 check("an item can't be named __proto__, and an id names one of the file's own items", () => {
   const file = JSON.parse(serializeProjectFile(payload));
+  const nodesJson = JSON.stringify(file.project.nodes);
   file.project.nodes = JSON.parse(
-    JSON.stringify(file.project.nodes).replace(
-      "{",
-      '{"__proto__":{"type":"table","name":"P","data":{"columns":["Title"],"rows":[]}},',
-    ),
+    '{"__proto__":{"type":"table","name":"P","data":{"columns":["Title"],"rows":[]}},' +
+      nodesJson.slice(1),
   );
   file.project.activeNodeId = "constructor";
   file.project.nodes.g1.graphOptions.sigAnalysisId = "toString";
@@ -67902,7 +67901,14 @@ check("plugin-isolation-r2 strictmode+csp: view owns no teardown; frame is a bun
   ok(existsSync("public/plugin-isolation.html"), "public/plugin-isolation.html must exist (Vite copies public/ into dist)");
   ok(existsSync("public/plugin-isolation.js"), "public/plugin-isolation.js must exist");
   const html = readFileSync("public/plugin-isolation.html", "utf8");
-  const noComments = html.replace(/<!--[\s\S]*?-->/g, "");
+  let noComments = html;
+  // Strip comments to a fixed point: one pass can leave a reassembled
+  // <!-- behind when comment-like text spans a removal boundary.
+  while (noComments.includes("<!--")) {
+    const stripped = noComments.replace(/<!--[\s\S]*?-->/g, "");
+    if (stripped === noComments) break;
+    noComments = stripped;
+  }
   strictEqual(
     [...noComments.matchAll(/<script(?![^>]*\bsrc=)[^>]*>/gi)].length,
     0,
@@ -68015,7 +68021,14 @@ check("plugin-isolation-598 inline bootstrap: build inlines exact bytes; hash bi
   // (a) Positive: the built frame document holds exactly one inline
   // script whose bytes are the JS file, and no external script tag.
   const inlined = inlinePluginIsolation(html, js);
-  const noComments = inlined.replace(/<!--[\s\S]*?-->/g, "");
+  let noComments = inlined;
+  // Strip comments to a fixed point: one pass can leave a reassembled
+  // <!-- behind when comment-like text spans a removal boundary.
+  while (noComments.includes("<!--")) {
+    const stripped = noComments.replace(/<!--[\s\S]*?-->/g, "");
+    if (stripped === noComments) break;
+    noComments = stripped;
+  }
   const inlineScripts = [...noComments.matchAll(/<script>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
   strictEqual(inlineScripts.length, 1, "the built frame document must hold exactly one inline <script>");
   strictEqual(
@@ -68092,7 +68105,14 @@ check("plugin-isolation-crlf: CRLF bootstrap is normalized to LF (Windows checko
   const crlfJs = js.replace(/\n/g, "\r\n");
   ok(/\r\n/.test(crlfJs), "the CRLF fixture must actually contain CRLF line endings");
   const inlined = inlinePluginIsolation(html, crlfJs);
-  const noComments = inlined.replace(/<!--[\s\S]*?-->/g, "");
+  let noComments = inlined;
+  // Strip comments to a fixed point: one pass can leave a reassembled
+  // <!-- behind when comment-like text spans a removal boundary.
+  while (noComments.includes("<!--")) {
+    const stripped = noComments.replace(/<!--[\s\S]*?-->/g, "");
+    if (stripped === noComments) break;
+    noComments = stripped;
+  }
   const inlineScripts = [...noComments.matchAll(/<script>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
   strictEqual(inlineScripts.length, 1, "the built frame document must hold exactly one inline <script>");
   strictEqual(
@@ -68103,8 +68123,10 @@ check("plugin-isolation-crlf: CRLF bootstrap is normalized to LF (Windows checko
   ok(!/\r/.test(inlined), "the inlined frame document must contain no CR byte");
   // The LF-only guard still fires for a lone CR that is not part of a
   // CRLF pair — normalization must not silently swallow stray CRs.
+  const firstNewline = js.indexOf("\n");
+  const loneCrJs = js.slice(0, firstNewline) + "\r" + js.slice(firstNewline + 1);
   throws(
-    () => inlinePluginIsolation(html, js.replace("\n", "\r")),
+    () => inlinePluginIsolation(html, loneCrJs),
     /LF-only/,
     "a lone CR (not CRLF) must still fail the build",
   );
