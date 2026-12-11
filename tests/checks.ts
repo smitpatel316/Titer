@@ -570,6 +570,7 @@ import { yieldToPaint } from "../src/lib/yield-to-paint";
 import { fitWidths, fitZoom } from "../src/store/use-layout";
 import { clampZoom, applyZoomOnSwitch, setZoomExplicit, setZoomFit, zoomInStep, zoomOutStep, zoomValue, ZOOM_LIMITS } from "../src/store/use-zoom";
 import { isGoneReadError, oversizeReadMessage, prismDropSkippedMessage, prismFileOpenMessage, prismSaveReportLines, runOnOpenTrustKey } from "../src/store/use-document";
+import { GUI_READ_TIMEOUT_MS, isPermissionReadError, protectedFolderOf, tccImportRecourse, withGuiReadTimeout } from "../src/lib/tcc-import";
 import { cloneGraphPlan, cloneGraphToNewProject, DEFAULT_CLONE_OPTIONS, listClonableGraphs, type CloneOptions } from "../src/lib/clone-graph";
 import { computeGroupedDEG } from "../src/lib/deg";
 import { binCounts, binEdges } from "../src/lib/histogram";
@@ -51552,6 +51553,87 @@ check("only a too-large read gets the oversize message (F2)", () => {
   strictEqual(oversizeReadMessage(new Error("Permission denied (os error 13)"), "a.hlx"), null);
   strictEqual(oversizeReadMessage(undefined, "a.hlx"), null);
   strictEqual(oversizeReadMessage(42, "a.hlx"), null);
+});
+
+// ── seq 279: TCC-protected-folder GUI import recourse ────────────────────
+// Importing from ~/Documents (or Desktop/Downloads) used to end in the
+// generic "couldn't be read" alert — no protected-folder detection, no
+// Privacy-settings recourse, and no bound on the GUI wait at all (only the
+// MCP read had the seq 248 timeout). The GUI read now times out on the
+// same 60 s budget, and a permission/timeout failure from a protected
+// folder offers Open Privacy Settings / Try Again instead.
+check("seq 279: protected-folder import failure offers Privacy-settings recourse", async () => {
+  // Detection: only the three TCC folders directly under a macOS home.
+  strictEqual(protectedFolderOf("/Users/alice/Documents/data.csv"), "Documents");
+  strictEqual(protectedFolderOf("/Users/alice/Desktop/sub/data.csv"), "Desktop");
+  strictEqual(protectedFolderOf("/Users/alice/Downloads/data.xlsx"), "Downloads");
+  strictEqual(protectedFolderOf("~/Documents/data.csv"), "Documents");
+  strictEqual(protectedFolderOf("/Users/alice/documents/data.csv"), "Documents");
+  strictEqual(protectedFolderOf("/Users/alice/Projects/Documents/data.csv"), null);
+  strictEqual(protectedFolderOf("/Users/alice/Documents2/data.csv"), null);
+  strictEqual(protectedFolderOf("/Users/alice/Library/Documents/data.csv"), null);
+  strictEqual(protectedFolderOf("/home/alice/Documents/data.csv"), null);
+  strictEqual(protectedFolderOf("C:\\Users\\alice\\Documents\\data.csv"), null);
+  strictEqual(protectedFolderOf("/tmp/data.csv"), null);
+  strictEqual(protectedFolderOf("data.csv"), null);
+
+  // Permission failures, as the shell surfaces them (Tauri rejects with
+  // the plain string; an Error is accepted too).
+  ok(isPermissionReadError("Operation not permitted (os error 1)"));
+  ok(isPermissionReadError(new Error("Permission denied (os error 13)")));
+  ok(!isPermissionReadError("not found: /Users/alice/Documents/data.csv"));
+  ok(!isPermissionReadError("not UTF-8: /Users/alice/Documents/data.csv"));
+  ok(!isPermissionReadError(undefined));
+
+  // Recourse selection: macOS + protected folder + permission/timeout.
+  const denied = tccImportRecourse(
+    "/Users/alice/Documents/data.csv",
+    "Operation not permitted (os error 1)",
+    true,
+  );
+  ok(denied !== null && denied.folder === "Documents", "a denied Documents import gets no recourse");
+  ok(denied!.message.includes("“data.csv” couldn't be read"), "recourse does not name the file");
+  ok(denied!.message.includes("Privacy & Security → Files and Folders"), "recourse does not name the settings pane");
+  ok(denied!.message.includes("choose Allow"), "recourse does not mention answering the prompt");
+  const timedOut = tccImportRecourse(
+    "/Users/alice/Downloads/a.prism",
+    new Error("“a.prism” couldn't be read in time."),
+    true,
+  );
+  ok(timedOut !== null && timedOut.folder === "Downloads", "a timed-out Downloads import gets no recourse");
+  strictEqual(tccImportRecourse("/Users/alice/Documents/data.csv", "Operation not permitted (os error 1)", false), null);
+  strictEqual(tccImportRecourse("/tmp/data.csv", "Operation not permitted (os error 1)", true), null);
+  strictEqual(tccImportRecourse("/Users/alice/Documents/data.csv", "not found: /Users/alice/Documents/data.csv", true), null);
+  strictEqual(tccImportRecourse("/Users/alice/Documents/data.csv", "not UTF-8: /Users/alice/Documents/data.csv", true), null);
+  strictEqual(
+    tccImportRecourse("/Users/alice/Documents/huge.csv", "This file is too large to read — over 67108864 bytes.", true),
+    null,
+  );
+
+  // The GUI wait is bounded on the seq 248 budget, never weakened.
+  strictEqual(GUI_READ_TIMEOUT_MS, 60_000);
+  strictEqual(await withGuiReadTimeout(async () => "ok", "/Users/alice/Documents/data.csv", 1_000), "ok");
+  await rejects(
+    withGuiReadTimeout(() => new Promise<string>(() => {}), "/Users/alice/Documents/data.csv", 5),
+    /couldn't be read in time/,
+  );
+  await rejects(
+    withGuiReadTimeout(async () => { throw "Operation not permitted (os error 1)"; }, "/Users/alice/Documents/data.csv", 1_000),
+    (err: unknown) => err === "Operation not permitted (os error 1)",
+  );
+
+  // Wiring: the GUI import paths use the timeout + recourse dialog, the
+  // dialog can open Privacy Settings, and the shell only ever opens the
+  // fixed Files-and-Folders pane.
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const useDocument = readFileSync(join(root, "src/store/use-document.ts"), "utf8");
+  ok(useDocument.includes("withGuiReadTimeout"), "GUI import reads are not timeout-bounded");
+  ok(useDocument.includes("askTccRecourse"), "GUI import failure offers no recourse dialog");
+  ok(useDocument.includes('openLink("macos-privacy-files-and-folders")'), "recourse cannot open Privacy Settings");
+  const nativeTs = readFileSync(join(root, "src/native.ts"), "utf8");
+  ok(nativeTs.includes("askTccRecourse") && nativeTs.includes("Open Privacy Settings"), "native recourse dialog is missing");
+  const mainRs = readFileSync(join(root, "src-tauri/src/main.rs"), "utf8");
+  ok(mainRs.includes("Privacy_FilesAndFolders"), "shell does not open the Files and Folders pane");
 });
 
 // ── B2/N1 + F1 (PR #8 follow-ups): the run-on-open/close trust key ───────
