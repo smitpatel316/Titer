@@ -6464,7 +6464,10 @@ check("seq 432: Help carries Prism's entries in order — guides, Tips, How to C
   ];
   for (const [key, url] of arms) {
     ok(new RegExp(`"${key}" =>`).test(shell), `open_link has no ${key} arm`);
-    const hits = shell.split(url).length - 1;
+    // Literal occurrence count: indexOf, never split/RegExp on the URL —
+    // the dots in the host must match literally, not as pattern wildcards.
+    let hits = 0;
+    for (let at = shell.indexOf(url); at >= 0; at = shell.indexOf(url, at + url.length)) hits++;
     ok(hits >= 2, `open_link's ${key} address is missing (appears ${hits}×, want 2: one per cfg)`);
   }
   // Support Policies is a real page, not a dead link.
@@ -41837,7 +41840,7 @@ check("the displayed version tracks package.json: tauri.conf.json points at it a
   );
   const cargo = readFileSync(fileURLToPath(new URL("../src-tauri/Cargo.toml", import.meta.url)), "utf8");
   ok(
-    new RegExp(`^version = "${pkg.version.replace(/\./g, "\\.")}"`, "m").test(cargo),
+    cargo.split("\n").some((line) => line.trim() === `version = "${pkg.version}"`),
     `Cargo.toml version must track package.json (${pkg.version})`,
   );
 });
