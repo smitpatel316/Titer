@@ -18,7 +18,7 @@
 import { createServer } from "node:http";
 import type { ServerResponse } from "node:http";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   ensurePackages,
