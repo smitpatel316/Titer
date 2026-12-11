@@ -29921,10 +29921,10 @@ check("error-log-144: extended log detail stays local — never in the remote er
   const { buildErrorReport } = await import("../src/lib/error-log");
   const report = buildErrorReport("boom", "Mozilla/5.0 TestAgent | https://example.com/private-doc");
   ok(!report.message.includes("Mozilla"), "the remote-bound message carries no user agent");
-  ok(!urlHostnames(report.message).includes("example.com"), "the remote-bound message carries no location URL");
+  ok(!urlHostnames(report.message).some((h) => h === "example.com"), "the remote-bound message carries no location URL");
   ok(report.extended !== undefined && report.extended.includes("Mozilla"), "the local-only field keeps the user agent");
   ok(
-    report.extended !== undefined && urlHostnames(report.extended).includes("example.com"),
+    report.extended !== undefined && urlHostnames(report.extended).some((h) => h === "example.com"),
     "the local-only field keeps the location URL",
   );
   strictEqual(buildErrorReport("boom").extended, undefined, "extended off means no extended field");
@@ -41591,7 +41591,7 @@ check("release-verify: the channel manifest must name the release being cut, per
   const badHash = { ...seq187Manifest, update: { ...seq187Manifest.update!, sha256: "abcd", size: 144597602, url: seq187Manifest.update!.url } };
   ok(verifyChannelManifest(badHash, seq187Expected).length > 0, "a truncated asset hash must be flagged");
   const offHost = { ...seq187Manifest, update: { ...seq187Manifest.update!, url: "https://evil.com/downloads/Titer-2.0.22.zip" } };
-  ok(verifyChannelManifest(offHost, seq187Expected).some((i) => urlHostnames(i).includes("evil.com")), "an off-host asset URL must be flagged");
+  ok(verifyChannelManifest(offHost, seq187Expected).some((i) => urlHostnames(i).some((h) => h === "evil.com")), "an off-host asset URL must be flagged");
   const zeroSize = { ...seq187Manifest, update: { ...seq187Manifest.update!, size: 0 } };
   ok(verifyChannelManifest(zeroSize, seq187Expected).length > 0, "a zero-size asset must be flagged");
   // Updates paused: a release cut must not verify against a paused channel.
@@ -52855,11 +52855,11 @@ check("the CSP allows the LabForge origin, so the plugin fetch reaches the serve
     app: { security: { csp: Record<string, string> } };
   };
   ok(
-    (conf.app.security.csp["connect-src"] ?? "").split(/\s+/).includes("https://labforge.smitpatel.net"),
+    (conf.app.security.csp["connect-src"] ?? "").split(/\s+/).some((t) => t === "https://labforge.smitpatel.net"),
     "tauri.conf.json connect-src must include https://labforge.smitpatel.net",
   );
   ok(
-    (conf.app.security.csp["connect-src"] ?? "").split(/\s+/).includes("https://labforge-staging.smitpatel.net"),
+    (conf.app.security.csp["connect-src"] ?? "").split(/\s+/).some((t) => t === "https://labforge-staging.smitpatel.net"),
     "tauri.conf.json connect-src must include https://labforge-staging.smitpatel.net",
   );
 });
@@ -62179,7 +62179,7 @@ check("labforge-r1 review: the network grant names the declared hosts", async ()
   if ("manifest" in good) {
     const lines = manifestReviewLines(good.manifest);
     ok(
-      lines.some((l) => urlHostnames(l).includes("labforge.smitpatel.net")),
+      lines.some((l) => urlHostnames(l).some((h) => h === "labforge.smitpatel.net")),
       `review lines must name the fetch host, got: ${lines.join(" | ")}`,
     );
     strictEqual(networkScopeLine(good.manifest), "Network scope: only https://labforge.smitpatel.net.");
