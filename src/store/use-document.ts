@@ -4,11 +4,13 @@ import { parseProjectFile, parseProjectText, serializeProjectFile, PROJECT_FILE_
 import { extractFamily } from "../lib/family";
 import {
   extractMethod,
+  foreignTemplateMessage,
   formatMethodReport,
   isMethodPath,
   isTemplatePath,
   METHOD_FILE_EXTENSION,
   methodForTable,
+  prismTemplateReadMessage,
   remapGraphOptions,
   TEMPLATE_FILE_EXTENSION,
   type TemplateInfo,
@@ -2689,7 +2691,13 @@ export function useDocument() {
       // is what keeps the later copy instead of dropping it silently.
       // Opening a file: a genuinely empty project opens blank (the parser
       // seeds the new window's Table 1); merging never opts in (seq 180).
-      const parsed = parseProjectText(text, { allowEmpty: true });
+      // A Prism-native .pzt (seq 702) is detected by content and
+      // explained, not parsed into a generic "damaged" failure; Titer's
+      // own envelopes classify as null and open exactly as before.
+      const foreign = isTemplatePath(target.displayName)
+        ? foreignTemplateMessage(fileName(target.displayName), text)
+        : null;
+      const parsed = foreign ? { error: foreign } : parseProjectText(text, { allowEmpty: true });
       if ("error" in parsed) {
         // The MCP server reads this from the snapshot: the same message the
         // GUI shows, so `titer_open_project` errors instead of reporting
@@ -2861,6 +2869,15 @@ export function useDocument() {
         latest.current.setOpenError(prismFileOpenMessage(fileName(path)));
         await publishMcpSnapshotNow({ ...latest.current.get(), openError: prismFileOpenMessage(fileName(path)) });
         await native.alert("Couldn't Open Project", prismFileOpenMessage(fileName(path)), "error");
+        return false;
+      }
+      // Seq 702: a Prism-native .pzt is binary, so the shell refuses it
+      // at read time with a marker — explain it, don't call it damaged.
+      const prismTemplate = prismTemplateReadMessage(err, fileName(path));
+      if (prismTemplate) {
+        latest.current.setOpenError(prismTemplate);
+        await publishMcpSnapshotNow({ ...latest.current.get(), openError: prismTemplate });
+        await native.alert("Couldn't Open Project", prismTemplate, "error");
         return false;
       }
       // F2: refused for size, not damage — say so. The file stays in Open
@@ -3321,6 +3338,9 @@ export function useDocument() {
     } catch (err) {
       report();
       if (isGoneReadError(err)) return sayGone(path);
+      // Seq 702: a Prism-native .pzt, marked by the shell at read time.
+      const prismTemplate = prismTemplateReadMessage(err, fileName(path));
+      if (prismTemplate) return native.alert("Couldn't Merge File", prismTemplate, "error");
       return alertImportReadFailure(
         "Couldn't Merge File",
         path,
@@ -3328,6 +3348,13 @@ export function useDocument() {
         `“${fileName(path)}” couldn't be read. It may be damaged, or in an encoding Titer can't read.`,
         () => mergeProjectFile(path),
       );
+    }
+    // Seq 702: a foreign .pzt (Prism's, or not a Titer envelope at all)
+    // is explained by content, not parsed into a generic failure.
+    const foreign = isTemplatePath(path) ? foreignTemplateMessage(fileName(path), text) : null;
+    if (foreign) {
+      report();
+      return native.alert("Couldn't Merge File", foreign, "error");
     }
     let parsed;
     try {
@@ -3400,6 +3427,9 @@ export function useDocument() {
       }
       return mergeProjectContent(imported.project, name, imported.issues.map((i) => i.message));
     }
+    // Seq 702: a foreign .pzt is explained by content (see mergeProjectFile).
+    const foreign = isTemplatePath(picked.name) ? foreignTemplateMessage(picked.name, picked.data) : null;
+    if (foreign) return native.alert("Couldn't Merge File", foreign, "error");
     let parsed;
     try {
       parsed = parseProjectText(picked.data);
@@ -3722,6 +3752,17 @@ export function useDocument() {
       );
       return;
     }
+    // Seq 702: a Prism-native .pzm (or any non-Titer content) is
+    // explained by content. `name` arrives extension-less; the message
+    // names the file as the user knows it.
+    const foreign = foreignTemplateMessage(
+      name.toLowerCase().endsWith(`.${METHOD_FILE_EXTENSION}`) ? name : `${name}.${METHOD_FILE_EXTENSION}`,
+      text,
+    );
+    if (foreign) {
+      await native.alert("Couldn't Apply Method", foreign, "error");
+      return;
+    }
     let parsed;
     try {
       parsed = parseProjectText(text);
@@ -3791,6 +3832,9 @@ export function useDocument() {
       text = await withGuiReadTimeout(() => native.readText(path), path);
     } catch (err) {
       logDiagnostic("apply-method", err);
+      // Seq 702: a Prism-native .pzm, marked by the shell at read time.
+      const prismTemplate = prismTemplateReadMessage(err, fileName(path));
+      if (prismTemplate) return native.alert("Couldn't Apply Method", prismTemplate, "error");
       return alertImportReadFailure("Couldn't Apply Method", path, err, `“${fileName(path)}” couldn't be read.`, () =>
         applyMethodFile(path),
       );
@@ -3859,9 +3903,16 @@ export function useDocument() {
     let text: string;
     try {
       text = await native.readText(path);
-    } catch {
+    } catch (err) {
+      // Seq 702: a Prism-native .pzt in Recents, marked at read time.
+      const prismTemplate = prismTemplateReadMessage(err, fileName(path));
+      if (prismTemplate) return { error: prismTemplate };
       return { error: `“${fileName(path)}” couldn't be read. It may have been moved or deleted.` };
     }
+    // Seq 702: a foreign .pzt is explained by content, not as a
+    // generic not-a-project failure.
+    const foreign = isTemplatePath(path) ? foreignTemplateMessage(fileName(path), text) : null;
+    if (foreign) return { error: foreign };
     let raw: unknown;
     try {
       raw = JSON.parse(text);

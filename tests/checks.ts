@@ -114,13 +114,17 @@ import {
 } from "../src/lib/startup-guide";
 import { WHAT_S_NEW, WHATS_NEW_SEEN_KEY, filterWhatsNewEntries, markWhatsNewSeen, readWhatsNewSeen, seenVersion, visibleWhatsNewEntries, whatsNewVersion } from "../src/lib/whats-new";
 import {
+  detectForeignTemplate,
   extractMethod,
+  foreignTemplateMessage,
   formatMethodReport,
   isMethodPath,
   isTemplatePath,
   methodForTable,
   parseTemplateInfo,
+  prismTemplateReadMessage,
   remapGraphOptions,
+  templateExportWarning,
   type TemplateInfo,
 } from "../src/lib/template";
 import { highlightStyle, searchProject } from "../src/lib/project-search";
@@ -52458,6 +52462,82 @@ check("a template file round-trips through serialize/parse, and a plain .hlx car
   const broken = read(JSON.stringify(file));
   strictEqual(broken.project.template, undefined);
   strictEqual(broken.project.nodes.t1.name, "Doses");
+});
+
+// ── Seq 702: Prism .pzt/.pzm detection ───────────────────────────────────
+// Titer's .pzt/.pzm reuse Prism's extensions with incompatible contents
+// (a Titer JSON envelope vs a native Prism project). Opening a Prism one
+// must say what it is and what to do instead — content-based detection,
+// never extension-only — and saving a Titer one must warn that Prism
+// can't read it. No Prism-authored template fixture exists yet (seq 701
+// is blocked on Mac availability), so the container bytes below are
+// SYNTHETIC: the ZIP magic a Prism 10+ project carries (the .prism
+// reader's format, src/lib/prism.ts) and the OLE2 magic of older Prism
+// binary files, each followed by filler.
+check("a Prism-native .pzt/.pzm is detected by content and explained (seq 702)", () => {
+  const syntheticZip = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00, 0x08, 0x00]);
+  const syntheticOle = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0x00, 0x00]);
+  strictEqual(detectForeignTemplate(syntheticZip), "prism-container");
+  strictEqual(detectForeignTemplate(syntheticOle), "prism-container");
+  // The same bytes as lossy text (the web build's readAsText): the ZIP
+  // signature still leads.
+  strictEqual(detectForeignTemplate("PK\u0003\u0004\u0014\u0000garbage"), "prism-container");
+  // Non-envelope content is foreign, whatever it is: other JSON, plain
+  // text, empty, undecodable bytes.
+  strictEqual(detectForeignTemplate('{"app":"prism","project":{}}'), "not-titer");
+  strictEqual(detectForeignTemplate('{"nodes":{}}'), "not-titer");
+  strictEqual(detectForeignTemplate("not json at all"), "not-titer");
+  strictEqual(detectForeignTemplate(""), "not-titer");
+  strictEqual(detectForeignTemplate(new Uint8Array([0xff, 0xfe, 0x00, 0x9c])), "not-titer");
+  // Titer's own envelopes are never foreign — current, pre-rename, and
+  // even one whose project is broken (the reader's own errors cover it).
+  const own = serializeProjectFile({ ...payload, template: { kind: "template", name: "ELISA" } });
+  strictEqual(detectForeignTemplate(own), null);
+  strictEqual(detectForeignTemplate(new TextEncoder().encode(own)), null);
+  strictEqual(detectForeignTemplate('{"app":"helix","project":{}}'), null);
+  strictEqual(detectForeignTemplate('{"app":"Titer"}'), null);
+  strictEqual(foreignTemplateMessage("ELISA.pzt", own), null);
+  // The container message: what it is, that Titer can't open it yet, and
+  // the way in (.prism via Prism, then Import).
+  const pzt = foreignTemplateMessage("ELISA.pzt", syntheticZip)!;
+  ok(pzt.includes("“ELISA.pzt” is a GraphPad Prism template file"), pzt);
+  ok(pzt.includes("can't open Prism templates yet"), pzt);
+  ok(pzt.includes("save the project as a .prism file") && pzt.includes("Import Prism File"), pzt);
+  const pzm = foreignTemplateMessage("ELISA.pzm", syntheticZip)!;
+  ok(pzm.includes("GraphPad Prism method file") && pzm.includes("can't apply Prism method files yet"), pzm);
+  // The non-envelope message hedges: Prism-made or damaged, same remedy.
+  const other = foreignTemplateMessage("ELISA.pzt", "hello")!;
+  ok(other.includes("isn't a Titer template file") && other.includes("GraphPad Prism"), other);
+  ok(other.includes("may be damaged"), other);
+  // The shell's read-stage marker (binary never reaches the page as
+  // text): only that marker maps, everything else stays generic.
+  strictEqual(prismTemplateReadMessage("prism-template: /tmp/ELISA.pzt", "ELISA.pzt"), pzt);
+  strictEqual(prismTemplateReadMessage(new Error("prism-template: /tmp/ELISA.pzm"), "ELISA.pzm"), pzm);
+  strictEqual(prismTemplateReadMessage("not UTF-8: /tmp/ELISA.pzt", "ELISA.pzt"), null);
+  strictEqual(prismTemplateReadMessage("not found: /tmp/ELISA.pzt", "ELISA.pzt"), null);
+  strictEqual(prismTemplateReadMessage(undefined, "ELISA.pzt"), null);
+  // Export: the save dialog warns Prism can't read a Titer template/method.
+  ok(templateExportWarning("template").includes("Prism can't open this file"), templateExportWarning("template"));
+  ok(templateExportWarning("template").includes(".pzt") && templateExportWarning("method").includes(".pzm"));
+  // Wiring: every open/apply/merge surface routes through the detection,
+  // and the shell + MCP + CLI name a Prism container instead of a
+  // generic read failure.
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const useDocument = readFileSync(join(root, "src/store/use-document.ts"), "utf8");
+  ok(useDocument.includes("foreignTemplateMessage("), "open/merge/apply should explain a Prism .pzt/.pzm");
+  ok(useDocument.includes("prismTemplateReadMessage("), "a binary .pzt/.pzm read failure should be explained");
+  const mcpDocument = readFileSync(join(root, "src/store/mcp-document.ts"), "utf8");
+  ok(mcpDocument.includes("foreignTemplateMessage("), "MCP merge should explain a Prism .pzt");
+  const mcpDispatch = readFileSync(join(root, "src/store/mcp-dispatch.ts"), "utf8");
+  ok(mcpDispatch.includes("foreignTemplateMessage("), "MCP apply-method should explain a Prism .pzm");
+  const dialog = readFileSync(join(root, "src/components/template-dialog.tsx"), "utf8");
+  ok(dialog.includes("templateExportWarning("), "the save dialog should warn Prism can't read it");
+  const shell = readFileSync(join(root, "src-tauri/src/main.rs"), "utf8");
+  ok(shell.includes("prism-template:"), "the shell should mark a Prism-container .pzt/.pzm at read time");
+  const mcp = readFileSync(join(root, "src-tauri/src/mcp.rs"), "utf8");
+  ok(mcp.includes("GraphPad Prism method file"), "MCP apply-method should name a Prism .pzm at read time");
+  const cli = readFileSync(join(root, "src-tauri/src/cli.rs"), "utf8");
+  ok(cli.includes("GraphPad Prism template"), "the CLI should name a Prism .pzt instead of a generic refusal");
 });
 
 check("extractMethod takes a table's analyses and graphs in sidebar order, never its figures", () => {

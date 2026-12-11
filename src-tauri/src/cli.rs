@@ -228,6 +228,17 @@ pub fn validate_open_path(path: &str) -> Result<String, String> {
 /// the shell's own reader does). Anything else is refused outright.
 fn read_project_file(path: &str) -> Result<(Vec<u8>, serde_json::Value), String> {
     let bytes = fs::read(path).map_err(|_| format!("No file at \"{path}\" — check the path and try again."))?;
+    // Seq 702: a Prism-native `.pzt` shares Titer's template extension
+    // with incompatible contents — detected by its container magic and
+    // named, with the way in, instead of a generic JSON refusal.
+    if extension_of(path) == "pzt" && crate::is_prism_container(&bytes) {
+        return Err(format!(
+            "\"{path}\" is a GraphPad Prism template file — Prism and Titer both use the .pzt extension, \
+             but the files aren't interchangeable, and Titer can't open Prism templates yet. \
+             To bring its contents into Titer, open it in Prism, save the project as a .prism file, \
+             then use File > Import Prism File in the app."
+        ));
+    }
     let text = String::from_utf8(bytes.clone())
         .map_err(|_| format!("\"{path}\" is not a Titer project file — it is not valid UTF-8 JSON."))?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
@@ -547,6 +558,15 @@ mod tests {
         let err = convert_project_file(&bad.to_string_lossy(), &out.to_string_lossy())
             .expect_err("a non-Titer .hlx must error");
         assert!(err.contains("is not a Titer project file"), "non-Titer JSON refused: {err}");
+        // Seq 702: synthetic Prism-container bytes (ZIP magic + filler;
+        // no Prism-authored .pzt fixture yet, seq 701) under a .pzt name
+        // are named as a Prism template, not a generic JSON refusal.
+        let prism_pzt = dir.join("prism.pzt");
+        fs::write(&prism_pzt, b"PK\x03\x04\x14\x00\x06\x00\x08\x00").expect("write prism pzt");
+        let err = convert_project_file(&prism_pzt.to_string_lossy(), &out.to_string_lossy())
+            .expect_err("a Prism .pzt must error");
+        assert!(err.contains("GraphPad Prism template"), "Prism .pzt named: {err}");
+        assert!(err.contains("Import Prism File"), "Prism .pzt points at the GUI import: {err}");
         let _ = fs::remove_dir_all(&dir);
     }
 

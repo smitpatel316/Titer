@@ -25,6 +25,7 @@ import { version as packageVersion } from "../../package.json";
 import { formatPzfxWriteReport, writePzfx } from "../lib/pzfx-write";
 import { parseProjectText, serializeProjectFile } from "../lib/project-file";
 import { formatMergeReport, mergeProjects } from "../lib/project-merge";
+import { foreignTemplateMessage, prismTemplateReadMessage } from "../lib/template";
 import { fileName, fileTitle, sameFilePath } from "../lib/paths";
 import * as native from "../native";
 import type { ProjectNode, ProjectScript } from "./types";
@@ -476,8 +477,16 @@ export async function executeMergeProject(
     let text: string;
     try {
       text = await deps.io.readText(args.path);
-    } catch {
+    } catch (err) {
+      // Seq 702: a Prism-native .pzt, marked by the shell at read time.
+      const prismTemplate = prismTemplateReadMessage(err, fileName(args.path));
+      if (prismTemplate) throw new Error(prismTemplate);
       throw new Error(`“${fileName(args.path)}” couldn't be read. It may be damaged, or in an encoding Titer can't read.`);
+    }
+    // Seq 702: a foreign .pzt is explained by content, as in the GUI merge.
+    if (ext === "pzt") {
+      const foreign = foreignTemplateMessage(fileName(args.path), text);
+      if (foreign) throw new Error(foreign);
     }
     let parsed;
     try {
