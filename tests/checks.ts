@@ -51817,6 +51817,63 @@ check("a .prism save shows the write report (Mansi P0 #3)", () => {
   );
 });
 
+// ── Seq 694: autosave failure must not nag modally on every edit burst ────
+// `silent` used to suppress only the .prism write-report dialog; a write
+// failure (full disk, read-only folder, moved file) still hit native.alert
+// on every autosave, ~10 s after each edit burst, with no persistent
+// non-modal indication anywhere. Now a silent failure alerts once per
+// failure episode and the status bar carries the failure until a save
+// succeeds; a manual (user-initiated) failure always alerts immediately.
+check("seq 694: autosave failure alerts once per episode, status bar shows it until a save succeeds", async () => {
+  const { noteSaveFailure, clearSaveFailure, saveFailureFor, subscribeSaveFailures } =
+    await import("../src/lib/save-status");
+  let notified = 0;
+  const unsubscribe = subscribeSaveFailures(() => {
+    notified++;
+  });
+  try {
+    strictEqual(saveFailureFor("tab-a"), null, "no failure recorded yet");
+    // First silent (autosave) failure of an episode alerts…
+    strictEqual(noteSaveFailure("tab-a", true, "disk full"), true, "first autosave failure must alert");
+    strictEqual(saveFailureFor("tab-a"), "disk full", "the failure is recorded for the status bar");
+    // …the next edit burst's autosave failure does not nag again, but the
+    // recorded failure follows the latest error.
+    strictEqual(noteSaveFailure("tab-a", true, "disk still full"), false, "repeat autosave failure in the same episode must not re-alert");
+    strictEqual(saveFailureFor("tab-a"), "disk still full", "the status-bar failure tracks the latest error");
+    // A manual save failure always alerts immediately, episode or not.
+    strictEqual(noteSaveFailure("tab-a", false, "disk still full"), true, "manual save failure must always alert");
+    // Episodes are per tab: another tab's first failure alerts on its own.
+    strictEqual(noteSaveFailure("tab-b", true, "read-only folder"), true, "another tab's first failure must alert");
+    strictEqual(saveFailureFor("tab-a"), "disk still full", "tab-b's failure doesn't touch tab-a's");
+    // A successful save ends the episode: the indicator clears and the
+    // next failure is a new episode that alerts again.
+    clearSaveFailure("tab-a");
+    strictEqual(saveFailureFor("tab-a"), null, "a successful save clears the status-bar failure");
+    strictEqual(noteSaveFailure("tab-a", true, "disk full again"), true, "a failure after a successful save is a new episode and alerts");
+    ok(notified > 0, "subscribers (the status bar) are notified of failure changes");
+  } finally {
+    clearSaveFailure("tab-a");
+    clearSaveFailure("tab-b");
+    unsubscribe();
+  }
+  // Wiring: the save paths route failures through the episode gate, a
+  // successful local save clears it, and the status bar renders it.
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const useDocument = readFileSync(join(root, "src/store/use-document.ts"), "utf8");
+  ok(
+    useDocument.includes("noteSaveFailure(tabId, silent"),
+    "save failures don't go through the once-per-episode gate",
+  );
+  ok(
+    (useDocument.match(/reportSaveFailure\(\s*tabId,\s*options\?\.silent/g) ?? []).length >= 3,
+    "the .prism/.pzfx/.hlx save branches don't route failures through the episode gate",
+  );
+  ok(useDocument.includes("clearSaveFailure(tabId)"), "a successful save doesn't end the failure episode");
+  const bar = readFileSync(join(root, "src/components/status-bar.tsx"), "utf8");
+  ok(bar.includes("saveFailureFor"), "the status bar doesn't read the save-failure state");
+  ok(bar.includes("Couldn't save"), "the status bar has no persistent save-failure indicator");
+});
+
 check("MCP window close requires permission to discard dirty background tabs", async () => {
   let activeDirty = false;
   let backgroundDirty = true;

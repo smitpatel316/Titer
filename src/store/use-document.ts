@@ -48,6 +48,7 @@ import { formatWriteReport, writePrism, type PrismWriteReport } from "../lib/pri
 import { version as packageVersion } from "../../package.json";
 import { loadPrismSaveChoice, nextSaveAction, savePrismSaveChoice } from "../lib/prism-nudge";
 import { AUTOSAVE_DEBOUNCE_MS, isAutosaveEnabled } from "../lib/autosave";
+import { clearSaveFailure, noteSaveFailure } from "../lib/save-status";
 import {
   backupDisplayName,
   backupIdentity,
@@ -440,9 +441,27 @@ export function useDocument() {
     if (id === latest.current.activeTabId) lastSavedTextRef.current = text;
   };
 
+  /** Report a failed save (seq 694): the failure is recorded for the
+   *  status bar until a save succeeds, and it alerts modally only when the
+   *  episode gate says so — a manual save always, a silent autosave /
+   *  quit-save only at the start of a failure episode, so a persistent
+   *  failure (full disk, read-only folder) doesn't nag ~10 s after every
+   *  edit burst while the user tries to fix it. */
+  const reportSaveFailure = async (
+    tabId: string,
+    silent: boolean | undefined,
+    title: string,
+    detail: string,
+  ): Promise<void> => {
+    if (noteSaveFailure(tabId, silent === true, detail)) await native.alert(title, detail, "error");
+  };
+
   /** Finish a disk save in the tab that began it, even if focus moved. */
   const recordLocalSave = (tabId: string, path: string, revision: number, baseline: string | null) => {
     const document = latest.current;
+    // A successful save ends any failure episode (seq 694) — even if the
+    // tab closed while the write was in flight.
+    clearSaveFailure(tabId);
     if (!document.getTabState(tabId)) return;
     document.markTabSaved(tabId, path, revision);
     setSavedBaseline(baseline, tabId);
@@ -523,10 +542,11 @@ export function useDocument() {
       ));
     } catch (err) {
       logDiagnostic("save-prism", err);
-      await native.alert(
+      await reportSaveFailure(
+        tabId,
+        false,
         "Couldn't Save as Prism",
         err instanceof Error ? err.message : "This project couldn't be written as .prism.",
-        "error",
       );
       return false;
     }
@@ -542,10 +562,11 @@ export function useDocument() {
     } catch (err) {
       logDiagnostic("save-prism", err);
       const name = fileName(target);
-      await native.alert(
+      await reportSaveFailure(
+        tabId,
+        false,
         "Couldn't Save Project",
         `“${name}” couldn't be saved there (${err}). Try Save As… another folder.`,
-        "error",
       );
       return false;
     }
@@ -572,10 +593,11 @@ export function useDocument() {
       ).bytes;
     } catch (err) {
       logDiagnostic("save-pzfx", err);
-      await native.alert(
+      await reportSaveFailure(
+        tabId,
+        false,
         "Couldn't Save as .pzfx",
         err instanceof Error ? err.message : "This project couldn't be written as .pzfx.",
-        "error",
       );
       return false;
     }
@@ -589,10 +611,11 @@ export function useDocument() {
     } catch (err) {
       logDiagnostic("save-pzfx", err);
       const name = fileName(target);
-      await native.alert(
+      await reportSaveFailure(
+        tabId,
+        false,
         "Couldn't Save Project",
         `“${name}” couldn't be saved there (${err}). Try Save As… another folder.`,
-        "error",
       );
       return false;
     }
@@ -606,7 +629,7 @@ export function useDocument() {
    *  JSON — the same rule as local files.
    *  A conflict opens the three-choice dialog instead of overwriting; an
    *  offline save shows the offline notice instead of losing the document. */
-  const saveRemote = async (handle: RemoteHandle, silent = false): Promise<boolean> => {
+  const saveRemote = async (handle: RemoteHandle, silent: boolean | undefined, tabId: string): Promise<boolean> => {
     const s = latest.current.get();
     const revision = s.revision;
     const version = native.isNative ? await native.appVersion().catch(() => packageVersion) : packageVersion;
@@ -632,10 +655,11 @@ export function useDocument() {
       }
     } catch (err) {
       logDiagnostic("save-project", err);
-      await native.alert(
+      await reportSaveFailure(
+        tabId,
+        silent,
         "Couldn't Save Project",
         err instanceof Error ? err.message : "This project couldn't be written.",
-        "error",
       );
       return false;
     }
@@ -648,6 +672,8 @@ export function useDocument() {
         modifiedAt: saved?.modifiedAt ?? handle.modifiedAt,
       });
       latest.current.markProjectSaved(null, revision);
+      // A successful save ends any failure episode (seq 694).
+      clearSaveFailure(tabId);
       addRecent({
         kind: "remote",
         provider: handle.provider,
@@ -678,17 +704,19 @@ export function useDocument() {
         return false;
       }
       if (isNotAuthenticatedError(err)) {
-        await native.alert(
+        await reportSaveFailure(
+          tabId,
+          silent,
           "Signed Out of Box",
           "The Box sign-in expired or was revoked. Reconnect in Settings → Connected Storage, then save again. Your edits are still here.",
-          "error",
         );
         return false;
       }
-      await native.alert(
+      await reportSaveFailure(
+        tabId,
+        silent,
         "Couldn't Save Project",
         `“${handleLabel(handle)}” couldn't be saved to ${handle.provider === "box" ? "Box" : handle.provider} (${cloudErrorMessage(err)}). Your edits are still here.`,
-        "error",
       );
       return false;
     }
@@ -882,6 +910,7 @@ export function useDocument() {
    *  autosave (there is no autosave path that calls this). */
   const resolveConflict = async (choice: "copy" | "reload" | "overwrite" | "cancel"): Promise<void> => {
     const pending = conflict;
+    const tabId = latest.current.activeTabId;
     setConflict(null);
     latest.current.closeSelector();
     if (!pending || choice === "cancel") return;
@@ -893,7 +922,7 @@ export function useDocument() {
       // during which the user can switch tabs. Read synchronously: the
       // click handler runs to its first await with no tab switch able to
       // interleave, so this is the conflict's tab, not a guess.
-      await loadRemote(pending.handle, { confirmed: true }, latest.current.activeTabId);
+      await loadRemote(pending.handle, { confirmed: true }, tabId);
       return;
     }
     if (choice === "copy") {
@@ -927,6 +956,7 @@ export function useDocument() {
         );
         setRemote(next);
         latest.current.markProjectSaved(null, pending.revision);
+        clearSaveFailure(tabId);
         addRecent({
           kind: "remote",
           provider: next.provider,
@@ -952,6 +982,7 @@ export function useDocument() {
         modifiedAt: saved?.modifiedAt ?? pending.handle.modifiedAt,
       });
       latest.current.markProjectSaved(null, pending.revision);
+      clearSaveFailure(tabId);
     } catch (err) {
       await native.alert(
         "Couldn't Save Project",
@@ -1070,7 +1101,9 @@ export function useDocument() {
   /** `silent` is for background saves (autosave, quit-save): they write the
    *  file but never pop the .prism write-report dialog — a dialog every
    *  10 s, or one that blocks quitting, would be worse than the silence it
-   *  replaced. A manual save always shows the report. */
+   *  replaced. A manual save always shows the report. A write failure
+   *  alerts once per failure episode (seq 694, reportSaveFailure) and then
+   *  lives in the status bar until a save succeeds. */
   const saveDirect = async (
     saveAs: boolean,
     options: { silent?: boolean } | undefined,
@@ -1089,7 +1122,7 @@ export function useDocument() {
       // A queued flight whose tab is no longer active must not save the
       // newly active tab's project to this tab's remote file (B-66 queue).
       if (tabId !== latest.current.activeTabId) return false;
-      const ok = await saveRemote(remoteRef.current, options?.silent);
+      const ok = await saveRemote(remoteRef.current, options?.silent, tabId);
       // Prism: the backup is rewritten on every save, so it is never older
       // than the project file.
       if (ok) void writeBackupSnapshot();
@@ -1118,10 +1151,11 @@ export function useDocument() {
         return true;
       } catch (err) {
         logDiagnostic("save-prism", err);
-        await native.alert(
+        await reportSaveFailure(
+          tabId,
+          options?.silent,
           "Couldn't Save Project",
           err instanceof Error ? err.message : "This project couldn't be written as .prism.",
-          "error",
         );
         return false;
       }
@@ -1144,10 +1178,11 @@ export function useDocument() {
         return true;
       } catch (err) {
         logDiagnostic("save-pzfx", err);
-        await native.alert(
+        await reportSaveFailure(
+          tabId,
+          options?.silent,
           "Couldn't Save Project",
           err instanceof Error ? err.message : "This project couldn't be written as .pzfx.",
-          "error",
         );
         return false;
       }
@@ -1230,10 +1265,11 @@ export function useDocument() {
       return true;
     } catch (err) {
       const name = fileName(target);
-      await native.alert(
+      await reportSaveFailure(
+        tabId,
+        options?.silent,
         "Couldn't Save Project",
         `“${name}” couldn't be saved there (${err}). Try Save As… another folder.`,
-        "error",
       );
       return false;
     }
@@ -1337,6 +1373,7 @@ export function useDocument() {
       return false;
     }
     latest.current.markTabSaved(tabId, path, tab.revision);
+    clearSaveFailure(tabId);
     setSavedBaseline(text, tabId);
     void writeBackupSnapshot(
       {
@@ -1558,7 +1595,9 @@ export function useDocument() {
   // when the project already has a target (a local path or a remote
   // handle). Untitled work is never autosaved (crash recovery for it is
   // Plane seq 226, separate). A failed save is never retried in a loop:
-  // save() already alerted, and the timer only re-arms on the next edit. A
+  // the timer only re-arms on the next edit, and the failure alerts once
+  // per episode, then shows in the status bar until a save succeeds
+  // (seq 694). A
   // remote conflict pending skips the cycle entirely — autosave never
   // overwrites over a conflict and never calls resolveConflict's
   // "overwrite".
@@ -2451,8 +2490,9 @@ export function useDocument() {
    *  (an analysis result landing just after the snapshot re-dirties the
    *  project); if it did, one more save writes it, and only if the
    *  project is STILL dirty after that does the prompt decide. A failing
-   *  save skips the settle and the second attempt — it already alerted,
-   *  and the prompt decides, exactly as before. Two close requests at
+   *  save skips the settle and the second attempt — it already alerted
+   *  (or is showing in the status bar, seq 694), and the prompt decides,
+   *  exactly as before. Two close requests at
    *  once share the one attempt, like confirmDiscard itself. */
   const quitSaveInFlight = React.useRef<Promise<boolean> | null>(null);
   const clearWindowBackups = async () => {
@@ -2652,6 +2692,9 @@ export function useDocument() {
       } else {
         latest.current.loadProject({ ...parsed.project, filePath: target.filePath, edited });
       }
+      // The tab holds a different project now — the old one's save-failure
+      // episode (seq 694) doesn't carry over.
+      clearSaveFailure(target.tabId ?? latest.current.activeTabId);
       // The window knows its project now: the recovery check may run for
       // it. Set here, not in `load` — the check must wait until the file
       // is actually in the store, or it would offer a stale untitled
@@ -2957,6 +3000,7 @@ export function useDocument() {
     prismOrigin.current = true;
     prompted.current = false;
     latest.current.loadProject({ ...imported.project, filePath: null, edited: true });
+    clearSaveFailure(latest.current.activeTabId); // seq 694: new project, no carried-over episode
     setUntitled(name);
     // The .pzfx heuristic plans (one per imported table, rules H1–H6) —
     // recorded before the report, so the dialog's button can see them.
@@ -3073,6 +3117,7 @@ export function useDocument() {
     prismOrigin.current = true;
     prompted.current = false;
     latest.current.loadProject({ ...converted.project, filePath: null, edited: true });
+    clearSaveFailure(latest.current.activeTabId); // seq 694: new project, no carried-over episode
     setUntitled(name);
     // The sidecar plans — recorded before the report, so the dialog's
     // button can see them and `formatReport` can point at them.
@@ -3854,6 +3899,7 @@ export function useDocument() {
     }
     if (!(await confirmDiscard())) return;
     latest.current.loadProject({ ...cloned.project, filePath: null, edited: true });
+    clearSaveFailure(latest.current.activeTabId); // seq 694: new project, no carried-over episode
   };
 
   const openPaths = (paths: string[]) => {
