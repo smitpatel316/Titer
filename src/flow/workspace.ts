@@ -29,11 +29,13 @@
 //   URIs and schemaLocation, Population count attributes.
 //
 // ── Mapping notes ────
-// * Gate geometry is written in the sample's stored (compensated +
-//   transformed) space, as the gating lane evaluates it; FlowJo stores
-//   gate boundaries untransformed, so a consumer that re-applies the
-//   sample's transforms must invert them first (FlowKit does exactly
-//   this on import).
+// * Gate geometry is written in DATA space (compensated-linear values),
+//   as FlowJo stores it: Titer predicates live in readable
+//   (compensated + display-transformed) space, so the writer inverts
+//   each axis transform before serializing. The real-data lane proved
+//   display-space coordinates do not interchange — FlowKit read a
+//   Singlets vertex at (0.328, 0.164) where FlowJo stores
+//   (86016, 43008).
 // * `range` → 1-D RectangleGate; `rect` → 2-D RectangleGate; `polygon` →
 //   PolygonGate; `ellipse` → EllipsoidGate (mean = centre, covariance =
 //   R(θ)·diag(rx², ry²)·R(θ)ᵀ, distanceSquare = 1, plus a custom_info
@@ -60,7 +62,7 @@
 
 import type { FlowPopulationPredicate, FlowPopulationRef, FlowSampleRef } from "./sample";
 import type { PopulationStats } from "./stats";
-import { resolveTransform } from "./transforms";
+import { invertTransformValue, resolveTransform, type ResolvedTransform } from "./transforms";
 
 /** FlowJo v10 workspace version, as the `version` attribute reads. */
 export const FLOW_WORKSPACE_VERSION = "20.0";
@@ -166,6 +168,8 @@ type GateId = string;
 
 interface SampleWriteState {
   sample: FlowSampleRef;
+  transformsByParam: Map<string, ResolvedTransform>;
+  matrixId: string | null;
   statsById: Map<string, PopulationStats>;
   compensated: boolean;
   compPrefix: string;
@@ -212,6 +216,67 @@ function quadrantLocation(threshold: number, above: boolean): number {
   return threshold + (above ? step : -step);
 }
 
+/** Deterministic matrix id binding Matrices, the per-sample matrix and
+ *  the Cytometers TransformStore — FlowJo uses a UUID here. */
+function matrixIdFor(sampleIdx: number): string {
+  return `00000000-0000-4000-8000-${String(sampleIdx).padStart(12, "0")}`;
+}
+
+/** One spilloverMatrix element (Matrices section and per-sample copy
+ *  share this shape and id, as in a real FlowJo workspace). */
+function writeSpilloverMatrix(
+  el: XmlEl,
+  depth: number,
+  sample: FlowSampleRef,
+  prefix: string,
+  sampleIdx: number,
+): void {
+  const comp = sample.compensation!;
+  el(
+    "transforms:spilloverMatrix",
+    `transforms:id="${matrixIdFor(sampleIdx)}" spectral="0" prefix="${prefix}" name="Comp-${sampleIdx}" version="FlowJo-${FLOW_WORKSPACE_FLOWJO_VERSION}" suffix=""`,
+    depth,
+    () => {
+      el("data-type:parameters", "", depth + 1, () => {
+        for (const fluor of comp.fluorochromes) {
+          el(
+            "data-type:parameter",
+            `data-type:name="${escAttr(fluor)}" userProvidedCompInfix="${escAttr(prefix + fluor)}"`,
+            depth + 2,
+          );
+        }
+      });
+      comp.spillover.forEach((row, r) => {
+        el(
+          "transforms:spillover",
+          `data-type:parameter="${escAttr(comp.fluorochromes[r])}" userProvidedCompInfix="${escAttr(prefix + comp.fluorochromes[r])}"`,
+          depth + 1,
+          () => {
+            row.forEach((value, c) => {
+              el(
+                "transforms:coefficient",
+                `data-type:parameter="${escAttr(comp.fluorochromes[c])}" transforms:value="${fmt(value)}"`,
+                depth + 2,
+              );
+            });
+          },
+        );
+      });
+    },
+  );
+}
+
+/** Predicate coordinate (readable/display space) → data space for the
+ *  .wsp file: invert the parameter's display transform when one is
+ *  declared; no transform means the coordinate is already data-space. */
+function dataValue(state: SampleWriteState, param: string, display: number): number {
+  const t = state.transformsByParam.get(param);
+  // Hyperlog has no .wsp transform form and is omitted with a warning;
+  // its coordinates are written as stored rather than inverse-mapped
+  // into a scale the file cannot declare.
+  return t && t.kind !== "hyperlog" ? invertTransformValue(t, display) : display;
+}
+
 function writeDimension(
   el: XmlEl,
   depth: number,
@@ -247,13 +312,13 @@ function writeGateElement(
   switch (predicate.kind) {
     case "range":
       el("gating:RectangleGate", `eventsInside="1" ${idAttrs}`, depth, () => {
-        writeDimension(el, depth + 1, dim(predicate.param), predicate.min, predicate.max);
+        writeDimension(el, depth + 1, dim(predicate.param), predicate.min === undefined ? undefined : dataValue(state, predicate.param, predicate.min), predicate.max === undefined ? undefined : dataValue(state, predicate.param, predicate.max));
       });
       return;
     case "rect":
       el("gating:RectangleGate", `eventsInside="1" percentX="0" percentY="0" ${idAttrs}`, depth, () => {
-        writeDimension(el, depth + 1, dim(predicate.xParam), predicate.xMin, predicate.xMax);
-        writeDimension(el, depth + 1, dim(predicate.yParam), predicate.yMin, predicate.yMax);
+        writeDimension(el, depth + 1, dim(predicate.xParam), predicate.xMin === undefined ? undefined : dataValue(state, predicate.xParam, predicate.xMin), predicate.xMax === undefined ? undefined : dataValue(state, predicate.xParam, predicate.xMax));
+        writeDimension(el, depth + 1, dim(predicate.yParam), predicate.yMin === undefined ? undefined : dataValue(state, predicate.yParam, predicate.yMin), predicate.yMax === undefined ? undefined : dataValue(state, predicate.yParam, predicate.yMax));
       });
       return;
     case "polygon":
@@ -262,13 +327,42 @@ function writeGateElement(
         writeDimension(el, depth + 1, dim(predicate.yParam));
         for (const [x, y] of predicate.vertices) {
           el("gating:vertex", "", depth + 1, () => {
-            el("gating:coordinate", `data-type:value="${fmt(x)}"`, depth + 2);
-            el("gating:coordinate", `data-type:value="${fmt(y)}"`, depth + 2);
+            el("gating:coordinate", `data-type:value="${fmt(dataValue(state, predicate.xParam, x))}"`, depth + 2);
+            el("gating:coordinate", `data-type:value="${fmt(dataValue(state, predicate.yParam, y))}"`, depth + 2);
           });
         }
       });
       return;
     case "ellipse": {
+      // Under a nonlinear display transform an ellipse boundary is not
+      // an ellipsoid in data space: sample the boundary in display
+      // space, inverse-transform each point, and write a PolygonGate.
+      const xT = state.transformsByParam.get(predicate.xParam);
+      const yT = state.transformsByParam.get(predicate.yParam);
+      if ((xT && xT.kind !== "hyperlog") || (yT && yT.kind !== "hyperlog")) {
+        const theta0 = ((predicate.rotation ?? 0) * Math.PI) / 180;
+        const vertices: [number, number][] = [];
+        for (let i = 0; i < 64; i++) {
+          const a = (i / 64) * 2 * Math.PI;
+          const ex = predicate.rx * Math.cos(a);
+          const ey = predicate.ry * Math.sin(a);
+          vertices.push([
+            predicate.cx + ex * Math.cos(theta0) - ey * Math.sin(theta0),
+            predicate.cy + ex * Math.sin(theta0) + ey * Math.cos(theta0),
+          ]);
+        }
+        el("gating:PolygonGate", `eventsInside="1" quadID="-1" gateResolution="256" ${idAttrs}`, depth, () => {
+          writeDimension(el, depth + 1, dim(predicate.xParam));
+          writeDimension(el, depth + 1, dim(predicate.yParam));
+          for (const [x, y] of vertices) {
+            el("gating:vertex", "", depth + 1, () => {
+              el("gating:coordinate", `data-type:value="${fmt(dataValue(state, predicate.xParam, x))}"`, depth + 2);
+              el("gating:coordinate", `data-type:value="${fmt(dataValue(state, predicate.yParam, y))}"`, depth + 2);
+            });
+          }
+        });
+        return;
+      }
       // EllipsoidGate: mean + covarianceMatrix + distanceSquare (Gating-ML
       // §5.3). Covariance from the axis-aligned radii rotated by θ:
       // R(θ)·diag(rx², ry²)·R(θ)ᵀ, so rotation 0 is exactly diagonal.
@@ -310,21 +404,21 @@ function writeGateElement(
         el("gating:divider", `gating:id="${escAttr(xDim)}" gating:compensation-ref="uncompensated"`, depth + 1, () => {
           el("data-type:fcs-dimension", `data-type:name="${escAttr(xDim)}"`, depth + 2);
           // Divider values are element text, not attributes (Gating-ML §5.4.2j).
-          textEl("gating:value", "", depth + 2, fmt(predicate.xThreshold));
+          textEl("gating:value", "", depth + 2, fmt(dataValue(state, predicate.xParam, predicate.xThreshold)));
         });
         el("gating:divider", `gating:id="${escAttr(yDim)}" gating:compensation-ref="uncompensated"`, depth + 1, () => {
           el("data-type:fcs-dimension", `data-type:name="${escAttr(yDim)}"`, depth + 2);
-          textEl("gating:value", "", depth + 2, fmt(predicate.yThreshold));
+          textEl("gating:value", "", depth + 2, fmt(dataValue(state, predicate.yParam, predicate.yThreshold)));
         });
         el("gating:Quadrant", `gating:id="${predicate.quadrant}"`, depth + 1, () => {
           el(
             "gating:position",
-            `gating:divider_ref="${escAttr(xDim)}" gating:location="${fmt(quadrantLocation(predicate.xThreshold, xAbove))}"`,
+            `gating:divider_ref="${escAttr(xDim)}" gating:location="${fmt(dataValue(state, predicate.xParam, quadrantLocation(predicate.xThreshold, xAbove)))}"`,
             depth + 2,
           );
           el(
             "gating:position",
-            `gating:divider_ref="${escAttr(yDim)}" gating:location="${fmt(quadrantLocation(predicate.yThreshold, yAbove))}"`,
+            `gating:divider_ref="${escAttr(yDim)}" gating:location="${fmt(dataValue(state, predicate.yParam, quadrantLocation(predicate.yThreshold, yAbove)))}"`,
             depth + 2,
           );
         });
@@ -506,8 +600,19 @@ function writeSample(
     list.push(pop);
     childrenByParent.set(pop.parentId, list);
   }
+  const transformsByParam = new Map<string, ResolvedTransform>();
+  for (const t of sample.transforms ?? []) {
+    try {
+      transformsByParam.set(t.parameter, resolveTransform(t.kind, t.params ?? {}));
+    } catch {
+      // The Transformations writer below warns; coordinates for this
+      // parameter are written as stored.
+    }
+  }
   const state: SampleWriteState = {
     sample,
+    transformsByParam,
+    matrixId: compensated ? matrixIdFor(sampleIdx) : null,
     statsById,
     compensated,
     compPrefix,
@@ -531,6 +636,10 @@ function writeSample(
       ? `file:${encodeURI(sample.sourcePath)}`
       : `file:${encodeURIComponent(sample.name)}.fcs`;
     el("DataSet", `uri="${escAttr(uri)}" sampleID="${sampleIdx}"`, depth + 1);
+    // Per-sample matrix copy with the shared transforms:id — FlowKit
+    // binds a sample's compensation from this element; without it the
+    // Comp- dimensions resolve to nothing (real-data lane readback).
+    if (compensated) writeSpilloverMatrix(el, depth + 1, sample, compPrefix, sampleIdx);
     // Transforms, in GatingML form. Hyperlog has no .wsp form — omitted
     // with a warning, never rewritten as logicle.
     el("Transformations", "", depth + 1, () => {
@@ -590,7 +699,7 @@ function writeSample(
               break;
             case "hyperlog":
               warnings.push(
-                `Sample "${sample.name}": hyperlog transform on "${t.parameter}" has no FlowJo v10 .wsp form and was omitted (gates are written in stored space; re-apply the transform in FlowJo if needed).`,
+                `Sample "${sample.name}": hyperlog transform on "${t.parameter}" has no FlowJo v10 .wsp form and was omitted (gate coordinates are still written in data space; re-apply the transform in FlowJo if needed).`,
               );
               break;
           }
@@ -643,46 +752,43 @@ export function buildFlowWorkspace(options: BuildFlowWorkspaceOptions): BuildFlo
     `version="${FLOW_WORKSPACE_VERSION}" modDate="${escAttr(modDate)}" flowJoVersion="${FLOW_WORKSPACE_FLOWJO_VERSION}" curGroup="${escAttr(groupName)}" xmlns:xsi="${XSI_NS}" xmlns:gating="${GATING_NS}" xmlns:transforms="${TRANSFORMS_NS}" xmlns:data-type="${DATA_TYPE_NS}" xsi:schemaLocation="${escAttr(SCHEMA_LOCATION)}"`,
     0,
     () => {
-      // Matrices: one spilloverMatrix per compensated sample.
+      // Matrices: one spilloverMatrix per compensated sample, each
+      // carrying the transforms:id its per-sample copy repeats.
       el("Matrices", "", 1, () => {
         const compCounter = { n: 0 };
         options.samples.forEach((input, i) => {
-          const comp = input.sample.compensation;
-          if (!comp) return;
+          if (!input.sample.compensation) return;
           const prefix = compCounter.n === 0 ? "Comp-" : `Comp${compCounter.n}-`;
           compCounter.n++;
-          el(
-            "transforms:spilloverMatrix",
-            `spectral="0" prefix="${prefix}" name="Comp-${i + 1}" version="FlowJo-${FLOW_WORKSPACE_FLOWJO_VERSION}" suffix=""`,
-            2,
-            () => {
-              el("data-type:parameters", "", 3, () => {
-                for (const fluor of comp.fluorochromes) {
-                  el(
-                    "data-type:parameter",
-                    `data-type:name="${escAttr(fluor)}" userProvidedCompInfix="${escAttr(prefix + fluor)}"`,
-                    4,
-                  );
-                }
+          writeSpilloverMatrix(el, 2, input.sample, prefix, i + 1);
+        });
+      });
+      // Cytometers/TransformStore: binds each matrix id to the sample
+      // transforms, as a real FlowJo workspace does.
+      el("Cytometers", "", 1, () => {
+        el("Cytometer", `name="Titer" cyt="" useTransform="1" transformType="BIEX"`, 2, () => {
+          el("TransformStore", "", 3, () => {
+            options.samples.forEach((input, i) => {
+              if (!input.sample.compensation) return;
+              el("MatrixID", `matrixId="${matrixIdFor(i + 1)}"`, 4, () => {
+                el("Transforms", "", 5, () => {
+                  for (const t of input.sample.transforms ?? []) {
+                    let resolved;
+                    try { resolved = resolveTransform(t.kind, t.params ?? {}); } catch { continue; }
+                    if (resolved.kind === "logicle") {
+                      el("transforms:logicle", `transforms:length="256" transforms:T="${fmt(resolved.T)}" transforms:W="${fmt(resolved.W)}" transforms:M="${fmt(resolved.M)}" transforms:A="${fmt(resolved.A)}"`, 6, () => {
+                        el("data-type:parameter", `data-type:name="${escAttr(t.parameter)}"`, 7);
+                      });
+                    } else if (resolved.kind === "linear") {
+                      el("transforms:linear", `transforms:minRange="${fmt(resolved.A)}" transforms:maxRange="${fmt(resolved.T)}" gain="1"`, 6, () => {
+                        el("data-type:parameter", `data-type:name="${escAttr(t.parameter)}"`, 7);
+                      });
+                    }
+                  }
+                });
               });
-              comp.spillover.forEach((row, r) => {
-                el(
-                  "transforms:spillover",
-                  `data-type:parameter="${escAttr(comp.fluorochromes[r])}" userProvidedCompInfix="${escAttr(prefix + comp.fluorochromes[r])}"`,
-                  3,
-                  () => {
-                    row.forEach((value, c) => {
-                      el(
-                        "transforms:coefficient",
-                        `data-type:parameter="${escAttr(comp.fluorochromes[c])}" transforms:value="${fmt(value)}"`,
-                        4,
-                      );
-                    });
-                  },
-                );
-              });
-            },
-          );
+            });
+          });
         });
       });
       // Groups: the single group, listing every sample.

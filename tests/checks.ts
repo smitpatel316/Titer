@@ -66388,7 +66388,7 @@ check("flow-f3-plots: gated density/contour/dot/pseudocolor + overlaid per-popul
   // CD4+ cluster (6000 events) and its CD8- rest (14000).
   const pops: FlowPopulationRef[] = [
     { id: "root", name: "All events", parentId: null },
-    { id: "cd4pos", name: "CD4+", parentId: "root", predicate: { kind: "range", param: "CD4", min: 1000 } },
+    { id: "cd4pos", name: "CD4+", parentId: "root", predicate: { kind: "range", param: "CD4", min: 0.3905196399 } },
     { id: "cd4neg", name: "CD4-", parentId: "root", predicate: { kind: "range", param: "CD4", max: 1000 } },
     { id: "cd8neg", name: "CD8-", parentId: "root", predicate: { kind: "range", param: "CD8", max: 1000 } },
     { id: "cd4pos_cd8neg", name: "CD4+ CD8-", parentId: "cd4pos", predicate: { kind: "range", param: "CD8", max: 1000 } },
@@ -70234,7 +70234,7 @@ function flowWspPinSamples(): { sampleA: FlowSampleRef; sampleB: FlowSampleRef }
           id: "lymph",
           name: "Lymph",
           parentId: "root",
-          predicate: { kind: "rect", xParam: "FSC-A", yParam: "SSC-A", xMin: 30000, xMax: 80000, yMin: 10000, yMax: 40000 },
+          predicate: { kind: "rect", xParam: "FSC-A", yParam: "SSC-A", xMin: 30000 / 262144, xMax: 80000 / 262144, yMin: 0.8888888889, yMax: 0.9777777778 },
         },
         {
           id: "cd4poly",
@@ -70283,11 +70283,14 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   const { sampleA, sampleB } = flowWspPinSamples();
   const paramNames = [...FLOW_FIXTURE_PARAMS];
   const { columns } = generateFixtureSample();
+  const statsPopsA = sampleA.gating!.populations.map((p) =>
+    p.id === "cd4pos" ? { ...p, predicate: { kind: "range" as const, param: "CD4", min: 1000 } } : p,
+  );
   const statsA = statsMod.computePopulationStats(
     columns,
     paramNames,
-    sampleA.gating!.populations,
-    statsMod.resolvePopulationIndices(columns, paramNames, sampleA.gating!.populations),
+    statsPopsA,
+    statsMod.resolvePopulationIndices(columns, paramNames, statsPopsA),
   );
   strictEqual(statsA.find((s) => s.id === "cd4pos")!.count, 6000, "sample A CD4+ must count 6000 fixture events");
 
@@ -70344,6 +70347,10 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   strictEqual(matrices.length, 1, "exactly one spillover matrix must be written");
   strictEqual(matrices[0].attrs.name, "Comp-2", "the matrix name must be Comp-<sample index>");
   strictEqual(matrices[0].attrs.prefix, "Comp-", "the matrix prefix must be Comp-");
+  // Real-data lane: matrix id binding + per-sample copy + TransformStore.
+  ok(matrices[0].attrs["transforms:id"], "the Matrices spilloverMatrix must carry transforms:id");
+  ok(xml.includes("<Cytometers>") && xml.includes(`matrixId="${matrices[0].attrs["transforms:id"]}"`), "Cytometers TransformStore must bind the matrix id");
+  strictEqual((xml.match(/<transforms:spilloverMatrix/g) ?? []).length, 2, "Matrices + per-sample spilloverMatrix copies must both be written");
   deepStrictEqual(
     wspChildren(wspChild(matrices[0], "parameters")!, "parameter").map((p) => p.attrs["data-type:name"]),
     ["CD4", "CD8"],
@@ -70402,7 +70409,11 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   const cd4Gate = wspChild(wspChild(cd4pos, "Gate")!, "RectangleGate")!;
   strictEqual(wspChildren(cd4Gate, "dimension").length, 1, "a range gate must be a 1-D RectangleGate");
   strictEqual(wspChild(wspChildren(cd4Gate, "dimension")[0], "fcs-dimension")!.attrs["data-type:name"], "CD4", "the range gate dimension must be CD4");
-  strictEqual(Number(wspChildren(cd4Gate, "dimension")[0].attrs["gating:min"]), 1000, "the range gate min must round-trip");
+  // Gate coordinates are DATA space: the readable-space predicate min
+  // is inverse-transformed through CD4's logicle before writing.
+  const xfMod = await import("../src/flow/transforms");
+  const cd4Logicle = xfMod.resolveTransform("logicle", { T: 262144, W: 0.5, M: 4.5, A: 0 });
+  ok(Math.abs(Number(wspChildren(cd4Gate, "dimension")[0].attrs["gating:min"]) - 1000) < 1, "the range gate min must inverse-transform to ~1000 data units");
   ok(!("gating:max" in wspChildren(cd4Gate, "dimension")[0].attrs), "an open-ended range gate must carry no max");
   const cd4Stats = new Map(wspChildren(wspChild(cd4pos, "Statistics")!, "Statistic").map((s) => [s.attrs.name, s.attrs.value]));
   strictEqual(cd4Stats.get("Count"), "6000", "CD4+ Count statistic must round-trip");
@@ -70426,8 +70437,8 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
       [Number(d.attrs["gating:min"]), Number(d.attrs["gating:max"])],
     ]),
   );
-  deepStrictEqual(rectDims.get("FSC-A"), [30000, 80000], "the rect gate FSC-A bounds must round-trip");
-  deepStrictEqual(rectDims.get("SSC-A"), [10000, 40000], "the rect gate SSC-A bounds must round-trip");
+  ok(Math.abs(rectDims.get("FSC-A")![0] - 30000) < 1 && Math.abs(rectDims.get("FSC-A")![1] - 80000) < 1, "the rect gate FSC-A bounds must inverse-transform to data space");
+  ok(Math.abs(rectDims.get("SSC-A")![0] - 10000) < 10 && Math.abs(rectDims.get("SSC-A")![1] - 40000) < 10, "the rect gate SSC-A bounds must inverse-transform to data space");
   ok(!wspChild(lymph, "Statistics"), "sample B populations must carry no Statistics block");
 
   const cd4poly = popsA(lymph).find((p) => p.attrs.name === "CD4 poly")!;
