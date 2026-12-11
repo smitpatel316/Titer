@@ -1007,6 +1007,9 @@ check("paste-428: Paste Special offers Prism's digit + legacy-format options", (
   // A cell with no x:num keeps its shown text either way; HTML with no
   // table in it is not a pasteable block.
   deepStrictEqual(parseClipboardHTML("<p>no table here</p>", true), []);
+  // Nested tags: the stripper skips each tag span whole, so no reassembled
+  // tag can survive into cell text.
+  deepStrictEqual(parseClipboardHTML("<table><tr><td><<script>script></td></tr></table>", true), [["script>"]]);
   deepStrictEqual(parseClipboardHTML(EXCEL_HTML_428.replace(' x:num="2.5"', ""), true), [
     ["1.23456", "2.50", "label"],
     ["10", null, "bold text"],
