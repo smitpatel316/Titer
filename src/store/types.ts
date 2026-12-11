@@ -952,9 +952,9 @@ export interface FloatingNote {
  *  Drawing, rendered as a DOM layer over the sheet (like floating notes).
  *  `x`/`y`/`width`/`height` are px from the sheet's top-left, in the
  *  sheet's own px, so objects zoom with the sheet. Array order is the
- *  stacking order (last drawn on top); Arrange reorders it. Objects are
- *  screen-only for now: the exporters render the Plotly figure, never this
- *  DOM layer (see floating-notes.tsx) — export inclusion is a follow-up. */
+ *  stacking order (last drawn on top); Arrange reorders it. Objects
+ *  export with the sheet (seq 418, drawing-object-export.ts), unlike
+ *  floating notes, which stay screen-only. */
 export type DrawingObjectKind = "text" | "rect" | "ellipse" | "line" | "arrow" | "picture";
 export const DRAWING_OBJECT_KINDS: DrawingObjectKind[] = ["text", "rect", "ellipse", "line", "arrow", "picture"];
 

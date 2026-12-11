@@ -105,6 +105,7 @@ import {
 import { graphAlertsFor } from "../../lib/graph-alerts";
 import { AddFloatingNoteButton, FloatingNotesLayer } from "../../components/floating-notes";
 import { DrawingObjectsLayer } from "../../components/drawing-objects";
+import { graphDrawingObjectsExport } from "../../lib/drawing-object-export";
 import { addRegression } from "./regression-overlay";
 import { addDeming } from "./deming-overlay";
 import { addObservedFitted } from "./observed-fitted";
@@ -1482,11 +1483,11 @@ export function GraphView({ node }: { node: ProjectNode }) {
             // The export's final width (seq 294): the chosen width redraws
             // at that size, aspect preserved; unset, the graph's own size.
             const draw = widthIn === undefined ? size : drawSizeAtWidth(size, widthIn);
-            plottedRef.current && saveGraphImage(plottedRef.current, draw, format, dpi, node.name, colorMode, depth, transparentBackground);
+            plottedRef.current && saveGraphImage(plottedRef.current, draw, format, dpi, node.name, colorMode, depth, transparentBackground, graphDrawingObjectsExport(node));
           }}
           onCopy={(dpi, colorMode, widthIn, transparentBackground) => {
             const draw = widthIn === undefined ? size : drawSizeAtWidth(size, widthIn);
-            plottedRef.current && copyGraphImage(plottedRef.current, draw, dpi, colorMode, transparentBackground);
+            plottedRef.current && copyGraphImage(plottedRef.current, draw, dpi, colorMode, transparentBackground, graphDrawingObjectsExport(node));
           }}
           onSendToOffice={(target, dpi, options) =>
             plottedRef.current &&
@@ -1498,7 +1499,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
                 options.insert === "embed"
                   ? officeEmbedData({ nodes, rootOrder, childOrder, activeNodeId: node.id }, [node.id], [])
                   : undefined,
-            })
+            }, graphDrawingObjectsExport(node))
           }
         />
       }
@@ -1727,8 +1728,8 @@ export function GraphView({ node }: { node: ProjectNode }) {
                       scaled sheet they zoom with it, and the exporters render the
                       Plotly figure only, so they never reach an exported image. */}
                   <FloatingNotesLayer node={node} />
-                  {/* Drawing objects (seq 238), the same way: pinned to the sheet,
-                      screen-only, never exported. */}
+                  {/* Drawing objects (seq 238), pinned to the sheet the same way;
+                      unlike floating notes they export with the graph (seq 418). */}
                   <DrawingObjectsLayer node={node} zoom={zoom} />
                 </div>
               </div>
