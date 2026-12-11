@@ -67586,7 +67586,7 @@ check("flow-210-116: Flow Tauri invoke keys are camelCase, matching the Rust com
       expected.set(m[1], [...keys].sort());
     }
   }
-  strictEqual(expected.size, 13, `expected 13 Flow commands, found ${expected.size}: ${[...expected.keys()].join(", ")}`);
+  strictEqual(expected.size, 14, `expected 14 Flow commands, found ${expected.size}: ${[...expected.keys()].join(", ")}`);
   // 2. The keys each TS client actually sends, per command.
   const topLevelKeys = (src: string, openIdx: number): string[] => {
     let depth = 0;
@@ -69739,6 +69739,22 @@ check("flow-f2c: per-population stats match the independent Python reference on 
       "project-1",
     );
     strictEqual((adhoc.result as { populations: unknown[] }).populations.length, 1);
+    // Real-data lane: fluorescence stats are linear-scale even when the
+    // parameter carries a display transform. Pre-fix the executor read
+    // readable (logicle) columns and reported a CD4 median near 0.5.
+    const rootMedianBefore = created[0].table.rows[0][created[0].table.columns.indexOf("CD4 median")];
+    await store.applyTransform(FLOW_FIXTURE_SAMPLE_ID, "CD4", { parameter: "CD4", kind: "logicle", params: { T: 262144, W: 0.5, M: 4.5, A: 0 } });
+    await flowMod.executePopulationStats(
+      deps,
+      { sample_id: FLOW_FIXTURE_SAMPLE_ID, populations: [{ id: "root", name: "All events", parent_id: null }] },
+      "project-1",
+    );
+    const transformedTable = created[created.length - 1].table;
+    strictEqual(
+      transformedTable.rows[0][transformedTable.columns.indexOf("CD4 median")],
+      rootMedianBefore,
+      "CD4 median must stay on the compensated-linear scale under a logicle display transform",
+    );
     // A missing sample and an unknown parameter are refused, not silently run.
     await rejects(flowMod.executePopulationStats(deps, { sample_id: "no-such-sample" }, "project-1"));
     await rejects(

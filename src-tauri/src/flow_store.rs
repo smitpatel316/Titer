@@ -32,6 +32,7 @@
 //   flow_load_sample(sample_id, param_names, columns, name?, source_path?)
 //   flow_load_sample_file(sample_id, path, param_names, name?, source_path?)
 //   flow_get_column(sample_id, param) -> Vec<f32> | null
+//   flow_get_base_column(sample_id, param) -> Vec<f32> | null
 //   flow_list_samples() -> Vec<FlowSampleInfo>
 //   flow_unload_sample(sample_id) -> bool
 //   flow_sample_stats(sample_id) -> FlowSampleStats | null
@@ -1044,6 +1045,30 @@ pub fn flow_get_column(
             return Ok(None);
         };
         sample.readable_column(index).to_vec()
+    };
+    state.touch(&sample_id);
+    Ok(Some(column))
+}
+
+/// One parameter's BASE events (compensated when applied, else raw —
+/// never display-transformed), or null when unknown. Population
+/// fluorescence statistics read this column; gates read the readable
+/// column from `flow_get_column`.
+#[tauri::command]
+pub fn flow_get_base_column(
+    state: tauri::State<'_, FlowStore>,
+    sample_id: String,
+    param: String,
+) -> Result<Option<Vec<f32>>, String> {
+    let column = {
+        let inner = state.samples.lock().map_err(|_| "Flow store lock is poisoned.".to_string())?;
+        let Some(sample) = inner.samples.get(&sample_id) else {
+            return Ok(None);
+        };
+        let Some(index) = sample.param_names.iter().position(|n| n == &param) else {
+            return Ok(None);
+        };
+        sample.base_column(index).to_vec()
     };
     state.touch(&sample_id);
     Ok(Some(column))

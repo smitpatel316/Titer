@@ -448,6 +448,27 @@ function parsePopulations(raw: unknown): FlowPopulationRef[] {
  *  over the event store (`src/flow/stats.ts`), never event arrays. With no
  *  ad-hoc `populations`, the sample node's own gating tree is used; a
  *  sample with no gates reads as the root population alone. */
+/** Load one column flavour for every parameter. Gates evaluate on
+ *  readable columns (compensated + display-transformed); population
+ *  fluorescence statistics are computed on base columns (compensated,
+ *  never transformed) — FlowJo median/MFI are linear-scale values, and
+ *  the real-data lane found logicle-scale medians (0.46) reported where
+ *  FlowJo reports 1754.3. */
+async function loadColumns(
+  store: FlowEventStore,
+  sampleId: string,
+  paramNames: readonly string[],
+  flavour: "readable" | "base",
+): Promise<Float32Array[] | null> {
+  const columns: Float32Array[] = [];
+  for (const param of paramNames) {
+    const column = flavour === "base" ? await store.getBaseColumn(sampleId, param) : await store.getColumn(sampleId, param);
+    if (column === null) return null;
+    columns.push(column);
+  }
+  return columns;
+}
+
 export async function executePopulationStats(
   deps: FlowJobDeps,
   args: PopulationStatsJobArgs,
@@ -473,16 +494,16 @@ export async function executePopulationStats(
       : (ref.gating?.populations ?? [{ id: "root", name: "All events", parentId: null }]);
   const store = deps.flowStore ?? createFlowStore();
   const paramNames = ref.parameters.map((p) => p.name);
-  const columns: Float32Array[] = [];
-  for (const param of paramNames) {
-    const column = await store.getColumn(sampleId, param);
-    if (column === null) {
-      throw new Error(`Sample "${sampleId}" has no "${param}" column in the event store — re-import it.`);
-    }
-    columns.push(column);
+  const columns = await loadColumns(store, sampleId, paramNames, "readable");
+  if (columns === null) {
+    throw new Error(`Sample "${sampleId}" has no readable columns in the event store — re-import it.`);
+  }
+  const baseColumns = await loadColumns(store, sampleId, paramNames, "base");
+  if (baseColumns === null) {
+    throw new Error(`Sample "${sampleId}" has no base columns in the event store — re-import it.`);
   }
   const indices = resolvePopulationIndices(columns, paramNames, populations);
-  const stats = computePopulationStats(columns, paramNames, populations, indices);
+  const stats = computePopulationStats(baseColumns, paramNames, populations, indices);
   const table = buildPopulationStatsTable(stats, paramNames);
   const tableName = name ?? `${ref.name} population stats`;
   const create =
@@ -740,16 +761,16 @@ export async function executeApplyFlowGates(
   const ref = node.flowSample;
   const store = deps.flowStore ?? createFlowStore();
   const paramNames = ref.parameters.map((p) => p.name);
-  const columns: Float32Array[] = [];
-  for (const param of paramNames) {
-    const column = await store.getColumn(sampleId, param);
-    if (column === null) {
-      throw new Error(`Sample "${sampleId}" has no "${param}" column in the event store — re-import it.`);
-    }
-    columns.push(column);
+  const columns = await loadColumns(store, sampleId, paramNames, "readable");
+  if (columns === null) {
+    throw new Error(`Sample "${sampleId}" has no readable columns in the event store — re-import it.`);
+  }
+  const baseColumns = await loadColumns(store, sampleId, paramNames, "base");
+  if (baseColumns === null) {
+    throw new Error(`Sample "${sampleId}" has no base columns in the event store — re-import it.`);
   }
   const indices = resolvePopulationIndices(columns, paramNames, populations);
-  const stats = computePopulationStats(columns, paramNames, populations, indices);
+  const stats = computePopulationStats(baseColumns, paramNames, populations, indices);
   return {
     result: {
       project_id: projectId,
@@ -827,23 +848,15 @@ export async function executeExportFlowWorkspace(
     const pops = ref.gating?.populations ?? [{ id: "root", name: "All events", parentId: null }];
     const paramNames = ref.parameters.map((p) => p.name);
     try {
-      const columns: Float32Array[] = [];
-      let loaded = true;
-      for (const param of paramNames) {
-        const column = await store.getColumn(sampleId, param);
-        if (column === null) {
-          loaded = false;
-          break;
-        }
-        columns.push(column);
-      }
-      if (!loaded) {
+      const columns = await loadColumns(store, sampleId, paramNames, "readable");
+      const baseColumns = columns === null ? null : await loadColumns(store, sampleId, paramNames, "base");
+      if (columns === null || baseColumns === null) {
         warnings.push(
           `Sample "${ref.sampleId}" ("${ref.name}"): statistics omitted — the event store has no loaded columns for this sample (re-import it to include statistics).`,
         );
       } else {
         const indices = resolvePopulationIndices(columns, paramNames, pops);
-        stats = computePopulationStats(columns, paramNames, pops, indices);
+        stats = computePopulationStats(baseColumns, paramNames, pops, indices);
       }
     } catch (e) {
       // A tree the range-only stats engine cannot evaluate (geometry
