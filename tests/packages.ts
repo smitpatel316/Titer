@@ -160,7 +160,7 @@ const server = createServer((req, res) => {
   // Confine to the bundled repo: a crafted `../` in the request path must
   // not escape REPO_DIR (the resolve + prefix check is the barrier).
   const file = resolve(REPO_DIR, path);
-  if (!path || !file.startsWith(`${REPO_DIR}/`) || !existsSync(file) || !statSync(file).isFile()) {
+  if (!path || !file.startsWith(`${REPO_DIR}${sep}`) || !existsSync(file) || !statSync(file).isFile()) {
     res.writeHead(404);
     res.end();
     return;
