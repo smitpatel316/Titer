@@ -40,13 +40,14 @@ jobs:
     # B2: least-privilege token — checkout + npm/cargo only, no writes.
     permissions:
       contents: read
-    # 2.0.35 dispatch #3: macos-15 would not acquire a runner in 2
-    # straight attempts (tag run 48676472469 + dispatch 48679093701 —
-    # "not acquired by Runner of type hosted", ~15 min each), and
-    # macos-14 (dispatch #2, run 48682612997) is RETIRED since Nov 2,
-    # 2026 — its job was cancelled instantly. Try the macos-15-xlarge
-    # pool for this dispatch run only. Dispatch branch only, never merged.
-    runs-on: macos-15-xlarge
+    # 2.0.35 dispatch #4: macos-15-xlarge (dispatch #3) failed at
+    # startup — paid larger runners are blocked by billing ("recent
+    # account payments have failed or your spending limit needs to be
+    # increased"). Back to macos-15 (main's pin): it failed to acquire
+    # twice, but 2.0.34 went green on the 4th attempt, and GitHub's
+    # own notice says macOS arm64 capacity is constrained right now.
+    # Dispatch branch only, never merged.
+    runs-on: macos-15
     # Sweep 105 (B-36 wiring): the public-corpus parity sweep fails
     # loudly when PRISM_TEST_CORPUS_PRISM10 is unset, and GitHub
     # runners never have the corpus — take the explicit labelled skip
