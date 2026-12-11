@@ -35,6 +35,7 @@ import { decideUpdate, fetchChannelManifest, isMacOs, lastChannelFetchError, las
 import { isNewer, latestVersion } from "./lib/version";
 import { readStored, writeStored } from "./lib/stored";
 import { loadAutoUpdateCheck } from "./lib/preferences";
+import { setUpdateStatus } from "./lib/update-status";
 
 const CHECKED_KEY = "titer.updatesCheckedAt";
 /** The version the last completed check already surfaced: the version it
@@ -72,6 +73,10 @@ export interface UpdateDeps {
   askToRetryUpdate: (version: string, detail: string) => Promise<boolean>;
   downloadUpdate: () => Promise<string>;
   applyUpdate: (path: string, version: string) => Promise<string>;
+  /** Shows (or clears, with null) the non-modal status-bar line while
+   *  the update downloads (seq 692). Optional so older fakes keep
+   *  compiling; absent means no status is shown. */
+  setUpdateStatus?: (status: string | null) => void;
   openLink: (link: "releases") => void;
   alert: (title: string, message: string, kind?: "info" | "warning" | "error") => Promise<void>;
   quitApp: () => Promise<unknown>;
@@ -91,6 +96,7 @@ const defaultDeps: UpdateDeps = {
   askToRetryUpdate,
   downloadUpdate,
   applyUpdate,
+  setUpdateStatus,
   openLink,
   alert,
   quitApp,
@@ -104,7 +110,8 @@ const defaultDeps: UpdateDeps = {
  *  Overlapping checks share one in-flight run (BUG-133): the daily launch
  *  check and a manual check racing on `lastFetchError` and
  *  `Titer-update.zip` now join the same promise instead of fetching and
- *  downloading twice. */
+ *  downloading twice. Joining is not silent while a download runs: the
+ *  status bar shows "Downloading Titer <version>…" (seq 692). */
 let inFlightCheck: Promise<boolean> | null = null;
 
 export async function checkForUpdates(quiet = false, deps: UpdateDeps = defaultDeps): Promise<boolean> {
@@ -245,13 +252,28 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
     // itself (Round 2 Issue 46): the page passes no URL, hash, or size.
     // `asset` is still the guard that an installable asset exists at
     // all — without it, the manual download.
-    const path = await deps.downloadUpdate();
+    // The download is ~137 MB under curl's 900 s cap: show a
+    // non-modal status for its whole run (seq 692), so Update Now is
+    // never followed by minutes of silence — and a second manual
+    // check joining this in-flight run joins a visible download, not
+    // a silent one. Cleared when the download settles, either way.
+    deps.setUpdateStatus?.(`Downloading Titer ${version}…`);
+    let path: string;
+    try {
+      path = await deps.downloadUpdate();
+    } finally {
+      deps.setUpdateStatus?.(null);
+    }
     await deps.alert("Update Downloaded", `Titer ${version} is ready. Titer will restart to install it.`, "info");
     await deps.applyUpdate(path, version);
     // The helper swaps the bundle once this process exits; quit through
-    // the normal flow, so unsaved work still gets its save prompt. If the
-    // user cancels the quit, the helper gives up and the next launch
-    // offers the update again — nothing is half-installed.
+    // the normal flow, so unsaved work still gets its save prompt. The
+    // helper waits unbounded, so a slow save dialog still installs
+    // (2.0.32) — but a CANCELLED quit disarms it: cancel_quit removes
+    // the helper's still-wanted marker (seq 692), so a later,
+    // unrelated quit neither swaps the bundle nor relaunches Titer,
+    // and a manual check can stage the update again. Nothing is
+    // half-installed either way.
     await deps.quitApp();
   } catch (err) {
     const detail = String(err);

@@ -41776,6 +41776,65 @@ check("bugfix-121: on Linux, checkForUpdates with a macOS manifest asset never d
   }
 });
 
+// Seq 692: installUpdate awaited the ~137 MB download (curl --max-time
+// 900) with no progress or busy UI — up to 15 minutes of silence after
+// Update Now, and a second manual check silently joined the in-flight
+// promise. The download now runs under a non-modal status ("Downloading
+// Titer <version>…", rendered in the status bar) that is set before the
+// download starts and cleared when it settles, success or failure.
+// Pre-fix FAIL: no status was ever set, so the download ran in silence.
+check("seq692: installing shows a non-modal downloading status for the whole download and clears it after", async () => {
+  const statuses: (string | null)[] = [];
+  const duringDownload: (string | null)[] = [];
+  let failDownload = false;
+  const deps: UpdateDeps = {
+    isNative: true,
+    isMacOs: () => true,
+    appVersion: async () => "2.0.9",
+    fetchChannelManifest: async () => ({
+      version: "2.0.10",
+      update: {
+        url: "https://titer.smitpatel.net/downloads/Titer-2.0.10.zip",
+        sha256: "0".repeat(64),
+        size: 137190059,
+      },
+    }),
+    lastChannelFetchError: () => null,
+    latestVersion: async () => "2.0.10",
+    askToUpdate: async () => true,
+    askToDownloadManually: async () => false,
+    askToRetryUpdate: async () => false,
+    downloadUpdate: async () => {
+      duringDownload.push(statuses[statuses.length - 1] ?? null);
+      if (failDownload) throw new Error("curl failed");
+      return "/tmp/Titer-update.zip";
+    },
+    applyUpdate: async () => "restarting",
+    openLink: () => undefined,
+    alert: async () => undefined,
+    quitApp: async () => undefined,
+    setUpdateStatus: (status) => void statuses.push(status),
+  };
+  strictEqual(await checkForUpdates(false, deps), true);
+  deepStrictEqual(
+    duringDownload,
+    ["Downloading Titer 2.0.10…"],
+    "the downloading status is up while the download runs",
+  );
+  strictEqual(statuses[statuses.length - 1], null, "the status clears once the download settles");
+  // A failed download clears the status too — no stuck "Downloading…".
+  failDownload = true;
+  statuses.length = 0;
+  duringDownload.length = 0;
+  strictEqual(await checkForUpdates(false, deps), true);
+  deepStrictEqual(duringDownload, ["Downloading Titer 2.0.10…"]);
+  strictEqual(statuses[statuses.length - 1], null, "the status clears after a failed download");
+  // The status is rendered non-modally in the status bar, not as an alert.
+  const statusBar = readFileSync("src/components/status-bar.tsx", "utf8");
+  ok(statusBar.includes("updateStatus"), "the status bar renders the update status");
+  ok(statusBar.includes('role="status"'), "the update status is a live status region");
+});
+
 check("when the channel itself is unreachable, the GitHub fallback says so", async () => {
   const calls: string[] = [];
   let manualReason: string | undefined;
