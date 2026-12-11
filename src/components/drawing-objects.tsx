@@ -99,7 +99,6 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
     return () => {
       if (getDrawingSelection().nodeId === node.id) clearDrawingSelection();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [node.id]);
 
   const select = (ids: string[]) => {
@@ -277,7 +276,11 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
             {selected && selection.size === 1 && (
               <span
                 role="slider"
+                tabIndex={0}
                 aria-label="Resize object"
+                aria-valuenow={Math.round(object.width)}
+                aria-valuemin={1}
+                aria-valuemax={1000}
                 title="Drag to resize"
                 className="absolute -right-1.5 -bottom-1.5 size-3 cursor-nwse-resize rounded-full border border-white bg-accent"
                 onPointerDown={(e) => startDrag(e, object, true)}

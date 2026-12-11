@@ -82,19 +82,38 @@ Note: M3 plugin groundwork modules (`src/plugins/review-view.tsx`, `src/plugins/
 
 ## Verification Summary (2026-12-11)
 
-- `npx tsc --noEmit`: 0 errors
+- `npm run check` (`tsc --noEmit`): 0 errors
+- `npm run lint` (`eslint src`): 0 errors (79 warnings)
 - `npx vite build`: succeeded
+- `npm test` (`TITER_ALLOW_MISSING_CORPUS=1`, `NO_PROXY=127.0.0.1,localhost`):
+  - `tests/checks.ts`: **1905/1905 checks passed** (including all R-package checks against local `webr-repo/`)
+  - `tests/cloud.ts`: passed
+  - `tests/prism.ts`: 30/30 passed
+  - `tests/prism-regen.ts`: 126/126 passed
+  - `tests/prism-write.ts`: 31/31 passed
+  - `tests/pzfx-write.ts`: 58/58 passed
+  - `tests/reference.ts`: passed
+  - `tests/parity.ts`: 6/6 passed (external `PRISM_TEST_CORPUS_PRISM10` sweep skipped via `TITER_ALLOW_MISSING_CORPUS=1`)
+  - `tests/packages.ts`: 220/220 passed
+  - `tests/mcp-coverage-180.ts`: 109/109 rows passed (102 `titer_*` tools, 13 allowlist groups, 61 schema/runner keys)
+  - `tests/sample-size-power.ts`: passed
+  - `npm run test:workflows`: passed
+  - `npm run test:converter`: 244/244 + 82/82 passed
 - `cargo clippy --offline` (`src-tauri`, `broker`, `feedback-server`): 0 warnings
 - `cargo test --offline --locked` (`src-tauri`, with `NO_PROXY=127.0.0.1,localhost`): 357 passed, 0 failed, 1 ignored
 - `cargo test --offline` (`broker`): 17 passed, 0 failed
 - `cargo test --offline` (`feedback-server`): 20 passed, 0 failed
-- TypeScript test suites (`cloud`, `prism`, `prism-regen`, `prism-write`, `pzfx-write`, `workflows`, `mcp-coverage-180`, `npm run test:converter`): all passed
-- Targeted `tests/checks.ts` (`TITER_ALLOW_CHECK_FILTER=1`): `ai-chat` (27/27), `error-log` (2/2), `tab bar` (2/2), `backup` (11/11), `export` (85/85), `cloud` (8/8), `dialog` (37/37) all passed
 
 ---
 
-## Deferred / Larger Architectural Items (Tracked for Future Work)
+## Deferred / Larger Architectural Items (Completed 2026-12-11)
 
-- **Split monolithic Rust modules**: `src-tauri/src/mcp.rs` (~18.5k lines) and `src-tauri/src/main.rs` (~4.4k lines) should be decomposed into focused submodules (`mcp/tables.rs`, `mcp/graphs.rs`, `mcp/cloud.rs`, etc.).
-- **Add ESLint gate**: `package.json` currently has `tsc --noEmit` and `prettier`, but no `lint` script / ESLint ruleset for React hooks, accessibility (`eslint-plugin-jsx-a11y`), and unused symbols.
-- **Build `webr-repo/` locally for offline R package tests**: 38 checks in `tests/checks.ts` require `./scripts/build-webr-repo.sh` when offline.
+- [x] **Split monolithic Rust modules**:
+  - Decomposed `src-tauri/src/main.rs` (4,401 lines -> 934 lines) into focused modules: `session.rs` (111), `file_io.rs` (546), `clipboard.rs` (964), `cloud_commands.rs` (366), `platform.rs` (445), `r_engine.rs` (216), and `main_tests.rs` (873).
+  - Decomposed `src-tauri/src/mcp.rs` (18,517 lines -> 1,906 lines) into `src-tauri/src/mcp/*.rs` using `rmcp` `ToolRouter` composition (`Self::tools_read() + Self::tools_tables() + Self::tools_analyses() + Self::tools_graphs()`): `settings.rs` (1,399), `clients.rs` (755), `args.rs` (2,234), `readers.rs` (1,203), `tools_read.rs` (2,404), `tools_tables.rs` (1,057), `tools_analyses.rs` (1,140), `tools_graphs.rs` (1,843), and `tests.rs` (4,646).
+  - Added `tests/rust-source.ts` (`readRustMainSource()`, `readRustMcpSource()`) and updated Rust source pins in `tests/checks.ts`, `tests/mcp-coverage-180.ts`, and `tests/sample-size-power.ts` with zero weakened assertions (converting `mcp-readonly-split` to sorted set equality so submodule order never flakes while keeping the exact 26-tool set intact); restored `pub(crate) fn import_fcs_sample` in `src-tauri/src/flow.rs` and `SUPPORT_EMAIL` in `src/lib/feedback-ui.ts` caught by the full `tests/checks.ts` sweep.
+- [x] **Add ESLint gate**:
+  - Added `eslint@^9`, `@eslint/js@^9`, `typescript-eslint`, `eslint-plugin-react-hooks`, `eslint-plugin-jsx-a11y`, and `globals` to `package.json` (`"lint": "eslint src"`), configured `eslint.config.mjs`, and wired `npm run lint` into `.github/workflows/release.yml` (`check` and `linux` jobs).
+  - Fixed all ESLint errors (0 errors remaining), including 2 real `react-hooks/rules-of-hooks` bugs (`src/views/analyses/analysis-results-view.tsx`, `src/views/tables/table-view.tsx`), 1 unreachable duplicate `case "sextic":` (`src/views/graphs/fitted-curve.ts`), missing slider ARIA value props (`src/components/drawing-objects.tsx`), unused constant export (`src/stats/types.ts`), 8 `prefer-const` bindings, 6 `no-useless-escape` regexes, 4 `no-unused-expressions` statements, 6 documented intentional ASCII `no-control-regex` sanitizers, and 5 stale `eslint-disable` comments.
+- [x] **Build `webr-repo/` locally for offline R package tests**:
+  - Built vendored `webr-repo/` via `./scripts/build-webr-repo.sh` (`webr-repo/MANIFEST.json`, 72 packages / 88.9 MB in `webr-repo/bin/emscripten/contrib/4.6`), unlocking the full unfiltered `tests/checks.ts` (1,905/1,905) and `tests/packages.ts` (220/220) suites.

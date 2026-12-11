@@ -983,7 +983,7 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         // dangling links. A link to an analysis outside this family was
         // not cloned, so it keeps pointing at the original: the analysis
         // still exists, exactly as Clone Graph does.
-        let graphOptions = child.graphOptions
+        const graphOptions = child.graphOptions
           ? JSON.parse(JSON.stringify(child.graphOptions))
           : undefined;
         if (graphOptions) {

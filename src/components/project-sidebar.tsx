@@ -267,7 +267,10 @@ export function ProjectSidebar() {
     const i = rows.indexOf(node.id);
     if (e.key === "ArrowDown") select(rows[Math.min(rows.length - 1, i + 1)]);
     else if (e.key === "ArrowUp") select(rows[Math.max(0, i - 1)]);
-    else if (e.key === "ArrowLeft") node.parentId ? select(node.parentId) : setOpen(node.id, false);
+    else if (e.key === "ArrowLeft") {
+      if (node.parentId) select(node.parentId);
+      else setOpen(node.id, false);
+    }
     else if (e.key === "ArrowRight") setOpen(node.id, true);
     else if (e.key === "Enter") setRenaming(node.id);
     else return;

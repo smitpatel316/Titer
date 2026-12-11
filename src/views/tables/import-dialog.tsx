@@ -389,7 +389,6 @@ export function ImportDialog({
     // The listener is registered once (the dialog unmounts on close), and
     // reaches the latest confirm/onCancel through confirmRef/onCancelRef
     // above — never the closures captured on mount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const liveLabel =

@@ -15,6 +15,7 @@
 // Run: `node --import tsx tests/sample-size-power.ts` (also in `npm test`).
 import { ok, rejects, strictEqual, throws } from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { readRustMcpSource } from "./rust-source";
 import {
   centralChiSquareCdf,
   centralFCdf,
@@ -291,7 +292,7 @@ for (const [params, pattern] of bad) {
   ok(dialog.includes("solveSampleSizePower"), "the dialog must run the engine");
   ok(dialog.includes("loadPlotly"), "the dialog must draw the power curve with Plotly");
   ok(dialog.includes("plainLanguage"), "the dialog must show the plain-language line");
-  const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
+  const mcp = readRustMcpSource();
   ok(mcp.includes('name = "titer_sample_size_power"'), "Rust must register titer_sample_size_power");
   ok(mcp.includes("pub struct SampleSizePowerArgs"), "Rust must take sample-size-power args");
   ok(mcp.includes('"sample-size-power"'), "Rust must enqueue the sample-size-power job");

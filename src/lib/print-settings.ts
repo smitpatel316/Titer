@@ -106,6 +106,7 @@ export function printPageCss(settings: PrintSettings, { fileName, date = new Dat
   if (settings.headerDate) headerParts.push(date.toLocaleDateString());
   if (settings.headerTime) headerParts.push(date.toLocaleTimeString());
   const headerLine = headerParts
+    // eslint-disable-next-line no-control-regex -- intentional ASCII control-character sanitizer
     .map((part) => part.replace(/[\r\n\f]+/g, " ").replace(/[\x00-\x08\x0b\x0e-\x1f\x7f]/g, "").trim())
     .filter(Boolean)
     .join(" · ");

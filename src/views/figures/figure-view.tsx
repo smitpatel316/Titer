@@ -254,7 +254,6 @@ export function FigureView({ node }: { node: ProjectNode }) {
   // Switching sheets clears the text selection: it belongs to one figure.
   React.useEffect(() => {
     clearSelectedText();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [node.id]);
   /** The picked text's ring, on its label or title span. */
   const textRing = (element: FigureTextElement, key?: string) =>

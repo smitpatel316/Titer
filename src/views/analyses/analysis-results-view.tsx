@@ -74,10 +74,10 @@ function Table({
   tab?: string;
 }) {
   const { multiTab, activeTabId } = useContext(ResultsTabVisibility);
+  const { backgrounds, onPick } = useContext(ResultsCellColors);
   if (tab !== undefined && multiTab && activeTabId !== tab) return null;
   const hasHeader = columns.some((c) => c.label);
   const key = section ?? title ?? "Results";
-  const { backgrounds, onPick } = useContext(ResultsCellColors);
   return (
     <section className="flex flex-col gap-2">
       {title && <h3 className="text-strong">{title}</h3>}

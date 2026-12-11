@@ -108,6 +108,8 @@ export function TableView({
   const { setLayout } = useLayout();
   const { tables } = useOutline();
   const type = node.tableType ?? "column";
+  // The Data sets dialog (seq 309): reorder / add / remove the table's sets.
+  const [dataSetsOpen, setDataSetsOpen] = React.useState(false);
   // What it is, and what a table of summaries holds on each row.
   const tags = [TABLES[type].label, ...(data.summary ? [SUMMARY_NAMES[data.summary]] : []), ...(node.frozen ? ["Frozen"] : [])];
   // A table computed from another says from which and how; its grid can't be typed in.
@@ -186,8 +188,6 @@ export function TableView({
       </Button>
     </div>
   ) : null;
-  // The Data sets dialog (seq 309): reorder / add / remove the table's sets.
-  const [dataSetsOpen, setDataSetsOpen] = React.useState(false);
   const grid = (
     <Grid
       id={node.id}

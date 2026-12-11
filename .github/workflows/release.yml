@@ -66,6 +66,7 @@ jobs:
       # already on disk, so re-running is cheap.
       - run: ./scripts/build-webr-repo.sh
       - run: npm run check
+      - run: npm run lint
       - run: npm test
       # B-7: Rust regressions that still compile were invisible to the tag
       # check (this job was JS-only). cargo test fails the check job, which
@@ -239,6 +240,7 @@ jobs:
       # the package/reference legs fail loudly (B-35/B-37).
       - run: ./scripts/build-webr-repo.sh
       - run: npm run check
+      - run: npm run lint
       - run: npm test
       # Build only — no release is created here (see the header comment).
       # build-linux-appimage.sh stages the stdio-bridge, builds the

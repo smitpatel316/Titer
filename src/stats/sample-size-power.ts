@@ -463,7 +463,7 @@ function powerCurve(
   solvedN: number,
   minN: number,
 ): { n: number[]; power: number[] } {
-  let lo = Math.max(minN, Math.floor(solvedN / 2));
+  const lo = Math.max(minN, Math.floor(solvedN / 2));
   let hi = Math.ceil(solvedN * 2);
   if (hi - lo < 20) hi = lo + 20;
   const step = hi - lo <= 120 ? 1 : Math.ceil((hi - lo) / 100);

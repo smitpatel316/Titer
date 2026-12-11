@@ -124,6 +124,7 @@ function decodeText(raw: Uint8Array): string {
 
 /** No control characters in a title except tab / CR / LF (Prism writes
  *  multi-line labels with a carriage return — cleanTitle collapses those). */
+// eslint-disable-next-line no-control-regex -- intentional ASCII control-character validator for binary PZF strings
 const TITLE_BAD = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
 
 /**

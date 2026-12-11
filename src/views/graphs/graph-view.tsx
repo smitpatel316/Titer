@@ -228,7 +228,6 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // Switching sheets clears the text selection: it belongs to one graph.
   React.useEffect(() => {
     clearSelectedText();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [node.id]);
   // The picked text's outline, in px of the sheet (unzoomed), like the
   // title field's — measured off the SVG node Plotly drew, after the draw
@@ -1339,7 +1338,6 @@ export function GraphView({ node }: { node: ProjectNode }) {
       cancelAnimationFrame(raf);
       window.clearTimeout(timer);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [textSelection, plotEl, zoom, box, node.graphOptions]);
 
   // The fit follows the visible pane: the inspector opening or closing, the window
@@ -1482,11 +1480,15 @@ export function GraphView({ node }: { node: ProjectNode }) {
             // The export's final width (seq 294): the chosen width redraws
             // at that size, aspect preserved; unset, the graph's own size.
             const draw = widthIn === undefined ? size : drawSizeAtWidth(size, widthIn);
-            plottedRef.current && saveGraphImage(plottedRef.current, draw, format, dpi, node.name, colorMode, depth, transparentBackground);
+            if (plottedRef.current) {
+              saveGraphImage(plottedRef.current, draw, format, dpi, node.name, colorMode, depth, transparentBackground);
+            }
           }}
           onCopy={(dpi, colorMode, widthIn, transparentBackground) => {
             const draw = widthIn === undefined ? size : drawSizeAtWidth(size, widthIn);
-            plottedRef.current && copyGraphImage(plottedRef.current, draw, dpi, colorMode, transparentBackground);
+            if (plottedRef.current) {
+              copyGraphImage(plottedRef.current, draw, dpi, colorMode, transparentBackground);
+            }
           }}
           onSendToOffice={(target, dpi, options) =>
             plottedRef.current &&
