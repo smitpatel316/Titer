@@ -73892,12 +73892,13 @@ check("seq 683: Settings → AI Connections offers the chat's Tier 3/4 tool grou
   ok(dialog.includes("In-app chat tools"), "the dialog must render an in-app chat tools section");
   ok(dialog.includes("aiChatToolsSettings") && dialog.includes("aiChatToolsSetGroups"), "the dialog must wire the section to the chat-tools commands");
   ok(dialog.includes("chatGroupsAddingTools"), "the dialog must hide groups that add no tool beyond the default set");
+  ok(dialog.includes("chatGroupDescription"), "the dialog must describe chat groups in chat terms — the shared allowlist copy promises scripts the chat never offers");
   ok(dialog.includes("toggleChatToolGroup"), "the dialog must toggle chat groups like it toggles the allowlist");
   ok(dialog.includes("still asks you first") || dialog.includes("still ask"), "the copy must say gated calls still ask first");
 });
 
 check("seq 683: chatGroupsAddingTools hides groups whose tools are all already in the chat's default set", async () => {
-  const { chatGroupsAddingTools } = await import("../src/lib/ai-chat-tool-groups");
+  const { chatGroupsAddingTools, chatGroupDescription } = await import("../src/lib/ai-chat-tool-groups");
   const group = (id: string, tools: string[]) => ({ id, label: id, description: "", tools, enabled: false });
   const defaults = ["titer_list_projects", "titer_read_results", "titer_run_analysis"];
   deepStrictEqual(
@@ -73918,6 +73919,20 @@ check("seq 683: chatGroupsAddingTools hides groups whose tools are all already i
     chatGroupsAddingTools([group("read", ["titer_list_projects"])], []).map((g) => g.id),
     ["read"],
     "with an empty default set every group adds a tool",
+  );
+  // Sweep 110: the shared allowlist description for the destructive
+  // group ("Delete nodes and run scripts.") promises script-running
+  // the chat can never do — titer_run_script is CHAT_NEVER_OFFERED —
+  // so the chat surface describes what the toggle actually enables.
+  strictEqual(
+    chatGroupDescription(group("destructive", ["titer_delete_node", "titer_run_script"])),
+    "Delete nodes. Scripts are never offered to the chat.",
+    "the destructive toggle must not promise script-running the chat can never do",
+  );
+  strictEqual(
+    chatGroupDescription({ id: "export", label: "Export", description: "Export graphs.", tools: ["titer_export_graph"], enabled: false }),
+    "Export graphs.",
+    "other groups keep their shared allowlist description",
   );
 });
 

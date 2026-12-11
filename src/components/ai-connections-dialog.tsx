@@ -37,7 +37,7 @@ import {
   type McpAllowlistGroup,
   type McpStatus,
 } from "../native";
-import { chatGroupsAddingTools } from "../lib/ai-chat-tool-groups";
+import { chatGroupDescription, chatGroupsAddingTools } from "../lib/ai-chat-tool-groups";
 import { useProjectStore } from "../store/use-project-store";
 import { AI_STARTER_PROMPT, buildAntigravityConfig, buildChatGptSetupCard } from "../lib/ai-prompt";
 
@@ -619,7 +619,7 @@ export function AiConnectionsDialog() {
                         <div key={group.id} className="py-1">
                           <ToggleRow
                             label={group.label}
-                            description={group.description}
+                            description={chatGroupDescription(group)}
                             checked={group.enabled}
                             disabled={busy}
                             onChange={(enabled) => void toggleChatToolGroup(group.id, enabled)}
