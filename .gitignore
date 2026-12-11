@@ -31,6 +31,9 @@ webr-repo/
 qa/**
 !qa/**/
 !qa/**/*.md
+# Seq 701 exception: Prism 11 fixtures captured before licence expiry
+# (~2027-01-03) must be durable in git, inputs and .prism/.pzt/.pzm alike.
+!qa/prism-11/seq701/**
 test-corpus/
 
 # Browser UI smoke-test artifacts
