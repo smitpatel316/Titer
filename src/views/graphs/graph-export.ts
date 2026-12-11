@@ -9,6 +9,7 @@ import { withoutSelection } from "./selection";
 import { vectorTraces } from "./plot-helpers";
 import { largestAt, PX_PER_INCH, stamped, svgStamped } from "../../lib/image-stamp";
 import { bmpEncode, decodePng, pdfEncode, tiffEncode, type ColorDepth } from "../../lib/raster-export";
+import { withDrawingObjects, type DrawingObjectsExport } from "../../lib/drawing-object-export";
 import {
   recolorFigure,
   svgToEps,
@@ -157,6 +158,9 @@ async function toImage(
   colorMode: ColorMode = "color",
   depth: ColorDepth = "24bit",
   transparentBackground = false,
+  // The sheet's drawing objects (seq 418): merged into the export
+  // layout, so every format derived from the figure carries them.
+  objects?: DrawingObjectsExport,
 ) {
   validateExportColorMode(format, colorMode);
   const drawn = el as HTMLElement & { data: unknown[]; layout: object };
@@ -164,7 +168,7 @@ async function toImage(
   // built from the PNG Plotly draws (it has no TIFF/BMP output).
   const drawnFormat =
     format === "eps" || format === "pdf" ? "svg" : format === "tiff" || format === "bmp" ? "png" : format;
-  const layout = exportLayout(drawn.layout, format, transparentBackground);
+  const layout = withDrawingObjects(exportLayout(drawn.layout, format, transparentBackground), objects, size);
   const figure = recolorFigure({ data: vectorTraces(withoutSelection(drawn.data)), layout }, colorMode);
   const vector = format === "svg" || format === "eps" || format === "pdf";
   const scale = vector ? 1 : Number(dpi) / PX_PER_INCH;
@@ -227,13 +231,14 @@ export async function saveGraphImage(
   colorMode: ColorMode = "color",
   depth: ColorDepth = "24bit",
   transparentBackground = false,
+  objects?: DrawingObjectsExport,
 ) {
   // Vector formats are DPI-less (drawn at 96 DPI): no size cap.
   const vector = format === "svg" || format === "eps" || format === "pdf";
   const why = !vector && tooLarge(size, dpi);
   if (why) return alert("Couldn't Export the Graph", why, "error");
   try {
-    const { blob: image, vector: isVector } = await toImage(el, size, format, dpi, colorMode, depth, transparentBackground);
+    const { blob: image, vector: isVector } = await toImage(el, size, format, dpi, colorMode, depth, transparentBackground, objects);
     const ext = EXTENSION[format];
     // A file's name can't hold "/" (nor the Finder's ":"): a graph named "A / B" proposes "A - B".
     const fileName = `${name.replace(/[/:]/g, "-")}.${ext}`;
@@ -295,15 +300,15 @@ export function vectorClipboardItem(
  *  so a platform that takes the PDF type but refuses the write still
  *  leaves the PNG on the clipboard. Grayscale applies; CMYK and
  *  monochrome fall back to colour (the clipboard has neither form). */
-export async function copyGraphImage(el: HTMLElement, size: Size, dpi: Resolution, colorMode: ColorMode = "color", transparentBackground = false) {
+export async function copyGraphImage(el: HTMLElement, size: Size, dpi: Resolution, colorMode: ColorMode = "color", transparentBackground = false, objects?: DrawingObjectsExport) {
   const why = tooLarge(size, dpi);
   if (why) return void alert("Couldn't Copy the Graph", why, "error");
   const mode = colorMode === "cmyk" || colorMode === "monochrome" ? "color" : colorMode;
   // The PDF render always runs (seq 446): the native write takes it on
   // macOS, the webview write where supports() says so — the raster
   // fallback's size cap above still applies, the PNG is always drawn.
-  const pdf = toImage(el, size, "pdf", dpi, mode, "24bit", transparentBackground).then((out) => out.blob);
-  const png = toImage(el, size, "png", dpi, mode, "24bit", transparentBackground).then((out) => out.blob);
+  const pdf = toImage(el, size, "pdf", dpi, mode, "24bit", transparentBackground, objects).then((out) => out.blob);
+  const png = toImage(el, size, "png", dpi, mode, "24bit", transparentBackground, objects).then((out) => out.blob);
   if (await writeVectorToClipboard(pdf, png)) return;
   navigator.clipboard
     .write([new ClipboardItem(clipboardSupportsPdf() ? vectorClipboardItem(pdf, png) : { "image/png": png })])
@@ -354,6 +359,7 @@ export async function sendGraphToOffice(
   dpi: Resolution,
   name: string,
   sendOpts: OfficeSendOptions = {},
+  objects?: DrawingObjectsExport,
 ) {
   const title = officeDialogTitle(target);
   const insert = sendOpts.insert ?? "picture";
@@ -367,7 +373,7 @@ export async function sendGraphToOffice(
   const why = tooLarge(size, dpi);
   if (why) return alert(title, why, "error");
   try {
-    const { blob: image } = await toImage(el, size, "png", dpi, officeDisplayToColorMode(display));
+    const { blob: image } = await toImage(el, size, "png", dpi, officeDisplayToColorMode(display), "24bit", false, objects);
     const bytes = new Uint8Array(await image.arrayBuffer());
     const dims = pngSize(bytes);
     if (!dims) throw new Error("Couldn't draw the graph as a PNG image.");

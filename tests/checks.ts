@@ -30519,6 +30519,138 @@ check("seq 216 remainder: a figure panel keeps a transparent graph's background 
   );
 });
 
+// seq 418: drawing objects (text/shapes/pictures on a graph or figure
+// sheet) were a screen-only DOM layer — every image export rendered the
+// Plotly figure / figure composition without them, so annotations
+// silently vanished from exported files while print kept them. The fix
+// carries the objects into the export model: a graph's objects become
+// Plotly paper shapes/annotations/images in the export layout (so every
+// format the exporters derive from that figure — PNG/JPEG/SVG/PDF/TIFF/
+// EPS/BMP, clipboard, Office, MCP, script, Export All — includes them),
+// and a figure's objects are drawn on the raster canvas and into the
+// composed SVG. Pinned at the export-model level (parts + geometry),
+// not by pixels. The module is imported dynamically so its absence
+// fails only this check on the pre-fix base.
+check("seq 418: drawing objects reach the export model with sheet geometry", async () => {
+  const { withDrawingObjects, graphDrawingObjectsExport, drawingObjectsSvg, wrapDrawingText } = await import(
+    "../src/lib/drawing-object-export"
+  );
+  const objects: DrawingObject[] = [
+    { id: "t1", kind: "text", x: 80, y: 60, width: 160, height: 40, text: "Hi <there>", fontSize: 14, color: "#ff0000" },
+    { id: "r1", kind: "rect", x: 80, y: 60, width: 160, height: 120, color: "#ff0000", fill: "#00ff00", strokeWidth: 1.5 },
+    { id: "e1", kind: "ellipse", x: 80, y: 60, width: 160, height: 120, color: "#000000", fill: "none", strokeWidth: 2 },
+    { id: "l1", kind: "line", x: 80, y: 60, width: 160, height: 120, color: "#000000", strokeWidth: 1.5 },
+    { id: "a1", kind: "arrow", x: 80, y: 60, width: 160, height: 120, color: "#0000ff", strokeWidth: 1.5, flip: true },
+    { id: "p1", kind: "picture", x: 400, y: 300, width: 200, height: 150, src: "data:image/png;base64,iVBORw0KGgo=" },
+  ];
+  const sheet = { width: 800, height: 600 };
+  // Drawn at half the sheet size: paper fractions place the objects,
+  // font/stroke px scale with the draw size.
+  const base = { shapes: [{ type: "line", name: "existing" }], annotations: [{ text: "old" }], images: [{ source: "old" }] };
+  const layout = withDrawingObjects(base, { objects, sheet }, { width: 400, height: 300 }) as {
+    shapes: Record<string, any>[];
+    annotations: Record<string, any>[];
+    images: Record<string, any>[];
+  };
+  const near = (got: number, want: number, what: string) =>
+    ok(Math.abs(got - want) < 1e-9, `${what}: got ${got}, want ${want}`);
+  strictEqual(layout.shapes[0].name, "existing", "existing shapes are kept, objects appended");
+  strictEqual(layout.annotations[0].text, "old", "existing annotations are kept");
+  strictEqual(layout.images[0].source, "old", "existing images are kept");
+  const rect = layout.shapes.find((s) => s.name === "drawing-object:r1")!;
+  strictEqual(rect.type, "rect");
+  strictEqual(rect.xref, "paper");
+  strictEqual(rect.yref, "paper");
+  near(rect.x0, 0.1, "rect x0");
+  near(rect.x1, 0.3, "rect x1");
+  near(rect.y0, 0.7, "rect y0 (paper y flips)");
+  near(rect.y1, 0.9, "rect y1");
+  strictEqual(rect.fillcolor, "#00ff00");
+  near(rect.line.width, 0.75, "rect stroke scales with the draw size");
+  const ellipse = layout.shapes.find((s) => s.name === "drawing-object:e1")!;
+  strictEqual(ellipse.type, "circle");
+  strictEqual(ellipse.fillcolor, "rgba(0,0,0,0)", "an unfilled shape stays unfilled");
+  const line = layout.shapes.find((s) => s.name === "drawing-object:l1")!;
+  near(line.x0, 82 / 800, "line tail x (the DOM layer's 2px inset)");
+  near(line.y0, 1 - 178 / 600, "a rising line starts at the bottom-left");
+  near(line.x1, 238 / 800, "line head x");
+  near(line.y1, 1 - 62 / 600, "a rising line ends at the top-right");
+  const text = layout.annotations.find((a) => a.name === "drawing-object:t1")!;
+  near(text.x, 0.1, "text x");
+  near(text.y, 0.9, "text y (top of the box)");
+  strictEqual(text.xanchor, "left");
+  strictEqual(text.yanchor, "top");
+  strictEqual(text.showarrow, false);
+  strictEqual(text.text, "Hi &lt;there&gt;", "the text itself is in the export, escaped for Plotly's HTML");
+  near(text.font.size, 7, "text font scales with the draw size");
+  near(text.width, 80, "text wrap width scales with the draw size");
+  const arrow = layout.annotations.find((a) => a.name === "drawing-object:a1")!;
+  strictEqual(arrow.showarrow, true);
+  near(arrow.ax, 82 / 800, "a flipped arrow's tail is top-left");
+  near(arrow.ay, 1 - 62 / 600, "a flipped arrow's tail y");
+  near(arrow.x, 238 / 800, "a flipped arrow's head is bottom-right");
+  near(arrow.y, 1 - 178 / 600, "a flipped arrow's head y");
+  const picture = layout.images.find((i) => i.name === "drawing-object:p1")!;
+  strictEqual(picture.source, "data:image/png;base64,iVBORw0KGgo=");
+  near(picture.x, 0.5, "picture x");
+  near(picture.y, 0.5, "picture y (its top)");
+  near(picture.sizex, 0.25, "picture width as a paper fraction");
+  near(picture.sizey, 0.25, "picture height as a paper fraction");
+  strictEqual(picture.sizing, "stretch", "a picture fills its box, as on screen (object-fill)");
+  // No objects: the layout passes through untouched.
+  strictEqual(withDrawingObjects(base, undefined, { width: 400, height: 300 }), base);
+  strictEqual(withDrawingObjects(base, { objects: [], sheet }, { width: 400, height: 300 }), base);
+  // A graph's sheet is its own size (graphOptions), the objects its own.
+  const node = {
+    id: "g1",
+    type: "graph",
+    name: "G",
+    parentId: "t1",
+    graphOptions: { ...newGraphOptions("individual"), width: 800, height: 600 },
+    drawingObjects: objects,
+  } as unknown as ProjectNode;
+  deepStrictEqual(graphDrawingObjectsExport(node), { objects, sheet });
+  // The figure form: SVG elements at sheet coordinates, scaled/offset
+  // into the composed figure, text escaped, grayscale applied on ask.
+  const svg = drawingObjectsSvg(objects, { scale: 2, offsetX: 10, offsetY: 20, fontFamily: "Arial" });
+  ok(svg.includes('<rect x="170" y="140" width="320" height="240"'), svg);
+  ok(svg.includes("<ellipse"), svg);
+  ok(svg.includes("<line"), svg);
+  ok(svg.includes("<polygon"), "the arrow head is drawn");
+  ok(svg.includes("Hi &lt;there&gt;"), "text is escaped");
+  ok(svg.includes('<image href="data:image/png;base64,iVBORw0KGgo=" x="810" y="620" width="400" height="300"'), svg);
+  const gray = drawingObjectsSvg(objects, { scale: 1, offsetX: 0, offsetY: 0, fontFamily: "Arial", grayscale: true });
+  ok(gray.includes("#4c4c4c"), "grayscale turns the red ink gray");
+  ok(!gray.includes("#ff0000"), "no red survives a grayscale export");
+  // A picture cannot be drawn as vectors: the EPS/PDF converters refuse
+  // it (the PDF callers fall back to raster, EPS surfaces the error) —
+  // never a silent drop. Without the picture they convert.
+  const page = (inner: string) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"><rect x="0" y="0" width="800" height="600" fill="#ffffff"/>${inner}</svg>`;
+  throws(() => svgToEps(page(svg)), VectorExportError);
+  ok(svgToEps(page(drawingObjectsSvg(objects.slice(0, 5), { scale: 1, offsetX: 0, offsetY: 0, fontFamily: "Arial" }))).length > 0);
+  // Text wraps to its box (the DOM layer wraps and clips).
+  deepStrictEqual(wrapDrawingText("one two six", 30, (s) => s.length * 10), ["one", "two", "six"]);
+  deepStrictEqual(wrapDrawingText("three", 30, (s) => s.length * 10), ["thr", "ee"], "a word wider than the box breaks");
+  deepStrictEqual(wrapDrawingText("a\nb", 100, (s) => s.length * 10), ["a", "b"]);
+  // The wiring: every export funnel carries the objects.
+  const graphExport = readFileSync("src/views/graphs/graph-export.ts", "utf8");
+  ok(graphExport.includes("withDrawingObjects("), "the GUI graph export merges the objects into the layout");
+  const graphView = readFileSync("src/views/graphs/graph-view.tsx", "utf8");
+  ok(graphView.includes("graphDrawingObjectsExport(node)"), "the graph view hands its objects to save/copy/office");
+  const figureView = readFileSync("src/views/figures/figure-view.tsx", "utf8");
+  ok(figureView.includes("graphDrawingObjectsExport(graph)"), "exporting a panel carries that graph's objects");
+  const mcpExport = readFileSync("src/store/mcp-export.ts", "utf8");
+  ok(mcpExport.includes("withDrawingObjects("), "the MCP/headless graph export merges the objects");
+  const scriptExport = readFileSync("src/views/graphs/script-graph-export.ts", "utf8");
+  ok(scriptExport.includes("withDrawingObjects("), "the Prism-script graph export merges the objects");
+  const figureExport = readFileSync("src/views/figures/figure-export.ts", "utf8");
+  ok(figureExport.includes("drawDrawingObjects("), "the figure raster draws the figure's objects");
+  ok(figureExport.includes("drawingObjectsSvg("), "the figure SVG carries the figure's objects");
+  const layer = readFileSync("src/components/drawing-objects.tsx", "utf8");
+  ok(!layer.includes("never reach an exported image"), "the layer no longer claims objects never export");
+});
+
 // ── Seq 216 remainder, round 2: real-export proof + transparent EPS + copy as PDF ──
 // (a) The 8-bit TIFF ColorMap is planar by the TIFF spec (all 256 reds,
 // then greens, then blues) — the encoder wrote it interleaved, so a real

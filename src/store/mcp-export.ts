@@ -43,6 +43,7 @@ import {
   type ExportFormat,
 } from "../views/graphs/graph-export";
 import { largestAt, PX_PER_INCH, stamped, svgStamped } from "../lib/image-stamp";
+import { graphDrawingObjectsExport, withDrawingObjects } from "../lib/drawing-object-export";
 import { bmpEncode, decodePng, pdfEncode, renderRasterPdfPage, tiffEncode } from "../lib/raster-export";
 import {
   assemblePdf,
@@ -424,7 +425,10 @@ async function withDrawnGraphImage<T>(
     const Plotly = await loadPlotly();
     await Plotly.react(el, fig.data, { ...fig.layout, ...draw96 }, { displayModeBar: false, scrollZoom: false, doubleClick: false });
     const drawn = el as unknown as { data: unknown[]; layout: object };
-    const layout = transparentBg ? { ...drawn.layout, ...CLEAR } : whiteBg ? { ...drawn.layout, ...WHITE } : drawn.layout;
+    const bgLayout = transparentBg ? { ...drawn.layout, ...CLEAR } : whiteBg ? { ...drawn.layout, ...WHITE } : drawn.layout;
+    // The sheet's drawing objects (seq 418) merge into the export layout,
+    // as in the GUI export, so headless exports carry them too.
+    const layout = withDrawingObjects(bgLayout, graphDrawingObjectsExport(graph), draw96);
     const figure = recolorFigure({ data: vectorTraces(withoutSelection(drawn.data)), layout }, colorMode);
     return { value: await fn(Plotly, figure, draw96, dims), overlays };
   } finally {

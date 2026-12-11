@@ -12,6 +12,7 @@
 // re-checked anyway, as a safety net.
 import { DEFAULT_GRAPH_OPTIONS, type ProjectNode, type Resolution } from "../../store/types";
 import { largestAt, PX_PER_INCH, stamped, svgStamped } from "../../lib/image-stamp";
+import { graphDrawingObjectsExport, withDrawingObjects } from "../../lib/drawing-object-export";
 import { encodeBmp, encodeTiff } from "../../lib/tiff";
 import { decodePng, pdfEncode, renderRasterPdfPage } from "../../lib/raster-export";
 import { renderVectorPdfPage, svgToEps, svgToPdf, VectorExportError, type PdfPageFragment } from "../../lib/vector-export";
@@ -97,7 +98,10 @@ async function withDrawnGraph<T>(
         : layout === "clear"
           ? { ...drawn.layout, ...CLEAR_BG }
           : drawn.layout;
-    const figure = { data: vectorTraces(withoutSelection(drawn.data)), layout: drawnLayout };
+    // The sheet's drawing objects (seq 418) merge into the export layout,
+    // as in the GUI export, so a script export carries them too.
+    const mergedLayout = withDrawingObjects(drawnLayout, graphDrawingObjectsExport(graph), size);
+    const figure = { data: vectorTraces(withoutSelection(drawn.data)), layout: mergedLayout };
     return await fn(Plotly, figure, size);
   } finally {
     void loadPlotly().then((Plotly) => Plotly.purge(el));
