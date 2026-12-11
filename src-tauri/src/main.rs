@@ -3426,6 +3426,7 @@ fn main() {
             flow_store::flow_load_sample,
             flow_store::flow_load_sample_file,
             flow_store::flow_get_column,
+            flow_store::flow_get_base_column,
             flow_store::flow_list_samples,
             flow_store::flow_unload_sample,
             flow_store::flow_sample_stats,
