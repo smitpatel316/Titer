@@ -29,9 +29,15 @@ import {
   mcpSetErrorLogConsent,
 } from "../native";
 import { awaitStartupErrorFlush } from "../lib/error-log";
+import { useLaunchDialog, type LaunchDialogPhase } from "./use-launch-dialog";
 
 export function CrashReportDialog() {
   const [open, setOpen] = React.useState(false);
+  // Presents through the launch dialog queue (seq 693), right after
+  // backup recovery. Pending from mount, so lower-priority dialogs wait
+  // while the startup flush settles (bounded by the queue's timeout).
+  const [queuePhase, setQueuePhase] = React.useState<LaunchDialogPhase>(isNative ? "pending" : "off");
+  const granted = useLaunchDialog("crash-report", queuePhase);
   const [pending, setPending] = React.useState(0);
   const [sharing, setSharing] = React.useState<boolean | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -54,13 +60,18 @@ export function CrashReportDialog() {
         await awaitStartupErrorFlush();
         const [entries, consent] = await Promise.all([mcpErrorLog(), mcpErrorLogConsent()]);
         const unsent = entries.filter((e) => !e.sent).length;
-        if (!cancelled && unsent > 0) {
+        if (cancelled) return;
+        if (unsent > 0) {
           setPending(unsent);
           setSharing(consent);
           setOpen(true);
+          setQueuePhase("ready");
+        } else {
+          setQueuePhase("off");
         }
       } catch {
         // No answer — leave the offer for the next launch.
+        if (!cancelled) setQueuePhase("off");
       }
     })();
     return () => {
@@ -107,11 +118,12 @@ export function CrashReportDialog() {
 
   const dismiss = () => {
     setOpen(false);
+    setQueuePhase("off");
   };
 
   return (
     <Dialog
-      open={open}
+      open={open && granted}
       onClose={dismiss}
       title="Unsent error reports from a previous run"
       description={`Titer found ${pending} unsent error report${pending === 1 ? "" : "s"} from a previous run. Send them to help fix it?`}
@@ -126,7 +138,7 @@ export function CrashReportDialog() {
             Send reports
           </Button>
         ) : (
-          <Button onClick={() => setOpen(false)}>Close</Button>
+          <Button onClick={dismiss}>Close</Button>
         )
       }
     >

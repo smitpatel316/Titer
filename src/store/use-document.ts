@@ -59,6 +59,7 @@ import {
   untitledBackupId,
 } from "../lib/backup";
 import type { SavePromptChoice } from "../components/save-prompt-dialog";
+import { useLaunchDialog, type LaunchDialogPhase } from "../components/use-launch-dialog";
 import * as native from "../native";
 import { loadRecents, MAX_RECENTS, saveRecents, recentKey, type RecentEntry } from "./recents";
 import { defaultSaveFolder } from "../lib/preferences";
@@ -220,8 +221,22 @@ export function useDocument() {
   const openedFile = React.useRef(false);
   const [welcomeOpen, setWelcomeOpen] = React.useState(false);
   const welcomeDecided = React.useRef(false);
-  const openWelcome = () => setWelcomeOpen(true);
-  const closeWelcome = () => setWelcomeOpen(false);
+  // Auto-shows present through the launch dialog queue (seq 693): one at
+  // a time, recovery → crash report → consent → Welcome → guide →
+  // What's New → update. Pending from mount, so a lower-priority dialog
+  // that is ready first (What's New, synchronous) still waits for these
+  // decisions. On-demand opens bypass the queue — the user asked.
+  const [welcomePhase, setWelcomePhase] = React.useState<LaunchDialogPhase>("pending");
+  const [welcomeAuto, setWelcomeAuto] = React.useState(false);
+  const welcomeGranted = useLaunchDialog("welcome", welcomePhase);
+  const openWelcome = () => {
+    setWelcomeAuto(false);
+    setWelcomeOpen(true);
+  };
+  const closeWelcome = () => {
+    setWelcomeOpen(false);
+    setWelcomePhase("off");
+  };
   // The startup guide (seq 454): whether the tour is showing. Closing is
   // always "seen" — finished, skipped or dismissed all mark the record,
   // so the tour never reappears. Opening closes the Welcome dialog first:
@@ -229,13 +244,19 @@ export function useDocument() {
   // over it would hide it.
   const [guideOpen, setGuideOpen] = React.useState(false);
   const guideDecided = React.useRef(false);
+  const [guidePhase, setGuidePhase] = React.useState<LaunchDialogPhase>("pending");
+  const [guideAuto, setGuideAuto] = React.useState(false);
+  const guideGranted = useLaunchDialog("startup-guide", guidePhase);
   const openGuide = () => {
     setWelcomeOpen(false);
+    setWelcomePhase("off");
+    setGuideAuto(false);
     setGuideOpen(true);
   };
   const closeGuide = () => {
     markGuideSeen();
     setGuideOpen(false);
+    setGuidePhase("off");
   };
   // The "Prism File Imported" notice, shown in-app rather than as a native
   // dialog: the native alert's OK button could not dismiss it on macOS
@@ -1987,20 +2008,41 @@ export function useDocument() {
     identity: string;
     entry: native.BackupEntry;
   } | null>(null);
+  // Recovery presents first in the launch dialog queue (seq 693):
+  // pending from mount until the first check settles, so nothing
+  // lower-priority pops over the offer while it is still deciding.
+  const [backupPhase, setBackupPhase] = React.useState<LaunchDialogPhase>(
+    native.isNative ? "pending" : "off",
+  );
+  const backupGranted = useLaunchDialog("backup-recovery", backupPhase);
+  // A check for a later identity settling "no offer" must not dismiss an
+  // offer already queued or showing for an earlier one.
+  const backupRecoveryRef = React.useRef(backupRecovery);
+  React.useEffect(() => {
+    backupRecoveryRef.current = backupRecovery;
+  }, [backupRecovery]);
+  const settleBackupPhaseOff = () => {
+    if (!backupRecoveryRef.current) setBackupPhase("off");
+  };
   const recoveryChecked = React.useRef(new Set<string>());
   React.useEffect(() => {
     if (!native.isNative) return;
     if (!openingSettled) return;
     if (recoveryChecked.current.has(backupId)) return;
     recoveryChecked.current.add(backupId);
+    setBackupPhase("pending");
     void (async () => {
       let entry: native.BackupEntry | null = null;
       try {
         entry = await native.backupStatus(backupId);
       } catch {
+        settleBackupPhaseOff();
         return;
       }
-      if (!entry) return;
+      if (!entry) {
+        settleBackupPhaseOff();
+        return;
+      }
       // The project may have moved on while the check ran: only offer for
       // the identity this window still holds.
       if (backupTargetRef.current.identity !== backupId) return;
@@ -2012,14 +2054,19 @@ export function useDocument() {
         } catch {
           // Ignore: the 4-day prune cleans it up.
         }
+        settleBackupPhaseOff();
         return;
       }
       // The offer is a plain overlay (seq 397), not a top-layer <dialog> —
       // a Welcome dialog open over it would hide it, so the offer closes
       // Welcome first. A file window never auto-shows Welcome, but the
       // 500 ms auto-show can race a slow CLI/MCP opening and leave it open.
+      // Closing Welcome also releases its queue turn, or the offer would
+      // wait behind a dialog that is no longer showing.
       setWelcomeOpen(false);
+      setWelcomePhase("off");
       setBackupRecovery({ identity: backupId, entry });
+      setBackupPhase("ready");
     })();
   }, [backupId, openingSettled]);
 
@@ -2036,6 +2083,7 @@ export function useDocument() {
     if (!found) return;
     if (choice === "restore" && !(await confirmDiscard())) return;
     setBackupRecovery(null);
+    setBackupPhase("off");
     if (choice !== "restore") {
       if (choice === "discard") {
         try {
@@ -3895,7 +3943,11 @@ export function useDocument() {
           !s.filePath &&
           !s.isDirty
         ) {
+          setWelcomeAuto(true);
           setWelcomeOpen(true);
+          setWelcomePhase("ready");
+        } else {
+          setWelcomePhase("off");
         }
       })();
     }, 500);
@@ -3935,7 +3987,11 @@ export function useDocument() {
       const firstWindow = !native.isNative || native.windowLabel() === "project-1";
       const s = latest.current.get();
       if (firstWindow && shouldShowGuide(readGuideSeen()) && !openedFile.current && !s.filePath && !s.isDirty) {
+        setGuideAuto(true);
         setGuideOpen(true);
+        setGuidePhase("ready");
+      } else {
+        setGuidePhase("off");
       }
     };
     timer = setTimeout(decide, 900);
@@ -3961,10 +4017,12 @@ export function useDocument() {
     applyTemplate,
     cloneGraphFrom,
     listRecentGraphs,
-    welcomeOpen,
+    // Presented state: an auto-show renders only on its queue turn
+    // (seq 693); an on-demand open renders immediately.
+    welcomeOpen: welcomeOpen && (!welcomeAuto || welcomeGranted),
     openWelcome,
     closeWelcome,
-    guideOpen,
+    guideOpen: guideOpen && (!guideAuto || guideGranted),
     openGuide,
     closeGuide,
     title,
@@ -4006,7 +4064,7 @@ export function useDocument() {
     resolveConflict,
     offlineNotice,
     resolveOfflineNotice,
-    backupRecovery,
+    backupRecovery: backupGranted ? backupRecovery : null,
     resolveBackupRecovery,
   };
 }

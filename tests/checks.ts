@@ -41184,7 +41184,10 @@ check("Match copies significance brackets; export, dialog, updates and panel car
   const modal = readSource("../src/components/universal-modal.tsx");
   ok(modal.includes("closesOutside>"));
   const updates = readSource("../src/updates.ts");
-  ok(updates.includes("if (isNative && !(await firstLaunchCheck())) return;"));
+  // Seq 693: the daily check's decision moved into an IIFE so the launch
+  // dialog queue declaration is withdrawn on every no-run path; the
+  // first-window-only guard itself is unchanged.
+  ok(updates.includes("if (isNative && !(await firstLaunchCheck())) return false;"));
   ok(updates.includes("readStored(CHECKED_KEY"));
   const native = readSource("../src/native.ts");
   ok(native.includes('export const firstLaunchCheck = () => (isNative ? invoke<boolean>("first_launch_check")'));
@@ -77081,6 +77084,117 @@ check("seq188 battery: APPLICABLE matches the analyses the app offers per table"
       `${alias} must resolve onto shapiro-wilk`,
     );
   }
+});
+
+// ── Launch dialog queue (seq 693) ───────────────────────────────────────
+// Five surfaces auto-showed independently on launch (What's New on mount,
+// feedback consent and crash report async, Welcome at 500 ms, backup
+// recovery at ~1 s, plus the native update prompt) and stacked. The queue
+// sequences presentation one at a time in priority order — recovery,
+// crash report, consent, Welcome, startup guide, What's New, update —
+// while each dialog keeps its own show-conditions. A surface declares
+// "pending" before its async check settles, so a lower-priority dialog
+// that is ready first still waits its turn; a pending declaration that
+// never settles stops blocking after a timeout instead of wedging launch.
+
+check("launch dialog queue (seq 693): priority order, one at a time", async () => {
+  const { LaunchDialogQueue, LAUNCH_DIALOG_PRIORITY } = await import("../src/lib/launch-dialog-queue");
+  deepStrictEqual(
+    [...LAUNCH_DIALOG_PRIORITY],
+    ["backup-recovery", "crash-report", "feedback-consent", "welcome", "startup-guide", "whats-new", "update"],
+    "recovery first, update last",
+  );
+  const q = new LaunchDialogQueue({ schedule: (fn) => fn() });
+  // Every surface declares pending up front, then becomes ready in
+  // reverse priority order (What's New is synchronous, recovery is last).
+  for (const id of LAUNCH_DIALOG_PRIORITY) q.declare(id);
+  for (const id of [...LAUNCH_DIALOG_PRIORITY].reverse()) q.ready(id);
+  const shown: string[] = [];
+  let active = q.activeId();
+  while (active) {
+    shown.push(active);
+    q.release(active);
+    active = q.activeId();
+  }
+  deepStrictEqual(shown, [...LAUNCH_DIALOG_PRIORITY], "presented strictly in priority order, one at a time");
+});
+
+check("launch dialog queue (seq 693): pending higher priority blocks, withdraw unblocks, no preemption", async () => {
+  const { LaunchDialogQueue } = await import("../src/lib/launch-dialog-queue");
+  const q = new LaunchDialogQueue({ schedule: (fn) => fn() });
+  q.declare("feedback-consent");
+  q.ready("whats-new");
+  strictEqual(q.activeId(), null, "What's New waits while consent is still deciding");
+  q.withdraw("feedback-consent");
+  strictEqual(q.activeId(), "whats-new", "consent deciding not to show unblocks What's New");
+  // A higher-priority dialog becoming ready later never yanks the open one.
+  q.ready("backup-recovery");
+  strictEqual(q.activeId(), "whats-new", "recovery queues behind the open dialog instead of preempting it");
+  q.release("whats-new");
+  strictEqual(q.activeId(), "backup-recovery", "recovery is next once What's New closes");
+  q.withdraw("backup-recovery");
+  strictEqual(q.activeId(), null, "withdrawing the active dialog releases the queue");
+});
+
+check("launch dialog queue (seq 693): same-tick declarations win priority; stale pending expires", async () => {
+  const { LaunchDialogQueue } = await import("../src/lib/launch-dialog-queue");
+  // Mount effects run child-first, so What's New can be ready before the
+  // parent hook declares Welcome/guide/recovery pending. Granting is
+  // deferred a microtask so same-commit declarations still order by
+  // priority instead of mount order.
+  const q = new LaunchDialogQueue();
+  q.ready("whats-new");
+  q.declare("feedback-consent");
+  q.ready("feedback-consent");
+  await null;
+  strictEqual(q.activeId(), "feedback-consent", "consent declared in the same tick still goes first");
+  q.release("feedback-consent");
+  await null;
+  strictEqual(q.activeId(), "whats-new");
+
+  // A pending check that never settles (hung IPC, stalled flush) must not
+  // wedge every lower dialog for the whole launch.
+  let now = 0;
+  const timers: (() => void)[] = [];
+  const q2 = new LaunchDialogQueue({
+    schedule: (fn) => fn(),
+    now: () => now,
+    pendingTimeoutMs: 1000,
+    setTimer: (fn) => {
+      timers.push(fn);
+      return timers.length;
+    },
+    clearTimer: () => {},
+  });
+  q2.declare("crash-report");
+  q2.ready("whats-new");
+  strictEqual(q2.activeId(), null, "crash report pending blocks What's New");
+  now = 1001;
+  for (const fn of timers.splice(0)) fn();
+  strictEqual(q2.activeId(), "whats-new", "expired pending stops blocking");
+  // The late surface still gets its turn afterwards, behind the open one.
+  q2.ready("crash-report");
+  strictEqual(q2.activeId(), "whats-new");
+  q2.release("whats-new");
+  strictEqual(q2.activeId(), "crash-report", "late crash report shows after, not never");
+});
+
+check("launch dialog queue (seq 693): every auto-show surface goes through the queue", () => {
+  const whatsNew = readFileSync("src/components/whats-new-dialog.tsx", "utf8");
+  const consent = readFileSync("src/components/feedback-consent-dialog.tsx", "utf8");
+  const crash = readFileSync("src/components/crash-report-dialog.tsx", "utf8");
+  const useDocument = readFileSync("src/store/use-document.ts", "utf8");
+  const updates = readFileSync("src/updates.ts", "utf8");
+  ok(whatsNew.includes('useLaunchDialog("whats-new"'), "What's New auto-show is queued");
+  ok(consent.includes('useLaunchDialog("feedback-consent"'), "feedback consent is queued");
+  ok(crash.includes('useLaunchDialog("crash-report"'), "crash report is queued");
+  ok(useDocument.includes('useLaunchDialog("welcome"'), "Welcome auto-show is queued");
+  ok(useDocument.includes('useLaunchDialog("startup-guide"'), "startup guide auto-show is queued");
+  ok(useDocument.includes('useLaunchDialog("backup-recovery"'), "backup recovery is queued");
+  ok(updates.includes("launchTurn"), "the launch update prompt takes a queue turn");
+  // Consent semantics preserved: no onClose, so Esc still does nothing —
+  // the queue sequences presentation, it never dismisses consent.
+  ok(!consent.includes("onClose"), "consent still has no dismiss path");
 });
 
 let failed = 0;
