@@ -191,9 +191,11 @@ mod tests {
     // session) correctly reports NoGui — so this assertion can only
     // hold on a non-macOS host or a Mac in a GUI session. The probe's
     // discrimination is proven live on the Mac, not here — see the
-    // #677 Mac validation in the release record. Dispatch-branch
-    // CI fix only (2.0.34 tag run: this test failed on macos-latest
-    // while the gate Mac's GUI-session run passed it).
+    // #677 Mac validation in the release record. Standing behaviour on
+    // main (sweep 110: the "dispatch-branch CI fix only" note was
+    // stale once the fix merged): this test failed on macos-latest
+    // in the 2.0.34 tag run while the gate Mac's GUI-session run
+    // passed it, so it runs off macOS only.
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn check_gui_session_is_a_noop_off_macos() {
