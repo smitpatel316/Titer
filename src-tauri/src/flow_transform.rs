@@ -126,6 +126,11 @@ pub fn resolve_transform(kind: &str, params: &serde_json::Value) -> Result<Resol
             ));
         }
     }
+    if kind == TransformKind::Linear && t + a <= 0.0 {
+        return Err(format!(
+            "Transform parameters “T + A” must be positive for linear (got T={t}, A={a})."
+        ));
+    }
     if kind == TransformKind::Log && base <= 1.0 {
         return Err(format!("Transform parameter “base” must be above 1 (got {base})."));
     }
@@ -285,7 +290,7 @@ fn solve_monotonic(forward: &dyn Fn(f64) -> f64, derivative: &dyn Fn(f64) -> f64
 /// One data value → display units.
 pub fn transform_value(t: &ResolvedTransform, x: f64) -> f64 {
     match t.kind {
-        TransformKind::Linear => x / t.t,
+        TransformKind::Linear => (x + t.a) / (t.t + t.a),
         TransformKind::Log => {
             if x <= 0.0 {
                 t.floor

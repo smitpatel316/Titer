@@ -67648,10 +67648,11 @@ check("flow-210-116: Flow Tauri invoke keys are camelCase, matching the Rust com
 
 check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse applied over all events, sparse across measurement types", async () => {
   // Seq 447: compensation is the inverse of the $SPILLOVER/$SPILL/$COMP
-  // matrix, multiplied per event (compensated = S^-1 x observed, column
-  // vector) — the same convention the F0 harness verified numerically
-  // (synth-spill first compensated value 87.60202 vs Python inv(spill)
-  // @ raw = 87.602). Channels outside the fluorochrome list pass through
+  // matrix, multiplied per event (compensated = observed x S^-1, row
+  // vector; rows are source fluorochromes, columns detectors) — the
+  // convention real LSRII data proved in the FlowJo real-data lane
+  // (synth-spill first compensated value 96.33116 vs Python raw @
+  // inv(spill) = 96.331). Channels outside the fluorochrome list pass through
   // unchanged (FCS 3.1 sparse-matrix guidance: height vs area). Pre-fix
   // this fails: no compensation module, no store operations, no tool.
   // The module is loaded dynamically so the failure is this check's, not
@@ -67710,7 +67711,7 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   deepStrictEqual(Array.from(multiData.columns[3]), [10, 20, 30, 40], "multi-type fixture FL1-H raw must be [10, 20, 30, 40]");
 
   // 2. The synth-spill ground truth, re-derived from its own bytes: the
-  //    F0 oracle (first compensated value 87.60202).
+  //    F0 oracle (first compensated value 96.33116).
   const spillBuf = readBytes("synth-spill.fcs");
   const spillKw = keywordsOf(spillBuf);
   strictEqual(
@@ -67737,10 +67738,10 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   closeTo(inv[1][2], -0.02986547, 1e-6, "inverse[1][2]");
   closeTo(inv[2][0], 0.00080176, 1e-6, "inverse[2][0]");
   const compensated = comp.compensateColumns(spillData.columns, spillData.names, fluor, matrix);
-  closeTo(compensated[0][0], 87.60202, 1e-3, "compensated FL1-A event 0");
-  closeTo(compensated[1][0], 189.47533, 1e-3, "compensated FL2-A event 0");
-  closeTo(compensated[2][0], 292.42099, 1e-3, "compensated FL3-A event 0");
-  closeTo(compensated[0][1], 175.20405, 1e-3, "compensated FL1-A event 1");
+  closeTo(compensated[0][0], 96.33116, 1e-3, "compensated FL1-A event 0");
+  closeTo(compensated[1][0], 183.44211, 1e-3, "compensated FL2-A event 0");
+  closeTo(compensated[2][0], 293.53343, 1e-3, "compensated FL3-A event 0");
+  closeTo(compensated[0][1], 192.66232, 1e-3, "compensated FL1-A event 1");
   // The raw columns are untouched: compensation materialises a new copy.
   deepStrictEqual(Array.from(spillData.columns[0]), [100, 200, 300, 400], "compensateColumns must not mutate the raw columns");
 
@@ -67754,8 +67755,8 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   strictEqual(state.source, "file", "compensation state must record the file source");
   deepStrictEqual(state.fluorochromes, fluor);
   const colAfter = await store.getColumn("spill", "FL1-A");
-  closeTo(colAfter![0], 87.60202, 1e-3, "stored FL1-A event 0 after apply");
-  closeTo(colAfter![3], 350.40809, 1e-3, "stored FL1-A event 3 after apply");
+  closeTo(colAfter![0], 96.33116, 1e-3, "stored FL1-A event 0 after apply");
+  closeTo(colAfter![3], 385.32463, 1e-3, "stored FL1-A event 3 after apply");
   const got = await store.getCompensation("spill");
   strictEqual(got?.applied, true, "getCompensation must report the applied state");
   // Re-apply with an edited matrix (identity): values return to raw —
@@ -67783,8 +67784,8 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   deepStrictEqual(Array.from((await store2.getColumn("multi", "FL1-H"))!), [10, 20, 30, 40], "FL1-H must pass through compensation unchanged");
   deepStrictEqual(Array.from((await store2.getColumn("multi", "FSC-A"))!), [1000, 2000, 3000, 4000], "FSC-A must pass through compensation unchanged");
   deepStrictEqual(Array.from((await store2.getColumn("multi", "FSC-H"))!), [100, 200, 300, 400], "FSC-H must pass through compensation unchanged");
-  closeTo((await store2.getColumn("multi", "FL1-A"))![0], 87.60202, 1e-3, "multi-type FL1-A event 0");
-  closeTo((await store2.getColumn("multi", "FL3-A"))![3], 1169.68395, 1e-3, "multi-type FL3-A event 3");
+  closeTo((await store2.getColumn("multi", "FL1-A"))![0], 96.33116, 1e-3, "multi-type FL1-A event 0");
+  closeTo((await store2.getColumn("multi", "FL3-A"))![3], 1174.13370, 1e-3, "multi-type FL3-A event 3");
 
   // 6. Matrix text: the $SPILLOVER flat form and the FlowJo-style CSV
   //    form both parse, and refusals are explicit.
@@ -67817,6 +67818,13 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   throws(() => comp.parseSpilloverKeyword("2,FITC,PE,1,,0,1"), /blank/, "a blank $SPILLOVER value must be refused, not read as 0");
   throws(() => comp.parseSpilloverKeyword("2,FITC,,1,0,0,1"), /blank/, "a blank $SPILLOVER fluorochrome must be refused");
   throws(() => comp.parseSpilloverKeyword("2.5,FITC,PE,1,0,0,1"), /size/, "a non-integer $SPILLOVER size must be refused");
+  // Real-data lane: FlowKit/FlowJo header-comment matrix CSVs carry no
+  // row labels (`# FL1,FL2` + bare numeric rows) — den_comp.csv shape.
+  const headerComment = comp.parseSpilloverCsv("# FITC,PE\n1,0.1\n0.05,1\n");
+  deepStrictEqual(headerComment.fluorochromes, ["FITC", "PE"]);
+  deepStrictEqual(headerComment.matrix, [[1, 0.1], [0.05, 1]]);
+  const bareHeader = comp.parseSpilloverCsv("FITC,PE\n1,0.1\n0.05,1\n");
+  deepStrictEqual(bareHeader.matrix, [[1, 0.1], [0.05, 1]]);
 
   // 7. The Rust mirror: apply/clear/get + Tauri commands + tests.
   const flowStore = readFileSync("src-tauri/src/flow_store.rs", "utf8");
@@ -67825,7 +67833,7 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   ok(flowStore.includes("flow_get_compensation"), "flow_store.rs must expose the flow_get_compensation command");
   ok(flowStore.includes("flow_clear_compensation"), "flow_store.rs must expose the flow_clear_compensation command");
   ok(flowStore.includes("f2a-multi-type.fcs"), "the Rust tests must load the multi-type fixture");
-  ok(flowStore.includes("87.602"), "the Rust tests must assert the 87.60202 oracle value");
+  ok(flowStore.includes("96.331"), "the Rust tests must assert the 96.33116 oracle value");
   const mainRs = readFileSync("src-tauri/src/main.rs", "utf8");
   ok(mainRs.includes("flow_store::flow_apply_compensation"), "main.rs must register flow_apply_compensation");
   ok(mainRs.includes("flow_store::flow_clear_compensation"), "main.rs must register flow_clear_compensation");
@@ -69072,6 +69080,13 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   ok(w0worst <= 1e-12, `logicle W=0 vs arcsinh worst diff ${w0worst}`);
   const logDefault = resolveTransform("logicle", { T: 262144, W: 0.5, M: 4.5, A: 0 });
   ok(Math.abs(applyTransformValue(logDefault, 0) - 0.5 / 4.5) < 1e-9, `logicle(0) must be x1 = (A+W)/(M+A) = ${0.5 / 4.5}`);
+  // Real-data lane: GatingML linear honours A — (x+A)/(T+A), the real
+  // FlowJo Time transform (T=69, A=1.2746832452). Pre-fix x/T put the
+  // Time gate 5,262 events short on the 8-color ICS workspace.
+  const linearA = resolveTransform("linear", { T: 69, A: 1.2746832452 });
+  ok(Math.abs(applyTransformValue(linearA, 34.6) - (34.6 + 1.2746832452) / (69 + 1.2746832452)) < 1e-12, "linear A must offset both numerator and denominator");
+  ok(Math.abs(invertTransformValue(linearA, applyTransformValue(linearA, 34.6)) - 34.6) < 1e-9, "linear A inverse must round-trip");
+  throws(() => resolveTransform("linear", { T: 69, A: -69 }), /T \+ A/, "linear T+A=0 must be refused");
 
   // 4. Inverse round-trip: invert(forward(x)) recovers x (1e-9 relative),
   // for every kind and param set — except log at/below the pile-up
@@ -69321,7 +69336,7 @@ check("flow-117: applyTransform after compensation transforms the compensated co
   );
   await store.applyCompensation("spill117", { fluorochromes: fluor, matrix, source: "file" });
   const comp0 = (await store.getColumn("spill117", "FL1-A"))!;
-  ok(Math.abs(comp0[0] - 87.60202) < 1e-3, `compensated FL1-A event 0 must be 87.60202 (got ${comp0[0]})`);
+  ok(Math.abs(comp0[0] - 96.33116) < 1e-3, `compensated FL1-A event 0 must be 96.33116 (got ${comp0[0]})`);
 
   // 1. Transform AFTER compensation: the readable column must be the
   // log of the COMPENSATED values, and the before stats must describe
@@ -69337,7 +69352,7 @@ check("flow-117: applyTransform after compensation transforms the compensated co
   const stats = await store.sampleStats("spill117");
   ok(Math.abs((stats!.params[0].mean ?? 0) - 0.30423) < 1e-3, `sampleStats must describe the transformed column (got ${stats!.params[0].mean})`);
   // An untransformed fluorochrome still reads its compensated column.
-  ok(Math.abs((await store.getColumn("spill117", "FL2-A"))![0] - 189.47533) < 1e-3, "FL2-A must still read compensated while FL1-A is transformed");
+  ok(Math.abs((await store.getColumn("spill117", "FL2-A"))![0] - 183.44211) < 1e-3, "FL2-A must still read compensated while FL1-A is transformed");
 
   // 2. Re-applying the same transform recomputes from the base — it
   // must NOT compose (log(log(x)) would pile at the floor).
@@ -70284,6 +70299,26 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   ok(built.warnings.some((w) => w.includes("flow-wsp-b") && /statistics/i.test(w)), "sample B must warn that its stats were skipped (non-range gates)");
   ok(built.warnings.some((w) => /hyperlog/i.test(w)), "the hyperlog transform must warn that it has no .wsp form");
   strictEqual(built.sampleIds.length, 2, "two samples must be written");
+  // Real-data lane: real FlowJo trees reuse population names under
+  // different parents (CD107a+ under CD4+ and CD8+). Only duplicate
+  // siblings are ambiguous for boolean path references.
+  const duplicateNames = wsMod.buildFlowWorkspace({
+    samples: [{
+      sample: {
+        sampleId: "dup-names", sourcePath: "dup.fcs", sourceKind: "fcs", name: "dup.fcs",
+        eventCount: 10, parameters: [{ name: "CD4" }, { name: "CD8" }],
+        gating: { populations: [
+          { id: "root", name: "All events", parentId: null },
+          { id: "cd4", name: "CD4+", parentId: "root", predicate: { kind: "range", param: "CD4", min: 1 } },
+          { id: "cd4-child", name: "CD107a+", parentId: "cd4", predicate: { kind: "range", param: "CD4", min: 2 } },
+          { id: "cd8", name: "CD8+", parentId: "root", predicate: { kind: "range", param: "CD8", min: 1 } },
+          { id: "cd8-child", name: "CD107a+", parentId: "cd8", predicate: { kind: "range", param: "CD8", min: 2 } },
+        ] },
+      } as never,
+    }],
+    modDate,
+  });
+  strictEqual((duplicateNames.xml.match(/name="CD107a\+"/g) ?? []).length, 2, "duplicate names under different parents must both be written");
   if (process.env.REGEN_GOLDEN === "1") {
     writeFileSync("tests/testdata/flow-workspace-golden.wsp", xml);
   }

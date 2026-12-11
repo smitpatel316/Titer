@@ -436,12 +436,18 @@ function validateTree(sample: FlowSampleRef): void {
   if (pops.length && roots.length !== 1) {
     throw new Error(`Sample "${sample.sampleId}" must have exactly one root population (found ${roots.length}).`);
   }
-  const names = new Set<string>();
+  // Real FlowJo trees reuse names under different parents (CD107a+ /
+  // IFNg+ / IL2+ / TNFa+ under both CD4+ and CD8+ in the 8-color ICS
+  // workspace). Boolean gates reference operands by full slash path, so
+  // only a duplicate path — same name under the same parent — is
+  // ambiguous and refused.
+  const paths = new Set<string>();
   for (const pop of pops) {
-    if (names.has(pop.name)) {
-      throw new Error(`Sample "${sample.sampleId}" has two populations named "${pop.name}" — population names must be unique (boolean gates reference them by path).`);
+    const path = pop.parentId === null ? pop.name : `${pop.parentId}\0${pop.name}`;
+    if (paths.has(path)) {
+      throw new Error(`Sample "${sample.sampleId}" has two sibling populations named "${pop.name}" — sibling population names must be unique (boolean gates reference them by path).`);
     }
-    names.add(pop.name);
+    paths.add(path);
     if (pop.parentId !== null && !byId.has(pop.parentId)) {
       throw new Error(`Population "${pop.name}" has unknown parent "${pop.parentId}".`);
     }
@@ -555,7 +561,7 @@ function writeSample(
             case "linear":
               el(
                 "transforms:linear",
-                `transforms:minRange="0" transforms:maxRange="${fmt(resolved.T)}"`,
+                `transforms:minRange="${fmt(resolved.A)}" transforms:maxRange="${fmt(resolved.T)}" gain="1"`,
                 depth + 2,
                 () => {
                   el("data-type:parameter", `data-type:name="${escAttr(name)}"`, depth + 3);

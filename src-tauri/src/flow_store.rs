@@ -43,7 +43,8 @@
 //
 // ── Compensation (F2a, seq 447) ──────────────────────────────────────────
 // Compensation is the inverse of the spillover matrix, multiplied per
-// event: compensated = S^-1 x observed (column vector). The raw columns
+// event as a row vector: compensated = observed x S^-1 (FCS/FlowJo
+// rows are source fluorochromes, columns are detectors). The raw columns
 // are never mutated: applying materialises a compensated copy of the
 // fluorochrome columns only, so re-applying with an edited matrix
 // recomputes from raw (never double compensation) and clearing drops the
@@ -907,7 +908,7 @@ fn compensate_fluorochrome_columns(
         for (i, _) in fluorochromes.iter().enumerate() {
             let mut sum = 0.0f64;
             for (j, _) in fluorochromes.iter().enumerate() {
-                sum += inverse[i][j] * columns[raw_index[j]][e] as f64;
+                sum += columns[raw_index[j]][e] as f64 * inverse[j][i];
             }
             out[i][e] = sum as f32;
         }
@@ -1414,13 +1415,13 @@ mod tests {
         assert!(state.applied);
         assert_eq!(state.source, "file");
         assert_eq!(state.fluorochromes, spill_fluorochromes());
-        // The F0 oracle: first compensated value 87.60202.
+        // The F0 oracle: first compensated value 96.33116.
         let inner = store.samples.lock().unwrap();
         let sample = inner.samples.get("spill").unwrap();
-        close(sample.readable_column(0)[0], 87.60202, "compensated FL1-A event 0");
-        close(sample.readable_column(1)[0], 189.47533, "compensated FL2-A event 0");
-        close(sample.readable_column(2)[0], 292.42099, "compensated FL3-A event 0");
-        close(sample.readable_column(0)[3], 350.40809, "compensated FL1-A event 3");
+        close(sample.readable_column(0)[0], 96.33116, "compensated FL1-A event 0");
+        close(sample.readable_column(1)[0], 183.44211, "compensated FL2-A event 0");
+        close(sample.readable_column(2)[0], 293.53343, "compensated FL3-A event 0");
+        close(sample.readable_column(0)[3], 385.32463, "compensated FL1-A event 3");
         // The raw columns are untouched.
         assert_eq!(sample.columns[0], vec![100.0, 200.0, 300.0, 400.0]);
         // The compensated copy is charged on top of the raw columns.
@@ -1482,8 +1483,8 @@ mod tests {
         assert_eq!(sample.readable_column(1), &[100.0, 200.0, 300.0, 400.0], "FSC-H passes through");
         assert_eq!(sample.readable_column(3), &[10.0, 20.0, 30.0, 40.0], "FL1-H passes through");
         assert_eq!(sample.readable_column(0), &[1000.0, 2000.0, 3000.0, 4000.0], "FSC-A passes through");
-        close(sample.readable_column(2)[0], 87.60202, "multi-type FL1-A event 0");
-        close(sample.readable_column(6)[3], 1169.68395, "multi-type FL3-A event 3");
+        close(sample.readable_column(2)[0], 96.33116, "multi-type FL1-A event 0");
+        close(sample.readable_column(6)[3], 1174.13370, "multi-type FL3-A event 3");
     }
 
     #[test]
@@ -1561,7 +1562,7 @@ mod tests {
         assert_eq!(sample.columns[0], vec![100.0, 200.0, 300.0, 400.0]);
         assert_eq!(sample.info.bytes, 4 * 3 * 4 + 4 * 3 * 4 + 4 * 4);
         // An untransformed fluorochrome still reads its compensated column.
-        close(sample.readable_column(1)[0], 189.47533, "FL2-A still compensated");
+        close(sample.readable_column(1)[0], 183.44211, "FL2-A still compensated");
         drop(inner);
         // Re-applying the same transform recomputes from the base — it
         // does not compose (log(log(x)) would pile at the floor).

@@ -41,7 +41,7 @@
 //    applyCompensation(sampleId, { fluorochromes, matrix, source })
 //      (F2a, seq 447) Apply a spillover matrix: the compensated
 //      fluorochrome columns are materialised from the RAW columns
-//      (compensated = S^-1 x observed per event) and become the readable
+//      (compensated = observed x S^-1 per event) and become the readable
 //      columns; every other parameter passes through unchanged. Re-applying
 //      recomputes from raw, never stacks. Returns the compensation state.
 //      Throws when the sample is unknown or the matrix is refused.
