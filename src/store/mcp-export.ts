@@ -1756,6 +1756,11 @@ export function tableToTxt(
 const escapeXml = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+/** Attribute-context escaping: quotes too, so a value placed inside
+ *  `attr="..."` in generated XML cannot break out of the attribute. */
+const escapeXmlAttr = (text: string) =>
+  escapeXml(text).replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+
 /** A spreadsheet column letter: 0 → A, 25 → Z, 26 → AA. */
 export function colLetter(n: number): string {
   let out = "";
@@ -1838,7 +1843,7 @@ export async function tableToXlsx(
   );
   zip.file(
     "xl/workbook.xml",
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${escapeXml(sheet)}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${escapeXmlAttr(sheet)}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
   );
   zip.file(
     "xl/_rels/workbook.xml.rels",
