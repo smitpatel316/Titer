@@ -1067,7 +1067,7 @@ export class TauriAiTransport implements AiChatTransport {
       cancelled: boolean;
       tool_call?: { id: string; name: string; summary: string };
       tool_result?: { id: string; ok: boolean; summary: string };
-      tool_confirm?: { id: string; name: string; summary: string; args: string };
+      tool_confirm?: { id: string; name: string; summary: string; args: string; timeout_secs?: number };
     }>();
     let finished = false;
     channel.onmessage = (chunk) => {

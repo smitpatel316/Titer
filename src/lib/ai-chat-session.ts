@@ -335,8 +335,15 @@ export class AiChatSession {
       if ((message.toolCalls?.length ?? 0) === 0) return message;
       const toolCalls = message.toolCalls!.map((call) =>
         call.status === "done" || call.status === "error"
-          ? call
-          : { ...call, status: "error" as const, resultSummary: call.resultSummary ?? "Stopped" },
+          ? call.confirmDeadlineAt === undefined
+            ? call
+            : { ...call, confirmDeadlineAt: undefined }
+          : {
+              ...call,
+              status: "error" as const,
+              resultSummary: call.resultSummary ?? "Stopped",
+              confirmDeadlineAt: undefined,
+            },
       );
       return { ...message, toolCalls };
     });
@@ -708,16 +715,27 @@ export class AiChatSession {
             this.updateToolCalls((calls) =>
               calls.map((call) =>
                 call.id === event.id
-                  ? { ...call, status: event.ok ? "done" : "error", resultSummary: event.summary }
+                  ? {
+                      ...call,
+                      status: event.ok ? "done" : "error",
+                      resultSummary: event.summary,
+                      confirmDeadlineAt: undefined,
+                    }
                   : call,
               ),
             );
           },
           onToolConfirm: (event) => {
             if (!this.isCurrent(seq, key)) return;
+            // Stamp the backend's answer deadline (seq 691) so the
+            // confirm row can count it down instead of silently
+            // timing out into a "declined" the user never made.
+            const confirmDeadlineAt = Date.now() + (event.timeout_secs ?? 60) * 1000;
             this.updateToolCalls((calls) =>
               calls.map((call) =>
-                call.id === event.id ? { ...call, status: "awaiting-confirmation" } : call,
+                call.id === event.id
+                  ? { ...call, status: "awaiting-confirmation", confirmDeadlineAt }
+                  : call,
               ),
             );
           },

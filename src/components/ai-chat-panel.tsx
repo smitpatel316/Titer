@@ -485,8 +485,13 @@ function ChatThreadList({ chat }: { chat: AiChatContextValue }) {
 // One tool call inside an assistant reply: a compact activity row. While
 // it runs it shows an ellipsis; when it resolves, a ✓ with the one-line
 // outcome (or ✗ + the error). A gated call waits here for the user's
-// [Run] / [Cancel] — one decision per call, no "always allow". The raw
-// tool result never renders; the model summarises it in its reply text.
+// [Run] / [Cancel] — one decision per call, no "always allow" — and
+// counts down the backend's answer deadline (seq 691): unanswered, the
+// call is not run, and the row says so before it happens instead of
+// the model reporting a decline nobody made. The row scrolls itself
+// into view when the decision appears, so it cannot sit unseen below
+// the fold while the clock runs. The raw tool result never renders;
+// the model summarises it in its reply text.
 function ToolCallRow({
   call,
   onConfirm,
@@ -494,10 +499,24 @@ function ToolCallRow({
   call: AiChatToolCall;
   onConfirm: (toolCallId: string, approved: boolean) => void;
 }) {
+  const awaiting = call.status === "awaiting-confirmation";
+  const rowRef = React.useRef<HTMLDivElement>(null);
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    if (!awaiting) return;
+    rowRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(timer);
+  }, [awaiting]);
+  const secondsLeft =
+    awaiting && call.confirmDeadlineAt !== undefined
+      ? Math.max(0, Math.ceil((call.confirmDeadlineAt - now) / 1000))
+      : null;
   const mark =
     call.status === "done" ? "✓" : call.status === "error" ? "✗" : call.status === "awaiting-confirmation" ? "?" : "…";
   return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-md bg-control px-2 py-1.5">
+    <div ref={rowRef} className="flex min-w-0 flex-col gap-1 rounded-md bg-control px-2 py-1.5">
       <p className="min-w-0 text-small text-secondary [overflow-wrap:anywhere]">
         <span aria-hidden="true">{mark} </span>
         {call.summary}
@@ -505,14 +524,19 @@ function ToolCallRow({
           ? ` — ${call.resultSummary}`
           : ""}
       </p>
-      {call.status === "awaiting-confirmation" && (
-        <div className="flex items-center gap-2">
+      {awaiting && (
+        <div className="flex flex-wrap items-center gap-2">
           <Button size="small" variant="accent" onClick={() => onConfirm(call.id, true)}>
             Run
           </Button>
           <Button size="small" variant="ghost" onClick={() => onConfirm(call.id, false)}>
             Cancel
           </Button>
+          {secondsLeft !== null && (
+            <span className="text-small text-secondary">
+              No answer in {secondsLeft}s — then it won't run.
+            </span>
+          )}
         </div>
       )}
     </div>
