@@ -28,11 +28,17 @@ import {
 } from "../lib/whats-new";
 import { onWhatsNewRequest } from "../lib/feedback-ui";
 import { openLink } from "../native";
+import { useLaunchDialog, type LaunchDialogPhase } from "./use-launch-dialog";
 
 export function WhatsNewDialog() {
   const [open, setOpen] = React.useState(false);
   // Whether this open was the auto-show (true) or Help ▸ What's New (false).
   const [autoOpened, setAutoOpened] = React.useState(false);
+  // The auto-show presents through the launch dialog queue (seq 693):
+  // recovery, consent, and Welcome/guide go first. An on-demand open
+  // bypasses the queue — the user asked to see it.
+  const [queuePhase, setQueuePhase] = React.useState<LaunchDialogPhase>("pending");
+  const granted = useLaunchDialog("whats-new", queuePhase);
 
   React.useEffect(
     () =>
@@ -47,10 +53,13 @@ export function WhatsNewDialog() {
   // version whose news was last shown.
   React.useEffect(() => {
     const seen = readWhatsNewSeen();
-    if (!shouldShowWhatsNew(seen)) return;
-    if (visibleWhatsNewEntries(seen).length === 0) return;
+    if (!shouldShowWhatsNew(seen) || visibleWhatsNewEntries(seen).length === 0) {
+      setQueuePhase("off");
+      return;
+    }
     setAutoOpened(true);
     setOpen(true);
+    setQueuePhase("ready");
   }, []);
 
   // While an auto-shown dialog is open, re-check: another window may
@@ -58,7 +67,10 @@ export function WhatsNewDialog() {
   React.useEffect(() => {
     if (!open || !autoOpened) return;
     const timer = setInterval(() => {
-      if (!shouldShowWhatsNew(readWhatsNewSeen())) setOpen(false);
+      if (!shouldShowWhatsNew(readWhatsNewSeen())) {
+        setOpen(false);
+        setQueuePhase("off");
+      }
     }, 2000);
     return () => clearInterval(timer);
   }, [open, autoOpened]);
@@ -68,6 +80,7 @@ export function WhatsNewDialog() {
     // manual open after a downgrade must not move it down.
     markWhatsNewSeen();
     setOpen(false);
+    setQueuePhase("off");
   };
 
   // The entries for this open, recomputed each time it opens: the
@@ -82,7 +95,7 @@ export function WhatsNewDialog() {
 
   return (
     <Dialog
-      open={open}
+      open={open && (!autoOpened || granted)}
       onClose={close}
       onReturn={close}
       dismissLabel="OK"

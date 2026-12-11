@@ -14,9 +14,15 @@ import * as React from "react";
 import { Dialog } from "../ui/dialog";
 import { Button, Checkbox } from "../ui/controls";
 import { isNative, mcpFeedbackConsent, mcpSetErrorLogConsent, mcpSetFeedbackConsent } from "../native";
+import { useLaunchDialog, type LaunchDialogPhase } from "./use-launch-dialog";
 
 export function FeedbackConsentDialog() {
   const [open, setOpen] = React.useState(false);
+  // Presents through the launch dialog queue (seq 693), after recovery
+  // and before Welcome/guide and What's New. The queue only sequences
+  // presentation: there is still no dismiss path — the user chooses.
+  const [queuePhase, setQueuePhase] = React.useState<LaunchDialogPhase>(isNative ? "pending" : "off");
+  const granted = useLaunchDialog("feedback-consent", queuePhase);
   const [busy, setBusy] = React.useState(false);
   // Anonymous error reports (seq 452): offered here alongside feedback
   // sharing, same default-off model, separate record — sharing feedback
@@ -29,9 +35,16 @@ export function FeedbackConsentDialog() {
     let cancelled = false;
     void (async () => {
       try {
-        if ((await mcpFeedbackConsent()) === null && !cancelled) setOpen(true);
+        if ((await mcpFeedbackConsent()) === null) {
+          if (cancelled) return;
+          setOpen(true);
+          setQueuePhase("ready");
+        } else if (!cancelled) {
+          setQueuePhase("off");
+        }
       } catch {
         // No record readable — leave the prompt for the next launch.
+        if (!cancelled) setQueuePhase("off");
       }
     })();
     return () => {
@@ -46,7 +59,10 @@ export function FeedbackConsentDialog() {
     const timer = setInterval(() => {
       void (async () => {
         try {
-          if ((await mcpFeedbackConsent()) !== null && !cancelled) setOpen(false);
+          if ((await mcpFeedbackConsent()) !== null && !cancelled) {
+            setOpen(false);
+            setQueuePhase("off");
+          }
         } catch {
           // Keep asking.
         }
@@ -77,12 +93,13 @@ export function FeedbackConsentDialog() {
     } finally {
       setBusy(false);
       setOpen(false);
+      setQueuePhase("off");
     }
   };
 
   return (
     <Dialog
-      open={open}
+      open={open && granted}
       title="Help improve Titer?"
       description="When your AI reports a missing feature or a bug, Titer can send that report to us so we can fix it."
       start={
