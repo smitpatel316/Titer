@@ -93,6 +93,34 @@ import { installPaneFocusCycling } from "../lib/pane-focus";
 import { StatusBar } from "./status-bar";
 const TerminalPanel = React.lazy(() => import("./terminal-panel").then((m) => ({ default: m.TerminalPanel })));
 
+// The selector kinds whose dialogs are lazy-loaded below (track 12), plus the
+// two lazy dialogs opened outside the selector ("regen-graphs", "welcome").
+// A dialog's chunk loads on its first open, not at startup — but once opened
+// it stays mounted (returning null, or a Dialog with open={false}, while
+// closed, as before track 12) so its internal state — an unsaved script,
+// sample-size inputs, simulate parameters, a marketplace query, cloud
+// credential drafts — survives close/reopen. Dialogs that deliberately reset
+// on open do so in their own [open] effects, which still fire on reopen.
+const LAZY_DIALOG_KINDS = new Set([
+  "analysis-params",
+  "edit-analysis-params",
+  "re-analysis",
+  "wand",
+  "simulate-data",
+  "sample-size-power",
+  "test-advisor",
+  "script",
+  "converter",
+  "export-all-graphs",
+  "export-table-data",
+  "ai-connections",
+  "marketplace",
+  "plugin-panel",
+  "preferences",
+  "remote-picker",
+  "cloud-settings",
+]);
+
 // The traffic lights sit at x 20–80, centered in the 52 px toolbars (`trafficLightPosition`
 // in tauri.conf.json). With the sidebar hidden, its button follows them (or starts the
 // toolbar in full screen, where they're gone), and toolbars start after it.
@@ -223,6 +251,28 @@ export function AppShell() {
           return { value: id, label: entry ? `${entry.section} — ${entry.label}` : (nodes[id]?.name ?? id) };
         })
       : [];
+  // Mount-once-then-keep-mounted for the lazy dialogs (see LAZY_DIALOG_KINDS):
+  // record each kind as it first opens; `keepMounted` then holds the dialog
+  // in the tree after it closes. The `active` argument covers the first open,
+  // before the effect records it, so the chunk still loads only on demand.
+  const selectorKind = selector?.kind;
+  const regenDialogOpen = documentActions.regenDialogOpen;
+  const welcomeOpen = documentActions.welcomeOpen;
+  const [everOpenedDialogs, setEverOpenedDialogs] = React.useState<ReadonlySet<string>>(() => new Set());
+  React.useEffect(() => {
+    const active = [
+      selectorKind && LAZY_DIALOG_KINDS.has(selectorKind) ? selectorKind : undefined,
+      regenDialogOpen ? "regen-graphs" : undefined,
+      welcomeOpen ? "welcome" : undefined,
+    ].filter((kind): kind is string => kind !== undefined);
+    if (active.length === 0) return;
+    setEverOpenedDialogs((current) => {
+      const missing = active.filter((kind) => !current.has(kind));
+      return missing.length > 0 ? new Set([...current, ...missing]) : current;
+    });
+  }, [selectorKind, regenDialogOpen, welcomeOpen]);
+  const keepMounted = (active: boolean, ...kinds: string[]) =>
+    active || kinds.some((kind) => everOpenedDialogs.has(kind));
 
   return (
     <SearchProvider>
@@ -386,13 +436,17 @@ export function AppShell() {
       />
 
       <React.Suspense fallback={null}>
-        {(selector?.kind === "analysis-params" || selector?.kind === "edit-analysis-params") && <AnalysisWizard />}
-        {selector?.kind === "re-analysis" && <ReanalysisDialog />}
-        {selector?.kind === "wand" && <WandDialog />}
-        {selector?.kind === "simulate-data" && <SimulateDataDialog />}
-        {selector?.kind === "sample-size-power" && <SampleSizePowerDialog />}
-        {selector?.kind === "test-advisor" && <TestAdvisorDialog />}
-        {selector?.kind === "script" && (
+        {keepMounted(
+          selector?.kind === "analysis-params" || selector?.kind === "edit-analysis-params",
+          "analysis-params",
+          "edit-analysis-params",
+        ) && <AnalysisWizard />}
+        {keepMounted(selector?.kind === "re-analysis", "re-analysis") && <ReanalysisDialog />}
+        {keepMounted(selector?.kind === "wand", "wand") && <WandDialog />}
+        {keepMounted(selector?.kind === "simulate-data", "simulate-data") && <SimulateDataDialog />}
+        {keepMounted(selector?.kind === "sample-size-power", "sample-size-power") && <SampleSizePowerDialog />}
+        {keepMounted(selector?.kind === "test-advisor", "test-advisor") && <TestAdvisorDialog />}
+        {keepMounted(selector?.kind === "script", "script") && (
           <ScriptDialog onSave={() => void documentActions.save()} onSaveAs={(path) => documentActions.saveToPath(path)} />
         )}
       </React.Suspense>
@@ -552,22 +606,22 @@ export function AppShell() {
       />
 
       <React.Suspense fallback={null}>
-        {documentActions.regenDialogOpen && (
+        {keepMounted(regenDialogOpen, "regen-graphs") && (
           <RegenerateGraphsDialog
-            open
+            open={regenDialogOpen}
             onCancel={documentActions.dismissRegenDialog}
             onDone={documentActions.consumeRegenPlans}
           />
         )}
-        {selector?.kind === "converter" && (
+        {keepMounted(selector?.kind === "converter", "converter") && (
           <ConverterDialog onOpenRegenerate={() => documentActions.openRegenDialog()} />
         )}
-        {selector?.kind === "export-all-graphs" && <ExportAllDialog />}
-        {selector?.kind === "export-table-data" && <TableDataExportDialog />}
-        {selector?.kind === "ai-connections" && <AiConnectionsDialog />}
-        {selector?.kind === "marketplace" && <MarketplaceDialog />}
-        {selector?.kind === "plugin-panel" && <PluginPanelDialog />}
-        {selector?.kind === "preferences" && <PreferencesDialog />}
+        {keepMounted(selector?.kind === "export-all-graphs", "export-all-graphs") && <ExportAllDialog />}
+        {keepMounted(selector?.kind === "export-table-data", "export-table-data") && <TableDataExportDialog />}
+        {keepMounted(selector?.kind === "ai-connections", "ai-connections") && <AiConnectionsDialog />}
+        {keepMounted(selector?.kind === "marketplace", "marketplace") && <MarketplaceDialog />}
+        {keepMounted(selector?.kind === "plugin-panel", "plugin-panel") && <PluginPanelDialog />}
+        {keepMounted(selector?.kind === "preferences", "preferences") && <PreferencesDialog />}
       </React.Suspense>
 
       <FeedbackConsentDialog />
@@ -603,9 +657,9 @@ export function AppShell() {
           Welcome… opens it on demand. A shared template (seq 167 remainder, M6)
           opens as a new untitled project, like any .pzt. */}
       <React.Suspense fallback={null}>
-        {documentActions.welcomeOpen && (
+        {keepMounted(welcomeOpen, "welcome") && (
           <WelcomeDialog
-            open
+            open={welcomeOpen}
             onClose={documentActions.closeWelcome}
             onApplyTemplate={(templateId) => documentActions.applyTemplate(templateId)}
             recents={documentActions.recents}
@@ -657,10 +711,12 @@ export function AppShell() {
       />
 
       <React.Suspense fallback={null}>
-        {selector?.kind === "remote-picker" && (
+        {keepMounted(selector?.kind === "remote-picker", "remote-picker") && (
           <RemotePickerDialog onPick={(handle) => documentActions.openRemoteHandle(handle)} onClose={closeSelector} />
         )}
-        {selector?.kind === "cloud-settings" && <CloudSettingsDialog onClose={closeSelector} />}
+        {keepMounted(selector?.kind === "cloud-settings", "cloud-settings") && (
+          <CloudSettingsDialog onClose={closeSelector} />
+        )}
       </React.Suspense>
 
       {/* Offline: the open document stays editable from its cache copy — a
