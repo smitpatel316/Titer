@@ -907,6 +907,7 @@ mod tests {
     /// value so each test gets the upstream reply it needs:
     /// - "plane-500" -> 500 `{"detail":"boom"}`
     /// - anything else -> 201 with a sentinel issue id.
+    ///
     /// The mock asserts the request actually carries `X-API-Key`, the
     /// gzip encoding header, the trailing slash, the `[feedback] ` title
     /// prefix, the Backlog state, priority none, and — for the escaped
@@ -1118,7 +1119,7 @@ mod tests {
             body["issue_url"]
                 .as_str()
                 .unwrap()
-                .ends_with(&format!("/issues/ISSUE-ID-SENTINEL-8d2f")),
+                .ends_with("/issues/ISSUE-ID-SENTINEL-8d2f"),
             "issue_url must point at the created issue: {}",
             body["issue_url"]
         );
@@ -1422,7 +1423,7 @@ mod tests {
             inner.per_ip.len()
         );
         assert!(
-            inner.per_ip.get(&test_ip(0)).is_none(),
+            !inner.per_ip.contains_key(&test_ip(0)),
             "idle buckets must be evicted"
         );
     }

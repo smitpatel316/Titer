@@ -271,6 +271,8 @@ test("AI Chat can select and send to a paid OpenRouter text model", async ({ pag
 // status bar. The AppShell fixture reproduces the app's height chain
 // (row + status bar, main with TabBar + save strip + WithInspector).
 test("AI Chat composer stays visible and the panel stays docked after a long reply", async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on("pageerror", (err) => pageErrors.push(err.message));
   await page.setViewportSize({ width: 1120, height: 720 });
   await page.goto("/tests/ui/ai-chat-appshell.html?reply=long&restore=consent");
   // The region, not getByLabel: the panel header's "Hide AI Chat" button
@@ -303,4 +305,5 @@ test("AI Chat composer stays visible and the panel stays docked after a long rep
   expect(asideBox).not.toBeNull();
   expect(Math.abs(sheetBox!.x + sheetBox!.width - asideBox!.x)).toBeLessThanOrEqual(1);
   expect(asideBox!.y + asideBox!.height).toBeLessThanOrEqual(statusBox!.y);
+  expect(pageErrors).toEqual([]);
 });

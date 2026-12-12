@@ -1,10 +1,13 @@
 import { expect, test } from "@playwright/test";
 
 test("AI Connections waits for sharing settings and reports partial delivery", async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on("pageerror", (err) => pageErrors.push(err.message));
   await page.addInitScript(() => {
     let resolveConsent: (sharing: boolean) => void;
     const consent = new Promise<boolean>((resolve) => { resolveConsent = resolve; });
     window.addEventListener("audit-sharing-loaded", () => resolveConsent(true));
+    let nextCallbackId = 1;
     Object.defineProperty(window, "__TAURI_INTERNALS__", {
       value: {
         invoke: async (command: string) => {
@@ -21,6 +24,11 @@ test("AI Connections waits for sharing settings and reports partial delivery", a
             case "mcp_flush_error_log": return { sharing: "enabled", flushed: 3, sent: 1, duplicates: 0, failed: 2 };
             default: return null;
           }
+        },
+        transformCallback: () => nextCallbackId++,
+        metadata: {
+          currentWindow: { label: "main" },
+          currentWebview: { label: "main", windowLabel: "main" },
         },
       },
     });
@@ -42,6 +50,7 @@ test("AI Connections waits for sharing settings and reports partial delivery", a
   await expect(reports).toBeChecked();
   await dialog.getByRole("button", { name: "Send unsent reports" }).click();
   await expect(dialog.getByText("Sent 1 report. 2 couldn’t be sent. Try again.")).toBeVisible();
+  expect(pageErrors).toEqual([]);
 });
 
 test.beforeEach(async ({ page }) => {

@@ -1579,7 +1579,7 @@ mod tests {
             .apply_transform("spill", "FL1-A", &log_spec("FL1-A"))
             .expect("transform applies");
         assert_eq!(events, 4);
-        assert!((before.mean.unwrap() - 240.82789).abs() < 1e-3, "before must be the compensated mean: {:?}", before.mean);
+        assert!((before.mean.unwrap() - 240.8279).abs() < 1e-3, "before must be the compensated mean: {:?}", before.mean);
         assert!((after.mean.unwrap() - 0.31340).abs() < 1e-3, "after must be the log mean: {:?}", after.mean);
         let inner = store.samples.lock().unwrap();
         let sample = inner.samples.get("spill").unwrap();

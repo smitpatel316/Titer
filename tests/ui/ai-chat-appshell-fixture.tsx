@@ -11,7 +11,7 @@ import { LayoutProvider, useLayout } from "../../src/store/use-layout";
 import { AiChatProvider } from "../../src/store/use-ai-chat";
 import { ProjectProvider, useProjectStore } from "../../src/store/use-project-store";
 import type { ProjectNode } from "../../src/store/types";
-import { MockAiTransport } from "./ai-chat-fixture";
+import { MockAiTransport } from "./mock-ai-transport";
 import "../../src/styles.css";
 
 const transport = new MockAiTransport();

@@ -135,8 +135,8 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     );
     const release = readFileSync(".github/workflows/release.yml", "utf8");
     ok(
-      release.includes("cargo clippy --locked --manifest-path src-tauri/Cargo.toml -- -D warnings"),
-      "release.yml must enforce cargo clippy -- -D warnings on src-tauri",
+      release.includes("cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings"),
+      "release.yml must enforce cargo clippy --all-targets -- -D warnings on src-tauri",
     );
   });
 
@@ -388,5 +388,19 @@ export function registerTrackChecks(check: CheckRegistrar): void {
         `app-shell.tsx must lazy-load ${mod}`,
       );
     }
+  });
+
+  check("track 13: Rust --all-targets clippy gate is enforced and Playwright fixtures avoid duplicate roots or missing Tauri callbacks", () => {
+    ok(existsSync("tests/ui/mock-ai-transport.ts"), "pure MockAiTransport fixture module must exist");
+    const appShellFixture = readFileSync("tests/ui/ai-chat-appshell-fixture.tsx", "utf8");
+    ok(
+      appShellFixture.includes('./mock-ai-transport"') && !appShellFixture.includes('./ai-chat-fixture"'),
+      "ai-chat-appshell-fixture.tsx must import MockAiTransport from ./mock-ai-transport without mounting ai-chat-fixture's createRoot",
+    );
+    const projectDialogsSpec = readFileSync("tests/ui/project-dialogs.spec.ts", "utf8");
+    ok(
+      projectDialogsSpec.includes("transformCallback") && projectDialogsSpec.includes("metadata"),
+      "project-dialogs.spec.ts Tauri mock must provide transformCallback and metadata",
+    );
   });
 }

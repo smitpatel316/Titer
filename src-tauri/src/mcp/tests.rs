@@ -1529,7 +1529,7 @@ async fn mcp_post(
         .contains("text/event-stream");
     let text = resp.text().await.expect("mcp body");
     if is_sse {
-        let data = text.lines().filter_map(|l| l.strip_prefix("data: ")).last().expect("sse data line");
+        let data = text.lines().filter_map(|l| l.strip_prefix("data: ")).next_back().expect("sse data line");
         (serde_json::from_str(data).expect("sse json"), new_session)
     } else {
         (serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text })), new_session)
@@ -1612,12 +1612,8 @@ async fn mcp_smoke_job_plumbing_over_http() {
         103,
         "seven read tools + five read-more tools + three discovery tools + seven project tools + four tab tools + twelve table tools + fifteen analysis tools (incl. three job tools) + twenty-three graph/figure/info-sheet/drawing/layout tools + seven export tools + nine cloud tools + two destructive tools + nine flow tools: {names:?}"
     );
-    for name in ["titer_list_backups"] {
-        assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
-    }
-    for name in ["titer_repoint_analysis"] {
-        assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
-    }
+    assert!(names.contains(&"titer_list_backups"), "titer_list_backups missing from tools/list: {names:?}");
+    assert!(names.contains(&"titer_repoint_analysis"), "titer_repoint_analysis missing from tools/list: {names:?}");
     for name in ["titer_read_job", "titer_list_jobs", "titer_cancel_job"] {
         assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
     }
@@ -1727,9 +1723,7 @@ async fn mcp_smoke_job_plumbing_over_http() {
     ] {
         assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
     }
-    for name in ["titer_export_graph"] {
-        assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
-    }
+    assert!(names.contains(&"titer_export_graph"), "titer_export_graph missing from tools/list: {names:?}");
     for name in [
         "titer_export_figure",
         "titer_export_office",
@@ -3725,11 +3719,14 @@ fn dead_port() -> u16 {
     port
 }
 
+type RecordedPosts = Arc<Mutex<Vec<(String, String)>>>;
+type StallingGate = Arc<(Mutex<bool>, std::sync::Condvar)>;
+
 /// Starts a mock feedback server on an ephemeral loopback port, in a
 /// detached thread: every request gets the same status + JSON payload.
 /// Returns the full endpoint URL (base + `/api/v1/feedback`) and the
 /// requests it saw (`(method path, body)`).
-fn start_mock_feedback_server(status: u16, payload: &str) -> (String, Arc<Mutex<Vec<(String, String)>>>) {
+fn start_mock_feedback_server(status: u16, payload: &str) -> (String, RecordedPosts) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("mock feedback bind");
     let port = listener.local_addr().expect("mock feedback addr").port();
     let seen: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
@@ -4069,11 +4066,7 @@ async fn error_report_flush_keeps_failed_entries_unsent() {
 /// request never blocks the second. Returns the endpoint URL, the
 /// requests seen, and the gate: set the flag and notify to let the
 /// first request complete.
-fn start_stalling_mock_feedback_server() -> (
-    String,
-    Arc<Mutex<Vec<(String, String)>>>,
-    Arc<(Mutex<bool>, std::sync::Condvar)>,
-) {
+fn start_stalling_mock_feedback_server() -> (String, RecordedPosts, StallingGate) {
     use std::sync::atomic::{AtomicBool, Ordering};
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("stalling mock bind");
     let port = listener.local_addr().expect("stalling mock addr").port();

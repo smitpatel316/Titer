@@ -116,9 +116,12 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 
 ---
 
-## Track 13 — Rust `--all-targets` Zero-Warning Clippy & Zero-Error Playwright Hygiene *(Planned)*
+## Track 13 — Rust `--all-targets` Zero-Warning Clippy & Zero-Error Playwright Hygiene *(Completed)*
 
-- Resolve all 10 remaining Clippy warnings on Rust test targets (`--all-targets -- -D warnings`) and fix Playwright fixture `__TAURI_INTERNALS__` ordering / duplicate `createRoot` mount warnings with a `pageerror` guard.
+- **Delivered:**
+  - Eliminated all Rust test-target Clippy warnings across `src-tauri` (`cloud_box.rs`, `flow.rs`, `flow_store.rs`, `mcp/tests.rs`, `cli.rs`), `broker/src/lib.rs`, and `feedback-server/src/lib.rs`, passing `cargo clippy --all-targets -- -D warnings` with 0 warnings on all 3 crates, and upgraded `.github/workflows/release.yml` to enforce `--all-targets -- -D warnings`.
+  - Extracted pure `MockAiTransport` into `tests/ui/mock-ai-transport.ts` (eliminating duplicate `createRoot` / `removeChild` errors in `ai-chat-appshell-fixture.tsx`), added `transformCallback` + `metadata` to `tests/ui/project-dialogs.spec.ts`, and asserted zero `pageerror` exceptions.
+  - Added Track 13 verification pins in `tests/checks/tracks.ts`.
 
 ---
 

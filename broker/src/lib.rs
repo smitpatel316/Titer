@@ -540,6 +540,7 @@ mod tests {
     /// - "bad-code" / "bad-refresh" -> 400 `{"error":"invalid_grant"}`
     /// - "server-error"            -> 500 `{"error":"server_error"}`
     /// - anything else             -> 200 with sentinel tokens
+    ///
     /// The mock also serves the revoke endpoint (`POST /oauth2/revoke`,
     /// same secret check): "bad-token" -> 400 `{"error":"invalid_request"}`,
     /// "server-error" -> 500, anything else -> 200 with an empty body,

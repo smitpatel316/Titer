@@ -1816,7 +1816,7 @@ mod tests {
         // 100_000_003, which formats to 9 characters — the old
         // copy_from_slice panicked.
         let mut gap = b"99999999".to_vec();
-        gap.extend(std::iter::repeat(b' ').take(34));
+        gap.extend(std::iter::repeat_n(b' ', 34));
         let mut pairs = bug123_pairs();
         pairs.push(("$BYTEORD".to_string(), "1,2".to_string()));
         let bytes = synth_fcs(pairs, &gap, &[0, 0], None);

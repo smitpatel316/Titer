@@ -1169,11 +1169,13 @@ mod broker_tests {
         port
     }
 
+    type RecordedRequests = Arc<Mutex<Vec<(String, String)>>>;
+
     /// Starts a mock broker on an ephemeral loopback port, in a detached
     /// thread, and returns its base URL plus the requests it saw
     /// (`(method path, body)`). This mocks the BROKER, never Box: no real
     /// account, no real secret, no network beyond loopback.
-    fn start_mock_broker(behavior: MockBrokerBehavior) -> (String, Arc<Mutex<Vec<(String, String)>>>) {
+    fn start_mock_broker(behavior: MockBrokerBehavior) -> (String, RecordedRequests) {
         let listener = TcpListener::bind(("127.0.0.1", 0)).expect("mock broker bind");
         let port = listener.local_addr().expect("mock broker addr").port();
         let seen: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));

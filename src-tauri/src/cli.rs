@@ -972,8 +972,10 @@ mod tests {
             .join(name)
     }
 
+    type TestTable<'a> = (&'a str, &'a [&'a str], &'a [&'a [&'a str]]);
+
     /// A minimal project file with the given tables: (name, columns, rows).
-    fn write_project(dir: &Path, file: &str, tables: &[(&str, &[&str], &[&[&str]])]) -> PathBuf {
+    fn write_project(dir: &Path, file: &str, tables: &[TestTable<'_>]) -> PathBuf {
         let mut nodes = serde_json::Map::new();
         for (i, (name, columns, rows)) in tables.iter().enumerate() {
             let rows_json: Vec<serde_json::Value> = rows
