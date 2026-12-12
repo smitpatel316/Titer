@@ -230,6 +230,16 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
     const ver = pkg.version;
     strictEqual(ver, "2.0.37", "package.json must be bumped to 2.0.37");
+    const lock = JSON.parse(readFileSync("package-lock.json", "utf8")) as {
+      version: string;
+      packages: { "": { version: string } };
+    };
+    strictEqual(lock.version, ver, "package-lock.json version must match package.json version");
+    strictEqual(
+      lock.packages[""]?.version,
+      ver,
+      "package-lock.json root package version must match package.json version",
+    );
     const cargoToml = readFileSync("src-tauri/Cargo.toml", "utf8");
     ok(cargoToml.includes(`version = "${ver}"`), "Cargo.toml must match package.json version");
     const cff = readFileSync("CITATION.cff", "utf8");
