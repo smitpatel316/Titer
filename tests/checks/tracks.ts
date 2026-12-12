@@ -7,12 +7,18 @@ import {
   inferGuidanceFromTable,
   parseGuidanceAnswers,
   pruneGuidanceAnswers,
+  recommendTests,
   visibleGuidanceQuestions,
+  type GuidanceAnswers,
 } from "../../src/lib/guidance";
 import { WHAT_S_NEW } from "../../src/lib/whats-new";
 import { executeRecommendTests } from "../../src/store/mcp-dispatch-project";
 import type { JobDeps } from "../../src/store/mcp-dispatch-types";
-import { pickerValueForAnalysis, tableTypesSupportingAnalysis } from "../../src/views/analyses";
+import {
+  analysisTypesOfferedForTable,
+  pickerValueForAnalysis,
+  tableTypesSupportingAnalysis,
+} from "../../src/views/analyses";
 import { readRustMainSource, readRustMcpSource } from "../rust-source";
 import type { CheckRegistrar } from "./types";
 
@@ -53,6 +59,41 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       visibleGuidanceQuestions({ goal: "predict", outcome: "categorical", binaryOutcome: false }).map((q) => q.id),
       ["goal", "outcome", "binaryOutcome"],
     );
+    // Predictors appear only once the outcome is known to be yes/no —
+    // while binaryOutcome is unanswered there is no model yet, so the
+    // flow must not present predictors as settled.
+    deepStrictEqual(
+      visibleGuidanceQuestions({ goal: "predict", outcome: "categorical" }).map((q) => q.id),
+      ["goal", "outcome", "binaryOutcome"],
+      "predict + categorical, binaryOutcome unanswered: no predictors question yet",
+    );
+    deepStrictEqual(
+      visibleGuidanceQuestions({ goal: "predict", outcome: "categorical", binaryOutcome: true }).map((q) => q.id),
+      ["goal", "outcome", "binaryOutcome", "predictors"],
+      "predict + categorical + yes/no: predictors question appears",
+    );
+    deepStrictEqual(
+      visibleGuidanceQuestions({ goal: "compare", outcome: "count", groups: 2 }).map((q) => q.id),
+      ["goal", "outcome", "groups"],
+      "compare + count asks only the groups question",
+    );
+    // A nested design (inferred from a Nested table) stays selectable so
+    // it survives pruning, and hides the distribution question.
+    const nestedQuestions = visibleGuidanceQuestions({
+      goal: "compare",
+      outcome: "continuous",
+      groups: 2,
+      design: "nested",
+    });
+    deepStrictEqual(
+      nestedQuestions.map((q) => q.id),
+      ["goal", "outcome", "groups", "methodComparison", "design"],
+      "nested design: no distribution question",
+    );
+    ok(
+      nestedQuestions.find((q) => q.id === "design")?.options.some((o) => o.value === "nested"),
+      "nested design remains among the design options once inferred",
+    );
     deepStrictEqual(
       visibleGuidanceQuestions({ goal: "curve" }).map((q) => q.id),
       ["goal", "curveKind"],
@@ -68,6 +109,59 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       distribution: "gaussian",
     });
     deepStrictEqual(pruned, { goal: "curve", curveKind: "dose-response" }, "switching goal prunes stale branch answers");
+    // Pruning checks option values, not just question ids: a design the
+    // new branch doesn't offer must not survive into it.
+    deepStrictEqual(
+      pruneGuidanceAnswers({
+        goal: "compare",
+        outcome: "continuous",
+        groups: 2,
+        design: "repeated",
+        distribution: "gaussian",
+      }),
+      { goal: "compare", outcome: "continuous", groups: 2, distribution: "gaussian" },
+      "groups many → 2 drops the repeated design (it would otherwise read as paired)",
+    );
+    deepStrictEqual(
+      pruneGuidanceAnswers({
+        goal: "compare",
+        outcome: "continuous",
+        groups: "many",
+        factors: 1,
+        design: "paired",
+        distribution: "gaussian",
+      }),
+      { goal: "compare", outcome: "continuous", groups: "many", factors: 1, distribution: "gaussian" },
+      "groups 2 → many drops the paired design",
+    );
+    deepStrictEqual(
+      pruneGuidanceAnswers({ goal: "distribution", groups: "many" }),
+      { goal: "distribution" },
+      "groups \"many\" does not survive into the distribution branch (only 1 or 2 offered)",
+    );
+    // Boolean and number option values survive pruning exactly.
+    deepStrictEqual(
+      pruneGuidanceAnswers({ goal: "associate", methodComparison: false, binaryOutcome: true }),
+      { goal: "associate", methodComparison: false, binaryOutcome: true },
+      "boolean answers (including false) survive pruning",
+    );
+    deepStrictEqual(
+      pruneGuidanceAnswers({ goal: "compare", outcome: "continuous", groups: 2, design: "nested" }),
+      { goal: "compare", outcome: "continuous", groups: 2, design: "nested" },
+      "an inferred nested design survives pruning",
+    );
+    deepStrictEqual(
+      pruneGuidanceAnswers({
+        goal: "compare",
+        outcome: "continuous",
+        groups: "many",
+        factors: 2,
+        design: "nested",
+        distribution: "gaussian",
+      }),
+      { goal: "compare", outcome: "continuous", groups: "many", design: "nested" },
+      "nested many-groups drops the inapplicable factors and distribution answers",
+    );
 
     strictEqual(pickerValueForAnalysis("anova"), "compare-many-groups");
     strictEqual(pickerValueForAnalysis("kruskal-wallis"), "compare-many-groups");
@@ -89,6 +183,10 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(dialog.includes("visibleGuidanceQuestions"), "advisor dialog uses branch question helper");
     ok(dialog.includes("recommendTests"), "advisor dialog uses guidance decision engine");
     ok(dialog.includes("pickerValueForAnalysis"), "advisor dialog launches through analysis picker mapping");
+    ok(
+      dialog.includes("Answer the remaining question"),
+      "advisor dialog distinguishes an unanswered question from having no model for the combination",
+    );
     ok(dialog.includes("useStartAnalysis"), "advisor dialog opens analysis wizard / runs test via useStartAnalysis");
 
     const menu = readFileSync("src/app-menu.ts", "utf8");
@@ -268,6 +366,61 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       inferGuidanceFromTable("survival", { columns: ["Time", "Ctrl", "Drug"], rows: [["5", "1", "0"]] }),
       { goal: "survival", outcome: "time-to-event" },
       "survival table infers survival goal",
+    );
+    // Inferred answers must recommend tests the inferred table actually
+    // offers: nested → nested tests (not t test/ANOVA), survival → the
+    // group-wise Cox (not the covariate model), and a one-column
+    // contingency table → chi-square (not goodness-of-fit/binomial).
+    const nested2Data = {
+      columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+      rows: [["R1", "1", "2", "3", "4"]],
+    };
+    deepStrictEqual(
+      inferGuidanceFromTable("nested", nested2Data),
+      { goal: "compare", outcome: "continuous", design: "nested", groups: 2 },
+      "2-group nested table infers the nested design",
+    );
+    const nested2Recs = recommendTests(inferGuidanceFromTable("nested", nested2Data) as GuidanceAnswers);
+    strictEqual(nested2Recs[0]?.analysis, "nested-t-test", "inferred nested 2-group primary is the nested t test");
+    for (const r of nested2Recs)
+      ok(
+        analysisTypesOfferedForTable("nested", nested2Data).includes(r.analysis),
+        `inferred nested recommendation ${r.analysis} must be offered on a nested table`,
+      );
+    const nestedManyData = {
+      columns: ["Title", "A:Y1", "B:Y1", "C:Y1"],
+      rows: [["R1", "1", "2", "3"]],
+    };
+    const nestedManyRecs = recommendTests(inferGuidanceFromTable("nested", nestedManyData) as GuidanceAnswers);
+    strictEqual(nestedManyRecs[0]?.analysis, "nested-anova", "inferred nested many-group primary is nested ANOVA");
+    ok(
+      analysisTypesOfferedForTable("nested", nestedManyData).includes(nestedManyRecs[0]!.analysis),
+      "inferred nested ANOVA must be offered on a nested table with 3+ groups",
+    );
+    const survivalData = { columns: ["Time", "Ctrl", "Drug"], rows: [["5", "1", "0"]] };
+    for (const r of recommendTests(inferGuidanceFromTable("survival", survivalData) as GuidanceAnswers))
+      ok(
+        analysisTypesOfferedForTable("survival", survivalData).includes(r.analysis),
+        `inferred survival recommendation ${r.analysis} must be offered on a survival table`,
+      );
+    const contingency1Data = {
+      columns: ["Title", "Ctrl"],
+      rows: [
+        ["Yes", "10"],
+        ["No", "5"],
+      ],
+    };
+    const contingency1Recs = recommendTests(
+      inferGuidanceFromTable("contingency", contingency1Data) as GuidanceAnswers,
+    );
+    strictEqual(
+      contingency1Recs[0]?.analysis,
+      "chi-square",
+      "one-column contingency table infers the chi-square branch, not goodness-of-fit/binomial",
+    );
+    ok(
+      analysisTypesOfferedForTable("contingency", contingency1Data).includes(contingency1Recs[0]!.analysis),
+      "inferred contingency primary must be offered on a contingency table",
     );
 
     deepStrictEqual(
