@@ -70968,8 +70968,13 @@ function wspDescendants(node: WspXmlNode, tag: string, out: WspXmlNode[] = []): 
  *  columns (seed 42, 20,000 events). Sample A carries 1-D range gates
  *  (stats computable); sample B carries one gate of every other kind —
  *  rect, polygon, ellipse, quadrant ×4, boolean and/or/not — plus a
- *  compensation matrix and a hyperlog transform (both pinned behaviours:
- *  stats are skipped for non-range gates, hyperlog has no .wsp form). */
+ *  compensation matrix (stats are skipped for non-range gates). Sample
+ *  B's CD4/CD8 axes carry no transform, so their predicate coordinates
+ *  below are data-space; the hyperlog behaviour (declaration omitted,
+ *  coordinates still inverse-transformed to data space) is pinned by
+ *  its own check with display-space predicates — putting hyperlog on
+ *  CD8 here would make these data-space coordinates inverse-transform
+ *  to overflow. */
 function flowWspPinSamples(): { sampleA: FlowSampleRef; sampleB: FlowSampleRef } {
   const params = FLOW_FIXTURE_PARAMS.map((name) => ({ name }));
   const sampleA: FlowSampleRef = {
@@ -71017,7 +71022,6 @@ function flowWspPinSamples(): { sampleA: FlowSampleRef; sampleB: FlowSampleRef }
     transforms: [
       { parameter: "FSC-A", kind: "linear", params: { T: 262144 } },
       { parameter: "SSC-A", kind: "log", params: { M: 4.5 } },
-      { parameter: "CD8", kind: "hyperlog", params: { T: 262144, W: 0.5, M: 4.5, A: 0 } },
     ],
     gating: {
       populations: [
@@ -71097,7 +71101,6 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   const xml = built.xml;
   ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'), "the .wsp must start with an XML declaration");
   ok(built.warnings.some((w) => w.includes("flow-wsp-b") && /statistics/i.test(w)), "sample B must warn that its stats were skipped (non-range gates)");
-  ok(built.warnings.some((w) => /hyperlog/i.test(w)), "the hyperlog transform must warn that it has no .wsp form");
   strictEqual(built.sampleIds.length, 2, "two samples must be written");
   // Real-data lane: real FlowJo trees reuse population names under
   // different parents (CD107a+ under CD4+ and CD8+). Only duplicate
@@ -71173,7 +71176,9 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   ok(!("count" in sampleNodeOf(samples[1]).attrs), "sample B has no stats, so its SampleNode carries no count");
 
   // Transforms: logicle round-trips exactly; linear/log ride as GatingML
-  // forms; hyperlog is omitted (warned above, not silently rewritten).
+  // forms. Hyperlog (no .wsp form, declaration omitted with a warning,
+  // coordinates still inverse-transformed to data space) is pinned by
+  // the dedicated hyperlog check below.
   const xformsA = wspChildren(wspChild(samples[0], "Transformations")!, "logicle");
   strictEqual(xformsA.length, 1, "sample A must carry one logicle transform");
   strictEqual(wspChild(xformsA[0], "parameter")!.attrs["data-type:name"], "CD4", "the logicle transform must be on CD4");
@@ -71188,7 +71193,7 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   strictEqual(Number(linearB.attrs["transforms:minRange"]), 0, "linear minRange must be 0");
   strictEqual(wspChildren(xformsB, "log").length, 1, "sample B must carry the log transform");
   strictEqual(Number(wspChildren(xformsB, "log")[0].attrs["transforms:decades"]), 4.5, "log decades must be M");
-  strictEqual(wspDescendants(xformsB, "fasinh").length, 0, "no fasinh may be written for the hyperlog parameter");
+  strictEqual(wspDescendants(xformsB, "fasinh").length, 0, "sample B carries no arcsinh/hyperlog transform, so no fasinh may be written");
   ok(!xml.includes("hyperlog"), "hyperlog must not appear anywhere in the XML");
 
   // Keywords: the FCS counters ride along.
@@ -71430,7 +71435,9 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
       ],
       "stats must be included for every sample the evaluator can compute",
     );
-    ok(result.warnings.some((w) => /hyperlog/i.test(w)), "the executor must surface the hyperlog warning");
+    // The executor passes the writer's warnings through verbatim
+    // ([...warnings, ...built.warnings]); the hyperlog warning itself
+    // is pinned at the writer level in the dedicated check below.
     const execRoot = parseWspXml(written[0].data);
     deepStrictEqual(
       wspChildren(wspChild(execRoot, "SampleList")!, "Sample").map((s) => sampleNodeOf(s).attrs.name),
@@ -71458,9 +71465,133 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   //    writer shape it evidenced is already pinned by the golden XML and
   //    the geometry assertions above. Gating-ML 2.0 is pinned by the
   //    namespaces the emitted .wsp actually declares; the hyperlog limit
-  //    is already pinned above (the warning + no hyperlog in the XML).
+  //    is pinned in the dedicated check below (the warning, no hyperlog
+  //    in the XML, coordinates inverse-transformed to data space).
   ok(xml.includes("http://www.isac-net.org/std/Gating-ML/v2.0/gating"), "the .wsp must declare the Gating-ML 2.0 gating namespace");
   ok(xml.includes("http://www.isac-net.org/std/Gating-ML/v2.0/transformations"), "the .wsp must declare the Gating-ML 2.0 transformations namespace");
+});
+
+check("flow-f3-wsp: hyperlog axis — declaration omitted with a warning, gate coordinates inverse-transformed to data space, mixed ellipse polygonized", async () => {
+  // Regression pin (sweep 113): dataValue used to return the display
+  // coordinate unchanged for hyperlog while the warning claimed the
+  // coordinates were written in data space, so FlowJo/FlowKit read
+  // ~[0, 1] display values as data-space gate geometry; and ellipse
+  // polygonization triggered only on a non-hyperlog transform, so a
+  // mixed hyperlog/plain ellipse inverse-transformed one axis only.
+  // Pre-fix the range/polygon/quadrant assertions below read back the
+  // display values (0.439…, 0.196…, …) and the ellipse is an
+  // EllipsoidGate; post-fix every CD8 coordinate is data-space and the
+  // ellipse is a 64-vertex PolygonGate.
+  const wsMod = await import("../src/flow/workspace");
+  const xfMod = await import("../src/flow/transforms");
+  // Display-space predicate coordinates: hyperlog(x) for
+  // T=262144/W=0.5/M=4.5/A=0 (GatingML goldens,
+  // tests/testdata/flow/transform-goldens.json).
+  const hl100 = 0.19596407657395948;
+  const hl1000 = 0.4390578433520661;
+  const hl10000 = 0.6810828984135446;
+  const sample: FlowSampleRef = {
+    sampleId: "flow-wsp-hl",
+    sourcePath: "hl.fcs",
+    sourceKind: "fcs",
+    name: "HL",
+    eventCount: 20000,
+    parameters: [{ name: "CD4" }, { name: "CD8" }],
+    transforms: [{ parameter: "CD8", kind: "hyperlog", params: { T: 262144, W: 0.5, M: 4.5, A: 0 } }],
+    gating: {
+      populations: [
+        { id: "root", name: "All events", parentId: null },
+        { id: "cd8pos", name: "CD8+", parentId: "root", predicate: { kind: "range", param: "CD8", min: hl1000 } },
+        {
+          id: "poly",
+          name: "Poly",
+          parentId: "root",
+          predicate: {
+            kind: "polygon",
+            xParam: "CD4",
+            yParam: "CD8",
+            vertices: [
+              [1000, hl100],
+              [8000, hl100],
+              [8000, hl10000],
+              [1000, hl10000],
+            ],
+          },
+        },
+        // Mixed axes: CD4 plain (data-space cx/rx), CD8 hyperlog
+        // (display-space cy/ry). Rotation 0 — a rotated ellipse would
+        // mix the two axes' units in the stored predicate itself.
+        { id: "ell", name: "Ellipse", parentId: "root", predicate: { kind: "ellipse", xParam: "CD4", yParam: "CD8", cx: 5000, cy: hl1000, rx: 2000, ry: 0.1, rotation: 0 } },
+        { id: "q1", name: "Q1", parentId: "root", predicate: { kind: "quadrant", xParam: "CD4", yParam: "CD8", xThreshold: 1000, yThreshold: hl1000, quadrant: "Q1" } },
+      ],
+    },
+  };
+  const built = wsMod.buildFlowWorkspace({ samples: [{ sample }], modDate: "Mon Jan 05 12:00:00 PST 2026" });
+  const xml = built.xml;
+  const hyperlogWarnings = built.warnings.filter((w) => /hyperlog/i.test(w));
+  strictEqual(hyperlogWarnings.length, 1, "the omitted hyperlog declaration must warn exactly once for an uncompensated sample");
+  ok(/omitted/.test(hyperlogWarnings[0]) && /data space/.test(hyperlogWarnings[0]), "the hyperlog warning must say the declaration was omitted and the coordinates are written in data space");
+  ok(!xml.includes("hyperlog"), "hyperlog must not appear anywhere in the XML");
+
+  const root = parseWspXml(xml);
+  const sampleEl = wspChildren(wspChild(root, "SampleList")!, "Sample")[0];
+  strictEqual(wspChild(sampleEl, "Transformations")!.children.length, 0, "no transform declaration may be written for the hyperlog parameter");
+  const pops = wspChildren(wspChild(wspChild(sampleEl, "SampleNode")!, "Subpopulations")!, "Population");
+  const byName = new Map(pops.map((p) => [p.attrs.name, p]));
+  const near = (got: number, want: number, tol: number, what: string) =>
+    ok(Math.abs(got - want) <= tol, `${what}: got ${got}, want ~${want}`);
+
+  // Range gate: the display-space min inverse-transforms to ~1000 data
+  // units, not the stored 0.439….
+  const rangeGate = wspChild(wspChild(byName.get("CD8+")!, "Gate")!, "RectangleGate")!;
+  near(Number(wspChildren(rangeGate, "dimension")[0].attrs["gating:min"]), 1000, 1, "hyperlog range gate min must inverse-transform to data space");
+
+  // Polygon: CD4 vertices unchanged (no transform), CD8 vertices
+  // inverse-transformed to the data values they were drawn at.
+  const polyGate = wspChild(wspChild(byName.get("Poly")!, "Gate")!, "PolygonGate")!;
+  const vertices = wspChildren(polyGate, "vertex").map((v) => wspChildren(v, "coordinate").map((c) => Number(c.attrs["data-type:value"])));
+  strictEqual(vertices.length, 4, "the polygon must keep its four vertices");
+  near(vertices[0][0], 1000, 1e-9, "polygon vertex 0 x (plain axis)");
+  near(vertices[0][1], 100, 1, "polygon vertex 0 y must inverse-transform hyperlog(100) back to ~100");
+  near(vertices[2][0], 8000, 1e-9, "polygon vertex 2 x (plain axis)");
+  near(vertices[2][1], 10000, 10, "polygon vertex 2 y must inverse-transform hyperlog(10000) back to ~10000");
+
+  // Mixed ellipse: polygonized (not EllipsoidGate), both axes in data
+  // space — x from the plain axis, y inverse-transformed hyperlog.
+  const ellGateEl = wspChild(byName.get("Ellipse")!, "Gate")!;
+  ok(!wspChild(ellGateEl, "EllipsoidGate"), "a mixed hyperlog/plain ellipse must not be written as an EllipsoidGate");
+  const ellGate = wspChild(ellGateEl, "PolygonGate")!;
+  ok(ellGate, "a mixed hyperlog/plain ellipse must polygonize to a PolygonGate");
+  const ellVertices = wspChildren(ellGate, "vertex").map((v) => wspChildren(v, "coordinate").map((c) => Number(c.attrs["data-type:value"])));
+  strictEqual(ellVertices.length, 64, "the polygonized ellipse must carry 64 sampled vertices");
+  const hyperlog = xfMod.resolveTransform("hyperlog", { T: 262144, W: 0.5, M: 4.5, A: 0 });
+  near(ellVertices[0][0], 7000, 1e-6, "ellipse vertex 0 x = cx + rx");
+  near(ellVertices[0][1], 1000, 1, "ellipse vertex 0 y = inverse hyperlog of cy");
+  near(ellVertices[16][0], 5000, 1e-6, "ellipse vertex 16 x = cx");
+  near(ellVertices[16][1], xfMod.invertTransformValue(hyperlog, hl1000 + 0.1), 1, "ellipse vertex 16 y = inverse hyperlog of cy + ry");
+  ok(ellVertices[16][1] > 1000, "ellipse vertex 16 y must sit above the centre in data space, not at the display value");
+  near(ellVertices[32][0], 3000, 1e-6, "ellipse vertex 32 x = cx - rx");
+  near(ellVertices[32][1], 1000, 1, "ellipse vertex 32 y = inverse hyperlog of cy");
+  near(ellVertices[48][1], xfMod.invertTransformValue(hyperlog, hl1000 - 0.1), 1, "ellipse vertex 48 y = inverse hyperlog of cy - ry");
+  ok(ellVertices[48][1] > 0 && ellVertices[48][1] < 1000, "ellipse vertex 48 y must sit below the centre in data space");
+
+  // Quadrant: the CD8 divider inverse-transforms to ~1000 and its
+  // representative location sits just above it in data space (a 1%
+  // display-space step), not a whole display range away.
+  const qGate = wspChild(wspChild(byName.get("Q1")!, "Gate")!, "QuadrantGate")!;
+  const dividers = new Map(
+    wspChildren(qGate, "divider").map((d) => [
+      wspChild(d, "fcs-dimension")!.attrs["data-type:name"],
+      Number(wspChild(d, "value")!.text),
+    ]),
+  );
+  strictEqual(dividers.get("CD4"), 1000, "quadrant x divider (plain axis) must be 1000");
+  near(dividers.get("CD8")!, 1000, 1, "quadrant y divider must inverse-transform to data space");
+  const positions = new Map(
+    wspChildren(wspChildren(qGate, "Quadrant")[0], "position").map((p) => [p.attrs["gating:divider_ref"], Number(p.attrs["gating:location"])]),
+  );
+  strictEqual(positions.get("CD4"), 1010, "quadrant x location must sit 1% above the divider");
+  ok(positions.get("CD8")! > 1000 && positions.get("CD8")! < 1100, `quadrant y location ${positions.get("CD8")} must sit just above the 1000 divider in data space`);
 });
 
 check("flow-f3-wsp: two compensated samples — the 2nd sample's gates and transforms use its Comp1- matrix prefix, not Comp-", async () => {

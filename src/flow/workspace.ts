@@ -55,7 +55,11 @@
 //   rides on the SampleNode. FlowJo recomputes statistics on load —
 //   this block is Titer's stored record of the values it computed.
 // * Hyperlog has no .wsp transform form in FlowKit's supported set, so
-//   it is omitted with a warning, never silently rewritten as logicle.
+//   its transform declaration is omitted with a warning, never silently
+//   rewritten as logicle. Its gate coordinates are still
+//   inverse-transformed to data space like every other kind — omitting
+//   the declaration must not leave display-space values in the file,
+//   where FlowJo/FlowKit would read them as data-space geometry.
 //   Stats are omitted (with a warning) for a sample whose tree holds any
 //   non-range gate: the stats engine evaluates 1-D ranges only until
 //   the gating lane's Rust evaluator lands.
@@ -212,7 +216,12 @@ function quadrantSide(quadrant: "Q1" | "Q2" | "Q3" | "Q4"): { xAbove: boolean; y
  *  step off the threshold is enough — and it must differ from the
  *  divider value itself (§5.4.3h). */
 function quadrantLocation(threshold: number, above: boolean): number {
-  const step = Math.max(1, Math.abs(threshold) * 0.01);
+  // The threshold is in readable space, where a display transform puts
+  // it near [0, 1] — a step floored at 1 would jump a whole display
+  // range (and inverse-transform to a representative point decades from
+  // the divider). 1% of the threshold scales in both spaces; the
+  // fallback covers a threshold of exactly 0.
+  const step = Math.abs(threshold) * 0.01 || 0.01;
   return threshold + (above ? step : -step);
 }
 
@@ -271,10 +280,12 @@ function writeSpilloverMatrix(
  *  declared; no transform means the coordinate is already data-space. */
 function dataValue(state: SampleWriteState, param: string, display: number): number {
   const t = state.transformsByParam.get(param);
-  // Hyperlog has no .wsp transform form and is omitted with a warning;
-  // its coordinates are written as stored rather than inverse-mapped
-  // into a scale the file cannot declare.
-  return t && t.kind !== "hyperlog" ? invertTransformValue(t, display) : display;
+  // Hyperlog included: only its transform *declaration* has no .wsp
+  // form (omitted with a warning below). The coordinates must still be
+  // inverse-mapped to data space — writing the display value unchanged
+  // would leave a ~[0, 1] number where FlowJo/FlowKit read data-space
+  // gate geometry.
+  return t ? invertTransformValue(t, display) : display;
 }
 
 function writeDimension(
@@ -334,12 +345,17 @@ function writeGateElement(
       });
       return;
     case "ellipse": {
-      // Under a nonlinear display transform an ellipse boundary is not
-      // an ellipsoid in data space: sample the boundary in display
+      // Under a display transform an ellipse boundary is not an
+      // ellipsoid in data space: sample the boundary in display
       // space, inverse-transform each point, and write a PolygonGate.
+      // Any transform on either axis triggers this, hyperlog included
+      // (its declaration is omitted, but its coordinates are still
+      // written in data space) — a mixed hyperlog/non-hyperlog ellipse
+      // must not inverse-transform one axis and leave the other in
+      // display space inside an EllipsoidGate.
       const xT = state.transformsByParam.get(predicate.xParam);
       const yT = state.transformsByParam.get(predicate.yParam);
-      if ((xT && xT.kind !== "hyperlog") || (yT && yT.kind !== "hyperlog")) {
+      if (xT || yT) {
         const theta0 = ((predicate.rotation ?? 0) * Math.PI) / 180;
         const vertices: [number, number][] = [];
         for (let i = 0; i < 64; i++) {
@@ -640,8 +656,10 @@ function writeSample(
     // binds a sample's compensation from this element; without it the
     // Comp- dimensions resolve to nothing (real-data lane readback).
     if (compensated) writeSpilloverMatrix(el, depth + 1, sample, compPrefix, sampleIdx);
-    // Transforms, in GatingML form. Hyperlog has no .wsp form — omitted
-    // with a warning, never rewritten as logicle.
+    // Transforms, in GatingML form. Hyperlog has no .wsp form — its
+    // declaration is omitted with a warning, never rewritten as
+    // logicle; its gate coordinates are inverse-transformed to data
+    // space by dataValue, like every other kind.
     el("Transformations", "", depth + 1, () => {
       for (const t of sample.transforms ?? []) {
         let resolved;
@@ -699,7 +717,7 @@ function writeSample(
               break;
             case "hyperlog":
               warnings.push(
-                `Sample "${sample.name}": hyperlog transform on "${t.parameter}" has no FlowJo v10 .wsp form and was omitted (gate coordinates are still written in data space; re-apply the transform in FlowJo if needed).`,
+                `Sample "${sample.name}": hyperlog transform on "${t.parameter}" has no FlowJo v10 .wsp form, so the transform declaration was omitted (gate coordinates are inverse-transformed and written in data space; re-apply the transform in FlowJo if needed).`,
               );
               break;
           }
