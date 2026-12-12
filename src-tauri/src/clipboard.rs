@@ -202,6 +202,7 @@ pub(crate) fn build_keynote_script(png_path: &str, out_path: &str, title: &str, 
 /// `buildKeynoteScriptMulti` (office-export.ts) builds the same text.
 /// Like the single script, the multi-slide form is unverified on a real
 /// Mac in this lane; the Mac proof batch owns the end-to-end check.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn build_keynote_script_multi(images: &[(String, String, f64, f64)], out_path: &str) -> String {
     let out = escape_applescript_string(out_path);
     let mut lines: Vec<String> = vec![
@@ -259,6 +260,7 @@ pub(crate) fn build_keynote_script_multi(images: &[(String, String, f64, f64)], 
 /// One image for `send_images_to_keynote`: the temp PNG the page wrote,
 /// the slide title, and the image's physical size in points.
 #[derive(Debug, serde::Deserialize)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) struct KeynoteImage {
     #[serde(rename = "pngPath")]
     png_path: String,
@@ -279,7 +281,7 @@ pub(crate) async fn send_images_to_keynote(images: Vec<KeynoteImage>, path: Stri
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (&images, &path);
-        return Err("Send to Keynote needs macOS with Keynote installed — this build cannot drive Keynote.".to_string());
+        Err("Send to Keynote needs macOS with Keynote installed — this build cannot drive Keynote.".to_string()
     }
     #[cfg(target_os = "macos")]
     {
@@ -337,7 +339,7 @@ pub(crate) async fn send_to_keynote(png_path: String, path: String, title: Strin
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (&png_path, &path, &title, &width_pt, &height_pt);
-        return Err("Send to Keynote needs macOS with Keynote installed — this build cannot drive Keynote.".to_string());
+        Err("Send to Keynote needs macOS with Keynote installed — this build cannot drive Keynote.".to_string()
     }
     #[cfg(target_os = "macos")]
     {
@@ -454,7 +456,7 @@ pub(crate) async fn copy_png_to_clipboard(png_path: String) -> Result<(), String
     #[cfg(not(target_os = "macos"))]
     {
         let _ = png_path;
-        return Err("Copying a graph image to the clipboard needs macOS — this build cannot write the system clipboard.".to_string());
+        Err("Copying a graph image to the clipboard needs macOS — this build cannot write the system clipboard.".to_string()
     }
     #[cfg(target_os = "macos")]
     {
@@ -558,7 +560,7 @@ pub(crate) async fn copy_pdf_to_clipboard(pdf_path: String, png_path: String) ->
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (pdf_path, png_path);
-        return Err("Copying a vector PDF to the clipboard needs macOS — this build cannot write the system clipboard.".to_string());
+        Err("Copying a vector PDF to the clipboard needs macOS — this build cannot write the system clipboard.".to_string()
     }
     #[cfg(target_os = "macos")]
     {
@@ -725,7 +727,7 @@ pub(crate) async fn copy_table_to_clipboard(tsv_path: String, html_path: String)
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (tsv_path, html_path);
-        return Err("Copying a table to the clipboard needs macOS — this build cannot write the system clipboard.".to_string());
+        Err("Copying a table to the clipboard needs macOS — this build cannot write the system clipboard.".to_string()
     }
     #[cfg(target_os = "macos")]
     {
@@ -838,7 +840,7 @@ pub(crate) struct ClipboardFormats {
 pub(crate) async fn read_clipboard_formats() -> Result<ClipboardFormats, String> {
     #[cfg(not(target_os = "macos"))]
     {
-        return Err("Reading the clipboard this way needs macOS — this build cannot read the system clipboard.".to_string());
+        Err("Reading the clipboard this way needs macOS — this build cannot read the system clipboard.".to_string()
     }
     #[cfg(target_os = "macos")]
     {

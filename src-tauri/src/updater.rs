@@ -72,6 +72,7 @@ fn staging_dir(purpose: &str) -> PathBuf {
 /// verifies the shape of the path the download returned instead of
 /// re-deriving it — the old predictable `titer-update-download` path
 /// no longer counts.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn is_download_staging_dir(dir: &Path) -> bool {
     const PREFIX: &str = "titer-update-download-";
     let Some(name) = dir.file_name().and_then(|n| n.to_str()) else {
@@ -328,6 +329,7 @@ fn sha256_file(path: &str) -> Result<String, String> {
 /// cannot smuggle a path outside. Used to prove an apply request names
 /// the file `download_update` itself wrote, not an arbitrary zip the
 /// caller planted.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn path_is_within(dir: &Path, candidate: &Path) -> bool {
     match (dir.canonicalize(), candidate.canonicalize()) {
         (Ok(dir), Ok(cand)) => cand.starts_with(dir),
