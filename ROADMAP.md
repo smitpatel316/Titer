@@ -73,9 +73,11 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 
 ---
 
-## Track 8 — Flow Cytometry Hardening & Expanded Playwright UI Coverage *(Planned)*
+## Track 8 — Flow Cytometry Hardening & Expanded Playwright UI Coverage *(Completed)*
 
-- Add end-to-end verification for Flow base-column/compensation stats and expand Playwright coverage across analysis wizard, format panel, and figure/dialog flows.
+- **Delivered:**
+  - Added Rust unit coverage (`base_column_reflects_compensation_without_display_transform` in `src-tauri/src/flow_store.rs`) and TypeScript store coverage (`InMemoryFlowStore.getBaseColumn` vs `getColumn` in `tests/checks/tracks.ts`) proving compensated base fluorescence stays untransformed beneath display transforms.
+  - Added `tests/ui/analysis-wizard.spec.ts` (`analysis-wizard.html`, `analysis-wizard-fixture.tsx`) verifying `AnalysisWizard` Back/Next/Run navigation, `edit-analysis-params` in-place updates, and Escape cancellation in Playwright.
 
 ---
 

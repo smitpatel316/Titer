@@ -1710,4 +1710,40 @@ mod tests {
             .expect_err("overflowing sidecar dimensions must be refused");
         assert!(err.contains("overflow"), "refusal must name the overflow: {err}");
     }
+
+    #[test]
+    fn base_column_reflects_compensation_without_display_transform() {
+        let store = FlowStore::with_budget(1024 * 1024);
+        load_spill_sample(&store);
+
+        {
+            let inner = store.samples.lock().unwrap();
+            let sample = inner.samples.get("spill").unwrap();
+            assert_eq!(sample.base_column(0), &[100.0, 200.0, 300.0, 400.0]);
+        }
+
+        store
+            .apply_compensation("spill", spill_fluorochromes(), spill_matrix(), "file".to_string())
+            .expect("compensation succeeds");
+
+        let comp_base = {
+            let inner = store.samples.lock().unwrap();
+            let sample = inner.samples.get("spill").unwrap();
+            sample.base_column(0).to_vec()
+        };
+        assert!((comp_base[0] - 100.0).abs() > 1.0, "compensated base should differ from raw: {:?}", comp_base);
+
+        store
+            .apply_transform("spill", "FL1-A", &log_spec("FL1-A"))
+            .expect("transform succeeds");
+
+        let inner = store.samples.lock().unwrap();
+        let sample = inner.samples.get("spill").unwrap();
+        assert_eq!(
+            sample.base_column(0),
+            comp_base.as_slice(),
+            "base_column must stay untransformed compensated data after display transform",
+        );
+        close(sample.readable_column(0)[0], 0.23672, "readable_column applies log display transform");
+    }
 }

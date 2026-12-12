@@ -1,6 +1,7 @@
 /// <reference types="node" />
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { InMemoryFlowStore } from "../../src/flow/store";
 import { pruneGuidanceAnswers, visibleGuidanceQuestions } from "../../src/lib/guidance";
 import { pickerValueForAnalysis, tableTypesSupportingAnalysis } from "../../src/views/analyses";
 import { readRustMainSource } from "../rust-source";
@@ -175,5 +176,44 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(projectFile.includes('from "./project-file-params"') && projectFile.includes("export { PARAM_KEYS_BY_ANALYSIS, validateAnalysisParams }"));
     const store = readFileSync("src/store/use-project-store.tsx", "utf8");
     ok(store.includes('from "./project-tabs"') && store.includes("createTabsMachine"));
+  });
+
+  check("track 8: Flow getBaseColumn returns compensated untransformed data and AnalysisWizard Playwright spec exists", async () => {
+    const flowStore = new InMemoryFlowStore();
+    await flowStore.loadSample(
+      "s1",
+      [new Float32Array([100, 200, 300, 400]), new Float32Array([200, 400, 600, 800])],
+      ["FL1-A", "FL2-A"],
+    );
+    await flowStore.applyCompensation("s1", {
+      fluorochromes: ["FL1-A", "FL2-A"],
+      matrix: [
+        [1.0, 0.2],
+        [0.05, 1.0],
+      ],
+      source: "manual",
+    });
+    const compBase = await flowStore.getBaseColumn("s1", "FL1-A");
+    ok(compBase !== null && Math.abs(compBase[0] - 100) > 1, "compensated base column should differ from raw");
+
+    await flowStore.applyTransform("s1", "FL1-A", {
+      parameter: "FL1-A",
+      kind: "log",
+      params: { T: 262144, M: 4.5, base: 10, floor: 0 },
+    });
+    const afterTransformBase = await flowStore.getBaseColumn("s1", "FL1-A");
+    const readable = await flowStore.getColumn("s1", "FL1-A");
+    deepStrictEqual(afterTransformBase, compBase, "getBaseColumn must stay untransformed compensated data");
+    ok(
+      readable !== null && afterTransformBase !== null && readable[0] !== afterTransformBase[0],
+      "getColumn must reflect the log display transform while getBaseColumn remains untransformed",
+    );
+
+    const rustFlow = readFileSync("src-tauri/src/flow_store.rs", "utf8");
+    ok(
+      rustFlow.includes("base_column_reflects_compensation_without_display_transform"),
+      "flow_store.rs must test base_column vs readable_column",
+    );
+    ok(existsSync("tests/ui/analysis-wizard.spec.ts"), "AnalysisWizard Playwright spec must exist");
   });
 }
