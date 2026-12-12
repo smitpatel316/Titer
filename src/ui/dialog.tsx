@@ -60,48 +60,14 @@ export function Dialog({
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
-  const closesOutsideRef = React.useRef(closesOutside);
-  closesOutsideRef.current = closesOutside;
-  const onCloseRef = React.useRef(onClose);
-  onCloseRef.current = onClose;
-  const onReturnRef = React.useRef(onReturn);
-  onReturnRef.current = onReturn;
-
-  React.useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    const onMouseDown = (e: MouseEvent) => {
-      if (!closesOutsideRef.current || e.target !== dialog) return;
-      const r = dialog.getBoundingClientRect();
-      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) {
-        onCloseRef.current?.();
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (
-        !onReturnRef.current ||
-        !(e.target instanceof Element) ||
-        !shouldRunDialogDefault({
-          key: e.key,
-          defaultPrevented: e.defaultPrevented,
-          isComposing: e.isComposing,
-          target: e.target,
-        })
-      ) {
-        return;
-      }
-      e.preventDefault();
-      onReturnRef.current();
-    };
-    dialog.addEventListener("mousedown", onMouseDown);
-    dialog.addEventListener("keydown", onKeyDown);
-    return () => {
-      dialog.removeEventListener("mousedown", onMouseDown);
-      dialog.removeEventListener("keydown", onKeyDown);
-    };
-  }, []);
-
+  // The mouse/key handlers below are React synthetic props, deliberately
+  // not native listeners on the element: a native bubble-phase listener
+  // fires before React's root-delegated synthetic handlers on descendants,
+  // so a descendant could not stopPropagation (Saved Layouts' rename field
+  // stopping Return from saving a new layout) or preventDefault its way
+  // out of the dialog default. Synthetic handlers run descendant-first.
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-static-element-interactions -- native modal <dialog>: backdrop press + Return default, see above
     <dialog
       ref={ref}
       aria-labelledby={titleId}
@@ -109,6 +75,22 @@ export function Dialog({
       onCancel={(e) => {
         e.preventDefault(); // `open` stays the single source of truth
         onClose?.();
+      }}
+      // A press on the backdrop reaches the dialog itself, outside its box.
+      onMouseDown={(e) => {
+        if (!closesOutside || e.target !== e.currentTarget) return;
+        const r = e.currentTarget.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) onClose?.();
+      }}
+      onKeyDown={(e) => {
+        if (!onReturn || !(e.target instanceof Element) || !shouldRunDialogDefault({
+          key: e.key,
+          defaultPrevented: e.defaultPrevented,
+          isComposing: e.nativeEvent.isComposing,
+          target: e.target,
+        })) return;
+        e.preventDefault();
+        onReturn();
       }}
       className={`m-auto max-h-[calc(100dvh_-_2rem)] overflow-y-auto rounded-xl bg-surface p-5 text-primary max-w-[calc(100%_-_2rem)] shadow-2xl ring-1 ring-separator ${size === "wide" ? "w-[680px]" : "w-[460px]"}`}
     >
