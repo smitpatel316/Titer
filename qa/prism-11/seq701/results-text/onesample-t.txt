@@ -1,0 +1,17 @@
+	Sample
+"Theoretical mean"	10.00
+"Actual mean"	10.35
+"Number of values"	8
+	
+"One sample t test"	
+"  t, df"	"t=2.230, df=7"
+"  P value (two tailed)"	0.0610
+"  P value summary"	ns
+"  Significant (alpha=0.05)?"	No
+	
+"How large is the effect?"	
+"  Discrepancy"	0.3500
+"  SD of discrepancy"	0.4440
+"  SEM of discrepancy"	0.1570
+"  95% confidence interval"	"-0.02120 to 0.7212"
+"  R squared (partial eta squared)"	0.4153
