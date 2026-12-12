@@ -35,6 +35,21 @@
 //! - A bare legacy `SPILL` keyword (no `$`) is renamed to `$SPILL`
 //!   (dropped when `$SPILL`/`$SPILLOVER` is already present).
 //!
+//! Three more from the FlowJo real-data legs (seq 730/731/732, public
+//! corpus: Attune G11.fcs, FACSCalibur data1.fcs, coulter.lmd,
+//! variable_int_example.fcs):
+//! - FCS 3.x files missing required offset keywords
+//!   (`$BEGINSTEXT`/`$ENDSTEXT`/`$NEXTDATA`, …) get them added with
+//!   their no-op defaults — the crate refuses the file without them,
+//!   which is how Titer's own pre-seq-730 exports became unreadable.
+//! - TEXT segments space-padded to a block boundary, or missing their
+//!   closing delimiter (a dangling final key included), parse leniently
+//!   and are rebuilt canonically in the staged copy.
+//! - Integer DATA words carrying flag bits above the `$PnR` range are
+//!   masked to the range bits in the staged copy, in the integer
+//!   domain: the crate converts 32-bit words to f32 before masking, so
+//!   the flag bits rounded the value's low bits first (seq 732).
+//!
 //! How staging works: the file is parsed (HEADER + TEXT per dataset in
 //! the `$NEXTDATA` chain), the guard + datatype checks run on the parsed
 //! values, and only when a normalisation (or the extension gate) requires
@@ -177,6 +192,10 @@ struct DatasetInfo {
     /// when the writer emitted an exclusive end (BUG-REPORT #134);
     /// rebuild math must use this, never the raw header value.
     text_end_inclusive: usize,
+    /// Lenient-TEXT normalisations `parse_text` applied (seq 731: space
+    /// padding trimmed, missing closing delimiter accepted). Non-empty
+    /// forces a staged rebuild so TEXT is rewritten canonically.
+    text_normalisations: Vec<String>,
     /// The `$NEXTDATA` value: byte offset from this dataset's start to
     /// the next dataset's HEADER (0 = last dataset).
     nextdata: usize,
@@ -248,13 +267,32 @@ fn parse_header(bytes: &[u8], base: usize) -> Result<HeaderView, String> {
 
 /// Parse a TEXT segment: the delimiter is its first byte; a doubled
 /// delimiter inside a value is a literal delimiter, not a separator.
-type ParsedTextSegment = (u8, Vec<(String, String)>, usize);
+///
+/// Returns the delimiter, the keyword pairs, the TEXT segment's
+/// INCLUSIVE end (dataset-relative), and any lenient-parse
+/// normalisations applied (seq 731). The inclusive end is what rebuild
+/// splices replace: for a well-formed segment it is the closing
+/// delimiter's index; for the exclusive-end writer bug it is one less
+/// than the HEADER value (BUG-REPORT #134 — using the raw header value
+/// there splices DATA byte 0); for space-padded / unclosed segments it
+/// is the whole declared segment, padding included, so the staged
+/// rebuild replaces it with canonical TEXT and every offset past it
+/// shifts by the delta.
+///
+/// Leniency (seq 731, real Attune/FACSCalibur files) is bounded so DATA
+/// bytes are never swallowed into TEXT: space padding is trimmed only
+/// when at least two spaces follow the closing delimiter (one trailing
+/// byte stays the exclusive-end case above), and padding / a missing
+/// closing delimiter are accepted only when the declared TEXT segment
+/// does not overlap DATA (`data_start` is 0 or past `text_end`).
+type ParsedTextSegment = (u8, Vec<(String, String)>, usize, Vec<String>);
 
 fn parse_text(
     bytes: &[u8],
     base: usize,
     text_start: usize,
     text_end: usize,
+    data_start: usize,
 ) -> Result<ParsedTextSegment, String> {
     let start = base.checked_add(text_start).ok_or("TEXT offset overflow")?;
     let end = base.checked_add(text_end).ok_or("TEXT offset overflow")?;
@@ -266,62 +304,115 @@ fn parse_text(
     }
     let seg = &bytes[start..=end];
     let delim = seg[0];
-    // TEXT end offsets are inclusive per spec, but some writers emit
-    // exclusive ends (coulter.lmd's TEXT end points one byte past its
-    // closing delimiter, at a space; its DATA end is off by one the same
-    // way). Tolerate exactly one trailing byte when the segment does not
-    // end with its delimiter — never more, so DATA bytes are never
-    // swallowed into TEXT. The third return value is the INCLUSIVE end
-    // (the closing delimiter's index): callers must use it, never the
-    // raw header value, or rebuild splices DATA byte 0 when an
-    // exclusive text_end == data_start (BUG-REPORT #134).
-    let (seg, text_end_inclusive) = if seg[seg.len() - 1] == delim {
-        (seg, text_end)
-    } else if seg.len() >= 2 && seg[seg.len() - 2] == delim {
-        (&seg[..seg.len() - 1], text_end - 1)
-    } else {
-        return Err("Malformed TEXT segment: it must start and end with its delimiter".to_string());
-    };
-    let mut tokens: Vec<Vec<u8>> = Vec::new();
-    let mut cur: Vec<u8> = Vec::new();
-    let mut i = 1;
-    while i < seg.len() {
-        if seg[i] == delim {
-            if i + 1 < seg.len() && seg[i + 1] == delim {
-                cur.push(delim);
-                i += 2;
+
+    // Tokenise from after the opening delimiter: a doubled delimiter is
+    // a literal, a single one separates. Tokens are
+    // [key, value, key, value, …] plus a trailing token holding whatever
+    // followed the last separator ("" for a well-formed segment).
+    let tokenise = |seg: &[u8]| -> Vec<Vec<u8>> {
+        let mut tokens: Vec<Vec<u8>> = Vec::new();
+        let mut cur: Vec<u8> = Vec::new();
+        let mut i = 1;
+        while i < seg.len() {
+            if seg[i] == delim {
+                if i + 1 < seg.len() && seg[i + 1] == delim {
+                    cur.push(delim);
+                    i += 2;
+                } else {
+                    tokens.push(std::mem::take(&mut cur));
+                    i += 1;
+                }
             } else {
-                tokens.push(std::mem::take(&mut cur));
+                cur.push(seg[i]);
                 i += 1;
             }
+        }
+        tokens.push(cur);
+        tokens
+    };
+    // Pairs from tokens, or None when they do not form at least one
+    // complete pair. `closed` requires the trailing empty token a
+    // closing delimiter leaves; unclosed segments may end on a complete
+    // pair or on a dangling key (kept, at an empty value — data1.fcs's
+    // final custom key, whose last byte is an escaped delimiter).
+    let pairs_of = |tokens: &[Vec<u8>], closed: bool| -> Option<Vec<(String, String)>> {
+        let body: &[Vec<u8>] = if closed {
+            if tokens.len() < 3 || !tokens.last().is_some_and(|t| t.is_empty()) {
+                return None;
+            }
+            &tokens[..tokens.len() - 1]
         } else {
-            cur.push(seg[i]);
-            i += 1;
+            if tokens.len() < 2 || tokens.last().is_some_and(|t| t.is_empty()) {
+                return None;
+            }
+            tokens
+        };
+        if body.is_empty() {
+            return None;
+        }
+        let mut pairs = Vec::with_capacity(body.len().div_ceil(2));
+        for chunk in body.chunks(2) {
+            let key = String::from_utf8_lossy(&chunk[0]).into_owned();
+            let value = chunk
+                .get(1)
+                .map(|v| String::from_utf8_lossy(v).into_owned())
+                .unwrap_or_default();
+            pairs.push((key, value));
+        }
+        // A closed segment must hold whole pairs; an unclosed one may
+        // dangle exactly one key, never more (chunks already bound it).
+        if closed && !body.len().is_multiple_of(2) {
+            return None;
+        }
+        Some(pairs)
+    };
+    let malformed = || {
+        "Malformed TEXT segment: it must start and end with its delimiter".to_string()
+    };
+
+    // Well-formed: ends with its closing delimiter, whole pairs.
+    if let Some(pairs) = pairs_of(&tokenise(seg), true) {
+        return Ok((delim, pairs, text_end, Vec::new()));
+    }
+    // Exclusive-end writer bug (coulter.lmd): TEXT end points one byte
+    // past the closing delimiter. Tolerate exactly one trailing byte —
+    // never more, so DATA bytes are never swallowed into TEXT — and
+    // report the inclusive end one below the HEADER value (#134).
+    if seg.len() >= 2 && seg[seg.len() - 2] == delim && seg[seg.len() - 1] != delim {
+        if let Some(pairs) = pairs_of(&tokenise(&seg[..seg.len() - 1]), true) {
+            return Ok((delim, pairs, text_end - 1, Vec::new()));
         }
     }
-    tokens.push(cur);
-    // The tokenizer starts after the opening delimiter, so the tokens
-    // are [key, value, key, value, …, ""] — the trailing empty token is
-    // the text after the closing delimiter. A well-formed segment has at
-    // least one pair and ends with its delimiter (trailing token empty).
-    if tokens.len() < 3 || tokens.last().map(|t| !t.is_empty()).unwrap_or(true) {
-        return Err("Malformed TEXT segment: it must start and end with its delimiter".to_string());
+    // Seq 731 leniency, only inside the declared TEXT extent: the
+    // segment must not overlap DATA, or the bytes being forgiven could
+    // be DATA byte 0 (the #134 shape).
+    if data_start != 0 && data_start <= text_end {
+        return Err(malformed());
     }
-    let body = &tokens[..tokens.len() - 1];
-    if !body.len().is_multiple_of(2) {
-        return Err(format!(
-            "Malformed TEXT segment: {} keyword/value tokens is odd — a keyword has no value",
-            body.len()
+    let mut notes = Vec::new();
+    let mut body = seg;
+    let trailing_spaces = seg.iter().rev().take_while(|&&b| b == b' ').count();
+    if trailing_spaces >= 2 {
+        // Attune G11.fcs pads TEXT with spaces to the block boundary,
+        // closing delimiter far before the HEADER TEXT end.
+        body = &seg[..seg.len() - trailing_spaces];
+        notes.push(format!(
+            "Trimmed {trailing_spaces} bytes of space padding after the TEXT segment \
+             and rebuilt TEXT canonically"
         ));
+        if let Some(pairs) = pairs_of(&tokenise(body), true) {
+            return Ok((delim, pairs, text_end, notes));
+        }
     }
-    let mut pairs = Vec::with_capacity(body.len() / 2);
-    for chunk in body.as_chunks::<2>().0 {
-        pairs.push((
-            String::from_utf8_lossy(&chunk[0]).into_owned(),
-            String::from_utf8_lossy(&chunk[1]).into_owned(),
-        ));
+    // Missing closing delimiter (data1.fcs): complete pairs, or one
+    // dangling final key kept at an empty value.
+    if let Some(pairs) = pairs_of(&tokenise(body), false) {
+        notes.push(
+            "TEXT segment has no closing delimiter; rebuilt TEXT canonically".to_string(),
+        );
+        return Ok((delim, pairs, text_end, notes));
     }
-    Ok((delim, pairs, text_end_inclusive))
+    Err(malformed())
 }
 
 /// Serialise TEXT pairs with the delimiter, doubling the delimiter inside
@@ -524,8 +615,13 @@ fn inspect_chain(bytes: &[u8]) -> Result<Vec<DatasetInfo>, String> {
                 header.text_start
             ));
         }
-        let (delimiter, pairs, text_end_inclusive) =
-            parse_text(bytes, base, header.text_start, header.text_end)?;
+        let (delimiter, pairs, text_end_inclusive, text_normalisations) = parse_text(
+            bytes,
+            base,
+            header.text_start,
+            header.text_end,
+            header.data_start,
+        )?;
         check_offsets(&header, &pairs, datasets.len())?;
         check_datatype(&pairs, datasets.len())?;
         let nextdata = lookup_usize(&pairs, "$NEXTDATA")?.unwrap_or(0);
@@ -552,7 +648,16 @@ fn inspect_chain(bytes: &[u8]) -> Result<Vec<DatasetInfo>, String> {
                 base + header.text_end
             ));
         }
-        datasets.push(DatasetInfo { base, header, delimiter, pairs, text_end_inclusive, nextdata, span_end });
+        datasets.push(DatasetInfo {
+            base,
+            header,
+            delimiter,
+            pairs,
+            text_end_inclusive,
+            text_normalisations,
+            nextdata,
+            span_end,
+        });
         if nextdata == 0 {
             break;
         }
@@ -596,6 +701,256 @@ fn normalise_pairs(pairs: &[(String, String)]) -> (Vec<(String, String)>, Vec<St
         }
     }
     (out, notes)
+}
+
+/// Seq 730 (reader half): required offset keywords an FCS 3.x dataset
+/// is missing, with the no-op value staging adds for each.
+/// `$BEGINSTEXT`/`$ENDSTEXT`/`$NEXTDATA` default to 0 (no supplementary
+/// TEXT, no chained dataset — the state `inspect_chain` already assumed
+/// for a missing `$NEXTDATA`); the ANALYSIS/DATA offsets default to the
+/// HEADER's own values, which `check_offsets` already trusted when TEXT
+/// omitted them. `$BEGINDATA`/`$ENDDATA` are only added when the HEADER
+/// carries a real offset to copy — a fabricated 0 would help nothing.
+/// FCS 2.0 predates these keywords and the crate opens it without them,
+/// so 2.0 datasets are left alone.
+fn missing_required_keywords(info: &DatasetInfo) -> Vec<(String, String)> {
+    if !info.header.version.starts_with("FCS3") {
+        return Vec::new();
+    }
+    let defaults: [(&str, Option<usize>); 7] = [
+        ("$BEGINSTEXT", Some(0)),
+        ("$ENDSTEXT", Some(0)),
+        ("$NEXTDATA", Some(0)),
+        ("$BEGINANALYSIS", Some(info.header.analysis_start)),
+        ("$ENDANALYSIS", Some(info.header.analysis_end)),
+        (
+            "$BEGINDATA",
+            (info.header.data_start != 0).then_some(info.header.data_start),
+        ),
+        (
+            "$ENDDATA",
+            (info.header.data_end != 0).then_some(info.header.data_end),
+        ),
+    ];
+    defaults
+        .into_iter()
+        .filter_map(|(key, value)| match (lookup(&info.pairs, key), value) {
+            (None, Some(value)) => Some((key.to_string(), value.to_string())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Seq 732: how to mask one dataset's integer DATA words to their
+/// `$PnR` range bits in the staged copy. `masks[i]` is the keep-mask
+/// for parameter `i` (`None` = the range fills the word, nothing to
+/// mask); `precision_risk` is true when a 32-bit word carries flag bits
+/// above its range — the case where the crate's f32-first conversion
+/// rounds the value before masking, and the only case that forces a
+/// staged rebuild on its own (16-bit words are exact in f32, so the
+/// crate's own mask is exact for them; they are still masked here
+/// whenever a rebuild happens for another reason, matching FlowIO).
+struct IntegerMaskPlan {
+    widths: Vec<usize>,
+    masks: Vec<Option<u32>>,
+    little_endian: bool,
+    precision_risk: bool,
+    data_start: usize,
+    data_end: usize,
+    tot: Option<usize>,
+}
+
+/// The mask plan for a dataset, or `None` when there is nothing to mask
+/// (non-integer data, bit-packed widths the crate unpacks itself,
+/// ranges filling their words, or metadata too incomplete for the
+/// crate to open the file anyway — its error stands). Refuses only
+/// when masking is needed for correctness but cannot be done safely:
+/// an unrecognised `$BYTEORD` over 32-bit flag-bit words.
+fn integer_mask_plan(info: &DatasetInfo) -> Result<Option<IntegerMaskPlan>, String> {
+    let pairs = &info.pairs;
+    let datatype = lookup(pairs, "$DATATYPE").map(|v| v.trim().to_ascii_uppercase());
+    if datatype.as_deref() != Some("I") {
+        return Ok(None);
+    }
+    let Some(par) = lookup_usize(pairs, "$PAR")? else {
+        return Ok(None);
+    };
+    if par == 0 || par > pairs.len() {
+        // $PAR beyond the keyword count cannot describe real parameters
+        // (Issue 122: never loop to a hostile $PAR).
+        return Ok(None);
+    }
+    let mut widths = Vec::with_capacity(par);
+    let mut masks = Vec::with_capacity(par);
+    let mut precision_risk = false;
+    for n in 1..=par {
+        let Some(bits) = lookup(pairs, &format!("$P{n}B"))
+            .and_then(|v| v.trim().parse::<usize>().ok())
+        else {
+            return Ok(None);
+        };
+        if !matches!(bits, 16 | 32) {
+            // Bit-packed / unsupported widths: check_datatype has
+            // already refused the byte-aligned ones; the rest take the
+            // crate's MSB-first unpacking, where no flag bits exist.
+            return Ok(None);
+        }
+        widths.push(bits / 8);
+        let range = lookup(pairs, &format!("$P{n}R"))
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .filter(|&r| r >= 2);
+        // FlowIO's rule: mask to the next power of two at or above
+        // $PnR, minus one (a 20-bit range in a 32-bit word keeps 20
+        // bits; $PnR 11209599 keeps 24).
+        let mask = range.and_then(|r| {
+            let keep = r.checked_next_power_of_two()?;
+            (keep < (1u64 << bits)).then_some((keep - 1) as u32)
+        });
+        if bits == 32 && mask.is_some() {
+            precision_risk = true;
+        }
+        masks.push(mask);
+    }
+    if masks.iter().all(Option::is_none) {
+        return Ok(None);
+    }
+    let byteord = lookup(pairs, "$BYTEORD").map(|v| v.trim().to_string());
+    let little_endian = match byteord.as_deref() {
+        Some("1,2,3,4" | "1,2") => true,
+        Some("4,3,2,1" | "2,1") => false,
+        _ if precision_risk => {
+            return Err(format!(
+                "Refusing to stage integer data with flag bits above the $PnR range: \
+                 $BYTEORD {:?} is not a byte order Titer can mask safely",
+                byteord.as_deref().unwrap_or("<missing>")
+            ));
+        }
+        _ => return Ok(None),
+    };
+    // DATA extent: HEADER offsets, falling back to TEXT (check_offsets
+    // has already refused any disagreement between the two).
+    let data_start = if info.header.data_start != 0 {
+        info.header.data_start
+    } else {
+        lookup_usize(pairs, "$BEGINDATA")?.unwrap_or(0)
+    };
+    let data_end = if info.header.data_end != 0 {
+        info.header.data_end
+    } else {
+        lookup_usize(pairs, "$ENDDATA")?.unwrap_or(0)
+    };
+    if data_start == 0 {
+        return Ok(None);
+    }
+    let tot = lookup_usize(pairs, "$TOT")?;
+    Ok(Some(IntegerMaskPlan {
+        widths,
+        masks,
+        little_endian,
+        precision_risk,
+        data_start,
+        data_end,
+        tot,
+    }))
+}
+
+/// Apply an `IntegerMaskPlan` to a rebuilt dataset span. `delta` is the
+/// TEXT length change the rebuild applied: DATA past TEXT moved with
+/// it, DATA before TEXT (coulter.lmd ds2) did not. Returns the
+/// normalisation note when any parameter was masked. Only complete
+/// events inside the DATA segment are touched — a segment too short
+/// for `$TOT` is the crate's error to report, not a staging panic —
+/// and a DATA segment overlapping TEXT or running past the span is
+/// refused rather than masked into corruption.
+fn mask_integer_data(
+    span: &mut [u8],
+    info: &DatasetInfo,
+    plan: &IntegerMaskPlan,
+    delta: isize,
+) -> Result<Option<String>, String> {
+    let stride: usize = plan.widths.iter().sum();
+    if stride == 0 {
+        return Ok(None);
+    }
+    let data_start = shifted(plan.data_start, info.text_end_inclusive, delta)?;
+    // Segment end in span coordinates. A missing/zero end is derived
+    // from $TOT; an end before the start is malformed.
+    let data_end = if plan.data_end >= plan.data_start && plan.data_end != 0 {
+        shifted(plan.data_end, info.text_end_inclusive, delta)?
+    } else if let Some(tot) = plan.tot {
+        data_start
+            .checked_add(tot.saturating_mul(stride))
+            .and_then(|v| v.checked_sub(1))
+            .unwrap_or(usize::MAX)
+    } else {
+        return Ok(None);
+    };
+    let text_start = info.header.text_start;
+    // Overlap guard against the ORIGINAL layout: DATA and TEXT must be
+    // disjoint segments, or masking would rewrite TEXT bytes.
+    if (text_start..=info.text_end_inclusive).contains(&plan.data_start)
+        || (plan.data_start <= info.text_end_inclusive && plan.data_end >= text_start)
+    {
+        return Err(
+            "Refusing to mask integer DATA that overlaps the TEXT segment".to_string(),
+        );
+    }
+    if data_start >= span.len() {
+        return Err(format!(
+            "Refusing to stage: DATA start {data_start} is past the {} byte dataset span",
+            span.len()
+        ));
+    }
+    let segment_len = (data_end.saturating_sub(data_start) + 1).min(span.len() - data_start);
+    let events = (segment_len / stride).min(plan.tot.unwrap_or(usize::MAX));
+    let masked_params = plan.masks.iter().filter(|m| m.is_some()).count();
+    if masked_params == 0 || events == 0 {
+        return Ok(None);
+    }
+    for event in 0..events {
+        let mut at = data_start + event * stride;
+        for (width, mask) in plan.widths.iter().zip(&plan.masks) {
+            if let Some(mask) = mask {
+                match width {
+                    2 => {
+                        let raw = if plan.little_endian {
+                            u16::from_le_bytes([span[at], span[at + 1]])
+                        } else {
+                            u16::from_be_bytes([span[at], span[at + 1]])
+                        };
+                        let kept = (raw as u32 & mask) as u16;
+                        let bytes = if plan.little_endian {
+                            kept.to_le_bytes()
+                        } else {
+                            kept.to_be_bytes()
+                        };
+                        span[at..at + 2].copy_from_slice(&bytes);
+                    }
+                    4 => {
+                        let raw = if plan.little_endian {
+                            u32::from_le_bytes([span[at], span[at + 1], span[at + 2], span[at + 3]])
+                        } else {
+                            u32::from_be_bytes([span[at], span[at + 1], span[at + 2], span[at + 3]])
+                        };
+                        let kept = raw & mask;
+                        let bytes = if plan.little_endian {
+                            kept.to_le_bytes()
+                        } else {
+                            kept.to_be_bytes()
+                        };
+                        span[at..at + 4].copy_from_slice(&bytes);
+                    }
+                    _ => {}
+                }
+            }
+            at += width;
+        }
+    }
+    Ok(Some(format!(
+        "Masked integer DATA flag bits above the $PnR range on {masked_params} \
+         parameter(s) before opening (the reader converts to float before masking, \
+         which rounds flag-bit words)"
+    )))
 }
 
 /// Offsets that point past TEXT move with it when TEXT is rebuilt; an
@@ -648,7 +1003,23 @@ fn rebuild_dataset(bytes: &[u8], info: &DatasetInfo) -> Result<(Vec<u8>, Vec<Str
                 .to_string(),
         );
     }
-    let (pairs, mut notes) = normalise_pairs(&info.pairs);
+    let (mut pairs, mut notes) = normalise_pairs(&info.pairs);
+    notes.extend(info.text_normalisations.iter().cloned());
+    // Seq 730: add the required offset keywords the file omitted, so
+    // the crate opens the staged copy. Appended before the fixpoint so
+    // their values shift with TEXT like every other offset keyword.
+    let added = missing_required_keywords(info);
+    if !added.is_empty() {
+        notes.push(format!(
+            "Added missing required keyword(s) {}",
+            added
+                .iter()
+                .map(|(k, v)| format!("{k} {v}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+        pairs.extend(added);
+    }
     let old_text_len = info.text_end_inclusive - header.text_start + 1;
     // Fixpoint: offset values depend on the TEXT length delta, which
     // depends on the offset values' digit counts.
@@ -738,6 +1109,14 @@ fn rebuild_dataset(bytes: &[u8], info: &DatasetInfo) -> Result<(Vec<u8>, Vec<Str
     if first_segment > 58 {
         shift_other_offsets(&mut span[58..first_segment], info.text_end_inclusive, delta)?;
     }
+    // Seq 732: mask integer flag bits in the staged copy's DATA, in
+    // the integer domain, before the crate's f32 conversion can round
+    // them into the value.
+    if let Some(plan) = integer_mask_plan(info)? {
+        if let Some(note) = mask_integer_data(&mut span, info, &plan, delta)? {
+            notes.push(note);
+        }
+    }
     Ok((span, notes))
 }
 
@@ -757,10 +1136,17 @@ fn shift_pairs(
         let key = k.trim().to_ascii_uppercase();
         let new_v = match key.as_str() {
             "$BEGINDATA" | "$ENDDATA" | "$BEGINANALYSIS" | "$ENDANALYSIS" | "$BEGINSTEXT"
-            | "$ENDSTEXT" => match v.trim().parse::<usize>() {
+            | "$ENDSTEXT" | "$BEGINTEXT" => match v.trim().parse::<usize>() {
                 // Unparseable values keep the pre-existing fallback (left
                 // alone); a parseable value that overflows when shifted
                 // refuses staging instead of wrapping.
+                Ok(n) => shifted(n, text_end, delta)?.to_string(),
+                Err(_) => v.clone(),
+            },
+            // $ENDTEXT points at TEXT's own inclusive end, so it moves
+            // by the full delta even though it does not point past TEXT.
+            "$ENDTEXT" => match v.trim().parse::<usize>() {
+                Ok(n) if n == text_end => (n as isize + delta).max(0).to_string(),
                 Ok(n) => shifted(n, text_end, delta)?.to_string(),
                 Err(_) => v.clone(),
             },
@@ -880,6 +1266,22 @@ fn stage_fcs_bytes(original: &[u8], original_path: &Path, dataset: usize) -> Res
         // The rebuild records the TEXT normalisations itself; here only
         // detect whether any exist.
         if !normalise_pairs(&info.pairs).1.is_empty() {
+            needs_rebuild = true;
+        }
+        // Seq 731: lenient TEXT (padding / missing closing delimiter)
+        // is rebuilt canonically in the staged copy.
+        if !info.text_normalisations.is_empty() {
+            needs_rebuild = true;
+        }
+        // Seq 730: missing required offset keywords are added.
+        if !missing_required_keywords(info).is_empty() {
+            needs_rebuild = true;
+        }
+        // Seq 732: 32-bit integer flag bits above the $PnR range are
+        // masked in the staged copy. (16-bit-only masking rides along
+        // with any other rebuild; it never forces one — see
+        // IntegerMaskPlan.)
+        if integer_mask_plan(info)?.is_some_and(|plan| plan.precision_risk) {
             needs_rebuild = true;
         }
     }
@@ -1801,6 +2203,7 @@ mod tests {
             // before ever reading this field; the value only has to be
             // coherent, not load-bearing.
             text_end_inclusive: 57,
+            text_normalisations: Vec::new(),
             nextdata: 0,
             span_end: 59,
         };
@@ -1811,9 +2214,11 @@ mod tests {
 
     #[test]
     fn bug123_other_offset_past_8_chars_is_refused_not_panic() {
-        // (3) An OTHER offset of 99_999_999 shifted by the +4 bytes of
-        // the short-$BYTEORD normalisation ("1,2" -> "1,2,3,4") becomes
-        // 100_000_003, which formats to 9 characters — the old
+        // (3) An OTHER offset of 99_999_999 shifted by the TEXT growth
+        // while staging — +4 bytes of short-$BYTEORD normalisation
+        // ("1,2" -> "1,2,3,4") plus +70 bytes of seq-730 required
+        // keywords this minimal FCS 3.0 file omits — becomes
+        // 100_000_073, which formats to 9 characters — the old
         // copy_from_slice panicked.
         let mut gap = b"99999999".to_vec();
         gap.extend(std::iter::repeat_n(b' ', 34));
@@ -1823,7 +2228,7 @@ mod tests {
         let err = bug123_stage(&bytes)
             .expect_err("staging must refuse, not panic, on an OTHER offset past 8 chars");
         assert!(
-            err.contains("OTHER") && err.contains("100000003"),
+            err.contains("OTHER") && err.contains("100000073"),
             "refusal must name the OTHER offset and its shifted value: {err}"
         );
 
@@ -1950,6 +2355,47 @@ mod tests {
         let stop = corpus("data_stop_offset_discrepancy_example.fcs").expect("stop file in corpus");
         let err = read_fcs_sample(&stop, 0).expect_err("stop-offset discrepancy must be refused");
         assert!(err.contains("disagrees"), "stop refusal must name the disagreement: {err}");
+
+        // Seq 731/732 real files, when the corpus carries them (values
+        // are FlowIO decodes of the same public files): Attune G11.fcs
+        // space-pads TEXT to the 8192 block boundary; FACSCalibur
+        // data1.fcs ends TEXT on a dangling key with no closing
+        // delimiter; variable_int_example.fcs Time is a 32-bit word
+        // with flag bits above its $PnR, exact only when masked in the
+        // integer domain.
+        if let Some(g11) = corpus("G11.fcs") {
+            let sample = read_fcs_sample(&g11, 0).expect("G11.fcs must open after staging");
+            assert_eq!(sample.event_count, 5785);
+            assert_eq!(sample.parameters.len(), 12);
+            assert_eq!(sample.columns[0][0], 14.0, "G11 Time[0] (flowio: 14)");
+            assert_eq!(sample.columns[1][0], 134698.0, "G11 FSC-A[0] (flowio: 134698)");
+            assert!(
+                sample.normalisations.iter().any(|n| n.contains("padding")),
+                "G11 padding trim must be recorded: {:?}",
+                sample.normalisations
+            );
+        }
+        if let Some(data1) = corpus("data1.fcs") {
+            let sample = read_fcs_sample(&data1, 0).expect("data1.fcs must open after staging");
+            assert_eq!(sample.event_count, 13367);
+            assert_eq!(sample.parameters.len(), 8);
+            assert_eq!(sample.columns[0][0], 323.0, "data1 FSC-H[0] (flowio: 323)");
+            assert!(
+                sample.normalisations.iter().any(|n| n.contains("closing delimiter")),
+                "data1 missing closing delimiter must be recorded: {:?}",
+                sample.normalisations
+            );
+        }
+        if let Some(variable) = corpus("variable_int_example.fcs") {
+            let sample =
+                read_fcs_sample(&variable, 0).expect("variable_int_example.fcs must open");
+            assert_eq!(sample.event_count, 2);
+            assert_eq!(
+                sample.columns[25],
+                vec![8265081.0, 15691602.0],
+                "Time must be the exact integer-masked values (flowio)"
+            );
+        }
     }
 
     // ── Issue 122: unbounded `1..=$PAR` loop is a main-thread CPU DoS ──
@@ -2166,9 +2612,14 @@ mod tests {
             .expect("staging fixture must stage");
         assert!(staged.staged, "the short $BYTEORD must trigger a rebuild");
         let header = parse_header(&staged.bytes, 0).expect("staged HEADER must parse");
-        let (_delim, pairs, _text_end_inclusive) =
-            parse_text(&staged.bytes, 0, header.text_start, header.text_end)
-                .expect("staged TEXT must parse");
+        let (_delim, pairs, _text_end_inclusive, _notes) = parse_text(
+            &staged.bytes,
+            0,
+            header.text_start,
+            header.text_end,
+            header.data_start,
+        )
+        .expect("staged TEXT must parse");
         let text_begin = lookup_usize(&pairs, "$BEGINDATA")
             .expect("staged TEXT $begindata must parse")
             .expect("staged TEXT must carry $begindata");
@@ -2185,5 +2636,295 @@ mod tests {
             "staged TEXT $enddata {text_end} must equal HEADER DATA end {}",
             header.data_end
         );
+    }
+
+    // ── Seq 730/731/732: FlowJo real-data Rust legs (2026-12-11) ───────
+    // Public-corpus defects (Attune G11.fcs, FACSCalibur data1.fcs,
+    // coulter.lmd ds2, variable_int_example.fcs — see the Plane items):
+    // the export writer declared big-endian over little-endian bytes and
+    // omitted required keywords, the reader refused space-padded /
+    // unclosed TEXT, and integer flag bits above $PnR polluted the f32
+    // mantissa before the crate masked them. These synthetic pins encode
+    // each defect's shape; the corpus files themselves stay outside the
+    // repo. Pre-fix every test below fails.
+
+    /// Build a synthetic FCS file from raw TEXT pairs + DATA bytes.
+    /// `$BEGINDATA`/`$ENDDATA` are filled in from the computed layout
+    /// (fixpoint on digit widths). `text_tail` is appended to the
+    /// serialised TEXT segment (space padding, a dangling key, …) and
+    /// counts inside the HEADER TEXT end, exactly as the real writers
+    /// that produced seq 731's files laid it out; `omit_closing` drops
+    /// the serialised TEXT's closing delimiter first.
+    fn synth_raw_fcs(
+        version: &str,
+        pairs: &[(&str, &str)],
+        data: &[u8],
+        text_tail: &[u8],
+        omit_closing: bool,
+    ) -> Vec<u8> {
+        let mut data_start = 58usize;
+        let mut data_end = 58usize;
+        let mut text = Vec::new();
+        for _ in 0..10 {
+            let mut full: Vec<(String, String)> =
+                pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            full.push(("$BEGINDATA".to_string(), data_start.to_string()));
+            full.push(("$ENDDATA".to_string(), data_end.to_string()));
+            text = serialise_text(b'/', &full);
+            if omit_closing {
+                assert_eq!(text.pop(), Some(b'/'), "serialised TEXT ends with its delimiter");
+            }
+            text.extend_from_slice(text_tail);
+            let next_start = 58 + text.len();
+            let next_end = next_start + data.len().saturating_sub(1);
+            if next_start == data_start && next_end == data_end {
+                break;
+            }
+            data_start = next_start;
+            data_end = next_end;
+        }
+        let text_end = 58 + text.len() - 1;
+        let mut out = Vec::new();
+        out.extend_from_slice(version.as_bytes());
+        while out.len() < 10 {
+            out.push(b' ');
+        }
+        for v in [58, text_end, data_start, data_end, 0, 0] {
+            out.extend_from_slice(format!("{v:8}").as_bytes());
+        }
+        assert_eq!(out.len(), 58);
+        out.extend_from_slice(&text);
+        out.extend_from_slice(data);
+        out
+    }
+
+    /// Write synthetic bytes to a temp `.fcs` and read them back through
+    /// the full reader (staging + crate), as an import would.
+    fn read_synth(name: &str, bytes: &[u8]) -> Result<ReadFcsSample, String> {
+        let dir = std::env::temp_dir().join(format!(
+            "titer-seq73x-{}-{}",
+            std::process::id(),
+            STAGE_COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let path = dir.join(format!("{name}.fcs"));
+        std::fs::write(&path, bytes).expect("write synthetic FCS");
+        let result = read_fcs_sample(path.to_str().unwrap(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+        result
+    }
+
+    fn seq73x_float_pairs() -> Vec<(&'static str, &'static str)> {
+        vec![
+            ("$BYTEORD", "1,2,3,4"),
+            ("$DATATYPE", "F"),
+            ("$MODE", "L"),
+            ("$PAR", "1"),
+            ("$TOT", "2"),
+            ("$P1B", "32"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FS"),
+            ("$P1R", "262144"),
+            ("$BEGINANALYSIS", "0"),
+            ("$ENDANALYSIS", "0"),
+            ("$BEGINSTEXT", "0"),
+            ("$ENDSTEXT", "0"),
+            ("$NEXTDATA", "0"),
+        ]
+    }
+
+    fn seq73x_float_data() -> Vec<u8> {
+        [100.0f32, 200.0].iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn seq730_reader_adds_missing_required_keywords() {
+        // Seq 730 (reader half): an FCS 3.1 file missing
+        // $BEGINSTEXT/$ENDSTEXT/$NEXTDATA — Titer's own pre-fix export
+        // shape — was refused by flow-fcs ("missing 3 required
+        // keyword(s)"). Staging must add them (0 = no supplementary
+        // TEXT, no chained dataset) and record the normalisation.
+        let pairs: Vec<(&str, &str)> = seq73x_float_pairs()
+            .into_iter()
+            .filter(|(k, _)| !matches!(*k, "$BEGINSTEXT" | "$ENDSTEXT" | "$NEXTDATA"))
+            .collect();
+        let bytes = synth_raw_fcs("FCS3.1", &pairs, &seq73x_float_data(), &[], false);
+        let sample = read_synth("seq730-missing-keywords", &bytes)
+            .expect("a file missing $BEGINSTEXT/$ENDSTEXT/$NEXTDATA must open after staging");
+        assert_eq!(sample.columns[0], vec![100.0, 200.0]);
+        assert!(
+            sample.normalisations.iter().any(|n| n.contains("$BEGINSTEXT")),
+            "the added keywords must be recorded: {:?}",
+            sample.normalisations
+        );
+    }
+
+    #[test]
+    fn seq730_export_round_trips_through_the_reader() {
+        // Seq 730 (writer half, end to end): bytes from the export
+        // writer must re-import through Titer's own reader with the
+        // exact values — pre-fix the writer declared $BYTEORD 4,3,2,1
+        // (big-endian) over little-endian f32 bytes and omitted the
+        // required keywords, so its own reader refused the file and
+        // FlowJo/FlowIO read byte-swapped garbage.
+        let params = vec![crate::flow_export::ExportParameter {
+            name: "FS".to_string(),
+            range: Some(262144.0),
+            stain: None,
+        }];
+        let bytes = crate::flow_export::build_fcs_bytes(
+            &params,
+            &[vec![100.0, 200.0, 300.0]],
+            None,
+            "seq730-round-trip.fcs",
+            None,
+        )
+        .expect("export must build");
+        let sample = read_synth("seq730-round-trip", &bytes)
+            .expect("Titer's own export must re-import");
+        assert_eq!(sample.columns[0], vec![100.0, 200.0, 300.0]);
+        assert_eq!(sample.event_count, 3);
+    }
+
+    #[test]
+    fn seq731_space_padded_text_opens() {
+        // Seq 731: Attune NxT G11.fcs (FCS 3.1) space-pads TEXT to the
+        // 8192-byte block boundary — the closing delimiter sits far
+        // before the HEADER TEXT end. Pre-fix parse_text tolerated one
+        // trailing byte and refused the file outright.
+        let bytes = synth_raw_fcs(
+            "FCS3.1",
+            &seq73x_float_pairs(),
+            &seq73x_float_data(),
+            &[b' '; 512],
+            false,
+        );
+        let sample = read_synth("seq731-padded", &bytes)
+            .expect("space-padded TEXT must open after staging");
+        assert_eq!(sample.columns[0], vec![100.0, 200.0]);
+        assert!(
+            sample.normalisations.iter().any(|n| n.contains("padding")),
+            "the padding trim must be recorded: {:?}",
+            sample.normalisations
+        );
+    }
+
+    #[test]
+    fn seq731_missing_closing_delimiter_opens() {
+        // Seq 731: FACSCalibur data1.fcs (FCS 2.0) ends TEXT with a
+        // dangling custom key whose final byte is an escaped delimiter
+        // and no closing delimiter (…/&13Analysis Doc.\\ in the real
+        // file, `\`-delimited). A complete-pairs segment that simply
+        // omits the closing delimiter is the same writer sloppiness.
+        // Both must open, rebuilt canonically, with the dangling key
+        // kept at an empty value.
+        let dangling = synth_raw_fcs(
+            "FCS3.1",
+            &seq73x_float_pairs(),
+            &seq73x_float_data(),
+            b"/CUSTOM//",
+            true,
+        );
+        let sample = read_synth("seq731-dangling", &dangling)
+            .expect("TEXT with a dangling key and no closing delimiter must open");
+        assert_eq!(sample.columns[0], vec![100.0, 200.0]);
+        assert!(
+            sample.normalisations.iter().any(|n| n.contains("closing delimiter")),
+            "the missing closing delimiter must be recorded: {:?}",
+            sample.normalisations
+        );
+
+        let unclosed = synth_raw_fcs(
+            "FCS3.1",
+            &seq73x_float_pairs(),
+            &seq73x_float_data(),
+            &[],
+            true,
+        );
+        let sample = read_synth("seq731-unclosed", &unclosed)
+            .expect("TEXT with complete pairs and no closing delimiter must open");
+        assert_eq!(sample.columns[0], vec![100.0, 200.0]);
+    }
+
+    #[test]
+    fn seq732_integer_flag_bits_masked_before_f32() {
+        // Seq 732: coulter.lmd ds2 ($PnB 32, $PnR 1048576 = 20-bit
+        // range in a 32-bit word) and variable_int_example.fcs Time
+        // ($PnB 32, $PnR 11209599): flag bits above the range must be
+        // masked in the integer domain. The crate converts the raw
+        // word to f32 first, so the flag bits round the low bits
+        // (8265081 read back as 8265088) before its mask applies.
+        // Staging masks the DATA words of the staged copy instead.
+        let pairs = vec![
+            ("$BYTEORD", "1,2,3,4"),
+            ("$DATATYPE", "I"),
+            ("$MODE", "L"),
+            ("$PAR", "2"),
+            ("$TOT", "1"),
+            ("$P1B", "32"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FS"),
+            ("$P1R", "1048576"),
+            ("$P2B", "32"),
+            ("$P2E", "0,0"),
+            ("$P2N", "Time"),
+            ("$P2R", "11209599"),
+            ("$BEGINANALYSIS", "0"),
+            ("$ENDANALYSIS", "0"),
+            ("$BEGINSTEXT", "0"),
+            ("$ENDSTEXT", "0"),
+            ("$NEXTDATA", "0"),
+        ];
+        let raw_fs: u32 = (1 << 31) | (1 << 25) | 61057;
+        let raw_time: u32 = (0x5A << 24) | 8265081;
+        let mut data = Vec::new();
+        data.extend_from_slice(&raw_fs.to_le_bytes());
+        data.extend_from_slice(&raw_time.to_le_bytes());
+        let bytes = synth_raw_fcs("FCS3.0", &pairs, &data, &[], false);
+        let sample = read_synth("seq732-flag-bits", &bytes)
+            .expect("integer flag-bit file must open");
+        assert_eq!(sample.columns[0], vec![61057.0], "FS must be the exact masked value");
+        assert_eq!(sample.columns[1], vec![8265081.0], "Time must be the exact masked value");
+        assert!(
+            sample.normalisations.iter().any(|n| n.contains("flag bits")),
+            "the DATA masking must be recorded: {:?}",
+            sample.normalisations
+        );
+    }
+
+    #[test]
+    fn seq732_big_endian_and_mixed_widths_masked() {
+        // Seq 732, the other shapes: big-endian 32-bit words, and a
+        // 16-bit parameter beside the 32-bit one (variable_int's
+        // layout — 25×16-bit + Time 32-bit). The 16-bit value is
+        // exact in f32 either way; the 32-bit one is not.
+        let pairs = vec![
+            ("$BYTEORD", "4,3,2,1"),
+            ("$DATATYPE", "I"),
+            ("$MODE", "L"),
+            ("$PAR", "2"),
+            ("$TOT", "1"),
+            ("$P1B", "16"),
+            ("$P1E", "0,0"),
+            ("$P1N", "FS"),
+            ("$P1R", "1024"),
+            ("$P2B", "32"),
+            ("$P2E", "0,0"),
+            ("$P2N", "Time"),
+            ("$P2R", "1048576"),
+            ("$BEGINANALYSIS", "0"),
+            ("$ENDANALYSIS", "0"),
+            ("$BEGINSTEXT", "0"),
+            ("$ENDSTEXT", "0"),
+            ("$NEXTDATA", "0"),
+        ];
+        let raw_time: u32 = (0xABC << 20) | 347664;
+        let mut data = Vec::new();
+        data.extend_from_slice(&700u16.to_be_bytes());
+        data.extend_from_slice(&raw_time.to_be_bytes());
+        let bytes = synth_raw_fcs("FCS3.0", &pairs, &data, &[], false);
+        let sample = read_synth("seq732-be", &bytes).expect("big-endian flag-bit file must open");
+        assert_eq!(sample.columns[0], vec![700.0]);
+        assert_eq!(sample.columns[1], vec![347664.0], "Time must be the exact masked value");
     }
 }

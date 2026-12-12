@@ -31,11 +31,17 @@
 //!   has no TEXT keyword to fall back on, so a 0 there would leave no
 //!   way to locate TEXT at all.
 //! - TEXT: `/`-delimited keyword/value pairs (a `/` inside a value is
-//!   doubled), `$BYTEORD 4,3,2,1` (little-endian), `$DATATYPE F`
+//!   doubled), `$BYTEORD 1,2,3,4` (little-endian — seq 730: this once
+//!   declared `4,3,2,1`, big-endian, over little-endian bytes, so
+//!   FlowJo/FlowIO read byte-swapped garbage), `$DATATYPE F`
 //!   (float), `$MODE L` (list-mode), `$PAR`, `$TOT`, `$PnB 32`,
 //!   `$PnE 0,0`, `$PnN`, `$PnR` (the source range), `$PnS` (the stain,
 //!   when the source names one), `$FIL`, `$BEGINDATA` / `$ENDDATA`
-//!   (agreeing with the HEADER DATA offsets), and `$SPILLOVER` when a
+//!   (agreeing with the HEADER DATA offsets), `$BEGINANALYSIS` /
+//!   `$ENDANALYSIS` / `$BEGINSTEXT` / `$ENDSTEXT` / `$NEXTDATA` (all 0:
+//!   no ANALYSIS or supplementary TEXT segment, no chained dataset —
+//!   required keywords whose absence made the reader refuse Titer's
+//!   own exports, seq 730), and `$SPILLOVER` when a
 //!   matrix is carried (`n,fl1,…,fln,v11,…,vnn`, row-major — the source
 //!   matrix, preserved verbatim, never the inverse).
 //! - DATA: float32 little-endian, event-major, one row per selected
@@ -240,7 +246,9 @@ fn build_text(
     spillover: Option<(&[String], &[Vec<f64>])>,
 ) -> Vec<u8> {
     let mut pairs: Vec<(String, String)> = vec![
-        ("$BYTEORD".to_string(), "4,3,2,1".to_string()),
+        // Little-endian, matching the f32 to_le_bytes DATA below
+        // (seq 730: 4,3,2,1 here declared big-endian over LE bytes).
+        ("$BYTEORD".to_string(), "1,2,3,4".to_string()),
         ("$DATATYPE".to_string(), "F".to_string()),
         ("$MODE".to_string(), "L".to_string()),
         ("$PAR".to_string(), params.len().to_string()),
@@ -249,6 +257,11 @@ fn build_text(
         ("$ENDDATA".to_string(), data_end.to_string()),
         ("$BEGINANALYSIS".to_string(), "0".to_string()),
         ("$ENDANALYSIS".to_string(), "0".to_string()),
+        // Required keywords (seq 730): no supplementary TEXT, no
+        // chained dataset.
+        ("$BEGINSTEXT".to_string(), "0".to_string()),
+        ("$ENDSTEXT".to_string(), "0".to_string()),
+        ("$NEXTDATA".to_string(), "0".to_string()),
         ("$BEGINTEXT".to_string(), HEADER_LEN.to_string()),
         ("$FIL".to_string(), file_name.to_string()),
     ];
@@ -566,6 +579,35 @@ mod tests {
             let on_disk = std::fs::read(&path).expect("the golden file must exist — regenerate with FLOW_FCS_REGEN_GOLDEN=1");
             assert_eq!(on_disk, bytes, "the golden file must be byte-identical to the writer's output");
         }
+    }
+
+    /// Seq 730: the writer emits f32 little-endian bytes, so TEXT must
+    /// declare `$BYTEORD 1,2,3,4` (little-endian) — pre-fix it declared
+    /// `4,3,2,1` (big-endian) and FlowJo/FlowIO read byte-swapped
+    /// garbage — and must carry the required `$BEGINSTEXT` /
+    /// `$ENDSTEXT` / `$NEXTDATA` keywords, whose absence made Titer's
+    /// own reader refuse its exports. The DATA words are decoded here
+    /// strictly per the declared byte order, as a foreign reader would.
+    #[test]
+    fn seq730_writer_declares_little_endian_and_required_keywords() {
+        let bytes = golden_bytes();
+        let text = text_of(&bytes);
+        assert!(
+            text.contains("/$BYTEORD/1,2,3,4/"),
+            "$BYTEORD must declare little-endian (1,2,3,4) over the f32 LE bytes: {text}"
+        );
+        for keyword in ["$BEGINSTEXT/0/", "$ENDSTEXT/0/", "$NEXTDATA/0/"] {
+            assert!(text.contains(keyword), "TEXT must carry {keyword}: {text}");
+        }
+        let data_start =
+            std::str::from_utf8(&bytes[26..34]).unwrap().trim().parse::<usize>().unwrap();
+        let words: Vec<f32> = bytes[data_start..]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|w| f32::from_le_bytes(*w))
+            .collect();
+        assert_eq!(words, vec![100.0, 10.0, 0.5, 300.0, 30.0, 2.5]);
     }
 
     #[test]
