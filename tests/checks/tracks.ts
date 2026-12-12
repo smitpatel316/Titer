@@ -74,9 +74,16 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     strictEqual(pickerValueForAnalysis("rm-anova"), "compare-many-groups");
     strictEqual(pickerValueForAnalysis("friedman"), "compare-many-groups");
     strictEqual(pickerValueForAnalysis("survival"), "survival");
+    // Nonlinear regression is a direct picker entry (XY, Multiple), so the
+    // advisor launches it as itself — not through the "interpolate" meta
+    // entry, whose wizard is the standard-curve flow.
+    strictEqual(pickerValueForAnalysis("nonlinear-regression"), "nonlinear-regression");
     ok(tableTypesSupportingAnalysis("survival").includes("survival"));
     ok(tableTypesSupportingAnalysis("survival").includes("multiple"));
     ok(tableTypesSupportingAnalysis("chi-square").includes("contingency"));
+    // The catalog query is data-less, so the row-band-gated three-way ANOVA
+    // still names its supporting table type instead of none.
+    deepStrictEqual(tableTypesSupportingAnalysis("three-way-anova"), ["grouped"]);
 
     const dialog = readFileSync("src/components/test-advisor-dialog.tsx", "utf8");
     ok(dialog.includes("visibleGuidanceQuestions"), "advisor dialog uses branch question helper");
