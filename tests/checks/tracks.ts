@@ -563,12 +563,27 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     // state (script, inputs, query, drafts) survives close/reopen.
     ok(shell.includes("everOpenedDialogs"), "app-shell.tsx must track ever-opened lazy dialogs");
     ok(shell.includes("LAZY_DIALOG_KINDS"), "app-shell.tsx must list the lazy dialog kinds it keeps mounted");
-    for (const kind of ["script", "sample-size-power", "simulate-data", "marketplace", "remote-picker", "cloud-settings"]) {
+    for (const kind of [
+      "script",
+      "sample-size-power",
+      "simulate-data",
+      "marketplace",
+      "remote-picker",
+      "cloud-settings",
+      "clone-graph",
+    ]) {
       ok(
         shell.includes(`keepMounted(selector?.kind === "${kind}", "${kind}")`),
         `app-shell.tsx must keep the ${kind} dialog mounted after first open`,
       );
     }
+    // CloneGraphDialog's checkbox choices have no reset-on-open, so the
+    // kind must also be recorded in LAZY_DIALOG_KINDS — keepMounted alone
+    // would unmount it on close and silently reset the choices.
+    ok(
+      shell.includes('  "clone-graph",'),
+      "app-shell.tsx must list clone-graph in LAZY_DIALOG_KINDS so its checkbox choices persist across opens",
+    );
     ok(shell.includes('keepMounted(regenDialogOpen, "regen-graphs")'), "app-shell.tsx must keep RegenerateGraphsDialog mounted after first open");
     ok(shell.includes("open={regenDialogOpen}"), "RegenerateGraphsDialog must take the real open flag, not a hardcoded open");
     ok(shell.includes('keepMounted(welcomeOpen, "welcome")'), "app-shell.tsx must keep WelcomeDialog mounted after first open");
