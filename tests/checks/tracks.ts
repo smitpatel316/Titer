@@ -732,6 +732,45 @@ export function registerTrackChecks(check: CheckRegistrar): void {
         deps as never,
       ),
     );
+    // Sweep 114: coordinates past the generous upper bound are refused
+    // too (the overflow-hidden layer would pin the note unreachable),
+    // on add and on update alike; the bound itself is accepted.
+    expectThrow("add floating note must refuse x past 100000", () =>
+      executeAddFloatingNote(job("add-floating-note", { node_id: "t1", text: "hi", x: 100001 }), deps as never),
+    );
+    expectThrow("update floating note must refuse y past 100000", () =>
+      executeUpdateFloatingNote(
+        job("update-floating-note", { node_id: "t1", note_id: noteId, y: 100001 }),
+        deps as never,
+      ),
+    );
+    const atBound = executeAddFloatingNote(
+      job("add-floating-note", { node_id: "t1", text: "edge", x: 100000, y: 100000 }),
+      deps as never,
+    );
+    executeDeleteFloatingNote(
+      job("delete-floating-note", { node_id: "t1", note_id: (atBound.result as { note_id: string }).note_id }),
+      deps as never,
+    );
+    // Sweep 114: a generated id that collides with a note already on
+    // the sheet is regenerated, never duplicated. The stubbed random
+    // sequence first yields the seeded id (note_i), then note_9.
+    nodes.t1.floatingNotes = [{ id: "note_i", text: "seed", color: "yellow", x: 0, y: 0 }];
+    const realRandom = Math.random;
+    const sequence = [0.5, 0.25];
+    Math.random = () => sequence.shift() ?? 0.75;
+    try {
+      const collided = executeAddFloatingNote(
+        job("add-floating-note", { node_id: "t1", text: "second" }),
+        deps as never,
+      );
+      strictEqual((collided.result as { note_id: string }).note_id, "note_9", "colliding note id must regenerate");
+    } finally {
+      Math.random = realRandom;
+    }
+    const ids = (nodes.t1.floatingNotes as { id: string }[]).map((n) => n.id);
+    strictEqual(new Set(ids).size, ids.length, "note ids on a sheet must be unique");
+    delete nodes.t1.floatingNotes;
 
     const mcp = readRustMcpSource();
     for (const name of [
@@ -746,6 +785,30 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     for (const action of ["add-floating-note", "update-floating-note", "delete-floating-note"]) {
       ok(dispatch.includes(`case "${action}":`), `mcp-dispatch.ts must route ${action}`);
     }
+    // Sweep 114: the Rust validators carry the same coordinate bound,
+    // and every sheet view mounts the notes layer (figure and flow
+    // sample included — the tools accept any sheet), with the add
+    // button beside it. What's New says sheets, not layouts.
+    ok(mcp.includes("FLOATING_NOTE_COORD_MAX: f64 = 100_000.0"), "Rust MCP must bound floating-note coordinates");
+    ok(
+      mcp.includes("must be a finite number between 0 and 100000"),
+      "Rust floating-note coordinate error must name the bound",
+    );
+    for (const view of [
+      "src/views/tables/table-view.tsx",
+      "src/views/analyses/analysis-view.tsx",
+      "src/views/graphs/graph-view.tsx",
+      "src/views/figures/figure-view.tsx",
+      "src/views/info/info-sheet-view.tsx",
+      "src/views/flow/sample-view.tsx",
+    ]) {
+      const source = readFileSync(view, "utf8");
+      ok(source.includes("<FloatingNotesLayer node={node} />"), `${view} must mount FloatingNotesLayer`);
+      ok(source.includes("<AddFloatingNoteButton node={node} />"), `${view} must offer AddFloatingNoteButton`);
+    }
+    const whatsNew = readFileSync("src/lib/whats-new.ts", "utf8");
+    ok(whatsNew.includes("floating notes on your sheets"), "What's New must say floating notes are on sheets");
+    ok(!whatsNew.includes("floating notes on your graphs and layouts"), "What's New must not claim layouts carry notes");
   });
 
   check("track 17: headless CLI defines diff subcommand in tauri.conf.json and diff_project_files in cli.rs", () => {
