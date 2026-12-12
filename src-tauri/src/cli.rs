@@ -704,10 +704,12 @@ pub fn inspect_project_file(path: &str, as_json: bool) -> Result<String, String>
         }
     }
 
-    let version = value.get("version").and_then(|v| v.as_u64());
+    // The saver writes `schemaVersion` (project-file.ts); there is no
+    // top-level `version` field in a .hlx/.pzt file.
+    let schema_version = value.get("schemaVersion").and_then(|v| v.as_u64());
     let summary = serde_json::json!({
         "path": path,
-        "version": version,
+        "schema_version": schema_version,
         "counts": {
             "nodes": nodes.len(),
             "tables": tables.len(),
@@ -856,7 +858,16 @@ pub fn validate_project_file(path: &str) -> Result<serde_json::Value, String> {
         }
     }
 
+    // Node types the frontend reader (`readNode` in project-file.ts)
+    // keeps; anything else is skipped on open, so it is invalid here.
+    // The reader lowercases `type` first, so the check does too.
+    const NODE_TYPES: [&str; 6] = ["table", "analysis", "graph", "figure", "info", "sample"];
     let mut tables = 0usize;
+    // Content the reader can open with no tables at all: orphaned
+    // analyses (their saved result is what they show) and flow samples
+    // (a sample-only project is a real project).
+    let mut orphaned_analyses = 0usize;
+    let mut samples = 0usize;
     for (key, node) in nodes {
         let obj = node
             .as_object()
@@ -865,13 +876,29 @@ pub fn validate_project_file(path: &str) -> Result<serde_json::Value, String> {
             .get("id")
             .and_then(|v| v.as_str())
             .ok_or_else(|| format!("\"{path}\" is invalid: node \"{key}\" is missing string id."))?;
-        let kind = obj
+        // References (parentId, rootOrder, childOrder) name the map key,
+        // and the reader renames the node to its key on open; a stored id
+        // that disagrees is a corrupt file, not a node under either name.
+        // `__proto__` can never be a node id: the reader drops it outright.
+        if id != key || key == "__proto__" {
+            return Err(format!(
+                "\"{path}\" is invalid: node \"{key}\" has id \"{id}\" that does not match its key."
+            ));
+        }
+        let kind_raw = obj
             .get("type")
             .and_then(|v| v.as_str())
             .ok_or_else(|| format!("\"{path}\" is invalid: node \"{id}\" is missing string type."))?;
+        let kind = kind_raw.to_ascii_lowercase();
+        if !NODE_TYPES.contains(&kind.as_str()) {
+            return Err(format!(
+                "\"{path}\" is invalid: node \"{id}\" has unknown type \"{kind_raw}\"."
+            ));
+        }
         if obj.get("name").and_then(|v| v.as_str()).is_none() {
             return Err(format!("\"{path}\" is invalid: node \"{id}\" is missing string name."));
         }
+        let orphaned = kind == "analysis" && obj.get("orphaned").and_then(|v| v.as_bool()) == Some(true);
         if let Some(parent_val) = obj.get("parentId") {
             if let Some(parent_id) = parent_val.as_str() {
                 if !nodes.contains_key(parent_id) {
@@ -885,18 +912,83 @@ pub fn validate_project_file(path: &str) -> Result<serde_json::Value, String> {
                 ));
             }
         }
-        if kind == "table" {
-            tables += 1;
-            if let Some(data) = obj.get("data").filter(|d| !d.is_null()) {
-                let cols_ok = data.get("columns").and_then(|c| c.as_array()).is_some();
-                let rows_ok = data.get("rows").and_then(|r| r.as_array()).is_some();
-                if !cols_ok || !rows_ok {
+        // Analyses and graphs belong to a table: the reader drops one
+        // whose parent is missing or is not a table (orphaned analyses
+        // excepted — they live at the root on their saved result).
+        if (kind == "analysis" && !orphaned) || kind == "graph" {
+            let parent_is_table = obj
+                .get("parentId")
+                .and_then(|v| v.as_str())
+                .and_then(|parent_id| nodes.get(parent_id))
+                .and_then(|parent| parent.get("type"))
+                .and_then(|t| t.as_str())
+                .is_some_and(|t| t.eq_ignore_ascii_case("table"));
+            if !parent_is_table {
+                return Err(format!(
+                    "\"{path}\" is invalid: node \"{id}\" parentId does not reference a table."
+                ));
+            }
+        }
+        match kind.as_str() {
+            "table" => {
+                tables += 1;
+                // The reader drops a table whose data is missing, null,
+                // or not an object with columns/rows arrays.
+                let data_ok = obj.get("data").and_then(|d| d.as_object()).is_some_and(|data| {
+                    data.get("columns").and_then(|c| c.as_array()).is_some()
+                        && data.get("rows").and_then(|r| r.as_array()).is_some()
+                });
+                if !data_ok {
                     return Err(format!(
                         "\"{path}\" is invalid: table \"{id}\" data must have columns and rows arrays."
                     ));
                 }
             }
+            "analysis" if orphaned => orphaned_analyses += 1,
+            "sample" => {
+                // A sample is only a sample when its reference reads
+                // (`readFlowSample`): an object with a non-empty sampleId
+                // and at least one parameter with a non-empty name. The
+                // reader drops any other sample node on open.
+                let sample_ok = obj
+                    .get("flowSample")
+                    .and_then(|s| s.as_object())
+                    .is_some_and(|sample| {
+                        let has_id = sample
+                            .get("sampleId")
+                            .and_then(|v| v.as_str())
+                            .is_some_and(|s| !s.is_empty());
+                        let has_parameter = sample
+                            .get("parameters")
+                            .and_then(|p| p.as_array())
+                            .is_some_and(|params| {
+                                params.iter().any(|param| {
+                                    param
+                                        .get("name")
+                                        .and_then(|n| n.as_str())
+                                        .is_some_and(|n| !n.is_empty())
+                                })
+                            });
+                        has_id && has_parameter
+                    });
+                if !sample_ok {
+                    return Err(format!(
+                        "\"{path}\" is invalid: sample \"{id}\" has no readable flowSample reference."
+                    ));
+                }
+                samples += 1;
+            }
+            _ => {}
         }
+    }
+
+    // With no tables, no orphaned analyses, and no samples there is
+    // nothing to show: the reader errors "no readable data tables"
+    // (an empty nodes map included).
+    if tables == 0 && orphaned_analyses == 0 && samples == 0 {
+        return Err(format!(
+            "\"{path}\" is invalid: project has no readable data tables."
+        ));
     }
 
     Ok(serde_json::json!({
@@ -1232,7 +1324,7 @@ mod tests {
             &path,
             serde_json::json!({
                 "app": "titer",
-                "version": 2,
+                "schemaVersion": 1,
                 "project": {
                     "rootOrder": ["t1", "fig1"],
                     "childOrder": { "t1": ["a1", "g1"] },
@@ -1279,6 +1371,7 @@ mod tests {
 
         let json_text = inspect_project_file(&path.to_string_lossy(), true).expect("json inspect");
         let parsed: serde_json::Value = serde_json::from_str(&json_text).expect("valid inspect json");
+        assert_eq!(parsed["schema_version"], 1, "inspect reads the saver's schemaVersion");
         assert_eq!(parsed["counts"]["nodes"], 4);
         assert_eq!(parsed["counts"]["tables"], 1);
         assert_eq!(parsed["counts"]["analyses"], 1);
@@ -1333,6 +1426,93 @@ mod tests {
         .expect("write bad table");
         let err = validate_project_file(&bad_table.to_string_lossy()).expect_err("bad table data fails");
         assert!(err.contains("columns and rows arrays"), "{err}");
+
+        // Nodes the frontend reader drops on open must not validate:
+        // id disagreeing with its map key, an unknown type, a table
+        // with missing/null data, an unreadable sample reference, and
+        // a project with nothing readable at all (empty included).
+        // Orphaned analyses and readable samples open with no tables,
+        // and the reader lowercases `type`, so those pass.
+        let table_node = serde_json::json!({
+            "id": "t1", "type": "table", "name": "Alpha",
+            "data": { "columns": ["Title", "Y1"], "rows": [["", "1"]] }
+        });
+        let cases: Vec<(&str, serde_json::Value, Option<&str>)> = vec![
+            (
+                "id-mismatch.hlx",
+                serde_json::json!({ "t1": { "id": "other", "type": "table", "name": "Alpha",
+                    "data": { "columns": [], "rows": [] } } }),
+                Some("does not match its key"),
+            ),
+            (
+                "unknown-type.hlx",
+                serde_json::json!({ "t1": table_node,
+                    "x1": { "id": "x1", "type": "widget", "name": "Mystery" } }),
+                Some("unknown type \"widget\""),
+            ),
+            (
+                "missing-data.hlx",
+                serde_json::json!({ "t1": { "id": "t1", "type": "table", "name": "Alpha" } }),
+                Some("columns and rows arrays"),
+            ),
+            (
+                "null-data.hlx",
+                serde_json::json!({ "t1": { "id": "t1", "type": "table", "name": "Alpha", "data": null } }),
+                Some("columns and rows arrays"),
+            ),
+            (
+                "empty.hlx",
+                serde_json::json!({}),
+                Some("no readable data tables"),
+            ),
+            (
+                "info-only.hlx",
+                serde_json::json!({ "i1": { "id": "i1", "type": "info", "name": "Notes" } }),
+                Some("no readable data tables"),
+            ),
+            (
+                "bad-sample.hlx",
+                serde_json::json!({ "s1": { "id": "s1", "type": "sample", "name": "Sample" } }),
+                Some("no readable flowSample reference"),
+            ),
+            (
+                "orphaned-only.hlx",
+                serde_json::json!({ "a1": { "id": "a1", "type": "analysis", "name": "Kept Result",
+                    "parentId": null, "orphaned": true } }),
+                None,
+            ),
+            (
+                "sample-only.hlx",
+                serde_json::json!({ "s1": { "id": "s1", "type": "sample", "name": "Sample",
+                    "flowSample": { "sampleId": "s1", "parameters": [{ "name": "FSC-A" }] } } }),
+                None,
+            ),
+            (
+                "uppercase-type.hlx",
+                serde_json::json!({ "t1": { "id": "t1", "type": "Table", "name": "Alpha",
+                    "data": { "columns": ["Title"], "rows": [] } } }),
+                None,
+            ),
+        ];
+        for (file, nodes, expected_err) in cases {
+            let case = dir.join(file);
+            fs::write(
+                &case,
+                serde_json::json!({ "app": "titer", "project": { "nodes": nodes } }).to_string(),
+            )
+            .expect("write validate case");
+            match expected_err {
+                Some(fragment) => {
+                    let err = validate_project_file(&case.to_string_lossy())
+                        .expect_err("reader-dropped content must not validate");
+                    assert!(err.contains(fragment), "{file}: {err}");
+                }
+                None => {
+                    validate_project_file(&case.to_string_lossy())
+                        .unwrap_or_else(|err| panic!("{file} should validate: {err}"));
+                }
+            }
+        }
 
         let (all_ok, batch_json) = validate_project_files(
             &[good.to_string_lossy().into_owned(), dangling.to_string_lossy().into_owned()],
