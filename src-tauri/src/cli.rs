@@ -827,10 +827,12 @@ pub fn inspect_project_file(path: &str, as_json: bool) -> Result<String, String>
 /// error exit 2 validate gives). The deeper integrity checks —
 /// dangling references, table `data` shape — stay validate-only: two
 /// files with a dangling parentId can still be diffed.
+type JsonObject<'a> = &'a serde_json::Map<String, serde_json::Value>;
+
 fn project_and_nodes<'a>(
     path: &str,
     value: &'a serde_json::Value,
-) -> Result<(&'a serde_json::Map<String, serde_json::Value>, &'a serde_json::Map<String, serde_json::Value>), String> {
+) -> Result<(JsonObject<'a>, JsonObject<'a>), String> {
     let project = value
         .get("project")
         .and_then(|p| p.as_object())
