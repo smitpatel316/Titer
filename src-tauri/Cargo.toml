@@ -31,7 +31,13 @@ futures-util = "0.3"
 genai = "0.7"
 # GenAI's client uses reqwest 0.13; keep the unrelated cloud-storage client on 0.12.
 reqwest-ai = { package = "reqwest", version = "0.13", default-features = false }
-keyring = "3"
+# OS keychain for the hosted AI key (B-44), cloud tokens and plugin
+# secrets. keyring 3.x has NO default features: without a platform
+# store feature it silently uses its in-memory mock store —
+# set_password returns Ok and the secret dies with the process, so
+# every stored key vanished on relaunch/update (2.0.37 Lane E,
+# Smit's Muse key). Name every platform's real store explicitly.
+keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native-sync-persistent"] }
 sha2 = "0.10"
 sha1 = "0.10"
 rand = "0.8"
