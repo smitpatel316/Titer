@@ -78138,6 +78138,33 @@ check("track 5: flow_get_base_column is registered in main.rs and CI enforces cl
   );
 });
 
+check("track 6: Vite config, plugin loader wiring, and heavy UI subtrees code-split cleanly", () => {
+  const vite = readFileSync("vite.config.ts", "utf8");
+  ok(
+    vite.includes('./scripts/inline-plugin-isolation.ts"'),
+    "vite.config.ts must import inline-plugin-isolation with an explicit .ts extension",
+  );
+  const wiring = readFileSync("src/marketplace/wiring.ts", "utf8");
+  ok(
+    !wiring.includes('await import("../plugins/loader")') && wiring.includes('from "../plugins/loader"'),
+    "src/marketplace/wiring.ts must statically import ../plugins/loader without an ineffective dynamic import",
+  );
+  const inspector = readFileSync("src/components/inspector.tsx", "utf8");
+  ok(
+    inspector.includes("React.lazy") && inspector.includes('import("./ai-chat-panel")'),
+    "inspector.tsx must lazy-load AiChatPanel",
+  );
+  const shell = readFileSync("src/components/app-shell.tsx", "utf8");
+  ok(
+    shell.includes("React.lazy") && shell.includes('import("./terminal-panel")'),
+    "app-shell.tsx must lazy-load TerminalPanel",
+  );
+  const workspace = readFileSync("src/components/workspace.tsx", "utf8");
+  for (const mod of ["gallery-view", "analysis-view", "graph-view", "figure-view", "sample-view"]) {
+    ok(workspace.includes("React.lazy") && workspace.includes(mod), `workspace.tsx must lazy-load ${mod}`);
+  }
+});
+
 let failed = 0;
 // CHECK=<substring> runs only the matching checks (e.g. CHECK=FL-rebrand
 // for the rebrand regression check alone, without the full suite).

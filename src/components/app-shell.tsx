@@ -65,7 +65,7 @@ import { isFlowEnabled } from "../flow/feature-flag";
 import { goToSheetEntries, linkedSheetIds } from "../lib/sheet-navigation";
 import { installPaneFocusCycling } from "../lib/pane-focus";
 import { StatusBar } from "./status-bar";
-import { TerminalPanel } from "./terminal-panel";
+const TerminalPanel = React.lazy(() => import("./terminal-panel").then((m) => ({ default: m.TerminalPanel })));
 
 // The traffic lights sit at x 20–80, centered in the 52 px toolbars (`trafficLightPosition`
 // in tauri.conf.json). With the sidebar hidden, its button follows them (or starts the
@@ -95,6 +95,10 @@ export function AppShell() {
   const { templateNotice, dismissTemplateNotice } = documentActions;
   const { linkedNotice, dismissLinkedNotice } = documentActions;
   const { sidebar, gallery, terminal, terminalHeight, setLayout } = useLayout();
+  const [terminalMounted, setTerminalMounted] = React.useState(false);
+  React.useEffect(() => {
+    if (terminal) setTerminalMounted(true);
+  }, [terminal]);
   const [fullscreen, setFullscreen] = React.useState(false);
   React.useEffect(() => onFullscreenChange(setFullscreen), []);
   // 2.0.22: Ctrl+` (or Cmd+` on macOS) toggles the terminal dock, VS
@@ -265,13 +269,17 @@ export function AppShell() {
           that, so closing it keeps the session — reopening reattaches to
           the same shell. The shell starts in the open project's folder,
           home otherwise. */}
-      <TerminalPanel
-        open={terminal}
-        projectFilePath={documentActions.filePath ?? null}
-        height={terminalHeight}
-        onHeightChange={(terminalHeight) => setLayout({ terminalHeight })}
-        onClose={() => setLayout({ terminal: false })}
-      />
+      {(terminal || terminalMounted) && (
+        <React.Suspense fallback={null}>
+          <TerminalPanel
+            open={terminal}
+            projectFilePath={documentActions.filePath ?? null}
+            height={terminalHeight}
+            onHeightChange={(terminalHeight) => setLayout({ terminalHeight })}
+            onClose={() => setLayout({ terminal: false })}
+          />
+        </React.Suspense>
+      )}
 
       {/* The status bar (seq 240 remainder O4): the bottom toolbar with the
           Link button that drops down the sheets linked to the current sheet. */}

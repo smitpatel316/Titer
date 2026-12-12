@@ -6,6 +6,15 @@
 import { appVersion } from "../native";
 import { MarketplaceStore } from "./store";
 import type { PluginLoaderPort } from "./loader-port";
+import {
+  confirmEnable,
+  disablePlugin,
+  installPlugin,
+  loadPluginFromZip,
+  pluginReviewLines,
+  rehydrateEnabledPlugin,
+  requestEnable,
+} from "../plugins/loader";
 import sampleIndex from "./fixtures/sample-index.json";
 import hello100Url from "./fixtures/hello-analysis-1.0.0.zip?url";
 import hello110Url from "./fixtures/hello-analysis-1.1.0.zip?url";
@@ -35,15 +44,14 @@ export function getMarketplaceStore(): Promise<MarketplaceStore> {
 }
 
 async function createMarketplaceStore(): Promise<MarketplaceStore> {
-  const loaderModule = await import("../plugins/loader");
   const port: PluginLoaderPort = {
-    loadPluginFromZip: loaderModule.loadPluginFromZip,
-    installPlugin: loaderModule.installPlugin,
-    requestEnable: loaderModule.requestEnable,
-    confirmEnable: loaderModule.confirmEnable,
-    disablePlugin: loaderModule.disablePlugin,
-    rehydrateEnabledPlugin: loaderModule.rehydrateEnabledPlugin,
-    pluginReviewLines: loaderModule.pluginReviewLines,
+    loadPluginFromZip,
+    installPlugin,
+    requestEnable,
+    confirmEnable,
+    disablePlugin,
+    rehydrateEnabledPlugin,
+    pluginReviewLines,
   };
   const store = new MarketplaceStore({
     loader: port,

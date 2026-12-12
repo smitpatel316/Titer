@@ -4,7 +4,7 @@ import { defineConfig, type Plugin } from "vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
-import { inlinePluginIsolation } from "./scripts/inline-plugin-isolation";
+import { inlinePluginIsolation } from "./scripts/inline-plugin-isolation.ts";
 
 // WebR loads its R runtime (WASM + worker + virtual filesystem) at run time
 // from a base URL. Serve those files at /webr/ in dev and copy them into the

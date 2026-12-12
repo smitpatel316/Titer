@@ -4,16 +4,17 @@ import * as React from "react";
 import { EmptyState } from "../ui/layout";
 import { useProjectStore } from "../store/use-project-store";
 import { useLayout } from "../store/use-layout";
-import { GalleryView } from "../components/gallery-view";
 import { TableView } from "../views/tables/table-view";
-import { AnalysisView } from "../views/analyses/analysis-view";
-import { GraphView } from "../views/graphs/graph-view";
-import { FigureView } from "../views/figures/figure-view";
 import { InfoSheetView } from "../views/info/info-sheet-view";
-import { SampleView } from "../views/flow/sample-view";
 import { GRAPHS } from "../views/graphs";
 import { ANALYSES } from "../stats";
 import type { ImportChoices, ImportOffer } from "../lib/import-choices";
+
+const GalleryView = React.lazy(() => import("../components/gallery-view").then((m) => ({ default: m.GalleryView })));
+const AnalysisView = React.lazy(() => import("../views/analyses/analysis-view").then((m) => ({ default: m.AnalysisView })));
+const GraphView = React.lazy(() => import("../views/graphs/graph-view").then((m) => ({ default: m.GraphView })));
+const FigureView = React.lazy(() => import("../views/figures/figure-view").then((m) => ({ default: m.FigureView })));
+const SampleView = React.lazy(() => import("../views/flow/sample-view").then((m) => ({ default: m.SampleView })));
 
 const NEWER = "It was made with a newer version of Titer.";
 
@@ -102,7 +103,7 @@ class Shown extends React.Component<{ children: React.ReactNode }, { error: stri
     return this.state.error ? (
       <EmptyState title="This Item Couldn't Be Shown" description={this.state.error} />
     ) : (
-      this.props.children
+      <React.Suspense fallback={null}>{this.props.children}</React.Suspense>
     );
   }
 }

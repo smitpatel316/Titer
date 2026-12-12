@@ -12,7 +12,7 @@ import {
   SlidersHorizontalIcon,
   Sparkle,
 } from "@phosphor-icons/react";
-import { AiChatPanel } from "./ai-chat-panel";
+const AiChatPanel = React.lazy(() => import("./ai-chat-panel").then((m) => ({ default: m.AiChatPanel })));
 import { SidePanel, Toolbar } from "../ui/layout";
 import { clampWidth, INSPECTOR_WIDTH, useLayout } from "../store/use-layout";
 import { clamp, type ProjectNode } from "../store/types";
@@ -112,7 +112,9 @@ export function WithInspector({
             <BackupSection />
           </>
         ) : shown === "ai-chat" ? (
-          <AiChatPanel />
+          <React.Suspense fallback={<div className="p-3 text-small text-secondary">Loading AI Chat…</div>}>
+            <AiChatPanel />
+          </React.Suspense>
         ) : (
           <Notes node={node} />
         )}

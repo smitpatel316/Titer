@@ -53,9 +53,13 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 
 ---
 
-## Track 6 — Bundle Code-Splitting & Cold-Startup Performance *(Planned)*
+## Track 6 — Bundle Code-Splitting & Cold-Startup Performance *(Completed)*
 
-- Reduce the main Vite entry chunk via dynamic lazy-loading for heavy views/dialogs, eliminate the `src/plugins/loader.ts` ineffective dynamic import warning, and resolve the Vite 8 native config loader warning in `vite.config.ts`.
+- **Delivered:**
+  - Fixed Vite 8 native config warning in `vite.config.ts` (`./scripts/inline-plugin-isolation.ts`).
+  - Eliminated `[INEFFECTIVE_DYNAMIC_IMPORT]` on `src/plugins/loader.ts` by switching `src/marketplace/wiring.ts` to static imports.
+  - Lazy-loaded `AiChatPanel` (`src/components/inspector.tsx`), `TerminalPanel` (`src/components/app-shell.tsx`, mounted on first open while keeping persistent shell state), and optional workspace views `GalleryView`, `AnalysisView`, `GraphView`, `FigureView`, and `SampleView` (`src/components/workspace.tsx`) under `React.Suspense`.
+  - Reduced the main Vite entry bundle `dist/assets/index-*.js` from `4,122.25 kB` (`1,235.84 kB` gzip) to `1,555.82 kB` (`464.97 kB` gzip), splitting out `ai-chat-panel` (`878.29 kB`), `terminal-panel` (`336.69 kB`), `graph-view`, `figure-view`, `sample-view`, `gallery-view`, `analysis-view`, and `analysis-results-view`.
 
 ---
 
