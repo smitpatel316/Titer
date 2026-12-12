@@ -6,8 +6,8 @@ use crate::ai_chat_tools::{
     CHAT_TOOL_CONFIRM_TIMEOUT_SECS, CHAT_TOOL_LOOP_CAP,
 };
 use crate::ai_provider::{
-    ai_client, chat_request, http_client, list_hosted_models, list_hosted_tool_models,
-    parse_reasoning_effort, provider_error_message_with_detail,
+    ai_client, chat_request, http_client, is_tool_rejection_error, list_hosted_models,
+    list_hosted_tool_models, parse_reasoning_effort, provider_error_message_with_detail,
     service_target, supported_ollama_version, validate_chat, validate_custom_endpoint,
     validate_openrouter_key, AiProvider, ChatMessage, OLLAMA_BASE,
 };
@@ -221,7 +221,18 @@ pub async fn ai_restore_hosted(window: WebviewWindow) -> Result<Option<HostedRes
             return Ok(None);
         }
     }
-    let Some(record) = read_stored_connection(window.app_handle()) else { return Ok(None) };
+    // A stored record whose key cannot be read is NOT "no
+    // connection": silently reverting to the connect form is how
+    // the 2.0.37 Lane E key loss presented (metadata file intact,
+    // key gone). Surface a needs-reconnect error instead; the
+    // record stays on disk and a reconnect overwrites it.
+    let record = match read_stored_connection_state(window.app_handle()) {
+        StoredConnectionRead::Absent => return Ok(None),
+        StoredConnectionRead::KeyMissing => {
+            return Err("Your saved AI connection needs its API key again — reconnect to continue.".into());
+        }
+        StoredConnectionRead::Present(record) => record,
+    };
     if window.app_handle().get_webview_window(window.label()).is_none() {
         return Err("The project window closed.".into());
     }
@@ -270,7 +281,7 @@ pub fn ai_set_hosted_model(window: WebviewWindow, model: Option<String>) {
 // One hosted connection per installation, persisted in application data.
 const HOSTED_CONNECTION_FILE: &str = "hosted-connection.json";
 
-#[derive(Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
 struct StoredHostedConnection {
     version: u32,
     provider: AiProvider,
@@ -414,21 +425,62 @@ fn resolve_stored_key(
 /// migrates on read: the key moves to the keychain and the file is
 /// rewritten without it. Never logs the file's contents or the key.
 fn read_stored_connection(app: &AppHandle) -> Option<StoredHostedConnection> {
-    let path = stored_connection_path(app)?;
-    let record = read_stored_connection_from(&path)?;
-    let had_legacy_key = !record.api_key.is_empty();
-    let resolved = resolve_stored_key(record, load_api_key_from_keychain())?;
-    if had_legacy_key {
-        match save_api_key_to_keychain(&resolved.api_key) {
-            Ok(()) => {
-                save_stored_connection_to(&path, &resolved);
-            }
-            Err(_) => {
-                eprintln!("ai hosted connection: could not move the stored API key into the OS keychain; leaving the legacy file in place");
-            }
-        }
+    match read_stored_connection_state(app) {
+        StoredConnectionRead::Present(record) => Some(record),
+        _ => None,
     }
-    Some(resolved)
+}
+
+/// The three ways a stored-connection read can end. `KeyMissing` is
+/// distinct from `Absent`: a metadata record exists and validates,
+/// but no usable key could be read for it (keychain entry missing
+/// or refused). Callers that restore must surface that as a
+/// needs-reconnect state, never as "no connection" (2.0.37 Lane E).
+enum StoredConnectionRead {
+    Absent,
+    KeyMissing,
+    Present(StoredHostedConnection),
+}
+
+/// Classify a decoded record against the keychain key. Pure over
+/// its inputs, so the needs-reconnect state is testable without a
+/// keychain.
+fn classify_stored_connection(
+    record: Option<StoredHostedConnection>,
+    keychain_key: Option<String>,
+) -> StoredConnectionRead {
+    let Some(record) = record else { return StoredConnectionRead::Absent };
+    match resolve_stored_key(record, keychain_key) {
+        Some(resolved) => StoredConnectionRead::Present(resolved),
+        None => StoredConnectionRead::KeyMissing,
+    }
+}
+
+fn read_stored_connection_state(app: &AppHandle) -> StoredConnectionRead {
+    let Some(path) = stored_connection_path(app) else { return StoredConnectionRead::Absent };
+    let Some(record) = read_stored_connection_from(&path) else { return StoredConnectionRead::Absent };
+    let had_legacy_key = !record.api_key.is_empty();
+    let state = classify_stored_connection(Some(record), load_api_key_from_keychain());
+    match state {
+        StoredConnectionRead::KeyMissing => {
+            eprintln!("ai hosted connection: stored record exists but its API key could not be read from the OS keychain; reconnect needed");
+            StoredConnectionRead::KeyMissing
+        }
+        StoredConnectionRead::Present(resolved) => {
+            if had_legacy_key {
+                match save_api_key_to_keychain(&resolved.api_key) {
+                    Ok(()) => {
+                        save_stored_connection_to(&path, &resolved);
+                    }
+                    Err(_) => {
+                        eprintln!("ai hosted connection: could not move the stored API key into the OS keychain; leaving the legacy file in place");
+                    }
+                }
+            }
+            StoredConnectionRead::Present(resolved)
+        }
+        StoredConnectionRead::Absent => StoredConnectionRead::Absent,
+    }
 }
 
 /// Read + validate a stored connection from a file path. Pure over the
@@ -935,7 +987,7 @@ async fn stream_chat(
         chat_offered_tool_names(&mcp_server, &enabled_groups).into_iter().collect();
     let mut request = chat_request(messages);
     if offer_tools {
-        let tools = chat_tools_for_request(&mcp_server, &enabled_groups);
+        let tools = chat_tools_for_request(&mcp_server, &enabled_groups, provider);
         if tools.is_empty() {
             offer_tools = false;
         } else {
@@ -1042,6 +1094,32 @@ async fn record_chat_stream_error(mcp_state: &McpState, message: &str) {
     }
 }
 
+/// The visible notice when a model the catalog called tool-capable
+/// rejects tools at request time and the turn degrades to text-only
+/// (seq 735). It rides the reply text so the user sees why this reply
+/// has no tool activity, instead of an error on every turn.
+const TOOL_REJECTION_NOTICE: &str =
+    "Note: this model rejected tool calling, so this reply is text-only.\n\n";
+
+/// Whether a failed stream round degrades to a text-only retry
+/// (seq 735): tools were offered, the provider rejected tool calling
+/// itself, and nothing has been shown yet — no reply text, no tool
+/// round — so the retry cannot duplicate output. Once only: a second
+/// failure is a real error and surfaces as one.
+fn tool_rejection_degrades(
+    offer_tools: bool,
+    already_degraded: bool,
+    tool_rounds: usize,
+    produced_output: bool,
+    error: &genai::Error,
+) -> bool {
+    offer_tools
+        && !already_degraded
+        && tool_rounds == 0
+        && !produced_output
+        && is_tool_rejection_error(error)
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn stream_chat_loop(
     client: &Client,
@@ -1070,7 +1148,11 @@ async fn stream_chat_loop(
     // The session has the same guard for transports that finish without
     // content; the backend is the first line.
     let mut produced_output = false;
-    loop {
+    // A catalog model that rejects tools degrades this turn to
+    // text-only once (seq 735) instead of erroring every turn.
+    let mut offer_tools = offer_tools;
+    let mut degraded_to_text = false;
+    'rounds: loop {
         if cancel.is_cancelled() {
             return Ok(());
         }
@@ -1092,6 +1174,26 @@ async fn stream_chat_loop(
         {
             Ok(stream) => stream.stream,
             Err(err) => {
+                if tool_rejection_degrades(
+                    offer_tools,
+                    degraded_to_text,
+                    *tool_rounds,
+                    produced_output,
+                    &err,
+                ) {
+                    degraded_to_text = true;
+                    offer_tools = false;
+                    request.tools = None;
+                    record_chat_stream_error(
+                        mcp_state,
+                        "The model rejected tool calling; the reply degraded to text-only.",
+                    )
+                    .await;
+                    channel
+                        .send(AiChatChunk::text(TOOL_REJECTION_NOTICE.to_string()))
+                        .map_err(|_| "The chat window closed.".to_string())?;
+                    continue 'rounds;
+                }
                 let message = provider_error_message_with_detail(
                     &err,
                     "The provider could not start the reply. Check model access, billing, and connectivity.",
@@ -1131,6 +1233,31 @@ async fn stream_chat_loop(
                     break;
                 }
                 Err(err) => {
+                    // Seq 735: the rejection can also arrive as the
+                    // first stream event instead of failing the start.
+                    // Same degradation: drop the tools, show the
+                    // notice, retry text-only — once, and only before
+                    // anything was shown.
+                    if tool_rejection_degrades(
+                        offer_tools,
+                        degraded_to_text,
+                        *tool_rounds,
+                        produced_output,
+                        &err,
+                    ) {
+                        degraded_to_text = true;
+                        offer_tools = false;
+                        request.tools = None;
+                        record_chat_stream_error(
+                            mcp_state,
+                            "The model rejected tool calling; the reply degraded to text-only.",
+                        )
+                        .await;
+                        channel
+                            .send(AiChatChunk::text(TOOL_REJECTION_NOTICE.to_string()))
+                            .map_err(|_| "The chat window closed.".to_string())?;
+                        continue 'rounds;
+                    }
                     // Dec 5, 2026 (Smit: "see what went wrong here"):
                     // the stream died with zero text and the UI showed
                     // only the bare fallback, because the genai error's
@@ -1241,19 +1368,59 @@ fn confirm_not_run_note(outcome: ToolConfirmOutcome) -> (String, String) {
     }
 }
 
+/// Duplicate collapse for one tool-call round (seq 691, sweep 113):
+/// only the immediately preceding call's outcome is retained, keyed by
+/// dedupe key. Recording a different call therefore invalidates every
+/// earlier outcome — a read repeated after an intervening mutation
+/// re-reads instead of returning the pre-mutation result, and a
+/// mutation repeated after intervening work runs (and, for gated
+/// tiers, asks) again instead of being collapsed as a provider repeat.
+/// Consecutive identical calls still collapse: a duplicate does not
+/// replace the retained outcome, so the third, fourth, and fifth
+/// emissions match the first just as the second did.
+#[derive(Default)]
+struct ConsecutiveToolCallDedupe {
+    previous: Option<(String, bool, String)>,
+}
+
+impl ConsecutiveToolCallDedupe {
+    fn duplicate_outcome(&self, dedupe_key: &str) -> Option<(bool, String)> {
+        let (previous_key, ok, text) = self.previous.as_ref()?;
+        if previous_key != dedupe_key {
+            return None;
+        }
+        Some((*ok, text.clone()))
+    }
+
+    fn record(&mut self, dedupe_key: String, ok: bool, text: String) {
+        self.previous = Some((dedupe_key, ok, text));
+    }
+}
+
+/// The model-facing note for a collapsed duplicate. Neutral about
+/// whether the first call ran: it may have been declined, timed out,
+/// or refused before running, so the note reports that call's outcome
+/// rather than claiming an execution happened.
+fn duplicate_tool_call_text(previous_text: &str) -> String {
+    format!(
+        "Duplicate call: identical to the immediately preceding call, so it was not run separately. That call's outcome: {previous_text}"
+    )
+}
+
 /// Execute one round's captured tool calls, in order, emitting the
 /// activity rows as they run. Tier 1 reads run immediately; gated tiers
 /// pause for the user's per-call decision. A refused, declined, timed
 /// out, or failed call feeds its note back to the model as the tool
 /// result — never an exception that fails the reply.
 ///
-/// Identical calls within the round (same tool, same arguments,
-/// distinct call ids) collapse to a single execution (seq 691): the
-/// user is asked once, the side effect happens once, and every
-/// duplicate call id gets the single result back with a note that it
-/// was not run again. Without this, a model emitting the same gated
-/// call five times asked five times, timed out four, and then told
-/// the user they had declined.
+/// Consecutive identical calls (same tool, same arguments, distinct
+/// call ids) collapse to one outcome (seq 691): the user is asked
+/// once, the side effect happens once, and every duplicate call id
+/// gets that outcome back with a note that it was not run separately.
+/// Without this, a model emitting the same gated call five times
+/// asked five times, timed out four, and then told the user they had
+/// declined. An identical call after a different intervening call is
+/// not a duplicate (sweep 113) and runs again.
 #[allow(clippy::too_many_arguments)]
 async fn execute_tool_calls(
     calls: &[genai::chat::ToolCall],
@@ -1267,8 +1434,9 @@ async fn execute_tool_calls(
     mcp_state: &McpState,
 ) -> Result<Vec<ToolResponse>, String> {
     let mut responses = Vec::with_capacity(calls.len());
-    // Outcomes already produced this round, by dedupe key: (ok, text).
-    let mut seen: std::collections::HashMap<String, (bool, String)> = std::collections::HashMap::new();
+    // Only the immediately preceding call's outcome, for consecutive
+    // duplicate collapse; see ConsecutiveToolCallDedupe.
+    let mut dedupe = ConsecutiveToolCallDedupe::default();
     for call in calls {
         if cancel.is_cancelled() {
             return Ok(responses);
@@ -1282,16 +1450,13 @@ async fn execute_tool_calls(
             }))
             .map_err(|_| "The chat window closed.".to_string())?;
         let dedupe_key = tool_call_dedupe_key(&call.fn_name, &call.fn_arguments);
-        if let Some((ok, text)) = seen.get(&dedupe_key) {
-            let (ok, text) = (*ok, text.clone());
-            let duplicate_text = format!(
-                "Duplicate call: identical to an earlier call in this round, so it was not run again. The single execution's result: {text}"
-            );
+        if let Some((ok, text)) = dedupe.duplicate_outcome(&dedupe_key) {
+            let duplicate_text = duplicate_tool_call_text(&text);
             channel
                 .send(AiChatChunk::tool_result(AiChatToolResultEvent {
                     id: call.call_id.clone(),
                     ok,
-                    summary: "Duplicate — not run again".to_string(),
+                    summary: "Duplicate — not run separately".to_string(),
                 }))
                 .map_err(|_| "The chat window closed.".to_string())?;
             responses.push(tool_response_for(call, &duplicate_text));
@@ -1316,7 +1481,7 @@ async fn execute_tool_calls(
             // the round ends with the responses gathered so far.
             return Ok(responses);
         };
-        seen.insert(dedupe_key, (ok, text.clone()));
+        dedupe.record(dedupe_key, ok, text.clone());
         channel
             .send(AiChatChunk::tool_result(AiChatToolResultEvent {
                 id: call.call_id.clone(),
@@ -1424,6 +1589,55 @@ mod tests {
         assert!(summary.contains("Stopped"), "{summary}");
     }
 
+    #[test]
+    fn tool_call_dedupe_collapses_only_consecutive_duplicates() {
+        // Sweep 113: the seq-691 cache must not outlive an intervening
+        // different call. A read repeated after a mutation re-reads,
+        // and a mutation repeated after intervening work runs again;
+        // only a consecutive repeat (the provider emitting the same
+        // call back to back) collapses.
+        let mut dedupe = ConsecutiveToolCallDedupe::default();
+        assert_eq!(dedupe.duplicate_outcome("read"), None);
+        dedupe.record("read".into(), true, "before".into());
+        assert_eq!(
+            dedupe.duplicate_outcome("read"),
+            Some((true, "before".to_string())),
+            "a consecutive identical read collapses"
+        );
+        dedupe.record("mutate".into(), true, "changed".into());
+        assert_eq!(
+            dedupe.duplicate_outcome("read"),
+            None,
+            "read -> mutate -> identical read must re-read, not return the stale result"
+        );
+        assert_eq!(
+            dedupe.duplicate_outcome("mutate"),
+            Some((true, "changed".to_string())),
+            "a consecutive identical mutation still collapses"
+        );
+        dedupe.record("read".into(), true, "after".into());
+        assert_eq!(
+            dedupe.duplicate_outcome("mutate"),
+            None,
+            "mutate -> intervening work -> identical mutate must run again"
+        );
+    }
+
+    #[test]
+    fn duplicate_tool_call_text_does_not_claim_the_first_call_ran() {
+        // Sweep 113: a declined or timed-out first call never ran, so
+        // its duplicate's note must report the outcome without claiming
+        // an execution happened.
+        for previous in [
+            "The user declined this action.",
+            "The user did not respond within 60 seconds, so this action was not run.",
+        ] {
+            let text = duplicate_tool_call_text(previous);
+            assert!(text.contains("was not run separately"), "{text}");
+            assert!(text.contains(previous), "{text}");
+            assert!(!text.contains("execution"), "{text}");
+        }
+    }
 
     #[test]
     fn hosted_credentials_are_window_and_provider_scoped_and_require_consent() {
@@ -1568,6 +1782,61 @@ mod tests {
         })
         .to_string();
         assert_eq!(decode_stored_connection(&legacy_json).expect("legacy decodes").api_key, "test-only-key");
+    }
+
+    #[test]
+    fn muse_record_without_keychain_key_is_needs_reconnect_not_absent() {
+        // 2.0.37 Lane E (Smit, Dec 11): after updating Titer the
+        // stored Muse connection was gone. The metadata file on his
+        // Mac was intact — this exact shape (provider muse, the
+        // 8-model catalog snapshot, no selected model, consent off,
+        // no key in the file) — but the key had never reached the
+        // real keychain: `keyring = "3"` enables no platform store,
+        // so keyring silently used its in-memory mock and the key
+        // died with the process. Decode must keep the record (the
+        // Muse model ids all validate), and a keyless read must
+        // classify as needs-reconnect, never as "no connection".
+        let raw = serde_json::json!({
+            "version": 1, "provider": "muse",
+            "models": ["muse-ember-1.0", "muse-ember-1.1", "muse-spark-1.1", "muse-spark-1.2",
+                       "muse-spark-1.2-contributor", "muse-spark-1.3", "muse-spark-1.3-contributor",
+                       "muse-wonder-1.0"],
+            "model": serde_json::Value::Null, "allow_hosted": false,
+        })
+        .to_string();
+        let record = decode_stored_connection(&raw).expect("the Muse record itself validates");
+        assert_eq!(record.provider, AiProvider::Muse);
+        assert_eq!(record.models.len(), 8);
+        // No key anywhere: needs-reconnect, record preserved on disk.
+        assert!(matches!(
+            classify_stored_connection(Some(record.clone()), None),
+            StoredConnectionRead::KeyMissing
+        ));
+        // With the keychain key present the same record restores.
+        match classify_stored_connection(Some(record), Some("test-only-key".into())) {
+            StoredConnectionRead::Present(resolved) => assert_eq!(resolved.api_key, "test-only-key"),
+            _ => panic!("record + keychain key must restore"),
+        }
+        // No record at all is the only Absent.
+        assert!(matches!(classify_stored_connection(None, None), StoredConnectionRead::Absent));
+    }
+
+    #[test]
+    fn keyring_enables_a_real_platform_credential_store() {
+        // 2.0.37 Lane E root cause: keyring 3.x has no default
+        // features, so `keyring = "3"` selected the in-memory mock
+        // store on every OS and every stored secret (hosted AI key,
+        // cloud tokens, plugin secrets) vanished on relaunch while
+        // set_password reported success. Pin the store features in
+        // the manifest so the mock can never silently return.
+        let cargo = include_str!("../Cargo.toml");
+        let line = cargo.lines().find(|line| line.starts_with("keyring")).expect("keyring dependency declared");
+        for feature in ["apple-native", "windows-native", "linux-native-sync-persistent"] {
+            assert!(
+                line.contains(&format!("\"{feature}\"")),
+                "keyring must enable the {feature} store, got: {line}"
+            );
+        }
     }
 
     /// A scratch app-data dir for the file-store tests. Unique per
@@ -1826,6 +2095,106 @@ mod tests {
             seen.contains("titer_list_tables"),
             "the streamed tool call must reach the channel, saw: {seen}"
         );
+    }
+
+    /// Seq 735: a catalog model that rejects tools at request time
+    /// must not error every turn. The first request (with tools) is
+    /// refused with a 400 tool rejection; the loop retries once
+    /// without tools, shows the text-only notice, and the plain reply
+    /// completes the turn.
+    #[tokio::test]
+    async fn tool_rejection_degrades_to_text_only_with_notice() {
+        use axum::{body::to_bytes, extract::Request, http::header, routing::post, Router};
+        use std::sync::Arc;
+
+        let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let captured = seen.clone();
+        let channel = Channel::<AiChatChunk>::new(move |body| {
+            if let tauri::ipc::InvokeResponseBody::Json(json) = body {
+                captured.lock().unwrap().push(json);
+            }
+            Ok(())
+        });
+        let payloads: Arc<Mutex<Vec<serde_json::Value>>> = Arc::new(Mutex::new(Vec::new()));
+        let captured_payloads = payloads.clone();
+        let router = Router::new().route(
+            "/chat/completions",
+            post(move |request: Request| {
+                let captured_payloads = captured_payloads.clone();
+                async move {
+                    let body = to_bytes(request.into_body(), 64 * 1024).await.unwrap();
+                    let payload: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                    let with_tools = payload.get("tools").is_some();
+                    captured_payloads.lock().unwrap().push(payload);
+                    if with_tools {
+                        (
+                            axum::http::StatusCode::BAD_REQUEST,
+                            [(header::CONTENT_TYPE, "application/json")],
+                            r#"{"error":{"message":"tools is not supported with this model","type":"invalid_request_error"}}"#,
+                        )
+                    } else {
+                        (
+                            axum::http::StatusCode::OK,
+                            [(header::CONTENT_TYPE, "text/event-stream")],
+                            concat!(
+                                "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Plain answer.\"},\"finish_reason\":null}]}\n\n",
+                                "data: [DONE]\n\n"
+                            ),
+                        )
+                    }
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = Endpoint::from_owned(format!("http://{}/", listener.local_addr().unwrap()));
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+        let client = ai_client(false).unwrap();
+        let mut request = chat_request(vec![ChatMessage {
+            role: "user".into(),
+            content: "List the tables in this project.".into(),
+        }])
+        .with_tools(vec![genai::chat::Tool::new("titer_list_tables")]);
+        let mut runner: Option<ChatToolRunner> = None;
+        let mut tool_rounds = 0usize;
+        let options = ChatOptions::default().with_max_tokens(4096);
+        let outcome = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            stream_chat_loop(
+                &client,
+                AiProvider::OpenAi,
+                "gpt-test".into(),
+                AuthData::from_single("test-only"),
+                endpoint,
+                &channel,
+                "test-window",
+                "test-request",
+                &CancellationToken::new(),
+                true,
+                &HashMap::new(),
+                &std::collections::HashSet::new(),
+                &mut request,
+                &mut runner,
+                &mut tool_rounds,
+                &options,
+                &McpState::default(),
+            ),
+        )
+        .await
+        .expect("the loop must finish");
+        server.abort();
+
+        assert!(outcome.is_ok(), "the turn must degrade, not error, got {outcome:?}");
+        let payloads = payloads.lock().unwrap();
+        assert_eq!(payloads.len(), 2, "one rejected attempt, one text-only retry");
+        assert!(payloads[0].get("tools").is_some(), "the first attempt offers tools");
+        assert!(payloads[1].get("tools").is_none(), "the retry must not offer tools");
+        let seen = seen.lock().unwrap().join(" ");
+        assert!(
+            seen.contains("this reply is text-only"),
+            "the degradation notice must be visible, saw: {seen}"
+        );
+        assert!(seen.contains("Plain answer."), "the text-only reply must arrive, saw: {seen}");
     }
 
     fn merge_test_call(id: &str, name: &str, args: serde_json::Value) -> genai::chat::ToolCall {

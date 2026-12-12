@@ -57,6 +57,13 @@ export function TestAdvisorDialog() {
 
   const questions = visibleGuidanceQuestions(answers);
   const recommendations = answers.goal ? recommendTests(answers as GuidanceAnswers) : [];
+  // An empty recommendation list can mean "not answered yet" rather than
+  // "no such model": distribution without a groups answer, and predict +
+  // categorical before the yes/no question is answered, both wait on the
+  // user — claiming Titer has no model then would be wrong.
+  const awaitingAnswer =
+    (answers.goal === "distribution" && answers.groups === undefined) ||
+    (answers.goal === "predict" && answers.outcome === "categorical" && answers.binaryOutcome === undefined);
 
   const choose = (questionId: string, value: string | number | boolean) => {
     setAnswers((prev) => pruneGuidanceAnswers({ ...prev, [questionId]: value }));
@@ -148,8 +155,9 @@ export function TestAdvisorDialog() {
             </p>
           ) : recommendations.length === 0 ? (
             <p className="rounded-lg border border-separator bg-surface px-3 py-4 text-small text-secondary">
-              Titer does not currently include a model for that combination (for example, multinomial regression with
-              more than two outcome categories).
+              {awaitingAnswer
+                ? "Answer the remaining question on the left to see matching tests."
+                : "Titer does not currently include a model for that combination (for example, multinomial regression with more than two outcome categories)."}
             </p>
           ) : (
             <div className="flex flex-col gap-2.5">

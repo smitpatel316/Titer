@@ -39,11 +39,13 @@ export interface WhatsNewEntry {
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
     version: "2.0.37",
-    title: "Titer 2.0.37 — Guided Test Advisor, expanded AI tool calling, CLI exports, and faster startup",
+    title: "Titer 2.0.37 — table-aware test advisor, expanded AI tool calling, CLI tools, and faster startup",
     items: [
-      "Guided Test Advisor: open Analysis ▸ Which test should I run?… (or the button in New Analysis) to walk through your study design and launch the recommended test directly on your open table.",
-      "AI chat tools: OpenAI, Google Gemini, DeepSeek, Qwen, Kimi, GLM, and Muse now support in-app tool calling alongside Anthropic and OpenRouter.",
-      "Headless CLI export: `titer export` now supports `--format csv|tsv|json` and `--all` to export every table in a project to a directory.",
+      "Guided Test Advisor is now table-aware: it reads your open table to pre-fill the study-design answers, and the new `titer_recommend_tests` MCP tool lets AI assistants recommend tests for a table directly.",
+      "AI chat tools: DeepSeek, Qwen, Kimi, and GLM now support in-app tool calling, joining Anthropic, OpenAI, Google Gemini, and OpenRouter.",
+      "Headless CLI: `titer export` now supports `--format csv|tsv|json` and `--all` to export every table in a project to a directory, and new `titer inspect` and `titer validate` commands summarize and check project files without opening the app.",
+      "Floating notes over MCP: AI assistants can now read, add, update, and delete the floating notes on your graphs and layouts through new MCP tools.",
+      "Headless CLI diff: new `titer diff` compares two project files and reports what changed — tables, analyses, and graphs — without opening the app.",
       "Faster startup: AI chat, the integrated terminal, and optional workspace views now load on demand, cutting the initial app bundle size by more than half.",
       "Accessibility and reliability: resolved all keyboard/ARIA accessibility warnings, registered the missing FlowJo base-column IPC handler on desktop builds, and enforced zero-warning ESLint and Rust Clippy gates.",
     ],
@@ -53,7 +55,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
     title: "Titer 2.0.36 — stability fixes, FlowJo corrections, and export polish",
     items: [
       "AI chat: identical tool calls from the model are now de-duplicated, and a confirmation that times out is reported honestly instead of claiming you declined.",
-      "Updates: cancelling a quit no longer leaves the update helper armed, and downloads now show progress.",
+      "Updates: cancelling a quit no longer leaves the update helper armed, and the status bar now shows when an update download is in progress.",
       "Launch dialogs are queued instead of stacking, autosave no longer re-alerts, and deleting a chat thread now asks first.",
       "FlowJo: compensation now matches FlowJo/FlowKit exactly on real files, population statistics are reported on the linear scale, and workspaces written by Titer open correctly in FlowJo.",
       "Drawing objects now appear in graph exports, and importing from TCC-protected folders offers a way forward instead of failing silently.",

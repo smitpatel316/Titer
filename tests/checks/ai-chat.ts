@@ -90,11 +90,13 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     }
 
     restoreResult: HostedRestore | null = null;
+    restoreThrows = false;
     lastConsent: boolean | null = null;
     lastHostedModel: string | null | undefined;
 
     async restoreHosted(): Promise<HostedRestore | null> {
       this.calls.push("restore");
+      if (this.restoreThrows) throw new Error("needs its API key again");
       return this.restoreResult;
     }
 
@@ -681,6 +683,51 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     ok(!aiRs.includes("|| !record.models.iter().all(|model| record.provider.is_text_model(model))"), "decode must not reject the whole record when one stored model no longer validates");
   });
 
+  // 2.0.37 Lane E (Smit, Dec 11): the stored Muse API key was gone
+  // after updating Titer. Root cause: `keyring = "3"` enables NO
+  // platform credential store — keyring 3.x has no default features,
+  // and without a store feature for the target OS it silently uses
+  // its in-memory mock store (set_password returns Ok, the secret
+  // dies with the process). B-44 moved the hosted API key into "the
+  // OS keychain" through this dependency, so every relaunch/update
+  // lost the key while the metadata file survived (verified on
+  // Smit's Mac: hosted-connection.json present with provider muse,
+  // no net.smitpatel.helix.ai-hosted item in the login keychain).
+  // The same mock silently swallowed cloud tokens and plugin
+  // secrets (cloud.rs shares the dependency). Pre-fix FAIL: the
+  // keyring line named no features at all.
+  check("2.0.37 lane E: keyring must enable a real platform credential store on every OS", async () => {
+    const cargo = readFileSync("src-tauri/Cargo.toml", "utf8");
+    const keyringLine = cargo.split("\n").find((line) => line.startsWith("keyring"));
+    ok(keyringLine !== undefined, "Cargo.toml must declare the keyring dependency");
+    for (const feature of ["apple-native", "windows-native", "linux-native-sync-persistent"]) {
+      ok(
+        keyringLine.includes(`"${feature}"`),
+        `keyring must enable the ${feature} store — without a store feature keyring 3.x silently uses its in-memory mock and every stored secret vanishes on relaunch`,
+      );
+    }
+    // The restore path must not silently discard a stored connection
+    // whose key cannot be read: it surfaces a needs-reconnect error
+    // and the session shows it instead of reverting to idle.
+    const aiRs = readFileSync("src-tauri/src/ai.rs", "utf8");
+    ok(aiRs.includes("needs its API key again"), "ai_restore_hosted must surface a needs-reconnect error when the stored key is unreadable");
+    const session = readFileSync("src/lib/ai-chat-session.ts", "utf8");
+    ok(session.includes("could not be restored"), "restoreHosted must show the needs-reconnect error instead of swallowing it");
+    // Behavioral: a restore that reports a stored-but-keyless
+    // connection leaves the session idle WITH the error visible —
+    // pre-fix the catch swallowed it and the panel silently reverted
+    // to the connect form with no explanation.
+    const transport = new MockAiTransport();
+    transport.restoreThrows = true;
+    const gated = mockAiSession(transport);
+    await gated.restoreHosted();
+    strictEqual(gated.getSnapshot().connection, "idle");
+    ok(
+      gated.getSnapshot().error?.includes("could not be restored"),
+      "a keyless stored connection must surface the needs-reconnect error",
+    );
+  });
+
   check("seq 462 storage: no transcript reaches project storage or logs", async () => {
     const transport = new MockAiTransport();
     const session = await connectMock(transport);
@@ -989,11 +1036,17 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
   // execution (the Dec 10 proof emitted titer_send_feedback 5x and four
   // confirmations timed out), a confirmation timeout / Stop must not be
   // reported to the model as a decline, and the confirm row surfaces the
-  // 60 s deadline the backend enforces.
+  // 60 s deadline the backend enforces. Sweep 113: only consecutive
+  // duplicates collapse — a read repeated after an intervening mutation
+  // must re-read, a mutation repeated after intervening work must run
+  // again, and a duplicate of a declined/timed-out call must not claim
+  // the first call executed.
   check("seq 691: duplicate tool calls collapse, timeout is not a decline, confirm deadline is surfaced", async () => {
     const aiRs = readFileSync("src-tauri/src/ai.rs", "utf8");
     ok(aiRs.includes("dedupe_key"), "execute_tool_calls must key duplicates by name + arguments");
-    ok(aiRs.includes("was not run again"), "a duplicate must tell the model it was not run again");
+    ok(aiRs.includes("was not run separately"), "a duplicate must tell the model it was not run separately");
+    ok(aiRs.includes("only the immediately preceding call"), "dedupe must retain only the immediately preceding call, so an identical call after intervening work runs again");
+    ok(!aiRs.includes("single execution's result"), "duplicate wording must not claim a declined/timed-out first call executed");
     ok(aiRs.includes("did not respond within"), "a confirm timeout must feed back as a timeout, not a decline");
     ok(aiRs.includes("stopped the reply before deciding"), "Stop during a confirm must feed back as stopped, not declined");
     const tools = readFileSync("src-tauri/src/ai_chat_tools.rs", "utf8");
@@ -1564,5 +1617,42 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     ok(newChat.includes("<PlusIcon"), "New chat must use the plus icon");
     ok(!newChat.includes("<TrashIcon"), "New chat must not use the trash icon");
     ok(panel.includes("<TrashIcon"), "the thread delete button keeps the trash icon");
+  });
+
+  // Seq 735: the 2.0.37 AI tool claims were inferred from catalog
+  // presence with mock-HTTP tests only. The Gemini model list ignored
+  // pagination (50 models/page, nextPageToken never followed), raw MCP
+  // tool schemas went to Gemini unsanitized (its stricter function
+  // schema rejects keywords like additionalProperties / $schema /
+  // unsupported format values), and a catalog model that rejects tools
+  // errored every turn instead of degrading to text-only. Muse tool
+  // calling (seq 696) landed without a live Ember round-trip proof, so
+  // What's New must not claim it until one exists. The behavior itself
+  // is pinned by the Rust tests in ai_provider.rs / ai_chat_tools.rs /
+  // ai.rs; this pin keeps the wiring and the claim honest.
+  check("seq-735 ai-tools: Gemini pagination + schema sanitization + tool-rejection degradation; no unproven Muse tool claim", () => {
+    const provider = readFileSync("src-tauri/src/ai_provider.rs", "utf8");
+    ok(provider.includes("nextPageToken"), "the Gemini model list must follow nextPageToken until exhausted");
+    ok(provider.includes("pageToken"), "the Gemini model list must send pageToken for later pages");
+    ok(
+      provider.includes("sanitize_schema_for_gemini"),
+      "tool schemas offered to Gemini must pass through the Gemini schema sanitizer",
+    );
+    const tools = readFileSync("src-tauri/src/ai_chat_tools.rs", "utf8");
+    ok(
+      tools.includes("sanitize_schema_for_gemini"),
+      "chat_tools_for_request must sanitize schemas when the provider is Gemini",
+    );
+    const chat = readFileSync("src-tauri/src/ai.rs", "utf8");
+    ok(chat.includes("is_tool_rejection_error"), "the chat loop must recognize a provider tool rejection");
+    ok(
+      chat.includes("this reply is text-only"),
+      "a tool rejection must degrade to a text-only reply with a visible notice, not an error every turn",
+    );
+    const whatsNew = readFileSync("src/lib/whats-new.ts", "utf8");
+    ok(
+      !/Muse[^"]*tool calling/.test(whatsNew),
+      "What's New must not claim Muse tool calling without a live Ember round-trip proof (seq 696/735)",
+    );
   });
 }

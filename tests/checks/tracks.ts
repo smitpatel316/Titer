@@ -7,12 +7,18 @@ import {
   inferGuidanceFromTable,
   parseGuidanceAnswers,
   pruneGuidanceAnswers,
+  recommendTests,
   visibleGuidanceQuestions,
+  type GuidanceAnswers,
 } from "../../src/lib/guidance";
 import { WHAT_S_NEW } from "../../src/lib/whats-new";
 import { executeRecommendTests } from "../../src/store/mcp-dispatch-project";
 import type { JobDeps } from "../../src/store/mcp-dispatch-types";
-import { pickerValueForAnalysis, tableTypesSupportingAnalysis } from "../../src/views/analyses";
+import {
+  analysisTypesOfferedForTable,
+  pickerValueForAnalysis,
+  tableTypesSupportingAnalysis,
+} from "../../src/views/analyses";
 import { readRustMainSource, readRustMcpSource } from "../rust-source";
 import type { CheckRegistrar } from "./types";
 
@@ -53,6 +59,41 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       visibleGuidanceQuestions({ goal: "predict", outcome: "categorical", binaryOutcome: false }).map((q) => q.id),
       ["goal", "outcome", "binaryOutcome"],
     );
+    // Predictors appear only once the outcome is known to be yes/no —
+    // while binaryOutcome is unanswered there is no model yet, so the
+    // flow must not present predictors as settled.
+    deepStrictEqual(
+      visibleGuidanceQuestions({ goal: "predict", outcome: "categorical" }).map((q) => q.id),
+      ["goal", "outcome", "binaryOutcome"],
+      "predict + categorical, binaryOutcome unanswered: no predictors question yet",
+    );
+    deepStrictEqual(
+      visibleGuidanceQuestions({ goal: "predict", outcome: "categorical", binaryOutcome: true }).map((q) => q.id),
+      ["goal", "outcome", "binaryOutcome", "predictors"],
+      "predict + categorical + yes/no: predictors question appears",
+    );
+    deepStrictEqual(
+      visibleGuidanceQuestions({ goal: "compare", outcome: "count", groups: 2 }).map((q) => q.id),
+      ["goal", "outcome", "groups"],
+      "compare + count asks only the groups question",
+    );
+    // A nested design (inferred from a Nested table) stays selectable so
+    // it survives pruning, and hides the distribution question.
+    const nestedQuestions = visibleGuidanceQuestions({
+      goal: "compare",
+      outcome: "continuous",
+      groups: 2,
+      design: "nested",
+    });
+    deepStrictEqual(
+      nestedQuestions.map((q) => q.id),
+      ["goal", "outcome", "groups", "methodComparison", "design"],
+      "nested design: no distribution question",
+    );
+    ok(
+      nestedQuestions.find((q) => q.id === "design")?.options.some((o) => o.value === "nested"),
+      "nested design remains among the design options once inferred",
+    );
     deepStrictEqual(
       visibleGuidanceQuestions({ goal: "curve" }).map((q) => q.id),
       ["goal", "curveKind"],
@@ -68,20 +109,84 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       distribution: "gaussian",
     });
     deepStrictEqual(pruned, { goal: "curve", curveKind: "dose-response" }, "switching goal prunes stale branch answers");
+    // Pruning checks option values, not just question ids: a design the
+    // new branch doesn't offer must not survive into it.
+    deepStrictEqual(
+      pruneGuidanceAnswers({
+        goal: "compare",
+        outcome: "continuous",
+        groups: 2,
+        design: "repeated",
+        distribution: "gaussian",
+      }),
+      { goal: "compare", outcome: "continuous", groups: 2, distribution: "gaussian" },
+      "groups many → 2 drops the repeated design (it would otherwise read as paired)",
+    );
+    deepStrictEqual(
+      pruneGuidanceAnswers({
+        goal: "compare",
+        outcome: "continuous",
+        groups: "many",
+        factors: 1,
+        design: "paired",
+        distribution: "gaussian",
+      }),
+      { goal: "compare", outcome: "continuous", groups: "many", factors: 1, distribution: "gaussian" },
+      "groups 2 → many drops the paired design",
+    );
+    deepStrictEqual(
+      pruneGuidanceAnswers({ goal: "distribution", groups: "many" }),
+      { goal: "distribution" },
+      "groups \"many\" does not survive into the distribution branch (only 1 or 2 offered)",
+    );
+    // Boolean and number option values survive pruning exactly.
+    deepStrictEqual(
+      pruneGuidanceAnswers({ goal: "associate", methodComparison: false, binaryOutcome: true }),
+      { goal: "associate", methodComparison: false, binaryOutcome: true },
+      "boolean answers (including false) survive pruning",
+    );
+    deepStrictEqual(
+      pruneGuidanceAnswers({ goal: "compare", outcome: "continuous", groups: 2, design: "nested" }),
+      { goal: "compare", outcome: "continuous", groups: 2, design: "nested" },
+      "an inferred nested design survives pruning",
+    );
+    deepStrictEqual(
+      pruneGuidanceAnswers({
+        goal: "compare",
+        outcome: "continuous",
+        groups: "many",
+        factors: 2,
+        design: "nested",
+        distribution: "gaussian",
+      }),
+      { goal: "compare", outcome: "continuous", groups: "many", design: "nested" },
+      "nested many-groups drops the inapplicable factors and distribution answers",
+    );
 
     strictEqual(pickerValueForAnalysis("anova"), "compare-many-groups");
     strictEqual(pickerValueForAnalysis("kruskal-wallis"), "compare-many-groups");
     strictEqual(pickerValueForAnalysis("rm-anova"), "compare-many-groups");
     strictEqual(pickerValueForAnalysis("friedman"), "compare-many-groups");
     strictEqual(pickerValueForAnalysis("survival"), "survival");
+    // Nonlinear regression is a direct picker entry (XY, Multiple), so the
+    // advisor launches it as itself — not through the "interpolate" meta
+    // entry, whose wizard is the standard-curve flow.
+    strictEqual(pickerValueForAnalysis("nonlinear-regression"), "nonlinear-regression");
     ok(tableTypesSupportingAnalysis("survival").includes("survival"));
     ok(tableTypesSupportingAnalysis("survival").includes("multiple"));
     ok(tableTypesSupportingAnalysis("chi-square").includes("contingency"));
+    // The catalog query is data-less, so the row-band-gated three-way ANOVA
+    // still names its supporting table type instead of none.
+    deepStrictEqual(tableTypesSupportingAnalysis("three-way-anova"), ["grouped"]);
 
     const dialog = readFileSync("src/components/test-advisor-dialog.tsx", "utf8");
     ok(dialog.includes("visibleGuidanceQuestions"), "advisor dialog uses branch question helper");
     ok(dialog.includes("recommendTests"), "advisor dialog uses guidance decision engine");
     ok(dialog.includes("pickerValueForAnalysis"), "advisor dialog launches through analysis picker mapping");
+    ok(
+      dialog.includes("Answer the remaining question"),
+      "advisor dialog distinguishes an unanswered question from having no model for the combination",
+    );
     ok(dialog.includes("useStartAnalysis"), "advisor dialog opens analysis wizard / runs test via useStartAnalysis");
 
     const menu = readFileSync("src/app-menu.ts", "utf8");
@@ -230,6 +335,16 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
     const ver = pkg.version;
     strictEqual(ver, "2.0.37", "package.json must be bumped to 2.0.37");
+    const lock = JSON.parse(readFileSync("package-lock.json", "utf8")) as {
+      version: string;
+      packages: { "": { version: string } };
+    };
+    strictEqual(lock.version, ver, "package-lock.json version must match package.json version");
+    strictEqual(
+      lock.packages[""]?.version,
+      ver,
+      "package-lock.json root package version must match package.json version",
+    );
     const cargoToml = readFileSync("src-tauri/Cargo.toml", "utf8");
     ok(cargoToml.includes(`version = "${ver}"`), "Cargo.toml must match package.json version");
     const cff = readFileSync("CITATION.cff", "utf8");
@@ -261,6 +376,61 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       inferGuidanceFromTable("survival", { columns: ["Time", "Ctrl", "Drug"], rows: [["5", "1", "0"]] }),
       { goal: "survival", outcome: "time-to-event" },
       "survival table infers survival goal",
+    );
+    // Inferred answers must recommend tests the inferred table actually
+    // offers: nested → nested tests (not t test/ANOVA), survival → the
+    // group-wise Cox (not the covariate model), and a one-column
+    // contingency table → chi-square (not goodness-of-fit/binomial).
+    const nested2Data = {
+      columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+      rows: [["R1", "1", "2", "3", "4"]],
+    };
+    deepStrictEqual(
+      inferGuidanceFromTable("nested", nested2Data),
+      { goal: "compare", outcome: "continuous", design: "nested", groups: 2 },
+      "2-group nested table infers the nested design",
+    );
+    const nested2Recs = recommendTests(inferGuidanceFromTable("nested", nested2Data) as GuidanceAnswers);
+    strictEqual(nested2Recs[0]?.analysis, "nested-t-test", "inferred nested 2-group primary is the nested t test");
+    for (const r of nested2Recs)
+      ok(
+        analysisTypesOfferedForTable("nested", nested2Data).includes(r.analysis),
+        `inferred nested recommendation ${r.analysis} must be offered on a nested table`,
+      );
+    const nestedManyData = {
+      columns: ["Title", "A:Y1", "B:Y1", "C:Y1"],
+      rows: [["R1", "1", "2", "3"]],
+    };
+    const nestedManyRecs = recommendTests(inferGuidanceFromTable("nested", nestedManyData) as GuidanceAnswers);
+    strictEqual(nestedManyRecs[0]?.analysis, "nested-anova", "inferred nested many-group primary is nested ANOVA");
+    ok(
+      analysisTypesOfferedForTable("nested", nestedManyData).includes(nestedManyRecs[0]!.analysis),
+      "inferred nested ANOVA must be offered on a nested table with 3+ groups",
+    );
+    const survivalData = { columns: ["Time", "Ctrl", "Drug"], rows: [["5", "1", "0"]] };
+    for (const r of recommendTests(inferGuidanceFromTable("survival", survivalData) as GuidanceAnswers))
+      ok(
+        analysisTypesOfferedForTable("survival", survivalData).includes(r.analysis),
+        `inferred survival recommendation ${r.analysis} must be offered on a survival table`,
+      );
+    const contingency1Data = {
+      columns: ["Title", "Ctrl"],
+      rows: [
+        ["Yes", "10"],
+        ["No", "5"],
+      ],
+    };
+    const contingency1Recs = recommendTests(
+      inferGuidanceFromTable("contingency", contingency1Data) as GuidanceAnswers,
+    );
+    strictEqual(
+      contingency1Recs[0]?.analysis,
+      "chi-square",
+      "one-column contingency table infers the chi-square branch, not goodness-of-fit/binomial",
+    );
+    ok(
+      analysisTypesOfferedForTable("contingency", contingency1Data).includes(contingency1Recs[0]!.analysis),
+      "inferred contingency primary must be offered on a contingency table",
     );
 
     deepStrictEqual(
@@ -388,6 +558,23 @@ export function registerTrackChecks(check: CheckRegistrar): void {
         `app-shell.tsx must lazy-load ${mod}`,
       );
     }
+    // Mount-once-then-keep-mounted: a lazy dialog's chunk loads on first
+    // open, but the dialog then stays mounted while closed so its internal
+    // state (script, inputs, query, drafts) survives close/reopen.
+    ok(shell.includes("everOpenedDialogs"), "app-shell.tsx must track ever-opened lazy dialogs");
+    ok(shell.includes("LAZY_DIALOG_KINDS"), "app-shell.tsx must list the lazy dialog kinds it keeps mounted");
+    for (const kind of ["script", "sample-size-power", "simulate-data", "marketplace", "remote-picker", "cloud-settings"]) {
+      ok(
+        shell.includes(`keepMounted(selector?.kind === "${kind}", "${kind}")`),
+        `app-shell.tsx must keep the ${kind} dialog mounted after first open`,
+      );
+    }
+    ok(shell.includes('keepMounted(regenDialogOpen, "regen-graphs")'), "app-shell.tsx must keep RegenerateGraphsDialog mounted after first open");
+    ok(shell.includes("open={regenDialogOpen}"), "RegenerateGraphsDialog must take the real open flag, not a hardcoded open");
+    ok(shell.includes('keepMounted(welcomeOpen, "welcome")'), "app-shell.tsx must keep WelcomeDialog mounted after first open");
+    ok(shell.includes("open={welcomeOpen}"), "WelcomeDialog must take the real open flag, not a hardcoded open");
+    const sampleSize = readFileSync("src/components/sample-size-power-dialog.tsx", "utf8");
+    ok(sampleSize.includes("}, [result, open]);"), "SampleSizePowerDialog must re-plot its kept result into the recreated chart div on reopen");
   });
 
   check("track 13: Rust --all-targets clippy gate is enforced and Playwright fixtures avoid duplicate roots or missing Tauri callbacks", () => {
@@ -498,6 +685,39 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     );
     strictEqual(nodes.t1.floatingNotes, undefined, "deleting the last note clears floatingNotes");
 
+    // Seq 744 secondaries: an empty/whitespace note text and negative
+    // sheet coordinates (the UI drag clamps at 0) are refused, on add
+    // and on update alike.
+    const expectThrow = (label: string, fn: () => unknown) => {
+      let threw = false;
+      try {
+        fn();
+      } catch {
+        threw = true;
+      }
+      ok(threw, label);
+    };
+    const job = (action: string, args: Record<string, unknown>) =>
+      ({ job_id: "fn-x", project_id: "p1", action, args, status: "queued" }) as never;
+    expectThrow("add floating note must refuse empty text", () =>
+      executeAddFloatingNote(job("add-floating-note", { node_id: "t1", text: "  " }), deps as never),
+    );
+    expectThrow("add floating note must refuse negative x", () =>
+      executeAddFloatingNote(job("add-floating-note", { node_id: "t1", text: "hi", x: -1 }), deps as never),
+    );
+    expectThrow("update floating note must refuse empty text", () =>
+      executeUpdateFloatingNote(
+        job("update-floating-note", { node_id: "t1", note_id: noteId, text: "" }),
+        deps as never,
+      ),
+    );
+    expectThrow("update floating note must refuse negative y", () =>
+      executeUpdateFloatingNote(
+        job("update-floating-note", { node_id: "t1", note_id: noteId, y: -5 }),
+        deps as never,
+      ),
+    );
+
     const mcp = readRustMcpSource();
     for (const name of [
       "titer_read_floating_notes",
@@ -571,5 +791,32 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     }
     ok(readFileSync("tests/ui/notes-info-search.spec.ts", "utf8").includes("pageerror"), "notes-info-search.spec.ts must assert zero pageerrors");
     ok(readFileSync("tests/ui/simulate-and-wand.spec.ts", "utf8").includes("pageerror"), "simulate-and-wand.spec.ts must assert zero pageerrors");
+  });
+
+  check("2.0.37 release metadata: What's New covers tracks 10-17, Intel verifier defaults to the cut (seq 737)", () => {
+    const entry = WHAT_S_NEW[0];
+    strictEqual(entry?.version, "2.0.37");
+    const text = entry.items.join("\n");
+    for (const needle of ["titer_recommend_tests", "pre-fill", "titer inspect", "titer validate", "Floating notes over MCP", "titer diff"]) {
+      ok(text.includes(needle), `2.0.37 What's New must mention ${needle}`);
+    }
+    // Advisor + OpenAI/Gemini tools shipped in 2.0.36; the 2.0.37 entry
+    // must not re-announce them as new.
+    ok(!text.includes("OpenAI, Google Gemini, DeepSeek"), "2.0.37 What's New must not misdate OpenAI/Gemini tool calling");
+    const runner = readFileSync("tests/release-channel.ts", "utf8");
+    ok(
+      runner.includes('args.get("--intel-mac-version") ?? args.get("--mac-version") ?? version'),
+      "release-channel --intel-mac-version must default to the cut version (Intel ships per release)",
+    );
+    ok(!runner.includes('?? "1.2.0"'), "release-channel must not pin the Intel build to 1.2.0");
+  });
+
+  check("sweep 113 updater: arm step re-checks the armed claim before writing the marker (seq 692)", () => {
+    const updater = readFileSync("src-tauri/src/updater.rs", "utf8");
+    ok(updater.includes("arm_update_helper_if_still_claimed"), "updater must arm via the claim re-check");
+    ok(
+      updater.includes("if armed.as_deref() != Some(marker)"),
+      "arm step must abort when a cancelled quit took the armed slot",
+    );
   });
 }

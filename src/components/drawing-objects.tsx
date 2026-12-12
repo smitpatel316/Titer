@@ -169,6 +169,34 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
     window.addEventListener("pointerup", onUp);
   };
 
+  // The corner resize from the keyboard, for the focusable slider handle
+  // below: Left/Right step the width and Up/Down the height (Down grows,
+  // like dragging the corner down), Shift for 1 px — the same 8 px floor
+  // and no ceiling a pointer resize keeps, one axis at a time so the
+  // other dimension is untouched. Home takes the width (the slider's
+  // value) to that floor; there is no End, as the size is unbounded.
+  const resizeByKey = (e: React.KeyboardEvent, object: DrawingObject) => {
+    const step = e.shiftKey ? 1 : 10;
+    const patch: { width?: number; height?: number } | null =
+      e.key === "ArrowRight"
+        ? { width: Math.max(8, Math.round(object.width) + step) }
+        : e.key === "ArrowLeft"
+          ? { width: Math.max(8, Math.round(object.width) - step) }
+          : e.key === "ArrowDown"
+            ? { height: Math.max(8, Math.round(object.height) + step) }
+            : e.key === "ArrowUp"
+              ? { height: Math.max(8, Math.round(object.height) - step) }
+              : e.key === "Home"
+                ? { width: 8 }
+                : null;
+    if (!patch) return;
+    e.preventDefault();
+    e.stopPropagation();
+    // Already at the floor: no patch, so no empty undo step.
+    if (patch.width === Math.round(object.width) || patch.height === Math.round(object.height)) return;
+    updateDrawingObject(node.id, object.id, patch);
+  };
+
   const commitText = (object: DrawingObject) => {
     setEditingId(null);
     if (editText !== (object.text ?? "")) updateDrawingObject(node.id, object.id, { text: editText });
@@ -280,16 +308,20 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
               />
             )}
             {selected && selection.size === 1 && (
+              // No stated max: a pointer resize has no ceiling, so one
+              // would be a lie once the object grew past it.
+              // The min is the resize floor both paths keep.
               <span
                 role="slider"
                 tabIndex={0}
                 aria-label="Resize object"
                 aria-valuenow={Math.round(object.width)}
-                aria-valuemin={1}
-                aria-valuemax={1000}
-                title="Drag to resize"
+                aria-valuemin={8}
+                aria-valuetext={`${Math.round(object.width)} × ${Math.round(object.height)} pixels`}
+                title="Drag to resize, or use the arrow keys"
                 className="absolute -right-1.5 -bottom-1.5 size-3 cursor-nwse-resize rounded-full border border-white bg-accent"
                 onPointerDown={(e) => startDrag(e, object, true)}
+                onKeyDown={(e) => resizeByKey(e, object)}
               />
             )}
           </div>

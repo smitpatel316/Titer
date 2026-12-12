@@ -563,7 +563,7 @@ import { parseCell } from "../src/lib/numeric";
 import { yieldToPaint } from "../src/lib/yield-to-paint";
 import { fitWidths, fitZoom } from "../src/store/use-layout";
 import { clampZoom, applyZoomOnSwitch, setZoomExplicit, setZoomFit, zoomInStep, zoomOutStep, zoomValue, ZOOM_LIMITS } from "../src/store/use-zoom";
-import { chainSaveEscapeFlight, isGoneReadError, oversizeReadMessage, prismDropSkippedMessage, prismFileOpenMessage, prismSaveReportLines, runOnOpenTrustKey } from "../src/store/use-document";
+import { chainSaveEscapeFlight, createTabSaveQueue, isGoneReadError, oversizeReadMessage, prismDropSkippedMessage, prismFileOpenMessage, prismSaveReportLines, runOnOpenTrustKey } from "../src/store/use-document";
 import { GUI_READ_TIMEOUT_MS, isPermissionReadError, protectedFolderOf, tccImportRecourse, withGuiReadTimeout } from "../src/lib/tcc-import";
 import { cloneGraphPlan, cloneGraphToNewProject, DEFAULT_CLONE_OPTIONS, listClonableGraphs, type CloneOptions } from "../src/lib/clone-graph";
 import { computeGroupedDEG } from "../src/lib/deg";
@@ -1618,6 +1618,22 @@ check("sweep-baseline: Return in a Saved Layouts rename field renames that layou
     renaming.includes("renameLayout(layout.id, renameDraft.trim())"),
     "Return in the rename field must perform the rename",
   );
+  // Sweep 113: that stopPropagation only works if Dialog's own Return
+  // handler is a React synthetic prop (descendant-first). A native
+  // bubble-phase keydown listener on <dialog> fires before React's
+  // root-delegated synthetic handlers, so the dialog saved a duplicate
+  // layout before the rename handler ever ran.
+  const shared = readFileSync("src/ui/dialog.tsx", "utf8");
+  ok(shared.includes("onKeyDown={(e) => {"), "Dialog's Return handler must be a synthetic prop");
+  ok(shared.includes("onMouseDown={(e) => {"), "Dialog's backdrop handler must be a synthetic prop");
+  ok(!shared.includes('addEventListener("keydown"'), "Dialog must not use a native keydown listener");
+  ok(!shared.includes('addEventListener("mousedown"'), "Dialog must not use a native mousedown listener");
+  ok(
+    shared.includes(
+      "eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions",
+    ),
+    "the synthetic handlers on <dialog> carry their targeted jsx-a11y disable",
+  );
 });
 
 check("ai-connections-layout: secondary settings use native disclosures and credentials stay out of the default view", () => {
@@ -1888,13 +1904,13 @@ check("document-sweep: a local save keeps its tab across picker and disk awaits"
 // Sweep 105 (save-guards, B-66 escape hatch): when the 5 s queue bound
 // fired, the slot was cleared to null and the escape saveDirect ran as a
 // bare promise, so a save pressed while it wrote started immediately and
-// raced it (an older snapshot landing last). The escape flight now takes
-// the queue slot, so later saves wait behind it.
-check("sweep-105 save-guards: the B-66 bound escape flight takes the queue slot", () => {
+// raced it (an older snapshot landing last). The escape flight is now
+// tracked by the tab's save queue, so later saves wait behind it
+// (sweep 113 moved the tracking into createTabSaveQueue).
+check("sweep-105 save-guards: the B-66 bound escape flight is tracked by the tab save queue", () => {
   const doc = readUseDocumentSource();
   const save = doc.slice(doc.indexOf("const save = async"), doc.indexOf("const saveTabSilent"));
-  ok(save.includes("const escape = chainSaveEscapeFlight("), "the bound escape hatch never builds a tracked flight");
-  ok(save.includes("saveQueueByTab.current[tabId] = escape;"), "the escape flight never takes the queue slot");
+  ok(save.includes("const escape = tabSaveQueue(tabId).startEscape("), "the bound escape hatch never builds a tracked flight");
   ok(save.includes("resolve(await escape);"), "the manual save never waits on the escape flight");
 });
 
@@ -1938,15 +1954,151 @@ check("seq 695 save-guards: a second bound escape waits on the running escape in
   });
   strictEqual(immediateRan, true, "a first escape flight was deferred behind nothing");
   strictEqual(await immediate, true);
-  // Wiring: save()'s bound handler chains on the tab's tracked escape
-  // flight and records its own flight there for the next bound-trip.
+  // Wiring: save()'s bound handler starts its escape through the tab's
+  // save queue, which chains it on the running escape flight and
+  // records it there for the next bound-trip (sweep 113).
   const doc = readFileSync("src/store/use-document.ts", "utf8");
   const save = doc.slice(doc.indexOf("const save = async"), doc.indexOf("const saveTabSilent"));
   ok(
-    save.includes("chainSaveEscapeFlight(escapeFlightByTab.current[tabId] ?? null,"),
+    save.includes("const escape = tabSaveQueue(tabId).startEscape("),
     "the bound escape never chains on the tab's running escape flight",
   );
-  ok(save.includes("escapeFlightByTab.current[tabId] = escape;"), "the escape flight is never tracked for the next bound-trip");
+  ok(doc.includes("const escape = chainSaveEscapeFlight(escapeFlight,"), "the queue never chains an escape on the prior escape");
+  ok(doc.includes("escapeFlight = escape;"), "the escape flight is never tracked for the next bound-trip");
+});
+
+// Sweep 113 (save queue escape barrier): seq 695 chained an escape only
+// on the previous escape, not on flights already queued for the tab.
+// Escape 1 running, an autosave queued behind it, a manual save queued
+// behind the autosave whose bound trips before it starts: escape 2
+// chained only on escape 1, so when escape 1 settled the queued
+// autosave and escape 2 wrote the same file concurrently. Likewise a
+// silent save queued behind a superseded manual flight started while
+// that manual save's escape was still writing. Queued flights now hold
+// behind any escape running when they queued or started while they
+// waited; escapes still jump the queue (never hang behind the stuck
+// flight or the flights queued ahead of the manual save).
+check("sweep-113 save-guards: queued flights hold behind a bound escape instead of writing beside it", async () => {
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const deferred = () => {
+    let release!: (value: boolean) => void;
+    const promise = new Promise<boolean>((resolve) => {
+      release = resolve;
+    });
+    return { promise, release };
+  };
+  // Scenario 1: escape 1 running; autosave queued; manual queued behind
+  // it; the manual bound trips and escape 2 chains on escape 1.
+  {
+    const queue = createTabSaveQueue();
+    const first = deferred();
+    const escape1 = queue.startEscape(() => first.promise);
+    let autosaveStarted = false;
+    const autosaveGate = deferred();
+    const autosave = queue.enqueue(async () => {
+      autosaveStarted = true;
+      return autosaveGate.promise;
+    });
+    let manualSuperseded = false;
+    const manualQueued = queue.enqueue(async () => !manualSuperseded);
+    manualSuperseded = true;
+    let escape2Started = false;
+    const second = deferred();
+    const escape2 = queue.startEscape(async () => {
+      escape2Started = true;
+      return second.promise;
+    });
+    // A silent save asked for after escape 2 queues behind the flights
+    // already waiting, not beside them once escape 2 settles.
+    let silentStarted = false;
+    const silent = queue.enqueue(async () => {
+      silentStarted = true;
+      return true;
+    });
+    await flush();
+    strictEqual(autosaveStarted, false, "the queued autosave started beside escape 1");
+    strictEqual(escape2Started, false, "escape 2 started beside escape 1");
+    first.release(true);
+    await flush();
+    strictEqual(await escape1, true);
+    strictEqual(escape2Started, true, "escape 2 never ran after escape 1 settled");
+    strictEqual(autosaveStarted, false, "the queued autosave started beside escape 2");
+    strictEqual(silentStarted, false, "the silent save started beside escape 2");
+    second.release(true);
+    await flush();
+    strictEqual(await escape2, true);
+    strictEqual(autosaveStarted, true, "the queued autosave never ran after escape 2 settled");
+    strictEqual(silentStarted, false, "the silent save started beside the autosave queued ahead of it");
+    autosaveGate.release(true);
+    strictEqual(await autosave, true);
+    strictEqual(await manualQueued, false, "the superseded queued manual flight was not skipped");
+    strictEqual(await silent, true, "the silent save never ran");
+    strictEqual(silentStarted, true);
+  }
+  // Scenario 2: a silent save queued behind a superseded manual flight
+  // must not start while that manual save's escape writes — and the
+  // escape itself must not hang behind the stuck flight ahead of them.
+  {
+    const queue = createTabSaveQueue();
+    const stuck = deferred();
+    let stuckStarted = false;
+    const stuckFlight = queue.enqueue(() => {
+      stuckStarted = true;
+      return stuck.promise;
+    });
+    // The stuck flight must actually be writing before the escape
+    // starts: a flight still waiting for its first microtask when the
+    // escape begins is a queued flight, and queued flights hold behind
+    // the escape (scenario 1) — without this flush the escape barrier
+    // holds the stuck flight itself and the check deadlocks awaiting it.
+    await flush();
+    strictEqual(stuckStarted, true, "the stuck flight never started writing");
+    let manualSuperseded = false;
+    let manualStarted = false;
+    const manualQueued = queue.enqueue(async () => {
+      manualStarted = true;
+      return !manualSuperseded;
+    });
+    let silentStarted = false;
+    const silent = queue.enqueue(async () => {
+      silentStarted = true;
+      return true;
+    });
+    manualSuperseded = true;
+    let escapeStarted = false;
+    const escapeGate = deferred();
+    const escape = queue.startEscape(async () => {
+      escapeStarted = true;
+      return escapeGate.promise;
+    });
+    await flush();
+    strictEqual(escapeStarted, true, "the escape hung behind the stuck flight it exists to bypass");
+    stuck.release(true);
+    await flush();
+    strictEqual(await stuckFlight, true);
+    strictEqual(manualStarted, false, "the superseded queued flight started beside its escape");
+    strictEqual(silentStarted, false, "the silent save queued behind the superseded flight started beside the escape");
+    escapeGate.release(true);
+    strictEqual(await escape, true);
+    strictEqual(await manualQueued, false, "the superseded queued manual flight was not skipped");
+    strictEqual(await silent, true, "the silent save never ran after the escape settled");
+    strictEqual(silentStarted, true);
+  }
+  // A failed escape must not strand a flight queued behind it.
+  {
+    const queue = createTabSaveQueue();
+    let silentStarted = false;
+    const silent = queue.enqueue(async () => {
+      silentStarted = true;
+      return true;
+    });
+    const escape = queue.startEscape(async () => {
+      throw new Error("escape failed");
+    });
+    await escape.catch(() => undefined);
+    strictEqual(await silent, true, "a failed escape stranded the queued silent save");
+    strictEqual(silentStarted, true);
+  }
 });
 
 // Sweep 105 (save-guards, B-66 remote mirror case): a queued save for a
@@ -16912,7 +17064,7 @@ check("a malformed row-group band no longer blocks the three-way ANOVA", async (
   if ("error" in out) throw new Error(`three-way ANOVA should run, got ${out.error}`);
 });
 
-check("the three-way ANOVA is offered only with at least 2 row bands", () => {
+check("the three-way ANOVA is offered with at least 2 row bands, and in data-less catalog queries", () => {
   const withBands: TableData = {
     columns: ["Title", "A:Y1"],
     rows: [["r1", "1"], ["r2", "2"]],
@@ -16943,7 +17095,11 @@ check("the three-way ANOVA is offered only with at least 2 row bands", () => {
     "transform",
     "plot-function",
   ]);
-  deepStrictEqual(values(), ["two-way-anova", "mixed-effects", "multiple-t-tests", "monte-carlo", "row-means-totals", "transform", "plot-function"]);
+  // A data-less call is a catalog query (which table types support a test
+  // at all), so it includes the three-way ANOVA like the nested tests —
+  // otherwise tableTypesSupportingAnalysis("three-way-anova") is empty and
+  // the advisor renders "needs: .".
+  deepStrictEqual(values(), ["two-way-anova", "mixed-effects", "three-way-anova", "multiple-t-tests", "monte-carlo", "row-means-totals", "transform", "plot-function"]);
 });
 
 // The native Analysis menu's effect depends on this key, not on the table data
@@ -41410,7 +41566,7 @@ check("Match copies significance brackets; export, dialog, updates and panel car
   strictEqual((graphExport.match(/name\.replace\(\/\[\/:]\/g, "-"/g) ?? []).length, 2);
   const dialog = readSource("../src/ui/dialog.tsx");
   ok(dialog.includes("closesOutside?: boolean;"));
-  ok(dialog.includes("if (!closesOutsideRef.current || e.target !== dialog) return;"));
+  ok(dialog.includes("if (!closesOutside || e.target !== e.currentTarget) return;"));
   const modal = readSource("../src/components/universal-modal.tsx");
   ok(modal.includes("closesOutside>"));
   const updates = readSource("../src/updates.ts");
@@ -59537,7 +59693,7 @@ check("ui-sweep: dialog Enter respects the focused control", async () => {
   const dialog = readFileSync("src/ui/dialog.tsx", "utf8");
   ok(
     dialog.includes("!shouldRunDialogDefault({") &&
-      dialog.indexOf("!shouldRunDialogDefault({") < dialog.indexOf("onReturnRef.current();"),
+      dialog.indexOf("!shouldRunDialogDefault({") < dialog.indexOf("onReturn();"),
     "the dialog must consult the Return gate before firing its default action",
   );
   const script = readFileSync("src/components/script-dialog.tsx", "utf8");
@@ -68954,7 +69110,10 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   for (const fn of ["openSendFeedback", "onSendFeedbackRequest", "openWhatsNew", "onWhatsNewRequest"]) {
     ok(bus.includes(fn), `the feedback bus exposes ${fn}`);
   }
-  ok(bus.includes("smit@muse.ai"), "the bus owns the support address");
+  // Sweep 113: the bus carried a dead duplicate of the support address
+  // (no importer; the guide's GUIDE_SUPPORT_EMAIL is the live one, pinned
+  // with the startup-guide checks) — it must not grow back.
+  ok(!bus.includes("SUPPORT_EMAIL"), "the bus does not duplicate the support address");
   // (c) The crash offer reads the log (unsent entries are the signal —
   // not proof of a crash, so the copy says so) and sends via the flush;
   // sharing off gets an explicit opt-in instead of a silent no-op.
@@ -70055,8 +70214,8 @@ check("mcp-readonly-split: 28 read-only / 79 mutating / 107 tools agree everywhe
   strictEqual(trueCount + falseCount, 107, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
-    11,
-    "mcp.rs must mark 11 tools destructive_hint = true (incl. titer_refresh_linked_data, titer_close_tab, titer_delete_layout and titer_arrange_drawing_objects)",
+    12,
+    "mcp.rs must mark 12 tools destructive_hint = true (incl. titer_refresh_linked_data, titer_close_tab, titer_delete_layout, titer_arrange_drawing_objects and, since seq 744, titer_delete_floating_note)",
   );
   // The 28 read-only tools — a flip, rename, or new tool fails here
   // until the docs below are updated to match. (Sorted so modularizing
@@ -70134,10 +70293,10 @@ check("mcp-readonly-split: 28 read-only / 79 mutating / 107 tools agree everywhe
     ok(ann.includes("idempotent_hint = true"), `${tool} must be annotated idempotent_hint = true`);
     ok(ann.includes("open_world_hint = false"), `${tool} must be annotated open_world_hint = false`);
   }
-  // §10: the rollup totals are the counts already pinned above (27
-  // read-only, 76 mutating, 103 total, 11 destructive) — and the four
-  // destructive tools the rollup named must each carry the hint.
-  for (const tool of ["titer_refresh_linked_data", "titer_close_tab", "titer_delete_layout", "titer_arrange_drawing_objects"])
+  // §10: the rollup totals are the counts already pinned above (28
+  // read-only, 79 mutating, 107 total, 12 destructive since seq 744) —
+  // and the destructive tools the rollup named must each carry the hint.
+  for (const tool of ["titer_refresh_linked_data", "titer_close_tab", "titer_delete_layout", "titer_arrange_drawing_objects", "titer_delete_floating_note"])
     ok(
       mcpToolAnnotations(mcp, tool).includes("destructive_hint = true"),
       `${tool} must be annotated destructive_hint = true`,
@@ -70843,8 +71002,13 @@ function wspDescendants(node: WspXmlNode, tag: string, out: WspXmlNode[] = []): 
  *  columns (seed 42, 20,000 events). Sample A carries 1-D range gates
  *  (stats computable); sample B carries one gate of every other kind —
  *  rect, polygon, ellipse, quadrant ×4, boolean and/or/not — plus a
- *  compensation matrix and a hyperlog transform (both pinned behaviours:
- *  stats are skipped for non-range gates, hyperlog has no .wsp form). */
+ *  compensation matrix (stats are skipped for non-range gates). Sample
+ *  B's CD4/CD8 axes carry no transform, so their predicate coordinates
+ *  below are data-space; the hyperlog behaviour (declaration omitted,
+ *  coordinates still inverse-transformed to data space) is pinned by
+ *  its own check with display-space predicates — putting hyperlog on
+ *  CD8 here would make these data-space coordinates inverse-transform
+ *  to overflow. */
 function flowWspPinSamples(): { sampleA: FlowSampleRef; sampleB: FlowSampleRef } {
   const params = FLOW_FIXTURE_PARAMS.map((name) => ({ name }));
   const sampleA: FlowSampleRef = {
@@ -70892,7 +71056,6 @@ function flowWspPinSamples(): { sampleA: FlowSampleRef; sampleB: FlowSampleRef }
     transforms: [
       { parameter: "FSC-A", kind: "linear", params: { T: 262144 } },
       { parameter: "SSC-A", kind: "log", params: { M: 4.5 } },
-      { parameter: "CD8", kind: "hyperlog", params: { T: 262144, W: 0.5, M: 4.5, A: 0 } },
     ],
     gating: {
       populations: [
@@ -70972,7 +71135,6 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   const xml = built.xml;
   ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'), "the .wsp must start with an XML declaration");
   ok(built.warnings.some((w) => w.includes("flow-wsp-b") && /statistics/i.test(w)), "sample B must warn that its stats were skipped (non-range gates)");
-  ok(built.warnings.some((w) => /hyperlog/i.test(w)), "the hyperlog transform must warn that it has no .wsp form");
   strictEqual(built.sampleIds.length, 2, "two samples must be written");
   // Real-data lane: real FlowJo trees reuse population names under
   // different parents (CD107a+ under CD4+ and CD8+). Only duplicate
@@ -71048,7 +71210,9 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   ok(!("count" in sampleNodeOf(samples[1]).attrs), "sample B has no stats, so its SampleNode carries no count");
 
   // Transforms: logicle round-trips exactly; linear/log ride as GatingML
-  // forms; hyperlog is omitted (warned above, not silently rewritten).
+  // forms. Hyperlog (no .wsp form, declaration omitted with a warning,
+  // coordinates still inverse-transformed to data space) is pinned by
+  // the dedicated hyperlog check below.
   const xformsA = wspChildren(wspChild(samples[0], "Transformations")!, "logicle");
   strictEqual(xformsA.length, 1, "sample A must carry one logicle transform");
   strictEqual(wspChild(xformsA[0], "parameter")!.attrs["data-type:name"], "CD4", "the logicle transform must be on CD4");
@@ -71063,7 +71227,7 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   strictEqual(Number(linearB.attrs["transforms:minRange"]), 0, "linear minRange must be 0");
   strictEqual(wspChildren(xformsB, "log").length, 1, "sample B must carry the log transform");
   strictEqual(Number(wspChildren(xformsB, "log")[0].attrs["transforms:decades"]), 4.5, "log decades must be M");
-  strictEqual(wspDescendants(xformsB, "fasinh").length, 0, "no fasinh may be written for the hyperlog parameter");
+  strictEqual(wspDescendants(xformsB, "fasinh").length, 0, "sample B carries no arcsinh/hyperlog transform, so no fasinh may be written");
   ok(!xml.includes("hyperlog"), "hyperlog must not appear anywhere in the XML");
 
   // Keywords: the FCS counters ride along.
@@ -71305,7 +71469,9 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
       ],
       "stats must be included for every sample the evaluator can compute",
     );
-    ok(result.warnings.some((w) => /hyperlog/i.test(w)), "the executor must surface the hyperlog warning");
+    // The executor passes the writer's warnings through verbatim
+    // ([...warnings, ...built.warnings]); the hyperlog warning itself
+    // is pinned at the writer level in the dedicated check below.
     const execRoot = parseWspXml(written[0].data);
     deepStrictEqual(
       wspChildren(wspChild(execRoot, "SampleList")!, "Sample").map((s) => sampleNodeOf(s).attrs.name),
@@ -71333,9 +71499,133 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   //    writer shape it evidenced is already pinned by the golden XML and
   //    the geometry assertions above. Gating-ML 2.0 is pinned by the
   //    namespaces the emitted .wsp actually declares; the hyperlog limit
-  //    is already pinned above (the warning + no hyperlog in the XML).
+  //    is pinned in the dedicated check below (the warning, no hyperlog
+  //    in the XML, coordinates inverse-transformed to data space).
   ok(xml.includes("http://www.isac-net.org/std/Gating-ML/v2.0/gating"), "the .wsp must declare the Gating-ML 2.0 gating namespace");
   ok(xml.includes("http://www.isac-net.org/std/Gating-ML/v2.0/transformations"), "the .wsp must declare the Gating-ML 2.0 transformations namespace");
+});
+
+check("flow-f3-wsp: hyperlog axis — declaration omitted with a warning, gate coordinates inverse-transformed to data space, mixed ellipse polygonized", async () => {
+  // Regression pin (sweep 113): dataValue used to return the display
+  // coordinate unchanged for hyperlog while the warning claimed the
+  // coordinates were written in data space, so FlowJo/FlowKit read
+  // ~[0, 1] display values as data-space gate geometry; and ellipse
+  // polygonization triggered only on a non-hyperlog transform, so a
+  // mixed hyperlog/plain ellipse inverse-transformed one axis only.
+  // Pre-fix the range/polygon/quadrant assertions below read back the
+  // display values (0.439…, 0.196…, …) and the ellipse is an
+  // EllipsoidGate; post-fix every CD8 coordinate is data-space and the
+  // ellipse is a 64-vertex PolygonGate.
+  const wsMod = await import("../src/flow/workspace");
+  const xfMod = await import("../src/flow/transforms");
+  // Display-space predicate coordinates: hyperlog(x) for
+  // T=262144/W=0.5/M=4.5/A=0 (GatingML goldens,
+  // tests/testdata/flow/transform-goldens.json).
+  const hl100 = 0.19596407657395948;
+  const hl1000 = 0.4390578433520661;
+  const hl10000 = 0.6810828984135446;
+  const sample: FlowSampleRef = {
+    sampleId: "flow-wsp-hl",
+    sourcePath: "hl.fcs",
+    sourceKind: "fcs",
+    name: "HL",
+    eventCount: 20000,
+    parameters: [{ name: "CD4" }, { name: "CD8" }],
+    transforms: [{ parameter: "CD8", kind: "hyperlog", params: { T: 262144, W: 0.5, M: 4.5, A: 0 } }],
+    gating: {
+      populations: [
+        { id: "root", name: "All events", parentId: null },
+        { id: "cd8pos", name: "CD8+", parentId: "root", predicate: { kind: "range", param: "CD8", min: hl1000 } },
+        {
+          id: "poly",
+          name: "Poly",
+          parentId: "root",
+          predicate: {
+            kind: "polygon",
+            xParam: "CD4",
+            yParam: "CD8",
+            vertices: [
+              [1000, hl100],
+              [8000, hl100],
+              [8000, hl10000],
+              [1000, hl10000],
+            ],
+          },
+        },
+        // Mixed axes: CD4 plain (data-space cx/rx), CD8 hyperlog
+        // (display-space cy/ry). Rotation 0 — a rotated ellipse would
+        // mix the two axes' units in the stored predicate itself.
+        { id: "ell", name: "Ellipse", parentId: "root", predicate: { kind: "ellipse", xParam: "CD4", yParam: "CD8", cx: 5000, cy: hl1000, rx: 2000, ry: 0.1, rotation: 0 } },
+        { id: "q1", name: "Q1", parentId: "root", predicate: { kind: "quadrant", xParam: "CD4", yParam: "CD8", xThreshold: 1000, yThreshold: hl1000, quadrant: "Q1" } },
+      ],
+    },
+  };
+  const built = wsMod.buildFlowWorkspace({ samples: [{ sample }], modDate: "Mon Jan 05 12:00:00 PST 2026" });
+  const xml = built.xml;
+  const hyperlogWarnings = built.warnings.filter((w) => /hyperlog/i.test(w));
+  strictEqual(hyperlogWarnings.length, 1, "the omitted hyperlog declaration must warn exactly once for an uncompensated sample");
+  ok(/omitted/.test(hyperlogWarnings[0]) && /data space/.test(hyperlogWarnings[0]), "the hyperlog warning must say the declaration was omitted and the coordinates are written in data space");
+  ok(!xml.includes("hyperlog"), "hyperlog must not appear anywhere in the XML");
+
+  const root = parseWspXml(xml);
+  const sampleEl = wspChildren(wspChild(root, "SampleList")!, "Sample")[0];
+  strictEqual(wspChild(sampleEl, "Transformations")!.children.length, 0, "no transform declaration may be written for the hyperlog parameter");
+  const pops = wspChildren(wspChild(wspChild(sampleEl, "SampleNode")!, "Subpopulations")!, "Population");
+  const byName = new Map(pops.map((p) => [p.attrs.name, p]));
+  const near = (got: number, want: number, tol: number, what: string) =>
+    ok(Math.abs(got - want) <= tol, `${what}: got ${got}, want ~${want}`);
+
+  // Range gate: the display-space min inverse-transforms to ~1000 data
+  // units, not the stored 0.439….
+  const rangeGate = wspChild(wspChild(byName.get("CD8+")!, "Gate")!, "RectangleGate")!;
+  near(Number(wspChildren(rangeGate, "dimension")[0].attrs["gating:min"]), 1000, 1, "hyperlog range gate min must inverse-transform to data space");
+
+  // Polygon: CD4 vertices unchanged (no transform), CD8 vertices
+  // inverse-transformed to the data values they were drawn at.
+  const polyGate = wspChild(wspChild(byName.get("Poly")!, "Gate")!, "PolygonGate")!;
+  const vertices = wspChildren(polyGate, "vertex").map((v) => wspChildren(v, "coordinate").map((c) => Number(c.attrs["data-type:value"])));
+  strictEqual(vertices.length, 4, "the polygon must keep its four vertices");
+  near(vertices[0][0], 1000, 1e-9, "polygon vertex 0 x (plain axis)");
+  near(vertices[0][1], 100, 1, "polygon vertex 0 y must inverse-transform hyperlog(100) back to ~100");
+  near(vertices[2][0], 8000, 1e-9, "polygon vertex 2 x (plain axis)");
+  near(vertices[2][1], 10000, 10, "polygon vertex 2 y must inverse-transform hyperlog(10000) back to ~10000");
+
+  // Mixed ellipse: polygonized (not EllipsoidGate), both axes in data
+  // space — x from the plain axis, y inverse-transformed hyperlog.
+  const ellGateEl = wspChild(byName.get("Ellipse")!, "Gate")!;
+  ok(!wspChild(ellGateEl, "EllipsoidGate"), "a mixed hyperlog/plain ellipse must not be written as an EllipsoidGate");
+  const ellGate = wspChild(ellGateEl, "PolygonGate")!;
+  ok(ellGate, "a mixed hyperlog/plain ellipse must polygonize to a PolygonGate");
+  const ellVertices = wspChildren(ellGate, "vertex").map((v) => wspChildren(v, "coordinate").map((c) => Number(c.attrs["data-type:value"])));
+  strictEqual(ellVertices.length, 64, "the polygonized ellipse must carry 64 sampled vertices");
+  const hyperlog = xfMod.resolveTransform("hyperlog", { T: 262144, W: 0.5, M: 4.5, A: 0 });
+  near(ellVertices[0][0], 7000, 1e-6, "ellipse vertex 0 x = cx + rx");
+  near(ellVertices[0][1], 1000, 1, "ellipse vertex 0 y = inverse hyperlog of cy");
+  near(ellVertices[16][0], 5000, 1e-6, "ellipse vertex 16 x = cx");
+  near(ellVertices[16][1], xfMod.invertTransformValue(hyperlog, hl1000 + 0.1), 1, "ellipse vertex 16 y = inverse hyperlog of cy + ry");
+  ok(ellVertices[16][1] > 1000, "ellipse vertex 16 y must sit above the centre in data space, not at the display value");
+  near(ellVertices[32][0], 3000, 1e-6, "ellipse vertex 32 x = cx - rx");
+  near(ellVertices[32][1], 1000, 1, "ellipse vertex 32 y = inverse hyperlog of cy");
+  near(ellVertices[48][1], xfMod.invertTransformValue(hyperlog, hl1000 - 0.1), 1, "ellipse vertex 48 y = inverse hyperlog of cy - ry");
+  ok(ellVertices[48][1] > 0 && ellVertices[48][1] < 1000, "ellipse vertex 48 y must sit below the centre in data space");
+
+  // Quadrant: the CD8 divider inverse-transforms to ~1000 and its
+  // representative location sits just above it in data space (a 1%
+  // display-space step), not a whole display range away.
+  const qGate = wspChild(wspChild(byName.get("Q1")!, "Gate")!, "QuadrantGate")!;
+  const dividers = new Map(
+    wspChildren(qGate, "divider").map((d) => [
+      wspChild(d, "fcs-dimension")!.attrs["data-type:name"],
+      Number(wspChild(d, "value")!.text),
+    ]),
+  );
+  strictEqual(dividers.get("CD4"), 1000, "quadrant x divider (plain axis) must be 1000");
+  near(dividers.get("CD8")!, 1000, 1, "quadrant y divider must inverse-transform to data space");
+  const positions = new Map(
+    wspChildren(wspChildren(qGate, "Quadrant")[0], "position").map((p) => [p.attrs["gating:divider_ref"], Number(p.attrs["gating:location"])]),
+  );
+  strictEqual(positions.get("CD4"), 1010, "quadrant x location must sit 1% above the divider");
+  ok(positions.get("CD8")! > 1000 && positions.get("CD8")! < 1100, `quadrant y location ${positions.get("CD8")} must sit just above the 1000 divider in data space`);
 });
 
 check("flow-f3-wsp: two compensated samples — the 2nd sample's gates and transforms use its Comp1- matrix prefix, not Comp-", async () => {
@@ -75664,19 +75954,79 @@ check("guidance v1 (seq 94): advisor recommendations + conclusion gaps", () => {
     "simple-logistic-regression",
     "predict + categorical + yes/no: logistic regression",
   );
-  // Counts per sample are measurements, not contingency-table cells:
-  // compare + count goes to the means/rank path, never chi-square.
+  // Counts per sample are not continuous measurements and not
+  // contingency-table cells: compare + count gets the count model
+  // (Poisson regression with group as predictor, as predict + count
+  // does), never a t test / ANOVA and never chi-square. One group
+  // against an expected rate has no test in Titer, so it returns no
+  // recommendation rather than a one-sample t test on counts.
   strictEqual(
-    primary({ goal: "compare", outcome: "count", groups: 2, design: "independent", distribution: "gaussian" }),
-    "compare-two-groups",
-    "compare counts per sample, two groups: t test, not chi-square",
+    primary({ goal: "compare", outcome: "count", groups: 2 }),
+    "poisson-regression",
+    "compare counts per sample, two groups: Poisson regression, not a t test or chi-square",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "count", groups: "many" }),
+    "poisson-regression",
+    "compare counts per sample, many groups: Poisson regression, not ANOVA",
+  );
+  strictEqual(
+    recommendTests({ goal: "compare", outcome: "count", groups: 1 }).length,
+    0,
+    "compare counts, one group: no recommendation, not a one-sample t test",
   );
   const countMany = recommendTests({ goal: "compare", outcome: "count", groups: "many", design: "independent" });
   for (const r of countMany)
     ok(
-      !["chi-square", "chi-square-gof", "binomial-test", "mcnemar"].includes(r.analysis),
-      `per-sample counts must never get a contingency test (got ${r.analysis})`,
+      ![
+        "chi-square",
+        "chi-square-gof",
+        "binomial-test",
+        "mcnemar",
+        "anova",
+        "kruskal-wallis",
+        "compare-two-groups",
+      ].includes(r.analysis),
+      `per-sample counts must never get a contingency or means test (got ${r.analysis})`,
     );
+  // A nested design routes to the nested tests (the only ones a Nested
+  // table offers), never the plain t test / ANOVA.
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: 2, design: "nested" }),
+    "nested-t-test",
+    "two nested groups: nested t test",
+  );
+  strictEqual(
+    primary({ goal: "compare", outcome: "continuous", groups: "many", design: "nested" }),
+    "nested-anova",
+    "many nested groups: nested ANOVA",
+  );
+  strictEqual(
+    recommendTests({ goal: "compare", outcome: "continuous", groups: 1, design: "nested" }).length,
+    0,
+    "one nested group: no nested test exists",
+  );
+  // The survival second pick is the Survival table's group-wise Cox
+  // ("cox"), not the Multiple Variables covariate model — for both the
+  // survival goal and compare + time-to-event. Predict + time-to-event
+  // keeps the covariate model (pinned above).
+  strictEqual(
+    recommendTests({ goal: "survival", outcome: "time-to-event" })[1]?.analysis,
+    "cox",
+    "survival goal: second pick is the group-wise Cox a Survival table offers",
+  );
+  strictEqual(
+    recommendTests({ goal: "compare", outcome: "time-to-event", groups: 2 })[1]?.analysis,
+    "cox",
+    "compare time-to-event: second pick is the group-wise Cox",
+  );
+  // Distribution with the groups question unanswered recommends nothing
+  // yet — it must not default to two samples and badge KS as best match.
+  strictEqual(
+    recommendTests({ goal: "distribution" }).length,
+    0,
+    "distribution, groups unanswered: no recommendation until answered",
+  );
   // Repeated measures with 2 or 3 factors keeps the two-/three-way pick
   // but names the repeated-measures design and sphericity, not
   // independent cells.
@@ -76344,6 +76694,64 @@ check("launch dialog queue (seq 693): every auto-show surface goes through the q
   // the queue sequences presentation, it never dismisses consent.
   ok(!consent.includes("onClose"), "consent still has no dismiss path");
 });
+
+check("launch dialog queue (seq 693): manual Welcome/guide opens are not converted to queued auto-shows", () => {
+  const useDocument = readFileSync("src/store/use-document.ts", "utf8");
+  // Manual opens record suppression (Welcome's in both openWelcome and
+  // openGuide, which supersedes Welcome) before bypassing the queue.
+  ok(
+    useDocument.split("welcomeAutoSuppressed.current = true").length - 1 >= 2,
+    "openWelcome and openGuide both suppress the Welcome auto-show",
+  );
+  ok(useDocument.includes("guideAutoSuppressed.current = true"), "openGuide suppresses the guide auto-show");
+  // Each pending auto-show decision checks suppression and settles its
+  // phase off, without touching the manual dialog's open/auto state —
+  // converting it would make it disappear until its queue turn.
+  ok(
+    /if \(welcomeAutoSuppressed\.current\) \{\s*setWelcomePhase\("off"\);\s*return;\s*\}/.test(useDocument),
+    "Welcome decision settles phase off when manually opened",
+  );
+  ok(
+    /if \(guideAutoSuppressed\.current\) \{\s*guideDecided\.current = true;\s*setGuidePhase\("off"\);\s*return;\s*\}/.test(
+      useDocument,
+    ),
+    "guide decision settles phase off when manually opened",
+  );
+});
+
+check("launch dialog queue (seq 693): backup identity mismatch settles the pending phase", () => {
+  const useDocument = readFileSync("src/store/use-document.ts", "utf8");
+  // Like the surrounding no-offer paths, a mismatch settles the phase
+  // off (guarded inside settleBackupPhaseOff so an offer already
+  // queued/showing for an earlier identity is preserved) instead of
+  // leaving it pending — blocking lower-priority dialogs until the
+  // queue expiry when the new identity was already checked.
+  ok(
+    /if \(backupTargetRef\.current\.identity !== backupId\) \{\s*settleBackupPhaseOff\(\);\s*return;\s*\}/.test(
+      useDocument,
+    ),
+    "backup mismatch settles phase off via the guarded helper",
+  );
+  ok(
+    !useDocument.includes("if (backupTargetRef.current.identity !== backupId) return;"),
+    "no bare mismatch return leaves the phase pending",
+  );
+});
+// Sweep 113: the drawing-object resize handle claimed role="slider"
+// with a 1–1000 range but only answered the pointer, and a pointer
+// resize (8 px floor, no ceiling) could take the width past the stated
+// max. The handle now resizes from the keyboard and states only the
+// truthful floor.
+check("drawing-object resize slider answers the keyboard, with a truthful range (sweep 113)", () => {
+  const layer = readFileSync("src/components/drawing-objects.tsx", "utf8");
+  ok(layer.includes("onKeyDown={(e) => resizeByKey(e, object)}"), "the resize handle has a keyboard handler");
+  for (const key of ["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home"]) {
+    ok(layer.includes(`e.key === "${key}"`), `the resize handle answers ${key}`);
+  }
+  ok(layer.includes("aria-valuemin={8}"), "the slider min is the 8 px resize floor");
+  ok(!layer.includes("aria-valuemax"), "the slider states no max a pointer resize can exceed");
+});
+
 registerAiChatChecks(check, payload);
 registerTrackChecks(check);
 

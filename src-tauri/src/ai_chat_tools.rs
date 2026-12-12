@@ -17,6 +17,7 @@
 // derived from the same annotations. `titer_run_script` is never
 // offered. Every gated call (Tier 2/3/4) waits for the user's per-call
 // decision; there is no "always allow".
+use crate::ai_provider::{sanitize_schema_for_gemini, AiProvider};
 use crate::mcp::{McpState, TiterMcpServer, ALLOWLIST_GROUPS};
 use genai::chat::{Tool as GenaiTool, ToolCall, ToolResponse};
 use rmcp::{
@@ -163,10 +164,15 @@ pub fn chat_offered_tool_names(
 
 /// Convert the offered MCP tools to genai `Tool`s for the request: name,
 /// description, and the input schema straight from the router — never a
-/// hand-maintained copy.
+/// hand-maintained copy. Gemini is the one exception to "straight from
+/// the router": its stricter function schema rejects full-JSON-Schema
+/// keywords the schemars output carries, so its schemas pass through
+/// `sanitize_schema_for_gemini` (seq 735). Every other provider gets
+/// the raw schema.
 pub fn chat_tools_for_request(
     server: &TiterMcpServer,
     enabled_groups: &HashSet<String>,
+    provider: AiProvider,
 ) -> Vec<GenaiTool> {
     let offered: HashSet<String> = chat_offered_tool_names(server, enabled_groups).into_iter().collect();
     server
@@ -177,7 +183,12 @@ pub fn chat_tools_for_request(
         .map(|tool| {
             let mut genai_tool = GenaiTool::new(tool.name.to_string());
             genai_tool.description = tool.description.map(|d| d.to_string());
-            genai_tool.schema = Some(serde_json::Value::Object((*tool.input_schema).clone()));
+            let schema = serde_json::Value::Object((*tool.input_schema).clone());
+            genai_tool.schema = Some(if provider == AiProvider::Gemini {
+                sanitize_schema_for_gemini(&schema)
+            } else {
+                schema
+            });
             genai_tool
         })
         .collect()
@@ -239,6 +250,15 @@ pub fn summarize_tool_call(name: &str, args: &serde_json::Value) -> (String, Str
                 Some(id) => format!("Read floating notes on {id}"),
                 None => "Read all floating notes".to_string(),
             }
+        }
+        "titer_add_floating_note" => {
+            format!("Add floating note on {}", arg_str(args, "node_id").unwrap_or("sheet"))
+        }
+        "titer_update_floating_note" => {
+            format!("Update floating note {}", arg_str(args, "note_id").unwrap_or(""))
+        }
+        "titer_delete_floating_note" => {
+            format!("Delete floating note {}", arg_str(args, "note_id").unwrap_or(""))
         }
         "titer_read_job" => format!("Check job {}", arg_str(args, "job_id").unwrap_or("")),
         "titer_read_activity" => "Read the activity log".to_string(),
@@ -745,7 +765,7 @@ mod tests {
         // Every one of the 107 converts, and every converted schema is
         // a JSON object with type "object" — the MCP side already pins
         // the output schemas; this pins the input side the model sees.
-        let tools = chat_tools_for_request(&server(), &HashSet::new());
+        let tools = chat_tools_for_request(&server(), &HashSet::new(), AiProvider::OpenAi);
         assert_eq!(tools.len(), 31, "the default set converts whole");
         for tool in &tools {
             let schema = tool.schema.as_ref().expect("every tool carries a schema");
@@ -756,6 +776,77 @@ mod tests {
         assert_eq!(all.len(), 107, "the router still carries 107 tools");
         for tool in &all {
             assert!(tool.input_schema.get("type").and_then(|v| v.as_str()) == Some("object"), "{}", tool.name);
+        }
+    }
+
+    #[test]
+    fn gemini_tool_schemas_carry_no_rejected_keywords() {
+        // Seq 735: the raw schemars schemas went to Gemini
+        // unsanitized, and its stricter function schema rejects
+        // keywords like `additionalProperties` / `$schema` and
+        // `format` values outside its own list — every tool turn
+        // errored. Walk every offered tool's real router schema as
+        // Gemini would receive it: no rejected keyword anywhere, at
+        // any depth. A non-Gemini provider still gets the raw schema.
+        fn assert_gemini_clean(value: &serde_json::Value, tool: &str) {
+            match value {
+                serde_json::Value::Object(map) => {
+                    for (key, inner) in map {
+                        assert!(
+                            !["$schema", "$id", "$comment", "additionalProperties", "unevaluatedProperties"]
+                                .contains(&key.as_str()),
+                            "{tool}: Gemini schema must not carry {key}"
+                        );
+                        if key == "format" {
+                            let format = inner.as_str().unwrap_or_default();
+                            assert!(
+                                ["int32", "int64", "float", "double", "date", "date-time", "byte", "duration"]
+                                    .contains(&format),
+                                "{tool}: Gemini schema must not carry format {format:?}"
+                            );
+                        }
+                        if key == "type" {
+                            let nullable_pair = inner.as_array().is_some_and(|types| {
+                                types.len() == 2 && types.iter().any(|t| t.as_str() == Some("null"))
+                            });
+                            assert!(
+                                !nullable_pair,
+                                "{tool}: nullable type pair must collapse for Gemini, got {inner}"
+                            );
+                        }
+                        if !["default", "const", "enum", "examples"].contains(&key.as_str()) {
+                            assert_gemini_clean(inner, tool);
+                        }
+                    }
+                }
+                serde_json::Value::Array(items) => {
+                    for item in items {
+                        assert_gemini_clean(item, tool);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let all_groups: HashSet<String> = ALLOWLIST_GROUPS.iter().map(|g| g.id.to_string()).collect();
+        let tools = chat_tools_for_request(&server(), &all_groups, AiProvider::Gemini);
+        assert_eq!(tools.len(), 106, "every offered tool converts for Gemini");
+        for tool in &tools {
+            let schema = tool.schema.as_ref().expect("every tool carries a schema");
+            assert_eq!(schema.get("type").and_then(|v| v.as_str()), Some("object"), "{}", tool.name);
+            assert_gemini_clean(schema, tool.name.as_str());
+        }
+        // The sanitizer is Gemini-only: another provider's schema is
+        // the router's, byte for byte.
+        let raw = chat_tools_for_request(&server(), &HashSet::new(), AiProvider::Anthropic);
+        let router = server().tool_router().list_all();
+        for tool in &raw {
+            let source = router.iter().find(|t| t.name.as_ref() == tool.name.as_str()).expect("router tool");
+            assert_eq!(
+                tool.schema.as_ref().expect("schema"),
+                &serde_json::Value::Object((*source.input_schema).clone()),
+                "{}: non-Gemini schema must stay raw",
+                tool.name
+            );
         }
     }
 
@@ -784,6 +875,11 @@ mod tests {
         // Destructive annotations stay Tier 4.
         assert_eq!(tiers["titer_write_table"], ChatToolTier::Destructive);
         assert_eq!(tiers["titer_delete_node"], ChatToolTier::Destructive);
+        // Seq 744: deleting a floating note is destructive like its
+        // delete peers (layout / drawing object), so Tier 4.
+        assert_eq!(tiers["titer_delete_floating_note"], ChatToolTier::Destructive);
+        assert_eq!(tiers["titer_delete_drawing_object"], ChatToolTier::Destructive);
+        assert_eq!(tiers["titer_delete_layout"], ChatToolTier::Destructive);
         assert_eq!(tiers["titer_run_script"], ChatToolTier::Destructive);
         assert_eq!(tiers["titer_cloud_upload"], ChatToolTier::Destructive);
         // Exports and cloud writes are Tier 4 even without the annotation.
@@ -831,6 +927,23 @@ mod tests {
         assert_eq!(key, "dose");
         let (summary, _) = summarize_tool_call("titer_list_projects", &serde_json::json!({}));
         assert_eq!(summary, "List projects");
+        // Seq 744 secondary: the floating-note writes summarise by name,
+        // not the generic fallback.
+        let (summary, _) = summarize_tool_call(
+            "titer_add_floating_note",
+            &serde_json::json!({ "node_id": "g1", "text": "check" }),
+        );
+        assert_eq!(summary, "Add floating note on g1");
+        let (summary, _) = summarize_tool_call(
+            "titer_update_floating_note",
+            &serde_json::json!({ "node_id": "g1", "note_id": "note_1", "text": "done" }),
+        );
+        assert_eq!(summary, "Update floating note note_1");
+        let (summary, _) = summarize_tool_call(
+            "titer_delete_floating_note",
+            &serde_json::json!({ "node_id": "g1", "note_id": "note_1" }),
+        );
+        assert_eq!(summary, "Delete floating note note_1");
     }
 
     #[test]

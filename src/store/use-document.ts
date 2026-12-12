@@ -124,6 +124,76 @@ export function chainSaveEscapeFlight<T>(
   return priorEscape.catch(() => undefined).then(flight);
 }
 
+/** One tab's save queue (B-66), including its bound-escape flights.
+ *  Normal flights run FIFO, each waiting for the flight queued ahead
+ *  of it. An escape flight (seq 695) jumps that queue — it chains only
+ *  on the tab's previous escape, never on the stuck flight that
+ *  tripped the manual-save bound or on flights queued behind it — but
+ *  it is a barrier for every flight still queued when it starts
+ *  (sweep 113): such a flight checks, at the moment its turn comes,
+ *  whether an escape was running when it queued or started while it
+ *  waited, and holds until that escape (and any later escape that
+ *  supersedes it while it holds) settles. Without the barrier, a
+ *  flight queued behind a running escape started the moment the
+ *  escape ahead of it settled — concurrently with a second escape
+ *  that had chained only on the first — and a silent save queued
+ *  behind a superseded manual flight started while that manual
+ *  save's escape was still writing. The escape does not take the
+ *  queue tail, so a flight asked for after an escape still queues
+ *  behind the flights that were already waiting, not beside them
+ *  once the escape settles. A flight that has already started is
+ *  never held: the bound exists so a manual save does not hang
+ *  behind a genuinely stuck flight, and that flight is the one
+ *  already writing. */
+export interface TabSaveQueue {
+  enqueue<T>(flight: () => Promise<T>): Promise<T>;
+  startEscape<T>(flight: () => Promise<T>): Promise<T>;
+}
+
+export function createTabSaveQueue(): TabSaveQueue {
+  let tail: Promise<unknown> | null = null;
+  let escapeFlight: Promise<unknown> | null = null;
+  let escapeEpoch = 0;
+  return {
+    enqueue<T>(flight: () => Promise<T>): Promise<T> {
+      const epochAtEnqueue = escapeEpoch;
+      const barrierAtEnqueue = escapeFlight;
+      const prev = tail ?? Promise.resolve();
+      const run = prev.catch(() => undefined).then(async () => {
+        let seenEpoch = epochAtEnqueue;
+        let barrier = barrierAtEnqueue;
+        for (;;) {
+          if (escapeEpoch !== seenEpoch) {
+            seenEpoch = escapeEpoch;
+            barrier = escapeFlight;
+          }
+          if (!barrier) break;
+          const waited = barrier;
+          barrier = null;
+          await waited.catch(() => undefined);
+        }
+        // No await between the final barrier check and starting the
+        // flight, so an escape cannot slip in between them.
+        return flight();
+      });
+      tail = run;
+      void run.catch(() => undefined).then(() => {
+        if (tail === run) tail = null;
+      });
+      return run;
+    },
+    startEscape<T>(flight: () => Promise<T>): Promise<T> {
+      escapeEpoch += 1;
+      const escape = chainSaveEscapeFlight(escapeFlight, async () => flight());
+      escapeFlight = escape;
+      void escape.catch(() => undefined).then(() => {
+        if (escapeFlight === escape) escapeFlight = null;
+      });
+      return escape;
+    },
+  };
+}
+
 /**
  * The window's project, from opening to saving: what the shell gives it to open (a
  * file, the sample, a project still open when Titer last quit), files dropped on it,
@@ -162,8 +232,15 @@ export function useDocument() {
   // decisions. On-demand opens bypass the queue — the user asked.
   const [welcomePhase, setWelcomePhase] = React.useState<LaunchDialogPhase>("pending");
   const [welcomeAuto, setWelcomeAuto] = React.useState(false);
+  // A manual open (or opening the guide, which supersedes Welcome)
+  // suppresses the auto-show decision: it must not retroactively convert
+  // the on-demand dialog into a queued auto-show that disappears until
+  // its queue turn (seq 693). The decision settles the phase off
+  // instead, leaving the manual dialog up.
+  const welcomeAutoSuppressed = React.useRef(false);
   const welcomeGranted = useLaunchDialog("welcome", welcomePhase);
   const openWelcome = () => {
+    welcomeAutoSuppressed.current = true;
     setWelcomeAuto(false);
     setWelcomeOpen(true);
   };
@@ -180,8 +257,13 @@ export function useDocument() {
   const guideDecided = React.useRef(false);
   const [guidePhase, setGuidePhase] = React.useState<LaunchDialogPhase>("pending");
   const [guideAuto, setGuideAuto] = React.useState(false);
+  // Same suppression as Welcome: a manual guide open must not be
+  // converted into a queued auto-show by the pending decision.
+  const guideAutoSuppressed = React.useRef(false);
   const guideGranted = useLaunchDialog("startup-guide", guidePhase);
   const openGuide = () => {
+    welcomeAutoSuppressed.current = true;
+    guideAutoSuppressed.current = true;
     setWelcomeOpen(false);
     setWelcomePhase("off");
     setGuideAuto(false);
@@ -410,22 +492,21 @@ export function useDocument() {
   // manual save runs anyway rather than hanging behind a stuck flight.
   // Each flight re-reads its tab's state only when it runs, so a queued
   // flight writes the then-current project, never a stale one.
-  const saveQueueByTab = React.useRef<Record<string, Promise<unknown> | null>>({});
-  // Seq 695: the tab's running bound-escape flight, if any. A later
-  // manual save queues behind it in the slot above, but its own bound
-  // can trip while the escape still writes — the second escape chains
-  // on this flight (chainSaveEscapeFlight) instead of writing the same
-  // file concurrently with the first.
-  const escapeFlightByTab = React.useRef<Record<string, Promise<boolean> | null>>({});
-  const enqueueTabSave = <T,>(tabId: string, flight: () => Promise<T>): Promise<T> => {
-    const prev = saveQueueByTab.current[tabId] ?? Promise.resolve();
-    const run = prev.catch(() => undefined).then(flight);
-    saveQueueByTab.current[tabId] = run;
-    void run.catch(() => undefined).then(() => {
-      if (saveQueueByTab.current[tabId] === run) saveQueueByTab.current[tabId] = null;
-    });
-    return run;
+  // Seq 695 / sweep 113: each tab's queue also tracks its running
+  // bound-escape flight and escape epoch (createTabSaveQueue above) —
+  // escapes serialize against each other, and flights queued when an
+  // escape starts hold behind it instead of writing beside it.
+  const saveQueueByTab = React.useRef<Record<string, TabSaveQueue>>({});
+  const tabSaveQueue = (tabId: string): TabSaveQueue => {
+    let queue = saveQueueByTab.current[tabId];
+    if (!queue) {
+      queue = createTabSaveQueue();
+      saveQueueByTab.current[tabId] = queue;
+    }
+    return queue;
   };
+  const enqueueTabSave = <T,>(tabId: string, flight: () => Promise<T>): Promise<T> =>
+    tabSaveQueue(tabId).enqueue(flight);
 
   /** B-13: whether `target` — this tab's own file, the one its revert
    *  baseline describes — was changed on disk since this window last read
@@ -1015,28 +1096,27 @@ export function useDocument() {
           if (done || started) return;
           superseded = true;
           done = true;
-          // Sweep 105 (B-66): the escape-hatch flight takes the queue
-          // slot instead of clearing it — a save asked while it runs
-          // waits behind it, so no third flight can land concurrently
-          // and overwrite it with an older snapshot. (It still runs
-          // concurrently with the stuck flight that tripped the bound;
-          // the bound only covers the wait for the turn, not the save.)
-          // Seq 695: that waiting save's own bound can trip while this
-          // escape still writes, so escapes also serialize against each
-          // other — this flight chains on the tab's running escape and
-          // writes only after it settles, never concurrently with it.
-          const escape = chainSaveEscapeFlight(escapeFlightByTab.current[tabId] ?? null, async () => {
+          // Sweep 105 (B-66): a save asked while the escape-hatch
+          // flight runs waits behind it, so no third flight can land
+          // concurrently and overwrite it with an older snapshot. (It
+          // still runs concurrently with the stuck flight that tripped
+          // the bound; the bound only covers the wait for the turn,
+          // not the save.) Seq 695: that waiting save's own bound can
+          // trip while this escape still writes, so escapes also
+          // serialize against each other — this flight chains on the
+          // tab's running escape and writes only after it settles,
+          // never concurrently with it. Sweep 113: the escape is also
+          // a barrier for flights already queued when it starts (an
+          // autosave queued behind the previous escape, a silent save
+          // queued behind this superseded flight) — they hold behind
+          // it instead of starting beside it when their turn comes.
+          // The queue object owns all of that (createTabSaveQueue).
+          const escape = tabSaveQueue(tabId).startEscape(async () => {
             try {
               return await saveDirect(saveAs, options, tabId);
             } catch {
               return false;
             }
-          });
-          escapeFlightByTab.current[tabId] = escape;
-          saveQueueByTab.current[tabId] = escape;
-          void escape.catch(() => undefined).then(() => {
-            if (saveQueueByTab.current[tabId] === escape) saveQueueByTab.current[tabId] = null;
-            if (escapeFlightByTab.current[tabId] === escape) escapeFlightByTab.current[tabId] = null;
           });
           resolve(await escape);
         })();
@@ -2047,8 +2127,15 @@ export function useDocument() {
         return;
       }
       // The project may have moved on while the check ran: only offer for
-      // the identity this window still holds.
-      if (backupTargetRef.current.identity !== backupId) return;
+      // the identity this window still holds. Settle like the other
+      // no-offer paths, or the pending phase blocks lower-priority
+      // dialogs until the queue expiry when the new identity was
+      // already checked; settleBackupPhaseOff preserves an offer
+      // already queued or showing for an earlier identity.
+      if (backupTargetRef.current.identity !== backupId) {
+        settleBackupPhaseOff();
+        return;
+      }
       if (!backupIsNewerThanSource(entry.saved_at_ms, entry.source_mtime_ms)) {
         // Stale: the saved file is newer than the backup — drop it
         // silently. Restoring it would regress the file.
@@ -2270,7 +2357,9 @@ export function useDocument() {
     pendingRunOnOpen.current.delete(tabId);
     transientTabs.current.delete(tabId);
     delete lastSavedTextByTab.current[tabId];
-    saveQueueByTab.current[tabId] = null;
+    // The tab's save queue stays: a flight or escape for the closed
+    // tab may still be writing, and dropping the queue would lose its
+    // barrier for any later save under the same tab id (sweep 113).
     delete remoteByTab.current[tabId];
     delete lastBackupRevisionByTab.current[tabId];
     await deleteBackupForTab(tabId);
@@ -3134,6 +3223,13 @@ export function useDocument() {
         // failed take is a window the shell never stamped, not an error.
         const newProjectWindow = await native.takeNewProjectWindow().catch(() => false);
         if (cancelled) return;
+        // Opened manually (or superseded by the guide) while deciding:
+        // settle the queue phase without withdrawing the manual dialog
+        // or converting it into a queued auto-show.
+        if (welcomeAutoSuppressed.current) {
+          setWelcomePhase("off");
+          return;
+        }
         const firstWindow = !native.isNative || native.windowLabel() === "project-1";
         let stored: unknown = null;
         try {
@@ -3181,6 +3277,14 @@ export function useDocument() {
     let timer: ReturnType<typeof setTimeout>;
     const decide = () => {
       if (cancelled || guideDecided.current) return;
+      // Opened manually while deciding: settle the queue phase without
+      // withdrawing the manual dialog or converting it into a queued
+      // auto-show.
+      if (guideAutoSuppressed.current) {
+        guideDecided.current = true;
+        setGuidePhase("off");
+        return;
+      }
       // A top-layer <dialog> owns the first-run moment while open — wait
       // for it to close before deciding, so the guide never pops over it.
       if (typeof document !== "undefined" && document.querySelector("dialog[open]")) {

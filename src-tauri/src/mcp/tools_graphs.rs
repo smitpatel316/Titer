@@ -1291,6 +1291,9 @@ impl TiterMcpServer {
             "color": args.color,
         });
         let result: Result<serde_json::Value, String> = async {
+            if args.text.trim().is_empty() {
+                return Err("Floating note text must not be empty.".to_string());
+            }
             if let Some(color) = &args.color {
                 if !matches!(color.as_str(), "yellow" | "gray" | "green" | "pink" | "blue") {
                     return Err(format!(
@@ -1299,13 +1302,13 @@ impl TiterMcpServer {
                 }
             }
             if let Some(x) = args.x {
-                if !x.is_finite() {
-                    return Err("Floating note coordinate x must be finite.".to_string());
+                if !x.is_finite() || x < 0.0 {
+                    return Err("Floating note coordinate x must be a finite number, 0 or more.".to_string());
                 }
             }
             if let Some(y) = args.y {
-                if !y.is_finite() {
-                    return Err("Floating note coordinate y must be finite.".to_string());
+                if !y.is_finite() || y < 0.0 {
+                    return Err("Floating note coordinate y must be a finite number, 0 or more.".to_string());
                 }
             }
             let project_id = self.state.resolve_project(args.project_id.as_deref())?;
@@ -1382,6 +1385,11 @@ impl TiterMcpServer {
             if args.text.is_none() && args.color.is_none() && args.x.is_none() && args.y.is_none() {
                 return Err("Pass at least one of text, color, x, or y to update a floating note.".to_string());
             }
+            if let Some(text) = &args.text {
+                if text.trim().is_empty() {
+                    return Err("Floating note text must not be empty — delete the note instead.".to_string());
+                }
+            }
             if let Some(color) = &args.color {
                 if !matches!(color.as_str(), "yellow" | "gray" | "green" | "pink" | "blue") {
                     return Err(format!(
@@ -1390,13 +1398,13 @@ impl TiterMcpServer {
                 }
             }
             if let Some(x) = args.x {
-                if !x.is_finite() {
-                    return Err("Floating note coordinate x must be finite.".to_string());
+                if !x.is_finite() || x < 0.0 {
+                    return Err("Floating note coordinate x must be a finite number, 0 or more.".to_string());
                 }
             }
             if let Some(y) = args.y {
-                if !y.is_finite() {
-                    return Err("Floating note coordinate y must be finite.".to_string());
+                if !y.is_finite() || y < 0.0 {
+                    return Err("Floating note coordinate y must be a finite number, 0 or more.".to_string());
                 }
             }
             let project_id = self.state.resolve_project(args.project_id.as_deref())?;
@@ -1451,14 +1459,17 @@ impl TiterMcpServer {
         }
     }
 
-    /// Delete one floating sticky note from a sheet.
+    /// Delete one floating sticky note from a sheet. Destructive like
+    /// its delete peers (`titer_delete_layout`,
+    /// `titer_delete_drawing_object`) — seq 744: the hint was false,
+    /// which also kept it out of the chat's destructive tier.
     #[tool(
         name = "titer_delete_floating_note",
         description = "Delete a floating sticky note from a sheet by node_id and note_id.",
         annotations(
             title = "Delete floating note",
             read_only_hint = false,
-            destructive_hint = false,
+            destructive_hint = true,
             idempotent_hint = true,
             open_world_hint = false
         )

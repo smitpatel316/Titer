@@ -637,13 +637,13 @@ fn write_line(out: &mut impl Write, line: &str) -> bool {
 /// exiting 0.
 fn run_loop(client: &Client, cfg: &mut BridgeConfig) -> i32 {
     let stdin = io::stdin();
-    let mut lines = BufReader::new(stdin.lock()).lines();
+    let lines = BufReader::new(stdin.lock()).lines();
     let stdout = io::stdout();
     let mut out = BufWriter::new(stdout.lock());
     let mut session_id: Option<String> = None;
     let mut negotiated_protocol: Option<String> = None;
 
-    while let Some(next) = lines.next() {
+    for next in lines {
         let line = match next {
             Ok(l) => l,
             Err(_) => break, // stdin closed or unreadable — exit quietly.
@@ -1059,9 +1059,10 @@ mod tests {
     /// request's JSON-RPC method + `Mcp-Session-Id` header in `seen`.
     /// Runs on its own thread with a deadline so a test that never
     /// retries cannot hang the suite; the thread exits by itself.
-    fn run_fake_server(
-        script: Vec<(u16, Vec<(&'static str, String)>, String)>,
-    ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<(String, Option<String>)>>>) {
+    type FakeScript = Vec<(u16, Vec<(&'static str, String)>, String)>;
+    type SeenRequests = std::sync::Arc<std::sync::Mutex<Vec<(String, Option<String>)>>>;
+
+    fn run_fake_server(script: FakeScript) -> (String, SeenRequests) {
         use std::io::Write as _;
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind fake server");
         let addr = listener.local_addr().expect("fake addr");
@@ -1077,10 +1078,7 @@ mod tests {
                         stream.set_nonblocking(false).ok();
                         stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
                         stream.set_write_timeout(Some(Duration::from_secs(5))).ok();
-                        loop {
-                            let Some((headers, body)) = read_fake_request(&mut stream) else {
-                                break;
-                            };
+                        while let Some((headers, body)) = read_fake_request(&mut stream) {
                             let method = serde_json::from_str::<Value>(&body)
                                 .ok()
                                 .and_then(|v| v.get("method")?.as_str().map(str::to_string))

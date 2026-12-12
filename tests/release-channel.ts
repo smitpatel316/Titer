@@ -27,7 +27,9 @@
 //   --linux-version X      default: --version (split-ship: Linux may lag,
 //                          e.g. 2.0.21 for the 2.0.22 cut)
 //   --windows-version X    default: --version
-//   --intel-mac-version X  pinned last Intel build (default: 1.2.0)
+//   --intel-mac-version X  Intel Mac build linked on the site
+//                          (default: --mac-version, else --version;
+//                          Intel ships per release since 2.0.36)
 //   --previous-version X   version the updater must offer an upgrade
 //                          from; the offer check is skipped when omitted
 //   --github-assets a,b,c  expected release assets (default: the aarch64
@@ -125,7 +127,7 @@ const expected: ReleaseExpectation = {
   macVersion: args.get("--mac-version"),
   linuxVersion: args.get("--linux-version"),
   windowsVersion: args.get("--windows-version"),
-  intelMacVersion: args.get("--intel-mac-version") ?? "1.2.0",
+  intelMacVersion: args.get("--intel-mac-version") ?? args.get("--mac-version") ?? version,
   previousVersion: args.get("--previous-version"),
 };
 const repo = args.get("--repo") ?? "smitpatel316/Titer";
