@@ -38,6 +38,18 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.36",
+    title: "Titer 2.0.36 — stability fixes, FlowJo corrections, and export polish",
+    items: [
+      "AI chat: identical tool calls from the model are now de-duplicated, and a confirmation that times out is reported honestly instead of claiming you declined.",
+      "Updates: cancelling a quit no longer leaves the update helper armed, and downloads now show progress.",
+      "Launch dialogs are queued instead of stacking, autosave no longer re-alerts, and deleting a chat thread now asks first.",
+      "FlowJo: compensation now matches FlowJo/FlowKit exactly on real files, population statistics are reported on the linear scale, and workspaces written by Titer open correctly in FlowJo.",
+      "Drawing objects now appear in graph exports, and importing from TCC-protected folders offers a way forward instead of failing silently.",
+      "Security hardening from code scanning: stricter feedback deserialization, safer XLSX/clipboard handling, and tighter workflow permissions.",
+    ],
+  },
+  {
     version: "2.0.35",
     title: "Titer 2.0.35 — MCP settings, Anthropic tools, and accessibility fixes",
     items: [
