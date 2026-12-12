@@ -69099,7 +69099,10 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   for (const fn of ["openSendFeedback", "onSendFeedbackRequest", "openWhatsNew", "onWhatsNewRequest"]) {
     ok(bus.includes(fn), `the feedback bus exposes ${fn}`);
   }
-  ok(bus.includes("smit@muse.ai"), "the bus owns the support address");
+  // Sweep 113: the bus carried a dead duplicate of the support address
+  // (no importer; the guide's GUIDE_SUPPORT_EMAIL is the live one, pinned
+  // with the startup-guide checks) — it must not grow back.
+  ok(!bus.includes("SUPPORT_EMAIL"), "the bus does not duplicate the support address");
   // (c) The crash offer reads the log (unsent entries are the signal —
   // not proof of a crash, so the copy says so) and sends via the flush;
   // sharing off gets an explicit opt-in instead of a silent no-op.
@@ -76723,6 +76726,21 @@ check("launch dialog queue (seq 693): backup identity mismatch settles the pendi
     "no bare mismatch return leaves the phase pending",
   );
 });
+// Sweep 113: the drawing-object resize handle claimed role="slider"
+// with a 1–1000 range but only answered the pointer, and a pointer
+// resize (8 px floor, no ceiling) could take the width past the stated
+// max. The handle now resizes from the keyboard and states only the
+// truthful floor.
+check("drawing-object resize slider answers the keyboard, with a truthful range (sweep 113)", () => {
+  const layer = readFileSync("src/components/drawing-objects.tsx", "utf8");
+  ok(layer.includes("onKeyDown={(e) => resizeByKey(e, object)}"), "the resize handle has a keyboard handler");
+  for (const key of ["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home"]) {
+    ok(layer.includes(`e.key === "${key}"`), `the resize handle answers ${key}`);
+  }
+  ok(layer.includes("aria-valuemin={8}"), "the slider min is the 8 px resize floor");
+  ok(!layer.includes("aria-valuemax"), "the slider states no max a pointer resize can exceed");
+});
+
 registerAiChatChecks(check, payload);
 registerTrackChecks(check);
 
