@@ -1630,7 +1630,7 @@ check("sweep-baseline: Return in a Saved Layouts rename field renames that layou
   ok(!shared.includes('addEventListener("mousedown"'), "Dialog must not use a native mousedown listener");
   ok(
     shared.includes(
-      "eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-static-element-interactions",
+      "eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions",
     ),
     "the synthetic handlers on <dialog> carry their targeted jsx-a11y disable",
   );

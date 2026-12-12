@@ -67,7 +67,7 @@ export function Dialog({
   // stopping Return from saving a new layout) or preventDefault its way
   // out of the dialog default. Synthetic handlers run descendant-first.
   return (
-    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-static-element-interactions -- native modal <dialog>: backdrop press + Return default, see above
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- native modal <dialog>: backdrop press + Return default, see above
     <dialog
       ref={ref}
       aria-labelledby={titleId}
