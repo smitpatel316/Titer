@@ -234,9 +234,13 @@ export function ProjectSidebar() {
   };
   // An analysis or graph that comes to show (a new one, one brought back by Undo) is
   // never hidden in its folded table.
+  const unfoldContextRef = React.useRef({ tables, samples, collapsed, setOpen });
+  unfoldContextRef.current = { tables, samples, collapsed, setOpen };
   React.useEffect(() => {
-    const parent = [...tables, ...samples].find((t) => t.children.some((c) => c.id === activeNodeId));
-    if (parent && collapsed.has(parent.id)) setOpen(parent.id, true);
+    const { tables: curTables, samples: curSamples, collapsed: curCollapsed, setOpen: curSetOpen } =
+      unfoldContextRef.current;
+    const parent = [...curTables, ...curSamples].find((t) => t.children.some((c) => c.id === activeNodeId));
+    if (parent && curCollapsed.has(parent.id)) curSetOpen(parent.id, true);
   }, [activeNodeId]);
 
   // The keyboard, as in the Finder: ↑↓ move, ←→ fold and unfold (← from an analysis

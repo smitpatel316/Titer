@@ -87,23 +87,27 @@ export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: P
           const values = setValueCount(data, set);
           const dependents = dependentAnalyses(nodes, node.id, set.name);
           return (
-            <button
+            <div
               key={`${set.name}:${set.columns[0]}`}
-              type="button"
-              onClick={() => setSelected(i)}
               className={`flex items-center gap-2 rounded-lg px-3 py-2 text-left text-regular ${
                 i === at ? "bg-control font-medium" : "hover:bg-control"
               }`}
             >
-              <span className="flex-1 truncate">{set.name}</span>
-              <span className="text-small text-secondary">
-                {set.columns.length > 1 ? `${set.columns.length} columns` : "1 column"}
-                {values > 0 ? ` · ${values} value${values > 1 ? "s" : ""}` : " · empty"}
-                {dependents.length > 0
-                  ? ` · used by ${dependents.map((n) => `“${n.name}”`).join(", ")}`
-                  : ""}
-              </span>
-              <span className="flex gap-1" onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                onClick={() => setSelected(i)}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+              >
+                <span className="flex-1 truncate">{set.name}</span>
+                <span className="text-small text-secondary">
+                  {set.columns.length > 1 ? `${set.columns.length} columns` : "1 column"}
+                  {values > 0 ? ` · ${values} value${values > 1 ? "s" : ""}` : " · empty"}
+                  {dependents.length > 0
+                    ? ` · used by ${dependents.map((n) => `“${n.name}”`).join(", ")}`
+                    : ""}
+                </span>
+              </button>
+              <span className="flex gap-1">
                 <Button
                   size="icon"
                   aria-label={`Move ${set.name} up`}
@@ -121,7 +125,7 @@ export function DataSetsDialog({ open, node, onClose }: { open: boolean; node: P
                   <ArrowDownIcon className="size-3.5" />
                 </Button>
               </span>
-            </button>
+            </div>
           );
         })}
       </div>

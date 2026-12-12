@@ -26,7 +26,7 @@ export default tseslint.config(
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" },
       ],
       "react-hooks/rules-of-hooks": "error",
-      "react-hooks/exhaustive-deps": "warn",
+      "react-hooks/exhaustive-deps": "error",
       // Modal dialogs in Titer intentionally autofocus their primary input.
       "jsx-a11y/no-autofocus": "off",
       // Titer wraps custom form controls inside <label>.
@@ -50,12 +50,10 @@ export default tseslint.config(
           depth: 4,
         },
       ],
-      // Downgrade modal-backdrop / canvas / custom-grid interaction rules to warn
-      // so they stay visible without breaking CI on valid Escape/canvas handlers.
-      "jsx-a11y/click-events-have-key-events": "warn",
-      "jsx-a11y/no-static-element-interactions": "warn",
-      "jsx-a11y/no-noninteractive-element-interactions": "warn",
-      "jsx-a11y/interactive-supports-focus": "warn",
+      "jsx-a11y/click-events-have-key-events": "error",
+      "jsx-a11y/no-static-element-interactions": "error",
+      "jsx-a11y/no-noninteractive-element-interactions": "error",
+      "jsx-a11y/interactive-supports-focus": "error",
     },
   },
   {

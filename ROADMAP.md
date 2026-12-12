@@ -4,40 +4,40 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 
 ---
 
-## Track 1 — Guided Statistical Test Advisor UI ("Which test should I run?") *(Shipping now)*
+## Track 1 — Guided Statistical Test Advisor UI ("Which test should I run?") *(Completed)*
 
 - **Motivation:** `src/lib/guidance.ts` already implements the complete `recommendTests()` decision engine and `GUIDANCE_QUESTIONS` taxonomy (30+ pinned test-selection scenarios covering compare, associate, predict, survival, distribution, curve fitting, and dimensionality reduction/clustering), plus plain-language explanations in `src/stats/report/conclusion.ts`. However, users had no UI dialog to consult the advisor or launch a recommended analysis directly onto their open table.
-- **Scope:**
-  - Export branch-aware question filtering (`visibleGuidanceQuestions`, `pruneGuidanceAnswers`) in `src/lib/guidance.ts`.
-  - Add table-compatibility & picker mapping helpers (`pickerValueForAnalysis`, `tableTypesSupportingAnalysis`) in `src/views/analyses/index.ts`.
-  - Add `TestAdvisorDialog` (`src/components/test-advisor-dialog.tsx`), reachable from **Analysis ▸ Which test should I run?…** (`src/app-menu.ts`) and from the **New Analysis** modal header (`src/components/app-shell.tsx`), with one-click launching on compatible open tables and direct Shapiro-Wilk normality-check shortcuts.
+- **Delivered:**
+  - Exported branch-aware question filtering (`visibleGuidanceQuestions`, `pruneGuidanceAnswers`) in `src/lib/guidance.ts`.
+  - Added table-compatibility & picker mapping helpers (`pickerValueForAnalysis`, `tableTypesSupportingAnalysis`) in `src/views/analyses/index.ts`.
+  - Added `TestAdvisorDialog` (`src/components/test-advisor-dialog.tsx`), reachable from **Analysis ▸ Which test should I run?…** (`src/app-menu.ts`) and from the **New Analysis** modal header (`src/components/app-shell.tsx`), with one-click launching on compatible open tables and direct Shapiro-Wilk normality-check shortcuts.
 
 ---
 
-## Track 2 — Hosted AI Chat Tool Calling for OpenAI & Google Gemini *(Shipping now)*
+## Track 2 — Hosted AI Chat Tool Calling for OpenAI & Google Gemini *(Completed)*
 
 - **Motivation:** After `seq 684` added Anthropic hosted tool support, `list_hosted_tool_models` in `src-tauri/src/ai_provider.rs` enabled in-app chat tools (Tier 1–4 MCP tools) only for `OpenRouter` and `Anthropic`, leaving `OpenAI` and `Google Gemini` users text-only despite `genai` supporting both tool-calling adapters.
-- **Scope:**
-  - Add `list_openai_tool_models` (`GET {base}models` with Bearer auth, filtering text models and excluding legacy non-tool families `gpt-3.5-turbo-instruct`, `o1-mini`, `o1-preview`) in `src-tauri/src/ai_provider.rs`.
-  - Add `list_gemini_tool_models` (`GET {base}models` with `x-goog-api-key` auth, requiring `generateContent` capability and text Gemini models) in `src-tauri/src/ai_provider.rs`.
-  - Dispatch `AiProvider::OpenAi` and `AiProvider::Gemini` in `list_hosted_tool_models` with full synthetic HTTP server tests mirroring `anthropic_tool_models_come_from_the_models_list`.
+- **Delivered:**
+  - Added `list_openai_tool_models` (`GET {base}models` with Bearer auth, filtering text models and excluding legacy non-tool families `gpt-3.5-turbo-instruct`, `o1-mini`, `o1-preview`) in `src-tauri/src/ai_provider.rs`.
+  - Added `list_gemini_tool_models` (`GET {base}models` with `x-goog-api-key` auth, requiring `generateContent` capability and text Gemini models) in `src-tauri/src/ai_provider.rs`.
+  - Dispatched `AiProvider::OpenAi` and `AiProvider::Gemini` in `list_hosted_tool_models` with synthetic HTTP server tests mirroring `anthropic_tool_models_come_from_the_models_list`.
 
 ---
 
-## Track 3 — Zero-Warning ESLint & Keyboard Accessibility Sweep *(Next batch)*
+## Track 3 — Zero-Warning ESLint & Keyboard Accessibility Sweep *(Completed)*
 
-- **Motivation:** `eslint.config.mjs` currently exits cleanly with **0 errors**, leaving **79 warnings** (37 `react-hooks/exhaustive-deps` across `use-document.ts`, `app-menu.ts`, `project-sidebar.tsx`, etc., plus 42 `jsx-a11y` interactive-element/focus warnings across `grid.tsx`, `figure-view.tsx`, `graph-view.tsx`, `analysis-results-view.tsx`, and modal backdrops).
-- **Scope:**
-  - Audit and fix genuine hook dependency bugs vs safe `useCallback`/`useRef` stabilizations across the 37 hook warnings.
-  - Give custom interactive canvas/grid/tab controls proper keyboard handlers + focusability (`analysis-results-view.tsx` `tablist`, `grid.tsx` grid headers/options, `drawing-objects.tsx`, `figure-view.tsx`, `graph-view.tsx`).
-  - Tighten `eslint.config.mjs` (`jsx-a11y` rules promoted back to `"error"`) and expand `tests/ui/` Playwright keyboard navigation specs.
+- **Motivation:** `eslint.config.mjs` previously exited with 0 errors and **79 warnings** (37 `react-hooks/exhaustive-deps` plus 42 `jsx-a11y` interactive-element/focus warnings).
+- **Delivered:**
+  - Resolved all 37 `react-hooks/exhaustive-deps` warnings via memoized `useZoom` setters (`src/store/use-zoom.tsx`) and clean ref/dependency stabilization across `use-document.ts`, `app-menu.ts`, `use-analysis.ts`, `figure-view.tsx`, `panel-plot.tsx`, `graph-view.tsx`, `project-sidebar.tsx`, `grid.tsx`, `app-shell.tsx`, and dialogs.
+  - Resolved all 42 `jsx-a11y` warnings with accessible modal backdrop handling, keyboard handlers, focusable ARIA headers/options (`grid.tsx`, `analysis-results-view.tsx`, `drawing-objects.tsx`, `figure-view.tsx`, `table-view.tsx`), and native `<dialog>` event listeners (`src/ui/dialog.tsx`).
+  - Promoted `react-hooks/exhaustive-deps` and the 4 `jsx-a11y` rules to `"error"` in `eslint.config.mjs`, tightened `"lint": "eslint src --max-warnings 0"` in `package.json`, and added `tests/ui/dialogs-a1y.spec.ts`.
 
 ---
 
-## Track 4 — Frontend Monolith Decomposition, CLI Export Expansion & Cloud/Plugin Ecosystem *(Subsequent batch)*
+## Track 4 — Frontend Monolith Decomposition, CLI Export Expansion & OpenAI-Compat AI Tools *(Completed)*
 
-- **Motivation:** While Rust (`main.rs`, `mcp.rs`) has been decomposed into focused submodules, several TypeScript modules remain multi-thousand-line hotspots (`src/views/analyses/wizards.ts` 6.7k L, `src/store/use-document.ts` 4.0k L, `src/stats/xy/nonlinear-regression.ts` 3.7k L, `src/store/mcp-dispatch.ts` 3.4k L). Headless CLI (`src-tauri/src/cli.rs`), multi-provider cloud storage, and M5 plugin UI integration also have clear expansion paths.
-- **Scope:**
-  - Split `wizards.ts`, `use-document.ts`, `nonlinear-regression.ts`, and `mcp-dispatch.ts` into domain submodules with zero regression across `checks.ts` and `mcp-coverage-180.ts`.
-  - Extend headless `titer export` (`src-tauri/src/cli.rs`) to support `--format tsv|json` and `--all`.
-  - Generalize additional hosted AI providers (`DeepSeek`, `Qwen`, `Kimi`, `GLM`), additional cloud providers beyond Box, and complete M5 plugin marketplace review/host wiring (`src/plugins/`).
+- **Motivation:** While Rust (`main.rs`, `mcp.rs`) had already been modularized, four frontend files exceeded 3,400 lines, headless `titer export` only handled single-table CSV, and OpenAI-compatible AI providers lacked `list_hosted_tool_models` dispatch.
+- **Delivered:**
+  - Decomposed `src/views/analyses/wizards.ts` (6,709 L → 9 domain modules under `src/views/analyses/wizards/` + 135 L barrel), `src/stats/xy/nonlinear-regression.ts` (3,772 L → 3 modules: `nonlinear-regression.ts` 966 L, `nonlinear-helpers.ts` 2,167 L, `nonlinear-global.ts` 764 L), `src/store/mcp-dispatch.ts` (3,425 L → 5 modules: 376–1,169 L), and `src/store/use-document.ts` (4,077 L → `use-document.ts` 3,110 L + `document-helpers.ts` 183 L + `document-import.ts` 948 L), backed by `tests/ts-source.ts`.
+  - Expanded headless `titer export` (`src-tauri/src/cli.rs`, `src-tauri/tauri.conf.json`) to support `--format csv|tsv|json` and `--all` directory export with filename sanitization and deduplication.
+  - Added `list_openai_compat_tool_models` in `src-tauri/src/ai_provider.rs`, enabling hosted AI chat tool calling for `DeepSeek`, `Qwen`, `Kimi`, `Glm`, and `Muse` alongside `OpenAI`, `Gemini`, `Anthropic`, and `OpenRouter`.

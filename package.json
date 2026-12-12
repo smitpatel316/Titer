@@ -13,7 +13,7 @@
     "install-app": "tauri build --bundles app && rm -rf /Applications/Titer.app && ditto src-tauri/target/release/bundle/macos/Titer.app /Applications/Titer.app",
     "web": "vite",
     "check": "tsc --noEmit",
-    "lint": "eslint src",
+    "lint": "eslint src --max-warnings 0",
     "sample": "node --import tsx tests/sample-project.ts",
     "test": "node --import tsx tests/checks.ts && node --import tsx tests/cloud.ts && node --import tsx tests/prism.ts && node --import tsx tests/prism-regen.ts && node --import tsx tests/prism-write.ts && node --import tsx tests/pzfx-write.ts && node --import tsx tests/reference.ts && node --import tsx tests/parity.ts && node --import tsx tests/packages.ts && node --import tsx tests/mcp-coverage-180.ts && node --import tsx tests/sample-size-power.ts && npm run test:workflows && npm run test:converter",
     "gate:scope": "node scripts/scoped-gate.mjs",

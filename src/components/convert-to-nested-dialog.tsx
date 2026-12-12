@@ -39,11 +39,26 @@ export function ConvertToNestedDialog() {
     setSubgroups(pick);
     setLabels(defaultLabels(pick));
     setError(null);
-  }, [tableId]);
+  }, [tableId, rows]);
+
+  const keyActionRef = React.useRef({ closeSelector, convert: () => {} });
 
   // Focus the panel when the sheet opens, so Escape/Return work at once.
   React.useEffect(() => {
-    if (tableId) panelRef.current?.focus();
+    if (!tableId) return;
+    const panel = panelRef.current;
+    panel?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        keyActionRef.current.closeSelector();
+      } else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
+        e.preventDefault();
+        keyActionRef.current.convert();
+      }
+    };
+    panel?.addEventListener("keydown", onKeyDown);
+    return () => panel?.removeEventListener("keydown", onKeyDown);
   }, [tableId]);
 
   if (!tableId || !table || table.type !== "table" || table.tableType !== "column" || !table.data) return null;
@@ -91,9 +106,16 @@ export function ConvertToNestedDialog() {
       setError(err instanceof Error ? err.message : String(err));
     }
   };
+  keyActionRef.current = { closeSelector, convert };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={closeSelector}>
+    <div
+      role="presentation"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) closeSelector();
+      }}
+    >
       <div
         ref={panelRef}
         tabIndex={-1}
@@ -101,16 +123,6 @@ export function ConvertToNestedDialog() {
         aria-modal="true"
         aria-labelledby="convert-to-nested-title"
         className="w-[520px] rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator outline-none"
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.preventDefault();
-            closeSelector();
-          } else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
-            e.preventDefault();
-            convert();
-          }
-        }}
       >
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">

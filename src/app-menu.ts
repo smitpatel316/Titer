@@ -333,9 +333,42 @@ export function useAppMenu(doc: DocumentActions) {
   const simTableId =
     activeNode?.type === "graph" ? activeNode.parentId : activeNode?.type === "table" ? activeNode.id : null;
   const simSpec = simTableId ? nodes[simTableId]?.data?.simulation : undefined;
+  const simSpecPresent = Boolean(simSpec);
+  const selectedTextKind = selectedText.selection?.kind;
+  const selectedTextNodeId = selectedText.selection?.nodeId;
+  const menuSnapRef = React.useRef({
+    activeNode,
+    changeTargets,
+    freezeMenuItem,
+    insertDrawingMenu,
+    nodes,
+    panelItem,
+    sectionFirst,
+    selectedText,
+  });
+  menuSnapRef.current = {
+    activeNode,
+    changeTargets,
+    freezeMenuItem,
+    insertDrawingMenu,
+    nodes,
+    panelItem,
+    sectionFirst,
+    selectedText,
+  };
 
   React.useEffect(() => {
     if (!isNative || !focused) return;
+    const {
+      activeNode,
+      changeTargets,
+      freezeMenuItem,
+      insertDrawingMenu,
+      nodes,
+      panelItem,
+      sectionFirst,
+      selectedText,
+    } = menuSnapRef.current;
     const run = (fn: (l: typeof latest.current, tableId: string) => void) => () => {
       const tableId = latest.current.store.activeTableId;
       if (tableId) fn(latest.current, tableId);
@@ -881,7 +914,7 @@ export function useAppMenu(doc: DocumentActions) {
             // Re-run the simulation behind the active graph's table (seq 243).
             text: "Simulate Again",
             accelerator: "F9",
-            enabled: Boolean(simSpec),
+            enabled: simSpecPresent,
             action: () => void resimulate(),
           },
           {
@@ -1225,7 +1258,17 @@ export function useAppMenu(doc: DocumentActions) {
     sectionFirst.Layouts,
     sectionFirst.Info,
     sectionFirst.Samples,
-    Boolean(simSpec),
+    simSpecPresent,
+    activeTableId,
+    canArrange,
+    canGroup,
+    canUngroup,
+    terminal,
+    selectedTextKind,
+    selectedTextNodeId,
+    setFoldedTables,
+    setLayout,
+    setOpenSections,
     tableCount,
     formatShown,
     inspectorHere,

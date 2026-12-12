@@ -21,15 +21,17 @@ export function SavedLayoutsDialog() {
 
   const open = selector?.kind === "saved-layouts";
   const graph = open ? nodes[selector.graphId] : undefined;
+  const graphId = graph?.id;
+  const graphName = graph?.name;
   const layouts = savedLayouts ?? [];
 
   // A fresh dialog starts from the graph's name, and forgets any rename
   // or delete-confirm left over from the last open.
   React.useEffect(() => {
-    if (open && graph) setSaveName(graph.name);
+    if (open && graphName !== undefined) setSaveName(graphName);
     setRenamingId(null);
     setConfirmDeleteId(null);
-  }, [open, graph?.id]);
+  }, [open, graphId, graphName]);
 
   if (!open) return null;
   if (!graph || graph.type !== "graph") return null;

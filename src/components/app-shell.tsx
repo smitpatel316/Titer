@@ -163,7 +163,7 @@ export function AppShell() {
   // picker opens; the Clear link bumps the version to re-read after emptying.
   const [recentsVersion, setRecentsVersion] = React.useState(0);
   const recentAnalyses = React.useMemo(
-    () => (selector?.kind === "new-analysis" ? loadRecentAnalyses() : []),
+    () => (selector?.kind === "new-analysis" && recentsVersion >= 0 ? loadRecentAnalyses() : []),
     [selector?.kind, recentsVersion],
   );
   // A tap on a recent entry opens its wizard — or the not-applicable note

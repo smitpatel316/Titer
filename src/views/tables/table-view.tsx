@@ -681,14 +681,17 @@ export function VariableTypesPanel({
                               setDragIndex(null);
                             }}
                             onDragEnd={() => setDragIndex(null)}
-                            onClick={() => setSelectedLevel(level.name)}
                             className="flex items-center gap-2 pl-4"
                             title="Drag to reorder — click to select, then Top / Up / Down / Bottom"
                           >
-                            <span className="min-w-0 flex-1 truncate text-small">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedLevel(level.name)}
+                              className="min-w-0 flex-1 truncate text-left text-small"
+                            >
                               {level.name} · {level.count}
                               {level.excluded > 0 ? ` (${level.excluded} excluded)` : ""}
-                            </span>
+                            </button>
                             {!calculated && (
                               <>
                                 <Input

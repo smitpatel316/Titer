@@ -176,15 +176,9 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
 
   return (
     <div
+      role="presentation"
       className="pointer-events-none absolute inset-0 z-10"
       onClick={() => select([])}
-      onKeyDown={(e) => {
-        if ((e.key === "Delete" || e.key === "Backspace") && selection.size && editingId === null) {
-          e.preventDefault();
-          for (const id of selection) deleteDrawingObject(node.id, id);
-          select([]);
-        }
-      }}
     >
       {objects.map((object) => {
         const off = drag && drag.ids.includes(object.id) ? drag : null;
@@ -205,6 +199,17 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
             onClick={(e) => {
               e.stopPropagation();
               selectObject(object, e.metaKey || e.shiftKey);
+            }}
+            onKeyDown={(e) => {
+              if (editing) return;
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                selectObject(object, e.metaKey || e.shiftKey);
+              } else if ((e.key === "Delete" || e.key === "Backspace") && selection.size) {
+                e.preventDefault();
+                for (const id of selection) deleteDrawingObject(node.id, id);
+                select([]);
+              }
             }}
             onDoubleClick={(e) => {
               e.stopPropagation();

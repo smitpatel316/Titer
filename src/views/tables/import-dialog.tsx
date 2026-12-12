@@ -397,7 +397,13 @@ export function ImportDialog({
       : `Row ${insertionPoint.r + 1}, Column ${insertionPoint.c <= 0 ? "A" : dataColumnLetter(insertionPoint.c - 1)}`;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onCancel}>
+    <div
+      role="presentation"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onCancel();
+      }}
+    >
       <div
         ref={panelRef}
         tabIndex={-1}
@@ -405,7 +411,6 @@ export function ImportDialog({
         aria-modal="true"
         aria-labelledby="import-choices-title"
         className="flex max-h-[85vh] w-[640px] flex-col rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator outline-none"
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="flex flex-col gap-1">
           <h2 id="import-choices-title" className="text-large-strong">

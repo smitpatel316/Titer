@@ -87,6 +87,7 @@ export function WhatsNewDialog() {
   // entries newer than the seen record, or — on demand with nothing
   // new — the current version's entry.
   const entries = React.useMemo(() => {
+    if (!open) return [];
     const shown = visibleWhatsNewEntries(readWhatsNewSeen());
     if (shown.length > 0) return shown;
     if (!autoOpened && WHAT_S_NEW[0]) return [WHAT_S_NEW[0]];

@@ -113,11 +113,13 @@ export function useZoom(id: string) {
     },
     () => read(id),
   );
+  const setFit = React.useCallback((fit: number) => setZoomFit(id, fit), [id]);
+  const setExplicit = React.useCallback((explicit: number | null) => setZoomExplicit(id, explicit), [id]);
   return {
     zoom: state.explicit ?? state.fit,
     explicit: state.explicit,
     fit: state.fit,
-    setFit: (fit: number) => setZoomFit(id, fit),
-    setExplicit: (explicit: number | null) => setZoomExplicit(id, explicit),
+    setFit,
+    setExplicit,
   };
 }

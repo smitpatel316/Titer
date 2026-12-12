@@ -295,10 +295,10 @@ export function useDocument() {
   type RemoteHandle = Extract<FileHandle, { kind: "remote" }>;
   const [remote, setRemoteState] = React.useState<RemoteHandle | null>(null);
   const remoteRef = React.useRef<RemoteHandle | null>(null);
-  const setRemote = (handle: RemoteHandle | null) => {
+  const setRemote = React.useCallback((handle: RemoteHandle | null) => {
     remoteRef.current = handle;
     setRemoteState(handle);
-  };
+  }, []);
   // TITER-468: the cloud handle belongs to a TAB, not the window — a
   // remote tab opened beside a local one must keep its handle when the
   // user switches away and back. The map holds each tab's handle; the
@@ -329,7 +329,9 @@ export function useDocument() {
   const blank = !filePath && !remote && !isDirty && untitled === UNTITLED;
   // Told again when an opening fails, so the shell doesn't keep the file it expected here.
   const report = () => native.setDocument(title, remote ? null : filePath, isDirty, blank);
-  React.useEffect(() => report(), [title, filePath, remote, isDirty, blank]);
+  React.useEffect(() => {
+    native.setDocument(title, remote ? null : filePath, isDirty, blank);
+  }, [title, filePath, remote, isDirty, blank]);
 
   // ── Open-format nudge (f) ─────────────────────────────────────────────
   // The rule (f.4): prompt once per project
@@ -362,7 +364,7 @@ export function useDocument() {
     prevTabIdRef.current = store.activeTabId;
     const handle = remoteByTab.current[store.activeTabId] ?? null;
     if (handle !== remoteRef.current) setRemote(handle);
-  }, [store.activeTabId]);
+  }, [store.activeTabId, setRemote]);
   /** Set the revert baseline for one tab (the active tab by default) —
    *  the ref and the map stay in step, so switching tabs restores the
    *  right baseline. */
@@ -1623,6 +1625,8 @@ export function useDocument() {
   // mutating action); a clean project, a disabled toggle, an untitled
   // project, or a pending conflict clears it instead. A failed save leaves
   // the project dirty but does not re-arm here — the next edit does.
+  const armAutosaveTimerRef = React.useRef<() => void>(() => {});
+  armAutosaveTimerRef.current = armAutosaveTimer;
   React.useEffect(() => {
     if (!isDirty) {
       clearAutosaveTimer();
@@ -1631,7 +1635,7 @@ export function useDocument() {
     if (!isAutosaveEnabled()) return;
     if (!filePath && !remote) return;
     if (conflict) return;
-    armAutosaveTimer();
+    armAutosaveTimerRef.current();
     return clearAutosaveTimer;
   }, [isDirty, revision, filePath, remote, conflict]);
 
@@ -1640,6 +1644,8 @@ export function useDocument() {
   // anywhere (the tab list is a fresh identity on every dispatch), and
   // fires only for dirty tabs with a local `.hlx` path; a failed silent
   // save leaves the tab dirty for the next edit or the quit prompt.
+  const saveTabSilentRef = React.useRef(saveTabSilent);
+  saveTabSilentRef.current = saveTabSilent;
   React.useEffect(() => {
     if (!isAutosaveEnabled()) return;
     if (conflict) return;
@@ -1656,7 +1662,7 @@ export function useDocument() {
       void (async () => {
         for (const t of dirty) {
           if (discardingWindow.current) break;
-          await saveTabSilent(t.id);
+          await saveTabSilentRef.current(t.id);
         }
       })();
     }, 10000);
@@ -1670,6 +1676,7 @@ export function useDocument() {
   // first, so a failed switch-save doesn't retry until the next edit.
   const prevActiveNodeId = React.useRef<string | null>(null);
   const activeNodeSeen = React.useRef(false);
+  const sheetSwitchSaveRef = React.useRef({ attemptAutosave: () => Promise.resolve(false), attemptBackup: () => Promise.resolve(false) });
   React.useEffect(() => {
     const id = store.activeNodeId;
     if (!activeNodeSeen.current) {
@@ -1680,10 +1687,10 @@ export function useDocument() {
     if (id === prevActiveNodeId.current) return;
     prevActiveNodeId.current = id;
     clearAutosaveTimer();
-    void attemptAutosave();
+    void sheetSwitchSaveRef.current.attemptAutosave();
     // Backup on sheet switch too (Prism's second trigger) — defined just
     // below; the effect runs after render, so the closure is live by then.
-    if (isBackupOnSheetSwitch()) void attemptBackup();
+    if (isBackupOnSheetSwitch()) void sheetSwitchSaveRef.current.attemptBackup();
   }, [store.activeNodeId]);
 
   // ── Automatic backup (Plane seq 226) ───────────────────────────────────
@@ -1782,9 +1789,12 @@ export function useDocument() {
       sourcePath: null,
     };
   };
-  const currentBackupTarget = (): { identity: string; displayName: string; sourcePath: string | null } =>
-    backupTargetForTab(latest.current.activeTabId);
-  const backupTarget = React.useMemo(currentBackupTarget, [filePath, remote, untitled, store.activeTabId, store.projectName]);
+  const backupTargetForTabRef = React.useRef(backupTargetForTab);
+  backupTargetForTabRef.current = backupTargetForTab;
+  const backupTarget = React.useMemo(() => {
+    void [filePath, remote, untitled, store.projectName];
+    return backupTargetForTabRef.current(store.activeTabId);
+  }, [filePath, remote, untitled, store.activeTabId, store.projectName]);
   const backupId = backupTarget.identity;
   React.useEffect(() => {
     backupTargetRef.current = backupTarget;
@@ -1919,6 +1929,9 @@ export function useDocument() {
 
   /** One backup attempt for the active tab (the sheet-switch trigger). */
   const attemptBackup = async (): Promise<boolean> => attemptBackupForTab(latest.current.activeTabId);
+  sheetSwitchSaveRef.current = { attemptAutosave, attemptBackup };
+  const armBackupTimerRef = React.useRef<() => void>(() => {});
+  armBackupTimerRef.current = armBackupTimer;
 
   // Arm once when any tab turns dirty; a clean window, a disabled toggle,
   // or a pending conflict clears the timer instead. (The toggle and the
@@ -1933,7 +1946,7 @@ export function useDocument() {
     if (!isBackupEnabled()) return;
     if (conflict) return;
     if (backupArmed.current) return;
-    armBackupTimer();
+    armBackupTimerRef.current();
   }, [store.tabs, conflict]);
 
   /** Deletes the backup for `identity` (Prism: deleted when the original is
@@ -2446,10 +2459,12 @@ export function useDocument() {
       projectName: tab.projectName,
     }, tab.filePath ?? remoteByTab.current[tabId]?.path ?? tab.projectName);
   };
+  const runPendingRunOnOpenRef = React.useRef(runPendingRunOnOpen);
+  runPendingRunOnOpenRef.current = runPendingRunOnOpen;
   React.useEffect(() => {
     const tabId = store.activeTabId;
     if (transientTabs.current.has(tabId)) return;
-    runPendingRunOnOpen(tabId);
+    runPendingRunOnOpenRef.current(tabId);
   }, [store.activeTabId]);
 
   /** Close with autosave: one save attempt first (only when the toggle is

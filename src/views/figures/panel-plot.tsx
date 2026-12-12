@@ -60,6 +60,9 @@ export function PanelPlot({
     };
   }, [graph, nodes, hideLegend, defaultFont, pValueTick]);
 
+  const onPlotRef = React.useRef(onPlot);
+  onPlotRef.current = onPlot;
+
   React.useEffect(() => {
     const el = ref.current;
     if (!el || !fig) return;
@@ -74,7 +77,7 @@ export function PanelPlot({
       );
       if (!current) return;
       plottedRef.current = el;
-      onPlot(el);
+      onPlotRef.current(el);
     });
     return () => {
       current = false;

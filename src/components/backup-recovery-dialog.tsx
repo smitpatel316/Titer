@@ -99,8 +99,11 @@ export function BackupRecoveryDialog({
   const when = new Date(entry.saved_at_ms).toLocaleString();
   return (
     <div
+      role="presentation"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-      onClick={() => onChoose("keep")}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onChoose("keep");
+      }}
     >
       <div
         ref={panelRef}
@@ -110,7 +113,6 @@ export function BackupRecoveryDialog({
         aria-labelledby="backup-recovery-title"
         aria-describedby="backup-recovery-description"
         className="w-full max-w-[520px] rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator outline-none"
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">

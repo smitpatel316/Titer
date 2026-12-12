@@ -283,7 +283,7 @@ export function Grid({
             c >= lead ? name.slice((nested ? name.lastIndexOf(":") : name.indexOf(":")) + 1) : name,
           )
         : [...data.columns, ...freshColumnNames(data.columns, type, EXTRA_COLS)],
-    [data.columns, grouped, nested, type],
+    [data.columns, grouped, lead, nested, type],
   );
   const nRows = Math.min(data.rows.length + EXTRA_ROWS, rowLimit(data, type));
   const nCols = headers.length;
@@ -1199,6 +1199,7 @@ export function Grid({
     <div
       key={c}
       role="columnheader"
+      tabIndex={-1}
       aria-colindex={c + 1}
       className={cn(
         "absolute flex items-center justify-center border-r border-b border-separator px-2 text-secondary",
@@ -1330,9 +1331,19 @@ export function Grid({
               <div
                 key={level}
                 role="option"
+                tabIndex={-1}
                 aria-selected={i === suggestIdx}
                 className={cn("cursor-pointer px-2 py-1 text-regular", i === suggestIdx && "bg-accent/10")}
                 onMouseDown={(e) => e.preventDefault()}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    if (!cellEditing) return;
+                    setEditing({ ...cellEditing, value: level });
+                    setSuggestIdx(-1);
+                    focusGrid();
+                  }
+                }}
                 onClick={() => {
                   if (!cellEditing) return;
                   setEditing({ ...cellEditing, value: level });
@@ -1351,6 +1362,7 @@ export function Grid({
 
   return (
     <div
+      role="presentation"
       className="titer-data-grid relative min-h-0 flex-1 overflow-hidden border-t border-separator text-regular"
       style={{ fontFamily: defaultFontFamily(defaultFont) }}
       // Clicks must not take the focus away from the grid's input.
@@ -1371,6 +1383,7 @@ export function Grid({
               className="sticky left-0 z-10 shrink-0 border-r border-b border-separator bg-surface"
               style={{ width: GUTTER_W }}
               role="columnheader"
+              tabIndex={-1}
               aria-label="Select all"
               onPointerDown={(e) =>
                 dragSelect(e, { r: 0, c: 0 }, () => ({ r: lastRow, c: lastCol }), { r: lastRow, c: lastCol })
@@ -1398,6 +1411,7 @@ export function Grid({
                     <div
                       key={g}
                       role="columnheader"
+                      tabIndex={-1}
                       aria-colindex={lo + 1}
                       aria-colspan={hi - lo + 1}
                       className={cn(
@@ -1427,6 +1441,7 @@ export function Grid({
                     <div
                       key={gs}
                       role="columnheader"
+                      tabIndex={-1}
                       aria-colindex={lo + 1}
                       aria-colspan={hi - lo + 1}
                       className={cn(
@@ -1463,6 +1478,7 @@ export function Grid({
                 <div key={r} role="row" className="absolute inset-x-0" style={{ top: r * ROW_H, height: ROW_H }}>
                   <div
                     role="rowheader"
+                    tabIndex={-1}
                     aria-label={`Row ${r + 1}`}
                     className={cn(
                       "h-full border-r border-b border-separator text-center leading-[24px] text-secondary tabular-nums",

@@ -275,20 +275,37 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // ── Data ─────────────────────────────────────────────────────────────
 
   const dataset = data ? readTable(data) : null;
-  const columns = React.useMemo(
-    () => (dataset && parent?.tableType ? plotColumns(dataset, type, options, parent.tableType) : []),
-    [
-      dataset,
-      type,
-      options.center,
-      options.xVariable,
-      options.yVariable,
-      options.bubbleSizeVariable,
-      options.bubbleColorVariable,
-      options.sets?.join("\n"),
-      parent?.tableType,
-    ],
-  );
+  const optionsRef = React.useRef(options);
+  optionsRef.current = options;
+  const optSetsKey = options.sets?.join("\n");
+  const optCenter = options.center;
+  const optXVariable = options.xVariable;
+  const optYVariable = options.yVariable;
+  const optBubbleSizeVariable = options.bubbleSizeVariable;
+  const optBubbleColorVariable = options.bubbleColorVariable;
+  const columns = React.useMemo(() => {
+    if (!dataset || !parent?.tableType) return [];
+    const curOptions = {
+      ...optionsRef.current,
+      center: optCenter,
+      xVariable: optXVariable,
+      yVariable: optYVariable,
+      bubbleSizeVariable: optBubbleSizeVariable,
+      bubbleColorVariable: optBubbleColorVariable,
+      sets: optSetsKey !== undefined ? optionsRef.current.sets : undefined,
+    };
+    return plotColumns(dataset, type, curOptions, parent.tableType);
+  }, [
+    dataset,
+    type,
+    optCenter,
+    optXVariable,
+    optYVariable,
+    optBubbleSizeVariable,
+    optBubbleColorVariable,
+    optSetsKey,
+    parent?.tableType,
+  ]);
   // ── Multi-table (#48) ──────────────────────────────────────────────
   // The graph's merged dataset: its primary table plus `sourceTableIds`.
   // The builders, the Data section and the series all read the merged
@@ -302,20 +319,29 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // dataset reads its snapshots for the primary table and its extra
   // tables, so the merged dataset never pulls live data into a frozen graph.
   const drawDataset = merged ? merged.dataset : dataset;
-  const drawColumns = React.useMemo(
-    () => (drawDataset && parent?.tableType ? plotColumns(drawDataset, type, options, parent.tableType) : []),
-    [
-      drawDataset,
-      type,
-      options.center,
-      options.xVariable,
-      options.yVariable,
-      options.bubbleSizeVariable,
-      options.bubbleColorVariable,
-      options.sets?.join("\n"),
-      parent?.tableType,
-    ],
-  );
+  const drawColumns = React.useMemo(() => {
+    if (!drawDataset || !parent?.tableType) return [];
+    const curOptions = {
+      ...optionsRef.current,
+      center: optCenter,
+      xVariable: optXVariable,
+      yVariable: optYVariable,
+      bubbleSizeVariable: optBubbleSizeVariable,
+      bubbleColorVariable: optBubbleColorVariable,
+      sets: optSetsKey !== undefined ? optionsRef.current.sets : undefined,
+    };
+    return plotColumns(drawDataset, type, curOptions, parent.tableType);
+  }, [
+    drawDataset,
+    type,
+    optCenter,
+    optXVariable,
+    optYVariable,
+    optBubbleSizeVariable,
+    optBubbleColorVariable,
+    optSetsKey,
+    parent?.tableType,
+  ]);
   // An XY scatter also draws a sibling "Plot a function" analysis's generated
   // curves — the curves come from an equation + parameters, not the table, so
   // the scatter draws even when the parent table is empty. The exemption is
@@ -352,29 +378,43 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // A volcano on a grouped table: Titer computes the DEGs between two of its groups
   // (per-row Welch t test + BH FDR) and plots them, read like any other table.
   // Not on a summary table: a Welch test on stored Means is silently wrong.
-  const volcanoGroups =
-    family === "volcano" && parent?.tableType === "grouped" && dataset && dataset.summary === "replicates"
-      ? groupsOf(dataset.numeric).map((g) => g.name)
-      : undefined;
+  const volcanoGroups = React.useMemo(
+    () =>
+      family === "volcano" && parent?.tableType === "grouped" && dataset && dataset.summary === "replicates"
+        ? groupsOf(dataset.numeric).map((g) => g.name)
+        : undefined,
+    [family, parent?.tableType, dataset],
+  );
+  const optVolcanoGroupA = options.volcanoGroupA;
+  const optVolcanoGroupB = options.volcanoGroupB;
+  const optVolcanoEffect = options.volcanoEffect;
   const volcanoColumns = React.useMemo(() => {
     if (!volcanoGroups || !data) return drawColumns;
-    const [a, b] = volcanoPair(volcanoGroups, options);
-    const deg = a && b && a !== b ? computeGroupedDEG(data, a, b, options.volcanoEffect) : [];
+    const [a, b] = volcanoPair(volcanoGroups, {
+      ...optionsRef.current,
+      volcanoGroupA: optVolcanoGroupA,
+      volcanoGroupB: optVolcanoGroupB,
+    });
+    const deg = a && b && a !== b ? computeGroupedDEG(data, a, b, optVolcanoEffect) : [];
     // One row per table row, so a gene keeps its row's number (its key, see volcano.ts).
     const rows: (string | null)[][] = data.rows.map(() => []);
     for (const d of deg) rows[d.row] = [null, d.label, String(d.log2FC), String(d.p), String(d.padj)];
     return readTable({ columns: ["Title", "Gene", "Log2 FC", "P", "FDR"], rows }).columns;
-  }, [drawColumns, data, volcanoGroups?.join("\n"), options.volcanoGroupA, options.volcanoGroupB, options.volcanoEffect]);
+  }, [drawColumns, data, volcanoGroups, optVolcanoGroupA, optVolcanoGroupB, optVolcanoEffect]);
   // The rows of a grouped table holding values of the two groups that gave no gene.
   const volcanoLeftOut = React.useMemo(() => {
     if (!volcanoGroups || !dataset) return 0;
-    const pair = volcanoPair(volcanoGroups, options);
+    const pair = volcanoPair(volcanoGroups, {
+      ...optionsRef.current,
+      volcanoGroupA: optVolcanoGroupA,
+      volcanoGroupB: optVolcanoGroupB,
+    });
     const held = groupsOf(dataset.numeric)
       .filter((g) => pair.includes(g.name))
       .flatMap((g) => g.columns);
     const rows = new Set(held.flatMap((c) => c.rows));
     return rows.size - (volcanoColumns.find((c) => c.name === "Log2 FC")?.values.length ?? 0);
-  }, [dataset, volcanoColumns, volcanoGroups?.join("\n"), options.volcanoGroupA, options.volcanoGroupB]);
+  }, [dataset, volcanoColumns, volcanoGroups, optVolcanoGroupA, optVolcanoGroupB]);
 
   // The tables' series, whose places give their colors, and those shown (the data sets the
   // graph chose), one row each in the Series section — from the merged
@@ -869,12 +909,15 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // time/status columns, stratified by its binary covariate (or one curve for
   // all subjects); without a Cox analysis it draws nothing — the Format panel
   // says to pick one.
-  const coxSurvivalCols =
-    type === "survival" && parent?.tableType === "multiple"
-      ? coxResult && coxParams && data
-        ? (coxSurvivalColumns(data, coxParams) ?? [])
-        : []
-      : undefined;
+  const coxSurvivalCols = React.useMemo(
+    () =>
+      type === "survival" && parent?.tableType === "multiple"
+        ? coxResult && coxParams && data
+          ? (coxSurvivalColumns(data, coxParams) ?? [])
+          : []
+        : undefined,
+    [type, parent?.tableType, coxResult, coxParams, data],
+  );
 
   // ── Drawing ──────────────────────────────────────────────────────────
 
@@ -903,7 +946,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, []);
+  }, [setExplicitZoom]);
   React.useLayoutEffect(() => {
     const view = canvasRef.current;
     // Resetting the zoom returns to the fit — and to the fit's centred scroll:
@@ -951,10 +994,95 @@ export function GraphView({ node }: { node: ProjectNode }) {
 
   // Draws at the committed size. `Plotly.react` updates the chart in place, and an
   // explicit width and height make every draw a full, deterministic layout.
+  const allSeriesKey = allSeries.join("\n");
+  const drawSnapRef = React.useRef({
+    allSeries,
+    atValues,
+    axesX: axes.x,
+    axesY: axes.y,
+    buildOptions,
+    columns,
+    data,
+    dataset,
+    demingParams,
+    drawDataset,
+    drawings,
+    family,
+    flowBuildOptions,
+    horizontal,
+    logDrawn,
+    logistic,
+    mlrResult,
+    options,
+    parent,
+    plotFunctionAnalysis,
+    regNode,
+    scaled,
+    seriesNamesCount: seriesNames.length,
+    size,
+    stars,
+    titleKey,
+  });
+  drawSnapRef.current = {
+    allSeries,
+    atValues,
+    axesX: axes.x,
+    axesY: axes.y,
+    buildOptions,
+    columns,
+    data,
+    dataset,
+    demingParams,
+    drawDataset,
+    drawings,
+    family,
+    flowBuildOptions,
+    horizontal,
+    logDrawn,
+    logistic,
+    mlrResult,
+    options,
+    parent,
+    plotFunctionAnalysis,
+    regNode,
+    scaled,
+    seriesNamesCount: seriesNames.length,
+    size,
+    stars,
+    titleKey,
+  };
   React.useEffect(() => {
     const el = containerRef.current;
     if (!el || !hasData) return;
     let current = true;
+    const {
+      allSeries: curAllSeries,
+      atValues: curAtValues,
+      axesX: curAxesX,
+      axesY: curAxesY,
+      buildOptions: curBuildOptions,
+      columns: curColumns,
+      data: curData,
+      dataset: curDataset,
+      demingParams: curDemingParams,
+      drawDataset: curDrawDataset,
+      drawings: curDrawings,
+      family: curFamily,
+      flowBuildOptions: curFlowBuildOptions,
+      horizontal: curHorizontal,
+      logDrawn: curLogDrawn,
+      logistic: curLogistic,
+      mlrResult: curMlrResult,
+      options: curOptions,
+      parent: curParent,
+      plotFunctionAnalysis: curPlotFunctionAnalysis,
+      regNode: curRegNode,
+      scaled: curScaled,
+      seriesNamesCount: curSeriesNamesCount,
+      size: curSize,
+      stars: curStars,
+      titleKey: curTitleKey,
+    } = drawSnapRef.current;
     void loadPlotly().then(async (Plotly) => {
       if (!current) return;
       // The cluster scatter's series are its clusters (graphSeries has no
@@ -962,32 +1090,32 @@ export function GraphView({ node }: { node: ProjectNode }) {
       // cluster count — otherwise a gradient palette would colour every
       // cluster the same.
       const paint = paintOf(
-        options,
+        curOptions,
         type === "kmeans-scatter" && kmeansResult?.kmeansClusters
           ? kmeansResult.kmeansClusters.length
-          : allSeries.length,
-        allSeries,
+          : curAllSeries.length,
+        curAllSeries,
       );
-      const fig = GRAPHS[type].build(coxSurvivalCols ?? volcanoColumns, flowBuildOptions, paint, drawDataset?.titles, drawDataset?.summary, parent?.tableType);
-      applyNumberFormats(fig, buildOptions);
+      const fig = GRAPHS[type].build(coxSurvivalCols ?? volcanoColumns, curFlowBuildOptions, paint, curDrawDataset?.titles, curDrawDataset?.summary, curParent?.tableType);
+      applyNumberFormats(fig, curBuildOptions);
       // A date/elapsed X column (seq 332 part D): the X axis draws date
       // labels (or elapsed labels) instead of plain numbers — on the graphs
       // whose X is the table's X column, from the primary table's format
       // (an extra source table's own format does not move the shared axis).
-      if (hasTableXAxis(type, buildOptions) && data && (data.xFormat === "date" || data.xFormat === "elapsed")) {
-        const conversion = data.xConversion ?? { units: "days" };
-        applyDateAxis(fig, buildOptions, {
-          format: data.xFormat,
+      if (hasTableXAxis(type, curBuildOptions) && curData && (curData.xFormat === "date" || curData.xFormat === "elapsed")) {
+        const conversion = curData.xConversion ?? { units: "days" };
+        applyDateAxis(fig, curBuildOptions, {
+          format: curData.xFormat,
           conversion,
-          zeroMs: data.xFormat === "date" ? xZeroMs(dataset?.columns[0]?.cells ?? [], conversion) : null,
+          zeroMs: curData.xFormat === "date" ? xZeroMs(curDataset?.columns[0]?.cells ?? [], conversion) : null,
         });
       }
-      fig.data = withCaps(fig.data, options);
+      fig.data = withCaps(fig.data, curOptions);
       // The graph alerts (seq 225 remainder L6): error bars asked for with
       // no error values to draw, and points outside the axes the user set —
       // as notes on the canvas, unless alerts are off in Preferences.
       if (graphAlerts) {
-        for (const alert of graphAlertsFor(fig.data, options, type)) addNote(fig, alert, options);
+        for (const alert of graphAlertsFor(fig.data, curOptions, type)) addNote(fig, alert, curOptions);
       }
       // A graph whose sibling analysis isn't linked draws only its axes or
       // points: say so on the canvas (G-F7), instead of leaving bare axes —
@@ -995,87 +1123,87 @@ export function GraphView({ node }: { node: ProjectNode }) {
       const unlinked = (t: GraphType) => {
         if (!graphAlerts) return;
         const note = unlinkedAnalysisNote(t);
-        if (note) addNote(fig, note, options);
+        if (note) addNote(fig, note, curOptions);
       };
       // Each axis's title as drawn, so Text shows a title given by default.
       const titles = Object.fromEntries(
         (["x", "y", "y2"] as const).map((of) => {
           const axis = fig.layout[`${of === "y2" ? "yaxis2" : `${of}axis`}`] as
             { title?: { text?: string } } | undefined;
-          return [titleKey(of), axis?.title?.text ?? ""];
+          return [curTitleKey(of), axis?.title?.text ?? ""];
         }),
       );
       setDrawnTitles((was) => (JSON.stringify(was) === JSON.stringify(titles) ? was : titles));
-      if (stars && (comparisons?.length ?? 0) > 0)
-        addSignificance(fig, columns, type, options, comparisons ?? [], dataset?.titles);
+      if (curStars && (comparisons?.length ?? 0) > 0)
+        addSignificance(fig, curColumns, type, curOptions, comparisons ?? [], curDataset?.titles);
       if (type === "xy-scatter" && curveParams) {
-        const { x, ys } = splitXY(columns);
+        const { x, ys } = splitXY(curColumns);
         const fitted = curveParams.ys ?? [curveParams.y ?? ys[0]?.name ?? ""];
         const y0 = ys.find((s) => s.name === (curveParams.y ?? fitted[0])) ?? ys[0];
-        if (curveFit && x && y0 && options.regShowLine)
-          addFittedCurve(fig, x, y0, ys, curveParams.model, curveFit, options.regShowEquation, options, paint);
-      } else if (type === "xy-scatter" && logistic) {
-        const { x, ys } = splitXY(columns);
-        const y = ys.find((s) => s.name === (regNode.analysisParams as SimpleLogisticRegressionParams)?.y) ?? ys[0];
-        if (curveFit && x && y && options.regShowLine)
-          addAnalysisLogisticCurve(fig, x, y, ys, curveFit, options.regShowEquation, options, paint);
-      } else if (type === "xy-scatter" && regNode) addRegression(fig, columns, options, regParams, paint);
-      if (type === "xy-scatter" && options.demingAnalysisId) addDeming(fig, columns, options, demingParams, paint);
-      if (bindingFit && bindingParams) addBindingCurve(fig, columns, options, bindingFit, bindingParams, paint);
+        if (curveFit && x && y0 && curOptions.regShowLine)
+          addFittedCurve(fig, x, y0, ys, curveParams.model, curveFit, curOptions.regShowEquation, curOptions, paint);
+      } else if (type === "xy-scatter" && curLogistic) {
+        const { x, ys } = splitXY(curColumns);
+        const y = ys.find((s) => s.name === (curRegNode?.analysisParams as SimpleLogisticRegressionParams)?.y) ?? ys[0];
+        if (curveFit && x && y && curOptions.regShowLine)
+          addAnalysisLogisticCurve(fig, x, y, ys, curveFit, curOptions.regShowEquation, curOptions, paint);
+      } else if (type === "xy-scatter" && curRegNode) addRegression(fig, curColumns, curOptions, regParams, paint);
+      if (type === "xy-scatter" && curOptions.demingAnalysisId) addDeming(fig, curColumns, curOptions, curDemingParams, paint);
+      if (bindingFit && bindingParams) addBindingCurve(fig, curColumns, curOptions, bindingFit, bindingParams, paint);
       if (inhibitionFit && inhibitionParams)
-        addEnzymeInhibitionCurve(fig, columns, options, inhibitionFit, inhibitionParams, paint);
+        addEnzymeInhibitionCurve(fig, curColumns, curOptions, inhibitionFit, inhibitionParams, paint);
       if (specialFit && specialParams && type === "xy-scatter")
-        addDoseResponseSpecialCurve(fig, columns, options, specialFit, specialParams, paint);
+        addDoseResponseSpecialCurve(fig, curColumns, curOptions, specialFit, specialParams, paint);
       if (type === "xy-scatter" && plotFunctionResult?.generatedCurves)
-        addGeneratedCurves(fig, plotFunctionResult, paint, seriesNames.length);
+        addGeneratedCurves(fig, plotFunctionResult, paint, curSeriesNamesCount);
       else if (
         type === "xy-scatter" &&
-        plotFunctionAnalysis &&
+        curPlotFunctionAnalysis &&
         plotFunctionOutcome &&
         "error" in plotFunctionOutcome
       )
-        addNote(fig, plotFunctionOutcome.error, options);
+        addNote(fig, plotFunctionOutcome.error, curOptions);
       if (type === "schild-plot") {
         if (
           specialFit &&
           specialParams &&
           (specialParams.model === "schild" || specialParams.model === "schild-slope-1")
         )
-          addSchildPlot(fig, specialFit, specialParams, paint, options);
+          addSchildPlot(fig, specialFit, specialParams, paint, curOptions);
         else unlinked("schild-plot");
       }
       if (type === "smooth-curve") {
-        if (smoothResult) addSmoothCurve(fig, columns, options, smoothResult, paint);
+        if (smoothResult) addSmoothCurve(fig, curColumns, curOptions, smoothResult, paint);
         else unlinked("smooth-curve");
       }
       if (type === "logistic-curve") {
         // A non-binary Y has no fit to draw: the build already leaves the
         // points on their own scale, and the runner's error is shown as a
         // note (F-02) instead of a silent empty 0–1 plot.
-        if (logisticFit) addLogisticCurve(fig, columns, logisticFit, paint);
+        if (logisticFit) addLogisticCurve(fig, curColumns, logisticFit, paint);
         else {
           const note = logisticCurveNote(logisticOutcome);
-          if (graphAlerts && note) addNote(fig, note, options);
+          if (graphAlerts && note) addNote(fig, note, curOptions);
         }
       }
       if (type === "forest-plot") {
-        if (coxResult) addForestPlot(fig, coxResult, paint, options);
+        if (coxResult) addForestPlot(fig, coxResult, paint, curOptions);
         else unlinked("forest-plot");
       }
       if (type === "estimation-plot") {
-        if (ttestResult) addEstimationPlot(fig, columns, ttestResult, paint, options);
+        if (ttestResult) addEstimationPlot(fig, curColumns, ttestResult, paint, curOptions);
         else unlinked("estimation-plot");
       }
       if (type === "observed-fitted") {
-        if (poissonResult) addObservedFitted(fig, columns, poissonResult, poissonParams, paint, options);
+        if (poissonResult) addObservedFitted(fig, curColumns, poissonResult, poissonParams, paint, curOptions);
         else unlinked("observed-fitted");
       }
       if (type === "covariance-heatmap") {
-        if (mlrResult) addCovarianceHeatmap(fig, mlrResult, options);
+        if (curMlrResult) addCovarianceHeatmap(fig, curMlrResult, curOptions);
         else unlinked("covariance-heatmap");
       }
       if (type === "scree-plot") {
-        if (pcaResult) addScreePlot(fig, pcaResult, paint, options);
+        if (pcaResult) addScreePlot(fig, pcaResult, paint, curOptions);
         else unlinked("scree-plot");
       }
       if (type === "monte-carlo-histogram") {
@@ -1083,16 +1211,16 @@ export function GraphView({ node }: { node: ProjectNode }) {
         else unlinked("monte-carlo-histogram");
       }
       if (type === "pca-biplot") {
-        if (pcaResult) addPcaBiplot(fig, pcaResult, options, paint);
+        if (pcaResult) addPcaBiplot(fig, pcaResult, curOptions, paint);
         else unlinked("pca-biplot");
       }
       if (type === "kmeans-scatter") {
         if (kmeansResult)
-          addKmeansScatter(fig, columns, kmeansResult, options, paint, drawDataset?.titles);
+          addKmeansScatter(fig, curColumns, kmeansResult, curOptions, paint, curDrawDataset?.titles);
         else unlinked("kmeans-scatter");
       }
       if (type === "dendrogram") {
-        if (hclustResult) addDendrogram(fig, hclustResult, paint, options);
+        if (hclustResult) addDendrogram(fig, hclustResult, paint, curOptions);
         else unlinked("dendrogram");
       }
       if (type === "elbow-plot") {
@@ -1100,7 +1228,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
         else unlinked("elbow-plot");
       }
       if (type === "silhouette-plot") {
-        if (hclustResult) addSilhouettePlot(fig, hclustResult, paint, options);
+        if (hclustResult) addSilhouettePlot(fig, hclustResult, paint, curOptions);
         else unlinked("silhouette-plot");
       }
       if (type === "gap-plot") {
@@ -1112,20 +1240,20 @@ export function GraphView({ node }: { node: ProjectNode }) {
       // genes it names); the selection ring only of the view. Labels clamp to the plot
       // edge (G-F4): the geometry comes from the figure's own ranges and size.
       const labels =
-        family === "volcano"
+        curFamily === "volcano"
           ? []
           : pointLabels(
               fig.data,
-              options.points,
-              dataset?.rowLabels ?? dataset?.titles,
-              options.fontSize,
-              labelPlotGeometry(fig.data, fig.layout, options),
-            ).map((label) => labelOnAxes(label, scaled, options, !!horizontal));
+              curOptions.points,
+              curDataset?.rowLabels ?? curDataset?.titles,
+              curOptions.fontSize,
+              labelPlotGeometry(fig.data, fig.layout, curOptions),
+            ).map((label) => labelOnAxes(label, curScaled, curOptions, !!curHorizontal));
       addToLayout(fig, { annotations: labels });
-      if (graphHasValueAxis(type, options, atValues) && options.refLines?.length)
-        addToLayout(fig, refLineParts(options, !!horizontal, type));
+      if (graphHasValueAxis(type, curOptions, curAtValues) && curOptions.refLines?.length)
+        addToLayout(fig, refLineParts(curOptions, !!curHorizontal, type));
       // What was drawn by hand, over everything else, on a graph with axes.
-      if (axes.x || axes.y) addDrawings(fig, options, logDrawn);
+      if (curAxesX || curAxesY) addDrawings(fig, curOptions, curLogDrawn);
       // B17: the breaks draw last, over the base chart and every overlay, so
       // the traces, brackets, curves, reference lines and drawings all
       // remap together (the selection ring below reads the remapped data).
@@ -1134,7 +1262,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
       // the pointer handlers: without them a click would store a display
       // coordinate as data. Keyed by physical axis — a horizontal graph's
       // swap is already in them (physical X carries the logical Y break).
-      breaksRef.current = applyAxisBreaks(fig, buildOptions, !!horizontal).displays;
+      breaksRef.current = applyAxisBreaks(fig, curBuildOptions, !!curHorizontal).displays;
       const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent");
       const ring = selectionRing(fig.data, selected, accent);
       // A graph of individual points picks them by dragging a rectangle, always: Plotly's
@@ -1153,7 +1281,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
       await Plotly.react(
         el,
         ring ? [...formatted.data, ring] : formatted.data,
-        { ...formatted.layout, ...size },
+        { ...formatted.layout, ...curSize },
         { displayModeBar: false, scrollZoom: false, doubleClick: false, plotGlPixelRatio: glRatio, edits: MOVABLE },
       );
       if (!current) return;
@@ -1162,7 +1290,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
       // relayout, before the screen is painted.
       const drawnNow = drawnLayout(el) ?? {};
       const after = {
-        ...fitLabels(fig.layout, { xaxis: drawnNow.xaxis, yaxis: drawnNow.yaxis }, options.fontSize),
+        ...fitLabels(fig.layout, { xaxis: drawnNow.xaxis, yaxis: drawnNow.yaxis }, curOptions.fontSize),
         ...drawingsShown((el as PlotElement).layout, { x: drawnNow.xaxis?.range, y: drawnNow.yaxis?.range }),
       };
       if (Object.keys(after).length) await Plotly.relayout(el, after);
@@ -1170,7 +1298,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
       plottedRef.current = el;
       setDrawn(fig.data);
       setPlotEl(el as PlotElement);
-      setSizes(textSizes(el as PlotElement, drawings));
+      setSizes(textSizes(el as PlotElement, curDrawings));
       // A selected point that's no longer drawn (its row deleted…) leaves the selection.
       if ([...selected].some((key) => !keys.has(key)))
         setSelected(new Set([...selected].filter((key) => keys.has(key))));
@@ -1178,7 +1306,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
       const around = aroundAxes(el);
       if (around) setMargins(around);
       else if (resolved?._size) setMargins(resolved._size);
-      setNewLineAt(middleOf(horizontal ? resolved?.xaxis : resolved?.yaxis) ?? 0);
+      setNewLineAt(middleOf(curHorizontal ? resolved?.xaxis : resolved?.yaxis) ?? 0);
     });
     return () => {
       current = false;
@@ -1212,7 +1340,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
     kmeansResult,
     hclustResult,
     mcResult,
-    allSeries.join("\n"),
+    allSeriesKey,
     selected,
     glRatio,
     graphAlerts,
@@ -1354,7 +1482,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [setFit]);
 
   return (
     <WithInspector
@@ -1536,6 +1664,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
                       React would wipe; hidden by its style. */}
                   <div
                     ref={containerRef}
+                    role="presentation"
                     style={{ ...size, visibility: drag ? "hidden" : undefined }}
                     onMouseDownCapture={(e) => {
                       if (e.button === 2 || e.ctrlKey) return e.stopPropagation();

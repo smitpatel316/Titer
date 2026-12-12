@@ -37880,7 +37880,7 @@ check("BUG-REPORT #131: flow density/contour plots offer Y-axis controls in the 
   );
   // The lines the panel offers also draw: both draw sites use the helper.
   const view = readFileSync("src/views/graphs/graph-view.tsx", "utf8");
-  ok(view.includes("graphHasValueAxis(type, options, atValues)"), "the graph view must draw ref lines via the helper");
+  ok(view.includes("graphHasValueAxis(type, curOptions, curAtValues)"), "the graph view must draw ref lines via the helper");
   const figure = readFileSync("src/views/graphs/graph-figure.ts", "utf8");
   ok(figure.includes("graphHasValueAxis(type, buildOptions)"), "the figure builder must draw ref lines via the helper");
   // The modules declare value axes on Y, and the helpers agree.
@@ -41429,7 +41429,7 @@ check("Match copies significance brackets; export, dialog, updates and panel car
   strictEqual((graphExport.match(/name\.replace\(\/\[\/:]\/g, "-"/g) ?? []).length, 2);
   const dialog = readSource("../src/ui/dialog.tsx");
   ok(dialog.includes("closesOutside?: boolean;"));
-  ok(dialog.includes("if (!closesOutside || e.target !== e.currentTarget) return;"));
+  ok(dialog.includes("if (!closesOutsideRef.current || e.target !== dialog) return;"));
   const modal = readSource("../src/components/universal-modal.tsx");
   ok(modal.includes("closesOutside>"));
   const updates = readSource("../src/updates.ts");
@@ -52751,12 +52751,12 @@ check("a Prism-native .pzt/.pzm is detected by content and explained (seq 702)",
   // and the shell + MCP + CLI name a Prism container instead of a
   // generic read failure.
   const root = fileURLToPath(new URL("../", import.meta.url));
-  const useDocument = readFileSync(join(root, "src/store/use-document.ts"), "utf8");
+  const useDocument = readUseDocumentSource();
   ok(useDocument.includes("foreignTemplateMessage("), "open/merge/apply should explain a Prism .pzt/.pzm");
   ok(useDocument.includes("prismTemplateReadMessage("), "a binary .pzt/.pzm read failure should be explained");
   const mcpDocument = readFileSync(join(root, "src/store/mcp-document.ts"), "utf8");
   ok(mcpDocument.includes("foreignTemplateMessage("), "MCP merge should explain a Prism .pzt");
-  const mcpDispatch = readFileSync(join(root, "src/store/mcp-dispatch.ts"), "utf8");
+  const mcpDispatch = readMcpDispatchSource();
   ok(mcpDispatch.includes("foreignTemplateMessage("), "MCP apply-method should explain a Prism .pzm");
   const dialog = readFileSync(join(root, "src/components/template-dialog.tsx"), "utf8");
   ok(dialog.includes("templateExportWarning("), "the save dialog should warn Prism can't read it");
@@ -59555,7 +59555,8 @@ check("ui-sweep: dialog Enter respects the focused control", async () => {
   // pin is the discriminating coverage.)
   const dialog = readFileSync("src/ui/dialog.tsx", "utf8");
   ok(
-    dialog.indexOf("!shouldRunDialogDefault({") < dialog.indexOf("onReturn();"),
+    dialog.includes("!shouldRunDialogDefault({") &&
+      dialog.indexOf("!shouldRunDialogDefault({") < dialog.indexOf("onReturnRef.current();"),
     "the dialog must consult the Return gate before firing its default action",
   );
   const script = readFileSync("src/components/script-dialog.tsx", "utf8");
@@ -78106,6 +78107,22 @@ check("ai-chat-tools-openai-gemini: OpenAI, Google Gemini, and OpenAI-compat hos
   ok(providerRs.includes("openai_tool_models_come_from_the_models_list"), "OpenAI tool check has mock HTTP unit tests");
   ok(providerRs.includes("gemini_tool_models_come_from_the_models_list"), "Gemini tool check has mock HTTP unit tests");
   ok(providerRs.includes("openai_compat_providers_tool_models_dispatch"), "OpenAI-compatible providers have mock HTTP unit tests");
+});
+
+check("track 3: ESLint enforces 0 warnings and promotes hooks/a11y rules to error", () => {
+  const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { scripts?: { lint?: string } };
+  ok(pkg.scripts?.lint?.includes("--max-warnings 0"), "package.json lint script must enforce --max-warnings 0");
+  const eslintCfg = readFileSync("eslint.config.mjs", "utf8");
+  for (const rule of [
+    "react-hooks/exhaustive-deps",
+    "jsx-a11y/click-events-have-key-events",
+    "jsx-a11y/no-static-element-interactions",
+    "jsx-a11y/no-noninteractive-element-interactions",
+    "jsx-a11y/interactive-supports-focus",
+  ]) {
+    ok(eslintCfg.includes(`"${rule}": "error"`), `eslint.config.mjs must enforce ${rule} as error`);
+  }
+  ok(existsSync("tests/ui/dialogs-a1y.spec.ts"), "keyboard dialog accessibility Playwright spec must exist");
 });
 
 let failed = 0;

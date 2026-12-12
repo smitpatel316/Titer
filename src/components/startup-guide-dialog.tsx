@@ -83,8 +83,11 @@ export function StartupGuideDialog({ open, onClose }: { open: boolean; onClose: 
   if (!open) return null;
   return (
     <div
+      role="presentation"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/20 p-4"
-      onClick={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div
         ref={panelRef}
@@ -93,7 +96,6 @@ export function StartupGuideDialog({ open, onClose }: { open: boolean; onClose: 
         aria-modal="true"
         aria-labelledby="startup-guide-title"
         className="w-[520px] rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator outline-none"
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">

@@ -74,6 +74,10 @@ export function useAnalysis(
   const resolveError = "error" in resolved ? resolved.error : undefined;
   const key = `${type} ${JSON.stringify(runParams ?? null)}${resolveError ? ` !${resolveError}` : ""}`;
   const retryKey = opts?.retryKey;
+  const runParamsRef = React.useRef(runParams);
+  runParamsRef.current = runParams;
+  const resolveErrorRef = React.useRef(resolveError);
+  resolveErrorRef.current = resolveError;
   const [done, setDone] = React.useState<{ key: string; data: TableData; outcome: AnalysisOutcome } | null>(null);
 
   React.useEffect(() => {
@@ -82,11 +86,12 @@ export function useAnalysis(
     // A new run starts: drop the previous outcome (an error, after Retry)
     // so the view shows "Running…" instead of the stale error meanwhile.
     setDone(null);
-    if (resolveError) {
-      setDone({ key, data, outcome: { error: resolveError } });
+    const err = resolveErrorRef.current;
+    if (err) {
+      setDone({ key, data, outcome: { error: err } });
       return;
     }
-    void runAnalysis(type, data, runParams).then((outcome) => current && setDone({ key, data, outcome }));
+    void runAnalysis(type, data, runParamsRef.current).then((outcome) => current && setDone({ key, data, outcome }));
     return () => {
       current = false;
     };
@@ -109,13 +114,15 @@ export function usePluginAnalysis(
 ): PluginAnalysisOutcome | null {
   const key = `${id} ${JSON.stringify(params ?? null)}`;
   const retryKey = opts?.retryKey;
+  const paramsRef = React.useRef(params);
+  paramsRef.current = params;
   const [done, setDone] = React.useState<{ key: string; data: TableData; outcome: PluginAnalysisOutcome } | null>(null);
 
   React.useEffect(() => {
     if (!id || !data) return;
     let current = true;
     setDone(null);
-    void runPluginAnalysisOnTable(id, data, params).then((outcome) => current && setDone({ key, data, outcome }));
+    void runPluginAnalysisOnTable(id, data, paramsRef.current).then((outcome) => current && setDone({ key, data, outcome }));
     return () => {
       current = false;
     };
@@ -170,17 +177,23 @@ export function useAnalyses(requests: AnalysisRequest[]): (AnalysisOutcome | nul
       ]);
     })
     .join("\n");
+  const requestsRef = React.useRef(requests);
+  requestsRef.current = requests;
+  const sheetsRef = React.useRef(sheets);
+  sheetsRef.current = sheets;
   const [done, setDone] = React.useState<{ key: string; outcomes: (AnalysisOutcome | null)[] } | null>(null);
 
   React.useEffect(() => {
-    if (!requests.length) {
+    const reqs = requestsRef.current;
+    if (!reqs.length) {
       setDone({ key, outcomes: [] });
       return;
     }
     let current = true;
     setDone(null);
-    const runs = requests.map((r) => {
-      const resolved = resolveAnalysisParams(r.params, r.type, sheets);
+    const currentSheets = sheetsRef.current;
+    const runs = reqs.map((r) => {
+      const resolved = resolveAnalysisParams(r.params, r.type, currentSheets);
       if ("error" in resolved) return Promise.resolve({ error: resolved.error } as AnalysisOutcome);
       if (!r.type || !r.data) return Promise.resolve(null);
       return runAnalysis(r.type, r.data, "params" in resolved ? resolved.params : undefined);

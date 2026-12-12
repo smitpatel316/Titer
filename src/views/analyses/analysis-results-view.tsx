@@ -531,6 +531,7 @@ export function AnalysisResultsView({
       {multiTab && (
         <div
           role="tablist"
+          tabIndex={0}
           aria-label="Result tables"
           onKeyDown={onTabStripKeyDown}
           className="flex flex-wrap items-center gap-1.5"

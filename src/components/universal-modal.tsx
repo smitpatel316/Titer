@@ -8,12 +8,12 @@ export interface SelectorOption<T extends string = string> {
 }
 
 /** ↑↓ move the focus between the list's rows. */
-function moveFocus(e: React.KeyboardEvent<HTMLUListElement>) {
+function moveFocus(e: React.KeyboardEvent<HTMLButtonElement>) {
   const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
   if (!step) return;
   e.preventDefault();
-  const rows = [...e.currentTarget.querySelectorAll("button")];
-  rows[rows.indexOf(document.activeElement as HTMLButtonElement) + step]?.focus();
+  const rows = [...(e.currentTarget.closest("ul")?.querySelectorAll("button") ?? [])];
+  rows[rows.indexOf(e.currentTarget) + step]?.focus();
 }
 
 /** The one pick-from-a-list dialog, reused for every table/analysis/graph choice.
@@ -44,7 +44,7 @@ export function UniversalModal<T extends string>({
   const [shown, setShown] = React.useState<T>();
   const current = shown ?? options[0]?.value;
   const list = (
-    <ul className={cn("flex flex-col gap-0.5", detail ? "-ml-2 w-40 shrink-0" : "-mx-2")} onKeyDown={moveFocus}>
+    <ul className={cn("flex flex-col gap-0.5", detail ? "-ml-2 w-40 shrink-0" : "-mx-2")}>
       {options.map((opt) => (
         <li key={opt.value}>
           <button
@@ -57,6 +57,7 @@ export function UniversalModal<T extends string>({
             )}
             onMouseMove={(e) => e.currentTarget.focus()}
             onFocus={() => setShown(opt.value)}
+            onKeyDown={moveFocus}
             onClick={() => onSelect(opt.value)}
           >
             {opt.label}

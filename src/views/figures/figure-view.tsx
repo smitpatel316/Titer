@@ -116,8 +116,8 @@ const readAsDataUrl = (file: File): Promise<string> =>
 
 export function FigureView({ node }: { node: ProjectNode }) {
   const { nodes, rootOrder, childOrder, updateFigure, setActiveNode } = useProjectStore();
-  const panels = node.panels ?? [];
-  const grid = node.grid ?? { rows: 1, cols: 1 };
+  const panels = React.useMemo(() => node.panels ?? [], [node.panels]);
+  const grid = React.useMemo(() => node.grid ?? { rows: 1, cols: 1 }, [node.grid]);
   const figureSize = node.figureSize ?? { ...DEFAULT_FIGURE_SIZE };
   const labelStyle = node.labelStyle ?? { ...DEFAULT_LABEL_STYLE };
   const figureTitle = node.figureTitle ?? "";
@@ -344,7 +344,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
   // nodes (figure-export.ts calls frozenFigureNodes — Issues #50 / #73).
   const figureNodes = React.useMemo(
     () => frozenFigureNodes(node, nodes),
-    [nodes, node.frozen, node.frozenDataByGraph],
+    [node, nodes],
   );
 
   // Ctrl+scroll zooms by hand, as in the graph view (seq 239).
@@ -358,7 +358,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, []);
+  }, [setExplicitZoom]);
 
   const graphs = Object.values(nodes).filter((n) => n.type === "graph");
   const available = graphs.filter((g) => !panels.some((p) => p.graphId === g.id));
@@ -565,7 +565,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [widthPx, heightPx]);
+  }, [widthPx, heightPx, setFit]);
 
   const inspector = (
     <>
@@ -932,6 +932,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
       <div className="relative min-h-0 flex-1">
         <div
           ref={canvasRef}
+          role="presentation"
           className="absolute inset-0 overflow-auto bg-desk"
           onClick={(e) => {
             // Selected Text (2.0.20 F13): a click on the desk, outside the
@@ -959,13 +960,14 @@ export function FigureView({ node }: { node: ProjectNode }) {
             <div className="flex min-h-full w-max min-w-full items-center p-12">
               <div className="m-auto shrink-0">
                 {figureTitle && (
-                  <p
+                  <button
+                    type="button"
                     data-text-element="figureTitle"
                     onClick={() => setSelectedText({ nodeId: node.id, kind: "figure", element: "figureTitle" })}
-                    className={`mb-2 cursor-pointer text-center text-large-strong${textRing("figureTitle")}`}
+                    className={`mx-auto mb-2 block cursor-pointer text-center text-large-strong${textRing("figureTitle")}`}
                   >
                     {figureTitle}
-                  </p>
+                  </button>
                 )}
                 {panels.length === 1 && (
                   <p className="mb-2 text-center text-small text-secondary">
@@ -1009,6 +1011,9 @@ export function FigureView({ node }: { node: ProjectNode }) {
                     return (
                       <div
                         key={panelKey(panel)}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Panel ${panel.label || `${panel.row + 1},${panel.col + 1}`}`}
                         data-figure-drop
                         data-figure-id={node.id}
                         data-drop-row={panel.row}
@@ -1020,6 +1025,13 @@ export function FigureView({ node }: { node: ProjectNode }) {
                           isGraph && "cursor-grab",
                         )}
                         style={{ gridRow: `${panel.row + 1} / span ${panel.rowSpan}`, gridColumn: `${panel.col + 1} / span ${panel.colSpan}` }}
+                        onKeyDown={(e) => {
+                          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                            e.preventDefault();
+                            setSelectedKey(panelKey(panel));
+                            clearSelectedText();
+                          }
+                        }}
                         onClick={(e) => {
                           setSelectedKey(panelKey(panel));
                           const hit = (e.target as Element).closest?.("[data-text-element]");
