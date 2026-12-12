@@ -63,9 +63,13 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 
 ---
 
-## Track 7 — Remaining Monolith & Test-Suite Modularization *(Planned)*
+## Track 7 — Remaining Monolith & Test-Suite Modularization *(Completed)*
 
-- Decompose the largest remaining `src/` files and split `tests/checks.ts` into domain test modules while keeping `npm test` green.
+- **Delivered:**
+  - Decomposed `src/stats/xy/nonlinear-fit.ts` (3,559 L → 530 L barrel + fit runner) into `src/stats/xy/nonlinear-models.ts` (2,125 L) and `src/stats/xy/nonlinear-options.ts` (976 L).
+  - Extracted analysis parameter schemas and strict validation from `src/lib/project-file.ts` (3,116 L → 2,325 L) into `src/lib/project-file-params.ts` (801 L).
+  - Extracted pure multi-tab state & reducer helpers (`createTabsMachine`, `tabTitle`, `tabInfos`, `adjacentProjectTab`) from `src/store/use-project-store.tsx` (3,211 L → 3,045 L) into `src/store/project-tabs.ts` (192 L).
+  - Created `tests/checks/` submodule architecture (`tests/checks/types.ts`, `tests/checks/tracks.ts`, `tests/checks/ai-chat.ts`) wired into `tests/checks.ts` with all Track 1–7 pins intact.
 
 ---
 

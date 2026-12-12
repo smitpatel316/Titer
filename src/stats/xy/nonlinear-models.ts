@@ -1,0 +1,2125 @@
+// Nonlinear model registry, parameter specs, derived-quantity formulas, and convergence controls.
+import type { NonlinearConvergence, NonlinearModel, StatRow } from "../types";
+import { userDefinedSpec } from "./user-defined";
+import type { FitOptions } from "./nonlinear-options";
+
+export const MODEL_LABEL: Record<NonlinearModel, string> = {
+  line: "Line",
+  "sigmoidal-4pl-logx": "Sigmoidal, 4PL, X is log(concentration)",
+  "sigmoidal-4pl-x": "Sigmoidal, 4PL, X is concentration",
+  "agonist-3pl-logx": "log(agonist) vs. response, standard slope (3PL)",
+  "inhibitor-3pl-logx": "log(inhibitor) vs. response, standard slope (3PL)",
+  // 1.8 classic-curves completion (B6 §Dose-response Stimulation/Inhibition).
+  "agonist-3pl-x": "[Agonist] vs. response (three parameters)",
+  "inhibitor-3pl-x": "[Inhibitor] vs. response (three parameters)",
+  "agonist-3pl-normalized-logx": "log(agonist) vs. normalized response",
+  "agonist-4pl-normalized-logx": "log(agonist) vs. normalized response -- Variable slope",
+  "agonist-3pl-normalized-x": "[Agonist] vs. normalized response",
+  "agonist-4pl-normalized-x": "[Agonist] vs. normalized response -- Variable slope",
+  "inhibitor-3pl-normalized-logx": "log(inhibitor) vs. normalized response",
+  "inhibitor-4pl-normalized-logx": "log(inhibitor) vs. normalized response -- Variable slope",
+  "inhibitor-3pl-normalized-x": "[Inhibitor] vs. normalized response",
+  "inhibitor-4pl-normalized-x": "[Inhibitor] vs. normalized response -- Variable slope",
+  // 1.8 classic-curves completion (B6 §Dose-response Special, §Standard,
+  // §Growth, §Linear quadratic, §Classic).
+  "biphasic-logx": "Biphasic, X is log(concentration)",
+  "biphasic-x": "Biphasic, X is concentration",
+  "bell-shaped-logx": "Bell-shaped, X is log(concentration)",
+  "bell-shaped-x": "Bell-shaped, X is concentration",
+  "absolute-ic50-logx": "Absolute IC50, X is log(concentration)",
+  "absolute-ic50-x": "Absolute IC50, X is concentration",
+  "pade-11": "Pade (1,1) approximant",
+  "power-series": "Power series",
+  "exponential-plateau": "Exponential plateau",
+  "beta-growth-decay": "Beta growth then decay",
+  "lq-fraction-surviving": "Linear quadratic cell death (Y is fraction of cells surviving)",
+  "lq-percent-surviving": "Linear quadratic survival (Y is percentage)",
+  "lq-fraction-dead": "Linear quadratic cell death (Y is fraction of dead cells)",
+  "lq-percent-dead": "Linear quadratic survival (Y is percentage cells dead)",
+  "lq-count-alive": "Linear quadratic survival (Y is # alive cells)",
+  "lq-count-dead": "Linear quadratic survival (Y is # dead cells)",
+  "asymmetric-5pl-logx": "Asymmetric sigmoidal, 5PL, X is log(concentration)",
+  "asymmetric-5pl-x": "Asymmetric sigmoidal, 5PL, X is concentration",
+  "semilog-line": "Semilog line",
+  hyperbola: "Hyperbola (X is concentration)",
+  quadratic: "Second order polynomial (quadratic)",
+  cubic: "Third order polynomial (cubic)",
+  // Plan 29: lines & polynomials completion.
+  "segmental-linear": "Segmental linear regression (two segments)",
+  quartic: "Fourth order polynomial (quartic)",
+  quintic: "Fifth order polynomial (quintic)",
+  // 1.8 classic-curves completion (B6 §Lines, §Polynomial): the remaining
+  // line forms and the sixth-order / centered polynomials.
+  "line-through-origin": "Line through origin",
+  "horizontal-line": "Horizontal line",
+  "semilog-y-log": "Semilog line — X is linear, Y is log",
+  "log-log-line": "Log-log line — X and Y both log",
+  sextic: "Sixth order polynomial",
+  "centered-first": "Centered first order polynomial (straight line)",
+  "centered-second": "Centered second order polynomial (quadratic)",
+  "centered-third": "Centered third order polynomial (cubic)",
+  "centered-fourth": "Centered fourth order polynomial",
+  "centered-fifth": "Centered fifth order polynomial",
+  "centered-sixth": "Centered sixth order polynomial",
+  "exponential-growth": "Exponential growth",
+  "exponential-growth-log": "Exponential growth with log(population)",
+  "logistic-growth": "Logistic growth",
+  "gompertz-growth": "Gompertz growth",
+  "one-phase-decay": "One-phase decay",
+  "michaelis-menten": "Michaelis-Menten",
+  // Prism's "Exponential" family (plan 08).
+  "two-phase-decay": "Two-phase decay",
+  "three-phase-decay": "Three-phase decay",
+  "plateau-decay": "Plateau followed by one-phase decay",
+  "one-phase-association": "One-phase association",
+  "two-phase-association": "Two-phase association",
+  "plateau-association": "Plateau followed by one-phase association",
+  // Prism's "Enzyme kinetics — Substrate vs. velocity" (plan 09;
+  // michaelis-menten's label already exists above).
+  "allosteric-sigmoidal": "Allosteric sigmoidal",
+  "substrate-inhibition": "Substrate inhibition",
+  // Prism's "Other classic curves" (v2): Gaussian, Boltzmann sigmoid,
+  // Lorentzian, sine wave — Prism's Curve Fitting Guide equations.
+  gaussian: "Gaussian",
+  "boltzmann-sigmoid": "Boltzmann sigmoid",
+  lorentzian: "Lorentzian",
+  "sine-wave": "Sine wave",
+  // 1.8 classic-curves completion (B6): the rest of Prism's Gaussian
+  // family (B6 §Gaussian) and Sine waves family (B6 §Sine waves).
+  "sum-of-two-gaussians": "Sum of two Gaussians",
+  lognormal: "Lognormal",
+  "cumulative-gaussian-percent": "Cumulative Gaussian — Percents",
+  "cumulative-gaussian-fraction": "Cumulative Gaussian — Fraction",
+  "cumulative-gaussian-counts": "Cumulative Gaussian — Counts",
+  "sum-of-two-lorentzians": "Sum of two Lorentzians",
+  "standard-sine-wave": "Standard sine wave",
+  "damped-sine-wave": "Damped sine wave",
+  sinc: "Sinc()",
+  // Prism's "Binding — Competition" (plan 28): two-site competition and
+  // homologous competition. The one-site Fit logIC50 is the inhibitor 3PL
+  // above; Fit Ki is a derived quantity on it (see modelSpec's opts).
+  "two-site-competition-logx": "Two sites — Fit logIC50, X is log(concentration)",
+  "two-site-competition-x": "Two sites — Fit logIC50, X is concentration",
+  "homologous-competition-logx": "One site — Homologous, X is log(concentration)",
+  // v2 item 23: the user types their own equation (user-defined.ts) — its spec is built
+  // from the equation and starting values, not from a case below.
+  "user-defined": "User-defined equation",
+};
+
+/** The exponential-curve models (plan 08): fitted with nls() algorithm
+ *  "port" (see modelSpec) and carrying half-life / span derived rows. */
+export const EXPONENTIAL_MODELS: NonlinearModel[] = [
+  "one-phase-decay",
+  "two-phase-decay",
+  "three-phase-decay",
+  "plateau-decay",
+  "one-phase-association",
+  "two-phase-association",
+  "plateau-association",
+  "exponential-growth",
+];
+
+/** The enzyme-kinetics models (plan 09): fitted with nls() algorithm
+ *  "port" (see modelSpec). Unlike the log/ratio forms, their formulas are
+ *  defined at X = 0, so the vehicle point stays in the fit — they set
+ *  `nonNegativeX`, not `positiveX`; the positive-X values are used only for
+ *  start values. `nonNegativeX` keeps the interpolation grid (and the
+ *  point-estimate search) at X ≥ 0: below zero the allosteric form is NaN
+ *  for a non-integer Hill slope and the Michaelis-Menten pole at −Km sits
+ *  inside the grid (R3-10). */
+export const ENZYME_MODELS: NonlinearModel[] = [
+  "michaelis-menten",
+  "allosteric-sigmoidal",
+  "substrate-inhibition",
+];
+
+/** The other classic curves (v2): Prism's Gaussian, Boltzmann sigmoid,
+ *  Lorentzian and sine-wave models. Fitted with nls() algorithm "port"
+ *  like the plan 08/09 models: the default Gauss-Newton fails to converge
+ *  on (near-)noiseless fits in WebR's R 4.6.0 even from exact starts,
+ *  while "port" recovers the generating parameters. The width parameters
+ *  (SD, Width, Wavelength) are bounded below at 0 — a negative width is
+ *  meaningless (and for the Gaussian/Lorentzian the sign is unidentifiable,
+ *  the formula depending on the square). */
+export const CLASSIC_MODELS: NonlinearModel[] = [
+  "gaussian",
+  "boltzmann-sigmoid",
+  "lorentzian",
+  "sine-wave",
+  // 1.8 classic-curves completion (B6): the rest of Prism's Gaussian and
+  // Sine waves families — same "port" fits, same result shape.
+  "sum-of-two-gaussians",
+  "lognormal",
+  "cumulative-gaussian-percent",
+  "cumulative-gaussian-fraction",
+  "cumulative-gaussian-counts",
+  "sum-of-two-lorentzians",
+  "standard-sine-wave",
+  "damped-sine-wave",
+  "sinc",
+];
+
+/** A derived quantity, as R expressions of the fit (`cf`, its coefficients;
+ *  `pci(p)`, a coefficient's 95% CI; `V`, their covariance; `q`, the t
+ *  critical value). `low`/`high` omitted: the quantity has no CI. */
+export interface Derived {
+  label: string;
+  expr: string;
+  low?: string;
+  high?: string;
+}
+
+/** A derived quantity's value, with its 95% CI when the spec defines one. */
+export interface DerivedRow extends StatRow {
+  low?: number | null;
+  high?: number | null;
+  sources?: string[];
+  unstableSources?: string[];
+}
+
+/** Seq 388: the fitted parameters a derived quantity's R expressions name
+ *  (`cf[["LogEC50"]]`, `pci("K")`, `V["Top","Bottom"]`, `b[["K"]]` in a
+ *  delta-method `dl(...)`) — in the spec's term order. Fixed parameters
+ *  never appear: the effective spec substitutes them out of the
+ *  expressions before the fit. */
+export function derivedSources(d: Derived, terms: string[]): string[] {
+  const names = new Set<string>();
+  const hay = [d.expr, d.low ?? "", d.high ?? ""].join(" ");
+  for (const m of hay.matchAll(/(?:cf|b)\[\["([^"]+)"\]\]|pci\("([^"]+)"\)|V\["([^"]+)"/g))
+    names.add(m[1] ?? m[2] ?? m[3]!);
+  for (const m of hay.matchAll(/V\["[^"]+","([^"]+)"\]/g)) names.add(m[1]!);
+  return terms.filter((t) => names.has(t));
+}
+
+/** 10 to a log coefficient, its CI 10 to the coefficient's. */
+const tenTo = (label: string, p: string): Derived => ({
+  label,
+  expr: `10^cf[["${p}"]]`,
+  low: `10^pci("${p}")[1]`,
+  high: `10^pci("${p}")[2]`,
+});
+/** `a` − `b`, its CI from both and their covariance. */
+const difference = (a: string, b: string, label = "Span"): Derived => {
+  const se = `sqrt(V["${a}","${a}"]+V["${b}","${b}"]-2*V["${a}","${b}"])`;
+  const value = `cf[["${a}"]]-cf[["${b}"]]`;
+  return { label, expr: value, low: `${value}-q*${se}`, high: `${value}+q*${se}` };
+};
+/** `a` + `b`, its CI from both and their covariance. */
+const sumOf = (a: string, b: string, label = "Span"): Derived => {
+  const se = `sqrt(V["${a}","${a}"]+V["${b}","${b}"]+2*V["${a}","${b}"])`;
+  const value = `cf[["${a}"]]+cf[["${b}"]]`;
+  return { label, expr: value, low: `${value}-q*${se}`, high: `${value}+q*${se}` };
+};
+const span = difference("Top", "Bottom");
+/** Span for a normalized curve: Bottom=0, Top=100 by construction, so the
+ *  span is the constant 100 (a derived row with no CI, like "X center"). */
+const span100: Derived = { label: "Span", expr: "100" };
+/** Absolute IC50: the X where the 4PL reads 50 in absolute units (not 50%
+ *  of the span) — valid only when Top > 50 > Bottom, else NA. The logx
+ *  form solves 10^((LogEC50−X)·H) = (Top−50)/(50−Bottom) and reports the
+ *  concentration (10^X), like the EC50 derived; the x form solves
+ *  (EC50/X)^H = (Top−50)/(50−Bottom). */
+const absoluteIC50Logx: Derived = {
+  label: "Absolute IC50",
+  expr: `ifelse(cf[["Top"]]>50 & 50>cf[["Bottom"]],10^(cf[["LogEC50"]]-log10((cf[["Top"]]-50)/(50-cf[["Bottom"]]))/cf[["HillSlope"]]),NA_real_)`,
+};
+const absoluteIC50X: Derived = {
+  label: "Absolute IC50",
+  expr: `ifelse(cf[["Top"]]>50 & 50>cf[["Bottom"]],cf[["EC50"]]*((50-cf[["Bottom"]])/(cf[["Top"]]-50))^(1/cf[["HillSlope"]]),NA_real_)`,
+};
+/** Ki from a log midpoint: Ki = 10^LogIC50 / D, where D = 1 + [L]/Kd is a
+ *  constant the wizard supplies — so log Ki's SE is logIC50's SE, and the
+ *  Ki CI is 10^ the logIC50 CI, over D. (Cheng–Prusoff; plan 28.) */
+const kiFromLog = (label: string, p: string, d: number): Derived => ({
+  label,
+  expr: `10^cf[["${p}"]]/${d}`,
+  low: `10^pci("${p}")[1]/${d}`,
+  high: `10^pci("${p}")[2]/${d}`,
+});
+/** Ki from a linear IC50: Ki = IC50 / D, its CI the IC50 CI over D. */
+const kiFromLinear = (label: string, p: string, d: number): Derived => ({
+  label,
+  expr: `cf[["${p}"]]/${d}`,
+  low: `pci("${p}")[1]/${d}`,
+  high: `pci("${p}")[2]/${d}`,
+});
+/** A dose-response curve's ECF (F in %): where it has risen F % of the way from Bottom to
+ *  Top (an inhibitor's ICF: F % inhibition), from its log midpoint, Hill slope and asymmetry
+ *  (`dl`: its 95% CI by the delta method, the fit's covariance carried to it; at the fit,
+ *  what refitting with log ECF as a parameter gives). On the log scale, then raised. */
+export function ecAnything(model: NonlinearModel, f: number, ligandConcentration?: number): Derived {
+  // A two-site competition curve has two midpoints, so ECx has no single
+  // closed form — the old code indexed LogEC50/EC50 + HillSlope, none of
+  // which a two-site fit has, and R died with "subscript out of bounds"
+  // (Round 2 Issue 39). The runner refuses ecx on two-site models
+  // before calling this; the throw is the backstop for direct callers.
+  if (model === "two-site-competition-logx" || model === "two-site-competition-x")
+    throw new Error(
+      "ECx is not defined for a two-site competition curve — it has two midpoints (LogIC50Hi/LogIC50Lo, or IC50Hi/IC50Lo), so there is no single X at F% response.",
+    );
+  // A homologous competition curve is single-site in shape (fixed slope
+  // −1 in log units): Y = Bmax·L/(L + 10^X + Kd) + Bottom, so the X at
+  // F% displaced is log10(L + Kd) + log10(F/(100 − F)) — the cold
+  // concentration displacing F% is (L + Kd)·F/(100 − F), not
+  // (L + Kd)·(100 − F)/F, which is IC(100 − F) (Round 2 Issue 85). [L]
+  // is the fit's ligand concentration (a literal when the runner passed
+  // it, else the R variable L the homologous fit defines).
+  if (model === "homologous-competition-logx") {
+    const l =
+      ligandConcentration != null && Number.isFinite(ligandConcentration) ? String(ligandConcentration) : "L";
+    const at = `log10(${l}+10^b[["LogKd"]])+log10(${f}/(100-${f}))`;
+    const d = `dl(function(b)${at})`;
+    return {
+      label: `IC${f}`,
+      expr: `10^(${d}[1])`,
+      low: `10^(${d}[2])`,
+      high: `10^(${d}[3])`,
+    };
+  }
+  const logX = model.endsWith("-logx");
+  const [log, raise] = logX ? ["log10", (e: string) => `10^(${e})`] : ["log", (e: string) => `exp(${e})`];
+  // 1.8: an inhibitor's midpoint is LogIC50 on log X but IC50 on raw X —
+  // the old code read LogIC50/EC50 for every inhibitor-x model, which no
+  // existing model hit (there was no inhibitor-x model); the normalized
+  // and 3PL X models below do.
+  const mid = model.startsWith("inhibitor") ? (logX ? "LogIC50" : "IC50") : logX ? "LogEC50" : "EC50";
+  const at = logX ? `b[["${mid}"]]` : `log(b[["${mid}"]])`;
+  const hill = model.includes("3pl") ? "1" : `b[["HillSlope"]]`;
+  // Its shift from the midpoint: log(F / (100 − F)) / Hill slope; a 5PL's asymmetry moves it.
+  const shift = model.startsWith("asymmetric")
+    ? `(${log}(2^(1/b[["S"]])-1)-${log}(${f / 100}^(-1/b[["S"]])-1))/${hill}`
+    : `${log}(${f}/${100 - f})/${hill}`;
+  const d = `dl(function(b)${at}+${shift})`;
+  return {
+    label: `${model.startsWith("inhibitor") ? "IC" : "EC"}${f}`,
+    expr: raise(`${d}[1]`),
+    low: raise(`${d}[2]`),
+    high: raise(`${d}[3]`),
+  };
+}
+
+/** `c` / K (a half-life, a doubling time, tau), its CI `c` over K's: none when K's
+ *  includes 0, the time then unbounded. The value is null when the fitted K ≤ 0. */
+const overK = (label: string, c: string, k = "K"): Derived => {
+  const ends = `sort(${c}/pci("${k}"))`;
+  return {
+    label,
+    expr: `ifelse(cf[["${k}"]]>0,${c}/cf[["${k}"]],NA_real_)`,
+    low: `if(prod(pci("${k}"))>0)${ends}[1] else NA`,
+    high: `if(prod(pci("${k}"))>0)${ends}[2] else NA`,
+  };
+};
+/** `f` × a coefficient (a FWHM from a width), its CI `f` × the
+ *  coefficient's — the factor is positive, so the interval keeps its
+ *  order. Null when the fitted coefficient ≤ 0. */
+const scaled = (label: string, f: string, p: string): Derived => ({
+  label,
+  expr: `ifelse(cf[["${p}"]]>0,${f}*cf[["${p}"]],NA_real_)`,
+  low: `ifelse(cf[["${p}"]]>0,${f}*pci("${p}")[1],NA_real_)`,
+  high: `ifelse(cf[["${p}"]]>0,${f}*pci("${p}")[2],NA_real_)`,
+});
+
+/** Logistic growth's inflection point (Prism 11, seq 166): the X where the
+ *  curve is steepest, Y = YM/2 — Prism's transform, Inflection Point =
+ *  (1/K)·ln((YM−Y0)/Y0). Its 95% CI is the delta method (`dl`, like
+ *  EC-anything): the value itself is the plain expression, the bounds the
+ *  delta-method interval. Null when K ≤ 0, Y0 ≤ 0, or YM ≤ Y0 — the
+ *  inflection is undefined there (and Prism's guide shorthand "1/K" is
+ *  only the special case (YM−Y0)/Y0 = e). */
+const inflectionPoint = (): Derived => {
+  const f = (b: string) =>
+    `ifelse(${b}[["K"]]>0 & ${b}[["YM"]]>${b}[["Y0"]] & ${b}[["Y0"]]>0,` +
+    `log((${b}[["YM"]]-${b}[["Y0"]])/${b}[["Y0"]])/${b}[["K"]],NA_real_)`;
+  const d = `dl(function(b)${f("b")})`;
+  return { label: "Inflection point", expr: f("cf"), low: `${d}[2]`, high: `${d}[3]` };
+};
+
+/** R that assigns `m<-lm(...)` or `m<-nls(...,start=...)`; `x`/`y` are in scope. */
+export interface ModelSpec {
+  /** Which R fitter to use — lm() (linear in params) or nls() (nonlinear). */
+  kind: "lm" | "nls";
+  /** R that assigns `m<-lm(...)` or `m<-nls(...,start=...)`; `x`/`y` are in scope. */
+  fit: string;
+  /** Coefficient display names, in the order lm/nls reports them (positional extraction). */
+  terms: string[];
+  /** Detect data and constraints that cannot determine the fitted parameters. */
+  fitProblem?: (xs: number[], ys: number[], options: FitOptions) => string | undefined;
+  /** Derived quantities computed from the fit's named coefficients (`cf[["Name"]]`). */
+  derived?: Derived[];
+  /** Log-X curves fit the points with X > 0 only (log(0) is undefined). */
+  positiveX?: boolean;
+  /** Raw-concentration ratio curves (4PL/5PL X, hyperbola, two-site X, enzyme
+   *  kinetics): defined at X = 0 — the vehicle point is the Bottom anchor, so
+   *  it stays in the fit — but not at X < 0 (a fractional power of a negative
+   *  is NaN in R). The enzyme models share the "defined at 0" half and set
+   *  this flag (R3-10: without it the interpolation grid extended below zero,
+   *  where allosteric-sigmoidal is NaN and Michaelis-Menten has its pole);
+   *  their negative-X error still lives in prepareFit. */
+  nonNegativeX?: boolean;
+  /** Log-Y curves (1.8, B6 §Lines #6–7, §Growth #2): log(Y) is undefined
+   *  at Y ≤ 0, so the fit drops those points (prepareFit, like the X
+   *  flags) — and the fit is on the log scale, so interpolation is
+   *  refused (the runner's lm predict() would return log-scale values). */
+  positiveY?: boolean;
+  /** True when the response is fitted on the log scale (log(Y) ~ …):
+   *  the curve on the raw scale is exp() of the lm fit, so the lm
+   *  predict() path (interpolation band inversion) must not run. */
+  logY?: boolean;
+  /** nls models only: R defining `g<-function(xv,p)` — the curve evaluated at
+   *  X `xv` with parameter vector `p` (named, as `coef(m)` reports them).
+   *  Used for the confidence band (delta method) and inverse prediction. */
+  curveFn?: string;
+  /** Coefficient names of the curve's lower/upper asymptotes (4PL only) —
+   *  an unknown within the fit's residual scale of one is outside range. */
+  asymptotes?: [string, string];
+  /** nls models only: alternate `m<-nls(...)` assignments to retry, IN
+   *  ORDER, when the primary fit fails. `fitModelSpec` tries each in turn
+   *  and reports which one converged (`retryMethod`). The 4PLs chain the
+   *  port optimizer first (prism-format parity: it fixes the Gauss-Newton
+   *  stalls) and the relaxed tolerance second (Linux 4PL fix: the
+   *  textbook dose data converges only that way — port fails it with
+   *  "singular convergence (7)"). Order matters: the first success wins.
+   *  Substrate inhibition retries once with its Ki start (plan 09).
+   *  The final sigmoid starts compete by residual sum of squares. */
+  retryFits?: { fit: string; method: string; compareResiduals?: true }[];
+  /** A dose-response curve's formula (its right side) and midpoint, which
+   *  comparing two curves shares (upstream 1.0.7). */
+  dose?: { expr: string; midpoint: string };
+  /** True when the model cannot be fitted without the radioligand
+   *  concentration [L] (plan 28: homologous competition — [L] is a constant
+   *  of its equation). The runner refuses before calling R when it is
+   *  missing; other models take [L]/Kd only for the optional Fit-Ki
+   *  derived rows (see modelSpec's opts). */
+  needsRadioligand?: boolean;
+}
+
+// The 4PL's starting slope takes the curve's own sign, so a falling curve keeps Bottom under Top.
+const SIGN = "if(isTRUE(cor(x,y)<0))-1 else 1";
+const FOUR_LOG = "Bottom+(Top-Bottom)/(1+10^((LogEC50-x)*HillSlope))";
+// Raw-concentration 4PL, guarded at X = 0 (prism-format-work (g)): the
+// vehicle point stays in the fit, but (EC50/x) is Inf/NaN at x = 0
+// whenever a trial step takes EC50 ≤ 0 with a fractional HillSlope — R's
+// nls then dies with "Missing value or an infinity produced when
+// evaluating the model" on datasets Prism fits (39 such failures in the
+// corpus sweep). The guard is sign-aware: a rising curve (HillSlope > 0)
+// tends to Bottom as X → 0+, a falling one (HillSlope < 0) to Top —
+// forcing Bottom unconditionally injects a full-span residual jump at
+// X = 0 on falling curves and biases the fit (Round 2 Issue 36). ifelse
+// evaluates both branches, but a NaN in the unselected branch is
+// discarded — the plateau-decay model already relies on this. The guard
+// is arithmetic, not ifelse(HillSlope<0,Top,Bottom): ifelse returns the
+// length of its test, so a shared/fixed (length-1) HillSlope truncates
+// unshared Top[g]/Bottom[g] to length 1 in global fits and every group
+// past the first takes Series 1's plateau at X = 0 (Round 2 Issue 86);
+// Bottom+(Top-Bottom)*ifelse(HillSlope<0,1,0) keeps length(g).
+const FOUR_X = "ifelse(x==0,(Bottom+(Top-Bottom)*ifelse(HillSlope<0,1,0)),Bottom+(Top-Bottom)/(1+(EC50/x)^HillSlope))";
+export const CONCENTRATION_RETRY_FLOOR = "max(.Machine$double.xmin,min(x[x>0])*1e-6)";
+
+function onePhaseDecayProblem(xs: number[], ys: number[], options: FitOptions): string | undefined {
+  if (!xs.length || Object.hasOwn(options.fixed ?? {}, "K")) return undefined;
+  const plateau = options.fixed?.Plateau;
+  if (plateau === undefined) return undefined;
+  const initial = options.fixed?.Y0;
+  if (initial === plateau) return "The fixed initial response equals the plateau, so the curve has no decay rate to estimate.";
+  const firstX = xs.reduce((min, x) => Math.min(min, x), Infinity);
+  if ((initial !== undefined && firstX > 0) || options.bounds?.Y0) return undefined;
+  if (ys.every((y) => y === plateau)) return "All responses equal the fixed plateau, so the decay rate is undefined.";
+  if ((options.fitMethod ?? "least-squares") !== "least-squares" || Number.isFinite(options.bounds?.K?.[1])) return undefined;
+  if (!xs.some((x) => x > firstX)) return "All X values are equal, so the decay rate cannot be estimated.";
+  if (xs.some((x, i) => x > firstX && ys[i] !== plateau)) return undefined;
+  const firstSignal = ys.reduce((sum, y, i) => xs[i] === firstX ? sum + (y - plateau) * (options.weights?.[i] ?? 1) : sum, 0);
+  if (firstSignal === 0) return "The responses at the earliest X average to the fixed plateau, so the decay rate is undefined.";
+  return "No finite decay rate minimizes the error. The response differs from the plateau only at the earliest X value.";
+}
+
+function sigmoidDesignProblem(xs: number[], options: FitOptions, raw: boolean): string | undefined {
+  const midpoint = raw ? "EC50" : "LogEC50";
+  const fixed = options.fixed ?? {};
+  const free = ["Bottom", "Top", midpoint, "HillSlope"].filter((term) => !Object.hasOwn(fixed, term));
+  if (!free.length) return undefined;
+  const fixedPlateaus = fixed.Bottom !== undefined && fixed.Top !== undefined;
+  if (fixedPlateaus && fixed.Bottom === fixed.Top)
+    return "The fixed plateaus are equal, so the responses cannot determine a midpoint or a slope.";
+  if (fixed.HillSlope === 0 && free.includes(midpoint))
+    return "The fixed Hill slope is zero, so the responses cannot determine a midpoint.";
+  // With a zero Hill slope the curve is the constant (Bottom+Top)/2, so
+  // with the midpoint fixed the two plateaus are not separately
+  // identifiable — only their mean is. (A free midpoint is already
+  // reported above, so this fires only when the midpoint is fixed.)
+  if (fixed.HillSlope === 0 && free.includes("Bottom") && free.includes("Top"))
+    return "The fixed Hill slope is zero, so the curve is constant — the two plateaus cannot be determined separately.";
+  // Replicates at the same X contribute the same row direction to the
+  // model Jacobian. With fixed plateaus, X = 0 has no free dimension.
+  const positiveOnly = raw && fixedPlateaus;
+  const count = new Set(positiveOnly ? xs.filter((x) => x > 0) : xs).size;
+  if (count >= free.length) return undefined;
+  const label = positiveOnly ? "positive X" : "X";
+  const parameters = free.length === 1 ? "parameter" : "parameters";
+  return `This sigmoid fit needs at least ${free.length} distinct ${label} ${free.length === 1 ? "value" : "values"} to estimate ${free.length} ${parameters}. The fitted data have ${count}.`;
+}
+
+/** Try several midpoint starts only after the historical 4PL attempts fail.
+ *  Evaluate the equivalent curve with plogis to avoid overflowing powers. */
+function sigmoidRetries(raw: boolean): NonNullable<ModelSpec["retryFits"]> {
+  const expr = raw
+    ? "ifelse(x==0,ifelse(HillSlope<0,Top,Bottom),Bottom+(Top-Bottom)*plogis(HillSlope*(log(x)-log(EC50))))"
+    : "Bottom+(Top-Bottom)*plogis(log(10)*HillSlope*(x-LogEC50))";
+  const scale = raw ? "log(x[x>0])" : "x";
+  const response = raw ? "y[x>0]" : "y";
+  const centers = [
+    `(${scale})[which.min(abs(${response}-(min(y)+max(y))/2))]`,
+    ...[0.25, 0.5, 0.75].map((p) => `quantile(${scale},${p},names=FALSE)`),
+  ];
+  const sign = "if(y[which.max(x)]>=y[which.min(x)])1 else -1";
+  const lower = raw ? `,lower=c(-Inf,-Inf,${CONCENTRATION_RETRY_FLOOR},-Inf)` : "";
+  return [`(${sign})`, `-(${sign})`].flatMap((hill) =>
+    centers.map((center) => ({
+      fit: `m<-nls(y~${expr},start=list(Bottom=min(y),Top=max(y),${raw ? `EC50=exp(${center})` : `LogEC50=${center}`},HillSlope=${hill}),algorithm="port"${lower},control=nls.control(maxiter=300))`,
+      method: "alternate sigmoid starts",
+      compareResiduals: true,
+    })),
+  );
+}
+
+const nls200 = (expr: string, start: string) => `nls(y~${expr},start=${start},control=nls.control(maxiter=200))`;
+/** The 4PL retry (Linux 4PL fix): the same nls call with a relaxed
+ *  convergence tolerance. On near-perfect sigmoids the default tol=1e-5
+ *  Gauss-Newton reaches the optimum, then stalls — the residual sum of
+ *  squares is flat while the relative offset oscillates, step-halving
+ *  bottoms out, and nls errors "step factor reduced below 'minFactor'".
+ *  tol=1e-3 converges at the same optimum (verified in R and scipy). */
+const nls200Tol = (expr: string, start: string) =>
+  `nls(y~${expr},start=${start},control=nls.control(maxiter=200,tol=1e-3))`;
+/** The 4PL gate fix (analytic-gradient retry): R's nls differentiates by
+ *  forward differences (numericDeriv) with step delta = |theta| *
+ *  sqrt(.Machine$double.eps). When a fitted parameter's value is within
+ *  ~1e-8 of zero — LogEC50/LogIC50 = 0 exactly on the classic-curves 4PL
+ *  fixtures (EC50/IC50 = 1) — delta collapses to ~1e-17, so
+ *  f(theta+delta) == f(theta) in floating point and the gradient column
+ *  comes out exactly zero: the first Gauss-Newton step lands on a singular
+ *  gradient ("singular gradient"), and the port + relaxed-tolerance retries
+ *  die the same way (they share the numeric gradient). deriv() supplies the
+ *  exact analytic gradient instead, so the fit converges — but only with
+ *  the relaxed tolerance: on noiseless data the relative-offset convergence
+ *  test stalls at ~4e-05 (above tol = 1e-5), so this rung carries tol = 1e-3
+ *  (verified in R: deriv + tol = 1e-3 converges to the generating values;
+ *  deriv + default tol stalls at minFactor). Appended after the port/tol
+ *  rungs, so it only runs when they all fail and never moves a passing fit.
+ *  `theta` lists the start parameters, in start order, as R strings. */
+const nlsDerivTol = (expr: string, start: string, theta: string, scaleOffset = 0) =>
+  `m<-nls(y~eval(deriv(~${expr},${theta})),start=${start},control=nls.control(maxiter=200,tol=1e-3,scaleOffset=${scaleOffset}))`;
+
+/** Seq 200: the nls convergence controls (Prism's Method tab) — maxiter +
+ *  tol, as R's nls.control() takes them. The specs hardcode maxiter 200 and
+ *  (on the relaxed-tolerance rungs) tol 1e-3; a user-chosen control rewrites
+ *  those (see withNlsControl). R's default tol is 1e-5, so a medium
+ *  convergence run emits no tol at all and keeps byte-identical R. */
+export interface NlsControl {
+  maxiter: number;
+  tol: number;
+}
+/** The tol each convergence level maps to (see NONLINEAR_CONVERGENCES in
+ *  types.ts): quick loosens R's default, strict tightens it. */
+export const NLS_CONTROL_TOL: Record<NonlinearConvergence, number> = { quick: 1e-3, medium: 1e-5, strict: 1e-8 };
+
+/** Rewrite a spec's nls.control calls for a user-chosen control (seq 200).
+ *  The maxiter is replaced everywhere, and tol is set on the rungs that
+ *  carry none — while the deliberate 1e-3 escape hatch keeps its
+ *  tolerance. Fits with no control at all (the plan-08/09 exponential and
+ *  classic port fits, which run on R's default maxiter 50) gain one, so
+ *  the cap applies to them too. A spec built without a control is returned
+ *  unchanged, so default runs keep byte-identical R and pinned numbers. */
+export function withNlsControl(spec: ModelSpec, control: NlsControl): ModelSpec {
+  const tolPart = control.tol !== 1e-5 ? `,tol=${control.tol}` : "";
+  const rewrite = (fit: string): string =>
+    fit
+      .replaceAll("nls.control(maxiter=200,tol=1e-3", `nls.control(maxiter=${control.maxiter},tol=1e-3`)
+      .replaceAll(/nls\.control\(maxiter=(?:200|300)\)/g, `nls.control(maxiter=${control.maxiter}${tolPart})`)
+      .replaceAll(
+        'algorithm="port")',
+        `algorithm="port",control=nls.control(maxiter=${control.maxiter}${tolPart}))`,
+      );
+  return {
+    ...spec,
+    fit: rewrite(spec.fit),
+    ...(spec.retryFits ? { retryFits: spec.retryFits.map((r) => ({ ...r, fit: rewrite(r.fit) })) } : {}),
+  };
+}
+
+/** The start list of a spec's primary fit, as R code (seq 200, "don't
+ *  fit"): the `start=` argument of the `nls(...)` call — `list(...)`,
+ *  `c(...)` (the 5PLs, whose starts are the 4PL fit's coefficients) or
+ *  `local({...})` (the growth models). lm specs have no start list and
+ *  return null. The parse reuses matchParen, like transformNlsCall. */
+export function startExpressionOf(spec: ModelSpec): string | null {
+  const call = spec.fit;
+  const yAt = call.indexOf("y~");
+  const startAt = yAt < 0 ? -1 : call.indexOf(",start=", yAt);
+  if (startAt < 0) return null;
+  const rest = call.slice(startAt + 7);
+  if (!rest.startsWith("list(") && !rest.startsWith("c(") && !rest.startsWith("local(")) return null;
+  const closeAt = matchParen(rest, rest.indexOf("("));
+  if (closeAt < 0) return null;
+  return rest.slice(0, closeAt + 1);
+}
+
+/** The polynomial models (seq 201): the only models `centered` applies to. */
+export const POLYNOMIAL_MODELS = ["quadratic", "cubic", "quartic", "quintic", "sextic"] as const;
+export const isPolynomialModel = (m: NonlinearModel): boolean =>
+  (POLYNOMIAL_MODELS as readonly string[]).includes(m);
+
+/** A polynomial fit of the given degree (Plan 29: base R lm, powers of X).
+ *  Centered (seq 201) subtracts the mean of X first (`xm<-mean(x)`), so
+ *  the terms are powers of (X − mean X): B0 is the fitted Y at the mean X
+ *  and the higher terms are far less collinear. The fitted values and R²
+ *  are unchanged — only the coefficients move. The uncentered strings are
+ *  the historical ones, byte for byte. */
+function polynomialSpec(degree: number, centered = false): ModelSpec {
+  const terms = Array.from({ length: degree + 1 }, (_, i) => `B${i}`);
+  const powers = Array.from({ length: degree - 1 }, (_, i) => i + 2);
+  if (!centered)
+    return { kind: "lm", fit: `m<-lm(y~x${powers.map((k) => `+I(x^${k})`).join("")})`, terms };
+  // `xm` stays in scope for predict() on newdata — never I(x-mean(x))
+  // inline, whose mean of a single new X is itself. The two statements
+  // survive the retry ladder because retryChain braces each fit (a bare
+  // `;` inside expression(...) is a parse error).
+  return {
+    kind: "lm",
+    fit: `xm<-mean(x);m<-lm(y~I(x-xm)${powers.map((k) => `+I((x-xm)^${k})`).join("")})`,
+    terms,
+  };
+}
+
+export function modelSpec(
+  model: NonlinearModel,
+  opts?: {
+    /** Cheng–Prusoff divisor D = 1 + [L]/Kd (plan 28): when supplied, the
+     *  competition models gain Ki derived rows (Ki = IC50 / D). */
+    kiDivisor?: number;
+    /** Radioligand concentration [L] (plan 28, homologous only): embedded
+     *  as an R literal in its fit / curve / derived expressions, so every
+     *  path that uses the spec (single fit, comparison, interpolation)
+     *  sees the same constant. Absent, the expressions use the R variable
+     *  `L` instead — the runner must then define it (it always supplies
+     *  opts, after validating [L] > 0). */
+    ligandConcentration?: number;
+    /** User-defined equation (v2 item 23, model "user-defined" only): the equation as
+     *  the user typed it, and each named parameter's starting value. Both are
+     *  required — without them the spec cannot be built. */
+    customEquation?: string;
+    customParameters?: Record<string, number>;
+    /** Center the polynomial (seq 201): fit powers of (X − mean X) instead
+     *  of powers of X. Polynomials only — the runner refuses it elsewhere. */
+    centered?: boolean;
+  },
+): ModelSpec {
+  // v2 item 23: the spec comes from the user's equation, not a curated case.
+  if (model === "user-defined") {
+    if (opts?.customEquation === undefined || opts?.customParameters === undefined)
+      throw new Error(
+        "A user-defined equation needs its equation and every parameter's starting value — enter both before fitting.",
+      );
+    return userDefinedSpec(opts.customEquation, opts.customParameters);
+  }
+  switch (model) {
+    case "line":
+      return { kind: "lm", fit: "m<-lm(y~x)", terms: ["Intercept", "Slope"] };
+    case "line-through-origin":
+      // B6 §Lines #3: Y = Slope·X, no intercept — lm without one.
+      return { kind: "lm", fit: "m<-lm(y~x-1)", terms: ["Slope"] };
+    case "horizontal-line":
+      // B6 §Lines #4: Y = Mean — lm on the intercept alone.
+      return { kind: "lm", fit: "m<-lm(y~1)", terms: ["Mean"] };
+    case "semilog-y-log":
+      // B6 §Lines #6: log(Y) = Intercept + Slope·X — the log-Y twin of
+      // semilog-line (which logs X, not Y). Y ≤ 0 points are dropped.
+      return { kind: "lm", fit: "m<-lm(log(y)~x)", terms: ["Intercept", "Slope"], positiveY: true, logY: true };
+    case "log-log-line":
+      // B6 §Lines #7: log(Y) = Intercept + Slope·log(X) — a power law
+      // Y = exp(Intercept)·X^Slope on the raw scale.
+      return {
+        kind: "lm",
+        fit: "m<-lm(log(y)~log(x))",
+        terms: ["Intercept", "Slope"],
+        positiveX: true,
+        positiveY: true,
+        logY: true,
+      };
+    case "exponential-growth-log":
+      // B6 §Growth #2: "Exponential growth with log(population)" — the
+      // same log(Y) ~ X fit as semilog-y-log, a separate entry because
+      // Prism lists it under Growth curves, not Lines (the
+      // Michaelis-Menten/hyperbola precedent: one equation, two names).
+      return { kind: "lm", fit: "m<-lm(log(y)~x)", terms: ["Intercept", "Slope"], positiveY: true, logY: true };
+    case "quadratic":
+      return polynomialSpec(2, opts?.centered);
+    case "cubic":
+      return polynomialSpec(3, opts?.centered);
+    case "quartic":
+      // Plan 29: 4th order polynomial — base R lm, the exact pattern of
+      // the quadratic/cubic entries.
+      return polynomialSpec(4, opts?.centered);
+    case "quintic":
+      // Plan 29: 5th order polynomial — same pattern, one degree higher.
+      // (Gate fix: this used to hardcode the uncentered fit and ignore
+      // opts.centered, so a centered quintic reported the raw intercept
+      // as B0 — route through polynomialSpec like quadratic..quartic.)
+      return polynomialSpec(5, opts?.centered);
+    case "sextic":
+      // B6 §Polynomial #11: 6th order polynomial — one degree higher
+      // again, same lm pattern (and the same centered routing as the
+      // quintic — the hardcoded uncentered fit reported B0 = 2, the raw
+      // intercept, for a centered sextic whose B0 is 39.73).
+      return polynomialSpec(6, opts?.centered);
+    case "centered-first":
+    case "centered-second":
+    case "centered-third":
+    case "centered-fourth":
+    case "centered-fifth":
+    case "centered-sixth": {
+      // B6 §Polynomial #2,4,6,8,10,12: the centered polynomials — same
+      // curve as the uncentered same degree, but fitted on X − mean(X),
+      // so B0 is Y at the X mean (not at X = 0) and the coefficients are
+      // far less collinear. `xc` is assigned in the fit string, then the
+      // lm formula reads it from the formula environment — never
+      // `I(x-mean(x))` directly, which would break predict() on newdata
+      // (the mean of a single new X is itself). The X center is a derived
+      // value, reported as a coefficient row like the segmental X0.
+      const degree =
+        model === "centered-first"
+          ? 1
+          : model === "centered-second"
+            ? 2
+            : model === "centered-third"
+              ? 3
+              : model === "centered-fourth"
+                ? 4
+                : model === "centered-fifth"
+                  ? 5
+                  : 6;
+      const powers = Array.from({ length: degree }, (_, i) =>
+        i === 0 ? "I(x-xc)" : `I((x-xc)^${i + 1})`,
+      ).join("+");
+      return {
+        kind: "lm",
+        fit: `xc<-mean(x);m<-lm(y~${powers})`,
+        terms: Array.from({ length: degree + 1 }, (_, i) => `B${i}`),
+        derived: [{ label: "X center", expr: "xc" }],
+      };
+    }
+    case "segmental-linear":
+      // Plan 29: continuous two-segment line (hinge), Y = B0 + B1·X +
+      // B2·max(X − X0, 0): slope B1 below the breakpoint X0, B1+B2 above.
+      // DEVIATION from the plan: the plan fits this with nls() from
+      // B2 = 0, X0 = median(X) starts — that does not converge. At B2 = 0
+      // the X0 gradient is zero ("singular gradient matrix at initial
+      // parameter estimates"), and from a slope-difference B2 start (or
+      // algorithm="port", or "plinear") Gauss-Newton stalls on the flat
+      // RSS surface ("step factor reduced below 'minFactor'" / "false
+      // convergence") — verified in R on the reference data from every
+      // start (x0 = 2, 3.5, 5, 6; B2 = 0, 0.09, ±0.5). The model is
+      // linear given X0, so X0 is fitted by profiling instead: optimize()
+      // (Brent, derivative-free) minimises the conditional-lm RSS over
+      // [min X, max X], and the fit is the lm at that breakpoint. X0 is
+      // therefore a derived value with no standard error (the runner
+      // reports it as a coefficient row with no SE — the fixed-parameter
+      // precedent), and a global fit is not supported for it
+      // (formulaVariables is undefined for this multi-statement fit, so
+      // runGlobalNonlinear refuses it cleanly). The slopes' CIs are
+      // positional (cf[[2]], cf[[3]]) because lm() names the hinge term
+      // "I(pmax(x - brk, 0))", not "b2". `brk` (not `x0`) names the
+      // breakpoint variable, so it cannot collide with the curve-
+      // comparison code's x0/y0/x1/y1 vectors.
+      return {
+        kind: "lm",
+        fit: "brk<-optimize(function(v)sum(residuals(lm(y~x+I(pmax(x-v,0))))^2),c(min(x),max(x)))$minimum;m<-lm(y~x+I(pmax(x-brk,0)))",
+        terms: ["B0", "B1", "B2"],
+        derived: [
+          { label: "Breakpoint (X0)", expr: "brk" },
+          {
+            label: "Slope below X0",
+            expr: "cf[[2]]",
+            low: "cf[[2]]-q*sqrt(V[2,2])",
+            high: "cf[[2]]+q*sqrt(V[2,2])",
+          },
+          {
+            label: "Slope above X0",
+            expr: "cf[[2]]+cf[[3]]",
+            low: "cf[[2]]+cf[[3]]-q*sqrt(V[2,2]+V[3,3]+2*V[2,3])",
+            high: "cf[[2]]+cf[[3]]+q*sqrt(V[2,2]+V[3,3]+2*V[2,3])",
+          },
+        ],
+      };
+    case "semilog-line":
+      // Y = intercept + slope * ln(X).
+      return {
+        kind: "lm",
+        fit: "m<-lm(y~log(x))",
+        terms: ["Intercept", "Slope"],
+        positiveX: true,
+      };
+    case "sigmoidal-4pl-logx":
+      // X is already log10(dose). EC50 = 10^LogEC50.
+      // The retries are the port optimizer first, then a relaxed tolerance
+      // (see retryFits): the primary stays Gauss-Newton, so every pinned
+      // 4PL number is untouched — only a dataset the primary cannot
+      // converge on takes a retry. Order matters: the first success wins.
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(FOUR_LOG, `list(Bottom=min(y),Top=max(y),LogEC50=median(x),HillSlope=${SIGN})`)}`,
+        // (g) parity + C4 chain: Gauss-Newton stalls ("singular gradient"
+        // / "step factor reduced below 'minFactor'") on flat,
+        // ill-determined curves Prism fits (41 such failures in the corpus
+        // sweep, all log-X) — retry with the port optimizer first, same
+        // starts, then with a relaxed tolerance (the Linux 4PL fix: the
+        // textbook dose data converges only that way — port fails it with
+        // "singular convergence (7)"). The retries only run when the
+        // primary fit fails, so passing fits never touch them and their
+        // pinned values do not move. Order matters: the first success wins.
+        retryFits: [
+          {
+            fit: `m<-nls(y~${FOUR_LOG},start=list(Bottom=min(y),Top=max(y),LogEC50=median(x),HillSlope=${SIGN}),algorithm="port",control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(FOUR_LOG, `list(Bottom=min(y),Top=max(y),LogEC50=median(x),HillSlope=${SIGN})`)}`,
+            method: "relaxed tolerance",
+          },
+          {
+            // A positive convergence offset lets nls finish when the
+            // residuals are already at floating-point precision.
+            fit: nlsDerivTol(
+              FOUR_LOG,
+              `list(Bottom=min(y),Top=max(y),LogEC50=median(x),HillSlope=${SIGN})`,
+              'c("Bottom","Top","LogEC50","HillSlope")',
+              1,
+            ),
+            method: "analytic gradient",
+          },
+          ...sigmoidRetries(false),
+        ],
+        terms: ["Bottom", "Top", "LogEC50", "HillSlope"],
+        fitProblem: (xs, _ys, opts) => sigmoidDesignProblem(xs, opts, false),
+        derived: [tenTo("EC50", "LogEC50"), span],
+        curveFn:
+          'g<-function(xv,p) p[["Bottom"]]+(p[["Top"]]-p[["Bottom"]])/(1+10^((p[["LogEC50"]]-xv)*p[["HillSlope"]]))',
+        asymptotes: ["Bottom", "Top"],
+        dose: { expr: FOUR_LOG, midpoint: "LogEC50" },
+      };
+    case "sigmoidal-4pl-x":
+      // X is the raw concentration; EC50 is fitted directly.
+      // Same port-then-relaxed retries as the logx twin, for symmetry: the
+      // raw-concentration parameterisation converges at the default
+      // tolerance on the textbook data, but a flat-asymptote dataset can
+      // stall it the same way.
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(FOUR_X, `list(Bottom=min(y),Top=max(y),EC50=median(x[x>0]),HillSlope=${SIGN})`)}`,
+        // (g) parity + C4 chain: same port-then-relaxed retries as the
+        // log-X form, for the Gauss-Newton failures that are not X = 0
+        // artefacts.
+        retryFits: [
+          {
+            fit: `m<-nls(y~${FOUR_X},start=list(Bottom=min(y),Top=max(y),EC50=median(x[x>0]),HillSlope=${SIGN}),algorithm="port",control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(FOUR_X, `list(Bottom=min(y),Top=max(y),EC50=median(x[x>0]),HillSlope=${SIGN})`)}`,
+            method: "relaxed tolerance",
+          },
+          ...sigmoidRetries(true),
+        ],
+        terms: ["Bottom", "Top", "EC50", "HillSlope"],
+        fitProblem: (xs, _ys, opts) => sigmoidDesignProblem(xs, opts, true),
+        derived: [span],
+        nonNegativeX: true,
+        curveFn:
+          'g<-function(xv,p) ifelse(xv==0,ifelse(p[["HillSlope"]]<0,p[["Top"]],p[["Bottom"]]),p[["Bottom"]]+(p[["Top"]]-p[["Bottom"]])/(1+(p[["EC50"]]/xv)^p[["HillSlope"]]))',
+        asymptotes: ["Bottom", "Top"],
+        dose: { expr: FOUR_X, midpoint: "EC50" },
+      };
+    case "agonist-3pl-logx": {
+      // The Hill slope is 1: a rising curve.
+      const expr = "Bottom+(Top-Bottom)/(1+10^(LogEC50-x))";
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(expr, "list(Bottom=min(y),Top=max(y),LogEC50=median(x))")}`,
+        terms: ["Bottom", "Top", "LogEC50"],
+        derived: [tenTo("EC50", "LogEC50"), span],
+        curveFn:
+          'g<-function(xv,p) p[["Bottom"]]+(p[["Top"]]-p[["Bottom"]])/(1+10^(p[["LogEC50"]]-xv))',
+        asymptotes: ["Bottom", "Top"],
+        dose: { expr, midpoint: "LogEC50" },
+      };
+    }
+    case "inhibitor-3pl-logx": {
+      // The Hill slope is −1: a falling curve. Prism's "One site — Fit
+      // logIC50"; with opts.kiDivisor it also reports Ki (Cheng–Prusoff).
+      const expr = "Bottom+(Top-Bottom)/(1+10^(x-LogIC50))";
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(expr, "list(Bottom=min(y),Top=max(y),LogIC50=median(x))")}`,
+        terms: ["Bottom", "Top", "LogIC50"],
+        derived: [
+          tenTo("IC50", "LogIC50"),
+          ...(opts?.kiDivisor != null ? [kiFromLog("Ki", "LogIC50", opts.kiDivisor)] : []),
+          span,
+        ],
+        curveFn:
+          'g<-function(xv,p) p[["Bottom"]]+(p[["Top"]]-p[["Bottom"]])/(1+10^(xv-p[["LogIC50"]]))',
+        asymptotes: ["Bottom", "Top"],
+        dose: { expr, midpoint: "LogIC50" },
+      };
+    }
+    case "agonist-3pl-x": {
+      // B6 Stim #5: [Agonist] vs. response (three parameters) — the
+      // raw-concentration twin of agonist-3pl-logx, Hill slope 1. Same
+      // X = 0 guard as FOUR_X (the vehicle point is Bottom).
+      const expr = "ifelse(x==0,Bottom,Bottom+(Top-Bottom)/(1+EC50/x))";
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(expr, "list(Bottom=min(y),Top=max(y),EC50=median(x[x>0]))")}`,
+        // Same port-then-relaxed retries as the 4PLs: Gauss-Newton stalls
+        // ("singular gradient" / "minFactor") on near-perfect 3PL fits.
+        retryFits: [
+          {
+            fit: `m<-nls(y~${expr},start=list(Bottom=min(y),Top=max(y),EC50=median(x[x>0])),algorithm="port",control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(expr, "list(Bottom=min(y),Top=max(y),EC50=median(x[x>0]))")}`,
+            method: "relaxed tolerance",
+          },
+        ],
+        terms: ["Bottom", "Top", "EC50"],
+        derived: [span],
+        nonNegativeX: true,
+        curveFn:
+          'g<-function(xv,p) ifelse(xv==0,p[["Bottom"]],p[["Bottom"]]+(p[["Top"]]-p[["Bottom"]])/(1+p[["EC50"]]/xv))',
+        asymptotes: ["Bottom", "Top"],
+        dose: { expr, midpoint: "EC50" },
+      };
+    }
+    case "inhibitor-3pl-x": {
+      // B6 Inhib #5: [Inhibitor] vs. response (three parameters) —
+      // falling, Hill slope 1: Y=Bottom+(Top-Bottom)/(1+X/IC50). No X=0
+      // guard, unlike the agonist forms: the unguarded value at X = 0 is
+      // Top (no inhibitor, full response), which is correct, and (X/IC50)
+      // divides by no zero there. (Batch 3 wrongly guarded it to Bottom —
+      // the vehicle point then contradicted the curve, and the
+      // normalized-4PL twin's fit came back with IC50 null.)
+      const expr = "Bottom+(Top-Bottom)/(1+x/IC50)";
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(expr, "list(Bottom=min(y),Top=max(y),IC50=median(x[x>0]))")}`,
+        // Same port-then-relaxed retries as the 4PLs (see agonist-3pl-x).
+        retryFits: [
+          {
+            fit: `m<-nls(y~${expr},start=list(Bottom=min(y),Top=max(y),IC50=median(x[x>0])),algorithm="port",control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(expr, "list(Bottom=min(y),Top=max(y),IC50=median(x[x>0]))")}`,
+            method: "relaxed tolerance",
+          },
+        ],
+        terms: ["Bottom", "Top", "IC50"],
+        derived: [span],
+        nonNegativeX: true,
+        curveFn:
+          'g<-function(xv,p) p[["Bottom"]]+(p[["Top"]]-p[["Bottom"]])/(1+xv/p[["IC50"]])',
+        asymptotes: ["Bottom", "Top"],
+        dose: { expr, midpoint: "IC50" },
+      };
+    }
+    case "agonist-3pl-normalized-logx": {
+      // B6 Stim #3: log(agonist) vs. normalized response — Bottom=0,
+      // Top=100 hard-coded, so only LogEC50 is fitted.
+      const expr = "100/(1+10^(LogEC50-x))";
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(expr, "list(LogEC50=median(x))")}`,
+        // Same port-then-relaxed retries as the 4PLs: the 1-parameter
+        // normalized fits stall Gauss-Newton on noiseless data too.
+        retryFits: [
+          {
+            fit: `m<-nls(y~${expr},start=list(LogEC50=median(x)),algorithm="port",control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(expr, "list(LogEC50=median(x))")}`,
+            method: "relaxed tolerance",
+          },
+        ],
+        terms: ["LogEC50"],
+        derived: [tenTo("EC50", "LogEC50"), span100],
+        curveFn: 'g<-function(xv,p) 100/(1+10^(p[["LogEC50"]]-xv))',
+        dose: { expr, midpoint: "LogEC50" },
+      };
+    }
+    case "agonist-4pl-normalized-logx": {
+      // B6 Stim #4: ... -- Variable slope. SIGN starts the slope on the
+      // curve's own side, as for the 4PLs.
+      const expr = "100/(1+10^((LogEC50-x)*HillSlope))";
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(expr, `list(LogEC50=median(x),HillSlope=${SIGN})`)}`,
+        // Same port-then-relaxed retries as the 4PLs (see agonist-3pl-x),
+        // plus the analytic-gradient retry (the gate fix: the numeric
+        // gradient collapses when LogEC50 hits ~0, see nlsDerivTol).
+        retryFits: [
+          {
+            fit: `m<-nls(y~${expr},start=list(LogEC50=median(x),HillSlope=${SIGN}),algorithm="port",control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(expr, `list(LogEC50=median(x),HillSlope=${SIGN})`)}`,
+            method: "relaxed tolerance",
+          },
+          {
+            fit: nlsDerivTol(expr, `list(LogEC50=median(x),HillSlope=${SIGN})`, 'c("LogEC50","HillSlope")'),
+            method: "analytic gradient",
+          },
+        ],
+        terms: ["LogEC50", "HillSlope"],
+        derived: [tenTo("EC50", "LogEC50"), span100],
+        curveFn: 'g<-function(xv,p) 100/(1+10^((p[["LogEC50"]]-xv)*p[["HillSlope"]]))',
+        dose: { expr, midpoint: "LogEC50" },
+      };
+    }
+    case "agonist-3pl-normalized-x": {
+      // B6 Stim #7: [Agonist] vs. normalized response.
+      const expr = "ifelse(x==0,0,100/(1+EC50/x))";
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(expr, "list(EC50=median(x[x>0]))")}`,
+        // Same port-then-relaxed retries as the 4PLs (see agonist-3pl-x).
+        retryFits: [
+          {
+            fit: `m<-nls(y~${expr},start=list(EC50=median(x[x>0])),algorithm="port",control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(expr, "list(EC50=median(x[x>0]))")}`,
+            method: "relaxed tolerance",
+          },
+        ],
+        terms: ["EC50"],
+        derived: [span100],
+        nonNegativeX: true,
+        curveFn: 'g<-function(xv,p) ifelse(xv==0,0,100/(1+p[["EC50"]]/xv))',
+        dose: { expr, midpoint: "EC50" },
+      };
+    }
+    case "agonist-4pl-normalized-x": {
+      // B6 Stim #8: ... -- Variable slope. The X = 0 guard is
+      // sign-aware, like FOUR_X: a falling curve (HillSlope < 0) tends
+      // to 100 as X → 0+, a rising one to 0 (Round 2 Issue 36).
+      const expr = "ifelse(x==0,ifelse(HillSlope<0,100,0),100/(1+(EC50/x)^HillSlope))";
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(expr, `list(EC50=median(x[x>0]),HillSlope=${SIGN})`)}`,
+        // Same port-then-relaxed retries as the 4PLs (see agonist-3pl-x).
+        retryFits: [
+          {
+            fit: `m<-nls(y~${expr},start=list(EC50=median(x[x>0]),HillSlope=${SIGN}),algorithm="port",control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(expr, `list(EC50=median(x[x>0]),HillSlope=${SIGN})`)}`,
+            method: "relaxed tolerance",
+          },
+        ],
+        terms: ["EC50", "HillSlope"],
+        derived: [span100],
+        nonNegativeX: true,
+        curveFn:
+          'g<-function(xv,p) ifelse(xv==0,ifelse(p[["HillSlope"]]<0,100,0),100/(1+(p[["EC50"]]/xv)^p[["HillSlope"]]))',
+        dose: { expr, midpoint: "EC50" },
+      };
+    }
+    case "inhibitor-3pl-normalized-logx": {
+      // B6 Inhib #3: log(inhibitor) vs. normalized response.
+      const expr = "100/(1+10^(x-LogIC50))";
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(expr, "list(LogIC50=median(x))")}`,
+        // Same port-then-relaxed retries as the 4PLs (see agonist-3pl-x).
+        retryFits: [
+          {
+            fit: `m<-nls(y~${expr},start=list(LogIC50=median(x)),algorithm="port",control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(expr, "list(LogIC50=median(x))")}`,
+            method: "relaxed tolerance",
+          },
+        ],
+        terms: ["LogIC50"],
+        derived: [tenTo("IC50", "LogIC50"), span100],
+        curveFn: 'g<-function(xv,p) 100/(1+10^(xv-p[["LogIC50"]]))',
+        dose: { expr, midpoint: "LogIC50" },
+      };
+    }
+    case "inhibitor-4pl-normalized-logx": {
+      // B6 Inhib #4: ... -- Variable slope. The (x-LogIC50) form falls
+      // with HillSlope > 0 — SIGN would start it at −1 on falling data
+      // and flip the curve, so the start is 1 outright.
+      const expr = "100/(1+10^((x-LogIC50)*HillSlope))";
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(expr, "list(LogIC50=median(x),HillSlope=1)")}`,
+        // Same port-then-relaxed retries as the 4PLs (see agonist-3pl-x),
+        // plus the analytic-gradient retry (the gate fix: the numeric
+        // gradient collapses when LogIC50 hits ~0, see nlsDerivTol).
+        retryFits: [
+          {
+            fit: `m<-nls(y~${expr},start=list(LogIC50=median(x),HillSlope=1),algorithm="port",control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(expr, "list(LogIC50=median(x),HillSlope=1)")}`,
+            method: "relaxed tolerance",
+          },
+          {
+            fit: nlsDerivTol(expr, "list(LogIC50=median(x),HillSlope=1)", 'c("LogIC50","HillSlope")'),
+            method: "analytic gradient",
+          },
+        ],
+        terms: ["LogIC50", "HillSlope"],
+        derived: [tenTo("IC50", "LogIC50"), span100],
+        curveFn: 'g<-function(xv,p) 100/(1+10^((xv-p[["LogIC50"]])*p[["HillSlope"]]))',
+        dose: { expr, midpoint: "LogIC50" },
+      };
+    }
+    case "inhibitor-3pl-normalized-x": {
+      // B6 Inhib #7: [Inhibitor] vs. normalized response. No X=0 guard:
+      // the unguarded value at X = 0 is 100 (no inhibitor, full
+      // response) — the Batch 3 guard to 0 contradicted the vehicle
+      // point (see inhibitor-3pl-x).
+      const expr = "100/(1+x/IC50)";
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(expr, "list(IC50=median(x[x>0]))")}`,
+        // Same port-then-relaxed retries as the 4PLs (see agonist-3pl-x).
+        retryFits: [
+          {
+            fit: `m<-nls(y~${expr},start=list(IC50=median(x[x>0])),algorithm="port",control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(expr, "list(IC50=median(x[x>0]))")}`,
+            method: "relaxed tolerance",
+          },
+        ],
+        terms: ["IC50"],
+        derived: [span100],
+        nonNegativeX: true,
+        curveFn: 'g<-function(xv,p) 100/(1+xv/p[["IC50"]])',
+        dose: { expr, midpoint: "IC50" },
+      };
+    }
+    case "inhibitor-4pl-normalized-x": {
+      // B6 Inhib #8: ... -- Variable slope. The (x/IC50) form falls with
+      // HillSlope > 0, so the start is 1 outright (see the logx twin).
+      // No X=0 guard, as for inhibitor-3pl-normalized-x.
+      const expr = "100/(1+(x/IC50)^HillSlope)";
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(expr, "list(IC50=median(x[x>0]),HillSlope=1)")}`,
+        // Same port-then-relaxed retries as the 4PLs (see agonist-3pl-x).
+        retryFits: [
+          {
+            fit: `m<-nls(y~${expr},start=list(IC50=median(x[x>0]),HillSlope=1),algorithm="port",control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(expr, "list(IC50=median(x[x>0]),HillSlope=1)")}`,
+            method: "relaxed tolerance",
+          },
+        ],
+        terms: ["IC50", "HillSlope"],
+        derived: [span100],
+        nonNegativeX: true,
+        curveFn:
+          'g<-function(xv,p) 100/(1+(xv/p[["IC50"]])^p[["HillSlope"]])',
+        dose: { expr, midpoint: "IC50" },
+      };
+    }
+    case "biphasic-logx": {
+      // B6 Special logx #2: two agonist phases on log X — Y=Bottom +
+      // Span·Frac/(1+10^((LogEC50_1−X)·nH1)) + Span·(1−Frac)/(1+10^((LogEC50_2−X)·nH2)).
+      // Two midpoints, so no dose field (comparison/ECanything need one).
+      const expr =
+        "Bottom+(Top-Bottom)*Frac/(1+10^((LogEC50_1-x)*nH1))+(Top-Bottom)*(1-Frac)/(1+10^((LogEC50_2-x)*nH2))";
+      const starts = "list(Bottom=min(y),Top=max(y),LogEC50_1=median(x)-1,LogEC50_2=median(x)+1,nH1=1,nH2=1,Frac=0.5)";
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(expr, starts)}`,
+        retryFits: [
+          {
+            // Bounded port: an unbounded trial step can take EC50/nH
+            // negative, and (EC50/X)^nH on a negative base is NaN.
+            // nH > 0 keeps both phases rising; Frac stays in [0, 1].
+            fit: `m<-nls(y~${expr},start=${starts},algorithm="port",lower=c(-Inf,-Inf,-Inf,-Inf,0,0,0),upper=c(Inf,Inf,Inf,Inf,Inf,Inf,1),control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(expr, starts)}`,
+            method: "relaxed tolerance",
+          },
+        ],
+        terms: ["Bottom", "Top", "LogEC50_1", "LogEC50_2", "nH1", "nH2", "Frac"],
+        derived: [tenTo("EC50_1", "LogEC50_1"), tenTo("EC50_2", "LogEC50_2"), span],
+        curveFn:
+          'g<-function(xv,p) p[["Bottom"]]+(p[["Top"]]-p[["Bottom"]])*p[["Frac"]]/(1+10^((p[["LogEC50_1"]]-xv)*p[["nH1"]]))+(p[["Top"]]-p[["Bottom"]])*(1-p[["Frac"]])/(1+10^((p[["LogEC50_2"]]-xv)*p[["nH2"]]))',
+      };
+    }
+    case "biphasic-x": {
+      // B6 Special X #2: the raw-concentration twin — Y=Bottom +
+      // Span·Frac/(1+(EC50_1/X)^nH1) + Span·(1−Frac)/(1+(EC50_2/X)^nH2).
+      // At X = 0 each section is whole when its nH < 0 and vanishes
+      // when its nH > 0, so the guard sums the negative-slope sections
+      // (Round 2 Issue 36 — the unconditional Bottom assumed both
+      // sections rising).
+      const expr =
+        "ifelse(x==0,Bottom+(Top-Bottom)*(Frac*ifelse(nH1<0,1,0)+(1-Frac)*ifelse(nH2<0,1,0)),Bottom+(Top-Bottom)*Frac/(1+(EC50_1/x)^nH1)+(Top-Bottom)*(1-Frac)/(1+(EC50_2/x)^nH2))";
+      const starts = "list(Bottom=min(y),Top=max(y),EC50_1=median(x[x>0])/10,EC50_2=median(x[x>0])*10,nH1=1,nH2=1,Frac=0.5)";
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(expr, starts)}`,
+        retryFits: [
+          {
+            // Bounded port: EC50_1/EC50_2 and nH stay positive, Frac in
+            // [0, 1] — a negative EC50 makes (EC50/X)^nH NaN for
+            // fractional nH (see biphasic-logx).
+            fit: `m<-nls(y~${expr},start=${starts},algorithm="port",lower=c(-Inf,-Inf,0,0,0,0,0),upper=c(Inf,Inf,Inf,Inf,Inf,Inf,1),control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(expr, starts)}`,
+            method: "relaxed tolerance",
+          },
+        ],
+        terms: ["Bottom", "Top", "EC50_1", "EC50_2", "nH1", "nH2", "Frac"],
+        derived: [span],
+        nonNegativeX: true,
+        curveFn:
+          'g<-function(xv,p) ifelse(xv==0,p[["Bottom"]]+(p[["Top"]]-p[["Bottom"]])*(p[["Frac"]]*ifelse(p[["nH1"]]<0,1,0)+(1-p[["Frac"]])*ifelse(p[["nH2"]]<0,1,0)),p[["Bottom"]]+(p[["Top"]]-p[["Bottom"]])*p[["Frac"]]/(1+(p[["EC50_1"]]/xv)^p[["nH1"]])+(p[["Top"]]-p[["Bottom"]])*(1-p[["Frac"]])/(1+(p[["EC50_2"]]/xv)^p[["nH2"]]))',
+      };
+    }
+    case "bell-shaped-logx": {
+      // B6 Special logx #3: up then down — Y=Dip + Span1/(1+10^((LogEC50_1−X)·nH1))
+      // + Span2/(1+10^((X−LogEC50_2)·nH2)), Span1=Plateau1−Dip, Span2=Plateau2−Dip.
+      const expr =
+        "Dip+(Plateau1-Dip)/(1+10^((LogEC50_1-x)*nH1))+(Plateau2-Dip)/(1+10^((x-LogEC50_2)*nH2))";
+      const starts = "list(Plateau1=max(y),Plateau2=max(y),Dip=min(y),LogEC50_1=median(x)-1,LogEC50_2=median(x)+1,nH1=1,nH2=1)";
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(expr, starts)}`,
+        retryFits: [
+          {
+            // Bounded port: nH1/nH2 stay positive (see biphasic-logx).
+            fit: `m<-nls(y~${expr},start=${starts},algorithm="port",lower=c(-Inf,-Inf,-Inf,-Inf,-Inf,0,0),upper=c(Inf,Inf,Inf,Inf,Inf,Inf,Inf),control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(expr, starts)}`,
+            method: "relaxed tolerance",
+          },
+        ],
+        terms: ["Plateau1", "Plateau2", "Dip", "LogEC50_1", "LogEC50_2", "nH1", "nH2"],
+        derived: [
+          tenTo("EC50_1", "LogEC50_1"),
+          tenTo("EC50_2", "LogEC50_2"),
+          difference("Plateau1", "Dip", "Span1"),
+          difference("Plateau2", "Dip", "Span2"),
+        ],
+        curveFn:
+          'g<-function(xv,p) p[["Dip"]]+(p[["Plateau1"]]-p[["Dip"]])/(1+10^((p[["LogEC50_1"]]-xv)*p[["nH1"]]))+(p[["Plateau2"]]-p[["Dip"]])/(1+10^((xv-p[["LogEC50_2"]])*p[["nH2"]]))',
+      };
+    }
+    case "bell-shaped-x": {
+      // B6 Special X #3: the raw-concentration twin — at X = 0 the first
+      // section is whole when nH1 < 0 (vanishes when nH1 > 0) and the
+      // second is whole when nH2 > 0 (vanishes when nH2 < 0), so the
+      // guard sums the sections that are whole there (Round 2 Issue 36
+      // — the unconditional Plateau2 assumed nH1 > 0 and nH2 > 0).
+      const expr =
+        "ifelse(x==0,Dip+(Plateau1-Dip)*ifelse(nH1<0,1,0)+(Plateau2-Dip)*ifelse(nH2>0,1,0),Dip+(Plateau1-Dip)/(1+(EC50_1/x)^nH1)+(Plateau2-Dip)/(1+(x/EC50_2)^nH2))";
+      const starts = "list(Plateau1=max(y),Plateau2=max(y),Dip=min(y),EC50_1=median(x[x>0])/10,EC50_2=median(x[x>0])*10,nH1=1,nH2=1)";
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(expr, starts)}`,
+        retryFits: [
+          {
+            // Bounded port: EC50_1/EC50_2 and nH stay positive (see
+            // biphasic-x — a negative EC50 makes (EC50/X)^nH NaN).
+            fit: `m<-nls(y~${expr},start=${starts},algorithm="port",lower=c(-Inf,-Inf,-Inf,0,0,0,0),upper=c(Inf,Inf,Inf,Inf,Inf,Inf,Inf),control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(expr, starts)}`,
+            method: "relaxed tolerance",
+          },
+        ],
+        terms: ["Plateau1", "Plateau2", "Dip", "EC50_1", "EC50_2", "nH1", "nH2"],
+        derived: [difference("Plateau1", "Dip", "Span1"), difference("Plateau2", "Dip", "Span2")],
+        nonNegativeX: true,
+        curveFn:
+          'g<-function(xv,p) ifelse(xv==0,p[["Dip"]]+(p[["Plateau1"]]-p[["Dip"]])*ifelse(p[["nH1"]]<0,1,0)+(p[["Plateau2"]]-p[["Dip"]])*ifelse(p[["nH2"]]>0,1,0),p[["Dip"]]+(p[["Plateau1"]]-p[["Dip"]])/(1+(p[["EC50_1"]]/xv)^p[["nH1"]])+(p[["Plateau2"]]-p[["Dip"]])/(1+(xv/p[["EC50_2"]])^p[["nH2"]]))',
+      };
+    }
+    case "absolute-ic50-logx": {
+      // B6 Special logx #11: the 4PL fit (same as sigmoidal-4pl-logx),
+      // reporting the X where Y = 50 in absolute units as well.
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(FOUR_LOG, `list(Bottom=min(y),Top=max(y),LogEC50=median(x),HillSlope=${SIGN})`)}`,
+        retryFits: [
+          {
+            fit: `m<-nls(y~${FOUR_LOG},start=list(Bottom=min(y),Top=max(y),LogEC50=median(x),HillSlope=${SIGN}),algorithm="port",control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(FOUR_LOG, `list(Bottom=min(y),Top=max(y),LogEC50=median(x),HillSlope=${SIGN})`)}`,
+            method: "relaxed tolerance",
+          },
+          {
+            // The gate fix: the numeric gradient collapses when LogEC50
+            // hits ~0 (see nlsDerivTol) — same 4PL pathology as the
+            // normalized logx twins.
+            fit: nlsDerivTol(
+              FOUR_LOG,
+              `list(Bottom=min(y),Top=max(y),LogEC50=median(x),HillSlope=${SIGN})`,
+              'c("Bottom","Top","LogEC50","HillSlope")',
+            ),
+            method: "analytic gradient",
+          },
+        ],
+        terms: ["Bottom", "Top", "LogEC50", "HillSlope"],
+        derived: [tenTo("EC50", "LogEC50"), span, absoluteIC50Logx],
+        curveFn:
+          'g<-function(xv,p) p[["Bottom"]]+(p[["Top"]]-p[["Bottom"]])/(1+10^((p[["LogEC50"]]-xv)*p[["HillSlope"]]))',
+        asymptotes: ["Bottom", "Top"],
+        dose: { expr: FOUR_LOG, midpoint: "LogEC50" },
+      };
+    }
+    case "absolute-ic50-x": {
+      // B6 Special X #11: the raw-concentration twin.
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(FOUR_X, `list(Bottom=min(y),Top=max(y),EC50=median(x[x>0]),HillSlope=${SIGN})`)}`,
+        retryFits: [
+          {
+            fit: `m<-nls(y~${FOUR_X},start=list(Bottom=min(y),Top=max(y),EC50=median(x[x>0]),HillSlope=${SIGN}),algorithm="port",control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(FOUR_X, `list(Bottom=min(y),Top=max(y),EC50=median(x[x>0]),HillSlope=${SIGN})`)}`,
+            method: "relaxed tolerance",
+          },
+        ],
+        terms: ["Bottom", "Top", "EC50", "HillSlope"],
+        derived: [span, absoluteIC50X],
+        nonNegativeX: true,
+        curveFn:
+          'g<-function(xv,p) ifelse(xv==0,ifelse(p[["HillSlope"]]<0,p[["Top"]],p[["Bottom"]]),p[["Bottom"]]+(p[["Top"]]-p[["Bottom"]])/(1+(p[["EC50"]]/xv)^p[["HillSlope"]]))',
+        asymptotes: ["Bottom", "Top"],
+        dose: { expr: FOUR_X, midpoint: "EC50" },
+      };
+    }
+    case "pade-11": {
+      // B6 Standard #10: Y=(A0+A1·X)/(1+B1·X) — Prism's standard curve
+      // for interpolating when the curve plateaus at large concentrations.
+      // The guide's starts are all 1.0, but (1,1,1) makes the curve
+      // identically 1, so the Jacobian is singular there and nls dies
+      // with "singular gradient matrix at initial parameter estimates"
+      // on every dataset. Instead the starts linearize the equation:
+      // Y·(1+B1·X)=A0+A1·X, so with A0 the left-edge Y, (Y−A0) regressed
+      // on X and −X·Y (no intercept) gives (A1, B1) — exact on
+      // noiseless data. A plain list(...) start, so the fit rewriters
+      // still parse it.
+      const expr = "(A0+A1*x)/(1+B1*x)";
+      const lin = "lm(I(y-y[which.min(x)])~0+x+I(-x*y))";
+      const starts = `list(A0=y[which.min(x)],A1=coef(${lin})[[1]],B1=coef(${lin})[[2]])`;
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(expr, starts)}`,
+        retryFits: [
+          {
+            fit: `m<-nls(y~${expr},start=${starts},algorithm="port",control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(expr, starts)}`,
+            method: "relaxed tolerance",
+          },
+        ],
+        terms: ["A0", "A1", "B1"],
+        nonNegativeX: true,
+        curveFn: 'g<-function(xv,p) (p[["A0"]]+p[["A1"]]*xv)/(1+p[["B1"]]*xv)',
+      };
+    }
+    case "power-series": {
+      // B6 Classic #13: Y=A·X^B + C·X^D. The starts scale the two terms
+      // to half the max Y at the max X, so neither starts orders of
+      // magnitude off the data (max(y)/2 each would be, for B=1/D=2).
+      const expr = "A*x^B+C*x^D";
+      const starts = "list(A=max(y)/(2*max(x)),B=1,C=max(y)/(2*max(x)^2),D=2)";
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(expr, starts)}`,
+        retryFits: [
+          {
+            fit: `m<-nls(y~${expr},start=${starts},algorithm="port",control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(expr, starts)}`,
+            method: "relaxed tolerance",
+          },
+        ],
+        terms: ["A", "B", "C", "D"],
+        nonNegativeX: true,
+        curveFn: 'g<-function(xv,p) p[["A"]]*xv^p[["B"]]+p[["C"]]*xv^p[["D"]]',
+      };
+    }
+    case "exponential-plateau": {
+      // B6 Growth #3: Y=YM−(YM−Y0)·exp(−K·X) — the same shape as
+      // one-phase association, a separate entry by the codebase's
+      // precedent (different Prism parameter names).
+      const expr = "YM-(YM-Y0)*exp(-K*x)";
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(expr, "list(Y0=y[which.min(x)],YM=max(y),K=0.5)")}`,
+        // Same port-then-relaxed retries as the 4PLs: Gauss-Newton
+        // stalls ("maxiter 200") on the noiseless plateau fit. The port
+        // retry bounds K > 0 — a negative K makes exp(−K·X) blow up.
+        retryFits: [
+          {
+            fit: `m<-nls(y~${expr},start=list(Y0=y[which.min(x)],YM=max(y),K=0.5),algorithm="port",lower=c(-Inf,-Inf,0),control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(expr, "list(Y0=y[which.min(x)],YM=max(y),K=0.5)")}`,
+            method: "relaxed tolerance",
+          },
+        ],
+        terms: ["Y0", "YM", "K"],
+        derived: [overK("Half-life", "log(2)", "K"), difference("YM", "Y0")],
+        curveFn: 'g<-function(xv,p) p[["YM"]]-(p[["YM"]]-p[["Y0"]])*exp(-p[["K"]]*xv)',
+      };
+    }
+    case "beta-growth-decay": {
+      // B6 Growth #6: Yin et al. 2003 — Y=Wmax·(1+(Te−X)/(Te−Tm))·(X/Te)^(Te/(Te−Tm)).
+      // The weight decays and reaches zero again at 2·Te−Tm.
+      const expr = "Wmax*(1+(Te-x)/(Te-Tm))*(x/Te)^(Te/(Te-Tm))";
+      const starts = "list(Wmax=max(y),Te=x[which.max(y)],Tm=x[which.max(y)]/2)";
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(expr, starts)}`,
+        retryFits: [
+          {
+            fit: `m<-nls(y~${expr},start=${starts},algorithm="port",control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(expr, starts)}`,
+            method: "relaxed tolerance",
+          },
+        ],
+        terms: ["Wmax", "Te", "Tm"],
+        nonNegativeX: true,
+        curveFn:
+          'g<-function(xv,p) p[["Wmax"]]*(1+(p[["Te"]]-xv)/(p[["Te"]]-p[["Tm"]]))*(xv/p[["Te"]])^(p[["Te"]]/(p[["Te"]]-p[["Tm"]]))',
+      };
+    }
+    case "lq-fraction-surviving":
+    case "lq-percent-surviving":
+    case "lq-fraction-dead":
+    case "lq-percent-dead":
+    case "lq-count-alive":
+    case "lq-count-dead": {
+      // B6 §Linear quadratic: Y = exp(−(A·X+B·X²)), scaled to percent or
+      // counts, surviving or dead. "Total" (the count variants' N) is a
+      // fitted parameter — the guide's form for "# alive/dead cells" was
+      // not fetched, so the name is Titer's.
+      const form =
+        model === "lq-fraction-surviving"
+          ? "exp(-(A*x+B*x^2))"
+          : model === "lq-percent-surviving"
+            ? "100*exp(-(A*x+B*x^2))"
+            : model === "lq-fraction-dead"
+              ? "1-exp(-(A*x+B*x^2))"
+              : model === "lq-percent-dead"
+                ? "100*(1-exp(-(A*x+B*x^2)))"
+                : model === "lq-count-alive"
+                  ? "Total*exp(-(A*x+B*x^2))"
+                  : "Total*(1-exp(-(A*x+B*x^2)))";
+      const isCount = model === "lq-count-alive" || model === "lq-count-dead";
+      const starts = isCount ? "list(A=0.1,B=0.01,Total=max(y))" : "list(A=0.1,B=0.01)";
+      const gForm =
+        model === "lq-fraction-surviving"
+          ? "exp(-(p[[\"A\"]]*xv+p[[\"B\"]]*xv^2))"
+          : model === "lq-percent-surviving"
+            ? "100*exp(-(p[[\"A\"]]*xv+p[[\"B\"]]*xv^2))"
+            : model === "lq-fraction-dead"
+              ? "1-exp(-(p[[\"A\"]]*xv+p[[\"B\"]]*xv^2))"
+              : model === "lq-percent-dead"
+                ? "100*(1-exp(-(p[[\"A\"]]*xv+p[[\"B\"]]*xv^2)))"
+                : model === "lq-count-alive"
+                  ? "p[[\"Total\"]]*exp(-(p[[\"A\"]]*xv+p[[\"B\"]]*xv^2))"
+                  : "p[[\"Total\"]]*(1-exp(-(p[[\"A\"]]*xv+p[[\"B\"]]*xv^2)))";
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(form, starts)}`,
+        // Same port-then-relaxed retries as the 4PLs: Gauss-Newton stalls
+        // ("maxiter 200") on the scaled percent/count variants, and an
+        // unbounded trial step can take A/B negative, where exp(−(A·X +
+        // B·X²)) blows up. A and B are killing rates, so both (and Total)
+        // stay ≥ 0 in the port retry.
+        retryFits: [
+          {
+            fit: `m<-nls(y~${form},start=${starts},algorithm="port",lower=${isCount ? "c(0,0,0)" : "c(0,0)"},control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+          {
+            fit: `m<-${nls200Tol(form, starts)}`,
+            method: "relaxed tolerance",
+          },
+        ],
+        terms: isCount ? ["A", "B", "Total"] : ["A", "B"],
+        nonNegativeX: true,
+        curveFn: `g<-function(xv,p) ${gForm}`,
+      };
+    }
+    case "asymmetric-5pl-logx": {
+      // Prism's 5PL: the curve's asymmetry S (1 = the 4PL); it starts from the 4PL's fit.
+      const expr = "Bottom+(Top-Bottom)/(1+10^((LogEC50+log10(2^(1/S)-1)/HillSlope-x)*HillSlope))^S";
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(expr, `c(as.list(coef(${nls200(FOUR_LOG, `list(Bottom=min(y),Top=max(y),LogEC50=median(x),HillSlope=${SIGN})`)})),S=1)`)}`,
+        terms: ["Bottom", "Top", "LogEC50", "HillSlope", "S"],
+        derived: [tenTo("EC50", "LogEC50"), span],
+        curveFn:
+          'g<-function(xv,p) p[["Bottom"]]+(p[["Top"]]-p[["Bottom"]])/(1+10^((p[["LogEC50"]]+log10(2^(1/p[["S"]])-1)/p[["HillSlope"]]-xv)*p[["HillSlope"]]))^p[["S"]]',
+        asymptotes: ["Bottom", "Top"],
+        dose: { expr, midpoint: "LogEC50" },
+      };
+    }
+    case "asymmetric-5pl-x": {
+      // Same X = 0 guard as FOUR_X (see above): at x = 0 the curve is
+      // its Top when HillSlope < 0, its Bottom when HillSlope > 0; the
+      // unguarded ratio is Inf/NaN there whenever a trial step takes
+      // EC50 ≤ 0.
+      const expr =
+        "ifelse(x==0,(Bottom+(Top-Bottom)*ifelse(HillSlope<0,1,0)),Bottom+(Top-Bottom)/(1+(EC50*(2^(1/S)-1)^(1/HillSlope)/x)^HillSlope)^S)";
+      return {
+        kind: "nls",
+        fit: `m<-${nls200(expr, `c(as.list(coef(${nls200(FOUR_X, `list(Bottom=min(y),Top=max(y),EC50=median(x[x>0]),HillSlope=${SIGN})`)})),S=1)`)}`,
+        terms: ["Bottom", "Top", "EC50", "HillSlope", "S"],
+        derived: [span],
+        nonNegativeX: true,
+        curveFn:
+          'g<-function(xv,p) ifelse(xv==0,ifelse(p[["HillSlope"]]<0,p[["Top"]],p[["Bottom"]]),p[["Bottom"]]+(p[["Top"]]-p[["Bottom"]])/(1+((p[["EC50"]]*(2^(1/p[["S"]])-1)^(1/p[["HillSlope"]]))/xv)^p[["HillSlope"]])^p[["S"]])',
+        asymptotes: ["Bottom", "Top"],
+        dose: { expr, midpoint: "EC50" },
+      };
+    }
+    case "hyperbola":
+      // Y = Bmax * X / (Kd + X).
+      return {
+        kind: "nls",
+        fit: `m<-${nls200("Bmax*x/(Kd+x)", "list(Bmax=max(y)*1.1,Kd=median(x[x>0]))")}`,
+        terms: ["Bmax", "Kd"],
+        nonNegativeX: true,
+        curveFn: 'g<-function(xv,p) p[["Bmax"]]*xv/(p[["Kd"]]+xv)',
+      };
+    // ── Exponential family (plan 08) ──────────────────────────────────
+    // All five fit with nls() algorithm "port" (nl2sol), not the default
+    // Gauss-Newton: in WebR's R 4.6.0 the default fails to converge on
+    // (near-)noiseless exponential fits even from exact starts ("number of
+    // iterations exceeded maximum of 50", or "step factor reduced below
+    // 'minFactor'"), while "port" recovers the generating parameters to
+    // ~1e-13. The older models keep the default, so their pinned numbers
+    // do not move. Half-life is null (NA) when the fitted K ≤ 0 — a
+    // negative half-life is meaningless — and the runner notes it.
+    case "one-phase-decay": {
+      // Y = (Y0 − Plateau)·exp(−K·X) + Plateau.
+      const expr = "(Y0-Plateau)*exp(-K*x)+Plateau";
+      // If the first response equals the plateau, the initial derivative
+      // in K is zero. Project onto a trial decay to start away from that
+      // singularity, using the observed X span to set the trial rate.
+      const projectedStart =
+        "local({x0<-min(x);Plateau<-min(y);K<-1/diff(range(x));" +
+        "project<-function(p,k){e<-exp(-k*(x-x0));p+sum((y-p)*e)/sum(e^2)*exp(k*x0)};" +
+        "list(Y0=project(Plateau,K),Plateau=Plateau,K=K)})";
+      const legacyStart =
+        "list(Y0=local({e<-exp(-x/diff(range(x)));sum(y*e)/sum(e^2)}),Plateau=min(y),K=1/diff(range(x)))";
+      return {
+        kind: "nls",
+        fit: `m<-nls(y~${expr},start=list(Y0=y[which.min(x)],Plateau=min(y),K=0.5),algorithm="port")`,
+        retryFits: [
+          { fit: `m<-${nls200(expr, projectedStart)}`, method: "plateau-adjusted decay start" },
+          { fit: `m<-${nls200(expr, legacyStart)}`, method: "range-scaled decay start" },
+        ],
+        terms: ["Y0", "Plateau", "K"],
+        fitProblem: onePhaseDecayProblem,
+        derived: [
+          overK("Half-life", "log(2)"),
+          overK("Tau", "1"),
+          difference("Y0", "Plateau"),
+        ],
+        curveFn:
+          'g<-function(xv,p) (p[["Y0"]]-p[["Plateau"]])*exp(-p[["K"]]*xv)+p[["Plateau"]]',
+      };
+    }
+    case "two-phase-decay":
+      // Y = Plateau + Span1·exp(−K1·X) + Span2·exp(−K2·X).
+      return {
+        kind: "nls",
+        fit: "m<-nls(y~Plateau+Span1*exp(-K1*x)+Span2*exp(-K2*x),start=list(Plateau=min(y),Span1=0.6*(max(y)-min(y)),K1=1,Span2=0.4*(max(y)-min(y)),K2=0.1),algorithm=\"port\")",
+        terms: ["Plateau", "Span1", "K1", "Span2", "K2"],
+        derived: [
+          overK("Half-life (fast)", "log(2)", "K1"),
+          overK("Half-life (slow)", "log(2)", "K2"),
+          sumOf("Span1", "Span2"),
+        ],
+        curveFn:
+          'g<-function(xv,p) p[["Plateau"]]+p[["Span1"]]*exp(-p[["K1"]]*xv)+p[["Span2"]]*exp(-p[["K2"]]*xv)',
+      };
+    case "three-phase-decay":
+      // Y = Plateau + Span1·exp(−K1·X) + Span2·exp(−K2·X) + Span3·exp(−K3·X).
+      // Prism's "Exponential" family, third decay phase (B6 §Exponential #4).
+      return {
+        kind: "nls",
+        fit: "m<-nls(y~Plateau+Span1*exp(-K1*x)+Span2*exp(-K2*x)+Span3*exp(-K3*x),start=list(Plateau=min(y),Span1=0.5*(max(y)-min(y)),K1=1,Span2=0.3*(max(y)-min(y)),K2=0.1,Span3=0.2*(max(y)-min(y)),K3=0.01),algorithm=\"port\")",
+        terms: ["Plateau", "Span1", "K1", "Span2", "K2", "Span3", "K3"],
+        derived: [
+          overK("Half-life (fast)", "log(2)", "K1"),
+          overK("Half-life (medium)", "log(2)", "K2"),
+          overK("Half-life (slow)", "log(2)", "K3"),
+        ],
+        curveFn:
+          'g<-function(xv,p) p[["Plateau"]]+p[["Span1"]]*exp(-p[["K1"]]*xv)+p[["Span2"]]*exp(-p[["K2"]]*xv)+p[["Span3"]]*exp(-p[["K3"]]*xv)',
+      };
+    case "plateau-decay":
+      // Y = Y0 for X < X0; Y = Plateau + (Y0 − Plateau)·exp(−K·(X − X0)) after.
+      return {
+        kind: "nls",
+        fit: "m<-nls(y~ifelse(x<X0,Y0,Plateau+(Y0-Plateau)*exp(-K*(x-X0))),start=list(X0=median(x),Y0=mean(y[x<median(x)]),Plateau=min(y),K=0.5),algorithm=\"port\")",
+        terms: ["X0", "Y0", "Plateau", "K"],
+        derived: [overK("Half-life", "log(2)"), difference("Y0", "Plateau")],
+        curveFn:
+          'g<-function(xv,p) ifelse(xv<p[["X0"]],p[["Y0"]],p[["Plateau"]]+(p[["Y0"]]-p[["Plateau"]])*exp(-p[["K"]]*(xv-p[["X0"]])))',
+      };
+    case "one-phase-association":
+      // Y = Y0 + (Plateau − Y0)·(1 − exp(−K·X)). Span is the rise
+      // (Plateau − Y0), positive like the decay span — the plan's literal
+      // "Y0 − Plateau" would report a negative span for a rising curve.
+      return {
+        kind: "nls",
+        fit: "m<-nls(y~Y0+(Plateau-Y0)*(1-exp(-K*x)),start=list(Y0=y[which.min(x)],Plateau=max(y),K=0.5),algorithm=\"port\")",
+        terms: ["Y0", "Plateau", "K"],
+        derived: [overK("Half-life", "log(2)"), difference("Plateau", "Y0")],
+        curveFn:
+          'g<-function(xv,p) p[["Y0"]]+(p[["Plateau"]]-p[["Y0"]])*(1-exp(-p[["K"]]*xv))',
+      };
+    case "two-phase-association":
+      // Y = Y0 + Span1·(1 − exp(−K1·X)) + Span2·(1 − exp(−K2·X)).
+      // Prism's "Exponential" family (B6 §Exponential #7).
+      return {
+        kind: "nls",
+        fit: "m<-nls(y~Y0+Span1*(1-exp(-K1*x))+Span2*(1-exp(-K2*x)),start=list(Y0=y[which.min(x)],Span1=0.6*(max(y)-min(y)),K1=1,Span2=0.4*(max(y)-min(y)),K2=0.1),algorithm=\"port\")",
+        terms: ["Y0", "Span1", "K1", "Span2", "K2"],
+        derived: [
+          overK("Half-life (fast)", "log(2)", "K1"),
+          overK("Half-life (slow)", "log(2)", "K2"),
+          sumOf("Span1", "Span2"),
+        ],
+        curveFn:
+          'g<-function(xv,p) p[["Y0"]]+p[["Span1"]]*(1-exp(-p[["K1"]]*xv))+p[["Span2"]]*(1-exp(-p[["K2"]]*xv))',
+      };
+    case "plateau-association":
+      // Y = Y0 for X < X0; Y = Y0 + (Plateau − Y0)·(1 − exp(−K·(X − X0)))
+      // after — the association twin of plateau-decay (B6 §Exponential #6).
+      return {
+        kind: "nls",
+        fit: "m<-nls(y~ifelse(x<X0,Y0,Y0+(Plateau-Y0)*(1-exp(-K*(x-X0)))),start=list(X0=median(x),Y0=mean(y[x<median(x)]),Plateau=max(y),K=0.5),algorithm=\"port\")",
+        terms: ["X0", "Y0", "Plateau", "K"],
+        derived: [overK("Half-life", "log(2)"), difference("Plateau", "Y0")],
+        curveFn:
+          'g<-function(xv,p) ifelse(xv<p[["X0"]],p[["Y0"]],p[["Y0"]]+(p[["Plateau"]]-p[["Y0"]])*(1-exp(-p[["K"]]*(xv-p[["X0"]])))',
+      };
+    case "exponential-growth":
+      // Prism's "Exponential growth": Y = Y0·exp(K·X).
+      // DEVIATION from the plan's Case D: the plan fits the growth model
+      // with SSasymp (Asym/R0/lrc) on saturating data (Y → 200). That
+      // parameterisation cannot be the growth model: SSasymp on pure
+      // exponential data fails in WebR ("singular gradient"), and explicit
+      // growth on the saturating fixture fits badly (R² = 0.798, verified
+      // in WebR before implementing). The saturating fixture is the
+      // association shape — Y0=10, Plateau=200, K=0.2 — and is covered as
+      // an association case (D) instead; growth is the Prism-explicit form,
+      // with the pure-growth fixture as Case D2.
+      return {
+        kind: "nls",
+        fit: "m<-nls(y~Y0*exp(K*x),start=list(Y0=y[which.min(x)],K=0.1),algorithm=\"port\")",
+        // Gate fix (seq 200): port stalls from the Y0 = y-at-min-X start
+        // on steeply growing counts ("false convergence (8)") — the
+        // seq-200 Poisson data fails the primary AND the least-squares
+        // fit that way, so the Poisson IRLS never gets an initial fit.
+        // The retry starts from the log-linear fit (lm(log(y)~x) on the
+        // positive counts — the growth model's own linearisation), which
+        // converges on that data to the scipy pins (verified in WebR).
+        // It only runs when the primary fails, so passing fits never
+        // touch it; with fewer than two positive counts it falls back
+        // to the primary start. The start expressions are self-contained
+        // (no pre-statement variables), so the global fit's data-driven
+        // restart can evaluate them per series.
+        retryFits: [
+          {
+            fit: "m<-nls(y~Y0*exp(K*x),start=list(Y0=if(sum(y>0)>=2)exp(coef(lm(log(y[y>0])~x[y>0]))[[1]]) else y[which.min(x)],K=if(sum(y>0)>=2)coef(lm(log(y[y>0])~x[y>0]))[[2]] else 0.1),algorithm=\"port\")",
+            method: "log-linear start",
+          },
+        ],
+        terms: ["Y0", "K"],
+        derived: [overK("Doubling time", "log(2)"), overK("Tau", "1")],
+        curveFn: 'g<-function(xv,p) p[["Y0"]]*exp(p[["K"]]*xv)',
+      };
+    case "logistic-growth":
+      // Y = YM·Y0 / ((YM − Y0)·exp(−K·X) + Y0); it starts from the logit's line.
+      // Upstream 1.1.0; Titer's exponential-family "port" fitter, like its siblings
+      // (the default Gauss-Newton stalls on (near-)noiseless growth fits in WebR).
+      return {
+        kind: "nls",
+        fit: `m<-nls(y~YM*Y0/((YM-Y0)*exp(-K*x)+Y0),start=local({M<-max(y)*1.05;k<-y>0&y<M;c0<-coef(lm(log(y[k]/(M-y[k]))~x[k]));list(Y0=M*plogis(c0[[1]]),YM=M,K=c0[[2]])}),algorithm="port",control=nls.control(maxiter=200))`,
+        terms: ["Y0", "YM", "K"],
+        derived: [overK("Doubling time", "log(2)"), inflectionPoint()],
+        curveFn:
+          'g<-function(xv,p) p[["YM"]]*p[["Y0"]]/((p[["YM"]]-p[["Y0"]])*exp(-p[["K"]]*xv)+p[["Y0"]])',
+      };
+    case "gompertz-growth":
+      // Y = YM·(Y0/YM)^exp(−K·X); it starts from log(−log(Y / YM))'s line.
+      return {
+        kind: "nls",
+        fit: `m<-nls(y~YM*(Y0/YM)^exp(-K*x),start=local({M<-max(y)*1.05;k<-y>0&y<M;c0<-coef(lm(log(-log(y[k]/M))~x[k]));list(Y0=M*exp(-exp(c0[[1]])),YM=M,K=-c0[[2]])}),algorithm="port",control=nls.control(maxiter=200))`,
+        terms: ["Y0", "YM", "K"],
+        curveFn: 'g<-function(xv,p) p[["YM"]]*(p[["Y0"]]/p[["YM"]])^exp(-p[["K"]]*xv)',
+      };
+    // ── Other classic curves (v2) ───────────────────────────────────────
+    // Prism's Gaussian, Boltzmann sigmoid, Lorentzian and sine-wave
+    // models (Curve Fitting Guide, "Other classic curves"). All four fit
+    // with nls() algorithm "port" like the plan 08/09 models: the default
+    // Gauss-Newton fails to converge on (near-)noiseless fits in WebR's
+    // R 4.6.0 even from exact starts, while "port" recovers the generating
+    // parameters (verified in WebR before implementing).
+    case "gaussian":
+      // Y = Amplitude·exp(−0.5·((X−Mean)/SD)²). Area under the curve =
+      // Amplitude·SD·√(2π) (the guide's Amplitude·SD/0.3989);
+      // FWHM = 2·√(2·ln 2)·SD ≈ 2.3548·SD.
+      return {
+        kind: "nls",
+        fit: "m<-nls(y~Amplitude*exp(-0.5*((x-Mean)/SD)^2),start=list(Amplitude=max(y),Mean=x[which.max(y)],SD=(max(x)-min(x))/4),algorithm=\"port\",lower=c(-Inf,-Inf,0),control=nls.control(maxiter=200))",
+        terms: ["Amplitude", "Mean", "SD"],
+        derived: [
+          {
+            label: "Area",
+            expr: 'ifelse(cf[["SD"]]>0,cf[["Amplitude"]]*cf[["SD"]]*sqrt(2*pi),NA_real_)',
+          },
+          scaled("FWHM", "2*sqrt(2*log(2))", "SD"),
+        ],
+        curveFn:
+          'g<-function(xv,p) p[["Amplitude"]]*exp(-0.5*((xv-p[["Mean"]])/p[["SD"]])^2)',
+      };
+    case "boltzmann-sigmoid":
+      // Y = Bottom + (Top−Bottom)/(1+exp((V50−X)/Slope)). V50 is the X at
+      // the curve's midpoint; Slope is positive for a rising curve.
+      return {
+        kind: "nls",
+        fit: "m<-nls(y~Bottom+(Top-Bottom)/(1+exp((V50-x)/Slope)),start=list(Bottom=min(y),Top=max(y),V50=median(x),Slope=(max(x)-min(x))/4),algorithm=\"port\",control=nls.control(maxiter=200))",
+        terms: ["Bottom", "Top", "V50", "Slope"],
+        derived: [difference("Top", "Bottom")],
+        curveFn:
+          'g<-function(xv,p) p[["Bottom"]]+(p[["Top"]]-p[["Bottom"]])/(1+exp((p[["V50"]]-xv)/p[["Slope"]]))',
+        asymptotes: ["Bottom", "Top"],
+      };
+    case "lorentzian":
+      // Y = Amplitude/(1+((X−Center)/Width)²). Width is the half-width at
+      // half-maximum, so FWHM = 2·Width; area = π·Amplitude·Width.
+      return {
+        kind: "nls",
+        fit: "m<-nls(y~Amplitude/(1+((x-Center)/Width)^2),start=list(Amplitude=max(y),Center=x[which.max(y)],Width=(max(x)-min(x))/4),algorithm=\"port\",lower=c(-Inf,-Inf,0),control=nls.control(maxiter=200))",
+        terms: ["Amplitude", "Center", "Width"],
+        derived: [
+          {
+            label: "Area",
+            expr: 'ifelse(cf[["Width"]]>0,pi*cf[["Amplitude"]]*cf[["Width"]],NA_real_)',
+          },
+          scaled("FWHM", "2", "Width"),
+        ],
+        curveFn:
+          'g<-function(xv,p) p[["Amplitude"]]/(1+((xv-p[["Center"]])/p[["Width"]])^2)',
+      };
+    case "sine-wave": {
+      // Y = Amplitude·sin((2π·X/Wavelength)+PhaseShift)+Baseline — Prism's
+      // sine wave with nonzero baseline; Baseline fixed at 0 is the
+      // standard sine wave (plan 26). The Wavelength start counts the
+      // mean-crossings of the demeaned data: each crossing is half a
+      // cycle, so Wavelength ≈ 2·range/crossings. Prism's own guide warns
+      // its built-in initial values "rarely work" for this model — the
+      // crossing count is the data-driven equivalent (verified in WebR
+      // before implementing).
+      const start =
+        "list(Amplitude=(max(y)-min(y))/2,Wavelength=2*(max(x)-min(x))/max(1,sum(diff(sign(y-mean(y)))!=0)),PhaseShift=0,Baseline=mean(y))";
+      return {
+        kind: "nls",
+        fit: `m<-nls(y~Amplitude*sin((2*pi*x/Wavelength)+PhaseShift)+Baseline,start=${start},algorithm="port",lower=c(-Inf,0,-Inf,-Inf),control=nls.control(maxiter=200))`,
+        terms: ["Amplitude", "Wavelength", "PhaseShift", "Baseline"],
+        derived: [overK("Frequency", "1", "Wavelength")],
+        curveFn:
+          'g<-function(xv,p) p[["Amplitude"]]*sin((2*pi*xv/p[["Wavelength"]])+p[["PhaseShift"]])+p[["Baseline"]]',
+      };
+    }
+    // ── Gaussian family completion (1.8, B6 §Gaussian) ───────────────────
+    // Prism's remaining Gaussian models, Curve Fitting Guide equations
+    // (reg_how_to_gaussian.htm, reg_how_to_lognormal.htm, FAQ 1212 for the
+    // cumulative forms). Same "port" fitter as the v2 classics.
+    case "sum-of-two-gaussians": {
+      // Y = One + Two (B6: "Sum of two Gaussians: Y = One + Two").
+      // The starts take the taller peak first (Mean1 at max Y); the second
+      // peak starts at the median X with half the amplitude — Prism warns
+      // its own initial values for this model are unreliable, and the fit
+      // is start-sensitive on overlapping peaks.
+      const expr =
+        "Amplitude1*exp(-0.5*((x-Mean1)/SD1)^2)+Amplitude2*exp(-0.5*((x-Mean2)/SD2)^2)";
+      return {
+        kind: "nls",
+        fit: `m<-nls(y~${expr},start=list(Amplitude1=max(y),Mean1=x[which.max(y)],SD1=(max(x)-min(x))/6,Amplitude2=max(y)/2,Mean2=median(x),SD2=(max(x)-min(x))/6),algorithm="port",lower=c(-Inf,-Inf,0,-Inf,-Inf,0),control=nls.control(maxiter=200))`,
+        terms: ["Amplitude1", "Mean1", "SD1", "Amplitude2", "Mean2", "SD2"],
+        derived: [
+          {
+            label: "Area",
+            expr: 'ifelse(cf[["SD1"]]>0&cf[["SD2"]]>0,(cf[["Amplitude1"]]*cf[["SD1"]]+cf[["Amplitude2"]]*cf[["SD2"]])*sqrt(2*pi),NA_real_)',
+          },
+        ],
+        curveFn:
+          'g<-function(xv,p) p[["Amplitude1"]]*exp(-0.5*((xv-p[["Mean1"]])/p[["SD1"]])^2)+p[["Amplitude2"]]*exp(-0.5*((xv-p[["Mean2"]])/p[["SD2"]])^2)',
+      };
+    }
+    case "lognormal":
+      // Prism's "Log Gaussian": Y=(A/X)*exp(-0.5*(ln(X/GeoMean)/ln(GeoSD))^2).
+      // A is related to amplitude and area (guide: Amplitude =
+      // A/(GeoMean/exp(0.5*ln(GeoSD)^2)); Area = A*sqrt(2*pi)*ln(GeoSD)).
+      // X must be > 0 (ln X).
+      return {
+        kind: "nls",
+        fit: "m<-nls(y~(A/x)*exp(-0.5*(log(x/GeoMean)/log(GeoSD))^2),start=list(A=max(y)*x[which.max(y)],GeoMean=x[which.max(y)],GeoSD=2),algorithm=\"port\",lower=c(0,0,1),control=nls.control(maxiter=200))",
+        terms: ["A", "GeoMean", "GeoSD"],
+        derived: [
+          {
+            label: "Area",
+            expr: 'ifelse(cf[["GeoSD"]]>1,cf[["A"]]*sqrt(2*pi)*log(cf[["GeoSD"]]),NA_real_)',
+          },
+          {
+            label: "Amplitude",
+            expr: 'ifelse(cf[["GeoMean"]]>0&cf[["GeoSD"]]>1,cf[["A"]]*exp(0.5*log(cf[["GeoSD"]])^2)/cf[["GeoMean"]],NA_real_)',
+          },
+        ],
+        positiveX: true,
+        curveFn:
+          'g<-function(xv,p) (p[["A"]]/xv)*exp(-0.5*(log(xv/p[["GeoMean"]])/log(p[["GeoSD"]]))^2)',
+      };
+    case "cumulative-gaussian-percent":
+      // Y = 100·Φ((X−Mean)/SD) — Prism's cumulative Gaussian for data
+      // expressed as percents (FAQ 1212: Top constrained to 100).
+      return {
+        kind: "nls",
+        fit: "m<-nls(y~100*pnorm((x-Mean)/SD),start=list(Mean=median(x),SD=(max(x)-min(x))/4),algorithm=\"port\",lower=c(-Inf,0),control=nls.control(maxiter=200))",
+        terms: ["Mean", "SD"],
+        curveFn: 'g<-function(xv,p) 100*pnorm((xv-p[["Mean"]])/p[["SD"]])',
+      };
+    case "cumulative-gaussian-fraction":
+      // Y = Φ((X−Mean)/SD) — the fractions form (Top = 1).
+      return {
+        kind: "nls",
+        fit: "m<-nls(y~pnorm((x-Mean)/SD),start=list(Mean=median(x),SD=(max(x)-min(x))/4),algorithm=\"port\",lower=c(-Inf,0),control=nls.control(maxiter=200))",
+        terms: ["Mean", "SD"],
+        curveFn: 'g<-function(xv,p) pnorm((xv-p[["Mean"]])/p[["SD"]])',
+      };
+    case "cumulative-gaussian-counts":
+      // Y = Total·Φ((X−Mean)/SD) — the counts form (Top = N, fitted).
+      return {
+        kind: "nls",
+        fit: "m<-nls(y~Total*pnorm((x-Mean)/SD),start=list(Mean=median(x),SD=(max(x)-min(x))/4,Total=max(y)),algorithm=\"port\",lower=c(-Inf,0,0),control=nls.control(maxiter=200))",
+        terms: ["Mean", "SD", "Total"],
+        curveFn:
+          'g<-function(xv,p) p[["Total"]]*pnorm((xv-p[["Mean"]])/p[["SD"]])',
+      };
+    case "sum-of-two-lorentzians": {
+      // Y = Amplitude1/(1+((X−Center1)/Width1)²) + Amplitude2/(1+((X−Center2)/Width2)²)
+      // — the Lorentzian twin of the sum of two Gaussians (B6 §Gaussian #8).
+      const expr =
+        "Amplitude1/(1+((x-Center1)/Width1)^2)+Amplitude2/(1+((x-Center2)/Width2)^2)";
+      return {
+        kind: "nls",
+        fit: `m<-nls(y~${expr},start=list(Amplitude1=max(y),Center1=x[which.max(y)],Width1=(max(x)-min(x))/6,Amplitude2=max(y)/2,Center2=median(x),Width2=(max(x)-min(x))/6),algorithm="port",lower=c(-Inf,-Inf,0,-Inf,-Inf,0),control=nls.control(maxiter=200))`,
+        terms: ["Amplitude1", "Center1", "Width1", "Amplitude2", "Center2", "Width2"],
+        derived: [
+          {
+            label: "Area",
+            expr: 'ifelse(cf[["Width1"]]>0&cf[["Width2"]]>0,pi*(cf[["Amplitude1"]]*cf[["Width1"]]+cf[["Amplitude2"]]*cf[["Width2"]]),NA_real_)',
+          },
+        ],
+        curveFn:
+          'g<-function(xv,p) p[["Amplitude1"]]/(1+((xv-p[["Center1"]])/p[["Width1"]])^2)+p[["Amplitude2"]]/(1+((xv-p[["Center2"]])/p[["Width2"]])^2)',
+      };
+    }
+    // ── Sine waves completion (1.8, B6 §Sine waves) ──────────────────────
+    // Prism's remaining sine models, Curve Fitting Guide equations
+    // (reg_damped_sine_wave.htm, reg_sinc_wave.htm, reg_classic_sine.htm).
+    // The standard sine wave is the sine-wave equation with Baseline fixed
+    // at 0 (the guide: "in most cases, you will want to fix BASELINE to a
+    // constant value of zero") — its own entry, so the picker names it.
+    case "standard-sine-wave": {
+      // Y = Amplitude·sin((2π·X/Wavelength)+PhaseShift).
+      const start =
+        "list(Amplitude=(max(y)-min(y))/2,Wavelength=2*(max(x)-min(x))/max(1,sum(diff(sign(y-mean(y)))!=0)),PhaseShift=0)";
+      return {
+        kind: "nls",
+        fit: `m<-nls(y~Amplitude*sin((2*pi*x/Wavelength)+PhaseShift),start=${start},algorithm="port",lower=c(-Inf,0,-Inf),control=nls.control(maxiter=200))`,
+        terms: ["Amplitude", "Wavelength", "PhaseShift"],
+        derived: [overK("Frequency", "1", "Wavelength")],
+        curveFn:
+          'g<-function(xv,p) p[["Amplitude"]]*sin((2*pi*xv/p[["Wavelength"]])+p[["PhaseShift"]])',
+      };
+    }
+    case "damped-sine-wave": {
+      // Y = Amplitude·exp(−K·X)·sin((2π·X/Wavelength)+PhaseShift).
+      // Half-life = 0.693/K (guide). No Baseline in Prism's equation.
+      const start =
+        "list(Amplitude=(max(y)-min(y))/2,Wavelength=2*(max(x)-min(x))/max(1,sum(diff(sign(y-mean(y)))!=0)),PhaseShift=0,K=0.1)";
+      return {
+        kind: "nls",
+        fit: `m<-nls(y~Amplitude*exp(-K*x)*sin((2*pi*x/Wavelength)+PhaseShift),start=${start},algorithm="port",lower=c(-Inf,0,-Inf,0),control=nls.control(maxiter=200))`,
+        terms: ["Amplitude", "Wavelength", "PhaseShift", "K"],
+        derived: [overK("Frequency", "1", "Wavelength"), overK("Half-life", "log(2)", "K")],
+        curveFn:
+          'g<-function(xv,p) p[["Amplitude"]]*exp(-p[["K"]]*xv)*sin((2*pi*xv/p[["Wavelength"]])+p[["PhaseShift"]])',
+      };
+    }
+    case "sinc":
+      // Y = Amplitude·sin(2π·X/Wavelength)/(2π·X/Wavelength), Y = Amplitude
+      // at X = 0 (guide's IF(X=0,Amplitude,…)). ifelse evaluates both
+      // branches, but the NaN in the unselected branch is discarded — the
+      // FOUR_X pattern. The Wavelength start counts the sign changes of
+      // the raw Y (each zero crossing is half a wavelength apart): the
+      // demeaned count the sine models use collapses here, because a
+      // sinc's mean sits above most of its lobes.
+      return {
+        kind: "nls",
+        fit: "m<-nls(y~ifelse(x==0,Amplitude,Amplitude*sin(2*pi*x/Wavelength)/(2*pi*x/Wavelength)),start=list(Amplitude=max(y),Wavelength=2*(max(x)-min(x))/max(1,sum(diff(sign(y))!=0))),algorithm=\"port\",lower=c(-Inf,0),control=nls.control(maxiter=200))",
+        terms: ["Amplitude", "Wavelength"],
+        derived: [overK("Frequency", "1", "Wavelength")],
+        curveFn:
+          'g<-function(xv,p) ifelse(xv==0,p[["Amplitude"]],p[["Amplitude"]]*sin(2*pi*xv/p[["Wavelength"]])/(2*pi*xv/p[["Wavelength"]]))',
+      };
+    // ── Enzyme kinetics (plan 09) ───────────────────────────────────────
+    // All three fit with nls() algorithm "port" (nl2sol), like plan 08's
+    // exponentials: the default Gauss-Newton fails to converge on
+    // (near-)noiseless fits in WebR's R 4.6.0 even from exact starts, while
+    // "port" recovers the generating parameters. Michaelis-Menten is
+    // algebraically the hyperbola (Bmax·X/(Kd + X)) with Prism's Vmax/Km
+    // names — a separate model entry, same formula, no duplicated fitter.
+    // None sets positiveX: the formulas are defined at X = 0, so the
+    // vehicle point stays in the fit; median(x[x > 0]) is used only for
+    // the Km/Khalf start values. All three set nonNegativeX (R3-10): the
+    // interpolation grid and point-estimate search must stay at X ≥ 0 —
+    // below zero allosteric-sigmoidal is NaN for a non-integer Hill slope
+    // and Michaelis-Menten's pole at −Km captures the band inversion.
+    case "michaelis-menten": {
+      // Y = Vmax·X / (Km + X). Vmax/Km's CI is the delta method (upstream
+      // reports no CI for it; Prism does).
+      const ratio = 'cf[["Vmax"]]/cf[["Km"]]';
+      const se =
+        'sqrt(V["Vmax","Vmax"]/cf[["Km"]]^2+cf[["Vmax"]]^2*V["Km","Km"]/cf[["Km"]]^4-2*cf[["Vmax"]]*V["Vmax","Km"]/cf[["Km"]]^3)';
+      return {
+        kind: "nls",
+        fit: "m<-nls(y~Vmax*x/(Km+x),start=list(Vmax=max(y)*1.1,Km=median(x[x>0])),algorithm=\"port\")",
+        terms: ["Vmax", "Km"],
+        nonNegativeX: true,
+        derived: [
+          {
+            label: "Vmax/Km",
+            expr: `ifelse(cf[["Km"]]>0,${ratio},NA_real_)`,
+            low: `ifelse(cf[["Km"]]>0,${ratio}-q*${se},NA_real_)`,
+            high: `ifelse(cf[["Km"]]>0,${ratio}+q*${se},NA_real_)`,
+          },
+        ],
+        curveFn: 'g<-function(xv,p) p[["Vmax"]]*xv/(p[["Km"]]+xv)',
+      };
+    }
+    case "allosteric-sigmoidal":
+      // Y = Vmax·X^h / (Khalf^h + X^h).
+      return {
+        kind: "nls",
+        fit: "m<-nls(y~Vmax*x^h/(Khalf^h+x^h),start=list(Vmax=max(y)*1.1,Khalf=median(x[x>0]),h=1),algorithm=\"port\")",
+        terms: ["Vmax", "Khalf", "HillSlope"],
+        nonNegativeX: true,
+        curveFn: 'g<-function(xv,p) p[["Vmax"]]*xv^p[["h"]]/(p[["Khalf"]]^p[["h"]]+xv^p[["h"]])',
+      };
+    case "substrate-inhibition":
+      // Y = Vmax·X / (Km + X + X²/Ki). Ki's start is the least robust, so
+      // the fit is retried once with Ki = 5 × median(S) if nls() fails.
+      return {
+        kind: "nls",
+        fit: "m<-nls(y~Vmax*x/(Km+x+x^2/Ki),start=list(Vmax=max(y)*1.5,Km=median(x[x>0]),Ki=max(x)),algorithm=\"port\")",
+        terms: ["Vmax", "Km", "Ki"],
+        nonNegativeX: true,
+        curveFn: 'g<-function(xv,p) p[["Vmax"]]*xv/(p[["Km"]]+xv+xv^2/p[["Ki"]])',
+        retryFits: [
+          {
+            fit: "m<-nls(y~Vmax*x/(Km+x+x^2/Ki),start=list(Vmax=max(y)*1.5,Km=median(x[x>0]),Ki=median(x[x>0])*5),algorithm=\"port\")",
+            method: "port",
+          },
+        ],
+      };
+    // ── Binding — Competition (plan 28) ─────────────────────────────────
+    // Prism's built-in "Two sites — Fit logIC50" fixes BOTH Hill slopes at
+    // −1 (standard slope):
+    //   Y = Bottom + (Top−Bottom)·(Frac/(1+10^(X−LogIC50Hi)) + (1−Frac)/(1+10^(X−LogIC50Lo)))
+    // Source: GraphPad Prism Curve Fitting Guide, "Equation: Two sites -
+    // Fit logIC50" (graphpad.com/guides/prism/10/curve-fitting/reg_competition_two_sites_ic50.htm).
+    // DEVIATION from the plan: the plan's equation carries a shared fitted
+    // HillSlope — that is Prism's older "classic" variable-slope form, not
+    // the built-in model, so this build has no HillSlope term.
+    // Both two-site fits use nls() algorithm "port": the default
+    // Gauss-Newton fails on (near-)noiseless two-site data in WebR's R
+    // ("step factor reduced below 'minFactor'"), while "port" recovers the
+    // generating parameters exactly (verified in R before implementing).
+    // FractionHi is bounded to [0,1] — outside it, the "fraction" is meaningless.
+    case "two-site-competition-logx": {
+      const expr =
+        "Bottom+(Top-Bottom)*(FractionHi/(1+10^(x-LogIC50Hi))+(1-FractionHi)/(1+10^(x-LogIC50Lo)))";
+      // Starting values (the plan's strategy — a bad start is the #1 reason
+      // two-site fits fail): the high-affinity LogIC50 from the
+      // low-concentration half's median X, the low-affinity one from the
+      // high half's, Frac = 0.5.
+      const start =
+        "list(Bottom=min(y),Top=max(y),LogIC50Hi=median(x[x<=median(x)]),LogIC50Lo=median(x[x>median(x)]),FractionHi=0.5)";
+      return {
+        kind: "nls",
+        fit:
+          `m<-nls(y~${expr},start=${start},algorithm="port",` +
+          `lower=c(-Inf,-Inf,-Inf,-Inf,0),upper=c(Inf,Inf,Inf,Inf,1),control=nls.control(maxiter=200))`,
+        terms: ["Bottom", "Top", "LogIC50Hi", "LogIC50Lo", "FractionHi"],
+        derived: [
+          tenTo("IC50 (high affinity)", "LogIC50Hi"),
+          ...(opts?.kiDivisor != null ? [kiFromLog("Ki (high affinity)", "LogIC50Hi", opts.kiDivisor)] : []),
+          tenTo("IC50 (low affinity)", "LogIC50Lo"),
+          ...(opts?.kiDivisor != null ? [kiFromLog("Ki (low affinity)", "LogIC50Lo", opts.kiDivisor)] : []),
+          span,
+        ],
+        curveFn:
+          'g<-function(xv,p) p[["Bottom"]]+(p[["Top"]]-p[["Bottom"]])*(p[["FractionHi"]]/(1+10^(xv-p[["LogIC50Hi"]]))+(1-p[["FractionHi"]])/(1+10^(xv-p[["LogIC50Lo"]])))',
+        asymptotes: ["Bottom", "Top"],
+        dose: { expr, midpoint: "LogIC50Hi" },
+      };
+    }
+    case "two-site-competition-x": {
+      // Same model, X the raw concentration: 1/(1+X/IC50) is the fixed-slope
+      // (−1) form in concentration units. X = 0 vehicle points are dropped
+      // (positiveX), as for the other ratio forms. The raw-concentration
+      // parameterisation is worse conditioned than the log form: in WebR's
+      // R 4.6.0 the half-median starts that the log form uses fail here
+      // ("singular convergence"), so this model starts from the geometric
+      // mean of each half instead (concentrations are log-spaced in
+      // practice) and retries once from the half-medians without bounds if
+      // port still fails — both start strategies were verified in WebR on
+      // the noiseless fixture before implementing (the retry is modelSpec's
+      // retryFits, the substrate-inhibition pattern).
+      const expr = "Bottom+(Top-Bottom)*(FractionHi/(1+x/IC50Hi)+(1-FractionHi)/(1+x/IC50Lo))";
+      const geoStart =
+        "list(Bottom=min(y),Top=max(y),IC50Hi=10^mean(log10(x[x<=median(x)])),IC50Lo=10^mean(log10(x[x>median(x)])),FractionHi=0.5)";
+      const medianStart =
+        "list(Bottom=min(y),Top=max(y),IC50Hi=median(x[x<=median(x)]),IC50Lo=median(x[x>median(x)]),FractionHi=0.5)";
+      return {
+        kind: "nls",
+        fit:
+          `m<-nls(y~${expr},start=${geoStart},algorithm="port",` +
+          `lower=c(-Inf,-Inf,0,0,0),upper=c(Inf,Inf,Inf,Inf,1),control=nls.control(maxiter=200))`,
+        terms: ["Bottom", "Top", "IC50Hi", "IC50Lo", "FractionHi"],
+        derived: [
+          ...(opts?.kiDivisor != null ? [kiFromLinear("Ki (high affinity)", "IC50Hi", opts.kiDivisor)] : []),
+          ...(opts?.kiDivisor != null ? [kiFromLinear("Ki (low affinity)", "IC50Lo", opts.kiDivisor)] : []),
+          span,
+        ],
+        nonNegativeX: true,
+        curveFn:
+          'g<-function(xv,p) p[["Bottom"]]+(p[["Top"]]-p[["Bottom"]])*(p[["FractionHi"]]/(1+xv/p[["IC50Hi"]])+(1-p[["FractionHi"]])/(1+xv/p[["IC50Lo"]]))',
+        asymptotes: ["Bottom", "Top"],
+        dose: { expr, midpoint: "IC50Hi" },
+        retryFits: [
+          {
+            fit: `m<-nls(y~${expr},start=${medianStart},algorithm="port",control=nls.control(maxiter=200))`,
+            method: "port",
+          },
+        ],
+      };
+    }
+    case "homologous-competition-logx": {
+      // Prism's "One site — Homologous": the labeled and unlabeled ligands
+      // are the same compound, so Ki = Kd by definition. With [L] the
+      // radioligand concentration (same units as 10^X) and Kd fitted:
+      //   Cold = 10^X;  Y = Bmax·[L]/([L] + Cold + Kd) + Bottom
+      // fitted as LogKd, so Kd = 10^LogKd > 0 by construction (the plan's
+      // "negative Kd" case cannot occur). Source: GraphPad Prism Curve
+      // Fitting Guide, "Equation: One site - Homologous"
+      // (graphpad.com/guides/prism/7/curve-fitting/reg_homologous_one_site_two_conc.htm).
+      // The default Gauss-Newton fails on (near-)noiseless homologous data
+      // ("singular gradient"); algorithm "port" recovers the generating
+      // parameters exactly (verified in R before implementing). The cold
+      // concentration displacing half the hot binding is IC50 = [L] + Kd.
+      const l =
+        opts?.ligandConcentration != null && Number.isFinite(opts.ligandConcentration)
+          ? String(opts.ligandConcentration)
+          : "L";
+      const expr = `Bmax*${l}/(${l}+10^x+10^LogKd)+Bottom`;
+      return {
+        kind: "nls",
+        fit:
+          `m<-nls(y~${expr},start=list(Bmax=(max(y)-min(y))*(${l}+10^median(x))/${l},` +
+          `LogKd=median(x),Bottom=min(y)),algorithm="port",control=nls.control(maxiter=200))`,
+        terms: ["Bmax", "LogKd", "Bottom"],
+        derived: [
+          tenTo("Kd", "LogKd"),
+          {
+            label: "IC50",
+            expr: `${l}+10^cf[["LogKd"]]`,
+            low: `${l}+10^pci("LogKd")[1]`,
+            high: `${l}+10^pci("LogKd")[2]`,
+          },
+        ],
+        curveFn: `g<-function(xv,p) p[["Bmax"]]*${l}/(${l}+10^xv+10^p[["LogKd"]])+p[["Bottom"]]`,
+        dose: { expr, midpoint: "LogKd" },
+        needsRadioligand: true,
+      };
+    }
+    default:
+      throw new Error(`Model "${model}" is not implemented in the shared fit yet.`);
+  }
+}
+
+/** Index of the `)` matching the `(` at `open` (-1 when unbalanced). */
+export function matchParen(s: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < s.length; i++) {
+    if (s[i] === "(") depth++;
+    else if (s[i] === ")") {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}

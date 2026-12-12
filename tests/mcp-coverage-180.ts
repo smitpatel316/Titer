@@ -1129,7 +1129,7 @@ const ROWS: Row[] = [
     checks: [
       { kind: "analysisParam", type: "nonlinear-regression", param: "fitXMin" },
       { kind: "analysisParam", type: "nonlinear-regression", param: "fitXMax" },
-      { kind: "sourceContains", file: "src/stats/xy/nonlinear-fit.ts", text: "Inflection point" },
+      { kind: "sourceContains", file: "src/stats/xy/nonlinear-models.ts", text: "Inflection point" },
     ],
   },
   {
