@@ -557,4 +557,19 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       ok(!text.includes('from "../lib/prism-write"'), `${file} must not statically import runtime symbols from ../lib/prism-write`);
     }
   });
+
+  check("track 19: Playwright specs cover InfoSheetView, FloatingNotesLayer, ProjectSearch, SimulateDataDialog, and WandDialog", () => {
+    for (const file of [
+      "tests/ui/notes-info-search.html",
+      "tests/ui/notes-info-search-fixture.tsx",
+      "tests/ui/notes-info-search.spec.ts",
+      "tests/ui/simulate-and-wand.html",
+      "tests/ui/simulate-and-wand-fixture.tsx",
+      "tests/ui/simulate-and-wand.spec.ts",
+    ]) {
+      ok(existsSync(file), `Track 19 Playwright fixture/spec must exist: ${file}`);
+    }
+    ok(readFileSync("tests/ui/notes-info-search.spec.ts", "utf8").includes("pageerror"), "notes-info-search.spec.ts must assert zero pageerrors");
+    ok(readFileSync("tests/ui/simulate-and-wand.spec.ts", "utf8").includes("pageerror"), "simulate-and-wand.spec.ts must assert zero pageerrors");
+  });
 }

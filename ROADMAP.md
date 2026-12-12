@@ -171,11 +171,12 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 
 ---
 
-## Track 19 — Expanded Playwright UI Coverage (`ProjectSearch`, `InfoSheetView`, `FloatingNotesLayer`, `SimulateDataDialog`, `WandDialog`) *(Planned)*
+## Track 19 — Expanded Playwright UI Coverage (`ProjectSearch`, `InfoSheetView`, `FloatingNotesLayer`, `SimulateDataDialog`, `WandDialog`) *(Completed)*
 
-- **Motivation:** Five interactive UI surfaces (`InfoSheetView`, `FloatingNotesLayer`, `ProjectSearch`, `SimulateDataDialog`, `WandDialog`) currently lack browser Playwright test coverage.
-- **Scope:**
-  - Add `tests/ui/notes-info-search.*` and `tests/ui/simulate-and-wand.*` Playwright fixtures and specs asserting real DOM interactions and zero `pageerror` exceptions.
+- **Motivation:** Five interactive UI surfaces (`InfoSheetView`, `FloatingNotesLayer`, `ProjectSearch`, `SimulateDataDialog`, `WandDialog`) previously lacked browser Playwright test coverage.
+- **Delivered:**
+  - Added `tests/ui/notes-info-search.spec.ts` (`notes-info-search.html`, `notes-info-search-fixture.tsx`) exercising `InfoSheetView` constants/notes editing, `FloatingNotesLayer` add/edit/color/delete, and `ProjectSearch` filtering/navigation/Escape dismissal with zero `pageerror` assertions.
+  - Added `tests/ui/simulate-and-wand.spec.ts` (`simulate-and-wand.html`, `simulate-and-wand-fixture.tsx`) exercising `SimulateDataDialog` distribution/table-type/validation controls and `WandDialog` preview/apply/prefix/Escape flows with zero `pageerror` assertions, plus `track 19` pin in `tests/checks/tracks.ts`.
 
 ---
 
