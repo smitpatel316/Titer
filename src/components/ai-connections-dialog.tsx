@@ -629,7 +629,7 @@ export function AiConnectionsDialog() {
             <div>
               <Disclosure label="Permissions" summary={allowlist ? `${enabledTools} tools enabled` : undefined}>
                 <p className="text-small text-secondary">
-                  The default group has 7 tools that read project data. There are 26 read-only and 76 that can
+                  The default group has 7 tools that read project data. There are 27 read-only and 76 that can
                   change data or run actions. Enable additional groups only for apps you trust.
                 </p>
                 {allowlist === null ? (

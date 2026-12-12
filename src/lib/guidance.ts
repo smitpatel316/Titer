@@ -14,6 +14,7 @@
 // recommendTests directly. It reads no data and runs no statistics —
 // the tests themselves stay in stats/.
 import type { AnalysisType } from "../stats/types";
+import { hasXColumn, type TableData, type TableType } from "../store/types";
 
 /** What the user wants to find out. */
 export type GuidanceGoal = "compare" | "associate" | "predict" | "survival" | "distribution" | "curve" | "reduce";
@@ -687,4 +688,140 @@ export function pruneGuidanceAnswers(next: Partial<GuidanceAnswers>): Partial<Gu
     }
   }
   return out;
+}
+
+const VALID_GOALS: GuidanceGoal[] = ["compare", "associate", "predict", "survival", "distribution", "curve", "reduce"];
+const VALID_OUTCOMES: GuidanceOutcome[] = ["continuous", "categorical", "time-to-event", "count"];
+const VALID_DESIGNS: GuidanceDesign[] = ["independent", "paired", "repeated"];
+const VALID_DISTRIBUTIONS: NonNullable<GuidanceAnswers["distribution"]>[] = ["gaussian", "not-gaussian", "unknown"];
+const VALID_CURVE_KINDS: NonNullable<GuidanceAnswers["curveKind"]>[] = [
+  "dose-response",
+  "binding",
+  "enzyme",
+  "general",
+];
+
+/** Count how many data sets (groups for Grouped/Nested, Y/data columns otherwise) hold at least one value. */
+export function countPopulatedDatasets(tableType: TableType, data: TableData): number {
+  const titleOffset = data.columns[0] === "Title" ? 1 : 0;
+  const lead = titleOffset + (hasXColumn(tableType) ? 1 : 0);
+  const populatedCols: number[] = [];
+  for (let c = lead; c < data.columns.length; c++) {
+    const hasValue = data.rows.some((row) => {
+      const cell = row[c];
+      return cell !== null && cell !== undefined && String(cell).trim() !== "";
+    });
+    if (hasValue) populatedCols.push(c);
+  }
+  if (tableType === "grouped" || tableType === "nested") {
+    const groups = new Set(populatedCols.map((c) => data.columns[c].split(":")[0]));
+    return groups.size;
+  }
+  return populatedCols.length;
+}
+
+/** Infer starting guidance answers from a table's type and populated dataset count. */
+export function inferGuidanceFromTable(tableType: TableType, data: TableData): Partial<GuidanceAnswers> {
+  const count = countPopulatedDatasets(tableType, data);
+  const groupsFromCount = (): GuidanceAnswers["groups"] | undefined =>
+    count <= 0 ? undefined : count === 1 ? 1 : count === 2 ? 2 : "many";
+
+  switch (tableType) {
+    case "survival":
+      return { goal: "survival", outcome: "time-to-event" };
+    case "contingency": {
+      const groups = groupsFromCount();
+      return { goal: "compare", outcome: "categorical", ...(groups ? { groups } : {}) };
+    }
+    case "parts-of-whole":
+      return { goal: "compare", outcome: "categorical", groups: 1 };
+    case "xy":
+      return { goal: "curve", outcome: "continuous" };
+    case "multiple":
+      return count > 0
+        ? { goal: "predict", outcome: "continuous", predictors: count > 2 ? "many" : 1 }
+        : { goal: "predict", outcome: "continuous" };
+    case "grouped":
+      return { goal: "compare", outcome: "continuous", groups: "many", factors: 2 };
+    case "column":
+    case "nested": {
+      const groups = groupsFromCount();
+      return { goal: "compare", outcome: "continuous", ...(groups ? { groups } : {}) };
+    }
+  }
+}
+
+function parseCountChoice<N extends number>(
+  raw: unknown,
+  field: string,
+  allowedNumber: N,
+): N | "many" | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (raw === "many") return "many";
+  if (raw === allowedNumber || raw === String(allowedNumber)) return allowedNumber;
+  throw new Error(`Invalid guidance ${field} “${String(raw)}”: expected ${allowedNumber} or "many".`);
+}
+
+function parseEnumChoice<T extends string>(raw: unknown, field: string, allowed: readonly T[]): T | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw === "string" && (allowed as readonly string[]).includes(raw)) {
+    return raw as T;
+  }
+  throw new Error(`Invalid guidance ${field} “${String(raw)}”: expected one of ${allowed.join(", ")}.`);
+}
+
+/** Validate raw JSON / MCP arguments into normalized `GuidanceAnswers`. */
+export function parseGuidanceAnswers(raw: Record<string, unknown>): GuidanceAnswers {
+  const goal = parseEnumChoice(raw.goal, "goal", VALID_GOALS);
+  if (!goal) {
+    throw new Error(`Missing or invalid guidance goal: expected one of ${VALID_GOALS.join(", ")}.`);
+  }
+  const outcome = parseEnumChoice(raw.outcome, "outcome", VALID_OUTCOMES);
+  const design = parseEnumChoice(raw.design, "design", VALID_DESIGNS);
+  const distribution = parseEnumChoice(raw.distribution, "distribution", VALID_DISTRIBUTIONS);
+  const curveKind = parseEnumChoice(raw.curveKind ?? raw.curve_kind, "curve_kind", VALID_CURVE_KINDS);
+
+  let groups: GuidanceAnswers["groups"];
+  if (raw.groups !== undefined && raw.groups !== null) {
+    if (raw.groups === "many") groups = "many";
+    else if (raw.groups === 1 || raw.groups === "1") groups = 1;
+    else if (raw.groups === 2 || raw.groups === "2") groups = 2;
+    else throw new Error(`Invalid guidance groups “${String(raw.groups)}”: expected 1, 2, or "many".`);
+  }
+
+  let factors: GuidanceAnswers["factors"];
+  if (raw.factors !== undefined && raw.factors !== null) {
+    if (raw.factors === 1 || raw.factors === 2 || raw.factors === 3) {
+      factors = raw.factors;
+    } else {
+      throw new Error(`Invalid guidance factors “${String(raw.factors)}”: expected 1, 2, or 3.`);
+    }
+  }
+
+  const predictors = parseCountChoice(raw.predictors, "predictors", 1);
+  const categories = parseCountChoice(raw.categories, "categories", 2);
+
+  const rawBinary = raw.binaryOutcome ?? raw.binary_outcome;
+  if (rawBinary !== undefined && rawBinary !== null && typeof rawBinary !== "boolean") {
+    throw new Error(`Invalid guidance binary_outcome: expected boolean.`);
+  }
+  const rawMethod = raw.methodComparison ?? raw.method_comparison;
+  if (rawMethod !== undefined && rawMethod !== null && typeof rawMethod !== "boolean") {
+    throw new Error(`Invalid guidance method_comparison: expected boolean.`);
+  }
+
+  const assembled: Partial<GuidanceAnswers> = {
+    goal,
+    ...(outcome !== undefined ? { outcome } : {}),
+    ...(groups !== undefined ? { groups } : {}),
+    ...(design !== undefined ? { design } : {}),
+    ...(factors !== undefined ? { factors } : {}),
+    ...(distribution !== undefined ? { distribution } : {}),
+    ...(predictors !== undefined ? { predictors } : {}),
+    ...(rawBinary !== undefined && rawBinary !== null ? { binaryOutcome: rawBinary } : {}),
+    ...(categories !== undefined ? { categories } : {}),
+    ...(curveKind !== undefined ? { curveKind } : {}),
+    ...(rawMethod !== undefined && rawMethod !== null ? { methodComparison: rawMethod } : {}),
+  };
+  return { ...pruneGuidanceAnswers(assembled), goal } as GuidanceAnswers;
 }

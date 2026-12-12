@@ -9,8 +9,15 @@ test("TestAdvisorDialog exposes dialog semantics, updates branches via keyboard,
   const dialog = page.getByRole("dialog", { name: "Which test should I run?" });
   await expect(dialog).toBeVisible();
 
+  // Dose Groups has 2 populated column datasets, so Two groups is pre-selected on open.
+  await expect(dialog.getByRole("button", { name: /^Two groups/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.getByRole("button", { name: "Match table" })).toBeVisible();
+
   await dialog.getByRole("button", { name: /^Predict an outcome/ }).click();
   await expect(dialog.getByText(/Linear Regression|Multiple Linear Regression|Logistic Regression/i).first()).toBeVisible();
+
+  await dialog.getByRole("button", { name: "Match table" }).click();
+  await expect(dialog.getByRole("button", { name: /^Two groups/ })).toHaveAttribute("aria-pressed", "true");
 
   await dialog.getByRole("button", { name: "Start over" }).click();
   await expect(dialog.getByText("Choose a goal on the left to see matching tests.")).toBeVisible();

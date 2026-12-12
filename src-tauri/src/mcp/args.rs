@@ -1910,6 +1910,48 @@ pub struct ApplyWandArgs {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct RecommendTestsArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// Optional table id (as shown by titer_list_tables) to annotate recommendations with table compatibility.
+    #[serde(default)]
+    pub table_id: Option<String>,
+    /// What you want to find out: compare, associate, predict, survival, distribution, curve, or reduce.
+    pub goal: String,
+    /// Kind of outcome values: continuous, categorical, time-to-event, or count.
+    #[serde(default)]
+    pub outcome: Option<String>,
+    /// Number of groups or conditions compared (compare goal): 1, 2, or "many".
+    #[serde(default)]
+    pub groups: Option<serde_json::Value>,
+    /// Observation design: independent, paired, or repeated.
+    #[serde(default)]
+    pub design: Option<String>,
+    /// Number of grouping factors when comparing many groups: 1, 2, or 3.
+    #[serde(default)]
+    pub factors: Option<u8>,
+    /// Knowledge of the continuous outcome distribution: gaussian, not-gaussian, or unknown.
+    #[serde(default)]
+    pub distribution: Option<String>,
+    /// Number of predictors (predict goal): 1 or "many".
+    #[serde(default)]
+    pub predictors: Option<serde_json::Value>,
+    /// Whether the outcome is yes/no (predict or associate goals).
+    #[serde(default)]
+    pub binary_outcome: Option<bool>,
+    /// Number of categories (compare + categorical, one group): 2 or "many".
+    #[serde(default)]
+    pub categories: Option<serde_json::Value>,
+    /// Kind of curve (curve goal): dose-response, binding, enzyme, or general.
+    #[serde(default)]
+    pub curve_kind: Option<String>,
+    /// Whether the question compares two measurement methods on the same subjects.
+    #[serde(default)]
+    pub method_comparison: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct RunScriptArgs {
     /// Window label of the project ("project-1"); omit for the front project.
     #[serde(default)]

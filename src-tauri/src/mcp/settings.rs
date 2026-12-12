@@ -1178,6 +1178,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
             "titer_repoint_analysis",
             "titer_simulate_data",
             "titer_sample_size_power",
+            "titer_recommend_tests",
             "titer_apply_method",
             "titer_apply_wand",
             "titer_read_job",

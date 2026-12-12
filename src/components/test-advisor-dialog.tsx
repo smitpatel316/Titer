@@ -8,6 +8,7 @@ import { Button, cn } from "../ui/controls";
 import { Dialog } from "../ui/dialog";
 import { useProjectStore } from "../store/use-project-store";
 import {
+  inferGuidanceFromTable,
   pruneGuidanceAnswers,
   recommendTests,
   visibleGuidanceQuestions,
@@ -30,12 +31,26 @@ export function TestAdvisorDialog() {
   const startAnalysis = useStartAnalysis();
   const [answers, setAnswers] = React.useState<Partial<GuidanceAnswers>>(DEFAULT_ANSWERS);
 
-  if (selector?.kind !== "test-advisor") return null;
-
+  const open = selector?.kind === "test-advisor";
   const targetNode =
-    (selector.tableId ? nodes[selector.tableId] : undefined) ??
+    (open && selector.tableId ? nodes[selector.tableId] : undefined) ??
     (activeNode?.type === "table" ? activeNode : activeNode?.parentId ? nodes[activeNode.parentId] : undefined);
   const targetTable = targetNode?.type === "table" ? targetNode : undefined;
+  const targetTableId = targetTable?.id ?? null;
+  const tableDefaults = React.useMemo(
+    () =>
+      targetTable?.data ? inferGuidanceFromTable(targetTable.tableType ?? "column", targetTable.data) : DEFAULT_ANSWERS,
+    [targetTable],
+  );
+  const tableDefaultsRef = React.useRef(tableDefaults);
+  tableDefaultsRef.current = tableDefaults;
+
+  React.useEffect(() => {
+    if (!open) return;
+    setAnswers(tableDefaultsRef.current);
+  }, [open, targetTableId]);
+
+  if (!open) return null;
   const offeredOnTarget = targetTable
     ? new Set(analysisTypesOfferedForTable(targetTable.tableType ?? "column", targetTable.data))
     : null;
@@ -66,7 +81,12 @@ export function TestAdvisorDialog() {
       }
       footer={
         <div className="flex w-full items-center justify-between gap-2">
-          <Button onClick={() => setAnswers({})}>Start over</Button>
+          <div className="flex items-center gap-2">
+            <Button onClick={() => setAnswers({})}>Start over</Button>
+            {targetTable && (
+              <Button onClick={() => setAnswers(tableDefaults)}>Match table</Button>
+            )}
+          </div>
           <Button variant="accent" onClick={closeSelector}>
             Done
           </Button>

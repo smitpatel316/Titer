@@ -87,3 +87,41 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
   - Bumped release version to `2.0.37` across `package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `CITATION.cff`.
   - Added the `2.0.37` What's New entry in `src/lib/whats-new.ts` covering Guided Test Advisor, expanded AI tool calling, headless CLI exports, code-splitting startup gains, accessibility fixes, and the `flow_get_base_column` desktop fix.
   - Updated `tests/checks.ts` What's New assertions, added `track 9` version-sync verification in `tests/checks/tracks.ts`, and verified all TypeScript, ESLint, Vite, `npm test`, Playwright UI, and Rust Clippy/test gates.
+
+---
+
+## Track 10 — Guided Test Advisor MCP Surface (`titer_recommend_tests`) & Table-Aware Pre-Fill *(Completed)*
+
+- **Delivered:**
+  - Added read-only `titer_recommend_tests` MCP tool (schema in `src-tauri/src/mcp/args.rs`, handler in `src-tauri/src/mcp/tools_analyses.rs`, dispatch in `src/store/mcp-dispatch-project.ts` & `src/store/mcp-dispatch.ts`, and AI chat read-only tool group wiring) with optional `table_id` compatibility checking.
+  - Added table-structure inference (`countPopulatedDatasets`, `inferGuidanceFromTable`) and validation (`parseGuidanceAnswers`) in `src/lib/guidance.ts`, and pre-populated `TestAdvisorDialog` (`src/components/test-advisor-dialog.tsx`) with a `"Match table"` quick-reset button.
+
+---
+
+## Track 11 — Headless CLI Expansion (`titer inspect` & `titer validate`) *(Planned)*
+
+- Add `titer inspect <project> [--json]` and `titer validate <project...>` subcommands to `src-tauri/src/cli.rs` and `src-tauri/tauri.conf.json` with full unit tests.
+
+---
+
+## Track 12 — Second-Wave Cold-Startup Code-Splitting *(Planned)*
+
+- Dynamically load heavy on-demand subsystems (Prism import/export, Office/vector export, `JSZip` consumers, and modal-only dialogs) to shrink eager cold-startup JS.
+
+---
+
+## Track 13 — Rust `--all-targets` Zero-Warning Clippy & Zero-Error Playwright Hygiene *(Planned)*
+
+- Resolve all 10 remaining Clippy warnings on Rust test targets (`--all-targets -- -D warnings`) and fix Playwright fixture `__TAURI_INTERNALS__` ordering / duplicate `createRoot` mount warnings with a `pageerror` guard.
+
+---
+
+## Track 14 — Expanded Playwright UI Coverage for Core Views & Dialogs *(Planned)*
+
+- Add Playwright UI specs for Graph View & Format Panel, Figure View, and Import / Export & Sample Size/Power dialogs.
+
+---
+
+## Track 15 — Remaining Monolith & `tests/checks.ts` Modularization *(Planned)*
+
+- Split `src/views/graphs/format-sections.tsx` and `src-tauri/src/mcp/tests.rs` into domain submodules, and continue extracting `tests/checks.ts` into `tests/checks/*.ts`.

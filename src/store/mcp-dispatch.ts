@@ -117,6 +117,7 @@ import {
   executeApplyMethod,
   executeApplyTemplate,
   executeApplyWand,
+  executeRecommendTests,
   executeRedo,
   executeRunScript,
   executeSampleSizePower,
@@ -321,6 +322,8 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       return executeCopyTable(job, toExportDeps(deps));
     case "sample-size-power":
       return executeSampleSizePower(job);
+    case "recommend-tests":
+      return executeRecommendTests(job, deps.getState);
     default:
       throw new Error(`Unknown job action “${job.action}”.`);
   }

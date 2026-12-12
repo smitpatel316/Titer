@@ -979,6 +979,126 @@ impl TiterMcpServer {
         }
     }
 
+    /// Guided statistical test advisor ("Which test should I run?"):
+    /// evaluates the guidance decision engine in TypeScript and optionally
+    /// checks compatibility against an open table's type and data.
+    #[tool(
+        name = "titer_recommend_tests",
+        description = "Guided statistical test advisor ('Which test should I run?'): recommends ranked statistical tests for a research goal (compare, associate, predict, survival, distribution, curve, reduce) with plain-language rationales, caveats, normality pre-checks, and optional table_id compatibility checks against an open table.",
+        annotations(
+            title = "Recommend statistical tests",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn recommend_tests(
+        &self,
+        Parameters(args): Parameters<RecommendTestsArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        const GOALS: &[&str] = &["compare", "associate", "predict", "survival", "distribution", "curve", "reduce"];
+        const OUTCOMES: &[&str] = &["continuous", "categorical", "time-to-event", "count"];
+        const DESIGNS: &[&str] = &["independent", "paired", "repeated"];
+        const DISTRIBUTIONS: &[&str] = &["gaussian", "not-gaussian", "unknown"];
+        const CURVE_KINDS: &[&str] = &["dose-response", "binding", "enzyme", "general"];
+        let call_args = serde_json::json!({
+            "project_id": args.project_id,
+            "table_id": args.table_id,
+            "goal": args.goal,
+            "outcome": args.outcome,
+            "groups": args.groups,
+            "design": args.design,
+            "factors": args.factors,
+            "distribution": args.distribution,
+            "predictors": args.predictors,
+            "binary_outcome": args.binary_outcome,
+            "categories": args.categories,
+            "curve_kind": args.curve_kind,
+            "method_comparison": args.method_comparison,
+        });
+        let result: Result<serde_json::Value, String> = async {
+            if !GOALS.contains(&args.goal.as_str()) {
+                return Err(format!("Unknown guidance goal “{}”. Expected one of: {}.", args.goal, GOALS.join(", ")));
+            }
+            if let Some(outcome) = &args.outcome {
+                if !OUTCOMES.contains(&outcome.as_str()) {
+                    return Err(format!(
+                        "Unknown guidance outcome “{outcome}”. Expected one of: {}.",
+                        OUTCOMES.join(", ")
+                    ));
+                }
+            }
+            if let Some(design) = &args.design {
+                if !DESIGNS.contains(&design.as_str()) {
+                    return Err(format!(
+                        "Unknown guidance design “{design}”. Expected one of: {}.",
+                        DESIGNS.join(", ")
+                    ));
+                }
+            }
+            if let Some(factors) = args.factors {
+                if !(1..=3).contains(&factors) {
+                    return Err(format!("Invalid guidance factors {factors}. Expected 1, 2, or 3."));
+                }
+            }
+            if let Some(distribution) = &args.distribution {
+                if !DISTRIBUTIONS.contains(&distribution.as_str()) {
+                    return Err(format!(
+                        "Unknown guidance distribution “{distribution}”. Expected one of: {}.",
+                        DISTRIBUTIONS.join(", ")
+                    ));
+                }
+            }
+            if let Some(curve_kind) = &args.curve_kind {
+                if !CURVE_KINDS.contains(&curve_kind.as_str()) {
+                    return Err(format!(
+                        "Unknown guidance curve_kind “{curve_kind}”. Expected one of: {}.",
+                        CURVE_KINDS.join(", ")
+                    ));
+                }
+            }
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            if let Some(table_id) = &args.table_id {
+                let snapshots = self.state.snapshots();
+                let snap = snapshots.get(&project_id).ok_or_else(|| {
+                    format!("No open project with id “{project_id}”. Ask titer_list_projects for the open projects.")
+                })?;
+                snapshot_node(snap, table_id, "table")?;
+            }
+            self.run_table_job(
+                &project_id,
+                "recommend-tests",
+                serde_json::json!({
+                    "table_id": args.table_id,
+                    "goal": args.goal,
+                    "outcome": args.outcome,
+                    "groups": args.groups,
+                    "design": args.design,
+                    "factors": args.factors,
+                    "distribution": args.distribution,
+                    "predictors": args.predictors,
+                    "binary_outcome": args.binary_outcome,
+                    "categories": args.categories,
+                    "curve_kind": args.curve_kind,
+                    "method_comparison": args.method_comparison,
+                }),
+            )
+            .await
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_recommend_tests", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_recommend_tests", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
     /// Apply a .pzm method file's analyses + graphs to a table (Analysis ▸
     /// Apply Method…). Only what the table offers is applied; the rest is
     /// reported under skipped with its reason, and a graph link to an

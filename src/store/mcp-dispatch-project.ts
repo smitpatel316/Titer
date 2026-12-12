@@ -2,6 +2,19 @@
 import { SIMULATION_DISTRIBUTIONS, type SimulationDistribution, type SimulationSpec } from "../stats/types";
 import { simulateTableData, validateSimulationSpec } from "../stats/simulation/simulate";
 import { solveSampleSizePower, validateSampleSizeParams } from "../stats/sample-size-power";
+import {
+  countPopulatedDatasets,
+  inferGuidanceFromTable,
+  parseGuidanceAnswers,
+  recommendTests,
+  visibleGuidanceQuestions,
+} from "../lib/guidance";
+import {
+  analysisLabel,
+  analysisTypesOfferedForTable,
+  pickerValueForAnalysis,
+  tableTypesSupportingAnalysis,
+} from "../views/analyses";
 import { parseProjectText } from "../lib/project-file";
 import { extractMethod, foreignTemplateMessage, methodForTable, remapGraphOptions } from "../lib/template";
 import { TEMPLATES, planTemplateApply, templateById } from "../lib/templates";
@@ -375,6 +388,66 @@ export async function executeSampleSizePower(job: McpJob): Promise<JobCompletion
       solved_n: r.solvedN,
       solved_power: r.solvedPower,
       plain_language: r.plainLanguage,
+    },
+  };
+}
+
+export async function executeRecommendTests(job: McpJob, getState: JobDeps["getState"]): Promise<JobCompletion> {
+  const args = (job.args ?? {}) as Record<string, unknown>;
+  const answers = parseGuidanceAnswers(args);
+  const rawTableId = args.table_id ?? args.tableId;
+  let tableInfo: {
+    id: string;
+    name: string;
+    table_type: string;
+    populated_datasets: number;
+    inferred_answers: ReturnType<typeof inferGuidanceFromTable>;
+  } | null = null;
+  let offered: Set<string> | null = null;
+
+  if (rawTableId !== undefined && rawTableId !== null && String(rawTableId).trim() !== "") {
+    const tableId = String(rawTableId);
+    const node = getState().nodes[tableId];
+    if (!node) {
+      throw new Error(`No node with id “${tableId}” — ask titer_list_tables for the project's tables.`);
+    }
+    if (node.type !== "table") {
+      throw new Error(`Node “${tableId}” (${node.type}) is not a table — pass a table id from titer_list_tables.`);
+    }
+    const tableType = node.tableType ?? "column";
+    const tableData = node.data ?? { columns: [], rows: [] };
+    offered = new Set(analysisTypesOfferedForTable(tableType, tableData));
+    tableInfo = {
+      id: node.id,
+      name: node.name,
+      table_type: tableType,
+      populated_datasets: countPopulatedDatasets(tableType, tableData),
+      inferred_answers: inferGuidanceFromTable(tableType, tableData),
+    };
+  }
+
+  const recommendations = recommendTests(answers).map((rec) => ({
+    analysis: rec.analysis,
+    label: analysisLabel(rec.analysis),
+    picker_value: pickerValueForAnalysis(rec.analysis),
+    why: rec.why,
+    caveats: rec.caveats,
+    check_first: rec.checkFirst ?? null,
+    check_first_label: rec.checkFirst ? analysisLabel(rec.checkFirst) : null,
+    supported_table_types: tableTypesSupportingAnalysis(rec.analysis),
+    compatible_with_table: offered ? offered.has(rec.analysis) : null,
+  }));
+
+  return {
+    result: {
+      answers,
+      table: tableInfo,
+      recommendations,
+      follow_up_questions: visibleGuidanceQuestions(answers).map((q) => ({
+        id: q.id,
+        prompt: q.prompt,
+        options: q.options,
+      })),
     },
   };
 }

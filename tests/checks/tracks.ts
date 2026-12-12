@@ -2,10 +2,18 @@
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { InMemoryFlowStore } from "../../src/flow/store";
-import { pruneGuidanceAnswers, visibleGuidanceQuestions } from "../../src/lib/guidance";
+import {
+  countPopulatedDatasets,
+  inferGuidanceFromTable,
+  parseGuidanceAnswers,
+  pruneGuidanceAnswers,
+  visibleGuidanceQuestions,
+} from "../../src/lib/guidance";
 import { WHAT_S_NEW } from "../../src/lib/whats-new";
+import { executeRecommendTests } from "../../src/store/mcp-dispatch-project";
+import type { JobDeps } from "../../src/store/mcp-dispatch-types";
 import { pickerValueForAnalysis, tableTypesSupportingAnalysis } from "../../src/views/analyses";
-import { readRustMainSource } from "../rust-source";
+import { readRustMainSource, readRustMcpSource } from "../rust-source";
 import type { CheckRegistrar } from "./types";
 
 export function registerTrackChecks(check: CheckRegistrar): void {
@@ -228,5 +236,109 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(cff.includes(`version: ${ver}`), "CITATION.cff must match package.json version");
     strictEqual(WHAT_S_NEW[0]?.version, ver, "WHAT_S_NEW newest entry must match package.json version");
     ok(WHAT_S_NEW.some((entry) => entry.version === "2.0.37"), "WHAT_S_NEW must include 2.0.37 release notes");
+  });
+
+  check("track 10: titer_recommend_tests MCP tool and table-aware TestAdvisor pre-fill work end to end", async () => {
+    const colData = {
+      columns: ["Title", "Ctrl", "Treated", "Empty"],
+      rows: [
+        ["R1", "10", "14", null],
+        ["R2", "11", "15", ""],
+      ],
+    };
+    strictEqual(countPopulatedDatasets("column", colData), 2, "ignores trailing empty column");
+    deepStrictEqual(
+      inferGuidanceFromTable("column", colData),
+      { goal: "compare", outcome: "continuous", groups: 2 },
+      "2-group column table infers compare/continuous/2 groups",
+    );
+    const groupedData = {
+      columns: ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+      rows: [["R1", "1", "2", "3", "4"]],
+    };
+    strictEqual(countPopulatedDatasets("grouped", groupedData), 2, "grouped counts unique group prefixes");
+    deepStrictEqual(
+      inferGuidanceFromTable("survival", { columns: ["Time", "Ctrl", "Drug"], rows: [["5", "1", "0"]] }),
+      { goal: "survival", outcome: "time-to-event" },
+      "survival table infers survival goal",
+    );
+
+    deepStrictEqual(
+      parseGuidanceAnswers({ goal: "compare", outcome: "continuous", groups: "2", method_comparison: true }),
+      { goal: "compare", outcome: "continuous", groups: 2, methodComparison: true },
+      "parseGuidanceAnswers accepts string numbers and snake_case keys",
+    );
+
+    const state: ReturnType<JobDeps["getState"]> = {
+      nodes: {
+        t1: {
+          id: "t1",
+          type: "table",
+          name: "Dose Groups",
+          tableType: "column",
+          parentId: null,
+          data: colData,
+        },
+      },
+      rootOrder: ["t1"],
+      childOrder: { t1: [] },
+      activeNodeId: "t1",
+      filePath: null,
+      revision: 1,
+      isDirty: false,
+      past: [],
+      future: [],
+    };
+    const standalone = await executeRecommendTests(
+      { job_id: "j1", project_id: "p1", action: "recommend-tests", args: { goal: "survival" }, status: "queued" } as never,
+      () => state,
+    );
+    const standaloneResult = standalone.result as {
+      table: unknown;
+      recommendations: { analysis: string; compatible_with_table: boolean | null }[];
+    };
+    strictEqual(standaloneResult.table, null);
+    strictEqual(standaloneResult.recommendations[0]?.analysis, "survival");
+    strictEqual(standaloneResult.recommendations[0]?.compatible_with_table, null);
+
+    const withTable = await executeRecommendTests(
+      {
+        job_id: "j2",
+        project_id: "p1",
+        action: "recommend-tests",
+        args: { goal: "compare", outcome: "continuous", groups: 2, table_id: "t1" },
+        status: "queued",
+      } as never,
+      () => state,
+    );
+    const withTableResult = withTable.result as {
+      table: { id: string; populated_datasets: number } | null;
+      recommendations: { analysis: string; compatible_with_table: boolean | null }[];
+    };
+    strictEqual(withTableResult.table?.id, "t1");
+    strictEqual(withTableResult.table?.populated_datasets, 2);
+    strictEqual(withTableResult.recommendations[0]?.compatible_with_table, true);
+
+    const incompatible = await executeRecommendTests(
+      {
+        job_id: "j3",
+        project_id: "p1",
+        action: "recommend-tests",
+        args: { goal: "survival", table_id: "t1" },
+        status: "queued",
+      } as never,
+      () => state,
+    );
+    const incompatibleResult = incompatible.result as {
+      recommendations: { analysis: string; compatible_with_table: boolean | null }[];
+    };
+    strictEqual(incompatibleResult.recommendations[0]?.compatible_with_table, false);
+
+    const mcp = readRustMcpSource();
+    ok(mcp.includes('name = "titer_recommend_tests"'), "Rust MCP must register titer_recommend_tests");
+    const dispatch = readFileSync("src/store/mcp-dispatch.ts", "utf8");
+    ok(dispatch.includes('case "recommend-tests":'), "frontend dispatcher must route recommend-tests");
+    const dialog = readFileSync("src/components/test-advisor-dialog.tsx", "utf8");
+    ok(dialog.includes("inferGuidanceFromTable") && dialog.includes("Match table"), "TestAdvisorDialog must pre-fill from active table");
   });
 }

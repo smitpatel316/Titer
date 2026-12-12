@@ -1556,7 +1556,7 @@ fn call_raw_text(resp: &serde_json::Value) -> &str {
 async fn mcp_smoke_job_plumbing_over_http() {
     let state = job_state();
     // The allowlist gates tools/list and tools/call (contract §12):
-    // this test drives all 102 tools, so it enables every group first.
+    // this test drives all 103 tools, so it enables every group first.
     // The default-allowlist behaviour is covered by
     // `mcp_smoke_allowlist_default_over_http` below.
     let allowlist_dir = allowlist_scratch_dir(
@@ -1609,8 +1609,8 @@ async fn mcp_smoke_job_plumbing_over_http() {
         list["result"]["tools"].as_array().expect("tools").iter().filter_map(|t| t["name"].as_str()).collect();
     assert_eq!(
         names.len(),
-        102,
-        "seven read tools + five read-more tools + three discovery tools + seven project tools + four tab tools + twelve table tools + fourteen analysis tools (incl. three job tools) + twenty-three graph/figure/info-sheet/drawing/layout tools + seven export tools + nine cloud tools + two destructive tools + nine flow tools: {names:?}"
+        103,
+        "seven read tools + five read-more tools + three discovery tools + seven project tools + four tab tools + twelve table tools + fifteen analysis tools (incl. three job tools) + twenty-three graph/figure/info-sheet/drawing/layout tools + seven export tools + nine cloud tools + two destructive tools + nine flow tools: {names:?}"
     );
     for name in ["titer_list_backups"] {
         assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
@@ -1720,6 +1720,7 @@ async fn mcp_smoke_job_plumbing_over_http() {
     for name in [
         "titer_simulate_data",
         "titer_sample_size_power",
+        "titer_recommend_tests",
         "titer_apply_method",
         "titer_apply_wand",
         "titer_run_script",
@@ -3456,7 +3457,7 @@ fn allowlist_groups_cover_all_tools_once() {
     // the part that actually catches it.
     let mut all: Vec<&str> = ALLOWLIST_GROUPS.iter().flat_map(|g| g.tools.iter().copied()).collect();
     all.sort_unstable();
-    assert_eq!(all.len(), 102, "tool inventory changed — assign the new tool a group: {all:?}");
+    assert_eq!(all.len(), 103, "tool inventory changed — assign the new tool a group: {all:?}");
     let mut deduped = all.clone();
     deduped.dedup();
     assert_eq!(deduped, all, "a tool is in two groups: {all:?}");
@@ -3610,7 +3611,7 @@ fn all_tools_output_schema_is_typed_object() {
     // that (and the tool count) at the choke point.
     let server = TiterMcpServer::new(job_state());
     let tools = server.tool_router.list_all();
-    assert_eq!(tools.len(), 102, "tool count changed — update this pin");
+    assert_eq!(tools.len(), 103, "tool count changed — update this pin");
     for t in &tools {
         let schema = t
             .output_schema
@@ -4368,7 +4369,7 @@ fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
     assert!(tools.contains(&"titer_send_feedback"), "feedback is in the entry: {tools:?}");
     assert_eq!(tools.len(), 8, "seven read + feedback: {tools:?}");
     // All groups on: Antigravity gets everything the server offers —
-    // all 102 tools, including the destructive ones (seq 540: the
+    // all 103 tools, including the destructive ones (seq 540: the
     // allowlist is the only gate; the entry must not narrow it).
     let all_groups: Vec<&str> = ALLOWLIST_GROUPS.iter().map(|g| g.id).collect();
     let entry = expected_antigravity_entry(bridge, &allowed_for(&all_groups));
@@ -4378,7 +4379,7 @@ fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
         .iter()
         .filter_map(|v| v.as_str())
         .collect();
-    assert_eq!(tools.len(), 102, "all tools on by default: {tools:?}");
+    assert_eq!(tools.len(), 103, "all tools on by default: {tools:?}");
     assert!(tools.contains(&"titer_delete_node"), "destructive tools included: {tools:?}");
     assert!(tools.contains(&"titer_run_script"), "destructive tools included: {tools:?}");
     assert!(tools.contains(&"titer_send_feedback"), "feedback included: {tools:?}");
@@ -4643,4 +4644,98 @@ fn export_extension_is_appended_when_the_dot_is_not_a_real_extension() {
     assert_eq!(ensure_export_extension("/tmp/Talk.key", "key"), "/tmp/Talk.key");
     assert_eq!(ensure_export_extension("/tmp/fig", "png"), "/tmp/fig.png");
     assert_eq!(ensure_export_extension("/tmp/figure.", "png"), "/tmp/figure.png");
+}
+
+#[tokio::test]
+async fn recommend_tests_validates_inputs_and_enqueues_job() {
+    let state = job_state();
+    let allowlist_dir = allowlist_scratch_dir("recommend-tests", &["analyses"]);
+    state.lock().dir = Some(allowlist_dir.clone());
+    state.lock().last_published = Some("project-1".to_string());
+    state.lock().token = Some(SMOKE_TOKEN.to_string());
+    let cancel = CancellationToken::new();
+    let router = mcp_router(state.clone(), cancel.child_token());
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+    let url = format!("http://127.0.0.1:{port}{MCP_PATH}");
+    let client = reqwest::Client::new();
+
+    let (_, session) = mcp_post(
+        &client,
+        &url,
+        None,
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": { "protocolVersion": "2025-11-25", "capabilities": {},
+                            "clientInfo": { "name": "recommend-test", "version": "0" } } }),
+    )
+    .await;
+    let session = session.expect("session");
+    let _ = mcp_post(&client, &url, Some(&session), json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).await;
+
+    let (bad_goal, _) = mcp_post(
+        &client,
+        &url,
+        Some(&session),
+        tools_call(2, "titer_recommend_tests", json!({ "goal": "bogus-goal" })),
+    )
+    .await;
+    assert_eq!(bad_goal["result"]["isError"], true);
+    assert!(call_raw_text(&bad_goal).contains("Unknown guidance goal"));
+
+    let (bad_table, _) = mcp_post(
+        &client,
+        &url,
+        Some(&session),
+        tools_call(3, "titer_recommend_tests", json!({ "goal": "compare", "table_id": "missing-table" })),
+    )
+    .await;
+    assert_eq!(bad_table["result"]["isError"], true);
+    assert!(call_raw_text(&bad_table).contains("No node with id"));
+
+    let state_for_worker = state.clone();
+    let worker = tokio::spawn(async move {
+        for _ in 0..50 {
+            let jobs = state_for_worker.take_jobs("project-1");
+            if let Some(job) = jobs.into_iter().next() {
+                assert_eq!(job.action, "recommend-tests");
+                assert_eq!(job.args["table_id"], "t1");
+                let _ = state_for_worker.complete_job(
+                    "project-1",
+                    &job.job_id,
+                    JobStatus::Done,
+                    Some(json!({
+                        "answers": { "goal": "compare", "outcome": "continuous", "groups": 2 },
+                        "table": { "id": "t1" },
+                        "recommendations": [],
+                        "follow_up_questions": []
+                    })),
+                    None,
+                    None,
+                );
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    });
+
+    let (ok_resp, _) = mcp_post(
+        &client,
+        &url,
+        Some(&session),
+        tools_call(
+            4,
+            "titer_recommend_tests",
+            json!({ "project_id": "project-1", "table_id": "t1", "goal": "compare", "outcome": "continuous", "groups": 2 }),
+        ),
+    )
+    .await;
+    worker.await.expect("worker");
+    assert_ne!(ok_resp["result"]["isError"], true, "unexpected error: {ok_resp}");
+    assert_eq!(call_text(&ok_resp)["table"]["id"], "t1");
+
+    server.abort();
+    let _ = std::fs::remove_dir_all(&allowlist_dir);
 }
