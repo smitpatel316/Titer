@@ -610,6 +610,7 @@ import * as channelModule from "../src/lib/channel";
 // Seq 187: release/website/updater verification as E2E checks — the
 // pure verifiers the live release runner drives (tests/release-channel.ts).
 import {
+  defaultGithubAssets,
   verifyChannelManifest,
   verifyGithubRelease,
   verifySiteCards,
@@ -42011,6 +42012,42 @@ check("release-verify: site cards must show the right version per platform, with
 check("release-verify: the GitHub release must exist with the expected assets", () => {
   const assets = ["Titer-2.0.22-aarch64.dmg", "Titer-2.0.22.zip", "Titer-2.0.22-windows-x64.exe"];
   deepStrictEqual(verifyGithubRelease(seq187GithubRelease, { ...seq187Expected, assets }), []);
+  // Sweep 114: the DEFAULT expected assets must cover everything the
+  // site links on the release — the Intel x64 DMG and the Linux
+  // AppImage included — or a release missing either verified clean.
+  // They count only at the cut version: a lagging platform's asset
+  // lives on its older release and must not false-fail the cut.
+  deepStrictEqual(defaultGithubAssets({ version: "2.0.37" }), [
+    "Titer-2.0.37-aarch64.dmg",
+    "Titer-2.0.37-x64.dmg",
+    "Titer-2.0.37.zip",
+    "Titer-2.0.37-windows-x64.exe",
+    "Titer-2.0.37-linux.AppImage",
+  ]);
+  // The 2.0.22 split-ship shape (Linux 2.0.21, Intel 1.2.0): neither
+  // lagging asset is expected on the 2.0.22 release.
+  deepStrictEqual(defaultGithubAssets(seq187Expected), assets);
+  // One lagging, one current: only the current one is expected.
+  deepStrictEqual(defaultGithubAssets({ version: "2.0.37", linuxVersion: "2.0.36" }), [
+    "Titer-2.0.37-aarch64.dmg",
+    "Titer-2.0.37-x64.dmg",
+    "Titer-2.0.37.zip",
+    "Titer-2.0.37-windows-x64.exe",
+  ]);
+  deepStrictEqual(defaultGithubAssets({ version: "2.0.37", intelMacVersion: "2.0.36" }), [
+    "Titer-2.0.37-aarch64.dmg",
+    "Titer-2.0.37.zip",
+    "Titer-2.0.37-windows-x64.exe",
+    "Titer-2.0.37-linux.AppImage",
+  ]);
+  // The old three-asset release shape no longer passes a cut where
+  // Intel and Linux are current: both site-linked assets are missing.
+  const missingSiteLinked = verifyGithubRelease(seq187GithubRelease, {
+    version: "2.0.22",
+    assets: defaultGithubAssets({ version: "2.0.22" }),
+  });
+  ok(missingSiteLinked.some((i) => i.includes("Titer-2.0.22-x64.dmg")), "a missing Intel x64 DMG must be flagged");
+  ok(missingSiteLinked.some((i) => i.includes("Titer-2.0.22-linux.AppImage")), "a missing Linux AppImage must be flagged");
   // The zip never uploaded: the in-app updater's payload is missing.
   const missingZip = { ...seq187GithubRelease, assets: seq187GithubRelease.assets.filter((a) => a.name !== "Titer-2.0.22.zip") };
   ok(verifyGithubRelease(missingZip, { ...seq187Expected, assets }).some((i) => i.includes("Titer-2.0.22.zip")), "a missing asset must be flagged");

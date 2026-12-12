@@ -889,6 +889,14 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(!runner.includes('?? "1.2.0"'), "release-channel must not pin the Intel build to 1.2.0");
   });
 
+  check("sweep 114 release verifier: runner defaults to the full site-linked asset set", () => {
+    const runner = readFileSync("tests/release-channel.ts", "utf8");
+    ok(
+      runner.includes("defaultGithubAssets(expected)"),
+      "release-channel default --github-assets must come from defaultGithubAssets (Intel DMG + AppImage at the cut version)",
+    );
+  });
+
   check("sweep 113 updater: arm step re-checks the armed claim before writing the marker (seq 692)", () => {
     const updater = readFileSync("src-tauri/src/updater.rs", "utf8");
     ok(updater.includes("arm_update_helper_if_still_claimed"), "updater must arm via the claim re-check");
