@@ -38,6 +38,17 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.0.38",
+    title: "Titer 2.0.38 — no-silent-loss file compatibility, AI chat defaults, and sweep fixes",
+    items: [
+      "No silent loss: project files containing figure panels or graph options this version can't draw exactly as saved now open with those panels kept as named placeholders and the options preserved and reported on open — saving writes them back instead of dropping them.",
+      "New graph: horizontal column bars (center bar with error whiskers and points overlay) are now available for Column tables, and deleting an analysis immediately clears graph links to it (undo restores both).",
+      "AI chat: tool groups are now enabled by default on fresh installs, and Muse (Meta) models now show the effort selector. Tool calling with Muse models is still being verified, so Titer no longer implies it works until that check passes.",
+      "Bug sweep cycle 114: floating notes now work on figure and sample sheets with bounded coordinates, the Clone Graph dialog remembers your checkbox choices, `titer diff` handles duplicate and reordered content correctly, and AI provider errors (including sign-in and rate-limit failures) are no longer misreported as tool rejections.",
+      "Files: empty or BOM-prefixed .hlx files now open through the file association instead of failing, and release verification now checks the full set of published downloads.",
+    ],
+  },
+  {
     version: "2.0.37",
     title: "Titer 2.0.37 — table-aware test advisor, expanded AI tool calling, CLI tools, and faster startup",
     items: [

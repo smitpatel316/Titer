@@ -331,10 +331,10 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(existsSync("tests/ui/analysis-wizard.spec.ts"), "AnalysisWizard Playwright spec must exist");
   });
 
-  check("track 9: release version metadata and What's New entry are synchronized on 2.0.37", () => {
+  check("track 9: release version metadata and What's New entry are synchronized on 2.0.38", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
     const ver = pkg.version;
-    strictEqual(ver, "2.0.37", "package.json must be bumped to 2.0.37");
+    strictEqual(ver, "2.0.38", "package.json must be bumped to 2.0.38");
     const lock = JSON.parse(readFileSync("package-lock.json", "utf8")) as {
       version: string;
       packages: { "": { version: string } };
@@ -350,7 +350,7 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     const cff = readFileSync("CITATION.cff", "utf8");
     ok(cff.includes(`version: ${ver}`), "CITATION.cff must match package.json version");
     strictEqual(WHAT_S_NEW[0]?.version, ver, "WHAT_S_NEW newest entry must match package.json version");
-    ok(WHAT_S_NEW.some((entry) => entry.version === "2.0.37"), "WHAT_S_NEW must include 2.0.37 release notes");
+    ok(WHAT_S_NEW.some((entry) => entry.version === "2.0.38"), "WHAT_S_NEW must include 2.0.38 release notes");
   });
 
   check("track 10: titer_recommend_tests MCP tool and table-aware TestAdvisor pre-fill work end to end", async () => {
@@ -942,9 +942,9 @@ export function registerTrackChecks(check: CheckRegistrar): void {
   });
 
   check("2.0.37 release metadata: What's New covers tracks 10-17, Intel verifier defaults to the cut (seq 737)", () => {
-    const entry = WHAT_S_NEW[0];
-    strictEqual(entry?.version, "2.0.37");
-    const text = entry.items.join("\n");
+    const entry = WHAT_S_NEW.find((e) => e.version === "2.0.37");
+    ok(entry, "WHAT_S_NEW must keep the 2.0.37 entry");
+    const text = entry?.items.join("\n") ?? "";
     for (const needle of ["titer_recommend_tests", "pre-fill", "titer inspect", "titer validate", "Floating notes over MCP", "titer diff"]) {
       ok(text.includes(needle), `2.0.37 What's New must mention ${needle}`);
     }
