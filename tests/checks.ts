@@ -53603,6 +53603,30 @@ check("an empty project file opens blank with a Table 1, like a new window (b1-e
   ok("error" in dropped && dropped.error.includes("no readable data tables"), "a file with items but no tables must still error");
 });
 
+// Seq 746 (q77): a literally empty, whitespace-only, or BOM-only `.hlx`
+// opened by path (argv/Finder) opens blank like the empty-envelope file
+// above — it must not die in JSON.parse, which sent the window to an
+// untitled blank and lost its association with the file (Save prompted
+// for a new name instead of writing back). `updated` marks it edited so
+// saving writes a real project into that same file. Without allowEmpty
+// (merge/import) empty text still fails — there is nothing to merge.
+// Pre-fix FAIL: parseProjectText("", { allowEmpty: true }) threw
+// "Unexpected end of JSON input" (BOM-only: "is not valid JSON").
+check("an empty/BOM-only project file opens blank and stays associated (seq 746 q77)", () => {
+  for (const text of ["", "\uFEFF", "  \n\t "]) {
+    const result = parseProjectText(text, { allowEmpty: true });
+    if ("error" in result) throw new Error(result.error);
+    const tables = Object.values(result.project.nodes).filter((n) => n.type === "table");
+    strictEqual(tables.length, 1);
+    strictEqual(tables[0].name, "Table 1");
+    strictEqual(result.project.rootOrder.length, 1);
+    strictEqual(result.project.activeNodeId, tables[0].id);
+    strictEqual(result.updated, true);
+  }
+  throws(() => parseProjectText(""), "empty text without allowEmpty must still fail (merge/import)");
+  throws(() => parseProjectText("\uFEFF"), "BOM-only text without allowEmpty must still fail (merge/import)");
+});
+
 // ── R3-17: the engine window can show dialogs ─────────────────────────────
 // With no project window open, the hidden engine window sets the menu bar
 // (engine.ts), so "Check for Updates…" and the missing-file alert
