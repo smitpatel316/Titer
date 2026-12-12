@@ -109,3 +109,49 @@ real bytes). Prism result: _pending capture._
   several Multiple Variables graph types; check whether multiple regression
   (item 1) and profile-likelihood CIs (item 2) are licence-gated and record
   any restriction dialog verbatim.
+
+## Capture complete — 2026-12-12
+
+All 14 items captured 2026-12-12 ~11:45–12:38 PT on GraphPad Prism
+11.2.0 (build 337), macOS, synthetic inputs only. Full per-project options,
+displayed values verbatim, and warnings: `CAPTURE-LOG.md`; 28 verbatim
+results copies in `results-text/`; hashes in `SHA256SUMS.txt`. Licence
+launch dialog observed verbatim: "License about to expire. Your license
+will expire on Jan 03, 2027…" Unavailable on this licence: standardized
+effect sizes (Cohen's d/Hedges' g/Glass's Δ and ANOVA equivalent), Phi
+coefficient, Cramér's V, Multiple Variables calculated-variable/formula
+panel. Everything in sections 1–5 was available; multiple regression and
+profile-likelihood CIs are not licence-gated (profile-likelihood is the
+default CI type in nonlinear + multiple regression).
+
+Headline Prism values (see CAPTURE-LOG.md for all): Student t=8.108 df14;
+Welch df13.89; Mann-Whitney U=0 (smaller-U convention) P=0.0002 Exact;
+paired t=20.32 df7, Wilcoxon W=36.00 signed P=0.0078; one-sample t=2.230
+P=0.0610; one-way F=32.92 + Tukey, KW 14.19 P<0.0001 Exact + Dunn,
+Brown-Forsythe F*=32.92 (2,13.87), Welch W=27.80 (2,9.820) + Dunnett T3;
+two-way interaction F(2,12)=14.00 P=0.0007 (Tukey not offered within-row;
+Šídák captured); Fisher P=0.0567 OR=0.4019 Baptista-Pike, χ²=4.456
+P=0.0348, 3×2 χ²=11.96 P=0.0025; log-rank χ²=3.338 P=0.0677,
+Gehan-Breslow-Wilcoxon χ²=2.604 P=0.1066, HR(MH)=3.682; multiple
+regression R²=0.9999, X1=1.587, X2=-0.03833 P=0.2102, profile-likelihood
+CIs, no SE column; 4PL truncated Bottom 3.982 Top 99.16 LogEC50 -0.6440
+HillSlope 0.8859, profile vs Wald CIs captured, no unstable warnings;
+one-phase decay Y0 100.0 Plateau 11.67 K 0.2277, no warnings; linear
+slope 1.951 intercept 0.8200 R² 0.9901, ŷ(5.5)=11.55 95% CI 11.09–12.01,
+no prediction interval offered, runs=7 P=0.8333, bands data in
+results-text. Template/method native extension is `.prismt` for both
+(also saved as `.pzt`/`.pzm` copies); template data-cleared, description
++ URL survive reopen via "Template description and/or instructions"
+dialog, no separate link field. Layout linked-table verified live
+(data change updated embedded table; reverted). Script Table/WTable
+output pinned in `seq701-table-output.txt` (31 B).
+
+Divergences vs independent cross-checks are convention/display only
+(smaller-U, signed W, exact vs asymptotic KW P, P-value rounding,
+Šídák for Tukey, profile-likelihood default). Prism values recorded
+verbatim; nothing silently "fixed".
+
+Titer template-envelope check (parent-side, 2026-12-12): Prism
+`.pzt`/`.pzm` files are ZIP archives (PK), not Titer's JSON envelope;
+`src/lib/template.ts` Prism-native detection (seq 702) is the code path
+that must reject/identify them — fixture bytes pinned here for that pin.
