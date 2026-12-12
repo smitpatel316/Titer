@@ -232,8 +232,15 @@ export function useDocument() {
   // decisions. On-demand opens bypass the queue — the user asked.
   const [welcomePhase, setWelcomePhase] = React.useState<LaunchDialogPhase>("pending");
   const [welcomeAuto, setWelcomeAuto] = React.useState(false);
+  // A manual open (or opening the guide, which supersedes Welcome)
+  // suppresses the auto-show decision: it must not retroactively convert
+  // the on-demand dialog into a queued auto-show that disappears until
+  // its queue turn (seq 693). The decision settles the phase off
+  // instead, leaving the manual dialog up.
+  const welcomeAutoSuppressed = React.useRef(false);
   const welcomeGranted = useLaunchDialog("welcome", welcomePhase);
   const openWelcome = () => {
+    welcomeAutoSuppressed.current = true;
     setWelcomeAuto(false);
     setWelcomeOpen(true);
   };
@@ -250,8 +257,13 @@ export function useDocument() {
   const guideDecided = React.useRef(false);
   const [guidePhase, setGuidePhase] = React.useState<LaunchDialogPhase>("pending");
   const [guideAuto, setGuideAuto] = React.useState(false);
+  // Same suppression as Welcome: a manual guide open must not be
+  // converted into a queued auto-show by the pending decision.
+  const guideAutoSuppressed = React.useRef(false);
   const guideGranted = useLaunchDialog("startup-guide", guidePhase);
   const openGuide = () => {
+    welcomeAutoSuppressed.current = true;
+    guideAutoSuppressed.current = true;
     setWelcomeOpen(false);
     setWelcomePhase("off");
     setGuideAuto(false);
@@ -2115,8 +2127,15 @@ export function useDocument() {
         return;
       }
       // The project may have moved on while the check ran: only offer for
-      // the identity this window still holds.
-      if (backupTargetRef.current.identity !== backupId) return;
+      // the identity this window still holds. Settle like the other
+      // no-offer paths, or the pending phase blocks lower-priority
+      // dialogs until the queue expiry when the new identity was
+      // already checked; settleBackupPhaseOff preserves an offer
+      // already queued or showing for an earlier identity.
+      if (backupTargetRef.current.identity !== backupId) {
+        settleBackupPhaseOff();
+        return;
+      }
       if (!backupIsNewerThanSource(entry.saved_at_ms, entry.source_mtime_ms)) {
         // Stale: the saved file is newer than the backup — drop it
         // silently. Restoring it would regress the file.
@@ -3204,6 +3223,13 @@ export function useDocument() {
         // failed take is a window the shell never stamped, not an error.
         const newProjectWindow = await native.takeNewProjectWindow().catch(() => false);
         if (cancelled) return;
+        // Opened manually (or superseded by the guide) while deciding:
+        // settle the queue phase without withdrawing the manual dialog
+        // or converting it into a queued auto-show.
+        if (welcomeAutoSuppressed.current) {
+          setWelcomePhase("off");
+          return;
+        }
         const firstWindow = !native.isNative || native.windowLabel() === "project-1";
         let stored: unknown = null;
         try {
@@ -3251,6 +3277,14 @@ export function useDocument() {
     let timer: ReturnType<typeof setTimeout>;
     const decide = () => {
       if (cancelled || guideDecided.current) return;
+      // Opened manually while deciding: settle the queue phase without
+      // withdrawing the manual dialog or converting it into a queued
+      // auto-show.
+      if (guideAutoSuppressed.current) {
+        guideDecided.current = true;
+        setGuidePhase("off");
+        return;
+      }
       // A top-layer <dialog> owns the first-run moment while open — wait
       // for it to close before deciding, so the guide never pops over it.
       if (typeof document !== "undefined" && document.querySelector("dialog[open]")) {
