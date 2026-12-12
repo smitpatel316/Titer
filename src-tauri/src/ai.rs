@@ -221,7 +221,18 @@ pub async fn ai_restore_hosted(window: WebviewWindow) -> Result<Option<HostedRes
             return Ok(None);
         }
     }
-    let Some(record) = read_stored_connection(window.app_handle()) else { return Ok(None) };
+    // A stored record whose key cannot be read is NOT "no
+    // connection": silently reverting to the connect form is how
+    // the 2.0.37 Lane E key loss presented (metadata file intact,
+    // key gone). Surface a needs-reconnect error instead; the
+    // record stays on disk and a reconnect overwrites it.
+    let record = match read_stored_connection_state(window.app_handle()) {
+        StoredConnectionRead::Absent => return Ok(None),
+        StoredConnectionRead::KeyMissing => {
+            return Err("Your saved AI connection needs its API key again — reconnect to continue.".into());
+        }
+        StoredConnectionRead::Present(record) => record,
+    };
     if window.app_handle().get_webview_window(window.label()).is_none() {
         return Err("The project window closed.".into());
     }
@@ -270,7 +281,7 @@ pub fn ai_set_hosted_model(window: WebviewWindow, model: Option<String>) {
 // One hosted connection per installation, persisted in application data.
 const HOSTED_CONNECTION_FILE: &str = "hosted-connection.json";
 
-#[derive(Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
 struct StoredHostedConnection {
     version: u32,
     provider: AiProvider,
@@ -414,21 +425,62 @@ fn resolve_stored_key(
 /// migrates on read: the key moves to the keychain and the file is
 /// rewritten without it. Never logs the file's contents or the key.
 fn read_stored_connection(app: &AppHandle) -> Option<StoredHostedConnection> {
-    let path = stored_connection_path(app)?;
-    let record = read_stored_connection_from(&path)?;
-    let had_legacy_key = !record.api_key.is_empty();
-    let resolved = resolve_stored_key(record, load_api_key_from_keychain())?;
-    if had_legacy_key {
-        match save_api_key_to_keychain(&resolved.api_key) {
-            Ok(()) => {
-                save_stored_connection_to(&path, &resolved);
-            }
-            Err(_) => {
-                eprintln!("ai hosted connection: could not move the stored API key into the OS keychain; leaving the legacy file in place");
-            }
-        }
+    match read_stored_connection_state(app) {
+        StoredConnectionRead::Present(record) => Some(record),
+        _ => None,
     }
-    Some(resolved)
+}
+
+/// The three ways a stored-connection read can end. `KeyMissing` is
+/// distinct from `Absent`: a metadata record exists and validates,
+/// but no usable key could be read for it (keychain entry missing
+/// or refused). Callers that restore must surface that as a
+/// needs-reconnect state, never as "no connection" (2.0.37 Lane E).
+enum StoredConnectionRead {
+    Absent,
+    KeyMissing,
+    Present(StoredHostedConnection),
+}
+
+/// Classify a decoded record against the keychain key. Pure over
+/// its inputs, so the needs-reconnect state is testable without a
+/// keychain.
+fn classify_stored_connection(
+    record: Option<StoredHostedConnection>,
+    keychain_key: Option<String>,
+) -> StoredConnectionRead {
+    let Some(record) = record else { return StoredConnectionRead::Absent };
+    match resolve_stored_key(record, keychain_key) {
+        Some(resolved) => StoredConnectionRead::Present(resolved),
+        None => StoredConnectionRead::KeyMissing,
+    }
+}
+
+fn read_stored_connection_state(app: &AppHandle) -> StoredConnectionRead {
+    let Some(path) = stored_connection_path(app) else { return StoredConnectionRead::Absent };
+    let Some(record) = read_stored_connection_from(&path) else { return StoredConnectionRead::Absent };
+    let had_legacy_key = !record.api_key.is_empty();
+    let state = classify_stored_connection(Some(record), load_api_key_from_keychain());
+    match state {
+        StoredConnectionRead::KeyMissing => {
+            eprintln!("ai hosted connection: stored record exists but its API key could not be read from the OS keychain; reconnect needed");
+            StoredConnectionRead::KeyMissing
+        }
+        StoredConnectionRead::Present(resolved) => {
+            if had_legacy_key {
+                match save_api_key_to_keychain(&resolved.api_key) {
+                    Ok(()) => {
+                        save_stored_connection_to(&path, &resolved);
+                    }
+                    Err(_) => {
+                        eprintln!("ai hosted connection: could not move the stored API key into the OS keychain; leaving the legacy file in place");
+                    }
+                }
+            }
+            StoredConnectionRead::Present(resolved)
+        }
+        StoredConnectionRead::Absent => StoredConnectionRead::Absent,
+    }
 }
 
 /// Read + validate a stored connection from a file path. Pure over the
@@ -1568,6 +1620,61 @@ mod tests {
         })
         .to_string();
         assert_eq!(decode_stored_connection(&legacy_json).expect("legacy decodes").api_key, "test-only-key");
+    }
+
+    #[test]
+    fn muse_record_without_keychain_key_is_needs_reconnect_not_absent() {
+        // 2.0.37 Lane E (Smit, Dec 11): after updating Titer the
+        // stored Muse connection was gone. The metadata file on his
+        // Mac was intact — this exact shape (provider muse, the
+        // 8-model catalog snapshot, no selected model, consent off,
+        // no key in the file) — but the key had never reached the
+        // real keychain: `keyring = "3"` enables no platform store,
+        // so keyring silently used its in-memory mock and the key
+        // died with the process. Decode must keep the record (the
+        // Muse model ids all validate), and a keyless read must
+        // classify as needs-reconnect, never as "no connection".
+        let raw = serde_json::json!({
+            "version": 1, "provider": "muse",
+            "models": ["muse-ember-1.0", "muse-ember-1.1", "muse-spark-1.1", "muse-spark-1.2",
+                       "muse-spark-1.2-contributor", "muse-spark-1.3", "muse-spark-1.3-contributor",
+                       "muse-wonder-1.0"],
+            "model": serde_json::Value::Null, "allow_hosted": false,
+        })
+        .to_string();
+        let record = decode_stored_connection(&raw).expect("the Muse record itself validates");
+        assert_eq!(record.provider, AiProvider::Muse);
+        assert_eq!(record.models.len(), 8);
+        // No key anywhere: needs-reconnect, record preserved on disk.
+        assert!(matches!(
+            classify_stored_connection(Some(record.clone()), None),
+            StoredConnectionRead::KeyMissing
+        ));
+        // With the keychain key present the same record restores.
+        match classify_stored_connection(Some(record), Some("test-only-key".into())) {
+            StoredConnectionRead::Present(resolved) => assert_eq!(resolved.api_key, "test-only-key"),
+            _ => panic!("record + keychain key must restore"),
+        }
+        // No record at all is the only Absent.
+        assert!(matches!(classify_stored_connection(None, None), StoredConnectionRead::Absent));
+    }
+
+    #[test]
+    fn keyring_enables_a_real_platform_credential_store() {
+        // 2.0.37 Lane E root cause: keyring 3.x has no default
+        // features, so `keyring = "3"` selected the in-memory mock
+        // store on every OS and every stored secret (hosted AI key,
+        // cloud tokens, plugin secrets) vanished on relaunch while
+        // set_password reported success. Pin the store features in
+        // the manifest so the mock can never silently return.
+        let cargo = include_str!("../Cargo.toml");
+        let line = cargo.lines().find(|line| line.starts_with("keyring")).expect("keyring dependency declared");
+        for feature in ["apple-native", "windows-native", "linux-native-sync-persistent"] {
+            assert!(
+                line.contains(&format!("\"{feature}\"")),
+                "keyring must enable the {feature} store, got: {line}"
+            );
+        }
     }
 
     /// A scratch app-data dir for the file-store tests. Unique per

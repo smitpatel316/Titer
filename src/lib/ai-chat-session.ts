@@ -521,7 +521,15 @@ export class AiChatSession {
       this.error = null;
       this.onChange();
     } catch {
-      // The user can connect again when application-data storage is unavailable.
+      // A stored connection whose key cannot be read (2.0.37 Lane E)
+      // must not silently revert to the connect form: say the saved
+      // connection could not be restored so reconnecting reads as a
+      // repair, not a fresh setup. Fixed text — raw transport errors
+      // may include credential material.
+      if (!this.restoreCancelled && this.connection === "idle") {
+        this.error = "Your saved AI connection could not be restored. Reconnect to continue.";
+        this.onChange();
+      }
     }
   }
 

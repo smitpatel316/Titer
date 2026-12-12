@@ -90,11 +90,13 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     }
 
     restoreResult: HostedRestore | null = null;
+    restoreThrows = false;
     lastConsent: boolean | null = null;
     lastHostedModel: string | null | undefined;
 
     async restoreHosted(): Promise<HostedRestore | null> {
       this.calls.push("restore");
+      if (this.restoreThrows) throw new Error("needs its API key again");
       return this.restoreResult;
     }
 
@@ -679,6 +681,51 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     ok(aiRs.includes("record.models.retain(|model| provider.is_text_model(model))"), "decode must drop stale model entries instead of discarding the record");
     ok(aiRs.includes("stored_connection_survives_stale_model_entries"), "ai.rs must pin the stale-entry restore in a unit test");
     ok(!aiRs.includes("|| !record.models.iter().all(|model| record.provider.is_text_model(model))"), "decode must not reject the whole record when one stored model no longer validates");
+  });
+
+  // 2.0.37 Lane E (Smit, Dec 11): the stored Muse API key was gone
+  // after updating Titer. Root cause: `keyring = "3"` enables NO
+  // platform credential store — keyring 3.x has no default features,
+  // and without a store feature for the target OS it silently uses
+  // its in-memory mock store (set_password returns Ok, the secret
+  // dies with the process). B-44 moved the hosted API key into "the
+  // OS keychain" through this dependency, so every relaunch/update
+  // lost the key while the metadata file survived (verified on
+  // Smit's Mac: hosted-connection.json present with provider muse,
+  // no net.smitpatel.helix.ai-hosted item in the login keychain).
+  // The same mock silently swallowed cloud tokens and plugin
+  // secrets (cloud.rs shares the dependency). Pre-fix FAIL: the
+  // keyring line named no features at all.
+  check("2.0.37 lane E: keyring must enable a real platform credential store on every OS", async () => {
+    const cargo = readFileSync("src-tauri/Cargo.toml", "utf8");
+    const keyringLine = cargo.split("\n").find((line) => line.startsWith("keyring"));
+    ok(keyringLine !== undefined, "Cargo.toml must declare the keyring dependency");
+    for (const feature of ["apple-native", "windows-native", "linux-native-sync-persistent"]) {
+      ok(
+        keyringLine.includes(`"${feature}"`),
+        `keyring must enable the ${feature} store — without a store feature keyring 3.x silently uses its in-memory mock and every stored secret vanishes on relaunch`,
+      );
+    }
+    // The restore path must not silently discard a stored connection
+    // whose key cannot be read: it surfaces a needs-reconnect error
+    // and the session shows it instead of reverting to idle.
+    const aiRs = readFileSync("src-tauri/src/ai.rs", "utf8");
+    ok(aiRs.includes("needs its API key again"), "ai_restore_hosted must surface a needs-reconnect error when the stored key is unreadable");
+    const session = readFileSync("src/lib/ai-chat-session.ts", "utf8");
+    ok(session.includes("could not be restored"), "restoreHosted must show the needs-reconnect error instead of swallowing it");
+    // Behavioral: a restore that reports a stored-but-keyless
+    // connection leaves the session idle WITH the error visible —
+    // pre-fix the catch swallowed it and the panel silently reverted
+    // to the connect form with no explanation.
+    const transport = new MockAiTransport();
+    transport.restoreThrows = true;
+    const gated = mockAiSession(transport);
+    await gated.restoreHosted();
+    strictEqual(gated.getSnapshot().connection, "idle");
+    ok(
+      gated.getSnapshot().error?.includes("could not be restored"),
+      "a keyless stored connection must surface the needs-reconnect error",
+    );
   });
 
   check("seq 462 storage: no transcript reaches project storage or logs", async () => {
