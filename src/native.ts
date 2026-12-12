@@ -102,6 +102,27 @@ export async function confirmRun(title: string, detail: string): Promise<boolean
   return answer === "Run" || answer === "Ok";
 }
 
+/** The recourse when a GUI import read fails from a macOS TCC-protected
+ *  folder (seq 279): the caller passes the title and the detail from
+ *  `tccImportRecourse` (src/lib/tcc-import.ts), and the user can open
+ *  Privacy Settings (the shell's fixed Files-and-Folders pane), retry the
+ *  import (after answering the prompt, or granting access), or cancel.
+ *  Outside the shell there is no TCC, so this is never offered there. */
+export async function askTccRecourse(
+  title: string,
+  detail: string,
+): Promise<"settings" | "retry" | "cancel"> {
+  if (!isNative) return "cancel";
+  const answer = await message(detail, {
+    title,
+    kind: "warning",
+    buttons: { yes: "Open Privacy Settings", no: "Try Again", cancel: "Cancel" },
+  });
+  if (answer === "Open Privacy Settings" || answer === "Yes") return "settings";
+  if (answer === "Try Again" || answer === "No") return "retry";
+  return "cancel";
+}
+
 /** An Update Now / Later prompt for a newer version of Titer. `forced`:
  *  no Later — the channel says this version must not run, so the dialog
  *  has only Update Now. `installable`: false on a platform with no
@@ -945,7 +966,11 @@ export const openLink = (
     | "deepseek-api-key"
     | "qwen-api-key"
     | "kimi-api-key"
-    | "glm-api-key",
+    | "glm-api-key"
+    // Not a web link: macOS System Settings → Privacy & Security → Files
+    // and Folders (seq 279). The shell opens that one fixed pane; on other
+    // platforms it does nothing, and the recourse is only offered on macOS.
+    | "macos-privacy-files-and-folders",
 ) => void invoke("open_link", { link });
 
 /** The support mailbox (seq 453): opens the user's mail app addressed
@@ -1042,7 +1067,7 @@ export class TauriAiTransport implements AiChatTransport {
       cancelled: boolean;
       tool_call?: { id: string; name: string; summary: string };
       tool_result?: { id: string; ok: boolean; summary: string };
-      tool_confirm?: { id: string; name: string; summary: string; args: string };
+      tool_confirm?: { id: string; name: string; summary: string; args: string; timeout_secs?: number };
     }>();
     let finished = false;
     channel.onmessage = (chunk) => {

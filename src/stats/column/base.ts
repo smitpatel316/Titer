@@ -755,9 +755,11 @@ export const R_HEDGES = "J<-function(df)if(df<2)NA else exp(lgamma(df/2)-lgamma(
  *  `etaCI(F, d1, d2, N)`: partial eta squared's 95% CI from an F statistic,
  *  λ/(λ + N) with N the total observations — verified against
  *  effectsize::F_to_eta2(15, df = 1, df_error = 60): 90% CI [0.067, 0.336]
- *  vs the package's published [0.07, 0.34]. NA on failure, never an error. */
+ *  vs the package's published [0.07, 0.34]. NA on failure, never an error:
+ *  troot's whole bracket search sits inside tryCatch, so a NaN from pt()
+ *  (e.g. df <= 0) degrades the bound to NA instead of erroring (seq 699). */
 export const R_EFFECT_CI = `
-troot<-function(t,df,p){g<-function(n)pt(t,df,n)-p;b<-10;lo<-t-b;hi<-t+b;while((g(lo)<0||g(hi)>0)&&is.finite(lo)&&is.finite(hi)){b<-b*2;lo<-t-b;hi<-t+b;if(b>1e12)return(NA)};tryCatch(uniroot(g,c(lo,hi),tol=1e-8)$root,error=function(e)NA)}
+troot<-function(t,df,p)tryCatch({g<-function(n)pt(t,df,n)-p;b<-10;lo<-t-b;hi<-t+b;while((g(lo)<0||g(hi)>0)&&is.finite(lo)&&is.finite(hi)){b<-b*2;lo<-t-b;hi<-t+b;if(b>1e12)return(NA)};uniroot(g,c(lo,hi),tol=1e-8)$root},error=function(e)NA)
 tci<-function(t,df){if(!is.finite(t))return(c(NA,NA));c(troot(t,df,0.975),troot(t,df,0.025))}
 tci1<-function(t,df,side){if(!is.finite(t))return(c(NA,NA));if(side=="greater")c(troot(t,df,0.95),NA)else c(NA,troot(t,df,0.05))}
 fci<-function(F,d1,d2){if(!is.finite(F))return(c(NA,NA));g<-function(n,p)pf(F,d1,d2,n)-p;hi<-if(g(0,0.025)<0)0 else{b<-10;while(g(b,0.025)>0)b<-b*2;tryCatch(uniroot(function(n)g(n,0.025),c(0,b),tol=1e-8)$root,error=function(e)NA)};lo<-if(g(0,0.975)<0)0 else{b<-10;while(g(b,0.975)>0)b<-b*2;tryCatch(uniroot(function(n)g(n,0.975),c(0,b),tol=1e-8)$root,error=function(e)NA)};c(lo,hi)}

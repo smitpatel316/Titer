@@ -115,13 +115,17 @@ import {
 } from "../src/lib/startup-guide";
 import { WHAT_S_NEW, WHATS_NEW_SEEN_KEY, filterWhatsNewEntries, markWhatsNewSeen, readWhatsNewSeen, seenVersion, visibleWhatsNewEntries, whatsNewVersion } from "../src/lib/whats-new";
 import {
+  detectForeignTemplate,
   extractMethod,
+  foreignTemplateMessage,
   formatMethodReport,
   isMethodPath,
   isTemplatePath,
   methodForTable,
   parseTemplateInfo,
+  prismTemplateReadMessage,
   remapGraphOptions,
+  templateExportWarning,
   type TemplateInfo,
 } from "../src/lib/template";
 import { highlightStyle, searchProject } from "../src/lib/project-search";
@@ -577,7 +581,8 @@ import { parseCell } from "../src/lib/numeric";
 import { yieldToPaint } from "../src/lib/yield-to-paint";
 import { fitWidths, fitZoom } from "../src/store/use-layout";
 import { clampZoom, applyZoomOnSwitch, setZoomExplicit, setZoomFit, zoomInStep, zoomOutStep, zoomValue, ZOOM_LIMITS } from "../src/store/use-zoom";
-import { isGoneReadError, oversizeReadMessage, prismDropSkippedMessage, prismFileOpenMessage, prismSaveReportLines, runOnOpenTrustKey } from "../src/store/use-document";
+import { chainSaveEscapeFlight, isGoneReadError, oversizeReadMessage, prismDropSkippedMessage, prismFileOpenMessage, prismSaveReportLines, runOnOpenTrustKey } from "../src/store/use-document";
+import { GUI_READ_TIMEOUT_MS, isPermissionReadError, protectedFolderOf, tccImportRecourse, withGuiReadTimeout } from "../src/lib/tcc-import";
 import { cloneGraphPlan, cloneGraphToNewProject, DEFAULT_CLONE_OPTIONS, listClonableGraphs, type CloneOptions } from "../src/lib/clone-graph";
 import { computeGroupedDEG } from "../src/lib/deg";
 import { binCounts, binEdges } from "../src/lib/histogram";
@@ -1906,9 +1911,60 @@ check("document-sweep: a local save keeps its tab across picker and disk awaits"
 check("sweep-105 save-guards: the B-66 bound escape flight takes the queue slot", () => {
   const doc = readFileSync("src/store/use-document.ts", "utf8");
   const save = doc.slice(doc.indexOf("const save = async"), doc.indexOf("const saveTabSilent"));
-  ok(save.includes("const escape = (async () => {"), "the bound escape hatch never builds a tracked flight");
+  ok(save.includes("const escape = chainSaveEscapeFlight("), "the bound escape hatch never builds a tracked flight");
   ok(save.includes("saveQueueByTab.current[tabId] = escape;"), "the escape flight never takes the queue slot");
   ok(save.includes("resolve(await escape);"), "the manual save never waits on the escape flight");
+});
+
+// Seq 695 (save queue double-escape race): a manual save whose 5 s bound
+// trips while an earlier escape flight is still writing started a SECOND
+// escape concurrently — both wrote the same file and the older snapshot
+// could land last. Escape flights now serialize against each other: the
+// second bound-trip waits on the running escape, then writes its own
+// (then-current) snapshot, never concurrently with it.
+check("seq 695 save-guards: a second bound escape waits on the running escape instead of writing concurrently", async () => {
+  // Behavioral pin with a controllable fake first escape flight.
+  let releaseFirst!: () => void;
+  const firstEscape = new Promise<boolean>((resolve) => {
+    releaseFirst = () => resolve(true);
+  });
+  let secondStarted = false;
+  const second = chainSaveEscapeFlight(firstEscape, async () => {
+    secondStarted = true;
+    return true;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  strictEqual(secondStarted, false, "the second escape started writing while the first escape was still in flight");
+  releaseFirst();
+  strictEqual(await second, true, "the second escape never ran after the first escape settled");
+  strictEqual(secondStarted, true, "the second escape never wrote after waiting on the first");
+  // A failed prior escape must not strand the next one.
+  let afterFailureRan = false;
+  strictEqual(
+    await chainSaveEscapeFlight(Promise.reject(new Error("escape failed")), async () => {
+      afterFailureRan = true;
+      return false;
+    }),
+    false,
+  );
+  strictEqual(afterFailureRan, true, "a rejected prior escape stranded the next escape flight");
+  // No prior escape: the flight runs at once (the common first escape).
+  let immediateRan = false;
+  const immediate = chainSaveEscapeFlight(null, async () => {
+    immediateRan = true;
+    return true;
+  });
+  strictEqual(immediateRan, true, "a first escape flight was deferred behind nothing");
+  strictEqual(await immediate, true);
+  // Wiring: save()'s bound handler chains on the tab's tracked escape
+  // flight and records its own flight there for the next bound-trip.
+  const doc = readFileSync("src/store/use-document.ts", "utf8");
+  const save = doc.slice(doc.indexOf("const save = async"), doc.indexOf("const saveTabSilent"));
+  ok(
+    save.includes("chainSaveEscapeFlight(escapeFlightByTab.current[tabId] ?? null,"),
+    "the bound escape never chains on the tab's running escape flight",
+  );
+  ok(save.includes("escapeFlightByTab.current[tabId] = escape;"), "the escape flight is never tracked for the next bound-trip");
 });
 
 // Sweep 105 (save-guards, B-66 remote mirror case): a queued save for a
@@ -2210,8 +2266,19 @@ check("a remote open asks before replacing a dirty active tab", () => {
     doc.includes("if (!(await confirmDiscard())) return false;"),
     "a remote open the user won't discard must stop before downloading",
   );
+  // Seq 694 hoisted the active-tab capture to resolveConflict's entry
+  // (copy/overwrite clear that tab's save failure), so reload passes the
+  // captured tabId instead of re-reading latest.current.activeTabId.
+  // The capture is synchronous, before any await, while the modal is
+  // still up — same tab, and confirmed still passes, so no second ask.
   ok(
-    doc.includes("await loadRemote(pending.handle, { confirmed: true }, latest.current.activeTabId);"),
+    doc.includes(
+      "const resolveConflict = async (choice: \"copy\" | \"reload\" | \"overwrite\" | \"cancel\"): Promise<void> => {\n    const pending = conflict;\n    const tabId = latest.current.activeTabId;",
+    ),
+    "the conflict dialog must capture the conflicted tab synchronously at entry",
+  );
+  ok(
+    doc.includes("await loadRemote(pending.handle, { confirmed: true }, tabId);"),
     "the conflict dialog's reload already asked, so it must pass confirmed",
   );
   ok(
@@ -30136,16 +30203,43 @@ check("updater-2.0.32: the swap helper waits out a slow quit instead of deleting
   // unsaved-changes save dialog, so the old 60 s cap expired and the
   // helper deleted the verified staged bundle and gave up — the update
   // never applied. Pre-fix FAIL: the wait carried `-lt 60` and a
-  // timeout branch `rm -rf`'d the stage. The wait is now unbounded
-  // (no counter, no cap) and nothing removes the stage before the
-  // swap; the stage is removed exactly once, after the swap + relaunch.
+  // timeout branch `rm -rf`'d the stage. The wait is unbounded
+  // (no counter, no cap): while the still-wanted marker is present
+  // the helper waits however long the quit takes. Seq 692 added the
+  // one legitimate pre-swap cleanup — after the PID exits, a missing
+  // marker means the quit was cancelled (cancel_quit removed it), so
+  // the helper removes the stage and exits instead of swapping a
+  // bundle nobody asked for anymore. That marker-gone branch is the
+  // cancelled-quit path, NOT a timeout: it can only run after the
+  // unbounded wait completes, never during it. A reintroduced
+  // timeout-abandon (a cap on the wait, or an exit/stage-removal
+  // reachable while the app is still running) must fail this pin.
   const helperStart = updater.indexOf("fn swap_helper_script");
   ok(helperStart >= 0, "the swap helper script is built by swap_helper_script");
   const helperBody = updater.slice(helperStart, updater.indexOf("\n}\n", helperStart));
-  ok(helperBody.includes("while kill -0 {pid} 2>/dev/null; do sleep 1; done"), "the helper waits for the app PID with no time cap");
+  const waitLine = "while kill -0 {pid} 2>/dev/null; do sleep 1; done";
+  ok(helperBody.includes(waitLine), "the helper waits for the app PID with no time cap");
   ok(!helperBody.includes("-lt"), "no wait cap remains in the helper");
-  ok(!helperBody.includes("exit 0"), "no timeout branch abandons the update");
-  strictEqual((helperBody.match(/rm -rf \{stage\}/g) ?? []).length, 1, "the stage is removed exactly once, after the swap");
+  // The cancelled-quit branch, exactly: marker gone → clean the stage
+  // and exit. It is the ONLY `exit 0` in the helper, and it sits
+  // strictly after the wait loop and before the swap — so no elapsed
+  // time can reach it while the app is alive.
+  const cancelLine = "if [ ! -f {marker} ]; then rm -rf {stage}; exit 0; fi";
+  ok(helperBody.includes(cancelLine), "a cancelled quit (marker gone) cleans the stage and exits");
+  strictEqual((helperBody.match(/exit 0/g) ?? []).length, 1, "the cancelled-quit branch is the only exit 0 — no timeout branch abandons the update");
+  ok(
+    helperBody.indexOf(waitLine) < helperBody.indexOf(cancelLine),
+    "the marker is only checked after the unbounded wait completes, never during it",
+  );
+  ok(
+    helperBody.indexOf(cancelLine) < helperBody.indexOf('mv \\"$OLD\\" \\"$BACKUP\\"'),
+    "the cancelled-quit cleanup runs before any bundle is moved",
+  );
+  ok(helperBody.includes("marker = sh_quote(&armed_marker_path(stage))"), "the marker checked is the armed still-wanted marker");
+  // The stage is removed exactly twice: the cancelled-quit cleanup
+  // above, and once after the swap + relaunch. Any third removal —
+  // e.g. a timeout branch deleting the stage mid-wait — fails here.
+  strictEqual((helperBody.match(/rm -rf \{stage\}/g) ?? []).length, 2, "the stage is removed only on cancelled quit and after the swap");
   // The backup lifecycle is unchanged: the old bundle is kept aside
   // until the new one is in place, and restored if the new bundle
   // cannot be moved in. (The helper script is a Rust string literal,
@@ -30539,6 +30633,138 @@ check("seq 216 remainder: a figure panel keeps a transparent graph's background 
     !panel.includes('drawnFormat === "jpeg" || format === "pdf" || format === "tiff" || format === "bmp"'),
     "panelImage no longer forces white for PDF/TIFF/BMP",
   );
+});
+
+// seq 418: drawing objects (text/shapes/pictures on a graph or figure
+// sheet) were a screen-only DOM layer — every image export rendered the
+// Plotly figure / figure composition without them, so annotations
+// silently vanished from exported files while print kept them. The fix
+// carries the objects into the export model: a graph's objects become
+// Plotly paper shapes/annotations/images in the export layout (so every
+// format the exporters derive from that figure — PNG/JPEG/SVG/PDF/TIFF/
+// EPS/BMP, clipboard, Office, MCP, script, Export All — includes them),
+// and a figure's objects are drawn on the raster canvas and into the
+// composed SVG. Pinned at the export-model level (parts + geometry),
+// not by pixels. The module is imported dynamically so its absence
+// fails only this check on the pre-fix base.
+check("seq 418: drawing objects reach the export model with sheet geometry", async () => {
+  const { withDrawingObjects, graphDrawingObjectsExport, drawingObjectsSvg, wrapDrawingText } = await import(
+    "../src/lib/drawing-object-export"
+  );
+  const objects: DrawingObject[] = [
+    { id: "t1", kind: "text", x: 80, y: 60, width: 160, height: 40, text: "Hi <there>", fontSize: 14, color: "#ff0000" },
+    { id: "r1", kind: "rect", x: 80, y: 60, width: 160, height: 120, color: "#ff0000", fill: "#00ff00", strokeWidth: 1.5 },
+    { id: "e1", kind: "ellipse", x: 80, y: 60, width: 160, height: 120, color: "#000000", fill: "none", strokeWidth: 2 },
+    { id: "l1", kind: "line", x: 80, y: 60, width: 160, height: 120, color: "#000000", strokeWidth: 1.5 },
+    { id: "a1", kind: "arrow", x: 80, y: 60, width: 160, height: 120, color: "#0000ff", strokeWidth: 1.5, flip: true },
+    { id: "p1", kind: "picture", x: 400, y: 300, width: 200, height: 150, src: "data:image/png;base64,iVBORw0KGgo=" },
+  ];
+  const sheet = { width: 800, height: 600 };
+  // Drawn at half the sheet size: paper fractions place the objects,
+  // font/stroke px scale with the draw size.
+  const base = { shapes: [{ type: "line", name: "existing" }], annotations: [{ text: "old" }], images: [{ source: "old" }] };
+  const layout = withDrawingObjects(base, { objects, sheet }, { width: 400, height: 300 }) as {
+    shapes: Record<string, any>[];
+    annotations: Record<string, any>[];
+    images: Record<string, any>[];
+  };
+  const near = (got: number, want: number, what: string) =>
+    ok(Math.abs(got - want) < 1e-9, `${what}: got ${got}, want ${want}`);
+  strictEqual(layout.shapes[0].name, "existing", "existing shapes are kept, objects appended");
+  strictEqual(layout.annotations[0].text, "old", "existing annotations are kept");
+  strictEqual(layout.images[0].source, "old", "existing images are kept");
+  const rect = layout.shapes.find((s) => s.name === "drawing-object:r1")!;
+  strictEqual(rect.type, "rect");
+  strictEqual(rect.xref, "paper");
+  strictEqual(rect.yref, "paper");
+  near(rect.x0, 0.1, "rect x0");
+  near(rect.x1, 0.3, "rect x1");
+  near(rect.y0, 0.7, "rect y0 (paper y flips)");
+  near(rect.y1, 0.9, "rect y1");
+  strictEqual(rect.fillcolor, "#00ff00");
+  near(rect.line.width, 0.75, "rect stroke scales with the draw size");
+  const ellipse = layout.shapes.find((s) => s.name === "drawing-object:e1")!;
+  strictEqual(ellipse.type, "circle");
+  strictEqual(ellipse.fillcolor, "rgba(0,0,0,0)", "an unfilled shape stays unfilled");
+  const line = layout.shapes.find((s) => s.name === "drawing-object:l1")!;
+  near(line.x0, 82 / 800, "line tail x (the DOM layer's 2px inset)");
+  near(line.y0, 1 - 178 / 600, "a rising line starts at the bottom-left");
+  near(line.x1, 238 / 800, "line head x");
+  near(line.y1, 1 - 62 / 600, "a rising line ends at the top-right");
+  const text = layout.annotations.find((a) => a.name === "drawing-object:t1")!;
+  near(text.x, 0.1, "text x");
+  near(text.y, 0.9, "text y (top of the box)");
+  strictEqual(text.xanchor, "left");
+  strictEqual(text.yanchor, "top");
+  strictEqual(text.showarrow, false);
+  strictEqual(text.text, "Hi &lt;there&gt;", "the text itself is in the export, escaped for Plotly's HTML");
+  near(text.font.size, 7, "text font scales with the draw size");
+  near(text.width, 80, "text wrap width scales with the draw size");
+  const arrow = layout.annotations.find((a) => a.name === "drawing-object:a1")!;
+  strictEqual(arrow.showarrow, true);
+  near(arrow.ax, 82 / 800, "a flipped arrow's tail is top-left");
+  near(arrow.ay, 1 - 62 / 600, "a flipped arrow's tail y");
+  near(arrow.x, 238 / 800, "a flipped arrow's head is bottom-right");
+  near(arrow.y, 1 - 178 / 600, "a flipped arrow's head y");
+  const picture = layout.images.find((i) => i.name === "drawing-object:p1")!;
+  strictEqual(picture.source, "data:image/png;base64,iVBORw0KGgo=");
+  near(picture.x, 0.5, "picture x");
+  near(picture.y, 0.5, "picture y (its top)");
+  near(picture.sizex, 0.25, "picture width as a paper fraction");
+  near(picture.sizey, 0.25, "picture height as a paper fraction");
+  strictEqual(picture.sizing, "stretch", "a picture fills its box, as on screen (object-fill)");
+  // No objects: the layout passes through untouched.
+  strictEqual(withDrawingObjects(base, undefined, { width: 400, height: 300 }), base);
+  strictEqual(withDrawingObjects(base, { objects: [], sheet }, { width: 400, height: 300 }), base);
+  // A graph's sheet is its own size (graphOptions), the objects its own.
+  const node = {
+    id: "g1",
+    type: "graph",
+    name: "G",
+    parentId: "t1",
+    graphOptions: { ...newGraphOptions("individual"), width: 800, height: 600 },
+    drawingObjects: objects,
+  } as unknown as ProjectNode;
+  deepStrictEqual(graphDrawingObjectsExport(node), { objects, sheet });
+  // The figure form: SVG elements at sheet coordinates, scaled/offset
+  // into the composed figure, text escaped, grayscale applied on ask.
+  const svg = drawingObjectsSvg(objects, { scale: 2, offsetX: 10, offsetY: 20, fontFamily: "Arial" });
+  ok(svg.includes('<rect x="170" y="140" width="320" height="240"'), svg);
+  ok(svg.includes("<ellipse"), svg);
+  ok(svg.includes("<line"), svg);
+  ok(svg.includes("<polygon"), "the arrow head is drawn");
+  ok(svg.includes("Hi &lt;there&gt;"), "text is escaped");
+  ok(svg.includes('<image href="data:image/png;base64,iVBORw0KGgo=" x="810" y="620" width="400" height="300"'), svg);
+  const gray = drawingObjectsSvg(objects, { scale: 1, offsetX: 0, offsetY: 0, fontFamily: "Arial", grayscale: true });
+  ok(gray.includes("#4c4c4c"), "grayscale turns the red ink gray");
+  ok(!gray.includes("#ff0000"), "no red survives a grayscale export");
+  // A picture cannot be drawn as vectors: the EPS/PDF converters refuse
+  // it (the PDF callers fall back to raster, EPS surfaces the error) —
+  // never a silent drop. Without the picture they convert.
+  const page = (inner: string) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"><rect x="0" y="0" width="800" height="600" fill="#ffffff"/>${inner}</svg>`;
+  throws(() => svgToEps(page(svg)), VectorExportError);
+  ok(svgToEps(page(drawingObjectsSvg(objects.slice(0, 5), { scale: 1, offsetX: 0, offsetY: 0, fontFamily: "Arial" }))).length > 0);
+  // Text wraps to its box (the DOM layer wraps and clips).
+  deepStrictEqual(wrapDrawingText("one two six", 30, (s) => s.length * 10), ["one", "two", "six"]);
+  deepStrictEqual(wrapDrawingText("three", 30, (s) => s.length * 10), ["thr", "ee"], "a word wider than the box breaks");
+  deepStrictEqual(wrapDrawingText("a\nb", 100, (s) => s.length * 10), ["a", "b"]);
+  // The wiring: every export funnel carries the objects.
+  const graphExport = readFileSync("src/views/graphs/graph-export.ts", "utf8");
+  ok(graphExport.includes("withDrawingObjects("), "the GUI graph export merges the objects into the layout");
+  const graphView = readFileSync("src/views/graphs/graph-view.tsx", "utf8");
+  ok(graphView.includes("graphDrawingObjectsExport(node)"), "the graph view hands its objects to save/copy/office");
+  const figureView = readFileSync("src/views/figures/figure-view.tsx", "utf8");
+  ok(figureView.includes("graphDrawingObjectsExport(graph)"), "exporting a panel carries that graph's objects");
+  const mcpExport = readFileSync("src/store/mcp-export.ts", "utf8");
+  ok(mcpExport.includes("withDrawingObjects("), "the MCP/headless graph export merges the objects");
+  const scriptExport = readFileSync("src/views/graphs/script-graph-export.ts", "utf8");
+  ok(scriptExport.includes("withDrawingObjects("), "the Prism-script graph export merges the objects");
+  const figureExport = readFileSync("src/views/figures/figure-export.ts", "utf8");
+  ok(figureExport.includes("drawDrawingObjects("), "the figure raster draws the figure's objects");
+  ok(figureExport.includes("drawingObjectsSvg("), "the figure SVG carries the figure's objects");
+  const layer = readFileSync("src/components/drawing-objects.tsx", "utf8");
+  ok(!layer.includes("never reach an exported image"), "the layer no longer claims objects never export");
 });
 
 // ── Seq 216 remainder, round 2: real-export proof + transparent EPS + copy as PDF ──
@@ -41206,7 +41432,10 @@ check("Match copies significance brackets; export, dialog, updates and panel car
   const modal = readSource("../src/components/universal-modal.tsx");
   ok(modal.includes("closesOutside>"));
   const updates = readSource("../src/updates.ts");
-  ok(updates.includes("if (isNative && !(await firstLaunchCheck())) return;"));
+  // Seq 693: the daily check's decision moved into an IIFE so the launch
+  // dialog queue declaration is withdrawn on every no-run path; the
+  // first-window-only guard itself is unchanged.
+  ok(updates.includes("if (isNative && !(await firstLaunchCheck())) return false;"));
   ok(updates.includes("readStored(CHECKED_KEY"));
   const native = readSource("../src/native.ts");
   ok(native.includes('export const firstLaunchCheck = () => (isNative ? invoke<boolean>("first_launch_check")'));
@@ -41806,6 +42035,65 @@ check("bugfix-121: on Linux, checkForUpdates with a macOS manifest asset never d
   }
 });
 
+// Seq 692: installUpdate awaited the ~137 MB download (curl --max-time
+// 900) with no progress or busy UI — up to 15 minutes of silence after
+// Update Now, and a second manual check silently joined the in-flight
+// promise. The download now runs under a non-modal status ("Downloading
+// Titer <version>…", rendered in the status bar) that is set before the
+// download starts and cleared when it settles, success or failure.
+// Pre-fix FAIL: no status was ever set, so the download ran in silence.
+check("seq692: installing shows a non-modal downloading status for the whole download and clears it after", async () => {
+  const statuses: (string | null)[] = [];
+  const duringDownload: (string | null)[] = [];
+  let failDownload = false;
+  const deps: UpdateDeps = {
+    isNative: true,
+    isMacOs: () => true,
+    appVersion: async () => "2.0.9",
+    fetchChannelManifest: async () => ({
+      version: "2.0.10",
+      update: {
+        url: "https://titer.smitpatel.net/downloads/Titer-2.0.10.zip",
+        sha256: "0".repeat(64),
+        size: 137190059,
+      },
+    }),
+    lastChannelFetchError: () => null,
+    latestVersion: async () => "2.0.10",
+    askToUpdate: async () => true,
+    askToDownloadManually: async () => false,
+    askToRetryUpdate: async () => false,
+    downloadUpdate: async () => {
+      duringDownload.push(statuses[statuses.length - 1] ?? null);
+      if (failDownload) throw new Error("curl failed");
+      return "/tmp/Titer-update.zip";
+    },
+    applyUpdate: async () => "restarting",
+    openLink: () => undefined,
+    alert: async () => undefined,
+    quitApp: async () => undefined,
+    setUpdateStatus: (status) => void statuses.push(status),
+  };
+  strictEqual(await checkForUpdates(false, deps), true);
+  deepStrictEqual(
+    duringDownload,
+    ["Downloading Titer 2.0.10…"],
+    "the downloading status is up while the download runs",
+  );
+  strictEqual(statuses[statuses.length - 1], null, "the status clears once the download settles");
+  // A failed download clears the status too — no stuck "Downloading…".
+  failDownload = true;
+  statuses.length = 0;
+  duringDownload.length = 0;
+  strictEqual(await checkForUpdates(false, deps), true);
+  deepStrictEqual(duringDownload, ["Downloading Titer 2.0.10…"]);
+  strictEqual(statuses[statuses.length - 1], null, "the status clears after a failed download");
+  // The status is rendered non-modally in the status bar, not as an alert.
+  const statusBar = readFileSync("src/components/status-bar.tsx", "utf8");
+  ok(statusBar.includes("updateStatus"), "the status bar renders the update status");
+  ok(statusBar.includes('role="status"'), "the update status is a live status region");
+});
+
 check("when the channel itself is unreachable, the GitHub fallback says so", async () => {
   const calls: string[] = [];
   let manualReason: string | undefined;
@@ -41913,6 +42201,20 @@ check("bugfix-br-105: a release outranks its own pre-release, and the seen recor
     filterWhatsNewEntries(fiveEntries, "V2.0.1").map((e) => e.version),
     ["2.0.3", "2.0.2"],
     "an uppercase-V seen record is read, not treated as no record",
+  );
+  // Seq 700: the one-step upgrade — seen the previous version, only the
+  // current entry shows. The assertions above are all two-step (or
+  // capped); without this, an off-by-one that re-showed the seen entry
+  // (or hid the new one) on the common every-release path passed.
+  deepStrictEqual(
+    filterWhatsNewEntries(fiveEntries, "2.0.2").map((e) => e.version),
+    ["2.0.3"],
+    "seen the previous version: only the current entry shows",
+  );
+  deepStrictEqual(
+    visibleWhatsNewEntries(WHAT_S_NEW[1]?.version).map((e) => e.version),
+    [WHAT_S_NEW[0]?.version],
+    "one-step upgrade on the real entries: only the current entry shows",
   );
 });
 
@@ -51589,6 +51891,89 @@ check("only a too-large read gets the oversize message (F2)", () => {
   strictEqual(oversizeReadMessage(42, "a.hlx"), null);
 });
 
+// ── seq 279: TCC-protected-folder GUI import recourse ────────────────────
+// Importing from ~/Documents (or Desktop/Downloads) used to end in the
+// generic "couldn't be read" alert — no protected-folder detection, no
+// Privacy-settings recourse, and no bound on the GUI wait at all (only the
+// MCP read had the seq 248 timeout). The GUI read now times out on the
+// same 60 s budget, and a permission/timeout failure from a protected
+// folder offers Open Privacy Settings / Try Again instead.
+check("seq 279: protected-folder import failure offers Privacy-settings recourse", async () => {
+  // Detection: only the three TCC folders directly under a macOS home.
+  strictEqual(protectedFolderOf("/Users/alice/Documents/data.csv"), "Documents");
+  strictEqual(protectedFolderOf("/Users/alice/Desktop/sub/data.csv"), "Desktop");
+  strictEqual(protectedFolderOf("/Users/alice/Downloads/data.xlsx"), "Downloads");
+  strictEqual(protectedFolderOf("~/Documents/data.csv"), "Documents");
+  strictEqual(protectedFolderOf("/Users/alice/documents/data.csv"), "Documents");
+  strictEqual(protectedFolderOf("/Users/alice/Projects/Documents/data.csv"), null);
+  strictEqual(protectedFolderOf("/Users/alice/Documents2/data.csv"), null);
+  strictEqual(protectedFolderOf("/Users/alice/Library/Documents/data.csv"), null);
+  strictEqual(protectedFolderOf("/home/alice/Documents/data.csv"), null);
+  strictEqual(protectedFolderOf("C:\\Users\\alice\\Documents\\data.csv"), null);
+  strictEqual(protectedFolderOf("/tmp/data.csv"), null);
+  strictEqual(protectedFolderOf("data.csv"), null);
+
+  // Permission failures, as the shell surfaces them (Tauri rejects with
+  // the plain string; an Error is accepted too).
+  ok(isPermissionReadError("Operation not permitted (os error 1)"));
+  ok(isPermissionReadError(new Error("Permission denied (os error 13)")));
+  ok(!isPermissionReadError("not found: /Users/alice/Documents/data.csv"));
+  ok(!isPermissionReadError("not UTF-8: /Users/alice/Documents/data.csv"));
+  ok(!isPermissionReadError(undefined));
+
+  // Recourse selection: macOS + protected folder + permission/timeout.
+  const denied = tccImportRecourse(
+    "/Users/alice/Documents/data.csv",
+    "Operation not permitted (os error 1)",
+    true,
+  );
+  ok(denied !== null && denied.folder === "Documents", "a denied Documents import gets no recourse");
+  ok(denied!.message.includes("“data.csv” couldn't be read"), "recourse does not name the file");
+  ok(denied!.message.includes("Privacy & Security → Files and Folders"), "recourse does not name the settings pane");
+  ok(denied!.message.includes("choose Allow"), "recourse does not mention answering the prompt");
+  const timedOut = tccImportRecourse(
+    "/Users/alice/Downloads/a.prism",
+    new Error("“a.prism” couldn't be read in time."),
+    true,
+  );
+  ok(timedOut !== null && timedOut.folder === "Downloads", "a timed-out Downloads import gets no recourse");
+  strictEqual(tccImportRecourse("/Users/alice/Documents/data.csv", "Operation not permitted (os error 1)", false), null);
+  strictEqual(tccImportRecourse("/tmp/data.csv", "Operation not permitted (os error 1)", true), null);
+  strictEqual(tccImportRecourse("/Users/alice/Documents/data.csv", "not found: /Users/alice/Documents/data.csv", true), null);
+  strictEqual(tccImportRecourse("/Users/alice/Documents/data.csv", "not UTF-8: /Users/alice/Documents/data.csv", true), null);
+  strictEqual(
+    tccImportRecourse("/Users/alice/Documents/huge.csv", "This file is too large to read — over 67108864 bytes.", true),
+    null,
+  );
+
+  // The GUI wait is bounded on the seq 248 budget, never weakened.
+  strictEqual(GUI_READ_TIMEOUT_MS, 60_000);
+  strictEqual(await withGuiReadTimeout(async () => "ok", "/Users/alice/Documents/data.csv", 1_000), "ok");
+  await rejects(
+    withGuiReadTimeout(() => new Promise<string>(() => {}), "/Users/alice/Documents/data.csv", 5),
+    /couldn't be read in time/,
+  );
+  await rejects(
+    withGuiReadTimeout(async () => { throw "Operation not permitted (os error 1)"; }, "/Users/alice/Documents/data.csv", 1_000),
+    (err: unknown) => err === "Operation not permitted (os error 1)",
+  );
+
+  // Wiring: the GUI import paths use the timeout + recourse dialog, the
+  // dialog can open Privacy Settings, and the shell only ever opens the
+  // fixed Files-and-Folders pane.
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const useDocument = readFileSync(join(root, "src/store/use-document.ts"), "utf8");
+  ok(useDocument.includes("withGuiReadTimeout"), "GUI import reads are not timeout-bounded");
+  ok(useDocument.includes("askTccRecourse"), "GUI import failure offers no recourse dialog");
+  ok(useDocument.includes('openLink("macos-privacy-files-and-folders")'), "recourse cannot open Privacy Settings");
+  const nativeTs = readFileSync(join(root, "src/native.ts"), "utf8");
+  ok(nativeTs.includes("askTccRecourse") && nativeTs.includes("Open Privacy Settings"), "native recourse dialog is missing");
+  // The open_link arm lives in platform.rs since main's module split;
+  // readRustMainSource() concatenates main.rs + its submodules.
+  const mainRs = readRustMainSource();
+  ok(mainRs.includes("Privacy_FilesAndFolders"), "shell does not open the Files and Folders pane");
+});
+
 // ── B2/N1 + F1 (PR #8 follow-ups): the run-on-open/close trust key ───────
 // The stored trust list holds only this opaque 16-hex-digit hash — no
 // plaintext path (B2-high, CodeQL) — of the hook + source + script names
@@ -51709,6 +52094,63 @@ check("a .prism save shows the write report (Mansi P0 #3)", () => {
     shell.includes('title="Saved as Prism"') && shell.includes("prismSavedReport"),
     "app-shell doesn't render the Saved as Prism report dialog",
   );
+});
+
+// ── Seq 694: autosave failure must not nag modally on every edit burst ────
+// `silent` used to suppress only the .prism write-report dialog; a write
+// failure (full disk, read-only folder, moved file) still hit native.alert
+// on every autosave, ~10 s after each edit burst, with no persistent
+// non-modal indication anywhere. Now a silent failure alerts once per
+// failure episode and the status bar carries the failure until a save
+// succeeds; a manual (user-initiated) failure always alerts immediately.
+check("seq 694: autosave failure alerts once per episode, status bar shows it until a save succeeds", async () => {
+  const { noteSaveFailure, clearSaveFailure, saveFailureFor, subscribeSaveFailures } =
+    await import("../src/lib/save-status");
+  let notified = 0;
+  const unsubscribe = subscribeSaveFailures(() => {
+    notified++;
+  });
+  try {
+    strictEqual(saveFailureFor("tab-a"), null, "no failure recorded yet");
+    // First silent (autosave) failure of an episode alerts…
+    strictEqual(noteSaveFailure("tab-a", true, "disk full"), true, "first autosave failure must alert");
+    strictEqual(saveFailureFor("tab-a"), "disk full", "the failure is recorded for the status bar");
+    // …the next edit burst's autosave failure does not nag again, but the
+    // recorded failure follows the latest error.
+    strictEqual(noteSaveFailure("tab-a", true, "disk still full"), false, "repeat autosave failure in the same episode must not re-alert");
+    strictEqual(saveFailureFor("tab-a"), "disk still full", "the status-bar failure tracks the latest error");
+    // A manual save failure always alerts immediately, episode or not.
+    strictEqual(noteSaveFailure("tab-a", false, "disk still full"), true, "manual save failure must always alert");
+    // Episodes are per tab: another tab's first failure alerts on its own.
+    strictEqual(noteSaveFailure("tab-b", true, "read-only folder"), true, "another tab's first failure must alert");
+    strictEqual(saveFailureFor("tab-a"), "disk still full", "tab-b's failure doesn't touch tab-a's");
+    // A successful save ends the episode: the indicator clears and the
+    // next failure is a new episode that alerts again.
+    clearSaveFailure("tab-a");
+    strictEqual(saveFailureFor("tab-a"), null, "a successful save clears the status-bar failure");
+    strictEqual(noteSaveFailure("tab-a", true, "disk full again"), true, "a failure after a successful save is a new episode and alerts");
+    ok(notified > 0, "subscribers (the status bar) are notified of failure changes");
+  } finally {
+    clearSaveFailure("tab-a");
+    clearSaveFailure("tab-b");
+    unsubscribe();
+  }
+  // Wiring: the save paths route failures through the episode gate, a
+  // successful local save clears it, and the status bar renders it.
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const useDocument = readFileSync(join(root, "src/store/use-document.ts"), "utf8");
+  ok(
+    useDocument.includes("noteSaveFailure(tabId, silent"),
+    "save failures don't go through the once-per-episode gate",
+  );
+  ok(
+    (useDocument.match(/reportSaveFailure\(\s*tabId,\s*options\?\.silent/g) ?? []).length >= 3,
+    "the .prism/.pzfx/.hlx save branches don't route failures through the episode gate",
+  );
+  ok(useDocument.includes("clearSaveFailure(tabId)"), "a successful save doesn't end the failure episode");
+  const bar = readFileSync(join(root, "src/components/status-bar.tsx"), "utf8");
+  ok(bar.includes("saveFailureFor"), "the status bar doesn't read the save-failure state");
+  ok(bar.includes("Couldn't save"), "the status bar has no persistent save-failure indicator");
 });
 
 check("MCP window close requires permission to discard dirty background tabs", async () => {
@@ -52244,6 +52686,86 @@ check("a template file round-trips through serialize/parse, and a plain .hlx car
   const broken = read(JSON.stringify(file));
   strictEqual(broken.project.template, undefined);
   strictEqual(broken.project.nodes.t1.name, "Doses");
+});
+
+// ── Seq 702: Prism .pzt/.pzm detection ───────────────────────────────────
+// Titer's .pzt/.pzm reuse Prism's extensions with incompatible contents
+// (a Titer JSON envelope vs a native Prism project). Opening a Prism one
+// must say what it is and what to do instead — content-based detection,
+// never extension-only — and saving a Titer one must warn that Prism
+// can't read it. No Prism-authored template fixture exists yet (seq 701
+// is blocked on Mac availability), so the container bytes below are
+// SYNTHETIC: the ZIP magic a Prism 10+ project carries (the .prism
+// reader's format, src/lib/prism.ts) and the OLE2 magic of older Prism
+// binary files, each followed by filler.
+check("a Prism-native .pzt/.pzm is detected by content and explained (seq 702)", () => {
+  const syntheticZip = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00, 0x08, 0x00]);
+  const syntheticOle = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0x00, 0x00]);
+  strictEqual(detectForeignTemplate(syntheticZip), "prism-container");
+  strictEqual(detectForeignTemplate(syntheticOle), "prism-container");
+  // The same bytes as lossy text (the web build's readAsText): the ZIP
+  // signature still leads.
+  strictEqual(detectForeignTemplate("PK\u0003\u0004\u0014\u0000garbage"), "prism-container");
+  // Non-envelope content is foreign, whatever it is: other JSON, plain
+  // text, empty, undecodable bytes.
+  strictEqual(detectForeignTemplate('{"app":"prism","project":{}}'), "not-titer");
+  strictEqual(detectForeignTemplate('{"nodes":{}}'), "not-titer");
+  strictEqual(detectForeignTemplate("not json at all"), "not-titer");
+  strictEqual(detectForeignTemplate(""), "not-titer");
+  strictEqual(detectForeignTemplate(new Uint8Array([0xff, 0xfe, 0x00, 0x9c])), "not-titer");
+  // Titer's own envelopes are never foreign — current, pre-rename, and
+  // even one whose project is broken (the reader's own errors cover it).
+  const own = serializeProjectFile({ ...payload, template: { kind: "template", name: "ELISA" } });
+  strictEqual(detectForeignTemplate(own), null);
+  strictEqual(detectForeignTemplate(new TextEncoder().encode(own)), null);
+  strictEqual(detectForeignTemplate('{"app":"helix","project":{}}'), null);
+  strictEqual(detectForeignTemplate('{"app":"Titer"}'), null);
+  strictEqual(foreignTemplateMessage("ELISA.pzt", own), null);
+  // The container message: what it is, that Titer can't open it yet, and
+  // the way in (.prism via Prism, then Import).
+  const pzt = foreignTemplateMessage("ELISA.pzt", syntheticZip)!;
+  ok(pzt.includes("“ELISA.pzt” is a GraphPad Prism template file"), pzt);
+  ok(pzt.includes("can't open Prism templates yet"), pzt);
+  ok(pzt.includes("save the project as a .prism file") && pzt.includes("Import Prism File"), pzt);
+  const pzm = foreignTemplateMessage("ELISA.pzm", syntheticZip)!;
+  ok(pzm.includes("GraphPad Prism method file") && pzm.includes("can't apply Prism method files yet"), pzm);
+  // The non-envelope message hedges: Prism-made or damaged, same remedy.
+  const other = foreignTemplateMessage("ELISA.pzt", "hello")!;
+  ok(other.includes("isn't a Titer template file") && other.includes("GraphPad Prism"), other);
+  ok(other.includes("may be damaged"), other);
+  // The shell's read-stage marker (binary never reaches the page as
+  // text): only that marker maps, everything else stays generic.
+  strictEqual(prismTemplateReadMessage("prism-template: /tmp/ELISA.pzt", "ELISA.pzt"), pzt);
+  strictEqual(prismTemplateReadMessage(new Error("prism-template: /tmp/ELISA.pzm"), "ELISA.pzm"), pzm);
+  strictEqual(prismTemplateReadMessage("not UTF-8: /tmp/ELISA.pzt", "ELISA.pzt"), null);
+  strictEqual(prismTemplateReadMessage("not found: /tmp/ELISA.pzt", "ELISA.pzt"), null);
+  strictEqual(prismTemplateReadMessage(undefined, "ELISA.pzt"), null);
+  // Export: the save dialog warns Prism can't read a Titer template/method.
+  ok(templateExportWarning("template").includes("Prism can't open this file"), templateExportWarning("template"));
+  ok(templateExportWarning("template").includes(".pzt") && templateExportWarning("method").includes(".pzm"));
+  // Wiring: every open/apply/merge surface routes through the detection,
+  // and the shell + MCP + CLI name a Prism container instead of a
+  // generic read failure.
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const useDocument = readFileSync(join(root, "src/store/use-document.ts"), "utf8");
+  ok(useDocument.includes("foreignTemplateMessage("), "open/merge/apply should explain a Prism .pzt/.pzm");
+  ok(useDocument.includes("prismTemplateReadMessage("), "a binary .pzt/.pzm read failure should be explained");
+  const mcpDocument = readFileSync(join(root, "src/store/mcp-document.ts"), "utf8");
+  ok(mcpDocument.includes("foreignTemplateMessage("), "MCP merge should explain a Prism .pzt");
+  const mcpDispatch = readFileSync(join(root, "src/store/mcp-dispatch.ts"), "utf8");
+  ok(mcpDispatch.includes("foreignTemplateMessage("), "MCP apply-method should explain a Prism .pzm");
+  const dialog = readFileSync(join(root, "src/components/template-dialog.tsx"), "utf8");
+  ok(dialog.includes("templateExportWarning("), "the save dialog should warn Prism can't read it");
+  // The read-time marker lives in file_io.rs since main's module
+  // split; readRustMainSource() concatenates main.rs + its submodules.
+  const shell = readRustMainSource();
+  ok(shell.includes("prism-template:"), "the shell should mark a Prism-container .pzt/.pzm at read time");
+  // The MCP marker likewise moved into mcp/args.rs in the module
+  // split; readRustMcpSource() concatenates mcp.rs + its submodules.
+  const mcp = readRustMcpSource();
+  ok(mcp.includes("GraphPad Prism method file"), "MCP apply-method should name a Prism .pzm at read time");
+  const cli = readFileSync(join(root, "src-tauri/src/cli.rs"), "utf8");
+  ok(cli.includes("GraphPad Prism template"), "the CLI should name a Prism .pzt instead of a generic refusal");
 });
 
 check("extractMethod takes a table's analyses and graphs in sidebar order, never its figures", () => {
@@ -60802,6 +61324,30 @@ check("B-63: tci returns finite Cohen's d CIs for large |t|", async () => {
   }
 });
 
+// Seq 699: troot's bracket search ran outside any tryCatch, so a NaN
+// from pt() made the while condition NA and errored the whole analysis
+// instead of degrading the effect-size CI bound to NA (the R_EFFECT_CI
+// contract). A probe over extreme t/df/ncp grids (t to 1e308, df 0.5 to
+// 1e100) found no NaN from pt() for valid df, but pt() is NaN at df <= 0
+// and NA at df = NA — the guard must cover those too. The ordinary path
+// is pinned by inversion: pt at the returned bounds is the target tail
+// probability (uniroot tol 1e-8, asserted to 1e-6).
+check("seq 699: tci degrades to NA bounds when pt returns NaN", async () => {
+  const v = await evalNamedVector(
+    `${R_EFFECT_CI};suppressWarnings(c(lo0=tci(2,0)[1],hi0=tci(2,0)[2],loNA=tci(2,NA)[1],hiNA=tci(2,NA)[2],` +
+      `g=tci1(2,0,"greater")[1],l=tci1(2,0,"less")[2],` +
+      `plo=pt(2,18,tci(2,18)[1]),phi=pt(2,18,tci(2,18)[2])))`,
+  );
+  strictEqual(v.lo0, null, "tci(2,0) lower is null, not an error");
+  strictEqual(v.hi0, null, "tci(2,0) upper is null, not an error");
+  strictEqual(v.loNA, null, "tci(2,NA) lower is null, not an error");
+  strictEqual(v.hiNA, null, "tci(2,NA) upper is null, not an error");
+  strictEqual(v.g, null, "tci1 greater at df 0 is null, not an error");
+  strictEqual(v.l, null, "tci1 less at df 0 is null, not an error");
+  ok(v.plo !== null && Math.abs(v.plo - 0.975) < 1e-6, `pt at lower bound is 0.975, got ${v.plo}`);
+  ok(v.phi !== null && Math.abs(v.phi - 0.025) < 1e-6, `pt at upper bound is 0.025, got ${v.phi}`);
+});
+
 // B-64: webR package installs do NOT fall back to the CDN by default — a
 // bundled-repo failure must fail loudly rather than silently install
 // whatever "latest" the CDN now serves. A caller may opt in explicitly,
@@ -60870,6 +61416,42 @@ check("sweep-105 ci-pins-docs: release.yml sets the labelled corpus skip on the 
     ok(
       block.includes('TITER_ALLOW_MISSING_CORPUS: "1"'),
       `release.yml ${job} job never sets TITER_ALLOW_MISSING_CORPUS — the parity leg fails without the corpus`,
+    );
+  }
+});
+
+// Seq 700 (test truthfulness + hygiene): silent-drift traps, pinned
+// together. (1) tests/prism.ts P14 used to log-and-pass when
+// PRISM_TEST_CORPUS_PRISM10 was unset — the same silent green B-36 fixed
+// in parity.ts; it must fail loudly, or take the explicit labelled skip
+// (TITER_ALLOW_MISSING_CORPUS=1, which release.yml already sets) counted
+// as skipped in the summary. (2) The grid-a11y fixtures mocked
+// plugin:app|version as a hardcoded "2.0.31" — derive it from
+// package.json so fixtures cannot drift from the release. (3)
+// AUTO_UPDATE_CHECK_CHANGED_EVENT had a dispatcher and no listener (the
+// launch check reads the preference directly) — removed, not wired.
+// (4) ssh_env_present / decide_gui_session are macOS-or-test only; without
+// cfg attributes every Linux/Windows build warned dead-code.
+check("seq 700: test hygiene — loud corpus skip, derived fixture version, no dead event, cfg-gated session helpers", () => {
+  const prism = readFileSync("tests/prism.ts", "utf8");
+  ok(prism.includes("P14 corpus sweep DID NOT RUN"), "prism.ts P14 skip must be unmissable (DID NOT RUN)");
+  ok(prism.includes("TITER_ALLOW_MISSING_CORPUS"), "prism.ts P14 must honour the explicit labelled skip");
+  ok(!prism.includes("PRISM_TEST_CORPUS_PRISM10 not set, skipped"), "prism.ts must not log-and-pass the P14 skip");
+  ok(/skipped/.test(prism.slice(prism.lastIndexOf("checks passed"))), "prism.ts summary must count skipped checks");
+  for (const fixture of ["tests/ui/grid-a11y-fixture.tsx", "tests/ui/grid-a11y-frozen-fixture.tsx"]) {
+    const src = readFileSync(fixture, "utf8");
+    ok(src.includes('from "../../package.json"'), `${fixture} must derive the mocked app version from package.json`);
+    ok(!/plugin:app\|version"\) return Promise\.resolve\("/.test(src), `${fixture} must not hardcode the mocked app version`);
+  }
+  const prefs = readFileSync("src/lib/preferences.ts", "utf8");
+  ok(!prefs.includes("AUTO_UPDATE_CHECK_CHANGED_EVENT"), "the dead auto-update-check event must stay removed");
+  const gate = readFileSync("src-tauri/src/session_gate.rs", "utf8");
+  for (const fn of ["ssh_env_present", "decide_gui_session"]) {
+    const at = gate.indexOf(`pub fn ${fn}`);
+    ok(at !== -1, `session_gate.rs lost ${fn}`);
+    ok(
+      gate.slice(Math.max(0, at - 200), at).includes('#[cfg(any(target_os = "macos", test))]'),
+      `${fn} must be cfg-gated to macOS-or-test so non-macOS builds do not warn dead-code`,
     );
   }
 });
@@ -66425,7 +67007,10 @@ check("flow-f1b: density-plot viewer (dot / density / contour / pseudocolor / hi
 check("flow-f3-plots: gated density/contour/dot/pseudocolor + overlaid per-population histograms, via the UI path and MCP", async () => {
   // The gating tree: one population per predicate kind in the contract —
   // range, rect, quadrant, boolean, polygon, ellipse — over the fixture's
-  // CD4+ cluster (6000 events) and its CD8- rest (14000).
+  // CD4+ cluster (6000 events) and its CD8- rest (14000). Predicates here
+  // are DATA space: the fixture columns are raw (no transform applied), so
+  // the CD4+ bound is 1000 data units — not logicle(1000)=0.4543375762,
+  // which is the readable-space bound the .wsp pin samples carry.
   const pops: FlowPopulationRef[] = [
     { id: "root", name: "All events", parentId: null },
     { id: "cd4pos", name: "CD4+", parentId: "root", predicate: { kind: "range", param: "CD4", min: 1000 } },
@@ -67626,7 +68211,7 @@ check("flow-210-116: Flow Tauri invoke keys are camelCase, matching the Rust com
       expected.set(m[1], [...keys].sort());
     }
   }
-  strictEqual(expected.size, 13, `expected 13 Flow commands, found ${expected.size}: ${[...expected.keys()].join(", ")}`);
+  strictEqual(expected.size, 14, `expected 14 Flow commands, found ${expected.size}: ${[...expected.keys()].join(", ")}`);
   // 2. The keys each TS client actually sends, per command.
   const topLevelKeys = (src: string, openIdx: number): string[] => {
     let depth = 0;
@@ -67688,10 +68273,11 @@ check("flow-210-116: Flow Tauri invoke keys are camelCase, matching the Rust com
 
 check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse applied over all events, sparse across measurement types", async () => {
   // Seq 447: compensation is the inverse of the $SPILLOVER/$SPILL/$COMP
-  // matrix, multiplied per event (compensated = S^-1 x observed, column
-  // vector) — the same convention the F0 harness verified numerically
-  // (synth-spill first compensated value 87.60202 vs Python inv(spill)
-  // @ raw = 87.602). Channels outside the fluorochrome list pass through
+  // matrix, multiplied per event (compensated = observed x S^-1, row
+  // vector; rows are source fluorochromes, columns detectors) — the
+  // convention real LSRII data proved in the FlowJo real-data lane
+  // (synth-spill first compensated value 96.33116 vs Python raw @
+  // inv(spill) = 96.331). Channels outside the fluorochrome list pass through
   // unchanged (FCS 3.1 sparse-matrix guidance: height vs area). Pre-fix
   // this fails: no compensation module, no store operations, no tool.
   // The module is loaded dynamically so the failure is this check's, not
@@ -67750,7 +68336,7 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   deepStrictEqual(Array.from(multiData.columns[3]), [10, 20, 30, 40], "multi-type fixture FL1-H raw must be [10, 20, 30, 40]");
 
   // 2. The synth-spill ground truth, re-derived from its own bytes: the
-  //    F0 oracle (first compensated value 87.60202).
+  //    F0 oracle (first compensated value 96.33116).
   const spillBuf = readBytes("synth-spill.fcs");
   const spillKw = keywordsOf(spillBuf);
   strictEqual(
@@ -67777,10 +68363,10 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   closeTo(inv[1][2], -0.02986547, 1e-6, "inverse[1][2]");
   closeTo(inv[2][0], 0.00080176, 1e-6, "inverse[2][0]");
   const compensated = comp.compensateColumns(spillData.columns, spillData.names, fluor, matrix);
-  closeTo(compensated[0][0], 87.60202, 1e-3, "compensated FL1-A event 0");
-  closeTo(compensated[1][0], 189.47533, 1e-3, "compensated FL2-A event 0");
-  closeTo(compensated[2][0], 292.42099, 1e-3, "compensated FL3-A event 0");
-  closeTo(compensated[0][1], 175.20405, 1e-3, "compensated FL1-A event 1");
+  closeTo(compensated[0][0], 96.33116, 1e-3, "compensated FL1-A event 0");
+  closeTo(compensated[1][0], 183.44211, 1e-3, "compensated FL2-A event 0");
+  closeTo(compensated[2][0], 293.53343, 1e-3, "compensated FL3-A event 0");
+  closeTo(compensated[0][1], 192.66232, 1e-3, "compensated FL1-A event 1");
   // The raw columns are untouched: compensation materialises a new copy.
   deepStrictEqual(Array.from(spillData.columns[0]), [100, 200, 300, 400], "compensateColumns must not mutate the raw columns");
 
@@ -67794,8 +68380,8 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   strictEqual(state.source, "file", "compensation state must record the file source");
   deepStrictEqual(state.fluorochromes, fluor);
   const colAfter = await store.getColumn("spill", "FL1-A");
-  closeTo(colAfter![0], 87.60202, 1e-3, "stored FL1-A event 0 after apply");
-  closeTo(colAfter![3], 350.40809, 1e-3, "stored FL1-A event 3 after apply");
+  closeTo(colAfter![0], 96.33116, 1e-3, "stored FL1-A event 0 after apply");
+  closeTo(colAfter![3], 385.32463, 1e-3, "stored FL1-A event 3 after apply");
   const got = await store.getCompensation("spill");
   strictEqual(got?.applied, true, "getCompensation must report the applied state");
   // Re-apply with an edited matrix (identity): values return to raw —
@@ -67823,8 +68409,8 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   deepStrictEqual(Array.from((await store2.getColumn("multi", "FL1-H"))!), [10, 20, 30, 40], "FL1-H must pass through compensation unchanged");
   deepStrictEqual(Array.from((await store2.getColumn("multi", "FSC-A"))!), [1000, 2000, 3000, 4000], "FSC-A must pass through compensation unchanged");
   deepStrictEqual(Array.from((await store2.getColumn("multi", "FSC-H"))!), [100, 200, 300, 400], "FSC-H must pass through compensation unchanged");
-  closeTo((await store2.getColumn("multi", "FL1-A"))![0], 87.60202, 1e-3, "multi-type FL1-A event 0");
-  closeTo((await store2.getColumn("multi", "FL3-A"))![3], 1169.68395, 1e-3, "multi-type FL3-A event 3");
+  closeTo((await store2.getColumn("multi", "FL1-A"))![0], 96.33116, 1e-3, "multi-type FL1-A event 0");
+  closeTo((await store2.getColumn("multi", "FL3-A"))![3], 1174.13370, 1e-3, "multi-type FL3-A event 3");
 
   // 6. Matrix text: the $SPILLOVER flat form and the FlowJo-style CSV
   //    form both parse, and refusals are explicit.
@@ -67857,6 +68443,13 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   throws(() => comp.parseSpilloverKeyword("2,FITC,PE,1,,0,1"), /blank/, "a blank $SPILLOVER value must be refused, not read as 0");
   throws(() => comp.parseSpilloverKeyword("2,FITC,,1,0,0,1"), /blank/, "a blank $SPILLOVER fluorochrome must be refused");
   throws(() => comp.parseSpilloverKeyword("2.5,FITC,PE,1,0,0,1"), /size/, "a non-integer $SPILLOVER size must be refused");
+  // Real-data lane: FlowKit/FlowJo header-comment matrix CSVs carry no
+  // row labels (`# FL1,FL2` + bare numeric rows) — den_comp.csv shape.
+  const headerComment = comp.parseSpilloverCsv("# FITC,PE\n1,0.1\n0.05,1\n");
+  deepStrictEqual(headerComment.fluorochromes, ["FITC", "PE"]);
+  deepStrictEqual(headerComment.matrix, [[1, 0.1], [0.05, 1]]);
+  const bareHeader = comp.parseSpilloverCsv("FITC,PE\n1,0.1\n0.05,1\n");
+  deepStrictEqual(bareHeader.matrix, [[1, 0.1], [0.05, 1]]);
 
   // 7. The Rust mirror: apply/clear/get + Tauri commands + tests.
   const flowStore = readFileSync("src-tauri/src/flow_store.rs", "utf8");
@@ -67865,7 +68458,7 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   ok(flowStore.includes("flow_get_compensation"), "flow_store.rs must expose the flow_get_compensation command");
   ok(flowStore.includes("flow_clear_compensation"), "flow_store.rs must expose the flow_clear_compensation command");
   ok(flowStore.includes("f2a-multi-type.fcs"), "the Rust tests must load the multi-type fixture");
-  ok(flowStore.includes("87.602"), "the Rust tests must assert the 87.60202 oracle value");
+  ok(flowStore.includes("96.331"), "the Rust tests must assert the 96.33116 oracle value");
   const mainRs = readRustMainSource();
   ok(mainRs.includes("flow_store::flow_apply_compensation"), "main.rs must register flow_apply_compensation");
   ok(mainRs.includes("flow_store::flow_clear_compensation"), "main.rs must register flow_clear_compensation");
@@ -68435,41 +69028,41 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.0.35", "2.0.34", "2.0.33"],
+    ["2.0.36", "2.0.35", "2.0.34"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.0.35", "2.0.34", "2.0.33"],
+    ["2.0.36", "2.0.35", "2.0.34"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.0.35", "2.0.34", "2.0.33"],
+    ["2.0.36", "2.0.35", "2.0.34"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.0.35", "2.0.34", "2.0.33"],
+    ["2.0.36", "2.0.35", "2.0.34"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.0.35", "2.0.34", "2.0.33"],
+    ["2.0.36", "2.0.35", "2.0.34"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.35", "2.0.34", "2.0.33"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.35", "2.0.34", "2.0.33"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.35", "2.0.34", "2.0.33"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.35", "2.0.34", "2.0.33"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.35", "2.0.34", "2.0.33"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.35", "2.0.34", "2.0.33"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.35", "2.0.34", "2.0.33"], "prev 2.0.12 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.35")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.35"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.0.36", "2.0.35", "2.0.34"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.0.36", "2.0.35", "2.0.34"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.0.36", "2.0.35", "2.0.34"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.0.36", "2.0.35", "2.0.34"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.0.36", "2.0.35", "2.0.34"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.0.36", "2.0.35", "2.0.34"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.0.36", "2.0.35", "2.0.34"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.36")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.0.36"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.0.35"],
+    ["2.0.36"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -69136,6 +69729,13 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   ok(w0worst <= 1e-12, `logicle W=0 vs arcsinh worst diff ${w0worst}`);
   const logDefault = resolveTransform("logicle", { T: 262144, W: 0.5, M: 4.5, A: 0 });
   ok(Math.abs(applyTransformValue(logDefault, 0) - 0.5 / 4.5) < 1e-9, `logicle(0) must be x1 = (A+W)/(M+A) = ${0.5 / 4.5}`);
+  // Real-data lane: GatingML linear honours A — (x+A)/(T+A), the real
+  // FlowJo Time transform (T=69, A=1.2746832452). Pre-fix x/T put the
+  // Time gate 5,262 events short on the 8-color ICS workspace.
+  const linearA = resolveTransform("linear", { T: 69, A: 1.2746832452 });
+  ok(Math.abs(applyTransformValue(linearA, 34.6) - (34.6 + 1.2746832452) / (69 + 1.2746832452)) < 1e-12, "linear A must offset both numerator and denominator");
+  ok(Math.abs(invertTransformValue(linearA, applyTransformValue(linearA, 34.6)) - 34.6) < 1e-9, "linear A inverse must round-trip");
+  throws(() => resolveTransform("linear", { T: 69, A: -69 }), /T \+ A/, "linear T+A=0 must be refused");
 
   // 4. Inverse round-trip: invert(forward(x)) recovers x (1e-9 relative),
   // for every kind and param set — except log at/below the pile-up
@@ -69385,35 +69985,45 @@ check("flow-117: applyTransform after compensation transforms the compensated co
   );
   await store.applyCompensation("spill117", { fluorochromes: fluor, matrix, source: "file" });
   const comp0 = (await store.getColumn("spill117", "FL1-A"))!;
-  ok(Math.abs(comp0[0] - 87.60202) < 1e-3, `compensated FL1-A event 0 must be 87.60202 (got ${comp0[0]})`);
+  ok(Math.abs(comp0[0] - 96.33116) < 1e-3, `compensated FL1-A event 0 must be 96.33116 (got ${comp0[0]})`);
 
   // 1. Transform AFTER compensation: the readable column must be the
   // log of the COMPENSATED values, and the before stats must describe
-  // the compensated input (mean 219.00506), not the raw input (250).
+  // the compensated input, not the raw input (mean 250). Derivation
+  // (seq 711 orientation: compensated = raw row-vector x inv(S), rows =
+  // source fluorochromes): event 0 = [100,200,300] x inv(S) =
+  // [96.33116, 183.44211, 293.53343]; events scale linearly, so the
+  // compensated FL1-A column is 0.9633116 x [100,200,300,400], mean
+  // 240.82789. (219.00506 was the transposed-orientation mean,
+  // inv(S) x raw.) Log display y = (log10(x/262144) + 4.5) / 4.5 gives
+  // [0.23672, 0.30361, 0.34274, 0.37051], mean 0.31340.
   const logRef = { parameter: "FL1-A", kind: "log" as const, params: { T: 262144, M: 4.5, base: 10 } };
   const result = await store.applyTransform("spill117", "FL1-A", logRef);
-  ok(Math.abs((result.before.mean ?? 0) - 219.00506) < 1e-3, `before.mean must be the compensated mean 219.00506 (got ${result.before.mean})`);
-  ok(Math.abs((result.after.mean ?? 0) - 0.30423) < 1e-3, `after.mean must be the log mean 0.30423 (got ${result.after.mean})`);
+  ok(Math.abs((result.before.mean ?? 0) - 240.82789) < 1e-3, `before.mean must be the compensated mean 240.82789 (got ${result.before.mean})`);
+  ok(Math.abs((result.after.mean ?? 0) - 0.31340) < 1e-3, `after.mean must be the log mean 0.31340 (got ${result.after.mean})`);
   const shown = await store.getColumn("spill117", "FL1-A");
-  for (const [i, want] of [0.22755, 0.29445, 0.33358, 0.36134].entries()) {
+  for (const [i, want] of [0.23672, 0.30361, 0.34274, 0.37051].entries()) {
     ok(Math.abs(shown![i] - want) < 1e-3, `transformed FL1-A event ${i} must be log(compensated) ~${want} (got ${shown![i]})`);
   }
   const stats = await store.sampleStats("spill117");
-  ok(Math.abs((stats!.params[0].mean ?? 0) - 0.30423) < 1e-3, `sampleStats must describe the transformed column (got ${stats!.params[0].mean})`);
+  ok(Math.abs((stats!.params[0].mean ?? 0) - 0.31340) < 1e-3, `sampleStats must describe the transformed column (got ${stats!.params[0].mean})`);
   // An untransformed fluorochrome still reads its compensated column.
-  ok(Math.abs((await store.getColumn("spill117", "FL2-A"))![0] - 189.47533) < 1e-3, "FL2-A must still read compensated while FL1-A is transformed");
+  ok(Math.abs((await store.getColumn("spill117", "FL2-A"))![0] - 183.44211) < 1e-3, "FL2-A must still read compensated while FL1-A is transformed");
 
   // 2. Re-applying the same transform recomputes from the base — it
   // must NOT compose (log(log(x)) would pile at the floor).
   await store.applyTransform("spill117", "FL1-A", logRef);
   const again = await store.getColumn("spill117", "FL1-A");
-  ok(Math.abs(again![0] - 0.22755) < 1e-3, `re-applying log must recompute from base, not compose (got ${again![0]})`);
+  ok(Math.abs(again![0] - 0.23672) < 1e-3, `re-applying log must recompute from base, not compose (got ${again![0]})`);
 
   // 3. Raw stays immutable: re-applying compensation with an edited
-  // matrix recomputes the transform from the NEW compensated base
-  // (M2: FL1-A = raw FL1-A − 0.1 × raw FL2-A = [80, 160, 240, 320]).
-  // Pre-fix the raw column already held log(compensated), so the
-  // re-compensation read 0.22755 − 0.1 × 200 < 0 and floored to 0.
+  // matrix recomputes the transform from the NEW compensated base.
+  // M2 says FL1-A spills 10% into the FL2-A detector (row = source), so
+  // compensated = raw x inv(M2): FL1-A is unchanged [100,200,300,400]
+  // and FL2-A = raw FL2-A − 0.1 × raw FL1-A = [190, 380, 570, 760].
+  // Pre-fix the raw FL1-A column already held log(compensated)
+  // (~0.23672), so FL2-A would have read 200 − 0.1 × 0.23672 ≈ 199.98,
+  // not 190.
   await store.applyCompensation("spill117", {
     fluorochromes: fluor,
     matrix: [
@@ -69424,12 +70034,12 @@ check("flow-117: applyTransform after compensation transforms the compensated co
     source: "manual",
   });
   const recomp = await store.getColumn("spill117", "FL1-A");
-  ok(Math.abs(recomp![0] - 0.21879) < 1e-3, `after re-compensation FL1-A event 0 must be log(80) ~0.21879 (got ${recomp![0]})`);
-  ok(Math.abs((await store.getColumn("spill117", "FL2-A"))![0] - 200) < 1e-3, "FL2-A must read the re-compensated column");
+  ok(Math.abs(recomp![0] - 0.24032) < 1e-3, `after re-compensation FL1-A event 0 must be log(100) ~0.24032 (got ${recomp![0]})`);
+  ok(Math.abs((await store.getColumn("spill117", "FL2-A"))![0] - 190) < 1e-3, "FL2-A must read the re-compensated column (200 − 0.1 × 100)");
 
   // 4. Clearing compensation recomputes the transform from RAW
   // (log(100) ~ 0.24032) — pre-fix it returned the baked log(comp)
-  // value 0.22755, because the raw column had been overwritten.
+  // value 0.23672, because the raw column had been overwritten.
   await store.clearCompensation("spill117");
   const cleared = await store.getColumn("spill117", "FL1-A");
   ok(Math.abs(cleared![0] - 0.24032) < 1e-3, `after clear FL1-A event 0 must be log(raw 100) ~0.24032 (got ${cleared![0]})`);
@@ -69804,6 +70414,22 @@ check("flow-f2c: per-population stats match the independent Python reference on 
       "project-1",
     );
     strictEqual((adhoc.result as { populations: unknown[] }).populations.length, 1);
+    // Real-data lane: fluorescence stats are linear-scale even when the
+    // parameter carries a display transform. Pre-fix the executor read
+    // readable (logicle) columns and reported a CD4 median near 0.5.
+    const rootMedianBefore = created[0].table.rows[0][created[0].table.columns.indexOf("CD4 median")];
+    await store.applyTransform(FLOW_FIXTURE_SAMPLE_ID, "CD4", { parameter: "CD4", kind: "logicle", params: { T: 262144, W: 0.5, M: 4.5, A: 0 } });
+    await flowMod.executePopulationStats(
+      deps,
+      { sample_id: FLOW_FIXTURE_SAMPLE_ID, populations: [{ id: "root", name: "All events", parent_id: null }] },
+      "project-1",
+    );
+    const transformedTable = created[created.length - 1].table;
+    strictEqual(
+      transformedTable.rows[0][transformedTable.columns.indexOf("CD4 median")],
+      rootMedianBefore,
+      "CD4 median must stay on the compensated-linear scale under a logicle display transform",
+    );
     // A missing sample and an unknown parameter are refused, not silently run.
     await rejects(flowMod.executePopulationStats(deps, { sample_id: "no-such-sample" }, "project-1"));
     await rejects(
@@ -70246,7 +70872,12 @@ function flowWspPinSamples(): { sampleA: FlowSampleRef; sampleB: FlowSampleRef }
     gating: {
       populations: [
         { id: "root", name: "All events", parentId: null },
-        { id: "cd4pos", name: "CD4+", parentId: "root", predicate: { kind: "range", param: "CD4", min: 1000 } },
+        // Readable (display) space: logicle(1000) = 0.4543375762 for
+        // T=262144/W=0.5/M=4.5/A=0 (GatingML goldens,
+        // tests/testdata/flow/transform-goldens.json). The .wsp writer
+        // inverse-transforms gate bounds to data space (~1000); a
+        // data-space 1000 here inverse-transforms to Infinity.
+        { id: "cd4pos", name: "CD4+", parentId: "root", predicate: { kind: "range", param: "CD4", min: 0.4543375762 } },
         {
           id: "cd4pos_cd8neg",
           name: "CD4+ CD8-",
@@ -70284,7 +70915,10 @@ function flowWspPinSamples(): { sampleA: FlowSampleRef; sampleB: FlowSampleRef }
           id: "lymph",
           name: "Lymph",
           parentId: "root",
-          predicate: { kind: "rect", xParam: "FSC-A", yParam: "SSC-A", xMin: 30000, xMax: 80000, yMin: 10000, yMax: 40000 },
+          // Readable space: FSC-A linear x/T; SSC-A log
+          // y = (log10(x/262144) + 4.5) / 4.5, so 10000 -> 0.6847689062
+          // and 40000 -> 0.8185600154.
+          predicate: { kind: "rect", xParam: "FSC-A", yParam: "SSC-A", xMin: 30000 / 262144, xMax: 80000 / 262144, yMin: 0.6847689062, yMax: 0.8185600154 },
         },
         {
           id: "cd4poly",
@@ -70333,11 +70967,16 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   const { sampleA, sampleB } = flowWspPinSamples();
   const paramNames = [...FLOW_FIXTURE_PARAMS];
   const { columns } = generateFixtureSample();
+  // Stats run on the RAW fixture columns, so the readable-space CD4+
+  // bound (logicle(1000)) is restated in data space (1000) here.
+  const statsPopsA = sampleA.gating!.populations.map((p) =>
+    p.id === "cd4pos" ? { ...p, predicate: { kind: "range" as const, param: "CD4", min: 1000 } } : p,
+  );
   const statsA = statsMod.computePopulationStats(
     columns,
     paramNames,
-    sampleA.gating!.populations,
-    statsMod.resolvePopulationIndices(columns, paramNames, sampleA.gating!.populations),
+    statsPopsA,
+    statsMod.resolvePopulationIndices(columns, paramNames, statsPopsA),
   );
   strictEqual(statsA.find((s) => s.id === "cd4pos")!.count, 6000, "sample A CD4+ must count 6000 fixture events");
 
@@ -70349,6 +70988,26 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   ok(built.warnings.some((w) => w.includes("flow-wsp-b") && /statistics/i.test(w)), "sample B must warn that its stats were skipped (non-range gates)");
   ok(built.warnings.some((w) => /hyperlog/i.test(w)), "the hyperlog transform must warn that it has no .wsp form");
   strictEqual(built.sampleIds.length, 2, "two samples must be written");
+  // Real-data lane: real FlowJo trees reuse population names under
+  // different parents (CD107a+ under CD4+ and CD8+). Only duplicate
+  // siblings are ambiguous for boolean path references.
+  const duplicateNames = wsMod.buildFlowWorkspace({
+    samples: [{
+      sample: {
+        sampleId: "dup-names", sourcePath: "dup.fcs", sourceKind: "fcs", name: "dup.fcs",
+        eventCount: 10, parameters: [{ name: "CD4" }, { name: "CD8" }],
+        gating: { populations: [
+          { id: "root", name: "All events", parentId: null },
+          { id: "cd4", name: "CD4+", parentId: "root", predicate: { kind: "range", param: "CD4", min: 1 } },
+          { id: "cd4-child", name: "CD107a+", parentId: "cd4", predicate: { kind: "range", param: "CD4", min: 2 } },
+          { id: "cd8", name: "CD8+", parentId: "root", predicate: { kind: "range", param: "CD8", min: 1 } },
+          { id: "cd8-child", name: "CD107a+", parentId: "cd8", predicate: { kind: "range", param: "CD8", min: 2 } },
+        ] },
+      } as never,
+    }],
+    modDate,
+  });
+  strictEqual((duplicateNames.xml.match(/name="CD107a\+"/g) ?? []).length, 2, "duplicate names under different parents must both be written");
   if (process.env.REGEN_GOLDEN === "1") {
     writeFileSync("tests/testdata/flow-workspace-golden.wsp", xml);
   }
@@ -70374,6 +71033,10 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   strictEqual(matrices.length, 1, "exactly one spillover matrix must be written");
   strictEqual(matrices[0].attrs.name, "Comp-2", "the matrix name must be Comp-<sample index>");
   strictEqual(matrices[0].attrs.prefix, "Comp-", "the matrix prefix must be Comp-");
+  // Real-data lane: matrix id binding + per-sample copy + TransformStore.
+  ok(matrices[0].attrs["transforms:id"], "the Matrices spilloverMatrix must carry transforms:id");
+  ok(xml.includes("<Cytometers>") && xml.includes(`matrixId="${matrices[0].attrs["transforms:id"]}"`), "Cytometers TransformStore must bind the matrix id");
+  strictEqual((xml.match(/<transforms:spilloverMatrix/g) ?? []).length, 2, "Matrices + per-sample spilloverMatrix copies must both be written");
   deepStrictEqual(
     wspChildren(wspChild(matrices[0], "parameters")!, "parameter").map((p) => p.attrs["data-type:name"]),
     ["CD4", "CD8"],
@@ -70432,7 +71095,12 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
   const cd4Gate = wspChild(wspChild(cd4pos, "Gate")!, "RectangleGate")!;
   strictEqual(wspChildren(cd4Gate, "dimension").length, 1, "a range gate must be a 1-D RectangleGate");
   strictEqual(wspChild(wspChildren(cd4Gate, "dimension")[0], "fcs-dimension")!.attrs["data-type:name"], "CD4", "the range gate dimension must be CD4");
-  strictEqual(Number(wspChildren(cd4Gate, "dimension")[0].attrs["gating:min"]), 1000, "the range gate min must round-trip");
+  // Gate coordinates are DATA space: the readable-space predicate min
+  // is inverse-transformed through CD4's logicle before writing.
+  const xfMod = await import("../src/flow/transforms");
+  const cd4Logicle = xfMod.resolveTransform("logicle", { T: 262144, W: 0.5, M: 4.5, A: 0 });
+  ok(Math.abs(xfMod.invertTransformValue(cd4Logicle, 0.4543375762) - 1000) < 1, "the pin's readable bound must be logicle(1000)");
+  ok(Math.abs(Number(wspChildren(cd4Gate, "dimension")[0].attrs["gating:min"]) - 1000) < 1, "the range gate min must inverse-transform to ~1000 data units");
   ok(!("gating:max" in wspChildren(cd4Gate, "dimension")[0].attrs), "an open-ended range gate must carry no max");
   const cd4Stats = new Map(wspChildren(wspChild(cd4pos, "Statistics")!, "Statistic").map((s) => [s.attrs.name, s.attrs.value]));
   strictEqual(cd4Stats.get("Count"), "6000", "CD4+ Count statistic must round-trip");
@@ -70456,8 +71124,8 @@ check("flow-f3-wsp: FlowJo v10 .wsp writer — samples, gate geometry for every 
       [Number(d.attrs["gating:min"]), Number(d.attrs["gating:max"])],
     ]),
   );
-  deepStrictEqual(rectDims.get("FSC-A"), [30000, 80000], "the rect gate FSC-A bounds must round-trip");
-  deepStrictEqual(rectDims.get("SSC-A"), [10000, 40000], "the rect gate SSC-A bounds must round-trip");
+  ok(Math.abs(rectDims.get("FSC-A")![0] - 30000) < 1 && Math.abs(rectDims.get("FSC-A")![1] - 80000) < 1, "the rect gate FSC-A bounds must inverse-transform to data space");
+  ok(Math.abs(rectDims.get("SSC-A")![0] - 10000) < 10 && Math.abs(rectDims.get("SSC-A")![1] - 40000) < 10, "the rect gate SSC-A bounds must inverse-transform to data space");
   ok(!wspChild(lymph, "Statistics"), "sample B populations must carry no Statistics block");
 
   const cd4poly = popsA(lymph).find((p) => p.attrs.name === "CD4 poly")!;
@@ -70712,7 +71380,7 @@ check("flow-f3-wsp: two compensated samples — the 2nd sample's gates and trans
     gating: {
       populations: [
         { id: "root", name: "All events", parentId: null },
-        { id: "cd4pos", name: "CD4+", parentId: "root", predicate: { kind: "range", param: "CD4", min: 1000 } },
+        { id: "cd4pos", name: "CD4+", parentId: "root", predicate: { kind: "range", param: "CD4", min: 0.4543375762 } }, // readable space: logicle(1000), see flowWspPinSamples
       ],
     },
   });
@@ -70777,7 +71445,7 @@ check("flow-f3-wsp: two compensated samples — the 2nd sample's gates and trans
     gating: {
       populations: [
         { id: "root", name: "All events", parentId: null },
-        { id: "cd4pos", name: "CD4+", parentId: "root", predicate: { kind: "range", param: "CD4", min: 1000 } },
+        { id: "cd4pos", name: "CD4+", parentId: "root", predicate: { kind: "range", param: "CD4", min: 0.4543375762 } }, // readable space: logicle(1000), see flowWspPinSamples
       ],
     },
   });
@@ -73937,6 +74605,41 @@ check("2.0.20 chat tools: the backend contract is pinned in source (cap, exclusi
   ok(session.includes("toolCalls?: AiChatToolCall[]"), "assistant messages must carry their tool calls");
 });
 
+// seq 691: identical tool calls in one round collapse to a single
+// execution (the Dec 10 proof emitted titer_send_feedback 5x and four
+// confirmations timed out), a confirmation timeout / Stop must not be
+// reported to the model as a decline, and the confirm row surfaces the
+// 60 s deadline the backend enforces.
+check("seq 691: duplicate tool calls collapse, timeout is not a decline, confirm deadline is surfaced", async () => {
+  const aiRs = readFileSync("src-tauri/src/ai.rs", "utf8");
+  ok(aiRs.includes("dedupe_key"), "execute_tool_calls must key duplicates by name + arguments");
+  ok(aiRs.includes("was not run again"), "a duplicate must tell the model it was not run again");
+  ok(aiRs.includes("did not respond within"), "a confirm timeout must feed back as a timeout, not a decline");
+  ok(aiRs.includes("stopped the reply before deciding"), "Stop during a confirm must feed back as stopped, not declined");
+  const tools = readFileSync("src-tauri/src/ai_chat_tools.rs", "utf8");
+  ok(tools.includes("ToolConfirmOutcome"), "wait_for_tool_confirm must distinguish approved/declined/timed-out/stopped");
+  ok(aiRs.includes("timeout_secs"), "the confirm event must carry the deadline to the frontend");
+  const panel = readFileSync("src/components/ai-chat-panel.tsx", "utf8");
+  ok(panel.includes("confirmDeadlineAt"), "the confirm row must render the deadline countdown");
+  // Behaviour: the session stamps the deadline from the confirm event
+  // and clears it when the call resolves.
+  const transport = new MockAiTransport();
+  transport.chatBehavior = "never";
+  const session = await connectMock(transport);
+  await session.send("Send feedback");
+  const events = transport.capturedEvents!;
+  events.onToolCall({ id: "call-1", name: "titer_send_feedback", summary: "send feedback" });
+  const before = Date.now();
+  events.onToolConfirm({ id: "call-1", name: "titer_send_feedback", summary: "send feedback", args: "", timeout_secs: 60 });
+  const call = session.getSnapshot().messages[1].toolCalls?.[0];
+  strictEqual(call?.status, "awaiting-confirmation");
+  ok(typeof call?.confirmDeadlineAt === "number", "the awaiting call must carry its confirm deadline");
+  ok(call!.confirmDeadlineAt! >= before + 59_000 && call!.confirmDeadlineAt! <= Date.now() + 60_000,
+    `deadline must be ~60 s out, got ${call?.confirmDeadlineAt}`);
+  events.onToolResult({ id: "call-1", ok: false, summary: "Timed out (60s)" });
+  strictEqual(session.getSnapshot().messages[1].toolCalls?.[0].confirmDeadlineAt, undefined);
+});
+
 // seq 683 (2.0.35): the in-app chat's Tier 3/4 groups need a Settings
 // surface. The backend already had it — `ai_chat_tools_settings` /
 // `ai_chat_tools_set_groups` (chat-tools.json, read live per turn) — but
@@ -73959,12 +74662,13 @@ check("seq 683: Settings → AI Connections offers the chat's Tier 3/4 tool grou
   ok(dialog.includes("In-app chat tools"), "the dialog must render an in-app chat tools section");
   ok(dialog.includes("aiChatToolsSettings") && dialog.includes("aiChatToolsSetGroups"), "the dialog must wire the section to the chat-tools commands");
   ok(dialog.includes("chatGroupsAddingTools"), "the dialog must hide groups that add no tool beyond the default set");
+  ok(dialog.includes("chatGroupDescription"), "the dialog must describe chat groups in chat terms — the shared allowlist copy promises scripts the chat never offers");
   ok(dialog.includes("toggleChatToolGroup"), "the dialog must toggle chat groups like it toggles the allowlist");
   ok(dialog.includes("still asks you first") || dialog.includes("still ask"), "the copy must say gated calls still ask first");
 });
 
 check("seq 683: chatGroupsAddingTools hides groups whose tools are all already in the chat's default set", async () => {
-  const { chatGroupsAddingTools } = await import("../src/lib/ai-chat-tool-groups");
+  const { chatGroupsAddingTools, chatGroupDescription } = await import("../src/lib/ai-chat-tool-groups");
   const group = (id: string, tools: string[]) => ({ id, label: id, description: "", tools, enabled: false });
   const defaults = ["titer_list_projects", "titer_read_results", "titer_run_analysis"];
   deepStrictEqual(
@@ -73985,6 +74689,20 @@ check("seq 683: chatGroupsAddingTools hides groups whose tools are all already i
     chatGroupsAddingTools([group("read", ["titer_list_projects"])], []).map((g) => g.id),
     ["read"],
     "with an empty default set every group adds a tool",
+  );
+  // Sweep 110: the shared allowlist description for the destructive
+  // group ("Delete nodes and run scripts.") promises script-running
+  // the chat can never do — titer_run_script is CHAT_NEVER_OFFERED —
+  // so the chat surface describes what the toggle actually enables.
+  strictEqual(
+    chatGroupDescription(group("destructive", ["titer_delete_node", "titer_run_script"])),
+    "Delete nodes. Scripts are never offered to the chat.",
+    "the destructive toggle must not promise script-running the chat can never do",
+  );
+  strictEqual(
+    chatGroupDescription({ id: "export", label: "Export", description: "Export graphs.", tools: ["titer_export_graph"], enabled: false }),
+    "Export graphs.",
+    "other groups keep their shared allowlist description",
   );
 });
 
@@ -74438,6 +75156,34 @@ check("ai-chat-history: the panel wires the thread list, Copy/Reload, the contex
   ok(main.includes("ai_chat_threads::ai_chat_list_threads"), "the list command must be registered");
   ok(main.includes("ai_chat_threads::ai_chat_save_thread"), "the save command must be registered");
   ok(main.includes("ai_chat_threads::ai_chat_delete_thread"), "the delete command must be registered");
+});
+
+// Seq 698: deleting a stored conversation is destructive and has no
+// undo, so the thread-list delete must ask first, like every other
+// delete in the app (confirmDelete); and the header New chat button,
+// which keeps the old thread, must not wear the trash icon. The
+// native dialog itself can't run headlessly, so this pins the wiring:
+// the adapter's onDelete awaits confirmDelete and only then deletes.
+check("seq-698 ai-chat: thread delete asks for confirmation; New chat uses a non-destructive icon", () => {
+  const panel = readFileSync("src/components/ai-chat-panel.tsx", "utf8");
+  ok(
+    /import \{[^}]*\bconfirmDelete\b[^}]*\} from "\.\.\/native";/.test(panel),
+    "the panel must import confirmDelete from native",
+  );
+  ok(
+    !panel.includes("onDelete: (id) => chat.deleteThread(id)"),
+    "the thread-list delete must not wire straight to deleteThread",
+  );
+  const onDelete = panel.slice(panel.indexOf("onDelete:"), panel.indexOf("onDelete:") + 500);
+  ok(onDelete.includes("await confirmDelete("), "onDelete must await confirmDelete");
+  ok(
+    onDelete.indexOf("await confirmDelete(") < onDelete.indexOf("chat.deleteThread(id)"),
+    "confirmation must come before the delete",
+  );
+  const newChat = panel.slice(panel.indexOf('aria-label="New chat"'), panel.indexOf('aria-label="New chat"') + 200);
+  ok(newChat.includes("<PlusIcon"), "New chat must use the plus icon");
+  ok(!newChat.includes("<TrashIcon"), "New chat must not use the trash icon");
+  ok(panel.includes("<TrashIcon"), "the thread delete button keeps the trash icon");
 });
 
 // BUG-REPORT Round 2 #90: `ensurePackages` checked only `status ===
@@ -77148,6 +77894,117 @@ check("seq188 battery: APPLICABLE matches the analyses the app offers per table"
       `${alias} must resolve onto shapiro-wilk`,
     );
   }
+});
+
+// ── Launch dialog queue (seq 693) ───────────────────────────────────────
+// Five surfaces auto-showed independently on launch (What's New on mount,
+// feedback consent and crash report async, Welcome at 500 ms, backup
+// recovery at ~1 s, plus the native update prompt) and stacked. The queue
+// sequences presentation one at a time in priority order — recovery,
+// crash report, consent, Welcome, startup guide, What's New, update —
+// while each dialog keeps its own show-conditions. A surface declares
+// "pending" before its async check settles, so a lower-priority dialog
+// that is ready first still waits its turn; a pending declaration that
+// never settles stops blocking after a timeout instead of wedging launch.
+
+check("launch dialog queue (seq 693): priority order, one at a time", async () => {
+  const { LaunchDialogQueue, LAUNCH_DIALOG_PRIORITY } = await import("../src/lib/launch-dialog-queue");
+  deepStrictEqual(
+    [...LAUNCH_DIALOG_PRIORITY],
+    ["backup-recovery", "crash-report", "feedback-consent", "welcome", "startup-guide", "whats-new", "update"],
+    "recovery first, update last",
+  );
+  const q = new LaunchDialogQueue({ schedule: (fn) => fn() });
+  // Every surface declares pending up front, then becomes ready in
+  // reverse priority order (What's New is synchronous, recovery is last).
+  for (const id of LAUNCH_DIALOG_PRIORITY) q.declare(id);
+  for (const id of [...LAUNCH_DIALOG_PRIORITY].reverse()) q.ready(id);
+  const shown: string[] = [];
+  let active = q.activeId();
+  while (active) {
+    shown.push(active);
+    q.release(active);
+    active = q.activeId();
+  }
+  deepStrictEqual(shown, [...LAUNCH_DIALOG_PRIORITY], "presented strictly in priority order, one at a time");
+});
+
+check("launch dialog queue (seq 693): pending higher priority blocks, withdraw unblocks, no preemption", async () => {
+  const { LaunchDialogQueue } = await import("../src/lib/launch-dialog-queue");
+  const q = new LaunchDialogQueue({ schedule: (fn) => fn() });
+  q.declare("feedback-consent");
+  q.ready("whats-new");
+  strictEqual(q.activeId(), null, "What's New waits while consent is still deciding");
+  q.withdraw("feedback-consent");
+  strictEqual(q.activeId(), "whats-new", "consent deciding not to show unblocks What's New");
+  // A higher-priority dialog becoming ready later never yanks the open one.
+  q.ready("backup-recovery");
+  strictEqual(q.activeId(), "whats-new", "recovery queues behind the open dialog instead of preempting it");
+  q.release("whats-new");
+  strictEqual(q.activeId(), "backup-recovery", "recovery is next once What's New closes");
+  q.withdraw("backup-recovery");
+  strictEqual(q.activeId(), null, "withdrawing the active dialog releases the queue");
+});
+
+check("launch dialog queue (seq 693): same-tick declarations win priority; stale pending expires", async () => {
+  const { LaunchDialogQueue } = await import("../src/lib/launch-dialog-queue");
+  // Mount effects run child-first, so What's New can be ready before the
+  // parent hook declares Welcome/guide/recovery pending. Granting is
+  // deferred a microtask so same-commit declarations still order by
+  // priority instead of mount order.
+  const q = new LaunchDialogQueue();
+  q.ready("whats-new");
+  q.declare("feedback-consent");
+  q.ready("feedback-consent");
+  await null;
+  strictEqual(q.activeId(), "feedback-consent", "consent declared in the same tick still goes first");
+  q.release("feedback-consent");
+  await null;
+  strictEqual(q.activeId(), "whats-new");
+
+  // A pending check that never settles (hung IPC, stalled flush) must not
+  // wedge every lower dialog for the whole launch.
+  let now = 0;
+  const timers: (() => void)[] = [];
+  const q2 = new LaunchDialogQueue({
+    schedule: (fn) => fn(),
+    now: () => now,
+    pendingTimeoutMs: 1000,
+    setTimer: (fn) => {
+      timers.push(fn);
+      return timers.length;
+    },
+    clearTimer: () => {},
+  });
+  q2.declare("crash-report");
+  q2.ready("whats-new");
+  strictEqual(q2.activeId(), null, "crash report pending blocks What's New");
+  now = 1001;
+  for (const fn of timers.splice(0)) fn();
+  strictEqual(q2.activeId(), "whats-new", "expired pending stops blocking");
+  // The late surface still gets its turn afterwards, behind the open one.
+  q2.ready("crash-report");
+  strictEqual(q2.activeId(), "whats-new");
+  q2.release("whats-new");
+  strictEqual(q2.activeId(), "crash-report", "late crash report shows after, not never");
+});
+
+check("launch dialog queue (seq 693): every auto-show surface goes through the queue", () => {
+  const whatsNew = readFileSync("src/components/whats-new-dialog.tsx", "utf8");
+  const consent = readFileSync("src/components/feedback-consent-dialog.tsx", "utf8");
+  const crash = readFileSync("src/components/crash-report-dialog.tsx", "utf8");
+  const useDocument = readFileSync("src/store/use-document.ts", "utf8");
+  const updates = readFileSync("src/updates.ts", "utf8");
+  ok(whatsNew.includes('useLaunchDialog("whats-new"'), "What's New auto-show is queued");
+  ok(consent.includes('useLaunchDialog("feedback-consent"'), "feedback consent is queued");
+  ok(crash.includes('useLaunchDialog("crash-report"'), "crash report is queued");
+  ok(useDocument.includes('useLaunchDialog("welcome"'), "Welcome auto-show is queued");
+  ok(useDocument.includes('useLaunchDialog("startup-guide"'), "startup guide auto-show is queued");
+  ok(useDocument.includes('useLaunchDialog("backup-recovery"'), "backup recovery is queued");
+  ok(updates.includes("launchTurn"), "the launch update prompt takes a queue turn");
+  // Consent semantics preserved: no onClose, so Esc still does nothing —
+  // the queue sequences presentation, it never dismisses consent.
+  ok(!consent.includes("onClose"), "consent still has no dismiss path");
 });
 
 check("test-advisor: guided statistical test advisor UI wired to guidance.ts, menu, New Analysis picker, and launcher", () => {

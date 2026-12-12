@@ -1,11 +1,12 @@
 // FlowJo track, seq 447 (F2a): spillover-matrix compensation.
 //
 // Compensation is the inverse of the spillover matrix, multiplied per
-// event: compensated = S^-1 x observed (column vector). S rows are
-// detectors, columns are fluorochromes: S[i][j] is the spill of
-// fluorochrome j into detector i. The convention is verified numerically
-// by the F0 harness (synth-spill.fcs: first compensated value 87.60202
-// vs Python inv(spill) @ raw = 87.602) and pinned by `flow-f2a`.
+// event as a row vector: compensated = observed x S^-1. In the FCS /
+// FlowJo convention S rows are source fluorochromes and columns are
+// detectors: S[i][j] is the spill of fluorochrome i into detector j.
+// Real-data validation (FlowKit 8-color ICS, LSRII) proved the earlier
+// column-vector reading transposed every asymmetric matrix; the
+// corrected convention is pinned by `flow-f2a`.
 //
 // Channels outside the fluorochrome list pass through unchanged — the FCS
 // 3.1 sparse-matrix guidance: for multi-measurement types (height vs
@@ -148,7 +149,7 @@ export function compensateFluorochromeColumns(
     for (let i = 0; i < fluorochromes.length; i++) {
       let sum = 0;
       for (let j = 0; j < fluorochromes.length; j++) {
-        sum += inverse[i][j] * columns[rawIndex[j]][e];
+        sum += columns[rawIndex[j]][e] * inverse[j][i];
       }
       out[i][e] = sum;
     }
@@ -213,10 +214,12 @@ export function parseSpilloverKeyword(value: string): SpilloverMatrix {
   return { fluorochromes, matrix };
 }
 
-/** Parse a FlowJo-style matrix text: a header row (first cell blank,
- *  then the fluorochromes) plus one row per fluorochrome, each starting
- *  with its row label. Comma- or tab-separated; row labels must match
- *  the header, in order. */
+/** Parse a FlowJo-style matrix text. Two shapes occur in the wild:
+ *  (1) a header row (first cell blank, then the fluorochromes) plus one
+ *  row per fluorochrome, each starting with its row label; and (2) the
+ *  header-comment shape FlowKit/FlowJo exports use — `# FL1,FL2` plus
+ *  bare numeric rows with no row labels. Comma- or tab-separated; when
+ *  row labels are present they must match the header, in order. */
 export function parseSpilloverCsv(text: string): SpilloverMatrix {
   // Never trim whole lines: a FlowJo TSV matrix starts with a blank
   // top-left corner cell, i.e. a leading tab. Only strip a trailing \r
@@ -230,7 +233,18 @@ export function parseSpilloverCsv(text: string): SpilloverMatrix {
   if (rows.length < 2) {
     throw new Error("A compensation matrix text needs a header row and at least one data row.");
   }
-  const fluorochromes = rows[0].slice(1);
+  // Header-comment shape: first header cell carries a leading `#`
+  // (`# TNFa FITC FLR-A,CD8 …`) and data rows are bare numbers. A plain
+  // header with bare numeric rows of the same width is the same shape
+  // without the comment marker. Anything else is the labelled shape.
+  const header = [...rows[0]];
+  const commented = header[0]?.startsWith("#") ?? false;
+  if (commented) header[0] = header[0].replace(/^#\s*/, "");
+  const bareRows =
+    rows.length - 1 === header.length &&
+    rows.slice(1).every((row) => row.length === header.length && row.every((cell) => cell !== "" && Number.isFinite(Number(cell))));
+  const labelled = !commented && !bareRows;
+  const fluorochromes = labelled ? header.slice(1) : header;
   if (fluorochromes.length === 0 || fluorochromes.some((f) => !f)) {
     throw new Error("A compensation matrix text needs fluorochrome names in its header row.");
   }
@@ -245,12 +259,12 @@ export function parseSpilloverCsv(text: string): SpilloverMatrix {
   const matrix: number[][] = [];
   for (let i = 0; i < fluorochromes.length; i++) {
     const row = rows[i + 1];
-    if (row[0] !== fluorochromes[i]) {
+    if (labelled && row[0] !== fluorochromes[i]) {
       throw new Error(
         `A compensation matrix text's row labels must match the header: row ${i + 1} is “${row[0] ?? ""}”, expected “${fluorochromes[i]}”.`,
       );
     }
-    const cells = row.slice(1);
+    const cells = labelled ? row.slice(1) : row;
     if (cells.some((cell) => cell === "")) {
       throw new Error(`A compensation matrix text's row “${fluorochromes[i]}” must not hold a blank value.`);
     }

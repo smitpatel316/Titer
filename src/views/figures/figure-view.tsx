@@ -79,6 +79,7 @@ import { DEFAULT_GRAPH_OPTIONS, clamp, type FigurePanel, type ProjectNode, type 
 import { PanelPlot } from "./panel-plot";
 import { frozenFigureNodes } from "./panel-figure";
 import { DrawingObjectsLayer } from "../../components/drawing-objects";
+import { graphDrawingObjectsExport } from "../../lib/drawing-object-export";
 import { copyFigureImage, saveFigureImage, sendFigureToOffice } from "./figure-export";
 import {
   OFFICE_DISPLAYS,
@@ -1142,6 +1143,8 @@ export function FigureView({ node }: { node: ProjectNode }) {
                                     graph.name,
                                     colorMode,
                                     exportDepth,
+                                    false,
+                                    graphDrawingObjectsExport(graph),
                                   );
                               }}
                             >
@@ -1178,7 +1181,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
                     );
                   })}
                   {/* Drawing objects (seq 238), pinned to the figure in its own
-                      px: screen-only, like on a graph, never exported. */}
+                      px; they export with the figure (seq 418). */}
                   <DrawingObjectsLayer node={node} zoom={zoom} />
                 </div>
                 </div>

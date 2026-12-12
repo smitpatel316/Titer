@@ -2,10 +2,11 @@
 // Prism's Insert Text / Picture / Drawing, as a DOM layer over the sheet
 // (like floating notes). Positions are px from the sheet's top-left, in
 // the sheet's own px — inside a zoomed sheet the layer inherits the
-// sheet's scale, so objects stay pinned to the graph. Screen-only, like
-// floating notes: the exporters render the Plotly figure, never this DOM
-// layer, so objects never reach an exported image (export inclusion is a
-// follow-up). The layer itself is `pointer-events-none` except for the
+// sheet's scale, so objects stay pinned to the graph. Unlike floating
+// notes, objects export with the sheet (seq 418): the exporters merge
+// them into the export figure/composition (drawing-object-export.ts),
+// so an exported image shows what the sheet and a printout show. The
+// layer itself is `pointer-events-none` except for the
 // objects, so the sheet beneath keeps working; an object drags from its
 // body, resizes from its corner, edits text on double-click, and deletes
 // with the Delete key. Clicking one member of a group selects the group.

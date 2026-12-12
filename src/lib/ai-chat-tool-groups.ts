@@ -18,3 +18,16 @@ export function chatGroupsAddingTools(
   const always = new Set(defaultTools);
   return groups.filter((g) => g.tools.some((t) => !always.has(t)));
 }
+
+/** The description Settings shows for a group's chat toggle. The
+ *  shared allowlist description names every tool in the group, but the
+ *  chat never offers `titer_run_script` (CHAT_NEVER_OFFERED in
+ *  ai_chat_tools.rs — arbitrary code execution by the model is out of
+ *  scope), so the destructive group's "Delete nodes and run scripts."
+ *  would promise script-running the chat can never do. The chat
+ *  surface describes what the toggle actually enables. */
+export function chatGroupDescription(group: AiChatToolGroup): string {
+  return group.id === "destructive"
+    ? "Delete nodes. Scripts are never offered to the chat."
+    : group.description;
+}

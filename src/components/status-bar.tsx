@@ -1,21 +1,38 @@
 // The status bar (seq 240 remainder O4): Prism's bottom toolbar carries a
 // Link button that drops down the sheets linked to the current sheet, so a
-// jump is one click from anywhere. The bar itself shows the active sheet;
+// jump is one click from anywhere. The bar itself shows the active sheet
+// and, while the active tab's saves are failing, that failure (seq 694);
 // the button is disabled when the sheet has no links (a figure, or a table
 // with nothing under it yet), and the dropdown lists the linked sheets by
 // name — the same order Go to Linked Sheet (Cmd+L) cycles them.
 import * as React from "react";
-import { LinkIcon, TerminalIcon } from "@phosphor-icons/react";
+import { LinkIcon, TerminalIcon, WarningIcon } from "@phosphor-icons/react";
 import { Button } from "../ui/controls";
 import { linkedSheetIds } from "../lib/sheet-navigation";
 import { popupMenu } from "../native";
 import { useProjectStore } from "../store/use-project-store";
 import { useLayout } from "../store/use-layout";
 import { NODE_NAMES } from "../store/types";
+import { getUpdateStatus, subscribeUpdateStatus } from "../lib/update-status";
+import { saveFailureFor, subscribeSaveFailures } from "../lib/save-status";
 
 export function StatusBar() {
-  const { activeNode, nodes, childOrder, setActiveNode } = useProjectStore();
+  const { activeNode, activeTabId, nodes, childOrder, setActiveNode } = useProjectStore();
+  // Seq 694: the active tab's save failure, shown persistently (not as a
+  // repeating modal) until a save succeeds.
+  const saveFailure = React.useSyncExternalStore(
+    subscribeSaveFailures,
+    () => saveFailureFor(activeTabId),
+    () => saveFailureFor(activeTabId),
+  );
   const { terminal, setLayout } = useLayout();
+  // Seq 692: the in-place update's download runs under this
+  // non-modal status instead of minutes of silence after Update Now.
+  const updateStatus = React.useSyncExternalStore(
+    subscribeUpdateStatus,
+    getUpdateStatus,
+    getUpdateStatus,
+  );
   const linked = activeNode ? linkedSheetIds(activeNode, nodes, childOrder) : [];
   const openLinked = (e: React.MouseEvent) => {
     if (!activeNode || linked.length === 0) return;
@@ -35,6 +52,22 @@ export function StatusBar() {
       <span className="truncate">
         {activeNode ? `${NODE_NAMES[activeNode.type]} — ${activeNode.name}` : "No sheet open"}
       </span>
+      {saveFailure && (
+        <span
+          role="status"
+          data-testid="save-failure"
+          title={saveFailure}
+          className="flex min-w-0 items-center gap-1 text-red-700 dark:text-red-400"
+        >
+          <WarningIcon className="size-4 shrink-0" />
+          <span className="truncate">{"Couldn't save — "}{saveFailure}</span>
+        </span>
+      )}
+      {updateStatus && (
+        <span role="status" className="truncate">
+          {updateStatus}
+        </span>
+      )}
       <span className="flex-1" />
       {/* 2.0.22: the in-app terminal dock — the computer's CLI inside
           Titer. Closing it only hides the panel; the shell keeps running. */}

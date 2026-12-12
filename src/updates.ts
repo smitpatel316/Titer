@@ -35,6 +35,8 @@ import { decideUpdate, fetchChannelManifest, isMacOs, lastChannelFetchError, las
 import { isNewer, latestVersion } from "./lib/version";
 import { readStored, writeStored } from "./lib/stored";
 import { loadAutoUpdateCheck } from "./lib/preferences";
+import { setUpdateStatus } from "./lib/update-status";
+import { launchDialogQueue } from "./lib/launch-dialog-queue";
 
 const CHECKED_KEY = "titer.updatesCheckedAt";
 /** The version the last completed check already surfaced: the version it
@@ -66,12 +68,22 @@ export interface UpdateDeps {
    *  up to date. Optional so older fakes keep compiling; absent means
    *  "do not record". */
   noteOfferedVersion?: (version: string) => void;
+  /** The launch dialog queue turn (seq 693): the quiet launch check's
+   *  prompt presents last, after recovery/consent/Welcome/guide/What's
+   *  New; a manual check (quiet=false) presents immediately. Resolves
+   *  with the release to call when the prompt flow settles. Optional so
+   *  older fakes keep compiling; absent means present immediately. */
+  launchTurn?: (quiet: boolean) => Promise<() => void>;
   latestVersion: () => Promise<unknown>;
   askToUpdate: (version: string, forced: boolean, installable: boolean, manualReason?: string) => Promise<boolean>;
   askToDownloadManually: (version: string, detail: string) => Promise<boolean>;
   askToRetryUpdate: (version: string, detail: string) => Promise<boolean>;
   downloadUpdate: () => Promise<string>;
   applyUpdate: (path: string, version: string) => Promise<string>;
+  /** Shows (or clears, with null) the non-modal status-bar line while
+   *  the update downloads (seq 692). Optional so older fakes keep
+   *  compiling; absent means no status is shown. */
+  setUpdateStatus?: (status: string | null) => void;
   openLink: (link: "releases") => void;
   alert: (title: string, message: string, kind?: "info" | "warning" | "error") => Promise<void>;
   quitApp: () => Promise<unknown>;
@@ -85,12 +97,14 @@ const defaultDeps: UpdateDeps = {
   lastChannelFetchError,
   lastChannelManifestWasCached,
   noteOfferedVersion: (version) => writeStored(OFFERED_KEY, version),
+  launchTurn: (quiet) => (quiet ? launchDialogQueue.whenGranted("update") : Promise.resolve(() => {})),
   latestVersion,
   askToUpdate,
   askToDownloadManually,
   askToRetryUpdate,
   downloadUpdate,
   applyUpdate,
+  setUpdateStatus,
   openLink,
   alert,
   quitApp,
@@ -104,7 +118,8 @@ const defaultDeps: UpdateDeps = {
  *  Overlapping checks share one in-flight run (BUG-133): the daily launch
  *  check and a manual check racing on `lastFetchError` and
  *  `Titer-update.zip` now join the same promise instead of fetching and
- *  downloading twice. */
+ *  downloading twice. Joining is not silent while a download runs: the
+ *  status bar shows "Downloading Titer <version>…" (seq 692). */
 let inFlightCheck: Promise<boolean> | null = null;
 
 export async function checkForUpdates(quiet = false, deps: UpdateDeps = defaultDeps): Promise<boolean> {
@@ -160,7 +175,12 @@ async function runCheckForUpdates(quiet: boolean, deps: UpdateDeps): Promise<boo
       // The fallback offer surfaces a version too: record it, so the
       // daily throttle treats it like any other offer.
       deps.noteOfferedVersion?.(offered);
-      if (await deps.askToUpdate(offered, false, false, reason)) deps.openLink("releases");
+      const releaseTurn = deps.launchTurn ? await deps.launchTurn(quiet) : () => {};
+      try {
+        if (await deps.askToUpdate(offered, false, false, reason)) deps.openLink("releases");
+      } finally {
+        releaseTurn();
+      }
     } else if (!quiet) {
       await deps.alert("Titer is up to date", `Version ${current} is the latest.`, "info");
     }
@@ -203,8 +223,16 @@ async function checkAgainstManifest(current: string, manifest: ChannelManifest, 
   // first, so the daily throttle knows this version was already surfaced
   // and does not offer it again today — while a newer release still can.
   deps.noteOfferedVersion?.(state.version);
-  if (!(await deps.askToUpdate(state.version, state.kind === "forced", deps.isMacOs() && manifest.update !== undefined))) return;
-  await installUpdate(state.version, manifest, state.kind === "forced", deps);
+  // Present last in the launch dialog queue (seq 693), and hold the turn
+  // through the install flow so its native dialogs don't stack over a
+  // launch dialog either. A manual check takes no turn.
+  const releaseTurn = deps.launchTurn ? await deps.launchTurn(quiet) : () => {};
+  try {
+    if (!(await deps.askToUpdate(state.version, state.kind === "forced", deps.isMacOs() && manifest.update !== undefined))) return;
+    await installUpdate(state.version, manifest, state.kind === "forced", deps);
+  } finally {
+    releaseTurn();
+  }
 }
 
 /** Downloads the release, checks it, and restarts into it. A failure
@@ -245,13 +273,28 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
     // itself (Round 2 Issue 46): the page passes no URL, hash, or size.
     // `asset` is still the guard that an installable asset exists at
     // all — without it, the manual download.
-    const path = await deps.downloadUpdate();
+    // The download is ~137 MB under curl's 900 s cap: show a
+    // non-modal status for its whole run (seq 692), so Update Now is
+    // never followed by minutes of silence — and a second manual
+    // check joining this in-flight run joins a visible download, not
+    // a silent one. Cleared when the download settles, either way.
+    deps.setUpdateStatus?.(`Downloading Titer ${version}…`);
+    let path: string;
+    try {
+      path = await deps.downloadUpdate();
+    } finally {
+      deps.setUpdateStatus?.(null);
+    }
     await deps.alert("Update Downloaded", `Titer ${version} is ready. Titer will restart to install it.`, "info");
     await deps.applyUpdate(path, version);
     // The helper swaps the bundle once this process exits; quit through
-    // the normal flow, so unsaved work still gets its save prompt. If the
-    // user cancels the quit, the helper gives up and the next launch
-    // offers the update again — nothing is half-installed.
+    // the normal flow, so unsaved work still gets its save prompt. The
+    // helper waits unbounded, so a slow save dialog still installs
+    // (2.0.32) — but a CANCELLED quit disarms it: cancel_quit removes
+    // the helper's still-wanted marker (seq 692), so a later,
+    // unrelated quit neither swaps the bundle nor relaunches Titer,
+    // and a manual check can stage the update again. Nothing is
+    // half-installed either way.
     await deps.quitApp();
   } catch (err) {
     const detail = String(err);
@@ -293,41 +336,54 @@ export async function checkForUpdatesDaily(
   // all — not even the version-aware manifest probe below. A manual
   // Check for Updates… calls checkForUpdates directly and still runs.
   if (!loadAutoUpdateCheck()) return;
-  if (isNative && !(await firstLaunchCheck())) return;
-  const last = readStored(CHECKED_KEY, (at) => (typeof at === "number" ? at : undefined)) ?? 0;
-  if (Date.now() - last < DAY) {
-    // A check already ran today — but the throttle is version-aware, not
-    // just time-based (Dec 3 2026: a dismissed 2.0.18 offer suppressed the
-    // 2.0.19/2.0.20 prompts for the whole day). When the channel names a
-    // version newer than the one already surfaced, run the check again so
-    // it prompts; the same version stays throttled, no nagging. Nothing
-    // was ever surfaced (or updates are paused): nothing to compare
-    // against, stay quiet until tomorrow. A manifest fetch that fails, or
-    // answers nothing, decides nothing either — and a stale cached
-    // manifest (BUG-133) can only trigger a re-check that itself refuses
-    // to decide from stale bytes, so no prompt and no key write result.
-    // This costs one small manifest GET per launch while an offer is
-    // outstanding; the check itself still runs at most once a day per
-    // version.
-    const offered = readStored(OFFERED_KEY, (v) => (typeof v === "string" ? v : undefined));
-    if (!offered) return;
-    let manifest: ChannelManifest | null = null;
-    try {
-      manifest = await fetchManifest();
-    } catch {
-      return;
+  // Declare pending in the launch dialog queue (seq 693) before any
+  // await: the prompt presents last, and the queue knows from the start
+  // that it may come. Withdrawn when the check settles without one.
+  launchDialogQueue.declare("update");
+  const shouldRun = await (async (): Promise<boolean> => {
+    if (isNative && !(await firstLaunchCheck())) return false;
+    const last = readStored(CHECKED_KEY, (at) => (typeof at === "number" ? at : undefined)) ?? 0;
+    if (Date.now() - last < DAY) {
+      // A check already ran today — but the throttle is version-aware, not
+      // just time-based (Dec 3 2026: a dismissed 2.0.18 offer suppressed the
+      // 2.0.19/2.0.20 prompts for the whole day). When the channel names a
+      // version newer than the one already surfaced, run the check again so
+      // it prompts; the same version stays throttled, no nagging. Nothing
+      // was ever surfaced (or updates are paused): nothing to compare
+      // against, stay quiet until tomorrow. A manifest fetch that fails, or
+      // answers nothing, decides nothing either — and a stale cached
+      // manifest (BUG-133) can only trigger a re-check that itself refuses
+      // to decide from stale bytes, so no prompt and no key write result.
+      // This costs one small manifest GET per launch while an offer is
+      // outstanding; the check itself still runs at most once a day per
+      // version.
+      const offered = readStored(OFFERED_KEY, (v) => (typeof v === "string" ? v : undefined));
+      if (!offered) return false;
+      let manifest: ChannelManifest | null = null;
+      try {
+        manifest = await fetchManifest();
+      } catch {
+        return false;
+      }
+      if (!manifest) return false;
+      if (!isNewer(latestManifestVersion(manifest, isMacOs()), offered)) return false;
+      // A newer version than the one already offered: fall through and run
+      // the check, which offers it.
     }
-    if (!manifest) return;
-    if (!isNewer(latestManifestVersion(manifest, isMacOs()), offered)) return;
-    // A newer version than the one already offered: fall through and run
-    // the check, which offers it.
+    return true;
+  })();
+  if (!shouldRun) {
+    launchDialogQueue.withdraw("update");
+    return;
   }
   void runCheck().then(
     (completed) => {
+      launchDialogQueue.withdraw("update");
       if (!completed) return;
       writeStored(CHECKED_KEY, Date.now());
     },
     () => {
+      launchDialogQueue.withdraw("update");
       // A check that threw instead of answering is no decision either.
     },
   );

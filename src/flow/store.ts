@@ -41,7 +41,7 @@
 //    applyCompensation(sampleId, { fluorochromes, matrix, source })
 //      (F2a, seq 447) Apply a spillover matrix: the compensated
 //      fluorochrome columns are materialised from the RAW columns
-//      (compensated = S^-1 x observed per event) and become the readable
+//      (compensated = observed x S^-1 per event) and become the readable
 //      columns; every other parameter passes through unchanged. Re-applying
 //      recomputes from raw, never stacks. Returns the compensation state.
 //      Throws when the sample is unknown or the matrix is refused.
@@ -161,6 +161,10 @@ export interface FlowEventStore {
     meta?: FlowLoadMeta,
   ): Promise<FlowSampleInfo>;
   getColumn(sampleId: string, param: string): Promise<Float32Array | null>;
+  /** The BASE column: compensated when a matrix is applied, else raw —
+   *  never display-transformed. Population fluorescence statistics
+   *  (median/MFI/mean) read this; gates read `getColumn` (readable). */
+  getBaseColumn(sampleId: string, param: string): Promise<Float32Array | null>;
   listSamples(): Promise<FlowSampleInfo[]>;
   unloadSample(sampleId: string): Promise<boolean>;
   sampleStats(sampleId: string): Promise<FlowSampleStats | null>;
@@ -324,6 +328,21 @@ export class InMemoryFlowStore implements FlowEventStore {
 
   async getColumn(sampleId: string, param: string): Promise<Float32Array | null> {
     return this.getColumnSync(sampleId, param);
+  }
+
+  /** Synchronous base-column read: compensated when applied, else raw,
+   *  never transformed — the statistics column. */
+  getBaseColumnSync(sampleId: string, param: string): Float32Array | null {
+    const sample = this.samples.get(sampleId);
+    if (!sample) return null;
+    const index = sample.paramNames.indexOf(param);
+    if (index < 0) return null;
+    this.touch(sampleId);
+    return this.baseColumn(sample, index);
+  }
+
+  async getBaseColumn(sampleId: string, param: string): Promise<Float32Array | null> {
+    return this.getBaseColumnSync(sampleId, param);
   }
 
   /** The column a reader sees: the transformed copy for a transformed
@@ -581,6 +600,14 @@ export class TauriFlowStore implements FlowEventStore {
 
   async getColumn(sampleId: string, param: string): Promise<Float32Array | null> {
     const column = await this.invoke<number[] | null>("flow_get_column", {
+      sampleId: sampleId,
+      param,
+    });
+    return column === null ? null : Float32Array.from(column);
+  }
+
+  async getBaseColumn(sampleId: string, param: string): Promise<Float32Array | null> {
+    const column = await this.invoke<number[] | null>("flow_get_base_column", {
       sampleId: sampleId,
       param,
     });

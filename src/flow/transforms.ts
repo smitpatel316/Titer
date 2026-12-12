@@ -29,7 +29,7 @@
 //   piles on the axis floor (as FlowJo's log display does) — and so
 //   does every positive x below T·base^{M·(floor−1)} (bug 127: without
 //   the clamp the map is non-monotonic and contradicts the inverse).
-// * linear: y = x/T.
+// * linear: y = (x+A)/(T+A) (GatingML; A is the bottom-of-scale offset).
 //
 // ── Data transform vs display transform ─────────────────────────────────
 // The DATA transform runs over a stored column's base (compensated when
@@ -131,6 +131,9 @@ export function resolveTransform(
       throw new Error(`Transform parameter “A” must lie in [−W, M−2W] = [${-W}, ${M - 2 * W}] (got ${A}).`);
     }
   }
+  if (kind === "linear" && T + A <= 0) {
+    throw new Error(`Transform parameters “T + A” must be positive for linear (got T=${T}, A=${A}).`);
+  }
   if (kind === "log" && base <= 1) {
     throw new Error(`Transform parameter “base” must be above 1 (got ${base}).`);
   }
@@ -146,8 +149,9 @@ export function resolveTransform(
       throw new Error(`Transform parameters “M” and “M + A” must keep M·ln10 and (M+A)·ln10 at or below 700 for arcsinh (sinh/exp overflow; got M=${M}, A=${A}).`);
     }
   }
-  // arcsinh carries no linear-region width (W is ignored); log and linear
-  // carry no W/A — the resolved record keeps the defaults so the wire
+  // arcsinh carries no linear-region width (W is ignored); log carries
+  // no W/A and linear carries A but no W — the resolved record keeps
+  // the defaults so the wire
   // format is one shape for every kind.
   return { kind, T, W, M, A, base, floor };
 }
@@ -274,7 +278,7 @@ function solveMonotonic(
 export function applyTransformValue(t: ResolvedFlowTransform, x: number): number {
   switch (t.kind) {
     case "linear":
-      return x / t.T;
+      return (x + t.A) / (t.T + t.A);
     case "log":
       // Bug 127: positive values below the pile-up threshold
       // T·base^{M·(floor−1)} pile at the floor too — otherwise f(0) =
@@ -304,7 +308,7 @@ export function applyTransformValue(t: ResolvedFlowTransform, x: number): number
 export function invertTransformValue(t: ResolvedFlowTransform, y: number): number {
   switch (t.kind) {
     case "linear":
-      return y * t.T;
+      return y * (t.T + t.A) - t.A;
     case "log":
       return y <= t.floor ? 0 : t.T * Math.pow(t.base, t.M * (y - 1));
     case "arcsinh":

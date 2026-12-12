@@ -195,11 +195,34 @@ pub(crate) fn oversize_read_error() -> String {
     format!("This file is too large to read — over {MAX_READ_BYTES} bytes. Split it or trim it, then try again.")
 }
 
+/// Seq 702: a Prism-native project container's magic — a Prism 10+
+/// project is a ZIP (the `.prism` reader's format), older Prism binary
+/// files are OLE2 compound files. Titer's own `.pzt`/`.pzm` are JSON
+/// text and never start with either.
+pub(crate) fn is_prism_container(bytes: &[u8]) -> bool {
+    const ZIP_MAGICS: [&[u8]; 3] = [b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"];
+    const OLE2_MAGIC: &[u8] = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1";
+    ZIP_MAGICS.iter().any(|magic| bytes.starts_with(magic)) || bytes.starts_with(OLE2_MAGIC)
+}
+
 pub(crate) fn read_file_text(path: &str, allowed: &[&str], fallback_decode: bool) -> Result<String, String> {
     let canonical = canonical_checked_path(path, allowed)?;
     let bytes = read_capped_bytes(&canonical, path)?;
     if fallback_decode {
         return Ok(decode_data_bytes(bytes));
+    }
+    // Seq 702: a Prism-native `.pzt`/`.pzm` is binary, so it can never
+    // reach the page as text to be explained there. Mark it by content
+    // (the container magic, not the extension alone); the page turns
+    // the marker into the clear message (`prismTemplateReadMessage` in
+    // src/lib/template.ts).
+    let ext = canonical
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if (ext == "pzt" || ext == "pzm") && is_prism_container(&bytes) {
+        return Err(format!("prism-template: {path}"));
     }
     let text = String::from_utf8(bytes).map_err(|_| format!("not UTF-8: {path}"))?;
     Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned())

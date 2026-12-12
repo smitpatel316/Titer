@@ -29,17 +29,25 @@ pub enum SessionGate {
     /// A GUI session is present — launch normally.
     Gui,
     /// No graphic access — refuse the GUI launch (exit code 3).
+    /// Constructed only on macOS (and in tests) but matched
+    /// unconditionally in `main`, so off macOS it would warn dead-code
+    /// without this allow (seq 700).
+    #[allow(dead_code)]
     NoGui,
 }
 
 /// The SSH launch markers: present exactly when the process was started
-/// from an SSH session.
+/// from an SSH session. macOS-or-test only (seq 700): the live caller is
+/// the macOS probe path, so other platforms must not compile it (dead-code
+/// warning on every Linux/Windows build).
+#[cfg(any(target_os = "macos", test))]
 const SSH_ENV_VARS: [&str; 3] = ["SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY"];
 
 /// Pure predicate: true when any of the SSH launch markers is among the
 /// given present variable names. Takes the environment as an explicit list
 /// so tests can pass a fake env — the process env is global, so tests must
-/// never mutate it.
+/// never mutate it. macOS-or-test only (seq 700, see `SSH_ENV_VARS`).
+#[cfg(any(target_os = "macos", test))]
 pub fn ssh_env_present<'a>(present_vars: impl IntoIterator<Item = &'a str>) -> bool {
     present_vars
         .into_iter()
@@ -106,6 +114,9 @@ mod macos_probe {
 /// - Probe says no graphic access → refuse (the env signal is irrelevant).
 /// - Probe failed → the SSH env vars decide; with neither signal, launch
 ///   (fail open — a probe failure must never block a legit GUI launch).
+/// macOS-or-test only (seq 700): off macOS `check_gui_session` never
+/// calls it, so compiling it there only warned dead-code.
+#[cfg(any(target_os = "macos", test))]
 pub fn decide_gui_session(probe_graphic_access: Option<bool>, ssh_env: bool) -> SessionGate {
     match probe_graphic_access {
         Some(true) => SessionGate::Gui,
@@ -123,7 +134,7 @@ pub fn decide_gui_session(probe_graphic_access: Option<bool>, ssh_env: bool) -> 
 /// Decide whether this process may open a GUI window.
 ///
 /// - macOS: the `SessionGetInfo` graphic-access bit decides, falling back
-///   to the SSH env vars when the probe errors (see [`decide_gui_session`]).
+///   to the SSH env vars when the probe errors (see `decide_gui_session`).
 /// - Other platforms: no session concept applies; always launch. (An
 ///   SSH-launched Linux build may still show a window via X forwarding,
 ///   so the SSH env signal must never gate it.)
@@ -191,9 +202,11 @@ mod tests {
     // session) correctly reports NoGui — so this assertion can only
     // hold on a non-macOS host or a Mac in a GUI session. The probe's
     // discrimination is proven live on the Mac, not here — see the
-    // #677 Mac validation in the release record. Dispatch-branch
-    // CI fix only (2.0.34 tag run: this test failed on macos-latest
-    // while the gate Mac's GUI-session run passed it).
+    // #677 Mac validation in the release record. Standing behaviour on
+    // main (sweep 110: the "dispatch-branch CI fix only" note was
+    // stale once the fix merged): this test failed on macos-latest
+    // in the 2.0.34 tag run while the gate Mac's GUI-session run
+    // passed it, so it runs off macOS only.
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn check_gui_session_is_a_noop_off_macos() {

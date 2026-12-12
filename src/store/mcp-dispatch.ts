@@ -31,7 +31,7 @@ import { repointCandidates } from "../lib/repoint-analysis";
 import { parseProjectText, validateAnalysisParams } from "../lib/project-file";
 import { fileName, fileTitle } from "../lib/paths";
 import { importTabularFile } from "../lib/tabular-import";
-import { extractMethod, methodForTable, remapGraphOptions } from "../lib/template";
+import { extractMethod, foreignTemplateMessage, methodForTable, remapGraphOptions } from "../lib/template";
 import { TEMPLATES, planTemplateApply, templateById } from "../lib/templates";
 import { runScript } from "../lib/prism-script";
 import type { WandReport } from "../lib/wand";
@@ -2930,6 +2930,11 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       if (tableType === undefined) {
         throw jobErr(job, `cannot apply a method to table “${table.name}” — it has no table type recorded.`);
       }
+      // Seq 702: a Prism-native .pzm is explained by content (the Rust
+      // reader already refuses a Prism container by name; this covers
+      // any other non-Titer content that reaches the dispatcher).
+      const foreign = foreignTemplateMessage("method.pzm", text);
+      if (foreign) throw jobErr(job, foreign);
       let parsed: ReturnType<typeof parseProjectText>;
       try {
         parsed = parseProjectText(text);

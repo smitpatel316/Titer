@@ -577,11 +577,29 @@ fn choose_merge_file(app: AppHandle, window: WebviewWindow) {
 /// The same cancel stops a close-all in flight, so the rest stay open.
 #[tauri::command]
 fn cancel_quit(projects: State<Projects>) {
-    let mut projects = projects.lock();
-    projects.quitting = false;
-    projects.quit_closing = None;
-    projects.closing_all = false;
-    projects.close_all_closing = None;
+    let was_quitting = {
+        let mut projects = projects.lock();
+        let was_quitting = projects.quitting;
+        projects.quitting = false;
+        projects.quit_closing = None;
+        projects.closing_all = false;
+        projects.close_all_closing = None;
+        was_quitting
+    };
+    // Seq 692: a cancelled quit also disarms a staged update's swap
+    // helper. The helper waits unbounded for this process (2.0.32, so
+    // a slow save dialog never abandons the update), which without
+    // this left it armed after Cancel — the next quit, hours or days
+    // later, swapped the bundle and relaunched Titer unprompted.
+    // Disarming removes the helper's still-wanted marker while the
+    // app is still alive, so it no-ops when the process eventually
+    // exits, and frees the slot for a later manual check to stage
+    // the update again. Only a quit in flight disarms: cancelling an
+    // ordinary window close (no quit underway) must not call off an
+    // update whose quit has not been asked for yet.
+    if was_quitting {
+        updater::disarm_armed_update();
+    }
 }
 
 /// Closes every project window through the normal flow (seq 235), as File ▸
@@ -640,7 +658,7 @@ mod main_tests;
 
 use clipboard::*;
 use cloud_commands::*;
-pub(crate) use file_io::{sync_parent_dir, unique_tmp_path, write_atomically, check_extension};
+pub(crate) use file_io::{is_prism_container, sync_parent_dir, unique_tmp_path, write_atomically, check_extension};
 use file_io::*;
 use platform::*;
 use r_engine::*;

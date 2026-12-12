@@ -77,6 +77,38 @@ fn read_text_distinguishes_missing_from_unreadable() {
     assert!(unreadable.contains("UTF-8"), "unreadable file must say it isn't UTF-8: {unreadable}");
 }
 
+#[test]
+fn read_text_marks_a_prism_container_template() {
+    // Seq 702: synthetic Prism-container bytes (ZIP magic + filler;
+    // no Prism-authored .pzt fixture exists yet, seq 701) under a
+    // .pzt/.pzm name are marked for the page's clear message, while
+    // the same bytes as .hlx and a Titer JSON .pzt are untouched.
+    let dir = move_scratch_dir("prism-template");
+    // The trailing \xff\xfe\x80\x81 matter: the bare ZIP header bytes
+    // are all < 0x80, hence valid UTF-8, so the .hlx leg below would
+    // read successfully instead of hitting the generic UTF-8 refusal.
+    let zip = b"PK\x03\x04\x14\x00\x06\x00\x08\x00\xff\xfe\x80\x81".to_vec();
+    for name in ["prism.pzt", "prism.pzm"] {
+        let path = dir.join(name);
+        fs::write(&path, &zip).expect("fixture write");
+        let err = read_text_with_bom(path.to_string_lossy().into_owned(), &["hlx", "pzt", "pzm"])
+            .expect_err("a Prism container must not read as text");
+        assert!(err.starts_with("prism-template:"), "{name} must be marked: {err}");
+    }
+    let hlx = dir.join("prism.hlx");
+    fs::write(&hlx, &zip).expect("fixture write");
+    let err = read_text_with_bom(hlx.to_string_lossy().into_owned(), &["hlx", "pzt", "pzm"])
+        .expect_err("binary .hlx must not read as text");
+    assert!(err.contains("UTF-8"), "a binary .hlx keeps the generic refusal: {err}");
+    let own = dir.join("titer.pzt");
+    fs::write(&own, br#"{"app":"titer","project":{}}"#).expect("fixture write");
+    assert!(
+        read_text_with_bom(own.to_string_lossy().into_owned(), &["hlx", "pzt", "pzm"]).is_ok(),
+        "Titer's own .pzt envelope reads as before"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
 // ── B-22/B-45/B-46 ───────────────────────────────────────────────
 #[test]
 fn decode_data_bytes_falls_back_to_windows_1252_and_utf16() {

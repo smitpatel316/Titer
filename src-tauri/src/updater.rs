@@ -89,9 +89,11 @@ fn is_download_staging_dir(dir: &Path) -> bool {
     }
 }
 
-/// A path, quoted for a double-quoted shell string. macOS only: the
-/// Linux `apply_update` is a stub, so nothing there quotes a path.
-#[cfg(target_os = "macos")]
+/// A path, quoted for a double-quoted shell string. Only the macOS
+/// apply path quotes a path (the Linux `apply_update` is a stub), but
+/// the helper-script builder below is compiled everywhere so its
+/// tests run on every platform's gate, not just the Mac's.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn sh_quote(path: &Path) -> String {
     let raw = path.to_string_lossy();
     let mut out = String::with_capacity(raw.len() + 2);
@@ -410,6 +412,89 @@ fn download_update_sync() -> Result<String, String> {
     outcome
 }
 
+/// The still-wanted marker inside a staged update's stage dir: written
+/// when the swap helper is armed, checked by the helper after the app
+/// PID exits and before it touches the bundle (seq 692). Removing it
+/// disarms the helper — that is what a cancelled quit does, through
+/// `disarm_armed_update` — so the helper cleans up its stage and exits
+/// without swapping or relaunching. A genuine slow quit (the save
+/// dialog, the user walking away) never removes it, so the helper's
+/// unbounded wait (2.0.32) still applies the update when the quit
+/// finally lands. The marker is how "quit cancelled, app still
+/// running normally" is told apart from "quit in progress": only the
+/// cancel path (`cancel_quit` in main.rs) removes it, and it runs
+/// while the app is still alive, long before the helper wakes.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn armed_marker_path(stage: &Path) -> PathBuf {
+    stage.join("still-wanted")
+}
+
+/// The armed helper's marker path, while a swap helper is waiting on
+/// this process. One at a time: a second apply while armed is refused,
+/// because two helpers would race the backup rename (`rm -rf
+/// "$BACKUP"` / `mv "$OLD" "$BACKUP"`) on quit. Compiled on every
+/// platform so `cancel_quit` can disarm unconditionally; off macOS
+/// nothing ever arms it.
+static ARMED_UPDATE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+fn armed_update_lock() -> std::sync::MutexGuard<'static, Option<PathBuf>> {
+    ARMED_UPDATE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// True while a swap helper is armed and waiting on this process.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn update_already_armed() -> bool {
+    armed_update_lock().is_some()
+}
+
+/// Claims the armed slot for `marker`, or refuses when a helper is
+/// already armed. The claim is taken before the helper is spawned, so
+/// two racing applies cannot both arm a helper: the loser is refused
+/// here and stages nothing.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn claim_armed_update(marker: PathBuf) -> Result<(), String> {
+    let mut armed = armed_update_lock();
+    if armed.is_some() {
+        return Err(
+            "an update is already staged and waiting for Titer to quit; quit to install it, or cancel the quit and check again"
+                .to_string(),
+        );
+    }
+    *armed = Some(marker);
+    Ok(())
+}
+
+/// Releases the armed slot after a failed apply, but only the claim
+/// that names `marker` — a failure must never disarm a helper another
+/// apply armed in the meantime.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn release_armed_update(marker: &Path) {
+    let mut armed = armed_update_lock();
+    if armed.as_deref() == Some(marker) {
+        *armed = None;
+    }
+}
+
+/// Disarms the waiting swap helper: removes its still-wanted marker,
+/// so when this process eventually exits the helper finds no marker,
+/// cleans up its stage, and leaves the bundle — and the relaunch —
+/// alone. Called by `cancel_quit` when a quit that was in flight is
+/// cancelled (seq 692): the user said not now, so the accepted update
+/// must not apply itself on some later, unrelated quit. Frees the
+/// armed slot, so a later manual check can stage the update again;
+/// the disarmed helper no-ops on its missing marker, so re-applying
+/// never races it. A no-op when nothing is armed.
+pub fn disarm_armed_update() {
+    let marker = armed_update_lock().take();
+    if let Some(marker) = marker {
+        if let Err(e) = std::fs::remove_file(&marker) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("titer: couldn't disarm the update helper ({marker:?}): {e}");
+            }
+        }
+    }
+}
+
 /// The running app's bundle: the executable is `<bundle>/Contents/MacOS/titer`.
 #[cfg(target_os = "macos")]
 fn current_bundle() -> Result<PathBuf, String> {
@@ -462,21 +547,34 @@ pub async fn apply_update(path: String, version: String) -> Result<String, Strin
 /// A quit's length is user-driven (save dialogs, unsaved work, the
 /// user walking away), so any fixed cap can be exceeded; the helper is
 /// detached with stdio closed, so waiting costs one sleeping shell
-/// and nothing user-visible. A cancelled quit is safe either way: the
-/// swap only runs after the PID exits, so a live app never has its
-/// bundle moved under it — and when the user eventually quits, the
-/// accepted update applies then instead of being silently abandoned.
-/// There is deliberately no timeout branch and no cleanup of the
-/// stage before the swap: deleting a good staged bundle just because
-/// the quit was slow is the bug. The backup lifecycle is unchanged:
-/// the old bundle is kept aside until the new one is in place, and
-/// restored if the new bundle cannot be moved in.
-#[cfg(target_os = "macos")]
+/// and nothing user-visible. There is deliberately no timeout branch:
+/// deleting a good staged bundle just because the quit was slow is
+/// the bug.
+///
+/// A CANCELLED quit is a different signal from a slow one, and the
+/// still-wanted marker is what tells them apart (seq 692). The marker
+/// is written when the helper is armed and removed only by
+/// `disarm_armed_update`, which `cancel_quit` calls when a quit in
+/// flight is cancelled. The helper checks it after the PID exits and
+/// before touching the bundle: marker present (slow quit, crash,
+/// force-quit — the update was accepted and never called off) swaps
+/// and relaunches as before; marker gone (the user cancelled the
+/// quit and kept working) cleans up the stage and exits, so a later,
+/// unrelated quit neither swaps the bundle nor relaunches Titer
+/// unprompted. The backup lifecycle is unchanged: the old bundle is
+/// kept aside until the new one is in place, and restored if the new
+/// bundle cannot be moved in.
+///
+/// Compiled on every platform (dead off macOS) so the script's tests
+/// run on every gate, not just the Mac's.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn swap_helper_script(pid: u32, stage: &Path, bundle: &Path, new_bundle: &Path) -> String {
     format!(
         "#!/bin/sh\n\
-         # Titer update helper: swap the bundle once the old app has exited.\n\
+         # Titer update helper: swap the bundle once the old app has exited,\n\
+         # unless the quit was cancelled (the still-wanted marker is gone).\n\
          while kill -0 {pid} 2>/dev/null; do sleep 1; done\n\
+         if [ ! -f {marker} ]; then rm -rf {stage}; exit 0; fi\n\
          OLD={bundle}\n\
          BACKUP=\"$OLD.titer-update-backup\"\n\
          rm -rf \"$BACKUP\"\n\
@@ -487,6 +585,7 @@ fn swap_helper_script(pid: u32, stage: &Path, bundle: &Path, new_bundle: &Path) 
          rm -rf {stage}\n",
         pid = pid,
         stage = sh_quote(stage),
+        marker = sh_quote(&armed_marker_path(stage)),
         bundle = sh_quote(bundle),
         new_bundle = sh_quote(new_bundle),
     )
@@ -496,6 +595,19 @@ fn swap_helper_script(pid: u32, stage: &Path, bundle: &Path, new_bundle: &Path) 
 fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     use std::os::unix::fs::PermissionsExt;
 
+    // One armed helper at a time (seq 692): a second apply while a
+    // helper is already waiting on this process would spawn a second
+    // helper, and the two would race the backup rename on quit.
+    // Refuse before anything is staged; the claim below is the atomic
+    // half for two applies racing past this check together. (After a
+    // cancelled quit the slot is free again — `cancel_quit` disarms —
+    // so a manual check can stage the update afresh.)
+    if update_already_armed() {
+        return Err(
+            "an update is already staged and waiting for Titer to quit; quit to install it, or cancel the quit and check again"
+                .to_string(),
+        );
+    }
     let asset = Path::new(&path);
     if !asset.is_file() {
         return Err("downloaded update is missing".to_string());
@@ -535,6 +647,15 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     let stage = staging_dir(&version);
     let _ = std::fs::remove_dir_all(&stage);
     std::fs::create_dir_all(&stage).map_err(|e| format!("couldn't make {stage:?}: {e}"))?;
+    // Claim the armed slot before the helper exists (seq 692): a
+    // racing apply that lost the claim stages nothing and spawns no
+    // second helper. Released below if this apply fails; kept on
+    // success until `cancel_quit` disarms it or the process exits.
+    let marker = armed_marker_path(&stage);
+    if let Err(e) = claim_armed_update(marker.clone()) {
+        let _ = std::fs::remove_dir_all(&stage);
+        return Err(e);
+    }
     let outcome = (|| -> Result<String, String> {
         let stage_str = stage.to_str().ok_or("stage path isn't UTF-8")?;
         run("ditto", &["-x", "-k", asset_str, stage_str])?;
@@ -553,7 +674,12 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
         // The swap runs in a helper after this process exits: a running app
         // cannot move its own bundle. The helper waits for our PID with no
         // time cap (see swap_helper_script), moves the old bundle aside,
-        // moves the new one in, and opens it.
+        // moves the new one in, and opens it. The still-wanted marker is
+        // written before the helper starts: it is the helper's proof the
+        // update is still wanted when the PID exits, and `cancel_quit`
+        // removes it if the user calls the quit off (seq 692).
+        std::fs::write(&marker, b"")
+            .map_err(|e| format!("couldn't arm the update helper: {e}"))?;
         let helper = stage.join("swap.sh");
         let script = swap_helper_script(std::process::id(), &stage, &bundle, &new_bundle);
         std::fs::write(&helper, script).map_err(|e| format!("couldn't write the update helper: {e}"))?;
@@ -573,6 +699,9 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
         // extracted bundle, and every failed attempt would leak another
         // one. Best-effort — the apply error is what matters. (On
         // success the helper removes the stage dir after the swap.)
+        // The armed claim goes too, so a retry is not refused by a
+        // helper that never started.
+        release_armed_update(&marker);
         let _ = std::fs::remove_dir_all(&stage);
     }
     outcome
@@ -890,10 +1019,11 @@ mod tests {
     // Pre-fix FAIL: the script carried the `-lt 60` cap and the
     // timeout `rm -rf` of the stage. The wait is now unbounded and
     // there is no timeout cleanup at all — a slow quit delays the
-    // swap, never abandons it. The backup lifecycle is unchanged: the
+    // swap, never abandons it. (Seq 692 added the still-wanted marker
+    // check pinned below: the only early exit is a cancelled quit,
+    // never a slow one.) The backup lifecycle is unchanged: the
     // old bundle is kept aside until the new one is in place, and
     // restored if the new bundle cannot be moved in.
-    #[cfg(target_os = "macos")]
     #[test]
     fn swap_helper_waits_for_a_slow_quit_without_abandoning_the_stage() {
         let stage = Path::new("/tmp/titer-update-2.0.32-abcdefghijklmnop");
@@ -906,14 +1036,17 @@ mod tests {
             "{script}"
         );
         assert!(!script.contains("-lt"), "{script}");
-        // No timeout branch: nothing exits early, and the stage is
-        // removed exactly once — after the swap and the relaunch.
-        assert!(!script.contains("exit 0"), "{script}");
+        // No timeout branch: the only early exit is the seq-692
+        // cancelled-quit marker check (pinned in detail below), and
+        // the stage is removed on exactly two paths — that disarm
+        // branch, and after the swap and the relaunch. A slow quit
+        // reaches neither early: it waits, marker in place.
+        assert_eq!(script.matches("exit 0").count(), 1, "{script}");
         assert_eq!(
             script
                 .matches("rm -rf \"/tmp/titer-update-2.0.32-abcdefghijklmnop\"")
                 .count(),
-            1,
+            2,
             "{script}"
         );
         // Backup lifecycle unchanged: the old bundle is moved aside,
@@ -927,5 +1060,65 @@ mod tests {
             "{script}"
         );
         assert!(script.contains("open \"$OLD\""), "{script}");
+    }
+
+    // Seq 692: the unbounded wait (2.0.32) left the helper armed after
+    // a CANCELLED quit — hours or days later, the next quit swapped the
+    // bundle and relaunched Titer unprompted, and a second apply in the
+    // meantime spawned a second helper racing the first on the backup.
+    // The helper now verifies a still-wanted marker after the PID
+    // exits and before touching the bundle: `cancel_quit` removes the
+    // marker (disarm_armed_update), so a cancelled quit makes the
+    // helper clean up its stage and exit without swapping or
+    // relaunching, while a genuine slow quit (save dialog, no cancel)
+    // leaves the marker in place and the unbounded wait still applies
+    // the update. Pre-fix FAIL: the script had no marker check at all.
+    #[test]
+    fn swap_helper_checks_the_still_wanted_marker_before_swapping() {
+        let stage = Path::new("/tmp/titer-update-2.0.36-abcdefghijklmnop");
+        let bundle = Path::new("/Applications/Titer.app");
+        let new_bundle = stage.join("Titer.app");
+        let script = swap_helper_script(12345, stage, bundle, &new_bundle);
+        // Still unbounded: a slow quit is not a cancelled quit.
+        assert!(
+            script.contains("while kill -0 12345 2>/dev/null; do sleep 1; done"),
+            "{script}"
+        );
+        // After the PID exits, before the bundle is touched: no marker,
+        // no swap — the stage is cleaned up and the helper exits.
+        let marker_check = "if [ ! -f \"/tmp/titer-update-2.0.36-abcdefghijklmnop/still-wanted\" ]; then rm -rf \"/tmp/titer-update-2.0.36-abcdefghijklmnop\"; exit 0; fi";
+        assert!(script.contains(marker_check), "{script}");
+        let wait_at = script.find("while kill -0").unwrap();
+        let marker_at = script.find(marker_check).unwrap();
+        let backup_at = script.find("rm -rf \"$BACKUP\"").unwrap();
+        assert!(wait_at < marker_at && marker_at < backup_at, "{script}");
+    }
+
+    // Seq 692, the armed-state half: a second apply while a helper is
+    // already armed is refused (two helpers would race the backup
+    // rename on quit); disarming — the cancelled quit — removes the
+    // marker file the helper checks and frees the slot, so a later
+    // manual check can stage the update again. The old helper then
+    // finds no marker and no-ops, so re-applying never races it.
+    #[test]
+    fn armed_update_refuses_a_second_claim_until_disarmed() {
+        // Serialised with any other armed-state test via the state
+        // itself: start from a clean slate whatever ran before.
+        disarm_armed_update();
+        let dir = std::env::temp_dir().join(format!("titer-updater-armed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let marker = dir.join("still-wanted");
+        std::fs::write(&marker, b"").unwrap();
+        claim_armed_update(marker.clone()).expect("first claim arms the helper");
+        let err = claim_armed_update(dir.join("other-still-wanted"))
+            .expect_err("a second apply while armed must be refused");
+        assert!(err.contains("already staged"), "{err}");
+        // The cancelled quit: marker gone, slot free, re-apply allowed.
+        disarm_armed_update();
+        assert!(!marker.exists(), "disarm removes the marker the helper checks");
+        claim_armed_update(marker.clone()).expect("re-apply after a cancelled quit arms again");
+        disarm_armed_update();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -15,6 +15,7 @@ import { loadPlotly, normalizePlotlySvg } from "../graphs/plotly";
 import { withoutSelection } from "../graphs/selection";
 import { vectorTraces } from "../graphs/plot-helpers";
 import { PX_PER_INCH, stamped, svgStamped } from "../../lib/image-stamp";
+import { drawDrawingObjects, drawingObjectsSvg } from "../../lib/drawing-object-export";
 import { bmpEncode, decodePng, pdfEncode, tiffEncode, type ColorDepth } from "../../lib/raster-export";
 import { recolorFigure, svgToEps, svgToPdf, VectorExportError, type ColorMode } from "../../lib/vector-export";
 import {
@@ -299,6 +300,19 @@ export async function renderFigureRaster(
       x += widths[i] + gap;
     });
   }
+  // The figure's drawing objects (seq 418), over the panels where the
+  // DOM layer sits: their sheet px are points (inches × 72), scaled to
+  // the canvas and shifted under the title strip. Grayscale grays the
+  // inks (the panels were recolored before drawing); the encoders below
+  // apply CMYK/monochrome to the whole canvas.
+  if (figure.drawingObjects?.length)
+    await drawDrawingObjects(ctx, figure.drawingObjects, {
+      scale: width / (g.size.widthIn * PT_PER_INCH),
+      offsetX: 0,
+      offsetY: g.titleStrip,
+      fontFamily,
+      grayscale: colorMode === "grayscale",
+    });
   // PDF/TIFF/BMP are encoded from the composited canvas PNG (canvas has no
   // PDF/TIFF/BMP output); PNG/JPEG keep their existing paths unchanged.
   const rasterFormat = format === "pdf" || format === "tiff" || format === "bmp" ? "png" : format;
@@ -355,7 +369,9 @@ export async function renderFigureSvg(
     // scope is the panel's grid position — deterministic for the figure.
     if (image) composed.push({ panel: rect.panel, svg: normalizePlotlySvg(await image.text(), `p${i}`) });
   }
-  const { svg, missing } = composeFigureSvg(composed, figureOf(figure), legend.ok ? legend.entries : undefined);
+  const composedSvg = composeFigureSvg(composed, figureOf(figure), legend.ok ? legend.entries : undefined);
+  const { missing } = composedSvg;
+  let { svg } = composedSvg;
   // The composed SVG's own size, in points (see composeFigureSvg): the
   // figure size, plus the title strip above and the shared-legend strip
   // below when they are drawn.
@@ -363,6 +379,22 @@ export async function renderFigureSvg(
   const legendStripPt = legend.ok ? 28 : 0;
   const width = Math.round(g.size.widthIn * PX_PER_INCH);
   const height = Math.round(((g.size.heightIn * PT_PER_INCH + titleStripPt + legendStripPt) * PX_PER_INCH) / PT_PER_INCH);
+  // The figure's drawing objects (seq 418), over the panels where the
+  // DOM layer sits: their sheet px are points, the composed SVG's own
+  // units, shifted under the title strip. A picture object is an
+  // <image>: svgToPdf falls back to the raster (which draws it) and
+  // svgToEps refuses — surfaced, never silently dropped.
+  if (figure.drawingObjects?.length)
+    svg = svg.replace(
+      /<\/svg>$/,
+      drawingObjectsSvg(figure.drawingObjects, {
+        scale: 1,
+        offsetX: 0,
+        offsetY: titleStripPt,
+        fontFamily: defaultFontFamily(loadDefaultFont()),
+        grayscale: colorMode === "grayscale",
+      }) + "</svg>",
+    );
   return { svg, missing, width, height, overlays: mergePanelOverlays(panelOverlays) };
 }
 

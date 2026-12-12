@@ -32,6 +32,7 @@
 //   flow_load_sample(sample_id, param_names, columns, name?, source_path?)
 //   flow_load_sample_file(sample_id, path, param_names, name?, source_path?)
 //   flow_get_column(sample_id, param) -> Vec<f32> | null
+//   flow_get_base_column(sample_id, param) -> Vec<f32> | null
 //   flow_list_samples() -> Vec<FlowSampleInfo>
 //   flow_unload_sample(sample_id) -> bool
 //   flow_sample_stats(sample_id) -> FlowSampleStats | null
@@ -43,7 +44,8 @@
 //
 // ── Compensation (F2a, seq 447) ──────────────────────────────────────────
 // Compensation is the inverse of the spillover matrix, multiplied per
-// event: compensated = S^-1 x observed (column vector). The raw columns
+// event as a row vector: compensated = observed x S^-1 (FCS/FlowJo
+// rows are source fluorochromes, columns are detectors). The raw columns
 // are never mutated: applying materialises a compensated copy of the
 // fluorochrome columns only, so re-applying with an edited matrix
 // recomputes from raw (never double compensation) and clearing drops the
@@ -907,7 +909,7 @@ fn compensate_fluorochrome_columns(
         for (i, _) in fluorochromes.iter().enumerate() {
             let mut sum = 0.0f64;
             for (j, _) in fluorochromes.iter().enumerate() {
-                sum += inverse[i][j] * columns[raw_index[j]][e] as f64;
+                sum += columns[raw_index[j]][e] as f64 * inverse[j][i];
             }
             out[i][e] = sum as f32;
         }
@@ -1056,6 +1058,30 @@ pub fn flow_get_column(
             return Ok(None);
         };
         sample.readable_column(index).to_vec()
+    };
+    state.touch(&sample_id);
+    Ok(Some(column))
+}
+
+/// One parameter's BASE events (compensated when applied, else raw —
+/// never display-transformed), or null when unknown. Population
+/// fluorescence statistics read this column; gates read the readable
+/// column from `flow_get_column`.
+#[tauri::command]
+pub fn flow_get_base_column(
+    state: tauri::State<'_, FlowStore>,
+    sample_id: String,
+    param: String,
+) -> Result<Option<Vec<f32>>, String> {
+    let column = {
+        let inner = state.samples.lock().map_err(|_| "Flow store lock is poisoned.".to_string())?;
+        let Some(sample) = inner.samples.get(&sample_id) else {
+            return Ok(None);
+        };
+        let Some(index) = sample.param_names.iter().position(|n| n == &param) else {
+            return Ok(None);
+        };
+        sample.base_column(index).to_vec()
     };
     state.touch(&sample_id);
     Ok(Some(column))
@@ -1414,13 +1440,13 @@ mod tests {
         assert!(state.applied);
         assert_eq!(state.source, "file");
         assert_eq!(state.fluorochromes, spill_fluorochromes());
-        // The F0 oracle: first compensated value 87.60202.
+        // The F0 oracle: first compensated value 96.33116.
         let inner = store.samples.lock().unwrap();
         let sample = inner.samples.get("spill").unwrap();
-        close(sample.readable_column(0)[0], 87.60202, "compensated FL1-A event 0");
-        close(sample.readable_column(1)[0], 189.47533, "compensated FL2-A event 0");
-        close(sample.readable_column(2)[0], 292.42099, "compensated FL3-A event 0");
-        close(sample.readable_column(0)[3], 350.40809, "compensated FL1-A event 3");
+        close(sample.readable_column(0)[0], 96.33116, "compensated FL1-A event 0");
+        close(sample.readable_column(1)[0], 183.44211, "compensated FL2-A event 0");
+        close(sample.readable_column(2)[0], 293.53343, "compensated FL3-A event 0");
+        close(sample.readable_column(0)[3], 385.32463, "compensated FL1-A event 3");
         // The raw columns are untouched.
         assert_eq!(sample.columns[0], vec![100.0, 200.0, 300.0, 400.0]);
         // The compensated copy is charged on top of the raw columns.
@@ -1482,8 +1508,8 @@ mod tests {
         assert_eq!(sample.readable_column(1), &[100.0, 200.0, 300.0, 400.0], "FSC-H passes through");
         assert_eq!(sample.readable_column(3), &[10.0, 20.0, 30.0, 40.0], "FL1-H passes through");
         assert_eq!(sample.readable_column(0), &[1000.0, 2000.0, 3000.0, 4000.0], "FSC-A passes through");
-        close(sample.readable_column(2)[0], 87.60202, "multi-type FL1-A event 0");
-        close(sample.readable_column(6)[3], 1169.68395, "multi-type FL3-A event 3");
+        close(sample.readable_column(2)[0], 96.33116, "multi-type FL1-A event 0");
+        close(sample.readable_column(6)[3], 1174.13370, "multi-type FL3-A event 3");
     }
 
     #[test]
@@ -1536,8 +1562,11 @@ mod tests {
         // The #117 repro, on the Rust store: compensate with the
         // non-identity spill matrix, then transform FL1-A with log —
         // the readable column must be log(COMPENSATED), the before stats
-        // must describe the compensated input (mean 219.00506, not raw
-        // 250), and the raw columns must be untouched. Pre-fix the
+        // must describe the compensated input (mean 240.82789, not raw
+        // 250: compensated FL1-A = 0.9633116 x [100,200,300,400] under
+        // the seq-711 orientation, raw row-vector x inv(S); 219.00506
+        // was the transposed-orientation mean), and the raw columns
+        // must be untouched. Pre-fix the
         // transform rewrote the raw column in place: getColumn kept
         // returning the untransformed compensated values and the raw
         // data was permanently overwritten.
@@ -1550,31 +1579,33 @@ mod tests {
             .apply_transform("spill", "FL1-A", &log_spec("FL1-A"))
             .expect("transform applies");
         assert_eq!(events, 4);
-        assert!((before.mean.unwrap() - 219.00506).abs() < 1e-3, "before must be the compensated mean: {:?}", before.mean);
-        assert!((after.mean.unwrap() - 0.30423).abs() < 1e-3, "after must be the log mean: {:?}", after.mean);
+        assert!((before.mean.unwrap() - 240.82789).abs() < 1e-3, "before must be the compensated mean: {:?}", before.mean);
+        assert!((after.mean.unwrap() - 0.31340).abs() < 1e-3, "after must be the log mean: {:?}", after.mean);
         let inner = store.samples.lock().unwrap();
         let sample = inner.samples.get("spill").unwrap();
-        close(sample.readable_column(0)[0], 0.22755, "transformed FL1-A event 0");
-        close(sample.readable_column(0)[3], 0.36134, "transformed FL1-A event 3");
+        close(sample.readable_column(0)[0], 0.23672, "transformed FL1-A event 0");
+        close(sample.readable_column(0)[3], 0.37051, "transformed FL1-A event 3");
         // The raw columns are untouched, and the transformed copy is
         // charged on top of raw + compensated (4 × 3 × 4 B each).
         assert_eq!(sample.columns[0], vec![100.0, 200.0, 300.0, 400.0]);
         assert_eq!(sample.info.bytes, 4 * 3 * 4 + 4 * 3 * 4 + 4 * 4);
         // An untransformed fluorochrome still reads its compensated column.
-        close(sample.readable_column(1)[0], 189.47533, "FL2-A still compensated");
+        close(sample.readable_column(1)[0], 183.44211, "FL2-A still compensated");
         drop(inner);
         // Re-applying the same transform recomputes from the base — it
         // does not compose (log(log(x)) would pile at the floor).
         store.apply_transform("spill", "FL1-A", &log_spec("FL1-A")).expect("re-apply applies");
         let inner = store.samples.lock().unwrap();
         let sample = inner.samples.get("spill").unwrap();
-        close(sample.readable_column(0)[0], 0.22755, "re-applied FL1-A event 0");
+        close(sample.readable_column(0)[0], 0.23672, "re-applied FL1-A event 0");
         drop(inner);
         // Re-applying compensation with an edited matrix recomputes the
-        // transform from the NEW compensated base (M2: FL1-A = raw FL1-A
-        // − 0.1 × raw FL2-A = [80, 160, 240, 320]). Pre-fix the raw
-        // column already held log(compensated), so the re-compensation
-        // read 0.22755 − 0.1 × 200 < 0 and floored to 0.
+        // transform from the NEW compensated base. M2: FL1-A spills 10%
+        // into the FL2-A detector (row = source), so compensated =
+        // raw x inv(M2) leaves FL1-A unchanged and FL2-A = raw FL2-A
+        // − 0.1 × raw FL1-A = [190, 380, 570, 760]. Pre-fix the raw
+        // FL1-A column already held log(compensated) (~0.23672), so
+        // FL2-A would have read ~199.98, not 190.
         store
             .apply_compensation(
                 "spill",
@@ -1585,12 +1616,12 @@ mod tests {
             .expect("re-apply succeeds");
         let inner = store.samples.lock().unwrap();
         let sample = inner.samples.get("spill").unwrap();
-        close(sample.readable_column(0)[0], 0.21879, "re-compensated FL1-A event 0");
-        close(sample.readable_column(1)[0], 200.0, "re-compensated FL2-A event 0");
+        close(sample.readable_column(0)[0], 0.24032, "re-compensated FL1-A event 0");
+        close(sample.readable_column(1)[0], 190.0, "re-compensated FL2-A event 0");
         drop(inner);
         // Clearing compensation recomputes the transform from RAW
         // (log(100) ~ 0.24032) — pre-fix it returned the baked
-        // log(compensated) value 0.22755.
+        // log(compensated) value 0.23672.
         assert!(store.clear_compensation("spill").expect("clear succeeds"));
         let inner = store.samples.lock().unwrap();
         let sample = inner.samples.get("spill").unwrap();

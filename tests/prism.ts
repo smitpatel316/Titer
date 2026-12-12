@@ -19,7 +19,9 @@
 // (the 66-file corpus on branch feat/prism-converter-cli): every file must
 // convert and round-trip through Helix's own parser with zero error issues,
 // except the two known rejects (empty.prism, cloud-verification-mdp).
-// `npm test` runs the demo checks; the sweep runs only when the dir exists.
+// `npm test` runs the demo checks; without the corpus env the sweep
+// fails loudly (seq 700) unless TITER_ALLOW_MISSING_CORPUS=1 takes the
+// explicit labelled skip, counted as skipped in the summary.
 //
 // Ported from the standalone converter CLI's verify.ts (branch
 // feat/prism-converter-cli), adapted to the app: the survival analysis node
@@ -47,6 +49,13 @@ function check(name: string, ok: boolean, detail: string) {
   checks++;
   console.log(`${ok ? "PASS" : "FAIL"} ${name} — ${detail}`);
   if (!ok) failures++;
+}
+// Seq 700: a check that did not run is counted here and named in the
+// summary — never folded into the pass count.
+let skips = 0;
+function skip(name: string, detail: string) {
+  skips++;
+  console.log(`SKIP ${name} — ${detail}`);
 }
 
 const input = await readFile(DEMO);
@@ -308,6 +317,11 @@ await expectRefusal("not-a-prism.prism", new TextEncoder().encode("this is not a
 }
 
 // P14: corpus sweep (only when PRISM_TEST_CORPUS_PRISM10 is set and exists).
+// Seq 700: like parity.ts g.5 (B-36), an unset corpus env must not skip
+// green — it fails loudly unless the caller takes the explicit labelled
+// skip (TITER_ALLOW_MISSING_CORPUS=1, which release.yml sets on the jobs
+// that run npm test; gate machines with the corpus set
+// PRISM_TEST_CORPUS_PRISM10 instead).
 const corpusDir = process.env.PRISM_TEST_CORPUS_PRISM10;
 if (corpusDir) {
   const files = (await readdir(corpusDir)).filter((f) => f.endsWith(".prism")).sort();
@@ -321,7 +335,9 @@ if (corpusDir) {
     "energy-system-zenodo-23184357.prism",
   ]);
   if (files.length === 0) {
-    console.log("P14 corpus sweep — no .prism files found, skipped");
+    // Env set but empty is a misconfigured gate, not a skip.
+    console.log(`✗ P14 corpus sweep DID NOT RUN — no .prism files in PRISM_TEST_CORPUS_PRISM10 (${corpusDir}).`);
+    check("P14 corpus sweep", false, `no .prism files found in ${corpusDir} — corpus sweep did not run`);
   } else {
     let swept = 0;
     let sweptBad: string[] = [];
@@ -351,8 +367,22 @@ if (corpusDir) {
       `${swept}/${files.length} files converted + re-parsed clean${sweptBad.length ? ": " + sweptBad.slice(0, 3).join(" | ") : ""}`,
     );
   }
+} else if (process.env.TITER_ALLOW_MISSING_CORPUS === "1") {
+  // Explicit, labelled skip only: counted as skipped in the summary.
+  skip(
+    "P14 corpus sweep DID NOT RUN (explicit TITER_ALLOW_MISSING_CORPUS=1)",
+    "PRISM_TEST_CORPUS_PRISM10 not set — sweep did not run by explicit opt-in; set it to the public corpus dir to run the sweep",
+  );
 } else {
-  console.log("P14 corpus sweep — PRISM_TEST_CORPUS_PRISM10 not set, skipped");
+  console.log(
+    "✗ P14 corpus sweep DID NOT RUN — PRISM_TEST_CORPUS_PRISM10 not set (seq 700). " +
+      "Set it to the public corpus dir, or set TITER_ALLOW_MISSING_CORPUS=1 for an explicit labelled skip.",
+  );
+  check(
+    "P14 corpus sweep",
+    false,
+    "PRISM_TEST_CORPUS_PRISM10 not set — corpus sweep did not run; only demo-file checks were exercised",
+  );
 }
 
 // P15 (BUG-10): excluded (struck-through) cells in a real Prism file —
@@ -591,5 +621,7 @@ if (corpusDir) {
   );
 }
 
-console.log(`\n${checks - failures}/${checks} checks passed.`);
+console.log(
+  `\n${checks - failures}/${checks} checks passed${skips ? `, ${skips} skipped (did not run)` : ""}.`,
+);
 process.exit(failures ? 1 : 0);

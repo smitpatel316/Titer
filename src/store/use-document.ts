@@ -4,11 +4,13 @@ import { parseProjectFile, parseProjectText, serializeProjectFile, PROJECT_FILE_
 import { extractFamily } from "../lib/family";
 import {
   extractMethod,
+  foreignTemplateMessage,
   formatMethodReport,
   isMethodPath,
   isTemplatePath,
   METHOD_FILE_EXTENSION,
   methodForTable,
+  prismTemplateReadMessage,
   remapGraphOptions,
   TEMPLATE_FILE_EXTENSION,
   type TemplateInfo,
@@ -48,6 +50,7 @@ import { formatWriteReport, writePrism, type PrismWriteReport } from "../lib/pri
 import { version as packageVersion } from "../../package.json";
 import { loadPrismSaveChoice, nextSaveAction, savePrismSaveChoice } from "../lib/prism-nudge";
 import { AUTOSAVE_DEBOUNCE_MS, isAutosaveEnabled } from "../lib/autosave";
+import { clearSaveFailure, noteSaveFailure } from "../lib/save-status";
 import {
   backupDisplayName,
   backupIdentity,
@@ -59,6 +62,7 @@ import {
   untitledBackupId,
 } from "../lib/backup";
 import type { SavePromptChoice } from "../components/save-prompt-dialog";
+import { useLaunchDialog, type LaunchDialogPhase } from "../components/use-launch-dialog";
 import * as native from "../native";
 import { loadRecents, MAX_RECENTS, saveRecents, recentKey, type RecentEntry } from "./recents";
 import { defaultSaveFolder } from "../lib/preferences";
@@ -71,6 +75,7 @@ import type { ScriptDoc } from "../lib/prism-script";
 import type { ProjectScript } from "./types";
 import { openProjectsOrSay, sayGone } from "../menus";
 import { fileName, fileTitle, moveTargetPath, parentDir, renameTargetPath, sameFilePath, sameFilePathCaseSensitive } from "../lib/paths";
+import { tccImportRecourse, withGuiReadTimeout } from "../lib/tcc-import";
 import { refreshLinkedFromFile } from "../views/tables/linked-data";
 import {
   diskChangedExternally,
@@ -107,6 +112,30 @@ const isPrismFile = (path: string) => {
   const lower = path.toLowerCase();
   return lower.endsWith(".prism") || lower.endsWith(".pzfx") || lower.endsWith(".pzf");
 };
+
+/** A GUI import/merge/method read failed (seq 279): a permission refusal
+ *  or timeout from a macOS TCC-protected folder (Documents, Desktop,
+ *  Downloads) gets the recourse dialog — explain the privacy permission,
+ *  offer Open Privacy Settings (the shell's fixed Files-and-Folders
+ *  pane) or Try Again, which re-runs the whole import — instead of the
+ *  generic alert whose only recourse was moving the file by hand. Every
+ *  other failure keeps its existing wording: the oversize refusal when
+ *  that is what happened, else the caller's `fallback`. */
+async function alertImportReadFailure(
+  title: string,
+  path: string,
+  err: unknown,
+  fallback: string,
+  retry: () => Promise<unknown> | unknown,
+): Promise<void> {
+  const recourse = tccImportRecourse(path, err, native.isMac);
+  if (!recourse) {
+    return native.alert(title, oversizeReadMessage(err, fileName(path)) ?? fallback, "error");
+  }
+  const choice = await native.askTccRecourse(title, recourse.message);
+  if (choice === "settings") native.openLink("macos-privacy-files-and-folders");
+  else if (choice === "retry") await retry();
+}
 
 // ── Run-on-open consent (B-14) ───────────────────────────────────────────
 // A project's saved run-on-open / run-on-close scripts (seq 228) are an
@@ -189,6 +218,22 @@ function rememberRunOnOpenTrust(key: string): void {
   }
 }
 
+/** Seq 695 (save queue double-escape race): run one manual-save escape
+ *  flight (the flight `save()` starts when its queue wait passes the
+ *  bound) serialized against the tab's previous escape flight. A second
+ *  bound-trip while the first escape is still writing must wait for it
+ *  and only then write — two escapes writing the same file concurrently
+ *  let the older snapshot land last. A settled or failed prior escape
+ *  never strands the next flight; with no prior escape the flight runs
+ *  at once. */
+export function chainSaveEscapeFlight<T>(
+  priorEscape: Promise<unknown> | null | undefined,
+  flight: () => Promise<T>,
+): Promise<T> {
+  if (!priorEscape) return flight();
+  return priorEscape.catch(() => undefined).then(flight);
+}
+
 /**
  * The window's project, from opening to saving: what the shell gives it to open (a
  * file, the sample, a project still open when Titer last quit), files dropped on it,
@@ -220,8 +265,22 @@ export function useDocument() {
   const openedFile = React.useRef(false);
   const [welcomeOpen, setWelcomeOpen] = React.useState(false);
   const welcomeDecided = React.useRef(false);
-  const openWelcome = () => setWelcomeOpen(true);
-  const closeWelcome = () => setWelcomeOpen(false);
+  // Auto-shows present through the launch dialog queue (seq 693): one at
+  // a time, recovery → crash report → consent → Welcome → guide →
+  // What's New → update. Pending from mount, so a lower-priority dialog
+  // that is ready first (What's New, synchronous) still waits for these
+  // decisions. On-demand opens bypass the queue — the user asked.
+  const [welcomePhase, setWelcomePhase] = React.useState<LaunchDialogPhase>("pending");
+  const [welcomeAuto, setWelcomeAuto] = React.useState(false);
+  const welcomeGranted = useLaunchDialog("welcome", welcomePhase);
+  const openWelcome = () => {
+    setWelcomeAuto(false);
+    setWelcomeOpen(true);
+  };
+  const closeWelcome = () => {
+    setWelcomeOpen(false);
+    setWelcomePhase("off");
+  };
   // The startup guide (seq 454): whether the tour is showing. Closing is
   // always "seen" — finished, skipped or dismissed all mark the record,
   // so the tour never reappears. Opening closes the Welcome dialog first:
@@ -229,13 +288,19 @@ export function useDocument() {
   // over it would hide it.
   const [guideOpen, setGuideOpen] = React.useState(false);
   const guideDecided = React.useRef(false);
+  const [guidePhase, setGuidePhase] = React.useState<LaunchDialogPhase>("pending");
+  const [guideAuto, setGuideAuto] = React.useState(false);
+  const guideGranted = useLaunchDialog("startup-guide", guidePhase);
   const openGuide = () => {
     setWelcomeOpen(false);
+    setWelcomePhase("off");
+    setGuideAuto(false);
     setGuideOpen(true);
   };
   const closeGuide = () => {
     markGuideSeen();
     setGuideOpen(false);
+    setGuidePhase("off");
   };
   // The "Prism File Imported" notice, shown in-app rather than as a native
   // dialog: the native alert's OK button could not dismiss it on macOS
@@ -415,9 +480,27 @@ export function useDocument() {
     if (id === latest.current.activeTabId) lastSavedTextRef.current = text;
   };
 
+  /** Report a failed save (seq 694): the failure is recorded for the
+   *  status bar until a save succeeds, and it alerts modally only when the
+   *  episode gate says so — a manual save always, a silent autosave /
+   *  quit-save only at the start of a failure episode, so a persistent
+   *  failure (full disk, read-only folder) doesn't nag ~10 s after every
+   *  edit burst while the user tries to fix it. */
+  const reportSaveFailure = async (
+    tabId: string,
+    silent: boolean | undefined,
+    title: string,
+    detail: string,
+  ): Promise<void> => {
+    if (noteSaveFailure(tabId, silent === true, detail)) await native.alert(title, detail, "error");
+  };
+
   /** Finish a disk save in the tab that began it, even if focus moved. */
   const recordLocalSave = (tabId: string, path: string, revision: number, baseline: string | null) => {
     const document = latest.current;
+    // A successful save ends any failure episode (seq 694) — even if the
+    // tab closed while the write was in flight.
+    clearSaveFailure(tabId);
     if (!document.getTabState(tabId)) return;
     document.markTabSaved(tabId, path, revision);
     setSavedBaseline(baseline, tabId);
@@ -434,6 +517,12 @@ export function useDocument() {
   // Each flight re-reads its tab's state only when it runs, so a queued
   // flight writes the then-current project, never a stale one.
   const saveQueueByTab = React.useRef<Record<string, Promise<unknown> | null>>({});
+  // Seq 695: the tab's running bound-escape flight, if any. A later
+  // manual save queues behind it in the slot above, but its own bound
+  // can trip while the escape still writes — the second escape chains
+  // on this flight (chainSaveEscapeFlight) instead of writing the same
+  // file concurrently with the first.
+  const escapeFlightByTab = React.useRef<Record<string, Promise<boolean> | null>>({});
   const enqueueTabSave = <T,>(tabId: string, flight: () => Promise<T>): Promise<T> => {
     const prev = saveQueueByTab.current[tabId] ?? Promise.resolve();
     const run = prev.catch(() => undefined).then(flight);
@@ -498,10 +587,11 @@ export function useDocument() {
       ));
     } catch (err) {
       logDiagnostic("save-prism", err);
-      await native.alert(
+      await reportSaveFailure(
+        tabId,
+        false,
         "Couldn't Save as Prism",
         err instanceof Error ? err.message : "This project couldn't be written as .prism.",
-        "error",
       );
       return false;
     }
@@ -517,10 +607,11 @@ export function useDocument() {
     } catch (err) {
       logDiagnostic("save-prism", err);
       const name = fileName(target);
-      await native.alert(
+      await reportSaveFailure(
+        tabId,
+        false,
         "Couldn't Save Project",
         `“${name}” couldn't be saved there (${err}). Try Save As… another folder.`,
-        "error",
       );
       return false;
     }
@@ -547,10 +638,11 @@ export function useDocument() {
       ).bytes;
     } catch (err) {
       logDiagnostic("save-pzfx", err);
-      await native.alert(
+      await reportSaveFailure(
+        tabId,
+        false,
         "Couldn't Save as .pzfx",
         err instanceof Error ? err.message : "This project couldn't be written as .pzfx.",
-        "error",
       );
       return false;
     }
@@ -564,10 +656,11 @@ export function useDocument() {
     } catch (err) {
       logDiagnostic("save-pzfx", err);
       const name = fileName(target);
-      await native.alert(
+      await reportSaveFailure(
+        tabId,
+        false,
         "Couldn't Save Project",
         `“${name}” couldn't be saved there (${err}). Try Save As… another folder.`,
-        "error",
       );
       return false;
     }
@@ -581,7 +674,7 @@ export function useDocument() {
    *  JSON — the same rule as local files.
    *  A conflict opens the three-choice dialog instead of overwriting; an
    *  offline save shows the offline notice instead of losing the document. */
-  const saveRemote = async (handle: RemoteHandle, silent = false): Promise<boolean> => {
+  const saveRemote = async (handle: RemoteHandle, silent: boolean | undefined, tabId: string): Promise<boolean> => {
     const s = latest.current.get();
     const revision = s.revision;
     const version = native.isNative ? await native.appVersion().catch(() => packageVersion) : packageVersion;
@@ -607,10 +700,11 @@ export function useDocument() {
       }
     } catch (err) {
       logDiagnostic("save-project", err);
-      await native.alert(
+      await reportSaveFailure(
+        tabId,
+        silent,
         "Couldn't Save Project",
         err instanceof Error ? err.message : "This project couldn't be written.",
-        "error",
       );
       return false;
     }
@@ -623,6 +717,8 @@ export function useDocument() {
         modifiedAt: saved?.modifiedAt ?? handle.modifiedAt,
       });
       latest.current.markProjectSaved(null, revision);
+      // A successful save ends any failure episode (seq 694).
+      clearSaveFailure(tabId);
       addRecent({
         kind: "remote",
         provider: handle.provider,
@@ -653,17 +749,19 @@ export function useDocument() {
         return false;
       }
       if (isNotAuthenticatedError(err)) {
-        await native.alert(
+        await reportSaveFailure(
+          tabId,
+          silent,
           "Signed Out of Box",
           "The Box sign-in expired or was revoked. Reconnect in Settings → Connected Storage, then save again. Your edits are still here.",
-          "error",
         );
         return false;
       }
-      await native.alert(
+      await reportSaveFailure(
+        tabId,
+        silent,
         "Couldn't Save Project",
         `“${handleLabel(handle)}” couldn't be saved to ${handle.provider === "box" ? "Box" : handle.provider} (${cloudErrorMessage(err)}). Your edits are still here.`,
-        "error",
       );
       return false;
     }
@@ -857,6 +955,7 @@ export function useDocument() {
    *  autosave (there is no autosave path that calls this). */
   const resolveConflict = async (choice: "copy" | "reload" | "overwrite" | "cancel"): Promise<void> => {
     const pending = conflict;
+    const tabId = latest.current.activeTabId;
     setConflict(null);
     latest.current.closeSelector();
     if (!pending || choice === "cancel") return;
@@ -868,7 +967,7 @@ export function useDocument() {
       // during which the user can switch tabs. Read synchronously: the
       // click handler runs to its first await with no tab switch able to
       // interleave, so this is the conflict's tab, not a guess.
-      await loadRemote(pending.handle, { confirmed: true }, latest.current.activeTabId);
+      await loadRemote(pending.handle, { confirmed: true }, tabId);
       return;
     }
     if (choice === "copy") {
@@ -902,6 +1001,7 @@ export function useDocument() {
         );
         setRemote(next);
         latest.current.markProjectSaved(null, pending.revision);
+        clearSaveFailure(tabId);
         addRecent({
           kind: "remote",
           provider: next.provider,
@@ -927,6 +1027,7 @@ export function useDocument() {
         modifiedAt: saved?.modifiedAt ?? pending.handle.modifiedAt,
       });
       latest.current.markProjectSaved(null, pending.revision);
+      clearSaveFailure(tabId);
     } catch (err) {
       await native.alert(
         "Couldn't Save Project",
@@ -1024,16 +1125,22 @@ export function useDocument() {
           // and overwrite it with an older snapshot. (It still runs
           // concurrently with the stuck flight that tripped the bound;
           // the bound only covers the wait for the turn, not the save.)
-          const escape = (async () => {
+          // Seq 695: that waiting save's own bound can trip while this
+          // escape still writes, so escapes also serialize against each
+          // other — this flight chains on the tab's running escape and
+          // writes only after it settles, never concurrently with it.
+          const escape = chainSaveEscapeFlight(escapeFlightByTab.current[tabId] ?? null, async () => {
             try {
               return await saveDirect(saveAs, options, tabId);
             } catch {
               return false;
             }
-          })();
+          });
+          escapeFlightByTab.current[tabId] = escape;
           saveQueueByTab.current[tabId] = escape;
           void escape.catch(() => undefined).then(() => {
             if (saveQueueByTab.current[tabId] === escape) saveQueueByTab.current[tabId] = null;
+            if (escapeFlightByTab.current[tabId] === escape) escapeFlightByTab.current[tabId] = null;
           });
           resolve(await escape);
         })();
@@ -1045,7 +1152,9 @@ export function useDocument() {
   /** `silent` is for background saves (autosave, quit-save): they write the
    *  file but never pop the .prism write-report dialog — a dialog every
    *  10 s, or one that blocks quitting, would be worse than the silence it
-   *  replaced. A manual save always shows the report. */
+   *  replaced. A manual save always shows the report. A write failure
+   *  alerts once per failure episode (seq 694, reportSaveFailure) and then
+   *  lives in the status bar until a save succeeds. */
   const saveDirect = async (
     saveAs: boolean,
     options: { silent?: boolean } | undefined,
@@ -1064,7 +1173,7 @@ export function useDocument() {
       // A queued flight whose tab is no longer active must not save the
       // newly active tab's project to this tab's remote file (B-66 queue).
       if (tabId !== latest.current.activeTabId) return false;
-      const ok = await saveRemote(remoteRef.current, options?.silent);
+      const ok = await saveRemote(remoteRef.current, options?.silent, tabId);
       // Prism: the backup is rewritten on every save, so it is never older
       // than the project file.
       if (ok) void writeBackupSnapshot();
@@ -1093,10 +1202,11 @@ export function useDocument() {
         return true;
       } catch (err) {
         logDiagnostic("save-prism", err);
-        await native.alert(
+        await reportSaveFailure(
+          tabId,
+          options?.silent,
           "Couldn't Save Project",
           err instanceof Error ? err.message : "This project couldn't be written as .prism.",
-          "error",
         );
         return false;
       }
@@ -1119,10 +1229,11 @@ export function useDocument() {
         return true;
       } catch (err) {
         logDiagnostic("save-pzfx", err);
-        await native.alert(
+        await reportSaveFailure(
+          tabId,
+          options?.silent,
           "Couldn't Save Project",
           err instanceof Error ? err.message : "This project couldn't be written as .pzfx.",
-          "error",
         );
         return false;
       }
@@ -1205,10 +1316,11 @@ export function useDocument() {
       return true;
     } catch (err) {
       const name = fileName(target);
-      await native.alert(
+      await reportSaveFailure(
+        tabId,
+        options?.silent,
         "Couldn't Save Project",
         `“${name}” couldn't be saved there (${err}). Try Save As… another folder.`,
-        "error",
       );
       return false;
     }
@@ -1312,6 +1424,7 @@ export function useDocument() {
       return false;
     }
     latest.current.markTabSaved(tabId, path, tab.revision);
+    clearSaveFailure(tabId);
     setSavedBaseline(text, tabId);
     void writeBackupSnapshot(
       {
@@ -1533,7 +1646,9 @@ export function useDocument() {
   // when the project already has a target (a local path or a remote
   // handle). Untitled work is never autosaved (crash recovery for it is
   // Plane seq 226, separate). A failed save is never retried in a loop:
-  // save() already alerted, and the timer only re-arms on the next edit. A
+  // the timer only re-arms on the next edit, and the failure alerts once
+  // per episode, then shows in the status bar until a save succeeds
+  // (seq 694). A
   // remote conflict pending skips the cycle entirely — autosave never
   // overwrites over a conflict and never calls resolveConflict's
   // "overwrite".
@@ -1987,20 +2102,41 @@ export function useDocument() {
     identity: string;
     entry: native.BackupEntry;
   } | null>(null);
+  // Recovery presents first in the launch dialog queue (seq 693):
+  // pending from mount until the first check settles, so nothing
+  // lower-priority pops over the offer while it is still deciding.
+  const [backupPhase, setBackupPhase] = React.useState<LaunchDialogPhase>(
+    native.isNative ? "pending" : "off",
+  );
+  const backupGranted = useLaunchDialog("backup-recovery", backupPhase);
+  // A check for a later identity settling "no offer" must not dismiss an
+  // offer already queued or showing for an earlier one.
+  const backupRecoveryRef = React.useRef(backupRecovery);
+  React.useEffect(() => {
+    backupRecoveryRef.current = backupRecovery;
+  }, [backupRecovery]);
+  const settleBackupPhaseOff = () => {
+    if (!backupRecoveryRef.current) setBackupPhase("off");
+  };
   const recoveryChecked = React.useRef(new Set<string>());
   React.useEffect(() => {
     if (!native.isNative) return;
     if (!openingSettled) return;
     if (recoveryChecked.current.has(backupId)) return;
     recoveryChecked.current.add(backupId);
+    setBackupPhase("pending");
     void (async () => {
       let entry: native.BackupEntry | null = null;
       try {
         entry = await native.backupStatus(backupId);
       } catch {
+        settleBackupPhaseOff();
         return;
       }
-      if (!entry) return;
+      if (!entry) {
+        settleBackupPhaseOff();
+        return;
+      }
       // The project may have moved on while the check ran: only offer for
       // the identity this window still holds.
       if (backupTargetRef.current.identity !== backupId) return;
@@ -2012,14 +2148,19 @@ export function useDocument() {
         } catch {
           // Ignore: the 4-day prune cleans it up.
         }
+        settleBackupPhaseOff();
         return;
       }
       // The offer is a plain overlay (seq 397), not a top-layer <dialog> —
       // a Welcome dialog open over it would hide it, so the offer closes
       // Welcome first. A file window never auto-shows Welcome, but the
       // 500 ms auto-show can race a slow CLI/MCP opening and leave it open.
+      // Closing Welcome also releases its queue turn, or the offer would
+      // wait behind a dialog that is no longer showing.
       setWelcomeOpen(false);
+      setWelcomePhase("off");
       setBackupRecovery({ identity: backupId, entry });
+      setBackupPhase("ready");
     })();
   }, [backupId, openingSettled]);
 
@@ -2036,6 +2177,7 @@ export function useDocument() {
     if (!found) return;
     if (choice === "restore" && !(await confirmDiscard())) return;
     setBackupRecovery(null);
+    setBackupPhase("off");
     if (choice !== "restore") {
       if (choice === "discard") {
         try {
@@ -2426,8 +2568,9 @@ export function useDocument() {
    *  (an analysis result landing just after the snapshot re-dirties the
    *  project); if it did, one more save writes it, and only if the
    *  project is STILL dirty after that does the prompt decide. A failing
-   *  save skips the settle and the second attempt — it already alerted,
-   *  and the prompt decides, exactly as before. Two close requests at
+   *  save skips the settle and the second attempt — it already alerted
+   *  (or is showing in the status bar, seq 694), and the prompt decides,
+   *  exactly as before. Two close requests at
    *  once share the one attempt, like confirmDiscard itself. */
   const quitSaveInFlight = React.useRef<Promise<boolean> | null>(null);
   const clearWindowBackups = async () => {
@@ -2596,7 +2739,13 @@ export function useDocument() {
       // is what keeps the later copy instead of dropping it silently.
       // Opening a file: a genuinely empty project opens blank (the parser
       // seeds the new window's Table 1); merging never opts in (seq 180).
-      const parsed = parseProjectText(text, { allowEmpty: true });
+      // A Prism-native .pzt (seq 702) is detected by content and
+      // explained, not parsed into a generic "damaged" failure; Titer's
+      // own envelopes classify as null and open exactly as before.
+      const foreign = isTemplatePath(target.displayName)
+        ? foreignTemplateMessage(fileName(target.displayName), text)
+        : null;
+      const parsed = foreign ? { error: foreign } : parseProjectText(text, { allowEmpty: true });
       if ("error" in parsed) {
         // The MCP server reads this from the snapshot: the same message the
         // GUI shows, so `titer_open_project` errors instead of reporting
@@ -2627,6 +2776,9 @@ export function useDocument() {
       } else {
         latest.current.loadProject({ ...parsed.project, filePath: target.filePath, edited });
       }
+      // The tab holds a different project now — the old one's save-failure
+      // episode (seq 694) doesn't carry over.
+      clearSaveFailure(target.tabId ?? latest.current.activeTabId);
       // The window knows its project now: the recovery check may run for
       // it. Set here, not in `load` — the check must wait until the file
       // is actually in the store, or it would offer a stale untitled
@@ -2739,7 +2891,10 @@ export function useDocument() {
     openedFile.current = true;
     let text: string;
     try {
-      text = await native.readText(path);
+      // Seq 279: bounded like the GUI imports — an unanswered TCC prompt
+      // for a project in Documents/Desktop/Downloads must not leave the
+      // open waiting forever; the recourse below offers Settings/Retry.
+      text = await withGuiReadTimeout(() => native.readText(path), path);
     } catch (err) {
       report();
       // Only a file that is really gone leaves Open Recent (FF-F11): a file
@@ -2764,6 +2919,15 @@ export function useDocument() {
         await native.alert("Couldn't Open Project", prismFileOpenMessage(fileName(path)), "error");
         return false;
       }
+      // Seq 702: a Prism-native .pzt is binary, so the shell refuses it
+      // at read time with a marker — explain it, don't call it damaged.
+      const prismTemplate = prismTemplateReadMessage(err, fileName(path));
+      if (prismTemplate) {
+        latest.current.setOpenError(prismTemplate);
+        await publishMcpSnapshotNow({ ...latest.current.get(), openError: prismTemplate });
+        await native.alert("Couldn't Open Project", prismTemplate, "error");
+        return false;
+      }
       // F2: refused for size, not damage — say so. The file stays in Open
       // Recent, like any other unreadable-but-present file.
       const oversize = oversizeReadMessage(err, fileName(path));
@@ -2771,6 +2935,18 @@ export function useDocument() {
         latest.current.setOpenError(oversize);
         await publishMcpSnapshotNow({ ...latest.current.get(), openError: oversize });
         await native.alert("Couldn't Open Project", `${oversize} It stays in Open Recent.`, "error");
+        return false;
+      }
+      // Seq 279: a TCC permission refusal / timeout from Documents,
+      // Desktop or Downloads — the file stays in Open Recent, and the
+      // recourse offers Privacy Settings or an immediate retry.
+      const recourse = tccImportRecourse(path, err, native.isMac);
+      if (recourse) {
+        latest.current.setOpenError(recourse.message);
+        await publishMcpSnapshotNow({ ...latest.current.get(), openError: recourse.message });
+        const choice = await native.askTccRecourse("Couldn't Open Project", recourse.message);
+        if (choice === "settings") native.openLink("macos-privacy-files-and-folders");
+        else if (choice === "retry") return load(path, untitled, tabId);
         return false;
       }
       latest.current.setOpenError(
@@ -2917,6 +3093,7 @@ export function useDocument() {
     prismOrigin.current = true;
     prompted.current = false;
     latest.current.loadProject({ ...imported.project, filePath: null, edited: true });
+    clearSaveFailure(latest.current.activeTabId); // seq 694: new project, no carried-over episode
     setUntitled(name);
     // The .pzfx heuristic plans (one per imported table, rules H1–H6) —
     // recorded before the report, so the dialog's button can see them.
@@ -2962,14 +3139,16 @@ export function useDocument() {
   const importPzfBytes = async (data: Uint8Array, name: string): Promise<boolean> =>
     loadImportedProject(parsePzf(data), name);
 
-  const importPrismFile = async (path: string) => {
+  const importPrismFile = async (path: string): Promise<void> => {
     if (path.toLowerCase().endsWith(".prism")) {
       let bytes: Uint8Array;
       try {
-        bytes = await native.readPrismBytes(path);
+        bytes = await withGuiReadTimeout(() => native.readPrismBytes(path), path);
       } catch (err) {
         report();
-        return native.alert("Couldn't Import File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
+        return alertImportReadFailure("Couldn't Import File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+          importPrismFile(path),
+        );
       }
       // A local import starts an untitled local project: the remote handle
       // goes, even if the window held a remote file.
@@ -2979,20 +3158,24 @@ export function useDocument() {
     if (path.toLowerCase().endsWith(".pzf")) {
       let bytes: Uint8Array;
       try {
-        bytes = await native.readPrismBytes(path);
+        bytes = await withGuiReadTimeout(() => native.readPrismBytes(path), path);
       } catch (err) {
         report();
-        return native.alert("Couldn't Import File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
+        return alertImportReadFailure("Couldn't Import File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+          importPrismFile(path),
+        );
       }
       if (await importPzfBytes(bytes, fileTitle(path))) setRemote(null);
       return;
     }
     let text: string;
     try {
-      text = await native.readPrismText(path);
+      text = await withGuiReadTimeout(() => native.readPrismText(path), path);
     } catch (err) {
       report();
-      return native.alert("Couldn't Import File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
+      return alertImportReadFailure("Couldn't Import File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+        importPrismFile(path),
+      );
     }
     if (await importPrismText(text, fileTitle(path))) setRemote(null);
   };
@@ -3027,6 +3210,7 @@ export function useDocument() {
     prismOrigin.current = true;
     prompted.current = false;
     latest.current.loadProject({ ...converted.project, filePath: null, edited: true });
+    clearSaveFailure(latest.current.activeTabId); // seq 694: new project, no carried-over episode
     setUntitled(name);
     // The sidecar plans — recorded before the report, so the dialog's
     // button can see them and `formatReport` can point at them.
@@ -3155,10 +3339,12 @@ export function useDocument() {
     if (path.toLowerCase().endsWith(".prism")) {
       let bytes: Uint8Array;
       try {
-        bytes = await native.readPrismBytes(path);
-      } catch {
+        bytes = await withGuiReadTimeout(() => native.readPrismBytes(path), path);
+      } catch (err) {
         report();
-        return native.alert("Couldn't Merge File", `“${fileName(path)}” couldn't be read.`, "error");
+        return alertImportReadFailure("Couldn't Merge File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+          mergeProjectFile(path),
+        );
       }
       let converted;
       try {
@@ -3176,10 +3362,12 @@ export function useDocument() {
     if (path.toLowerCase().endsWith(".pzfx")) {
       let text: string;
       try {
-        text = await native.readPrismText(path);
+        text = await withGuiReadTimeout(() => native.readPrismText(path), path);
       } catch (err) {
         report();
-        return native.alert("Couldn't Merge File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
+        return alertImportReadFailure("Couldn't Merge File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+          mergeProjectFile(path),
+        );
       }
       const imported = parsePzfx(text);
       if (imported.tables.length === 0) {
@@ -3194,17 +3382,27 @@ export function useDocument() {
     }
     let text: string;
     try {
-      text = await native.readText(path);
+      text = await withGuiReadTimeout(() => native.readText(path), path);
     } catch (err) {
       report();
       if (isGoneReadError(err)) return sayGone(path);
-      const oversize = oversizeReadMessage(err, fileName(path));
-      if (oversize) return native.alert("Couldn't Merge File", oversize, "error");
-      return native.alert(
+      // Seq 702: a Prism-native .pzt, marked by the shell at read time.
+      const prismTemplate = prismTemplateReadMessage(err, fileName(path));
+      if (prismTemplate) return native.alert("Couldn't Merge File", prismTemplate, "error");
+      return alertImportReadFailure(
         "Couldn't Merge File",
+        path,
+        err,
         `“${fileName(path)}” couldn't be read. It may be damaged, or in an encoding Titer can't read.`,
-        "error",
+        () => mergeProjectFile(path),
       );
+    }
+    // Seq 702: a foreign .pzt (Prism's, or not a Titer envelope at all)
+    // is explained by content, not parsed into a generic failure.
+    const foreign = isTemplatePath(path) ? foreignTemplateMessage(fileName(path), text) : null;
+    if (foreign) {
+      report();
+      return native.alert("Couldn't Merge File", foreign, "error");
     }
     let parsed;
     try {
@@ -3277,6 +3475,9 @@ export function useDocument() {
       }
       return mergeProjectContent(imported.project, name, imported.issues.map((i) => i.message));
     }
+    // Seq 702: a foreign .pzt is explained by content (see mergeProjectFile).
+    const foreign = isTemplatePath(picked.name) ? foreignTemplateMessage(picked.name, picked.data) : null;
+    if (foreign) return native.alert("Couldn't Merge File", foreign, "error");
     let parsed;
     try {
       parsed = parseProjectText(picked.data);
@@ -3515,23 +3716,27 @@ export function useDocument() {
   };
 
   /** Imports a data file at `path` (a dropped file, or the picker). */
-  const importDataFile = async (path: string) => {
+  const importDataFile = async (path: string): Promise<void> => {
     if (path.toLowerCase().endsWith(".xlsx")) {
       let bytes: Uint8Array;
       try {
-        bytes = await native.readDataBytes(path);
+        bytes = await withGuiReadTimeout(() => native.readDataBytes(path), path);
       } catch (err) {
         report();
-        return native.alert("Couldn't Import File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
+        return alertImportReadFailure("Couldn't Import File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+          importDataFile(path),
+        );
       }
       return importDataContent(path, bytes, path);
     }
     let text: string;
     try {
-      text = await native.readDataText(path);
+      text = await withGuiReadTimeout(() => native.readDataText(path), path);
     } catch (err) {
       report();
-      return native.alert("Couldn't Import File", oversizeReadMessage(err, fileName(path)) ?? `“${fileName(path)}” couldn't be read.`, "error");
+      return alertImportReadFailure("Couldn't Import File", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+        importDataFile(path),
+      );
     }
     return importDataContent(path, text, path);
   };
@@ -3593,6 +3798,17 @@ export function useDocument() {
         "The active table has no type, so nothing can be applied to it.",
         "error",
       );
+      return;
+    }
+    // Seq 702: a Prism-native .pzm (or any non-Titer content) is
+    // explained by content. `name` arrives extension-less; the message
+    // names the file as the user knows it.
+    const foreign = foreignTemplateMessage(
+      name.toLowerCase().endsWith(`.${METHOD_FILE_EXTENSION}`) ? name : `${name}.${METHOD_FILE_EXTENSION}`,
+      text,
+    );
+    if (foreign) {
+      await native.alert("Couldn't Apply Method", foreign, "error");
       return;
     }
     let parsed;
@@ -3661,10 +3877,15 @@ export function useDocument() {
   const applyMethodFile = async (path: string): Promise<void> => {
     let text: string;
     try {
-      text = await native.readText(path);
+      text = await withGuiReadTimeout(() => native.readText(path), path);
     } catch (err) {
       logDiagnostic("apply-method", err);
-      return native.alert("Couldn't Apply Method", `“${fileName(path)}” couldn't be read.`, "error");
+      // Seq 702: a Prism-native .pzm, marked by the shell at read time.
+      const prismTemplate = prismTemplateReadMessage(err, fileName(path));
+      if (prismTemplate) return native.alert("Couldn't Apply Method", prismTemplate, "error");
+      return alertImportReadFailure("Couldn't Apply Method", path, err, `“${fileName(path)}” couldn't be read.`, () =>
+        applyMethodFile(path),
+      );
     }
     await applyMethodText(text, fileTitle(path));
   };
@@ -3730,9 +3951,16 @@ export function useDocument() {
     let text: string;
     try {
       text = await native.readText(path);
-    } catch {
+    } catch (err) {
+      // Seq 702: a Prism-native .pzt in Recents, marked at read time.
+      const prismTemplate = prismTemplateReadMessage(err, fileName(path));
+      if (prismTemplate) return { error: prismTemplate };
       return { error: `“${fileName(path)}” couldn't be read. It may have been moved or deleted.` };
     }
+    // Seq 702: a foreign .pzt is explained by content, not as a
+    // generic not-a-project failure.
+    const foreign = isTemplatePath(path) ? foreignTemplateMessage(fileName(path), text) : null;
+    if (foreign) return { error: foreign };
     let raw: unknown;
     try {
       raw = JSON.parse(text);
@@ -3798,6 +4026,7 @@ export function useDocument() {
     }
     if (!(await confirmDiscard())) return;
     latest.current.loadProject({ ...cloned.project, filePath: null, edited: true });
+    clearSaveFailure(latest.current.activeTabId); // seq 694: new project, no carried-over episode
   };
 
   const openPaths = (paths: string[]) => {
@@ -3895,7 +4124,11 @@ export function useDocument() {
           !s.filePath &&
           !s.isDirty
         ) {
+          setWelcomeAuto(true);
           setWelcomeOpen(true);
+          setWelcomePhase("ready");
+        } else {
+          setWelcomePhase("off");
         }
       })();
     }, 500);
@@ -3935,7 +4168,11 @@ export function useDocument() {
       const firstWindow = !native.isNative || native.windowLabel() === "project-1";
       const s = latest.current.get();
       if (firstWindow && shouldShowGuide(readGuideSeen()) && !openedFile.current && !s.filePath && !s.isDirty) {
+        setGuideAuto(true);
         setGuideOpen(true);
+        setGuidePhase("ready");
+      } else {
+        setGuidePhase("off");
       }
     };
     timer = setTimeout(decide, 900);
@@ -3961,10 +4198,12 @@ export function useDocument() {
     applyTemplate,
     cloneGraphFrom,
     listRecentGraphs,
-    welcomeOpen,
+    // Presented state: an auto-show renders only on its queue turn
+    // (seq 693); an on-demand open renders immediately.
+    welcomeOpen: welcomeOpen && (!welcomeAuto || welcomeGranted),
     openWelcome,
     closeWelcome,
-    guideOpen,
+    guideOpen: guideOpen && (!guideAuto || guideGranted),
     openGuide,
     closeGuide,
     title,
@@ -4006,7 +4245,7 @@ export function useDocument() {
     resolveConflict,
     offlineNotice,
     resolveOfflineNotice,
-    backupRecovery,
+    backupRecovery: backupGranted ? backupRecovery : null,
     resolveBackupRecovery,
   };
 }

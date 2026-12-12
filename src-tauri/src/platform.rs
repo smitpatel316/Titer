@@ -156,6 +156,13 @@ pub(crate) fn open_link(link: String) {
         "qwen-api-key" => c"https://bailian.console.aliyun.com/?tab=model#/api-key",
         "kimi-api-key" => c"https://platform.moonshot.ai/console/api-keys",
         "glm-api-key" => c"https://z.ai/manage-apikey/apikey-list",
+        // Seq 279: the TCC recourse's Open Privacy Settings — System
+        // Settings → Privacy & Security → Files and Folders, where the
+        // user allows Titer access to Documents/Desktop/Downloads. A
+        // fixed system pane, like every other address here.
+        "macos-privacy-files-and-folders" => {
+            c"x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"
+        }
         _ => return,
     };
     unsafe {
@@ -391,6 +398,8 @@ pub(crate) fn open_link(link: String) {
         "qwen-api-key" => "https://bailian.console.aliyun.com/?tab=model#/api-key",
         "kimi-api-key" => "https://platform.moonshot.ai/console/api-keys",
         "glm-api-key" => "https://z.ai/manage-apikey/apikey-list",
+        // Seq 279: macOS-only (TCC recourse) — nothing to open elsewhere.
+        "macos-privacy-files-and-folders" => return,
         _ => return,
     };
     // B-24: Windows has no `xdg-open` — `explorer` (the same opener

@@ -1,8 +1,9 @@
 // Native IPC and session ownership for the project-window AI sidebar.
 use crate::ai_chat_tools::{
     chat_offered_tool_names, chat_tool_tiers, chat_tools_for_request, load_chat_tool_groups,
-    resolve_tool_confirm, summarize_tool_call, summarize_tool_result, tool_response_for,
-    wait_for_tool_confirm, ChatToolRunner, ChatToolTier, CHAT_TOOL_LOOP_CAP,
+    resolve_tool_confirm, summarize_tool_call, summarize_tool_result, tool_call_dedupe_key,
+    tool_response_for, wait_for_tool_confirm, ChatToolRunner, ChatToolTier, ToolConfirmOutcome,
+    CHAT_TOOL_CONFIRM_TIMEOUT_SECS, CHAT_TOOL_LOOP_CAP,
 };
 use crate::ai_provider::{
     ai_client, chat_request, http_client, list_hosted_models, list_hosted_tool_models,
@@ -601,6 +602,10 @@ pub struct AiChatToolConfirmEvent {
     name: String,
     summary: String,
     args: String,
+    /// Seconds the user has to answer before the call is not run
+    /// (seq 691): the confirm row counts this down, so the deadline
+    /// the backend enforces is never a surprise.
+    timeout_secs: u64,
 }
 
 #[derive(Serialize)]
@@ -1211,11 +1216,44 @@ async fn stream_chat_loop(
     }
 }
 
+/// The model-facing note and the activity-row summary for a gated
+/// call that did not run (seq 691). Only an explicit Cancel is a
+/// decline: a timeout means nobody answered and Stop means the reply
+/// was abandoned — telling the model "declined" for those made it
+/// report "you declined to share" after a call the user had approved
+/// once and never saw again.
+fn confirm_not_run_note(outcome: ToolConfirmOutcome) -> (String, String) {
+    match outcome {
+        ToolConfirmOutcome::Declined => {
+            ("The user declined this action.".to_string(), "Declined".to_string())
+        }
+        ToolConfirmOutcome::TimedOut => (
+            format!(
+                "The user did not respond within {CHAT_TOOL_CONFIRM_TIMEOUT_SECS} seconds, so this action was not run. They did not decline it — they may not have seen the request. Ask again if it is still needed."
+            ),
+            format!("Timed out ({CHAT_TOOL_CONFIRM_TIMEOUT_SECS}s) — not run"),
+        ),
+        ToolConfirmOutcome::Stopped => (
+            "The user stopped the reply before deciding, so this action was not run. They did not decline it.".to_string(),
+            "Stopped — not run".to_string(),
+        ),
+        ToolConfirmOutcome::Approved => unreachable!("an approved call runs; it has no not-run note"),
+    }
+}
+
 /// Execute one round's captured tool calls, in order, emitting the
 /// activity rows as they run. Tier 1 reads run immediately; gated tiers
-/// pause for the user's per-call decision. A refused, declined, or
-/// failed call feeds its note back to the model as the tool result —
-/// never an exception that fails the reply.
+/// pause for the user's per-call decision. A refused, declined, timed
+/// out, or failed call feeds its note back to the model as the tool
+/// result — never an exception that fails the reply.
+///
+/// Identical calls within the round (same tool, same arguments,
+/// distinct call ids) collapse to a single execution (seq 691): the
+/// user is asked once, the side effect happens once, and every
+/// duplicate call id gets the single result back with a note that it
+/// was not run again. Without this, a model emitting the same gated
+/// call five times asked five times, timed out four, and then told
+/// the user they had declined.
 #[allow(clippy::too_many_arguments)]
 async fn execute_tool_calls(
     calls: &[genai::chat::ToolCall],
@@ -1229,6 +1267,8 @@ async fn execute_tool_calls(
     mcp_state: &McpState,
 ) -> Result<Vec<ToolResponse>, String> {
     let mut responses = Vec::with_capacity(calls.len());
+    // Outcomes already produced this round, by dedupe key: (ok, text).
+    let mut seen: std::collections::HashMap<String, (bool, String)> = std::collections::HashMap::new();
     for call in calls {
         if cancel.is_cancelled() {
             return Ok(responses);
@@ -1241,75 +1281,113 @@ async fn execute_tool_calls(
                 summary: summary.clone(),
             }))
             .map_err(|_| "The chat window closed.".to_string())?;
-        let Some(tier) = tiers.get(&call.fn_name) else {
-            let text = format!("“{}” is not a Titer tool.", call.fn_name);
+        let dedupe_key = tool_call_dedupe_key(&call.fn_name, &call.fn_arguments);
+        if let Some((ok, text)) = seen.get(&dedupe_key) {
+            let (ok, text) = (*ok, text.clone());
+            let duplicate_text = format!(
+                "Duplicate call: identical to an earlier call in this round, so it was not run again. The single execution's result: {text}"
+            );
             channel
                 .send(AiChatChunk::tool_result(AiChatToolResultEvent {
                     id: call.call_id.clone(),
-                    ok: false,
-                    summary: summarize_tool_result(&call.fn_name, false, &text),
+                    ok,
+                    summary: "Duplicate — not run again".to_string(),
                 }))
                 .map_err(|_| "The chat window closed.".to_string())?;
-            responses.push(tool_response_for(call, &text));
-            continue;
-        };
-        if !offered.contains(&call.fn_name) {
-            let text = format!("“{}” is not enabled in this chat.", call.fn_name);
-            channel
-                .send(AiChatChunk::tool_result(AiChatToolResultEvent {
-                    id: call.call_id.clone(),
-                    ok: false,
-                    summary: summarize_tool_result(&call.fn_name, false, &text),
-                }))
-                .map_err(|_| "The chat window closed.".to_string())?;
-            responses.push(tool_response_for(call, &text));
+            responses.push(tool_response_for(call, &duplicate_text));
             continue;
         }
-        if tier.needs_confirmation() {
-            channel
-                .send(AiChatChunk::tool_confirm(AiChatToolConfirmEvent {
-                    id: call.call_id.clone(),
-                    name: call.fn_name.clone(),
-                    summary: summary.clone(),
-                    args: key_args,
-                }))
-                .map_err(|_| "The chat window closed.".to_string())?;
-            if !wait_for_tool_confirm(request_id, &call.call_id, cancel).await {
-                let text = "The user declined this action.";
-                channel
-                    .send(AiChatChunk::tool_result(AiChatToolResultEvent {
-                        id: call.call_id.clone(),
-                        ok: false,
-                        summary: "Declined".to_string(),
-                    }))
-                    .map_err(|_| "The chat window closed.".to_string())?;
-                responses.push(tool_response_for(call, text));
-                continue;
-            }
-        }
-        if cancel.is_cancelled() {
+        let Some((ok, text, result_summary)) = execute_one_tool_call(
+            call,
+            &summary,
+            key_args,
+            channel,
+            window_label,
+            request_id,
+            cancel,
+            tiers,
+            offered,
+            runner,
+            mcp_state,
+        )
+        .await?
+        else {
+            // Stop landed while this call was waiting or about to run:
+            // the round ends with the responses gathered so far.
             return Ok(responses);
-        }
-        // The runner is created on first use: a plain-text turn never
-        // pays for the in-memory service.
-        let runner = match runner.as_mut() {
-            Some(runner) => runner,
-            None => {
-                *runner = Some(ChatToolRunner::new(mcp_state.clone()));
-                runner.as_mut().expect("runner just created")
-            }
         };
-        let (ok, text) = runner.call(&call.fn_name, call.fn_arguments.clone(), window_label).await;
+        seen.insert(dedupe_key, (ok, text.clone()));
         channel
             .send(AiChatChunk::tool_result(AiChatToolResultEvent {
                 id: call.call_id.clone(),
                 ok,
-                summary: summarize_tool_result(&call.fn_name, ok, &text),
+                summary: result_summary,
             }))
             .map_err(|_| "The chat window closed.".to_string())?;
         responses.push(tool_response_for(call, &text));
     }
     Ok(responses)
+}
+
+/// Run one (non-duplicate) tool call: the tier/offered checks, the
+/// per-call confirmation for gated tiers, then dispatch. Returns
+/// (ok, model-facing text, activity-row summary), or `None` when Stop
+/// landed before the call could run.
+#[allow(clippy::too_many_arguments)]
+async fn execute_one_tool_call(
+    call: &genai::chat::ToolCall,
+    summary: &str,
+    key_args: String,
+    channel: &Channel<AiChatChunk>,
+    window_label: &str,
+    request_id: &str,
+    cancel: &CancellationToken,
+    tiers: &std::collections::HashMap<String, ChatToolTier>,
+    offered: &std::collections::HashSet<String>,
+    runner: &mut Option<ChatToolRunner>,
+    mcp_state: &McpState,
+) -> Result<Option<(bool, String, String)>, String> {
+    let Some(tier) = tiers.get(&call.fn_name) else {
+        let text = format!("“{}” is not a Titer tool.", call.fn_name);
+        let result_summary = summarize_tool_result(&call.fn_name, false, &text);
+        return Ok(Some((false, text, result_summary)));
+    };
+    if !offered.contains(&call.fn_name) {
+        let text = format!("“{}” is not enabled in this chat.", call.fn_name);
+        let result_summary = summarize_tool_result(&call.fn_name, false, &text);
+        return Ok(Some((false, text, result_summary)));
+    }
+    if tier.needs_confirmation() {
+        channel
+            .send(AiChatChunk::tool_confirm(AiChatToolConfirmEvent {
+                id: call.call_id.clone(),
+                name: call.fn_name.clone(),
+                summary: summary.to_string(),
+                args: key_args,
+                timeout_secs: CHAT_TOOL_CONFIRM_TIMEOUT_SECS,
+            }))
+            .map_err(|_| "The chat window closed.".to_string())?;
+        let outcome = wait_for_tool_confirm(request_id, &call.call_id, cancel).await;
+        if outcome != ToolConfirmOutcome::Approved {
+            let (text, result_summary) = confirm_not_run_note(outcome);
+            return Ok(Some((false, text, result_summary)));
+        }
+    }
+    if cancel.is_cancelled() {
+        return Ok(None);
+    }
+    // The runner is created on first use: a plain-text turn never
+    // pays for the in-memory service.
+    let runner = match runner.as_mut() {
+        Some(runner) => runner,
+        None => {
+            *runner = Some(ChatToolRunner::new(mcp_state.clone()));
+            runner.as_mut().expect("runner just created")
+        }
+    };
+    let (ok, text) = runner.call(&call.fn_name, call.fn_arguments.clone(), window_label).await;
+    let result_summary = summarize_tool_result(&call.fn_name, ok, &text);
+    Ok(Some((ok, text, result_summary)))
 }
 
 #[tauri::command]
@@ -1326,6 +1404,26 @@ pub fn ai_chat_stop(window: WebviewWindow, request_id: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn confirm_not_run_notes_distinguish_timeout_and_stop_from_decline() {
+        // Seq 691: only an explicit Cancel may reach the model as a
+        // decline. A timeout or Stop must say so, and must explicitly
+        // say the user did not decline — otherwise the model reports
+        // "you declined" for a request nobody answered.
+        let (text, summary) = confirm_not_run_note(ToolConfirmOutcome::Declined);
+        assert_eq!(text, "The user declined this action.");
+        assert_eq!(summary, "Declined");
+        let (text, summary) = confirm_not_run_note(ToolConfirmOutcome::TimedOut);
+        assert!(text.contains("did not respond within 60 seconds"), "{text}");
+        assert!(text.contains("did not decline"), "{text}");
+        assert!(summary.contains("Timed out"), "{summary}");
+        let (text, summary) = confirm_not_run_note(ToolConfirmOutcome::Stopped);
+        assert!(text.contains("stopped the reply before deciding"), "{text}");
+        assert!(text.contains("did not decline"), "{text}");
+        assert!(summary.contains("Stopped"), "{summary}");
+    }
+
 
     #[test]
     fn hosted_credentials_are_window_and_provider_scoped_and_require_consent() {
