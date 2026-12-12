@@ -1,0 +1,27 @@
+	
+"Table Analyzed"	"Data 1"
+	
+"Group B"	After
+vs.	vs.
+"Group A"	Before
+	
+"Paired t test"	
+"    P value"	<0.0001
+"    P value summary"	****
+"    Significantly different (P < 0.05)?"	Yes
+"    One- or two-tailed P value?"	Two-tailed
+"    t, df"	"t=20.32, df=7"
+"    Number of pairs"	8
+	
+"How large is the effect?"	
+"    Mean of differences (B - A)"	1.475
+"    SD of differences"	0.2053
+"    SEM of differences"	0.07258
+"    95% confidence interval"	"1.303 to 1.647"
+"    R squared (partial eta squared)"	0.9833
+	
+"How effective was the pairing?"	
+"    Correlation coefficient (r)"	0.9016
+"    P value (one tailed)"	0.0011
+"    P value summary"	**
+"    Was the pairing significantly effective?"	Yes
