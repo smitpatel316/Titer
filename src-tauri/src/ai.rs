@@ -6,8 +6,8 @@ use crate::ai_chat_tools::{
     CHAT_TOOL_CONFIRM_TIMEOUT_SECS, CHAT_TOOL_LOOP_CAP,
 };
 use crate::ai_provider::{
-    ai_client, chat_request, http_client, list_hosted_models, list_hosted_tool_models,
-    parse_reasoning_effort, provider_error_message_with_detail,
+    ai_client, chat_request, http_client, is_tool_rejection_error, list_hosted_models,
+    list_hosted_tool_models, parse_reasoning_effort, provider_error_message_with_detail,
     service_target, supported_ollama_version, validate_chat, validate_custom_endpoint,
     validate_openrouter_key, AiProvider, ChatMessage, OLLAMA_BASE,
 };
@@ -935,7 +935,7 @@ async fn stream_chat(
         chat_offered_tool_names(&mcp_server, &enabled_groups).into_iter().collect();
     let mut request = chat_request(messages);
     if offer_tools {
-        let tools = chat_tools_for_request(&mcp_server, &enabled_groups);
+        let tools = chat_tools_for_request(&mcp_server, &enabled_groups, provider);
         if tools.is_empty() {
             offer_tools = false;
         } else {
@@ -1042,6 +1042,32 @@ async fn record_chat_stream_error(mcp_state: &McpState, message: &str) {
     }
 }
 
+/// The visible notice when a model the catalog called tool-capable
+/// rejects tools at request time and the turn degrades to text-only
+/// (seq 735). It rides the reply text so the user sees why this reply
+/// has no tool activity, instead of an error on every turn.
+const TOOL_REJECTION_NOTICE: &str =
+    "Note: this model rejected tool calling, so this reply is text-only.\n\n";
+
+/// Whether a failed stream round degrades to a text-only retry
+/// (seq 735): tools were offered, the provider rejected tool calling
+/// itself, and nothing has been shown yet — no reply text, no tool
+/// round — so the retry cannot duplicate output. Once only: a second
+/// failure is a real error and surfaces as one.
+fn tool_rejection_degrades(
+    offer_tools: bool,
+    already_degraded: bool,
+    tool_rounds: usize,
+    produced_output: bool,
+    error: &genai::Error,
+) -> bool {
+    offer_tools
+        && !already_degraded
+        && tool_rounds == 0
+        && !produced_output
+        && is_tool_rejection_error(error)
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn stream_chat_loop(
     client: &Client,
@@ -1070,7 +1096,11 @@ async fn stream_chat_loop(
     // The session has the same guard for transports that finish without
     // content; the backend is the first line.
     let mut produced_output = false;
-    loop {
+    // A catalog model that rejects tools degrades this turn to
+    // text-only once (seq 735) instead of erroring every turn.
+    let mut offer_tools = offer_tools;
+    let mut degraded_to_text = false;
+    'rounds: loop {
         if cancel.is_cancelled() {
             return Ok(());
         }
@@ -1092,6 +1122,26 @@ async fn stream_chat_loop(
         {
             Ok(stream) => stream.stream,
             Err(err) => {
+                if tool_rejection_degrades(
+                    offer_tools,
+                    degraded_to_text,
+                    *tool_rounds,
+                    produced_output,
+                    &err,
+                ) {
+                    degraded_to_text = true;
+                    offer_tools = false;
+                    request.tools = None;
+                    record_chat_stream_error(
+                        mcp_state,
+                        "The model rejected tool calling; the reply degraded to text-only.",
+                    )
+                    .await;
+                    channel
+                        .send(AiChatChunk::text(TOOL_REJECTION_NOTICE.to_string()))
+                        .map_err(|_| "The chat window closed.".to_string())?;
+                    continue 'rounds;
+                }
                 let message = provider_error_message_with_detail(
                     &err,
                     "The provider could not start the reply. Check model access, billing, and connectivity.",
@@ -1131,6 +1181,31 @@ async fn stream_chat_loop(
                     break;
                 }
                 Err(err) => {
+                    // Seq 735: the rejection can also arrive as the
+                    // first stream event instead of failing the start.
+                    // Same degradation: drop the tools, show the
+                    // notice, retry text-only — once, and only before
+                    // anything was shown.
+                    if tool_rejection_degrades(
+                        offer_tools,
+                        degraded_to_text,
+                        *tool_rounds,
+                        produced_output,
+                        &err,
+                    ) {
+                        degraded_to_text = true;
+                        offer_tools = false;
+                        request.tools = None;
+                        record_chat_stream_error(
+                            mcp_state,
+                            "The model rejected tool calling; the reply degraded to text-only.",
+                        )
+                        .await;
+                        channel
+                            .send(AiChatChunk::text(TOOL_REJECTION_NOTICE.to_string()))
+                            .map_err(|_| "The chat window closed.".to_string())?;
+                        continue 'rounds;
+                    }
                     // Dec 5, 2026 (Smit: "see what went wrong here"):
                     // the stream died with zero text and the UI showed
                     // only the bare fallback, because the genai error's
@@ -1826,6 +1901,106 @@ mod tests {
             seen.contains("titer_list_tables"),
             "the streamed tool call must reach the channel, saw: {seen}"
         );
+    }
+
+    /// Seq 735: a catalog model that rejects tools at request time
+    /// must not error every turn. The first request (with tools) is
+    /// refused with a 400 tool rejection; the loop retries once
+    /// without tools, shows the text-only notice, and the plain reply
+    /// completes the turn.
+    #[tokio::test]
+    async fn tool_rejection_degrades_to_text_only_with_notice() {
+        use axum::{body::to_bytes, extract::Request, http::header, routing::post, Router};
+        use std::sync::Arc;
+
+        let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let captured = seen.clone();
+        let channel = Channel::<AiChatChunk>::new(move |body| {
+            if let tauri::ipc::InvokeResponseBody::Json(json) = body {
+                captured.lock().unwrap().push(json);
+            }
+            Ok(())
+        });
+        let payloads: Arc<Mutex<Vec<serde_json::Value>>> = Arc::new(Mutex::new(Vec::new()));
+        let captured_payloads = payloads.clone();
+        let router = Router::new().route(
+            "/chat/completions",
+            post(move |request: Request| {
+                let captured_payloads = captured_payloads.clone();
+                async move {
+                    let body = to_bytes(request.into_body(), 64 * 1024).await.unwrap();
+                    let payload: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                    let with_tools = payload.get("tools").is_some();
+                    captured_payloads.lock().unwrap().push(payload);
+                    if with_tools {
+                        (
+                            axum::http::StatusCode::BAD_REQUEST,
+                            [(header::CONTENT_TYPE, "application/json")],
+                            r#"{"error":{"message":"tools is not supported with this model","type":"invalid_request_error"}}"#,
+                        )
+                    } else {
+                        (
+                            axum::http::StatusCode::OK,
+                            [(header::CONTENT_TYPE, "text/event-stream")],
+                            concat!(
+                                "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Plain answer.\"},\"finish_reason\":null}]}\n\n",
+                                "data: [DONE]\n\n"
+                            ),
+                        )
+                    }
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = Endpoint::from_owned(format!("http://{}/", listener.local_addr().unwrap()));
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+        let client = ai_client(false).unwrap();
+        let mut request = chat_request(vec![ChatMessage {
+            role: "user".into(),
+            content: "List the tables in this project.".into(),
+        }])
+        .with_tools(vec![genai::chat::Tool::new("titer_list_tables")]);
+        let mut runner: Option<ChatToolRunner> = None;
+        let mut tool_rounds = 0usize;
+        let options = ChatOptions::default().with_max_tokens(4096);
+        let outcome = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            stream_chat_loop(
+                &client,
+                AiProvider::OpenAi,
+                "gpt-test".into(),
+                AuthData::from_single("test-only"),
+                endpoint,
+                &channel,
+                "test-window",
+                "test-request",
+                &CancellationToken::new(),
+                true,
+                &HashMap::new(),
+                &std::collections::HashSet::new(),
+                &mut request,
+                &mut runner,
+                &mut tool_rounds,
+                &options,
+                &McpState::default(),
+            ),
+        )
+        .await
+        .expect("the loop must finish");
+        server.abort();
+
+        assert!(outcome.is_ok(), "the turn must degrade, not error, got {outcome:?}");
+        let payloads = payloads.lock().unwrap();
+        assert_eq!(payloads.len(), 2, "one rejected attempt, one text-only retry");
+        assert!(payloads[0].get("tools").is_some(), "the first attempt offers tools");
+        assert!(payloads[1].get("tools").is_none(), "the retry must not offer tools");
+        let seen = seen.lock().unwrap().join(" ");
+        assert!(
+            seen.contains("this reply is text-only"),
+            "the degradation notice must be visible, saw: {seen}"
+        );
+        assert!(seen.contains("Plain answer."), "the text-only reply must arrive, saw: {seen}");
     }
 
     fn merge_test_call(id: &str, name: &str, args: serde_json::Value) -> genai::chat::ToolCall {

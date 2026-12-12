@@ -42,7 +42,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
     title: "Titer 2.0.37 — Guided Test Advisor, expanded AI tool calling, CLI exports, and faster startup",
     items: [
       "Guided Test Advisor: open Analysis ▸ Which test should I run?… (or the button in New Analysis) to walk through your study design and launch the recommended test directly on your open table.",
-      "AI chat tools: OpenAI, Google Gemini, DeepSeek, Qwen, Kimi, GLM, and Muse now support in-app tool calling alongside Anthropic and OpenRouter.",
+      "AI chat tools: OpenAI, Google Gemini, DeepSeek, Qwen, Kimi, and GLM now support in-app tool calling alongside Anthropic and OpenRouter.",
       "Headless CLI export: `titer export` now supports `--format csv|tsv|json` and `--all` to export every table in a project to a directory.",
       "Faster startup: AI chat, the integrated terminal, and optional workspace views now load on demand, cutting the initial app bundle size by more than half.",
       "Accessibility and reliability: resolved all keyboard/ARIA accessibility warnings, registered the missing FlowJo base-column IPC handler on desktop builds, and enforced zero-warning ESLint and Rust Clippy gates.",

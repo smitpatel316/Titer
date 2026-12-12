@@ -1565,4 +1565,41 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     ok(!newChat.includes("<TrashIcon"), "New chat must not use the trash icon");
     ok(panel.includes("<TrashIcon"), "the thread delete button keeps the trash icon");
   });
+
+  // Seq 735: the 2.0.37 AI tool claims were inferred from catalog
+  // presence with mock-HTTP tests only. The Gemini model list ignored
+  // pagination (50 models/page, nextPageToken never followed), raw MCP
+  // tool schemas went to Gemini unsanitized (its stricter function
+  // schema rejects keywords like additionalProperties / $schema /
+  // unsupported format values), and a catalog model that rejects tools
+  // errored every turn instead of degrading to text-only. Muse tool
+  // calling (seq 696) landed without a live Ember round-trip proof, so
+  // What's New must not claim it until one exists. The behavior itself
+  // is pinned by the Rust tests in ai_provider.rs / ai_chat_tools.rs /
+  // ai.rs; this pin keeps the wiring and the claim honest.
+  check("seq-735 ai-tools: Gemini pagination + schema sanitization + tool-rejection degradation; no unproven Muse tool claim", () => {
+    const provider = readFileSync("src-tauri/src/ai_provider.rs", "utf8");
+    ok(provider.includes("nextPageToken"), "the Gemini model list must follow nextPageToken until exhausted");
+    ok(provider.includes("pageToken"), "the Gemini model list must send pageToken for later pages");
+    ok(
+      provider.includes("sanitize_schema_for_gemini"),
+      "tool schemas offered to Gemini must pass through the Gemini schema sanitizer",
+    );
+    const tools = readFileSync("src-tauri/src/ai_chat_tools.rs", "utf8");
+    ok(
+      tools.includes("sanitize_schema_for_gemini"),
+      "chat_tools_for_request must sanitize schemas when the provider is Gemini",
+    );
+    const chat = readFileSync("src-tauri/src/ai.rs", "utf8");
+    ok(chat.includes("is_tool_rejection_error"), "the chat loop must recognize a provider tool rejection");
+    ok(
+      chat.includes("this reply is text-only"),
+      "a tool rejection must degrade to a text-only reply with a visible notice, not an error every turn",
+    );
+    const whatsNew = readFileSync("src/lib/whats-new.ts", "utf8");
+    ok(
+      !/Muse[^"]*tool calling/.test(whatsNew),
+      "What's New must not claim Muse tool calling without a live Ember round-trip proof (seq 696/735)",
+    );
+  });
 }

@@ -306,15 +306,83 @@ pub(crate) async fn list_hosted_models(
     endpoint: Endpoint,
     auth: AuthData,
 ) -> Result<Vec<String>, String> {
-    let mut models = client
-        .all_model_names(provider.adapter_kind(), (endpoint, auth))
-        .await
-        .map_err(|err| provider_error_message(&err, "Could not list models. Check your API key, API access, and connection."))?;
+    const FALLBACK: &str =
+        "Could not list models. Check your API key, API access, and connection.";
+    let mut models = if provider == AiProvider::Gemini {
+        // genai's Gemini `all_model_names` reads one page only, and
+        // Gemini pages its catalog (50 by default): a model past page
+        // one never reached the picker (seq 735). List it ourselves,
+        // following `nextPageToken` until exhausted.
+        let api_key = auth.single_key_value().map_err(|_| FALLBACK.to_string())?;
+        let raw = fetch_gemini_models(endpoint.base_url(), &api_key)
+            .await
+            .map_err(|status| status_error_message(status, FALLBACK))?;
+        raw.iter()
+            .filter_map(|model| model.get("name")?.as_str())
+            .map(|name| name.strip_prefix("models/").unwrap_or(name).to_string())
+            .collect()
+    } else {
+        client
+            .all_model_names(provider.adapter_kind(), (endpoint, auth))
+            .await
+            .map_err(|err| provider_error_message(&err, FALLBACK))?
+    };
     models.retain(|name| provider.is_text_model(name));
     models.sort_unstable();
     models.dedup();
     if models.is_empty() {
         return Err("This API account did not return any supported text models.".into());
+    }
+    Ok(models)
+}
+
+/// Every model object on Google Gemini's catalog, across all pages:
+/// `GET {base}models?pageSize=1000`, then `pageToken=<nextPageToken>`
+/// until the catalog stops handing out a token (seq 735 — the list
+/// was read as a single 50-model page, so later models were invisible
+/// to both the picker and the tool-capability check). The page cap
+/// and the repeated-token break keep a misbehaving catalog from
+/// looping forever; what was collected by then is returned. The error
+/// is the HTTP status when the catalog answered with one, `None` for
+/// a transport / parse failure — the body is never surfaced.
+async fn fetch_gemini_models(
+    base_url: &str,
+    api_key: &str,
+) -> Result<Vec<serde_json::Value>, Option<StatusCode>> {
+    const MAX_PAGES: usize = 20;
+    let client = http_client(false).map_err(|_| None)?;
+    let mut models: Vec<serde_json::Value> = Vec::new();
+    let mut page_token: Option<String> = None;
+    for _ in 0..MAX_PAGES {
+        let mut url = format!("{base_url}models?pageSize=1000");
+        if let Some(token) = &page_token {
+            let encoded =
+                percent_encoding::utf8_percent_encode(token, percent_encoding::NON_ALPHANUMERIC);
+            url.push_str(&format!("&pageToken={encoded}"));
+        }
+        let response = client
+            .get(&url)
+            .header("x-goog-api-key", api_key)
+            .send()
+            .await
+            .map_err(|_| None)?;
+        if !response.status().is_success() {
+            return Err(Some(response.status()));
+        }
+        let catalog: serde_json::Value = response.json().await.map_err(|_| None)?;
+        let page = catalog.get("models").and_then(|m| m.as_array()).ok_or(None)?;
+        models.extend(page.iter().cloned());
+        let next = catalog
+            .get("nextPageToken")
+            .and_then(|t| t.as_str())
+            .filter(|t| !t.is_empty())
+            .map(str::to_string);
+        match next {
+            Some(token) if page_token.as_deref() != Some(token.as_str()) => {
+                page_token = Some(token);
+            }
+            _ => break,
+        }
     }
     Ok(models)
 }
@@ -455,22 +523,13 @@ pub(crate) async fn list_openai_tool_models(base_url: &str, api_key: &str) -> Op
 }
 
 /// Which models on Google Gemini's catalog support tool calling, from the
-/// authenticated `GET {base}models` (`x-goog-api-key: <key>`). Requires
+/// authenticated `GET {base}models` (`x-goog-api-key: <key>`), following
+/// `nextPageToken` across every page (seq 735). Requires
 /// `generateContent` when `supportedGenerationMethods` is listed, filters to
 /// text Gemini models, and excludes deprecated `gemini-1.0` variants.
+/// Best-effort like the other catalog checks: any failure is `None`.
 pub(crate) async fn list_gemini_tool_models(base_url: &str, api_key: &str) -> Option<Vec<String>> {
-    let response = http_client(false)
-        .ok()?
-        .get(format!("{base_url}models"))
-        .header("x-goog-api-key", api_key)
-        .send()
-        .await
-        .ok()?;
-    if !response.status().is_success() {
-        return None;
-    }
-    let catalog: serde_json::Value = response.json().await.ok()?;
-    let models = catalog.get("models")?.as_array()?;
+    let models = fetch_gemini_models(base_url, api_key).await.ok()?;
     let mut tools: Vec<String> = models
         .iter()
         .filter(|model| {
@@ -520,7 +579,11 @@ pub(crate) async fn list_hosted_tool_models(
 /// Translate the status code into a safe message. Provider bodies and
 /// headers may echo request data and never reach the renderer or logs.
 pub(crate) fn provider_error_message(error: &genai::Error, fallback: &str) -> String {
-    match error.status() {
+    status_error_message(error.status(), fallback)
+}
+
+fn status_error_message(status: Option<StatusCode>, fallback: &str) -> String {
+    match status {
         Some(StatusCode::UNAUTHORIZED) => "The provider rejected the API key (401 Unauthorized). Check the key and reconnect.",
         Some(StatusCode::FORBIDDEN) => "The provider refused the request. Check the key's access.",
         Some(StatusCode::PAYMENT_REQUIRED) => "The provider needs billing or credits for this request.",
@@ -528,6 +591,127 @@ pub(crate) fn provider_error_message(error: &genai::Error, fallback: &str) -> St
         Some(StatusCode::NOT_FOUND) => "The provider could not find the model or endpoint. Check the connection settings.",
         _ => fallback,
     }.into()
+}
+
+/// A tool input schema in the subset Gemini's function declarations
+/// accept (seq 735). The MCP schemas are schemars output — full JSON
+/// Schema — and Gemini's stricter function schema rejects keywords it
+/// does not know (`additionalProperties`, `$schema`, …) and `format`
+/// values outside its own list (`uint32`, `uuid`, …), which errored
+/// every chat turn that offered tools. Strip the rejected keywords,
+/// keep only Gemini's `format` values, and collapse the schemars
+/// nullable-type pair (`["integer", "null"]`) to the plain type — an
+/// optional argument stays omittable via `required`. Literal values
+/// (`default`, `const`, `enum`, `examples`) are data, not schema, and
+/// pass through untouched. Other providers keep the raw schema.
+pub(crate) fn sanitize_schema_for_gemini(schema: &serde_json::Value) -> serde_json::Value {
+    const STRIPPED_KEYS: [&str; 5] = [
+        "$schema",
+        "$id",
+        "$comment",
+        "additionalProperties",
+        "unevaluatedProperties",
+    ];
+    const LITERAL_KEYS: [&str; 4] = ["default", "const", "enum", "examples"];
+    const GEMINI_FORMATS: [&str; 8] = [
+        "int32", "int64", "float", "double", "date", "date-time", "byte", "duration",
+    ];
+    match schema {
+        serde_json::Value::Object(map) => {
+            let mut out = serde_json::Map::with_capacity(map.len());
+            for (key, value) in map {
+                if STRIPPED_KEYS.contains(&key.as_str()) {
+                    continue;
+                }
+                if key == "format" {
+                    if value.as_str().is_some_and(|f| GEMINI_FORMATS.contains(&f)) {
+                        out.insert(key.clone(), value.clone());
+                    }
+                    continue;
+                }
+                // Draft-4 boolean exclusive bounds: Gemini expects a
+                // number, so a boolean one is dropped, not sent.
+                if (key == "exclusiveMinimum" || key == "exclusiveMaximum") && value.is_boolean() {
+                    continue;
+                }
+                if key == "type" {
+                    if let Some(types) = value.as_array() {
+                        let non_null: Vec<&serde_json::Value> =
+                            types.iter().filter(|t| t.as_str() != Some("null")).collect();
+                        if types.len() == 2 && non_null.len() == 1 {
+                            out.insert(key.clone(), non_null[0].clone());
+                            continue;
+                        }
+                    }
+                }
+                if LITERAL_KEYS.contains(&key.as_str()) {
+                    out.insert(key.clone(), value.clone());
+                } else {
+                    out.insert(key.clone(), sanitize_schema_for_gemini(value));
+                }
+            }
+            serde_json::Value::Object(out)
+        }
+        serde_json::Value::Array(items) => {
+            serde_json::Value::Array(items.iter().map(sanitize_schema_for_gemini).collect())
+        }
+        other => other.clone(),
+    }
+}
+
+/// Whether a provider failure is the model rejecting tool calling
+/// itself (seq 735): catalog presence inferred tool support, but the
+/// model refuses the tools at request time — "tools is not supported
+/// with this model", Gemini's `INVALID_ARGUMENT` on the function
+/// declarations, and their kin. The chat loop degrades such a turn to
+/// text-only instead of erroring every turn. Classification only: the
+/// provider body is read here to decide, and never surfaced or logged
+/// (the surfaced text still comes from `provider_error_message`).
+pub(crate) fn is_tool_rejection_error(error: &genai::Error) -> bool {
+    let text = match error {
+        genai::Error::ChatResponse { body, .. } => body.to_string(),
+        genai::Error::ChatResponseGeneration { cause, response_body, .. } => {
+            format!("{cause} {response_body}")
+        }
+        genai::Error::WebStream { cause, .. } => cause.clone(),
+        genai::Error::HttpError { body, .. } => body.clone(),
+        genai::Error::WebModelCall { webc_error, .. }
+        | genai::Error::WebAdapterCall { webc_error, .. } => match webc_error {
+            genai::webc::Error::ResponseFailedStatus { body, .. } => body.clone(),
+            genai::webc::Error::ResponseFailedNotJson { body, .. } => body.clone(),
+            genai::webc::Error::ResponseFailedInvalidJson { body, cause } => {
+                format!("{cause} {body}")
+            }
+            other => other.to_string(),
+        },
+        other => other.to_string(),
+    }
+    .to_lowercase();
+    let mentions_tools = [
+        "tool",
+        "function_call",
+        "function calling",
+        "functiondeclaration",
+        "function_declaration",
+        "function declaration",
+    ]
+    .iter()
+    .any(|needle| text.contains(needle));
+    if !mentions_tools {
+        return false;
+    }
+    matches!(error.status(), Some(StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY))
+        || [
+            "not support",
+            "unsupported",
+            "not enabled",
+            "not available for this model",
+            "invalid argument",
+            "invalid_argument",
+            "unknown name",
+        ]
+        .iter()
+        .any(|phrase| text.contains(phrase))
 }
 
 /// The most the provider's own error says about a failed reply, in a
@@ -1416,6 +1600,174 @@ mod tests {
         assert_eq!(list_gemini_tool_models(&base, "test-only").await, None);
         server.abort();
         assert_eq!(list_gemini_tool_models("http://127.0.0.1:1/", "test-only").await, None);
+    }
+
+    /// Seq 735: Gemini pages its catalog (50 by default) and the list
+    /// was read as one page — models past page one were invisible to
+    /// the picker and never offered tools. Both listings now follow
+    /// `nextPageToken` until exhausted, with the opaque token
+    /// percent-encoded into `pageToken`.
+    #[tokio::test]
+    async fn gemini_model_lists_follow_next_page_token() {
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+        let requests = Arc::new(AtomicUsize::new(0));
+        let counted = requests.clone();
+        let router = Router::new().route(
+            "/models",
+            get(move |request: Request| {
+                let counted = counted.clone();
+                async move {
+                    assert_eq!(request.headers()["x-goog-api-key"], "test-only");
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    let query = request.uri().query().unwrap_or_default().to_string();
+                    let catalog = if query.contains("pageToken=") {
+                        // The token is opaque and may carry reserved
+                        // characters; it must arrive percent-encoded.
+                        assert!(
+                            query.contains("pageToken=tok%2F2%2B%3D"),
+                            "pageToken must be percent-encoded, got query: {query}"
+                        );
+                        r#"{"models":[
+                            {"name":"models/gemini-2.5-flash","supportedGenerationMethods":["generateContent"]},
+                            {"name":"models/gemini-embedding-001","supportedGenerationMethods":["embedContent"]}
+                        ]}"#
+                    } else {
+                        r#"{"models":[
+                            {"name":"models/gemini-2.5-pro","supportedGenerationMethods":["generateContent"]}
+                        ],"nextPageToken":"tok/2+="}"#
+                    };
+                    ([(header::CONTENT_TYPE, "application/json")], catalog)
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+        // The tool-capability list sees page two's model.
+        let tools = list_gemini_tool_models(&base, "test-only").await.expect("catalog reads");
+        assert_eq!(tools, ["gemini-2.5-flash", "gemini-2.5-pro"]);
+        assert_eq!(requests.load(Ordering::SeqCst), 2, "both pages must be fetched");
+
+        // The connect-time model list paginates the same way (genai's
+        // own Gemini listing reads one page only).
+        let client = ai_client(false).unwrap();
+        let models = list_hosted_models(
+            &client,
+            AiProvider::Gemini,
+            Endpoint::from_owned(base.clone()),
+            AuthData::from_single("test-only"),
+        )
+        .await
+        .expect("catalog reads");
+        assert_eq!(models, ["gemini-2.5-flash", "gemini-2.5-pro"]);
+        assert_eq!(requests.load(Ordering::SeqCst), 4, "the hosted list must fetch both pages too");
+        server.abort();
+    }
+
+    /// Seq 735: a representative schemars MCP tool schema — `$schema`,
+    /// `additionalProperties`, unsupported `format` values, a nullable
+    /// type pair — sanitizes to the subset Gemini's function
+    /// declarations accept, while supported keywords and literal
+    /// values survive untouched.
+    #[test]
+    fn gemini_schema_sanitizer_strips_rejected_keywords() {
+        let raw = serde_json::json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "ReadTableSummaryArgs",
+            "type": "object",
+            "properties": {
+                "table_id": { "type": "string", "format": "uuid" },
+                "max_rows": { "type": ["integer", "null"], "format": "uint32", "minimum": 0 },
+                "threshold": { "type": "number", "format": "double" },
+                "since": { "type": "string", "format": "date-time" },
+                "options": {
+                    "type": "object",
+                    "additionalProperties": { "type": "string" },
+                    "properties": { "mode": { "type": "string", "enum": ["a", "b"], "default": "a" } }
+                },
+                "tags": { "type": "array", "items": { "type": "string", "format": "uri" } }
+            },
+            "required": ["table_id"],
+            "additionalProperties": false
+        });
+        let clean = sanitize_schema_for_gemini(&raw);
+        assert_eq!(
+            clean,
+            serde_json::json!({
+                "title": "ReadTableSummaryArgs",
+                "type": "object",
+                "properties": {
+                    "table_id": { "type": "string" },
+                    "max_rows": { "type": "integer", "minimum": 0 },
+                    "threshold": { "type": "number", "format": "double" },
+                    "since": { "type": "string", "format": "date-time" },
+                    "options": {
+                        "type": "object",
+                        "properties": { "mode": { "type": "string", "enum": ["a", "b"], "default": "a" } }
+                    },
+                    "tags": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["table_id"]
+            })
+        );
+        // Literal data is not schema: a default that happens to carry
+        // a stripped keyword as data passes through untouched.
+        let literal = serde_json::json!({
+            "type": "object",
+            "properties": { "filter": { "type": "object", "default": { "additionalProperties": false } } }
+        });
+        assert_eq!(sanitize_schema_for_gemini(&literal), literal);
+    }
+
+    /// Seq 735: the tool-rejection classifier behind the text-only
+    /// degradation — provider refusals of tool calling itself match;
+    /// auth, rate-limit, and unrelated failures do not.
+    #[test]
+    fn tool_rejection_classifier_matches_only_tool_refusals() {
+        let model = ModelIden::new(AdapterKind::OpenAI, "acme-chat");
+        let rejection = |status: StatusCode, body: &str| genai::Error::WebModelCall {
+            model_iden: model.clone(),
+            webc_error: genai::webc::Error::ResponseFailedStatus {
+                status,
+                body: body.to_string(),
+                headers: Box::default(),
+            },
+        };
+        // OpenAI-compatible refusal.
+        assert!(is_tool_rejection_error(&rejection(
+            StatusCode::BAD_REQUEST,
+            r#"{"error":{"message":"tools is not supported with this model"}}"#,
+        )));
+        // Gemini's invalid-argument on the function declarations.
+        assert!(is_tool_rejection_error(&rejection(
+            StatusCode::BAD_REQUEST,
+            r#"{"error":{"code":400,"message":"Invalid JSON payload received. Unknown name \"additionalProperties\" at 'tools[0].function_declarations[0].parameters': Cannot find field.","status":"INVALID_ARGUMENT"}}"#,
+        )));
+        // A refusal with no HTTP status still matches on its wording.
+        let streamed = genai::Error::ChatResponse {
+            model_iden: model.clone(),
+            body: serde_json::json!({ "message": "Function calling is not enabled for this model" }),
+        };
+        assert!(is_tool_rejection_error(&streamed));
+        // Auth and rate-limit failures are not tool rejections, even
+        // when the body mentions tools.
+        assert!(!is_tool_rejection_error(&rejection(
+            StatusCode::UNAUTHORIZED,
+            r#"{"error":{"message":"invalid api key for tool access"}}"#,
+        )));
+        assert!(!is_tool_rejection_error(&rejection(
+            StatusCode::TOO_MANY_REQUESTS,
+            r#"{"error":{"message":"rate limit exceeded for tool requests"}}"#,
+        )));
+        // An unrelated bad request does not degrade the turn.
+        assert!(!is_tool_rejection_error(&rejection(
+            StatusCode::BAD_REQUEST,
+            r#"{"error":{"message":"context length exceeded"}}"#,
+        )));
     }
 
     #[tokio::test]
