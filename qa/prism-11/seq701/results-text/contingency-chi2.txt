@@ -1,0 +1,35 @@
+			
+"Table Analyzed"	"Data 1"		
+			
+"P value and statistical significance"			
+"  Test"	Chi-square		
+"  Chi-square, df"	"4.456, 1"		
+"  z"	2.111		
+"  P value"	0.0348		
+"  P value summary"	*		
+"  One- or two-sided"	Two-sided		
+"  Statistically significant (P < 0.05)?"	Yes		
+			
+"Effect size"	Value	"95% CI"	
+"  Odds ratio"	0.4019	"0.1780 to 0.9153"	
+"  Reciprocal of odds ratio"	2.488	"1.093 to 5.618"	
+			
+"Methods used to compute CIs"			
+"  Odds ratio"	Baptista-Pike		
+			
+"Data analyzed"	Event	NoEvent	Total
+"  Control"	12	38	50
+"  Treated"	22	28	50
+"  Total"	34	66	100
+			
+"Percentage of row total"	Event	NoEvent	
+"  Control"	24.00%	76.00%	
+"  Treated"	44.00%	56.00%	
+			
+"Percentage of column total"	Event	NoEvent	
+"  Control"	35.29%	57.58%	
+"  Treated"	64.71%	42.42%	
+			
+"Percentage of grand total"	Event	NoEvent	
+"  Control"	12.00%	38.00%	
+"  Treated"	22.00%	28.00%	

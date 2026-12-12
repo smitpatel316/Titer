@@ -1,0 +1,30 @@
+		
+"Table Analyzed"	"Data 1"	
+		
+"Logrank (Mantel-Cox) test"		
+"     Chi square"	3.338	
+"     df"	1	
+"     P value"	0.0677	
+"     P value summary"	ns	
+"     Are the survival curves sig different?"	No	
+		
+"Gehan-Breslow-Wilcoxon test"		
+"     Chi square"	2.604	
+"     df"	1	
+"     P value"	0.1066	
+"     P value summary"	ns	
+"     Are the survival curves sig different?"	No	
+		
+"Median survival"		
+Control	6.0000	
+Treated	10.0000	
+"     Ratio (and its reciprocal)"	0.6000	1.667
+"     95% CI of ratio"	"0.1935 to 1.860"	"0.5375 to 5.168"
+		
+"Hazard Ratio (Mantel-Haenszel)"	A/B	B/A
+"     Ratio (and its reciprocal)"	3.682	0.2716
+"     95% CI of ratio"	"0.9094 to 14.90"	"0.06710 to 1.100"
+		
+"Hazard Ratio (logrank)"	A/B	B/A
+"     Ratio (and its reciprocal)"	2.489	0.4017
+"     95% CI of ratio"	"0.7122 to 8.699"	"0.1149 to 1.404"

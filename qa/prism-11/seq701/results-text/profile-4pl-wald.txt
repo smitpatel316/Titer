@@ -1,0 +1,31 @@
+	Response
+"log(agonist) vs. response -- Variable slope (four parameters)"	
+"Best-fit values"	
+"     Bottom"	3.982
+"     Top"	99.16
+"     LogEC50"	-0.6440
+"     HillSlope"	0.8859
+"     EC50"	0.2270
+"     Span"	95.18
+"Std. Error"	
+"     Bottom"	0.08145
+"     Top"	0.4638
+"     LogEC50"	0.005486
+"     HillSlope"	0.006230
+"     Span"	0.5141
+"95% CI (asymptotic)"	
+"     Bottom"	"3.723 to 4.242"
+"     Top"	"97.69 to 100.6"
+"     LogEC50"	"-0.6614 to -0.6265"
+"     HillSlope"	"0.8661 to 0.9057"
+"     EC50"	"0.2181 to 0.2363"
+"     Span"	"93.54 to 96.81"
+"Goodness of Fit"	
+"     Degrees of Freedom"	3
+"     R squared"	1.000
+"     Sum of Squares"	0.02221
+"     Sy.x"	0.08604
+	
+"Number of points"	
+"     # of X values"	7
+"     # Y values analyzed"	7

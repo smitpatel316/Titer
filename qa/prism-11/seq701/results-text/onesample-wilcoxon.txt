@@ -1,0 +1,16 @@
+	Sample
+"Theoretical median"	10.00
+"Actual median"	10.30
+"Number of values"	8
+	
+"Wilcoxon Signed Rank Test"	
+"  Sum of signed ranks (W)"	26.00
+"  Sum of positive ranks"	31.00
+"  Sum of negative ranks"	-5.000
+"  P value (two tailed)"	0.0859
+"  Exact or estimate?"	Exact
+"  P value summary"	ns
+"  Significant (alpha=0.05)?"	No
+	
+"How big is the discrepancy?"	
+"  Discrepancy"	0.3000
