@@ -32,7 +32,7 @@
 //! The same note is in the config's `afterHelp`, so it shows in the
 //! help text itself.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::AppHandle;
@@ -330,6 +330,226 @@ fn read_project_file(path: &str) -> Result<(Vec<u8>, serde_json::Value), String>
         ));
     }
     Ok((bytes, value))
+}
+
+/// A minimal JSON text scanner, just enough to walk the envelope →
+/// `project` → `nodes` objects in the raw file text. It exists because
+/// serde_json collapses duplicate object keys (last wins) before any
+/// parsed value can show them. Input here has already parsed as valid
+/// JSON in `read_project_file`, so every `None` below is "not the shape
+/// we look for", never a syntax verdict — callers treat it as no
+/// finding rather than inventing an error.
+struct JsonScanner {
+    chars: Vec<char>,
+    pos: usize,
+}
+
+impl JsonScanner {
+    fn new(text: &str) -> Self {
+        Self { chars: text.chars().collect(), pos: 0 }
+    }
+
+    fn skip_ws(&mut self) {
+        while self.chars.get(self.pos).is_some_and(|c| c.is_whitespace()) {
+            self.pos += 1;
+        }
+    }
+
+    fn peek(&mut self) -> Option<char> {
+        self.skip_ws();
+        self.chars.get(self.pos).copied()
+    }
+
+    fn expect(&mut self, wanted: char) -> Option<()> {
+        if self.peek()? == wanted {
+            self.pos += 1;
+            Some(())
+        } else {
+            None
+        }
+    }
+
+    /// Parses a JSON string at the cursor, decoding escapes (including
+    /// `\uXXXX` surrogate pairs) so `"t1"` and `"t\u0031"` compare
+    /// equal, exactly as serde's key collapse sees them.
+    fn parse_string(&mut self) -> Option<String> {
+        self.expect('"')?;
+        let mut out = String::new();
+        loop {
+            let c = *self.chars.get(self.pos)?;
+            self.pos += 1;
+            match c {
+                '"' => return Some(out),
+                '\\' => {
+                    let esc = *self.chars.get(self.pos)?;
+                    self.pos += 1;
+                    match esc {
+                        '"' => out.push('"'),
+                        '\\' => out.push('\\'),
+                        '/' => out.push('/'),
+                        'b' => out.push('\u{0008}'),
+                        'f' => out.push('\u{000c}'),
+                        'n' => out.push('\n'),
+                        'r' => out.push('\r'),
+                        't' => out.push('\t'),
+                        'u' => {
+                            let unit = self.parse_hex4()?;
+                            if (0xD800..0xDC00).contains(&unit) {
+                                // High surrogate: a `\uXXXX` low half follows.
+                                if self.chars.get(self.pos) == Some(&'\\')
+                                    && self.chars.get(self.pos + 1) == Some(&'u')
+                                {
+                                    self.pos += 2;
+                                    let low = self.parse_hex4()?;
+                                    let combined =
+                                        0x10000 + ((unit - 0xD800) << 10) + low.wrapping_sub(0xDC00);
+                                    out.push(char::from_u32(combined)?);
+                                } else {
+                                    return None;
+                                }
+                            } else {
+                                out.push(char::from_u32(unit)?);
+                            }
+                        }
+                        _ => return None,
+                    }
+                }
+                other => out.push(other),
+            }
+        }
+    }
+
+    fn parse_hex4(&mut self) -> Option<u32> {
+        let mut value = 0u32;
+        for _ in 0..4 {
+            value = value * 16 + self.chars.get(self.pos)?.to_digit(16)?;
+            self.pos += 1;
+        }
+        Some(value)
+    }
+
+    /// Skips one JSON value of any shape (nested objects/arrays and
+    /// strings holding braces or quotes included).
+    fn skip_value(&mut self) -> Option<()> {
+        match self.peek()? {
+            '"' => {
+                self.parse_string()?;
+            }
+            '{' => {
+                self.pos += 1;
+                if self.expect('}').is_some() {
+                    return Some(());
+                }
+                loop {
+                    self.parse_string()?;
+                    self.expect(':')?;
+                    self.skip_value()?;
+                    if self.expect(',').is_none() {
+                        return self.expect('}');
+                    }
+                }
+            }
+            '[' => {
+                self.pos += 1;
+                if self.expect(']').is_some() {
+                    return Some(());
+                }
+                loop {
+                    self.skip_value()?;
+                    if self.expect(',').is_none() {
+                        return self.expect(']');
+                    }
+                }
+            }
+            _ => {
+                // Number / true / false / null: runs to the next delimiter.
+                while self
+                    .chars
+                    .get(self.pos)
+                    .is_some_and(|c| !matches!(c, ',' | '}' | ']' | ' ' | '\t' | '\n' | '\r'))
+                {
+                    self.pos += 1;
+                }
+            }
+        }
+        Some(())
+    }
+
+    /// In the object at the cursor, the cursor position of `wanted`'s
+    /// value — the LAST occurrence, matching serde's last-wins collapse
+    /// of a duplicated `project` / `nodes` key itself.
+    fn object_value_pos(&mut self, wanted: &str) -> Option<usize> {
+        self.expect('{')?;
+        let mut found = None;
+        if self.expect('}').is_some() {
+            return None;
+        }
+        loop {
+            let key = self.parse_string()?;
+            self.expect(':')?;
+            self.skip_ws();
+            if key == wanted {
+                found = Some(self.pos);
+            }
+            self.skip_value()?;
+            if self.expect(',').is_none() {
+                self.expect('}')?;
+                return found;
+            }
+        }
+    }
+
+    /// The top-level keys of the object at the cursor, in file order,
+    /// duplicates included.
+    fn object_keys(&mut self) -> Option<Vec<String>> {
+        self.expect('{')?;
+        let mut keys = Vec::new();
+        if self.expect('}').is_some() {
+            return Some(keys);
+        }
+        loop {
+            keys.push(self.parse_string()?);
+            self.expect(':')?;
+            self.skip_value()?;
+            if self.expect(',').is_none() {
+                self.expect('}')?;
+                return Some(keys);
+            }
+        }
+    }
+}
+
+/// Duplicate node ids in the raw text of `project.nodes`, if any: the
+/// first id that appears twice. The app's reader rescues a duplicate
+/// by renaming it (`t1__2`, project-file.ts `rescueDuplicateNodeIds`),
+/// but a parsed `serde_json::Value` has already collapsed it
+/// last-wins, so diff/validate/inspect would silently undercount —
+/// they refuse instead, naming the id. Deliberately NOT in
+/// `read_project_file`: `convert` is a byte-for-byte copy (the rescue
+/// path into the app must not regress) and `export` keeps reading the
+/// surviving node, so only the counting/reporting verbs check.
+fn duplicate_node_id(bytes: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut scanner = JsonScanner::new(text);
+    let project_pos = scanner.object_value_pos("project")?;
+    scanner.pos = project_pos;
+    let nodes_pos = scanner.object_value_pos("nodes")?;
+    scanner.pos = nodes_pos;
+    let keys = scanner.object_keys()?;
+    let mut seen: HashSet<&str> = HashSet::new();
+    keys.iter().find(|key| !seen.insert(key.as_str())).cloned()
+}
+
+fn check_duplicate_node_ids(path: &str, bytes: &[u8]) -> Result<(), String> {
+    match duplicate_node_id(bytes) {
+        Some(id) => Err(format!(
+            "\"{path}\" is invalid: duplicate node id \"{id}\" in project.nodes — \
+             the later entry hides the earlier one. Open the file in Titer and \
+             re-save it (the app renames the duplicate), then try again."
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Converts a Titer project file to another Titer project file (`.hlx`
@@ -638,7 +858,8 @@ pub fn export_all_project_tables(
 /// structured JSON or human-readable lines.
 pub fn inspect_project_file(path: &str, as_json: bool) -> Result<String, String> {
     let _ = check_project_extension(path, "inspect")?;
-    let (_, value) = read_project_file(path)?;
+    let (bytes, value) = read_project_file(path)?;
+    check_duplicate_node_ids(path, &bytes)?;
     let project = value
         .get("project")
         .and_then(|p| p.as_object())
@@ -849,7 +1070,8 @@ fn project_and_nodes<'a>(
 /// references, and table `data` array structure.
 pub fn validate_project_file(path: &str) -> Result<serde_json::Value, String> {
     let _ = check_project_extension(path, "validate")?;
-    let (_, value) = read_project_file(path)?;
+    let (bytes, value) = read_project_file(path)?;
+    check_duplicate_node_ids(path, &bytes)?;
     let (project, nodes) = project_and_nodes(path, &value)?;
 
     if let Some(root_order) = project.get("rootOrder") {
@@ -1109,17 +1331,23 @@ fn floating_note_count(node: &serde_json::Value) -> usize {
 }
 
 fn count_changed_table_cells(left: &serde_json::Value, right: &serde_json::Value) -> usize {
-    let l_cols = table_columns(left);
-    let r_cols = table_columns(right);
+    // Header width caps the count (cells past it were never counted);
+    // each row pair only scans as far as the longer row actually
+    // reaches, so a wide header over short rows stays linear in the
+    // cells present instead of header × rows.
+    let header_width = table_columns(left).len().max(table_columns(right).len());
     let l_rows = table_rows(left);
     let r_rows = table_rows(right);
     let max_rows = l_rows.len().max(r_rows.len());
-    let max_cols = l_cols.len().max(r_cols.len());
     let mut changed = 0usize;
     for r in 0..max_rows {
         let lr = l_rows.get(r).and_then(|v| v.as_array());
         let rr = r_rows.get(r).and_then(|v| v.as_array());
-        for c in 0..max_cols {
+        let width = lr
+            .map_or(0, Vec::len)
+            .max(rr.map_or(0, Vec::len))
+            .min(header_width);
+        for c in 0..width {
             let lv = lr.and_then(|row| row.get(c)).unwrap_or(&serde_json::Value::Null);
             let rv = rr.and_then(|row| row.get(c)).unwrap_or(&serde_json::Value::Null);
             if lv != rv {
@@ -1156,10 +1384,12 @@ fn changed_keys(
 /// `cachedResult`, graph `drawingObjects`, a sample node's anything —
 /// can no longer diff as identical. Project-level content outside
 /// `nodes` (rootOrder, childOrder, scripts, savedLayouts, …) and the
-/// envelope `template` block compare the same way. Envelope noise is
-/// not content: `app` / `schemaVersion` are format identity (the
-/// reader already gates `app`) and `savedAt` changes on every save,
-/// so a re-save of the same project stays identical.
+/// envelope outside `project` compare the same way: the `template`
+/// block and any unknown top-level key, which the app reader
+/// preserves verbatim (`fileUnknowns`, project-file.ts), are content.
+/// Envelope noise is not: `app` / `schemaVersion` are format identity
+/// (the reader already gates `app`) and `savedAt` changes on every
+/// save, so a re-save of the same project stays identical.
 ///
 /// Malformed structure is an error, not an empty project (seq 743):
 /// missing/non-object `nodes` or a non-object node fails with the
@@ -1171,8 +1401,10 @@ pub fn diff_project_files(
 ) -> Result<(bool, String), String> {
     let _ = check_project_extension(left_path, "diff")?;
     let _ = check_project_extension(right_path, "diff")?;
-    let (_, left_val) = read_project_file(left_path)?;
-    let (_, right_val) = read_project_file(right_path)?;
+    let (left_bytes, left_val) = read_project_file(left_path)?;
+    let (right_bytes, right_val) = read_project_file(right_path)?;
+    check_duplicate_node_ids(left_path, &left_bytes)?;
+    check_duplicate_node_ids(right_path, &right_bytes)?;
 
     let (left_project, left_nodes) = project_and_nodes(left_path, &left_val)?;
     let (right_project, right_nodes) = project_and_nodes(right_path, &right_val)?;
@@ -1188,10 +1420,18 @@ pub fn diff_project_files(
         .into_iter()
         .filter(|key| key != "nodes")
         .collect();
-    if left_val.get("template") != right_val.get("template") {
-        project_changed_keys.push("template".to_string());
-        project_changed_keys.sort_unstable();
+    // Envelope content: everything outside `project` except the
+    // format-identity / per-save noise keys. `template` and unknown
+    // preserved keys land here naturally.
+    if let (Some(left_env), Some(right_env)) = (left_val.as_object(), right_val.as_object()) {
+        project_changed_keys.extend(
+            changed_keys(left_env, right_env)
+                .into_iter()
+                .filter(|key| !matches!(key.as_str(), "app" | "schemaVersion" | "savedAt" | "project")),
+        );
     }
+    project_changed_keys.sort_unstable();
+    project_changed_keys.dedup();
 
     let mut all_ids: Vec<&str> = left_nodes
         .keys()
@@ -1227,25 +1467,37 @@ pub fn diff_project_files(
                 let l_name = node_string_field(ln, "name");
                 let r_name = node_string_field(rn, "name");
                 let mut detail = serde_json::Map::new();
+                // Top-level keys an enumerated change below already
+                // names in text, so the changed-keys backstop only
+                // appends the ones it would otherwise hide.
+                let mut covered_keys: Vec<&str> = Vec::new();
 
                 if l_name != r_name {
+                    covered_keys.push("name");
                     changes.push(format!("name \"{l_name}\" -> \"{r_name}\""));
                     detail.insert("name".into(), serde_json::json!({ "left": l_name, "right": r_name }));
                 }
                 if l_type != r_type {
+                    covered_keys.push("type");
                     changes.push(format!("type {l_type} -> {r_type}"));
                     detail.insert("type".into(), serde_json::json!({ "left": l_type, "right": r_type }));
                 }
                 let l_frozen = ln.get("frozen").and_then(|v| v.as_bool()).unwrap_or(false);
                 let r_frozen = rn.get("frozen").and_then(|v| v.as_bool()).unwrap_or(false);
                 if l_frozen != r_frozen {
+                    covered_keys.push("frozen");
                     changes.push(format!("frozen {l_frozen} -> {r_frozen}"));
                     detail.insert("frozen".into(), serde_json::json!({ "left": l_frozen, "right": r_frozen }));
                 }
                 let l_notes = floating_note_count(ln);
                 let r_notes = floating_note_count(rn);
                 if ln.get("floatingNotes") != rn.get("floatingNotes") {
-                    changes.push(format!("floatingNotes {l_notes} -> {r_notes}"));
+                    covered_keys.push("floatingNotes");
+                    if l_notes == r_notes {
+                        changes.push(format!("floatingNotes modified ({l_notes})"));
+                    } else {
+                        changes.push(format!("floatingNotes {l_notes} -> {r_notes}"));
+                    }
                     detail.insert("floatingNotes".into(), serde_json::json!({ "left": l_notes, "right": r_notes }));
                 }
 
@@ -1253,18 +1505,49 @@ pub fn diff_project_files(
                     let l_tt = node_string_field(ln, "tableType");
                     let r_tt = node_string_field(rn, "tableType");
                     if l_tt != r_tt {
+                        covered_keys.push("tableType");
                         changes.push(format!("tableType {l_tt} -> {r_tt}"));
                         detail.insert("tableType".into(), serde_json::json!({ "left": l_tt, "right": r_tt }));
                     }
                     let l_cols = table_columns(ln);
                     let r_cols = table_columns(rn);
                     if l_cols != r_cols {
-                        let l_set: HashSet<&str> = l_cols.iter().map(String::as_str).collect();
-                        let r_set: HashSet<&str> = r_cols.iter().map(String::as_str).collect();
-                        let cols_added: Vec<&str> = r_cols.iter().map(String::as_str).filter(|c| !l_set.contains(c)).collect();
-                        let cols_removed: Vec<&str> = l_cols.iter().map(String::as_str).filter(|c| !r_set.contains(c)).collect();
-                        let reordered = cols_added.is_empty() && cols_removed.is_empty();
-                        changes.push(format!("columns ({} -> {})", l_cols.len(), r_cols.len()));
+                        covered_keys.push("data");
+                        // Multiset diff: duplicate column names count
+                        // per occurrence, so adding a second "Y" is an
+                        // addition, not a reorder of an unchanged set.
+                        let mut unmatched_left: HashMap<&str, usize> = HashMap::new();
+                        for c in &l_cols {
+                            *unmatched_left.entry(c.as_str()).or_default() += 1;
+                        }
+                        let mut cols_added: Vec<&str> = Vec::new();
+                        for c in &r_cols {
+                            match unmatched_left.get_mut(c.as_str()) {
+                                Some(count) if *count > 0 => *count -= 1,
+                                _ => cols_added.push(c.as_str()),
+                            }
+                        }
+                        let mut unmatched_right: HashMap<&str, usize> = HashMap::new();
+                        for c in &r_cols {
+                            *unmatched_right.entry(c.as_str()).or_default() += 1;
+                        }
+                        let mut cols_removed: Vec<&str> = Vec::new();
+                        for c in &l_cols {
+                            match unmatched_right.get_mut(c.as_str()) {
+                                Some(count) if *count > 0 => *count -= 1,
+                                _ => cols_removed.push(c.as_str()),
+                            }
+                        }
+                        let reordered = l_cols.len() == r_cols.len()
+                            && cols_added.is_empty()
+                            && cols_removed.is_empty();
+                        if reordered {
+                            changes.push(format!("columns reordered ({})", l_cols.len()));
+                        } else if l_cols.len() == r_cols.len() {
+                            changes.push(format!("columns modified ({})", l_cols.len()));
+                        } else {
+                            changes.push(format!("columns ({} -> {})", l_cols.len(), r_cols.len()));
+                        }
                         detail.insert(
                             "columns".into(),
                             serde_json::json!({
@@ -1277,11 +1560,13 @@ pub fn diff_project_files(
                     let l_rc = table_rows(ln).len();
                     let r_rc = table_rows(rn).len();
                     if l_rc != r_rc {
+                        covered_keys.push("data");
                         changes.push(format!("rows {l_rc} -> {r_rc}"));
                         detail.insert("rowCount".into(), serde_json::json!({ "left": l_rc, "right": r_rc }));
                     }
                     let changed_cells = count_changed_table_cells(ln, rn);
                     if changed_cells > 0 {
+                        covered_keys.push("data");
                         changes.push(format!("{changed_cells} changed cell(s)"));
                         detail.insert("changedCells".into(), serde_json::json!(changed_cells));
                     }
@@ -1289,14 +1574,17 @@ pub fn diff_project_files(
                     let l_at = node_string_field(ln, "analysisType");
                     let r_at = node_string_field(rn, "analysisType");
                     if l_at != r_at {
+                        covered_keys.push("analysisType");
                         changes.push(format!("analysisType {l_at} -> {r_at}"));
                         detail.insert("analysisType".into(), serde_json::json!({ "left": l_at, "right": r_at }));
                     }
                     if ln.get("parentId") != rn.get("parentId") {
+                        covered_keys.push("parentId");
                         changes.push("source table changed".into());
                         detail.insert("sourceChanged".into(), serde_json::json!(true));
                     }
                     if ln.get("analysisParams") != rn.get("analysisParams") {
+                        covered_keys.push("analysisParams");
                         changes.push("params modified".into());
                         detail.insert("paramsChanged".into(), serde_json::json!(true));
                     }
@@ -1304,14 +1592,17 @@ pub fn diff_project_files(
                     let l_gt = node_string_field(ln, "graphType");
                     let r_gt = node_string_field(rn, "graphType");
                     if l_gt != r_gt {
+                        covered_keys.push("graphType");
                         changes.push(format!("graphType {l_gt} -> {r_gt}"));
                         detail.insert("graphType".into(), serde_json::json!({ "left": l_gt, "right": r_gt }));
                     }
                     if ln.get("parentId") != rn.get("parentId") {
+                        covered_keys.push("parentId");
                         changes.push("source table changed".into());
                         detail.insert("sourceChanged".into(), serde_json::json!(true));
                     }
                     if ln.get("graphOptions") != rn.get("graphOptions") {
+                        covered_keys.push("graphOptions");
                         changes.push("options modified".into());
                         detail.insert("optionsChanged".into(), serde_json::json!(true));
                     }
@@ -1319,10 +1610,16 @@ pub fn diff_project_files(
                     let l_pc = ln.get("panels").and_then(|v| v.as_array()).map_or(0, Vec::len);
                     let r_pc = rn.get("panels").and_then(|v| v.as_array()).map_or(0, Vec::len);
                     if l_pc != r_pc || ln.get("panels") != rn.get("panels") {
-                        changes.push(format!("panels {l_pc} -> {r_pc}"));
+                        covered_keys.push("panels");
+                        if l_pc == r_pc {
+                            changes.push(format!("panels modified ({l_pc})"));
+                        } else {
+                            changes.push(format!("panels {l_pc} -> {r_pc}"));
+                        }
                         detail.insert("panelCount".into(), serde_json::json!({ "left": l_pc, "right": r_pc }));
                     }
                     if ln.get("figureTitle") != rn.get("figureTitle") {
+                        covered_keys.push("figureTitle");
                         changes.push("figureTitle modified".into());
                         detail.insert("figureTitleChanged".into(), serde_json::json!(true));
                     }
@@ -1332,17 +1629,24 @@ pub fn diff_project_files(
                     let l_link = l_info.and_then(|i| i.get("linkedTableId")).and_then(|v| v.as_str()).unwrap_or("");
                     let r_link = r_info.and_then(|i| i.get("linkedTableId")).and_then(|v| v.as_str()).unwrap_or("");
                     if l_link != r_link {
+                        covered_keys.push("info");
                         changes.push(format!("linkedTableId \"{l_link}\" -> \"{r_link}\""));
                         detail.insert("linkedTableId".into(), serde_json::json!({ "left": l_link, "right": r_link }));
                     }
                     if l_info.and_then(|i| i.get("notes")) != r_info.and_then(|i| i.get("notes")) {
+                        covered_keys.push("info");
                         changes.push("notes modified".into());
                         detail.insert("notesChanged".into(), serde_json::json!(true));
                     }
                     let l_cc = l_info.and_then(|i| i.get("constants")).and_then(|v| v.as_array()).map_or(0, Vec::len);
                     let r_cc = r_info.and_then(|i| i.get("constants")).and_then(|v| v.as_array()).map_or(0, Vec::len);
                     if l_info.and_then(|i| i.get("constants")) != r_info.and_then(|i| i.get("constants")) {
-                        changes.push(format!("constants ({l_cc} -> {r_cc})"));
+                        covered_keys.push("info");
+                        if l_cc == r_cc {
+                            changes.push(format!("constants modified ({l_cc})"));
+                        } else {
+                            changes.push(format!("constants ({l_cc} -> {r_cc})"));
+                        }
                         detail.insert("constantsChanged".into(), serde_json::json!(true));
                     }
                 }
@@ -1356,8 +1660,16 @@ pub fn diff_project_files(
                     rn.as_object().expect("node objects checked above"),
                 );
                 if !keys.is_empty() {
-                    if changes.is_empty() {
-                        changes.push(format!("changed: {}", keys.join(", ")));
+                    // Text names every changed key the enumeration
+                    // above did not already cover (all of them, when
+                    // it covered none) — never a duplicate list.
+                    let uncovered: Vec<&str> = keys
+                        .iter()
+                        .map(String::as_str)
+                        .filter(|key| !covered_keys.contains(key))
+                        .collect();
+                    if !uncovered.is_empty() {
+                        changes.push(format!("changed: {}", uncovered.join(", ")));
                     }
                     detail.insert("changedKeys".into(), serde_json::json!(keys));
                 }
@@ -2168,6 +2480,247 @@ mod tests {
         fs::write(&right, malformed[0].to_string()).expect("write malformed right");
         diff_project_files(&left.to_string_lossy(), &right.to_string_lossy(), true)
             .expect_err("identical malformed files must error");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Sweep 114: unknown top-level envelope keys are preserved by the
+    /// app reader (`fileUnknowns`), so they are diff content like
+    /// `template` — only `app` / `schemaVersion` / `savedAt` are noise.
+    #[test]
+    fn diff_catches_unknown_envelope_keys() {
+        let dir = cli_scratch_dir("diff-envelope");
+        let left = dir.join("left.hlx");
+        let right = dir.join("right.hlx");
+        let base = serde_json::json!({
+            "app": "titer",
+            "schemaVersion": 1,
+            "savedAt": "2026-12-11T00:00:00Z",
+            "template": { "name": "Assay" },
+            "futureField": { "level": 1 },
+            "project": { "nodes": {
+                "t1": { "id": "t1", "type": "table", "name": "Dose",
+                        "data": { "columns": ["X"], "rows": [["1"]] } }
+            } }
+        });
+        fs::write(&left, base.to_string()).expect("write left");
+
+        let check = |mutated: &serde_json::Value, expected: Option<&str>| {
+            fs::write(&right, mutated.to_string()).expect("write right");
+            let (has_diff, json_out) =
+                diff_project_files(&left.to_string_lossy(), &right.to_string_lossy(), true)
+                    .expect("diff runs");
+            let parsed: serde_json::Value = serde_json::from_str(&json_out).expect("valid diff json");
+            let keys: Vec<&str> = parsed["projectChangedKeys"]
+                .as_array()
+                .expect("projectChangedKeys")
+                .iter()
+                .filter_map(|k| k.as_str())
+                .collect();
+            match expected {
+                Some(key) => {
+                    assert!(has_diff, "{key} change must not diff as identical");
+                    assert_eq!(keys, vec![key], "only {key} changed");
+                    let (_, text) =
+                        diff_project_files(&left.to_string_lossy(), &right.to_string_lossy(), false)
+                            .expect("text diff runs");
+                    assert!(text.contains(&format!("~ project: changed: {key}")), "{text}");
+                }
+                None => {
+                    assert!(!has_diff, "envelope noise must stay identical: {keys:?}");
+                    assert!(keys.is_empty(), "{keys:?}");
+                }
+            }
+        };
+
+        let mut changed_unknown = base.clone();
+        changed_unknown["futureField"] = serde_json::json!({ "level": 2 });
+        check(&changed_unknown, Some("futureField"));
+
+        let mut added_unknown = base.clone();
+        added_unknown["brandNew"] = serde_json::json!(true);
+        check(&added_unknown, Some("brandNew"));
+
+        let mut removed_unknown = base.clone();
+        removed_unknown.as_object_mut().unwrap().remove("futureField");
+        check(&removed_unknown, Some("futureField"));
+
+        // `template` still reports, exactly once.
+        let mut changed_template = base.clone();
+        changed_template["template"] = serde_json::json!({ "name": "Other" });
+        check(&changed_template, Some("template"));
+
+        // Format identity + per-save noise stay identical.
+        let mut resaved = base.clone();
+        resaved["schemaVersion"] = serde_json::json!(2);
+        resaved["savedAt"] = serde_json::json!("2026-12-12T00:00:00Z");
+        check(&resaved, None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Sweep 114: duplicate node ids collapse last-wins in serde, so
+    /// diff/validate/inspect must refuse them by name instead of
+    /// undercounting. `convert` stays a byte copy (the app rescues
+    /// the duplicate on open), so it must NOT refuse.
+    #[test]
+    fn duplicate_node_ids_error_in_diff_validate_inspect_but_not_convert() {
+        let dir = cli_scratch_dir("dup-nodes");
+        let dup = dir.join("dup.hlx");
+        let good = dir.join("good.hlx");
+        let table = r#"{"id":"t1","type":"table","name":"Dose","data":{"columns":["X"],"rows":[["1"]]}}"#;
+        let dup_text = format!(
+            r#"{{"app":"titer","project":{{"nodes":{{"t1":{table},"t1":{table}}}}}}}"#
+        );
+        fs::write(&dup, &dup_text).expect("write dup");
+        fs::write(
+            &good,
+            format!(r#"{{"app":"titer","project":{{"nodes":{{"t1":{table}}}}}}}"#),
+        )
+        .expect("write good");
+
+        for (l, r) in [(&dup, &good), (&good, &dup), (&dup, &dup)] {
+            let err = diff_project_files(&l.to_string_lossy(), &r.to_string_lossy(), false)
+                .expect_err("duplicate node id must error, not diff");
+            assert!(err.contains("duplicate node id \"t1\""), "{err}");
+        }
+        let err = validate_project_file(&dup.to_string_lossy()).expect_err("validate refuses dup");
+        assert!(err.contains("duplicate node id \"t1\""), "{err}");
+        let err = inspect_project_file(&dup.to_string_lossy(), false).expect_err("inspect refuses dup");
+        assert!(err.contains("duplicate node id \"t1\""), "{err}");
+
+        // Convert is the byte-for-byte rescue path: unchanged.
+        let converted = dir.join("dup.pzt");
+        convert_project_file(&dup.to_string_lossy(), &converted.to_string_lossy())
+            .expect("convert still byte-copies a duplicate-node file");
+        assert_eq!(fs::read(&converted).expect("read converted"), dup_text.as_bytes());
+
+        // Escaped spelling of the same id is the same duplicate.
+        let escaped = format!(
+            r#"{{"app":"titer","project":{{"nodes":{{"t1":{table},"t\u0031":{table}}}}}}}"#
+        );
+        assert_eq!(duplicate_node_id(escaped.as_bytes()).as_deref(), Some("t1"));
+        // A BOM does not hide it either.
+        let bom = format!("\u{feff}{dup_text}");
+        assert_eq!(duplicate_node_id(bom.as_bytes()).as_deref(), Some("t1"));
+
+        // No false positives: duplicates nested inside a node, a node
+        // named "nodes", and brace/quote-laden strings are not node ids.
+        let nested = r#"{"app":"titer","note":"\"nodes\":{\"t1\":{},\"t1\":{}}","project":{"nodes":{"t1":{"id":"t1","type":"table","name":"nodes } , \"t1\"","meta":{"x":1,"x":2},"data":{"columns":["X"],"rows":[]}}}}}"#;
+        assert_eq!(duplicate_node_id(nested.as_bytes()), None);
+        // A duplicated `nodes` key itself collapses last-wins in
+        // serde, so only the surviving (last) map is checked.
+        let shadowed = format!(
+            r#"{{"app":"titer","project":{{"nodes":{{"t1":{table},"t1":{table}}},"nodes":{{"t1":{table}}}}}}}"#
+        );
+        assert_eq!(duplicate_node_id(shadowed.as_bytes()), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Sweep 114: column add/remove is a multiset diff — a second
+    /// column with an existing name is an addition, not a reorder.
+    #[test]
+    fn diff_columns_multiset_counts_duplicates() {
+        let dir = cli_scratch_dir("diff-columns");
+        let left = dir.join("left.hlx");
+        let right = dir.join("right.hlx");
+        let doc = |cols: &[&str]| {
+            serde_json::json!({
+                "app": "titer",
+                "project": { "nodes": { "t1": {
+                    "id": "t1", "type": "table", "name": "Dose",
+                    "data": { "columns": cols, "rows": [] }
+                } } }
+            })
+            .to_string()
+        };
+        let columns_detail = |l: &[&str], r: &[&str]| {
+            fs::write(&left, doc(l)).expect("write left");
+            fs::write(&right, doc(r)).expect("write right");
+            let (has_diff, json_out) =
+                diff_project_files(&left.to_string_lossy(), &right.to_string_lossy(), true)
+                    .expect("diff runs");
+            assert!(has_diff);
+            let parsed: serde_json::Value = serde_json::from_str(&json_out).expect("valid diff json");
+            parsed["modified"][0]["changes"]["columns"].clone()
+        };
+
+        let added_dup = columns_detail(&["X", "Y"], &["X", "Y", "Y"]);
+        assert_eq!(added_dup["added"], serde_json::json!(["Y"]));
+        assert_eq!(added_dup["removed"], serde_json::json!([]));
+        assert_eq!(added_dup["reordered"], false);
+
+        let removed_dup = columns_detail(&["X", "Y", "Y"], &["X", "Y"]);
+        assert_eq!(removed_dup["added"], serde_json::json!([]));
+        assert_eq!(removed_dup["removed"], serde_json::json!(["Y"]));
+        assert_eq!(removed_dup["reordered"], false);
+
+        let swapped_dup = columns_detail(&["X", "X", "Y"], &["X", "Y", "Y"]);
+        assert_eq!(swapped_dup["added"], serde_json::json!(["Y"]));
+        assert_eq!(swapped_dup["removed"], serde_json::json!(["X"]));
+        assert_eq!(swapped_dup["reordered"], false);
+
+        let reordered = columns_detail(&["X", "Y", "Y"], &["Y", "X", "Y"]);
+        assert_eq!(reordered["added"], serde_json::json!([]));
+        assert_eq!(reordered["removed"], serde_json::json!([]));
+        assert_eq!(reordered["reordered"], true);
+        let (_, text) = diff_project_files(&left.to_string_lossy(), &right.to_string_lossy(), false)
+            .expect("text diff runs");
+        assert!(text.contains("columns reordered (3)"), "{text}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Sweep 114: same-count content changes say "modified (n)", not
+    /// "n -> n", and text mode names changed keys the enumeration did
+    /// not already cover instead of suppressing them.
+    #[test]
+    fn diff_text_same_count_wording_and_uncovered_changed_keys() {
+        let dir = cli_scratch_dir("diff-wording");
+        let left = dir.join("left.hlx");
+        let right = dir.join("right.hlx");
+        let base = serde_json::json!({
+            "app": "titer",
+            "project": { "nodes": {
+                "t1": { "id": "t1", "type": "table", "name": "Dose",
+                        "data": { "columns": ["X"], "rows": [["1"]] },
+                        "floatingNotes": [{ "id": "n1", "text": "a" }] },
+                "f1": { "id": "f1", "type": "figure", "name": "Fig",
+                        "panels": [{ "id": "p1", "title": "A" }] },
+                "i1": { "id": "i1", "type": "info", "name": "Notes",
+                        "info": { "linkedTableId": "t1", "notes": "v1",
+                                  "constants": [{ "id": "c1", "value": "A" }] } },
+                "s1": { "id": "s1", "type": "sample", "name": "Sample A", "tags": ["pilot"] }
+            } }
+        });
+        fs::write(&left, base.to_string()).expect("write left");
+        let mut mutated = base.clone();
+        mutated["project"]["nodes"]["t1"]["floatingNotes"][0]["text"] = serde_json::json!("b");
+        mutated["project"]["nodes"]["f1"]["panels"][0]["title"] = serde_json::json!("B");
+        mutated["project"]["nodes"]["i1"]["info"]["constants"][0]["value"] = serde_json::json!("B");
+        mutated["project"]["nodes"]["s1"]["name"] = serde_json::json!("Sample B");
+        mutated["project"]["nodes"]["s1"]["tags"] = serde_json::json!(["final"]);
+        fs::write(&right, mutated.to_string()).expect("write right");
+
+        let (has_diff, text) =
+            diff_project_files(&left.to_string_lossy(), &right.to_string_lossy(), false)
+                .expect("text diff runs");
+        assert!(has_diff);
+        assert!(text.contains("floatingNotes modified (1)"), "{text}");
+        assert!(text.contains("panels modified (1)"), "{text}");
+        assert!(text.contains("constants modified (1)"), "{text}");
+        assert!(!text.contains("1 -> 1"), "{text}");
+        // `name` is already enumerated; the uncovered `tags` is named.
+        assert!(text.contains("changed: tags"), "{text}");
+        assert!(!text.contains("changed: name"), "{text}");
+
+        // Count changes keep the arrow wording, with no changed-keys
+        // echo for the already-covered key.
+        let mut grown = base.clone();
+        grown["project"]["nodes"]["t1"]["floatingNotes"] =
+            serde_json::json!([{ "id": "n1", "text": "a" }, { "id": "n2", "text": "b" }]);
+        fs::write(&right, grown.to_string()).expect("write grown right");
+        let (_, text) = diff_project_files(&left.to_string_lossy(), &right.to_string_lossy(), false)
+            .expect("text diff runs");
+        assert!(text.contains("floatingNotes 1 -> 2"), "{text}");
+        assert!(!text.contains("changed:"), "{text}");
         let _ = fs::remove_dir_all(&dir);
     }
 }
