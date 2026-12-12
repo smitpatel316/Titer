@@ -69227,6 +69227,21 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
     entry2019?.items.some((item) => item.includes("444 of 470")),
     "2.0.19 What's New entry must state the verified parity count (444 of 470)",
   );
+  // Pin (2.0.38 claims): the entry must carry the FlowJo FCS fixes
+  // (seq 730/731/732) merged into this release, and the Muse tool-
+  // calling claim stays softened until that check passes — no item
+  // may imply Muse tool calling works yet.
+  const entry2038 = WHAT_S_NEW.find((e) => e.version === "2.0.38");
+  ok(
+    entry2038?.items.some(
+      (item) => item.includes("FlowJo / FCS") && item.includes("byte order") && item.includes("flag bits"),
+    ),
+    "2.0.38 What's New entry must state the FlowJo FCS byte-order and flag-bit fixes",
+  );
+  ok(
+    entry2038?.items.some((item) => item.includes("Tool calling with Muse models is still being verified")),
+    "2.0.38 What's New entry must keep the Muse tool-calling claim softened",
+  );
   // Pin (What's New shows only what you missed): the dialog shows only
   // the entries newer than the version whose news was last shown, most
   // recent first, max 3 — an every-release updater sees one entry, a
