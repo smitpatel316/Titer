@@ -805,6 +805,21 @@ mod tests {
             match value {
                 serde_json::Value::Object(map) => {
                     for (key, inner) in map {
+                        // Name maps (properties/$defs/...): keys are
+                        // argument names, not keywords — an argument
+                        // literally named `format` (titer_edit_table)
+                        // is not the format keyword. Recurse into the
+                        // subschemas only, mirroring the sanitizer.
+                        if ["properties", "patternProperties", "$defs", "definitions"]
+                            .contains(&key.as_str())
+                        {
+                            if let serde_json::Value::Object(named) = inner {
+                                for subschema in named.values() {
+                                    assert_gemini_clean(subschema, tool);
+                                }
+                            }
+                            continue;
+                        }
                         assert!(
                             !["$schema", "$id", "$comment", "additionalProperties", "unevaluatedProperties"]
                                 .contains(&key.as_str()),
@@ -1216,13 +1231,18 @@ mod tests {
 
     #[test]
     fn chat_tool_group_records_round_trip_through_the_file_format() {
-        // The persistence shape: missing/malformed reads as empty
-        // (default set only); unknown groups are dropped; an explicit
-        // empty list is honoured.
+        // The persistence shape: a missing record is a fresh install
+        // and reads as the default groups (seq 719); a malformed
+        // record reads as empty; unknown groups are dropped; an
+        // explicit empty list is honoured.
         let dir = std::env::temp_dir().join(format!("titer-chat-tools-{}-round-trip", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("scratch dir");
-        assert!(read_chat_tool_groups(&dir).is_empty());
+        assert_eq!(
+            read_chat_tool_groups(&dir),
+            CHAT_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect::<HashSet<_>>(),
+            "missing record defaults read/analyses groups on"
+        );
         std::fs::write(dir.join(CHAT_TOOLS_FILE), "not json").expect("garbage record");
         assert!(read_chat_tool_groups(&dir).is_empty());
         let groups: HashSet<String> = ["tables".to_string(), "no-such-group".to_string()].into_iter().collect();
